@@ -7,7 +7,7 @@ use crate::ui::snippets::scroll_area as snippets;
 
 pub(super) fn preview_scroll_area(
     cx: &mut AppComponentCx<'_>,
-    last_action: Option<fret_app::Model<Arc<str>>>,
+    last_action: Option<fret_runtime::Model<Arc<str>>>,
 ) -> Vec<AnyElement> {
     let demo = snippets::demo::render(cx);
     let usage = snippets::usage::render(cx);

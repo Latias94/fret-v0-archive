@@ -29,9 +29,6 @@ fret-webview = { path = "../../crates/fret-webview", optional = true }
 serde_json.workspace = true
 serde.workspace = true
 
-[dev-dependencies]
-fret-app = { path = "../../crates/fret-app" }
-
 [lints.clippy]
 arc_with_non_send_sync = "allow"
 field_reassign_with_default = "allow"

@@ -8,8 +8,8 @@ mod pointer_move;
 mod pointer_up;
 mod pointer_wheel;
 
-pub(super) fn handle_declarative_event<H: UiHost + 'static>(
-    cx: &mut ManagedSurfaceEventCx<'_, '_, H>,
+pub(super) fn handle_declarative_event(
+    cx: &mut ManagedSurfaceEventCx<'_, '_>,
     event: &fret_core::Event,
     window: AppWindowId,
     allow_multi_window_tear_off: bool,

@@ -11,7 +11,7 @@ fn input_text_completion_picker_keyboard_navigation_commits_active_candidate() {
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
 
@@ -25,7 +25,7 @@ fn input_text_completion_picker_keyboard_navigation_commits_active_candidate() {
     let picked_index = Rc::new(Cell::new(None::<usize>));
     let picked = Rc::new(RefCell::new(None::<Arc<str>>));
 
-    let render = |cx: &mut ElementContext<'_, TestHost>,
+    let render = |cx: &mut ElementContext<'_>,
                   changed_out: &Rc<Cell<bool>>,
                   picked_index_out: &Rc<Cell<Option<usize>>>,
                   picked_out: &Rc<RefCell<Option<Arc<str>>>>| {
@@ -74,7 +74,7 @@ fn input_text_completion_picker_keyboard_navigation_commits_active_candidate() {
     click_at(&mut ui, &mut app, &mut services, input);
     text_input_event(&mut ui, &mut app, &mut services, "a");
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let changed_out = changed.clone();
     let picked_index_out = picked_index.clone();
     let picked_out = picked.clone();
@@ -94,7 +94,7 @@ fn input_text_completion_picker_keyboard_navigation_commits_active_candidate() {
         KeyCode::ArrowDown,
         Modifiers::default(),
     );
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let changed_out = changed.clone();
     let picked_index_out = picked_index.clone();
     let picked_out = picked.clone();
@@ -107,7 +107,7 @@ fn input_text_completion_picker_keyboard_navigation_commits_active_candidate() {
         "imui-input-text-completion-picker-keyboard",
         |cx| render(cx, &changed_out, &picked_index_out, &picked_out),
     );
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let changed_out = changed.clone();
     let picked_index_out = picked_index.clone();
     let picked_out = picked.clone();
@@ -127,7 +127,7 @@ fn input_text_completion_picker_keyboard_navigation_commits_active_candidate() {
         KeyCode::ArrowDown,
         Modifiers::default(),
     );
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let changed_out = changed.clone();
     let picked_index_out = picked_index.clone();
     let picked_out = picked.clone();
@@ -140,7 +140,7 @@ fn input_text_completion_picker_keyboard_navigation_commits_active_candidate() {
         "imui-input-text-completion-picker-keyboard",
         |cx| render(cx, &changed_out, &picked_index_out, &picked_out),
     );
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let changed_out = changed.clone();
     let picked_index_out = picked_index.clone();
     let picked_out = picked.clone();
@@ -160,7 +160,7 @@ fn input_text_completion_picker_keyboard_navigation_commits_active_candidate() {
         KeyCode::Enter,
         Modifiers::default(),
     );
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let changed_out = changed.clone();
     let picked_index_out = picked_index.clone();
     let picked_out = picked.clone();

@@ -67,8 +67,8 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
 
         let on_click: ui_ai::OnCommitFilePathClick = Arc::new({
             let opened = opened.clone();
-            move |host, _action_cx, next| {
-                let _ = host.models_mut().update(&opened, |v| *v = Some(next));
+            move |host, next| {
+                let _ = host.update_model(&opened, |v| *v = Some(next));
             }
         });
 

@@ -24,13 +24,20 @@ impl<D: WinitAppDriver> WinitRunner<D> {
 
     pub(super) fn propagate_global_changes(&mut self) -> bool {
         let changed = self.app.take_changed_globals();
-        if changed.is_empty() {
+        let changed_resources = self.app.take_resource_changes();
+        if changed.is_empty() && changed_resources.is_empty() {
             return false;
         }
+        let keymap_changed = changed_resources
+            .iter()
+            .any(|change| change.resource_id() == fret_runtime::ui_resources::KEYMAP.id());
+        let i18n_changed = changed_resources
+            .iter()
+            .any(|change| change.resource_id() == fret_runtime::ui_resources::I18N.id());
 
         #[cfg(windows)]
         {
-            if changed.contains(&TypeId::of::<fret_runtime::KeymapService>()) {
+            if keymap_changed {
                 super::windows_menu::sync_keymap_from_app(&self.app);
             }
             if changed.contains(&TypeId::of::<fret_runtime::WindowInputContextService>())
@@ -46,7 +53,6 @@ impl<D: WinitAppDriver> WinitRunner<D> {
 
         #[cfg(target_os = "macos")]
         {
-            let keymap_changed = changed.contains(&TypeId::of::<fret_runtime::KeymapService>());
             if keymap_changed {
                 super::macos_menu::sync_keymap_from_app(&self.app);
             }
@@ -76,9 +82,9 @@ impl<D: WinitAppDriver> WinitRunner<D> {
             }
         }
 
-        if changed.contains(&TypeId::of::<fret_runtime::fret_i18n::I18nService>())
+        if i18n_changed
             && let Some(renderer) = self.renderer.as_mut()
-            && crate::runner::font_catalog::sync_renderer_locale_from_globals(
+            && crate::runner::font_catalog::sync_renderer_locale_from_resource(
                 &mut self.app,
                 renderer,
             )
@@ -88,15 +94,30 @@ impl<D: WinitAppDriver> WinitRunner<D> {
             }
         }
 
-        for (window, runtime) in self.windows.iter_mut() {
-            self.driver.handle_global_changes(
-                WinitWindowContext {
-                    app: &mut self.app,
-                    window,
-                    state: &mut runtime.user,
-                },
-                &changed,
-            );
+        if !changed_resources.is_empty() {
+            for (window, runtime) in self.windows.iter_mut() {
+                self.driver.handle_resource_changes(
+                    WinitWindowContext {
+                        app: &mut self.app,
+                        window,
+                        state: &mut runtime.user,
+                    },
+                    &changed_resources,
+                );
+            }
+        }
+
+        if !changed.is_empty() {
+            for (window, runtime) in self.windows.iter_mut() {
+                self.driver.handle_global_changes(
+                    WinitWindowContext {
+                        app: &mut self.app,
+                        window,
+                        state: &mut runtime.user,
+                    },
+                    &changed,
+                );
+            }
         }
         true
     }

@@ -24,10 +24,7 @@ struct CalendarCase {
     recipe: CalendarRecipe,
 }
 
-fn build_calendar_22_open_overlay(
-    cx: &mut ElementContext<'_, App>,
-    open: &Model<bool>,
-) -> AnyElement {
+fn build_calendar_22_open_overlay(cx: &mut ElementContext<'_>, open: &Model<bool>) -> AnyElement {
     use fret_ui_headless::calendar::CalendarMonth;
     use fret_ui_kit::{LayoutRefinement, MetricRef};
     use shadcn::{Button, ButtonVariant, PopoverAlign};
@@ -66,10 +63,7 @@ fn build_calendar_22_open_overlay(
         .into_element(cx)
 }
 
-fn build_calendar_23_open_overlay(
-    cx: &mut ElementContext<'_, App>,
-    open: &Model<bool>,
-) -> AnyElement {
+fn build_calendar_23_open_overlay(cx: &mut ElementContext<'_>, open: &Model<bool>) -> AnyElement {
     use fret_ui_headless::calendar::CalendarMonth;
     use fret_ui_kit::{LayoutRefinement, MetricRef};
     use shadcn::{Button, ButtonVariant, PopoverAlign};
@@ -108,10 +102,7 @@ fn build_calendar_23_open_overlay(
         .into_element(cx)
 }
 
-fn build_calendar_24_open_overlay(
-    cx: &mut ElementContext<'_, App>,
-    open: &Model<bool>,
-) -> AnyElement {
+fn build_calendar_24_open_overlay(cx: &mut ElementContext<'_>, open: &Model<bool>) -> AnyElement {
     use fret_ui_headless::calendar::CalendarMonth;
     use fret_ui_kit::{LayoutRefinement, MetricRef};
     use shadcn::{Button, ButtonVariant, PopoverAlign};
@@ -150,10 +141,7 @@ fn build_calendar_24_open_overlay(
         .into_element(cx)
 }
 
-fn build_calendar_25_open_overlay(
-    cx: &mut ElementContext<'_, App>,
-    open: &Model<bool>,
-) -> AnyElement {
+fn build_calendar_25_open_overlay(cx: &mut ElementContext<'_>, open: &Model<bool>) -> AnyElement {
     use fret_ui_headless::calendar::CalendarMonth;
     use fret_ui_kit::{LayoutRefinement, MetricRef};
     use shadcn::{Button, ButtonVariant, PopoverAlign};
@@ -192,10 +180,7 @@ fn build_calendar_25_open_overlay(
         .into_element(cx)
 }
 
-fn build_calendar_26_open_overlay(
-    cx: &mut ElementContext<'_, App>,
-    open: &Model<bool>,
-) -> AnyElement {
+fn build_calendar_26_open_overlay(cx: &mut ElementContext<'_>, open: &Model<bool>) -> AnyElement {
     use fret_ui_headless::calendar::CalendarMonth;
     use fret_ui_kit::{LayoutRefinement, MetricRef};
     use shadcn::{Button, ButtonVariant, PopoverAlign};
@@ -236,10 +221,7 @@ fn build_calendar_26_open_overlay(
         .into_element(cx)
 }
 
-fn build_calendar_27_open_overlay(
-    cx: &mut ElementContext<'_, App>,
-    open: &Model<bool>,
-) -> AnyElement {
+fn build_calendar_27_open_overlay(cx: &mut ElementContext<'_>, open: &Model<bool>) -> AnyElement {
     use fret_ui_headless::calendar::{CalendarMonth, DateRangeSelection};
     use shadcn::{Button, ButtonVariant, PopoverAlign};
     use time::{Date, Month};
@@ -276,10 +258,7 @@ fn build_calendar_27_open_overlay(
         .into_element(cx)
 }
 
-fn build_calendar_28_open_overlay(
-    cx: &mut ElementContext<'_, App>,
-    open: &Model<bool>,
-) -> AnyElement {
+fn build_calendar_28_open_overlay(cx: &mut ElementContext<'_>, open: &Model<bool>) -> AnyElement {
     use fret_ui_headless::calendar::CalendarMonth;
     use shadcn::{Button, ButtonVariant, PopoverAlign};
     use time::{Date, Month};
@@ -314,10 +293,7 @@ fn build_calendar_28_open_overlay(
         .into_element(cx)
 }
 
-fn build_calendar_29_open_overlay(
-    cx: &mut ElementContext<'_, App>,
-    open: &Model<bool>,
-) -> AnyElement {
+fn build_calendar_29_open_overlay(cx: &mut ElementContext<'_>, open: &Model<bool>) -> AnyElement {
     use fret_ui_headless::calendar::CalendarMonth;
     use shadcn::{Button, ButtonVariant, PopoverAlign};
     use time::{Date, Month};
@@ -348,10 +324,7 @@ fn build_calendar_29_open_overlay(
         .into_element(cx)
 }
 
-fn build_calendar_30_open_overlay(
-    cx: &mut ElementContext<'_, App>,
-    open: &Model<bool>,
-) -> AnyElement {
+fn build_calendar_30_open_overlay(cx: &mut ElementContext<'_>, open: &Model<bool>) -> AnyElement {
     use fret_ui_headless::calendar::{CalendarMonth, DateRangeSelection};
     use fret_ui_kit::{LayoutRefinement, MetricRef};
     use shadcn::{Button, ButtonVariant, PopoverAlign};

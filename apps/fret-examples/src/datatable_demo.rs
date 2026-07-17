@@ -1,10 +1,11 @@
 use anyhow::Context as _;
 use fret::WindowId;
-use fret::app::{self, App, AppLocalStateExt as _, LocalState, RenderContextAccess as _, text};
+use fret::app::{self, AppLocalStateExt as _, LocalState, RenderContextAccess as _, text};
 use fret::style::{
     Axis, ContainerProps, Corners, CrossAlign, Edges, FlexProps, LayoutStyle, Length, MainAlign,
     Overflow, Px, Space, SpacingLength,
 };
+use fret_runtime::Application;
 use fret_ui_kit::ui;
 use fret_ui_shadcn::facade as shadcn;
 use std::sync::Arc;
@@ -73,7 +74,7 @@ fn datatable_debug_ids() -> shadcn::TableDebugIds {
     }
 }
 
-fn create_window_state(app: &mut App, _window: WindowId) -> DemoWindowState {
+fn create_window_state(app: &mut Application, _window: WindowId) -> DemoWindowState {
     let profile_frames_left = std::env::var_os("FRET_DATATABLE_DEMO_PROFILE_FRAMES")
         .or_else(|| std::env::var_os("FRET_TANSTACK_DATATABLE_DEMO_PROFILE_FRAMES"))
         .and_then(|v| v.to_string_lossy().parse::<u64>().ok())
@@ -246,7 +247,7 @@ fn render_datatable_demo(cx: &mut fret::AppUi<'_, '_>, state: &mut DemoWindowSta
 }
 
 impl fret::app::View for DemoWindowState {
-    fn init(app: &mut App, window: WindowId) -> Self {
+    fn init(app: &mut Application, window: WindowId) -> Self {
         create_window_state(app, window)
     }
 

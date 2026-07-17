@@ -15,8 +15,8 @@ fn baseline_bounds(baseline: &[(&str, Rect)], test_id: &str) -> Rect {
 }
 
 fn control_bounds_for_test_id(
-    ui: &mut UiTree<TestHost>,
-    app: &mut TestHost,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut FakeTextService,
     bounds: Rect,
     test_id: &str,

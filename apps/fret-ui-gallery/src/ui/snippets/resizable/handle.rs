@@ -6,13 +6,13 @@ use fret_core::Axis;
 use fret_ui_kit::IntoUiElement;
 use fret_ui_shadcn::{facade as shadcn, prelude::*};
 
-fn box_group<H: UiHost, B>(
-    cx: &mut ElementContext<'_, H>,
+fn box_group<B>(
+    cx: &mut ElementContext<'_>,
     layout: LayoutRefinement,
     body: B,
-) -> impl IntoUiElement<H> + use<H, B>
+) -> impl IntoUiElement + use<B>
 where
-    B: IntoUiElement<H>,
+    B: IntoUiElement,
 {
     let props = decl_style::container_props(
         cx.theme(),
@@ -22,10 +22,7 @@ where
     ui::container_props(props, move |cx| [body.into_element(cx)])
 }
 
-fn panel<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-    label: &'static str,
-) -> impl IntoUiElement<H> + use<H> {
+fn panel(cx: &mut ElementContext<'_>, label: &'static str) -> impl IntoUiElement + use<> {
     let body = ui::v_flex(move |cx| vec![shadcn::typography::small(label).into_element(cx)])
         .layout(LayoutRefinement::default().w_full().h_full())
         .items_center()

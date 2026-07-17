@@ -3,10 +3,10 @@ use std::any::TypeId;
 
 use crate::layout_constraints::{AvailableSpace, LayoutConstraints};
 use crate::layout_pass::LayoutPassKind;
-impl<H: UiHost> UiTree<H> {
+impl UiTree {
     pub(super) fn layout_node(
         &mut self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         services: &mut dyn UiServices,
         node: NodeId,
         bounds: Rect,
@@ -445,7 +445,7 @@ impl<H: UiHost> UiTree<H> {
 
     fn queue_layout_bounds_for_node_element(
         &mut self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         window: AppWindowId,
         node: NodeId,
         bounds: Rect,
@@ -461,7 +461,7 @@ impl<H: UiHost> UiTree<H> {
 
     pub(super) fn measure_node(
         &mut self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         services: &mut dyn UiServices,
         node: NodeId,
         constraints: LayoutConstraints,

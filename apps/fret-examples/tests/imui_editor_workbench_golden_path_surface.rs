@@ -76,7 +76,7 @@ fn imui_editor_workbench_demo_is_the_canonical_editor_workbench_route() {
         "Ready to copy the selected command or the full command bundle.",
         "fn workbench_quick_action_command_bundle_text() -> String {",
         "fn workbench_copy_text_on_activate(",
-        "Effect::ClipboardWriteText",
+        "action_cx.write_clipboard_text(text.clone());",
         "shadcn::Button::new(\"Copy command\")",
         "shadcn::Button::new(\"Copy commands\")",
         ".on_activate(workbench_copy_text_on_activate(",
@@ -122,6 +122,8 @@ fn imui_editor_workbench_demo_is_the_canonical_editor_workbench_route() {
         "text::paragraph(cx, text)",
         "text::control_readout(cx, text)",
         "install_workbench_quick_action_commands(cx, &active_action);",
+        "let copy_status_state = cx.state().local_init(copy::initial_workbench_copy_status);",
+        "copy_status_state.layout_value(cx)",
         "copy::initial_workbench_copy_status",
         "copy::render_workbench_quick_action_copy_buttons(",
         "copy::render_workbench_quick_action_copy_status(cx, copy_status)",
@@ -135,6 +137,7 @@ fn imui_editor_workbench_demo_is_the_canonical_editor_workbench_route() {
         "use fret_ui_kit::declarative::text as decl_text;",
         "fret_ui::UiHost",
         "fret_ui::ElementContext",
+        "fret_runtime::Model<String>",
         "decl_text::",
     ] {
         assert!(
@@ -155,7 +158,10 @@ fn imui_editor_workbench_demo_is_the_canonical_editor_workbench_route() {
     }
     for needle in [
         "fn workbench_copy_text_on_activate(",
-        "Effect::ClipboardWriteText",
+        "action_cx.write_clipboard_text(text.clone());",
+        "copy_status.update_from_action(action_cx,",
+        "action_cx.request_redraw();",
+        "action_cx.notify();",
         "shadcn::Button::new(\"Copy command\")",
         "shadcn::Button::new(\"Copy commands\")",
         ".on_activate(workbench_copy_text_on_activate(",
@@ -181,6 +187,7 @@ fn imui_editor_workbench_demo_is_the_canonical_editor_workbench_route() {
         "use fret_ui_kit::declarative::text as decl_text;",
         "fret_ui::UiHost",
         "fret_ui::ElementContext",
+        "fret_runtime::Model<String>",
         "decl_text::",
     ] {
         assert!(

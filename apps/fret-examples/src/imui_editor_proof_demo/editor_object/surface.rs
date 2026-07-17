@@ -1,6 +1,5 @@
 use std::sync::Arc;
 
-use fret::advanced::KernelApp;
 use fret_core::Px;
 use fret_runtime::Model;
 use fret_ui::ElementContext;
@@ -52,7 +51,7 @@ pub struct EditorObjectSurface {
     pub any_match: bool,
 }
 
-fn editor_object_models(cx: &mut ElementContext<'_, KernelApp>) -> EditorObjectModels {
+fn editor_object_models(cx: &mut ElementContext<'_>) -> EditorObjectModels {
     EditorObjectModels {
         name: editor_demo_name_model(cx),
         buffered_name: editor_demo_buffered_name_model(cx),
@@ -160,7 +159,7 @@ impl EditorObjectVisibility {
 }
 
 pub fn render_editor_object_surface(
-    cx: &mut ElementContext<'_, KernelApp>,
+    cx: &mut ElementContext<'_>,
     panel_cx: &InspectorPanelCx,
 ) -> EditorObjectSurface {
     let visibility = EditorObjectVisibility::from_panel(panel_cx);
@@ -189,7 +188,7 @@ pub fn render_editor_object_surface(
 }
 
 fn render_editor_object_grid(
-    cx: &mut ElementContext<'_, KernelApp>,
+    cx: &mut ElementContext<'_>,
     visibility: EditorObjectVisibility,
     models: EditorObjectModels,
 ) -> AnyElement {
@@ -232,8 +231,8 @@ fn render_editor_object_grid(
                     let outcome_model = models.inline_rename_outcome.clone();
                     TextField::new(models.inline_rename.clone())
                         .on_outcome(Some(Arc::new(
-                            move |host, action_cx, outcome: TextFieldOutcome| {
-                                record_text_field_outcome(host, action_cx, &outcome_model, outcome);
+                            move |action_cx, outcome: TextFieldOutcome| {
+                                record_text_field_outcome(action_cx, &outcome_model, outcome);
                             },
                         )))
                         .options(TextFieldOptions {
@@ -336,13 +335,8 @@ fn render_editor_object_grid(
                         let outcome_model = models.password_outcome.clone();
                         TextField::new(models.password.clone())
                             .on_outcome(Some(Arc::new(
-                                move |host, action_cx, outcome: TextFieldOutcome| {
-                                    record_text_field_outcome(
-                                        host,
-                                        action_cx,
-                                        &outcome_model,
-                                        outcome,
-                                    );
+                                move |action_cx, outcome: TextFieldOutcome| {
+                                    record_text_field_outcome(action_cx, &outcome_model, outcome);
                                 },
                             )))
                             .options(TextFieldOptions {
@@ -534,13 +528,8 @@ fn render_editor_object_grid(
                         let outcome_model = models.notes_outcome.clone();
                         TextField::new(models.notes.clone())
                             .on_outcome(Some(Arc::new(
-                                move |host, action_cx, outcome: TextFieldOutcome| {
-                                    record_text_field_outcome(
-                                        host,
-                                        action_cx,
-                                        &outcome_model,
-                                        outcome,
-                                    );
+                                move |action_cx, outcome: TextFieldOutcome| {
+                                    record_text_field_outcome(action_cx, &outcome_model, outcome);
                                 },
                             )))
                             .options(TextFieldOptions {

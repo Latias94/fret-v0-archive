@@ -243,7 +243,7 @@ fn color_edit_popup_is_a_real_preset_palette_not_a_stub() {
     assert!(!COLOR_EDIT_ELEMENT_RS.contains("request_popup_overlay("));
     assert!(!COLOR_EDIT_ELEMENT_RS.contains("apply_delivered_color_drop("));
     assert!(COLOR_EDIT_ELEMENT_KEYING_RS.contains("ColorEdit caller-keyed element routing owner."));
-    assert!(COLOR_EDIT_ELEMENT_KEYING_RS.contains("fn color_edit_into_element<"));
+    assert!(COLOR_EDIT_ELEMENT_KEYING_RS.contains("fn color_edit_into_element("));
     assert!(COLOR_EDIT_ELEMENT_KEYING_RS.contains("type Callsite = (&'static str, u32, u32);"));
     assert!(COLOR_EDIT_ELEMENT_KEYING_RS.contains("Location::caller"));
     assert!(COLOR_EDIT_ELEMENT_KEYING_RS.contains("id_source.as_deref()"));
@@ -262,7 +262,7 @@ fn color_edit_popup_is_a_real_preset_palette_not_a_stub() {
     assert!(COLOR_EDIT_ELEMENT_FRAME_RS.contains("mod overlays;"));
     assert!(COLOR_EDIT_ELEMENT_FRAME_RS.contains("mod setup;"));
     assert!(COLOR_EDIT_ELEMENT_FRAME_RS.contains("color_edit_frame_setup(cx, &control)"));
-    assert!(COLOR_EDIT_ELEMENT_FRAME_RS.contains("fn color_edit_into_element_keyed<"));
+    assert!(COLOR_EDIT_ELEMENT_FRAME_RS.contains("fn color_edit_into_element_keyed("));
     assert!(!COLOR_EDIT_ELEMENT_FRAME_RS.contains("popup_open_model(cx)"));
     assert!(!COLOR_EDIT_ELEMENT_FRAME_RS.contains("EditorDensity::resolve(theme)"));
     assert!(
@@ -299,7 +299,7 @@ fn color_edit_popup_is_a_real_preset_palette_not_a_stub() {
     assert!(!COLOR_EDIT_ELEMENT_FRAME_RS.contains("derived_test_id("));
     assert!(COLOR_EDIT_ELEMENT_FRAME_CHILDREN_RS.contains("struct ColorEditFrameChildren"));
     assert!(COLOR_EDIT_ELEMENT_FRAME_CHILDREN_RS.contains("struct ColorEditFrameChildrenArgs"));
-    assert!(COLOR_EDIT_ELEMENT_FRAME_CHILDREN_RS.contains("fn color_edit_frame_children<"));
+    assert!(COLOR_EDIT_ELEMENT_FRAME_CHILDREN_RS.contains("fn color_edit_frame_children("));
     assert!(COLOR_EDIT_ELEMENT_FRAME_CHILDREN_RS.contains("ColorEditInputArgs"));
     assert!(COLOR_EDIT_ELEMENT_FRAME_CHILDREN_RS.contains("color_hex_input("));
     assert!(COLOR_EDIT_ELEMENT_FRAME_CHILDREN_RS.contains("ColorEditSwatchArgs"));
@@ -315,7 +315,7 @@ fn color_edit_popup_is_a_real_preset_palette_not_a_stub() {
     assert!(!COLOR_EDIT_ELEMENT_FRAME_CHILDREN_RS.contains("Location::caller"));
     assert!(!COLOR_EDIT_ELEMENT_FRAME_CHILDREN_RS.contains("cx.keyed("));
     assert!(COLOR_EDIT_ELEMENT_FRAME_OVERLAYS_RS.contains("struct ColorEditFrameOverlayArgs"));
-    assert!(COLOR_EDIT_ELEMENT_FRAME_OVERLAYS_RS.contains("fn request_color_edit_frame_overlays<"));
+    assert!(COLOR_EDIT_ELEMENT_FRAME_OVERLAYS_RS.contains("fn request_color_edit_frame_overlays("));
     assert!(COLOR_EDIT_ELEMENT_FRAME_OVERLAYS_RS.contains("request_popup_overlay("));
     assert!(COLOR_EDIT_ELEMENT_FRAME_OVERLAYS_RS.contains("request_color_tooltip_overlay("));
     assert!(COLOR_EDIT_ELEMENT_FRAME_OVERLAYS_RS.contains("request_color_copy_menu_overlay("));
@@ -330,7 +330,7 @@ fn color_edit_popup_is_a_real_preset_palette_not_a_stub() {
     assert!(!COLOR_EDIT_ELEMENT_FRAME_OVERLAYS_RS.contains("Location::caller"));
     assert!(!COLOR_EDIT_ELEMENT_FRAME_OVERLAYS_RS.contains("cx.keyed("));
     assert!(COLOR_EDIT_ELEMENT_FRAME_SETUP_RS.contains("struct ColorEditFrameSetup"));
-    assert!(COLOR_EDIT_ELEMENT_FRAME_SETUP_RS.contains("fn color_edit_frame_setup<"));
+    assert!(COLOR_EDIT_ELEMENT_FRAME_SETUP_RS.contains("fn color_edit_frame_setup("));
     assert!(COLOR_EDIT_ELEMENT_FRAME_SETUP_RS.contains("popup_open_model(cx)"));
     assert!(COLOR_EDIT_ELEMENT_FRAME_SETUP_RS.contains("tooltip_open_model(cx)"));
     assert!(COLOR_EDIT_ELEMENT_FRAME_SETUP_RS.contains("copy_menu_open_model(cx)"));
@@ -397,14 +397,14 @@ fn color_edit_popup_is_a_real_preset_palette_not_a_stub() {
         )
     );
     assert!(COLOR_EDIT_INPUT_RS.contains("pub(super) struct ColorEditInputArgs"));
-    assert!(COLOR_EDIT_INPUT_RS.contains("pub(super) fn color_hex_input<"));
+    assert!(COLOR_EDIT_INPUT_RS.contains("pub(super) fn color_hex_input("));
     assert!(COLOR_EDIT_INPUT_RS.contains("TextInputProps::new"));
     assert!(COLOR_EDIT_INPUT_RS.contains("key_add_on_key_down_capture_for"));
     assert!(COLOR_EDIT_INPUT_RS.contains("KeyCode::Enter"));
     assert!(COLOR_EDIT_INPUT_RS.contains("KeyCode::Escape"));
     assert!(COLOR_EDIT_INPUT_RS.contains("parse_hex("));
     assert!(COLOR_EDIT_LAYOUT_RS.contains("pub(super) struct ColorEditRootLayoutArgs"));
-    assert!(COLOR_EDIT_LAYOUT_RS.contains("pub(super) fn color_edit_root_layout<"));
+    assert!(COLOR_EDIT_LAYOUT_RS.contains("pub(super) fn color_edit_root_layout("));
     assert!(COLOR_EDIT_LAYOUT_RS.contains("editor_status_badge_text_props"));
     assert!(COLOR_EDIT_LAYOUT_RS.contains("Axis::Vertical"));
     assert!(COLOR_EDIT_LAYOUT_RS.contains("Axis::Horizontal"));
@@ -413,12 +413,12 @@ fn color_edit_popup_is_a_real_preset_palette_not_a_stub() {
     assert!(COLOR_EDIT_SWATCH_RS.contains("pub(super) struct ColorEditSwatchArgs"));
     assert!(COLOR_EDIT_SWATCH_RS.contains("mod element;"));
     assert!(COLOR_EDIT_SWATCH_RS.contains("pub(super) use element::color_swatch;"));
-    assert!(!COLOR_EDIT_SWATCH_RS.contains("pub(super) fn color_swatch<"));
+    assert!(!COLOR_EDIT_SWATCH_RS.contains("pub(super) fn color_swatch("));
     assert!(!COLOR_EDIT_SWATCH_RS.contains("PressableProps"));
     assert!(!COLOR_EDIT_SWATCH_RS.contains("pressable_add_on_activate"));
     assert!(
         COLOR_EDIT_SWATCH_ELEMENT_RS
-            .contains("pub(in crate::controls::color_edit) fn color_swatch<")
+            .contains("pub(in crate::controls::color_edit) fn color_swatch(")
     );
     assert!(COLOR_EDIT_SWATCH_ELEMENT_RS.contains("PressableProps"));
     assert!(COLOR_EDIT_SWATCH_ELEMENT_RS.contains("pressable_add_on_activate"));
@@ -457,10 +457,10 @@ fn color_edit_popup_is_a_real_preset_palette_not_a_stub() {
     assert!(COLOR_EDIT_RECORDS_PALETTE_RS.contains("const COLOR_PRESETS:"));
     assert!(COLOR_EDIT_POPUP_SWATCHES_RS.contains("mod slot;"));
     assert!(COLOR_EDIT_POPUP_SWATCHES_RS.contains("use self::slot::preset_swatch;"));
-    assert!(COLOR_EDIT_POPUP_SWATCHES_RS.contains("fn swatch_row<"));
+    assert!(COLOR_EDIT_POPUP_SWATCHES_RS.contains("fn swatch_row("));
     assert!(!COLOR_EDIT_POPUP_SWATCHES_RS.contains("take_delivered_color_drop("));
     assert!(!COLOR_EDIT_POPUP_SWATCHES_RS.contains("ColorEditPaletteSlotDrop::new("));
-    assert!(COLOR_EDIT_POPUP_SWATCHES_SLOT_RS.contains("fn preset_swatch<"));
+    assert!(COLOR_EDIT_POPUP_SWATCHES_SLOT_RS.contains("fn preset_swatch("));
     assert!(COLOR_EDIT_POPUP_SWATCHES_SLOT_RS.contains("mod activation;"));
     assert!(COLOR_EDIT_POPUP_SWATCHES_SLOT_RS.contains("mod delivery;"));
     assert!(COLOR_EDIT_POPUP_SWATCHES_SLOT_RS.contains("mod visual;"));
@@ -473,18 +473,16 @@ fn color_edit_popup_is_a_real_preset_palette_not_a_stub() {
     assert!(!COLOR_EDIT_POPUP_SWATCHES_SLOT_RS.contains("ColorEditPaletteSlotDrop::new("));
     assert!(!COLOR_EDIT_POPUP_SWATCHES_SLOT_RS.contains("color_preview_stack("));
     assert!(COLOR_EDIT_POPUP_SWATCHES_SLOT_ACTIVATION_RS.contains("fn preset_swatch_on_activate("));
-    assert!(
-        COLOR_EDIT_POPUP_SWATCHES_SLOT_ACTIVATION_RS
-            .contains("host.request_redraw(action_cx.window)")
-    );
+    assert!(COLOR_EDIT_POPUP_SWATCHES_SLOT_ACTIVATION_RS.contains("action_cx.request_redraw()"));
     assert!(COLOR_EDIT_POPUP_SWATCHES_SLOT_DELIVERY_RS.contains("take_delivered_color_drop(cx,"));
     assert!(COLOR_EDIT_POPUP_SWATCHES_SLOT_DELIVERY_RS.contains("ColorEditPaletteSlotDrop::new("));
-    assert!(COLOR_EDIT_POPUP_SWATCHES_SLOT_DELIVERY_RS.contains("UiActionHostAdapter"));
+    assert!(COLOR_EDIT_POPUP_SWATCHES_SLOT_DELIVERY_RS.contains("UiTree::new()"));
+    assert!(COLOR_EDIT_POPUP_SWATCHES_SLOT_DELIVERY_RS.contains("ui.invoke_action("));
     assert!(COLOR_EDIT_POPUP_SWATCHES_SLOT_VISUAL_RS.contains("color_preview_stack("));
     assert!(COLOR_EDIT_POPUP_PREVIEW_RS.contains("use fill::{"));
     assert!(COLOR_EDIT_POPUP_PREVIEW_RS.contains("mod side;"));
     assert!(COLOR_EDIT_POPUP_PREVIEW_RS.contains("use side::{"));
-    assert!(COLOR_EDIT_POPUP_PREVIEW_FILL_RS.contains("fn color_preview_stack<"));
+    assert!(COLOR_EDIT_POPUP_PREVIEW_FILL_RS.contains("fn color_preview_stack("));
     assert!(COLOR_EDIT_POPUP_PREVIEW_RS.contains(
         "pub(in crate::controls::color_edit) use fill::checkerboard::checkerboard_cell_color;"
     ));
@@ -500,9 +498,9 @@ fn color_edit_popup_is_a_real_preset_palette_not_a_stub() {
             "pub(in crate::controls::color_edit) use checkerboard::checkerboard_cell_color"
         )
     );
-    assert!(!COLOR_EDIT_POPUP_PREVIEW_FILL_RS.contains("fn checkerboard_grid<"));
+    assert!(!COLOR_EDIT_POPUP_PREVIEW_FILL_RS.contains("fn checkerboard_grid("));
     assert!(!COLOR_EDIT_POPUP_PREVIEW_FILL_RS.contains("fn checkerboard_cell_color("));
-    assert!(COLOR_EDIT_POPUP_PREVIEW_FILL_CHECKERBOARD_RS.contains("fn checkerboard_grid<"));
+    assert!(COLOR_EDIT_POPUP_PREVIEW_FILL_CHECKERBOARD_RS.contains("fn checkerboard_grid("));
     assert!(COLOR_EDIT_POPUP_PREVIEW_FILL_CHECKERBOARD_RS.contains("fn checkerboard_cell_color("));
     assert!(COLOR_EDIT_POPUP_PREVIEW_FILL_CHECKERBOARD_RS.contains("CHECKERBOARD_LIGHT_RGB"));
     assert!(COLOR_EDIT_POPUP_PREVIEW_FILL_CHECKERBOARD_RS.contains("CanvasProps"));
@@ -522,12 +520,12 @@ fn color_edit_popup_is_a_real_preset_palette_not_a_stub() {
     );
     assert!(!COLOR_EDIT_POPUP_PREVIEW_SIDE_RS.contains("OnActivate"));
     assert!(!COLOR_EDIT_POPUP_PREVIEW_SIDE_RS.contains("PressableProps"));
-    assert!(!COLOR_EDIT_POPUP_PREVIEW_SIDE_RS.contains("fn current_preview_cell<"));
-    assert!(!COLOR_EDIT_POPUP_PREVIEW_SIDE_RS.contains("fn preview_cell_content<"));
+    assert!(!COLOR_EDIT_POPUP_PREVIEW_SIDE_RS.contains("fn current_preview_cell("));
+    assert!(!COLOR_EDIT_POPUP_PREVIEW_SIDE_RS.contains("fn preview_cell_content("));
     assert!(!COLOR_EDIT_POPUP_PREVIEW_SIDE_RS.contains("fn preview_cell_layout()"));
     assert!(!COLOR_EDIT_POPUP_PREVIEW_SIDE_RS.contains("editor_preview_caption_text_props"));
-    assert!(COLOR_EDIT_POPUP_PREVIEW_SIDE_CELL_RS.contains("fn current_preview_cell<"));
-    assert!(COLOR_EDIT_POPUP_PREVIEW_SIDE_CELL_RS.contains("fn preview_cell_content<"));
+    assert!(COLOR_EDIT_POPUP_PREVIEW_SIDE_CELL_RS.contains("fn current_preview_cell("));
+    assert!(COLOR_EDIT_POPUP_PREVIEW_SIDE_CELL_RS.contains("fn preview_cell_content("));
     assert!(COLOR_EDIT_POPUP_PREVIEW_SIDE_CELL_RS.contains("fn preview_cell_layout()"));
     assert!(COLOR_EDIT_POPUP_PREVIEW_SIDE_CELL_RS.contains("SIDE_PREVIEW_SWATCH_WIDTH"));
     assert!(COLOR_EDIT_POPUP_PREVIEW_SIDE_CELL_RS.contains("SIDE_PREVIEW_SWATCH_HEIGHT"));
@@ -535,7 +533,7 @@ fn color_edit_popup_is_a_real_preset_palette_not_a_stub() {
     assert!(COLOR_EDIT_POPUP_PREVIEW_SIDE_CELL_RS.contains("color_preview_stack"));
     assert!(COLOR_EDIT_POPUP_PREVIEW_SIDE_CELL_RS.contains("format_hex"));
     assert!(
-        COLOR_EDIT_POPUP_PREVIEW_SIDE_ORIGINAL_RS.contains("fn original_reference_preview_cell<")
+        COLOR_EDIT_POPUP_PREVIEW_SIDE_ORIGINAL_RS.contains("fn original_reference_preview_cell(")
     );
     assert!(
         COLOR_EDIT_POPUP_PREVIEW_SIDE_ORIGINAL_RS
@@ -558,12 +556,12 @@ fn color_edit_popup_is_a_real_preset_palette_not_a_stub() {
         COLOR_EDIT_POPUP_PICKER_RS
             .contains("pub(super) use layout::{hsv_hue_wheel_picker, hsv_picker};")
     );
-    assert!(!COLOR_EDIT_POPUP_PICKER_RS.contains("fn hsv_picker<"));
-    assert!(!COLOR_EDIT_POPUP_PICKER_RS.contains("fn hsv_hue_wheel_picker<"));
+    assert!(!COLOR_EDIT_POPUP_PICKER_RS.contains("fn hsv_picker("));
+    assert!(!COLOR_EDIT_POPUP_PICKER_RS.contains("fn hsv_hue_wheel_picker("));
     assert!(!COLOR_EDIT_POPUP_PICKER_RS.contains("derived_test_id("));
     assert!(!COLOR_EDIT_POPUP_PICKER_RS.contains("cx.flex("));
-    assert!(COLOR_EDIT_POPUP_PICKER_LAYOUT_RS.contains("fn hsv_picker<"));
-    assert!(COLOR_EDIT_POPUP_PICKER_LAYOUT_RS.contains("fn hsv_hue_wheel_picker<"));
+    assert!(COLOR_EDIT_POPUP_PICKER_LAYOUT_RS.contains("fn hsv_picker("));
+    assert!(COLOR_EDIT_POPUP_PICKER_LAYOUT_RS.contains("fn hsv_hue_wheel_picker("));
     assert!(
         COLOR_EDIT_POPUP_PICKER_LAYOUT_RS.contains("derived_test_id(test_id.as_ref(), \"sv\")")
     );
@@ -586,24 +584,24 @@ fn color_edit_popup_is_a_real_preset_palette_not_a_stub() {
     assert!(COLOR_EDIT_POPUP_PICKER_SV_RS.contains(
         "pub(in crate::controls::color_edit::popup) use preview::sv_picker_preview_stack;"
     ));
-    assert!(COLOR_EDIT_POPUP_PICKER_SV_BAR_RS.contains("fn sv_picker<"));
+    assert!(COLOR_EDIT_POPUP_PICKER_SV_BAR_RS.contains("fn sv_picker("));
     assert!(COLOR_EDIT_POPUP_PICKER_SV_PREVIEW_RS.contains("mod grid;"));
     assert!(COLOR_EDIT_POPUP_PICKER_SV_PREVIEW_RS.contains("mod thumb;"));
-    assert!(COLOR_EDIT_POPUP_PICKER_SV_PREVIEW_RS.contains("fn sv_picker_preview_stack<"));
+    assert!(COLOR_EDIT_POPUP_PICKER_SV_PREVIEW_RS.contains("fn sv_picker_preview_stack("));
     assert!(COLOR_EDIT_POPUP_PICKER_SV_PREVIEW_RS.contains("sv_picker_grid(cx, hsv.hue)"));
     assert!(
         COLOR_EDIT_POPUP_PICKER_SV_PREVIEW_RS
             .contains("sv_picker_thumb_overlay(cx, hsv.saturation, hsv.value)")
     );
-    assert!(!COLOR_EDIT_POPUP_PICKER_SV_PREVIEW_RS.contains("fn sv_picker_grid<"));
-    assert!(!COLOR_EDIT_POPUP_PICKER_SV_PREVIEW_RS.contains("fn sv_picker_thumb_overlay<"));
+    assert!(!COLOR_EDIT_POPUP_PICKER_SV_PREVIEW_RS.contains("fn sv_picker_grid("));
+    assert!(!COLOR_EDIT_POPUP_PICKER_SV_PREVIEW_RS.contains("fn sv_picker_thumb_overlay("));
     assert!(!COLOR_EDIT_POPUP_PICKER_SV_PREVIEW_RS.contains("SV_PICKER_STEPS"));
-    assert!(COLOR_EDIT_POPUP_PICKER_SV_PREVIEW_GRID_RS.contains("fn sv_picker_grid<"));
+    assert!(COLOR_EDIT_POPUP_PICKER_SV_PREVIEW_GRID_RS.contains("fn sv_picker_grid("));
     assert!(COLOR_EDIT_POPUP_PICKER_SV_PREVIEW_GRID_RS.contains("SV_PICKER_STEPS"));
     assert!(COLOR_EDIT_POPUP_PICKER_SV_PREVIEW_GRID_RS.contains("unit_from_step"));
     assert!(COLOR_EDIT_POPUP_PICKER_SV_PREVIEW_GRID_RS.contains("GridProps"));
-    assert!(COLOR_EDIT_POPUP_PICKER_SV_PREVIEW_THUMB_RS.contains("fn sv_picker_thumb_overlay<"));
-    assert!(COLOR_EDIT_POPUP_PICKER_SV_PREVIEW_THUMB_RS.contains("fn sv_thumb_vertical_spacer<"));
+    assert!(COLOR_EDIT_POPUP_PICKER_SV_PREVIEW_THUMB_RS.contains("fn sv_picker_thumb_overlay("));
+    assert!(COLOR_EDIT_POPUP_PICKER_SV_PREVIEW_THUMB_RS.contains("fn sv_thumb_vertical_spacer("));
     assert!(COLOR_EDIT_POPUP_PICKER_SV_PREVIEW_THUMB_RS.contains("Axis::Vertical"));
     assert!(COLOR_EDIT_POPUP_PICKER_SV_PREVIEW_THUMB_RS.contains("horizontal_bar_thumb_spacer"));
     assert!(COLOR_EDIT_POPUP_PICKER_HUE_BAR_RS.contains("mod bar;"));
@@ -613,10 +611,10 @@ fn color_edit_popup_is_a_real_preset_palette_not_a_stub() {
     assert!(COLOR_EDIT_POPUP_PICKER_HUE_BAR_RS.contains(
         "pub(in crate::controls::color_edit::popup) use preview::hue_bar_preview_stack;"
     ));
-    assert!(COLOR_EDIT_POPUP_PICKER_HUE_BAR_BAR_RS.contains("fn hue_bar<"));
+    assert!(COLOR_EDIT_POPUP_PICKER_HUE_BAR_BAR_RS.contains("fn hue_bar("));
     assert!(COLOR_EDIT_POPUP_PICKER_HUE_BAR_PREVIEW_RS.contains("mod gradient;"));
     assert!(COLOR_EDIT_POPUP_PICKER_HUE_BAR_PREVIEW_RS.contains("mod thumb;"));
-    assert!(COLOR_EDIT_POPUP_PICKER_HUE_BAR_PREVIEW_RS.contains("fn hue_bar_preview_stack<"));
+    assert!(COLOR_EDIT_POPUP_PICKER_HUE_BAR_PREVIEW_RS.contains("fn hue_bar_preview_stack("));
     assert!(
         COLOR_EDIT_POPUP_PICKER_HUE_BAR_PREVIEW_RS.contains("vertical_hue_gradient_overlay(cx)")
     );
@@ -624,21 +622,21 @@ fn color_edit_popup_is_a_real_preset_palette_not_a_stub() {
         COLOR_EDIT_POPUP_PICKER_HUE_BAR_PREVIEW_RS.contains("vertical_bar_thumb_overlay(cx, hue)")
     );
     assert!(
-        !COLOR_EDIT_POPUP_PICKER_HUE_BAR_PREVIEW_RS.contains("fn vertical_hue_gradient_overlay<")
+        !COLOR_EDIT_POPUP_PICKER_HUE_BAR_PREVIEW_RS.contains("fn vertical_hue_gradient_overlay(")
     );
-    assert!(!COLOR_EDIT_POPUP_PICKER_HUE_BAR_PREVIEW_RS.contains("fn vertical_bar_thumb_overlay<"));
+    assert!(!COLOR_EDIT_POPUP_PICKER_HUE_BAR_PREVIEW_RS.contains("fn vertical_bar_thumb_overlay("));
     assert!(!COLOR_EDIT_POPUP_PICKER_HUE_BAR_PREVIEW_RS.contains("HUE_BAR_STEPS"));
     assert!(
         COLOR_EDIT_POPUP_PICKER_HUE_BAR_PREVIEW_GRADIENT_RS
-            .contains("fn vertical_hue_gradient_overlay<")
+            .contains("fn vertical_hue_gradient_overlay(")
     );
     assert!(COLOR_EDIT_POPUP_PICKER_HUE_BAR_PREVIEW_GRADIENT_RS.contains("HUE_BAR_STEPS"));
     assert!(COLOR_EDIT_POPUP_PICKER_HUE_BAR_PREVIEW_GRADIENT_RS.contains("GridProps"));
     assert!(
-        COLOR_EDIT_POPUP_PICKER_HUE_BAR_PREVIEW_THUMB_RS.contains("fn vertical_bar_thumb_overlay<")
+        COLOR_EDIT_POPUP_PICKER_HUE_BAR_PREVIEW_THUMB_RS.contains("fn vertical_bar_thumb_overlay(")
     );
     assert!(
-        COLOR_EDIT_POPUP_PICKER_HUE_BAR_PREVIEW_THUMB_RS.contains("fn vertical_bar_thumb_spacer<")
+        COLOR_EDIT_POPUP_PICKER_HUE_BAR_PREVIEW_THUMB_RS.contains("fn vertical_bar_thumb_spacer(")
     );
     assert!(COLOR_EDIT_POPUP_PICKER_HUE_BAR_PREVIEW_THUMB_RS.contains("Axis::Vertical"));
     assert!(COLOR_EDIT_POPUP_PICKER_ALPHA_RS.contains("mod bar;"));
@@ -651,7 +649,7 @@ fn color_edit_popup_is_a_real_preset_palette_not_a_stub() {
     assert!(COLOR_EDIT_POPUP_PICKER_ALPHA_RS.contains("pub(super) use bar::vertical_alpha_bar;"));
     assert!(COLOR_EDIT_POPUP_PICKER_ALPHA_BAR_RS.contains("mod pointer;"));
     assert!(COLOR_EDIT_POPUP_PICKER_ALPHA_BAR_RS.contains("mod surface;"));
-    assert!(COLOR_EDIT_POPUP_PICKER_ALPHA_BAR_RS.contains("fn vertical_alpha_bar<"));
+    assert!(COLOR_EDIT_POPUP_PICKER_ALPHA_BAR_RS.contains("fn vertical_alpha_bar("));
     assert!(
         COLOR_EDIT_POPUP_PICKER_ALPHA_BAR_RS
             .contains("install_vertical_alpha_bar_pointer_handlers(")
@@ -662,11 +660,11 @@ fn color_edit_popup_is_a_real_preset_palette_not_a_stub() {
     assert!(!COLOR_EDIT_POPUP_PICKER_ALPHA_BAR_RS.contains("apply_alpha_bar_position("));
     assert!(
         COLOR_EDIT_POPUP_PICKER_ALPHA_BAR_POINTER_RS
-            .contains("fn install_vertical_alpha_bar_pointer_handlers<")
+            .contains("fn install_vertical_alpha_bar_pointer_handlers(")
     );
     assert!(
         COLOR_EDIT_POPUP_PICKER_ALPHA_BAR_POINTER_RS
-            .contains("fn install_alpha_bar_pointer_handlers<")
+            .contains("fn install_alpha_bar_pointer_handlers(")
     );
     assert!(COLOR_EDIT_POPUP_PICKER_ALPHA_BAR_POINTER_RS.contains("pressable_add_on_pointer_down"));
     assert!(COLOR_EDIT_POPUP_PICKER_ALPHA_BAR_POINTER_RS.contains("pressable_add_on_pointer_move"));
@@ -676,17 +674,18 @@ fn color_edit_popup_is_a_real_preset_palette_not_a_stub() {
     assert!(
         COLOR_EDIT_POPUP_PICKER_ALPHA_BAR_POINTER_RS.contains("apply_vertical_alpha_bar_position(")
     );
-    assert!(COLOR_EDIT_POPUP_PICKER_ALPHA_BAR_POINTER_RS.contains("host.capture_pointer()"));
+    assert!(COLOR_EDIT_POPUP_PICKER_ALPHA_BAR_POINTER_RS.contains("action_cx.capture_pointer()"));
     assert!(
-        COLOR_EDIT_POPUP_PICKER_ALPHA_BAR_POINTER_RS.contains("host.release_pointer_capture()")
+        COLOR_EDIT_POPUP_PICKER_ALPHA_BAR_POINTER_RS
+            .contains("action_cx.release_pointer_capture()")
     );
     assert!(COLOR_EDIT_POPUP_PICKER_ALPHA_BAR_RS.contains("vertical_alpha_bar_surface("));
     assert!(COLOR_EDIT_POPUP_PICKER_ALPHA_BAR_RS.contains("alpha_bar_surface("));
     assert!(!COLOR_EDIT_POPUP_PICKER_ALPHA_BAR_RS.contains("picker_border_and_ring"));
     assert!(
-        COLOR_EDIT_POPUP_PICKER_ALPHA_BAR_SURFACE_RS.contains("fn vertical_alpha_bar_surface<")
+        COLOR_EDIT_POPUP_PICKER_ALPHA_BAR_SURFACE_RS.contains("fn vertical_alpha_bar_surface(")
     );
-    assert!(COLOR_EDIT_POPUP_PICKER_ALPHA_BAR_SURFACE_RS.contains("fn alpha_bar_surface<"));
+    assert!(COLOR_EDIT_POPUP_PICKER_ALPHA_BAR_SURFACE_RS.contains("fn alpha_bar_surface("));
     assert!(COLOR_EDIT_POPUP_PICKER_ALPHA_BAR_SURFACE_RS.contains("picker_border_and_ring"));
     assert!(
         COLOR_EDIT_POPUP_PICKER_ALPHA_BAR_SURFACE_RS.contains("vertical_alpha_bar_preview_stack")
@@ -698,31 +697,31 @@ fn color_edit_popup_is_a_real_preset_palette_not_a_stub() {
     assert!(COLOR_EDIT_POPUP_PICKER_ALPHA_PREVIEW_RS.contains("horizontal_bar_thumb_overlay"));
     assert!(
         COLOR_EDIT_POPUP_PICKER_ALPHA_PREVIEW_GRADIENT_RS
-            .contains("fn vertical_alpha_gradient_overlay<")
+            .contains("fn vertical_alpha_gradient_overlay(")
     );
     assert!(
-        COLOR_EDIT_POPUP_PICKER_ALPHA_PREVIEW_GRADIENT_RS.contains("fn alpha_gradient_overlay<")
+        COLOR_EDIT_POPUP_PICKER_ALPHA_PREVIEW_GRADIENT_RS.contains("fn alpha_gradient_overlay(")
     );
     assert!(COLOR_EDIT_POPUP_PICKER_ALPHA_PREVIEW_GRADIENT_RS.contains("ALPHA_BAR_STEPS"));
     assert!(
-        COLOR_EDIT_POPUP_PICKER_ALPHA_PREVIEW_THUMB_RS.contains("fn horizontal_bar_thumb_overlay<")
+        COLOR_EDIT_POPUP_PICKER_ALPHA_PREVIEW_THUMB_RS.contains("fn horizontal_bar_thumb_overlay(")
     );
     assert!(
-        COLOR_EDIT_POPUP_PICKER_ALPHA_PREVIEW_THUMB_RS.contains("fn vertical_bar_thumb_overlay<")
+        COLOR_EDIT_POPUP_PICKER_ALPHA_PREVIEW_THUMB_RS.contains("fn vertical_bar_thumb_overlay(")
     );
     assert!(
-        COLOR_EDIT_POPUP_PICKER_ALPHA_PREVIEW_THUMB_RS.contains("fn vertical_bar_thumb_spacer<")
+        COLOR_EDIT_POPUP_PICKER_ALPHA_PREVIEW_THUMB_RS.contains("fn vertical_bar_thumb_spacer(")
     );
-    assert!(COLOR_EDIT_POPUP_NUMERIC_RS.contains("fn color_numeric_inputs<"));
+    assert!(COLOR_EDIT_POPUP_NUMERIC_RS.contains("fn color_numeric_inputs("));
     assert!(COLOR_EDIT_POPUP_NUMERIC_RS.contains("mod field;"));
-    assert!(COLOR_EDIT_POPUP_NUMERIC_RS.contains("fn color_numeric_error_line<"));
-    assert!(COLOR_EDIT_POPUP_NUMERIC_FIELD_RS.contains("fn color_numeric_input_field<"));
+    assert!(COLOR_EDIT_POPUP_NUMERIC_RS.contains("fn color_numeric_error_line("));
+    assert!(COLOR_EDIT_POPUP_NUMERIC_FIELD_RS.contains("fn color_numeric_input_field("));
     assert!(COLOR_EDIT_POPUP_NUMERIC_FIELD_RS.contains("parse_color_numeric_input"));
-    assert!(COLOR_EDIT_POPUP_OPTIONS_RS.contains("fn color_picker_options<"));
+    assert!(COLOR_EDIT_POPUP_OPTIONS_RS.contains("fn color_picker_options("));
     assert!(COLOR_EDIT_POPUP_OPTIONS_PICKER_RS.contains("mod card;"));
     assert!(COLOR_EDIT_POPUP_OPTIONS_PICKER_RS.contains("use card::picker_option_button;"));
-    assert!(COLOR_EDIT_POPUP_OPTIONS_PICKER_RS.contains("fn picker_options_row<"));
-    assert!(!COLOR_EDIT_POPUP_OPTIONS_PICKER_RS.contains("fn picker_option_button<"));
+    assert!(COLOR_EDIT_POPUP_OPTIONS_PICKER_RS.contains("fn picker_options_row("));
+    assert!(!COLOR_EDIT_POPUP_OPTIONS_PICKER_RS.contains("fn picker_option_button("));
     assert!(!COLOR_EDIT_POPUP_OPTIONS_PICKER_RS.contains("PressableProps"));
     assert!(!COLOR_EDIT_POPUP_OPTIONS_PICKER_RS.contains("runtime.picker = picker"));
     assert!(!COLOR_EDIT_POPUP_OPTIONS_PICKER_RS.contains("picker_option_thumbnail"));
@@ -730,7 +729,7 @@ fn color_edit_popup_is_a_real_preset_palette_not_a_stub() {
         !COLOR_EDIT_POPUP_OPTIONS_PICKER_RS.contains("editor_popup_list_option_caption_text_props")
     );
     assert!(!COLOR_EDIT_POPUP_OPTIONS_PICKER_RS.contains("hsv_from_color"));
-    assert!(COLOR_EDIT_POPUP_OPTIONS_PICKER_CARD_RS.contains("fn picker_option_button<"));
+    assert!(COLOR_EDIT_POPUP_OPTIONS_PICKER_CARD_RS.contains("fn picker_option_button("));
     assert!(COLOR_EDIT_POPUP_OPTIONS_PICKER_CARD_RS.contains("PressableProps"));
     assert!(COLOR_EDIT_POPUP_OPTIONS_PICKER_CARD_RS.contains("runtime.picker = picker"));
     assert!(COLOR_EDIT_POPUP_OPTIONS_PICKER_CARD_RS.contains("picker_option_thumbnail"));
@@ -739,7 +738,7 @@ fn color_edit_popup_is_a_real_preset_palette_not_a_stub() {
             .contains("editor_popup_list_option_caption_text_props")
     );
     assert!(COLOR_EDIT_POPUP_OPTIONS_PICKER_CARD_RS.contains("hsv_from_color"));
-    assert!(COLOR_EDIT_POPUP_OPTIONS_RS.contains("fn alpha_bar_option<"));
+    assert!(COLOR_EDIT_POPUP_OPTIONS_RS.contains("fn alpha_bar_option("));
     assert!(COLOR_EDIT_MODEL_RS.contains("mod hsv;"));
     assert!(COLOR_EDIT_MODEL_RS.contains("pub(super) use hsv::{"));
     assert!(COLOR_EDIT_MODEL_RS.contains("mod numeric;"));
@@ -772,10 +771,10 @@ fn color_edit_popup_is_a_real_preset_palette_not_a_stub() {
     assert!(COLOR_EDIT_MODEL_NUMERIC_PARSE_RS.contains("fn parse_hsv_numeric_input("));
     assert!(COLOR_EDIT_MODEL_HSV_RS.contains("fn rgb_to_hsv("));
     assert!(COLOR_EDIT_MODEL_HSV_RS.contains("fn hsv_to_rgb("));
-    assert!(COLOR_EDIT_POPUP_PICKER_ALPHA_BAR_RS.contains("fn alpha_bar<"));
+    assert!(COLOR_EDIT_POPUP_PICKER_ALPHA_BAR_RS.contains("fn alpha_bar("));
     assert!(COLOR_EDIT_POPUP_PICKER_ALPHA_BAR_SURFACE_RS.contains("alpha_bar_preview_stack"));
     assert!(
-        COLOR_EDIT_POPUP_PICKER_ALPHA_PREVIEW_GRADIENT_RS.contains("fn alpha_gradient_overlay<")
+        COLOR_EDIT_POPUP_PICKER_ALPHA_PREVIEW_GRADIENT_RS.contains("fn alpha_gradient_overlay(")
     );
     assert!(COLOR_EDIT_POPUP_PICKER_ALPHA_RS.contains("fn alpha_from_local_x("));
     assert!(COLOR_EDIT_OPTIONS_POPUP_RS.contains("pub struct ColorEditPopupOptions"));
@@ -813,14 +812,14 @@ fn color_edit_popup_is_a_real_preset_palette_not_a_stub() {
     assert!(COLOR_EDIT_OPTIONS_POPUP_TYPES_RS.contains("pub enum ColorEditPopupPicker"));
     assert!(COLOR_EDIT_OPTIONS_POPUP_TYPES_RS.contains("ColorEditPopupPicker::HsvHueWheel"));
     assert!(COLOR_EDIT_OPTIONS_POPUP_RUNTIME_RS.contains("struct ColorEditPopupRuntimeOptions"));
-    assert!(COLOR_EDIT_STATE_RS.contains("fn popup_open_model<"));
-    assert!(COLOR_EDIT_STATE_RS.contains("fn tooltip_open_model<"));
-    assert!(COLOR_EDIT_STATE_RS.contains("fn copy_menu_open_model<"));
-    assert!(COLOR_EDIT_STATE_RS.contains("fn reference_model<"));
-    assert!(COLOR_EDIT_STATE_RS.contains("fn draft_model<"));
-    assert!(COLOR_EDIT_STATE_RS.contains("fn error_model<"));
-    assert!(COLOR_EDIT_STATE_RS.contains("fn popup_runtime_options_model<"));
-    assert!(COLOR_EDIT_STATE_RS.contains("fn sync_popup_runtime_options<"));
+    assert!(COLOR_EDIT_STATE_RS.contains("fn popup_open_model("));
+    assert!(COLOR_EDIT_STATE_RS.contains("fn tooltip_open_model("));
+    assert!(COLOR_EDIT_STATE_RS.contains("fn copy_menu_open_model("));
+    assert!(COLOR_EDIT_STATE_RS.contains("fn reference_model("));
+    assert!(COLOR_EDIT_STATE_RS.contains("fn draft_model("));
+    assert!(COLOR_EDIT_STATE_RS.contains("fn error_model("));
+    assert!(COLOR_EDIT_STATE_RS.contains("fn popup_runtime_options_model("));
+    assert!(COLOR_EDIT_STATE_RS.contains("fn sync_popup_runtime_options("));
     assert!(COLOR_EDIT_OPTIONS_POPUP_TYPES_RS.contains("pub enum ColorEditPopupNumericInputs"));
     assert!(COLOR_EDIT_OPTIONS_POPUP_TYPES_RS.contains("pub enum ColorEditPopupSidePreview"));
     assert!(!COLOR_EDIT_OPTIONS_RS.contains("pub struct ColorEditTooltipOptions"));
@@ -834,14 +833,14 @@ fn color_edit_popup_is_a_real_preset_palette_not_a_stub() {
     assert!(COLOR_EDIT_RECORDS_EYEDROPPER_RS.contains("pub struct ColorEditEyedropperRequest"));
     assert!(COLOR_EDIT_RECORDS_EYEDROPPER_RS.contains("pub type OnColorEditEyedropper"));
     assert!(COLOR_EDIT_OPTIONS_RS.contains("pub on_eyedropper: Option<OnColorEditEyedropper>"));
-    assert!(COLOR_EDIT_POPUP_COPY_RS.contains("fn request_color_copy_menu_overlay<"));
+    assert!(COLOR_EDIT_POPUP_COPY_RS.contains("fn request_color_copy_menu_overlay("));
     assert!(COLOR_EDIT_POPUP_COPY_RS.contains("mod entries;"));
     assert!(COLOR_EDIT_POPUP_COPY_RS.contains("mod panel;"));
     assert!(COLOR_EDIT_POPUP_COPY_RS.contains("mod row;"));
     assert!(COLOR_EDIT_POPUP_COPY_ENTRIES_RS.contains("fn color_copy_entries("));
-    assert!(COLOR_EDIT_POPUP_COPY_PANEL_RS.contains("fn color_copy_menu_panel<"));
-    assert!(COLOR_EDIT_POPUP_COPY_ROW_RS.contains("Effect::ClipboardWriteText"));
-    assert!(!COLOR_EDIT_POPUP_COPY_RS.contains("Effect::ClipboardWriteText"));
+    assert!(COLOR_EDIT_POPUP_COPY_PANEL_RS.contains("fn color_copy_menu_panel("));
+    assert!(COLOR_EDIT_POPUP_COPY_ROW_RS.contains("action_cx.write_clipboard_text("));
+    assert!(!COLOR_EDIT_POPUP_COPY_RS.contains("write_clipboard_text("));
     assert!(COLOR_EDIT_POPUP_RS.contains("mod body;"));
     assert!(COLOR_EDIT_POPUP_RS.contains("pub(super) use self::request::request_popup_overlay;"));
     assert!(COLOR_EDIT_POPUP_RS.contains("mod request;"));
@@ -854,13 +853,13 @@ fn color_edit_popup_is_a_real_preset_palette_not_a_stub() {
         COLOR_EDIT_POPUP_REQUEST_RS
             .contains("use super::body::{ColorPopupBodyArgs, color_popup_body};")
     );
-    assert!(COLOR_EDIT_POPUP_REQUEST_RS.contains("request_popup_overlay<"));
+    assert!(COLOR_EDIT_POPUP_REQUEST_RS.contains("request_popup_overlay("));
     assert!(COLOR_EDIT_POPUP_REQUEST_RS.contains("OverlayRequest::dismissible_menu"));
     assert!(COLOR_EDIT_POPUP_REQUEST_RS.contains("on_close_auto_focus"));
     assert!(COLOR_EDIT_POPUP_REQUEST_RS.contains("color_popup_body("));
     assert!(!COLOR_EDIT_POPUP_REQUEST_RS.contains("color_eyedropper_action("));
     assert!(!COLOR_EDIT_POPUP_REQUEST_RS.contains("picker_side_preview_row("));
-    assert!(COLOR_EDIT_POPUP_EYEDROPPER_RS.contains("fn color_eyedropper_action<"));
+    assert!(COLOR_EDIT_POPUP_EYEDROPPER_RS.contains("fn color_eyedropper_action("));
     assert!(COLOR_EDIT_POPUP_EYEDROPPER_RS.contains("ColorEditEyedropperRequest::new("));
     assert!(!COLOR_EDIT_POPUP_EYEDROPPER_RS.contains("Effect::"));
     assert!(COLOR_EDIT_DRAG_DROP_RS.contains("mod delivery;"));
@@ -886,7 +885,7 @@ fn color_edit_popup_is_a_real_preset_palette_not_a_stub() {
     assert!(COLOR_EDIT_DRAG_DROP_RS.contains(
         "pub(super) use store::{color_drag_drop_store_for, prune_color_drag_drop_store};"
     ));
-    assert!(COLOR_EDIT_DRAG_DROP_RS.contains("fn update_color_drop_target<"));
+    assert!(COLOR_EDIT_DRAG_DROP_RS.contains("fn update_color_drop_target("));
     assert!(!COLOR_EDIT_DRAG_DROP_RS.contains("pressable_add_on_pointer_move"));
     assert!(!COLOR_EDIT_DRAG_DROP_RS.contains("PressablePointerDownResult"));
     assert!(!COLOR_EDIT_DRAG_DROP_RS.contains("COMPONENT_IMUI_DRAG_THRESHOLD_PX"));
@@ -894,23 +893,23 @@ fn color_edit_popup_is_a_real_preset_palette_not_a_stub() {
     assert!(!COLOR_EDIT_DRAG_DROP_RS.contains("struct ColorDragDropStoreGlobal"));
     assert!(!COLOR_EDIT_DRAG_DROP_RS.contains("struct ActiveColorDrag"));
     assert!(!COLOR_EDIT_DRAG_DROP_RS.contains("struct DeliveredColorDrop"));
-    assert!(!COLOR_EDIT_DRAG_DROP_RS.contains("fn color_drag_drop_store_for<"));
-    assert!(!COLOR_EDIT_DRAG_DROP_RS.contains("fn prune_color_drag_drop_store<"));
-    assert!(!COLOR_EDIT_DRAG_DROP_RS.contains("fn take_delivered_color_drop<"));
+    assert!(!COLOR_EDIT_DRAG_DROP_RS.contains("fn color_drag_drop_store_for("));
+    assert!(!COLOR_EDIT_DRAG_DROP_RS.contains("fn prune_color_drag_drop_store("));
+    assert!(!COLOR_EDIT_DRAG_DROP_RS.contains("fn take_delivered_color_drop("));
     assert!(!COLOR_EDIT_DRAG_DROP_RS.contains("struct ColorEditDeliveredDropArgs"));
-    assert!(!COLOR_EDIT_DRAG_DROP_RS.contains("fn apply_delivered_color_drop<"));
+    assert!(!COLOR_EDIT_DRAG_DROP_RS.contains("fn apply_delivered_color_drop("));
     assert!(!COLOR_EDIT_DRAG_DROP_RS.contains("take_delivered_color_drop(cx, &args.store"));
     assert!(!COLOR_EDIT_DRAG_DROP_RS.contains("format_hex(next, args.show_alpha)"));
     assert!(!COLOR_EDIT_DRAG_DROP_RS.contains("fn apply_color_drop_payload("));
     assert!(!COLOR_EDIT_DRAG_DROP_RS.contains("fn palette_slot_drop_from_payload("));
-    assert!(COLOR_EDIT_DRAG_DROP_DELIVERY_RS.contains("fn take_delivered_color_drop<"));
+    assert!(COLOR_EDIT_DRAG_DROP_DELIVERY_RS.contains("fn take_delivered_color_drop("));
     assert!(COLOR_EDIT_DRAG_DROP_DELIVERY_RS.contains("st.delivered.remove(&target_id)?"));
     assert!(
         COLOR_EDIT_DRAG_DROP_DELIVERY_RS
             .contains("current_tick.0 > delivered.tick_id.0.saturating_add(1)")
     );
     assert!(COLOR_EDIT_DRAG_DROP_DELIVERY_RS.contains("struct ColorEditDeliveredDropArgs"));
-    assert!(COLOR_EDIT_DRAG_DROP_DELIVERY_RS.contains("fn apply_delivered_color_drop<"));
+    assert!(COLOR_EDIT_DRAG_DROP_DELIVERY_RS.contains("fn apply_delivered_color_drop("));
     assert!(COLOR_EDIT_DRAG_DROP_DELIVERY_RS.contains("take_delivered_color_drop(cx, &args.store"));
     assert!(COLOR_EDIT_DRAG_DROP_DELIVERY_RS.contains("format_hex(next, args.show_alpha)"));
     assert!(COLOR_EDIT_DRAG_DROP_DELIVERY_RS.contains("fn apply_color_drop_payload("));
@@ -942,9 +941,9 @@ fn color_edit_popup_is_a_real_preset_palette_not_a_stub() {
         COLOR_EDIT_DRAG_DROP_STORE_RS
             .contains("pub(in crate::controls::color_edit) struct DeliveredColorDrop")
     );
-    assert!(COLOR_EDIT_DRAG_DROP_STORE_RS.contains("fn color_drag_drop_store_for<H: UiHost>"));
+    assert!(COLOR_EDIT_DRAG_DROP_STORE_RS.contains("fn color_drag_drop_store_for"));
     assert!(COLOR_EDIT_DRAG_DROP_STORE_RS.contains("with_global_mut_untracked"));
-    assert!(COLOR_EDIT_DRAG_DROP_STORE_RS.contains("fn prune_color_drag_drop_store<H: UiHost>"));
+    assert!(COLOR_EDIT_DRAG_DROP_STORE_RS.contains("fn prune_color_drag_drop_store"));
     assert!(COLOR_EDIT_DRAG_DROP_STORE_RS.contains("st.active.remove(session_id)"));
     assert!(
         COLOR_EDIT_DRAG_DROP_STORE_RS
@@ -960,15 +959,15 @@ fn color_edit_popup_is_a_real_preset_palette_not_a_stub() {
             "pub(in crate::controls::color_edit) use handlers::install_color_drag_source;"
         )
     );
-    assert!(COLOR_EDIT_DRAG_DROP_SOURCE_RS.contains("fn resolve_color_drag_threshold<"));
+    assert!(COLOR_EDIT_DRAG_DROP_SOURCE_RS.contains("fn resolve_color_drag_threshold("));
     assert!(COLOR_EDIT_DRAG_DROP_SOURCE_RS.contains("COMPONENT_IMUI_DRAG_THRESHOLD_PX"));
     assert!(!COLOR_EDIT_DRAG_DROP_SOURCE_RS.contains("pressable_add_on_pointer_down"));
     assert!(!COLOR_EDIT_DRAG_DROP_SOURCE_RS.contains("pressable_add_on_pointer_move"));
     assert!(!COLOR_EDIT_DRAG_DROP_SOURCE_RS.contains("pressable_add_on_pointer_up"));
-    assert!(!COLOR_EDIT_DRAG_DROP_SOURCE_RS.contains("begin_cross_window_drag_with_kind"));
+    assert!(!COLOR_EDIT_DRAG_DROP_SOURCE_RS.contains("begin_cross_window_drag("));
     assert!(!COLOR_EDIT_DRAG_DROP_SOURCE_RS.contains("DragPhase::Dragging"));
     assert!(!COLOR_EDIT_DRAG_DROP_SOURCE_RS.contains("fn color_drag_threshold_exceeded("));
-    assert!(COLOR_EDIT_DRAG_DROP_SOURCE_HANDLERS_RS.contains("fn install_color_drag_source<"));
+    assert!(COLOR_EDIT_DRAG_DROP_SOURCE_HANDLERS_RS.contains("fn install_color_drag_source("));
     assert!(COLOR_EDIT_DRAG_DROP_SOURCE_HANDLERS_RS.contains("mod down;"));
     assert!(COLOR_EDIT_DRAG_DROP_SOURCE_HANDLERS_RS.contains("mod move_phase;"));
     assert!(COLOR_EDIT_DRAG_DROP_SOURCE_HANDLERS_RS.contains("mod up;"));
@@ -982,7 +981,7 @@ fn color_edit_popup_is_a_real_preset_palette_not_a_stub() {
     assert!(!COLOR_EDIT_DRAG_DROP_SOURCE_HANDLERS_RS.contains("pressable_add_on_pointer_down"));
     assert!(!COLOR_EDIT_DRAG_DROP_SOURCE_HANDLERS_RS.contains("pressable_add_on_pointer_move"));
     assert!(!COLOR_EDIT_DRAG_DROP_SOURCE_HANDLERS_RS.contains("pressable_add_on_pointer_up"));
-    assert!(!COLOR_EDIT_DRAG_DROP_SOURCE_HANDLERS_RS.contains("begin_cross_window_drag_with_kind"));
+    assert!(!COLOR_EDIT_DRAG_DROP_SOURCE_HANDLERS_RS.contains("begin_cross_window_drag("));
     assert!(!COLOR_EDIT_DRAG_DROP_SOURCE_HANDLERS_RS.contains("DragPhase::Dragging"));
     assert!(
         !COLOR_EDIT_DRAG_DROP_SOURCE_HANDLERS_RS.contains("PressablePointerUpResult::SkipActivate")
@@ -990,30 +989,28 @@ fn color_edit_popup_is_a_real_preset_palette_not_a_stub() {
     assert!(!COLOR_EDIT_DRAG_DROP_SOURCE_HANDLERS_RS.contains("DeliveredColorDrop"));
     assert!(
         COLOR_EDIT_DRAG_DROP_SOURCE_HANDLERS_DOWN_RS
-            .contains("fn install_color_drag_pointer_down<")
+            .contains("fn install_color_drag_pointer_down(")
     );
     assert!(COLOR_EDIT_DRAG_DROP_SOURCE_HANDLERS_DOWN_RS.contains("pressable_add_on_pointer_down"));
     assert!(COLOR_EDIT_DRAG_DROP_SOURCE_HANDLERS_DOWN_RS.contains("MouseButton::Left"));
     assert!(
-        COLOR_EDIT_DRAG_DROP_SOURCE_HANDLERS_DOWN_RS.contains("begin_cross_window_drag_with_kind")
+        COLOR_EDIT_DRAG_DROP_SOURCE_HANDLERS_DOWN_RS.contains("action_cx.begin_cross_window_drag(")
     );
-    assert!(COLOR_EDIT_DRAG_DROP_SOURCE_HANDLERS_DOWN_RS.contains("begin_drag_with_kind"));
+    assert!(COLOR_EDIT_DRAG_DROP_SOURCE_HANDLERS_DOWN_RS.contains("action_cx.begin_drag("));
     assert!(!COLOR_EDIT_DRAG_DROP_SOURCE_HANDLERS_DOWN_RS.contains("DragPhase::Dragging"));
     assert!(!COLOR_EDIT_DRAG_DROP_SOURCE_HANDLERS_DOWN_RS.contains("DeliveredColorDrop"));
     assert!(
         COLOR_EDIT_DRAG_DROP_SOURCE_HANDLERS_MOVE_RS
-            .contains("fn install_color_drag_pointer_move<")
+            .contains("fn install_color_drag_pointer_move(")
     );
     assert!(COLOR_EDIT_DRAG_DROP_SOURCE_HANDLERS_MOVE_RS.contains("pressable_add_on_pointer_move"));
     assert!(COLOR_EDIT_DRAG_DROP_SOURCE_HANDLERS_MOVE_RS.contains("DragPhase::Dragging"));
     assert!(COLOR_EDIT_DRAG_DROP_SOURCE_HANDLERS_MOVE_RS.contains("ActiveColorDrag"));
     assert!(COLOR_EDIT_DRAG_DROP_SOURCE_HANDLERS_MOVE_RS.contains("color_drag_threshold_exceeded"));
-    assert!(
-        !COLOR_EDIT_DRAG_DROP_SOURCE_HANDLERS_MOVE_RS.contains("begin_cross_window_drag_with_kind")
-    );
+    assert!(!COLOR_EDIT_DRAG_DROP_SOURCE_HANDLERS_MOVE_RS.contains("begin_cross_window_drag("));
     assert!(!COLOR_EDIT_DRAG_DROP_SOURCE_HANDLERS_MOVE_RS.contains("DeliveredColorDrop"));
     assert!(
-        COLOR_EDIT_DRAG_DROP_SOURCE_HANDLERS_UP_RS.contains("fn install_color_drag_pointer_up<")
+        COLOR_EDIT_DRAG_DROP_SOURCE_HANDLERS_UP_RS.contains("fn install_color_drag_pointer_up(")
     );
     assert!(COLOR_EDIT_DRAG_DROP_SOURCE_HANDLERS_UP_RS.contains("pressable_add_on_pointer_up"));
     assert!(COLOR_EDIT_DRAG_DROP_SOURCE_HANDLERS_UP_RS.contains("DeliveredColorDrop"));
@@ -1023,30 +1020,28 @@ fn color_edit_popup_is_a_real_preset_palette_not_a_stub() {
     );
     assert!(COLOR_EDIT_DRAG_DROP_SOURCE_HANDLERS_UP_RS.contains("MouseButton::Left"));
     assert!(!COLOR_EDIT_DRAG_DROP_SOURCE_HANDLERS_UP_RS.contains("DragPhase::Dragging"));
-    assert!(
-        !COLOR_EDIT_DRAG_DROP_SOURCE_HANDLERS_UP_RS.contains("begin_cross_window_drag_with_kind")
-    );
+    assert!(!COLOR_EDIT_DRAG_DROP_SOURCE_HANDLERS_UP_RS.contains("begin_cross_window_drag("));
     assert!(COLOR_EDIT_POPUP_PREVIEW_FILL_RS.contains("ColorEditAlphaPreview::Half"));
-    assert!(COLOR_EDIT_POPUP_PREVIEW_SIDE_RS.contains("fn color_side_preview<"));
+    assert!(COLOR_EDIT_POPUP_PREVIEW_SIDE_RS.contains("fn color_side_preview("));
     assert!(COLOR_EDIT_POPUP_PREVIEW_SIDE_CELL_RS.contains("SIDE_PREVIEW_SWATCH_WIDTH"));
     assert!(COLOR_EDIT_POPUP_PREVIEW_SIDE_CELL_RS.contains("SIDE_PREVIEW_SWATCH_HEIGHT"));
     assert!(COLOR_EDIT_POPUP_PREVIEW_SIDE_ORIGINAL_RS.contains("fn restore_reference_color("));
     assert!(COLOR_EDIT_POPUP_PREVIEW_FILL_RS.contains("fn preview_color_for_alpha_visibility("));
     assert!(COLOR_EDIT_POPUP_BODY_RS.contains("struct ColorPopupBodyArgs"));
-    assert!(COLOR_EDIT_POPUP_BODY_RS.contains("fn color_popup_body<"));
+    assert!(COLOR_EDIT_POPUP_BODY_RS.contains("fn color_popup_body("));
     assert!(COLOR_EDIT_POPUP_BODY_RS.contains("mod layout;"));
     assert!(COLOR_EDIT_POPUP_BODY_RS.contains("mod sections;"));
     assert!(COLOR_EDIT_POPUP_BODY_SECTIONS_RS.contains("ColorPopupContentArgs"));
     assert!(COLOR_EDIT_POPUP_BODY_RS.contains("color_popup_content("));
     assert!(COLOR_EDIT_POPUP_BODY_RS.contains("color_popup_width("));
-    assert!(!COLOR_EDIT_POPUP_BODY_RS.contains("fn picker_side_preview_row<"));
+    assert!(!COLOR_EDIT_POPUP_BODY_RS.contains("fn picker_side_preview_row("));
     assert!(!COLOR_EDIT_POPUP_BODY_RS.contains("COLOR_POPUP_WITH_SIDE_PREVIEW_WIDTH"));
     assert!(COLOR_EDIT_POPUP_BODY_SECTIONS_RS.contains("mod assembly;"));
     assert!(
         COLOR_EDIT_POPUP_BODY_SECTIONS_RS
             .contains("pub(super) use assembly::color_popup_body_sections;")
     );
-    assert!(COLOR_EDIT_POPUP_BODY_LAYOUT_RS.contains("fn picker_side_preview_row<"));
+    assert!(COLOR_EDIT_POPUP_BODY_LAYOUT_RS.contains("fn picker_side_preview_row("));
     assert!(COLOR_EDIT_POPUP_BODY_LAYOUT_RS.contains("COLOR_POPUP_WITH_SIDE_PREVIEW_WIDTH"));
     assert!(COLOR_EDIT_POPUP_BODY_LAYOUT_RS.contains("ColorEditPopupPicker::Hidden"));
     assert!(COLOR_EDIT_POPUP_BODY_SECTIONS_RS.contains("mod actions;"));
@@ -1108,7 +1103,7 @@ fn color_edit_popup_is_a_real_preset_palette_not_a_stub() {
     assert!(!COLOR_EDIT_POPUP_BODY_RS.contains("color_picker_options("));
     assert!(!COLOR_EDIT_POPUP_BODY_RS.contains("color_eyedropper_action("));
     assert!(COLOR_EDIT_POPUP_SWATCHES_RS.contains("ColorEditPaletteEntry"));
-    assert!(COLOR_EDIT_POPUP_SWATCHES_RS.contains("fn history_swatches<"));
+    assert!(COLOR_EDIT_POPUP_SWATCHES_RS.contains("fn history_swatches("));
     assert!(COLOR_EDIT_POPUP_SWATCHES_SLOT_RS.contains("preset_swatch_on_activate("));
     assert!(COLOR_EDIT_POPUP_SWATCHES_SLOT_RS.contains("install_color_drag_source("));
     assert!(COLOR_EDIT_POPUP_SWATCHES_SLOT_RS.contains("deliver_preset_swatch_drop("));
@@ -1117,16 +1112,16 @@ fn color_edit_popup_is_a_real_preset_palette_not_a_stub() {
     assert!(COLOR_EDIT_POPUP_SWATCHES_SLOT_DELIVERY_RS.contains("ColorEditPaletteSlotDrop::new("));
     assert!(COLOR_EDIT_POPUP_SWATCHES_SLOT_VISUAL_RS.contains("color_preview_stack("));
     assert!(COLOR_EDIT_POPUP_TOOLTIP_RS.contains("mod panel;"));
-    assert!(COLOR_EDIT_POPUP_TOOLTIP_RS.contains("fn request_color_tooltip_overlay<"));
+    assert!(COLOR_EDIT_POPUP_TOOLTIP_RS.contains("fn request_color_tooltip_overlay("));
     assert!(COLOR_EDIT_POPUP_TOOLTIP_RS.contains("fn color_tooltip_lines("));
     assert!(COLOR_EDIT_POPUP_TOOLTIP_RS.contains("radix_tooltip::tooltip_request("));
-    assert!(COLOR_EDIT_POPUP_TOOLTIP_PANEL_RS.contains("fn color_tooltip_panel<"));
+    assert!(COLOR_EDIT_POPUP_TOOLTIP_PANEL_RS.contains("fn color_tooltip_panel("));
     assert!(COLOR_EDIT_POPUP_TOOLTIP_PANEL_RS.contains("editor_tooltip_readout_text_props("));
     assert!(COLOR_EDIT_POPUP_TOOLTIP_PANEL_RS.contains("SemanticsRole::Tooltip"));
     assert!(!COLOR_EDIT_POPUP_TOOLTIP_RS.contains("editor_tooltip_readout_text_props("));
-    assert!(COLOR_EDIT_POPUP_PICKER_LAYOUT_RS.contains("fn hsv_hue_wheel_picker<"));
+    assert!(COLOR_EDIT_POPUP_PICKER_LAYOUT_RS.contains("fn hsv_hue_wheel_picker("));
     assert!(COLOR_EDIT_POPUP_PICKER_HUE_WHEEL_PICKER_RS.contains("mod pointer;"));
-    assert!(COLOR_EDIT_POPUP_PICKER_HUE_WHEEL_PICKER_RS.contains("fn hue_wheel_picker<"));
+    assert!(COLOR_EDIT_POPUP_PICKER_HUE_WHEEL_PICKER_RS.contains("fn hue_wheel_picker("));
     assert!(
         COLOR_EDIT_POPUP_PICKER_HUE_WHEEL_PICKER_RS.contains("install_hue_wheel_pointer_handlers(")
     );
@@ -1145,16 +1140,18 @@ fn color_edit_popup_is_a_real_preset_palette_not_a_stub() {
             .contains("hue_wheel_target_from_local_position")
     );
     assert!(COLOR_EDIT_POPUP_PICKER_HUE_WHEEL_PICKER_POINTER_RS.contains("MouseButton::Left"));
-    assert!(COLOR_EDIT_POPUP_PICKER_HUE_WHEEL_PICKER_POINTER_RS.contains("host.capture_pointer()"));
+    assert!(
+        COLOR_EDIT_POPUP_PICKER_HUE_WHEEL_PICKER_POINTER_RS.contains("action_cx.capture_pointer()")
+    );
     assert!(
         COLOR_EDIT_POPUP_PICKER_HUE_WHEEL_PICKER_POINTER_RS
-            .contains("host.release_pointer_capture()")
+            .contains("action_cx.release_pointer_capture()")
     );
-    assert!(COLOR_EDIT_POPUP_PICKER_HUE_WHEEL_RS.contains("fn hue_wheel_canvas<"));
+    assert!(COLOR_EDIT_POPUP_PICKER_HUE_WHEEL_RS.contains("fn hue_wheel_canvas("));
     assert!(COLOR_EDIT_POPUP_PICKER_HUE_WHEEL_RS.contains("fn paint_hue_wheel_canvas("));
-    assert!(COLOR_EDIT_POPUP_OPTIONS_THUMBNAIL_RS.contains("fn picker_option_thumbnail<"));
-    assert!(COLOR_EDIT_POPUP_OPTIONS_THUMBNAIL_RS.contains("fn hue_bar_picker_thumbnail<"));
-    assert!(COLOR_EDIT_POPUP_OPTIONS_THUMBNAIL_RS.contains("fn hue_wheel_picker_thumbnail<"));
+    assert!(COLOR_EDIT_POPUP_OPTIONS_THUMBNAIL_RS.contains("fn picker_option_thumbnail("));
+    assert!(COLOR_EDIT_POPUP_OPTIONS_THUMBNAIL_RS.contains("fn hue_bar_picker_thumbnail("));
+    assert!(COLOR_EDIT_POPUP_OPTIONS_THUMBNAIL_RS.contains("fn hue_wheel_picker_thumbnail("));
     assert!(COLOR_EDIT_POPUP_OPTIONS_THUMBNAIL_RS.contains("sv_picker_preview_stack("));
     assert!(COLOR_EDIT_POPUP_OPTIONS_THUMBNAIL_RS.contains("hue_wheel_canvas("));
     assert!(
@@ -1294,7 +1291,7 @@ fn imui_module_stays_a_thin_into_element_adapter_layer() {
         "mod controls;",
         "pub use composites::*;",
         "pub use controls::*;",
-        "pub(super) fn add_editor_element<H: UiHost + 'static>(",
+        "pub(super) fn add_editor_element(",
     ];
 
     for marker in required_markers {
@@ -1309,8 +1306,8 @@ fn imui_module_stays_a_thin_into_element_adapter_layer() {
         "GetStyle",
         "PushStyleVar",
         "ImGuiStyle",
-        "pub fn text_field<H: UiHost + 'static>(",
-        "pub fn property_group<H: UiHost + 'static>(",
+        "pub fn text_field(",
+        "pub fn property_group(",
         "EditorThemePresetPicker",
     ] {
         assert!(
@@ -1320,10 +1317,7 @@ fn imui_module_stays_a_thin_into_element_adapter_layer() {
     }
 
     assert_eq!(
-        count_occurrences(
-            IMUI_MOD_RS,
-            "pub(super) fn add_editor_element<H: UiHost + 'static>("
-        ),
+        count_occurrences(IMUI_MOD_RS, "pub(super) fn add_editor_element("),
         1,
         "imui/mod.rs should keep exactly one shared editor-element helper",
     );
@@ -1337,31 +1331,31 @@ fn imui_controls_module_stays_a_thin_into_element_forwarder_layer() {
         "use crate::controls::{",
         "use crate::primitives::DragValueScalar;",
         "use super::add_editor_element;",
-        "pub fn text_field<H: UiHost + 'static>(ui: &mut impl UiWriter<H>, control: TextField) {",
-        "pub fn checkbox<H: UiHost + 'static>(ui: &mut impl UiWriter<H>, control: Checkbox) {",
-        "pub fn color_edit<H: UiHost + 'static>(ui: &mut impl UiWriter<H>, control: ColorEdit) {",
-        "pub fn drag_value<H, T>(ui: &mut impl UiWriter<H>, control: DragValue<T>)",
-        "pub fn axis_drag_value<H, T>(ui: &mut impl UiWriter<H>, control: AxisDragValue<T>)",
-        "pub fn numeric_input<H, T>(ui: &mut impl UiWriter<H>, control: NumericInput<T>)",
-        "pub fn slider<H, T>(ui: &mut impl UiWriter<H>, control: Slider<T>)",
-        "pub fn enum_select<H: UiHost + 'static>(ui: &mut impl UiWriter<H>, control: EnumSelect) {",
-        "pub fn asset_ref_field<H: UiHost + 'static>(",
-        "pub fn editor_theme_preset_picker<H: UiHost + 'static>(",
-        "pub fn mini_search_box<H: UiHost + 'static>(ui: &mut impl UiWriter<H>, control: MiniSearchBox) {",
-        "pub fn text_assist_field<H: UiHost + 'static>(ui: &mut impl UiWriter<H>, control: TextAssistField) {",
-        "pub fn icon_button<H: UiHost + 'static>(ui: &mut impl UiWriter<H>, control: IconButton) {",
-        "pub fn field_status_badge<H: UiHost + 'static>(",
-        "pub fn vec2_edit<H, T>(ui: &mut impl UiWriter<H>, control: Vec2Edit<T>)",
-        "pub fn vec3_edit<H, T>(ui: &mut impl UiWriter<H>, control: Vec3Edit<T>)",
-        "pub fn vec4_edit<H, T>(ui: &mut impl UiWriter<H>, control: Vec4Edit<T>)",
-        "pub fn transform_edit<H: UiHost + 'static>(ui: &mut impl UiWriter<H>, control: TransformEdit) {",
+        "pub fn text_field(ui: &mut impl UiWriter<fret_runtime::Application>, control: TextField) {",
+        "pub fn checkbox(ui: &mut impl UiWriter<fret_runtime::Application>, control: Checkbox) {",
+        "pub fn color_edit(ui: &mut impl UiWriter<fret_runtime::Application>, control: ColorEdit) {",
+        "pub fn drag_value<T>(ui: &mut impl UiWriter<fret_runtime::Application>, control: DragValue<T>)",
+        "pub fn axis_drag_value<T>(ui: &mut impl UiWriter<fret_runtime::Application>, control: AxisDragValue<T>, )",
+        "pub fn numeric_input<T>(ui: &mut impl UiWriter<fret_runtime::Application>, control: NumericInput<T>)",
+        "pub fn slider<T>(ui: &mut impl UiWriter<fret_runtime::Application>, control: Slider<T>)",
+        "pub fn enum_select(ui: &mut impl UiWriter<fret_runtime::Application>, control: EnumSelect) {",
+        "pub fn asset_ref_field(",
+        "pub fn editor_theme_preset_picker(",
+        "pub fn mini_search_box(ui: &mut impl UiWriter<fret_runtime::Application>, control: MiniSearchBox) {",
+        "pub fn text_assist_field(ui: &mut impl UiWriter<fret_runtime::Application>, control: TextAssistField, ) {",
+        "pub fn icon_button(ui: &mut impl UiWriter<fret_runtime::Application>, control: IconButton) {",
+        "pub fn field_status_badge(",
+        "pub fn vec2_edit<T>(ui: &mut impl UiWriter<fret_runtime::Application>, control: Vec2Edit<T>)",
+        "pub fn vec3_edit<T>(ui: &mut impl UiWriter<fret_runtime::Application>, control: Vec3Edit<T>)",
+        "pub fn vec4_edit<T>(ui: &mut impl UiWriter<fret_runtime::Application>, control: Vec4Edit<T>)",
+        "pub fn transform_edit(ui: &mut impl UiWriter<fret_runtime::Application>, control: TransformEdit) {",
     ];
 
     for marker in required_markers {
         let marker = normalize_ws(marker);
         assert!(
             normalized.contains(&marker),
-            "imui/controls.rs should keep the editor control adapters explicit and auditable"
+            "imui/controls.rs should keep the editor control adapters explicit and auditable; missing `{marker}`"
         );
     }
 
@@ -1369,11 +1363,11 @@ fn imui_controls_module_stays_a_thin_into_element_forwarder_layer() {
         "GetStyle",
         "PushStyleVar",
         "ImGuiStyle",
-        "pub fn property_group<H: UiHost + 'static>(",
-        "pub fn property_row<H: UiHost + 'static>(",
-        "pub fn property_grid<H: UiHost + 'static>(",
-        "pub fn property_grid_virtualized<H: UiHost + 'static>(",
-        "pub fn inspector_panel<H: UiHost + 'static>(",
+        "pub fn property_group(",
+        "pub fn property_row(",
+        "pub fn property_grid(",
+        "pub fn property_grid_virtualized(",
+        "pub fn inspector_panel(",
         "Model<",
         "LocalState",
         "ActionCx",
@@ -1402,12 +1396,12 @@ fn imui_composites_module_stays_a_thin_into_element_forwarder_layer() {
     let required_markers = [
         "use crate::composites::{",
         "use super::add_editor_element;",
-        "pub fn property_group<H: UiHost + 'static>(",
-        "pub fn property_row<H: UiHost + 'static>(",
-        "pub fn property_grid<H: UiHost + 'static>(",
-        "pub fn gradient_editor<H: UiHost + 'static>(",
-        "pub fn property_grid_virtualized<H: UiHost + 'static>(",
-        "pub fn inspector_panel<H: UiHost + 'static>(",
+        "pub fn property_group(",
+        "pub fn property_row(",
+        "pub fn property_grid(",
+        "pub fn gradient_editor(",
+        "pub fn property_grid_virtualized(",
+        "pub fn inspector_panel(",
     ];
 
     for marker in required_markers {
@@ -1422,11 +1416,11 @@ fn imui_composites_module_stays_a_thin_into_element_forwarder_layer() {
         "GetStyle",
         "PushStyleVar",
         "ImGuiStyle",
-        "pub fn text_field<H: UiHost + 'static>(",
-        "pub fn checkbox<H: UiHost + 'static>(",
-        "pub fn color_edit<H: UiHost + 'static>(",
-        "pub fn drag_value<H, T>(ui: &mut impl UiWriter<H>, control: DragValue<T>)",
-        "pub fn editor_theme_preset_picker<H: UiHost + 'static>(",
+        "pub fn text_field(",
+        "pub fn checkbox(",
+        "pub fn color_edit(",
+        "pub fn drag_value<T>(ui: &mut impl UiWriter<fret_runtime::Application>, control: DragValue<T>)",
+        "pub fn editor_theme_preset_picker(",
     ] {
         assert!(
             !IMUI_COMPOSITES_RS.contains(marker),

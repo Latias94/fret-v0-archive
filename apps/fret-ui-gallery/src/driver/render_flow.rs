@@ -1,6 +1,6 @@
 use crate::spec::*;
 use crate::ui;
-use fret_app::{App, Model};
+use fret_runtime::{Application, Model};
 use fret_bootstrap::ui_diagnostics::UiDiagnosticsService;
 use fret_core::{AppWindowId, Px, SemanticsRole};
 use fret_runtime::WindowCommandAvailabilityService;
@@ -19,8 +19,8 @@ use fret_workspace::{WorkspaceCommandScope, WorkspaceFrame, WorkspacePaneContent
 use std::sync::Arc;
 
 use super::{
-    PostFrameUiFocusLifecycle, UiGalleryDriver, UiGalleryWindowState, chrome, debug_hud, debug_stats,
-    inspector, menubar, settings_sheet, shell, status_bar, text_roles, toaster,
+    PostFrameUiFocusLifecycle, UiGalleryDriver, UiGalleryWindowState, chrome, debug_hud,
+    debug_stats, inspector, menubar, settings_sheet, shell, status_bar, text_roles, toaster,
     ui_gallery_bisect_flags,
 };
 
@@ -56,7 +56,7 @@ pub(super) struct PreparedFrame {
 }
 
 pub(super) fn begin_frame(
-    app: &mut App,
+    app: &mut Application,
     window: AppWindowId,
     state: &mut UiGalleryWindowState,
 ) -> PreparedFrame {
@@ -210,7 +210,7 @@ pub(super) fn begin_frame(
 }
 
 pub(super) fn render_root(
-    app: &mut App,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     window: AppWindowId,
     state: &mut UiGalleryWindowState,
@@ -222,7 +222,7 @@ pub(super) fn render_root(
 }
 
 pub(super) fn end_frame(
-    app: &mut App,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     window: AppWindowId,
     state: &mut UiGalleryWindowState,
@@ -238,7 +238,7 @@ pub(super) fn end_frame(
 }
 
 fn render_root_contents(
-    cx: &mut fret_ui::ElementContext<'_, App>,
+    cx: &mut fret_ui::ElementContext<'_>,
     frame: &PreparedFrame,
 ) -> Vec<AnyElement> {
     if (frame.bisect & BISECT_MINIMAL_ROOT) != 0 {
@@ -294,17 +294,17 @@ fn render_root_contents(
                 let mut pointer = PointerRegionProps::default();
                 pointer.layout = layout;
                 vec![cx.pointer_region(pointer, move |cx| {
-                    cx.pointer_region_on_pointer_down(Arc::new(move |host, _cx, down| {
+                    cx.pointer_region_on_pointer_down(Arc::new(move |host, down| {
                         if down.button != fret_core::MouseButton::Left
                             || down.hit_is_text_input
                             || down.hit_is_pressable
                         {
                             return false;
                         }
-                        host.prevent_default(fret_runtime::DefaultAction::FocusOnPointerDown);
+                        host.prevent_focus_on_pointer_down();
                         false
                     }));
-                    cx.pointer_region_on_pointer_up(Arc::new(move |host, _cx, up| {
+                    cx.pointer_region_on_pointer_up(Arc::new(move |host, up| {
                         if up.button != fret_core::MouseButton::Left
                             || !up.is_click
                             || up.down_hit_is_text_input
@@ -471,7 +471,8 @@ fn render_root_contents(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use fret_app::{CommandId, Effect};
+    use crate::driver::new_application_with_default_ui_services;
+    use fret_runtime::{CommandId, Effect};
     use fret_core::{
         AppWindowId, Event, Modifiers, MouseButton, MouseButtons, PathCommand, PathConstraints,
         PathId, PathMetrics, PathService, PathStyle, Point, PointerEvent, PointerId, PointerType,
@@ -581,7 +582,7 @@ mod tests {
     struct RenderedGalleryPage {
         window: AppWindowId,
         frame_index: u64,
-        app: App,
+        app: Application,
         state: UiGalleryWindowState,
         services: FakeServices,
         bounds: Rect,
@@ -789,7 +790,7 @@ mod tests {
             .or(Some(node.bounds))
     }
 
-    fn render_gallery_page_with_app(page: &str, bounds: Rect, mut app: App) -> RenderedGalleryPage {
+    fn render_gallery_page_with_app(page: &str, bounds: Rect, mut app: Application) -> RenderedGalleryPage {
         let window = AppWindowId::default();
         let mut state = UiGalleryDriver::build_ui(&mut app, window);
         UiGalleryDriver::navigate_to_gallery_page(
@@ -816,7 +817,7 @@ mod tests {
     }
 
     fn render_gallery_page_with_bounds(page: &str, bounds: Rect) -> RenderedGalleryPage {
-        render_gallery_page_with_app(page, bounds, App::new())
+        render_gallery_page_with_app(page, bounds, new_application_with_default_ui_services())
     }
 
     fn render_gallery_page_with_bootstrapped_app(page: &str) -> RenderedGalleryPage {
@@ -918,7 +919,8 @@ mod tests {
 
     #[test]
     fn gallery_combobox_long_list_section_focus_keeps_long_list_trigger_present() {
-        let _section_guard = EnvVarGuard::set(ENV_UI_GALLERY_START_SECTION, "docsec-long-list-content");
+        let _section_guard =
+            EnvVarGuard::set(ENV_UI_GALLERY_START_SECTION, "docsec-long-list-content");
         let rendered = render_gallery_page_with_bounds(
             PAGE_COMBOBOX,
             Rect::new(
@@ -927,10 +929,8 @@ mod tests {
             ),
         );
 
-        let trigger = visual_bounds_by_test_id_if_present(
-            &rendered,
-            "ui-gallery-combobox-long-list-trigger",
-        );
+        let trigger =
+            visual_bounds_by_test_id_if_present(&rendered, "ui-gallery-combobox-long-list-trigger");
         if let Some(trigger) = trigger {
             assert!(
                 trigger.size.width.0 > 0.0 && trigger.size.height.0 > 0.0,
@@ -948,9 +948,7 @@ mod tests {
             .nodes
             .iter()
             .filter_map(|node| node.test_id.as_ref())
-            .filter(|test_id| {
-                test_id.contains("long-list") || test_id.contains("docsec-long-list")
-            })
+            .filter(|test_id| test_id.contains("long-list") || test_id.contains("docsec-long-list"))
             .cloned()
             .collect::<Vec<_>>();
 
@@ -1162,32 +1160,28 @@ mod tests {
     #[cfg(feature = "gallery-dev")]
     #[test]
     fn table_retained_torture_direct_start_header_bounds_converge() {
-        run_with_large_test_stack(
-            "table-retained-torture-direct-start-header-bounds",
-            || {
-                let _page_size =
-                    EnvVarGuard::set("FRET_UI_GALLERY_TABLE_RETAINED_PAGE_SIZE", "256");
-                let mut rendered =
-                    render_gallery_page_with_bootstrapped_app(PAGE_TABLE_RETAINED_TORTURE);
-                wait_until_test_id_exists(&mut rendered, "ui-gallery-table-retained-header-row", 4);
+        run_with_large_test_stack("table-retained-torture-direct-start-header-bounds", || {
+            let _page_size = EnvVarGuard::set("FRET_UI_GALLERY_TABLE_RETAINED_PAGE_SIZE", "256");
+            let mut rendered =
+                render_gallery_page_with_bootstrapped_app(PAGE_TABLE_RETAINED_TORTURE);
+            wait_until_test_id_exists(&mut rendered, "ui-gallery-table-retained-header-row", 4);
 
-                let mut header_bounds =
-                    visual_bounds_by_test_id(&rendered, "ui-gallery-table-retained-header-row");
-                for _ in 0..4 {
-                    if header_bounds.size.width.0 > 0.0 && header_bounds.size.height.0 > 0.0 {
-                        return;
-                    }
-                    render_gallery_frame(&mut rendered);
-                    header_bounds =
-                        visual_bounds_by_test_id(&rendered, "ui-gallery-table-retained-header-row");
+            let mut header_bounds =
+                visual_bounds_by_test_id(&rendered, "ui-gallery-table-retained-header-row");
+            for _ in 0..4 {
+                if header_bounds.size.width.0 > 0.0 && header_bounds.size.height.0 > 0.0 {
+                    return;
                 }
-
-                assert!(
-                    header_bounds.size.width.0 > 0.0 && header_bounds.size.height.0 > 0.0,
-                    "expected retained Table direct-start header row to converge to non-zero bounds, got {header_bounds:?}"
-                );
+                render_gallery_frame(&mut rendered);
+                header_bounds =
+                    visual_bounds_by_test_id(&rendered, "ui-gallery-table-retained-header-row");
             }
-        );
+
+            assert!(
+                header_bounds.size.width.0 > 0.0 && header_bounds.size.height.0 > 0.0,
+                "expected retained Table direct-start header row to converge to non-zero bounds, got {header_bounds:?}"
+            );
+        });
     }
 
     #[test]
@@ -1199,10 +1193,7 @@ mod tests {
         let presets = layout_bounds_by_test_id(&rendered, "ui-gallery-content-header-presets");
         let epsilon = 1.0;
 
-        for (name, bounds) in [
-            ("copy", copy),
-            ("presets", presets),
-        ] {
+        for (name, bounds) in [("copy", copy), ("presets", presets)] {
             assert!(
                 (bounds.origin.x.0 - header.origin.x.0).abs() <= epsilon,
                 "expected content header {name} lane to share the header left edge: header={header:?} bounds={bounds:?}"
@@ -1236,24 +1227,23 @@ mod tests {
             .map(|snapshot| snapshot.2)
             .expect("workspace dirty state should exist before projecting the layout");
 
-        let _ =
-            rendered
-                .app
-                .models_mut()
-                .update(rendered.state.workspace_workbench.window_layout(), |layout| {
-                    let pane = layout
-                        .pane_tree
-                        .find_pane_mut(super::super::UI_GALLERY_WORKSPACE_PANE_ID)
-                        .expect("workspace pane should exist");
-                    assert!(
-                        pane.tabs.close(PAGE_INTRO),
-                        "expected intro tab to exist before close"
-                    );
-                    assert!(
-                        pane.tabs.activate(Arc::<str>::from(PAGE_COMMAND)),
-                        "expected command tab activation to succeed"
-                    );
-                });
+        let _ = rendered.app.models_mut().update(
+            rendered.state.workspace_workbench.window_layout(),
+            |layout| {
+                let pane = layout
+                    .pane_tree
+                    .find_pane_mut(super::super::UI_GALLERY_WORKSPACE_PANE_ID)
+                    .expect("workspace pane should exist");
+                assert!(
+                    pane.tabs.close(PAGE_INTRO),
+                    "expected intro tab to exist before close"
+                );
+                assert!(
+                    pane.tabs.activate(Arc::<str>::from(PAGE_COMMAND)),
+                    "expected command tab activation to succeed"
+                );
+            },
+        );
 
         render_gallery_frame(&mut rendered);
 
@@ -1311,9 +1301,10 @@ mod tests {
                 .expect(
                     "workspace layout snapshot should remain supported after workspace layout tab next",
                 );
-            let routed_page =
-                super::super::page_from_gallery_location(&rendered.state.page_router.state().location)
-                    .expect("page router should carry the selected workspace tab page");
+            let routed_page = super::super::page_from_gallery_location(
+                &rendered.state.page_router.state().location,
+            )
+            .expect("page router should carry the selected workspace tab page");
 
             assert_eq!(selected_after.as_ref(), PAGE_COMMAND);
             assert_eq!(layout_snapshot.1.as_deref(), Some(PAGE_COMMAND));
@@ -1474,12 +1465,12 @@ mod tests {
             &[Arc::<str>::from(PAGE_INTRO)],
             &[],
         );
-        let _ = rendered
-            .app
-            .models_mut()
-            .update(rendered.state.workspace_workbench.window_layout(), |layout| {
+        let _ = rendered.app.models_mut().update(
+            rendered.state.workspace_workbench.window_layout(),
+            |layout| {
                 *layout = single_tab_layout;
-            });
+            },
+        );
         render_gallery_frame(&mut rendered);
 
         let command = CommandId::from(fret_workspace::commands::CMD_WORKSPACE_TAB_CLOSE);
@@ -1684,35 +1675,26 @@ mod tests {
 
         let mut settled_frames = 0usize;
         let mut last_settle_page_bounds = visual_bounds_by_test_id(&rendered, tracked_test_id);
-        let mut last_settle_scroll = rendered
-            .state
-            .ui
-            .semantics_snapshot()
-            .and_then(|snapshot| {
-                find_node_by_test_id(snapshot, "ui-gallery-content-viewport")
-                    .map(|node| node.extra.scroll)
-            });
+        let mut last_settle_scroll = rendered.state.ui.semantics_snapshot().and_then(|snapshot| {
+            find_node_by_test_id(snapshot, "ui-gallery-content-viewport")
+                .map(|node| node.extra.scroll)
+        });
         for _ in 0..12 {
             render_gallery_frame(rendered);
 
             let page_bounds = visual_bounds_by_test_id(&rendered, tracked_test_id);
-            let gallery_scroll = rendered
-                .state
-                .ui
-                .semantics_snapshot()
-                .and_then(|snapshot| {
-                    find_node_by_test_id(snapshot, "ui-gallery-content-viewport")
-                        .map(|node| node.extra.scroll)
-                });
-            let page_stable =
-                (page_bounds.origin.y.0 - last_settle_page_bounds.origin.y.0).abs() <= 0.01
-                    && (page_bounds.size.height.0 - last_settle_page_bounds.size.height.0).abs()
-                        <= 0.01;
+            let gallery_scroll = rendered.state.ui.semantics_snapshot().and_then(|snapshot| {
+                find_node_by_test_id(snapshot, "ui-gallery-content-viewport")
+                    .map(|node| node.extra.scroll)
+            });
+            let page_stable = (page_bounds.origin.y.0 - last_settle_page_bounds.origin.y.0).abs()
+                <= 0.01
+                && (page_bounds.size.height.0 - last_settle_page_bounds.size.height.0).abs()
+                    <= 0.01;
             let scroll_stable = match (gallery_scroll, last_settle_scroll) {
                 (Some(current), Some(last)) => {
                     (current.y.unwrap_or(0.0) - last.y.unwrap_or(0.0)).abs() <= 0.01
-                        && (current.y_max.unwrap_or(0.0) - last.y_max.unwrap_or(0.0)).abs()
-                            <= 0.01
+                        && (current.y_max.unwrap_or(0.0) - last.y_max.unwrap_or(0.0)).abs() <= 0.01
                 }
                 (None, None) => true,
                 _ => false,
@@ -4186,11 +4168,12 @@ mod tests {
     fn gallery_button_group_shadcn_parity_seed_layout_invariants() {
         let mut rendered = render_gallery_page_with_bootstrapped_app(PAGE_BUTTON_GROUP);
 
-        scroll_test_id_into_gallery_viewport(&mut rendered, "ui-gallery-button-group-input-content");
-        let search = visual_bounds_by_test_id(
-            &rendered,
-            "ui-gallery-button-group-input-search-button",
+        scroll_test_id_into_gallery_viewport(
+            &mut rendered,
+            "ui-gallery-button-group-input-content",
         );
+        let search =
+            visual_bounds_by_test_id(&rendered, "ui-gallery-button-group-input-search-button");
         assert!(
             search.size.width.0 >= 36.0 && search.size.width.0 <= 56.0,
             "expected default-size icon-only Button inside ButtonGroup to keep shadcn compact px-3 width, not collapse to the raw icon width: search={search:?}"
@@ -4204,10 +4187,8 @@ mod tests {
             &mut rendered,
             "ui-gallery-button-group-dropdown-content",
         );
-        let trigger = visual_bounds_by_test_id(
-            &rendered,
-            "ui-gallery-button-group-dropdown-trigger",
-        );
+        let trigger =
+            visual_bounds_by_test_id(&rendered, "ui-gallery-button-group-dropdown-trigger");
         assert!(
             trigger.size.width.0 >= 32.0 && trigger.size.width.0 <= 56.0,
             "expected dropdown trigger to keep upstream compact icon-button padding after `!pl-2`, not collapse around the chevron: trigger={trigger:?}"
@@ -4221,10 +4202,8 @@ mod tests {
             &mut rendered,
             "ui-gallery-button-group-select-content",
         );
-        let select_trigger = visual_bounds_by_test_id(
-            &rendered,
-            "ui-gallery-button-group-select-currency-trigger",
-        );
+        let select_trigger =
+            visual_bounds_by_test_id(&rendered, "ui-gallery-button-group-select-currency-trigger");
         let select_amount =
             visual_bounds_by_test_id(&rendered, "ui-gallery-button-group-select-amount");
         let select_send =
@@ -5400,7 +5379,10 @@ mod tests {
     #[cfg(feature = "gallery-dev")]
     #[test]
     fn code_editor_torture_assist_overlay_hook_stays_within_window() {
-        let bounds = Rect::new(Point::new(Px(0.0), Px(0.0)), Size::new(Px(960.0), Px(720.0)));
+        let bounds = Rect::new(
+            Point::new(Px(0.0), Px(0.0)),
+            Size::new(Px(960.0), Px(720.0)),
+        );
 
         assert_overlay_content_and_targets_stay_within_bounds(
             PAGE_CODE_EDITOR_TORTURE,

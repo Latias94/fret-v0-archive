@@ -2,12 +2,12 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use fret_core::{KeyCode, Modifiers};
+use fret_ui::ElementContext;
 use fret_ui::action::KeyDownCx;
 use fret_ui::elements::GlobalElementId;
-use fret_ui::{ElementContext, UiHost};
 
-pub(super) fn register_popup_menu_nav_item<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn register_popup_menu_nav_item(
+    cx: &mut ElementContext<'_>,
     id: GlobalElementId,
 ) -> Option<Rc<RefCell<Vec<GlobalElementId>>>> {
     let nav_items = cx
@@ -20,8 +20,7 @@ pub(super) fn register_popup_menu_nav_item<H: UiHost>(
 }
 
 pub(super) fn move_popup_menu_focus(
-    host: &mut dyn fret_ui::action::UiFocusActionHost,
-    acx: fret_ui::action::ActionCx,
+    host: &mut fret_ui::action::FocusActionCx<'_>,
     down: &KeyDownCx,
     nav_items: &Rc<RefCell<Vec<GlobalElementId>>>,
     item_id: GlobalElementId,
@@ -56,6 +55,6 @@ pub(super) fn move_popup_menu_focus(
     };
 
     host.request_focus(items[next_idx]);
-    host.notify(acx);
+    host.notify();
     true
 }

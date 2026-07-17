@@ -3,8 +3,8 @@ use std::sync::Arc;
 use fret_canvas::view::PanZoom2D;
 use fret_core::Rect;
 use fret_runtime::Model;
+use fret_ui::ElementContext;
 use fret_ui::element::{AnyElement, ContainerProps, LayoutStyle, Length, PositionStyle};
-use fret_ui::{ElementContext, UiHost};
 
 use crate::core::NodeId;
 use crate::ui::style::NodeGraphStyle;
@@ -35,8 +35,8 @@ pub(super) struct HoverTooltipOverlayParams<'a> {
     pub(super) view: PanZoom2D,
 }
 
-pub(super) fn push_hover_tooltip_overlay_if_needed<H: UiHost + 'static>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn push_hover_tooltip_overlay_if_needed(
+    cx: &mut ElementContext<'_>,
     overlay_children: &mut Vec<AnyElement>,
     params: HoverTooltipOverlayParams<'_>,
 ) {
@@ -114,8 +114,8 @@ pub(super) fn push_hover_tooltip_overlay_if_needed<H: UiHost + 'static>(
     }
 }
 
-pub(super) fn push_marquee_overlay_if_active<H: UiHost + 'static>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn push_marquee_overlay_if_active(
+    cx: &mut ElementContext<'_>,
     overlay_children: &mut Vec<AnyElement>,
     marquee: Option<&MarqueeDragState>,
     bounds: Rect,
@@ -134,8 +134,8 @@ pub(super) fn push_marquee_overlay_if_active<H: UiHost + 'static>(
     }
 }
 
-pub(super) fn push_overlay_layer_if_needed<H: UiHost + 'static>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn push_overlay_layer_if_needed(
+    cx: &mut ElementContext<'_>,
     out: &mut Vec<AnyElement>,
     overlay_children: Vec<AnyElement>,
 ) {

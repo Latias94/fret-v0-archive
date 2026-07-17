@@ -11,10 +11,10 @@ use fret_core::{
     MouseButton, RenderTargetId, ViewportFit, ViewportInputEvent, ViewportInputKind,
     ViewportMapping,
 };
-use fret_runtime::{Effect, Model};
+use fret_runtime::Model;
+use fret_ui::ElementContext;
 use fret_ui::action::{OnPointerCancel, OnPointerDown, OnPointerMove, OnPointerUp, OnWheel};
 use fret_ui::element::{AnyElement, Length, PointerRegionProps};
-use fret_ui::{ElementContext, UiHost};
 
 use super::controllable_state::use_controllable_model;
 
@@ -50,8 +50,7 @@ fn mapping_for(host_bounds: fret_core::Rect, props: ViewportSurfacePanelProps) -
 
 #[allow(clippy::too_many_arguments)]
 fn push_viewport_input(
-    host: &mut dyn fret_ui::action::UiPointerActionHost,
-    window: fret_core::AppWindowId,
+    action_cx: &mut fret_ui::action::PointerActionCx<'_>,
     props: ViewportSurfacePanelProps,
     pixels_per_point: f32,
     pointer_id: fret_core::PointerId,
@@ -60,9 +59,9 @@ fn push_viewport_input(
     kind: ViewportInputKind,
     clamped: bool,
 ) -> bool {
-    let mapping = mapping_for(host.bounds(), props);
+    let mapping = mapping_for(action_cx.bounds(), props);
     let Some(event) = ViewportInputEvent::from_mapping_window_point_maybe_clamped(
-        window,
+        action_cx.window(),
         props.target,
         &mapping,
         pixels_per_point,
@@ -75,13 +74,13 @@ fn push_viewport_input(
         return false;
     };
 
-    host.push_effect(Effect::ViewportInput(event));
+    action_cx.emit_viewport_input(event);
     true
 }
 
 #[track_caller]
-pub fn viewport_surface_panel<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn viewport_surface_panel(
+    cx: &mut ElementContext<'_>,
     props: ViewportSurfacePanelProps,
 ) -> AnyElement {
     let capture_button: Model<Option<MouseButton>> =
@@ -93,19 +92,15 @@ pub fn viewport_surface_panel<H: UiHost>(
     let capture_button_c = capture_button.clone();
     let last_position_c = last_position.clone();
     let on_down: OnPointerDown = Arc::new(
-        move |host: &mut dyn fret_ui::action::UiPointerActionHost,
-              action_cx: fret_ui::action::ActionCx,
+        move |action_cx: &mut fret_ui::action::PointerActionCx<'_>,
               down: fret_ui::action::PointerDownCx| {
             if !props_c.forward_input {
                 return false;
             }
 
-            let _ = host
-                .models_mut()
-                .update(&last_position_c, |p| *p = Some(down.position));
+            let _ = action_cx.update_model(&last_position_c, |p| *p = Some(down.position));
             let ok = push_viewport_input(
-                host,
-                action_cx.window,
+                action_cx,
                 props_c,
                 down.pixels_per_point,
                 down.pointer_id,
@@ -122,11 +117,9 @@ pub fn viewport_surface_panel<H: UiHost>(
                 return false;
             }
 
-            host.capture_pointer();
-            let _ = host
-                .models_mut()
-                .update(&capture_button_c, |b| *b = Some(down.button));
-            host.request_redraw(action_cx.window);
+            action_cx.capture_pointer();
+            let _ = action_cx.update_model(&capture_button_c, |b| *b = Some(down.button));
+            action_cx.request_redraw();
             true
         },
     );
@@ -135,26 +128,20 @@ pub fn viewport_surface_panel<H: UiHost>(
     let capture_button_c = capture_button.clone();
     let last_position_c = last_position.clone();
     let on_move: OnPointerMove = Arc::new(
-        move |host: &mut dyn fret_ui::action::UiPointerActionHost,
-              action_cx: fret_ui::action::ActionCx,
+        move |action_cx: &mut fret_ui::action::PointerActionCx<'_>,
               mv: fret_ui::action::PointerMoveCx| {
             if !props_c.forward_input {
                 return false;
             }
 
-            let _ = host
-                .models_mut()
-                .update(&last_position_c, |p| *p = Some(mv.position));
-            let captured = host
-                .models_mut()
-                .read(&capture_button_c, |b| *b)
-                .ok()
+            let _ = action_cx.update_model(&last_position_c, |p| *p = Some(mv.position));
+            let captured = action_cx
+                .update_model(&capture_button_c, |b| *b)
                 .flatten()
                 .is_some();
 
             push_viewport_input(
-                host,
-                action_cx.window,
+                action_cx,
                 props_c,
                 mv.pixels_per_point,
                 mv.pointer_id,
@@ -173,26 +160,18 @@ pub fn viewport_surface_panel<H: UiHost>(
     let capture_button_c = capture_button.clone();
     let last_position_c = last_position.clone();
     let on_up: OnPointerUp = Arc::new(
-        move |host: &mut dyn fret_ui::action::UiPointerActionHost,
-              action_cx: fret_ui::action::ActionCx,
+        move |action_cx: &mut fret_ui::action::PointerActionCx<'_>,
               up: fret_ui::action::PointerUpCx| {
             if !props_c.forward_input {
                 return false;
             }
 
-            let _ = host
-                .models_mut()
-                .update(&last_position_c, |p| *p = Some(up.position));
-            let captured_button = host
-                .models_mut()
-                .read(&capture_button_c, |b| *b)
-                .ok()
-                .flatten();
+            let _ = action_cx.update_model(&last_position_c, |p| *p = Some(up.position));
+            let captured_button = action_cx.update_model(&capture_button_c, |b| *b).flatten();
 
             let clamped = captured_button.is_some();
             let ok = push_viewport_input(
-                host,
-                action_cx.window,
+                action_cx,
                 props_c,
                 up.pixels_per_point,
                 up.pointer_id,
@@ -208,11 +187,11 @@ pub fn viewport_surface_panel<H: UiHost>(
             );
 
             if clamped {
-                host.release_pointer_capture();
+                action_cx.release_pointer_capture();
             }
-            let _ = host.models_mut().update(&capture_button_c, |b| *b = None);
+            let _ = action_cx.update_model(&capture_button_c, |b| *b = None);
             if clamped {
-                host.request_redraw(action_cx.window);
+                action_cx.request_redraw();
             }
             ok
         },
@@ -220,16 +199,14 @@ pub fn viewport_surface_panel<H: UiHost>(
 
     let props_c = props;
     let on_wheel: OnWheel = Arc::new(
-        move |host: &mut dyn fret_ui::action::UiPointerActionHost,
-              action_cx: fret_ui::action::ActionCx,
+        move |action_cx: &mut fret_ui::action::PointerActionCx<'_>,
               wheel: fret_ui::action::WheelCx| {
             if !props_c.forward_input {
                 return false;
             }
 
             push_viewport_input(
-                host,
-                action_cx.window,
+                action_cx,
                 props_c,
                 wheel.pixels_per_point,
                 wheel.pointer_id,
@@ -248,8 +225,7 @@ pub fn viewport_surface_panel<H: UiHost>(
     let capture_button_c = capture_button.clone();
     let last_position_c = last_position.clone();
     let on_cancel: OnPointerCancel = Arc::new(
-        move |host: &mut dyn fret_ui::action::UiPointerActionHost,
-              action_cx: fret_ui::action::ActionCx,
+        move |action_cx: &mut fret_ui::action::PointerActionCx<'_>,
               cancel: fret_ui::action::PointerCancelCx| {
             if !props_c.forward_input {
                 return false;
@@ -257,24 +233,16 @@ pub fn viewport_surface_panel<H: UiHost>(
 
             let position = cancel
                 .position
-                .or_else(|| {
-                    host.models_mut()
-                        .read(&last_position_c, |p| *p)
-                        .ok()
-                        .flatten()
-                })
-                .unwrap_or_else(|| host.bounds().origin);
+                .or_else(|| action_cx.update_model(&last_position_c, |p| *p).flatten())
+                .unwrap_or_else(|| action_cx.bounds().origin);
 
-            let captured = host
-                .models_mut()
-                .read(&capture_button_c, |b| *b)
-                .ok()
+            let captured = action_cx
+                .update_model(&capture_button_c, |b| *b)
                 .flatten()
                 .is_some();
 
             let ok = push_viewport_input(
-                host,
-                action_cx.window,
+                action_cx,
                 props_c,
                 cancel.pixels_per_point,
                 cancel.pointer_id,
@@ -288,11 +256,11 @@ pub fn viewport_surface_panel<H: UiHost>(
                 captured,
             );
 
-            let _ = host.models_mut().update(&capture_button_c, |b| *b = None);
-            let _ = host.models_mut().update(&last_position_c, |p| *p = None);
+            let _ = action_cx.update_model(&capture_button_c, |b| *b = None);
+            let _ = action_cx.update_model(&last_position_c, |p| *p = None);
             if captured {
-                host.release_pointer_capture();
-                host.request_redraw(action_cx.window);
+                action_cx.release_pointer_capture();
+                action_cx.request_redraw();
             }
 
             ok
@@ -324,13 +292,13 @@ pub fn viewport_surface_panel<H: UiHost>(
 mod tests {
     use super::*;
 
-    use fret_app::App;
     use fret_core::scene::SceneOp;
     use fret_core::{
-        AppWindowId, FrameId, PathConstraints, PathId, PathMetrics, PathService, Point, Px, Rect,
-        Scene, Size, SvgId, SvgService, TextBlobId, TextConstraints, TextInput, TextMetrics,
-        TextService,
+        AppWindowId, Event, FrameId, Modifiers, MouseButton, PathConstraints, PathId, PathMetrics,
+        PathService, Point, PointerEvent, PointerId, PointerType, Px, Rect, Scene, Size, SvgId,
+        SvgService, TextBlobId, TextConstraints, TextInput, TextMetrics, TextService,
     };
+    use fret_runtime::Application;
     use fret_ui::UiTree;
 
     #[derive(Default)]
@@ -398,9 +366,9 @@ mod tests {
             Size::new(Px(320.0), Px(200.0)),
         );
         let target = fret_core::RenderTargetId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         app.set_frame_id(FrameId(1));
-        let mut ui = UiTree::<App>::new();
+        let mut ui = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
 
@@ -464,5 +432,30 @@ mod tests {
         );
         assert_eq!(ui.debug_node_bounds(pointer_region), Some(bounds));
         assert_eq!(ui.debug_node_bounds(viewport_surface), Some(bounds));
+
+        let _ = app.flush_effects();
+        ui.dispatch_event(
+            &mut app,
+            &mut services,
+            &Event::Pointer(PointerEvent::Down {
+                position: Point::new(Px(10.0), Px(10.0)),
+                button: MouseButton::Left,
+                modifiers: Modifiers::default(),
+                click_count: 1,
+                pointer_id: PointerId(7),
+                pointer_type: PointerType::Mouse,
+            }),
+        );
+
+        assert!(app.flush_effects().into_iter().any(|effect| {
+            matches!(
+                effect,
+                fret_runtime::Effect::ViewportInput(ViewportInputEvent {
+                    target: effect_target,
+                    kind: ViewportInputKind::PointerDown { .. },
+                    ..
+                }) if effect_target == target
+            )
+        }));
     }
 }

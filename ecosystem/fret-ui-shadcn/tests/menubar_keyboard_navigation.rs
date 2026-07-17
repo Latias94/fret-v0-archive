@@ -1,6 +1,5 @@
-use fret_app::App;
 use fret_core::{AppWindowId, FrameId, KeyCode, Point, Px, Rect, Size as CoreSize};
-use fret_runtime::CommandId;
+use fret_runtime::{Application, CommandId, CommandMeta, CommandScope};
 use fret_ui::ElementContext;
 use fret_ui::element::AnyElement;
 use fret_ui::tree::UiTree;
@@ -23,13 +22,13 @@ mod timers;
 use timers::TimerQueue;
 
 fn render_frame(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     window: AppWindowId,
     bounds: Rect,
     request_semantics: bool,
-    root: impl FnOnce(&mut ElementContext<'_, App>) -> Vec<AnyElement>,
+    root: impl FnOnce(&mut ElementContext<'_>) -> Vec<AnyElement>,
 ) {
     let next_frame = FrameId(app.frame_id().0.saturating_add(1));
     app.set_frame_id(next_frame);
@@ -74,19 +73,27 @@ fn menubar_pointer_open_arrow_down_keeps_focus_on_menu_content_path() {
         CoreSize::new(Px(640.0), Px(480.0)),
     );
 
-    let mut app = App::new();
+    let mut app = Application::new();
+    // The legacy App fixture registered these as widget-scoped core commands. Preserve that
+    // command-gating contract explicitly so unavailable menu actions remain disabled.
+    for (id, title) in [("edit.copy", "Copy"), ("edit.paste", "Paste")] {
+        app.commands_mut().register(
+            CommandId::from(id),
+            CommandMeta::new(title).with_scope(CommandScope::Widget),
+        );
+    }
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
         &mut app,
         fret_ui_shadcn::facade::themes::ShadcnBaseColor::Neutral,
         fret_ui_shadcn::facade::themes::ShadcnColorScheme::Light,
     );
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
     let mut timers = TimerQueue::default();
 
-    let build = move |cx: &mut ElementContext<'_, App>| {
+    let build = move |cx: &mut ElementContext<'_>| {
         let file_menu = shadcn::MenubarMenu::new("File")
             .test_id("menubar-trigger")
             .entries(vec![

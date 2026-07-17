@@ -5,7 +5,7 @@ use fret_ui::element::{
     AnyElement, ContainerProps, CrossAlign, FlexProps, LayoutStyle, Length, MainAlign, Overflow,
     SizeStyle, SpacingLength,
 };
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 
 use crate::primitives::colors::{editor_border, editor_muted_foreground};
 use crate::primitives::readout::editor_preview_caption_text_props;
@@ -16,8 +16,8 @@ use super::super::fill::{color_preview_stack, preview_color_for_alpha_visibility
 pub(in crate::controls::color_edit) const SIDE_PREVIEW_SWATCH_WIDTH: Px = Px(72.0);
 pub(in crate::controls::color_edit) const SIDE_PREVIEW_SWATCH_HEIGHT: Px = Px(48.0);
 
-pub(super) fn current_preview_cell<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn current_preview_cell(
+    cx: &mut ElementContext<'_>,
     color: Color,
     show_alpha: bool,
     alpha_preview: ColorEditAlphaPreview,
@@ -33,8 +33,8 @@ pub(super) fn current_preview_cell<H: UiHost>(
     )
 }
 
-fn preview_cell_container<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn preview_cell_container(
+    cx: &mut ElementContext<'_>,
     label: &'static str,
     color: Color,
     show_alpha: bool,
@@ -63,8 +63,8 @@ fn preview_cell_container<H: UiHost>(
     cell
 }
 
-pub(super) fn preview_cell_content<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn preview_cell_content(
+    cx: &mut ElementContext<'_>,
     label: &'static str,
     color: Color,
     show_alpha: bool,

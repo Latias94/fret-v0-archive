@@ -1,10 +1,10 @@
 fn record_focus_trace(
     trace: &mut Vec<UiFocusTraceEntryV1>,
-    app: &App,
+    app: &Application,
     window: AppWindowId,
     element_runtime: Option<&ElementRuntime>,
     semantics_snapshot: Option<&fret_core::SemanticsSnapshot>,
-    ui: Option<&UiTree<App>>,
+    ui: Option<&UiTree>,
     step_index: u32,
     expected_node_id: Option<u64>,
     expected_test_id: Option<&str>,
@@ -382,7 +382,7 @@ mod focus_trace_summary_tests {
 
 fn record_web_ime_trace(
     trace: &mut Vec<UiWebImeTraceEntryV1>,
-    app: &App,
+    app: &Application,
     step_index: u32,
     note: &str,
 ) {
@@ -495,7 +495,7 @@ fn record_ime_event_trace(
 
 fn hit_test_scope_roots_evidence(
     position: Point,
-    ui: &mut UiTree<App>,
+    ui: &mut UiTree,
 ) -> (
     Option<NodeId>,
     Option<u64>,

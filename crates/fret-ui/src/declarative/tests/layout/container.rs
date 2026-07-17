@@ -6,8 +6,8 @@ fn container_does_not_stretch_spacer_child_in_engine_tree() {
         viewport: Rect,
     }
 
-    impl<H: UiHost> Widget<H> for RegistersViewportRoot {
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+    impl Widget for RegistersViewportRoot {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let child = cx.children[0];
             let _ = cx.layout_viewport_root(child, self.viewport);
             cx.available
@@ -15,7 +15,7 @@ fn container_does_not_stretch_spacer_child_in_engine_tree() {
     }
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -69,7 +69,7 @@ fn container_does_not_stretch_spacer_child_in_engine_tree() {
 #[test]
 fn chrome_container_with_single_semantics_child_keeps_outer_stretched_bounds() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -171,7 +171,7 @@ fn chrome_container_with_single_semantics_child_keeps_outer_stretched_bounds() {
 #[test]
 fn chrome_container_with_label_like_wrapper_chain_keeps_outer_stretched_bounds() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -302,7 +302,7 @@ fn chrome_container_with_label_like_wrapper_chain_keeps_outer_stretched_bounds()
 #[test]
 fn container_absolute_inset_positions_child() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -362,7 +362,7 @@ fn container_absolute_inset_positions_child() {
 #[test]
 fn container_absolute_negative_inset_offsets_outside_parent() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -416,7 +416,7 @@ fn container_absolute_negative_inset_offsets_outside_parent() {
 #[test]
 fn container_applies_padding_and_paints_background() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -481,7 +481,7 @@ fn container_applies_padding_and_paints_background() {
 #[test]
 fn container_border_change_invalidates_child_layout() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -532,7 +532,7 @@ fn container_border_change_invalidates_child_layout() {
 #[test]
 fn container_shrink_wraps_to_max_child_under_definite_parent_bounds() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -577,7 +577,7 @@ fn container_shrink_wraps_to_max_child_under_definite_parent_bounds() {
 #[test]
 fn container_nested_chains_do_not_trigger_extra_engine_solves_when_clean() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -623,7 +623,7 @@ fn container_nested_chains_do_not_trigger_extra_engine_solves_when_clean() {
 #[test]
 fn container_paints_shadow_before_background() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -716,7 +716,7 @@ fn container_paints_shadow_before_background() {
 #[test]
 fn container_emits_stroke_rrect_when_border_dash_is_set() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 

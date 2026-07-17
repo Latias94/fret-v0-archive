@@ -12,8 +12,8 @@ use std::collections::HashMap;
 use std::hash::Hash;
 
 use fret_core::{AppWindowId, FrameId, Rect};
+use fret_ui::ElementContext;
 use fret_ui::element::AnyElement;
-use fret_ui::{ElementContext, UiHost};
 
 /// Minimal interaction result for immediate-style authoring helpers.
 ///
@@ -46,7 +46,7 @@ struct ImmediateRenderGenerationStore {
 }
 
 #[doc(hidden)]
-pub fn mark_immediate_render_frame<H: UiHost>(cx: &mut ElementContext<'_, H>) -> u64 {
+pub fn mark_immediate_render_frame(cx: &mut ElementContext<'_>) -> u64 {
     let window = cx.window;
     let frame_id = cx.frame_id;
     cx.app.with_global_mut_untracked(
@@ -76,12 +76,16 @@ pub use selector::UiWriterSelectorExt;
 ///
 /// This is intended for ecosystem crates that want to expose helpers that work across multiple
 /// authoring frontends while staying policy-light.
-pub trait UiWriter<H: UiHost> {
+///
+/// `H` is retained temporarily so existing ecosystem adapters can migrate independently. It does
+/// not parameterize the concrete runtime or UI context and must not be used as a backend
+/// abstraction.
+pub trait UiWriter<H> {
     /// Execute a closure with access to the underlying element context (escape hatch).
     ///
     /// This avoids leaking `ElementContext`'s lifetime parameter through the trait surface while
     /// still enabling advanced integrations when needed.
-    fn with_cx_mut<R>(&mut self, f: impl FnOnce(&mut ElementContext<'_, H>) -> R) -> R;
+    fn with_cx_mut<R>(&mut self, f: impl FnOnce(&mut ElementContext<'_>) -> R) -> R;
 
     /// Append a single element to the current output list.
     fn add(&mut self, element: AnyElement);
@@ -97,7 +101,7 @@ pub trait UiWriter<H: UiHost> {
     }
 
     /// Embed an existing declarative builder into the current output list.
-    fn mount<I>(&mut self, f: impl FnOnce(&mut ElementContext<'_, H>) -> I)
+    fn mount<I>(&mut self, f: impl FnOnce(&mut ElementContext<'_>) -> I)
     where
         I: IntoIterator<Item = AnyElement>,
     {
@@ -109,7 +113,7 @@ pub trait UiWriter<H: UiHost> {
     ///
     /// This delegates to the runtime's canonical keyed identity mechanism (`ElementContext::keyed`)
     /// so hashing and stable ID rules remain consistent across frontends.
-    fn keyed<K: Hash, R>(&mut self, key: K, f: impl FnOnce(&mut ElementContext<'_, H>) -> R) -> R {
+    fn keyed<K: Hash, R>(&mut self, key: K, f: impl FnOnce(&mut ElementContext<'_>) -> R) -> R {
         self.with_cx_mut(|cx| cx.keyed(key, f))
     }
 }
@@ -117,13 +121,12 @@ pub trait UiWriter<H: UiHost> {
 #[cfg(test)]
 mod tests {
     use super::UiWriter;
-    use fret_ui::UiHost;
     use fret_ui::element::AnyElement;
 
     // Compile-level smoke: this crate exists primarily to define shared signatures across
     // ecosystem crates. The body is never executed; it only ensures the surface stays usable.
     #[allow(dead_code)]
-    fn writer_surface_smoke<H: UiHost>(ui: &mut impl UiWriter<H>) {
+    fn writer_surface_smoke<H>(ui: &mut impl UiWriter<H>) {
         ui.with_cx_mut(|_cx| ());
         ui.extend(Vec::<AnyElement>::new());
         ui.mount(|_cx| Vec::<AnyElement>::new());

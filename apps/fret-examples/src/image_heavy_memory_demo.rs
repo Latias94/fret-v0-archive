@@ -8,6 +8,7 @@ use fret::app::prelude::*;
 use fret::app::{AppRenderContext, text};
 use fret_core::{AlphaMode, ImageColorSpace, ImageId, Px};
 use fret_render::{ImageDescriptor, Renderer, WgpuContext, write_rgba8_texture_region};
+use fret_runtime::Application;
 use fret_ui::element::{
     FlexProps, ImageProps, LayoutStyle, Length, ScrollProps, SizeStyle, SpacingEdges, SpacingLength,
 };
@@ -31,20 +32,25 @@ impl Default for ImageHeavyImages {
 
 struct ImageHeavyMemoryView;
 
+fn install_demo_i18n(app: &mut Application) {
+    fret_bootstrap::install_default_i18n_backend(app)
+        .expect("image-heavy memory demo must install the default i18n backend");
+}
+
 pub fn run() -> anyhow::Result<()> {
     FretApp::new("image-heavy-memory-demo")
         .window("image_heavy_memory_demo", (980.0, 720.0))
         .view_with_hooks::<ImageHeavyMemoryView>(|driver| {
             driver.record_engine_frame(record_engine_frame)
         })?
-        .setup(fret_bootstrap::install_default_i18n_backend)
+        .setup(install_demo_i18n)
         .on_gpu_ready(upload_images)
         .run()
         .map_err(anyhow::Error::from)
 }
 
 impl View for ImageHeavyMemoryView {
-    fn init(_app: &mut App, _window: WindowId) -> Self {
+    fn init(_app: &mut Application, _window: WindowId) -> Self {
         Self
     }
 
@@ -54,9 +60,9 @@ impl View for ImageHeavyMemoryView {
 }
 
 fn record_engine_frame(
-    app: &mut App,
+    app: &mut Application,
     _window: WindowId,
-    _ui: &mut fret_ui::UiTree<App>,
+    _ui: &mut fret_ui::UiTree,
     _st: &mut ViewWindowState<ImageHeavyMemoryView>,
     context: &WgpuContext,
     renderer: &mut Renderer,
@@ -102,7 +108,7 @@ fn record_engine_frame(
     fret_launch::EngineFrameUpdate::default()
 }
 
-fn upload_images(app: &mut App, context: &WgpuContext, renderer: &mut Renderer) {
+fn upload_images(app: &mut Application, context: &WgpuContext, renderer: &mut Renderer) {
     let count: usize = std::env::var("FRET_IMAGE_HEAVY_DEMO_COUNT")
         .ok()
         .and_then(|v| v.trim().parse::<usize>().ok())

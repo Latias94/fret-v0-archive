@@ -11,11 +11,11 @@ fn label_identity_explicit_id_controls_hide_suffixes_from_visible_labels() {
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
 
-    let render = |cx: &mut ElementContext<'_, TestHost>| {
+    let render = |cx: &mut ElementContext<'_>| {
         crate::imui_raw(cx, |ui| {
             ui.vertical(|ui| {
                 let _ = ui.combo_with_options(

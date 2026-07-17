@@ -20,10 +20,9 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
 
-[dev-dependencies]
-fret-app = { path = "../../crates/fret-app" }
-
 [lints.clippy]
+# UI callback handles use Arc for cloneable identity but remain main-thread-only by contract.
+arc_with_non_send_sync = "allow"
 manual_clamp = "allow"
 question_mark = "allow"
 redundant_locals = "allow"

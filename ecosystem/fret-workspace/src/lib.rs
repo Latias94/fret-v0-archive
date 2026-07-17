@@ -51,20 +51,20 @@ mod source_policy_tests {
         let pane_focus = normalize_ws(PANE_CONTENT_FOCUS_RS);
 
         assert!(frame.contains("pubstructWorkspaceFrame<Center=AnyElement,Top=AnyElement,Left=AnyElement,Right=AnyElement,Bottom=AnyElement,>{"));
-        assert!(frame.contains("Center:IntoUiElement<H>"));
-        assert!(frame.contains("Top:IntoUiElement<H>"));
-        assert!(frame.contains("Left:IntoUiElement<H>"));
-        assert!(frame.contains("Right:IntoUiElement<H>"));
-        assert!(frame.contains("Bottom:IntoUiElement<H>"));
+        assert!(frame.contains("Center:IntoUiElement"));
+        assert!(frame.contains("Top:IntoUiElement"));
+        assert!(frame.contains("Left:IntoUiElement"));
+        assert!(frame.contains("Right:IntoUiElement"));
+        assert!(frame.contains("Bottom:IntoUiElement"));
         assert!(
             frame.contains(
-                "pubfninto_element_in<'a,H:UiHost+'a,Cx>(self,cx:&mutCx)->AnyElementwhereCx:ElementContextAccess<'a,H>,Center:IntoUiElement<H>,Top:IntoUiElement<H>,Left:IntoUiElement<H>,Right:IntoUiElement<H>,Bottom:IntoUiElement<H>,"
+                "pubfninto_element_in<'a,Cx>(self,cx:&mutCx)->AnyElementwhereCx:ElementContextAccess<'a>,Center:IntoUiElement,Top:IntoUiElement,Left:IntoUiElement,Right:IntoUiElement,Bottom:IntoUiElement,"
             )
         );
         assert!(command_scope.contains("pubstructWorkspaceCommandScope<T=AnyElement>{"));
-        assert!(command_scope.contains("T:IntoUiElement<H>"));
+        assert!(command_scope.contains("T:IntoUiElement"));
         assert!(pane_focus.contains("pubstructWorkspacePaneContentFocusTarget<T=AnyElement>{"));
-        assert!(pane_focus.contains("T:IntoUiElement<H>"));
+        assert!(pane_focus.contains("T:IntoUiElement"));
     }
 
     #[test]

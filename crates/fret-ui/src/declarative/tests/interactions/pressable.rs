@@ -25,38 +25,36 @@ struct ClipboardWriteHookPressable {
 }
 
 fn record_clipboard_write_completion(
-    host: &mut dyn crate::action::UiActionHost,
+    action_cx: &mut crate::action::ActionCx<'_>,
     state: &fret_runtime::Model<ClipboardWriteHookState>,
     token: fret_core::ClipboardToken,
     outcome: &fret_core::ClipboardWriteOutcome,
 ) -> bool {
     let mut handled = false;
-    let _ = host
-        .models_mut()
-        .update(state, |hook_state: &mut ClipboardWriteHookState| {
-            if hook_state.pending != Some(token) {
-                return;
-            }
+    let _ = action_cx.update_model(state, |hook_state: &mut ClipboardWriteHookState| {
+        if hook_state.pending != Some(token) {
+            return;
+        }
 
-            handled = true;
-            hook_state.pending = None;
-            hook_state.last_token = Some(token);
-            hook_state.last_failure_kind = None;
-            match outcome {
-                fret_core::ClipboardWriteOutcome::Succeeded => {
-                    hook_state.successes = hook_state.successes.saturating_add(1);
-                }
-                fret_core::ClipboardWriteOutcome::Failed { error } => {
-                    hook_state.failures = hook_state.failures.saturating_add(1);
-                    hook_state.last_failure_kind = Some(error.kind);
-                }
+        handled = true;
+        hook_state.pending = None;
+        hook_state.last_token = Some(token);
+        hook_state.last_failure_kind = None;
+        match outcome {
+            fret_core::ClipboardWriteOutcome::Succeeded => {
+                hook_state.successes = hook_state.successes.saturating_add(1);
             }
-        });
+            fret_core::ClipboardWriteOutcome::Failed { error } => {
+                hook_state.failures = hook_state.failures.saturating_add(1);
+                hook_state.last_failure_kind = Some(error.kind);
+            }
+        }
+    });
     handled
 }
 
 fn render_clipboard_write_hook_pressables(
-    ui: &mut UiTree<TestHost>,
+    ui: &mut UiTree,
     app: &mut TestHost,
     services: &mut dyn fret_core::UiServices,
     window: AppWindowId,
@@ -76,8 +74,10 @@ fn render_clipboard_write_hook_pressables(
                         move |cx, _state| {
                             let state = state.clone();
                             cx.pressable_on_clipboard_write_completed(Arc::new(
-                                move |host, _action_cx, token, outcome| {
-                                    record_clipboard_write_completion(host, &state, token, outcome)
+                                move |action_cx, token, outcome| {
+                                    record_clipboard_write_completion(
+                                        action_cx, &state, token, outcome,
+                                    )
                                 },
                             ));
                             vec![cx.text(label)]
@@ -91,7 +91,7 @@ fn render_clipboard_write_hook_pressables(
 }
 
 fn dispatch_clipboard_write_completed(
-    ui: &mut UiTree<TestHost>,
+    ui: &mut UiTree,
     app: &mut TestHost,
     services: &mut FakeTextService,
     token: fret_core::ClipboardToken,
@@ -110,7 +110,7 @@ fn pressable_state_reports_focused_when_focused() {
     use std::rc::Rc;
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -122,7 +122,7 @@ fn pressable_state_reports_focused_when_focused() {
         Rc::new(Cell::new(None));
 
     fn render_frame(
-        ui: &mut UiTree<TestHost>,
+        ui: &mut UiTree,
         app: &mut TestHost,
         services: &mut dyn fret_core::UiServices,
         window: AppWindowId,
@@ -195,7 +195,7 @@ fn element_context_reports_focus_within_for_focused_descendant() {
     use std::rc::Rc;
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -209,7 +209,7 @@ fn element_context_reports_focus_within_for_focused_descendant() {
         Rc::new(Cell::new(None));
 
     fn render_frame(
-        ui: &mut UiTree<TestHost>,
+        ui: &mut UiTree,
         app: &mut TestHost,
         services: &mut dyn fret_core::UiServices,
         window: AppWindowId,
@@ -293,14 +293,14 @@ fn element_context_focus_within_ignores_stale_detached_node_entries() {
 
     struct DetachedDummy;
 
-    impl<H: UiHost> Widget<H> for DetachedDummy {
-        fn layout(&mut self, _cx: &mut LayoutCx<'_, H>) -> Size {
+    impl Widget for DetachedDummy {
+        fn layout(&mut self, _cx: &mut LayoutCx<'_>) -> Size {
             Size::new(Px(0.0), Px(0.0))
         }
     }
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -315,7 +315,7 @@ fn element_context_focus_within_ignores_stale_detached_node_entries() {
     let root_name = "element-context-focus-within-stale-node-entry";
 
     fn render_frame(
-        ui: &mut UiTree<TestHost>,
+        ui: &mut UiTree,
         app: &mut TestHost,
         services: &mut dyn fret_core::UiServices,
         window: AppWindowId,
@@ -413,7 +413,7 @@ fn element_context_focus_within_ignores_stale_detached_node_entries() {
 #[test]
 fn pressable_on_activate_hook_runs_on_pointer_activation() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -433,11 +433,9 @@ fn pressable_on_activate_hook_runs_on_pointer_activation() {
             vec![
                 cx.pressable(crate::element::PressableProps::default(), |cx, _state| {
                     let activated = activated.clone();
-                    cx.pressable_on_activate(Arc::new(move |host, _cx, reason| {
+                    cx.pressable_on_activate(Arc::new(move |action_cx, reason| {
                         assert_eq!(reason, ActivateReason::Pointer);
-                        let _ = host
-                            .models_mut()
-                            .update(&activated, |v: &mut bool| *v = true);
+                        let _ = action_cx.update_model(&activated, |v: &mut bool| *v = true);
                     }));
                     vec![cx.text("activate")]
                 }),
@@ -493,7 +491,7 @@ fn pressable_focus_activation_hook_can_restore_focus_after_pointer_activation() 
     use std::rc::Rc;
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -521,9 +519,9 @@ fn pressable_focus_activation_hook_can_restore_focus_after_pointer_activation() 
             let button = cx.pressable(
                 crate::element::PressableProps::default(),
                 move |cx, _state| {
-                    cx.pressable_on_activate_focus(Arc::new(move |host, _cx, reason| {
+                    cx.pressable_on_activate_focus(Arc::new(move |action_cx, reason| {
                         assert_eq!(reason, ActivateReason::Pointer);
-                        host.request_focus(target_element);
+                        action_cx.request_focus(target_element);
                     }));
                     vec![cx.text("button")]
                 },
@@ -587,7 +585,7 @@ fn pressable_focus_activation_hook_can_restore_focus_after_keyboard_activation()
     use std::rc::Rc;
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -615,9 +613,9 @@ fn pressable_focus_activation_hook_can_restore_focus_after_keyboard_activation()
             let button = cx.pressable(
                 crate::element::PressableProps::default(),
                 move |cx, _state| {
-                    cx.pressable_on_activate_focus(Arc::new(move |host, _cx, reason| {
+                    cx.pressable_on_activate_focus(Arc::new(move |action_cx, reason| {
                         assert_eq!(reason, ActivateReason::Keyboard);
-                        host.request_focus(target_element);
+                        action_cx.request_focus(target_element);
                     }));
                     vec![cx.text("button")]
                 },
@@ -666,7 +664,7 @@ fn pressable_focus_activation_hook_can_restore_focus_after_keyboard_activation()
 #[test]
 fn pressable_pointer_up_payload_preserves_hit_is_pressable_from_pointer_down() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -688,8 +686,7 @@ fn pressable_pointer_up_payload_preserves_hit_is_pressable_from_pointer_down() {
                 move |cx, _state| {
                     let seen = seen.clone();
                     cx.pressable_on_pointer_up(Arc::new(
-                        move |_host: &mut dyn crate::action::UiPointerActionHost,
-                              _acx: crate::action::ActionCx,
+                        move |_action_cx: &mut crate::action::PointerActionCx<'_>,
                               up: crate::action::PointerUpCx| {
                             seen.set(up.down_hit_is_pressable);
                             crate::action::PressablePointerUpResult::Continue
@@ -745,7 +742,7 @@ fn pressable_pointer_up_payload_preserves_hit_is_pressable_from_pointer_down() {
 #[test]
 fn pressable_clipboard_write_completed_hook_handles_matching_success_token() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -795,7 +792,7 @@ fn pressable_clipboard_write_completed_hook_handles_matching_success_token() {
 #[test]
 fn pressable_clipboard_write_completed_hook_ignores_non_matching_token() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -839,7 +836,7 @@ fn pressable_clipboard_write_completed_hook_ignores_non_matching_token() {
 #[test]
 fn pressable_clipboard_write_completed_hook_routes_multiple_pending_tokens_across_pressables() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -916,7 +913,7 @@ fn pressable_clipboard_write_completed_hook_routes_multiple_pending_tokens_acros
 #[test]
 fn pressable_clipboard_write_completed_hook_routes_failure_without_success_side_effect() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -974,7 +971,7 @@ fn pressable_clears_pressed_and_releases_capture_on_move_without_buttons() {
     use std::rc::Rc;
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -1068,7 +1065,7 @@ fn pressable_clears_pressed_state_on_pointer_cancel() {
     use std::rc::Rc;
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -1161,7 +1158,7 @@ fn pressable_clears_pressed_state_when_element_is_removed() {
     use std::rc::Rc;
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -1245,7 +1242,7 @@ fn pressable_clears_pressed_state_when_element_is_removed() {
 #[test]
 fn pressable_on_hover_change_hook_runs_on_pointer_move() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -1265,10 +1262,8 @@ fn pressable_on_hover_change_hook_runs_on_pointer_move() {
             vec![
                 cx.pressable(crate::element::PressableProps::default(), |cx, _state| {
                     let hovered = hovered.clone();
-                    cx.pressable_on_hover_change(Arc::new(move |host, _cx, is_hovered| {
-                        let _ = host
-                            .models_mut()
-                            .update(&hovered, |v: &mut bool| *v = is_hovered);
+                    cx.pressable_on_hover_change(Arc::new(move |action_cx, is_hovered| {
+                        let _ = action_cx.update_model(&hovered, |v: &mut bool| *v = is_hovered);
                     }));
                     vec![cx.text("hover me")]
                 }),
@@ -1321,7 +1316,7 @@ fn pressable_on_hover_change_hook_runs_on_pointer_move() {
 #[test]
 fn pressable_on_hover_change_hook_runs_after_wheel_scroll_without_pointer_move() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -1373,15 +1368,14 @@ fn pressable_on_hover_change_hook_runs_after_wheel_scroll_without_pointer_move()
                                         },
                                         move |cx, _state| {
                                             cx.pressable_on_hover_change(Arc::new(
-                                                move |host, _cx, is_hovered| {
+                                                move |action_cx, is_hovered| {
                                                     if !is_hovered {
                                                         return;
                                                     }
-                                                    let _ = host
-                                                        .models_mut()
-                                                        .update(&hovered, |v: &mut Option<u32>| {
-                                                            *v = Some(idx as u32)
-                                                        });
+                                                    let _ = action_cx.update_model(
+                                                        &hovered,
+                                                        |v: &mut Option<u32>| *v = Some(idx as u32),
+                                                    );
                                                 },
                                             ));
                                             vec![cx.text(format!("Item {idx}"))]
@@ -1435,7 +1429,7 @@ fn touch_pan_scroll_steals_capture_from_pressable_and_clears_pressed_state() {
     use std::rc::Rc;
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -1585,7 +1579,7 @@ fn touch_pan_scroll_target_resolution_uses_dispatch_snapshot_parent_when_hit_lea
     use std::rc::Rc;
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -1747,14 +1741,14 @@ fn touch_pan_scroll_live_target_resolution_ignores_stale_detached_node_entry() {
 
     struct DetachedDummy;
 
-    impl<H: UiHost> Widget<H> for DetachedDummy {
-        fn layout(&mut self, _cx: &mut LayoutCx<'_, H>) -> Size {
+    impl Widget for DetachedDummy {
+        fn layout(&mut self, _cx: &mut LayoutCx<'_>) -> Size {
             Size::new(Px(0.0), Px(0.0))
         }
     }
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -1914,7 +1908,7 @@ fn touch_pan_scroll_live_target_resolution_ignores_stale_detached_node_entry() {
 #[test]
 fn pressable_hover_state_ignores_touch_pointer_moves() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -1934,10 +1928,8 @@ fn pressable_hover_state_ignores_touch_pointer_moves() {
             vec![
                 cx.pressable(crate::element::PressableProps::default(), |cx, _state| {
                     let hovered = hovered.clone();
-                    cx.pressable_on_hover_change(Arc::new(move |host, _cx, is_hovered| {
-                        let _ = host
-                            .models_mut()
-                            .update(&hovered, |v: &mut bool| *v = is_hovered);
+                    cx.pressable_on_hover_change(Arc::new(move |action_cx, is_hovered| {
+                        let _ = action_cx.update_model(&hovered, |v: &mut bool| *v = is_hovered);
                     }));
                     vec![cx.text("hover me")]
                 }),
@@ -1999,7 +1991,7 @@ fn pressable_hover_state_ignores_touch_pointer_moves() {
 #[test]
 fn pressable_on_activate_hook_runs_on_keyboard_activation() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -2019,11 +2011,9 @@ fn pressable_on_activate_hook_runs_on_keyboard_activation() {
             vec![
                 cx.pressable(crate::element::PressableProps::default(), |cx, _state| {
                     let activated = activated.clone();
-                    cx.pressable_on_activate(Arc::new(move |host, _cx, reason| {
+                    cx.pressable_on_activate(Arc::new(move |action_cx, reason| {
                         assert_eq!(reason, ActivateReason::Keyboard);
-                        let _ = host
-                            .models_mut()
-                            .update(&activated, |v: &mut bool| *v = true);
+                        let _ = action_cx.update_model(&activated, |v: &mut bool| *v = true);
                     }));
                     vec![cx.text("activate")]
                 }),
@@ -2062,7 +2052,7 @@ fn pressable_on_activate_hook_runs_on_keyboard_activation() {
 #[test]
 fn pressable_pointer_click_focuses_pressable_even_when_not_in_tab_order() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -2134,7 +2124,7 @@ fn pressable_pointer_click_focuses_pressable_even_when_not_in_tab_order() {
 #[test]
 fn pressable_pointer_up_does_not_steal_focus_from_text_input_descendant() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -2223,9 +2213,9 @@ fn pressable_pointer_up_does_not_steal_focus_from_text_input_descendant() {
 }
 
 #[test]
-fn pressable_semantics_checked_is_exposed() {
+fn pressable_semantics_checked_is_exposed_without_unbound_invoke() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -2270,5 +2260,8 @@ fn pressable_semantics_checked_is_exposed() {
         .expect("expected checkbox semantics node");
 
     assert_eq!(node.flags.checked, Some(true));
-    assert!(node.actions.invoke, "expected checkbox to be invokable");
+    assert!(
+        !node.actions.invoke,
+        "pressable role and state must not advertise invoke without an activation binding"
+    );
 }

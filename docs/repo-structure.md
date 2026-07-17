@@ -16,7 +16,7 @@ Primary goal:
 | Stable code-free values | `fret-core` |
 | Portable target/service ports | `fret-platform` |
 | Concrete app/runtime ownership | `fret-runtime` |
-| View/element lowering and retained UI mechanisms | `fret-ui` |
+| View/element lowering, retained UI mechanisms, and direct `Application` integration | `fret-ui` |
 | Backend-neutral rendering and target leases | `fret-render` |
 | Concrete default GPU renderer | `fret-render-wgpu` |
 | Native target host | `fret-host-winit` |
@@ -28,10 +28,11 @@ Primary goal:
 | Ordinary composition root | `fret` |
 | Public scaffold, diagnostics, patch producer, supervisor | `fretboard` |
 
-`fret-app`, `fret-ui-app`, `fret-render-core`, `fret-platform-native`, `fret-platform-web`,
-`fret-runner-winit`, `fret-runner-web`, `fret-launch`, `fret-framework`, `fret-bootstrap`, and
-`fret-ui-kit` are migration-era packages scheduled for deletion after their owners and consumers
-move. No 0.2 compatibility wrapper is planned.
+The former integrated UI bridge package has already been deleted; `fret-ui` now integrates directly
+with `fret_runtime::Application`. `fret-app`, `fret-render-core`, `fret-platform-native`,
+`fret-platform-web`, `fret-runner-winit`, `fret-runner-web`, `fret-launch`, `fret-framework`,
+`fret-bootstrap`, and `fret-ui-kit` remain migration-era packages scheduled for deletion after their
+owners and consumers move. No 0.2 compatibility wrapper is planned.
 
 ## Top-Level Buckets
 
@@ -65,8 +66,7 @@ The current checkout contains:
   - `fret-runtime`
 - Default integrated runtime:
   - `fret-app`
-  - `fret-ui`
-  - `fret-ui-app`
+  - `fret-ui` (integrates directly with `fret_runtime::Application`)
 - Backends (desktop-first now, wasm/WebGPU later):
   - `fret-platform` (portable contracts)
   - `fret-platform-native` (desktop backend)

@@ -24,7 +24,7 @@ use fret_ui::element::{
     AnyElement, CanvasProps, FocusScopeProps, Length, ManagedSurfaceProps, PointerRegionProps,
     SemanticsProps,
 };
-use fret_ui::{ElementContext, ElementContextAccess, UiHost};
+use fret_ui::{ElementContext, ElementContextAccess};
 use std::collections::BTreeSet;
 
 use crate::ChartStyle;
@@ -439,8 +439,8 @@ fn series_color(
 }
 
 #[track_caller]
-fn ensure_engine_model<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn ensure_engine_model(
+    cx: &mut ElementContext<'_>,
     controlled: Option<Model<ChartEngine>>,
     spec: delinea::ChartSpec,
 ) -> Model<ChartEngine> {
@@ -1049,8 +1049,8 @@ fn compute_series_rank_by_id(
 }
 
 #[track_caller]
-pub fn chart_canvas_panel<H: UiHost + 'static>(
-    cx: &mut ElementContext<'_, H>,
+pub fn chart_canvas_panel(
+    cx: &mut ElementContext<'_>,
     mut props: ChartCanvasPanelProps,
 ) -> AnyElement {
     props.pointer_region.layout.size.width = Length::Fill;
@@ -1590,14 +1590,13 @@ pub fn chart_canvas_panel<H: UiHost + 'static>(
     let pan_drag_down = pan_drag.clone();
     let active_axes_down = active_axes_state.clone();
     let style_down = style;
-    let on_pan_down: OnCanvasToolPointerDown = Arc::new(move |host, _action_cx, tool_cx, down| {
+    let on_pan_down: OnCanvasToolPointerDown = Arc::new(move |host, tool_cx, down| {
         if !input_map.pan.matches(down.button, down.modifiers) {
             return CanvasToolDownResult::unhandled();
         }
 
         let Some((x_axis, y_axis, pan_x, pan_y, start_x, start_y)) = host
-            .models_mut()
-            .read(&engine_c, |engine| {
+            .read_model(&engine_c, |engine| {
                 let layout = chart_panel_layout_for_engine(engine, tool_cx.bounds, style_down)?;
                 update_active_axes_for_position(&active_axes_down, &layout, down.position);
                 let region = chart_axis_region(&layout, down.position);
@@ -1649,13 +1648,12 @@ pub fn chart_canvas_panel<H: UiHost + 'static>(
                     window_for_axis_y(engine, y_axis),
                 ))
             })
-            .ok()
             .flatten()
         else {
             return CanvasToolDownResult::unhandled();
         };
 
-        let _ = host.models_mut().update(&pan_drag_down, |st| {
+        let _ = host.update_model(&pan_drag_down, |st| {
             *st = Some(ChartPanDrag {
                 start_pos: down.position,
                 x_axis,
@@ -1673,22 +1671,15 @@ pub fn chart_canvas_panel<H: UiHost + 'static>(
     let pan_drag_move = pan_drag.clone();
     let engine_c = engine.clone();
     let style_move = style;
-    let on_pan_move: OnCanvasToolPointerMove = Arc::new(move |host, action_cx, tool_cx, mv| {
-        let Some(drag) = host
-            .models_mut()
-            .read(&pan_drag_move, |st| *st)
-            .ok()
-            .flatten()
-        else {
+    let on_pan_move: OnCanvasToolPointerMove = Arc::new(move |host, tool_cx, mv| {
+        let Some(drag) = host.read_model(&pan_drag_move, |st| *st).flatten() else {
             return false;
         };
 
         let Some(layout) = host
-            .models_mut()
-            .read(&engine_c, |engine| {
+            .read_model(&engine_c, |engine| {
                 chart_panel_layout_for_engine(engine, tool_cx.bounds, style_move)
             })
-            .ok()
             .flatten()
         else {
             return false;
@@ -1702,7 +1693,7 @@ pub fn chart_canvas_panel<H: UiHost + 'static>(
         let dx = mv.position.x.0 - drag.start_pos.x.0;
         let dy = mv.position.y.0 - drag.start_pos.y.0;
 
-        let _ = host.models_mut().update(&engine_c, |engine| {
+        let _ = host.update_model(&engine_c, |engine| {
             if drag.pan_x
                 && axis_is_fixed(engine, drag.x_axis).is_none()
                 && !axis_pan_locked(engine, drag.x_axis)
@@ -1730,22 +1721,22 @@ pub fn chart_canvas_panel<H: UiHost + 'static>(
             });
         });
 
-        host.request_redraw(action_cx.window);
+        host.request_redraw();
         true
     });
 
     let pan_drag_up = pan_drag.clone();
-    let on_pan_up: OnCanvasToolPointerUp = Arc::new(move |host, _action_cx, _tool_cx, _up| {
-        let _ = host.models_mut().update(&pan_drag_up, |st| *st = None);
+    let on_pan_up: OnCanvasToolPointerUp = Arc::new(move |host, _tool_cx, _up| {
+        let _ = host.update_model(&pan_drag_up, |st| *st = None);
         true
     });
 
     let engine_c = engine.clone();
     let active_axes_hover = active_axes_state.clone();
     let style_hover = style;
-    let on_hover_move: OnCanvasToolPointerMove = Arc::new(move |host, action_cx, _tool_cx, mv| {
-        let _ = host.models_mut().update(&engine_c, |engine| {
-            let Some(layout) = chart_panel_layout_for_engine(engine, _tool_cx.bounds, style_hover)
+    let on_hover_move: OnCanvasToolPointerMove = Arc::new(move |host, tool_cx, mv| {
+        let _ = host.update_model(&engine_c, |engine| {
+            let Some(layout) = chart_panel_layout_for_engine(engine, tool_cx.bounds, style_hover)
             else {
                 return;
             };
@@ -1762,7 +1753,7 @@ pub fn chart_canvas_panel<H: UiHost + 'static>(
                 });
             }
         });
-        host.request_redraw(action_cx.window);
+        host.request_redraw();
         true
     });
 
@@ -1770,7 +1761,7 @@ pub fn chart_canvas_panel<H: UiHost + 'static>(
     let input_map_c = input_map;
     let active_axes_wheel = active_axes_state.clone();
     let style_wheel = style;
-    let on_wheel_zoom: OnCanvasToolWheel = Arc::new(move |host, action_cx, tool_cx, wheel| {
+    let on_wheel_zoom: OnCanvasToolWheel = Arc::new(move |host, tool_cx, wheel| {
         let delta_y = wheel.delta.y.0;
         if !delta_y.is_finite() {
             return false;
@@ -1794,8 +1785,7 @@ pub fn chart_canvas_panel<H: UiHost + 'static>(
             width,
             height,
         )) = host
-            .models_mut()
-            .read(&engine_c, |engine| {
+            .read_model(&engine_c, |engine| {
                 let layout = chart_panel_layout_for_engine(engine, tool_cx.bounds, style_wheel)?;
                 update_active_axes_for_position(&active_axes_wheel, &layout, wheel.position);
 
@@ -1849,7 +1839,6 @@ pub fn chart_canvas_panel<H: UiHost + 'static>(
                     height,
                 ))
             })
-            .ok()
             .flatten()
         else {
             return false;
@@ -1858,7 +1847,7 @@ pub fn chart_canvas_panel<H: UiHost + 'static>(
         // Match ImPlot's default feel: zoom factor ~= 2^(delta_y * 0.0025)
         let log2_scale = delta_y * 0.0025;
 
-        let _ = host.models_mut().update(&engine_c, |engine| {
+        let _ = host.update_model(&engine_c, |engine| {
             if zoom_x
                 && axis_is_fixed(engine, x_axis).is_none()
                 && !axis_zoom_locked(engine, x_axis)
@@ -1885,12 +1874,12 @@ pub fn chart_canvas_panel<H: UiHost + 'static>(
             }
         });
 
-        host.request_redraw(action_cx.window);
+        host.request_redraw();
         true
     });
 
     let engine_c = engine.clone();
-    let on_pinch_zoom: OnCanvasToolPinch = Arc::new(move |host, action_cx, tool_cx, pinch| {
+    let on_pinch_zoom: OnCanvasToolPinch = Arc::new(move |host, tool_cx, pinch| {
         if !pinch.delta.is_finite() {
             return false;
         }
@@ -1901,24 +1890,17 @@ pub fn chart_canvas_panel<H: UiHost + 'static>(
             return false;
         }
 
-        let Some((x_axis, y_axis)) = host
-            .models_mut()
-            .read(&engine_c, primary_axes)
-            .ok()
-            .flatten()
-        else {
+        let Some((x_axis, y_axis)) = host.read_model(&engine_c, primary_axes).flatten() else {
             return false;
         };
 
         let (base_x, base_y) = host
-            .models_mut()
-            .read(&engine_c, |engine| {
+            .read_model(&engine_c, |engine| {
                 (
                     window_for_axis_x(engine, x_axis),
                     window_for_axis_y(engine, y_axis),
                 )
             })
-            .ok()
             .unwrap_or((fallback_window(), fallback_window()));
 
         // Match `fret-ui-kit`'s pinch mapping: factor = 1 + delta.
@@ -1934,7 +1916,7 @@ pub fn chart_canvas_panel<H: UiHost + 'static>(
         let center_x = local_x;
         let center_y_from_bottom = height - local_y;
 
-        let _ = host.models_mut().update(&engine_c, |engine| {
+        let _ = host.update_model(&engine_c, |engine| {
             engine.apply_action(Action::ZoomDataWindowXFromBase {
                 axis: x_axis,
                 base: base_x,
@@ -1951,7 +1933,7 @@ pub fn chart_canvas_panel<H: UiHost + 'static>(
             });
         });
 
-        host.request_redraw(action_cx.window);
+        host.request_redraw();
         true
     });
 
@@ -2307,7 +2289,7 @@ pub fn chart_canvas_panel<H: UiHost + 'static>(
     let legend_state_k = legend_state.clone();
     let accessibility_layer = props.accessibility_layer;
     let bounds_for_a11y = bounds;
-    let on_key_down: OnKeyDown = Arc::new(move |host, action_cx, down| {
+    let on_key_down: OnKeyDown = Arc::new(move |host, down| {
         if accessibility_layer
             && !down.repeat
             && !down.modifiers.shift
@@ -2317,22 +2299,18 @@ pub fn chart_canvas_panel<H: UiHost + 'static>(
             && !down.modifiers.meta
         {
             let mut a11y_state = host
-                .models_mut()
-                .read(&a11y_state_k, |state| state.clone())
-                .ok()
+                .read_model(&a11y_state_k, |state| state.clone())
                 .unwrap_or_default();
             let handled = host
-                .models_mut()
-                .update(&engine_a11y_k, |engine| {
+                .update_model(&engine_a11y_k, |engine| {
                     handle_a11y_navigation(engine, &mut a11y_state, bounds_for_a11y, down.key)
                 })
-                .ok()
                 .unwrap_or(false);
             if handled {
-                let _ = host.models_mut().update(&a11y_state_k, |state| {
+                let _ = host.update_model(&a11y_state_k, |state| {
                     *state = a11y_state;
                 });
-                host.request_redraw(action_cx.window);
+                host.request_redraw();
                 return true;
             }
         }
@@ -2353,8 +2331,7 @@ pub fn chart_canvas_panel<H: UiHost + 'static>(
         }
 
         let changed = host
-            .models_mut()
-            .update(&engine_k, |engine| {
+            .update_model(&engine_k, |engine| {
                 let model = engine.model();
                 let updates = match down.key {
                     KeyCode::KeyA if modifiers.shift => {
@@ -2372,7 +2349,6 @@ pub fn chart_canvas_panel<H: UiHost + 'static>(
                 engine.apply_action(Action::SetSeriesVisibility { updates });
                 true
             })
-            .ok()
             .unwrap_or(false);
 
         if !changed {
@@ -2381,7 +2357,7 @@ pub fn chart_canvas_panel<H: UiHost + 'static>(
         if let Ok(mut st) = legend_state_k.lock() {
             st.anchor = None;
         }
-        host.request_redraw(action_cx.window);
+        host.request_redraw();
         true
     });
 
@@ -2459,12 +2435,9 @@ pub fn chart_canvas_panel<H: UiHost + 'static>(
 /// Capability-first adapter for [`chart_canvas_panel`] when the caller only owns
 /// `ElementContextAccess`.
 #[track_caller]
-pub fn chart_canvas_panel_in<'a, H: UiHost + 'a + 'static, Cx>(
-    cx: &mut Cx,
-    props: ChartCanvasPanelProps,
-) -> AnyElement
+pub fn chart_canvas_panel_in<'a, Cx>(cx: &mut Cx, props: ChartCanvasPanelProps) -> AnyElement
 where
-    Cx: ElementContextAccess<'a, H>,
+    Cx: ElementContextAccess<'a>,
 {
     chart_canvas_panel(cx.elements(), props)
 }
@@ -2478,11 +2451,11 @@ mod tests {
         AxisKind, AxisScale, ChartSpec, DatasetSpec, FieldSpec, GridSpec, SeriesEncode, SeriesKind,
         SeriesSpec,
     };
-    use fret_app::App;
     use fret_core::{
         AppWindowId, Event, Modifiers, PathConstraints, PathId, PathMetrics, Scene, SceneOp,
         TextBlobId, TextConstraints, TextMetrics,
     };
+    use fret_runtime::Application;
     use fret_runtime::{FrameId, Model};
     use fret_ui::declarative::render_root;
     use fret_ui::tree::UiTree;
@@ -3386,8 +3359,8 @@ mod tests {
     }
 
     fn pump_chart_frame(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut FakeServices,
         bounds: Rect,
     ) {
@@ -3456,8 +3429,8 @@ mod tests {
 
     #[test]
     fn chart_canvas_panel_paints_seeded_chart_marks_on_declarative_path() {
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_debug_enabled(true);
         let window = AppWindowId::default();
         ui.set_window(window);
@@ -3567,8 +3540,8 @@ mod tests {
 
     #[test]
     fn chart_canvas_panel_publishes_output_model_on_declarative_path() {
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_debug_enabled(true);
         let window = AppWindowId::default();
         ui.set_window(window);
@@ -3629,7 +3602,7 @@ mod tests {
         let output: Model<ChartCanvasOutput> =
             app.models_mut().insert(ChartCanvasOutput::default());
 
-        let mut render_frame = |ui: &mut UiTree<App>, app: &mut App| {
+        let mut render_frame = |ui: &mut UiTree, app: &mut Application| {
             let output = output.clone();
             let engine = engine.clone();
             let spec = spec.clone();
@@ -3713,8 +3686,8 @@ mod tests {
 
     #[test]
     fn explicit_y_domain_window_propagates_to_second_declarative_chart_output_model() {
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_debug_enabled(true);
         let window = AppWindowId::default();
         ui.set_window(window);
@@ -3869,8 +3842,8 @@ mod tests {
 
     #[test]
     fn chart_canvas_panel_grid_view_publishes_grid_viewport_without_global_viewport() {
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_debug_enabled(true);
         let window = AppWindowId::default();
         ui.set_window(window);
@@ -3928,8 +3901,8 @@ mod tests {
 
     #[test]
     fn chart_canvas_panel_grid_view_paints_only_series_for_that_grid() {
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_debug_enabled(true);
         let window = AppWindowId::default();
         ui.set_window(window);
@@ -3952,7 +3925,7 @@ mod tests {
             })
             .expect("chart engine model should exist");
 
-        let render_grids = |ui: &mut UiTree<App>, app: &mut App, services: &mut FakeServices| {
+        let render_grids = |ui: &mut UiTree, app: &mut Application, services: &mut FakeServices| {
             let root = render_root(
                 ui,
                 app,
@@ -4043,8 +4016,8 @@ mod tests {
 
     #[test]
     fn chart_canvas_panel_paints_and_drags_continuous_visual_map_on_declarative_path() {
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_debug_enabled(true);
         let window = AppWindowId::default();
         ui.set_window(window);
@@ -4076,7 +4049,7 @@ mod tests {
         );
         ui.set_root(root);
 
-        let render_frame = |ui: &mut UiTree<App>, app: &mut App, services: &mut FakeServices| {
+        let render_frame = |ui: &mut UiTree, app: &mut Application, services: &mut FakeServices| {
             ui.layout_all(app, services, bounds, 1.0);
             let mut scene = Scene::default();
             ui.paint_all(app, services, bounds, &mut scene, 1.0);
@@ -4267,8 +4240,8 @@ mod tests {
 
     #[test]
     fn chart_canvas_panel_visual_map_y_mapping_respects_domain_endpoints_on_declarative_path() {
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_debug_enabled(true);
         let window = AppWindowId::default();
         ui.set_window(window);
@@ -4348,8 +4321,8 @@ mod tests {
 
     #[test]
     fn chart_canvas_panel_visual_map_track_applies_style_padding_on_declarative_path() {
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_debug_enabled(true);
         let window = AppWindowId::default();
         ui.set_window(window);
@@ -4365,7 +4338,7 @@ mod tests {
             .models_mut()
             .insert(ChartEngine::new(spec.clone()).expect("chart spec should be valid"));
 
-        let render_frame = |ui: &mut UiTree<App>, app: &mut App, services: &mut FakeServices| {
+        let render_frame = |ui: &mut UiTree, app: &mut Application, services: &mut FakeServices| {
             let engine = engine.clone();
             let spec = spec.clone();
             let root = render_root(
@@ -4441,8 +4414,8 @@ mod tests {
 
     #[test]
     fn chart_canvas_panel_toggles_piecewise_visual_map_mask_on_declarative_path() {
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_debug_enabled(true);
         let window = AppWindowId::default();
         ui.set_window(window);
@@ -4474,7 +4447,7 @@ mod tests {
         );
         ui.set_root(root);
 
-        let render_frame = |ui: &mut UiTree<App>, app: &mut App, services: &mut FakeServices| {
+        let render_frame = |ui: &mut UiTree, app: &mut Application, services: &mut FakeServices| {
             ui.layout_all(app, services, bounds, 1.0);
             let mut scene = Scene::default();
             ui.paint_all(app, services, bounds, &mut scene, 1.0);
@@ -4548,8 +4521,8 @@ mod tests {
 
     #[test]
     fn chart_canvas_panel_paints_and_drags_x_data_zoom_on_declarative_path() {
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_debug_enabled(true);
         let window = AppWindowId::default();
         ui.set_window(window);
@@ -4589,7 +4562,7 @@ mod tests {
         );
         ui.set_root(root);
 
-        let render_frame = |ui: &mut UiTree<App>, app: &mut App, services: &mut FakeServices| {
+        let render_frame = |ui: &mut UiTree, app: &mut Application, services: &mut FakeServices| {
             ui.layout_all(app, services, bounds, 1.0);
             let mut scene = Scene::default();
             ui.paint_all(app, services, bounds, &mut scene, 1.0);
@@ -4794,8 +4767,8 @@ mod tests {
 
     #[test]
     fn chart_canvas_panel_data_zoom_slider_clamps_and_never_inverts_on_declarative_path() {
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_debug_enabled(true);
         let window = AppWindowId::default();
         ui.set_window(window);
@@ -4821,7 +4794,7 @@ mod tests {
                 "expected window close to {expected:?}, got {actual:?}"
             );
         };
-        let set_x_window = |app: &mut App, window: DataWindow| {
+        let set_x_window = |app: &mut Application, window: DataWindow| {
             app.models_mut()
                 .update(&engine, |engine| {
                     engine.apply_action(Action::SetDataWindowX {
@@ -4831,7 +4804,7 @@ mod tests {
                 })
                 .expect("chart engine model should exist");
         };
-        let read_x_track = |app: &mut App| {
+        let read_x_track = |app: &mut Application| {
             app.models_mut()
                 .update(&engine, |engine| {
                     data_zoom_tracks_for_engine(engine, bounds, style)
@@ -4846,36 +4819,37 @@ mod tests {
                 })
                 .expect("data-zoom tracks should be readable")
         };
-        let propagate_changes = |ui: &mut UiTree<App>, app: &mut App| {
+        let propagate_changes = |ui: &mut UiTree, app: &mut Application| {
             let changed = app.take_changed_models();
             if !changed.is_empty() {
                 assert!(ui.propagate_model_changes(app, &changed));
             }
         };
-        let reset_for_drag = |ui: &mut UiTree<App>, app: &mut App, services: &mut FakeServices| {
-            set_x_window(app, start_window);
-            let _ = app.take_changed_models();
-            let root = render_root(
-                ui,
-                app,
-                services,
-                window,
-                bounds,
-                "chart-declarative-data-zoom-clamp-panel",
-                |cx| {
-                    let mut props =
-                        ChartCanvasPanelProps::new(spec.clone()).test_id("chart-data-zoom-clamp");
-                    props.engine = Some(engine.clone());
-                    vec![chart_canvas_panel(cx, props)]
-                },
-            );
-            ui.set_root(root);
-            pump_chart_frame(ui, app, services, bounds);
-            pump_chart_frame(ui, app, services, bounds);
-            read_x_track(app)
-        };
-        let drag_slider = |ui: &mut UiTree<App>,
-                           app: &mut App,
+        let reset_for_drag =
+            |ui: &mut UiTree, app: &mut Application, services: &mut FakeServices| {
+                set_x_window(app, start_window);
+                let _ = app.take_changed_models();
+                let root = render_root(
+                    ui,
+                    app,
+                    services,
+                    window,
+                    bounds,
+                    "chart-declarative-data-zoom-clamp-panel",
+                    |cx| {
+                        let mut props = ChartCanvasPanelProps::new(spec.clone())
+                            .test_id("chart-data-zoom-clamp");
+                        props.engine = Some(engine.clone());
+                        vec![chart_canvas_panel(cx, props)]
+                    },
+                );
+                ui.set_root(root);
+                pump_chart_frame(ui, app, services, bounds);
+                pump_chart_frame(ui, app, services, bounds);
+                read_x_track(app)
+            };
+        let drag_slider = |ui: &mut UiTree,
+                           app: &mut Application,
                            services: &mut FakeServices,
                            start: Point,
                            end: Point,
@@ -5027,8 +5001,8 @@ mod tests {
 
     #[test]
     fn chart_canvas_panel_overlay_hit_test_falls_through_outside_legend_panel() {
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_debug_enabled(true);
         let window = AppWindowId::default();
         ui.set_window(window);
@@ -5047,44 +5021,45 @@ mod tests {
             .update(&engine, |engine| seed_dataset(engine, dataset_id, x, y))
             .expect("chart engine model should exist");
 
-        let render_overlay = |ui: &mut UiTree<App>, app: &mut App, services: &mut FakeServices| {
-            let root = render_root(
-                ui,
-                app,
-                services,
-                window,
-                bounds,
-                "chart-declarative-overlay-hit-test-panel",
-                |cx| {
-                    let mut stack = fret_ui::element::StackProps::default();
-                    stack.layout.size.width = Length::Fill;
-                    stack.layout.size.height = Length::Fill;
+        let render_overlay =
+            |ui: &mut UiTree, app: &mut Application, services: &mut FakeServices| {
+                let root = render_root(
+                    ui,
+                    app,
+                    services,
+                    window,
+                    bounds,
+                    "chart-declarative-overlay-hit-test-panel",
+                    |cx| {
+                        let mut stack = fret_ui::element::StackProps::default();
+                        stack.layout.size.width = Length::Fill;
+                        stack.layout.size.height = Length::Fill;
 
-                    vec![cx.stack_props(stack, |cx| {
-                        let mut underlay = PointerRegionProps::default();
-                        underlay.layout.size.width = Length::Fill;
-                        underlay.layout.size.height = Length::Fill;
-                        let underlay = cx
-                            .pointer_region(underlay, |_cx| Vec::new())
-                            .test_id("chart-overlay-underlay");
+                        vec![cx.stack_props(stack, |cx| {
+                            let mut underlay = PointerRegionProps::default();
+                            underlay.layout.size.width = Length::Fill;
+                            underlay.layout.size.height = Length::Fill;
+                            let underlay = cx
+                                .pointer_region(underlay, |_cx| Vec::new())
+                                .test_id("chart-overlay-underlay");
 
-                        let mut overlay_props = ChartCanvasPanelProps::new(spec.clone())
-                            .overlay_only()
-                            .test_id("chart-overlay-only");
-                        overlay_props.engine = Some(engine.clone());
-                        let overlay = chart_canvas_panel(cx, overlay_props);
+                            let mut overlay_props = ChartCanvasPanelProps::new(spec.clone())
+                                .overlay_only()
+                                .test_id("chart-overlay-only");
+                            overlay_props.engine = Some(engine.clone());
+                            let overlay = chart_canvas_panel(cx, overlay_props);
 
-                        vec![underlay, overlay]
-                    })]
-                },
-            );
-            ui.set_root(root);
-            ui.layout_all(app, services, bounds, 1.0);
-            let mut scene = Scene::default();
-            ui.paint_all(app, services, bounds, &mut scene, 1.0);
-            app.set_frame_id(FrameId(app.frame_id().0.saturating_add(1)));
-            root
-        };
+                            vec![underlay, overlay]
+                        })]
+                    },
+                );
+                ui.set_root(root);
+                ui.layout_all(app, services, bounds, 1.0);
+                let mut scene = Scene::default();
+                ui.paint_all(app, services, bounds, &mut scene, 1.0);
+                app.set_frame_id(FrameId(app.frame_id().0.saturating_add(1)));
+                root
+            };
 
         let _ = render_overlay(&mut ui, &mut app, &mut services);
         let root = render_overlay(&mut ui, &mut app, &mut services);
@@ -5108,8 +5083,8 @@ mod tests {
     #[test]
     fn chart_canvas_panel_legend_double_click_isolates_and_restores_all_series_on_declarative_path()
     {
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_debug_enabled(true);
         let window = AppWindowId::default();
         ui.set_window(window);
@@ -5133,7 +5108,7 @@ mod tests {
             })
             .expect("chart engine model should exist");
 
-        let render_frame = |ui: &mut UiTree<App>, app: &mut App, services: &mut FakeServices| {
+        let render_frame = |ui: &mut UiTree, app: &mut Application, services: &mut FakeServices| {
             let engine = engine.clone();
             let spec = spec.clone();
             let root = render_root(
@@ -5229,8 +5204,8 @@ mod tests {
 
     #[test]
     fn chart_canvas_panel_legend_selectors_update_series_visibility_on_declarative_path() {
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_debug_enabled(true);
         let window = AppWindowId::default();
         ui.set_window(window);
@@ -5254,7 +5229,7 @@ mod tests {
             })
             .expect("chart engine model should exist");
 
-        let render_frame = |ui: &mut UiTree<App>, app: &mut App, services: &mut FakeServices| {
+        let render_frame = |ui: &mut UiTree, app: &mut Application, services: &mut FakeServices| {
             let engine = engine.clone();
             let spec = spec.clone();
             let root = render_root(
@@ -5279,8 +5254,8 @@ mod tests {
             ui.paint_all(app, services, bounds, &mut scene, 1.0);
         };
 
-        let dispatch_selector = |ui: &mut UiTree<App>,
-                                 app: &mut App,
+        let dispatch_selector = |ui: &mut UiTree,
+                                 app: &mut Application,
                                  services: &mut FakeServices,
                                  selector_index: usize,
                                  pointer_id: u64| {
@@ -5302,7 +5277,7 @@ mod tests {
             }
         };
 
-        let read_visibility = |app: &mut App| {
+        let read_visibility = |app: &mut Application| {
             app.models()
                 .read(&engine, |engine| {
                     (
@@ -5351,8 +5326,8 @@ mod tests {
 
     #[test]
     fn chart_canvas_panel_legend_scroll_clamps_to_content_height_on_declarative_path() {
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_debug_enabled(true);
         let window = AppWindowId::default();
         ui.set_window(window);
@@ -5370,7 +5345,7 @@ mod tests {
             .models_mut()
             .insert(ChartEngine::new(spec.clone()).expect("chart spec should be valid"));
 
-        let render_frame = |ui: &mut UiTree<App>, app: &mut App, services: &mut FakeServices| {
+        let render_frame = |ui: &mut UiTree, app: &mut Application, services: &mut FakeServices| {
             let engine = engine.clone();
             let spec = spec.clone();
             let root = render_root(
@@ -5396,7 +5371,7 @@ mod tests {
         };
 
         let dispatch_wheel =
-            |ui: &mut UiTree<App>, app: &mut App, services: &mut FakeServices, delta_y: f32| {
+            |ui: &mut UiTree, app: &mut Application, services: &mut FakeServices, delta_y: f32| {
                 ui.dispatch_event(
                     app,
                     services,
@@ -5414,14 +5389,14 @@ mod tests {
                 }
             };
 
-        let read_visible = |app: &mut App, series: SeriesId| {
+        let read_visible = |app: &mut Application, series: SeriesId| {
             app.models()
                 .read(&engine, |engine| {
                     engine.model().series.get(&series).unwrap().visible
                 })
                 .expect("chart engine model should be readable")
         };
-        let hidden_series = |app: &mut App| {
+        let hidden_series = |app: &mut Application| {
             app.models()
                 .read(&engine, |engine| {
                     engine
@@ -5434,8 +5409,8 @@ mod tests {
                 .expect("chart engine model should be readable")
         };
 
-        let dispatch_row_click = |ui: &mut UiTree<App>,
-                                  app: &mut App,
+        let dispatch_row_click = |ui: &mut UiTree,
+                                  app: &mut Application,
                                   services: &mut FakeServices,
                                   row: usize,
                                   scroll_y: Px,
@@ -5495,8 +5470,8 @@ mod tests {
 
     #[test]
     fn chart_canvas_panel_keyboard_navigation_publishes_tooltip_lines_on_declarative_path() {
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_debug_enabled(true);
         let window = AppWindowId::default();
         ui.set_window(window);
@@ -5517,7 +5492,7 @@ mod tests {
         let output: Model<ChartCanvasOutput> =
             app.models_mut().insert(ChartCanvasOutput::default());
 
-        let render_frame = |ui: &mut UiTree<App>, app: &mut App, services: &mut FakeServices| {
+        let render_frame = |ui: &mut UiTree, app: &mut Application, services: &mut FakeServices| {
             let engine = engine.clone();
             let output = output.clone();
             let spec = spec.clone();
@@ -5612,8 +5587,8 @@ mod tests {
     #[test]
     fn chart_canvas_panel_pointer_hover_publishes_tooltip_lines_to_output_model_on_declarative_path()
      {
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_debug_enabled(true);
         let window = AppWindowId::default();
         ui.set_window(window);
@@ -5636,7 +5611,7 @@ mod tests {
         let output: Model<ChartCanvasOutput> =
             app.models_mut().insert(ChartCanvasOutput::default());
 
-        let render_frame = |ui: &mut UiTree<App>, app: &mut App, services: &mut FakeServices| {
+        let render_frame = |ui: &mut UiTree, app: &mut Application, services: &mut FakeServices| {
             let engine = engine.clone();
             let output = output.clone();
             let spec = spec.clone();
@@ -5720,8 +5695,8 @@ mod tests {
 
     #[test]
     fn chart_canvas_panel_paints_line_and_scatter_marks_on_declarative_path() {
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_debug_enabled(true);
         let window = AppWindowId::default();
         ui.set_window(window);
@@ -5821,8 +5796,8 @@ mod tests {
 
     #[test]
     fn chart_canvas_panel_uses_series_order_for_palette_on_declarative_path() {
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_debug_enabled(true);
         let window = AppWindowId::default();
         ui.set_window(window);
@@ -5977,8 +5952,8 @@ mod tests {
 
     #[test]
     fn chart_canvas_panel_plot_pan_prefers_last_hovered_axis_band_on_declarative_path() {
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_debug_enabled(true);
         let window = AppWindowId::default();
         ui.set_window(window);
@@ -5997,7 +5972,7 @@ mod tests {
             .models_mut()
             .insert(ChartEngine::new(spec.clone()).expect("chart spec should be valid"));
 
-        let render_frame = |ui: &mut UiTree<App>, app: &mut App, services: &mut FakeServices| {
+        let render_frame = |ui: &mut UiTree, app: &mut Application, services: &mut FakeServices| {
             let engine = engine.clone();
             let spec = spec.clone();
             let root = render_root(
@@ -6144,8 +6119,8 @@ mod tests {
 
     #[test]
     fn chart_canvas_panel_plot_pan_primary_axes_skip_hidden_series_on_declarative_path() {
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_debug_enabled(true);
         let window = AppWindowId::default();
         ui.set_window(window);
@@ -6172,7 +6147,7 @@ mod tests {
             })
             .expect("chart engine model should exist");
 
-        let render_frame = |ui: &mut UiTree<App>, app: &mut App, services: &mut FakeServices| {
+        let render_frame = |ui: &mut UiTree, app: &mut Application, services: &mut FakeServices| {
             let engine = engine.clone();
             let spec = spec.clone();
             let root = render_root(

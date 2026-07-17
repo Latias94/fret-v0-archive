@@ -4,7 +4,8 @@
 
 - Name: `fret-bootstrap`
 - Path: `ecosystem/fret-bootstrap`
-- Owners / adjacent crates: `fret-launch`, `fret-app`, `fret-ui-app`, `fret-ui-kit`, `fret-diag-protocol`, `fretboard`
+- Owners / adjacent crates: `fret-launch`, `fret-app`, `fret-ui`, `fret-ui-kit`, `fret-diag-protocol`, `fretboard`
+  (the former integrated UI bridge package has been deleted)
 - Current “layer”: ecosystem “golden path” bootstrap + diagnostics integration (not a portable kernel contract)
 
 ## 1) Purpose (what this crate *is*)
@@ -36,7 +37,8 @@ Evidence anchors:
 
 - Expected heavy coupling (acceptable for bootstrap):
   - Depends on runner glue (`fret-launch`) and renderer integration (`fret-render`).
-  - Depends on UI stack under `ui-app-driver` (`fret-ui`, `fret-ui-app`, `fret-ui-kit`).
+  - Depends on the UI stack under `ui-app-driver` (`fret-ui`, `fret-ui-kit`); `fret-ui` now
+    integrates directly with `fret_runtime::Application`.
 - Diagnostics surfaces are feature-gated:
   - `diagnostics` / `diagnostics-ws` add additional deps (`fret-diag-ws`, `fret-query`, `fret-canvas`).
 - Layering policy risk:
@@ -105,4 +107,3 @@ Evidence anchors:
 
 - Should `ui_diagnostics` eventually move into a dedicated crate (e.g. `ecosystem/fret-ui-diagnostics`) to keep `fret-bootstrap` narrowly “bootstrap”, or is co-location with the UI driver the intended long-lived home?
 - If script authoring needs control-flow (loops/conditionals), should we extend the JSON protocol with deterministic control-flow steps (preferred), rather than making Rust the primary scripting surface?
-

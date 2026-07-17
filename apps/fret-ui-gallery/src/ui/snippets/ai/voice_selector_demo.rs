@@ -187,18 +187,17 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                         let playing_model = playing_model.clone();
                         let is_playing = playing_now.as_deref() == Some(voice.id.as_ref());
 
-                        let on_preview: fret_ui::action::OnActivate =
-                            Arc::new(move |host, action_cx, _| {
-                                let _ = host.models_mut().update(&playing_model, |v| {
-                                    if v.as_deref() == Some(preview_voice_id.as_ref()) {
-                                        *v = None;
-                                    } else {
-                                        *v = Some(preview_voice_id.clone());
-                                    }
-                                });
-                                host.notify(action_cx);
-                                host.request_redraw(action_cx.window);
+                        let on_preview: fret_ui::action::OnActivate = Arc::new(move |host, _| {
+                            let _ = host.update_model(&playing_model, |v| {
+                                if v.as_deref() == Some(preview_voice_id.as_ref()) {
+                                    *v = None;
+                                } else {
+                                    *v = Some(preview_voice_id.clone());
+                                }
                             });
+                            host.notify();
+                            host.request_redraw();
+                        });
 
                         ui_ai::VoiceSelectorItem::new(voice.name.clone())
                             .value(voice.id.clone())

@@ -1,5 +1,4 @@
 use fret_core::{Edges, Point, Px, Rect, Size};
-use fret_ui::UiHost;
 use fret_ui::elements::GlobalElementId;
 use fret_ui::overlay_placement::{
     Align, AnchoredPanelLayout, AnchoredPanelOptions, Side, anchored_panel_bounds_sized, inset_rect,
@@ -14,8 +13,8 @@ fn prefer_visual_bounds(visual: Option<Rect>, layout: Option<Rect>) -> Option<Re
 /// Returns the best available anchor bounds for an element (prefers visual bounds when present).
 ///
 /// This is intended for anchored overlays that must be render-transform aware.
-pub fn anchor_bounds_for_element<H: UiHost>(
-    cx: &ElementContext<'_, H>,
+pub fn anchor_bounds_for_element(
+    cx: &ElementContext<'_>,
     element: GlobalElementId,
 ) -> Option<Rect> {
     prefer_visual_bounds(
@@ -36,10 +35,7 @@ pub fn outer_bounds_with_window_margin(window_bounds: Rect, window_margin: Px) -
 /// anchored overlays correct inside embedded or secondary viewport roots whose origin/size can
 /// differ from the OS window.
 #[track_caller]
-pub fn root_bounds_for_placement<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-    invalidation: Invalidation,
-) -> Rect {
+pub fn root_bounds_for_placement(cx: &mut ElementContext<'_>, invalidation: Invalidation) -> Rect {
     let _ = cx.environment_viewport_bounds(invalidation);
     cx.bounds
 }
@@ -50,8 +46,8 @@ pub fn root_bounds_for_placement<H: UiHost>(
 /// lives inside an embedded viewport root. Collision boundaries must follow the source element root
 /// rather than the portal root, otherwise panel-local viewports place against the OS window.
 #[track_caller]
-pub fn root_bounds_for_element_placement<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn root_bounds_for_element_placement(
+    cx: &mut ElementContext<'_>,
     element: GlobalElementId,
     invalidation: Invalidation,
 ) -> Rect {
@@ -61,8 +57,8 @@ pub fn root_bounds_for_element_placement<H: UiHost>(
 
 /// Returns the current render root bounds inset by a uniform window margin.
 #[track_caller]
-pub fn outer_bounds_with_window_margin_for_root<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn outer_bounds_with_window_margin_for_root(
+    cx: &mut ElementContext<'_>,
     invalidation: Invalidation,
     window_margin: Px,
 ) -> Rect {
@@ -74,8 +70,8 @@ pub fn outer_bounds_with_window_margin_for_root<H: UiHost>(
 
 /// Returns the anchor/source element root bounds inset by a uniform window margin.
 #[track_caller]
-pub fn outer_bounds_with_window_margin_for_element_root<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn outer_bounds_with_window_margin_for_element_root(
+    cx: &mut ElementContext<'_>,
     element: GlobalElementId,
     invalidation: Invalidation,
     window_margin: Px,
@@ -91,8 +87,8 @@ pub fn outer_bounds_with_window_margin_for_element_root<H: UiHost>(
 /// Returns an "outer viewport" rect inset by a uniform window margin, observing the committed
 /// environment snapshot (ADR 0232).
 #[track_caller]
-pub fn outer_bounds_with_window_margin_for_environment<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn outer_bounds_with_window_margin_for_environment(
+    cx: &mut ElementContext<'_>,
     invalidation: Invalidation,
     window_margin: Px,
 ) -> Rect {
@@ -109,8 +105,8 @@ pub fn anchor_rect_from_point(point: Point) -> Rect {
     Rect::new(point, Size::new(Px(1.0), Px(1.0)))
 }
 
-pub fn estimated_element_size<H: UiHost>(
-    cx: &ElementContext<'_, H>,
+pub fn estimated_element_size(
+    cx: &ElementContext<'_>,
     element: GlobalElementId,
     fallback: Size,
 ) -> Size {
@@ -120,8 +116,8 @@ pub fn estimated_element_size<H: UiHost>(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub fn anchored_panel_bounds_for_element<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn anchored_panel_bounds_for_element(
+    cx: &mut ElementContext<'_>,
     trigger: GlobalElementId,
     content: GlobalElementId,
     window_margin: Px,
@@ -174,8 +170,8 @@ pub fn popper_layout_sized(
 /// - `outer` is derived from the current render root bounds inset by `window_margin`.
 /// - `desired` is derived from last-frame content size (falls back to `fallback_size`).
 #[allow(clippy::too_many_arguments)]
-pub fn popper_layout_for_element<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn popper_layout_for_element(
+    cx: &mut ElementContext<'_>,
     anchor: GlobalElementId,
     content: GlobalElementId,
     window_margin: Px,
@@ -295,7 +291,7 @@ mod tests {
     #[test]
     fn outer_bounds_with_window_margin_for_root_uses_current_context_bounds() {
         let window = fret_core::AppWindowId::default();
-        let mut app = fret_app::App::new();
+        let mut app = fret_runtime::Application::new();
         let root = Rect::new(
             Point::new(Px(240.0), Px(64.0)),
             Size::new(Px(220.0), Px(190.0)),

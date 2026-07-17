@@ -25,9 +25,9 @@ fn escape_dismisses_topmost_overlay_without_focus() {
         crate::action::LayerInteractionActionHooks::default,
         |hooks| {
             let dismissed = dismissed.clone();
-            hooks.on_request = Some(Arc::new(move |host, _cx, req| {
+            hooks.on_request = Some(Arc::new(move |action_cx, req| {
                 assert_eq!(req.reason, crate::action::LayerInteractionReason::Escape);
-                let _ = host.models_mut().update(&dismissed, |v| *v = true);
+                let _ = action_cx.update_model(&dismissed, |v| *v = true);
             }));
         },
     );
@@ -81,9 +81,9 @@ fn escape_dismisses_only_the_topmost_overlay() {
         crate::action::LayerInteractionActionHooks::default,
         |hooks| {
             let dismissed_a = dismissed_a.clone();
-            hooks.on_request = Some(Arc::new(move |host, _cx, req| {
+            hooks.on_request = Some(Arc::new(move |action_cx, req| {
                 assert_eq!(req.reason, crate::action::LayerInteractionReason::Escape);
-                let _ = host.models_mut().update(&dismissed_a, |v| *v = true);
+                let _ = action_cx.update_model(&dismissed_a, |v| *v = true);
             }));
         },
     );
@@ -100,9 +100,9 @@ fn escape_dismisses_only_the_topmost_overlay() {
         crate::action::LayerInteractionActionHooks::default,
         |hooks| {
             let dismissed_b = dismissed_b.clone();
-            hooks.on_request = Some(Arc::new(move |host, _cx, req| {
+            hooks.on_request = Some(Arc::new(move |action_cx, req| {
                 assert_eq!(req.reason, crate::action::LayerInteractionReason::Escape);
-                let _ = host.models_mut().update(&dismissed_b, |v| *v = true);
+                let _ = action_cx.update_model(&dismissed_b, |v| *v = true);
             }));
         },
     );

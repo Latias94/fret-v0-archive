@@ -2,14 +2,14 @@
 use fret::app::AppRenderActionsExt as _;
 use fret::{UiChild, AppComponentCx};
 use fret_ui::Invalidation;
-use fret_ui::action::{ActionCx, UiActionHost};
+use fret_ui::action::ActionCx;
 use fret_ui::element::AnyElement;
 use fret_ui_shadcn::{facade as shadcn, prelude::*};
 
 fn type_button(
     cx: &mut AppComponentCx<'_>,
     label: &'static str,
-    on_activate: impl Fn(&mut dyn UiActionHost, ActionCx) + 'static,
+    on_activate: impl for<'a> Fn(&mut ActionCx<'a>) + 'static,
 ) -> AnyElement {
     shadcn::Button::new(label)
         .variant(shadcn::ButtonVariant::Outline)
@@ -25,84 +25,77 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
 
     let default_button = {
         let sonner = sonner.clone();
-        type_button(cx, "Default", move |host, action_cx| {
-            sonner.toast_message(
+        type_button(cx, "Default", move |host| {
+            sonner.toast_message_action(
                 host,
-                action_cx.window,
                 "Event has been created",
                 shadcn::ToastMessageOptions::new(),
             );
-            host.request_redraw(action_cx.window);
+            host.request_redraw();
         })
     };
 
     let success_button = {
         let sonner = sonner.clone();
-        type_button(cx, "Success", move |host, action_cx| {
-            sonner.toast_success_message(
+        type_button(cx, "Success", move |host| {
+            sonner.toast_success_message_action(
                 host,
-                action_cx.window,
                 "Event has been created",
                 shadcn::ToastMessageOptions::new(),
             );
-            host.request_redraw(action_cx.window);
+            host.request_redraw();
         })
     };
 
     let info_button = {
         let sonner = sonner.clone();
-        type_button(cx, "Info", move |host, action_cx| {
-            sonner.toast_info_message(
+        type_button(cx, "Info", move |host| {
+            sonner.toast_info_message_action(
                 host,
-                action_cx.window,
                 "Be at the area 10 minutes before the event time",
                 shadcn::ToastMessageOptions::new(),
             );
-            host.request_redraw(action_cx.window);
+            host.request_redraw();
         })
     };
 
     let warning_button = {
         let sonner = sonner.clone();
-        type_button(cx, "Warning", move |host, action_cx| {
-            sonner.toast_warning_message(
+        type_button(cx, "Warning", move |host| {
+            sonner.toast_warning_message_action(
                 host,
-                action_cx.window,
                 "Event start time cannot be earlier than 8am",
                 shadcn::ToastMessageOptions::new(),
             );
-            host.request_redraw(action_cx.window);
+            host.request_redraw();
         })
     };
 
     let error_button = {
         let sonner = sonner.clone();
-        type_button(cx, "Error", move |host, action_cx| {
-            sonner.toast_error_message(
+        type_button(cx, "Error", move |host| {
+            sonner.toast_error_message_action(
                 host,
-                action_cx.window,
                 "Event has not been created",
                 shadcn::ToastMessageOptions::new(),
             );
-            host.request_redraw(action_cx.window);
+            host.request_redraw();
         })
     };
 
     let promise_button = {
         let sonner = sonner.clone();
         let pending_promise = pending_promise.clone();
-        type_button(cx, "Promise", move |host, action_cx| {
-            let pending = host.models_mut().get_copied(&pending_promise).flatten();
+        type_button(cx, "Promise", move |host| {
+            let pending = host.read_model(&pending_promise, |value| *value).flatten();
             if let Some(id) = pending {
-                sonner.toast_success_update(host, action_cx.window, id, "Event has been created");
-                let _ = host.models_mut().update(&pending_promise, |slot| *slot = None);
+                sonner.toast_success_update_action(host, id, "Event has been created");
+                let _ = host.update_model(&pending_promise, |slot| *slot = None);
             } else {
-                let promise = sonner.toast_promise(host, action_cx.window, "Loading...");
-                let _ = host
-                    .models_mut()
-                    .update(&pending_promise, |slot| *slot = Some(promise.id()));
+                let promise = sonner.toast_promise_action(host, "Loading...");
+                let _ = host.update_model(&pending_promise, |slot| *slot = Some(promise.id()));
             }
-            host.request_redraw(action_cx.window);
+            host.request_redraw();
         })
     };
 

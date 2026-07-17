@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use fret_core::{ImageId, SemanticsRole, ViewportFit};
 use fret_ui::element::{AnyElement, ImageProps, LayoutStyle, Length, SemanticsDecoration};
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 use fret_ui_kit::declarative::style as decl_style;
 use fret_ui_kit::{ChromeRefinement, LayoutRefinement, Radius};
 
@@ -62,7 +62,7 @@ impl Image {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
 
         let mut wrapper = decl_style::container_props(&theme, self.chrome, self.layout);

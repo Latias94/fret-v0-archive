@@ -14,11 +14,11 @@ fn begin_submenu_helper_safe_corridor_cancels_close_timer() {
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
 
-    let render = |cx: &mut ElementContext<'_, TestHost>| {
+    let render = |cx: &mut ElementContext<'_>| {
         crate::imui_raw(cx, |ui| {
             ui.menu_bar_with_options(
                 fret_ui_kit::imui::MenuBarOptions {
@@ -155,7 +155,7 @@ fn begin_submenu_helper_safe_corridor_cancels_close_timer() {
     )
     .expect("expected safe/unsafe corridor points around the open submenu");
 
-    app.effects.clear();
+    clear_effects(&mut app);
     pointer_move_at(
         &mut ui,
         &mut app,
@@ -163,7 +163,7 @@ fn begin_submenu_helper_safe_corridor_cancels_close_timer() {
         unsafe_point,
         MouseButtons::default(),
     );
-    let close_tokens = pending_nonrepeating_timer_tokens_after(&app, submenu_cfg.close_delay);
+    let close_tokens = pending_nonrepeating_timer_tokens_after(&mut app, submenu_cfg.close_delay);
     assert!(
         !close_tokens.is_empty(),
         "expected unsafe pointer move to arm a close-delay timer (unsafe_point={unsafe_point:?})"
@@ -180,7 +180,7 @@ fn begin_submenu_helper_safe_corridor_cancels_close_timer() {
         &render,
     );
 
-    app.effects.clear();
+    clear_effects(&mut app);
     pointer_move_at(
         &mut ui,
         &mut app,
@@ -198,15 +198,16 @@ fn begin_submenu_helper_safe_corridor_cancels_close_timer() {
         &render,
     );
 
+    let effects = peek_effects(&mut app);
     assert!(
-        app.effects
+        effects
             .iter()
             .any(|effect| matches!(effect, Effect::CancelTimer { token } if *token == close_token)),
         "expected safe corridor pointer move to cancel the close-delay timer (safe_point={safe_point:?} close_token={close_token:?} effects={:?})",
-        app.effects
+        effects
     );
     assert!(
-        pending_nonrepeating_timer_tokens_after(&app, submenu_cfg.close_delay).is_empty(),
+        pending_nonrepeating_timer_tokens_after(&mut app, submenu_cfg.close_delay).is_empty(),
         "expected safe corridor pointer move to avoid arming a new close-delay timer"
     );
     assert!(has_test_id(

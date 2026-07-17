@@ -1875,6 +1875,7 @@ dependencies = [
  "serde_json",
  "slotmap",
  "thiserror 2.0.18",
+ "tracing",
 ]
 
 [[package]]
@@ -1918,7 +1919,6 @@ dependencies = [
  "fret-render",
  "fret-runtime",
  "fret-ui",
- "fret-ui-app",
  "fret-ui-assets",
  "fret-ui-kit",
  "fret-ui-shadcn",
@@ -1950,7 +1950,6 @@ name = "fret-chart"
 version = "0.1.0"
 dependencies = [
  "delinea",
- "fret-app",
  "fret-canvas",
  "fret-core",
  "fret-runtime",
@@ -2074,7 +2073,6 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "fret-alloc",
- "fret-app",
  "fret-bootstrap",
  "fret-core",
  "fret-examples",
@@ -2096,11 +2094,11 @@ name = "fret-demo-web"
 version = "0.1.0"
 dependencies = [
  "console_error_panic_hook",
- "fret-app",
  "fret-bootstrap",
  "fret-examples",
  "fret-launch",
  "fret-router",
+ "fret-runtime",
  "fret-ui-gallery",
  "js-sys",
  "wasm-bindgen",
@@ -2112,7 +2110,6 @@ name = "fret-devtools"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "fret-app",
  "fret-bootstrap",
  "fret-core",
  "fret-diag",
@@ -2286,7 +2283,6 @@ dependencies = [
  "fret-runtime",
  "fret-selector",
  "fret-ui",
- "fret-ui-app",
  "fret-ui-assets",
  "fret-ui-editor",
  "fret-ui-kit",
@@ -2320,6 +2316,7 @@ dependencies = [
  "anyhow",
  "fret",
  "fret-core",
+ "fret-runtime",
  "fret-ui",
  "fret-ui-kit",
  "fret-ui-shadcn",
@@ -2388,7 +2385,6 @@ dependencies = [
 name = "fret-genui-core"
 version = "0.1.0"
 dependencies = [
- "fret-app",
  "fret-core",
  "fret-runtime",
  "fret-ui",
@@ -2401,7 +2397,6 @@ dependencies = [
 name = "fret-genui-shadcn"
 version = "0.1.0"
 dependencies = [
- "fret-app",
  "fret-core",
  "fret-genui-core",
  "fret-runtime",
@@ -2456,10 +2451,10 @@ dependencies = [
 name = "fret-icons-lucide"
 version = "0.1.0"
 dependencies = [
- "fret-app",
  "fret-core",
  "fret-icons",
  "fret-icons-radix",
+ "fret-runtime",
  "rust-embed",
 ]
 
@@ -2467,9 +2462,9 @@ dependencies = [
 name = "fret-icons-radix"
 version = "0.1.0"
 dependencies = [
- "fret-app",
  "fret-core",
  "fret-icons",
+ "fret-runtime",
  "rust-embed",
 ]
 
@@ -2497,10 +2492,11 @@ dependencies = [
 name = "fret-launch"
 version = "0.1.0"
 dependencies = [
+ "accesskit",
  "anyhow",
  "block2 0.6.2",
  "bytemuck",
- "fret-app",
+ "fret-a11y-accesskit",
  "fret-assets",
  "fret-core",
  "fret-diag-protocol",
@@ -2553,7 +2549,6 @@ dependencies = [
 name = "fret-markdown"
 version = "0.1.0"
 dependencies = [
- "fret-app",
  "fret-authoring",
  "fret-code-view",
  "fret-core",
@@ -2585,7 +2580,6 @@ name = "fret-minimal"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "fret-app",
  "fret-bootstrap",
  "fret-core",
  "fret-runtime",
@@ -2598,7 +2592,6 @@ dependencies = [
 name = "fret-mutation"
 version = "0.1.0"
 dependencies = [
- "fret-app",
  "fret-core",
  "fret-executor",
  "fret-runtime",
@@ -2681,7 +2674,6 @@ dependencies = [
 name = "fret-plot3d"
 version = "0.1.0"
 dependencies = [
- "fret-app",
  "fret-core",
  "fret-runtime",
  "fret-ui",
@@ -2703,7 +2695,6 @@ dependencies = [
 name = "fret-query"
 version = "0.1.0"
 dependencies = [
- "fret-app",
  "fret-core",
  "fret-executor",
  "fret-runtime",
@@ -2806,7 +2797,6 @@ dependencies = [
 name = "fret-router-ui"
 version = "0.1.0"
 dependencies = [
- "fret-app",
  "fret-core",
  "fret-router",
  "fret-runtime",
@@ -2870,7 +2860,6 @@ name = "fret-svg-atlas-stress"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "fret-app",
  "fret-core",
  "fret-launch",
  "fret-render",
@@ -2936,12 +2925,12 @@ dependencies = [
 name = "fret-typography-real-shaping-gates"
 version = "0.1.0"
 dependencies = [
- "fret-app",
  "fret-core",
  "fret-fonts",
  "fret-fonts-cjk",
  "fret-fonts-emoji",
  "fret-render-text",
+ "fret-runtime",
  "fret-ui",
  "fret-ui-kit",
  "fret-ui-material3",
@@ -2973,7 +2962,6 @@ dependencies = [
 name = "fret-ui-ai"
 version = "0.1.0"
 dependencies = [
- "fret-app",
  "fret-assets",
  "fret-canvas",
  "fret-code-view",
@@ -2991,19 +2979,9 @@ dependencies = [
 ]
 
 [[package]]
-name = "fret-ui-app"
-version = "0.1.0"
-dependencies = [
- "fret-app",
- "fret-core",
- "fret-ui",
-]
-
-[[package]]
 name = "fret-ui-assets"
 version = "0.1.0"
 dependencies = [
- "fret-app",
  "fret-assets",
  "fret-canvas",
  "fret-core",
@@ -3026,7 +3004,6 @@ dependencies = [
 name = "fret-ui-editor"
 version = "0.1.0"
 dependencies = [
- "fret-app",
  "fret-authoring",
  "fret-core",
  "fret-icons",
@@ -3109,9 +3086,9 @@ name = "fret-ui-gallery-web"
 version = "0.1.0"
 dependencies = [
  "console_error_panic_hook",
- "fret-app",
  "fret-bootstrap",
  "fret-launch",
+ "fret-runtime",
  "fret-ui-gallery",
  "js-sys",
  "wasm-bindgen",
@@ -3157,7 +3134,6 @@ dependencies = [
 name = "fret-ui-magic"
 version = "0.1.0"
 dependencies = [
- "fret-app",
  "fret-core",
  "fret-runtime",
  "fret-ui",
@@ -3170,7 +3146,6 @@ dependencies = [
 name = "fret-ui-material3"
 version = "0.1.0"
 dependencies = [
- "fret-app",
  "fret-core",
  "fret-icons",
  "fret-runtime",
@@ -3187,7 +3162,6 @@ dependencies = [
 name = "fret-ui-shadcn"
 version = "0.1.0"
 dependencies = [
- "fret-app",
  "fret-chart",
  "fret-core",
  "fret-icons",
@@ -3197,7 +3171,6 @@ dependencies = [
  "fret-runtime",
  "fret-selector",
  "fret-ui",
- "fret-ui-app",
  "fret-ui-headless",
  "fret-ui-kit",
  "serde",

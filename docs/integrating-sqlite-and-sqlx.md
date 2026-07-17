@@ -42,7 +42,7 @@ pub struct DbPool(pub Arc<SqlitePool>);
 Install it during app init:
 
 ```rust
-fn install_db_pool(app: &mut fret::app::App, pool: SqlitePool) {
+fn install_db_pool(app: &mut fret_runtime::Application, pool: SqlitePool) {
     app.set_global(DbPool(Arc::new(pool)));
 }
 ```

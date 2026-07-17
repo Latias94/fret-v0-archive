@@ -128,9 +128,9 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
 
     let set_delay_button = |cx: &mut AppComponentCx<'_>, ms: u32| {
         let delay_model = typeahead_delay_ms.clone();
-        let on_activate: OnActivate = Arc::new(move |host, action_cx, _reason| {
-            let _ = host.models_mut().update(&delay_model, |v| *v = ms);
-            host.request_redraw(action_cx.window);
+        let on_activate: OnActivate = Arc::new(move |host, _reason| {
+            let _ = host.update_model(&delay_model, |v| *v = ms);
+            host.request_redraw();
         });
 
         material3::Button::new(format!("{ms}ms"))

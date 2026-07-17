@@ -32,12 +32,13 @@ The crate is large; treat it as a set of subsystems:
 
 ## Public surface
 
-Prefer importing from `fret_ui`’s re-exports in `src/lib.rs` (e.g. `UiTree`, `UiHost`,
-`ScrollHandle`, `TextInputStyle`). Internal modules are being regrouped as part of the bottom-up
-fearless refactor; relying on deep paths makes churn more likely.
+Prefer importing from `fret_ui`'s re-exports in `src/lib.rs` (for example `UiTree`,
+`ElementContext<'_>`, `ScrollHandle`, and `TextInputStyle`). `fret-ui` integrates with the concrete,
+portable `fret_runtime::Application`; embedders vary platform and renderer ports rather than
+replacing the application container. Internal modules are being regrouped as part of the bottom-up
+fearless refactor, so relying on deep paths makes churn more likely.
 
 ## Local refactor gates
 
 - Fastest loop: `cargo nextest run -p fret-ui`
 - Formatting: `cargo fmt`
-

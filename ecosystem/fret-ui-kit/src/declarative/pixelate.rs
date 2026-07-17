@@ -3,7 +3,7 @@ use fret_core::scene::{EffectMode, EffectQuality};
 use fret_ui::element::{
     AnyElement, ContainerProps, EffectLayerProps, LayoutStyle, Length, Overflow,
 };
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 
 use crate::recipes::pixelate::{
     PixelateEffectRefinement, PixelateEffectTokenKeys, PixelateTokenKeys, pixelate_effect_chain,
@@ -40,14 +40,14 @@ impl Default for PixelatePanelProps {
     }
 }
 
-pub fn pixelate_panel<H: UiHost, I, T>(
-    cx: &mut ElementContext<'_, H>,
+pub fn pixelate_panel<I, T>(
+    cx: &mut ElementContext<'_>,
     props: PixelatePanelProps,
-    children: impl FnOnce(&mut ElementContext<'_, H>) -> I,
+    children: impl FnOnce(&mut ElementContext<'_>) -> I,
 ) -> AnyElement
 where
     I: IntoIterator<Item = T>,
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     let theme = Theme::global(&*cx.app);
     let chrome = resolve_pixelate_chrome(theme, &props.chrome, props.chrome_keys);

@@ -14,11 +14,11 @@ use fret_ui_kit::{ChromeRefinement, ColorRef, LayoutRefinement, Radius, ui};
 use fret_ui_shadcn::{facade as shadcn, prelude::*};
 use std::sync::Arc;
 
-fn trigger_surface<H: UiHost>(
+fn trigger_surface(
     fine_label: &'static str,
     coarse_label: &'static str,
     test_id: &'static str,
-) -> impl IntoUiElement<H> + use<H> {
+) -> impl IntoUiElement + use<> {
     ui::h_flex(move |cx| {
         let theme = Theme::global(&*cx.app);
         let border = theme.color_token("border");
@@ -77,10 +77,10 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                     shadcn::ContextMenuRadioGroup::from_value(selected_person_now)
                         .on_value_change({
                             let selected_person = selected_person.clone();
-                            move |host, _action_cx, value| {
-                                let _ = host
-                                    .models_mut()
-                                    .update(&selected_person, |selected| *selected = Some(value));
+                            move |host, value| {
+                                let _ = host.update_model(&selected_person, |selected| {
+                                    *selected = Some(value)
+                                });
                             }
                         })
                         .item(
@@ -104,10 +104,10 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                     shadcn::ContextMenuRadioGroup::from_value(selected_theme_now)
                         .on_value_change({
                             let selected_theme = selected_theme.clone();
-                            move |host, _action_cx, value| {
-                                let _ = host
-                                    .models_mut()
-                                    .update(&selected_theme, |selected| *selected = Some(value));
+                            move |host, value| {
+                                let _ = host.update_model(&selected_theme, |selected| {
+                                    *selected = Some(value)
+                                });
                             }
                         })
                         .item(

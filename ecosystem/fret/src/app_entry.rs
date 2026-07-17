@@ -11,7 +11,7 @@ use crate::{
 #[cfg(all(not(target_arch = "wasm32"), feature = "desktop"))]
 use crate::{Result, UiAppBuilder, UiAppDriver};
 
-type AppSetupHook = Box<dyn FnOnce(&mut crate::app::App)>;
+type AppSetupHook = Box<dyn FnOnce(&mut fret_runtime::Application)>;
 
 #[cfg(all(not(target_arch = "wasm32"), feature = "desktop"))]
 #[derive(Default)]
@@ -41,7 +41,7 @@ pub struct FretApp {
     asset_mounts: Vec<AssetMount>,
     setup_hooks: Vec<AppSetupHook>,
     #[cfg(all(not(target_arch = "wasm32"), feature = "desktop"))]
-    install_hooks: Vec<fn(&mut crate::app::App, &mut dyn fret_core::UiServices)>,
+    install_hooks: Vec<fn(&mut fret_runtime::Application, &mut dyn fret_core::UiServices)>,
 }
 
 impl FretApp {
@@ -299,7 +299,7 @@ impl FretApp {
     #[cfg(feature = "workspace")]
     pub(crate) fn ui_driver_with_hooks<S: 'static>(
         self,
-        init_window: fn(&mut crate::app::App, crate::WindowId) -> S,
+        init_window: fn(&mut fret_runtime::Application, crate::WindowId) -> S,
         view: for<'a> fn(&mut crate::AppRenderCx<'a>, &mut S) -> crate::Ui,
         configure: fn(UiAppDriver<S>) -> UiAppDriver<S>,
     ) -> Result<UiAppBuilder<S>> {
@@ -351,7 +351,7 @@ impl FretApp {
 
     pub(crate) fn install_services(
         mut self,
-        install: fn(&mut crate::app::App, &mut dyn fret_core::UiServices),
+        install: fn(&mut fret_runtime::Application, &mut dyn fret_core::UiServices),
     ) -> Self {
         self.install_hooks.push(install);
         self
@@ -365,11 +365,11 @@ fn finish_builder<S: 'static>(
     defaults: Defaults,
     asset_mounts: Vec<AssetMount>,
     setup_hooks: Vec<AppSetupHook>,
-    install_hooks: Vec<fn(&mut crate::app::App, &mut dyn fret_core::UiServices)>,
+    install_hooks: Vec<fn(&mut fret_runtime::Application, &mut dyn fret_core::UiServices)>,
     driver: UiAppDriver<S>,
 ) -> Result<UiAppBuilder<S>> {
     let builder = fret_bootstrap::BootstrapBuilder::new(
-        fret_app::App::new(),
+        fret_runtime::Application::new(),
         driver.into_inner().into_fn_driver(),
     );
 

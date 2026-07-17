@@ -5,7 +5,7 @@ fn fill_only_resolves_under_definite_available_space_in_measurement() {
     use crate::layout_constraints::{AvailableSpace, LayoutConstraints, LayoutSize};
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -90,7 +90,7 @@ fn fraction_only_resolves_under_definite_available_space_in_measurement() {
     use crate::layout_constraints::{AvailableSpace, LayoutConstraints, LayoutSize};
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -175,7 +175,7 @@ fn flex_fraction_basis_and_fill_basis_do_not_collapse_under_min_content_measurem
     use crate::layout_constraints::{AvailableSpace, LayoutConstraints, LayoutSize};
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -237,7 +237,7 @@ fn min_max_fraction_only_resolve_under_definite_available_space_in_measurement()
     use crate::layout_constraints::{AvailableSpace, LayoutConstraints, LayoutSize};
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -331,7 +331,7 @@ fn min_max_fraction_only_resolve_under_definite_available_space_in_measurement()
 #[test]
 fn absolute_inset_fraction_resolves_against_containing_block() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -399,7 +399,7 @@ fn spacing_fraction_only_resolve_under_definite_available_space_in_measurement()
     use crate::layout_constraints::{AvailableSpace, LayoutConstraints, LayoutSize};
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -474,7 +474,7 @@ fn spacing_fraction_only_resolve_under_definite_available_space_in_measurement()
 #[test]
 fn row_justify_center_and_align_end_positions_children() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -529,7 +529,7 @@ fn row_justify_center_and_align_end_positions_children() {
 #[test]
 fn flex_wrap_positions_children_on_multiple_rows() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -598,8 +598,8 @@ fn layout_viewport_root_defers_child_layout_until_after_parent() {
         saw_default_bounds: Arc<AtomicBool>,
     }
 
-    impl<H: UiHost> Widget<H> for ParentWithDeferredViewport {
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+    impl Widget for ParentWithDeferredViewport {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let _ = cx.layout_viewport_root(self.child, self.viewport);
             let bounds = cx
                 .tree
@@ -612,7 +612,7 @@ fn layout_viewport_root_defers_child_layout_until_after_parent() {
     }
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -662,8 +662,8 @@ fn opacity_does_not_stretch_spacer_child_in_engine_tree() {
         viewport: Rect,
     }
 
-    impl<H: UiHost> Widget<H> for RegistersViewportRoot {
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+    impl Widget for RegistersViewportRoot {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let child = cx.children[0];
             let _ = cx.layout_viewport_root(child, self.viewport);
             cx.available
@@ -671,7 +671,7 @@ fn opacity_does_not_stretch_spacer_child_in_engine_tree() {
     }
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -728,8 +728,8 @@ fn visual_transform_does_not_stretch_spacer_child_in_engine_tree() {
         viewport: Rect,
     }
 
-    impl<H: UiHost> Widget<H> for RegistersViewportRoot {
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+    impl Widget for RegistersViewportRoot {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let child = cx.children[0];
             let _ = cx.layout_viewport_root(child, self.viewport);
             cx.available
@@ -737,7 +737,7 @@ fn visual_transform_does_not_stretch_spacer_child_in_engine_tree() {
     }
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -794,7 +794,7 @@ fn visual_transform_does_not_stretch_spacer_child_in_engine_tree() {
 #[test]
 fn wrapper_chain_padding_is_applied_via_engine_rects() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -804,7 +804,7 @@ fn wrapper_chain_padding_is_applied_via_engine_rects() {
     );
     let mut text = FakeTextService::default();
 
-    fn build_root(cx: &mut ElementContext<'_, TestHost>) -> Vec<AnyElement> {
+    fn build_root(cx: &mut ElementContext<'_>) -> Vec<AnyElement> {
         let flex = crate::element::FlexProps {
             layout: crate::element::LayoutStyle {
                 size: crate::element::SizeStyle {
@@ -890,7 +890,7 @@ fn wrapper_chain_padding_is_applied_via_engine_rects() {
 #[test]
 fn image_paints_image_op() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -933,7 +933,7 @@ fn image_paints_image_op() {
 #[test]
 fn overflow_clip_pushes_clip_rect_for_children() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -986,7 +986,7 @@ fn overflow_clip_pushes_clip_rect_for_children() {
 #[test]
 fn overflow_clip_with_corner_radii_pushes_rounded_clip_rect() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -1028,7 +1028,7 @@ fn overflow_clip_with_corner_radii_pushes_rounded_clip_rect() {
 #[test]
 fn overflow_visible_does_not_push_clip_rect() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -1065,7 +1065,7 @@ fn overflow_visible_does_not_push_clip_rect() {
 #[test]
 fn fill_respects_max_width_constraint() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -1113,7 +1113,7 @@ fn fill_respects_max_width_constraint() {
 #[test]
 fn flex_child_margin_affects_layout() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -1174,7 +1174,7 @@ fn flex_child_margin_affects_layout() {
 #[test]
 fn flex_child_auto_margins_center_child() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -1231,7 +1231,7 @@ fn flex_child_auto_margins_center_child() {
 #[test]
 fn flex_child_margin_top_auto_pushes_tail_group_to_bottom_in_columns() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -1293,7 +1293,7 @@ fn flex_child_margin_top_auto_pushes_tail_group_to_bottom_in_columns() {
 #[test]
 fn flex_child_margin_top_auto_ignores_absolute_trailing_siblings() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -1362,7 +1362,7 @@ fn flex_child_margin_top_auto_ignores_absolute_trailing_siblings() {
 #[test]
 fn flex_child_negative_margin_shifts_layout() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -1418,7 +1418,7 @@ fn flex_child_negative_margin_shifts_layout() {
 #[test]
 fn flex_margin_fraction_uses_containing_block_width_for_top() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -1482,7 +1482,7 @@ fn flex_margin_fraction_uses_containing_block_width_for_top() {
 #[test]
 fn grid_places_children_in_columns() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -1544,7 +1544,7 @@ fn grid_places_children_in_columns() {
 #[test]
 fn grid_explicit_tracks_place_spanning_child_in_source_aligned_lanes() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -1664,7 +1664,7 @@ fn grid_explicit_tracks_place_spanning_child_in_source_aligned_lanes() {
 #[test]
 fn grid_justify_items_start_keeps_auto_sized_children_intrinsic() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -1737,7 +1737,7 @@ fn grid_justify_items_start_keeps_auto_sized_children_intrinsic() {
 #[test]
 fn pressable_grid_item_shrink_wraps_single_child_in_auto_track() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -1837,7 +1837,7 @@ fn pressable_grid_item_shrink_wraps_single_child_in_auto_track() {
 #[test]
 fn pressable_with_auto_width_chrome_container_shrink_wraps_in_grid_auto_track() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -1935,7 +1935,7 @@ fn pressable_with_auto_width_chrome_container_shrink_wraps_in_grid_auto_track() 
 #[test]
 fn single_child_container_grid_item_preserves_descendant_pressable_intrinsic_width() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -2051,7 +2051,7 @@ fn single_child_container_grid_item_preserves_descendant_pressable_intrinsic_wid
 #[test]
 fn single_child_container_grid_item_preserves_descendant_pressable_intrinsic_width_through_row() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -2160,7 +2160,7 @@ fn single_child_container_grid_item_preserves_descendant_pressable_intrinsic_wid
 fn single_child_container_grid_item_preserves_descendant_pressable_intrinsic_width_through_foreground_scope()
  {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -2279,7 +2279,7 @@ fn single_child_container_grid_item_preserves_descendant_pressable_intrinsic_wid
 fn single_child_container_grid_item_preserves_descendant_pressable_intrinsic_width_through_row_text()
  {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -2384,7 +2384,7 @@ fn single_child_container_grid_item_preserves_descendant_pressable_intrinsic_wid
 fn single_child_container_grid_item_preserves_descendant_pressable_intrinsic_width_through_padded_row_text()
  {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -2515,7 +2515,7 @@ fn auto_sized_row_treats_zero_available_width_as_unknown_for_intrinsic_measureme
     use crate::layout_constraints::{AvailableSpace, LayoutConstraints, LayoutSize};
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -2575,7 +2575,7 @@ fn auto_sized_container_pressable_chain_treats_zero_available_width_as_unknown_f
     use crate::layout_constraints::{AvailableSpace, LayoutConstraints, LayoutSize};
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -2658,7 +2658,7 @@ fn auto_sized_container_pressable_chain_treats_zero_available_width_as_unknown_f
 #[test]
 fn grid_item_self_alignment_overrides_container_item_alignment() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -2732,7 +2732,7 @@ fn grid_item_self_alignment_overrides_container_item_alignment() {
 #[test]
 fn grid_axis_specific_gaps_keep_row_and_column_spacing_independent() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -2829,7 +2829,7 @@ fn grid_axis_specific_gaps_keep_row_and_column_spacing_independent() {
 #[test]
 fn flex_defaults_to_fit_content_under_constraints() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 

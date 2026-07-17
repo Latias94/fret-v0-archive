@@ -1,7 +1,5 @@
 use std::sync::Arc;
 
-use fret_ui::UiHost;
-
 mod element;
 
 use element::slider_f32_model_element;
@@ -9,10 +7,7 @@ use element::slider_f32_model_element;
 use super::super::label_identity::parse_label_identity;
 use super::super::{ResponseExt, SliderOptions, UiWriterImUiFacadeExt};
 
-pub(in crate::imui) fn slider_f32_model_with_options<
-    H: UiHost,
-    W: UiWriterImUiFacadeExt<H> + ?Sized,
->(
+pub(in crate::imui) fn slider_f32_model_with_options<H, W: UiWriterImUiFacadeExt<H> + ?Sized>(
     ui: &mut W,
     label: Arc<str>,
     model: &fret_runtime::Model<f32>,

@@ -12,14 +12,13 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
         let sonner = sonner.clone();
         shadcn::Button::new("Action")
             .variant(shadcn::ButtonVariant::Outline)
-            .on_activate(cx.actions().listen(move |host, action_cx| {
-                sonner.toast_message(
+            .on_activate(cx.actions().listen(move |host| {
+                sonner.toast_message_action(
                     host,
-                    action_cx.window,
                     "Event has been created",
                     shadcn::ToastMessageOptions::new().action_id("Undo", CMD_TOAST_ACTION),
                 );
-                host.request_redraw(action_cx.window);
+                host.request_redraw();
             }))
             .into_element(cx)
     };
@@ -28,30 +27,28 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
         let sonner = sonner.clone();
         shadcn::Button::new("Cancel")
             .variant(shadcn::ButtonVariant::Outline)
-            .on_activate(cx.actions().listen(move |host, action_cx| {
-                sonner.toast_message(
+            .on_activate(cx.actions().listen(move |host| {
+                sonner.toast_message_action(
                     host,
-                    action_cx.window,
                     "Event has been created",
                     shadcn::ToastMessageOptions::new().cancel_id("Cancel", CMD_TOAST_ACTION),
                 );
-                host.request_redraw(action_cx.window);
+                host.request_redraw();
             }))
             .into_element(cx)
     };
 
     let swipe = shadcn::Button::new("Swipe Dismiss Toast")
         .variant(shadcn::ButtonVariant::Outline)
-        .on_activate(cx.actions().listen(move |host, action_cx| {
-            sonner.toast(
+        .on_activate(cx.actions().listen(move |host| {
+            sonner.toast_action(
                 host,
-                action_cx.window,
                 shadcn::ToastRequest::new("Swipe to dismiss")
                     .description("Drag up to dismiss (pinned)")
                     .duration(None)
                     .dismissible(true),
             );
-            host.request_redraw(action_cx.window);
+            host.request_redraw();
         }))
         .into_element(cx);
 

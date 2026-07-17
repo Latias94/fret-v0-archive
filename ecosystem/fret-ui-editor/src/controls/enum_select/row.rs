@@ -6,7 +6,7 @@ use fret_ui::element::{
     AnyElement, ContainerProps, LayoutStyle, Length, PressableA11y, PressableProps, SizeStyle,
 };
 use fret_ui::elements::GlobalElementId;
-use fret_ui::{ElementContext, Invalidation, Theme, UiHost};
+use fret_ui::{ElementContext, Invalidation, Theme};
 use fret_ui_kit::primitives::combobox as kit_combobox;
 
 use crate::primitives::EditorDensity;
@@ -20,8 +20,8 @@ use super::EnumSelectItem;
 #[cfg(test)]
 mod tests;
 
-pub(super) fn enum_select_row<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn enum_select_row(
+    cx: &mut ElementContext<'_>,
     idx: usize,
     total: usize,
     model: Model<Option<Arc<str>>>,

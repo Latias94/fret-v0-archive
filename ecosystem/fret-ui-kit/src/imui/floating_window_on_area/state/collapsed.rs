@@ -1,9 +1,9 @@
-use fret_ui::{ElementContext, GlobalElementId, UiHost};
+use fret_ui::{ElementContext, GlobalElementId};
 
 use super::super::super::{FloatingWindowOptions, KEY_FLOAT_WINDOW_TOGGLE_COLLAPSED};
 
-pub(super) fn read_floating_window_collapsed<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn read_floating_window_collapsed(
+    cx: &mut ElementContext<'_>,
     window_id: GlobalElementId,
     options: FloatingWindowOptions,
 ) -> bool {

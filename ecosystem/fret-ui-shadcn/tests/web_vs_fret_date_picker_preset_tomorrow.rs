@@ -3,12 +3,12 @@
 use fret_ui_shadcn::facade as shadcn;
 use std::sync::Arc;
 
-use fret_app::App;
 use fret_core::{
     AppWindowId, PathCommand, PathConstraints, PathId, PathMetrics, PathService, PathStyle, Point,
     Px, Rect, SemanticsRole, Size as CoreSize, SvgId, SvgService, TextBlobId, TextConstraints,
     TextMetrics, TextService,
 };
+use fret_runtime::Application;
 use fret_runtime::{FrameId, Model};
 use fret_ui::tree::UiTree;
 use fret_ui_kit::OverlayController;
@@ -72,12 +72,12 @@ impl fret_core::MaterialService for FakeServices {
 }
 
 fn render_frame(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     window: AppWindowId,
     bounds: Rect,
-    f: impl FnOnce(&mut fret_ui::ElementContext<'_, App>) -> Vec<fret_ui::element::AnyElement>,
+    f: impl FnOnce(&mut fret_ui::ElementContext<'_>) -> Vec<fret_ui::element::AnyElement>,
 ) -> fret_core::SemanticsSnapshot {
     let next_frame = FrameId(app.frame_id().0.saturating_add(1));
     app.set_frame_id(next_frame);
@@ -117,14 +117,14 @@ fn web_vs_fret_date_picker_with_presets_preset_tomorrow_trigger_text_and_selecte
     );
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
         &mut app,
         fret_ui_shadcn::facade::themes::ShadcnBaseColor::Neutral,
         fret_ui_shadcn::facade::themes::ShadcnColorScheme::Light,
     );
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices::default();
 
@@ -140,7 +140,7 @@ fn web_vs_fret_date_picker_with_presets_preset_tomorrow_trigger_text_and_selecte
     ));
     let preset_value: Model<Option<Arc<str>>> = app.models_mut().insert(Some(Arc::from("1")));
 
-    let build = |cx: &mut fret_ui::ElementContext<'_, App>| {
+    let build = |cx: &mut fret_ui::ElementContext<'_>| {
         vec![
             shadcn::DatePickerWithPresets::new(open.clone(), month.clone(), selected.clone())
                 .today(Date::from_calendar_date(2026, Month::January, 15).expect("today"))

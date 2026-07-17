@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
-use fret_app::App;
+use fret_runtime::Application;
 use fret_bootstrap::ui_diagnostics::{
     UiDiagnosticsBundleV1, UiSemanticsNodeV1, UiSemanticsRootV1,
 };
@@ -68,7 +68,7 @@ pub(crate) struct SemanticsRow {
     pub is_expanded: bool,
 }
 
-pub(crate) fn refresh_semantics_cache_if_needed(app: &mut App, st: &State) {
+pub(crate) fn refresh_semantics_cache_if_needed(app: &mut Application, st: &State) {
     let bundle_text = app
         .models()
         .read(&st.last_bundle_dump_bundle_json, |v| v.clone())

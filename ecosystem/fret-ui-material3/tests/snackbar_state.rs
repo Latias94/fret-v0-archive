@@ -2,9 +2,8 @@ use fret_core::{
     AppWindowId, Color, Edges, NodeId, Paint, Point, PointerId, Px, Rect, Scene, SceneOp,
     SemanticsLive, Size,
 };
-use fret_runtime::{CommandId, ModelHost, PlatformCapabilities};
+use fret_runtime::{CommandId, PlatformCapabilities};
 use fret_ui::UiTree;
-use fret_ui::action::UiActionHostAdapter;
 use fret_ui_kit::{ColorRef, ToastStore, WidgetStateProperty};
 use fret_ui_material3::tokens::v30::{DynamicVariant, SchemeMode};
 use fret_ui_material3::{
@@ -15,7 +14,7 @@ mod support;
 
 use support::events::{pointer_down, pointer_up};
 use support::goldens::run_overlay_frame_with_scene_scaled;
-use support::host::{FakeUiServices, TestHost};
+use support::host::{Application, FakeUiServices};
 use support::layout::semantics_node_id_by_test_id;
 use support::theme::apply_material_theme;
 
@@ -26,7 +25,7 @@ fn bounds() -> Rect {
     )
 }
 
-fn layout_bounds_by_test_id(ui: &UiTree<TestHost>, test_id: &str) -> Rect {
+fn layout_bounds_by_test_id(ui: &UiTree, test_id: &str) -> Rect {
     let node = semantics_node_id_by_test_id(ui, test_id)
         .unwrap_or_else(|| panic!("expected semantics node for test_id {test_id}"));
     ui.debug_node_bounds(node)
@@ -34,7 +33,7 @@ fn layout_bounds_by_test_id(ui: &UiTree<TestHost>, test_id: &str) -> Rect {
         .unwrap_or_else(|| panic!("expected layout bounds for test_id {test_id}"))
 }
 
-fn visual_bounds_by_test_id(ui: &UiTree<TestHost>, test_id: &str) -> Rect {
+fn visual_bounds_by_test_id(ui: &UiTree, test_id: &str) -> Rect {
     let node = semantics_node_id_by_test_id(ui, test_id)
         .unwrap_or_else(|| panic!("expected semantics node for test_id {test_id}"));
     ui.debug_node_visual_bounds(node)
@@ -113,27 +112,24 @@ fn assert_px_close(actual: f32, expected: f32, context: &str) {
     );
 }
 
-fn seed_snackbar(app: &mut TestHost, window: AppWindowId) -> fret_runtime::Model<ToastStore> {
+fn seed_snackbar(app: &mut Application, window: AppWindowId) -> fret_runtime::Model<ToastStore> {
     let store = app.models_mut().insert(ToastStore::default());
     let controller = SnackbarController::new(store.clone());
-    {
-        let mut action_host = UiActionHostAdapter { app };
-        let _ = controller.show(
-            &mut action_host,
-            window,
-            Snackbar::new("Update available")
-                .supporting_text("Restart the app to apply the latest changes.")
-                .action_id("Restart", CommandId::new("m3.snackbar.restart"))
-                .duration(SnackbarDuration::Long)
-                .test_id("m3-snackbar"),
-        );
-    }
+    let _ = controller.show(
+        app,
+        window,
+        Snackbar::new("Update available")
+            .supporting_text("Restart the app to apply the latest changes.")
+            .action_id("Restart", CommandId::new("m3.snackbar.restart"))
+            .duration(SnackbarDuration::Long)
+            .test_id("m3-snackbar"),
+    );
     store
 }
 
 fn render_snackbar_frame(
-    ui: &mut UiTree<TestHost>,
-    app: &mut TestHost,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     window: AppWindowId,
     store: fret_runtime::Model<ToastStore>,
@@ -156,8 +152,8 @@ fn render_snackbar_frame(
 }
 
 fn render_snackbar_frame_with_style(
-    ui: &mut UiTree<TestHost>,
-    app: &mut TestHost,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     window: AppWindowId,
     store: fret_runtime::Model<ToastStore>,
@@ -188,13 +184,13 @@ fn render_snackbar_frame_with_style(
 
 #[test]
 fn snackbar_uses_material_width_offset_live_region_and_dismiss_label() {
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let store = seed_snackbar(&mut app, window);
 
@@ -237,13 +233,13 @@ fn snackbar_uses_material_width_offset_live_region_and_dismiss_label() {
 
 #[test]
 fn snackbar_style_overrides_paint_and_layout_contract() {
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let store = seed_snackbar(&mut app, window);
 
@@ -302,13 +298,13 @@ fn snackbar_style_overrides_paint_and_layout_contract() {
 
 #[test]
 fn snackbar_enters_with_material_fade_scale_without_y_slide() {
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let store = seed_snackbar(&mut app, window);
 
@@ -344,13 +340,13 @@ fn snackbar_enters_with_material_fade_scale_without_y_slide() {
 
 #[test]
 fn snackbar_exits_with_material_fade_scale_without_y_slide() {
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let store = seed_snackbar(&mut app, window);
 

@@ -1,9 +1,9 @@
 use std::sync::Arc;
 
 use fret_genui_core::spec::ElementKey;
+use fret_ui::ElementContext;
 use fret_ui::action::OnActivate;
 use fret_ui::element::AnyElement;
-use fret_ui::{ElementContext, UiHost};
 use fret_ui_shadcn::facade as shadcn;
 use serde_json::{Map, Value, json};
 
@@ -76,9 +76,9 @@ fn pagination_tokens(current: u32, total: u32) -> Vec<PaginationToken> {
 }
 
 impl ShadcnResolver {
-    pub(super) fn render_pagination<H: UiHost>(
+    pub(super) fn render_pagination(
         &mut self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         key: &ElementKey,
         resolved_props: &Map<String, Value>,
     ) -> AnyElement {
@@ -105,10 +105,9 @@ impl ShadcnResolver {
                 return None;
             };
             let element_key = element_key.clone();
-            Some(Arc::new(move |host, acx, _reason| {
+            Some(Arc::new(move |acx, _reason| {
                 let params = json!({ "page": page });
                 ShadcnResolver::emit_action_invocation_action(
-                    host,
                     acx,
                     scope.action_queue.as_ref(),
                     scope.state.as_ref(),

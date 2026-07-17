@@ -272,8 +272,8 @@ fn assert_chart_pie_legend_rect_matches_web(web_name: &str) {
     assert_rect_close_px(web_name, legend.bounds, web_legend.rect, 1.0);
 }
 
-fn chart_tooltip_demo_panel<H: fret_ui::UiHost>(
-    cx: &mut fret_ui::ElementContext<'_, H>,
+fn chart_tooltip_demo_panel(
+    cx: &mut fret_ui::ElementContext<'_>,
     label: &str,
     hide_label: bool,
     hide_indicator: bool,
@@ -319,8 +319,8 @@ fn chart_tooltip_demo_panel<H: fret_ui::UiHost>(
         text_xs_px
     };
 
-    fn build_row<H: fret_ui::UiHost>(
-        cx: &mut fret_ui::ElementContext<'_, H>,
+    fn build_row(
+        cx: &mut fret_ui::ElementContext<'_>,
         theme: &Theme,
         tooltip_label: Arc<str>,
         muted: fret_core::Color,
@@ -545,8 +545,8 @@ fn web_vs_fret_layout_chart_tooltip_demo_geometry_matches_web() {
     );
 
     let snap = run_fret_root(bounds, |cx| {
-        fn cell<H: fret_ui::UiHost>(
-            cx: &mut fret_ui::ElementContext<'_, H>,
+        fn cell(
+            cx: &mut fret_ui::ElementContext<'_>,
             align: CrossAlign,
             justify: MainAlign,
             child: AnyElement,

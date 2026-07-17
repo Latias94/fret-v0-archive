@@ -1,14 +1,14 @@
 #![allow(dead_code)]
 
-use fret_app::App;
 use fret_core::{
     Event, KeyCode, Modifiers, MouseButton, Point, PointerEvent, PointerId, PointerType,
 };
+use fret_runtime::Application;
 use fret_ui::tree::UiTree;
 
 pub(crate) fn dispatch_key_press(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     key: KeyCode,
 ) {
@@ -32,8 +32,8 @@ pub(crate) fn dispatch_key_press(
 }
 
 pub(crate) fn click_at(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     position: Point,
 ) {
@@ -65,8 +65,8 @@ pub(crate) fn click_at(
 }
 
 pub(crate) fn right_click_at(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     position: Point,
 ) {
@@ -98,8 +98,8 @@ pub(crate) fn right_click_at(
 }
 
 pub(crate) fn dispatch_text_input(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     text: impl Into<String>,
 ) {

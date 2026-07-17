@@ -3,7 +3,7 @@
 use fret_core::{Color, Corners, Edges, Px};
 use fret_runtime::Model;
 use fret_ui::element::{AnyElement, ContainerProps, LayoutStyle, Length, Overflow, SizeStyle};
-use fret_ui::{ElementContext, Invalidation, Theme, UiHost};
+use fret_ui::{ElementContext, Invalidation, Theme};
 
 use crate::primitives::chrome::ResolvedEditorFrameChrome;
 use crate::primitives::visuals::{EditorFrameSemanticState, EditorFrameState, EditorWidgetVisuals};
@@ -30,8 +30,8 @@ pub(super) struct ColorSwatchVisualArgs {
     pub(super) drop_over: bool,
 }
 
-pub(super) fn color_swatch_visual<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn color_swatch_visual(
+    cx: &mut ElementContext<'_>,
     args: ColorSwatchVisualArgs,
 ) -> AnyElement {
     let ColorSwatchVisualArgs {

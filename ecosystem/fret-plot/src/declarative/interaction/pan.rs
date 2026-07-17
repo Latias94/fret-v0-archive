@@ -4,8 +4,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use fret_core::{Event, MouseButton, Point, Rect};
-use fret_runtime::Model;
-use fret_ui::UiHost;
+use fret_runtime::{Application, Model};
 
 use crate::cartesian::{AxisScale, DataRect};
 use crate::plot::view::{apply_axis_locks, sanitize_data_rect_scaled};
@@ -23,8 +22,8 @@ pub(in crate::declarative) struct LinePlotPanSession {
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(in crate::declarative) fn handle_line_plot_pan_event<H: UiHost>(
-    app: &mut H,
+pub(in crate::declarative) fn handle_line_plot_pan_event(
+    app: &mut Application,
     state: &Model<PlotState>,
     pan_session: &Rc<RefCell<Option<LinePlotPanSession>>>,
     event: &Event,

@@ -2,7 +2,7 @@ use fret_core::geometry::{Corners, Edges};
 use fret_core::scene::{MaterialParams, Paint};
 use fret_core::{Color, MaterialDescriptor, MaterialId, MaterialKind, Px};
 use fret_ui::element::{AnyElement, ContainerProps, LayoutStyle};
-use fret_ui::{ElementContext, Invalidation, UiHost};
+use fret_ui::{ElementContext, Invalidation};
 
 use fret_ui_kit::declarative::reduced_motion_queries;
 use fret_ui_kit::declarative::scheduling::set_continuous_frames;
@@ -13,8 +13,8 @@ use fret_ui_kit::recipes::resolve::{
 
 use crate::collect_children;
 
-fn material_id_from_catalog<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn material_id_from_catalog(
+    cx: &mut ElementContext<'_>,
     desc: MaterialDescriptor,
 ) -> Option<MaterialId> {
     cx.app
@@ -22,10 +22,7 @@ fn material_id_from_catalog<H: UiHost>(
         .and_then(|cat| cat.materials.get(desc))
 }
 
-fn report_degraded_missing_material<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-    label: &'static str,
-) {
+fn report_degraded_missing_material(cx: &mut ElementContext<'_>, label: &'static str) {
     report_recipe_degraded(
         cx.app,
         RecipeDegradedEvent {
@@ -57,8 +54,8 @@ impl Default for PatternMotionProps {
     }
 }
 
-fn resolve_pattern_motion<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn resolve_pattern_motion(
+    cx: &mut ElementContext<'_>,
     motion: PatternMotionProps,
 ) -> (f32, (f32, f32)) {
     if !motion.enabled {
@@ -128,14 +125,14 @@ impl Default for DotPatternProps {
     }
 }
 
-pub fn dot_pattern<H: UiHost, I, T>(
-    cx: &mut ElementContext<'_, H>,
+pub fn dot_pattern<I, T>(
+    cx: &mut ElementContext<'_>,
     props: DotPatternProps,
-    children: impl FnOnce(&mut ElementContext<'_, H>) -> I,
+    children: impl FnOnce(&mut ElementContext<'_>) -> I,
 ) -> AnyElement
 where
     I: IntoIterator<Item = T>,
-    T: fret_ui_kit::IntoUiElement<H>,
+    T: fret_ui_kit::IntoUiElement,
 {
     let label = "magic.pattern.dot_grid";
     let desc = MaterialDescriptor::new(MaterialKind::DotGrid);
@@ -225,14 +222,14 @@ impl Default for GridPatternProps {
     }
 }
 
-pub fn grid_pattern<H: UiHost, I, T>(
-    cx: &mut ElementContext<'_, H>,
+pub fn grid_pattern<I, T>(
+    cx: &mut ElementContext<'_>,
     props: GridPatternProps,
-    children: impl FnOnce(&mut ElementContext<'_, H>) -> I,
+    children: impl FnOnce(&mut ElementContext<'_>) -> I,
 ) -> AnyElement
 where
     I: IntoIterator<Item = T>,
-    T: fret_ui_kit::IntoUiElement<H>,
+    T: fret_ui_kit::IntoUiElement,
 {
     let label = "magic.pattern.grid";
     let desc = MaterialDescriptor::new(MaterialKind::Grid);
@@ -324,14 +321,14 @@ impl Default for StripePatternProps {
     }
 }
 
-pub fn stripe_pattern<H: UiHost, I, T>(
-    cx: &mut ElementContext<'_, H>,
+pub fn stripe_pattern<I, T>(
+    cx: &mut ElementContext<'_>,
     props: StripePatternProps,
-    children: impl FnOnce(&mut ElementContext<'_, H>) -> I,
+    children: impl FnOnce(&mut ElementContext<'_>) -> I,
 ) -> AnyElement
 where
     I: IntoIterator<Item = T>,
-    T: fret_ui_kit::IntoUiElement<H>,
+    T: fret_ui_kit::IntoUiElement,
 {
     let label = "magic.pattern.stripe";
     let desc = MaterialDescriptor::new(MaterialKind::Stripe);

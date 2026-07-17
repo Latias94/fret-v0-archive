@@ -18,7 +18,7 @@ use fret_ui::element::{
     SizeStyle, StackProps,
 };
 use fret_ui::scroll::ScrollHandle;
-use fret_ui::{ElementContext, Theme, ThemeSnapshot, UiHost};
+use fret_ui::{ElementContext, Theme, ThemeSnapshot};
 use fret_ui_headless::grid_viewport::{
     GridAxisItem, GridAxisMeasureMode, GridAxisMetrics, GridViewport2D, compute_grid_viewport_2d,
 };
@@ -202,9 +202,9 @@ impl DataGridCanvas {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(
+    pub fn into_element(
         self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         cell_text_at: impl Fn(u64, u64) -> Arc<str> + Send + Sync + 'static,
     ) -> AnyElement {
         let theme = Theme::global(&*cx.app).snapshot();

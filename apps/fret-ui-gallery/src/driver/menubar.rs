@@ -2,13 +2,13 @@ use fret::in_window_menubar::{
     InWindowMenubarFocusHandle, MenubarFromRuntimeOptions, install_in_window_menubar_focus_bridge,
     menubar_from_runtime_with_focus_handle,
 };
-use fret_app::{App, Model};
+use fret_runtime::Model;
 use fret_ui::element::AnyElement;
 use fret_ui::{ElementContext, GlobalElementId, Invalidation};
 use std::cell::RefCell;
 
 pub(super) fn build_in_window_menu_bar(
-    cx: &mut ElementContext<'_, App>,
+    cx: &mut ElementContext<'_>,
     menu_bar_seq: &Model<u64>,
     menubar_handle: &RefCell<Option<InWindowMenubarFocusHandle>>,
 ) -> Vec<AnyElement> {
@@ -55,7 +55,7 @@ pub(super) fn build_in_window_menu_bar(
 }
 
 pub(super) fn attach_in_window_menubar_handlers(
-    cx: &mut ElementContext<'_, App>,
+    cx: &mut ElementContext<'_>,
     panel_id: GlobalElementId,
     menubar_handle: &RefCell<Option<InWindowMenubarFocusHandle>>,
 ) {

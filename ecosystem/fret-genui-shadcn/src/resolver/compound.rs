@@ -4,8 +4,8 @@ use std::sync::Arc;
 use fret_genui_core::props::ResolvedProps;
 use fret_genui_core::render::RenderedChildV1;
 use fret_genui_core::spec::ElementKey;
+use fret_ui::ElementContext;
 use fret_ui::element::AnyElement;
-use fret_ui::{ElementContext, UiHost};
 use fret_ui_kit::IntoUiElement;
 use fret_ui_shadcn::facade as shadcn;
 use serde_json::Value;
@@ -40,17 +40,17 @@ fn parse_tabs_def(v: Option<&Value>) -> Vec<TabsDef> {
 }
 
 impl ShadcnResolver {
-    pub(super) fn render_tab_content<H: UiHost>(
+    pub(super) fn render_tab_content(
         &mut self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         children: Vec<AnyElement>,
     ) -> AnyElement {
         fret_ui_kit::ui::container(move |_cx| children).into_element(cx)
     }
 
-    pub(super) fn render_tabs<H: UiHost>(
+    pub(super) fn render_tabs(
         &mut self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         key: &ElementKey,
         props: &ResolvedProps,
         children: Vec<RenderedChildV1>,
@@ -149,17 +149,17 @@ impl ShadcnResolver {
             .into_element(cx)
     }
 
-    pub(super) fn render_accordion_item<H: UiHost>(
+    pub(super) fn render_accordion_item(
         &mut self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         children: Vec<AnyElement>,
     ) -> AnyElement {
         fret_ui_kit::ui::container(move |_cx| children).into_element(cx)
     }
 
-    pub(super) fn render_accordion<H: UiHost>(
+    pub(super) fn render_accordion(
         &mut self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         key: &ElementKey,
         props: &ResolvedProps,
         children: Vec<RenderedChildV1>,

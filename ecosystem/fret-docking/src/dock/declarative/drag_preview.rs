@@ -1,5 +1,4 @@
 use fret_core::AppWindowId;
-use fret_ui::UiHost;
 
 use super::super::diagnostics::dock_drag_ghost_snapshot_for_window;
 use super::super::manager::DockManager;
@@ -10,8 +9,8 @@ use super::super::types::{
 use super::frame::DockSpaceElementFrame;
 use super::tab_metrics::prepare_declarative_tab_title;
 
-pub(super) fn dock_drag_ghost_for_window<H: UiHost>(
-    app: &H,
+pub(super) fn dock_drag_ghost_for_window(
+    app: &fret_runtime::Application,
     window: AppWindowId,
 ) -> Option<DockDragGhostSnapshot> {
     let pointer_id = app.find_drag_pointer_id(|drag| {
@@ -23,8 +22,8 @@ pub(super) fn dock_drag_ghost_for_window<H: UiHost>(
         .and_then(|drag| dock_drag_ghost_snapshot_for_window(drag, window))
 }
 
-fn dock_drag_source_tabs_for_window<H: UiHost>(
-    app: &H,
+fn dock_drag_source_tabs_for_window(
+    app: &fret_runtime::Application,
     window: AppWindowId,
 ) -> Option<fret_core::DockNodeId> {
     let pointer_id = app.find_drag_pointer_id(|drag| {
@@ -44,7 +43,10 @@ fn dock_drag_source_tabs_for_window<H: UiHost>(
         .map(|(tabs, _active)| tabs)
 }
 
-pub(super) fn drag_ghost_title<H: UiHost>(app: &H, ghost: &DockDragGhostSnapshot) -> String {
+pub(super) fn drag_ghost_title(
+    app: &fret_runtime::Application,
+    ghost: &DockDragGhostSnapshot,
+) -> String {
     app.global::<DockManager>()
         .and_then(|dock| dock.panel(&ghost.panel).map(|panel| panel.title.as_str()))
         .filter(|title| !title.is_empty())
@@ -65,8 +67,8 @@ pub(super) fn prepare_declarative_drag_ghost(
     }
 }
 
-pub(super) fn declarative_tab_insert_preview_title<H: UiHost>(
-    app: &H,
+pub(super) fn declarative_tab_insert_preview_title(
+    app: &fret_runtime::Application,
     window: AppWindowId,
     frame: &DockSpaceElementFrame,
 ) -> Option<(String, Option<fret_core::DockNodeId>, usize)> {

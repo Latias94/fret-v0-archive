@@ -1,10 +1,10 @@
-use fret_app::App;
 use fret_core::AppWindowId;
+use fret_runtime::Application;
 
 use super::WinitAppDriver;
 
 pub(super) fn maybe_publish_window_redraw_renderer_perf_sample<D: WinitAppDriver>(
-    app: &mut App,
+    app: &mut Application,
     driver: &mut D,
     renderer: &mut fret_render::Renderer,
     app_window: AppWindowId,

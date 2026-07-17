@@ -3,11 +3,11 @@ use super::*;
 use crate::layout_constraints::AvailableSpace;
 use crate::layout_constraints::LayoutSize;
 
-impl<H: UiHost> UiTree<H> {
+impl UiTree {
     fn build_or_reuse_barrier_flow_subtree_for_resize(
         &mut self,
         engine: &mut crate::layout_engine::TaffyLayoutEngine,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         window: AppWindowId,
         scale_factor: f32,
         root: NodeId,
@@ -59,7 +59,7 @@ impl<H: UiHost> UiTree<H> {
 
     pub(crate) fn record_layout_engine_widget_fallback_solve(
         &mut self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         window: AppWindowId,
         node: NodeId,
         widget_kind: &'static str,
@@ -122,7 +122,7 @@ impl<H: UiHost> UiTree<H> {
     /// child roots "out of band" like this, and only during `LayoutPassKind::Final`.
     pub(crate) fn solve_barrier_flow_root(
         &mut self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         services: &mut dyn UiServices,
         root: NodeId,
         root_bounds: Rect,
@@ -140,7 +140,7 @@ impl<H: UiHost> UiTree<H> {
 
     pub(crate) fn solve_barrier_flow_root_with_available(
         &mut self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         services: &mut dyn UiServices,
         root: NodeId,
         root_bounds: Rect,
@@ -257,7 +257,7 @@ impl<H: UiHost> UiTree<H> {
     /// Internal barrier bridge: prefer calling via `LayoutCx::solve_barrier_child_root_if_needed(...)`.
     pub(crate) fn solve_barrier_flow_root_if_needed(
         &mut self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         services: &mut dyn UiServices,
         root: NodeId,
         root_bounds: Rect,
@@ -275,7 +275,7 @@ impl<H: UiHost> UiTree<H> {
 
     pub(crate) fn solve_barrier_flow_root_if_needed_with_available(
         &mut self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         services: &mut dyn UiServices,
         root: NodeId,
         root_bounds: Rect,
@@ -336,7 +336,7 @@ impl<H: UiHost> UiTree<H> {
     /// needs to solve many child roots (e.g. virtualized lists).
     pub(crate) fn solve_barrier_flow_roots_if_needed(
         &mut self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         services: &mut dyn UiServices,
         roots: &[(NodeId, Rect)],
         scale_factor: f32,
@@ -355,7 +355,7 @@ impl<H: UiHost> UiTree<H> {
 
     pub(crate) fn solve_barrier_flow_roots_if_needed_with_available(
         &mut self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         services: &mut dyn UiServices,
         roots: &[(NodeId, Rect, LayoutSize<AvailableSpace>)],
         scale_factor: f32,

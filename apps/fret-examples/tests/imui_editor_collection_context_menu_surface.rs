@@ -198,7 +198,7 @@ fn imui_editor_proof_demo_keeps_collection_context_menu_app_owned_and_explicit()
     for needle in [
         "fn proof_collection_context_menu_line() -> String {",
         "fn proof_collection_context_menu_selection(",
-        "fn authoring_parity_collection_context_menu_anchor_model<H: UiHost>(",
+        "fn authoring_parity_collection_context_menu_anchor_model(",
         "imui_editor_proof_demo.model.authoring_parity.collection_context_menu_anchor",
         "\"Right-click an asset or the collection background to open app-local collection actions.\"",
         "trigger.context_menu_requested()",

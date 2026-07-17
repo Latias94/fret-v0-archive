@@ -10,8 +10,8 @@ use fret_ui_kit::declarative::text as decl_text;
 use fret_ui_shadcn::{facade as shadcn, prelude::*};
 use std::sync::Arc;
 
-fn resolve_selected<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn resolve_selected(
+    cx: &mut ElementContext<'_>,
     model: &Model<Arc<str>>,
     fallback: &'static str,
 ) -> Arc<str> {
@@ -38,11 +38,9 @@ fn menu_button(
         .icon(fret_icons::IconId::new_static(icon))
         .active(is_active)
         .collapsed(collapsed)
-        .on_activate(cx.actions().listen(move |host, action_cx| {
-            let _ = host
-                .models_mut()
-                .update(&selected_for_activate, |v| *v = value_for_activate.clone());
-            host.request_redraw(action_cx.window);
+        .on_activate(cx.actions().listen(move |host| {
+            let _ = host.update_model(&selected_for_activate, |v| *v = value_for_activate.clone());
+            host.request_redraw();
         }))
         .test_id(test_id)
 }
@@ -73,11 +71,9 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                             .size(shadcn::ButtonSize::Sm)
                             .on_activate(cx.actions().listen({
                                 let open_mobile_for_toggle = open_mobile_for_toggle.clone();
-                                move |host, action_cx| {
-                                    let _ = host
-                                        .models_mut()
-                                        .update(&open_mobile_for_toggle, |v| *v = !*v);
-                                    host.request_redraw(action_cx.window);
+                                move |host| {
+                                    let _ = host.update_model(&open_mobile_for_toggle, |v| *v = !*v);
+                                    host.request_redraw();
                                 }
                             }))
                             .test_id("ui-gallery-sidebar-mobile-external-toggle")

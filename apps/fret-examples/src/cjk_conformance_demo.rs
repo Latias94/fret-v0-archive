@@ -1,9 +1,9 @@
-use fret_app::{App, Effect, WindowRequest};
 use fret_core::{AppWindowId, Event, FontId, Px, Rect, TextStyle, TextWrap, UiServices};
 use fret_launch::{
     FnDriver, WindowCreateSpec, WinitCommandContext, WinitEventContext, WinitHotReloadContext,
     WinitRenderContext, WinitRunnerConfig,
 };
+use fret_runtime::{Application, Effect, WindowRequest};
 use fret_runtime::{FontCatalogCache, PlatformCapabilities};
 use fret_ui::UiTree;
 use fret_ui::declarative;
@@ -41,7 +41,7 @@ const FALLBACK_SMOKE: &str =
     "Default font fallback: Text + 中文 + 日本語 + 한국어 + 😀 ✈️ 1️⃣ 🇺🇸 👨‍👩‍👧‍👦";
 
 pub struct CjkConformanceWindowState {
-    ui: UiTree<App>,
+    ui: UiTree,
     root: Option<fret_core::NodeId>,
 }
 
@@ -50,7 +50,7 @@ pub struct CjkConformanceDriver;
 
 impl CjkConformanceDriver {
     fn render(
-        app: &mut App,
+        app: &mut Application,
         services: &mut dyn UiServices,
         window: AppWindowId,
         state: &mut CjkConformanceWindowState,
@@ -220,10 +220,10 @@ fn cjk_conformance_page<'a, Cx, C>(
     cx: &mut Cx,
     theme: fret_ui::ThemeSnapshot,
     card: C,
-) -> impl fret_ui_kit::IntoUiElement<App> + use<Cx, C>
+) -> impl fret_ui_kit::IntoUiElement + use<Cx, C>
 where
-    Cx: fret_ui::ElementContextAccess<'a, App>,
-    C: fret_ui_kit::IntoUiElement<App>,
+    Cx: fret_ui::ElementContextAccess<'a>,
+    C: fret_ui_kit::IntoUiElement,
 {
     ui::container(move |cx| {
         ui::single(
@@ -244,10 +244,10 @@ where
 
 fn create_window_state(
     _driver: &mut CjkConformanceDriver,
-    _app: &mut App,
+    _app: &mut Application,
     window: AppWindowId,
 ) -> CjkConformanceWindowState {
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     CjkConformanceWindowState { ui, root: None }
@@ -326,7 +326,7 @@ fn render(
 
 fn window_create_spec(
     _driver: &mut CjkConformanceDriver,
-    _app: &mut App,
+    _app: &mut Application,
     _request: &fret_app::CreateWindowRequest,
 ) -> Option<WindowCreateSpec> {
     None
@@ -334,7 +334,7 @@ fn window_create_spec(
 
 fn window_created(
     _driver: &mut CjkConformanceDriver,
-    _app: &mut App,
+    _app: &mut Application,
     _request: &fret_app::CreateWindowRequest,
     _new_window: AppWindowId,
 ) {
@@ -349,8 +349,8 @@ fn configure_fn_driver_hooks(
     hooks.window_created = Some(window_created);
 }
 
-pub fn build_app() -> App {
-    let mut app = App::new();
+pub fn build_app() -> Application {
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     shadcn::themes::apply_shadcn_new_york(
         &mut app,

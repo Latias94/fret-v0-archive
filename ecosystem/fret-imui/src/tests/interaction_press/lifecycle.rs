@@ -11,7 +11,7 @@ fn button_lifecycle_edges_follow_press_session() {
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
 
@@ -45,7 +45,7 @@ fn button_lifecycle_edges_follow_press_session() {
     let at = first_child_point(&ui, root);
     pointer_down_at(&mut ui, &mut app, &mut services, at);
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let activated_out = activated.clone();
     let deactivated_out = deactivated.clone();
     let edited_out = edited.clone();
@@ -71,7 +71,7 @@ fn button_lifecycle_edges_follow_press_session() {
 
     pointer_up_at(&mut ui, &mut app, &mut services, at);
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let activated_out = activated.clone();
     let deactivated_out = deactivated.clone();
     let edited_out = edited.clone();
@@ -106,7 +106,7 @@ fn menu_item_lifecycle_edges_follow_press_session() {
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
 
@@ -152,7 +152,7 @@ fn menu_item_lifecycle_edges_follow_press_session() {
     );
     pointer_down_at(&mut ui, &mut app, &mut services, item);
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let activated_out = activated.clone();
     let deactivated_out = deactivated.clone();
     let edited_out = edited.clone();
@@ -184,7 +184,7 @@ fn menu_item_lifecycle_edges_follow_press_session() {
 
     pointer_up_at(&mut ui, &mut app, &mut services, item);
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let activated_out = activated.clone();
     let deactivated_out = deactivated.clone();
     let edited_out = edited.clone();
@@ -225,7 +225,7 @@ fn checkbox_lifecycle_reports_edit_and_deactivated_after_edit() {
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
 
@@ -265,7 +265,7 @@ fn checkbox_lifecycle_reports_edit_and_deactivated_after_edit() {
     pointer_down_at(&mut ui, &mut app, &mut services, at);
     pointer_up_at(&mut ui, &mut app, &mut services, at);
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let activated_out = activated.clone();
     let deactivated_out = deactivated.clone();
     let edited_out = edited.clone();

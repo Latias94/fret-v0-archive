@@ -1252,7 +1252,9 @@ These items are intentionally scheduled early because they define “hard-to-cha
 - P0: Adopt workspace/repo boundaries and external `fret-components` strategy (ADR 0037).
 - P0: Adopt component authoring model (Render/RenderOnce + IntoElement) (ADR 0039).
 - P0: Make the declarative authoring model an end-to-end, usable implementation path (not only a cross-frame state store), so virtualization and complex components can be expressed as composition rather than runtime widgets. (MVP 49/50)
-- P0: Introduce a `UiHost` boundary so `fret-ui` can be embedded by third-party hosts (ADR 0052). (done; `fret-runtime` + `fret-ui-app`)
+- P0: Introduce a `UiHost` boundary so `fret-ui` can be embedded by third-party hosts (ADR 0052).
+  (historical milestone; the host-generic design and former integrated UI bridge package are now
+  superseded by direct `fret_runtime::Application` integration in `fret-ui`.)
 - P0: Make external file drag payload portable (no `PathBuf` in core events) (ADR 0053). (done)
 - P0: Introduce runtime platform capability matrix for portability (ADR 0054). (done)
 - P0: Introduce a portable system cursor boundary (cursor icon + per-window cursor routing + overlay precedence).
@@ -1545,10 +1547,12 @@ all later UI work inherits the same command/focus/clipboard semantics instead of
 - Focus, capture, command routing.
 - Dock UI (`DockSpace`) as a widget consuming `DockManager`.
 
-### `fret-ui-app` (P0)
+### Integrated `fret-runtime` / `fret-ui` boundary (P0)
 
-- Optional integration convenience layer that binds `fret-ui` to `fret-app::App` (type aliases + re-exports).
-- Keeps first-party app/demo code ergonomic while the core UI runtime stays embeddable.
+- `fret-ui` integrates directly with `fret_runtime::Application`; the former integrated UI bridge
+  package and its type-alias/re-export seam have been deleted.
+- Capability-scoped action contexts and code-free retained handler ownership remain separate work;
+  this topology cut does not claim ADR 0341 or ADR 0336 retention closure.
 
 ### `fret-platform` (P0)
 

@@ -11,17 +11,14 @@ pub(crate) fn last_action_model(cx: &mut AppComponentCx<'_>) -> Model<Arc<str>> 
 }
 
 pub(crate) fn write_last_action(
-    host: &mut dyn fret_ui::action::UiActionHost,
-    action_cx: fret_ui::action::ActionCx,
+    host: &mut fret_ui::action::ActionCx<'_>,
     last_action: Model<Arc<str>>,
     value: Arc<str>,
 ) {
-    let _ = host
-        .models_mut()
-        .update(&last_action, |current: &mut Arc<str>| {
-            *current = value.clone();
-        });
-    host.request_redraw(action_cx.window);
+    let _ = host.update_model(&last_action, |current: &mut Arc<str>| {
+        *current = value.clone();
+    });
+    host.request_redraw();
 }
 
 pub(crate) fn on_select_for_last_action(
@@ -30,10 +27,9 @@ pub(crate) fn on_select_for_last_action(
     move |tag: Arc<str>| {
         let last_action = last_action.clone();
         Arc::new(
-            move |host: &mut dyn fret_ui::action::UiActionHost,
-                  action_cx: fret_ui::action::ActionCx,
+            move |host: &mut fret_ui::action::ActionCx<'_>,
                   _reason: fret_ui::action::ActivateReason| {
-                write_last_action(host, action_cx, last_action.clone(), tag.clone());
+                write_last_action(host, last_action.clone(), tag.clone());
             },
         ) as fret_ui::action::OnActivate
     }

@@ -8,7 +8,7 @@ use fret_ui::element::{
     AnyElement, FlexProps, LayoutQueryRegionProps, LayoutStyle, Length, MainAlign, Overflow,
     PressableA11y, PressableProps, RovingFlexProps, RovingFocusProps, TextProps,
 };
-use fret_ui::{ElementContext, Invalidation, Theme, ThemeSnapshot, UiHost};
+use fret_ui::{ElementContext, Invalidation, Theme, ThemeSnapshot};
 use fret_ui_kit::declarative::chrome::control_chrome_pressable_with_id_props;
 use fret_ui_kit::declarative::model_watch::ModelWatchExt as _;
 use fret_ui_kit::declarative::style as decl_style;
@@ -234,7 +234,7 @@ impl CalendarMultiple {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).snapshot();
 
         let month_model = self.month.clone();
@@ -391,8 +391,8 @@ impl CalendarMultiple {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn calendar_multi_month_view<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn calendar_multi_month_view(
+    cx: &mut ElementContext<'_>,
     theme: &ThemeSnapshot,
     is_row: bool,
     start_month: CalendarMonth,
@@ -457,7 +457,7 @@ fn calendar_multi_month_view<H: UiHost>(
                 if disable_navigation {
                     return;
                 }
-                let _ = host.models_mut().update(&month_model_prev, |m| {
+                let _ = host.update_model(&month_model_prev, |m| {
                     let cand = m.prev_month();
                     *m =
                         month_bounds.map_or(cand, |b| clamp_start_month(cand, b, number_of_months));
@@ -476,7 +476,7 @@ fn calendar_multi_month_view<H: UiHost>(
                 if disable_navigation {
                     return;
                 }
-                let _ = host.models_mut().update(&month_model_next, |m| {
+                let _ = host.update_model(&month_model_next, |m| {
                     let cand = m.next_month();
                     *m =
                         month_bounds.map_or(cand, |b| clamp_start_month(cand, b, number_of_months));
@@ -593,8 +593,8 @@ fn calendar_multi_month_view<H: UiHost>(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn calendar_month_view<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn calendar_month_view(
+    cx: &mut ElementContext<'_>,
     theme: &ThemeSnapshot,
     month: CalendarMonth,
     locale: CalendarLocale,
@@ -928,8 +928,8 @@ fn weekday_labels(locale: CalendarLocale, week_start: Weekday) -> Arc<[Arc<str>]
     out.into()
 }
 
-fn calendar_hidden_day_cell<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn calendar_hidden_day_cell(
+    cx: &mut ElementContext<'_>,
     theme: &ThemeSnapshot,
     size: Px,
     week_row_gap: Px,
@@ -960,13 +960,13 @@ fn calendar_hidden_day_cell<H: UiHost>(
             ..Default::default()
         };
 
-        let children = move |_cx: &mut ElementContext<'_, H>| Vec::<AnyElement>::new();
+        let children = move |_cx: &mut ElementContext<'_>| Vec::<AnyElement>::new();
         (pressable, chrome_props, children)
     })
 }
 
-fn calendar_multi_day_cell<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn calendar_multi_day_cell(
+    cx: &mut ElementContext<'_>,
     theme: &ThemeSnapshot,
     locale: CalendarLocale,
     date: Date,
@@ -1033,13 +1033,13 @@ fn calendar_multi_day_cell<H: UiHost>(
         let selected_model = selected_model.clone();
         let close_on_select = close_on_select.clone();
 
-        cx.pressable_add_on_activate(Arc::new(move |host, _acx, _reason| {
+        cx.pressable_add_on_activate(Arc::new(move |host, _reason| {
             if disabled {
                 return;
             }
 
             let mut changed = false;
-            let _ = host.models_mut().update(&selected_model, |v| {
+            let _ = host.update_model(&selected_model, |v| {
                 match day_picker_select_multi(date, v.as_slice(), required, min, max) {
                     SelectionUpdate::NoChange => {}
                     SelectionUpdate::Set(next) => {
@@ -1050,7 +1050,7 @@ fn calendar_multi_day_cell<H: UiHost>(
             });
 
             if changed && let Some(open) = close_on_select.as_ref() {
-                let _ = host.models_mut().update(open, |v| *v = false);
+                let _ = host.update_model(open, |v| *v = false);
             }
         }));
 
@@ -1099,7 +1099,7 @@ fn calendar_multi_day_cell<H: UiHost>(
             ..Default::default()
         };
 
-        let children = move |cx: &mut ElementContext<'_, H>| {
+        let children = move |cx: &mut ElementContext<'_>| {
             calendar_day_button_children(
                 cx,
                 theme,
@@ -1123,8 +1123,8 @@ fn calendar_multi_day_cell<H: UiHost>(
 mod tests {
     use super::*;
 
-    use fret_app::App;
     use fret_core::{AppWindowId, Point, Rect, Size};
+    use fret_runtime::Application;
     use fret_ui::element::{AnyElement, ElementKind};
     use time::Month;
 
@@ -1167,7 +1167,7 @@ mod tests {
     #[test]
     fn calendar_multiple_day_text_uses_shared_role() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(112.0), Px(240.0)),
@@ -1207,7 +1207,7 @@ mod tests {
     #[test]
     fn calendar_multiple_nav_buttons_render_svg_icons() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(800.0), Px(600.0)),

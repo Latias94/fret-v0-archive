@@ -1,8 +1,8 @@
 use std::sync::{Arc, Mutex};
 
 use fret_runtime::Model;
+use fret_ui::ElementContext;
 use fret_ui::element::{AnyElement, LayoutStyle};
-use fret_ui::{ElementContext, UiHost};
 
 use crate::controls::numeric_input::{
     NumericFormatFn, NumericInput, NumericInputErrorDisplay, NumericInputOptions,
@@ -38,13 +38,12 @@ pub(super) struct SliderTypingInputArgs<T> {
     pub(super) active_typing_test_id: Option<Arc<str>>,
 }
 
-pub(super) fn slider_typing_input<T, H>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn slider_typing_input<T>(
+    cx: &mut ElementContext<'_>,
     args: SliderTypingInputArgs<T>,
 ) -> AnyElement
 where
     T: DragValueScalar + Default,
-    H: UiHost,
 {
     let SliderTypingInputArgs {
         model,
@@ -94,7 +93,7 @@ where
             error_display: NumericInputErrorDisplay::TrailingIcon,
             ..Default::default()
         })
-        .on_outcome(Some(Arc::new(move |host, action_cx, outcome| {
+        .on_outcome(Some(Arc::new(move |host, outcome| {
             if matches!(
                 outcome,
                 NumericInputOutcome::Committed | NumericInputOutcome::Canceled
@@ -104,7 +103,7 @@ where
                 if let Some(slider_id) = st.slider_id {
                     host.request_focus(slider_id);
                 }
-                host.request_redraw(action_cx.window);
+                host.request_redraw();
             }
         })))
         .into_element_with_hidden_text_entry_layout(cx, hidden_layout);

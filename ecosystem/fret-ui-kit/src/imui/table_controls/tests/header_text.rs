@@ -3,7 +3,7 @@ use super::*;
 #[test]
 fn table_header_label_uses_shared_table_cell_text_role() {
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
 
     let el = elements::with_element_cx(&mut app, window, test_bounds(), "test", |cx| {
         header::table_header_label_text(cx, Arc::from("Very long table header"))
@@ -25,7 +25,7 @@ fn table_header_label_uses_shared_table_cell_text_role() {
 #[test]
 fn table_sort_indicator_uses_shared_chrome_glyph_text_role() {
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
 
     let el = elements::with_element_cx(&mut app, window, test_bounds(), "test", |cx| {
         header::table_sort_indicator_text(cx, TableSortDirection::Ascending)

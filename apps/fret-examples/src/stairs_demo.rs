@@ -1,6 +1,5 @@
 #[cfg(not(target_arch = "wasm32"))]
 use anyhow::Context as _;
-use fret_app::{App, Effect, WindowRequest};
 use fret_core::{AppWindowId, Event};
 use fret_launch::{
     FnDriver, WinitEventContext, WinitHotReloadContext, WinitRenderContext, WinitRunnerConfig,
@@ -12,10 +11,11 @@ use fret_plot::models::{LinePlotModel, LineSeries, StepMode};
 use fret_plot::series::Series;
 use fret_plot::style::{LinePlotStyle, SeriesTooltipMode};
 use fret_runtime::PlatformCapabilities;
+use fret_runtime::{Application, Effect, WindowRequest};
 use fret_ui::{UiTree, declarative};
 
 struct StairsDemoWindowState {
-    ui: UiTree<App>,
+    ui: UiTree,
     root: Option<fret_core::NodeId>,
     plot: LinePlotPanelBinding,
     last_logged_output_revision: u64,
@@ -25,7 +25,7 @@ struct StairsDemoWindowState {
 struct StairsDemoDriver;
 
 impl StairsDemoDriver {
-    fn build_ui(app: &mut App, window: AppWindowId) -> StairsDemoWindowState {
+    fn build_ui(app: &mut Application, window: AppWindowId) -> StairsDemoWindowState {
         let n = 512usize;
 
         let mut series0: Vec<DataPoint> = Vec::with_capacity(n);
@@ -47,7 +47,7 @@ impl StairsDemoDriver {
             ]),
         );
 
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         StairsDemoWindowState {
@@ -61,7 +61,7 @@ impl StairsDemoDriver {
 
 fn create_window_state(
     _driver: &mut StairsDemoDriver,
-    app: &mut App,
+    app: &mut Application,
     window: AppWindowId,
 ) -> StairsDemoWindowState {
     StairsDemoDriver::build_ui(app, window)
@@ -169,8 +169,8 @@ fn render(_driver: &mut StairsDemoDriver, context: WinitRenderContext<'_, Stairs
     frame.paint_all(scene);
 }
 
-pub fn build_app() -> App {
-    let mut app = App::new();
+pub fn build_app() -> Application {
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     app
 }

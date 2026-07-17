@@ -1,7 +1,7 @@
 use super::*;
 
-pub(super) fn handle_pointer_cancel_event<H: UiHost + 'static>(
-    cx: &mut fret_ui::managed_surface::ManagedSurfaceEventCx<'_, '_, H>,
+pub(super) fn handle_pointer_cancel_event(
+    cx: &mut fret_ui::managed_surface::ManagedSurfaceEventCx<'_, '_>,
     cancel: &fret_core::PointerCancelEvent,
     window: AppWindowId,
 ) {

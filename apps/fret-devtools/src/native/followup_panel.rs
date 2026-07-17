@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use fret_app::{App, CommandId};
+use fret_runtime::CommandId;
 use fret_core::Px;
 use fret_diag::regression_summary::RegressionBundleFollowupCommandV1;
 use fret_runtime::Model;
@@ -13,7 +13,7 @@ use super::{CMD_REGRESSION_RUN_FOLLOWUP_COMMAND, followup, shell_quote_for_displ
 use super::ui_primitives::text_blob_sized;
 
 pub(super) fn followup_history_list(
-    cx: &mut ElementContext<'_, App>,
+    cx: &mut ElementContext<'_>,
     selected_result_path_model: &Model<Option<Arc<str>>>,
     entries: &[followup::FollowupResultHistoryEntry],
     active_result_path: Option<&str>,
@@ -37,13 +37,11 @@ pub(super) fn followup_history_list(
             entry.id,
             short_followup_result_path(&entry.result_path)
         );
-        let on_activate: fret_ui::action::OnActivate = Arc::new(move |host, action_cx, _reason| {
-            let _ = host
-                .models_mut()
-                .update(&selected_result_path_model, |value| {
+        let on_activate: fret_ui::action::OnActivate = Arc::new(move |action_cx, _reason| {
+            let _ = action_cx.update_model(&selected_result_path_model, |value| {
                     *value = Some(Arc::<str>::from(result_path.clone()))
                 });
-            host.request_redraw(action_cx.window);
+            action_cx.request_redraw();
         });
         rows.push(
             shadcn::Button::new(label)
@@ -182,7 +180,7 @@ pub(super) fn materialize_baseline_compare_followup_command(
 }
 
 pub(super) fn runnable_followup_command_actions(
-    cx: &mut ElementContext<'_, App>,
+    cx: &mut ElementContext<'_>,
     pending_command_id_model: &Model<Option<Arc<str>>>,
     commands: &[RegressionBundleFollowupCommandV1],
     in_flight: bool,
@@ -203,12 +201,11 @@ pub(super) fn runnable_followup_command_actions(
             let command_line = command.command_line.clone();
             let pending_command_id_model = pending_command_id_model.clone();
             let action = CommandId::from(CMD_REGRESSION_RUN_FOLLOWUP_COMMAND);
-            let on_run: fret_ui::action::OnActivate = Arc::new(move |host, action_cx, reason| {
-                let _ = host.models_mut().update(&pending_command_id_model, |value| {
+            let on_run: fret_ui::action::OnActivate = Arc::new(move |action_cx, reason| {
+                let _ = action_cx.update_model(&pending_command_id_model, |value| {
                     *value = Some(Arc::<str>::from(command_id.clone()))
                 });
-                host.record_pending_command_dispatch_source(action_cx, &action, reason);
-                host.dispatch_command(Some(action_cx.window), action.clone());
+                action_cx.dispatch_command(action.clone(), reason);
             });
             let label = shadcn::Badge::new(command_label)
                 .variant(shadcn::BadgeVariant::Secondary)

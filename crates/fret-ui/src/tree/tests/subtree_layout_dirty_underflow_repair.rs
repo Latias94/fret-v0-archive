@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn subtree_layout_dirty_underflow_repairs_counts_upwards() {
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(AppWindowId::default());
 
     let root = ui.create_node(TestStack);
@@ -36,7 +36,7 @@ fn subtree_layout_dirty_underflow_repairs_counts_upwards() {
 
 #[test]
 fn subtree_layout_dirty_underflow_uses_child_edges_without_parent_repair() {
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(AppWindowId::default());
     ui.set_debug_enabled(true);
 
@@ -77,7 +77,7 @@ fn subtree_layout_dirty_underflow_uses_child_edges_without_parent_repair() {
 
 #[test]
 fn semantics_dirty_propagation_uses_child_edges_under_stale_parent_pointers() {
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(AppWindowId::default());
 
     let root = ui.create_node(TestStack);
@@ -111,7 +111,7 @@ fn semantics_dirty_propagation_uses_child_edges_under_stale_parent_pointers() {
 
 #[test]
 fn suppressed_parent_does_not_aggregate_dirty_child_transitions() {
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(AppWindowId::default());
 
     let root = ui.create_node(TestStack);
@@ -149,7 +149,7 @@ fn suppressed_parent_does_not_aggregate_dirty_child_transitions() {
 
 #[test]
 fn remove_dirty_child_from_suppressed_parent_does_not_underflow_or_repair() {
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(AppWindowId::default());
     ui.set_debug_enabled(true);
 
@@ -189,7 +189,7 @@ fn remove_dirty_child_from_suppressed_parent_does_not_underflow_or_repair() {
 
 #[test]
 fn remove_subtree_uses_child_edges_under_stale_parent_pointers() {
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(AppWindowId::default());
     ui.set_debug_enabled(true);
 
@@ -230,7 +230,7 @@ fn remove_subtree_uses_child_edges_under_stale_parent_pointers() {
 
 #[test]
 fn removing_dirty_subtree_under_suppressed_parent_does_not_decrement_ancestors() {
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(AppWindowId::default());
     ui.set_debug_enabled(true);
 

@@ -4,12 +4,12 @@
 //! small ergonomic bridge for authoring frontends that implement `UiWriter`.
 
 use fret_authoring::UiWriter;
-use fret_ui::UiHost;
+use fret_runtime::Application;
 
 /// Adds a code block element to an `imui` output list.
 #[track_caller]
-pub fn code_block<H: UiHost + 'static>(
-    ui: &mut impl UiWriter<H>,
+pub fn code_block(
+    ui: &mut impl UiWriter<Application>,
     code: &str,
     language: Option<&str>,
     show_line_numbers: bool,

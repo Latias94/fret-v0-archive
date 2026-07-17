@@ -1,6 +1,6 @@
 use super::super::*;
 
-impl<H: UiHost> UiTree<H> {
+impl UiTree {
     #[track_caller]
     pub(crate) fn set_children_in_mount(&mut self, parent: NodeId, children: Vec<NodeId>) {
         if self.nodes.get(parent).is_none() {

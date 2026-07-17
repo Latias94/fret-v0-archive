@@ -4,7 +4,6 @@
 //! feature only adds ergonomic glue for authoring frontends that implement `UiWriter`.
 
 use fret_authoring::UiWriter;
-use fret_ui::UiHost;
 
 use crate::LinePlotPanelBinding;
 use crate::declarative::{
@@ -13,16 +12,19 @@ use crate::declarative::{
     ShadedPlotPanelProps, StemsPlotPanelProps,
 };
 
+// `H` is only the legacy `UiWriter` compatibility parameter until U23 removes this authoring
+// family; it does not parameterize the concrete runtime or element context.
+
 /// Adds a line plot panel to an `imui` output list.
 #[track_caller]
-pub fn line_plot_panel<H: UiHost + 'static>(ui: &mut impl UiWriter<H>, props: LinePlotPanelProps) {
+pub fn line_plot_panel<H: 'static>(ui: &mut impl UiWriter<H>, props: LinePlotPanelProps) {
     let element = ui.with_cx_mut(|cx| crate::declarative::line_plot_panel(cx, props));
     ui.add(element);
 }
 
 /// Adds a line plot panel from an app-facing binding.
 #[track_caller]
-pub fn line_plot_panel_binding<H: UiHost + 'static>(
+pub fn line_plot_panel_binding<H: 'static>(
     ui: &mut impl UiWriter<H>,
     binding: &LinePlotPanelBinding,
     configure: impl FnOnce(LinePlotPanelProps) -> LinePlotPanelProps,
@@ -32,7 +34,7 @@ pub fn line_plot_panel_binding<H: UiHost + 'static>(
 
 /// Adds an error-bars plot panel to an `imui` output list.
 #[track_caller]
-pub fn error_bars_plot_panel<H: UiHost + 'static>(
+pub fn error_bars_plot_panel<H: 'static>(
     ui: &mut impl UiWriter<H>,
     props: ErrorBarsPlotPanelProps,
 ) {
@@ -42,24 +44,21 @@ pub fn error_bars_plot_panel<H: UiHost + 'static>(
 
 /// Adds a histogram plot panel to an `imui` output list.
 #[track_caller]
-pub fn histogram_plot_panel<H: UiHost + 'static>(
-    ui: &mut impl UiWriter<H>,
-    props: HistogramPlotPanelProps,
-) {
+pub fn histogram_plot_panel<H: 'static>(ui: &mut impl UiWriter<H>, props: HistogramPlotPanelProps) {
     let element = ui.with_cx_mut(|cx| crate::declarative::histogram_plot_panel(cx, props));
     ui.add(element);
 }
 
 /// Adds a bars plot panel to an `imui` output list.
 #[track_caller]
-pub fn bars_plot_panel<H: UiHost + 'static>(ui: &mut impl UiWriter<H>, props: BarsPlotPanelProps) {
+pub fn bars_plot_panel<H: 'static>(ui: &mut impl UiWriter<H>, props: BarsPlotPanelProps) {
     let element = ui.with_cx_mut(|cx| crate::declarative::bars_plot_panel(cx, props));
     ui.add(element);
 }
 
 /// Adds a candlestick plot panel to an `imui` output list.
 #[track_caller]
-pub fn candlestick_plot_panel<H: UiHost + 'static>(
+pub fn candlestick_plot_panel<H: 'static>(
     ui: &mut impl UiWriter<H>,
     props: CandlestickPlotPanelProps,
 ) {
@@ -69,17 +68,14 @@ pub fn candlestick_plot_panel<H: UiHost + 'static>(
 
 /// Adds a heatmap plot panel to an `imui` output list.
 #[track_caller]
-pub fn heatmap_plot_panel<H: UiHost + 'static>(
-    ui: &mut impl UiWriter<H>,
-    props: HeatmapPlotPanelProps,
-) {
+pub fn heatmap_plot_panel<H: 'static>(ui: &mut impl UiWriter<H>, props: HeatmapPlotPanelProps) {
     let element = ui.with_cx_mut(|cx| crate::declarative::heatmap_plot_panel(cx, props));
     ui.add(element);
 }
 
 /// Adds a 2D histogram plot panel to an `imui` output list.
 #[track_caller]
-pub fn histogram2d_plot_panel<H: UiHost + 'static>(
+pub fn histogram2d_plot_panel<H: 'static>(
     ui: &mut impl UiWriter<H>,
     props: Histogram2DPlotPanelProps,
 ) {
@@ -89,27 +85,21 @@ pub fn histogram2d_plot_panel<H: UiHost + 'static>(
 
 /// Adds an area plot panel to an `imui` output list.
 #[track_caller]
-pub fn area_plot_panel<H: UiHost + 'static>(ui: &mut impl UiWriter<H>, props: AreaPlotPanelProps) {
+pub fn area_plot_panel<H: 'static>(ui: &mut impl UiWriter<H>, props: AreaPlotPanelProps) {
     let element = ui.with_cx_mut(|cx| crate::declarative::area_plot_panel(cx, props));
     ui.add(element);
 }
 
 /// Adds a shaded plot panel to an `imui` output list.
 #[track_caller]
-pub fn shaded_plot_panel<H: UiHost + 'static>(
-    ui: &mut impl UiWriter<H>,
-    props: ShadedPlotPanelProps,
-) {
+pub fn shaded_plot_panel<H: 'static>(ui: &mut impl UiWriter<H>, props: ShadedPlotPanelProps) {
     let element = ui.with_cx_mut(|cx| crate::declarative::shaded_plot_panel(cx, props));
     ui.add(element);
 }
 
 /// Adds a stems plot panel to an `imui` output list.
 #[track_caller]
-pub fn stems_plot_panel<H: UiHost + 'static>(
-    ui: &mut impl UiWriter<H>,
-    props: StemsPlotPanelProps,
-) {
+pub fn stems_plot_panel<H: 'static>(ui: &mut impl UiWriter<H>, props: StemsPlotPanelProps) {
     let element = ui.with_cx_mut(|cx| crate::declarative::stems_plot_panel(cx, props));
     ui.add(element);
 }

@@ -13,36 +13,27 @@ pub use fret_assets::{
     FileAssetManifestV1, ResolvedAssetBytes, ResolvedAssetReference, StaticAssetEntry,
     UrlPassthroughAssetResolver, asset_app_bundle_id, asset_package_bundle_id,
 };
+use fret_runtime::{Application, resource::ResourceError};
 pub use fret_runtime::{
     AssetReloadBackendKind, AssetReloadEpoch, AssetReloadFallbackReason, AssetReloadStatus,
-    AssetReloadSupport, AssetResolverService, asset_reload_epoch, asset_reload_status,
-    asset_reload_support, bump_asset_reload_epoch,
+    AssetReloadSupport, AssetResolverService, ResolveAssetError,
+    asset_capabilities as capabilities, asset_load_diagnostics as load_diagnostics,
+    asset_reload_epoch, asset_reload_status, asset_reload_support, bump_asset_reload_epoch,
+    register_asset_resolver as register_resolver,
+    register_bundle_asset_entries as register_bundle_entries,
+    register_embedded_asset_entries as register_embedded_entries,
+    resolve_asset_bytes as resolve_bytes, resolve_asset_reference as resolve_reference,
+    set_asset_reload_status, set_asset_reload_support, set_asset_resolver as set_primary_resolver,
 };
 
-/// Install or replace the primary resolver layer for the current host.
-pub use fret_runtime::set_asset_resolver as set_primary_resolver;
-
-/// Add an additional resolver layer without replacing earlier registrations.
-pub use fret_runtime::register_asset_resolver as register_resolver;
-
-pub(crate) fn ensure_default_url_passthrough_resolver(host: &mut impl fret_runtime::GlobalsHost) {
-    if capabilities(host).is_some_and(|caps| caps.url) {
-        return;
+pub(crate) fn ensure_default_url_passthrough_resolver(
+    app: &mut Application,
+) -> Result<(), ResourceError> {
+    if capabilities(app)?.is_some_and(|caps| caps.url) {
+        return Ok(());
     }
-    register_resolver(host, Arc::new(UrlPassthroughAssetResolver::new()));
+    register_resolver(app, Arc::new(UrlPassthroughAssetResolver::new()))
 }
-
-/// Register static bundle-scoped entries on the current host.
-pub use fret_runtime::register_bundle_asset_entries as register_bundle_entries;
-
-/// Register static embedded entries owned by a specific bundle or crate.
-pub use fret_runtime::register_embedded_asset_entries as register_embedded_entries;
-
-/// Inspect the composed asset resolver service installed on the current host.
-pub use fret_runtime::asset_resolver as resolver;
-
-/// Report the current host's aggregated asset capabilities.
-pub use fret_runtime::asset_capabilities as capabilities;
 
 /// Selects which asset-publication lane a startup plan should apply.
 ///
@@ -328,6 +319,50 @@ pub(crate) enum AssetMount {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
+impl AssetMount {
+    pub(crate) fn prepare(self) -> Result<PreparedAssetMount, AssetManifestLoadError> {
+        match self {
+            Self::Dir { bundle, dir } => {
+                let resolver = Arc::new(FileAssetManifestResolver::from_bundle_dir(bundle, &dir)?);
+                Ok(PreparedAssetMount::FileResolver {
+                    resolver,
+                    reload_target: AssetReloadTarget::Dir { path: dir },
+                })
+            }
+            Self::Manifest { path } => {
+                let resolver = Arc::new(FileAssetManifestResolver::from_manifest_path(&path)?);
+                Ok(PreparedAssetMount::FileResolver {
+                    resolver,
+                    reload_target: AssetReloadTarget::Manifest { path },
+                })
+            }
+            Self::BundleEntries { bundle, entries } => {
+                Ok(PreparedAssetMount::BundleEntries { bundle, entries })
+            }
+            Self::EmbeddedEntries { owner, entries } => {
+                Ok(PreparedAssetMount::EmbeddedEntries { owner, entries })
+            }
+        }
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) enum PreparedAssetMount {
+    FileResolver {
+        resolver: Arc<FileAssetManifestResolver>,
+        reload_target: AssetReloadTarget,
+    },
+    BundleEntries {
+        bundle: AssetBundleId,
+        entries: Vec<StaticAssetEntry>,
+    },
+    EmbeddedEntries {
+        owner: AssetBundleId,
+        entries: Vec<StaticAssetEntry>,
+    },
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 #[derive(Debug, Clone)]
 pub(crate) enum AssetReloadTarget {
     Manifest { path: PathBuf },
@@ -337,13 +372,13 @@ pub(crate) enum AssetReloadTarget {
 #[cfg(test)]
 mod tests {
     #[cfg(not(target_arch = "wasm32"))]
-    use super::{AssetBundleId, AssetMount, AssetRevision, StaticAssetEntry};
-    use super::{AssetStartupMode, AssetStartupPlan, ensure_default_url_passthrough_resolver};
-    use fret_app::App;
+    use super::{AssetBundleId, AssetMount, AssetStartupPlan, StaticAssetEntry};
+    use super::{AssetRevision, AssetStartupMode, ensure_default_url_passthrough_resolver};
     use fret_assets::{
         AssetCapabilities, AssetExternalReference, AssetLoadError, AssetLocator, AssetRequest,
         AssetResolver, ResolvedAssetBytes, ResolvedAssetReference,
     };
+    use fret_runtime::Application;
     #[cfg(not(target_arch = "wasm32"))]
     use std::path::PathBuf;
     use std::sync::Arc;
@@ -406,18 +441,19 @@ mod tests {
 
     #[test]
     fn ensure_default_url_passthrough_resolver_installs_url_capability_when_missing() {
-        let mut app = App::new();
-        ensure_default_url_passthrough_resolver(&mut app);
+        let mut app = Application::new();
+        ensure_default_url_passthrough_resolver(&mut app)
+            .expect("URL resolver Resource should install");
 
         assert_eq!(
             super::capabilities(&app),
-            Some(AssetCapabilities {
+            Ok(Some(AssetCapabilities {
                 url: true,
                 ..AssetCapabilities::default()
-            })
+            }))
         );
 
-        let resolved = fret_runtime::resolve_asset_reference(
+        let resolved = super::resolve_reference(
             &app,
             &AssetRequest::new(AssetLocator::url("https://example.com/logo.png")),
         )
@@ -462,11 +498,13 @@ mod tests {
             }
         }
 
-        let mut app = App::new();
-        super::register_resolver(&mut app, Arc::new(ExistingUrlResolver));
-        ensure_default_url_passthrough_resolver(&mut app);
+        let mut app = Application::new();
+        super::register_resolver(&mut app, Arc::new(ExistingUrlResolver))
+            .expect("existing URL resolver Resource should install");
+        ensure_default_url_passthrough_resolver(&mut app)
+            .expect("default URL resolver check should succeed");
 
-        let resolved = fret_runtime::resolve_asset_reference(
+        let resolved = super::resolve_reference(
             &app,
             &AssetRequest::new(AssetLocator::url("https://example.com/logo.png")),
         )

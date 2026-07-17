@@ -6,6 +6,7 @@
 //! path, then `apps/fret-examples/src/imui_editor_proof_demo.rs` for the editor-grade path.
 
 use fret::{FretApp, advanced::prelude::*, app::AppLocalStateTxnExt as _, imui::prelude::*};
+use fret_runtime::Application;
 
 const TEST_ID_COUNT_TEXT: &str = "imui-hello-demo.count-text";
 const TEST_ID_ENABLED_TEXT: &str = "imui-hello-demo.enabled-text";
@@ -21,7 +22,7 @@ pub fn run() -> anyhow::Result<()> {
 }
 
 impl View for ImUiHelloView {
-    fn init(_app: &mut KernelApp, _window: AppWindowId) -> Self {
+    fn init(_app: &mut Application, _window: AppWindowId) -> Self {
         Self
     }
 

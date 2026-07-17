@@ -853,8 +853,8 @@ fn prepaint_row_scene_replay_plan_moves_row_text_work_out_of_paint() {
     handle.set_caret(offscreen_caret);
     handle.state.borrow_mut().paint_perf_enabled = true;
 
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     let bounds = editor_ui_bounds();
@@ -1263,8 +1263,8 @@ fn planned_replay_rows_with_selection_still_paint_overlay() {
     handle.set_language(Some(Arc::<str>::from("rust")));
     handle.state.borrow_mut().paint_perf_enabled = true;
 
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     let bounds = editor_ui_bounds();
@@ -1332,8 +1332,8 @@ fn prepaint_row_scene_replay_plan_skips_only_inline_preedit_rows() {
     handle.set_preedit_debug("xy", Some((1, 1)));
     handle.state.borrow_mut().paint_perf_enabled = true;
 
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     let bounds = editor_ui_bounds();
@@ -1888,8 +1888,8 @@ fn prepaint_row_scene_replay_plan_handles_plain_cached_rows() {
     handle.set_language(Some(Arc::<str>::from("rust")));
     handle.state.borrow_mut().paint_perf_enabled = true;
 
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     let bounds = editor_ui_bounds();

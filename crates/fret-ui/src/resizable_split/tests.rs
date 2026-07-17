@@ -1,13 +1,11 @@
 use super::*;
-use crate::UiHost;
-use crate::test_host::TestHost;
 use crate::tree::UiTree;
 use crate::widget::{LayoutCx, Widget};
 use fret_core::{
     AppWindowId, Axis, Event, PathCommand, PathConstraints, PathMetrics, PathService, PathStyle,
     Point, Px, Size, TextConstraints, TextMetrics, TextService,
 };
-use fret_runtime::{Effect, PlatformCapabilities};
+use fret_runtime::{Application, Effect, PlatformCapabilities};
 
 #[derive(Default)]
 struct FakeUiServices;
@@ -71,8 +69,8 @@ impl fret_core::MaterialService for FakeUiServices {
 
 struct Leaf;
 
-impl<H: UiHost> Widget<H> for Leaf {
-    fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+impl Widget for Leaf {
+    fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
         cx.available
     }
 }
@@ -84,7 +82,7 @@ fn resizable_split_hover_sets_resize_cursor() {
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let fraction = app.models_mut().insert(0.5f32);
 
@@ -98,7 +96,7 @@ fn resizable_split_hover_sets_resize_cursor() {
     let mut services = FakeUiServices;
     let size = Size::new(Px(400.0), Px(120.0));
     let _ = ui.layout(&mut app, &mut services, root, size, 1.0);
-    let _ = app.take_effects();
+    let _ = app.flush_effects();
 
     ui.dispatch_event(
         &mut app,
@@ -112,7 +110,7 @@ fn resizable_split_hover_sets_resize_cursor() {
         }),
     );
 
-    let effects = app.take_effects();
+    let effects = app.flush_effects();
     assert!(
         effects.iter().any(|e| matches!(
             e,
@@ -130,7 +128,7 @@ fn resizable_split_drag_updates_fraction_model() {
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let fraction = app.models_mut().insert(0.5f32);
 

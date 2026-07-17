@@ -1,5 +1,5 @@
+use fret_ui::ElementContext;
 use fret_ui::scroll::ScrollHandle;
-use fret_ui::{ElementContext, UiHost};
 
 pub use fret_ui_headless::scroll_area::ScrollAreaType;
 pub use fret_ui_headless::scroll_area_visibility::ScrollAreaVisibilityOutput;
@@ -14,8 +14,8 @@ pub use crate::declarative::scroll_area_visibility::{
 /// - measures overflow using the imperative `ScrollHandle`,
 /// - detects "scrolling" by comparing handle offsets across frames,
 /// - and schedules redraws while time-based visibility transitions are pending.
-pub fn scrollbar_visibility<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn scrollbar_visibility(
+    cx: &mut ElementContext<'_>,
     ty: ScrollAreaType,
     hovered: bool,
     handle: ScrollHandle,

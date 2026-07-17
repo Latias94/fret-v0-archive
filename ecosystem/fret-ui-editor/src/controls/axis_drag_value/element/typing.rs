@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use fret_core::{Color, Px};
 use fret_ui::element::{AnyElement, LayoutStyle};
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 
 use crate::primitives::EditorDensity;
 use crate::primitives::chrome::ResolvedEditorFrameChrome;
@@ -37,8 +37,8 @@ pub(super) struct AxisDragValueTypingFrameArgs {
     pub(super) typing_reset_test_id: Option<Arc<str>>,
 }
 
-pub(super) fn axis_drag_value_typing_field<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn axis_drag_value_typing_field(
+    cx: &mut ElementContext<'_>,
     args: AxisDragValueTypingFrameArgs,
 ) -> AnyElement {
     let AxisDragValueTypingFrameArgs {

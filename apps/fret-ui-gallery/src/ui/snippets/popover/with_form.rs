@@ -6,9 +6,9 @@ use fret_core::Px;
 use fret_ui_kit::IntoUiElement;
 use fret_ui_shadcn::{facade as shadcn, prelude::*};
 
-fn centered<H: UiHost, B>(body: B) -> impl IntoUiElement<H> + use<H, B>
+fn centered<B>(body: B) -> impl IntoUiElement + use<B>
 where
-    B: IntoUiElement<H>,
+    B: IntoUiElement,
 {
     ui::h_flex(move |cx| ui::children![cx; body])
         .layout(LayoutRefinement::default().w_full())

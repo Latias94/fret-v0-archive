@@ -152,8 +152,8 @@ fn warn_taffy_error_once(op: &'static str, err: taffy::TaffyError) {
     }
 }
 
-fn fallback_measure_flex<H: UiHost>(
-    cx: &mut MeasureCx<'_, H>,
+fn fallback_measure_flex(
+    cx: &mut MeasureCx<'_>,
     inner_available: LayoutSize<AvailableSpace>,
     props: &FlexProps,
     ordered_children: &[NodeId],
@@ -192,8 +192,8 @@ fn fallback_measure_flex<H: UiHost>(
     clamp_to_constraints_in_measure(desired, props.layout, cx.constraints)
 }
 
-fn measure_no_wrap_flex_intrinsic_main_axis<H: UiHost>(
-    cx: &mut MeasureCx<'_, H>,
+fn measure_no_wrap_flex_intrinsic_main_axis(
+    cx: &mut MeasureCx<'_>,
     window: AppWindowId,
     inner_available: LayoutSize<AvailableSpace>,
     props: &FlexProps,
@@ -292,8 +292,8 @@ fn spacing_px_for_basis(length: crate::element::SpacingLength, basis: Option<Px>
     }
 }
 
-fn fallback_measure_grid<H: UiHost>(
-    cx: &mut MeasureCx<'_, H>,
+fn fallback_measure_grid(
+    cx: &mut MeasureCx<'_>,
     inner_available: LayoutSize<AvailableSpace>,
     props: &crate::element::GridProps,
     pad_w: f32,
@@ -371,8 +371,8 @@ fn normalize_text_measure_constraints(
     constraints
 }
 
-fn cached_text_wrap_none_measure<H: UiHost>(
-    cx: &mut MeasureCx<'_, H>,
+fn cached_text_wrap_none_measure(
+    cx: &mut MeasureCx<'_>,
     fingerprint: Option<u64>,
     layout: LayoutStyle,
     layout_constraints: LayoutConstraints,
@@ -511,8 +511,8 @@ fn child_available_for_layout(
     )
 }
 
-fn max_non_absolute_children<H: UiHost>(
-    cx: &mut MeasureCx<'_, H>,
+fn max_non_absolute_children(
+    cx: &mut MeasureCx<'_>,
     window: AppWindowId,
     child_constraints: LayoutConstraints,
 ) -> Size {
@@ -596,7 +596,7 @@ fn available_space_cache_key(space: AvailableSpace) -> u64 {
 }
 
 impl ElementHostWidget {
-    pub(super) fn measure_impl<H: UiHost>(&mut self, cx: &mut MeasureCx<'_, H>) -> Size {
+    pub(super) fn measure_impl(&mut self, cx: &mut MeasureCx<'_>) -> Size {
         let Some(window) = cx.window else {
             return Size::new(Px(0.0), Px(0.0));
         };
@@ -785,9 +785,9 @@ impl ElementHostWidget {
         }
     }
 
-    fn measure_passthrough_box<H: UiHost>(
+    fn measure_passthrough_box(
         &mut self,
-        cx: &mut MeasureCx<'_, H>,
+        cx: &mut MeasureCx<'_>,
         window: AppWindowId,
         layout: LayoutStyle,
     ) -> Size {
@@ -871,9 +871,9 @@ impl ElementHostWidget {
         clamp_to_constraints_in_measure(max_child, layout, clamp_constraints)
     }
 
-    fn measure_hover_region<H: UiHost>(
+    fn measure_hover_region(
         &mut self,
-        cx: &mut MeasureCx<'_, H>,
+        cx: &mut MeasureCx<'_>,
         window: AppWindowId,
         layout: LayoutStyle,
     ) -> Size {
@@ -901,9 +901,9 @@ impl ElementHostWidget {
         clamp_to_constraints_in_measure(max_child, layout, measure_constraints)
     }
 
-    fn measure_container<H: UiHost>(
+    fn measure_container(
         &mut self,
-        cx: &mut MeasureCx<'_, H>,
+        cx: &mut MeasureCx<'_>,
         window: AppWindowId,
         props: ContainerProps,
     ) -> Size {
@@ -941,9 +941,9 @@ impl ElementHostWidget {
         clamp_to_constraints_in_measure(desired, props.layout, measure_constraints)
     }
 
-    fn measure_prepared_plain_text<H: UiHost>(
+    fn measure_prepared_plain_text(
         &mut self,
-        cx: &mut MeasureCx<'_, H>,
+        cx: &mut MeasureCx<'_>,
         input: &fret_core::TextInput,
         text: &std::sync::Arc<str>,
         style: &TextStyle,
@@ -1026,9 +1026,9 @@ impl ElementHostWidget {
         (metrics, pad_top, pad_bottom)
     }
 
-    fn measure_prepared_rich_text<H: UiHost>(
+    fn measure_prepared_rich_text(
         &mut self,
-        cx: &mut MeasureCx<'_, H>,
+        cx: &mut MeasureCx<'_>,
         input: &fret_core::TextInput,
         rich: &fret_core::AttributedText,
         style: &TextStyle,
@@ -1115,9 +1115,9 @@ impl ElementHostWidget {
         (metrics, pad_top, pad_bottom)
     }
 
-    fn measure_text<H: UiHost>(
+    fn measure_text(
         &mut self,
-        cx: &mut MeasureCx<'_, H>,
+        cx: &mut MeasureCx<'_>,
         props: TextProps,
         inherited_text_style: Option<&fret_core::TextStyleRefinement>,
     ) -> Size {
@@ -1281,9 +1281,9 @@ impl ElementHostWidget {
         clamped
     }
 
-    fn measure_styled_text<H: UiHost>(
+    fn measure_styled_text(
         &mut self,
-        cx: &mut MeasureCx<'_, H>,
+        cx: &mut MeasureCx<'_>,
         props: crate::element::StyledTextProps,
         inherited_text_style: Option<&fret_core::TextStyleRefinement>,
     ) -> Size {
@@ -1403,9 +1403,9 @@ impl ElementHostWidget {
         clamped
     }
 
-    fn measure_selectable_text<H: UiHost>(
+    fn measure_selectable_text(
         &mut self,
-        cx: &mut MeasureCx<'_, H>,
+        cx: &mut MeasureCx<'_>,
         props: crate::element::SelectableTextProps,
         inherited_text_style: Option<&fret_core::TextStyleRefinement>,
     ) -> Size {
@@ -1525,9 +1525,9 @@ impl ElementHostWidget {
         clamped
     }
 
-    fn measure_text_input<H: UiHost>(
+    fn measure_text_input(
         &mut self,
-        cx: &mut MeasureCx<'_, H>,
+        cx: &mut MeasureCx<'_>,
         props: crate::element::TextInputProps,
     ) -> Size {
         let text_change_invalidation = super::text_input_text_change_invalidation(&props);
@@ -1578,9 +1578,9 @@ impl ElementHostWidget {
         clamp_to_constraints_in_measure(Size::new(w, h), props.layout, cx.constraints)
     }
 
-    fn measure_text_area<H: UiHost>(
+    fn measure_text_area(
         &mut self,
-        cx: &mut MeasureCx<'_, H>,
+        cx: &mut MeasureCx<'_>,
         props: crate::element::TextAreaProps,
     ) -> Size {
         let max_width = cx
@@ -1621,9 +1621,9 @@ impl ElementHostWidget {
         clamp_to_constraints_in_measure(Size::new(w, h), props.layout, cx.constraints)
     }
 
-    fn measure_scroll<H: UiHost>(
+    fn measure_scroll(
         &mut self,
-        cx: &mut MeasureCx<'_, H>,
+        cx: &mut MeasureCx<'_>,
         window: AppWindowId,
         props: crate::element::ScrollProps,
     ) -> Size {
@@ -1779,9 +1779,9 @@ impl ElementHostWidget {
         clamp_to_constraints_in_measure(max_child, props.layout, constraints)
     }
 
-    fn measure_virtual_list<H: UiHost>(
+    fn measure_virtual_list(
         &mut self,
-        cx: &mut MeasureCx<'_, H>,
+        cx: &mut MeasureCx<'_>,
         window: AppWindowId,
         props: crate::element::VirtualListProps,
     ) -> Size {
@@ -1862,9 +1862,9 @@ impl ElementHostWidget {
         )
     }
 
-    fn measure_flex<H: UiHost>(
+    fn measure_flex(
         &mut self,
-        cx: &mut MeasureCx<'_, H>,
+        cx: &mut MeasureCx<'_>,
         window: AppWindowId,
         props: FlexProps,
     ) -> Size {
@@ -2291,9 +2291,9 @@ impl ElementHostWidget {
         clamp_to_constraints_in_measure(desired, props.layout, constraints)
     }
 
-    fn measure_grid<H: UiHost>(
+    fn measure_grid(
         &mut self,
-        cx: &mut MeasureCx<'_, H>,
+        cx: &mut MeasureCx<'_>,
         window: AppWindowId,
         props: crate::element::GridProps,
     ) -> Size {

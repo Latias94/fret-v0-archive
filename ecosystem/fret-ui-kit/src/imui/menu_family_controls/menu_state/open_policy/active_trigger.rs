@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use fret_ui::{GlobalElementId, UiHost};
+use fret_ui::GlobalElementId;
 
 use crate::imui::UiWriterImUiFacadeExt;
 
@@ -16,7 +16,7 @@ use read::trigger_is_active;
 pub(in crate::imui::menu_family_controls) use reconcile::reconcile_menubar_after_trigger;
 
 pub(in crate::imui::menu_family_controls) fn sync_open_menu_for_active_trigger<
-    H: UiHost,
+    H,
     W: UiWriterImUiFacadeExt<H> + ?Sized,
 >(
     ui: &mut W,
@@ -48,7 +48,7 @@ pub(in crate::imui::menu_family_controls) fn sync_open_menu_for_active_trigger<
 }
 
 pub(in crate::imui::menu_family_controls) fn activate_menubar_trigger_if_requested<
-    H: UiHost,
+    H,
     W: UiWriterImUiFacadeExt<H> + ?Sized,
 >(
     ui: &mut W,

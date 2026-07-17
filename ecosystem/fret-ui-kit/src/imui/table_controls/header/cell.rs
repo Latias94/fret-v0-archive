@@ -1,13 +1,13 @@
 use std::sync::Arc;
 
+use fret_ui::ElementContext;
 use fret_ui::element::{AnyElement, ContainerProps};
-use fret_ui::{ElementContext, UiHost};
 
 use super::resize::table_resize_handle;
 use crate::imui::{TableColumn, TableColumnResizeResponse, TableOptions};
 
-pub(super) fn wrap_table_header_cell<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn wrap_table_header_cell(
+    cx: &mut ElementContext<'_>,
     column: &TableColumn,
     column_index: usize,
     content: AnyElement,

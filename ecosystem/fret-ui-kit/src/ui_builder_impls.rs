@@ -1,5 +1,5 @@
+use fret_ui::ElementContext;
 use fret_ui::element::AnyElement;
-use fret_ui::{ElementContext, UiHost};
 
 use crate::primitives::aspect_ratio::AspectRatio;
 use crate::primitives::label::Label;
@@ -12,8 +12,8 @@ impl UiPatchTarget for Label {
     }
 }
 
-impl<H: UiHost> IntoUiElement<H> for Label {
-    fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+impl IntoUiElement for Label {
+    fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         Label::into_element(self, cx)
     }
 }
@@ -26,8 +26,8 @@ impl UiPatchTarget for Separator {
 
 impl UiSupportsLayout for Separator {}
 
-impl<H: UiHost> IntoUiElement<H> for Separator {
-    fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+impl IntoUiElement for Separator {
+    fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         Separator::into_element(self, cx)
     }
 }
@@ -41,8 +41,8 @@ impl UiPatchTarget for AspectRatio {
 impl UiSupportsChrome for AspectRatio {}
 impl UiSupportsLayout for AspectRatio {}
 
-impl<H: UiHost> IntoUiElement<H> for AspectRatio {
-    fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+impl IntoUiElement for AspectRatio {
+    fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         AspectRatio::into_element(self, cx)
     }
 }

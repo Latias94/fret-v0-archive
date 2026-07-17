@@ -1,14 +1,14 @@
-use fret_app::App;
 use fret_core::time::Duration;
 use fret_core::{AppWindowId, Point, Px, Rect, Size};
 use fret_render::{Renderer, WgpuContext};
+use fret_runtime::Application;
 use winit::window::Window;
 
 use super::WinitAppDriver;
 use super::redraw_hitch::{RedrawPhase, measure_redraw_phase, quantize_logical_px};
 
 pub(super) struct WindowRedrawFramePrepareInput<'a, D: WinitAppDriver> {
-    pub(super) app: &'a mut App,
+    pub(super) app: &'a mut Application,
     pub(super) driver: &'a mut D,
     pub(super) app_window: AppWindowId,
     pub(super) user: &'a mut D::WindowState,

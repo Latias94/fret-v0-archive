@@ -1,8 +1,8 @@
-use fret_app::App;
 use fret_core::{
     AppWindowId, Event, FrameId, Modifiers, Point, PointerEvent, PointerId, PointerType, Px, Rect,
     Size as CoreSize,
 };
+use fret_runtime::Application;
 use fret_runtime::Model;
 use fret_ui::tree::UiTree;
 use fret_ui_kit::{LayoutRefinement, MetricRef, OverlayController, Space};
@@ -20,8 +20,8 @@ fn window_bounds() -> Rect {
 }
 
 fn render_frame(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     window: AppWindowId,
     bounds: Rect,
@@ -62,8 +62,8 @@ fn render_frame(
 }
 
 fn dispatch_wheel(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     position: Point,
     delta: Point,
@@ -87,8 +87,8 @@ fn carousel_wheel_gestures_can_step_next_and_prev() {
     let window = AppWindowId::default();
     let bounds = window_bounds();
 
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = StyleAwareServices::default();
 

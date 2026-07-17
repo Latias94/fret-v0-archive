@@ -1,4 +1,4 @@
-use fret_ui::{ElementContext, GlobalElementId, UiHost};
+use fret_ui::{ElementContext, GlobalElementId};
 
 use super::panel::PopupMenuBuilt;
 use super::policy::ImUiPopupMenuPolicyState;
@@ -22,8 +22,8 @@ pub(super) struct PopupMenuOverlayRequestInput<'a> {
     pub(super) built: PopupMenuBuilt,
 }
 
-pub(super) fn request_popup_menu_overlay<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn request_popup_menu_overlay(
+    cx: &mut ElementContext<'_>,
     input: PopupMenuOverlayRequestInput<'_>,
 ) {
     let open = with_popup_store_for_id(cx, input.id, |st, _app| st.open.clone());

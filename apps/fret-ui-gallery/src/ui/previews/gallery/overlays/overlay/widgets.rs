@@ -33,26 +33,20 @@ pub(super) fn overlay_reset(
     let last_action = models.last_action.clone();
     let underlay_activated = models.underlay_activated.clone();
 
-    let on_activate: OnActivate = Arc::new(move |host, _cx, _reason| {
-        let _ = host.models_mut().update(&dropdown_open, |v| *v = false);
-        let _ = host.models_mut().update(&context_menu_open, |v| *v = false);
-        let _ = host
-            .models_mut()
-            .update(&context_menu_edge_open, |v| *v = false);
-        let _ = host.models_mut().update(&popover_open, |v| *v = false);
-        let _ = host.models_mut().update(&dialog_open, |v| *v = false);
-        let _ = host.models_mut().update(&dialog_glass_open, |v| *v = false);
-        let _ = host.models_mut().update(&alert_dialog_open, |v| *v = false);
-        let _ = host.models_mut().update(&sheet_open, |v| *v = false);
-        let _ = host
-            .models_mut()
-            .update(&portal_geometry_popover_open, |v| *v = false);
-        let _ = host.models_mut().update(&last_action, |v| {
+    let on_activate: OnActivate = Arc::new(move |host, _reason| {
+        let _ = host.update_model(&dropdown_open, |v| *v = false);
+        let _ = host.update_model(&context_menu_open, |v| *v = false);
+        let _ = host.update_model(&context_menu_edge_open, |v| *v = false);
+        let _ = host.update_model(&popover_open, |v| *v = false);
+        let _ = host.update_model(&dialog_open, |v| *v = false);
+        let _ = host.update_model(&dialog_glass_open, |v| *v = false);
+        let _ = host.update_model(&alert_dialog_open, |v| *v = false);
+        let _ = host.update_model(&sheet_open, |v| *v = false);
+        let _ = host.update_model(&portal_geometry_popover_open, |v| *v = false);
+        let _ = host.update_model(&last_action, |v| {
             *v = Arc::<str>::from("overlay:reset");
         });
-        let _ = host
-            .models_mut()
-            .update(&underlay_activated, |activated| *activated = false);
+        let _ = host.update_model(&underlay_activated, |activated| *activated = false);
     });
 
     shadcn::Button::new("Reset overlays")
@@ -181,10 +175,8 @@ pub(super) fn underlay(
     use fret_ui::action::OnActivate;
 
     let underlay_activated = models.underlay_activated.clone();
-    let on_activate: OnActivate = Arc::new(move |host, _cx, _reason| {
-        let _ = host
-            .models_mut()
-            .update(&underlay_activated, |activated| *activated = true);
+    let on_activate: OnActivate = Arc::new(move |host, _reason| {
+        let _ = host.update_model(&underlay_activated, |activated| *activated = true);
     });
 
     shadcn::Button::new("Underlay (outside-press target)")
@@ -283,11 +275,9 @@ pub(super) fn popover(cx: &mut AppComponentCx<'_>, models: &OverlayModels) -> im
 
     let popover_open_for_dismiss = popover_open.clone();
     let last_action_for_dismiss = last_action.clone();
-    let popover_on_dismiss: OnDismissRequest = Arc::new(move |host, _cx, _reason| {
-        let _ = host
-            .models_mut()
-            .update(&popover_open_for_dismiss, |open| *open = false);
-        let _ = host.models_mut().update(&last_action_for_dismiss, |cur| {
+    let popover_on_dismiss: OnDismissRequest = Arc::new(move |host, _reason| {
+        let _ = host.update_model(&popover_open_for_dismiss, |open| *open = false);
+        let _ = host.update_model(&last_action_for_dismiss, |cur| {
             *cur = Arc::<str>::from("popover:dismissed");
         });
     });

@@ -1,4 +1,3 @@
-use fret_app::App;
 use fret_ui::ElementContext;
 use fret_ui::element::AnyElement;
 
@@ -7,7 +6,7 @@ use super::ui_primitives::diag_section;
 use super::State;
 
 pub(super) fn first_open_reference_panel(
-    cx: &mut ElementContext<'_, App>,
+    cx: &mut ElementContext<'_>,
     st: &State,
 ) -> AnyElement {
     let rows = devtools_first_open_lines(st.cfg.fs_out_dir.as_ref())
@@ -23,7 +22,7 @@ pub(super) fn first_open_reference_panel(
 }
 
 pub(super) fn dogfood_reference_panel(
-    cx: &mut ElementContext<'_, App>,
+    cx: &mut ElementContext<'_>,
     st: &State,
 ) -> AnyElement {
     let rows = devtools_dogfood_workflow_lines(st.cfg.fs_out_dir.as_ref())

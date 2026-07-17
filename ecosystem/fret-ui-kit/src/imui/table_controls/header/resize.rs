@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
+use fret_ui::ElementContext;
 use fret_ui::element::AnyElement;
-use fret_ui::{ElementContext, UiHost};
 
 use crate::imui::{TableColumn, TableColumnResizeResponse, imui_is_disabled};
 
@@ -11,8 +11,8 @@ mod visual;
 
 use visual::table_resize_handle_visual;
 
-pub(super) fn table_resize_handle<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn table_resize_handle(
+    cx: &mut ElementContext<'_>,
     column: &TableColumn,
     column_index: usize,
     response: &mut TableColumnResizeResponse,

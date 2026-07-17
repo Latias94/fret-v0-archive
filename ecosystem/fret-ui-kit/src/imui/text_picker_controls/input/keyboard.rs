@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use fret_runtime::Model;
-use fret_ui::{ElementContext, GlobalElementId, UiHost};
+use fret_ui::{ElementContext, GlobalElementId};
 
 use super::super::keyboard::{InputTextPickerKeyboardState, install_picker_keyboard_handler};
 use crate::imui::ResponseExt;
@@ -17,8 +17,8 @@ pub(super) struct InputRootKeyboardHandlerRequest<'a> {
     pub(super) hide_for_exact_match: bool,
 }
 
-pub(in crate::imui::text_picker_controls) fn install_input_root_keyboard_handler<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(in crate::imui::text_picker_controls) fn install_input_root_keyboard_handler(
+    cx: &mut ElementContext<'_>,
     root_id: GlobalElementId,
     response: &ResponseExt,
     request: InputRootKeyboardHandlerRequest<'_>,

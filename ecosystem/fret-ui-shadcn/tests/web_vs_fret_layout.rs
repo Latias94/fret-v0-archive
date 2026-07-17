@@ -6,13 +6,13 @@
 #![allow(clippy::redundant_closure)]
 #![allow(clippy::unnecessary_lazy_evaluations)]
 
-pub(crate) use fret_app::App;
 pub(crate) use fret_core::{
     AppWindowId, Edges, Event, FrameId, ImageId, Modifiers, MouseButtons, NodeId, Paint, Point,
     PointerEvent, PointerId, PointerType, Px, Rect, Scene, SceneOp, SemanticsRole,
     Size as CoreSize, TextOverflow, TextWrap, Transform2D,
 };
 pub(crate) use fret_icons::IconId;
+pub(crate) use fret_runtime::Application;
 pub(crate) use fret_runtime::Model;
 pub(crate) use fret_ui::Theme;
 pub(crate) use fret_ui::element::{

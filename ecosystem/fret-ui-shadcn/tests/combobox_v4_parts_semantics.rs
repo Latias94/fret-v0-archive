@@ -1,9 +1,9 @@
-use fret_app::App;
 use fret_core::{
     AppWindowId, FrameId, PathCommand, PathConstraints, PathId, PathMetrics, PathService,
     PathStyle, Rect, SemanticsRole, Size as CoreSize, SvgId, SvgService, TextBlobId,
     TextConstraints, TextMetrics, TextService,
 };
+use fret_runtime::Application;
 use fret_runtime::Model;
 use fret_ui::ElementContext;
 use fret_ui::tree::UiTree;
@@ -72,13 +72,13 @@ impl fret_core::MaterialService for FakeServices {
 }
 
 fn render_frame(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     window: AppWindowId,
     bounds: Rect,
     request_semantics: bool,
-    root: impl FnOnce(&mut ElementContext<'_, App>) -> Vec<fret_ui::element::AnyElement>,
+    root: impl FnOnce(&mut ElementContext<'_>) -> Vec<fret_ui::element::AnyElement>,
 ) {
     let next_frame = FrameId(app.frame_id().0.saturating_add(1));
     app.set_frame_id(next_frame);
@@ -102,7 +102,7 @@ fn render_frame(
     ui.layout_all(app, services, bounds, 1.0);
 }
 
-fn assert_semantics_has_combobox_and_listbox(ui: &UiTree<App>) {
+fn assert_semantics_has_combobox_and_listbox(ui: &UiTree) {
     let snap = ui.semantics_snapshot().expect("semantics snapshot").clone();
     let _ = snap
         .nodes
@@ -124,8 +124,8 @@ fn combobox_v4_parts_produce_listbox_semantics_when_open() {
         CoreSize::new(fret_core::Px(640.0), fret_core::Px(480.0)),
     );
 
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
 
@@ -223,8 +223,8 @@ fn combobox_chips_v4_parts_produce_listbox_semantics_when_open() {
         CoreSize::new(fret_core::Px(640.0), fret_core::Px(480.0)),
     );
 
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
 

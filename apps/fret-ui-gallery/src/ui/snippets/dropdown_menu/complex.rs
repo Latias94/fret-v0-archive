@@ -124,10 +124,9 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                     )
                     .on_checked_change({
                         let menu_state = menu_state.clone();
-                        move |host, _action_cx, checked| {
+                        move |host, checked| {
                             let _ = host
-                                .models_mut()
-                                .update(&menu_state, |state| state.show_sidebar = checked);
+                                .update_model(&menu_state, |state| state.show_sidebar = checked);
                         }
                     })
                     .leading_icon(IconId::new_static("lucide.eye"))
@@ -138,10 +137,9 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                     )
                     .on_checked_change({
                         let menu_state = menu_state.clone();
-                        move |host, _action_cx, checked| {
+                        move |host, checked| {
                             let _ = host
-                                .models_mut()
-                                .update(&menu_state, |state| state.show_status_bar = checked);
+                                .update_model(&menu_state, |state| state.show_status_bar = checked);
                         }
                     })
                     .leading_icon(IconId::new_static("lucide.panels-top-left"))
@@ -156,10 +154,10 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                             )
                             .on_value_change({
                                 let menu_state = menu_state.clone();
-                                move |host, _action_cx, value| {
-                                    let _ = host
-                                        .models_mut()
-                                        .update(&menu_state, |state| state.theme = Some(value));
+                                move |host, value| {
+                                    let _ = host.update_model(&menu_state, |state| {
+                                        state.theme = Some(value)
+                                    });
                                 }
                             })
                             .item(
@@ -218,10 +216,9 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                                             )
                                             .on_checked_change({
                                                 let menu_state = menu_state.clone();
-                                                move |host, _action_cx, checked| {
+                                                move |host, checked| {
                                                     let _ = host
-                                                        .models_mut()
-                                                        .update(&menu_state, |state| {
+                                                        .update_model(&menu_state, |state| {
                                                             state.push_notifications = checked
                                                         });
                                                 }
@@ -234,10 +231,9 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                                             )
                                             .on_checked_change({
                                                 let menu_state = menu_state.clone();
-                                                move |host, _action_cx, checked| {
+                                                move |host, checked| {
                                                     let _ = host
-                                                        .models_mut()
-                                                        .update(&menu_state, |state| {
+                                                        .update_model(&menu_state, |state| {
                                                             state.email_notifications = checked
                                                         });
                                                 }

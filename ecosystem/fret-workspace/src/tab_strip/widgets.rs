@@ -3,20 +3,22 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use fret_core::{Color, Corners, Px, SemanticsRole, TextOverflow, TextStyle, TextWrap};
+use fret_ui::ElementContext;
 use fret_ui::action::{OnActivate, OnPressablePointerDown, OnPressablePointerUp};
+#[cfg(feature = "shadcn-context-menu")]
+use fret_ui::element::SemanticsDecoration;
 use fret_ui::element::{
     AnyElement, ContainerProps, FlexProps, LayoutStyle, MainAlign, PressableA11y, PressableProps,
-    SemanticsDecoration, TextInkOverflow, TextProps,
+    TextInkOverflow, TextProps,
 };
 use fret_ui::elements::GlobalElementId;
 use fret_ui::scroll::ScrollHandle;
-use fret_ui::{ElementContext, UiHost};
 
 use super::consts::TAB_CLOSE_SIZE;
 use super::layouts::{centered_row, fill_layout, fixed_square_layout};
 
-pub(super) fn tab_close_button<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn tab_close_button(
+    cx: &mut ElementContext<'_>,
     hover_bg: Color,
     text_style: TextStyle,
     tab_fg: Color,
@@ -72,8 +74,8 @@ pub(super) fn tab_close_button<H: UiHost>(
 }
 
 #[cfg(feature = "shadcn-context-menu")]
-pub(super) fn overflow_menu_close_slot<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn overflow_menu_close_slot(
+    cx: &mut ElementContext<'_>,
     text_style: TextStyle,
     tab_fg: Color,
     test_id: Option<Arc<str>>,
@@ -110,8 +112,8 @@ pub(super) fn overflow_menu_close_slot<H: UiHost>(
     el
 }
 
-pub(super) fn tab_dirty_indicator<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn tab_dirty_indicator(
+    cx: &mut ElementContext<'_>,
     dirty_fg: Color,
     text_style: TextStyle,
 ) -> AnyElement {
@@ -149,9 +151,7 @@ pub(super) fn tab_dirty_indicator<H: UiHost>(
     )
 }
 
-pub(super) fn tab_trailing_slot_placeholder<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-) -> AnyElement {
+pub(super) fn tab_trailing_slot_placeholder(cx: &mut ElementContext<'_>) -> AnyElement {
     cx.container(
         ContainerProps {
             layout: fixed_square_layout(Px(18.0)),
@@ -161,8 +161,8 @@ pub(super) fn tab_trailing_slot_placeholder<H: UiHost>(
     )
 }
 
-pub(super) fn tab_strip_scroll_button<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn tab_strip_scroll_button(
+    cx: &mut ElementContext<'_>,
     enabled: bool,
     glyph: &'static str,
     a11y_label: &'static str,
@@ -191,7 +191,7 @@ pub(super) fn tab_strip_scroll_button<H: UiHost>(
         },
         move |cx, state| {
             control_element.set(Some(cx.root_id()));
-            let handler: OnActivate = Arc::new(move |_host, _acx, _r| {
+            let handler: OnActivate = Arc::new(move |_action_cx, _reason| {
                 let current = scroll_handle.offset();
                 scroll_handle.set_offset(fret_core::Point::new(
                     Px(current.x.0 + delta_x_sign * scroll_step.0),
@@ -225,8 +225,8 @@ pub(super) fn tab_strip_scroll_button<H: UiHost>(
 }
 
 #[cfg(feature = "shadcn-context-menu")]
-pub(super) fn tab_strip_overflow_button<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn tab_strip_overflow_button(
+    cx: &mut ElementContext<'_>,
     enabled: bool,
     scroll_button_fg: Color,
     hover_bg: Color,
@@ -235,8 +235,8 @@ pub(super) fn tab_strip_overflow_button<H: UiHost>(
 ) -> AnyElement {
     use fret_ui::action::{OnPressablePointerDown, PressablePointerDownResult};
 
-    let on_down: OnPressablePointerDown = Arc::new(|host, _acx, _down| {
-        host.prevent_default(fret_runtime::DefaultAction::FocusOnPointerDown);
+    let on_down: OnPressablePointerDown = Arc::new(|action_cx, _down| {
+        action_cx.prevent_focus_on_pointer_down();
         PressablePointerDownResult::Continue
     });
 

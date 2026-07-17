@@ -1,13 +1,13 @@
 use fret_core::{Px, Size};
 use fret_ui::element::{AnyElement, Length, SemanticsDecoration, SpacerProps};
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 
 use crate::style::MetricFallback;
 
 use super::super::{DummyOptions, SpacingOptions};
 
-pub(in crate::imui) fn dummy_element<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(in crate::imui) fn dummy_element(
+    cx: &mut ElementContext<'_>,
     size: Size,
     options: DummyOptions,
 ) -> AnyElement {
@@ -28,8 +28,8 @@ pub(in crate::imui) fn dummy_element<H: UiHost>(
     element
 }
 
-pub(in crate::imui) fn spacing_element<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(in crate::imui) fn spacing_element(
+    cx: &mut ElementContext<'_>,
     options: SpacingOptions,
 ) -> AnyElement {
     let size = options.size.unwrap_or_else(|| {

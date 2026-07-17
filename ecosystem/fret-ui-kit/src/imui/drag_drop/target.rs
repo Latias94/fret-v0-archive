@@ -1,17 +1,11 @@
 use std::any::Any;
 
-use fret_ui::UiHost;
-
 use super::super::{DropTargetOptions, DropTargetResponse, ResponseExt, UiWriterImUiFacadeExt};
 use super::store::{
     first_active_payload_for, prune_store, store_model_for, take_delivered_payload_for,
 };
 
-pub(in crate::imui) fn drop_target_with_options<
-    H: UiHost,
-    W: UiWriterImUiFacadeExt<H> + ?Sized,
-    T: Any,
->(
+pub(in crate::imui) fn drop_target_with_options<H, W: UiWriterImUiFacadeExt<H> + ?Sized, T: Any>(
     ui: &mut W,
     trigger: ResponseExt,
     options: DropTargetOptions,
@@ -30,7 +24,7 @@ pub(in crate::imui) fn drop_target_with_options<
         }
 
         if let Some((session_id, source_id, position, payload)) =
-            take_delivered_payload_for::<T, _>(cx, &store, trigger_id)
+            take_delivered_payload_for::<T>(cx, &store, trigger_id)
         {
             response.active = true;
             response.delivered = true;
@@ -41,7 +35,7 @@ pub(in crate::imui) fn drop_target_with_options<
         }
 
         if let Some((session_id, source_id, position, payload)) =
-            first_active_payload_for::<T, _>(cx, &store)
+            first_active_payload_for::<T>(cx, &store)
         {
             response.active = true;
             if response.source_id.is_none() {

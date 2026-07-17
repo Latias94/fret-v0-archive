@@ -8,6 +8,7 @@ use fret::{
 };
 use fret_code_view::{CodeBlockWindowedOptions, CodeBlockWrap};
 use fret_markdown as markdown;
+use fret_runtime::Application;
 
 const TEST_ID_ROOT: &str = "cookbook.markdown_and_code_basics.root";
 const TEST_ID_SOURCE: &str = "cookbook.markdown_and_code_basics.source";
@@ -55,7 +56,7 @@ struct PreviewSettings {
 struct MarkdownAndCodeBasicsView;
 
 impl View for MarkdownAndCodeBasicsView {
-    fn init(_app: &mut App, _window: WindowId) -> Self {
+    fn init(_app: &mut Application, _window: WindowId) -> Self {
         Self
     }
 
@@ -85,7 +86,7 @@ impl View for MarkdownAndCodeBasicsView {
             None
         };
 
-        let mut components = markdown::MarkdownComponents::<App>::default()
+        let mut components = markdown::MarkdownComponents::default()
             .with_open_url()
             .with_code_block_wrap(wrap_mode)
             .with_code_block_max_height(max_height)
@@ -93,12 +94,21 @@ impl View for MarkdownAndCodeBasicsView {
         // Keep the "Copy" affordance visible in scripts/screenshots without requiring hover.
         components.code_block_ui.copy_button_on_hover = false;
 
+        let wrap_scroll_label = text::control_label(cx, "Scroll X");
+        let wrap_word_label = text::control_label(cx, "Word wrap");
+
+        cx.actions()
+            .local(&source_state)
+            .set::<act::Reset>(SAMPLE_MARKDOWN.to_string());
+
+        let cx = cx.elements();
+
         let wrap_toggle = shadcn::ToggleGroup::single(&wrap_state)
             .items([
-                shadcn::ToggleGroupItem::new(WRAP_SCROLL_X, [cx.text("Scroll X")])
+                shadcn::ToggleGroupItem::new(WRAP_SCROLL_X, [wrap_scroll_label])
                     .a11y_label("Scroll horizontally")
                     .test_id(TEST_ID_WRAP_SCROLL_X),
-                shadcn::ToggleGroupItem::new(WRAP_WORD, [cx.text("Word wrap")])
+                shadcn::ToggleGroupItem::new(WRAP_WORD, [wrap_word_label])
                     .a11y_label("Word wrap")
                     .test_id(TEST_ID_WRAP_WORD),
             ])
@@ -194,10 +204,6 @@ impl View for MarkdownAndCodeBasicsView {
         .ui()
         .w_full()
         .max_w(Px(980.0));
-
-        cx.actions()
-            .local(&source_state)
-            .set::<act::Reset>(SAMPLE_MARKDOWN.to_string());
 
         fret_cookbook::scaffold::centered_page_background(cx, TEST_ID_ROOT, card).into()
     }

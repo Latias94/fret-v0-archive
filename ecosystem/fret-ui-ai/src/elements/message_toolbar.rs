@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
 use fret_core::SemanticsRole;
+use fret_ui::ElementContext;
 use fret_ui::element::{AnyElement, SemanticsProps};
-use fret_ui::{ElementContext, UiHost};
 use fret_ui_kit::ui;
 use fret_ui_kit::{Items, Justify, LayoutRefinement, Space};
 
@@ -57,7 +57,7 @@ impl MessageToolbar {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let layout = self.layout.merge(LayoutRefinement::default().w_full());
         let justify = self.justify;
         let gap = self.gap;

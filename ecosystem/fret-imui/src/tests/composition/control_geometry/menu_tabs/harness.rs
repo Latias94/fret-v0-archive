@@ -12,8 +12,8 @@ pub(super) const TOP_LEVEL_TRIGGER_IDS: [&str; 3] = [
 pub(super) struct MenuTabGeometryScenario {
     window: AppWindowId,
     bounds: Rect,
-    ui: UiTree<TestHost>,
-    app: TestHost,
+    ui: UiTree,
+    app: Application,
     services: FakeTextService,
 }
 
@@ -28,7 +28,7 @@ impl MenuTabGeometryScenario {
         let mut ui = UiTree::new();
         ui.set_window(window);
 
-        let mut app = TestHost::new();
+        let mut app = Application::new();
         app.set_global(PlatformCapabilities::default());
 
         Self {
@@ -160,7 +160,7 @@ impl MenuTabGeometryScenario {
     }
 
     fn advance_and_render(&mut self) {
-        self.app.advance_frame();
+        advance_app_frame(&mut self.app);
         self.render_frame();
     }
 
@@ -170,7 +170,7 @@ impl MenuTabGeometryScenario {
     }
 }
 
-fn render_menu_tab_geometry_surface(cx: &mut ElementContext<'_, TestHost>) -> crate::Elements {
+fn render_menu_tab_geometry_surface(cx: &mut ElementContext<'_>) -> crate::Elements {
     crate::imui_raw(cx, |ui| {
         ui.vertical(|ui| {
             ui.menu_bar_with_options(

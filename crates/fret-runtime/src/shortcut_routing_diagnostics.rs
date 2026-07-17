@@ -33,6 +33,8 @@ pub enum ShortcutRoutingOutcome {
     NoMatch,
     /// Shortcut matching was unavailable (no keymap service).
     NoKeymap,
+    /// Shortcut matching failed because the Keymap Resource could not be read safely.
+    KeymapResourceError,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

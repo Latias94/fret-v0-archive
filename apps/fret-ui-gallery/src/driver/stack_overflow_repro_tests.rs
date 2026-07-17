@@ -70,7 +70,7 @@ fn run_datatable_layout(configure_stacksafe: bool) {
         stacksafe::set_stack_allocation_size(8 * 1024 * 1024);
     }
 
-    let mut app = App::new();
+    let mut app = new_application_with_default_ui_services();
     let window = AppWindowId::default();
     let mut state = UiGalleryDriver::build_ui(&mut app, window);
     UiGalleryDriver::select_gallery_page_in_models(

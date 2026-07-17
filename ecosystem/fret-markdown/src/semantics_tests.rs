@@ -1,10 +1,10 @@
-use fret_app::App;
 use fret_core::scene::{Scene, SceneOp};
 use fret_core::{
     AppWindowId, Color, Paint, PathCommand, PathConstraints, PathId, PathMetrics, PathService,
     PathStyle, Point, Px, Rect, SemanticsRole, Size as CoreSize, SvgId, SvgService, TextBlobId,
     TextConstraints, TextMetrics, TextService,
 };
+use fret_runtime::Application;
 use fret_ui::tree::UiTree;
 
 struct FakeServices;
@@ -72,8 +72,8 @@ fn bounds() -> Rect {
 
 fn render_markdown_snapshot(source: &str) -> fret_core::SemanticsSnapshot {
     let window = AppWindowId::default();
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
 
@@ -95,8 +95,8 @@ fn render_markdown_snapshot(source: &str) -> fret_core::SemanticsSnapshot {
 #[test]
 fn markdown_inherits_foreground_scope_color_for_plain_text() {
     let window = AppWindowId::default();
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
 

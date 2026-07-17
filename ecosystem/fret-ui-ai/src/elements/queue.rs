@@ -10,13 +10,13 @@ use fret_core::{
     Transform2D, ViewportFit,
 };
 use fret_runtime::Model;
-use fret_ui::action::{ActionCx, UiActionHost};
+use fret_ui::action::ActionCx;
 use fret_ui::element::{
     AnyElement, ContainerProps, CrossAlign, FlexProps, HoverRegionProps, ImageProps, LayoutStyle,
     Length, MainAlign, MarginEdge, ScrollAxis, SemanticsDecoration, SpacingLength, StyledTextProps,
     TextProps, VisualTransformProps,
 };
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 use fret_ui_kit::declarative::icon as decl_icon;
 use fret_ui_kit::declarative::style as decl_style;
 use fret_ui_kit::typography;
@@ -227,7 +227,7 @@ impl Queue {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
 
         let bg = resolve_background(&theme);
@@ -350,11 +350,11 @@ impl QueueSection {
         self
     }
 
-    pub fn into_element<H: UiHost>(
+    pub fn into_element(
         self,
-        cx: &mut ElementContext<'_, H>,
-        trigger: impl FnOnce(&mut ElementContext<'_, H>, QueueSectionState) -> AnyElement,
-        content: impl FnOnce(&mut ElementContext<'_, H>) -> AnyElement,
+        cx: &mut ElementContext<'_>,
+        trigger: impl FnOnce(&mut ElementContext<'_>, QueueSectionState) -> AnyElement,
+        content: impl FnOnce(&mut ElementContext<'_>) -> AnyElement,
     ) -> AnyElement {
         let mut collapsible = if let Some(open) = self.open {
             Collapsible::new(open)
@@ -377,10 +377,10 @@ impl QueueSection {
 
     /// Docs-style content-only lane for layouts that mount a section shell without a visible
     /// trigger (for example the AI Elements Queue + PromptInput example).
-    pub fn into_content_only_element<H: UiHost>(
+    pub fn into_content_only_element(
         self,
-        cx: &mut ElementContext<'_, H>,
-        content: impl FnOnce(&mut ElementContext<'_, H>) -> AnyElement,
+        cx: &mut ElementContext<'_>,
+        content: impl FnOnce(&mut ElementContext<'_>) -> AnyElement,
     ) -> AnyElement {
         self.into_element(
             cx,
@@ -437,11 +437,7 @@ impl QueueSectionTrigger {
         self
     }
 
-    pub fn into_element<H: UiHost>(
-        self,
-        cx: &mut ElementContext<'_, H>,
-        is_open: bool,
-    ) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>, is_open: bool) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
         let muted = resolve_muted(&theme);
         let bg = alpha(muted, 0.4);
@@ -537,11 +533,7 @@ impl QueueSectionLabel {
         self
     }
 
-    pub fn into_element<H: UiHost>(
-        self,
-        cx: &mut ElementContext<'_, H>,
-        is_open: bool,
-    ) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>, is_open: bool) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
         let fg = resolve_muted_fg(&theme);
         let icon_size = Px(16.0);
@@ -654,7 +646,7 @@ impl QueueSectionContent {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         CollapsibleContent::new(self.children)
             .refine_style(self.chrome)
             .refine_layout(self.layout)
@@ -706,7 +698,7 @@ impl QueueList {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
         let max_h = self.max_height;
 
@@ -749,7 +741,7 @@ pub struct QueueItemState {
     pub hovered: bool,
 }
 
-fn inherited_queue_item_state<H: UiHost>(cx: &ElementContext<'_, H>) -> Option<QueueItemState> {
+fn inherited_queue_item_state(cx: &ElementContext<'_>) -> Option<QueueItemState> {
     cx.provided::<QueueItemState>().copied()
 }
 
@@ -793,10 +785,10 @@ impl QueueItem {
         self
     }
 
-    pub fn into_element<H: UiHost>(
+    pub fn into_element(
         self,
-        cx: &mut ElementContext<'_, H>,
-        content: impl FnOnce(&mut ElementContext<'_, H>, QueueItemState) -> Vec<AnyElement>,
+        cx: &mut ElementContext<'_>,
+        content: impl FnOnce(&mut ElementContext<'_>, QueueItemState) -> Vec<AnyElement>,
     ) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
         let muted = resolve_muted(&theme);
@@ -885,7 +877,7 @@ impl QueueItemIndicator {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
         let muted_fg = resolve_muted_fg(&theme);
 
@@ -984,7 +976,7 @@ impl QueueItemContent {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
         let muted_fg = resolve_muted_fg(&theme);
         let has_custom_children = !self.children.is_empty();
@@ -1114,7 +1106,7 @@ impl QueueItemDescription {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
         let muted_fg = resolve_muted_fg(&theme);
         let has_custom_children = !self.children.is_empty();
@@ -1214,7 +1206,7 @@ impl QueueItemActions {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         ui::h_row(move |_cx| self.children)
             .layout(self.layout)
             .gap(Space::N1)
@@ -1223,7 +1215,7 @@ impl QueueItemActions {
     }
 }
 
-pub type OnQueueItemActionActivate = Arc<dyn Fn(&mut dyn UiActionHost, ActionCx) + 'static>;
+pub type OnQueueItemActionActivate = Arc<dyn for<'a> Fn(&mut ActionCx<'a>) + 'static>;
 
 /// AI Elements-aligned action button (`QueueItemAction`).
 pub struct QueueItemAction {
@@ -1323,7 +1315,7 @@ impl QueueItemAction {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
         let muted_fg = resolve_muted_fg(&theme);
         let hover_fg = theme.color_token("foreground");
@@ -1358,10 +1350,10 @@ impl QueueItemAction {
         }
 
         if let Some(on_activate) = self.on_activate {
-            btn = btn.on_activate(Arc::new(move |host, action_cx, _reason| {
-                on_activate(host, action_cx);
-                host.notify(action_cx);
-                host.request_redraw(action_cx.window);
+            btn = btn.on_activate(Arc::new(move |host, _reason| {
+                on_activate(host);
+                host.notify();
+                host.request_redraw();
             }));
         }
 
@@ -1402,7 +1394,7 @@ impl QueueItemAttachment {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
 
         let mut props = FlexProps::default();
@@ -1454,7 +1446,7 @@ impl QueueItemImage {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
         let border = resolve_border(&theme);
         let radius = MetricRef::radius(Radius::Sm).resolve(&theme);
@@ -1548,7 +1540,7 @@ impl QueueItemFile {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
         let border = resolve_border(&theme);
         let muted = resolve_muted(&theme);
@@ -1631,8 +1623,8 @@ impl QueueItemFile {
 mod tests {
     use super::*;
 
-    use fret_app::App;
     use fret_core::{AppWindowId, Point, Px, Rect, Size};
+    use fret_runtime::Application;
     use fret_ui::element::ElementKind;
     use fret_ui::{Theme, ThemeConfig};
 
@@ -1646,7 +1638,7 @@ mod tests {
     #[test]
     fn queue_item_description_scopes_inherited_typography_for_plain_and_completed_states() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         Theme::with_global_mut(&mut app, |theme| {
             theme.apply_config(&ThemeConfig {
                 name: "Queue Test".to_string(),
@@ -1703,7 +1695,7 @@ mod tests {
     #[test]
     fn queue_item_action_auto_visibility_follows_inherited_queue_item_hovered_state() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let visible =
             fret_ui::elements::with_element_cx(&mut app, window, bounds(), "test", |cx| {

@@ -67,7 +67,7 @@ struct SheetOverlayChromeCase {
     trigger: Option<String>,
 }
 
-fn build_sheet_demo(cx: &mut ElementContext<'_, App>, open: &Model<bool>) -> AnyElement {
+fn build_sheet_demo(cx: &mut ElementContext<'_>, open: &Model<bool>) -> AnyElement {
     use shadcn::{Button, ButtonVariant, Sheet, SheetContent};
 
     Sheet::new(open.clone()).into_element(
@@ -82,7 +82,7 @@ fn build_sheet_demo(cx: &mut ElementContext<'_, App>, open: &Model<bool>) -> Any
 }
 
 fn build_sheet_side(
-    cx: &mut ElementContext<'_, App>,
+    cx: &mut ElementContext<'_>,
     open: &Model<bool>,
     side: shadcn::SheetSide,
     label: &str,

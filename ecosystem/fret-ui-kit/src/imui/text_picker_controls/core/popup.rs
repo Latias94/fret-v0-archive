@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use fret_runtime::Model;
-use fret_ui::{GlobalElementId, UiHost};
+use fret_ui::GlobalElementId;
 
 use super::super::super::{InputTextPickerOptions, UiWriterImUiFacadeExt};
 use super::super::popup::{
@@ -20,7 +20,7 @@ pub(super) struct TextPickerCorePopupInput<'a> {
     pub(super) item_test_id_base: Option<Arc<str>>,
 }
 
-pub(super) fn render_text_picker_core_popup<H: UiHost, W: UiWriterImUiFacadeExt<H> + ?Sized>(
+pub(super) fn render_text_picker_core_popup<H, W: UiWriterImUiFacadeExt<H> + ?Sized>(
     ui: &mut W,
     input: TextPickerCorePopupInput<'_>,
 ) -> InputTextPickerPopupResult {

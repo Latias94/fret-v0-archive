@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn set_root_replacement_clears_detached_base_layer_interaction_state() {
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(AppWindowId::default());
 
     let old_root = ui.create_node(TestStack);
@@ -39,7 +39,7 @@ fn set_root_replacement_clears_detached_base_layer_interaction_state() {
 
 #[test]
 fn set_root_replacement_preserves_overlay_interaction_state() {
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(AppWindowId::default());
 
     let old_root = ui.create_node(TestStack);

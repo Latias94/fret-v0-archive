@@ -2,6 +2,15 @@ use std::collections::HashSet;
 
 use crate::{AppWindowId, NodeId, Rect};
 
+mod action_ingress;
+
+pub use action_ingress::{
+    PublishedSemanticsSnapshot, SemanticsAction, SemanticsActionOutcome,
+    SemanticsActionRejectReason, SemanticsActionRequest, SemanticsActionValue,
+    SemanticsNumericValue, SemanticsRevision, SemanticsRevisionError, SemanticsScrollDelta,
+    SemanticsTextSelection, SemanticsTreeId, SemanticsTreeIdError,
+};
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum SemanticsRole {
@@ -75,6 +84,8 @@ pub struct SemanticsActions {
     pub increment: bool,
     pub scroll_by: bool,
     pub set_text_selection: bool,
+    /// Replace only the currently selected text without replacing the complete value.
+    pub replace_selected_text: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

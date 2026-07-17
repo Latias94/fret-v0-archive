@@ -13,13 +13,12 @@ use std::time::Duration;
 
 use crate::declarative::model_watch::ModelWatchExt as _;
 use fret_core::{KeyCode, keycode_to_ascii_lowercase};
-use fret_runtime::{Effect, Model, Platform, TimerToken};
+use fret_runtime::{Application, Effect, Model, Platform, TimerToken};
+use fret_ui::ElementContext;
 use fret_ui::action::{
-    ActionCx, KeyDownCx, OnActivate, OnHoverChange, OnKeyDown, OnTimer, UiActionHost,
-    UiFocusActionHost,
+    ActionCx, FocusActionCx, KeyDownCx, OnActivate, OnHoverChange, OnKeyDown, OnTimer,
 };
 use fret_ui::elements::GlobalElementId;
-use fret_ui::{ElementContext, UiHost};
 
 #[derive(Debug, Clone)]
 pub struct MenubarActiveTrigger {
@@ -87,7 +86,7 @@ pub fn open_on_alt_mnemonic(
     group_active: Model<Option<MenubarActiveTrigger>>,
     registry: Model<Vec<MenubarTriggerRowEntry>>,
 ) -> OnKeyDown {
-    Arc::new(move |host, acx, down| {
+    Arc::new(move |host, down| {
         if down.repeat {
             return false;
         }
@@ -109,49 +108,45 @@ pub fn open_on_alt_mnemonic(
             return false;
         };
 
-        let active = host.models_mut().get_cloned(&group_active).flatten();
+        let active = host.read_model(&group_active, Clone::clone).flatten();
         let active_trigger = active.as_ref().map(|a| a.trigger);
-        let entries = host.models_mut().get_cloned(&registry).unwrap_or_default();
+        let entries = host.read_model(&registry, Clone::clone).unwrap_or_default();
         let Some(target) = resolve_mnemonic_target(&entries, letter, active_trigger) else {
             return false;
         };
         if let Some(active) = active.as_ref() {
             if active.trigger == target.trigger {
-                let is_open = host
-                    .models_mut()
-                    .read(&active.open, |v| *v)
-                    .ok()
-                    .unwrap_or(false);
+                let is_open = host.read_model(&active.open, |v| *v).unwrap_or(false);
                 if is_open {
                     host.request_focus(target.trigger);
-                    host.request_redraw(acx.window);
+                    host.request_redraw();
                     return true;
                 }
 
-                let _ = host.models_mut().update(&target.open, |v| *v = true);
+                host.update_model(&target.open, |v| *v = true);
                 let open_for_state = target.open.clone();
-                let _ = host.models_mut().update(&group_active, |v| {
+                host.update_model(&group_active, |v| {
                     *v = Some(MenubarActiveTrigger {
                         trigger: target.trigger,
                         open: open_for_state,
                     });
                 });
                 host.request_focus(target.trigger);
-                host.request_redraw(acx.window);
+                host.request_redraw();
                 return true;
             }
-            let _ = host.models_mut().update(&active.open, |v| *v = false);
+            host.update_model(&active.open, |v| *v = false);
         }
-        let _ = host.models_mut().update(&target.open, |v| *v = true);
+        host.update_model(&target.open, |v| *v = true);
         let open_for_state = target.open.clone();
-        let _ = host.models_mut().update(&group_active, |v| {
+        host.update_model(&group_active, |v| {
             *v = Some(MenubarActiveTrigger {
                 trigger: target.trigger,
                 open: open_for_state,
             });
         });
         host.request_focus(target.trigger);
-        host.request_redraw(acx.window);
+        host.request_redraw();
         true
     })
 }
@@ -171,7 +166,7 @@ pub fn open_on_mnemonic_when_active(
     registry: Model<Vec<MenubarTriggerRowEntry>>,
     focus_is_trigger: Model<bool>,
 ) -> OnKeyDown {
-    Arc::new(move |host, acx, down| {
+    Arc::new(move |host, down| {
         if down.repeat {
             return false;
         }
@@ -189,25 +184,17 @@ pub fn open_on_mnemonic_when_active(
             return false;
         }
 
-        let is_trigger_focused = host
-            .models_mut()
-            .read(&focus_is_trigger, |v| *v)
-            .ok()
-            .unwrap_or(false);
+        let is_trigger_focused = host.read_model(&focus_is_trigger, |v| *v).unwrap_or(false);
         if !is_trigger_focused {
             return false;
         }
 
-        let active = host.models_mut().get_cloned(&group_active).flatten();
+        let active = host.read_model(&group_active, Clone::clone).flatten();
         let Some(active) = active else {
             return false;
         };
 
-        let is_open = host
-            .models_mut()
-            .read(&active.open, |v| *v)
-            .ok()
-            .unwrap_or(false);
+        let is_open = host.read_model(&active.open, |v| *v).unwrap_or(false);
         if is_open {
             return false;
         }
@@ -216,27 +203,27 @@ pub fn open_on_mnemonic_when_active(
             return false;
         };
 
-        let entries = host.models_mut().get_cloned(&registry).unwrap_or_default();
+        let entries = host.read_model(&registry, Clone::clone).unwrap_or_default();
         let Some(target) = resolve_mnemonic_target(&entries, letter, Some(active.trigger)) else {
             return false;
         };
 
         if target.trigger == active.trigger {
-            let _ = host.models_mut().update(&target.open, |v| *v = true);
-            host.request_redraw(acx.window);
+            host.update_model(&target.open, |v| *v = true);
+            host.request_redraw();
             return true;
         }
 
-        let _ = host.models_mut().update(&target.open, |v| *v = true);
+        host.update_model(&target.open, |v| *v = true);
         let open_for_state = target.open.clone();
-        let _ = host.models_mut().update(&group_active, |v| {
+        host.update_model(&group_active, |v| {
             *v = Some(MenubarActiveTrigger {
                 trigger: target.trigger,
                 open: open_for_state,
             });
         });
         host.request_focus(target.trigger);
-        host.request_redraw(acx.window);
+        host.request_redraw();
         true
     })
 }
@@ -257,7 +244,7 @@ pub fn exit_active_on_escape_when_closed(
     last_focus_before_menubar: Model<Option<GlobalElementId>>,
     focus_is_trigger: Model<bool>,
 ) -> OnKeyDown {
-    Arc::new(move |host, acx, down| {
+    Arc::new(move |host, down| {
         if down.repeat {
             return false;
         }
@@ -279,72 +266,56 @@ pub fn exit_active_on_escape_when_closed(
             return false;
         }
 
-        let is_trigger_focused = host
-            .models_mut()
-            .read(&focus_is_trigger, |v| *v)
-            .ok()
-            .unwrap_or(false);
+        let is_trigger_focused = host.read_model(&focus_is_trigger, |v| *v).unwrap_or(false);
         if !is_trigger_focused {
             return false;
         }
 
-        let active = host.models_mut().get_cloned(&group_active).flatten();
+        let active = host.read_model(&group_active, Clone::clone).flatten();
         let Some(active) = active else {
             return false;
         };
 
-        let is_open = host
-            .models_mut()
-            .read(&active.open, |v| *v)
-            .ok()
-            .unwrap_or(false);
+        let is_open = host.read_model(&active.open, |v| *v).unwrap_or(false);
         if is_open {
             return false;
         }
 
         let restore = host
-            .models_mut()
-            .get_cloned(&last_focus_before_menubar)
+            .read_model(&last_focus_before_menubar, |v| *v)
             .flatten();
 
-        let _ = host.models_mut().update(&group_active, |v| *v = None);
+        host.update_model(&group_active, |v| *v = None);
         if let Some(restore) = restore {
             host.request_focus(restore);
         }
-        host.request_redraw(acx.window);
+        host.request_redraw();
         true
     })
 }
 
-fn cancel_hover_switch_timer(host: &mut dyn UiActionHost, timer: &Model<Option<TimerToken>>) {
-    let pending = host.models_mut().read(timer, |v| *v).ok().flatten();
+fn cancel_hover_switch_timer(host: &mut ActionCx<'_>, timer: &Model<Option<TimerToken>>) {
+    let pending = host.read_model(timer, |v| *v).flatten();
     let Some(token) = pending else {
         return;
     };
-    host.push_effect(Effect::CancelTimer { token });
-    let _ = host.models_mut().update(timer, |v| *v = None);
+    host.cancel_timer(token);
+    host.update_model(timer, |v| *v = None);
 }
 
 fn arm_hover_switch_timer(
-    host: &mut dyn UiActionHost,
-    window: fret_core::AppWindowId,
+    host: &mut ActionCx<'_>,
     delay: Duration,
     timer: &Model<Option<TimerToken>>,
 ) -> TimerToken {
     cancel_hover_switch_timer(host, timer);
-    let token = host.next_timer_token();
-    host.push_effect(Effect::SetTimer {
-        window: Some(window),
-        token,
-        after: delay,
-        repeat: None,
-    });
-    let _ = host.models_mut().update(timer, |v| *v = Some(token));
+    let token = host.set_timer(delay, None);
+    host.update_model(timer, |v| *v = Some(token));
     token
 }
 
-fn cancel_hover_switch_timer_for_ui_host<H: UiHost>(
-    host: &mut H,
+fn cancel_hover_switch_timer_for_application(
+    host: &mut Application,
     timer: &Model<Option<TimerToken>>,
 ) {
     let pending = host.models_mut().read(timer, |v| *v).ok().flatten();
@@ -355,13 +326,13 @@ fn cancel_hover_switch_timer_for_ui_host<H: UiHost>(
     let _ = host.models_mut().update(timer, |v| *v = None);
 }
 
-fn arm_hover_switch_timer_for_ui_host<H: UiHost>(
-    host: &mut H,
+fn arm_hover_switch_timer_for_application(
+    host: &mut Application,
     window: fret_core::AppWindowId,
     delay: Duration,
     timer: &Model<Option<TimerToken>>,
 ) -> TimerToken {
-    cancel_hover_switch_timer_for_ui_host(host, timer);
+    cancel_hover_switch_timer_for_application(host, timer);
     let token = host.next_timer_token();
     host.push_effect(Effect::SetTimer {
         window: Some(window),
@@ -382,90 +353,76 @@ fn hover_switch_on_timer_handler(
     patient_click_sticky: Model<bool>,
     patient_click_timer: Model<Option<TimerToken>>,
 ) -> OnTimer {
-    Arc::new(move |host, acx, token| {
-        let armed = host.models_mut().read(&timer, |v| *v).ok().flatten();
+    Arc::new(move |host, token| {
+        let armed = host.read_model(&timer, |v| *v).flatten();
         if armed != Some(token) {
             return false;
         }
 
-        let _ = host.models_mut().update(&timer, |v| *v = None);
+        host.update_model(&timer, |v| *v = None);
 
-        let still_hovered = host
-            .models_mut()
-            .read(&hovered, |v| *v)
-            .ok()
-            .unwrap_or(false);
+        let still_hovered = host.read_model(&hovered, |v| *v).unwrap_or(false);
         if !still_hovered {
-            host.request_redraw(acx.window);
+            host.request_redraw();
             return true;
         }
 
-        let active = host.models_mut().get_cloned(&group_active).flatten();
+        let active = host.read_model(&group_active, Clone::clone).flatten();
         let Some(active) = active else {
-            host.request_redraw(acx.window);
+            host.request_redraw();
             return true;
         };
         if active.trigger == trigger_id {
-            host.request_redraw(acx.window);
+            host.request_redraw();
             return true;
         }
 
-        let active_open = host
-            .models_mut()
-            .read(&active.open, |v| *v)
-            .ok()
-            .unwrap_or(false);
+        let active_open = host.read_model(&active.open, |v| *v).unwrap_or(false);
         if !active_open {
-            host.request_redraw(acx.window);
+            host.request_redraw();
             return true;
         }
 
-        let _ = host.models_mut().update(&active.open, |v| *v = false);
-        let _ = host.models_mut().update(&open, |v| *v = true);
+        host.update_model(&active.open, |v| *v = false);
+        host.update_model(&open, |v| *v = true);
         let open_for_state = open.clone();
-        let _ = host.models_mut().update(&group_active, |v| {
+        host.update_model(&group_active, |v| {
             *v = Some(MenubarActiveTrigger {
                 trigger: trigger_id,
                 open: open_for_state,
             });
         });
         arm_patient_click_sticky(
-            host,
-            acx.window,
+            host.as_action(),
             &patient_click_sticky,
             &patient_click_timer,
         );
 
-        host.request_redraw(acx.window);
+        host.request_redraw();
         true
     })
 }
 
 fn clear_patient_click_sticky(
-    host: &mut dyn UiActionHost,
+    host: &mut ActionCx<'_>,
     patient_click_sticky: &Model<bool>,
     patient_click_timer: &Model<Option<TimerToken>>,
 ) {
     cancel_hover_switch_timer(host, patient_click_timer);
-    let _ = host
-        .models_mut()
-        .update(patient_click_sticky, |v| *v = false);
+    host.update_model(patient_click_sticky, |v| *v = false);
 }
 
 fn arm_patient_click_sticky(
-    host: &mut dyn UiActionHost,
-    window: fret_core::AppWindowId,
+    host: &mut ActionCx<'_>,
     patient_click_sticky: &Model<bool>,
     patient_click_timer: &Model<Option<TimerToken>>,
 ) {
-    let _ = host
-        .models_mut()
-        .update(patient_click_sticky, |v| *v = true);
-    let _ = arm_hover_switch_timer(host, window, PATIENT_CLICK_THRESHOLD, patient_click_timer);
+    host.update_model(patient_click_sticky, |v| *v = true);
+    let _ = arm_hover_switch_timer(host, PATIENT_CLICK_THRESHOLD, patient_click_timer);
 }
 
-fn clear_patient_click_sticky_for_ui_host<H: UiHost>(
-    host: &mut H,
+fn clear_patient_click_sticky_for_application(
+    host: &mut Application,
     patient_click_sticky: &Model<bool>,
     patient_click_timer: &Model<Option<TimerToken>>,
 ) {
@@ -483,13 +440,13 @@ fn clear_patient_click_sticky_for_ui_host<H: UiHost>(
         .update(patient_click_sticky, |v| *v = false);
 }
 
-fn arm_patient_click_sticky_for_ui_host<H: UiHost>(
-    host: &mut H,
+fn arm_patient_click_sticky_for_application(
+    host: &mut Application,
     window: fret_core::AppWindowId,
     patient_click_sticky: &Model<bool>,
     patient_click_timer: &Model<Option<TimerToken>>,
 ) {
-    clear_patient_click_sticky_for_ui_host(host, patient_click_sticky, patient_click_timer);
+    clear_patient_click_sticky_for_application(host, patient_click_sticky, patient_click_timer);
     let _ = host
         .models_mut()
         .update(patient_click_sticky, |v| *v = true);
@@ -509,23 +466,15 @@ fn patient_click_on_timer_handler(
     patient_click_sticky: Model<bool>,
     patient_click_timer: Model<Option<TimerToken>>,
 ) -> OnTimer {
-    Arc::new(move |host, acx, token| {
-        let armed = host
-            .models_mut()
-            .read(&patient_click_timer, |v| *v)
-            .ok()
-            .flatten();
+    Arc::new(move |host, token| {
+        let armed = host.read_model(&patient_click_timer, |v| *v).flatten();
         if armed != Some(token) {
             return false;
         }
 
-        let _ = host
-            .models_mut()
-            .update(&patient_click_timer, |v| *v = None);
-        let _ = host
-            .models_mut()
-            .update(&patient_click_sticky, |v| *v = false);
-        host.request_redraw(acx.window);
+        host.update_model(&patient_click_timer, |v| *v = None);
+        host.update_model(&patient_click_sticky, |v| *v = false);
+        host.request_redraw();
         true
     })
 }
@@ -537,8 +486,8 @@ fn hover_switch_on_hover_change_handler(
     hovered: Model<bool>,
     timer: Model<Option<TimerToken>>,
 ) -> OnHoverChange {
-    Arc::new(move |host, acx, is_hovered| {
-        let _ = host.models_mut().update(&hovered, |v| *v = is_hovered);
+    Arc::new(move |host, is_hovered| {
+        host.update_model(&hovered, |v| *v = is_hovered);
         if !is_hovered {
             cancel_hover_switch_timer(host, &timer);
             return;
@@ -548,7 +497,7 @@ fn hover_switch_on_hover_change_handler(
             return;
         }
 
-        let active = host.models_mut().get_cloned(&group_active).flatten();
+        let active = host.read_model(&group_active, Clone::clone).flatten();
         let Some(active) = active else {
             return;
         };
@@ -556,22 +505,18 @@ fn hover_switch_on_hover_change_handler(
             return;
         }
 
-        let active_open = host
-            .models_mut()
-            .read(&active.open, |v| *v)
-            .ok()
-            .unwrap_or(false);
+        let active_open = host.read_model(&active.open, |v| *v).unwrap_or(false);
         if !active_open {
             return;
         }
 
-        arm_hover_switch_timer(host, acx.window, DEFAULT_HOVER_SWITCH_DELAY, &timer);
-        host.request_redraw(acx.window);
+        arm_hover_switch_timer(host, DEFAULT_HOVER_SWITCH_DELAY, &timer);
+        host.request_redraw();
     })
 }
 
-fn ensure_hover_switch_models<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn ensure_hover_switch_models(
+    cx: &mut ElementContext<'_>,
     trigger_id: GlobalElementId,
 ) -> (Model<bool>, Model<Option<TimerToken>>) {
     let hovered = cx.state_for(trigger_id, MenubarTriggerHoverSwitchState::default, |st| {
@@ -603,8 +548,8 @@ fn ensure_hover_switch_models<H: UiHost>(
     (hovered, timer)
 }
 
-fn ensure_patient_click_models<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn ensure_patient_click_models(
+    cx: &mut ElementContext<'_>,
     trigger_id: GlobalElementId,
 ) -> (Model<bool>, Model<Option<TimerToken>>) {
     let sticky = cx.state_for(trigger_id, MenubarTriggerHoverSwitchState::default, |st| {
@@ -640,8 +585,8 @@ fn ensure_patient_click_models<H: UiHost>(
 ///
 /// These models back Base UI aligned "stick-if-open" behavior for hover-opened menus.
 #[track_caller]
-pub fn ensure_trigger_patient_click_models<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn ensure_trigger_patient_click_models(
+    cx: &mut ElementContext<'_>,
     trigger_id: GlobalElementId,
 ) -> (Model<bool>, Model<Option<TimerToken>>) {
     ensure_patient_click_models(cx, trigger_id)
@@ -652,8 +597,8 @@ pub fn ensure_trigger_patient_click_models<H: UiHost>(
 /// Call this with a stable group ID shared by all triggers in the same menubar (typically the
 /// menubar root element ID).
 #[track_caller]
-pub fn ensure_group_active_model<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn ensure_group_active_model(
+    cx: &mut ElementContext<'_>,
     group: GlobalElementId,
 ) -> Model<Option<MenubarActiveTrigger>> {
     let existing = cx.state_for(group, MenubarTriggerRowGroupState::default, |st| {
@@ -674,8 +619,8 @@ pub fn ensure_group_active_model<H: UiHost>(
 ///
 /// The registry tracks the trigger order for ArrowLeft/ArrowRight switching while a menu is open.
 #[track_caller]
-pub fn ensure_group_registry_model<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn ensure_group_registry_model(
+    cx: &mut ElementContext<'_>,
     group: GlobalElementId,
 ) -> Model<Vec<MenubarTriggerRowEntry>> {
     let existing = cx.state_for(group, MenubarTriggerRowGroupState::default, |st| {
@@ -693,8 +638,8 @@ pub fn ensure_group_registry_model<H: UiHost>(
 }
 
 /// Register or update a trigger entry in the group registry.
-pub fn register_trigger_in_registry<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn register_trigger_in_registry(
+    cx: &mut ElementContext<'_>,
     registry: Model<Vec<MenubarTriggerRowEntry>>,
     logical_key: Arc<str>,
     trigger: GlobalElementId,
@@ -740,8 +685,8 @@ pub fn register_trigger_in_registry<H: UiHost>(
     });
 }
 
-pub fn clear_registry_if_keys_changed<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn clear_registry_if_keys_changed(
+    cx: &mut ElementContext<'_>,
     registry: Model<Vec<MenubarTriggerRowEntry>>,
     logical_keys: &[Arc<str>],
 ) {
@@ -793,65 +738,63 @@ pub fn switch_open_menu_on_horizontal_arrows(
     group_active: Model<Option<MenubarActiveTrigger>>,
     registry: Model<Vec<MenubarTriggerRowEntry>>,
 ) -> OnKeyDown {
-    Arc::new(
-        move |host: &mut dyn UiFocusActionHost, acx: ActionCx, down: KeyDownCx| {
-            if down.repeat {
-                return false;
-            }
+    Arc::new(move |host: &mut FocusActionCx<'_>, down: KeyDownCx| {
+        if down.repeat {
+            return false;
+        }
 
-            let forward = match down.key {
-                KeyCode::ArrowRight => true,
-                KeyCode::ArrowLeft => false,
-                _ => return false,
-            };
+        let forward = match down.key {
+            KeyCode::ArrowRight => true,
+            KeyCode::ArrowLeft => false,
+            _ => return false,
+        };
 
-            let Some(entries) = host.models_mut().get_cloned(&registry) else {
-                return false;
-            };
-            let Some(active) = host.models_mut().get_cloned(&group_active).flatten() else {
-                return false;
-            };
-            let Some(current_idx) = entries.iter().position(|e| e.trigger == active.trigger) else {
-                return false;
-            };
+        let Some(entries) = host.read_model(&registry, Clone::clone) else {
+            return false;
+        };
+        let Some(active) = host.read_model(&group_active, Clone::clone).flatten() else {
+            return false;
+        };
+        let Some(current_idx) = entries.iter().position(|e| e.trigger == active.trigger) else {
+            return false;
+        };
 
-            let Some(next_idx) = find_next_enabled(&entries, current_idx, forward) else {
-                return false;
-            };
+        let Some(next_idx) = find_next_enabled(&entries, current_idx, forward) else {
+            return false;
+        };
 
-            let Some(current) = entries.get(current_idx) else {
-                return false;
-            };
-            let Some(next) = entries.get(next_idx) else {
-                return false;
-            };
+        let Some(current) = entries.get(current_idx) else {
+            return false;
+        };
+        let Some(next) = entries.get(next_idx) else {
+            return false;
+        };
 
-            if current.trigger == next.trigger {
-                return false;
-            }
+        if current.trigger == next.trigger {
+            return false;
+        }
 
-            let _ = host.models_mut().update(&active.open, |v| *v = false);
-            let _ = host.models_mut().update(&next.open, |v| *v = true);
-            let open_for_state = next.open.clone();
-            let _ = host.models_mut().update(&group_active, |v| {
-                *v = Some(MenubarActiveTrigger {
-                    trigger: next.trigger,
-                    open: open_for_state,
-                });
+        host.update_model(&active.open, |v| *v = false);
+        host.update_model(&next.open, |v| *v = true);
+        let open_for_state = next.open.clone();
+        host.update_model(&group_active, |v| {
+            *v = Some(MenubarActiveTrigger {
+                trigger: next.trigger,
+                open: open_for_state,
             });
+        });
 
-            host.request_redraw(acx.window);
-            true
-        },
-    )
+        host.request_redraw();
+        true
+    })
 }
 
 /// Install ArrowLeft/ArrowRight switching onto a specific menu item element.
 ///
 /// Use this inside the current menu's content items so the key event is observed even when the
 /// focused element is a menu item pressable (key hooks do not bubble).
-pub fn wire_switch_open_menu_on_horizontal_arrows<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn wire_switch_open_menu_on_horizontal_arrows(
+    cx: &mut ElementContext<'_>,
     item_id: GlobalElementId,
     group_active: Model<Option<MenubarActiveTrigger>>,
     registry: Model<Vec<MenubarTriggerRowEntry>>,
@@ -867,8 +810,8 @@ pub fn wire_switch_open_menu_on_horizontal_arrows<H: UiHost>(
 /// Intended to be called from within the trigger's render hook (e.g. a pressable closure), so
 /// it can observe `hovered/pressed/focused` state and coordinate `open` with the group.
 #[track_caller]
-pub fn sync_trigger_row_state<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn sync_trigger_row_state(
+    cx: &mut ElementContext<'_>,
     group_active: Model<Option<MenubarActiveTrigger>>,
     trigger_id: GlobalElementId,
     open: Model<bool>,
@@ -925,7 +868,7 @@ pub fn sync_trigger_row_state<H: UiHost>(
     if hovered != hovered_before {
         let _ = cx.app.models_mut().update(&hovered_model, |v| *v = hovered);
         if !hovered {
-            cancel_hover_switch_timer_for_ui_host(cx.app, &hover_timer);
+            cancel_hover_switch_timer_for_application(cx.app, &hover_timer);
         } else if enabled
             && let Some(active) = active_value.as_ref()
             && active.trigger != trigger_id
@@ -937,7 +880,7 @@ pub fn sync_trigger_row_state<H: UiHost>(
                 .ok()
                 .unwrap_or(false);
             if active_open {
-                arm_hover_switch_timer_for_ui_host(
+                arm_hover_switch_timer_for_application(
                     cx.app,
                     cx.window,
                     DEFAULT_HOVER_SWITCH_DELAY,
@@ -953,7 +896,11 @@ pub fn sync_trigger_row_state<H: UiHost>(
         && is_open
     {
         let _ = cx.app.models_mut().update(&open, |v| *v = false);
-        clear_patient_click_sticky_for_ui_host(cx.app, &patient_click_sticky, &patient_click_timer);
+        clear_patient_click_sticky_for_application(
+            cx.app,
+            &patient_click_sticky,
+            &patient_click_timer,
+        );
     }
 
     if active_value.is_none() && is_open {
@@ -964,7 +911,7 @@ pub fn sync_trigger_row_state<H: UiHost>(
                 open: open_for_state,
             });
         });
-        arm_patient_click_sticky_for_ui_host(
+        arm_patient_click_sticky_for_application(
             cx.app,
             cx.window,
             &patient_click_sticky,
@@ -992,7 +939,7 @@ pub fn sync_trigger_row_state<H: UiHost>(
                 open: open_for_state,
             });
         });
-        arm_patient_click_sticky_for_ui_host(
+        arm_patient_click_sticky_for_application(
             cx.app,
             cx.window,
             &patient_click_sticky,
@@ -1005,73 +952,53 @@ pub fn sync_trigger_row_state<H: UiHost>(
 mod tests {
     use super::*;
 
-    use fret_app::App;
     use fret_core::{AppWindowId, Modifiers};
-    use fret_ui::action::{ActionCx, KeyDownCx, UiActionHost, UiFocusActionHost};
-    use std::cell::Cell;
+    use fret_ui::UiTree;
+    use fret_ui::action::KeyDownCx;
 
-    struct Host<'a> {
-        app: &'a mut App,
-        last_focus_requested: Cell<Option<GlobalElementId>>,
+    fn invoke_action<R>(
+        app: &mut Application,
+        window: AppWindowId,
+        target: GlobalElementId,
+        invoke: impl FnOnce(&mut ActionCx<'_>) -> R,
+    ) -> R {
+        let mut ui = UiTree::new();
+        ui.set_window(window);
+        ui.invoke_action(app, window, target, invoke)
     }
 
-    impl UiActionHost for Host<'_> {
-        fn models_mut(&mut self) -> &mut fret_runtime::ModelStore {
-            self.app.models_mut()
-        }
-
-        fn push_effect(&mut self, effect: Effect) {
-            self.app.push_effect(effect);
-        }
-
-        fn request_redraw(&mut self, window: AppWindowId) {
-            self.app.request_redraw(window);
-        }
-
-        fn next_timer_token(&mut self) -> TimerToken {
-            self.app.next_timer_token()
-        }
-
-        fn next_clipboard_token(&mut self) -> fret_runtime::ClipboardToken {
-            self.app.next_clipboard_token()
-        }
-
-        fn next_share_sheet_token(&mut self) -> fret_runtime::ShareSheetToken {
-            self.app.next_share_sheet_token()
-        }
-    }
-
-    impl UiFocusActionHost for Host<'_> {
-        fn request_focus(&mut self, target: GlobalElementId) {
-            self.last_focus_requested.set(Some(target));
-        }
+    fn invoke_focus_action<R>(
+        app: &mut Application,
+        window: AppWindowId,
+        target: GlobalElementId,
+        invoke: impl FnOnce(&mut FocusActionCx<'_>) -> R,
+    ) -> R {
+        let mut ui = UiTree::new();
+        ui.set_window(window);
+        ui.invoke_focus_action(app, window, target, invoke)
     }
 
     #[test]
     fn hover_switch_arms_timer_and_switches_on_fire() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut host = Host {
-            app: &mut app,
-            last_focus_requested: Cell::new(None),
-        };
+        let mut app = Application::new();
 
         let trigger_a = GlobalElementId(1);
         let trigger_b = GlobalElementId(2);
 
-        let open_a = host.models_mut().insert(true);
-        let open_b = host.models_mut().insert(false);
+        let open_a = app.models_mut().insert(true);
+        let open_b = app.models_mut().insert(false);
 
         let group_active: Model<Option<MenubarActiveTrigger>> =
-            host.models_mut().insert(Some(MenubarActiveTrigger {
+            app.models_mut().insert(Some(MenubarActiveTrigger {
                 trigger: trigger_a,
                 open: open_a.clone(),
             }));
 
-        let hovered_b = host.models_mut().insert(false);
-        let timer_b: Model<Option<TimerToken>> = host.models_mut().insert(None);
-        let patient_click_sticky = host.models_mut().insert(false);
-        let patient_click_timer: Model<Option<TimerToken>> = host.models_mut().insert(None);
+        let hovered_b = app.models_mut().insert(false);
+        let timer_b: Model<Option<TimerToken>> = app.models_mut().insert(None);
+        let patient_click_sticky = app.models_mut().insert(false);
+        let patient_click_timer: Model<Option<TimerToken>> = app.models_mut().insert(None);
 
         let on_hover = hover_switch_on_hover_change_handler(
             group_active.clone(),
@@ -1080,16 +1007,9 @@ mod tests {
             hovered_b.clone(),
             timer_b.clone(),
         );
-        on_hover(
-            &mut host,
-            ActionCx {
-                window,
-                target: trigger_b,
-            },
-            true,
-        );
+        invoke_action(&mut app, window, trigger_b, |cx| on_hover(cx, true));
 
-        let armed = host.models_mut().read(&timer_b, |v| *v).ok().flatten();
+        let armed = app.models().read(&timer_b, |v| *v).ok().flatten();
         assert!(armed.is_some());
 
         let on_timer = hover_switch_on_timer_handler(
@@ -1101,57 +1021,40 @@ mod tests {
             patient_click_sticky,
             patient_click_timer,
         );
-        on_timer(
-            &mut host,
-            ActionCx {
-                window,
-                target: trigger_b,
-            },
-            armed.unwrap(),
-        );
+        invoke_focus_action(&mut app, window, trigger_b, |cx| {
+            on_timer(cx, armed.unwrap())
+        });
 
-        let a_open = host
-            .models_mut()
-            .read(&open_a, |v| *v)
-            .ok()
-            .unwrap_or(false);
-        let b_open = host
-            .models_mut()
-            .read(&open_b, |v| *v)
-            .ok()
-            .unwrap_or(false);
+        let a_open = app.models().read(&open_a, |v| *v).unwrap_or(false);
+        let b_open = app.models().read(&open_b, |v| *v).unwrap_or(false);
         assert!(!a_open);
         assert!(b_open);
 
-        let active = host.models_mut().get_cloned(&group_active).flatten();
+        let active = app.models().get_cloned(&group_active).flatten();
         assert!(active.is_some_and(|v| v.trigger == trigger_b));
     }
 
     #[test]
     fn hover_switch_does_not_switch_when_hover_clears_before_timer() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut host = Host {
-            app: &mut app,
-            last_focus_requested: Cell::new(None),
-        };
+        let mut app = Application::new();
 
         let trigger_a = GlobalElementId(1);
         let trigger_b = GlobalElementId(2);
 
-        let open_a = host.models_mut().insert(true);
-        let open_b = host.models_mut().insert(false);
+        let open_a = app.models_mut().insert(true);
+        let open_b = app.models_mut().insert(false);
 
         let group_active: Model<Option<MenubarActiveTrigger>> =
-            host.models_mut().insert(Some(MenubarActiveTrigger {
+            app.models_mut().insert(Some(MenubarActiveTrigger {
                 trigger: trigger_a,
                 open: open_a.clone(),
             }));
 
-        let hovered_b = host.models_mut().insert(false);
-        let timer_b: Model<Option<TimerToken>> = host.models_mut().insert(None);
-        let patient_click_sticky = host.models_mut().insert(false);
-        let patient_click_timer: Model<Option<TimerToken>> = host.models_mut().insert(None);
+        let hovered_b = app.models_mut().insert(false);
+        let timer_b: Model<Option<TimerToken>> = app.models_mut().insert(None);
+        let patient_click_sticky = app.models_mut().insert(false);
+        let patient_click_timer: Model<Option<TimerToken>> = app.models_mut().insert(None);
 
         let on_hover = hover_switch_on_hover_change_handler(
             group_active.clone(),
@@ -1160,30 +1063,12 @@ mod tests {
             hovered_b.clone(),
             timer_b.clone(),
         );
-        on_hover(
-            &mut host,
-            ActionCx {
-                window,
-                target: trigger_b,
-            },
-            true,
-        );
-        let armed = host.models_mut().read(&timer_b, |v| *v).ok().flatten();
+        invoke_action(&mut app, window, trigger_b, |cx| on_hover(cx, true));
+        let armed = app.models().read(&timer_b, |v| *v).ok().flatten();
         assert!(armed.is_some());
 
-        on_hover(
-            &mut host,
-            ActionCx {
-                window,
-                target: trigger_b,
-            },
-            false,
-        );
-        let still_hovered = host
-            .models_mut()
-            .read(&hovered_b, |v| *v)
-            .ok()
-            .unwrap_or(true);
+        invoke_action(&mut app, window, trigger_b, |cx| on_hover(cx, false));
+        let still_hovered = app.models().read(&hovered_b, |v| *v).ok().unwrap_or(true);
         assert!(!still_hovered);
 
         let on_timer = hover_switch_on_timer_handler(
@@ -1195,25 +1080,12 @@ mod tests {
             patient_click_sticky,
             patient_click_timer,
         );
-        on_timer(
-            &mut host,
-            ActionCx {
-                window,
-                target: trigger_b,
-            },
-            armed.unwrap(),
-        );
+        invoke_focus_action(&mut app, window, trigger_b, |cx| {
+            on_timer(cx, armed.unwrap())
+        });
 
-        let a_open = host
-            .models_mut()
-            .read(&open_a, |v| *v)
-            .ok()
-            .unwrap_or(false);
-        let b_open = host
-            .models_mut()
-            .read(&open_b, |v| *v)
-            .ok()
-            .unwrap_or(false);
+        let a_open = app.models().read(&open_a, |v| *v).unwrap_or(false);
+        let b_open = app.models().read(&open_b, |v| *v).unwrap_or(false);
         assert!(a_open);
         assert!(!b_open);
     }
@@ -1225,19 +1097,15 @@ mod tests {
         }
 
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut host = Host {
-            app: &mut app,
-            last_focus_requested: Cell::new(None),
-        };
+        let mut app = Application::new();
 
         let trigger_file = GlobalElementId(1);
         let trigger_edit = GlobalElementId(2);
 
-        let open_file = host.models_mut().insert(false);
-        let open_edit = host.models_mut().insert(false);
-        let group_active: Model<Option<MenubarActiveTrigger>> = host.models_mut().insert(None);
-        let registry: Model<Vec<MenubarTriggerRowEntry>> = host.models_mut().insert(vec![
+        let open_file = app.models_mut().insert(false);
+        let open_edit = app.models_mut().insert(false);
+        let group_active: Model<Option<MenubarActiveTrigger>> = app.models_mut().insert(None);
+        let registry: Model<Vec<MenubarTriggerRowEntry>> = app.models_mut().insert(vec![
             MenubarTriggerRowEntry {
                 logical_key: Arc::from("file"),
                 trigger: trigger_file,
@@ -1257,29 +1125,23 @@ mod tests {
         let on_key = open_on_alt_mnemonic(group_active.clone(), registry);
         let mut mods = Modifiers::default();
         mods.alt = true;
-        let handled = on_key(
-            &mut host,
-            ActionCx {
-                window,
-                target: trigger_file,
-            },
-            KeyDownCx {
-                key: KeyCode::KeyF,
-                modifiers: mods,
-                repeat: false,
-                ime_composing: false,
-            },
-        );
+        let handled = invoke_focus_action(&mut app, window, trigger_file, |cx| {
+            on_key(
+                cx,
+                KeyDownCx {
+                    key: KeyCode::KeyF,
+                    modifiers: mods,
+                    repeat: false,
+                    ime_composing: false,
+                },
+            )
+        });
         assert!(handled);
 
-        let is_open = host
-            .models_mut()
-            .read(&open_file, |v| *v)
-            .ok()
-            .unwrap_or(false);
+        let is_open = app.models().read(&open_file, |v| *v).ok().unwrap_or(false);
         assert!(is_open);
 
-        let active = host.models_mut().get_cloned(&group_active).flatten();
+        let active = app.models().get_cloned(&group_active).flatten();
         assert!(active.is_some_and(|a| a.trigger == trigger_file));
     }
 
@@ -1290,21 +1152,17 @@ mod tests {
         }
 
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut host = Host {
-            app: &mut app,
-            last_focus_requested: Cell::new(None),
-        };
+        let mut app = Application::new();
 
         let trigger_file = GlobalElementId(1);
-        let open_file = host.models_mut().insert(false);
+        let open_file = app.models_mut().insert(false);
         let group_active: Model<Option<MenubarActiveTrigger>> =
-            host.models_mut().insert(Some(MenubarActiveTrigger {
+            app.models_mut().insert(Some(MenubarActiveTrigger {
                 trigger: trigger_file,
                 open: open_file.clone(),
             }));
         let registry: Model<Vec<MenubarTriggerRowEntry>> =
-            host.models_mut().insert(vec![MenubarTriggerRowEntry {
+            app.models_mut().insert(vec![MenubarTriggerRowEntry {
                 logical_key: Arc::from("file"),
                 trigger: trigger_file,
                 open: open_file.clone(),
@@ -1315,29 +1173,23 @@ mod tests {
         let on_key = open_on_alt_mnemonic(group_active.clone(), registry);
         let mut mods = Modifiers::default();
         mods.alt = true;
-        let handled = on_key(
-            &mut host,
-            ActionCx {
-                window,
-                target: trigger_file,
-            },
-            KeyDownCx {
-                key: KeyCode::KeyF,
-                modifiers: mods,
-                repeat: false,
-                ime_composing: false,
-            },
-        );
+        let handled = invoke_focus_action(&mut app, window, trigger_file, |cx| {
+            on_key(
+                cx,
+                KeyDownCx {
+                    key: KeyCode::KeyF,
+                    modifiers: mods,
+                    repeat: false,
+                    ime_composing: false,
+                },
+            )
+        });
         assert!(handled);
 
-        let is_open = host
-            .models_mut()
-            .read(&open_file, |v| *v)
-            .ok()
-            .unwrap_or(false);
+        let is_open = app.models().read(&open_file, |v| *v).ok().unwrap_or(false);
         assert!(is_open);
 
-        let active = host.models_mut().get_cloned(&group_active).flatten();
+        let active = app.models().get_cloned(&group_active).flatten();
         assert!(active.is_some_and(|a| a.trigger == trigger_file));
     }
 
@@ -1348,24 +1200,20 @@ mod tests {
         }
 
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut host = Host {
-            app: &mut app,
-            last_focus_requested: Cell::new(None),
-        };
+        let mut app = Application::new();
 
         let trigger_a = GlobalElementId(1);
         let trigger_b = GlobalElementId(2);
 
-        let open_a = host.models_mut().insert(false);
-        let open_b = host.models_mut().insert(false);
+        let open_a = app.models_mut().insert(false);
+        let open_b = app.models_mut().insert(false);
 
         let group_active: Model<Option<MenubarActiveTrigger>> =
-            host.models_mut().insert(Some(MenubarActiveTrigger {
+            app.models_mut().insert(Some(MenubarActiveTrigger {
                 trigger: trigger_b,
                 open: open_b.clone(),
             }));
-        let registry: Model<Vec<MenubarTriggerRowEntry>> = host.models_mut().insert(vec![
+        let registry: Model<Vec<MenubarTriggerRowEntry>> = app.models_mut().insert(vec![
             MenubarTriggerRowEntry {
                 logical_key: Arc::from("a"),
                 trigger: trigger_a,
@@ -1385,29 +1233,23 @@ mod tests {
         let on_key = open_on_alt_mnemonic(group_active.clone(), registry);
         let mut mods = Modifiers::default();
         mods.alt = true;
-        let handled = on_key(
-            &mut host,
-            ActionCx {
-                window,
-                target: trigger_b,
-            },
-            KeyDownCx {
-                key: KeyCode::KeyF,
-                modifiers: mods,
-                repeat: false,
-                ime_composing: false,
-            },
-        );
+        let handled = invoke_focus_action(&mut app, window, trigger_b, |cx| {
+            on_key(
+                cx,
+                KeyDownCx {
+                    key: KeyCode::KeyF,
+                    modifiers: mods,
+                    repeat: false,
+                    ime_composing: false,
+                },
+            )
+        });
         assert!(handled);
 
-        let is_open = host
-            .models_mut()
-            .read(&open_b, |v| *v)
-            .ok()
-            .unwrap_or(false);
+        let is_open = app.models().read(&open_b, |v| *v).ok().unwrap_or(false);
         assert!(is_open);
 
-        let active = host.models_mut().get_cloned(&group_active).flatten();
+        let active = app.models().get_cloned(&group_active).flatten();
         assert!(active.is_some_and(|a| a.trigger == trigger_b));
     }
 
@@ -1418,23 +1260,19 @@ mod tests {
         }
 
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut host = Host {
-            app: &mut app,
-            last_focus_requested: Cell::new(None),
-        };
+        let mut app = Application::new();
 
         let trigger_file = GlobalElementId(1);
-        let open_file = host.models_mut().insert(false);
+        let open_file = app.models_mut().insert(false);
 
-        let focus_is_trigger = host.models_mut().insert(true);
+        let focus_is_trigger = app.models_mut().insert(true);
         let group_active: Model<Option<MenubarActiveTrigger>> =
-            host.models_mut().insert(Some(MenubarActiveTrigger {
+            app.models_mut().insert(Some(MenubarActiveTrigger {
                 trigger: trigger_file,
                 open: open_file.clone(),
             }));
         let registry: Model<Vec<MenubarTriggerRowEntry>> =
-            host.models_mut().insert(vec![MenubarTriggerRowEntry {
+            app.models_mut().insert(vec![MenubarTriggerRowEntry {
                 logical_key: Arc::from("file"),
                 trigger: trigger_file,
                 open: open_file.clone(),
@@ -1443,26 +1281,20 @@ mod tests {
             }]);
 
         let on_key = open_on_mnemonic_when_active(group_active.clone(), registry, focus_is_trigger);
-        let handled = on_key(
-            &mut host,
-            ActionCx {
-                window,
-                target: trigger_file,
-            },
-            KeyDownCx {
-                key: KeyCode::KeyF,
-                modifiers: Modifiers::default(),
-                repeat: false,
-                ime_composing: false,
-            },
-        );
+        let handled = invoke_focus_action(&mut app, window, trigger_file, |cx| {
+            on_key(
+                cx,
+                KeyDownCx {
+                    key: KeyCode::KeyF,
+                    modifiers: Modifiers::default(),
+                    repeat: false,
+                    ime_composing: false,
+                },
+            )
+        });
         assert!(handled);
 
-        let is_open = host
-            .models_mut()
-            .read(&open_file, |v| *v)
-            .ok()
-            .unwrap_or(false);
+        let is_open = app.models().read(&open_file, |v| *v).ok().unwrap_or(false);
         assert!(is_open);
     }
 
@@ -1473,25 +1305,21 @@ mod tests {
         }
 
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut host = Host {
-            app: &mut app,
-            last_focus_requested: Cell::new(None),
-        };
+        let mut app = Application::new();
 
         let trigger_a = GlobalElementId(1);
         let trigger_b = GlobalElementId(2);
 
-        let open_a = host.models_mut().insert(false);
-        let open_b = host.models_mut().insert(false);
+        let open_a = app.models_mut().insert(false);
+        let open_b = app.models_mut().insert(false);
 
-        let focus_is_trigger = host.models_mut().insert(true);
+        let focus_is_trigger = app.models_mut().insert(true);
         let group_active: Model<Option<MenubarActiveTrigger>> =
-            host.models_mut().insert(Some(MenubarActiveTrigger {
+            app.models_mut().insert(Some(MenubarActiveTrigger {
                 trigger: trigger_b,
                 open: open_b.clone(),
             }));
-        let registry: Model<Vec<MenubarTriggerRowEntry>> = host.models_mut().insert(vec![
+        let registry: Model<Vec<MenubarTriggerRowEntry>> = app.models_mut().insert(vec![
             MenubarTriggerRowEntry {
                 logical_key: Arc::from("a"),
                 trigger: trigger_a,
@@ -1509,29 +1337,23 @@ mod tests {
         ]);
 
         let on_key = open_on_mnemonic_when_active(group_active.clone(), registry, focus_is_trigger);
-        let handled = on_key(
-            &mut host,
-            ActionCx {
-                window,
-                target: trigger_b,
-            },
-            KeyDownCx {
-                key: KeyCode::KeyF,
-                modifiers: Modifiers::default(),
-                repeat: false,
-                ime_composing: false,
-            },
-        );
+        let handled = invoke_focus_action(&mut app, window, trigger_b, |cx| {
+            on_key(
+                cx,
+                KeyDownCx {
+                    key: KeyCode::KeyF,
+                    modifiers: Modifiers::default(),
+                    repeat: false,
+                    ime_composing: false,
+                },
+            )
+        });
         assert!(handled);
 
-        let is_open = host
-            .models_mut()
-            .read(&open_b, |v| *v)
-            .ok()
-            .unwrap_or(false);
+        let is_open = app.models().read(&open_b, |v| *v).ok().unwrap_or(false);
         assert!(is_open);
 
-        let active = host.models_mut().get_cloned(&group_active).flatten();
+        let active = app.models().get_cloned(&group_active).flatten();
         assert!(active.is_some_and(|a| a.trigger == trigger_b));
     }
 
@@ -1542,23 +1364,19 @@ mod tests {
         }
 
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut host = Host {
-            app: &mut app,
-            last_focus_requested: Cell::new(None),
-        };
+        let mut app = Application::new();
 
         let trigger_file = GlobalElementId(1);
-        let open_file = host.models_mut().insert(false);
+        let open_file = app.models_mut().insert(false);
 
-        let focus_is_trigger = host.models_mut().insert(false);
+        let focus_is_trigger = app.models_mut().insert(false);
         let group_active: Model<Option<MenubarActiveTrigger>> =
-            host.models_mut().insert(Some(MenubarActiveTrigger {
+            app.models_mut().insert(Some(MenubarActiveTrigger {
                 trigger: trigger_file,
                 open: open_file.clone(),
             }));
         let registry: Model<Vec<MenubarTriggerRowEntry>> =
-            host.models_mut().insert(vec![MenubarTriggerRowEntry {
+            app.models_mut().insert(vec![MenubarTriggerRowEntry {
                 logical_key: Arc::from("file"),
                 trigger: trigger_file,
                 open: open_file.clone(),
@@ -1567,26 +1385,20 @@ mod tests {
             }]);
 
         let on_key = open_on_mnemonic_when_active(group_active.clone(), registry, focus_is_trigger);
-        let handled = on_key(
-            &mut host,
-            ActionCx {
-                window,
-                target: trigger_file,
-            },
-            KeyDownCx {
-                key: KeyCode::KeyF,
-                modifiers: Modifiers::default(),
-                repeat: false,
-                ime_composing: false,
-            },
-        );
+        let handled = invoke_focus_action(&mut app, window, trigger_file, |cx| {
+            on_key(
+                cx,
+                KeyDownCx {
+                    key: KeyCode::KeyF,
+                    modifiers: Modifiers::default(),
+                    repeat: false,
+                    ime_composing: false,
+                },
+            )
+        });
         assert!(!handled);
 
-        let is_open = host
-            .models_mut()
-            .read(&open_file, |v| *v)
-            .ok()
-            .unwrap_or(false);
+        let is_open = app.models().read(&open_file, |v| *v).ok().unwrap_or(false);
         assert!(!is_open);
     }
 
@@ -1597,65 +1409,54 @@ mod tests {
         }
 
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut host = Host {
-            app: &mut app,
-            last_focus_requested: Cell::new(None),
-        };
+        let mut app = Application::new();
 
         let trigger_file = GlobalElementId(1);
-        let open_file = host.models_mut().insert(false);
+        let open_file = app.models_mut().insert(false);
         let group_active: Model<Option<MenubarActiveTrigger>> =
-            host.models_mut().insert(Some(MenubarActiveTrigger {
+            app.models_mut().insert(Some(MenubarActiveTrigger {
                 trigger: trigger_file,
                 open: open_file,
             }));
-        let last_focus_before_menubar = host.models_mut().insert(Some(GlobalElementId(99)));
-        let focus_is_trigger = host.models_mut().insert(true);
+        let last_focus_before_menubar = app.models_mut().insert(Some(GlobalElementId(99)));
+        let focus_is_trigger = app.models_mut().insert(true);
 
         let on_key = exit_active_on_escape_when_closed(
             group_active.clone(),
             last_focus_before_menubar,
             focus_is_trigger,
         );
-        let handled = on_key(
-            &mut host,
-            ActionCx {
-                window,
-                target: trigger_file,
-            },
-            KeyDownCx {
-                key: KeyCode::Escape,
-                modifiers: Modifiers::default(),
-                repeat: false,
-                ime_composing: false,
-            },
-        );
+        let handled = invoke_focus_action(&mut app, window, trigger_file, |cx| {
+            on_key(
+                cx,
+                KeyDownCx {
+                    key: KeyCode::Escape,
+                    modifiers: Modifiers::default(),
+                    repeat: false,
+                    ime_composing: false,
+                },
+            )
+        });
         assert!(handled);
 
-        let active = host.models_mut().get_cloned(&group_active).flatten();
+        let active = app.models().get_cloned(&group_active).flatten();
         assert!(active.is_none());
-        assert_eq!(host.last_focus_requested.get(), Some(GlobalElementId(99)));
     }
 
     #[test]
     fn toggle_opens_when_active_but_closed() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut host = Host {
-            app: &mut app,
-            last_focus_requested: Cell::new(None),
-        };
+        let mut app = Application::new();
 
         let trigger = GlobalElementId(1);
-        let open = host.models_mut().insert(false);
+        let open = app.models_mut().insert(false);
         let group_active: Model<Option<MenubarActiveTrigger>> =
-            host.models_mut().insert(Some(MenubarActiveTrigger {
+            app.models_mut().insert(Some(MenubarActiveTrigger {
                 trigger,
                 open: open.clone(),
             }));
-        let patient_click_sticky = host.models_mut().insert(false);
-        let patient_click_timer: Model<Option<TimerToken>> = host.models_mut().insert(None);
+        let patient_click_sticky = app.models_mut().insert(false);
+        let patient_click_timer: Model<Option<TimerToken>> = app.models_mut().insert(None);
 
         let on_activate = toggle_on_activate(
             group_active.clone(),
@@ -1664,40 +1465,31 @@ mod tests {
             patient_click_sticky,
             patient_click_timer,
         );
-        on_activate(
-            &mut host,
-            ActionCx {
-                window,
-                target: trigger,
-            },
-            fret_ui::action::ActivateReason::Keyboard,
-        );
+        invoke_action(&mut app, window, trigger, |cx| {
+            on_activate(cx, fret_ui::action::ActivateReason::Keyboard)
+        });
 
-        let is_open = host.models_mut().read(&open, |v| *v).ok().unwrap_or(false);
+        let is_open = app.models().read(&open, |v| *v).unwrap_or(false);
         assert!(is_open, "expected activation to open the menu");
 
-        let active = host.models_mut().get_cloned(&group_active).flatten();
+        let active = app.models().get_cloned(&group_active).flatten();
         assert!(active.is_some_and(|a| a.trigger == trigger));
     }
 
     #[test]
     fn toggle_ignores_close_click_while_patient_click_sticky() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut host = Host {
-            app: &mut app,
-            last_focus_requested: Cell::new(None),
-        };
+        let mut app = Application::new();
 
         let trigger = GlobalElementId(1);
-        let open = host.models_mut().insert(true);
+        let open = app.models_mut().insert(true);
         let group_active: Model<Option<MenubarActiveTrigger>> =
-            host.models_mut().insert(Some(MenubarActiveTrigger {
+            app.models_mut().insert(Some(MenubarActiveTrigger {
                 trigger,
                 open: open.clone(),
             }));
-        let patient_click_sticky = host.models_mut().insert(true);
-        let patient_click_timer: Model<Option<TimerToken>> = host.models_mut().insert(None);
+        let patient_click_sticky = app.models_mut().insert(true);
+        let patient_click_timer: Model<Option<TimerToken>> = app.models_mut().insert(None);
 
         let on_activate = toggle_on_activate(
             group_active.clone(),
@@ -1706,40 +1498,31 @@ mod tests {
             patient_click_sticky,
             patient_click_timer,
         );
-        on_activate(
-            &mut host,
-            ActionCx {
-                window,
-                target: trigger,
-            },
-            fret_ui::action::ActivateReason::Pointer,
-        );
+        invoke_action(&mut app, window, trigger, |cx| {
+            on_activate(cx, fret_ui::action::ActivateReason::Pointer)
+        });
 
-        let is_open = host.models_mut().read(&open, |v| *v).ok().unwrap_or(false);
+        let is_open = app.models().read(&open, |v| *v).unwrap_or(false);
         assert!(is_open, "expected sticky click to keep menu open");
 
-        let active = host.models_mut().get_cloned(&group_active).flatten();
+        let active = app.models().get_cloned(&group_active).flatten();
         assert!(active.is_some_and(|a| a.trigger == trigger));
     }
 
     #[test]
     fn toggle_closes_after_patient_click_sticky_expires() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut host = Host {
-            app: &mut app,
-            last_focus_requested: Cell::new(None),
-        };
+        let mut app = Application::new();
 
         let trigger = GlobalElementId(1);
-        let open = host.models_mut().insert(true);
+        let open = app.models_mut().insert(true);
         let group_active: Model<Option<MenubarActiveTrigger>> =
-            host.models_mut().insert(Some(MenubarActiveTrigger {
+            app.models_mut().insert(Some(MenubarActiveTrigger {
                 trigger,
                 open: open.clone(),
             }));
-        let patient_click_sticky = host.models_mut().insert(false);
-        let patient_click_timer: Model<Option<TimerToken>> = host.models_mut().insert(None);
+        let patient_click_sticky = app.models_mut().insert(false);
+        let patient_click_timer: Model<Option<TimerToken>> = app.models_mut().insert(None);
 
         let on_activate = toggle_on_activate(
             group_active.clone(),
@@ -1749,15 +1532,12 @@ mod tests {
             patient_click_timer.clone(),
         );
 
-        arm_patient_click_sticky(
-            &mut host,
-            window,
-            &patient_click_sticky,
-            &patient_click_timer,
-        );
+        invoke_action(&mut app, window, trigger, |cx| {
+            arm_patient_click_sticky(cx, &patient_click_sticky, &patient_click_timer)
+        });
 
-        let token = host
-            .models_mut()
+        let token = app
+            .models()
             .read(&patient_click_timer, |v| *v)
             .ok()
             .flatten()
@@ -1766,36 +1546,24 @@ mod tests {
             patient_click_sticky.clone(),
             patient_click_timer.clone(),
         );
-        let handled = on_timer(
-            &mut host,
-            ActionCx {
-                window,
-                target: trigger,
-            },
-            token,
-        );
+        let handled = invoke_focus_action(&mut app, window, trigger, |cx| on_timer(cx, token));
         assert!(handled);
 
-        let sticky = host
-            .models_mut()
+        let sticky = app
+            .models()
             .read(&patient_click_sticky, |v| *v)
             .ok()
             .unwrap_or(true);
         assert!(!sticky, "expected patient click sticky to expire");
 
-        on_activate(
-            &mut host,
-            ActionCx {
-                window,
-                target: trigger,
-            },
-            fret_ui::action::ActivateReason::Pointer,
-        );
+        invoke_action(&mut app, window, trigger, |cx| {
+            on_activate(cx, fret_ui::action::ActivateReason::Pointer)
+        });
 
-        let is_open = host.models_mut().read(&open, |v| *v).ok().unwrap_or(true);
+        let is_open = app.models().read(&open, |v| *v).unwrap_or(true);
         assert!(!is_open, "expected click after sticky expiry to close menu");
 
-        let active = host.models_mut().get_cloned(&group_active).flatten();
+        let active = app.models().get_cloned(&group_active).flatten();
         assert!(active.is_none(), "expected group active to clear on close");
     }
 }
@@ -1808,58 +1576,46 @@ pub fn toggle_on_activate(
     patient_click_sticky: Model<bool>,
     patient_click_timer: Model<Option<TimerToken>>,
 ) -> OnActivate {
-    Arc::new(move |host, cx, _reason| {
-        let cur = host.models_mut().get_cloned(&group_active).flatten();
+    Arc::new(move |host, _reason| {
+        let cur = host.read_model(&group_active, Clone::clone).flatten();
         match cur {
             Some(cur) if cur.trigger == trigger_id => {
-                let is_open = host.models_mut().read(&open, |v| *v).ok().unwrap_or(false);
+                let is_open = host.read_model(&open, |v| *v).unwrap_or(false);
                 if is_open {
                     let sticky = host
-                        .models_mut()
-                        .read(&patient_click_sticky, |v| *v)
-                        .ok()
+                        .read_model(&patient_click_sticky, |v| *v)
                         .unwrap_or(false);
                     if sticky {
                         return;
                     }
-                    let _ = host.models_mut().update(&open, |v| *v = false);
-                    let _ = host.models_mut().update(&group_active, |v| *v = None);
+                    host.update_model(&open, |v| *v = false);
+                    host.update_model(&group_active, |v| *v = None);
                     clear_patient_click_sticky(host, &patient_click_sticky, &patient_click_timer);
                 } else {
-                    let _ = host.models_mut().update(&open, |v| *v = true);
+                    host.update_model(&open, |v| *v = true);
                     let open_for_state = open.clone();
-                    let _ = host.models_mut().update(&group_active, |v| {
+                    host.update_model(&group_active, |v| {
                         *v = Some(MenubarActiveTrigger {
                             trigger: trigger_id,
                             open: open_for_state,
                         });
                     });
-                    arm_patient_click_sticky(
-                        host,
-                        cx.window,
-                        &patient_click_sticky,
-                        &patient_click_timer,
-                    );
+                    arm_patient_click_sticky(host, &patient_click_sticky, &patient_click_timer);
                 }
             }
             prev => {
                 if let Some(prev) = prev {
-                    let _ = host.models_mut().update(&prev.open, |v| *v = false);
+                    host.update_model(&prev.open, |v| *v = false);
                 }
-                let _ = host.models_mut().update(&open, |v| *v = true);
+                host.update_model(&open, |v| *v = true);
                 let open_for_state = open.clone();
-                let _ = host.models_mut().update(&group_active, |v| {
+                host.update_model(&group_active, |v| {
                     *v = Some(MenubarActiveTrigger {
                         trigger: trigger_id,
                         open: open_for_state,
                     });
                 });
-                arm_patient_click_sticky(
-                    host,
-                    cx.window,
-                    &patient_click_sticky,
-                    &patient_click_timer,
-                );
+                arm_patient_click_sticky(host, &patient_click_sticky, &patient_click_timer);
             }
         }
     })

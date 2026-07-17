@@ -2,9 +2,17 @@ use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 
 use fret_core::{AppWindowId, Event, ImageColorSpace, ImageId, ImageUploadToken};
-use fret_runtime::{Effect, EffectSink, GlobalsHost, TimeHost};
+use fret_runtime::resource::{Resource, ResourceError, ResourceId, ResourceScopes};
+use fret_runtime::{Application, Effect};
 
-use crate::image_upload::{ImageMeta, ImageUploadService};
+use crate::image_upload::{ImageMeta, with_image_upload_service};
+use crate::resources::{AppResourceCell, app_resource_cell};
+
+const IMAGE_ASSET_CACHE: Resource<AppResourceCell<ImageAssetCache>> = Resource::transient(
+    ResourceId::from_u128(0x753e_3a9a_e7cd_48c6_8f1f_e0d9_6a23_8b71),
+    "fret.ui-assets.image-cache",
+    ResourceScopes::APP,
+);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct ImageAssetKey(u64);
@@ -112,34 +120,34 @@ impl ImageAssetCache {
     /// GPUI-style "use_asset": calling this repeatedly is cheap; it schedules work only on miss.
     ///
     /// Returns `(key, image)` where `image` is `Some` only when ready.
-    pub fn use_rgba8<H: GlobalsHost + TimeHost + EffectSink>(
+    pub fn use_rgba8(
         &mut self,
-        host: &mut H,
+        app: &mut Application,
         window: AppWindowId,
         width: u32,
         height: u32,
         rgba: &[u8],
         color_space: ImageColorSpace,
-    ) -> (ImageAssetKey, Option<ImageId>) {
+    ) -> Result<(ImageAssetKey, Option<ImageId>), ResourceError> {
         let key = ImageAssetKey::from_rgba8(width, height, color_space, rgba);
-        let image = self.use_rgba8_keyed(host, window, key, width, height, rgba, color_space);
-        (key, image)
+        let image = self.use_rgba8_keyed(app, window, key, width, height, rgba, color_space)?;
+        Ok((key, image))
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub fn use_rgba8_keyed<H: GlobalsHost + TimeHost + EffectSink>(
+    pub fn use_rgba8_keyed(
         &mut self,
-        host: &mut H,
+        app: &mut Application,
         window: AppWindowId,
         key: ImageAssetKey,
         width: u32,
         height: u32,
         rgba: &[u8],
         color_space: ImageColorSpace,
-    ) -> Option<ImageId> {
-        let frame = host.frame_id().0;
-        self.use_rgba8_keyed_inner(host, window, key, frame, width, height, rgba, color_space);
-        self.image(key)
+    ) -> Result<Option<ImageId>, ResourceError> {
+        let frame = app.frame_id().0;
+        self.use_rgba8_keyed_inner(app, window, key, frame, width, height, rgba, color_space)?;
+        Ok(self.image(key))
     }
 
     pub fn image(&self, key: ImageAssetKey) -> Option<ImageId> {
@@ -167,16 +175,16 @@ impl ImageAssetCache {
     /// Drive the cache state machine using runner-delivered events.
     ///
     /// Returns `true` when an image transitions to ready/failed and a repaint is recommended.
-    pub fn handle_event<H: GlobalsHost + TimeHost + EffectSink>(
+    pub fn handle_event(
         &mut self,
-        host: &mut H,
+        app: &mut Application,
         window: AppWindowId,
         event: &Event,
-    ) -> bool {
+    ) -> Result<bool, ResourceError> {
         // Keep the underlying primitive service up to date (it is also used directly elsewhere).
-        host.with_global_mut(ImageUploadService::default, |svc, _host| {
+        with_image_upload_service(app, |svc, _app| {
             svc.handle_event(event);
-        });
+        })?;
 
         match event {
             Event::ImageRegistered {
@@ -187,7 +195,7 @@ impl ImageAssetCache {
             } => {
                 let Some(key) = self.token_to_key.remove(token) else {
                     tracing::warn!(token = ?token, "image_asset_cache: ImageRegistered missing token mapping");
-                    return false;
+                    return Ok(false);
                 };
                 tracing::debug!(
                     token = ?token,
@@ -198,7 +206,7 @@ impl ImageAssetCache {
                     "image_asset_cache: image registered"
                 );
                 let bytes = rgba8_bytes_len(*width, *height).unwrap_or(0);
-                let frame = host.frame_id().0;
+                let frame = app.frame_id().0;
                 let meta = ImageMeta {
                     width: *width,
                     height: *height,
@@ -225,14 +233,14 @@ impl ImageAssetCache {
                         bytes,
                         last_used_frame: frame,
                     };
-                    self.prune(host);
+                    self.prune(app);
                     for w in waiters {
-                        host.request_redraw(w);
+                        app.request_redraw(w);
                     }
-                    host.request_redraw(window);
-                    return true;
+                    app.request_redraw(window);
+                    return Ok(true);
                 }
-                false
+                Ok(false)
             }
             Event::ImageRegisterFailed { token, message } => {
                 let Some(key) = self.token_to_key.remove(token) else {
@@ -241,9 +249,9 @@ impl ImageAssetCache {
                         message = %message,
                         "image_asset_cache: ImageRegisterFailed missing token mapping"
                     );
-                    return false;
+                    return Ok(false);
                 };
-                let frame = host.frame_id().0;
+                let frame = app.frame_id().0;
                 if let Some(entry) = self.entries.get_mut(&key) {
                     if let ImageAssetState::Ready { bytes, .. } = &entry.state {
                         self.bytes_ready = self.bytes_ready.saturating_sub(*bytes);
@@ -263,18 +271,18 @@ impl ImageAssetCache {
                         unreachable!("failed state must be set above");
                     };
                     for w in waiters {
-                        host.request_redraw(*w);
+                        app.request_redraw(*w);
                     }
-                    host.request_redraw(window);
-                    return true;
+                    app.request_redraw(window);
+                    return Ok(true);
                 }
-                false
+                Ok(false)
             }
-            _ => false,
+            _ => Ok(false),
         }
     }
 
-    pub fn evict<H: EffectSink>(&mut self, host: &mut H, key: ImageAssetKey) -> bool {
+    pub fn evict(&mut self, app: &mut Application, key: ImageAssetKey) -> bool {
         let Some(entry) = self.entries.remove(&key) else {
             return false;
         };
@@ -282,7 +290,7 @@ impl ImageAssetCache {
         match entry.state {
             ImageAssetState::Ready { image, bytes, .. } => {
                 self.bytes_ready = self.bytes_ready.saturating_sub(bytes);
-                host.push_effect(Effect::ImageUnregister { image });
+                app.push_effect(Effect::ImageUnregister { image });
                 true
             }
             ImageAssetState::Pending { token, .. } => {
@@ -294,9 +302,9 @@ impl ImageAssetCache {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn use_rgba8_keyed_inner<H: GlobalsHost + TimeHost + EffectSink>(
+    fn use_rgba8_keyed_inner(
         &mut self,
-        host: &mut H,
+        app: &mut Application,
         window: AppWindowId,
         key: ImageAssetKey,
         frame: u64,
@@ -304,7 +312,7 @@ impl ImageAssetCache {
         height: u32,
         rgba: &[u8],
         color_space: ImageColorSpace,
-    ) {
+    ) -> Result<(), ResourceError> {
         let expected_len = rgba8_bytes_len(width, height);
         if expected_len.is_none() {
             self.entries.insert(
@@ -317,7 +325,7 @@ impl ImageAssetCache {
                     },
                 },
             );
-            return;
+            return Ok(());
         }
         let expected_len = expected_len.unwrap();
         if rgba.len() != expected_len as usize {
@@ -334,12 +342,12 @@ impl ImageAssetCache {
                     },
                 },
             );
-            return;
+            return Ok(());
         }
 
         let Some(entry) = self.entries.get_mut(&key) else {
-            self.schedule_upload(host, window, key, width, height, rgba, color_space);
-            return;
+            self.schedule_upload(app, window, key, width, height, rgba, color_space)?;
+            return Ok(());
         };
 
         match &mut entry.state {
@@ -358,29 +366,30 @@ impl ImageAssetCache {
             } => {
                 push_waiter(waiters, window);
                 if frame.saturating_sub(*last_attempt_frame) >= self.retry_cooldown_frames {
-                    self.schedule_upload(host, window, key, width, height, rgba, color_space);
+                    self.schedule_upload(app, window, key, width, height, rgba, color_space)?;
                 }
             }
         }
+        Ok(())
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn schedule_upload<H: GlobalsHost + TimeHost + EffectSink>(
+    fn schedule_upload(
         &mut self,
-        host: &mut H,
+        app: &mut Application,
         window: AppWindowId,
         key: ImageAssetKey,
         width: u32,
         height: u32,
         rgba: &[u8],
         color_space: ImageColorSpace,
-    ) {
+    ) -> Result<(), ResourceError> {
         let bytes = rgba.to_vec();
         let meta = ImageMeta { width, height };
 
-        let token = host.with_global_mut(ImageUploadService::default, |svc, host| {
-            svc.request_rgba8(host, window, width, height, bytes, color_space)
-        });
+        let token = with_image_upload_service(app, |svc, app| {
+            svc.request_rgba8(app, window, width, height, bytes, color_space)
+        })?;
 
         tracing::debug!(
             window = ?window,
@@ -408,9 +417,10 @@ impl ImageAssetCache {
             },
         );
         self.token_to_key.insert(token, key);
+        Ok(())
     }
 
-    fn prune<H: EffectSink>(&mut self, host: &mut H) {
+    fn prune(&mut self, app: &mut Application) {
         loop {
             let ready_count = self
                 .entries
@@ -444,21 +454,19 @@ impl ImageAssetCache {
             let Some((key, _)) = victim else {
                 break;
             };
-            let _ = self.evict(host, key);
+            let _ = self.evict(app, key);
         }
     }
 }
 
-pub trait ImageAssetCacheHostExt: GlobalsHost {
-    fn with_image_asset_cache<R>(
-        &mut self,
-        f: impl FnOnce(&mut ImageAssetCache, &mut Self) -> R,
-    ) -> R {
-        self.with_global_mut(ImageAssetCache::default, f)
-    }
+pub(crate) fn with_image_asset_cache<R>(
+    app: &mut Application,
+    f: impl FnOnce(&mut ImageAssetCache, &mut Application) -> R,
+) -> Result<R, ResourceError> {
+    let cell = app_resource_cell(app, IMAGE_ASSET_CACHE)?;
+    let mut cache = cell.borrow_mut();
+    Ok(f(&mut cache, app))
 }
-
-impl<H: GlobalsHost> ImageAssetCacheHostExt for H {}
 
 fn rgba8_bytes_len(width: u32, height: u32) -> Option<u64> {
     let pixels = (width as u64).checked_mul(height as u64)?;
@@ -482,110 +490,11 @@ fn push_waiter(waiters: &mut Vec<AppWindowId>, window: AppWindowId) {
 
 #[cfg(test)]
 mod tests {
-    use std::any::{Any, TypeId};
-    use std::collections::{HashMap, HashSet};
-
-    use fret_core::{ClipboardToken, FrameId, ShareSheetToken, TimerToken};
-    use fret_runtime::{Effect, GlobalsHost, TickId, TimeHost};
+    use fret_core::FrameId;
+    use fret_runtime::Effect;
     use slotmap::KeyData;
 
     use super::*;
-
-    #[derive(Default)]
-    struct TestHost {
-        globals: HashMap<TypeId, Box<dyn Any>>,
-        effects: Vec<Effect>,
-        redraws: Vec<AppWindowId>,
-        redraws_set: HashSet<AppWindowId>,
-        tick_id: TickId,
-        frame_id: FrameId,
-        next_timer_token: u64,
-        next_clipboard_token: u64,
-        next_share_sheet_token: u64,
-        next_image_upload_token: u64,
-    }
-
-    impl TestHost {
-        fn set_frame(&mut self, frame: u64) {
-            self.frame_id = FrameId(frame);
-        }
-
-        fn take_redraws(&mut self) -> Vec<AppWindowId> {
-            self.redraws_set.clear();
-            std::mem::take(&mut self.redraws)
-        }
-    }
-
-    impl GlobalsHost for TestHost {
-        fn set_global<T: Any>(&mut self, value: T) {
-            self.globals.insert(TypeId::of::<T>(), Box::new(value));
-        }
-
-        fn global<T: Any>(&self) -> Option<&T> {
-            self.globals.get(&TypeId::of::<T>())?.downcast_ref::<T>()
-        }
-
-        fn with_global_mut<T: Any, R>(
-            &mut self,
-            init: impl FnOnce() -> T,
-            f: impl FnOnce(&mut T, &mut Self) -> R,
-        ) -> R {
-            let type_id = TypeId::of::<T>();
-            let mut value = match self.globals.remove(&type_id) {
-                None => init(),
-                Some(v) => *v.downcast::<T>().expect("global type id must match"),
-            };
-            let out = f(&mut value, self);
-            self.globals.insert(type_id, Box::new(value));
-            out
-        }
-    }
-
-    impl EffectSink for TestHost {
-        fn request_redraw(&mut self, window: AppWindowId) {
-            if self.redraws_set.insert(window) {
-                self.redraws.push(window);
-            }
-        }
-
-        fn push_effect(&mut self, effect: Effect) {
-            self.effects.push(effect);
-        }
-    }
-
-    impl TimeHost for TestHost {
-        fn tick_id(&self) -> TickId {
-            self.tick_id
-        }
-
-        fn frame_id(&self) -> FrameId {
-            self.frame_id
-        }
-
-        fn next_timer_token(&mut self) -> TimerToken {
-            let out = TimerToken(self.next_timer_token);
-            self.next_timer_token += 1;
-            out
-        }
-
-        fn next_clipboard_token(&mut self) -> ClipboardToken {
-            let out = ClipboardToken(self.next_clipboard_token);
-            self.next_clipboard_token += 1;
-            out
-        }
-
-        fn next_share_sheet_token(&mut self) -> ShareSheetToken {
-            let out = ShareSheetToken(self.next_share_sheet_token);
-            self.next_share_sheet_token += 1;
-            out
-        }
-
-        fn next_image_upload_token(&mut self) -> ImageUploadToken {
-            let out = ImageUploadToken(self.next_image_upload_token);
-            self.next_image_upload_token += 1;
-            out
-        }
-    }
 
     fn window(id: u64) -> AppWindowId {
         AppWindowId::from(KeyData::from_ffi(id))
@@ -616,8 +525,8 @@ mod tests {
 
     #[test]
     fn keyed_use_does_not_duplicate_register_effects() {
-        let mut host = TestHost::default();
-        host.set_frame(1);
+        let mut app = Application::new();
+        app.set_frame_id(FrameId(1));
         let win = window(1);
 
         let mut cache = ImageAssetCache::default();
@@ -626,11 +535,13 @@ mod tests {
 
         assert!(
             cache
-                .use_rgba8_keyed(&mut host, win, key, 4, 4, &bytes, ImageColorSpace::Srgb)
+                .use_rgba8_keyed(&mut app, win, key, 4, 4, &bytes, ImageColorSpace::Srgb)
+                .expect("image upload Resource access should succeed")
                 .is_none()
         );
+        let effects = app.flush_effects();
         assert_eq!(
-            host.effects
+            effects
                 .iter()
                 .filter(|e| matches!(e, Effect::ImageRegisterRgba8 { .. }))
                 .count(),
@@ -640,22 +551,23 @@ mod tests {
         // Same key again should not schedule another upload.
         assert!(
             cache
-                .use_rgba8_keyed(&mut host, win, key, 4, 4, &bytes, ImageColorSpace::Srgb)
+                .use_rgba8_keyed(&mut app, win, key, 4, 4, &bytes, ImageColorSpace::Srgb)
+                .expect("image upload Resource access should succeed")
                 .is_none()
         );
         assert_eq!(
-            host.effects
+            app.flush_effects()
                 .iter()
                 .filter(|e| matches!(e, Effect::ImageRegisterRgba8 { .. }))
                 .count(),
-            1
+            0
         );
     }
 
     #[test]
     fn waiters_redraw_all_windows_on_ready() {
-        let mut host = TestHost::default();
-        host.set_frame(1);
+        let mut app = Application::new();
+        app.set_frame_id(FrameId(1));
         let w1 = window(1);
         let w2 = window(2);
 
@@ -663,18 +575,23 @@ mod tests {
         let bytes = solid_rgba8(4, 4, [8, 9, 10, 255]);
         let key = ImageAssetKey::from_rgba8(4, 4, ImageColorSpace::Srgb, &bytes);
 
-        let _ = cache.use_rgba8_keyed(&mut host, w1, key, 4, 4, &bytes, ImageColorSpace::Srgb);
-        let _ = cache.use_rgba8_keyed(&mut host, w2, key, 4, 4, &bytes, ImageColorSpace::Srgb);
+        cache
+            .use_rgba8_keyed(&mut app, w1, key, 4, 4, &bytes, ImageColorSpace::Srgb)
+            .expect("image upload Resource access should succeed");
+        cache
+            .use_rgba8_keyed(&mut app, w2, key, 4, 4, &bytes, ImageColorSpace::Srgb)
+            .expect("image upload Resource access should succeed");
 
+        let effects = app.flush_effects();
         assert_eq!(
-            host.effects
+            effects
                 .iter()
                 .filter(|e| matches!(e, Effect::ImageRegisterRgba8 { .. }))
                 .count(),
             1
         );
 
-        let token = last_image_register_token(&host.effects);
+        let token = last_image_register_token(&effects);
         let event = Event::ImageRegistered {
             token,
             image: image(101),
@@ -682,57 +599,78 @@ mod tests {
             height: 4,
         };
 
-        let _ = host.take_redraws();
-        assert!(cache.handle_event(&mut host, w1, &event));
-        let redraws = host.take_redraws();
+        assert!(
+            cache
+                .handle_event(&mut app, w1, &event)
+                .expect("image upload Resource access should succeed")
+        );
+        let redraws = app
+            .flush_effects()
+            .into_iter()
+            .filter_map(|effect| match effect {
+                Effect::Redraw(window) => Some(window),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
         assert!(redraws.contains(&w1));
         assert!(redraws.contains(&w2));
     }
 
     #[test]
     fn failed_cooldown_retries_after_threshold() {
-        let mut host = TestHost::default();
+        let mut app = Application::new();
         let win = window(1);
 
         let mut cache = ImageAssetCache::default();
         let bytes = solid_rgba8(4, 4, [4, 5, 6, 255]);
         let key = ImageAssetKey::from_rgba8(4, 4, ImageColorSpace::Srgb, &bytes);
 
-        host.set_frame(1);
-        let _ = cache.use_rgba8_keyed(&mut host, win, key, 4, 4, &bytes, ImageColorSpace::Srgb);
-        let token1 = last_image_register_token(&host.effects);
+        app.set_frame_id(FrameId(1));
+        cache
+            .use_rgba8_keyed(&mut app, win, key, 4, 4, &bytes, ImageColorSpace::Srgb)
+            .expect("image upload Resource access should succeed");
+        let token1 = last_image_register_token(&app.flush_effects());
         let fail = Event::ImageRegisterFailed {
             token: token1,
             message: "boom".to_string(),
         };
-        assert!(cache.handle_event(&mut host, win, &fail));
+        assert!(
+            cache
+                .handle_event(&mut app, win, &fail)
+                .expect("image upload Resource access should succeed")
+        );
+        drop(app.flush_effects());
 
         // Before cooldown: should not schedule a retry.
-        host.set_frame(10);
-        let _ = cache.use_rgba8_keyed(&mut host, win, key, 4, 4, &bytes, ImageColorSpace::Srgb);
+        app.set_frame_id(FrameId(10));
+        cache
+            .use_rgba8_keyed(&mut app, win, key, 4, 4, &bytes, ImageColorSpace::Srgb)
+            .expect("image upload Resource access should succeed");
         assert_eq!(
-            host.effects
+            app.flush_effects()
+                .iter()
+                .filter(|e| matches!(e, Effect::ImageRegisterRgba8 { .. }))
+                .count(),
+            0
+        );
+
+        // After cooldown: should schedule a retry.
+        app.set_frame_id(FrameId(61));
+        cache
+            .use_rgba8_keyed(&mut app, win, key, 4, 4, &bytes, ImageColorSpace::Srgb)
+            .expect("image upload Resource access should succeed");
+        assert_eq!(
+            app.flush_effects()
                 .iter()
                 .filter(|e| matches!(e, Effect::ImageRegisterRgba8 { .. }))
                 .count(),
             1
         );
-
-        // After cooldown: should schedule a retry.
-        host.set_frame(61);
-        let _ = cache.use_rgba8_keyed(&mut host, win, key, 4, 4, &bytes, ImageColorSpace::Srgb);
-        assert_eq!(
-            host.effects
-                .iter()
-                .filter(|e| matches!(e, Effect::ImageRegisterRgba8 { .. }))
-                .count(),
-            2
-        );
     }
 
     #[test]
     fn over_budget_prune_evicts_lru_and_emits_unregister() {
-        let mut host = TestHost::default();
+        let mut app = Application::new();
         let win = window(1);
 
         let mut cache = ImageAssetCache::default();
@@ -744,9 +682,11 @@ mod tests {
         let key1 = ImageAssetKey::from_rgba8(4, 4, ImageColorSpace::Srgb, &bytes1);
         let key2 = ImageAssetKey::from_rgba8(4, 4, ImageColorSpace::Srgb, &bytes2);
 
-        host.set_frame(1);
-        let _ = cache.use_rgba8_keyed(&mut host, win, key1, 4, 4, &bytes1, ImageColorSpace::Srgb);
-        let token1 = last_image_register_token(&host.effects);
+        app.set_frame_id(FrameId(1));
+        cache
+            .use_rgba8_keyed(&mut app, win, key1, 4, 4, &bytes1, ImageColorSpace::Srgb)
+            .expect("image upload Resource access should succeed");
+        let token1 = last_image_register_token(&app.flush_effects());
         let img1 = image(201);
         let ready1 = Event::ImageRegistered {
             token: token1,
@@ -754,11 +694,18 @@ mod tests {
             width: 4,
             height: 4,
         };
-        assert!(cache.handle_event(&mut host, win, &ready1));
+        assert!(
+            cache
+                .handle_event(&mut app, win, &ready1)
+                .expect("image upload Resource access should succeed")
+        );
+        drop(app.flush_effects());
 
-        host.set_frame(2);
-        let _ = cache.use_rgba8_keyed(&mut host, win, key2, 4, 4, &bytes2, ImageColorSpace::Srgb);
-        let token2 = last_image_register_token(&host.effects);
+        app.set_frame_id(FrameId(2));
+        cache
+            .use_rgba8_keyed(&mut app, win, key2, 4, 4, &bytes2, ImageColorSpace::Srgb)
+            .expect("image upload Resource access should succeed");
+        let token2 = last_image_register_token(&app.flush_effects());
         let img2 = image(202);
         let ready2 = Event::ImageRegistered {
             token: token2,
@@ -766,10 +713,14 @@ mod tests {
             width: 4,
             height: 4,
         };
-        assert!(cache.handle_event(&mut host, win, &ready2));
+        assert!(
+            cache
+                .handle_event(&mut app, win, &ready2)
+                .expect("image upload Resource access should succeed")
+        );
 
         assert!(
-            host.effects
+            app.flush_effects()
                 .iter()
                 .any(|e| matches!(e, Effect::ImageUnregister { image } if *image == img1)),
             "expected LRU eviction to unregister first image"

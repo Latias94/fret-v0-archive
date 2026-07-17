@@ -36,18 +36,14 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
             move |cx, id| {
                 cx.timer_on_timer_for(
                     id,
-                    Arc::new(move |host, action_cx, token| {
-                        let expected = host
-                            .models_mut()
-                            .read(&token_for_timer, Clone::clone)
-                            .ok()
-                            .flatten();
+                    Arc::new(move |host, token| {
+                        let expected = host.read_model(&token_for_timer, Clone::clone).flatten();
                         if expected != Some(token) {
                             return false;
                         }
-                        let _ = host.models_mut().update(&value_for_timer, |v| *v = 66.0);
-                        host.notify(action_cx);
-                        host.request_redraw(action_cx.window);
+                        let _ = host.update_model(&value_for_timer, |v| *v = 66.0);
+                        host.notify();
+                        host.request_redraw();
                         true
                     }),
                 );

@@ -1,15 +1,15 @@
 use std::collections::BTreeMap;
 
-use fret_app::App;
 use fret_core::{AppWindowId, Point, Px, Rect, Size};
 use fret_genui_core::render::{
     ComponentResolver, GenUiRuntime, RenderLimits, RenderedChildV1, render_spec,
 };
 use fret_genui_core::spec::{ElementKey, ElementV1, SpecV1};
 use fret_genui_core::validate::ValidationMode;
-use fret_ui::action::{ActionCx, ActivateReason, OnActivate, UiActionHostAdapter};
+use fret_runtime::Application;
+use fret_ui::action::{ActivateReason, OnActivate};
 use fret_ui::element::{AnyElement, ContainerProps};
-use fret_ui::{ElementContext, GlobalElementId, UiHost};
+use fret_ui::{ElementContext, GlobalElementId, UiTree};
 use serde_json::{Value, json};
 
 #[derive(Debug, thiserror::Error)]
@@ -42,12 +42,12 @@ impl TestResolver {
     }
 }
 
-impl<H: UiHost> ComponentResolver<H> for TestResolver {
+impl ComponentResolver for TestResolver {
     type Error = TestResolverError;
 
     fn render_element(
         &mut self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         _key: &ElementKey,
         element: &ElementV1,
         props: &fret_genui_core::props::ResolvedProps,
@@ -87,19 +87,21 @@ impl<H: UiHost> ComponentResolver<H> for TestResolver {
     }
 }
 
-fn invoke_press(app: &mut App, on: &OnActivate) {
-    let mut host = UiActionHostAdapter { app };
-    (on)(
-        &mut host,
-        ActionCx {
-            window: AppWindowId::default(),
-            target: GlobalElementId(42),
-        },
-        ActivateReason::Pointer,
-    );
+fn invoke_press(app: &mut Application, on: &OnActivate) {
+    let window = AppWindowId::default();
+    let target = GlobalElementId(42);
+    let mut ui = UiTree::new();
+    ui.set_window(window);
+    ui.invoke_action(app, window, target, |cx| {
+        on(cx, ActivateReason::Pointer);
+    });
 }
 
-fn render_once(app: &mut App, state: &fret_runtime::Model<Value>, spec: &SpecV1) -> TestResolver {
+fn render_once(
+    app: &mut Application,
+    state: &fret_runtime::Model<Value>,
+    spec: &SpecV1,
+) -> TestResolver {
     let window = AppWindowId::default();
     let bounds = Rect::new(
         Point::new(Px(0.0), Px(0.0)),
@@ -129,7 +131,7 @@ fn render_once(app: &mut App, state: &fret_runtime::Model<Value>, spec: &SpecV1)
 
 #[test]
 fn press_updates_state_and_rerender_resolves_dynamic_props_from_latest_state() {
-    let mut app = App::new();
+    let mut app = Application::new();
     let state = app.models_mut().insert(json!({ "count": 0 }));
 
     let spec: SpecV1 = serde_json::from_value(json!({

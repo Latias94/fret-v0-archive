@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use fret_core::CursorIcon;
-use fret_ui::{ElementContext, GlobalElementId, UiHost};
+use fret_ui::{ElementContext, GlobalElementId};
 
 use crate::imui::{
     DragResponse, ResponseExt, TableColumnResizeResponse, drag_kind_for_element,
@@ -14,40 +14,39 @@ struct TableResizeHandleDragState {
     was_dragging: bool,
 }
 
-pub(super) fn install_table_resize_handle_drag<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn install_table_resize_handle_drag(
+    cx: &mut ElementContext<'_>,
     region_id: GlobalElementId,
     enabled: bool,
 ) {
     let drag_kind = drag_kind_for_element(region_id);
     let drag_threshold = drag_threshold_for(cx);
 
-    cx.pointer_region_on_pointer_down(Arc::new(move |host, acx, down| {
+    cx.pointer_region_on_pointer_down(Arc::new(move |host, down| {
         prepare_pointer_region_drag_on_left_down(
             host,
-            acx,
             down,
             enabled.then_some(drag_kind),
             Some(CursorIcon::ColResize),
         )
     }));
-    cx.pointer_region_on_pointer_move(Arc::new(move |host, acx, mv| {
+    cx.pointer_region_on_pointer_move(Arc::new(move |host, mv| {
         if !enabled {
             return false;
         }
         host.set_cursor_icon(CursorIcon::ColResize);
-        handle_pointer_region_drag_move_with_threshold(host, acx, mv, drag_kind, drag_threshold)
+        handle_pointer_region_drag_move_with_threshold(host, mv, drag_kind, drag_threshold)
     }));
-    cx.pointer_region_on_pointer_up(Arc::new(move |host, acx, up| {
+    cx.pointer_region_on_pointer_up(Arc::new(move |host, up| {
         if !enabled {
             return false;
         }
-        finish_pointer_region_drag(host, acx, up.pointer_id, drag_kind)
+        finish_pointer_region_drag(host, up.pointer_id, drag_kind)
     }));
 }
 
-pub(super) fn populate_table_resize_drag_response<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn populate_table_resize_drag_response(
+    cx: &mut ElementContext<'_>,
     region_id: GlobalElementId,
     response: &mut TableColumnResizeResponse,
 ) {

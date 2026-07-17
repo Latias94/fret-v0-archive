@@ -2,8 +2,8 @@ use super::*;
 
 #[allow(dead_code)]
 pub(super) fn render_code_editor_frame(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut FakeServices,
     window: AppWindowId,
     handle: CodeEditorHandle,
@@ -41,8 +41,8 @@ pub(super) fn editor_ui_bounds() -> Rect {
 }
 
 pub(super) fn render_editor_scroll_audit_frame(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut FakeServices,
     window: AppWindowId,
     handle: CodeEditorHandle,
@@ -92,7 +92,7 @@ pub(super) fn node_by_test_id<'a>(
 }
 
 pub(super) fn bounds_by_test_id(
-    ui: &UiTree<App>,
+    ui: &UiTree,
     snap: &fret_core::SemanticsSnapshot,
     test_id: &str,
 ) -> Rect {
@@ -110,7 +110,7 @@ pub(super) fn center_of(bounds: Rect) -> Point {
 }
 
 pub(super) fn windowed_rows_telemetry(
-    app: &App,
+    app: &Application,
     window: AppWindowId,
 ) -> WindowedRowsSurfaceWindowTelemetry {
     let store = app

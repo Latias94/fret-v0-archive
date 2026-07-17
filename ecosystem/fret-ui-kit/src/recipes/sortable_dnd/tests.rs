@@ -3,12 +3,12 @@ use std::rc::Rc;
 
 use super::{SortableReorderListProps, sortable_reorder_list};
 use crate::dnd::{self, ActivationConstraint, CollisionStrategy, DndItemId};
-use fret_app::App;
 use fret_core::{
     AppWindowId, Modifiers, MouseButton, MouseButtons, PathCommand, PathConstraints, PathId,
     PathMetrics, PathService, PathStyle, Point, PointerId, PointerType, Px, Rect, Size, SvgId,
     SvgService, TextBlobId, TextConstraints, TextInput, TextMetrics, TextService,
 };
+use fret_runtime::Application;
 use fret_runtime::{FrameId, Model, TickId};
 use fret_ui::ThemeConfig;
 use fret_ui::{Theme, UiTree};
@@ -70,18 +70,18 @@ impl fret_core::MaterialService for FakeServices {
     }
 }
 
-fn bump_tick(app: &mut App) {
+fn bump_tick(app: &mut Application) {
     app.set_tick_id(TickId(app.tick_id().0.saturating_add(1)));
 }
 
-fn bump_frame(app: &mut App) {
+fn bump_frame(app: &mut Application) {
     app.set_frame_id(FrameId(app.frame_id().0.saturating_add(1)));
 }
 
 #[allow(clippy::too_many_arguments)]
 fn render(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut FakeServices,
     window: AppWindowId,
     bounds: Rect,
@@ -92,7 +92,7 @@ fn render(
     let row_ids = row_ids.clone();
     fret_ui::declarative::render_root(ui, app, services, window, bounds, "sortable", |cx| {
         row_ids.borrow_mut().clear();
-        let el = sortable_reorder_list(cx, items, props, |cx, id| {
+        let el = sortable_reorder_list::<_, _>(cx, items, props, |cx, id| {
             row_ids.borrow_mut().push(cx.root_id());
             vec![cx.text(format!("Item {}", id.0))]
         });
@@ -103,8 +103,8 @@ fn render(
 #[test]
 fn sortable_reorder_moves_item_to_over_index() {
     let window = AppWindowId::default();
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     Theme::with_global_mut(&mut app, |theme| {
@@ -268,8 +268,8 @@ fn sortable_reorder_moves_item_to_over_index() {
 #[test]
 fn sortable_reorder_inserts_before_over_when_dropping_on_upper_half() {
     let window = AppWindowId::default();
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     Theme::with_global_mut(&mut app, |theme| {
@@ -405,8 +405,8 @@ fn sortable_reorder_inserts_before_over_when_dropping_on_upper_half() {
 #[test]
 fn sortable_reorder_does_not_move_without_activation() {
     let window = AppWindowId::default();
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     Theme::with_global_mut(&mut app, |theme| {
@@ -525,8 +525,8 @@ fn sortable_reorder_does_not_move_without_activation() {
 #[test]
 fn sortable_reorder_clears_state_on_buttons_release() {
     let window = AppWindowId::default();
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     Theme::with_global_mut(&mut app, |theme| {
@@ -628,8 +628,8 @@ fn sortable_reorder_clears_state_on_buttons_release() {
 #[test]
 fn sortable_reorder_clears_tracking_on_pointer_cancel() {
     let window = AppWindowId::default();
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     Theme::with_global_mut(&mut app, |theme| {

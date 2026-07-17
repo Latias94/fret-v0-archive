@@ -2,15 +2,14 @@ use std::sync::Arc;
 
 use fret_core::{KeyCode, Modifiers};
 use fret_runtime::Model;
-use fret_ui::UiHost;
 
 use super::InputTextPickerKeyboardState;
 
 mod navigation;
 mod pick;
 
-pub(in crate::imui::text_picker_controls) fn install_picker_keyboard_handler<H: UiHost>(
-    cx: &mut fret_ui::ElementContext<'_, H>,
+pub(in crate::imui::text_picker_controls) fn install_picker_keyboard_handler(
+    cx: &mut fret_ui::ElementContext<'_>,
     input_id: fret_ui::GlobalElementId,
     model: Model<String>,
     popup_open: Model<bool>,
@@ -20,7 +19,7 @@ pub(in crate::imui::text_picker_controls) fn install_picker_keyboard_handler<H: 
 ) {
     cx.key_add_on_key_down_capture_for(
         input_id,
-        Arc::new(move |host, action_cx, down| {
+        Arc::new(move |action_cx, down| {
             if down.ime_composing
                 || down.modifiers != Modifiers::default()
                 || (down.repeat && !keyboard_repeat)
@@ -34,14 +33,12 @@ pub(in crate::imui::text_picker_controls) fn install_picker_keyboard_handler<H: 
 
             match down.key {
                 KeyCode::ArrowDown | KeyCode::ArrowUp => navigation::move_picker_highlight(
-                    host,
                     action_cx,
                     down.key == KeyCode::ArrowDown,
                     &state,
                     &visible_candidates,
                 ),
                 KeyCode::Enter | KeyCode::NumpadEnter => pick::commit_picker_highlight(
-                    host,
                     action_cx,
                     &model,
                     &popup_open,

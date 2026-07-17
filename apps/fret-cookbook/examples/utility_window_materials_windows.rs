@@ -6,7 +6,7 @@ use fret_app::{CommandId, CommandMeta, Effect, WindowRequest};
 use fret_core::{AppWindowId, Color, Px};
 use fret_render::WgpuAdapterSelectionSnapshot;
 use fret_runtime::{
-    Model, PlatformCapabilities, RunnerWindowStyleDiagnosticsStore,
+    Application, Model, PlatformCapabilities, RunnerWindowStyleDiagnosticsStore,
     WindowBackgroundMaterialRequest, WindowDecorationsRequest, WindowStyleRequest,
 };
 
@@ -25,7 +25,7 @@ const TEST_ID_TO_VIBRANCY: &str = "utility-window.materials.to_vibrancy";
 const TEST_ID_STYLE_TEXT: &str = "utility-window.materials.style_effective";
 const TEST_ID_PLATFORM_TEXT: &str = "utility-window.materials.platform";
 
-fn install_defaults_and_commands(app: &mut KernelApp) {
+fn install_defaults_and_commands(app: &mut Application) {
     // Keep a consistent cookbook look (tokens, typography).
     fret_cookbook::install_cookbook_defaults(app);
 
@@ -63,11 +63,11 @@ struct State {
 }
 
 struct UtilityWindowMaterialsModelOwner<'a> {
-    app: &'a mut KernelApp,
+    app: &'a mut Application,
 }
 
 impl<'a> UtilityWindowMaterialsModelOwner<'a> {
-    fn new(app: &'a mut KernelApp) -> Self {
+    fn new(app: &'a mut Application) -> Self {
         Self { app }
     }
 
@@ -83,7 +83,7 @@ impl<'a> UtilityWindowMaterialsModelOwner<'a> {
     }
 }
 
-fn init_window(app: &mut KernelApp, window: AppWindowId) -> State {
+fn init_window(app: &mut Application, window: AppWindowId) -> State {
     State {
         window,
         status: app.models_mut().insert(Arc::from("Idle")),
@@ -95,10 +95,10 @@ fn configure_driver(driver: UiAppDriver<State>) -> UiAppDriver<State> {
 }
 
 fn on_command(
-    app: &mut KernelApp,
+    app: &mut Application,
     _services: &mut dyn fret_core::UiServices,
     window: AppWindowId,
-    _ui: &mut UiTree<KernelApp>,
+    _ui: &mut UiTree,
     st: &mut State,
     command: &CommandId,
 ) {
@@ -127,7 +127,7 @@ fn on_command(
     app.request_redraw(window);
 }
 
-fn view(cx: &mut ElementContext<'_, KernelApp>, st: &mut State) -> ViewElements {
+fn view(cx: &mut ElementContext<'_>, st: &mut State) -> ViewElements {
     let is_windows = cfg!(target_os = "windows");
     let is_macos = cfg!(target_os = "macos");
 

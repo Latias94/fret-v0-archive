@@ -1,9 +1,9 @@
-use fret_app::App;
 use fret_core::{
     AppWindowId, FrameId, PathCommand, PathConstraints, PathId, PathMetrics, PathService,
     PathStyle, Point, Px, Rect, Scene, SceneOp, Size as CoreSize, SvgId, SvgService, TextBlobId,
     TextConstraints, TextMetrics, TextService,
 };
+use fret_runtime::Application;
 use fret_runtime::Effect;
 use fret_ui::tree::UiTree;
 use fret_ui_kit::OverlayController;
@@ -74,14 +74,14 @@ impl fret_core::MaterialService for FakeServices {
 }
 
 fn render_frame(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     window: AppWindowId,
     bounds: Rect,
     frame_id: FrameId,
     root_name: &'static str,
-    f: impl FnOnce(&mut fret_ui::ElementContext<'_, App>) -> Vec<fret_ui::element::AnyElement>,
+    f: impl FnOnce(&mut fret_ui::ElementContext<'_>) -> Vec<fret_ui::element::AnyElement>,
 ) -> (Vec<SceneOp>, Vec<Effect>) {
     app.set_frame_id(frame_id);
     OverlayController::begin_frame(app, window);
@@ -108,7 +108,7 @@ fn skeleton_respects_reduced_motion_and_does_not_request_frames() {
     let window = AppWindowId::default();
     let bounds = window_bounds();
 
-    let mut app = App::new();
+    let mut app = Application::new();
     app.with_global_mut(fret_ui::elements::ElementRuntime::new, |rt, _app| {
         rt.set_window_prefers_reduced_motion(window, Some(true));
     });
@@ -116,7 +116,7 @@ fn skeleton_respects_reduced_motion_and_does_not_request_frames() {
         rt.set_window_prefers_reduced_motion(window, Some(true));
     });
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices::default();
 
@@ -156,7 +156,7 @@ fn spinner_respects_reduced_motion_and_does_not_request_frames() {
     let window = AppWindowId::default();
     let bounds = window_bounds();
 
-    let mut app = App::new();
+    let mut app = Application::new();
     app.with_global_mut(fret_ui::elements::ElementRuntime::new, |rt, _app| {
         rt.set_window_prefers_reduced_motion(window, Some(true));
     });
@@ -164,7 +164,7 @@ fn spinner_respects_reduced_motion_and_does_not_request_frames() {
         rt.set_window_prefers_reduced_motion(window, Some(true));
     });
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices::default();
 

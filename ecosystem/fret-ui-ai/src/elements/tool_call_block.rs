@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
 use fret_core::SemanticsRole;
+use fret_ui::ElementContext;
 use fret_ui::element::{AnyElement, SemanticsProps};
-use fret_ui::{ElementContext, UiHost};
 use fret_ui_kit::{ChromeRefinement, LayoutRefinement};
 
 use crate::elements::{Tool, ToolContent, ToolHeader, ToolInput, ToolOutput, ToolStatus};
@@ -73,7 +73,7 @@ impl ToolCallBlock {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let call = self.call;
         let status = ToolStatus::from_tool_call_state(call.state);
         let mut header = ToolHeader::new(call.name.clone(), status);

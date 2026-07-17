@@ -22,8 +22,8 @@
 //! or for authoring new presence-like drivers.
 
 use fret_core::{Px, Size};
+use fret_ui::ElementContext;
 use fret_ui::theme::CubicBezier;
-use fret_ui::{ElementContext, UiHost};
 use std::time::Duration;
 
 pub use crate::headless::transition::{TransitionOutput, TransitionTimeline};
@@ -51,18 +51,14 @@ impl TransitionProfile {
 
 /// Drive a transition using the UI runtime's monotonic clock (same duration for open/close).
 #[track_caller]
-pub fn drive_transition<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-    open: bool,
-    ticks: u64,
-) -> TransitionOutput {
+pub fn drive_transition(cx: &mut ElementContext<'_>, open: bool, ticks: u64) -> TransitionOutput {
     crate::declarative::transition::drive_transition(cx, open, ticks)
 }
 
 /// Drive a transition using the UI runtime's monotonic clock, with separate open/close durations.
 #[track_caller]
-pub fn drive_transition_with_durations<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn drive_transition_with_durations(
+    cx: &mut ElementContext<'_>,
     open: bool,
     open_ticks: u64,
     close_ticks: u64,
@@ -77,8 +73,8 @@ pub fn drive_transition_with_durations<H: UiHost>(
 
 /// Drive a transition with separate durations and a custom easing curve.
 #[track_caller]
-pub fn drive_transition_with_durations_and_easing<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn drive_transition_with_durations_and_easing(
+    cx: &mut ElementContext<'_>,
     open: bool,
     open_ticks: u64,
     close_ticks: u64,
@@ -98,8 +94,8 @@ pub fn drive_transition_with_durations_and_easing<H: UiHost>(
 /// When `animate_on_mount` is `false`, the first render snaps to the target state and only
 /// subsequent open/close changes animate.
 #[track_caller]
-pub fn drive_transition_with_durations_and_easing_with_mount_behavior<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn drive_transition_with_durations_and_easing_with_mount_behavior(
+    cx: &mut ElementContext<'_>,
     open: bool,
     open_ticks: u64,
     close_ticks: u64,
@@ -121,8 +117,8 @@ pub fn drive_transition_with_durations_and_easing_with_mount_behavior<H: UiHost>
 /// When `animate_on_mount` is `false`, the first render snaps to the target state and only
 /// subsequent open/close changes animate.
 #[track_caller]
-pub fn drive_transition_with_durations_and_cubic_bezier_duration_with_mount_behavior<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn drive_transition_with_durations_and_cubic_bezier_duration_with_mount_behavior(
+    cx: &mut ElementContext<'_>,
     open: bool,
     open_duration: Duration,
     close_duration: Duration,
@@ -141,8 +137,8 @@ pub fn drive_transition_with_durations_and_cubic_bezier_duration_with_mount_beha
 
 /// Drive a transition using a reusable [`TransitionProfile`].
 #[track_caller]
-pub fn drive_transition_with_profile<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn drive_transition_with_profile(
+    cx: &mut ElementContext<'_>,
     open: bool,
     profile: TransitionProfile,
 ) -> TransitionOutput {
@@ -157,8 +153,8 @@ pub fn drive_transition_with_profile<H: UiHost>(
 
 /// Drive a transition using a reusable [`TransitionProfile`] and explicit mount behavior.
 #[track_caller]
-pub fn drive_transition_with_profile_and_mount_behavior<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn drive_transition_with_profile_and_mount_behavior(
+    cx: &mut ElementContext<'_>,
     open: bool,
     profile: TransitionProfile,
     animate_on_mount: bool,
@@ -190,8 +186,8 @@ pub fn lerp_size(from: Size, to: Size, t: f32) -> Size {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use fret_app::App;
     use fret_core::{AppWindowId, Point, Rect, Size as CoreSize};
+    use fret_runtime::Application;
     use fret_runtime::{FrameId, TickId};
 
     fn bounds() -> Rect {
@@ -213,7 +209,7 @@ mod tests {
     #[test]
     fn wrapper_drivers_keep_independent_state_per_call_site() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         app.set_tick_id(TickId(1));
         app.set_frame_id(FrameId(1));
@@ -236,7 +232,7 @@ mod tests {
     #[test]
     fn wrapper_can_snap_on_mount_then_animate_on_toggle() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         app.set_tick_id(TickId(1));
         app.set_frame_id(FrameId(1));

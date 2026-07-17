@@ -2,14 +2,10 @@ use std::sync::Arc;
 
 use fret_core::SemanticsRole;
 use fret_runtime::ActionId;
-use fret_ui::UiHost;
 
 use crate::imui::{MenuItemOptions, ResponseExt, UiWriterImUiFacadeExt};
 
-pub(in crate::imui) fn menu_item_action_with_options<
-    H: UiHost,
-    W: UiWriterImUiFacadeExt<H> + ?Sized,
->(
+pub(in crate::imui) fn menu_item_action_with_options<H, W: UiWriterImUiFacadeExt<H> + ?Sized>(
     ui: &mut W,
     label: Arc<str>,
     action: ActionId,

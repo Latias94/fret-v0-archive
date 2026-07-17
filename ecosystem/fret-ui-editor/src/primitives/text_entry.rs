@@ -9,7 +9,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use fret_runtime::{CommandId, TimerToken};
-use fret_ui::{ElementContext, GlobalElementId, UiHost};
+use fret_ui::action::ActivateReason;
+use fret_ui::{ElementContext, GlobalElementId};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum EditorTextCancelBehavior {
@@ -33,8 +34,8 @@ pub(crate) struct EditorTextEntryFocusState {
 }
 
 #[track_caller]
-pub(crate) fn editor_text_entry_focus_state<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(crate) fn editor_text_entry_focus_state(
+    cx: &mut ElementContext<'_>,
 ) -> Arc<Mutex<EditorTextEntryFocusState>> {
     cx.slot_state(
         || Arc::new(Mutex::new(EditorTextEntryFocusState::default())),
@@ -42,8 +43,8 @@ pub(crate) fn editor_text_entry_focus_state<H: UiHost>(
     )
 }
 
-pub(crate) fn sync_editor_text_entry_focus_selection<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(crate) fn sync_editor_text_entry_focus_selection(
+    cx: &mut ElementContext<'_>,
     focus_state: &Arc<Mutex<EditorTextEntryFocusState>>,
     input_id: GlobalElementId,
     is_focused: bool,
@@ -86,7 +87,7 @@ pub(crate) fn sync_editor_text_entry_focus_selection<H: UiHost>(
     // Shared text-entry helpers may be composed with control-local timer hooks on the same input.
     cx.timer_add_on_timer_for(
         input_id,
-        Arc::new(move |host, action_cx, token| {
+        Arc::new(move |host, token| {
             let mut state = focus_state_for_timer
                 .lock()
                 .unwrap_or_else(|e| e.into_inner());
@@ -98,8 +99,8 @@ pub(crate) fn sync_editor_text_entry_focus_selection<H: UiHost>(
                 return false;
             }
             state.pending_select_all = false;
-            host.dispatch_command(Some(action_cx.window), CommandId::from("edit.select_all"));
-            host.request_redraw(action_cx.window);
+            host.dispatch_command(CommandId::from("edit.select_all"), ActivateReason::Keyboard);
+            host.request_redraw();
             false
         }),
     );

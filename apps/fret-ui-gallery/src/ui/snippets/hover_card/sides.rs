@@ -7,8 +7,8 @@ use fret_ui_kit::IntoUiElement;
 use fret_ui_kit::declarative::text as decl_text;
 use fret_ui_shadcn::{facade as shadcn, prelude::*};
 
-fn side_content<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn side_content(
+    cx: &mut ElementContext<'_>,
     side_label: &'static str,
     test_id: &'static str,
 ) -> shadcn::HoverCardContent {
@@ -21,14 +21,14 @@ fn side_content<H: UiHost>(
     shadcn::HoverCardContent::build(cx, |_cx| [body]).test_id(test_id)
 }
 
-fn card<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn card(
+    cx: &mut ElementContext<'_>,
     side: shadcn::HoverCardSide,
     label: &'static str,
     trigger_test_id: &'static str,
     content_test_id: &'static str,
     root_test_id: &'static str,
-) -> impl IntoUiElement<H> + use<H> {
+) -> impl IntoUiElement + use<> {
     let content = side_content(cx, label, content_test_id).side(side);
     shadcn::HoverCard::new(
         cx,

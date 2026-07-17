@@ -1,7 +1,7 @@
 use fret_core::{NodeId, Point, Px, Rect};
+use fret_ui::ElementContext;
 use fret_ui::elements::GlobalElementId;
 use fret_ui::scroll::ScrollHandle;
-use fret_ui::{ElementContext, UiHost};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ActiveOption {
@@ -21,16 +21,16 @@ pub fn active_element_for_index(
 /// This is a small helper for cmdk/listbox-like composite widgets where:
 /// - focus stays on an owner node (often a `TextField`), and
 /// - the highlighted option is exposed via `active_descendant` (ADR 0073).
-pub fn active_descendant_for_index<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn active_descendant_for_index(
+    cx: &mut ElementContext<'_>,
     elements: &[GlobalElementId],
     active_index: Option<usize>,
 ) -> Option<NodeId> {
     active_option_for_index(cx, elements, active_index).map(|opt| opt.node)
 }
 
-pub fn active_option_for_index<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn active_option_for_index(
+    cx: &mut ElementContext<'_>,
     elements: &[GlobalElementId],
     active_index: Option<usize>,
 ) -> Option<ActiveOption> {
@@ -117,8 +117,8 @@ pub fn scroll_handle_align_top_y(handle: &ScrollHandle, viewport: Rect, child: R
 ///
 /// This uses last-frame bounds for both the scroll viewport element and the active item element.
 /// When either bound is missing, it does nothing.
-pub fn scroll_active_element_into_view_y<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn scroll_active_element_into_view_y(
+    cx: &mut ElementContext<'_>,
     handle: &ScrollHandle,
     viewport_element: GlobalElementId,
     active_element: GlobalElementId,
@@ -137,8 +137,8 @@ pub fn scroll_active_element_into_view_y<H: UiHost>(
 ///
 /// This uses last-frame bounds for both the scroll viewport element and the active item element.
 /// When either bound is missing, it does nothing.
-pub fn scroll_active_element_align_top_y<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn scroll_active_element_align_top_y(
+    cx: &mut ElementContext<'_>,
     handle: &ScrollHandle,
     viewport_element: GlobalElementId,
     active_element: GlobalElementId,

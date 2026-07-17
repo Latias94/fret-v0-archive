@@ -1,6 +1,6 @@
 use fret_runtime::Model;
 use fret_ui::element::PressableState;
-use fret_ui::{ElementContext, GlobalElementId, UiHost};
+use fret_ui::{ElementContext, GlobalElementId};
 
 use super::super::super::{ResponseExt, item_behavior};
 
@@ -11,8 +11,8 @@ mod response;
 
 pub(super) use options::CheckboxBehaviorOptions;
 
-pub(super) fn install_checkbox_behavior<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn install_checkbox_behavior(
+    cx: &mut ElementContext<'_>,
     id: GlobalElementId,
     state: PressableState,
     model: Model<bool>,

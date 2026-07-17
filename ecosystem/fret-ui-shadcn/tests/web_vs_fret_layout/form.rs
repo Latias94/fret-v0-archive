@@ -486,8 +486,8 @@ fn web_find_input_group_container_containing<'a>(
         .expect("web input-group container")
 }
 
-fn form_trailing_icon_button<H: fret_ui::UiHost>(
-    cx: &mut fret_ui::ElementContext<'_, H>,
+fn form_trailing_icon_button(
+    cx: &mut fret_ui::ElementContext<'_>,
     a11y_label: &str,
 ) -> fret_ui::element::AnyElement {
     let icon = cx.semantics(

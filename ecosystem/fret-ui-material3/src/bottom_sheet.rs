@@ -16,7 +16,7 @@ use fret_ui::element::{
     InteractivityGateProps, LayoutStyle, Length, MainAlign, Overflow, PressableA11y,
     PressableProps, RingPlacement, RingStyle,
 };
-use fret_ui::{ElementContext, Invalidation, Theme, UiHost};
+use fret_ui::{ElementContext, Invalidation, Theme};
 use fret_ui_kit::declarative::controllable_state;
 use fret_ui_kit::overlay_controller;
 use fret_ui_kit::primitives::dismissable_layer::{
@@ -96,10 +96,10 @@ impl DockedBottomSheet {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost, I>(
+    pub fn into_element<I>(
         self,
-        cx: &mut ElementContext<'_, H>,
-        content: impl FnOnce(&mut ElementContext<'_, H>) -> I,
+        cx: &mut ElementContext<'_>,
+        content: impl FnOnce(&mut ElementContext<'_>) -> I,
     ) -> AnyElement
     where
         I: IntoIterator<Item = AnyElement>,
@@ -269,8 +269,8 @@ impl ModalBottomSheet {
     ///
     /// When `open` is `None`, the sheet stores its internal open model at the root call site and
     /// initializes it from `default_open`.
-    pub fn new_controllable<H: UiHost>(
-        cx: &mut ElementContext<'_, H>,
+    pub fn new_controllable(
+        cx: &mut ElementContext<'_>,
         open: Option<Model<bool>>,
         default_open: bool,
     ) -> Self {
@@ -279,7 +279,7 @@ impl ModalBottomSheet {
     }
 
     /// Default teaching-surface constructor for a sheet that owns its open model.
-    pub fn uncontrolled<H: UiHost>(cx: &mut ElementContext<'_, H>) -> Self {
+    pub fn uncontrolled(cx: &mut ElementContext<'_>) -> Self {
         Self::new_controllable(cx, None, false)
     }
 
@@ -324,11 +324,11 @@ impl ModalBottomSheet {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost, I>(
+    pub fn into_element<I>(
         self,
-        cx: &mut ElementContext<'_, H>,
-        underlay: impl FnOnce(&mut ElementContext<'_, H>) -> AnyElement,
-        content: impl FnOnce(&mut ElementContext<'_, H>) -> I,
+        cx: &mut ElementContext<'_>,
+        underlay: impl FnOnce(&mut ElementContext<'_>) -> AnyElement,
+        content: impl FnOnce(&mut ElementContext<'_>) -> I,
     ) -> AnyElement
     where
         I: IntoIterator<Item = AnyElement>,
@@ -378,9 +378,9 @@ impl ModalBottomSheet {
 
                 let dismiss_handler: OnDismissRequest = on_dismiss_request.unwrap_or_else(|| {
                     let open = open.clone();
-                    Arc::new(move |host, action_cx, _cx: &mut DismissRequestCx| {
-                        let _ = host.models_mut().update(&open, |v| *v = false);
-                        host.request_redraw(action_cx.window);
+                    Arc::new(move |action_cx, _cx: &mut DismissRequestCx| {
+                        let _ = action_cx.update_model(&open, |v| *v = false);
+                        action_cx.request_redraw();
                     })
                 });
                 let dismiss_handler_for_request = dismiss_handler.clone();
@@ -434,17 +434,13 @@ impl ModalBottomSheet {
                                         if open_now {
                                             let on_activate: OnActivate = {
                                                 let dismiss_handler = dismiss_handler.clone();
-                                                Arc::new(move |host, action_cx, _reason| {
+                                                Arc::new(move |action_cx, _reason| {
                                                     let mut dismiss_cx = DismissRequestCx::new(
                                                         DismissReason::OutsidePress {
                                                             pointer: None,
                                                         },
                                                     );
-                                                    dismiss_handler(
-                                                        host,
-                                                        action_cx,
-                                                        &mut dismiss_cx,
-                                                    );
+                                                    dismiss_handler(action_cx, &mut dismiss_cx);
                                                 })
                                             };
                                             cx.pressable_on_activate(on_activate);
@@ -544,8 +540,8 @@ struct ModalBottomSheetMotion {
 }
 
 #[track_caller]
-fn drive_modal_bottom_sheet_motion<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn drive_modal_bottom_sheet_motion(
+    cx: &mut ElementContext<'_>,
     open: bool,
     open_duration_ms: Option<u32>,
     close_duration_ms: Option<u32>,
@@ -632,8 +628,8 @@ fn fullscreen_motion_layout() -> LayoutStyle {
     layout
 }
 
-fn wrap_interactivity_gated<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn wrap_interactivity_gated(
+    cx: &mut ElementContext<'_>,
     interactive: bool,
     children: Vec<AnyElement>,
 ) -> AnyElement {
@@ -648,8 +644,8 @@ fn wrap_interactivity_gated<H: UiHost>(
     )
 }
 
-fn drag_handle_element<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn drag_handle_element(
+    cx: &mut ElementContext<'_>,
     drag_handle_test_id: Option<&Arc<str>>,
 ) -> AnyElement {
     let (width, height, color) = {
@@ -725,8 +721,8 @@ fn absolute_fill_layout() -> LayoutStyle {
 
 #[cfg(test)]
 mod tests {
-    use fret_app::App;
     use fret_core::{AppWindowId, Point, Rect, Size};
+    use fret_runtime::Application;
     use fret_ui::elements::with_element_cx;
     use fret_ui_kit::declarative::model_watch::ModelWatchExt as _;
 
@@ -742,7 +738,7 @@ mod tests {
     #[test]
     fn modal_bottom_sheet_new_controllable_uses_controlled_model_when_provided() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let controlled = app.models_mut().insert(true);
 
         with_element_cx(
@@ -760,7 +756,7 @@ mod tests {
     #[test]
     fn modal_bottom_sheet_new_controllable_applies_default_open() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         with_element_cx(
             &mut app,
@@ -782,7 +778,7 @@ mod tests {
     #[test]
     fn modal_bottom_sheet_uncontrolled_multiple_instances_do_not_share_open_model() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         with_element_cx(
             &mut app,

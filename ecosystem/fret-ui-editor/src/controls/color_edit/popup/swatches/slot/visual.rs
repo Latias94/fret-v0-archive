@@ -1,6 +1,6 @@
 use fret_core::{Color, Corners, Edges, Px};
+use fret_ui::ElementContext;
 use fret_ui::element::{AnyElement, ContainerProps, LayoutStyle, Length, Overflow, SizeStyle};
-use fret_ui::{ElementContext, UiHost};
 
 use super::super::super::super::ColorEditAlphaPreview;
 use super::super::super::preview::color_preview_stack;
@@ -13,8 +13,8 @@ pub(super) struct PresetSwatchVisualArgs {
     pub(super) idle_border_color: Color,
 }
 
-pub(super) fn preset_swatch_visual<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn preset_swatch_visual(
+    cx: &mut ElementContext<'_>,
     args: PresetSwatchVisualArgs,
 ) -> AnyElement {
     let PresetSwatchVisualArgs {

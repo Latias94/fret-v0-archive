@@ -1,9 +1,10 @@
 use fret::app::RenderContextAccess as _;
 use fret::component::prelude::{ColorRef, IntoUiElement, Radius, Space, Theme, UiExt, ui};
-use fret::{FretApp, advanced::prelude::*, shadcn};
+use fret::{FretApp, UiChild, advanced::prelude::*, shadcn};
 use fret_core::scene::{EffectChain, EffectMode, EffectParamsV1, EffectQuality, EffectStep};
 use fret_core::{AppWindowId, Color, EffectId, Px, SemanticsRole};
 use fret_render::RendererCapabilities;
+use fret_runtime::Application;
 use fret_ui::element::{
     AnyElement, EffectLayerProps, LayoutStyle, Length, SemanticsDecoration, SpacerProps,
 };
@@ -57,7 +58,7 @@ struct CookbookCustomV1Effect(Option<EffectId>);
 
 struct CustomV1BasicsView;
 
-fn install_custom_effect(app: &mut KernelApp, effects: &mut dyn fret_core::CustomEffectService) {
+fn install_custom_effect(app: &mut Application, effects: &mut dyn fret_core::CustomEffectService) {
     let mut program = CustomEffectProgramV1::wgsl_utf8(WGSL);
     let id = program.ensure_registered(effects).ok();
     app.set_global(CookbookCustomV1Effect(id));
@@ -67,9 +68,9 @@ fn panel_shell<B>(
     cx: &mut AppComponentCx<'_>,
     title: &'static str,
     body: B,
-) -> impl IntoUiElement<KernelApp> + use<B>
+) -> impl UiChild + use<B>
 where
-    B: IntoUiElement<KernelApp>,
+    B: UiChild,
 {
     let theme = cx.theme_snapshot();
     let body = body.into_element(cx);
@@ -96,10 +97,7 @@ where
     .w_full()
 }
 
-fn preview_content(
-    cx: &mut AppComponentCx<'_>,
-    label: &'static str,
-) -> impl IntoUiElement<KernelApp> + use<> {
+fn preview_content(cx: &mut AppComponentCx<'_>, label: &'static str) -> impl UiChild + use<> {
     let theme = cx.theme_snapshot();
     let muted_foreground = ColorRef::Color(theme.color_token("muted-foreground"));
 
@@ -138,7 +136,7 @@ fn preview_content(
 }
 
 impl View for CustomV1BasicsView {
-    fn init(_app: &mut KernelApp, _window: AppWindowId) -> Self {
+    fn init(_app: &mut Application, _window: AppWindowId) -> Self {
         Self
     }
 
@@ -157,7 +155,7 @@ impl View for CustomV1BasicsView {
             .set::<act::SetStrengthHigh>(0.75f32);
 
         let caps_supported = cx
-            .app
+            .app()
             .global::<RendererCapabilities>()
             .map(|caps| caps.custom_effect_v1)
             .unwrap_or(false);
@@ -167,11 +165,13 @@ impl View for CustomV1BasicsView {
         let strength = strength_state.paint(cx).value_or(0.35f32);
 
         let effect_id = cx
-            .app
+            .app()
             .global::<CookbookCustomV1Effect>()
             .and_then(|value| value.0);
         let registered_value = if effect_id.is_some() { 1.0 } else { 0.0 };
         let enabled_value = if enabled { 1.0 } else { 0.0 };
+
+        let cx = cx.elements();
 
         let supported_badge = shadcn::Badge::new(if caps_supported {
             "CustomV1: supported"

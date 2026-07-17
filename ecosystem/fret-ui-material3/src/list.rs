@@ -12,14 +12,14 @@ use fret_core::{
 };
 use fret_icons::IconId;
 use fret_runtime::Model;
-use fret_ui::action::{OnActivate, UiActionHostExt as _};
+use fret_ui::action::OnActivate;
 use fret_ui::element::{
     AnyElement, ContainerProps, CrossAlign, FlexProps, Length, MainAlign, Overflow,
     PointerRegionProps, PressableA11y, PressableProps, RovingFlexProps, SemanticsProps,
     SvgIconProps, TextProps,
 };
 use fret_ui::elements::ElementContext;
-use fret_ui::{Invalidation, Theme, UiHost};
+use fret_ui::{Invalidation, Theme};
 use fret_ui_kit::declarative::controllable_state;
 use fret_ui_kit::typography::{self, TextIntent};
 
@@ -129,8 +129,8 @@ impl List {
         }
     }
 
-    pub fn new_controllable<H: UiHost>(
-        cx: &mut ElementContext<'_, H>,
+    pub fn new_controllable(
+        cx: &mut ElementContext<'_>,
         value: Option<Model<Arc<str>>>,
         default_value: impl Into<Arc<str>>,
     ) -> Self {
@@ -139,10 +139,7 @@ impl List {
         Self::new(value)
     }
 
-    pub fn uncontrolled<H: UiHost>(
-        cx: &mut ElementContext<'_, H>,
-        default_value: impl Into<Arc<str>>,
-    ) -> Self {
+    pub fn uncontrolled(cx: &mut ElementContext<'_>, default_value: impl Into<Arc<str>>) -> Self {
         Self::new_controllable(cx, None, default_value)
     }
 
@@ -181,7 +178,7 @@ impl List {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let List {
             model,
             items,
@@ -269,7 +266,7 @@ impl List {
                     },
                     move |cx| {
                         vec![cx.roving_flex(roving, move |cx| {
-                            cx.roving_on_navigate(Arc::new(|_host, _cx, it| {
+                            cx.roving_on_navigate(Arc::new(|_action_cx, it| {
                                 use fret_ui::action::RovingNavigateResult;
 
                                 let is_disabled = |idx: usize| -> bool {
@@ -324,22 +321,22 @@ impl List {
                                 RovingNavigateResult::Handled { target }
                             }));
 
-                            cx.roving_on_active_change(Arc::new(move |host, action_cx, idx| {
+                            cx.roving_on_active_change(Arc::new(move |action_cx, idx| {
                                 let Some(value) =
                                     items_for_roving.get(idx).map(|it| it.value.clone())
                                 else {
                                     return;
                                 };
-                                let already_selected = host
-                                    .models_mut()
-                                    .read(&model_for_roving, |v| v.as_ref() == value.as_ref())
-                                    .ok()
+                                let already_selected = action_cx
+                                    .update_model(&model_for_roving, |v| {
+                                        v.as_ref() == value.as_ref()
+                                    })
                                     .unwrap_or(false);
                                 if already_selected {
                                     return;
                                 }
-                                let _ = host.update_model(&model_for_roving, |v| *v = value);
-                                host.request_redraw(action_cx.window);
+                                let _ = action_cx.update_model(&model_for_roving, |v| *v = value);
+                                action_cx.request_redraw();
                             }));
 
                             items
@@ -366,8 +363,8 @@ impl List {
     }
 }
 
-fn list_item<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn list_item(
+    cx: &mut ElementContext<'_>,
     model: Model<Arc<str>>,
     item: &ListItem,
     idx: usize,
@@ -412,17 +409,15 @@ fn list_item<H: UiHost>(
         if enabled {
             let model_for_press = model.clone();
             let value_for_press = value.clone();
-            let handler: OnActivate = Arc::new(move |host, action_cx, _reason| {
-                let already_selected = host
-                    .models_mut()
-                    .read(&model_for_press, |v| v.as_ref() == value_for_press.as_ref())
-                    .ok()
+            let handler: OnActivate = Arc::new(move |action_cx, _reason| {
+                let already_selected = action_cx
+                    .update_model(&model_for_press, |v| v.as_ref() == value_for_press.as_ref())
                     .unwrap_or(false);
                 if already_selected {
                     return;
                 }
-                let _ = host.update_model(&model_for_press, |v| *v = value_for_press.clone());
-                host.request_redraw(action_cx.window);
+                let _ = action_cx.update_model(&model_for_press, |v| *v = value_for_press.clone());
+                action_cx.request_redraw();
             });
             cx.pressable_on_activate(handler);
         }
@@ -487,7 +482,7 @@ fn list_item<H: UiHost>(
             props.layout.size.width = Length::Fill;
             props.layout.size.height = Length::Fill;
             cx.pointer_region(props, |cx| {
-                cx.pointer_region_on_pointer_down(Arc::new(|_host, _cx, _down| false));
+                cx.pointer_region_on_pointer_down(Arc::new(|_action_cx, _down| false));
 
                 let now_frame = cx.frame_id.0;
                 let focus_visible =
@@ -731,12 +726,7 @@ fn interaction_state(
     }
 }
 
-fn list_icon<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-    icon: &IconId,
-    color: Color,
-    size: Px,
-) -> AnyElement {
+fn list_icon(cx: &mut ElementContext<'_>, icon: &IconId, color: Color, size: Px) -> AnyElement {
     let svg = svg_source_for_icon(cx, icon);
 
     let mut props = SvgIconProps::new(svg);
@@ -747,8 +737,8 @@ fn list_icon<H: UiHost>(
     cx.svg_icon_props(props)
 }
 
-fn list_item_text<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn list_item_text(
+    cx: &mut ElementContext<'_>,
     text: &Arc<str>,
     style: TextStyle,
     color: Color,
@@ -784,8 +774,8 @@ struct ListTextSlot {
     fill: bool,
 }
 
-fn list_item_multiline_body<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn list_item_multiline_body(
+    cx: &mut ElementContext<'_>,
     headline_el: AnyElement,
     overline: Option<ListTextSlot>,
     supporting: Option<ListTextSlot>,
@@ -876,9 +866,9 @@ fn list_item_multiline_body<H: UiHost>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use fret_app::App;
     use fret_core::{Point, Rect, Size};
     use fret_icons::ids;
+    use fret_runtime::Application;
     use fret_ui::element::{ElementKind, TextProps};
 
     fn bounds() -> Rect {
@@ -901,7 +891,7 @@ mod tests {
     #[test]
     fn list_item_labels_can_shrink_between_icon_slots() {
         let window = fret_core::AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let selected = Arc::<str>::from("inbox");
         let label = Arc::<str>::from(
             "A very long list item label that should shrink between the leading and trailing icons",
@@ -931,8 +921,8 @@ mod tests {
 #[cfg(test)]
 mod controllable_state_tests {
     use super::*;
-    use fret_app::App;
     use fret_core::{AppWindowId, Point, Rect, Size};
+    use fret_runtime::Application;
     use fret_ui::elements::with_element_cx;
     use fret_ui_kit::declarative::model_watch::ModelWatchExt as _;
 
@@ -946,7 +936,7 @@ mod controllable_state_tests {
     #[test]
     fn list_new_controllable_uses_controlled_value_when_provided() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let controlled = app.models_mut().insert(Arc::<str>::from("beta"));
 
         with_element_cx(&mut app, window, bounds(), "m3-list-controlled", |cx| {
@@ -958,7 +948,7 @@ mod controllable_state_tests {
     #[test]
     fn list_new_controllable_applies_default_value() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         with_element_cx(&mut app, window, bounds(), "m3-list-default", |cx| {
             let list = List::new_controllable(cx, None, "alpha");
@@ -974,7 +964,7 @@ mod controllable_state_tests {
     #[test]
     fn list_uncontrolled_multiple_instances_do_not_share_models() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         with_element_cx(&mut app, window, bounds(), "m3-list-uncontrolled", |cx| {
             let a = List::uncontrolled(cx, "alpha");

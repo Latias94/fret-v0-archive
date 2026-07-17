@@ -11,7 +11,7 @@ fn combo_model_popup_escape_closes_and_restores_trigger_focus() {
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
 
@@ -52,7 +52,7 @@ fn combo_model_popup_escape_closes_and_restores_trigger_focus() {
     let focus_before_open = ui.focus();
     assert!(focus_before_open.is_some());
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let _root = run_frame(
         &mut ui,
         &mut app,
@@ -91,7 +91,7 @@ fn combo_model_popup_escape_closes_and_restores_trigger_focus() {
         Modifiers::default(),
     );
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let _root = run_frame(
         &mut ui,
         &mut app,
@@ -135,7 +135,7 @@ fn combo_model_popup_scope_override_controls_popup_test_id() {
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
 
@@ -174,7 +174,7 @@ fn combo_model_popup_scope_override_controls_popup_test_id() {
     );
     click_at(&mut ui, &mut app, &mut services, trigger);
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let _root = run_frame(
         &mut ui,
         &mut app,

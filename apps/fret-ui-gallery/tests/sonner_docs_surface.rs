@@ -75,7 +75,7 @@ fn sonner_docs_snippets_stay_copyable_and_message_oriented() {
     }
 
     for needle in [
-        "sonner.toast_message(",
+        "sonner.toast_message_action(",
         "\"Event has been created.\"",
         "let toaster = shadcn::Toaster::new().into_element(cx);",
     ] {
@@ -86,11 +86,11 @@ fn sonner_docs_snippets_stay_copyable_and_message_oriented() {
     }
 
     for needle in [
-        "sonner.toast_success_message(",
-        "sonner.toast_info_message(",
-        "sonner.toast_warning_message(",
-        "sonner.toast_error_message(",
-        "let promise = sonner.toast_promise(host, action_cx.window, \"Loading...\");",
+        "sonner.toast_success_message_action(",
+        "sonner.toast_info_message_action(",
+        "sonner.toast_warning_message_action(",
+        "sonner.toast_error_message_action(",
+        "let promise = sonner.toast_promise_action(host, \"Loading...\");",
         "let toaster = shadcn::Toaster::new().into_element(cx);",
     ] {
         assert!(

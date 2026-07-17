@@ -6,7 +6,6 @@ use super::DockViewportLayout;
 use super::prelude_core::*;
 use super::prelude_runtime::*;
 use super::services::DockFocusRequestService;
-use fret_ui::UiHost;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DockPanelCatalogError {
@@ -265,8 +264,8 @@ impl DockManager {
         None
     }
 
-    pub fn request_activate_panel<H: UiHost>(
-        host: &mut H,
+    pub fn request_activate_panel(
+        host: &mut fret_runtime::Application,
         sender: fret_core::AppWindowId,
         preferred_windows: impl IntoIterator<Item = fret_core::AppWindowId>,
         panel: PanelKey,

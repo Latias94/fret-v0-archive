@@ -3,15 +3,15 @@
 use std::sync::Arc;
 
 use fret_ui::element::AnyElement;
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 
 use crate::primitives::EditorDensity;
 use crate::primitives::chrome::ResolvedEditorFrameChrome;
 use crate::primitives::colors::editor_muted_foreground;
 use crate::primitives::input_group::editor_text_segment;
 
-pub(super) fn numeric_input_affix_segment<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn numeric_input_affix_segment(
+    cx: &mut ElementContext<'_>,
     density: EditorDensity,
     frame_chrome: ResolvedEditorFrameChrome,
     text: Option<Arc<str>>,

@@ -462,7 +462,7 @@ fn linear_easing() -> CubicBezier {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use fret_app::App;
+    use fret_runtime::Application;
     use fret_ui::{Theme, theme::ThemeConfig};
 
     fn color(r: f32, g: f32, b: f32, a: f32) -> Color {
@@ -502,7 +502,7 @@ mod tests {
 
     #[test]
     fn pressable_state_layer_opacity_uses_material_interaction_fallbacks() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let mut patch = ThemeConfig::default();
         patch
             .numbers
@@ -532,7 +532,7 @@ mod tests {
 
     #[test]
     fn pressable_state_layer_opacity_or_keeps_explicit_default() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let mut patch = ThemeConfig::default();
         patch
             .numbers
@@ -572,7 +572,7 @@ mod tests {
 
     #[test]
     fn system_state_layer_opacity_uses_theme_then_material_defaults() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let mut patch = ThemeConfig::default();
         patch
             .numbers
@@ -593,7 +593,7 @@ mod tests {
 
     #[test]
     fn metric_chain_prefers_first_present_material_metric() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let mut patch = ThemeConfig::default();
         patch
             .metrics
@@ -614,7 +614,7 @@ mod tests {
 
     #[test]
     fn corners_value_prefers_structured_corners_over_metric_fallback() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let mut patch = ThemeConfig::default();
         patch.metrics.insert("md.comp.test.shape".to_string(), 12.0);
         patch.corners.insert(
@@ -643,7 +643,7 @@ mod tests {
 
     #[test]
     fn corners_value_maps_uniform_metric_to_corners() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let mut patch = ThemeConfig::default();
         patch.metrics.insert("md.comp.test.shape".to_string(), 14.0);
         Theme::with_global_mut(&mut app, |theme| theme.apply_config_patch(&patch));

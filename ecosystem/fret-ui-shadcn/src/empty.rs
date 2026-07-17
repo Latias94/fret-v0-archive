@@ -1,11 +1,10 @@
-use std::marker::PhantomData;
 use std::sync::Arc;
 
 use fret_core::{Edges, FontWeight, Px, TextAlign, TextOverflow, TextWrap};
 use fret_ui::element::{
     AnyElement, CrossAlign, ElementKind, FlexProps, LayoutQueryRegionProps, MainAlign,
 };
-use fret_ui::{ElementContext, Invalidation, Theme, UiHost};
+use fret_ui::{ElementContext, Invalidation, Theme};
 use fret_ui_kit::declarative::style as decl_style;
 use fret_ui_kit::typography::scope_description_text;
 use fret_ui_kit::{
@@ -29,15 +28,14 @@ impl Empty {
         }
     }
 
-    pub fn build<H: UiHost, B>(build: B) -> EmptyBuild<H, B>
+    pub fn build<B>(build: B) -> EmptyBuild<B>
     where
-        B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+        B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
     {
         EmptyBuild {
             build: Some(build),
             chrome: ChromeRefinement::default(),
             layout: LayoutRefinement::default(),
-            _phantom: PhantomData,
         }
     }
 
@@ -52,7 +50,7 @@ impl Empty {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).snapshot();
 
         let border = theme.color_token("border");
@@ -146,14 +144,13 @@ impl EmptyHeader {
         }
     }
 
-    pub fn build<H: UiHost, B>(build: B) -> EmptyHeaderBuild<H, B>
+    pub fn build<B>(build: B) -> EmptyHeaderBuild<B>
     where
-        B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+        B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
     {
         EmptyHeaderBuild {
             build: Some(build),
             layout: LayoutRefinement::default(),
-            _phantom: PhantomData,
         }
     }
 
@@ -163,7 +160,7 @@ impl EmptyHeader {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).snapshot();
         let gap = MetricRef::space(Space::N2).resolve(&theme);
         let max_w = MetricRef::Px(Px(384.0));
@@ -215,16 +212,15 @@ impl EmptyMedia {
         }
     }
 
-    pub fn build<H: UiHost, B>(build: B) -> EmptyMediaBuild<H, B>
+    pub fn build<B>(build: B) -> EmptyMediaBuild<B>
     where
-        B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+        B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
     {
         EmptyMediaBuild {
             build: Some(build),
             variant: EmptyMediaVariant::default(),
             chrome: ChromeRefinement::default(),
             layout: LayoutRefinement::default(),
-            _phantom: PhantomData,
         }
     }
 
@@ -244,7 +240,7 @@ impl EmptyMedia {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).snapshot();
 
         let mut layout = LayoutRefinement::default()
@@ -313,7 +309,7 @@ impl EmptyTitle {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).snapshot();
         let fg = theme.color_token("foreground");
         let px = theme
@@ -438,7 +434,7 @@ impl EmptyDescription {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).snapshot();
 
         scope_description_text(
@@ -470,14 +466,13 @@ impl EmptyContent {
         }
     }
 
-    pub fn build<H: UiHost, B>(build: B) -> EmptyContentBuild<H, B>
+    pub fn build<B>(build: B) -> EmptyContentBuild<B>
     where
-        B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+        B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
     {
         EmptyContentBuild {
             build: Some(build),
             layout: LayoutRefinement::default(),
-            _phantom: PhantomData,
         }
     }
 
@@ -487,7 +482,7 @@ impl EmptyContent {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).snapshot();
         let gap = MetricRef::space(Space::N4).resolve(&theme);
         let max_w = MetricRef::Px(Px(384.0));
@@ -515,13 +510,13 @@ impl EmptyContent {
     }
 }
 
-pub fn empty<H: UiHost, I, F, T>(
+pub fn empty<I, F, T>(
     f: F,
-) -> EmptyBuild<H, impl FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>)>
+) -> EmptyBuild<impl FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>)>
 where
-    F: FnOnce(&mut ElementContext<'_, H>) -> I,
+    F: FnOnce(&mut ElementContext<'_>) -> I,
     I: IntoIterator<Item = T>,
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     Empty::build(move |cx, out| {
         let children = f(cx);
@@ -529,13 +524,13 @@ where
     })
 }
 
-pub fn empty_header<H: UiHost, I, F, T>(
+pub fn empty_header<I, F, T>(
     f: F,
-) -> EmptyHeaderBuild<H, impl FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>)>
+) -> EmptyHeaderBuild<impl FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>)>
 where
-    F: FnOnce(&mut ElementContext<'_, H>) -> I,
+    F: FnOnce(&mut ElementContext<'_>) -> I,
     I: IntoIterator<Item = T>,
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     EmptyHeader::build(move |cx, out| {
         let children = f(cx);
@@ -543,13 +538,13 @@ where
     })
 }
 
-pub fn empty_media<H: UiHost, I, F, T>(
+pub fn empty_media<I, F, T>(
     f: F,
-) -> EmptyMediaBuild<H, impl FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>)>
+) -> EmptyMediaBuild<impl FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>)>
 where
-    F: FnOnce(&mut ElementContext<'_, H>) -> I,
+    F: FnOnce(&mut ElementContext<'_>) -> I,
     I: IntoIterator<Item = T>,
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     EmptyMedia::build(move |cx, out| {
         let children = f(cx);
@@ -571,13 +566,13 @@ where
     EmptyDescription::new(text)
 }
 
-pub fn empty_content<H: UiHost, I, F, T>(
+pub fn empty_content<I, F, T>(
     f: F,
-) -> EmptyContentBuild<H, impl FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>)>
+) -> EmptyContentBuild<impl FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>)>
 where
-    F: FnOnce(&mut ElementContext<'_, H>) -> I,
+    F: FnOnce(&mut ElementContext<'_>) -> I,
     I: IntoIterator<Item = T>,
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     EmptyContent::build(move |cx, out| {
         let children = f(cx);
@@ -585,16 +580,15 @@ where
     })
 }
 
-pub struct EmptyBuild<H, B> {
+pub struct EmptyBuild<B> {
     build: Option<B>,
     chrome: ChromeRefinement,
     layout: LayoutRefinement,
-    _phantom: PhantomData<fn() -> H>,
 }
 
-impl<H: UiHost, B> EmptyBuild<H, B>
+impl<B> EmptyBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     pub fn refine_style(mut self, style: ChromeRefinement) -> Self {
         self.chrome = self.chrome.merge(style);
@@ -607,7 +601,7 @@ where
     }
 
     #[track_caller]
-    pub fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let children =
             collect_built_empty_children(cx, self.build.expect("expected empty build closure"));
         Empty::new(children)
@@ -617,44 +611,43 @@ where
     }
 }
 
-impl<H: UiHost, B> UiPatchTarget for EmptyBuild<H, B>
+impl<B> UiPatchTarget for EmptyBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     fn apply_ui_patch(self, patch: UiPatch) -> Self {
         self.refine_style(patch.chrome).refine_layout(patch.layout)
     }
 }
 
-impl<H: UiHost, B> UiSupportsChrome for EmptyBuild<H, B> where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>)
+impl<B> UiSupportsChrome for EmptyBuild<B> where
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>)
 {
 }
 
-impl<H: UiHost, B> UiSupportsLayout for EmptyBuild<H, B> where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>)
+impl<B> UiSupportsLayout for EmptyBuild<B> where
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>)
 {
 }
 
-impl<H: UiHost, B> IntoUiElement<H> for EmptyBuild<H, B>
+impl<B> IntoUiElement for EmptyBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     #[track_caller]
-    fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         EmptyBuild::into_element(self, cx)
     }
 }
 
-pub struct EmptyHeaderBuild<H, B> {
+pub struct EmptyHeaderBuild<B> {
     build: Option<B>,
     layout: LayoutRefinement,
-    _phantom: PhantomData<fn() -> H>,
 }
 
-impl<H: UiHost, B> EmptyHeaderBuild<H, B>
+impl<B> EmptyHeaderBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     pub fn refine_layout(mut self, layout: LayoutRefinement) -> Self {
         self.layout = self.layout.merge(layout);
@@ -662,7 +655,7 @@ where
     }
 
     #[track_caller]
-    pub fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let children = collect_built_empty_children(
             cx,
             self.build.expect("expected empty-header build closure"),
@@ -673,41 +666,40 @@ where
     }
 }
 
-impl<H: UiHost, B> UiPatchTarget for EmptyHeaderBuild<H, B>
+impl<B> UiPatchTarget for EmptyHeaderBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     fn apply_ui_patch(self, patch: UiPatch) -> Self {
         self.refine_layout(patch.layout)
     }
 }
 
-impl<H: UiHost, B> UiSupportsLayout for EmptyHeaderBuild<H, B> where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>)
+impl<B> UiSupportsLayout for EmptyHeaderBuild<B> where
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>)
 {
 }
 
-impl<H: UiHost, B> IntoUiElement<H> for EmptyHeaderBuild<H, B>
+impl<B> IntoUiElement for EmptyHeaderBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     #[track_caller]
-    fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         EmptyHeaderBuild::into_element(self, cx)
     }
 }
 
-pub struct EmptyMediaBuild<H, B> {
+pub struct EmptyMediaBuild<B> {
     build: Option<B>,
     variant: EmptyMediaVariant,
     chrome: ChromeRefinement,
     layout: LayoutRefinement,
-    _phantom: PhantomData<fn() -> H>,
 }
 
-impl<H: UiHost, B> EmptyMediaBuild<H, B>
+impl<B> EmptyMediaBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     pub fn variant(mut self, variant: EmptyMediaVariant) -> Self {
         self.variant = variant;
@@ -725,7 +717,7 @@ where
     }
 
     #[track_caller]
-    pub fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let children = collect_built_empty_children(
             cx,
             self.build.expect("expected empty-media build closure"),
@@ -738,44 +730,43 @@ where
     }
 }
 
-impl<H: UiHost, B> UiPatchTarget for EmptyMediaBuild<H, B>
+impl<B> UiPatchTarget for EmptyMediaBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     fn apply_ui_patch(self, patch: UiPatch) -> Self {
         self.refine_style(patch.chrome).refine_layout(patch.layout)
     }
 }
 
-impl<H: UiHost, B> UiSupportsChrome for EmptyMediaBuild<H, B> where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>)
+impl<B> UiSupportsChrome for EmptyMediaBuild<B> where
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>)
 {
 }
 
-impl<H: UiHost, B> UiSupportsLayout for EmptyMediaBuild<H, B> where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>)
+impl<B> UiSupportsLayout for EmptyMediaBuild<B> where
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>)
 {
 }
 
-impl<H: UiHost, B> IntoUiElement<H> for EmptyMediaBuild<H, B>
+impl<B> IntoUiElement for EmptyMediaBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     #[track_caller]
-    fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         EmptyMediaBuild::into_element(self, cx)
     }
 }
 
-pub struct EmptyContentBuild<H, B> {
+pub struct EmptyContentBuild<B> {
     build: Option<B>,
     layout: LayoutRefinement,
-    _phantom: PhantomData<fn() -> H>,
 }
 
-impl<H: UiHost, B> EmptyContentBuild<H, B>
+impl<B> EmptyContentBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     pub fn refine_layout(mut self, layout: LayoutRefinement) -> Self {
         self.layout = self.layout.merge(layout);
@@ -783,7 +774,7 @@ where
     }
 
     #[track_caller]
-    pub fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let children = collect_built_empty_children(
             cx,
             self.build.expect("expected empty-content build closure"),
@@ -794,46 +785,46 @@ where
     }
 }
 
-impl<H: UiHost, B> UiPatchTarget for EmptyContentBuild<H, B>
+impl<B> UiPatchTarget for EmptyContentBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     fn apply_ui_patch(self, patch: UiPatch) -> Self {
         self.refine_layout(patch.layout)
     }
 }
 
-impl<H: UiHost, B> UiSupportsLayout for EmptyContentBuild<H, B> where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>)
+impl<B> UiSupportsLayout for EmptyContentBuild<B> where
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>)
 {
 }
 
-impl<H: UiHost, B> IntoUiElement<H> for EmptyContentBuild<H, B>
+impl<B> IntoUiElement for EmptyContentBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     #[track_caller]
-    fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         EmptyContentBuild::into_element(self, cx)
     }
 }
 
-fn collect_built_empty_children<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-    build: impl FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+fn collect_built_empty_children(
+    cx: &mut ElementContext<'_>,
+    build: impl FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 ) -> Vec<AnyElement> {
     let mut out = Vec::new();
     build(cx, &mut out);
     out
 }
 
-fn extend_landed_empty_children<H: UiHost, I, T>(
-    cx: &mut ElementContext<'_, H>,
+fn extend_landed_empty_children<I, T>(
+    cx: &mut ElementContext<'_>,
     out: &mut Vec<AnyElement>,
     children: I,
 ) where
     I: IntoIterator<Item = T>,
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     for child in children {
         out.push(child.into_element(cx));
@@ -844,8 +835,8 @@ fn extend_landed_empty_children<H: UiHost, I, T>(
 mod tests {
     use super::*;
 
-    use fret_app::App;
     use fret_core::{AppWindowId, Point, Rect, Size};
+    use fret_runtime::Application;
     use fret_ui::element::ElementKind;
     use fret_ui_kit::declarative::text as decl_text;
 
@@ -877,7 +868,7 @@ mod tests {
     #[test]
     fn empty_title_children_patch_rich_text_with_title_typography() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let element =
             fret_ui::elements::with_element_cx(&mut app, window, bounds(), "test", |cx| {
@@ -921,7 +912,7 @@ mod tests {
     #[test]
     fn empty_title_children_preserve_shared_text_role_contracts() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let element =
             fret_ui::elements::with_element_cx(&mut app, window, bounds(), "test", |cx| {
@@ -945,7 +936,7 @@ mod tests {
     #[test]
     fn empty_description_scopes_inherited_text_style() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let element =
             fret_ui::elements::with_element_cx(&mut app, window, bounds(), "test", |cx| {

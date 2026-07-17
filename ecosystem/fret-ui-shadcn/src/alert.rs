@@ -1,4 +1,3 @@
-use std::marker::PhantomData;
 use std::sync::Arc;
 
 use fret_core::{Color, FontWeight, Px, SemanticsRole, TextOverflow, TextWrap};
@@ -7,7 +6,7 @@ use fret_ui::element::{
     LayoutStyle, Length, MainAlign, MarginEdge, PositionStyle, SemanticsDecoration, SpacingEdges,
     SpacingLength,
 };
-use fret_ui::{ElementContext, Theme, ThemeSnapshot, UiHost};
+use fret_ui::{ElementContext, Theme, ThemeSnapshot};
 use fret_ui_kit::declarative::style as decl_style;
 
 use crate::direction::LayoutDirection;
@@ -182,14 +181,13 @@ impl AlertAction {
         }
     }
 
-    pub fn build<H: UiHost, B>(build: B) -> AlertActionBuild<H, B>
+    pub fn build<B>(build: B) -> AlertActionBuild<B>
     where
-        B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+        B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
     {
         AlertActionBuild {
             build: Some(build),
             layout: LayoutRefinement::default(),
-            _phantom: PhantomData,
         }
     }
 
@@ -199,7 +197,7 @@ impl AlertAction {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app);
         let theme_snapshot = theme.snapshot();
         let dir = crate::direction::use_direction(cx, None);
@@ -269,16 +267,15 @@ impl Alert {
         }
     }
 
-    pub fn build<H: UiHost, B>(build: B) -> AlertBuild<H, B>
+    pub fn build<B>(build: B) -> AlertBuild<B>
     where
-        B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+        B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
     {
         AlertBuild {
             build: Some(build),
             variant: AlertVariant::Default,
             chrome: ChromeRefinement::default(),
             layout: LayoutRefinement::default(),
-            _phantom: PhantomData,
         }
     }
 
@@ -298,31 +295,28 @@ impl Alert {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         alert_with_patch(cx, self.variant, self.children, self.chrome, self.layout)
     }
 }
 
-fn extend_landed_children<H: UiHost, I, T>(
-    cx: &mut ElementContext<'_, H>,
-    out: &mut Vec<AnyElement>,
-    children: I,
-) where
+fn extend_landed_children<I, T>(cx: &mut ElementContext<'_>, out: &mut Vec<AnyElement>, children: I)
+where
     I: IntoIterator<Item = T>,
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     for child in children {
         out.push(child.into_element(cx));
     }
 }
 
-pub fn alert<H: UiHost, I, F, T>(
+pub fn alert<I, F, T>(
     f: F,
-) -> AlertBuild<H, impl FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>)>
+) -> AlertBuild<impl FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>)>
 where
-    F: FnOnce(&mut ElementContext<'_, H>) -> I,
+    F: FnOnce(&mut ElementContext<'_>) -> I,
     I: IntoIterator<Item = T>,
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     Alert::build(move |cx, out| {
         let children = f(cx);
@@ -330,17 +324,16 @@ where
     })
 }
 
-pub struct AlertBuild<H, B> {
+pub struct AlertBuild<B> {
     build: Option<B>,
     variant: AlertVariant,
     chrome: ChromeRefinement,
     layout: LayoutRefinement,
-    _phantom: PhantomData<fn() -> H>,
 }
 
-impl<H: UiHost, B> AlertBuild<H, B>
+impl<B> AlertBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     pub fn variant(mut self, variant: AlertVariant) -> Self {
         self.variant = variant;
@@ -358,7 +351,7 @@ where
     }
 
     #[track_caller]
-    pub fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let children =
             collect_built_alert_children(cx, self.build.expect("expected alert build closure"));
         Alert::new(children)
@@ -369,44 +362,43 @@ where
     }
 }
 
-impl<H: UiHost, B> UiPatchTarget for AlertBuild<H, B>
+impl<B> UiPatchTarget for AlertBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     fn apply_ui_patch(self, patch: UiPatch) -> Self {
         self.refine_style(patch.chrome).refine_layout(patch.layout)
     }
 }
 
-impl<H: UiHost, B> UiSupportsChrome for AlertBuild<H, B> where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>)
+impl<B> UiSupportsChrome for AlertBuild<B> where
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>)
 {
 }
 
-impl<H: UiHost, B> UiSupportsLayout for AlertBuild<H, B> where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>)
+impl<B> UiSupportsLayout for AlertBuild<B> where
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>)
 {
 }
 
-impl<H: UiHost, B> IntoUiElement<H> for AlertBuild<H, B>
+impl<B> IntoUiElement for AlertBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     #[track_caller]
-    fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         AlertBuild::into_element(self, cx)
     }
 }
 
-pub struct AlertActionBuild<H, B> {
+pub struct AlertActionBuild<B> {
     build: Option<B>,
     layout: LayoutRefinement,
-    _phantom: PhantomData<fn() -> H>,
 }
 
-impl<H: UiHost, B> AlertActionBuild<H, B>
+impl<B> AlertActionBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     pub fn refine_layout(mut self, layout: LayoutRefinement) -> Self {
         self.layout = self.layout.merge(layout);
@@ -414,7 +406,7 @@ where
     }
 
     #[track_caller]
-    pub fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let children = collect_built_alert_children(
             cx,
             self.build.expect("expected alert action build closure"),
@@ -425,33 +417,33 @@ where
     }
 }
 
-impl<H: UiHost, B> UiPatchTarget for AlertActionBuild<H, B>
+impl<B> UiPatchTarget for AlertActionBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     fn apply_ui_patch(self, patch: UiPatch) -> Self {
         self.refine_layout(patch.layout)
     }
 }
 
-impl<H: UiHost, B> UiSupportsLayout for AlertActionBuild<H, B> where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>)
+impl<B> UiSupportsLayout for AlertActionBuild<B> where
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>)
 {
 }
 
-impl<H: UiHost, B> IntoUiElement<H> for AlertActionBuild<H, B>
+impl<B> IntoUiElement for AlertActionBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     #[track_caller]
-    fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         AlertActionBuild::into_element(self, cx)
     }
 }
 
-fn collect_built_alert_children<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-    build: impl FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+fn collect_built_alert_children(
+    cx: &mut ElementContext<'_>,
+    build: impl FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 ) -> Vec<AnyElement> {
     let mut out = Vec::new();
     build(cx, &mut out);
@@ -577,8 +569,8 @@ fn alert_content_grid_columns(icon_size: Px, has_icon: bool) -> Vec<GridTrackSiz
     ]
 }
 
-fn alert_with_patch<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn alert_with_patch(
+    cx: &mut ElementContext<'_>,
     variant: AlertVariant,
     mut children: Vec<AnyElement>,
     chrome_override: ChromeRefinement,
@@ -736,18 +728,15 @@ impl AlertTitle {
     }
 
     /// Builder-first variant that collects children at `into_element(cx)` time.
-    pub fn build<H: UiHost, B>(build: B) -> AlertTitleBuild<H, B>
+    pub fn build<B>(build: B) -> AlertTitleBuild<B>
     where
-        B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+        B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
     {
-        AlertTitleBuild {
-            build: Some(build),
-            _phantom: PhantomData,
-        }
+        AlertTitleBuild { build: Some(build) }
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).snapshot();
         let px = theme
             .metric_by_key("component.alert.title_px")
@@ -888,17 +877,16 @@ fn patch_alert_title_text_style_recursive(el: &mut AnyElement, px: Px, line_heig
     );
 }
 
-pub struct AlertTitleBuild<H, B> {
+pub struct AlertTitleBuild<B> {
     build: Option<B>,
-    _phantom: PhantomData<fn() -> H>,
 }
 
-impl<H: UiHost, B> AlertTitleBuild<H, B>
+impl<B> AlertTitleBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     #[track_caller]
-    pub fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let children = collect_built_alert_children(
             cx,
             self.build.expect("expected alert title build closure"),
@@ -907,21 +895,21 @@ where
     }
 }
 
-impl<H: UiHost, B> UiPatchTarget for AlertTitleBuild<H, B>
+impl<B> UiPatchTarget for AlertTitleBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     fn apply_ui_patch(self, _patch: UiPatch) -> Self {
         self
     }
 }
 
-impl<H: UiHost, B> IntoUiElement<H> for AlertTitleBuild<H, B>
+impl<B> IntoUiElement for AlertTitleBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     #[track_caller]
-    fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         AlertTitleBuild::into_element(self, cx)
     }
 }
@@ -951,18 +939,15 @@ impl AlertDescription {
     }
 
     /// Builder-first variant that collects children at `into_element(cx)` time.
-    pub fn build<H: UiHost, B>(build: B) -> AlertDescriptionBuild<H, B>
+    pub fn build<B>(build: B) -> AlertDescriptionBuild<B>
     where
-        B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+        B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
     {
-        AlertDescriptionBuild {
-            build: Some(build),
-            _phantom: PhantomData,
-        }
+        AlertDescriptionBuild { build: Some(build) }
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).snapshot();
         let gap = MetricRef::space(Space::N1).resolve(&theme);
         let layout =
@@ -1002,17 +987,16 @@ impl AlertDescription {
     }
 }
 
-pub struct AlertDescriptionBuild<H, B> {
+pub struct AlertDescriptionBuild<B> {
     build: Option<B>,
-    _phantom: PhantomData<fn() -> H>,
 }
 
-impl<H: UiHost, B> AlertDescriptionBuild<H, B>
+impl<B> AlertDescriptionBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     #[track_caller]
-    pub fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let children = collect_built_alert_children(
             cx,
             self.build
@@ -1022,21 +1006,21 @@ where
     }
 }
 
-impl<H: UiHost, B> UiPatchTarget for AlertDescriptionBuild<H, B>
+impl<B> UiPatchTarget for AlertDescriptionBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     fn apply_ui_patch(self, _patch: UiPatch) -> Self {
         self
     }
 }
 
-impl<H: UiHost, B> IntoUiElement<H> for AlertDescriptionBuild<H, B>
+impl<B> IntoUiElement for AlertDescriptionBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     #[track_caller]
-    fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         AlertDescriptionBuild::into_element(self, cx)
     }
 }
@@ -1045,11 +1029,11 @@ where
 mod tests {
     use super::*;
 
-    use fret_app::App;
     use fret_core::{
         AppWindowId, AttributedText, Color, Point, Px, Rect, Size, TextOverflow, TextSpan,
     };
     use fret_icons::IconId;
+    use fret_runtime::Application;
     use fret_ui::element::{
         CrossAlign, ElementKind, GridProps, InsetEdge, LayoutStyle, Length, SpacingLength,
     };
@@ -1146,7 +1130,7 @@ mod tests {
     #[test]
     fn alert_description_children_scope_inherited_text_style() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(240.0), Px(120.0)),
@@ -1180,7 +1164,7 @@ mod tests {
     #[test]
     fn alert_description_children_preserve_shared_text_role_contracts() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(240.0), Px(120.0)),
@@ -1211,7 +1195,7 @@ mod tests {
     #[test]
     fn alert_description_uses_source_aligned_grid_stack() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(240.0), Px(120.0)),
@@ -1253,7 +1237,7 @@ mod tests {
     #[test]
     fn alert_stamps_role_without_layout_wrapper() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
@@ -1277,7 +1261,7 @@ mod tests {
     #[test]
     fn alert_title_truncates_by_default_like_current_shadcn() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
@@ -1303,7 +1287,7 @@ mod tests {
     #[test]
     fn alert_title_children_patch_rich_text_with_title_typography() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
@@ -1353,7 +1337,7 @@ mod tests {
     #[test]
     fn alert_title_children_preserve_shared_text_role_contracts() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
@@ -1381,7 +1365,7 @@ mod tests {
     #[test]
     fn alert_description_children_scope_rich_text_with_description_typography() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
@@ -1423,7 +1407,7 @@ mod tests {
     #[test]
     fn alert_title_children_preserve_interactive_spans_under_title_scope() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
@@ -1474,7 +1458,7 @@ mod tests {
     #[test]
     fn alert_description_children_preserve_interactive_spans_under_description_scope() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
@@ -1521,7 +1505,7 @@ mod tests {
     #[test]
     fn alert_title_build_collects_children_on_builder_path() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
@@ -1548,7 +1532,7 @@ mod tests {
     #[test]
     fn alert_description_build_collects_children_on_builder_path() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
@@ -1577,7 +1561,7 @@ mod tests {
     #[test]
     fn alert_with_action_reserves_right_padding_like_shadcn_in_ltr() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
@@ -1606,7 +1590,7 @@ mod tests {
     #[test]
     fn alert_with_action_reserves_left_padding_like_shadcn_in_rtl() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
@@ -1638,7 +1622,7 @@ mod tests {
     #[test]
     fn alert_with_action_translates_absolute_action_offsets_to_padding_box_in_ltr() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
@@ -1671,7 +1655,7 @@ mod tests {
     #[test]
     fn alert_with_action_translates_absolute_action_offsets_to_padding_box_in_rtl() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
@@ -1706,7 +1690,7 @@ mod tests {
     #[test]
     fn alert_action_slot_marker_is_not_a_diagnostics_test_id() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
@@ -1730,7 +1714,7 @@ mod tests {
     #[test]
     fn alert_root_content_grid_tracks_and_gaps_match_current_shadcn_source() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
@@ -1788,7 +1772,7 @@ mod tests {
     #[test]
     fn alert_with_icon_uses_source_aligned_grid_columns_and_icon_slot() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
@@ -1848,7 +1832,7 @@ mod tests {
     #[test]
     fn alert_build_collects_children_on_builder_path() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(240.0), Px(120.0)),
@@ -1887,7 +1871,7 @@ mod tests {
     #[test]
     fn alert_build_reserves_left_padding_like_shadcn_in_rtl() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(240.0), Px(120.0)),
@@ -1936,7 +1920,7 @@ mod tests {
     #[test]
     fn alert_action_explicit_right_override_wins_over_rtl_fallback() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(240.0), Px(120.0)),
@@ -2000,7 +1984,7 @@ mod tests {
     #[test]
     fn alert_action_uses_upstream_offsets_and_merges_layout_refinement() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
@@ -2037,7 +2021,7 @@ mod tests {
     #[test]
     fn alert_action_uses_logical_end_offsets_in_rtl() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
@@ -2076,7 +2060,7 @@ mod tests {
     #[test]
     fn alert_action_build_preserves_upstream_offsets() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
@@ -2115,7 +2099,7 @@ mod tests {
     #[test]
     fn alert_action_build_uses_logical_end_offsets_in_rtl() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
@@ -2156,7 +2140,7 @@ mod tests {
     #[test]
     fn alert_forces_icon_to_inherit_current_color() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
@@ -2206,7 +2190,7 @@ mod tests {
     #[test]
     fn alert_attaches_foreground_to_main_content_without_wrapper() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),

@@ -11,11 +11,11 @@ fn begin_menu_helper_keeps_top_level_popup_stable_on_passive_hover() {
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
 
-    let render = |cx: &mut ElementContext<'_, TestHost>| {
+    let render = |cx: &mut ElementContext<'_>| {
         crate::imui_raw(cx, |ui| {
             ui.menu_bar_with_options(
                 fret_ui_kit::imui::MenuBarOptions {
@@ -105,7 +105,7 @@ fn begin_menu_helper_keeps_top_level_popup_stable_on_passive_hover() {
         "imui-menu-hover-switch.edit.copy",
     ));
 
-    app.effects.clear();
+    clear_effects(&mut app);
     let edit_trigger = point_for_test_id(
         &mut ui,
         &mut app,

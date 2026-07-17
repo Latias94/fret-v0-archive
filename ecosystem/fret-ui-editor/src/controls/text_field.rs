@@ -17,7 +17,7 @@ use std::sync::Arc;
 use fret_core::{NodeId, Px};
 use fret_runtime::{CommandId, Model};
 use fret_ui::GlobalElementId;
-use fret_ui::action::{ActionCx, UiFocusActionHost};
+use fret_ui::action::FocusActionCx;
 use fret_ui::element::{LayoutStyle, Length, SizeStyle};
 use fret_ui_kit::Size;
 
@@ -62,7 +62,7 @@ pub struct TextFieldAssistiveSemantics {
 
 pub type TextFieldOutcome = EditSessionOutcome;
 pub type OnTextFieldOutcome =
-    Arc<dyn Fn(&mut dyn UiFocusActionHost, ActionCx, TextFieldOutcome) + 'static>;
+    Arc<dyn for<'a> Fn(&mut FocusActionCx<'a>, TextFieldOutcome) + 'static>;
 
 #[derive(Debug, Clone)]
 pub struct TextFieldOptions {

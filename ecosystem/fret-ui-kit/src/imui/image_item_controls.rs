@@ -1,7 +1,6 @@
 //! Immediate-mode response-bearing image item helpers.
 
 use fret_core::{ImageId, Size};
-use fret_ui::UiHost;
 
 use super::{ImageItemOptions, ResponseExt, UiWriterImUiFacadeExt};
 
@@ -10,7 +9,7 @@ mod entry;
 mod props;
 mod visual;
 
-pub(super) fn image_item_with_options<H: UiHost, W: UiWriterImUiFacadeExt<H> + ?Sized>(
+pub(super) fn image_item_with_options<H, W: UiWriterImUiFacadeExt<H> + ?Sized>(
     ui: &mut W,
     id: &str,
     image: ImageId,

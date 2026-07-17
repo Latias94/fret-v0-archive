@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 use fret_core::Px;
 use fret_runtime::{CommandId, Model};
 use fret_ui::element::AnyElement;
-use fret_ui::{ElementContext, GlobalElementId, Theme, UiHost};
+use fret_ui::{ElementContext, GlobalElementId, Theme};
 use fret_ui_kit::Size;
 
 use crate::primitives::EditorDensity;
@@ -53,8 +53,8 @@ pub(super) struct TextFieldSingleLineEntryArgs {
     pub(super) control_height: Px,
 }
 
-pub(super) fn text_field_single_line_entry<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn text_field_single_line_entry(
+    cx: &mut ElementContext<'_>,
     args: TextFieldSingleLineEntryArgs,
 ) -> AnyElement {
     let TextFieldSingleLineEntryArgs {

@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
+use fret_ui::ElementContext;
 use fret_ui::element::AnyElement;
-use fret_ui::{ElementContext, UiHost};
 
 use crate::imui::{TableColumn, TableSortDirection};
 
@@ -16,8 +16,8 @@ fn sort_direction_indicator(direction: TableSortDirection) -> &'static str {
     }
 }
 
-pub(in crate::imui::table_controls) fn table_sort_indicator_text<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(in crate::imui::table_controls) fn table_sort_indicator_text(
+    cx: &mut ElementContext<'_>,
     direction: TableSortDirection,
 ) -> AnyElement {
     crate::declarative::text::text_chrome_glyph(

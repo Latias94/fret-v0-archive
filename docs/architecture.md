@@ -8,9 +8,10 @@ If you are new to the repository, start with `docs/README.md`.
 
 ## vNext Architecture Authority and Current State
 
-ADRs 0334-0338 define the accepted vNext target for public authoring, Entity/View identity,
+ADRs 0334-0344 define the accepted vNext target for public authoring, Entity/View identity,
 scoped Resources, transactional Extensions, runtime code ownership, live-code transactions, crate
-topology, rendering, and target hosts. Their initial implementation alignment is `Not implemented`.
+topology, rendering, target hosts, accessibility ingress, and capability-scoped UI handlers. Their
+current implementation alignment is tracked individually in `docs/adr/IMPLEMENTATION_ALIGNMENT.md`.
 
 The paths, crate names, commands, and code anchors described as current below are the runnable 0.1
 implementation and migration evidence. They are not the canonical vNext API or final crate
@@ -41,6 +42,12 @@ The active vNext hard-contract owners are:
 - `docs/adr/0336-owned-runtime-code-and-code-free-retention.md`
 - `docs/adr/0337-transactional-live-code-patching.md`
 - `docs/adr/0338-vnext-crate-topology-and-host-boundaries.md`
+- `docs/adr/0339-query-resource-ownership-and-cache-lifecycles.md`
+- `docs/adr/0340-host-neutral-accessibility-action-ingress.md`
+- `docs/adr/0341-capability-scoped-ui-handler-contexts.md`
+- `docs/adr/0342-frame-local-advanced-elements-and-sealed-node-dispatch.md`
+- `docs/adr/0343-placement-owned-virtual-list-windowing.md`
+- `docs/adr/0344-view-placements-and-atomic-window-publication.md`
 
 The following mechanism ADRs remain important and are amended by the vNext owner set where their
 old public/control-plane vocabulary conflicts:
@@ -101,7 +108,8 @@ bound to a host-retained target lease with explicit release acknowledgement.
 - `fret-platform`: portable target/service ports.
 - `fret-runtime`: application lifecycle, Entity storage, scopes, Resources, Extensions, owners,
   epochs, handlers, Task/Subscription work, and live-code coordination.
-- `fret-ui`: Entity/View and RenderOnce lowering plus retained UI mechanisms.
+- `fret-ui`: Entity/View and RenderOnce lowering plus retained UI mechanisms, concrete UI handler
+  contexts, and sealed Window UI publication products integrated with `fret-runtime`.
 - `fret-render`: backend-neutral frame, resource, target-lease, capability, result, and render-driver
   contracts.
 - `fret-render-wgpu`: concrete GPU implementation.
@@ -114,13 +122,30 @@ bound to a host-retained target lease with explicit release acknowledgement.
 - `fret`: sole taught composition root; `fretboard`: public scaffolding, diagnostics tooling,
   authoritative patch-manifest production, and restart supervision.
 
+### Current U7 convergence evidence
+
+The current integration branch has one concrete portable `fret_runtime::Application` owner and no
+`UiHost` generic propagation inside `fret-ui`. The former integrated UI bridge package is deleted,
+and concrete capability contexts now drive the existing event/action paths. The runtime also owns
+generational Entity/Resource/handler/Task/Subscription mechanisms, including an Entity-keyed
+Resource dependency graph.
+
+This is partial migration evidence, not the final authoring or host contract. The concrete contexts
+are not yet `ViewCx::listener`, and retained callbacks and several UI products remain U9 replacement
+work. `UiTree::publish_window_runtime_snapshots` refreshes a local group of runtime service
+snapshots, but there is no live placement identity, runtime Window publication head, detached
+candidate, or atomic publication transaction. ADR 0344 remains `Not implemented`; its production
+Window/Workspace scope binding and target-host wiring are future work. The U7-to-U9 state is
+unpublished and must not be taught as a supported mixed mode.
+
 ## Current 0.1 Crate Layout (Migration Inventory)
 
 This list describes the current checkout. ADR 0092 is superseded by ADR 0338 for the target
 topology.
 
 - `crates/fret-core`: platform-agnostic core (IDs, geometry, docking model, layout/input contracts).
-- `crates/fret-runtime`: host-facing runtime boundary traits + portable value types used by `fret-ui` (ADR 0052).
+- `crates/fret-runtime`: concrete `Application` ownership plus portable runtime values and services
+  consumed directly by `fret-ui`.
 - `crates/fret-app`: app runtime (global services, models/entities, scheduling, command/action dispatch).
 - `crates/fret-fonts`: bundled default font assets/profiles for wasm/bootstrap; startup baselines publish package-owned asset identity and resolve it to bytes for renderer injection.
 - `crates/fret-platform`: portable platform I/O contracts (clipboard, external drops, file dialogs, open-url).
@@ -131,11 +156,12 @@ topology.
 - `crates/fret-render-core`: portable render-facing contract types.
 - `crates/fret-render-wgpu`: wgpu renderer implementation (device/bootstrap + pipelines + text/svg).
 - `crates/fret-render`: compatibility facade for the default renderer backend.
-- `crates/fret-ui`: UI runtime (layout, hit-testing, focus routing, display list builder).
+- `crates/fret-ui`: UI runtime (layout, hit-testing, focus routing, display list builder) integrated
+  directly with `fret_runtime::Application`; the former integrated UI bridge package has been
+  deleted.
 - `crates/fret-launch`: integration glue (desktop now; web/mobile later) that owns presentation/effect draining and drives the frame loop.
 - `ecosystem/fret-ui-kit`: component infrastructure (policies, style composition, overlay managers) built on `fret-ui`.
 - `ecosystem/fret-ui-shadcn`: shadcn/ui v4 taxonomy surface + recipes built on `fret-ui-kit`.
-- `crates/fret-ui-app`: integration convenience layer that binds `fret-ui` to `fret-app::App` for first-party apps/demos.
 - `crates/fret-framework`: public facade crate (re-exports).
 - `apps/fret-examples`: shared end-to-end harness code (components gallery, docking demos, smoke tests).
 - `apps/fret-demo`: native demo binaries (thin shells over `fret-examples`).

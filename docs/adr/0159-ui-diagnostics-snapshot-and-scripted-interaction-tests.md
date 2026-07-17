@@ -86,7 +86,7 @@ This ADR locks the minimal tooling contracts needed to make Fret similarly debug
 4. Support deterministic record/replay workflows for hard-to-debug regressions.
 5. Keep runtime layering clean:
    - `crates/fret-ui` exposes only mechanism hooks and minimal data snapshots,
-   - tooling and policies live above (`fret-ui-app`, `fretboard`, ecosystem crates).
+   - tooling and policies live above (`fretboard` and ecosystem diagnostics crates).
 
 ## Non-Goals
 

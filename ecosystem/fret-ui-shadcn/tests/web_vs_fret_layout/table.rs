@@ -1,10 +1,7 @@
 use super::*;
 use fret_ui_shadcn::facade as shadcn;
 
-fn text_sm_nowrap<H: fret_ui::UiHost>(
-    cx: &mut fret_ui::ElementContext<'_, H>,
-    text: impl Into<Arc<str>>,
-) -> AnyElement {
+fn text_sm_nowrap(cx: &mut fret_ui::ElementContext<'_>, text: impl Into<Arc<str>>) -> AnyElement {
     let theme = Theme::global(&*cx.app);
     let size = theme
         .metric_by_key("component.text.sm_px")

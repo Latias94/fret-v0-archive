@@ -1,6 +1,6 @@
 use super::*;
 
-impl<'cx, 'a, H: UiHost> ImUiFacade<'cx, 'a, H> {
+impl<'cx, 'a, H> ImUiFacade<'cx, 'a, H> {
     pub fn collapsing_header(
         &mut self,
         id: &str,

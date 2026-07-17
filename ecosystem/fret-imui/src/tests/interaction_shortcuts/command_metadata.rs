@@ -11,7 +11,7 @@ fn menu_item_command_uses_command_metadata_shortcut_and_gating() {
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
 
@@ -30,7 +30,7 @@ fn menu_item_command_uses_command_metadata_shortcut_and_gating() {
         )]),
     );
 
-    let render = |cx: &mut ElementContext<'_, TestHost>, command: &CommandId| {
+    let render = |cx: &mut ElementContext<'_>, command: &CommandId| {
         crate::imui_raw(cx, |ui| {
             ui.menu_item_command_with_options(
                 command.clone(),
@@ -77,7 +77,7 @@ fn menu_item_command_uses_command_metadata_shortcut_and_gating() {
         "imui-menu-command",
     );
     click_at(&mut ui, &mut app, &mut services, click_point);
-    assert!(app.effects.iter().any(|effect| {
+    assert!(peek_effects(&mut app).iter().any(|effect| {
         matches!(
             effect,
             Effect::Command { window: Some(target_window), command: target_command }
@@ -85,12 +85,12 @@ fn menu_item_command_uses_command_metadata_shortcut_and_gating() {
         )
     }));
 
-    app.effects.clear();
+    clear_effects(&mut app);
     app.set_global(WindowCommandEnabledService::default());
     app.with_global_mut(WindowCommandEnabledService::default, |svc, _app| {
         svc.set_enabled(window, command.clone(), false);
     });
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let _root = run_frame(
         &mut ui,
         &mut app,
@@ -109,7 +109,7 @@ fn menu_item_command_uses_command_metadata_shortcut_and_gating() {
         "imui-menu-command",
     );
     click_at(&mut ui, &mut app, &mut services, disabled_click_point);
-    assert!(!app.effects.iter().any(|effect| {
+    assert!(!peek_effects(&mut app).iter().any(|effect| {
         matches!(
             effect,
             Effect::Command { window: Some(target_window), command: target_command }
@@ -128,7 +128,7 @@ fn button_command_uses_command_metadata_and_gating() {
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
 
@@ -136,7 +136,7 @@ fn button_command_uses_command_metadata_and_gating() {
     app.commands_mut()
         .register(command.clone(), CommandMeta::new("Open Project"));
 
-    let render = |cx: &mut ElementContext<'_, TestHost>, command: &CommandId| {
+    let render = |cx: &mut ElementContext<'_>, command: &CommandId| {
         crate::imui_raw(cx, |ui| {
             ui.button_command_with_options(
                 command.clone(),
@@ -177,7 +177,7 @@ fn button_command_uses_command_metadata_and_gating() {
         "imui-button-command",
     );
     click_at(&mut ui, &mut app, &mut services, click_point);
-    assert!(app.effects.iter().any(|effect| {
+    assert!(peek_effects(&mut app).iter().any(|effect| {
         matches!(
             effect,
             Effect::Command { window: Some(target_window), command: target_command }
@@ -185,12 +185,12 @@ fn button_command_uses_command_metadata_and_gating() {
         )
     }));
 
-    app.effects.clear();
+    clear_effects(&mut app);
     app.set_global(WindowCommandEnabledService::default());
     app.with_global_mut(WindowCommandEnabledService::default, |svc, _app| {
         svc.set_enabled(window, command.clone(), false);
     });
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let _root = run_frame(
         &mut ui,
         &mut app,
@@ -209,7 +209,7 @@ fn button_command_uses_command_metadata_and_gating() {
         "imui-button-command",
     );
     click_at(&mut ui, &mut app, &mut services, disabled_click_point);
-    assert!(!app.effects.iter().any(|effect| {
+    assert!(!peek_effects(&mut app).iter().any(|effect| {
         matches!(
             effect,
             Effect::Command { window: Some(target_window), command: target_command }

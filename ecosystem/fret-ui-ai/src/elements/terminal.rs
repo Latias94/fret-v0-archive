@@ -8,14 +8,14 @@ use std::time::Duration;
 
 use fret_core::{Color, Edges, Point, Px, SemanticsRole, TextOverflow, TextWrap};
 use fret_icons::IconId;
-use fret_runtime::{Effect, Model};
-use fret_ui::action::{ActionCx, UiActionHost};
+use fret_runtime::Model;
+use fret_ui::action::ActionCx;
 use fret_ui::element::{
     AnyElement, ContainerProps, LayoutStyle, Length, PressableProps, SemanticsDecoration,
     SizeStyle, TextProps,
 };
 use fret_ui::scroll::ScrollHandle;
-use fret_ui::{ElementContext, Invalidation, Theme, UiHost};
+use fret_ui::{ElementContext, Invalidation, Theme};
 use fret_ui_kit::declarative::chrome::centered_fixed_chrome_pressable_with_id_props;
 use fret_ui_kit::declarative::icon as decl_icon;
 use fret_ui_kit::declarative::style as decl_style;
@@ -31,7 +31,7 @@ use super::clipboard_copy::{
     ClipboardCopyFeedbackRef, begin_request, finish_request, handle_reset_timer,
 };
 use super::{Shimmer, chrome_title_flex_text};
-pub type OnTerminalClear = Arc<dyn Fn(&mut dyn UiActionHost, ActionCx) + 'static>;
+pub type OnTerminalClear = Arc<dyn for<'a> Fn(&mut ActionCx<'a>) + 'static>;
 
 fn token(key: &'static str, fallback: Color) -> ColorRef {
     ColorRef::Token {
@@ -83,7 +83,7 @@ impl std::fmt::Debug for TerminalController {
     }
 }
 
-fn use_terminal_controller<H: UiHost>(cx: &ElementContext<'_, H>) -> Option<TerminalController> {
+fn use_terminal_controller(cx: &ElementContext<'_>) -> Option<TerminalController> {
     cx.provided::<TerminalController>().cloned()
 }
 
@@ -190,10 +190,10 @@ impl Terminal {
         self
     }
 
-    pub fn into_element_with_children<H: UiHost>(
+    pub fn into_element_with_children(
         self,
-        cx: &mut ElementContext<'_, H>,
-        children: impl FnOnce(&mut ElementContext<'_, H>, TerminalController) -> Vec<AnyElement>,
+        cx: &mut ElementContext<'_>,
+        children: impl FnOnce(&mut ElementContext<'_>, TerminalController) -> Vec<AnyElement>,
     ) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
 
@@ -235,7 +235,7 @@ impl Terminal {
         }
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let test_id_copy = self.test_id_copy.clone();
         let copied_marker_test_id = self.copied_marker_test_id.clone();
         let test_id_clear = self.test_id_clear.clone();
@@ -308,7 +308,7 @@ impl TerminalHeader {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
 
         let hstack = ui::h_row(move |_cx| self.children)
@@ -413,7 +413,7 @@ impl TerminalTitle {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
         let fg = color(&theme, "component.terminal.muted_fg", zinc_400());
         let refinement = typography::composable_preset_text_refinement(
@@ -478,7 +478,7 @@ impl TerminalStatus {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let Some(controller) = use_terminal_controller(cx) else {
             return crate::elements::empty_placeholder(cx);
         };
@@ -543,7 +543,7 @@ impl TerminalActions {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         ui::h_row(move |_cx| self.children)
             .layout(self.layout)
             .items(Items::Center)
@@ -554,10 +554,9 @@ impl TerminalActions {
 
 #[derive(Clone)]
 pub struct TerminalCopyButton {
-    on_copy: Option<Arc<dyn Fn(&mut dyn UiActionHost, ActionCx) + 'static>>,
-    on_error: Option<
-        Arc<dyn Fn(&mut dyn UiActionHost, ActionCx, fret_core::ClipboardAccessError) + 'static>,
-    >,
+    on_copy: Option<Arc<dyn for<'a> Fn(&mut ActionCx<'a>) + 'static>>,
+    on_error:
+        Option<Arc<dyn for<'a> Fn(&mut ActionCx<'a>, fret_core::ClipboardAccessError) + 'static>>,
     timeout: Duration,
     test_id: Option<Arc<str>>,
     copied_marker_test_id: Option<Arc<str>>,
@@ -580,19 +579,14 @@ impl TerminalCopyButton {
         }
     }
 
-    pub fn on_copy(
-        mut self,
-        on_copy: Arc<dyn Fn(&mut dyn UiActionHost, ActionCx) + 'static>,
-    ) -> Self {
+    pub fn on_copy(mut self, on_copy: Arc<dyn for<'a> Fn(&mut ActionCx<'a>) + 'static>) -> Self {
         self.on_copy = Some(on_copy);
         self
     }
 
     pub fn on_error(
         mut self,
-        on_error: Arc<
-            dyn Fn(&mut dyn UiActionHost, ActionCx, fret_core::ClipboardAccessError) + 'static,
-        >,
+        on_error: Arc<dyn for<'a> Fn(&mut ActionCx<'a>, fret_core::ClipboardAccessError) + 'static>,
     ) -> Self {
         self.on_error = Some(on_error);
         self
@@ -623,7 +617,7 @@ impl TerminalCopyButton {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let Some(controller) = use_terminal_controller(cx) else {
             return crate::elements::empty_placeholder(cx);
         };
@@ -649,12 +643,12 @@ impl TerminalCopyButton {
                 id,
                 Arc::new({
                     let feedback = feedback.clone();
-                    move |host, action_cx, token| {
+                    move |host, token| {
                         if !handle_reset_timer(&feedback, token) {
                             return false;
                         }
-                        host.notify(action_cx);
-                        host.request_redraw(action_cx.window);
+                        host.notify();
+                        host.request_redraw();
                         true
                     }
                 }),
@@ -664,33 +658,26 @@ impl TerminalCopyButton {
                 let feedback = feedback.clone();
                 let on_copy = on_copy.clone();
                 let on_error = on_error.clone();
-                Arc::new(move |host, action_cx, token, outcome| {
+                Arc::new(move |host, token, outcome| {
                     let Some(result) =
-                        finish_request(&feedback, token, outcome, || host.next_timer_token())
+                        finish_request(&feedback, token, outcome, |prev_reset, succeeded| {
+                            if let Some(prev_reset) = prev_reset {
+                                host.cancel_timer(prev_reset);
+                            }
+                            succeeded.then(|| host.set_timer(timeout, None))
+                        })
                     else {
                         return false;
                     };
-
-                    if let Some(prev_reset) = result.prev_reset {
-                        host.push_effect(Effect::CancelTimer { token: prev_reset });
-                    }
-                    if let Some(reset_token) = result.next_reset {
-                        host.push_effect(Effect::SetTimer {
-                            window: Some(action_cx.window),
-                            token: reset_token,
-                            after: timeout,
-                            repeat: None,
-                        });
-                    }
                     if let Some(error) = result.error {
                         if let Some(on_error) = on_error.as_ref() {
-                            on_error(host, action_cx, error);
+                            on_error(host, error);
                         }
                     } else if let Some(on_copy) = on_copy.as_ref() {
-                        on_copy(host, action_cx);
+                        on_copy(host);
                     }
-                    host.notify(action_cx);
-                    host.request_redraw(action_cx.window);
+                    host.notify();
+                    host.request_redraw();
                     true
                 })
             });
@@ -698,24 +685,14 @@ impl TerminalCopyButton {
             cx.pressable_on_activate({
                 let feedback = feedback.clone();
                 let output = output.clone();
-                Arc::new(move |host, action_cx, _reason| {
-                    let text = host
-                        .models_mut()
-                        .read(&output, |v| v.clone())
-                        .unwrap_or_default();
+                Arc::new(move |host, _reason| {
+                    let text = host.read_model(&output, |v| v.clone()).unwrap_or_default();
 
-                    let Some(request) = begin_request(&feedback, || host.next_clipboard_token())
-                    else {
-                        return;
-                    };
-
-                    if let Some(prev_reset) = request.prev_reset {
-                        host.push_effect(Effect::CancelTimer { token: prev_reset });
-                    }
-                    host.push_effect(Effect::ClipboardWriteText {
-                        window: action_cx.window,
-                        token: request.clipboard_token,
-                        text,
+                    let _ = begin_request(&feedback, |prev_reset| {
+                        if let Some(prev_reset) = prev_reset {
+                            host.cancel_timer(prev_reset);
+                        }
+                        host.write_clipboard_text(text)
                     });
                 })
             });
@@ -820,7 +797,7 @@ impl TerminalClearButton {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let Some(controller) = use_terminal_controller(cx) else {
             return crate::elements::empty_placeholder(cx);
         };
@@ -833,10 +810,10 @@ impl TerminalClearButton {
         centered_fixed_chrome_pressable_with_id_props(cx, move |cx, st, _id| {
             cx.pressable_on_activate({
                 let on_clear = on_clear.clone();
-                Arc::new(move |host, action_cx, _reason| {
-                    on_clear(host, action_cx);
-                    host.notify(action_cx);
-                    host.request_redraw(action_cx.window);
+                Arc::new(move |host, _reason| {
+                    on_clear(host);
+                    host.notify();
+                    host.request_redraw();
                 })
             });
 
@@ -936,7 +913,7 @@ impl TerminalContent {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let Some(controller) = use_terminal_controller(cx) else {
             return crate::elements::empty_placeholder(cx);
         };
@@ -1016,8 +993,8 @@ impl TerminalContent {
 mod tests {
     use super::*;
 
-    use fret_app::App;
     use fret_core::{AppWindowId, Point, Rect, Size};
+    use fret_runtime::Application;
     use fret_ui::element::{AnyElement, ElementKind};
 
     fn bounds() -> Rect {
@@ -1077,7 +1054,7 @@ mod tests {
     #[test]
     fn terminal_title_children_scope_inherited_typography() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let element =
             fret_ui::elements::with_element_cx(&mut app, window, bounds(), "test", |cx| {
@@ -1108,7 +1085,7 @@ mod tests {
     #[test]
     fn terminal_title_label_uses_chrome_title_text_role() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let element =
             fret_ui::elements::with_element_cx(&mut app, window, bounds(), "test", |cx| {
@@ -1136,14 +1113,14 @@ mod tests {
     #[test]
     fn terminal_root_provides_controller_to_default_parts() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let output = app.models_mut().insert(String::from("cargo check"));
 
         let element =
             fret_ui::elements::with_element_cx(&mut app, window, bounds(), "test", |cx| {
                 Terminal::new(output.clone())
                     .is_streaming(true)
-                    .on_clear(Arc::new(|_host, _action_cx| {}))
+                    .on_clear(Arc::new(|_host| {}))
                     .test_id_clear("terminal-clear")
                     .test_id_viewport("terminal-viewport")
                     .into_element(cx)
@@ -1157,7 +1134,7 @@ mod tests {
     #[test]
     fn terminal_status_default_streaming_message_scopes_inherited_typography_for_shimmer() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let output = app.models_mut().insert(String::new());
 
         let element =

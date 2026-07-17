@@ -5,7 +5,7 @@ use std::sync::Arc;
 use fret_core::{SemanticsInvalid, TextStyle};
 use fret_runtime::Model;
 use fret_ui::element::{AnyElement, LayoutStyle, Length, SizeStyle, TextInputProps};
-use fret_ui::{ElementContext, GlobalElementId, TextInputStyle, UiHost};
+use fret_ui::{ElementContext, GlobalElementId, TextInputStyle};
 
 use crate::primitives::EditorDensity;
 use crate::primitives::chrome::joined_text_input_style;
@@ -29,8 +29,8 @@ pub(super) struct AxisDragValueTypingInput {
     pub(super) is_focused: bool,
 }
 
-pub(super) fn axis_drag_value_typing_input<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn axis_drag_value_typing_input(
+    cx: &mut ElementContext<'_>,
     args: AxisDragValueTypingInputArgs,
 ) -> AxisDragValueTypingInput {
     let AxisDragValueTypingInputArgs {

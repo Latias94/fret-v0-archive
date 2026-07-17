@@ -1,6 +1,6 @@
 use fret_core::{Point, Px};
 use fret_runtime::{DragKindId, Model};
-use fret_ui::{ElementContext, GlobalElementId, UiHost};
+use fret_ui::{ElementContext, GlobalElementId};
 
 mod down;
 mod move_phase;
@@ -11,8 +11,8 @@ use crate::controls::color_edit::{ColorEditDragDropOptions, ColorEditDragDropPay
 
 const COLOR_DRAG_KIND_MASK: u64 = 0x4000_0000_0000_0000;
 
-pub(in crate::controls::color_edit) fn install_color_drag_source<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(in crate::controls::color_edit) fn install_color_drag_source(
+    cx: &mut ElementContext<'_>,
     source_id: GlobalElementId,
     store: Model<ColorDragDropStore>,
     payload: ColorEditDragDropPayload,

@@ -103,8 +103,8 @@ fn sys_spring_for_scheme(
     }
 }
 
-pub(crate) fn sys_spring_in_scope<H: fret_ui::UiHost>(
-    cx: &fret_ui::elements::ElementContext<'_, H>,
+pub(crate) fn sys_spring_in_scope(
+    cx: &fret_ui::elements::ElementContext<'_>,
     theme: &Theme,
     key: MotionSchemeKey,
 ) -> SpringSpec {
@@ -118,13 +118,13 @@ mod tests {
     use super::{MotionSchemeKey, sys_spring_for_scheme};
     use crate::foundation::context::MaterialMotionScheme;
     use crate::tokens::v30::{TypographyOptions, theme_config};
-    use fret_app::App;
+    use fret_runtime::Application;
     use fret_ui::Theme;
 
     #[test]
     fn sys_motion_spring_tokens_are_available_in_v30_theme() {
         let cfg = theme_config(TypographyOptions::default());
-        let mut app = App::new();
+        let mut app = Application::new();
         Theme::with_global_mut(&mut app, |theme| {
             theme.apply_config(&cfg);
         });
@@ -150,7 +150,7 @@ mod tests {
     #[test]
     fn expressive_motion_spatial_springs_match_compose_baseline() {
         let cfg = theme_config(TypographyOptions::default());
-        let mut app = App::new();
+        let mut app = Application::new();
         Theme::with_global_mut(&mut app, |theme| {
             theme.apply_config(&cfg);
         });

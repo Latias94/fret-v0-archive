@@ -7,6 +7,7 @@ use fret::app::prelude::*;
 use fret::app::{AppElement, AppRenderContext, RenderContextAccess as _, text};
 use fret::{Defaults, FretApp, shadcn};
 use fret_core::Px;
+use fret_runtime::Application;
 use fret_ui::Invalidation;
 use fret_ui_kit::IntoUiElementInExt as _;
 use fret_ui_kit::declarative::model_watch::ModelWatchExt as _;
@@ -67,7 +68,7 @@ pub fn run() -> anyhow::Result<()> {
 }
 
 impl View for EditorNotesDeviceShellDemoView {
-    fn init(app: &mut App, _window: WindowId) -> Self {
+    fn init(app: &mut Application, _window: WindowId) -> Self {
         Self {
             assets: editor_notes_demo::default_editor_assets(app),
             theme: editor_notes_demo::editor_theme_preset_state(app),

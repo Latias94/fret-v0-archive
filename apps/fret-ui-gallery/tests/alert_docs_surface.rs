@@ -84,8 +84,8 @@ fn alert_demo_snippet_matches_upstream_docs_surface_and_keeps_link_logic_in_extr
     }
 
     for needle in [
-        "fn interactive_link<H: UiHost + 'static>(",
-        "Effect::OpenUrl",
+        "fn interactive_link(",
+        "host.open_url(",
         "\"ui-gallery-alert-link-billing\"",
         "\"ui-gallery-alert-link-support\"",
     ] {
@@ -94,6 +94,11 @@ fn alert_demo_snippet_matches_upstream_docs_surface_and_keeps_link_logic_in_extr
             "interactive-link follow-up should keep the Fret-only link logic explicit; missing `{needle}`",
         );
     }
+
+    assert!(
+        !interactive_links.contains("Effect::OpenUrl"),
+        "interactive links should use the capability-scoped action context instead of rebuilding raw effects",
+    );
 
     assert!(
         !demo.contains("interactive_link_text("),

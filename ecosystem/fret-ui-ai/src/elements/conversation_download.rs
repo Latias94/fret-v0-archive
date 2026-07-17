@@ -6,7 +6,7 @@ use fret_icons::IconId;
 use fret_runtime::ActionId;
 use fret_ui::action::OnActivate;
 use fret_ui::element::{AnyElement, ContainerProps};
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 use fret_ui_kit::declarative::style as decl_style;
 use fret_ui_kit::ui;
 use fret_ui_kit::{Items, Justify, LayoutRefinement, Space};
@@ -123,7 +123,7 @@ impl ConversationDownload {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let has_custom_children = self.children.is_some();
         let theme = Theme::global(&*cx.app).clone();
         let layout = self.layout;

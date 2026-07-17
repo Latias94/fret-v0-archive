@@ -3,12 +3,12 @@ use super::*;
 mod prepaint_virtual_list_window_update_harness;
 
 struct NoopWidget;
-impl Widget<crate::test_host::TestHost> for NoopWidget {}
+impl Widget for NoopWidget {}
 
 #[test]
 fn prepaint_updates_virtual_list_window_and_marks_cache_root_dirty_on_escape() {
     let mut app = crate::test_host::TestHost::new();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_view_cache_enabled(true);
@@ -168,7 +168,7 @@ fn prepaint_updates_virtual_list_window_and_marks_cache_root_dirty_on_escape() {
 #[test]
 fn prepaint_attributes_window_escape_to_scroll_offset_when_state_offset_was_synced() {
     let mut app = crate::test_host::TestHost::new();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_view_cache_enabled(true);
@@ -280,7 +280,7 @@ fn prepaint_attributes_window_escape_to_scroll_offset_when_state_offset_was_sync
 #[test]
 fn prepaint_detects_render_window_insufficient_for_overscan_policy() {
     let mut app = crate::test_host::TestHost::new();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_view_cache_enabled(true);
@@ -409,7 +409,7 @@ fn prepaint_detects_render_window_insufficient_for_overscan_policy() {
 #[test]
 fn prepaint_marks_scroll_to_item_window_updates_with_distinct_invalidation_detail() {
     let mut app = crate::test_host::TestHost::new();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_view_cache_enabled(true);
@@ -524,7 +524,7 @@ fn prepaint_marks_scroll_to_item_window_updates_with_distinct_invalidation_detai
 #[test]
 fn prepaint_caps_retained_host_prefetch_step_to_bound_attach_detach_delta() {
     let mut app = crate::test_host::TestHost::new();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_view_cache_enabled(true);

@@ -42,10 +42,16 @@ class VnextTopologyReferenceTests(unittest.TestCase):
             fixture = root / "tools/fixtures/corpus/target/generated.toml"
             cached_target = root / "tools/cache/target/generated.toml"
             checker_implementation = root / "tools/vnext_topology/ledger.py"
+            ui_boundary_checker = root / "tools/vnext/ui_boundary.py"
+            frozen_surface_ledger = root / "tools/vnext/legacy_surface_allowance.toml"
+            frozen_surface_scanner = root / "tools/_legacy_surface_policy.py"
             write(active, "active = true\n")
             write(fixture, "ignored = true\n")
             write(cached_target, "ignored = true\n")
             write(checker_implementation, "ignored = true\n")
+            write(ui_boundary_checker, "ignored = true\n")
+            write(frozen_surface_ledger, "ignored = true\n")
+            write(frozen_surface_scanner, "ignored = true\n")
 
             blocked = {
                 fixture.parent.parent.parent.resolve(),
@@ -71,6 +77,9 @@ class VnextTopologyReferenceTests(unittest.TestCase):
             self.assertNotIn(fixture, observed)
             self.assertNotIn(cached_target, observed)
             self.assertNotIn(checker_implementation, observed)
+            self.assertNotIn(ui_boundary_checker, observed)
+            self.assertNotIn(frozen_surface_ledger, observed)
+            self.assertNotIn(frozen_surface_scanner, observed)
             self.assertEqual([], entered)
 
     def test_active_reference_scan_uses_public_historical_policy_api(self) -> None:
@@ -113,6 +122,76 @@ class VnextTopologyReferenceTests(unittest.TestCase):
             "docs/first-hour.md": "Install `fret-platform-native`.",
             "release-plz.toml": 'name = "fret-platform-native"',
             "crates/fret-runtime/src/lib.rs": "use fret_platform_native::NativeHost;",
+        }
+        for relative_path, source in fixtures.items():
+            with self.subTest(path=relative_path), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                write(root / relative_path, source)
+
+                violations = check_references(removed_config(), root)
+
+                self.assertIn("removed-package-reference", rules(violations))
+
+    def test_explicit_negative_document_contracts_may_name_removed_packages(self) -> None:
+        fixtures = {
+            "docs/adr/target.md": (
+                "The runtime owner absorbs `fret-platform-native`; delete the old boundary."
+            ),
+            "docs/adr/final-state.md": (
+                "The final graph has no active package named `fret-platform-native`."
+            ),
+            "docs/plans/migration.md": (
+                "Move backend ownership from `fret-platform-native` into the host crate."
+            ),
+            "docs/adr/disposition.md": (
+                "`fret-platform-native` loses its consumers and is removed."
+            ),
+            "docs/plans/disposition-table.md": (
+                "| `fret-platform-native` | Merge into the target host |"
+            ),
+            "docs/first-hour-retired.md": (
+                "Do not use\n`fret-platform-native`; the package is retired."
+            ),
+        }
+        for relative_path, source in fixtures.items():
+            with self.subTest(path=relative_path), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                write(root / relative_path, source)
+
+                self.assertEqual([], check_references(removed_config(), root))
+
+    def test_historical_evidence_context_may_name_removed_packages(self) -> None:
+        fixtures = {
+            "docs/adr/replacement.md": (
+                "The pre-vNext backend forwarded native events through\n"
+                "`fret-platform-native`. That path proved the event vocabulary."
+            ),
+            "docs/roadmap.md": (
+                "Adopt the old native boundary. (done; `fret-platform-native`)"
+            ),
+            "docs/release/v0.1.0-publish-order.txt": "12. fret-platform-native",
+        }
+        for relative_path, source in fixtures.items():
+            with self.subTest(path=relative_path), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                write(root / relative_path, source)
+
+                self.assertEqual([], check_references(removed_config(), root))
+
+    def test_active_guidance_is_not_hidden_by_retirement_words(self) -> None:
+        fixtures = {
+            "docs/first-hour.md": (
+                "Do not remove `fret-platform-native`; install and use it."
+            ),
+            "docs/migration.md": (
+                "Before removal, depend on `fret-platform-native` in every app."
+            ),
+            "docs/release/current.md": "Publish `fret-platform-native` in wave 2.",
+            "docs/migration-wrapped.md": (
+                "The old package was removed during the vNext migration.\n"
+                "Install and use\n"
+                "`fret-platform-native` in new applications."
+            ),
         }
         for relative_path, source in fixtures.items():
             with self.subTest(path=relative_path), tempfile.TemporaryDirectory() as tmp:

@@ -18,10 +18,7 @@ struct BreadcrumbCase {
     recipe: BreadcrumbRecipe,
 }
 
-fn build_breadcrumb_demo_ellipsis(
-    cx: &mut ElementContext<'_, App>,
-    open: &Model<bool>,
-) -> AnyElement {
+fn build_breadcrumb_demo_ellipsis(cx: &mut ElementContext<'_>, open: &Model<bool>) -> AnyElement {
     use fret_ui_shadcn::raw::breadcrumb::primitives as bc;
     use shadcn::{DropdownMenu, DropdownMenuAlign, DropdownMenuEntry, DropdownMenuItem};
 
@@ -72,10 +69,7 @@ fn build_breadcrumb_demo_ellipsis(
     })
 }
 
-fn build_breadcrumb_dropdown_button(
-    cx: &mut ElementContext<'_, App>,
-    open: &Model<bool>,
-) -> AnyElement {
+fn build_breadcrumb_dropdown_button(cx: &mut ElementContext<'_>, open: &Model<bool>) -> AnyElement {
     use fret_ui_shadcn::raw::breadcrumb::primitives as bc;
     use shadcn::{DropdownMenu, DropdownMenuAlign, DropdownMenuEntry, DropdownMenuItem};
 
@@ -160,10 +154,7 @@ fn build_breadcrumb_dropdown_button(
     })
 }
 
-fn build_breadcrumb_responsive_menu(
-    cx: &mut ElementContext<'_, App>,
-    open: &Model<bool>,
-) -> AnyElement {
+fn build_breadcrumb_responsive_menu(cx: &mut ElementContext<'_>, open: &Model<bool>) -> AnyElement {
     use fret_ui_shadcn::raw::breadcrumb::primitives as bc;
     use shadcn::{DropdownMenu, DropdownMenuAlign, DropdownMenuEntry, DropdownMenuItem};
 
@@ -216,7 +207,7 @@ fn build_breadcrumb_responsive_menu(
 }
 
 fn build_breadcrumb_responsive_drawer(
-    cx: &mut ElementContext<'_, App>,
+    cx: &mut ElementContext<'_>,
     open: &Model<bool>,
 ) -> AnyElement {
     use fret_ui_shadcn::facade::{

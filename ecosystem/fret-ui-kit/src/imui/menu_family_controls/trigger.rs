@@ -2,7 +2,6 @@ use std::sync::Arc;
 
 use fret_core::SemanticsRole;
 use fret_runtime::Model;
-use fret_ui::UiHost;
 use fret_ui::element::{PressableA11y, PressableProps};
 
 use crate::imui::label_identity::parse_label_identity;
@@ -12,7 +11,7 @@ use super::{ImUiMenubarPolicyState, visual};
 
 mod behavior;
 
-pub(super) fn menu_trigger_with_options<H: UiHost, W: UiWriterImUiFacadeExt<H> + ?Sized>(
+pub(super) fn menu_trigger_with_options<H, W: UiWriterImUiFacadeExt<H> + ?Sized>(
     ui: &mut W,
     logical_key: Arc<str>,
     label: Arc<str>,

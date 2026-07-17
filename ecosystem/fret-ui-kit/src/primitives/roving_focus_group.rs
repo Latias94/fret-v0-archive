@@ -9,12 +9,12 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use fret_ui::ElementContext;
 use fret_ui::action::{
-    ActionCx, OnRovingActiveChange, OnRovingNavigate, OnRovingTypeahead, RovingNavigateResult,
-    RovingTypeaheadCx, UiActionHost,
+    OnRovingActiveChange, OnRovingNavigate, OnRovingTypeahead, RovingNavigateResult,
+    RovingTypeaheadCx,
 };
 use fret_ui::element::AnyElement;
-use fret_ui::{ElementContext, UiHost};
 
 use crate::headless::{roving_focus, typeahead};
 use crate::primitives::direction as direction_prim;
@@ -78,31 +78,31 @@ pub enum TypeaheadPolicy {
 /// Render a `RovingFlex` container with an APG-aligned default navigation policy, plus an optional
 /// typeahead policy.
 #[track_caller]
-pub fn roving_focus_group_apg<H: UiHost, I, T>(
-    cx: &mut ElementContext<'_, H>,
+pub fn roving_focus_group_apg<I, T>(
+    cx: &mut ElementContext<'_>,
     props: RovingFlexProps,
     typeahead: TypeaheadPolicy,
-    f: impl FnOnce(&mut ElementContext<'_, H>) -> I,
+    f: impl FnOnce(&mut ElementContext<'_>) -> I,
 ) -> AnyElement
 where
     I: IntoIterator<Item = T>,
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     roving_focus_group_apg_with_direction(cx, props, typeahead, LayoutDirection::default(), f)
 }
 
 /// Like `roving_focus_group_apg`, but respects Radix `dir` behavior for horizontal navigation.
 #[track_caller]
-pub fn roving_focus_group_apg_with_direction<H: UiHost, I, T>(
-    cx: &mut ElementContext<'_, H>,
+pub fn roving_focus_group_apg_with_direction<I, T>(
+    cx: &mut ElementContext<'_>,
     props: RovingFlexProps,
     typeahead: TypeaheadPolicy,
     dir: LayoutDirection,
-    f: impl FnOnce(&mut ElementContext<'_, H>) -> I,
+    f: impl FnOnce(&mut ElementContext<'_>) -> I,
 ) -> AnyElement
 where
     I: IntoIterator<Item = T>,
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     cx.roving_flex(props, |cx| {
         nav_apg_with_direction(cx, dir);
@@ -127,15 +127,15 @@ where
 /// common "entry" behavior used by menus: when no item is currently active, Arrow/PageUp/PageDown
 /// jump to first/last enabled item.
 #[track_caller]
-pub fn roving_focus_group_apg_entry_fallback<H: UiHost, I, T>(
-    cx: &mut ElementContext<'_, H>,
+pub fn roving_focus_group_apg_entry_fallback<I, T>(
+    cx: &mut ElementContext<'_>,
     props: RovingFlexProps,
     typeahead: TypeaheadPolicy,
-    f: impl FnOnce(&mut ElementContext<'_, H>) -> I,
+    f: impl FnOnce(&mut ElementContext<'_>) -> I,
 ) -> AnyElement
 where
     I: IntoIterator<Item = T>,
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     roving_focus_group_apg_entry_fallback_with_direction(
         cx,
@@ -148,16 +148,16 @@ where
 
 /// Like `roving_focus_group_apg_entry_fallback`, but respects Radix `dir` behavior for horizontal navigation.
 #[track_caller]
-pub fn roving_focus_group_apg_entry_fallback_with_direction<H: UiHost, I, T>(
-    cx: &mut ElementContext<'_, H>,
+pub fn roving_focus_group_apg_entry_fallback_with_direction<I, T>(
+    cx: &mut ElementContext<'_>,
     props: RovingFlexProps,
     typeahead: TypeaheadPolicy,
     dir: LayoutDirection,
-    f: impl FnOnce(&mut ElementContext<'_, H>) -> I,
+    f: impl FnOnce(&mut ElementContext<'_>) -> I,
 ) -> AnyElement
 where
     I: IntoIterator<Item = T>,
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     cx.roving_flex(props, |cx| {
         nav_apg_entry_fallback_with_direction(cx, dir);
@@ -179,17 +179,17 @@ where
 }
 
 /// Installs an `on_active_change` handler for the current roving container.
-pub fn on_active_change<H: UiHost>(cx: &mut ElementContext<'_, H>, handler: OnRovingActiveChange) {
+pub fn on_active_change(cx: &mut ElementContext<'_>, handler: OnRovingActiveChange) {
     cx.roving_on_active_change(handler);
 }
 
 /// Installs a keyboard navigation handler for the current roving container.
-pub fn on_navigate<H: UiHost>(cx: &mut ElementContext<'_, H>, handler: OnRovingNavigate) {
+pub fn on_navigate(cx: &mut ElementContext<'_>, handler: OnRovingNavigate) {
     cx.roving_on_navigate(handler);
 }
 
 /// Installs a typeahead handler for the current roving container.
-pub fn on_typeahead<H: UiHost>(cx: &mut ElementContext<'_, H>, handler: OnRovingTypeahead) {
+pub fn on_typeahead(cx: &mut ElementContext<'_>, handler: OnRovingTypeahead) {
     cx.roving_on_typeahead(handler);
 }
 
@@ -197,15 +197,15 @@ pub fn on_typeahead<H: UiHost>(cx: &mut ElementContext<'_, H>, handler: OnRoving
 ///
 /// The runtime forwards key events to this handler and performs the focus request when a target
 /// index is returned.
-pub fn nav_apg<H: UiHost>(cx: &mut ElementContext<'_, H>) {
+pub fn nav_apg(cx: &mut ElementContext<'_>) {
     nav_apg_with_direction(cx, direction_prim::use_direction_in_scope(cx, None));
 }
 
 /// Like `nav_apg`, but respects Radix `dir` behavior for horizontal navigation.
 ///
 /// In RTL, Left/Right arrow semantics are flipped.
-pub fn nav_apg_with_direction<H: UiHost>(cx: &mut ElementContext<'_, H>, dir: LayoutDirection) {
-    cx.roving_add_on_navigate(Arc::new(move |_host, _cx, it| {
+pub fn nav_apg_with_direction(cx: &mut ElementContext<'_>, dir: LayoutDirection) {
+    cx.roving_add_on_navigate(Arc::new(move |_action_cx, it| {
         use fret_core::KeyCode;
 
         match it.key {
@@ -248,18 +248,15 @@ pub fn nav_apg_with_direction<H: UiHost>(cx: &mut ElementContext<'_, H>, dir: La
 /// Like `nav_apg`, but also provides a menu-friendly entry fallback:
 /// when no item is active, ArrowDown/PageUp/Home select the first enabled item and
 /// ArrowUp/PageDown/End select the last enabled item.
-pub fn nav_apg_entry_fallback<H: UiHost>(cx: &mut ElementContext<'_, H>) {
+pub fn nav_apg_entry_fallback(cx: &mut ElementContext<'_>) {
     nav_apg_entry_fallback_with_direction(cx, direction_prim::use_direction_in_scope(cx, None));
 }
 
 /// Like `nav_apg_entry_fallback`, but respects Radix `dir` behavior for horizontal navigation.
 ///
 /// In RTL, Left/Right arrow semantics are flipped.
-pub fn nav_apg_entry_fallback_with_direction<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-    dir: LayoutDirection,
-) {
-    cx.roving_add_on_navigate(Arc::new(move |_host, _cx, it| {
+pub fn nav_apg_entry_fallback_with_direction(cx: &mut ElementContext<'_>, dir: LayoutDirection) {
+    cx.roving_add_on_navigate(Arc::new(move |_action_cx, it| {
         use fret_core::KeyCode;
 
         match it.key {
@@ -404,10 +401,7 @@ mod tests {
 
 /// Install a first-character typeahead policy for the current roving container.
 #[track_caller]
-pub fn typeahead_first_char_arc_str<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-    labels: Arc<[Arc<str>]>,
-) {
+pub fn typeahead_first_char_arc_str(cx: &mut ElementContext<'_>, labels: Arc<[Arc<str>]>) {
     struct TypeaheadFirstCharState {
         labels: Rc<RefCell<Arc<[Arc<str>]>>>,
         handler: OnRovingTypeahead,
@@ -419,37 +413,36 @@ pub fn typeahead_first_char_arc_str<H: UiHost>(
             let labels_read = labels_cell.clone();
 
             #[allow(clippy::arc_with_non_send_sync)]
-            let handler: OnRovingTypeahead =
-                Arc::new(move |_host: &mut dyn UiActionHost, _cx: ActionCx, it| {
-                    let labels = labels_read.borrow();
-                    let is_disabled = |idx: usize| it.disabled.get(idx).copied().unwrap_or(false);
-                    let matches = |idx: usize| -> bool {
-                        if is_disabled(idx) {
-                            return false;
-                        }
-                        let Some(label) = labels.get(idx) else {
-                            return false;
-                        };
-                        let label = label.as_ref().trim_start();
-                        let Some(first) = label.chars().next() else {
-                            return false;
-                        };
-                        first.to_ascii_lowercase() == it.input
-                    };
-
-                    let start = it.current.map(|i| i.saturating_add(1)).unwrap_or(0);
-                    if it.wrap {
-                        for offset in 0..it.len {
-                            let idx = (start + offset) % it.len;
-                            if matches(idx) {
-                                return Some(idx);
-                            }
-                        }
-                        None
-                    } else {
-                        (start..it.len).find(|&idx| matches(idx))
+            let handler: OnRovingTypeahead = Arc::new(move |_action_cx, it| {
+                let labels = labels_read.borrow();
+                let is_disabled = |idx: usize| it.disabled.get(idx).copied().unwrap_or(false);
+                let matches = |idx: usize| -> bool {
+                    if is_disabled(idx) {
+                        return false;
                     }
-                });
+                    let Some(label) = labels.get(idx) else {
+                        return false;
+                    };
+                    let label = label.as_ref().trim_start();
+                    let Some(first) = label.chars().next() else {
+                        return false;
+                    };
+                    first.to_ascii_lowercase() == it.input
+                };
+
+                let start = it.current.map(|i| i.saturating_add(1)).unwrap_or(0);
+                if it.wrap {
+                    for offset in 0..it.len {
+                        let idx = (start + offset) % it.len;
+                        if matches(idx) {
+                            return Some(idx);
+                        }
+                    }
+                    None
+                } else {
+                    (start..it.len).find(|&idx| matches(idx))
+                }
+            });
 
             TypeaheadFirstCharState {
                 labels: labels_cell,
@@ -467,8 +460,8 @@ pub fn typeahead_first_char_arc_str<H: UiHost>(
 
 /// Install a prefix-buffer typeahead policy for the current roving container.
 #[track_caller]
-pub fn typeahead_prefix_arc_str<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn typeahead_prefix_arc_str(
+    cx: &mut ElementContext<'_>,
     labels: Arc<[Arc<str>]>,
     timeout_ticks: u64,
 ) {
@@ -487,22 +480,20 @@ pub fn typeahead_prefix_arc_str<H: UiHost>(
         let buffer_read = buffer.clone();
 
         #[allow(clippy::arc_with_non_send_sync)]
-        let handler: OnRovingTypeahead = Arc::new(
-            move |_host: &mut dyn UiActionHost, _cx: ActionCx, it: RovingTypeaheadCx| {
-                let mut buf = buffer_read.borrow_mut();
-                buf.push_char(it.input, it.tick);
-                let query = buf.query(it.tick)?;
+        let handler: OnRovingTypeahead = Arc::new(move |_action_cx, it: RovingTypeaheadCx| {
+            let mut buf = buffer_read.borrow_mut();
+            buf.push_char(it.input, it.tick);
+            let query = buf.query(it.tick)?;
 
-                let labels = labels_read.borrow();
-                typeahead::match_prefix_arc_str(
-                    labels.as_ref(),
-                    it.disabled.as_ref(),
-                    query,
-                    it.current,
-                    it.wrap,
-                )
-            },
-        );
+            let labels = labels_read.borrow();
+            typeahead::match_prefix_arc_str(
+                labels.as_ref(),
+                it.disabled.as_ref(),
+                query,
+                it.current,
+                it.wrap,
+            )
+        });
 
         TypeaheadPrefixState {
             timeout_ticks,
@@ -530,8 +521,8 @@ pub fn typeahead_prefix_arc_str<H: UiHost>(
 /// This matches Radix Menu's `getNextMatch` behavior (it searches circularly) even when roving
 /// navigation uses `loop=false`.
 #[track_caller]
-pub fn typeahead_prefix_arc_str_always_wrap<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn typeahead_prefix_arc_str_always_wrap(
+    cx: &mut ElementContext<'_>,
     labels: Arc<[Arc<str>]>,
     timeout_ticks: u64,
 ) {
@@ -550,22 +541,20 @@ pub fn typeahead_prefix_arc_str_always_wrap<H: UiHost>(
         let buffer_read = buffer.clone();
 
         #[allow(clippy::arc_with_non_send_sync)]
-        let handler: OnRovingTypeahead = Arc::new(
-            move |_host: &mut dyn UiActionHost, _cx: ActionCx, it: RovingTypeaheadCx| {
-                let mut buf = buffer_read.borrow_mut();
-                buf.push_char(it.input, it.tick);
-                let query = buf.query(it.tick)?;
+        let handler: OnRovingTypeahead = Arc::new(move |_action_cx, it: RovingTypeaheadCx| {
+            let mut buf = buffer_read.borrow_mut();
+            buf.push_char(it.input, it.tick);
+            let query = buf.query(it.tick)?;
 
-                let labels = labels_read.borrow();
-                typeahead::match_prefix_arc_str(
-                    labels.as_ref(),
-                    it.disabled.as_ref(),
-                    query,
-                    it.current,
-                    true,
-                )
-            },
-        );
+            let labels = labels_read.borrow();
+            typeahead::match_prefix_arc_str(
+                labels.as_ref(),
+                it.disabled.as_ref(),
+                query,
+                it.current,
+                true,
+            )
+        });
 
         TypeaheadPrefixState {
             timeout_ticks,

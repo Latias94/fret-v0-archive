@@ -1,4 +1,3 @@
-use crate::UiHost;
 use crate::elements::{ElementContext, GlobalElementId};
 use crate::overlay_placement::{Align, AnchoredPanelLayout, AnchoredPanelOptions, Side};
 use fret_core::scene::{BlendMode, CustomEffectPyramidRequestV1, Mask, Paint};
@@ -1181,14 +1180,12 @@ pub struct SemanticsProps {
     /// Note: this is intentionally separate from pointer hit-testing. `Semantics` remains
     /// input-transparent; use `Pressable` when you need pointer-driven focus.
     pub focusable: bool,
-    /// Overrides whether this node supports `SetValue` actions (text or numeric).
-    ///
-    /// For `TextField` roles, this surfaces as the platform's "set value" action surface.
-    ///
-    /// For `Slider` roles, this is interpreted as stepper semantics and maps to
-    /// Increment/Decrement actions. `SetValue` for sliders is derived conservatively by the
-    /// runtime when sufficient numeric metadata is present.
+    /// Declares whether this node supports direct `SetValue` actions (text or numeric).
     pub value_editable: Option<bool>,
+    /// Declares whether this node supports one direct numeric increment operation.
+    pub increment_supported: bool,
+    /// Declares whether this node supports one direct numeric decrement operation.
+    pub decrement_supported: bool,
     pub disabled: bool,
     pub read_only: bool,
     pub required: bool,
@@ -1250,6 +1247,8 @@ impl Default for SemanticsProps {
             set_size: None,
             focusable: false,
             value_editable: None,
+            increment_supported: false,
+            decrement_supported: false,
             disabled: false,
             read_only: false,
             required: false,
@@ -3304,12 +3303,12 @@ impl IntoElement for &'static str {
 
 /// Stateful view authoring layer (ADR 0039).
 pub trait Render {
-    fn render<H: UiHost>(&mut self, cx: &mut ElementContext<'_, H>) -> AnyElement;
+    fn render(&mut self, cx: &mut ElementContext<'_>) -> AnyElement;
 }
 
 /// Stateless component authoring layer (ADR 0039).
 pub trait RenderOnce {
-    fn render_once<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement;
+    fn render_once(self, cx: &mut ElementContext<'_>) -> AnyElement;
 }
 
 #[cfg(test)]

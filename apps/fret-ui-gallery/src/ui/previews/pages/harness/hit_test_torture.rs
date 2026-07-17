@@ -36,7 +36,7 @@ pub(in crate::ui) fn preview_hit_test_torture(
     let area_h = Px(480.0);
     let stripe_w = Px((area_w.0 / stripes as f32).max(1.0));
     let on_pointer_move: fret_ui::action::OnPointerMove =
-        Arc::new(|_host, _action_cx, _mv: PointerMoveCx| false);
+        Arc::new(|_host, _mv: PointerMoveCx| false);
 
     let surface = preview_hit_test_torture_surface(
         cx,

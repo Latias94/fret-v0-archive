@@ -1,5 +1,4 @@
 use fret_core::{AppWindowId, DockOp};
-use fret_runtime::UiHost;
 
 use crate::dock::DockManager;
 
@@ -7,16 +6,16 @@ use super::commands::{self, CloseWindowDispatch};
 use super::tear_off::DockTearOffMachine;
 use super::{auto_close, layout_invalidation};
 
-pub(super) fn handle_applied_dock_op<H: UiHost>(app: &mut H, op: DockOp) -> bool {
+pub(super) fn handle_applied_dock_op(app: &mut fret_runtime::Application, op: DockOp) -> bool {
     handle_applied_dock_op_with_close_dispatch(app, op, CloseWindowDispatch::Effect)
 }
 
-pub(super) fn queue_applied_dock_op<H: UiHost>(app: &mut H, op: DockOp) -> bool {
+pub(super) fn queue_applied_dock_op(app: &mut fret_runtime::Application, op: DockOp) -> bool {
     handle_applied_dock_op_with_close_dispatch(app, op, CloseWindowDispatch::CommandQueue)
 }
 
-fn handle_applied_dock_op_with_close_dispatch<H: UiHost>(
-    app: &mut H,
+fn handle_applied_dock_op_with_close_dispatch(
+    app: &mut fret_runtime::Application,
     op: DockOp,
     close_dispatch: CloseWindowDispatch,
 ) -> bool {

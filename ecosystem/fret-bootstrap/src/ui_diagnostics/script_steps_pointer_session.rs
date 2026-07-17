@@ -1,6 +1,6 @@
 use super::*;
 
-fn dock_drag_active(app: &App, pointer_id: PointerId) -> bool {
+fn dock_drag_active(app: &Application, pointer_id: PointerId) -> bool {
     app.drag(pointer_id).is_some_and(|d| {
         (d.kind == fret_runtime::DRAG_KIND_DOCK_PANEL
             || d.kind == fret_runtime::DRAG_KIND_DOCK_TABS)
@@ -82,7 +82,7 @@ fn write_mouse_buttons_override_all_windows_for_pointer(
 
 pub(super) fn handle_pointer_down_step(
     svc: &mut UiDiagnosticsService,
-    app: &App,
+    app: &Application,
     window: AppWindowId,
     window_bounds: Rect,
     anchor_window: AppWindowId,
@@ -90,7 +90,7 @@ pub(super) fn handle_pointer_down_step(
     step: UiActionStepV2,
     element_runtime: Option<&ElementRuntime>,
     semantics_snapshot: Option<&fret_core::SemanticsSnapshot>,
-    ui: Option<&mut UiTree<App>>,
+    ui: Option<&mut UiTree>,
     active: &mut ActiveScript,
     output: &mut UiScriptFrameOutput,
     force_dump_label: &mut Option<String>,
@@ -280,7 +280,7 @@ pub(super) fn handle_pointer_down_step(
 
 pub(super) fn handle_pointer_move_step(
     svc: &mut UiDiagnosticsService,
-    app: &App,
+    app: &Application,
     window: AppWindowId,
     anchor_window: AppWindowId,
     step_index: usize,
@@ -563,7 +563,7 @@ pub(super) fn handle_pointer_move_step(
 
 pub(super) fn handle_pointer_up_step(
     svc: &mut UiDiagnosticsService,
-    app: &App,
+    app: &Application,
     window: AppWindowId,
     anchor_window: AppWindowId,
     step_index: usize,
@@ -976,7 +976,7 @@ pub(super) fn handle_pointer_up_step(
 
 pub(super) fn handle_pointer_cancel_step(
     svc: &mut UiDiagnosticsService,
-    app: &App,
+    app: &Application,
     window: AppWindowId,
     step_index: usize,
     step: UiActionStepV2,

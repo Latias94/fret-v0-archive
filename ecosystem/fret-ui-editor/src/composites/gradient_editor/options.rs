@@ -4,13 +4,12 @@ use std::sync::Arc;
 
 use fret_core::{Color, Px};
 use fret_runtime::Model;
-use fret_ui::action::{ActionCx, UiActionHost};
+use fret_ui::action::ActionCx;
 use fret_ui::element::{LayoutStyle, Length, SizeStyle};
 
-pub type OnGradientStopAction =
-    Arc<dyn Fn(&mut dyn UiActionHost, ActionCx, fret_ui::ItemKey) + 'static>;
+pub type OnGradientStopAction = Arc<dyn for<'a> Fn(&mut ActionCx<'a>, fret_ui::ItemKey) + 'static>;
 
-pub type OnGradientAction = Arc<dyn Fn(&mut dyn UiActionHost, ActionCx) + 'static>;
+pub type OnGradientAction = Arc<dyn for<'a> Fn(&mut ActionCx<'a>) + 'static>;
 
 #[derive(Debug, Clone)]
 pub struct GradientEditorOptions {

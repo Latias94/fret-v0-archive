@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn imui_text_item_is_single_line_and_shrinkable() {
-    let mut app = App::new();
+    let mut app = Application::new();
 
     elements::with_element_cx(
         &mut app,

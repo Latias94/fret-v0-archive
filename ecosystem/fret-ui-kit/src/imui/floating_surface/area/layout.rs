@@ -3,12 +3,12 @@ use fret_ui::element::{
     AnyElement, ContainerProps, HitTestGateProps, InsetStyle, InteractivityGateProps, LayoutStyle,
     Overflow, PositionStyle,
 };
-use fret_ui::{ElementContext, GlobalElementId, UiHost};
+use fret_ui::{ElementContext, GlobalElementId};
 
 use crate::imui::FloatingAreaOptions;
 
-pub(super) fn floating_area_shell<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn floating_area_shell(
+    cx: &mut ElementContext<'_>,
     area_id: GlobalElementId,
     final_position: Point,
     options: &FloatingAreaOptions,

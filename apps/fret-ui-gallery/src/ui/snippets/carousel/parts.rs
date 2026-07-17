@@ -20,7 +20,7 @@ fn slide_card(
     cx: &mut AppComponentCx<'_>,
     idx: usize,
     visual: SlideVisual,
-) -> impl IntoUiElement<fret_app::App> + use<> {
+) -> impl IntoUiElement + use<> {
     let theme = Theme::global(&*cx.app).clone();
 
     let number = ui::text(format!("{idx}"))
@@ -52,7 +52,7 @@ fn slide(
     cx: &mut AppComponentCx<'_>,
     idx: usize,
     visual: SlideVisual,
-) -> impl IntoUiElement<fret_app::App> + use<> {
+) -> impl IntoUiElement + use<> {
     let card = slide_card(cx, idx, visual).into_element(cx);
     ui::container(move |_cx| vec![card]).w_full().p_1()
 }

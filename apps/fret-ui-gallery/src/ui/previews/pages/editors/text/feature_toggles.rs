@@ -58,24 +58,24 @@ pub(in crate::ui) fn preview_text_feature_toggles(
 
     let toolbar = {
         let state_liga = state.clone();
-        let on_liga: fret_ui::action::OnActivate = Arc::new(move |host, action_cx, _reason| {
+        let on_liga: fret_ui::action::OnActivate = Arc::new(move |host, _reason| {
             let mut st = state_liga.borrow_mut();
             st.liga = !st.liga;
-            host.request_redraw(action_cx.window);
+            host.request_redraw();
         });
 
         let state_calt = state.clone();
-        let on_calt: fret_ui::action::OnActivate = Arc::new(move |host, action_cx, _reason| {
+        let on_calt: fret_ui::action::OnActivate = Arc::new(move |host, _reason| {
             let mut st = state_calt.borrow_mut();
             st.calt = !st.calt;
-            host.request_redraw(action_cx.window);
+            host.request_redraw();
         });
 
         let state_ss01 = state.clone();
-        let on_ss01: fret_ui::action::OnActivate = Arc::new(move |host, action_cx, _reason| {
+        let on_ss01: fret_ui::action::OnActivate = Arc::new(move |host, _reason| {
             let mut st = state_ss01.borrow_mut();
             st.ss01 = !st.ss01;
-            host.request_redraw(action_cx.window);
+            host.request_redraw();
         });
 
         let st = state.borrow();

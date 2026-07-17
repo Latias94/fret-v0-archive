@@ -1,4 +1,4 @@
-use fret_ui::{ElementContext, GlobalElementId, UiHost};
+use fret_ui::{ElementContext, GlobalElementId};
 
 #[derive(Debug, Default, Clone, Copy)]
 struct HoverQueryDelayLocalState {
@@ -16,8 +16,8 @@ pub(in crate::imui) struct HoverQueryDelayRead {
     pub(in crate::imui) shared_delay_normal_met: bool,
 }
 
-pub(super) fn read_hover_query_delay<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn read_hover_query_delay(
+    cx: &mut ElementContext<'_>,
     id: GlobalElementId,
     hovered_raw: bool,
     shared_delay_model: &fret_runtime::Model<super::shared_delay::ImUiSharedHoverDelayState>,

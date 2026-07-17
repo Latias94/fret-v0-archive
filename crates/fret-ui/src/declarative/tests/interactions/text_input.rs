@@ -27,57 +27,53 @@ struct ClipboardReadHookRegion {
 }
 
 fn record_clipboard_read_text(
-    host: &mut dyn crate::action::UiActionHost,
+    action_cx: &mut crate::action::ActionCx<'_>,
     state: &fret_runtime::Model<ClipboardReadHookState>,
     token: fret_core::ClipboardToken,
     text: &str,
 ) -> bool {
     let mut handled = false;
-    let _ = host
-        .models_mut()
-        .update(state, |hook_state: &mut ClipboardReadHookState| {
-            if hook_state.pending != Some(token) {
-                return;
-            }
+    let _ = action_cx.update_model(state, |hook_state: &mut ClipboardReadHookState| {
+        if hook_state.pending != Some(token) {
+            return;
+        }
 
-            handled = true;
-            hook_state.pending = None;
-            hook_state.reads = hook_state.reads.saturating_add(1);
-            hook_state.last_token = Some(token);
-            hook_state.last_text = Some(text.to_string());
-            hook_state.last_error_kind = None;
-            hook_state.last_error_message = None;
-        });
+        handled = true;
+        hook_state.pending = None;
+        hook_state.reads = hook_state.reads.saturating_add(1);
+        hook_state.last_token = Some(token);
+        hook_state.last_text = Some(text.to_string());
+        hook_state.last_error_kind = None;
+        hook_state.last_error_message = None;
+    });
     handled
 }
 
 fn record_clipboard_read_failed(
-    host: &mut dyn crate::action::UiActionHost,
+    action_cx: &mut crate::action::ActionCx<'_>,
     state: &fret_runtime::Model<ClipboardReadHookState>,
     token: fret_core::ClipboardToken,
     error: &fret_core::ClipboardAccessError,
 ) -> bool {
     let mut handled = false;
-    let _ = host
-        .models_mut()
-        .update(state, |hook_state: &mut ClipboardReadHookState| {
-            if hook_state.pending != Some(token) {
-                return;
-            }
+    let _ = action_cx.update_model(state, |hook_state: &mut ClipboardReadHookState| {
+        if hook_state.pending != Some(token) {
+            return;
+        }
 
-            handled = true;
-            hook_state.pending = None;
-            hook_state.failures = hook_state.failures.saturating_add(1);
-            hook_state.last_token = Some(token);
-            hook_state.last_text = None;
-            hook_state.last_error_kind = Some(error.kind);
-            hook_state.last_error_message = error.message.clone();
-        });
+        handled = true;
+        hook_state.pending = None;
+        hook_state.failures = hook_state.failures.saturating_add(1);
+        hook_state.last_token = Some(token);
+        hook_state.last_text = None;
+        hook_state.last_error_kind = Some(error.kind);
+        hook_state.last_error_message = error.message.clone();
+    });
     handled
 }
 
 fn render_clipboard_read_hook_regions(
-    ui: &mut UiTree<TestHost>,
+    ui: &mut UiTree,
     app: &mut TestHost,
     services: &mut dyn fret_core::UiServices,
     window: AppWindowId,
@@ -100,14 +96,19 @@ fn render_clipboard_read_hook_regions(
                     children.push(cx.text_input_region(props, move |cx| {
                         let state_for_read = state.clone();
                         cx.text_input_region_on_clipboard_read_text(Arc::new(
-                            move |host, _action_cx, token, text| {
-                                record_clipboard_read_text(host, &state_for_read, token, text)
+                            move |action_cx, token, text| {
+                                record_clipboard_read_text(action_cx, &state_for_read, token, text)
                             },
                         ));
                         let state_for_failure = state.clone();
                         cx.text_input_region_on_clipboard_read_failed(Arc::new(
-                            move |host, _action_cx, token, error| {
-                                record_clipboard_read_failed(host, &state_for_failure, token, error)
+                            move |action_cx, token, error| {
+                                record_clipboard_read_failed(
+                                    action_cx,
+                                    &state_for_failure,
+                                    token,
+                                    error,
+                                )
                             },
                         ));
                         vec![cx.text(label)]
@@ -120,7 +121,7 @@ fn render_clipboard_read_hook_regions(
 }
 
 fn dispatch_clipboard_read_text(
-    ui: &mut UiTree<TestHost>,
+    ui: &mut UiTree,
     app: &mut TestHost,
     services: &mut FakeTextService,
     token: fret_core::ClipboardToken,
@@ -137,7 +138,7 @@ fn dispatch_clipboard_read_text(
 }
 
 fn dispatch_clipboard_read_failed(
-    ui: &mut UiTree<TestHost>,
+    ui: &mut UiTree,
     app: &mut TestHost,
     services: &mut FakeTextService,
     token: fret_core::ClipboardToken,
@@ -157,7 +158,7 @@ fn text_input_cut_updates_model_and_availability() {
 
     let model = app.models_mut().insert("hello".to_string());
 
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -234,7 +235,7 @@ fn text_input_paste_requests_clipboard_text_when_editable() {
 
     let model = app.models_mut().insert("hello".to_string());
 
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -282,7 +283,7 @@ fn text_input_text_input_event_updates_model() {
 
     let model = app.models_mut().insert(String::new());
 
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -330,7 +331,7 @@ fn fixed_height_text_input_model_change_invalidates_paint_only() {
     let mut app = TestHost::new();
     let model = app.models_mut().insert(String::new());
 
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -359,7 +360,7 @@ fn fixed_height_text_input_model_change_invalidates_paint_only() {
     ui.paint_all(&mut app, &mut services, bounds, &mut scene, 1.0);
     ui.test_clear_node_invalidations(input_node);
 
-    let _ = model.update(&mut app, |value, _cx| value.push_str("hello"));
+    let _ = model.update(&mut *app, |value, _cx| value.push_str("hello"));
     let changed = app.take_changed_models();
     assert!(changed.contains(&model.id()));
 
@@ -379,7 +380,7 @@ fn fixed_height_text_input_measure_skips_text_service() {
     let mut app = TestHost::new();
     let model = app.models_mut().insert(String::from("Process 123"));
 
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -414,7 +415,7 @@ fn auto_height_text_input_measure_keeps_text_service_probe() {
     let mut app = TestHost::new();
     let model = app.models_mut().insert(String::from("Process 123"));
 
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -448,7 +449,7 @@ fn fill_height_text_input_measure_keeps_text_service_probe() {
     let mut app = TestHost::new();
     let model = app.models_mut().insert(String::from("Process 123"));
 
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -483,7 +484,7 @@ fn auto_height_text_input_model_change_keeps_layout_invalidation() {
     let mut app = TestHost::new();
     let model = app.models_mut().insert(String::new());
 
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -511,7 +512,7 @@ fn auto_height_text_input_model_change_keeps_layout_invalidation() {
     ui.paint_all(&mut app, &mut services, bounds, &mut scene, 1.0);
     ui.test_clear_node_invalidations(input_node);
 
-    let _ = model.update(&mut app, |value, _cx| value.push_str("hello"));
+    let _ = model.update(&mut *app, |value, _cx| value.push_str("hello"));
     let changed = app.take_changed_models();
     assert!(changed.contains(&model.id()));
 
@@ -533,7 +534,7 @@ fn text_input_read_only_blocks_mutation_but_allows_selection_copy() {
 
     let model = app.models_mut().insert("hello".to_string());
 
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -622,7 +623,7 @@ fn text_input_read_only_blocks_mutation_but_allows_selection_copy() {
 #[test]
 fn text_input_region_clipboard_read_text_hook_handles_matching_token() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -668,7 +669,7 @@ fn text_input_region_clipboard_read_text_hook_handles_matching_token() {
 #[test]
 fn text_input_region_clipboard_read_hooks_ignore_non_matching_token() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -712,7 +713,7 @@ fn text_input_region_clipboard_read_hooks_ignore_non_matching_token() {
 #[test]
 fn text_input_region_clipboard_read_failed_hook_handles_matching_token() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -767,7 +768,7 @@ fn text_input_region_clipboard_read_failed_hook_handles_matching_token() {
 #[test]
 fn text_input_region_clipboard_read_hooks_route_multiple_pending_tokens_across_regions() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -846,7 +847,7 @@ fn text_input_key_hooks_can_intercept_navigation_keys() {
     let model = app.models_mut().insert("hello".to_string());
     let opened = app.models_mut().insert(false);
 
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -867,12 +868,12 @@ fn text_input_key_hooks_can_intercept_navigation_keys() {
                 let opened = opened_for_hook.clone();
                 cx.key_add_on_key_down_for(
                     id,
-                    Arc::new(move |host, action_cx, down| {
+                    Arc::new(move |action_cx, down| {
                         if down.key != KeyCode::ArrowDown {
                             return false;
                         }
-                        let _ = host.models_mut().update(&opened, |v| *v = true);
-                        host.request_redraw(action_cx.window);
+                        let _ = action_cx.update_model(&opened, |v| *v = true);
+                        action_cx.request_redraw();
                         true
                     }),
                 );
@@ -917,7 +918,7 @@ fn text_input_middle_click_pastes_primary_selection_when_enabled() {
 
     let model = app.models_mut().insert(String::new());
 
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -993,7 +994,7 @@ fn text_input_select_all_is_blocked_when_empty() {
 
     let model = app.models_mut().insert(String::new());
 
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -1054,7 +1055,7 @@ fn text_input_supports_edit_select_all_and_copy() {
 
     let model = app.models_mut().insert("hello".to_string());
 
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -1114,7 +1115,7 @@ fn text_input_double_click_respects_window_text_boundary_mode_under_render_trans
 
         let model = app.models_mut().insert("can't".to_string());
 
-        let mut ui: UiTree<TestHost> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         let window = AppWindowId::default();
         ui.set_window(window);
         ui.set_debug_enabled(true);
@@ -1227,7 +1228,7 @@ fn text_input_double_click_respects_window_text_boundary_mode_under_scroll_offse
 
     let model = app.models_mut().insert("can't".to_string());
 
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -1379,7 +1380,7 @@ fn text_input_ctrl_arrow_word_navigation_respects_window_text_boundary_mode() {
 
         let model = app.models_mut().insert("can't".to_string());
 
-        let mut ui: UiTree<TestHost> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         let window = AppWindowId::default();
         ui.set_window(window);
         ui.set_debug_enabled(true);
@@ -1511,7 +1512,7 @@ fn text_input_ctrl_backspace_delete_word_respects_window_text_boundary_mode() {
 
         let model = app.models_mut().insert("can't".to_string());
 
-        let mut ui: UiTree<TestHost> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         let window = AppWindowId::default();
         ui.set_window(window);
         ui.set_debug_enabled(true);
@@ -1611,7 +1612,7 @@ fn text_input_double_click_cancels_ime_preedit() {
     let base_len_utf16: u32 = text.encode_utf16().count().try_into().unwrap();
     let model = app.models_mut().insert(text);
 
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -1721,7 +1722,7 @@ fn text_input_triple_click_selects_logical_line_under_render_transform() {
     let text_len_utf16: u32 = text.encode_utf16().count().try_into().unwrap();
     let model = app.models_mut().insert(text);
 
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -1819,7 +1820,7 @@ fn text_input_triple_click_selects_logical_line_under_scroll_offset() {
     let text_len_utf16: u32 = text.encode_utf16().count().try_into().unwrap();
     let model = app.models_mut().insert(text);
 
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -1963,7 +1964,7 @@ fn text_input_triple_click_cancels_ime_preedit() {
     let base_len_utf16: u32 = text.encode_utf16().count().try_into().unwrap();
     let model = app.models_mut().insert(text);
 
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -2070,7 +2071,7 @@ fn text_input_semantics_controls_element_is_exposed() {
     use std::cell::Cell;
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -2136,7 +2137,7 @@ fn text_input_semantics_controls_element_is_exposed() {
 #[test]
 fn text_input_semantics_labelled_and_described_elements_are_exposed() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -2201,7 +2202,7 @@ fn text_input_semantics_labelled_and_described_elements_are_exposed() {
 #[test]
 fn text_area_semantics_labelled_and_described_elements_are_exposed() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -2271,7 +2272,7 @@ fn text_input_semantics_active_descendant_element_is_exposed() {
     use std::cell::Cell;
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -2350,7 +2351,7 @@ fn text_input_active_descendant_element_change_marks_semantics_dirty() {
     use std::cell::Cell;
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -2360,7 +2361,7 @@ fn text_input_active_descendant_element_change_marks_semantics_dirty() {
     let model = app.models_mut().insert("hello".to_string());
     let active = app.models_mut().insert(false);
 
-    let render = |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut FakeTextService| {
+    let render = |ui: &mut UiTree, app: &mut TestHost, services: &mut FakeTextService| {
         render_root_for_frame(
             ui,
             app,

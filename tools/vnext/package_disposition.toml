@@ -20,6 +20,7 @@ allowed_dispositions = [
 allowed_boundary_roles = [
   "code-free-core",
   "portable-support",
+  "portable-instrumentation",
   "portable-platform",
   "portable-runtime",
   "ui-support",
@@ -180,13 +181,8 @@ remove_by = "U20"
 [[temporary_workspace_dependency_groups]]
 sources = ["fret-launch"]
 targets = [
-  "fret-app",
-  "fret-assets",
   "fret-core",
   "fret-diag-protocol",
-  "fret-fonts",
-  "fret-fonts-cjk",
-  "fret-fonts-emoji",
   "fret-perf",
   "fret-platform",
   "fret-platform-native",
@@ -204,11 +200,6 @@ remove_by = "U20"
 sources = ["fret-render"]
 targets = ["fret-render-wgpu"]
 remove_by = "U12"
-
-[[temporary_workspace_dependency_groups]]
-sources = ["fret-ui-app"]
-targets = ["fret-app", "fret-core", "fret-ui"]
-remove_by = "U7"
 
 [[temporary_workspace_dependency_groups]]
 sources = ["fret-bootstrap"]
@@ -229,7 +220,6 @@ targets = [
   "fret-render",
   "fret-runtime",
   "fret-ui",
-  "fret-ui-app",
   "fret-ui-assets",
   "fret-ui-kit",
   "fret-ui-shadcn",
@@ -282,11 +272,6 @@ sources = [
 ]
 targets = ["fret-ui-kit"]
 remove_by = "U21"
-
-[[temporary_workspace_dependency_groups]]
-sources = ["fret-ui-shadcn"]
-targets = ["fret-ui-app"]
-remove_by = "U16"
 
 [[temporary_external_dependency_groups]]
 sources = ["fret"]
@@ -393,7 +378,7 @@ disposition = "merge-into"
 targets = ["fret-runtime"]
 boundary_role = "portable-runtime"
 migration_state = "present"
-publishable = true
+publishable = false
 
 [packages."fret-assets"]
 path = "crates/fret-assets"
@@ -657,7 +642,7 @@ disposition = "delete"
 targets = ["fret-core", "fret-platform", "fret-runtime", "fret-ui", "fret-render", "fret"]
 boundary_role = "legacy-aggregate"
 migration_state = "present"
-publishable = true
+publishable = false
 
 [packages."fret-genui-core"]
 path = "ecosystem/fret-genui-core"
@@ -799,7 +784,7 @@ publishable = true
 path = "crates/fret-perf"
 disposition = "retain"
 targets = ["fret-perf"]
-boundary_role = "diagnostics"
+boundary_role = "portable-instrumentation"
 migration_state = "present"
 publishable = true
 
@@ -1000,8 +985,8 @@ path = "crates/fret-ui-app"
 disposition = "merge-into"
 targets = ["fret-ui"]
 boundary_role = "ui-integration-migration"
-migration_state = "present"
-publishable = true
+migration_state = "removed"
+publishable = false
 
 [packages."fret-ui-assets"]
 path = "ecosystem/fret-ui-assets"

@@ -3,7 +3,7 @@ use std::sync::Arc;
 use fret_runtime::Model;
 use fret_ui::element::AnyElement;
 use fret_ui::element::CanvasProps;
-use fret_ui::{ElementContext, GlobalElementId, Invalidation, ThemeSnapshot, UiHost};
+use fret_ui::{ElementContext, GlobalElementId, Invalidation, ThemeSnapshot};
 
 use crate::core::{EdgeId, NodeId};
 use crate::ui::paint_overrides::NodeGraphPaintOverridesRef;
@@ -21,7 +21,7 @@ use super::{
     sync_hover_anchor_store_in_models,
 };
 
-pub(super) struct SurfaceRegionChildrenParams<'a, H: UiHost> {
+pub(super) struct SurfaceRegionChildrenParams<'a> {
     pub(super) canvas: CanvasProps,
     pub(super) binding: crate::ui::NodeGraphSurfaceBinding,
     pub(super) hovered_node_model: Model<Option<NodeId>>,
@@ -36,9 +36,9 @@ pub(super) struct SurfaceRegionChildrenParams<'a, H: UiHost> {
     pub(super) portal_hosting: super::NodeGraphVisibleSubsetPortalConfig,
     pub(super) diagnostics: super::NodeGraphDiagnosticsConfig,
     pub(super) portals_disabled: bool,
-    pub(super) portal_renderer: Option<&'a mut dyn super::NodeGraphDeclarativePortalRenderer<H>>,
+    pub(super) portal_renderer: Option<&'a mut dyn super::NodeGraphDeclarativePortalRenderer>,
     pub(super) edge_label_renderer:
-        Option<&'a mut dyn super::NodeGraphDeclarativeEdgeLabelRenderer<H>>,
+        Option<&'a mut dyn super::NodeGraphDeclarativeEdgeLabelRenderer>,
     pub(super) insert_node_picker: Option<NodeGraphDeclarativeInsertNodePickerOverlayBinding>,
     pub(super) focus_target: GlobalElementId,
     pub(super) cull_margin_screen_px: f32,
@@ -65,9 +65,9 @@ pub(super) struct SurfaceRegionChildrenParams<'a, H: UiHost> {
     pub(super) paint_overrides_ref: Option<NodeGraphPaintOverridesRef>,
 }
 
-pub(super) fn build_surface_region_children<'a, H: UiHost + 'static>(
-    cx: &mut ElementContext<'_, H>,
-    params: SurfaceRegionChildrenParams<'a, H>,
+pub(super) fn build_surface_region_children<'a>(
+    cx: &mut ElementContext<'_>,
+    params: SurfaceRegionChildrenParams<'a>,
 ) -> Vec<AnyElement> {
     let SurfaceRegionChildrenParams {
         canvas,

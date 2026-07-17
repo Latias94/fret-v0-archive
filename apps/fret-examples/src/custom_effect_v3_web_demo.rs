@@ -6,7 +6,6 @@
 //! - Uses `fret_sample_src_raw_at_pos` and `fret_sample_src_pyramid_at_pos` to illustrate the
 //!   “raw + multi-scale blur” ceiling bump for liquid-glass-like recipes.
 
-use fret_app::{App, Effect};
 use fret_core::geometry::{Corners, Edges, Point, Px, Rect, Size};
 use fret_core::scene::{
     Color, CustomEffectPyramidRequestV1, CustomEffectSourcesV3, DrawOrder, EffectChain, EffectMode,
@@ -16,6 +15,7 @@ use fret_core::{AppWindowId, CustomEffectDescriptorV3, CustomEffectService as _,
 use fret_launch::{FnDriver, WinitEventContext, WinitRenderContext, WinitRunnerConfig};
 use fret_render::{Renderer, WgpuContext};
 use fret_runtime::PlatformCapabilities;
+use fret_runtime::{Application, Effect};
 
 use crate::custom_effect_v3_wgsl::CUSTOM_EFFECT_V3_LENS_WGSL;
 
@@ -40,7 +40,7 @@ impl CustomEffectV3WebDriver {
 
 fn gpu_ready(
     driver: &mut CustomEffectV3WebDriver,
-    app: &mut App,
+    app: &mut Application,
     context: &WgpuContext,
     renderer: &mut Renderer,
 ) {
@@ -56,7 +56,7 @@ fn gpu_ready(
 
 fn create_window_state(
     _driver: &mut CustomEffectV3WebDriver,
-    app: &mut App,
+    app: &mut Application,
     window: AppWindowId,
 ) -> CustomEffectV3WebWindowState {
     CustomEffectV3WebWindowState::default()
@@ -296,8 +296,8 @@ fn configure_fn_driver_hooks(
     hooks.gpu_ready = Some(gpu_ready);
 }
 
-pub fn build_app() -> App {
-    let mut app = App::new();
+pub fn build_app() -> Application {
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     app
 }

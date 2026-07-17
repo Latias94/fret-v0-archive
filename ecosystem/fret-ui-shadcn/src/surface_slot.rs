@@ -1,4 +1,4 @@
-use fret_ui::{ElementContext, UiHost};
+use fret_ui::ElementContext;
 
 /// Lightweight provider surface for shadcn/ui-style "slot selectors".
 ///
@@ -13,17 +13,15 @@ pub(crate) enum ShadcnSurfaceSlot {
     TooltipContent,
 }
 
-pub(crate) fn surface_slot_in_scope<H: UiHost>(
-    cx: &ElementContext<'_, H>,
-) -> Option<ShadcnSurfaceSlot> {
+pub(crate) fn surface_slot_in_scope(cx: &ElementContext<'_>) -> Option<ShadcnSurfaceSlot> {
     cx.provided::<ShadcnSurfaceSlot>().copied()
 }
 
 #[track_caller]
-pub(crate) fn with_surface_slot_provider<H: UiHost, R>(
-    cx: &mut ElementContext<'_, H>,
+pub(crate) fn with_surface_slot_provider<R>(
+    cx: &mut ElementContext<'_>,
     slot: ShadcnSurfaceSlot,
-    f: impl FnOnce(&mut ElementContext<'_, H>) -> R,
+    f: impl FnOnce(&mut ElementContext<'_>) -> R,
 ) -> R {
     cx.provide(slot, f)
 }

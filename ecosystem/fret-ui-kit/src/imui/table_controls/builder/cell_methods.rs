@@ -1,11 +1,9 @@
 use std::sync::Arc;
 
-use fret_ui::UiHost;
-
 use super::{BuiltTableCell, ImUiTableRow, test_ids};
 use crate::imui::{ImUiFacade, TableCellOptions, containers::build_imui_children_with_focus};
 
-impl<'cx, 'a, H: UiHost> ImUiTableRow<'cx, 'a, H> {
+impl<'cx, 'a, H> ImUiTableRow<'cx, 'a, H> {
     pub fn cell(&mut self, f: impl for<'cx2, 'a2> FnOnce(&mut ImUiFacade<'cx2, 'a2, H>)) {
         self.cell_with_options(TableCellOptions::default(), f);
     }

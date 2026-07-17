@@ -6,12 +6,12 @@ use fret_ui_kit::IntoUiElement;
 use fret_ui_shadcn::{facade as shadcn, prelude::*};
 use std::time::Duration;
 
-fn make_tooltip<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn make_tooltip(
+    cx: &mut ElementContext<'_>,
     label: &'static str,
     side: shadcn::TooltipSide,
     content: &'static str,
-) -> impl IntoUiElement<H> + use<H> {
+) -> impl IntoUiElement + use<> {
     let tooltip_content =
         shadcn::TooltipContent::build(cx, |_cx| [shadcn::TooltipContent::text(content)]);
     shadcn::Tooltip::new(
@@ -24,15 +24,15 @@ fn make_tooltip<H: UiHost>(
     .into_element(cx)
 }
 
-fn make_tooltip_with_test_ids<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn make_tooltip_with_test_ids(
+    cx: &mut ElementContext<'_>,
     label: &'static str,
     trigger_test_id: &'static str,
     side: shadcn::TooltipSide,
     content: &'static str,
     panel_test_id: &'static str,
     text_test_id: &'static str,
-) -> impl IntoUiElement<H> + use<H> {
+) -> impl IntoUiElement + use<> {
     let tooltip_content = shadcn::TooltipContent::build(cx, |_cx| {
         [shadcn::TooltipContent::text(content).test_id(text_test_id)]
     });

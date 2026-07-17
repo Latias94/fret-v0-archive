@@ -2,9 +2,9 @@ use std::sync::Arc;
 
 use fret_core::{Point, Px};
 use fret_runtime::Model;
+use fret_ui::ElementContext;
 use fret_ui::action::{OnPointerDown, OnPointerMove, OnPointerUp};
 use fret_ui::scroll::ScrollHandle;
-use fret_ui::{ElementContext, Invalidation, UiHost};
 use fret_ui::{action::OnPointerCancel, element::ScrollAxis};
 
 use super::controllable_state::use_controllable_model;
@@ -56,8 +56,8 @@ fn apply_pan_delta(handle: &ScrollHandle, axis: ScrollAxis, delta: Point) {
 /// - Press/tap activation should already be gated by `PointerEvent::Up.is_click` for touch
 ///   pressables, so a pan that exceeds click slop will not activate descendants.
 #[track_caller]
-pub fn install_touch_pan_to_scroll<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn install_touch_pan_to_scroll(
+    cx: &mut ElementContext<'_>,
     axis: ScrollAxis,
     scroll_handle: ScrollHandle,
     options: TouchPanToScrollOptions,
@@ -71,7 +71,7 @@ pub fn install_touch_pan_to_scroll<H: UiHost>(
 
     let state_c = state.clone();
     let handle_c = scroll_handle.clone();
-    let on_down: OnPointerDown = Arc::new(move |host, _action_cx, down| {
+    let on_down: OnPointerDown = Arc::new(move |action_cx, down| {
         if down.pointer_type != fret_core::PointerType::Touch {
             return false;
         }
@@ -79,7 +79,7 @@ pub fn install_touch_pan_to_scroll<H: UiHost>(
             return false;
         }
 
-        let _ = host.models_mut().update(&state_c, |st| {
+        let _ = action_cx.update_model(&state_c, |st| {
             st.pointer_id = Some(down.pointer_id);
             st.start = Some(down.position);
             st.last = Some(down.position);
@@ -90,7 +90,7 @@ pub fn install_touch_pan_to_scroll<H: UiHost>(
 
     let state_c = state.clone();
     let handle_c = scroll_handle.clone();
-    let on_move: OnPointerMove = Arc::new(move |host, action_cx, mv| {
+    let on_move: OnPointerMove = Arc::new(move |action_cx, mv| {
         if mv.pointer_type != fret_core::PointerType::Touch {
             return false;
         }
@@ -99,7 +99,7 @@ pub fn install_touch_pan_to_scroll<H: UiHost>(
         }
 
         let mut out = false;
-        let _ = host.models_mut().update(&state_c, |st| {
+        let _ = action_cx.update_model(&state_c, |st| {
             if st.pointer_id != Some(mv.pointer_id) {
                 return;
             }
@@ -133,18 +133,18 @@ pub fn install_touch_pan_to_scroll<H: UiHost>(
         });
 
         if out {
-            host.invalidate(Invalidation::HitTestOnly);
-            host.request_redraw(action_cx.window);
+            action_cx.invalidate_hit_test_only();
+            action_cx.request_redraw();
         }
         out
     });
 
     let state_c = state.clone();
-    let on_up: OnPointerUp = Arc::new(move |host, _action_cx, up| {
+    let on_up: OnPointerUp = Arc::new(move |action_cx, up| {
         if up.pointer_type != fret_core::PointerType::Touch {
             return false;
         }
-        let _ = host.models_mut().update(&state_c, |st| {
+        let _ = action_cx.update_model(&state_c, |st| {
             if st.pointer_id == Some(up.pointer_id) {
                 *st = TouchPanToScrollState::default();
             }
@@ -153,11 +153,11 @@ pub fn install_touch_pan_to_scroll<H: UiHost>(
     });
 
     let state_c = state.clone();
-    let on_cancel: OnPointerCancel = Arc::new(move |host, _action_cx, cancel| {
+    let on_cancel: OnPointerCancel = Arc::new(move |action_cx, cancel| {
         if cancel.pointer_type != fret_core::PointerType::Touch {
             return false;
         }
-        let _ = host.models_mut().update(&state_c, |st| {
+        let _ = action_cx.update_model(&state_c, |st| {
             if st.pointer_id == Some(cancel.pointer_id) {
                 *st = TouchPanToScrollState::default();
             }

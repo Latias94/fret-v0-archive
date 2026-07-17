@@ -20,10 +20,12 @@ Non-normative code references:
 
 ## Active vNext Contract Owners
 
-ADRs 0334-0339 are the accepted vNext target and are the only active owners for the replacement
-domains below. Their initial implementation alignment is deliberately `Not implemented`.
+ADRs 0334-0344 are the accepted vNext target contract set. ADRs 0334-0341 own the registered
+replacement domains below; ADRs 0342-0344 are narrower normative follow-ons that close advanced
+carrier, virtual-list, placement, and atomic Window publication details without creating parallel
+top-level domains. Consult the alignment matrix before assuming any target API exists.
 
-| Active ADR | Owned vNext domains |
+| Active ADR | Owned vNext domains or follow-on boundary |
 | --- | --- |
 | [`0334-public-authoring-and-element-lowering-v2.md`](0334-public-authoring-and-element-lowering-v2.md) | Public authoring, Entity/View identity, and the sole element-lowering call-site contract. |
 | [`0335-scoped-resources-and-transactional-extensions.md`](0335-scoped-resources-and-transactional-extensions.md) | Scoped Resources, Resource migration, transactional Extensions, ExtensionPoints, and attributable contributions. |
@@ -31,6 +33,11 @@ domains below. Their initial implementation alignment is deliberately `Not imple
 | [`0337-transactional-live-code-patching.md`](0337-transactional-live-code-patching.md) | Patch-candidate authenticity and the irreversible native live-code transaction/restart policy. |
 | [`0338-vnext-crate-topology-and-host-boundaries.md`](0338-vnext-crate-topology-and-host-boundaries.md) | Package topology, backend-neutral rendering, target-host lifetime, composition, and release waves. |
 | [`0339-query-resource-ownership-and-cache-lifecycles.md`](0339-query-resource-ownership-and-cache-lifecycles.md) | Scoped Query service ownership, stable keys, explicit observers, owner-bound fetches, and independent cache lifecycles. |
+| [`0340-host-neutral-accessibility-action-ingress.md`](0340-host-neutral-accessibility-action-ingress.md) | Snapshot coordinates, backend-neutral accessibility requests, exact capabilities, target-only dispatch, and fail-closed outcomes. |
+| [`0341-capability-scoped-ui-handler-contexts.md`](0341-capability-scoped-ui-handler-contexts.md) | Concrete UI handler contexts, owner-bound View listeners, signature-validated invocation, and retained HandlerId bindings. |
+| [`0342-frame-local-advanced-elements-and-sealed-node-dispatch.md`](0342-frame-local-advanced-elements-and-sealed-node-dispatch.md) | Detailed advanced Element carrier lifecycle, Canvas phase transfer, sealed retained nodes, static dispatch, and code-free resource release. |
+| [`0343-placement-owned-virtual-list-windowing.md`](0343-placement-owned-virtual-list-windowing.md) | View-only row construction, data-only virtualizer inputs, placement-local prepaint products and invalidation, and bounded code-free keep-alive. |
+| [`0344-view-placements-and-atomic-window-publication.md`](0344-view-placements-and-atomic-window-publication.md) | Entity/placement identity separation, monotonic render attempts, and single-head Window publication of tree, handlers, dependencies, membership, and state. |
 
 Historical ADRs remain navigable below, but an ADR marked `Superseded` is not current contract
 truth. Retained mechanism ADRs with `amended_by` metadata remain active only together with their
@@ -75,7 +82,7 @@ python3 tools/check_adr_supersession.py
 ## vNext ADR Policy
 
 The [vNext architecture refactor plan](../plans/2026-07-12-002-refactor-fret-vnext-architecture-plan.md)
-and ADRs 0334-0339 are the current contract authority. Add another numbered ADR only for a distinct
+and ADRs 0334-0344 are the current contract authority. Add another numbered ADR only for a distinct
 hard-to-change contract that those owners cannot amend cleanly. Contract changes must update the
 metadata graph, this index, and `IMPLEMENTATION_ALIGNMENT.md` in the same change.
 
@@ -88,7 +95,7 @@ navigation aids, not execution priority. See [`STRATEGY.md`](../../STRATEGY.md).
 
 This section preserves the pre-vNext backlog as navigation and mechanism evidence. It is not an
 active execution queue. Before resuming an item, rebase its owner, terminology, and dependency
-direction onto ADRs 0334-0339 and the active vNext unit graph. Entries that name deleted target
+direction onto ADRs 0334-0344 and the active vNext unit graph. Entries that name deleted target
 crates describe their historical proposal, not an allowed target architecture.
 
 ### Historical P0 Labels
@@ -238,10 +245,15 @@ Use this as the “what should I read first?” map when implementing a subsyste
 - **vNext native live code + restart**: `docs/adr/0337-transactional-live-code-patching.md`
 - **vNext crates + renderer/host boundary**: `docs/adr/0338-vnext-crate-topology-and-host-boundaries.md`
 - **vNext Query ownership + cache lifecycle**: `docs/adr/0339-query-resource-ownership-and-cache-lifecycles.md`
+- **vNext accessibility action ingress**: `docs/adr/0340-host-neutral-accessibility-action-ingress.md`
+- **vNext UI handler contexts + listeners**: `docs/adr/0341-capability-scoped-ui-handler-contexts.md`
+- **vNext advanced Elements + retained node dispatch**: `docs/adr/0342-frame-local-advanced-elements-and-sealed-node-dispatch.md`
+- **vNext virtual-list windowing**: `docs/adr/0343-placement-owned-virtual-list-windowing.md`
+- **vNext View placements + atomic Window publication**: `docs/adr/0344-view-placements-and-atomic-window-publication.md`
 - **Product language and ecosystem positioning**: `docs/adr/0328-product-language-and-ecosystem-positioning.md`, `docs/adr/0027-framework-scope-and-responsibilities.md`, `docs/adr/0338-vnext-crate-topology-and-host-boundaries.md`
 - **Typed actions + action dispatch (action-first authoring)**: `docs/adr/0307-action-registry-and-typed-action-dispatch-v1.md`, `docs/adr/0312-payload-actions-v2.md`, `docs/adr/0020-focus-and-command-routing.md`, `docs/adr/0021-keymap-file-format.md`, `docs/adr/0218-input-dispatch-phases-prevent-default-and-action-availability-v2.md`
-- **View runtime + stateful/stateless composition**: `docs/adr/0334-public-authoring-and-element-lowering-v2.md`, `docs/adr/0335-scoped-resources-and-transactional-extensions.md`, `docs/adr/0336-owned-runtime-code-and-code-free-retention.md`
-- **Frame pipeline + runtime view boundaries**: `docs/adr/0327-frame-pipeline-v2-and-view-boundaries.md`, `docs/adr/0334-public-authoring-and-element-lowering-v2.md`, `docs/adr/0336-owned-runtime-code-and-code-free-retention.md`, `docs/adr/0165-dirty-views-and-notify-gpui-aligned.md`, `docs/adr/0175-prepaint-windowed-virtual-surfaces.md`
+- **View runtime + stateful/stateless composition**: `docs/adr/0334-public-authoring-and-element-lowering-v2.md`, `docs/adr/0335-scoped-resources-and-transactional-extensions.md`, `docs/adr/0336-owned-runtime-code-and-code-free-retention.md`, `docs/adr/0343-placement-owned-virtual-list-windowing.md`, `docs/adr/0344-view-placements-and-atomic-window-publication.md`
+- **Frame pipeline + runtime view boundaries**: `docs/adr/0327-frame-pipeline-v2-and-view-boundaries.md`, `docs/adr/0334-public-authoring-and-element-lowering-v2.md`, `docs/adr/0336-owned-runtime-code-and-code-free-retention.md`, `docs/adr/0342-frame-local-advanced-elements-and-sealed-node-dispatch.md`, `docs/adr/0343-placement-owned-virtual-list-windowing.md`, `docs/adr/0344-view-placements-and-atomic-window-publication.md`, `docs/adr/0165-dirty-views-and-notify-gpui-aligned.md`, `docs/adr/0175-prepaint-windowed-virtual-surfaces.md`
 - **Fluent authoring ergonomics (unified builder surface)**: `docs/adr/0160-unified-authoring-builder-surface-v1.md`
 - **Declarative layout semantics (Flex + sizing)**: `docs/adr/0057-declarative-layout-style-and-flex-semantics.md`, `docs/adr/0035-layout-constraints-and-optional-taffy-integration.md`, `docs/adr/0042-virtualization-and-large-lists.md`
 - **Direction / RTL boundary (logical LTR/RTL only)**: `docs/adr/0329-direction-and-writing-mode-boundary.md`, `docs/audits/radix-direction.md`
@@ -306,7 +318,7 @@ package graph. Use `rg` to drill down from them and ADR 0338 to determine the ta
 
 ## Current Focus
 
-Implementation priority is ADRs 0334-0339 in dependency order through the active vNext workstream.
+Implementation priority is ADRs 0334-0344 in dependency order through the active vNext workstream.
 Existing layout, focus, input, text, paint, semantics, docking, and renderer ADRs remain mechanism
 constraints where they do not conflict with the vNext metadata graph. The replacement ADRs may
 advance beyond `Not implemented` only when their required code/tests exist; coherence fixtures and

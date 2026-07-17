@@ -10,7 +10,7 @@ fn chart_declarative_demo_uses_app_view_imports() {
         "usefret::app::prelude::*;",
         "usefret_chart::{ChartCanvasPanelBinding,chart_canvas_panel_in};",
         "structChartDeclarativeView{chart:ChartCanvasPanelBinding,}",
-        "fninit(app:&mutApp,_window:WindowId)->Self",
+        "fninit(app:&mutApplication,_window:WindowId)->Self",
         "ChartCanvasPanelBinding::new(app,spec,engine)",
         "self.chart.observe_engine_paint(cx);",
         "self.chart.panel_props()",

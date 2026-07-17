@@ -3,7 +3,7 @@ use super::*;
 #[test]
 fn scroll_option_viewport_test_id_lands_on_inner_scroll_root() {
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
 
     fret_ui::elements::with_element_cx(
         &mut app,
@@ -11,7 +11,7 @@ fn scroll_option_viewport_test_id_lands_on_inner_scroll_root() {
         bounds(),
         "scroll.viewport.test-id",
         |cx| {
-            let element = scroll_container_element(
+            let element = scroll_container_element::<Application>(
                 cx,
                 None,
                 ScrollOptions {

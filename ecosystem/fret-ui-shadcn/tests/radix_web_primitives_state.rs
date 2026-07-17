@@ -1,8 +1,8 @@
-use fret_app::App;
 use fret_core::{
     AppWindowId, Event, FrameId, KeyCode, Modifiers, MouseButton, Point, PointerEvent, PointerType,
     Px, Rect, SemanticsPressedState, SemanticsRole, Size as CoreSize, UiServices,
 };
+use fret_runtime::Application;
 use fret_runtime::{Effect, Model, TimerToken};
 use fret_ui::ElementContext;
 use fret_ui::element::{
@@ -152,8 +152,8 @@ fn parse_key_sequence(key: &str) -> Vec<KeyCode> {
 }
 
 fn dispatch_key_down(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn UiServices,
     key: KeyCode,
 ) {
@@ -169,8 +169,8 @@ fn dispatch_key_down(
 }
 
 fn dispatch_key_up(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn UiServices,
     key: KeyCode,
 ) {
@@ -185,8 +185,8 @@ fn dispatch_key_up(
 }
 
 fn dispatch_web_press(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn UiServices,
     key: KeyCode,
 ) {
@@ -267,8 +267,8 @@ impl fret_core::MaterialService for FakeServices {
 }
 
 fn render_frame<I, F>(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn UiServices,
     window: AppWindowId,
     bounds: Rect,
@@ -276,7 +276,7 @@ fn render_frame<I, F>(
     request_semantics: bool,
     render: F,
 ) where
-    F: FnOnce(&mut ElementContext<'_, App>) -> I,
+    F: FnOnce(&mut ElementContext<'_>) -> I,
     I: IntoIterator<Item = AnyElement>,
 {
     app.set_frame_id(frame_id);
@@ -291,7 +291,12 @@ fn render_frame<I, F>(
     ui.layout_all(app, services, bounds, 1.0);
 }
 
-fn click_center(ui: &mut UiTree<App>, app: &mut App, services: &mut dyn UiServices, center: Point) {
+fn click_center(
+    ui: &mut UiTree,
+    app: &mut Application,
+    services: &mut dyn UiServices,
+    center: Point,
+) {
     ui.dispatch_event(
         app,
         services,
@@ -320,8 +325,8 @@ fn click_center(ui: &mut UiTree<App>, app: &mut App, services: &mut dyn UiServic
 }
 
 fn right_click_center(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn UiServices,
     center: Point,
 ) {
@@ -352,7 +357,12 @@ fn right_click_center(
     );
 }
 
-fn click_outside(ui: &mut UiTree<App>, app: &mut App, services: &mut dyn UiServices, bounds: Rect) {
+fn click_outside(
+    ui: &mut UiTree,
+    app: &mut Application,
+    services: &mut dyn UiServices,
+    bounds: Rect,
+) {
     let click = Point::new(
         Px(bounds.origin.x.0 + bounds.size.width.0 - 5.0),
         Px(bounds.origin.y.0 + bounds.size.height.0 - 5.0),
@@ -414,7 +424,7 @@ fn find_semantics_by_role<'a>(
         .unwrap_or_else(|| panic!("missing semantics node role={role:?}"))
 }
 
-fn assert_focus_cleared(ui: &UiTree<App>, snap: &fret_core::SemanticsSnapshot, context: &str) {
+fn assert_focus_cleared(ui: &UiTree, snap: &fret_core::SemanticsSnapshot, context: &str) {
     let focused: Vec<String> = snap
         .nodes
         .iter()
@@ -450,7 +460,12 @@ fn window_bounds() -> Rect {
     )
 }
 
-fn move_pointer(ui: &mut UiTree<App>, app: &mut App, services: &mut dyn UiServices, point: Point) {
+fn move_pointer(
+    ui: &mut UiTree,
+    app: &mut Application,
+    services: &mut dyn UiServices,
+    point: Point,
+) {
     ui.dispatch_event(
         app,
         services,
@@ -465,8 +480,8 @@ fn move_pointer(ui: &mut UiTree<App>, app: &mut App, services: &mut dyn UiServic
 }
 
 fn deliver_all_timers_from_effects(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn UiServices,
 ) {
     let effects = app.flush_effects();
@@ -488,7 +503,7 @@ struct TimerQueue {
 }
 
 impl TimerQueue {
-    fn ingest_effects(&mut self, app: &mut App) {
+    fn ingest_effects(&mut self, app: &mut Application) {
         let effects = app.flush_effects();
         for effect in effects {
             match effect {
@@ -502,8 +517,8 @@ impl TimerQueue {
     fn fire_after(
         &mut self,
         after: Duration,
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn UiServices,
     ) {
         let mut fire = Vec::new();
@@ -520,7 +535,7 @@ impl TimerQueue {
         }
     }
 
-    fn fire_all(&mut self, ui: &mut UiTree<App>, app: &mut App, services: &mut dyn UiServices) {
+    fn fire_all(&mut self, ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices) {
         let fire: Vec<TimerToken> = self.pending.drain(..).map(|(t, _)| t).collect();
         for token in fire {
             ui.dispatch_event(app, services, &Event::Timer { token });
@@ -558,7 +573,7 @@ fn radix_web_alert_dialog_open_cancel_matches_fret() {
 
     let window = AppWindowId::default();
     let bounds = window_bounds();
-    let mut app = App::new();
+    let mut app = Application::new();
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
         &mut app,
         fret_ui_shadcn::facade::themes::ShadcnBaseColor::Neutral,
@@ -566,12 +581,12 @@ fn radix_web_alert_dialog_open_cancel_matches_fret() {
     );
 
     let open: Model<bool> = app.models_mut().insert(false);
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
     let mut timers = TimerQueue::default();
 
-    let build = |cx: &mut ElementContext<'_, App>, open: &Model<bool>| {
+    let build = |cx: &mut ElementContext<'_>, open: &Model<bool>| {
         shadcn::AlertDialog::new(open.clone()).into_element(
             cx,
             |cx| {
@@ -668,7 +683,7 @@ fn radix_web_dialog_open_close_matches_fret() {
 
     let window = AppWindowId::default();
     let bounds = window_bounds();
-    let mut app = App::new();
+    let mut app = Application::new();
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
         &mut app,
         fret_ui_shadcn::facade::themes::ShadcnBaseColor::Neutral,
@@ -676,12 +691,12 @@ fn radix_web_dialog_open_close_matches_fret() {
     );
 
     let open: Model<bool> = app.models_mut().insert(false);
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
     let mut timers = TimerQueue::default();
 
-    let build = |cx: &mut ElementContext<'_, App>, open: &Model<bool>| {
+    let build = |cx: &mut ElementContext<'_>, open: &Model<bool>| {
         shadcn::Dialog::new(open.clone()).into_element(
             cx,
             |cx| {
@@ -782,7 +797,7 @@ fn radix_web_dropdown_menu_open_navigate_select_matches_fret() {
 
     let window = AppWindowId::default();
     let bounds = window_bounds();
-    let mut app = App::new();
+    let mut app = Application::new();
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
         &mut app,
         fret_ui_shadcn::facade::themes::ShadcnBaseColor::Neutral,
@@ -790,12 +805,12 @@ fn radix_web_dropdown_menu_open_navigate_select_matches_fret() {
     );
 
     let open: Model<bool> = app.models_mut().insert(false);
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
     let mut timers = TimerQueue::default();
 
-    let build = |cx: &mut ElementContext<'_, App>, open: &Model<bool>| {
+    let build = |cx: &mut ElementContext<'_>, open: &Model<bool>| {
         shadcn::DropdownMenu::from_open(open.clone()).into_element(
             cx,
             |cx| shadcn::Button::new("Open").into_element(cx),
@@ -923,7 +938,7 @@ fn radix_web_context_menu_open_close_matches_fret() {
 
     let window = AppWindowId::default();
     let bounds = window_bounds();
-    let mut app = App::new();
+    let mut app = Application::new();
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
         &mut app,
         fret_ui_shadcn::facade::themes::ShadcnBaseColor::Neutral,
@@ -931,12 +946,12 @@ fn radix_web_context_menu_open_close_matches_fret() {
     );
 
     let open: Model<bool> = app.models_mut().insert(false);
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
     let mut timers = TimerQueue::default();
 
-    let build = |cx: &mut ElementContext<'_, App>, open: &Model<bool>| {
+    let build = |cx: &mut ElementContext<'_>, open: &Model<bool>| {
         shadcn::ContextMenu::from_open(open.clone()).into_element(
             cx,
             |cx| shadcn::Button::new("Right click here").into_element(cx),
@@ -1032,19 +1047,19 @@ fn radix_web_menubar_open_navigate_close_matches_fret() {
 
     let window = AppWindowId::default();
     let bounds = window_bounds();
-    let mut app = App::new();
+    let mut app = Application::new();
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
         &mut app,
         fret_ui_shadcn::facade::themes::ShadcnBaseColor::Neutral,
         fret_ui_shadcn::facade::themes::ShadcnColorScheme::Light,
     );
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
     let mut timers = TimerQueue::default();
 
-    let build = |cx: &mut ElementContext<'_, App>| {
+    let build = |cx: &mut ElementContext<'_>| {
         use shadcn::{Menubar, MenubarEntry, MenubarGroup, MenubarItem, MenubarMenu};
 
         Menubar::new(vec![
@@ -1188,18 +1203,18 @@ fn radix_web_menubar_hover_switch_trigger_matches_fret() {
 
     let window = AppWindowId::default();
     let bounds = window_bounds();
-    let mut app = App::new();
+    let mut app = Application::new();
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
         &mut app,
         fret_ui_shadcn::facade::themes::ShadcnBaseColor::Neutral,
         fret_ui_shadcn::facade::themes::ShadcnColorScheme::Light,
     );
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
 
-    let build = |cx: &mut ElementContext<'_, App>| {
+    let build = |cx: &mut ElementContext<'_>| {
         use shadcn::{Menubar, MenubarEntry, MenubarGroup, MenubarItem, MenubarMenu};
 
         Menubar::new(vec![
@@ -1328,18 +1343,18 @@ fn radix_web_menubar_outside_click_close_matches_fret() {
 
     let window = AppWindowId::default();
     let bounds = window_bounds();
-    let mut app = App::new();
+    let mut app = Application::new();
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
         &mut app,
         fret_ui_shadcn::facade::themes::ShadcnBaseColor::Neutral,
         fret_ui_shadcn::facade::themes::ShadcnColorScheme::Light,
     );
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
 
-    let build = |cx: &mut ElementContext<'_, App>| {
+    let build = |cx: &mut ElementContext<'_>| {
         use shadcn::{Menubar, MenubarEntry, MenubarGroup, MenubarItem, MenubarMenu};
 
         Menubar::new(vec![
@@ -1460,18 +1475,18 @@ fn radix_web_menubar_submenu_outside_click_close_matches_fret() {
 
     let window = AppWindowId::default();
     let bounds = window_bounds();
-    let mut app = App::new();
+    let mut app = Application::new();
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
         &mut app,
         fret_ui_shadcn::facade::themes::ShadcnBaseColor::Neutral,
         fret_ui_shadcn::facade::themes::ShadcnColorScheme::Light,
     );
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
 
-    let build = |cx: &mut ElementContext<'_, App>| {
+    let build = |cx: &mut ElementContext<'_>| {
         use shadcn::{Menubar, MenubarEntry, MenubarGroup, MenubarItem, MenubarMenu};
 
         Menubar::new(vec![
@@ -1617,7 +1632,7 @@ fn radix_web_navigation_menu_open_close_matches_fret() {
 
     let window = AppWindowId::default();
     let bounds = window_bounds();
-    let mut app = App::new();
+    let mut app = Application::new();
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
         &mut app,
         fret_ui_shadcn::facade::themes::ShadcnBaseColor::Neutral,
@@ -1625,12 +1640,12 @@ fn radix_web_navigation_menu_open_close_matches_fret() {
     );
 
     let model: Model<Option<Arc<str>>> = app.models_mut().insert(None);
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
     let mut timers = TimerQueue::default();
 
-    let build = |cx: &mut ElementContext<'_, App>, model: &Model<Option<Arc<str>>>| {
+    let build = |cx: &mut ElementContext<'_>, model: &Model<Option<Arc<str>>>| {
         shadcn::NavigationMenu::new(model.clone())
             .items(vec![
                 shadcn::NavigationMenuItem::new("alpha", "Alpha", vec![cx.text("A")]),
@@ -1728,7 +1743,7 @@ fn radix_web_popover_open_close_matches_fret() {
 
     let window = AppWindowId::default();
     let bounds = window_bounds();
-    let mut app = App::new();
+    let mut app = Application::new();
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
         &mut app,
         fret_ui_shadcn::facade::themes::ShadcnBaseColor::Neutral,
@@ -1736,12 +1751,12 @@ fn radix_web_popover_open_close_matches_fret() {
     );
 
     let open: Model<bool> = app.models_mut().insert(false);
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
     let mut timers = TimerQueue::default();
 
-    let build = |cx: &mut ElementContext<'_, App>, open: &Model<bool>| {
+    let build = |cx: &mut ElementContext<'_>, open: &Model<bool>| {
         shadcn::Popover::from_open(open.clone()).into_element_with(
             cx,
             |cx| {
@@ -1830,7 +1845,7 @@ fn radix_web_select_open_navigate_select_matches_fret() {
 
     let window = AppWindowId::default();
     let bounds = window_bounds();
-    let mut app = App::new();
+    let mut app = Application::new();
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
         &mut app,
         fret_ui_shadcn::facade::themes::ShadcnBaseColor::Neutral,
@@ -1839,13 +1854,13 @@ fn radix_web_select_open_navigate_select_matches_fret() {
 
     let value: Model<Option<Arc<str>>> = app.models_mut().insert(None);
     let open: Model<bool> = app.models_mut().insert(false);
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
     let mut timers = TimerQueue::default();
 
     let build =
-        |cx: &mut ElementContext<'_, App>, value: &Model<Option<Arc<str>>>, open: &Model<bool>| {
+        |cx: &mut ElementContext<'_>, value: &Model<Option<Arc<str>>>, open: &Model<bool>| {
             shadcn::Select::new(value.clone(), open.clone())
                 .a11y_label("Select")
                 .items([
@@ -1949,19 +1964,19 @@ fn radix_web_tooltip_hover_show_hide_matches_fret() {
 
     let window = AppWindowId::default();
     let bounds = window_bounds();
-    let mut app = App::new();
+    let mut app = Application::new();
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
         &mut app,
         fret_ui_shadcn::facade::themes::ShadcnBaseColor::Neutral,
         fret_ui_shadcn::facade::themes::ShadcnColorScheme::Light,
     );
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
     let mut timers = TimerQueue::default();
 
-    let build = |cx: &mut ElementContext<'_, App>| {
+    let build = |cx: &mut ElementContext<'_>| {
         let trigger = shadcn::Button::new("Hover").into_element(cx);
         let content = shadcn::TooltipContent::new(vec![cx.text("Tip")]).into_element(cx);
         shadcn::Tooltip::new(cx, trigger, content)
@@ -2078,20 +2093,20 @@ fn radix_web_hover_card_hover_matches_fret() {
 
     let window = AppWindowId::default();
     let bounds = window_bounds();
-    let mut app = App::new();
+    let mut app = Application::new();
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
         &mut app,
         fret_ui_shadcn::facade::themes::ShadcnBaseColor::Neutral,
         fret_ui_shadcn::facade::themes::ShadcnColorScheme::Light,
     );
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
     let mut timers = TimerQueue::default();
 
     let open: Model<bool> = app.models_mut().insert(false);
-    let build = |cx: &mut ElementContext<'_, App>| {
+    let build = |cx: &mut ElementContext<'_>| {
         let trigger = shadcn::Button::new("@nextjs").into_element(cx);
         let content = cx.semantics(
             SemanticsProps {
@@ -2212,14 +2227,14 @@ fn radix_web_checkbox_toggle_state_matches_fret() {
 
     let window = AppWindowId::default();
     let bounds = window_bounds();
-    let mut app = App::new();
+    let mut app = Application::new();
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
         &mut app,
         fret_ui_shadcn::facade::themes::ShadcnBaseColor::Neutral,
         fret_ui_shadcn::facade::themes::ShadcnColorScheme::Light,
     );
     let checked: Model<bool> = app.models_mut().insert(!expected_checked);
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
 
@@ -2319,7 +2334,7 @@ fn radix_web_dropdown_menu_submenu_hover_select_matches_fret() {
 
     let window = AppWindowId::default();
     let bounds = window_bounds();
-    let mut app = App::new();
+    let mut app = Application::new();
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
         &mut app,
         fret_ui_shadcn::facade::themes::ShadcnBaseColor::Neutral,
@@ -2327,11 +2342,11 @@ fn radix_web_dropdown_menu_submenu_hover_select_matches_fret() {
     );
 
     let open: Model<bool> = app.models_mut().insert(false);
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
 
-    let build = |cx: &mut ElementContext<'_, App>, open: &Model<bool>| {
+    let build = |cx: &mut ElementContext<'_>, open: &Model<bool>| {
         shadcn::DropdownMenu::from_open(open.clone()).into_element(
             cx,
             |cx| shadcn::Button::new("Open").into_element(cx),
@@ -2549,7 +2564,7 @@ fn radix_web_context_menu_submenu_hover_select_matches_fret() {
 
     let window = AppWindowId::default();
     let bounds = window_bounds();
-    let mut app = App::new();
+    let mut app = Application::new();
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
         &mut app,
         fret_ui_shadcn::facade::themes::ShadcnBaseColor::Neutral,
@@ -2557,11 +2572,11 @@ fn radix_web_context_menu_submenu_hover_select_matches_fret() {
     );
 
     let open: Model<bool> = app.models_mut().insert(false);
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
 
-    let build = |cx: &mut ElementContext<'_, App>, open: &Model<bool>| {
+    let build = |cx: &mut ElementContext<'_>, open: &Model<bool>| {
         shadcn::ContextMenu::from_open(open.clone()).into_element(
             cx,
             |cx| shadcn::Button::new("Right click here").into_element(cx),
@@ -2761,7 +2776,7 @@ fn radix_web_context_menu_submenu_unsafe_leave_matches_fret() {
 
     let window = AppWindowId::default();
     let bounds = window_bounds();
-    let mut app = App::new();
+    let mut app = Application::new();
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
         &mut app,
         fret_ui_shadcn::facade::themes::ShadcnBaseColor::Neutral,
@@ -2769,12 +2784,12 @@ fn radix_web_context_menu_submenu_unsafe_leave_matches_fret() {
     );
 
     let open: Model<bool> = app.models_mut().insert(false);
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
     let mut timers = TimerQueue::default();
 
-    let build = |cx: &mut ElementContext<'_, App>, open: &Model<bool>| {
+    let build = |cx: &mut ElementContext<'_>, open: &Model<bool>| {
         shadcn::ContextMenu::from_open(open.clone()).into_element(
             cx,
             |cx| shadcn::Button::new("Right click here").into_element(cx),
@@ -2960,18 +2975,18 @@ fn radix_web_menubar_submenu_hover_select_matches_fret() {
 
     let window = AppWindowId::default();
     let bounds = window_bounds();
-    let mut app = App::new();
+    let mut app = Application::new();
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
         &mut app,
         fret_ui_shadcn::facade::themes::ShadcnBaseColor::Neutral,
         fret_ui_shadcn::facade::themes::ShadcnColorScheme::Light,
     );
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
 
-    let build = |cx: &mut ElementContext<'_, App>| {
+    let build = |cx: &mut ElementContext<'_>| {
         use shadcn::{Menubar, MenubarEntry, MenubarGroup, MenubarItem, MenubarMenu};
 
         Menubar::new(vec![
@@ -3145,18 +3160,18 @@ fn radix_web_menubar_submenu_unsafe_leave_matches_fret() {
 
     let window = AppWindowId::default();
     let bounds = window_bounds();
-    let mut app = App::new();
+    let mut app = Application::new();
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
         &mut app,
         fret_ui_shadcn::facade::themes::ShadcnBaseColor::Neutral,
         fret_ui_shadcn::facade::themes::ShadcnColorScheme::Light,
     );
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
 
-    let build = |cx: &mut ElementContext<'_, App>| {
+    let build = |cx: &mut ElementContext<'_>| {
         use shadcn::{Menubar, MenubarEntry, MenubarGroup, MenubarItem, MenubarMenu};
 
         Menubar::new(vec![
@@ -3327,7 +3342,7 @@ fn radix_web_dropdown_menu_submenu_grace_corridor_matches_fret() {
 
     let window = AppWindowId::default();
     let bounds = window_bounds();
-    let mut app = App::new();
+    let mut app = Application::new();
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
         &mut app,
         fret_ui_shadcn::facade::themes::ShadcnBaseColor::Neutral,
@@ -3335,12 +3350,12 @@ fn radix_web_dropdown_menu_submenu_grace_corridor_matches_fret() {
     );
 
     let open: Model<bool> = app.models_mut().insert(false);
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
     let mut timers = TimerQueue::default();
 
-    let build = |cx: &mut ElementContext<'_, App>, open: &Model<bool>| {
+    let build = |cx: &mut ElementContext<'_>, open: &Model<bool>| {
         shadcn::DropdownMenu::from_open(open.clone()).into_element(
             cx,
             |cx| shadcn::Button::new("Open").into_element(cx),
@@ -3542,7 +3557,7 @@ fn radix_web_dropdown_menu_submenu_unsafe_leave_matches_fret() {
 
     let window = AppWindowId::default();
     let bounds = window_bounds();
-    let mut app = App::new();
+    let mut app = Application::new();
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
         &mut app,
         fret_ui_shadcn::facade::themes::ShadcnBaseColor::Neutral,
@@ -3550,12 +3565,12 @@ fn radix_web_dropdown_menu_submenu_unsafe_leave_matches_fret() {
     );
 
     let open: Model<bool> = app.models_mut().insert(false);
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
     let mut timers = TimerQueue::default();
 
-    let build = |cx: &mut ElementContext<'_, App>, open: &Model<bool>| {
+    let build = |cx: &mut ElementContext<'_>, open: &Model<bool>| {
         shadcn::DropdownMenu::from_open(open.clone()).into_element(
             cx,
             |cx| shadcn::Button::new("Open").into_element(cx),
@@ -3750,7 +3765,7 @@ fn radix_web_dropdown_menu_submenu_keyboard_open_close_matches_fret() {
 
     let window = AppWindowId::default();
     let bounds = window_bounds();
-    let mut app = App::new();
+    let mut app = Application::new();
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
         &mut app,
         fret_ui_shadcn::facade::themes::ShadcnBaseColor::Neutral,
@@ -3758,12 +3773,12 @@ fn radix_web_dropdown_menu_submenu_keyboard_open_close_matches_fret() {
     );
 
     let open: Model<bool> = app.models_mut().insert(false);
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
     let mut timers = TimerQueue::default();
 
-    let build = |cx: &mut ElementContext<'_, App>, open: &Model<bool>| {
+    let build = |cx: &mut ElementContext<'_>, open: &Model<bool>| {
         shadcn::DropdownMenu::from_open(open.clone()).into_element(
             cx,
             |cx| shadcn::Button::new("Open").into_element(cx),
@@ -4010,7 +4025,7 @@ fn radix_web_context_menu_submenu_keyboard_open_close_matches_fret() {
 
     let window = AppWindowId::default();
     let bounds = window_bounds();
-    let mut app = App::new();
+    let mut app = Application::new();
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
         &mut app,
         fret_ui_shadcn::facade::themes::ShadcnBaseColor::Neutral,
@@ -4018,12 +4033,12 @@ fn radix_web_context_menu_submenu_keyboard_open_close_matches_fret() {
     );
 
     let open: Model<bool> = app.models_mut().insert(false);
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
     let mut timers = TimerQueue::default();
 
-    let build = |cx: &mut ElementContext<'_, App>, open: &Model<bool>| {
+    let build = |cx: &mut ElementContext<'_>, open: &Model<bool>| {
         shadcn::ContextMenu::from_open(open.clone()).into_element(
             cx,
             |cx| shadcn::Button::new("Right click here").into_element(cx),
@@ -4275,19 +4290,19 @@ fn radix_web_menubar_submenu_keyboard_open_close_matches_fret() {
 
     let window = AppWindowId::default();
     let bounds = window_bounds();
-    let mut app = App::new();
+    let mut app = Application::new();
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
         &mut app,
         fret_ui_shadcn::facade::themes::ShadcnBaseColor::Neutral,
         fret_ui_shadcn::facade::themes::ShadcnColorScheme::Light,
     );
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
     let mut timers = TimerQueue::default();
 
-    let build = |cx: &mut ElementContext<'_, App>| {
+    let build = |cx: &mut ElementContext<'_>| {
         use shadcn::{Menubar, MenubarEntry, MenubarGroup, MenubarItem, MenubarMenu};
 
         Menubar::new(vec![
@@ -4543,19 +4558,19 @@ fn radix_web_menubar_submenu_arrowleft_escape_close_matches_fret() {
 
     let window = AppWindowId::default();
     let bounds = window_bounds();
-    let mut app = App::new();
+    let mut app = Application::new();
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
         &mut app,
         fret_ui_shadcn::facade::themes::ShadcnBaseColor::Neutral,
         fret_ui_shadcn::facade::themes::ShadcnColorScheme::Light,
     );
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
     let mut timers = TimerQueue::default();
 
-    let build = |cx: &mut ElementContext<'_, App>| {
+    let build = |cx: &mut ElementContext<'_>| {
         use shadcn::{Menubar, MenubarEntry, MenubarGroup, MenubarItem, MenubarMenu};
 
         Menubar::new(vec![
@@ -4800,7 +4815,7 @@ fn radix_web_context_menu_submenu_grace_corridor_matches_fret() {
 
     let window = AppWindowId::default();
     let bounds = window_bounds();
-    let mut app = App::new();
+    let mut app = Application::new();
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
         &mut app,
         fret_ui_shadcn::facade::themes::ShadcnBaseColor::Neutral,
@@ -4808,12 +4823,12 @@ fn radix_web_context_menu_submenu_grace_corridor_matches_fret() {
     );
 
     let open: Model<bool> = app.models_mut().insert(false);
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
     let mut timers = TimerQueue::default();
 
-    let build = |cx: &mut ElementContext<'_, App>, open: &Model<bool>| {
+    let build = |cx: &mut ElementContext<'_>, open: &Model<bool>| {
         shadcn::ContextMenu::from_open(open.clone()).into_element(
             cx,
             |cx| shadcn::Button::new("Right click here").into_element(cx),
@@ -5008,19 +5023,19 @@ fn radix_web_menubar_submenu_grace_corridor_matches_fret() {
 
     let window = AppWindowId::default();
     let bounds = window_bounds();
-    let mut app = App::new();
+    let mut app = Application::new();
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
         &mut app,
         fret_ui_shadcn::facade::themes::ShadcnBaseColor::Neutral,
         fret_ui_shadcn::facade::themes::ShadcnColorScheme::Light,
     );
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
     let mut timers = TimerQueue::default();
 
-    let build = |cx: &mut ElementContext<'_, App>| {
+    let build = |cx: &mut ElementContext<'_>| {
         use shadcn::{Menubar, MenubarEntry, MenubarGroup, MenubarItem, MenubarMenu};
 
         Menubar::new(vec![MenubarMenu::new("File").entries(vec![
@@ -5190,14 +5205,14 @@ fn radix_web_switch_toggle_state_matches_fret() {
 
     let window = AppWindowId::default();
     let bounds = window_bounds();
-    let mut app = App::new();
+    let mut app = Application::new();
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
         &mut app,
         fret_ui_shadcn::facade::themes::ShadcnBaseColor::Neutral,
         fret_ui_shadcn::facade::themes::ShadcnColorScheme::Light,
     );
     let checked: Model<bool> = app.models_mut().insert(!expected_checked);
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
 
@@ -5271,14 +5286,14 @@ fn radix_web_tabs_click_second_tab_state_matches_fret() {
 
     let window = AppWindowId::default();
     let bounds = window_bounds();
-    let mut app = App::new();
+    let mut app = Application::new();
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
         &mut app,
         fret_ui_shadcn::facade::themes::ShadcnBaseColor::Neutral,
         fret_ui_shadcn::facade::themes::ShadcnColorScheme::Light,
     );
     let selected: Model<Option<Arc<str>>> = app.models_mut().insert(Some(Arc::from("tab0")));
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
 
@@ -5357,14 +5372,14 @@ fn radix_web_radio_group_click_second_radio_state_matches_fret() {
 
     let window = AppWindowId::default();
     let bounds = window_bounds();
-    let mut app = App::new();
+    let mut app = Application::new();
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
         &mut app,
         fret_ui_shadcn::facade::themes::ShadcnBaseColor::Neutral,
         fret_ui_shadcn::facade::themes::ShadcnColorScheme::Light,
     );
     let selected: Model<Option<Arc<str>>> = app.models_mut().insert(Some(Arc::from("r0")));
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
 
@@ -5447,14 +5462,14 @@ fn radix_web_toggle_click_state_matches_fret() {
 
     let window = AppWindowId::default();
     let bounds = window_bounds();
-    let mut app = App::new();
+    let mut app = Application::new();
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
         &mut app,
         fret_ui_shadcn::facade::themes::ShadcnBaseColor::Neutral,
         fret_ui_shadcn::facade::themes::ShadcnColorScheme::Light,
     );
     let pressed: Model<bool> = app.models_mut().insert(!expected_pressed);
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
 
@@ -5540,14 +5555,14 @@ fn radix_web_toggle_group_click_second_item_state_matches_fret() {
 
     let window = AppWindowId::default();
     let bounds = window_bounds();
-    let mut app = App::new();
+    let mut app = Application::new();
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
         &mut app,
         fret_ui_shadcn::facade::themes::ShadcnBaseColor::Neutral,
         fret_ui_shadcn::facade::themes::ShadcnColorScheme::Light,
     );
     let selected: Model<Vec<Arc<str>>> = app.models_mut().insert(Vec::new());
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
 
@@ -5644,14 +5659,14 @@ fn radix_web_slider_arrow_right_state_matches_fret() {
 
     let window = AppWindowId::default();
     let bounds = window_bounds();
-    let mut app = App::new();
+    let mut app = Application::new();
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
         &mut app,
         fret_ui_shadcn::facade::themes::ShadcnBaseColor::Neutral,
         fret_ui_shadcn::facade::themes::ShadcnColorScheme::Light,
     );
     let values: Model<Vec<f32>> = app.models_mut().insert(vec![50.0]);
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
 
@@ -5712,7 +5727,7 @@ fn radix_web_slider_arrow_right_state_matches_fret() {
     assert_eq!(slider.value.as_deref(), Some(expected_value.as_str()));
 }
 
-fn fixed_height_spacer(cx: &mut ElementContext<'_, App>, height: Px) -> AnyElement {
+fn fixed_height_spacer(cx: &mut ElementContext<'_>, height: Px) -> AnyElement {
     cx.container(
         ContainerProps {
             layout: {
@@ -5755,14 +5770,14 @@ fn radix_web_accordion_toggle_first_state_matches_fret() {
 
     let window = AppWindowId::default();
     let bounds = window_bounds();
-    let mut app = App::new();
+    let mut app = Application::new();
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
         &mut app,
         fret_ui_shadcn::facade::themes::ShadcnBaseColor::Neutral,
         fret_ui_shadcn::facade::themes::ShadcnColorScheme::Light,
     );
     let open: Model<Option<Arc<str>>> = app.models_mut().insert(None);
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
 
@@ -5852,14 +5867,14 @@ fn radix_web_collapsible_toggle_state_matches_fret() {
 
     let window = AppWindowId::default();
     let bounds = window_bounds();
-    let mut app = App::new();
+    let mut app = Application::new();
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
         &mut app,
         fret_ui_shadcn::facade::themes::ShadcnBaseColor::Neutral,
         fret_ui_shadcn::facade::themes::ShadcnColorScheme::Light,
     );
     let open: Model<bool> = app.models_mut().insert(false);
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
 
@@ -5955,13 +5970,13 @@ fn radix_web_scroll_area_scroll_top_delta_matches_fret() {
 
     let window = AppWindowId::default();
     let bounds = window_bounds();
-    let mut app = App::new();
+    let mut app = Application::new();
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
         &mut app,
         fret_ui_shadcn::facade::themes::ShadcnBaseColor::Neutral,
         fret_ui_shadcn::facade::themes::ShadcnColorScheme::Light,
     );
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
 
@@ -5969,7 +5984,7 @@ fn radix_web_scroll_area_scroll_top_delta_matches_fret() {
     let marker_label: Arc<str> = Arc::from("scroll marker");
 
     fn scroll_fixture(
-        cx: &mut ElementContext<'_, App>,
+        cx: &mut ElementContext<'_>,
         marker_label: Arc<str>,
         handle: ScrollHandle,
     ) -> Vec<AnyElement> {
@@ -6140,7 +6155,7 @@ fn radix_web_dropdown_menu_submenu_arrowleft_escape_close_matches_fret() {
 
     let window = AppWindowId::default();
     let bounds = window_bounds();
-    let mut app = App::new();
+    let mut app = Application::new();
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
         &mut app,
         fret_ui_shadcn::facade::themes::ShadcnBaseColor::Neutral,
@@ -6148,12 +6163,12 @@ fn radix_web_dropdown_menu_submenu_arrowleft_escape_close_matches_fret() {
     );
 
     let open: Model<bool> = app.models_mut().insert(false);
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
     let mut timers = TimerQueue::default();
 
-    let build = |cx: &mut ElementContext<'_, App>, open: &Model<bool>| {
+    let build = |cx: &mut ElementContext<'_>, open: &Model<bool>| {
         shadcn::DropdownMenu::from_open(open.clone()).into_element(
             cx,
             |cx| shadcn::Button::new("Open").into_element(cx),
@@ -6473,7 +6488,7 @@ fn radix_web_context_menu_submenu_arrowleft_escape_close_matches_fret() {
 
     let window = AppWindowId::default();
     let bounds = window_bounds();
-    let mut app = App::new();
+    let mut app = Application::new();
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
         &mut app,
         fret_ui_shadcn::facade::themes::ShadcnBaseColor::Neutral,
@@ -6481,12 +6496,12 @@ fn radix_web_context_menu_submenu_arrowleft_escape_close_matches_fret() {
     );
 
     let open: Model<bool> = app.models_mut().insert(false);
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
     let mut timers = TimerQueue::default();
 
-    let build = |cx: &mut ElementContext<'_, App>, open: &Model<bool>| {
+    let build = |cx: &mut ElementContext<'_>, open: &Model<bool>| {
         shadcn::ContextMenu::from_open(open.clone()).into_element(
             cx,
             |cx| shadcn::Button::new("Right click here").into_element(cx),
@@ -6739,7 +6754,7 @@ fn radix_web_dropdown_menu_outside_click_close_matches_fret() {
 
     let window = AppWindowId::default();
     let bounds = window_bounds();
-    let mut app = App::new();
+    let mut app = Application::new();
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
         &mut app,
         fret_ui_shadcn::facade::themes::ShadcnBaseColor::Neutral,
@@ -6747,12 +6762,12 @@ fn radix_web_dropdown_menu_outside_click_close_matches_fret() {
     );
 
     let open: Model<bool> = app.models_mut().insert(false);
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
     let mut timers = TimerQueue::default();
 
-    let build = |cx: &mut ElementContext<'_, App>, open: &Model<bool>| {
+    let build = |cx: &mut ElementContext<'_>, open: &Model<bool>| {
         shadcn::DropdownMenu::from_open(open.clone()).into_element(
             cx,
             |cx| shadcn::Button::new("Open").into_element(cx),
@@ -6916,7 +6931,7 @@ fn radix_web_dropdown_menu_submenu_outside_click_close_matches_fret() {
 
     let window = AppWindowId::default();
     let bounds = window_bounds();
-    let mut app = App::new();
+    let mut app = Application::new();
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
         &mut app,
         fret_ui_shadcn::facade::themes::ShadcnBaseColor::Neutral,
@@ -6924,12 +6939,12 @@ fn radix_web_dropdown_menu_submenu_outside_click_close_matches_fret() {
     );
 
     let open: Model<bool> = app.models_mut().insert(false);
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
     let mut timers = TimerQueue::default();
 
-    let build = |cx: &mut ElementContext<'_, App>, open: &Model<bool>| {
+    let build = |cx: &mut ElementContext<'_>, open: &Model<bool>| {
         shadcn::DropdownMenu::from_open(open.clone()).into_element(
             cx,
             |cx| shadcn::Button::new("Open").into_element(cx),
@@ -7109,7 +7124,7 @@ fn radix_web_context_menu_outside_click_close_matches_fret() {
 
     let window = AppWindowId::default();
     let bounds = window_bounds();
-    let mut app = App::new();
+    let mut app = Application::new();
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
         &mut app,
         fret_ui_shadcn::facade::themes::ShadcnBaseColor::Neutral,
@@ -7117,12 +7132,12 @@ fn radix_web_context_menu_outside_click_close_matches_fret() {
     );
 
     let open: Model<bool> = app.models_mut().insert(false);
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
     let mut timers = TimerQueue::default();
 
-    let build = |cx: &mut ElementContext<'_, App>, open: &Model<bool>| {
+    let build = |cx: &mut ElementContext<'_>, open: &Model<bool>| {
         shadcn::ContextMenu::from_open(open.clone()).into_element(
             cx,
             |cx| shadcn::Button::new("Right click here").into_element(cx),
@@ -7276,7 +7291,7 @@ fn radix_web_context_menu_submenu_outside_click_close_matches_fret() {
 
     let window = AppWindowId::default();
     let bounds = window_bounds();
-    let mut app = App::new();
+    let mut app = Application::new();
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
         &mut app,
         fret_ui_shadcn::facade::themes::ShadcnBaseColor::Neutral,
@@ -7284,12 +7299,12 @@ fn radix_web_context_menu_submenu_outside_click_close_matches_fret() {
     );
 
     let open: Model<bool> = app.models_mut().insert(false);
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
     let mut timers = TimerQueue::default();
 
-    let build = |cx: &mut ElementContext<'_, App>, open: &Model<bool>| {
+    let build = |cx: &mut ElementContext<'_>, open: &Model<bool>| {
         shadcn::ContextMenu::from_open(open.clone()).into_element(
             cx,
             |cx| shadcn::Button::new("Right click here").into_element(cx),

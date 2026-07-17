@@ -7,7 +7,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
 
-use fret_runtime::GlobalsHost;
+use fret_runtime::Application;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Default)]
@@ -39,8 +39,8 @@ impl HotLiterals {
         self.map.is_empty()
     }
 
-    pub fn global<H: GlobalsHost>(host: &H) -> &HotLiterals {
-        match host.global::<HotLiterals>() {
+    pub fn global(app: &Application) -> &HotLiterals {
+        match app.global::<HotLiterals>() {
             Some(v) => v,
             None => default_hot_literals(),
         }

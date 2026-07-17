@@ -1,9 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use fret_core::AppWindowId;
-use fret_runtime::{Effect, MenuBar, MenuBarConfig, MenuBarError, Platform};
-
-use crate::App;
+use fret_runtime::{Application, Effect, MenuBar, MenuBarConfig, MenuBarError, Platform};
 
 #[derive(Debug, thiserror::Error)]
 pub enum MenuBarFileError {
@@ -52,7 +50,7 @@ pub struct MenuBarOverlayState {
     effective: Option<MenuBar>,
 }
 
-pub fn effective_menu_bar(app: &App) -> Option<MenuBar> {
+pub fn effective_menu_bar(app: &Application) -> Option<MenuBar> {
     let baseline = app
         .global::<MenuBarBaselineService>()
         .and_then(|svc| svc.baseline().cloned());
@@ -64,7 +62,7 @@ pub fn effective_menu_bar(app: &App) -> Option<MenuBar> {
     overlaid.or(baseline)
 }
 
-pub fn set_menu_bar_baseline(app: &mut App, menu_bar: MenuBar) {
+pub fn set_menu_bar_baseline(app: &mut Application, menu_bar: MenuBar) {
     let changed = app.with_global_mut_untracked(MenuBarBaselineService::default, |svc, _app| {
         svc.set_baseline(menu_bar)
     });
@@ -84,19 +82,33 @@ pub fn set_menu_bar_baseline(app: &mut App, menu_bar: MenuBar) {
     let _ = apply_layered_menu_bar(app, None, layered);
 }
 
-pub fn should_publish_os_menu_bar(app: &App, platform: Platform) -> bool {
-    app.global::<crate::SettingsFileV1>()
-        .map(|s| s.menu_bar_os_enabled(platform))
-        .unwrap_or_else(|| crate::SettingsFileV1::default().menu_bar_os_enabled(platform))
+pub fn should_publish_os_menu_bar(app: &Application, platform: Platform) -> bool {
+    match app.read_optional_resource(app.app_scope(), crate::settings::SETTINGS, |settings| {
+        settings.menu_bar_os_enabled(platform)
+    }) {
+        Ok(Some(enabled)) => enabled,
+        Ok(None) => crate::SettingsFileV1::default().menu_bar_os_enabled(platform),
+        Err(error) => {
+            tracing::error!(error = %error, "failed to read the application settings Resource");
+            false
+        }
+    }
 }
 
-pub fn should_render_in_window_menu_bar(app: &App, platform: Platform) -> bool {
-    app.global::<crate::SettingsFileV1>()
-        .map(|s| s.menu_bar_in_window_enabled(platform))
-        .unwrap_or_else(|| crate::SettingsFileV1::default().menu_bar_in_window_enabled(platform))
+pub fn should_render_in_window_menu_bar(app: &Application, platform: Platform) -> bool {
+    match app.read_optional_resource(app.app_scope(), crate::settings::SETTINGS, |settings| {
+        settings.menu_bar_in_window_enabled(platform)
+    }) {
+        Ok(Some(enabled)) => enabled,
+        Ok(None) => crate::SettingsFileV1::default().menu_bar_in_window_enabled(platform),
+        Err(error) => {
+            tracing::error!(error = %error, "failed to read the application settings Resource");
+            false
+        }
+    }
 }
 
-pub fn sync_os_menu_bar(app: &mut App) {
+pub fn sync_os_menu_bar(app: &mut Application) {
     let platform = Platform::current();
     if should_publish_os_menu_bar(app, platform) {
         if let Some(menu_bar) = effective_menu_bar(app) {
@@ -141,7 +153,7 @@ pub fn menu_bar_from_file_if_exists(
 }
 
 pub fn apply_layered_menu_bar(
-    app: &mut App,
+    app: &mut Application,
     window: Option<AppWindowId>,
     layered: LayeredMenuBarConfig,
 ) -> Result<(), MenuBarFileError> {

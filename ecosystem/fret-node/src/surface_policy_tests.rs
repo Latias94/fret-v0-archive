@@ -116,7 +116,8 @@ fn app_integration_stays_under_explicit_app_module() {
     assert!(!public_surface.contains("pub use advanced::"));
     assert!(!public_surface.contains("pub fn install("));
     assert!(!public_surface.contains("pub fn install_with_ui_services("));
-    assert!(APP_RS.contains("pub fn install(app: &mut fret_app::App)"));
+    assert!(APP_RS.contains("pub fn install("));
+    assert!(APP_RS.contains("app: &mut fret_runtime::Application"));
     assert!(!APP_RS.contains("install_with_ui_services"));
     assert!(ADVANCED_RS.contains("pub fn install_with_ui_services("));
 }
@@ -231,7 +232,10 @@ fn public_node_graph_guides_teach_binding_first_surface() {
 
     assert!(NODE_GRAPH_XYFLOW_GUIDE_MD.contains("## Recommended (binding-first) integration"));
     assert!(NODE_GRAPH_XYFLOW_GUIDE_MD.contains("NodeGraphSurfaceBinding::new("));
-    assert!(NODE_GRAPH_XYFLOW_GUIDE_MD.contains("node_graph_surface(cx, surface.surface_props())"));
+    assert!(
+        NODE_GRAPH_XYFLOW_GUIDE_MD
+            .contains("node_graph_surface_in(cx, self.surface.surface_props())")
+    );
     assert!(NODE_GRAPH_XYFLOW_GUIDE_MD.contains("NodeGraphController::new(surface.store_model())"));
     assert!(NODE_GRAPH_XYFLOW_GUIDE_MD.contains("dispatch_transaction*"));
     assert!(NODE_GRAPH_XYFLOW_GUIDE_MD.contains("fit_view_nodes_in_bounds*"));
@@ -311,33 +315,33 @@ fn controller_surface_stays_store_first_without_embedded_transport_state() {
 fn fit_view_surface_stays_bounds_first() {
     let binding_surface = binding_surface();
     assert!(!UI_CONTROLLER_VIEWPORT_RS.contains("pub fn fit_view_nodes("));
-    assert!(!UI_CONTROLLER_VIEWPORT_RS.contains("pub fn fit_view_nodes_action_host("));
+    assert!(!UI_CONTROLLER_VIEWPORT_RS.contains("pub fn fit_view_nodes_action_cx("));
     assert!(!UI_CONTROLLER_VIEWPORT_RS.contains("pub fn fit_view_nodes_with_options("));
-    assert!(!UI_CONTROLLER_VIEWPORT_RS.contains("pub fn fit_view_nodes_with_options_action_host("));
+    assert!(!UI_CONTROLLER_VIEWPORT_RS.contains("pub fn fit_view_nodes_with_options_action_cx("));
     assert!(!binding_surface.contains("pub fn fit_view_nodes("));
-    assert!(UI_CONTROLLER_VIEWPORT_RS.contains("pub fn fit_view_nodes_in_bounds<"));
-    assert!(UI_CONTROLLER_VIEWPORT_RS.contains("pub fn fit_canvas_rect_in_bounds<"));
-    assert!(binding_surface.contains("pub fn fit_view_nodes_in_bounds<"));
-    assert!(binding_surface.contains("pub fn fit_canvas_rect_in_bounds<"));
+    assert!(UI_CONTROLLER_VIEWPORT_RS.contains("pub fn fit_view_nodes_in_bounds("));
+    assert!(UI_CONTROLLER_VIEWPORT_RS.contains("pub fn fit_canvas_rect_in_bounds("));
+    assert!(binding_surface.contains("pub fn fit_view_nodes_in_bounds("));
+    assert!(binding_surface.contains("pub fn fit_canvas_rect_in_bounds("));
 }
 
 #[test]
 fn binding_surface_covers_instance_style_viewport_helpers() {
     let binding_surface = binding_surface();
-    assert!(binding_surface.contains("pub fn set_viewport_with_options<"));
-    assert!(binding_surface.contains("pub fn set_viewport_with_options_action_host("));
-    assert!(binding_surface.contains("pub fn set_center_in_bounds<"));
-    assert!(binding_surface.contains("pub fn set_center_in_bounds_action_host("));
-    assert!(binding_surface.contains("pub fn set_center_in_bounds_with_options<"));
-    assert!(binding_surface.contains("pub fn set_center_in_bounds_with_options_action_host("));
-    assert!(binding_surface.contains("pub fn fit_view_nodes_in_bounds_with_options<"));
-    assert!(binding_surface.contains("pub fn fit_view_nodes_in_bounds_with_options_action_host("));
-    assert!(binding_surface.contains("pub fn fit_canvas_rect_in_bounds<"));
-    assert!(binding_surface.contains("pub fn fit_canvas_rect_in_bounds_action_host("));
-    assert!(binding_surface.contains("pub fn fit_canvas_rect_in_bounds_with_options<"));
-    assert!(binding_surface.contains("pub fn fit_canvas_rect_in_bounds_with_options_action_host("));
-    assert!(binding_surface.contains("pub fn screen_to_canvas<"));
-    assert!(binding_surface.contains("pub fn canvas_to_screen<"));
+    assert!(binding_surface.contains("pub fn set_viewport_with_options("));
+    assert!(binding_surface.contains("pub fn set_viewport_with_options_action_cx("));
+    assert!(binding_surface.contains("pub fn set_center_in_bounds("));
+    assert!(binding_surface.contains("pub fn set_center_in_bounds_action_cx("));
+    assert!(binding_surface.contains("pub fn set_center_in_bounds_with_options("));
+    assert!(binding_surface.contains("pub fn set_center_in_bounds_with_options_action_cx("));
+    assert!(binding_surface.contains("pub fn fit_view_nodes_in_bounds_with_options("));
+    assert!(binding_surface.contains("pub fn fit_view_nodes_in_bounds_with_options_action_cx("));
+    assert!(binding_surface.contains("pub fn fit_canvas_rect_in_bounds("));
+    assert!(binding_surface.contains("pub fn fit_canvas_rect_in_bounds_action_cx("));
+    assert!(binding_surface.contains("pub fn fit_canvas_rect_in_bounds_with_options("));
+    assert!(binding_surface.contains("pub fn fit_canvas_rect_in_bounds_with_options_action_cx("));
+    assert!(binding_surface.contains("pub fn screen_to_canvas("));
+    assert!(binding_surface.contains("pub fn canvas_to_screen("));
 }
 
 #[test]
@@ -357,14 +361,14 @@ fn binding_surface_covers_instance_style_sync_and_history_helpers() {
     assert!(binding_surface.contains("pub fn from_models_and_controller("));
     assert!(!binding_surface.contains("pub fn from_models_and_controller_with_editor_config("));
     assert!(!binding_surface.contains("pub fn from_models("));
-    assert!(binding_surface.contains("pub fn dispatch_transaction<"));
-    assert!(binding_surface.contains("pub fn dispatch_transaction_action_host("));
-    assert!(binding_surface.contains("pub fn submit_transaction<"));
-    assert!(binding_surface.contains("pub fn submit_transaction_action_host("));
+    assert!(binding_surface.contains("pub fn dispatch_transaction("));
+    assert!(binding_surface.contains("pub fn dispatch_transaction_action_cx("));
+    assert!(binding_surface.contains("pub fn submit_transaction("));
+    assert!(binding_surface.contains("pub fn submit_transaction_action_cx("));
     assert!(binding_surface.contains("pub fn update_node<"));
-    assert!(binding_surface.contains("pub fn update_node_action_host<"));
+    assert!(binding_surface.contains("pub fn update_node_action_cx<"));
     assert!(binding_surface.contains("pub fn update_edge<"));
-    assert!(binding_surface.contains("pub fn update_edge_action_host<"));
+    assert!(binding_surface.contains("pub fn update_edge_action_cx<"));
     assert!(binding_surface.contains("FnOnce(&mut NodeGraphNodeUpdate)"));
     assert!(binding_surface.contains("FnOnce(&mut NodeGraphEdgeUpdate)"));
     assert!(binding_surface.contains("pub fn store_model(&self) -> Model<NodeGraphStore> {"));
@@ -372,12 +376,12 @@ fn binding_surface_covers_instance_style_sync_and_history_helpers() {
         binding_surface.contains("pub fn internals_store(&self) -> Arc<NodeGraphInternalsStore> {")
     );
     assert!(!binding_surface.contains("pub fn controller(&self) -> NodeGraphController {"));
-    assert!(binding_surface.contains("pub fn replace_graph_action_host("));
-    assert!(binding_surface.contains("pub fn replace_document_action_host("));
-    assert!(binding_surface.contains("pub fn replace_view_state_action_host("));
-    assert!(binding_surface.contains("pub fn set_selection_action_host("));
-    assert!(binding_surface.contains("pub fn undo_action_host("));
-    assert!(binding_surface.contains("pub fn redo_action_host("));
+    assert!(binding_surface.contains("pub fn replace_graph_action_cx("));
+    assert!(binding_surface.contains("pub fn replace_document_action_cx("));
+    assert!(binding_surface.contains("pub fn replace_view_state_action_cx("));
+    assert!(binding_surface.contains("pub fn set_selection_action_cx("));
+    assert!(binding_surface.contains("pub fn undo_action_cx("));
+    assert!(binding_surface.contains("pub fn redo_action_cx("));
 }
 
 #[test]
@@ -526,10 +530,10 @@ fn controlled_sync_public_surface_stays_full_replace_first_until_workload_proves
     let controlled_sync_sources =
         [binding_surface.as_str(), UI_CONTROLLER_STORE_SYNC_RS].join("\n");
 
-    assert!(controlled_sync_sources.contains("pub fn replace_graph<"));
-    assert!(controlled_sync_sources.contains("pub fn replace_document<"));
-    assert!(controlled_sync_sources.contains("pub fn replace_graph_and_sync_models<"));
-    assert!(controlled_sync_sources.contains("pub fn replace_document_and_sync_models<"));
+    assert!(controlled_sync_sources.contains("pub fn replace_graph("));
+    assert!(controlled_sync_sources.contains("pub fn replace_document("));
+    assert!(controlled_sync_sources.contains("pub fn replace_graph_and_sync_models("));
+    assert!(controlled_sync_sources.contains("pub fn replace_document_and_sync_models("));
     assert!(
         !controlled_sync_sources.contains("graph_diff"),
         "public controlled sync helpers should not hide diff-first replace semantics"
@@ -726,8 +730,8 @@ fn workflow_gallery_surface_stays_binding_first_for_viewport_controls() {
     assert!(WORKFLOW_NODE_GRAPH_DEMO_RS.contains("binding.observe(cx);"));
     assert!(WORKFLOW_NODE_GRAPH_DEMO_RS.contains("LayoutQueryRegionProps::default()"));
     assert!(WORKFLOW_NODE_GRAPH_DEMO_RS.contains("node_graph_surface(cx, props)"));
-    assert!(WORKFLOW_NODE_GRAPH_DEMO_RS.contains("binding.set_viewport_action_host("));
-    assert!(WORKFLOW_NODE_GRAPH_DEMO_RS.contains("binding.fit_view_nodes_in_bounds_action_host("));
+    assert!(WORKFLOW_NODE_GRAPH_DEMO_RS.contains("binding.set_viewport_action_cx("));
+    assert!(WORKFLOW_NODE_GRAPH_DEMO_RS.contains("binding.fit_view_nodes_in_bounds_action_cx("));
     assert!(WORKFLOW_NODE_GRAPH_DEMO_RS.contains("binding.fit_view_nodes_in_bounds(cx.app,"));
     assert!(!WORKFLOW_NODE_GRAPH_DEMO_RS.contains("RetainedSubtreeProps"));
     assert!(!WORKFLOW_NODE_GRAPH_DEMO_RS.contains("retained_bridge"));

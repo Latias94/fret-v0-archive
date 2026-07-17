@@ -29,7 +29,7 @@ fn empty_model_observation_record_removes_previous_node_entry() {
     assert!(index.by_subscriber.contains_key(&subscriber));
     assert!(
         index
-            .by_model
+            .by_id
             .get(&model)
             .is_some_and(|nodes| nodes.contains_key(&subscriber))
     );
@@ -40,7 +40,7 @@ fn empty_model_observation_record_removes_previous_node_entry() {
     assert_eq!(removed.edges_mask_changed, 0);
 
     assert!(!index.by_subscriber.contains_key(&subscriber));
-    assert!(!index.by_model.contains_key(&model));
+    assert!(!index.by_id.contains_key(&model));
 }
 
 #[test]
@@ -74,7 +74,7 @@ fn model_observation_record_reports_subscriber_migration_as_edge_churn() {
     assert_eq!(migrated.edges_mask_changed, 0);
     assert!(!index.by_subscriber.contains_key(&first));
     assert!(index.by_subscriber.contains_key(&second));
-    assert!(index.by_model.get(&model).is_some_and(
+    assert!(index.by_id.get(&model).is_some_and(
         |subscribers| !subscribers.contains_key(&first) && subscribers.contains_key(&second)
     ));
 }
@@ -93,7 +93,7 @@ fn empty_global_observation_record_removes_previous_node_entry() {
     assert!(index.by_subscriber.contains_key(&subscriber));
     assert!(
         index
-            .by_global
+            .by_id
             .get(&global)
             .is_some_and(|nodes| nodes.contains_key(&subscriber))
     );
@@ -104,7 +104,7 @@ fn empty_global_observation_record_removes_previous_node_entry() {
     assert_eq!(removed.edges_mask_changed, 0);
 
     assert!(!index.by_subscriber.contains_key(&subscriber));
-    assert!(!index.by_global.contains_key(&global));
+    assert!(!index.by_id.contains_key(&global));
 }
 
 #[test]
@@ -138,7 +138,7 @@ fn global_observation_record_reports_subscriber_migration_as_edge_churn() {
     assert_eq!(migrated.edges_mask_changed, 0);
     assert!(!index.by_subscriber.contains_key(&first));
     assert!(index.by_subscriber.contains_key(&second));
-    assert!(index.by_global.get(&global).is_some_and(
+    assert!(index.by_id.get(&global).is_some_and(
         |subscribers| !subscribers.contains_key(&first) && subscribers.contains_key(&second)
     ));
 }

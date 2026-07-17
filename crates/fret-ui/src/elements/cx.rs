@@ -14,12 +14,15 @@ use fret_core::window::{ColorScheme, ContrastPreference, ForcedColorsMode};
 use fret_core::{
     AppWindowId, Color, Edges, EffectChain, EffectMode, EffectQuality, NodeId, Px, Rect,
 };
-use fret_runtime::{CommandId, Effect, FrameId, Model, ModelId, ModelUpdateError, TimerToken};
+use fret_runtime::{
+    Application, CommandId, Effect, FrameId, Model, ModelId, ModelUpdateError, TimerToken,
+};
 
 use crate::action::OnHoverChange;
 use crate::action::{
-    ActionRouteHooks, CommandActionHooks, CommandAvailabilityActionHooks, KeyActionHooks,
-    LayerInteractionActionHooks, OnActivate, OnActivateFocus, OnCommand, OnCommandAvailability,
+    AccessibilityActionHooks, ActionRouteHooks, CommandActionHooks, CommandAvailabilityActionHooks,
+    KeyActionHooks, LayerInteractionActionHooks, OnAccessibilityNumericStep,
+    OnAccessibilitySetNumericValue, OnActivate, OnActivateFocus, OnCommand, OnCommandAvailability,
     OnKeyDown, OnLayerInteractionPointerMove, OnLayerInteractionRequest, OnPinchGesture,
     OnPointerCancel, OnPointerDown, OnPointerMove, OnPointerUp, OnPressablePointerDown,
     OnPressablePointerMove, OnPressablePointerUp, OnRovingActiveChange, OnRovingNavigate,
@@ -49,7 +52,7 @@ use crate::managed_surface::{
 };
 use crate::overlay_placement::{AnchoredPanelLayoutTrace, Side};
 use crate::widget::Invalidation;
-use crate::{SvgSource, Theme, UiHost};
+use crate::{SvgSource, Theme};
 use fret_core::window::WindowMetricsService;
 
 use super::hash::{callsite_hash, derive_child_id, stable_hash};
@@ -61,8 +64,8 @@ use super::{ContinuousFrames, ElementRuntime, GlobalElementId, WindowElementStat
 fn chain_timer_handlers(existing: Option<OnTimer>, handler: OnTimer) -> Option<OnTimer> {
     match existing {
         None => Some(handler),
-        Some(prev) => Some(Arc::new(move |host, cx, token| {
-            prev(host, cx, token) || handler(host, cx, token)
+        Some(prev) => Some(Arc::new(move |cx, token| {
+            prev(cx, token) || handler(cx, token)
         })),
     }
 }
@@ -70,14 +73,15 @@ fn chain_timer_handlers(existing: Option<OnTimer>, handler: OnTimer) -> Option<O
 /// Per-frame view construction context passed to declarative element constructors.
 ///
 /// `ElementContext` exposes:
-/// - a mutable handle to the app/host (`cx.app`) implementing [`UiHost`],
+/// - a mutable handle to the runtime [`Application`] (`cx.app`),
 /// - the current window id and frame id,
 /// - helper constructors for common element kinds (containers, text, input, overlays, etc.),
 /// - access to theme and environment queries.
 ///
-/// It is created and owned by [`UiTree`] and should be treated as an ephemeral, frame-scoped API.
-pub struct ElementContext<'a, H: UiHost> {
-    pub app: &'a mut H,
+/// It is created and owned by [`crate::UiTree`] and should be treated as an ephemeral,
+/// frame-scoped API.
+pub struct ElementContext<'a> {
+    pub app: &'a mut Application,
     pub window: AppWindowId,
     pub frame_id: FrameId,
     pub bounds: Rect,
@@ -92,14 +96,14 @@ pub struct ElementContext<'a, H: UiHost> {
 /// Explicit access contract for APIs that only need to land UI through an [`ElementContext`].
 ///
 /// This keeps extracted helper/render-authoring surfaces free to accept a narrower context-access
-/// capability instead of hard-coding `&mut ElementContext<...>` or relying on implicit `Deref`
+/// capability instead of hard-coding the concrete element context or relying on implicit `Deref`
 /// bridges from facade types.
-pub trait ElementContextAccess<'a, H: UiHost> {
-    fn elements(&mut self) -> &mut ElementContext<'a, H>;
+pub trait ElementContextAccess<'a> {
+    fn elements(&mut self) -> &mut ElementContext<'a>;
 }
 
-impl<'a, H: UiHost> ElementContextAccess<'a, H> for ElementContext<'a, H> {
-    fn elements(&mut self) -> &mut ElementContext<'a, H> {
+impl<'a> ElementContextAccess<'a> for ElementContext<'a> {
+    fn elements(&mut self) -> &mut ElementContext<'a> {
         self
     }
 }
@@ -168,7 +172,7 @@ fn bump_callsite_counter(counters: &mut CallsiteCounters, callsite: u64) -> u64 
     0
 }
 
-impl<'a, H: UiHost> ElementContext<'a, H> {
+impl<'a> ElementContext<'a> {
     pub(crate) fn collect_children(
         &mut self,
         children: impl IntoIterator<Item = AnyElement>,
@@ -184,13 +188,13 @@ impl<'a, H: UiHost> ElementContext<'a, H> {
         &mut self,
         key: crate::ItemKey,
         index: usize,
-        row: &crate::windowed_surface_host::RetainedVirtualListRowFn<H>,
+        row: &crate::windowed_surface_host::RetainedVirtualListRowFn,
     ) -> AnyElement {
         self.keyed(key, |cx| (row)(cx, index))
     }
 
     pub fn new(
-        app: &'a mut H,
+        app: &'a mut Application,
         runtime: &'a mut ElementRuntime,
         window: AppWindowId,
         bounds: Rect,
@@ -221,7 +225,7 @@ impl<'a, H: UiHost> ElementContext<'a, H> {
     }
 
     pub fn new_for_root_name(
-        app: &'a mut H,
+        app: &'a mut Application,
         runtime: &'a mut ElementRuntime,
         window: AppWindowId,
         bounds: Rect,
@@ -265,7 +269,7 @@ impl<'a, H: UiHost> ElementContext<'a, H> {
     }
 
     pub(crate) fn new_for_existing_window_state(
-        app: &'a mut H,
+        app: &'a mut Application,
         window: AppWindowId,
         bounds: Rect,
         root: GlobalElementId,
@@ -411,7 +415,7 @@ impl<'a, H: UiHost> ElementContext<'a, H> {
     /// as the current attached node.
     ///
     /// It remains safe to call during element rendering because it reads from the `ElementCx`'s
-    /// already borrowed window state, avoiding re-entrant `UiHost::with_global_mut` leases.
+    /// already borrowed window state, avoiding re-entrant global-state leases.
     pub fn node_for_element(&self, element: GlobalElementId) -> Option<NodeId> {
         self.window_state.node_entry(element).map(|e| e.node)
     }
@@ -492,7 +496,7 @@ impl<'a, H: UiHost> ElementContext<'a, H> {
     /// Returns the last frame's bounds for a declarative element, if available.
     ///
     /// This is safe to call during element rendering: it reads from the `ElementCx`'s already
-    /// borrowed window state, avoiding re-entrant `UiHost::with_global_mut` leases.
+    /// borrowed window state, avoiding re-entrant global-state leases.
     pub fn last_bounds_for_element(&self, element: GlobalElementId) -> Option<Rect> {
         self.window_state.last_bounds(element)
     }
@@ -946,7 +950,7 @@ impl<'a, H: UiHost> ElementContext<'a, H> {
         &mut self,
         model: &Model<T>,
         invalidation: Invalidation,
-        f: impl FnOnce(&mut H, &T) -> R,
+        f: impl FnOnce(&mut Application, &T) -> R,
     ) -> Result<R, ModelUpdateError> {
         self.observe_model(model, invalidation);
         model.read(&mut *self.app, f)
@@ -1415,6 +1419,58 @@ impl<'a, H: UiHost> ElementContext<'a, H> {
         out
     }
 
+    fn explicit_keyed_child_id<K: Hash + ?Sized>(&self, key: &K) -> GlobalElementId {
+        const EXPLICIT_KEYED_CHILD_NAMESPACE: &str = "fret-ui.explicit-keyed-child.v1";
+
+        derive_child_id(
+            self.root_id(),
+            stable_hash(&EXPLICIT_KEYED_CHILD_NAMESPACE),
+            stable_hash(key),
+        )
+    }
+
+    fn enter_with_explicit_key<K: Hash + ?Sized, R>(
+        &mut self,
+        _loc: &'static Location<'static>,
+        key: &K,
+        f: impl FnOnce(&mut Self, GlobalElementId) -> R,
+    ) -> R {
+        let _parent = self.root_id();
+        let _key_hash = stable_hash(key);
+        let id = self.explicit_keyed_child_id(key);
+        self.window_state.mark_authoring_identity_seen(id);
+
+        #[cfg(feature = "diagnostics")]
+        self.window_state.record_debug_child(
+            self.frame_id,
+            _parent,
+            id,
+            _loc.file(),
+            _loc.line(),
+            _loc.column(),
+            Some(_key_hash),
+            Some("explicit-keyed-child"),
+            0,
+        );
+
+        self.stack.push(id);
+        self.callsite_counters.push(CallsiteCounters::new());
+        let out = f(self, id);
+        self.callsite_counters.pop();
+        self.stack.pop();
+        out
+    }
+
+    /// Derives a path-independent child identity for an explicit integration key.
+    ///
+    /// This low-level lane is reserved for relationships that must name an element before its
+    /// subtree is mounted, such as an accessibility `controls` target across a portal. The key
+    /// must be unique among explicit-keyed children of the current root.
+    #[doc(hidden)]
+    pub fn explicit_keyed_element_id<K: Hash + ?Sized>(&self, key: &K) -> GlobalElementId {
+        self.explicit_keyed_child_id(key)
+    }
+
     fn callsite_state_slot_id(
         &mut self,
         loc: &'static Location<'static>,
@@ -1740,6 +1796,30 @@ impl<'a, H: UiHost> ElementContext<'a, H> {
     {
         self.scope(|cx| {
             let id = cx.root_id();
+            let built = f(cx, id);
+            let children = cx.collect_children(built);
+            cx.new_any_element(id, ElementKind::Semantics(props), children)
+        })
+    }
+
+    /// Creates a semantics wrapper whose identity is derived from an explicit integration key.
+    ///
+    /// Unlike ordinary authoring identity, this does not depend on a source callsite. Use it only
+    /// when another subtree must predict the element identity before this subtree is mounted.
+    #[doc(hidden)]
+    #[track_caller]
+    pub fn semantics_with_explicit_key<K, I>(
+        &mut self,
+        key: K,
+        props: crate::element::SemanticsProps,
+        f: impl FnOnce(&mut Self, GlobalElementId) -> I,
+    ) -> AnyElement
+    where
+        K: Hash,
+        I: IntoIterator<Item = AnyElement>,
+    {
+        let loc = Location::caller();
+        self.enter_with_explicit_key(loc, &key, |cx, id| {
             let built = f(cx, id);
             let children = cx.collect_children(built);
             cx.new_any_element(id, ElementKind::Semantics(props), children)
@@ -2200,6 +2280,7 @@ impl<'a, H: UiHost> ElementContext<'a, H> {
             let pressed = cx.window_state.pressed_pressable == Some(id);
             let focused = cx.window_state.focused_element == Some(id);
             cx.pressable_clear_on_activate();
+            cx.pressable_clear_on_activate_focus();
             cx.pressable_clear_on_clipboard_write_completed();
             cx.pressable_clear_on_hover_change();
             let built = f(
@@ -2235,6 +2316,7 @@ impl<'a, H: UiHost> ElementContext<'a, H> {
             let pressed = cx.window_state.pressed_pressable == Some(id);
             let focused = cx.window_state.focused_element == Some(id);
             cx.pressable_clear_on_activate();
+            cx.pressable_clear_on_activate_focus();
             cx.pressable_clear_on_clipboard_write_completed();
             cx.pressable_clear_on_hover_change();
             let built = f(
@@ -2261,32 +2343,60 @@ impl<'a, H: UiHost> ElementContext<'a, H> {
     where
         I: IntoIterator<Item = AnyElement>,
     {
-        self.scope(|cx| {
-            let id = cx.root_id();
-            let hovered = cx.window_state.hovered_pressable == Some(id);
-            let hovered_raw = cx.window_state.hovered_pressable_raw == Some(id);
-            let hovered_raw_below_barrier =
-                cx.window_state.hovered_pressable_raw_below_barrier == Some(id);
-            let pressed = cx.window_state.pressed_pressable == Some(id);
-            let focused = cx.window_state.focused_element == Some(id);
-            cx.pressable_clear_on_activate();
-            cx.pressable_clear_on_clipboard_write_completed();
-            cx.pressable_clear_on_pointer_down();
-            cx.pressable_clear_on_hover_change();
-            let (props, children) = f(
-                cx,
-                PressableState {
-                    hovered,
-                    hovered_raw,
-                    hovered_raw_below_barrier,
-                    pressed,
-                    focused,
-                },
-                id,
-            );
-            let children = cx.collect_children(children);
-            cx.new_any_element(id, ElementKind::Pressable(props), children)
-        })
+        self.scope(|cx| cx.pressable_with_id_props_in_scope(f))
+    }
+
+    /// Creates a pressable whose identity is derived from an explicit integration key.
+    ///
+    /// This is reserved for cross-subtree relationships that must predict the pressable identity
+    /// before it is mounted, such as an accessibility `controls` target across a portal.
+    #[doc(hidden)]
+    #[track_caller]
+    pub fn pressable_with_explicit_key_props<K, I>(
+        &mut self,
+        key: K,
+        f: impl FnOnce(&mut Self, PressableState, GlobalElementId) -> (PressableProps, I),
+    ) -> AnyElement
+    where
+        K: Hash,
+        I: IntoIterator<Item = AnyElement>,
+    {
+        let loc = Location::caller();
+        self.enter_with_explicit_key(loc, &key, |cx, _id| cx.pressable_with_id_props_in_scope(f))
+    }
+
+    fn pressable_with_id_props_in_scope<I>(
+        &mut self,
+        f: impl FnOnce(&mut Self, PressableState, GlobalElementId) -> (PressableProps, I),
+    ) -> AnyElement
+    where
+        I: IntoIterator<Item = AnyElement>,
+    {
+        let id = self.root_id();
+        let hovered = self.window_state.hovered_pressable == Some(id);
+        let hovered_raw = self.window_state.hovered_pressable_raw == Some(id);
+        let hovered_raw_below_barrier =
+            self.window_state.hovered_pressable_raw_below_barrier == Some(id);
+        let pressed = self.window_state.pressed_pressable == Some(id);
+        let focused = self.window_state.focused_element == Some(id);
+        self.pressable_clear_on_activate();
+        self.pressable_clear_on_activate_focus();
+        self.pressable_clear_on_clipboard_write_completed();
+        self.pressable_clear_on_pointer_down();
+        self.pressable_clear_on_hover_change();
+        let (props, children) = f(
+            self,
+            PressableState {
+                hovered,
+                hovered_raw,
+                hovered_raw_below_barrier,
+                pressed,
+                focused,
+            },
+            id,
+        );
+        let children = self.collect_children(children);
+        self.new_any_element(id, ElementKind::Pressable(props), children)
     }
 
     /// Register a component-owned activation handler for the current pressable element.
@@ -2331,9 +2441,9 @@ impl<'a, H: UiHost> ElementContext<'a, H> {
                 None => Some(handler),
                 Some(prev) => {
                     let next = handler.clone();
-                    Some(Arc::new(move |host, cx, reason| {
-                        prev(host, cx, reason);
-                        next(host, cx, reason);
+                    Some(Arc::new(move |cx, reason| {
+                        prev(cx, reason);
+                        next(cx, reason);
                     }))
                 }
             };
@@ -2346,9 +2456,9 @@ impl<'a, H: UiHost> ElementContext<'a, H> {
                 None => Some(handler),
                 Some(prev) => {
                     let next = handler.clone();
-                    Some(Arc::new(move |host, cx, reason| {
-                        prev(host, cx, reason);
-                        next(host, cx, reason);
+                    Some(Arc::new(move |cx, reason| {
+                        prev(cx, reason);
+                        next(cx, reason);
                     }))
                 }
             };
@@ -2361,9 +2471,9 @@ impl<'a, H: UiHost> ElementContext<'a, H> {
                 None => Some(handler),
                 Some(prev) => {
                     let next = handler.clone();
-                    Some(Arc::new(move |host, cx, reason| {
-                        prev(host, cx, reason);
-                        next(host, cx, reason);
+                    Some(Arc::new(move |cx, reason| {
+                        prev(cx, reason);
+                        next(cx, reason);
                     }))
                 }
             };
@@ -2380,9 +2490,9 @@ impl<'a, H: UiHost> ElementContext<'a, H> {
                 None => Some(handler),
                 Some(prev) => {
                     let next = handler.clone();
-                    Some(Arc::new(move |host, cx, reason| {
-                        prev(host, cx, reason);
-                        next(host, cx, reason);
+                    Some(Arc::new(move |cx, reason| {
+                        prev(cx, reason);
+                        next(cx, reason);
                     }))
                 }
             };
@@ -2398,6 +2508,70 @@ impl<'a, H: UiHost> ElementContext<'a, H> {
     pub fn pressable_clear_on_activate_focus(&mut self) {
         self.root_state(PressableActionHooks::default, |hooks| {
             hooks.on_activate_focus = None;
+        });
+    }
+
+    /// Bind a direct numeric `SetValue` operation to the current semantics target.
+    pub fn accessibility_on_set_numeric_value(&mut self, handler: OnAccessibilitySetNumericValue) {
+        self.root_state(AccessibilityActionHooks::default, |hooks| {
+            hooks.on_set_numeric_value = Some(handler);
+        });
+    }
+
+    pub fn accessibility_on_set_numeric_value_for(
+        &mut self,
+        element: GlobalElementId,
+        handler: OnAccessibilitySetNumericValue,
+    ) {
+        self.state_for(element, AccessibilityActionHooks::default, |hooks| {
+            hooks.on_set_numeric_value = Some(handler);
+        });
+    }
+
+    /// Bind direct one-step numeric operations to the current semantics target.
+    pub fn accessibility_on_increment(&mut self, handler: OnAccessibilityNumericStep) {
+        self.root_state(AccessibilityActionHooks::default, |hooks| {
+            hooks.on_increment = Some(handler);
+        });
+    }
+
+    pub fn accessibility_on_increment_for(
+        &mut self,
+        element: GlobalElementId,
+        handler: OnAccessibilityNumericStep,
+    ) {
+        self.state_for(element, AccessibilityActionHooks::default, |hooks| {
+            hooks.on_increment = Some(handler);
+        });
+    }
+
+    pub fn accessibility_on_decrement(&mut self, handler: OnAccessibilityNumericStep) {
+        self.root_state(AccessibilityActionHooks::default, |hooks| {
+            hooks.on_decrement = Some(handler);
+        });
+    }
+
+    pub fn accessibility_on_decrement_for(
+        &mut self,
+        element: GlobalElementId,
+        handler: OnAccessibilityNumericStep,
+    ) {
+        self.state_for(element, AccessibilityActionHooks::default, |hooks| {
+            hooks.on_decrement = Some(handler);
+        });
+    }
+
+    /// Clear all direct numeric accessibility bindings for the current target before rebuilding
+    /// a component that no longer supports them.
+    pub fn accessibility_clear_numeric_actions(&mut self) {
+        self.root_state(AccessibilityActionHooks::default, |hooks| {
+            *hooks = AccessibilityActionHooks::default();
+        });
+    }
+
+    pub fn accessibility_clear_numeric_actions_for(&mut self, element: GlobalElementId) {
+        self.state_for(element, AccessibilityActionHooks::default, |hooks| {
+            *hooks = AccessibilityActionHooks::default();
         });
     }
 
@@ -2511,9 +2685,9 @@ impl<'a, H: UiHost> ElementContext<'a, H> {
                 None => Some(handler),
                 Some(prev) => {
                     let next = handler.clone();
-                    Some(Arc::new(move |host, cx, down| {
-                        let prev_result = prev(host, cx, down);
-                        let next_result = next(host, cx, down);
+                    Some(Arc::new(move |cx, down| {
+                        let prev_result = prev(cx, down);
+                        let next_result = next(cx, down);
                         use crate::action::PressablePointerDownResult as R;
                         match (prev_result, next_result) {
                             (R::SkipDefaultAndStopPropagation, _)
@@ -2535,9 +2709,9 @@ impl<'a, H: UiHost> ElementContext<'a, H> {
                 None => Some(handler),
                 Some(prev) => {
                     let next = handler.clone();
-                    Some(Arc::new(move |host, cx, mv| {
-                        let prev_handled = prev(host, cx, mv);
-                        let next_handled = next(host, cx, mv);
+                    Some(Arc::new(move |cx, mv| {
+                        let prev_handled = prev(cx, mv);
+                        let next_handled = next(cx, mv);
                         prev_handled || next_handled
                     }))
                 }
@@ -2551,9 +2725,9 @@ impl<'a, H: UiHost> ElementContext<'a, H> {
                 None => Some(handler),
                 Some(prev) => {
                     let next = handler.clone();
-                    Some(Arc::new(move |host, cx, up| {
-                        let prev_result = prev(host, cx, up);
-                        let next_result = next(host, cx, up);
+                    Some(Arc::new(move |cx, up| {
+                        let prev_result = prev(cx, up);
+                        let next_result = next(cx, up);
                         match (prev_result, next_result) {
                             (PressablePointerUpResult::SkipActivate, _)
                             | (_, PressablePointerUpResult::SkipActivate) => {
@@ -2577,9 +2751,9 @@ impl<'a, H: UiHost> ElementContext<'a, H> {
                 None => Some(handler),
                 Some(prev) => {
                     let next = handler.clone();
-                    Some(Arc::new(move |host, cx, down| {
-                        let prev_result = prev(host, cx, down);
-                        let next_result = next(host, cx, down);
+                    Some(Arc::new(move |cx, down| {
+                        let prev_result = prev(cx, down);
+                        let next_result = next(cx, down);
                         use crate::action::PressablePointerDownResult as R;
                         match (prev_result, next_result) {
                             (R::SkipDefaultAndStopPropagation, _)
@@ -2605,9 +2779,9 @@ impl<'a, H: UiHost> ElementContext<'a, H> {
                 None => Some(handler),
                 Some(prev) => {
                     let next = handler.clone();
-                    Some(Arc::new(move |host, cx, mv| {
-                        let prev_handled = prev(host, cx, mv);
-                        let next_handled = next(host, cx, mv);
+                    Some(Arc::new(move |cx, mv| {
+                        let prev_handled = prev(cx, mv);
+                        let next_handled = next(cx, mv);
                         prev_handled || next_handled
                     }))
                 }
@@ -2625,9 +2799,9 @@ impl<'a, H: UiHost> ElementContext<'a, H> {
                 None => Some(handler),
                 Some(prev) => {
                     let next = handler.clone();
-                    Some(Arc::new(move |host, cx, up| {
-                        let prev_result = prev(host, cx, up);
-                        let next_result = next(host, cx, up);
+                    Some(Arc::new(move |cx, up| {
+                        let prev_result = prev(cx, up);
+                        let next_result = next(cx, up);
                         match (prev_result, next_result) {
                             (PressablePointerUpResult::SkipActivate, _)
                             | (_, PressablePointerUpResult::SkipActivate) => {
@@ -2681,9 +2855,9 @@ impl<'a, H: UiHost> ElementContext<'a, H> {
                 None => Some(handler),
                 Some(prev) => {
                     let next = handler.clone();
-                    Some(Arc::new(move |host, cx, hovered| {
-                        prev(host, cx, hovered);
-                        next(host, cx, hovered);
+                    Some(Arc::new(move |cx, hovered| {
+                        prev(cx, hovered);
+                        next(cx, hovered);
                     }))
                 }
             };
@@ -2820,9 +2994,7 @@ impl<'a, H: UiHost> ElementContext<'a, H> {
                 None => Some(handler),
                 Some(prev) => {
                     let next = handler.clone();
-                    Some(Arc::new(move |host, cx, down| {
-                        prev(host, cx, down) || next(host, cx, down)
-                    }))
+                    Some(Arc::new(move |cx, down| prev(cx, down) || next(cx, down)))
                 }
             };
         });
@@ -2850,9 +3022,7 @@ impl<'a, H: UiHost> ElementContext<'a, H> {
                 None => Some(handler),
                 Some(prev) => {
                     let next = handler.clone();
-                    Some(Arc::new(move |host, cx, mv| {
-                        prev(host, cx, mv) || next(host, cx, mv)
-                    }))
+                    Some(Arc::new(move |cx, mv| prev(cx, mv) || next(cx, mv)))
                 }
             };
         });
@@ -2902,9 +3072,7 @@ impl<'a, H: UiHost> ElementContext<'a, H> {
                 None => Some(handler),
                 Some(prev) => {
                     let next = handler.clone();
-                    Some(Arc::new(move |host, cx, up| {
-                        prev(host, cx, up) || next(host, cx, up)
-                    }))
+                    Some(Arc::new(move |cx, up| prev(cx, up) || next(cx, up)))
                 }
             };
         });
@@ -2916,8 +3084,8 @@ impl<'a, H: UiHost> ElementContext<'a, H> {
                 None => Some(handler),
                 Some(prev) => {
                     let next = handler.clone();
-                    Some(Arc::new(move |host, cx, wheel| {
-                        prev(host, cx, wheel) || next(host, cx, wheel)
+                    Some(Arc::new(move |cx, wheel| {
+                        prev(cx, wheel) || next(cx, wheel)
                     }))
                 }
             };
@@ -2930,8 +3098,8 @@ impl<'a, H: UiHost> ElementContext<'a, H> {
                 None => Some(handler),
                 Some(prev) => {
                     let next = handler.clone();
-                    Some(Arc::new(move |host, cx, pinch| {
-                        prev(host, cx, pinch) || next(host, cx, pinch)
+                    Some(Arc::new(move |cx, pinch| {
+                        prev(cx, pinch) || next(cx, pinch)
                     }))
                 }
             };
@@ -3141,9 +3309,7 @@ impl<'a, H: UiHost> ElementContext<'a, H> {
                 None => Some(handler),
                 Some(prev) => {
                     let next = handler.clone();
-                    Some(Arc::new(move |host, cx, down| {
-                        prev(host, cx, down) || next(host, cx, down)
-                    }))
+                    Some(Arc::new(move |cx, down| prev(cx, down) || next(cx, down)))
                 }
             };
         });
@@ -3155,9 +3321,7 @@ impl<'a, H: UiHost> ElementContext<'a, H> {
                 None => Some(handler),
                 Some(prev) => {
                     let next = handler.clone();
-                    Some(Arc::new(move |host, cx, down| {
-                        next(host, cx, down) || prev(host, cx, down)
-                    }))
+                    Some(Arc::new(move |cx, down| next(cx, down) || prev(cx, down)))
                 }
             };
         });
@@ -3191,9 +3355,7 @@ impl<'a, H: UiHost> ElementContext<'a, H> {
                 None => Some(handler),
                 Some(prev) => {
                     let next = handler.clone();
-                    Some(Arc::new(move |host, cx, down| {
-                        prev(host, cx, down) || next(host, cx, down)
-                    }))
+                    Some(Arc::new(move |cx, down| prev(cx, down) || next(cx, down)))
                 }
             };
         });
@@ -3209,9 +3371,7 @@ impl<'a, H: UiHost> ElementContext<'a, H> {
                 None => Some(handler),
                 Some(prev) => {
                     let next = handler.clone();
-                    Some(Arc::new(move |host, cx, down| {
-                        next(host, cx, down) || prev(host, cx, down)
-                    }))
+                    Some(Arc::new(move |cx, down| next(cx, down) || prev(cx, down)))
                 }
             };
         });
@@ -3268,8 +3428,8 @@ impl<'a, H: UiHost> ElementContext<'a, H> {
                 None => Some(handler),
                 Some(prev) => {
                     let next = handler.clone();
-                    Some(Arc::new(move |host, cx, command| {
-                        prev(host, cx, command.clone()) || next(host, cx, command)
+                    Some(Arc::new(move |cx, command| {
+                        prev(cx, command.clone()) || next(cx, command)
                     }))
                 }
             };
@@ -3282,8 +3442,8 @@ impl<'a, H: UiHost> ElementContext<'a, H> {
                 None => Some(handler),
                 Some(prev) => {
                     let next = handler.clone();
-                    Some(Arc::new(move |host, cx, command| {
-                        next(host, cx, command.clone()) || prev(host, cx, command)
+                    Some(Arc::new(move |cx, command| {
+                        next(cx, command.clone()) || prev(cx, command)
                     }))
                 }
             };
@@ -3372,12 +3532,12 @@ impl<'a, H: UiHost> ElementContext<'a, H> {
                 None => Some(handler),
                 Some(prev) => {
                     let next = handler.clone();
-                    Some(Arc::new(move |host, cx, command| {
-                        let availability = prev(host, cx.clone(), command.clone());
+                    Some(Arc::new(move |cx, command| {
+                        let availability = prev(cx, command.clone());
                         if availability != crate::widget::CommandAvailability::NotHandled {
                             return availability;
                         }
-                        next(host, cx, command)
+                        next(cx, command)
                     }))
                 }
             };
@@ -3394,12 +3554,12 @@ impl<'a, H: UiHost> ElementContext<'a, H> {
                 None => Some(handler),
                 Some(prev) => {
                     let next = handler.clone();
-                    Some(Arc::new(move |host, cx, command| {
-                        let availability = next(host, cx.clone(), command.clone());
+                    Some(Arc::new(move |cx, command| {
+                        let availability = next(cx, command.clone());
                         if availability != crate::widget::CommandAvailability::NotHandled {
                             return availability;
                         }
-                        prev(host, cx, command)
+                        prev(cx, command)
                     }))
                 }
             };
@@ -3478,9 +3638,9 @@ impl<'a, H: UiHost> ElementContext<'a, H> {
                 None => Some(handler),
                 Some(prev) => {
                     let next = handler.clone();
-                    Some(Arc::new(move |host, cx, req| {
-                        prev(host, cx, req);
-                        next(host, cx, req);
+                    Some(Arc::new(move |cx, req| {
+                        prev(cx, req);
+                        next(cx, req);
                     }))
                 }
             };
@@ -3496,9 +3656,7 @@ impl<'a, H: UiHost> ElementContext<'a, H> {
                 None => Some(handler),
                 Some(prev) => {
                     let next = handler.clone();
-                    Some(Arc::new(move |host, cx, mv| {
-                        prev(host, cx, mv) || next(host, cx, mv)
-                    }))
+                    Some(Arc::new(move |cx, mv| prev(cx, mv) || next(cx, mv)))
                 }
             };
         });
@@ -3535,9 +3693,9 @@ impl<'a, H: UiHost> ElementContext<'a, H> {
                 None => Some(handler),
                 Some(prev) => {
                     let next = handler.clone();
-                    Some(Arc::new(move |host, cx, idx| {
-                        prev(host, cx, idx);
-                        next(host, cx, idx);
+                    Some(Arc::new(move |cx, idx| {
+                        prev(cx, idx);
+                        next(cx, idx);
                     }))
                 }
             };
@@ -3566,8 +3724,8 @@ impl<'a, H: UiHost> ElementContext<'a, H> {
                 None => Some(handler),
                 Some(prev) => {
                     let next = handler.clone();
-                    Some(Arc::new(move |host, cx, it| {
-                        prev(host, cx, it.clone()).or_else(|| next(host, cx, it))
+                    Some(Arc::new(move |cx, it| {
+                        prev(cx, it.clone()).or_else(|| next(cx, it))
                     }))
                 }
             };
@@ -3615,11 +3773,9 @@ impl<'a, H: UiHost> ElementContext<'a, H> {
                 None => Some(handler),
                 Some(prev) => {
                     let next = handler.clone();
-                    Some(Arc::new(move |host, cx, it| {
-                        match prev(host, cx, it.clone()) {
-                            crate::action::RovingNavigateResult::NotHandled => next(host, cx, it),
-                            other => other,
-                        }
+                    Some(Arc::new(move |cx, it| match prev(cx, it.clone()) {
+                        crate::action::RovingNavigateResult::NotHandled => next(cx, it),
+                        other => other,
                     }))
                 }
             };
@@ -3875,21 +4031,20 @@ impl<'a, H: UiHost> ElementContext<'a, H> {
     pub fn managed_surface<I>(
         &mut self,
         props: ManagedSurfaceProps,
-        layout: impl for<'p, 'q> Fn(&mut ManagedSurfaceLayoutCx<'p, 'q, H>) + 'static,
-        paint: impl for<'p, 'q> Fn(&mut ManagedSurfacePaintCx<'p, 'q, H>) + 'static,
+        layout: impl for<'p, 'q> Fn(&mut ManagedSurfaceLayoutCx<'p, 'q>) + 'static,
+        paint: impl for<'p, 'q> Fn(&mut ManagedSurfacePaintCx<'p, 'q>) + 'static,
         f: impl FnOnce(&mut Self) -> I,
     ) -> AnyElement
     where
-        H: 'static,
         I: IntoIterator<Item = AnyElement>,
     {
-        let on_layout: OnManagedSurfaceLayout<H> = Arc::new(layout);
-        let on_paint: OnManagedSurfacePaint<H> = Arc::new(paint);
+        let on_layout: OnManagedSurfaceLayout = Arc::new(layout);
+        let on_paint: OnManagedSurfacePaint = Arc::new(paint);
         self.scope(|cx| {
             let id = cx.root_id();
             let built = f(cx);
             let children = cx.collect_children(built);
-            cx.state_for(id, ManagedSurfaceHooks::<H>::default, |hooks| {
+            cx.state_for(id, ManagedSurfaceHooks::default, |hooks| {
                 hooks.on_layout = Some(on_layout.clone());
                 hooks.on_prepaint = None;
                 hooks.on_paint = Some(on_paint.clone());
@@ -3905,24 +4060,23 @@ impl<'a, H: UiHost> ElementContext<'a, H> {
     pub fn managed_surface_with_prepaint<I>(
         &mut self,
         mut props: ManagedSurfaceProps,
-        layout: impl for<'p, 'q> Fn(&mut ManagedSurfaceLayoutCx<'p, 'q, H>) + 'static,
-        prepaint: impl for<'p, 'q> Fn(&mut ManagedSurfacePrepaintCx<'p, 'q, H>) + 'static,
-        paint: impl for<'p, 'q> Fn(&mut ManagedSurfacePaintCx<'p, 'q, H>) + 'static,
+        layout: impl for<'p, 'q> Fn(&mut ManagedSurfaceLayoutCx<'p, 'q>) + 'static,
+        prepaint: impl for<'p, 'q> Fn(&mut ManagedSurfacePrepaintCx<'p, 'q>) + 'static,
+        paint: impl for<'p, 'q> Fn(&mut ManagedSurfacePaintCx<'p, 'q>) + 'static,
         f: impl FnOnce(&mut Self) -> I,
     ) -> AnyElement
     where
-        H: 'static,
         I: IntoIterator<Item = AnyElement>,
     {
         props.prepaint = true;
-        let on_layout: OnManagedSurfaceLayout<H> = Arc::new(layout);
-        let on_prepaint: OnManagedSurfacePrepaint<H> = Arc::new(prepaint);
-        let on_paint: OnManagedSurfacePaint<H> = Arc::new(paint);
+        let on_layout: OnManagedSurfaceLayout = Arc::new(layout);
+        let on_prepaint: OnManagedSurfacePrepaint = Arc::new(prepaint);
+        let on_paint: OnManagedSurfacePaint = Arc::new(paint);
         self.scope(|cx| {
             let id = cx.root_id();
             let built = f(cx);
             let children = cx.collect_children(built);
-            cx.state_for(id, ManagedSurfaceHooks::<H>::default, |hooks| {
+            cx.state_for(id, ManagedSurfaceHooks::default, |hooks| {
                 hooks.on_layout = Some(on_layout.clone());
                 hooks.on_prepaint = Some(on_prepaint.clone());
                 hooks.on_paint = Some(on_paint.clone());
@@ -3937,12 +4091,10 @@ impl<'a, H: UiHost> ElementContext<'a, H> {
     pub fn managed_surface_on_event_for(
         &mut self,
         element: GlobalElementId,
-        handler: impl for<'p, 'q> Fn(&mut ManagedSurfaceEventCx<'p, 'q, H>, &fret_core::Event) + 'static,
-    ) where
-        H: 'static,
-    {
-        let on_event: OnManagedSurfaceEvent<H> = Arc::new(handler);
-        self.state_for(element, ManagedSurfaceHooks::<H>::default, |hooks| {
+        handler: impl for<'p, 'q> Fn(&mut ManagedSurfaceEventCx<'p, 'q>, &fret_core::Event) + 'static,
+    ) {
+        let on_event: OnManagedSurfaceEvent = Arc::new(handler);
+        self.state_for(element, ManagedSurfaceHooks::default, |hooks| {
             hooks.on_event = Some(on_event);
         });
     }
@@ -3950,13 +4102,10 @@ impl<'a, H: UiHost> ElementContext<'a, H> {
     pub fn managed_surface_on_command_for(
         &mut self,
         element: GlobalElementId,
-        handler: impl for<'p, 'q> Fn(&mut ManagedSurfaceCommandCx<'p, 'q, H>, &CommandId) -> bool
-        + 'static,
-    ) where
-        H: 'static,
-    {
-        let on_command: OnManagedSurfaceCommand<H> = Arc::new(handler);
-        self.state_for(element, ManagedSurfaceHooks::<H>::default, |hooks| {
+        handler: impl for<'p, 'q> Fn(&mut ManagedSurfaceCommandCx<'p, 'q>, &CommandId) -> bool + 'static,
+    ) {
+        let on_command: OnManagedSurfaceCommand = Arc::new(handler);
+        self.state_for(element, ManagedSurfaceHooks::default, |hooks| {
             hooks.on_command = Some(on_command);
         });
     }
@@ -3965,15 +4114,13 @@ impl<'a, H: UiHost> ElementContext<'a, H> {
         &mut self,
         element: GlobalElementId,
         handler: impl for<'p, 'q> Fn(
-            &mut ManagedSurfaceCommandAvailabilityCx<'p, 'q, H>,
+            &mut ManagedSurfaceCommandAvailabilityCx<'p, 'q>,
             &CommandId,
         ) -> crate::widget::CommandAvailability
         + 'static,
-    ) where
-        H: 'static,
-    {
-        let on_command_availability: OnManagedSurfaceCommandAvailability<H> = Arc::new(handler);
-        self.state_for(element, ManagedSurfaceHooks::<H>::default, |hooks| {
+    ) {
+        let on_command_availability: OnManagedSurfaceCommandAvailability = Arc::new(handler);
+        self.state_for(element, ManagedSurfaceHooks::default, |hooks| {
             hooks.on_command_availability = Some(on_command_availability);
         });
     }
@@ -4680,11 +4827,8 @@ impl<'a, H: UiHost> ElementContext<'a, H> {
         options: VirtualListOptions,
         scroll_handle: &crate::scroll::VirtualListScrollHandle,
         key_at: crate::windowed_surface_host::RetainedVirtualListKeyAtFn,
-        row: crate::windowed_surface_host::RetainedVirtualListRowFn<H>,
-    ) -> AnyElement
-    where
-        H: 'static,
-    {
+        row: crate::windowed_surface_host::RetainedVirtualListRowFn,
+    ) -> AnyElement {
         self.virtual_list_keyed_retained_with_layout(
             LayoutStyle::default(),
             len,
@@ -4702,11 +4846,8 @@ impl<'a, H: UiHost> ElementContext<'a, H> {
         options: VirtualListOptions,
         scroll_handle: &crate::scroll::VirtualListScrollHandle,
         key_at: impl Fn(usize) -> crate::ItemKey + 'static,
-        row: impl for<'b> Fn(&mut ElementContext<'b, H>, usize) -> AnyElement + 'static,
-    ) -> AnyElement
-    where
-        H: 'static,
-    {
+        row: impl for<'b> Fn(&mut ElementContext<'b>, usize) -> AnyElement + 'static,
+    ) -> AnyElement {
         self.virtual_list_keyed_retained_with_layout_fn(
             LayoutStyle::default(),
             len,
@@ -4725,11 +4866,8 @@ impl<'a, H: UiHost> ElementContext<'a, H> {
         options: VirtualListOptions,
         scroll_handle: &crate::scroll::VirtualListScrollHandle,
         key_at: crate::windowed_surface_host::RetainedVirtualListKeyAtFn,
-        row: crate::windowed_surface_host::RetainedVirtualListRowFn<H>,
-    ) -> AnyElement
-    where
-        H: 'static,
-    {
+        row: crate::windowed_surface_host::RetainedVirtualListRowFn,
+    ) -> AnyElement {
         self.virtual_list_keyed_retained_with_layout_and_range_extractor(
             layout,
             len,
@@ -4749,13 +4887,10 @@ impl<'a, H: UiHost> ElementContext<'a, H> {
         options: VirtualListOptions,
         scroll_handle: &crate::scroll::VirtualListScrollHandle,
         key_at: impl Fn(usize) -> crate::ItemKey + 'static,
-        row: impl for<'b> Fn(&mut ElementContext<'b, H>, usize) -> AnyElement + 'static,
-    ) -> AnyElement
-    where
-        H: 'static,
-    {
+        row: impl for<'b> Fn(&mut ElementContext<'b>, usize) -> AnyElement + 'static,
+    ) -> AnyElement {
         let key_at: crate::windowed_surface_host::RetainedVirtualListKeyAtFn = Arc::new(key_at);
-        let row: crate::windowed_surface_host::RetainedVirtualListRowFn<H> = Arc::new(row);
+        let row: crate::windowed_surface_host::RetainedVirtualListRowFn = Arc::new(row);
         self.virtual_list_keyed_retained_with_layout(
             layout,
             len,
@@ -4776,11 +4911,8 @@ impl<'a, H: UiHost> ElementContext<'a, H> {
         scroll_handle: &crate::scroll::VirtualListScrollHandle,
         key_at: crate::windowed_surface_host::RetainedVirtualListKeyAtFn,
         range_extractor: crate::windowed_surface_host::RetainedVirtualListRangeExtractor,
-        row: crate::windowed_surface_host::RetainedVirtualListRowFn<H>,
-    ) -> AnyElement
-    where
-        H: 'static,
-    {
+        row: crate::windowed_surface_host::RetainedVirtualListRowFn,
+    ) -> AnyElement {
         let key_at_for_keys = Arc::clone(&key_at);
         self.virtual_list_with_layout_and_keys(
             layout,
@@ -4802,7 +4934,7 @@ impl<'a, H: UiHost> ElementContext<'a, H> {
                     |_| {},
                 );
                 cx.root_state(
-                    || crate::windowed_surface_host::RetainedVirtualListHostCallbacks::<H> {
+                    || crate::windowed_surface_host::RetainedVirtualListHostCallbacks {
                         key_at: Arc::clone(&key_at),
                         row: Arc::clone(&row),
                         range_extractor,
@@ -4835,13 +4967,10 @@ impl<'a, H: UiHost> ElementContext<'a, H> {
         scroll_handle: &crate::scroll::VirtualListScrollHandle,
         key_at: impl Fn(usize) -> crate::ItemKey + 'static,
         range_extractor: crate::windowed_surface_host::RetainedVirtualListRangeExtractor,
-        row: impl for<'b> Fn(&mut ElementContext<'b, H>, usize) -> AnyElement + 'static,
-    ) -> AnyElement
-    where
-        H: 'static,
-    {
+        row: impl for<'b> Fn(&mut ElementContext<'b>, usize) -> AnyElement + 'static,
+    ) -> AnyElement {
         let key_at: crate::windowed_surface_host::RetainedVirtualListKeyAtFn = Arc::new(key_at);
-        let row: crate::windowed_surface_host::RetainedVirtualListRowFn<H> = Arc::new(row);
+        let row: crate::windowed_surface_host::RetainedVirtualListRowFn = Arc::new(row);
         self.virtual_list_keyed_retained_with_layout_and_range_extractor(
             layout,
             len,
@@ -4970,47 +5099,30 @@ mod tests {
     use super::ElementRuntime;
     use super::GlobalElementId;
     use super::chain_timer_handlers;
-    use crate::action::{ActionCx, TimerActionHooks, UiActionHost, UiFocusActionHost};
-    use crate::test_host::TestHost;
+    use crate::action::{FocusActionCx, OnTimer, TimerActionHooks};
     use fret_core::{AppWindowId, Point, Px, Rect, Size};
-    use fret_runtime::{TimeHost, TimerToken};
+    use fret_runtime::{Application, TimerToken};
     use std::sync::{Arc, Mutex};
 
-    struct TestTimerHost<'a> {
-        app: &'a mut TestHost,
-        requested_focus: Option<GlobalElementId>,
-    }
-
-    impl UiActionHost for TestTimerHost<'_> {
-        fn models_mut(&mut self) -> &mut fret_runtime::ModelStore {
-            self.app.models_mut()
-        }
-
-        fn push_effect(&mut self, effect: fret_runtime::Effect) {
-            self.app.push_effect(effect);
-        }
-
-        fn request_redraw(&mut self, window: AppWindowId) {
-            self.app.request_redraw(window);
-        }
-
-        fn next_timer_token(&mut self) -> TimerToken {
-            self.app.next_timer_token()
-        }
-
-        fn next_clipboard_token(&mut self) -> fret_runtime::ClipboardToken {
-            self.app.next_clipboard_token()
-        }
-
-        fn next_share_sheet_token(&mut self) -> fret_runtime::ShareSheetToken {
-            self.app.next_share_sheet_token()
-        }
-    }
-
-    impl UiFocusActionHost for TestTimerHost<'_> {
-        fn request_focus(&mut self, target: GlobalElementId) {
-            self.requested_focus = Some(target);
-        }
+    fn invoke_timer_handler(
+        handler: &OnTimer,
+        app: &mut Application,
+        window: AppWindowId,
+        target: GlobalElementId,
+        token: TimerToken,
+    ) -> bool {
+        let mut requested_focus = None;
+        let mut cx = FocusActionCx::new(
+            app,
+            window,
+            target,
+            None,
+            None,
+            None,
+            &mut requested_focus,
+            None,
+        );
+        handler(&mut cx, token)
     }
 
     #[test]
@@ -5019,14 +5131,14 @@ mod tests {
         let calls_for_first = calls.clone();
         let calls_for_second = calls.clone();
         let handler = chain_timer_handlers(
-            Some(Arc::new(move |_host, _cx, _token| {
+            Some(Arc::new(move |_cx, _token| {
                 calls_for_first
                     .lock()
                     .unwrap_or_else(|e| e.into_inner())
                     .push("first");
                 false
             })),
-            Arc::new(move |_host, _cx, _token| {
+            Arc::new(move |_cx, _token| {
                 calls_for_second
                     .lock()
                     .unwrap_or_else(|e| e.into_inner())
@@ -5039,13 +5151,11 @@ mod tests {
         let window = AppWindowId::default();
         let target = GlobalElementId(7);
         let token = TimerToken(9);
-        let mut app = TestHost::new();
-        let mut host = TestTimerHost {
-            app: &mut app,
-            requested_focus: None,
-        };
+        let mut app = Application::new();
 
-        assert!(handler(&mut host, ActionCx { window, target }, token));
+        assert!(invoke_timer_handler(
+            &handler, &mut app, window, target, token
+        ));
         assert_eq!(
             calls.lock().unwrap_or_else(|e| e.into_inner()).as_slice(),
             &["first", "second"]
@@ -5058,14 +5168,14 @@ mod tests {
         let calls_for_first = calls.clone();
         let calls_for_second = calls.clone();
         let handler = chain_timer_handlers(
-            Some(Arc::new(move |_host, _cx, _token| {
+            Some(Arc::new(move |_cx, _token| {
                 calls_for_first
                     .lock()
                     .unwrap_or_else(|e| e.into_inner())
                     .push("first");
                 true
             })),
-            Arc::new(move |_host, _cx, _token| {
+            Arc::new(move |_cx, _token| {
                 calls_for_second
                     .lock()
                     .unwrap_or_else(|e| e.into_inner())
@@ -5078,13 +5188,11 @@ mod tests {
         let window = AppWindowId::default();
         let target = GlobalElementId(8);
         let token = TimerToken(10);
-        let mut app = TestHost::new();
-        let mut host = TestTimerHost {
-            app: &mut app,
-            requested_focus: None,
-        };
+        let mut app = Application::new();
 
-        assert!(handler(&mut host, ActionCx { window, target }, token));
+        assert!(invoke_timer_handler(
+            &handler, &mut app, window, target, token
+        ));
         assert_eq!(
             calls.lock().unwrap_or_else(|e| e.into_inner()).as_slice(),
             &["first"]
@@ -5094,7 +5202,7 @@ mod tests {
     #[test]
     fn additive_timer_handlers_rebuild_across_frames() {
         fn render_timer_handler(
-            app: &mut TestHost,
+            app: &mut Application,
             runtime: &mut ElementRuntime,
             window: AppWindowId,
             element: GlobalElementId,
@@ -5113,7 +5221,7 @@ mod tests {
             );
             cx.timer_add_on_timer_for(
                 element,
-                Arc::new(move |_host, _cx, _token| {
+                Arc::new(move |_cx, _token| {
                     calls.lock().unwrap_or_else(|e| e.into_inner()).push(label);
                     true
                 }),
@@ -5138,7 +5246,7 @@ mod tests {
         let element = GlobalElementId(42);
         let token = TimerToken(7);
         let calls = Arc::new(Mutex::new(Vec::<&'static str>::new()));
-        let mut app = TestHost::new();
+        let mut app = Application::new();
         let mut runtime = ElementRuntime::default();
 
         render_timer_handler(
@@ -5149,16 +5257,11 @@ mod tests {
             "frame0",
             calls.clone(),
         );
-        let mut host = TestTimerHost {
-            app: &mut app,
-            requested_focus: None,
-        };
-        assert!(timer_handler(&runtime, window, element)(
-            &mut host,
-            ActionCx {
-                window,
-                target: element,
-            },
+        assert!(invoke_timer_handler(
+            &timer_handler(&runtime, window, element),
+            &mut app,
+            window,
+            element,
             token,
         ));
         assert_eq!(
@@ -5175,16 +5278,11 @@ mod tests {
             "frame1",
             calls.clone(),
         );
-        let mut host = TestTimerHost {
-            app: &mut app,
-            requested_focus: None,
-        };
-        assert!(timer_handler(&runtime, window, element)(
-            &mut host,
-            ActionCx {
-                window,
-                target: element,
-            },
+        assert!(invoke_timer_handler(
+            &timer_handler(&runtime, window, element),
+            &mut app,
+            window,
+            element,
             token,
         ));
 

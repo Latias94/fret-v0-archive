@@ -6,7 +6,7 @@ use fret::component::prelude::*;
 use fret::{advanced::prelude::*, shadcn};
 use fret_core::{AppWindowId, RenderTargetId, ViewportFit, ViewportInputEvent, ViewportInputKind};
 use fret_render::{RenderTargetColorSpace, Renderer, WgpuContext};
-use fret_runtime::{FrameId, Model, TickId};
+use fret_runtime::{Application, FrameId, Model, TickId};
 use fret_ui::element::SemanticsDecoration;
 
 const ROOT_NAME: &str = "cookbook.embedded_viewport_basics";
@@ -70,7 +70,7 @@ struct EmbeddedViewportBasicsDiagService {
 impl EmbeddedViewportBasicsDiagService {
     fn ensure_window(
         &mut self,
-        app: &mut KernelApp,
+        app: &mut Application,
         window: AppWindowId,
     ) -> EmbeddedViewportBasicsDiagModels {
         if let Some(existing) = self.by_window.get(&window) {
@@ -96,7 +96,7 @@ impl EmbeddedViewportBasicsDiagService {
 }
 
 fn ensure_diag_models(
-    app: &mut KernelApp,
+    app: &mut Application,
     window: AppWindowId,
 ) -> EmbeddedViewportBasicsDiagModels {
     app.with_global_mut(EmbeddedViewportBasicsDiagService::default, |svc, app| {
@@ -104,17 +104,17 @@ fn ensure_diag_models(
     })
 }
 
-fn diag_models(app: &KernelApp, window: AppWindowId) -> Option<EmbeddedViewportBasicsDiagModels> {
+fn diag_models(app: &Application, window: AppWindowId) -> Option<EmbeddedViewportBasicsDiagModels> {
     app.global::<EmbeddedViewportBasicsDiagService>()
         .and_then(|svc| svc.by_window.get(&window).cloned())
 }
 
 struct EmbeddedViewportBasicsModelOwner<'a> {
-    app: &'a mut KernelApp,
+    app: &'a mut Application,
 }
 
 impl<'a> EmbeddedViewportBasicsModelOwner<'a> {
-    fn new(app: &'a mut KernelApp) -> Self {
+    fn new(app: &'a mut Application) -> Self {
         Self { app }
     }
 
@@ -178,7 +178,7 @@ fn viewport_kind_code(kind: ViewportInputKind) -> f64 {
     }
 }
 
-fn on_viewport_input(app: &mut KernelApp, event: ViewportInputEvent) {
+fn on_viewport_input(app: &mut Application, event: ViewportInputEvent) {
     let Some(models) = embedded::models(app, event.window) else {
         embedded::handle_viewport_input(app, event);
         return;
@@ -215,7 +215,7 @@ impl embedded::EmbeddedViewportRecord for EmbeddedViewportBasicsWindowState {
 
     fn record_embedded_viewport(
         &mut self,
-        app: &mut KernelApp,
+        app: &mut Application,
         window: AppWindowId,
         _context: &WgpuContext,
         _renderer: &mut Renderer,
@@ -249,7 +249,7 @@ impl embedded::EmbeddedViewportRecord for EmbeddedViewportBasicsWindowState {
     }
 }
 
-fn init_window(app: &mut KernelApp, window: AppWindowId) -> EmbeddedViewportBasicsWindowState {
+fn init_window(app: &mut Application, window: AppWindowId) -> EmbeddedViewportBasicsWindowState {
     let _ = embedded::ensure_models(app, window);
     let _ = ensure_diag_models(app, window);
 
@@ -266,10 +266,7 @@ fn init_window(app: &mut KernelApp, window: AppWindowId) -> EmbeddedViewportBasi
     }
 }
 
-fn view(
-    cx: &mut ElementContext<'_, KernelApp>,
-    st: &mut EmbeddedViewportBasicsWindowState,
-) -> ViewElements {
+fn view(cx: &mut ElementContext<'_>, st: &mut EmbeddedViewportBasicsWindowState) -> ViewElements {
     let window = cx.window;
     let theme = cx.theme().snapshot();
 

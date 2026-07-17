@@ -1,7 +1,7 @@
 use fret_core::Point;
+use fret_ui::ElementContext;
 use fret_ui::elements::ContinuousFrames;
 use fret_ui::scroll::ScrollHandle;
-use fret_ui::{ElementContext, UiHost};
 
 use fret_ui_headless::scroll_area::ScrollAreaType;
 use fret_ui_headless::scroll_area_visibility::{
@@ -27,8 +27,8 @@ struct ScrollAreaVisibilityDriverState {
 }
 
 #[track_caller]
-pub fn scrollbar_visibility<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn scrollbar_visibility(
+    cx: &mut ElementContext<'_>,
     ty: ScrollAreaType,
     hovered: bool,
     handle: ScrollHandle,

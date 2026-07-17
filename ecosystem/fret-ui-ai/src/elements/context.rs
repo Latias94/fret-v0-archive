@@ -10,7 +10,7 @@ use fret_ui::element::{
     AnyElement, InteractivityGateProps, LayoutStyle, Length, SemanticsDecoration, SvgIconProps,
     TextProps,
 };
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 use fret_ui_kit::declarative::style as decl_style;
 use fret_ui_kit::typography;
 use fret_ui_kit::ui;
@@ -270,11 +270,11 @@ fn resolved_usage_costs(schema: &ContextSchema) -> Option<ContextUsageCosts> {
     })
 }
 
-fn use_context_schema<H: UiHost>(cx: &ElementContext<'_, H>) -> Option<ContextSchema> {
+fn use_context_schema(cx: &ElementContext<'_>) -> Option<ContextSchema> {
     cx.provided::<ContextSchema>().cloned()
 }
 
-fn hidden<H: UiHost>(cx: &mut ElementContext<'_, H>) -> AnyElement {
+fn hidden(cx: &mut ElementContext<'_>) -> AnyElement {
     cx.interactivity_gate_props(
         InteractivityGateProps {
             layout: LayoutStyle::default(),
@@ -294,8 +294,8 @@ const CONTEXT_OUTPUT_SLOT_KEY: &str = "__fret_ui_ai.context.output";
 const CONTEXT_REASONING_SLOT_KEY: &str = "__fret_ui_ai.context.reasoning";
 const CONTEXT_CACHE_SLOT_KEY: &str = "__fret_ui_ai.context.cache";
 
-fn context_slot_placeholder<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn context_slot_placeholder(
+    cx: &mut ElementContext<'_>,
     slot_key: &'static str,
     semantics: Option<SemanticsDecoration>,
     children: Vec<AnyElement>,
@@ -322,8 +322,8 @@ fn context_slot_test_id(element: &AnyElement) -> Option<Arc<str>> {
         .and_then(|decoration| decoration.test_id.clone())
 }
 
-fn render_context_header_shell<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn render_context_header_shell(
+    cx: &mut ElementContext<'_>,
     children: Vec<AnyElement>,
     test_id: Option<Arc<str>>,
 ) -> AnyElement {
@@ -354,8 +354,8 @@ fn render_context_header_shell<H: UiHost>(
     }
 }
 
-fn render_context_footer_shell<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn render_context_footer_shell(
+    cx: &mut ElementContext<'_>,
     children: Vec<AnyElement>,
     test_id: Option<Arc<str>>,
 ) -> AnyElement {
@@ -383,10 +383,7 @@ fn render_context_footer_shell<H: UiHost>(
     }
 }
 
-fn resolve_context_trigger_slot<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-    mut slot: AnyElement,
-) -> AnyElement {
+fn resolve_context_trigger_slot(cx: &mut ElementContext<'_>, mut slot: AnyElement) -> AnyElement {
     let test_id = context_slot_test_id(&slot);
     if let Some(child) = slot.children.drain(..).next() {
         return if let Some(test_id) = test_id {
@@ -404,8 +401,8 @@ fn resolve_context_trigger_slot<H: UiHost>(
     }
 }
 
-fn resolve_context_content_subtree<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn resolve_context_content_subtree(
+    cx: &mut ElementContext<'_>,
     mut element: AnyElement,
 ) -> Option<AnyElement> {
     match element.key_context.as_deref() {
@@ -468,8 +465,8 @@ fn resolve_context_content_subtree<H: UiHost>(
     Some(element)
 }
 
-fn resolve_context_root_children<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn resolve_context_root_children(
+    cx: &mut ElementContext<'_>,
     children: Vec<AnyElement>,
 ) -> (Option<AnyElement>, Option<AnyElement>) {
     let mut trigger = None;
@@ -584,10 +581,10 @@ impl Context {
         self
     }
 
-    pub fn into_element_with_children<H: UiHost>(
+    pub fn into_element_with_children(
         self,
-        cx: &mut ElementContext<'_, H>,
-        children: impl FnOnce(&mut ElementContext<'_, H>) -> (AnyElement, AnyElement),
+        cx: &mut ElementContext<'_>,
+        children: impl FnOnce(&mut ElementContext<'_>) -> (AnyElement, AnyElement),
     ) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
 
@@ -638,7 +635,7 @@ impl Context {
         )
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         if !self.children.is_empty() {
             let theme = Theme::global(&*cx.app).clone();
 
@@ -743,7 +740,7 @@ impl ContextTrigger {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let ContextTrigger { children, test_id } = self;
 
         if use_context_schema(cx).is_none() {
@@ -851,7 +848,7 @@ impl ContextContent {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let mut out: Vec<AnyElement> = Vec::new();
         if self.divide_y {
             for (idx, child) in self.children.into_iter().enumerate() {
@@ -904,7 +901,7 @@ impl ContextContentHeader {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let ContextContentHeader { children, test_id } = self;
 
         let Some(schema) = use_context_schema(cx) else {
@@ -1004,7 +1001,7 @@ impl ContextContentBody {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
 
         let body = ui::v_stack(move |_cx| self.children)
@@ -1052,7 +1049,7 @@ impl ContextContentFooter {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let ContextContentFooter { children, test_id } = self;
 
         let Some(schema) = use_context_schema(cx) else {
@@ -1124,8 +1121,8 @@ impl ContextContentFooter {
     }
 }
 
-fn usage_row<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn usage_row(
+    cx: &mut ElementContext<'_>,
     label: &'static str,
     tokens: u64,
     cost_usd: Option<f64>,
@@ -1210,7 +1207,7 @@ impl ContextInputUsage {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let ContextInputUsage { children, test_id } = self;
 
         if let Some(children) = children {
@@ -1269,7 +1266,7 @@ impl ContextOutputUsage {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let ContextOutputUsage { children, test_id } = self;
 
         if let Some(children) = children {
@@ -1327,7 +1324,7 @@ impl ContextReasoningUsage {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let ContextReasoningUsage { children, test_id } = self;
 
         if let Some(children) = children {
@@ -1385,7 +1382,7 @@ impl ContextCacheUsage {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let ContextCacheUsage { children, test_id } = self;
 
         if let Some(children) = children {
@@ -1429,8 +1426,8 @@ impl ContextCacheUsage {
 mod tests {
     use super::*;
 
-    use fret_app::App;
     use fret_core::{AppWindowId, Point, Rect, Size};
+    use fret_runtime::Application;
     use fret_ui::element::ElementKind;
 
     fn bounds() -> Rect {
@@ -1465,7 +1462,7 @@ mod tests {
     #[test]
     fn context_content_inserts_separators_by_default() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         fret_ui::elements::with_element_cx(&mut app, window, bounds(), "test", |cx| {
             let root =
@@ -1568,7 +1565,7 @@ mod tests {
     #[test]
     fn context_direct_children_resolve_deferred_parts() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         fret_ui::elements::with_element_cx(&mut app, window, bounds(), "test", |cx| {
             let direct_children = vec![
@@ -1638,7 +1635,7 @@ mod tests {
     #[test]
     fn context_body_renders_without_provider_scope() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         fret_ui::elements::with_element_cx(&mut app, window, bounds(), "test", |cx| {
             let body = ContextContentBody::new([cx.text("Body content")])

@@ -89,6 +89,10 @@ mod surface_policy_tests {
     fn retained_plot_compat_feature_no_longer_enables_bridge_or_module() {
         let public_surface = public_surface();
         let cargo_toml = cargo_toml_without_comments();
+        let plot_modules = include_str!("plot/mod.rs");
+        let histogram = include_str!("plot/histogram.rs");
+        let candlestick = include_str!("models/candlestick.rs");
+        let theme_tokens = include_str!("theme_tokens.rs");
         let retained_bridge_feature = ["fret-ui/", "unstable-retained-bridge"].concat();
         let public_retained_module = ["pub ", "mod ", "retained;"].concat();
         let private_retained_module = ["mod ", "retained;"].concat();
@@ -110,6 +114,12 @@ mod surface_policy_tests {
             "fret-plot should no longer enable the retained bridge from any package feature"
         );
         assert!(!cargo_toml.contains("fret-ui\", features = [\"unstable-retained-bridge\"]"));
+        for source in [plot_modules, histogram, candlestick, theme_tokens] {
+            assert!(
+                !source.contains("compat-retained-canvas"),
+                "the no-op compatibility feature must not control plot implementation code"
+            );
+        }
     }
 
     #[test]

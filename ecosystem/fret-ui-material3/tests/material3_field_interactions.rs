@@ -3,7 +3,7 @@ use std::sync::Arc;
 use fret_core::{
     AppWindowId, KeyCode, NodeId, Point, PointerId, Px, Rect, SemanticsRole, Size, UiServices,
 };
-use fret_runtime::{ModelHost, PlatformCapabilities};
+use fret_runtime::PlatformCapabilities;
 use fret_ui::UiTree;
 use fret_ui_material3::tokens::v30::{DynamicVariant, SchemeMode};
 
@@ -11,7 +11,7 @@ mod support;
 
 use support::events::{key_down, key_up, pointer_down, pointer_up};
 use support::goldens::run_overlay_frame_scaled;
-use support::host::{FakeUiServices, TestHost};
+use support::host::{Application, FakeUiServices};
 use support::layout::with_padding;
 use support::theme::apply_material_theme;
 
@@ -23,13 +23,13 @@ fn material3_autocomplete_semantics_v1() {
     use fret_ui_kit::{OverlayController, OverlayStackEntryKind};
     use fret_ui_material3::{Autocomplete, AutocompleteItem};
 
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let bounds = Rect::new(
@@ -47,18 +47,17 @@ fn material3_autocomplete_semantics_v1() {
         AutocompleteItem::new("gamma", "Gamma"),
     ]);
 
-    let render =
-        move |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
-            fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
-                let ac = Autocomplete::new(model.clone())
-                    .selected_value(selected_value.clone())
-                    .items(items.clone())
-                    .a11y_label("autocomplete")
-                    .test_id("material3-autocomplete")
-                    .into_element(cx);
-                vec![with_padding(cx, Px(24.0), ac)]
-            })
-        };
+    let render = move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
+        fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
+            let ac = Autocomplete::new(model.clone())
+                .selected_value(selected_value.clone())
+                .items(items.clone())
+                .a11y_label("autocomplete")
+                .test_id("material3-autocomplete")
+                .into_element(cx);
+            vec![with_padding(cx, Px(24.0), ac)]
+        })
+    };
 
     // Frame 1: build stable input id + bounds.
     run_overlay_frame_scaled(
@@ -203,13 +202,13 @@ fn material3_autocomplete_filters_items_by_query_v1() {
     use fret_ui_kit::{OverlayController, OverlayStackEntryKind};
     use fret_ui_material3::{Autocomplete, AutocompleteItem};
 
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let bounds = Rect::new(
@@ -224,17 +223,16 @@ fn material3_autocomplete_filters_items_by_query_v1() {
         AutocompleteItem::new("gamma", "Gamma"),
     ]);
 
-    let render =
-        move |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
-            fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
-                let ac = Autocomplete::new(model.clone())
-                    .items(items.clone())
-                    .a11y_label("autocomplete")
-                    .test_id("material3-autocomplete")
-                    .into_element(cx);
-                vec![with_padding(cx, Px(24.0), ac)]
-            })
-        };
+    let render = move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
+        fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
+            let ac = Autocomplete::new(model.clone())
+                .items(items.clone())
+                .a11y_label("autocomplete")
+                .test_id("material3-autocomplete")
+                .into_element(cx);
+            vec![with_padding(cx, Px(24.0), ac)]
+        })
+    };
 
     run_overlay_frame_scaled(
         &mut ui,
@@ -313,13 +311,13 @@ fn material3_autocomplete_enter_commits_and_does_not_reopen_v1() {
     use fret_ui_kit::{OverlayController, OverlayStackEntryKind};
     use fret_ui_material3::{Autocomplete, AutocompleteItem};
 
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let bounds = Rect::new(
@@ -336,18 +334,17 @@ fn material3_autocomplete_enter_commits_and_does_not_reopen_v1() {
         AutocompleteItem::new("gamma", "Gamma"),
     ]);
 
-    let render =
-        move |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
-            fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
-                let ac = Autocomplete::new(model.clone())
-                    .selected_value(selected_value_for_render.clone())
-                    .items(items.clone())
-                    .a11y_label("autocomplete")
-                    .test_id("material3-autocomplete")
-                    .into_element(cx);
-                vec![with_padding(cx, Px(24.0), ac)]
-            })
-        };
+    let render = move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
+        fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
+            let ac = Autocomplete::new(model.clone())
+                .selected_value(selected_value_for_render.clone())
+                .items(items.clone())
+                .a11y_label("autocomplete")
+                .test_id("material3-autocomplete")
+                .into_element(cx);
+            vec![with_padding(cx, Px(24.0), ac)]
+        })
+    };
 
     run_overlay_frame_scaled(
         &mut ui,
@@ -454,13 +451,13 @@ fn material3_exposed_dropdown_reverts_query_to_committed_selection_on_blur_v1() 
     use fret_ui::element::{FlexProps, Length};
     use fret_ui_material3::{AutocompleteItem, ExposedDropdown, TextField, TextFieldVariant};
 
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let bounds = Rect::new(
@@ -481,31 +478,30 @@ fn material3_exposed_dropdown_reverts_query_to_committed_selection_on_blur_v1() 
         AutocompleteItem::new("gamma", "Gamma"),
     ]);
 
-    let render =
-        move |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
-            fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
-                let exposed = ExposedDropdown::new(selected_value.clone())
-                    .query(query_for_render.clone())
-                    .items(items.clone())
-                    .a11y_label("exposed dropdown")
-                    .test_id("material3-exposed-dropdown")
-                    .into_element(cx);
+    let render = move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
+        fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
+            let exposed = ExposedDropdown::new(selected_value.clone())
+                .query(query_for_render.clone())
+                .items(items.clone())
+                .a11y_label("exposed dropdown")
+                .test_id("material3-exposed-dropdown")
+                .into_element(cx);
 
-                let other = TextField::new(other.clone())
-                    .variant(TextFieldVariant::Outlined)
-                    .label("Other")
-                    .test_id("other-field")
-                    .into_element(cx);
+            let other = TextField::new(other.clone())
+                .variant(TextFieldVariant::Outlined)
+                .label("Other")
+                .test_id("other-field")
+                .into_element(cx);
 
-                let mut column = FlexProps::default();
-                column.direction = fret_core::Axis::Vertical;
-                column.gap = fret_ui::element::SpacingLength::Px(Px(24.0));
-                column.layout.size.width = Length::Fill;
+            let mut column = FlexProps::default();
+            column.direction = fret_core::Axis::Vertical;
+            column.gap = fret_ui::element::SpacingLength::Px(Px(24.0));
+            column.layout.size.width = Length::Fill;
 
-                let content = cx.flex(column, |_cx| vec![exposed, other]);
-                vec![with_padding(cx, Px(24.0), content)]
-            })
-        };
+            let content = cx.flex(column, |_cx| vec![exposed, other]);
+            vec![with_padding(cx, Px(24.0), content)]
+        })
+    };
 
     run_overlay_frame_scaled(
         &mut ui,
@@ -608,13 +604,13 @@ fn material3_exposed_dropdown_trailing_icon_toggles_overlay_v1() {
     use fret_ui_kit::{OverlayController, OverlayStackEntryKind};
     use fret_ui_material3::{AutocompleteItem, ExposedDropdown};
 
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let bounds = Rect::new(
@@ -632,18 +628,17 @@ fn material3_exposed_dropdown_trailing_icon_toggles_overlay_v1() {
         AutocompleteItem::new("gamma", "Gamma"),
     ]);
 
-    let render =
-        move |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
-            fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
-                let exposed = ExposedDropdown::new(selected_value.clone())
-                    .query(query_for_render.clone())
-                    .items(items.clone())
-                    .a11y_label("exposed dropdown")
-                    .test_id("material3-exposed-dropdown")
-                    .into_element(cx);
-                vec![with_padding(cx, Px(24.0), exposed)]
-            })
-        };
+    let render = move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
+        fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
+            let exposed = ExposedDropdown::new(selected_value.clone())
+                .query(query_for_render.clone())
+                .items(items.clone())
+                .a11y_label("exposed dropdown")
+                .test_id("material3-exposed-dropdown")
+                .into_element(cx);
+            vec![with_padding(cx, Px(24.0), exposed)]
+        })
+    };
 
     run_overlay_frame_scaled(
         &mut ui,

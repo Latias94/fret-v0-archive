@@ -1,6 +1,6 @@
 use fret_core::window::WindowMetricsService;
 use fret_core::{Point, Size};
-use fret_ui::{ElementContext, GlobalElementId, UiHost};
+use fret_ui::{ElementContext, GlobalElementId};
 
 mod collapsed;
 mod position;
@@ -18,8 +18,8 @@ pub(super) struct PreparedFloatingWindowInAreaState {
     pub(super) chrome: FloatingWindowChromeResponse,
 }
 
-pub(super) fn prepare_floating_window_in_area_state<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn prepare_floating_window_in_area_state(
+    cx: &mut ElementContext<'_>,
     window_id: GlobalElementId,
     id: &str,
     area_position: Point,

@@ -1,7 +1,6 @@
 use std::sync::Arc;
 
 use fret_authoring::UiWriter;
-use fret_ui::UiHost;
 
 use super::super::{ResponseExt, UiWriterImUiFacadeExt};
 use crate::declarative::chrome::control_chrome_pressable_with_id_props;
@@ -15,7 +14,7 @@ pub(super) use options::ComboTriggerOptions;
 #[cfg(test)]
 pub(super) use visual::combo_trigger_a11y_label;
 
-pub(super) fn combo_trigger<H: UiHost, W: UiWriterImUiFacadeExt<H> + ?Sized>(
+pub(super) fn combo_trigger<H, W: UiWriterImUiFacadeExt<H> + ?Sized>(
     ui: &mut W,
     id: &str,
     label: Arc<str>,
@@ -43,7 +42,7 @@ pub(super) fn combo_trigger<H: UiHost, W: UiWriterImUiFacadeExt<H> + ?Sized>(
             let shortcut_repeat = options.shortcut_repeat;
             let label_for_visuals = label.clone();
             let preview_for_visuals = preview.clone();
-            control_chrome_pressable_with_id_props(cx, move |cx, state, id| {
+            control_chrome_pressable_with_id_props::<_, _, _, _>(cx, move |cx, state, id| {
                 behavior::install_combo_trigger_behavior(
                     cx,
                     id,

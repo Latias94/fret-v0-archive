@@ -2,8 +2,8 @@ use std::sync::Arc;
 
 use fret_core::{Color, Px};
 use fret_runtime::Model;
+use fret_ui::ElementContext;
 use fret_ui::element::AnyElement;
-use fret_ui::{ElementContext, UiHost};
 
 use super::super::super::ColorEdit;
 use super::super::super::drag_drop::ColorDragDropStore;
@@ -43,8 +43,8 @@ pub(super) struct ColorEditFrameChildrenArgs<'a> {
     pub(super) text_input_text_style: fret_core::TextStyle,
 }
 
-pub(super) fn color_edit_frame_children<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn color_edit_frame_children(
+    cx: &mut ElementContext<'_>,
     args: ColorEditFrameChildrenArgs<'_>,
 ) -> ColorEditFrameChildren {
     let input = color_hex_input(

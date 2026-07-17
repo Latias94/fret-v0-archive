@@ -1,5 +1,5 @@
 use fret_runtime::{ActionId, KeyChord, Model};
-use fret_ui::action::{ActivateReason, KeyDownCx, UiActionHostExt as _};
+use fret_ui::action::{ActivateReason, KeyDownCx};
 
 use crate::imui::interaction_runtime::ImUiLifecycleSessionState;
 use crate::imui::{KEY_CLICKED, active_trigger_behavior, mark_lifecycle_instant_if_inactive};
@@ -28,8 +28,7 @@ pub(super) fn popup_menu_shortcut(
 }
 
 pub(super) fn handle_popup_menu_shortcut(
-    host: &mut dyn fret_ui::action::UiActionHost,
-    acx: fret_ui::action::ActionCx,
+    host: &mut fret_ui::action::ActionCx<'_>,
     down: &KeyDownCx,
     shortcut: &PopupMenuShortcut,
 ) -> bool {
@@ -41,17 +40,16 @@ pub(super) fn handle_popup_menu_shortcut(
         return false;
     }
 
-    mark_lifecycle_instant_if_inactive(host, acx, &shortcut.lifecycle_model, false);
+    mark_lifecycle_instant_if_inactive(host, &shortcut.lifecycle_model, false);
     if let Some(open) = shortcut.close_popup.as_ref() {
         let _ = host.update_model(open, |v| *v = false);
     }
-    host.record_transient_event(acx, KEY_CLICKED);
+    host.record_transient_event(KEY_CLICKED);
     super::super::super::interaction::dispatch_menu_item_action(
         host,
-        acx,
         ActivateReason::Keyboard,
         shortcut.action.clone(),
     );
-    host.notify(acx);
+    host.notify();
     true
 }

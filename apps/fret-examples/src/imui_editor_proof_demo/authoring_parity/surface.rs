@@ -1,7 +1,6 @@
 use std::sync::Arc;
 
 use fret::AppComponentCx;
-use fret::advanced::KernelApp;
 use fret_ui_editor::controls::EnumSelectItem;
 use fret_ui_kit::IntoUiElement;
 
@@ -19,7 +18,7 @@ use super::{declarative, imui};
 pub(in super::super) fn render_surface(
     cx: &mut AppComponentCx<'_>,
     models: AuthoringParityModels,
-) -> impl IntoUiElement<KernelApp> + use<> {
+) -> impl IntoUiElement + use<> {
     let shading_items = common_authoring_parity_shading_items();
     let asset_chips = drag_assets();
 
@@ -92,7 +91,7 @@ fn render_authoring_parity_declarative_group(
     cx: &mut AppComponentCx<'_>,
     models: AuthoringParityModels,
     shading_items: Arc<[EnumSelectItem]>,
-) -> impl IntoUiElement<KernelApp> + use<> {
+) -> impl IntoUiElement + use<> {
     declarative::render_authoring_parity_declarative_group(cx, models, shading_items)
 }
 
@@ -102,9 +101,9 @@ fn render_authoring_parity_imui_group<FCollection>(
     shading_items: Arc<[EnumSelectItem]>,
     asset_chips: Arc<[super::super::ProofDragAsset]>,
     render_collection_browser: FCollection,
-) -> impl IntoUiElement<KernelApp> + use<FCollection>
+) -> impl IntoUiElement + use<FCollection>
 where
-    FCollection: for<'cx, 'a> FnOnce(&mut fret::imui::ImUi<'cx, 'a, KernelApp>) + 'static,
+    FCollection: for<'cx, 'a> FnOnce(&mut fret::imui::ImUi<'cx, 'a>) + 'static,
 {
     imui::render_authoring_parity_imui_group(
         cx,
@@ -133,13 +132,12 @@ fn build_authoring_parity_gradient_editor(
     )
 }
 
-fn render_authoring_parity_imui_host<H, F>(
-    cx: &mut fret_ui::ElementContext<'_, H>,
+fn render_authoring_parity_imui_host<F>(
+    cx: &mut fret_ui::ElementContext<'_>,
     f: F,
-) -> impl IntoUiElement<H> + use<H, F>
+) -> impl IntoUiElement + use<F>
 where
-    H: fret_ui::UiHost,
-    F: for<'cx, 'a> FnOnce(&mut fret::imui::ImUi<'cx, 'a, H>) + 'static,
+    F: for<'cx, 'a> FnOnce(&mut fret::imui::ImUi<'cx, 'a>) + 'static,
 {
     common_render_authoring_parity_imui_host(cx, f)
 }

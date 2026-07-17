@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use fret_core::AppWindowId;
-use fret_ui::{ElementContext, UiHost};
+use fret_ui::ElementContext;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(in crate::imui::interaction_runtime::hover) struct ImUiSharedHoverDelayState {
@@ -23,8 +23,8 @@ struct ImUiSharedHoverDelayStore {
     by_window: HashMap<AppWindowId, fret_runtime::Model<ImUiSharedHoverDelayState>>,
 }
 
-pub(in crate::imui::interaction_runtime::hover) fn model_for_window<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(in crate::imui::interaction_runtime::hover) fn model_for_window(
+    cx: &mut ElementContext<'_>,
 ) -> fret_runtime::Model<ImUiSharedHoverDelayState> {
     let window = cx.window;
     cx.app

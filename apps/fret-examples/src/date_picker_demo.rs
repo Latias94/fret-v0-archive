@@ -2,13 +2,13 @@ use anyhow::Context as _;
 use fret::advanced::view::{AppUiRenderRootState, render_root_with_app_ui};
 use fret::app::text;
 use fret::app::{AppLocalStateTxnExt as _, LocalState, TrackedStateExt as _};
-use fret_app::{App, CommandId, Effect, WindowRequest};
 use fret_core::{AppWindowId, Corners, Edges, Event, Px};
 use fret_launch::{
     FnDriver, WindowCreateSpec, WinitCommandContext, WinitEventContext, WinitHotReloadContext,
     WinitRenderContext, WinitRunnerConfig, WinitWindowContext,
 };
 use fret_runtime::PlatformCapabilities;
+use fret_runtime::{Application, CommandId, Effect, WindowRequest};
 use fret_ui::UiTree;
 use fret_ui::declarative;
 use fret_ui::element::{
@@ -23,7 +23,7 @@ use std::sync::Arc;
 use time::{OffsetDateTime, Weekday};
 
 pub struct DemoWindowState {
-    ui: UiTree<App>,
+    ui: UiTree,
     app_ui_root: AppUiRenderRootState,
     locals: Option<DatePickerDemoLocals>,
 }
@@ -60,8 +60,8 @@ impl DatePickerDemoLocals {
 pub struct DatePickerDemoDriver;
 
 impl DatePickerDemoDriver {
-    fn build_ui(_app: &mut App, window: AppWindowId) -> DemoWindowState {
-        let mut ui: UiTree<App> = UiTree::new();
+    fn build_ui(_app: &mut Application, window: AppWindowId) -> DemoWindowState {
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         DemoWindowState {
@@ -74,7 +74,7 @@ impl DatePickerDemoDriver {
 
 fn create_window_state(
     _driver: &mut DatePickerDemoDriver,
-    app: &mut App,
+    app: &mut Application,
     window: AppWindowId,
 ) -> DemoWindowState {
     DatePickerDemoDriver::build_ui(app, window)
@@ -442,7 +442,7 @@ fn render(_driver: &mut DatePickerDemoDriver, context: WinitRenderContext<'_, De
 
 fn window_create_spec(
     _driver: &mut DatePickerDemoDriver,
-    _app: &mut App,
+    _app: &mut Application,
     _request: &fret_app::CreateWindowRequest,
 ) -> Option<WindowCreateSpec> {
     None
@@ -478,7 +478,7 @@ pub fn run() -> anyhow::Result<()> {
         )
         .try_init();
 
-    let mut app = App::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
 
     let config = WinitRunnerConfig {

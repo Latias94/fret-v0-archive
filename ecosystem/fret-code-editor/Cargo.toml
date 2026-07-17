@@ -35,6 +35,8 @@ fret-undo = { path = "../fret-undo" }
 unused_mut = "allow"
 
 [lints.clippy]
+# UI callback handles use Arc for cloneable identity but remain main-thread-only by contract.
+arc_with_non_send_sync = "allow"
 collapsible_if = "allow"
 default_constructed_unit_structs = "allow"
 if_same_then_else = "allow"

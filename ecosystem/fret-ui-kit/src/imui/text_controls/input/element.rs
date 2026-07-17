@@ -1,5 +1,5 @@
 use fret_runtime::{CommandId, Effect};
-use fret_ui::{UiHost, element::AnyElement};
+use fret_ui::element::AnyElement;
 
 use crate::imui::{InputTextOptions, ResponseExt};
 
@@ -8,8 +8,8 @@ use super::super::policy_commands::install_input_text_policy_commands;
 use super::props::{InputTextAssistiveSemantics, input_text_props};
 use super::text_model_changed_for;
 
-pub(super) fn input_text_model_element_with_options<H: UiHost>(
-    cx: &mut fret_ui::ElementContext<'_, H>,
+pub(super) fn input_text_model_element_with_options(
+    cx: &mut fret_ui::ElementContext<'_>,
     model: fret_runtime::Model<String>,
     options: InputTextOptions,
     response: &mut ResponseExt,
@@ -23,8 +23,8 @@ pub(super) fn input_text_model_element_with_options<H: UiHost>(
     )
 }
 
-pub(in crate::imui) fn input_text_model_element_with_options_and_semantics<H: UiHost>(
-    cx: &mut fret_ui::ElementContext<'_, H>,
+pub(in crate::imui) fn input_text_model_element_with_options_and_semantics(
+    cx: &mut fret_ui::ElementContext<'_>,
     model: fret_runtime::Model<String>,
     options: InputTextOptions,
     assistive_semantics: InputTextAssistiveSemantics,

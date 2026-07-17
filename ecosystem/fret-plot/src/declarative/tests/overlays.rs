@@ -2,8 +2,8 @@ use super::*;
 
 #[test]
 fn line_plot_panel_paints_reference_lines_on_declarative_path() {
-    let mut app = TestHost::default();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_debug_enabled(true);
     let window = AppWindowId::default();
     ui.set_window(window);
@@ -90,8 +90,8 @@ fn line_plot_panel_paints_reference_lines_on_declarative_path() {
 
 #[test]
 fn line_plot_panel_paints_draggable_lines_on_declarative_path() {
-    let mut app = TestHost::default();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_debug_enabled(true);
     let window = AppWindowId::default();
     ui.set_window(window);
@@ -181,8 +181,8 @@ fn line_plot_panel_paints_draggable_lines_on_declarative_path() {
 
 #[test]
 fn line_plot_panel_paints_draggable_point_and_rect_on_declarative_path() {
-    let mut app = TestHost::default();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_debug_enabled(true);
     let window = AppWindowId::default();
     ui.set_window(window);
@@ -279,8 +279,8 @@ fn line_plot_panel_paints_draggable_point_and_rect_on_declarative_path() {
 
 #[test]
 fn line_plot_panel_paints_right_axis_draggable_shapes_on_declarative_path() {
-    let mut app = TestHost::default();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_debug_enabled(true);
     let window = AppWindowId::default();
     ui.set_window(window);
@@ -395,8 +395,8 @@ fn line_plot_panel_paints_right_axis_draggable_shapes_on_declarative_path() {
 
 #[test]
 fn line_plot_panel_paints_plot_text_overlay_on_declarative_path() {
-    let mut app = TestHost::default();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_debug_enabled(true);
     let window = AppWindowId::default();
     ui.set_window(window);
@@ -482,8 +482,8 @@ fn line_plot_panel_paints_plot_text_overlay_on_declarative_path() {
 
 #[test]
 fn line_plot_panel_paints_tag_x_and_y_overlays_on_declarative_path() {
-    let mut app = TestHost::default();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_debug_enabled(true);
     let window = AppWindowId::default();
     ui.set_window(window);
@@ -585,8 +585,8 @@ fn line_plot_panel_paints_tag_x_and_y_overlays_on_declarative_path() {
 
 #[test]
 fn line_plot_panel_paints_draggable_overlay_labels_on_declarative_path() {
-    let mut app = TestHost::default();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_debug_enabled(true);
     let window = AppWindowId::default();
     ui.set_window(window);
@@ -696,8 +696,8 @@ fn line_plot_panel_paints_draggable_overlay_labels_on_declarative_path() {
 
 #[test]
 fn line_plot_panel_paints_right_axis_draggable_overlay_labels_on_declarative_path() {
-    let mut app = TestHost::default();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_debug_enabled(true);
     let window = AppWindowId::default();
     ui.set_window(window);
@@ -794,8 +794,8 @@ fn line_plot_panel_paints_right_axis_draggable_overlay_labels_on_declarative_pat
 
 #[test]
 fn line_plot_panel_paints_plot_image_overlay_on_declarative_path() {
-    let mut app = TestHost::default();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_debug_enabled(true);
     let window = AppWindowId::default();
     ui.set_window(window);
@@ -890,8 +890,8 @@ fn line_plot_panel_paints_plot_image_overlay_on_declarative_path() {
 
 #[test]
 fn line_plot_panel_paints_right_axis_plot_image_overlays_on_declarative_path() {
-    let mut app = TestHost::default();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_debug_enabled(true);
     let window = AppWindowId::default();
     ui.set_window(window);
@@ -1011,8 +1011,8 @@ fn line_plot_panel_paints_right_axis_plot_image_overlays_on_declarative_path() {
 
 #[test]
 fn line_plot_panel_paints_right_axis_tag_y_and_plot_text_overlays_on_declarative_path() {
-    let mut app = TestHost::default();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_debug_enabled(true);
     let window = AppWindowId::default();
     ui.set_window(window);

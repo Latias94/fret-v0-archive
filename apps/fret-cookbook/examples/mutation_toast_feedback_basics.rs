@@ -3,12 +3,14 @@ use std::time::Duration;
 
 use fret::app::LocalState;
 use fret::app::prelude::*;
+use fret::children::UiElementSinkExt as _;
 use fret::mutation::{
     CancellationToken, LegacyFutureSpawnerHandle, MutationError, MutationHandle, MutationPolicy,
     MutationState, MutationStatus,
 };
 use fret::style::Space;
 use fret_executor::TokioSpawner;
+use fret_runtime::Application;
 
 mod act {
     fret::actions!([
@@ -37,7 +39,7 @@ struct TokioRuntimeGlobal {
     _rt: Arc<tokio::runtime::Runtime>,
 }
 
-fn install_mutation_runtime(app: &mut App) {
+fn install_mutation_runtime(app: &mut Application) {
     let rt = tokio::runtime::Builder::new_multi_thread()
         .enable_time()
         .build()
@@ -92,7 +94,7 @@ impl MutationToastFeedbackLocals {
 struct MutationToastFeedbackBasicsView;
 
 impl View for MutationToastFeedbackBasicsView {
-    fn init(_app: &mut App, _window: WindowId) -> Self {
+    fn init(_app: &mut Application, _window: WindowId) -> Self {
         Self
     }
 
@@ -141,13 +143,13 @@ impl View for MutationToastFeedbackBasicsView {
 
         let method_toggle = shadcn::ToggleGroup::single(&locals.method)
             .items([
-                shadcn::ToggleGroupItem::new("GET", [ui::text("GET").into_element_in(cx)])
+                shadcn::ToggleGroupItem::new("GET", [text::control_label(cx, "GET")])
                     .a11y_label("GET")
                     .test_id("cookbook.mutation_toast_feedback_basics.method.get"),
-                shadcn::ToggleGroupItem::new("POST", [ui::text("POST").into_element_in(cx)])
+                shadcn::ToggleGroupItem::new("POST", [text::control_label(cx, "POST")])
                     .a11y_label("POST")
                     .test_id("cookbook.mutation_toast_feedback_basics.method.post"),
-                shadcn::ToggleGroupItem::new("PATCH", [ui::text("PATCH").into_element_in(cx)])
+                shadcn::ToggleGroupItem::new("PATCH", [text::control_label(cx, "PATCH")])
                     .a11y_label("PATCH")
                     .test_id("cookbook.mutation_toast_feedback_basics.method.patch"),
             ])
@@ -308,7 +310,7 @@ impl View for MutationToastFeedbackBasicsView {
 
         // Keep the toaster mounted in-tree so feedback projection remains a replaceable recipe
         // concern above the authoritative mutation state.
-        root.push(shadcn::Toaster::new().into_element_in(cx));
+        root.push_ui(cx, shadcn::Toaster::new());
         root.into()
     }
 }

@@ -1,8 +1,8 @@
-use fret_app::App;
 use fret_core::AppWindowId;
+use fret_runtime::Application;
 
 pub(super) fn maybe_record_window_redraw_wgpu_allocator_report(
-    app: &mut App,
+    app: &mut Application,
     context: &fret_render::WgpuContext,
     app_window: AppWindowId,
     tick_id: u64,

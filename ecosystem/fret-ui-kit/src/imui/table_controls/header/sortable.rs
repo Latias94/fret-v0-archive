@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use fret_ui::{ElementContext, UiHost};
+use fret_ui::ElementContext;
 
 use crate::imui::{TableColumn, TableColumnResizeResponse, TableOptions};
 
@@ -9,8 +9,8 @@ use super::cell::wrap_table_header_cell;
 use super::labels::sortable_header_a11y_label;
 use super::trigger::{BuiltHeaderTrigger, header_trigger_surface, sortable_header_visual};
 
-pub(in crate::imui::table_controls) fn wrap_sortable_header_cell<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(in crate::imui::table_controls) fn wrap_sortable_header_cell(
+    cx: &mut ElementContext<'_>,
     column: &TableColumn,
     column_index: usize,
     visible_label: Option<Arc<str>>,

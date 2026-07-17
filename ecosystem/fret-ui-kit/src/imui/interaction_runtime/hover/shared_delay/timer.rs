@@ -1,26 +1,23 @@
-use fret_runtime::{Effect, Model, TimerToken};
-use fret_ui::action::{ActionCx, UiFocusActionHost};
+use fret_runtime::{Model, TimerToken};
+use fret_ui::action::FocusActionCx;
 
 use super::state::ImUiSharedHoverDelayState;
 
 pub(in crate::imui::interaction_runtime::hover) fn on_timer(
-    host: &mut dyn UiFocusActionHost,
-    action_cx: ActionCx,
+    action_cx: &mut FocusActionCx<'_>,
     token: TimerToken,
     shared_model: &Model<ImUiSharedHoverDelayState>,
 ) -> bool {
-    let prev = host
-        .models_mut()
-        .read(shared_model, |st| *st)
-        .ok()
+    let prev = action_cx
+        .update_model(shared_model, |st| *st)
         .unwrap_or_default();
 
     if prev.short_timer == Some(token) {
         let mut next = prev;
         next.delay_short_met = true;
         next.short_timer = None;
-        let _ = host.models_mut().update(shared_model, |st| *st = next);
-        host.notify(action_cx);
+        let _ = action_cx.update_model(shared_model, |st| *st = next);
+        action_cx.notify();
         return true;
     }
 
@@ -28,22 +25,22 @@ pub(in crate::imui::interaction_runtime::hover) fn on_timer(
         let mut next = prev;
         next.delay_normal_met = true;
         next.normal_timer = None;
-        let _ = host.models_mut().update(shared_model, |st| *st = next);
-        host.notify(action_cx);
+        let _ = action_cx.update_model(shared_model, |st| *st = next);
+        action_cx.notify();
         return true;
     }
 
     if prev.clear_timer == Some(token) {
         if let Some(token) = prev.short_timer {
-            host.push_effect(Effect::CancelTimer { token });
+            action_cx.cancel_timer(token);
         }
         if let Some(token) = prev.normal_timer {
-            host.push_effect(Effect::CancelTimer { token });
+            action_cx.cancel_timer(token);
         }
-        let _ = host.models_mut().update(shared_model, |st| {
+        let _ = action_cx.update_model(shared_model, |st| {
             *st = ImUiSharedHoverDelayState::default()
         });
-        host.notify(action_cx);
+        action_cx.notify();
         return true;
     }
 

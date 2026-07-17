@@ -6,7 +6,7 @@ use fret_core::{
 use super::cx::TextInputUiCx;
 use super::{TextInput, TextInputInsertFilter};
 use crate::widget::{EventCx, PaintCx};
-use crate::{Invalidation, TextInputStyle, UiHost};
+use crate::{Invalidation, TextInputStyle};
 use unicode_segmentation::UnicodeSegmentation as _;
 
 impl TextInput {
@@ -422,7 +422,7 @@ impl TextInput {
 }
 
 impl TextInput {
-    pub(super) fn is_focused<H: UiHost>(&self, cx: &EventCx<'_, H>) -> bool {
+    pub(super) fn is_focused(&self, cx: &EventCx<'_>) -> bool {
         cx.focus == Some(cx.node)
     }
 
@@ -535,9 +535,9 @@ impl TextInput {
         changed
     }
 
-    pub(super) fn caret_rect<H: UiHost>(
+    pub(super) fn caret_rect(
         &mut self,
-        cx: &mut PaintCx<'_, H>,
+        cx: &mut PaintCx<'_>,
         bounds: Rect,
         scale_factor: f32,
     ) -> Rect {

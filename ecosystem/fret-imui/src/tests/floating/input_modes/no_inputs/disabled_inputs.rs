@@ -11,7 +11,7 @@ fn floating_window_inputs_enabled_false_blocks_child_pressables() {
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
 
@@ -55,14 +55,10 @@ fn floating_window_inputs_enabled_false_blocks_child_pressables() {
                                     props
                                 },
                                 move |cx, _state| {
-                                    cx.pressable_on_activate(Arc::new(
-                                        move |host, acx, _reason| {
-                                            let _ = host
-                                                .models_mut()
-                                                .update(&model, |v: &mut bool| *v = true);
-                                            host.notify(acx);
-                                        },
-                                    ));
+                                    cx.pressable_on_activate(Arc::new(move |host, _reason| {
+                                        host.update_model(&model, |v: &mut bool| *v = true);
+                                        host.notify();
+                                    }));
                                     vec![cx.text("Blocked")]
                                 },
                             );
@@ -83,7 +79,7 @@ fn floating_window_inputs_enabled_false_blocks_child_pressables() {
     );
     click_at(&mut ui, &mut app, &mut services, at);
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let _root = run_frame(
         &mut ui,
         &mut app,

@@ -1,10 +1,10 @@
 use super::*;
 use crate::layout_pass::LayoutPassKind;
 
-impl<H: UiHost> UiTree<H> {
+impl UiTree {
     fn invalidate_layout_driven_anchored_nodes_for_scroll_geometry_change(
         &mut self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         window: AppWindowId,
         visited: &mut HashMap<NodeId, u8>,
     ) {
@@ -36,7 +36,7 @@ impl<H: UiHost> UiTree<H> {
     }
 
     fn virtual_list_scroll_handle_requires_layout(
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         window: AppWindowId,
         element: GlobalElementId,
         props: &crate::element::VirtualListProps,
@@ -100,7 +100,7 @@ impl<H: UiHost> UiTree<H> {
 
     pub(crate) fn live_bound_scroll_handle_nodes(
         &mut self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         window: AppWindowId,
         handle_key: usize,
     ) -> Vec<NodeId> {
@@ -126,7 +126,7 @@ impl<H: UiHost> UiTree<H> {
 
     pub(crate) fn resolve_live_attached_node_for_element(
         &mut self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         window: Option<AppWindowId>,
         element: GlobalElementId,
     ) -> Option<NodeId> {
@@ -181,7 +181,7 @@ impl<H: UiHost> UiTree<H> {
 
     pub(crate) fn extend_live_bound_scroll_handle_invalidations(
         &mut self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         requests: &[crate::widget::ScrollHandleInvalidationRequest],
         out: &mut Vec<(NodeId, Invalidation)>,
     ) {
@@ -197,7 +197,7 @@ impl<H: UiHost> UiTree<H> {
 
     pub(crate) fn extend_live_scroll_target_invalidations(
         &mut self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         requests: &[GlobalElementId],
         out: &mut Vec<(NodeId, Invalidation)>,
     ) {
@@ -465,7 +465,7 @@ impl<H: UiHost> UiTree<H> {
 
     pub(crate) fn invalidate_scroll_handle_bindings_for_changed_handles(
         &mut self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         pass_kind: LayoutPassKind,
         consume_deferred_scroll_to_item: bool,
         commit_scroll_handle_baselines: bool,

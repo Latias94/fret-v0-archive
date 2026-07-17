@@ -1,6 +1,6 @@
-use fret_app::App;
 use fret_core::{Px, TextConstraints, TextInputRef, TextOverflow, TextWrap};
 use fret_render_text::ParleyShaper;
+use fret_runtime::Application;
 use fret_ui::Theme;
 use fret_ui_material3::tokens::v30::{
     ColorSchemeOptions, TypographyOptions, theme_config_with_colors,
@@ -30,7 +30,7 @@ fn constraints_for_single_line() -> TextConstraints {
 #[test]
 fn material3_control_text_keeps_metrics_stable_across_fallback_runs() {
     let cfg = theme_config_with_colors(TypographyOptions::default(), ColorSchemeOptions::default());
-    let mut app = App::default();
+    let mut app = Application::new();
     Theme::with_global_mut(&mut app, |theme| theme.apply_config(&cfg));
     let theme = Theme::global(&app).clone();
 

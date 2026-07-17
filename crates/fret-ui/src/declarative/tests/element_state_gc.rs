@@ -7,7 +7,7 @@ fn element_state_survives_gc_lag_frames_when_element_is_temporarily_missing() {
         runtime.set_gc_lag_frames(2);
     });
 
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -72,7 +72,7 @@ fn element_state_is_dropped_after_exceeding_gc_lag_frames() {
         runtime.set_gc_lag_frames(2);
     });
 
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 

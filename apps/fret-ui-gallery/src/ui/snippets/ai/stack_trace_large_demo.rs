@@ -60,8 +60,8 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
         .frame_test_id_prefix("ui-ai-stack-trace-large-frame")
         .on_file_path_click(Arc::new({
             let opened = opened.clone();
-            move |host, _action_cx, _path, _line, _col| {
-                let _ = host.models_mut().update(&opened, |v| *v = true);
+            move |host, _path, _line, _col| {
+                let _ = host.update_model(&opened, |v| *v = true);
             }
         }))
         .into_element(cx);

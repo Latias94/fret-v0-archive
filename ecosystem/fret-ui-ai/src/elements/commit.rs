@@ -6,12 +6,11 @@ use fret_core::{
     TextOverflow, TextStyle, TextWrap, window::ColorScheme,
 };
 use fret_icons::ids;
-use fret_runtime::Effect;
 use fret_ui::element::{
     AnyElement, ContainerProps, LayoutStyle, Length, PressableProps, SemanticsDecoration,
     SizeStyle, TextProps,
 };
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 use fret_ui_kit::declarative::chrome::centered_fixed_chrome_pressable_with_id_props;
 use fret_ui_kit::declarative::icon as decl_icon;
 use fret_ui_kit::declarative::style as decl_style;
@@ -29,9 +28,8 @@ use super::clipboard_copy::{
     ClipboardCopyFeedbackRef, begin_request, finish_request, handle_reset_timer,
 };
 
-pub type OnCommitFilePathClick = Arc<
-    dyn Fn(&mut dyn fret_ui::action::UiActionHost, fret_ui::action::ActionCx, Arc<str>) + 'static,
->;
+pub type OnCommitFilePathClick =
+    Arc<dyn for<'a> Fn(&mut fret_ui::action::ActionCx<'a>, Arc<str>) + 'static>;
 
 fn alpha(color: Color, a: f32) -> Color {
     Color {
@@ -49,10 +47,7 @@ fn muted_fg(theme: &Theme) -> Color {
         .unwrap_or_else(|| theme.color_token("foreground"))
 }
 
-fn inline_children<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-    children: Vec<AnyElement>,
-) -> AnyElement {
+fn inline_children(cx: &mut ElementContext<'_>, children: Vec<AnyElement>) -> AnyElement {
     let mut iter = children.into_iter();
     match (iter.next(), iter.next()) {
         (None, _) => cx.text(""),
@@ -185,7 +180,7 @@ impl Commit {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let Some(header) = self.header else {
             debug_assert!(false, "Commit requires a CommitHeader");
             return cx.container(Default::default(), |_| Vec::new());
@@ -279,9 +274,9 @@ impl CommitHeader {
         self
     }
 
-    fn into_trigger<H: UiHost>(
+    fn into_trigger(
         self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         open_model: fret_runtime::Model<bool>,
         is_open: bool,
     ) -> AnyElement {
@@ -364,7 +359,7 @@ impl CommitContent {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
         let border = theme.color_token("border");
 
@@ -414,7 +409,7 @@ impl CommitHash {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
         let color = muted_fg(&theme);
         let icon = decl_icon::icon_with(
@@ -473,7 +468,7 @@ impl CommitMessage {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         if !self.children.is_empty() {
             return inline_children(cx, self.children);
         }
@@ -522,7 +517,7 @@ impl CommitMetadata {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         ui::h_row(move |_cx| self.children)
             .layout(self.layout)
             .gap(Space::N2)
@@ -560,7 +555,7 @@ impl CommitSeparator {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         if !self.children.is_empty() {
             return inline_children(cx, self.children);
         }
@@ -596,7 +591,7 @@ impl CommitInfo {
         }
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         ui::v_flex(move |_cx| self.children)
             .layout(LayoutRefinement::default().flex_1().min_w_0())
             .gap(Space::N1)
@@ -617,7 +612,7 @@ impl CommitAuthor {
         }
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         ui::h_row(move |_cx| self.children)
             .gap(Space::N2)
             .items(Items::Center)
@@ -639,7 +634,7 @@ impl CommitAuthorAvatar {
         }
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         Avatar::new([AvatarFallback::new(self.initials)
             .delay_ms(0)
             .into_element(cx)])
@@ -672,7 +667,7 @@ impl CommitTimestamp {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         if !self.children.is_empty() {
             return inline_children(cx, self.children);
         }
@@ -725,7 +720,7 @@ impl CommitActions {
         }
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         ui::h_row(move |_cx| self.children)
             .gap(Space::N1)
             .items(Items::Center)
@@ -737,18 +732,9 @@ impl CommitActions {
 /// Copy button aligned with AI Elements `CommitCopyButton`.
 pub struct CommitCopyButton {
     hash: Arc<str>,
-    on_copy: Option<
-        Arc<dyn Fn(&mut dyn fret_ui::action::UiActionHost, fret_ui::action::ActionCx) + 'static>,
-    >,
-    on_error: Option<
-        Arc<
-            dyn Fn(
-                    &mut dyn fret_ui::action::UiActionHost,
-                    fret_ui::action::ActionCx,
-                    ClipboardAccessError,
-                ) + 'static,
-        >,
-    >,
+    on_copy: Option<Arc<dyn for<'a> Fn(&mut fret_ui::action::ActionCx<'a>) + 'static>>,
+    on_error:
+        Option<Arc<dyn Fn(&mut fret_ui::action::ActionCx<'_>, ClipboardAccessError) + 'static>>,
     children: Vec<AnyElement>,
     timeout: Duration,
     test_id: Option<Arc<str>>,
@@ -785,9 +771,7 @@ impl CommitCopyButton {
     /// Called after clipboard write completion succeeds.
     pub fn on_copy(
         mut self,
-        on_copy: Arc<
-            dyn Fn(&mut dyn fret_ui::action::UiActionHost, fret_ui::action::ActionCx) + 'static,
-        >,
+        on_copy: Arc<dyn for<'a> Fn(&mut fret_ui::action::ActionCx<'a>) + 'static>,
     ) -> Self {
         self.on_copy = Some(on_copy);
         self
@@ -796,13 +780,7 @@ impl CommitCopyButton {
     /// Called after clipboard write completion fails.
     pub fn on_error(
         mut self,
-        on_error: Arc<
-            dyn Fn(
-                    &mut dyn fret_ui::action::UiActionHost,
-                    fret_ui::action::ActionCx,
-                    ClipboardAccessError,
-                ) + 'static,
-        >,
+        on_error: Arc<dyn Fn(&mut fret_ui::action::ActionCx<'_>, ClipboardAccessError) + 'static>,
     ) -> Self {
         self.on_error = Some(on_error);
         self
@@ -831,7 +809,7 @@ impl CommitCopyButton {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
         let feedback = cx.slot_state(ClipboardCopyFeedbackRef::default, |st| st.clone());
 
@@ -855,12 +833,12 @@ impl CommitCopyButton {
                 id,
                 Arc::new({
                     let feedback = feedback.clone();
-                    move |host, action_cx, token| {
+                    move |host, token| {
                         if !handle_reset_timer(&feedback, token) {
                             return false;
                         }
-                        host.notify(action_cx);
-                        host.request_redraw(action_cx.window);
+                        host.notify();
+                        host.request_redraw();
                         true
                     }
                 }),
@@ -870,33 +848,26 @@ impl CommitCopyButton {
                 let feedback = feedback.clone();
                 let on_copy = on_copy.clone();
                 let on_error = on_error.clone();
-                Arc::new(move |host, action_cx, token, outcome| {
+                Arc::new(move |host, token, outcome| {
                     let Some(result) =
-                        finish_request(&feedback, token, outcome, || host.next_timer_token())
+                        finish_request(&feedback, token, outcome, |prev_reset, succeeded| {
+                            if let Some(prev_reset) = prev_reset {
+                                host.cancel_timer(prev_reset);
+                            }
+                            succeeded.then(|| host.set_timer(timeout, None))
+                        })
                     else {
                         return false;
                     };
-
-                    if let Some(prev_reset) = result.prev_reset {
-                        host.push_effect(Effect::CancelTimer { token: prev_reset });
-                    }
-                    if let Some(reset_token) = result.next_reset {
-                        host.push_effect(Effect::SetTimer {
-                            window: Some(action_cx.window),
-                            token: reset_token,
-                            after: timeout,
-                            repeat: None,
-                        });
-                    }
                     if let Some(error) = result.error {
                         if let Some(on_error) = on_error.as_ref() {
-                            on_error(host, action_cx, error);
+                            on_error(host, error);
                         }
                     } else if let Some(on_copy) = on_copy.as_ref() {
-                        on_copy(host, action_cx);
+                        on_copy(host);
                     }
-                    host.notify(action_cx);
-                    host.request_redraw(action_cx.window);
+                    host.notify();
+                    host.request_redraw();
                     true
                 })
             });
@@ -904,19 +875,12 @@ impl CommitCopyButton {
             cx.pressable_on_activate({
                 let hash = hash.clone();
                 let feedback = feedback.clone();
-                Arc::new(move |host, action_cx, _reason| {
-                    let Some(request) = begin_request(&feedback, || host.next_clipboard_token())
-                    else {
-                        return;
-                    };
-
-                    if let Some(prev_reset) = request.prev_reset {
-                        host.push_effect(Effect::CancelTimer { token: prev_reset });
-                    }
-                    host.push_effect(Effect::ClipboardWriteText {
-                        window: action_cx.window,
-                        token: request.clipboard_token,
-                        text: hash.to_string(),
+                Arc::new(move |host, _reason| {
+                    let _ = begin_request(&feedback, |prev_reset| {
+                        if let Some(prev_reset) = prev_reset {
+                            host.cancel_timer(prev_reset);
+                        }
+                        host.write_clipboard_text(hash.to_string())
                     });
                 })
             });
@@ -1028,7 +992,7 @@ impl CommitFiles {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let el = ui::v_flex(move |_cx| self.children)
             .layout(LayoutRefinement::default().w_full().min_w_0())
             .gap(Space::N1)
@@ -1065,7 +1029,7 @@ impl CommitFile {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
         let hover_bg = theme
             .color_by_key("muted")
@@ -1125,7 +1089,7 @@ impl CommitFileInfo {
         }
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         ui::h_row(move |_cx| self.children)
             .layout(LayoutRefinement::default().min_w_0())
             .gap(Space::N2)
@@ -1162,7 +1126,7 @@ impl CommitFileStatus {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         if !self.children.is_empty() {
             return inline_children(cx, self.children);
         }
@@ -1194,7 +1158,7 @@ impl CommitFileStatus {
 pub struct CommitFileIcon;
 
 impl CommitFileIcon {
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
         decl_icon::icon_with(
             cx,
@@ -1249,7 +1213,7 @@ impl CommitFilePath {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
         let fg_primary = theme
             .color_by_key("primary")
@@ -1309,8 +1273,8 @@ impl CommitFilePath {
             cx.pressable_on_activate({
                 let on_click = on_click.clone();
                 let payload = payload.clone();
-                Arc::new(move |host, action_cx, _| {
-                    on_click(host, action_cx, payload.clone());
+                Arc::new(move |host, _| {
+                    on_click(host, payload.clone());
                 })
             });
 
@@ -1336,7 +1300,7 @@ impl CommitFileChanges {
         }
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         ui::h_row(move |_cx| self.children)
             .gap(Space::N1)
             .items(Items::Center)
@@ -1365,7 +1329,7 @@ impl CommitFileAdditions {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         if self.count == 0 {
             return crate::elements::empty_placeholder(cx);
         }
@@ -1421,7 +1385,7 @@ impl CommitFileDeletions {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         if self.count == 0 {
             return crate::elements::empty_placeholder(cx);
         }
@@ -1461,8 +1425,8 @@ impl CommitFileDeletions {
 mod tests {
     use super::*;
 
-    use fret_app::App;
     use fret_core::{AppWindowId, Point, Rect, SemanticsRole, Size};
+    use fret_runtime::Application;
     use fret_ui::element::{ElementKind, PressableProps, TextProps};
 
     fn bounds() -> Rect {
@@ -1497,7 +1461,7 @@ mod tests {
     #[test]
     fn commit_root_children_compose_header_and_content() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let element =
             fret_ui::elements::with_element_cx(&mut app, window, bounds(), "commit", |cx| {
@@ -1525,7 +1489,7 @@ mod tests {
     #[test]
     fn commit_hash_and_message_custom_children_replace_default_text() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let element =
             fret_ui::elements::with_element_cx(&mut app, window, bounds(), "commit", |cx| {
@@ -1563,8 +1527,8 @@ mod tests {
     #[test]
     fn commit_file_path_custom_children_keep_button_semantics() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let on_click: OnCommitFilePathClick = Arc::new(|_, _, _| {});
+        let mut app = Application::new();
+        let on_click: OnCommitFilePathClick = Arc::new(|_, _| {});
 
         let element =
             fret_ui::elements::with_element_cx(&mut app, window, bounds(), "commit", |cx| {
@@ -1591,7 +1555,7 @@ mod tests {
     #[test]
     fn commit_copy_button_and_counts_support_custom_children() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let element =
             fret_ui::elements::with_element_cx(&mut app, window, bounds(), "commit", |cx| {

@@ -1,5 +1,5 @@
-use fret_app::App;
 use fret_core::{AppWindowId, Modifiers, MouseButton, Point, Px, Rect, Size as CoreSize};
+use fret_runtime::Application;
 use fret_runtime::Model;
 use fret_ui::ElementContext;
 use fret_ui::tree::UiTree;
@@ -28,14 +28,14 @@ fn center_of(bounds: fret_core::Rect) -> Point {
 #[test]
 fn field_select_inherits_label_and_description_association() {
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
         &mut app,
         fret_ui_shadcn::facade::themes::ShadcnBaseColor::Neutral,
         fret_ui_shadcn::facade::themes::ShadcnColorScheme::Light,
     );
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
     let value: Model<Option<Arc<str>>> = app.models_mut().insert(None);
@@ -48,7 +48,7 @@ fn field_select_inherits_label_and_description_association() {
         window,
         bounds(),
         "field-select-auto-association",
-        |cx: &mut ElementContext<'_, App>| {
+        |cx: &mut ElementContext<'_>| {
             vec![cx.column(fret_ui::element::ColumnProps::default(), |cx| {
                 vec![
                     shadcn::Field::build(|cx, out| {

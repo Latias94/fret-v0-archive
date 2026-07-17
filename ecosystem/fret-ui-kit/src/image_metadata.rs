@@ -1,5 +1,5 @@
 use fret_core::ImageId;
-use fret_runtime::GlobalsHost;
+use fret_runtime::Application;
 use std::collections::HashMap;
 
 /// Optional, policy-owned image metadata used by ecosystem components.
@@ -49,14 +49,13 @@ impl ImageMetadataStore {
 
 /// Mutably accesses the global [`ImageMetadataStore`], creating it if needed.
 ///
-/// This is a convenience wrapper around [`GlobalsHost::with_global_mut`], intended for apps and
-/// policy layers that already know intrinsic image dimensions (e.g. decoders, caches, streaming
-/// sources).
-pub fn with_image_metadata_store_mut<H: GlobalsHost, R>(
-    host: &mut H,
+/// This is a convenience wrapper around the application global store, intended for apps and policy
+/// layers that already know intrinsic image dimensions (e.g. decoders, caches, streaming sources).
+pub fn with_image_metadata_store_mut<R>(
+    app: &mut Application,
     f: impl FnOnce(&mut ImageMetadataStore) -> R,
 ) -> R {
-    host.with_global_mut(ImageMetadataStore::default, |store, _host| f(store))
+    app.with_global_mut(ImageMetadataStore::default, |store, _app| f(store))
 }
 
 #[cfg(test)]

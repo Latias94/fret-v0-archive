@@ -3,7 +3,7 @@ use super::*;
 #[test]
 fn imui_control_text_uses_shared_button_label_role() {
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     let foreground = fret_core::Color::from_srgb_hex_rgb(0x11_22_33);
 
     let el = elements::with_element_cx(&mut app, window, test_bounds(), "test", |cx| {
@@ -27,7 +27,7 @@ fn imui_control_text_uses_shared_button_label_role() {
 #[test]
 fn imui_fill_text_is_single_line_and_shrinkable() {
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     let foreground = fret_core::Color::from_srgb_hex_rgb(0x44_55_66);
 
     let el = elements::with_element_cx(&mut app, window, test_bounds(), "test", |cx| {

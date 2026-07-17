@@ -1,6 +1,7 @@
 use std::any::Any;
 use std::future::Future;
 
+use crate::UiWriter;
 use fret_query::ui::QueryElementContextExt as _;
 pub use fret_query::with_query_client;
 pub use fret_query::{
@@ -8,15 +9,12 @@ pub use fret_query::{
     QueryClient, QueryError, QueryErrorKind, QueryHandle, QueryKey, QueryPolicy, QueryRetryPolicy,
     QueryState, QueryStatus,
 };
-use fret_ui::UiHost;
-
-use crate::UiWriter;
 
 /// Query-style async resource helpers for authoring frontends.
 ///
 /// This is a thin wrapper over `fret_query::ui::QueryElementContextExt` that works with any
 /// authoring surface implementing `UiWriter`.
-pub trait UiWriterQueryExt<H: UiHost>: UiWriter<H> {
+pub trait UiWriterQueryExt<H>: UiWriter<H> {
     fn use_query<T: Any + Send + Sync + 'static>(
         &mut self,
         key: QueryKey<T>,
@@ -49,7 +47,7 @@ pub trait UiWriterQueryExt<H: UiHost>: UiWriter<H> {
     fn invalidate_query_namespace(&mut self, namespace: &'static str);
 }
 
-impl<H: UiHost, W: UiWriter<H> + ?Sized> UiWriterQueryExt<H> for W {
+impl<H, W: UiWriter<H> + ?Sized> UiWriterQueryExt<H> for W {
     fn use_query<T: Any + Send + Sync + 'static>(
         &mut self,
         key: QueryKey<T>,

@@ -9,7 +9,7 @@ use fret_ui_material3::{Badge, BadgePlacement};
 
 mod support;
 
-use support::host::{FakeUiServices, TestHost};
+use support::host::{Application, FakeUiServices};
 use support::layout::{semantics_node_id_by_test_id, with_padding};
 use support::theme::{apply_material_theme, apply_material_theme_rtl};
 
@@ -21,8 +21,8 @@ fn bounds() -> Rect {
 }
 
 fn render_badge(
-    ui: &mut UiTree<TestHost>,
-    app: &mut TestHost,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn UiServices,
     window: AppWindowId,
 ) {
@@ -35,15 +35,15 @@ fn render_badge(
 }
 
 fn render_badge_with(
-    ui: &mut UiTree<TestHost>,
-    app: &mut TestHost,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn UiServices,
     window: AppWindowId,
     badge: Badge,
 ) {
     let bounds = bounds();
     let root = fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
-        let anchor = |cx: &mut fret_ui::elements::ElementContext<'_, TestHost>| {
+        let anchor = |cx: &mut fret_ui::elements::ElementContext<'_>| {
             let mut props = ContainerProps::default();
             props.layout.size.width = Length::Px(Px(40.0));
             props.layout.size.height = Length::Px(Px(40.0));
@@ -59,7 +59,7 @@ fn render_badge_with(
     ui.layout_all(app, services, bounds, 1.0);
 }
 
-fn node<'a>(ui: &'a UiTree<TestHost>, test_id: &str) -> &'a fret_core::SemanticsNode {
+fn node<'a>(ui: &'a UiTree, test_id: &str) -> &'a fret_core::SemanticsNode {
     ui.semantics_snapshot()
         .expect("expected semantics snapshot")
         .nodes
@@ -76,7 +76,7 @@ fn assert_px_close(actual: f32, expected: f32, context: &str) {
     );
 }
 
-fn layout_bounds_by_test_id(ui: &UiTree<TestHost>, test_id: &str) -> Rect {
+fn layout_bounds_by_test_id(ui: &UiTree, test_id: &str) -> Rect {
     let node = semantics_node_id_by_test_id(ui, test_id)
         .unwrap_or_else(|| panic!("expected semantics node {test_id}"));
     ui.debug_node_bounds(node)
@@ -85,13 +85,13 @@ fn layout_bounds_by_test_id(ui: &UiTree<TestHost>, test_id: &str) -> Rect {
 
 #[test]
 fn badge_exposes_badged_box_anchor_and_badge_part_semantics() {
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     render_badge(&mut ui, &mut app, &mut services, window);
@@ -149,7 +149,7 @@ fn badge_exposes_badged_box_anchor_and_badge_part_semantics() {
 #[test]
 fn navigation_icon_badge_uses_logical_inline_edge_in_ltr_and_rtl() {
     fn render_direction(rtl: bool) -> (Rect, Rect) {
-        let mut app = TestHost::default();
+        let mut app = Application::default();
         app.set_global(PlatformCapabilities::default());
         if rtl {
             apply_material_theme_rtl(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
@@ -159,7 +159,7 @@ fn navigation_icon_badge_uses_logical_inline_edge_in_ltr_and_rtl() {
 
         let window = AppWindowId::default();
         let mut services = FakeUiServices;
-        let mut ui: UiTree<TestHost> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         render_badge_with(

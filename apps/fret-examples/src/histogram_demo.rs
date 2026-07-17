@@ -1,6 +1,5 @@
 #[cfg(not(target_arch = "wasm32"))]
 use anyhow::Context as _;
-use fret_app::{App, Effect, WindowRequest};
 use fret_core::scene::Color;
 use fret_core::{AppWindowId, Event};
 use fret_launch::{
@@ -11,11 +10,12 @@ use fret_plot::declarative::histogram_plot_panel_in;
 use fret_plot::models::{HistogramPlotModel, HistogramSeries};
 use fret_plot::style::{LinePlotStyle, SeriesTooltipMode};
 use fret_runtime::PlatformCapabilities;
+use fret_runtime::{Application, Effect, WindowRequest};
 use fret_ui::{UiTree, declarative};
 use std::sync::Arc;
 
 struct HistogramDemoWindowState {
-    ui: UiTree<App>,
+    ui: UiTree,
     root: Option<fret_core::NodeId>,
     plot: HistogramPlotPanelBinding,
     last_logged_output_revision: u64,
@@ -60,7 +60,7 @@ impl XorShift64 {
 }
 
 impl HistogramDemoDriver {
-    fn build_ui(app: &mut App, window: AppWindowId) -> HistogramDemoWindowState {
+    fn build_ui(app: &mut Application, window: AppWindowId) -> HistogramDemoWindowState {
         let n = 12_000usize;
 
         let mut rng = XorShift64::new(0xC0FFEE_1234_5678);
@@ -93,7 +93,7 @@ impl HistogramDemoDriver {
 
         let plot = HistogramPlotPanelBinding::new(app, HistogramPlotModel::from_series(series));
 
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         HistogramDemoWindowState {
@@ -107,7 +107,7 @@ impl HistogramDemoDriver {
 
 fn create_window_state(
     _driver: &mut HistogramDemoDriver,
-    app: &mut App,
+    app: &mut Application,
     window: AppWindowId,
 ) -> HistogramDemoWindowState {
     HistogramDemoDriver::build_ui(app, window)
@@ -218,8 +218,8 @@ fn render(
     frame.paint_all(scene);
 }
 
-pub fn build_app() -> App {
-    let mut app = App::new();
+pub fn build_app() -> Application {
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     app
 }

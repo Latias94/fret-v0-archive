@@ -94,10 +94,8 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
         .duration_secs_model(duration)
         .on_seek_to(Arc::new({
             let current_time = current_time.clone();
-            move |host, _action_cx, next| {
-                let _ = host
-                    .models_mut()
-                    .update(&current_time, |v| *v = next.max(0.0));
+            move |host, next| {
+                let _ = host.update_model(&current_time, |v| *v = next.max(0.0));
             }
         }))
         .refine_layout(LayoutRefinement::default().w_full().min_w_0())
@@ -128,17 +126,17 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
         .on_seek(Arc::new({
             let current_time = current_time.clone();
             let timeline = time.clone();
-            move |host, action_cx, next| {
-                let _ = host.models_mut().update(&current_time, |v| *v = next);
-                let _ = host.models_mut().update(&timeline, |v| {
+            move |host, next| {
+                let _ = host.update_model(&current_time, |v| *v = next);
+                let _ = host.update_model(&timeline, |v| {
                     if let Some(first) = v.first_mut() {
                         *first = next;
                     } else {
                         v.push(next);
                     }
                 });
-                host.notify(action_cx);
-                host.request_redraw(action_cx.window);
+                host.notify();
+                host.request_redraw();
             }
         }))
         .test_id_root("ui-ai-transcription-demo-root")

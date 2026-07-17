@@ -14,12 +14,12 @@ use fret_ui_kit::declarative::text as decl_text;
 use fret_ui_kit::{ChromeRefinement, ColorRef, LayoutRefinement, MetricRef, Radius, Space, ui};
 use fret_ui_shadcn::{facade as shadcn, prelude::*};
 
-fn trigger_surface<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn trigger_surface(
+    cx: &mut ElementContext<'_>,
     fine_label: &'static str,
     coarse_label: &'static str,
     test_id: &'static str,
-) -> impl IntoUiElement<H> + use<H> {
+) -> impl IntoUiElement + use<> {
     let theme = Theme::global(&*cx.app);
     let border = theme.color_token("border");
     let bg = theme.color_token("background");
@@ -51,14 +51,14 @@ fn trigger_surface<H: UiHost>(
         .test_id(test_id)
 }
 
-fn side_menu<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn side_menu(
+    cx: &mut ElementContext<'_>,
     fine_label: &'static str,
     coarse_label: &'static str,
     side: shadcn::DropdownMenuSide,
     trigger_test_id: &'static str,
     content_test_id: &'static str,
-) -> impl IntoUiElement<H> + use<H> {
+) -> impl IntoUiElement + use<> {
     let trigger = shadcn::ContextMenuTrigger::build(trigger_surface(
         cx,
         fine_label,

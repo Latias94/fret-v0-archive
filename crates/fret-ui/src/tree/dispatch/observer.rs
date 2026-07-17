@@ -3,10 +3,10 @@ use std::collections::HashMap;
 
 use super::PendingInvalidation;
 
-impl<H: UiHost> UiTree<H> {
+impl UiTree {
     pub(in crate::tree) fn dispatch_event_to_node_chain_observer(
         &mut self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         services: &mut dyn UiServices,
         input_ctx: &InputContext,
         start: NodeId,

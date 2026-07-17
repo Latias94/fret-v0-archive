@@ -15,8 +15,8 @@
 
 use std::time::Duration;
 
+use fret_ui::ElementContext;
 use fret_ui::theme::CubicBezier;
-use fret_ui::{ElementContext, UiHost};
 
 pub use crate::headless::presence::{
     FadePresence, PresenceOutput, ScaleFadePresence, ScaleFadePresenceOutput,
@@ -26,18 +26,14 @@ pub use crate::headless::presence::{
 ///
 /// This is a thin facade around `crate::declarative::presence::fade_presence`.
 #[track_caller]
-pub fn fade_presence<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-    open: bool,
-    fade_ticks: u64,
-) -> PresenceOutput {
+pub fn fade_presence(cx: &mut ElementContext<'_>, open: bool, fade_ticks: u64) -> PresenceOutput {
     crate::declarative::presence::fade_presence(cx, open, fade_ticks)
 }
 
 /// Drive a fade presence transition with separate open/close durations.
 #[track_caller]
-pub fn fade_presence_with_durations<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn fade_presence_with_durations(
+    cx: &mut ElementContext<'_>,
     open: bool,
     open_ticks: u64,
     close_ticks: u64,
@@ -47,8 +43,8 @@ pub fn fade_presence_with_durations<H: UiHost>(
 
 /// Drive a scale+fade presence transition using the UI runtime's monotonic frame clock.
 #[track_caller]
-pub fn scale_fade_presence<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn scale_fade_presence(
+    cx: &mut ElementContext<'_>,
     open: bool,
     ticks: u64,
     from_scale: f32,
@@ -59,8 +55,8 @@ pub fn scale_fade_presence<H: UiHost>(
 
 /// Drive a scale+fade presence transition with separate open/close durations.
 #[track_caller]
-pub fn scale_fade_presence_with_durations<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn scale_fade_presence_with_durations(
+    cx: &mut ElementContext<'_>,
     open: bool,
     open_ticks: u64,
     close_ticks: u64,
@@ -78,8 +74,8 @@ pub fn scale_fade_presence_with_durations<H: UiHost>(
 }
 
 #[track_caller]
-pub fn scale_fade_presence_with_durations_and_easing<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn scale_fade_presence_with_durations_and_easing(
+    cx: &mut ElementContext<'_>,
     open: bool,
     open_ticks: u64,
     close_ticks: u64,
@@ -99,8 +95,8 @@ pub fn scale_fade_presence_with_durations_and_easing<H: UiHost>(
 }
 
 #[track_caller]
-pub fn fade_presence_with_durations_and_cubic_bezier_duration<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn fade_presence_with_durations_and_cubic_bezier_duration(
+    cx: &mut ElementContext<'_>,
     open: bool,
     open_duration: Duration,
     close_duration: Duration,
@@ -116,8 +112,8 @@ pub fn fade_presence_with_durations_and_cubic_bezier_duration<H: UiHost>(
 }
 
 #[track_caller]
-pub fn scale_fade_presence_with_durations_and_cubic_bezier_duration<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn scale_fade_presence_with_durations_and_cubic_bezier_duration(
+    cx: &mut ElementContext<'_>,
     open: bool,
     open_duration: Duration,
     close_duration: Duration,
@@ -139,8 +135,8 @@ pub fn scale_fade_presence_with_durations_and_cubic_bezier_duration<H: UiHost>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use fret_app::App;
     use fret_core::{AppWindowId, Point, Px, Rect, Size};
+    use fret_runtime::Application;
     use fret_runtime::{Effect, FrameId, TickId};
 
     fn bounds() -> Rect {
@@ -153,9 +149,9 @@ mod tests {
     #[test]
     fn fade_presence_requests_redraw_while_animating() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
-        fn render(app: &mut App, window: AppWindowId) -> PresenceOutput {
+        fn render(app: &mut Application, window: AppWindowId) -> PresenceOutput {
             fret_ui::elements::with_element_cx(app, window, bounds(), "p0", |cx| {
                 fade_presence(cx, true, 3)
             })
@@ -199,9 +195,14 @@ mod tests {
     #[test]
     fn fade_presence_reacquires_animation_frame_on_new_animation() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
-        fn render(app: &mut App, window: AppWindowId, open: bool, ticks: u64) -> PresenceOutput {
+        fn render(
+            app: &mut Application,
+            window: AppWindowId,
+            open: bool,
+            ticks: u64,
+        ) -> PresenceOutput {
             fret_ui::elements::with_element_cx(app, window, bounds(), "p1", |cx| {
                 fade_presence(cx, open, ticks)
             })
@@ -230,7 +231,7 @@ mod tests {
     #[test]
     fn scale_fade_presence_requests_redraw_while_animating() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         app.set_tick_id(TickId(1));
         app.set_frame_id(FrameId(1));
@@ -248,7 +249,7 @@ mod tests {
     #[test]
     fn scale_fade_presence_with_durations_and_easing_applies_custom_ease() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         app.set_tick_id(TickId(1));
         app.set_frame_id(FrameId(1));
@@ -273,7 +274,7 @@ mod tests {
     #[test]
     fn scale_fade_presence_with_durations_and_cubic_bezier_duration_applies_custom_bezier() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         app.set_tick_id(TickId(1));
         app.set_frame_id(FrameId(1));
@@ -310,10 +311,10 @@ mod tests {
     #[test]
     fn separate_presence_callsites_do_not_share_state() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         fn render_pair(
-            app: &mut App,
+            app: &mut Application,
             window: AppWindowId,
             open_a: bool,
             open_b: bool,

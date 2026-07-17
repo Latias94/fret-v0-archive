@@ -1,6 +1,6 @@
 use super::super::*;
 
-impl<H: UiHost> UiTree<H> {
+impl UiTree {
     pub(crate) fn debug_paint_widget_exclusive_resume(&mut self) {
         if !self.debug_enabled {
             return;

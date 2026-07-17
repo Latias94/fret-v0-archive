@@ -7,7 +7,7 @@ fn node_graph_demo_uses_default_app_prelude() {
         "use fret::style::{Color, DashPatternV1};",
         ".view::<NodeGraphDemoView>()?",
         "impl View for NodeGraphDemoView",
-        "fn init(app: &mut App, _window: WindowId) -> Self",
+        "fn init(app: &mut Application, _window: WindowId) -> Self",
         "fn render(&mut self, cx: &mut AppUi<'_, '_>) -> Ui",
         "node_graph_surface_in(cx, props).into()",
     ] {

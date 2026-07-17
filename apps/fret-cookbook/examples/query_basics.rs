@@ -4,6 +4,7 @@ use std::time::Duration;
 use fret::app::prelude::*;
 use fret::query::{QueryError, QueryKey, QueryPolicy};
 use fret::style::Space;
+use fret_runtime::Application;
 
 mod act {
     fret::actions!([
@@ -39,7 +40,7 @@ fn demo_key() -> QueryKey<DemoData> {
 struct QueryBasicsView;
 
 impl View for QueryBasicsView {
-    fn init(_app: &mut App, _window: WindowId) -> Self {
+    fn init(_app: &mut Application, _window: WindowId) -> Self {
         Self
     }
 

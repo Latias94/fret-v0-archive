@@ -1,5 +1,5 @@
-use fret_app::{CreateWindowKind, WindowRequest};
 use fret_core::time::Instant;
+use fret_runtime::{CreateWindowKind, WindowRequest};
 use tracing::error;
 use winit::event_loop::ActiveEventLoop;
 

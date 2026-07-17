@@ -11,7 +11,7 @@ fn begin_submenu_helper_hover_switches_sibling_after_open_delay() {
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
     let recent_open = Rc::new(Cell::new(false));
@@ -20,7 +20,7 @@ fn begin_submenu_helper_hover_switches_sibling_after_open_delay() {
     let history_hovered_raw = Rc::new(Cell::new(false));
     let history_hovered_raw_below_barrier = Rc::new(Cell::new(false));
 
-    let render = |cx: &mut ElementContext<'_, TestHost>| {
+    let render = |cx: &mut ElementContext<'_>| {
         let recent_open = recent_open.clone();
         let history_open = history_open.clone();
         let history_hovered = history_hovered.clone();

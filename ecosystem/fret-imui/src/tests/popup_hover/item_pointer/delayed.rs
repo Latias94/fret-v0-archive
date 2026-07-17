@@ -11,38 +11,37 @@ fn context_menu_popup_item_pointer_click_still_works_after_extra_frames() {
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
 
     let open = Rc::new(Cell::new(false));
     let clicked = Rc::new(Cell::new(false));
 
-    let render = |cx: &mut ElementContext<'_, TestHost>,
-                  open_out: &Rc<Cell<bool>>,
-                  clicked_out: &Rc<Cell<bool>>| {
-        crate::imui_raw(cx, |ui| {
-            let resp = ui.button("OK");
-            open_out.set(ui.begin_popup_context_menu_with_options(
-                "ctx",
-                resp,
-                PopupMenuOptions {
-                    estimated_size: Size::new(Px(120.0), Px(60.0)),
-                    ..Default::default()
-                },
-                |ui| {
-                    let toggle = ui.menu_item_with_options(
-                        "Toggle",
-                        MenuItemOptions {
-                            test_id: Some(Arc::from("imui-popup-ctx-item-toggle-delayed")),
-                            ..Default::default()
-                        },
-                    );
-                    clicked_out.set(toggle.clicked());
-                },
-            ));
-        })
-    };
+    let render =
+        |cx: &mut ElementContext<'_>, open_out: &Rc<Cell<bool>>, clicked_out: &Rc<Cell<bool>>| {
+            crate::imui_raw(cx, |ui| {
+                let resp = ui.button("OK");
+                open_out.set(ui.begin_popup_context_menu_with_options(
+                    "ctx",
+                    resp,
+                    PopupMenuOptions {
+                        estimated_size: Size::new(Px(120.0), Px(60.0)),
+                        ..Default::default()
+                    },
+                    |ui| {
+                        let toggle = ui.menu_item_with_options(
+                            "Toggle",
+                            MenuItemOptions {
+                                test_id: Some(Arc::from("imui-popup-ctx-item-toggle-delayed")),
+                                ..Default::default()
+                            },
+                        );
+                        clicked_out.set(toggle.clicked());
+                    },
+                ));
+            })
+        };
 
     let open_out = open.clone();
     let clicked_out = clicked.clone();
@@ -61,7 +60,7 @@ fn context_menu_popup_item_pointer_click_still_works_after_extra_frames() {
     let at = first_child_point(&ui, root);
     right_click_at(&mut ui, &mut app, &mut services, at);
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     ui.request_semantics_snapshot();
     let open_out = open.clone();
     let clicked_out = clicked.clone();
@@ -78,7 +77,7 @@ fn context_menu_popup_item_pointer_click_still_works_after_extra_frames() {
     assert!(!clicked.get());
 
     for _ in 0..2 {
-        app.advance_frame();
+        advance_app_frame(&mut app);
         ui.request_semantics_snapshot();
         let open_out = open.clone();
         let clicked_out = clicked.clone();
@@ -105,7 +104,7 @@ fn context_menu_popup_item_pointer_click_still_works_after_extra_frames() {
     );
     click_at(&mut ui, &mut app, &mut services, click_point);
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let open_out = open.clone();
     let clicked_out = clicked.clone();
     let _root = run_frame(

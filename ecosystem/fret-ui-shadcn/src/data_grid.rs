@@ -17,7 +17,7 @@ use fret_ui::element::{
     ScrollbarStyle, SizeStyle, StackProps, WheelRegionProps,
 };
 use fret_ui::scroll::ScrollHandle;
-use fret_ui::{ElementContext, Theme, ThemeSnapshot, UiHost};
+use fret_ui::{ElementContext, Theme, ThemeSnapshot};
 use fret_ui_headless::grid_viewport::{
     GridAxisMetrics, compute_grid_viewport_2d, default_range_extractor,
 };
@@ -149,14 +149,14 @@ impl DataGrid {
 
     #[allow(clippy::too_many_arguments)]
     #[track_caller]
-    pub fn into_element<H: UiHost>(
+    pub fn into_element(
         self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         rows_revision: u64,
         cols_revision: u64,
         row_key_at: impl FnMut(usize) -> u64,
         row_state_at: impl FnMut(usize) -> DataGridRowState,
-        cell_at: impl FnMut(&mut ElementContext<'_, H>, usize, usize) -> AnyElement,
+        cell_at: impl FnMut(&mut ElementContext<'_>, usize, usize) -> AnyElement,
     ) -> AnyElement {
         let theme = Theme::global(&*cx.app).snapshot();
 

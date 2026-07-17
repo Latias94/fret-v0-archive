@@ -5,7 +5,7 @@ use fret_runtime::Model;
 use fret_ui::action::OnActivate;
 use fret_ui::element::AnyElement;
 use fret_ui::scroll::VirtualListScrollHandle;
-use fret_ui::{ElementContext, Invalidation, UiHost};
+use fret_ui::{ElementContext, Invalidation};
 use fret_ui_kit::ui;
 use fret_ui_kit::{LayoutRefinement, Space};
 
@@ -306,7 +306,7 @@ impl AiChat {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let messages_value = cx
             .get_model_cloned(&self.messages, Invalidation::Paint)
             .unwrap_or_default();
@@ -478,8 +478,8 @@ impl AiChat {
 mod tests {
     use super::*;
 
-    use fret_app::App;
     use fret_core::{AppWindowId, Point, Rect, Size};
+    use fret_runtime::Application;
     use fret_ui::element::{ElementKind, TextProps};
 
     use crate::model::{MessagePart, MessageRole};
@@ -537,7 +537,7 @@ mod tests {
     #[test]
     fn ai_chat_reuses_conversation_without_nested_scroll_area() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let messages = app.models_mut().insert(
             vec![AiMessage::new(
                 1,

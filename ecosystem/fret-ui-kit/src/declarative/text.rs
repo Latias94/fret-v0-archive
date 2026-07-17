@@ -7,7 +7,7 @@ use fret_core::{
 use fret_ui::element::{
     AnyElement, LayoutStyle, Length, StyledTextProps, TextInkOverflow, TextProps,
 };
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 
 use crate::typography as ui_typography;
 use crate::typography::UiTextSize;
@@ -109,8 +109,8 @@ pub(crate) fn text_control_readout_compact_tabular_emphasis_refinement(
     refinement
 }
 
-fn scoped_text<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn scoped_text(
+    cx: &mut ElementContext<'_>,
     text: impl Into<Arc<str>>,
     refinement: TextStyleRefinement,
     wrap: TextWrap,
@@ -166,10 +166,8 @@ fn fill_growing_zero_min_layout() -> LayoutStyle {
 /// - `text-overflow: ellipsis`
 ///
 /// Note: ellipsis only applies when the text is laid out with a constrained width.
-pub fn text_truncate<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-    text: impl Into<Arc<str>>,
-) -> AnyElement {
+#[track_caller]
+pub fn text_truncate(cx: &mut ElementContext<'_>, text: impl Into<Arc<str>>) -> AnyElement {
     cx.text_props(TextProps {
         layout: LayoutStyle::default(),
         text: text.into(),
@@ -183,10 +181,8 @@ pub fn text_truncate<H: UiHost>(
 }
 
 /// Declarative text helper that matches Tailwind's `whitespace-nowrap` semantics.
-pub fn text_nowrap<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-    text: impl Into<Arc<str>>,
-) -> AnyElement {
+#[track_caller]
+pub fn text_nowrap(cx: &mut ElementContext<'_>, text: impl Into<Arc<str>>) -> AnyElement {
     cx.text_props(TextProps {
         layout: LayoutStyle::default(),
         text: text.into(),
@@ -206,7 +202,7 @@ pub fn text_nowrap<H: UiHost>(
 /// - `component.text.sm_px`
 /// - `component.text.sm_line_height`
 #[track_caller]
-pub fn text_sm<H: UiHost>(cx: &mut ElementContext<'_, H>, text: impl Into<Arc<str>>) -> AnyElement {
+pub fn text_sm(cx: &mut ElementContext<'_>, text: impl Into<Arc<str>>) -> AnyElement {
     let refinement = {
         let theme = Theme::global(&*cx.app);
         text_sm_refinement(theme)
@@ -218,10 +214,8 @@ pub fn text_sm<H: UiHost>(cx: &mut ElementContext<'_, H>, text: impl Into<Arc<st
 ///
 /// This keeps the compact `text-sm` baseline but forces single-line truncation so rows stay
 /// visually stable under resize.
-pub fn text_table_cell<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-    text: impl Into<Arc<str>>,
-) -> AnyElement {
+#[track_caller]
+pub fn text_table_cell(cx: &mut ElementContext<'_>, text: impl Into<Arc<str>>) -> AnyElement {
     let style = text_sm_style(Theme::global(&*cx.app));
 
     cx.text_props(TextProps {
@@ -240,8 +234,9 @@ pub fn text_table_cell<H: UiHost>(
 ///
 /// Header labels inherit the compact table typography from a scoped text role so table chrome can
 /// refine the foreground independently while retaining single-line ellipsis behavior.
-pub fn text_table_header_label<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+#[track_caller]
+pub fn text_table_header_label(
+    cx: &mut ElementContext<'_>,
     text: impl Into<Arc<str>>,
 ) -> AnyElement {
     let refinement = {
@@ -268,8 +263,9 @@ pub fn text_table_header_label<H: UiHost>(
 ///
 /// Use this for row-identifying cells that need medium emphasis while retaining table-cell
 /// single-line truncation under resize.
-pub fn text_table_cell_emphasis<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+#[track_caller]
+pub fn text_table_cell_emphasis(
+    cx: &mut ElementContext<'_>,
     text: impl Into<Arc<str>>,
 ) -> AnyElement {
     let style = text_table_cell_emphasis_style(Theme::global(&*cx.app));
@@ -290,10 +286,8 @@ pub fn text_table_cell_emphasis<H: UiHost>(
 ///
 /// Use this for dense selectable/menu/tree rows. These labels fill the row's available inline
 /// space, can shrink to zero in flex layouts, and truncate instead of increasing row height.
-pub fn text_list_row_label<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-    text: impl Into<Arc<str>>,
-) -> AnyElement {
+#[track_caller]
+pub fn text_list_row_label(cx: &mut ElementContext<'_>, text: impl Into<Arc<str>>) -> AnyElement {
     let (refinement, line_height) = {
         let theme = Theme::global(&*cx.app);
         let style = text_sm_style(theme);
@@ -324,8 +318,9 @@ pub fn text_list_row_label<H: UiHost>(
 /// Use this for dense selectable/menu/tree rows that need per-span decoration, such as a completed
 /// todo row with strikethrough. It keeps the same fill-width, shrinkable, single-line truncation
 /// contract as plain list-row labels.
-pub fn text_list_row_label_attributed<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+#[track_caller]
+pub fn text_list_row_label_attributed(
+    cx: &mut ElementContext<'_>,
     rich: AttributedText,
 ) -> AnyElement {
     let (refinement, line_height) = {
@@ -358,10 +353,8 @@ pub fn text_list_row_label_attributed<H: UiHost>(
 /// Use this for status/value text that sits next to dense controls in toolbars or editor panels.
 /// It uses muted `text-xs` styling and single-line truncation so controls keep their row height
 /// stable under resize.
-pub fn text_control_readout<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-    text: impl Into<Arc<str>>,
-) -> AnyElement {
+#[track_caller]
+pub fn text_control_readout(cx: &mut ElementContext<'_>, text: impl Into<Arc<str>>) -> AnyElement {
     let (refinement, foreground) = {
         let theme = Theme::global(&*cx.app);
         (
@@ -391,10 +384,8 @@ pub fn text_control_readout<H: UiHost>(
 /// Use this for non-interactive group headings inside fixed-height menu/listbox rows. These labels
 /// keep the shadcn-like `text-xs` muted treatment while truncating instead of increasing row
 /// height under resize.
-pub fn text_menu_group_label<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-    text: impl Into<Arc<str>>,
-) -> AnyElement {
+#[track_caller]
+pub fn text_menu_group_label(cx: &mut ElementContext<'_>, text: impl Into<Arc<str>>) -> AnyElement {
     let (refinement, foreground) = {
         let theme = Theme::global(&*cx.app);
         let mut refinement = text_xs_refinement(theme);
@@ -422,10 +413,8 @@ pub fn text_menu_group_label<H: UiHost>(
 ///
 /// Use this for compact empty/loading/status messages in list and command surfaces. It keeps a
 /// muted `text-sm` treatment while truncating instead of increasing fixed-row height under resize.
-pub fn text_status_message<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-    text: impl Into<Arc<str>>,
-) -> AnyElement {
+#[track_caller]
+pub fn text_status_message(cx: &mut ElementContext<'_>, text: impl Into<Arc<str>>) -> AnyElement {
     let (refinement, foreground) = {
         let theme = Theme::global(&*cx.app);
         (
@@ -454,8 +443,9 @@ pub fn text_status_message<H: UiHost>(
 ///
 /// Use this for data-table and dashboard counters that must keep stable digit widths while still
 /// staying single-line, shrinkable, muted, and ellipsized under resize.
-pub fn text_control_readout_tabular<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+#[track_caller]
+pub fn text_control_readout_tabular(
+    cx: &mut ElementContext<'_>,
     text: impl Into<Arc<str>>,
 ) -> AnyElement {
     let (refinement, foreground) = {
@@ -486,8 +476,9 @@ pub fn text_control_readout_tabular<H: UiHost>(
 ///
 /// Use this for pagination and compact dashboard summaries where the count is primary within the
 /// control row. It preserves the same single-line resize contract as numeric readouts.
-pub fn text_control_readout_tabular_emphasis<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+#[track_caller]
+pub fn text_control_readout_tabular_emphasis(
+    cx: &mut ElementContext<'_>,
     text: impl Into<Arc<str>>,
 ) -> AnyElement {
     let refinement = {
@@ -515,8 +506,9 @@ pub fn text_control_readout_tabular_emphasis<H: UiHost>(
 /// Use this for fixed badge/counter slots that match shadcn's
 /// `text-xs font-medium tabular-nums` treatment. It stays in the control-readout family while
 /// preserving the shared single-line shrink/ellipsis resize contract.
-pub fn text_control_readout_compact_tabular_emphasis<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+#[track_caller]
+pub fn text_control_readout_compact_tabular_emphasis(
+    cx: &mut ElementContext<'_>,
     text: impl Into<Arc<str>>,
 ) -> AnyElement {
     let refinement = {
@@ -543,10 +535,8 @@ pub fn text_control_readout_compact_tabular_emphasis<H: UiHost>(
 ///
 /// Button labels are intentionally single-line. In constrained toolbars/editor panels they should
 /// truncate instead of increasing the button row height.
-pub fn text_button_label<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-    text: impl Into<Arc<str>>,
-) -> AnyElement {
+#[track_caller]
+pub fn text_button_label(cx: &mut ElementContext<'_>, text: impl Into<Arc<str>>) -> AnyElement {
     let refinement = {
         let theme = Theme::global(&*cx.app);
         text_button_label_refinement(theme)
@@ -571,8 +561,9 @@ pub fn text_button_label<H: UiHost>(
 ///
 /// Use this when a button-like row label owns the remaining inline space between icons/actions.
 /// It stays in the button-label family while adding fill/grow/basis-zero flex behavior.
-pub fn text_button_label_fill<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+#[track_caller]
+pub fn text_button_label_fill(
+    cx: &mut ElementContext<'_>,
     text: impl Into<Arc<str>>,
 ) -> AnyElement {
     let refinement = {
@@ -598,8 +589,9 @@ pub fn text_button_label_fill<H: UiHost>(
 /// Compact fill-width variant of [`text_button_label`].
 ///
 /// Use this for `text-xs font-medium` button-like triggers such as small sidebar menu rows.
-pub fn text_button_label_compact_fill<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+#[track_caller]
+pub fn text_button_label_compact_fill(
+    cx: &mut ElementContext<'_>,
     text: impl Into<Arc<str>>,
 ) -> AnyElement {
     let refinement = {
@@ -626,10 +618,8 @@ pub fn text_button_label_compact_fill<H: UiHost>(
 ///
 /// Use this inside pill-like chrome whose container owns the inline size. The label can shrink to
 /// zero and ellipsize, but it does not fill or grow like row/control labels.
-pub fn text_chip_label<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-    text: impl Into<Arc<str>>,
-) -> AnyElement {
+#[track_caller]
+pub fn text_chip_label(cx: &mut ElementContext<'_>, text: impl Into<Arc<str>>) -> AnyElement {
     let refinement = {
         let theme = Theme::global(&*cx.app);
         text_chip_label_refinement(theme)
@@ -655,10 +645,8 @@ pub fn text_chip_label<H: UiHost>(
 /// Use this for keyboard shortcut caps and adjacent key-hint labels. The owning component may
 /// refine typography and foreground, while the role owns the single-line shrink/ellipsis contract
 /// that keeps fixed-height keycap chrome from growing under resize.
-pub fn text_keycap_label<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-    text: impl Into<Arc<str>>,
-) -> AnyElement {
+#[track_caller]
+pub fn text_keycap_label(cx: &mut ElementContext<'_>, text: impl Into<Arc<str>>) -> AnyElement {
     let refinement = {
         let theme = Theme::global(&*cx.app);
         text_keycap_label_refinement(theme)
@@ -684,10 +672,8 @@ pub fn text_keycap_label<H: UiHost>(
 /// Use this for checkbox, radio, switch, combo, and slider captions that occupy remaining control
 /// row space. These labels fill available width, shrink to zero in flex rows, and truncate instead
 /// of increasing fixed control chrome height.
-pub fn text_control_label<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-    text: impl Into<Arc<str>>,
-) -> AnyElement {
+#[track_caller]
+pub fn text_control_label(cx: &mut ElementContext<'_>, text: impl Into<Arc<str>>) -> AnyElement {
     let (refinement, line_height) = {
         let theme = Theme::global(&*cx.app);
         let style = text_sm_style(theme);
@@ -717,8 +703,9 @@ pub fn text_control_label<H: UiHost>(
 ///
 /// Use this for separator labels, panel-section headings, and similar fixed chrome. These labels
 /// should stay on one line and truncate under resize instead of increasing row height.
-pub fn text_section_chrome_label<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+#[track_caller]
+pub fn text_section_chrome_label(
+    cx: &mut ElementContext<'_>,
     text: impl Into<Arc<str>>,
 ) -> AnyElement {
     let refinement = {
@@ -745,10 +732,8 @@ pub fn text_section_chrome_label<H: UiHost>(
 ///
 /// Use this for disclosure arrows and similar glyph-only chrome inside fixed-size slots. Glyphs
 /// stay single-line and clip instead of growing fixed chrome rows under resize.
-pub fn text_chrome_glyph<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-    text: impl Into<Arc<str>>,
-) -> AnyElement {
+#[track_caller]
+pub fn text_chrome_glyph(cx: &mut ElementContext<'_>, text: impl Into<Arc<str>>) -> AnyElement {
     let refinement = {
         let theme = Theme::global(&*cx.app);
         text_sm_refinement(theme)
@@ -774,10 +759,8 @@ pub fn text_chrome_glyph<H: UiHost>(
 /// Use this for window/panel title bars that fill the available inline space while staying
 /// shrinkable for ellipsis. It avoids main-axis growth so the same title helper remains safe in
 /// vertical chrome lanes.
-pub fn text_chrome_title<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-    text: impl Into<Arc<str>>,
-) -> AnyElement {
+#[track_caller]
+pub fn text_chrome_title(cx: &mut ElementContext<'_>, text: impl Into<Arc<str>>) -> AnyElement {
     let refinement = {
         let theme = Theme::global(&*cx.app);
         text_chrome_title_refinement(theme)
@@ -804,7 +787,7 @@ pub fn text_chrome_title<H: UiHost>(
 /// - `component.text.xs_px`
 /// - `component.text.xs_line_height`
 #[track_caller]
-pub fn text_xs<H: UiHost>(cx: &mut ElementContext<'_, H>, text: impl Into<Arc<str>>) -> AnyElement {
+pub fn text_xs(cx: &mut ElementContext<'_>, text: impl Into<Arc<str>>) -> AnyElement {
     let refinement = {
         let theme = Theme::global(&*cx.app);
         text_xs_refinement(theme)
@@ -817,10 +800,8 @@ pub fn text_xs<H: UiHost>(cx: &mut ElementContext<'_, H>, text: impl Into<Arc<st
 /// Themes can override this via:
 /// - `component.text.base_px`
 /// - `component.text.base_line_height`
-pub fn text_base<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-    text: impl Into<Arc<str>>,
-) -> AnyElement {
+#[track_caller]
+pub fn text_base(cx: &mut ElementContext<'_>, text: impl Into<Arc<str>>) -> AnyElement {
     let refinement = {
         let theme = Theme::global(&*cx.app);
         text_base_refinement(theme)
@@ -841,10 +822,8 @@ pub fn text_base<H: UiHost>(
 /// - `WordBreak`/`Grapheme` behave best when the parent provides a definite width (`w_full`,
 ///   `Length::Fill`, `max_w`, etc.); in shrink-wrapped layouts they can legitimately measure
 ///   narrower under min-content constraints.
-pub fn text_prose<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-    text: impl Into<Arc<str>>,
-) -> AnyElement {
+#[track_caller]
+pub fn text_prose(cx: &mut ElementContext<'_>, text: impl Into<Arc<str>>) -> AnyElement {
     let refinement = {
         let theme = Theme::global(&*cx.app);
         text_prose_refinement(theme)
@@ -856,17 +835,16 @@ pub fn text_prose<H: UiHost>(
 ///
 /// `text_prose(...)` remains available for shadcn/Tailwind-style naming; new app/framework
 /// surfaces should prefer this role name when they mean ordinary paragraph text.
-pub fn text_paragraph<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-    text: impl Into<Arc<str>>,
-) -> AnyElement {
+#[track_caller]
+pub fn text_paragraph(cx: &mut ElementContext<'_>, text: impl Into<Arc<str>>) -> AnyElement {
     text_prose(cx, text)
 }
 
 /// `text_prose` variant that matches Tailwind's `break-words` intent:
 /// prefer wrapping at word boundaries, but allow breaking long tokens when needed.
-pub fn text_prose_break_words<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+#[track_caller]
+pub fn text_prose_break_words(
+    cx: &mut ElementContext<'_>,
     text: impl Into<Arc<str>>,
 ) -> AnyElement {
     let refinement = {
@@ -883,8 +861,9 @@ pub fn text_prose_break_words<H: UiHost>(
 }
 
 /// Paragraph variant that prefers word boundaries but can break long tokens when needed.
-pub fn text_paragraph_break_words<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+#[track_caller]
+pub fn text_paragraph_break_words(
+    cx: &mut ElementContext<'_>,
     text: impl Into<Arc<str>>,
 ) -> AnyElement {
     text_prose_break_words(cx, text)
@@ -894,8 +873,9 @@ pub fn text_paragraph_break_words<H: UiHost>(
 ///
 /// This role is for explanatory copy that should wrap and may grow row height, but still needs
 /// fill-width, `min-width: 0` flex behavior inside dense panels.
-pub fn text_compact_paragraph<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+#[track_caller]
+pub fn text_compact_paragraph(
+    cx: &mut ElementContext<'_>,
     text: impl Into<Arc<str>>,
 ) -> AnyElement {
     let refinement = {
@@ -922,8 +902,9 @@ pub fn text_compact_paragraph<H: UiHost>(
 ///
 /// Use this when the surrounding component already installs a description/body text refinement but
 /// the leaf still needs the shared wrapping and fill-width resize contract.
-pub fn text_compact_paragraph_inherited<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+#[track_caller]
+pub fn text_compact_paragraph_inherited(
+    cx: &mut ElementContext<'_>,
     text: impl Into<Arc<str>>,
 ) -> AnyElement {
     cx.text_props(TextProps {
@@ -943,8 +924,9 @@ pub fn text_compact_paragraph_inherited<H: UiHost>(
 /// This role is for list/card descriptions where prose should wrap, but the surrounding item has a
 /// fixed visual rhythm. Use plain [`text_compact_paragraph`] when the parent should grow to fit all
 /// lines.
-pub fn text_compact_paragraph_line_clamp<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+#[track_caller]
+pub fn text_compact_paragraph_line_clamp(
+    cx: &mut ElementContext<'_>,
     text: impl Into<Arc<str>>,
     max_lines: u16,
 ) -> AnyElement {
@@ -979,10 +961,8 @@ pub fn text_compact_paragraph_line_clamp<H: UiHost>(
 }
 
 /// Bold variant of [`text_prose`], intended for typography table headers (`<th className="... font-bold">`).
-pub fn text_prose_bold<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-    text: impl Into<Arc<str>>,
-) -> AnyElement {
+#[track_caller]
+pub fn text_prose_bold(cx: &mut ElementContext<'_>, text: impl Into<Arc<str>>) -> AnyElement {
     let mut refinement = {
         let theme = Theme::global(&*cx.app);
         text_prose_refinement(theme)
@@ -1034,10 +1014,8 @@ fn text_code_label_emphasis_refinement(theme: &Theme) -> TextStyleRefinement {
 /// Defaults:
 /// - monospace font (`metric.font.mono_size` / `metric.font.mono_line_height`)
 /// - `TextWrap::Grapheme` so long tokens (paths/URLs/identifiers) can still wrap when needed
-pub fn text_code_wrap<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-    text: impl Into<Arc<str>>,
-) -> AnyElement {
+#[track_caller]
+pub fn text_code_wrap(cx: &mut ElementContext<'_>, text: impl Into<Arc<str>>) -> AnyElement {
     let refinement = {
         let theme = Theme::global(&*cx.app);
         text_code_refinement(theme)
@@ -1050,10 +1028,8 @@ pub fn text_code_wrap<H: UiHost>(
 ///
 /// Use this for package names, env keys, dependency rows, and compact identifier labels that should
 /// stay single-line under resize. Use [`text_code_wrap`] when inline code is allowed to wrap.
-pub fn text_code_label<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-    text: impl Into<Arc<str>>,
-) -> AnyElement {
+#[track_caller]
+pub fn text_code_label(cx: &mut ElementContext<'_>, text: impl Into<Arc<str>>) -> AnyElement {
     let refinement = {
         let theme = Theme::global(&*cx.app);
         text_code_refinement(theme)
@@ -1078,8 +1054,9 @@ pub fn text_code_label<H: UiHost>(
 ///
 /// Use this for primary identifier slots, such as package names or target versions, that need
 /// medium emphasis while keeping code-label single-line truncation under resize.
-pub fn text_code_label_emphasis<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+#[track_caller]
+pub fn text_code_label_emphasis(
+    cx: &mut ElementContext<'_>,
     text: impl Into<Arc<str>>,
 ) -> AnyElement {
     let refinement = {
@@ -1106,10 +1083,8 @@ pub fn text_code_label_emphasis<H: UiHost>(
 ///
 /// This keeps code single-line per source line. The caller should provide horizontal scrolling or a
 /// constrained container when long lines are possible.
-pub fn text_code_block<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-    text: impl Into<Arc<str>>,
-) -> AnyElement {
+#[track_caller]
+pub fn text_code_block(cx: &mut ElementContext<'_>, text: impl Into<Arc<str>>) -> AnyElement {
     let refinement = {
         let theme = Theme::global(&*cx.app);
         text_code_refinement(theme)
@@ -1134,10 +1109,8 @@ pub fn text_code_block<H: UiHost>(
 }
 
 /// `text_prose` variant that forces single-line layout (`whitespace-nowrap`-like behavior).
-pub fn text_prose_nowrap<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-    text: impl Into<Arc<str>>,
-) -> AnyElement {
+#[track_caller]
+pub fn text_prose_nowrap(cx: &mut ElementContext<'_>, text: impl Into<Arc<str>>) -> AnyElement {
     let refinement = {
         let theme = Theme::global(&*cx.app);
         text_prose_refinement(theme)
@@ -1146,8 +1119,9 @@ pub fn text_prose_nowrap<H: UiHost>(
 }
 
 /// Bold variant of [`text_prose_nowrap`].
-pub fn text_prose_bold_nowrap<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+#[track_caller]
+pub fn text_prose_bold_nowrap(
+    cx: &mut ElementContext<'_>,
     text: impl Into<Arc<str>>,
 ) -> AnyElement {
     let mut refinement = {
@@ -1163,12 +1137,12 @@ pub fn text_prose_bold_nowrap<H: UiHost>(
 mod tests {
     use super::*;
 
-    use fret_app::App;
     use fret_core::{
         AppWindowId, MaterialDescriptor, MaterialId, MaterialRegistrationError, PathCommand,
         PathConstraints, PathId, PathMetrics, PathService, Point, Rect, Size, SvgId, SvgService,
         TextBlobId, TextConstraints, TextInput, TextMetrics, TextService,
     };
+    use fret_runtime::Application;
     use fret_ui::element::ElementKind;
     use fret_ui::elements;
     use fret_ui::elements::GlobalElementId;
@@ -1252,8 +1226,8 @@ mod tests {
         }
     }
 
-    fn test_app() -> App {
-        let mut app = App::new();
+    fn test_app() -> Application {
+        let mut app = Application::new();
         Theme::with_global_mut(&mut app, |theme| {
             theme.apply_config(&ThemeConfig {
                 name: "Text Helpers Test".to_string(),
@@ -1314,11 +1288,11 @@ mod tests {
 
     fn layout_text_role(
         role_name: &'static str,
-        build: impl FnOnce(&mut ElementContext<'_, App>) -> AnyElement + 'static,
+        build: impl FnOnce(&mut ElementContext<'_>) -> AnyElement + 'static,
     ) -> Rect {
         let window = AppWindowId::default();
         let mut app = test_app();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let bounds = narrow_bounds();
         let mut services = WrappingTextServices;
@@ -1348,7 +1322,7 @@ mod tests {
     fn assert_single_line_text_role(
         role_name: &'static str,
         line_height: Px,
-        build: impl FnOnce(&mut ElementContext<'_, App>) -> AnyElement + 'static,
+        build: impl FnOnce(&mut ElementContext<'_>) -> AnyElement + 'static,
     ) {
         let bounds = layout_text_role(role_name, build);
         assert!(

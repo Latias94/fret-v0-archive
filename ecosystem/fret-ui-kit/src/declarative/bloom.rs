@@ -4,7 +4,7 @@ use fret_ui::element::{
     AnyElement, CompositeGroupProps, ContainerProps, EffectLayerProps, FocusTraversalGateProps,
     HitTestGateProps, InsetStyle, LayoutStyle, Length, Overflow, PositionStyle, SizeStyle,
 };
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 
 use crate::recipes::bloom::{BloomEffect, bloom_effect_chain};
 use crate::recipes::surface::{SurfaceTokenKeys, resolve_surface_chrome};
@@ -43,14 +43,14 @@ impl Default for BloomPanelProps {
     }
 }
 
-pub fn bloom_panel<H: UiHost, I, T>(
-    cx: &mut ElementContext<'_, H>,
+pub fn bloom_panel<I, T>(
+    cx: &mut ElementContext<'_>,
     props: BloomPanelProps,
-    mut children: impl FnMut(&mut ElementContext<'_, H>) -> I,
+    mut children: impl FnMut(&mut ElementContext<'_>) -> I,
 ) -> AnyElement
 where
     I: IntoIterator<Item = T>,
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     let theme = Theme::global(&*cx.app);
     let chrome = resolve_surface_chrome(theme, &props.chrome, props.chrome_keys);

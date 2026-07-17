@@ -6,18 +6,18 @@ use crate::layout_engine::layout_children_from_engine_if_solved;
 use crate::widget::MeasureCx;
 
 impl ElementHostWidget {
-    pub(super) fn layout_grid_impl<H: UiHost>(
+    pub(super) fn layout_grid_impl(
         &mut self,
-        cx: &mut LayoutCx<'_, H>,
+        cx: &mut LayoutCx<'_>,
         window: AppWindowId,
         props: crate::element::GridProps,
     ) -> Size {
         self.layout_grid_impl_engine(cx, window, props)
     }
 
-    fn layout_grid_impl_engine<H: UiHost>(
+    fn layout_grid_impl_engine(
         &mut self,
-        cx: &mut LayoutCx<'_, H>,
+        cx: &mut LayoutCx<'_>,
         _window: AppWindowId,
         props: crate::element::GridProps,
     ) -> Size {

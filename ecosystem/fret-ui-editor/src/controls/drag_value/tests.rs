@@ -7,8 +7,8 @@ use super::scrub_element::{DragValueScrubElementArgs, drag_value_scrub_element};
 use crate::primitives::NumericPresentation;
 use crate::primitives::numeric_text_entry::NumericTextEntryFocusHandoffState;
 use crate::primitives::style::EditorStyle;
-use fret_app::App;
 use fret_core::{AppWindowId, Px, Rect};
+use fret_runtime::Application as App;
 use fret_ui::Theme;
 use fret_ui::element::{AnyElement, ElementKind, Length};
 

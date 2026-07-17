@@ -1,4 +1,3 @@
-use fret_app::{App, Effect, WindowRequest};
 use fret_core::geometry::{Corners, Edges, Point, Px, Rect, Size};
 use fret_core::scene::{
     Color, DrawOrder, EffectChain, EffectMode, EffectQuality, EffectStep, Scene, SceneOp,
@@ -8,6 +7,7 @@ use fret_core::text::{
 };
 use fret_launch::{FnDriver, WinitEventContext, WinitRenderContext, WinitRunnerConfig};
 use fret_render::{Renderer, WgpuContext};
+use fret_runtime::{Application, Effect, WindowRequest};
 use std::time::{Duration, Instant};
 
 fn try_println(args: std::fmt::Arguments<'_>) {
@@ -172,7 +172,7 @@ impl EffectsDemoState {
 
 fn gpu_ready(
     _driver: &mut EffectsDemoDriver,
-    _app: &mut App,
+    _app: &mut Application,
     _context: &WgpuContext,
     renderer: &mut Renderer,
 ) {
@@ -186,7 +186,7 @@ fn gpu_ready(
 
 fn gpu_frame_prepare(
     _driver: &mut EffectsDemoDriver,
-    app: &mut App,
+    app: &mut Application,
     window: fret_core::AppWindowId,
     state: &mut EffectsDemoState,
     _context: &WgpuContext,
@@ -268,7 +268,7 @@ fn gpu_frame_prepare(
 
 fn create_window_state(
     _driver: &mut EffectsDemoDriver,
-    _app: &mut App,
+    _app: &mut Application,
     _window: fret_core::AppWindowId,
 ) -> EffectsDemoState {
     EffectsDemoState::default()
@@ -774,8 +774,8 @@ fn configure_fn_driver_hooks(
     hooks.gpu_frame_prepare = Some(gpu_frame_prepare);
 }
 
-pub fn build_app() -> App {
-    App::new()
+pub fn build_app() -> Application {
+    Application::new()
 }
 
 pub fn build_runner_config() -> WinitRunnerConfig {

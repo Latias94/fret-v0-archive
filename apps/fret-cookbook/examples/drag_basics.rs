@@ -1,8 +1,9 @@
 use fret::app::prelude::*;
-use fret::app::{LocalState, RenderContextAccess as _};
+use fret::app::{LocalState, LocalStateTxn, RenderContextAccess as _};
 use fret::pointer::{self, CursorIcon, MouseButton, Point, PointerId, PointerRegion};
 use fret::semantics::{SemanticsDecoration, SemanticsRole};
 use fret::style::{ColorRef, Radius, Space};
+use fret_runtime::Application;
 
 const TEST_ID_ROOT: &str = "cookbook.drag_basics.root";
 const TEST_ID_DRAGGABLE: &str = "cookbook.drag_basics.draggable";
@@ -23,7 +24,7 @@ struct DragBasicsView {
 }
 
 impl View for DragBasicsView {
-    fn init(app: &mut App, _window: WindowId) -> Self {
+    fn init(app: &mut Application, _window: WindowId) -> Self {
         Self {
             origin: app.local_state(Point::new(Px(0.0), Px(0.0))),
             drag: app.local_state(None::<DragState>),
@@ -41,67 +42,10 @@ impl View for DragBasicsView {
 
         let drag_model = self.drag.clone();
         let origin_model = self.origin.clone();
-
-        let on_pointer_down = move |cx: &mut pointer::PointerActionCx<'_>,
-                                    down: pointer::PointerDown| {
-            if down.button != MouseButton::Left {
-                return false;
-            }
-
-            cx.prevent_focus_on_pointer_down();
-            cx.capture_pointer();
-            cx.set_cursor_icon(CursorIcon::Pointer);
-
-            let st = DragState {
-                pointer: down.pointer_id,
-                start_local: down.position_local,
-                origin_at_start: cx.local_value_or(&origin_model, Point::new(Px(0.0), Px(0.0))),
-            };
-
-            cx.set_local(&drag_model, Some(st));
-            cx.invalidate_paint();
-            true
-        };
-
         let drag_model_move = self.drag.clone();
         let origin_model_move = self.origin.clone();
-        let on_pointer_move = move |cx: &mut pointer::PointerActionCx<'_>,
-                                    mv: pointer::PointerMove| {
-            let drag = cx.local_value_or(&drag_model_move, None);
-            let Some(drag) = drag else {
-                return false;
-            };
-            if drag.pointer != mv.pointer_id {
-                return false;
-            }
-
-            let dx = mv.position_local.x.0 - drag.start_local.x.0;
-            let dy = mv.position_local.y.0 - drag.start_local.y.0;
-            cx.update_local(&origin_model_move, |p| {
-                let x = (drag.origin_at_start.x.0 + dx).clamp(0.0, 480.0);
-                let y = (drag.origin_at_start.y.0 + dy).clamp(0.0, 120.0);
-                *p = Point::new(Px(x), Px(y));
-            });
-
-            cx.invalidate_layout();
-            true
-        };
-
         let drag_model_up = self.drag.clone();
         let drag_count_model_up = self.drag_count.clone();
-        let on_pointer_up = move |cx: &mut pointer::PointerActionCx<'_>, up: pointer::PointerUp| {
-            if up.button != MouseButton::Left {
-                return false;
-            }
-
-            cx.release_pointer_capture();
-            cx.set_cursor_icon(CursorIcon::Default);
-
-            cx.set_local(&drag_model_up, None);
-            cx.update_local(&drag_count_model_up, |n| *n = n.saturating_add(1));
-            cx.invalidate_paint();
-            true
-        };
 
         let header = shadcn::card_header(|cx| {
             ui::children![cx;
@@ -129,9 +73,65 @@ impl View for DragBasicsView {
         let region = PointerRegion::new().fill_width().height_px(Px(240.0));
 
         let draggable = cx.pointer_region(region, |cx| {
-            cx.on_pointer_down(on_pointer_down);
-            cx.on_pointer_move(on_pointer_move);
-            cx.on_pointer_up(on_pointer_up);
+            cx.on_pointer_down(move |cx, down: pointer::PointerDown| {
+                if down.button != MouseButton::Left {
+                    return false;
+                }
+
+                cx.prevent_focus_on_pointer_down();
+                cx.capture_pointer();
+                cx.set_cursor_icon(CursorIcon::Pointer);
+
+                let st = LocalStateTxn::with_action(cx.as_action(), |tx| DragState {
+                    pointer: down.pointer_id,
+                    start_local: down.position_local,
+                    origin_at_start: tx.value_or(&origin_model, Point::new(Px(0.0), Px(0.0))),
+                });
+
+                let _ =
+                    LocalStateTxn::with_action(cx.as_action(), |tx| tx.set(&drag_model, Some(st)));
+                cx.invalidate_paint();
+                true
+            });
+            cx.on_pointer_move(move |cx, mv: pointer::PointerMove| {
+                let drag = LocalStateTxn::with_action(cx.as_action(), |tx| {
+                    tx.value_or(&drag_model_move, None)
+                });
+                let Some(drag) = drag else {
+                    return false;
+                };
+                if drag.pointer != mv.pointer_id {
+                    return false;
+                }
+
+                let dx = mv.position_local.x.0 - drag.start_local.x.0;
+                let dy = mv.position_local.y.0 - drag.start_local.y.0;
+                let _ = LocalStateTxn::with_action(cx.as_action(), |tx| {
+                    tx.update(&origin_model_move, |p| {
+                        let x = (drag.origin_at_start.x.0 + dx).clamp(0.0, 480.0);
+                        let y = (drag.origin_at_start.y.0 + dy).clamp(0.0, 120.0);
+                        *p = Point::new(Px(x), Px(y));
+                    })
+                });
+
+                cx.invalidate_layout();
+                true
+            });
+            cx.on_pointer_up(move |cx, up: pointer::PointerUp| {
+                if up.button != MouseButton::Left {
+                    return false;
+                }
+
+                cx.release_pointer_capture();
+                cx.set_cursor_icon(CursorIcon::Default);
+
+                LocalStateTxn::with_action(cx.as_action(), |tx| {
+                    let _ = tx.set(&drag_model_up, None);
+                    let _ = tx.update(&drag_count_model_up, |n| *n = n.saturating_add(1));
+                });
+                cx.invalidate_paint();
+                true
+            });
 
             let box_size = Px(72.0);
             let box_el = ui::v_flex(|cx| [cx.text("Drag")])

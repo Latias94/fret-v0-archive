@@ -1,6 +1,5 @@
 use std::sync::Arc;
 
-use fret::advanced::KernelApp;
 use fret_runtime::Model;
 use fret_ui::ElementContext;
 use fret_ui::element::{AnyElement, LayoutStyle, Length, SizeStyle};
@@ -27,9 +26,7 @@ pub(super) struct EditorInspectorModels {
     search_assist_active_item: Model<Option<Arc<str>>>,
 }
 
-pub(super) fn editor_inspector_models(
-    cx: &mut ElementContext<'_, KernelApp>,
-) -> EditorInspectorModels {
+pub(super) fn editor_inspector_models(cx: &mut ElementContext<'_>) -> EditorInspectorModels {
     EditorInspectorModels {
         search: editor_demo_search_model(cx),
         search_assist_dismissed_query: editor_demo_search_assist_dismissed_query_model(cx),
@@ -38,7 +35,7 @@ pub(super) fn editor_inspector_models(
 }
 
 pub(super) fn render_editor_inspector_surface(
-    cx: &mut ElementContext<'_, KernelApp>,
+    cx: &mut ElementContext<'_>,
     models: EditorInspectorModels,
     editor_review_layout: bool,
 ) -> AnyElement {
@@ -82,7 +79,7 @@ pub(super) fn render_editor_inspector_surface(
 }
 
 fn render_editor_inspector_content(
-    cx: &mut ElementContext<'_, KernelApp>,
+    cx: &mut ElementContext<'_>,
     panel_cx: &InspectorPanelCx,
 ) -> Vec<AnyElement> {
     let mut out = Vec::new();

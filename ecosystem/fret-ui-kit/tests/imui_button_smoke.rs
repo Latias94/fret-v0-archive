@@ -4,13 +4,12 @@ use std::sync::Arc;
 
 use fret_core::Size;
 use fret_runtime::{ActionId, CommandId};
-use fret_ui::UiHost;
 use fret_ui_kit::imui::{
     ButtonArrowDirection, ButtonOptions, ButtonVariant, RadioOptions, UiWriterImUiFacadeExt,
 };
 
 #[allow(dead_code)]
-fn button_family_api_compiles<H: UiHost>(ui: &mut impl UiWriterImUiFacadeExt<H>) {
+fn button_family_api_compiles<H>(ui: &mut impl UiWriterImUiFacadeExt<H>) {
     let _ = ui.button("button.default");
     let _ = ui.small_button("button.small");
     let _ = ui.small_button_with_options(

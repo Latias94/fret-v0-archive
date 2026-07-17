@@ -9,6 +9,7 @@ use fret::commands::{
 use fret::semantics::SemanticsDecoration;
 use fret::semantics::SemanticsRole;
 use fret::style::{ColorRef, FontWeight, Space};
+use fret_runtime::Application;
 use fret_undo::{CMD_EDIT_REDO, CMD_EDIT_UNDO, UndoHistory, UndoRecord, ValueTx};
 
 mod act {
@@ -40,7 +41,7 @@ struct UndoBasicsView {
     coalesce: LocalState<bool>,
 }
 
-fn install_commands(app: &mut App) {
+fn install_commands(app: &mut Application) {
     let undo_cmd = CommandId::from(CMD_EDIT_UNDO);
     let redo_cmd = CommandId::from(CMD_EDIT_REDO);
 
@@ -126,7 +127,8 @@ fn install_commands(app: &mut App) {
             ]),
     );
 
-    install_command_default_keybindings_into_keymap(app);
+    install_command_default_keybindings_into_keymap(app)
+        .expect("undo commands require the application keymap Resource");
 }
 
 fn record_value_tx(
@@ -202,7 +204,7 @@ fn redo_value_tx(
 }
 
 impl View for UndoBasicsView {
-    fn init(app: &mut App, _window: WindowId) -> Self {
+    fn init(app: &mut Application, _window: WindowId) -> Self {
         Self {
             value: app.local_state(0),
             history: app.local_state(UndoHistory::with_limit(64)),

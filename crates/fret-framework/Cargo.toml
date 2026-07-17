@@ -9,6 +9,7 @@ repository.workspace = true
 homepage.workspace = true
 documentation = "https://docs.rs/fret-framework"
 description = "Fret framework facade crate: opt-in re-exports for advanced/manual assembly."
+publish = false
 
 [dependencies]
 fret-core = { version = "0.1.0", path = "../fret-core", optional = true }

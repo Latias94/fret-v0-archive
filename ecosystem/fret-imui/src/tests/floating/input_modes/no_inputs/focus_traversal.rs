@@ -11,7 +11,7 @@ fn floating_window_no_inputs_is_skipped_by_focus_traversal() {
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
 

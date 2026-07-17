@@ -5,10 +5,10 @@
 use std::sync::Arc;
 
 use fret_core::Px;
-use fret_runtime::{Effect, Model};
+use fret_runtime::Model;
 use fret_ui::action::OnActivate;
 use fret_ui::element::AnyElement;
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 use fret_ui_kit::declarative::icon as decl_icon;
 use fret_ui_kit::ui;
 use fret_ui_kit::{ColorRef, Items, LayoutRefinement, Space};
@@ -90,12 +90,12 @@ impl std::fmt::Debug for OpenInController {
     }
 }
 
-pub fn use_open_in_controller<H: UiHost>(cx: &ElementContext<'_, H>) -> Option<OpenInController> {
+pub fn use_open_in_controller(cx: &ElementContext<'_>) -> Option<OpenInController> {
     cx.provided::<OpenInController>().cloned()
 }
 
 #[track_caller]
-fn open_in_open_model<H: UiHost>(cx: &mut ElementContext<'_, H>) -> Model<bool> {
+fn open_in_open_model(cx: &mut ElementContext<'_>) -> Model<bool> {
     cx.local_model(|| false)
 }
 
@@ -167,10 +167,10 @@ impl OpenIn {
         self
     }
 
-    pub fn into_element_with_entries<H: UiHost>(
+    pub fn into_element_with_entries(
         self,
-        cx: &mut ElementContext<'_, H>,
-        entries: impl FnOnce(&mut ElementContext<'_, H>) -> Vec<DropdownMenuEntry> + 'static,
+        cx: &mut ElementContext<'_>,
+        entries: impl FnOnce(&mut ElementContext<'_>) -> Vec<DropdownMenuEntry> + 'static,
     ) -> AnyElement {
         let open = open_in_open_model(cx);
 
@@ -205,7 +205,7 @@ impl OpenIn {
             })
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         self.into_element_with_entries(cx, move |cx| {
             vec![
                 OpenInChatGpt::new().into_entry(cx),
@@ -256,15 +256,15 @@ impl OpenInTrigger {
         self
     }
 
-    pub fn into_element_with_open<H: UiHost>(
+    pub fn into_element_with_open(
         self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         open: Model<bool>,
     ) -> AnyElement {
         let label = self.label.clone();
-        let on_toggle: OnActivate = Arc::new(move |host, action_cx, _reason| {
-            let _ = host.models_mut().update(&open, |v| *v = !*v);
-            host.notify(action_cx);
+        let on_toggle: OnActivate = Arc::new(move |host, _reason| {
+            let _ = host.update_model(&open, |v| *v = !*v);
+            host.notify();
         });
 
         let theme = Theme::global(&*cx.app).clone();
@@ -292,8 +292,8 @@ impl OpenInTrigger {
     }
 }
 
-fn open_in_item_entry<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn open_in_item_entry(
+    cx: &mut ElementContext<'_>,
     provider: OpenInProvider,
     test_id: Option<Arc<str>>,
 ) -> DropdownMenuEntry {
@@ -321,13 +321,9 @@ fn open_in_item_entry<H: UiHost>(
         )),
     );
 
-    let on_activate: OnActivate = Arc::new(move |host, action_cx, _reason| {
-        host.push_effect(Effect::OpenUrl {
-            url: url.clone(),
-            target: None,
-            rel: None,
-        });
-        host.notify(action_cx);
+    let on_activate: OnActivate = Arc::new(move |host, _reason| {
+        host.open_url(url.as_str(), None, None);
+        host.notify();
     });
 
     let mut item = DropdownMenuItem::new(label);
@@ -355,7 +351,7 @@ impl OpenInChatGpt {
         self
     }
 
-    pub fn into_entry<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> DropdownMenuEntry {
+    pub fn into_entry(self, cx: &mut ElementContext<'_>) -> DropdownMenuEntry {
         open_in_item_entry(cx, OpenInProvider::ChatGpt, self.test_id)
     }
 }
@@ -375,7 +371,7 @@ impl OpenInClaude {
         self
     }
 
-    pub fn into_entry<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> DropdownMenuEntry {
+    pub fn into_entry(self, cx: &mut ElementContext<'_>) -> DropdownMenuEntry {
         open_in_item_entry(cx, OpenInProvider::Claude, self.test_id)
     }
 }
@@ -395,7 +391,7 @@ impl OpenInT3 {
         self
     }
 
-    pub fn into_entry<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> DropdownMenuEntry {
+    pub fn into_entry(self, cx: &mut ElementContext<'_>) -> DropdownMenuEntry {
         open_in_item_entry(cx, OpenInProvider::T3, self.test_id)
     }
 }
@@ -415,7 +411,7 @@ impl OpenInScira {
         self
     }
 
-    pub fn into_entry<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> DropdownMenuEntry {
+    pub fn into_entry(self, cx: &mut ElementContext<'_>) -> DropdownMenuEntry {
         open_in_item_entry(cx, OpenInProvider::Scira, self.test_id)
     }
 }
@@ -435,7 +431,7 @@ impl OpenInv0 {
         self
     }
 
-    pub fn into_entry<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> DropdownMenuEntry {
+    pub fn into_entry(self, cx: &mut ElementContext<'_>) -> DropdownMenuEntry {
         open_in_item_entry(cx, OpenInProvider::V0, self.test_id)
     }
 }
@@ -455,7 +451,7 @@ impl OpenInCursor {
         self
     }
 
-    pub fn into_entry<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> DropdownMenuEntry {
+    pub fn into_entry(self, cx: &mut ElementContext<'_>) -> DropdownMenuEntry {
         open_in_item_entry(cx, OpenInProvider::Cursor, self.test_id)
     }
 }

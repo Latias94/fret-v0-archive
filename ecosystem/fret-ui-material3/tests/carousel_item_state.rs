@@ -15,7 +15,7 @@ use fret_ui_material3::{CarouselItem, CarouselItemVariant};
 mod support;
 
 use support::events::pointer_move;
-use support::host::{FakeUiServices, TestHost};
+use support::host::{Application, FakeUiServices};
 use support::layout::{semantics_node_id_by_test_id, with_padding};
 use support::theme::apply_material_theme;
 
@@ -26,9 +26,7 @@ fn bounds() -> Rect {
     )
 }
 
-fn item_content<H: fret_ui::UiHost>(
-    cx: &mut fret_ui::elements::ElementContext<'_, H>,
-) -> AnyElement {
+fn item_content(cx: &mut fret_ui::elements::ElementContext<'_>) -> AnyElement {
     let mut props = ContainerProps::default();
     props.layout.size.width = Length::Fill;
     props.layout.size.height = Length::Fill;
@@ -36,8 +34,8 @@ fn item_content<H: fret_ui::UiHost>(
 }
 
 fn render_item(
-    ui: &mut UiTree<TestHost>,
-    app: &mut TestHost,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn UiServices,
     window: AppWindowId,
     interactive: bool,
@@ -54,7 +52,7 @@ fn render_item(
             .a11y_label("Material carousel item")
             .test_id(test_id);
         if interactive {
-            item = item.on_activate(Arc::new(|_host, _cx, _reason| {}));
+            item = item.on_activate(Arc::new(|_action_cx, _reason| {}));
         }
 
         let item = item.into_element(cx, |cx| vec![item_content(cx)]);
@@ -65,7 +63,7 @@ fn render_item(
     ui.layout_all(app, services, bounds, 1.0);
 }
 
-fn paint(ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices) -> Scene {
+fn paint(ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices) -> Scene {
     let mut scene = Scene::default();
     ui.paint_all(app, services, bounds(), &mut scene, 1.0);
     scene
@@ -79,7 +77,7 @@ fn shadow_count(scene: &Scene) -> usize {
         .count()
 }
 
-fn center_of(ui: &UiTree<TestHost>, node: NodeId) -> Point {
+fn center_of(ui: &UiTree, node: NodeId) -> Point {
     let rect = ui
         .debug_node_visual_bounds(node)
         .expect("expected carousel item visual bounds");
@@ -91,13 +89,13 @@ fn center_of(ui: &UiTree<TestHost>, node: NodeId) -> Point {
 
 #[test]
 fn non_interactive_carousel_item_is_group_not_disabled_button() {
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     render_item(
@@ -133,13 +131,13 @@ fn non_interactive_carousel_item_is_group_not_disabled_button() {
 
 #[test]
 fn explicit_carousel_item_size_constrains_root_and_chrome() {
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     render_item(
@@ -170,13 +168,13 @@ fn explicit_carousel_item_size_constrains_root_and_chrome() {
 
 #[test]
 fn interactive_carousel_item_animates_hover_elevation() {
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     render_item(

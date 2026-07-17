@@ -9,18 +9,18 @@
 use std::hash::Hash;
 use std::sync::Arc;
 
-use fret_app::App;
 use fret_core::{AppWindowId, KeyCode, Modifiers, SemanticsRole};
 use fret_router::{
     HistoryAdapter, NavigationAction, PathParam, RouteCodec, RouteLocation, RouteMatchSnapshot,
     RoutePrefetchIntent, RouteSearchValidationFailure, Router, RouterBuildLocationError,
     RouterEvent, RouterTransition, RouterUpdate, RouterUpdateWithPrefetchIntents, SearchMap,
 };
+use fret_runtime::Application;
 use fret_runtime::{
-    CommandId, CommandMeta, CommandRegistry, CommandScope, DefaultKeybinding, Effect, KeyChord,
-    Model, PlatformFilter, WeakModel, WhenExpr, WindowCommandAvailabilityService,
+    CommandId, CommandMeta, CommandRegistry, CommandScope, DefaultKeybinding, KeyChord, Model,
+    PlatformFilter, WeakModel, WhenExpr, WindowCommandAvailabilityService,
 };
-use fret_ui::action::{ActionCx, OnActivate, OnHoverChange, UiActionHost, UiFocusActionHost};
+use fret_ui::action::{ActionCx, FocusActionCx, OnActivate, OnHoverChange};
 use fret_ui::element::AnyElement;
 use fret_ui::element::{PressableKeyActivation, PressableProps, SemanticsDecoration};
 use fret_ui::{ElementContext, Invalidation};
@@ -184,7 +184,7 @@ where
     R: Clone + Eq + Hash + 'static,
     H: HistoryAdapter + 'static,
 {
-    pub fn new(app: &mut App, window: AppWindowId, router: Router<R, H>) -> Self {
+    pub fn new(app: &mut Application, window: AppWindowId, router: Router<R, H>) -> Self {
         let snapshot = RouterUiSnapshot::from_state(router.state());
         let router = app.models_mut().insert(router);
         let snapshot = app.models_mut().insert(snapshot);
@@ -213,7 +213,7 @@ where
 
     pub fn build_location(
         &self,
-        app: &App,
+        app: &Application,
         route: &R,
         params: &[PathParam],
         search: SearchMap,
@@ -228,7 +228,7 @@ where
 
     pub fn href_to(
         &self,
-        app: &App,
+        app: &Application,
         route: &R,
         params: &[PathParam],
         search: SearchMap,
@@ -243,7 +243,7 @@ where
 
     pub fn link_to(
         &self,
-        app: &App,
+        app: &Application,
         action: NavigationAction,
         route: &R,
         params: &[PathParam],
@@ -272,19 +272,19 @@ where
         self.link_to_location(action, codec.encode_canonical(route))
     }
 
-    pub fn take_events(&self, app: &mut App) -> Vec<RouterEvent<R>> {
+    pub fn take_events(&self, app: &mut Application) -> Vec<RouterEvent<R>> {
         app.models_mut()
             .update(&self.router, |router| router.take_events())
             .expect("router model should be updatable")
     }
 
-    pub fn can_navigate(&self, app: &App, action: NavigationAction) -> bool {
+    pub fn can_navigate(&self, app: &Application, action: NavigationAction) -> bool {
         app.models()
             .read(&self.router, |router| router.history().can_navigate(action))
             .expect("router model should be readable")
     }
 
-    fn current_history_availability(&self, app: &App) -> (bool, bool) {
+    fn current_history_availability(&self, app: &Application) -> (bool, bool) {
         app.models()
             .read(&self.router, |router| {
                 let history = router.history();
@@ -300,7 +300,7 @@ where
     ///
     /// This is useful when a store is created from pre-populated history or when an app wants to
     /// re-publish availability after external window/service lifecycle changes.
-    pub fn sync_command_availability(&self, app: &mut App) {
+    pub fn sync_command_availability(&self, app: &mut Application) {
         let (can_back, can_forward) = self.current_history_availability(app);
         app.with_global_mut(WindowCommandAvailabilityService::default, |svc, _app| {
             svc.set_router_availability(self.window, can_back, can_forward);
@@ -309,7 +309,7 @@ where
 
     pub fn handle_router_command(
         &self,
-        app: &mut App,
+        app: &mut Application,
         command: &CommandId,
     ) -> Result<bool, RouteSearchValidationFailure> {
         match command.as_str() {
@@ -332,8 +332,8 @@ where
         }
     }
 
-    fn navigate_with_prefetch_intents_via_host(
-        host: &mut dyn UiActionHost,
+    fn navigate_with_prefetch_intents_via_action(
+        action_cx: &mut ActionCx<'_>,
         window: AppWindowId,
         router: &WeakModel<Router<R, H>>,
         snapshot: &WeakModel<RouterUiSnapshot<R>>,
@@ -341,6 +341,10 @@ where
         action: NavigationAction,
         target: Option<RouteLocation>,
     ) -> bool {
+        if action_cx.window() != window {
+            return false;
+        }
+
         let Some(router) = router.upgrade() else {
             return false;
         };
@@ -351,34 +355,28 @@ where
             return false;
         };
 
-        let result = host.models_mut().update(&router, |router| {
+        let Some(result) = action_cx.update_model(&router, |router| {
             let update = router.navigate_with_prefetch_intents(action, target)?;
             let next_snapshot = RouterUiSnapshot::from_state(router.state());
             let history = router.history();
             let can_back = history.can_navigate(NavigationAction::Back);
             let can_forward = history.can_navigate(NavigationAction::Forward);
             Ok::<_, RouteSearchValidationFailure>((update, next_snapshot, can_back, can_forward))
-        });
-
-        let Ok(result) = result else {
+        }) else {
             return false;
         };
         let Ok((update, next_snapshot, can_back, can_forward)) = result else {
             return false;
         };
 
-        host.set_router_command_availability(window, can_back, can_forward);
+        action_cx.set_router_command_availability(can_back, can_forward);
 
         if !update.update.changed() {
             return false;
         }
 
-        let _ = host
-            .models_mut()
-            .update(&snapshot_model, |value| *value = next_snapshot);
-        let _ = host
-            .models_mut()
-            .update(&intents_model, |value| *value = update.intents);
+        let _ = action_cx.update_model(&snapshot_model, |value| *value = next_snapshot);
+        let _ = action_cx.update_model(&intents_model, |value| *value = update.intents);
         true
     }
 
@@ -398,15 +396,21 @@ where
     pub fn navigate_history_on_action(
         &self,
         action: NavigationAction,
-    ) -> impl Fn(&mut dyn UiFocusActionHost, ActionCx) -> bool + 'static {
+    ) -> impl for<'action> Fn(&mut FocusActionCx<'action>) -> bool + 'static {
         let window = self.window;
         let router: WeakModel<Router<R, H>> = self.router.downgrade();
         let snapshot: WeakModel<RouterUiSnapshot<R>> = self.snapshot.downgrade();
         let intents: WeakModel<Vec<RoutePrefetchIntent<R>>> = self.intents.downgrade();
-        move |host, _action_cx| match action {
+        move |action_cx| match action {
             NavigationAction::Back | NavigationAction::Forward => {
-                Self::navigate_with_prefetch_intents_via_host(
-                    host, window, &router, &snapshot, &intents, action, None,
+                Self::navigate_with_prefetch_intents_via_action(
+                    action_cx.as_action(),
+                    window,
+                    &router,
+                    &snapshot,
+                    &intents,
+                    action,
+                    None,
                 )
             }
             NavigationAction::Push | NavigationAction::Replace => false,
@@ -416,20 +420,20 @@ where
     /// Convenience wrapper for `navigate_history_on_action(NavigationAction::Back)`.
     pub fn back_on_action(
         &self,
-    ) -> impl Fn(&mut dyn UiFocusActionHost, ActionCx) -> bool + 'static {
+    ) -> impl for<'action> Fn(&mut FocusActionCx<'action>) -> bool + 'static {
         self.navigate_history_on_action(NavigationAction::Back)
     }
 
     /// Convenience wrapper for `navigate_history_on_action(NavigationAction::Forward)`.
     pub fn forward_on_action(
         &self,
-    ) -> impl Fn(&mut dyn UiFocusActionHost, ActionCx) -> bool + 'static {
+    ) -> impl for<'action> Fn(&mut FocusActionCx<'action>) -> bool + 'static {
         self.navigate_history_on_action(NavigationAction::Forward)
     }
 
     fn apply_update(
         &self,
-        app: &mut App,
+        app: &mut Application,
         update: &RouterUpdate,
         intents: &[RoutePrefetchIntent<R>],
     ) {
@@ -453,7 +457,7 @@ where
 
     pub fn navigate(
         &self,
-        app: &mut App,
+        app: &mut Application,
         action: NavigationAction,
         target: Option<RouteLocation>,
     ) -> Result<RouterUpdate, RouteSearchValidationFailure> {
@@ -467,7 +471,7 @@ where
 
     pub fn navigate_with_prefetch_intents(
         &self,
-        app: &mut App,
+        app: &mut Application,
         action: NavigationAction,
         target: Option<RouteLocation>,
     ) -> Result<RouterUpdateWithPrefetchIntents<R>, RouteSearchValidationFailure> {
@@ -483,7 +487,7 @@ where
 
     pub fn navigate_typed_route<C>(
         &self,
-        app: &mut App,
+        app: &mut Application,
         action: NavigationAction,
         codec: &C,
         route: &C::Route,
@@ -496,7 +500,7 @@ where
 
     pub fn navigate_typed_route_with_prefetch_intents<C>(
         &self,
-        app: &mut App,
+        app: &mut Application,
         action: NavigationAction,
         codec: &C,
         route: &C::Route,
@@ -509,7 +513,7 @@ where
 
     pub fn sync_with_prefetch_intents(
         &self,
-        app: &mut App,
+        app: &mut Application,
     ) -> Result<RouterUpdateWithPrefetchIntents<R>, RouteSearchValidationFailure> {
         let update = app
             .models_mut()
@@ -521,7 +525,7 @@ where
 
     pub fn init_with_prefetch_intents(
         &self,
-        app: &mut App,
+        app: &mut Application,
     ) -> Result<RouterUpdateWithPrefetchIntents<R>, RouteSearchValidationFailure> {
         let update = app
             .models_mut()
@@ -536,11 +540,11 @@ where
         let router: WeakModel<Router<R, H>> = self.router.downgrade();
         let snapshot: WeakModel<RouterUiSnapshot<R>> = self.snapshot.downgrade();
         let intents: WeakModel<Vec<RoutePrefetchIntent<R>>> = self.intents.downgrade();
-        Arc::new(move |host, _cx, _reason| {
+        Arc::new(move |action_cx, _reason| {
             let action = link.action;
             let to = link.to.clone();
-            if Self::navigate_with_prefetch_intents_via_host(
-                host,
+            if Self::navigate_with_prefetch_intents_via_action(
+                action_cx,
                 window,
                 &router,
                 &snapshot,
@@ -548,7 +552,7 @@ where
                 action,
                 Some(to),
             ) {
-                host.request_redraw(window);
+                action_cx.request_redraw();
             }
         })
     }
@@ -557,8 +561,11 @@ where
         let window = self.window;
         let router: WeakModel<Router<R, H>> = self.router.downgrade();
         let intents: WeakModel<Vec<RoutePrefetchIntent<R>>> = self.intents.downgrade();
-        Arc::new(move |host, _cx, hovered| {
+        Arc::new(move |action_cx, hovered| {
             if !hovered {
+                return;
+            }
+            if action_cx.window() != window {
                 return;
             }
 
@@ -570,20 +577,18 @@ where
             };
 
             let to = link.to.clone();
-            let result = host
-                .models_mut()
-                .update(&router, |router| router.prefetch_intents_for_location(&to));
-
-            let Ok(result) = result else {
+            let Some(result) =
+                action_cx.update_model(&router, |router| router.prefetch_intents_for_location(&to))
+            else {
                 return;
             };
             let Ok(intents) = result else {
-                host.request_redraw(window);
+                action_cx.request_redraw();
                 return;
             };
 
-            let _ = host.models_mut().update(&intents_model, |v| *v = intents);
-            host.request_redraw(window);
+            let _ = action_cx.update_model(&intents_model, |v| *v = intents);
+            action_cx.request_redraw();
         })
     }
 }
@@ -598,23 +603,15 @@ pub struct RouterLink {
 impl RouterLink {
     pub fn copy_href_on_activate(href: impl Into<Arc<str>>) -> OnActivate {
         let href: Arc<str> = href.into();
-        Arc::new(move |host, cx, _reason| {
-            let token = host.next_clipboard_token();
-            host.push_effect(Effect::ClipboardWriteText {
-                window: cx.window,
-                token,
-                text: href.to_string(),
-            });
+        Arc::new(move |action_cx, _reason| {
+            action_cx.write_clipboard_text(href.to_string());
         })
     }
 
-    pub fn dispatch_command_on_activate(
-        window: Option<AppWindowId>,
-        command: impl Into<CommandId>,
-    ) -> OnActivate {
+    pub fn dispatch_command_on_activate(command: impl Into<CommandId>) -> OnActivate {
         let command = command.into();
-        Arc::new(move |host, _cx, _reason| {
-            host.dispatch_command(window, command.clone());
+        Arc::new(move |action_cx, reason| {
+            action_cx.dispatch_command(command.clone(), reason);
         })
     }
 }
@@ -624,13 +621,13 @@ impl RouterLink {
 /// This keeps typed child inputs on the public surface and only lands on `AnyElement` at the
 /// snapshot-read boundary.
 pub fn router_outlet<R, T>(
-    cx: &mut ElementContext<'_, App>,
+    cx: &mut ElementContext<'_>,
     snapshot: &Model<RouterUiSnapshot<R>>,
-    render: impl FnOnce(&mut ElementContext<'_, App>, &RouterUiSnapshot<R>) -> T,
+    render: impl FnOnce(&mut ElementContext<'_>, &RouterUiSnapshot<R>) -> T,
 ) -> AnyElement
 where
     R: Clone + 'static,
-    T: IntoUiElement<App>,
+    T: IntoUiElement,
 {
     let snap = cx
         .get_model_cloned(snapshot, Invalidation::Layout)
@@ -640,14 +637,14 @@ where
 
 /// Typed router-outlet helper with explicit diagnostics stamping at the final landing seam.
 pub fn router_outlet_with_test_id<R, T>(
-    cx: &mut ElementContext<'_, App>,
+    cx: &mut ElementContext<'_>,
     snapshot: &Model<RouterUiSnapshot<R>>,
     test_id: impl Into<Arc<str>>,
-    render: impl FnOnce(&mut ElementContext<'_, App>, &RouterUiSnapshot<R>) -> T,
+    render: impl FnOnce(&mut ElementContext<'_>, &RouterUiSnapshot<R>) -> T,
 ) -> AnyElement
 where
     R: Clone + 'static,
-    T: IntoUiElement<App>,
+    T: IntoUiElement,
 {
     router_outlet(cx, snapshot, render).test_id(test_id)
 }
@@ -689,11 +686,11 @@ where
     /// outlet owns test-id decoration and snapshot selection.
     pub fn into_element<T>(
         self,
-        cx: &mut ElementContext<'_, App>,
-        render: impl FnOnce(&mut ElementContext<'_, App>, &RouterUiSnapshot<R>) -> T,
+        cx: &mut ElementContext<'_>,
+        render: impl FnOnce(&mut ElementContext<'_>, &RouterUiSnapshot<R>) -> T,
     ) -> AnyElement
     where
-        T: IntoUiElement<App>,
+        T: IntoUiElement,
     {
         let elem = router_outlet(cx, &self.snapshot, render);
         match self.test_id {
@@ -705,13 +702,13 @@ where
     #[track_caller]
     pub fn into_element_by_leaf<T, N>(
         self,
-        cx: &mut ElementContext<'_, App>,
-        render: impl FnOnce(&mut ElementContext<'_, App>, &R, &RouterUiSnapshot<R>) -> T,
-        not_found: impl FnOnce(&mut ElementContext<'_, App>, &RouterUiSnapshot<R>) -> N,
+        cx: &mut ElementContext<'_>,
+        render: impl FnOnce(&mut ElementContext<'_>, &R, &RouterUiSnapshot<R>) -> T,
+        not_found: impl FnOnce(&mut ElementContext<'_>, &RouterUiSnapshot<R>) -> N,
     ) -> AnyElement
     where
-        T: IntoUiElement<App>,
-        N: IntoUiElement<App>,
+        T: IntoUiElement,
+        N: IntoUiElement,
     {
         let Self { snapshot, test_id } = self;
         let mut render = Some(render);
@@ -737,18 +734,18 @@ where
     #[track_caller]
     pub fn into_element_by_leaf_with_status<Ready, Pending, Error, NotFound>(
         self,
-        cx: &mut ElementContext<'_, App>,
-        status: impl FnOnce(&App, &RouterUiSnapshot<R>, &R) -> RouterLeafStatus,
-        ready: impl FnOnce(&mut ElementContext<'_, App>, &R, &RouterUiSnapshot<R>) -> Ready,
-        pending: impl FnOnce(&mut ElementContext<'_, App>, &R, &RouterUiSnapshot<R>) -> Pending,
-        error: impl FnOnce(&mut ElementContext<'_, App>, &R, &RouterUiSnapshot<R>, Arc<str>) -> Error,
-        not_found: impl FnOnce(&mut ElementContext<'_, App>, &RouterUiSnapshot<R>) -> NotFound,
+        cx: &mut ElementContext<'_>,
+        status: impl FnOnce(&Application, &RouterUiSnapshot<R>, &R) -> RouterLeafStatus,
+        ready: impl FnOnce(&mut ElementContext<'_>, &R, &RouterUiSnapshot<R>) -> Ready,
+        pending: impl FnOnce(&mut ElementContext<'_>, &R, &RouterUiSnapshot<R>) -> Pending,
+        error: impl FnOnce(&mut ElementContext<'_>, &R, &RouterUiSnapshot<R>, Arc<str>) -> Error,
+        not_found: impl FnOnce(&mut ElementContext<'_>, &RouterUiSnapshot<R>) -> NotFound,
     ) -> AnyElement
     where
-        Ready: IntoUiElement<App>,
-        Pending: IntoUiElement<App>,
-        Error: IntoUiElement<App>,
-        NotFound: IntoUiElement<App>,
+        Ready: IntoUiElement,
+        Pending: IntoUiElement,
+        Error: IntoUiElement,
+        NotFound: IntoUiElement,
     {
         let Self { snapshot, test_id } = self;
         let mut status = Some(status);
@@ -790,7 +787,7 @@ where
 }
 
 pub fn router_link<R, H, I, T>(
-    cx: &mut ElementContext<'_, App>,
+    cx: &mut ElementContext<'_>,
     store: &RouterUiStore<R, H>,
     link: RouterLink,
     children: I,
@@ -799,14 +796,14 @@ where
     R: Clone + Eq + Hash + 'static,
     H: HistoryAdapter + 'static,
     I: IntoIterator<Item = T>,
-    T: IntoUiElement<App>,
+    T: IntoUiElement,
 {
     router_link_with_props(cx, store, link, PressableProps::default(), children)
 }
 
 #[allow(clippy::too_many_arguments)]
 pub fn router_link_to<R, H, I, T>(
-    cx: &mut ElementContext<'_, App>,
+    cx: &mut ElementContext<'_>,
     store: &RouterUiStore<R, H>,
     action: NavigationAction,
     route: &R,
@@ -819,15 +816,15 @@ where
     R: Clone + Eq + Hash + 'static,
     H: HistoryAdapter + 'static,
     I: IntoIterator<Item = T>,
-    T: IntoUiElement<App>,
+    T: IntoUiElement,
 {
-    let app: &App = &*cx.app;
+    let app: &Application = &*cx.app;
     let link = store.link_to(app, action, route, params, search, fragment)?;
     Ok(router_link(cx, store, link, children))
 }
 
 pub fn router_link_to_typed_route<R, H, C, I, T>(
-    cx: &mut ElementContext<'_, App>,
+    cx: &mut ElementContext<'_>,
     store: &RouterUiStore<R, H>,
     action: NavigationAction,
     codec: &C,
@@ -839,14 +836,14 @@ where
     H: HistoryAdapter + 'static,
     C: RouteCodec,
     I: IntoIterator<Item = T>,
-    T: IntoUiElement<App>,
+    T: IntoUiElement,
 {
     let link = store.link_to_typed_route(action, codec, route);
     router_link(cx, store, link, children)
 }
 
 pub fn router_link_to_typed_route_with_test_id<R, H, C, I, T>(
-    cx: &mut ElementContext<'_, App>,
+    cx: &mut ElementContext<'_>,
     store: &RouterUiStore<R, H>,
     action: NavigationAction,
     codec: &C,
@@ -859,7 +856,7 @@ where
     H: HistoryAdapter + 'static,
     C: RouteCodec,
     I: IntoIterator<Item = T>,
-    T: IntoUiElement<App>,
+    T: IntoUiElement,
 {
     let link = store.link_to_typed_route(action, codec, route);
     router_link_with_test_id(cx, store, link, test_id, children)
@@ -867,7 +864,7 @@ where
 
 #[allow(clippy::too_many_arguments)]
 pub fn router_link_to_with_test_id<R, H, I, T>(
-    cx: &mut ElementContext<'_, App>,
+    cx: &mut ElementContext<'_>,
     store: &RouterUiStore<R, H>,
     action: NavigationAction,
     route: &R,
@@ -881,9 +878,9 @@ where
     R: Clone + Eq + Hash + 'static,
     H: HistoryAdapter + 'static,
     I: IntoIterator<Item = T>,
-    T: IntoUiElement<App>,
+    T: IntoUiElement,
 {
-    let app: &App = &*cx.app;
+    let app: &Application = &*cx.app;
     let link = store.link_to(app, action, route, params, search, fragment)?;
     Ok(router_link_with_test_id(cx, store, link, test_id, children))
 }
@@ -897,7 +894,7 @@ where
 /// Child inputs stay typed; the explicit `AnyElement` return is the pressable/semantics landing
 /// seam.
 pub fn router_link_with_props<R, H, I, T>(
-    cx: &mut ElementContext<'_, App>,
+    cx: &mut ElementContext<'_>,
     store: &RouterUiStore<R, H>,
     link: RouterLink,
     props: PressableProps,
@@ -907,7 +904,7 @@ where
     R: Clone + Eq + Hash + 'static,
     H: HistoryAdapter + 'static,
     I: IntoIterator<Item = T>,
-    T: IntoUiElement<App>,
+    T: IntoUiElement,
 {
     let mut props = props;
     props.a11y.role.get_or_insert(SemanticsRole::Link);
@@ -933,7 +930,7 @@ where
 ///
 /// Prefer this in demos and automated `fretboard-dev diag` scripts.
 pub fn router_link_with_test_id<R, H, I, T>(
-    cx: &mut ElementContext<'_, App>,
+    cx: &mut ElementContext<'_>,
     store: &RouterUiStore<R, H>,
     link: RouterLink,
     test_id: impl Into<Arc<str>>,
@@ -943,7 +940,7 @@ where
     R: Clone + Eq + Hash + 'static,
     H: HistoryAdapter + 'static,
     I: IntoIterator<Item = T>,
-    T: IntoUiElement<App>,
+    T: IntoUiElement,
 {
     let mut props = PressableProps::default();
     props.a11y.test_id = Some(test_id.into());
@@ -980,77 +977,23 @@ impl RouterLink {
 #[cfg(test)]
 mod tests {
     use super::{RouterLink, RouterOutlet, RouterUiSnapshot, RouterUiStore, router_link};
-    use fret_app::App;
     use fret_router::{
         MemoryHistory, RouteCodec, RouteHooks, RouteLocation, RouteNode, RoutePrefetchIntent,
         RouteSearchTable, RouteTree, Router,
     };
-    use fret_runtime::{Effect, Model, ModelStore, TimerToken, WindowCommandAvailabilityService};
-    use fret_ui::action::{ActionCx, UiActionHost, UiFocusActionHost};
+    use fret_runtime::Application;
+    use fret_runtime::{Model, WindowCommandAvailabilityService};
     use fret_ui::element::AnyElement;
-    use fret_ui::{ElementContext, GlobalElementId};
+    use fret_ui::{ElementContext, GlobalElementId, UiTree};
     use fret_ui_kit::ui;
     use std::sync::Arc;
 
     const APP_RS: &str = include_str!("app.rs");
     const LIB_RS: &str = include_str!("lib.rs");
 
-    fn action_cx(window: fret_core::AppWindowId) -> ActionCx {
-        ActionCx {
-            window,
-            target: GlobalElementId(0x1),
-        }
-    }
-
-    struct TestFocusHost<'a> {
-        app: &'a mut App,
-    }
-
-    impl UiActionHost for TestFocusHost<'_> {
-        fn models_mut(&mut self) -> &mut ModelStore {
-            self.app.models_mut()
-        }
-
-        fn push_effect(&mut self, effect: Effect) {
-            self.app.push_effect(effect);
-        }
-
-        fn request_redraw(&mut self, window: fret_core::AppWindowId) {
-            self.app.request_redraw(window);
-        }
-
-        fn next_timer_token(&mut self) -> TimerToken {
-            self.app.next_timer_token()
-        }
-
-        fn next_clipboard_token(&mut self) -> fret_runtime::ClipboardToken {
-            self.app.next_clipboard_token()
-        }
-
-        fn next_share_sheet_token(&mut self) -> fret_runtime::ShareSheetToken {
-            self.app.next_share_sheet_token()
-        }
-
-        fn set_router_command_availability(
-            &mut self,
-            window: fret_core::AppWindowId,
-            can_back: bool,
-            can_forward: bool,
-        ) {
-            self.app
-                .with_global_mut(WindowCommandAvailabilityService::default, |svc, _app| {
-                    svc.set_router_availability(window, can_back, can_forward);
-                });
-        }
-    }
-
-    impl UiFocusActionHost for TestFocusHost<'_> {
-        fn request_focus(&mut self, _target: GlobalElementId) {}
-    }
-
     #[allow(dead_code)]
     fn router_outlet_by_leaf_accepts_builder_children(
-        cx: &mut ElementContext<'_, App>,
+        cx: &mut ElementContext<'_>,
         snapshot: Model<RouterUiSnapshot<CompileRoute>>,
     ) -> AnyElement {
         RouterOutlet::new(snapshot).into_element_by_leaf(
@@ -1066,7 +1009,7 @@ mod tests {
 
     #[allow(dead_code)]
     fn router_link_accepts_builder_children(
-        cx: &mut ElementContext<'_, App>,
+        cx: &mut ElementContext<'_>,
         store: &RouterUiStore<CompileRoute, MemoryHistory>,
         link: RouterLink,
     ) -> AnyElement {
@@ -1113,7 +1056,7 @@ mod tests {
         );
 
         assert!(!public_surface.contains("pub fn install_app("));
-        assert!(!public_surface.contains("pub fn install(app: &mut App)"));
+        assert!(!public_surface.contains("pub fn install(app: &mut Application)"));
         assert!(!public_surface.contains("pub struct RouterApp"));
         assert!(!public_surface.contains("pub trait RouterApp"));
         assert!(!public_surface.contains("FretApp::"));
@@ -1129,7 +1072,7 @@ mod tests {
         assert!(!normalized.contains("IntoIterator<Item=AnyElement>"));
         assert!(normalized.contains("pubfnrouter_link<R,H,I,T>("));
         assert!(normalized.contains("pubfnrouter_link_with_props<R,H,I,T>("));
-        assert!(APP_RS.contains("pub fn install(app: &mut App)"));
+        assert!(APP_RS.contains("pub fn install(app: &mut Application)"));
     }
 
     #[test]
@@ -1149,16 +1092,16 @@ mod tests {
         assert!(normalized.contains("pubfnrouter_outlet<R,T>("));
         assert!(
             normalized
-                .contains("render:implFnOnce(&mutElementContext<'_,App>,&RouterUiSnapshot<R>)->T,")
+                .contains("render:implFnOnce(&mutElementContext<'_>,&RouterUiSnapshot<R>)->T,")
         );
-        assert!(normalized.contains("T:IntoUiElement<App>,"));
+        assert!(normalized.contains("T:IntoUiElement,"));
         assert!(!normalized.contains(
-            "render:implFnOnce(&mutElementContext<'_,App>,&RouterUiSnapshot<R>)->AnyElement,"
+            "render:implFnOnce(&mutElementContext<'_>,&RouterUiSnapshot<R>)->AnyElement,"
         ));
 
         assert!(normalized.contains("pubfnrouter_link_with_props<R,H,I,T>("));
         assert!(normalized.contains("I:IntoIterator<Item=T>,"));
-        assert!(normalized.contains("T:IntoUiElement<App>,"));
+        assert!(normalized.contains("T:IntoUiElement,"));
         assert!(!normalized.contains("I:IntoIterator<Item=AnyElement>"));
     }
 
@@ -1185,7 +1128,7 @@ mod tests {
         )
         .expect("router should build");
 
-        let mut app = App::new();
+        let mut app = Application::new();
         let window = fret_core::AppWindowId::default();
         let store = RouterUiStore::new(&mut app, window, router);
 
@@ -1244,7 +1187,7 @@ mod tests {
             },
         );
 
-        let mut app = App::new();
+        let mut app = Application::new();
         let window = fret_core::AppWindowId::default();
         let store = RouterUiStore::new(&mut app, window, router);
 
@@ -1317,7 +1260,7 @@ mod tests {
         )
         .expect("router should build");
 
-        let mut app = App::new();
+        let mut app = Application::new();
         let window = fret_core::AppWindowId::default();
         let store = RouterUiStore::new(&mut app, window, router);
 
@@ -1354,7 +1297,7 @@ mod tests {
         )
         .expect("router should build");
 
-        let mut app = App::new();
+        let mut app = Application::new();
         let window = fret_core::AppWindowId::default();
         let _store = RouterUiStore::new(&mut app, window, router);
 
@@ -1390,15 +1333,13 @@ mod tests {
         )
         .expect("router should build");
 
-        let mut app = App::new();
+        let mut app = Application::new();
         let window = fret_core::AppWindowId::default();
         let store = RouterUiStore::new(&mut app, window, router);
         let back = store.back_on_action();
-
-        {
-            let mut host = TestFocusHost { app: &mut app };
-            assert!(back(&mut host, action_cx(window)));
-        }
+        let mut ui = UiTree::new();
+        ui.set_window(window);
+        assert!(ui.invoke_focus_action(&mut app, window, GlobalElementId(0x1), back));
 
         let snapshot = app
             .models()

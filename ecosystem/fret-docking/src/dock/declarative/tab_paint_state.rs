@@ -1,13 +1,12 @@
 use fret_core::AppWindowId;
-use fret_ui::UiHost;
 
 use super::super::paint::{TabChromePaintInput, TabDetailPaintInput};
 use super::super::tab_overflow::TabOverflowMenuState;
 use super::frame::DockSpaceElementFrame;
 use super::interaction::{DeclarativeDockInteractionService, DeclarativeTabHover};
 
-pub(super) fn declarative_tab_hover_for_window<H: UiHost>(
-    app: &H,
+pub(super) fn declarative_tab_hover_for_window(
+    app: &fret_runtime::Application,
     window: AppWindowId,
 ) -> DeclarativeTabHover {
     app.global::<DeclarativeDockInteractionService>()

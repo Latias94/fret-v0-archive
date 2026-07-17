@@ -7,7 +7,7 @@ fn removed_subtree_reachability_prefers_frame_context() {
     use fret_runtime::FrameId;
 
     let _app = crate::test_host::TestHost::new();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);

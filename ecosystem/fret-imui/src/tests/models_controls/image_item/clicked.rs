@@ -11,7 +11,7 @@ fn image_button_clicked_is_delivered_once() {
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
 
@@ -40,7 +40,7 @@ fn image_button_clicked_is_delivered_once() {
     let at = first_child_point(&ui, root);
     click_at(&mut ui, &mut app, &mut services, at);
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let clicked_out = clicked.clone();
     let _root = run_frame(
         &mut ui,
@@ -60,7 +60,7 @@ fn image_button_clicked_is_delivered_once() {
     );
     assert!(clicked.get());
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let clicked_out = clicked.clone();
     let _root = run_frame(
         &mut ui,

@@ -11,7 +11,7 @@ fn input_text_completion_picker_filters_popup_and_commits_clicked_candidate() {
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
 
@@ -25,7 +25,7 @@ fn input_text_completion_picker_filters_popup_and_commits_clicked_candidate() {
     let picked_index = Rc::new(Cell::new(None::<usize>));
     let picked = Rc::new(RefCell::new(None::<Arc<str>>));
 
-    let render = |cx: &mut ElementContext<'_, TestHost>,
+    let render = |cx: &mut ElementContext<'_>,
                   changed_out: &Rc<Cell<bool>>,
                   picked_index_out: &Rc<Cell<Option<usize>>>,
                   picked_out: &Rc<RefCell<Option<Arc<str>>>>| {
@@ -80,7 +80,7 @@ fn input_text_completion_picker_filters_popup_and_commits_clicked_candidate() {
     click_at(&mut ui, &mut app, &mut services, input);
     text_input_event(&mut ui, &mut app, &mut services, "be");
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let changed_out = changed.clone();
     let picked_index_out = picked_index.clone();
     let picked_out = picked.clone();
@@ -117,7 +117,7 @@ fn input_text_completion_picker_filters_popup_and_commits_clicked_candidate() {
     );
     click_at(&mut ui, &mut app, &mut services, option);
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let changed_out = changed.clone();
     let picked_index_out = picked_index.clone();
     let picked_out = picked.clone();
@@ -136,7 +136,7 @@ fn input_text_completion_picker_filters_popup_and_commits_clicked_candidate() {
     assert_eq!(picked.borrow().as_deref(), Some("Beta"));
     assert_eq!(app.models().get_cloned(&model).as_deref(), Some("Beta"));
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let changed_out = changed.clone();
     let picked_index_out = picked_index.clone();
     let picked_out = picked.clone();

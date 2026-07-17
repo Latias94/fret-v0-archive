@@ -13,8 +13,8 @@ struct LayoutSidecarRootRecord {
     hit_testable: bool,
 }
 
-fn layout_debug_node_info<H: UiHost>(
-    app: &mut H,
+fn layout_debug_node_info(
+    app: &mut fret_runtime::Application,
     window: AppWindowId,
     node: NodeId,
 ) -> DebugDumpNodeInfo {
@@ -96,16 +96,20 @@ fn layout_debug_node_info<H: UiHost>(
     }
 }
 
-fn layout_debug_search_label<H: UiHost>(app: &mut H, window: AppWindowId, node: NodeId) -> String {
+fn layout_debug_search_label(
+    app: &mut fret_runtime::Application,
+    window: AppWindowId,
+    node: NodeId,
+) -> String {
     layout_debug_node_info(app, window, node)
         .label
         .unwrap_or_default()
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn find_layout_debug_match_in_subtree<H: UiHost>(
-    tree: &UiTree<H>,
-    app: &mut H,
+fn find_layout_debug_match_in_subtree(
+    tree: &UiTree,
+    app: &mut fret_runtime::Application,
     window: AppWindowId,
     root: NodeId,
     filter: &str,
@@ -135,7 +139,7 @@ fn find_layout_debug_match_in_subtree<H: UiHost>(
     None
 }
 
-impl<H: UiHost> UiTree<H> {
+impl UiTree {
     #[cfg(not(target_arch = "wasm32"))]
     fn layout_sidecar_roots(
         &self,
@@ -223,7 +227,7 @@ impl<H: UiHost> UiTree<H> {
 
     pub(super) fn maybe_dump_taffy_subtree(
         &self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         window: AppWindowId,
         engine: &TaffyLayoutEngine,
         root: NodeId,
@@ -358,7 +362,7 @@ impl<H: UiHost> UiTree<H> {
     #[allow(clippy::too_many_arguments)]
     pub fn debug_write_taffy_subtree_json(
         &self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         window: AppWindowId,
         root: NodeId,
         root_bounds: Rect,
@@ -459,7 +463,7 @@ impl<H: UiHost> UiTree<H> {
     #[allow(clippy::too_many_arguments)]
     pub fn debug_write_layout_sidecar_taffy_v1_json(
         &self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         window: AppWindowId,
         root: NodeId,
         root_bounds: Rect,

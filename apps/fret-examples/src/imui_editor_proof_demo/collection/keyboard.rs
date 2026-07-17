@@ -3,10 +3,8 @@ use std::sync::Arc;
 use fret::imui::kit::ImUiMultiSelectState;
 use fret_core::Modifiers;
 use fret_runtime::Model;
-use fret_ui::action::UiActionHostExt as _;
 use fret_ui::{ElementContext, GlobalElementId};
 
-use super::super::KernelApp;
 use super::ProofCollectionAsset;
 use super::rename::{
     ProofCollectionRenameSession, proof_collection_begin_rename_session,
@@ -41,41 +39,36 @@ pub(super) struct ProofCollectionKeyboardHandlerModels {
 }
 
 pub(super) fn install_collection_keyboard_handler(
-    cx: &mut ElementContext<'_, KernelApp>,
+    cx: &mut ElementContext<'_>,
     scope_id: GlobalElementId,
     columns: usize,
     models: ProofCollectionKeyboardHandlerModels,
 ) {
     cx.key_on_key_down_for(
         scope_id,
-        Arc::new(move |host, acx, down| {
+        Arc::new(move |action_cx, down| {
             if down.ime_composing {
                 return false;
             }
 
-            let selection = host
-                .models_mut()
-                .read(&models.selection, |state| state.clone())
+            let selection = action_cx
+                .read_model(&models.selection, Clone::clone)
                 .unwrap_or_default();
-            let keyboard = host
-                .models_mut()
-                .read(&models.keyboard, |state| state.clone())
+            let keyboard = action_cx
+                .read_model(&models.keyboard, Clone::clone)
                 .unwrap_or_default();
-            let stored_assets = host
-                .models_mut()
-                .read(&models.assets, |state| state.clone())
+            let stored_assets = action_cx
+                .read_model(&models.assets, Clone::clone)
                 .unwrap_or_default();
-            let reverse_order = host
-                .models_mut()
-                .read(&models.reverse_order, |value| *value)
+            let reverse_order = action_cx
+                .read_model(&models.reverse_order, |value| *value)
                 .unwrap_or(false);
             let visible_assets = proof_collection_assets_in_visible_order(
                 Arc::<[ProofCollectionAsset]>::from(stored_assets.clone()),
                 reverse_order,
             );
-            if host
-                .models_mut()
-                .read(&models.rename_session, |state| state.is_some())
+            if action_cx
+                .read_model(&models.rename_session, |state| state.is_some())
                 .unwrap_or(false)
             {
                 return false;
@@ -94,7 +87,7 @@ pub(super) fn install_collection_keyboard_handler(
                     &keyboard,
                 )
             {
-                proof_collection_keyboard_apply_delete(host, acx, &models, delete);
+                proof_collection_keyboard_apply_delete(action_cx, &models, delete);
                 return true;
             }
 
@@ -102,7 +95,7 @@ pub(super) fn install_collection_keyboard_handler(
                 && let Some(session) =
                     proof_collection_begin_rename_session(&visible_assets, &selection, &keyboard)
             {
-                proof_collection_keyboard_begin_rename(host, acx, &models, session);
+                proof_collection_keyboard_begin_rename(action_cx, &models, session);
                 return true;
             }
 
@@ -111,8 +104,7 @@ pub(super) fn install_collection_keyboard_handler(
                     proof_collection_select_all_selection(&collection_keys, &selection, &keyboard)
             {
                 proof_collection_keyboard_apply_select_all(
-                    host,
-                    acx,
+                    action_cx,
                     &models,
                     next_selection,
                     next_keyboard,
@@ -129,7 +121,7 @@ pub(super) fn install_collection_keyboard_handler(
                     reverse_order,
                 )
             {
-                proof_collection_keyboard_apply_duplicate(host, acx, &models, duplicate);
+                proof_collection_keyboard_apply_duplicate(action_cx, &models, duplicate);
                 return true;
             }
 
@@ -145,8 +137,7 @@ pub(super) fn install_collection_keyboard_handler(
             };
 
             proof_collection_keyboard_apply_navigation(
-                host,
-                acx,
+                action_cx,
                 &models,
                 next_selection,
                 next_keyboard,

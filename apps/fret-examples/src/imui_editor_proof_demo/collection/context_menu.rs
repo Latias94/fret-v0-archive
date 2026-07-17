@@ -5,7 +5,6 @@ use fret::imui::{kit::ImUiMultiSelectState, prelude::*};
 use fret_core::{Point, Px, Rect, Size};
 use fret_runtime::Model;
 
-use super::super::KernelApp;
 use super::ProofCollectionAsset;
 use super::model_owner::ProofCollectionModelOwner;
 use super::proof_collection_readout_text;
@@ -45,7 +44,7 @@ pub(super) struct ProofCollectionContextMenuModels {
 }
 
 pub(super) fn render_collection_context_menu(
-    ui: &mut ImUi<'_, '_, KernelApp>,
+    ui: &mut ImUi<'_, '_>,
     models: ProofCollectionContextMenuModels,
 ) {
     let anchor = ui

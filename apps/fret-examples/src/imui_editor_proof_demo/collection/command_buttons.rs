@@ -16,7 +16,6 @@ use chrome::{
     collection_rename_active_button_options, collection_rename_active_label,
 };
 
-use super::super::KernelApp;
 use super::ProofCollectionAsset;
 use super::rename::ProofCollectionRenameSession;
 use super::selection::{
@@ -45,7 +44,7 @@ pub(super) struct ProofCollectionCommandButtonState<'a> {
 }
 
 pub(super) fn render_collection_command_buttons(
-    ui: &mut ImUi<'_, '_, KernelApp>,
+    ui: &mut ImUi<'_, '_>,
     models: ProofCollectionCommandButtonModels,
     state: ProofCollectionCommandButtonState<'_>,
 ) {

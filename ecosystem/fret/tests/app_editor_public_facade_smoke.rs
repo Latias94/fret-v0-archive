@@ -1,16 +1,17 @@
 #![cfg(feature = "editor")]
 
+use fret::app::AppLocalStateExt as _;
 use fret::app::editor::{
     EditorTextCancelBehavior, EditorTextSelectionBehavior, EditorThemePreset,
     EditorThemePresetPicker, EditorThemePresetPickerLocalStateExt as _, InspectorTextFieldBinding,
     TextField, TextFieldAssistiveSemantics, TextFieldBlurBehavior, TextFieldMode, TextFieldOptions,
     TextFieldOutcome,
 };
-use fret::app::{App, AppLocalStateExt as _};
+use fret_runtime::Application;
 
 #[test]
 fn app_editor_facade_builds_inspector_controls_without_raw_model_imports() {
-    let mut app = App::new();
+    let mut app = Application::new();
     let binding = InspectorTextFieldBinding::new(&mut app, "Draft", "Ready");
     let field: TextField = binding.text_field(TextFieldOptions {
         a11y_label: Some("Inspector notes".into()),

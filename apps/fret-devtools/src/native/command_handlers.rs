@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use fret_app::{App, CommandId, Effect};
+use fret_runtime::{Application, CommandId, Effect};
 use fret_core::{AppWindowId, UiServices};
 use fret_diag::regression_summary::regression_bundle_followup_commands;
 use fret_diag::transport::DiagTransportKind;
@@ -34,7 +34,7 @@ use super::{
     ws,
 };
 
-fn run_selected_regression_followup(app: &mut App, st: &mut State, command_id: &str) {
+fn run_selected_regression_followup(app: &mut Application, st: &mut State, command_id: &str) {
     let selected_bundle_dirs = app
         .models()
         .read(&st.regression_selected_bundle_dirs, |v| v.clone())
@@ -64,7 +64,7 @@ fn run_selected_regression_followup(app: &mut App, st: &mut State, command_id: &
 }
 
 fn run_selected_regression_baseline_compare(
-    app: &mut App,
+    app: &mut Application,
     st: &mut State,
     command_id: &str,
     baseline_model: &Model<String>,
@@ -117,10 +117,10 @@ fn run_selected_regression_baseline_compare(
 }
 
 pub(super) fn on_command(
-    app: &mut App,
+    app: &mut Application,
     _services: &mut dyn UiServices,
     window: AppWindowId,
-    _ui: &mut fret_ui::UiTree<App>,
+    _ui: &mut fret_ui::UiTree,
     st: &mut State,
     cmd: &CommandId,
 ) {
@@ -1075,7 +1075,7 @@ pub(super) fn on_command(
     }
 }
 
-pub(super) fn refresh_script_library(app: &mut App, st: &mut State) {
+pub(super) fn refresh_script_library(app: &mut Application, st: &mut State) {
     let scripts = script_studio::scan_script_library(&st.script_paths);
     let _ = app
         .models_mut()
@@ -1096,7 +1096,7 @@ pub(super) fn refresh_script_library(app: &mut App, st: &mut State) {
         .update(&st.loaded_script_origin, |v| *v = loaded_origin);
 }
 
-fn fork_loaded_script(app: &mut App, window: AppWindowId, st: &mut State) {
+fn fork_loaded_script(app: &mut Application, window: AppWindowId, st: &mut State) {
     let origin = app
         .models()
         .read(&st.loaded_script_origin, |v| *v)
@@ -1154,7 +1154,7 @@ fn fork_loaded_script(app: &mut App, window: AppWindowId, st: &mut State) {
     app.push_effect(Effect::RequestAnimationFrame(window));
 }
 
-fn save_loaded_script(app: &mut App, window: AppWindowId, st: &mut State) {
+fn save_loaded_script(app: &mut Application, window: AppWindowId, st: &mut State) {
     let origin = app
         .models()
         .read(&st.loaded_script_origin, |v| *v)
@@ -1193,7 +1193,7 @@ fn save_loaded_script(app: &mut App, window: AppWindowId, st: &mut State) {
     app.push_effect(Effect::RequestAnimationFrame(window));
 }
 
-fn apply_pick_to_loaded_script(app: &mut App, window: AppWindowId, st: &mut State) {
+fn apply_pick_to_loaded_script(app: &mut Application, window: AppWindowId, st: &mut State) {
     let pointer = app
         .models()
         .read(&st.script_apply_pointer, |v| v.clone())

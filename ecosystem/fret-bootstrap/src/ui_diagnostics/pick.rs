@@ -1,4 +1,3 @@
-use fret_app::App;
 use fret_core::Point;
 use fret_ui::UiTree;
 use slotmap::Key as _;
@@ -22,7 +21,7 @@ pub(super) fn pick_best_match<'a>(
 
 pub(super) fn pick_semantics_node_at<'a>(
     snapshot: &'a fret_core::SemanticsSnapshot,
-    ui: &UiTree<App>,
+    ui: &UiTree,
     position: Point,
 ) -> Option<&'a fret_core::SemanticsNode> {
     let index = super::SemanticsIndex::new(snapshot);

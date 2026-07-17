@@ -6,6 +6,7 @@ use fret::children::UiElementSinkExt as _;
 use fret::query::{QueryError, QueryKey, QueryPolicy, QueryRetryPolicy};
 use fret::style::{Color, ColorRef, Space, ThemeSnapshot};
 use fret::time::{Duration, Instant};
+use fret_runtime::Application;
 
 mod act {
     fret::actions!([
@@ -68,7 +69,7 @@ where
 struct QueryDemoView;
 
 impl View for QueryDemoView {
-    fn init(_app: &mut App, _window: WindowId) -> Self {
+    fn init(_app: &mut Application, _window: WindowId) -> Self {
         Self
     }
 

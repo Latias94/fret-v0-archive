@@ -19,7 +19,7 @@
 //! environment or `UiServices`-boundary hooks, and treat `fret_ui_shadcn::raw::*` as the raw
 //! escape hatch rather than any private crate-internal component modules.
 //!
-//! Most thin public helper constructors now stay on the typed `IntoUiElement<H>` lane (for
+//! Most thin public helper constructors now stay on the typed `IntoUiElement` lane (for
 //! example `badge`, `checkbox`, `input`, `textarea`, `slider`, `progress`, `switch`, `toggle`,
 //! `tabs`, `accordion_single(...)`, `accordion_single_uncontrolled(...)`,
 //! `accordion_multiple(...)`, `accordion_multiple_uncontrolled(...)`, `separator`,
@@ -679,7 +679,7 @@ pub mod prelude {
     pub use fret_icons::IconId;
     pub use fret_runtime::Model;
     pub use fret_ui::element::{AnyElement, TextProps};
-    pub use fret_ui::{ElementContext, Invalidation, Theme, UiHost, UiTree};
+    pub use fret_ui::{ElementContext, Invalidation, Theme, UiTree};
     pub use fret_ui_kit::IntoUiElement;
     pub use fret_ui_kit::declarative::{
         CachedSubtreeExt, CachedSubtreeProps, UiElementA11yExt, UiElementKeyContextExt,

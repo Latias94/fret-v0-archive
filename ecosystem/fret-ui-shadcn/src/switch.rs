@@ -7,7 +7,7 @@ use fret_ui::element::{
     AnyElement, ContainerProps, InsetStyle, LayoutStyle, Length, PositionStyle, PressableProps,
     SemanticsDecoration, SizeStyle,
 };
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 use fret_ui_headless::boolean_control::{
     switch_checked_from_optional_bool, switch_toggle_optional_bool,
 };
@@ -282,8 +282,8 @@ impl Switch {
     ///
     /// Note: If `checked` is `None`, the internal model is stored in element state at the call site.
     /// Call this from a stable subtree (key the parent node if needed).
-    pub fn new_controllable<H: UiHost>(
-        cx: &mut ElementContext<'_, H>,
+    pub fn new_controllable(
+        cx: &mut ElementContext<'_>,
         checked: Option<Model<bool>>,
         default_checked: bool,
     ) -> Self {
@@ -294,8 +294,8 @@ impl Switch {
     /// Creates a switch with a controlled/uncontrolled optional-bool model.
     ///
     /// This is shadcn-friendly ergonomics (treats `None` as unchecked).
-    pub fn new_opt_controllable<H: UiHost>(
-        cx: &mut ElementContext<'_, H>,
+    pub fn new_opt_controllable(
+        cx: &mut ElementContext<'_>,
         checked: Option<Model<Option<bool>>>,
         default_checked: Option<bool>,
     ) -> Self {
@@ -399,7 +399,7 @@ impl Switch {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let motion_key = match &self.model {
             SwitchModel::Determinate(model) => Some(("determinate", model.id())),
             SwitchModel::Optional(model) => Some(("optional", model.id())),
@@ -414,7 +414,7 @@ impl Switch {
         }
     }
 
-    fn into_element_scoped<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn into_element_scoped(self, cx: &mut ElementContext<'_>) -> AnyElement {
         cx.scope(|cx| {
             let model = self.model;
             let size = self.size;
@@ -712,7 +712,7 @@ impl Switch {
                     ..Default::default()
                 };
 
-                let children = move |cx: &mut ElementContext<'_, H>| {
+                let children = move |cx: &mut ElementContext<'_>| {
                     // Align with shadcn-web:
                     // - Outer track size is border-box (`h-[1.15rem] w-8 border ...`).
                     // - Thumb is laid out at the content edge, so its outer offset equals the
@@ -803,13 +803,11 @@ impl Switch {
     }
 }
 
-pub fn switch<H: UiHost, M: IntoBoolModel>(model: M) -> impl IntoUiElement<H> + use<H, M> {
+pub fn switch<M: IntoBoolModel>(model: M) -> impl IntoUiElement + use<M> {
     Switch::new(model)
 }
 
-pub fn switch_opt<H: UiHost, M: IntoOptionalBoolModel>(
-    model: M,
-) -> impl IntoUiElement<H> + use<H, M> {
+pub fn switch_opt<M: IntoOptionalBoolModel>(model: M) -> impl IntoUiElement + use<M> {
     Switch::new_opt(model)
 }
 
@@ -817,12 +815,12 @@ pub fn switch_opt<H: UiHost, M: IntoOptionalBoolModel>(
 mod tests {
     use super::*;
 
-    use fret_app::App;
     use fret_core::{
         AppWindowId, MouseButton, PathCommand, PathConstraints, PathId, PathMetrics, PathService,
         PathStyle, Point, Px, Rect, Scene, Size as CoreSize, SvgId, SvgService, TextBlobId,
         TextConstraints, TextMetrics, TextService, WindowFrameClockService,
     };
+    use fret_runtime::Application;
     use fret_runtime::{
         CommandId, CommandMeta, CommandScope, Effect, FrameId, TickId,
         WindowCommandActionAvailabilityService, WindowCommandEnabledService,
@@ -911,8 +909,8 @@ mod tests {
         }
 
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let bounds = Rect::new(
@@ -1009,8 +1007,8 @@ mod tests {
     #[test]
     fn switch_toggles_model_on_click_and_exposes_checked_semantics() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let bounds = Rect::new(
@@ -1085,8 +1083,8 @@ mod tests {
     #[test]
     fn switch_toggles_model_on_space_key() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let bounds = Rect::new(
@@ -1138,8 +1136,8 @@ mod tests {
     #[test]
     fn switch_checked_value_exposes_semantics_without_model() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let bounds = Rect::new(
@@ -1182,8 +1180,8 @@ mod tests {
     #[test]
     fn switch_required_exposes_required_semantics() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let bounds = Rect::new(
@@ -1226,8 +1224,8 @@ mod tests {
     #[test]
     fn switch_aria_invalid_exposes_invalid_semantics() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let bounds = Rect::new(
@@ -1270,8 +1268,8 @@ mod tests {
     #[test]
     fn switch_read_only_exposes_semantics_and_blocks_activation() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let bounds = Rect::new(
@@ -1359,8 +1357,8 @@ mod tests {
     #[test]
     fn switch_read_only_semantics_update_when_policy_model_changes() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let bounds = Rect::new(
@@ -1373,8 +1371,8 @@ mod tests {
         let read_only = app.models_mut().insert(true);
 
         fn render_dynamic_switch(
-            ui: &mut UiTree<App>,
-            app: &mut App,
+            ui: &mut UiTree,
+            app: &mut Application,
             services: &mut FakeServices,
             window: AppWindowId,
             bounds: Rect,
@@ -1414,7 +1412,7 @@ mod tests {
         ui.request_semantics_snapshot();
         ui.layout_all(&mut app, &mut services, bounds, 1.0);
 
-        let assert_switch = |ui: &UiTree<App>, read_only_expected: bool, invoke_expected: bool| {
+        let assert_switch = |ui: &UiTree, read_only_expected: bool, invoke_expected: bool| {
             let snap = ui.semantics_snapshot().expect("semantics snapshot");
             let node = snap
                 .nodes
@@ -1465,8 +1463,8 @@ mod tests {
     #[test]
     fn field_label_click_dispatches_action_for_snapshot_switch_control() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let bounds = Rect::new(
@@ -1583,8 +1581,8 @@ mod tests {
     #[test]
     fn switch_optional_none_toggles_to_some_true() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let bounds = Rect::new(
@@ -1676,7 +1674,7 @@ mod tests {
     #[test]
     fn switch_thumb_slides_between_states_over_time() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         // Stabilize transition duration scaling so the first frame doesn't collapse to a single
         // tick under host-reported deltas.
@@ -1724,7 +1722,11 @@ mod tests {
             }
         }
 
-        fn render_switch(app: &mut App, window: AppWindowId, model: Model<bool>) -> AnyElement {
+        fn render_switch(
+            app: &mut Application,
+            window: AppWindowId,
+            model: Model<bool>,
+        ) -> AnyElement {
             fret_ui::elements::with_element_cx(
                 app,
                 window,
@@ -1782,7 +1784,7 @@ mod tests {
     #[test]
     fn switch_track_background_tweens_between_states_over_time() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         // Stabilize transition duration scaling so the first frame doesn't collapse to a single
         // tick under host-reported deltas.
@@ -1837,7 +1839,11 @@ mod tests {
             }
         }
 
-        fn render_switch(app: &mut App, window: AppWindowId, model: Model<bool>) -> AnyElement {
+        fn render_switch(
+            app: &mut Application,
+            window: AppWindowId,
+            model: Model<bool>,
+        ) -> AnyElement {
             fret_ui::elements::with_element_cx(
                 app,
                 window,
@@ -1898,8 +1904,8 @@ mod tests {
     #[test]
     fn command_gating_switch_is_disabled_by_window_command_enabled_service() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let checked = app.models_mut().insert(false);
@@ -1953,8 +1959,8 @@ mod tests {
     #[test]
     fn command_gating_switch_ignores_derived_widget_action_availability_snapshot() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let checked = app.models_mut().insert(false);
@@ -2016,8 +2022,8 @@ mod tests {
     #[test]
     fn command_gating_switch_respects_window_command_gating_enabled_override_when_present() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let checked = app.models_mut().insert(false);
@@ -2090,8 +2096,8 @@ mod tests {
     #[test]
     fn switch_command_enabled_semantics_update_when_window_override_changes() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let checked = app.models_mut().insert(false);
@@ -2110,7 +2116,7 @@ mod tests {
         let mut services = FakeServices;
 
         fn set_command_enabled(
-            app: &mut App,
+            app: &mut Application,
             window: AppWindowId,
             command: &CommandId,
             enabled: bool,
@@ -2121,8 +2127,8 @@ mod tests {
         }
 
         fn render_dynamic_switch(
-            ui: &mut UiTree<App>,
-            app: &mut App,
+            ui: &mut UiTree,
+            app: &mut Application,
             services: &mut FakeServices,
             window: AppWindowId,
             bounds: Rect,
@@ -2149,14 +2155,14 @@ mod tests {
         }
 
         let render_and_snapshot =
-            |ui: &mut UiTree<App>, app: &mut App, services: &mut FakeServices| {
+            |ui: &mut UiTree, app: &mut Application, services: &mut FakeServices| {
                 let root = render_dynamic_switch(ui, app, services, window, bounds, &checked, &cmd);
                 ui.set_root(root);
                 ui.request_semantics_snapshot();
                 ui.layout_all(app, services, bounds, 1.0);
             };
 
-        let assert_switch = |ui: &UiTree<App>,
+        let assert_switch = |ui: &UiTree,
                              disabled_expected: bool,
                              focus_expected: bool,
                              invoke_expected: bool,
@@ -2215,8 +2221,8 @@ mod tests {
         }
 
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let bounds = Rect::new(
@@ -2333,7 +2339,7 @@ mod tests {
         }
 
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Dark);
 
         let bounds = Rect::new(
@@ -2349,7 +2355,7 @@ mod tests {
             ("off", off_model, "foreground"),
             ("on", on_model, "primary-foreground"),
         ] {
-            let mut ui: UiTree<App> = UiTree::new();
+            let mut ui: UiTree = UiTree::new();
             ui.set_window(window);
 
             let root = fret_ui::declarative::render_root(

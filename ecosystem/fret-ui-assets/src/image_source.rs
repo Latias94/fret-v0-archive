@@ -18,21 +18,27 @@ use std::sync::{Arc, Mutex};
 use fret_assets::{AssetLoadError, AssetLocator, ResolvedAssetBytes};
 use fret_core::{AppWindowId, ImageColorSpace, ImageId};
 use fret_executor::{Inbox, InboxConfig, InboxDrainer};
-#[cfg(not(target_arch = "wasm32"))]
-use fret_runtime::AssetReloadEpoch;
+use fret_runtime::resource::{Resource, ResourceError, ResourceId, ResourceScopes};
 use fret_runtime::{
-    DispatchPriority, DispatcherHandle, EffectSink, GlobalsHost, InboxDrainHost,
-    InboxDrainRegistry, TimeHost,
+    Application, DispatchPriority, DispatcherHandle, InboxDrainHost, InboxDrainRegistry,
 };
 #[cfg(feature = "ui")]
-use fret_runtime::{Model, ModelHost, ModelId};
+use fret_runtime::{Model, ModelId};
 #[cfg(target_arch = "wasm32")]
 use wasm_bindgen::JsCast as _;
 
-use crate::image_asset_cache::{ImageAssetCacheHostExt, ImageAssetKey};
+use crate::image_asset_cache::{ImageAssetKey, with_image_asset_cache};
 use crate::image_asset_state::{ImageLoadingStatus, image_state_from_asset_cache};
+use crate::resources::{AppResourceCell, app_resource_cell};
 
 static WARNED_MISSING_DISPATCHER: AtomicBool = AtomicBool::new(false);
+
+const IMAGE_SOURCE_LOADER: Resource<AppResourceCell<Option<ImageSourceLoader>>> =
+    Resource::transient(
+        ResourceId::from_u128(0x6ef4_f257_222a_49c7_9e9e_9fac_b60c_6a12),
+        "fret.ui-assets.image-source-loader",
+        ResourceScopes::APP,
+    );
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct ImageSourceId(u64);
@@ -237,15 +243,17 @@ fn request_key_for_source_with_epoch(
     }
 }
 
-fn reload_epoch_for_source<H: GlobalsHost>(host: &H, source: &ImageSource) -> u64 {
+fn reload_epoch_for_source(app: &Application, source: &ImageSource) -> Result<u64, ResourceError> {
     #[cfg(target_arch = "wasm32")]
-    let _ = host;
+    let _ = app;
 
-    match &source.kind {
+    Ok(match &source.kind {
         #[cfg(not(target_arch = "wasm32"))]
-        ImageSourceKind::Path { .. } => host.global::<AssetReloadEpoch>().map(|v| v.0).unwrap_or(0),
+        ImageSourceKind::Path { .. } => {
+            fret_runtime::asset_reload_epoch(app)?.unwrap_or_default().0
+        }
         _ => 0,
-    }
+    })
 }
 
 #[derive(Debug, Clone)]
@@ -373,12 +381,12 @@ impl ImageSourceLoader {
         });
     }
 
-    fn ensure_registered<H: GlobalsHost>(&mut self, host: &mut H) {
+    fn ensure_registered(&mut self, app: &mut Application) {
         if self.runtime.registered.swap(true, Ordering::SeqCst) {
             return;
         }
         let runtime = self.runtime.clone();
-        host.with_global_mut_untracked(InboxDrainRegistry::default, |registry, _host| {
+        app.with_global_mut_untracked(InboxDrainRegistry::default, |registry, _app| {
             registry.register(Arc::new(image_source_inbox_drainer(runtime)));
         });
     }
@@ -467,12 +475,12 @@ impl ImageSourceLoader {
     }
 
     #[cfg(feature = "ui")]
-    pub(crate) fn use_signal_model<H: ModelHost + TimeHost + GlobalsHost>(
+    pub(crate) fn use_signal_model(
         &mut self,
-        app: &mut H,
+        app: &mut Application,
         source: &ImageSource,
         options: ImageSourceOptions,
-    ) -> Model<ImageSourceUiSignal> {
+    ) -> Result<Model<ImageSourceUiSignal>, ResourceError> {
         const GC_PERIOD_FRAMES: u64 = 300;
         const TTL_FRAMES: u64 = 600;
 
@@ -516,7 +524,7 @@ impl ImageSourceLoader {
             }
         }
 
-        let reload_epoch = reload_epoch_for_source(app, source);
+        let reload_epoch = reload_epoch_for_source(app, source)?;
         let request = request_key_for_source_with_epoch(source, options, reload_epoch);
 
         let entry = self.signal_handles.entry(request).or_insert_with(|| {
@@ -532,7 +540,7 @@ impl ImageSourceLoader {
             }
         });
         entry.last_used_frame = frame;
-        entry.model.clone()
+        Ok(entry.model.clone())
     }
 }
 
@@ -693,7 +701,10 @@ impl ImageSourceRuntime {
 }
 
 #[cfg(feature = "ui")]
-pub(crate) fn notify_image_asset_key<H: GlobalsHost + ModelHost>(app: &mut H, key: ImageAssetKey) {
+pub(crate) fn notify_image_asset_key(
+    app: &mut Application,
+    key: ImageAssetKey,
+) -> Result<(), ResourceError> {
     let Some(model_ids) = with_image_source_loader(app, |loader, _app| {
         loader
             .runtime
@@ -703,12 +714,13 @@ pub(crate) fn notify_image_asset_key<H: GlobalsHost + ModelHost>(app: &mut H, ke
             .get(&key)
             .cloned()
             .unwrap_or_default()
-    }) else {
-        return;
+    })?
+    else {
+        return Ok(());
     };
 
     if model_ids.is_empty() {
-        return;
+        return Ok(());
     }
 
     let original_len = model_ids.len();
@@ -730,7 +742,7 @@ pub(crate) fn notify_image_asset_key<H: GlobalsHost + ModelHost>(app: &mut H, ke
     }
 
     if alive.len() == original_len {
-        return;
+        return Ok(());
     }
 
     let _ = with_image_source_loader(app, |loader, _app| {
@@ -744,24 +756,26 @@ pub(crate) fn notify_image_asset_key<H: GlobalsHost + ModelHost>(app: &mut H, ke
         } else {
             map.insert(key, alive);
         }
-    });
+    })?;
+    Ok(())
 }
 
 #[cfg(feature = "ui")]
-pub(crate) fn register_asset_key_for_source<H: GlobalsHost>(
-    app: &mut H,
+pub(crate) fn register_asset_key_for_source(
+    app: &mut Application,
     source: &ImageSource,
     options: ImageSourceOptions,
     asset_key: ImageAssetKey,
-) {
-    let reload_epoch = reload_epoch_for_source(app, source);
+) -> Result<(), ResourceError> {
+    let reload_epoch = reload_epoch_for_source(app, source)?;
     let request = request_key_for_source_with_epoch(source, options, reload_epoch);
 
     let _ = with_image_source_loader(app, |loader, _app| {
         loader
             .runtime
             .register_asset_key_signal_mapping(request, asset_key);
-    });
+    })?;
+    Ok(())
 }
 
 fn image_source_inbox_drainer(runtime: Arc<ImageSourceRuntime>) -> InboxDrainer<ImageSourceMsg> {
@@ -770,34 +784,36 @@ fn image_source_inbox_drainer(runtime: Arc<ImageSourceRuntime>) -> InboxDrainer<
     })
 }
 
-/// Access the global [`ImageSourceLoader`], returning `None` when the runner did not install a
-/// `DispatcherHandle` global.
-pub(crate) fn with_image_source_loader<H: GlobalsHost, R>(
-    host: &mut H,
-    f: impl FnOnce(&mut ImageSourceLoader, &mut H) -> R,
-) -> Option<R> {
-    let dispatcher = host.global::<DispatcherHandle>()?.clone();
-    Some(host.with_global_mut_untracked(
-        || ImageSourceLoader::new(dispatcher),
-        |loader, host| f(loader, host),
-    ))
+/// Access the app-scoped [`ImageSourceLoader`], returning `None` when the runner did not install a
+/// `DispatcherHandle`.
+pub(crate) fn with_image_source_loader<R>(
+    app: &mut Application,
+    f: impl FnOnce(&mut ImageSourceLoader, &mut Application) -> R,
+) -> Result<Option<R>, ResourceError> {
+    let Some(dispatcher) = app.global::<DispatcherHandle>().cloned() else {
+        return Ok(None);
+    };
+    let cell = app_resource_cell(app, IMAGE_SOURCE_LOADER)?;
+    let mut loader = cell.borrow_mut();
+    let loader = loader.get_or_insert_with(|| ImageSourceLoader::new(dispatcher));
+    Ok(Some(f(loader, app)))
 }
 
 /// GPUI-style "use_image_source": calling this repeatedly is cheap; it schedules work only on miss.
-pub fn use_image_source_state<H: GlobalsHost + TimeHost + EffectSink>(
-    host: &mut H,
+pub fn use_image_source_state(
+    app: &mut Application,
     window: AppWindowId,
     source: &ImageSource,
-) -> ImageSourceState {
-    use_image_source_state_with_options(host, window, source, ImageSourceOptions::default())
+) -> Result<ImageSourceState, ResourceError> {
+    use_image_source_state_with_options(app, window, source, ImageSourceOptions::default())
 }
 
-pub fn use_image_source_state_with_options<H: GlobalsHost + TimeHost + EffectSink>(
-    host: &mut H,
+pub fn use_image_source_state_with_options(
+    app: &mut Application,
     window: AppWindowId,
     source: &ImageSource,
     options: ImageSourceOptions,
-) -> ImageSourceState {
+) -> Result<ImageSourceState, ResourceError> {
     // Fast path: if the caller already has RGBA8 bytes, skip the async decode machinery.
     if let ImageSourceKind::Rgba8 {
         width,
@@ -806,39 +822,39 @@ pub fn use_image_source_state_with_options<H: GlobalsHost + TimeHost + EffectSin
         color_space,
     } = &source.kind
     {
-        return host.with_image_asset_cache(|cache, host| {
+        return with_image_asset_cache(app, |cache, app| {
             let (key, _image) =
-                cache.use_rgba8(host, window, *width, *height, rgba.as_ref(), *color_space);
+                cache.use_rgba8(app, window, *width, *height, rgba.as_ref(), *color_space)?;
             let (image, status) = image_state_from_asset_cache(cache, key);
             if let Some(ready_image) = image {
                 #[cfg(feature = "image-metadata")]
                 {
-                    record_intrinsic_metadata(host, ready_image, (*width, *height));
+                    record_intrinsic_metadata(app, ready_image, (*width, *height));
                 }
                 #[cfg(not(feature = "image-metadata"))]
                 {
                     let _ = ready_image;
                 }
             }
-            ImageSourceState {
+            Ok(ImageSourceState {
                 image,
                 status,
                 intrinsic_size_px: Some((*width, *height)),
                 error: cache.error(key).map(|s| Arc::<str>::from(s.to_string())),
-            }
-        });
+            })
+        })?;
     }
 
-    let reload_epoch = reload_epoch_for_source(host, source);
+    let reload_epoch = reload_epoch_for_source(app, source)?;
     let request = ImageSourceRequestKey {
         source: source.id,
         color_space: options.color_space,
         reload_epoch,
     };
-    let frame = host.frame_id().0;
+    let frame = app.frame_id().0;
 
-    let Some(state) = with_image_source_loader(host, |loader, host| {
-        loader.ensure_registered(host);
+    let Some(state) = with_image_source_loader(app, |loader, app| {
+        loader.ensure_registered(app);
         loader.gc_entries_if_needed(frame);
 
         // Take a snapshot of the current entry state.
@@ -885,19 +901,19 @@ pub fn use_image_source_state_with_options<H: GlobalsHost + TimeHost + EffectSin
         match snapshot {
             None | Some(ImageSourceEntrySnapshot::Idle) => {
                 loader.start_decode_if_needed(request, source.clone(), window, frame);
-                ImageSourceState {
+                Ok(ImageSourceState {
                     image: None,
                     status: ImageLoadingStatus::Loading,
                     intrinsic_size_px: None,
                     error: None,
-                }
+                })
             }
-            Some(ImageSourceEntrySnapshot::Loading) => ImageSourceState {
+            Some(ImageSourceEntrySnapshot::Loading) => Ok(ImageSourceState {
                 image: None,
                 status: ImageLoadingStatus::Loading,
                 intrinsic_size_px: None,
                 error: None,
-            },
+            }),
             Some(ImageSourceEntrySnapshot::Failed(message)) => {
                 loader.start_decode_if_needed(request, source.clone(), window, frame);
 
@@ -913,19 +929,19 @@ pub fn use_image_source_state_with_options<H: GlobalsHost + TimeHost + EffectSin
                 );
 
                 if retrying {
-                    ImageSourceState {
+                    Ok(ImageSourceState {
                         image: None,
                         status: ImageLoadingStatus::Loading,
                         intrinsic_size_px: None,
                         error: None,
-                    }
+                    })
                 } else {
-                    ImageSourceState {
+                    Ok(ImageSourceState {
                         image: None,
                         status: ImageLoadingStatus::Error,
                         intrinsic_size_px: None,
                         error: Some(message),
-                    }
+                    })
                 }
             }
             Some(ImageSourceEntrySnapshot::Decoded { decoded, asset_key }) => {
@@ -938,23 +954,23 @@ pub fn use_image_source_state_with_options<H: GlobalsHost + TimeHost + EffectSin
                     "image_source: feed decoded bytes into ImageAssetCache"
                 );
                 // Feed the decoded bytes into the `ImageAssetCache` state machine.
-                host.with_image_asset_cache(|cache, host| {
+                with_image_asset_cache(app, |cache, app| {
                     let _image = cache.use_rgba8_keyed(
-                        host,
+                        app,
                         window,
                         asset_key,
                         decoded.width,
                         decoded.height,
                         decoded.rgba.as_ref(),
                         request.color_space,
-                    );
+                    )?;
                     let (image, status) = image_state_from_asset_cache(cache, asset_key);
 
                     if let Some(ready_image) = image {
                         #[cfg(feature = "image-metadata")]
                         {
                             record_intrinsic_metadata(
-                                host,
+                                app,
                                 ready_image,
                                 (decoded.width, decoded.height),
                             );
@@ -978,21 +994,21 @@ pub fn use_image_source_state_with_options<H: GlobalsHost + TimeHost + EffectSin
                         }
                     }
 
-                    ImageSourceState {
+                    Ok(ImageSourceState {
                         image,
                         status,
                         intrinsic_size_px: Some((decoded.width, decoded.height)),
                         error: cache
                             .error(asset_key)
                             .map(|s| Arc::<str>::from(s.to_string())),
-                    }
-                })
+                    })
+                })?
             }
             Some(ImageSourceEntrySnapshot::Ready {
                 asset_key,
                 intrinsic_size_px,
             }) => {
-                let state = host.with_image_asset_cache(|cache, _host| {
+                let state = with_image_asset_cache(app, |cache, _app| {
                     let (image, status) = image_state_from_asset_cache(cache, asset_key);
                     ImageSourceState {
                         image,
@@ -1002,7 +1018,7 @@ pub fn use_image_source_state_with_options<H: GlobalsHost + TimeHost + EffectSin
                             .error(asset_key)
                             .map(|s| Arc::<str>::from(s.to_string())),
                     }
-                });
+                })?;
 
                 if state.status == ImageLoadingStatus::Idle {
                     let mut entries = loader
@@ -1015,27 +1031,28 @@ pub fn use_image_source_state_with_options<H: GlobalsHost + TimeHost + EffectSin
                     }
                     drop(entries);
                     loader.start_decode_if_needed(request, source.clone(), window, frame);
-                    return ImageSourceState {
+                    return Ok(ImageSourceState {
                         image: None,
                         status: ImageLoadingStatus::Loading,
                         intrinsic_size_px: None,
                         error: None,
-                    };
+                    });
                 }
 
-                state
+                Ok(state)
             }
         }
-    }) else {
+    })?
+    else {
         if !WARNED_MISSING_DISPATCHER.swap(true, Ordering::Relaxed) {
             tracing::warn!("image_source: missing DispatcherHandle global (decoding disabled)");
         }
-        return ImageSourceState {
+        return Ok(ImageSourceState {
             image: None,
             status: ImageLoadingStatus::Error,
             intrinsic_size_px: None,
             error: Some(Arc::<str>::from("missing DispatcherHandle global")),
-        };
+        });
     };
 
     state
@@ -1274,33 +1291,24 @@ fn stable_hash<T: Hash>(value: &T) -> u64 {
 }
 
 #[cfg(feature = "image-metadata")]
-fn record_intrinsic_metadata<H: GlobalsHost>(
-    host: &mut H,
-    image: ImageId,
-    intrinsic_size_px: (u32, u32),
-) {
-    fret_ui_kit::with_image_metadata_store_mut(host, |store| {
+fn record_intrinsic_metadata(app: &mut Application, image: ImageId, intrinsic_size_px: (u32, u32)) {
+    fret_ui_kit::with_image_metadata_store_mut(app, |store| {
         store.set_intrinsic_size_px(image, intrinsic_size_px);
     });
 }
 
 #[cfg(test)]
 mod tests {
-    use std::any::{Any, TypeId};
-    use std::collections::{HashMap, HashSet};
     use std::sync::Mutex;
     use std::time::Duration;
 
     use fret_assets::AssetLocator;
     #[cfg(feature = "ui")]
     use fret_assets::{AssetRequest, AssetRevision, InMemoryAssetResolver};
-    use fret_core::{
-        AppWindowId, ClipboardToken, Event, FrameId, ImageColorSpace, ImageId, ImageUploadToken,
-        TimerToken,
-    };
+    use fret_core::{AppWindowId, Event, FrameId, ImageColorSpace, ImageId};
     use fret_runtime::{
-        DispatchPriority, Dispatcher, DispatcherHandle, Effect, ExecCapabilities, GlobalsHost,
-        InboxDrainHost, ModelHost, ModelStore, Runnable, TickId, TimeHost,
+        Application, DispatchPriority, Dispatcher, DispatcherHandle, Effect, ExecCapabilities,
+        Runnable,
     };
 
     use super::*;
@@ -1354,116 +1362,6 @@ mod tests {
 
         fn exec_capabilities(&self) -> ExecCapabilities {
             ExecCapabilities::default()
-        }
-    }
-
-    #[derive(Default)]
-    struct TestHost {
-        globals: HashMap<TypeId, Box<dyn Any>>,
-        models: ModelStore,
-        effects: Vec<Effect>,
-        redraws: HashSet<AppWindowId>,
-        tick_id: TickId,
-        frame_id: FrameId,
-        next_timer_token: u64,
-        next_clipboard_token: u64,
-        next_image_upload_token: u64,
-    }
-
-    impl GlobalsHost for TestHost {
-        fn set_global<T: Any>(&mut self, value: T) {
-            self.globals.insert(TypeId::of::<T>(), Box::new(value));
-        }
-
-        fn global<T: Any>(&self) -> Option<&T> {
-            self.globals.get(&TypeId::of::<T>())?.downcast_ref::<T>()
-        }
-
-        fn with_global_mut<T: Any, R>(
-            &mut self,
-            init: impl FnOnce() -> T,
-            f: impl FnOnce(&mut T, &mut Self) -> R,
-        ) -> R {
-            let type_id = TypeId::of::<T>();
-            let mut value = match self.globals.remove(&type_id) {
-                None => init(),
-                Some(v) => *v.downcast::<T>().expect("global type id must match"),
-            };
-            let out = f(&mut value, self);
-            self.globals.insert(type_id, Box::new(value));
-            out
-        }
-    }
-
-    impl TimeHost for TestHost {
-        fn tick_id(&self) -> TickId {
-            self.tick_id
-        }
-
-        fn frame_id(&self) -> FrameId {
-            self.frame_id
-        }
-
-        fn next_share_sheet_token(&mut self) -> fret_core::ShareSheetToken {
-            fret_core::ShareSheetToken(0)
-        }
-
-        fn next_timer_token(&mut self) -> TimerToken {
-            let token = TimerToken(self.next_timer_token);
-            self.next_timer_token += 1;
-            token
-        }
-
-        fn next_clipboard_token(&mut self) -> ClipboardToken {
-            let token = ClipboardToken(self.next_clipboard_token);
-            self.next_clipboard_token += 1;
-            token
-        }
-
-        fn next_image_upload_token(&mut self) -> ImageUploadToken {
-            let token = ImageUploadToken(self.next_image_upload_token);
-            self.next_image_upload_token += 1;
-            token
-        }
-    }
-
-    impl EffectSink for TestHost {
-        fn request_redraw(&mut self, window: AppWindowId) {
-            self.redraws.insert(window);
-        }
-
-        fn push_effect(&mut self, effect: Effect) {
-            self.effects.push(effect);
-        }
-    }
-
-    impl ModelHost for TestHost {
-        fn models(&self) -> &ModelStore {
-            &self.models
-        }
-
-        fn models_mut(&mut self) -> &mut ModelStore {
-            &mut self.models
-        }
-    }
-
-    impl InboxDrainHost for TestHost {
-        fn request_redraw(&mut self, window: AppWindowId) {
-            <Self as EffectSink>::request_redraw(self, window);
-        }
-
-        fn push_effect(&mut self, effect: Effect) {
-            <Self as EffectSink>::push_effect(self, effect);
-        }
-
-        fn models_mut(&mut self) -> &mut ModelStore {
-            &mut self.models
-        }
-    }
-
-    impl TestHost {
-        fn set_frame(&mut self, frame: u64) {
-            self.frame_id = FrameId(frame);
         }
     }
 
@@ -1527,18 +1425,19 @@ mod tests {
 
     #[cfg(feature = "ui")]
     fn install_bundle_image_asset(
-        host: &mut TestHost,
+        app: &mut Application,
         revision: AssetRevision,
         bytes: impl Into<Arc<[u8]>>,
     ) {
         let mut resolver = InMemoryAssetResolver::new();
         resolver.insert_bundle("app", "images/logo.png", revision, bytes);
-        fret_runtime::set_asset_resolver(host, Arc::new(resolver));
+        fret_runtime::set_asset_resolver(app, Arc::new(resolver))
+            .expect("asset resolver Resource should install");
     }
 
     #[cfg(feature = "ui")]
     fn resolve_bundle_image_request_state(
-        host: &mut TestHost,
+        app: &mut Application,
         window: AppWindowId,
         request: &AssetRequest,
     ) -> (
@@ -1547,22 +1446,26 @@ mod tests {
         ImageSourceRequestKey,
         ImageSourceState,
     ) {
-        let source = crate::resolve_image_source_from_host(host, request)
+        let source = crate::resolve_image_source_from_host(app, request)
             .expect("image source should resolve");
-        let reload_epoch = reload_epoch_for_source(host, &source);
+        let reload_epoch = reload_epoch_for_source(app, &source)
+            .expect("asset reload epoch Resource access should succeed");
         let request_key =
             request_key_for_source_with_epoch(&source, ImageSourceOptions::default(), reload_epoch);
-        let model = with_image_source_loader(host, |loader, host| {
-            loader.use_signal_model(host, &source, ImageSourceOptions::default())
+        let model = with_image_source_loader(app, |loader, app| {
+            loader.use_signal_model(app, &source, ImageSourceOptions::default())
         })
-        .expect("dispatcher installed");
-        let state = use_image_source_state(host, window, &source);
+        .expect("image source loader Resource access should succeed")
+        .expect("dispatcher should be installed")
+        .expect("signal model Resource access should succeed");
+        let state = use_image_source_state(app, window, &source)
+            .expect("image source Resource access should succeed");
         (source, model, request_key, state)
     }
 
     #[cfg(feature = "ui")]
-    fn image_source_entry_count(host: &mut TestHost) -> usize {
-        with_image_source_loader(host, |loader, _host| {
+    fn image_source_entry_count(app: &mut Application) -> usize {
+        with_image_source_loader(app, |loader, _app| {
             loader
                 .runtime
                 .entries
@@ -1570,12 +1473,13 @@ mod tests {
                 .expect("poisoned ImageSourceRuntime mutex")
                 .len()
         })
-        .expect("dispatcher installed")
+        .expect("image source loader Resource access should succeed")
+        .expect("dispatcher should be installed")
     }
 
     #[cfg(feature = "ui")]
-    fn image_source_has_entry(host: &mut TestHost, request: ImageSourceRequestKey) -> bool {
-        with_image_source_loader(host, |loader, _host| {
+    fn image_source_has_entry(app: &mut Application, request: ImageSourceRequestKey) -> bool {
+        with_image_source_loader(app, |loader, _app| {
             loader
                 .runtime
                 .entries
@@ -1583,15 +1487,14 @@ mod tests {
                 .expect("poisoned ImageSourceRuntime mutex")
                 .contains_key(&request)
         })
-        .expect("dispatcher installed")
+        .expect("image source loader Resource access should succeed")
+        .expect("dispatcher should be installed")
     }
 
     #[test]
     fn image_source_rgba8_fast_path_schedules_register_effect() {
-        let mut host = TestHost {
-            frame_id: FrameId(1),
-            ..Default::default()
-        };
+        let mut app = Application::new();
+        app.set_frame_id(FrameId(1));
         let window = AppWindowId::default();
 
         let src = ImageSource::rgba8(
@@ -1600,11 +1503,12 @@ mod tests {
             Arc::<[u8]>::from([0u8, 0, 0, 255]),
             ImageColorSpace::Srgb,
         );
-        let state = use_image_source_state(&mut host, window, &src);
+        let state = use_image_source_state(&mut app, window, &src)
+            .expect("image source Resource access should succeed");
         assert_eq!(state.status, ImageLoadingStatus::Loading);
 
-        let token = host
-            .effects
+        let token = app
+            .flush_effects()
             .iter()
             .find_map(|e| match e {
                 Effect::ImageRegisterRgba8 { token, .. } => Some(*token),
@@ -1620,11 +1524,15 @@ mod tests {
             width: 1,
             height: 1,
         };
-        host.with_image_asset_cache(|cache, host| {
-            assert!(cache.handle_event(host, window, &event));
-        });
+        let handled = with_image_asset_cache(&mut app, |cache, app| {
+            cache.handle_event(app, window, &event)
+        })
+        .expect("image cache Resource access should succeed")
+        .expect("image upload Resource access should succeed");
+        assert!(handled);
 
-        let state2 = use_image_source_state(&mut host, window, &src);
+        let state2 = use_image_source_state(&mut app, window, &src)
+            .expect("image source Resource access should succeed");
         assert_eq!(state2.status, ImageLoadingStatus::Loaded);
         assert_eq!(state2.image, Some(image));
     }
@@ -1633,11 +1541,9 @@ mod tests {
     #[test]
     fn image_source_test_jpg_drives_decode_and_gpu_ready_bumps_signal_model() {
         let dispatcher = Arc::new(QueuedDispatcher::default());
-        let mut host = TestHost {
-            frame_id: FrameId(1),
-            ..Default::default()
-        };
-        host.set_global::<DispatcherHandle>(dispatcher.clone());
+        let mut app = Application::new();
+        app.set_frame_id(FrameId(1));
+        app.set_global::<DispatcherHandle>(dispatcher.clone());
         let window = AppWindowId::default();
 
         let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -1647,23 +1553,27 @@ mod tests {
             .into();
         let src = ImageSource::from_bytes(bytes);
 
-        let model = with_image_source_loader(&mut host, |loader, host| {
-            loader.use_signal_model(host, &src, ImageSourceOptions::default())
+        let model = with_image_source_loader(&mut app, |loader, app| {
+            loader.use_signal_model(app, &src, ImageSourceOptions::default())
         })
-        .expect("dispatcher installed");
-        let rev0 = host.models().revision(&model).unwrap_or(0);
+        .expect("image source loader Resource access should succeed")
+        .expect("dispatcher should be installed")
+        .expect("signal model Resource access should succeed");
+        let rev0 = app.models().revision(&model).unwrap_or(0);
 
         // Schedule decode (background) for the bytes source.
-        let _ = use_image_source_state(&mut host, window, &src);
+        use_image_source_state(&mut app, window, &src)
+            .expect("image source Resource access should succeed");
         dispatcher.run_background_tasks();
 
         // Drain + apply decode completion on the main thread.
-        let runtime = with_image_source_loader(&mut host, |loader, _host| loader.runtime.clone())
-            .expect("dispatcher installed");
+        let runtime = with_image_source_loader(&mut app, |loader, _app| loader.runtime.clone())
+            .expect("image source loader Resource access should succeed")
+            .expect("dispatcher should be installed");
         for msg in runtime.inbox.drain() {
-            runtime.apply_msg(&mut host, msg);
+            runtime.apply_msg(&mut app, msg);
         }
-        let rev1 = host.models().revision(&model).unwrap_or(0);
+        let rev1 = app.models().revision(&model).unwrap_or(0);
         assert!(
             rev1 > rev0,
             "expected decode completion to bump signal model"
@@ -1674,33 +1584,32 @@ mod tests {
             color_space: ImageColorSpace::Srgb,
             reload_epoch: 0,
         };
-        let (decoded_width, decoded_height) =
-            with_image_source_loader(&mut host, |loader, _host| {
-                let entries = loader
-                    .runtime
-                    .entries
-                    .lock()
-                    .expect("poisoned ImageSourceRuntime mutex");
-                let entry = entries.get(&request).expect("expected entry after decode");
-                match &entry.state {
-                    ImageSourceEntryState::Decoded { decoded, .. } => {
-                        (decoded.width, decoded.height)
-                    }
-                    ImageSourceEntryState::Failed { message, .. } => {
-                        panic!("decode failed: {message}");
-                    }
-                    other => panic!("expected Decoded state after inbox apply, got {other:?}"),
+        let (decoded_width, decoded_height) = with_image_source_loader(&mut app, |loader, _app| {
+            let entries = loader
+                .runtime
+                .entries
+                .lock()
+                .expect("poisoned ImageSourceRuntime mutex");
+            let entry = entries.get(&request).expect("expected entry after decode");
+            match &entry.state {
+                ImageSourceEntryState::Decoded { decoded, .. } => (decoded.width, decoded.height),
+                ImageSourceEntryState::Failed { message, .. } => {
+                    panic!("decode failed: {message}");
                 }
-            })
-            .expect("dispatcher installed");
+                other => panic!("expected Decoded state after inbox apply, got {other:?}"),
+            }
+        })
+        .expect("image source loader Resource access should succeed")
+        .expect("dispatcher should be installed");
 
         // Now that we're decoded, the next use should schedule a GPU upload.
-        let state = use_image_source_state(&mut host, window, &src);
+        let state = use_image_source_state(&mut app, window, &src)
+            .expect("image source Resource access should succeed");
         let (width, height) = state
             .intrinsic_size_px
             .unwrap_or((decoded_width, decoded_height));
-        let token = host
-            .effects
+        let token = app
+            .flush_effects()
             .iter()
             .find_map(|e| match e {
                 Effect::ImageRegisterRgba8 { token, .. } => Some(*token),
@@ -1716,8 +1625,9 @@ mod tests {
             width,
             height,
         };
-        let _ = crate::UiAssets::handle_event(&mut host, window, &event);
-        let rev2 = host.models().revision(&model).unwrap_or(0);
+        crate::UiAssets::handle_event(&mut app, window, &event)
+            .expect("UI assets Resource access should succeed");
+        let rev2 = app.models().revision(&model).unwrap_or(0);
         assert!(rev2 > rev1, "expected GPU-ready to bump signal model");
     }
 
@@ -1725,11 +1635,9 @@ mod tests {
     #[test]
     fn image_source_url_fetch_drives_decode_and_gpu_ready_bumps_signal_model() {
         let dispatcher = Arc::new(QueuedDispatcher::default());
-        let mut host = TestHost {
-            frame_id: FrameId(1),
-            ..Default::default()
-        };
-        host.set_global::<DispatcherHandle>(dispatcher.clone());
+        let mut app = Application::new();
+        app.set_frame_id(FrameId(1));
+        app.set_global::<DispatcherHandle>(dispatcher.clone());
         let window = AppWindowId::default();
 
         let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -1738,21 +1646,25 @@ mod tests {
         let server = OneShotHttpImageServer::serve("image/jpeg", bytes);
         let src = ImageSource::from_url(server.url().to_string());
 
-        let model = with_image_source_loader(&mut host, |loader, host| {
-            loader.use_signal_model(host, &src, ImageSourceOptions::default())
+        let model = with_image_source_loader(&mut app, |loader, app| {
+            loader.use_signal_model(app, &src, ImageSourceOptions::default())
         })
-        .expect("dispatcher installed");
-        let rev0 = host.models().revision(&model).unwrap_or(0);
+        .expect("image source loader Resource access should succeed")
+        .expect("dispatcher should be installed")
+        .expect("signal model Resource access should succeed");
+        let rev0 = app.models().revision(&model).unwrap_or(0);
 
-        let _ = use_image_source_state(&mut host, window, &src);
+        use_image_source_state(&mut app, window, &src)
+            .expect("image source Resource access should succeed");
         dispatcher.run_background_tasks();
 
-        let runtime = with_image_source_loader(&mut host, |loader, _host| loader.runtime.clone())
-            .expect("dispatcher installed");
+        let runtime = with_image_source_loader(&mut app, |loader, _app| loader.runtime.clone())
+            .expect("image source loader Resource access should succeed")
+            .expect("dispatcher should be installed");
         for msg in runtime.inbox.drain() {
-            runtime.apply_msg(&mut host, msg);
+            runtime.apply_msg(&mut app, msg);
         }
-        let rev1 = host.models().revision(&model).unwrap_or(0);
+        let rev1 = app.models().revision(&model).unwrap_or(0);
         assert!(
             rev1 > rev0,
             "expected URL decode completion to bump signal model"
@@ -1763,32 +1675,31 @@ mod tests {
             color_space: ImageColorSpace::Srgb,
             reload_epoch: 0,
         };
-        let (decoded_width, decoded_height) =
-            with_image_source_loader(&mut host, |loader, _host| {
-                let entries = loader
-                    .runtime
-                    .entries
-                    .lock()
-                    .expect("poisoned ImageSourceRuntime mutex");
-                let entry = entries.get(&request).expect("expected entry after decode");
-                match &entry.state {
-                    ImageSourceEntryState::Decoded { decoded, .. } => {
-                        (decoded.width, decoded.height)
-                    }
-                    ImageSourceEntryState::Failed { message, .. } => {
-                        panic!("url decode failed: {message}");
-                    }
-                    other => panic!("expected Decoded state after inbox apply, got {other:?}"),
+        let (decoded_width, decoded_height) = with_image_source_loader(&mut app, |loader, _app| {
+            let entries = loader
+                .runtime
+                .entries
+                .lock()
+                .expect("poisoned ImageSourceRuntime mutex");
+            let entry = entries.get(&request).expect("expected entry after decode");
+            match &entry.state {
+                ImageSourceEntryState::Decoded { decoded, .. } => (decoded.width, decoded.height),
+                ImageSourceEntryState::Failed { message, .. } => {
+                    panic!("url decode failed: {message}");
                 }
-            })
-            .expect("dispatcher installed");
+                other => panic!("expected Decoded state after inbox apply, got {other:?}"),
+            }
+        })
+        .expect("image source loader Resource access should succeed")
+        .expect("dispatcher should be installed");
 
-        let state = use_image_source_state(&mut host, window, &src);
+        let state = use_image_source_state(&mut app, window, &src)
+            .expect("image source Resource access should succeed");
         let (width, height) = state
             .intrinsic_size_px
             .unwrap_or((decoded_width, decoded_height));
-        let token = host
-            .effects
+        let token = app
+            .flush_effects()
             .iter()
             .find_map(|e| match e {
                 Effect::ImageRegisterRgba8 { token, .. } => Some(*token),
@@ -1803,8 +1714,9 @@ mod tests {
             width,
             height,
         };
-        let _ = crate::UiAssets::handle_event(&mut host, window, &event);
-        let rev2 = host.models().revision(&model).unwrap_or(0);
+        crate::UiAssets::handle_event(&mut app, window, &event)
+            .expect("UI assets Resource access should succeed");
+        let rev2 = app.models().revision(&model).unwrap_or(0);
         assert!(rev2 > rev1, "expected GPU-ready to bump signal model");
     }
 
@@ -1812,25 +1724,23 @@ mod tests {
     #[test]
     fn image_source_path_request_key_includes_reload_epoch() {
         let dispatcher = Arc::new(QueuedDispatcher::default());
-        let mut host = TestHost {
-            frame_id: FrameId(1),
-            ..Default::default()
-        };
-        host.set_global::<DispatcherHandle>(dispatcher.clone());
-        host.set_global(AssetReloadEpoch(0));
+        let mut app = Application::new();
+        app.set_frame_id(FrameId(1));
+        app.set_global::<DispatcherHandle>(dispatcher.clone());
         let window = AppWindowId::default();
 
         let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("../../assets/textures/test.jpg");
         let src = ImageSource::from_native_file_path(path);
 
-        let _ = use_image_source_state(&mut host, window, &src);
+        use_image_source_state(&mut app, window, &src)
+            .expect("image source Resource access should succeed");
         let request0 = ImageSourceRequestKey {
             source: src.id,
             color_space: ImageColorSpace::Srgb,
             reload_epoch: 0,
         };
-        let has0 = with_image_source_loader(&mut host, |loader, _host| {
+        let has0 = with_image_source_loader(&mut app, |loader, _app| {
             loader
                 .runtime
                 .entries
@@ -1838,17 +1748,20 @@ mod tests {
                 .expect("poisoned ImageSourceRuntime mutex")
                 .contains_key(&request0)
         })
-        .expect("dispatcher installed");
+        .expect("image source loader Resource access should succeed")
+        .expect("dispatcher should be installed");
         assert!(has0, "expected entry for reload_epoch=0");
 
-        fret_runtime::bump_asset_reload_epoch(&mut host);
-        let _ = use_image_source_state(&mut host, window, &src);
+        fret_runtime::bump_asset_reload_epoch(&mut app)
+            .expect("asset reload epoch Resource should update");
+        use_image_source_state(&mut app, window, &src)
+            .expect("image source Resource access should succeed");
         let request1 = ImageSourceRequestKey {
             source: src.id,
             color_space: ImageColorSpace::Srgb,
             reload_epoch: 1,
         };
-        let has1 = with_image_source_loader(&mut host, |loader, _host| {
+        let has1 = with_image_source_loader(&mut app, |loader, _app| {
             loader
                 .runtime
                 .entries
@@ -1856,18 +1769,17 @@ mod tests {
                 .expect("poisoned ImageSourceRuntime mutex")
                 .contains_key(&request1)
         })
-        .expect("dispatcher installed");
+        .expect("image source loader Resource access should succeed")
+        .expect("dispatcher should be installed");
         assert!(has1, "expected entry for reload_epoch=1");
     }
 
     #[test]
     fn image_source_entries_gc_removes_stale_ready_entries() {
         let dispatcher = Arc::new(QueuedDispatcher::default());
-        let mut host = TestHost {
-            frame_id: FrameId(1),
-            ..Default::default()
-        };
-        host.set_global::<DispatcherHandle>(dispatcher.clone());
+        let mut app = Application::new();
+        app.set_frame_id(FrameId(1));
+        app.set_global::<DispatcherHandle>(dispatcher.clone());
 
         let window = AppWindowId::default();
 
@@ -1875,7 +1787,8 @@ mod tests {
             let bytes: Arc<[u8]> = vec![0u8; 16].into();
             ImageSource::from_bytes(bytes)
         };
-        let _ = use_image_source_state(&mut host, window, &src1);
+        use_image_source_state(&mut app, window, &src1)
+            .expect("image source Resource access should succeed");
 
         let request1 = ImageSourceRequestKey {
             source: src1.id,
@@ -1884,7 +1797,7 @@ mod tests {
         };
 
         // Make entry1 eligible for GC by forcing it into a stable state.
-        with_image_source_loader(&mut host, |loader, _host| {
+        with_image_source_loader(&mut app, |loader, _app| {
             let mut entries = loader
                 .runtime
                 .entries
@@ -1896,9 +1809,10 @@ mod tests {
                 intrinsic_size_px: (1, 1),
             };
         })
-        .expect("dispatcher installed");
+        .expect("image source loader Resource access should succeed")
+        .expect("dispatcher should be installed");
 
-        let len1 = with_image_source_loader(&mut host, |loader, _host| {
+        let len1 = with_image_source_loader(&mut app, |loader, _app| {
             loader
                 .runtime
                 .entries
@@ -1906,18 +1820,20 @@ mod tests {
                 .expect("poisoned ImageSourceRuntime mutex")
                 .len()
         })
-        .unwrap();
+        .expect("image source loader Resource access should succeed")
+        .expect("dispatcher should be installed");
         assert_eq!(len1, 1);
 
         // Advance far enough that the entry becomes stale, then create a new request to trigger GC.
-        host.set_frame(2200);
+        app.set_frame_id(FrameId(2200));
         let src2: ImageSource = {
             let bytes: Arc<[u8]> = vec![1u8; 16].into();
             ImageSource::from_bytes(bytes)
         };
-        let _ = use_image_source_state(&mut host, window, &src2);
+        use_image_source_state(&mut app, window, &src2)
+            .expect("image source Resource access should succeed");
 
-        let len2 = with_image_source_loader(&mut host, |loader, _host| {
+        let len2 = with_image_source_loader(&mut app, |loader, _app| {
             loader
                 .runtime
                 .entries
@@ -1925,10 +1841,11 @@ mod tests {
                 .expect("poisoned ImageSourceRuntime mutex")
                 .len()
         })
-        .unwrap();
+        .expect("image source loader Resource access should succeed")
+        .expect("dispatcher should be installed");
         assert_eq!(len2, 1);
 
-        let has_src1 = with_image_source_loader(&mut host, |loader, _host| {
+        let has_src1 = with_image_source_loader(&mut app, |loader, _app| {
             loader
                 .runtime
                 .entries
@@ -1936,18 +1853,17 @@ mod tests {
                 .expect("poisoned ImageSourceRuntime mutex")
                 .contains_key(&request1)
         })
-        .unwrap();
+        .expect("image source loader Resource access should succeed")
+        .expect("dispatcher should be installed");
         assert!(!has_src1);
     }
 
     #[test]
     fn image_source_does_not_retain_source_bytes_after_background_tasks_are_dropped() {
         let dispatcher = Arc::new(QueuedDispatcher::default());
-        let mut host = TestHost {
-            frame_id: FrameId(1),
-            ..Default::default()
-        };
-        host.set_global::<DispatcherHandle>(dispatcher.clone());
+        let mut app = Application::new();
+        app.set_frame_id(FrameId(1));
+        app.set_global::<DispatcherHandle>(dispatcher.clone());
 
         let window = AppWindowId::default();
 
@@ -1955,7 +1871,8 @@ mod tests {
         let weak = Arc::downgrade(&bytes);
         let src = ImageSource::from_bytes(bytes.clone());
 
-        let _ = use_image_source_state(&mut host, window, &src);
+        use_image_source_state(&mut app, window, &src)
+            .expect("image source Resource access should succeed");
         drop(src);
         drop(bytes);
 
@@ -2003,61 +1920,57 @@ mod tests {
     #[test]
     fn bundle_asset_request_same_revision_reuses_signal_model_and_request_key() {
         let dispatcher = Arc::new(QueuedDispatcher::default());
-        let mut host = TestHost {
-            frame_id: FrameId(1),
-            ..Default::default()
-        };
-        host.set_global::<DispatcherHandle>(dispatcher);
+        let mut app = Application::new();
+        app.set_frame_id(FrameId(1));
+        app.set_global::<DispatcherHandle>(dispatcher);
         let window = AppWindowId::default();
         let request = AssetRequest::new(AssetLocator::bundle("app", "images/logo.png"));
 
-        install_bundle_image_asset(&mut host, AssetRevision(1), [1u8, 2, 3, 4]);
+        install_bundle_image_asset(&mut app, AssetRevision(1), [1u8, 2, 3, 4]);
         let (source1, model1, request_key1, state1) =
-            resolve_bundle_image_request_state(&mut host, window, &request);
+            resolve_bundle_image_request_state(&mut app, window, &request);
         assert_eq!(state1.status, ImageLoadingStatus::Loading);
-        assert!(image_source_has_entry(&mut host, request_key1));
-        assert_eq!(image_source_entry_count(&mut host), 1);
+        assert!(image_source_has_entry(&mut app, request_key1));
+        assert_eq!(image_source_entry_count(&mut app), 1);
 
-        install_bundle_image_asset(&mut host, AssetRevision(1), [9u8, 9, 9, 9]);
+        install_bundle_image_asset(&mut app, AssetRevision(1), [9u8, 9, 9, 9]);
         let (source2, model2, request_key2, state2) =
-            resolve_bundle_image_request_state(&mut host, window, &request);
+            resolve_bundle_image_request_state(&mut app, window, &request);
 
         assert_eq!(state2.status, ImageLoadingStatus::Loading);
         assert_eq!(source1.id(), source2.id());
         assert_eq!(model1.id(), model2.id());
         assert_eq!(request_key1, request_key2);
-        assert!(image_source_has_entry(&mut host, request_key2));
-        assert_eq!(image_source_entry_count(&mut host), 1);
+        assert!(image_source_has_entry(&mut app, request_key2));
+        assert_eq!(image_source_entry_count(&mut app), 1);
     }
 
     #[cfg(feature = "ui")]
     #[test]
     fn bundle_asset_request_revision_change_creates_new_signal_model_and_request_key() {
         let dispatcher = Arc::new(QueuedDispatcher::default());
-        let mut host = TestHost {
-            frame_id: FrameId(1),
-            ..Default::default()
-        };
-        host.set_global::<DispatcherHandle>(dispatcher);
+        let mut app = Application::new();
+        app.set_frame_id(FrameId(1));
+        app.set_global::<DispatcherHandle>(dispatcher);
         let window = AppWindowId::default();
         let request = AssetRequest::new(AssetLocator::bundle("app", "images/logo.png"));
 
-        install_bundle_image_asset(&mut host, AssetRevision(1), [1u8, 2, 3, 4]);
+        install_bundle_image_asset(&mut app, AssetRevision(1), [1u8, 2, 3, 4]);
         let (source1, model1, request_key1, state1) =
-            resolve_bundle_image_request_state(&mut host, window, &request);
+            resolve_bundle_image_request_state(&mut app, window, &request);
         assert_eq!(state1.status, ImageLoadingStatus::Loading);
-        assert!(image_source_has_entry(&mut host, request_key1));
+        assert!(image_source_has_entry(&mut app, request_key1));
 
-        install_bundle_image_asset(&mut host, AssetRevision(2), [9u8, 9, 9, 9]);
+        install_bundle_image_asset(&mut app, AssetRevision(2), [9u8, 9, 9, 9]);
         let (source2, model2, request_key2, state2) =
-            resolve_bundle_image_request_state(&mut host, window, &request);
+            resolve_bundle_image_request_state(&mut app, window, &request);
 
         assert_eq!(state2.status, ImageLoadingStatus::Loading);
         assert_ne!(source1.id(), source2.id());
         assert_ne!(model1.id(), model2.id());
         assert_ne!(request_key1, request_key2);
-        assert!(image_source_has_entry(&mut host, request_key1));
-        assert!(image_source_has_entry(&mut host, request_key2));
-        assert_eq!(image_source_entry_count(&mut host), 2);
+        assert!(image_source_has_entry(&mut app, request_key1));
+        assert!(image_source_has_entry(&mut app, request_key2));
+        assert_eq!(image_source_entry_count(&mut app), 2);
     }
 }

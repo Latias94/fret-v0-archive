@@ -1,6 +1,6 @@
 use super::super::*;
 
-impl<'cx, 'a, H: UiHost> ImUiFacade<'cx, 'a, H> {
+impl<'cx, 'a, H> ImUiFacade<'cx, 'a, H> {
     pub fn input_text_completion_model(
         &mut self,
         id: &str,

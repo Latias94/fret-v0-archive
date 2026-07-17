@@ -1,7 +1,5 @@
 use super::ElementHostWidget;
 use crate::declarative::prelude::*;
-use fret_runtime::DragHost;
-use std::sync::Arc;
 
 fn position_local(bounds: Rect, mapped: Point) -> Point {
     Point::new(
@@ -20,9 +18,9 @@ struct PressablePressTracking {
     down_hit_pressable_target_in_descendant_subtree: bool,
 }
 
-pub(super) fn handle_pressable<H: UiHost>(
+pub(super) fn handle_pressable(
     this: &mut ElementHostWidget,
-    cx: &mut EventCx<'_, H>,
+    cx: &mut EventCx<'_>,
     window: AppWindowId,
     props: PressableProps,
     event: &Event,
@@ -36,294 +34,6 @@ pub(super) fn handle_pressable<H: UiHost>(
         .global::<fret_core::WindowMetricsService>()
         .and_then(|svc| svc.scale_factor(window))
         .unwrap_or(1.0);
-
-    struct PressablePointerHookHost<'a, H: UiHost> {
-        app: &'a mut H,
-        window: AppWindowId,
-        element: crate::GlobalElementId,
-        node: NodeId,
-        bounds: Rect,
-        source_test_id: Option<Arc<str>>,
-        input_ctx: &'a fret_runtime::InputContext,
-        prevented_default_actions: &'a mut fret_runtime::DefaultActionSet,
-        requested_focus_target: &'a mut Option<crate::GlobalElementId>,
-        requested_capture: &'a mut Option<Option<NodeId>>,
-        requested_cursor: &'a mut Option<fret_core::CursorIcon>,
-        notify_requested: &'a mut bool,
-        notify_requested_location: &'a mut Option<crate::widget::UiSourceLocation>,
-        invalidations: &'a mut Vec<(NodeId, Invalidation)>,
-    }
-
-    impl<H: UiHost> action::UiActionHost for PressablePointerHookHost<'_, H> {
-        fn models_mut(&mut self) -> &mut fret_runtime::ModelStore {
-            self.app.models_mut()
-        }
-
-        fn push_effect(&mut self, effect: Effect) {
-            match effect {
-                Effect::SetTimer {
-                    window: Some(window),
-                    token,
-                    ..
-                } if window == self.window => {
-                    crate::elements::record_timer_target(
-                        &mut *self.app,
-                        window,
-                        token,
-                        self.element,
-                    );
-                }
-                Effect::CancelTimer { token } => {
-                    crate::elements::clear_timer_target(&mut *self.app, self.window, token);
-                }
-                _ => {}
-            }
-            self.app.push_effect(effect);
-        }
-
-        fn request_redraw(&mut self, window: AppWindowId) {
-            self.app.request_redraw(window);
-        }
-
-        fn next_timer_token(&mut self) -> fret_runtime::TimerToken {
-            self.app.next_timer_token()
-        }
-
-        fn next_clipboard_token(&mut self) -> fret_runtime::ClipboardToken {
-            self.app.next_clipboard_token()
-        }
-
-        fn next_share_sheet_token(&mut self) -> fret_runtime::ShareSheetToken {
-            self.app.next_share_sheet_token()
-        }
-
-        fn record_transient_event(&mut self, cx: action::ActionCx, key: u64) {
-            crate::elements::record_transient_event(&mut *self.app, cx.window, cx.target, key);
-        }
-
-        fn record_pending_command_dispatch_source(
-            &mut self,
-            cx: action::ActionCx,
-            command: &fret_runtime::CommandId,
-            reason: ActivateReason,
-        ) {
-            crate::action::record_pending_command_dispatch_source_if_enabled(
-                self.app,
-                cx,
-                command,
-                reason,
-                self.source_test_id.clone(),
-            );
-        }
-
-        #[track_caller]
-        fn notify(&mut self, _cx: action::ActionCx) {
-            *self.notify_requested = true;
-            if self.notify_requested_location.is_none() {
-                let caller = std::panic::Location::caller();
-                *self.notify_requested_location = Some(crate::widget::UiSourceLocation {
-                    file: caller.file(),
-                    line: caller.line(),
-                    column: caller.column(),
-                });
-            }
-        }
-    }
-
-    impl<H: UiHost> action::UiFocusActionHost for PressablePointerHookHost<'_, H> {
-        fn request_focus(&mut self, target: crate::GlobalElementId) {
-            *self.requested_focus_target = Some(target);
-        }
-    }
-
-    impl<H: UiHost> action::UiPointerActionHost for PressablePointerHookHost<'_, H> {
-        fn bounds(&self) -> Rect {
-            self.bounds
-        }
-
-        fn capture_pointer(&mut self) {
-            *self.requested_capture = Some(Some(self.node));
-        }
-
-        fn release_pointer_capture(&mut self) {
-            *self.requested_capture = Some(None);
-        }
-
-        fn set_cursor_icon(&mut self, icon: fret_core::CursorIcon) {
-            if !self.input_ctx.caps.ui.cursor_icons {
-                return;
-            }
-            *self.requested_cursor = Some(icon);
-        }
-
-        fn prevent_default(&mut self, action: fret_runtime::DefaultAction) {
-            self.prevented_default_actions.insert(action);
-        }
-
-        fn invalidate(&mut self, invalidation: Invalidation) {
-            self.invalidations.push((self.node, invalidation));
-        }
-    }
-
-    impl<H: UiHost> action::UiDragActionHost for PressablePointerHookHost<'_, H> {
-        fn begin_drag_with_kind(
-            &mut self,
-            pointer_id: fret_core::PointerId,
-            kind: fret_runtime::DragKindId,
-            source_window: AppWindowId,
-            start: Point,
-        ) {
-            DragHost::begin_drag_with_kind(
-                &mut *self.app,
-                pointer_id,
-                kind,
-                source_window,
-                start,
-                (),
-            );
-        }
-
-        fn begin_cross_window_drag_with_kind(
-            &mut self,
-            pointer_id: fret_core::PointerId,
-            kind: fret_runtime::DragKindId,
-            source_window: AppWindowId,
-            start: Point,
-        ) {
-            DragHost::begin_cross_window_drag_with_kind(
-                &mut *self.app,
-                pointer_id,
-                kind,
-                source_window,
-                start,
-                (),
-            );
-        }
-
-        fn drag(&self, pointer_id: fret_core::PointerId) -> Option<&fret_runtime::DragSession> {
-            DragHost::drag(&*self.app, pointer_id)
-        }
-
-        fn drag_mut(
-            &mut self,
-            pointer_id: fret_core::PointerId,
-        ) -> Option<&mut fret_runtime::DragSession> {
-            DragHost::drag_mut(&mut *self.app, pointer_id)
-        }
-
-        fn cancel_drag(&mut self, pointer_id: fret_core::PointerId) {
-            DragHost::cancel_drag(&mut *self.app, pointer_id);
-        }
-    }
-
-    struct PressableActionHookHost<'a, H: UiHost> {
-        app: &'a mut H,
-        window: AppWindowId,
-        element: crate::GlobalElementId,
-        source_test_id: Option<Arc<str>>,
-        requested_focus: Option<&'a mut Option<NodeId>>,
-        requested_focus_target: Option<&'a mut Option<crate::GlobalElementId>>,
-        notify_requested: &'a mut bool,
-        notify_requested_location: &'a mut Option<crate::widget::UiSourceLocation>,
-    }
-
-    impl<H: UiHost> action::UiActionHost for PressableActionHookHost<'_, H> {
-        fn models_mut(&mut self) -> &mut fret_runtime::ModelStore {
-            self.app.models_mut()
-        }
-
-        fn push_effect(&mut self, effect: Effect) {
-            match effect {
-                Effect::SetTimer {
-                    window: Some(window),
-                    token,
-                    ..
-                } if window == self.window => {
-                    crate::elements::record_timer_target(
-                        &mut *self.app,
-                        window,
-                        token,
-                        self.element,
-                    );
-                }
-                Effect::CancelTimer { token } => {
-                    crate::elements::clear_timer_target(&mut *self.app, self.window, token);
-                }
-                _ => {}
-            }
-            self.app.push_effect(effect);
-        }
-
-        fn request_redraw(&mut self, window: AppWindowId) {
-            self.app.request_redraw(window);
-        }
-
-        fn next_timer_token(&mut self) -> fret_runtime::TimerToken {
-            self.app.next_timer_token()
-        }
-
-        fn next_clipboard_token(&mut self) -> fret_runtime::ClipboardToken {
-            self.app.next_clipboard_token()
-        }
-
-        fn next_share_sheet_token(&mut self) -> fret_runtime::ShareSheetToken {
-            self.app.next_share_sheet_token()
-        }
-
-        fn record_transient_event(&mut self, cx: action::ActionCx, key: u64) {
-            crate::elements::record_transient_event(&mut *self.app, cx.window, cx.target, key);
-        }
-
-        fn record_pending_command_dispatch_source(
-            &mut self,
-            cx: action::ActionCx,
-            command: &fret_runtime::CommandId,
-            reason: ActivateReason,
-        ) {
-            crate::action::record_pending_command_dispatch_source_if_enabled(
-                self.app,
-                cx,
-                command,
-                reason,
-                self.source_test_id.clone(),
-            );
-        }
-
-        fn record_pending_action_payload(
-            &mut self,
-            cx: action::ActionCx,
-            action: &fret_runtime::ActionId,
-            payload: Box<dyn std::any::Any + Send + Sync>,
-        ) {
-            crate::action::record_pending_action_payload_if_enabled(self.app, cx, action, payload);
-        }
-
-        #[track_caller]
-        fn notify(&mut self, _cx: action::ActionCx) {
-            *self.notify_requested = true;
-            if self.notify_requested_location.is_none() {
-                let caller = std::panic::Location::caller();
-                *self.notify_requested_location = Some(crate::widget::UiSourceLocation {
-                    file: caller.file(),
-                    line: caller.line(),
-                    column: caller.column(),
-                });
-            }
-        }
-    }
-
-    impl<H: UiHost> action::UiFocusActionHost for PressableActionHookHost<'_, H> {
-        fn request_focus(&mut self, target: crate::GlobalElementId) {
-            let (Some(requested_focus), Some(requested_focus_target)) = (
-                self.requested_focus.as_deref_mut(),
-                self.requested_focus_target.as_deref_mut(),
-            ) else {
-                return;
-            };
-            *requested_focus = None;
-            *requested_focus_target = Some(target);
-        }
-    }
 
     match event {
         Event::Pointer(pe) => match pe {
@@ -379,31 +89,23 @@ pub(super) fn handle_pressable<H: UiHost>(
                         pointer_type: *pointer_type,
                     };
 
-                    let mut host = PressablePointerHookHost {
-                        app: &mut *cx.app,
+                    let mut action_cx = action::PointerActionCx::new(
+                        &mut *cx.app,
                         window,
-                        element: this.element,
-                        node: cx.node,
-                        bounds: cx.bounds,
-                        source_test_id: props.a11y.test_id.clone(),
-                        input_ctx: &cx.input_ctx,
-                        prevented_default_actions: cx.prevented_default_actions,
-                        requested_focus_target: &mut cx.requested_focus_target,
-                        requested_capture: &mut cx.requested_capture,
-                        requested_cursor: &mut cx.requested_cursor,
-                        notify_requested: &mut cx.notify_requested,
-                        notify_requested_location: &mut cx.notify_requested_location,
-                        invalidations: &mut cx.invalidations,
-                    };
-
-                    if h(
-                        &mut host,
-                        action::ActionCx {
-                            window,
-                            target: this.element,
-                        },
-                        mv,
-                    ) {
+                        this.element,
+                        props.a11y.test_id.clone(),
+                        Some(&mut cx.notify_requested),
+                        Some(&mut cx.notify_requested_location),
+                        cx.node,
+                        cx.bounds,
+                        cx.input_ctx.caps.ui.cursor_icons,
+                        cx.prevented_default_actions,
+                        &mut cx.requested_focus_target,
+                        &mut cx.requested_capture,
+                        &mut cx.requested_cursor,
+                        &mut cx.invalidations,
+                    );
+                    if h(&mut action_cx, mv) {
                         cx.stop_propagation();
                     }
                 }
@@ -444,31 +146,24 @@ pub(super) fn handle_pressable<H: UiHost>(
                             .pointer_hit_pressable_target_in_descendant_subtree,
                     };
 
-                    let mut host = PressablePointerHookHost {
-                        app: &mut *cx.app,
+                    let mut action_cx = action::PointerActionCx::new(
+                        &mut *cx.app,
                         window,
-                        element: this.element,
-                        node: cx.node,
-                        bounds: cx.bounds,
-                        source_test_id: props.a11y.test_id.clone(),
-                        input_ctx: &cx.input_ctx,
-                        prevented_default_actions: cx.prevented_default_actions,
-                        requested_focus_target: &mut cx.requested_focus_target,
-                        requested_capture: &mut cx.requested_capture,
-                        requested_cursor: &mut cx.requested_cursor,
-                        notify_requested: &mut cx.notify_requested,
-                        notify_requested_location: &mut cx.notify_requested_location,
-                        invalidations: &mut cx.invalidations,
-                    };
+                        this.element,
+                        props.a11y.test_id.clone(),
+                        Some(&mut cx.notify_requested),
+                        Some(&mut cx.notify_requested_location),
+                        cx.node,
+                        cx.bounds,
+                        cx.input_ctx.caps.ui.cursor_icons,
+                        cx.prevented_default_actions,
+                        &mut cx.requested_focus_target,
+                        &mut cx.requested_capture,
+                        &mut cx.requested_cursor,
+                        &mut cx.invalidations,
+                    );
 
-                    match h(
-                        &mut host,
-                        action::ActionCx {
-                            window,
-                            target: this.element,
-                        },
-                        down,
-                    ) {
+                    match h(&mut action_cx, down) {
                         action::PressablePointerDownResult::Continue => {}
                         action::PressablePointerDownResult::SkipDefault => {
                             return;
@@ -587,32 +282,25 @@ pub(super) fn handle_pressable<H: UiHost>(
                         down_hit_is_pressable,
                     };
 
-                    let mut host = PressablePointerHookHost {
-                        app: &mut *cx.app,
+                    let mut action_cx = action::PointerActionCx::new(
+                        &mut *cx.app,
                         window,
-                        element: this.element,
-                        node: cx.node,
-                        bounds: cx.bounds,
-                        source_test_id: props.a11y.test_id.clone(),
-                        input_ctx: &cx.input_ctx,
-                        prevented_default_actions: cx.prevented_default_actions,
-                        requested_focus_target: &mut cx.requested_focus_target,
-                        requested_capture: &mut cx.requested_capture,
-                        requested_cursor: &mut cx.requested_cursor,
-                        notify_requested: &mut cx.notify_requested,
-                        notify_requested_location: &mut cx.notify_requested_location,
-                        invalidations: &mut cx.invalidations,
-                    };
+                        this.element,
+                        props.a11y.test_id.clone(),
+                        Some(&mut cx.notify_requested),
+                        Some(&mut cx.notify_requested_location),
+                        cx.node,
+                        cx.bounds,
+                        cx.input_ctx.caps.ui.cursor_icons,
+                        cx.prevented_default_actions,
+                        &mut cx.requested_focus_target,
+                        &mut cx.requested_capture,
+                        &mut cx.requested_cursor,
+                        &mut cx.invalidations,
+                    );
 
                     skip_activate = matches!(
-                        h(
-                            &mut host,
-                            action::ActionCx {
-                                window,
-                                target: this.element,
-                            },
-                            up,
-                        ),
+                        h(&mut action_cx, up),
                         action::PressablePointerUpResult::SkipActivate
                     );
                 }
@@ -675,44 +363,28 @@ pub(super) fn handle_pressable<H: UiHost>(
                     );
 
                     if let Some(h) = hook {
-                        let mut host = PressableActionHookHost {
-                            app: &mut *cx.app,
+                        let mut action_cx = action::ActionCx::new(
+                            &mut *cx.app,
                             window,
-                            element: this.element,
-                            source_test_id: props.a11y.test_id.clone(),
-                            requested_focus: None,
-                            requested_focus_target: None,
-                            notify_requested: &mut cx.notify_requested,
-                            notify_requested_location: &mut cx.notify_requested_location,
-                        };
-                        h(
-                            &mut host,
-                            action::ActionCx {
-                                window,
-                                target: this.element,
-                            },
-                            ActivateReason::Pointer,
+                            this.element,
+                            props.a11y.test_id.clone(),
+                            Some(&mut cx.notify_requested),
+                            Some(&mut cx.notify_requested_location),
                         );
+                        h(&mut action_cx, ActivateReason::Pointer);
                     }
                     if let Some(h) = focus_hook {
-                        let mut host = PressableActionHookHost {
-                            app: &mut *cx.app,
+                        let mut action_cx = action::FocusActionCx::new(
+                            &mut *cx.app,
                             window,
-                            element: this.element,
-                            source_test_id: props.a11y.test_id.clone(),
-                            requested_focus: Some(&mut cx.requested_focus),
-                            requested_focus_target: Some(&mut cx.requested_focus_target),
-                            notify_requested: &mut cx.notify_requested,
-                            notify_requested_location: &mut cx.notify_requested_location,
-                        };
-                        h(
-                            &mut host,
-                            action::ActionCx {
-                                window,
-                                target: this.element,
-                            },
-                            ActivateReason::Pointer,
+                            this.element,
+                            props.a11y.test_id.clone(),
+                            Some(&mut cx.notify_requested),
+                            Some(&mut cx.notify_requested_location),
+                            &mut cx.requested_focus_target,
+                            Some(&mut cx.requested_focus),
                         );
+                        h(&mut action_cx, ActivateReason::Pointer);
                     }
                 }
                 cx.release_pointer_capture();
@@ -799,44 +471,28 @@ pub(super) fn handle_pressable<H: UiHost>(
             );
 
             if let Some(h) = hook {
-                let mut host = PressableActionHookHost {
-                    app: &mut *cx.app,
+                let mut action_cx = action::ActionCx::new(
+                    &mut *cx.app,
                     window,
-                    element: this.element,
-                    source_test_id: props.a11y.test_id.clone(),
-                    requested_focus: None,
-                    requested_focus_target: None,
-                    notify_requested: &mut cx.notify_requested,
-                    notify_requested_location: &mut cx.notify_requested_location,
-                };
-                h(
-                    &mut host,
-                    action::ActionCx {
-                        window,
-                        target: this.element,
-                    },
-                    ActivateReason::Keyboard,
+                    this.element,
+                    props.a11y.test_id.clone(),
+                    Some(&mut cx.notify_requested),
+                    Some(&mut cx.notify_requested_location),
                 );
+                h(&mut action_cx, ActivateReason::Keyboard);
             }
             if let Some(h) = focus_hook {
-                let mut host = PressableActionHookHost {
-                    app: &mut *cx.app,
+                let mut action_cx = action::FocusActionCx::new(
+                    &mut *cx.app,
                     window,
-                    element: this.element,
-                    source_test_id: props.a11y.test_id.clone(),
-                    requested_focus: Some(&mut cx.requested_focus),
-                    requested_focus_target: Some(&mut cx.requested_focus_target),
-                    notify_requested: &mut cx.notify_requested,
-                    notify_requested_location: &mut cx.notify_requested_location,
-                };
-                h(
-                    &mut host,
-                    action::ActionCx {
-                        window,
-                        target: this.element,
-                    },
-                    ActivateReason::Keyboard,
+                    this.element,
+                    props.a11y.test_id.clone(),
+                    Some(&mut cx.notify_requested),
+                    Some(&mut cx.notify_requested_location),
+                    &mut cx.requested_focus_target,
+                    Some(&mut cx.requested_focus),
                 );
+                h(&mut action_cx, ActivateReason::Keyboard);
             }
             cx.invalidate_self(Invalidation::Paint);
             cx.request_redraw();
@@ -855,25 +511,15 @@ pub(super) fn handle_pressable<H: UiHost>(
                 return;
             };
 
-            let mut host = PressableActionHookHost {
-                app: &mut *cx.app,
+            let mut action_cx = action::ActionCx::new(
+                &mut *cx.app,
                 window,
-                element: this.element,
-                source_test_id: props.a11y.test_id.clone(),
-                requested_focus: None,
-                requested_focus_target: None,
-                notify_requested: &mut cx.notify_requested,
-                notify_requested_location: &mut cx.notify_requested_location,
-            };
-            if hook(
-                &mut host,
-                action::ActionCx {
-                    window,
-                    target: this.element,
-                },
-                *token,
-                outcome,
-            ) {
+                this.element,
+                props.a11y.test_id.clone(),
+                Some(&mut cx.notify_requested),
+                Some(&mut cx.notify_requested_location),
+            );
+            if hook(&mut action_cx, *token, outcome) {
                 cx.stop_propagation();
             }
         }

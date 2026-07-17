@@ -3,7 +3,7 @@ use std::sync::Arc;
 use fret_core::{Color, FontWeight, Px, SemanticsRole, TextAlign, TextOverflow, TextWrap};
 use fret_icons::{IconId, ids};
 use fret_ui::element::{AnyElement, SemanticsProps, TextProps};
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 use fret_ui_kit::declarative::icon as decl_icon;
 use fret_ui_kit::declarative::style as decl_style;
 use fret_ui_kit::typography;
@@ -26,7 +26,7 @@ fn muted_fg(theme: &Theme) -> Color {
         .unwrap_or_else(|| theme.color_required("foreground"))
 }
 
-fn tool_status_badge<H: UiHost>(cx: &mut ElementContext<'_, H>, status: ToolStatus) -> AnyElement {
+fn tool_status_badge(cx: &mut ElementContext<'_>, status: ToolStatus) -> AnyElement {
     let theme = Theme::global(&*cx.app).clone();
     Badge::new(status.label())
         .variant(status.badge_variant())
@@ -79,7 +79,7 @@ impl Sandbox {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let base_chrome = ChromeRefinement::default()
             .rounded_md()
             .border_1()
@@ -155,9 +155,9 @@ impl SandboxHeader {
         self
     }
 
-    fn into_trigger<H: UiHost>(
+    fn into_trigger(
         self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         open_model: fret_runtime::Model<bool>,
         is_open: bool,
     ) -> AnyElement {
@@ -281,7 +281,7 @@ impl SandboxContent {
         self
     }
 
-    fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let children = self.children;
         let body = ui::v_stack(move |_cx| children)
             .gap(Space::N0)
@@ -373,7 +373,7 @@ impl SandboxTabs {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         self.inner.into_element(cx)
     }
 }
@@ -382,8 +382,8 @@ impl SandboxTabs {
 mod tests {
     use super::*;
 
-    use fret_app::App;
     use fret_core::{AppWindowId, Point, Px, Rect, Size};
+    use fret_runtime::Application;
     use fret_ui::element::{ElementKind, Length};
 
     fn bounds() -> Rect {
@@ -406,7 +406,7 @@ mod tests {
     #[test]
     fn sandbox_header_label_can_shrink_within_trigger_row() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let title =
             "A very long sandbox title that should wrap instead of overflowing the header row";
         let open_model = app.models_mut().insert(false);
@@ -428,7 +428,7 @@ mod tests {
     #[test]
     fn sandbox_header_uses_shared_sm_typography_preset() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let title = "Sandbox";
         let open_model = app.models_mut().insert(false);
 

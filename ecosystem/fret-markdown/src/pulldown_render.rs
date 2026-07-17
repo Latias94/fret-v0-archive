@@ -8,13 +8,13 @@ use fret_ui_kit::ui;
 
 use super::*;
 
-pub(super) fn render_pulldown_events_root_with_code_block<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn render_pulldown_events_root_with_code_block(
+    cx: &mut ElementContext<'_>,
     theme: &Theme,
     markdown_theme: MarkdownTheme,
-    components: &MarkdownComponents<H>,
+    components: &MarkdownComponents,
     events: &[pulldown_cmark::Event<'static>],
-    render_code_block: crate::MarkdownCodeBlockRenderer<H>,
+    render_code_block: crate::MarkdownCodeBlockRenderer,
 ) -> AnyElement {
     let mut cursor = 0usize;
     let children = render_pulldown_blocks(
@@ -52,16 +52,16 @@ fn stop_matches(end: &pulldown_cmark::TagEnd, stop: PulldownStop) -> bool {
     }
 }
 
-fn render_pulldown_blocks<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn render_pulldown_blocks(
+    cx: &mut ElementContext<'_>,
     theme: &Theme,
     markdown_theme: MarkdownTheme,
-    components: &MarkdownComponents<H>,
+    components: &MarkdownComponents,
     events: &[pulldown_cmark::Event<'static>],
     cursor: &mut usize,
     stop: Option<PulldownStop>,
     list_depth: usize,
-    render_code_block: crate::MarkdownCodeBlockRenderer<H>,
+    render_code_block: crate::MarkdownCodeBlockRenderer,
 ) -> Vec<AnyElement> {
     use pulldown_cmark::{Event, Tag, TagEnd};
 
@@ -171,11 +171,11 @@ fn render_pulldown_blocks<H: UiHost>(
     out
 }
 
-fn render_pulldown_table<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn render_pulldown_table(
+    cx: &mut ElementContext<'_>,
     theme: &Theme,
     markdown_theme: MarkdownTheme,
-    components: &MarkdownComponents<H>,
+    components: &MarkdownComponents,
     events: &[pulldown_cmark::Event<'static>],
     cursor: &mut usize,
 ) -> AnyElement {
@@ -343,11 +343,11 @@ fn parse_pulldown_table_cell(
     inline_pieces_from_events_unwrapped(&events[start..*cursor])
 }
 
-fn render_table_cell<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn render_table_cell(
+    cx: &mut ElementContext<'_>,
     theme: &Theme,
     markdown_theme: MarkdownTheme,
-    components: &MarkdownComponents<H>,
+    components: &MarkdownComponents,
     is_header: bool,
     row_index: usize,
     col_index: usize,
@@ -400,11 +400,11 @@ fn render_table_cell<H: UiHost>(
     })
 }
 
-fn render_pulldown_paragraph<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn render_pulldown_paragraph(
+    cx: &mut ElementContext<'_>,
     theme: &Theme,
     markdown_theme: MarkdownTheme,
-    components: &MarkdownComponents<H>,
+    components: &MarkdownComponents,
     events: &[pulldown_cmark::Event<'static>],
     cursor: &mut usize,
 ) -> AnyElement {
@@ -428,11 +428,11 @@ fn render_pulldown_paragraph<H: UiHost>(
     )
 }
 
-fn render_pulldown_heading<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn render_pulldown_heading(
+    cx: &mut ElementContext<'_>,
     theme: &Theme,
     markdown_theme: MarkdownTheme,
-    components: &MarkdownComponents<H>,
+    components: &MarkdownComponents,
     events: &[pulldown_cmark::Event<'static>],
     cursor: &mut usize,
     level: u8,
@@ -478,13 +478,13 @@ fn render_pulldown_heading<H: UiHost>(
     )
 }
 
-fn render_pulldown_code_block<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-    components: &MarkdownComponents<H>,
+fn render_pulldown_code_block(
+    cx: &mut ElementContext<'_>,
+    components: &MarkdownComponents,
     events: &[pulldown_cmark::Event<'static>],
     cursor: &mut usize,
     kind: pulldown_cmark::CodeBlockKind<'static>,
-    render_code_block: crate::MarkdownCodeBlockRenderer<H>,
+    render_code_block: crate::MarkdownCodeBlockRenderer,
 ) -> AnyElement {
     use pulldown_cmark::{CodeBlockKind, Event, TagEnd};
 
@@ -527,15 +527,15 @@ fn render_pulldown_code_block<H: UiHost>(
     }
 }
 
-fn render_pulldown_blockquote<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn render_pulldown_blockquote(
+    cx: &mut ElementContext<'_>,
     theme: &Theme,
     markdown_theme: MarkdownTheme,
-    components: &MarkdownComponents<H>,
+    components: &MarkdownComponents,
     events: &[pulldown_cmark::Event<'static>],
     cursor: &mut usize,
     list_depth: usize,
-    render_code_block: crate::MarkdownCodeBlockRenderer<H>,
+    render_code_block: crate::MarkdownCodeBlockRenderer,
 ) -> AnyElement {
     *cursor += 1;
     let children = render_pulldown_blocks(
@@ -552,8 +552,8 @@ fn render_pulldown_blockquote<H: UiHost>(
     render_blockquote_container(cx, theme, markdown_theme, children)
 }
 
-fn render_blockquote_container<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn render_blockquote_container(
+    cx: &mut ElementContext<'_>,
     _theme: &Theme,
     markdown_theme: MarkdownTheme,
     children: Vec<AnyElement>,
@@ -578,16 +578,16 @@ fn render_blockquote_container<H: UiHost>(
     })
 }
 
-fn render_pulldown_list<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn render_pulldown_list(
+    cx: &mut ElementContext<'_>,
     theme: &Theme,
     markdown_theme: MarkdownTheme,
-    components: &MarkdownComponents<H>,
+    components: &MarkdownComponents,
     events: &[pulldown_cmark::Event<'static>],
     cursor: &mut usize,
     start: Option<u64>,
     list_depth: usize,
-    render_code_block: crate::MarkdownCodeBlockRenderer<H>,
+    render_code_block: crate::MarkdownCodeBlockRenderer,
 ) -> AnyElement {
     use pulldown_cmark::{Event, Tag, TagEnd};
 
@@ -737,11 +737,11 @@ fn render_pulldown_list<H: UiHost>(
     cx.container(props, |_cx| vec![list_el])
 }
 
-fn render_task_list_marker<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn render_task_list_marker(
+    cx: &mut ElementContext<'_>,
     theme: &Theme,
     markdown_theme: MarkdownTheme,
-    components: &MarkdownComponents<H>,
+    components: &MarkdownComponents,
     checked: bool,
     label: Arc<str>,
 ) -> AnyElement {
@@ -788,16 +788,16 @@ fn render_task_list_marker<H: UiHost>(
     )
 }
 
-fn render_pulldown_footnote_definition<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn render_pulldown_footnote_definition(
+    cx: &mut ElementContext<'_>,
     theme: &Theme,
     markdown_theme: MarkdownTheme,
-    components: &MarkdownComponents<H>,
+    components: &MarkdownComponents,
     events: &[pulldown_cmark::Event<'static>],
     cursor: &mut usize,
     label: Arc<str>,
     list_depth: usize,
-    render_code_block: crate::MarkdownCodeBlockRenderer<H>,
+    render_code_block: crate::MarkdownCodeBlockRenderer,
 ) -> AnyElement {
     *cursor += 1;
     let children = render_pulldown_blocks(

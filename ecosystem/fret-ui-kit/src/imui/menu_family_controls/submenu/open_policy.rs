@@ -1,7 +1,5 @@
 use std::sync::Arc;
 
-use fret_ui::UiHost;
-
 use crate::imui::{ResponseExt, UiWriterImUiFacadeExt, popup_overlay::ImUiPopupMenuPolicyState};
 
 use super::super::submenu_state;
@@ -20,7 +18,7 @@ pub(super) struct SubmenuOpenPolicyInput<'a> {
     pub(super) trigger: &'a ResponseExt,
 }
 
-pub(super) fn reconcile_submenu_after_trigger<H: UiHost, W: UiWriterImUiFacadeExt<H> + ?Sized>(
+pub(super) fn reconcile_submenu_after_trigger<H, W: UiWriterImUiFacadeExt<H> + ?Sized>(
     ui: &mut W,
     input: SubmenuOpenPolicyInput<'_>,
 ) {

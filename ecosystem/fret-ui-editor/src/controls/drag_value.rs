@@ -12,9 +12,9 @@ use crate::controls::numeric_input::{NumericFormatFn, NumericParseFn, NumericVal
 use crate::primitives::drag_value_core::DragValueScalar;
 use crate::primitives::{EditSessionOutcome, NumericPresentation};
 use fret_runtime::Model;
-use fret_ui::action::{ActionCx, UiActionHost};
+use fret_ui::ElementContext;
+use fret_ui::action::ActionCx;
 use fret_ui::element::AnyElement;
-use fret_ui::{ElementContext, UiHost};
 
 #[cfg(test)]
 mod tests;
@@ -31,8 +31,7 @@ use element::drag_value_into_element_keyed;
 pub use options::DragValueOptions;
 
 pub type DragValueOutcome = EditSessionOutcome;
-pub type OnDragValueOutcome =
-    Arc<dyn Fn(&mut dyn UiActionHost, ActionCx, DragValueOutcome) + 'static>;
+pub type OnDragValueOutcome = Arc<dyn for<'a> Fn(&mut ActionCx<'a>, DragValueOutcome) + 'static>;
 
 #[derive(Clone)]
 pub struct DragValue<T> {
@@ -83,7 +82,7 @@ where
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let model_id = self.model.id();
         let loc = Location::caller();
         let callsite = (loc.file(), loc.line(), loc.column());
@@ -100,7 +99,7 @@ where
         }
     }
 
-    fn into_element_keyed<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn into_element_keyed(self, cx: &mut ElementContext<'_>) -> AnyElement {
         drag_value_into_element_keyed(self, cx)
     }
 }

@@ -6,12 +6,12 @@ fn render_transform_affects_hit_testing_and_pointer_event_coordinates() {
         delta: Point,
     }
 
-    impl<H: UiHost> Widget<H> for TransformRoot {
+    impl Widget for TransformRoot {
         fn render_transform(&self, _bounds: Rect) -> Option<Transform2D> {
             Some(Transform2D::translation(self.delta))
         }
 
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let Some(&child) = cx.children.first() else {
                 return cx.available;
             };
@@ -20,7 +20,7 @@ fn render_transform_affects_hit_testing_and_pointer_event_coordinates() {
             cx.available
         }
 
-        fn paint(&mut self, cx: &mut PaintCx<'_, H>) {
+        fn paint(&mut self, cx: &mut PaintCx<'_>) {
             let Some(&child) = cx.children.first() else {
                 return;
             };
@@ -34,8 +34,8 @@ fn render_transform_affects_hit_testing_and_pointer_event_coordinates() {
         last_pos: Model<Point>,
     }
 
-    impl<H: UiHost> Widget<H> for RecordPointerPos {
-        fn event(&mut self, cx: &mut EventCx<'_, H>, event: &Event) {
+    impl Widget for RecordPointerPos {
+        fn event(&mut self, cx: &mut EventCx<'_>, event: &Event) {
             match event {
                 Event::Pointer(PointerEvent::Down { position, .. }) => {
                     let _ = cx
@@ -55,7 +55,7 @@ fn render_transform_affects_hit_testing_and_pointer_event_coordinates() {
             }
         }
 
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             cx.available
         }
     }
@@ -124,13 +124,13 @@ fn map_window_point_to_node_layout_space_uses_child_edges_under_stale_parent_poi
         delta: Point,
     }
 
-    impl<H: UiHost> Widget<H> for ChildTranslate {
+    impl Widget for ChildTranslate {
         fn children_render_transform(&self, _bounds: Rect) -> Option<Transform2D> {
             Some(Transform2D::translation(self.delta))
         }
     }
 
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(AppWindowId::default());
 
     let root = ui.create_node(TestStack);
@@ -160,12 +160,12 @@ fn nested_render_transforms_compose_for_pointer_event_coordinates() {
         delta: Point,
     }
 
-    impl<H: UiHost> Widget<H> for TranslateRoot {
+    impl Widget for TranslateRoot {
         fn render_transform(&self, _bounds: Rect) -> Option<Transform2D> {
             Some(Transform2D::translation(self.delta))
         }
 
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let Some(&child) = cx.children.first() else {
                 return cx.available;
             };
@@ -174,7 +174,7 @@ fn nested_render_transforms_compose_for_pointer_event_coordinates() {
             cx.available
         }
 
-        fn paint(&mut self, cx: &mut PaintCx<'_, H>) {
+        fn paint(&mut self, cx: &mut PaintCx<'_>) {
             let Some(&child) = cx.children.first() else {
                 return;
             };
@@ -187,12 +187,12 @@ fn nested_render_transforms_compose_for_pointer_event_coordinates() {
         scale: f32,
     }
 
-    impl<H: UiHost> Widget<H> for ScaleRoot {
+    impl Widget for ScaleRoot {
         fn render_transform(&self, _bounds: Rect) -> Option<Transform2D> {
             Some(Transform2D::scale_uniform(self.scale))
         }
 
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let Some(&child) = cx.children.first() else {
                 return cx.available;
             };
@@ -201,7 +201,7 @@ fn nested_render_transforms_compose_for_pointer_event_coordinates() {
             cx.available
         }
 
-        fn paint(&mut self, cx: &mut PaintCx<'_, H>) {
+        fn paint(&mut self, cx: &mut PaintCx<'_>) {
             let Some(&child) = cx.children.first() else {
                 return;
             };
@@ -214,8 +214,8 @@ fn nested_render_transforms_compose_for_pointer_event_coordinates() {
         last_pos: Model<Point>,
     }
 
-    impl<H: UiHost> Widget<H> for RecordPointerPos {
-        fn event(&mut self, cx: &mut EventCx<'_, H>, event: &Event) {
+    impl Widget for RecordPointerPos {
+        fn event(&mut self, cx: &mut EventCx<'_>, event: &Event) {
             if let Event::Pointer(PointerEvent::Down { position, .. }) = event {
                 let _ = cx
                     .app
@@ -277,12 +277,12 @@ fn event_cx_pointer_helpers_expose_window_and_local_coordinates() {
         delta: Point,
     }
 
-    impl<H: UiHost> Widget<H> for TransformRoot {
+    impl Widget for TransformRoot {
         fn render_transform(&self, _bounds: Rect) -> Option<Transform2D> {
             Some(Transform2D::translation(self.delta))
         }
 
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let Some(&child) = cx.children.first() else {
                 return cx.available;
             };
@@ -294,7 +294,7 @@ fn event_cx_pointer_helpers_expose_window_and_local_coordinates() {
             cx.available
         }
 
-        fn paint(&mut self, cx: &mut PaintCx<'_, H>) {
+        fn paint(&mut self, cx: &mut PaintCx<'_>) {
             let Some(&child) = cx.children.first() else {
                 return;
             };
@@ -312,8 +312,8 @@ fn event_cx_pointer_helpers_expose_window_and_local_coordinates() {
         window: Model<Point>,
     }
 
-    impl<H: UiHost> Widget<H> for RecordPositions {
-        fn event(&mut self, cx: &mut EventCx<'_, H>, event: &Event) {
+    impl Widget for RecordPositions {
+        fn event(&mut self, cx: &mut EventCx<'_>, event: &Event) {
             if let Event::Pointer(PointerEvent::Down { position, .. }) = event {
                 let local = cx
                     .pointer_position_local(event)
@@ -401,12 +401,12 @@ fn event_cx_wheel_delta_helpers_expose_window_and_local_deltas() {
         scale: f32,
     }
 
-    impl<H: UiHost> Widget<H> for ScaleRoot {
+    impl Widget for ScaleRoot {
         fn render_transform(&self, _bounds: Rect) -> Option<Transform2D> {
             Some(Transform2D::scale_uniform(self.scale))
         }
 
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let Some(&child) = cx.children.first() else {
                 return cx.available;
             };
@@ -415,7 +415,7 @@ fn event_cx_wheel_delta_helpers_expose_window_and_local_deltas() {
             cx.available
         }
 
-        fn paint(&mut self, cx: &mut PaintCx<'_, H>) {
+        fn paint(&mut self, cx: &mut PaintCx<'_>) {
             let Some(&child) = cx.children.first() else {
                 return;
             };
@@ -429,8 +429,8 @@ fn event_cx_wheel_delta_helpers_expose_window_and_local_deltas() {
         window: Model<Point>,
     }
 
-    impl<H: UiHost> Widget<H> for RecordWheelDeltas {
-        fn event(&mut self, cx: &mut EventCx<'_, H>, event: &Event) {
+    impl Widget for RecordWheelDeltas {
+        fn event(&mut self, cx: &mut EventCx<'_>, event: &Event) {
             if matches!(event, Event::Pointer(PointerEvent::Wheel { .. })) {
                 let local = cx
                     .pointer_delta_local(event)
@@ -502,12 +502,12 @@ fn visual_bounds_for_element_includes_ancestor_render_transform() {
         delta: Point,
     }
 
-    impl<H: UiHost> Widget<H> for TransformRoot {
+    impl Widget for TransformRoot {
         fn render_transform(&self, _bounds: Rect) -> Option<Transform2D> {
             Some(Transform2D::translation(self.delta))
         }
 
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let Some(&child) = cx.children.first() else {
                 return cx.available;
             };
@@ -516,7 +516,7 @@ fn visual_bounds_for_element_includes_ancestor_render_transform() {
             cx.available
         }
 
-        fn paint(&mut self, cx: &mut PaintCx<'_, H>) {
+        fn paint(&mut self, cx: &mut PaintCx<'_>) {
             let Some(&child) = cx.children.first() else {
                 return;
             };
@@ -527,8 +527,8 @@ fn visual_bounds_for_element_includes_ancestor_render_transform() {
 
     struct ElementLeaf;
 
-    impl<H: UiHost> Widget<H> for ElementLeaf {
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+    impl Widget for ElementLeaf {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             cx.available
         }
     }
@@ -573,7 +573,7 @@ fn non_invertible_render_transform_is_ignored_for_paint_and_visual_bounds() {
         delta: Point,
     }
 
-    impl<H: UiHost> Widget<H> for NonInvertibleRoot {
+    impl Widget for NonInvertibleRoot {
         fn render_transform(&self, _bounds: Rect) -> Option<Transform2D> {
             let t = Transform2D::translation(self.delta);
             // A singular scale makes the transform non-invertible; ADR 0082 requires treating
@@ -582,7 +582,7 @@ fn non_invertible_render_transform_is_ignored_for_paint_and_visual_bounds() {
             Some(t * s)
         }
 
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let Some(&child) = cx.children.first() else {
                 return cx.available;
             };
@@ -591,7 +591,7 @@ fn non_invertible_render_transform_is_ignored_for_paint_and_visual_bounds() {
             cx.available
         }
 
-        fn paint(&mut self, cx: &mut PaintCx<'_, H>) {
+        fn paint(&mut self, cx: &mut PaintCx<'_>) {
             let Some(&child) = cx.children.first() else {
                 return;
             };
@@ -602,8 +602,8 @@ fn non_invertible_render_transform_is_ignored_for_paint_and_visual_bounds() {
 
     struct ElementLeaf;
 
-    impl<H: UiHost> Widget<H> for ElementLeaf {
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+    impl Widget for ElementLeaf {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             cx.available
         }
     }

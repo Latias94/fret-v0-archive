@@ -1,6 +1,5 @@
 #[cfg(not(target_arch = "wasm32"))]
 use anyhow::Context as _;
-use fret_app::{App, Effect, WindowRequest};
 use fret_core::{AppWindowId, Event};
 use fret_launch::{FnDriver, WinitEventContext, WinitRenderContext, WinitRunnerConfig};
 use fret_plot::Histogram2DPlotPanelBinding;
@@ -9,10 +8,11 @@ use fret_plot::models::Histogram2DPlotModel;
 use fret_plot::plot::axis::{AxisLabelFormatter, AxisNumberFormat};
 use fret_plot::plot::histogram2d::{Histogram2DConfig, histogram2d_counts};
 use fret_runtime::PlatformCapabilities;
+use fret_runtime::{Application, Effect, WindowRequest};
 use fret_ui::{UiTree, declarative};
 
 struct Histogram2DDemoWindowState {
-    ui: UiTree<App>,
+    ui: UiTree,
     root: Option<fret_core::NodeId>,
     plot: Histogram2DPlotPanelBinding,
 }
@@ -21,7 +21,7 @@ struct Histogram2DDemoWindowState {
 struct Histogram2DDemoDriver;
 
 impl Histogram2DDemoDriver {
-    fn build_ui(app: &mut App, window: AppWindowId) -> Histogram2DDemoWindowState {
+    fn build_ui(app: &mut Application, window: AppWindowId) -> Histogram2DDemoWindowState {
         let bounds = fret_plot::cartesian::DataRect {
             x_min: -4.0,
             x_max: 4.0,
@@ -41,7 +41,7 @@ impl Histogram2DDemoDriver {
         let model = Histogram2DPlotModel::new(grid.data_bounds, grid.cols, grid.rows, grid.values);
         let plot = Histogram2DPlotPanelBinding::new(app, model);
 
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         Histogram2DDemoWindowState {
@@ -54,7 +54,7 @@ impl Histogram2DDemoDriver {
 
 fn create_window_state(
     _driver: &mut Histogram2DDemoDriver,
-    app: &mut App,
+    app: &mut Application,
     window: AppWindowId,
 ) -> Histogram2DDemoWindowState {
     Histogram2DDemoDriver::build_ui(app, window)
@@ -134,8 +134,8 @@ fn render(
     frame.paint_all(scene);
 }
 
-pub fn build_app() -> App {
-    let mut app = App::new();
+pub fn build_app() -> Application {
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     app
 }

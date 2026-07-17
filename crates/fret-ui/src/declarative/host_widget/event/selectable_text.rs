@@ -13,8 +13,8 @@ fn interactive_span_at_index(
         .find(|s| s.range.contains(&idx) || (idx > 0 && s.range.contains(&(idx - 1))))
 }
 
-fn sync_active_text_selection<H: UiHost>(
-    app: &mut H,
+fn sync_active_text_selection(
+    app: &mut Application,
     window: AppWindowId,
     element: crate::elements::GlobalElementId,
     node: NodeId,
@@ -49,16 +49,16 @@ fn sync_active_text_selection<H: UiHost>(
     });
 }
 
-pub(super) fn handle_selectable_text<H: UiHost>(
+pub(super) fn handle_selectable_text(
     this: &mut ElementHostWidget,
-    cx: &mut EventCx<'_, H>,
+    cx: &mut EventCx<'_>,
     window: AppWindowId,
     props: crate::element::SelectableTextProps,
     event: &Event,
 ) {
     let text_local_from_window_position =
         |this: &ElementHostWidget,
-         cx: &mut EventCx<'_, H>,
+         cx: &mut EventCx<'_>,
          props: &crate::element::SelectableTextProps,
          position: fret_core::Point| {
             let element_local = fret_core::Point::new(
@@ -170,81 +170,17 @@ pub(super) fn handle_selectable_text<H: UiHost>(
                     );
 
                     if let Some(handler) = handler {
-                        struct SelectableTextActivateSpanHookHost<'a, H: UiHost> {
-                            app: &'a mut H,
-                            notify_requested: &'a mut bool,
-                            notify_requested_location:
-                                &'a mut Option<crate::widget::UiSourceLocation>,
-                        }
-
-                        impl<H: UiHost> crate::action::UiActionHost for SelectableTextActivateSpanHookHost<'_, H> {
-                            fn models_mut(&mut self) -> &mut fret_runtime::ModelStore {
-                                self.app.models_mut()
-                            }
-
-                            fn push_effect(&mut self, effect: fret_runtime::Effect) {
-                                self.app.push_effect(effect);
-                            }
-
-                            fn request_redraw(&mut self, window: AppWindowId) {
-                                self.app.request_redraw(window);
-                            }
-
-                            fn next_timer_token(&mut self) -> fret_runtime::TimerToken {
-                                self.app.next_timer_token()
-                            }
-
-                            fn next_clipboard_token(&mut self) -> fret_runtime::ClipboardToken {
-                                self.app.next_clipboard_token()
-                            }
-
-                            fn next_share_sheet_token(&mut self) -> fret_runtime::ShareSheetToken {
-                                self.app.next_share_sheet_token()
-                            }
-
-                            fn record_transient_event(
-                                &mut self,
-                                cx: crate::action::ActionCx,
-                                key: u64,
-                            ) {
-                                crate::elements::record_transient_event(
-                                    &mut *self.app,
-                                    cx.window,
-                                    cx.target,
-                                    key,
-                                );
-                            }
-
-                            #[track_caller]
-                            fn notify(&mut self, _cx: crate::action::ActionCx) {
-                                *self.notify_requested = true;
-                                if self.notify_requested_location.is_none() {
-                                    let caller = std::panic::Location::caller();
-                                    *self.notify_requested_location =
-                                        Some(crate::widget::UiSourceLocation {
-                                            file: caller.file(),
-                                            line: caller.line(),
-                                            column: caller.column(),
-                                        });
-                                }
-                            }
-                        }
-
-                        let mut host = SelectableTextActivateSpanHookHost {
-                            app: &mut *cx.app,
-                            notify_requested: &mut cx.notify_requested,
-                            notify_requested_location: &mut cx.notify_requested_location,
-                        };
-
-                        handler(
-                            &mut host,
-                            crate::action::ActionCx {
-                                window,
-                                target: this.element,
-                            },
-                            ActivateReason::Keyboard,
-                            activation,
+                        let source_test_id =
+                            super::super::action_source_test_id_for_node(cx.app, window, cx.node);
+                        let mut action_cx = crate::action::ActionCx::new(
+                            &mut *cx.app,
+                            window,
+                            this.element,
+                            source_test_id,
+                            Some(&mut cx.notify_requested),
+                            Some(&mut cx.notify_requested_location),
                         );
+                        handler(&mut action_cx, ActivateReason::Keyboard, activation);
 
                         cx.stop_propagation();
                         return;
@@ -254,7 +190,7 @@ pub(super) fn handle_selectable_text<H: UiHost>(
 
             let handle_visual_line_home_end =
                 |this: &mut ElementHostWidget,
-                 cx: &mut EventCx<'_, H>,
+                 cx: &mut EventCx<'_>,
                  extend: bool,
                  at_line_end: bool| {
                     let Some(blob) = this.text_cache.blob else {
@@ -310,10 +246,7 @@ pub(super) fn handle_selectable_text<H: UiHost>(
                 };
 
             let handle_visual_move_vertical =
-                |this: &mut ElementHostWidget,
-                 cx: &mut EventCx<'_, H>,
-                 extend: bool,
-                 down: bool| {
+                |this: &mut ElementHostWidget, cx: &mut EventCx<'_>, extend: bool, down: bool| {
                     let Some(blob) = this.text_cache.blob else {
                         return;
                     };
@@ -769,80 +702,19 @@ pub(super) fn handle_selectable_text<H: UiHost>(
                             |hooks| hooks.on_activate_span.clone(),
                         );
                         if let Some(handler) = handler {
-                            struct SelectableTextActivateSpanHookHost<'a, H: UiHost> {
-                                app: &'a mut H,
-                                notify_requested: &'a mut bool,
-                                notify_requested_location:
-                                    &'a mut Option<crate::widget::UiSourceLocation>,
-                            }
-
-                            impl<H: UiHost> crate::action::UiActionHost for SelectableTextActivateSpanHookHost<'_, H> {
-                                fn models_mut(&mut self) -> &mut fret_runtime::ModelStore {
-                                    self.app.models_mut()
-                                }
-
-                                fn push_effect(&mut self, effect: fret_runtime::Effect) {
-                                    self.app.push_effect(effect);
-                                }
-
-                                fn request_redraw(&mut self, window: AppWindowId) {
-                                    self.app.request_redraw(window);
-                                }
-
-                                fn next_timer_token(&mut self) -> fret_runtime::TimerToken {
-                                    self.app.next_timer_token()
-                                }
-
-                                fn next_clipboard_token(&mut self) -> fret_runtime::ClipboardToken {
-                                    self.app.next_clipboard_token()
-                                }
-
-                                fn next_share_sheet_token(
-                                    &mut self,
-                                ) -> fret_runtime::ShareSheetToken {
-                                    self.app.next_share_sheet_token()
-                                }
-
-                                fn record_transient_event(
-                                    &mut self,
-                                    cx: crate::action::ActionCx,
-                                    key: u64,
-                                ) {
-                                    crate::elements::record_transient_event(
-                                        &mut *self.app,
-                                        cx.window,
-                                        cx.target,
-                                        key,
-                                    );
-                                }
-
-                                #[track_caller]
-                                fn notify(&mut self, _cx: crate::action::ActionCx) {
-                                    *self.notify_requested = true;
-                                    if self.notify_requested_location.is_none() {
-                                        let caller = std::panic::Location::caller();
-                                        *self.notify_requested_location =
-                                            Some(crate::widget::UiSourceLocation {
-                                                file: caller.file(),
-                                                line: caller.line(),
-                                                column: caller.column(),
-                                            });
-                                    }
-                                }
-                            }
-
-                            let mut host = SelectableTextActivateSpanHookHost {
-                                app: &mut *cx.app,
-                                notify_requested: &mut cx.notify_requested,
-                                notify_requested_location: &mut cx.notify_requested_location,
-                            };
-
+                            let source_test_id = super::super::action_source_test_id_for_node(
+                                cx.app, window, cx.node,
+                            );
+                            let mut action_cx = crate::action::ActionCx::new(
+                                &mut *cx.app,
+                                window,
+                                this.element,
+                                source_test_id,
+                                Some(&mut cx.notify_requested),
+                                Some(&mut cx.notify_requested_location),
+                            );
                             handler(
-                                &mut host,
-                                crate::action::ActionCx {
-                                    window,
-                                    target: this.element,
-                                },
+                                &mut action_cx,
                                 crate::action::ActivateReason::Pointer,
                                 pending,
                             );

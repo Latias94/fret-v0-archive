@@ -1,12 +1,12 @@
 use fret_core::{Corners, Edges, Px};
 use fret_ui::element::{ContainerProps, Length, PressableState};
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 
 use super::super::CONTROL_RADIUS;
 use super::palette::ImUiControlPalette;
 
-pub(in crate::imui) fn field_chrome<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(in crate::imui) fn field_chrome(
+    cx: &mut ElementContext<'_>,
     enabled: bool,
     state: PressableState,
 ) -> (ImUiControlPalette, ContainerProps) {

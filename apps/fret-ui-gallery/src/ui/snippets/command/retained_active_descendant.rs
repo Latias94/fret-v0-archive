@@ -38,14 +38,13 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
         let disabled_model = disabled_model.clone();
         let scroll_handle = scroll_handle.clone();
         Arc::new(
-            move |host: &mut dyn fret_ui::action::UiActionHost,
-                  action_cx: fret_ui::action::ActionCx,
+            move |host: &mut fret_ui::action::ActionCx<'_>,
                   _reason: fret_ui::action::ActivateReason| {
                 scroll_handle.set_offset(Point::new(Px(0.0), Px(0.0)));
-                let _ = host.models_mut().update(&disabled_model, |value| {
+                let _ = host.update_model(&disabled_model, |value| {
                     *value = false;
                 });
-                host.request_redraw(action_cx.window);
+                host.request_redraw();
             },
         ) as fret_ui::action::OnActivate
     };
@@ -53,11 +52,10 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
     let scroll_away = {
         let scroll_handle = scroll_handle.clone();
         Arc::new(
-            move |host: &mut dyn fret_ui::action::UiActionHost,
-                  action_cx: fret_ui::action::ActionCx,
+            move |host: &mut fret_ui::action::ActionCx<'_>,
                   _reason: fret_ui::action::ActivateReason| {
                 scroll_handle.set_offset(Point::new(Px(0.0), Px(AWAY_OFFSET_Y)));
-                host.request_redraw(action_cx.window);
+                host.request_redraw();
             },
         ) as fret_ui::action::OnActivate
     };
@@ -65,13 +63,12 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
     let disable_active = {
         let disabled_model = disabled_model.clone();
         Arc::new(
-            move |host: &mut dyn fret_ui::action::UiActionHost,
-                  action_cx: fret_ui::action::ActionCx,
+            move |host: &mut fret_ui::action::ActionCx<'_>,
                   _reason: fret_ui::action::ActivateReason| {
-                let _ = host.models_mut().update(&disabled_model, |value| {
+                let _ = host.update_model(&disabled_model, |value| {
                     *value = true;
                 });
-                host.request_redraw(action_cx.window);
+                host.request_redraw();
             },
         ) as fret_ui::action::OnActivate
     };
@@ -79,11 +76,10 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
     let scroll_back = {
         let scroll_handle = scroll_handle.clone();
         Arc::new(
-            move |host: &mut dyn fret_ui::action::UiActionHost,
-                  action_cx: fret_ui::action::ActionCx,
+            move |host: &mut fret_ui::action::ActionCx<'_>,
                   _reason: fret_ui::action::ActivateReason| {
                 scroll_handle.set_offset(Point::new(Px(0.0), Px(0.0)));
-                host.request_redraw(action_cx.window);
+                host.request_redraw();
             },
         ) as fret_ui::action::OnActivate
     };

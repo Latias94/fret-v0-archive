@@ -207,8 +207,8 @@ pub mod __testing {
 
 #[cfg(test)]
 mod tests {
-    use fret_app::App;
     use fret_core::{TextLineHeightPolicy, TextVerticalPlacement};
+    use fret_runtime::Application;
     use fret_ui::Theme;
 
     use crate::tokens::v30::{ColorSchemeOptions, TypographyOptions, theme_config_with_colors};
@@ -216,7 +216,10 @@ mod tests {
     const README: &str = include_str!("../README.md");
 
     fn normalize_ws(source: &str) -> String {
-        source.split_whitespace().collect()
+        source
+            .split_whitespace()
+            .collect::<String>()
+            .replace(",)->", ")->")
     }
 
     fn assert_material_only_tokens(source: &str) {
@@ -380,7 +383,7 @@ mod tests {
     fn material3_control_typography_tokens_use_stable_line_boxes() {
         let cfg =
             theme_config_with_colors(TypographyOptions::default(), ColorSchemeOptions::default());
-        let mut app = App::default();
+        let mut app = Application::default();
         Theme::with_global_mut(&mut app, |theme| theme.apply_config(&cfg));
         let theme = Theme::global(&app).clone();
 
@@ -447,7 +450,7 @@ mod tests {
         let cfg =
             theme_config_with_colors(TypographyOptions::default(), ColorSchemeOptions::default());
 
-        let mut app = App::new();
+        let mut app = Application::new();
         Theme::with_global_mut(&mut app, |theme| theme.apply_config(&cfg));
         let theme = Theme::global(&app);
 
@@ -480,8 +483,8 @@ mod tests {
 
         let required_markers = [
             "pub fn new(open: Model<bool>) -> Self {",
-            "pub fn new_controllable<H: UiHost>( cx: &mut ElementContext<'_, H>, open: Option<Model<bool>>, default_open: bool, ) -> Self {",
-            "pub fn uncontrolled<H: UiHost>(cx: &mut ElementContext<'_, H>) -> Self {",
+            "pub fn new_controllable( cx: &mut ElementContext<'_>, open: Option<Model<bool>>, default_open: bool, ) -> Self {",
+            "pub fn uncontrolled(cx: &mut ElementContext<'_>) -> Self {",
             "pub fn open_model(&self) -> Model<bool> {",
         ];
 
@@ -503,8 +506,8 @@ mod tests {
         let normalized = normalize_ws(include_str!("search_view.rs"));
         let required_markers = [
             "pub fn new(open: Model<bool>, query: Model<String>) -> Self {",
-            "pub fn new_controllable<H: UiHost>( cx: &mut ElementContext<'_, H>, open: Option<Model<bool>>, default_open: bool, query: Option<Model<String>>, default_query: impl Into<String>, ) -> Self {",
-            "pub fn uncontrolled<H: UiHost>(cx: &mut ElementContext<'_, H>) -> Self {",
+            "pub fn new_controllable( cx: &mut ElementContext<'_>, open: Option<Model<bool>>, default_open: bool, query: Option<Model<String>>, default_query: impl Into<String>, ) -> Self {",
+            "pub fn uncontrolled(cx: &mut ElementContext<'_>) -> Self {",
             "pub fn open_model(&self) -> Model<bool> {",
             "pub fn query_model(&self) -> Model<String> {",
         ];
@@ -524,8 +527,8 @@ mod tests {
         let normalized = normalize_ws(include_str!("autocomplete.rs"));
         let required_markers = [
             "pub fn new(query: Model<String>) -> Self {",
-            "pub fn new_controllable<H: UiHost>( cx: &mut ElementContext<'_, H>, query: Option<Model<String>>, default_query: impl Into<String>, ) -> Self {",
-            "pub fn uncontrolled<H: UiHost>(cx: &mut ElementContext<'_, H>) -> Self {",
+            "pub fn new_controllable( cx: &mut ElementContext<'_>, query: Option<Model<String>>, default_query: impl Into<String>, ) -> Self {",
+            "pub fn uncontrolled(cx: &mut ElementContext<'_>) -> Self {",
             "pub fn query_model(&self) -> Model<String> {",
         ];
 
@@ -543,8 +546,8 @@ mod tests {
         let normalized = normalize_ws(include_str!("exposed_dropdown.rs"));
         let required_markers = [
             "pub fn new(selected_value: Model<Option<Arc<str>>>) -> Self {",
-            "pub fn new_controllable<H: UiHost>( cx: &mut ElementContext<'_, H>, selected_value: Option<Model<Option<Arc<str>>>>, default_selected_value: Option<Arc<str>>, query: Option<Model<String>>, default_query: impl Into<String>, ) -> Self {",
-            "pub fn uncontrolled<H: UiHost>(cx: &mut ElementContext<'_, H>) -> Self {",
+            "pub fn new_controllable( cx: &mut ElementContext<'_>, selected_value: Option<Model<Option<Arc<str>>>>, default_selected_value: Option<Arc<str>>, query: Option<Model<String>>, default_query: impl Into<String>, ) -> Self {",
+            "pub fn uncontrolled(cx: &mut ElementContext<'_>) -> Self {",
             "pub fn selected_value_model(&self) -> Model<Option<Arc<str>>> {",
             "pub fn query_model(&self) -> Model<String> {",
             "pub fn query(mut self, query: Model<String>) -> Self {",
@@ -564,8 +567,8 @@ mod tests {
         let normalized = normalize_ws(include_str!("select.rs"));
         let required_markers = [
             "pub fn new(selected_value: Model<Option<Arc<str>>>) -> Self {",
-            "pub fn new_controllable<H: UiHost>( cx: &mut ElementContext<'_, H>, selected_value: Option<Model<Option<Arc<str>>>>, default_selected_value: Option<Arc<str>>, ) -> Self {",
-            "pub fn uncontrolled<H: UiHost>(cx: &mut ElementContext<'_, H>) -> Self {",
+            "pub fn new_controllable( cx: &mut ElementContext<'_>, selected_value: Option<Model<Option<Arc<str>>>>, default_selected_value: Option<Arc<str>>, ) -> Self {",
+            "pub fn uncontrolled(cx: &mut ElementContext<'_>) -> Self {",
             "pub fn value_model(&self) -> Model<Option<Arc<str>>> {",
         ];
 
@@ -591,8 +594,8 @@ mod tests {
 
         let required_markers = [
             "pub fn new(model: Model<Arc<str>>) -> Self {",
-            "pub fn new_controllable<H: UiHost>( cx: &mut ElementContext<'_, H>, value: Option<Model<Arc<str>>>, default_value: impl Into<Arc<str>>, ) -> Self {",
-            "pub fn uncontrolled<H: UiHost>( cx: &mut ElementContext<'_, H>, default_value: impl Into<Arc<str>>, ) -> Self {",
+            "pub fn new_controllable( cx: &mut ElementContext<'_>, value: Option<Model<Arc<str>>>, default_value: impl Into<Arc<str>>, ) -> Self {",
+            "pub fn uncontrolled( cx: &mut ElementContext<'_>, default_value: impl Into<Arc<str>>, ) -> Self {",
             "pub fn value_model(&self) -> Model<Arc<str>> {",
         ];
 
@@ -614,8 +617,8 @@ mod tests {
         let normalized = normalize_ws(include_str!("text_field.rs"));
         let required_markers = [
             "pub fn new(model: Model<String>) -> Self {",
-            "pub fn new_controllable<H: UiHost>( cx: &mut ElementContext<'_, H>, value: Option<Model<String>>, default_value: impl Into<String>, ) -> Self {",
-            "pub fn uncontrolled<H: UiHost>(cx: &mut ElementContext<'_, H>) -> Self {",
+            "pub fn new_controllable( cx: &mut ElementContext<'_>, value: Option<Model<String>>, default_value: impl Into<String>, ) -> Self {",
+            "pub fn uncontrolled(cx: &mut ElementContext<'_>) -> Self {",
             "pub fn value_model(&self) -> Model<String> {",
         ];
 
@@ -634,11 +637,11 @@ mod tests {
         let required_markers = [
             "pub fn new(checked: Model<bool>) -> Self {",
             "pub fn new_optional(checked: Model<Option<bool>>) -> Self {",
-            "pub fn new_controllable<H: UiHost>( cx: &mut ElementContext<'_, H>, checked: Option<Model<bool>>, default_checked: bool, ) -> Self {",
-            "pub fn uncontrolled<H: UiHost>(cx: &mut ElementContext<'_, H>, default_checked: bool) -> Self {",
+            "pub fn new_controllable( cx: &mut ElementContext<'_>, checked: Option<Model<bool>>, default_checked: bool, ) -> Self {",
+            "pub fn uncontrolled(cx: &mut ElementContext<'_>, default_checked: bool) -> Self {",
             "pub fn checked_model(&self) -> Model<bool> {",
-            "pub fn new_optional_controllable<H: UiHost>( cx: &mut ElementContext<'_, H>, checked: Option<Model<Option<bool>>>, default_checked: Option<bool>, ) -> Self {",
-            "pub fn uncontrolled_optional<H: UiHost>( cx: &mut ElementContext<'_, H>, default_checked: Option<bool>, ) -> Self {",
+            "pub fn new_optional_controllable( cx: &mut ElementContext<'_>, checked: Option<Model<Option<bool>>>, default_checked: Option<bool>, ) -> Self {",
+            "pub fn uncontrolled_optional( cx: &mut ElementContext<'_>, default_checked: Option<bool>, ) -> Self {",
             "pub fn optional_checked_model(&self) -> Model<Option<bool>> {",
         ];
 
@@ -656,8 +659,8 @@ mod tests {
         let normalized = normalize_ws(include_str!("switch.rs"));
         let required_markers = [
             "pub fn new(selected: Model<bool>) -> Self {",
-            "pub fn new_controllable<H: UiHost>( cx: &mut ElementContext<'_, H>, selected: Option<Model<bool>>, default_selected: bool, ) -> Self {",
-            "pub fn uncontrolled<H: UiHost>(cx: &mut ElementContext<'_, H>, default_selected: bool) -> Self {",
+            "pub fn new_controllable( cx: &mut ElementContext<'_>, selected: Option<Model<bool>>, default_selected: bool, ) -> Self {",
+            "pub fn uncontrolled(cx: &mut ElementContext<'_>, default_selected: bool) -> Self {",
             "pub fn selected_model(&self) -> Model<bool> {",
         ];
 
@@ -675,12 +678,12 @@ mod tests {
         let normalized = normalize_ws(include_str!("radio.rs"));
         let required_markers = [
             "pub fn new(model: Model<Option<Arc<str>>>) -> Self {",
-            "pub fn new_controllable<H: UiHost, T: Into<Arc<str>>>( cx: &mut ElementContext<'_, H>, value: Option<Model<Option<Arc<str>>>>, default_value: Option<T>, ) -> Self {",
-            "pub fn uncontrolled<H: UiHost, T: Into<Arc<str>>>( cx: &mut ElementContext<'_, H>, default_value: Option<T>, ) -> Self {",
+            "pub fn new_controllable<T: Into<Arc<str>>>( cx: &mut ElementContext<'_>, value: Option<Model<Option<Arc<str>>>>, default_value: Option<T>, ) -> Self {",
+            "pub fn uncontrolled<T: Into<Arc<str>>>( cx: &mut ElementContext<'_>, default_value: Option<T>, ) -> Self {",
             "pub fn value_model(&self) -> Model<Option<Arc<str>>> {",
             "pub fn new(selected: Model<bool>) -> Self {",
-            "pub fn new_controllable<H: UiHost>( cx: &mut ElementContext<'_, H>, selected: Option<Model<bool>>, default_selected: bool, ) -> Self {",
-            "pub fn uncontrolled<H: UiHost>(cx: &mut ElementContext<'_, H>, default_selected: bool) -> Self {",
+            "pub fn new_controllable( cx: &mut ElementContext<'_>, selected: Option<Model<bool>>, default_selected: bool, ) -> Self {",
+            "pub fn uncontrolled(cx: &mut ElementContext<'_>, default_selected: bool) -> Self {",
             "pub fn selected_model(&self) -> Model<bool> {",
         ];
 
@@ -698,12 +701,12 @@ mod tests {
         let normalized = normalize_ws(include_str!("slider.rs"));
         let required_markers = [
             "pub fn new(value: Model<f32>) -> Self {",
-            "pub fn new_controllable<H: UiHost>( cx: &mut ElementContext<'_, H>, value: Option<Model<f32>>, default_value: f32, ) -> Self {",
-            "pub fn uncontrolled<H: UiHost>(cx: &mut ElementContext<'_, H>, default_value: f32) -> Self {",
+            "pub fn new_controllable( cx: &mut ElementContext<'_>, value: Option<Model<f32>>, default_value: f32, ) -> Self {",
+            "pub fn uncontrolled(cx: &mut ElementContext<'_>, default_value: f32) -> Self {",
             "pub fn value_model(&self) -> Model<f32> {",
             "pub fn new(values: Model<[f32; 2]>) -> Self {",
-            "pub fn new_controllable<H: UiHost>( cx: &mut ElementContext<'_, H>, values: Option<Model<[f32; 2]>>, default_values: [f32; 2], ) -> Self {",
-            "pub fn uncontrolled<H: UiHost>( cx: &mut ElementContext<'_, H>, default_values: [f32; 2], ) -> Self {",
+            "pub fn new_controllable( cx: &mut ElementContext<'_>, values: Option<Model<[f32; 2]>>, default_values: [f32; 2], ) -> Self {",
+            "pub fn uncontrolled( cx: &mut ElementContext<'_>, default_values: [f32; 2], ) -> Self {",
             "pub fn values_model(&self) -> Model<[f32; 2]> {",
         ];
 
@@ -721,8 +724,8 @@ mod tests {
         let normalized = normalize_ws(include_str!("date_picker.rs"));
         let required_markers = [
             "pub fn new( open: Model<bool>, month: Model<CalendarMonth>, selected: Model<Option<Date>>, ) -> Self {",
-            "pub fn new_controllable<H: UiHost>( cx: &mut ElementContext<'_, H>, open: Option<Model<bool>>, default_open: bool, month: Option<Model<CalendarMonth>>, default_month: CalendarMonth, selected: Option<Model<Option<Date>>>, default_selected: Option<Date>, ) -> Self {",
-            "pub fn uncontrolled<H: UiHost>(cx: &mut ElementContext<'_, H>) -> Self {",
+            "pub fn new_controllable( cx: &mut ElementContext<'_>, open: Option<Model<bool>>, default_open: bool, month: Option<Model<CalendarMonth>>, default_month: CalendarMonth, selected: Option<Model<Option<Date>>>, default_selected: Option<Date>, ) -> Self {",
+            "pub fn uncontrolled(cx: &mut ElementContext<'_>) -> Self {",
             "pub fn open_model(&self) -> Model<bool> {",
             "pub fn month_model(&self) -> Model<CalendarMonth> {",
             "pub fn selected_model(&self) -> Model<Option<Date>> {",
@@ -742,8 +745,8 @@ mod tests {
         let normalized = normalize_ws(include_str!("time_picker.rs"));
         let required_markers = [
             "pub fn new(open: Model<bool>, selected: Model<Time>) -> Self {",
-            "pub fn new_controllable<H: UiHost>( cx: &mut ElementContext<'_, H>, open: Option<Model<bool>>, default_open: bool, selected: Option<Model<Time>>, default_selected: Time, ) -> Self {",
-            "pub fn uncontrolled<H: UiHost>(cx: &mut ElementContext<'_, H>) -> Self {",
+            "pub fn new_controllable( cx: &mut ElementContext<'_>, open: Option<Model<bool>>, default_open: bool, selected: Option<Model<Time>>, default_selected: Time, ) -> Self {",
+            "pub fn uncontrolled(cx: &mut ElementContext<'_>) -> Self {",
             "pub fn open_model(&self) -> Model<bool> {",
             "pub fn selected_model(&self) -> Model<Time> {",
         ];

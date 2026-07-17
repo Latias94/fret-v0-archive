@@ -10,7 +10,7 @@ pub(crate) mod hotpatch;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn run_native_with_driver<D: fret_launch::WinitAppDriver + 'static>(
     config: fret_launch::WinitRunnerConfig,
-    app: fret_app::App,
+    app: fret_runtime::Application,
     driver: D,
 ) -> anyhow::Result<()> {
     fret::advanced::interop::run_native_with_driver(config, app, driver)
@@ -20,9 +20,9 @@ pub(crate) fn run_native_with_driver<D: fret_launch::WinitAppDriver + 'static>(
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn run_native_with_fn_driver_with_hooks<D: 'static, S: 'static>(
     config: fret_launch::WinitRunnerConfig,
-    app: fret_app::App,
+    app: fret_runtime::Application,
     driver_state: D,
-    create_window_state: fn(&mut D, &mut fret_app::App, fret_core::AppWindowId) -> S,
+    create_window_state: fn(&mut D, &mut fret_runtime::Application, fret_core::AppWindowId) -> S,
     handle_event: for<'d, 'cx, 'e> fn(
         &'d mut D,
         fret_launch::WinitEventContext<'cx, S>,
@@ -43,8 +43,8 @@ pub(crate) fn run_native_with_fn_driver_with_hooks<D: 'static, S: 'static>(
     .map_err(anyhow::Error::from)
 }
 
-pub(crate) fn build_default_view_demo_app() -> fret_app::App {
-    let mut app = fret_app::App::new();
+pub(crate) fn build_default_view_demo_app() -> fret_runtime::Application {
+    let mut app = fret_runtime::Application::new();
     app.set_global(fret_runtime::PlatformCapabilities::default());
     app
 }
@@ -96,7 +96,7 @@ pub(crate) fn editor_theme_preset_from_env(
 /// can trigger a host-theme reset: sync the host theme first, then replay the installed editor
 /// preset.
 pub(crate) fn sync_shadcn_host_theme_then_reapply_editor_preset_on_window_metrics_change(
-    app: &mut fret_app::App,
+    app: &mut fret_runtime::Application,
     window: fret_core::AppWindowId,
     changed: &[std::any::TypeId],
     base_color: fret::shadcn::themes::ShadcnBaseColor,

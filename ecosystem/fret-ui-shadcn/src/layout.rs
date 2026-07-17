@@ -1,5 +1,5 @@
+use fret_ui::ElementContext;
 use fret_ui::element::{AnyElement, ContainerProps};
-use fret_ui::{ElementContext, UiHost};
 use fret_ui_kit::{Items, Justify, LayoutRefinement, Space, ui};
 
 #[derive(Debug, Clone)]
@@ -116,14 +116,14 @@ impl HStackProps {
     }
 }
 
-pub(crate) fn container_vstack_build<H: UiHost, B>(
-    cx: &mut ElementContext<'_, H>,
+pub(crate) fn container_vstack_build<B>(
+    cx: &mut ElementContext<'_>,
     props: ContainerProps,
     stack_props: VStackProps,
     build: B,
 ) -> AnyElement
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     let VStackProps {
         gap,
@@ -144,8 +144,8 @@ where
     })
 }
 
-pub(crate) fn container_vstack<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(crate) fn container_vstack(
+    cx: &mut ElementContext<'_>,
     props: ContainerProps,
     stack_props: VStackProps,
     children: Vec<AnyElement>,
@@ -153,14 +153,14 @@ pub(crate) fn container_vstack<H: UiHost>(
     container_vstack_build(cx, props, stack_props, move |_cx, out| out.extend(children))
 }
 
-pub(crate) fn container_vstack_fill_width_build<H: UiHost, B>(
-    cx: &mut ElementContext<'_, H>,
+pub(crate) fn container_vstack_fill_width_build<B>(
+    cx: &mut ElementContext<'_>,
     props: ContainerProps,
     stack_props: VStackProps,
     build: B,
 ) -> AnyElement
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     let VStackProps {
         gap,
@@ -181,8 +181,8 @@ where
     })
 }
 
-pub(crate) fn container_vstack_fill_width<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(crate) fn container_vstack_fill_width(
+    cx: &mut ElementContext<'_>,
     props: ContainerProps,
     stack_props: VStackProps,
     children: Vec<AnyElement>,
@@ -190,8 +190,8 @@ pub(crate) fn container_vstack_fill_width<H: UiHost>(
     container_vstack_fill_width_build(cx, props, stack_props, move |_cx, out| out.extend(children))
 }
 
-pub(crate) fn container_vstack_gap<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(crate) fn container_vstack_gap(
+    cx: &mut ElementContext<'_>,
     props: ContainerProps,
     gap: Space,
     children: Vec<AnyElement>,
@@ -199,8 +199,8 @@ pub(crate) fn container_vstack_gap<H: UiHost>(
     container_vstack(cx, props, VStackProps::default().gap(gap), children)
 }
 
-pub(crate) fn container_flow<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(crate) fn container_flow(
+    cx: &mut ElementContext<'_>,
     props: ContainerProps,
     children: Vec<AnyElement>,
 ) -> AnyElement {
@@ -221,22 +221,22 @@ pub(crate) fn container_flow<H: UiHost>(
 /// - Use it only for roots that are expected to own panel/content width.
 /// - Do not use it for shrink-wrapped trigger/button/menu-row chrome; those surfaces should keep
 ///   intrinsic width and rely on `container_flow(...)` (or a custom row/flex root) instead.
-pub(crate) fn container_flow_fill_width<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(crate) fn container_flow_fill_width(
+    cx: &mut ElementContext<'_>,
     props: ContainerProps,
     children: Vec<AnyElement>,
 ) -> AnyElement {
     container_vstack_fill_width(cx, props, VStackProps::default().gap(Space::N0), children)
 }
 
-pub(crate) fn container_hstack_build<H: UiHost, B>(
-    cx: &mut ElementContext<'_, H>,
+pub(crate) fn container_hstack_build<B>(
+    cx: &mut ElementContext<'_>,
     props: ContainerProps,
     stack_props: HStackProps,
     build: B,
 ) -> AnyElement
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     let HStackProps {
         gap,
@@ -257,8 +257,8 @@ where
     })
 }
 
-pub(crate) fn container_hstack<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(crate) fn container_hstack(
+    cx: &mut ElementContext<'_>,
     props: ContainerProps,
     stack_props: HStackProps,
     children: Vec<AnyElement>,
@@ -266,14 +266,14 @@ pub(crate) fn container_hstack<H: UiHost>(
     container_hstack_build(cx, props, stack_props, move |_cx, out| out.extend(children))
 }
 
-pub(crate) fn container_hstack_centered_build<H: UiHost, B>(
-    cx: &mut ElementContext<'_, H>,
+pub(crate) fn container_hstack_centered_build<B>(
+    cx: &mut ElementContext<'_>,
     props: ContainerProps,
     gap: Space,
     build: B,
 ) -> AnyElement
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     container_hstack_build(
         cx,
@@ -287,8 +287,8 @@ where
     )
 }
 
-pub(crate) fn container_hstack_centered<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(crate) fn container_hstack_centered(
+    cx: &mut ElementContext<'_>,
     props: ContainerProps,
     gap: Space,
     children: Vec<AnyElement>,
@@ -301,8 +301,8 @@ mod tests {
     use super::*;
 
     use crate::card::{Card, CardContent, CardHeader};
-    use fret_app::App;
     use fret_core::{AppWindowId, Point, Px, Rect, Size};
+    use fret_runtime::Application;
     use fret_ui::element::ElementKind;
     use fret_ui_kit::ui::UiElementSinkExt as _;
 
@@ -317,7 +317,7 @@ mod tests {
     #[test]
     fn container_vstack_build_accepts_host_bound_builders() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(400.0), Px(300.0)),
@@ -348,7 +348,7 @@ mod tests {
     #[test]
     fn container_hstack_centered_build_accepts_host_bound_builders() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(400.0), Px(300.0)),

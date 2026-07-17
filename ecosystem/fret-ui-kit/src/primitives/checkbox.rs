@@ -14,14 +14,14 @@
 use std::sync::Arc;
 
 use fret_runtime::Model;
+use fret_ui::ElementContext;
 use fret_ui::element::PressableA11y;
-use fret_ui::{ElementContext, UiHost};
 use fret_ui_headless::checked_state::CheckedState;
 
 /// Returns a checked-state model that behaves like Radix `useControllableState` (`checked` /
 /// `defaultChecked`).
-pub fn checkbox_use_checked_model<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn checkbox_use_checked_model(
+    cx: &mut ElementContext<'_>,
     controlled: Option<Model<CheckedState>>,
     default_checked: impl FnOnce() -> CheckedState,
 ) -> crate::primitives::controllable_state::ControllableModel<CheckedState> {
@@ -47,8 +47,8 @@ mod tests {
 
     use std::cell::Cell;
 
-    use fret_app::App;
     use fret_core::{AppWindowId, Point, Px, Rect, Size};
+    use fret_runtime::Application;
 
     fn bounds() -> Rect {
         Rect::new(
@@ -60,7 +60,7 @@ mod tests {
     #[test]
     fn checkbox_use_checked_model_prefers_controlled_and_does_not_call_default() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let b = bounds();
 
         let controlled = app.models_mut().insert(CheckedState::Checked);

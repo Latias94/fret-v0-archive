@@ -1,10 +1,10 @@
 use fret_ui::element::PressableState;
-use fret_ui::{ElementContext, GlobalElementId, UiHost};
+use fret_ui::{ElementContext, GlobalElementId};
 
 use super::{PressableItemBehavior, PressableItemResponseInput};
 
-pub(in crate::imui) fn populate_pressable_item_response<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(in crate::imui) fn populate_pressable_item_response(
+    cx: &mut ElementContext<'_>,
     id: GlobalElementId,
     state: PressableState,
     behavior: &PressableItemBehavior,

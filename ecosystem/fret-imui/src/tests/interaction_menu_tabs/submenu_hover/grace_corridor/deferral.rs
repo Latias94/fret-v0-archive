@@ -14,14 +14,14 @@ fn begin_submenu_helper_defers_sibling_switch_inside_grace_corridor() {
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
     let history_hovered = Rc::new(Cell::new(false));
     let history_hovered_raw = Rc::new(Cell::new(false));
     let history_hovered_raw_below_barrier = Rc::new(Cell::new(false));
 
-    let render = |cx: &mut ElementContext<'_, TestHost>| {
+    let render = |cx: &mut ElementContext<'_>| {
         let history_hovered = history_hovered.clone();
         let history_hovered_raw = history_hovered_raw.clone();
         let history_hovered_raw_below_barrier = history_hovered_raw_below_barrier.clone();
@@ -180,7 +180,7 @@ fn begin_submenu_helper_defers_sibling_switch_inside_grace_corridor() {
         find_grace_corridor_transition_points(recent_bounds, history_bounds, recent_popup_bounds)
             .expect("expected a history point inside the submenu grace corridor");
 
-    app.effects.clear();
+    clear_effects(&mut app);
     pointer_move_at(
         &mut ui,
         &mut app,
@@ -238,7 +238,7 @@ fn begin_submenu_helper_defers_sibling_switch_inside_grace_corridor() {
 
     let grace_timeout =
         fret_ui_kit::primitives::menu::sub::MenuSubmenuConfig::default().pointer_grace_timeout;
-    let pending = pending_nonrepeating_timer_tokens_after(&app, grace_timeout);
+    let pending = pending_nonrepeating_timer_tokens_after(&mut app, grace_timeout);
     let dispatched = dispatch_timer_tokens(&mut ui, &mut app, &mut services, &pending);
     assert!(
         dispatched > 0,

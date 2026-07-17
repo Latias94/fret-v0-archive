@@ -1,11 +1,11 @@
 use fret_core::{Corners, Edges, Px, SemanticsRole};
+use fret_ui::ElementContext;
 use fret_ui::element::{AnyElement, ContainerProps, Length, SemanticsProps};
-use fret_ui::{ElementContext, UiHost};
 
 use super::super::{TableOptions, body::TablePalette};
 
-pub(super) fn table_root_element<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn table_root_element(
+    cx: &mut ElementContext<'_>,
     children: Vec<AnyElement>,
     palette: &TablePalette,
     options: TableOptions,

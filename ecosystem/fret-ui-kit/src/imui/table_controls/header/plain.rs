@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use fret_ui::{ElementContext, UiHost};
+use fret_ui::ElementContext;
 
 use crate::imui::{TableColumn, TableColumnResizeResponse, TableOptions};
 
@@ -10,8 +10,8 @@ use super::cell::wrap_table_header_cell;
 use super::labels::{table_header_content_box, table_header_label_text};
 use super::trigger::{BuiltHeaderTrigger, header_trigger_surface};
 
-pub(in crate::imui::table_controls) fn wrap_plain_header_cell<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(in crate::imui::table_controls) fn wrap_plain_header_cell(
+    cx: &mut ElementContext<'_>,
     column: &TableColumn,
     column_index: usize,
     visible_label: Option<Arc<str>>,

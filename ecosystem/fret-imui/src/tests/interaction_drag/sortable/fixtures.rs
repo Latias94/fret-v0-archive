@@ -47,7 +47,7 @@ pub(super) fn render_test_sortable_rows(
     delivered_status: &Rc<RefCell<String>>,
     order_status: &Rc<RefCell<String>>,
     delivered_flag: &Rc<Cell<bool>>,
-) -> impl FnOnce(&mut ElementContext<'_, TestHost>) -> crate::Elements + use<> {
+) -> impl FnOnce(&mut ElementContext<'_>) -> crate::Elements + use<> {
     let items = items.clone();
     let preview_status = preview_status.clone();
     let delivered_status = delivered_status.clone();

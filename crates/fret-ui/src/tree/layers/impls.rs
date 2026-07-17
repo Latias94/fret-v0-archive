@@ -1,7 +1,7 @@
 use super::super::*;
 use super::{OverlayRootOptions, UiLayer, UiLayerId};
 
-impl<H: UiHost> UiTree<H> {
+impl UiTree {
     /// Returns the current UI layer order in paint order (back-to-front).
     ///
     /// This includes the base layer and any overlay layers (even if currently invisible).
@@ -577,7 +577,7 @@ impl<H: UiHost> UiTree<H> {
     /// identities fail closed.
     pub fn element_is_within_active_input_barrier_scope(
         &mut self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         element: GlobalElementId,
     ) -> bool {
         let (active_roots, barrier_root) = self.active_input_layers();

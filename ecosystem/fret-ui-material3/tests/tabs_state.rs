@@ -9,7 +9,7 @@ use fret_core::{
     SemanticsOrientation, SemanticsRole, Size, UiServices,
 };
 use fret_icons::ids;
-use fret_runtime::{Model, ModelHost, PlatformCapabilities};
+use fret_runtime::{Model, PlatformCapabilities};
 use fret_ui::UiTree;
 use fret_ui_material3::tokens::v30::{DynamicVariant, SchemeMode};
 use fret_ui_material3::{TabItem, TabPanel, Tabs, TabsVariant};
@@ -17,7 +17,7 @@ use fret_ui_material3::{TabItem, TabPanel, Tabs, TabsVariant};
 mod support;
 
 use support::events::key_down;
-use support::host::{FakeUiServices, TestHost};
+use support::host::{Application, FakeUiServices};
 use support::layout::with_padding;
 use support::theme::{apply_material_theme, apply_material_theme_rtl};
 
@@ -29,19 +29,19 @@ fn bounds() -> Rect {
 }
 
 fn tabs_harness() -> (
-    TestHost,
+    Application,
     AppWindowId,
     FakeUiServices,
-    UiTree<TestHost>,
+    UiTree,
     Model<Arc<str>>,
 ) {
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let selected = app.models_mut().insert(Arc::<str>::from("a"));
@@ -49,8 +49,8 @@ fn tabs_harness() -> (
 }
 
 fn render_tabs(
-    ui: &mut UiTree<TestHost>,
-    app: &mut TestHost,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn UiServices,
     window: AppWindowId,
     selected: Model<Arc<str>>,
@@ -68,8 +68,8 @@ fn render_tabs(
 }
 
 fn render_tabs_with_variant(
-    ui: &mut UiTree<TestHost>,
-    app: &mut TestHost,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn UiServices,
     window: AppWindowId,
     selected: Model<Arc<str>>,
@@ -82,8 +82,8 @@ fn render_tabs_with_variant(
 }
 
 fn render_tabs_with_variant_and_loop_navigation(
-    ui: &mut UiTree<TestHost>,
-    app: &mut TestHost,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn UiServices,
     window: AppWindowId,
     selected: Model<Arc<str>>,
@@ -115,8 +115,8 @@ fn render_tabs_with_variant_and_loop_navigation(
 }
 
 fn render_tabs_with_panels(
-    ui: &mut UiTree<TestHost>,
-    app: &mut TestHost,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn UiServices,
     window: AppWindowId,
     selected: Model<Arc<str>>,
@@ -146,8 +146,8 @@ fn render_tabs_with_panels(
 }
 
 fn render_tabs_with_force_mounted_panels(
-    ui: &mut UiTree<TestHost>,
-    app: &mut TestHost,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn UiServices,
     window: AppWindowId,
     selected: Model<Arc<str>>,
@@ -188,15 +188,15 @@ fn render_tabs_with_force_mounted_panels(
     ui.layout_all(app, services, bounds(), 1.0);
 }
 
-fn paint(ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices) -> Scene {
+fn paint(ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices) -> Scene {
     let mut scene = Scene::default();
     ui.paint_all(app, services, bounds(), &mut scene, 1.0);
     scene
 }
 
 fn settle_tabs(
-    ui: &mut UiTree<TestHost>,
-    app: &mut TestHost,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn UiServices,
     window: AppWindowId,
     selected: Model<Arc<str>>,
@@ -214,8 +214,8 @@ fn settle_tabs(
 }
 
 fn settle_tabs_with_variant(
-    ui: &mut UiTree<TestHost>,
-    app: &mut TestHost,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn UiServices,
     window: AppWindowId,
     selected: Model<Arc<str>>,
@@ -240,8 +240,8 @@ fn settle_tabs_with_variant(
 }
 
 fn render_leading_icon_tabs(
-    ui: &mut UiTree<TestHost>,
-    app: &mut TestHost,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn UiServices,
     window: AppWindowId,
     selected: Model<Arc<str>>,
@@ -272,8 +272,8 @@ fn render_leading_icon_tabs(
 }
 
 fn settle_leading_icon_tabs(
-    ui: &mut UiTree<TestHost>,
-    app: &mut TestHost,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn UiServices,
     window: AppWindowId,
     selected: Model<Arc<str>>,
@@ -298,8 +298,8 @@ fn settle_leading_icon_tabs(
 }
 
 fn render_stacked_icon_tabs(
-    ui: &mut UiTree<TestHost>,
-    app: &mut TestHost,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn UiServices,
     window: AppWindowId,
     selected: Model<Arc<str>>,
@@ -330,8 +330,8 @@ fn render_stacked_icon_tabs(
 }
 
 fn settle_stacked_icon_tabs(
-    ui: &mut UiTree<TestHost>,
-    app: &mut TestHost,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn UiServices,
     window: AppWindowId,
     selected: Model<Arc<str>>,
@@ -355,7 +355,7 @@ fn settle_stacked_icon_tabs(
     scene
 }
 
-fn semantics_node<'a>(ui: &'a UiTree<TestHost>, test_id: &str) -> &'a SemanticsNode {
+fn semantics_node<'a>(ui: &'a UiTree, test_id: &str) -> &'a SemanticsNode {
     ui.semantics_snapshot()
         .and_then(|snapshot| {
             snapshot
@@ -366,7 +366,7 @@ fn semantics_node<'a>(ui: &'a UiTree<TestHost>, test_id: &str) -> &'a SemanticsN
         .unwrap_or_else(|| panic!("expected semantics node for test_id {test_id}"))
 }
 
-fn semantics_node_exists(ui: &UiTree<TestHost>, test_id: &str) -> bool {
+fn semantics_node_exists(ui: &UiTree, test_id: &str) -> bool {
     ui.semantics_snapshot().is_some_and(|snapshot| {
         snapshot
             .nodes
@@ -375,20 +375,15 @@ fn semantics_node_exists(ui: &UiTree<TestHost>, test_id: &str) -> bool {
     })
 }
 
-fn live_test_id_exists(
-    ui: &UiTree<TestHost>,
-    app: &TestHost,
-    window: AppWindowId,
-    test_id: &str,
-) -> bool {
+fn live_test_id_exists(ui: &UiTree, app: &Application, window: AppWindowId, test_id: &str) -> bool {
     fret_ui::declarative::live_test_id_matches_for_window(app, window, test_id)
         .into_iter()
         .any(|m| ui.debug_node_bounds(m.node).is_some())
 }
 
 fn visual_bounds_by_test_id(
-    ui: &UiTree<TestHost>,
-    app: &TestHost,
+    ui: &UiTree,
+    app: &Application,
     window: AppWindowId,
     test_id: &str,
 ) -> Rect {
@@ -402,8 +397,8 @@ fn visual_bounds_by_test_id(
 }
 
 fn layout_bounds_by_test_id(
-    ui: &UiTree<TestHost>,
-    app: &TestHost,
+    ui: &UiTree,
+    app: &Application,
     window: AppWindowId,
     test_id: &str,
 ) -> Rect {

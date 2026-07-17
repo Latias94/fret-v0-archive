@@ -6,22 +6,21 @@ use anyhow::Context as _;
 use fret::advanced::view::{AppUiRenderRootState, render_root_with_app_ui};
 use fret::app::text;
 use fret::app::{AppLocalStateTxnExt as _, LocalState};
-use fret_app::{App, CommandId, Effect, WindowRequest};
 use fret_core::{AppWindowId, Edges, Event, Px, Rect, UiServices};
 use fret_launch::{
     FnDriver, WindowCreateSpec, WinitCommandContext, WinitEventContext, WinitHotReloadContext,
     WinitRenderContext, WinitRunnerConfig, WinitWindowContext,
 };
 use fret_runtime::PlatformCapabilities;
+use fret_runtime::{Application, CommandId, Effect, WindowRequest};
 use fret_ui::UiTree;
-use fret_ui::action::UiActionHostAdapter;
 use fret_ui::declarative;
 use fret_ui::element::{CrossAlign, FlexProps, LayoutStyle, MainAlign};
 use fret_ui_kit::OverlayController;
 use fret_ui_shadcn::facade as shadcn;
 
 pub struct SonnerDemoWindowState {
-    ui: UiTree<App>,
+    ui: UiTree,
     app_ui_root: AppUiRenderRootState,
     root: Option<fret_core::NodeId>,
     locals: Option<SonnerDemoLocals>,
@@ -45,8 +44,8 @@ impl SonnerDemoLocals {
 pub struct SonnerDemoDriver;
 
 impl SonnerDemoDriver {
-    fn build_ui(_app: &mut App, window: AppWindowId) -> SonnerDemoWindowState {
-        let mut ui: UiTree<App> = UiTree::new();
+    fn build_ui(_app: &mut Application, window: AppWindowId) -> SonnerDemoWindowState {
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         SonnerDemoWindowState {
@@ -59,7 +58,7 @@ impl SonnerDemoDriver {
     }
 
     fn render_demo(
-        app: &mut App,
+        app: &mut Application,
         services: &mut dyn UiServices,
         window: AppWindowId,
         state: &mut SonnerDemoWindowState,
@@ -210,7 +209,7 @@ impl SonnerDemoDriver {
 
 fn create_window_state(
     _driver: &mut SonnerDemoDriver,
-    app: &mut App,
+    app: &mut Application,
     window: AppWindowId,
 ) -> SonnerDemoWindowState {
     SonnerDemoDriver::build_ui(app, window)
@@ -278,72 +277,64 @@ fn handle_command(
 
     match command.as_str() {
         "sonner.toast.default" => {
-            let mut host = UiActionHostAdapter { app };
             sonner.toast_message(
-                &mut host,
+                app,
                 window,
                 "Default toast",
                 shadcn::ToastMessageOptions::new(),
             );
         }
         "sonner.toast.description" => {
-            let mut host = UiActionHostAdapter { app };
             sonner.toast_message(
-                &mut host,
+                app,
                 window,
                 "Description toast",
                 shadcn::ToastMessageOptions::new().description("This is a description."),
             );
         }
         "sonner.toast.success" => {
-            let mut host = UiActionHostAdapter { app };
             sonner.toast_success_message(
-                &mut host,
+                app,
                 window,
                 "Success!",
                 shadcn::ToastMessageOptions::new().description("Everything worked."),
             );
         }
         "sonner.toast.info" => {
-            let mut host = UiActionHostAdapter { app };
             sonner.toast_info_message(
-                &mut host,
+                app,
                 window,
                 "Info",
                 shadcn::ToastMessageOptions::new().description("FYI: this is informational."),
             );
         }
         "sonner.toast.warning" => {
-            let mut host = UiActionHostAdapter { app };
             sonner.toast_warning_message(
-                &mut host,
+                app,
                 window,
                 "Warning",
                 shadcn::ToastMessageOptions::new().description("Something looks off."),
             );
         }
         "sonner.toast.error" => {
-            let mut host = UiActionHostAdapter { app };
             sonner.toast_error_message(
-                &mut host,
+                app,
                 window,
                 "Error",
                 shadcn::ToastMessageOptions::new().description("Something failed."),
             );
         }
         "sonner.toast.loading" => {
-            let mut host = UiActionHostAdapter { app };
             sonner.toast_loading_message(
-                &mut host,
+                app,
                 window,
                 "Loading…",
                 shadcn::ToastMessageOptions::new().description("This is pinned by default."),
             );
         }
         "sonner.toast.action_cancel" => {
-            let mut host = UiActionHostAdapter { app };
             sonner.toast_message(
-                &mut host,
+                app,
                 window,
                 "Action toast",
                 shadcn::ToastMessageOptions::new()
@@ -353,9 +344,8 @@ fn handle_command(
             );
         }
         "sonner.toast.pinned" => {
-            let mut host = UiActionHostAdapter { app };
             sonner.toast_message(
-                &mut host,
+                app,
                 window,
                 "Pinned toast",
                 shadcn::ToastMessageOptions::new()
@@ -364,9 +354,8 @@ fn handle_command(
             );
         }
         "sonner.toast.not_dismissible" => {
-            let mut host = UiActionHostAdapter { app };
             sonner.toast_message(
-                &mut host,
+                app,
                 window,
                 "Not dismissible",
                 shadcn::ToastMessageOptions::new()
@@ -376,10 +365,7 @@ fn handle_command(
             );
         }
         "sonner.promise.start" => {
-            let promise = {
-                let mut host = UiActionHostAdapter { app };
-                sonner.toast_promise(&mut host, window, "Working…")
-            };
+            let promise = { sonner.toast_promise(app, window, "Working…") };
             state.promise = Some(promise);
             if let Some(locals) = state.locals.as_ref() {
                 app.local_state_txn(|tx| {
@@ -390,9 +376,8 @@ fn handle_command(
         "sonner.promise.success" => {
             if let Some(promise) = state.promise.take() {
                 {
-                    let mut host = UiActionHostAdapter { app };
                     promise.success_with(
-                        &mut host,
+                        app,
                         "Done!",
                         shadcn::ToastMessageOptions::new().description("Promise resolved."),
                     );
@@ -403,9 +388,8 @@ fn handle_command(
                     });
                 }
             } else {
-                let mut host = UiActionHostAdapter { app };
                 sonner.toast_info_message(
-                    &mut host,
+                    app,
                     window,
                     "No active promise",
                     shadcn::ToastMessageOptions::new().description("Click “Promise: start” first."),
@@ -415,9 +399,8 @@ fn handle_command(
         "sonner.promise.error" => {
             if let Some(promise) = state.promise.take() {
                 {
-                    let mut host = UiActionHostAdapter { app };
                     promise.error_with(
-                        &mut host,
+                        app,
                         "Failed",
                         shadcn::ToastMessageOptions::new().description("Promise rejected."),
                     );
@@ -428,9 +411,8 @@ fn handle_command(
                     });
                 }
             } else {
-                let mut host = UiActionHostAdapter { app };
                 sonner.toast_info_message(
-                    &mut host,
+                    app,
                     window,
                     "No active promise",
                     shadcn::ToastMessageOptions::new().description("Click “Promise: start” first."),
@@ -480,7 +462,7 @@ fn render(_driver: &mut SonnerDemoDriver, context: WinitRenderContext<'_, Sonner
 
 fn window_create_spec(
     _driver: &mut SonnerDemoDriver,
-    _app: &mut App,
+    _app: &mut Application,
     _request: &fret_app::CreateWindowRequest,
 ) -> Option<WindowCreateSpec> {
     None
@@ -495,8 +477,8 @@ fn configure_fn_driver_hooks(
     hooks.window_create_spec = Some(window_create_spec);
 }
 
-pub fn build_app() -> App {
-    let mut app = App::new();
+pub fn build_app() -> Application {
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     app
 }

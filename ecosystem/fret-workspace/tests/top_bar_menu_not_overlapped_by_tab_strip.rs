@@ -1,9 +1,9 @@
-use fret_app::App;
 use fret_core::{
     AppWindowId, PathCommand, PathConstraints, PathId, PathMetrics, PathService, PathStyle,
 };
 use fret_core::{Point, Px, Rect, SemanticsRole, Size as CoreSize, SvgId, SvgService};
 use fret_core::{TextBlobId, TextConstraints, TextMetrics, TextService};
+use fret_runtime::Application;
 use fret_runtime::CommandId;
 use fret_ui::element::{LayoutStyle, Length, PressableA11y, PressableProps, SemanticsProps};
 use fret_ui::tree::UiTree;
@@ -70,8 +70,8 @@ impl SvgService for FakeServices {
 #[test]
 fn top_bar_tab_strip_does_not_overlap_left_menu() {
     let window = AppWindowId::default();
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
 

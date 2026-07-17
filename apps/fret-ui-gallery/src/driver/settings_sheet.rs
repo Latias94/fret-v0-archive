@@ -1,4 +1,4 @@
-use fret_app::{App, Model};
+use fret_runtime::Model;
 use fret_ui::ElementContext;
 use fret_ui::element::AnyElement;
 use fret_ui_kit::ui;
@@ -8,12 +8,12 @@ use std::sync::Arc;
 use super::text_roles;
 use crate::spec::*;
 
-fn flex_row_wrap_label(cx: &mut ElementContext<'_, App>, text: &'static str) -> AnyElement {
+fn flex_row_wrap_label(cx: &mut ElementContext<'_>, text: &'static str) -> AnyElement {
     text_roles::chrome_control_label(cx, text)
 }
 
 fn switch_row(
-    cx: &mut ElementContext<'_, App>,
+    cx: &mut ElementContext<'_>,
     control: AnyElement,
     label: &'static str,
 ) -> AnyElement {
@@ -24,7 +24,7 @@ fn switch_row(
 }
 
 pub(super) fn push_settings_sheet(
-    cx: &mut ElementContext<'_, App>,
+    cx: &mut ElementContext<'_>,
     settings_open: Model<bool>,
     settings_menu_bar_os: Model<Option<Arc<str>>>,
     settings_menu_bar_os_open: Model<bool>,

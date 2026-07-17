@@ -11,7 +11,7 @@ fn menu_and_submenu_helpers_report_toggle_and_trigger_edges() {
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
 
@@ -24,7 +24,7 @@ fn menu_and_submenu_helpers_report_toggle_and_trigger_edges() {
     let submenu_opened = Rc::new(Cell::new(false));
     let submenu_clicked = Rc::new(Cell::new(false));
 
-    let render = |cx: &mut ElementContext<'_, TestHost>| {
+    let render = |cx: &mut ElementContext<'_>| {
         let menu_open = menu_open.clone();
         let menu_opened = menu_opened.clone();
         let menu_closed = menu_closed.clone();

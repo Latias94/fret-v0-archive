@@ -1,10 +1,8 @@
-use std::collections::HashSet;
 use std::path::Path;
 
-use fret_runtime::CommandId;
+use fret_runtime::Application;
 pub use fret_runtime::keymap::*;
-
-use crate::App;
+use fret_runtime::resource::{Resource, ResourceError, ResourceId, ResourceScopes};
 
 #[derive(Debug, thiserror::Error)]
 pub enum KeymapFileError {
@@ -44,29 +42,17 @@ pub fn keymap_from_file_if_exists(
         })
 }
 
-#[derive(Debug, Default)]
-struct InstalledCommandDefaultKeybindings {
-    installed: HashSet<CommandId>,
-}
-
 /// Installs all command-provided default keybindings into the app keymap.
 ///
 /// This keeps shortcut behavior aligned with the command registry metadata, without hardcoding
 /// per-app keymap tables.
-pub fn install_command_default_keybindings_into_keymap(app: &mut App) {
-    let installed = app
-        .global::<InstalledCommandDefaultKeybindings>()
-        .map(|svc| svc.installed.clone())
-        .unwrap_or_default();
-
+pub fn install_command_default_keybindings_into_keymap(
+    app: &mut Application,
+) -> Result<(), ResourceError> {
+    let scope = app.app_scope();
     let mut bindings: Vec<Binding> = Vec::new();
-    let mut newly_installed: Vec<CommandId> = Vec::new();
 
     for (id, meta) in app.commands().iter() {
-        if installed.contains(id) {
-            continue;
-        }
-
         for kb in meta.default_keybindings.iter().cloned() {
             bindings.push(Binding {
                 platform: kb.platform,
@@ -75,27 +61,18 @@ pub fn install_command_default_keybindings_into_keymap(app: &mut App) {
                 command: Some(id.clone()),
             });
         }
-
-        if !meta.default_keybindings.is_empty() {
-            newly_installed.push(id.clone());
-        }
     }
 
     if bindings.is_empty() {
-        return;
+        return Ok(());
     }
 
-    app.with_global_mut(crate::KeymapService::default, |svc, _app| {
-        for b in bindings {
-            svc.keymap.push_binding(b);
+    app.update_resource(scope, fret_runtime::ui_resources::KEYMAP, |service, _cx| {
+        for binding in bindings {
+            service.keymap.push_binding_if_absent(binding);
         }
-    });
-
-    app.with_global_mut(InstalledCommandDefaultKeybindings::default, |svc, _app| {
-        for id in newly_installed {
-            svc.installed.insert(id);
-        }
-    });
+    })?;
+    Ok(())
 }
 
 #[derive(Debug, Default)]
@@ -104,29 +81,50 @@ struct LayeredKeymapState {
     layered: Keymap,
 }
 
+const LAYERED_KEYMAP_STATE: Resource<LayeredKeymapState> = Resource::transient(
+    ResourceId::from_u128(0x0081_85e6_6d54_440d_97cd_e22b_9d1d_2a61),
+    "fret.app.layered-keymap-state",
+    ResourceScopes::APP,
+);
+
 /// Applies a "disk layered" keymap on top of the app's baseline keymap.
 ///
 /// This preserves the baseline keymap (defaults + plugin keybindings) and makes it possible to
 /// re-apply user/project overrides without accumulating duplicate bindings.
-pub fn apply_layered_keymap(app: &mut App, layered: Keymap) {
-    let current = app
-        .global::<crate::KeymapService>()
-        .map(|svc| svc.keymap.clone())
-        .unwrap_or_default();
+pub fn apply_layered_keymap(app: &mut Application, layered: Keymap) -> Result<(), ResourceError> {
+    let scope = app.app_scope();
+    let current = app.read_resource(scope, fret_runtime::ui_resources::KEYMAP, |service| {
+        service.keymap.clone()
+    })?;
 
-    let (baseline, layered) = app.with_global_mut(LayeredKeymapState::default, |state, _app| {
-        if state.baseline.is_none() {
-            state.baseline = Some(current);
-        }
-        state.layered = layered;
+    if app
+        .read_optional_resource(scope, LAYERED_KEYMAP_STATE, |_| ())?
+        .is_none()
+    {
+        app.provide_resource(
+            scope,
+            LAYERED_KEYMAP_STATE,
+            LayeredKeymapState {
+                baseline: Some(current),
+                layered,
+            },
+        )
+        .map_err(|rejected| rejected.reason().clone())?;
+    } else {
+        app.update_resource(scope, LAYERED_KEYMAP_STATE, |state, _cx| {
+            state.layered = layered;
+        })?;
+    }
+
+    let (baseline, layered) = app.read_resource(scope, LAYERED_KEYMAP_STATE, |state| {
         (
             state.baseline.clone().unwrap_or_default(),
             state.layered.clone(),
         )
-    });
-
-    app.with_global_mut(crate::KeymapService::default, |svc, _app| {
-        svc.keymap = baseline;
-        svc.keymap.extend(layered);
-    });
+    })?;
+    app.update_resource(scope, fret_runtime::ui_resources::KEYMAP, |service, _cx| {
+        service.keymap = baseline;
+        service.keymap.extend(layered);
+    })?;
+    Ok(())
 }

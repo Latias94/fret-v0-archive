@@ -1,7 +1,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use fret_ui::{GlobalElementId, UiHost};
+use fret_ui::GlobalElementId;
 
 use crate::imui::UiWriterImUiFacadeExt;
 use crate::primitives::menu::root as menu_root;
@@ -18,7 +18,7 @@ pub(in crate::imui) struct ImUiPopupMenuPolicyState {
     pub(in crate::imui) submenu_cfg: menu_sub::MenuSubmenuConfig,
 }
 
-pub(super) fn popup_menu_policy_state_for_root<H: UiHost, W: UiWriterImUiFacadeExt<H> + ?Sized>(
+pub(super) fn popup_menu_policy_state_for_root<H, W: UiWriterImUiFacadeExt<H> + ?Sized>(
     ui: &mut W,
     id: &str,
     root_name: &str,

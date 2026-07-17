@@ -2,8 +2,8 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use fret_core::{AppWindowId, Edges, NodeId, PanelKey};
+use fret_ui::ElementContext;
 use fret_ui::element::{AnyElement, ContainerProps, LayoutStyle, Length};
-use fret_ui::{ElementContext, UiHost};
 
 use super::super::manager::DockManager;
 use super::super::services::DockPanelContentService;
@@ -63,32 +63,27 @@ pub fn dock_panel_element(panel: PanelKey, element: AnyElement) -> DockPanelElem
 ///
 /// This returns declarative panel roots owned by the app, keeping panel UI authoring outside the
 /// docking mechanism while still letting the dock host place active roots.
-pub trait DockPanelElementRegistry<H: UiHost>: Send + Sync + 'static {
+pub trait DockPanelElementRegistry: Send + Sync + 'static {
     fn render_panel(
         &self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         window: AppWindowId,
         panel: &PanelKey,
     ) -> Option<AnyElement>;
 }
 
 /// Stores a declarative dock panel registry in the host globals.
-pub struct DockPanelElementRegistryService<H: UiHost> {
-    registry: Option<Arc<dyn DockPanelElementRegistry<H>>>,
+#[derive(Default)]
+pub struct DockPanelElementRegistryService {
+    registry: Option<Arc<dyn DockPanelElementRegistry>>,
 }
 
-impl<H: UiHost> Default for DockPanelElementRegistryService<H> {
-    fn default() -> Self {
-        Self { registry: None }
-    }
-}
-
-impl<H: UiHost> DockPanelElementRegistryService<H> {
-    pub fn set(&mut self, registry: Arc<dyn DockPanelElementRegistry<H>>) {
+impl DockPanelElementRegistryService {
+    pub fn set(&mut self, registry: Arc<dyn DockPanelElementRegistry>) {
         self.registry = Some(registry);
     }
 
-    pub fn registry(&self) -> Option<Arc<dyn DockPanelElementRegistry<H>>> {
+    pub fn registry(&self) -> Option<Arc<dyn DockPanelElementRegistry>> {
         self.registry.clone()
     }
 }
@@ -102,8 +97,8 @@ fn sort_panel_keys(a: &PanelKey, b: &PanelKey) -> std::cmp::Ordering {
     })
 }
 
-pub(super) fn collect_panels_for_window<H: UiHost>(
-    app: &H,
+pub(super) fn collect_panels_for_window(
+    app: &fret_runtime::Application,
     window: AppWindowId,
 ) -> Vec<(PanelKey, bool)> {
     let Some(dock) = app.global::<DockManager>() else {
@@ -123,10 +118,7 @@ pub(super) fn collect_panels_for_window<H: UiHost>(
         .collect()
 }
 
-pub(super) fn missing_panel_element<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-    panel: &PanelKey,
-) -> AnyElement {
+pub(super) fn missing_panel_element(cx: &mut ElementContext<'_>, panel: &PanelKey) -> AnyElement {
     let theme = cx.theme().snapshot();
     let padding = theme.metric_token("metric.padding.md");
     let background = theme.color_token("background");
@@ -146,8 +138,8 @@ pub(super) fn missing_panel_element<H: UiHost>(
     )
 }
 
-pub(super) fn bind_panel_children<H: UiHost>(
-    app: &mut H,
+pub(super) fn bind_panel_children(
+    app: &mut fret_runtime::Application,
     window: AppWindowId,
     panels: &[PanelKey],
     children: &[NodeId],
@@ -157,8 +149,8 @@ pub(super) fn bind_panel_children<H: UiHost>(
     });
 }
 
-pub(super) fn panel_nodes_for_window<H: UiHost>(
-    app: &H,
+pub(super) fn panel_nodes_for_window(
+    app: &fret_runtime::Application,
     window: AppWindowId,
 ) -> HashMap<PanelKey, NodeId> {
     app.global::<DockPanelContentService>()

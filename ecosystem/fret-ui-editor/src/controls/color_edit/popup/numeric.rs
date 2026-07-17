@@ -9,7 +9,7 @@ use fret_runtime::Model;
 use fret_ui::element::{
     AnyElement, CrossAlign, FlexProps, LayoutStyle, Length, MainAlign, SizeStyle, SpacingLength,
 };
-use fret_ui::{ElementContext, Invalidation, UiHost};
+use fret_ui::{ElementContext, Invalidation};
 use fret_ui_kit::typography;
 
 use crate::primitives::input_group::derived_test_id;
@@ -21,8 +21,8 @@ use super::super::model::{
 };
 use field::color_numeric_input_field;
 
-pub(super) fn color_numeric_inputs<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn color_numeric_inputs(
+    cx: &mut ElementContext<'_>,
     current: Color,
     model: Model<Color>,
     hex_draft: Model<String>,
@@ -116,8 +116,8 @@ pub(super) fn color_numeric_inputs<H: UiHost>(
     inputs
 }
 
-fn color_numeric_error_line<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn color_numeric_error_line(
+    cx: &mut ElementContext<'_>,
     text: Arc<str>,
     color: Color,
     row_height: Px,

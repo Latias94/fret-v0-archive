@@ -1,7 +1,5 @@
 use std::sync::Arc;
 
-use fret_ui::UiHost;
-
 mod input_root;
 mod keyboard_state;
 mod popup;
@@ -12,7 +10,7 @@ use super::open_policy::{TextPickerOpenPolicyInput, apply_text_picker_open_polic
 use super::response::finish_text_picker_response;
 
 pub(in crate::imui) fn input_text_picker_model_with_options<
-    H: UiHost,
+    H,
     W: UiWriterImUiFacadeExt<H> + ?Sized,
 >(
     ui: &mut W,

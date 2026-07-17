@@ -118,7 +118,7 @@ pub struct UiRemovedSubtreeV1 {
 impl UiRemovedSubtreeV1 {
     fn from_record(
         window: AppWindowId,
-        ui: &UiTree<App>,
+        ui: &UiTree,
         element_runtime_state: Option<&ElementRuntime>,
         r: &fret_ui::tree::UiDebugRemoveSubtreeRecord,
         max_debug_string_bytes: usize,

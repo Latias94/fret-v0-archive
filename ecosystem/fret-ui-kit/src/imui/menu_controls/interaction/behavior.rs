@@ -1,5 +1,5 @@
+use fret_ui::ElementContext;
 use fret_ui::elements::GlobalElementId;
-use fret_ui::{ElementContext, UiHost};
 
 use crate::imui::active_trigger_behavior;
 
@@ -12,8 +12,8 @@ mod response;
 pub(super) use activation::dispatch_menu_item_action;
 pub(super) use response::populate_menu_item_response;
 
-pub(super) fn install_menu_item_behavior<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn install_menu_item_behavior(
+    cx: &mut ElementContext<'_>,
     id: GlobalElementId,
     interaction: &MenuItemInteraction,
 ) -> active_trigger_behavior::ActiveTriggerBehavior {

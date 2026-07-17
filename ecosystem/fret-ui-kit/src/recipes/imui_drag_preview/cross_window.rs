@@ -3,31 +3,32 @@ use std::sync::Arc;
 
 use fret_core::{Point, PointerId};
 use fret_runtime::{DragSessionId, FrameId, Model};
+use fret_ui::ElementContext;
 use fret_ui::element::AnyElement;
-use fret_ui::{ElementContext, UiHost};
 
 use crate::IntoUiElement;
 use crate::imui::{DragSourceResponse, UiWriterImUiFacadeExt};
 
 use super::same_window::{DragPreviewGhostOptions, sync_drag_preview_ghost_overlay};
 
-type CrossWindowDragPreviewRenderer<H> =
-    Arc<dyn for<'a> Fn(&mut ElementContext<'a, H>) -> AnyElement + 'static>;
+type CrossWindowDragPreviewRenderer =
+    Arc<dyn for<'a> Fn(&mut ElementContext<'a>) -> AnyElement + 'static>;
 
-struct CrossWindowDragPreviewGhostDescriptor<H: UiHost> {
+struct CrossWindowDragPreviewGhostDescriptor<H> {
     id: Arc<str>,
     pointer_id: PointerId,
     session_id: DragSessionId,
     stale_frame: Option<FrameId>,
     options: DragPreviewGhostOptions,
-    render: CrossWindowDragPreviewRenderer<H>,
+    render: CrossWindowDragPreviewRenderer,
+    _host: std::marker::PhantomData<fn() -> H>,
 }
 
-struct CrossWindowDragPreviewGhostStore<H: UiHost> {
+struct CrossWindowDragPreviewGhostStore<H> {
     descriptors: HashMap<DragSessionId, CrossWindowDragPreviewGhostDescriptor<H>>,
 }
 
-impl<H: UiHost> Default for CrossWindowDragPreviewGhostStore<H> {
+impl<H> Default for CrossWindowDragPreviewGhostStore<H> {
     fn default() -> Self {
         Self {
             descriptors: HashMap::new(),
@@ -35,18 +36,18 @@ impl<H: UiHost> Default for CrossWindowDragPreviewGhostStore<H> {
     }
 }
 
-struct CrossWindowDragPreviewGhostStoreGlobal<H: UiHost> {
+struct CrossWindowDragPreviewGhostStoreGlobal<H> {
     model: Option<Model<CrossWindowDragPreviewGhostStore<H>>>,
 }
 
-impl<H: UiHost> Default for CrossWindowDragPreviewGhostStoreGlobal<H> {
+impl<H> Default for CrossWindowDragPreviewGhostStoreGlobal<H> {
     fn default() -> Self {
         Self { model: None }
     }
 }
 
-fn cross_window_drag_preview_store_model<H: UiHost + 'static>(
-    cx: &mut ElementContext<'_, H>,
+fn cross_window_drag_preview_store_model<H: 'static>(
+    cx: &mut ElementContext<'_>,
 ) -> Model<CrossWindowDragPreviewGhostStore<H>> {
     cx.app.with_global_mut_untracked(
         CrossWindowDragPreviewGhostStoreGlobal::<H>::default,
@@ -64,8 +65,8 @@ fn cross_window_drag_preview_store_model<H: UiHost + 'static>(
     )
 }
 
-fn remove_cross_window_drag_preview_sessions<H: UiHost + 'static>(
-    cx: &mut ElementContext<'_, H>,
+fn remove_cross_window_drag_preview_sessions<H: 'static>(
+    cx: &mut ElementContext<'_>,
     store: &Model<CrossWindowDragPreviewGhostStore<H>>,
     session_ids: &[DragSessionId],
 ) {
@@ -91,10 +92,10 @@ pub fn publish_cross_window_drag_preview_ghost<H, W, F, P>(
     preview: F,
 ) -> bool
 where
-    H: UiHost + 'static,
+    H: 'static,
     W: UiWriterImUiFacadeExt<H> + ?Sized,
-    F: for<'a> Fn(&mut ElementContext<'a, H>) -> P + 'static,
-    P: IntoUiElement<H>,
+    F: for<'a> Fn(&mut ElementContext<'a>) -> P + 'static,
+    P: IntoUiElement,
 {
     publish_cross_window_drag_preview_ghost_with_options(
         ui,
@@ -119,13 +120,13 @@ pub fn publish_cross_window_drag_preview_ghost_with_options<H, W, F, P>(
     preview: F,
 ) -> bool
 where
-    H: UiHost + 'static,
+    H: 'static,
     W: UiWriterImUiFacadeExt<H> + ?Sized,
-    F: for<'a> Fn(&mut ElementContext<'a, H>) -> P + 'static,
-    P: IntoUiElement<H>,
+    F: for<'a> Fn(&mut ElementContext<'a>) -> P + 'static,
+    P: IntoUiElement,
 {
     ui.with_cx_mut(|cx| {
-        let store = cross_window_drag_preview_store_model(cx);
+        let store = cross_window_drag_preview_store_model::<H>(cx);
 
         let Some(session_id) = source.session_id() else {
             return false;
@@ -142,7 +143,7 @@ where
             return false;
         }
 
-        let render: CrossWindowDragPreviewRenderer<H> = Arc::new(move |cx| {
+        let render: CrossWindowDragPreviewRenderer = Arc::new(move |cx| {
             let preview = preview(cx);
             IntoUiElement::into_element(preview, cx)
         });
@@ -155,6 +156,7 @@ where
             stale_frame: None,
             options,
             render,
+            _host: std::marker::PhantomData,
         };
         let _ = cx.app.models_mut().update(&store, |st| {
             st.descriptors.insert(session_id, descriptor);
@@ -169,10 +171,8 @@ where
 /// - call once per window root,
 /// - only `drag.current_window` paints a given ghost,
 /// - stale descriptors are pruned as soon as the drag session disappears.
-pub fn render_cross_window_drag_preview_ghosts<H: UiHost + 'static>(
-    cx: &mut ElementContext<'_, H>,
-) -> bool {
-    let store = cross_window_drag_preview_store_model(cx);
+pub fn render_cross_window_drag_preview_ghosts<H: 'static>(cx: &mut ElementContext<'_>) -> bool {
+    let store = cross_window_drag_preview_store_model::<H>(cx);
 
     let descriptors = cx
         .app

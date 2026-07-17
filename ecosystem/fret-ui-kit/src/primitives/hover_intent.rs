@@ -11,14 +11,14 @@
 //! This module provides a stable, Radix-aligned entry point and keeps component call sites from
 //! reaching into `crate::declarative` directly.
 
-use fret_ui::{ElementContext, UiHost};
+use fret_ui::ElementContext;
 
 pub use crate::headless::hover_intent::{HoverIntentConfig, HoverIntentState, HoverIntentUpdate};
 
 /// Drive hover intent using the UI runtime clock (frame count) and request continuous frames while
 /// delayed transitions are pending.
-pub fn drive<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn drive(
+    cx: &mut ElementContext<'_>,
     hovered: bool,
     cfg: HoverIntentConfig,
 ) -> HoverIntentUpdate {

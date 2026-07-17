@@ -8,7 +8,7 @@ use fret_ui::element::{
     AnyElement, ContainerProps, FocusTraversalGateProps, HitTestGateProps, InsetStyle, LayoutStyle,
     Length, Overflow, PositionStyle, SizeStyle,
 };
-use fret_ui::{ElementContext, Invalidation, UiHost};
+use fret_ui::{ElementContext, Invalidation};
 use fret_ui_kit::declarative::reduced_motion_queries;
 use fret_ui_kit::declarative::scheduling::set_continuous_frames;
 
@@ -96,14 +96,14 @@ fn perimeter_point_clockwise(bounds: fret_core::Rect, t01: f32) -> Point {
     Point::new(Px(x), Px(y))
 }
 
-pub fn border_beam<H: UiHost, I, T>(
-    cx: &mut ElementContext<'_, H>,
+pub fn border_beam<I, T>(
+    cx: &mut ElementContext<'_>,
     props: BorderBeamProps,
-    children: impl FnOnce(&mut ElementContext<'_, H>) -> I,
+    children: impl FnOnce(&mut ElementContext<'_>) -> I,
 ) -> AnyElement
 where
     I: IntoIterator<Item = T>,
-    T: fret_ui_kit::IntoUiElement<H>,
+    T: fret_ui_kit::IntoUiElement,
 {
     let prefers_reduced_motion =
         reduced_motion_queries::prefers_reduced_motion(cx, Invalidation::Paint, false);

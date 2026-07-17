@@ -1,12 +1,12 @@
 use fret_core::scene::{ImageSamplingHint, UvRect};
 use fret_core::{Edges, ImageId, Px, Size, ViewportFit};
+use fret_ui::ElementContext;
 use fret_ui::element::{ContainerProps, ImageProps, Length, PressableState};
-use fret_ui::{ElementContext, UiHost};
 
 use super::super::{ImageItemVariant, control_chrome};
 
-pub(in crate::imui::image_item_controls) fn image_item_chrome<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(in crate::imui::image_item_controls) fn image_item_chrome(
+    cx: &mut ElementContext<'_>,
     enabled: bool,
     state: PressableState,
     variant: ImageItemVariant,

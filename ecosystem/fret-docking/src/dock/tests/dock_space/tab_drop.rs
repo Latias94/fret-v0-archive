@@ -1,8 +1,8 @@
 use super::*;
 
 struct DeclarativeTabDropHarness {
-    ui: UiTree<TestHost>,
-    app: TestHost,
+    ui: UiTree,
+    app: Application,
     services: FakeTextService,
     window: AppWindowId,
     tabs_node: fret_core::DockNodeId,
@@ -22,18 +22,15 @@ impl DeclarativeTabDropHarness {
     ) -> Self {
         let window = AppWindowId::default();
 
-        let mut ui: UiTree<TestHost> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
-        let mut app = TestHost::new();
+        let mut app = Application::new();
         app.set_global(PlatformCapabilities::default());
         app.set_global(DockManager::default());
-        app.with_global_mut(
-            DockPanelElementRegistryService::<TestHost>::default,
-            |svc, _app| {
-                svc.set(Arc::new(EmptyRegistry));
-            },
-        );
+        app.with_global_mut(DockPanelElementRegistryService::default, |svc, _app| {
+            svc.set(Arc::new(EmptyRegistry));
+        });
 
         let (tabs_node, dragged_panel) = app.with_global_mut(DockManager::default, |dock, _app| {
             let panels: Vec<PanelKey> = (0..tab_count)
@@ -109,7 +106,7 @@ impl DeclarativeTabDropHarness {
             drag.dragging = true;
             drag.current_window = self.window;
         }
-        let _ = self.app.take_effects();
+        let _ = take_effects(&mut self.app);
     }
 
     fn drop_at(&mut self, position: Point) -> DockOp {
@@ -125,8 +122,7 @@ impl DeclarativeTabDropHarness {
                 }),
             );
         }
-        self.app
-            .take_effects()
+        take_effects(&mut self.app)
             .into_iter()
             .find_map(|effect| match effect {
                 Effect::Dock(op) => Some(op),
@@ -301,10 +297,10 @@ fn public_declarative_dock_space_entry_point_tab_drop_reserved_overflow_header_i
 fn public_declarative_dock_space_entry_point_auto_scrolls_tab_bar_during_dock_drag() {
     struct EmptyRegistry;
 
-    impl DockPanelElementRegistry<TestHost> for EmptyRegistry {
+    impl DockPanelElementRegistry for EmptyRegistry {
         fn render_panel(
             &self,
-            _cx: &mut fret_ui::ElementContext<'_, TestHost>,
+            _cx: &mut fret_ui::ElementContext<'_>,
             _window: AppWindowId,
             _panel: &PanelKey,
         ) -> Option<fret_ui::element::AnyElement> {
@@ -314,18 +310,15 @@ fn public_declarative_dock_space_entry_point_auto_scrolls_tab_bar_during_dock_dr
 
     let window = AppWindowId::default();
 
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     app.set_global(DockManager::default());
-    app.with_global_mut(
-        DockPanelElementRegistryService::<TestHost>::default,
-        |svc, _app| {
-            svc.set(Arc::new(EmptyRegistry));
-        },
-    );
+    app.with_global_mut(DockPanelElementRegistryService::default, |svc, _app| {
+        svc.set(Arc::new(EmptyRegistry));
+    });
     let tabs_node = app.with_global_mut(DockManager::default, |dock, _app| {
         let tabs: Vec<PanelKey> = (0..30)
             .map(|index| PanelKey::new(format!("demo.public.declarative.auto-scroll.{index}")))

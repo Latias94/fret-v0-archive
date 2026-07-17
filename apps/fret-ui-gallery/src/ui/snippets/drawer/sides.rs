@@ -6,10 +6,7 @@ use fret_ui_kit::declarative::text as decl_text;
 use fret_ui_kit::{IntoUiElement, ui};
 use fret_ui_shadcn::{facade as shadcn, prelude::*};
 
-fn side_body<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-    title: &'static str,
-) -> impl IntoUiElement<H> + use<H> {
+fn side_body(cx: &mut ElementContext<'_>, title: &'static str) -> impl IntoUiElement + use<> {
     let _ = cx;
     ui::v_stack(move |cx| {
         (0..6)
@@ -26,13 +23,13 @@ fn side_body<H: UiHost>(
     .layout(LayoutRefinement::default().w_full().min_w_0())
 }
 
-fn side_button<H: UiHost + 'static>(
-    cx: &mut ElementContext<'_, H>,
+fn side_button(
+    cx: &mut ElementContext<'_>,
     title: &'static str,
     direction: shadcn::DrawerDirection,
     open: Model<bool>,
     test_id_prefix: &'static str,
-) -> impl IntoUiElement<H> + use<H> {
+) -> impl IntoUiElement + use<> {
     let open_for_trigger = open.clone();
     shadcn::Drawer::new(open)
         .direction(direction)

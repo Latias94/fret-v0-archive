@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use fret_core::{Color, Px, Rect, TextStyle};
 use fret_runtime::Model;
-use fret_ui::{ElementContext, UiHost};
+use fret_ui::ElementContext;
 use fret_ui_headless::tab_strip_overflow::compute_overflowed_tab_indices;
 use fret_ui_headless::tab_strip_overflow_menu::{
     OverflowMenuActivePolicy, OverflowMenuEmptyOverflowedPolicy, compute_overflow_menu_item_indices,
@@ -29,8 +29,8 @@ fn compute_overflowed_tab_indices_for_tabs(
     )
 }
 
-pub(crate) fn compute_overflow_menu_entries<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(crate) fn compute_overflow_menu_entries(
+    cx: &mut ElementContext<'_>,
     root_test_id: Option<&Arc<str>>,
     active: Option<&Arc<str>>,
     active_policy: OverflowMenuActivePolicy,
@@ -88,8 +88,8 @@ pub(crate) fn compute_overflow_menu_entries<H: UiHost>(
                 .on_activate({
                     let reveal_hint_model = reveal_hint_model.clone();
                     let tab_id = tab.id.clone();
-                    Arc::new(move |host, _acx, reason| {
-                        let _ = host.models_mut().update(&reveal_hint_model, |st| {
+                    Arc::new(move |action_cx, reason| {
+                        let _ = action_cx.update_model(&reveal_hint_model, |st| {
                             st.tab_id = Some(tab_id.clone());
                             st.reason = Some(reason);
                         });

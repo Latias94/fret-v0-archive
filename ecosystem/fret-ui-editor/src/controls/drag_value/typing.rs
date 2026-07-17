@@ -1,8 +1,8 @@
 use std::sync::{Arc, Mutex};
 
 use fret_runtime::Model;
+use fret_ui::ElementContext;
 use fret_ui::element::{AnyElement, LayoutStyle};
-use fret_ui::{ElementContext, UiHost};
 
 use super::OnDragValueOutcome;
 use super::model::{DragValueMode, DragValueState};
@@ -35,12 +35,11 @@ pub(super) struct DragValueTypingInputArgs<T> {
     pub(super) on_outcome: Option<OnDragValueOutcome>,
 }
 
-pub(super) fn drag_value_typing_input<H, T>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn drag_value_typing_input<T>(
+    cx: &mut ElementContext<'_>,
     args: DragValueTypingInputArgs<T>,
 ) -> AnyElement
 where
-    H: UiHost,
     T: DragValueScalar + Default,
 {
     let DragValueTypingInputArgs {
@@ -87,7 +86,7 @@ where
             error_display: NumericInputErrorDisplay::TrailingIcon,
             ..Default::default()
         })
-        .on_outcome(Some(Arc::new(move |host, action_cx, outcome| {
+        .on_outcome(Some(Arc::new(move |host, outcome| {
             let mut st = state.lock().unwrap_or_else(|e| e.into_inner());
             match outcome {
                 NumericInputOutcome::Committed | NumericInputOutcome::Canceled => {
@@ -96,12 +95,11 @@ where
                         host.request_focus(scrub_id);
                     }
                     emit_drag_value_outcome(
-                        host,
-                        action_cx,
+                        host.as_action(),
                         on_outcome.as_ref(),
                         drag_value_outcome_from_numeric_input(outcome),
                     );
-                    host.request_redraw(action_cx.window);
+                    host.request_redraw();
                 }
             }
         })))

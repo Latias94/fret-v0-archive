@@ -1,7 +1,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use fret_ui::{ElementContext, GlobalElementId, UiHost};
+use fret_ui::{ElementContext, GlobalElementId};
 
 use super::PopupMenuBuilt;
 use super::content;
@@ -10,8 +10,8 @@ use super::state::store_popup_menu_panel_id;
 use crate::imui::menu_family_controls::ImUiMenubarPolicyState;
 use crate::imui::popup_overlay::menu::policy::{ImUiMenuNavState, ImUiPopupMenuPolicyState};
 
-pub(super) fn assemble_popup_menu_panel<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn assemble_popup_menu_panel<H>(
+    cx: &mut ElementContext<'_>,
     id: &str,
     root_name: &str,
     origin: fret_core::Point,

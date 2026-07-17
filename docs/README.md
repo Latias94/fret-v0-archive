@@ -18,11 +18,12 @@ ambient/shared state. `Extension` installs an inert contribution graph through a
 activation boundary. Stateful authoring uses `Entity<V: View>`; stateless authoring implements
 `RenderOnce`; both lower through one `IntoElement` child contract.
 
-These contracts are accepted but not yet implemented. Open these sources in order:
+These contracts are accepted and partially implemented. Alignment is tracked per ADR; open these
+sources in order:
 
 1. [vNext architecture refactor plan](./plans/2026-07-12-002-refactor-fret-vnext-architecture-plan.md)
 2. [active execution lane](./workstreams/fret-vnext-architecture-refactor-v1/DESIGN.md)
-3. [ADRs 0334-0338](./adr/README.md#active-vnext-contract-owners)
+3. [ADRs 0334-0344](./adr/README.md#active-vnext-contract-owners)
 4. [implementation alignment](./adr/IMPLEMENTATION_ALIGNMENT.md)
 
 `Model`, `Global`, `LocalState`, `Plugin`, `AppUi`, `UiHost`, `UiAppDriver`, `FretApp`,
@@ -108,7 +109,7 @@ Unless a document says otherwise:
 - Current implementation authority: the
   [vNext plan](./plans/2026-07-12-002-refactor-fret-vnext-architecture-plan.md), its
   [execution lane](./workstreams/fret-vnext-architecture-refactor-v1/DESIGN.md), and
-  [ADRs 0334-0338](./adr/README.md#active-vnext-contract-owners)
+  [ADRs 0334-0344](./adr/README.md#active-vnext-contract-owners)
 - Product strategy and ordering: [`STRATEGY.md`](../STRATEGY.md) and [docs/roadmap.md](./roadmap.md)
 - Honest contract/code state: [docs/adr/IMPLEMENTATION_ALIGNMENT.md](./adr/IMPLEMENTATION_ALIGNMENT.md)
 - Post-vNext external validation: the
@@ -316,7 +317,7 @@ comparison. It is not vNext authoring guidance.
   - `LocalState<T>` / `LocalState<Vec<_>>` - default for view-owned state, including starter keyed lists.
   - Keep one or two trivial locals inline; once a view owns several related `LocalState<T>` slots, prefer a small `*Locals` bundle with `new(cx)` and optional `bind_actions(&self, cx)`.
   - `cx.actions().locals_with((...)).on::<A>(|tx, (...)| ...)` - default transaction form inside that bundle for typed UI actions coordinating view-owned `LocalState<T>` slots.
-  - `cx.actions().transient::<A>(...)` - default when the real work must happen with `&mut App` in `render()`.
+  - `cx.actions().transient::<A>(...)` - default when the real work must happen with `&mut fret_runtime::Application` in `render()`.
   - `cx.actions().models::<A>(|models| ...)` - drop down when coordinating shared `Model<T>` graphs (cross-view ownership).
 - widget-local `.action(...)` / `.action_payload(...)` / `.listen(...)` - use this only when a control exposes activation glue rather than a narrower widget-owned app-facing helper. Import `use fret::app::AppActivateExt as _;` explicitly for that bridge; raw `on_activate*` helper families stay component/advanced-oriented.
   - Treat raw `on_action_notify` / `on_payload_action_notify` as advanced shorthands; `on_action`, `on_payload_action`, and the former single-model aliases are deleted, so keep first-contact docs and templates focused on the default entrypoints above plus keyed-row payload binding. The remaining in-tree examples are cookbook-only host-side categories (toasts, background scheduling, RAF effects).

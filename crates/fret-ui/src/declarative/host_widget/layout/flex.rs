@@ -8,18 +8,18 @@ use crate::layout_constraints::AvailableSpace as RuntimeAvailableSpace;
 use crate::widget::MeasureCx;
 
 impl ElementHostWidget {
-    pub(super) fn layout_flex_impl<H: UiHost>(
+    pub(super) fn layout_flex_impl(
         &mut self,
-        cx: &mut LayoutCx<'_, H>,
+        cx: &mut LayoutCx<'_>,
         window: AppWindowId,
         props: FlexProps,
     ) -> Size {
         self.layout_flex_impl_engine(cx, window, props)
     }
 
-    fn layout_flex_impl_engine<H: UiHost>(
+    fn layout_flex_impl_engine(
         &mut self,
-        cx: &mut LayoutCx<'_, H>,
+        cx: &mut LayoutCx<'_>,
         window: AppWindowId,
         props: FlexProps,
     ) -> Size {

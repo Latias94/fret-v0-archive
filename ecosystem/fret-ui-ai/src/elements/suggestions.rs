@@ -1,19 +1,19 @@
 use std::sync::Arc;
 
-use fret_ui::action::{ActionCx, UiActionHost};
+use fret_ui::ElementContext;
+use fret_ui::action::ActionCx;
 use fret_ui::element::ScrollAxis;
 use fret_ui::element::SemanticsDecoration;
 use fret_ui::element::{
     AnyElement, LayoutStyle, Length, Overflow, ScrollIntrinsicMeasureMode, ScrollProps,
 };
 use fret_ui::scroll::ScrollHandle;
-use fret_ui::{ElementContext, UiHost};
 use fret_ui_kit::ui;
 use fret_ui_kit::{ChromeRefinement, Items, LayoutRefinement, Radius, Space};
 
 use fret_ui_shadcn::facade::{Button, ButtonSize, ButtonVariant};
 
-pub type OnSuggestionClick = Arc<dyn Fn(&mut dyn UiActionHost, ActionCx, Arc<str>) + 'static>;
+pub type OnSuggestionClick = Arc<dyn for<'a> Fn(&mut ActionCx<'a>, Arc<str>) + 'static>;
 
 /// Horizontally scrollable suggestions row aligned with AI Elements `suggestion.tsx`.
 pub struct Suggestions {
@@ -59,7 +59,7 @@ impl Suggestions {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let row = ui::h_row(move |_cx| self.children)
             .layout(LayoutRefinement::default().flex_shrink_0())
             .gap(Space::N2)
@@ -206,7 +206,7 @@ impl Suggestion {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let label = self
             .label
             .clone()
@@ -231,10 +231,10 @@ impl Suggestion {
         }
 
         if let Some(on_click) = on_click {
-            button = button.on_activate(Arc::new(move |host, action_cx, _reason| {
-                on_click(host, action_cx, Arc::clone(&suggestion));
-                host.notify(action_cx);
-                host.request_redraw(action_cx.window);
+            button = button.on_activate(Arc::new(move |host, _reason| {
+                on_click(host, Arc::clone(&suggestion));
+                host.notify();
+                host.request_redraw();
             }));
         }
 
@@ -246,8 +246,8 @@ impl Suggestion {
 mod tests {
     use super::*;
 
-    use fret_app::App;
     use fret_core::{AppWindowId, Point, Px, Rect, Size};
+    use fret_runtime::Application;
     use fret_ui::element::{ElementKind, PressableProps, TextProps};
 
     fn bounds() -> Rect {
@@ -282,7 +282,7 @@ mod tests {
     #[test]
     fn suggestion_custom_children_replace_default_visible_copy() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let suggestion = "Summarize the roadmap";
 
         let el =

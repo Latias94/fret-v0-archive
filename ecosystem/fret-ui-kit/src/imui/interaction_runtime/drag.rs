@@ -1,6 +1,6 @@
 use fret_core::Px;
 use fret_interaction::drag::DragThreshold as InteractionDragThreshold;
-use fret_ui::{ElementContext, GlobalElementId, UiHost};
+use fret_ui::{ElementContext, GlobalElementId};
 
 mod active_item;
 mod long_press_timer;
@@ -27,9 +27,7 @@ pub(in super::super) fn drag_kind_for_element(
     fret_runtime::DragKindId(super::super::DRAG_KIND_MASK | element.0)
 }
 
-pub(in super::super) fn drag_threshold_for<H: UiHost>(
-    cx: &ElementContext<'_, H>,
-) -> InteractionDragThreshold {
+pub(in super::super) fn drag_threshold_for(cx: &ElementContext<'_>) -> InteractionDragThreshold {
     let theme = fret_ui::Theme::global(&*cx.app);
     let px = theme
         .metric_by_key(crate::theme_tokens::metric::COMPONENT_IMUI_DRAG_THRESHOLD_PX)

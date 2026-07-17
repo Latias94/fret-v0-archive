@@ -1,6 +1,5 @@
 #[cfg(not(target_arch = "wasm32"))]
 use anyhow::Context as _;
-use fret_app::{App, Effect, WindowRequest};
 use fret_core::{AppWindowId, Event};
 use fret_launch::{
     FnDriver, WinitEventContext, WinitHotReloadContext, WinitRenderContext, WinitRunnerConfig,
@@ -12,10 +11,11 @@ use fret_plot::models::{StemsPlotModel, StemsSeries};
 use fret_plot::series::Series;
 use fret_plot::style::{LinePlotStyle, SeriesTooltipMode};
 use fret_runtime::PlatformCapabilities;
+use fret_runtime::{Application, Effect, WindowRequest};
 use fret_ui::{UiTree, declarative};
 
 struct StemsDemoWindowState {
-    ui: UiTree<App>,
+    ui: UiTree,
     root: Option<fret_core::NodeId>,
     plot: StemsPlotPanelBinding,
     last_logged_output_revision: u64,
@@ -25,7 +25,7 @@ struct StemsDemoWindowState {
 struct StemsDemoDriver;
 
 impl StemsDemoDriver {
-    fn build_ui(app: &mut App, window: AppWindowId) -> StemsDemoWindowState {
+    fn build_ui(app: &mut Application, window: AppWindowId) -> StemsDemoWindowState {
         let n = 512usize;
 
         let mut points_a: Vec<DataPoint> = Vec::with_capacity(n);
@@ -45,7 +45,7 @@ impl StemsDemoDriver {
 
         let plot = StemsPlotPanelBinding::new(app, StemsPlotModel::from_series(series));
 
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         StemsDemoWindowState {
@@ -59,7 +59,7 @@ impl StemsDemoDriver {
 
 fn create_window_state(
     _driver: &mut StemsDemoDriver,
-    app: &mut App,
+    app: &mut Application,
     window: AppWindowId,
 ) -> StemsDemoWindowState {
     StemsDemoDriver::build_ui(app, window)
@@ -167,8 +167,8 @@ fn render(_driver: &mut StemsDemoDriver, context: WinitRenderContext<'_, StemsDe
     frame.paint_all(scene);
 }
 
-pub fn build_app() -> App {
-    let mut app = App::new();
+pub fn build_app() -> Application {
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     app
 }

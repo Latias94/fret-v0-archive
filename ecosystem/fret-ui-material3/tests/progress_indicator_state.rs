@@ -6,7 +6,7 @@ use fret_core::{
     AppWindowId, Axis, Point, Px, Rect, Scene, SemanticsRole, Size, UiServices,
     semantics::SemanticsNode,
 };
-use fret_runtime::{ModelHost, PlatformCapabilities};
+use fret_runtime::PlatformCapabilities;
 use fret_ui::UiTree;
 use fret_ui::element::FlexProps;
 use fret_ui_material3::tokens::v30::{DynamicVariant, SchemeMode};
@@ -14,7 +14,7 @@ use fret_ui_material3::{CircularProgressIndicator, LinearProgressIndicator};
 
 mod support;
 
-use support::host::{FakeUiServices, TestHost};
+use support::host::{Application, FakeUiServices};
 use support::interaction_harness::scene_quad_geometry_signature;
 use support::layout::with_padding;
 use support::theme::apply_material_theme;
@@ -27,8 +27,8 @@ fn bounds() -> Rect {
 }
 
 fn render_progress(
-    ui: &mut UiTree<TestHost>,
-    app: &mut TestHost,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn UiServices,
     window: AppWindowId,
     linear_progress: fret_runtime::Model<f32>,
@@ -69,8 +69,8 @@ fn render_progress(
 }
 
 fn render_indeterminate(
-    ui: &mut UiTree<TestHost>,
-    app: &mut TestHost,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn UiServices,
     window: AppWindowId,
 ) {
@@ -98,18 +98,13 @@ fn render_indeterminate(
     ui.layout_all(app, services, bounds, 1.0);
 }
 
-fn paint(ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices) -> Scene {
+fn paint(ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices) -> Scene {
     let mut scene = Scene::default();
     ui.paint_all(app, services, bounds(), &mut scene, 1.0);
     scene
 }
 
-fn live_test_id_exists(
-    ui: &UiTree<TestHost>,
-    app: &TestHost,
-    window: AppWindowId,
-    id: &str,
-) -> bool {
+fn live_test_id_exists(ui: &UiTree, app: &Application, window: AppWindowId, id: &str) -> bool {
     fret_ui::declarative::live_test_id_matches_for_window(app, window, id)
         .into_iter()
         .any(|m| {
@@ -117,7 +112,7 @@ fn live_test_id_exists(
         })
 }
 
-fn semantics_node<'a>(ui: &'a UiTree<TestHost>, test_id: &str) -> &'a SemanticsNode {
+fn semantics_node<'a>(ui: &'a UiTree, test_id: &str) -> &'a SemanticsNode {
     ui.semantics_snapshot()
         .and_then(|snapshot| {
             snapshot
@@ -146,13 +141,13 @@ fn assert_progressbar_value(node: &SemanticsNode, expected: f64) {
 
 #[test]
 fn determinate_and_indeterminate_progress_expose_progressbar_semantics() {
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let linear = app.models_mut().insert(0.3f32);
@@ -183,13 +178,13 @@ fn determinate_and_indeterminate_progress_expose_progressbar_semantics() {
 
 #[test]
 fn progress_indicators_expose_stable_track_part_ids() {
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let linear = app.models_mut().insert(0.3f32);
@@ -211,13 +206,13 @@ fn progress_indicators_expose_stable_track_part_ids() {
 
 #[test]
 fn indeterminate_progress_indicators_advance_draw_region_between_frames() {
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     render_indeterminate(&mut ui, &mut app, &mut services, window);

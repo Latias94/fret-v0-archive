@@ -8,11 +8,11 @@ fn genui_demo_keeps_tool_text_on_roles() {
     let compact_source = compact(source);
 
     for needle in [
-        "usefret_ui::{ElementContext,UiHost};",
+        "usefret_ui::ElementContext;",
         "usefret::advanced::text;",
-        "fngenui_code_line_text<H:UiHost>(",
-        "fngenui_readout_text<H:UiHost>(",
-        "fngenui_paragraph_text<H:UiHost>(",
+        "fngenui_code_line_text(",
+        "fngenui_readout_text(",
+        "fngenui_paragraph_text(",
         "text::code_block(cx,text)",
         "text::control_readout(cx,text)",
         "text::compact_paragraph(cx,text)",
@@ -57,15 +57,15 @@ fn genui_demo_uses_explicit_public_surfaces() {
     let compact_source = compact(source);
 
     for needle in [
-        "usefret::advanced::KernelApp;",
         "usefret::advanced::driver::ViewElements;",
         "usefret::advanced::text;",
         "usefret::app::LocalState;",
         "usefret::app::prelude::*;",
         "usefret::style::{ColorRef,Space,ThemeSnapshot};",
         "usefret::AppComponentCx;",
+        "usefret_runtime::Application;",
         "usefret_runtime::{Model,ModelStore};",
-        "usefret_ui::action::UiActionHost;",
+        "usefret_ui::action::ActionCx;",
         "usefret_ui_kit::IntoUiElement;",
     ] {
         assert!(
@@ -79,6 +79,8 @@ fn genui_demo_uses_explicit_public_surfaces() {
         "LocalStateRawModelExt",
         "advanced::prelude::*",
         "component::prelude::*",
+        "AppUiRawActionNotifyExt",
+        "cx.on_action_notify::<",
     ] {
         assert!(
             !source.contains(forbidden),
@@ -99,17 +101,26 @@ fn genui_demo_model_writes_stay_behind_owner_helpers() {
 
     for needle in [
         "usefret_runtime::{Model,ModelStore};",
-        "structGenUiModelOwner<'a>{",
-        "models:&'amutModelStore,",
+        "traitGenUiModelAccess{",
+        "implGenUiModelAccessforModelStore{",
+        "implGenUiModelAccessforActionCx<'_>{",
+        "structGenUiModelOwner<'a,M>{",
+        "models:&'amutM,",
+        "M:GenUiModelAccess,",
         "fnupdate<T:Any,R>(&mutself,model:&Model<T>,f:implFnOnce(&mutT)->R)->Option<R>{",
         "fnread<T:Any,R>(&mutself,model:&Model<T>,f:implFnOnce(&T)->R)->Option<R>{",
-        "fnreset_runtime_models(&self,app:&mutKernelApp,seed:Value)",
+        "fnreset_runtime_models(&self,app:&mutApplication,seed:Value)",
+        "fnapply_genui_queued_actions(",
+        "action_cx:&mutActionCx<'_>,",
+        "cx.actions().handle::<act::ApplyQueuedActions>",
+        "apply_genui_queued_actions(action_cx.as_action(),&queued_action_models)",
+        "letauto_apply_enabled=st.auto_apply_standard_actions.layout(cx).read_ref(|enabled|*enabled).unwrap_or(true);",
         "state.reset_runtime_models(app,seed);",
         "letmutowner=GenUiModelOwner::new(app.models_mut());",
-        "letmutowner=GenUiModelOwner::new(host.models_mut());",
+        "letmutowner=GenUiModelOwner::new(action_cx);",
         "owner.read(&state_model_for_confirm,",
         "owner.update(&state_model_for_confirm,",
-        "owner.update(&validation_model,|v|*v=out);",
+        "owner.update(&validation_model,|state|*state=validation);",
         "owner.update(&state_model_for_submit,",
     ] {
         assert!(
@@ -125,21 +136,14 @@ fn genui_demo_model_writes_stay_behind_owner_helpers() {
         "models_mut().read::<",
         "models_mut().update_any(",
         "models_mut().update_any::<",
-        "ModelStore::update(",
-        "ModelStore::update::<",
-        "ModelStore::read(",
-        "ModelStore::read::<",
         "ModelStore::update_any(",
         "ModelStore::update_any::<",
-        "<ModelStore>::update(",
-        "<ModelStore>::update::<",
-        "<ModelStore>::read(",
-        "<ModelStore>::read::<",
         "<ModelStore>::update_any(",
         "<ModelStore>::update_any::<",
         "fngenui_update_model",
         "fngenui_host_update_model",
         "fngenui_host_read_model",
+        "auto_apply_standard_actions.layout_value(cx)",
     ] {
         assert!(
             !compact_production.contains(forbidden),

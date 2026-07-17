@@ -2,12 +2,12 @@ use std::sync::Arc;
 
 use fret_core::{Axis, Color, Corners, Edges, Px, SemanticsRole};
 use fret_runtime::Model;
-use fret_ui::action::{ActionCx, ActivateReason, OnActivate};
+use fret_ui::action::{ActivateReason, OnActivate};
 use fret_ui::element::{
     AnyElement, ContainerProps, CrossAlign, FlexProps, LayoutStyle, Length, MainAlign,
     PressableA11y, PressableProps, SizeStyle, SpacingLength,
 };
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 
 use crate::primitives::colors::{editor_accent, editor_border};
 use crate::primitives::popup_list::{
@@ -19,8 +19,8 @@ use super::super::super::super::model::hsv_from_color;
 use super::super::super::super::{ColorEditPopupPicker, ColorEditPopupRuntimeOptions};
 use super::super::thumbnail::{PICKER_OPTION_THUMBNAIL_HEIGHT, picker_option_thumbnail};
 
-pub(super) fn picker_option_button<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn picker_option_button(
+    cx: &mut ElementContext<'_>,
     label: &'static str,
     picker: ColorEditPopupPicker,
     current: Color,
@@ -30,13 +30,10 @@ pub(super) fn picker_option_button<H: UiHost>(
     row_height: Px,
     test_id: Option<Arc<str>>,
 ) -> AnyElement {
-    let on_activate: OnActivate =
-        Arc::new(move |host, action_cx: ActionCx, _reason: ActivateReason| {
-            let _ = host
-                .models_mut()
-                .update(&runtime_model, |runtime| runtime.picker = picker);
-            host.request_redraw(action_cx.window);
-        });
+    let on_activate: OnActivate = Arc::new(move |action_cx, _reason: ActivateReason| {
+        let _ = action_cx.update_model(&runtime_model, |runtime| runtime.picker = picker);
+        action_cx.request_redraw();
+    });
 
     let hsv = hsv_from_color(current);
     let label = Arc::<str>::from(label);

@@ -61,11 +61,9 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                 .into_element(cx),
             shadcn::Button::new("Underlay focus probe")
                 .variant(shadcn::ButtonVariant::Outline)
-                .on_activate(cx.actions().listen(move |host, action_cx| {
-                    let _ = host
-                        .models_mut()
-                        .update(&probe_activations_for_button, |value| *value += 1);
-                    host.request_redraw(action_cx.window);
+                .on_activate(cx.actions().listen(move |host| {
+                    let _ = host.update_model(&probe_activations_for_button, |value| *value += 1);
+                    host.request_redraw();
                 }))
                 .test_id("ui-gallery-drawer-outside-press-underlay-probe")
                 .into_element(cx),
@@ -73,7 +71,6 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                 cx,
                 format!("Underlay activations: {probe_count}"),
             )
-                .into_element(cx)
                 .test_id("ui-gallery-drawer-outside-press-underlay-status"),
         ]
     })

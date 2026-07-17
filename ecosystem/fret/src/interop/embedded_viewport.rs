@@ -15,13 +15,12 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use fret_app::App;
 use fret_core::{AppWindowId, RenderTargetId, ViewportFit, ViewportInputEvent, ViewportInputKind};
 use fret_framework::render::{RenderTargetColorSpace, Renderer, WgpuContext};
 use fret_launch::{EngineFrameUpdate, ViewportRenderTarget};
-use fret_runtime::{FrameId, Model, TickId};
+use fret_runtime::{Application, FrameId, Model, TickId};
+use fret_ui::ElementContext;
 use fret_ui::element::AnyElement;
-use fret_ui::{ElementContext, UiHost};
 use fret_ui_kit::declarative as kit_decl;
 
 /// Models published for an embedded viewport surface.
@@ -39,7 +38,11 @@ struct EmbeddedViewportService {
 }
 
 impl EmbeddedViewportService {
-    fn ensure_window(&mut self, app: &mut App, window: AppWindowId) -> EmbeddedViewportModels {
+    fn ensure_window(
+        &mut self,
+        app: &mut Application,
+        window: AppWindowId,
+    ) -> EmbeddedViewportModels {
         if let Some(existing) = self.by_window.get(&window) {
             return existing.clone();
         }
@@ -65,7 +68,7 @@ impl EmbeddedViewportService {
 
     fn set_foreign_ui(
         &mut self,
-        app: &mut App,
+        app: &mut Application,
         window: AppWindowId,
         ui: Box<dyn EmbeddedViewportForeignUi>,
     ) {
@@ -79,12 +82,12 @@ impl EmbeddedViewportService {
     ) -> Option<&mut dyn EmbeddedViewportForeignUi> {
         self.foreign_ui_by_window.get_mut(&window).map(|v| &mut **v)
     }
-    fn set_target(&mut self, app: &mut App, window: AppWindowId, id: RenderTargetId) {
+    fn set_target(&mut self, app: &mut Application, window: AppWindowId, id: RenderTargetId) {
         let models = self.ensure_window(app, window);
         let _ = app.models_mut().update(&models.target, |v| *v = id);
     }
 
-    fn handle_viewport_input(&mut self, app: &mut App, event: ViewportInputEvent) {
+    fn handle_viewport_input(&mut self, app: &mut Application, event: ViewportInputEvent) {
         let Some(models) = self.models(event.window) else {
             return;
         };
@@ -126,12 +129,12 @@ impl EmbeddedViewportService {
 /// can render to a `wgpu::TextureView` (or can be adapted to do so).
 pub trait EmbeddedViewportForeignUi: 'static {
     /// Handle an input event targeted at this embedded surface.
-    fn on_viewport_input(&mut self, _app: &mut App, _event: &ViewportInputEvent) {}
+    fn on_viewport_input(&mut self, _app: &mut Application, _event: &ViewportInputEvent) {}
 
     /// Record rendering commands for the current frame.
     fn record_foreign_frame(
         &mut self,
-        app: &mut App,
+        app: &mut Application,
         window: AppWindowId,
         context: &WgpuContext,
         renderer: &mut Renderer,
@@ -149,27 +152,31 @@ pub trait EmbeddedViewportForeignUi: 'static {
 }
 
 /// Install (or replace) a foreign UI instance for the given window.
-pub fn set_foreign_ui(app: &mut App, window: AppWindowId, ui: impl EmbeddedViewportForeignUi) {
+pub fn set_foreign_ui(
+    app: &mut Application,
+    window: AppWindowId,
+    ui: impl EmbeddedViewportForeignUi,
+) {
     app.with_global_mut(EmbeddedViewportService::default, |svc, app| {
         svc.set_foreign_ui(app, window, Box::new(ui));
     });
 }
 
 /// Ensure models exist for the given window.
-pub fn ensure_models(app: &mut App, window: AppWindowId) -> EmbeddedViewportModels {
+pub fn ensure_models(app: &mut Application, window: AppWindowId) -> EmbeddedViewportModels {
     app.with_global_mut(EmbeddedViewportService::default, |svc, app| {
         svc.ensure_window(app, window)
     })
 }
 
 /// Read models for the given window (if present).
-pub fn models(app: &App, window: AppWindowId) -> Option<EmbeddedViewportModels> {
+pub fn models(app: &Application, window: AppWindowId) -> Option<EmbeddedViewportModels> {
     app.global::<EmbeddedViewportService>()
         .and_then(|svc| svc.models(window))
 }
 
 /// Global hook for `UiAppDriver::viewport_input(...)`.
-pub fn handle_viewport_input(app: &mut App, event: ViewportInputEvent) {
+pub fn handle_viewport_input(app: &mut Application, event: ViewportInputEvent) {
     app.with_global_mut(EmbeddedViewportService::default, |svc, app| {
         svc.handle_viewport_input(app, event);
     });
@@ -211,7 +218,7 @@ impl EmbeddedViewportSurface {
     /// Ensure the target exists at the current size and publish its id to the per-window models.
     pub fn ensure_size_owned_view(
         &mut self,
-        app: &mut App,
+        app: &mut Application,
         window: AppWindowId,
         context: &WgpuContext,
         renderer: &mut Renderer,
@@ -230,9 +237,9 @@ impl EmbeddedViewportSurface {
     }
 
     /// Create a UI panel that presents this surface as an isolated viewport.
-    pub fn panel<H: UiHost>(
+    pub fn panel(
         &self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         props: EmbeddedViewportPanelProps,
     ) -> AnyElement {
         let props = kit_decl::viewport_surface::ViewportSurfacePanelProps {
@@ -283,7 +290,7 @@ pub trait EmbeddedViewportRecord: 'static {
     /// Record wgpu commands into `encoder` targeting `view`.
     fn record_embedded_viewport(
         &mut self,
-        app: &mut App,
+        app: &mut Application,
         window: AppWindowId,
         context: &WgpuContext,
         renderer: &mut Renderer,
@@ -312,7 +319,7 @@ pub trait EmbeddedViewportView: crate::view::View {
 
     fn record_embedded_viewport(
         &mut self,
-        app: &mut App,
+        app: &mut Application,
         window: AppWindowId,
         context: &WgpuContext,
         renderer: &mut Renderer,
@@ -343,7 +350,7 @@ where
 
     fn record_embedded_viewport(
         &mut self,
-        app: &mut App,
+        app: &mut Application,
         window: AppWindowId,
         context: &WgpuContext,
         renderer: &mut Renderer,
@@ -383,9 +390,9 @@ pub trait EmbeddedViewportSurfaceOwner: 'static {
 
 /// Boilerplate-free `record_engine_frame` hook for types implementing [`EmbeddedViewportRecord`].
 pub fn record_engine_frame<S: EmbeddedViewportRecord>(
-    app: &mut App,
+    app: &mut Application,
     window: AppWindowId,
-    _ui: &mut fret_ui::UiTree<App>,
+    _ui: &mut fret_ui::UiTree,
     st: &mut S,
     context: &WgpuContext,
     renderer: &mut Renderer,
@@ -429,9 +436,9 @@ pub fn record_engine_frame<S: EmbeddedViewportRecord>(
 ///
 /// The actual rendering implementation comes from a foreign UI registered via [`set_foreign_ui`].
 pub fn record_engine_frame_foreign<S: EmbeddedViewportSurfaceOwner>(
-    app: &mut App,
+    app: &mut Application,
     window: AppWindowId,
-    _ui: &mut fret_ui::UiTree<App>,
+    _ui: &mut fret_ui::UiTree,
     st: &mut S,
     context: &WgpuContext,
     renderer: &mut Renderer,

@@ -191,7 +191,7 @@ fn imui_editor_proof_demo_keeps_collection_delete_action_app_owned_and_explicit(
         "fn proof_collection_delete_selection(",
         "proof_collection_delete_selection_removes_selected_assets_and_refocuses_next_visible_item",
         "proof_collection_delete_selection_picks_previous_visible_item_at_end",
-        "fn authoring_parity_collection_assets_model<H: UiHost>(",
+        "fn authoring_parity_collection_assets_model(",
         "imui_editor_proof_demo.model.authoring_parity.collection_assets",
         "\"Delete selected assets\"",
         "\"imui-editor-proof.authoring.imui.collection.delete-selected\"",

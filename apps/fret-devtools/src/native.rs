@@ -3,7 +3,7 @@ use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use fret_app::App;
+use fret_runtime::Application;
 use fret_bootstrap::BootstrapBuilder;
 use fret_bootstrap::ui_app_driver::{UiAppDriver, ViewElements};
 use fret_core::{AppWindowId, Px};
@@ -342,7 +342,7 @@ fn main() -> anyhow::Result<()> {
     let ws_url = Arc::<str>::from(format!("ws://127.0.0.1:{port}/"));
     let token = Arc::<str>::from(token);
 
-    let mut app = App::new();
+    let mut app = Application::new();
     app.set_global(DevtoolsConfig {
         transport,
         fs_out_dir: Arc::<str>::from(fs_out_dir),
@@ -362,7 +362,7 @@ fn main() -> anyhow::Result<()> {
         .map_err(anyhow::Error::from)
 }
 
-fn init_window(app: &mut App, _window: AppWindowId) -> State {
+fn init_window(app: &mut Application, _window: AppWindowId) -> State {
     let cfg = app
         .global::<DevtoolsConfig>()
         .cloned()
@@ -852,7 +852,7 @@ fn init_window(app: &mut App, _window: AppWindowId) -> State {
     st
 }
 
-fn view(cx: &mut ElementContext<'_, App>, st: &mut State) -> ViewElements {
+fn view(cx: &mut ElementContext<'_>, st: &mut State) -> ViewElements {
     pack::poll_pack_jobs(cx.app, st);
     summarize::poll_summarize_jobs(cx.app, st);
     followup::poll_followup_jobs(cx.app, st);
@@ -1144,7 +1144,7 @@ fn view(cx: &mut ElementContext<'_, App>, st: &mut State) -> ViewElements {
 }
 
 fn header_bar(
-    cx: &mut ElementContext<'_, App>,
+    cx: &mut ElementContext<'_>,
     _theme: fret_ui::ThemeSnapshot,
     st: &State,
 ) -> AnyElement {
@@ -1334,7 +1334,7 @@ fn header_bar(
 }
 
 fn footer_bar(
-    cx: &mut ElementContext<'_, App>,
+    cx: &mut ElementContext<'_>,
     theme: fret_ui::ThemeSnapshot,
     st: &State,
 ) -> AnyElement {
@@ -1451,7 +1451,7 @@ fn footer_bar(
 }
 
 fn resizable_body(
-    cx: &mut ElementContext<'_, App>,
+    cx: &mut ElementContext<'_>,
     theme: fret_ui::ThemeSnapshot,
     st: &State,
 ) -> AnyElement {
@@ -1477,7 +1477,7 @@ fn resizable_body(
 }
 
 fn left_panel(
-    cx: &mut ElementContext<'_, App>,
+    cx: &mut ElementContext<'_>,
     _theme: fret_ui::ThemeSnapshot,
     st: &State,
 ) -> AnyElement {
@@ -1546,7 +1546,7 @@ fn left_panel(
 }
 
 fn right_panel(
-    cx: &mut ElementContext<'_, App>,
+    cx: &mut ElementContext<'_>,
     _theme: fret_ui::ThemeSnapshot,
     st: &State,
 ) -> AnyElement {
@@ -1690,7 +1690,7 @@ fn selected_followup_history_filter_dirs_from_bundle_dirs(
     dirs
 }
 
-fn selected_followup_history_filter_dirs_from_state(app: &App, st: &State) -> Vec<String> {
+fn selected_followup_history_filter_dirs_from_state(app: &Application, st: &State) -> Vec<String> {
     let selected_bundle_dirs = app
         .models()
         .read(&st.regression_selected_bundle_dirs, |v| v.clone())
@@ -1699,7 +1699,7 @@ fn selected_followup_history_filter_dirs_from_state(app: &App, st: &State) -> Ve
 }
 
 fn followup_result_history_from_state(
-    app: &App,
+    app: &Application,
     st: &State,
 ) -> Vec<followup::FollowupResultHistoryEntry> {
     app.models()
@@ -1708,7 +1708,7 @@ fn followup_result_history_from_state(
 }
 
 fn selected_followup_result_entry_from_state(
-    app: &App,
+    app: &Application,
     st: &State,
 ) -> Option<followup::FollowupResultHistoryEntry> {
     let selected_followup_history_filter_dirs =
@@ -1728,23 +1728,23 @@ fn selected_followup_result_entry_from_state(
     )
 }
 
-fn selected_followup_result_path_from_state(app: &App, st: &State) -> Option<String> {
+fn selected_followup_result_path_from_state(app: &Application, st: &State) -> Option<String> {
     selected_followup_result_entry_from_state(app, st).map(|entry| entry.result_path)
 }
 
-fn selected_followup_result_command_from_state(app: &App, st: &State) -> Option<String> {
+fn selected_followup_result_command_from_state(app: &Application, st: &State) -> Option<String> {
     selected_followup_result_entry_from_state(app, st).map(|entry| entry.command_line)
 }
 
-fn selected_followup_result_json_from_state(app: &App, st: &State) -> Option<String> {
+fn selected_followup_result_json_from_state(app: &Application, st: &State) -> Option<String> {
     selected_followup_result_entry_from_state(app, st).map(|entry| entry.result_json)
 }
 
-fn selected_followup_result_loaded_from_state(app: &App, st: &State) -> bool {
+fn selected_followup_result_loaded_from_state(app: &Application, st: &State) -> bool {
     selected_followup_result_entry_from_state(app, st).is_some()
 }
 
-fn selected_followup_trace_artifact_path_from_state(app: &App, st: &State) -> Option<String> {
+fn selected_followup_trace_artifact_path_from_state(app: &Application, st: &State) -> Option<String> {
     let result_json = selected_followup_result_json_from_state(app, st)?;
     let artifact_path = followup::followup_trace_artifact_path_from_result_json(&result_json)?;
     let repo_root = repo_root_from_script_paths(&st.script_paths);
@@ -1755,7 +1755,7 @@ fn selected_followup_trace_artifact_path_from_state(app: &App, st: &State) -> Op
     )
 }
 
-fn devtools_recent_evidence_lines_from_state(app: &App, st: &State) -> Vec<String> {
+fn devtools_recent_evidence_lines_from_state(app: &Application, st: &State) -> Vec<String> {
     let gate_entries = gate_run_result_history_from_state(app, st);
     let workflow_entries = workflow_run_result_history_from_state(app, st);
     let followup_entries = followup_result_history_from_state(app, st);
@@ -1769,7 +1769,7 @@ fn devtools_recent_evidence_lines_from_state(app: &App, st: &State) -> Vec<Strin
 }
 
 fn devtools_recent_failed_evidence_target_from_state(
-    app: &App,
+    app: &Application,
     st: &State,
 ) -> Option<RecentEvidenceTarget> {
     let gate_entries = gate_run_result_history_from_state(app, st);
@@ -1778,7 +1778,7 @@ fn devtools_recent_failed_evidence_target_from_state(
     devtools_recent_failed_evidence_target(&gate_entries, &workflow_entries, &followup_entries)
 }
 
-fn select_recent_evidence_target(app: &mut App, st: &State, target: &RecentEvidenceTarget) {
+fn select_recent_evidence_target(app: &mut Application, st: &State, target: &RecentEvidenceTarget) {
     let effect = devtools_recent_evidence_selection_effect(target);
     let _ = app.models_mut().update(&st.details_tab, |v| {
         *v = Some(Arc::<str>::from(effect.details_tab));
@@ -1820,7 +1820,7 @@ fn select_recent_evidence_target(app: &mut App, st: &State, target: &RecentEvide
 }
 
 fn gate_run_result_history_from_state(
-    app: &App,
+    app: &Application,
     st: &State,
 ) -> Vec<gate_run::GateRunResultHistoryEntry> {
     app.models()
@@ -1829,7 +1829,7 @@ fn gate_run_result_history_from_state(
 }
 
 fn selected_gate_run_result_entry_from_state(
-    app: &App,
+    app: &Application,
     st: &State,
 ) -> Option<gate_run::GateRunResultHistoryEntry> {
     let gate_run_result_history = gate_run_result_history_from_state(app, st);
@@ -1844,20 +1844,20 @@ fn selected_gate_run_result_entry_from_state(
     )
 }
 
-fn selected_gate_run_result_path_from_state(app: &App, st: &State) -> Option<String> {
+fn selected_gate_run_result_path_from_state(app: &Application, st: &State) -> Option<String> {
     selected_gate_run_result_entry_from_state(app, st).map(|entry| entry.result_path)
 }
 
-fn selected_gate_run_result_command_from_state(app: &App, st: &State) -> Option<String> {
+fn selected_gate_run_result_command_from_state(app: &Application, st: &State) -> Option<String> {
     selected_gate_run_result_entry_from_state(app, st).map(|entry| entry.command_line)
 }
 
-fn selected_gate_run_result_json_from_state(app: &App, st: &State) -> Option<String> {
+fn selected_gate_run_result_json_from_state(app: &Application, st: &State) -> Option<String> {
     selected_gate_run_result_entry_from_state(app, st).map(|entry| entry.result_json)
 }
 
 fn workflow_run_result_history_from_state(
-    app: &App,
+    app: &Application,
     st: &State,
 ) -> Vec<workflow_run::WorkflowRunResultHistoryEntry> {
     app.models()
@@ -1866,7 +1866,7 @@ fn workflow_run_result_history_from_state(
 }
 
 fn selected_workflow_run_result_entry_from_state(
-    app: &App,
+    app: &Application,
     st: &State,
 ) -> Option<workflow_run::WorkflowRunResultHistoryEntry> {
     let workflow_run_result_history = workflow_run_result_history_from_state(app, st);
@@ -1881,15 +1881,15 @@ fn selected_workflow_run_result_entry_from_state(
     )
 }
 
-fn selected_workflow_run_result_path_from_state(app: &App, st: &State) -> Option<String> {
+fn selected_workflow_run_result_path_from_state(app: &Application, st: &State) -> Option<String> {
     selected_workflow_run_result_entry_from_state(app, st).map(|entry| entry.result_path)
 }
 
-fn selected_workflow_run_result_command_from_state(app: &App, st: &State) -> Option<String> {
+fn selected_workflow_run_result_command_from_state(app: &Application, st: &State) -> Option<String> {
     selected_workflow_run_result_entry_from_state(app, st).map(|entry| entry.command_line)
 }
 
-fn selected_workflow_run_result_json_from_state(app: &App, st: &State) -> Option<String> {
+fn selected_workflow_run_result_json_from_state(app: &Application, st: &State) -> Option<String> {
     if let Some(entry) = selected_workflow_run_result_entry_from_state(app, st) {
         return Some(entry.result_json);
     }
@@ -1900,7 +1900,7 @@ fn selected_workflow_run_result_json_from_state(app: &App, st: &State) -> Option
 }
 
 fn selected_workflow_run_regression_summary_path_from_state(
-    app: &App,
+    app: &Application,
     st: &State,
 ) -> Option<String> {
     let result_json = selected_workflow_run_result_json_from_state(app, st)?;
@@ -1914,7 +1914,7 @@ fn selected_workflow_run_regression_summary_path_from_state(
     )
 }
 
-fn selected_workflow_run_suite_summary_path_from_state(app: &App, st: &State) -> Option<String> {
+fn selected_workflow_run_suite_summary_path_from_state(app: &Application, st: &State) -> Option<String> {
     let result_json = selected_workflow_run_result_json_from_state(app, st)?;
     let artifact_path =
         workflow_run::workflow_run_output_artifact_path_from_result_json(&result_json, "suite.summary.json")?;
@@ -1927,7 +1927,7 @@ fn selected_workflow_run_suite_summary_path_from_state(app: &App, st: &State) ->
 }
 
 fn selected_workflow_run_regression_index_path_from_state(
-    app: &App,
+    app: &Application,
     st: &State,
 ) -> Option<String> {
     let result_json = selected_workflow_run_result_json_from_state(app, st)?;
@@ -2008,7 +2008,7 @@ fn workflow_summarize_command_from_summary_path(
 }
 
 fn selected_workflow_summarize_command_from_state(
-    app: &App,
+    app: &Application,
     st: &State,
 ) -> Option<workflow_run::DevtoolsWorkflowRunCommandV1> {
     let summary_path = selected_workflow_run_regression_summary_path_from_state(app, st)?;
@@ -2016,7 +2016,7 @@ fn selected_workflow_summarize_command_from_state(
 }
 
 fn selected_workflow_run_command_from_state(
-    app: &App,
+    app: &Application,
     st: &State,
 ) -> Option<workflow_run::DevtoolsWorkflowRunCommandV1> {
     let selected_workflow_id = app
@@ -2029,7 +2029,7 @@ fn selected_workflow_run_command_from_state(
 }
 
 fn workflow_run_command_by_id_from_state(
-    app: &App,
+    app: &Application,
     st: &State,
     workflow_id: &str,
 ) -> Option<workflow_run::DevtoolsWorkflowRunCommandV1> {
@@ -2039,7 +2039,7 @@ fn workflow_run_command_by_id_from_state(
 }
 
 fn generated_gate_command_from_state(
-    app: &App,
+    app: &Application,
     st: &State,
 ) -> Option<fret_diag::DevtoolsGateCommandV1> {
     let selected_profile_id = app
@@ -2209,7 +2209,7 @@ fn generated_gate_command_from_state(
     devtools_gate_script_target_command(selected_profile_id.as_ref(), input)
 }
 
-fn regression_artifacts_root(app: &mut App, st: &State) -> Option<PathBuf> {
+fn regression_artifacts_root(app: &mut Application, st: &State) -> Option<PathBuf> {
     let out_dir = app
         .models()
         .read(&st.target_out_dir, |v| v.clone())
@@ -2219,7 +2219,7 @@ fn regression_artifacts_root(app: &mut App, st: &State) -> Option<PathBuf> {
     Some(resolve_repo_or_abs_path(&repo_root, out_dir.as_ref()))
 }
 
-pub(crate) fn clear_regression_selection(app: &mut App, st: &State) {
+pub(crate) fn clear_regression_selection(app: &mut Application, st: &State) {
     let _ = app
         .models_mut()
         .update(&st.regression_selected_summary_path, |v| *v = None);
@@ -2249,7 +2249,7 @@ pub(crate) fn clear_regression_selection(app: &mut App, st: &State) {
         .update(&st.regression_selected_error, |v| *v = None);
 }
 
-pub(crate) fn clear_regression_artifacts(app: &mut App, st: &State) {
+pub(crate) fn clear_regression_artifacts(app: &mut Application, st: &State) {
     let _ = app
         .models_mut()
         .update(&st.regression_summary_json, |v| v.clear());
@@ -2268,7 +2268,7 @@ pub(crate) fn clear_regression_artifacts(app: &mut App, st: &State) {
     clear_regression_selection(app, st);
 }
 
-pub(crate) fn refresh_regression_artifacts(app: &mut App, st: &mut State) {
+pub(crate) fn refresh_regression_artifacts(app: &mut Application, st: &mut State) {
     let Some(root) = regression_artifacts_root(app, st) else {
         clear_regression_artifacts(app, st);
         return;
@@ -2375,7 +2375,7 @@ fn load_regression_summary_drilldown(
     })
 }
 
-pub(crate) fn reload_selected_regression_summary(app: &mut App, st: &State) {
+pub(crate) fn reload_selected_regression_summary(app: &mut Application, st: &State) {
     let Some(path) = app
         .models()
         .read(&st.regression_selected_summary_path, |v| v.clone())
@@ -2390,7 +2390,7 @@ pub(crate) fn reload_selected_regression_summary(app: &mut App, st: &State) {
     }
 }
 
-fn load_regression_summary_selection(app: &mut App, st: &State, path: &Path) -> Result<(), String> {
+fn load_regression_summary_selection(app: &mut Application, st: &State, path: &Path) -> Result<(), String> {
     let data = load_regression_summary_drilldown(path)?;
     let selected_path = path.to_string_lossy().to_string();
     let _ = app
@@ -2459,7 +2459,7 @@ fn load_regression_summary_selection(app: &mut App, st: &State, path: &Path) -> 
     Ok(())
 }
 
-fn set_regression_summary_selection_error(app: &mut App, st: &State, path: &str, err: &str) {
+fn set_regression_summary_selection_error(app: &mut Application, st: &State, path: &str, err: &str) {
     let _ = app
         .models_mut()
         .update(&st.regression_selected_summary_path, |v| {
@@ -2503,7 +2503,7 @@ fn build_regression_dashboard_human(
 }
 
 fn devtools_workflow_commands_from_state(
-    app: &App,
+    app: &Application,
     st: &State,
 ) -> Vec<workflow_run::DevtoolsWorkflowRunCommandV1> {
     let selected_session_id = app
@@ -2552,7 +2552,7 @@ fn now_unix_ms() -> u64 {
         .unwrap_or(0)
 }
 
-fn push_log(app: &mut App, model: &Model<Vec<Arc<str>>>, line: &str) {
+fn push_log(app: &mut Application, model: &Model<Vec<Arc<str>>>, line: &str) {
     let line = Arc::<str>::from(line);
     let _ = app.models_mut().update(model, |v| {
         v.push(line);

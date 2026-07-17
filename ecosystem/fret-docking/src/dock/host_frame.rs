@@ -15,10 +15,9 @@ use fret_core::{
     ViewportMapping,
 };
 use fret_runtime::DragKindId;
-use fret_ui::UiHost;
 
-pub(super) fn begin_cross_window_dock_drag<H: UiHost, T: std::any::Any>(
-    app: &mut H,
+pub(super) fn begin_cross_window_dock_drag<T: std::any::Any>(
+    app: &mut fret_runtime::Application,
     pointer_id: fret_core::PointerId,
     kind: DragKindId,
     source_window: fret_core::AppWindowId,
@@ -28,15 +27,8 @@ pub(super) fn begin_cross_window_dock_drag<H: UiHost, T: std::any::Any>(
     follow_window: Option<fret_core::AppWindowId>,
     grab_offset: Point,
 ) {
-    fret_runtime::DragHost::begin_cross_window_drag_with_kind(
-        app,
-        pointer_id,
-        kind,
-        source_window,
-        start,
-        payload,
-    );
-    if let Some(drag) = fret_runtime::DragHost::drag_mut(app, pointer_id) {
+    app.begin_cross_window_drag_with_kind(pointer_id, kind, source_window, start, payload);
+    if let Some(drag) = app.drag_mut(pointer_id) {
         drag.follow_window = follow_window;
         drag.position = position;
         drag.dragging = true;

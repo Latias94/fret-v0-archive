@@ -1,14 +1,14 @@
 use std::sync::Arc;
 
 use fret_core::SemanticsRole;
+use fret_ui::ElementContext;
 use fret_ui::element::{AnyElement, SemanticsProps};
 use fret_ui::scroll::VirtualListScrollHandle;
-use fret_ui::{ElementContext, UiHost};
 
 use super::super::super::VirtualListResponse;
 
-pub(super) fn decorate_list_semantics<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn decorate_list_semantics(
+    cx: &mut ElementContext<'_>,
     list: AnyElement,
     test_id: Option<Arc<str>>,
 ) -> AnyElement {

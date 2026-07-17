@@ -2,12 +2,12 @@ use std::sync::Arc;
 
 use fret_core::KeyCode;
 use fret_runtime::Model;
-use fret_ui::{ElementContext, GlobalElementId, UiHost};
+use fret_ui::{ElementContext, GlobalElementId};
 
 use super::super::super::spec::DisclosureSpec;
 
-pub(super) fn install_disclosure_trigger_keyboard<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn install_disclosure_trigger_keyboard(
+    cx: &mut ElementContext<'_>,
     trigger_id: GlobalElementId,
     open_model: Model<bool>,
     spec: &DisclosureSpec,
@@ -17,17 +17,15 @@ pub(super) fn install_disclosure_trigger_keyboard<H: UiHost>(
     let shortcut_repeat = spec.shortcut_repeat;
     cx.key_on_key_down_for(
         trigger_id,
-        Arc::new(move |host, acx, down| {
+        Arc::new(move |host, down| {
             if let Some(shortcut) = activate_shortcut {
                 let matches_shortcut = down.key == shortcut.key && down.modifiers == shortcut.mods;
                 if matches_shortcut && (!down.repeat || shortcut_repeat) && !down.ime_composing {
-                    host.record_transient_event(acx, crate::imui::KEY_CLICKED);
+                    host.record_transient_event(crate::imui::KEY_CLICKED);
                     if has_children {
-                        let _ = host
-                            .models_mut()
-                            .update(&open_model, |value| *value = !*value);
+                        let _ = host.update_model(&open_model, |value| *value = !*value);
                     }
-                    host.notify(acx);
+                    host.notify();
                     return true;
                 }
             }
@@ -38,8 +36,8 @@ pub(super) fn install_disclosure_trigger_keyboard<H: UiHost>(
                 return false;
             }
 
-            host.record_transient_event(acx, crate::imui::KEY_CONTEXT_MENU_REQUESTED);
-            host.notify(acx);
+            host.record_transient_event(crate::imui::KEY_CONTEXT_MENU_REQUESTED);
+            host.notify();
             true
         }),
     );

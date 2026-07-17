@@ -1,7 +1,6 @@
 use std::collections::HashMap;
 
 use fret_core::{AppWindowId, Rect};
-use fret_ui::UiHost;
 
 use super::super::host_frame::DockSpaceLayoutSnapshot;
 use super::super::manager::DockManager;
@@ -12,8 +11,8 @@ use super::frame::DockSpaceElementFrame;
 use super::geometry::declarative_layout_snapshot_for_bounds;
 use super::interaction::{DeclarativeDockInteractionService, DeclarativeFloatingHover};
 
-pub(super) fn declarative_floating_hover_for_window<H: UiHost>(
-    app: &H,
+pub(super) fn declarative_floating_hover_for_window(
+    app: &fret_runtime::Application,
     window: AppWindowId,
 ) -> DeclarativeFloatingHover {
     app.global::<DeclarativeDockInteractionService>()
@@ -51,8 +50,8 @@ pub(super) fn floating_chrome_paint_inputs(
         .collect()
 }
 
-pub(super) fn declarative_pressed_floating_close_for_window<H: UiHost>(
-    app: &H,
+pub(super) fn declarative_pressed_floating_close_for_window(
+    app: &fret_runtime::Application,
     window: AppWindowId,
 ) -> Option<fret_core::DockNodeId> {
     app.global::<DeclarativeDockInteractionService>()
@@ -125,8 +124,8 @@ fn declarative_leaf_tabs_node_at_pos(
     best.map(|(node, rect, _area)| (node, rect))
 }
 
-pub(super) fn declarative_resolve_floating_title_bar_drag_target<H: UiHost>(
-    app: &H,
+pub(super) fn declarative_resolve_floating_title_bar_drag_target(
+    app: &fret_runtime::Application,
     window: AppWindowId,
     bounds: Rect,
     theme: fret_ui::ThemeSnapshot,
@@ -150,8 +149,13 @@ pub(super) fn declarative_resolve_floating_title_bar_drag_target<H: UiHost>(
 
     let font_size = theme.metric_token("font.size");
     let settings = app
-        .global::<fret_runtime::DockingInteractionSettings>()
-        .copied()
+        .read_optional_resource(
+            app.app_scope(),
+            fret_runtime::ui_resources::DOCKING_INTERACTION_SETTINGS,
+            |settings| *settings,
+        )
+        .ok()
+        .flatten()
         .unwrap_or_default();
     let hint_font_size_inner =
         fret_core::Px((font_size.0 * settings.dock_hint_scale_inner.max(0.0)).max(0.0));

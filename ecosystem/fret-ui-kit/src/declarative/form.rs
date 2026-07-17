@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use fret_runtime::{Model, ModelHost, ModelId, ModelStore};
-use fret_ui::action::UiActionHost;
+use fret_ui::action::ActionCx;
 
 use crate::headless::form_state::{FormFieldId, FormState, FormValidateMode};
 
@@ -35,11 +35,13 @@ pub struct FieldEval {
 }
 
 type FieldEvalFn = Arc<dyn Fn(&ModelStore, bool) -> FieldEval + 'static>;
+type FieldActionEvalFn = Arc<dyn for<'a> Fn(&mut ActionCx<'a>, bool) -> FieldEval + 'static>;
 
 #[derive(Clone)]
 struct RegisteredField {
     id: FormFieldId,
     eval: FieldEvalFn,
+    eval_action: FieldActionEvalFn,
 }
 
 /// Narrow interop bridge for form registries that track app-owned values in `Model<T>`.
@@ -141,17 +143,33 @@ impl FormRegistry {
         let id: FormFieldId = id.into();
         let model = model.into_form_value_model();
         let model_id = model.id();
+        let action_model = model.clone();
+        let action_initial = initial.clone();
+        let action_validate = Arc::new(validate);
+        let store_validate = action_validate.clone();
         let eval: FieldEvalFn = Arc::new(move |store, force_validate| {
             let current = store
                 .read(&model, |v| v.clone())
                 .unwrap_or_else(|_| initial.clone());
             let dirty = current != initial;
-            let error = force_validate.then(|| validate(&current)).flatten();
+            let error = force_validate.then(|| store_validate(&current)).flatten();
+            FieldEval { dirty, error }
+        });
+        let eval_action: FieldActionEvalFn = Arc::new(move |action_cx, force_validate| {
+            let current = action_cx
+                .update_model(&action_model, |value| value.clone())
+                .unwrap_or_else(|| action_initial.clone());
+            let dirty = current != action_initial;
+            let error = force_validate.then(|| action_validate(&current)).flatten();
             FieldEval { dirty, error }
         });
 
         let idx = self.fields.len();
-        self.fields.push(RegisteredField { id, eval });
+        self.fields.push(RegisteredField {
+            id,
+            eval,
+            eval_action,
+        });
         self.by_model_id.insert(model_id, idx);
     }
 
@@ -237,35 +255,31 @@ impl FormRegistry {
             .unwrap_or(false)
     }
 
-    /// Object-safe form submission helper for action hooks.
-    ///
-    /// `fret_ui::action` callbacks receive a `&mut dyn UiActionHost` (object-safe by design),
-    /// while `submit()` is generic over `ModelHost`. This helper bridges that gap without
-    /// exposing `FormRegistry` internals to call sites.
-    pub fn submit_action_host(
+    /// Form submission helper for action callbacks.
+    pub fn submit_action(
         &self,
-        host: &mut dyn UiActionHost,
+        action_cx: &mut ActionCx<'_>,
         form_state: impl IntoFormStateModel,
     ) -> bool {
         let form_state = form_state.into_form_state_model();
-        let store = host.models_mut();
         let mut evals: Vec<(FormFieldId, FieldEval)> = self
             .fields
             .iter()
-            .map(|f| (Arc::clone(&f.id), (f.eval)(&*store, true)))
+            .map(|field| (Arc::clone(&field.id), (field.eval_action)(action_cx, true)))
             .collect();
 
-        let _ = store.update(&form_state, move |st| {
-            st.begin_submit();
-            st.touch_all_registered();
-            for (id, eval) in evals.drain(..) {
-                st.set_dirty(Arc::clone(&id), eval.dirty);
-                st.set_error_opt(id, eval.error);
-            }
-            st.end_submit();
-        });
-
-        store.read(&form_state, |st| st.is_valid()).unwrap_or(false)
+        action_cx
+            .update_model(&form_state, move |st| {
+                st.begin_submit();
+                st.touch_all_registered();
+                for (id, eval) in evals.drain(..) {
+                    st.set_dirty(Arc::clone(&id), eval.dirty);
+                    st.set_error_opt(id, eval.error);
+                }
+                st.end_submit();
+                st.is_valid()
+            })
+            .unwrap_or(false)
     }
 }
 

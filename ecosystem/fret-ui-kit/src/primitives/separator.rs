@@ -1,6 +1,6 @@
 use fret_core::{Px, SemanticsOrientation, SemanticsRole};
 use fret_ui::element::{AnyElement, ContainerProps, Length, SemanticsDecoration, SizeStyle};
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 
 use crate::LayoutRefinement;
 use crate::declarative::style as decl_style;
@@ -58,7 +58,7 @@ impl Separator {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let (border, thickness, mut layout) = {
             let theme = Theme::global(&*cx.app);
 
@@ -128,7 +128,7 @@ impl Separator {
 }
 
 #[track_caller]
-pub fn separator<H: UiHost>(cx: &mut ElementContext<'_, H>) -> AnyElement {
+pub fn separator(cx: &mut ElementContext<'_>) -> AnyElement {
     Separator::new().into_element(cx)
 }
 
@@ -136,8 +136,8 @@ pub fn separator<H: UiHost>(cx: &mut ElementContext<'_, H>) -> AnyElement {
 mod tests {
     use super::*;
 
-    use fret_app::App;
     use fret_core::{AppWindowId, Point, Rect, Size};
+    use fret_runtime::Application;
     use fret_ui::element::{ElementKind, Length};
 
     fn bounds_200x100() -> Rect {
@@ -150,7 +150,7 @@ mod tests {
     #[test]
     fn separator_defaults_to_semantic_horizontal_rule() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let element =
             fret_ui::elements::with_element_cx(&mut app, window, bounds_200x100(), "test", |cx| {
@@ -175,7 +175,7 @@ mod tests {
     #[test]
     fn decorative_separator_hides_from_semantics() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let element =
             fret_ui::elements::with_element_cx(&mut app, window, bounds_200x100(), "test", |cx| {
@@ -194,7 +194,7 @@ mod tests {
     #[test]
     fn vertical_separator_can_expose_vertical_semantics() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let element =
             fret_ui::elements::with_element_cx(&mut app, window, bounds_200x100(), "test", |cx| {

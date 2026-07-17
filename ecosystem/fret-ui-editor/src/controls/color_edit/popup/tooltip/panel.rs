@@ -5,7 +5,7 @@ use fret_ui::element::{
     AnyElement, ContainerProps, CrossAlign, FlexProps, LayoutStyle, Length, MainAlign,
     SemanticsDecoration, SizeStyle, SpacingLength,
 };
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 
 use crate::primitives::colors::{editor_foreground, editor_popup_background, editor_popup_border};
 use crate::primitives::readout::editor_tooltip_readout_text_props;
@@ -14,8 +14,8 @@ use super::super::super::ColorEditAlphaPreview;
 use super::super::preview::{color_preview_stack, preview_color_for_alpha_visibility};
 use super::color_tooltip_lines;
 
-pub(super) fn color_tooltip_panel<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn color_tooltip_panel(
+    cx: &mut ElementContext<'_>,
     color: Color,
     show_alpha: bool,
     alpha_preview: ColorEditAlphaPreview,

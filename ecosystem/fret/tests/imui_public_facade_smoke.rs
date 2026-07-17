@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use fret::component::prelude::{Model, Px, UiHost};
+use fret::component::prelude::{Model, Px};
 use fret::imui::{
     UiWriter,
     docking::{self, DockSpaceElementOptions},
@@ -14,10 +14,11 @@ use fret::imui::{
     },
     kit::ListBoxOptions,
 };
+use fret_runtime::Application;
 
 #[allow(dead_code)]
-fn root_imui_editor_composites_compile<H: UiHost + 'static>(
-    ui: &mut impl UiWriter<H>,
+fn root_imui_editor_composites_compile(
+    ui: &mut impl UiWriter<Application>,
     theme_preset_model: &Model<EditorThemePreset>,
 ) {
     editor::editor_theme_preset_picker(

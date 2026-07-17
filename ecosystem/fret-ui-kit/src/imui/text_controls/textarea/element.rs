@@ -1,6 +1,6 @@
 use fret_runtime::{CommandId, Effect, Model};
+use fret_ui::ElementContext;
 use fret_ui::element::AnyElement;
-use fret_ui::{ElementContext, UiHost};
 
 use super::super::focus::sync_select_all_on_focus;
 use super::super::policy_commands::install_textarea_policy_commands;
@@ -11,8 +11,8 @@ use crate::imui::{
     populate_response_lifecycle_from_active_state,
 };
 
-pub(super) fn textarea_model_element_with_options<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn textarea_model_element_with_options(
+    cx: &mut ElementContext<'_>,
     model: Model<String>,
     options: TextAreaOptions,
     response: &mut ResponseExt,

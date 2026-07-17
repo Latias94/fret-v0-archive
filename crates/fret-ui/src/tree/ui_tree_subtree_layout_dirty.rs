@@ -2,7 +2,7 @@ use super::*;
 use slotmap::SecondaryMap;
 use std::collections::HashSet;
 
-impl<H: UiHost> UiTree<H> {
+impl UiTree {
     pub(in crate::tree) fn clear_all_semantics_dirty_tracking(&mut self) {
         for (_id, node) in self.nodes.iter_mut() {
             node.semantics_dirty = false;

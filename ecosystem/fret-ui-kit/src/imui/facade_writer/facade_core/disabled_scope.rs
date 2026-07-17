@@ -1,6 +1,6 @@
 use super::*;
 
-impl<'cx, 'a, H: UiHost> ImUiFacade<'cx, 'a, H> {
+impl<'cx, 'a, H> ImUiFacade<'cx, 'a, H> {
     /// Disable all `imui`-facade interactions within the closure and dim visuals (ImGui-style
     /// `BeginDisabled/EndDisabled`).
     ///
@@ -18,7 +18,7 @@ impl<'cx, 'a, H: UiHost> ImUiFacade<'cx, 'a, H> {
             return;
         }
 
-        let was_disabled = self.with_cx_mut(|cx| imui_is_disabled(cx));
+        let was_disabled = self.with_cx_mut(imui_is_disabled);
         if was_disabled {
             f(self);
             return;
@@ -30,17 +30,13 @@ impl<'cx, 'a, H: UiHost> ImUiFacade<'cx, 'a, H> {
             let _guard = DisabledScopeGuard::push(depth);
             let alpha = disabled_alpha_for(cx);
             cx.pointer_region(PointerRegionProps::default(), |cx| {
-                cx.pointer_region_on_pointer_down(Arc::new(|_host, _acx, _down| true));
-                cx.pointer_region_on_pointer_up(Arc::new(|_host, _acx, _up| true));
+                cx.pointer_region_on_pointer_down(Arc::new(|_action_cx, _down| true));
+                cx.pointer_region_on_pointer_up(Arc::new(|_action_cx, _up| true));
                 vec![cx.opacity(alpha, |cx| {
                     vec![cx.focus_traversal_gate(false, |cx| {
                         prepare_imui_runtime_for_frame(cx);
                         let mut out = Vec::new();
-                        let mut ui = ImUiFacade {
-                            cx,
-                            out: &mut out,
-                            build_focus,
-                        };
+                        let mut ui = ImUiFacade::<H>::new(cx, &mut out, build_focus);
                         f(&mut ui);
                         out
                     })]

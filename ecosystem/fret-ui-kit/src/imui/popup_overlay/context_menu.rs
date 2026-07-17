@@ -1,10 +1,9 @@
 use fret_core::{Px, Rect, Size};
-use fret_ui::UiHost;
 
 use super::super::{ImUiFacade, PopupMenuOptions, ResponseExt, UiWriterImUiFacadeExt};
 
 pub(in crate::imui) fn begin_popup_context_menu_with_options<
-    H: UiHost,
+    H,
     W: UiWriterImUiFacadeExt<H> + ?Sized,
 >(
     ui: &mut W,

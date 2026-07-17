@@ -11,7 +11,7 @@ fn right_click_sets_context_menu_requested_true_once() {
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
 
@@ -40,7 +40,7 @@ fn right_click_sets_context_menu_requested_true_once() {
     let at = first_child_point(&ui, root);
     right_click_at(&mut ui, &mut app, &mut services, at);
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let requested_out = requested.clone();
     let secondary_clicked_out = secondary_clicked.clone();
     let _root = run_frame(
@@ -61,7 +61,7 @@ fn right_click_sets_context_menu_requested_true_once() {
     assert!(requested.get());
     assert!(secondary_clicked.get());
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let requested_out = requested.clone();
     let secondary_clicked_out = secondary_clicked.clone();
     let _root = run_frame(
@@ -93,7 +93,7 @@ fn double_click_sets_double_clicked_true_once() {
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
 
@@ -117,7 +117,7 @@ fn double_click_sets_double_clicked_true_once() {
     let at = first_child_point(&ui, root);
     double_click_at(&mut ui, &mut app, &mut services, at);
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let double_clicked_out = double_clicked.clone();
     let _root = run_frame(
         &mut ui,
@@ -134,7 +134,7 @@ fn double_click_sets_double_clicked_true_once() {
     );
     assert!(double_clicked.get());
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let double_clicked_out = double_clicked.clone();
     let _root = run_frame(
         &mut ui,
@@ -162,7 +162,7 @@ fn shift_f10_sets_context_menu_requested_true_once() {
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
 
@@ -186,7 +186,7 @@ fn shift_f10_sets_context_menu_requested_true_once() {
     let at = first_child_point(&ui, root);
     click_at(&mut ui, &mut app, &mut services, at);
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let requested_out = requested.clone();
     let _root = run_frame(
         &mut ui,
@@ -214,7 +214,7 @@ fn shift_f10_sets_context_menu_requested_true_once() {
         },
     );
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let requested_out = requested.clone();
     let _root = run_frame(
         &mut ui,
@@ -231,7 +231,7 @@ fn shift_f10_sets_context_menu_requested_true_once() {
     );
     assert!(requested.get());
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let requested_out = requested.clone();
     let _root = run_frame(
         &mut ui,

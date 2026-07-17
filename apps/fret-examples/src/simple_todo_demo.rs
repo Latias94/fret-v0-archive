@@ -6,6 +6,7 @@ use fret::app::prelude::*;
 use fret::semantics::SemanticsDecoration;
 use fret::semantics::SemanticsRole;
 use fret::style::{ColorRef, Radius, Space, ThemeSnapshot};
+use fret_runtime::Application;
 
 mod driver;
 
@@ -156,7 +157,7 @@ impl TodoLocals {
 struct SimpleTodoView;
 
 impl View for SimpleTodoView {
-    fn init(_app: &mut App, _window: WindowId) -> Self {
+    fn init(_app: &mut Application, _window: WindowId) -> Self {
         Self
     }
 
@@ -390,7 +391,7 @@ fn todo_row(theme: ThemeSnapshot, row: &TodoRow) -> impl UiChild {
         .test_id(format!("{TEST_ID_ROW_PREFIX}{}", row.id))
 }
 
-fn install_demo_theme(app: &mut App) {
+fn install_demo_theme(app: &mut Application) {
     shadcn::themes::apply_shadcn_new_york(
         app,
         shadcn::themes::ShadcnBaseColor::Slate,
@@ -398,6 +399,6 @@ fn install_demo_theme(app: &mut App) {
     );
 }
 
-fn install_demo_icons(app: &mut App) {
+fn install_demo_icons(app: &mut Application) {
     fret_icons_lucide::app::install(app);
 }

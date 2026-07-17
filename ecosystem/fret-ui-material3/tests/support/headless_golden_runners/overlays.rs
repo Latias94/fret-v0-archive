@@ -1,7 +1,7 @@
 use std::{collections::BTreeMap, sync::Arc};
 
 use fret_core::{AppWindowId, PointerId, Px, UiServices};
-use fret_runtime::{Model, ModelHost, PlatformCapabilities};
+use fret_runtime::{Model, PlatformCapabilities};
 use fret_ui::{
     UiTree,
     element::{CrossAlign, FlexProps, Length, MainAlign},
@@ -24,7 +24,7 @@ use crate::support::{
         Material3OverlaySelectTriggerV1, Material3OverlayTooltipKindV1,
         load_material3_overlay_golden_suite_v1,
     },
-    host::{FakeUiServices, TestHost},
+    host::{Application, FakeUiServices},
     layout::with_padding,
     theme::apply_material_theme,
 };
@@ -63,13 +63,13 @@ pub(crate) fn run_material3_headless_overlays_suite_goldens_v1() {
             let mut cases: BTreeMap<String, Material3HeadlessGoldenV1> = BTreeMap::new();
 
             for case in overlay_suite.tooltip_menu_cases() {
-                let mut app = TestHost::default();
+                let mut app = Application::default();
                 app.set_global(PlatformCapabilities::default());
                 apply_material_theme(&mut app, mode, variant);
 
                 let window = AppWindowId::default();
                 let mut services = FakeUiServices;
-                let mut ui: UiTree<TestHost> = UiTree::new();
+                let mut ui: UiTree = UiTree::new();
                 ui.set_window(window);
 
                 let bounds = case.bounds();
@@ -77,8 +77,8 @@ pub(crate) fn run_material3_headless_overlays_suite_goldens_v1() {
                 let open = app.models_mut().insert(true);
                 let open_model = open.clone();
 
-                let render = move |ui: &mut UiTree<TestHost>,
-                                   app: &mut TestHost,
+                let render = move |ui: &mut UiTree,
+                                   app: &mut Application,
                                    services: &mut dyn UiServices| {
                     fret_ui::declarative::render_root(
                         ui,
@@ -218,13 +218,13 @@ pub(crate) fn run_material3_headless_overlays_suite_goldens_v1() {
                 select_open_hover_selected_snapshot,
             ) = {
                 let case = overlay_suite.select_case();
-                let mut app = TestHost::default();
+                let mut app = Application::default();
                 app.set_global(PlatformCapabilities::default());
                 apply_material_theme(&mut app, mode, variant);
 
                 let window = AppWindowId::default();
                 let mut services = FakeUiServices;
-                let mut ui: UiTree<TestHost> = UiTree::new();
+                let mut ui: UiTree = UiTree::new();
                 ui.set_window(window);
 
                 let bounds = case.bounds();
@@ -234,8 +234,8 @@ pub(crate) fn run_material3_headless_overlays_suite_goldens_v1() {
                     app.models_mut().insert(case.error_selected_value());
                 let items = case.select_items();
 
-                let render = move |ui: &mut UiTree<TestHost>,
-                                   app: &mut TestHost,
+                let render = move |ui: &mut UiTree,
+                                   app: &mut Application,
                                    services: &mut dyn UiServices| {
                     let selected = selected.clone();
                     let error_selected = error_selected.clone();

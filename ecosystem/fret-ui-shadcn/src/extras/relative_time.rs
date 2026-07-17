@@ -5,7 +5,7 @@ use fret_core::Px;
 use fret_core::time::Instant;
 use fret_runtime::Model;
 use fret_ui::element::AnyElement;
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 use fret_ui_kit::declarative::controllable_state::use_controllable_model;
 use fret_ui_kit::declarative::model_watch::ModelWatchExt as _;
 use fret_ui_kit::declarative::scheduling;
@@ -98,7 +98,7 @@ impl RelativeTime {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let layout = self.layout;
         let el = match self.kind {
             RelativeTimeKind::StaticChildren(children) => ui::v_stack(|_cx| children)
@@ -150,7 +150,7 @@ impl RelativeTimeZone {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let label = self.label.clone();
         let date = self.date.clone();
         let time = self.time.clone();
@@ -258,11 +258,7 @@ impl RelativeTimeClock {
         }
     }
 
-    fn into_element<H: UiHost>(
-        self,
-        cx: &mut ElementContext<'_, H>,
-        layout: LayoutRefinement,
-    ) -> AnyElement {
+    fn into_element(self, cx: &mut ElementContext<'_>, layout: LayoutRefinement) -> AnyElement {
         cx.scope(|cx| {
             let id = cx.root_id();
 
@@ -374,7 +370,7 @@ impl RelativeTimeZoneLabel {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).snapshot();
         let bg = theme.color_token("secondary");
         let fg = theme.color_token("secondary-foreground");
@@ -434,7 +430,7 @@ impl RelativeTimeZoneDate {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let el = ui::text(self.text).text_xs().into_element(cx);
         attach_test_id(
             el,
@@ -471,7 +467,7 @@ impl RelativeTimeZoneDisplay {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).snapshot();
         let fg = if self.muted {
             theme.color_token("muted-foreground")

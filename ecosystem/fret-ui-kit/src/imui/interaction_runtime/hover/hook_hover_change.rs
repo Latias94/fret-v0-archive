@@ -1,46 +1,42 @@
 use std::sync::Arc;
 
-use fret_ui::{ElementContext, UiHost};
+use fret_ui::ElementContext;
 
 use super::{shared_delay, timers};
 
-pub(super) fn install_hover_change_hook<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn install_hover_change_hook(
+    cx: &mut ElementContext<'_>,
     shared_delay_model: fret_runtime::Model<shared_delay::ImUiSharedHoverDelayState>,
+    timer_tokens: fret_runtime::Model<timers::HoverTimerTokens>,
 ) {
-    cx.pressable_add_on_hover_change(Arc::new(move |host, action_cx, hovered| {
-        let stationary = timers::stationary_token_for(action_cx.target);
-        let delay_short = timers::delay_short_token_for(action_cx.target);
-        let delay_normal = timers::delay_normal_token_for(action_cx.target);
-
+    cx.pressable_add_on_hover_change(Arc::new(move |host, hovered| {
         if hovered {
-            shared_delay::on_hover_change(host, action_cx, true, &shared_delay_model);
-            host.push_effect(fret_runtime::Effect::SetTimer {
-                window: Some(action_cx.window),
-                token: stationary,
-                after: crate::imui::HOVER_STATIONARY_DELAY,
-                repeat: None,
-            });
-            host.push_effect(fret_runtime::Effect::SetTimer {
-                window: Some(action_cx.window),
-                token: delay_short,
-                after: crate::imui::HOVER_DELAY_SHORT,
-                repeat: None,
-            });
-            host.push_effect(fret_runtime::Effect::SetTimer {
-                window: Some(action_cx.window),
-                token: delay_normal,
-                after: crate::imui::HOVER_DELAY_NORMAL,
-                repeat: None,
-            });
+            shared_delay::on_hover_change(host, true, &shared_delay_model);
+            let tokens = timers::HoverTimerTokens {
+                stationary: Some(host.set_timer(crate::imui::HOVER_STATIONARY_DELAY, None)),
+                delay_short: Some(host.set_timer(crate::imui::HOVER_DELAY_SHORT, None)),
+                delay_normal: Some(host.set_timer(crate::imui::HOVER_DELAY_NORMAL, None)),
+            };
+            let previous = host
+                .update_model(&timer_tokens, |current| std::mem::replace(current, tokens))
+                .unwrap_or_default();
+            cancel_tokens(host, previous);
             return;
         }
 
-        shared_delay::on_hover_change(host, action_cx, false, &shared_delay_model);
-        host.push_effect(fret_runtime::Effect::CancelTimer { token: stationary });
-        host.push_effect(fret_runtime::Effect::CancelTimer { token: delay_short });
-        host.push_effect(fret_runtime::Effect::CancelTimer {
-            token: delay_normal,
-        });
+        shared_delay::on_hover_change(host, false, &shared_delay_model);
+        let previous = host
+            .update_model(&timer_tokens, std::mem::take)
+            .unwrap_or_default();
+        cancel_tokens(host, previous);
     }));
+}
+
+fn cancel_tokens(action_cx: &mut fret_ui::action::ActionCx<'_>, tokens: timers::HoverTimerTokens) {
+    for token in [tokens.stationary, tokens.delay_short, tokens.delay_normal]
+        .into_iter()
+        .flatten()
+    {
+        action_cx.cancel_timer(token);
+    }
 }

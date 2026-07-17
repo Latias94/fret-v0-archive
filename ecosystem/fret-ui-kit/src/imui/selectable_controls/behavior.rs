@@ -1,6 +1,6 @@
-use fret_ui::action::{ActivateReason, UiActionHostExt as _};
+use fret_ui::action::ActivateReason;
 use fret_ui::element::PressableState;
-use fret_ui::{ElementContext, GlobalElementId, UiHost};
+use fret_ui::{ElementContext, GlobalElementId};
 
 use super::super::{KEY_CLICKED, ResponseExt, item_behavior, mark_lifecycle_instant_if_inactive};
 use super::keyboard::{SelectableKeyboardOptions, install_selectable_keyboard};
@@ -9,8 +9,8 @@ mod options;
 
 pub(super) use options::SelectableBehaviorOptions;
 
-pub(super) fn install_selectable_behavior<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn install_selectable_behavior(
+    cx: &mut ElementContext<'_>,
     id: GlobalElementId,
     state: PressableState,
     options: SelectableBehaviorOptions,
@@ -27,15 +27,15 @@ pub(super) fn install_selectable_behavior<H: UiHost>(
 
     if options.enabled {
         let close_popup_for_activate = options.close_popup.clone();
-        cx.pressable_on_activate(crate::on_activate(move |host, acx, reason| {
+        cx.pressable_on_activate(crate::on_activate(move |host, reason| {
             if reason == ActivateReason::Keyboard {
-                mark_lifecycle_instant_if_inactive(host, acx, &lifecycle_model_for_activate, false);
+                mark_lifecycle_instant_if_inactive(host, &lifecycle_model_for_activate, false);
             }
             if let Some(open) = close_popup_for_activate.as_ref() {
                 let _ = host.update_model(open, |v| *v = false);
             }
-            host.record_transient_event(acx, KEY_CLICKED);
-            host.notify(acx);
+            host.record_transient_event(KEY_CLICKED);
+            host.notify();
         }));
 
         install_selectable_keyboard(

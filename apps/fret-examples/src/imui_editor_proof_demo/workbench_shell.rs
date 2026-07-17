@@ -1,7 +1,6 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use fret::advanced::KernelApp;
 use fret::advanced::interop::embedded_viewport as embedded;
 use fret::app::AppRenderDataExt as _;
 use fret::imui::{UiWriter as _, UiWriterImUiFacadeExt as _, imui};
@@ -11,6 +10,7 @@ use fret_docking::{
     DockPanel, DockPanelElementRegistry, DockSurface, ViewportPanel,
     advanced::{DockManager, request_dock_invalidation},
 };
+use fret_runtime::Application;
 use fret_runtime::{ActivationPolicy, WindowRole, WindowStyleRequest};
 use fret_ui::ElementContext;
 use fret_ui::element::AnyElement;
@@ -18,17 +18,17 @@ use fret_ui_kit::{IntoUiElement as _, StyledExt as _, UiExt as _};
 
 use super::{AUX_LOGICAL_WINDOW_ID, VIEWPORT_PX_SIZE, diag_enabled, single_window_mode_enabled};
 
-pub(super) fn install_dock_panel_registry(app: &mut KernelApp) {
+pub(super) fn install_dock_panel_registry(app: &mut Application) {
     DockSurface::new(AppWindowId::default())
         .install_panel_registry(app, Arc::new(ImUiEditorProofControlsPanelRegistry));
 }
 
 struct ImUiEditorProofControlsPanelRegistry;
 
-impl DockPanelElementRegistry<KernelApp> for ImUiEditorProofControlsPanelRegistry {
+impl DockPanelElementRegistry for ImUiEditorProofControlsPanelRegistry {
     fn render_panel(
         &self,
-        cx: &mut ElementContext<'_, KernelApp>,
+        cx: &mut ElementContext<'_>,
         _window: AppWindowId,
         panel: &fret_core::PanelKey,
     ) -> Option<AnyElement> {
@@ -70,7 +70,7 @@ impl DockPanelElementRegistry<KernelApp> for ImUiEditorProofControlsPanelRegistr
 }
 
 pub(super) fn dock_test_id_for_window(
-    app: &KernelApp,
+    app: &Application,
     window: AppWindowId,
 ) -> Option<&'static str> {
     let logical_window_id = app
@@ -86,11 +86,11 @@ pub(super) fn dock_test_id_for_window(
     }
 }
 
-pub(super) fn ensure_dock_graph(app: &mut KernelApp, window: AppWindowId) {
+pub(super) fn ensure_dock_graph(app: &mut Application, window: AppWindowId) {
     ensure_dock_graph_inner(app, window, false);
 }
 
-pub(super) fn reset_dock_graph(app: &mut KernelApp, window: AppWindowId) {
+pub(super) fn reset_dock_graph(app: &mut Application, window: AppWindowId) {
     app.with_global_mut(DockManager::default, |dock, _app| {
         dock.workspace.graph.remove_window_root(window);
         dock.workspace.graph.floating_windows_mut(window).clear();
@@ -98,13 +98,13 @@ pub(super) fn reset_dock_graph(app: &mut KernelApp, window: AppWindowId) {
     ensure_dock_graph_inner(app, window, true);
 }
 
-fn embedded_target_for_window(app: &KernelApp, window: AppWindowId) -> fret_core::RenderTargetId {
+fn embedded_target_for_window(app: &Application, window: AppWindowId) -> fret_core::RenderTargetId {
     embedded::models(app, window)
         .and_then(|m| app.models().read(&m.target, |v| *v).ok())
         .unwrap_or_default()
 }
 
-fn ensure_dock_graph_inner(app: &mut KernelApp, window: AppWindowId, force: bool) {
+fn ensure_dock_graph_inner(app: &mut Application, window: AppWindowId, force: bool) {
     app.with_global_mut(DockManager::default, |dock, app| {
         let logical_window_id = app
             .global::<WindowBootstrapService>()
@@ -199,7 +199,7 @@ struct WindowBootstrapService {
     logical_by_window: HashMap<AppWindowId, String>,
 }
 
-pub(super) fn ensure_aux_window_requested(app: &mut KernelApp, window: AppWindowId) {
+pub(super) fn ensure_aux_window_requested(app: &mut Application, window: AppWindowId) {
     app.with_global_mut(WindowBootstrapService::default, |svc, app| {
         if svc.main_window.is_none() {
             svc.main_window = Some(window);
@@ -231,13 +231,13 @@ pub(super) fn ensure_aux_window_requested(app: &mut KernelApp, window: AppWindow
     });
 }
 
-pub(super) fn on_dock_op(app: &mut KernelApp, op: fret_core::DockOp) {
+pub(super) fn on_dock_op(app: &mut Application, op: fret_core::DockOp) {
     let surface = dock_surface_for_app(app);
     let _ = surface.host_lifecycle().on_dock_op(app, op);
 }
 
 pub(super) fn window_create_spec(
-    _app: &mut KernelApp,
+    _app: &mut Application,
     request: &fret_app::CreateWindowRequest,
 ) -> Option<fret_launch::WindowCreateSpec> {
     match &request.kind {
@@ -255,7 +255,7 @@ pub(super) fn window_create_spec(
 }
 
 pub(super) fn window_created(
-    app: &mut KernelApp,
+    app: &mut Application,
     request: &fret_app::CreateWindowRequest,
     new_window: AppWindowId,
 ) {
@@ -284,7 +284,7 @@ pub(super) fn window_created(
         .on_window_created(app, request, new_window);
 }
 
-pub(super) fn before_close_window(app: &mut KernelApp, closing_window: AppWindowId) -> bool {
+pub(super) fn before_close_window(app: &mut Application, closing_window: AppWindowId) -> bool {
     let target_window = app
         .global::<WindowBootstrapService>()
         .and_then(|svc| svc.main_window)
@@ -296,7 +296,7 @@ pub(super) fn before_close_window(app: &mut KernelApp, closing_window: AppWindow
     true
 }
 
-fn dock_surface_for_app(app: &KernelApp) -> DockSurface {
+fn dock_surface_for_app(app: &Application) -> DockSurface {
     let main_window = app
         .global::<WindowBootstrapService>()
         .and_then(|svc| svc.main_window)

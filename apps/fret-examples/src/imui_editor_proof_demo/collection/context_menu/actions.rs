@@ -1,11 +1,11 @@
-use super::super::super::KernelApp;
+use super::super::super::Application;
 use super::super::model_owner::ProofCollectionModelOwner;
 use super::super::rename::ProofCollectionRenameSession;
 use super::super::selection::{ProofCollectionDeleteResult, ProofCollectionDuplicateResult};
 use super::ProofCollectionContextMenuModels;
 
 pub(super) fn proof_collection_context_menu_apply_duplicate(
-    app: &mut KernelApp,
+    app: &mut Application,
     models: &ProofCollectionContextMenuModels,
     duplicate: ProofCollectionDuplicateResult,
 ) {
@@ -19,7 +19,7 @@ pub(super) fn proof_collection_context_menu_apply_duplicate(
 }
 
 pub(super) fn proof_collection_context_menu_begin_rename(
-    app: &mut KernelApp,
+    app: &mut Application,
     models: &ProofCollectionContextMenuModels,
     session: &ProofCollectionRenameSession,
 ) {
@@ -33,7 +33,7 @@ pub(super) fn proof_collection_context_menu_begin_rename(
 }
 
 pub(super) fn proof_collection_context_menu_apply_delete(
-    app: &mut KernelApp,
+    app: &mut Application,
     models: &ProofCollectionContextMenuModels,
     delete: ProofCollectionDeleteResult,
 ) {

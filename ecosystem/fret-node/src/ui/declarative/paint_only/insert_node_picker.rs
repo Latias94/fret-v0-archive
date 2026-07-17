@@ -8,7 +8,7 @@ use fret_ui::element::{
     AnyElement, ColumnProps, ContainerProps, CrossAlign, InsetEdge, Length, PointerRegionProps,
     PositionStyle, PressableProps, SemanticsProps, SpacingEdges, SpacingLength, TextProps,
 };
-use fret_ui::{ElementContext, GlobalElementId, UiHost};
+use fret_ui::{ElementContext, GlobalElementId};
 
 use crate::core::{CanvasPoint, Graph};
 use crate::ops::{GraphOp, GraphTransaction};
@@ -201,8 +201,8 @@ impl NodeGraphDeclarativeInsertNodePickerState {
     }
 }
 
-pub(super) fn push_insert_node_picker_overlay<H: UiHost + 'static>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn push_insert_node_picker_overlay(
+    cx: &mut ElementContext<'_>,
     out: &mut Vec<AnyElement>,
     params: NodeGraphDeclarativeInsertNodePickerOverlayParams,
 ) {
@@ -246,49 +246,46 @@ pub(super) fn push_insert_node_picker_overlay<H: UiHost + 'static>(
             let key_overlay_state = overlay_state.clone();
             cx.key_on_key_down_for(
                 picker_root,
-                Arc::new(move |host, action_cx, down| match down.key {
+                Arc::new(move |action_cx, down| match down.key {
                     KeyCode::Escape => {
                         if key_picker_state.borrow_mut().cancel() {
-                            host.request_focus(focus_target);
-                            host.request_redraw(action_cx.window);
-                            host.notify(action_cx);
+                            action_cx.request_focus(focus_target);
+                            action_cx.request_redraw();
+                            action_cx.notify();
                         }
                         true
                     }
                     KeyCode::ArrowDown => {
                         update_insert_node_picker_active_index(
-                            host.models_mut(),
+                            action_cx.as_action(),
                             &key_overlay_state,
                             1,
                         );
-                        host.notify(action_cx);
+                        action_cx.notify();
                         true
                     }
                     KeyCode::ArrowUp => {
                         update_insert_node_picker_active_index(
-                            host.models_mut(),
+                            action_cx.as_action(),
                             &key_overlay_state,
                             -1,
                         );
-                        host.notify(action_cx);
+                        action_cx.notify();
                         true
                     }
                     KeyCode::Enter | KeyCode::NumpadEnter | KeyCode::Space => {
-                        let index = host
-                            .models_mut()
-                            .read(&key_overlay_state, |state| state.active_index)
-                            .ok()
+                        let index = action_cx
+                            .read_model(&key_overlay_state, |state| state.active_index)
                             .unwrap_or(0);
                         let committed = commit_insert_node_picker_candidate(
-                            host,
-                            action_cx,
+                            action_cx.as_action(),
                             &key_binding,
                             &key_picker_state,
                             &key_picker_provider,
                             index,
                         );
                         if committed {
-                            host.request_focus(focus_target);
+                            action_cx.request_focus(focus_target);
                         }
                         committed
                     }
@@ -297,8 +294,8 @@ pub(super) fn push_insert_node_picker_overlay<H: UiHost + 'static>(
             );
 
             vec![cx.pointer_region(PointerRegionProps::default(), move |cx| {
-                cx.pointer_region_on_pointer_down(Arc::new(move |host, _action_cx, _down| {
-                    host.request_focus(picker_root);
+                cx.pointer_region_on_pointer_down(Arc::new(move |action_cx, _down| {
+                    action_cx.request_focus(picker_root);
                     true
                 }));
 
@@ -355,8 +352,8 @@ fn insert_node_picker_semantics(
     }
 }
 
-fn insert_node_picker_candidate_row<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn insert_node_picker_candidate_row(
+    cx: &mut ElementContext<'_>,
     style: &NodeGraphStyle,
     picker_root: GlobalElementId,
     focus_target: GlobalElementId,
@@ -380,21 +377,17 @@ fn insert_node_picker_candidate_row<H: UiHost>(
 
     cx.pressable(props, move |cx, _state| {
         let pointer_overlay_state = overlay_state.clone();
-        cx.pressable_on_pointer_down(Arc::new(move |host, action_cx, _down| {
-            let _ = host
-                .models_mut()
-                .update(&pointer_overlay_state, |state| state.active_index = index);
-            host.request_focus(picker_root);
-            host.notify(action_cx);
+        cx.pressable_on_pointer_down(Arc::new(move |action_cx, _down| {
+            let _ =
+                action_cx.update_model(&pointer_overlay_state, |state| state.active_index = index);
+            action_cx.request_focus(picker_root);
+            action_cx.notify();
             fret_ui::action::PressablePointerDownResult::Continue
         }));
 
-        cx.pressable_on_activate(Arc::new(move |host, action_cx, _reason| {
-            let _ = host
-                .models_mut()
-                .update(&overlay_state, |state| state.active_index = index);
+        cx.pressable_on_activate(Arc::new(move |action_cx, _reason| {
+            let _ = action_cx.update_model(&overlay_state, |state| state.active_index = index);
             let _ = commit_insert_node_picker_candidate(
-                host,
                 action_cx,
                 &binding,
                 &picker_state,
@@ -402,8 +395,8 @@ fn insert_node_picker_candidate_row<H: UiHost>(
                 index,
             );
         }));
-        cx.pressable_on_activate_focus(Arc::new(move |host, _action_cx, _reason| {
-            host.request_focus(focus_target);
+        cx.pressable_on_activate_focus(Arc::new(move |action_cx, _reason| {
+            action_cx.request_focus(focus_target);
         }));
 
         let mut label = TextProps::new(candidate.label.clone());
@@ -424,17 +417,13 @@ fn insert_node_picker_candidate_row<H: UiHost>(
 }
 
 fn commit_insert_node_picker_candidate(
-    host: &mut dyn fret_ui::action::UiActionHost,
-    action_cx: fret_ui::action::ActionCx,
+    action_cx: &mut fret_ui::action::ActionCx<'_>,
     binding: &NodeGraphSurfaceBinding,
     picker_state: &NodeGraphDeclarativeInsertNodePickerStateRef,
     picker_provider: &NodeGraphDeclarativeInsertNodePickerCandidateProviderRef,
     index: usize,
 ) -> bool {
-    let graph = host
-        .models_mut()
-        .read(&binding.store_model(), |store| store.graph().clone())
-        .ok();
+    let graph = action_cx.read_model(&binding.store_model(), |store| store.graph().clone());
     let Some(graph) = graph else {
         return false;
     };
@@ -446,21 +435,21 @@ fn commit_insert_node_picker_candidate(
     let Ok(tx) = tx else {
         return false;
     };
-    if !commit_graph_transaction(host, binding, &tx) {
+    if !commit_graph_transaction(action_cx, binding, &tx) {
         return false;
     }
     picker_state.borrow_mut().close_after_commit();
-    host.request_redraw(action_cx.window);
-    host.notify(action_cx);
+    action_cx.request_redraw();
+    action_cx.notify();
     true
 }
 
 fn update_insert_node_picker_active_index(
-    models: &mut fret_runtime::ModelStore,
+    action_cx: &mut fret_ui::action::ActionCx<'_>,
     overlay_state: &fret_runtime::Model<NodeGraphDeclarativeInsertNodePickerOverlayState>,
     delta: isize,
 ) {
-    let _ = models.update(overlay_state, |state| {
+    let _ = action_cx.update_model(overlay_state, |state| {
         state.active_index = state.active_index.saturating_add_signed(delta);
     });
 }

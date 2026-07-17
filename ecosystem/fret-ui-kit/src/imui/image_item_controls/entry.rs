@@ -1,12 +1,11 @@
 use fret_core::{ImageId, Size};
-use fret_ui::UiHost;
 
 use super::super::{ImageItemOptions, ResponseExt, UiWriterImUiFacadeExt};
 use super::visual::{image_item_chrome, image_props_for_item};
 use super::{behavior, props};
 use crate::declarative::chrome::control_chrome_pressable_with_id_props;
 
-pub(super) fn image_item_with_options_inner<H: UiHost, W: UiWriterImUiFacadeExt<H> + ?Sized>(
+pub(super) fn image_item_with_options_inner<H, W: UiWriterImUiFacadeExt<H> + ?Sized>(
     ui: &mut W,
     image: ImageId,
     size: Size,
@@ -21,7 +20,7 @@ pub(super) fn image_item_with_options_inner<H: UiHost, W: UiWriterImUiFacadeExt<
         let variant = options.variant;
         let props = props::image_item_pressable_props(size, &options, enabled, focusable, variant);
 
-        control_chrome_pressable_with_id_props(cx, move |cx, state, id| {
+        control_chrome_pressable_with_id_props::<_, _, _, _>(cx, move |cx, state, id| {
             behavior::install_image_item_behavior(cx, id, state, enabled, response);
 
             let chrome = image_item_chrome(cx, enabled, state, variant);

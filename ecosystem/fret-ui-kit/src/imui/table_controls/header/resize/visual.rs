@@ -1,14 +1,11 @@
 use fret_core::Px;
 use fret_ui::element::{AnyElement, ContainerProps, Length};
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 
 pub(super) const TABLE_RESIZE_HANDLE_MIN_HEIGHT: Px = Px(24.0);
 const TABLE_RESIZE_HANDLE_VISUAL_WIDTH: Px = Px(1.0);
 
-pub(super) fn table_resize_handle_visual<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-    enabled: bool,
-) -> AnyElement {
+pub(super) fn table_resize_handle_visual(cx: &mut ElementContext<'_>, enabled: bool) -> AnyElement {
     let theme = Theme::global(&*cx.app);
     let mut color = theme
         .color_by_key("table.border")

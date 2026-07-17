@@ -5,15 +5,13 @@ use std::sync::Arc;
 use fret_core::{
     AppWindowId, Color, NodeId, Point, Px, Rect, SemanticsRole, Transform2D, WindowMetricsService,
 };
-use fret_runtime::DRAG_KIND_DOCK_PANEL;
-use fret_ui::action::{
-    ActionCx, UiActionHost, UiActionHostAdapter, UiActionHostExt, UiFocusActionHost,
-};
+use fret_runtime::{Application, DRAG_KIND_DOCK_PANEL};
+use fret_ui::action::ActionCx;
 use fret_ui::declarative;
 use fret_ui::element::AnyElement;
 use fret_ui::elements::GlobalElementId;
 use fret_ui::tree::UiLayerId;
-use fret_ui::{Invalidation, UiHost, UiTree};
+use fret_ui::{Invalidation, UiTree};
 
 use crate::primitives::dismissable_layer::{
     self as dismissable_layer_prim, DismissReason, DismissRequestCx,
@@ -36,48 +34,11 @@ use super::state::{
     NonModalDismissibleLayerPolicy, OVERLAY_CACHE_TTL_FRAMES, OverlayLayer, WindowOverlays,
     apply_hover_layer, apply_modal_layer, apply_non_modal_dismissible_layer, apply_tooltip_layer,
 };
-use super::toast::{ToastEntry, ToastTimerOutcome};
+use super::toast::{ToastEntry, ToastTimerOutcome, dismiss_toast_action};
 use super::{
     DismissiblePopoverRequest, HoverOverlayRequest, ModalRequest, ToastLayerRequest, ToastPosition,
-    ToastVariant, TooltipRequest, dismiss_toast_action,
+    ToastVariant, TooltipRequest,
 };
-
-struct OverlayFocusActionHostAdapter<'a, H: UiHost> {
-    app: &'a mut H,
-    ui: &'a mut UiTree<H>,
-}
-
-impl<'a, H: UiHost> UiActionHost for OverlayFocusActionHostAdapter<'a, H> {
-    fn models_mut(&mut self) -> &mut fret_runtime::ModelStore {
-        self.app.models_mut()
-    }
-
-    fn push_effect(&mut self, effect: fret_runtime::Effect) {
-        self.app.push_effect(effect);
-    }
-
-    fn request_redraw(&mut self, window: AppWindowId) {
-        self.app.request_redraw(window);
-    }
-
-    fn next_timer_token(&mut self) -> fret_runtime::TimerToken {
-        self.app.next_timer_token()
-    }
-
-    fn next_clipboard_token(&mut self) -> fret_runtime::ClipboardToken {
-        self.app.next_clipboard_token()
-    }
-
-    fn next_share_sheet_token(&mut self) -> fret_runtime::ShareSheetToken {
-        self.app.next_share_sheet_token()
-    }
-}
-
-impl<'a, H: UiHost> UiFocusActionHost for OverlayFocusActionHostAdapter<'a, H> {
-    fn request_focus(&mut self, target: GlobalElementId) {
-        self.ui.request_focus_element(self.app, target);
-    }
-}
 
 fn capture_conflicts_with_layer(
     arbitration: fret_ui::tree::UiInputArbitrationSnapshot,
@@ -108,43 +69,6 @@ fn should_suspend_pointer_gating_for_capture(
         && (disable_outside_pointer_events || consume_outside_pointer_events)
 }
 
-struct OverlayFocusHost<'a, H: UiHost> {
-    ui: &'a mut UiTree<H>,
-    app: &'a mut H,
-}
-
-impl<'a, H: UiHost> UiActionHost for OverlayFocusHost<'a, H> {
-    fn models_mut(&mut self) -> &mut fret_runtime::ModelStore {
-        self.app.models_mut()
-    }
-
-    fn push_effect(&mut self, effect: fret_runtime::Effect) {
-        self.app.push_effect(effect);
-    }
-
-    fn request_redraw(&mut self, window: AppWindowId) {
-        self.app.request_redraw(window);
-    }
-
-    fn next_timer_token(&mut self) -> fret_runtime::TimerToken {
-        self.app.next_timer_token()
-    }
-
-    fn next_clipboard_token(&mut self) -> fret_runtime::ClipboardToken {
-        self.app.next_clipboard_token()
-    }
-
-    fn next_share_sheet_token(&mut self) -> fret_runtime::ShareSheetToken {
-        self.app.next_share_sheet_token()
-    }
-}
-
-impl<'a, H: UiHost> UiFocusActionHost for OverlayFocusHost<'a, H> {
-    fn request_focus(&mut self, target: fret_ui::elements::GlobalElementId) {
-        self.ui.request_focus_element(self.app, target);
-    }
-}
-
 #[derive(Clone, Copy)]
 enum OwnedOverlayKind {
     Popover,
@@ -161,9 +85,9 @@ struct OwnedOverlayPruneAction {
     layer: Option<UiLayerId>,
 }
 
-fn collect_owned_overlay_prune_actions<H: UiHost>(
-    _ui: &UiTree<H>,
-    app: &mut H,
+fn collect_owned_overlay_prune_actions(
+    _ui: &UiTree,
+    app: &mut Application,
     window: AppWindowId,
 ) -> Vec<OwnedOverlayPruneAction> {
     app.with_global_mut_untracked(WindowOverlays::default, |overlays, app| {
@@ -235,9 +159,9 @@ fn collect_owned_overlay_prune_actions<H: UiHost>(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn finalize_hidden_non_modal_overlay<H: UiHost>(
-    ui: &mut UiTree<H>,
-    app: &mut H,
+fn finalize_hidden_non_modal_overlay(
+    ui: &mut UiTree,
+    app: &mut Application,
     window: AppWindowId,
     layer: UiLayerId,
     trigger: GlobalElementId,
@@ -250,16 +174,10 @@ fn finalize_hidden_non_modal_overlay<H: UiHost>(
 ) {
     let mut close_auto_focus_prevented = close_auto_focus_prevented;
     if !close_auto_focus_handled && let Some(on_close_auto_focus) = on_close_auto_focus.as_ref() {
-        let mut host = OverlayFocusActionHostAdapter { app, ui };
         let mut req_cx = AutoFocusRequestCx::new();
-        on_close_auto_focus(
-            &mut host,
-            ActionCx {
-                window,
-                target: trigger,
-            },
-            &mut req_cx,
-        );
+        ui.invoke_focus_action(app, window, trigger, |action_cx| {
+            on_close_auto_focus(action_cx, &mut req_cx);
+        });
         close_auto_focus_prevented = req_cx.default_prevented();
     }
 
@@ -315,9 +233,9 @@ fn finalize_hidden_non_modal_overlay<H: UiHost>(
     }
 }
 
-fn node_is_in_open_modal_layer<H: UiHost>(
-    ui: &UiTree<H>,
-    app: &mut H,
+fn node_is_in_open_modal_layer(
+    ui: &UiTree,
+    app: &mut Application,
     window: AppWindowId,
     node: NodeId,
 ) -> bool {
@@ -333,9 +251,9 @@ fn node_is_in_open_modal_layer<H: UiHost>(
     })
 }
 
-fn visible_closing_popover_has_modal_restore_target<H: UiHost>(
-    ui: &mut UiTree<H>,
-    app: &mut H,
+fn visible_closing_popover_has_modal_restore_target(
+    ui: &mut UiTree,
+    app: &mut Application,
     window: AppWindowId,
 ) -> bool {
     let candidates: Vec<(GlobalElementId, Option<NodeId>)> =
@@ -372,9 +290,9 @@ fn overlay_keep_alive_view_cache_props() -> fret_ui::element::ViewCacheProps {
     }
 }
 
-fn finalize_hidden_modal_overlay<H: UiHost>(
-    ui: &mut UiTree<H>,
-    app: &mut H,
+fn finalize_hidden_modal_overlay(
+    ui: &mut UiTree,
+    app: &mut Application,
     window: AppWindowId,
     layer: UiLayerId,
     modal_id: GlobalElementId,
@@ -386,16 +304,10 @@ fn finalize_hidden_modal_overlay<H: UiHost>(
 ) {
     let mut close_auto_focus_prevented = close_auto_focus_prevented;
     if !close_auto_focus_handled && let Some(on_close_auto_focus) = on_close_auto_focus.as_ref() {
-        let mut host = OverlayFocusActionHostAdapter { app, ui };
         let mut req_cx = AutoFocusRequestCx::new();
-        on_close_auto_focus(
-            &mut host,
-            ActionCx {
-                window,
-                target: trigger.unwrap_or(modal_id),
-            },
-            &mut req_cx,
-        );
+        ui.invoke_focus_action(app, window, trigger.unwrap_or(modal_id), |action_cx| {
+            on_close_auto_focus(action_cx, &mut req_cx);
+        });
         close_auto_focus_prevented = req_cx.default_prevented();
     }
 
@@ -421,9 +333,9 @@ fn finalize_hidden_modal_overlay<H: UiHost>(
     }
 }
 
-fn prune_owned_overlay_entries<H: UiHost>(
-    ui: &mut UiTree<H>,
-    app: &mut H,
+fn prune_owned_overlay_entries(
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     window: AppWindowId,
 ) {
@@ -564,9 +476,9 @@ fn prune_owned_overlay_entries<H: UiHost>(
     });
 }
 
-pub fn render<H: UiHost + 'static>(
-    ui: &mut UiTree<H>,
-    app: &mut H,
+pub fn render(
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     window: AppWindowId,
     bounds: Rect,
@@ -920,10 +832,8 @@ pub fn render<H: UiHost + 'static>(
                 if open_now_for_hooks {
                     cx.layer_interaction_on_request(on_dismiss_request.unwrap_or_else(|| {
                         Arc::new(
-                            move |host: &mut dyn UiActionHost,
-                                  _cx: ActionCx,
-                                  _req: &mut DismissRequestCx| {
-                                let _ = host.models_mut().update(&open, |v| *v = false);
+                            move |host: &mut ActionCx<'_>, _req: &mut DismissRequestCx| {
+                                host.update_model(&open, |v| *v = false);
                             },
                         )
                     }));
@@ -979,16 +889,10 @@ pub fn render<H: UiHost + 'static>(
         let mut open_auto_focus_prevented = false;
         if opening {
             if let Some(on_open_auto_focus) = on_open_auto_focus.as_ref() {
-                let mut host = OverlayFocusActionHostAdapter { app, ui };
                 let mut req_cx = AutoFocusRequestCx::new();
-                on_open_auto_focus(
-                    &mut host,
-                    ActionCx {
-                        window,
-                        target: trigger.unwrap_or(modal_id),
-                    },
-                    &mut req_cx,
-                );
+                ui.invoke_focus_action(app, window, trigger.unwrap_or(modal_id), |action_cx| {
+                    on_open_auto_focus(action_cx, &mut req_cx);
+                });
                 open_auto_focus_prevented = req_cx.default_prevented();
             }
 
@@ -1003,16 +907,10 @@ pub fn render<H: UiHost + 'static>(
         if closing {
             let mut close_auto_focus_prevented = false;
             if let Some(on_close_auto_focus) = on_close_auto_focus.as_ref() {
-                let mut host = OverlayFocusActionHostAdapter { app, ui };
                 let mut req_cx = AutoFocusRequestCx::new();
-                on_close_auto_focus(
-                    &mut host,
-                    ActionCx {
-                        window,
-                        target: trigger.unwrap_or(modal_id),
-                    },
-                    &mut req_cx,
-                );
+                ui.invoke_focus_action(app, window, trigger.unwrap_or(modal_id), |action_cx| {
+                    on_close_auto_focus(action_cx, &mut req_cx);
+                });
                 close_auto_focus_prevented = req_cx.default_prevented();
             }
             app.with_global_mut_untracked(WindowOverlays::default, |overlays, _app| {
@@ -1198,10 +1096,8 @@ pub fn render<H: UiHost + 'static>(
                     let on_dismiss_request = on_dismiss_request_for_root.clone();
                     cx.layer_interaction_on_request(on_dismiss_request.unwrap_or_else(|| {
                         Arc::new(
-                            move |host: &mut dyn UiActionHost,
-                                  _cx: ActionCx,
-                                  _req: &mut DismissRequestCx| {
-                                let _ = host.models_mut().update(&open_for_dismiss, |v| *v = false);
+                            move |host: &mut ActionCx<'_>, _req: &mut DismissRequestCx| {
+                                host.update_model(&open_for_dismiss, |v| *v = false);
                             },
                         )
                     }));
@@ -1280,16 +1176,10 @@ pub fn render<H: UiHost + 'static>(
                 )
             {
                 if let Some(on_dismiss_request) = on_dismiss_request.as_ref() {
-                    let mut host = UiActionHostAdapter { app };
                     let mut req_cx = DismissRequestCx::new(DismissReason::FocusOutside);
-                    on_dismiss_request(
-                        &mut host,
-                        ActionCx {
-                            window,
-                            target: trigger,
-                        },
-                        &mut req_cx,
-                    );
+                    ui.invoke_action(app, window, trigger, |action_cx| {
+                        on_dismiss_request(action_cx, &mut req_cx);
+                    });
 
                     if !req_cx.default_prevented() {
                         let _ = app.models_mut().update(&open, |v| *v = false);
@@ -1338,16 +1228,10 @@ pub fn render<H: UiHost + 'static>(
         let mut open_auto_focus_prevented = false;
         if opening {
             if let Some(on_open_auto_focus) = on_open_auto_focus.as_ref() {
-                let mut host = OverlayFocusActionHostAdapter { app, ui };
                 let mut req_cx = AutoFocusRequestCx::new();
-                on_open_auto_focus(
-                    &mut host,
-                    ActionCx {
-                        window,
-                        target: trigger,
-                    },
-                    &mut req_cx,
-                );
+                ui.invoke_focus_action(app, window, trigger, |action_cx| {
+                    on_open_auto_focus(action_cx, &mut req_cx);
+                });
                 open_auto_focus_prevented = req_cx.default_prevented();
             }
 
@@ -1399,16 +1283,10 @@ pub fn render<H: UiHost + 'static>(
                 && (!focus_cleared_by_modal_scope || restore_node_in_open_modal)
                 && let Some(on_close_auto_focus) = on_close_auto_focus.as_ref()
             {
-                let mut host = OverlayFocusActionHostAdapter { app, ui };
                 let mut req_cx = AutoFocusRequestCx::new();
-                on_close_auto_focus(
-                    &mut host,
-                    ActionCx {
-                        window,
-                        target: trigger,
-                    },
-                    &mut req_cx,
-                );
+                ui.invoke_focus_action(app, window, trigger, |action_cx| {
+                    on_close_auto_focus(action_cx, &mut req_cx);
+                });
                 close_auto_focus_prevented = req_cx.default_prevented();
             }
             app.with_global_mut_untracked(WindowOverlays::default, |overlays, _app| {
@@ -1444,15 +1322,9 @@ pub fn render<H: UiHost + 'static>(
                 && (should_focus_initial || pending_initial_focus)
                 && let Some(on_open_auto_focus) = &on_open_auto_focus
             {
-                let mut host = OverlayFocusHost { ui, app };
-                on_open_auto_focus(
-                    &mut host,
-                    ActionCx {
-                        window,
-                        target: popover_id,
-                    },
-                    &mut focus_req,
-                );
+                ui.invoke_focus_action(app, window, popover_id, |action_cx| {
+                    on_open_auto_focus(action_cx, &mut focus_req);
+                });
             }
 
             if focus_req.default_prevented() {
@@ -1910,46 +1782,68 @@ pub fn render<H: UiHost + 'static>(
                 let hook_store = store_for_render.downgrade();
                 cx.timer_on_timer_for(
                     cx.root_id(),
-                    Arc::new(move |host, _cx, token| {
-                        let remove_token = host.next_timer_token();
+                    Arc::new(move |host, token| {
+                        let window = host.window();
+                        let Some(remove_after) = host.read_weak_model(&hook_store, |st| {
+                            st.close_duration_for_window(window)
+                        }) else {
+                            return false;
+                        };
+                        let remove_token = host.set_timer(remove_after, None);
                         let outcome = host
                             .update_weak_model(&hook_store, |st| st.on_timer(token, remove_token));
 
                         let Some(outcome) = outcome else {
+                            host.cancel_timer(remove_token);
                             return false;
                         };
 
                         match outcome {
-                            ToastTimerOutcome::Noop => false,
+                            ToastTimerOutcome::Noop => {
+                                host.cancel_timer(remove_token);
+                                false
+                            }
                             ToastTimerOutcome::RescheduleAuto {
                                 window,
                                 token,
                                 after,
                             } => {
-                                host.push_effect(fret_runtime::Effect::SetTimer {
-                                    window: Some(window),
-                                    token,
-                                    after,
-                                    repeat: None,
-                                });
-                                true
+                                host.cancel_timer(remove_token);
+                                if window != host.window() {
+                                    return false;
+                                }
+                                let next_token = host.set_timer(after, None);
+                                let replaced = host
+                                    .update_weak_model(&hook_store, |st| {
+                                        st.replace_auto_close_timer(token, next_token)
+                                    })
+                                    .unwrap_or(false);
+                                if !replaced {
+                                    host.cancel_timer(next_token);
+                                }
+                                replaced
                             }
                             ToastTimerOutcome::BeganClose {
                                 window,
-                                remove_token,
+                                remove_token: planned_token,
                                 after,
                             } => {
-                                host.push_effect(fret_runtime::Effect::SetTimer {
-                                    window: Some(window),
-                                    token: remove_token,
-                                    after,
-                                    repeat: None,
-                                });
-                                host.request_redraw(window);
+                                if window != host.window()
+                                    || planned_token != remove_token
+                                    || after != remove_after
+                                {
+                                    host.cancel_timer(remove_token);
+                                    return false;
+                                }
+                                host.request_redraw();
                                 true
                             }
                             ToastTimerOutcome::Removed { window } => {
-                                host.request_redraw(window);
+                                host.cancel_timer(remove_token);
+                                if window != host.window() {
+                                    return false;
+                                }
+                                host.request_redraw();
                                 true
                             }
                         }
@@ -1980,13 +1874,13 @@ pub fn render<H: UiHost + 'static>(
 
                 cx.key_on_key_down_for(
                     cx.root_id(),
-                    Arc::new(move |host, acx, down| {
+                    Arc::new(move |host, down| {
                         if down.key == fret_core::KeyCode::Escape {
                             host.dispatch_command(
-                                Some(acx.window),
                                 fret_runtime::CommandId::from(
                                     super::TOAST_VIEWPORT_RESTORE_COMMAND,
                                 ),
+                                fret_ui::action::ActivateReason::Keyboard,
                             );
                             return true;
                         }
@@ -2556,11 +2450,10 @@ pub fn render<H: UiHost + 'static>(
                                                         },
                                                         move |cx, st| {
                                                             cx.pressable_add_on_activate(Arc::new(
-                                                                move |host, cx, _reason| {
+                                                                move |host, _reason| {
                                                                     let _ = dismiss_toast_action(
                                                                         host,
                                                                         close_store.clone(),
-                                                                        cx.window,
                                                                         toast_id,
                                                                     );
                                                                 },
@@ -2704,17 +2597,16 @@ pub fn render<H: UiHost + 'static>(
                                                             },
                                                             move |cx, st| {
                                                                 cx.pressable_add_on_activate(crate::on_activate(
-                                                                    move |host, cx, _reason| {
-                                                                        host.dispatch_command(Some(cx.window), cmd.clone());
+                                                                    move |host, reason| {
+                                                                        host.dispatch_command(cmd.clone(), reason);
                                                                     },
                                                                 ));
                                                                 if dismiss_toast {
                                                                     cx.pressable_add_on_activate(crate::on_activate(
-                                                                        move |host, cx, _reason| {
+                                                                        move |host, _reason| {
                                                                             let _ = dismiss_toast_action(
                                                                                 host,
                                                                                 action_store.clone(),
-                                                                                cx.window,
                                                                                 toast_id,
                                                                             );
                                                                         },
@@ -2860,16 +2752,15 @@ pub fn render<H: UiHost + 'static>(
                                                             },
                                                             move |cx, st| {
                                                                 cx.pressable_add_on_activate(crate::on_activate(
-                                                                    move |host, cx, _reason| {
-                                                                        host.dispatch_command(Some(cx.window), cmd.clone());
+                                                                    move |host, reason| {
+                                                                        host.dispatch_command(cmd.clone(), reason);
                                                                     },
                                                                 ));
                                                                 cx.pressable_add_on_activate(crate::on_activate(
-                                                                    move |host, cx, _reason| {
+                                                                    move |host, _reason| {
                                                                         let _ = dismiss_toast_action(
                                                                             host,
                                                                             cancel_store.clone(),
-                                                                            cx.window,
                                                                             toast_id,
                                                                         );
                                                                     },
@@ -3425,23 +3316,23 @@ pub fn render<H: UiHost + 'static>(
                                                                     let toast_swipe_position =
                                                                         stack_position;
                                                                     cx.pointer_region_on_pointer_down(Arc::new(
-                                                                        move |host, acx, down| {
-                                                                            let _ = host.models_mut().update(&toaster_store_for_down, |st| {
-                                                                                st.set_toaster_interacting(acx.window, toaster_key, true)
+                                                                        move |host, down| {
+                                                                            let window = host.window();
+                                                                            host.update_model(&toaster_store_for_down, |st| {
+                                                                                st.set_toaster_interacting(window, toaster_key, true)
                                                                             });
-                                                                            let _ = host.models_mut().update(&store_for_down, |st| {
-                                                                                st.begin_drag(acx.window, toaster_key, toast_id, down.position, toast_swipe_position)
+                                                                            host.update_model(&store_for_down, |st| {
+                                                                                st.begin_drag(window, toaster_key, toast_id, down.position, toast_swipe_position)
                                                                             });
                                                                             false
                                                                         },
                                                                     ));
 
                                                                     cx.pointer_region_on_pointer_move(Arc::new(
-                                                                        move |host, acx, mv| {
+                                                                        move |host, mv| {
+                                                                            let window = host.window();
                                                                             let update = host
-                                                                                .models_mut()
-                                                                                .update(&store_for_move, |st| st.drag_move(acx.window, toast_id, mv.position))
-                                                                                .ok()
+                                                                                .update_model(&store_for_move, |st| st.drag_move(window, toast_id, mv.position))
                                                                                 .flatten();
 
                                                                             let Some(update) = update else { return false; };
@@ -3449,7 +3340,7 @@ pub fn render<H: UiHost + 'static>(
                                                                                 host.capture_pointer();
                                                                             }
                                                                             if update.dragging {
-                                                                                host.request_redraw(acx.window);
+                                                                                host.request_redraw();
                                                                                 return true;
                                                                             }
                                                                             false
@@ -3457,24 +3348,23 @@ pub fn render<H: UiHost + 'static>(
                                                                     ));
 
                                                                     cx.pointer_region_on_pointer_up(Arc::new(
-                                                                        move |host, acx, _up| {
-                                                                            let _ = host.models_mut().update(&toaster_store_for_up, |st| {
-                                                                                st.set_toaster_interacting(acx.window, toaster_key, false)
+                                                                        move |host, _up| {
+                                                                            let window = host.window();
+                                                                            host.update_model(&toaster_store_for_up, |st| {
+                                                                                st.set_toaster_interacting(window, toaster_key, false)
                                                                             });
 
                                                                             let end = host
-                                                                                .models_mut()
-                                                                                .update(&store_for_up, |st| st.end_drag(acx.window, toast_id))
-                                                                                .ok()
+                                                                                .update_model(&store_for_up, |st| st.end_drag(window, toast_id))
                                                                                 .flatten();
 
                                                                             let Some(end) = end else { return false; };
                                                                             if end.dragging {
                                                                                 host.release_pointer_capture();
                                                                                 if end.dismiss {
-                                                                                    let _ = dismiss_toast_action(host, store_for_up.clone(), acx.window, toast_id);
+                                                                                    let _ = dismiss_toast_action(host.as_action(), store_for_up.clone(), toast_id);
                                                                                 }
-                                                                                host.request_redraw(acx.window);
+                                                                                host.request_redraw();
                                                                                 return true;
                                                                             }
                                                                             false
@@ -3482,9 +3372,10 @@ pub fn render<H: UiHost + 'static>(
                                                                     ));
 
                                                                     cx.pointer_region_on_pointer_cancel(Arc::new(
-                                                                        move |host, acx, _cancel| {
-                                                                            let _ = host.models_mut().update(&toaster_store_for_cancel, |st| {
-                                                                                st.set_toaster_interacting(acx.window, toaster_key, false)
+                                                                        move |host, _cancel| {
+                                                                            let window = host.window();
+                                                                            host.update_model(&toaster_store_for_cancel, |st| {
+                                                                                st.set_toaster_interacting(window, toaster_key, false)
                                                                             });
                                                                             host.release_pointer_capture();
                                                                             true
@@ -3648,8 +3539,8 @@ mod tests {
 
     use super::*;
 
-    use fret_app::App;
     use fret_core::{AppWindowId, Point, Px, Rect, Size, TextOverflow, TextWrap};
+    use fret_runtime::Application;
     use fret_ui::element::ElementKind;
 
     fn bounds() -> Rect {
@@ -3672,7 +3563,7 @@ mod tests {
     #[test]
     fn toast_description_scopes_inherited_text_style_without_leaf_overrides() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let muted = Color::from_srgb_hex_rgb(0x667788);
         let style = sonner_toast_description_style();
 

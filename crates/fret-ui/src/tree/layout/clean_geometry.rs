@@ -255,7 +255,7 @@ impl CleanGeometrySolveSkipRejectionDetail {
     }
 }
 
-impl<H: UiHost> UiTree<H> {
+impl UiTree {
     fn with_clean_geometry_scroll_side_effect_fallback<R>(
         &mut self,
         node: Option<NodeId>,
@@ -272,7 +272,7 @@ impl<H: UiHost> UiTree<H> {
     #[allow(clippy::too_many_arguments)]
     pub(super) fn try_propagate_clean_engine_layout(
         &mut self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         services: &mut dyn UiServices,
         node: NodeId,
         bounds: Rect,
@@ -415,7 +415,7 @@ impl<H: UiHost> UiTree<H> {
 
     pub(super) fn clean_geometry_apply_plan_for_resize(
         &mut self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         engine: &mut crate::layout_engine::TaffyLayoutEngine,
         root: NodeId,
         bounds: Rect,
@@ -450,7 +450,7 @@ impl<H: UiHost> UiTree<H> {
 
     pub(super) fn apply_clean_geometry_plan(
         &mut self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         services: &mut dyn UiServices,
         plan: CleanGeometryApplyPlan,
         scale_factor: f32,
@@ -530,7 +530,7 @@ impl<H: UiHost> UiTree<H> {
 
     fn clean_geometry_apply_plan_decision(
         &mut self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         engine: &mut crate::layout_engine::TaffyLayoutEngine,
         root: NodeId,
         bounds: Rect,
@@ -602,7 +602,7 @@ impl<H: UiHost> UiTree<H> {
     #[allow(clippy::too_many_arguments)]
     fn build_clean_geometry_apply_plan_checked(
         &mut self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         engine: &mut crate::layout_engine::TaffyLayoutEngine,
         window: AppWindowId,
         node: NodeId,
@@ -839,7 +839,7 @@ impl<H: UiHost> UiTree<H> {
 
     pub(crate) fn can_skip_clean_geometry_engine_solve_for_resize(
         &mut self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         root: NodeId,
         bounds: Rect,
         prev_bounds: Rect,
@@ -872,7 +872,7 @@ impl<H: UiHost> UiTree<H> {
 
     fn clean_geometry_engine_solve_skip_decision(
         &mut self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         root: NodeId,
         bounds: Rect,
         prev_bounds: Rect,
@@ -922,7 +922,7 @@ impl<H: UiHost> UiTree<H> {
 
     fn debug_record_clean_geometry_solve_skip_rejection(
         &mut self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         root: NodeId,
         rejection: CleanGeometrySolveSkipRejection,
     ) {
@@ -995,7 +995,7 @@ impl<H: UiHost> UiTree<H> {
 
     fn clean_manual_geometry_subtree_supported_checked(
         &mut self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         window: AppWindowId,
         node: NodeId,
         bounds: Rect,
@@ -1186,7 +1186,7 @@ impl<H: UiHost> UiTree<H> {
 
     fn clean_geometry_boundary_layout_node_kind(
         &mut self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         window: AppWindowId,
         node: NodeId,
     ) -> Option<&'static str> {
@@ -1213,7 +1213,7 @@ impl<H: UiHost> UiTree<H> {
 
     fn clean_manual_geometry_child_bounds(
         &mut self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         window: AppWindowId,
         node: NodeId,
         children: &[NodeId],
@@ -1235,7 +1235,7 @@ impl<H: UiHost> UiTree<H> {
 
     fn clean_manual_geometry_child_bounds_checked(
         &mut self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         window: AppWindowId,
         node: NodeId,
         children: &[NodeId],
@@ -1270,7 +1270,7 @@ impl<H: UiHost> UiTree<H> {
     #[allow(clippy::too_many_arguments)]
     fn clean_manual_geometry_child_bounds_for_contract_checked(
         &mut self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         window: AppWindowId,
         node: NodeId,
         children: &[NodeId],
@@ -1556,7 +1556,7 @@ impl<H: UiHost> UiTree<H> {
 
     fn clean_text_cached_metrics_supported(
         &mut self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         window: AppWindowId,
         node: NodeId,
         bounds: Rect,
@@ -1856,7 +1856,7 @@ impl<H: UiHost> UiTree<H> {
 
     fn clean_geometry_absent_interactivity_gate_leaf(
         &self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         window: AppWindowId,
         node: NodeId,
     ) -> bool {
@@ -1877,7 +1877,7 @@ impl<H: UiHost> UiTree<H> {
 
     fn clean_geometry_explicit_zero_driver_leaf(
         &self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         window: AppWindowId,
         node: NodeId,
     ) -> bool {
@@ -1995,7 +1995,7 @@ impl<H: UiHost> UiTree<H> {
 
     fn clean_preserved_origin_width_delta_child_bounds_checked(
         &mut self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         window: AppWindowId,
         children: &[NodeId],
         bounds: Rect,
@@ -2322,7 +2322,7 @@ impl<H: UiHost> UiTree<H> {
 
     fn clean_container_width_delta_child_bounds(
         &mut self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         window: AppWindowId,
         children: &[NodeId],
         bounds: Rect,
@@ -2405,7 +2405,7 @@ impl<H: UiHost> UiTree<H> {
 
     fn clean_vertical_flex_width_delta_child_bounds(
         &self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         window: AppWindowId,
         children: &[NodeId],
         bounds: Rect,
@@ -2625,7 +2625,7 @@ impl<H: UiHost> UiTree<H> {
 
     fn clean_horizontal_fixed_flex_width_delta_child_bounds(
         &self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         window: AppWindowId,
         children: &[NodeId],
         bounds: Rect,
@@ -2812,7 +2812,7 @@ impl<H: UiHost> UiTree<H> {
 
     fn clean_single_column_auto_rows_grid_width_delta_child_bounds(
         &self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         window: AppWindowId,
         children: &[NodeId],
         bounds: Rect,
@@ -2976,7 +2976,7 @@ impl<H: UiHost> UiTree<H> {
 
     fn clean_width_delta_wrapped_text_auto_height_rejection(
         &self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         window: AppWindowId,
         root: NodeId,
     ) -> Option<CleanGeometrySolveSkipRejection> {
@@ -3419,7 +3419,7 @@ impl<H: UiHost> UiTree<H> {
 
     fn clean_engine_geometry_propagation_supported_element(
         &mut self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         window: AppWindowId,
         node: NodeId,
         children: &[NodeId],
@@ -3499,7 +3499,7 @@ impl<H: UiHost> UiTree<H> {
 
     fn clean_engine_geometry_flex_margin_supported(
         &mut self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         window: AppWindowId,
         children: &[NodeId],
         props: crate::element::FlexProps,
@@ -3514,7 +3514,7 @@ impl<H: UiHost> UiTree<H> {
 
     fn clean_engine_geometry_propagation_requires_manual_child_bounds(
         &mut self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         window: AppWindowId,
         node: NodeId,
     ) -> bool {

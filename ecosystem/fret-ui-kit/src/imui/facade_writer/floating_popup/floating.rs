@@ -1,9 +1,6 @@
 use super::*;
 
-pub(in crate::imui::facade_writer) fn floating_layer<
-    H: UiHost,
-    W: UiWriterImUiFacadeExt<H> + ?Sized,
->(
+pub(in crate::imui::facade_writer) fn floating_layer<H, W: UiWriterImUiFacadeExt<H> + ?Sized>(
     ui: &mut W,
     id: &str,
     f: impl for<'cx2, 'a2> FnOnce(&mut ImUiFacade<'cx2, 'a2, H>),
@@ -13,7 +10,7 @@ pub(in crate::imui::facade_writer) fn floating_layer<
 }
 
 pub(in crate::imui::facade_writer) fn floating_area_with_options<
-    H: UiHost,
+    H,
     W: UiWriterImUiFacadeExt<H> + ?Sized,
 >(
     ui: &mut W,
@@ -29,13 +26,13 @@ pub(in crate::imui::facade_writer) fn floating_area_with_options<
 }
 
 pub(in crate::imui::facade_writer) fn floating_area_drag_surface<
-    H: UiHost,
+    H,
     W: UiWriterImUiFacadeExt<H> + ?Sized,
 >(
     ui: &mut W,
     area: FloatingAreaContext,
     props: PointerRegionProps,
-    setup: impl FnOnce(&mut ElementContext<'_, H>, GlobalElementId),
+    setup: impl FnOnce(&mut ElementContext<'_>, GlobalElementId),
     f: impl for<'cx2, 'a2> FnOnce(&mut ImUiFacade<'cx2, 'a2, H>),
 ) -> AnyElement {
     ui.with_cx_mut(|cx| {

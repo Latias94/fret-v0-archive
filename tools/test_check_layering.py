@@ -211,6 +211,37 @@ class RoleDrivenLayeringTests(unittest.TestCase):
         self.assertIn("role-workspace-edge", {v.rule for v in violations})
         self.assertTrue(any("core[code-free-core] -> support[portable-support]" in v.message for v in violations))
 
+    def test_portable_instrumentation_depends_only_on_code_free_core(self) -> None:
+        core = package("core", dependencies=[dependency("instrumentation")])
+        instrumentation = package(
+            "instrumentation",
+            dependencies=[dependency("core"), dependency("support")],
+        )
+        support = package("support")
+        ui = package("ui", dependencies=[dependency("instrumentation")])
+
+        violations = self.check(
+            [core, instrumentation, support, ui],
+            {
+                "core": "code-free-core",
+                "instrumentation": "portable-instrumentation",
+                "support": "portable-support",
+                "ui": "ui-kernel",
+            },
+        )
+
+        self.assertEqual(2, len(violations))
+        self.assertEqual({"role-workspace-edge"}, {item.rule for item in violations})
+        messages = "\n".join(item.message for item in violations)
+        self.assertIn(
+            "core[code-free-core] -> instrumentation[portable-instrumentation]",
+            messages,
+        )
+        self.assertIn(
+            "instrumentation[portable-instrumentation] -> support[portable-support]",
+            messages,
+        )
+
     def test_core_and_portable_roles_reject_target_external_dependencies(self) -> None:
         core = package("core", dependencies=[dependency("wgpu", kind="development")])
         runtime = package("runtime", dependencies=[dependency("web-sys", optional=True)])
@@ -393,6 +424,43 @@ class RoleDrivenLayeringTests(unittest.TestCase):
 
         self.assertTrue(any("wgpu" in v.message for v in violations))
         self.assertFalse(any("web-sys" in v.message for v in violations))
+
+    def test_legacy_host_composition_allows_portable_support_without_allowance(self) -> None:
+        host = package("legacy-host", dependencies=[dependency("a11y-mapping")])
+        support = package("a11y-mapping")
+
+        violations = self.check(
+            [host, support],
+            {
+                "legacy-host": "legacy-host-composition",
+                "a11y-mapping": "portable-support",
+            },
+        )
+
+        self.assertEqual([], violations)
+
+    def test_legacy_host_composition_rejects_non_support_workspace_roles(self) -> None:
+        host = package(
+            "legacy-host",
+            dependencies=[dependency("runtime"), dependency("recipe")],
+        )
+        runtime = package("runtime")
+        recipe = package("recipe")
+
+        violations = self.check(
+            [host, runtime, recipe],
+            {
+                "legacy-host": "legacy-host-composition",
+                "runtime": "portable-runtime",
+                "recipe": "recipe",
+            },
+        )
+
+        self.assertEqual(2, len(violations))
+        self.assertEqual({"role-workspace-edge"}, {v.rule for v in violations})
+        messages = "\n".join(v.message for v in violations)
+        self.assertIn("runtime[portable-runtime]", messages)
+        self.assertIn("recipe[recipe]", messages)
 
     def test_live_adapter_allows_runtime_and_subsecond_but_rejects_host(self) -> None:
         adapter = package(

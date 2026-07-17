@@ -23,6 +23,9 @@
     "0065",
     "0112",
     "0326"
+  ],
+  "amended_by": [
+    "0344"
   ]
 }
 -->
@@ -73,6 +76,10 @@ The runtime provides these scope kinds:
 
 Every scope has a generational `ScopeId`, an owner, an open/closing/closed lifecycle, and explicit
 parent/attachment edges.
+
+Every Window scope also has a monotonic resolution stamp. Attach, detach, and reattach advance that
+stamp even when a particular lookup would still resolve to the same slot. A render attempt captures
+the stamp so a candidate built under an old Window/Workspace attachment cannot publish later.
 
 A Window may attach to one Workspace, move to another Workspace, or detach while remaining alive.
 Window lifetime and Workspace lifetime do not collapse into one another. The default resolution
@@ -141,11 +148,12 @@ resolution outcome so installing or removing the nearest eligible provider inval
 that previously observed absence.
 
 Lookup records the resolved `(ResourceId, ScopeId, scope generation, slot revision)` against the
-enclosing Entity/View render transaction. A nearer override invalidates only observations whose
-resolution changes; mutation of one slot invalidates only observations of that slot/revision.
+current View placement's render attempt. A nearer override invalidates only current placements whose
+resolution changes; mutation of one slot invalidates only placements that published an observation
+of that slot/revision.
 
-Nested RenderOnce components record against the enclosing Entity transaction as required by ADR
-0334. Resource lookup never gives a stateless component a hidden identity.
+Nested RenderOnce components record against the enclosing placement attempt as required by ADRs
+0334 and 0344. Resource lookup never gives a stateless component a hidden identity.
 
 ### 4. Make Resource mutation one checked transaction
 
@@ -162,8 +170,10 @@ Same-slot reentrant mutation fails deterministically. Read-during-write, write-d
 scope, and closing-scope behavior is identical in debug and release; strict mode may add diagnostics
 but cannot change correctness semantics.
 
-Notifications are commit-after and cannot observe a leased-out or half-mutated value. Stronger
-invalidation requirements win when multiple observations coalesce in one runtime turn.
+Successful mutation advances the slot revision and computes placement invalidation only after the
+value is restored to runtime ownership. No consumer can observe a leased-out or half-mutated value,
+and there is no parallel manual-notification path. Stronger invalidation requirements win when
+multiple dependency changes coalesce in one runtime turn.
 
 Provider ownership transfers only after origin, scope, declaration, type, and duplicate-provider
 validation succeeds. A rejected provision returns the original typed value to its caller together
@@ -361,6 +371,10 @@ This ADR supersedes the old Plugin/installer, Model/global observation, app-owne
 state-lane portions listed in metadata. ADRs 0334, 0336, and 0338 carry their identity, work, and
 topology aspects.
 
+ADR 0344 amends Resource observation and Window visibility: dependency products belong to placement
+attempts, Window attachment is guarded by a resolution stamp, and the dependency segment becomes
+active with the same `WindowPublicationId` as the tree and handlers.
+
 It amends:
 
 - ADR 0013: DockGraph and stable panel data remain code-free; panel contributions become
@@ -416,8 +430,11 @@ transactional Extension slice, and U6 integrates owner-bound asynchronous close 
 transactions in `fret-runtime`:
 
 - `crates/fret-runtime/src/resource/` owns stable declarations, generational App/Workspace/Window
-  scopes, nearest lookup, exact weak slots, checked observation/update, dependency invalidation,
-  code-free snapshot envelopes, and schema migration routes;
+  scopes, nearest lookup, exact weak slots, checked update and dependency state, code-free snapshot
+  envelopes, and schema migration routes;
+- `crates/fret-runtime/src/resource/{application,dependency,observe}.rs` records exact Resource
+  observations and maintains an interim `EntityId`-keyed reverse index by Resource, slot, and scope;
+  it does not yet provide placement attempts or publication reachability;
 - `crates/fret-runtime/src/application.rs` integrates Resource carriers with owner/epoch fencing,
   descendants-first handler/Resource teardown, panic continuation, and Application shutdown;
 - `crates/fret-runtime/tests/{resource_scopes,resource_observation,resource_epoch_migration}.rs`
@@ -442,6 +459,13 @@ transactions in `fret-runtime`:
   cover invisible rejection, dependency and identity conflicts, deterministic ordering, retained
   point-entry fencing, replacement/uninstall/cascade visibility, capability ownership, teardown
   panic, activation failure, and restart-gate behavior.
+- U7 adds stable App-scoped declarations for Keymap, I18n, and the temporary pre-U21 docking
+  settings bridge in `crates/fret-runtime/src/ui_resources.rs`, plus the effective application
+  settings declaration in `crates/fret-app/src/settings.rs::SETTINGS`. Concrete application defaults
+  and config producers use checked Resource provision/update in
+  `crates/fret-app/src/{defaults.rs,keymap.rs,settings.rs,core_commands.rs}`, shortcut routing consumes Keymap through
+  `crates/fret-ui/src/tree/shortcuts.rs`; the legacy desktop and web runner change-propagation
+  modules drain committed Resource changes until the host cutover.
 
 U5 completes complete-graph validation and synchronous contribution visibility. U6 adds the
 portable Task/Subscription `QuiescenceProof`, including external unregister and callback drain, but
@@ -452,8 +476,14 @@ it is not yet the allocation-free multi-slot patch transaction owned by U10.
 
 Full alignment still requires:
 
+- one production UI Window identity bound authoritatively to its generational Window `ScopeId`;
+  the current parallel `AppWindowId` and `ScopeId` usage is not that proof;
+- ADR 0344's publication-scoped dependency segment and single Window head so Resource invalidation
+  cannot target inactive or retired placement products;
 - U10 runtime-private `LiveCodeSafePoint`, single-use teardown capability, allocation-free
   multi-Resource snapshot/swap, restore replay defense, and real patch-epoch coordination;
+- whole-family conversion of remaining legacy `fret_app::App` applications and custom test hosts
+  to `Application`; no raw-Global compatibility bridge is accepted for those families;
 - panel, target-host external-registration contribution integration, target-runner join evidence,
   and zero-residue diagnostics for every contribution category;
 - an independently packaged third-party Extension that contributes a Resource, command, menu,
@@ -467,7 +497,8 @@ atomic live-code patch.
 ## Reference Evidence
 
 - Current application globals and models: `crates/fret-app/src/app.rs`
-- Current Plugin registrar: `crates/fret-app/src/plugins.rs`
+- Removed Plugin compatibility surface and the single transactional Extension path:
+  `crates/fret-app/src/lib.rs`, `crates/fret-runtime/src/extension/`
 - Current runtime model lifecycle: `crates/fret-runtime/src/model/`
 - Current ecosystem installers: `ecosystem/fret/src/`, `ecosystem/fret-bootstrap/src/`
 - Current docking contribution surfaces: `ecosystem/fret-docking/src/`

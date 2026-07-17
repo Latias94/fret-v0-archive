@@ -2,8 +2,8 @@ use super::*;
 
 #[test]
 fn line_plot_panel_wheel_zooms_controlled_view_bounds_on_declarative_path() {
-    let mut app = TestHost::default();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_debug_enabled(true);
     let window = AppWindowId::default();
     ui.set_window(window);
@@ -93,8 +93,8 @@ fn line_plot_panel_wheel_zooms_controlled_view_bounds_on_declarative_path() {
 
 #[test]
 fn line_plot_panel_wheel_zoom_shift_modifier_zooms_x_only_on_declarative_path() {
-    let mut app = TestHost::default();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_debug_enabled(true);
     let window = AppWindowId::default();
     ui.set_window(window);
@@ -181,8 +181,8 @@ fn line_plot_panel_wheel_zoom_shift_modifier_zooms_x_only_on_declarative_path() 
 
 #[test]
 fn line_plot_panel_wheel_zoom_ctrl_modifier_zooms_y_only_on_declarative_path() {
-    let mut app = TestHost::default();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_debug_enabled(true);
     let window = AppWindowId::default();
     ui.set_window(window);
@@ -269,8 +269,8 @@ fn line_plot_panel_wheel_zoom_ctrl_modifier_zooms_y_only_on_declarative_path() {
 
 #[test]
 fn line_plot_panel_wheel_zoom_on_x_axis_zooms_x_only_on_declarative_path() {
-    let mut app = TestHost::default();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_debug_enabled(true);
     let window = AppWindowId::default();
     ui.set_window(window);
@@ -354,8 +354,8 @@ fn line_plot_panel_wheel_zoom_on_x_axis_zooms_x_only_on_declarative_path() {
 
 #[test]
 fn line_plot_panel_wheel_zoom_on_y_axis_zooms_y_only_on_declarative_path() {
-    let mut app = TestHost::default();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_debug_enabled(true);
     let window = AppWindowId::default();
     ui.set_window(window);
@@ -439,8 +439,8 @@ fn line_plot_panel_wheel_zoom_on_y_axis_zooms_y_only_on_declarative_path() {
 
 #[test]
 fn line_plot_panel_wheel_zoom_respects_x_zoom_lock_on_declarative_path() {
-    let mut app = TestHost::default();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_debug_enabled(true);
     let window = AppWindowId::default();
     ui.set_window(window);
@@ -525,8 +525,8 @@ fn line_plot_panel_wheel_zoom_respects_x_zoom_lock_on_declarative_path() {
 
 #[test]
 fn line_plot_panel_wheel_zoom_respects_y_zoom_lock_on_declarative_path() {
-    let mut app = TestHost::default();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_debug_enabled(true);
     let window = AppWindowId::default();
     ui.set_window(window);
@@ -611,8 +611,8 @@ fn line_plot_panel_wheel_zoom_respects_y_zoom_lock_on_declarative_path() {
 
 #[test]
 fn line_plot_panel_wheel_zoom_noops_when_both_axes_locked_on_declarative_path() {
-    let mut app = TestHost::default();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_debug_enabled(true);
     let window = AppWindowId::default();
     ui.set_window(window);

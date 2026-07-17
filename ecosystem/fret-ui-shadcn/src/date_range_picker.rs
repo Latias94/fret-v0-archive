@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use fret_runtime::Model;
 use fret_ui::element::{AnyElement, SemanticsDecoration};
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 use fret_ui_kit::declarative::current_color;
 use fret_ui_kit::declarative::icon;
 use fret_ui_kit::declarative::model_watch::ModelWatchExt as _;
@@ -184,7 +184,7 @@ impl DateRangePicker {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         cx.scope(|cx| {
             let open = self.open.clone();
             let month = self.month.clone();
@@ -395,8 +395,8 @@ fn format_selected_lll_dd_y_range(sel: DateRangeSelection) -> Arc<str> {
 mod tests {
     use super::*;
 
-    use fret_app::App;
     use fret_core::{AppWindowId, Point, Px, Rect, Size as CoreSize};
+    use fret_runtime::Application;
     use fret_ui::UiTree;
     use fret_ui_kit::OverlayController;
     use fret_ui_kit::primitives::control_registry::ControlId;
@@ -466,8 +466,8 @@ mod tests {
     }
 
     fn render_frame(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn fret_core::UiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -508,7 +508,7 @@ mod tests {
 
     #[test]
     fn date_range_picker_trigger_width_is_intrinsic_unless_caller_overrides_it() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let window = AppWindowId::default();
 
         crate::shadcn_themes::apply_shadcn_new_york(
@@ -576,7 +576,7 @@ mod tests {
 
     #[test]
     fn date_range_picker_control_id_uses_registry_labelled_by_and_described_by_elements() {
-        let mut app = App::new();
+        let mut app = Application::new();
         crate::shadcn_themes::apply_shadcn_new_york(
             &mut app,
             crate::shadcn_themes::ShadcnBaseColor::Slate,
@@ -631,8 +631,8 @@ mod tests {
     #[test]
     fn date_range_picker_test_id_prefix_stamps_trigger_content_and_calendar() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let mut services = FakeServices;
@@ -681,8 +681,8 @@ mod tests {
     #[test]
     fn date_range_picker_required_exposes_required_semantics() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let mut services = FakeServices;
@@ -738,8 +738,8 @@ mod tests {
     #[test]
     fn date_range_picker_aria_invalid_exposes_invalid_semantics() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let mut services = FakeServices;

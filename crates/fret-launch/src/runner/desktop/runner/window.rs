@@ -8,9 +8,8 @@ use winit::{dpi::PhysicalPosition, window::Window};
 pub(super) struct WindowRuntime<S> {
     pub(super) window: Arc<dyn Window>,
     pub(super) accessibility: Option<fret_runner_winit::accessibility::WinitAccessibility>,
-    /// Cached semantics snapshot for the window, typically produced by the accessibility pass and
-    /// reused by later platform hooks or accessibility actions in the same runner flow.
-    pub(super) last_semantics_snapshot: Option<std::sync::Arc<fret_core::SemanticsSnapshot>>,
+    /// Exact semantics publication exposed to the platform and echoed by later action requests.
+    pub(super) published_semantics_snapshot: Option<fret_core::PublishedSemanticsSnapshot>,
     pub(super) surface: Option<SurfaceState<'static>>,
     pub(super) scene: Scene,
     pub(super) scene_chunks: SceneChunkManifest,

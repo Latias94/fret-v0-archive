@@ -4,7 +4,7 @@ use fret_core::scene::{DrawOrder, Paint, SceneOp};
 use fret_core::vector_path::{PathCommand, PathStyle, StrokeStyle};
 use fret_core::{Corners, Edges, Point, Px, Rect, Size};
 use fret_ui::element::{AnyElement, CanvasProps, Length, SemanticsProps};
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 use fret_ui_kit::LayoutRefinement;
 use fret_ui_kit::declarative::style as decl_style;
 
@@ -81,7 +81,7 @@ impl WorkflowConnection {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
         let ring = theme.color_required("ring");
         let background = theme.color_required("background");

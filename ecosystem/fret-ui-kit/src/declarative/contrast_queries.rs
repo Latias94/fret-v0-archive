@@ -1,12 +1,12 @@
 use fret_core::ContrastPreference;
-use fret_ui::{ElementContext, Invalidation, UiHost};
+use fret_ui::{ElementContext, Invalidation};
 
 /// Returns a policy-friendly contrast preference.
 ///
 /// When the environment value is unknown/unavailable, `default_when_unknown` is returned.
 #[track_caller]
-pub fn contrast_preference<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn contrast_preference(
+    cx: &mut ElementContext<'_>,
     invalidation: Invalidation,
     default_when_unknown: ContrastPreference,
 ) -> ContrastPreference {
@@ -18,8 +18,8 @@ pub fn contrast_preference<H: UiHost>(
 ///
 /// When the environment value is unknown/unavailable, `default_when_unknown` is returned.
 #[track_caller]
-pub fn prefers_more_contrast<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn prefers_more_contrast(
+    cx: &mut ElementContext<'_>,
     invalidation: Invalidation,
     default_when_unknown: bool,
 ) -> bool {

@@ -22,23 +22,22 @@ pub(super) fn word_boundary_controls(
         let apply_fixture_loaded = word_fixture_loaded.clone();
         let apply_fixture_idx = word_idx.clone();
         let apply_fixture_debug = word_debug.clone();
-        let apply_fixture: fret_ui::action::OnActivate =
-            Arc::new(move |host, action_cx, _reason| {
-                let fixture = code_editor_word_boundary_fixture();
-                apply_fixture_handle.set_text(fixture.clone());
-                apply_fixture_handle.set_caret(0);
-                apply_fixture_loaded.set(true);
-                apply_fixture_idx.set(0);
-                *apply_fixture_debug.borrow_mut() = format_word_boundary_debug(&fixture, 0);
-                host.notify(action_cx);
-                host.request_redraw(action_cx.window);
-            });
+        let apply_fixture: fret_ui::action::OnActivate = Arc::new(move |host, _reason| {
+            let fixture = code_editor_word_boundary_fixture();
+            apply_fixture_handle.set_text(fixture.clone());
+            apply_fixture_handle.set_caret(0);
+            apply_fixture_loaded.set(true);
+            apply_fixture_idx.set(0);
+            *apply_fixture_debug.borrow_mut() = format_word_boundary_debug(&fixture, 0);
+            host.notify();
+            host.request_redraw();
+        });
 
         let prev_char_loaded = word_fixture_loaded.clone();
         let prev_char_idx = word_idx.clone();
         let prev_char_handle = word_handle.clone();
         let prev_char_debug = word_debug.clone();
-        let prev_char: fret_ui::action::OnActivate = Arc::new(move |host, action_cx, _reason| {
+        let prev_char: fret_ui::action::OnActivate = Arc::new(move |host, _reason| {
             if !prev_char_loaded.get() {
                 return;
             }
@@ -48,15 +47,15 @@ pub(super) fn word_boundary_controls(
             prev_char_idx.set(next);
             prev_char_handle.set_caret(next);
             *prev_char_debug.borrow_mut() = format_word_boundary_debug(text.as_str(), next);
-            host.notify(action_cx);
-            host.request_redraw(action_cx.window);
+            host.notify();
+            host.request_redraw();
         });
 
         let next_char_loaded = word_fixture_loaded.clone();
         let next_char_idx = word_idx.clone();
         let next_char_handle = word_handle.clone();
         let next_char_debug = word_debug.clone();
-        let next_char: fret_ui::action::OnActivate = Arc::new(move |host, action_cx, _reason| {
+        let next_char: fret_ui::action::OnActivate = Arc::new(move |host, _reason| {
             if !next_char_loaded.get() {
                 return;
             }
@@ -66,8 +65,8 @@ pub(super) fn word_boundary_controls(
             next_char_idx.set(next);
             next_char_handle.set_caret(next);
             *next_char_debug.borrow_mut() = format_word_boundary_debug(text.as_str(), next);
-            host.notify(action_cx);
-            host.request_redraw(action_cx.window);
+            host.notify();
+            host.request_redraw();
         });
 
         let prev_word_loaded = word_fixture_loaded.clone();
@@ -75,16 +74,13 @@ pub(super) fn word_boundary_controls(
         let prev_word_handle = word_handle.clone();
         let prev_word_debug = word_debug.clone();
         let prev_word_mode = boundary_identifier.clone();
-        let prev_word: fret_ui::action::OnActivate = Arc::new(move |host, action_cx, _reason| {
+        let prev_word: fret_ui::action::OnActivate = Arc::new(move |host, _reason| {
             if !prev_word_loaded.get() {
                 return;
             }
             let text = prev_word_handle.with_buffer(|b| b.text_string());
             let cur = prev_word_idx.get().min(text.len());
-            let identifier = host
-                .models_mut()
-                .read(&prev_word_mode, |v| *v)
-                .unwrap_or(true);
+            let identifier = host.read_model(&prev_word_mode, |v| *v).unwrap_or(true);
             let mode = if identifier {
                 fret_runtime::TextBoundaryMode::Identifier
             } else {
@@ -94,8 +90,8 @@ pub(super) fn word_boundary_controls(
             prev_word_idx.set(next);
             prev_word_handle.set_caret(next);
             *prev_word_debug.borrow_mut() = format_word_boundary_debug(text.as_str(), next);
-            host.notify(action_cx);
-            host.request_redraw(action_cx.window);
+            host.notify();
+            host.request_redraw();
         });
 
         let next_word_loaded = word_fixture_loaded.clone();
@@ -103,16 +99,13 @@ pub(super) fn word_boundary_controls(
         let next_word_handle = word_handle.clone();
         let next_word_debug = word_debug.clone();
         let next_word_mode = boundary_identifier.clone();
-        let next_word: fret_ui::action::OnActivate = Arc::new(move |host, action_cx, _reason| {
+        let next_word: fret_ui::action::OnActivate = Arc::new(move |host, _reason| {
             if !next_word_loaded.get() {
                 return;
             }
             let text = next_word_handle.with_buffer(|b| b.text_string());
             let cur = next_word_idx.get().min(text.len());
-            let identifier = host
-                .models_mut()
-                .read(&next_word_mode, |v| *v)
-                .unwrap_or(true);
+            let identifier = host.read_model(&next_word_mode, |v| *v).unwrap_or(true);
             let mode = if identifier {
                 fret_runtime::TextBoundaryMode::Identifier
             } else {
@@ -122,38 +115,35 @@ pub(super) fn word_boundary_controls(
             next_word_idx.set(next);
             next_word_handle.set_caret(next);
             *next_word_debug.borrow_mut() = format_word_boundary_debug(text.as_str(), next);
-            host.notify(action_cx);
-            host.request_redraw(action_cx.window);
+            host.notify();
+            host.request_redraw();
         });
 
         let apply_caret_loaded = word_fixture_loaded.clone();
         let apply_caret_idx = word_idx.clone();
         let apply_caret_handle = word_handle.clone();
-        let apply_caret: fret_ui::action::OnActivate = Arc::new(move |host, action_cx, _reason| {
+        let apply_caret: fret_ui::action::OnActivate = Arc::new(move |host, _reason| {
             if !apply_caret_loaded.get() {
                 return;
             }
             let text = apply_caret_handle.with_buffer(|b| b.text_string());
             let idx = apply_caret_idx.get().min(text.len());
             apply_caret_handle.set_caret(idx);
-            host.notify(action_cx);
-            host.request_redraw(action_cx.window);
+            host.notify();
+            host.request_redraw();
         });
 
         let apply_word_loaded = word_fixture_loaded.clone();
         let apply_word_idx = word_idx.clone();
         let apply_word_handle = word_handle.clone();
         let apply_word_mode = boundary_identifier.clone();
-        let apply_word: fret_ui::action::OnActivate = Arc::new(move |host, action_cx, _reason| {
+        let apply_word: fret_ui::action::OnActivate = Arc::new(move |host, _reason| {
             if !apply_word_loaded.get() {
                 return;
             }
             let text = apply_word_handle.with_buffer(|b| b.text_string());
             let idx = apply_word_idx.get().min(text.len());
-            let identifier = host
-                .models_mut()
-                .read(&apply_word_mode, |v| *v)
-                .unwrap_or(true);
+            let identifier = host.read_model(&apply_word_mode, |v| *v).unwrap_or(true);
             let mode = if identifier {
                 fret_runtime::TextBoundaryMode::Identifier
             } else {
@@ -164,8 +154,8 @@ pub(super) fn word_boundary_controls(
                 anchor: a,
                 focus: b,
             });
-            host.notify(action_cx);
-            host.request_redraw(action_cx.window);
+            host.notify();
+            host.request_redraw();
         });
 
         vec![

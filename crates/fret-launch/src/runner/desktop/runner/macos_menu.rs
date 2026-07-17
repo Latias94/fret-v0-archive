@@ -6,8 +6,8 @@ use std::{
 
 use fret_core::{AppWindowId, KeyCode};
 use fret_runtime::{
-    CommandId, CommandScope, InputContext, InputDispatchPhase, Keymap, KeymapService, MenuBar,
-    MenuItem, MenuRole, OsAction, Platform, PlatformCapabilities, SystemMenuType, WhenExpr,
+    CommandId, CommandScope, InputContext, InputDispatchPhase, Keymap, MenuBar, MenuItem, MenuRole,
+    OsAction, Platform, PlatformCapabilities, SystemMenuType, WhenExpr,
     WindowCommandGatingSnapshot,
 };
 use objc2::rc::Retained;
@@ -108,10 +108,15 @@ pub(crate) fn unregister_window(window: &dyn Window) {
     });
 }
 
-pub(crate) fn sync_keymap_from_app(app: &fret_app::App) {
+pub(crate) fn sync_keymap_from_app(app: &fret_runtime::Application) {
     let keymap = app
-        .global::<KeymapService>()
-        .map(|svc| svc.keymap.clone())
+        .read_optional_resource(
+            app.app_scope(),
+            fret_runtime::ui_resources::KEYMAP,
+            |service| service.keymap.clone(),
+        )
+        .ok()
+        .flatten()
         .unwrap_or_default();
 
     let caps = app
@@ -128,7 +133,7 @@ pub(crate) fn sync_keymap_from_app(app: &fret_app::App) {
     });
 }
 
-pub(crate) fn sync_command_gating_from_app(app: &fret_app::App) {
+pub(crate) fn sync_command_gating_from_app(app: &fret_runtime::Application) {
     let caps = app
         .global::<PlatformCapabilities>()
         .cloned()
@@ -179,7 +184,7 @@ pub(crate) fn sync_command_gating_from_app(app: &fret_app::App) {
     });
 }
 
-pub(crate) fn set_app_menu_bar(app: &fret_app::App, menu_bar: &MenuBar) {
+pub(crate) fn set_app_menu_bar(app: &fret_runtime::Application, menu_bar: &MenuBar) {
     let Some(mtm) = MainThreadMarker::new() else {
         return;
     };
@@ -190,8 +195,13 @@ pub(crate) fn set_app_menu_bar(app: &fret_app::App, menu_bar: &MenuBar) {
     let (commands, keymap, caps) = {
         let commands = app.commands();
         let keymap = app
-            .global::<KeymapService>()
-            .map(|svc| svc.keymap.clone())
+            .read_optional_resource(
+                app.app_scope(),
+                fret_runtime::ui_resources::KEYMAP,
+                |service| service.keymap.clone(),
+            )
+            .ok()
+            .flatten()
             .unwrap_or_default();
         let caps = app
             .global::<PlatformCapabilities>()

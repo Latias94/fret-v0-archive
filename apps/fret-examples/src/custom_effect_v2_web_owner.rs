@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use fret_core::scene::EffectParamsV1;
 use fret_runtime::{Model, ModelStore};
+use fret_ui::action::ActionCx;
 use fret_ui_shadcn::facade::{IntoFloatVecModel, Slider};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -112,10 +113,6 @@ impl CustomEffectV2ScalarControl {
 
     pub(crate) fn reset(&self, reset: &mut CustomEffectV2WebVariantReset<'_, '_>) -> bool {
         reset.set_model(&self.model, vec![self.spec.default])
-    }
-
-    fn reset_with_owner(&self, owner: &mut CustomEffectV2WebModelOwner<'_>) -> bool {
-        owner.set_model(&self.model, vec![self.spec.default])
     }
 }
 
@@ -260,15 +257,32 @@ impl CustomEffectV2WebControlBinding {
         models: &mut ModelStore,
         controls: &C,
     ) -> bool {
-        let mut owner = CustomEffectV2WebModelOwner::new(models);
-        let mut changed = self.reset_common_controls(&mut owner);
-        let mut reset = CustomEffectV2WebVariantReset { owner: &mut owner };
-        changed = controls.reset_variant_controls(&mut reset) || changed;
+        let owner = CustomEffectV2WebModelOwner::new(models);
+        let mut reset = CustomEffectV2WebVariantReset::from_model_owner(owner);
+        self.reset_controls_with(&mut reset, controls)
+    }
+
+    pub(crate) fn reset_controls_from_action<C: CustomEffectV2WebVariantControls>(
+        &self,
+        action: &mut ActionCx<'_>,
+        controls: &C,
+    ) -> bool {
+        let mut reset = CustomEffectV2WebVariantReset::from_action(action);
+        self.reset_controls_with(&mut reset, controls)
+    }
+
+    fn reset_controls_with<C: CustomEffectV2WebVariantControls>(
+        &self,
+        reset: &mut CustomEffectV2WebVariantReset<'_, '_>,
+        controls: &C,
+    ) -> bool {
+        let mut changed = self.reset_common_controls(reset);
+        changed = controls.reset_variant_controls(reset) || changed;
         changed
     }
 
-    fn reset_common_controls(&self, owner: &mut CustomEffectV2WebModelOwner<'_>) -> bool {
-        self.common.reset(owner, self.defaults)
+    fn reset_common_controls(&self, reset: &mut CustomEffectV2WebVariantReset<'_, '_>) -> bool {
+        self.common.reset(reset, self.defaults)
     }
 }
 
@@ -341,26 +355,51 @@ impl CustomEffectV2WebCommonControls {
 
     fn reset(
         &self,
-        owner: &mut CustomEffectV2WebModelOwner<'_>,
+        reset: &mut CustomEffectV2WebVariantReset<'_, '_>,
         defaults: CustomEffectV2WebCommonDefaults,
     ) -> bool {
         let mut changed = false;
-        changed = owner.set_model(&self.enabled, defaults.enabled) || changed;
-        changed = owner.set_model(&self.mode, Some(Arc::from(defaults.mode))) || changed;
-        changed = owner.set_model(&self.quality, Some(Arc::from(defaults.quality))) || changed;
-        changed = owner.set_model(&self.sampling, Some(Arc::from(defaults.sampling))) || changed;
-        changed = self.uv_span.reset_with_owner(owner) || changed;
-        owner.set_model(&self.debug_input, defaults.debug_input) || changed
+        changed = reset.set_model(&self.enabled, defaults.enabled) || changed;
+        changed = reset.set_model(&self.mode, Some(Arc::from(defaults.mode))) || changed;
+        changed = reset.set_model(&self.quality, Some(Arc::from(defaults.quality))) || changed;
+        changed = reset.set_model(&self.sampling, Some(Arc::from(defaults.sampling))) || changed;
+        changed = self.uv_span.reset(reset) || changed;
+        reset.set_model(&self.debug_input, defaults.debug_input) || changed
     }
 }
 
-pub(crate) struct CustomEffectV2WebVariantReset<'a, 'models> {
-    owner: &'a mut CustomEffectV2WebModelOwner<'models>,
+enum CustomEffectV2WebResetAccess<'a, 'action> {
+    Models(CustomEffectV2WebModelOwner<'a>),
+    Action(&'a mut ActionCx<'action>),
 }
 
-impl<'a, 'models> CustomEffectV2WebVariantReset<'a, 'models> {
+pub(crate) struct CustomEffectV2WebVariantReset<'a, 'action> {
+    access: CustomEffectV2WebResetAccess<'a, 'action>,
+}
+
+impl<'a, 'action> CustomEffectV2WebVariantReset<'a, 'action> {
+    fn from_model_owner(owner: CustomEffectV2WebModelOwner<'a>) -> Self {
+        Self {
+            access: CustomEffectV2WebResetAccess::Models(owner),
+        }
+    }
+
+    fn from_action(action: &'a mut ActionCx<'action>) -> Self {
+        Self {
+            access: CustomEffectV2WebResetAccess::Action(action),
+        }
+    }
+
     pub(crate) fn set_model<T: std::any::Any>(&mut self, model: &Model<T>, value: T) -> bool {
-        self.owner.set_model(model, value)
+        match &mut self.access {
+            CustomEffectV2WebResetAccess::Models(owner) => owner.set_model(model, value),
+            CustomEffectV2WebResetAccess::Action(action) => action
+                .update_model(model, |current| {
+                    *current = value;
+                    true
+                })
+                .unwrap_or(false),
+        }
     }
 }
 
@@ -417,7 +456,7 @@ mod tests {
 
     #[test]
     fn scalar_control_reads_clamps_rounds_and_converts_to_slider_model() {
-        let mut app = fret_app::App::new();
+        let mut app = fret_runtime::Application::new();
         let control = CustomEffectV2ScalarControl::new(
             app.models_mut(),
             CustomEffectV2ScalarSpec::new(1.5, 0.0, 2.0, 0.25),
@@ -437,7 +476,7 @@ mod tests {
     #[test]
     fn scalar_control_slider_applies_range_and_step_spec_to_semantics() {
         let window = fret_core::AppWindowId::default();
-        let mut app = fret_app::App::new();
+        let mut app = fret_runtime::Application::new();
         fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
             &mut app,
             fret_ui_shadcn::facade::themes::ShadcnBaseColor::Slate,
@@ -449,7 +488,7 @@ mod tests {
             CustomEffectV2ScalarSpec::new(3.0, -2.0, 7.0, 0.125),
         );
 
-        let mut ui: fret_ui::UiTree<fret_app::App> = fret_ui::UiTree::new();
+        let mut ui: fret_ui::UiTree = fret_ui::UiTree::new();
         ui.set_window(window);
         let mut services = FakeUiServices;
         let bounds = fret_core::Rect::new(
@@ -483,7 +522,7 @@ mod tests {
 
     #[test]
     fn common_reset_restores_uv_span_scalar_control_default() {
-        let mut app = fret_app::App::new();
+        let mut app = fret_runtime::Application::new();
         let binding = CustomEffectV2WebControlBinding::with_defaults(
             app.models_mut(),
             CustomEffectV2WebCommonDefaults {

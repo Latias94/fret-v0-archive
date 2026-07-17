@@ -1,6 +1,6 @@
 use super::*;
 
-impl<H: UiHost> Default for UiTree<H> {
+impl Default for UiTree {
     fn default() -> Self {
         Self {
             nodes: SlotMap::with_key(),
@@ -145,6 +145,7 @@ impl<H: UiHost> Default for UiTree<H> {
             invalidated_paint_nodes: 0,
             invalidated_hit_test_nodes: 0,
             semantics: None,
+            accessibility: crate::accessibility::AccessibilityState::default(),
             semantics_dirty: true,
             semantics_dirty_all: true,
             semantics_requested: false,
@@ -156,7 +157,7 @@ impl<H: UiHost> Default for UiTree<H> {
     }
 }
 
-impl<H: UiHost> UiTree<H> {
+impl UiTree {
     pub fn new() -> Self {
         Self::default()
     }

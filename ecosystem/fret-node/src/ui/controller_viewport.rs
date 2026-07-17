@@ -1,17 +1,22 @@
 use super::*;
 
 impl NodeGraphController {
-    pub fn set_viewport<H: UiHost>(&self, host: &mut H, pan: CanvasPoint, zoom: f32) -> bool {
-        self.set_viewport_with_options(host, pan, zoom, NodeGraphSetViewportOptions::default())
-    }
-
-    pub fn set_viewport_action_host(
+    pub fn set_viewport(
         &self,
-        host: &mut dyn UiActionHost,
+        host: &mut fret_runtime::Application,
         pan: CanvasPoint,
         zoom: f32,
     ) -> bool {
-        self.set_viewport_with_options_action_host(
+        self.set_viewport_with_options(host, pan, zoom, NodeGraphSetViewportOptions::default())
+    }
+
+    pub fn set_viewport_action_cx(
+        &self,
+        host: &mut ActionCx<'_>,
+        pan: CanvasPoint,
+        zoom: f32,
+    ) -> bool {
+        self.set_viewport_with_options_action_cx(
             host,
             pan,
             zoom,
@@ -19,9 +24,9 @@ impl NodeGraphController {
         )
     }
 
-    pub fn set_viewport_with_options<H: UiHost>(
+    pub fn set_viewport_with_options(
         &self,
-        host: &mut H,
+        host: &mut fret_runtime::Application,
         pan: CanvasPoint,
         zoom: f32,
         options: NodeGraphSetViewportOptions,
@@ -29,19 +34,19 @@ impl NodeGraphController {
         self.set_viewport_in_models(host.models_mut(), pan, zoom, options)
     }
 
-    pub fn set_viewport_with_options_action_host(
+    pub fn set_viewport_with_options_action_cx(
         &self,
-        host: &mut dyn UiActionHost,
+        cx: &mut ActionCx<'_>,
         pan: CanvasPoint,
         zoom: f32,
         options: NodeGraphSetViewportOptions,
     ) -> bool {
-        self.set_viewport_in_models(host.models_mut(), pan, zoom, options)
+        self.set_viewport_in_action_cx(cx, pan, zoom, options)
     }
 
-    pub fn set_center_in_bounds<H: UiHost>(
+    pub fn set_center_in_bounds(
         &self,
-        host: &mut H,
+        host: &mut fret_runtime::Application,
         bounds: Rect,
         center: CanvasPoint,
     ) -> bool {
@@ -54,13 +59,13 @@ impl NodeGraphController {
         )
     }
 
-    pub fn set_center_in_bounds_action_host(
+    pub fn set_center_in_bounds_action_cx(
         &self,
-        host: &mut dyn UiActionHost,
+        host: &mut ActionCx<'_>,
         bounds: Rect,
         center: CanvasPoint,
     ) -> bool {
-        self.set_center_in_bounds_with_options_action_host(
+        self.set_center_in_bounds_with_options_action_cx(
             host,
             bounds,
             center,
@@ -69,9 +74,9 @@ impl NodeGraphController {
         )
     }
 
-    pub fn set_center_in_bounds_with_options<H: UiHost>(
+    pub fn set_center_in_bounds_with_options(
         &self,
-        host: &mut H,
+        host: &mut fret_runtime::Application,
         bounds: Rect,
         center: CanvasPoint,
         zoom: Option<f32>,
@@ -80,20 +85,30 @@ impl NodeGraphController {
         self.set_center_in_bounds_in_models(host.models_mut(), bounds, center, zoom, options)
     }
 
-    pub fn set_center_in_bounds_with_options_action_host(
+    pub fn set_center_in_bounds_with_options_action_cx(
         &self,
-        host: &mut dyn UiActionHost,
+        cx: &mut ActionCx<'_>,
         bounds: Rect,
         center: CanvasPoint,
         zoom: Option<f32>,
         options: NodeGraphSetViewportOptions,
     ) -> bool {
-        self.set_center_in_bounds_in_models(host.models_mut(), bounds, center, zoom, options)
+        let current_zoom = cx
+            .read_model(&self.store, |store| store.view_state().zoom)
+            .unwrap_or(1.0);
+        let zoom = normalize_requested_zoom(
+            current_zoom,
+            zoom.unwrap_or(current_zoom),
+            options.min_zoom,
+            options.max_zoom,
+        );
+        let pan = pan_for_center(bounds, center, zoom);
+        self.set_viewport_in_action_cx(cx, pan, zoom, options)
     }
 
-    pub fn fit_view_nodes_in_bounds<H: UiHost>(
+    pub fn fit_view_nodes_in_bounds(
         &self,
-        host: &mut H,
+        host: &mut fret_runtime::Application,
         bounds: Rect,
         nodes: Vec<NodeId>,
     ) -> bool {
@@ -105,13 +120,13 @@ impl NodeGraphController {
         )
     }
 
-    pub fn fit_view_nodes_in_bounds_action_host(
+    pub fn fit_view_nodes_in_bounds_action_cx(
         &self,
-        host: &mut dyn UiActionHost,
+        host: &mut ActionCx<'_>,
         bounds: Rect,
         nodes: Vec<NodeId>,
     ) -> bool {
-        self.fit_view_nodes_in_bounds_with_options_action_host(
+        self.fit_view_nodes_in_bounds_with_options_action_cx(
             host,
             bounds,
             nodes,
@@ -119,9 +134,9 @@ impl NodeGraphController {
         )
     }
 
-    pub fn fit_view_nodes_in_bounds_with_options<H: UiHost>(
+    pub fn fit_view_nodes_in_bounds_with_options(
         &self,
-        host: &mut H,
+        host: &mut fret_runtime::Application,
         bounds: Rect,
         nodes: Vec<NodeId>,
         options: NodeGraphFitViewOptions,
@@ -129,19 +144,35 @@ impl NodeGraphController {
         self.fit_view_nodes_in_bounds_in_models(host.models_mut(), bounds, nodes, options)
     }
 
-    pub fn fit_view_nodes_in_bounds_with_options_action_host(
+    pub fn fit_view_nodes_in_bounds_with_options_action_cx(
         &self,
-        host: &mut dyn UiActionHost,
+        cx: &mut ActionCx<'_>,
         bounds: Rect,
         nodes: Vec<NodeId>,
         options: NodeGraphFitViewOptions,
     ) -> bool {
-        self.fit_view_nodes_in_bounds_in_models(host.models_mut(), bounds, nodes, options)
+        let Some((pan, zoom)) = cx
+            .read_model(&self.store, |store| {
+                fit_view_nodes_target(store, bounds, &nodes, options)
+            })
+            .flatten()
+        else {
+            return false;
+        };
+        self.set_viewport_in_action_cx(
+            cx,
+            pan,
+            zoom,
+            NodeGraphSetViewportOptions {
+                min_zoom: options.min_zoom,
+                max_zoom: options.max_zoom,
+            },
+        )
     }
 
-    pub fn fit_canvas_rect_in_bounds<H: UiHost>(
+    pub fn fit_canvas_rect_in_bounds(
         &self,
-        host: &mut H,
+        host: &mut fret_runtime::Application,
         bounds: Rect,
         target_canvas: Rect,
     ) -> bool {
@@ -153,13 +184,13 @@ impl NodeGraphController {
         )
     }
 
-    pub fn fit_canvas_rect_in_bounds_action_host(
+    pub fn fit_canvas_rect_in_bounds_action_cx(
         &self,
-        host: &mut dyn UiActionHost,
+        host: &mut ActionCx<'_>,
         bounds: Rect,
         target_canvas: Rect,
     ) -> bool {
-        self.fit_canvas_rect_in_bounds_with_options_action_host(
+        self.fit_canvas_rect_in_bounds_with_options_action_cx(
             host,
             bounds,
             target_canvas,
@@ -167,9 +198,9 @@ impl NodeGraphController {
         )
     }
 
-    pub fn fit_canvas_rect_in_bounds_with_options<H: UiHost>(
+    pub fn fit_canvas_rect_in_bounds_with_options(
         &self,
-        host: &mut H,
+        host: &mut fret_runtime::Application,
         bounds: Rect,
         target_canvas: Rect,
         options: NodeGraphFitViewOptions,
@@ -177,14 +208,30 @@ impl NodeGraphController {
         self.fit_canvas_rect_in_bounds_in_models(host.models_mut(), bounds, target_canvas, options)
     }
 
-    pub fn fit_canvas_rect_in_bounds_with_options_action_host(
+    pub fn fit_canvas_rect_in_bounds_with_options_action_cx(
         &self,
-        host: &mut dyn UiActionHost,
+        cx: &mut ActionCx<'_>,
         bounds: Rect,
         target_canvas: Rect,
         options: NodeGraphFitViewOptions,
     ) -> bool {
-        self.fit_canvas_rect_in_bounds_in_models(host.models_mut(), bounds, target_canvas, options)
+        let Some((pan, zoom)) = cx
+            .read_model(&self.store, |store| {
+                fit_canvas_rect_target(store, bounds, target_canvas, options)
+            })
+            .flatten()
+        else {
+            return false;
+        };
+        self.set_viewport_in_action_cx(
+            cx,
+            pan,
+            zoom,
+            NodeGraphSetViewportOptions {
+                min_zoom: options.min_zoom,
+                max_zoom: options.max_zoom,
+            },
+        )
     }
 
     fn set_viewport_in_models(
@@ -203,6 +250,25 @@ impl NodeGraphController {
                 store.set_viewport(pan, zoom);
             })
             .is_ok()
+    }
+
+    fn set_viewport_in_action_cx(
+        &self,
+        cx: &mut ActionCx<'_>,
+        pan: CanvasPoint,
+        zoom: f32,
+        options: NodeGraphSetViewportOptions,
+    ) -> bool {
+        let (current_pan, current_zoom) = cx
+            .read_model(&self.store, |store| {
+                let view = store.view_state();
+                (view.pan, view.zoom)
+            })
+            .unwrap_or((CanvasPoint::default(), 1.0));
+        let pan = normalize_requested_pan(current_pan, pan);
+        let zoom = normalize_requested_zoom(current_zoom, zoom, options.min_zoom, options.max_zoom);
+        cx.update_model(&self.store, |store| store.set_viewport(pan, zoom))
+            .is_some()
     }
 
     fn set_center_in_bounds_in_models(
@@ -233,48 +299,7 @@ impl NodeGraphController {
     ) -> bool {
         let target = models
             .read(&self.store, |store| {
-                let interaction = store.interaction();
-                let node_origin = interaction.node_origin.normalized();
-                let padding = normalize_fit_view_padding(
-                    options.padding.unwrap_or(interaction.frame_view_padding),
-                );
-                let (min_zoom, max_zoom) =
-                    normalize_fit_view_zoom_bounds(options.min_zoom, options.max_zoom);
-
-                let infos: Vec<FitViewNodeInfo> = nodes
-                    .iter()
-                    .filter_map(|id| {
-                        let entry = store.lookups().node_lookup.get(id)?;
-                        if entry.hidden && !options.include_hidden_nodes {
-                            return None;
-                        }
-                        let size = entry.size?;
-                        if !size.width.is_finite()
-                            || !size.height.is_finite()
-                            || size.width <= 0.0
-                            || size.height <= 0.0
-                        {
-                            return None;
-                        }
-                        Some(FitViewNodeInfo {
-                            pos: entry.pos,
-                            size_px: (size.width, size.height),
-                        })
-                    })
-                    .collect();
-
-                compute_fit_view_target(
-                    &infos,
-                    FitViewComputeOptions {
-                        viewport_width_px: bounds.size.width.0,
-                        viewport_height_px: bounds.size.height.0,
-                        node_origin: (node_origin.x, node_origin.y),
-                        padding,
-                        margin_px_fallback: CONTROLLER_FIT_VIEW_MARGIN_PX_FALLBACK,
-                        min_zoom,
-                        max_zoom,
-                    },
-                )
+                fit_view_nodes_target(store, bounds, &nodes, options)
             })
             .ok()
             .flatten();
@@ -303,25 +328,7 @@ impl NodeGraphController {
     ) -> bool {
         let target = models
             .read(&self.store, |store| {
-                let interaction = store.interaction();
-                let padding = normalize_fit_view_padding(
-                    options.padding.unwrap_or(interaction.frame_view_padding),
-                );
-                let (min_zoom, max_zoom) =
-                    normalize_fit_view_zoom_bounds(options.min_zoom, options.max_zoom);
-
-                compute_fit_view_target_for_canvas_rect(
-                    target_canvas,
-                    FitViewComputeOptions {
-                        viewport_width_px: bounds.size.width.0,
-                        viewport_height_px: bounds.size.height.0,
-                        node_origin: (0.0, 0.0),
-                        padding,
-                        margin_px_fallback: CONTROLLER_FIT_VIEW_MARGIN_PX_FALLBACK,
-                        min_zoom,
-                        max_zoom,
-                    },
-                )
+                fit_canvas_rect_target(store, bounds, target_canvas, options)
             })
             .ok()
             .flatten();
@@ -350,6 +357,78 @@ impl NodeGraphController {
             .ok()
             .unwrap_or((CanvasPoint::default(), 1.0))
     }
+}
+
+fn fit_view_nodes_target(
+    store: &NodeGraphStore,
+    bounds: Rect,
+    nodes: &[NodeId],
+    options: NodeGraphFitViewOptions,
+) -> Option<(CanvasPoint, f32)> {
+    let interaction = store.interaction();
+    let node_origin = interaction.node_origin.normalized();
+    let padding =
+        normalize_fit_view_padding(options.padding.unwrap_or(interaction.frame_view_padding));
+    let (min_zoom, max_zoom) = normalize_fit_view_zoom_bounds(options.min_zoom, options.max_zoom);
+    let infos: Vec<FitViewNodeInfo> = nodes
+        .iter()
+        .filter_map(|id| {
+            let entry = store.lookups().node_lookup.get(id)?;
+            if entry.hidden && !options.include_hidden_nodes {
+                return None;
+            }
+            let size = entry.size?;
+            if !size.width.is_finite()
+                || !size.height.is_finite()
+                || size.width <= 0.0
+                || size.height <= 0.0
+            {
+                return None;
+            }
+            Some(FitViewNodeInfo {
+                pos: entry.pos,
+                size_px: (size.width, size.height),
+            })
+        })
+        .collect();
+
+    compute_fit_view_target(
+        &infos,
+        FitViewComputeOptions {
+            viewport_width_px: bounds.size.width.0,
+            viewport_height_px: bounds.size.height.0,
+            node_origin: (node_origin.x, node_origin.y),
+            padding,
+            margin_px_fallback: CONTROLLER_FIT_VIEW_MARGIN_PX_FALLBACK,
+            min_zoom,
+            max_zoom,
+        },
+    )
+}
+
+fn fit_canvas_rect_target(
+    store: &NodeGraphStore,
+    bounds: Rect,
+    target_canvas: Rect,
+    options: NodeGraphFitViewOptions,
+) -> Option<(CanvasPoint, f32)> {
+    let interaction = store.interaction();
+    let padding =
+        normalize_fit_view_padding(options.padding.unwrap_or(interaction.frame_view_padding));
+    let (min_zoom, max_zoom) = normalize_fit_view_zoom_bounds(options.min_zoom, options.max_zoom);
+
+    compute_fit_view_target_for_canvas_rect(
+        target_canvas,
+        FitViewComputeOptions {
+            viewport_width_px: bounds.size.width.0,
+            viewport_height_px: bounds.size.height.0,
+            node_origin: (0.0, 0.0),
+            padding,
+            margin_px_fallback: CONTROLLER_FIT_VIEW_MARGIN_PX_FALLBACK,
+            min_zoom,
+            max_zoom,
+        },
+    )
 }
 
 fn normalize_requested_pan(current_pan: CanvasPoint, requested_pan: CanvasPoint) -> CanvasPoint {

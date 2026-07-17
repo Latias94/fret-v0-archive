@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use fret_runtime::Model;
-use fret_ui::{GlobalElementId, UiHost};
+use fret_ui::GlobalElementId;
 
 use crate::imui::UiWriterImUiFacadeExt;
 
@@ -25,7 +25,6 @@ pub(super) fn prepare_text_picker_keyboard<H, W>(
     hide_for_exact_match: bool,
 ) -> PreparedTextPickerKeyboard
 where
-    H: UiHost,
     W: UiWriterImUiFacadeExt<H> + ?Sized,
 {
     let state = keyboard_navigation.then(|| {

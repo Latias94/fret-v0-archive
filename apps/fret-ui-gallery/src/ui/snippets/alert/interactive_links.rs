@@ -8,7 +8,7 @@ use fret_core::{
     AttributedText, DecorationLineStyle, SemanticsRole, TextOverflow, TextPaintStyle, TextSpan,
     TextWrap, UnderlineStyle,
 };
-use fret_runtime::{Effect, Model};
+use fret_runtime::Model;
 use fret_ui::element::{PressableKeyActivation, PressableProps, StyledTextProps};
 use fret_ui_kit::IntoUiElement;
 use fret_ui_shadcn::{facade as shadcn, prelude::*};
@@ -44,14 +44,14 @@ fn underlined_rich_text(label: &'static str) -> AttributedText {
     AttributedText::new(Arc::<str>::from(label), Arc::<[TextSpan]>::from([span]))
 }
 
-fn interactive_link<H: UiHost + 'static>(
-    cx: &mut ElementContext<'_, H>,
+fn interactive_link(
+    cx: &mut ElementContext<'_>,
     last_link: Model<Option<Arc<str>>>,
     label: &'static str,
     tag: &'static str,
     href: &'static str,
     test_id: &'static str,
-) -> impl IntoUiElement<H> + use<H> {
+) -> impl IntoUiElement + use<> {
     let theme = Theme::global(&*cx.app).snapshot();
     let diag_mode = is_diag_mode();
     let rich = underlined_rich_text(label);
@@ -64,19 +64,15 @@ fn interactive_link<H: UiHost + 'static>(
         let last_link_for_activate = last_link.clone();
         let href_for_activate = href_arc.clone();
         let tag_for_activate = tag_arc.clone();
-        cx.pressable_on_activate(Arc::new(move |host, action_cx, _reason| {
+        cx.pressable_on_activate(Arc::new(move |host, _reason| {
             if !diag_mode && is_safe_open_url(&href_for_activate) {
-                host.push_effect(Effect::OpenUrl {
-                    url: href_for_activate.to_string(),
-                    target: None,
-                    rel: None,
-                });
+                host.open_url(href_for_activate.to_string(), None, None);
             }
-            let _ = host.models_mut().update(&last_link_for_activate, |value| {
+            let _ = host.update_model(&last_link_for_activate, |value| {
                 *value = Some(tag_for_activate.clone())
             });
-            host.notify(action_cx);
-            host.request_redraw(action_cx.window);
+            host.notify();
+            host.request_redraw();
         }));
 
         let mut props = PressableProps::default();

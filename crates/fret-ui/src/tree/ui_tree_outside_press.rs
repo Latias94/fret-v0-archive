@@ -1,9 +1,9 @@
 use super::*;
 
-impl<H: UiHost> UiTree<H> {
+impl UiTree {
     pub(in crate::tree) fn dispatch_pointer_down_outside(
         &mut self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         services: &mut dyn UiServices,
         params: PointerDownOutsideParams<'_>,
         invalidation_visited: &mut impl InvalidationVisited,
@@ -371,7 +371,10 @@ impl<H: UiHost> UiTree<H> {
         }
     }
 
-    pub(in crate::tree) fn focus_is_text_input(&mut self, app: &mut H) -> bool {
+    pub(in crate::tree) fn focus_is_text_input(
+        &mut self,
+        app: &mut fret_runtime::Application,
+    ) -> bool {
         let Some(focus) = self.focus else {
             return false;
         };

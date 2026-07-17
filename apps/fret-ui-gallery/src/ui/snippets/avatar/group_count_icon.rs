@@ -9,12 +9,12 @@ use fret_ui::Theme;
 use fret_ui_kit::{ColorRef, IntoUiElement};
 use fret_ui_shadcn::{facade as shadcn, prelude::*};
 
-fn icon<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn icon(
+    cx: &mut ElementContext<'_>,
     name: &'static str,
     size: Px,
     fg: ColorRef,
-) -> impl IntoUiElement<H> + use<H> {
+) -> impl IntoUiElement + use<> {
     icon::icon_with(
         cx,
         fret_icons::IconId::new_static(name),
@@ -23,12 +23,12 @@ fn icon<H: UiHost>(
     )
 }
 
-fn avatar_with_image<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn avatar_with_image(
+    cx: &mut ElementContext<'_>,
     avatar_image: Option<ImageId>,
     size: shadcn::AvatarSize,
     fallback_text: &'static str,
-) -> impl IntoUiElement<H> + use<H> {
+) -> impl IntoUiElement + use<> {
     let image = shadcn::AvatarImage::maybe(avatar_image).into_element(cx);
     let fallback = shadcn::AvatarFallback::new(fallback_text)
         .when_image_missing(avatar_image)

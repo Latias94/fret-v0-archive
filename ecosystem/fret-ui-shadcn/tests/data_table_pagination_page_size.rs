@@ -1,6 +1,6 @@
-use fret_app::{App, Effect};
 use fret_core::{AppWindowId, FrameId, Point, Px, Rect, SemanticsRole, Size as CoreSize};
 use fret_runtime::Model;
+use fret_runtime::{Application, Effect};
 use fret_ui::ElementContext;
 use fret_ui::tree::UiTree;
 use fret_ui_headless::table::TableState;
@@ -23,8 +23,8 @@ mod timers;
 use timers::TimerQueue;
 
 fn render_frame(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     window: AppWindowId,
     bounds: Rect,
@@ -42,7 +42,7 @@ fn render_frame(
         window,
         bounds,
         "data-table-pagination-page-size",
-        move |cx: &mut ElementContext<'_, App>| {
+        move |cx: &mut ElementContext<'_>| {
             let pagination =
                 shadcn::DataTablePagination::new(state.clone(), output.clone()).into_element(cx);
             vec![pagination]
@@ -55,8 +55,8 @@ fn render_frame(
 }
 
 fn dispatch_command_effects(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
 ) -> bool {
     let effects = app.flush_effects();
@@ -73,8 +73,8 @@ fn dispatch_command_effects(
 }
 
 fn pump_effects(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     timers: &mut TimerQueue,
 ) {
@@ -115,7 +115,7 @@ fn data_table_pagination_page_size_select_updates_state_and_resets_page_index() 
         CoreSize::new(Px(720.0), Px(240.0)),
     );
 
-    let mut app = App::new();
+    let mut app = Application::new();
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
         &mut app,
         fret_ui_shadcn::facade::themes::ShadcnBaseColor::Neutral,
@@ -127,7 +127,7 @@ fn data_table_pagination_page_size_select_updates_state_and_resets_page_index() 
     let state: Model<TableState> = app.models_mut().insert(state_value);
     let output: Model<shadcn::DataTableViewOutput> = app.models_mut().insert(Default::default());
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
     let mut timers = TimerQueue::default();

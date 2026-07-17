@@ -2,10 +2,10 @@ use super::super::super::ChildRegionChrome;
 use crate::ui::ScrollAreaBoxBuild;
 use crate::ui_builder::UiBuilder;
 
-pub(in crate::imui::child_region) fn apply_child_region_scroll_chrome<H, B>(
-    builder: UiBuilder<ScrollAreaBoxBuild<H, B>>,
+pub(in crate::imui::child_region) fn apply_child_region_scroll_chrome<B>(
+    builder: UiBuilder<ScrollAreaBoxBuild<B>>,
     chrome: ChildRegionChrome,
-) -> UiBuilder<ScrollAreaBoxBuild<H, B>> {
+) -> UiBuilder<ScrollAreaBoxBuild<B>> {
     if chrome != ChildRegionChrome::Framed {
         return builder;
     }

@@ -3,7 +3,6 @@
 use std::sync::Arc;
 
 use fret_core::{Color, Corners, DrawOrder, Point, Px, Rect, Size};
-use fret_ui::UiHost;
 use fret_ui::element::{AnyElement, CanvasProps, Length, PositionStyle, SemanticsDecoration};
 use fret_ui::elements::ElementContext;
 use fret_ui_headless::motion::spring::SpringDescription;
@@ -38,8 +37,8 @@ impl ActiveIndicatorRect {
     }
 }
 
-pub(crate) fn material_active_indicator_layer<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(crate) fn material_active_indicator_layer(
+    cx: &mut ElementContext<'_>,
     target: ActiveIndicatorRect,
     color: Color,
     corner_radii: Corners,

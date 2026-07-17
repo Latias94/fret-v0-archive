@@ -69,7 +69,9 @@ Separately, we want a developer tool entry point:
 - Backend crates must not depend on ecosystem policy crates.
 - The `fret` facade must not pull in backends or ecosystem defaults by default (ADR 0092).
 - Resource ownership stays in the renderer with handle-based IDs (ADR 0004).
-- `fret-ui-app` is an allowed "core-to-core integration convenience" crate, but must remain backend-agnostic.
+- UI/runtime integration belongs directly in `fret-ui` against `fret_runtime::Application`; the
+  former integrated UI bridge package has been deleted and must not be recreated as a convenience
+  dependency.
 
 ## Decision
 

@@ -5,7 +5,7 @@ use fret_core::{
 };
 use fret_icons::IconId;
 use fret_ui::element::{AnyElement, LayoutStyle, SemanticsDecoration, TextProps};
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 use fret_ui_kit::declarative::icon as decl_icon;
 use fret_ui_kit::declarative::style as decl_style;
 use fret_ui_kit::typography;
@@ -83,8 +83,8 @@ fn persona_palette(theme: &Theme, variant: PersonaVariant, state: PersonaState) 
     }
 }
 
-fn circle<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn circle(
+    cx: &mut ElementContext<'_>,
     theme: &Theme,
     color: Color,
     layout: LayoutRefinement,
@@ -99,8 +99,8 @@ fn circle<H: UiHost>(
     cx.container(props, |_cx| std::iter::empty::<AnyElement>())
 }
 
-fn circle_border<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn circle_border(
+    cx: &mut ElementContext<'_>,
     theme: &Theme,
     color: Color,
     layout: LayoutRefinement,
@@ -276,14 +276,14 @@ impl Persona {
         }
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         self.render_with_children(cx, Vec::new())
     }
 
-    pub fn into_element_with_children<H: UiHost>(
+    pub fn into_element_with_children(
         self,
-        cx: &mut ElementContext<'_, H>,
-        children: impl FnOnce(&mut ElementContext<'_, H>, PersonaController) -> Vec<AnyElement>,
+        cx: &mut ElementContext<'_>,
+        children: impl FnOnce(&mut ElementContext<'_>, PersonaController) -> Vec<AnyElement>,
     ) -> AnyElement {
         let controller = PersonaController {
             state: self.state,
@@ -293,9 +293,9 @@ impl Persona {
         self.children(children(cx, controller)).into_element(cx)
     }
 
-    fn render_with_children<H: UiHost>(
+    fn render_with_children(
         self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         custom_children: Vec<AnyElement>,
     ) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
@@ -534,7 +534,7 @@ impl PersonaWithChildren {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         self.root.render_with_children(cx, self.children)
     }
 }
@@ -543,8 +543,8 @@ impl PersonaWithChildren {
 mod tests {
     use super::*;
 
-    use fret_app::App;
     use fret_core::{AppWindowId, Point, Rect, Size};
+    use fret_runtime::Application;
     use fret_ui::element::ElementKind;
 
     fn bounds() -> Rect {
@@ -577,7 +577,7 @@ mod tests {
     #[test]
     fn persona_stamps_test_id_without_extra_semantics_wrapper() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let element =
             fret_ui::elements::with_element_cx(&mut app, window, bounds(), "test", |cx| {
@@ -602,7 +602,7 @@ mod tests {
     #[test]
     fn persona_custom_visual_slot_replaces_default_indicator() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let element =
             fret_ui::elements::with_element_cx(&mut app, window, bounds(), "test", |cx| {
@@ -618,7 +618,7 @@ mod tests {
     #[test]
     fn persona_children_builder_replaces_default_indicator() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let element =
             fret_ui::elements::with_element_cx(&mut app, window, bounds(), "test", |cx| {
@@ -635,7 +635,7 @@ mod tests {
     #[test]
     fn persona_label_uses_shared_xs_typography_preset() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let element =
             fret_ui::elements::with_element_cx(&mut app, window, bounds(), "test", |cx| {

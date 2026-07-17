@@ -5,9 +5,9 @@ use fret::imui::{kit, prelude::*};
 
 use super::drag_drop::{ProofCollectionDragPayload, proof_collection_drop_status};
 use super::models::authoring_parity_collection_drop_status_model;
-use super::{KernelApp, proof_collection_readout_text};
+use super::proof_collection_readout_text;
 
-pub(super) fn render_collection_import_target(ui: &mut ImUi<'_, '_, KernelApp>) {
+pub(super) fn render_collection_import_target(ui: &mut ImUi<'_, '_>) {
     let collection_drop_status_model = authoring_parity_collection_drop_status_model(ui.cx_mut());
     let import_trigger = ui.button_with_options(
         "Import selected set to bundle",

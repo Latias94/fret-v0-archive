@@ -259,7 +259,7 @@ fn app_integration_stays_under_explicit_app_module() {
     assert!(!LIB_RS.contains("pub fn install_with_theme("));
     assert!(!LIB_RS.contains("pub fn install_with_ui_services("));
     assert!(APP_RS.contains("pub struct InstallConfig"));
-    assert!(APP_RS.contains("pub fn install(app: &mut fret_app::App)"));
+    assert!(APP_RS.contains("pub fn install(app: &mut fret_runtime::Application)"));
     assert!(APP_RS.contains("pub fn install_with("));
     assert!(APP_RS.contains("pub fn install_with_theme("));
     assert!(!APP_RS.contains("sync_theme_from_environment"));
@@ -571,7 +571,7 @@ fn crate_source_tree_avoids_legacy_conversion_vocabulary() {
         ] {
             assert!(
                 !source.contains(marker),
-                "{} reintroduced legacy conversion vocabulary `{marker}`; use `IntoUiElement<H>` or the app-facing `Ui`/`UiChild` aliases instead",
+                "{} reintroduced legacy conversion vocabulary `{marker}`; use `IntoUiElement` or the app-facing `Ui`/`UiChild` aliases instead",
                 path.display()
             );
         }
@@ -677,8 +677,8 @@ fn ui_ext_glue_prefers_unified_component_conversion_trait() {
             "{label} reintroduced direct UiIntoElement glue"
         );
         assert!(
-            source.contains("::fret_ui_kit::IntoUiElement<H>"),
-            "{label} should use the unified IntoUiElement<H> glue"
+            source.contains("::fret_ui_kit::IntoUiElement"),
+            "{label} should use the unified IntoUiElement glue"
         );
     }
 }
@@ -703,7 +703,7 @@ fn ui_builder_ext_closures_accept_unified_component_conversion_trait() {
         ),
     ] {
         assert!(
-            source.contains("IntoUiElement<H>"),
+            source.contains("IntoUiElement"),
             "{label} should accept the unified component conversion trait"
         );
     }
@@ -716,46 +716,46 @@ fn ui_builder_ext_keep_into_element_as_explicit_landing_seam() {
             "ui_builder_ext/breadcrumb.rs",
             UI_BUILDER_EXT_BREADCRUMB_RS,
             &[
-                "fn into_element<H: UiHost, I, TChild>( self, cx: &mut ElementContext<'_, H>, children: impl FnOnce(&mut ElementContext<'_, H>) -> I, ) -> AnyElement where I: IntoIterator<Item = TChild>, TChild: IntoUiElement<H>;",
+                "fn into_element<I, TChild>( self, cx: &mut ElementContext<'_>, children: impl FnOnce(&mut ElementContext<'_>) -> I, ) -> AnyElement where I: IntoIterator<Item = TChild>, TChild: IntoUiElement;",
             ][..],
         ),
         (
             "ui_builder_ext/collapsible.rs",
             UI_BUILDER_EXT_COLLAPSIBLE_RS,
             &[
-                "fn into_element<H: UiHost, TTrigger, TContent>( self, cx: &mut ElementContext<'_, H>, trigger: impl FnOnce(&mut ElementContext<'_, H>, bool) -> TTrigger, content: impl FnOnce(&mut ElementContext<'_, H>) -> TContent, ) -> AnyElement where TTrigger: IntoUiElement<H>, TContent: IntoUiElement<H>;",
-                "fn into_element_with_open_model<H: UiHost, TTrigger, TContent>( self, cx: &mut ElementContext<'_, H>, trigger: impl FnOnce(&mut ElementContext<'_, H>, Model<bool>, bool) -> TTrigger, content: impl FnOnce(&mut ElementContext<'_, H>) -> TContent, ) -> AnyElement where TTrigger: IntoUiElement<H>, TContent: IntoUiElement<H>;",
+                "fn into_element<TTrigger, TContent>( self, cx: &mut ElementContext<'_>, trigger: impl FnOnce(&mut ElementContext<'_>, bool) -> TTrigger, content: impl FnOnce(&mut ElementContext<'_>) -> TContent, ) -> AnyElement where TTrigger: IntoUiElement, TContent: IntoUiElement;",
+                "fn into_element_with_open_model<TTrigger, TContent>( self, cx: &mut ElementContext<'_>, trigger: impl FnOnce(&mut ElementContext<'_>, Model<bool>, bool) -> TTrigger, content: impl FnOnce(&mut ElementContext<'_>) -> TContent, ) -> AnyElement where TTrigger: IntoUiElement, TContent: IntoUiElement;",
             ][..],
         ),
         (
             "ui_builder_ext/command_dialog.rs",
             UI_BUILDER_EXT_COMMAND_DIALOG_RS,
             &[
-                "fn into_element<H: UiHost, TTrigger>( self, cx: &mut ElementContext<'_, H>, trigger: impl FnOnce(&mut ElementContext<'_, H>) -> TTrigger, ) -> AnyElement where TTrigger: IntoUiElement<H>;",
+                "fn into_element<TTrigger>( self, cx: &mut ElementContext<'_>, trigger: impl FnOnce(&mut ElementContext<'_>) -> TTrigger, ) -> AnyElement where TTrigger: IntoUiElement;",
             ][..],
         ),
         (
             "ui_builder_ext/data.rs",
             UI_BUILDER_EXT_DATA_RS,
             &[
-                "fn into_element<H: UiHost>( self, cx: &mut ElementContext<'_, H>, cell_text_at: impl Fn(u64, u64) -> Arc<str> + Send + Sync + 'static, ) -> AnyElement;",
-                "fn into_element<H: UiHost, FRowKey, FRowState, FCell, TCell>( self, cx: &mut ElementContext<'_, H>, rows_revision: u64, cols_revision: u64, row_key_at: FRowKey, row_state_at: FRowState, cell_at: FCell, ) -> AnyElement where FRowKey: FnMut(usize) -> u64, FRowState: FnMut(usize) -> DataGridRowState, FCell: FnMut(&mut ElementContext<'_, H>, usize, usize) -> TCell, TCell: IntoUiElement<H>;",
-                "fn into_element<H: UiHost + 'static, TData, TCell>( self, cx: &mut ElementContext<'_, H>, data: Arc<[TData]>, data_revision: u64, state: impl IntoTableStateModel, columns: impl Into<Arc<[ColumnDef<TData>]>>, get_row_key: impl Fn(&TData, usize, Option<&RowKey>) -> RowKey + 'static, header_label: impl Fn(&ColumnDef<TData>) -> Arc<str> + 'static, cell_at: impl Fn(&mut ElementContext<'_, H>, &ColumnDef<TData>, &TData) -> TCell + 'static, ) -> AnyElement where TData: 'static, TCell: IntoUiElement<H>;",
+                "fn into_element( self, cx: &mut ElementContext<'_>, cell_text_at: impl Fn(u64, u64) -> Arc<str> + Send + Sync + 'static, ) -> AnyElement;",
+                "fn into_element<FRowKey, FRowState, FCell, TCell>( self, cx: &mut ElementContext<'_>, rows_revision: u64, cols_revision: u64, row_key_at: FRowKey, row_state_at: FRowState, cell_at: FCell, ) -> AnyElement where FRowKey: FnMut(usize) -> u64, FRowState: FnMut(usize) -> DataGridRowState, FCell: FnMut(&mut ElementContext<'_>, usize, usize) -> TCell, TCell: IntoUiElement;",
+                "fn into_element<TData, TCell>( self, cx: &mut ElementContext<'_>, data: Arc<[TData]>, data_revision: u64, state: impl IntoTableStateModel, columns: impl Into<Arc<[ColumnDef<TData>]>>, get_row_key: impl Fn(&TData, usize, Option<&RowKey>) -> RowKey + 'static, header_label: impl Fn(&ColumnDef<TData>) -> Arc<str> + 'static, cell_at: impl Fn(&mut ElementContext<'_>, &ColumnDef<TData>, &TData) -> TCell + 'static, ) -> AnyElement where TData: 'static, TCell: IntoUiElement;",
             ][..],
         ),
         (
             "ui_builder_ext/menus.rs",
             UI_BUILDER_EXT_MENUS_RS,
             &[
-                "fn into_element<H: UiHost, I, TTrigger>( self, cx: &mut ElementContext<'_, H>, trigger: impl FnOnce(&mut ElementContext<'_, H>) -> TTrigger, entries: impl FnOnce(&mut ElementContext<'_, H>) -> I, ) -> AnyElement where I: IntoIterator<Item = DropdownMenuEntry>, TTrigger: IntoUiElement<H>;",
-                "fn into_element<H: UiHost, I, TTrigger>( self, cx: &mut ElementContext<'_, H>, trigger: impl FnOnce(&mut ElementContext<'_, H>) -> TTrigger, entries: impl FnOnce(&mut ElementContext<'_, H>) -> I, ) -> AnyElement where I: IntoIterator<Item = ContextMenuEntry>, TTrigger: IntoUiElement<H>;",
+                "fn into_element<I, TTrigger>( self, cx: &mut ElementContext<'_>, trigger: impl FnOnce(&mut ElementContext<'_>) -> TTrigger, entries: impl FnOnce(&mut ElementContext<'_>) -> I, ) -> AnyElement where I: IntoIterator<Item = DropdownMenuEntry>, TTrigger: IntoUiElement;",
+                "fn into_element<I, TTrigger>( self, cx: &mut ElementContext<'_>, trigger: impl FnOnce(&mut ElementContext<'_>) -> TTrigger, entries: impl FnOnce(&mut ElementContext<'_>) -> I, ) -> AnyElement where I: IntoIterator<Item = ContextMenuEntry>, TTrigger: IntoUiElement;",
             ][..],
         ),
         (
             "ui_builder_ext/overlay_roots.rs",
             UI_BUILDER_EXT_OVERLAY_ROOTS_RS,
             &[
-                "fn into_element<H: UiHost, TTrigger, TContent>( self, cx: &mut ElementContext<'_, H>, trigger: impl FnOnce(&mut ElementContext<'_, H>) -> TTrigger, content: impl FnOnce(&mut ElementContext<'_, H>) -> TContent, ) -> AnyElement where TTrigger: IntoUiElement<H>, TContent: IntoUiElement<H>;",
+                "fn into_element<TTrigger, TContent>( self, cx: &mut ElementContext<'_>, trigger: impl FnOnce(&mut ElementContext<'_>) -> TTrigger, content: impl FnOnce(&mut ElementContext<'_>) -> TContent, ) -> AnyElement where TTrigger: IntoUiElement, TContent: IntoUiElement;",
             ][..],
         ),
     ] {
@@ -893,7 +893,7 @@ fn ui_builder_ext_do_not_regress_to_anyelement_typed_closure_inputs() {
             "ui_builder_ext/breadcrumb.rs",
             UI_BUILDER_EXT_BREADCRUMB_RS,
             &[
-                "children: impl FnOnce(&mut ElementContext<'_, H>) -> Vec<AnyElement>",
+                "children: impl FnOnce(&mut ElementContext<'_>) -> Vec<AnyElement>",
                 "TChild: AnyElement",
             ][..],
         ),
@@ -901,42 +901,42 @@ fn ui_builder_ext_do_not_regress_to_anyelement_typed_closure_inputs() {
             "ui_builder_ext/collapsible.rs",
             UI_BUILDER_EXT_COLLAPSIBLE_RS,
             &[
-                "trigger: impl FnOnce(&mut ElementContext<'_, H>, bool) -> AnyElement",
-                "trigger: impl FnOnce(&mut ElementContext<'_, H>, Model<bool>, bool) -> AnyElement",
-                "content: impl FnOnce(&mut ElementContext<'_, H>) -> AnyElement",
+                "trigger: impl FnOnce(&mut ElementContext<'_>, bool) -> AnyElement",
+                "trigger: impl FnOnce(&mut ElementContext<'_>, Model<bool>, bool) -> AnyElement",
+                "content: impl FnOnce(&mut ElementContext<'_>) -> AnyElement",
             ][..],
         ),
         (
             "ui_builder_ext/command_dialog.rs",
             UI_BUILDER_EXT_COMMAND_DIALOG_RS,
-            &["trigger: impl FnOnce(&mut ElementContext<'_, H>) -> AnyElement"][..],
+            &["trigger: impl FnOnce(&mut ElementContext<'_>) -> AnyElement"][..],
         ),
         (
             "ui_builder_ext/data.rs",
             UI_BUILDER_EXT_DATA_RS,
             &[
-                "FCell: FnMut(&mut ElementContext<'_, H>, usize, usize) -> AnyElement",
-                "cell_at: impl Fn(&mut ElementContext<'_, H>, &ColumnDef<TData>, &TData) -> AnyElement + 'static",
+                "FCell: FnMut(&mut ElementContext<'_>, usize, usize) -> AnyElement",
+                "cell_at: impl Fn(&mut ElementContext<'_>, &ColumnDef<TData>, &TData) -> AnyElement + 'static",
             ][..],
         ),
         (
             "ui_builder_ext/menus.rs",
             UI_BUILDER_EXT_MENUS_RS,
-            &["trigger: impl FnOnce(&mut ElementContext<'_, H>) -> AnyElement"][..],
+            &["trigger: impl FnOnce(&mut ElementContext<'_>) -> AnyElement"][..],
         ),
         (
             "ui_builder_ext/overlay_roots.rs",
             UI_BUILDER_EXT_OVERLAY_ROOTS_RS,
             &[
-                "trigger: impl FnOnce(&mut ElementContext<'_, H>) -> AnyElement",
-                "content: impl FnOnce(&mut ElementContext<'_, H>) -> AnyElement",
+                "trigger: impl FnOnce(&mut ElementContext<'_>) -> AnyElement",
+                "content: impl FnOnce(&mut ElementContext<'_>) -> AnyElement",
             ][..],
         ),
     ] {
         for marker in forbidden_markers {
             assert!(
                 !source.contains(marker),
-                "{label} reintroduced `AnyElement`-typed closure inputs instead of `IntoUiElement<H>`"
+                "{label} reintroduced `AnyElement`-typed closure inputs instead of `IntoUiElement`"
             );
         }
     }
@@ -960,7 +960,7 @@ fn overlay_and_single_child_builders_drop_legacy_child_conversion_trait() {
             "{label} reintroduced legacy child conversion vocabulary"
         );
         assert!(
-            source.contains("IntoUiElement<H>"),
+            source.contains("IntoUiElement"),
             "{label} should use the unified component conversion trait"
         );
     }
@@ -973,30 +973,30 @@ fn internal_menu_slot_wrappers_accept_unified_component_conversion_trait() {
             "context_menu.rs",
             CONTEXT_MENU_RS,
             &[
-                "fn menu_icon_slot<H: UiHost, B>(cx: &mut ElementContext<'_, H>, element: B) -> AnyElement where B: IntoUiElement<H>,",
+                "fn menu_icon_slot<B>(cx: &mut ElementContext<'_>, element: B) -> AnyElement where B: IntoUiElement,",
             ][..],
             &[
-                "fn menu_icon_slot<H: UiHost>(cx: &mut ElementContext<'_, H>, element: AnyElement) -> AnyElement",
+                "fn menu_icon_slot<H>(cx: &mut ElementContext<'_>, element: AnyElement) -> AnyElement",
             ][..],
         ),
         (
             "dropdown_menu.rs",
             DROPDOWN_MENU_RS,
             &[
-                "fn menu_icon_slot<H: UiHost, B>(cx: &mut ElementContext<'_, H>, element: B) -> AnyElement where B: IntoUiElement<H>,",
+                "fn menu_icon_slot<B>(cx: &mut ElementContext<'_>, element: B) -> AnyElement where B: IntoUiElement,",
             ][..],
             &[
-                "fn menu_icon_slot<H: UiHost>(cx: &mut ElementContext<'_, H>, element: AnyElement) -> AnyElement",
+                "fn menu_icon_slot<H>(cx: &mut ElementContext<'_>, element: AnyElement) -> AnyElement",
             ][..],
         ),
         (
             "menubar.rs",
             MENUBAR_RS,
             &[
-                "fn menu_icon_slot<H: UiHost, B>(cx: &mut ElementContext<'_, H>, element: B) -> AnyElement where B: IntoUiElement<H>,",
+                "fn menu_icon_slot<B>(cx: &mut ElementContext<'_>, element: B) -> AnyElement where B: IntoUiElement,",
             ][..],
             &[
-                "fn menu_icon_slot<H: UiHost>(cx: &mut ElementContext<'_, H>, element: AnyElement) -> AnyElement",
+                "fn menu_icon_slot<H>(cx: &mut ElementContext<'_>, element: AnyElement) -> AnyElement",
             ][..],
         ),
     ] {
@@ -1005,7 +1005,7 @@ fn internal_menu_slot_wrappers_accept_unified_component_conversion_trait() {
             let marker = normalize_ws(marker);
             assert!(
                 normalized.contains(&marker),
-                "{label} should accept IntoUiElement<H> on internal wrapper inputs"
+                "{label} should accept the canonical IntoUiElement input"
             );
         }
         for marker in forbidden_markers {
@@ -1021,6 +1021,9 @@ fn internal_menu_slot_wrappers_accept_unified_component_conversion_trait() {
 #[test]
 fn public_thin_constructors_or_wrappers_prefer_typed_conversion_outputs_when_no_raw_seam_is_required()
  {
+    let mut missing_required = Vec::new();
+    let mut present_forbidden = Vec::new();
+
     for (label, source, required_markers, forbidden_markers) in [
         (
             "accordion.rs",
@@ -1028,38 +1031,38 @@ fn public_thin_constructors_or_wrappers_prefer_typed_conversion_outputs_when_no_
             &[
                 "pub fn single(model: impl IntoOptionalTextValueModel) -> Self {",
                 "pub fn multiple(model: impl IntoTextVecModel) -> Self {",
-                "pub fn accordion_single<H: UiHost, I>( cx: &mut ElementContext<'_, H>, model: impl IntoOptionalTextValueModel, f: impl FnOnce(&mut ElementContext<'_, H>) -> I, ) -> Accordion where I: IntoIterator<Item = AccordionItem>,",
-                "pub fn accordion_single_uncontrolled<H: UiHost, T: Into<Arc<str>>, I>( cx: &mut ElementContext<'_, H>, default_value: Option<T>, f: impl FnOnce(&mut ElementContext<'_, H>) -> I, ) -> Accordion where I: IntoIterator<Item = AccordionItem>,",
-                "pub fn accordion_multiple<H: UiHost, I>( cx: &mut ElementContext<'_, H>, model: impl IntoTextVecModel, f: impl FnOnce(&mut ElementContext<'_, H>) -> I, ) -> Accordion where I: IntoIterator<Item = AccordionItem>,",
-                "pub fn accordion_multiple_uncontrolled<H: UiHost, V, I>( cx: &mut ElementContext<'_, H>, default_value: V, f: impl FnOnce(&mut ElementContext<'_, H>) -> I, ) -> Accordion where V: IntoIterator, V::Item: Into<Arc<str>>, I: IntoIterator<Item = AccordionItem>,",
+                "pub fn accordion_single<I>( cx: &mut ElementContext<'_>, model: impl IntoOptionalTextValueModel, f: impl FnOnce(&mut ElementContext<'_>) -> I, ) -> Accordion where I: IntoIterator<Item = AccordionItem>,",
+                "pub fn accordion_single_uncontrolled<T: Into<Arc<str>>, I>( cx: &mut ElementContext<'_>, default_value: Option<T>, f: impl FnOnce(&mut ElementContext<'_>) -> I, ) -> Accordion where I: IntoIterator<Item = AccordionItem>,",
+                "pub fn accordion_multiple<I>( cx: &mut ElementContext<'_>, model: impl IntoTextVecModel, f: impl FnOnce(&mut ElementContext<'_>) -> I, ) -> Accordion where I: IntoIterator<Item = AccordionItem>,",
+                "pub fn accordion_multiple_uncontrolled<V, I>( cx: &mut ElementContext<'_>, default_value: V, f: impl FnOnce(&mut ElementContext<'_>) -> I, ) -> Accordion where V: IntoIterator, V::Item: Into<Arc<str>>, I: IntoIterator<Item = AccordionItem>,",
             ][..],
             &[
                 "pub fn single(model: Model<Option<Arc<str>>>) -> Self {",
                 "pub fn multiple(model: Model<Vec<Arc<str>>>) -> Self {",
-                "pub fn accordion_single<H: UiHost, I>( cx: &mut ElementContext<'_, H>, model: Model<Option<Arc<str>>>, f: impl FnOnce(&mut ElementContext<'_, H>) -> I, ) -> AnyElement where I: IntoIterator<Item = AccordionItem>,",
-                "pub fn accordion_single_uncontrolled<H: UiHost, T: Into<Arc<str>>, I>( cx: &mut ElementContext<'_, H>, default_value: Option<T>, f: impl FnOnce(&mut ElementContext<'_, H>) -> I, ) -> AnyElement where I: IntoIterator<Item = AccordionItem>,",
-                "pub fn accordion_multiple<H: UiHost, I>( cx: &mut ElementContext<'_, H>, model: Model<Vec<Arc<str>>>, f: impl FnOnce(&mut ElementContext<'_, H>) -> I, ) -> AnyElement where I: IntoIterator<Item = AccordionItem>,",
-                "pub fn accordion_multiple_uncontrolled<H: UiHost, V, I>( cx: &mut ElementContext<'_, H>, default_value: V, f: impl FnOnce(&mut ElementContext<'_, H>) -> I, ) -> AnyElement where V: IntoIterator, V::Item: Into<Arc<str>>, I: IntoIterator<Item = AccordionItem>,",
+                "pub fn accordion_single<H, I>( cx: &mut ElementContext<'_>, model: Model<Option<Arc<str>>>, f: impl FnOnce(&mut ElementContext<'_>) -> I, ) -> AnyElement where I: IntoIterator<Item = AccordionItem>,",
+                "pub fn accordion_single_uncontrolled<H, T: Into<Arc<str>>, I>( cx: &mut ElementContext<'_>, default_value: Option<T>, f: impl FnOnce(&mut ElementContext<'_>) -> I, ) -> AnyElement where I: IntoIterator<Item = AccordionItem>,",
+                "pub fn accordion_multiple<H, I>( cx: &mut ElementContext<'_>, model: Model<Vec<Arc<str>>>, f: impl FnOnce(&mut ElementContext<'_>) -> I, ) -> AnyElement where I: IntoIterator<Item = AccordionItem>,",
+                "pub fn accordion_multiple_uncontrolled<H, V, I>( cx: &mut ElementContext<'_>, default_value: V, f: impl FnOnce(&mut ElementContext<'_>) -> I, ) -> AnyElement where V: IntoIterator, V::Item: Into<Arc<str>>, I: IntoIterator<Item = AccordionItem>,",
             ][..],
         ),
         (
             "avatar.rs",
             AVATAR_RS,
             &[
-                "pub fn avatar_sized<H: UiHost, I>( cx: &mut ElementContext<'_, H>, size: AvatarSize, f: impl FnOnce(&mut ElementContext<'_, H>) -> I, ) -> Avatar where I: IntoIterator<Item = AnyElement>,",
+                "pub fn avatar_sized<I>( cx: &mut ElementContext<'_>, size: AvatarSize, f: impl FnOnce(&mut ElementContext<'_>) -> I, ) -> Avatar where I: IntoIterator<Item = AnyElement>,",
             ][..],
             &[
-                "pub fn avatar_sized<H: UiHost, I>( cx: &mut ElementContext<'_, H>, size: AvatarSize, f: impl FnOnce(&mut ElementContext<'_, H>) -> I, ) -> AnyElement where I: IntoIterator<Item = AnyElement>,",
+                "pub fn avatar_sized<H, I>( cx: &mut ElementContext<'_>, size: AvatarSize, f: impl FnOnce(&mut ElementContext<'_>) -> I, ) -> AnyElement where I: IntoIterator<Item = AnyElement>,",
             ][..],
         ),
         (
             "badge.rs",
             BADGE_RS,
             &[
-                "pub fn badge<H: UiHost, T>(label: T, variant: BadgeVariant) -> impl IntoUiElement<H> + use<H, T> where T: Into<Arc<str>>,",
+                "pub fn badge<T>( label: T, variant: BadgeVariant ) -> impl IntoUiElement + use<T> where T: Into<Arc<str>>,",
             ][..],
             &[
-                "pub fn badge<H: UiHost>( cx: &mut ElementContext<'_, H>, label: impl Into<Arc<str>>, variant: BadgeVariant, ) -> AnyElement",
+                "pub fn badge<H>( cx: &mut ElementContext<'_>, label: impl Into<Arc<str>>, variant: BadgeVariant, ) -> AnyElement",
             ][..],
         ),
         (
@@ -1069,12 +1072,12 @@ fn public_thin_constructors_or_wrappers_prefer_typed_conversion_outputs_when_no_
                 "pub fn new(model: impl IntoBoolModel) -> Self {",
                 "pub fn new_tristate(model: impl IntoCheckedStateModel) -> Self {",
                 "pub fn new_optional(model: impl IntoOptionalBoolModel) -> Self {",
-                "pub fn checkbox<H: UiHost, M: IntoBoolModel>(model: M) -> impl IntoUiElement<H> + use<H, M>",
-                "pub fn checkbox_opt<H: UiHost, M: IntoOptionalBoolModel>( model: M, ) -> impl IntoUiElement<H> + use<H, M>",
+                "pub fn checkbox<M: IntoBoolModel>( model: M ) -> impl IntoUiElement + use<M>",
+                "pub fn checkbox_opt<M: IntoOptionalBoolModel>( model: M ) -> impl IntoUiElement + use<M>",
             ][..],
             &[
-                "pub fn checkbox<H: UiHost>(cx: &mut ElementContext<'_, H>, model: Model<bool>) -> AnyElement",
-                "pub fn checkbox_opt<H: UiHost>( cx: &mut ElementContext<'_, H>, model: Model<Option<bool>>, ) -> AnyElement",
+                "pub fn checkbox<H>(cx: &mut ElementContext<'_>, model: Model<bool>) -> AnyElement",
+                "pub fn checkbox_opt<H>( cx: &mut ElementContext<'_>, model: Model<Option<bool>>, ) -> AnyElement",
                 "pub fn new(model: Model<bool>) -> Self {",
                 "pub fn new_tristate(model: Model<CheckedState>) -> Self {",
                 "pub fn new_optional(model: Model<Option<bool>>) -> Self {",
@@ -1090,10 +1093,10 @@ fn public_thin_constructors_or_wrappers_prefer_typed_conversion_outputs_when_no_
             "command.rs",
             COMMAND_RS,
             &[
-                "pub fn command<H: UiHost, I, F, T>(f: F) -> impl IntoUiElement<H> + use<H, I, F, T> where F: FnOnce(&mut ElementContext<'_, H>) -> I, I: IntoIterator<Item = T>, T: IntoUiElement<H>,",
+                "pub fn command<I, F, T>(f: F) -> CommandBuild<F> where F: FnOnce(&mut ElementContext<'_>) -> I, I: IntoIterator<Item = T>, T: IntoUiElement,",
             ][..],
             &[
-                "pub fn command<H: UiHost, I, F>(cx: &mut ElementContext<'_, H>, f: F) -> AnyElement where F: FnOnce(&mut ElementContext<'_, H>) -> I, I: IntoIterator<Item = AnyElement>,",
+                "pub fn command<H, I, F>(cx: &mut ElementContext<'_>, f: F) -> AnyElement where F: FnOnce(&mut ElementContext<'_>) -> I, I: IntoIterator<Item = AnyElement>,",
             ][..],
         ),
         (
@@ -1101,12 +1104,12 @@ fn public_thin_constructors_or_wrappers_prefer_typed_conversion_outputs_when_no_
             INPUT_GROUP_RS,
             &[
                 "impl InputGroup { pub fn new(model: impl IntoTextValueModel) -> Self {",
-                "pub fn input_group<H: UiHost>(group: InputGroup) -> impl IntoUiElement<H> + use<H> {",
+                "pub fn input_group(group: InputGroup) -> impl IntoUiElement {",
                 "pub fn toggle_model(mut self, model: impl IntoBoolModel) -> Self {",
             ][..],
             &[
                 "pub fn new(model: Model<String>) -> Self {",
-                "pub fn input_group<H: UiHost>(cx: &mut ElementContext<'_, H>, group: InputGroup) -> AnyElement",
+                "pub fn input_group<H>(cx: &mut ElementContext<'_>, group: InputGroup) -> AnyElement",
                 "pub fn toggle_model(mut self, model: Model<bool>) -> Self {",
             ][..],
         ),
@@ -1115,7 +1118,7 @@ fn public_thin_constructors_or_wrappers_prefer_typed_conversion_outputs_when_no_
             INPUT_RS,
             &["pub fn input(model: impl IntoTextValueModel) -> Input {"][..],
             &[
-                "pub fn input<H: UiHost>( cx: &mut ElementContext<'_, H>, model: impl IntoTextValueModel, a11y_label: Option<Arc<str>>, a11y_role: Option<SemanticsRole>, placeholder: Option<Arc<str>>, active_descendant: Option<NodeId>, expanded: Option<bool>, submit_command: Option<CommandId>, cancel_command: Option<CommandId>, ) -> AnyElement",
+                "pub fn input<H>( cx: &mut ElementContext<'_>, model: impl IntoTextValueModel, a11y_label: Option<Arc<str>>, a11y_role: Option<SemanticsRole>, placeholder: Option<Arc<str>>, active_descendant: Option<NodeId>, expanded: Option<bool>, submit_command: Option<CommandId>, cancel_command: Option<CommandId>, ) -> AnyElement",
             ][..],
         ),
         (
@@ -1123,10 +1126,10 @@ fn public_thin_constructors_or_wrappers_prefer_typed_conversion_outputs_when_no_
             INPUT_OTP_RS,
             &[
                 "impl InputOtp { pub fn new(model: impl IntoTextValueModel) -> Self {",
-                "pub fn input_otp<H: UiHost>(otp: InputOtp) -> impl IntoUiElement<H> + use<H> {",
+                "pub fn input_otp(otp: InputOtp) -> impl IntoUiElement {",
             ][..],
             &[
-                "pub fn input_otp<H: UiHost>(cx: &mut ElementContext<'_, H>, otp: InputOtp) -> AnyElement",
+                "pub fn input_otp<H>(cx: &mut ElementContext<'_>, otp: InputOtp) -> AnyElement",
                 "pub fn new(model: Model<String>) -> Self {",
             ][..],
         ),
@@ -1134,12 +1137,12 @@ fn public_thin_constructors_or_wrappers_prefer_typed_conversion_outputs_when_no_
             "item.rs",
             ITEM_RS,
             &[
-                "pub fn item_sized<H: UiHost, I>( cx: &mut ElementContext<'_, H>, size: ItemSize, f: impl FnOnce(&mut ElementContext<'_, H>) -> I, ) -> Item where I: IntoIterator<Item = AnyElement>,",
-                "pub fn item_group<H: UiHost>( cx: &mut ElementContext<'_, H>, f: impl FnOnce(&mut ElementContext<'_, H>) -> Vec<AnyElement>, ) -> ItemGroup",
+                "pub fn item_sized<I>( cx: &mut ElementContext<'_>, size: ItemSize, f: impl FnOnce(&mut ElementContext<'_>) -> I, ) -> Item where I: IntoIterator<Item = AnyElement>,",
+                "pub fn item_group( cx: &mut ElementContext<'_>, f: impl FnOnce(&mut ElementContext<'_>) -> Vec<AnyElement>, ) -> ItemGroup",
             ][..],
             &[
-                "pub fn item_sized<H: UiHost, I>( cx: &mut ElementContext<'_, H>, size: ItemSize, f: impl FnOnce(&mut ElementContext<'_, H>) -> I, ) -> AnyElement where I: IntoIterator<Item = AnyElement>,",
-                "pub fn item_group<H: UiHost>( cx: &mut ElementContext<'_, H>, f: impl FnOnce(&mut ElementContext<'_, H>) -> Vec<AnyElement>, ) -> AnyElement",
+                "pub fn item_sized<H, I>( cx: &mut ElementContext<'_>, size: ItemSize, f: impl FnOnce(&mut ElementContext<'_>) -> I, ) -> AnyElement where I: IntoIterator<Item = AnyElement>,",
+                "pub fn item_group<H>( cx: &mut ElementContext<'_>, f: impl FnOnce(&mut ElementContext<'_>) -> Vec<AnyElement>, ) -> AnyElement",
             ][..],
         ),
         (
@@ -1191,15 +1194,15 @@ fn public_thin_constructors_or_wrappers_prefer_typed_conversion_outputs_when_no_
             "navigation_menu.rs",
             NAVIGATION_MENU_RS,
             &[
-                "pub fn navigation_menu<H: UiHost, I>( cx: &mut ElementContext<'_, H>, model: impl IntoOptionalTextValueModel, f: impl FnOnce(&mut ElementContext<'_, H>) -> I, ) -> NavigationMenu where I: IntoIterator<Item = NavigationMenuItem>,",
-                "pub fn navigation_menu_uncontrolled<H: UiHost, T: Into<Arc<str>>, I>( cx: &mut ElementContext<'_, H>, default_value: Option<T>, f: impl FnOnce(&mut ElementContext<'_, H>) -> I, ) -> NavigationMenu where I: IntoIterator<Item = NavigationMenuItem>,",
+                "pub fn navigation_menu<I>( cx: &mut ElementContext<'_>, model: impl IntoOptionalTextValueModel, f: impl FnOnce(&mut ElementContext<'_>) -> I, ) -> NavigationMenu where I: IntoIterator<Item = NavigationMenuItem>,",
+                "pub fn navigation_menu_uncontrolled<T: Into<Arc<str>>, I>( cx: &mut ElementContext<'_>, default_value: Option<T>, f: impl FnOnce(&mut ElementContext<'_>) -> I, ) -> NavigationMenu where I: IntoIterator<Item = NavigationMenuItem>,",
                 "pub fn new(model: impl IntoOptionalTextValueModel) -> Self {",
                 "pub fn new( model: impl IntoOptionalTextValueModel, children: impl IntoIterator<Item = AnyElement>, ) -> Self {",
                 "pub fn child(model: impl IntoOptionalTextValueModel, child: AnyElement) -> Self {",
             ][..],
             &[
-                "pub fn navigation_menu<H: UiHost, I>( cx: &mut ElementContext<'_, H>, model: Model<Option<Arc<str>>>, f: impl FnOnce(&mut ElementContext<'_, H>) -> I, ) -> AnyElement where I: IntoIterator<Item = NavigationMenuItem>,",
-                "pub fn navigation_menu_uncontrolled<H: UiHost, T: Into<Arc<str>>, I>( cx: &mut ElementContext<'_, H>, default_value: Option<T>, f: impl FnOnce(&mut ElementContext<'_, H>) -> I, ) -> AnyElement where I: IntoIterator<Item = NavigationMenuItem>,",
+                "pub fn navigation_menu<H, I>( cx: &mut ElementContext<'_>, model: Model<Option<Arc<str>>>, f: impl FnOnce(&mut ElementContext<'_>) -> I, ) -> AnyElement where I: IntoIterator<Item = NavigationMenuItem>,",
+                "pub fn navigation_menu_uncontrolled<H, T: Into<Arc<str>>, I>( cx: &mut ElementContext<'_>, default_value: Option<T>, f: impl FnOnce(&mut ElementContext<'_>) -> I, ) -> AnyElement where I: IntoIterator<Item = NavigationMenuItem>,",
                 "pub fn new(model: Model<Option<Arc<str>>>) -> Self {",
                 "pub fn child(model: Model<Option<Arc<str>>>, child: AnyElement) -> Self {",
             ][..],
@@ -1226,7 +1229,7 @@ fn public_thin_constructors_or_wrappers_prefer_typed_conversion_outputs_when_no_
                 "pub fn native_select( model: impl IntoOptionalTextValueModel, open: impl IntoBoolModel, ) -> NativeSelect {",
             ][..],
             &[
-                "pub fn native_select<H: UiHost>( cx: &mut ElementContext<'_, H>, model: Model<Option<Arc<str>>>, open: Model<bool>, placeholder: Arc<str>, options: &[NativeSelectOption], optgroups: &[NativeSelectOptGroup], control_id: Option<ControlId>, test_id_prefix: Option<Arc<str>>, trigger_test_id: Option<Arc<str>>, a11y_label: Option<Arc<str>>, aria_invalid: bool, disabled: bool, size: NativeSelectSize, chrome: ChromeRefinement, layout: LayoutRefinement, ) -> AnyElement",
+                "pub fn native_select<H>( cx: &mut ElementContext<'_>, model: Model<Option<Arc<str>>>, open: Model<bool>, placeholder: Arc<str>, options: &[NativeSelectOption], optgroups: &[NativeSelectOptGroup], control_id: Option<ControlId>, test_id_prefix: Option<Arc<str>>, trigger_test_id: Option<Arc<str>>, a11y_label: Option<Arc<str>>, aria_invalid: bool, disabled: bool, size: NativeSelectSize, chrome: ChromeRefinement, layout: LayoutRefinement, ) -> AnyElement",
             ][..],
         ),
         (
@@ -1316,11 +1319,9 @@ fn public_thin_constructors_or_wrappers_prefer_typed_conversion_outputs_when_no_
         (
             "kbd.rs",
             KBD_RS,
+            &["pub fn kbd<T>(text: T) -> impl IntoUiElement + use<T> where T: Into<Arc<str>>,"][..],
             &[
-                "pub fn kbd<H: UiHost, T>(text: T) -> impl IntoUiElement<H> + use<H, T> where T: Into<Arc<str>>,",
-            ][..],
-            &[
-                "pub fn kbd<H: UiHost>(cx: &mut ElementContext<'_, H>, text: impl Into<Arc<str>>) -> AnyElement",
+                "pub fn kbd<H>(cx: &mut ElementContext<'_>, text: impl Into<Arc<str>>) -> AnyElement",
             ][..],
         ),
         (
@@ -1332,10 +1333,10 @@ fn public_thin_constructors_or_wrappers_prefer_typed_conversion_outputs_when_no_
                 "pub fn from_optional_value(value: Option<f32>) -> Self {",
                 "pub fn new_opt(model: impl IntoOptionalFloatValueModel) -> Self {",
                 "pub fn new_values_first(model: impl IntoFloatVecModel) -> Self {",
-                "pub fn progress<H: UiHost, M: IntoFloatValueModel>(model: M) -> impl IntoUiElement<H> + use<H, M>",
+                "pub fn progress<M: IntoFloatValueModel>( model: M ) -> impl IntoUiElement + use<M>",
             ][..],
             &[
-                "pub fn progress<H: UiHost>(cx: &mut ElementContext<'_, H>, model: Model<f32>) -> AnyElement",
+                "pub fn progress<H>(cx: &mut ElementContext<'_>, model: Model<f32>) -> AnyElement",
                 "pub fn new(model: Model<f32>) -> Self {",
                 "pub fn from_value(value: Model<f32>) -> Self {",
                 "pub fn new_opt(model: Model<Option<f32>>) -> Self {",
@@ -1352,8 +1353,8 @@ fn public_thin_constructors_or_wrappers_prefer_typed_conversion_outputs_when_no_
                 "pub fn radio_group_uncontrolled<T: Into<Arc<str>>>( default_value: Option<T>, items: Vec<RadioGroupItem>, ) -> RadioGroup {",
             ][..],
             &[
-                "pub fn radio_group<H: UiHost>( cx: &mut ElementContext<'_, H>, model: Model<Option<Arc<str>>>, items: Vec<RadioGroupItem>, ) -> AnyElement",
-                "pub fn radio_group_uncontrolled<H: UiHost, T: Into<Arc<str>>>( cx: &mut ElementContext<'_, H>, default_value: Option<T>, items: Vec<RadioGroupItem>, ) -> AnyElement",
+                "pub fn radio_group<H>( cx: &mut ElementContext<'_>, model: Model<Option<Arc<str>>>, items: Vec<RadioGroupItem>, ) -> AnyElement",
+                "pub fn radio_group_uncontrolled<H, T: Into<Arc<str>>>( cx: &mut ElementContext<'_>, default_value: Option<T>, items: Vec<RadioGroupItem>, ) -> AnyElement",
                 "pub fn new(model: Model<Option<Arc<str>>>) -> Self {",
             ][..],
         ),
@@ -1362,10 +1363,10 @@ fn public_thin_constructors_or_wrappers_prefer_typed_conversion_outputs_when_no_
             RESIZABLE_RS,
             &[
                 "pub fn new(model: impl IntoFloatVecModel) -> Self {",
-                "pub fn resizable_panel_group<H: UiHost, I>( cx: &mut ElementContext<'_, H>, model: impl IntoFloatVecModel, f: impl FnOnce(&mut ElementContext<'_, H>) -> I, ) -> ResizablePanelGroup where I: IntoIterator<Item = ResizableEntry>,",
+                "pub fn resizable_panel_group<I>( cx: &mut ElementContext<'_>, model: impl IntoFloatVecModel, f: impl FnOnce(&mut ElementContext<'_>) -> I, ) -> ResizablePanelGroup where I: IntoIterator<Item = ResizableEntry>,",
             ][..],
             &[
-                "pub fn resizable_panel_group<H: UiHost, I>( cx: &mut ElementContext<'_, H>, model: Model<Vec<f32>>, f: impl FnOnce(&mut ElementContext<'_, H>) -> I, ) -> AnyElement where I: IntoIterator<Item = ResizableEntry>,",
+                "pub fn resizable_panel_group<H, I>( cx: &mut ElementContext<'_>, model: Model<Vec<f32>>, f: impl FnOnce(&mut ElementContext<'_>) -> I, ) -> AnyElement where I: IntoIterator<Item = ResizableEntry>,",
                 "pub fn new(model: Model<Vec<f32>>) -> Self {",
             ][..],
         ),
@@ -1373,17 +1374,17 @@ fn public_thin_constructors_or_wrappers_prefer_typed_conversion_outputs_when_no_
             "scroll_area.rs",
             SCROLL_AREA_RS,
             &[
-                "pub fn scroll_area<H: UiHost, I>( cx: &mut ElementContext<'_, H>, f: impl FnOnce(&mut ElementContext<'_, H>) -> I, ) -> ScrollArea where I: IntoIterator<Item = AnyElement>,",
+                "pub fn scroll_area<I>( cx: &mut ElementContext<'_>, f: impl FnOnce(&mut ElementContext<'_>) -> I, ) -> ScrollArea where I: IntoIterator<Item = AnyElement>,",
             ][..],
             &[
-                "pub fn scroll_area<H: UiHost, I>( cx: &mut ElementContext<'_, H>, f: impl FnOnce(&mut ElementContext<'_, H>) -> I, ) -> AnyElement where I: IntoIterator<Item = AnyElement>,",
+                "pub fn scroll_area<H, I>( cx: &mut ElementContext<'_>, f: impl FnOnce(&mut ElementContext<'_>) -> I, ) -> AnyElement where I: IntoIterator<Item = AnyElement>,",
             ][..],
         ),
         (
             "separator.rs",
             SEPARATOR_RS,
-            &["pub fn separator<H: UiHost>() -> impl IntoUiElement<H> + use<H> {"][..],
-            &["pub fn separator<H: UiHost>(cx: &mut ElementContext<'_, H>) -> AnyElement"][..],
+            &["pub fn separator() -> impl IntoUiElement {"][..],
+            &["pub fn separator<H>(cx: &mut ElementContext<'_>) -> AnyElement"][..],
         ),
         (
             "slider.rs",
@@ -1393,7 +1394,7 @@ fn public_thin_constructors_or_wrappers_prefer_typed_conversion_outputs_when_no_
                 "pub fn slider(model: impl IntoFloatVecModel) -> Slider {",
             ][..],
             &[
-                "pub fn slider<H: UiHost>( cx: &mut ElementContext<'_, H>, model: Model<Vec<f32>>, orientation: radix_slider::SliderOrientation, dir: Option<radix_direction::LayoutDirection>, inverted: bool, min: f32, max: f32, step: f32, min_steps_between_thumbs: u32, disabled: bool, control_id: Option<ControlId>, a11y_label: Option<Arc<str>>, test_id: Option<Arc<str>>, on_value_commit: Option<OnValueCommit>, chrome: ChromeRefinement, layout: LayoutRefinement, style: SliderStyle, ) -> AnyElement",
+                "pub fn slider<H>( cx: &mut ElementContext<'_>, model: Model<Vec<f32>>, orientation: radix_slider::SliderOrientation, dir: Option<radix_direction::LayoutDirection>, inverted: bool, min: f32, max: f32, step: f32, min_steps_between_thumbs: u32, disabled: bool, control_id: Option<ControlId>, a11y_label: Option<Arc<str>>, test_id: Option<Arc<str>>, on_value_commit: Option<OnValueCommit>, chrome: ChromeRefinement, layout: LayoutRefinement, style: SliderStyle, ) -> AnyElement",
                 "pub fn new(model: Model<Vec<f32>>) -> Self {",
             ][..],
         ),
@@ -1402,13 +1403,13 @@ fn public_thin_constructors_or_wrappers_prefer_typed_conversion_outputs_when_no_
             SWITCH_RS,
             &[
                 "pub fn new(model: impl IntoBoolModel) -> Self {",
-                "pub fn switch<H: UiHost, M: IntoBoolModel>(model: M) -> impl IntoUiElement<H> + use<H, M>",
+                "pub fn switch<M: IntoBoolModel>( model: M ) -> impl IntoUiElement + use<M>",
                 "pub fn new_opt(model: impl IntoOptionalBoolModel) -> Self {",
-                "pub fn switch_opt<H: UiHost, M: IntoOptionalBoolModel>( model: M, ) -> impl IntoUiElement<H> + use<H, M>",
+                "pub fn switch_opt<M: IntoOptionalBoolModel>( model: M ) -> impl IntoUiElement + use<M>",
             ][..],
             &[
-                "pub fn switch<H: UiHost>(cx: &mut ElementContext<'_, H>, model: Model<bool>) -> AnyElement",
-                "pub fn switch_opt<H: UiHost>( cx: &mut ElementContext<'_, H>, model: Model<Option<bool>>, ) -> AnyElement",
+                "pub fn switch<H>(cx: &mut ElementContext<'_>, model: Model<bool>) -> AnyElement",
+                "pub fn switch_opt<H>( cx: &mut ElementContext<'_>, model: Model<Option<bool>>, ) -> AnyElement",
                 "pub fn new_opt(model: Model<Option<bool>>) -> Self {",
             ][..],
         ),
@@ -1417,12 +1418,12 @@ fn public_thin_constructors_or_wrappers_prefer_typed_conversion_outputs_when_no_
             TOGGLE_RS,
             &[
                 "pub fn new(model: impl IntoBoolModel) -> Self {",
-                "pub fn toggle<H: UiHost, I, T>( cx: &mut ElementContext<'_, H>, model: impl IntoBoolModel, f: impl FnOnce(&mut ElementContext<'_, H>) -> I, ) -> Toggle where I: IntoIterator<Item = T>, T: IntoUiElement<H>,",
-                "pub fn toggle_uncontrolled<H: UiHost, I, T>( cx: &mut ElementContext<'_, H>, default_pressed: bool, f: impl FnOnce(&mut ElementContext<'_, H>) -> I, ) -> Toggle where I: IntoIterator<Item = T>, T: IntoUiElement<H>,",
+                "pub fn toggle<I, T>( cx: &mut ElementContext<'_>, model: impl IntoBoolModel, f: impl FnOnce(&mut ElementContext<'_>) -> I, ) -> Toggle where I: IntoIterator<Item = T>, T: IntoUiElement,",
+                "pub fn toggle_uncontrolled<I, T>( cx: &mut ElementContext<'_>, default_pressed: bool, f: impl FnOnce(&mut ElementContext<'_>) -> I, ) -> Toggle where I: IntoIterator<Item = T>, T: IntoUiElement,",
             ][..],
             &[
-                "pub fn toggle<H: UiHost, I>( cx: &mut ElementContext<'_, H>, model: Model<bool>, f: impl FnOnce(&mut ElementContext<'_, H>) -> I, ) -> AnyElement where I: IntoIterator<Item = AnyElement>,",
-                "pub fn toggle_uncontrolled<H: UiHost, I>( cx: &mut ElementContext<'_, H>, default_pressed: bool, f: impl FnOnce(&mut ElementContext<'_, H>) -> I, ) -> AnyElement where I: IntoIterator<Item = AnyElement>,",
+                "pub fn toggle<H, I>( cx: &mut ElementContext<'_>, model: Model<bool>, f: impl FnOnce(&mut ElementContext<'_>) -> I, ) -> AnyElement where I: IntoIterator<Item = AnyElement>,",
+                "pub fn toggle_uncontrolled<H, I>( cx: &mut ElementContext<'_>, default_pressed: bool, f: impl FnOnce(&mut ElementContext<'_>) -> I, ) -> AnyElement where I: IntoIterator<Item = AnyElement>,",
                 "pub fn new(model: Model<bool>) -> Self {",
             ][..],
         ),
@@ -1432,16 +1433,16 @@ fn public_thin_constructors_or_wrappers_prefer_typed_conversion_outputs_when_no_
             &[
                 "pub fn single(model: impl IntoOptionalTextValueModel) -> Self {",
                 "pub fn multiple(model: impl IntoTextVecModel) -> Self {",
-                "pub fn toggle_group_single<H: UiHost, I>( cx: &mut ElementContext<'_, H>, model: impl IntoOptionalTextValueModel, f: impl FnOnce(&mut ElementContext<'_, H>) -> I, ) -> ToggleGroup where I: IntoIterator<Item = ToggleGroupItem>,",
-                "pub fn toggle_group_single_uncontrolled<H: UiHost, T: Into<Arc<str>>, I>( cx: &mut ElementContext<'_, H>, default_value: Option<T>, f: impl FnOnce(&mut ElementContext<'_, H>) -> I, ) -> ToggleGroup where I: IntoIterator<Item = ToggleGroupItem>,",
-                "pub fn toggle_group_multiple<H: UiHost, I>( cx: &mut ElementContext<'_, H>, model: impl IntoTextVecModel, f: impl FnOnce(&mut ElementContext<'_, H>) -> I, ) -> ToggleGroup where I: IntoIterator<Item = ToggleGroupItem>,",
-                "pub fn toggle_group_multiple_uncontrolled<H: UiHost, V, I>( cx: &mut ElementContext<'_, H>, default_value: V, f: impl FnOnce(&mut ElementContext<'_, H>) -> I, ) -> ToggleGroup where V: IntoIterator, V::Item: Into<Arc<str>>, I: IntoIterator<Item = ToggleGroupItem>,",
+                "pub fn toggle_group_single<I>( cx: &mut ElementContext<'_>, model: impl IntoOptionalTextValueModel, f: impl FnOnce(&mut ElementContext<'_>) -> I, ) -> ToggleGroup where I: IntoIterator<Item = ToggleGroupItem>,",
+                "pub fn toggle_group_single_uncontrolled<T: Into<Arc<str>>, I>( cx: &mut ElementContext<'_>, default_value: Option<T>, f: impl FnOnce(&mut ElementContext<'_>) -> I, ) -> ToggleGroup where I: IntoIterator<Item = ToggleGroupItem>,",
+                "pub fn toggle_group_multiple<I>( cx: &mut ElementContext<'_>, model: impl IntoTextVecModel, f: impl FnOnce(&mut ElementContext<'_>) -> I, ) -> ToggleGroup where I: IntoIterator<Item = ToggleGroupItem>,",
+                "pub fn toggle_group_multiple_uncontrolled<V, I>( cx: &mut ElementContext<'_>, default_value: V, f: impl FnOnce(&mut ElementContext<'_>) -> I, ) -> ToggleGroup where V: IntoIterator, V::Item: Into<Arc<str>>, I: IntoIterator<Item = ToggleGroupItem>,",
             ][..],
             &[
-                "pub fn toggle_group_single<H: UiHost, I>( cx: &mut ElementContext<'_, H>, model: Model<Option<Arc<str>>>, f: impl FnOnce(&mut ElementContext<'_, H>) -> I, ) -> AnyElement where I: IntoIterator<Item = ToggleGroupItem>,",
-                "pub fn toggle_group_single_uncontrolled<H: UiHost, T: Into<Arc<str>>, I>( cx: &mut ElementContext<'_, H>, default_value: Option<T>, f: impl FnOnce(&mut ElementContext<'_, H>) -> I, ) -> AnyElement where I: IntoIterator<Item = ToggleGroupItem>,",
-                "pub fn toggle_group_multiple<H: UiHost, I>( cx: &mut ElementContext<'_, H>, model: Model<Vec<Arc<str>>>, f: impl FnOnce(&mut ElementContext<'_, H>) -> I, ) -> AnyElement where I: IntoIterator<Item = ToggleGroupItem>,",
-                "pub fn toggle_group_multiple_uncontrolled<H: UiHost, V, I>( cx: &mut ElementContext<'_, H>, default_value: V, f: impl FnOnce(&mut ElementContext<'_, H>) -> I, ) -> AnyElement where V: IntoIterator, V::Item: Into<Arc<str>>, I: IntoIterator<Item = ToggleGroupItem>,",
+                "pub fn toggle_group_single<H, I>( cx: &mut ElementContext<'_>, model: Model<Option<Arc<str>>>, f: impl FnOnce(&mut ElementContext<'_>) -> I, ) -> AnyElement where I: IntoIterator<Item = ToggleGroupItem>,",
+                "pub fn toggle_group_single_uncontrolled<H, T: Into<Arc<str>>, I>( cx: &mut ElementContext<'_>, default_value: Option<T>, f: impl FnOnce(&mut ElementContext<'_>) -> I, ) -> AnyElement where I: IntoIterator<Item = ToggleGroupItem>,",
+                "pub fn toggle_group_multiple<H, I>( cx: &mut ElementContext<'_>, model: Model<Vec<Arc<str>>>, f: impl FnOnce(&mut ElementContext<'_>) -> I, ) -> AnyElement where I: IntoIterator<Item = ToggleGroupItem>,",
+                "pub fn toggle_group_multiple_uncontrolled<H, V, I>( cx: &mut ElementContext<'_>, default_value: V, f: impl FnOnce(&mut ElementContext<'_>) -> I, ) -> AnyElement where V: IntoIterator, V::Item: Into<Arc<str>>, I: IntoIterator<Item = ToggleGroupItem>,",
                 "pub fn multiple(model: Model<Vec<Arc<str>>>) -> Self {",
             ][..],
         ),
@@ -1450,7 +1451,7 @@ fn public_thin_constructors_or_wrappers_prefer_typed_conversion_outputs_when_no_
             TEXTAREA_RS,
             &["pub fn textarea(model: impl IntoTextValueModel) -> Textarea {"][..],
             &[
-                "pub fn textarea<H: UiHost>( cx: &mut ElementContext<'_, H>, model: impl IntoTextValueModel, a11y_label: Option<Arc<str>>, labelled_by_element: Option<GlobalElementId>, control_id: Option<ControlId>, test_id: Option<Arc<str>>, placeholder: Option<Arc<str>>, aria_invalid: bool, aria_required: bool, disabled: bool, min_height: Px, resizable: bool, stable_line_boxes: bool, size: ComponentSize, chrome: ChromeRefinement, layout: LayoutRefinement, ) -> AnyElement",
+                "pub fn textarea<H>( cx: &mut ElementContext<'_>, model: impl IntoTextValueModel, a11y_label: Option<Arc<str>>, labelled_by_element: Option<GlobalElementId>, control_id: Option<ControlId>, test_id: Option<Arc<str>>, placeholder: Option<Arc<str>>, aria_invalid: bool, aria_required: bool, disabled: bool, min_height: Px, resizable: bool, stable_line_boxes: bool, size: ComponentSize, chrome: ChromeRefinement, layout: LayoutRefinement, ) -> AnyElement",
             ][..],
         ),
         (
@@ -1458,12 +1459,12 @@ fn public_thin_constructors_or_wrappers_prefer_typed_conversion_outputs_when_no_
             TABS_RS,
             &[
                 "pub fn new(model: impl IntoOptionalTextValueModel) -> Self {",
-                "pub fn tabs<H: UiHost, I>( cx: &mut ElementContext<'_, H>, model: impl IntoOptionalTextValueModel, f: impl FnOnce(&mut ElementContext<'_, H>) -> I, ) -> Tabs where I: IntoIterator<Item = TabsItem>,",
-                "pub fn tabs_uncontrolled<H: UiHost, T: Into<Arc<str>>, I>( cx: &mut ElementContext<'_, H>, default_value: Option<T>, f: impl FnOnce(&mut ElementContext<'_, H>) -> I, ) -> Tabs where I: IntoIterator<Item = TabsItem>,",
+                "pub fn tabs<I>( cx: &mut ElementContext<'_>, model: impl IntoOptionalTextValueModel, f: impl FnOnce(&mut ElementContext<'_>) -> I, ) -> Tabs where I: IntoIterator<Item = TabsItem>,",
+                "pub fn tabs_uncontrolled<T: Into<Arc<str>>, I>( cx: &mut ElementContext<'_>, default_value: Option<T>, f: impl FnOnce(&mut ElementContext<'_>) -> I, ) -> Tabs where I: IntoIterator<Item = TabsItem>,",
             ][..],
             &[
-                "pub fn tabs<H: UiHost, I>( cx: &mut ElementContext<'_, H>, model: Model<Option<Arc<str>>>, f: impl FnOnce(&mut ElementContext<'_, H>) -> I, ) -> AnyElement where I: IntoIterator<Item = TabsItem>,",
-                "pub fn tabs_uncontrolled<H: UiHost, T: Into<Arc<str>>, I>( cx: &mut ElementContext<'_, H>, default_value: Option<T>, f: impl FnOnce(&mut ElementContext<'_, H>) -> I, ) -> AnyElement where I: IntoIterator<Item = TabsItem>,",
+                "pub fn tabs<H, I>( cx: &mut ElementContext<'_>, model: Model<Option<Arc<str>>>, f: impl FnOnce(&mut ElementContext<'_>) -> I, ) -> AnyElement where I: IntoIterator<Item = TabsItem>,",
+                "pub fn tabs_uncontrolled<H, T: Into<Arc<str>>, I>( cx: &mut ElementContext<'_>, default_value: Option<T>, f: impl FnOnce(&mut ElementContext<'_>) -> I, ) -> AnyElement where I: IntoIterator<Item = TabsItem>,",
             ][..],
         ),
         (
@@ -1482,19 +1483,26 @@ fn public_thin_constructors_or_wrappers_prefer_typed_conversion_outputs_when_no_
         let normalized = normalize_ws(source);
         for marker in required_markers {
             let marker = normalize_ws(marker);
-            assert!(
-                normalized.contains(&marker),
-                "{label} should expose a typed constructor or wrapper when no raw seam is conceptually required"
-            );
+            if !normalized.contains(&marker) {
+                missing_required.push(format!("{label}: {marker}"));
+            }
         }
         for marker in forbidden_markers {
             let marker = normalize_ws(marker);
-            assert!(
-                !normalized.contains(&marker),
-                "{label} reintroduced a pre-landed AnyElement constructor or wrapper"
-            );
+            if normalized.contains(&marker) {
+                present_forbidden.push(format!("{label}: {marker}"));
+            }
         }
     }
+
+    assert!(
+        missing_required.is_empty(),
+        "public thin constructors should expose typed outputs; missing markers: {missing_required:#?}"
+    );
+    assert!(
+        present_forbidden.is_empty(),
+        "public thin constructors reintroduced pre-landed AnyElement surfaces: {present_forbidden:#?}"
+    );
 }
 
 #[test]
@@ -1512,12 +1520,12 @@ fn radio_group_orientation_is_available_on_curated_facade() {
 fn collapsible_helpers_prefer_typed_build_outputs_when_no_raw_slot_storage_is_required() {
     let normalized = normalize_ws(COLLAPSIBLE_RS);
     let required_markers = [
-        "pub fn collapsible<H: UiHost, Trigger, Content, TriggerEl, ContentEl>( open: Model<bool>, trigger: Trigger, content: Content, ) -> CollapsibleBuild<H, Trigger, Content>",
-        "pub fn collapsible_uncontrolled<H: UiHost, Trigger, Content, TriggerEl, ContentEl>( default_open: bool, trigger: Trigger, content: Content, ) -> CollapsibleUncontrolledBuild<H, Trigger, Content>",
+        "pub fn collapsible<Trigger, Content, TriggerEl, ContentEl>( open: Model<bool>, trigger: Trigger, content: Content, ) -> CollapsibleBuild<Trigger, Content>",
+        "pub fn collapsible_uncontrolled<Trigger, Content, TriggerEl, ContentEl>( default_open: bool, trigger: Trigger, content: Content, ) -> CollapsibleUncontrolledBuild<Trigger, Content>",
     ];
     let forbidden_markers = [
-        "pub fn collapsible<H: UiHost>( cx: &mut ElementContext<'_, H>, open: Model<bool>, trigger: impl FnOnce(&mut ElementContext<'_, H>, bool) -> AnyElement, content: impl FnOnce(&mut ElementContext<'_, H>) -> AnyElement, ) -> AnyElement",
-        "pub fn collapsible_uncontrolled<H: UiHost>( cx: &mut ElementContext<'_, H>, default_open: bool, trigger: impl FnOnce(&mut ElementContext<'_, H>, Model<bool>, bool) -> AnyElement, content: impl FnOnce(&mut ElementContext<'_, H>) -> AnyElement, ) -> AnyElement",
+        "pub fn collapsible<H>( cx: &mut ElementContext<'_>, open: Model<bool>, trigger: impl FnOnce(&mut ElementContext<'_>, bool) -> AnyElement, content: impl FnOnce(&mut ElementContext<'_>) -> AnyElement, ) -> AnyElement",
+        "pub fn collapsible_uncontrolled<H>( cx: &mut ElementContext<'_>, default_open: bool, trigger: impl FnOnce(&mut ElementContext<'_>, Model<bool>, bool) -> AnyElement, content: impl FnOnce(&mut ElementContext<'_>) -> AnyElement, ) -> AnyElement",
     ];
 
     for marker in required_markers {
@@ -1540,10 +1548,10 @@ fn collapsible_helpers_prefer_typed_build_outputs_when_no_raw_slot_storage_is_re
 fn breadcrumb_primitives_prefer_typed_child_conversion_before_the_landing_seam() {
     let normalized = normalize_ws(BREADCRUMB_RS);
     let required_markers = [
-        "pub fn into_element<H: UiHost, I, TChild>( self, cx: &mut ElementContext<'_, H>, children: impl FnOnce(&mut ElementContext<'_, H>) -> I, ) -> AnyElement where I: IntoIterator<Item = TChild>, TChild: IntoUiElement<H>,",
+        "pub fn into_element<I, TChild>( self, cx: &mut ElementContext<'_>, children: impl FnOnce(&mut ElementContext<'_>) -> I, ) -> AnyElement where I: IntoIterator<Item = TChild>, TChild: IntoUiElement,",
     ];
     let forbidden_markers = [
-        "pub fn into_element<H: UiHost, I>( self, cx: &mut ElementContext<'_, H>, children: impl FnOnce(&mut ElementContext<'_, H>) -> I, ) -> AnyElement where I: IntoIterator<Item = AnyElement>,",
+        "pub fn into_element<H, I>( self, cx: &mut ElementContext<'_>, children: impl FnOnce(&mut ElementContext<'_>) -> I, ) -> AnyElement where I: IntoIterator<Item = AnyElement>,",
     ];
 
     for marker in required_markers {
@@ -1566,11 +1574,11 @@ fn breadcrumb_primitives_prefer_typed_child_conversion_before_the_landing_seam()
 fn breadcrumb_link_and_page_keep_raw_children_as_an_explicit_escape_hatch() {
     let normalized = normalize_ws(BREADCRUMB_RS);
     let required_markers = [
-        "pub struct BreadcrumbLinkBuild<H, Children> {",
-        "pub fn children<H: UiHost, I, TChild, Children>( self, children: Children, ) -> BreadcrumbLinkBuild<H, Children> where Children: FnOnce(&mut ElementContext<'_, H>) -> I, I: IntoIterator<Item = TChild>, TChild: IntoUiElement<H>,",
+        "pub struct BreadcrumbLinkBuild<Children> {",
+        "pub fn children<I, TChild, Children>( self, children: Children, ) -> BreadcrumbLinkBuild<Children> where Children: FnOnce(&mut ElementContext<'_>) -> I, I: IntoIterator<Item = TChild>, TChild: IntoUiElement,",
         "pub fn children_raw(mut self, children: impl IntoIterator<Item = AnyElement>) -> Self {",
-        "pub struct BreadcrumbPageBuild<H, Children> {",
-        "pub fn children<H: UiHost, I, TChild, Children>( self, children: Children, ) -> BreadcrumbPageBuild<H, Children> where Children: FnOnce(&mut ElementContext<'_, H>) -> I, I: IntoIterator<Item = TChild>, TChild: IntoUiElement<H>,",
+        "pub struct BreadcrumbPageBuild<Children> {",
+        "pub fn children<I, TChild, Children>( self, children: Children, ) -> BreadcrumbPageBuild<Children> where Children: FnOnce(&mut ElementContext<'_>) -> I, I: IntoIterator<Item = TChild>, TChild: IntoUiElement,",
     ];
     let forbidden_markers =
         ["pub fn children(mut self, children: impl IntoIterator<Item = AnyElement>) -> Self {"];
@@ -1596,16 +1604,16 @@ fn popover_root_promotes_typed_new_and_keeps_advanced_and_raw_root_seams_explici
     let normalized = normalize_ws(POPOVER_RS);
     let required_markers = [
         "pub fn from_open(open: Model<bool>) -> Self {",
-        "pub fn new<H: UiHost>( cx: &mut ElementContext<'_, H>, trigger: impl IntoUiElement<H>, content: impl IntoUiElement<H>, ) -> Self {",
-        "pub fn new_raw<H: UiHost>( cx: &mut ElementContext<'_, H>, trigger: AnyElement, content: AnyElement, ) -> Self {",
-        "pub fn new_controllable<H: UiHost>( cx: &mut ElementContext<'_, H>, open: Option<Model<bool>>, default_open: bool, trigger: impl IntoUiElement<H>, content: impl IntoUiElement<H>, ) -> Self {",
-        "pub fn from_open_controllable<H: UiHost>( cx: &mut ElementContext<'_, H>, open: Option<Model<bool>>, default_open: bool, ) -> Self {",
-        "pub fn new_controllable_raw<H: UiHost>( cx: &mut ElementContext<'_, H>, open: Option<Model<bool>>, default_open: bool, trigger: AnyElement, content: AnyElement, ) -> Self {",
+        "pub fn new( cx: &mut ElementContext<'_>, trigger: impl IntoUiElement, content: impl IntoUiElement, ) -> Self {",
+        "pub fn new_raw(cx: &mut ElementContext<'_>, trigger: AnyElement, content: AnyElement) -> Self {",
+        "pub fn new_controllable( cx: &mut ElementContext<'_>, open: Option<Model<bool>>, default_open: bool, trigger: impl IntoUiElement, content: impl IntoUiElement, ) -> Self {",
+        "pub fn from_open_controllable( cx: &mut ElementContext<'_>, open: Option<Model<bool>>, default_open: bool, ) -> Self {",
+        "pub fn new_controllable_raw( cx: &mut ElementContext<'_>, open: Option<Model<bool>>, default_open: bool, trigger: AnyElement, content: AnyElement, ) -> Self {",
     ];
     let forbidden_markers = [
-        "pub fn build<H: UiHost>(",
+        "pub fn build<H>(",
         "pub fn new(open: Model<bool>) -> Self {",
-        "pub fn new_controllable<H: UiHost>( cx: &mut ElementContext<'_, H>, open: Option<Model<bool>>, default_open: bool, ) -> Self {",
+        "pub fn new_controllable<H>( cx: &mut ElementContext<'_>, open: Option<Model<bool>>, default_open: bool, ) -> Self {",
     ];
 
     for marker in required_markers {
@@ -1628,15 +1636,12 @@ fn popover_root_promotes_typed_new_and_keeps_advanced_and_raw_root_seams_explici
 fn hover_card_root_promotes_typed_new_and_keeps_raw_root_seams_explicit() {
     let normalized = normalize_ws(HOVER_CARD_RS);
     let required_markers = [
-        "pub fn new<H: UiHost>( cx: &mut ElementContext<'_, H>, trigger: impl IntoUiElement<H>, content: impl Into<HoverCardContentArg>, ) -> Self {",
+        "pub fn new( cx: &mut ElementContext<'_>, trigger: impl IntoUiElement, content: impl Into<HoverCardContentArg>, ) -> Self {",
         "pub fn new_raw(trigger: AnyElement, content: impl Into<HoverCardContentArg>) -> Self {",
-        "pub fn new_controllable<H: UiHost>( cx: &mut ElementContext<'_, H>, open: Option<Model<bool>>, default_open: bool, trigger: impl IntoUiElement<H>, content: impl Into<HoverCardContentArg>, ) -> Self {",
-        "pub fn new_controllable_raw<H: UiHost>( cx: &mut ElementContext<'_, H>, open: Option<Model<bool>>, default_open: bool, trigger: AnyElement, content: impl Into<HoverCardContentArg>, ) -> Self {",
+        "pub fn new_controllable( cx: &mut ElementContext<'_>, open: Option<Model<bool>>, default_open: bool, trigger: impl IntoUiElement, content: impl Into<HoverCardContentArg>, ) -> Self {",
+        "pub fn new_controllable_raw( cx: &mut ElementContext<'_>, open: Option<Model<bool>>, default_open: bool, trigger: AnyElement, content: impl Into<HoverCardContentArg>, ) -> Self {",
     ];
-    let forbidden_markers = [
-        "pub fn build<H: UiHost>(",
-        "pub fn build_controllable<H: UiHost>(",
-    ];
+    let forbidden_markers = ["pub fn build<H>(", "pub fn build_controllable<H>("];
 
     for marker in required_markers {
         let marker = normalize_ws(marker);
@@ -1659,11 +1664,11 @@ fn dropdown_menu_root_promotes_uncontrolled_builder_path_and_keeps_managed_open_
     let normalized = normalize_ws(DROPDOWN_MENU_RS);
     let required_markers = [
         "pub fn from_open(open: impl IntoBoolModel) -> Self {",
-        "pub fn uncontrolled<H: UiHost>(cx: &mut ElementContext<'_, H>) -> Self {",
-        "pub fn new_controllable<H: UiHost>( cx: &mut ElementContext<'_, H>, open: Option<Model<bool>>, default_open: bool, ) -> Self {",
-        "pub fn compose<H: UiHost>(self) -> DropdownMenuComposition<H> {",
-        "pub fn build<H: UiHost, I>(",
-        "pub fn build_parts<H: UiHost, I>(",
+        "pub fn uncontrolled(cx: &mut ElementContext<'_>) -> Self {",
+        "pub fn new_controllable( cx: &mut ElementContext<'_>, open: Option<Model<bool>>, default_open: bool, ) -> Self {",
+        "pub fn compose(self) -> DropdownMenuComposition {",
+        "pub fn build<I>(",
+        "pub fn build_parts<I>(",
     ];
 
     for marker in required_markers {
@@ -1679,13 +1684,13 @@ fn dropdown_menu_root_promotes_uncontrolled_builder_path_and_keeps_managed_open_
 fn context_menu_root_promotes_uncontrolled_builder_path_and_keeps_managed_open_seams_explicit() {
     let normalized = normalize_ws(CONTEXT_MENU_RS);
     let required_markers = [
-        "pub fn build<H: UiHost, T>(child: T) -> ContextMenuTriggerBuild<H, T>",
+        "pub fn build<T>(child: T) -> ContextMenuTriggerBuild<T>",
         "pub fn from_open(open: impl IntoBoolModel) -> Self {",
-        "pub fn uncontrolled<H: UiHost>(cx: &mut ElementContext<'_, H>) -> Self {",
-        "pub fn new_controllable<H: UiHost>( cx: &mut ElementContext<'_, H>, open: Option<Model<bool>>, default_open: bool, ) -> Self {",
-        "pub fn compose<H: UiHost>(self) -> ContextMenuComposition<H> {",
-        "pub fn build<H: UiHost, I>(",
-        "pub fn build_parts<H: UiHost, I>(",
+        "pub fn uncontrolled(cx: &mut ElementContext<'_>) -> Self {",
+        "pub fn new_controllable( cx: &mut ElementContext<'_>, open: Option<Model<bool>>, default_open: bool, ) -> Self {",
+        "pub fn compose(self) -> ContextMenuComposition {",
+        "pub fn build<I>(",
+        "pub fn build_parts<I>(",
     ];
 
     for marker in required_markers {
@@ -1701,10 +1706,15 @@ fn context_menu_root_promotes_uncontrolled_builder_path_and_keeps_managed_open_s
 fn tooltip_root_promotes_typed_new_and_keeps_raw_root_seams_explicit() {
     let normalized = normalize_ws(TOOLTIP_RS);
     let required_markers = [
-        "pub fn new<H: UiHost>( cx: &mut ElementContext<'_, H>, trigger: impl IntoUiElement<H>, content: impl Into<TooltipContentArg>, ) -> Self {",
+        "pub fn new( cx: &mut ElementContext<'_>, trigger: impl IntoUiElement, content: impl Into<TooltipContentArg>, ) -> Self {",
         "pub fn new_raw(trigger: AnyElement, content: impl Into<TooltipContentArg>) -> Self {",
     ];
-    let forbidden_markers = ["pub fn build<H: UiHost>("];
+    let forbidden_markers = [
+        "pub fn build<H>(",
+        "pub struct TooltipTriggerBuild<H,",
+        "pub struct TooltipAnchorBuild<H,",
+        "PhantomData",
+    ];
 
     for marker in required_markers {
         let marker = normalize_ws(marker);
@@ -1726,12 +1736,12 @@ fn tooltip_root_promotes_typed_new_and_keeps_raw_root_seams_explicit() {
 fn tooltip_content_helpers_prefer_typed_build_and_text_outputs_when_slot_scope_is_required() {
     let normalized = normalize_ws(TOOLTIP_RS);
     let required_markers = [
-        "pub fn build<H: UiHost, I, F, T>( cx: &mut ElementContext<'_, H>, f: F ) -> Self where F: FnOnce(&mut ElementContext<'_, H>) -> I, I: IntoIterator<Item = T>, T: IntoUiElement<H>,",
-        "pub fn text<H: UiHost, T>(text: T) -> impl IntoUiElement<H> + use<H, T> where T: Into<Arc<str>>,",
+        "pub fn build<I, F, T>( cx: &mut ElementContext<'_>, f: F ) -> Self where F: FnOnce(&mut ElementContext<'_>) -> I, I: IntoIterator<Item = T>, T: IntoUiElement,",
+        "pub fn text<T>(text: T) -> impl IntoUiElement + use<T> where T: Into<Arc<str>>,",
     ];
     let forbidden_markers = [
-        "pub fn with<H: UiHost>( cx: &mut ElementContext<'_, H>, f: impl FnOnce(&mut ElementContext<'_, H>) -> Vec<AnyElement>, ) -> AnyElement",
-        "pub fn text<H: UiHost>( cx: &mut ElementContext<'_, H>, text: impl Into<Arc<str>>, ) -> AnyElement",
+        "pub fn with<H>( cx: &mut ElementContext<'_>, f: impl FnOnce(&mut ElementContext<'_>) -> Vec<AnyElement>, ) -> AnyElement",
+        "pub fn text<H>( cx: &mut ElementContext<'_>, text: impl Into<Arc<str>>, ) -> AnyElement",
     ];
 
     for marker in required_markers {
@@ -1757,9 +1767,9 @@ fn provider_late_builders_offer_explicit_context_access_overloads() {
     let sidebar = normalize_ws(SIDEBAR_RS);
 
     for marker in [
-        "pub fn into_element_in<'a, H: UiHost + 'a, Cx>( self, cx: &mut Cx, children: impl FnOnce(&mut ElementContext<'_, H>) -> fret_ui::element::AnyElement, ) -> fret_ui::element::AnyElement where Cx: ElementContextAccess<'a, H>,",
-        "pub fn with_in<'a, H: UiHost + 'a, Cx, I>( self, cx: &mut Cx, children: impl FnOnce(&mut ElementContext<'_, H>) -> I, ) -> Vec<AnyElement> where Cx: ElementContextAccess<'a, H>, I: IntoIterator<Item = AnyElement>,",
-        "pub fn with_elements_in<'a, H: UiHost + 'a, Cx, I>( self, cx: &mut Cx, children: impl FnOnce(&mut ElementContext<'_, H>) -> I, ) -> Elements where Cx: ElementContextAccess<'a, H>, I: IntoIterator<Item = AnyElement>,",
+        "pub fn into_element_in<'a, Cx>( self, cx: &mut Cx, children: impl FnOnce(&mut ElementContext<'_>) -> fret_ui::element::AnyElement, ) -> fret_ui::element::AnyElement where Cx: ElementContextAccess<'a>,",
+        "pub fn with_in<'a, Cx, I>( self, cx: &mut Cx, children: impl FnOnce(&mut ElementContext<'_>) -> I, ) -> Vec<AnyElement> where Cx: ElementContextAccess<'a>, I: IntoIterator<Item = AnyElement>,",
+        "pub fn with_elements_in<'a, Cx, I>( self, cx: &mut Cx, children: impl FnOnce(&mut ElementContext<'_>) -> I, ) -> Elements where Cx: ElementContextAccess<'a>, I: IntoIterator<Item = AnyElement>,",
     ] {
         let marker = normalize_ws(marker);
         assert!(
@@ -1769,8 +1779,8 @@ fn provider_late_builders_offer_explicit_context_access_overloads() {
     }
 
     for marker in [
-        "pub fn with_in<'a, H: UiHost + 'a, Cx, I>( self, cx: &mut Cx, f: impl FnOnce(&mut ElementContext<'_, H>) -> I, ) -> Vec<AnyElement> where Cx: ElementContextAccess<'a, H>, I: IntoIterator<Item = AnyElement>,",
-        "pub fn with_elements_in<'a, H: UiHost + 'a, Cx, I>( self, cx: &mut Cx, f: impl FnOnce(&mut ElementContext<'_, H>) -> I, ) -> Elements where Cx: ElementContextAccess<'a, H>, I: IntoIterator<Item = AnyElement>,",
+        "pub fn with_in<'a, Cx, I>( self, cx: &mut Cx, f: impl FnOnce(&mut ElementContext<'_>) -> I, ) -> Vec<AnyElement> where Cx: ElementContextAccess<'a>, I: IntoIterator<Item = AnyElement>,",
+        "pub fn with_elements_in<'a, Cx, I>( self, cx: &mut Cx, f: impl FnOnce(&mut ElementContext<'_>) -> I, ) -> Elements where Cx: ElementContextAccess<'a>, I: IntoIterator<Item = AnyElement>,",
     ] {
         let marker = normalize_ws(marker);
         assert!(
@@ -1793,8 +1803,8 @@ fn overlay_root_late_builders_offer_explicit_context_access_overloads() {
     let overlay_roots = normalize_ws(UI_BUILDER_EXT_OVERLAY_ROOTS_RS);
 
     for marker in [
-        "pub fn build_in<'a, H: UiHost + 'a, Cx>( self, cx: &mut Cx, trigger: impl IntoUiElement<H>, content: impl IntoUiElement<H>, ) -> AnyElement where Cx: ElementContextAccess<'a, H>,",
-        "pub fn into_element_in<'a, H: UiHost + 'a, Cx>( self, cx: &mut Cx, trigger: impl FnOnce(&mut ElementContext<'_, H>) -> AnyElement, content: impl FnOnce(&mut ElementContext<'_, H>) -> AnyElement, ) -> AnyElement where Cx: ElementContextAccess<'a, H>,",
+        "pub fn build_in<'a, Cx>( self, cx: &mut Cx, trigger: impl IntoUiElement, content: impl IntoUiElement, ) -> AnyElement where Cx: ElementContextAccess<'a>,",
+        "pub fn into_element_in<'a, Cx>( self, cx: &mut Cx, trigger: impl FnOnce(&mut ElementContext<'_>) -> AnyElement, content: impl FnOnce(&mut ElementContext<'_>) -> AnyElement, ) -> AnyElement where Cx: ElementContextAccess<'a>,",
     ] {
         let marker = normalize_ws(marker);
         assert!(
@@ -1812,7 +1822,7 @@ fn overlay_root_late_builders_offer_explicit_context_access_overloads() {
     }
 
     let sheet_marker = normalize_ws(
-        "pub fn into_element_in<'a, H: UiHost + 'a, Cx>( self, cx: &mut Cx, trigger: impl FnOnce(&mut ElementContext<'_, H>) -> AnyElement, content: impl FnOnce(&mut ElementContext<'_, H>) -> AnyElement, ) -> AnyElement where Cx: ElementContextAccess<'a, H>,",
+        "pub fn into_element_in<'a, Cx>( self, cx: &mut Cx, trigger: impl FnOnce(&mut ElementContext<'_>) -> AnyElement, content: impl FnOnce(&mut ElementContext<'_>) -> AnyElement, ) -> AnyElement where Cx: ElementContextAccess<'a>,",
     );
     assert!(
         sheet.contains(&sheet_marker),
@@ -1820,8 +1830,8 @@ fn overlay_root_late_builders_offer_explicit_context_access_overloads() {
     );
 
     for marker in [
-        "fn into_element_in<'a, H: UiHost + 'a, Cx, TTrigger, TContent>( self, cx: &mut Cx, trigger: impl FnOnce(&mut ElementContext<'_, H>) -> TTrigger, content: impl FnOnce(&mut ElementContext<'_, H>) -> TContent, ) -> AnyElement where Cx: ElementContextAccess<'a, H>, TTrigger: IntoUiElement<H>, TContent: IntoUiElement<H>;",
-        "fn into_element_in<'a, H: UiHost + 'a, Cx, TTrigger, TContent>( self, cx: &mut Cx, trigger: impl FnOnce(&mut ElementContext<'_, H>) -> TTrigger, content: impl FnOnce(&mut ElementContext<'_, H>) -> TContent, ) -> AnyElement where Cx: ElementContextAccess<'a, H>, TTrigger: IntoUiElement<H>, TContent: IntoUiElement<H>,",
+        "fn into_element_in<'a, Cx, TTrigger, TContent>( self, cx: &mut Cx, trigger: impl FnOnce(&mut ElementContext<'_>) -> TTrigger, content: impl FnOnce(&mut ElementContext<'_>) -> TContent, ) -> AnyElement where Cx: ElementContextAccess<'a>, TTrigger: IntoUiElement, TContent: IntoUiElement;",
+        "fn into_element_in<'a, Cx, TTrigger, TContent>( self, cx: &mut Cx, trigger: impl FnOnce(&mut ElementContext<'_>) -> TTrigger, content: impl FnOnce(&mut ElementContext<'_>) -> TContent, ) -> AnyElement where Cx: ElementContextAccess<'a>, TTrigger: IntoUiElement, TContent: IntoUiElement,",
     ] {
         let marker = normalize_ws(marker);
         assert!(
@@ -1835,26 +1845,26 @@ fn overlay_root_late_builders_offer_explicit_context_access_overloads() {
 fn card_helpers_prefer_typed_wrapper_outputs_when_no_raw_slot_storage_is_required() {
     let normalized = normalize_ws(CARD_RS);
     let required_markers = [
-        "pub fn card<H: UiHost, I, F, T>( f: F, ) -> CardBuild<H, impl FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>)>",
-        "pub fn card_sized<H: UiHost, I, F, T>( size: CardSize, f: F, ) -> CardBuild<H, impl FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>)>",
-        "pub fn card_header<H: UiHost, I, F, T>( f: F, ) -> CardHeaderBuild<H, impl FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>)>",
-        "pub fn card_action<H: UiHost, I, F, T>( f: F, ) -> CardActionBuild<H, impl FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>)>",
+        "pub fn card<I, F, T>(f: F) -> CardBuild<impl FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>)>",
+        "pub fn card_sized<I, F, T>( size: CardSize, f: F, ) -> CardBuild<impl FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>)>",
+        "pub fn card_header<I, F, T>( f: F, ) -> CardHeaderBuild<impl FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>)>",
+        "pub fn card_action<I, F, T>( f: F, ) -> CardActionBuild<impl FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>)>",
         "pub fn card_title<T>(text: T) -> CardTitle where T: Into<Arc<str>>,",
         "pub fn card_description<T>(text: T) -> CardDescription where T: Into<Arc<str>>,",
-        "pub fn card_description_children<H: UiHost, I, F, T>( f: F, ) -> CardDescriptionBuild<H, impl FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>)>",
-        "pub fn card_content<H: UiHost, I, F, T>( f: F, ) -> CardContentBuild<H, impl FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>)>",
-        "pub fn card_footer<H: UiHost, I, F, T>( f: F, ) -> CardFooterBuild<H, impl FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>)>",
+        "pub fn card_description_children<I, F, T>( f: F, ) -> CardDescriptionBuild<impl FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>)>",
+        "pub fn card_content<I, F, T>( f: F, ) -> CardContentBuild<impl FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>)>",
+        "pub fn card_footer<I, F, T>( f: F, ) -> CardFooterBuild<impl FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>)>",
     ];
     let forbidden_markers = [
-        "pub fn card<H: UiHost, I>(cx: &mut ElementContext<'_, H>, f: impl FnOnce(&mut ElementContext<'_, H>) -> I,) -> AnyElement where I: IntoIterator<Item = AnyElement>,",
-        "pub fn card_sized<H: UiHost, I>(cx: &mut ElementContext<'_, H>, size: CardSize, f: impl FnOnce(&mut ElementContext<'_, H>) -> I,) -> AnyElement where I: IntoIterator<Item = AnyElement>,",
-        "pub fn card_header<H: UiHost, I>(cx: &mut ElementContext<'_, H>, f: impl FnOnce(&mut ElementContext<'_, H>) -> I,) -> AnyElement where I: IntoIterator<Item = AnyElement>,",
-        "pub fn card_action<H: UiHost, I>(cx: &mut ElementContext<'_, H>, f: impl FnOnce(&mut ElementContext<'_, H>) -> I,) -> AnyElement where I: IntoIterator<Item = AnyElement>,",
-        "pub fn card_title<H: UiHost>(cx: &mut ElementContext<'_, H>, text: impl Into<Arc<str>>) -> AnyElement",
-        "pub fn card_description<H: UiHost>(cx: &mut ElementContext<'_, H>, text: impl Into<Arc<str>>) -> AnyElement",
-        "pub fn card_description_children<H: UiHost, I>(cx: &mut ElementContext<'_, H>, f: impl FnOnce(&mut ElementContext<'_, H>) -> I,) -> AnyElement where I: IntoIterator<Item = AnyElement>,",
-        "pub fn card_content<H: UiHost, I>(cx: &mut ElementContext<'_, H>, f: impl FnOnce(&mut ElementContext<'_, H>) -> I,) -> AnyElement where I: IntoIterator<Item = AnyElement>,",
-        "pub fn card_footer<H: UiHost, I>(cx: &mut ElementContext<'_, H>, f: impl FnOnce(&mut ElementContext<'_, H>) -> I,) -> AnyElement where I: IntoIterator<Item = AnyElement>,",
+        "pub fn card<H, I>(cx: &mut ElementContext<'_>, f: impl FnOnce(&mut ElementContext<'_>) -> I,) -> AnyElement where I: IntoIterator<Item = AnyElement>,",
+        "pub fn card_sized<H, I>(cx: &mut ElementContext<'_>, size: CardSize, f: impl FnOnce(&mut ElementContext<'_>) -> I,) -> AnyElement where I: IntoIterator<Item = AnyElement>,",
+        "pub fn card_header<H, I>(cx: &mut ElementContext<'_>, f: impl FnOnce(&mut ElementContext<'_>) -> I,) -> AnyElement where I: IntoIterator<Item = AnyElement>,",
+        "pub fn card_action<H, I>(cx: &mut ElementContext<'_>, f: impl FnOnce(&mut ElementContext<'_>) -> I,) -> AnyElement where I: IntoIterator<Item = AnyElement>,",
+        "pub fn card_title<H>(cx: &mut ElementContext<'_>, text: impl Into<Arc<str>>) -> AnyElement",
+        "pub fn card_description<H>(cx: &mut ElementContext<'_>, text: impl Into<Arc<str>>) -> AnyElement",
+        "pub fn card_description_children<H, I>(cx: &mut ElementContext<'_>, f: impl FnOnce(&mut ElementContext<'_>) -> I,) -> AnyElement where I: IntoIterator<Item = AnyElement>,",
+        "pub fn card_content<H, I>(cx: &mut ElementContext<'_>, f: impl FnOnce(&mut ElementContext<'_>) -> I,) -> AnyElement where I: IntoIterator<Item = AnyElement>,",
+        "pub fn card_footer<H, I>(cx: &mut ElementContext<'_>, f: impl FnOnce(&mut ElementContext<'_>) -> I,) -> AnyElement where I: IntoIterator<Item = AnyElement>,",
     ];
 
     for marker in required_markers {
@@ -1877,11 +1887,11 @@ fn card_helpers_prefer_typed_wrapper_outputs_when_no_raw_slot_storage_is_require
 fn alert_helpers_prefer_typed_wrapper_outputs_when_no_raw_slot_storage_is_required() {
     let normalized = normalize_ws(ALERT_RS);
     let required_markers = [
-        "pub fn alert<H: UiHost, I, F, T>( f: F, ) -> AlertBuild<H, impl FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>)>",
+        "pub fn alert<I, F, T>( f: F, ) -> AlertBuild<impl FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>)>",
     ];
     let forbidden_markers = [
-        "pub fn alert<H: UiHost>(cx: &mut ElementContext<'_, H>, variant: AlertVariant, children: impl IntoIterator<Item = AnyElement>) -> AnyElement",
-        "pub fn alert<H: UiHost, I>(cx: &mut ElementContext<'_, H>, f: impl FnOnce(&mut ElementContext<'_, H>) -> I,) -> AnyElement where I: IntoIterator<Item = AnyElement>,",
+        "pub fn alert<H>(cx: &mut ElementContext<'_>, variant: AlertVariant, children: impl IntoIterator<Item = AnyElement>) -> AnyElement",
+        "pub fn alert<H, I>(cx: &mut ElementContext<'_>, f: impl FnOnce(&mut ElementContext<'_>) -> I,) -> AnyElement where I: IntoIterator<Item = AnyElement>,",
     ];
 
     for marker in required_markers {
@@ -1904,28 +1914,37 @@ fn alert_helpers_prefer_typed_wrapper_outputs_when_no_raw_slot_storage_is_requir
 fn table_helpers_prefer_typed_wrapper_outputs_when_no_raw_slot_storage_is_required() {
     let normalized = normalize_ws(TABLE_RS);
     let required_markers = [
-        "pub fn table<H: UiHost, I, F, T>( f: F, ) -> TableBuild<H, impl FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>)>",
-        "pub fn table_header<H: UiHost, I, F, T>( f: F, ) -> TableHeaderBuild<H, impl FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>)>",
-        "pub fn table_body<H: UiHost, I, F, T>( f: F, ) -> TableBodyBuild<H, impl FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>)>",
-        "pub fn table_footer<H: UiHost, I, F, T>( f: F, ) -> TableFooterBuild<H, impl FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>)>",
-        "pub fn table_row<H: UiHost, I, F, T>( cols: u16, f: F, ) -> TableRowBuild<H, impl FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>)>",
+        "pub fn table<I, F, T>( f: F, ) -> TableBuild<impl FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>)>",
+        "pub fn table_header<I, F, T>( f: F, ) -> TableHeaderBuild<impl FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>)>",
+        "pub fn table_body<I, F, T>( f: F, ) -> TableBodyBuild<impl FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>)>",
+        "pub fn table_footer<I, F, T>( f: F, ) -> TableFooterBuild<impl FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>)>",
+        "pub fn table_row<I, F, T>( cols: u16, f: F, ) -> TableRowBuild<impl FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>)>",
         "pub fn table_head<T>(text: T) -> TableHead where T: Into<Arc<str>>,",
-        "pub fn table_head_children<H: UiHost, I, F, T>( f: F, ) -> TableHeadBuild<H, impl FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>)>",
-        "pub fn table_cell<H: UiHost, T>(child: T) -> TableCellBuild<H, T> where T: IntoUiElement<H>,",
+        "pub fn table_head_children<I, F, T>( f: F, ) -> TableHeadBuild<impl FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>)>",
+        "pub fn table_cell<T>(child: T) -> TableCellBuild<T> where T: IntoUiElement,",
         "pub fn table_caption<T>(text: T) -> TableCaption where T: Into<Arc<str>>,",
-        "pub fn table_caption_children<H: UiHost, I, F, T>( f: F, ) -> TableCaptionBuild<H, impl FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>)>",
+        "pub fn table_caption_children<I, F, T>( f: F, ) -> TableCaptionBuild<impl FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>)>",
     ];
     let forbidden_markers = [
-        "pub fn table<H: UiHost, I>(cx: &mut ElementContext<'_, H>, f: impl FnOnce(&mut ElementContext<'_, H>) -> I,) -> AnyElement where I: IntoIterator<Item = AnyElement>,",
-        "pub fn table_header<H: UiHost, I>(cx: &mut ElementContext<'_, H>, f: impl FnOnce(&mut ElementContext<'_, H>) -> I,) -> AnyElement where I: IntoIterator<Item = AnyElement>,",
-        "pub fn table_body<H: UiHost, I>(cx: &mut ElementContext<'_, H>, f: impl FnOnce(&mut ElementContext<'_, H>) -> I,) -> AnyElement where I: IntoIterator<Item = AnyElement>,",
-        "pub fn table_footer<H: UiHost, I>(cx: &mut ElementContext<'_, H>, f: impl FnOnce(&mut ElementContext<'_, H>) -> I,) -> AnyElement where I: IntoIterator<Item = AnyElement>,",
-        "pub fn table_row<H: UiHost, I>(cx: &mut ElementContext<'_, H>, cols: u16, f: impl FnOnce(&mut ElementContext<'_, H>) -> I,) -> AnyElement where I: IntoIterator<Item = AnyElement>,",
-        "pub fn table_head<H: UiHost>(cx: &mut ElementContext<'_, H>, text: impl Into<Arc<str>>) -> AnyElement",
-        "pub fn table_head_children<H: UiHost, I>(cx: &mut ElementContext<'_, H>, f: impl FnOnce(&mut ElementContext<'_, H>) -> I,) -> AnyElement where I: IntoIterator<Item = AnyElement>,",
-        "pub fn table_cell<H: UiHost>(cx: &mut ElementContext<'_, H>, child: impl IntoUiElement<H>) -> AnyElement",
-        "pub fn table_caption<H: UiHost>(cx: &mut ElementContext<'_, H>, text: impl Into<Arc<str>>) -> AnyElement",
-        "pub fn table_caption_children<H: UiHost, I>(cx: &mut ElementContext<'_, H>, f: impl FnOnce(&mut ElementContext<'_, H>) -> I,) -> AnyElement where I: IntoIterator<Item = AnyElement>,",
+        "pub fn table<H, I>(cx: &mut ElementContext<'_>, f: impl FnOnce(&mut ElementContext<'_>) -> I,) -> AnyElement where I: IntoIterator<Item = AnyElement>,",
+        "pub fn table_header<H, I>(cx: &mut ElementContext<'_>, f: impl FnOnce(&mut ElementContext<'_>) -> I,) -> AnyElement where I: IntoIterator<Item = AnyElement>,",
+        "pub fn table_body<H, I>(cx: &mut ElementContext<'_>, f: impl FnOnce(&mut ElementContext<'_>) -> I,) -> AnyElement where I: IntoIterator<Item = AnyElement>,",
+        "pub fn table_footer<H, I>(cx: &mut ElementContext<'_>, f: impl FnOnce(&mut ElementContext<'_>) -> I,) -> AnyElement where I: IntoIterator<Item = AnyElement>,",
+        "pub fn table_row<H, I>(cx: &mut ElementContext<'_>, cols: u16, f: impl FnOnce(&mut ElementContext<'_>) -> I,) -> AnyElement where I: IntoIterator<Item = AnyElement>,",
+        "pub fn table_head<H>(cx: &mut ElementContext<'_>, text: impl Into<Arc<str>>) -> AnyElement",
+        "pub fn table_head_children<H, I>(cx: &mut ElementContext<'_>, f: impl FnOnce(&mut ElementContext<'_>) -> I,) -> AnyElement where I: IntoIterator<Item = AnyElement>,",
+        "pub fn table_cell<H>(cx: &mut ElementContext<'_>, child: impl IntoUiElement) -> AnyElement",
+        "pub fn table_caption<H>(cx: &mut ElementContext<'_>, text: impl Into<Arc<str>>) -> AnyElement",
+        "pub fn table_caption_children<H, I>(cx: &mut ElementContext<'_>, f: impl FnOnce(&mut ElementContext<'_>) -> I,) -> AnyElement where I: IntoIterator<Item = AnyElement>,",
+        "pub struct TableBuild<H,",
+        "pub struct TableHeaderBuild<H,",
+        "pub struct TableBodyBuild<H,",
+        "pub struct TableFooterBuild<H,",
+        "pub struct TableRowBuild<H,",
+        "pub struct TableHeadBuild<H,",
+        "pub struct TableCellBuild<H,",
+        "pub struct TableCaptionBuild<H,",
+        "PhantomData",
     ];
 
     for marker in required_markers {
@@ -1948,12 +1967,12 @@ fn table_helpers_prefer_typed_wrapper_outputs_when_no_raw_slot_storage_is_requir
 fn field_helpers_prefer_typed_wrapper_outputs_when_no_raw_slot_storage_is_required() {
     let normalized = normalize_ws(FIELD_RS);
     let required_markers = [
-        "pub fn field_set<H: UiHost, I, F, T>( f: F, ) -> FieldSetBuild<H, impl FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>)>",
-        "pub fn field_group<H: UiHost, I, F, T>( f: F, ) -> FieldGroupBuild<H, impl FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>)>",
+        "pub fn field_set<I, F, T>( f: F, ) -> FieldSetBuild<impl FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>)>",
+        "pub fn field_group<I, F, T>( f: F, ) -> FieldGroupBuild<impl FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>)>",
     ];
     let forbidden_markers = [
-        "pub fn field_set<H: UiHost, I>( cx: &mut ElementContext<'_, H>, f: impl FnOnce(&mut ElementContext<'_, H>) -> I, ) -> AnyElement where I: IntoIterator<Item = AnyElement>,",
-        "pub fn field_group<H: UiHost, I>( cx: &mut ElementContext<'_, H>, f: impl FnOnce(&mut ElementContext<'_, H>) -> I, ) -> AnyElement where I: IntoIterator<Item = AnyElement>,",
+        "pub fn field_set<H, I>( cx: &mut ElementContext<'_>, f: impl FnOnce(&mut ElementContext<'_>) -> I, ) -> AnyElement where I: IntoIterator<Item = AnyElement>,",
+        "pub fn field_group<H, I>( cx: &mut ElementContext<'_>, f: impl FnOnce(&mut ElementContext<'_>) -> I, ) -> AnyElement where I: IntoIterator<Item = AnyElement>,",
     ];
 
     for marker in required_markers {
@@ -1976,20 +1995,25 @@ fn field_helpers_prefer_typed_wrapper_outputs_when_no_raw_slot_storage_is_requir
 fn empty_helpers_prefer_typed_wrapper_outputs_when_no_raw_slot_storage_is_required() {
     let normalized = normalize_ws(EMPTY_RS);
     let required_markers = [
-        "pub fn empty<H: UiHost, I, F, T>( f: F, ) -> EmptyBuild<H, impl FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>)>",
-        "pub fn empty_header<H: UiHost, I, F, T>( f: F, ) -> EmptyHeaderBuild<H, impl FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>)>",
-        "pub fn empty_media<H: UiHost, I, F, T>( f: F, ) -> EmptyMediaBuild<H, impl FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>)>",
+        "pub fn empty<I, F, T>( f: F, ) -> EmptyBuild<impl FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>)>",
+        "pub fn empty_header<I, F, T>( f: F, ) -> EmptyHeaderBuild<impl FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>)>",
+        "pub fn empty_media<I, F, T>( f: F, ) -> EmptyMediaBuild<impl FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>)>",
         "pub fn empty_title<T>(text: T) -> EmptyTitle where T: Into<Arc<str>>,",
         "pub fn empty_description<T>(text: T) -> EmptyDescription where T: Into<Arc<str>>,",
-        "pub fn empty_content<H: UiHost, I, F, T>( f: F, ) -> EmptyContentBuild<H, impl FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>)>",
+        "pub fn empty_content<I, F, T>( f: F, ) -> EmptyContentBuild<impl FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>)>",
     ];
     let forbidden_markers = [
-        "pub fn empty<H: UiHost, I>(cx: &mut ElementContext<'_, H>, f: impl FnOnce(&mut ElementContext<'_, H>) -> I,) -> AnyElement where I: IntoIterator<Item = AnyElement>,",
-        "pub fn empty_header<H: UiHost, I>(cx: &mut ElementContext<'_, H>, f: impl FnOnce(&mut ElementContext<'_, H>) -> I,) -> AnyElement where I: IntoIterator<Item = AnyElement>,",
-        "pub fn empty_media<H: UiHost, I>(cx: &mut ElementContext<'_, H>, f: impl FnOnce(&mut ElementContext<'_, H>) -> I,) -> AnyElement where I: IntoIterator<Item = AnyElement>,",
-        "pub fn empty_title<H: UiHost>(cx: &mut ElementContext<'_, H>, text: impl Into<Arc<str>>) -> AnyElement",
-        "pub fn empty_description<H: UiHost>(cx: &mut ElementContext<'_, H>, text: impl Into<Arc<str>>) -> AnyElement",
-        "pub fn empty_content<H: UiHost, I>(cx: &mut ElementContext<'_, H>, f: impl FnOnce(&mut ElementContext<'_, H>) -> I,) -> AnyElement where I: IntoIterator<Item = AnyElement>,",
+        "pub fn empty<H, I>(cx: &mut ElementContext<'_>, f: impl FnOnce(&mut ElementContext<'_>) -> I,) -> AnyElement where I: IntoIterator<Item = AnyElement>,",
+        "pub fn empty_header<H, I>(cx: &mut ElementContext<'_>, f: impl FnOnce(&mut ElementContext<'_>) -> I,) -> AnyElement where I: IntoIterator<Item = AnyElement>,",
+        "pub fn empty_media<H, I>(cx: &mut ElementContext<'_>, f: impl FnOnce(&mut ElementContext<'_>) -> I,) -> AnyElement where I: IntoIterator<Item = AnyElement>,",
+        "pub fn empty_title<H>(cx: &mut ElementContext<'_>, text: impl Into<Arc<str>>) -> AnyElement",
+        "pub fn empty_description<H>(cx: &mut ElementContext<'_>, text: impl Into<Arc<str>>) -> AnyElement",
+        "pub fn empty_content<H, I>(cx: &mut ElementContext<'_>, f: impl FnOnce(&mut ElementContext<'_>) -> I,) -> AnyElement where I: IntoIterator<Item = AnyElement>,",
+        "pub struct EmptyBuild<H,",
+        "pub struct EmptyHeaderBuild<H,",
+        "pub struct EmptyMediaBuild<H,",
+        "pub struct EmptyContentBuild<H,",
+        "PhantomData",
     ];
 
     for marker in required_markers {
@@ -2012,16 +2036,21 @@ fn empty_helpers_prefer_typed_wrapper_outputs_when_no_raw_slot_storage_is_requir
 fn pagination_helpers_prefer_typed_wrapper_outputs_when_no_raw_slot_storage_is_required() {
     let normalized = normalize_ws(PAGINATION_RS);
     let required_markers = [
-        "pub fn pagination<H: UiHost, I, F, T>( f: F, ) -> PaginationBuild<H, impl FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>)>",
-        "pub fn pagination_content<H: UiHost, I, F, T>( f: F, ) -> PaginationContentBuild<H, impl FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>)>",
-        "pub fn pagination_item<H: UiHost, T>(child: T) -> PaginationItemBuild<H, T> where T: IntoUiElement<H>,",
-        "pub fn pagination_link<H: UiHost, I, F, T>( f: F, ) -> PaginationLinkBuild<H, impl FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>)>",
+        "pub fn pagination<I, F, T>( f: F, ) -> PaginationBuild<impl FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>)>",
+        "pub fn pagination_content<I, F, T>( f: F, ) -> PaginationContentBuild<impl FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>)>",
+        "pub fn pagination_item<T>(child: T) -> PaginationItemBuild<T> where T: IntoUiElement,",
+        "pub fn pagination_link<I, F, T>( f: F, ) -> PaginationLinkBuild<impl FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>)>",
     ];
     let forbidden_markers = [
-        "pub fn pagination<H: UiHost, I>(cx: &mut ElementContext<'_, H>, f: impl FnOnce(&mut ElementContext<'_, H>) -> I,) -> AnyElement where I: IntoIterator<Item = AnyElement>,",
-        "pub fn pagination_content<H: UiHost, I>(cx: &mut ElementContext<'_, H>, f: impl FnOnce(&mut ElementContext<'_, H>) -> I,) -> AnyElement where I: IntoIterator<Item = AnyElement>,",
-        "pub fn pagination_item<H: UiHost>(cx: &mut ElementContext<'_, H>, child: impl IntoUiElement<H>) -> AnyElement",
-        "pub fn pagination_link<H: UiHost, I>(cx: &mut ElementContext<'_, H>, f: impl FnOnce(&mut ElementContext<'_, H>) -> I,) -> AnyElement where I: IntoIterator<Item = AnyElement>,",
+        "pub fn pagination<H, I>(cx: &mut ElementContext<'_>, f: impl FnOnce(&mut ElementContext<'_>) -> I,) -> AnyElement where I: IntoIterator<Item = AnyElement>,",
+        "pub fn pagination_content<H, I>(cx: &mut ElementContext<'_>, f: impl FnOnce(&mut ElementContext<'_>) -> I,) -> AnyElement where I: IntoIterator<Item = AnyElement>,",
+        "pub fn pagination_item<H>(cx: &mut ElementContext<'_>, child: impl IntoUiElement) -> AnyElement",
+        "pub fn pagination_link<H, I>(cx: &mut ElementContext<'_>, f: impl FnOnce(&mut ElementContext<'_>) -> I,) -> AnyElement where I: IntoIterator<Item = AnyElement>,",
+        "pub struct PaginationBuild<H,",
+        "pub struct PaginationContentBuild<H,",
+        "pub struct PaginationItemBuild<H,",
+        "pub struct PaginationLinkBuild<H,",
+        "PhantomData",
     ];
 
     for marker in required_markers {
@@ -2044,15 +2073,15 @@ fn pagination_helpers_prefer_typed_wrapper_outputs_when_no_raw_slot_storage_is_r
 fn state_helpers_prefer_typed_badge_outputs_when_no_runtime_landing_seam_is_required() {
     let normalized = normalize_ws(STATE_RS);
     let required_markers = [
-        "pub fn use_selector_badge<H, Deps, TValue>( cx: &mut ElementContext<'_, H>, variant: BadgeVariant, deps: impl FnOnce(&mut ElementContext<'_, H>) -> Deps, compute: impl FnOnce(&mut ElementContext<'_, H>) -> TValue, ) -> Badge where H: UiHost, Deps: Any + PartialEq, TValue: Any + Clone + ToString,",
+        "pub fn use_selector_badge<Deps, TValue>( cx: &mut ElementContext<'_>, variant: BadgeVariant, deps: impl FnOnce(&mut ElementContext<'_>) -> Deps, compute: impl FnOnce(&mut ElementContext<'_>) -> TValue, ) -> Badge where Deps: Any + PartialEq, TValue: Any + Clone + ToString,",
         "pub fn query_status_badge_for<T>(state: &QueryState<T>) -> Badge",
-        "pub fn query_status_badge<H: UiHost, T>( _cx: &mut ElementContext<'_, H>, state: &QueryState<T>, ) -> Badge",
-        "pub fn query_error_alert<H: UiHost, T>( cx: &mut ElementContext<'_, H>, state: &QueryState<T>, ) -> Option<Alert>",
+        "pub fn query_status_badge<T>(_cx: &mut ElementContext<'_>, state: &QueryState<T>) -> Badge",
+        "pub fn query_error_alert<T>(cx: &mut ElementContext<'_>, state: &QueryState<T>) -> Option<Alert>",
     ];
     let forbidden_markers = [
-        "pub fn use_selector_badge<H, Deps, TValue>( cx: &mut ElementContext<'_, H>, variant: BadgeVariant, deps: impl FnOnce(&mut ElementContext<'_, H>) -> Deps, compute: impl FnOnce(&mut ElementContext<'_, H>) -> TValue, ) -> AnyElement where H: UiHost, Deps: Any + PartialEq, TValue: Any + Clone + ToString,",
-        "pub fn query_status_badge<H: UiHost, T>( cx: &mut ElementContext<'_, H>, state: &QueryState<T>, ) -> AnyElement",
-        "pub fn query_error_alert<H: UiHost, T>( cx: &mut ElementContext<'_, H>, state: &QueryState<T>, ) -> Option<AnyElement>",
+        "pub fn use_selector_badge<H, Deps, TValue>( cx: &mut ElementContext<'_>, variant: BadgeVariant, deps: impl FnOnce(&mut ElementContext<'_>) -> Deps, compute: impl FnOnce(&mut ElementContext<'_>) -> TValue, ) -> AnyElement where H, Deps: Any + PartialEq, TValue: Any + Clone + ToString,",
+        "pub fn query_status_badge<H, T>( cx: &mut ElementContext<'_>, state: &QueryState<T>, ) -> AnyElement",
+        "pub fn query_error_alert<H, T>( cx: &mut ElementContext<'_>, state: &QueryState<T>, ) -> Option<AnyElement>",
     ];
 
     for marker in required_markers {
@@ -2181,10 +2210,10 @@ fn kbd_icon_stays_an_explicit_raw_helper_for_kbd_child_lists() {
 
     let normalized = normalize_ws(KBD_RS);
     let required_markers =
-        ["pub fn kbd_icon<H: UiHost>(cx: &mut ElementContext<'_, H>, icon: IconId) -> AnyElement"];
+        ["pub fn kbd_icon(cx: &mut ElementContext<'_>, icon: IconId) -> AnyElement"];
     let forbidden_markers = [
-        "pub fn kbd_icon<H: UiHost>(icon: IconId) -> impl IntoUiElement<H>",
-        "pub fn kbd_icon<H: UiHost>(cx: &mut ElementContext<'_, H>, icon: IconId) -> impl IntoUiElement<H>",
+        "pub fn kbd_icon<H>(icon: IconId) -> impl IntoUiElement",
+        "pub fn kbd_icon<H>(cx: &mut ElementContext<'_>, icon: IconId) -> impl IntoUiElement",
     ];
 
     for marker in required_markers {
@@ -2220,8 +2249,8 @@ fn combobox_surface_uses_generic_popover_anchor_builder_not_combobox_specific_ra
     );
 
     let required_markers = [
-        "pub fn build<H: UiHost, T>(child: T) -> PopoverAnchorBuild<H, T> where T: IntoUiElement<H>",
-        "pub fn into_anchor(self, cx: &mut ElementContext<'_, H>) -> PopoverAnchor",
+        "pub fn build<T>(child: T) -> PopoverAnchorBuild<T> where T: IntoUiElement",
+        "pub fn into_anchor(self, cx: &mut ElementContext<'_>) -> PopoverAnchor",
     ];
 
     for marker in required_markers {
@@ -2240,11 +2269,11 @@ fn selected_public_model_backed_seams_stay_on_audited_allowlist() {
             "alert_dialog.rs",
             ALERT_DIALOG_RS,
             &[
-                "pub fn new<H: UiHost>(cx: &mut ElementContext<'_, H>, open: Model<bool>) -> Self",
-                "pub fn new_controllable<H: UiHost>( cx: &mut ElementContext<'_, H>, open: Option<Model<bool>>, default_open: bool, ) -> Self",
+                "pub fn new(cx: &mut ElementContext<'_>, open: Model<bool>) -> Self",
+                "pub fn new_controllable( cx: &mut ElementContext<'_>, open: Option<Model<bool>>, default_open: bool, ) -> Self",
                 "pub fn open_model(&self) -> Model<bool>",
                 "pub fn new(open: Model<bool>) -> Self",
-                "pub fn new_controllable<H: UiHost>( cx: &mut ElementContext<'_, H>, open: Option<Model<bool>>, default_open: bool, ) -> Self",
+                "pub fn new_controllable( cx: &mut ElementContext<'_>, open: Option<Model<bool>>, default_open: bool, ) -> Self",
                 "pub fn new(label: impl Into<Arc<str>>, open: Model<bool>) -> Self",
                 "pub fn new(label: impl Into<Arc<str>>, open: Model<bool>) -> Self",
             ][..],
@@ -2261,7 +2290,7 @@ fn selected_public_model_backed_seams_stay_on_audited_allowlist() {
             "calendar.rs",
             CALENDAR_RS,
             &[
-                "pub fn new_controllable<H: UiHost>( cx: &mut ElementContext<'_, H>, selected: Option<Model<Option<Date>>>, default_selected: Option<Date>, ) -> Self",
+                "pub fn new_controllable( cx: &mut ElementContext<'_>, selected: Option<Model<Option<Date>>>, default_selected: Option<Date>, ) -> Self",
             ][..],
         ),
         (
@@ -2286,10 +2315,10 @@ fn selected_public_model_backed_seams_stay_on_audited_allowlist() {
             "collapsible.rs",
             COLLAPSIBLE_RS,
             &[
-                "pub fn into_element_with_open_model<H: UiHost>( self, cx: &mut ElementContext<'_, H>, trigger: impl FnOnce(&mut ElementContext<'_, H>, Model<bool>, bool) -> AnyElement, content: impl FnOnce(&mut ElementContext<'_, H>) -> AnyElement, ) -> AnyElement",
+                "pub fn into_element_with_open_model( self, cx: &mut ElementContext<'_>, trigger: impl FnOnce(&mut ElementContext<'_>, Model<bool>, bool) -> AnyElement, content: impl FnOnce(&mut ElementContext<'_>) -> AnyElement, ) -> AnyElement",
                 "pub fn new(open: Model<bool>, children: impl IntoIterator<Item = AnyElement>) -> Self",
-                "pub fn collapsible<H: UiHost, Trigger, Content, TriggerEl, ContentEl>( open: Model<bool>, trigger: Trigger, content: Content, ) -> CollapsibleBuild<H, Trigger, Content> where Trigger: FnOnce(&mut ElementContext<'_, H>, bool) -> TriggerEl, Content: FnOnce(&mut ElementContext<'_, H>) -> ContentEl, TriggerEl: IntoUiElement<H>, ContentEl: IntoUiElement<H>,",
-                "pub fn collapsible_uncontrolled<H: UiHost, Trigger, Content, TriggerEl, ContentEl>( default_open: bool, trigger: Trigger, content: Content, ) -> CollapsibleUncontrolledBuild<H, Trigger, Content> where Trigger: FnOnce(&mut ElementContext<'_, H>, Model<bool>, bool) -> TriggerEl, Content: FnOnce(&mut ElementContext<'_, H>) -> ContentEl, TriggerEl: IntoUiElement<H>, ContentEl: IntoUiElement<H>,",
+                "pub fn collapsible<Trigger, Content, TriggerEl, ContentEl>( open: Model<bool>, trigger: Trigger, content: Content, ) -> CollapsibleBuild<Trigger, Content> where Trigger: FnOnce(&mut ElementContext<'_>, bool) -> TriggerEl, Content: FnOnce(&mut ElementContext<'_>) -> ContentEl, TriggerEl: IntoUiElement, ContentEl: IntoUiElement,",
+                "pub fn collapsible_uncontrolled<Trigger, Content, TriggerEl, ContentEl>( default_open: bool, trigger: Trigger, content: Content, ) -> CollapsibleUncontrolledBuild<Trigger, Content> where Trigger: FnOnce(&mut ElementContext<'_>, Model<bool>, bool) -> TriggerEl, Content: FnOnce(&mut ElementContext<'_>) -> ContentEl, TriggerEl: IntoUiElement, ContentEl: IntoUiElement,",
             ][..],
         ),
         (
@@ -2300,11 +2329,11 @@ fn selected_public_model_backed_seams_stay_on_audited_allowlist() {
                 "pub fn query_model(mut self, model: Model<String>) -> Self",
                 "pub fn highlight_query_model(mut self, model: Model<String>) -> Self",
                 "pub fn new(model: Model<String>, items: impl IntoIterator<Item = CommandItem>) -> Self",
-                "pub fn new_controllable<H: UiHost>( cx: &mut ElementContext<'_, H>, query: Option<Model<String>>, default_query: String, items: impl IntoIterator<Item = CommandItem>, ) -> Self",
+                "pub fn new_controllable( cx: &mut ElementContext<'_>, query: Option<Model<String>>, default_query: String, items: impl IntoIterator<Item = CommandItem>, ) -> Self",
                 "pub fn value(mut self, value: Option<Model<Option<Arc<str>>>>) -> Self",
                 "pub fn new( open: Model<bool>, query: Model<String>, items: impl IntoIterator<Item = CommandItem>, ) -> Self",
-                "pub fn new_controllable<H: UiHost>( cx: &mut ElementContext<'_, H>, open: Option<Model<bool>>, default_open: bool, query: Option<Model<String>>, default_query: String, items: impl IntoIterator<Item = CommandItem>, ) -> Self",
-                "pub fn new_with_host_commands<H: UiHost>( cx: &mut ElementContext<'_, H>, open: Model<bool>, query: Model<String>, ) -> Self",
+                "pub fn new_controllable( cx: &mut ElementContext<'_>, open: Option<Model<bool>>, default_open: bool, query: Option<Model<String>>, default_query: String, items: impl IntoIterator<Item = CommandItem>, ) -> Self",
+                "pub fn new_with_host_commands( cx: &mut ElementContext<'_>, open: Model<bool>, query: Model<String>, ) -> Self",
                 "pub fn value(mut self, value: Option<Model<Option<Arc<str>>>>) -> Self",
             ][..],
         ),
@@ -2313,7 +2342,7 @@ fn selected_public_model_backed_seams_stay_on_audited_allowlist() {
             CONTEXT_MENU_RS,
             &[
                 "pub fn new( group_value: Model<Option<Arc<str>>>, value: impl Into<Arc<str>>, label: impl Into<Arc<str>>, ) -> Self",
-                "pub fn new_controllable<H: UiHost>( cx: &mut ElementContext<'_, H>, open: Option<Model<bool>>, default_open: bool, ) -> Self",
+                "pub fn new_controllable( cx: &mut ElementContext<'_>, open: Option<Model<bool>>, default_open: bool, ) -> Self",
             ][..],
         ),
         (
@@ -2334,10 +2363,10 @@ fn selected_public_model_backed_seams_stay_on_audited_allowlist() {
             "dialog.rs",
             DIALOG_RS,
             &[
-                "pub fn new<H: UiHost>(cx: &mut ElementContext<'_, H>, open: Model<bool>) -> Self",
-                "pub fn new_controllable<H: UiHost>( cx: &mut ElementContext<'_, H>, open: Option<Model<bool>>, default_open: bool, ) -> Self",
+                "pub fn new(cx: &mut ElementContext<'_>, open: Model<bool>) -> Self",
+                "pub fn new_controllable( cx: &mut ElementContext<'_>, open: Option<Model<bool>>, default_open: bool, ) -> Self",
                 "pub fn open_model(&self) -> Model<bool>",
-                "pub fn new_controllable<H: UiHost>( cx: &mut ElementContext<'_, H>, open: Option<Model<bool>>, default_open: bool, ) -> Self",
+                "pub fn new_controllable( cx: &mut ElementContext<'_>, open: Option<Model<bool>>, default_open: bool, ) -> Self",
             ][..],
         ),
         (
@@ -2345,14 +2374,14 @@ fn selected_public_model_backed_seams_stay_on_audited_allowlist() {
             DROPDOWN_MENU_RS,
             &[
                 "pub fn new( group_value: Model<Option<Arc<str>>>, value: impl Into<Arc<str>>, label: impl Into<Arc<str>>, ) -> Self",
-                "pub fn new_controllable<H: UiHost>( cx: &mut ElementContext<'_, H>, open: Option<Model<bool>>, default_open: bool, ) -> Self",
+                "pub fn new_controllable( cx: &mut ElementContext<'_>, open: Option<Model<bool>>, default_open: bool, ) -> Self",
             ][..],
         ),
         (
             "drawer.rs",
             DRAWER_RS,
             &[
-                "pub fn new_controllable<H: UiHost>( cx: &mut ElementContext<'_, H>, open: Option<Model<bool>>, default_open: bool, ) -> Self",
+                "pub fn new_controllable( cx: &mut ElementContext<'_>, open: Option<Model<bool>>, default_open: bool, ) -> Self",
                 "pub fn snap_point(mut self, snap_point: Model<Option<usize>>) -> Self",
             ][..],
         ),
@@ -2365,8 +2394,8 @@ fn selected_public_model_backed_seams_stay_on_audited_allowlist() {
             "hover_card.rs",
             HOVER_CARD_RS,
             &[
-                "pub fn new_controllable<H: UiHost>( cx: &mut ElementContext<'_, H>, open: Option<Model<bool>>, default_open: bool, trigger: impl IntoUiElement<H>, content: impl Into<HoverCardContentArg>, ) -> Self",
-                "pub fn new_controllable_raw<H: UiHost>( cx: &mut ElementContext<'_, H>, open: Option<Model<bool>>, default_open: bool, trigger: AnyElement, content: impl Into<HoverCardContentArg>, ) -> Self",
+                "pub fn new_controllable( cx: &mut ElementContext<'_>, open: Option<Model<bool>>, default_open: bool, trigger: impl IntoUiElement, content: impl Into<HoverCardContentArg>, ) -> Self",
+                "pub fn new_controllable_raw( cx: &mut ElementContext<'_>, open: Option<Model<bool>>, default_open: bool, trigger: AnyElement, content: impl Into<HoverCardContentArg>, ) -> Self",
                 "pub fn open(mut self, open: Option<Model<bool>>) -> Self",
             ][..],
         ),
@@ -2389,16 +2418,16 @@ fn selected_public_model_backed_seams_stay_on_audited_allowlist() {
             POPOVER_RS,
             &[
                 "pub fn from_open(open: Model<bool>) -> Self",
-                "pub fn new_controllable<H: UiHost>( cx: &mut ElementContext<'_, H>, open: Option<Model<bool>>, default_open: bool, trigger: impl IntoUiElement<H>, content: impl IntoUiElement<H>, ) -> Self",
-                "pub fn from_open_controllable<H: UiHost>( cx: &mut ElementContext<'_, H>, open: Option<Model<bool>>, default_open: bool, ) -> Self",
-                "pub fn new_controllable_raw<H: UiHost>( cx: &mut ElementContext<'_, H>, open: Option<Model<bool>>, default_open: bool, trigger: AnyElement, content: AnyElement, ) -> Self",
+                "pub fn new_controllable( cx: &mut ElementContext<'_>, open: Option<Model<bool>>, default_open: bool, trigger: impl IntoUiElement, content: impl IntoUiElement, ) -> Self",
+                "pub fn from_open_controllable( cx: &mut ElementContext<'_>, open: Option<Model<bool>>, default_open: bool, ) -> Self",
+                "pub fn new_controllable_raw( cx: &mut ElementContext<'_>, open: Option<Model<bool>>, default_open: bool, trigger: AnyElement, content: AnyElement, ) -> Self",
             ][..],
         ),
         (
             "sheet.rs",
             SHEET_RS,
             &[
-                "pub fn new_controllable<H: UiHost>( cx: &mut ElementContext<'_, H>, open: Option<Model<bool>>, default_open: bool, ) -> Self",
+                "pub fn new_controllable( cx: &mut ElementContext<'_>, open: Option<Model<bool>>, default_open: bool, ) -> Self",
             ][..],
         ),
         (
@@ -2446,19 +2475,19 @@ fn explicit_raw_or_bridge_public_anyelement_helpers_stay_small_and_reviewable() 
         hits,
         vec![
             String::from(
-                "src/kbd.rs: pub fn kbd_icon<H: UiHost>(cx: &mut ElementContext<'_, H>, icon: IconId) -> AnyElement"
+                "src/kbd.rs: pub fn kbd_icon(cx: &mut ElementContext<'_>, icon: IconId) -> AnyElement"
             ),
             String::from(
-                "src/text_edit_context_menu.rs: pub fn text_edit_context_menu<H: UiHost, TTrigger>( cx: &mut ElementContext<'_, H>, open: Model<bool>, trigger: impl FnOnce(&mut ElementContext<'_, H>) -> TTrigger, ) -> AnyElement where TTrigger: IntoUiElement<H>,"
+                "src/text_edit_context_menu.rs: pub fn text_edit_context_menu<TTrigger>( cx: &mut ElementContext<'_>, open: Model<bool>, trigger: impl FnOnce(&mut ElementContext<'_>) -> TTrigger, ) -> AnyElement where TTrigger: IntoUiElement,"
             ),
             String::from(
-                "src/text_edit_context_menu.rs: pub fn text_selection_context_menu<H: UiHost, TTrigger>( cx: &mut ElementContext<'_, H>, open: Model<bool>, trigger: impl FnOnce(&mut ElementContext<'_, H>) -> TTrigger, ) -> AnyElement where TTrigger: IntoUiElement<H>,"
+                "src/text_edit_context_menu.rs: pub fn text_selection_context_menu<TTrigger>( cx: &mut ElementContext<'_>, open: Model<bool>, trigger: impl FnOnce(&mut ElementContext<'_>) -> TTrigger, ) -> AnyElement where TTrigger: IntoUiElement,"
             ),
             String::from(
-                "src/text_edit_context_menu.rs: pub fn text_edit_context_menu_controllable<H: UiHost, TTrigger>( cx: &mut ElementContext<'_, H>, open: Option<Model<bool>>, default_open: bool, trigger: impl FnOnce(&mut ElementContext<'_, H>) -> TTrigger, ) -> AnyElement where TTrigger: IntoUiElement<H>,"
+                "src/text_edit_context_menu.rs: pub fn text_edit_context_menu_controllable<TTrigger>( cx: &mut ElementContext<'_>, open: Option<Model<bool>>, default_open: bool, trigger: impl FnOnce(&mut ElementContext<'_>) -> TTrigger, ) -> AnyElement where TTrigger: IntoUiElement,"
             ),
             String::from(
-                "src/text_edit_context_menu.rs: pub fn text_selection_context_menu_controllable<H: UiHost, TTrigger>( cx: &mut ElementContext<'_, H>, open: Option<Model<bool>>, default_open: bool, trigger: impl FnOnce(&mut ElementContext<'_, H>) -> TTrigger, ) -> AnyElement where TTrigger: IntoUiElement<H>,"
+                "src/text_edit_context_menu.rs: pub fn text_selection_context_menu_controllable<TTrigger>( cx: &mut ElementContext<'_>, open: Option<Model<bool>>, default_open: bool, trigger: impl FnOnce(&mut ElementContext<'_>) -> TTrigger, ) -> AnyElement where TTrigger: IntoUiElement,"
             ),
         ],
         "explicit raw/bridge helper entry points should remain small, reviewable, and opt-in"
@@ -2476,16 +2505,16 @@ fn text_edit_context_menu_helpers_keep_landing_seam_explicit_but_accept_typed_tr
 
     let normalized = normalize_ws(TEXT_EDIT_CONTEXT_MENU_RS);
     let required_markers = [
-        "pub fn text_edit_context_menu<H: UiHost, TTrigger>( cx: &mut ElementContext<'_, H>, open: Model<bool>, trigger: impl FnOnce(&mut ElementContext<'_, H>) -> TTrigger, ) -> AnyElement where TTrigger: IntoUiElement<H>,",
-        "pub fn text_selection_context_menu<H: UiHost, TTrigger>( cx: &mut ElementContext<'_, H>, open: Model<bool>, trigger: impl FnOnce(&mut ElementContext<'_, H>) -> TTrigger, ) -> AnyElement where TTrigger: IntoUiElement<H>,",
-        "pub fn text_edit_context_menu_controllable<H: UiHost, TTrigger>( cx: &mut ElementContext<'_, H>, open: Option<Model<bool>>, default_open: bool, trigger: impl FnOnce(&mut ElementContext<'_, H>) -> TTrigger, ) -> AnyElement where TTrigger: IntoUiElement<H>,",
-        "pub fn text_selection_context_menu_controllable<H: UiHost, TTrigger>( cx: &mut ElementContext<'_, H>, open: Option<Model<bool>>, default_open: bool, trigger: impl FnOnce(&mut ElementContext<'_, H>) -> TTrigger, ) -> AnyElement where TTrigger: IntoUiElement<H>,",
+        "pub fn text_edit_context_menu<TTrigger>( cx: &mut ElementContext<'_>, open: Model<bool>, trigger: impl FnOnce(&mut ElementContext<'_>) -> TTrigger, ) -> AnyElement where TTrigger: IntoUiElement,",
+        "pub fn text_selection_context_menu<TTrigger>( cx: &mut ElementContext<'_>, open: Model<bool>, trigger: impl FnOnce(&mut ElementContext<'_>) -> TTrigger, ) -> AnyElement where TTrigger: IntoUiElement,",
+        "pub fn text_edit_context_menu_controllable<TTrigger>( cx: &mut ElementContext<'_>, open: Option<Model<bool>>, default_open: bool, trigger: impl FnOnce(&mut ElementContext<'_>) -> TTrigger, ) -> AnyElement where TTrigger: IntoUiElement,",
+        "pub fn text_selection_context_menu_controllable<TTrigger>( cx: &mut ElementContext<'_>, open: Option<Model<bool>>, default_open: bool, trigger: impl FnOnce(&mut ElementContext<'_>) -> TTrigger, ) -> AnyElement where TTrigger: IntoUiElement,",
     ];
     let forbidden_markers = [
-        "pub fn text_edit_context_menu<H: UiHost>( cx: &mut ElementContext<'_, H>, open: Model<bool>, trigger: impl FnOnce(&mut ElementContext<'_, H>) -> AnyElement, ) -> AnyElement",
-        "pub fn text_selection_context_menu<H: UiHost>( cx: &mut ElementContext<'_, H>, open: Model<bool>, trigger: impl FnOnce(&mut ElementContext<'_, H>) -> AnyElement, ) -> AnyElement",
-        "pub fn text_edit_context_menu_controllable<H: UiHost>( cx: &mut ElementContext<'_, H>, open: Option<Model<bool>>, default_open: bool, trigger: impl FnOnce(&mut ElementContext<'_, H>) -> AnyElement, ) -> AnyElement",
-        "pub fn text_selection_context_menu_controllable<H: UiHost>( cx: &mut ElementContext<'_, H>, open: Option<Model<bool>>, default_open: bool, trigger: impl FnOnce(&mut ElementContext<'_, H>) -> AnyElement, ) -> AnyElement",
+        "pub fn text_edit_context_menu( cx: &mut ElementContext<'_>, open: Model<bool>, trigger: impl FnOnce(&mut ElementContext<'_>) -> AnyElement, ) -> AnyElement",
+        "pub fn text_selection_context_menu( cx: &mut ElementContext<'_>, open: Model<bool>, trigger: impl FnOnce(&mut ElementContext<'_>) -> AnyElement, ) -> AnyElement",
+        "pub fn text_edit_context_menu_controllable( cx: &mut ElementContext<'_>, open: Option<Model<bool>>, default_open: bool, trigger: impl FnOnce(&mut ElementContext<'_>) -> AnyElement, ) -> AnyElement",
+        "pub fn text_selection_context_menu_controllable( cx: &mut ElementContext<'_>, open: Option<Model<bool>>, default_open: bool, trigger: impl FnOnce(&mut ElementContext<'_>) -> AnyElement, ) -> AnyElement",
     ];
 
     for marker in required_markers {
@@ -2548,7 +2577,7 @@ fn thin_constructor_trial_modules_keep_public_anyelement_free_functions_explicit
     assert_eq!(
         hits,
         vec![String::from(
-            "src/kbd.rs: pub fn kbd_icon<H: UiHost>(cx: &mut ElementContext<'_, H>, icon: IconId) -> AnyElement"
+            "src/kbd.rs: pub fn kbd_icon(cx: &mut ElementContext<'_>, icon: IconId) -> AnyElement"
         )],
         "thin-constructor trial modules should not grow new public free-function `-> AnyElement` helpers without an explicit raw-seam decision"
     );
@@ -2689,18 +2718,18 @@ fn data_table_surfaces_keep_narrow_table_state_bridges() {
                 "pub fn debug_ids(mut self, debug_ids: TableDebugIds) -> Self {",
                 "pub enum DataTableVirtualizationStrategy",
                 "pub fn virtualization_strategy(mut self, strategy: DataTableVirtualizationStrategy) -> Self {",
-                "pub fn into_element_retained<H: UiHost + 'static, TData>(",
-                "pub fn into_element<H: UiHost + 'static, TData>(",
-                "pub fn into_element_in<'a, H: UiHost + 'static + 'a, Cx, TData>(",
-                "pub fn into_element_with_header_cell<H: UiHost + 'static, TData>(",
+                "pub fn into_element_retained<TData>(",
+                "pub fn into_element<TData>(",
+                "pub fn into_element_in<'a, Cx, TData>(",
+                "pub fn into_element_with_header_cell<TData>(",
                 "pub fn output_model(mut self, output: impl IntoTableViewOutputModel) -> Self",
                 "state: impl IntoTableStateModel,",
             ][..],
             &[
                 "pub fn output_model(mut self, output: Model<TableViewOutput>) -> Self",
-                "pub fn into_element_retained<H: UiHost + 'static, TData>( self, cx: &mut ElementContext<'_, H>, data: Arc<[TData]>, data_revision: u64, state: Model<TableState>,",
-                "pub fn into_element<H: UiHost + 'static, TData>( self, cx: &mut ElementContext<'_, H>, data: Arc<[TData]>, data_revision: u64, state: Model<TableState>,",
-                "pub fn into_element_with_header_cell<H: UiHost + 'static, TData>( self, cx: &mut ElementContext<'_, H>, data: Arc<[TData]>, data_revision: u64, state: Model<TableState>,",
+                "pub fn into_element_retained<H: 'static, TData>( self, cx: &mut ElementContext<'_>, data: Arc<[TData]>, data_revision: u64, state: Model<TableState>,",
+                "pub fn into_element<H: 'static, TData>( self, cx: &mut ElementContext<'_>, data: Arc<[TData]>, data_revision: u64, state: Model<TableState>,",
+                "pub fn into_element_with_header_cell<H: 'static, TData>( self, cx: &mut ElementContext<'_>, data: Arc<[TData]>, data_revision: u64, state: Model<TableState>,",
                 "debug_header_cell_test_id_prefix: Option<Arc<str>>",
                 "debug_row_test_id_prefix: Option<Arc<str>>",
             ][..],
@@ -2733,10 +2762,10 @@ fn data_table_surfaces_keep_narrow_table_state_bridges() {
             "ui_builder_ext/data.rs",
             UI_BUILDER_EXT_DATA_RS,
             &[
-                "fn into_element<H: UiHost + 'static, TData, TCell>( self, cx: &mut ElementContext<'_, H>, data: Arc<[TData]>, data_revision: u64, state: impl IntoTableStateModel, columns: impl Into<Arc<[ColumnDef<TData>]>>, get_row_key: impl Fn(&TData, usize, Option<&RowKey>) -> RowKey + 'static, header_label: impl Fn(&ColumnDef<TData>) -> Arc<str> + 'static, cell_at: impl Fn(&mut ElementContext<'_, H>, &ColumnDef<TData>, &TData) -> TCell + 'static, ) -> AnyElement where TData: 'static, TCell: IntoUiElement<H>;",
+                "fn into_element<TData, TCell>( self, cx: &mut ElementContext<'_>, data: Arc<[TData]>, data_revision: u64, state: impl IntoTableStateModel, columns: impl Into<Arc<[ColumnDef<TData>]>>, get_row_key: impl Fn(&TData, usize, Option<&RowKey>) -> RowKey + 'static, header_label: impl Fn(&ColumnDef<TData>) -> Arc<str> + 'static, cell_at: impl Fn(&mut ElementContext<'_>, &ColumnDef<TData>, &TData) -> TCell + 'static, ) -> AnyElement where TData: 'static, TCell: IntoUiElement;",
             ][..],
             &[
-                "fn into_element<H: UiHost + 'static, TData, TCell>( self, cx: &mut ElementContext<'_, H>, data: Arc<[TData]>, data_revision: u64, state: Model<TableState>, columns: impl Into<Arc<[ColumnDef<TData>]>>,",
+                "fn into_element<H: 'static, TData, TCell>( self, cx: &mut ElementContext<'_>, data: Arc<[TData]>, data_revision: u64, state: Model<TableState>, columns: impl Into<Arc<[ColumnDef<TData>]>>,",
             ][..],
         ),
     ] {
@@ -3002,32 +3031,32 @@ fn typography_helpers_expose_typed_conversion_outputs() {
     let normalized = normalize_ws(TYPOGRAPHY_RS);
 
     let required_markers = [
-        "pub fn h1<H: UiHost, T>(text: T) -> impl IntoUiElement<H> + use<H, T> where T: Into<Arc<str>>,",
-        "pub fn h2<H: UiHost, T>(text: T) -> impl IntoUiElement<H> + use<H, T> where T: Into<Arc<str>>,",
-        "pub fn h3<H: UiHost, T>(text: T) -> impl IntoUiElement<H> + use<H, T> where T: Into<Arc<str>>,",
-        "pub fn h4<H: UiHost, T>(text: T) -> impl IntoUiElement<H> + use<H, T> where T: Into<Arc<str>>,",
-        "pub fn p<H: UiHost, T>(text: T) -> impl IntoUiElement<H> + use<H, T> where T: Into<Arc<str>>,",
-        "pub fn lead<H: UiHost, T>(text: T) -> impl IntoUiElement<H> + use<H, T> where T: Into<Arc<str>>,",
-        "pub fn large<H: UiHost, T>(text: T) -> impl IntoUiElement<H> + use<H, T> where T: Into<Arc<str>>,",
-        "pub fn small<H: UiHost, T>(text: T) -> impl IntoUiElement<H> + use<H, T> where T: Into<Arc<str>>,",
-        "pub fn muted<H: UiHost, T>(text: T) -> impl IntoUiElement<H> + use<H, T> where T: Into<Arc<str>>,",
-        "pub fn inline_code<H: UiHost, T>(text: T) -> impl IntoUiElement<H> + use<H, T> where T: Into<Arc<str>>,",
-        "pub fn blockquote<H: UiHost, T>(text: T) -> impl IntoUiElement<H> + use<H, T> where T: Into<Arc<str>>,",
-        "pub fn list<H: UiHost, I, T>(items: I) -> impl IntoUiElement<H> + use<H, I, T> where I: IntoIterator<Item = T>, T: Into<Arc<str>>,",
+        "pub fn h1<T>(text: T) -> impl IntoUiElement + use<T> where T: Into<Arc<str>>,",
+        "pub fn h2<T>(text: T) -> impl IntoUiElement + use<T> where T: Into<Arc<str>>,",
+        "pub fn h3<T>(text: T) -> impl IntoUiElement + use<T> where T: Into<Arc<str>>,",
+        "pub fn h4<T>(text: T) -> impl IntoUiElement + use<T> where T: Into<Arc<str>>,",
+        "pub fn p<T>(text: T) -> impl IntoUiElement + use<T> where T: Into<Arc<str>>,",
+        "pub fn lead<T>(text: T) -> impl IntoUiElement + use<T> where T: Into<Arc<str>>,",
+        "pub fn large<T>(text: T) -> impl IntoUiElement + use<T> where T: Into<Arc<str>>,",
+        "pub fn small<T>(text: T) -> impl IntoUiElement + use<T> where T: Into<Arc<str>>,",
+        "pub fn muted<T>(text: T) -> impl IntoUiElement + use<T> where T: Into<Arc<str>>,",
+        "pub fn inline_code<T>(text: T) -> impl IntoUiElement + use<T> where T: Into<Arc<str>>,",
+        "pub fn blockquote<T>(text: T) -> impl IntoUiElement + use<T> where T: Into<Arc<str>>,",
+        "pub fn list<I, T>(items: I) -> impl IntoUiElement + use<I, T> where I: IntoIterator<Item = T>, T: Into<Arc<str>>,",
     ];
     let forbidden_markers = [
-        "pub fn h1<H: UiHost>(cx: &mut ElementContext<'_, H>, text: impl Into<Arc<str>>) -> AnyElement",
-        "pub fn h2<H: UiHost>(cx: &mut ElementContext<'_, H>, text: impl Into<Arc<str>>) -> AnyElement",
-        "pub fn h3<H: UiHost>(cx: &mut ElementContext<'_, H>, text: impl Into<Arc<str>>) -> AnyElement",
-        "pub fn h4<H: UiHost>(cx: &mut ElementContext<'_, H>, text: impl Into<Arc<str>>) -> AnyElement",
-        "pub fn p<H: UiHost>(cx: &mut ElementContext<'_, H>, text: impl Into<Arc<str>>) -> AnyElement",
-        "pub fn lead<H: UiHost>(cx: &mut ElementContext<'_, H>, text: impl Into<Arc<str>>) -> AnyElement",
-        "pub fn large<H: UiHost>(cx: &mut ElementContext<'_, H>, text: impl Into<Arc<str>>) -> AnyElement",
-        "pub fn small<H: UiHost>(cx: &mut ElementContext<'_, H>, text: impl Into<Arc<str>>) -> AnyElement",
-        "pub fn muted<H: UiHost>(cx: &mut ElementContext<'_, H>, text: impl Into<Arc<str>>) -> AnyElement",
-        "pub fn inline_code<H: UiHost>( cx: &mut ElementContext<'_, H>, text: impl Into<Arc<str>>, ) -> AnyElement",
-        "pub fn blockquote<H: UiHost>( cx: &mut ElementContext<'_, H>, text: impl Into<Arc<str>>, ) -> AnyElement",
-        "pub fn list<H: UiHost>( cx: &mut ElementContext<'_, H>, items: impl IntoIterator<Item = Arc<str>>, ) -> AnyElement",
+        "pub fn h1<H>(cx: &mut ElementContext<'_>, text: impl Into<Arc<str>>) -> AnyElement",
+        "pub fn h2<H>(cx: &mut ElementContext<'_>, text: impl Into<Arc<str>>) -> AnyElement",
+        "pub fn h3<H>(cx: &mut ElementContext<'_>, text: impl Into<Arc<str>>) -> AnyElement",
+        "pub fn h4<H>(cx: &mut ElementContext<'_>, text: impl Into<Arc<str>>) -> AnyElement",
+        "pub fn p<H>(cx: &mut ElementContext<'_>, text: impl Into<Arc<str>>) -> AnyElement",
+        "pub fn lead<H>(cx: &mut ElementContext<'_>, text: impl Into<Arc<str>>) -> AnyElement",
+        "pub fn large<H>(cx: &mut ElementContext<'_>, text: impl Into<Arc<str>>) -> AnyElement",
+        "pub fn small<H>(cx: &mut ElementContext<'_>, text: impl Into<Arc<str>>) -> AnyElement",
+        "pub fn muted<H>(cx: &mut ElementContext<'_>, text: impl Into<Arc<str>>) -> AnyElement",
+        "pub fn inline_code<H>( cx: &mut ElementContext<'_>, text: impl Into<Arc<str>>, ) -> AnyElement",
+        "pub fn blockquote<H>( cx: &mut ElementContext<'_>, text: impl Into<Arc<str>>, ) -> AnyElement",
+        "pub fn list<H>( cx: &mut ElementContext<'_>, items: impl IntoIterator<Item = Arc<str>>, ) -> AnyElement",
     ];
 
     for marker in required_markers {

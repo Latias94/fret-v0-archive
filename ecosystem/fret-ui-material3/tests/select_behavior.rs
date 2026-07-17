@@ -5,7 +5,7 @@ use std::sync::Arc;
 use fret_core::{
     AppWindowId, KeyCode, NodeId, Point, PointerId, Px, Rect, Scene, SceneOp, Size, UiServices,
 };
-use fret_runtime::{ModelHost, PlatformCapabilities};
+use fret_runtime::PlatformCapabilities;
 use fret_ui::UiTree;
 use fret_ui_kit::declarative::action_hooks::ActionHooksExt as _;
 use fret_ui_material3::tokens::v30::{DynamicVariant, SchemeMode};
@@ -14,15 +14,15 @@ mod support;
 
 use support::events::{key_down, key_up, pointer_down, pointer_up};
 use support::goldens::{run_overlay_frame, run_overlay_frame_with_scene_scaled};
-use support::host::{FakeUiServices, TestHost};
+use support::host::{Application, FakeUiServices};
 use support::theme::apply_material_theme;
 #[cfg(feature = "diagnostics")]
 use support::theme::apply_material_theme_rtl;
 
 #[cfg(feature = "diagnostics")]
 fn live_test_id_layout_bounds(
-    ui: &UiTree<TestHost>,
-    app: &TestHost,
+    ui: &UiTree,
+    app: &Application,
     window: AppWindowId,
     id: &str,
 ) -> Rect {
@@ -69,13 +69,13 @@ fn select_initial_selected_label_mounts_at_settled_floating_position() {
         (SelectVariant::Outlined, "outlined"),
         (SelectVariant::Filled, "filled"),
     ] {
-        let mut app = TestHost::default();
+        let mut app = Application::default();
         app.set_global(PlatformCapabilities::default());
         apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
         let window = AppWindowId::default();
         let mut services = FakeUiServices;
-        let mut ui: UiTree<TestHost> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let bounds = Rect::new(
@@ -92,7 +92,7 @@ fn select_initial_selected_label_mounts_at_settled_floating_position() {
 
         let selected_model = selected.clone();
         let render =
-            move |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
+            move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
                 let selected_model = selected_model.clone();
                 let items = items.clone();
                 fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
@@ -156,13 +156,13 @@ fn select_rtl_label_and_supporting_text_use_logical_inline_insets() {
         (SelectVariant::Outlined, "outlined"),
         (SelectVariant::Filled, "filled"),
     ] {
-        let mut app = TestHost::default();
+        let mut app = Application::default();
         app.set_global(PlatformCapabilities::default());
         apply_material_theme_rtl(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
         let window = AppWindowId::default();
         let mut services = FakeUiServices;
-        let mut ui: UiTree<TestHost> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let bounds = Rect::new(
@@ -179,7 +179,7 @@ fn select_rtl_label_and_supporting_text_use_logical_inline_insets() {
 
         let selected_model = selected.clone();
         let render =
-            move |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
+            move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
                 let selected_model = selected_model.clone();
                 let items = items.clone();
                 fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
@@ -241,13 +241,13 @@ fn select_rtl_start_aligned_popup_anchors_to_trigger_inline_start() {
     use fret_ui_material3::select::SelectMenuAlign;
     use fret_ui_material3::{Select, SelectItem};
 
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme_rtl(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let bounds = Rect::new(
@@ -263,44 +263,43 @@ fn select_rtl_start_aligned_popup_anchors_to_trigger_inline_start() {
     .into();
 
     let selected_model = selected.clone();
-    let render =
-        move |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
-            let selected_model = selected_model.clone();
-            let items = items.clone();
-            fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
-                let mut l = fret_ui::element::LayoutStyle::default();
-                l.position = fret_ui::element::PositionStyle::Absolute;
-                l.inset = fret_ui::element::InsetStyle {
-                    top: Some(Px(80.0)).into(),
-                    left: Some(Px(120.0)).into(),
-                    right: None.into(),
-                    bottom: None.into(),
-                };
-                l.size.width = fret_ui::element::Length::Px(Px(160.0));
-                l.size.height = fret_ui::element::Length::Auto;
-                l.overflow = fret_ui::element::Overflow::Visible;
+    let render = move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
+        let selected_model = selected_model.clone();
+        let items = items.clone();
+        fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
+            let mut l = fret_ui::element::LayoutStyle::default();
+            l.position = fret_ui::element::PositionStyle::Absolute;
+            l.inset = fret_ui::element::InsetStyle {
+                top: Some(Px(80.0)).into(),
+                left: Some(Px(120.0)).into(),
+                right: None.into(),
+                bottom: None.into(),
+            };
+            l.size.width = fret_ui::element::Length::Px(Px(160.0));
+            l.size.height = fret_ui::element::Length::Auto;
+            l.overflow = fret_ui::element::Overflow::Visible;
 
-                vec![cx.container(
-                    fret_ui::element::ContainerProps {
-                        layout: l,
-                        ..Default::default()
-                    },
-                    move |cx| {
-                        vec![
-                            Select::new(selected_model)
-                                .a11y_label("select")
-                                .placeholder("Pick one")
-                                .menu_align(SelectMenuAlign::Start)
-                                .match_anchor_width(false)
-                                .menu_width_floor(Px(260.0))
-                                .items(items)
-                                .test_id("select-trigger")
-                                .into_element(cx),
-                        ]
-                    },
-                )]
-            })
-        };
+            vec![cx.container(
+                fret_ui::element::ContainerProps {
+                    layout: l,
+                    ..Default::default()
+                },
+                move |cx| {
+                    vec![
+                        Select::new(selected_model)
+                            .a11y_label("select")
+                            .placeholder("Pick one")
+                            .menu_align(SelectMenuAlign::Start)
+                            .match_anchor_width(false)
+                            .menu_width_floor(Px(260.0))
+                            .items(items)
+                            .test_id("select-trigger")
+                            .into_element(cx),
+                    ]
+                },
+            )]
+        })
+    };
 
     run_overlay_frame(
         &mut ui,
@@ -383,13 +382,13 @@ fn select_rtl_listbox_items_place_logical_leading_slot_on_right() {
     use fret_ui_kit::{OverlayController, OverlayStackEntryKind};
     use fret_ui_material3::{Select, SelectItem};
 
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme_rtl(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let bounds = Rect::new(
@@ -408,28 +407,27 @@ fn select_rtl_listbox_items_place_logical_leading_slot_on_right() {
     .into();
 
     let selected_model = selected.clone();
-    let render =
-        move |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
-            let selected_model = selected_model.clone();
-            let items = items.clone();
-            fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
-                let mut fixed = fret_ui::element::ContainerProps::default();
-                fixed.layout.size.width = fret_ui::element::Length::Px(Px(260.0));
-                fixed.layout.size.height = fret_ui::element::Length::Auto;
-                fixed.layout.overflow = fret_ui::element::Overflow::Visible;
+    let render = move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
+        let selected_model = selected_model.clone();
+        let items = items.clone();
+        fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
+            let mut fixed = fret_ui::element::ContainerProps::default();
+            fixed.layout.size.width = fret_ui::element::Length::Px(Px(260.0));
+            fixed.layout.size.height = fret_ui::element::Length::Auto;
+            fixed.layout.overflow = fret_ui::element::Overflow::Visible;
 
-                vec![cx.container(fixed, move |cx| {
-                    vec![
-                        Select::new(selected_model)
-                            .a11y_label("select")
-                            .placeholder("Pick one")
-                            .items(items)
-                            .test_id("select-trigger")
-                            .into_element(cx),
-                    ]
-                })]
-            })
-        };
+            vec![cx.container(fixed, move |cx| {
+                vec![
+                    Select::new(selected_model)
+                        .a11y_label("select")
+                        .placeholder("Pick one")
+                        .items(items)
+                        .test_id("select-trigger")
+                        .into_element(cx),
+                ]
+            })]
+        })
+    };
 
     run_overlay_frame(
         &mut ui,
@@ -515,13 +513,13 @@ fn select_focus_floating_label_animates_between_idle_and_focused() {
         (SelectVariant::Outlined, "outlined"),
         (SelectVariant::Filled, "filled"),
     ] {
-        let mut app = TestHost::default();
+        let mut app = Application::default();
         app.set_global(PlatformCapabilities::default());
         apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
         let window = AppWindowId::default();
         let mut services = FakeUiServices;
-        let mut ui: UiTree<TestHost> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let bounds = Rect::new(
@@ -538,7 +536,7 @@ fn select_focus_floating_label_animates_between_idle_and_focused() {
 
         let selected_model = selected.clone();
         let render =
-            move |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
+            move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
                 let selected_model = selected_model.clone();
                 let items = items.clone();
                 fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
@@ -668,13 +666,13 @@ fn select_chevron_rotates_on_first_open_frame() {
     use fret_ui_kit::{OverlayController, OverlayStackEntryKind};
     use fret_ui_material3::{Select, SelectItem};
 
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let bounds = Rect::new(
@@ -690,22 +688,21 @@ fn select_chevron_rotates_on_first_open_frame() {
     .into();
 
     let selected_model = selected.clone();
-    let render =
-        move |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
-            let selected_model = selected_model.clone();
-            let items = items.clone();
-            fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
-                vec![
-                    Select::new(selected_model)
-                        .a11y_label("select")
-                        .label("Choice")
-                        .placeholder("Pick one")
-                        .items(items)
-                        .test_id("select-trigger")
-                        .into_element(cx),
-                ]
-            })
-        };
+    let render = move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
+        let selected_model = selected_model.clone();
+        let items = items.clone();
+        fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
+            vec![
+                Select::new(selected_model)
+                    .a11y_label("select")
+                    .label("Choice")
+                    .placeholder("Pick one")
+                    .items(items)
+                    .test_id("select-trigger")
+                    .into_element(cx),
+            ]
+        })
+    };
 
     run_overlay_frame(
         &mut ui,
@@ -829,13 +826,13 @@ fn select_dismisses_and_restores_focus_across_schemes() {
     ];
 
     for (mode, variant, label) in cases {
-        let mut app = TestHost::default();
+        let mut app = Application::default();
         app.set_global(PlatformCapabilities::default());
         apply_material_theme(&mut app, mode, variant);
 
         let window = AppWindowId::default();
         let mut services = FakeUiServices;
-        let mut ui: UiTree<TestHost> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let bounds = Rect::new(
@@ -855,7 +852,7 @@ fn select_dismisses_and_restores_focus_across_schemes() {
 
         let selected_model = selected.clone();
         let render =
-            move |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
+            move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
                 let selected_model = selected_model.clone();
                 let items = items.clone();
                 fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
@@ -995,13 +992,13 @@ fn select_keyboard_open_sets_initial_focus_and_outside_dismiss_restores_focus_ac
 
     for (mode, variant, label) in cases {
         for (open_key, key_label) in keyboard_open_keys {
-            let mut app = TestHost::default();
+            let mut app = Application::default();
             app.set_global(PlatformCapabilities::default());
             apply_material_theme(&mut app, mode, variant);
 
             let window = AppWindowId::default();
             let mut services = FakeUiServices;
-            let mut ui: UiTree<TestHost> = UiTree::new();
+            let mut ui: UiTree = UiTree::new();
             ui.set_window(window);
 
             let bounds = Rect::new(
@@ -1023,8 +1020,8 @@ fn select_keyboard_open_sets_initial_focus_and_outside_dismiss_restores_focus_ac
 
             let selected_model = selected.clone();
             let underlay_model = underlay_toggled.clone();
-            let render = move |ui: &mut UiTree<TestHost>,
-                               app: &mut TestHost,
+            let render = move |ui: &mut UiTree,
+                               app: &mut Application,
                                services: &mut dyn UiServices| {
                 let selected_model = selected_model.clone();
                 let items = items.clone();
@@ -1379,13 +1376,13 @@ fn select_roving_scrolls_focused_option_into_view() {
     use fret_ui_kit::{OverlayController, OverlayStackEntryKind};
     use fret_ui_material3::{Select, SelectItem};
 
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let bounds = Rect::new(
@@ -1404,21 +1401,20 @@ fn select_roving_scrolls_focused_option_into_view() {
     }
     let items: Arc<[SelectItem]> = items_vec.into();
 
-    let render =
-        move |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
-            let selected = selected.clone();
-            let items = items.clone();
-            fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
-                vec![
-                    Select::new(selected)
-                        .a11y_label("select")
-                        .placeholder("Pick one")
-                        .items(items)
-                        .test_id("select-trigger")
-                        .into_element(cx),
-                ]
-            })
-        };
+    let render = move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
+        let selected = selected.clone();
+        let items = items.clone();
+        fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
+            vec![
+                Select::new(selected)
+                    .a11y_label("select")
+                    .placeholder("Pick one")
+                    .items(items)
+                    .test_id("select-trigger")
+                    .into_element(cx),
+            ]
+        })
+    };
 
     run_overlay_frame(
         &mut ui,
@@ -1535,13 +1531,13 @@ fn select_open_scrolls_selected_option_into_view() {
     use fret_ui_kit::{OverlayController, OverlayStackEntryKind};
     use fret_ui_material3::{Select, SelectItem};
 
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let bounds = Rect::new(
@@ -1560,21 +1556,20 @@ fn select_open_scrolls_selected_option_into_view() {
     }
     let items: Arc<[SelectItem]> = items_vec.into();
 
-    let render =
-        move |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
-            let selected = selected.clone();
-            let items = items.clone();
-            fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
-                vec![
-                    Select::new(selected)
-                        .a11y_label("select")
-                        .placeholder("Pick one")
-                        .items(items)
-                        .test_id("select-trigger")
-                        .into_element(cx),
-                ]
-            })
-        };
+    let render = move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
+        let selected = selected.clone();
+        let items = items.clone();
+        fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
+            vec![
+                Select::new(selected)
+                    .a11y_label("select")
+                    .placeholder("Pick one")
+                    .items(items)
+                    .test_id("select-trigger")
+                    .into_element(cx),
+            ]
+        })
+    };
 
     run_overlay_frame(
         &mut ui,
@@ -1672,13 +1667,13 @@ fn select_menu_matches_anchor_width_and_clamps_height_to_available_space() {
     use fret_ui_kit::{OverlayController, OverlayStackEntryKind};
     use fret_ui_material3::{Select, SelectItem};
 
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let bounds = Rect::new(
@@ -1693,41 +1688,40 @@ fn select_menu_matches_anchor_width_and_clamps_height_to_available_space() {
         .into();
 
     let selected_model = selected.clone();
-    let render =
-        move |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
-            let selected_model = selected_model.clone();
-            let items = items.clone();
-            fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
-                let mut l = fret_ui::element::LayoutStyle::default();
-                l.position = fret_ui::element::PositionStyle::Absolute;
-                l.inset = fret_ui::element::InsetStyle {
-                    top: Some(Px(200.0)).into(),
-                    left: Some(Px(24.0)).into(),
-                    right: None.into(),
-                    bottom: None.into(),
-                };
-                l.size.width = fret_ui::element::Length::Px(Px(240.0));
-                l.size.height = fret_ui::element::Length::Auto;
-                l.overflow = fret_ui::element::Overflow::Visible;
+    let render = move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
+        let selected_model = selected_model.clone();
+        let items = items.clone();
+        fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
+            let mut l = fret_ui::element::LayoutStyle::default();
+            l.position = fret_ui::element::PositionStyle::Absolute;
+            l.inset = fret_ui::element::InsetStyle {
+                top: Some(Px(200.0)).into(),
+                left: Some(Px(24.0)).into(),
+                right: None.into(),
+                bottom: None.into(),
+            };
+            l.size.width = fret_ui::element::Length::Px(Px(240.0));
+            l.size.height = fret_ui::element::Length::Auto;
+            l.overflow = fret_ui::element::Overflow::Visible;
 
-                vec![cx.container(
-                    fret_ui::element::ContainerProps {
-                        layout: l,
-                        ..Default::default()
-                    },
-                    move |cx| {
-                        vec![
-                            Select::new(selected_model)
-                                .a11y_label("select")
-                                .placeholder("Pick one")
-                                .items(items)
-                                .test_id("select-trigger")
-                                .into_element(cx),
-                        ]
-                    },
-                )]
-            })
-        };
+            vec![cx.container(
+                fret_ui::element::ContainerProps {
+                    layout: l,
+                    ..Default::default()
+                },
+                move |cx| {
+                    vec![
+                        Select::new(selected_model)
+                            .a11y_label("select")
+                            .placeholder("Pick one")
+                            .items(items)
+                            .test_id("select-trigger")
+                            .into_element(cx),
+                    ]
+                },
+            )]
+        })
+    };
 
     run_overlay_frame(
         &mut ui,
@@ -1852,13 +1846,13 @@ fn select_exposes_combobox_controls_and_listbox_labelled_by_relations() {
     use fret_ui_kit::{OverlayController, OverlayStackEntryKind};
     use fret_ui_material3::{Select, SelectItem};
 
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Dark, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let bounds = Rect::new(
@@ -1874,21 +1868,20 @@ fn select_exposes_combobox_controls_and_listbox_labelled_by_relations() {
     .into();
 
     let selected_model = selected.clone();
-    let render =
-        move |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
-            let selected_model = selected_model.clone();
-            let items = items.clone();
-            fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
-                vec![
-                    Select::new(selected_model)
-                        .a11y_label("select")
-                        .placeholder("Pick one")
-                        .items(items)
-                        .test_id("select-trigger")
-                        .into_element(cx),
-                ]
-            })
-        };
+    let render = move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
+        let selected_model = selected_model.clone();
+        let items = items.clone();
+        fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
+            vec![
+                Select::new(selected_model)
+                    .a11y_label("select")
+                    .placeholder("Pick one")
+                    .items(items)
+                    .test_id("select-trigger")
+                    .into_element(cx),
+            ]
+        })
+    };
 
     run_overlay_frame(
         &mut ui,
@@ -2001,13 +1994,13 @@ fn select_listbox_typeahead_moves_focus_skipping_disabled_options() {
     use fret_ui_kit::{OverlayController, OverlayStackEntryKind};
     use fret_ui_material3::{Select, SelectItem};
 
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let bounds = Rect::new(
@@ -2027,21 +2020,20 @@ fn select_listbox_typeahead_moves_focus_skipping_disabled_options() {
     .into();
 
     let selected_model = selected.clone();
-    let render =
-        move |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
-            let selected_model = selected_model.clone();
-            let items = items.clone();
-            fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
-                vec![
-                    Select::new(selected_model)
-                        .a11y_label("select")
-                        .placeholder("Pick one")
-                        .items(items)
-                        .test_id("select-trigger")
-                        .into_element(cx),
-                ]
-            })
-        };
+    let render = move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
+        let selected_model = selected_model.clone();
+        let items = items.clone();
+        fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
+            vec![
+                Select::new(selected_model)
+                    .a11y_label("select")
+                    .placeholder("Pick one")
+                    .items(items)
+                    .test_id("select-trigger")
+                    .into_element(cx),
+            ]
+        })
+    };
 
     run_overlay_frame(
         &mut ui,
@@ -2175,13 +2167,13 @@ fn select_typeahead_delay_controls_buffer_expiration() {
     use fret_ui_kit::{OverlayController, OverlayStackEntryKind};
     use fret_ui_material3::{Select, SelectItem};
 
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let bounds = Rect::new(
@@ -2201,22 +2193,21 @@ fn select_typeahead_delay_controls_buffer_expiration() {
     let timeout_ticks = fret_ui_material3::motion::ms_to_frames(delay_ms);
 
     let selected_model = selected.clone();
-    let render =
-        move |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
-            let selected_model = selected_model.clone();
-            let items = items.clone();
-            fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
-                vec![
-                    Select::new(selected_model)
-                        .a11y_label("select")
-                        .placeholder("Pick one")
-                        .items(items)
-                        .typeahead_delay_ms(delay_ms)
-                        .test_id("select-trigger")
-                        .into_element(cx),
-                ]
-            })
-        };
+    let render = move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
+        let selected_model = selected_model.clone();
+        let items = items.clone();
+        fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
+            vec![
+                Select::new(selected_model)
+                    .a11y_label("select")
+                    .placeholder("Pick one")
+                    .items(items)
+                    .typeahead_delay_ms(delay_ms)
+                    .test_id("select-trigger")
+                    .into_element(cx),
+            ]
+        })
+    };
 
     run_overlay_frame(
         &mut ui,

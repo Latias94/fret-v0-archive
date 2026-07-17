@@ -2,7 +2,7 @@
 
 Status: Active
 
-Last updated: 2026-07-14
+Last updated: 2026-07-17
 
 Plan: `docs/plans/2026-07-12-002-refactor-fret-vnext-architecture-plan.md`
 
@@ -15,7 +15,7 @@ Verification Contract gates to have observed results in `EVIDENCE_AND_GATES.md`.
 - [x] **U4 - Implement scoped Resources**
 - [x] **U5 - Implement transactional Extensions**
 - [x] **U6 - Make Task and Subscription quiescent**
-- [ ] **U7 - Remove UiHost propagation and merge UI integration**
+- [x] **U7 - Remove UiHost propagation and merge UI integration**
 - [ ] **U8 - Land the sole View/RenderOnce/IntoElement path**
 - [ ] **U9 - Make retained products code-free and scan-free**
 - [ ] **U25 - Produce trustworthy patch manifests**
@@ -35,13 +35,21 @@ Verification Contract gates to have observed results in `EVIDENCE_AND_GATES.md`.
 - [ ] **U23 - Delete the old API generation and remaining crates**
 - [ ] **U17 - Publish coherent vNext V1 and hand off external validation**
 
-## Current slice
+## Completed slice
 
-- Implement U7's concrete `fret-runtime`/`fret-ui` integration boundary without propagating a
-  replaceable application-container trait through UI types.
-- Move accessibility action convergence into `fret-ui` and preserve event, command, effect, timer,
-  drag, observation, focus, layout, semantics, transform, paint-cache, and view-cache outcomes.
-- Prove native-free and renderer-free profiles, remove retained-tree and element-context host
-  parameters from the vNext path, and prevent new consumers of the old integration bridge package.
-- Keep the old bridge isolated for unmigrated consumers until U23; do not mix U7 with new interaction
-  policy, authoring-language work from U8, renderer ownership, or physical old-crate deletion.
+- U7 binds `fret-ui` directly to concrete `fret_runtime::Application` without a replaceable
+  application-container trait, removes host parameters from `UiTree`, `ElementContext`, widgets,
+  and retained/declarative consumers, and keeps `ActionCx` capability-scoped rather than exposing
+  `Application` or raw `ModelStore` access.
+- Accessibility action convergence now belongs to `fret-ui`; event, command, effect, timer, drag,
+  observation, focus, layout, semantics, transform, paint-cache, and view-cache behavior remains
+  covered by the unchanged workspace mechanism suites.
+- Native-free, renderer-free, native-app, web-app, and mobile host-common profiles pass. The
+  obsolete `fret-ui-app` package was deleted once its reverse-dependency ledger reached zero rather
+  than preserving an empty bridge until U23.
+- The active legacy-surface gate replays the fixed U7 transition base before requiring an immutable
+  checkpoint, permits only bounded directional rewrites, and binds the resulting callsites in a
+  separate checkpoint commit rather than growing the old-surface allowance.
+- U8 has not started. The View/RenderOnce/IntoElement language, code-free retained products,
+  backend-neutral renderer ownership, native/web hosts, and live-code coordinator remain owned by
+  their later units.

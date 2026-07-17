@@ -5,10 +5,11 @@
 //! stable, Radix-named entry point for component-layer policy.
 
 use fret_core::{AppWindowId, NodeId};
+use fret_runtime::Application;
 use fret_ui::element::AnyElement;
 use fret_ui::elements::GlobalElementId;
 use fret_ui::tree::UiLayerId;
-use fret_ui::{ElementContext, UiHost, UiTree};
+use fret_ui::{ElementContext, UiTree};
 
 use crate::{IntoUiElement, collect_children};
 
@@ -20,13 +21,13 @@ pub use fret_ui::element::FocusScopeProps;
 
 /// Convenience helper for building a trapped focus scope (Tab/Shift+Tab loops within the subtree).
 #[track_caller]
-pub fn focus_trap<H: UiHost, I, T>(
-    cx: &mut ElementContext<'_, H>,
-    f: impl FnOnce(&mut ElementContext<'_, H>) -> I,
+pub fn focus_trap<I, T>(
+    cx: &mut ElementContext<'_>,
+    f: impl FnOnce(&mut ElementContext<'_>) -> I,
 ) -> AnyElement
 where
     I: IntoIterator<Item = T>,
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     cx.focus_scope(
         FocusScopeProps {
@@ -42,13 +43,13 @@ where
 
 /// Like `focus_trap`, but also exposes the scope element ID.
 #[track_caller]
-pub fn focus_trap_with_id<H: UiHost, I, T>(
-    cx: &mut ElementContext<'_, H>,
-    f: impl FnOnce(&mut ElementContext<'_, H>, fret_ui::elements::GlobalElementId) -> I,
+pub fn focus_trap_with_id<I, T>(
+    cx: &mut ElementContext<'_>,
+    f: impl FnOnce(&mut ElementContext<'_>, fret_ui::elements::GlobalElementId) -> I,
 ) -> AnyElement
 where
     I: IntoIterator<Item = T>,
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     cx.focus_scope_with_id(
         FocusScopeProps {
@@ -68,9 +69,9 @@ where
 /// - Otherwise, we fall back to the first focusable descendant within the root.
 ///
 /// Returns `true` when it updates focus.
-pub fn apply_initial_focus_for_overlay<H: UiHost>(
-    ui: &mut UiTree<H>,
-    app: &mut H,
+pub fn apply_initial_focus_for_overlay(
+    ui: &mut UiTree,
+    app: &mut Application,
     window: AppWindowId,
     root: NodeId,
     initial_focus: Option<GlobalElementId>,
@@ -112,10 +113,7 @@ pub fn apply_initial_focus_for_overlay<H: UiHost>(
 ///
 /// For non-modal overlays, focus restoration must be conditional (ADR 0069): if focus already moved
 /// to an underlay target due to the click-through outside press, we must not override it.
-pub fn should_restore_focus_for_non_modal_overlay<H: UiHost>(
-    ui: &UiTree<H>,
-    layer: UiLayerId,
-) -> bool {
+pub fn should_restore_focus_for_non_modal_overlay(ui: &UiTree, layer: UiLayerId) -> bool {
     let focus = ui.focus();
     focus.is_none() || focus.is_some_and(|n| ui.node_layer(n) == Some(layer))
 }
@@ -125,9 +123,9 @@ pub fn should_restore_focus_for_non_modal_overlay<H: UiHost>(
 /// - We prefer resolving `trigger` at restore time to avoid stale `NodeId`s across frames.
 /// - If `trigger` is missing or no longer resolves, we can fall back to `restore_focus` as long as
 ///   it still belongs to some live layer.
-pub fn resolve_restore_focus_node<H: UiHost>(
-    ui: &mut UiTree<H>,
-    app: &mut H,
+pub fn resolve_restore_focus_node(
+    ui: &mut UiTree,
+    app: &mut Application,
     window: AppWindowId,
     trigger: Option<GlobalElementId>,
     restore_focus: Option<NodeId>,
@@ -161,12 +159,12 @@ pub fn resolve_restore_focus_node<H: UiHost>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use fret_app::App;
     use fret_core::{
         AppWindowId, PathCommand, PathConstraints, PathId, PathMetrics, PathService, PathStyle,
         Point, Px, Rect, Size, SvgId, SvgService, TextBlobId, TextConstraints, TextInput,
         TextMetrics, TextService,
     };
+    use fret_runtime::Application;
     use fret_ui::element::{LayoutStyle, Length, PressableProps};
     use std::cell::Cell;
     use std::rc::Rc;
@@ -238,8 +236,8 @@ mod tests {
         }
 
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let mut services = FakeServices;
@@ -314,8 +312,8 @@ mod tests {
         }
 
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let mut services = FakeServices;
@@ -381,8 +379,8 @@ mod tests {
         }
 
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let mut services = FakeServices;
@@ -446,8 +444,8 @@ mod tests {
         }
 
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let mut services = FakeServices;
@@ -469,7 +467,7 @@ mod tests {
         };
 
         let render_frame =
-            |ui: &mut UiTree<App>, app: &mut App, services: &mut dyn fret_core::UiServices| {
+            |ui: &mut UiTree, app: &mut Application, services: &mut dyn fret_core::UiServices| {
                 let removed_focus = removed_focus.clone();
                 let fallback_focus = fallback_focus.clone();
                 fret_ui::declarative::render_root(ui, app, services, window, b, "test", |cx| {

@@ -8,7 +8,7 @@ use fret_ui::element::{
     ContainerProps, CrossAlign, FlexProps, LayoutStyle, Length, MainAlign, Overflow, ScrollAxis,
     ScrollProps, SemanticsDecoration, SizeStyle,
 };
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 use fret_ui_kit::headless::text_assist::TextAssistController;
 
 mod row;
@@ -25,8 +25,8 @@ use crate::primitives::popup_surface::resolve_editor_popup_surface_chrome;
 use crate::primitives::style::EditorStyle;
 use row::{TextAssistOptionRowInput, text_assist_option_row};
 
-pub(super) fn render_text_assist_panel<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn render_text_assist_panel(
+    cx: &mut ElementContext<'_>,
     controller: &TextAssistController,
     expanded: bool,
     options: &TextAssistFieldOptions,

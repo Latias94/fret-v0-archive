@@ -9,6 +9,7 @@ use fret::router::{
     router_outlet_by_leaf_with_test_id,
 };
 use fret::style::{LayoutRefinement, Space};
+use fret_runtime::Application;
 
 mod act {
     fret::actions!([
@@ -92,7 +93,7 @@ struct RouterBasicsView {
 }
 
 impl View for RouterBasicsView {
-    fn init(app: &mut App, window: WindowId) -> Self {
+    fn init(app: &mut Application, window: WindowId) -> Self {
         let tree = Arc::new(RouteTree::new(
             RouteNode::new(RouteId::Home, "/")
                 .unwrap()
@@ -173,11 +174,11 @@ impl View for RouterBasicsView {
         });
 
         cx.actions()
-            .availability::<act::RouterBack>(|_host, _acx| CommandAvailability::Available);
+            .availability::<act::RouterBack>(|_action_cx| CommandAvailability::Available);
         cx.actions()
-            .availability::<act::RouterForward>(|_host, _acx| CommandAvailability::Available);
+            .availability::<act::RouterForward>(|_action_cx| CommandAvailability::Available);
         cx.actions()
-            .availability::<act::ClearIntents>(|_host, _acx| CommandAvailability::Available);
+            .availability::<act::ClearIntents>(|_action_cx| CommandAvailability::Available);
 
         let snapshot = snapshot_model
             .layout(cx)
@@ -205,20 +206,18 @@ impl View for RouterBasicsView {
             .action(act::RouterForward)
             .test_id(TEST_ID_BTN_FORWARD);
 
-        let location = ui::text(location_label)
-            .into_element_in(cx)
-            .test_id(TEST_ID_LOCATION_LABEL);
-        let typed_route = ui::text(format!("typed={typed_route_label}")).into_element_in(cx);
+        let location = ui::text(location_label).test_id(TEST_ID_LOCATION_LABEL);
+        let typed_route = ui::text(format!("typed={typed_route_label}"));
 
         let header_row = ui::h_flex(|cx| ui::children![cx; back, forward, location, typed_route])
             .gap(Space::N2)
             .items_center()
             .wrap();
 
-        let home_label = ui::text("Home").into_element_in(cx);
-        let settings_label = ui::text("Settings").into_element_in(cx);
-        let user_label = ui::text("User 42").into_element_in(cx);
-        let missing_label = ui::text("Missing").into_element_in(cx);
+        let home_label = ui::text("Home");
+        let settings_label = ui::text("Settings");
+        let user_label = ui::text("User 42");
+        let missing_label = ui::text("Missing");
 
         let home_link = router_link_to_typed_route_with_test_id(
             cx,

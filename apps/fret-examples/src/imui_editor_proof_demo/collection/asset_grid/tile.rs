@@ -1,7 +1,7 @@
 use fret::imui::{ImUiFacade, kit, prelude::*};
 use fret_ui_kit::recipes::imui_drag_preview::drag_preview_ghost_with_options;
 
-use super::super::super::{KernelApp, proof_drag_preview_card};
+use super::super::super::{Application, proof_drag_preview_card};
 use super::super::ProofCollectionAsset;
 use super::super::box_select::ProofCollectionRenderedItem;
 use super::super::drag_drop::{
@@ -24,7 +24,7 @@ use super::metadata::render_collection_asset_metadata_readouts;
 use super::{ProofCollectionAssetGridModels, ProofCollectionAssetGridState};
 
 pub(super) fn render_collection_asset_tile(
-    ui: &mut ImUiFacade<'_, '_, KernelApp>,
+    ui: &mut ImUiFacade<'_, '_, Application>,
     models: &ProofCollectionAssetGridModels,
     state: &ProofCollectionAssetGridState<'_>,
     asset: &ProofCollectionAsset,

@@ -165,8 +165,9 @@ apps without dropping down to `fret-bootstrap`:
 
 ```rust,ignore
 use fret::app::prelude::*;
+use fret_runtime::Application;
 
-fn install_todo_app(app: &mut App) {
+fn install_todo_app(app: &mut Application) {
     // Register app-owned globals, commands, services, etc.
     // Example:
     // app.set_global(MyService::default());
@@ -309,8 +310,8 @@ Default helper rule on this path:
   `fret::app::AppRenderContext<'a>` on the default lane,
 - if a closure-local or inline helper materially benefits from a concrete context carrier, prefer
   `&mut fret::app::AppRenderCx<'_>`,
-- prefer `AppComponentCx` for app-hosted component/snippet helpers that intentionally want an
-  app-hosted `ElementContext<App>` lane,
+- prefer `AppComponentCx` for app-facing component/snippet helpers that intentionally want the
+  concrete `ElementContext<'_>` capability surface,
 - if a helper is only wrapping already-typed children into page chrome, prefer
   `fn page(...) -> impl UiChild` and late-land it from `render(...)` with
   `ui::single(cx, page(...))`.
@@ -388,7 +389,7 @@ Within that bundle, use `cx.actions().locals_with((...)).on::<A>(|tx, (...)| ...
 LocalState-first flows, keep `cx.actions().local(&rows_state).payload_update_if::<A>(...)` as the
 default keyed-row payload write path, drop to `cx.actions().models(...)` when you intentionally
 coordinate explicit shared model graphs, use `cx.actions().transient(...)` when the real work must
-happen with `&mut App` in `render()`, and keep raw `on_action_notify` plus lower-level
+happen with `&mut Application` in `render()`, and keep raw `on_action_notify` plus lower-level
 payload/model seams for cookbook/reference host-side cases only:
 
 ```rust,ignore

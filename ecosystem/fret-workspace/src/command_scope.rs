@@ -5,7 +5,7 @@ use fret_core::{AppWindowId, Px};
 use fret_runtime::{Model, ModelId};
 use fret_ui::element::{AnyElement, ContainerProps, LayoutStyle, Length};
 use fret_ui::elements::GlobalElementId;
-use fret_ui::{CommandAvailability, ElementContext, UiHost};
+use fret_ui::{CommandAvailability, ElementContext};
 use fret_ui_kit::IntoUiElement;
 
 use crate::commands::{
@@ -149,8 +149,8 @@ struct WorkspaceCommandScopeFocusGlobal {
     model: Option<Model<WorkspaceCommandScopeFocusState>>,
 }
 
-fn workspace_command_scope_focus_model<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn workspace_command_scope_focus_model(
+    cx: &mut ElementContext<'_>,
 ) -> Model<WorkspaceCommandScopeFocusState> {
     cx.app
         .with_global_mut_untracked(WorkspaceCommandScopeFocusGlobal::default, |global, app| {
@@ -165,8 +165,8 @@ fn workspace_command_scope_focus_model<H: UiHost>(
         })
 }
 
-pub(crate) fn workspace_command_scope_focus_snapshot<H: UiHost>(
-    app: &mut H,
+pub(crate) fn workspace_command_scope_focus_snapshot(
+    app: &mut fret_runtime::Application,
     window: AppWindowId,
 ) -> WorkspaceCommandScopeFocusSnapshot {
     let model = app
@@ -206,9 +206,9 @@ impl<T> WorkspaceCommandScope<T> {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement
     where
-        T: IntoUiElement<H>,
+        T: IntoUiElement,
     {
         let window_layout = self.window_layout;
         let child = self.child.into_element(cx);
@@ -308,14 +308,14 @@ impl<T> WorkspaceCommandScope<T> {
         cx.action_route_fallback_root(root.id);
         cx.command_on_command_availability_for(
             root.id,
-            Arc::new(|_host, acx, command| {
+            Arc::new(|action_cx, command| {
                 if matches!(
                     command.as_str(),
                     CMD_WORKSPACE_PANE_FOCUS_TAB_STRIP
                         | CMD_WORKSPACE_PANE_FOCUS_CONTENT
                         | CMD_WORKSPACE_PANE_TOGGLE_TAB_STRIP_FOCUS
                 ) {
-                    if acx.input_ctx.ui_has_modal {
+                    if action_cx.input_context().ui_has_modal {
                         CommandAvailability::Blocked
                     } else {
                         CommandAvailability::Available
@@ -443,43 +443,42 @@ impl<T> WorkspaceCommandScope<T> {
         let focus_state_for_command = focus_state.clone();
         cx.command_on_command_for(
             root.id,
-            Arc::new(move |host, acx, command| {
+            Arc::new(move |action_cx, command| {
+                let window = action_cx.window();
                 match command.as_str() {
                     CMD_WORKSPACE_PANE_FOCUS_TAB_STRIP => {
-                        let active = host.models_mut().read(&window_layout_for_command, |w| {
-                            let pane_id = w.active_pane_id().cloned()?;
-                            let pane = w.pane_tree.find_pane(pane_id.as_ref())?;
-                            let tab_id = pane.tabs.active().cloned()?;
-                            Some((pane_id, tab_id))
-                        });
-                        let Some((pane_id, tab_id)) = active.ok().flatten() else {
+                        let active = action_cx
+                            .read_model(&window_layout_for_command, |layout| {
+                                let pane_id = layout.active_pane_id().cloned()?;
+                                let pane = layout.pane_tree.find_pane(pane_id.as_ref())?;
+                                let tab_id = pane.tabs.active().cloned()?;
+                                Some((pane_id, tab_id))
+                            })
+                            .flatten();
+                        let Some((pane_id, tab_id)) = active else {
                             return false;
                         };
 
                         let key = WorkspaceTabElementKey {
-                            window: acx.window,
+                            window,
                             pane_id: Some(pane_id.clone()),
                             tab_id: tab_id.clone(),
                         };
 
-                        let target: Option<GlobalElementId> = host
-                            .models_mut()
-                            .read(&tab_element_registry_for_command, |reg| reg.get(&key))
-                            .ok()
+                        let target: Option<GlobalElementId> = action_cx
+                            .read_model(&tab_element_registry_for_command, |reg| reg.get(&key))
                             .flatten();
                         let Some(target) = target else {
                             return false;
                         };
 
-                        let content_fallback = host
-                            .models_mut()
-                            .read(&pane_content_registry_for_command, |reg| {
+                        let content_fallback = action_cx
+                            .read_model(&pane_content_registry_for_command, |reg| {
                                 reg.get(&WorkspacePaneContentElementKey {
-                                    window: acx.window,
+                                    window,
                                     pane_id: pane_id.clone(),
                                 })
                             })
-                            .ok()
                             .flatten()
                             .map(|target| WorkspaceCommandScopeReturnFocus {
                                 target,
@@ -492,28 +491,26 @@ impl<T> WorkspaceCommandScope<T> {
                         // Record the last focused element (best-effort) so `focus_content` can
                         // restore it after keyboard use of the tab strip. If no prior focus target
                         // is known, fall back to the pane's registered content target (if any).
-                        let last_focus = host
-                            .models_mut()
-                            .read(&focus_state_for_command, |st| {
-                                last_return_focus_for_pane(st, acx.window, &pane_id, &tab_id)
+                        let last_focus = action_cx
+                            .read_model(&focus_state_for_command, |st| {
+                                last_return_focus_for_pane(st, window, &pane_id, &tab_id)
                             })
-                            .ok()
                             .flatten()
                             .or(content_fallback);
                         if let Some(last_focus) = last_focus
                             && last_focus.target != target
                         {
-                            let _ = host.models_mut().update(&focus_state_for_command, |st| {
+                            let _ = action_cx.update_model(&focus_state_for_command, |st| {
                                 st.return_focus_by_window_and_pane
-                                    .insert((acx.window, pane_id.clone()), last_focus);
+                                    .insert((window, pane_id.clone()), last_focus);
                             });
                         }
 
-                        host.request_focus(target);
-                        let _ = host.models_mut().update(&focus_state_for_command, |st| {
+                        action_cx.request_focus(target);
+                        let _ = action_cx.update_model(&focus_state_for_command, |st| {
                             record_requested_focus(
                                 st,
-                                acx.window,
+                                window,
                                 WorkspaceCommandScopeReturnFocus {
                                     target,
                                     lane: Some(WorkspaceCommandScopeFocusLane::TabStrip(
@@ -523,38 +520,36 @@ impl<T> WorkspaceCommandScope<T> {
                                 },
                             );
                         });
-                        host.request_redraw(acx.window);
+                        action_cx.request_redraw();
                         true
                     }
                     CMD_WORKSPACE_PANE_FOCUS_CONTENT => {
-                        let active = host.models_mut().read(&window_layout_for_command, |w| {
-                            let pane_id = w.active_pane_id().cloned()?;
-                            let pane = w.pane_tree.find_pane(pane_id.as_ref())?;
-                            let tab_id = pane.tabs.active().cloned()?;
-                            Some((pane_id, tab_id))
-                        });
-                        let Some((pane_id, tab_id)) = active.ok().flatten() else {
+                        let active = action_cx
+                            .read_model(&window_layout_for_command, |layout| {
+                                let pane_id = layout.active_pane_id().cloned()?;
+                                let pane = layout.pane_tree.find_pane(pane_id.as_ref())?;
+                                let tab_id = pane.tabs.active().cloned()?;
+                                Some((pane_id, tab_id))
+                            })
+                            .flatten();
+                        let Some((pane_id, tab_id)) = active else {
                             return false;
                         };
 
-                        let return_focus = host
-                            .models_mut()
-                            .update(&focus_state_for_command, |st| {
-                                take_return_focus_for_active_tab(st, acx.window, &pane_id, &tab_id)
+                        let return_focus = action_cx
+                            .update_model(&focus_state_for_command, |st| {
+                                take_return_focus_for_active_tab(st, window, &pane_id, &tab_id)
                             })
-                            .ok()
                             .flatten();
                         let focus = match return_focus {
                             Some(focus) => Some(focus),
-                            None => host
-                                .models_mut()
-                                .read(&pane_content_registry_for_command, |reg| {
+                            None => action_cx
+                                .read_model(&pane_content_registry_for_command, |reg| {
                                     reg.get(&WorkspacePaneContentElementKey {
-                                        window: acx.window,
+                                        window,
                                         pane_id: pane_id.clone(),
                                     })
                                 })
-                                .ok()
                                 .flatten()
                                 .map(|target| WorkspaceCommandScopeReturnFocus {
                                     target,
@@ -568,36 +563,35 @@ impl<T> WorkspaceCommandScope<T> {
                             return false;
                         };
 
-                        host.request_focus(focus.target);
-                        let _ = host.models_mut().update(&focus_state_for_command, |st| {
-                            record_requested_focus(st, acx.window, focus.clone());
+                        action_cx.request_focus(focus.target);
+                        let _ = action_cx.update_model(&focus_state_for_command, |st| {
+                            record_requested_focus(st, window, focus.clone());
                         });
-                        host.request_redraw(acx.window);
+                        action_cx.request_redraw();
                         true
                     }
                     CMD_WORKSPACE_PANE_TOGGLE_TAB_STRIP_FOCUS => {
-                        let active = host.models_mut().read(&window_layout_for_command, |w| {
-                            let pane_id = w.active_pane_id().cloned()?;
-                            let pane = w.pane_tree.find_pane(pane_id.as_ref())?;
-                            let tab_id = pane.tabs.active().cloned()?;
-                            Some((pane_id, tab_id))
-                        });
-                        let Some((pane_id, tab_id)) = active.ok().flatten() else {
+                        let active = action_cx
+                            .read_model(&window_layout_for_command, |layout| {
+                                let pane_id = layout.active_pane_id().cloned()?;
+                                let pane = layout.pane_tree.find_pane(pane_id.as_ref())?;
+                                let tab_id = pane.tabs.active().cloned()?;
+                                Some((pane_id, tab_id))
+                            })
+                            .flatten();
+                        let Some((pane_id, tab_id)) = active else {
                             return false;
                         };
 
-                        let focused_in_active_pane_tabstrip = host
-                            .models_mut()
-                            .read(&focus_state_for_command, |st| {
-                                st.focus_lane_by_window
-                                    .get(&acx.window)
-                                    .is_some_and(|lane| {
-                                        matches!(
-                                            lane,
-                                            Some(WorkspaceCommandScopeFocusLane::TabStrip(owner))
-                                                if owner == &pane_id
-                                        )
-                                    })
+                        let focused_in_active_pane_tabstrip = action_cx
+                            .read_model(&focus_state_for_command, |st| {
+                                st.focus_lane_by_window.get(&window).is_some_and(|lane| {
+                                    matches!(
+                                        lane,
+                                        Some(WorkspaceCommandScopeFocusLane::TabStrip(owner))
+                                            if owner == &pane_id
+                                    )
+                                })
                             })
                             .unwrap_or(false);
 
@@ -605,24 +599,19 @@ impl<T> WorkspaceCommandScope<T> {
                         // content). If a return target was recorded, use it; otherwise, fall back
                         // to the registered pane content focus target (if any).
                         if focused_in_active_pane_tabstrip {
-                            let return_focus = host
-                                .models_mut()
-                                .update(&focus_state_for_command, |st| {
-                                    take_return_focus_for_active_tab(
-                                        st, acx.window, &pane_id, &tab_id,
-                                    )
+                            let return_focus = action_cx
+                                .update_model(&focus_state_for_command, |st| {
+                                    take_return_focus_for_active_tab(st, window, &pane_id, &tab_id)
                                 })
-                                .ok()
                                 .flatten()
                                 .or_else(|| {
-                                    host.models_mut()
-                                        .read(&pane_content_registry_for_command, |reg| {
+                                    action_cx
+                                        .read_model(&pane_content_registry_for_command, |reg| {
                                             reg.get(&WorkspacePaneContentElementKey {
-                                                window: acx.window,
+                                                window,
                                                 pane_id: pane_id.clone(),
                                             })
                                         })
-                                        .ok()
                                         .flatten()
                                         .map(|target| WorkspaceCommandScopeReturnFocus {
                                             target,
@@ -638,38 +627,34 @@ impl<T> WorkspaceCommandScope<T> {
                                 return false;
                             };
 
-                            host.request_focus(return_focus.target);
-                            let _ = host.models_mut().update(&focus_state_for_command, |st| {
-                                record_requested_focus(st, acx.window, return_focus.clone());
+                            action_cx.request_focus(return_focus.target);
+                            let _ = action_cx.update_model(&focus_state_for_command, |st| {
+                                record_requested_focus(st, window, return_focus.clone());
                             });
-                            host.request_redraw(acx.window);
+                            action_cx.request_redraw();
                             return true;
                         }
 
                         let key = WorkspaceTabElementKey {
-                            window: acx.window,
+                            window,
                             pane_id: Some(pane_id.clone()),
                             tab_id: tab_id.clone(),
                         };
 
-                        let target: Option<GlobalElementId> = host
-                            .models_mut()
-                            .read(&tab_element_registry_for_command, |reg| reg.get(&key))
-                            .ok()
+                        let target: Option<GlobalElementId> = action_cx
+                            .read_model(&tab_element_registry_for_command, |reg| reg.get(&key))
                             .flatten();
                         let Some(target) = target else {
                             return false;
                         };
 
-                        let content_fallback = host
-                            .models_mut()
-                            .read(&pane_content_registry_for_command, |reg| {
+                        let content_fallback = action_cx
+                            .read_model(&pane_content_registry_for_command, |reg| {
                                 reg.get(&WorkspacePaneContentElementKey {
-                                    window: acx.window,
+                                    window,
                                     pane_id: pane_id.clone(),
                                 })
                             })
-                            .ok()
                             .flatten()
                             .map(|target| WorkspaceCommandScopeReturnFocus {
                                 target,
@@ -682,28 +667,26 @@ impl<T> WorkspaceCommandScope<T> {
                         // Record the last focused element (best-effort) so toggle can restore it.
                         // If no prior focus target is known, fall back to the pane's registered
                         // content target (if any).
-                        let focused = host
-                            .models_mut()
-                            .read(&focus_state_for_command, |st| {
-                                last_return_focus_for_pane(st, acx.window, &pane_id, &tab_id)
+                        let focused = action_cx
+                            .read_model(&focus_state_for_command, |st| {
+                                last_return_focus_for_pane(st, window, &pane_id, &tab_id)
                             })
-                            .ok()
                             .flatten()
                             .or(content_fallback);
                         if let Some(last_focus) = focused
                             && last_focus.target != target
                         {
-                            let _ = host.models_mut().update(&focus_state_for_command, |st| {
+                            let _ = action_cx.update_model(&focus_state_for_command, |st| {
                                 st.return_focus_by_window_and_pane
-                                    .insert((acx.window, pane_id.clone()), last_focus);
+                                    .insert((window, pane_id.clone()), last_focus);
                             });
                         }
 
-                        host.request_focus(target);
-                        let _ = host.models_mut().update(&focus_state_for_command, |st| {
+                        action_cx.request_focus(target);
+                        let _ = action_cx.update_model(&focus_state_for_command, |st| {
                             record_requested_focus(
                                 st,
-                                acx.window,
+                                window,
                                 WorkspaceCommandScopeReturnFocus {
                                     target,
                                     lane: Some(WorkspaceCommandScopeFocusLane::TabStrip(
@@ -713,7 +696,7 @@ impl<T> WorkspaceCommandScope<T> {
                                 },
                             );
                         });
-                        host.request_redraw(acx.window);
+                        action_cx.request_redraw();
                         true
                     }
                     _ => false,
@@ -732,7 +715,6 @@ mod tests {
         workspace_registry_reconciliation_required,
     };
     use crate::layout::WorkspaceWindowLayout;
-    use fret_app::App;
     use fret_core::AppWindowId;
     use fret_runtime::{Model, ModelStore};
     use fret_ui::ElementContext;
@@ -741,7 +723,7 @@ mod tests {
 
     #[allow(dead_code)]
     fn workspace_command_scope_accepts_typed_children(
-        cx: &mut ElementContext<'_, App>,
+        cx: &mut ElementContext<'_>,
         window_layout: Model<WorkspaceWindowLayout>,
     ) -> AnyElement {
         WorkspaceCommandScope::new(window_layout, ui::text("body")).into_element(cx)

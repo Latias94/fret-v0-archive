@@ -1,7 +1,7 @@
 use fret_core::Color;
 use fret_runtime::Model;
+use fret_ui::ElementContext;
 use fret_ui::element::AnyElement;
-use fret_ui::{ElementContext, UiHost};
 
 mod affordance;
 mod frame;
@@ -33,11 +33,11 @@ impl ColorEdit {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         color_edit_into_element(self, cx)
     }
 
-    fn into_element_keyed<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn into_element_keyed(self, cx: &mut ElementContext<'_>) -> AnyElement {
         color_edit_into_element_keyed(self, cx)
     }
 }

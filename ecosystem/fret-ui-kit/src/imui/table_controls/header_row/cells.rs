@@ -1,12 +1,12 @@
 use std::sync::Arc;
 
-use fret_ui::{ElementContext, UiHost};
+use fret_ui::ElementContext;
 
 use super::super::{body, header};
 use crate::imui::{TableColumn, TableColumnResizeResponse, TableHeaderResponse, TableOptions};
 
-pub(super) fn build_header_cells<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn build_header_cells(
+    cx: &mut ElementContext<'_>,
     columns: &[TableColumn],
     column_test_id_suffixes: &[String],
     root_test_id: Option<&Arc<str>>,

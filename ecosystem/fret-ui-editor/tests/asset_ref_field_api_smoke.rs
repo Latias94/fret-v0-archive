@@ -9,7 +9,7 @@ fn asset_ref_field_accepts_ui_only_action_slots() {
     let value = AssetRefFieldValue::new("Base Color")
         .path("textures/default/basecolor.ktx2")
         .icon(fret_icons::ids::ui::FILE);
-    let choose: OnAssetRefFieldAction = Arc::new(|_host, _action_cx| {});
+    let choose: OnAssetRefFieldAction = Arc::new(|_action_cx| {});
 
     let _field = AssetRefField::new(Some(value)).options(AssetRefFieldOptions {
         test_id: Some(Arc::from("tests.asset_ref.base_color")),

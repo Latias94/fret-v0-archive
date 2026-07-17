@@ -1,5 +1,5 @@
-use crate::UiHost;
 use fret_core::{AppWindowId, Event};
+use fret_runtime::Application;
 use std::collections::HashMap;
 
 /// Last input modality observed for a window.
@@ -18,7 +18,7 @@ struct InputModalityState {
     per_window: HashMap<AppWindowId, InputModality>,
 }
 
-pub fn modality<H: UiHost>(app: &mut H, window: Option<AppWindowId>) -> InputModality {
+pub fn modality(app: &mut Application, window: Option<AppWindowId>) -> InputModality {
     let Some(window) = window else {
         return InputModality::Pointer;
     };
@@ -32,12 +32,12 @@ pub fn modality<H: UiHost>(app: &mut H, window: Option<AppWindowId>) -> InputMod
         .unwrap_or(InputModality::Pointer)
 }
 
-pub fn is_keyboard<H: UiHost>(app: &mut H, window: Option<AppWindowId>) -> bool {
+pub fn is_keyboard(app: &mut Application, window: Option<AppWindowId>) -> bool {
     modality(app, window) == InputModality::Keyboard
 }
 
-fn set_modality_if_changed<H: UiHost>(
-    app: &mut H,
+fn set_modality_if_changed(
+    app: &mut Application,
     window: AppWindowId,
     modality: InputModality,
 ) -> bool {
@@ -59,7 +59,7 @@ fn set_modality_if_changed<H: UiHost>(
 /// Update the input modality state for a window.
 ///
 /// Returns `true` if the modality changed.
-pub fn update_for_event<H: UiHost>(app: &mut H, window: AppWindowId, event: &Event) -> bool {
+pub fn update_for_event(app: &mut Application, window: AppWindowId, event: &Event) -> bool {
     match event {
         // Radix-style: any keydown counts as "keyboard interaction" until we see pointer activity.
         Event::KeyDown { .. } => set_modality_if_changed(app, window, InputModality::Keyboard),
@@ -74,20 +74,19 @@ pub fn update_for_event<H: UiHost>(app: &mut H, window: AppWindowId, event: &Eve
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_host::TestHost;
     use fret_core::{Modifiers, PointerEvent};
 
     #[test]
     fn defaults_to_pointer() {
         let window = AppWindowId::default();
-        let mut app = TestHost::default();
+        let mut app = Application::default();
         assert_eq!(modality(&mut app, Some(window)), InputModality::Pointer);
     }
 
     #[test]
     fn keydown_sets_keyboard_until_pointer_activity() {
         let window = AppWindowId::default();
-        let mut app = TestHost::default();
+        let mut app = Application::default();
 
         assert!(update_for_event(
             &mut app,

@@ -16,14 +16,14 @@ use fret_core::{
 };
 use fret_runtime::Model;
 use fret_ui::action::{
-    ActionCx, OnPressablePointerDown, PointerDownCx, PressablePointerDownResult, UiActionHost,
+    ActionCx, OnPressablePointerDown, PointerDownCx, PressablePointerDownResult,
 };
 use fret_ui::element::{
     AnyElement, ContainerProps, CrossAlign, FlexProps, Length, MainAlign, Overflow, PressableA11y,
     PressableProps, ScrollProps, SemanticsProps, StyledTextProps, TextProps,
 };
 use fret_ui::elements::{ElementContext, GlobalElementId};
-use fret_ui::{Invalidation, Theme, UiHost};
+use fret_ui::{Invalidation, Theme};
 use fret_ui_kit::declarative::controllable_state;
 use fret_ui_kit::primitives::active_descendant::active_option_for_index;
 use fret_ui_kit::primitives::popper_content;
@@ -108,7 +108,7 @@ pub struct AutocompleteSelectCx {
 }
 
 pub type OnAutocompleteSelect =
-    Arc<dyn Fn(&mut dyn UiActionHost, ActionCx, AutocompleteSelectCx) + 'static>;
+    Arc<dyn for<'a> Fn(&mut ActionCx<'a>, AutocompleteSelectCx) + 'static>;
 
 #[derive(Clone)]
 pub struct Autocomplete {
@@ -185,8 +185,8 @@ impl Autocomplete {
     ///
     /// When `query` is `None`, the query model is stored at the root call site and initialized
     /// from `default_query`.
-    pub fn new_controllable<H: UiHost>(
-        cx: &mut ElementContext<'_, H>,
+    pub fn new_controllable(
+        cx: &mut ElementContext<'_>,
         query: Option<Model<String>>,
         default_query: impl Into<String>,
     ) -> Self {
@@ -196,7 +196,7 @@ impl Autocomplete {
     }
 
     /// Default teaching-surface constructor for an autocomplete that owns its query model.
-    pub fn uncontrolled<H: UiHost>(cx: &mut ElementContext<'_, H>) -> Self {
+    pub fn uncontrolled(cx: &mut ElementContext<'_>) -> Self {
         Self::new_controllable(cx, None, String::new())
     }
 
@@ -306,7 +306,7 @@ impl Autocomplete {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         autocomplete_into_element(cx, self)
     }
 }
@@ -325,9 +325,7 @@ struct AutocompleteRuntimeModels {
 }
 
 #[track_caller]
-fn autocomplete_runtime_models<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-) -> AutocompleteRuntimeModels {
+fn autocomplete_runtime_models(cx: &mut ElementContext<'_>) -> AutocompleteRuntimeModels {
     AutocompleteRuntimeModels {
         open: cx.local_model(|| false),
         suppress_open: cx.local_model(|| false),
@@ -447,8 +445,8 @@ fn find_ascii_case_insensitive_match(label: &str, query: &str) -> Option<(usize,
     }
 }
 
-fn autocomplete_into_element<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn autocomplete_into_element(
+    cx: &mut ElementContext<'_>,
     autocomplete: Autocomplete,
 ) -> AnyElement {
     cx.scope(|cx| {
@@ -649,26 +647,28 @@ fn autocomplete_into_element<H: UiHost>(
             let selected_value = selected_value.clone();
 
             let on_pointer_down: OnPressablePointerDown = Arc::new(
-                move |host, action_cx: ActionCx, _down: PointerDownCx| {
-                    let open_now = host.models_mut().get_copied(&open).unwrap_or(false);
+                move |action_cx, _down: PointerDownCx| {
+                    let open_now = action_cx
+                        .update_model(&open, |value| *value)
+                        .unwrap_or(false);
 
                     if open_now {
-                        let _ = host.models_mut().update(&open, |v| *v = false);
-                        let _ = host.models_mut().update(&suppress_open, |v| *v = true);
-                        host.request_redraw(action_cx.window);
+                        let _ = action_cx.update_model(&open, |v| *v = false);
+                        let _ = action_cx.update_model(&suppress_open, |v| *v = true);
+                        action_cx.request_redraw();
                         return PressablePointerDownResult::Continue;
                     }
 
-                    let _ = host.models_mut().update(&suppress_open, |v| *v = false);
-                    let _ = host.models_mut().update(&open, |v| *v = true);
+                    let _ = action_cx.update_model(&suppress_open, |v| *v = false);
+                    let _ = action_cx.update_model(&open, |v| *v = true);
 
                     let idx = selected_value.as_ref().and_then(|selected| {
                         items.iter().position(|it| it.value.as_ref() == selected.as_ref())
                     });
                     let idx = idx.or_else(|| first_enabled(&items)).unwrap_or(0);
-                    let _ = host.models_mut().update(&active_index, |v| *v = Some(idx));
+                    let _ = action_cx.update_model(&active_index, |v| *v = Some(idx));
 
-                    host.request_redraw(action_cx.window);
+                    action_cx.request_redraw();
                     PressablePointerDownResult::Continue
                 },
             );
@@ -851,8 +851,7 @@ fn autocomplete_into_element<H: UiHost>(
 }
 
 fn commit_selection(
-    host: &mut dyn UiActionHost,
-    action_cx: ActionCx,
+    action_cx: &mut ActionCx<'_>,
     query_model: Model<String>,
     selected_value_model: Option<Model<Option<Arc<str>>>>,
     set_query_on_select: bool,
@@ -864,27 +863,25 @@ fn commit_selection(
 ) {
     if let Some(selected) = selected_value_model {
         let value = item.value.clone();
-        let _ = host.models_mut().update(&selected, |v| *v = Some(value));
+        let _ = action_cx.update_model(&selected, |v| *v = Some(value));
     }
 
     if set_query_on_select {
         let label = item.label.clone();
-        let _ = host
-            .models_mut()
-            .update(&query_model, |v| *v = label.as_ref().to_string());
+        let _ = action_cx.update_model(&query_model, |v| *v = label.as_ref().to_string());
     }
 
     if let Some(handler) = on_select {
-        handler(host, action_cx, AutocompleteSelectCx { item, method });
+        handler(action_cx, AutocompleteSelectCx { item, method });
     }
 
-    let _ = host.models_mut().update(&open, |v| *v = false);
-    let _ = host.models_mut().update(&suppress_open, |v| *v = true);
-    host.request_redraw(action_cx.window);
+    let _ = action_cx.update_model(&open, |v| *v = false);
+    let _ = action_cx.update_model(&suppress_open, |v| *v = true);
+    action_cx.request_redraw();
 }
 
-fn install_input_key_handlers<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn install_input_key_handlers(
+    cx: &mut ElementContext<'_>,
     input_id: GlobalElementId,
     query_model: Model<String>,
     selected_value_model: Option<Model<Option<Arc<str>>>>,
@@ -902,17 +899,21 @@ fn install_input_key_handlers<H: UiHost>(
 
     cx.key_add_on_key_down_for(
         input_id,
-        Arc::new(move |host, action_cx, down| match down.key {
+        Arc::new(move |action_cx, down| match down.key {
             KeyCode::ArrowDown => {
-                let open_now = host.models_mut().get_copied(&open).unwrap_or(false);
-                let active = host.models_mut().get_cloned(&active_index).unwrap_or(None);
-                let _ = host.models_mut().update(&suppress_open, |v| *v = false);
+                let open_now = action_cx
+                    .update_model(&open, |value| *value)
+                    .unwrap_or(false);
+                let active = action_cx
+                    .update_model(&active_index, |value| *value)
+                    .unwrap_or(None);
+                let _ = action_cx.update_model(&suppress_open, |v| *v = false);
 
                 if !open_now {
-                    let _ = host.models_mut().update(&open, |v| *v = true);
+                    let _ = action_cx.update_model(&open, |v| *v = true);
                     let idx = first_enabled(&items).unwrap_or(0);
-                    let _ = host.models_mut().update(&active_index, |v| *v = Some(idx));
-                    host.request_redraw(action_cx.window);
+                    let _ = action_cx.update_model(&active_index, |v| *v = Some(idx));
+                    action_cx.request_redraw();
                     return true;
                 }
 
@@ -920,20 +921,24 @@ fn install_input_key_handlers<H: UiHost>(
                     None => first_enabled(&items).or(Some(0)),
                     Some(cur) => next_enabled(&items, cur, true).or(Some(cur)),
                 };
-                let _ = host.models_mut().update(&active_index, |v| *v = next);
-                host.request_redraw(action_cx.window);
+                let _ = action_cx.update_model(&active_index, |v| *v = next);
+                action_cx.request_redraw();
                 true
             }
             KeyCode::ArrowUp => {
-                let open_now = host.models_mut().get_copied(&open).unwrap_or(false);
-                let active = host.models_mut().get_cloned(&active_index).unwrap_or(None);
-                let _ = host.models_mut().update(&suppress_open, |v| *v = false);
+                let open_now = action_cx
+                    .update_model(&open, |value| *value)
+                    .unwrap_or(false);
+                let active = action_cx
+                    .update_model(&active_index, |value| *value)
+                    .unwrap_or(None);
+                let _ = action_cx.update_model(&suppress_open, |v| *v = false);
 
                 if !open_now {
-                    let _ = host.models_mut().update(&open, |v| *v = true);
+                    let _ = action_cx.update_model(&open, |v| *v = true);
                     let idx = first_enabled(&items).unwrap_or(0);
-                    let _ = host.models_mut().update(&active_index, |v| *v = Some(idx));
-                    host.request_redraw(action_cx.window);
+                    let _ = action_cx.update_model(&active_index, |v| *v = Some(idx));
+                    action_cx.request_redraw();
                     return true;
                 }
 
@@ -941,16 +946,20 @@ fn install_input_key_handlers<H: UiHost>(
                     None => first_enabled(&items).or(Some(0)),
                     Some(cur) => next_enabled(&items, cur, false).or(Some(cur)),
                 };
-                let _ = host.models_mut().update(&active_index, |v| *v = next);
-                host.request_redraw(action_cx.window);
+                let _ = action_cx.update_model(&active_index, |v| *v = next);
+                action_cx.request_redraw();
                 true
             }
             KeyCode::Enter => {
-                let open_now = host.models_mut().get_copied(&open).unwrap_or(false);
+                let open_now = action_cx
+                    .update_model(&open, |value| *value)
+                    .unwrap_or(false);
                 if !open_now {
                     return false;
                 }
-                let active = host.models_mut().get_cloned(&active_index).unwrap_or(None);
+                let active = action_cx
+                    .update_model(&active_index, |value| *value)
+                    .unwrap_or(None);
                 let Some(idx) = active else {
                     return true;
                 };
@@ -962,8 +971,7 @@ fn install_input_key_handlers<H: UiHost>(
                 }
 
                 commit_selection(
-                    host,
-                    action_cx,
+                    action_cx.as_action(),
                     query_model.clone(),
                     selected_value_model.clone(),
                     set_query_on_select,
@@ -976,9 +984,9 @@ fn install_input_key_handlers<H: UiHost>(
                 true
             }
             KeyCode::Escape => {
-                let _ = host.models_mut().update(&open, |v| *v = false);
-                let _ = host.models_mut().update(&suppress_open, |v| *v = true);
-                host.request_redraw(action_cx.window);
+                let _ = action_cx.update_model(&open, |v| *v = false);
+                let _ = action_cx.update_model(&suppress_open, |v| *v = true);
+                action_cx.request_redraw();
                 true
             }
             _ => false,
@@ -986,8 +994,8 @@ fn install_input_key_handlers<H: UiHost>(
     );
 }
 
-fn autocomplete_listbox_panel<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn autocomplete_listbox_panel(
+    cx: &mut ElementContext<'_>,
     variant: AutocompleteVariant,
     labelled_by_element: Option<u64>,
     a11y_label: Option<Arc<str>>,
@@ -1180,12 +1188,13 @@ fn autocomplete_listbox_panel<H: UiHost>(
                             if !item_disabled {
                                 let active_for_hover = active_for_hover.clone();
                                 cx.pressable_add_on_hover_change(Arc::new(
-                                    move |host, action_cx, hovered| {
+                                    move |action_cx, hovered| {
                                         if !hovered {
                                             return;
                                         }
-                                        let _ = host.models_mut().update(&active_for_hover, |v| *v = Some(idx));
-                                        host.request_redraw(action_cx.window);
+                                        let _ = action_cx
+                                            .update_model(&active_for_hover, |v| *v = Some(idx));
+                                        action_cx.request_redraw();
                                     },
                                 ));
                             }
@@ -1193,12 +1202,11 @@ fn autocomplete_listbox_panel<H: UiHost>(
                             let open_for_select = open_for_select.clone();
                             let suppress_open_for_select = suppress_open_for_select.clone();
                             let enabled_for_select = enabled;
-                            cx.pressable_on_activate(Arc::new(move |host, action_cx, _reason| {
+                            cx.pressable_on_activate(Arc::new(move |action_cx, _reason| {
                                 if !enabled_for_select {
                                     return;
                                 }
                                 commit_selection(
-                                    host,
                                     action_cx,
                                     query_model_for_select.clone(),
                                     selected_value_model_for_select.clone(),
@@ -1306,7 +1314,7 @@ fn autocomplete_listbox_panel<H: UiHost>(
                             child_layout.size.height = Length::Fill;
                             child_layout.overflow = Overflow::Clip;
 
-                            let child = cx.container(
+                            let mut child = cx.container(
                                 ContainerProps {
                                     layout: child_layout,
                                     padding: Edges {
@@ -1338,12 +1346,11 @@ fn autocomplete_listbox_panel<H: UiHost>(
                             }
                             .into();
 
-                            let mut chrome_shell = cx.flex(inset, move |_cx| vec![child]);
                             if let Some(test_id) = option_chrome_test_id.clone() {
-                                chrome_shell = chrome_shell.test_id(test_id);
+                                child = child.test_id(test_id);
                             }
 
-                            (props, vec![chrome_shell])
+                            (props, vec![cx.flex(inset, move |_cx| vec![child])])
                         });
 
                         out.push(row);
@@ -1421,8 +1428,8 @@ impl TextFieldExt for TextField {
 
 #[cfg(test)]
 mod tests {
-    use fret_app::App;
     use fret_core::{AppWindowId, Point, Rect, Size};
+    use fret_runtime::Application;
     use fret_ui::element::ElementKind;
     use fret_ui::elements::with_element_cx;
     use fret_ui_kit::declarative::model_watch::ModelWatchExt as _;
@@ -1446,7 +1453,7 @@ mod tests {
         )
     }
 
-    fn apply_test_theme(app: &mut App) {
+    fn apply_test_theme(app: &mut Application) {
         let cfg =
             crate::tokens::v30::theme_config(crate::tokens::v30::TypographyOptions::default());
         Theme::with_global_mut(app, |theme| theme.apply_config(&cfg));
@@ -1465,7 +1472,7 @@ mod tests {
     #[test]
     fn autocomplete_new_controllable_uses_controlled_query_when_provided() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let controlled_query = app.models_mut().insert(String::from("alpha"));
 
         with_element_cx(
@@ -1484,7 +1491,7 @@ mod tests {
     #[test]
     fn autocomplete_new_controllable_applies_default_query() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         with_element_cx(
             &mut app,
@@ -1506,7 +1513,7 @@ mod tests {
     #[test]
     fn autocomplete_uncontrolled_multiple_instances_do_not_share_query_models() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         with_element_cx(
             &mut app,
@@ -1524,7 +1531,7 @@ mod tests {
     #[test]
     fn autocomplete_selected_item_uses_selected_label_color() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_test_theme(&mut app);
 
         let selected_value = Arc::<str>::from("beta");

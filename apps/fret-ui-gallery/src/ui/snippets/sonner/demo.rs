@@ -6,17 +6,13 @@ pub const SOURCE: &str = include_str!("demo.rs");
 use super::{last_action_model, message_request, preview_controls_row, preview_frame};
 use fret::app::AppRenderActionsExt as _;
 use fret::{AppComponentCx, UiChild};
-use fret_ui::UiHost;
 use fret_ui::element::{AnyElement, SemanticsDecoration};
 use fret_ui_kit::IntoUiElement;
 use fret_ui_shadcn::{facade as shadcn, prelude::*};
 use std::sync::Arc;
 
-fn wrap_controls_row<H: UiHost>(
-    gap: Space,
-    children: Vec<AnyElement>,
-) -> impl IntoUiElement<H> + use<H> {
-    preview_controls_row::<H>(gap, children)
+fn wrap_controls_row(gap: Space, children: Vec<AnyElement>) -> impl IntoUiElement + use<> {
+    preview_controls_row(gap, children)
 }
 
 pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
@@ -27,10 +23,9 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
 
     let show = shadcn::Button::new("Show Toast")
         .variant(shadcn::ButtonVariant::Outline)
-        .on_activate(cx.actions().listen(move |host, action_cx| {
-            sonner.toast(
+        .on_activate(cx.actions().listen(move |host| {
+            sonner.toast_action(
                 host,
-                action_cx.window,
                 message_request(
                     "Event has been created",
                     shadcn::ToastVariant::Default,
@@ -39,15 +34,15 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                         .action_id("Undo", CMD_TOAST_ACTION),
                 ),
             );
-            let _ = host.models_mut().update(&last_action, |value| {
+            let _ = host.update_model(&last_action, |value| {
                 *value = Arc::<str>::from("sonner.demo.show");
             });
-            host.request_redraw(action_cx.window);
+            host.request_redraw();
         }))
         .test_id("ui-gallery-sonner-demo-show")
         .into_element(cx);
 
-    preview_frame::<fret_app::App, _>(wrap_controls_row::<fret_app::App>(Space::N2, vec![show]))
+    preview_frame(wrap_controls_row(Space::N2, vec![show]))
         .into_element(cx)
         .attach_semantics(
             SemanticsDecoration::default()

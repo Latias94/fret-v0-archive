@@ -1114,8 +1114,8 @@ pub(super) fn paint_nodes_cached(
     });
 }
 
-pub(super) fn sync_grid_cache<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn sync_grid_cache(
+    cx: &mut ElementContext<'_>,
     grid_cache: &Model<GridPaintCacheState>,
     view_for_paint: PanZoom2D,
     style_tokens: &NodeGraphStyle,
@@ -1146,8 +1146,8 @@ pub(super) fn sync_grid_cache<H: UiHost>(
     grid_cache_value
 }
 
-pub(super) fn sync_derived_cache<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn sync_derived_cache(
+    cx: &mut ElementContext<'_>,
     binding: &crate::ui::NodeGraphSurfaceBinding,
     derived_cache: &Model<DerivedGeometryCacheState>,
     graph_rev: u64,
@@ -1253,8 +1253,8 @@ pub(super) fn sync_derived_cache<H: UiHost>(
     derived_cache_value
 }
 
-pub(super) fn sync_nodes_cache<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn sync_nodes_cache(
+    cx: &mut ElementContext<'_>,
     binding: &crate::ui::NodeGraphSurfaceBinding,
     nodes_cache: &Model<NodePaintCacheState>,
     derived_cache_value: &DerivedGeometryCacheState,
@@ -1308,8 +1308,8 @@ pub(super) fn sync_nodes_cache<H: UiHost>(
     nodes_cache_value
 }
 
-pub(super) fn sync_edges_cache<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn sync_edges_cache(
+    cx: &mut ElementContext<'_>,
     binding: &crate::ui::NodeGraphSurfaceBinding,
     edges_cache: &Model<EdgePaintCacheState>,
     derived_cache_value: &DerivedGeometryCacheState,

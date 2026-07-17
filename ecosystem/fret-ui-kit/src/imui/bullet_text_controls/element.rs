@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use fret_core::{Corners, Px};
 use fret_ui::element::{ContainerProps, Length, MarginEdges, SemanticsDecoration};
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 
 use super::super::BulletTextOptions;
 
@@ -10,8 +10,8 @@ const BULLET_TRACK_WIDTH: Px = Px(14.0);
 const BULLET_DIAMETER: Px = Px(6.0);
 const BULLET_TOP_OFFSET: Px = Px(6.0);
 
-pub(in crate::imui::bullet_text_controls) fn bullet_text_element<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(in crate::imui::bullet_text_controls) fn bullet_text_element(
+    cx: &mut ElementContext<'_>,
     text: Arc<str>,
     options: BulletTextOptions,
 ) -> fret_ui::element::AnyElement {

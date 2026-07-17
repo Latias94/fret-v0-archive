@@ -19,7 +19,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                 .trailing_icon(IconId::new_static("lucide.arrow-up-right"))
                 // Avoid launching the system browser during diag runs; the render surface still applies
                 // link semantics and Enter-only activation.
-                .on_activate(Arc::new(|_host, _acx, _reason| {}))
+                .on_activate(Arc::new(|_host, _reason| {}))
                 .test_id("ui-gallery-badge-link")
                 .into_element(cx),
         ]

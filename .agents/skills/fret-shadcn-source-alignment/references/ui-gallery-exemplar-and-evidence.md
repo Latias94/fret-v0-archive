@@ -56,10 +56,10 @@ Guidance:
   helper functions.
 - Keep copyable first-party snippets aligned with the active authoring target state:
   - app-facing teaching snippets/pages prefer `Ui`, `UiChild`, and `UiCx`,
-  - generic reusable snippet helpers should converge on the unified component conversion trait
-    tracked in `docs/workstreams/into-element-surface-fearless-refactor-v1/`,
-  - advanced/manual-assembly reusable helpers should prefer `IntoUiElement<H>` rather than
-    child-pipeline traits such as `UiChildIntoElement<H>`,
+  - current generic and advanced/manual-assembly reusable helpers use the host-free
+    `IntoUiElement` bridge; never add a host type parameter or revive `UiChildIntoElement<H>`,
+  - U8 owns convergence on the sole public `IntoElement` path, so examples must not claim that
+    target is already implemented,
   - page/document wrapper seams should keep typed preview inputs typed for as long as possible;
     prefer wrapper entry points such as `DocSection::build(cx, title, preview)` when the wrapper
     itself can own the final landing,

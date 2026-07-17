@@ -5,7 +5,7 @@ use fret_ui::element::{
     AnyElement, ContainerProps, FocusTraversalGateProps, HitTestGateProps, InsetStyle, LayoutStyle,
     Length, Overflow, PositionStyle, SizeStyle,
 };
-use fret_ui::{ElementContext, Invalidation, UiHost};
+use fret_ui::{ElementContext, Invalidation};
 use fret_ui_kit::declarative::reduced_motion_queries;
 use fret_ui_kit::declarative::scheduling::set_continuous_frames;
 use fret_ui_kit::recipes::catalog::VisualCatalog;
@@ -19,8 +19,8 @@ fn rgba(c: Color) -> [f32; 4] {
     [c.r, c.g, c.b, c.a]
 }
 
-fn material_id_from_catalog<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn material_id_from_catalog(
+    cx: &mut ElementContext<'_>,
     desc: MaterialDescriptor,
 ) -> Option<MaterialId> {
     cx.app
@@ -28,10 +28,7 @@ fn material_id_from_catalog<H: UiHost>(
         .and_then(|cat| cat.materials.get(desc))
 }
 
-fn report_degraded_missing_material<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-    label: &'static str,
-) {
+fn report_degraded_missing_material(cx: &mut ElementContext<'_>, label: &'static str) {
     report_recipe_degraded(
         cx.app,
         RecipeDegradedEvent {
@@ -87,14 +84,14 @@ impl Default for SparklesTextProps {
 /// This draws a deterministic “sparkle field” material in an additive compositing group over the
 /// child content. It does **not** yet clip sparkles to glyph alpha (requires a richer alpha mask
 /// substrate than v1 gradient masks).
-pub fn sparkles_text<H: UiHost, I, T>(
-    cx: &mut ElementContext<'_, H>,
+pub fn sparkles_text<I, T>(
+    cx: &mut ElementContext<'_>,
     props: SparklesTextProps,
-    children: impl FnOnce(&mut ElementContext<'_, H>) -> I,
+    children: impl FnOnce(&mut ElementContext<'_>) -> I,
 ) -> AnyElement
 where
     I: IntoIterator<Item = T>,
-    T: fret_ui_kit::IntoUiElement<H>,
+    T: fret_ui_kit::IntoUiElement,
 {
     let label = "magic.sparkles_text.sparkle_field";
     let desc = MaterialDescriptor::new(MaterialKind::Sparkle);

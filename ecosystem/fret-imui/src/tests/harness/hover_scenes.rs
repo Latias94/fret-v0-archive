@@ -1,7 +1,7 @@
 use super::*;
 
 pub(crate) fn render_imui_disabled_scope_overlay_scene(
-    cx: &mut ElementContext<'_, TestHost>,
+    cx: &mut ElementContext<'_>,
     under_clicked: Rc<Cell<bool>>,
     over_clicked: Rc<Cell<bool>>,
     over_hovered: Rc<Cell<bool>>,
@@ -43,7 +43,7 @@ pub(crate) fn render_imui_disabled_scope_overlay_scene(
 }
 
 pub(crate) fn render_imui_disabled_scope_tooltip_hover_scene(
-    cx: &mut ElementContext<'_, TestHost>,
+    cx: &mut ElementContext<'_>,
     hovered_for_tooltip: Rc<Cell<bool>>,
     hovered_raw: Rc<Cell<bool>>,
     stationary_met: Rc<Cell<bool>>,
@@ -74,7 +74,7 @@ pub(crate) fn render_imui_disabled_scope_tooltip_hover_scene(
 }
 
 pub(crate) fn render_imui_popup_modal_barrier_hover_scene(
-    cx: &mut ElementContext<'_, TestHost>,
+    cx: &mut ElementContext<'_>,
     popup_id: &'static str,
     open_popup: bool,
     popup_opened: Rc<Cell<bool>>,
@@ -122,7 +122,7 @@ pub(crate) fn render_imui_popup_modal_barrier_hover_scene(
 }
 
 pub(crate) fn render_imui_shared_hover_delay_scene(
-    cx: &mut ElementContext<'_, TestHost>,
+    cx: &mut ElementContext<'_>,
     id_a: Rc<Cell<Option<fret_ui::elements::GlobalElementId>>>,
     hovered_b_shared: Rc<Cell<bool>>,
     hovered_b_no_shared: Rc<Cell<bool>>,
@@ -135,36 +135,38 @@ pub(crate) fn render_imui_shared_hover_delay_scene(
     stack.layout.size.width = Length::Fill;
     let element = cx.stack_props(stack, |cx| {
         crate::imui_raw(cx, |ui| {
-            let a = ui.menu_item_with_options(
-                "A",
-                MenuItemOptions {
-                    test_id: Some(Arc::from("imui-shared-delay-a")),
-                    ..Default::default()
-                },
-            );
-            id_a.set(a.id());
+            ui.vertical(|ui| {
+                let a = ui.menu_item_with_options(
+                    "A",
+                    MenuItemOptions {
+                        test_id: Some(Arc::from("imui-shared-delay-a")),
+                        ..Default::default()
+                    },
+                );
+                id_a.set(a.id());
 
-            let b = ui.menu_item_with_options(
-                "B",
-                MenuItemOptions {
-                    test_id: Some(Arc::from("imui-shared-delay-b")),
-                    ..Default::default()
-                },
-            );
-            id_b.set(b.id());
-            b_stationary_met.set(b.hover_stationary_met());
-            b_delay_short_met.set(b.hover_delay_short_met());
-            b_delay_short_shared_met.set(b.hover_delay_short_shared_met());
-            let flags = ImUiHoveredFlags::DELAY_SHORT | ImUiHoveredFlags::NO_NAV_OVERRIDE;
-            hovered_b_shared.set(b.is_hovered(flags));
-            hovered_b_no_shared.set(b.is_hovered(flags | ImUiHoveredFlags::NO_SHARED_DELAY));
+                let b = ui.menu_item_with_options(
+                    "B",
+                    MenuItemOptions {
+                        test_id: Some(Arc::from("imui-shared-delay-b")),
+                        ..Default::default()
+                    },
+                );
+                id_b.set(b.id());
+                b_stationary_met.set(b.hover_stationary_met());
+                b_delay_short_met.set(b.hover_delay_short_met());
+                b_delay_short_shared_met.set(b.hover_delay_short_shared_met());
+                let flags = ImUiHoveredFlags::DELAY_SHORT | ImUiHoveredFlags::NO_NAV_OVERRIDE;
+                hovered_b_shared.set(b.is_hovered(flags));
+                hovered_b_no_shared.set(b.is_hovered(flags | ImUiHoveredFlags::NO_SHARED_DELAY));
+            });
         })
     });
     vec![element].into()
 }
 
 pub(crate) fn render_imui_active_item_blocks_hover_scene(
-    cx: &mut ElementContext<'_, TestHost>,
+    cx: &mut ElementContext<'_>,
     a_hovered: Rc<Cell<bool>>,
     a_focused: Rc<Cell<bool>>,
     b_core_hovered: Rc<Cell<bool>>,
@@ -205,29 +207,4 @@ pub(crate) fn render_imui_active_item_blocks_hover_scene(
         })
     });
     vec![element].into()
-}
-
-pub(crate) fn fnv1a64(bytes: &[u8]) -> u64 {
-    let mut hash = 0xcbf2_9ce4_8422_2325u64;
-    for b in bytes {
-        hash ^= *b as u64;
-        hash = hash.wrapping_mul(0x0000_0100_0000_01b3u64);
-    }
-    hash
-}
-
-pub(crate) fn hover_timer_token_for(
-    kind: u64,
-    element: fret_ui::elements::GlobalElementId,
-) -> TimerToken {
-    let mut hash = 0xcbf2_9ce4_8422_2325u64;
-    for b in kind.to_le_bytes() {
-        hash ^= b as u64;
-        hash = hash.wrapping_mul(0x0000_0100_0000_01b3u64);
-    }
-    for b in element.0.to_le_bytes() {
-        hash ^= b as u64;
-        hash = hash.wrapping_mul(0x0000_0100_0000_01b3u64);
-    }
-    TimerToken(hash)
 }

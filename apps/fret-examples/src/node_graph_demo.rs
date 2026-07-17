@@ -11,6 +11,7 @@ use fret_node::ui::{
     EdgePaintOverrideV1, NodeGraphDiagnosticsConfig, NodeGraphPaintOverridesMap,
     NodeGraphPaintOverridesRef, NodeGraphSurfaceBinding, node_graph_surface_in,
 };
+use fret_runtime::Application;
 use serde_json::Value;
 
 const ENV_DIAGNOSTICS: &str = "FRET_DIAG";
@@ -32,7 +33,7 @@ pub fn run() -> anyhow::Result<()> {
 }
 
 impl View for NodeGraphDemoView {
-    fn init(app: &mut App, _window: WindowId) -> Self {
+    fn init(app: &mut Application, _window: WindowId) -> Self {
         let surface = NodeGraphSurfaceBinding::new(
             app.models_mut(),
             demo_graph(),

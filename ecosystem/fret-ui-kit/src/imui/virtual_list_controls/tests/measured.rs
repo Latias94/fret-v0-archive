@@ -3,7 +3,7 @@ use super::*;
 #[test]
 fn measured_virtual_list_rows_keep_content_overflow_visible_for_measurement() {
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
 
     let row = fret_ui::elements::with_element_cx(
         &mut app,

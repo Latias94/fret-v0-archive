@@ -2,8 +2,8 @@ use super::*;
 
 #[test]
 fn line_plot_panel_box_zoom_updates_controlled_view_bounds_on_declarative_path() {
-    let mut app = TestHost::default();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_debug_enabled(true);
     let window = AppWindowId::default();
     ui.set_window(window);
@@ -121,8 +121,8 @@ fn line_plot_panel_box_zoom_updates_controlled_view_bounds_on_declarative_path()
 
 #[test]
 fn line_plot_panel_query_drag_updates_query_on_declarative_path() {
-    let mut app = TestHost::default();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_debug_enabled(true);
     let window = AppWindowId::default();
     ui.set_window(window);
@@ -238,8 +238,8 @@ fn line_plot_panel_query_drag_updates_query_on_declarative_path() {
 
 #[test]
 fn line_plot_panel_query_drag_updates_output_query_on_declarative_path() {
-    let mut app = TestHost::default();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_debug_enabled(true);
     let window = AppWindowId::default();
     ui.set_window(window);
@@ -369,8 +369,8 @@ fn line_plot_panel_query_drag_updates_output_query_on_declarative_path() {
 
 #[test]
 fn line_plot_panel_paints_query_selection_on_declarative_path() {
-    let mut app = TestHost::default();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_debug_enabled(true);
     let window = AppWindowId::default();
     ui.set_window(window);
@@ -494,8 +494,8 @@ fn line_plot_panel_paints_query_selection_on_declarative_path() {
 
 #[test]
 fn line_plot_panel_paints_box_zoom_selection_on_declarative_path() {
-    let mut app = TestHost::default();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_debug_enabled(true);
     let window = AppWindowId::default();
     ui.set_window(window);
@@ -612,8 +612,8 @@ fn line_plot_panel_paints_box_zoom_selection_on_declarative_path() {
 
 #[test]
 fn line_plot_panel_paints_query_selection_tooltip_on_declarative_path() {
-    let mut app = TestHost::default();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_debug_enabled(true);
     let window = AppWindowId::default();
     ui.set_window(window);
@@ -717,8 +717,8 @@ fn line_plot_panel_paints_query_selection_tooltip_on_declarative_path() {
 
 #[test]
 fn line_plot_panel_paints_box_zoom_selection_tooltip_on_declarative_path() {
-    let mut app = TestHost::default();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_debug_enabled(true);
     let window = AppWindowId::default();
     ui.set_window(window);

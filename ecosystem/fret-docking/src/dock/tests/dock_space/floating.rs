@@ -4,10 +4,10 @@ use super::*;
 fn public_declarative_dock_space_entry_point_paints_floating_chrome() {
     struct EmptyRegistry;
 
-    impl DockPanelElementRegistry<TestHost> for EmptyRegistry {
+    impl DockPanelElementRegistry for EmptyRegistry {
         fn render_panel(
             &self,
-            cx: &mut fret_ui::ElementContext<'_, TestHost>,
+            cx: &mut fret_ui::ElementContext<'_>,
             _window: AppWindowId,
             _panel: &PanelKey,
         ) -> Option<fret_ui::element::AnyElement> {
@@ -27,18 +27,15 @@ fn public_declarative_dock_space_entry_point_paints_floating_chrome() {
         Size::new(Px(220.0), Px(150.0)),
     );
 
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     app.set_global(DockManager::default());
-    app.with_global_mut(
-        DockPanelElementRegistryService::<TestHost>::default,
-        |svc, _app| {
-            svc.set(Arc::new(EmptyRegistry));
-        },
-    );
+    app.with_global_mut(DockPanelElementRegistryService::default, |svc, _app| {
+        svc.set(Arc::new(EmptyRegistry));
+    });
     app.with_global_mut(DockManager::default, |dock, _app| {
         dock.ensure_panel(&main_panel, || crate::DockPanel {
             title: "Main".to_string(),
@@ -135,10 +132,10 @@ fn public_declarative_dock_space_entry_point_paints_floating_chrome() {
 fn public_declarative_dock_space_entry_point_hovers_floating_chrome() {
     struct EmptyRegistry;
 
-    impl DockPanelElementRegistry<TestHost> for EmptyRegistry {
+    impl DockPanelElementRegistry for EmptyRegistry {
         fn render_panel(
             &self,
-            cx: &mut fret_ui::ElementContext<'_, TestHost>,
+            cx: &mut fret_ui::ElementContext<'_>,
             _window: AppWindowId,
             _panel: &PanelKey,
         ) -> Option<fret_ui::element::AnyElement> {
@@ -158,18 +155,15 @@ fn public_declarative_dock_space_entry_point_hovers_floating_chrome() {
         Size::new(Px(220.0), Px(150.0)),
     );
 
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     app.set_global(DockManager::default());
-    app.with_global_mut(
-        DockPanelElementRegistryService::<TestHost>::default,
-        |svc, _app| {
-            svc.set(Arc::new(EmptyRegistry));
-        },
-    );
+    app.with_global_mut(DockPanelElementRegistryService::default, |svc, _app| {
+        svc.set(Arc::new(EmptyRegistry));
+    });
     app.with_global_mut(DockManager::default, |dock, _app| {
         dock.ensure_panel(&main_panel, || crate::DockPanel {
             title: "Main".to_string(),
@@ -320,10 +314,10 @@ fn public_declarative_dock_space_entry_point_hovers_floating_chrome() {
 fn public_declarative_dock_space_entry_point_closes_floating_chrome() {
     struct EmptyRegistry;
 
-    impl DockPanelElementRegistry<TestHost> for EmptyRegistry {
+    impl DockPanelElementRegistry for EmptyRegistry {
         fn render_panel(
             &self,
-            cx: &mut fret_ui::ElementContext<'_, TestHost>,
+            cx: &mut fret_ui::ElementContext<'_>,
             _window: AppWindowId,
             _panel: &PanelKey,
         ) -> Option<fret_ui::element::AnyElement> {
@@ -343,18 +337,15 @@ fn public_declarative_dock_space_entry_point_closes_floating_chrome() {
         Size::new(Px(220.0), Px(150.0)),
     );
 
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     app.set_global(DockManager::default());
-    app.with_global_mut(
-        DockPanelElementRegistryService::<TestHost>::default,
-        |svc, _app| {
-            svc.set(Arc::new(EmptyRegistry));
-        },
-    );
+    app.with_global_mut(DockPanelElementRegistryService::default, |svc, _app| {
+        svc.set(Arc::new(EmptyRegistry));
+    });
     let (main_tabs, floating) = app.with_global_mut(DockManager::default, |dock, _app| {
         dock.ensure_panel(&main_panel, || crate::DockPanel {
             title: "Main".to_string(),
@@ -445,7 +436,7 @@ fn public_declarative_dock_space_entry_point_closes_floating_chrome() {
         }),
     );
 
-    let effects = app.take_effects();
+    let effects = take_effects(&mut app);
     assert!(
         effects.iter().any(|effect| matches!(
             effect,
@@ -475,10 +466,10 @@ fn public_declarative_dock_space_entry_point_closes_floating_chrome() {
 fn public_declarative_dock_space_entry_point_drags_floating_title_bar() {
     struct EmptyRegistry;
 
-    impl DockPanelElementRegistry<TestHost> for EmptyRegistry {
+    impl DockPanelElementRegistry for EmptyRegistry {
         fn render_panel(
             &self,
-            cx: &mut fret_ui::ElementContext<'_, TestHost>,
+            cx: &mut fret_ui::ElementContext<'_>,
             _window: AppWindowId,
             _panel: &PanelKey,
         ) -> Option<fret_ui::element::AnyElement> {
@@ -498,18 +489,15 @@ fn public_declarative_dock_space_entry_point_drags_floating_title_bar() {
         Size::new(Px(220.0), Px(150.0)),
     );
 
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     app.set_global(DockManager::default());
-    app.with_global_mut(
-        DockPanelElementRegistryService::<TestHost>::default,
-        |svc, _app| {
-            svc.set(Arc::new(EmptyRegistry));
-        },
-    );
+    app.with_global_mut(DockPanelElementRegistryService::default, |svc, _app| {
+        svc.set(Arc::new(EmptyRegistry));
+    });
     let floating = app.with_global_mut(DockManager::default, |dock, _app| {
         dock.ensure_panel(&main_panel, || crate::DockPanel {
             title: "Main".to_string(),
@@ -598,7 +586,7 @@ fn public_declarative_dock_space_entry_point_drags_floating_title_bar() {
         }),
     );
 
-    let effects = app.take_effects();
+    let effects = take_effects(&mut app);
     assert!(
         effects.iter().any(|effect| matches!(
             effect,
@@ -635,10 +623,10 @@ fn public_declarative_dock_space_entry_point_drags_floating_title_bar() {
 fn public_declarative_dock_space_entry_point_merges_floating_title_bar_drag_on_center_drop() {
     struct EmptyRegistry;
 
-    impl DockPanelElementRegistry<TestHost> for EmptyRegistry {
+    impl DockPanelElementRegistry for EmptyRegistry {
         fn render_panel(
             &self,
-            cx: &mut fret_ui::ElementContext<'_, TestHost>,
+            cx: &mut fret_ui::ElementContext<'_>,
             _window: AppWindowId,
             _panel: &PanelKey,
         ) -> Option<fret_ui::element::AnyElement> {
@@ -658,22 +646,24 @@ fn public_declarative_dock_space_entry_point_merges_floating_title_bar_drag_on_c
         Size::new(Px(140.0), Px(120.0)),
     );
 
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
-    app.set_global(fret_runtime::DockingInteractionSettings {
-        tab_drag_threshold: Px(4.0),
-        ..Default::default()
-    });
-    app.set_global(DockManager::default());
-    app.with_global_mut(
-        DockPanelElementRegistryService::<TestHost>::default,
-        |svc, _app| {
-            svc.set(Arc::new(EmptyRegistry));
+    app.provide_resource(
+        app.app_scope(),
+        fret_runtime::ui_resources::DOCKING_INTERACTION_SETTINGS,
+        fret_runtime::DockingInteractionSettings {
+            tab_drag_threshold: Px(4.0),
+            ..Default::default()
         },
-    );
+    )
+    .unwrap();
+    app.set_global(DockManager::default());
+    app.with_global_mut(DockPanelElementRegistryService::default, |svc, _app| {
+        svc.set(Arc::new(EmptyRegistry));
+    });
     let (main_tabs, floating) = app.with_global_mut(DockManager::default, |dock, _app| {
         dock.ensure_panel(&main_panel, || crate::DockPanel {
             title: "Main".to_string(),
@@ -747,7 +737,7 @@ fn public_declarative_dock_space_entry_point_merges_floating_title_bar_drag_on_c
             pointer_type: fret_core::PointerType::Mouse,
         }),
     );
-    let _ = app.take_effects();
+    let _ = take_effects(&mut app);
     ui.dispatch_event(
         &mut app,
         &mut services,
@@ -777,7 +767,7 @@ fn public_declarative_dock_space_entry_point_merges_floating_title_bar_drag_on_c
         ),
         "expected declarative floating title-bar drag to resolve a center dock hover, got: {hover:?}"
     );
-    let _ = app.take_effects();
+    let _ = take_effects(&mut app);
 
     ui.dispatch_event(
         &mut app,
@@ -793,7 +783,7 @@ fn public_declarative_dock_space_entry_point_merges_floating_title_bar_drag_on_c
         }),
     );
 
-    let effects = app.take_effects();
+    let effects = take_effects(&mut app);
     assert!(
         effects.iter().any(|effect| matches!(
             effect,

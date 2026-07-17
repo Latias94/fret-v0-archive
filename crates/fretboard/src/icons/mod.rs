@@ -505,7 +505,8 @@ mod tests {
         let cargo_toml =
             std::fs::read_to_string(out_dir.join("Cargo.toml")).expect("generated Cargo.toml");
         assert!(cargo_toml.contains("fret-icons = { path = "));
-        assert!(cargo_toml.contains("fret-app = { path = "));
+        assert!(cargo_toml.contains("fret-runtime = { path = "));
+        assert!(!cargo_toml.contains("fret-app = { path = "));
         assert!(cargo_toml.contains("fret-core = { path = "));
 
         let readme =

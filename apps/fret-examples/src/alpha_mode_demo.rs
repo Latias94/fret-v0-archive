@@ -1,9 +1,9 @@
-use fret_app::{App, Effect};
 use fret_core::{
     AlphaMode, AppWindowId, Color, Corners, DrawOrder, Edges, Event, ImageColorInfo, ImageId, Px,
     Rect, SceneOp, Size,
 };
 use fret_launch::{FnDriver, WinitEventContext, WinitRenderContext, WinitRunnerConfig};
+use fret_runtime::{Application, Effect};
 
 struct AlphaModeDemoState {
     pending_straight: Option<fret_core::ImageUploadToken>,
@@ -43,7 +43,11 @@ fn premultiply_rgba8_in_place(bytes: &mut [u8]) {
     }
 }
 
-fn create_window_state(_driver: &mut (), app: &mut App, window: AppWindowId) -> AlphaModeDemoState {
+fn create_window_state(
+    _driver: &mut (),
+    app: &mut Application,
+    window: AppWindowId,
+) -> AlphaModeDemoState {
     let image_size = (320, 160);
 
     let straight_bytes = generate_straight_alpha_gradient_rgba8(image_size.0, image_size.1);
@@ -241,7 +245,7 @@ pub fn run() -> anyhow::Result<()> {
             main_window_size: fret_launch::WindowLogicalSize::new(920.0, 320.0),
             ..Default::default()
         },
-        App::new(),
+        Application::new(),
         driver,
     )
     .map_err(anyhow::Error::from)

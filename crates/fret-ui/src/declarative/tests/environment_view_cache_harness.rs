@@ -7,7 +7,6 @@ use super::*;
 use fret_mechanism_harness::{
     MechanismCase, MechanismHarness, MechanismSuite, ObservedTree, ScenarioObserveError,
 };
-use fret_runtime::GlobalsHost;
 use serde::Deserialize;
 
 const ENVIRONMENT_VIEW_CACHE_INVALIDATION: &str = include_str!(concat!(
@@ -118,7 +117,7 @@ fn observe_environment_view_cache_case(
 ) -> Result<ObservedTree, ScenarioObserveError> {
     let window = AppWindowId::default();
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     ui.set_debug_enabled(true);
     ui.set_view_cache_enabled(true);
@@ -253,7 +252,7 @@ fn apply_environment_value(
 }
 
 fn observe_environment_query(
-    cx: &mut ElementContext<'_, TestHost>,
+    cx: &mut ElementContext<'_>,
     query: EnvironmentQueryFixture,
     invalidation: Invalidation,
 ) -> i64 {

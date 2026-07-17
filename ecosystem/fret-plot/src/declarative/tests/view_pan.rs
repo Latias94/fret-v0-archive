@@ -2,8 +2,8 @@ use super::*;
 
 #[test]
 fn line_plot_panel_uses_controlled_view_bounds_on_declarative_path() {
-    let mut app = TestHost::default();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_debug_enabled(true);
     let window = AppWindowId::default();
     ui.set_window(window);
@@ -99,8 +99,8 @@ fn line_plot_panel_uses_controlled_view_bounds_on_declarative_path() {
 
 #[test]
 fn line_plot_panel_pans_controlled_view_bounds_on_declarative_path() {
-    let mut app = TestHost::default();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_debug_enabled(true);
     let window = AppWindowId::default();
     ui.set_window(window);
@@ -212,8 +212,8 @@ fn line_plot_panel_pans_controlled_view_bounds_on_declarative_path() {
 
 #[test]
 fn line_plot_panel_pan_respects_x_pan_lock_on_declarative_path() {
-    let mut app = TestHost::default();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_debug_enabled(true);
     let window = AppWindowId::default();
     ui.set_window(window);
@@ -307,8 +307,8 @@ fn line_plot_panel_pan_respects_x_pan_lock_on_declarative_path() {
 
 #[test]
 fn line_plot_panel_pan_respects_y_pan_lock_on_declarative_path() {
-    let mut app = TestHost::default();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_debug_enabled(true);
     let window = AppWindowId::default();
     ui.set_window(window);
@@ -402,8 +402,8 @@ fn line_plot_panel_pan_respects_y_pan_lock_on_declarative_path() {
 
 #[test]
 fn line_plot_panel_pan_noops_when_both_axes_locked_on_declarative_path() {
-    let mut app = TestHost::default();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_debug_enabled(true);
     let window = AppWindowId::default();
     ui.set_window(window);

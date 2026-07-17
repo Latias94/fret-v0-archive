@@ -1,6 +1,6 @@
 use super::super::*;
 
-pub(in crate::imui::facade_writer) fn child_region<H: UiHost, W>(
+pub(in crate::imui::facade_writer) fn child_region<H, W>(
     ui: &mut W,
     build_focus: BuildFocus,
     id: &str,
@@ -12,7 +12,7 @@ where
     child_region_with_options(ui, build_focus, id, ChildRegionOptions::default(), f)
 }
 
-pub(in crate::imui::facade_writer) fn child_region_with_options<H: UiHost, W>(
+pub(in crate::imui::facade_writer) fn child_region_with_options<H, W>(
     ui: &mut W,
     build_focus: BuildFocus,
     id: &str,

@@ -37,7 +37,7 @@ pub use fret_executor::{
     LegacyLocalFutureDriver, LegacySendFutureDriver,
 };
 use fret_runtime::{
-    DispatcherHandle, InboxDrainHost, InboxDrainRegistry, Model, ModelId, ModelStore, UiHost,
+    Application, DispatcherHandle, InboxDrainHost, InboxDrainRegistry, Model, ModelId, ModelStore,
     WeakModel,
 };
 
@@ -283,6 +283,30 @@ impl<TIn: 'static, TOut: 'static> Clone for MutationHandle<TIn, TOut> {
     }
 }
 
+trait MutationModelAccess {
+    fn read_model<T: Any, R>(&self, model: &Model<T>, read: impl FnOnce(&T) -> R) -> Option<R>;
+
+    fn update_model<T: Any, R>(
+        &mut self,
+        model: &Model<T>,
+        update: impl FnOnce(&mut T) -> R,
+    ) -> Option<R>;
+}
+
+impl MutationModelAccess for ModelStore {
+    fn read_model<T: Any, R>(&self, model: &Model<T>, read: impl FnOnce(&T) -> R) -> Option<R> {
+        self.read(model, read).ok()
+    }
+
+    fn update_model<T: Any, R>(
+        &mut self,
+        model: &Model<T>,
+        update: impl FnOnce(&mut T) -> R,
+    ) -> Option<R> {
+        self.update(model, update).ok()
+    }
+}
+
 impl<TIn: 'static, TOut: 'static> MutationHandle<TIn, TOut> {
     pub fn model(&self) -> &Model<MutationState<TIn, TOut>> {
         &self.model
@@ -321,6 +345,19 @@ impl<TIn: 'static, TOut: 'static> MutationHandle<TIn, TOut> {
         TIn: Any + Send + Sync + 'static,
         TOut: Any + Send + Sync + 'static,
     {
+        self.submit_with(models, window, input)
+    }
+
+    fn submit_with(
+        &self,
+        models: &mut impl MutationModelAccess,
+        window: AppWindowId,
+        input: TIn,
+    ) -> bool
+    where
+        TIn: Any + Send + Sync + 'static,
+        TOut: Any + Send + Sync + 'static,
+    {
         let input = Arc::new(input);
         let Some(spawner) = self.spawner.as_deref() else {
             self.set_submit_error(
@@ -337,9 +374,12 @@ impl<TIn: 'static, TOut: 'static> MutationHandle<TIn, TOut> {
             (MutationRuntimeHandle::Ready(runtime), MutationSubmitter::Send(submitter)) => runtime
                 .submit_send(
                     models,
-                    window,
-                    input,
-                    &self.policy,
+                    MutationSubmission {
+                        state: &self.model,
+                        window,
+                        input,
+                        policy: &self.policy,
+                    },
                     spawner,
                     submitter.clone(),
                 )
@@ -350,9 +390,12 @@ impl<TIn: 'static, TOut: 'static> MutationHandle<TIn, TOut> {
             (MutationRuntimeHandle::Ready(runtime), MutationSubmitter::Local(submitter)) => runtime
                 .submit_local(
                     models,
-                    window,
-                    input,
-                    &self.policy,
+                    MutationSubmission {
+                        state: &self.model,
+                        window,
+                        input,
+                        policy: &self.policy,
+                    },
                     spawner,
                     submitter.clone(),
                 )
@@ -381,14 +424,21 @@ impl<TIn: 'static, TOut: 'static> MutationHandle<TIn, TOut> {
         TIn: Any + Clone + Send + Sync + 'static,
         TOut: Any + Send + Sync + 'static,
     {
+        self.retry_last_with(models, window)
+    }
+
+    fn retry_last_with(&self, models: &mut impl MutationModelAccess, window: AppWindowId) -> bool
+    where
+        TIn: Any + Clone + Send + Sync + 'static,
+        TOut: Any + Send + Sync + 'static,
+    {
         let last_input = models
-            .read(&self.model, |st| st.input.as_deref().cloned())
-            .ok()
+            .read_model(&self.model, |st| st.input.as_deref().cloned())
             .flatten();
         let Some(last_input) = last_input else {
             return false;
         };
-        self.submit(models, window, last_input)
+        self.submit_with(models, window, last_input)
     }
 
     pub fn cancel(&self, models: &mut ModelStore) -> bool
@@ -396,8 +446,16 @@ impl<TIn: 'static, TOut: 'static> MutationHandle<TIn, TOut> {
         TIn: Any + Send + Sync + 'static,
         TOut: Any + Send + Sync + 'static,
     {
+        self.cancel_with(models)
+    }
+
+    fn cancel_with(&self, models: &mut impl MutationModelAccess) -> bool
+    where
+        TIn: Any + Send + Sync + 'static,
+        TOut: Any + Send + Sync + 'static,
+    {
         match &self.runtime {
-            MutationRuntimeHandle::Ready(runtime) => runtime.cancel(models),
+            MutationRuntimeHandle::Ready(runtime) => runtime.cancel(models, &self.model),
             MutationRuntimeHandle::MissingDispatcher(_) => false,
         }
     }
@@ -407,14 +465,22 @@ impl<TIn: 'static, TOut: 'static> MutationHandle<TIn, TOut> {
         TIn: Any + Send + Sync + 'static,
         TOut: Any + Send + Sync + 'static,
     {
-        let cancelled = self.cancel(models);
+        self.reset_with(models)
+    }
+
+    fn reset_with(&self, models: &mut impl MutationModelAccess) -> bool
+    where
+        TIn: Any + Send + Sync + 'static,
+        TOut: Any + Send + Sync + 'static,
+    {
+        let cancelled = self.cancel_with(models);
         if let MutationRuntimeHandle::Ready(runtime) = &self.runtime {
             runtime.completion_token.store(0, Ordering::SeqCst);
             runtime.success_token.store(0, Ordering::SeqCst);
         }
         let reset = models
-            .update(&self.model, |st| *st = MutationState::default())
-            .is_ok();
+            .update_model(&self.model, |st| *st = MutationState::default())
+            .is_some();
         cancelled || reset
     }
 
@@ -452,11 +518,11 @@ impl<TIn: 'static, TOut: 'static> MutationHandle<TIn, TOut> {
 
     fn set_submit_error(
         &self,
-        models: &mut ModelStore,
+        models: &mut impl MutationModelAccess,
         input: Option<Arc<TIn>>,
         err: MutationError,
     ) {
-        let _ = models.update(&self.model, |st| {
+        let _ = models.update_model(&self.model, |st| {
             st.status = MutationStatus::Error;
             if let Some(input) = input {
                 st.input = Some(input);
@@ -496,6 +562,13 @@ struct MutationTasks {
 struct MutationStartFailure {
     submission_id: u64,
     error: MutationError,
+}
+
+struct MutationSubmission<'a, TIn, TOut> {
+    state: &'a Model<MutationState<TIn, TOut>>,
+    window: AppWindowId,
+    input: Arc<TIn>,
+    policy: &'a MutationPolicy,
 }
 
 impl MutationStartFailure {
@@ -542,14 +615,18 @@ impl<TIn: Any + Send + Sync + 'static, TOut: Any + Send + Sync + 'static>
 
     fn submit_send(
         &self,
-        models: &mut ModelStore,
-        window: AppWindowId,
-        input: Arc<TIn>,
-        policy: &MutationPolicy,
+        models: &mut impl MutationModelAccess,
+        submission: MutationSubmission<'_, TIn, TOut>,
         spawner: &dyn LegacyFutureSpawner,
         submit: Arc<SendSubmitFn<TIn, TOut>>,
     ) -> Result<bool, MutationError> {
-        let Some(submission_id) = self.prepare_submit(models, input.clone(), policy)? else {
+        let MutationSubmission {
+            state,
+            window,
+            input,
+            policy,
+        } = submission;
+        let Some(submission_id) = self.prepare_submit(models, state, input.clone(), policy)? else {
             return Ok(false);
         };
 
@@ -595,7 +672,7 @@ impl<TIn: Any + Send + Sync + 'static, TOut: Any + Send + Sync + 'static>
                     submission_id,
                     error: terminal_error,
                 };
-                let applied = self.update_state(models, |state| failure.apply(state));
+                let applied = self.update_state(models, state, |state| failure.apply(state));
                 self.finish_submission_start_failure(submission_id, applied);
                 return Ok(true);
             }
@@ -606,14 +683,18 @@ impl<TIn: Any + Send + Sync + 'static, TOut: Any + Send + Sync + 'static>
 
     fn submit_local(
         &self,
-        models: &mut ModelStore,
-        window: AppWindowId,
-        input: Arc<TIn>,
-        policy: &MutationPolicy,
+        models: &mut impl MutationModelAccess,
+        submission: MutationSubmission<'_, TIn, TOut>,
         spawner: &dyn LegacyFutureSpawner,
         submit: Rc<LocalSubmitFn<TIn, TOut>>,
     ) -> Result<bool, MutationError> {
-        let Some(submission_id) = self.prepare_submit(models, input.clone(), policy)? else {
+        let MutationSubmission {
+            state,
+            window,
+            input,
+            policy,
+        } = submission;
+        let Some(submission_id) = self.prepare_submit(models, state, input.clone(), policy)? else {
             return Ok(false);
         };
 
@@ -660,7 +741,7 @@ impl<TIn: Any + Send + Sync + 'static, TOut: Any + Send + Sync + 'static>
                     submission_id,
                     error: terminal_error,
                 };
-                let applied = self.update_state(models, |state| failure.apply(state));
+                let applied = self.update_state(models, state, |state| failure.apply(state));
                 self.finish_submission_start_failure(submission_id, applied);
                 return Ok(true);
             }
@@ -672,7 +753,8 @@ impl<TIn: Any + Send + Sync + 'static, TOut: Any + Send + Sync + 'static>
 
     fn prepare_submit(
         &self,
-        models: &mut ModelStore,
+        models: &mut impl MutationModelAccess,
+        state: &Model<MutationState<TIn, TOut>>,
         input: Arc<TIn>,
         policy: &MutationPolicy,
     ) -> Result<Option<u64>, MutationError> {
@@ -698,7 +780,7 @@ impl<TIn: Any + Send + Sync + 'static, TOut: Any + Send + Sync + 'static>
         self.completion_token.store(0, Ordering::SeqCst);
         self.success_token.store(0, Ordering::SeqCst);
         let applied = self
-            .update_state(models, |st| {
+            .update_state(models, state, |st| {
                 st.status = MutationStatus::Running;
                 st.input = Some(input);
                 st.error = None;
@@ -741,6 +823,15 @@ impl<TIn: Any + Send + Sync + 'static, TOut: Any + Send + Sync + 'static>
 
     fn update_state<R>(
         &self,
+        models: &mut impl MutationModelAccess,
+        state: &Model<MutationState<TIn, TOut>>,
+        f: impl FnOnce(&mut MutationState<TIn, TOut>) -> R,
+    ) -> Option<R> {
+        models.update_model(state, f)
+    }
+
+    fn update_state_by_id<R>(
+        &self,
         models: &mut ModelStore,
         f: impl FnOnce(&mut MutationState<TIn, TOut>) -> R,
     ) -> Option<R> {
@@ -753,7 +844,11 @@ impl<TIn: Any + Send + Sync + 'static, TOut: Any + Send + Sync + 'static>
             .flatten()
     }
 
-    fn cancel(&self, models: &mut ModelStore) -> bool {
+    fn cancel(
+        &self,
+        models: &mut impl MutationModelAccess,
+        state: &Model<MutationState<TIn, TOut>>,
+    ) -> bool {
         self.latest_submission_id.fetch_add(1, Ordering::SeqCst);
         self.reap_terminal_tasks();
         let (had_active, active) = {
@@ -765,7 +860,7 @@ impl<TIn: Any + Send + Sync + 'static, TOut: Any + Send + Sync + 'static>
         }
         self.retire_tasks(active, true);
 
-        self.update_state(models, |st| {
+        self.update_state(models, state, |st| {
             st.status = MutationStatus::Idle;
             st.inflight = None;
             st.updated_at = Some(Instant::now());
@@ -792,7 +887,7 @@ impl<TIn: Any + Send + Sync + 'static, TOut: Any + Send + Sync + 'static>
 
         let mut next_completion_token = 0;
         let mut next_success_token = 0;
-        let applied = self.update_state(host.models_mut(), |st| {
+        let applied = self.update_state_by_id(host.models_mut(), |st| {
             if st.inflight != Some(msg.submission_id) {
                 return false;
             }
@@ -904,14 +999,13 @@ struct MutationRuntimeRegistry {
 }
 
 impl MutationRuntimeRegistry {
-    fn runtime_for<H, TIn, TOut>(
+    fn runtime_for<TIn, TOut>(
         &mut self,
-        app: &mut H,
+        app: &mut Application,
         state: &Model<MutationState<TIn, TOut>>,
         dispatcher: DispatcherHandle,
     ) -> Arc<MutationRuntime<TIn, TOut>>
     where
-        H: UiHost,
         TIn: Any + Send + Sync + 'static,
         TOut: Any + Send + Sync + 'static,
     {
@@ -940,12 +1034,11 @@ impl MutationRuntimeRegistry {
     }
 }
 
-fn ensure_runtime<H, TIn, TOut>(
-    app: &mut H,
+fn ensure_runtime<TIn, TOut>(
+    app: &mut Application,
     state: &Model<MutationState<TIn, TOut>>,
 ) -> MutationRuntimeHandle<TIn, TOut>
 where
-    H: UiHost,
     TIn: Any + Send + Sync + 'static,
     TOut: Any + Send + Sync + 'static,
 {
@@ -979,8 +1072,22 @@ where
 #[cfg(feature = "ui")]
 pub mod ui {
     use super::*;
-    use fret_ui::action::{ActionCx, UiActionHost};
-    use fret_ui::{ElementContext, UiHost};
+    use fret_ui::ElementContext;
+    use fret_ui::action::ActionCx;
+
+    impl MutationModelAccess for ActionCx<'_> {
+        fn read_model<T: Any, R>(&self, model: &Model<T>, read: impl FnOnce(&T) -> R) -> Option<R> {
+            ActionCx::read_model(self, model, read)
+        }
+
+        fn update_model<T: Any, R>(
+            &mut self,
+            model: &Model<T>,
+            update: impl FnOnce(&mut T) -> R,
+        ) -> Option<R> {
+            ActionCx::update_model(self, model, update)
+        }
+    }
 
     pub trait MutationElementContextExt {
         fn use_mutation_async<TIn, TOut, Fut>(
@@ -1004,7 +1111,7 @@ pub mod ui {
             Fut: Future<Output = Result<TOut, MutationError>> + 'static;
     }
 
-    impl<'a, H: UiHost> MutationElementContextExt for ElementContext<'a, H> {
+    impl MutationElementContextExt for ElementContext<'_> {
         fn use_mutation_async<TIn, TOut, Fut>(
             &mut self,
             policy: MutationPolicy,
@@ -1043,86 +1150,78 @@ pub mod ui {
     }
 
     pub trait MutationHandleActionExt<TIn: 'static, TOut: 'static> {
-        fn submit_action(
-            &self,
-            host: &mut dyn UiActionHost,
-            action_cx: ActionCx,
-            input: TIn,
-        ) -> bool
+        fn submit_action(&self, action_cx: &mut ActionCx<'_>, input: TIn) -> bool
         where
             TIn: Any + Send + Sync + 'static,
             TOut: Any + Send + Sync + 'static;
 
-        fn retry_last_action(&self, host: &mut dyn UiActionHost, action_cx: ActionCx) -> bool
+        fn retry_last_action(&self, action_cx: &mut ActionCx<'_>) -> bool
         where
             TIn: Any + Clone + Send + Sync + 'static,
             TOut: Any + Send + Sync + 'static;
 
-        fn cancel_action(&self, host: &mut dyn UiActionHost, action_cx: ActionCx) -> bool
+        fn cancel_action(&self, action_cx: &mut ActionCx<'_>) -> bool
         where
             TIn: Any + Send + Sync + 'static,
             TOut: Any + Send + Sync + 'static;
 
-        fn reset_action(&self, host: &mut dyn UiActionHost, action_cx: ActionCx) -> bool
+        fn reset_action(&self, action_cx: &mut ActionCx<'_>) -> bool
         where
             TIn: Any + Send + Sync + 'static,
             TOut: Any + Send + Sync + 'static;
     }
 
     impl<TIn: 'static, TOut: 'static> MutationHandleActionExt<TIn, TOut> for MutationHandle<TIn, TOut> {
-        fn submit_action(
-            &self,
-            host: &mut dyn UiActionHost,
-            action_cx: ActionCx,
-            input: TIn,
-        ) -> bool
+        fn submit_action(&self, action_cx: &mut ActionCx<'_>, input: TIn) -> bool
         where
             TIn: Any + Send + Sync + 'static,
             TOut: Any + Send + Sync + 'static,
         {
-            let changed = self.submit(host.models_mut(), action_cx.window, input);
+            let window = action_cx.window();
+            let changed = self.submit_with(action_cx, window, input);
             if changed {
-                host.request_redraw(action_cx.window);
-                host.notify(action_cx);
+                action_cx.request_redraw();
+                action_cx.notify();
             }
             changed
         }
 
-        fn retry_last_action(&self, host: &mut dyn UiActionHost, action_cx: ActionCx) -> bool
+        fn retry_last_action(&self, action_cx: &mut ActionCx<'_>) -> bool
         where
             TIn: Any + Clone + Send + Sync + 'static,
             TOut: Any + Send + Sync + 'static,
         {
-            let changed = self.retry_last(host.models_mut(), action_cx.window);
+            let window = action_cx.window();
+            let changed = self.retry_last_with(action_cx, window);
             if changed {
-                host.request_redraw(action_cx.window);
-                host.notify(action_cx);
+                action_cx.request_redraw();
+                action_cx.notify();
             }
             changed
         }
 
-        fn cancel_action(&self, host: &mut dyn UiActionHost, action_cx: ActionCx) -> bool
+        fn cancel_action(&self, action_cx: &mut ActionCx<'_>) -> bool
         where
             TIn: Any + Send + Sync + 'static,
             TOut: Any + Send + Sync + 'static,
         {
-            let changed = self.cancel(host.models_mut());
+            let changed = self.cancel_with(action_cx);
             if changed {
-                host.request_redraw(action_cx.window);
-                host.notify(action_cx);
+                action_cx.request_redraw();
+                action_cx.notify();
             }
             changed
         }
 
-        fn reset_action(&self, host: &mut dyn UiActionHost, action_cx: ActionCx) -> bool
+        fn reset_action(&self, action_cx: &mut ActionCx<'_>) -> bool
         where
             TIn: Any + Send + Sync + 'static,
             TOut: Any + Send + Sync + 'static,
         {
-            let changed = self.reset(host.models_mut());
+            let changed = self.reset_with(action_cx);
             if changed {
-                host.request_redraw(action_cx.window);
-                host.notify(action_cx);
+                action_cx.request_redraw();
+                action_cx.notify();
             }
             changed
         }
@@ -1132,17 +1231,17 @@ pub mod ui {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use fret_app::App;
     use fret_executor::{
         ExecutionStatus, FutureDrain, FutureDrainClaimed, FutureSpawnRejectReason,
         FutureSpawnRejected, InboxConfig, LegacyFutureSpawner, LegacyLocalFutureDriver,
         LegacySendFutureDriver,
     };
+    use fret_runtime::Application;
     use fret_runtime::{DispatchPriority, Dispatcher, ExecCapabilities, Runnable};
     use pollster::block_on;
     use std::cell::RefCell;
 
-    fn drain_inboxes(app: &mut App, window: Option<AppWindowId>) -> bool {
+    fn drain_inboxes(app: &mut Application, window: Option<AppWindowId>) -> bool {
         app.with_global_mut_untracked(InboxDrainRegistry::default, |registry, app| {
             registry.drain_all(app, window)
         })
@@ -1264,7 +1363,7 @@ mod tests {
 
     #[test]
     fn submit_send_updates_state_to_success() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let dispatcher = Arc::new(TestDispatcher::default());
         let dispatcher_handle: DispatcherHandle = dispatcher.clone();
         app.set_global::<DispatcherHandle>(dispatcher_handle);
@@ -1307,7 +1406,7 @@ mod tests {
 
     #[test]
     fn local_completion_drained_before_spawn_returns_does_not_leave_phantom_active_task() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let dispatcher: DispatcherHandle = Arc::new(TestDispatcher::default());
         app.set_global::<DispatcherHandle>(dispatcher.clone());
         let spawner: LegacyFutureSpawnerHandle = Arc::new(ReentrantLocalSpawner);
@@ -1319,7 +1418,7 @@ mod tests {
             .with_global_mut_untracked(MutationRuntimeRegistry::default, |registry, app| {
                 registry.runtime_for(app, &state, dispatcher)
             });
-        let mut host = App::new();
+        let mut host = Application::new();
         *host.models_mut() = app.models().clone();
         let runtime_for_drain = runtime.clone();
         REENTRANT_MUTATION_DRAIN.with(|slot| {
@@ -1355,7 +1454,7 @@ mod tests {
 
     #[test]
     fn stale_completion_flood_cannot_evict_the_latest_winner() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let dispatcher = Arc::new(TestDispatcher::default());
         let dispatcher_handle: DispatcherHandle = dispatcher.clone();
         app.set_global::<DispatcherHandle>(dispatcher_handle);
@@ -1408,7 +1507,7 @@ mod tests {
 
     #[test]
     fn rejected_send_spawn_transitions_to_terminal_error() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let dispatcher = Arc::new(TestDispatcher::default());
         let dispatcher_handle: DispatcherHandle = dispatcher.clone();
         app.set_global::<DispatcherHandle>(dispatcher_handle);
@@ -1441,7 +1540,7 @@ mod tests {
 
     #[test]
     fn queued_completion_cannot_revive_cancelled_mutation() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let dispatcher = Arc::new(TestDispatcher::default());
         let dispatcher_handle: DispatcherHandle = dispatcher.clone();
         app.set_global::<DispatcherHandle>(dispatcher_handle);
@@ -1484,7 +1583,7 @@ mod tests {
 
     #[test]
     fn cancel_inflight_retains_replaced_task_until_terminal() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let dispatcher = Arc::new(TestDispatcher::default());
         let dispatcher_handle: DispatcherHandle = dispatcher.clone();
         app.set_global::<DispatcherHandle>(dispatcher_handle);
@@ -1555,7 +1654,7 @@ mod tests {
 
     #[test]
     fn retry_last_replays_previous_input_explicitly() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let dispatcher = Arc::new(TestDispatcher::default());
         let dispatcher_handle: DispatcherHandle = dispatcher.clone();
         app.set_global::<DispatcherHandle>(dispatcher_handle);
@@ -1628,7 +1727,7 @@ mod tests {
 
     #[test]
     fn success_token_tracks_only_current_success_state() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let dispatcher = Arc::new(TestDispatcher::default());
         let dispatcher_handle: DispatcherHandle = dispatcher.clone();
         app.set_global::<DispatcherHandle>(dispatcher_handle);
@@ -1701,7 +1800,7 @@ mod tests {
 
     #[test]
     fn completion_token_tracks_each_terminal_completion() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let dispatcher = Arc::new(TestDispatcher::default());
         let dispatcher_handle: DispatcherHandle = dispatcher.clone();
         app.set_global::<DispatcherHandle>(dispatcher_handle);
@@ -1782,7 +1881,7 @@ mod tests {
 
     #[test]
     fn cancel_resets_running_state_to_idle() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let dispatcher = Arc::new(TestDispatcher::default());
         let dispatcher_handle: DispatcherHandle = dispatcher.clone();
         app.set_global::<DispatcherHandle>(dispatcher_handle);

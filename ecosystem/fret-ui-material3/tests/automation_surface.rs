@@ -9,7 +9,7 @@ use fret_core::{
     Size, UiServices,
 };
 use fret_runtime::{
-    ModelHost, PlatformCapabilities,
+    PlatformCapabilities,
     fret_i18n::{
         I18nLookup, I18nLookupError, I18nService, LocaleId, LocalizedMessage, MessageArgValue,
         MessageArgs, MessageKey,
@@ -22,24 +22,19 @@ mod support;
 
 use support::events::{pointer_down, pointer_move, pointer_up};
 use support::goldens::run_overlay_frame;
-use support::host::{FakeUiServices, TestHost};
+use support::host::{Application, FakeUiServices};
 use support::layout::{semantics_node_id_by_test_id, with_padding};
 use support::theme::{apply_material_theme, apply_material_theme_rtl};
 
-fn live_test_id_exists(
-    ui: &UiTree<TestHost>,
-    app: &TestHost,
-    window: AppWindowId,
-    id: &str,
-) -> bool {
+fn live_test_id_exists(ui: &UiTree, app: &Application, window: AppWindowId, id: &str) -> bool {
     fret_ui::declarative::live_test_id_matches_for_window(app, window, id)
         .into_iter()
         .any(|m| ui.debug_node_visual_bounds(m.node).is_some())
 }
 
 fn live_test_id_anchor_bounds(
-    ui: &UiTree<TestHost>,
-    app: &TestHost,
+    ui: &UiTree,
+    app: &Application,
     window: AppWindowId,
     id: &str,
 ) -> Rect {
@@ -53,8 +48,8 @@ fn live_test_id_anchor_bounds(
 }
 
 fn live_test_id_layout_bounds(
-    ui: &UiTree<TestHost>,
-    app: &TestHost,
+    ui: &UiTree,
+    app: &Application,
     window: AppWindowId,
     id: &str,
 ) -> Rect {
@@ -80,8 +75,8 @@ fn assert_px_close(actual: f32, expected: f32, context: &str) {
 }
 
 fn click_semantics_test_id(
-    ui: &mut UiTree<TestHost>,
-    app: &mut TestHost,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn UiServices,
     test_id: &str,
     pointer_id: PointerId,
@@ -99,7 +94,7 @@ fn click_semantics_test_id(
     ui.dispatch_event(app, services, &pointer_up(pointer_id, click_at));
 }
 
-fn semantics_node_disabled(ui: &UiTree<TestHost>, test_id: &str) -> bool {
+fn semantics_node_disabled(ui: &UiTree, test_id: &str) -> bool {
     ui.semantics_snapshot()
         .and_then(|snapshot| {
             snapshot
@@ -112,7 +107,7 @@ fn semantics_node_disabled(ui: &UiTree<TestHost>, test_id: &str) -> bool {
         .disabled
 }
 
-fn semantics_node_label(ui: &UiTree<TestHost>, test_id: &str) -> String {
+fn semantics_node_label(ui: &UiTree, test_id: &str) -> String {
     ui.semantics_snapshot()
         .and_then(|snapshot| {
             snapshot
@@ -126,7 +121,7 @@ fn semantics_node_label(ui: &UiTree<TestHost>, test_id: &str) -> String {
         .unwrap_or_else(|| panic!("expected semantics label for test_id {test_id}"))
 }
 
-fn semantics_node_value(ui: &UiTree<TestHost>, test_id: &str) -> Option<String> {
+fn semantics_node_value(ui: &UiTree, test_id: &str) -> Option<String> {
     ui.semantics_snapshot()
         .and_then(|snapshot| {
             snapshot
@@ -139,7 +134,7 @@ fn semantics_node_value(ui: &UiTree<TestHost>, test_id: &str) -> Option<String> 
         .clone()
 }
 
-fn semantics_node_role(ui: &UiTree<TestHost>, test_id: &str) -> SemanticsRole {
+fn semantics_node_role(ui: &UiTree, test_id: &str) -> SemanticsRole {
     ui.semantics_snapshot()
         .and_then(|snapshot| {
             snapshot
@@ -151,10 +146,7 @@ fn semantics_node_role(ui: &UiTree<TestHost>, test_id: &str) -> SemanticsRole {
         .role
 }
 
-fn semantics_node_checked_state(
-    ui: &UiTree<TestHost>,
-    test_id: &str,
-) -> Option<SemanticsCheckedState> {
+fn semantics_node_checked_state(ui: &UiTree, test_id: &str) -> Option<SemanticsCheckedState> {
     ui.semantics_snapshot()
         .and_then(|snapshot| {
             snapshot
@@ -167,7 +159,7 @@ fn semantics_node_checked_state(
         .checked_state
 }
 
-fn semantics_node_selected(ui: &UiTree<TestHost>, test_id: &str) -> bool {
+fn semantics_node_selected(ui: &UiTree, test_id: &str) -> bool {
     ui.semantics_snapshot()
         .and_then(|snapshot| {
             snapshot
@@ -261,8 +253,13 @@ impl I18nLookup for TimePickerStringLookup {
     }
 }
 
-fn install_time_picker_string_lookup(app: &mut TestHost) {
-    app.set_global(I18nService::default().with_lookup(Rc::new(TimePickerStringLookup)));
+fn install_time_picker_string_lookup(app: &mut Application) {
+    app.provide_resource(
+        app.app_scope(),
+        fret_runtime::ui_resources::I18N,
+        I18nService::default().with_lookup(Rc::new(TimePickerStringLookup)),
+    )
+    .expect("install time picker i18n resource");
 }
 
 struct DatePickerStringLookup;
@@ -341,11 +338,16 @@ impl I18nLookup for DatePickerStringLookup {
     }
 }
 
-fn install_date_picker_string_lookup(app: &mut TestHost) {
-    app.set_global(I18nService::default().with_lookup(Rc::new(DatePickerStringLookup)));
+fn install_date_picker_string_lookup(app: &mut Application) {
+    app.provide_resource(
+        app.app_scope(),
+        fret_runtime::ui_resources::I18N,
+        I18nService::default().with_lookup(Rc::new(DatePickerStringLookup)),
+    )
+    .expect("install date picker i18n resource");
 }
 
-fn semantics_node_live(ui: &UiTree<TestHost>, test_id: &str) -> Option<(SemanticsLive, bool)> {
+fn semantics_node_live(ui: &UiTree, test_id: &str) -> Option<(SemanticsLive, bool)> {
     let node = ui
         .semantics_snapshot()
         .and_then(|snapshot| {
@@ -363,13 +365,13 @@ fn material3_select_exposes_stable_part_test_ids() {
     use fret_icons::ids;
     use fret_ui_material3::{Select, SelectItem, SelectVariant};
 
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let bounds = Rect::new(
@@ -388,23 +390,22 @@ fn material3_select_exposes_stable_part_test_ids() {
     .into();
 
     let selected_model = selected.clone();
-    let render =
-        move |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
-            let items = items.clone();
-            let selected_model = selected_model.clone();
-            fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
-                let select = Select::new(selected_model)
-                    .variant(SelectVariant::Filled)
-                    .a11y_label("Material select")
-                    .leading_icon(ids::ui::SEARCH)
-                    .label("Choice")
-                    .placeholder("Pick one")
-                    .items(items)
-                    .test_id("m3-select")
-                    .into_element(cx);
-                vec![with_padding(cx, Px(32.0), select)]
-            })
-        };
+    let render = move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
+        let items = items.clone();
+        let selected_model = selected_model.clone();
+        fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
+            let select = Select::new(selected_model)
+                .variant(SelectVariant::Filled)
+                .a11y_label("Material select")
+                .leading_icon(ids::ui::SEARCH)
+                .label("Choice")
+                .placeholder("Pick one")
+                .items(items)
+                .test_id("m3-select")
+                .into_element(cx);
+            vec![with_padding(cx, Px(32.0), select)]
+        })
+    };
 
     run_overlay_frame(
         &mut ui,
@@ -500,13 +501,13 @@ fn material3_select_rtl_trigger_icons_use_logical_inline_edges() {
     use fret_icons::ids;
     use fret_ui_material3::{Select, SelectItem, SelectVariant};
 
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme_rtl(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let bounds = Rect::new(
@@ -517,21 +518,20 @@ fn material3_select_rtl_trigger_icons_use_logical_inline_edges() {
     let selected = app.models_mut().insert(Some(Arc::<str>::from("alpha")));
     let items: Arc<[SelectItem]> = vec![SelectItem::new("alpha", "Alpha")].into();
     let selected_model = selected.clone();
-    let render =
-        move |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
-            let items = items.clone();
-            let selected_model = selected_model.clone();
-            fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
-                let select = Select::new(selected_model)
-                    .variant(SelectVariant::Outlined)
-                    .a11y_label("Material select")
-                    .leading_icon(ids::ui::SEARCH)
-                    .items(items)
-                    .test_id("m3-select-rtl")
-                    .into_element(cx);
-                vec![with_padding(cx, Px(32.0), select)]
-            })
-        };
+    let render = move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
+        let items = items.clone();
+        let selected_model = selected_model.clone();
+        fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
+            let select = Select::new(selected_model)
+                .variant(SelectVariant::Outlined)
+                .a11y_label("Material select")
+                .leading_icon(ids::ui::SEARCH)
+                .items(items)
+                .test_id("m3-select-rtl")
+                .into_element(cx);
+            vec![with_padding(cx, Px(32.0), select)]
+        })
+    };
 
     run_overlay_frame(
         &mut ui,
@@ -556,13 +556,13 @@ fn material3_select_rtl_trigger_icons_use_logical_inline_edges() {
 fn material3_switch_exposes_stable_part_test_ids() {
     use fret_ui_material3::Switch;
 
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let bounds = Rect::new(
@@ -572,18 +572,17 @@ fn material3_switch_exposes_stable_part_test_ids() {
 
     let selected = app.models_mut().insert(false);
     let selected_model = selected.clone();
-    let render =
-        move |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
-            let selected_model = selected_model.clone();
-            fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
-                let switch = Switch::new(selected_model)
-                    .icons(true)
-                    .a11y_label("Material switch")
-                    .test_id("m3-switch")
-                    .into_element(cx);
-                vec![with_padding(cx, Px(32.0), switch)]
-            })
-        };
+    let render = move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
+        let selected_model = selected_model.clone();
+        fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
+            let switch = Switch::new(selected_model)
+                .icons(true)
+                .a11y_label("Material switch")
+                .test_id("m3-switch")
+                .into_element(cx);
+            vec![with_padding(cx, Px(32.0), switch)]
+        })
+    };
 
     let root = render(&mut ui, &mut app, &mut services);
     ui.set_root(root);
@@ -617,13 +616,13 @@ fn material3_choice_controls_expose_stable_part_test_ids() {
         RangeSlider, Slider,
     };
 
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let bounds = Rect::new(
@@ -637,61 +636,60 @@ fn material3_choice_controls_expose_stable_part_test_ids() {
     let slider_value = app.models_mut().insert(0.4_f32);
     let range_values = app.models_mut().insert([0.2_f32, 0.8_f32]);
 
-    let render =
-        move |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
-            let checkbox_checked = checkbox_checked.clone();
-            let radio_value = radio_value.clone();
-            let icon_toggle_checked = icon_toggle_checked.clone();
-            let slider_value = slider_value.clone();
-            let range_values = range_values.clone();
-            fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
-                let mut props = fret_ui::element::FlexProps::default();
-                props.direction = fret_core::Axis::Vertical;
-                props.gap = fret_ui::element::SpacingLength::Px(Px(12.0));
-                props.layout.size.width = fret_ui::element::Length::Px(Px(560.0));
-                let controls = cx.flex(props, |cx| {
-                    vec![
-                        Checkbox::new(checkbox_checked)
-                            .a11y_label("Material checkbox")
-                            .test_id("m3-checkbox")
-                            .into_element(cx),
-                        RadioGroup::new(radio_value)
-                            .orientation(RadioGroupOrientation::Horizontal)
-                            .gap(Px(8.0))
-                            .a11y_label("Material radio group")
-                            .test_id("m3-radio-group")
-                            .items(vec![
-                                RadioGroupItem::new("alpha")
-                                    .a11y_label("Alpha")
-                                    .test_id("m3-radio-alpha"),
-                                RadioGroupItem::new("beta")
-                                    .a11y_label("Beta")
-                                    .test_id("m3-radio-beta"),
-                            ])
-                            .into_element(cx),
-                        IconButton::new(ids::ui::SEARCH)
-                            .a11y_label("Material icon button")
-                            .test_id("m3-icon-button")
-                            .into_element(cx),
-                        IconToggleButton::new(icon_toggle_checked, ids::ui::CHECK)
-                            .a11y_label("Material icon toggle")
-                            .test_id("m3-icon-toggle")
-                            .into_element(cx),
-                        Slider::new(slider_value)
-                            .range(0.0, 1.0)
-                            .a11y_label("Material slider")
-                            .test_id("m3-slider")
-                            .into_element(cx),
-                        RangeSlider::new(range_values)
-                            .range(0.0, 1.0)
-                            .a11y_label("Material range slider")
-                            .test_id("m3-range-slider")
-                            .into_element(cx),
-                    ]
-                });
-                vec![with_padding(cx, Px(32.0), controls)]
-            })
-        };
+    let render = move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
+        let checkbox_checked = checkbox_checked.clone();
+        let radio_value = radio_value.clone();
+        let icon_toggle_checked = icon_toggle_checked.clone();
+        let slider_value = slider_value.clone();
+        let range_values = range_values.clone();
+        fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
+            let mut props = fret_ui::element::FlexProps::default();
+            props.direction = fret_core::Axis::Vertical;
+            props.gap = fret_ui::element::SpacingLength::Px(Px(12.0));
+            props.layout.size.width = fret_ui::element::Length::Px(Px(560.0));
+            let controls = cx.flex(props, |cx| {
+                vec![
+                    Checkbox::new(checkbox_checked)
+                        .a11y_label("Material checkbox")
+                        .test_id("m3-checkbox")
+                        .into_element(cx),
+                    RadioGroup::new(radio_value)
+                        .orientation(RadioGroupOrientation::Horizontal)
+                        .gap(Px(8.0))
+                        .a11y_label("Material radio group")
+                        .test_id("m3-radio-group")
+                        .items(vec![
+                            RadioGroupItem::new("alpha")
+                                .a11y_label("Alpha")
+                                .test_id("m3-radio-alpha"),
+                            RadioGroupItem::new("beta")
+                                .a11y_label("Beta")
+                                .test_id("m3-radio-beta"),
+                        ])
+                        .into_element(cx),
+                    IconButton::new(ids::ui::SEARCH)
+                        .a11y_label("Material icon button")
+                        .test_id("m3-icon-button")
+                        .into_element(cx),
+                    IconToggleButton::new(icon_toggle_checked, ids::ui::CHECK)
+                        .a11y_label("Material icon toggle")
+                        .test_id("m3-icon-toggle")
+                        .into_element(cx),
+                    Slider::new(slider_value)
+                        .range(0.0, 1.0)
+                        .a11y_label("Material slider")
+                        .test_id("m3-slider")
+                        .into_element(cx),
+                    RangeSlider::new(range_values)
+                        .range(0.0, 1.0)
+                        .a11y_label("Material range slider")
+                        .test_id("m3-range-slider")
+                        .into_element(cx),
+                ]
+            });
+            vec![with_padding(cx, Px(32.0), controls)]
+        })
+    };
 
     let root = render(&mut ui, &mut app, &mut services);
     ui.set_root(root);
@@ -762,13 +760,13 @@ fn material3_segmented_buttons_and_chips_expose_stable_part_test_ids() {
         SegmentedButtonSet, SuggestionChip,
     };
 
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let bounds = Rect::new(
@@ -780,9 +778,7 @@ fn material3_segmented_buttons_and_chips_expose_stable_part_test_ids() {
     let filter_selected = app.models_mut().insert(true);
     let input_selected = app.models_mut().insert(false);
 
-    let render = move |ui: &mut UiTree<TestHost>,
-                       app: &mut TestHost,
-                       services: &mut dyn UiServices| {
+    let render = move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
         let segmented_value = segmented_value.clone();
         let filter_selected = filter_selected.clone();
         let input_selected = input_selected.clone();
@@ -792,8 +788,7 @@ fn material3_segmented_buttons_and_chips_expose_stable_part_test_ids() {
             props.gap = fret_ui::element::SpacingLength::Px(Px(16.0));
             props.layout.size.width = fret_ui::element::Length::Px(Px(600.0));
             let controls = cx.flex(props, |cx| {
-                let no_op =
-                    Arc::new(|_host: &mut dyn fret_ui::action::UiActionHost, _cx, _reason| {});
+                let no_op = Arc::new(|_action_cx: &mut fret_ui::action::ActionCx<'_>, _reason| {});
                 vec![
                     SegmentedButtonSet::single(segmented_value)
                         .a11y_label("Material segmented buttons")
@@ -925,13 +920,13 @@ fn material3_surface_data_display_expose_stable_part_test_ids() {
         LinearProgressIndicator, List, ListItem, TopAppBar, TopAppBarAction, TopAppBarVariant,
     };
 
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let bounds = Rect::new(
@@ -941,109 +936,108 @@ fn material3_surface_data_display_expose_stable_part_test_ids() {
 
     let list_selected = app.models_mut().insert(Arc::<str>::from("beta"));
     let progress = app.models_mut().insert(0.4_f32);
-    let no_op: fret_ui::action::OnActivate = Arc::new(|_host, _cx, _reason| {});
+    let no_op: fret_ui::action::OnActivate = Arc::new(|_action_cx, _reason| {});
 
-    let render =
-        move |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
-            let list_selected = list_selected.clone();
-            let progress = progress.clone();
-            let no_op = no_op.clone();
-            fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
-                let mut column = FlexProps::default();
-                column.direction = fret_core::Axis::Vertical;
-                column.gap = fret_ui::element::SpacingLength::Px(Px(14.0));
-                column.layout.size.width = Length::Px(Px(620.0));
+    let render = move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
+        let list_selected = list_selected.clone();
+        let progress = progress.clone();
+        let no_op = no_op.clone();
+        fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
+            let mut column = FlexProps::default();
+            column.direction = fret_core::Axis::Vertical;
+            column.gap = fret_ui::element::SpacingLength::Px(Px(14.0));
+            column.layout.size.width = Length::Px(Px(620.0));
 
-                let content = cx.flex(column, |cx| {
-                    let anchor = |cx: &mut fret_ui::elements::ElementContext<'_, TestHost>| {
-                        let mut props = ContainerProps::default();
-                        props.layout.size.width = Length::Px(Px(40.0));
-                        props.layout.size.height = Length::Px(Px(40.0));
-                        cx.container(props, |_cx| Vec::new())
-                    };
+            let content = cx.flex(column, |cx| {
+                let anchor = |cx: &mut fret_ui::elements::ElementContext<'_>| {
+                    let mut props = ContainerProps::default();
+                    props.layout.size.width = Length::Px(Px(40.0));
+                    props.layout.size.height = Length::Px(Px(40.0));
+                    cx.container(props, |_cx| Vec::new())
+                };
 
-                    let mut row = FlexProps::default();
-                    row.direction = fret_core::Axis::Horizontal;
-                    row.gap = fret_ui::element::SpacingLength::Px(Px(16.0));
-                    row.align = fret_ui::element::CrossAlign::Center;
+                let mut row = FlexProps::default();
+                row.direction = fret_core::Axis::Horizontal;
+                row.gap = fret_ui::element::SpacingLength::Px(Px(16.0));
+                row.align = fret_ui::element::CrossAlign::Center;
 
-                    vec![
-                        cx.flex(row, |cx| {
-                            vec![
-                                Badge::text("7")
-                                    .placement(BadgePlacement::TopRight)
-                                    .anchor_size(Px(40.0))
-                                    .a11y_label("Material badge")
-                                    .test_id("m3-badge")
-                                    .into_element(cx, |cx| vec![anchor(cx)]),
-                                Button::new("Button")
-                                    .variant(ButtonVariant::Filled)
-                                    .test_id("m3-button")
-                                    .into_element(cx),
-                                Fab::new(ids::ui::PLUS)
-                                    .variant(FabVariant::Primary)
-                                    .a11y_label("Material fab")
-                                    .test_id("m3-fab")
-                                    .into_element(cx),
-                            ]
-                        }),
-                        Card::new()
-                            .variant(CardVariant::Outlined)
-                            .on_activate(no_op.clone())
-                            .a11y_label("Material card")
-                            .test_id("m3-card")
-                            .into_element(cx, |cx| vec![cx.text("Card content")]),
-                        CarouselItem::new()
-                            .variant(CarouselItemVariant::WithOutline)
-                            .width(Px(420.0))
-                            .height(Px(72.0))
-                            .on_activate(no_op.clone())
-                            .a11y_label("Material carousel item")
-                            .test_id("m3-carousel")
-                            .into_element(cx, |cx| vec![cx.text("Carousel item")]),
-                        Divider::horizontal().test_id("m3-divider").into_element(cx),
-                        List::new(list_selected)
-                            .test_id("m3-list")
-                            .items(vec![
-                                ListItem::new("alpha", "Alpha")
-                                    .leading_icon(ids::ui::SEARCH)
-                                    .test_id("m3-list-alpha"),
-                                ListItem::new("beta", "Beta")
-                                    .trailing_icon(ids::ui::CHEVRON_RIGHT)
-                                    .test_id("m3-list-beta"),
-                            ])
-                            .into_element(cx),
-                        LinearProgressIndicator::new(progress.clone())
-                            .test_id("m3-linear-progress")
-                            .into_element(cx),
-                        cx.flex(row, |cx| {
-                            vec![
-                                CircularProgressIndicator::new(progress)
-                                    .test_id("m3-circular-progress")
-                                    .into_element(cx),
-                                cx.spacer(SpacerProps::default()),
-                            ]
-                        }),
-                        TopAppBar::new("Top App Bar")
-                            .variant(TopAppBarVariant::Small)
-                            .navigation_icon(
-                                TopAppBarAction::new(ids::ui::CHEVRON_RIGHT)
-                                    .a11y_label("Navigate")
-                                    .test_id("m3-top-app-bar-nav"),
-                            )
-                            .actions(vec![
-                                TopAppBarAction::new(ids::ui::SEARCH)
-                                    .a11y_label("Search")
-                                    .test_id("m3-top-app-bar-search"),
-                            ])
-                            .test_id("m3-top-app-bar")
-                            .into_element(cx),
-                    ]
-                });
+                vec![
+                    cx.flex(row, |cx| {
+                        vec![
+                            Badge::text("7")
+                                .placement(BadgePlacement::TopRight)
+                                .anchor_size(Px(40.0))
+                                .a11y_label("Material badge")
+                                .test_id("m3-badge")
+                                .into_element(cx, |cx| vec![anchor(cx)]),
+                            Button::new("Button")
+                                .variant(ButtonVariant::Filled)
+                                .test_id("m3-button")
+                                .into_element(cx),
+                            Fab::new(ids::ui::PLUS)
+                                .variant(FabVariant::Primary)
+                                .a11y_label("Material fab")
+                                .test_id("m3-fab")
+                                .into_element(cx),
+                        ]
+                    }),
+                    Card::new()
+                        .variant(CardVariant::Outlined)
+                        .on_activate(no_op.clone())
+                        .a11y_label("Material card")
+                        .test_id("m3-card")
+                        .into_element(cx, |cx| vec![cx.text("Card content")]),
+                    CarouselItem::new()
+                        .variant(CarouselItemVariant::WithOutline)
+                        .width(Px(420.0))
+                        .height(Px(72.0))
+                        .on_activate(no_op.clone())
+                        .a11y_label("Material carousel item")
+                        .test_id("m3-carousel")
+                        .into_element(cx, |cx| vec![cx.text("Carousel item")]),
+                    Divider::horizontal().test_id("m3-divider").into_element(cx),
+                    List::new(list_selected)
+                        .test_id("m3-list")
+                        .items(vec![
+                            ListItem::new("alpha", "Alpha")
+                                .leading_icon(ids::ui::SEARCH)
+                                .test_id("m3-list-alpha"),
+                            ListItem::new("beta", "Beta")
+                                .trailing_icon(ids::ui::CHEVRON_RIGHT)
+                                .test_id("m3-list-beta"),
+                        ])
+                        .into_element(cx),
+                    LinearProgressIndicator::new(progress.clone())
+                        .test_id("m3-linear-progress")
+                        .into_element(cx),
+                    cx.flex(row, |cx| {
+                        vec![
+                            CircularProgressIndicator::new(progress)
+                                .test_id("m3-circular-progress")
+                                .into_element(cx),
+                            cx.spacer(SpacerProps::default()),
+                        ]
+                    }),
+                    TopAppBar::new("Top App Bar")
+                        .variant(TopAppBarVariant::Small)
+                        .navigation_icon(
+                            TopAppBarAction::new(ids::ui::CHEVRON_RIGHT)
+                                .a11y_label("Navigate")
+                                .test_id("m3-top-app-bar-nav"),
+                        )
+                        .actions(vec![
+                            TopAppBarAction::new(ids::ui::SEARCH)
+                                .a11y_label("Search")
+                                .test_id("m3-top-app-bar-search"),
+                        ])
+                        .test_id("m3-top-app-bar")
+                        .into_element(cx),
+                ]
+            });
 
-                vec![with_padding(cx, Px(32.0), content)]
-            })
-        };
+            vec![with_padding(cx, Px(32.0), content)]
+        })
+    };
 
     let root = render(&mut ui, &mut app, &mut services);
     ui.set_root(root);
@@ -1122,13 +1116,13 @@ fn material3_surface_data_display_expose_stable_part_test_ids() {
 fn material3_tabs_exposes_stable_part_test_ids() {
     use fret_ui_material3::{TabItem, TabPanel, Tabs};
 
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let bounds = Rect::new(
@@ -1137,26 +1131,25 @@ fn material3_tabs_exposes_stable_part_test_ids() {
     );
 
     let selected = app.models_mut().insert(Arc::<str>::from("overview"));
-    let render =
-        move |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
-            fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
-                let tabs = Tabs::new(selected.clone())
-                    .a11y_label("Material tabs")
-                    .test_id("m3-tabs")
-                    .items(vec![
-                        TabItem::new("overview", "Overview").test_id("m3-tab-overview"),
-                        TabItem::new("settings", "Settings").test_id("m3-tab-settings"),
-                    ])
-                    .panels(vec![
-                        TabPanel::new("overview", [cx.text("Overview panel")])
-                            .test_id("m3-tab-panel-overview"),
-                        TabPanel::new("settings", [cx.text("Settings panel")])
-                            .test_id("m3-tab-panel-settings"),
-                    ])
-                    .into_element(cx);
-                vec![with_padding(cx, Px(32.0), tabs)]
-            })
-        };
+    let render = move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
+        fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
+            let tabs = Tabs::new(selected.clone())
+                .a11y_label("Material tabs")
+                .test_id("m3-tabs")
+                .items(vec![
+                    TabItem::new("overview", "Overview").test_id("m3-tab-overview"),
+                    TabItem::new("settings", "Settings").test_id("m3-tab-settings"),
+                ])
+                .panels(vec![
+                    TabPanel::new("overview", [cx.text("Overview panel")])
+                        .test_id("m3-tab-panel-overview"),
+                    TabPanel::new("settings", [cx.text("Settings panel")])
+                        .test_id("m3-tab-panel-settings"),
+                ])
+                .into_element(cx);
+            vec![with_padding(cx, Px(32.0), tabs)]
+        })
+    };
 
     let root = render(&mut ui, &mut app, &mut services);
     ui.set_root(root);
@@ -1188,13 +1181,13 @@ fn material3_navigation_bar_exposes_stable_part_test_ids() {
     use fret_icons::ids;
     use fret_ui_material3::{NavigationBar, NavigationBarItem};
 
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let bounds = Rect::new(
@@ -1203,23 +1196,22 @@ fn material3_navigation_bar_exposes_stable_part_test_ids() {
     );
 
     let selected = app.models_mut().insert(Arc::<str>::from("search"));
-    let render =
-        move |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
-            fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
-                let bar = NavigationBar::new(selected.clone())
-                    .a11y_label("Material navigation bar")
-                    .test_id("m3-navigation-bar")
-                    .items(vec![
-                        NavigationBarItem::new("search", "Search", ids::ui::SEARCH)
-                            .badge_dot()
-                            .test_id("m3-nav-search"),
-                        NavigationBarItem::new("settings", "Settings", ids::ui::SETTINGS)
-                            .test_id("m3-nav-settings"),
-                    ])
-                    .into_element(cx);
-                vec![with_padding(cx, Px(32.0), bar)]
-            })
-        };
+    let render = move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
+        fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
+            let bar = NavigationBar::new(selected.clone())
+                .a11y_label("Material navigation bar")
+                .test_id("m3-navigation-bar")
+                .items(vec![
+                    NavigationBarItem::new("search", "Search", ids::ui::SEARCH)
+                        .badge_dot()
+                        .test_id("m3-nav-search"),
+                    NavigationBarItem::new("settings", "Settings", ids::ui::SETTINGS)
+                        .test_id("m3-nav-settings"),
+                ])
+                .into_element(cx);
+            vec![with_padding(cx, Px(32.0), bar)]
+        })
+    };
 
     let root = render(&mut ui, &mut app, &mut services);
     ui.set_root(root);
@@ -1252,13 +1244,13 @@ fn material3_navigation_rail_exposes_stable_part_test_ids() {
     use fret_icons::ids;
     use fret_ui_material3::{NavigationRail, NavigationRailItem};
 
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let bounds = Rect::new(
@@ -1267,23 +1259,22 @@ fn material3_navigation_rail_exposes_stable_part_test_ids() {
     );
 
     let selected = app.models_mut().insert(Arc::<str>::from("play"));
-    let render =
-        move |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
-            fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
-                let rail = NavigationRail::new(selected.clone())
-                    .a11y_label("Material navigation rail")
-                    .test_id("m3-navigation-rail")
-                    .items(vec![
-                        NavigationRailItem::new("search", "Search", ids::ui::SEARCH)
-                            .test_id("m3-rail-search"),
-                        NavigationRailItem::new("play", "Play", ids::ui::PLAY)
-                            .badge_text("99+")
-                            .test_id("m3-rail-play"),
-                    ])
-                    .into_element(cx);
-                vec![with_padding(cx, Px(32.0), rail)]
-            })
-        };
+    let render = move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
+        fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
+            let rail = NavigationRail::new(selected.clone())
+                .a11y_label("Material navigation rail")
+                .test_id("m3-navigation-rail")
+                .items(vec![
+                    NavigationRailItem::new("search", "Search", ids::ui::SEARCH)
+                        .test_id("m3-rail-search"),
+                    NavigationRailItem::new("play", "Play", ids::ui::PLAY)
+                        .badge_text("99+")
+                        .test_id("m3-rail-play"),
+                ])
+                .into_element(cx);
+            vec![with_padding(cx, Px(32.0), rail)]
+        })
+    };
 
     let root = render(&mut ui, &mut app, &mut services);
     ui.set_root(root);
@@ -1316,13 +1307,13 @@ fn material3_text_field_exposes_stable_part_test_ids() {
     use fret_icons::ids;
     use fret_ui_material3::{TextField, TextFieldVariant};
 
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let bounds = Rect::new(
@@ -1331,21 +1322,20 @@ fn material3_text_field_exposes_stable_part_test_ids() {
     );
 
     let value = app.models_mut().insert(String::new());
-    let render =
-        move |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
-            fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
-                let field = TextField::new(value.clone())
-                    .variant(TextFieldVariant::Filled)
-                    .label("Email")
-                    .placeholder("name@example.com")
-                    .supporting_text("Required")
-                    .leading_icon(ids::ui::SEARCH)
-                    .trailing_icon(ids::ui::CLOSE)
-                    .test_id("m3-text-field")
-                    .into_element(cx);
-                vec![with_padding(cx, Px(32.0), field)]
-            })
-        };
+    let render = move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
+        fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
+            let field = TextField::new(value.clone())
+                .variant(TextFieldVariant::Filled)
+                .label("Email")
+                .placeholder("name@example.com")
+                .supporting_text("Required")
+                .leading_icon(ids::ui::SEARCH)
+                .trailing_icon(ids::ui::CLOSE)
+                .test_id("m3-text-field")
+                .into_element(cx);
+            vec![with_padding(cx, Px(32.0), field)]
+        })
+    };
 
     let root = render(&mut ui, &mut app, &mut services);
     ui.set_root(root);
@@ -1402,13 +1392,13 @@ fn material3_autocomplete_exposes_stable_part_test_ids() {
     use fret_icons::ids;
     use fret_ui_material3::{Autocomplete, AutocompleteItem};
 
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let bounds = Rect::new(
@@ -1425,25 +1415,24 @@ fn material3_autocomplete_exposes_stable_part_test_ids() {
     .into();
 
     let selected_model = selected.clone();
-    let render =
-        move |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
-            let items = items.clone();
-            let selected_model = selected_model.clone();
-            fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
-                let autocomplete = Autocomplete::new(query.clone())
-                    .selected_value(selected_model)
-                    .a11y_label("Material autocomplete")
-                    .label("Search")
-                    .placeholder("Type")
-                    .supporting_text("Pick one")
-                    .leading_icon(ids::ui::SEARCH)
-                    .trailing_dropdown_icon(true)
-                    .items(items)
-                    .test_id("m3-autocomplete")
-                    .into_element(cx);
-                vec![with_padding(cx, Px(32.0), autocomplete)]
-            })
-        };
+    let render = move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
+        let items = items.clone();
+        let selected_model = selected_model.clone();
+        fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
+            let autocomplete = Autocomplete::new(query.clone())
+                .selected_value(selected_model)
+                .a11y_label("Material autocomplete")
+                .label("Search")
+                .placeholder("Type")
+                .supporting_text("Pick one")
+                .leading_icon(ids::ui::SEARCH)
+                .trailing_dropdown_icon(true)
+                .items(items)
+                .test_id("m3-autocomplete")
+                .into_element(cx);
+            vec![with_padding(cx, Px(32.0), autocomplete)]
+        })
+    };
 
     run_overlay_frame(
         &mut ui,
@@ -1551,13 +1540,13 @@ fn material3_exposed_dropdown_popup_matches_field_chrome_bounds() {
     use fret_icons::ids;
     use fret_ui_material3::{AutocompleteItem, ExposedDropdown};
 
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let bounds = Rect::new(
@@ -1573,23 +1562,22 @@ fn material3_exposed_dropdown_popup_matches_field_chrome_bounds() {
     ]
     .into();
 
-    let render =
-        move |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
-            let items = items.clone();
-            fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
-                let exposed = ExposedDropdown::new(selected_value.clone())
-                    .query(query.clone())
-                    .a11y_label("Material exposed dropdown")
-                    .label("Assignee")
-                    .placeholder("Choose")
-                    .supporting_text("Pick one")
-                    .leading_icon(ids::ui::SEARCH)
-                    .items(items)
-                    .test_id("m3-exposed-dropdown")
-                    .into_element(cx);
-                vec![with_padding(cx, Px(32.0), exposed)]
-            })
-        };
+    let render = move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
+        let items = items.clone();
+        fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
+            let exposed = ExposedDropdown::new(selected_value.clone())
+                .query(query.clone())
+                .a11y_label("Material exposed dropdown")
+                .label("Assignee")
+                .placeholder("Choose")
+                .supporting_text("Pick one")
+                .leading_icon(ids::ui::SEARCH)
+                .items(items)
+                .test_id("m3-exposed-dropdown")
+                .into_element(cx);
+            vec![with_padding(cx, Px(32.0), exposed)]
+        })
+    };
 
     run_overlay_frame(
         &mut ui,
@@ -1689,13 +1677,13 @@ fn material3_autocomplete_filled_exposes_active_indicator_part_test_id() {
     use fret_icons::ids;
     use fret_ui_material3::{Autocomplete, AutocompleteItem, AutocompleteVariant};
 
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let bounds = Rect::new(
@@ -1710,23 +1698,22 @@ fn material3_autocomplete_filled_exposes_active_indicator_part_test_id() {
     ]
     .into();
 
-    let render =
-        move |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
-            let items = items.clone();
-            fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
-                let autocomplete = Autocomplete::new(query.clone())
-                    .variant(AutocompleteVariant::Filled)
-                    .a11y_label("Material autocomplete")
-                    .label("Search")
-                    .placeholder("Type")
-                    .leading_icon(ids::ui::SEARCH)
-                    .trailing_dropdown_icon(true)
-                    .items(items)
-                    .test_id("m3-autocomplete-filled")
-                    .into_element(cx);
-                vec![with_padding(cx, Px(32.0), autocomplete)]
-            })
-        };
+    let render = move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
+        let items = items.clone();
+        fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
+            let autocomplete = Autocomplete::new(query.clone())
+                .variant(AutocompleteVariant::Filled)
+                .a11y_label("Material autocomplete")
+                .label("Search")
+                .placeholder("Type")
+                .leading_icon(ids::ui::SEARCH)
+                .trailing_dropdown_icon(true)
+                .items(items)
+                .test_id("m3-autocomplete-filled")
+                .into_element(cx);
+            vec![with_padding(cx, Px(32.0), autocomplete)]
+        })
+    };
 
     run_overlay_frame(
         &mut ui,
@@ -1755,13 +1742,13 @@ fn material3_navigation_drawer_exposes_stable_part_test_ids() {
     use fret_icons::ids;
     use fret_ui_material3::{NavigationDrawer, NavigationDrawerItem};
 
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let bounds = Rect::new(
@@ -1770,23 +1757,22 @@ fn material3_navigation_drawer_exposes_stable_part_test_ids() {
     );
 
     let selected = app.models_mut().insert(Arc::<str>::from("search"));
-    let render =
-        move |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
-            fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
-                let drawer = NavigationDrawer::new(selected.clone())
-                    .a11y_label("Material navigation drawer")
-                    .test_id("m3-navigation-drawer")
-                    .items(vec![
-                        NavigationDrawerItem::new("search", "Search", ids::ui::SEARCH)
-                            .test_id("m3-drawer-search"),
-                        NavigationDrawerItem::new("settings", "Settings", ids::ui::SETTINGS)
-                            .badge_label("2")
-                            .test_id("m3-drawer-settings"),
-                    ])
-                    .into_element(cx);
-                vec![with_padding(cx, Px(32.0), drawer)]
-            })
-        };
+    let render = move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
+        fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
+            let drawer = NavigationDrawer::new(selected.clone())
+                .a11y_label("Material navigation drawer")
+                .test_id("m3-navigation-drawer")
+                .items(vec![
+                    NavigationDrawerItem::new("search", "Search", ids::ui::SEARCH)
+                        .test_id("m3-drawer-search"),
+                    NavigationDrawerItem::new("settings", "Settings", ids::ui::SETTINGS)
+                        .badge_label("2")
+                        .test_id("m3-drawer-settings"),
+                ])
+                .into_element(cx);
+            vec![with_padding(cx, Px(32.0), drawer)]
+        })
+    };
 
     let root = render(&mut ui, &mut app, &mut services);
     ui.set_root(root);
@@ -1821,13 +1807,13 @@ fn material3_modal_navigation_drawer_exposes_stable_part_test_ids() {
         NavigationDrawerVariant,
     };
 
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let bounds = Rect::new(
@@ -1837,46 +1823,45 @@ fn material3_modal_navigation_drawer_exposes_stable_part_test_ids() {
 
     let open = app.models_mut().insert(true);
     let selected = app.models_mut().insert(Arc::<str>::from("search"));
-    let render =
-        move |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
-            let open = open.clone();
-            let selected = selected.clone();
-            fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
-                let drawer = ModalNavigationDrawer::new(open.clone())
-                    .open_duration_ms(Some(1))
-                    .close_duration_ms(Some(1))
-                    .test_id("m3-modal-navigation-drawer")
-                    .into_element(
-                        cx,
-                        |cx| {
-                            NavigationDrawer::new(selected.clone())
-                                .variant(NavigationDrawerVariant::Modal)
-                                .a11y_label("Material modal navigation drawer")
-                                .test_id("m3-modal-navigation-drawer-content")
-                                .items(vec![
-                                    NavigationDrawerItem::new("search", "Search", ids::ui::SEARCH)
-                                        .test_id("m3-modal-drawer-search"),
-                                    NavigationDrawerItem::new(
-                                        "settings",
-                                        "Settings",
-                                        ids::ui::SETTINGS,
-                                    )
-                                    .badge_label("4")
-                                    .test_id("m3-modal-drawer-settings"),
-                                ])
-                                .into_element(cx)
-                        },
-                        |cx| {
-                            let underlay = Button::new("Underlay")
-                                .variant(ButtonVariant::Outlined)
-                                .test_id("m3-modal-navigation-drawer-underlay")
-                                .into_element(cx);
-                            with_padding(cx, Px(32.0), underlay)
-                        },
-                    );
-                vec![drawer]
-            })
-        };
+    let render = move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
+        let open = open.clone();
+        let selected = selected.clone();
+        fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
+            let drawer = ModalNavigationDrawer::new(open.clone())
+                .open_duration_ms(Some(1))
+                .close_duration_ms(Some(1))
+                .test_id("m3-modal-navigation-drawer")
+                .into_element(
+                    cx,
+                    |cx| {
+                        NavigationDrawer::new(selected.clone())
+                            .variant(NavigationDrawerVariant::Modal)
+                            .a11y_label("Material modal navigation drawer")
+                            .test_id("m3-modal-navigation-drawer-content")
+                            .items(vec![
+                                NavigationDrawerItem::new("search", "Search", ids::ui::SEARCH)
+                                    .test_id("m3-modal-drawer-search"),
+                                NavigationDrawerItem::new(
+                                    "settings",
+                                    "Settings",
+                                    ids::ui::SETTINGS,
+                                )
+                                .badge_label("4")
+                                .test_id("m3-modal-drawer-settings"),
+                            ])
+                            .into_element(cx)
+                    },
+                    |cx| {
+                        let underlay = Button::new("Underlay")
+                            .variant(ButtonVariant::Outlined)
+                            .test_id("m3-modal-navigation-drawer-underlay")
+                            .into_element(cx);
+                        with_padding(cx, Px(32.0), underlay)
+                    },
+                );
+            vec![drawer]
+        })
+    };
 
     for _ in 0..8 {
         run_overlay_frame(
@@ -1922,13 +1907,13 @@ fn material3_search_bar_exposes_stable_part_test_ids() {
     use fret_icons::ids;
     use fret_ui_material3::SearchBar;
 
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let bounds = Rect::new(
@@ -1937,19 +1922,18 @@ fn material3_search_bar_exposes_stable_part_test_ids() {
     );
 
     let query = app.models_mut().insert(String::new());
-    let render =
-        move |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
-            fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
-                let bar = SearchBar::new(query.clone())
-                    .a11y_label("Material search")
-                    .placeholder("Search")
-                    .leading_icon(ids::ui::SEARCH)
-                    .trailing_icon(ids::ui::CLOSE)
-                    .test_id("m3-search-bar")
-                    .into_element(cx);
-                vec![with_padding(cx, Px(32.0), bar)]
-            })
-        };
+    let render = move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
+        fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
+            let bar = SearchBar::new(query.clone())
+                .a11y_label("Material search")
+                .placeholder("Search")
+                .leading_icon(ids::ui::SEARCH)
+                .trailing_icon(ids::ui::CLOSE)
+                .test_id("m3-search-bar")
+                .into_element(cx);
+            vec![with_padding(cx, Px(32.0), bar)]
+        })
+    };
 
     let root = render(&mut ui, &mut app, &mut services);
     ui.set_root(root);
@@ -1993,13 +1977,13 @@ fn material3_search_view_exposes_stable_part_test_ids() {
     use fret_icons::ids;
     use fret_ui_material3::{SearchView, SearchViewPresentation};
 
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let bounds = Rect::new(
@@ -2011,9 +1995,7 @@ fn material3_search_view_exposes_stable_part_test_ids() {
     let query = app.models_mut().insert(String::new());
     let full_screen_open = app.models_mut().insert(true);
     let full_screen_query = app.models_mut().insert(String::new());
-    let render = move |ui: &mut UiTree<TestHost>,
-                       app: &mut TestHost,
-                       services: &mut dyn UiServices| {
+    let render = move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
         fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
             let view = SearchView::new(open.clone(), query.clone())
                 .a11y_label("Material search view")
@@ -2143,13 +2125,13 @@ fn material3_date_picker_exposes_stable_part_test_ids() {
     let selected_date = Date::from_calendar_date(2026, Month::January, 15).expect("valid date");
 
     {
-        let mut app = TestHost::default();
+        let mut app = Application::default();
         app.set_global(PlatformCapabilities::default());
         apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
         let window = AppWindowId::default();
         let mut services = FakeUiServices;
-        let mut ui: UiTree<TestHost> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let bounds = Rect::new(
@@ -2162,7 +2144,7 @@ fn material3_date_picker_exposes_stable_part_test_ids() {
             .insert(CalendarMonth::new(2026, Month::January));
         let selected = app.models_mut().insert(Some(selected_date));
         let render =
-            move |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
+            move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
                 fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
                     let picker = DockedDatePicker::new(month.clone(), selected.clone())
                         .variant(DatePickerVariant::Docked)
@@ -2234,13 +2216,13 @@ fn material3_date_picker_exposes_stable_part_test_ids() {
     }
 
     {
-        let mut app = TestHost::default();
+        let mut app = Application::default();
         app.set_global(PlatformCapabilities::default());
         apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
         let window = AppWindowId::default();
         let mut services = FakeUiServices;
-        let mut ui: UiTree<TestHost> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let bounds = Rect::new(
@@ -2253,8 +2235,8 @@ fn material3_date_picker_exposes_stable_part_test_ids() {
             .models_mut()
             .insert(CalendarMonth::new(2026, Month::January));
         let selected = app.models_mut().insert(Some(selected_date));
-        let render = move |ui: &mut UiTree<TestHost>,
-                           app: &mut TestHost,
+        let render = move |ui: &mut UiTree,
+                           app: &mut Application,
                            services: &mut dyn UiServices| {
             fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
                 let dialog = DatePickerDialog::new(open.clone(), month.clone(), selected.clone())
@@ -2350,13 +2332,13 @@ fn material3_date_picker_month_label_is_polite_live_region() {
     use fret_ui_material3::{DatePickerVariant, DockedDatePicker};
     use time::{Date, Month};
 
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let bounds = Rect::new(
@@ -2369,17 +2351,16 @@ fn material3_date_picker_month_label_is_polite_live_region() {
         .models_mut()
         .insert(CalendarMonth::new(2026, Month::January));
     let selected = app.models_mut().insert(None::<Date>);
-    let render =
-        move |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
-            fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
-                let picker = DockedDatePicker::new(month.clone(), selected.clone())
-                    .variant(DatePickerVariant::Docked)
-                    .today(Some(today))
-                    .test_id("m3-date-picker")
-                    .into_element(cx);
-                vec![with_padding(cx, Px(32.0), picker)]
-            })
-        };
+    let render = move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
+        fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
+            let picker = DockedDatePicker::new(month.clone(), selected.clone())
+                .variant(DatePickerVariant::Docked)
+                .today(Some(today))
+                .test_id("m3-date-picker")
+                .into_element(cx);
+            vec![with_padding(cx, Px(32.0), picker)]
+        })
+    };
 
     let root = render(&mut ui, &mut app, &mut services);
     ui.set_root(root);
@@ -2434,14 +2415,14 @@ fn material3_date_picker_uses_material_string_registry_and_date_descriptions() {
     let selected_date = Date::from_calendar_date(2026, Month::January, 15).expect("valid date");
 
     {
-        let mut app = TestHost::default();
+        let mut app = Application::default();
         app.set_global(PlatformCapabilities::default());
         install_date_picker_string_lookup(&mut app);
         apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
         let window = AppWindowId::default();
         let mut services = FakeUiServices;
-        let mut ui: UiTree<TestHost> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let bounds = Rect::new(
@@ -2454,7 +2435,7 @@ fn material3_date_picker_uses_material_string_registry_and_date_descriptions() {
             .insert(CalendarMonth::new(2026, Month::January));
         let selected = app.models_mut().insert(Some(selected_date));
         let render =
-            move |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
+            move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
                 fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
                     let picker = DockedDatePicker::new(month.clone(), selected.clone())
                         .variant(DatePickerVariant::Docked)
@@ -2528,14 +2509,14 @@ fn material3_date_picker_uses_material_string_registry_and_date_descriptions() {
     }
 
     {
-        let mut app = TestHost::default();
+        let mut app = Application::default();
         app.set_global(PlatformCapabilities::default());
         install_date_picker_string_lookup(&mut app);
         apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
         let window = AppWindowId::default();
         let mut services = FakeUiServices;
-        let mut ui: UiTree<TestHost> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let bounds = Rect::new(
@@ -2548,8 +2529,8 @@ fn material3_date_picker_uses_material_string_registry_and_date_descriptions() {
             .models_mut()
             .insert(CalendarMonth::new(2026, Month::January));
         let selected = app.models_mut().insert(Some(selected_date));
-        let render = move |ui: &mut UiTree<TestHost>,
-                           app: &mut TestHost,
+        let render = move |ui: &mut UiTree,
+                           app: &mut Application,
                            services: &mut dyn UiServices| {
             fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
                 let dialog = DatePickerDialog::new(open.clone(), month.clone(), selected.clone())
@@ -2638,13 +2619,13 @@ fn material3_date_picker_respects_selectable_dates() {
     let allowed_date = Date::from_calendar_date(2026, Month::January, 15).expect("valid date");
 
     {
-        let mut app = TestHost::default();
+        let mut app = Application::default();
         app.set_global(PlatformCapabilities::default());
         apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
         let window = AppWindowId::default();
         let mut services = FakeUiServices;
-        let mut ui: UiTree<TestHost> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let bounds = Rect::new(
@@ -2658,7 +2639,7 @@ fn material3_date_picker_respects_selectable_dates() {
         let selected = app.models_mut().insert(None::<Date>);
         let selected_for_assert = selected.clone();
         let render =
-            move |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
+            move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
                 fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
                     let picker = DockedDatePicker::new(month.clone(), selected.clone())
                         .variant(DatePickerVariant::Docked)
@@ -2712,13 +2693,13 @@ fn material3_date_picker_respects_selectable_dates() {
     }
 
     {
-        let mut app = TestHost::default();
+        let mut app = Application::default();
         app.set_global(PlatformCapabilities::default());
         apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
         let window = AppWindowId::default();
         let mut services = FakeUiServices;
-        let mut ui: UiTree<TestHost> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let bounds = Rect::new(
@@ -2732,8 +2713,8 @@ fn material3_date_picker_respects_selectable_dates() {
             .insert(CalendarMonth::new(2026, Month::January));
         let selected = app.models_mut().insert(None::<Date>);
         let selected_for_assert = selected.clone();
-        let render = move |ui: &mut UiTree<TestHost>,
-                           app: &mut TestHost,
+        let render = move |ui: &mut UiTree,
+                           app: &mut Application,
                            services: &mut dyn UiServices| {
             fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
                 let dialog = DatePickerDialog::new(open.clone(), month.clone(), selected.clone())
@@ -2805,13 +2786,13 @@ fn material3_time_picker_exposes_stable_part_test_ids() {
     let selected_time = Time::from_hms(9, 41, 0).expect("valid time");
 
     {
-        let mut app = TestHost::default();
+        let mut app = Application::default();
         app.set_global(PlatformCapabilities::default());
         apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
         let window = AppWindowId::default();
         let mut services = FakeUiServices;
-        let mut ui: UiTree<TestHost> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let bounds = Rect::new(
@@ -2821,7 +2802,7 @@ fn material3_time_picker_exposes_stable_part_test_ids() {
 
         let time = app.models_mut().insert(selected_time);
         let render =
-            move |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
+            move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
                 fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
                     let picker = DockedTimePicker::new(time.clone())
                         .display_mode(TimePickerDisplayMode::Dial)
@@ -2977,13 +2958,13 @@ fn material3_time_picker_exposes_stable_part_test_ids() {
     }
 
     {
-        let mut app = TestHost::default();
+        let mut app = Application::default();
         app.set_global(PlatformCapabilities::default());
         apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
         let window = AppWindowId::default();
         let mut services = FakeUiServices;
-        let mut ui: UiTree<TestHost> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let bounds = Rect::new(
@@ -2993,7 +2974,7 @@ fn material3_time_picker_exposes_stable_part_test_ids() {
 
         let time = app.models_mut().insert(selected_time);
         let render =
-            move |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
+            move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
                 fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
                     let picker = DockedTimePicker::new(time.clone())
                         .display_mode(TimePickerDisplayMode::Input)
@@ -3076,13 +3057,13 @@ fn material3_time_picker_exposes_stable_part_test_ids() {
     }
 
     {
-        let mut app = TestHost::default();
+        let mut app = Application::default();
         app.set_global(PlatformCapabilities::default());
         apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
         let window = AppWindowId::default();
         let mut services = FakeUiServices;
-        let mut ui: UiTree<TestHost> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let bounds = Rect::new(
@@ -3093,7 +3074,7 @@ fn material3_time_picker_exposes_stable_part_test_ids() {
         let open = app.models_mut().insert(true);
         let time = app.models_mut().insert(selected_time);
         let render =
-            move |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
+            move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
                 fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
                     let dialog = TimePickerDialog::new(open.clone(), time.clone())
                         .open_duration_ms(Some(1))
@@ -3151,13 +3132,13 @@ fn material3_time_picker_uses_compose_aligned_accessibility_labels() {
     use time::Time;
 
     {
-        let mut app = TestHost::default();
+        let mut app = Application::default();
         app.set_global(PlatformCapabilities::default());
         apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
         let window = AppWindowId::default();
         let mut services = FakeUiServices;
-        let mut ui: UiTree<TestHost> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let bounds = Rect::new(
@@ -3169,7 +3150,7 @@ fn material3_time_picker_uses_compose_aligned_accessibility_labels() {
             .models_mut()
             .insert(Time::from_hms(9, 41, 0).expect("valid time"));
         let render =
-            move |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
+            move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
                 fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
                     let picker = DockedTimePicker::new(time.clone())
                         .display_mode(TimePickerDisplayMode::Dial)
@@ -3255,13 +3236,13 @@ fn material3_time_picker_uses_compose_aligned_accessibility_labels() {
     }
 
     {
-        let mut app = TestHost::default();
+        let mut app = Application::default();
         app.set_global(PlatformCapabilities::default());
         apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
         let window = AppWindowId::default();
         let mut services = FakeUiServices;
-        let mut ui: UiTree<TestHost> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let bounds = Rect::new(
@@ -3273,7 +3254,7 @@ fn material3_time_picker_uses_compose_aligned_accessibility_labels() {
             .models_mut()
             .insert(Time::from_hms(21, 5, 0).expect("valid time"));
         let render =
-            move |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
+            move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
                 fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
                     let picker = DockedTimePicker::new(time.clone())
                         .display_mode(TimePickerDisplayMode::Input)
@@ -3327,14 +3308,14 @@ fn material3_time_picker_uses_material_string_registry() {
     use time::Time;
 
     {
-        let mut app = TestHost::default();
+        let mut app = Application::default();
         app.set_global(PlatformCapabilities::default());
         install_time_picker_string_lookup(&mut app);
         apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
         let window = AppWindowId::default();
         let mut services = FakeUiServices;
-        let mut ui: UiTree<TestHost> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let bounds = Rect::new(
@@ -3346,7 +3327,7 @@ fn material3_time_picker_uses_material_string_registry() {
             .models_mut()
             .insert(Time::from_hms(9, 41, 0).expect("valid time"));
         let render =
-            move |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
+            move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
                 fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
                     let picker = DockedTimePicker::new(time.clone())
                         .display_mode(TimePickerDisplayMode::Dial)
@@ -3417,14 +3398,14 @@ fn material3_time_picker_uses_material_string_registry() {
     }
 
     {
-        let mut app = TestHost::default();
+        let mut app = Application::default();
         app.set_global(PlatformCapabilities::default());
         install_time_picker_string_lookup(&mut app);
         apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
         let window = AppWindowId::default();
         let mut services = FakeUiServices;
-        let mut ui: UiTree<TestHost> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let bounds = Rect::new(
@@ -3436,7 +3417,7 @@ fn material3_time_picker_uses_material_string_registry() {
             .models_mut()
             .insert(Time::from_hms(21, 5, 0).expect("valid time"));
         let render =
-            move |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
+            move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
                 fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
                     let picker = DockedTimePicker::new(time.clone())
                         .display_mode(TimePickerDisplayMode::Input)
@@ -3489,14 +3470,14 @@ fn material3_time_picker_uses_material_string_registry() {
     }
 
     {
-        let mut app = TestHost::default();
+        let mut app = Application::default();
         app.set_global(PlatformCapabilities::default());
         install_time_picker_string_lookup(&mut app);
         apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
         let window = AppWindowId::default();
         let mut services = FakeUiServices;
-        let mut ui: UiTree<TestHost> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let bounds = Rect::new(
@@ -3509,7 +3490,7 @@ fn material3_time_picker_uses_material_string_registry() {
             .models_mut()
             .insert(Time::from_hms(9, 41, 0).expect("valid time"));
         let render =
-            move |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
+            move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
                 fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
                     let dialog = TimePickerDialog::new(open.clone(), time.clone())
                         .open_duration_ms(Some(1))
@@ -3562,13 +3543,13 @@ fn material3_menu_and_dropdown_expose_stable_part_test_ids() {
     use fret_ui_material3::{Button, ButtonVariant, DropdownMenu};
 
     {
-        let mut app = TestHost::default();
+        let mut app = Application::default();
         app.set_global(PlatformCapabilities::default());
         apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
         let window = AppWindowId::default();
         let mut services = FakeUiServices;
-        let mut ui: UiTree<TestHost> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let bounds = Rect::new(
@@ -3577,7 +3558,7 @@ fn material3_menu_and_dropdown_expose_stable_part_test_ids() {
         );
 
         let render =
-            move |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
+            move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
                 fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
                     let menu = Menu::new()
                         .a11y_label("Material menu")
@@ -3629,13 +3610,13 @@ fn material3_menu_and_dropdown_expose_stable_part_test_ids() {
     }
 
     {
-        let mut app = TestHost::default();
+        let mut app = Application::default();
         app.set_global(PlatformCapabilities::default());
         apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
         let window = AppWindowId::default();
         let mut services = FakeUiServices;
-        let mut ui: UiTree<TestHost> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let bounds = Rect::new(
@@ -3644,8 +3625,8 @@ fn material3_menu_and_dropdown_expose_stable_part_test_ids() {
         );
 
         let open = app.models_mut().insert(true);
-        let render = move |ui: &mut UiTree<TestHost>,
-                           app: &mut TestHost,
+        let render = move |ui: &mut UiTree,
+                           app: &mut Application,
                            services: &mut dyn UiServices| {
             fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
                 let dropdown = DropdownMenu::new(open.clone())
@@ -3710,13 +3691,13 @@ fn material3_dialog_and_bottom_sheet_expose_stable_part_test_ids() {
     };
 
     {
-        let mut app = TestHost::default();
+        let mut app = Application::default();
         app.set_global(PlatformCapabilities::default());
         apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
         let window = AppWindowId::default();
         let mut services = FakeUiServices;
-        let mut ui: UiTree<TestHost> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let bounds = Rect::new(
@@ -3726,7 +3707,7 @@ fn material3_dialog_and_bottom_sheet_expose_stable_part_test_ids() {
 
         let open = app.models_mut().insert(true);
         let render =
-            move |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
+            move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
                 fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
                     let dialog = Dialog::new(open.clone())
                         .headline("Dialog")
@@ -3788,13 +3769,13 @@ fn material3_dialog_and_bottom_sheet_expose_stable_part_test_ids() {
     }
 
     {
-        let mut app = TestHost::default();
+        let mut app = Application::default();
         app.set_global(PlatformCapabilities::default());
         apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
         let window = AppWindowId::default();
         let mut services = FakeUiServices;
-        let mut ui: UiTree<TestHost> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let bounds = Rect::new(
@@ -3803,7 +3784,7 @@ fn material3_dialog_and_bottom_sheet_expose_stable_part_test_ids() {
         );
 
         let render =
-            move |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
+            move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
                 fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
                     let sheet = DockedBottomSheet::new()
                         .variant(DockedBottomSheetVariant::Standard)
@@ -3838,13 +3819,13 @@ fn material3_dialog_and_bottom_sheet_expose_stable_part_test_ids() {
     }
 
     {
-        let mut app = TestHost::default();
+        let mut app = Application::default();
         app.set_global(PlatformCapabilities::default());
         apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
         let window = AppWindowId::default();
         let mut services = FakeUiServices;
-        let mut ui: UiTree<TestHost> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let bounds = Rect::new(
@@ -3854,7 +3835,7 @@ fn material3_dialog_and_bottom_sheet_expose_stable_part_test_ids() {
 
         let open = app.models_mut().insert(true);
         let render =
-            move |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
+            move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
                 fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
                     let sheet = ModalBottomSheet::new(open.clone())
                         .open_duration_ms(Some(1))
@@ -3914,7 +3895,6 @@ fn material3_dialog_and_bottom_sheet_expose_stable_part_test_ids() {
 #[test]
 fn material3_tooltip_and_snackbar_expose_stable_part_test_ids() {
     use fret_runtime::CommandId;
-    use fret_ui::action::UiActionHostAdapter;
     use fret_ui_kit::ToastStore;
     use fret_ui_material3::{
         Button, ButtonVariant, PlainTooltip, RichTooltip, Snackbar, SnackbarController,
@@ -3922,13 +3902,13 @@ fn material3_tooltip_and_snackbar_expose_stable_part_test_ids() {
     };
 
     {
-        let mut app = TestHost::default();
+        let mut app = Application::default();
         app.set_global(PlatformCapabilities::default());
         apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
         let window = AppWindowId::default();
         let mut services = FakeUiServices;
-        let mut ui: UiTree<TestHost> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let bounds = Rect::new(
@@ -3937,7 +3917,7 @@ fn material3_tooltip_and_snackbar_expose_stable_part_test_ids() {
         );
 
         let render =
-            move |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
+            move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
                 fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
                     TooltipProvider::new()
                         .delay_duration_frames(0)
@@ -4132,13 +4112,13 @@ fn material3_tooltip_and_snackbar_expose_stable_part_test_ids() {
     }
 
     {
-        let mut app = TestHost::default();
+        let mut app = Application::default();
         app.set_global(PlatformCapabilities::default());
         apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
         let window = AppWindowId::default();
         let mut services = FakeUiServices;
-        let mut ui: UiTree<TestHost> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let bounds = Rect::new(
@@ -4148,20 +4128,17 @@ fn material3_tooltip_and_snackbar_expose_stable_part_test_ids() {
 
         let store = app.models_mut().insert(ToastStore::default());
         let controller = SnackbarController::new(store.clone());
-        {
-            let mut action_host = UiActionHostAdapter { app: &mut app };
-            let _ = controller.show(
-                &mut action_host,
-                window,
-                Snackbar::new("Saved")
-                    .supporting_text("Synced")
-                    .action_id("Undo", CommandId::new("m3.snackbar.undo"))
-                    .test_id("m3-snackbar"),
-            );
-        }
+        let _ = controller.show(
+            &mut app,
+            window,
+            Snackbar::new("Saved")
+                .supporting_text("Synced")
+                .action_id("Undo", CommandId::new("m3.snackbar.undo"))
+                .test_id("m3-snackbar"),
+        );
 
         let render =
-            move |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
+            move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
                 let store = store.clone();
                 fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
                     vec![SnackbarHost::new(store).max_snackbars(1).into_element(cx)]

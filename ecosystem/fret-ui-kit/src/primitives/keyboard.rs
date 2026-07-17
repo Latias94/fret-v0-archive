@@ -11,5 +11,5 @@ use fret_core::KeyCode;
 
 /// Returns a key hook handler that consumes Enter/NumpadEnter key presses.
 pub fn consume_enter_key_handler() -> fret_ui::action::OnKeyDown {
-    Arc::new(|_host, _cx, down| matches!(down.key, KeyCode::Enter | KeyCode::NumpadEnter))
+    Arc::new(|_action_cx, down| matches!(down.key, KeyCode::Enter | KeyCode::NumpadEnter))
 }

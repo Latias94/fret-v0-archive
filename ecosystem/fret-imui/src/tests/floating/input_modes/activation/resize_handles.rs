@@ -11,7 +11,7 @@ fn floating_window_activate_on_click_can_be_disabled_for_resize_handles() {
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
 
@@ -89,7 +89,7 @@ fn floating_window_activate_on_click_can_be_disabled_for_resize_handles() {
     );
     click_at(&mut ui, &mut app, &mut services, resize_corner_a);
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let root2 = run_frame(
         &mut ui,
         &mut app,

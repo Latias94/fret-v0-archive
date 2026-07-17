@@ -27,7 +27,7 @@ fn menu_button(
     label: &'static str,
     icon: &'static str,
     test_id: Arc<str>,
-) -> impl IntoUiElement<fret_app::App> + use<> {
+) -> impl IntoUiElement + use<> {
     let collapsed = shadcn::use_sidebar(cx)
         .is_some_and(|ctx| ctx.device_shell_mode.is_desktop() && ctx.collapsed());
     let is_active = active_value.as_ref() == value;
@@ -38,11 +38,9 @@ fn menu_button(
         .icon(fret_icons::IconId::new_static(icon))
         .active(is_active)
         .collapsed(collapsed)
-        .on_activate(cx.actions().listen(move |host, action_cx| {
-            let _ = host
-                .models_mut()
-                .update(&selected_for_activate, |v| *v = value_for_activate.clone());
-            host.request_redraw(action_cx.window);
+        .on_activate(cx.actions().listen(move |host| {
+            let _ = host.update_model(&selected_for_activate, |v| *v = value_for_activate.clone());
+            host.request_redraw();
         }))
         .test_id(test_id)
 }

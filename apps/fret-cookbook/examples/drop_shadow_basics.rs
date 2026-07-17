@@ -18,6 +18,7 @@ use fret::component::prelude::*;
 use fret::{FretApp, shadcn};
 use fret_core::Point;
 use fret_core::scene::{Color, DropShadowV1, EffectChain, EffectMode, EffectStep};
+use fret_runtime::Application;
 
 const TEST_ID_ROOT: &str = "cookbook.drop_shadow_basics.root";
 const TEST_ID_SWITCH_SHADOW: &str = "cookbook.drop_shadow_basics.switch.shadow";
@@ -47,7 +48,7 @@ fn shadow_card(
     title: String,
     enabled: bool,
     chain: EffectChain,
-) -> impl IntoUiElement<App> + use<> {
+) -> impl UiChild + use<> {
     let theme = cx.theme_snapshot();
     let background = ColorRef::Color(theme.color_token("background"));
     let border = ColorRef::Color(theme.color_token("border"));
@@ -87,7 +88,7 @@ fn shadow_card(
 }
 
 impl View for DropShadowBasicsView {
-    fn init(_app: &mut App, _window: WindowId) -> Self {
+    fn init(_app: &mut Application, _window: WindowId) -> Self {
         Self
     }
 

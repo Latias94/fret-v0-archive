@@ -29,28 +29,28 @@ pub fn render(
     let open_dialog: OnActivate = {
         let open = open.clone();
         let override_open = override_open.clone();
-        Arc::new(move |host, action_cx, _reason| {
-            let _ = host.models_mut().update(&open, |v| *v = true);
-            let _ = host.models_mut().update(&override_open, |v| *v = false);
-            host.request_redraw(action_cx.window);
+        Arc::new(move |host, _reason| {
+            let _ = host.update_model(&open, |v| *v = true);
+            let _ = host.update_model(&override_open, |v| *v = false);
+            host.request_redraw();
         })
     };
     let close_dialog: OnActivate = {
         let open = open.clone();
-        Arc::new(move |host, action_cx, _reason| {
-            let _ = host.models_mut().update(&open, |v| *v = false);
-            host.request_redraw(action_cx.window);
+        Arc::new(move |host, _reason| {
+            let _ = host.update_model(&open, |v| *v = false);
+            host.request_redraw();
         })
     };
     let confirm_action: OnActivate = {
         let open = open.clone();
         let last_action = last_action.clone();
-        Arc::new(move |host, action_cx, _reason| {
-            let _ = host.models_mut().update(&last_action, |v| {
+        Arc::new(move |host, _reason| {
+            let _ = host.update_model(&last_action, |v| {
                 *v = Arc::<str>::from("material3.dialog.confirm")
             });
-            let _ = host.models_mut().update(&open, |v| *v = false);
-            host.request_redraw(action_cx.window);
+            let _ = host.update_model(&open, |v| *v = false);
+            host.request_redraw();
         })
     };
 
@@ -79,28 +79,28 @@ pub fn render(
     let open_dialog_override: OnActivate = {
         let open = open.clone();
         let override_open = override_open.clone();
-        Arc::new(move |host, action_cx, _reason| {
-            let _ = host.models_mut().update(&open, |v| *v = false);
-            let _ = host.models_mut().update(&override_open, |v| *v = true);
-            host.request_redraw(action_cx.window);
+        Arc::new(move |host, _reason| {
+            let _ = host.update_model(&open, |v| *v = false);
+            let _ = host.update_model(&override_open, |v| *v = true);
+            host.request_redraw();
         })
     };
     let close_dialog_override: OnActivate = {
         let override_open = override_open.clone();
-        Arc::new(move |host, action_cx, _reason| {
-            let _ = host.models_mut().update(&override_open, |v| *v = false);
-            host.request_redraw(action_cx.window);
+        Arc::new(move |host, _reason| {
+            let _ = host.update_model(&override_open, |v| *v = false);
+            host.request_redraw();
         })
     };
     let confirm_action_override: OnActivate = {
         let override_open = override_open.clone();
         let last_action = last_action.clone();
-        Arc::new(move |host, action_cx, _reason| {
-            let _ = host.models_mut().update(&last_action, |v| {
+        Arc::new(move |host, _reason| {
+            let _ = host.update_model(&last_action, |v| {
                 *v = Arc::<str>::from("material3.dialog.confirm.override")
             });
-            let _ = host.models_mut().update(&override_open, |v| *v = false);
-            host.request_redraw(action_cx.window);
+            let _ = host.update_model(&override_open, |v| *v = false);
+            host.request_redraw();
         })
     };
 

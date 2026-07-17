@@ -2,9 +2,9 @@ use std::sync::Arc;
 
 use fret_core::SemanticsRole;
 use fret_runtime::ActionId;
+use fret_ui::ElementContext;
 use fret_ui::element::{AnyElement, PressableState};
 use fret_ui::elements::GlobalElementId;
-use fret_ui::{ElementContext, UiHost};
 
 use crate::imui::{MenuItemOptions, ResponseExt};
 
@@ -12,8 +12,8 @@ use super::interaction;
 
 mod visual_row;
 
-pub(super) fn menu_item_element_with_pressable_hook_inner<H: UiHost, F>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn menu_item_element_with_pressable_hook_inner<F>(
+    cx: &mut ElementContext<'_>,
     label: Arc<str>,
     options: MenuItemOptions,
     role: SemanticsRole,
@@ -24,7 +24,7 @@ pub(super) fn menu_item_element_with_pressable_hook_inner<H: UiHost, F>(
 ) -> AnyElement
 where
     F: Clone
-        + for<'cx> Fn(&mut fret_ui::ElementContext<'cx, H>, PressableState, GlobalElementId, bool),
+        + for<'cx> Fn(&mut fret_ui::ElementContext<'cx>, PressableState, GlobalElementId, bool),
 {
     let pressable_hook = pressable_hook.clone();
     let visual_row =

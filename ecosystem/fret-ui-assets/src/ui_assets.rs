@@ -1,8 +1,9 @@
 use fret_core::{AppWindowId, Event};
-use fret_runtime::{EffectSink, GlobalsHost, ModelHost, TimeHost};
+use fret_runtime::Application;
+use fret_runtime::resource::ResourceError;
 
-use crate::image_asset_cache::{ImageAssetCacheHostExt, ImageAssetStats};
-use crate::svg_asset_cache::{SvgAssetCacheHostExt, SvgAssetStats};
+use crate::image_asset_cache::{ImageAssetStats, with_image_asset_cache};
+use crate::svg_asset_cache::{SvgAssetStats, with_svg_asset_cache};
 
 #[derive(Debug, Clone, Copy)]
 pub struct UiAssetsBudgets {
@@ -31,16 +32,17 @@ pub struct UiAssets;
 
 impl UiAssets {
     /// Ensure the global caches exist and apply budgets.
-    pub fn configure<H: GlobalsHost>(host: &mut H, budgets: UiAssetsBudgets) {
-        host.with_image_asset_cache(|cache, _host| {
+    pub fn configure(app: &mut Application, budgets: UiAssetsBudgets) -> Result<(), ResourceError> {
+        with_image_asset_cache(app, |cache, _app| {
             cache.set_budget_bytes(budgets.image_budget_bytes);
             cache.set_max_ready_entries(budgets.image_max_ready_entries);
-        });
+        })?;
 
-        host.with_svg_asset_cache(|cache, _host| {
+        with_svg_asset_cache(app, |cache, _app| {
             cache.set_budget_bytes(budgets.svg_budget_bytes);
             cache.set_max_ready_entries(budgets.svg_max_ready_entries);
-        });
+        })?;
+        Ok(())
     }
 
     /// Drive the image cache state machine using the event pipeline.
@@ -48,12 +50,12 @@ impl UiAssets {
     /// Notes:
     /// - SVG assets are registered directly through `UiServices::svg()` (no event driving needed).
     /// - This call is cheap for unrelated events.
-    pub fn handle_event<H: GlobalsHost + TimeHost + EffectSink + ModelHost>(
-        host: &mut H,
+    pub fn handle_event(
+        app: &mut Application,
         window: AppWindowId,
         event: &Event,
-    ) -> bool {
-        host.with_image_asset_cache(|cache, host| {
+    ) -> Result<bool, ResourceError> {
+        with_image_asset_cache(app, |cache, app| {
             #[cfg(feature = "ui")]
             let key = match event {
                 Event::ImageRegistered { token, .. } | Event::ImageRegisterFailed { token, .. } => {
@@ -62,22 +64,22 @@ impl UiAssets {
                 _ => None,
             };
 
-            let changed = cache.handle_event(host, window, event);
+            let changed = cache.handle_event(app, window, event)?;
 
             #[cfg(feature = "ui")]
             if let Some(key) = key {
-                crate::image_source::notify_image_asset_key(host, key);
+                crate::image_source::notify_image_asset_key(app, key)?;
             }
 
-            changed
-        })
+            Ok(changed)
+        })?
     }
 
-    pub fn image_stats<H: GlobalsHost>(host: &mut H) -> ImageAssetStats {
-        host.with_image_asset_cache(|cache, _host| cache.stats())
+    pub fn image_stats(app: &mut Application) -> Result<ImageAssetStats, ResourceError> {
+        with_image_asset_cache(app, |cache, _app| cache.stats())
     }
 
-    pub fn svg_stats<H: GlobalsHost>(host: &mut H) -> SvgAssetStats {
-        host.with_svg_asset_cache(|cache, _host| cache.stats())
+    pub fn svg_stats(app: &mut Application) -> Result<SvgAssetStats, ResourceError> {
+        with_svg_asset_cache(app, |cache, _app| cache.stats())
     }
 }

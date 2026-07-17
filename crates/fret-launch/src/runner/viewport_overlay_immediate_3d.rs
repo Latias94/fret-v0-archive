@@ -1,12 +1,12 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use fret_app::App;
 use fret_core::{AppWindowId, RenderTargetId};
 use fret_render::viewport_overlay::{
     Overlay3dBatch, Overlay3dCpuBuilder, Overlay3dPipelineConfig, Overlay3dPipelines,
     Overlay3dUniforms, ViewportOverlay3dContext,
 };
+use fret_runtime::Application;
 
 use super::common::{ViewportOverlay3dHooks, ViewportOverlay3dHooksService};
 
@@ -116,7 +116,7 @@ struct ViewportOverlay3dImmediateHooks;
 impl ViewportOverlay3dHooks for ViewportOverlay3dImmediateHooks {
     fn record(
         &self,
-        app: &mut App,
+        app: &mut Application,
         window: AppWindowId,
         target: RenderTargetId,
         pass: &mut wgpu::RenderPass<'_>,
@@ -132,7 +132,7 @@ impl ViewportOverlay3dHooks for ViewportOverlay3dImmediateHooks {
 /// Installs the immediate 3D overlay helper into the app's `ViewportOverlay3dHooksService`.
 ///
 /// This is idempotent: calling it multiple times does not install duplicate hooks.
-pub fn install_viewport_overlay_3d_immediate(app: &mut App) {
+pub fn install_viewport_overlay_3d_immediate(app: &mut Application) {
     let needs_install =
         app.with_global_mut(ViewportOverlay3dImmediateService::default, |svc, _app| {
             if svc.installed {
@@ -156,7 +156,7 @@ pub fn install_viewport_overlay_3d_immediate(app: &mut App) {
 /// will replay the uploaded batches inside the engine pass.
 #[allow(clippy::too_many_arguments)]
 pub fn upload_viewport_overlay_3d_immediate(
-    app: &mut App,
+    app: &mut Application,
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     window: AppWindowId,

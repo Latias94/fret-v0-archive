@@ -1,6 +1,6 @@
-use fret_app::{App, Effect};
 use fret_core::{AppWindowId, FrameId, KeyCode, Point, Px, Rect, SemanticsRole, Size as CoreSize};
 use fret_runtime::Model;
+use fret_runtime::{Application, Effect};
 use fret_ui::tree::UiTree;
 use fret_ui_headless::table::{ColumnDef, RowKey, SortSpec, TableState};
 use fret_ui_kit::OverlayController;
@@ -29,8 +29,8 @@ struct RowData {
 }
 
 fn render_frame(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     window: AppWindowId,
     bounds: Rect,
@@ -82,8 +82,8 @@ fn render_frame(
 }
 
 fn dispatch_command_effects(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
 ) -> bool {
     let effects = app.flush_effects();
@@ -100,8 +100,8 @@ fn dispatch_command_effects(
 }
 
 fn pump_effects(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     timers: &mut TimerQueue,
 ) {
@@ -148,8 +148,8 @@ fn is_missing_or_hidden_by_label(
 }
 
 fn mount_table(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     window: AppWindowId,
     bounds: Rect,
@@ -183,8 +183,8 @@ fn mount_table(
 }
 
 fn open_status_actions_menu(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     timers: &mut TimerQueue,
     window: AppWindowId,
@@ -231,8 +231,8 @@ fn open_status_actions_menu(
 }
 
 fn focus_menu_item(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     timers: &mut TimerQueue,
     window: AppWindowId,
@@ -285,8 +285,8 @@ fn focus_menu_item(
 }
 
 fn activate_focused_menu_item(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     timers: &mut TimerQueue,
     window: AppWindowId,
@@ -323,7 +323,7 @@ fn data_table_column_actions_menu_sort_asc_updates_state_and_closes() {
         CoreSize::new(Px(800.0), Px(420.0)),
     );
 
-    let mut app = App::new();
+    let mut app = Application::new();
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
         &mut app,
         fret_ui_shadcn::facade::themes::ShadcnBaseColor::Neutral,
@@ -347,7 +347,7 @@ fn data_table_column_actions_menu_sort_asc_updates_state_and_closes() {
         Arc::from(vec![ColumnDef::new("status"), ColumnDef::new("email")].into_boxed_slice());
     let state: Model<TableState> = app.models_mut().insert(TableState::default());
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
     let mut timers = TimerQueue::default();
@@ -457,7 +457,7 @@ fn data_table_column_actions_menu_sort_desc_and_clear_sort_update_state() {
         CoreSize::new(Px(800.0), Px(420.0)),
     );
 
-    let mut app = App::new();
+    let mut app = Application::new();
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
         &mut app,
         fret_ui_shadcn::facade::themes::ShadcnBaseColor::Neutral,
@@ -481,7 +481,7 @@ fn data_table_column_actions_menu_sort_desc_and_clear_sort_update_state() {
         Arc::from(vec![ColumnDef::new("status"), ColumnDef::new("email")].into_boxed_slice());
     let state: Model<TableState> = app.models_mut().insert(TableState::default());
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
     let mut timers = TimerQueue::default();
@@ -599,7 +599,7 @@ fn data_table_column_actions_menu_hide_sets_column_visibility_false_and_closes()
         CoreSize::new(Px(800.0), Px(420.0)),
     );
 
-    let mut app = App::new();
+    let mut app = Application::new();
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
         &mut app,
         fret_ui_shadcn::facade::themes::ShadcnBaseColor::Neutral,
@@ -623,7 +623,7 @@ fn data_table_column_actions_menu_hide_sets_column_visibility_false_and_closes()
         Arc::from(vec![ColumnDef::new("status"), ColumnDef::new("email")].into_boxed_slice());
     let state: Model<TableState> = app.models_mut().insert(TableState::default());
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
     let mut timers = TimerQueue::default();
@@ -704,7 +704,7 @@ fn data_table_column_actions_menu_pin_left_and_unpin_update_column_pinning() {
         CoreSize::new(Px(800.0), Px(420.0)),
     );
 
-    let mut app = App::new();
+    let mut app = Application::new();
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
         &mut app,
         fret_ui_shadcn::facade::themes::ShadcnBaseColor::Neutral,
@@ -728,7 +728,7 @@ fn data_table_column_actions_menu_pin_left_and_unpin_update_column_pinning() {
         Arc::from(vec![ColumnDef::new("status"), ColumnDef::new("email")].into_boxed_slice());
     let state: Model<TableState> = app.models_mut().insert(TableState::default());
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
     let mut timers = TimerQueue::default();

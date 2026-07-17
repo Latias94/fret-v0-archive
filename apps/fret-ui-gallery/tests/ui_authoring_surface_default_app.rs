@@ -55,9 +55,11 @@ fn assert_selected_page_helpers_prefer_ui_child(
     );
 
     for marker in required_markers {
-        let marker = canonicalize_rust_fragment(marker);
+        let source_marker = *marker;
+        let marker = canonicalize_rust_fragment(source_marker);
         assert!(
-            canonical.contains(&marker),
+            canonical.contains(&marker)
+                || source_contains_equivalent_marker(&source, &normalized, source_marker),
             "{} is missing marker `{}`",
             path.display(),
             marker
@@ -261,29 +263,35 @@ fn gallery_sources_do_not_depend_on_the_legacy_fret_prelude() {
     assert!(action_first_view.contains("use fret::app::prelude::*;"));
     assert!(action_first_view.contains("use fret_ui_kit::declarative::text as decl_text;"));
     assert!(!action_first_view.contains("IntoUiElementInExt as _"));
-    assert!(action_first_view.contains("fn init(_app: &mut App, _window: WindowId) -> Self"));
+    assert!(
+        action_first_view.contains("fn init(_app: &mut Application, _window: WindowId) -> Self")
+    );
     assert!(!action_first_view.contains("ViewCx<'_, '_, App>"));
     assert!(!action_first_view.contains("ViewCx<'_, '_, KernelApp>"));
     assert!(!action_first_view.contains(") -> Elements {"));
     assert!(action_first_view.contains("fn render(&mut self, cx: &mut AppUi<'_, '_>) -> Ui"));
-    assert!(action_first_view.contains("cx.state().local::<u32>()"));
-    assert!(action_first_view.contains("cx.actions().locals_with(&count_state).on::<act::Ping>"));
-    assert!(action_first_view.contains("tx.update_shared_model(&last_action"));
+    assert!(action_first_view.contains("cx.state().local::<ActionFirstDemoState>()"));
+    assert!(
+        action_first_view_normalized
+            .contains("cx.actions().local(&demo_state).update::<act::Ping>")
+    );
     assert!(!action_first_view.contains("LocalStateModelStoreExt"));
+    assert!(!action_first_view.contains("cx.actions().locals_with("));
     assert!(!action_first_view.contains("cx.actions().models::<act::Ping>"));
-    assert!(action_first_view.contains(".into_element_in(cx)"));
+    assert!(!action_first_view.contains("ModelStore"));
+    assert!(action_first_view_normalized.contains("content.into_element(cx.elements())"));
     assert!(action_first_view_normalized.contains(
-        "cx.actions().availability::<act::Ping>(|_host,_acx|CommandAvailability::Available);"
+        "cx.actions().availability::<act::Ping>(|_host|CommandAvailability::Available);"
     ));
     assert!(
         action_first_view
             .contains("pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<>")
     );
-    assert!(action_first_view.contains("let last_action = super::last_action_model(cx);"));
-    assert!(action_first_view.contains("fret::app::view_child_with("));
-    assert!(action_first_view.contains("move |view: &mut ActionFirstViewRuntimeDemo|"));
+    assert!(action_first_view.contains("fret::app::view_child::<ActionFirstViewRuntimeDemo>("));
+    assert!(!action_first_view.contains("view_child_with("));
+    assert!(!action_first_view.contains("last_action_model(cx)"));
     assert!(!action_first_view.contains("KernelApp"));
-    assert!(!action_first_view.contains("ElementContext<'_, App>"));
+    assert!(!action_first_view.contains("ElementContext<'_>"));
     assert!(!action_first_view.contains("cx.use_local"));
     assert!(!action_first_view.contains("cx.on_action_notify_"));
     assert!(!action_first_view.contains("cx.on_action_availability"));
@@ -297,7 +305,7 @@ fn copyable_ui_gallery_snippet_lane_has_no_top_level_raw_render_roots() {
     );
     assert_sources_absent_normalized(
         "src/ui/snippets",
-        &["pub fn render<H: UiHost + 'static>(cx: &mut ElementContext<'_, H>) -> AnyElement"],
+        &["pub fn render(cx: &mut ElementContext<'_>) -> AnyElement"],
     );
 }
 
@@ -308,8 +316,8 @@ fn ui_gallery_diagnostics_raw_render_roots_are_explicitly_documented() {
     for path in rust_sources("src/ui/diagnostics") {
         let source = read_path(&path);
         let normalized = source.split_whitespace().collect::<String>();
-        let is_raw_render_root = normalized
-            .contains("pubfnrender<H:UiHost+'static>(cx:&mutElementContext<'_,H>)->AnyElement");
+        let is_raw_render_root =
+            normalized.contains("pubfnrender(cx:&mutElementContext<'_>)->AnyElement");
         if !is_raw_render_root {
             continue;
         }
@@ -453,7 +461,7 @@ fn selected_ai_snippets_prefer_grouped_app_actions_when_widgets_have_native_acti
             "src/ui/snippets/ai/confirmation_demo.rs",
             &[
                 "use fret::app::AppRenderActionsExt as _;",
-                "cx.actions().models::<act::RequestApproval>(",
+                "cx.actions().handle::<act::RequestApproval>(",
                 "shadcn::Button::new(\"Request approval\")",
                 ".action(act::RequestApproval)",
                 "ui_ai::ConfirmationAction::new(\"Reject\")",
@@ -466,7 +474,7 @@ fn selected_ai_snippets_prefer_grouped_app_actions_when_widgets_have_native_acti
             "src/ui/snippets/ai/conversation_demo.rs",
             &[
                 "use fret::app::AppRenderActionsExt as _;",
-                "cx.actions().models::<act::DownloadConversation>(",
+                "cx.actions().handle::<act::DownloadConversation>(",
                 "ui_ai::ConversationDownload::new(\"Download conversation\")",
                 ".action(act::DownloadConversation)",
             ][..],
@@ -475,7 +483,7 @@ fn selected_ai_snippets_prefer_grouped_app_actions_when_widgets_have_native_acti
             "src/ui/snippets/ai/prompt_input_docs_demo.rs",
             &[
                 "use fret::app::AppRenderActionsExt as _;",
-                "cx.actions().models::<act::ToggleSearch>(",
+                "cx.actions().handle::<act::ToggleSearch>(",
                 "ui_ai::PromptInputSelect::new(",
                 "ui_ai::PromptInputSelectTrigger::new()",
                 "ui_ai::PromptInputButton::new(\"Search\")",
@@ -487,8 +495,8 @@ fn selected_ai_snippets_prefer_grouped_app_actions_when_widgets_have_native_acti
             "src/ui/snippets/ai/web_preview_demo.rs",
             &[
                 "use fret::app::AppRenderActionsExt as _;",
-                "cx.actions().models::<act::NavigateBack>(",
-                "cx.actions().models::<act::NavigateForward>(",
+                "cx.actions().handle::<act::NavigateBack>(",
+                "cx.actions().handle::<act::NavigateForward>(",
                 "ui_ai::WebPreviewNavigationButton::go_back([decl_text::text_chrome_glyph(cx, \"←\")])",
                 ".action(act::NavigateBack)",
                 "ui_ai::WebPreviewNavigationButton::go_forward([decl_text::text_chrome_glyph(cx, \"→\")])",
@@ -520,6 +528,20 @@ fn selected_ai_snippets_prefer_grouped_app_actions_when_widgets_have_native_acti
             "{} should stay on grouped `AppComponentCx` actions + widget `.action(...)` instead of AppActivate `.listen(...)`",
             path.display()
         );
+        for forbidden in [
+            "cx.actions().models::<",
+            "cx.actions().payload_models::<",
+            "ModelStore",
+            "with_models_mut",
+        ] {
+            let forbidden = forbidden.split_whitespace().collect::<String>();
+            assert!(
+                !normalized.contains(&forbidden),
+                "{} reintroduced an action compatibility bridge `{}`",
+                path.display(),
+                forbidden
+            );
+        }
     }
 }
 
@@ -586,7 +608,7 @@ fn badge_snippets_prefer_ui_cx_on_the_default_app_surface() {
 
     assert_sources_absent(
         "src/ui/snippets/badge",
-        &["pub fn render<H: UiHost>(cx: &mut ElementContext<'_, H>) -> AnyElement"],
+        &["pub fn render(cx: &mut ElementContext<'_>) -> AnyElement"],
     );
 }
 
@@ -662,7 +684,7 @@ fn aspect_ratio_snippets_prefer_ui_cx_on_the_default_app_surface() {
 
     assert_sources_absent(
         "src/ui/snippets/aspect_ratio",
-        &["pub fn render<H: UiHost>(cx: &mut ElementContext<'_, H>) -> AnyElement"],
+        &["pub fn render(cx: &mut ElementContext<'_>) -> AnyElement"],
     );
 }
 
@@ -717,7 +739,7 @@ fn context_menu_snippets_prefer_ui_cx_on_the_default_app_surface() {
 
     assert_sources_absent(
         "src/ui/snippets/context_menu",
-        &["pub fn render<H: UiHost>(cx: &mut ElementContext<'_, H>) -> AnyElement"],
+        &["pub fn render(cx: &mut ElementContext<'_>) -> AnyElement"],
     );
 }
 
@@ -1165,7 +1187,7 @@ fn dropdown_menu_snippets_prefer_ui_cx_on_the_default_app_surface() {
 
     assert_sources_absent(
         "src/ui/snippets/dropdown_menu",
-        &["pub fn render<H: UiHost>(cx: &mut ElementContext<'_, H>) -> AnyElement"],
+        &["pub fn render(cx: &mut ElementContext<'_>) -> AnyElement"],
     );
 }
 
@@ -1788,7 +1810,7 @@ fn menubar_snippets_prefer_ui_cx_on_the_default_app_surface() {
 
     assert_sources_absent(
         "src/ui/snippets/menubar",
-        &["pub fn render<H: UiHost>(cx: &mut ElementContext<'_, H>) -> AnyElement"],
+        &["pub fn render(cx: &mut ElementContext<'_>) -> AnyElement"],
     );
 }
 
@@ -1870,7 +1892,7 @@ fn button_snippets_prefer_ui_cx_on_the_default_app_surface() {
 
     assert_sources_absent(
         "src/ui/snippets/button",
-        &["pub fn render<H: UiHost>(cx: &mut ElementContext<'_, H>) -> AnyElement"],
+        &["pub fn render(cx: &mut ElementContext<'_>) -> AnyElement"],
     );
 }
 
@@ -2035,7 +2057,7 @@ fn button_group_snippets_prefer_ui_cx_on_the_default_app_surface() {
 
     assert_sources_absent(
         "src/ui/snippets/button_group",
-        &["pub fn render<H: UiHost>(cx: &mut ElementContext<'_, H>) -> AnyElement"],
+        &["pub fn render(cx: &mut ElementContext<'_>) -> AnyElement"],
     );
 }
 
@@ -2144,7 +2166,7 @@ fn input_group_snippets_prefer_ui_cx_on_the_default_app_surface() {
 
     assert_sources_absent(
         "src/ui/snippets/input_group",
-        &["pub fn render<H: UiHost>(cx: &mut ElementContext<'_, H>) -> AnyElement"],
+        &["pub fn render(cx: &mut ElementContext<'_>) -> AnyElement"],
     );
 }
 
@@ -2298,7 +2320,7 @@ fn input_snippets_prefer_ui_cx_on_the_default_app_surface() {
 
     assert_sources_absent(
         "src/ui/snippets/input",
-        &["pub fn render<H: UiHost>(cx: &mut ElementContext<'_, H>) -> AnyElement"],
+        &["pub fn render(cx: &mut ElementContext<'_>) -> AnyElement"],
     );
 }
 
@@ -2441,7 +2463,7 @@ fn field_snippets_prefer_ui_cx_on_the_default_app_surface() {
 
     assert_sources_absent(
         "src/ui/snippets/field",
-        &["pub fn render<H: UiHost>(cx: &mut ElementContext<'_, H>) -> AnyElement"],
+        &["pub fn render(cx: &mut ElementContext<'_>) -> AnyElement"],
     );
 }
 
@@ -2511,7 +2533,7 @@ fn textarea_snippets_prefer_ui_cx_on_the_default_app_surface() {
 
     assert_sources_absent(
         "src/ui/snippets/textarea",
-        &["pub fn render<H: UiHost>(cx: &mut ElementContext<'_, H>) -> AnyElement"],
+        &["pub fn render(cx: &mut ElementContext<'_>) -> AnyElement"],
     );
 }
 
@@ -2576,7 +2598,7 @@ fn input_otp_snippets_prefer_ui_cx_on_the_default_app_surface() {
 
     assert_sources_absent(
         "src/ui/snippets/input_otp",
-        &["pub fn render<H: UiHost>(cx: &mut ElementContext<'_, H>) -> AnyElement"],
+        &["pub fn render(cx: &mut ElementContext<'_>) -> AnyElement"],
     );
 }
 
@@ -2696,7 +2718,7 @@ fn select_snippets_prefer_ui_cx_on_the_default_app_surface() {
 
     assert_sources_absent(
         "src/ui/snippets/select",
-        &["pub fn render<H: UiHost>(cx: &mut ElementContext<'_, H>) -> AnyElement"],
+        &["pub fn render(cx: &mut ElementContext<'_>) -> AnyElement"],
     );
 }
 
@@ -2820,7 +2842,7 @@ fn calendar_snippets_prefer_ui_cx_on_the_default_app_surface() {
     assert_sources_absent(
         "src/ui/snippets/calendar",
         &[
-            "pub fn render<H: UiHost>(cx: &mut ElementContext<'_, H>) -> AnyElement",
+            "pub fn render(cx: &mut ElementContext<'_>) -> AnyElement",
             "-> AnyElement",
         ],
     );
@@ -2894,7 +2916,7 @@ fn alert_dialog_snippets_prefer_ui_cx_on_the_default_app_surface() {
 
     assert_sources_absent(
         "src/ui/snippets/alert_dialog",
-        &["pub fn render<H: UiHost>(cx: &mut ElementContext<'_, H>) -> AnyElement"],
+        &["pub fn render(cx: &mut ElementContext<'_>) -> AnyElement"],
     );
 }
 
@@ -2953,7 +2975,7 @@ fn dialog_snippets_prefer_ui_cx_on_the_default_app_surface() {
 
     assert_sources_absent(
         "src/ui/snippets/dialog",
-        &["pub fn render<H: UiHost>(cx: &mut ElementContext<'_, H>) -> AnyElement"],
+        &["pub fn render(cx: &mut ElementContext<'_>) -> AnyElement"],
     );
 }
 
@@ -3005,7 +3027,7 @@ fn drawer_snippets_prefer_ui_cx_on_the_default_app_surface() {
 
     assert_sources_absent(
         "src/ui/snippets/drawer",
-        &["pub fn render<H: UiHost>(cx: &mut ElementContext<'_, H>) -> AnyElement"],
+        &["pub fn render(cx: &mut ElementContext<'_>) -> AnyElement"],
     );
 }
 
@@ -3296,7 +3318,7 @@ fn sheet_snippets_prefer_ui_cx_on_the_default_app_surface() {
 
     assert_sources_absent(
         "src/ui/snippets/sheet",
-        &["pub fn render<H: UiHost>(cx: &mut ElementContext<'_, H>) -> AnyElement"],
+        &["pub fn render(cx: &mut ElementContext<'_>) -> AnyElement"],
     );
 }
 
@@ -3428,7 +3450,7 @@ fn spinner_snippets_prefer_ui_cx_on_the_default_app_surface() {
 
     assert_sources_absent(
         "src/ui/snippets/spinner",
-        &["pub fn render<H: UiHost>(cx: &mut ElementContext<'_, H>) -> AnyElement"],
+        &["pub fn render(cx: &mut ElementContext<'_>) -> AnyElement"],
     );
 }
 
@@ -3510,7 +3532,7 @@ fn form_snippets_prefer_ui_cx_on_the_default_app_surface() {
 
     assert_sources_absent(
         "src/ui/snippets/form",
-        &["pub fn render<H: UiHost>(cx: &mut ElementContext<'_, H>) -> AnyElement"],
+        &["pub fn render(cx: &mut ElementContext<'_>) -> AnyElement"],
     );
 }
 
@@ -3561,7 +3583,7 @@ fn form_submit_validation_snippet_keeps_submit_driven_form_state_runtime_surface
             "registry.register_field(\"plan\", plan.clone(), None::<Arc<str>>, |value|",
             "registry.register_into_form_state(&mut *cx.app, &form_state);",
             "registry.handle_model_changes(&mut *cx.app, &form_state, &[username.id(), plan.id()]);",
-            "registry.submit_action_host(host, &form_state)",
+            "registry.submit_action(host, &form_state)",
             ".test_id(\"ui-gallery-form-submit-validation-username-control\")",
             ".test_id_prefix(\"ui-gallery-form-submit-validation-plan\")",
             "decl_text::text_control_readout(cx, format!(\"status={result_status}\"))",
@@ -4317,7 +4339,7 @@ fn empty_snippets_prefer_ui_cx_on_the_default_app_surface() {
 
     assert_sources_absent(
         "src/ui/snippets/empty",
-        &["pub fn render<H: UiHost>(cx: &mut ElementContext<'_, H>) -> AnyElement"],
+        &["pub fn render(cx: &mut ElementContext<'_>) -> AnyElement"],
     );
 }
 
@@ -4370,7 +4392,7 @@ fn breadcrumb_snippets_prefer_ui_cx_on_the_default_app_surface() {
 
     assert_sources_absent(
         "src/ui/snippets/breadcrumb",
-        &["pub fn render<H: UiHost>(cx: &mut ElementContext<'_, H>) -> AnyElement"],
+        &["pub fn render(cx: &mut ElementContext<'_>) -> AnyElement"],
     );
 }
 
@@ -4432,7 +4454,7 @@ fn breadcrumb_rtl_snippet_keeps_translated_upstream_shape() {
     let normalized = assert_normalized_markers_present(
         "src/ui/snippets/breadcrumb/rtl.rs",
         &[
-            "fn dot_separator<H: UiHost>(cx: &mut ElementContext<'_, H>) -> impl IntoUiElement<H> + use<H>",
+            "fn dot_separator(cx: &mut ElementContext<'_>) -> impl IntoUiElement + use<>",
             "DropdownMenuAlign::End",
             "IconId::new_static(\"lucide.dot\")",
             "\"الرئيسية\"",
@@ -4488,7 +4510,7 @@ fn collapsible_snippets_prefer_ui_cx_on_the_default_app_surface() {
 
     assert_sources_absent(
         "src/ui/snippets/collapsible",
-        &["pub fn render<H: UiHost>(cx: &mut ElementContext<'_, H>) -> AnyElement"],
+        &["pub fn render(cx: &mut ElementContext<'_>) -> AnyElement"],
     );
 }
 
@@ -4612,7 +4634,7 @@ fn skeleton_snippets_prefer_ui_cx_on_the_default_app_surface() {
 
     assert_sources_absent(
         "src/ui/snippets/skeleton",
-        &["pub fn render<H: UiHost>(cx: &mut ElementContext<'_, H>) -> AnyElement"],
+        &["pub fn render(cx: &mut ElementContext<'_>) -> AnyElement"],
     );
 }
 
@@ -4666,7 +4688,7 @@ fn pagination_snippets_prefer_ui_cx_on_the_default_app_surface() {
 
     assert_sources_absent(
         "src/ui/snippets/pagination",
-        &["pub fn render<H: UiHost>(cx: &mut ElementContext<'_, H>) -> AnyElement"],
+        &["pub fn render(cx: &mut ElementContext<'_>) -> AnyElement"],
     );
 }
 
@@ -4723,8 +4745,8 @@ fn alert_snippets_prefer_ui_cx_on_the_default_app_surface() {
     assert_sources_absent(
         "src/ui/snippets/alert",
         &[
-            "pub fn render<H: UiHost>(cx: &mut ElementContext<'_, H>) -> AnyElement",
-            "pub fn render<H: UiHost + 'static>(cx: &mut ElementContext<'_, H>) -> AnyElement",
+            "pub fn render(cx: &mut ElementContext<'_>) -> AnyElement",
+            "pub fn render(cx: &mut ElementContext<'_>) -> AnyElement",
         ],
     );
 }
@@ -4785,7 +4807,7 @@ fn sidebar_snippets_prefer_ui_cx_on_the_default_app_surface() {
 
     assert_sources_absent(
         "src/ui/snippets/sidebar",
-        &["pub fn render<H: UiHost>(cx: &mut ElementContext<'_, H>) -> AnyElement"],
+        &["pub fn render(cx: &mut ElementContext<'_>) -> AnyElement"],
     );
 }
 
@@ -4835,7 +4857,7 @@ fn label_snippets_prefer_ui_cx_on_the_default_app_surface() {
 
     assert_sources_absent(
         "src/ui/snippets/label",
-        &["pub fn render<H: UiHost>(cx: &mut ElementContext<'_, H>) -> AnyElement"],
+        &["pub fn render(cx: &mut ElementContext<'_>) -> AnyElement"],
     );
 }
 
@@ -4896,7 +4918,7 @@ fn kbd_snippets_prefer_ui_cx_on_the_default_app_surface() {
 
     assert_sources_absent(
         "src/ui/snippets/kbd",
-        &["pub fn render<H: UiHost>(cx: &mut ElementContext<'_, H>) -> AnyElement"],
+        &["pub fn render(cx: &mut ElementContext<'_>) -> AnyElement"],
     );
 }
 
@@ -5012,7 +5034,7 @@ fn icons_snippets_prefer_ui_cx_on_the_default_app_surface() {
 
     assert_sources_absent(
         "src/ui/snippets/icons",
-        &["pub fn render<H: UiHost>(cx: &mut ElementContext<'_, H>) -> AnyElement"],
+        &["pub fn render(cx: &mut ElementContext<'_>) -> AnyElement"],
     );
 }
 
@@ -5052,7 +5074,10 @@ fn sonner_snippets_prefer_ui_cx_on_the_default_app_surface() {
         "app-facing snippet surface",
     );
 
-    assert_sources_absent("src/ui/snippets/sonner", &["pub fn render<H: UiHost>("]);
+    assert_sources_absent(
+        "src/ui/snippets/sonner",
+        &["pub fn render(cx: &mut ElementContext<'_>) -> AnyElement"],
+    );
 }
 
 #[test]
@@ -5303,13 +5328,13 @@ fn command_snippet_chrome_text_uses_shared_roles() {
             "src/ui/snippets/command/action_first_view.rs",
             &[
                 "declarative::text as decl_text",
-                "decl_text::text_control_readout(cx, format!(\"Count: {count_value}\"))",
-                "decl_text::text_control_readout(cx, format!(\"Last action: {last_action_value}\"))",
+                "decl_text::text_control_readout(cx, format!(\"Count: {}\", snapshot.count))",
+                "decl_text::text_control_readout(cx, format!(\"Last action: {}\", snapshot.last_action))",
                 "decl_text::text_paragraph(cx, \"This demo is desktop-only in v1.\")",
             ],
             &[
-                "cx.text(format!(\"Count: {count_value}\"))",
-                "cx.text(format!(\"Last action: {last_action_value}\"))",
+                "cx.text(format!(\"Count: {}\", snapshot.count))",
+                "cx.text(format!(\"Last action: {}\", snapshot.last_action))",
                 "cx.text(\"This demo is desktop-only in v1.\")",
             ],
         ),
@@ -5352,7 +5377,7 @@ fn date_picker_snippets_prefer_ui_cx_on_the_default_app_surface() {
 
     assert_sources_absent(
         "src/ui/snippets/date_picker",
-        &["pub fn render<H: UiHost>("],
+        &["pub fn render(cx: &mut ElementContext<'_>) -> AnyElement"],
     );
 }
 
@@ -5475,7 +5500,10 @@ fn avatar_snippets_prefer_ui_cx_on_the_default_app_surface() {
         "app-facing snippet surface",
     );
 
-    assert_sources_absent("src/ui/snippets/avatar", &["pub fn render<H: UiHost>("]);
+    assert_sources_absent(
+        "src/ui/snippets/avatar",
+        &["pub fn render(cx: &mut ElementContext<'_>) -> AnyElement"],
+    );
 }
 
 #[test]
@@ -5555,7 +5583,10 @@ fn command_snippets_prefer_ui_cx_on_the_default_app_surface() {
         "app-facing snippet surface",
     );
 
-    assert_sources_absent("src/ui/snippets/command", &["pub fn render<H: UiHost>("]);
+    assert_sources_absent(
+        "src/ui/snippets/command",
+        &["pub fn render(cx: &mut ElementContext<'_>) -> AnyElement"],
+    );
     for relative_path in [
         "src/ui/snippets/command/action_first_view.rs",
         "src/ui/snippets/command/basic.rs",
@@ -5656,7 +5687,7 @@ fn popover_snippets_prefer_ui_cx_on_the_default_app_surface() {
 
     assert_sources_absent(
         "src/ui/snippets/popover",
-        &["pub fn render<H: UiHost>(cx: &mut ElementContext<'_, H>) -> AnyElement"],
+        &["pub fn render(cx: &mut ElementContext<'_>) -> AnyElement"],
     );
 }
 
@@ -5741,7 +5772,7 @@ fn hover_card_snippets_prefer_ui_cx_on_the_default_app_surface() {
 
     assert_sources_absent(
         "src/ui/snippets/hover_card",
-        &["pub fn render<H: UiHost>(cx: &mut ElementContext<'_, H>) -> AnyElement"],
+        &["pub fn render(cx: &mut ElementContext<'_>) -> AnyElement"],
     );
 }
 
@@ -5915,7 +5946,7 @@ fn tooltip_snippets_prefer_ui_cx_on_the_default_app_surface() {
 
     assert_sources_absent(
         "src/ui/snippets/tooltip",
-        &["pub fn render<H: UiHost>(cx: &mut ElementContext<'_, H>) -> AnyElement"],
+        &["pub fn render(cx: &mut ElementContext<'_>) -> AnyElement"],
     );
 }
 
@@ -6205,8 +6236,8 @@ fn selected_navigation_menu_snippet_helpers_prefer_into_ui_element_over_anyeleme
     assert_selected_generic_helpers_prefer_into_ui_element(
         "src/ui/snippets/navigation_menu/docs_demo.rs",
         &[
-            "fn list_item(cx: &mut AppComponentCx<'_>, muted_foreground: Color, model: Model<Option<Arc<str>>>, title: &'static str, description: &'static str, test_id: &'static str, command: &'static str,) -> impl IntoUiElement<fret_app::App> + use<>",
-            "fn icon_row(cx: &mut AppComponentCx<'_>, model: Model<Option<Arc<str>>>, icon: &'static str, label: &'static str, test_id: &'static str, command: &'static str,) -> impl IntoUiElement<fret_app::App> + use<>",
+            "fn list_item(cx: &mut AppComponentCx<'_>, muted_foreground: Color, model: Model<Option<Arc<str>>>, title: &'static str, description: &'static str, test_id: &'static str, command: &'static str,) -> impl IntoUiElement + use<>",
+            "fn icon_row(cx: &mut AppComponentCx<'_>, model: Model<Option<Arc<str>>>, icon: &'static str, label: &'static str, test_id: &'static str, command: &'static str,) -> impl IntoUiElement + use<>",
         ],
         &[
             "fn list_item(cx: &mut AppComponentCx<'_>, muted_foreground: Color, model: Model<Option<Arc<str>>>, title: &'static str, description: &'static str, test_id: &'static str, command: &'static str,) -> AnyElement",
@@ -6284,8 +6315,8 @@ fn scroll_area_app_facing_snippet_lane_has_no_raw_boundaries() {
     for path in rust_sources("src/ui/snippets/scroll_area") {
         let source = read_path(&path);
         let normalized = source.split_whitespace().collect::<String>();
-        let is_raw_render_root = normalized
-            .contains("pubfnrender<H:UiHost+'static>(cx:&mutElementContext<'_,H>)->AnyElement");
+        let is_raw_render_root =
+            normalized.contains("pubfnrender(cx:&mutElementContext<'_>)->AnyElement");
         assert!(
             !is_raw_render_root,
             "{} should stay on the copyable default app-facing lane",
@@ -6311,8 +6342,8 @@ fn scroll_area_diagnostics_lane_keeps_intentional_raw_boundaries() {
         let normalized = source.split_whitespace().collect::<String>();
         let is_raw_render_root = source.contains("Intentional diagnostics raw boundary:")
             && normalized.starts_with("pubconstSOURCE")
-            && normalized.contains("pubfnrender<H:UiHost+'static>(")
-            && normalized.contains("cx:&mutElementContext<'_,H>")
+            && normalized.contains("pubfnrender(")
+            && normalized.contains("cx:&mutElementContext<'_>")
             && normalized.contains(")->AnyElement");
         if !is_raw_render_root {
             continue;
@@ -6762,7 +6793,7 @@ fn selected_tabs_snippet_helpers_prefer_into_ui_element_over_anyelement() {
     assert_selected_generic_helpers_prefer_into_ui_element(
         "src/ui/snippets/tabs/demo.rs",
         &[
-            "fn field(label: &'static str, model: Model<String>, a11y: &'static str, password: bool,) -> impl IntoUiElement<fret_app::App> + use<>",
+            "fn field(label: &'static str, model: Model<String>, a11y: &'static str, password: bool,) -> impl IntoUiElement + use<>",
         ],
         &[
             "fn field(label: &'static str, model: Model<String>, a11y: &'static str, password: bool,) -> AnyElement",
@@ -7141,9 +7172,7 @@ fn image_object_fit_snippets_prefer_ui_cx_on_the_default_app_surface() {
     assert_sources_absent(
         "src/ui/snippets/image_object_fit",
         &[
-            "pub fn render<H: UiHost>(",
-            "pub fn render(cx: &mut ElementContext<'_, H>",
-            "-> AnyElement",
+            "pub fn render(cx: &mut ElementContext<'_>) -> AnyElement",
             "use fret_core::ImageId;",
             "use fret_core::{ImageId, ViewportFit};",
             "Option<fret_core::ImageId>",
@@ -7173,8 +7202,8 @@ fn selected_card_snippet_helpers_prefer_into_ui_element_over_anyelement() {
     assert_selected_generic_helpers_prefer_into_ui_element(
         "src/ui/snippets/card/meeting_notes.rs",
         &[
-            "fn marker(cx: &mut AppComponentCx<'_>, text: &'static str) -> impl IntoUiElement<fret_app::App> + use<>",
-            "fn item(cx: &mut AppComponentCx<'_>, n: &'static str, content: &'static str, test_id: Option<&'static str>,) -> impl IntoUiElement<fret_app::App> + use<>",
+            "fn marker(cx: &mut AppComponentCx<'_>, text: &'static str) -> impl IntoUiElement + use<>",
+            "fn item(cx: &mut AppComponentCx<'_>, n: &'static str, content: &'static str, test_id: Option<&'static str>,) -> impl IntoUiElement + use<>",
         ],
         &[
             "fn marker(cx: &mut AppComponentCx<'_>, text: &'static str) -> AnyElement",
@@ -7185,19 +7214,19 @@ fn selected_card_snippet_helpers_prefer_into_ui_element_over_anyelement() {
     assert_selected_generic_helpers_prefer_into_ui_element(
         "src/ui/snippets/card/compositions.rs",
         &[
-            "fn cell<T>(test_id: &'static str, card: T) -> impl IntoUiElement<fret_app::App> + use<T> where T: IntoUiElement<fret_app::App>",
+            "fn cell<T>(test_id: &'static str, card: T) -> impl IntoUiElement + use<T> where T: IntoUiElement",
         ],
         &[
             "fn cell(cx: &mut AppComponentCx<'_>, test_id: &'static str, card: shadcn::Card,) -> AnyElement",
-            "fn cell(cx: &mut AppComponentCx<'_>, test_id: &'static str, card: shadcn::Card,) -> impl IntoUiElement<fret_app::App> + use<>",
+            "fn cell(cx: &mut AppComponentCx<'_>, test_id: &'static str, card: shadcn::Card,) -> impl IntoUiElement + use<>",
         ],
     );
 
     assert_selected_generic_helpers_prefer_into_ui_element(
         "src/ui/snippets/card/demo.rs",
         &[
-            "fn email_field(cx: &mut AppComponentCx<'_>, email: Model<String>,) -> impl IntoUiElement<fret_app::App> + use<>",
-            "fn password_field(cx: &mut AppComponentCx<'_>, password: Model<String>,) -> impl IntoUiElement<fret_app::App> + use<>",
+            "fn email_field(cx: &mut AppComponentCx<'_>, email: Model<String>,) -> impl IntoUiElement + use<>",
+            "fn password_field(cx: &mut AppComponentCx<'_>, password: Model<String>,) -> impl IntoUiElement + use<>",
         ],
         &[
             "fn email_field(cx: &mut AppComponentCx<'_>, email: Model<String>,) -> AnyElement",
@@ -7211,44 +7240,44 @@ fn selected_collapsible_snippet_helpers_prefer_into_ui_element_over_anyelement()
     assert_selected_generic_helpers_prefer_into_ui_element(
         "src/ui/snippets/collapsible/basic.rs",
         &[
-            "fn rotated_lucide<H: UiHost>(cx: &mut ElementContext<'_, H>, id: &'static str, rotation_deg: f32,) -> impl IntoUiElement<H> + use<H>",
+            "fn rotated_lucide(cx: &mut ElementContext<'_>, id: &'static str, rotation_deg: f32,) -> impl IntoUiElement + use<>",
         ],
         &[
-            "fn rotated_lucide<H: UiHost>(cx: &mut ElementContext<'_, H>, id: &'static str, rotation_deg: f32,) -> AnyElement",
+            "fn rotated_lucide(cx: &mut ElementContext<'_>, id: &'static str, rotation_deg: f32,) -> AnyElement",
         ],
     );
 
     assert_selected_generic_helpers_prefer_into_ui_element(
         "src/ui/snippets/collapsible/settings_panel.rs",
         &[
-            "fn radius_input<H: UiHost>(cx: &mut ElementContext<'_, H>, test_id: &'static str, a11y: &'static str, value: Model<String>,) -> impl IntoUiElement<H> + use<H>",
+            "fn radius_input(cx: &mut ElementContext<'_>, test_id: &'static str, a11y: &'static str, value: Model<String>,) -> impl IntoUiElement + use<>",
         ],
         &[
-            "fn radius_input<H: UiHost>(cx: &mut ElementContext<'_, H>, test_id: &'static str, a11y: &'static str, value: Model<String>,) -> AnyElement",
+            "fn radius_input(cx: &mut ElementContext<'_>, test_id: &'static str, a11y: &'static str, value: Model<String>,) -> AnyElement",
         ],
     );
 
     assert_selected_generic_helpers_prefer_into_ui_element(
         "src/ui/snippets/collapsible/rtl.rs",
         &[
-            "fn detail_card<H: UiHost>(cx: &mut ElementContext<'_, H>, test_id: &'static str, title: &'static str, detail: &'static str,) -> impl IntoUiElement<H> + use<H>",
+            "fn detail_card(cx: &mut ElementContext<'_>, test_id: &'static str, title: &'static str, detail: &'static str,) -> impl IntoUiElement + use<>",
         ],
         &[
-            "fn detail_card<H: UiHost>(cx: &mut ElementContext<'_, H>, test_id: &'static str, title: &'static str, detail: &'static str,) -> AnyElement",
+            "fn detail_card(cx: &mut ElementContext<'_>, test_id: &'static str, title: &'static str, detail: &'static str,) -> AnyElement",
         ],
     );
 
     assert_selected_generic_helpers_prefer_into_ui_element(
         "src/ui/snippets/collapsible/file_tree.rs",
         &[
-            "fn rotated_lucide<H: UiHost>(cx: &mut ElementContext<'_, H>, id: &'static str, rotation_deg: f32,) -> impl IntoUiElement<H> + use<H>",
-            "fn file_leaf<H: UiHost>(cx: &mut ElementContext<'_, H>, key: &'static str, label: &'static str,) -> impl IntoUiElement<H> + use<H>",
-            "fn folder<H: UiHost>(cx: &mut ElementContext<'_, H>, key: &'static str, label: &'static str, children: &'static [TreeItem],) -> impl IntoUiElement<H> + use<H>",
+            "fn rotated_lucide(cx: &mut ElementContext<'_>, id: &'static str, rotation_deg: f32,) -> impl IntoUiElement + use<>",
+            "fn file_leaf(cx: &mut ElementContext<'_>, key: &'static str, label: &'static str,) -> impl IntoUiElement + use<>",
+            "fn folder(cx: &mut ElementContext<'_>, key: &'static str, label: &'static str, children: &'static [TreeItem],) -> impl IntoUiElement + use<>",
         ],
         &[
-            "fn rotated_lucide<H: UiHost>(cx: &mut ElementContext<'_, H>, id: &'static str, rotation_deg: f32,) -> AnyElement",
-            "fn file_leaf<H: UiHost>(cx: &mut ElementContext<'_, H>, key: &'static str, label: &'static str,) -> AnyElement",
-            "fn folder<H: UiHost>(cx: &mut ElementContext<'_, H>, key: &'static str, label: &'static str, children: &'static [TreeItem],) -> AnyElement",
+            "fn rotated_lucide(cx: &mut ElementContext<'_>, id: &'static str, rotation_deg: f32,) -> AnyElement",
+            "fn file_leaf(cx: &mut ElementContext<'_>, key: &'static str, label: &'static str,) -> AnyElement",
+            "fn folder(cx: &mut ElementContext<'_>, key: &'static str, label: &'static str, children: &'static [TreeItem],) -> AnyElement",
         ],
     );
 }
@@ -7315,7 +7344,7 @@ fn table_app_facing_snippets_prefer_ui_cx_on_the_default_app_surface() {
         "src/ui/snippets/table",
         &[
             "pub fn render(cx: &mut AppComponentCx<'_>) -> AnyElement",
-            "pub fn render<H: UiHost>(cx: &mut ElementContext<'_, H>) -> AnyElement",
+            "pub fn render(cx: &mut ElementContext<'_>) -> AnyElement",
         ],
     );
 }
@@ -7576,7 +7605,7 @@ fn selected_material3_wrapper_helpers_prefer_into_ui_element_over_anyelement() {
     assert_selected_generic_helpers_prefer_into_ui_element(
         "src/ui/pages/material3/shared.rs",
         &[
-            "fn render_material3_demo_page<D>(cx: &mut AppComponentCx<'_>, intro: Option<&'static str>, demo: D, source: &'static str,) -> Vec<AnyElement> where D: IntoUiElement<fret_app::App>",
+            "fn render_material3_demo_page<D>(cx: &mut AppComponentCx<'_>, intro: Option<&'static str>, demo: D, source: &'static str,) -> Vec<AnyElement> where D: IntoUiElement",
         ],
         &[
             "fn render_material3_demo_page(cx: &mut AppComponentCx<'_>, intro: Option<&'static str>, demo: AnyElement, source: &'static str,) -> Vec<AnyElement>",
@@ -8581,9 +8610,9 @@ fn selected_badge_snippet_helpers_prefer_into_ui_element_over_anyelement() {
     ] {
         assert_selected_generic_helpers_prefer_into_ui_element(
             relative_path,
-            &["fn row<H: UiHost, F>(children: F) -> impl IntoUiElement<H> + use<H, F>"],
+            &["fn row<F>(children: F) -> impl IntoUiElement + use<F>"],
             &[
-                "fn row<H: UiHost>(cx: &mut ElementContext<'_, H>, children: impl FnOnce(&mut ElementContext<'_, H>) -> Vec<AnyElement>) -> AnyElement",
+                "fn row(cx: &mut ElementContext<'_>, children: impl FnOnce(&mut ElementContext<'_>) -> Vec<AnyElement>) -> AnyElement",
             ],
         );
     }
@@ -8725,10 +8754,10 @@ fn selected_avatar_snippet_helpers_prefer_into_ui_element_over_anyelement() {
         assert_selected_generic_helpers_prefer_into_ui_element(
             relative_path,
             &[
-                "fn wrap_row<H: UiHost, F>(children: F) -> impl IntoUiElement<H> + use<H, F> where F: FnOnce(&mut ElementContext<'_, H>) -> Vec<AnyElement>",
+                "fn wrap_row<F>(children: F) -> impl IntoUiElement + use<F> where F: FnOnce(&mut ElementContext<'_>) -> Vec<AnyElement>",
             ],
             &[
-                "fn wrap_row<H: UiHost>(cx: &mut ElementContext<'_, H>, children: impl FnOnce(&mut ElementContext<'_, H>) -> Vec<AnyElement>) -> AnyElement",
+                "fn wrap_row(cx: &mut ElementContext<'_>, children: impl FnOnce(&mut ElementContext<'_>) -> Vec<AnyElement>) -> AnyElement",
             ],
         );
     }
@@ -8742,10 +8771,10 @@ fn selected_avatar_snippet_helpers_prefer_into_ui_element_over_anyelement() {
         assert_selected_generic_helpers_prefer_into_ui_element(
             relative_path,
             &[
-                "fn avatar_with_image<H: UiHost>(cx: &mut ElementContext<'_, H>, avatar_image: Option<ImageId>, size: shadcn::AvatarSize, fallback_text: &'static str,) -> impl IntoUiElement<H> + use<H>",
+                "fn avatar_with_image(cx: &mut ElementContext<'_>, avatar_image: Option<ImageId>, size: shadcn::AvatarSize, fallback_text: &'static str,) -> impl IntoUiElement + use<>",
             ],
             &[
-                "fn avatar_with_image<H: UiHost>(cx: &mut ElementContext<'_, H>, avatar_image: Option<ImageId>, size: shadcn::AvatarSize, fallback_text: &'static str,) -> AnyElement",
+                "fn avatar_with_image(cx: &mut ElementContext<'_>, avatar_image: Option<ImageId>, size: shadcn::AvatarSize, fallback_text: &'static str,) -> AnyElement",
             ],
         );
     }
@@ -8753,11 +8782,11 @@ fn selected_avatar_snippet_helpers_prefer_into_ui_element_over_anyelement() {
     assert_selected_generic_helpers_prefer_into_ui_element(
         "src/ui/snippets/avatar/sizes.rs",
         &[
-            "fn avatar_with_image<H: UiHost>(cx: &mut ElementContext<'_, H>, avatar_image: Option<ImageId>, size: shadcn::AvatarSize, fallback_text: &'static str, test_id: &'static str,) -> impl IntoUiElement<H> + use<H>",
+            "fn avatar_with_image(cx: &mut ElementContext<'_>, avatar_image: Option<ImageId>, size: shadcn::AvatarSize, fallback_text: &'static str, test_id: &'static str,) -> impl IntoUiElement + use<>",
             "shadcn::avatar_sized(",
         ],
         &[
-            "fn avatar_with_image<H: UiHost>(cx: &mut ElementContext<'_, H>, avatar_image: Option<ImageId>, size: shadcn::AvatarSize, fallback_text: &'static str, test_id: &'static str,) -> AnyElement",
+            "fn avatar_with_image(cx: &mut ElementContext<'_>, avatar_image: Option<ImageId>, size: shadcn::AvatarSize, fallback_text: &'static str, test_id: &'static str,) -> AnyElement",
             "shadcn::Avatar::new([image, fallback]).size(size)",
         ],
     );
@@ -8765,21 +8794,21 @@ fn selected_avatar_snippet_helpers_prefer_into_ui_element_over_anyelement() {
     assert_selected_generic_helpers_prefer_into_ui_element(
         "src/ui/snippets/avatar/demo.rs",
         &[
-            "fn avatar_with_badge<H: UiHost>(cx: &mut ElementContext<'_, H>, avatar_image: Option<ImageId>, fallback_text: &'static str,) -> impl IntoUiElement<H> + use<H>",
+            "fn avatar_with_badge(cx: &mut ElementContext<'_>, avatar_image: Option<ImageId>, fallback_text: &'static str,) -> impl IntoUiElement + use<>",
         ],
         &[
-            "fn avatar_with_badge<H: UiHost>(cx: &mut ElementContext<'_, H>, avatar_image: Option<ImageId>, fallback_text: &'static str,) -> AnyElement",
+            "fn avatar_with_badge(cx: &mut ElementContext<'_>, avatar_image: Option<ImageId>, fallback_text: &'static str,) -> AnyElement",
         ],
     );
 
     assert_selected_generic_helpers_prefer_into_ui_element(
         "src/ui/snippets/avatar/with_badge.rs",
         &[
-            "fn avatar_with_badge<H: UiHost>(cx: &mut ElementContext<'_, H>, avatar_image: Option<ImageId>, size: shadcn::AvatarSize, badge: shadcn::AvatarBadge, test_id: &'static str,) -> impl IntoUiElement<H> + use<H>",
+            "fn avatar_with_badge(cx: &mut ElementContext<'_>, avatar_image: Option<ImageId>, size: shadcn::AvatarSize, badge: shadcn::AvatarBadge, test_id: &'static str,) -> impl IntoUiElement + use<>",
             "use fret::component::ui_assets::ImageId;",
         ],
         &[
-            "fn avatar_with_badge<H: UiHost>(cx: &mut ElementContext<'_, H>, avatar_image: Option<ImageId>, size: shadcn::AvatarSize, badge: shadcn::AvatarBadge, test_id: &'static str,) -> AnyElement",
+            "fn avatar_with_badge(cx: &mut ElementContext<'_>, avatar_image: Option<ImageId>, size: shadcn::AvatarSize, badge: shadcn::AvatarBadge, test_id: &'static str,) -> AnyElement",
             "Option<fret_core::ImageId>",
         ],
     );
@@ -8796,30 +8825,30 @@ fn selected_avatar_snippet_helpers_prefer_into_ui_element_over_anyelement() {
     assert_selected_generic_helpers_prefer_into_ui_element(
         "src/ui/snippets/avatar/fallback_only.rs",
         &[
-            "fn avatar_fallback_only<H: UiHost>(cx: &mut ElementContext<'_, H>, size: shadcn::AvatarSize, test_id: &'static str,) -> impl IntoUiElement<H> + use<H>",
+            "fn avatar_fallback_only(cx: &mut ElementContext<'_>, size: shadcn::AvatarSize, test_id: &'static str,) -> impl IntoUiElement + use<>",
         ],
         &[
-            "fn avatar_fallback_only<H: UiHost>(cx: &mut ElementContext<'_, H>, size: shadcn::AvatarSize, test_id: &'static str,) -> AnyElement",
+            "fn avatar_fallback_only(cx: &mut ElementContext<'_>, size: shadcn::AvatarSize, test_id: &'static str,) -> AnyElement",
         ],
     );
 
     assert_selected_generic_helpers_prefer_into_ui_element(
         "src/ui/snippets/avatar/group.rs",
         &[
-            "fn group<H: UiHost>(cx: &mut ElementContext<'_, H>, avatar_image: Option<ImageId>, size: shadcn::AvatarSize, test_id: &'static str,) -> impl IntoUiElement<H> + use<H>",
+            "fn group(cx: &mut ElementContext<'_>, avatar_image: Option<ImageId>, size: shadcn::AvatarSize, test_id: &'static str,) -> impl IntoUiElement + use<>",
         ],
         &[
-            "fn group<H: UiHost>(cx: &mut ElementContext<'_, H>, avatar_image: Option<ImageId>, size: shadcn::AvatarSize, test_id: &'static str,) -> AnyElement",
+            "fn group(cx: &mut ElementContext<'_>, avatar_image: Option<ImageId>, size: shadcn::AvatarSize, test_id: &'static str,) -> AnyElement",
         ],
     );
 
     assert_selected_generic_helpers_prefer_into_ui_element(
         "src/ui/snippets/avatar/group_count.rs",
         &[
-            "fn group_with_count<H: UiHost>(cx: &mut ElementContext<'_, H>, avatar_image: Option<ImageId>, size: shadcn::AvatarSize, test_id: &'static str,) -> impl IntoUiElement<H> + use<H>",
+            "fn group_with_count(cx: &mut ElementContext<'_>, avatar_image: Option<ImageId>, size: shadcn::AvatarSize, test_id: &'static str,) -> impl IntoUiElement + use<>",
         ],
         &[
-            "fn group_with_count<H: UiHost>(cx: &mut ElementContext<'_, H>, avatar_image: Option<ImageId>, size: shadcn::AvatarSize, test_id: &'static str,) -> AnyElement",
+            "fn group_with_count(cx: &mut ElementContext<'_>, avatar_image: Option<ImageId>, size: shadcn::AvatarSize, test_id: &'static str,) -> AnyElement",
         ],
     );
 
@@ -8830,10 +8859,10 @@ fn selected_avatar_snippet_helpers_prefer_into_ui_element_over_anyelement() {
         assert_selected_generic_helpers_prefer_into_ui_element(
             relative_path,
             &[
-                "fn icon<H: UiHost>(cx: &mut ElementContext<'_, H>, name: &'static str, size: Px, fg: ColorRef,) -> impl IntoUiElement<H> + use<H>",
+                "fn icon(cx: &mut ElementContext<'_>, name: &'static str, size: Px, fg: ColorRef,) -> impl IntoUiElement + use<>",
             ],
             &[
-                "fn icon<H: UiHost>(cx: &mut ElementContext<'_, H>, name: &'static str, size: Px, fg: ColorRef,) -> AnyElement",
+                "fn icon(cx: &mut ElementContext<'_>, name: &'static str, size: Px, fg: ColorRef,) -> AnyElement",
             ],
         );
     }
@@ -8855,10 +8884,10 @@ fn selected_button_snippet_helpers_prefer_into_ui_element_over_anyelement() {
         assert_selected_generic_helpers_prefer_into_ui_element(
             relative_path,
             &[
-                "fn wrap_row<H: UiHost, F>(children: F) -> impl IntoUiElement<H> + use<H, F> where F: FnOnce(&mut ElementContext<'_, H>) -> Vec<AnyElement>",
+                "fn wrap_row<F>(children: F) -> impl IntoUiElement + use<F> where F: FnOnce(&mut ElementContext<'_>) -> Vec<AnyElement>",
             ],
             &[
-                "fn wrap_row<H: UiHost>(cx: &mut ElementContext<'_, H>, children: impl FnOnce(&mut ElementContext<'_, H>) -> Vec<AnyElement>) -> AnyElement",
+                "fn wrap_row(cx: &mut ElementContext<'_>, children: impl FnOnce(&mut ElementContext<'_>) -> Vec<AnyElement>) -> AnyElement",
             ],
         );
     }
@@ -8866,10 +8895,10 @@ fn selected_button_snippet_helpers_prefer_into_ui_element_over_anyelement() {
     assert_selected_generic_helpers_prefer_into_ui_element(
         "src/ui/snippets/button/size.rs",
         &[
-            "fn row<H: UiHost>(_cx: &mut ElementContext<'_, H>, label: &'static str, text_size: shadcn::ButtonSize, icon_size: shadcn::ButtonSize,) -> impl IntoUiElement<H> + use<H>",
+            "fn row(_cx: &mut ElementContext<'_>, label: &'static str, text_size: shadcn::ButtonSize, icon_size: shadcn::ButtonSize,) -> impl IntoUiElement + use<>",
         ],
         &[
-            "fn row<H: UiHost>(cx: &mut ElementContext<'_, H>, label: &'static str, text_size: shadcn::ButtonSize, icon_size: shadcn::ButtonSize,) -> AnyElement",
+            "fn row(cx: &mut ElementContext<'_>, label: &'static str, text_size: shadcn::ButtonSize, icon_size: shadcn::ButtonSize,) -> AnyElement",
         ],
     );
 }
@@ -8879,20 +8908,20 @@ fn selected_hover_card_snippet_helpers_prefer_into_ui_element_over_anyelement() 
     assert_selected_generic_helpers_prefer_into_ui_element(
         "src/ui/snippets/hover_card/sides.rs",
         &[
-            "fn card<H: UiHost>(cx: &mut ElementContext<'_, H>, side: shadcn::HoverCardSide, label: &'static str, trigger_test_id: &'static str, content_test_id: &'static str, root_test_id: &'static str,) -> impl IntoUiElement<H> + use<H>",
+            "fn card(cx: &mut ElementContext<'_>, side: shadcn::HoverCardSide, label: &'static str, trigger_test_id: &'static str, content_test_id: &'static str, root_test_id: &'static str,) -> impl IntoUiElement + use<>",
         ],
         &[
-            "fn card<H: UiHost>(cx: &mut ElementContext<'_, H>, side: shadcn::HoverCardSide, label: &'static str, trigger_test_id: &'static str, content_test_id: &'static str, root_test_id: &'static str,) -> AnyElement",
+            "fn card(cx: &mut ElementContext<'_>, side: shadcn::HoverCardSide, label: &'static str, trigger_test_id: &'static str, content_test_id: &'static str, root_test_id: &'static str,) -> AnyElement",
         ],
     );
 
     assert_selected_generic_helpers_prefer_into_ui_element(
         "src/ui/snippets/hover_card/trigger_delays.rs",
         &[
-            "fn demo_content<H: UiHost>(cx: &mut ElementContext<'_, H>, title: &'static str, desc: &'static str, joined: &'static str, test_id: &'static str,) -> impl IntoUiElement<H> + use<H>",
+            "fn demo_content(cx: &mut ElementContext<'_>, title: &'static str, desc: &'static str, joined: &'static str, test_id: &'static str,) -> impl IntoUiElement + use<>",
         ],
         &[
-            "fn demo_content<H: UiHost>(cx: &mut ElementContext<'_, H>, title: &'static str, desc: &'static str, joined: &'static str, test_id: &'static str,) -> AnyElement",
+            "fn demo_content(cx: &mut ElementContext<'_>, title: &'static str, desc: &'static str, joined: &'static str, test_id: &'static str,) -> AnyElement",
         ],
     );
 }
@@ -8906,10 +8935,10 @@ fn selected_tooltip_snippet_helpers_prefer_into_ui_element_over_anyelement() {
         assert_selected_generic_helpers_prefer_into_ui_element(
             relative_path,
             &[
-                "fn make_tooltip<H: UiHost>(cx: &mut ElementContext<'_, H>, label: &'static str, side: shadcn::TooltipSide, content: &'static str,) -> impl IntoUiElement<H> + use<H>",
+                "fn make_tooltip(cx: &mut ElementContext<'_>, label: &'static str, side: shadcn::TooltipSide, content: &'static str,) -> impl IntoUiElement + use<>",
             ],
             &[
-                "fn make_tooltip<H: UiHost>(cx: &mut ElementContext<'_, H>, label: &'static str, side: shadcn::TooltipSide, content: &'static str,) -> AnyElement",
+                "fn make_tooltip(cx: &mut ElementContext<'_>, label: &'static str, side: shadcn::TooltipSide, content: &'static str,) -> AnyElement",
             ],
         );
     }
@@ -8917,10 +8946,10 @@ fn selected_tooltip_snippet_helpers_prefer_into_ui_element_over_anyelement() {
     assert_selected_generic_helpers_prefer_into_ui_element(
         "src/ui/snippets/tooltip/rtl.rs",
         &[
-            "fn make_tooltip_with_test_ids<H: UiHost>(cx: &mut ElementContext<'_, H>, label: &'static str, trigger_test_id: &'static str, side: shadcn::TooltipSide, content: &'static str, panel_test_id: &'static str, text_test_id: &'static str,) -> impl IntoUiElement<H> + use<H>",
+            "fn make_tooltip_with_test_ids(cx: &mut ElementContext<'_>, label: &'static str, trigger_test_id: &'static str, side: shadcn::TooltipSide, content: &'static str, panel_test_id: &'static str, text_test_id: &'static str,) -> impl IntoUiElement + use<>",
         ],
         &[
-            "fn make_tooltip_with_test_ids<H: UiHost>(cx: &mut ElementContext<'_, H>, label: &'static str, trigger_test_id: &'static str, side: shadcn::TooltipSide, content: &'static str, panel_test_id: &'static str, text_test_id: &'static str,) -> AnyElement",
+            "fn make_tooltip_with_test_ids(cx: &mut ElementContext<'_>, label: &'static str, trigger_test_id: &'static str, side: shadcn::TooltipSide, content: &'static str, panel_test_id: &'static str, text_test_id: &'static str,) -> AnyElement",
         ],
     );
 }
@@ -8941,10 +8970,10 @@ fn selected_context_menu_snippet_helpers_prefer_into_ui_element_over_anyelement(
         assert_selected_generic_helpers_prefer_into_ui_element(
             relative_path,
             &[
-                "fn trigger_surface<H: UiHost>(fine_label: &'static str, coarse_label: &'static str, test_id: &'static str,) -> impl IntoUiElement<H> + use<H>",
+                "fn trigger_surface(fine_label: &'static str, coarse_label: &'static str, test_id: &'static str,) -> impl IntoUiElement + use<>",
             ],
             &[
-                "fn trigger_surface<H: UiHost>(fine_label: &'static str, coarse_label: &'static str, test_id: &'static str,) -> AnyElement",
+                "fn trigger_surface(fine_label: &'static str, coarse_label: &'static str, test_id: &'static str,) -> AnyElement",
             ],
         );
     }
@@ -8952,22 +8981,20 @@ fn selected_context_menu_snippet_helpers_prefer_into_ui_element_over_anyelement(
     assert_selected_generic_helpers_prefer_into_ui_element(
         "src/ui/snippets/context_menu/demo.rs",
         &[
-            "fn trigger_surface<H: UiHost>(cx: &mut ElementContext<'_, H>, test_id: &'static str,) -> impl IntoUiElement<H> + use<H>",
+            "fn trigger_surface(cx: &mut ElementContext<'_>, test_id: &'static str,) -> impl IntoUiElement + use<>",
         ],
-        &[
-            "fn trigger_surface<H: UiHost>(cx: &mut ElementContext<'_, H>, test_id: &'static str,) -> AnyElement",
-        ],
+        &["fn trigger_surface(cx: &mut ElementContext<'_>, test_id: &'static str,) -> AnyElement"],
     );
 
     assert_selected_generic_helpers_prefer_into_ui_element(
         "src/ui/snippets/context_menu/sides.rs",
         &[
-            "fn trigger_surface<H: UiHost>(cx: &mut ElementContext<'_, H>, fine_label: &'static str, coarse_label: &'static str, test_id: &'static str,) -> impl IntoUiElement<H> + use<H>",
-            "fn side_menu<H: UiHost>(cx: &mut ElementContext<'_, H>, fine_label: &'static str, coarse_label: &'static str, side: shadcn::DropdownMenuSide, trigger_test_id: &'static str, content_test_id: &'static str,) -> impl IntoUiElement<H> + use<H>",
+            "fn trigger_surface(cx: &mut ElementContext<'_>, fine_label: &'static str, coarse_label: &'static str, test_id: &'static str,) -> impl IntoUiElement + use<>",
+            "fn side_menu(cx: &mut ElementContext<'_>, fine_label: &'static str, coarse_label: &'static str, side: shadcn::DropdownMenuSide, trigger_test_id: &'static str, content_test_id: &'static str,) -> impl IntoUiElement + use<>",
         ],
         &[
-            "fn trigger_surface<H: UiHost>(cx: &mut ElementContext<'_, H>, fine_label: &'static str, coarse_label: &'static str, test_id: &'static str,) -> AnyElement",
-            "fn side_menu<H: UiHost>(cx: &mut ElementContext<'_, H>, fine_label: &'static str, coarse_label: &'static str, side: shadcn::DropdownMenuSide, trigger_test_id: &'static str, content_test_id: &'static str,) -> AnyElement",
+            "fn trigger_surface(cx: &mut ElementContext<'_>, fine_label: &'static str, coarse_label: &'static str, test_id: &'static str,) -> AnyElement",
+            "fn side_menu(cx: &mut ElementContext<'_>, fine_label: &'static str, coarse_label: &'static str, side: shadcn::DropdownMenuSide, trigger_test_id: &'static str, content_test_id: &'static str,) -> AnyElement",
         ],
     );
 }
@@ -8982,7 +9009,7 @@ fn selected_combobox_snippet_helpers_prefer_into_ui_element_over_anyelement() {
         assert_selected_generic_helpers_prefer_into_ui_element(
             relative_path,
             &[
-                "fn state_row(cx: &mut AppComponentCx<'_>, text: Arc<str>, test_id: Arc<str>,) -> impl IntoUiElement<fret_app::App> + use<>",
+                "fn state_row(cx: &mut AppComponentCx<'_>, text: Arc<str>, test_id: Arc<str>,) -> impl IntoUiElement + use<>",
             ],
             &[
                 "fn state_row(cx: &mut AppComponentCx<'_>, text: Arc<str>, test_id: Arc<str>) -> AnyElement",
@@ -9001,7 +9028,7 @@ fn selected_combobox_state_rows_prefer_into_ui_element_over_anyelement() {
         assert_selected_generic_helpers_prefer_into_ui_element(
             relative_path,
             &[
-                "fn state_rows(cx: &mut AppComponentCx<'_>, value: &Model<Option<Arc<str>>>, query: &Model<String>, test_id_prefix: &'static str,) -> impl IntoUiElement<fret_app::App> + use<>",
+                "fn state_rows(cx: &mut AppComponentCx<'_>, value: &Model<Option<Arc<str>>>, query: &Model<String>, test_id_prefix: &'static str,) -> impl IntoUiElement + use<>",
             ],
             &[
                 "fn state_rows(cx: &mut AppComponentCx<'_>, value: &Model<Option<Arc<str>>>, query: &Model<String>, test_id_prefix: &'static str,) -> AnyElement",
@@ -9025,9 +9052,9 @@ fn selected_pagination_page_number_helpers_use_shared_button_label_role() {
         assert_selected_page_helpers_prefer_ui_child(
             relative_path,
             &[
-                "use fret_ui::{ElementContext, UiHost};",
+                "use fret_ui::ElementContext;",
                 "declarative::text as decl_text",
-                "fn page_number<H, L>(cx: &mut ElementContext<'_, H>, label: L) -> impl UiChild + use<H, L> where H: UiHost, L: Into<std::sync::Arc<str>>",
+                "fn page_number<L>(cx: &mut ElementContext<'_>, label: L) -> impl UiChild + use<L> where L: Into<std::sync::Arc<str>>",
                 "decl_text::text_button_label(cx, label)",
             ],
             &[
@@ -9165,8 +9192,8 @@ fn selected_carousel_snippet_helpers_prefer_into_ui_element_over_anyelement() {
         assert_selected_generic_helpers_prefer_into_ui_element(
             relative_path,
             &[
-                "fn slide_card(cx: &mut AppComponentCx<'_>, idx: usize, visual: SlideVisual,) -> impl IntoUiElement<fret_app::App> + use<>",
-                "fn slide(cx: &mut AppComponentCx<'_>, idx: usize, visual: SlideVisual,) -> impl IntoUiElement<fret_app::App> + use<>",
+                "fn slide_card(cx: &mut AppComponentCx<'_>, idx: usize, visual: SlideVisual,) -> impl IntoUiElement + use<>",
+                "fn slide(cx: &mut AppComponentCx<'_>, idx: usize, visual: SlideVisual,) -> impl IntoUiElement + use<>",
             ],
             &[
                 "fn slide_card(cx: &mut AppComponentCx<'_>, idx: usize, visual: SlideVisual) -> AnyElement",
@@ -9178,7 +9205,7 @@ fn selected_carousel_snippet_helpers_prefer_into_ui_element_over_anyelement() {
     assert_selected_generic_helpers_prefer_into_ui_element(
         "src/ui/snippets/carousel/options.rs",
         &[
-            "fn slide_card(cx: &mut AppComponentCx<'_>, idx: usize, visual: SlideVisual,) -> impl IntoUiElement<fret_app::App> + use<>",
+            "fn slide_card(cx: &mut AppComponentCx<'_>, idx: usize, visual: SlideVisual,) -> impl IntoUiElement + use<>",
         ],
         &[
             "fn slide_card(cx: &mut AppComponentCx<'_>, idx: usize, visual: SlideVisual) -> AnyElement",
@@ -9194,7 +9221,7 @@ fn selected_carousel_snippet_helpers_prefer_into_ui_element_over_anyelement() {
         assert_selected_generic_helpers_prefer_into_ui_element(
             relative_path,
             &[
-                "fn slide_card(cx: &mut AppComponentCx<'_>, idx: usize, visual: SlideVisual,) -> impl IntoUiElement<fret_app::App> + use<>",
+                "fn slide_card(cx: &mut AppComponentCx<'_>, idx: usize, visual: SlideVisual,) -> impl IntoUiElement + use<>",
             ],
             &[
                 "fn slide_card(cx: &mut AppComponentCx<'_>, idx: usize, visual: SlideVisual) -> AnyElement",
@@ -9205,7 +9232,7 @@ fn selected_carousel_snippet_helpers_prefer_into_ui_element_over_anyelement() {
     assert_selected_generic_helpers_prefer_into_ui_element(
         "src/ui/snippets/carousel/plugin_autoplay_stop_on_focus.rs",
         &[
-            "fn slide(cx: &mut AppComponentCx<'_>, idx: usize, visual: SlideVisual,) -> impl IntoUiElement<fret_app::App> + use<>",
+            "fn slide(cx: &mut AppComponentCx<'_>, idx: usize, visual: SlideVisual,) -> impl IntoUiElement + use<>",
         ],
         &["fn slide(cx: &mut AppComponentCx<'_>, idx: usize, visual: SlideVisual) -> AnyElement"],
     );
@@ -9213,8 +9240,8 @@ fn selected_carousel_snippet_helpers_prefer_into_ui_element_over_anyelement() {
     assert_selected_generic_helpers_prefer_into_ui_element(
         "src/ui/snippets/carousel/usage.rs",
         &[
-            "fn slide_card(cx: &mut AppComponentCx<'_>, idx: usize) -> impl IntoUiElement<fret_app::App> + use<>",
-            "fn slide(cx: &mut AppComponentCx<'_>, idx: usize) -> impl IntoUiElement<fret_app::App> + use<>",
+            "fn slide_card(cx: &mut AppComponentCx<'_>, idx: usize) -> impl IntoUiElement + use<>",
+            "fn slide(cx: &mut AppComponentCx<'_>, idx: usize) -> impl IntoUiElement + use<>",
         ],
         &[
             "fn slide_card(cx: &mut AppComponentCx<'_>, idx: usize) -> AnyElement",
@@ -9225,8 +9252,8 @@ fn selected_carousel_snippet_helpers_prefer_into_ui_element_over_anyelement() {
     assert_selected_generic_helpers_prefer_into_ui_element(
         "src/ui/snippets/carousel/compact_builder.rs",
         &[
-            "fn slide_card(cx: &mut AppComponentCx<'_>, idx: usize) -> impl IntoUiElement<fret_app::App> + use<>",
-            "fn slide(cx: &mut AppComponentCx<'_>, idx: usize) -> impl IntoUiElement<fret_app::App> + use<>",
+            "fn slide_card(cx: &mut AppComponentCx<'_>, idx: usize) -> impl IntoUiElement + use<>",
+            "fn slide(cx: &mut AppComponentCx<'_>, idx: usize) -> impl IntoUiElement + use<>",
         ],
         &[
             "fn slide_card(cx: &mut AppComponentCx<'_>, idx: usize) -> AnyElement",
@@ -9539,21 +9566,21 @@ fn selected_skeleton_snippet_helpers_prefer_into_ui_element_over_anyelement() {
     ] {
         assert_selected_generic_helpers_prefer_into_ui_element(
             relative_path,
-            &["fn round<H: UiHost>(size: f32) -> impl IntoUiElement<H> + use<H>"],
-            &["fn round<H: UiHost>(cx: &mut ElementContext<'_, H>, size: f32) -> AnyElement"],
+            &["fn round(size: f32) -> impl IntoUiElement + use<>"],
+            &["fn round(cx: &mut ElementContext<'_>, size: f32) -> AnyElement"],
         );
     }
 
     assert_selected_generic_helpers_prefer_into_ui_element(
         "src/ui/snippets/skeleton/form.rs",
-        &["fn row<H: UiHost>(label_w: Px) -> impl IntoUiElement<H> + use<H>"],
-        &["fn row<H: UiHost>(cx: &mut ElementContext<'_, H>, label_w: Px) -> AnyElement"],
+        &["fn row(label_w: Px) -> impl IntoUiElement + use<>"],
+        &["fn row(cx: &mut ElementContext<'_>, label_w: Px) -> AnyElement"],
     );
 
     assert_selected_generic_helpers_prefer_into_ui_element(
         "src/ui/snippets/skeleton/table.rs",
-        &["fn row<H: UiHost>() -> impl IntoUiElement<H> + use<H>"],
-        &["fn row<H: UiHost>(cx: &mut ElementContext<'_, H>) -> AnyElement"],
+        &["fn row() -> impl IntoUiElement + use<>"],
+        &["fn row(cx: &mut ElementContext<'_>) -> AnyElement"],
     );
 }
 
@@ -9565,12 +9592,8 @@ fn selected_popover_wrapper_helpers_prefer_into_ui_element_over_anyelement() {
     ] {
         assert_selected_generic_helpers_prefer_into_ui_element(
             relative_path,
-            &[
-                "fn centered<H: UiHost, B>(body: B) -> impl IntoUiElement<H> + use<H, B> where B: IntoUiElement<H>",
-            ],
-            &[
-                "fn centered<H: UiHost>(cx: &mut ElementContext<'_, H>, body: AnyElement) -> AnyElement",
-            ],
+            &["fn centered<B>(body: B) -> impl IntoUiElement + use<B> where B: IntoUiElement"],
+            &["fn centered(cx: &mut ElementContext<'_>, body: AnyElement) -> AnyElement"],
         );
     }
 }
@@ -9580,12 +9603,12 @@ fn selected_popover_demo_helpers_prefer_ui_child_over_host_bound_into_ui_element
     assert_selected_page_helpers_prefer_ui_child(
         "src/ui/snippets/popover/demo.rs",
         &[
-            "fn centered<B>(body: B) -> impl UiChild + use<B> where B: IntoUiElement<fret_app::App>",
+            "fn centered<B>(body: B) -> impl UiChild + use<B> where B: IntoUiElement",
             "fn row(label: &'static str, model: Model<String>, input_test_id: &'static str,) -> impl UiChild + use<>",
         ],
         &[
-            "fn centered<H: UiHost, B>(body: B) -> impl IntoUiElement<H> + use<H, B> where B: IntoUiElement<H>",
-            "fn row<H: UiHost>(label: &'static str, model: Model<String>, input_test_id: &'static str,) -> impl IntoUiElement<H> + use<H>",
+            "fn centered<B>(body: B) -> impl IntoUiElement + use<B> where B: IntoUiElement",
+            "fn row(label: &'static str, model: Model<String>, input_test_id: &'static str,) -> impl IntoUiElement + use<>",
         ],
     );
 }
@@ -9599,13 +9622,13 @@ fn selected_resizable_snippet_helpers_prefer_into_ui_element_over_anyelement() {
         assert_selected_generic_helpers_prefer_into_ui_element(
             relative_path,
             &[
-                "fn box_group<H: UiHost, B>(cx: &mut ElementContext<'_, H>, layout: LayoutRefinement, body: B,) -> impl IntoUiElement<H> + use<H, B> where B: IntoUiElement<H>",
-                "fn panel<H: UiHost>(cx: &mut ElementContext<'_, H>, label: &'static str,) -> impl IntoUiElement<H> + use<H>",
+                "fn box_group<B>(cx: &mut ElementContext<'_>, layout: LayoutRefinement, body: B,) -> impl IntoUiElement + use<B> where B: IntoUiElement",
+                "fn panel(cx: &mut ElementContext<'_>, label: &'static str,) -> impl IntoUiElement + use<>",
                 "shadcn::resizable_panel_group(",
             ],
             &[
-                "fn box_group<H: UiHost>(cx: &mut ElementContext<'_, H>, layout: LayoutRefinement, body: AnyElement,) -> AnyElement",
-                "fn panel<H: UiHost>(cx: &mut ElementContext<'_, H>, label: &'static str) -> AnyElement",
+                "fn box_group(cx: &mut ElementContext<'_>, layout: LayoutRefinement, body: AnyElement,) -> AnyElement",
+                "fn panel(cx: &mut ElementContext<'_>, label: &'static str) -> AnyElement",
                 "shadcn::ResizablePanelGroup::new(",
             ],
         );
@@ -9618,13 +9641,13 @@ fn selected_resizable_snippet_helpers_prefer_into_ui_element_over_anyelement() {
         assert_selected_generic_helpers_prefer_into_ui_element(
             relative_path,
             &[
-                "fn box_group<H: UiHost, B>(cx: &mut ElementContext<'_, H>, layout: LayoutRefinement, body: B,) -> impl IntoUiElement<H> + use<H, B> where B: IntoUiElement<H>",
-                "fn panel<H: UiHost>(cx: &mut ElementContext<'_, H>, label: &'static str, height: Option<Px>,) -> impl IntoUiElement<H> + use<H>",
+                "fn box_group<B>(cx: &mut ElementContext<'_>, layout: LayoutRefinement, body: B,) -> impl IntoUiElement + use<B> where B: IntoUiElement",
+                "fn panel(cx: &mut ElementContext<'_>, label: &'static str, height: Option<Px>,) -> impl IntoUiElement + use<>",
                 "shadcn::resizable_panel_group(",
             ],
             &[
-                "fn box_group<H: UiHost>(cx: &mut ElementContext<'_, H>, layout: LayoutRefinement, body: AnyElement,) -> AnyElement",
-                "fn panel<H: UiHost>(cx: &mut ElementContext<'_, H>, label: &'static str, height: Option<Px>,) -> AnyElement",
+                "fn box_group(cx: &mut ElementContext<'_>, layout: LayoutRefinement, body: AnyElement,) -> AnyElement",
+                "fn panel(cx: &mut ElementContext<'_>, label: &'static str, height: Option<Px>,) -> AnyElement",
                 "shadcn::ResizablePanelGroup::new(",
             ],
         );
@@ -9642,7 +9665,7 @@ fn selected_scroll_area_snippet_helpers_prefer_into_ui_element_over_anyelement()
     assert_selected_generic_helpers_prefer_into_ui_element(
         "src/ui/snippets/scroll_area/demo.rs",
         &[
-            "fn tag_row(tag: Arc<str>) -> impl IntoUiElement<fret_app::App> + use<>",
+            "fn tag_row(tag: Arc<str>) -> impl IntoUiElement + use<>",
             "shadcn::ScrollArea::new([content])",
         ],
         &[
@@ -9677,12 +9700,12 @@ fn selected_scroll_area_snippet_helpers_prefer_into_ui_element_over_anyelement()
     assert_selected_generic_helpers_prefer_into_ui_element(
         "src/ui/snippets/scroll_area/nested_scroll_routing.rs",
         &[
-            "fn row<H: UiHost>(cx: &mut ElementContext<'_, H>, i: usize) -> impl IntoUiElement<H> + use<H>",
+            "fn row(cx: &mut ElementContext<'_>, i: usize) -> impl IntoUiElement + use<>",
             "shadcn::scroll_area(cx, |_cx| [inner_rail])",
             "shadcn::scroll_area(cx, |_cx| [outer_body])",
         ],
         &[
-            "fn row<H: UiHost>(cx: &mut ElementContext<'_, H>, i: usize) -> AnyElement",
+            "fn row(cx: &mut ElementContext<'_>, i: usize) -> AnyElement",
             "shadcn::ScrollArea::new([inner_rail])",
             "shadcn::ScrollArea::new([outer_body])",
         ],
@@ -9691,12 +9714,12 @@ fn selected_scroll_area_snippet_helpers_prefer_into_ui_element_over_anyelement()
     assert_selected_generic_helpers_prefer_into_ui_element(
         "src/ui/diagnostics/scroll_area/expand_at_bottom.rs",
         &[
-            "fn toggle_button<H: UiHost>(expanded: Model<bool>, is_expanded: bool,) -> impl IntoUiElement<H> + use<H>",
-            "fn empty_row<H: UiHost>(row_h: Px) -> impl IntoUiElement<H> + use<H>",
+            "fn toggle_button(expanded: Model<bool>, is_expanded: bool,) -> impl IntoUiElement + use<>",
+            "fn empty_row(row_h: Px) -> impl IntoUiElement + use<>",
         ],
         &[
-            "fn toggle_button<H: UiHost>(expanded: Model<bool>, is_expanded: bool,) -> AnyElement",
-            "fn empty_row<H: UiHost>(row_h: Px) -> AnyElement",
+            "fn toggle_button(expanded: Model<bool>, is_expanded: bool,) -> AnyElement",
+            "fn empty_row(row_h: Px) -> AnyElement",
         ],
     );
 }
@@ -9710,9 +9733,7 @@ fn selected_data_table_snippet_helpers_prefer_into_ui_element_over_anyelement() 
     ] {
         assert_selected_generic_helpers_prefer_into_ui_element(
             relative_path,
-            &[
-                "fn align_end<B>(child: B) -> impl IntoUiElement<fret_app::App> + use<B> where B: IntoUiElement<fret_app::App>",
-            ],
+            &["fn align_end<B>(child: B) -> impl IntoUiElement + use<B> where B: IntoUiElement"],
             &["fn align_end(cx: &mut AppComponentCx<'_>, child: AnyElement) -> AnyElement"],
         );
     }
@@ -9720,7 +9741,7 @@ fn selected_data_table_snippet_helpers_prefer_into_ui_element_over_anyelement() 
     assert_selected_generic_helpers_prefer_into_ui_element(
         "src/ui/snippets/data_table/default_demo.rs",
         &[
-            "fn footer(cx: &mut AppComponentCx<'_>, state: Model<TableState>, output: Model<TableViewOutput>,) -> impl IntoUiElement<fret_app::App> + use<>",
+            "fn footer(cx: &mut AppComponentCx<'_>, state: Model<TableState>, output: Model<TableViewOutput>,) -> impl IntoUiElement + use<>",
         ],
         &[
             "fn footer(cx: &mut AppComponentCx<'_>, state: Model<TableState>, output: Model<TableViewOutput>,) -> AnyElement",
@@ -9730,7 +9751,7 @@ fn selected_data_table_snippet_helpers_prefer_into_ui_element_over_anyelement() 
     assert_selected_generic_helpers_prefer_into_ui_element(
         "src/ui/snippets/data_table/basic_demo.rs",
         &[
-            "fn bottom_controls(cx: &mut AppComponentCx<'_>, state: Model<TableState>, output: Model<TableViewOutput>,) -> impl IntoUiElement<fret_app::App> + use<>",
+            "fn bottom_controls(cx: &mut AppComponentCx<'_>, state: Model<TableState>, output: Model<TableViewOutput>,) -> impl IntoUiElement + use<>",
         ],
         &[
             "fn bottom_controls(cx: &mut AppComponentCx<'_>, state: Model<TableState>, output: Model<TableViewOutput>,) -> AnyElement",
@@ -9740,7 +9761,7 @@ fn selected_data_table_snippet_helpers_prefer_into_ui_element_over_anyelement() 
     assert_selected_generic_helpers_prefer_into_ui_element(
         "src/ui/snippets/data_table/rtl_demo.rs",
         &[
-            "fn bottom_controls(cx: &mut AppComponentCx<'_>, state: Model<TableState>, output: Model<TableViewOutput>, lang: Lang,) -> impl IntoUiElement<fret_app::App> + use<>",
+            "fn bottom_controls(cx: &mut AppComponentCx<'_>, state: Model<TableState>, output: Model<TableViewOutput>, lang: Lang,) -> impl IntoUiElement + use<>",
         ],
         &[
             "fn bottom_controls(cx: &mut AppComponentCx<'_>, state: Model<TableState>, output: Model<TableViewOutput>, lang: Lang,) -> AnyElement",
@@ -9750,7 +9771,7 @@ fn selected_data_table_snippet_helpers_prefer_into_ui_element_over_anyelement() 
     assert_selected_generic_helpers_prefer_into_ui_element(
         "src/ui/snippets/data_table/rtl_demo.rs",
         &[
-            "fn align_inline_start<B>(cx: &mut AppComponentCx<'_>, child: B) -> impl IntoUiElement<fret_app::App> + use<B> where B: IntoUiElement<fret_app::App>",
+            "fn align_inline_start<B>(cx: &mut AppComponentCx<'_>, child: B) -> impl IntoUiElement + use<B> where B: IntoUiElement",
         ],
         &["fn align_inline_start(cx: &mut AppComponentCx<'_>, child: AnyElement) -> AnyElement"],
     );
@@ -9772,7 +9793,7 @@ fn selected_table_snippet_helpers_prefer_into_ui_element_over_anyelement() {
         assert_selected_generic_helpers_prefer_into_ui_element(
             relative_path,
             &[
-                "fn make_invoice_table(rows: &[(&'static str, &'static str, &'static str, &'static str)], include_footer: bool, test_id: &'static str,) -> impl IntoUiElement<fret_app::App> + use<>",
+                "fn make_invoice_table(rows: &[(&'static str, &'static str, &'static str, &'static str)], include_footer: bool, test_id: &'static str,) -> impl IntoUiElement + use<>",
             ],
             &[
                 "fn make_invoice_table(rows: &[(&'static str, &'static str, &'static str, &'static str)], include_footer: bool, test_id: &'static str,) -> AnyElement",
@@ -9783,7 +9804,7 @@ fn selected_table_snippet_helpers_prefer_into_ui_element_over_anyelement() {
     assert_selected_generic_helpers_prefer_into_ui_element(
         "src/ui/snippets/table/actions.rs",
         &[
-            "fn action_row(product: &'static str, price: &'static str, open_model: Model<bool>, slug: &'static str,) -> impl IntoUiElement<fret_app::App> + use<>",
+            "fn action_row(product: &'static str, price: &'static str, open_model: Model<bool>, slug: &'static str,) -> impl IntoUiElement + use<>",
             "shadcn::DropdownMenu::from_open(open_model.clone()).align(shadcn::DropdownMenuAlign::End)",
             "shadcn::table_cell(dropdown).text_align_end()",
         ],
@@ -10083,12 +10104,12 @@ fn selected_dropdown_menu_snippet_helpers_prefer_into_ui_element_over_anyelement
     assert_selected_generic_helpers_prefer_into_ui_element(
         "src/ui/snippets/dropdown_menu/mod.rs",
         &[
-            "fn preview_frame<H: UiHost, B>(body: B) -> impl IntoUiElement<H> + use<H, B> where B: IntoUiElement<H>",
-            "fn preview_frame_with<H: UiHost, F, B>(cx: &mut ElementContext<'_, H>, build: F,) -> impl IntoUiElement<H> + use<H, F, B> where F: FnOnce(&mut ElementContext<'_, H>) -> B, B: IntoUiElement<H>",
+            "fn preview_frame<B>(body: B) -> impl IntoUiElement + use<B> where B: IntoUiElement",
+            "fn preview_frame_with<F, B>(cx: &mut ElementContext<'_>, build: F,) -> impl IntoUiElement + use<F, B> where F: FnOnce(&mut ElementContext<'_>) -> B, B: IntoUiElement",
         ],
         &[
-            "fn preview_frame<H: UiHost>(cx: &mut ElementContext<'_, H>, body: AnyElement) -> AnyElement",
-            "fn preview_frame_with<H: UiHost>(cx: &mut ElementContext<'_, H>, build: impl FnOnce(&mut ElementContext<'_, H>) -> AnyElement,) -> AnyElement",
+            "fn preview_frame(cx: &mut ElementContext<'_>, body: AnyElement) -> AnyElement",
+            "fn preview_frame_with(cx: &mut ElementContext<'_>, build: impl FnOnce(&mut ElementContext<'_>) -> AnyElement,) -> AnyElement",
         ],
     );
 }
@@ -10105,8 +10126,8 @@ fn selected_ai_snippet_helpers_prefer_into_ui_element_over_anyelement() {
                 "fn centered<B>(cx: &mut AppComponentCx<'_>, body: B) -> impl UiChild + use<B> where B: UiChild",
             ],
             &[
-                "fn centered<H: UiHost, B>(body: B) -> impl IntoUiElement<H> + use<H, B> where B: IntoUiElement<H>",
-                "fn centered<H: UiHost>(cx: &mut ElementContext<'_, H>, body: AnyElement) -> AnyElement",
+                "fn centered<B>(body: B) -> impl IntoUiElement + use<B> where B: IntoUiElement",
+                "fn centered(cx: &mut ElementContext<'_>, body: AnyElement) -> AnyElement",
             ],
         );
     }
@@ -10121,8 +10142,8 @@ fn selected_ai_snippet_helpers_prefer_into_ui_element_over_anyelement() {
             relative_path,
             &["pub fn preview(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<>"],
             &[
-                "pub fn preview<H: UiHost + 'static>(cx: &mut ElementContext<'_, H>,) -> impl IntoUiElement<H> + use<H>",
-                "pub fn preview<H: UiHost + 'static>(cx: &mut ElementContext<'_, H>) -> AnyElement",
+                "pub fn preview(cx: &mut ElementContext<'_>,) -> impl IntoUiElement + use<>",
+                "pub fn preview(cx: &mut ElementContext<'_>) -> AnyElement",
             ],
         );
     }
@@ -10131,8 +10152,8 @@ fn selected_ai_snippet_helpers_prefer_into_ui_element_over_anyelement() {
         "src/ui/snippets/ai/test_results_demo.rs",
         &["fn progress_section(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<>"],
         &[
-            "fn progress_section<H: UiHost>(cx: &mut ElementContext<'_, H>) -> impl IntoUiElement<H> + use<H>",
-            "fn progress_section<H: UiHost>(cx: &mut ElementContext<'_, H>) -> AnyElement",
+            "fn progress_section(cx: &mut ElementContext<'_>) -> impl IntoUiElement + use<>",
+            "fn progress_section(cx: &mut ElementContext<'_>) -> AnyElement",
         ],
     );
 
@@ -10142,8 +10163,8 @@ fn selected_ai_snippet_helpers_prefer_into_ui_element_over_anyelement() {
             "fn render_grid_attachment(cx: &mut AppComponentCx<'_>, data: ui_ai::AttachmentData,) -> impl UiChild + use<>",
         ],
         &[
-            "fn render_grid_attachment<H: UiHost + 'static>(cx: &mut ElementContext<'_, H>, data: ui_ai::AttachmentData,) -> impl IntoUiElement<H> + use<H>",
-            "fn render_grid_attachment<H: UiHost + 'static>(cx: &mut ElementContext<'_, H>, data: ui_ai::AttachmentData,) -> AnyElement",
+            "fn render_grid_attachment(cx: &mut ElementContext<'_>, data: ui_ai::AttachmentData,) -> impl IntoUiElement + use<>",
+            "fn render_grid_attachment(cx: &mut ElementContext<'_>, data: ui_ai::AttachmentData,) -> AnyElement",
         ],
     );
 
@@ -10151,8 +10172,8 @@ fn selected_ai_snippet_helpers_prefer_into_ui_element_over_anyelement() {
         "src/ui/snippets/ai/file_tree_demo.rs",
         &["fn invisible_marker(cx: &mut AppComponentCx<'_>, test_id: &'static str) -> AnyElement"],
         &[
-            "fn invisible_marker<H: UiHost>(cx: &mut ElementContext<'_, H>, test_id: &'static str,) -> impl IntoUiElement<H> + use<H>",
-            "fn invisible_marker<H: UiHost>(cx: &mut ElementContext<'_, H>, test_id: &'static str,) -> AnyElement",
+            "fn invisible_marker(cx: &mut ElementContext<'_>, test_id: &'static str,) -> impl IntoUiElement + use<>",
+            "fn invisible_marker(cx: &mut ElementContext<'_>, test_id: &'static str,) -> AnyElement",
         ],
     );
 
@@ -10160,8 +10181,8 @@ fn selected_ai_snippet_helpers_prefer_into_ui_element_over_anyelement() {
         "src/ui/snippets/ai/file_tree_large.rs",
         &["fn invisible_marker(cx: &mut AppComponentCx<'_>, test_id: &'static str) -> AnyElement"],
         &[
-            "fn invisible_marker<H: UiHost>(cx: &mut ElementContext<'_, H>, test_id: &'static str,) -> impl IntoUiElement<H> + use<H>",
-            "fn invisible_marker<H: UiHost>(cx: &mut ElementContext<'_, H>, test_id: &'static str,) -> AnyElement",
+            "fn invisible_marker(cx: &mut ElementContext<'_>, test_id: &'static str,) -> impl IntoUiElement + use<>",
+            "fn invisible_marker(cx: &mut ElementContext<'_>, test_id: &'static str,) -> AnyElement",
         ],
     );
 
@@ -10172,8 +10193,8 @@ fn selected_ai_snippet_helpers_prefer_into_ui_element_over_anyelement() {
             "fn clear_action(cx: &mut AppComponentCx<'_>, transcript: Model<String>) -> impl UiChild + use<>",
         ],
         &[
-            "fn body_text<H: UiHost>(cx: &mut ElementContext<'_, H>, text: impl Into<Arc<str>>, style: TextStyle, color: Color, align: TextAlign,) -> AnyElement",
-            "fn clear_action<H: UiHost + 'static>(cx: &mut ElementContext<'_, H>, transcript: Model<String>,) -> AnyElement",
+            "fn body_text(cx: &mut ElementContext<'_>, text: impl Into<Arc<str>>, style: TextStyle, color: Color, align: TextAlign,) -> AnyElement",
+            "fn clear_action(cx: &mut ElementContext<'_>, transcript: Model<String>,) -> AnyElement",
         ],
     );
 
@@ -10188,9 +10209,9 @@ fn selected_ai_snippet_helpers_prefer_into_ui_element_over_anyelement() {
         };
 
         let old_helper = if relative_path.ends_with("attachments_grid.rs") {
-            "fn render_grid_attachment<H: UiHost + 'static>(cx: &mut ElementContext<'_, H>, data: ui_ai::AttachmentData, on_remove: ui_ai::OnAttachmentRemove, test_id: Option<&'static str>, remove_test_id: Option<&'static str>,) -> AnyElement"
+            "fn render_grid_attachment(cx: &mut ElementContext<'_>, data: ui_ai::AttachmentData, on_remove: ui_ai::OnAttachmentRemove, test_id: Option<&'static str>, remove_test_id: Option<&'static str>,) -> AnyElement"
         } else {
-            "fn render_list_attachment<H: UiHost + 'static>(cx: &mut ElementContext<'_, H>, data: ui_ai::AttachmentData, on_remove: ui_ai::OnAttachmentRemove, test_id: Option<&'static str>,) -> AnyElement"
+            "fn render_list_attachment(cx: &mut ElementContext<'_>, data: ui_ai::AttachmentData, on_remove: ui_ai::OnAttachmentRemove, test_id: Option<&'static str>,) -> AnyElement"
         };
 
         assert_selected_generic_helpers_prefer_into_ui_element(
@@ -10199,9 +10220,9 @@ fn selected_ai_snippet_helpers_prefer_into_ui_element_over_anyelement() {
             &[
                 old_helper,
                 if relative_path.ends_with("attachments_grid.rs") {
-                    "fn render_grid_attachment<H: UiHost + 'static>(cx: &mut ElementContext<'_, H>, data: ui_ai::AttachmentData, on_remove: ui_ai::OnAttachmentRemove, test_id: Option<&'static str>, remove_test_id: Option<&'static str>,) -> impl IntoUiElement<H> + use<H>"
+                    "fn render_grid_attachment(cx: &mut ElementContext<'_>, data: ui_ai::AttachmentData, on_remove: ui_ai::OnAttachmentRemove, test_id: Option<&'static str>, remove_test_id: Option<&'static str>,) -> impl IntoUiElement + use<>"
                 } else {
-                    "fn render_list_attachment<H: UiHost + 'static>(cx: &mut ElementContext<'_, H>, data: ui_ai::AttachmentData, on_remove: ui_ai::OnAttachmentRemove, test_id: Option<&'static str>,) -> impl IntoUiElement<H> + use<H>"
+                    "fn render_list_attachment(cx: &mut ElementContext<'_>, data: ui_ai::AttachmentData, on_remove: ui_ai::OnAttachmentRemove, test_id: Option<&'static str>,) -> impl IntoUiElement + use<>"
                 },
             ],
         );
@@ -10212,17 +10233,13 @@ fn selected_ai_snippet_helpers_prefer_into_ui_element_over_anyelement() {
 fn selected_breadcrumb_snippet_helpers_prefer_into_ui_element_over_anyelement() {
     assert_selected_generic_helpers_prefer_into_ui_element(
         "src/ui/snippets/breadcrumb/dropdown.rs",
-        &[
-            "fn slash_separator<H: UiHost>(cx: &mut ElementContext<'_, H>) -> impl IntoUiElement<H> + use<H>",
-        ],
-        &["fn slash_separator<H: UiHost>(cx: &mut ElementContext<'_, H>) -> AnyElement"],
+        &["fn slash_separator(cx: &mut ElementContext<'_>) -> impl IntoUiElement + use<>"],
+        &["fn slash_separator(cx: &mut ElementContext<'_>) -> AnyElement"],
     );
     assert_selected_generic_helpers_prefer_into_ui_element(
         "src/ui/snippets/breadcrumb/rtl.rs",
-        &[
-            "fn dot_separator<H: UiHost>(cx: &mut ElementContext<'_, H>) -> impl IntoUiElement<H> + use<H>",
-        ],
-        &["fn dot_separator<H: UiHost>(cx: &mut ElementContext<'_, H>) -> AnyElement"],
+        &["fn dot_separator(cx: &mut ElementContext<'_>) -> impl IntoUiElement + use<>"],
+        &["fn dot_separator(cx: &mut ElementContext<'_>) -> AnyElement"],
     );
 }
 
@@ -10231,14 +10248,14 @@ fn selected_button_group_snippet_helpers_prefer_into_ui_element_over_anyelement(
     assert_selected_generic_helpers_prefer_into_ui_element(
         "src/ui/snippets/button_group/api_reference.rs",
         &[
-            "pub fn basic_button_group<H: UiHost>(cx: &mut ElementContext<'_, H>,) -> impl IntoUiElement<H> + use<H>",
-            "pub fn button_group_with_separator<H: UiHost>(cx: &mut ElementContext<'_, H>,) -> impl IntoUiElement<H> + use<H>",
-            "pub fn button_group_with_text<H: UiHost>(cx: &mut ElementContext<'_, H>,) -> impl IntoUiElement<H> + use<H>",
+            "pub fn basic_button_group(cx: &mut ElementContext<'_>,) -> impl IntoUiElement + use<>",
+            "pub fn button_group_with_separator(cx: &mut ElementContext<'_>,) -> impl IntoUiElement + use<>",
+            "pub fn button_group_with_text(cx: &mut ElementContext<'_>,) -> impl IntoUiElement + use<>",
         ],
         &[
-            "pub fn basic_button_group<H: UiHost>(cx: &mut ElementContext<'_, H>) -> AnyElement",
-            "pub fn button_group_with_separator<H: UiHost>(cx: &mut ElementContext<'_, H>) -> AnyElement",
-            "pub fn button_group_with_text<H: UiHost>(cx: &mut ElementContext<'_, H>) -> AnyElement",
+            "pub fn basic_button_group(cx: &mut ElementContext<'_>) -> AnyElement",
+            "pub fn button_group_with_separator(cx: &mut ElementContext<'_>) -> AnyElement",
+            "pub fn button_group_with_text(cx: &mut ElementContext<'_>) -> AnyElement",
         ],
     );
 }
@@ -10273,7 +10290,7 @@ fn toggle_group_snippets_prefer_ui_cx_on_the_default_app_surface() {
 
     assert_sources_absent(
         "src/ui/snippets/toggle_group",
-        &["pub fn render<H: UiHost>(cx: &mut ElementContext<'_, H>) -> AnyElement"],
+        &["pub fn render(cx: &mut ElementContext<'_>) -> AnyElement"],
     );
 }
 
@@ -10417,7 +10434,7 @@ fn switch_snippets_prefer_ui_cx_on_the_default_app_surface() {
 
     assert_sources_absent(
         "src/ui/snippets/switch",
-        &["pub fn render<H: UiHost>(cx: &mut ElementContext<'_, H>) -> AnyElement"],
+        &["pub fn render(cx: &mut ElementContext<'_>) -> AnyElement"],
     );
 }
 
@@ -10539,7 +10556,7 @@ fn checkbox_snippets_prefer_ui_cx_on_the_default_app_surface() {
 
     assert_sources_absent(
         "src/ui/snippets/checkbox",
-        &["pub fn render<H: UiHost>(cx: &mut ElementContext<'_, H>) -> AnyElement"],
+        &["pub fn render(cx: &mut ElementContext<'_>) -> AnyElement"],
     );
 }
 
@@ -11130,8 +11147,8 @@ fn selected_resizable_usage_helper_prefers_ui_child_over_host_bound_into_ui_elem
             "shadcn::resizable_panel_group(",
         ],
         &[
-            "fn panel<H: UiHost>(_cx: &mut ElementContext<'_, H>, label: &'static str,) -> impl IntoUiElement<H> + use<H>",
-            "fn panel<H: UiHost>(_cx: &mut ElementContext<'_, H>, label: &'static str,) -> AnyElement",
+            "fn panel(_cx: &mut ElementContext<'_>, label: &'static str,) -> impl IntoUiElement + use<>",
+            "fn panel(_cx: &mut ElementContext<'_>, label: &'static str,) -> AnyElement",
             "shadcn::ResizablePanelGroup::new(",
         ],
     );
@@ -11277,44 +11294,44 @@ fn selected_drawer_snippet_helpers_prefer_into_ui_element_over_anyelement() {
         "src/ui/snippets/drawer/demo.rs",
         &[
             "fn goal_adjust_button(cx: &mut AppComponentCx<'_>, goal: Model<i32>, adjustment: i32, icon: &'static str, a11y_label: &'static str, disabled: bool, test_id: &'static str,) -> shadcn::Button",
-            "fn goal_chart<H: UiHost>(cx: &mut ElementContext<'_, H>, goal: i32,) -> impl IntoUiElement<H> + use<H>",
+            "fn goal_chart(cx: &mut ElementContext<'_>, goal: i32,) -> impl IntoUiElement + use<>",
         ],
         &[
             "fn goal_adjust_button(cx: &mut AppComponentCx<'_>, goal: Model<i32>, adjustment: i32, icon: &'static str, a11y_label: &'static str, disabled: bool, test_id: &'static str,) -> AnyElement",
-            "fn goal_chart<H: UiHost>(cx: &mut ElementContext<'_, H>, goal: i32) -> AnyElement",
+            "fn goal_chart(cx: &mut ElementContext<'_>, goal: i32) -> AnyElement",
         ],
     );
 
     assert_selected_generic_helpers_prefer_into_ui_element(
         "src/ui/snippets/drawer/responsive_dialog.rs",
         &[
-            "fn profile_field<H: UiHost>(cx: &mut ElementContext<'_, H>, label: &'static str, model: Model<String>, input_test_id: Option<&'static str>,) -> impl IntoUiElement<H> + use<H>",
-            "fn profile_form<H: UiHost>(cx: &mut ElementContext<'_, H>, email: Model<String>, username: Model<String>, test_ids: Option<ProfileFormTestIds>,) -> impl IntoUiElement<H> + use<H>",
+            "fn profile_field(cx: &mut ElementContext<'_>, label: &'static str, model: Model<String>, input_test_id: Option<&'static str>,) -> impl IntoUiElement + use<>",
+            "fn profile_form(cx: &mut ElementContext<'_>, email: Model<String>, username: Model<String>, test_ids: Option<ProfileFormTestIds>,) -> impl IntoUiElement + use<>",
         ],
         &[
-            "fn profile_field<H: UiHost>(cx: &mut ElementContext<'_, H>, label: &'static str, model: Model<String>, input_test_id: Option<&'static str>,) -> AnyElement",
-            "fn profile_form<H: UiHost>(cx: &mut ElementContext<'_, H>, email: Model<String>, username: Model<String>, test_ids: Option<ProfileFormTestIds>,) -> AnyElement",
+            "fn profile_field(cx: &mut ElementContext<'_>, label: &'static str, model: Model<String>, input_test_id: Option<&'static str>,) -> AnyElement",
+            "fn profile_form(cx: &mut ElementContext<'_>, email: Model<String>, username: Model<String>, test_ids: Option<ProfileFormTestIds>,) -> AnyElement",
         ],
     );
 
     assert_selected_generic_helpers_prefer_into_ui_element(
         "src/ui/snippets/drawer/sides.rs",
         &[
-            "fn side_button<H: UiHost + 'static>(cx: &mut ElementContext<'_, H>, title: &'static str, direction: shadcn::DrawerDirection, open: Model<bool>, test_id_prefix: &'static str,) -> impl IntoUiElement<H> + use<H>",
+            "fn side_button(cx: &mut ElementContext<'_>, title: &'static str, direction: shadcn::DrawerDirection, open: Model<bool>, test_id_prefix: &'static str,) -> impl IntoUiElement + use<>",
         ],
         &[
-            "fn side_button<H: UiHost + 'static>(cx: &mut ElementContext<'_, H>, title: &'static str, direction: shadcn::DrawerDirection, open: Model<bool>, test_id_prefix: &'static str,) -> AnyElement",
+            "fn side_button(cx: &mut ElementContext<'_>, title: &'static str, direction: shadcn::DrawerDirection, open: Model<bool>, test_id_prefix: &'static str,) -> AnyElement",
         ],
     );
 
     assert_selected_generic_helpers_prefer_into_ui_element(
         "src/ui/snippets/drawer/scrollable_content.rs",
         &[
-            "fn scroll_rows<H: UiHost>(cx: &mut ElementContext<'_, H>, prefix: &'static str, rows: usize,) -> impl IntoUiElement<H> + use<H>",
+            "fn scroll_rows(cx: &mut ElementContext<'_>, prefix: &'static str, rows: usize,) -> impl IntoUiElement + use<>",
         ],
         &[
-            "fn paragraph_block<H: UiHost>(cx: &mut ElementContext<'_, H>, prefix: &'static str, rows: usize,)",
-            "fn scroll_rows<H: UiHost>(cx: &mut ElementContext<'_, H>, prefix: &'static str, rows: usize,) -> AnyElement",
+            "fn paragraph_block(cx: &mut ElementContext<'_>, prefix: &'static str, rows: usize,)",
+            "fn scroll_rows(cx: &mut ElementContext<'_>, prefix: &'static str, rows: usize,) -> AnyElement",
         ],
     );
 }
@@ -11328,10 +11345,10 @@ fn selected_sheet_snippet_helpers_prefer_into_ui_element_over_anyelement() {
         assert_selected_generic_helpers_prefer_into_ui_element(
             relative_path,
             &[
-                "fn profile_fields<H: UiHost>(cx: &mut ElementContext<'_, H>, name: Model<String>, username: Model<String>,) -> impl IntoUiElement<H> + use<H>",
+                "fn profile_fields(cx: &mut ElementContext<'_>, name: Model<String>, username: Model<String>,) -> impl IntoUiElement + use<>",
             ],
             &[
-                "fn profile_fields<H: UiHost>(cx: &mut ElementContext<'_, H>, name: Model<String>, username: Model<String>,) -> AnyElement",
+                "fn profile_fields(cx: &mut ElementContext<'_>, name: Model<String>, username: Model<String>,) -> AnyElement",
             ],
         );
     }
@@ -11342,20 +11359,20 @@ fn selected_separator_snippet_helpers_prefer_into_ui_element_over_anyelement() {
     assert_selected_generic_helpers_prefer_into_ui_element(
         "src/ui/snippets/separator/menu.rs",
         &[
-            "fn section<H: UiHost>(cx: &mut ElementContext<'_, H>, title: &'static str, description: &'static str,) -> impl IntoUiElement<H> + use<H>",
+            "fn section(cx: &mut ElementContext<'_>, title: &'static str, description: &'static str,) -> impl IntoUiElement + use<>",
         ],
         &[
-            "fn section<H: UiHost>(cx: &mut ElementContext<'_, H>, title: &'static str, description: &'static str,) -> AnyElement",
+            "fn section(cx: &mut ElementContext<'_>, title: &'static str, description: &'static str,) -> AnyElement",
         ],
     );
 
     assert_selected_generic_helpers_prefer_into_ui_element(
         "src/ui/snippets/separator/list.rs",
         &[
-            "fn row<H: UiHost>(cx: &mut ElementContext<'_, H>, label: &'static str, value: &'static str,) -> impl IntoUiElement<H> + use<H>",
+            "fn row(cx: &mut ElementContext<'_>, label: &'static str, value: &'static str,) -> impl IntoUiElement + use<>",
         ],
         &[
-            "fn row<H: UiHost>(cx: &mut ElementContext<'_, H>, label: &'static str, value: &'static str,) -> AnyElement",
+            "fn row(cx: &mut ElementContext<'_>, label: &'static str, value: &'static str,) -> AnyElement",
         ],
     );
 }
@@ -11380,7 +11397,7 @@ fn separator_snippets_prefer_ui_cx_on_the_default_app_surface() {
 
     assert_sources_absent(
         "src/ui/snippets/separator",
-        &["pub fn render<H: UiHost>(cx: &mut ElementContext<'_, H>) -> AnyElement"],
+        &["pub fn render(cx: &mut ElementContext<'_>) -> AnyElement"],
     );
 }
 
@@ -11437,7 +11454,7 @@ fn typography_snippets_prefer_ui_cx_on_the_default_app_surface() {
 
     assert_sources_absent(
         "src/ui/snippets/typography",
-        &["pub fn render<H: UiHost>(cx: &mut ElementContext<'_, H>) -> AnyElement"],
+        &["pub fn render(cx: &mut ElementContext<'_>) -> AnyElement"],
     );
 
     assert_normalized_markers_present(
@@ -11551,7 +11568,7 @@ fn shadcn_extras_snippets_prefer_ui_cx_on_the_default_app_surface() {
 
     assert_sources_absent(
         "src/ui/snippets/shadcn_extras",
-        &["pub fn render<H: UiHost>(cx: &mut ElementContext<'_, H>) -> AnyElement"],
+        &["pub fn render(cx: &mut ElementContext<'_>) -> AnyElement"],
     );
 }
 
@@ -11685,7 +11702,7 @@ fn selected_sidebar_snippet_helpers_prefer_into_ui_element_over_anyelement() {
     assert_selected_generic_helpers_prefer_into_ui_element(
         "src/ui/snippets/sidebar/rtl.rs",
         &[
-            "fn menu_button(cx: &mut AppComponentCx<'_>, selected_model: Model<Arc<str>>, active_value: &Arc<str>, value: &'static str, label: &'static str, icon: &'static str, test_id: Arc<str>,) -> impl IntoUiElement<fret_app::App> + use<>",
+            "fn menu_button(cx: &mut AppComponentCx<'_>, selected_model: Model<Arc<str>>, active_value: &Arc<str>, value: &'static str, label: &'static str, icon: &'static str, test_id: Arc<str>,) -> impl IntoUiElement + use<>",
         ],
         &[
             "fn menu_button(cx: &mut AppComponentCx<'_>, selected_model: Model<Arc<str>>, active_value: &Arc<str>, value: &'static str, label: &'static str, icon: &'static str, test_id: Arc<str>,) -> AnyElement",
@@ -11698,13 +11715,13 @@ fn selected_aspect_ratio_snippet_helpers_prefer_into_ui_element_over_anyelement(
     assert_selected_generic_helpers_prefer_into_ui_element(
         "src/ui/snippets/aspect_ratio/demo.rs",
         &[
-            "fn render_frame<H: UiHost, E>(image: E) -> impl IntoUiElement<H> + use<H, E>",
-            "pub fn render_preview<H: UiHost>(cx: &mut ElementContext<'_, H>, demo_image: Option<Model<Option<ImageId>>>,) -> impl IntoUiElement<H> + use<H>",
+            "fn render_frame<E>(image: E) -> impl IntoUiElement + use<E>",
+            "pub fn render_preview(cx: &mut ElementContext<'_>, demo_image: Option<Model<Option<ImageId>>>,) -> impl IntoUiElement + use<>",
             "use fret::component::ui_assets::ImageId;",
         ],
         &[
-            "fn render_frame<H: UiHost>(cx: &mut ElementContext<'_, H>, image: AnyElement,) -> impl IntoUiElement<H> + use<H>",
-            "pub fn render_preview<H: UiHost>(cx: &mut ElementContext<'_, H>, demo_image: Option<Model<Option<ImageId>>>,) -> AnyElement",
+            "fn render_frame(cx: &mut ElementContext<'_>, image: AnyElement,) -> impl IntoUiElement + use<>",
+            "pub fn render_preview(cx: &mut ElementContext<'_>, demo_image: Option<Model<Option<ImageId>>>,) -> AnyElement",
             "Option<Model<Option<fret_core::ImageId>>>",
         ],
     );
@@ -11715,29 +11732,29 @@ fn selected_aspect_ratio_snippet_helpers_prefer_into_ui_element_over_anyelement(
         "src/ui/snippets/aspect_ratio/rtl.rs",
     ] {
         let image_helper = if relative_path.ends_with("portrait.rs") {
-            "fn portrait_image<H: UiHost>(cx: &mut ElementContext<'_, H>, demo_image: Option<Model<Option<ImageId>>>, content_test_id: &'static str,) -> impl IntoUiElement<H> + use<H>"
+            "fn portrait_image(cx: &mut ElementContext<'_>, demo_image: Option<Model<Option<ImageId>>>, content_test_id: &'static str,) -> impl IntoUiElement + use<>"
         } else if relative_path.ends_with("square.rs") {
-            "fn square_image<H: UiHost>(cx: &mut ElementContext<'_, H>, demo_image: Option<Model<Option<ImageId>>>, content_test_id: &'static str,) -> impl IntoUiElement<H> + use<H>"
+            "fn square_image(cx: &mut ElementContext<'_>, demo_image: Option<Model<Option<ImageId>>>, content_test_id: &'static str,) -> impl IntoUiElement + use<>"
         } else {
-            "fn rtl_image<H: UiHost>(cx: &mut ElementContext<'_, H>, demo_image: Option<Model<Option<ImageId>>>, content_test_id: &'static str,) -> impl IntoUiElement<H> + use<H>"
+            "fn rtl_image(cx: &mut ElementContext<'_>, demo_image: Option<Model<Option<ImageId>>>, content_test_id: &'static str,) -> impl IntoUiElement + use<>"
         };
 
         let image_helper_old = if relative_path.ends_with("portrait.rs") {
-            "fn portrait_image<H: UiHost>(cx: &mut ElementContext<'_, H>, demo_image: Option<Model<Option<ImageId>>>, content_test_id: &'static str,) -> AnyElement"
+            "fn portrait_image(cx: &mut ElementContext<'_>, demo_image: Option<Model<Option<ImageId>>>, content_test_id: &'static str,) -> AnyElement"
         } else if relative_path.ends_with("square.rs") {
-            "fn square_image<H: UiHost>(cx: &mut ElementContext<'_, H>, demo_image: Option<Model<Option<ImageId>>>, content_test_id: &'static str,) -> AnyElement"
+            "fn square_image(cx: &mut ElementContext<'_>, demo_image: Option<Model<Option<ImageId>>>, content_test_id: &'static str,) -> AnyElement"
         } else {
-            "fn rtl_image<H: UiHost>(cx: &mut ElementContext<'_, H>, demo_image: Option<Model<Option<ImageId>>>, content_test_id: &'static str,) -> AnyElement"
+            "fn rtl_image(cx: &mut ElementContext<'_>, demo_image: Option<Model<Option<ImageId>>>, content_test_id: &'static str,) -> AnyElement"
         };
         let ratio_helper = if relative_path.ends_with("rtl.rs") {
-            "fn ratio_example<H: UiHost>(cx: &mut ElementContext<'_, H>, ratio: f32, max_w: Px, test_id: &'static str, figure_test_id: &'static str, content_test_id: &'static str, caption_test_id: &'static str, demo_image: Option<Model<Option<ImageId>>>,) -> impl IntoUiElement<H> + use<H>"
+            "fn ratio_example(cx: &mut ElementContext<'_>, ratio: f32, max_w: Px, test_id: &'static str, figure_test_id: &'static str, content_test_id: &'static str, caption_test_id: &'static str, demo_image: Option<Model<Option<ImageId>>>,) -> impl IntoUiElement + use<>"
         } else {
-            "fn ratio_example<H: UiHost>(cx: &mut ElementContext<'_, H>, ratio: f32, max_w: Px, test_id: &'static str, content_test_id: &'static str, demo_image: Option<Model<Option<ImageId>>>,) -> impl IntoUiElement<H> + use<H>"
+            "fn ratio_example(cx: &mut ElementContext<'_>, ratio: f32, max_w: Px, test_id: &'static str, content_test_id: &'static str, demo_image: Option<Model<Option<ImageId>>>,) -> impl IntoUiElement + use<>"
         };
         let ratio_helper_old = if relative_path.ends_with("rtl.rs") {
-            "fn ratio_example<H: UiHost>(cx: &mut ElementContext<'_, H>, ratio: f32, max_w: Px, test_id: &'static str, figure_test_id: &'static str, content_test_id: &'static str, caption_test_id: &'static str, demo_image: Option<Model<Option<ImageId>>>,) -> AnyElement"
+            "fn ratio_example(cx: &mut ElementContext<'_>, ratio: f32, max_w: Px, test_id: &'static str, figure_test_id: &'static str, content_test_id: &'static str, caption_test_id: &'static str, demo_image: Option<Model<Option<ImageId>>>,) -> AnyElement"
         } else {
-            "fn ratio_example<H: UiHost>(cx: &mut ElementContext<'_, H>, ratio: f32, max_w: Px, test_id: &'static str, content_test_id: &'static str, demo_image: Option<Model<Option<ImageId>>>,) -> AnyElement"
+            "fn ratio_example(cx: &mut ElementContext<'_>, ratio: f32, max_w: Px, test_id: &'static str, content_test_id: &'static str, demo_image: Option<Model<Option<ImageId>>>,) -> AnyElement"
         };
 
         assert_selected_generic_helpers_prefer_into_ui_element(
@@ -11745,13 +11762,13 @@ fn selected_aspect_ratio_snippet_helpers_prefer_into_ui_element_over_anyelement(
             &[
                 image_helper,
                 ratio_helper,
-                "pub fn render_preview<H: UiHost>(cx: &mut ElementContext<'_, H>, demo_image: Option<Model<Option<ImageId>>>,) -> impl IntoUiElement<H> + use<H>",
+                "pub fn render_preview(cx: &mut ElementContext<'_>, demo_image: Option<Model<Option<ImageId>>>,) -> impl IntoUiElement + use<>",
                 "use fret::component::ui_assets::ImageId;",
             ],
             &[
                 image_helper_old,
                 ratio_helper_old,
-                "pub fn render_preview<H: UiHost>(cx: &mut ElementContext<'_, H>, demo_image: Option<Model<Option<ImageId>>>,) -> AnyElement",
+                "pub fn render_preview(cx: &mut ElementContext<'_>, demo_image: Option<Model<Option<ImageId>>>,) -> AnyElement",
                 "Option<Model<Option<fret_core::ImageId>>>",
             ],
         );
@@ -11779,16 +11796,16 @@ fn selected_dialog_snippet_helpers_prefer_into_ui_element_over_anyelement() {
             relative_path,
             &[
                 if relative_path.ends_with("demo.rs") || relative_path.ends_with("rtl.rs") {
-                    "fn profile_fields<H: UiHost>(cx: &mut ElementContext<'_, H>, name: Model<String>, username: Model<String>,) -> impl IntoUiElement<H> + use<H>"
+                    "fn profile_fields(cx: &mut ElementContext<'_>, name: Model<String>, username: Model<String>,) -> impl IntoUiElement + use<>"
                 } else {
-                    "fn lorem_block<H: UiHost>(cx: &mut ElementContext<'_, H>, prefix: &'static str, lines: usize,) -> impl IntoUiElement<H> + use<H>"
+                    "fn lorem_block(cx: &mut ElementContext<'_>, prefix: &'static str, lines: usize,) -> impl IntoUiElement + use<>"
                 },
             ],
             &[
                 if relative_path.ends_with("demo.rs") || relative_path.ends_with("rtl.rs") {
-                    "fn profile_fields<H: UiHost>(cx: &mut ElementContext<'_, H>, name: Model<String>, username: Model<String>,) -> AnyElement"
+                    "fn profile_fields(cx: &mut ElementContext<'_>, name: Model<String>, username: Model<String>,) -> AnyElement"
                 } else {
-                    "fn lorem_block<H: UiHost>(cx: &mut ElementContext<'_, H>, prefix: &'static str, lines: usize,) -> AnyElement"
+                    "fn lorem_block(cx: &mut ElementContext<'_>, prefix: &'static str, lines: usize,) -> AnyElement"
                 },
             ],
         );
@@ -11820,8 +11837,8 @@ fn selected_item_snippet_helpers_prefer_into_ui_element_over_anyelement() {
     assert_selected_generic_helpers_prefer_into_ui_element(
         "src/ui/snippets/item/avatar.rs",
         &[
-            "fn icon_button(cx: &mut AppComponentCx<'_>, icon_id: &'static str, variant: shadcn::ButtonVariant, test_id: &'static str,) -> impl IntoUiElement<fret_app::App> + use<>",
-            "fn item_team(cx: &mut AppComponentCx<'_>, test_id: &'static str, action_test_id: &'static str,) -> impl IntoUiElement<fret_app::App> + use<>",
+            "fn icon_button(cx: &mut AppComponentCx<'_>, icon_id: &'static str, variant: shadcn::ButtonVariant, test_id: &'static str,) -> impl IntoUiElement + use<>",
+            "fn item_team(cx: &mut AppComponentCx<'_>, test_id: &'static str, action_test_id: &'static str,) -> impl IntoUiElement + use<>",
         ],
         &[
             "fn icon_button(cx: &mut AppComponentCx<'_>, icon_id: &'static str, variant: shadcn::ButtonVariant, test_id: &'static str,) -> AnyElement",
@@ -11832,8 +11849,8 @@ fn selected_item_snippet_helpers_prefer_into_ui_element_over_anyelement() {
     assert_selected_generic_helpers_prefer_into_ui_element(
         "src/ui/snippets/item/icon.rs",
         &[
-            "fn icon(cx: &mut AppComponentCx<'_>, id: &'static str) -> impl IntoUiElement<fret_app::App> + use<>",
-            "fn item_icon(cx: &mut AppComponentCx<'_>, icon_id: &'static str, title: &'static str, description: &'static str, test_id: &'static str,) -> impl IntoUiElement<fret_app::App> + use<>",
+            "fn icon(cx: &mut AppComponentCx<'_>, id: &'static str) -> impl IntoUiElement + use<>",
+            "fn item_icon(cx: &mut AppComponentCx<'_>, icon_id: &'static str, title: &'static str, description: &'static str, test_id: &'static str,) -> impl IntoUiElement + use<>",
         ],
         &[
             "fn icon(cx: &mut AppComponentCx<'_>, id: &'static str) -> AnyElement",
@@ -11849,7 +11866,7 @@ fn selected_item_snippet_helpers_prefer_into_ui_element_over_anyelement() {
         assert_selected_generic_helpers_prefer_into_ui_element(
             relative_path,
             &[
-                "fn icon(cx: &mut AppComponentCx<'_>, id: &'static str) -> impl IntoUiElement<fret_app::App> + use<>",
+                "fn icon(cx: &mut AppComponentCx<'_>, id: &'static str) -> impl IntoUiElement + use<>",
             ],
             &["fn icon(cx: &mut AppComponentCx<'_>, id: &'static str) -> AnyElement"],
         );
@@ -11858,8 +11875,8 @@ fn selected_item_snippet_helpers_prefer_into_ui_element_over_anyelement() {
     assert_selected_generic_helpers_prefer_into_ui_element(
         "src/ui/snippets/item/extras_rtl.rs",
         &[
-            "fn outline_button_sm(cx: &mut AppComponentCx<'_>, label: &'static str,) -> impl IntoUiElement<fret_app::App> + use<>",
-            "fn item_basic(cx: &mut AppComponentCx<'_>, title: &'static str, description: &'static str, actions: Vec<AnyElement>, test_id: &'static str,) -> impl IntoUiElement<fret_app::App> + use<>",
+            "fn outline_button_sm(cx: &mut AppComponentCx<'_>, label: &'static str,) -> impl IntoUiElement + use<>",
+            "fn item_basic(cx: &mut AppComponentCx<'_>, title: &'static str, description: &'static str, actions: Vec<AnyElement>, test_id: &'static str,) -> impl IntoUiElement + use<>",
         ],
         &[
             "fn outline_button_sm(cx: &mut AppComponentCx<'_>, label: &'static str) -> AnyElement",
@@ -11870,14 +11887,14 @@ fn selected_item_snippet_helpers_prefer_into_ui_element_over_anyelement() {
     assert_selected_generic_helpers_prefer_into_ui_element(
         "src/ui/snippets/item/gallery.rs",
         &[
-            "fn icon(cx: &mut AppComponentCx<'_>, id: &'static str) -> impl IntoUiElement<fret_app::App> + use<>",
-            "fn icon_button(cx: &mut AppComponentCx<'_>, icon_id: &'static str, variant: shadcn::ButtonVariant, test_id: Arc<str>,) -> impl IntoUiElement<fret_app::App> + use<>",
-            "fn outline_button(cx: &mut AppComponentCx<'_>, label: &'static str,) -> impl IntoUiElement<fret_app::App> + use<>",
-            "fn outline_button_sm(cx: &mut AppComponentCx<'_>, label: &'static str,) -> impl IntoUiElement<fret_app::App> + use<>",
-            "fn item_basic(cx: &mut AppComponentCx<'_>, variant: shadcn::ItemVariant, title: &'static str, description: Option<&'static str>, actions: Vec<AnyElement>, test_id: &'static str,) -> impl IntoUiElement<fret_app::App> + use<>",
-            "fn item_icon(cx: &mut AppComponentCx<'_>, variant: shadcn::ItemVariant, icon_id: &'static str, title: &'static str, description: Option<&'static str>, actions: Vec<AnyElement>, test_id: &'static str,) -> impl IntoUiElement<fret_app::App> + use<>",
-            "fn item_avatar(cx: &mut AppComponentCx<'_>, username: &'static str, message: &'static str, initials: &'static str, test_id: Arc<str>, add_action_test_id: Arc<str>,) -> impl IntoUiElement<fret_app::App> + use<>",
-            "fn item_team(cx: &mut AppComponentCx<'_>, test_id: &'static str, action_test_id: &'static str,) -> impl IntoUiElement<fret_app::App> + use<>",
+            "fn icon(cx: &mut AppComponentCx<'_>, id: &'static str) -> impl IntoUiElement + use<>",
+            "fn icon_button(cx: &mut AppComponentCx<'_>, icon_id: &'static str, variant: shadcn::ButtonVariant, test_id: Arc<str>,) -> impl IntoUiElement + use<>",
+            "fn outline_button(cx: &mut AppComponentCx<'_>, label: &'static str,) -> impl IntoUiElement + use<>",
+            "fn outline_button_sm(cx: &mut AppComponentCx<'_>, label: &'static str,) -> impl IntoUiElement + use<>",
+            "fn item_basic(cx: &mut AppComponentCx<'_>, variant: shadcn::ItemVariant, title: &'static str, description: Option<&'static str>, actions: Vec<AnyElement>, test_id: &'static str,) -> impl IntoUiElement + use<>",
+            "fn item_icon(cx: &mut AppComponentCx<'_>, variant: shadcn::ItemVariant, icon_id: &'static str, title: &'static str, description: Option<&'static str>, actions: Vec<AnyElement>, test_id: &'static str,) -> impl IntoUiElement + use<>",
+            "fn item_avatar(cx: &mut AppComponentCx<'_>, username: &'static str, message: &'static str, initials: &'static str, test_id: Arc<str>, add_action_test_id: Arc<str>,) -> impl IntoUiElement + use<>",
+            "fn item_team(cx: &mut AppComponentCx<'_>, test_id: &'static str, action_test_id: &'static str,) -> impl IntoUiElement + use<>",
         ],
         &[
             "fn icon(cx: &mut AppComponentCx<'_>, id: &'static str) -> AnyElement",
@@ -12046,7 +12063,7 @@ fn selected_toast_snippet_helpers_prefer_into_ui_element_over_anyelement() {
     assert_selected_generic_helpers_prefer_into_ui_element(
         "src/ui/snippets/toast/deprecated.rs",
         &[
-            "fn centered<B>(body: B) -> impl IntoUiElement<fret_app::App> + use<B> where B: IntoUiElement<fret_app::App>",
+            "fn centered<B>(body: B) -> impl IntoUiElement + use<B> where B: IntoUiElement",
             "shadcn::card(",
             "shadcn::card_header(",
             "shadcn::card_content(",
@@ -12070,10 +12087,10 @@ fn selected_toast_snippet_helpers_prefer_into_ui_element_over_anyelement() {
         assert_selected_generic_helpers_prefer_into_ui_element(
             relative_path,
             &[
-                "fn wrap_controls_row<H: UiHost>(gap: Space, children: Vec<AnyElement>,) -> impl IntoUiElement<H> + use<H>",
+                "fn wrap_controls_row(gap: Space, children: Vec<AnyElement>,) -> impl IntoUiElement + use<>",
             ],
             &[
-                "fn wrap_controls_row<H: UiHost>(cx: &mut ElementContext<'_, H>, gap: Space, children: Vec<AnyElement>,) -> AnyElement",
+                "fn wrap_controls_row(cx: &mut ElementContext<'_>, gap: Space, children: Vec<AnyElement>,) -> AnyElement",
             ],
         );
     }
@@ -12084,8 +12101,8 @@ fn selected_chart_snippet_helpers_prefer_into_ui_element_over_anyelement() {
     assert_selected_generic_helpers_prefer_into_ui_element(
         "src/ui/snippets/chart/demo.rs",
         &[
-            "fn trending_footer(cx: &mut AppComponentCx<'_>, secondary: &'static str,) -> impl IntoUiElement<fret_app::App> + use<>",
-            "fn chart_card(title: &'static str, description: &'static str, canvas: AnyElement, footer_secondary: &'static str, test_id: &'static str,) -> impl IntoUiElement<fret_app::App> + use<>",
+            "fn trending_footer(cx: &mut AppComponentCx<'_>, secondary: &'static str,) -> impl IntoUiElement + use<>",
+            "fn chart_card(title: &'static str, description: &'static str, canvas: AnyElement, footer_secondary: &'static str, test_id: &'static str,) -> impl IntoUiElement + use<>",
             "shadcn::card(",
             "shadcn::card_header(",
             "shadcn::card_content(",
@@ -12107,10 +12124,10 @@ fn selected_alert_snippet_helpers_prefer_into_ui_element_over_anyelement() {
     assert_selected_generic_helpers_prefer_into_ui_element(
         "src/ui/snippets/alert/interactive_links.rs",
         &[
-            "fn interactive_link<H: UiHost + 'static>(cx: &mut ElementContext<'_, H>, last_link: Model<Option<Arc<str>>>, label: &'static str, tag: &'static str, href: &'static str, test_id: &'static str,) -> impl IntoUiElement<H> + use<H>",
+            "fn interactive_link(cx: &mut ElementContext<'_>, last_link: Model<Option<Arc<str>>>, label: &'static str, tag: &'static str, href: &'static str, test_id: &'static str,) -> impl IntoUiElement + use<>",
         ],
         &[
-            "fn interactive_link<H: UiHost + 'static>(cx: &mut ElementContext<'_, H>, last_link: Model<Option<Arc<str>>>, label: &'static str, tag: &'static str, href: &'static str, test_id: &'static str,) -> AnyElement",
+            "fn interactive_link(cx: &mut ElementContext<'_>, last_link: Model<Option<Arc<str>>>, label: &'static str, tag: &'static str, href: &'static str, test_id: &'static str,) -> AnyElement",
         ],
     );
 
@@ -12118,7 +12135,7 @@ fn selected_alert_snippet_helpers_prefer_into_ui_element_over_anyelement() {
         "src/ui/snippets/alert/demo.rs",
         &["fn bullet_row(text: &'static str) -> impl UiChild + use<>"],
         &[
-            "fn interactive_link_text<H: UiHost + 'static>(cx: &mut ElementContext<'_, H>, text: &'static str, underlined_fragment: &'static str, href: &'static str, test_id: &'static str,) -> AnyElement",
+            "fn interactive_link_text(cx: &mut ElementContext<'_>, text: &'static str, underlined_fragment: &'static str, href: &'static str, test_id: &'static str,) -> AnyElement",
             "fn bullet_row(text: &'static str) -> AnyElement",
         ],
     );
@@ -12184,11 +12201,11 @@ fn selected_motion_presets_snippet_helpers_prefer_into_ui_element_over_anyelemen
     assert_selected_generic_helpers_prefer_into_ui_element(
         "src/ui/snippets/motion_presets/fluid_tabs_demo.rs",
         &[
-            "fn panel(title: &'static str, description: &'static str,) -> impl IntoUiElement<fret_app::App> + use<>",
+            "fn panel(title: &'static str, description: &'static str,) -> impl IntoUiElement + use<>",
         ],
         &[
             "fn panel(cx: &mut AppComponentCx<'_>, title: &'static str, description: &'static str) -> AnyElement",
-            "fn panel(cx: &mut AppComponentCx<'_>, title: &'static str, description: &'static str,) -> impl IntoUiElement<fret_app::App> + use<>",
+            "fn panel(cx: &mut AppComponentCx<'_>, title: &'static str, description: &'static str,) -> impl IntoUiElement + use<>",
         ],
     );
 }
@@ -12278,7 +12295,7 @@ fn material3_controls_snippets_prefer_ui_cx_on_the_default_app_surface() {
         let source = read_path(&path);
         let normalized = source.split_whitespace().collect::<String>();
         assert!(
-            !normalized.contains("ElementContext<'_,H>"),
+            !normalized.contains("ElementContext<'_>"),
             "{} reintroduced legacy host-bound helper parameters",
             path.display()
         );
@@ -12306,7 +12323,7 @@ fn material3_inputs_snippets_prefer_ui_cx_on_the_default_app_surface() {
     let select_source = read_path(&select_path);
     let select_normalized = select_source.split_whitespace().collect::<String>();
     assert!(
-        !select_normalized.contains("ElementContext<'_,H>"),
+        !select_normalized.contains("ElementContext<'_>"),
         "{} reintroduced legacy host-bound helper parameters",
         select_path.display()
     );
@@ -12339,7 +12356,7 @@ fn material3_navigation_snippets_prefer_ui_cx_on_the_default_app_surface() {
         let source = read_path(&path);
         let normalized = source.split_whitespace().collect::<String>();
         assert!(
-            !normalized.contains("ElementContext<'_,H>"),
+            !normalized.contains("ElementContext<'_>"),
             "{} reintroduced legacy host-bound helper parameters",
             path.display()
         );
@@ -12373,7 +12390,7 @@ fn material3_overlay_snippets_prefer_ui_cx_on_the_default_app_surface() {
         let source = read_path(&path);
         let normalized = source.split_whitespace().collect::<String>();
         assert!(
-            !normalized.contains("ElementContext<'_,H>"),
+            !normalized.contains("ElementContext<'_>"),
             "{} reintroduced legacy host-bound helper parameters",
             path.display()
         );
@@ -12404,7 +12421,7 @@ fn material3_composite_snippets_prefer_ui_cx_on_the_default_app_surface() {
         let source = read_path(&path);
         let normalized = source.split_whitespace().collect::<String>();
         assert!(
-            !normalized.contains("ElementContext<'_,H>"),
+            !normalized.contains("ElementContext<'_>"),
             "{} reintroduced legacy host-bound helper parameters",
             path.display()
         );
@@ -12593,7 +12610,7 @@ fn ai_curated_snippets_prefer_ui_cx_on_the_default_app_surface() {
         let source = read_path(&path);
         let normalized = source.split_whitespace().collect::<String>();
         assert!(
-            !normalized.contains("ElementContext<'_,H>"),
+            !normalized.contains("ElementContext<'_>"),
             "{} reintroduced legacy host-bound helper parameters",
             path.display()
         );
@@ -12903,9 +12920,7 @@ fn prompt_input_provider_and_referenced_sources_keep_their_intentional_seams() {
 fn selected_ai_snippet_helpers_prefer_typed_children_over_anyelement() {
     assert_selected_generic_helpers_prefer_into_ui_element(
         "src/ui/snippets/ai/shimmer_elements_demo.rs",
-        &[
-            "fn item<B>(label: &'static str, el: B) -> impl UiChild + use<B> where B: IntoUiElement<fret_app::App>",
-        ],
+        &["fn item<B>(label: &'static str, el: B) -> impl UiChild + use<B> where B: IntoUiElement"],
         &["let item = |cx: &mut AppComponentCx<'_>, label: &'static str, el: AnyElement| {"],
     );
 }
@@ -12944,7 +12959,7 @@ fn material3_overlay_snippets_prefer_uncontrolled_copyable_roots() {
             "let open = dropdown.open_model();",
         ],
         &[
-            "pub fn render<H: UiHost>( cx: &mut ElementContext<'_, H>, open: Model<bool>, last_action: Model<Arc<str>>, ) -> AnyElement {",
+            "pub fn render( cx: &mut ElementContext<'_>, open: Model<bool>, last_action: Model<Arc<str>>, ) -> AnyElement {",
             "let open = cx.local_model_keyed(\"open\", || false);",
         ],
     );
@@ -12958,7 +12973,7 @@ fn material3_overlay_snippets_prefer_uncontrolled_copyable_roots() {
             "material3::Select::uncontrolled(cx)",
         ],
         &[
-            "pub fn render<H: UiHost>( cx: &mut ElementContext<'_, H>, open: Model<bool>, last_action: Model<Arc<str>>, ) -> AnyElement {",
+            "pub fn render( cx: &mut ElementContext<'_>, open: Model<bool>, last_action: Model<Arc<str>>, ) -> AnyElement {",
             "let open = cx.local_model_keyed(\"open\", || false);",
             "let selected = cx.local_model_keyed(\"selected\", || None::<Arc<str>>);",
             "let build_dialog = |cx: &mut AppComponentCx<'_>, mut dialog: material3::Dialog, style: Option<material3::DialogStyle>, id_prefix: &'static str, open_action: OnActivate, close_action: OnActivate, confirm_action: OnActivate| -> AnyElement {",
@@ -12974,7 +12989,7 @@ fn material3_overlay_snippets_prefer_uncontrolled_copyable_roots() {
             "let open = sheet.open_model();",
         ],
         &[
-            "pub fn render<H: UiHost>(cx: &mut ElementContext<'_, H>, open: Model<bool>) -> AnyElement {",
+            "pub fn render(cx: &mut ElementContext<'_>, open: Model<bool>) -> AnyElement {",
             "let open = cx.local_model_keyed(\"open\", || false);",
         ],
     );
@@ -12999,7 +13014,7 @@ fn material3_overlay_snippets_prefer_uncontrolled_copyable_roots() {
             "let open = modal.open_model();",
         ],
         &[
-            "pub fn render<H: UiHost>( cx: &mut ElementContext<'_, H>, open: Model<bool>, value: Model<Arc<str>>, ) -> AnyElement {",
+            "pub fn render( cx: &mut ElementContext<'_>, open: Model<bool>, value: Model<Arc<str>>, ) -> AnyElement {",
             "material3::ModalNavigationDrawer::new(open.clone())",
         ],
     );
@@ -13024,8 +13039,8 @@ fn material3_autocomplete_snippet_prefers_uncontrolled_query_and_dialog_roots() 
             "let exposed_query = exposed_dropdown.query_model();",
         ],
         &[
-            "pub fn render<H: UiHost>( cx: &mut ElementContext<'_, H>, disabled: Model<bool>, error: Model<bool>, ) -> AnyElement {",
-            "pub fn render<H: UiHost>( cx: &mut ElementContext<'_, H>, value: Model<String>, disabled: Model<bool>, error: Model<bool>, dialog_open: Model<bool>, ) -> AnyElement {",
+            "pub fn render( cx: &mut ElementContext<'_>, disabled: Model<bool>, error: Model<bool>, ) -> AnyElement {",
+            "pub fn render( cx: &mut ElementContext<'_>, value: Model<String>, disabled: Model<bool>, error: Model<bool>, dialog_open: Model<bool>, ) -> AnyElement {",
             "material3::Dialog::new(dialog_open.clone())",
             "let exposed_selected_value = cx.local_model_keyed(\"exposed_selected_value\", || Some(Arc::<str>::from(\"beta\")));",
             "let exposed_query = cx.local_model_keyed(\"exposed_query\", String::new);",
@@ -13069,7 +13084,7 @@ fn material3_date_and_time_picker_snippets_prefer_uncontrolled_dialog_roots() {
             "let selected = dialog.selected_model();",
         ],
         &[
-            "pub fn render<H: UiHost>( cx: &mut ElementContext<'_, H>, open: Model<bool>, month: Model<CalendarMonth>, selected: Model<Option<time::Date>>, ) -> AnyElement {",
+            "pub fn render( cx: &mut ElementContext<'_>, open: Model<bool>, month: Model<CalendarMonth>, selected: Model<Option<time::Date>>, ) -> AnyElement {",
             "material3::DatePickerDialog::new(open, month.clone(), selected.clone())",
         ],
     );
@@ -13083,7 +13098,7 @@ fn material3_date_and_time_picker_snippets_prefer_uncontrolled_dialog_roots() {
             "let selected = dialog.selected_model();",
         ],
         &[
-            "pub fn render<H: UiHost>( cx: &mut ElementContext<'_, H>, open: Model<bool>, selected: Model<time::Time>, ) -> AnyElement {",
+            "pub fn render( cx: &mut ElementContext<'_>, open: Model<bool>, selected: Model<time::Time>, ) -> AnyElement {",
             "material3::TimePickerDialog::new(open, selected.clone())",
         ],
     );
@@ -13101,7 +13116,7 @@ fn material3_selection_and_field_snippets_prefer_uncontrolled_value_roots() {
             "let tristate_model = tristate.optional_checked_model();",
         ],
         &[
-            "pub fn render<H: UiHost>(cx: &mut ElementContext<'_, H>, checked: Model<bool>) -> AnyElement {",
+            "pub fn render(cx: &mut ElementContext<'_>, checked: Model<bool>) -> AnyElement {",
             "let tristate = cx.local_model_keyed(\"tristate\", || None::<bool>);",
         ],
     );
@@ -13116,7 +13131,7 @@ fn material3_selection_and_field_snippets_prefer_uncontrolled_value_roots() {
             "let icons_selected_only_root = material3::Switch::uncontrolled(cx, false);",
         ],
         &[
-            "pub fn render<H: UiHost>(cx: &mut ElementContext<'_, H>, selected: Model<bool>) -> AnyElement {",
+            "pub fn render(cx: &mut ElementContext<'_>, selected: Model<bool>) -> AnyElement {",
             "let icons_both = cx.local_model_keyed(\"icons_both\", || false);",
             "let icons_selected_only = cx.local_model_keyed(\"icons_selected_only\", || false);",
         ],
@@ -13131,7 +13146,7 @@ fn material3_selection_and_field_snippets_prefer_uncontrolled_value_roots() {
             "let standalone_selected = standalone.selected_model();",
         ],
         &[
-            "pub fn render<H: UiHost>( cx: &mut ElementContext<'_, H>, group_value: Model<Option<Arc<str>>>, ) -> AnyElement {",
+            "pub fn render( cx: &mut ElementContext<'_>, group_value: Model<Option<Arc<str>>>, ) -> AnyElement {",
             "let standalone_selected = cx.local_model_keyed(\"standalone_selected\", || false);",
         ],
     );
@@ -13143,9 +13158,7 @@ fn material3_selection_and_field_snippets_prefer_uncontrolled_value_roots() {
             "let slider = material3::Slider::uncontrolled(cx, 0.3);",
             "let value = slider.value_model();",
         ],
-        &[
-            "pub fn render<H: UiHost>(cx: &mut ElementContext<'_, H>, value: Model<f32>) -> AnyElement {",
-        ],
+        &["pub fn render(cx: &mut ElementContext<'_>, value: Model<f32>) -> AnyElement {"],
     );
 
     assert_material3_snippet_prefers_copyable_root(
@@ -13155,9 +13168,7 @@ fn material3_selection_and_field_snippets_prefer_uncontrolled_value_roots() {
             "let tabs = material3::Tabs::uncontrolled(cx, \"overview\");",
             "let value = tabs.value_model();",
         ],
-        &[
-            "pub fn render<H: UiHost>(cx: &mut ElementContext<'_, H>, value: Model<Arc<str>>) -> AnyElement {",
-        ],
+        &["pub fn render(cx: &mut ElementContext<'_>, value: Model<Arc<str>>) -> AnyElement {"],
     );
 
     assert_material3_snippet_prefers_copyable_root(
@@ -13167,9 +13178,7 @@ fn material3_selection_and_field_snippets_prefer_uncontrolled_value_roots() {
             "let list = material3::List::uncontrolled(cx, \"alpha\");",
             "let value = list.value_model();",
         ],
-        &[
-            "pub fn render<H: UiHost>(cx: &mut ElementContext<'_, H>, value: Model<Arc<str>>) -> AnyElement {",
-        ],
+        &["pub fn render(cx: &mut ElementContext<'_>, value: Model<Arc<str>>) -> AnyElement {"],
     );
 
     assert_material3_snippet_prefers_copyable_root(
@@ -13179,9 +13188,7 @@ fn material3_selection_and_field_snippets_prefer_uncontrolled_value_roots() {
             "let bar = material3::NavigationBar::uncontrolled(cx, \"search\");",
             "let value = bar.value_model();",
         ],
-        &[
-            "pub fn render<H: UiHost>(cx: &mut ElementContext<'_, H>, value: Model<Arc<str>>) -> AnyElement {",
-        ],
+        &["pub fn render(cx: &mut ElementContext<'_>, value: Model<Arc<str>>) -> AnyElement {"],
     );
 
     assert_material3_snippet_prefers_copyable_root(
@@ -13191,9 +13198,7 @@ fn material3_selection_and_field_snippets_prefer_uncontrolled_value_roots() {
             "let rail = material3::NavigationRail::uncontrolled(cx, \"search\");",
             "let value = rail.value_model();",
         ],
-        &[
-            "pub fn render<H: UiHost>(cx: &mut ElementContext<'_, H>, value: Model<Arc<str>>) -> AnyElement {",
-        ],
+        &["pub fn render(cx: &mut ElementContext<'_>, value: Model<Arc<str>>) -> AnyElement {"],
     );
 
     assert_material3_snippet_prefers_copyable_root(
@@ -13203,9 +13208,7 @@ fn material3_selection_and_field_snippets_prefer_uncontrolled_value_roots() {
             "let drawer = material3::NavigationDrawer::uncontrolled(cx, \"search\");",
             "let value = drawer.value_model();",
         ],
-        &[
-            "pub fn render<H: UiHost>(cx: &mut ElementContext<'_, H>, value: Model<Arc<str>>) -> AnyElement {",
-        ],
+        &["pub fn render(cx: &mut ElementContext<'_>, value: Model<Arc<str>>) -> AnyElement {"],
     );
 
     assert_material3_snippet_prefers_copyable_root(
@@ -13220,8 +13223,8 @@ fn material3_selection_and_field_snippets_prefer_uncontrolled_value_roots() {
             "let error = error_toggle.selected_model();",
         ],
         &[
-            "pub fn render<H: UiHost>( cx: &mut ElementContext<'_, H>, disabled: Model<bool>, error: Model<bool>, ) -> AnyElement {",
-            "pub fn render<H: UiHost>( cx: &mut ElementContext<'_, H>, value: Model<String>, disabled: Model<bool>, error: Model<bool>, ) -> AnyElement {",
+            "pub fn render( cx: &mut ElementContext<'_>, disabled: Model<bool>, error: Model<bool>, ) -> AnyElement {",
+            "pub fn render( cx: &mut ElementContext<'_>, value: Model<String>, disabled: Model<bool>, error: Model<bool>, ) -> AnyElement {",
         ],
     );
 }
@@ -13471,9 +13474,9 @@ fn gallery_internal_wrapper_helpers_prefer_into_ui_element_over_anyelement() {
     assert_selected_generic_helpers_prefer_into_ui_element(
         "src/ui/doc_layout.rs",
         &[
-            "fn build<P>(cx: &mut AppComponentCx<'_>, title: &'static str, preview: P) -> Self where P: IntoUiElement<fret_app::App>",
-            "fn notes_block<I, T>(lines: I) -> impl IntoUiElement<fret_app::App> + use<I, T> where I: IntoIterator<Item = T>, T: Into<Arc<str>>",
-            "fn demo_shell<B>(cx: &mut AppComponentCx<'_>, max_w: Px, body: B,) -> impl IntoUiElement<fret_app::App> + use<B> where B: IntoUiElement<fret_app::App>",
+            "fn build<P>(cx: &mut AppComponentCx<'_>, title: &'static str, preview: P) -> Self where P: IntoUiElement",
+            "fn notes_block<I, T>(lines: I) -> impl IntoUiElement + use<I, T> where I: IntoIterator<Item = T>, T: Into<Arc<str>>",
+            "fn demo_shell<B>(cx: &mut AppComponentCx<'_>, max_w: Px, body: B,) -> impl IntoUiElement + use<B> where B: IntoUiElement",
         ],
         &[
             "fn demo_shell(cx: &mut AppComponentCx<'_>, max_w: Px, body: AnyElement) -> AnyElement",
@@ -13485,7 +13488,7 @@ fn gallery_internal_wrapper_helpers_prefer_into_ui_element_over_anyelement() {
     assert_selected_generic_helpers_prefer_into_ui_element(
         "src/ui/previews/pages/editors/code_editor/mvp/gates.rs",
         &[
-            "fn gate_panel<B>(cx: &mut AppComponentCx<'_>, theme: &Theme, child: B) -> impl UiChild + use<B> where B: IntoUiElement<fret_app::App>",
+            "fn gate_panel<B>(cx: &mut AppComponentCx<'_>, theme: &Theme, child: B) -> impl UiChild + use<B> where B: IntoUiElement",
         ],
         &[
             "fn gate_panel(cx: &mut AppComponentCx<'_>, theme: &Theme, child: AnyElement) -> AnyElement",
@@ -13518,9 +13521,9 @@ fn gallery_doc_layout_app_helpers_prefer_ui_child_over_anyelement() {
             "fn wrap_row(cx: &mut AppComponentCx<'_>, theme: &Theme, gap: Space, align: fret_ui::element::CrossAlign, children: impl FnOnce(&mut AppComponentCx<'_>) -> Vec<AnyElement>,) -> AnyElement",
             "fn wrap_controls_row(cx: &mut AppComponentCx<'_>, theme: &Theme, gap: Space, children: impl FnOnce(&mut AppComponentCx<'_>) -> Vec<AnyElement>,) -> AnyElement",
             "fn text_table<const N: usize>(cx: &mut AppComponentCx<'_>, headers: [&'static str; N], rows: impl IntoIterator<Item = [&'static str; N]>, border_bottom: bool,) -> AnyElement",
-            "fn muted_full_width<H: UiHost>(cx: &mut ElementContext<'_, H>, text: impl Into<Arc<str>>) -> AnyElement",
-            "fn muted_inline<H: UiHost>(cx: &mut ElementContext<'_, H>, text: impl Into<Arc<str>>) -> AnyElement",
-            "fn muted_flex_1_min_w_0<H: UiHost>(cx: &mut ElementContext<'_, H>, text: impl Into<Arc<str>>) -> AnyElement",
+            "fn muted_full_width(cx: &mut ElementContext<'_>, text: impl Into<Arc<str>>) -> AnyElement",
+            "fn muted_inline(cx: &mut ElementContext<'_>, text: impl Into<Arc<str>>) -> AnyElement",
+            "fn muted_flex_1_min_w_0(cx: &mut ElementContext<'_>, text: impl Into<Arc<str>>) -> AnyElement",
             "fn icon(cx: &mut AppComponentCx<'_>, id: &'static str) -> AnyElement",
             "fn render_section(cx: &mut AppComponentCx<'_>, section: DocSection) -> AnyElement",
             "fn preview_code_tabs(cx: &mut AppComponentCx<'_>, test_id_prefix: Option<&str>, preview: AnyElement, max_w: Px, code: DocCodeBlock, #[cfg(feature = \"gallery-ai\")] tabs_sizing: DocTabsSizing, #[cfg(not(feature = \"gallery-ai\"))] _tabs_sizing: DocTabsSizing, shell: bool,) -> AnyElement",

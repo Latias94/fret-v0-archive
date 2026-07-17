@@ -24,7 +24,7 @@ fn imui_editor_proof_demo_routes_dock_window_shell_through_demo_local_owner() {
     for needle in [
         "struct WindowBootstrapService",
         "struct ImUiEditorProofControlsPanelRegistry",
-        "impl DockPanelElementRegistry<KernelApp> for ImUiEditorProofControlsPanelRegistry",
+        "impl DockPanelElementRegistry for ImUiEditorProofControlsPanelRegistry",
         "pub(super) fn install_dock_panel_registry",
         "pub(super) fn dock_test_id_for_window",
         "pub(super) fn ensure_dock_graph",
@@ -56,7 +56,7 @@ fn imui_editor_proof_demo_routes_dock_window_shell_through_demo_local_owner() {
     for unexpected in [
         "struct WindowBootstrapService",
         "struct ImUiEditorProofControlsPanelRegistry",
-        "impl DockPanelElementRegistry<KernelApp> for ImUiEditorProofControlsPanelRegistry",
+        "impl DockPanelElementRegistry for ImUiEditorProofControlsPanelRegistry",
         "fn ensure_dock_graph_inner",
         "CreateWindowKind::DockRestore",
         "DockManager::default",
@@ -81,11 +81,11 @@ fn imui_editor_proof_workbench_shell_uses_explicit_public_surfaces() {
     let compact: String = shell_source.split_whitespace().collect();
 
     for needle in [
-        "usefret::advanced::KernelApp;",
         "usefret::app::AppRenderDataExtas_;",
         "usefret::imui::{UiWriteras_,UiWriterImUiFacadeExtas_,imui};",
         "usefret_app::{CreateWindowKind,CreateWindowRequest,Effect,WindowRequest};",
         "usefret_core::{AppWindowId,Color,DockFloatingWindow,DockNode,Point,Px,Rect,Size};",
+        "usefret_runtime::Application;",
         "usefret_ui::ElementContext;",
         "usefret_ui_kit::{IntoUiElementas_,StyledExtas_,UiExtas_};",
     ] {
@@ -114,11 +114,11 @@ fn imui_editor_proof_demo_uses_explicit_public_surfaces() {
 
     for needle in [
         "usefret::{AppUi,Defaults,FretApp,Ui,shadcn};",
-        "usefret::advanced::KernelApp;",
         "usefret::advanced::driver::{UiAppDriver,ViewElements};",
         "EmbeddedViewportUiAppDriverExtas_",
         "usefret::advanced::view::ViewWindowState;",
         "usefret::app::{ElementContextAccess,View};",
+        "usefret_runtime::Application;",
         "UiWriteras_",
         "UiWriterImUiFacadeExtas_",
         "UiWriterUiKitExtas_",

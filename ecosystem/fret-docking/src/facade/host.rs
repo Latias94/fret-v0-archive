@@ -1,5 +1,5 @@
 use fret_core::{AppWindowId, DockOp};
-use fret_runtime::{CreateWindowRequest, UiHost};
+use fret_runtime::CreateWindowRequest;
 
 use super::{DockSurface, DockSurfaceDriver};
 
@@ -13,7 +13,7 @@ pub struct DockSurfaceHostSession {
 }
 
 impl DockSurfaceHostSession {
-    pub fn on_dock_op<H: UiHost>(&self, app: &mut H, op: DockOp) -> bool {
+    pub fn on_dock_op(&self, app: &mut fret_runtime::Application, op: DockOp) -> bool {
         let driver = DockSurfaceDriver::new(self.surface);
         let command_cursor = driver.runtime_command_cursor(app);
         let changed = driver.on_dock_op(app, op);
@@ -21,9 +21,9 @@ impl DockSurfaceHostSession {
         changed
     }
 
-    pub fn on_window_created<H: UiHost>(
+    pub fn on_window_created(
         &self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         request: &CreateWindowRequest,
         new_window: AppWindowId,
     ) -> bool {
@@ -34,13 +34,17 @@ impl DockSurfaceHostSession {
         changed
     }
 
-    pub fn before_close_window<H: UiHost>(&self, app: &mut H, closing_window: AppWindowId) -> bool {
+    pub fn before_close_window(
+        &self,
+        app: &mut fret_runtime::Application,
+        closing_window: AppWindowId,
+    ) -> bool {
         self.before_close_window_into(app, closing_window, self.surface.main_window)
     }
 
-    pub fn before_close_window_into<H: UiHost>(
+    pub fn before_close_window_into(
         &self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         closing_window: AppWindowId,
         target_window: AppWindowId,
     ) -> bool {

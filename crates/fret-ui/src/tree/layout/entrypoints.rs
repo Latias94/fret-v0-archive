@@ -59,7 +59,7 @@ impl LayoutAllProfileTimings {
         self.flush_deferred_cleanup = timings.flush_deferred_cleanup;
     }
 
-    fn emit<H: UiHost>(&self, tree: &UiTree<H>, started: Option<Instant>) {
+    fn emit(&self, tree: &UiTree, started: Option<Instant>) {
         let Some(started) = started else {
             return;
         };
@@ -89,7 +89,7 @@ impl LayoutAllProfileTimings {
     }
 }
 
-impl<H: UiHost> UiTree<H> {
+impl UiTree {
     fn consume_clean_geometry_apply_plan(
         plans: &mut Vec<(NodeId, super::clean_geometry::CleanGeometryApplyPlan)>,
         root: NodeId,
@@ -122,7 +122,7 @@ impl<H: UiHost> UiTree<H> {
 
     pub fn layout_all(
         &mut self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         services: &mut dyn UiServices,
         bounds: Rect,
         scale_factor: f32,
@@ -133,7 +133,7 @@ impl<H: UiHost> UiTree<H> {
     #[stacksafe::stacksafe]
     pub(crate) fn layout_all_with_pass_kind(
         &mut self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         services: &mut dyn UiServices,
         bounds: Rect,
         scale_factor: f32,
@@ -786,7 +786,7 @@ impl<H: UiHost> UiTree<H> {
 
     fn run_layout_post_layout_phases(
         &mut self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         services: &mut dyn UiServices,
         options: LayoutPostLayoutPhaseOptions,
     ) -> LayoutPostLayoutPhaseTimings {
@@ -911,14 +911,18 @@ impl<H: UiHost> UiTree<H> {
         timings
     }
 
-    fn emit_final_layout_profiles_if_needed(&mut self, app: &mut H, pass_kind: LayoutPassKind) {
+    fn emit_final_layout_profiles_if_needed(
+        &mut self,
+        app: &mut fret_runtime::Application,
+        pass_kind: LayoutPassKind,
+    ) {
         if pass_kind == LayoutPassKind::Final {
             self.emit_layout_node_profile(app);
             self.emit_measure_node_profile(app);
         }
     }
 
-    fn emit_layout_node_profile(&mut self, app: &mut H) {
+    fn emit_layout_node_profile(&mut self, app: &mut fret_runtime::Application) {
         let Some(profile) = self.layout_node_profile.take() else {
             return;
         };
@@ -938,7 +942,7 @@ impl<H: UiHost> UiTree<H> {
             }
         }
 
-        let resolve_test_id = |tree: &UiTree<H>, id: NodeId| -> Option<&str> {
+        let resolve_test_id = |tree: &UiTree, id: NodeId| -> Option<&str> {
             let mut cur = Some(id);
             while let Some(node) = cur {
                 if let Some(test_id) = test_id_by_node.get(&node) {
@@ -991,7 +995,7 @@ impl<H: UiHost> UiTree<H> {
         }
     }
 
-    fn emit_measure_node_profile(&mut self, app: &mut H) {
+    fn emit_measure_node_profile(&mut self, app: &mut fret_runtime::Application) {
         let Some(profile) = self.measure_node_profile.take() else {
             return;
         };
@@ -1011,7 +1015,7 @@ impl<H: UiHost> UiTree<H> {
             }
         }
 
-        let resolve_test_id = |tree: &UiTree<H>, id: NodeId| -> Option<&str> {
+        let resolve_test_id = |tree: &UiTree, id: NodeId| -> Option<&str> {
             let mut cur = Some(id);
             while let Some(node) = cur {
                 if let Some(test_id) = test_id_by_node.get(&node) {
@@ -1065,7 +1069,10 @@ impl<H: UiHost> UiTree<H> {
         }
     }
 
-    fn repair_focus_node_from_focused_element_if_needed(&mut self, app: &mut H) {
+    fn repair_focus_node_from_focused_element_if_needed(
+        &mut self,
+        app: &mut fret_runtime::Application,
+    ) {
         let Some(window) = self.window else {
             return;
         };
@@ -1121,7 +1128,10 @@ impl<H: UiHost> UiTree<H> {
         }
     }
 
-    fn repair_view_cache_root_bounds_from_engine_if_needed(&mut self, _app: &mut H) {
+    fn repair_view_cache_root_bounds_from_engine_if_needed(
+        &mut self,
+        _app: &mut fret_runtime::Application,
+    ) {
         if !self.view_cache_active() {
             return;
         }
@@ -1177,7 +1187,7 @@ impl<H: UiHost> UiTree<H> {
 
     fn layout_pending_barrier_relayouts_if_needed(
         &mut self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         services: &mut dyn UiServices,
         scale_factor: f32,
         pass_kind: LayoutPassKind,
@@ -1294,7 +1304,7 @@ impl<H: UiHost> UiTree<H> {
 
     pub fn layout(
         &mut self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         services: &mut dyn UiServices,
         root: NodeId,
         available: Size,
@@ -1372,7 +1382,7 @@ impl<H: UiHost> UiTree<H> {
 
     pub fn layout_in(
         &mut self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         services: &mut dyn UiServices,
         root: NodeId,
         bounds: Rect,
@@ -1445,7 +1455,7 @@ impl<H: UiHost> UiTree<H> {
     #[stacksafe::stacksafe]
     pub fn layout_in_with_pass_kind(
         &mut self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         services: &mut dyn UiServices,
         root: NodeId,
         bounds: Rect,
@@ -1481,7 +1491,7 @@ impl<H: UiHost> UiTree<H> {
         profiles
     }
 
-    fn sync_element_bounds_cache_after_layout(&mut self, app: &mut H) {
+    fn sync_element_bounds_cache_after_layout(&mut self, app: &mut fret_runtime::Application) {
         let Some(window) = self.window else {
             return;
         };
@@ -1593,7 +1603,7 @@ impl<H: UiHost> UiTree<H> {
         self.live_parent_in_layer_forest(root).unwrap_or(root)
     }
 
-    fn finish_final_layout_frame(&mut self, app: &mut H) {
+    fn finish_final_layout_frame(&mut self, app: &mut fret_runtime::Application) {
         self.layout_engine.end_frame();
         if let Some(window) = self.window {
             let frame_id = app.frame_id();
@@ -1622,7 +1632,7 @@ impl<H: UiHost> UiTree<H> {
 
     pub fn measure_in(
         &mut self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         services: &mut dyn UiServices,
         node: NodeId,
         constraints: LayoutConstraints,
@@ -1674,7 +1684,7 @@ impl<H: UiHost> UiTree<H> {
             .collect();
     }
 
-    fn begin_layout_engine_frame(&mut self, app: &mut H) {
+    fn begin_layout_engine_frame(&mut self, app: &mut fret_runtime::Application) {
         self.layout_engine.begin_frame(app.frame_id());
         self.viewport_roots.clear();
         self.current_frame_viewport_roots.clear();
@@ -1683,7 +1693,7 @@ impl<H: UiHost> UiTree<H> {
 
     pub(super) fn mark_layout_engine_seen_subtree_from_ui_children(
         &mut self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         window: AppWindowId,
         engine: &mut crate::layout_engine::TaffyLayoutEngine,
         root: NodeId,
@@ -1732,7 +1742,7 @@ impl<H: UiHost> UiTree<H> {
     #[allow(clippy::too_many_arguments)]
     fn debug_record_layout_request_build_root_if_enabled(
         &mut self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         window: AppWindowId,
         root_kind: &'static str,
         root: NodeId,
@@ -1780,7 +1790,7 @@ impl<H: UiHost> UiTree<H> {
     #[allow(clippy::too_many_arguments)]
     fn debug_record_layout_root_apply_if_enabled(
         &mut self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         window: AppWindowId,
         root_kind: &'static str,
         root: NodeId,
@@ -1834,7 +1844,7 @@ impl<H: UiHost> UiTree<H> {
 
     fn debug_collect_layout_dirty_descendant_samples(
         &mut self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         window: AppWindowId,
         root: NodeId,
         max_samples: usize,
@@ -1938,7 +1948,7 @@ impl<H: UiHost> UiTree<H> {
 
     fn layout_contained_view_cache_roots_if_needed(
         &mut self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         services: &mut dyn UiServices,
         scale_factor: f32,
         pass_kind: LayoutPassKind,
@@ -2148,7 +2158,7 @@ impl<H: UiHost> UiTree<H> {
 
     fn request_build_window_roots_if_final(
         &mut self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         services: &mut dyn UiServices,
         roots: &[NodeId],
         bounds: Rect,
@@ -2519,7 +2529,7 @@ impl<H: UiHost> UiTree<H> {
 
     fn flush_viewport_roots_after_root(
         &mut self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         services: &mut dyn UiServices,
         scale_factor: f32,
         pass_kind: LayoutPassKind,

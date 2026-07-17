@@ -7,7 +7,7 @@ use fret_core::{
     Corners, Edges, KeyCode, MouseButton, Point, Px, SemanticsRole, TextOverflow, TextSlant,
     TextWrap,
 };
-use fret_runtime::{CommandId, Effect, Model};
+use fret_runtime::{CommandId, Model};
 use fret_ui::action::{
     ActivateReason, OnInternalDrag, OnPressablePointerMove, OnPressablePointerUp, OnWheel,
     PressablePointerUpResult,
@@ -20,7 +20,7 @@ use fret_ui::element::{
     SemanticsProps, TextInkOverflow, TextProps,
 };
 use fret_ui::elements::GlobalElementId;
-use fret_ui::{ElementContext, Invalidation, UiHost};
+use fret_ui::{ElementContext, Invalidation};
 use fret_ui_headless::tab_strip_overflow_menu::OverflowMenuActivePolicy;
 use fret_ui_kit::declarative::action_hooks::ActionHooksExt as _;
 use fret_ui_kit::declarative::chrome::control_chrome_pressable_with_id_props;
@@ -32,8 +32,9 @@ use crate::commands::CMD_WORKSPACE_PANE_FOCUS_CONTENT;
 use crate::commands::{
     pane_activate_command, pane_move_active_tab_to_command, tab_activate_command,
     tab_close_command, tab_move_active_after_command, tab_move_active_before_command,
-    tab_pin_command, tab_unpin_command,
 };
+#[cfg(feature = "shadcn-context-menu")]
+use crate::commands::{tab_pin_command, tab_unpin_command};
 use crate::tab_drag::{
     DRAG_KIND_WORKSPACE_TAB, WorkspaceTabDragState, WorkspaceTabDropIntent, WorkspaceTabDropZone,
     WorkspaceTabInsertionSide, resolve_workspace_tab_drop_intent, workspace_tab_drop_zone_for_pane,
@@ -231,8 +232,8 @@ fn workspace_tab_strip_clear_cross_pane_drag_on_local_release(
     }
 }
 
-fn workspace_tab_strip_drag_model<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn workspace_tab_strip_drag_model(
+    cx: &mut ElementContext<'_>,
     pane_id: Option<&Arc<str>>,
     root_test_id: Option<&Arc<str>>,
 ) -> Model<WorkspaceTabStripDragState> {
@@ -455,7 +456,7 @@ impl WorkspaceTabStrip {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let tabs = self.tabs;
         let pinned_count = tabs.iter().take_while(|tab| tab.pinned).count();
         let set_size = tabs.len() as u32;
@@ -469,6 +470,7 @@ impl WorkspaceTabStrip {
         let tab_drag_model = self.tab_drag;
         let root_test_id = self.root_test_id;
         let tab_test_id_prefix = self.tab_test_id_prefix;
+        #[cfg(feature = "shadcn-context-menu")]
         let overflow_menu_active_policy = self.overflow_menu_active_policy;
         let separate_pinned_row_enabled = self.separate_pinned_row;
         let use_separate_pinned_row =
@@ -619,7 +621,7 @@ impl WorkspaceTabStrip {
                             // shell to restore focus to pane content.
                             cx.key_add_on_key_down_for(
                                 cx.root_id(),
-                                Arc::new(move |host, acx, down| {
+                                Arc::new(move |action_cx, down| {
                                     if down.ime_composing {
                                         return false;
                                     }
@@ -628,12 +630,7 @@ impl WorkspaceTabStrip {
                                     }
                                     let command =
                                         CommandId::from(CMD_WORKSPACE_PANE_FOCUS_CONTENT);
-                                    host.record_pending_command_dispatch_source(
-                                        acx,
-                                        &command,
-                                        ActivateReason::Keyboard,
-                                    );
-                                    host.dispatch_command(Some(acx.window), command);
+                                    action_cx.dispatch_command(command, ActivateReason::Keyboard);
                                     true
                                 }),
                             );
@@ -668,12 +665,12 @@ impl WorkspaceTabStrip {
                                         let reveal_hint_model_for_roving =
                                             reveal_hint_model.clone();
                                         cx.roving_on_active_change(Arc::new(
-                                            move |host, acx, idx| {
+                                            move |action_cx, idx| {
                                                 let tab_id = canonical_tab_order_for_roving
                                                     .get(idx)
                                                     .cloned();
                                                 if let Some(tab_id) = tab_id {
-                                                    let _ = host.models_mut().update(
+                                                    let _ = action_cx.update_model(
                                                         &reveal_hint_model_for_roving,
                                                         |st| {
                                                             st.tab_id = Some(tab_id);
@@ -686,9 +683,9 @@ impl WorkspaceTabStrip {
                                                     pane_activate_cmd_for_roving.clone()
                                                 {
                                                     dispatch_intent(
-                                                        host,
-                                                        acx.window,
+                                                        action_cx,
                                                         WorkspaceTabStripIntent::Activate(cmd),
+                                                        ActivateReason::Keyboard,
                                                     );
                                                 }
                                                 let Some(cmd) =
@@ -697,14 +694,14 @@ impl WorkspaceTabStrip {
                                                     return;
                                                 };
                                                 dispatch_intent(
-                                                    host,
-                                                    acx.window,
+                                                    action_cx,
                                                     WorkspaceTabStripIntent::Activate(cmd),
+                                                    ActivateReason::Keyboard,
                                                 );
                                                 dispatch_intent(
-                                                    host,
-                                                    acx.window,
+                                                    action_cx,
                                                     WorkspaceTabStripIntent::RequestRedraw,
+                                                    ActivateReason::Keyboard,
                                                 );
                                             },
                                         ));
@@ -876,8 +873,8 @@ impl WorkspaceTabStrip {
                                                                 reveal_hint_model.clone();
                                                             let tab_id_for_activate = tab_id.clone();
                                                             cx.pressable_add_on_activate(Arc::new(
-                                                                move |host, acx, reason| {
-                                                                    let _ = host.models_mut().update(
+                                                                move |action_cx, reason| {
+                                                                    let _ = action_cx.update_model(
                                                                         &reveal_hint_model_for_activate,
                                                                         |st| {
                                                                             st.tab_id = Some(
@@ -886,7 +883,7 @@ impl WorkspaceTabStrip {
                                                                             st.reason = Some(reason);
                                                                         },
                                                                     );
-                                                                    host.request_redraw(acx.window);
+                                                                    action_cx.request_redraw();
                                                                 },
                                                             ));
                                                         }
@@ -943,13 +940,16 @@ impl WorkspaceTabStrip {
                                                             let pinned_by_id = pinned_by_id.clone();
                                                             let canonical_tab_order = canonical_tab_order.clone();
                                                             let two_row_pinned = use_separate_pinned_row;
-                                                            Arc::new(move |host, acx, mv| {
-                                                                let Some(snapshot) =
-                                                                    read_drag_snapshot_for_pointer(
-                                                                        host.models_mut(),
-                                                                        &drag_model,
-                                                                        mv.pointer_id,
-                                                                    )
+                                                            Arc::new(move |action_cx, mv| {
+                                                                let window = action_cx.window();
+                                                                let Some(snapshot) = action_cx
+                                                                    .read_model(&drag_model, |state| {
+                                                                        read_drag_snapshot_for_pointer(
+                                                                            state,
+                                                                            mv.pointer_id,
+                                                                        )
+                                                                    })
+                                                                    .flatten()
                                                                 else {
                                                                     return false;
                                                                 };
@@ -986,9 +986,8 @@ impl WorkspaceTabStrip {
                                                                     let sensor_position = mv
                                                                         .position_window
                                                                         .unwrap_or(mv.position);
-                                                                    let sensor = activation_probe.move_or_init(
-                                                                        host.models_mut(),
-                                                                        acx.window,
+                                                                    let sensor = activation_probe.move_or_init_action(
+                                                                        action_cx.as_action(),
                                                                         mv.pointer_id,
                                                                         start_tick,
                                                                         sensor_start,
@@ -1051,7 +1050,7 @@ impl WorkspaceTabStrip {
                                                                     }
                                                                 }
 
-                                                                let _ = host.models_mut().update(&drag_model, |st| {
+                                                                let _ = action_cx.update_model(&drag_model, |st| {
                                                                     if st.pointer != Some(mv.pointer_id) {
                                                                         return;
                                                                     }
@@ -1064,25 +1063,25 @@ impl WorkspaceTabStrip {
                                                                 if activate_on_drag_start {
                                                                     if let Some(cmd) = pane_activate_cmd.clone() {
                                                                         dispatch_intent(
-                                                                            host,
-                                                                            acx.window,
+                                                                            action_cx.as_action(),
                                                                             WorkspaceTabStripIntent::Activate(cmd),
+                                                                            ActivateReason::Pointer,
                                                                         );
                                                                     }
                                                                     dispatch_intent(
-                                                                        host,
-                                                                        acx.window,
+                                                                        action_cx.as_action(),
                                                                         WorkspaceTabStripIntent::Activate(tab_command.clone()),
+                                                                        ActivateReason::Pointer,
                                                                     );
 
                                                                     if let (Some(model), Some(source)) =
                                                                         (tab_drag_model.clone(), source_pane.clone())
                                                                     {
                                                                         let dragged_tab_id = dragged_tab_id.clone();
-                                                                        let _ = host.models_mut().update(&model, |st| {
+                                                                        let _ = action_cx.update_model(&model, |st| {
                                                                             st.pointer = Some(mv.pointer_id);
                                                                             st.source_window =
-                                                                                Some(acx.window);
+                                                                                Some(window);
                                                                             st.source_pane = Some(source.clone());
                                                                             st.dragged_tab = Some(dragged_tab_id);
                                                                             st.dragged_tab_pinned = tab_pinned;
@@ -1096,20 +1095,18 @@ impl WorkspaceTabStrip {
                                                                         });
                                                                     }
 
-                                                                    ui_dnd::complete_cross_window_drag_activation_for_action_host(
-                                                                        host,
+                                                                    ui_dnd::complete_cross_window_drag_activation_for_pointer_action(
+                                                                        action_cx,
                                                                         &activation_probe,
-                                                                        acx.window,
                                                                         mv.pointer_id,
-                                                                        |host| {
-                                                                            host.begin_cross_window_drag_with_kind(
+                                                                        |action_cx| {
+                                                                            action_cx.begin_cross_window_drag(
                                                                                 mv.pointer_id,
                                                                                 DRAG_KIND_WORKSPACE_TAB,
-                                                                                acx.window,
                                                                                 hit_position,
                                                                             );
                                                                             if let Some(drag) =
-                                                                                host.drag_mut(mv.pointer_id)
+                                                                                action_cx.drag_mut(mv.pointer_id)
                                                                             {
                                                                                 drag.position = hit_position;
                                                                             }
@@ -1124,7 +1121,7 @@ impl WorkspaceTabStrip {
                                                                     let pointer_pos = mv
                                                                         .position_window
                                                                         .unwrap_or(mv.position);
-                                                                    if let Some(drag) = host.drag_mut(mv.pointer_id)
+                                                                    if let Some(drag) = action_cx.drag_mut(mv.pointer_id)
                                                                         && drag.kind == DRAG_KIND_WORKSPACE_TAB
                                                                     {
                                                                         drag.position = pointer_pos;
@@ -1132,10 +1129,10 @@ impl WorkspaceTabStrip {
                                                                     }
 
                                                                     if let Some(model) = tab_drag_model.clone() {
-                                                                        let _ = host.models_mut().update(&model, |st| {
+                                                                        let _ = action_cx.update_model(&model, |st| {
                                                                             if st.pointer != Some(mv.pointer_id)
                                                                                 || st.source_window
-                                                                                    != Some(acx.window)
+                                                                                    != Some(window)
                                                                             {
                                                                                 return;
                                                                             }
@@ -1184,9 +1181,9 @@ impl WorkspaceTabStrip {
                                                                 // Best-effort: if we changed the scroll offset due to an earlier
                                                                 // auto-scroll, make sure we keep requesting redraws while dragging.
                                                                 if dragging && scroll_handle.max_offset().x.0 > 0.5 {
-                                                                    host.request_redraw(acx.window);
+                                                                    action_cx.request_redraw();
                                                                 }
-                                                                host.request_redraw(acx.window);
+                                                                action_cx.request_redraw();
                                                                 true
                                                             })
                                                         };
@@ -1198,23 +1195,25 @@ impl WorkspaceTabStrip {
                                                             let drag_model = drag_model.clone();
                                                             let tab_command = tab_drag_command.clone();
                                                             let tab_drag_model = tab_drag_model_for_drag.clone();
-                                                            let activation_probe =
-                                                                activation_probe.clone();
+                                                            let dnd = dnd.clone();
                                                             let pinned_by_id = pinned_by_id.clone();
                                                             let canonical_tab_order = canonical_tab_order.clone();
                                                             let two_row_pinned = use_separate_pinned_row;
-                                                            Arc::new(move |host, acx, up| {
+                                                            Arc::new(move |action_cx, up| {
                                                                 if up.button != MouseButton::Left {
                                                                     return PressablePointerUpResult::Continue;
                                                                 }
 
-                                                                let session_pos = host
+                                                                let window = action_cx.window();
+                                                                let session_pos = action_cx
                                                                     .drag(up.pointer_id)
                                                                     .map(|session| session.position);
 
-                                                                activation_probe.clear(
-                                                                    host.models_mut(),
-                                                                    acx.window,
+                                                                ui_dnd::clear_pointer_in_scope_action(
+                                                                    action_cx.as_action(),
+                                                                    &dnd,
+                                                                    DRAG_KIND_WORKSPACE_TAB,
+                                                                    dnd_scope,
                                                                     up.pointer_id,
                                                                 );
 
@@ -1222,7 +1221,7 @@ impl WorkspaceTabStrip {
                                                                 let mut maybe_drop: WorkspaceTabStripDropTarget =
                                                                     WorkspaceTabStripDropTarget::None;
                                                                 let mut local_release_claimed = false;
-                                                                let _ = host.models_mut().update(&drag_model, |st| {
+                                                                let _ = action_cx.update_model(&drag_model, |st| {
                                                                     if st.pointer != Some(up.pointer_id) {
                                                                         return;
                                                                     }
@@ -1340,11 +1339,11 @@ impl WorkspaceTabStrip {
                                                                     if local_release_claimed
                                                                         && let Some(model) = tab_drag_model.as_ref()
                                                                     {
-                                                                        let _ = host.models_mut().update(model, |st| {
+                                                                        let _ = action_cx.update_model(model, |st| {
                                                                             workspace_tab_strip_clear_cross_pane_drag_on_local_release(
                                                                                 st,
                                                                                 up.pointer_id,
-                                                                                acx.window,
+                                                                                window,
                                                                             );
                                                                         });
                                                                     }
@@ -1360,13 +1359,13 @@ impl WorkspaceTabStrip {
                                                                                     .unwrap_or(up.position);
                                                                             let pointer_pos_layout =
                                                                                 up.position;
-                                                                            host.models_mut()
-                                                                                .update(m, |st| {
+                                                                            action_cx
+                                                                                .update_model(m, |st| {
                                                                                     if st.pointer
                                                                                         != Some(up.pointer_id)
                                                                                         || st.source_window
                                                                                             != Some(
-                                                                                                acx.window,
+                                                                                                window,
                                                                                             )
                                                                                     {
                                                                                         return WorkspaceTabDropIntent::None;
@@ -1416,7 +1415,6 @@ impl WorkspaceTabStrip {
                                                                                     }
                                                                                     intent
                                                                                 })
-                                                                                .ok()
                                                                         })
                                                                         .unwrap_or(WorkspaceTabDropIntent::None)
                                                                     };
@@ -1438,9 +1436,9 @@ impl WorkspaceTabStrip {
                                                                             if let Some(cmd) =
                                                                                 pane_activate_command(source.as_ref())
                                                                             {
-                                                                                host.dispatch_command(
-                                                                                    Some(acx.window),
+                                                                                action_cx.dispatch_command(
                                                                                     cmd,
+                                                                                    ActivateReason::Pointer,
                                                                                 );
                                                                             }
                                                                             if let Some(cmd) =
@@ -1448,9 +1446,9 @@ impl WorkspaceTabStrip {
                                                                                     dragged_tab.as_ref(),
                                                                                 )
                                                                             {
-                                                                                host.dispatch_command(
-                                                                                    Some(acx.window),
+                                                                                action_cx.dispatch_command(
                                                                                     cmd,
+                                                                                    ActivateReason::Pointer,
                                                                                 );
                                                                             }
                                                                             if let Some(cmd) =
@@ -1458,9 +1456,9 @@ impl WorkspaceTabStrip {
                                                                                     target.as_ref(),
                                                                                 )
                                                                             {
-                                                                                host.dispatch_command(
-                                                                                    Some(acx.window),
+                                                                                action_cx.dispatch_command(
                                                                                     cmd,
+                                                                                    ActivateReason::Pointer,
                                                                                 );
                                                                             }
                                                                         }
@@ -1474,9 +1472,9 @@ impl WorkspaceTabStrip {
                                                                             if let Some(cmd) =
                                                                                 pane_activate_command(source.as_ref())
                                                                             {
-                                                                                host.dispatch_command(
-                                                                                    Some(acx.window),
+                                                                                action_cx.dispatch_command(
                                                                                     cmd,
+                                                                                    ActivateReason::Pointer,
                                                                                 );
                                                                             }
                                                                             if let Some(cmd) =
@@ -1484,9 +1482,9 @@ impl WorkspaceTabStrip {
                                                                                     dragged_tab.as_ref(),
                                                                                 )
                                                                             {
-                                                                                host.dispatch_command(
-                                                                                    Some(acx.window),
+                                                                                action_cx.dispatch_command(
                                                                                     cmd,
+                                                                                    ActivateReason::Pointer,
                                                                                 );
                                                                             }
                                                                             if let Some(cmd) =
@@ -1494,9 +1492,9 @@ impl WorkspaceTabStrip {
                                                                                     target.as_ref(),
                                                                                 )
                                                                             {
-                                                                                host.dispatch_command(
-                                                                                    Some(acx.window),
+                                                                                action_cx.dispatch_command(
                                                                                     cmd,
+                                                                                    ActivateReason::Pointer,
                                                                                 );
                                                                             }
 
@@ -1505,9 +1503,9 @@ impl WorkspaceTabStrip {
                                                                                 WorkspaceTabInsertionSide::After => tab_move_active_after_command(target_tab.as_ref()),
                                                                             };
                                                                             if let Some(cmd) = cmd {
-                                                                                host.dispatch_command(
-                                                                                    Some(acx.window),
+                                                                                action_cx.dispatch_command(
                                                                                     cmd,
+                                                                                    ActivateReason::Pointer,
                                                                                 );
                                                                             }
                                                                         }
@@ -1518,7 +1516,7 @@ impl WorkspaceTabStrip {
                                                                     }
 
                                                                     if should_return {
-                                                                        host.request_redraw(acx.window);
+                                                                        action_cx.request_redraw();
                                                                         return outcome;
                                                                     }
                                                                 }
@@ -1535,43 +1533,43 @@ impl WorkspaceTabStrip {
                                                                     WorkspaceTabStripDropTarget::None => {}
                                                                     WorkspaceTabStripDropTarget::Tab(target, side) => {
                                                                         dispatch_intent(
-                                                                            host,
-                                                                            acx.window,
+                                                                            action_cx.as_action(),
                                                                             WorkspaceTabStripIntent::Activate(tab_command.clone()),
+                                                                            ActivateReason::Pointer,
                                                                         );
                                                                         dispatch_intent(
-                                                                            host,
-                                                                            acx.window,
+                                                                            action_cx.as_action(),
                                                                             WorkspaceTabStripIntent::ReorderTab {
                                                                                 tab_id: tab_id_for_pinned_boundary.clone(),
                                                                                 target_tab_id: target,
                                                                                 side,
                                                                             },
+                                                                            ActivateReason::Pointer,
                                                                         );
                                                                         dispatch_intent(
-                                                                            host,
-                                                                            acx.window,
+                                                                            action_cx.as_action(),
                                                                             WorkspaceTabStripIntent::RequestRedraw,
+                                                                            ActivateReason::Pointer,
                                                                         );
                                                                     }
                                                                     WorkspaceTabStripDropTarget::PinnedBoundary => {
                                                                         dispatch_intent(
-                                                                            host,
-                                                                            acx.window,
+                                                                            action_cx.as_action(),
                                                                             WorkspaceTabStripIntent::Activate(tab_command.clone()),
+                                                                            ActivateReason::Pointer,
                                                                         );
                                                                         dispatch_intent(
-                                                                            host,
-                                                                            acx.window,
+                                                                            action_cx.as_action(),
                                                                             WorkspaceTabStripIntent::SetPinned {
                                                                                 tab_id: tab_id_for_pinned_boundary.clone(),
                                                                                 pinned: !tab_pinned,
                                                                             },
+                                                                            ActivateReason::Pointer,
                                                                         );
                                                                         dispatch_intent(
-                                                                            host,
-                                                                            acx.window,
+                                                                            action_cx.as_action(),
                                                                             WorkspaceTabStripIntent::RequestRedraw,
+                                                                            ActivateReason::Pointer,
                                                                         );
                                                                     }
                                                                     WorkspaceTabStripDropTarget::End => {}
@@ -1680,7 +1678,7 @@ impl WorkspaceTabStrip {
                                                         let content_tab_dirty_test_id =
                                                             tab_dirty_test_id.clone();
                                                         let content_text_style = text_style.clone();
-                                                        let content = move |cx: &mut ElementContext<'_, H>| {
+                                                        let content = move |cx: &mut ElementContext<'_>| {
                                                             let mut out = Vec::new();
                                                                 if tab_preview
                                                                     && let Some(test_id) =
@@ -2210,7 +2208,7 @@ impl WorkspaceTabStrip {
                                 let tab_drag_model = end_drop_tab_drag_model.clone();
                                 let pane_id = end_drop_pane_id.clone();
                                 let on_internal_drag: OnInternalDrag =
-                                    Arc::new(move |host, acx, drag| {
+                                    Arc::new(move |action_cx, drag| {
                                         if !matches!(
                                             drag.kind,
                                             fret_core::InternalDragKind::Over
@@ -2219,8 +2217,9 @@ impl WorkspaceTabStrip {
                                             return false;
                                         }
 
+                                        let window = action_cx.window();
                                         let mut intent: Option<(Arc<str>, Arc<str>)> = None;
-                                        let _ = host.models_mut().update(&drag_model, |st| {
+                                        let _ = action_cx.update_model(&drag_model, |st| {
                                             if st.pointer != Some(drag.pointer_id) {
                                                 return;
                                             }
@@ -2256,12 +2255,12 @@ impl WorkspaceTabStrip {
                                             )
                                             && let Some(model) = tab_drag_model.as_ref()
                                         {
-                                            let _ = host.models_mut().read(model, |st| {
+                                            let _ = action_cx.read_model(model, |st| {
                                                 let Some(dragged) =
                                                     workspace_tab_strip_local_drag_payload_from_shared_state(
                                                         st,
                                                         drag.pointer_id,
-                                                        acx.window,
+                                                        window,
                                                         pane_id.as_ref(),
                                                     )
                                                 else {
@@ -2285,7 +2284,10 @@ impl WorkspaceTabStrip {
                                             if let Some(cmd) =
                                                 crate::commands::tab_activate_command(dragged.as_ref())
                                             {
-                                                host.dispatch_command(Some(acx.window), cmd);
+                                                action_cx.dispatch_command(
+                                                    cmd,
+                                                    ActivateReason::Pointer,
+                                                );
                                             }
                                             if let Some(cmd) =
                                                 crate::commands::tab_move_after_tab_command(
@@ -2293,25 +2295,28 @@ impl WorkspaceTabStrip {
                                                     target.as_ref(),
                                                 )
                                             {
-                                                host.dispatch_command(Some(acx.window), cmd);
+                                                action_cx.dispatch_command(
+                                                    cmd,
+                                                    ActivateReason::Pointer,
+                                                );
                                             }
                                             if let Some(model) = tab_drag_model.as_ref() {
-                                                let _ = host.models_mut().update(model, |st| {
+                                                let _ = action_cx.update_model(model, |st| {
                                                     workspace_tab_strip_clear_cross_pane_drag_on_local_release(
                                                         st,
                                                         drag.pointer_id,
-                                                        acx.window,
+                                                        window,
                                                     );
                                                 });
                                             }
-                                            let _ = host.models_mut().update(&drag_model, |st| {
+                                            let _ = action_cx.update_model(&drag_model, |st| {
                                                 if st.pointer == Some(drag.pointer_id) {
                                                     *st = WorkspaceTabStripDragState::default();
                                                 }
                                             });
                                         }
 
-                                        host.request_redraw(acx.window);
+                                        action_cx.request_redraw();
                                         true
                                     });
 
@@ -2686,7 +2691,7 @@ impl WorkspaceTabStrip {
                                 move |cx| {
                                     let on_wheel: OnWheel = {
                                         let scroll_handle = scroll_handle_for_wheel.clone();
-                                        Arc::new(move |host, acx, wheel| {
+                                        Arc::new(move |action_cx, wheel| {
                                             let max_x = scroll_handle.max_offset().x;
                                             if max_x.0 <= 0.5 {
                                                 return false;
@@ -2717,7 +2722,7 @@ impl WorkspaceTabStrip {
                                             let consumed =
                                                 (prev.x.0 - next.x.0).abs() > 0.001;
                                             if consumed {
-                                                host.request_redraw(acx.window);
+                                                action_cx.request_redraw();
                                             }
                                             consumed
                                         })
@@ -2734,7 +2739,7 @@ impl WorkspaceTabStrip {
                                             ..Default::default()
                                         },
                                         move |cx| {
-                                            let mut out = vec![
+                                            let out = vec![
                                                 tab_strip_scroll_button(
                                                     cx,
                                                     can_scroll_left,
@@ -2772,11 +2777,13 @@ impl WorkspaceTabStrip {
                                             scroll_left_control_element.set(None);
                                             scroll_right_control_element.set(None);
                                             #[cfg(feature = "shadcn-context-menu")]
+                                            let mut out = out;
+                                            #[cfg(feature = "shadcn-context-menu")]
                                             if overflow_is_overflowing {
                                                 let enabled = !overflow_entries.is_empty();
                                                 let overflow_control_element_for_trigger =
                                                     overflow_control_element.clone();
-                                                let trigger = move |cx: &mut ElementContext<'_, H>| {
+                                                let trigger = move |cx: &mut ElementContext<'_>| {
                                                     overflow_control_element_for_trigger
                                                         .set(Some(cx.root_id()));
                                                     tab_strip_overflow_button(
@@ -2996,11 +3003,11 @@ impl WorkspaceTabStrip {
 
                         cx.timer_on_timer_for(
                             root.id,
-                            Arc::new(move |host, acx, token| {
+                            Arc::new(move |action_cx, token| {
                                 const MAX_ATTEMPTS: u32 = 4;
 
-                                let Ok((pending_timer, pane_id, tab_id, attempts)) =
-                                    host.models_mut().read(&focus_restore_model_for_timer, |st| {
+                                let Some((pending_timer, pane_id, tab_id, attempts)) =
+                                    action_cx.read_model(&focus_restore_model_for_timer, |st| {
                                         (st.timer, st.target_pane_id.clone(), st.tab_id.clone(), st.attempts)
                                     })
                                 else {
@@ -3016,21 +3023,19 @@ impl WorkspaceTabStrip {
                                 };
 
                                 let key = WorkspaceTabElementKey {
-                                    window: acx.window,
+                                    window: action_cx.window(),
                                     pane_id,
                                     tab_id: tab_id.clone(),
                                 };
 
-                                let target = host
-                                    .models_mut()
-                                    .read(&tab_element_registry_for_timer, |reg| reg.get(&key))
-                                    .ok()
+                                let target = action_cx
+                                    .read_model(&tab_element_registry_for_timer, |reg| reg.get(&key))
                                     .flatten();
 
                                 if let Some(target) = target {
-                                    host.request_focus(target);
-                                    host.request_redraw(acx.window);
-                                    let _ = host.models_mut().update(&focus_restore_model_for_timer, |st| {
+                                    action_cx.request_focus(target);
+                                    action_cx.request_redraw();
+                                    let _ = action_cx.update_model(&focus_restore_model_for_timer, |st| {
                                         if st.timer == Some(token) {
                                             st.timer = None;
                                             st.target_pane_id = None;
@@ -3042,7 +3047,7 @@ impl WorkspaceTabStrip {
                                 }
 
                                 if attempts >= MAX_ATTEMPTS {
-                                    let _ = host.models_mut().update(&focus_restore_model_for_timer, |st| {
+                                    let _ = action_cx.update_model(&focus_restore_model_for_timer, |st| {
                                         if st.timer == Some(token) {
                                             st.timer = None;
                                             st.target_pane_id = None;
@@ -3053,25 +3058,18 @@ impl WorkspaceTabStrip {
                                     return false;
                                 }
 
-                                let retry_token = host.next_timer_token();
                                 let retry_after = if attempts == 0 {
                                     Duration::from_millis(0)
                                 } else {
                                     Duration::from_millis(16)
                                 };
+                                let retry_token = action_cx.set_timer(retry_after, None);
 
-                                let _ = host.models_mut().update(&focus_restore_model_for_timer, |st| {
+                                let _ = action_cx.update_model(&focus_restore_model_for_timer, |st| {
                                     if st.timer == Some(token) {
                                         st.timer = Some(retry_token);
                                         st.attempts = attempts.saturating_add(1);
                                     }
-                                });
-
-                                host.push_effect(Effect::SetTimer {
-                                    window: Some(acx.window),
-                                    token: retry_token,
-                                    after: retry_after,
-                                    repeat: None,
                                 });
 
                                 false
@@ -3080,7 +3078,7 @@ impl WorkspaceTabStrip {
 
                         cx.command_on_command_for(
                             root.id,
-                            Arc::new(move |host, acx, command| {
+                            Arc::new(move |action_cx, command| {
                                 let Some(active_id) = active_for_hook.clone() else {
                                     return false;
                                 };
@@ -3107,7 +3105,7 @@ impl WorkspaceTabStrip {
                                 );
 
                                 if let Some(next_id) = next {
-                                    let _ = host.models_mut().update(
+                                    let _ = action_cx.update_model(
                                         &reveal_hint_model_for_command,
                                         |st| {
                                             st.tab_id = Some(next_id.clone());
@@ -3121,25 +3119,23 @@ impl WorkspaceTabStrip {
                                         .find(|(id, _)| id.as_ref() == next_id.as_ref())
                                         .map(|(_, el)| *el);
                                     if let Some(target) = target {
-                                        host.request_focus(target);
-                                        host.request_redraw(acx.window);
+                                        action_cx.request_focus(target);
+                                        action_cx.request_redraw();
                                     }
 
                                     // The tab we want to focus is typically not focusable until it
                                     // becomes the new active tab (roving focus policy). Defer an
                                     // additional focus attempt to a timer tick so it runs after
                                     // the close command has updated selection.
-                                    let existing = host
-                                        .models_mut()
-                                        .read(&focus_restore_model_for_command, |st| st.timer)
-                                        .ok()
+                                    let existing = action_cx
+                                        .read_model(&focus_restore_model_for_command, |st| st.timer)
                                         .flatten();
                                     if let Some(prev) = existing {
-                                        host.push_effect(Effect::CancelTimer { token: prev });
+                                        action_cx.cancel_timer(prev);
                                     }
 
-                                    let token = host.next_timer_token();
-                                    let _ = host.models_mut().update(
+                                    let token = action_cx.set_timer(Duration::from_millis(0), None);
+                                    let _ = action_cx.update_model(
                                         &focus_restore_model_for_command,
                                         |st| {
                                             st.timer = Some(token);
@@ -3148,12 +3144,6 @@ impl WorkspaceTabStrip {
                                             st.attempts = 0;
                                         },
                                     );
-                                    host.push_effect(Effect::SetTimer {
-                                        window: Some(acx.window),
-                                        token,
-                                        after: Duration::from_millis(0),
-                                        repeat: None,
-                                    });
                                 }
 
                                 false
@@ -3170,8 +3160,8 @@ impl WorkspaceTabStrip {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use fret_app::App;
     use fret_core::{AppWindowId, PointerId, Rect, Size};
+    use fret_runtime::Application;
     use fret_ui::Theme;
     use fret_ui::element::{AnyElement, ElementKind};
     use fret_ui::elements::with_element_cx;
@@ -3224,7 +3214,7 @@ mod tests {
 
     #[test]
     fn workspace_tab_strip_derives_chrome_semantics_for_tab_visuals() {
-        let mut app = App::new();
+        let mut app = Application::new();
         Theme::with_global_mut(&mut app, |theme| {
             theme.apply_config(&fret_ui::ThemeConfig {
                 name: "Test".to_string(),

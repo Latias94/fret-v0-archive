@@ -134,7 +134,7 @@ fn observe_view_cache_lifecycle(
     let observed_model = app.models_mut().insert(0u32);
     let unrelated_model = app.models_mut().insert(0u32);
 
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     ui.set_debug_enabled(true);
     ui.set_view_cache_enabled(true);
@@ -191,7 +191,7 @@ fn observe_view_cache_lifecycle(
                     props = props.contain_layout_when_bounds_known(true);
                 }
 
-                let build_cache = move |cx: &mut ElementContext<'_, TestHost>| {
+                let build_cache = move |cx: &mut ElementContext<'_>| {
                     cx.view_cache(props, move |cx| {
                         renders_for_frame.fetch_add(1, Ordering::SeqCst);
                         if request_animation_frame {
@@ -266,12 +266,12 @@ fn observe_view_cache_lifecycle(
             match scenario.update_model {
                 ModelUpdateTarget::None => {}
                 ModelUpdateTarget::Observed => {
-                    let _ = observed_model.update(&mut app, |value, _cx| {
+                    let _ = observed_model.update(&mut *app, |value, _cx| {
                         *value = value.saturating_add(1);
                     });
                 }
                 ModelUpdateTarget::Unrelated => {
-                    let _ = unrelated_model.update(&mut app, |value, _cx| {
+                    let _ = unrelated_model.update(&mut *app, |value, _cx| {
                         *value = value.saturating_add(1);
                     });
                 }
@@ -313,7 +313,7 @@ fn observe_layout_query_view_cache(
 ) -> Result<ObservedTree, ScenarioObserveError> {
     let window = AppWindowId::default();
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     ui.set_debug_enabled(true);
     ui.set_view_cache_enabled(true);

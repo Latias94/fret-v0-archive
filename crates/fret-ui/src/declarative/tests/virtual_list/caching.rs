@@ -3,7 +3,7 @@ use super::*;
 #[test]
 fn virtual_list_shared_scroll_handle_invalidates_other_bound_lists() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     let scroll_handle = crate::scroll::VirtualListScrollHandle::new();
@@ -15,7 +15,7 @@ fn virtual_list_shared_scroll_handle_invalidates_other_bound_lists() {
     let mut text = FakeTextService::default();
 
     fn build_pair(
-        cx: &mut ElementContext<'_, TestHost>,
+        cx: &mut ElementContext<'_>,
         scroll_handle: &crate::scroll::VirtualListScrollHandle,
         list_a_id: &mut Option<crate::elements::GlobalElementId>,
         list_b_id: &mut Option<crate::elements::GlobalElementId>,
@@ -138,7 +138,7 @@ fn virtual_list_shared_scroll_handle_invalidates_other_bound_lists() {
 #[test]
 fn virtual_list_triggers_visible_range_rerender_on_wheel_scroll_when_cached() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_view_cache_enabled(true);
@@ -154,7 +154,7 @@ fn virtual_list_triggers_visible_range_rerender_on_wheel_scroll_when_cached() {
     let render_calls: Arc<AtomicUsize> = Arc::new(AtomicUsize::new(0));
 
     fn build_tree(
-        cx: &mut ElementContext<'_, TestHost>,
+        cx: &mut ElementContext<'_>,
         scroll_handle: &crate::scroll::VirtualListScrollHandle,
         render_calls: Arc<AtomicUsize>,
     ) -> AnyElement {
@@ -377,7 +377,7 @@ fn virtual_list_triggers_visible_range_rerender_on_wheel_scroll_when_cached() {
 #[test]
 fn virtual_list_triggers_visible_range_rerender_on_scrollbar_wheel_when_cached() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_view_cache_enabled(true);
@@ -392,7 +392,7 @@ fn virtual_list_triggers_visible_range_rerender_on_scrollbar_wheel_when_cached()
     let render_calls: Arc<AtomicUsize> = Arc::new(AtomicUsize::new(0));
 
     fn build_tree(
-        cx: &mut ElementContext<'_, TestHost>,
+        cx: &mut ElementContext<'_>,
         scroll_handle: &crate::scroll::VirtualListScrollHandle,
         render_calls: Arc<AtomicUsize>,
     ) -> AnyElement {
@@ -590,7 +590,7 @@ fn virtual_list_triggers_visible_range_rerender_on_scrollbar_wheel_when_cached()
 #[test]
 fn virtual_list_row_view_cache_reuses_rows_across_small_scroll_deltas() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_view_cache_enabled(true);
@@ -605,7 +605,7 @@ fn virtual_list_row_view_cache_reuses_rows_across_small_scroll_deltas() {
     let render_counts: Arc<Mutex<HashMap<u64, usize>>> = Arc::new(Mutex::new(HashMap::new()));
 
     fn build_list(
-        cx: &mut ElementContext<'_, TestHost>,
+        cx: &mut ElementContext<'_>,
         scroll_handle: &crate::scroll::VirtualListScrollHandle,
         render_counts: Arc<Mutex<HashMap<u64, usize>>>,
     ) -> AnyElement {

@@ -337,8 +337,8 @@ impl<D: WinitAppDriver> WinitRunner<D> {
 mod tests {
     use super::*;
     use crate::{WinitEventContext, WinitRenderContext};
-    use fret_app::App;
     use fret_core::Event;
+    use fret_runtime::Application;
 
     struct TestDriver;
     struct TestWindowState;
@@ -348,7 +348,7 @@ mod tests {
 
         fn create_window_state(
             &mut self,
-            _app: &mut App,
+            _app: &mut Application,
             _window: fret_core::AppWindowId,
         ) -> Self::WindowState {
             TestWindowState

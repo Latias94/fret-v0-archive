@@ -1,7 +1,7 @@
 use super::*;
 use std::collections::HashMap;
 
-impl<H: UiHost> UiTree<H> {
+impl UiTree {
     fn secondary_hit_test_for_roots(
         &mut self,
         roots: &[NodeId],
@@ -83,9 +83,10 @@ impl<H: UiHost> UiTree<H> {
     }
 
     pub(super) fn run_pressable_hover_hook(
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         window: AppWindowId,
         element: crate::elements::GlobalElementId,
+        node: NodeId,
         is_hovered: bool,
     ) {
         let hook = crate::elements::with_element_state(
@@ -100,74 +101,19 @@ impl<H: UiHost> UiTree<H> {
             return;
         };
 
-        struct PressableHoverHookHost<'a, H: crate::UiHost> {
-            app: &'a mut H,
-            window: AppWindowId,
-            element: crate::elements::GlobalElementId,
-        }
-
-        impl<H: crate::UiHost> crate::action::UiActionHost for PressableHoverHookHost<'_, H> {
-            fn models_mut(&mut self) -> &mut fret_runtime::ModelStore {
-                self.app.models_mut()
-            }
-
-            fn push_effect(&mut self, effect: Effect) {
-                match effect {
-                    Effect::SetTimer {
-                        window: Some(window),
-                        token,
-                        ..
-                    } if window == self.window => {
-                        crate::elements::record_timer_target(
-                            &mut *self.app,
-                            window,
-                            token,
-                            self.element,
-                        );
-                    }
-                    Effect::CancelTimer { token } => {
-                        crate::elements::clear_timer_target(&mut *self.app, self.window, token);
-                    }
-                    _ => {}
-                }
-                self.app.push_effect(effect);
-            }
-
-            fn request_redraw(&mut self, window: AppWindowId) {
-                self.app.request_redraw(window);
-            }
-
-            fn next_timer_token(&mut self) -> fret_runtime::TimerToken {
-                self.app.next_timer_token()
-            }
-
-            fn next_clipboard_token(&mut self) -> fret_runtime::ClipboardToken {
-                self.app.next_clipboard_token()
-            }
-
-            fn next_share_sheet_token(&mut self) -> fret_runtime::ShareSheetToken {
-                self.app.next_share_sheet_token()
-            }
-        }
-
-        let mut host = PressableHoverHookHost {
-            app,
-            window,
-            element,
-        };
-        hook(
-            &mut host,
-            crate::action::ActionCx {
-                window,
-                target: element,
-            },
-            is_hovered,
-        );
+        let source_test_id = crate::declarative::element_record_for_node(app, window, node)
+            .and_then(|record| {
+                crate::declarative::frame::effective_test_id_for_record(&record)
+                    .map(std::sync::Arc::from)
+            });
+        let mut action_cx =
+            crate::action::ActionCx::new(app, window, element, source_test_id, None, None);
+        hook(&mut action_cx, is_hovered);
     }
 
     pub(super) fn pressable_target_for_hit(
         &self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         window: AppWindowId,
         hit: Option<NodeId>,
         snapshot: Option<&UiDispatchSnapshot>,
@@ -190,7 +136,7 @@ impl<H: UiHost> UiTree<H> {
     #[allow(clippy::too_many_arguments)]
     pub(super) fn update_hover_state_from_hit(
         &mut self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         window: AppWindowId,
         barrier_root: Option<NodeId>,
         position: Option<Point>,
@@ -255,15 +201,11 @@ impl<H: UiHost> UiTree<H> {
             }
         }
 
-        if let Some(element) = prev_element
-            && prev_node.is_some()
-        {
-            Self::run_pressable_hover_hook(app, window, element, false);
+        if let (Some(element), Some(node)) = (prev_element, prev_node) {
+            Self::run_pressable_hover_hook(app, window, element, node, false);
         }
-        if let Some(element) = next_element
-            && next_node.is_some()
-        {
-            Self::run_pressable_hover_hook(app, window, element, true);
+        if let (Some(element), Some(node)) = (next_element, next_node) {
+            Self::run_pressable_hover_hook(app, window, element, node, true);
         }
 
         // Raw hover is pressable-targeted hover derived directly from hit testing, regardless of

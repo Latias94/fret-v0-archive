@@ -1,7 +1,7 @@
 //! App-facing Plot3D bindings that hide raw runtime model plumbing from examples.
 
 use fret_core::RenderTargetId;
-use fret_runtime::{Model, ModelCx, ModelHost, ModelUpdateError};
+use fret_runtime::{Application, Model, ModelCx, ModelUpdateError};
 
 use crate::declarative::{Plot3dModel, Plot3dPanelProps, Plot3dViewport};
 
@@ -11,17 +11,17 @@ pub struct Plot3dPanelBinding {
 }
 
 impl Plot3dPanelBinding {
-    /// Insert the Plot3D model into a model host from an initial viewport contract.
+    /// Insert the Plot3D model into the application from an initial viewport contract.
     #[track_caller]
-    pub fn new(host: &mut impl ModelHost, viewport: Plot3dViewport) -> Self {
-        Self::new_model(host, Plot3dModel { viewport })
+    pub fn new(app: &mut Application, viewport: Plot3dViewport) -> Self {
+        Self::new_model(app, Plot3dModel { viewport })
     }
 
-    /// Insert a caller-provided Plot3D model into a model host.
+    /// Insert a caller-provided Plot3D model into the application.
     #[track_caller]
-    pub fn new_model(host: &mut impl ModelHost, model: Plot3dModel) -> Self {
+    pub fn new_model(app: &mut Application, model: Plot3dModel) -> Self {
         Self {
-            model: host.models_mut().insert(model),
+            model: app.models_mut().insert(model),
         }
     }
 
@@ -33,9 +33,9 @@ impl Plot3dPanelBinding {
     /// Read the current viewport without registering a UI invalidation dependency.
     ///
     /// This is intended for render-target allocation code that runs outside the UI render pass.
-    pub fn viewport_untracked(&self, host: &impl ModelHost) -> Plot3dViewport {
+    pub fn viewport_untracked(&self, app: &Application) -> Plot3dViewport {
         self.model
-            .read_ref(host, |model| model.viewport)
+            .read_ref(app, |model| model.viewport)
             .unwrap_or_default()
     }
 
@@ -45,16 +45,16 @@ impl Plot3dPanelBinding {
     #[track_caller]
     pub fn sync_viewport_target(
         &self,
-        host: &mut impl ModelHost,
+        app: &mut Application,
         target: RenderTargetId,
         target_px_size: (u32, u32),
     ) -> Result<bool, ModelUpdateError> {
-        let current = self.model.read_ref(host, |model| model.viewport)?;
+        let current = self.model.read_ref(app, |model| model.viewport)?;
         if current.target == target && current.target_px_size == target_px_size {
             return Ok(false);
         }
 
-        self.model.update(host, |model, _cx| {
+        self.model.update(app, |model, _cx| {
             model.viewport.target = target;
             model.viewport.target_px_size = target_px_size;
             true
@@ -64,20 +64,20 @@ impl Plot3dPanelBinding {
     /// Read the controlled Plot3D model without exposing the raw model handle.
     pub fn read_model_untracked<R>(
         &self,
-        host: &impl ModelHost,
+        app: &Application,
         f: impl FnOnce(&Plot3dModel) -> R,
     ) -> Result<R, ModelUpdateError> {
-        self.model.read_ref(host, f)
+        self.model.read_ref(app, f)
     }
 
     /// Mutate the controlled Plot3D model without exposing the raw model handle.
     #[track_caller]
-    pub fn update_model<H: ModelHost, R>(
+    pub fn update_model<R>(
         &self,
-        host: &mut H,
-        f: impl FnOnce(&mut Plot3dModel, &mut ModelCx<'_, H>) -> R,
+        app: &mut Application,
+        f: impl FnOnce(&mut Plot3dModel, &mut ModelCx<'_, Application>) -> R,
     ) -> Result<R, ModelUpdateError> {
-        self.model.update(host, f)
+        self.model.update(app, f)
     }
 
     /// Advanced bridge for component authors that already own a raw Plot3D model handle.
@@ -92,24 +92,9 @@ impl Plot3dPanelBinding {
 #[cfg(test)]
 mod tests {
     use fret_core::{RenderTargetId, ViewportFit};
-    use fret_runtime::{ModelHost, ModelStore};
+    use fret_runtime::Application;
 
     use super::*;
-
-    #[derive(Default)]
-    struct TestHost {
-        models: ModelStore,
-    }
-
-    impl ModelHost for TestHost {
-        fn models(&self) -> &ModelStore {
-            &self.models
-        }
-
-        fn models_mut(&mut self) -> &mut ModelStore {
-            &mut self.models
-        }
-    }
 
     fn sample_viewport() -> Plot3dViewport {
         Plot3dViewport {
@@ -122,34 +107,34 @@ mod tests {
 
     #[test]
     fn plot3d_binding_creates_panel_props_without_public_raw_handles() {
-        let mut host = TestHost::default();
+        let mut app = Application::new();
 
-        let binding = Plot3dPanelBinding::new(&mut host, sample_viewport());
+        let binding = Plot3dPanelBinding::new(&mut app, sample_viewport());
         let props = binding.panel_props();
 
         assert_eq!(
-            host.models()
+            app.models()
                 .read(&props.model, |model| model.viewport.target_px_size)
                 .unwrap(),
             (640, 360)
         );
-        assert_eq!(binding.viewport_untracked(&host).opacity, 0.75);
+        assert_eq!(binding.viewport_untracked(&app).opacity, 0.75);
     }
 
     #[test]
     fn plot3d_binding_syncs_viewport_target_only_when_changed() {
-        let mut host = TestHost::default();
-        let binding = Plot3dPanelBinding::new(&mut host, sample_viewport());
+        let mut app = Application::new();
+        let binding = Plot3dPanelBinding::new(&mut app, sample_viewport());
         let props = binding.panel_props();
-        let initial_revision = props.model.revision(&host);
+        let initial_revision = props.model.revision(&app);
 
         assert!(
             !binding
-                .sync_viewport_target(&mut host, RenderTargetId::default(), (640, 360))
+                .sync_viewport_target(&mut app, RenderTargetId::default(), (640, 360))
                 .unwrap()
         );
         assert_eq!(
-            props.model.revision(&host),
+            props.model.revision(&app),
             initial_revision,
             "no-op viewport target sync should not dirty the Plot3D model"
         );
@@ -157,15 +142,15 @@ mod tests {
         let next_target = RenderTargetId::default();
         assert!(
             binding
-                .sync_viewport_target(&mut host, next_target, (1280, 720))
+                .sync_viewport_target(&mut app, next_target, (1280, 720))
                 .unwrap()
         );
 
-        let viewport = binding.viewport_untracked(&host);
+        let viewport = binding.viewport_untracked(&app);
         assert_eq!(viewport.target, next_target);
         assert_eq!(viewport.target_px_size, (1280, 720));
         assert!(
-            props.model.revision(&host) > initial_revision,
+            props.model.revision(&app) > initial_revision,
             "changed viewport target sync should dirty the Plot3D model"
         );
     }

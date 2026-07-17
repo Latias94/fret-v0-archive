@@ -1,11 +1,11 @@
 use super::*;
 use std::collections::HashMap;
 
-impl<H: UiHost> UiTree<H> {
+impl UiTree {
     #[allow(clippy::too_many_arguments)]
     pub(super) fn dispatch_pointer_move_layer_observers(
         &mut self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         services: &mut dyn UiServices,
         input_ctx: &InputContext,
         barrier_root: Option<NodeId>,

@@ -9,8 +9,8 @@ fn adaptive_module_exports_crate_local_device_shell_switch_surface() {
     for needle in [
         "pub enum DeviceShellMode {",
         "pub struct DeviceShellSwitchPolicy {",
-        "pub fn device_shell_mode<'a, H: UiHost + 'a, Cx>(",
-        "pub fn device_shell_switch<'a, H, Cx, DesktopBranch, MobileBranch, DesktopChild, MobileChild>(",
+        "pub fn device_shell_mode<'a, Cx>(",
+        "pub fn device_shell_switch<'a, Cx, DesktopBranch, MobileBranch, DesktopChild, MobileChild>(",
     ] {
         assert!(
             source.contains(needle),

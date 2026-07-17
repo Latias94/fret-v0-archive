@@ -494,13 +494,13 @@ fn list_state_layer_interaction(
 mod tests {
     use super::*;
 
-    use fret_app::App;
+    use fret_runtime::Application;
     use fret_ui::{Theme, theme::ThemeConfig};
 
     use crate::tokens::v30::{TypographyOptions, theme_config};
 
-    fn theme_with_patch(patch: ThemeConfig) -> (App, Theme) {
-        let mut app = App::new();
+    fn theme_with_patch(patch: ThemeConfig) -> (Application, Theme) {
+        let mut app = Application::new();
         Theme::with_global_mut(&mut app, |theme| theme.apply_config_patch(&patch));
         let theme = Theme::global(&app).clone();
         (app, theme)
@@ -509,7 +509,7 @@ mod tests {
     #[test]
     fn list_size_and_spacing_defaults_match_material_matrix() {
         let cfg = theme_config(TypographyOptions::default());
-        let mut app = App::new();
+        let mut app = Application::new();
         Theme::with_global_mut(&mut app, |theme| {
             theme.apply_config(&cfg);
         });
@@ -560,7 +560,7 @@ mod tests {
     #[test]
     fn expressive_list_shapes_vary_by_interaction() {
         let cfg = theme_config(TypographyOptions::default());
-        let mut app = App::new();
+        let mut app = Application::new();
         Theme::with_global_mut(&mut app, |theme| {
             theme.apply_config(&cfg);
         });

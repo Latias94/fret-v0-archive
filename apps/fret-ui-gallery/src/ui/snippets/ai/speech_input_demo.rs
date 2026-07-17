@@ -6,7 +6,7 @@ use fret_core::{
     AttributedText, Color, DecorationLineStyle, FontWeight, Px, SemanticsRole, TextAlign,
     TextOverflow, TextPaintStyle, TextSpan, TextStyle, TextWrap, TimerToken, UnderlineStyle,
 };
-use fret_runtime::{Effect, Model};
+use fret_runtime::Model;
 use fret_ui::element::{
     LayoutStyle, Length, PressableA11y, PressableProps, SemanticsDecoration, SemanticsProps,
     StyledTextProps, TextInkOverflow, TextProps,
@@ -134,10 +134,10 @@ fn clear_action(cx: &mut AppComponentCx<'_>, transcript: Model<String>) -> impl 
         },
         move |cx, state| {
             let transcript = transcript.clone();
-            cx.pressable_on_activate(Arc::new(move |host, action_cx, _reason| {
-                let _ = host.models_mut().update(&transcript, |value| value.clear());
-                host.notify(action_cx);
-                host.request_redraw(action_cx.window);
+            cx.pressable_on_activate(Arc::new(move |host, _reason| {
+                let _ = host.update_model(&transcript, |value| value.clear());
+                host.notify();
+                host.request_redraw();
             }));
 
             let color = if state.hovered || state.pressed {
@@ -179,37 +179,27 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
             move |cx, id| {
                 cx.timer_on_timer_for(
                     id,
-                    Arc::new(move |host, action_cx, token| {
+                    Arc::new(move |host, token| {
                         let expected = host
-                            .models_mut()
-                            .read(&timer_token_for_timer, Clone::clone)
-                            .ok()
+                            .read_model(&timer_token_for_timer, Clone::clone)
                             .flatten();
                         if expected != Some(token) {
                             return false;
                         }
 
                         let sample_ix = host
-                            .models_mut()
-                            .read(&next_sample_for_timer, |value| *value)
+                            .read_model(&next_sample_for_timer, |value| *value)
                             .unwrap_or(0);
-                        let _ = host.models_mut().update(&transcript_for_timer, |value| {
+                        let _ = host.update_model(&transcript_for_timer, |value| {
                             push_transcript_line(value, sample_ix);
                         });
                         let _ = host
-                            .models_mut()
-                            .update(&next_sample_for_timer, |value| *value = sample_ix + 1);
-                        let _ = host
-                            .models_mut()
-                            .update(&processing_for_timer, |value| *value = false);
-                        let _ = host
-                            .models_mut()
-                            .update(&listening_for_timer, |value| *value = false);
-                        let _ = host
-                            .models_mut()
-                            .update(&timer_token_for_timer, |value| *value = None);
-                        host.notify(action_cx);
-                        host.request_redraw(action_cx.window);
+                            .update_model(&next_sample_for_timer, |value| *value = sample_ix + 1);
+                        let _ = host.update_model(&processing_for_timer, |value| *value = false);
+                        let _ = host.update_model(&listening_for_timer, |value| *value = false);
+                        let _ = host.update_model(&timer_token_for_timer, |value| *value = None);
+                        host.notify();
+                        host.request_redraw();
                         true
                     }),
                 );
@@ -241,42 +231,27 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                         let listening = listening.clone();
                         let processing = processing.clone();
                         let timer_token = timer_token.clone();
-                        move |host, action_cx, next| {
-                            if let Some(prev) = host
-                                .models_mut()
-                                .read(&timer_token, Clone::clone)
-                                .ok()
-                                .flatten()
+                        move |host, next| {
+                            if let Some(prev) =
+                                host.read_model(&timer_token, Clone::clone).flatten()
                             {
-                                host.push_effect(Effect::CancelTimer { token: prev });
+                                host.cancel_timer(prev);
                             }
 
-                            let _ = host.models_mut().update(&listening, |value| *value = next);
+                            let _ = host.update_model(&listening, |value| *value = next);
 
                             if next {
-                                let _ = host
-                                    .models_mut()
-                                    .update(&processing, |value| *value = false);
-                                let _ = host
-                                    .models_mut()
-                                    .update(&timer_token, |value| *value = None);
+                                let _ = host.update_model(&processing, |value| *value = false);
+                                let _ = host.update_model(&timer_token, |value| *value = None);
                             } else {
-                                let token = host.next_timer_token();
+                                let token = host.set_timer(Duration::from_millis(650), None);
+                                let _ = host.update_model(&processing, |value| *value = true);
                                 let _ =
-                                    host.models_mut().update(&processing, |value| *value = true);
-                                let _ = host
-                                    .models_mut()
-                                    .update(&timer_token, |value| *value = Some(token));
-                                host.push_effect(Effect::SetTimer {
-                                    window: Some(action_cx.window),
-                                    token,
-                                    after: Duration::from_millis(650),
-                                    repeat: None,
-                                });
+                                    host.update_model(&timer_token, |value| *value = Some(token));
                             }
 
-                            host.notify(action_cx);
-                            host.request_redraw(action_cx.window);
+                            host.notify();
+                            host.request_redraw();
                         }
                     }))
                     .into_element(cx);

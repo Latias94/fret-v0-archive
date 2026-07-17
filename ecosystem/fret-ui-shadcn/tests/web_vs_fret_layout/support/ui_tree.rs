@@ -1,6 +1,6 @@
 use super::*;
 
-pub(crate) fn collect_subtree_nodes(ui: &UiTree<App>, root: NodeId, out: &mut Vec<NodeId>) {
+pub(crate) fn collect_subtree_nodes(ui: &UiTree, root: NodeId, out: &mut Vec<NodeId>) {
     out.push(root);
     for child in ui.children(root) {
         collect_subtree_nodes(ui, child, out);
@@ -8,7 +8,7 @@ pub(crate) fn collect_subtree_nodes(ui: &UiTree<App>, root: NodeId, out: &mut Ve
 }
 
 pub(crate) fn find_node_with_bounds_close(
-    ui: &UiTree<App>,
+    ui: &UiTree,
     root: NodeId,
     expected: WebRect,
     tol: f32,
@@ -32,7 +32,7 @@ pub(crate) fn find_node_with_bounds_close(
 }
 
 pub(crate) fn find_node_with_size_close(
-    ui: &UiTree<App>,
+    ui: &UiTree,
     root: NodeId,
     expected_w: f32,
     expected_h: f32,

@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
-use fret_app::App;
 use fret_core::{AppWindowId, Color, Rect};
+use fret_runtime::Application;
 use fret_ui::element::ElementKind;
 use fret_ui::elements::with_element_cx;
 
@@ -17,7 +17,7 @@ fn mount_picker_options(
     show_alpha: bool,
     test_id: Option<Arc<str>>,
 ) -> fret_ui::element::AnyElement {
-    let mut app = App::new();
+    let mut app = Application::new();
     let window = AppWindowId::default();
     let current = Color::from_srgb_hex_rgb(0x33_66_99);
     let runtime_model = app.models_mut().insert(ColorEditPopupRuntimeOptions {

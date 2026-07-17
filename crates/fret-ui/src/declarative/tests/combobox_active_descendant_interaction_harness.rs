@@ -95,7 +95,7 @@ fn observe_text_filter_active_descendant(
     let window = AppWindowId::default();
     let mut app = TestHost::new();
     app.set_global(fret_runtime::PlatformCapabilities::default());
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     ui.set_debug_enabled(true);
 
@@ -178,7 +178,7 @@ fn observe_text_filter_active_descendant(
 }
 
 fn build_combobox_scene(
-    cx: &mut ElementContext<'_, TestHost>,
+    cx: &mut ElementContext<'_>,
     query_model: fret_runtime::Model<String>,
     query: String,
 ) -> Vec<AnyElement> {
@@ -274,7 +274,7 @@ fn observe_retained_virtual_list_active_descendant_action_state(
 
     let window = AppWindowId::default();
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     ui.set_debug_enabled(true);
 
@@ -394,7 +394,7 @@ fn observe_retained_virtual_list_active_descendant_action_state(
 
 #[allow(clippy::too_many_arguments)]
 fn render_retained_active_descendant_frame(
-    ui: &mut UiTree<TestHost>,
+    ui: &mut UiTree,
     app: &mut TestHost,
     services: &mut FakeTextService,
     window: AppWindowId,
@@ -418,7 +418,7 @@ fn render_retained_active_descendant_frame(
             let len = scenario.len;
             let row_height = scenario.row_height;
             let active_element_for_row = active_element.clone();
-            let row: crate::windowed_surface_host::RetainedVirtualListRowFn<TestHost> =
+            let row: crate::windowed_surface_host::RetainedVirtualListRowFn =
                 Arc::new(move |cx, index| {
                     let is_active = index == active_index;
                     let disabled = active_disabled && is_active;
@@ -510,7 +510,7 @@ fn render_retained_active_descendant_frame(
 }
 
 fn capture_semantics_snapshot(
-    ui: &mut UiTree<TestHost>,
+    ui: &mut UiTree,
     app: &mut TestHost,
     services: &mut FakeTextService,
     bounds: Rect,

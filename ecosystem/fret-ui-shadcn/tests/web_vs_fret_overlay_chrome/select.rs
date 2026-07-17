@@ -4,10 +4,7 @@ use fret_ui_shadcn::facade as shadcn;
 #[path = "select/fixtures.rs"]
 mod fixtures;
 
-fn build_shadcn_select_demo_page(
-    cx: &mut ElementContext<'_, App>,
-    open: &Model<bool>,
-) -> AnyElement {
+fn build_shadcn_select_demo_page(cx: &mut ElementContext<'_>, open: &Model<bool>) -> AnyElement {
     use shadcn::{SelectEntry, SelectGroup, SelectItem, SelectLabel};
 
     let value: Model<Option<Arc<str>>> = cx.app.models_mut().insert(None);
@@ -34,7 +31,7 @@ fn build_shadcn_select_demo_page(
 }
 
 fn build_shadcn_select_scrollable_page(
-    cx: &mut ElementContext<'_, App>,
+    cx: &mut ElementContext<'_>,
     open: &Model<bool>,
 ) -> AnyElement {
     use shadcn::{SelectEntry, SelectGroup, SelectItem, SelectLabel};
@@ -101,7 +98,7 @@ fn build_shadcn_select_scrollable_page(
 }
 
 fn build_shadcn_select_scrollable_demo(
-    cx: &mut ElementContext<'_, App>,
+    cx: &mut ElementContext<'_>,
     open: &Model<bool>,
 ) -> AnyElement {
     build_shadcn_select_scrollable_page(cx, open)

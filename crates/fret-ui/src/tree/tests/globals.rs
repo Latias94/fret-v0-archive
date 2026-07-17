@@ -3,8 +3,8 @@ use std::any::TypeId;
 
 struct GlobalObservingWidget;
 
-impl<H: UiHost> Widget<H> for GlobalObservingWidget {
-    fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+impl Widget for GlobalObservingWidget {
+    fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
         cx.observe_global::<u32>(Invalidation::Layout);
         Size::new(fret_core::Px(10.0), fret_core::Px(10.0))
     }

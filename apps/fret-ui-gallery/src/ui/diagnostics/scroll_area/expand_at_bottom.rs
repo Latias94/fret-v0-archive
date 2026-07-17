@@ -11,24 +11,21 @@ use fret_ui_kit::IntoUiElement;
 use fret_ui_shadcn::{facade as shadcn, prelude::*};
 use std::sync::Arc;
 
-fn toggle_button<H: UiHost>(
-    expanded: Model<bool>,
-    is_expanded: bool,
-) -> impl IntoUiElement<H> + use<H> {
+fn toggle_button(expanded: Model<bool>, is_expanded: bool) -> impl IntoUiElement + use<> {
     shadcn::Button::new(if is_expanded {
         "Collapse"
     } else {
         "Expand at bottom"
     })
     .variant(shadcn::ButtonVariant::Secondary)
-    .on_activate(Arc::new(move |host, action_cx, _reason| {
-        let _ = host.models_mut().update(&expanded, |v| *v = !*v).ok();
-        host.notify(action_cx);
-        host.request_redraw(action_cx.window);
+    .on_activate(Arc::new(move |host, _reason| {
+        let _ = host.update_model(&expanded, |v| *v = !*v);
+        host.notify();
+        host.request_redraw();
     }))
 }
 
-fn empty_row<H: UiHost>(row_h: Px) -> impl IntoUiElement<H> + use<H> {
+fn empty_row(row_h: Px) -> impl IntoUiElement + use<> {
     let mut row_layout = fret_ui::element::LayoutStyle::default();
     row_layout.size.width = fret_ui::element::Length::Fill;
     row_layout.size.height = fret_ui::element::Length::Px(row_h);
@@ -41,7 +38,7 @@ fn empty_row<H: UiHost>(row_h: Px) -> impl IntoUiElement<H> + use<H> {
 
 // Intentional diagnostics raw boundary: this harness keeps the pinned-extents regression probe as
 // one landed root, while the page registers that landed root through `DocSection::build(cx, ...)`.
-pub fn render<H: UiHost + 'static>(cx: &mut ElementContext<'_, H>) -> AnyElement {
+pub fn render(cx: &mut ElementContext<'_>) -> AnyElement {
     cx.named("ui-gallery.scroll_area.expand_at_bottom", |cx| {
         let scroll_handle = cx.slot_state(ScrollHandle::default, |h| h.clone());
         let expanded = cx.local_model_keyed("expanded", || false);
@@ -57,7 +54,7 @@ pub fn render<H: UiHost + 'static>(cx: &mut ElementContext<'_, H>) -> AnyElement
                     .get_model_copied(&expanded, Invalidation::Paint)
                     .unwrap_or(false);
 
-                let toggle = toggle_button::<H>(expanded.clone(), is_expanded)
+                let toggle = toggle_button(expanded.clone(), is_expanded)
                     .into_element(cx)
                     .test_id("ui-gallery-scroll-area-expand-at-bottom-toggle");
 
@@ -77,11 +74,11 @@ pub fn render<H: UiHost + 'static>(cx: &mut ElementContext<'_, H>) -> AnyElement
                     move |cx| {
                         let mut rows: Vec<AnyElement> = Vec::new();
                         for _ in 0..baseline_rows {
-                            rows.push(empty_row::<H>(row_h).into_element(cx));
+                            rows.push(empty_row(row_h).into_element(cx));
                         }
                         if is_expanded {
                             for _ in 0..expanded_rows {
-                                rows.push(empty_row::<H>(row_h).into_element(cx));
+                                rows.push(empty_row(row_h).into_element(cx));
                             }
                         }
                         rows

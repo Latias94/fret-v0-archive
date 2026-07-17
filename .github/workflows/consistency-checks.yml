@@ -51,6 +51,15 @@ jobs:
       - name: Test vNext asynchronous lifecycle checker
         run: python3 tools/test_check_vnext_async_lifecycle.py
 
+      - name: Test vNext UI boundary checker
+        run: python3 tools/test_check_vnext_ui_boundary.py
+
+      - name: Fetch vNext UI downstream boundary dependencies
+        run: cargo fetch --locked --manifest-path tools/fixtures/vnext-ui-boundary/Cargo.toml
+
+      - name: Test vNext UI downstream boundary
+        run: python3 tools/test_vnext_ui_boundary_downstream.py
+
       - name: Test vNext mechanism manifest contract
         run: python3 tools/test_vnext_mechanism_manifest_contract.py
 
@@ -154,6 +163,9 @@ jobs:
 
       - name: Check vNext asynchronous lifecycle
         run: python3 tools/check_vnext_async_lifecycle.py
+
+      - name: Check vNext UI boundary
+        run: python3 tools/check_vnext_ui_boundary.py
 
       - name: Check stringly command parsing
         run: python3 tools/check_stringly_command_parsing.py

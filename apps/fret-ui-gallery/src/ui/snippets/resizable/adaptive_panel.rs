@@ -9,13 +9,13 @@ use fret_ui_kit::declarative::style as decl_style;
 use fret_ui_kit::{IntoUiElement, ui};
 use fret_ui_shadcn::{facade as shadcn, prelude::*};
 
-fn shell_frame<H: UiHost, B>(
-    cx: &mut ElementContext<'_, H>,
+fn shell_frame<B>(
+    cx: &mut ElementContext<'_>,
     layout: LayoutRefinement,
     body: B,
-) -> impl IntoUiElement<H> + use<H, B>
+) -> impl IntoUiElement + use<B>
 where
-    B: IntoUiElement<H>,
+    B: IntoUiElement,
 {
     let props = decl_style::container_props(
         cx.theme(),
@@ -25,8 +25,8 @@ where
     ui::container_props(props, move |cx| [body.into_element(cx)])
 }
 
-fn proof_step<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn proof_step(
+    cx: &mut ElementContext<'_>,
     step: &'static str,
     copy: &'static str,
     test_id: &'static str,
@@ -47,7 +47,7 @@ fn proof_step<H: UiHost>(
     .test_id(test_id)
 }
 
-fn instruction_panel<H: UiHost>(cx: &mut ElementContext<'_, H>) -> AnyElement {
+fn instruction_panel(cx: &mut ElementContext<'_>) -> AnyElement {
     shadcn::card(|cx| {
         ui::children![
             cx;
@@ -112,7 +112,7 @@ fn instruction_panel<H: UiHost>(cx: &mut ElementContext<'_, H>) -> AnyElement {
     .test_id("ui-gallery-resizable-adaptive-panel-instructions")
 }
 
-fn adaptive_state_row<H: UiHost>(cx: &mut ElementContext<'_, H>, wide: bool) -> AnyElement {
+fn adaptive_state_row(cx: &mut ElementContext<'_>, wide: bool) -> AnyElement {
     let (label, variant, badge_id, copy) = if wide {
         (
             "Wide panel",
@@ -148,8 +148,8 @@ fn adaptive_state_row<H: UiHost>(cx: &mut ElementContext<'_, H>, wide: bool) -> 
     .test_id("ui-gallery-resizable-adaptive-panel-state-row")
 }
 
-fn request_panel<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn request_panel(
+    cx: &mut ElementContext<'_>,
     endpoint: Model<String>,
     token: Model<String>,
 ) -> AnyElement {

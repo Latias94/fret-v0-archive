@@ -1,5 +1,4 @@
 use fret_core::{AppWindowId, Point, PointerId, Rect};
-use fret_ui::UiHost;
 
 use super::super::super::diagnostics::{
     dock_graph_signature_for_window, dock_graph_stats_for_window,
@@ -17,8 +16,8 @@ pub(super) struct DragResolveDiagnosticsCapture {
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(super) fn capture_drag_drop_diagnostics<H: UiHost>(
-    app: &mut H,
+pub(super) fn capture_drag_drop_diagnostics(
+    app: &mut fret_runtime::Application,
     diagnostics_enabled: bool,
     pointer_id: PointerId,
     position: Point,
@@ -55,8 +54,8 @@ pub(super) fn capture_drag_drop_diagnostics<H: UiHost>(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(super) fn update_hover_and_capture_diagnostics<H: UiHost>(
-    app: &mut H,
+pub(super) fn update_hover_and_capture_diagnostics(
+    app: &mut fret_runtime::Application,
     diagnostics_enabled: bool,
     transaction: &ResolvedDockDropTransaction,
     pointer_id: PointerId,
@@ -97,8 +96,8 @@ pub(super) fn update_hover_and_capture_diagnostics<H: UiHost>(
     })
 }
 
-pub(super) fn record_drag_resolve_diagnostics<H: UiHost>(
-    app: &mut H,
+pub(super) fn record_drag_resolve_diagnostics(
+    app: &mut fret_runtime::Application,
     window: AppWindowId,
     capture: DragResolveDiagnosticsCapture,
 ) {

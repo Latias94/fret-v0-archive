@@ -8,7 +8,7 @@ fn focus_scope_traps_focus_traversal_inside_modal_overlay_layer_root() {
     app.set_global(PlatformCapabilities::default());
 
     let window = AppWindowId::default();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let mut services = FakeUiServices;
@@ -156,7 +156,7 @@ fn stacked_trapped_focus_scopes_prefer_innermost_scope_across_layer_root() {
     app.set_global(PlatformCapabilities::default());
 
     let window = AppWindowId::default();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let mut services = FakeUiServices;

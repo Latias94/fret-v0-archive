@@ -1,8 +1,8 @@
-use fret::app::App;
+use fret_runtime::Application;
 
 use super::{SimpleTodoView, install_demo_icons, install_demo_theme};
 
-pub fn build_app() -> App {
+pub fn build_app() -> Application {
     let mut app = crate::build_default_view_demo_app();
     install_demo_icons(&mut app);
     install_demo_theme(&mut app);

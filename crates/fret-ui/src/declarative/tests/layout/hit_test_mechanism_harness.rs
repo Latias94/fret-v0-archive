@@ -39,12 +39,12 @@ struct Capture {
 
 struct HitTestTransparent;
 
-impl<H: UiHost> Widget<H> for HitTestTransparent {
+impl Widget for HitTestTransparent {
     fn hit_test(&self, _bounds: Rect, _position: Point) -> bool {
         false
     }
 
-    fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+    fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
         cx.available
     }
 }
@@ -77,7 +77,7 @@ fn observe_declarative_case(
 ) -> Result<ObservedTree, ScenarioObserveError> {
     let window = AppWindowId::default();
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     ui.set_debug_enabled(true);
 
@@ -221,7 +221,7 @@ fn observe_declarative_case(
 fn observe_overlay_root_z_order_case() -> Result<ObservedTree, ScenarioObserveError> {
     let window = AppWindowId::default();
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     ui.set_debug_enabled(true);
 
@@ -293,7 +293,7 @@ fn observe_overlay_root_z_order_case() -> Result<ObservedTree, ScenarioObserveEr
 fn observe_modal_barrier_root_case() -> Result<ObservedTree, ScenarioObserveError> {
     let window = AppWindowId::default();
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     ui.set_debug_enabled(true);
 
@@ -358,7 +358,7 @@ fn observe_modal_barrier_root_case() -> Result<ObservedTree, ScenarioObserveErro
 }
 
 fn build_declarative_scenario(
-    cx: &mut ElementContext<'_, TestHost>,
+    cx: &mut ElementContext<'_>,
     scenario: &HitTestRoutingScenario,
     capture: &mut Capture,
 ) -> Vec<AnyElement> {
@@ -474,7 +474,7 @@ fn build_declarative_scenario(
 }
 
 fn observe_tree(
-    ui: &UiTree<TestHost>,
+    ui: &UiTree,
     snapshot: &fret_core::SemanticsSnapshot,
     bounds: Rect,
 ) -> ObservedTree {
@@ -513,7 +513,7 @@ fn observe_transform_bounds(
 }
 
 fn push_transform_samples(
-    ui: &UiTree<TestHost>,
+    ui: &UiTree,
     snapshot: &fret_core::SemanticsSnapshot,
     observed: &mut ObservedTree,
     test_id: &str,
@@ -536,7 +536,7 @@ fn push_transform_samples(
 }
 
 fn tracked_pressable(
-    cx: &mut ElementContext<'_, TestHost>,
+    cx: &mut ElementContext<'_>,
     test_id: &'static str,
     capture: &mut Capture,
 ) -> AnyElement {
@@ -551,7 +551,7 @@ fn tracked_pressable(
 }
 
 fn absolute_pressable(
-    cx: &mut ElementContext<'_, TestHost>,
+    cx: &mut ElementContext<'_>,
     test_id: &'static str,
     x: f32,
     y: f32,
@@ -564,7 +564,7 @@ fn absolute_pressable(
         .test_id(test_id)
 }
 
-fn fill_pressable(cx: &mut ElementContext<'_, TestHost>, test_id: &'static str) -> AnyElement {
+fn fill_pressable(cx: &mut ElementContext<'_>, test_id: &'static str) -> AnyElement {
     let mut props = crate::element::PressableProps::default();
     props.layout.size.width = Length::Fill;
     props.layout.size.height = Length::Fill;
@@ -573,7 +573,7 @@ fn fill_pressable(cx: &mut ElementContext<'_, TestHost>, test_id: &'static str) 
 }
 
 fn mask_layer_with_escaped_pressable(
-    cx: &mut ElementContext<'_, TestHost>,
+    cx: &mut ElementContext<'_>,
     overflow: crate::element::Overflow,
 ) -> AnyElement {
     let mut layout = absolute_layout(0.0, 0.0, 20.0, 20.0);
@@ -601,7 +601,7 @@ fn mask_layer_with_escaped_pressable(
 }
 
 fn effect_layer_with_escaped_pressable(
-    cx: &mut ElementContext<'_, TestHost>,
+    cx: &mut ElementContext<'_>,
     overflow: crate::element::Overflow,
 ) -> AnyElement {
     let mut layout = absolute_layout(0.0, 0.0, 20.0, 20.0);
@@ -627,7 +627,7 @@ fn effect_layer_with_escaped_pressable(
 }
 
 fn composite_group_with_escaped_pressable(
-    cx: &mut ElementContext<'_, TestHost>,
+    cx: &mut ElementContext<'_>,
     overflow: crate::element::Overflow,
 ) -> AnyElement {
     let mut layout = absolute_layout(0.0, 0.0, 20.0, 20.0);
@@ -652,7 +652,7 @@ fn composite_group_with_escaped_pressable(
 }
 
 fn backdrop_source_group_with_escaped_pressable(
-    cx: &mut ElementContext<'_, TestHost>,
+    cx: &mut ElementContext<'_>,
     overflow: crate::element::Overflow,
 ) -> AnyElement {
     let mut layout = absolute_layout(0.0, 0.0, 20.0, 20.0);
@@ -705,7 +705,7 @@ fn bounds_for_test_id(
 }
 
 fn ensure_test_id_for_node(
-    ui: &UiTree<TestHost>,
+    ui: &UiTree,
     observed: &mut ObservedTree,
     window_bounds: Rect,
     node: NodeId,
@@ -724,7 +724,7 @@ fn ensure_test_id_for_node(
 }
 
 fn hit_sample(
-    ui: &UiTree<TestHost>,
+    ui: &UiTree,
     snapshot: &fret_core::SemanticsSnapshot,
     id: &str,
     point: Point,

@@ -1,10 +1,9 @@
 #![cfg(feature = "imui")]
 
-use fret_ui::UiHost;
 use fret_ui_kit::imui::{CollapsingHeaderOptions, TreeNodeOptions, UiWriterImUiFacadeExt};
 
 #[allow(dead_code)]
-fn disclosure_api_compiles<H: UiHost>(ui: &mut impl UiWriterImUiFacadeExt<H>) {
+fn disclosure_api_compiles<H>(ui: &mut impl UiWriterImUiFacadeExt<H>) {
     let _ = ui.collapsing_header("collapsing.basic", "Section", |ui| {
         ui.text("Body");
     });

@@ -10,7 +10,7 @@
 //!
 //! - [`UiTree`]: retained UI tree and per-window interaction state machine
 //! - [`ElementContext`]: per-frame context passed to element constructors
-//! - [`AnyElement`]: type-erased element node used by the declarative surface
+//! - [`element::AnyElement`]: type-erased element node used by the declarative surface
 //! - [`Theme`]/[`ThemeConfig`]: token-driven theme configuration
 //!
 //! Most applications should not wire this crate directly; prefer `fret-bootstrap` or the
@@ -18,6 +18,7 @@
 
 #![cfg_attr(test, allow(clippy::arc_with_non_send_sync))]
 
+mod accessibility;
 pub mod action;
 pub mod cache_key;
 pub mod canvas;
@@ -30,7 +31,6 @@ pub mod fixed_split;
 pub mod focus_visible;
 mod frame_cx;
 pub mod frame_pipeline;
-pub mod host;
 pub mod input_modality;
 pub mod internal_drag;
 mod layout;
@@ -72,13 +72,18 @@ pub mod tree;
 pub mod virtual_list;
 #[allow(dead_code)]
 pub(crate) mod widget;
+#[allow(dead_code)]
 pub(crate) mod windowed_surface_host;
 
+#[cfg(any(test, feature = "compat-retained-widgets"))]
+pub use accessibility::{
+    AccessibilityActionCapabilities, AccessibilityActionCx, AccessibilityActionQueryCx,
+    AccessibilityValueKind,
+};
 pub use elements::{ElementContext, ElementContextAccess, ElementRuntime, GlobalElementId};
 #[cfg(any(test, feature = "compat-retained-widgets"))]
 pub use fixed_split::FixedSplit;
 pub use frame_cx::{UiFrameContext, UiFrameCx};
-pub use host::UiHost;
 pub use pending_shortcut::PendingShortcutOverlayState;
 pub use scroll::{ScrollHandle, ScrollStrategy, VirtualListScrollHandle};
 pub use svg_source::SvgSource;
@@ -109,6 +114,13 @@ mod public_surface_policy_tests {
             .split("#[cfg(test)]\nmod public_surface_policy_tests")
             .next()
             .unwrap_or(LIB_RS)
+    }
+
+    #[test]
+    fn accessibility_contexts_do_not_expose_mutable_application() {
+        let source = include_str!("accessibility/mod.rs");
+        assert!(!source.contains("pub app: &'a mut Application"));
+        assert!(!source.contains("pub fn app_mut"));
     }
 
     #[test]

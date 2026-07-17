@@ -1,4 +1,4 @@
-use super::surface_support::read_authoritative_interaction_config_in_models;
+use super::surface_support::read_authoritative_interaction_config_action_cx;
 use super::*;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -13,8 +13,8 @@ pub(super) enum MarqueePointerMoveOutcome {
     NotifyRedraw,
 }
 
-pub(super) fn handle_node_drag_pointer_move_action_host(
-    host: &mut dyn fret_ui::action::UiActionHost,
+pub(super) fn handle_node_drag_pointer_move_action_cx(
+    host: &mut fret_ui::action::ActionCx<'_>,
     node_drag: &Model<Option<NodeDragState>>,
     pending_selection: &Model<Option<PendingSelectionState>>,
     hovered: &Model<Option<crate::core::NodeId>>,
@@ -22,9 +22,7 @@ pub(super) fn handle_node_drag_pointer_move_action_host(
     mv: fret_ui::action::PointerMoveCx,
 ) -> Option<NodeDragPointerMoveOutcome> {
     let node_drag_value = host
-        .models_mut()
-        .read(node_drag, |state| state.clone())
-        .ok()
+        .read_model(node_drag, |state| state.clone())
         .flatten()?;
 
     if !mouse_buttons_contains(mv.buttons, MouseButton::Left) {
@@ -35,16 +33,15 @@ pub(super) fn handle_node_drag_pointer_move_action_host(
     }
 
     if node_drag_value.is_canceled() {
-        let _ = host.models_mut().update(hovered, |state| *state = None);
+        let _ = host.update_model(hovered, |state| *state = None);
         return Some(NodeDragPointerMoveOutcome {
             capture_pointer: false,
             needs_layout_redraw: false,
         });
     }
 
-    let interaction =
-        read_authoritative_interaction_config_in_models(host.models_mut(), binding, Clone::clone)
-            .unwrap_or_default();
+    let interaction = read_authoritative_interaction_config_action_cx(host, binding, Clone::clone)
+        .unwrap_or_default();
     let should_activate = pointer_crossed_threshold(
         node_drag_value.start_screen,
         mv.position,
@@ -54,20 +51,16 @@ pub(super) fn handle_node_drag_pointer_move_action_host(
 
     if capture_pointer {
         let pending_selection_value = host
-            .models_mut()
-            .read(pending_selection, |state| state.clone())
-            .ok()
+            .read_model(pending_selection, |state| state.clone())
             .flatten();
         if let Some(pending_selection_value) = pending_selection_value.as_ref() {
-            let _ = commit_pending_selection_action_host(host, binding, pending_selection_value);
-            let _ = host
-                .models_mut()
-                .update(pending_selection, |state| *state = None);
+            let _ = commit_pending_selection_action_cx(host, binding, pending_selection_value);
+            let _ = host.update_model(pending_selection, |state| *state = None);
         }
     }
 
     let mut needs_layout_redraw = false;
-    let _ = host.models_mut().update(node_drag, |state| {
+    let _ = host.update_model(node_drag, |state| {
         if let Some(state) = state.as_mut() {
             if should_activate && state.activate(mv.position) {
                 needs_layout_redraw = true;
@@ -77,7 +70,7 @@ pub(super) fn handle_node_drag_pointer_move_action_host(
             }
         }
     });
-    let _ = host.models_mut().update(hovered, |state| *state = None);
+    let _ = host.update_model(hovered, |state| *state = None);
 
     Some(NodeDragPointerMoveOutcome {
         capture_pointer,
@@ -85,8 +78,8 @@ pub(super) fn handle_node_drag_pointer_move_action_host(
     })
 }
 
-pub(super) fn handle_marquee_pointer_move_action_host(
-    host: &mut dyn fret_ui::action::UiActionHost,
+pub(super) fn handle_marquee_pointer_move_action_cx(
+    host: &mut fret_ui::action::ActionCx<'_>,
     marquee: &Model<Option<MarqueeDragState>>,
     hovered: &Model<Option<crate::core::NodeId>>,
     binding: &NodeGraphSurfaceBinding,
@@ -94,19 +87,14 @@ pub(super) fn handle_marquee_pointer_move_action_host(
     mv: fret_ui::action::PointerMoveCx,
     bounds: Rect,
 ) -> Option<MarqueePointerMoveOutcome> {
-    let marquee_value = host
-        .models_mut()
-        .read(marquee, |state| state.clone())
-        .ok()
-        .flatten()?;
-    let interaction =
-        read_authoritative_interaction_config_in_models(host.models_mut(), binding, Clone::clone)
-            .unwrap_or_default();
-    let view = read_authoritative_view_state_action_host(host, binding, view_from_state)
+    let marquee_value = host.read_model(marquee, |state| state.clone()).flatten()?;
+    let interaction = read_authoritative_interaction_config_action_cx(host, binding, Clone::clone)
         .unwrap_or_default();
+    let view =
+        read_authoritative_view_state_action_cx(host, binding, view_from_state).unwrap_or_default();
 
     if !interaction.elements_selectable {
-        let _ = host.models_mut().update(marquee, |state| *state = None);
+        let _ = host.update_model(marquee, |state| *state = None);
         return Some(MarqueePointerMoveOutcome::ReleaseCaptureRedrawOnly);
     }
 
@@ -117,7 +105,7 @@ pub(super) fn handle_marquee_pointer_move_action_host(
     );
     let active_now = marquee_value.active || should_activate;
 
-    let _ = host.models_mut().update(marquee, |state| {
+    let _ = host.update_model(marquee, |state| {
         if let Some(state) = state.as_mut() {
             if should_activate {
                 state.active = true;
@@ -130,11 +118,9 @@ pub(super) fn handle_marquee_pointer_move_action_host(
 
     if active_now {
         let (geom, index) = host
-            .models_mut()
-            .read(derived_cache, |state| {
+            .read_model(derived_cache, |state| {
                 (state.geom.clone(), state.index.clone())
             })
-            .ok()
             .unwrap_or((None, None));
 
         if let (Some(geom), Some(index)) = (geom.as_deref(), index.as_deref()) {
@@ -148,7 +134,7 @@ pub(super) fn handle_marquee_pointer_move_action_host(
                 geom,
                 index,
             );
-            let _ = host.models_mut().update(marquee, |state| {
+            let _ = host.update_model(marquee, |state| {
                 if let Some(state) = state.as_mut() {
                     state.preview_selected_nodes = preview_selected_nodes.clone();
                 }
@@ -156,12 +142,12 @@ pub(super) fn handle_marquee_pointer_move_action_host(
         }
     }
 
-    let _ = host.models_mut().update(hovered, |state| *state = None);
+    let _ = host.update_model(hovered, |state| *state = None);
     Some(MarqueePointerMoveOutcome::NotifyRedraw)
 }
 
-pub(super) fn update_hovered_node_pointer_move_action_host(
-    host: &mut dyn fret_ui::action::UiActionHost,
+pub(super) fn update_hovered_node_pointer_move_action_cx(
+    host: &mut fret_ui::action::ActionCx<'_>,
     hovered: &Model<Option<crate::core::NodeId>>,
     binding: &NodeGraphSurfaceBinding,
     derived_cache: &Model<DerivedGeometryCacheState>,
@@ -170,54 +156,48 @@ pub(super) fn update_hovered_node_pointer_move_action_host(
     bounds: Rect,
 ) -> bool {
     let node_click_distance_screen_px = interaction_node_click_distance(host, binding);
-    let view = read_authoritative_view_state_action_host(host, binding, view_from_state)
-        .unwrap_or_default();
+    let view =
+        read_authoritative_view_state_action_cx(host, binding, view_from_state).unwrap_or_default();
 
     let (geom, index) = host
-        .models_mut()
-        .read(derived_cache, |state| {
+        .read_model(derived_cache, |state| {
             (state.geom.clone(), state.index.clone())
         })
-        .ok()
         .unwrap_or((None, None));
 
     let hit = if let (Some(geom), Some(index)) = (geom.as_deref(), index.as_deref()) {
-        host.models_mut()
-            .update(hit_scratch, |scratch| {
-                hit_test_node_at_point(
-                    view,
-                    bounds,
-                    node_click_distance_screen_px,
-                    geom,
-                    index,
-                    mv.position,
-                    scratch,
-                )
-            })
-            .ok()
-            .flatten()
+        host.update_model(hit_scratch, |scratch| {
+            hit_test_node_at_point(
+                view,
+                bounds,
+                node_click_distance_screen_px,
+                geom,
+                index,
+                mv.position,
+                scratch,
+            )
+        })
+        .flatten()
     } else {
         None
     };
 
-    host.models_mut()
-        .update(hovered, |state| {
-            if *state == hit {
-                false
-            } else {
-                *state = hit;
-                true
-            }
-        })
-        .ok()
-        .unwrap_or(false)
+    host.update_model(hovered, |state| {
+        if *state == hit {
+            false
+        } else {
+            *state = hit;
+            true
+        }
+    })
+    .unwrap_or(false)
 }
 
 fn interaction_node_click_distance(
-    host: &mut dyn fret_ui::action::UiActionHost,
+    host: &mut fret_ui::action::ActionCx<'_>,
     binding: &NodeGraphSurfaceBinding,
 ) -> f32 {
-    read_authoritative_interaction_config_in_models(host.models_mut(), binding, |state| {
+    read_authoritative_interaction_config_action_cx(host, binding, |state| {
         state.node_click_distance
     })
     .unwrap_or(6.0)

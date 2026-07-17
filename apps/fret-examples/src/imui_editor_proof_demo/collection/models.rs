@@ -4,7 +4,7 @@ use fret::imui::kit::ImUiMultiSelectState;
 use fret_core::{Point, Px};
 use fret_runtime::Model;
 use fret_ui::scroll::ScrollHandle;
-use fret_ui::{ElementContext, GlobalElementId, UiHost};
+use fret_ui::{ElementContext, GlobalElementId};
 
 use super::super::named_demo_state;
 use super::box_select::ProofCollectionBoxSelectState;
@@ -13,8 +13,8 @@ use super::rename::ProofCollectionRenameSession;
 use super::selection::ProofCollectionKeyboardState;
 use super::{ProofCollectionAsset, authoring_parity_collection_assets};
 
-pub(super) fn authoring_parity_collection_selection_model<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn authoring_parity_collection_selection_model(
+    cx: &mut ElementContext<'_>,
 ) -> Model<ImUiMultiSelectState<Arc<str>>> {
     named_demo_state(
         cx,
@@ -31,8 +31,8 @@ pub(super) fn authoring_parity_collection_selection_model<H: UiHost>(
     )
 }
 
-pub(super) fn authoring_parity_collection_assets_model<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn authoring_parity_collection_assets_model(
+    cx: &mut ElementContext<'_>,
 ) -> Model<Vec<ProofCollectionAsset>> {
     named_demo_state(
         cx,
@@ -48,8 +48,8 @@ pub(super) fn authoring_parity_collection_assets_model<H: UiHost>(
     )
 }
 
-pub(super) fn authoring_parity_collection_reverse_order_model<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn authoring_parity_collection_reverse_order_model(
+    cx: &mut ElementContext<'_>,
 ) -> Model<bool> {
     named_demo_state(
         cx,
@@ -58,8 +58,8 @@ pub(super) fn authoring_parity_collection_reverse_order_model<H: UiHost>(
     )
 }
 
-pub(super) fn authoring_parity_collection_box_select_model<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn authoring_parity_collection_box_select_model(
+    cx: &mut ElementContext<'_>,
 ) -> Model<ProofCollectionBoxSelectState> {
     named_demo_state(
         cx,
@@ -72,8 +72,8 @@ pub(super) fn authoring_parity_collection_box_select_model<H: UiHost>(
     )
 }
 
-pub(super) fn authoring_parity_collection_keyboard_model<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn authoring_parity_collection_keyboard_model(
+    cx: &mut ElementContext<'_>,
 ) -> Model<ProofCollectionKeyboardState> {
     named_demo_state(
         cx,
@@ -89,9 +89,7 @@ pub(super) fn authoring_parity_collection_keyboard_model<H: UiHost>(
     )
 }
 
-pub(super) fn authoring_parity_collection_zoom_model<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-) -> Model<Px> {
+pub(super) fn authoring_parity_collection_zoom_model(cx: &mut ElementContext<'_>) -> Model<Px> {
     named_demo_state(
         cx,
         "imui_editor_proof_demo.model.authoring_parity.collection_zoom",
@@ -103,8 +101,8 @@ pub(super) fn authoring_parity_collection_zoom_model<H: UiHost>(
     )
 }
 
-pub(super) fn authoring_parity_collection_scroll_handle<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn authoring_parity_collection_scroll_handle(
+    cx: &mut ElementContext<'_>,
 ) -> ScrollHandle {
     named_demo_state(
         cx,
@@ -113,8 +111,8 @@ pub(super) fn authoring_parity_collection_scroll_handle<H: UiHost>(
     )
 }
 
-pub(super) fn authoring_parity_collection_context_menu_anchor_model<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn authoring_parity_collection_context_menu_anchor_model(
+    cx: &mut ElementContext<'_>,
 ) -> Model<Option<Point>> {
     named_demo_state(
         cx,
@@ -123,8 +121,8 @@ pub(super) fn authoring_parity_collection_context_menu_anchor_model<H: UiHost>(
     )
 }
 
-pub(super) fn authoring_parity_collection_rename_session_model<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn authoring_parity_collection_rename_session_model(
+    cx: &mut ElementContext<'_>,
 ) -> Model<Option<ProofCollectionRenameSession>> {
     named_demo_state(
         cx,
@@ -137,8 +135,8 @@ pub(super) fn authoring_parity_collection_rename_session_model<H: UiHost>(
     )
 }
 
-pub(super) fn authoring_parity_collection_rename_draft_model<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn authoring_parity_collection_rename_draft_model(
+    cx: &mut ElementContext<'_>,
 ) -> Model<String> {
     named_demo_state(
         cx,
@@ -147,8 +145,8 @@ pub(super) fn authoring_parity_collection_rename_draft_model<H: UiHost>(
     )
 }
 
-pub(super) fn authoring_parity_collection_rename_focus_pending_model<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn authoring_parity_collection_rename_focus_pending_model(
+    cx: &mut ElementContext<'_>,
 ) -> Model<bool> {
     named_demo_state(
         cx,
@@ -157,8 +155,8 @@ pub(super) fn authoring_parity_collection_rename_focus_pending_model<H: UiHost>(
     )
 }
 
-pub(super) fn authoring_parity_collection_active_focus_target_model<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn authoring_parity_collection_active_focus_target_model(
+    cx: &mut ElementContext<'_>,
 ) -> Model<Option<GlobalElementId>> {
     named_demo_state(
         cx,
@@ -167,8 +165,8 @@ pub(super) fn authoring_parity_collection_active_focus_target_model<H: UiHost>(
     )
 }
 
-pub(super) fn authoring_parity_collection_rename_status_model<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn authoring_parity_collection_rename_status_model(
+    cx: &mut ElementContext<'_>,
 ) -> Model<String> {
     named_demo_state(
         cx,
@@ -177,8 +175,8 @@ pub(super) fn authoring_parity_collection_rename_status_model<H: UiHost>(
     )
 }
 
-pub(super) fn authoring_parity_collection_command_status_model<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn authoring_parity_collection_command_status_model(
+    cx: &mut ElementContext<'_>,
 ) -> Model<String> {
     named_demo_state(
         cx,
@@ -187,8 +185,8 @@ pub(super) fn authoring_parity_collection_command_status_model<H: UiHost>(
     )
 }
 
-pub(super) fn authoring_parity_collection_drop_status_model<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn authoring_parity_collection_drop_status_model(
+    cx: &mut ElementContext<'_>,
 ) -> Model<String> {
     named_demo_state(
         cx,

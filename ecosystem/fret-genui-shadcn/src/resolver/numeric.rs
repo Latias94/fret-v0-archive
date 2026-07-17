@@ -2,9 +2,8 @@ use std::sync::Arc;
 
 use fret_genui_core::props::ResolvedProps;
 use fret_genui_core::spec::ElementKey;
-use fret_ui::action::{ActionCx, UiActionHost};
+use fret_ui::ElementContext;
 use fret_ui::element::AnyElement;
-use fret_ui::{ElementContext, UiHost};
 use fret_ui_shadcn::facade as shadcn;
 use serde_json::Value;
 
@@ -28,9 +27,9 @@ fn parse_f32(v: Option<&serde_json::Value>) -> Option<f32> {
 }
 
 impl ShadcnResolver {
-    pub(super) fn render_slider<H: UiHost>(
+    pub(super) fn render_slider(
         &mut self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         key: &ElementKey,
         props: &ResolvedProps,
         children: Vec<AnyElement>,
@@ -107,7 +106,7 @@ impl ShadcnResolver {
             let element_key: Arc<str> = Arc::from(key.0.as_str());
             let state_path: Arc<str> = Arc::from(path.as_str());
 
-            slider = slider.on_value_commit(move |host: &mut dyn UiActionHost, cx: ActionCx, v| {
+            slider = slider.on_value_commit(move |cx, v| {
                 let Some(raw) = v.first().copied() else {
                     return;
                 };
@@ -118,7 +117,6 @@ impl ShadcnResolver {
 
                 let value = Value::Number(n);
                 Self::emit_set_state_action(
-                    host,
                     cx,
                     queue.as_ref(),
                     state_model.as_ref(),

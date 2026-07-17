@@ -12,12 +12,13 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use fret_core::{AppWindowId, NodeId, Rect, UiServices};
+use fret_runtime::Application;
 use fret_ui::elements::GlobalElementId;
-use fret_ui::{ElementContext, UiHost, UiTree};
+use fret_ui::{ElementContext, UiTree};
 
 use crate::IntoUiElement;
 
-pub use fret_ui::action::{ActionCx, PointerMoveCx, UiActionHost};
+pub use fret_ui::action::{ActionCx, PointerMoveCx};
 pub use fret_ui::action::{
     LayerInteractionReason as DismissReason, LayerInteractionRequestCx as DismissRequestCx,
     OnLayerInteractionPointerMove as OnDismissiblePointerMove,
@@ -28,18 +29,18 @@ pub use fret_ui::action::{
 ///
 /// This is a Radix-aligned naming alias for `render_dismissible_root_with_hooks`.
 #[allow(clippy::too_many_arguments)]
-pub fn render_dismissable_root_with_hooks<H: UiHost + 'static, I, T>(
-    ui: &mut UiTree<H>,
-    app: &mut H,
+pub fn render_dismissable_root_with_hooks<I, T>(
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn UiServices,
     window: AppWindowId,
     bounds: Rect,
     root_name: &str,
-    render: impl FnOnce(&mut ElementContext<'_, H>) -> I,
+    render: impl FnOnce(&mut ElementContext<'_>) -> I,
 ) -> fret_core::NodeId
 where
     I: IntoIterator<Item = T>,
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     crate::declarative::dismissible::render_dismissible_root_with_hooks(
         ui, app, services, window, bounds, root_name, render,
@@ -49,7 +50,7 @@ where
 /// Installs an `on_dismiss_request` handler for the current dismissable root.
 ///
 /// This is a Radix-named wrapper around the runtime layer-interaction request hook.
-pub fn on_dismiss_request<H: UiHost>(cx: &mut ElementContext<'_, H>, handler: OnDismissRequest) {
+pub fn on_dismiss_request(cx: &mut ElementContext<'_>, handler: OnDismissRequest) {
     cx.layer_interaction_on_request(handler);
 }
 
@@ -57,23 +58,20 @@ pub fn on_dismiss_request<H: UiHost>(cx: &mut ElementContext<'_, H>, handler: On
 ///
 /// This is intended for overlay policy code (e.g. submenu safe-hover corridors) that needs pointer
 /// movement even when the overlay content is click-through.
-pub fn on_pointer_move<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-    handler: OnDismissiblePointerMove,
-) {
+pub fn on_pointer_move(cx: &mut ElementContext<'_>, handler: OnDismissiblePointerMove) {
     cx.layer_interaction_on_pointer_move(handler);
 }
 
 /// Convenience builder for an `OnDismissRequest` handler.
 pub fn handler(
-    f: impl Fn(&mut dyn UiActionHost, ActionCx, &mut DismissRequestCx) + 'static,
+    f: impl for<'a> Fn(&mut ActionCx<'a>, &mut DismissRequestCx) + 'static,
 ) -> OnDismissRequest {
     Arc::new(f)
 }
 
 /// Convenience builder for an `OnDismissiblePointerMove` handler.
 pub fn pointer_move_handler(
-    f: impl Fn(&mut dyn UiActionHost, ActionCx, PointerMoveCx) -> bool + 'static,
+    f: impl for<'a> Fn(&mut ActionCx<'a>, PointerMoveCx) -> bool + 'static,
 ) -> OnDismissiblePointerMove {
     Arc::new(f)
 }
@@ -84,8 +82,8 @@ pub fn pointer_move_handler(
 /// Notes:
 /// - Missing nodes are ignored (e.g. branch element not mounted yet).
 /// - Duplicates are removed while preserving first-seen order.
-pub fn resolve_branch_nodes_for_trigger_and_elements<H: UiHost>(
-    app: &mut H,
+pub fn resolve_branch_nodes_for_trigger_and_elements(
+    app: &mut Application,
     window: AppWindowId,
     trigger: GlobalElementId,
     branches: &[GlobalElementId],
@@ -110,8 +108,8 @@ pub fn resolve_branch_nodes_for_trigger_and_elements<H: UiHost>(
 /// This is useful for non-click-through overlays that also disable outside pointer interactions
 /// (menu-like `modal=true` outcomes): the trigger should be treated as "outside" so a press on the
 /// trigger can close the overlay without activating the underlay.
-pub fn resolve_branch_nodes_for_elements<H: UiHost>(
-    app: &mut H,
+pub fn resolve_branch_nodes_for_elements(
+    app: &mut Application,
     window: AppWindowId,
     branches: &[GlobalElementId],
 ) -> Vec<NodeId> {
@@ -133,8 +131,8 @@ pub fn resolve_branch_nodes_for_elements<H: UiHost>(
 /// - Menu-like overlays that disable outside pointer interactions should *not* treat the trigger
 ///   as a branch: the trigger press must be considered "outside" so it can close the overlay
 ///   without activating the underlay.
-pub fn resolve_branch_nodes_for_popover_request<H: UiHost>(
-    app: &mut H,
+pub fn resolve_branch_nodes_for_popover_request(
+    app: &mut Application,
     window: AppWindowId,
     trigger: GlobalElementId,
     branches: &[GlobalElementId],
@@ -148,8 +146,8 @@ pub fn resolve_branch_nodes_for_popover_request<H: UiHost>(
 }
 
 /// Returns true if `focus` is inside the dismissable layer subtree, or inside any branch subtree.
-pub fn focus_is_inside_layer_or_branches<H: UiHost>(
-    ui: &UiTree<H>,
+pub fn focus_is_inside_layer_or_branches(
+    ui: &UiTree,
     layer_root: NodeId,
     focus: NodeId,
     branch_roots: &[NodeId],
@@ -164,8 +162,8 @@ pub fn focus_is_inside_layer_or_branches<H: UiHost>(
 /// Returns true if focus changed since `last_focus` and is now outside the layer + branches.
 ///
 /// This is the Radix `onFocusOutside` outcome, expressed using Fret overlay orchestration.
-pub fn should_dismiss_on_focus_outside<H: UiHost>(
-    ui: &UiTree<H>,
+pub fn should_dismiss_on_focus_outside(
+    ui: &UiTree,
     layer_root: NodeId,
     focus_now: Option<NodeId>,
     last_focus: Option<NodeId>,
@@ -194,12 +192,12 @@ pub fn should_dismiss_on_focus_outside<H: UiHost>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use fret_app::App;
     use fret_core::{
         AppWindowId, PathCommand, PathConstraints, PathId, PathMetrics, PathService, PathStyle,
         Point, Px, Rect, Size, SvgId, SvgService, TextBlobId, TextConstraints, TextInput,
         TextMetrics, TextService,
     };
+    use fret_runtime::Application;
     use fret_ui::element::{LayoutStyle, Length, PressableProps, SemanticsProps};
     use std::cell::Cell;
     use std::rc::Rc;
@@ -271,8 +269,8 @@ mod tests {
     #[test]
     fn resolve_branch_nodes_dedupes_and_preserves_order() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let mut services = FakeServices;
@@ -344,8 +342,8 @@ mod tests {
     #[test]
     fn focus_inside_layer_or_branch_is_treated_as_inside() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let mut services = FakeServices;
@@ -436,8 +434,8 @@ mod tests {
     #[test]
     fn should_not_dismiss_on_focus_outside_without_last_focus_sample() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let mut services = FakeServices;
@@ -495,8 +493,8 @@ mod tests {
     #[test]
     fn should_dismiss_on_focus_outside_when_focus_changes_to_outside() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let mut services = FakeServices;
@@ -561,8 +559,8 @@ mod tests {
     #[test]
     fn resolve_branch_nodes_ignores_removed_trigger_with_only_last_known_mapping() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let mut services = FakeServices;
@@ -579,7 +577,7 @@ mod tests {
         };
 
         let render_frame =
-            |ui: &mut UiTree<App>, app: &mut App, services: &mut dyn fret_core::UiServices| {
+            |ui: &mut UiTree, app: &mut Application, services: &mut dyn fret_core::UiServices| {
                 let trigger = trigger.clone();
                 let branch = branch.clone();
                 fret_ui::declarative::render_root(ui, app, services, window, b, "test", |cx| {

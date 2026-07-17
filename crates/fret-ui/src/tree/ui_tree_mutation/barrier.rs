@@ -1,6 +1,6 @@
 use super::super::*;
 
-impl<H: UiHost> UiTree<H> {
+impl UiTree {
     /// Set a node's child list without forcing ancestor relayout.
     ///
     /// This is intended for explicit layout barriers (virtualization, scroll, etc.) whose bounds

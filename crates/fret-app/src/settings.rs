@@ -79,6 +79,14 @@ pub struct SettingsFileV1 {
     pub locale: LocaleSettingsV1,
 }
 
+/// The effective application settings loaded by the composition layer.
+pub const SETTINGS: fret_runtime::resource::Resource<SettingsFileV1> =
+    fret_runtime::resource::Resource::transient(
+        fret_runtime::resource::ResourceId::from_u128(0xacb4_d2e5_2601_4cd2_b7f7_cfbe_2625_f823),
+        "fret.app.settings",
+        fret_runtime::resource::ResourceScopes::APP,
+    );
+
 impl Default for SettingsFileV1 {
     fn default() -> Self {
         Self {
@@ -273,19 +281,65 @@ impl SettingsFileV1 {
     }
 }
 
-pub fn apply_settings_globals(app: &mut crate::App, settings: &SettingsFileV1) {
-    app.set_global(settings.clone());
-    app.set_global(settings.docking_interaction_settings());
+pub fn apply_settings(
+    app: &mut fret_runtime::Application,
+    settings: &SettingsFileV1,
+) -> Result<(), fret_runtime::resource::ResourceError> {
+    let scope = app.app_scope();
+    let has_settings = app
+        .read_optional_resource(scope, SETTINGS, |_| ())?
+        .is_some();
+    let has_docking_settings = app
+        .read_optional_resource(
+            scope,
+            fret_runtime::ui_resources::DOCKING_INTERACTION_SETTINGS,
+            |_| (),
+        )?
+        .is_some();
+    let existing_i18n =
+        app.read_optional_resource(scope, fret_runtime::ui_resources::I18N, Clone::clone)?;
+
+    if has_settings {
+        app.update_resource(scope, SETTINGS, |current, _cx| {
+            *current = settings.clone();
+        })?;
+    } else {
+        app.provide_resource(scope, SETTINGS, settings.clone())
+            .map_err(|rejected| rejected.reason().clone())?;
+    }
+
+    let docking = settings.docking_interaction_settings();
+    if has_docking_settings {
+        app.update_resource(
+            scope,
+            fret_runtime::ui_resources::DOCKING_INTERACTION_SETTINGS,
+            |current, _cx| *current = docking,
+        )?;
+    } else {
+        app.provide_resource(
+            scope,
+            fret_runtime::ui_resources::DOCKING_INTERACTION_SETTINGS,
+            docking,
+        )
+        .map_err(|rejected| rejected.reason().clone())?;
+    }
 
     let mut i18n = settings.i18n_service();
-    if let Some(existing) = app.global::<fret_runtime::fret_i18n::I18nService>() {
-        if let Some(lookup) = existing.lookup() {
+    if let Some(existing_i18n) = existing_i18n.as_ref() {
+        if let Some(lookup) = existing_i18n.lookup() {
             i18n.set_lookup(Some(lookup.clone()));
         }
-        i18n.set_missing_message_behavior(existing.missing_message_behavior());
+        i18n.set_missing_message_behavior(existing_i18n.missing_message_behavior());
     }
-    app.set_global(i18n);
-    crate::core_commands::apply_core_command_localization(app);
+    if existing_i18n.is_some() {
+        app.update_resource(scope, fret_runtime::ui_resources::I18N, |current, _cx| {
+            *current = i18n;
+        })?;
+    } else {
+        app.provide_resource(scope, fret_runtime::ui_resources::I18N, i18n)
+            .map_err(|rejected| rejected.reason().clone())?;
+    }
+    crate::core_commands::apply_core_command_localization(app)
 }
 
 fn parse_locale_or_default(input: &str) -> fret_runtime::fret_i18n::LocaleId {
@@ -525,21 +579,60 @@ mod tests {
     }
 
     #[test]
-    fn apply_settings_globals_sets_i18n_service() {
-        let mut app = crate::App::new();
+    fn apply_settings_provides_settings_and_i18n_resources() {
+        let mut app = fret_runtime::Application::new();
 
         let mut settings = SettingsFileV1::default();
         settings.locale.primary = "zh-CN".to_string();
         settings.locale.pseudo = true;
-        apply_settings_globals(&mut app, &settings);
+        apply_settings(&mut app, &settings).unwrap();
+
+        let applied_primary = app
+            .read_resource(app.app_scope(), SETTINGS, |settings| {
+                settings.locale.primary.clone()
+            })
+            .expect("effective settings must be installed");
+        assert_eq!(applied_primary, "zh-CN");
 
         let service = app
-            .global::<fret_runtime::fret_i18n::I18nService>()
+            .read_resource(
+                app.app_scope(),
+                fret_runtime::ui_resources::I18N,
+                |service| service.clone(),
+            )
             .expect("i18n service must be installed");
         assert!(service.pseudo_enabled());
         assert_eq!(
             service.preferred_locales(),
             &[fret_runtime::fret_i18n::LocaleId::parse("zh-CN").expect("valid locale")]
+        );
+    }
+
+    #[test]
+    fn apply_settings_preflights_all_resource_declarations_before_writing() {
+        const CONFLICTING_I18N: fret_runtime::resource::Resource<u64> =
+            fret_runtime::resource::Resource::transient(
+                fret_runtime::resource::ResourceId::from_u128(
+                    0x3533_5fb5_f1b2_4206_a883_11f1_e31e_d858,
+                ),
+                "test.conflicting-i18n",
+                fret_runtime::resource::ResourceScopes::APP,
+            );
+
+        let mut app = fret_runtime::Application::new();
+        let scope = app.app_scope();
+        app.provide_resource(scope, CONFLICTING_I18N, 1).unwrap();
+
+        assert!(matches!(
+            apply_settings(&mut app, &SettingsFileV1::default()),
+            Err(fret_runtime::resource::ResourceError::TypeMismatch { resource })
+                if resource == fret_runtime::ui_resources::I18N.id()
+        ));
+        assert!(
+            app.read_optional_resource(scope, SETTINGS, |_| ())
+                .unwrap()
+                .is_none(),
+            "failed preflight must not install a partial Settings Resource"
         );
     }
 }

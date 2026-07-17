@@ -1,5 +1,5 @@
+use fret_ui::ElementContext;
 use fret_ui::element::AnyElement;
-use fret_ui::{ElementContext, UiHost};
 
 use crate::imui::ImUiFacade;
 use crate::overlay;
@@ -12,8 +12,8 @@ mod options;
 
 pub(super) use options::TooltipPanelBuildOptions;
 
-pub(super) fn tooltip_overlay_children<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn tooltip_overlay_children<H>(
+    cx: &mut ElementContext<'_>,
     root_name: &str,
     options: TooltipPanelBuildOptions,
     f: impl for<'cx2, 'a2> FnOnce(&mut ImUiFacade<'cx2, 'a2, H>),

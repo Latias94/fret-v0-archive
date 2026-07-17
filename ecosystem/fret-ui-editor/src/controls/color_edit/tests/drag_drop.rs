@@ -90,7 +90,7 @@ fn drag_drop_payload_apply_matches_imgui_col3f_col4f_alpha_rules() {
 
 #[test]
 fn empty_drag_drop_prune_does_not_bump_store_revision() {
-    let mut app = App::new();
+    let mut app = Application::new();
     let window = AppWindowId::default();
     let store = app.models_mut().insert(ColorDragDropStore::default());
     let revision = store.revision(&app);
@@ -112,7 +112,7 @@ fn empty_drag_drop_prune_does_not_bump_store_revision() {
 
 #[test]
 fn missing_delivered_drop_does_not_bump_store_revision() {
-    let mut app = App::new();
+    let mut app = Application::new();
     let window = AppWindowId::default();
     let store = app.models_mut().insert(ColorDragDropStore::default());
     let revision = store.revision(&app);

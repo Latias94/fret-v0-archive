@@ -56,46 +56,43 @@ pub fn render(cx: &mut AppComponentCx<'_>, last_action: Model<Arc<str>>) -> impl
 
     let show_short: OnActivate = {
         let store = store.clone();
-        Arc::new(move |host, acx, _reason| {
+        Arc::new(move |host, _reason| {
             let controller = material3::SnackbarController::new(store.clone());
-            let _ = controller.show(
+            let _ = controller.show_action(
                 host,
-                acx.window,
                 material3::Snackbar::new("Saved")
                     .action_id("Undo", CommandId::new(CMD_TOAST_ACTION)),
             );
-            host.request_redraw(acx.window);
+            host.request_redraw();
         })
     };
 
     let show_two_line: OnActivate = {
         let store = store.clone();
-        Arc::new(move |host, acx, _reason| {
+        Arc::new(move |host, _reason| {
             let controller = material3::SnackbarController::new(store.clone());
-            let _ = controller.show(
+            let _ = controller.show_action(
                 host,
-                acx.window,
                 material3::Snackbar::new("Update available")
                     .supporting_text("Restart the app to apply the latest changes.")
                     .action_id("Restart", CommandId::new(CMD_TOAST_ACTION))
                     .duration(material3::SnackbarDuration::Long),
             );
-            host.request_redraw(acx.window);
+            host.request_redraw();
         })
     };
 
     let show_indefinite: OnActivate = {
         let store = store.clone();
-        Arc::new(move |host, acx, _reason| {
+        Arc::new(move |host, _reason| {
             let controller = material3::SnackbarController::new(store.clone());
-            let _ = controller.show(
+            let _ = controller.show_action(
                 host,
-                acx.window,
                 material3::Snackbar::new("Connection lost")
                     .supporting_text("Trying to reconnect...")
                     .duration(material3::SnackbarDuration::Indefinite),
             );
-            host.request_redraw(acx.window);
+            host.request_redraw();
         })
     };
 

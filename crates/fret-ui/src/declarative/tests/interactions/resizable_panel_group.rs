@@ -3,7 +3,7 @@ use super::*;
 #[test]
 fn declarative_resizable_panel_group_updates_model_on_drag() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -107,7 +107,7 @@ fn declarative_resizable_panel_group_updates_model_on_drag() {
 #[test]
 fn resizable_panel_group_registers_viewport_roots_for_panels() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 

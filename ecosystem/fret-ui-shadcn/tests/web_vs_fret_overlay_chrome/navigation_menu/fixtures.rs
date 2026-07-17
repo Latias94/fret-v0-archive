@@ -52,7 +52,7 @@ struct NavigationMenuOverlayChromeCase {
 }
 
 fn build_navigation_menu_demo(
-    cx: &mut ElementContext<'_, App>,
+    cx: &mut ElementContext<'_>,
     model: &Model<Option<Arc<str>>>,
     root_id_out: &Rc<Cell<Option<GlobalElementId>>>,
     viewport: bool,

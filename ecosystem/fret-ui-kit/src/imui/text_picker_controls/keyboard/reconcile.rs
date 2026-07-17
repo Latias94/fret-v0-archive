@@ -1,12 +1,11 @@
 use std::sync::Arc;
 
 use fret_runtime::Model;
-use fret_ui::UiHost;
 
 use super::{InputTextPickerKeyboardSnapshot, InputTextPickerKeyboardState};
 
-pub(in crate::imui::text_picker_controls) fn reconcile_picker_keyboard_state<H: UiHost>(
-    cx: &mut fret_ui::ElementContext<'_, H>,
+pub(in crate::imui::text_picker_controls) fn reconcile_picker_keyboard_state(
+    cx: &mut fret_ui::ElementContext<'_>,
     state_model: &Model<InputTextPickerKeyboardState>,
     input_enabled_by_scope: bool,
     visible_candidates: &[(usize, Arc<str>)],

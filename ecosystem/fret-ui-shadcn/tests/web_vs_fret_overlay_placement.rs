@@ -4,13 +4,14 @@
 
 use fret_ui_shadcn::facade as shadcn;
 
-use fret_app::App;
 use fret_core::{
     AppWindowId, Edges, Event, FontId, FontWeight, FrameId, KeyCode, Modifiers, MouseButton, Point,
     PointerEvent, PointerType, Px, Rect, SemanticsRole, SemanticsSnapshot, Size as CoreSize,
     TextLineHeightPolicy, TextOverflow, TextStyle, TextWrap,
 };
+use fret_runtime::Application;
 use fret_runtime::{Effect, Model};
+use fret_ui::ElementContext;
 use fret_ui::element::{
     AnyElement, ColumnProps, ContainerProps, CrossAlign, GridProps, LayoutStyle, Length, MainAlign,
     MarginEdge, PressableA11y, PressableProps, RowProps, TextProps,
@@ -18,7 +19,6 @@ use fret_ui::element::{
 use fret_ui::elements::{GlobalElementId, bounds_for_element, current_bounds_for_element};
 use fret_ui::scroll::ScrollHandle;
 use fret_ui::tree::UiTree;
-use fret_ui::{ElementContext, UiHost};
 use fret_ui_kit::ui;
 use fret_ui_kit::{LayoutRefinement, OverlayController, Space};
 use serde::Deserialize;
@@ -149,7 +149,7 @@ fn bounds_for_web_theme(theme: &WebGoldenTheme) -> Rect {
     Rect::new(Point::new(Px(0.0), Px(0.0)), CoreSize::new(Px(w), Px(h)))
 }
 
-fn pad_root<H: UiHost>(cx: &mut ElementContext<'_, H>, pad: Px, child: AnyElement) -> AnyElement {
+fn pad_root(cx: &mut ElementContext<'_>, pad: Px, child: AnyElement) -> AnyElement {
     cx.container(
         ContainerProps {
             layout: {
@@ -178,8 +178,8 @@ fn shadcn_text_style(size: Px, line_height: Px, weight: FontWeight) -> TextStyle
     }
 }
 
-fn shadcn_text<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn shadcn_text(
+    cx: &mut ElementContext<'_>,
     text: impl Into<Arc<str>>,
     style: TextStyle,
 ) -> AnyElement {
@@ -195,8 +195,8 @@ fn shadcn_text<H: UiHost>(
     })
 }
 
-fn shadcn_text_with_layout<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn shadcn_text_with_layout(
+    cx: &mut ElementContext<'_>,
     text: impl Into<Arc<str>>,
     style: TextStyle,
     layout: LayoutStyle,
@@ -213,8 +213,8 @@ fn shadcn_text_with_layout<H: UiHost>(
     })
 }
 
-fn shadcn_text_line<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn shadcn_text_line(
+    cx: &mut ElementContext<'_>,
     text: impl Into<Arc<str>>,
     style: TextStyle,
 ) -> AnyElement {
@@ -230,8 +230,8 @@ fn shadcn_text_line<H: UiHost>(
     })
 }
 
-fn shadcn_nav_menu_demo_home_panel<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn shadcn_nav_menu_demo_home_panel(
+    cx: &mut ElementContext<'_>,
     model: Model<Option<Arc<str>>>,
 ) -> AnyElement {
     let gap = Px(8.0); // Tailwind `gap-2` (0.5rem).
@@ -284,8 +284,8 @@ fn shadcn_nav_menu_demo_home_panel<H: UiHost>(
         },
     );
 
-    fn list_item<H: UiHost>(
-        cx: &mut ElementContext<'_, H>,
+    fn list_item(
+        cx: &mut ElementContext<'_>,
         model: Model<Option<Arc<str>>>,
         title: &'static str,
         description: &'static str,
@@ -404,8 +404,8 @@ fn shadcn_nav_menu_demo_home_panel<H: UiHost>(
     )
 }
 
-fn shadcn_nav_menu_demo_home_desktop_panel<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn shadcn_nav_menu_demo_home_desktop_panel(
+    cx: &mut ElementContext<'_>,
     _model: Model<Option<Arc<str>>>,
 ) -> AnyElement {
     let gap = Px(8.0); // Tailwind `gap-2` (0.5rem).
@@ -463,8 +463,8 @@ fn shadcn_nav_menu_demo_home_desktop_panel<H: UiHost>(
         },
     );
 
-    fn list_item<H: UiHost>(
-        cx: &mut ElementContext<'_, H>,
+    fn list_item(
+        cx: &mut ElementContext<'_>,
         title: &'static str,
         description: &'static str,
         title_style: &TextStyle,
@@ -572,16 +572,16 @@ fn shadcn_nav_menu_demo_home_desktop_panel<H: UiHost>(
     )
 }
 
-fn shadcn_nav_menu_demo_simple_panel<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn shadcn_nav_menu_demo_simple_panel(
+    cx: &mut ElementContext<'_>,
     model: Model<Option<Arc<str>>>,
 ) -> AnyElement {
     use shadcn::NavigationMenuLink;
 
     let link_style = shadcn_text_style(Px(14.0), Px(20.0), FontWeight::NORMAL); // text-sm
 
-    fn link<H: UiHost>(
-        cx: &mut ElementContext<'_, H>,
+    fn link(
+        cx: &mut ElementContext<'_>,
         model: Model<Option<Arc<str>>>,
         label: &'static str,
         style: &TextStyle,
@@ -626,15 +626,15 @@ fn shadcn_nav_menu_demo_simple_panel<H: UiHost>(
     links
 }
 
-fn shadcn_nav_menu_demo_with_icon_panel<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn shadcn_nav_menu_demo_with_icon_panel(
+    cx: &mut ElementContext<'_>,
     model: Model<Option<Arc<str>>>,
 ) -> AnyElement {
     use shadcn::NavigationMenuLink;
 
     let link_style = shadcn_text_style(Px(14.0), Px(20.0), FontWeight::NORMAL); // text-sm
 
-    fn icon_stub<H: UiHost>(cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn icon_stub(cx: &mut ElementContext<'_>) -> AnyElement {
         cx.container(
             ContainerProps {
                 layout: {
@@ -649,8 +649,8 @@ fn shadcn_nav_menu_demo_with_icon_panel<H: UiHost>(
         )
     }
 
-    fn link<H: UiHost>(
-        cx: &mut ElementContext<'_, H>,
+    fn link(
+        cx: &mut ElementContext<'_>,
         model: Model<Option<Arc<str>>>,
         label: &'static str,
         style: &TextStyle,
@@ -709,8 +709,8 @@ fn shadcn_nav_menu_demo_with_icon_panel<H: UiHost>(
     )
 }
 
-fn shadcn_nav_menu_demo_list_panel<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn shadcn_nav_menu_demo_list_panel(
+    cx: &mut ElementContext<'_>,
     model: Model<Option<Arc<str>>>,
 ) -> AnyElement {
     use shadcn::NavigationMenuLink;
@@ -718,8 +718,8 @@ fn shadcn_nav_menu_demo_list_panel<H: UiHost>(
     let title_style = shadcn_text_style(Px(14.0), Px(20.0), FontWeight::MEDIUM); // text-sm font-medium
     let desc_style = shadcn_text_style(Px(14.0), Px(20.0), FontWeight::NORMAL); // text-sm
 
-    fn link<H: UiHost>(
-        cx: &mut ElementContext<'_, H>,
+    fn link(
+        cx: &mut ElementContext<'_>,
         model: Model<Option<Arc<str>>>,
         title: &'static str,
         desc: &'static str,
@@ -804,8 +804,8 @@ fn shadcn_nav_menu_demo_list_panel<H: UiHost>(
     )
 }
 
-fn shadcn_nav_menu_demo_components_panel_impl<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn shadcn_nav_menu_demo_components_panel_impl(
+    cx: &mut ElementContext<'_>,
     model: Model<Option<Arc<str>>>,
     grid_width: Option<Px>,
     cols: u16,
@@ -815,8 +815,8 @@ fn shadcn_nav_menu_demo_components_panel_impl<H: UiHost>(
     let title_style = shadcn_text_style(Px(14.0), Px(14.0), FontWeight::MEDIUM); // text-sm leading-none font-medium
     let desc_style = shadcn_text_style(Px(14.0), Px(19.25), FontWeight::NORMAL); // text-sm leading-snug
 
-    fn link<H: UiHost>(
-        cx: &mut ElementContext<'_, H>,
+    fn link(
+        cx: &mut ElementContext<'_>,
         model: Model<Option<Arc<str>>>,
         title: &'static str,
         desc: &'static str,
@@ -949,16 +949,16 @@ fn shadcn_nav_menu_demo_components_panel_impl<H: UiHost>(
     )
 }
 
-fn shadcn_nav_menu_demo_components_panel<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn shadcn_nav_menu_demo_components_panel(
+    cx: &mut ElementContext<'_>,
     model: Model<Option<Arc<str>>>,
 ) -> AnyElement {
     // new-york-v4 `navigation-menu-demo`: `lg:w-[600px] md:grid-cols-2`.
     shadcn_nav_menu_demo_components_panel_impl(cx, model, Some(Px(600.0)), 2)
 }
 
-fn shadcn_nav_menu_demo_components_mobile_panel<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn shadcn_nav_menu_demo_components_mobile_panel(
+    cx: &mut ElementContext<'_>,
     model: Model<Option<Arc<str>>>,
 ) -> AnyElement {
     // Match extracted shadcn web golden (mobile viewport content width).
@@ -969,8 +969,8 @@ fn shadcn_nav_menu_demo_components_mobile_panel<H: UiHost>(
     shadcn_nav_menu_demo_components_panel_impl(cx, model, Some(Px(277.99)), 1)
 }
 
-fn build_context_menu_demo<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn build_context_menu_demo(
+    cx: &mut ElementContext<'_>,
     open: Model<bool>,
     checked_bookmarks: Model<bool>,
     checked_full_urls: Model<bool>,
@@ -1050,8 +1050,8 @@ fn build_context_menu_demo<H: UiHost>(
         )
 }
 
-fn build_menubar_demo<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn build_menubar_demo(
+    cx: &mut ElementContext<'_>,
     view_bookmarks_bar: Model<bool>,
     view_full_urls: Model<bool>,
     profile_value: Model<Option<Arc<str>>>,
@@ -2384,7 +2384,7 @@ impl fret_core::MaterialService for StyleAwareServices {
     }
 }
 
-fn setup_app_with_shadcn_theme(app: &mut App) {
+fn setup_app_with_shadcn_theme(app: &mut Application) {
     shadcn::themes::apply_shadcn_new_york(
         app,
         shadcn::themes::ShadcnBaseColor::Neutral,
@@ -2393,8 +2393,8 @@ fn setup_app_with_shadcn_theme(app: &mut App) {
 }
 
 fn deliver_all_timers_from_effects(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
 ) -> usize {
     let effects = app.flush_effects();
@@ -2415,8 +2415,8 @@ fn deliver_all_timers_from_effects(
 }
 
 fn render_frame<I, F>(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     window: AppWindowId,
     bounds: Rect,
@@ -2424,7 +2424,7 @@ fn render_frame<I, F>(
     request_semantics: bool,
     render: F,
 ) where
-    F: FnOnce(&mut ElementContext<'_, App>) -> I,
+    F: FnOnce(&mut ElementContext<'_>) -> I,
     I: IntoIterator<Item = AnyElement>,
 {
     app.set_frame_id(frame_id);
@@ -2464,7 +2464,7 @@ fn find_semantics_by_test_id<'a>(
 fn assert_overlay_placement_matches(
     web_name: &str,
     web_portal_role: Option<&str>,
-    build: impl Fn(&mut ElementContext<'_, App>, &Model<bool>) -> AnyElement + Clone,
+    build: impl Fn(&mut ElementContext<'_>, &Model<bool>) -> AnyElement + Clone,
     fret_trigger_role: SemanticsRole,
     fret_trigger_label: Option<&str>,
     fret_portal_role: SemanticsRole,
@@ -2589,10 +2589,10 @@ fn assert_overlay_placement_matches(
     let expected_cross = rect_cross_delta(web_side, web_align, web_trigger.rect, web_portal.rect);
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme(&mut app);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = StyleAwareServices::from_web_theme(&theme);
 
@@ -2858,7 +2858,7 @@ fn assert_centered_overlay_placement_matches(
     web_name: &str,
     web_portal_role: &str,
     fret_portal_role: SemanticsRole,
-    build: impl Fn(&mut ElementContext<'_, App>, &Model<bool>) -> AnyElement + Clone,
+    build: impl Fn(&mut ElementContext<'_>, &Model<bool>) -> AnyElement + Clone,
 ) {
     let debug = std::env::var("FRET_DEBUG_OVERLAY_PLACEMENT")
         .ok()
@@ -2882,10 +2882,10 @@ fn assert_centered_overlay_placement_matches(
     let expected_center_y = rect_center_y(web_portal.rect);
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme(&mut app);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = StyleAwareServices::from_web_theme(&theme);
 
@@ -3004,7 +3004,7 @@ fn assert_viewport_anchored_overlay_placement_matches(
     web_name: &str,
     web_portal_role: &str,
     fret_portal_role: SemanticsRole,
-    build: impl Fn(&mut ElementContext<'_, App>, &Model<bool>) -> AnyElement + Clone,
+    build: impl Fn(&mut ElementContext<'_>, &Model<bool>) -> AnyElement + Clone,
 ) {
     let debug = std::env::var("FRET_DEBUG_OVERLAY_PLACEMENT")
         .ok()
@@ -3046,10 +3046,10 @@ fn assert_viewport_anchored_overlay_placement_matches(
     let anchor_bottom = expected_bottom.abs() <= anchor_tol;
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme(&mut app);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = StyleAwareServices::from_web_theme(&theme);
 
@@ -3209,17 +3209,17 @@ fn build_dropdown_menu_dialog_open_snapshot(
     theme: &WebGoldenTheme,
 ) -> fret_core::SemanticsSnapshot {
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme(&mut app);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = StyleAwareServices::from_web_theme(&theme);
 
     let bounds = bounds_for_web_theme(theme);
     let open: Model<bool> = app.models_mut().insert(false);
 
-    let render = |cx: &mut ElementContext<'_, App>| {
+    let render = |cx: &mut ElementContext<'_>| {
         use fret_ui_kit::declarative::icon as decl_icon;
         use fret_ui_kit::{LayoutRefinement, MetricRef};
         use fret_ui_shadcn::facade::{
@@ -3312,17 +3312,17 @@ fn build_item_dropdown_open_snapshot(
     });
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme(&mut app);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = StyleAwareServices::from_web_theme(&theme);
 
     let bounds = bounds_for_web_theme(theme);
     let open: Model<bool> = app.models_mut().insert(false);
 
-    let render = |cx: &mut ElementContext<'_, App>| {
+    let render = |cx: &mut ElementContext<'_>| {
         use fret_core::Corners;
         use fret_ui::element::LayoutStyle;
         use fret_ui_kit::{ChromeRefinement, LayoutRefinement, MetricRef, Space};
@@ -3453,7 +3453,7 @@ fn build_item_dropdown_open_snapshot(
 }
 
 fn build_dropdown_menu_checkboxes_demo(
-    cx: &mut ElementContext<'_, App>,
+    cx: &mut ElementContext<'_>,
     open: &Model<bool>,
     checked_status_bar: Model<bool>,
     checked_activity_bar: Model<bool>,
@@ -3496,7 +3496,7 @@ fn build_dropdown_menu_checkboxes_demo(
 }
 
 fn build_dropdown_menu_radio_group_demo(
-    cx: &mut ElementContext<'_, App>,
+    cx: &mut ElementContext<'_>,
     open: &Model<bool>,
     position: Model<Option<Arc<str>>>,
 ) -> AnyElement {
@@ -3530,8 +3530,8 @@ fn build_dropdown_menu_radio_group_demo(
         )
 }
 
-fn render_button_group_demo_dropdown_menu<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn render_button_group_demo_dropdown_menu(
+    cx: &mut ElementContext<'_>,
     open: Model<bool>,
 ) -> AnyElement {
     use fret_ui_shadcn::facade::{
@@ -3540,7 +3540,7 @@ fn render_button_group_demo_dropdown_menu<H: UiHost>(
         DropdownMenuRadioGroup, DropdownMenuRadioItemSpec,
     };
 
-    fn icon_stub<H: UiHost>(cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn icon_stub(cx: &mut ElementContext<'_>) -> AnyElement {
         cx.container(
             ContainerProps {
                 layout: {
@@ -3690,10 +3690,10 @@ fn assert_button_group_demo_constrained_menu_item_height_matches(web_name: &str)
         .unwrap_or_else(|| panic!("missing web menu item rows for {web_name}"));
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme(&mut app);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = StyleAwareServices::from_web_theme(&theme);
 
@@ -3701,13 +3701,13 @@ fn assert_button_group_demo_constrained_menu_item_height_matches(web_name: &str)
     let open: Model<bool> = app.models_mut().insert(false);
     let label_value: Model<Option<Arc<str>>> = app.models_mut().insert(Some(Arc::from("personal")));
 
-    let render = |cx: &mut ElementContext<'_, App>| {
+    let render = |cx: &mut ElementContext<'_>| {
         use fret_ui_shadcn::facade::{
             Button, ButtonSize, ButtonVariant, DropdownMenu, DropdownMenuAlign, DropdownMenuEntry,
             DropdownMenuGroup, DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItemSpec,
         };
 
-        fn icon_stub<H: UiHost>(cx: &mut ElementContext<'_, H>) -> AnyElement {
+        fn icon_stub(cx: &mut ElementContext<'_>) -> AnyElement {
             cx.container(
                 ContainerProps {
                     layout: {
@@ -3829,10 +3829,10 @@ fn assert_button_group_demo_constrained_menu_content_insets_match(web_name: &str
         .h;
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme(&mut app);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = StyleAwareServices::from_web_theme(&theme);
 
@@ -3840,13 +3840,13 @@ fn assert_button_group_demo_constrained_menu_content_insets_match(web_name: &str
     let open: Model<bool> = app.models_mut().insert(false);
     let label_value: Model<Option<Arc<str>>> = app.models_mut().insert(Some(Arc::from("personal")));
 
-    let render = |cx: &mut ElementContext<'_, App>| {
+    let render = |cx: &mut ElementContext<'_>| {
         use fret_ui_shadcn::facade::{
             Button, ButtonSize, ButtonVariant, DropdownMenu, DropdownMenuAlign, DropdownMenuEntry,
             DropdownMenuGroup, DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItemSpec,
         };
 
-        fn icon_stub<H: UiHost>(cx: &mut ElementContext<'_, H>) -> AnyElement {
+        fn icon_stub(cx: &mut ElementContext<'_>) -> AnyElement {
             cx.container(
                 ContainerProps {
                     layout: {
@@ -3977,23 +3977,23 @@ fn assert_mode_toggle_constrained_menu_item_height_matches(web_name: &str) {
         .unwrap_or_else(|| panic!("missing web menu item rows for {web_name}"));
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme(&mut app);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = StyleAwareServices::from_web_theme(theme);
 
     let bounds = bounds_for_web_theme(&theme);
     let open: Model<bool> = app.models_mut().insert(false);
 
-    let render = |cx: &mut ElementContext<'_, App>| {
+    let render = |cx: &mut ElementContext<'_>| {
         use fret_ui_shadcn::facade::{
             Button, ButtonSize, ButtonVariant, DropdownMenu, DropdownMenuAlign, DropdownMenuEntry,
             DropdownMenuItem,
         };
 
-        fn icon_stub<H: UiHost>(cx: &mut ElementContext<'_, H>) -> AnyElement {
+        fn icon_stub(cx: &mut ElementContext<'_>) -> AnyElement {
             cx.container(
                 ContainerProps {
                     layout: {
@@ -4074,23 +4074,23 @@ fn assert_mode_toggle_constrained_menu_content_insets_match(web_name: &str) {
         .h;
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme(&mut app);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = StyleAwareServices::from_web_theme(theme);
 
     let bounds = bounds_for_web_theme(&theme);
     let open: Model<bool> = app.models_mut().insert(false);
 
-    let render = |cx: &mut ElementContext<'_, App>| {
+    let render = |cx: &mut ElementContext<'_>| {
         use fret_ui_shadcn::facade::{
             Button, ButtonSize, ButtonVariant, DropdownMenu, DropdownMenuAlign, DropdownMenuEntry,
             DropdownMenuItem,
         };
 
-        fn icon_stub<H: UiHost>(cx: &mut ElementContext<'_, H>) -> AnyElement {
+        fn icon_stub(cx: &mut ElementContext<'_>) -> AnyElement {
             cx.container(
                 ContainerProps {
                     layout: {
@@ -4282,17 +4282,17 @@ fn assert_combobox_dropdown_menu_constrained_menu_item_height_matches(web_name: 
         .unwrap_or_else(|| panic!("missing web menu item rows for {web_name}"));
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme(&mut app);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = StyleAwareServices::default();
 
     let bounds = bounds_for_web_theme(&theme);
     let open: Model<bool> = app.models_mut().insert(false);
 
-    let render = |cx: &mut ElementContext<'_, App>| {
+    let render = |cx: &mut ElementContext<'_>| {
         use fret_ui_kit::declarative::icon as decl_icon;
         use fret_ui_shadcn::facade::{
             Button, ButtonSize, ButtonVariant, DropdownMenu, DropdownMenuAlign, DropdownMenuEntry,
@@ -4405,17 +4405,17 @@ fn assert_combobox_dropdown_menu_constrained_menu_content_insets_match(web_name:
         .h;
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme(&mut app);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = StyleAwareServices::default();
 
     let bounds = bounds_for_web_theme(&theme);
     let open: Model<bool> = app.models_mut().insert(false);
 
-    let render = |cx: &mut ElementContext<'_, App>| {
+    let render = |cx: &mut ElementContext<'_>| {
         use fret_ui_kit::declarative::icon as decl_icon;
         use fret_ui_shadcn::facade::{
             Button, ButtonSize, ButtonVariant, DropdownMenu, DropdownMenuAlign, DropdownMenuEntry,
@@ -4513,17 +4513,17 @@ fn assert_combobox_dropdown_menu_constrained_menu_content_insets_match(web_name:
 
 fn build_breadcrumb_dropdown_open_snapshot(theme: &WebGoldenTheme) -> fret_core::SemanticsSnapshot {
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme(&mut app);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = StyleAwareServices::from_web_theme(theme);
 
     let bounds = bounds_for_web_theme(theme);
     let open: Model<bool> = app.models_mut().insert(false);
 
-    let render = |cx: &mut ElementContext<'_, App>| {
+    let render = |cx: &mut ElementContext<'_>| {
         use fret_ui_shadcn::facade::{
             DropdownMenu, DropdownMenuAlign, DropdownMenuEntry, DropdownMenuItem,
         };
@@ -4773,17 +4773,17 @@ fn assert_dropdown_menu_demo_constrained_menu_item_height_matches(web_name: &str
         .unwrap_or_else(|| panic!("missing web menu item rows for {web_name}"));
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme(&mut app);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = StyleAwareServices::default();
 
     let bounds = bounds_for_web_theme(&theme);
     let open: Model<bool> = app.models_mut().insert(false);
 
-    let render = |cx: &mut ElementContext<'_, App>| {
+    let render = |cx: &mut ElementContext<'_>| {
         use fret_ui_shadcn::facade::{
             Button, ButtonVariant, DropdownMenu, DropdownMenuEntry, DropdownMenuItem,
             DropdownMenuLabel, DropdownMenuShortcut,
@@ -4941,17 +4941,17 @@ fn assert_dropdown_menu_demo_profile_item_padding_and_shortcut_match_impl(web_na
     );
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme(&mut app);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = StyleAwareServices::default();
 
     let bounds = bounds_for_web_theme(&theme);
     let open: Model<bool> = app.models_mut().insert(false);
 
-    let render = |cx: &mut ElementContext<'_, App>| {
+    let render = |cx: &mut ElementContext<'_>| {
         use fret_ui_shadcn::facade::{
             Button, ButtonVariant, DropdownMenu, DropdownMenuEntry, DropdownMenuItem,
             DropdownMenuLabel, DropdownMenuShortcut,
@@ -5171,10 +5171,10 @@ fn assert_dropdown_menu_checkboxes_indicator_slot_inset_matches_web_impl(web_nam
         .unwrap_or_else(|| panic!("missing web Status Bar paddingLeft for {web_name}"));
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme(&mut app);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = StyleAwareServices::default();
 
@@ -5282,10 +5282,10 @@ fn assert_dropdown_menu_radio_group_indicator_slot_inset_matches_web_impl(web_na
         .unwrap_or_else(|| panic!("missing web Bottom paddingLeft for {web_name}"));
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme(&mut app);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = StyleAwareServices::default();
 
@@ -5368,17 +5368,17 @@ fn assert_dropdown_menu_demo_constrained_menu_content_insets_match(web_name: &st
         .h;
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme(&mut app);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = StyleAwareServices::default();
 
     let bounds = bounds_for_web_theme(&theme);
     let open: Model<bool> = app.models_mut().insert(false);
 
-    let render = |cx: &mut ElementContext<'_, App>| {
+    let render = |cx: &mut ElementContext<'_>| {
         use fret_ui_shadcn::facade::{
             Button, ButtonVariant, DropdownMenu, DropdownMenuEntry, DropdownMenuItem,
             DropdownMenuLabel, DropdownMenuShortcut,
@@ -5506,10 +5506,10 @@ fn assert_dropdown_menu_demo_constrained_scroll_state_matches(web_name: &str) {
     .unwrap_or_else(|| panic!("missing web first visible menu item for {web_name}"));
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme(&mut app);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = StyleAwareServices::default();
 
@@ -5530,7 +5530,7 @@ fn assert_dropdown_menu_demo_constrained_scroll_state_matches(web_name: &str) {
         "Log out",
     ];
 
-    let render = |cx: &mut ElementContext<'_, App>| {
+    let render = |cx: &mut ElementContext<'_>| {
         use fret_ui_shadcn::facade::{
             Button, ButtonVariant, DropdownMenu, DropdownMenuEntry, DropdownMenuItem,
             DropdownMenuLabel, DropdownMenuShortcut,
@@ -5664,17 +5664,17 @@ fn assert_dropdown_menu_demo_wheel_scroll_matches_web_scrolled(web_name: &str, w
     .unwrap_or_else(|| panic!("missing web first visible menu item for {web_name}"));
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme(&mut app);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = StyleAwareServices::default();
 
     let bounds = bounds_for_web_theme(&theme);
     let open: Model<bool> = app.models_mut().insert(false);
 
-    let render = |cx: &mut ElementContext<'_, App>| {
+    let render = |cx: &mut ElementContext<'_>| {
         use fret_ui_shadcn::facade::{
             Button, ButtonVariant, DropdownMenu, DropdownMenuEntry, DropdownMenuItem,
             DropdownMenuLabel, DropdownMenuShortcut,
@@ -5844,10 +5844,10 @@ fn assert_dropdown_menu_demo_submenu_overlay_placement_matches(web_name: &str) {
     let expected_h = web_sub_menu.rect.h;
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme(&mut app);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = StyleAwareServices::default();
 
@@ -6093,7 +6093,7 @@ fn build_button_group_demo_submenu_snapshot(web_name: &str) -> (WebGolden, Seman
         DropdownMenuGroup, DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItemSpec,
     };
 
-    fn icon_stub<H: UiHost>(cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn icon_stub(cx: &mut ElementContext<'_>) -> AnyElement {
         cx.container(
             ContainerProps {
                 layout: {
@@ -6126,10 +6126,10 @@ fn build_button_group_demo_submenu_snapshot(web_name: &str) -> (WebGolden, Seman
     .unwrap_or_else(|| panic!("missing web first visible menu item for {web_name}"));
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme(&mut app);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = StyleAwareServices::default();
 
@@ -6138,7 +6138,7 @@ fn build_button_group_demo_submenu_snapshot(web_name: &str) -> (WebGolden, Seman
     let open: Model<bool> = app.models_mut().insert(false);
     let label_value: Model<Option<Arc<str>>> = app.models_mut().insert(Some(Arc::from("personal")));
 
-    let render = |cx: &mut ElementContext<'_, App>| {
+    let render = |cx: &mut ElementContext<'_>| {
         DropdownMenu::from_open(open.clone())
             .align(DropdownMenuAlign::End)
             // new-york-v4 button-group-demo: `DropdownMenuContent className="w-52"`.
@@ -6508,17 +6508,17 @@ fn build_dropdown_menu_demo_submenu_snapshot(web_name: &str) -> (WebGolden, Sema
     .unwrap_or_else(|| panic!("missing web first visible menu item for {web_name}"));
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme(&mut app);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = StyleAwareServices::default();
 
     let bounds = bounds_for_web_theme(theme);
     let open: Model<bool> = app.models_mut().insert(false);
 
-    let render = |cx: &mut ElementContext<'_, App>| {
+    let render = |cx: &mut ElementContext<'_>| {
         use fret_ui_shadcn::facade::{
             Button, ButtonVariant, DropdownMenu, DropdownMenuEntry, DropdownMenuItem,
             DropdownMenuLabel, DropdownMenuShortcut,
@@ -7007,10 +7007,10 @@ fn assert_select_demo_open_option_metrics_match(web_name: &str) {
             + web_visible_options[web_visible_options.len() - 1].h);
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme(&mut app);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = StyleAwareServices::default();
 
@@ -7212,10 +7212,10 @@ fn assert_select_scrollable_listbox_option_insets_match(web_name: &str) {
     let expected_inset = web_select_content_option_inset(web_listbox);
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme(&mut app);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = StyleAwareServices::default();
 
@@ -7224,7 +7224,7 @@ fn assert_select_scrollable_listbox_option_insets_match(web_name: &str) {
     let value: Model<Option<Arc<str>>> = app.models_mut().insert(None);
     let open: Model<bool> = app.models_mut().insert(false);
 
-    let render = |cx: &mut ElementContext<'_, App>| {
+    let render = |cx: &mut ElementContext<'_>| {
         use shadcn::{SelectEntry, SelectGroup, SelectItem, SelectLabel};
 
         let entries: Vec<SelectEntry> = vec![
@@ -7410,10 +7410,10 @@ fn assert_select_scrollable_listbox_option_height_matches(web_name: &str) {
     );
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme(&mut app);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = StyleAwareServices::default();
 
@@ -7422,7 +7422,7 @@ fn assert_select_scrollable_listbox_option_height_matches(web_name: &str) {
     let value: Model<Option<Arc<str>>> = app.models_mut().insert(None);
     let open: Model<bool> = app.models_mut().insert(false);
 
-    let render = |cx: &mut ElementContext<'_, App>| {
+    let render = |cx: &mut ElementContext<'_>| {
         let value = value.clone();
         let open = open.clone();
 
@@ -7545,10 +7545,10 @@ fn assert_select_scrollable_listbox_height_matches(web_name: &str) {
     let expected_h = web_listbox.rect.h;
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme(&mut app);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = StyleAwareServices::default();
 
@@ -7557,7 +7557,7 @@ fn assert_select_scrollable_listbox_height_matches(web_name: &str) {
     let value: Model<Option<Arc<str>>> = app.models_mut().insert(None);
     let open: Model<bool> = app.models_mut().insert(false);
 
-    let render = |cx: &mut ElementContext<'_, App>| {
+    let render = |cx: &mut ElementContext<'_>| {
         let value = value.clone();
         let open = open.clone();
 
@@ -7676,10 +7676,10 @@ fn assert_select_scrollable_scroll_button_height_matches(web_name: &str) {
     );
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme(&mut app);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = StyleAwareServices::default();
 
@@ -7688,7 +7688,7 @@ fn assert_select_scrollable_scroll_button_height_matches(web_name: &str) {
     let value: Model<Option<Arc<str>>> = app.models_mut().insert(None);
     let open: Model<bool> = app.models_mut().insert(false);
 
-    let render = |cx: &mut ElementContext<'_, App>| {
+    let render = |cx: &mut ElementContext<'_>| {
         let value = value.clone();
         let open = open.clone();
 
@@ -7932,10 +7932,10 @@ fn assert_select_scrollable_viewport_insets_match(web_name: &str) {
     let expected_down_gap = web_down.y - rect_bottom(web_viewport);
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme(&mut app);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = StyleAwareServices::default();
 
@@ -7944,7 +7944,7 @@ fn assert_select_scrollable_viewport_insets_match(web_name: &str) {
     let value: Model<Option<Arc<str>>> = app.models_mut().insert(None);
     let open: Model<bool> = app.models_mut().insert(false);
 
-    let render = |cx: &mut ElementContext<'_, App>| {
+    let render = |cx: &mut ElementContext<'_>| {
         let value = value.clone();
         let open = open.clone();
 
@@ -8123,10 +8123,10 @@ fn assert_select_scrollable_listbox_width_matches(web_name: &str) {
     assert!(expected_w + 0.01 >= expected_trigger_w);
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme(&mut app);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = StyleAwareServices::from_web_theme(theme);
 
@@ -8135,7 +8135,7 @@ fn assert_select_scrollable_listbox_width_matches(web_name: &str) {
     let value: Model<Option<Arc<str>>> = app.models_mut().insert(None);
     let open: Model<bool> = app.models_mut().insert(false);
 
-    let render = |cx: &mut ElementContext<'_, App>| {
+    let render = |cx: &mut ElementContext<'_>| {
         use shadcn::{SelectEntry, SelectGroup, SelectItem, SelectLabel};
 
         let entries: Vec<SelectEntry> = vec![
@@ -8277,10 +8277,10 @@ fn combobox_demo_open_snapshot(
     device_shell_responsive: bool,
 ) -> fret_core::SemanticsSnapshot {
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme(&mut app);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = StyleAwareServices::default();
 
@@ -8289,7 +8289,7 @@ fn combobox_demo_open_snapshot(
     let value: Model<Option<Arc<str>>> = app.models_mut().insert(None);
     let open: Model<bool> = app.models_mut().insert(false);
 
-    let render = |cx: &mut ElementContext<'_, App>| {
+    let render = |cx: &mut ElementContext<'_>| {
         use shadcn::{Combobox, ComboboxItem};
 
         let items = vec![
@@ -8423,10 +8423,10 @@ fn assert_point_anchored_overlay_placement_matches(
     web_name: &str,
     web_portal_role: &str,
     fret_portal_role: SemanticsRole,
-    build: impl Fn(&mut ElementContext<'_, App>, &Model<bool>) -> AnyElement + Clone,
+    build: impl Fn(&mut ElementContext<'_>, &Model<bool>) -> AnyElement + Clone,
     open_fret_at: impl FnOnce(
-        &mut UiTree<App>,
-        &mut App,
+        &mut UiTree,
+        &mut Application,
         &mut dyn fret_core::UiServices,
         AppWindowId,
         WebPoint,
@@ -8465,10 +8465,10 @@ fn assert_point_anchored_overlay_placement_matches(
     let expected_cross = rect_cross_delta(web_side, web_align, web_trigger, web_portal.rect);
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme(&mut app);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = StyleAwareServices::default();
 
@@ -8741,10 +8741,10 @@ fn assert_context_menu_demo_constrained_menu_item_height_matches(web_name: &str)
         .unwrap_or_else(|| panic!("missing web menu item rows for {web_name}"));
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme(&mut app);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = StyleAwareServices::default();
 
@@ -8864,10 +8864,10 @@ fn assert_context_menu_demo_back_item_padding_and_shortcut_match_impl(web_name: 
     );
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme(&mut app);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = StyleAwareServices::default();
 
@@ -9048,10 +9048,10 @@ fn assert_context_menu_demo_checkbox_indicator_slot_inset_matches_web_impl(web_n
         .unwrap_or_else(|| panic!("missing web Show Bookmarks paddingLeft for {web_name}"));
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme(&mut app);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = StyleAwareServices::default();
 
@@ -9161,10 +9161,10 @@ fn assert_context_menu_demo_radio_indicator_slot_inset_matches_web_impl(web_name
         .unwrap_or_else(|| panic!("missing web Pedro Duarte paddingLeft for {web_name}"));
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme(&mut app);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = StyleAwareServices::default();
 
@@ -9264,10 +9264,10 @@ fn assert_context_menu_demo_constrained_menu_content_insets_match(web_name: &str
         .h;
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme(&mut app);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = StyleAwareServices::default();
 
@@ -9360,10 +9360,10 @@ fn assert_context_menu_demo_constrained_scroll_state_matches(web_name: &str) {
     .unwrap_or_else(|| panic!("missing web first visible menu item for {web_name}"));
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme(&mut app);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = StyleAwareServices::default();
 
@@ -9374,7 +9374,7 @@ fn assert_context_menu_demo_constrained_scroll_state_matches(web_name: &str) {
     let checked_full_urls: Model<bool> = app.models_mut().insert(false);
     let radio_person: Model<Option<Arc<str>>> = app.models_mut().insert(Some(Arc::from("pedro")));
 
-    let render = |cx: &mut ElementContext<'_, App>| {
+    let render = |cx: &mut ElementContext<'_>| {
         use fret_ui_shadcn::facade::{
             ContextMenu, ContextMenuCheckboxItem, ContextMenuEntry, ContextMenuItem,
             ContextMenuLabel, ContextMenuRadioGroup, ContextMenuRadioItemSpec, ContextMenuShortcut,
@@ -9550,10 +9550,10 @@ fn assert_context_menu_demo_wheel_scroll_matches_web_scrolled(web_name: &str, wh
     .unwrap_or_else(|| panic!("missing web first visible menu item for {web_name}"));
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme(&mut app);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = StyleAwareServices::default();
 
@@ -9564,7 +9564,7 @@ fn assert_context_menu_demo_wheel_scroll_matches_web_scrolled(web_name: &str, wh
     let checked_full_urls: Model<bool> = app.models_mut().insert(false);
     let radio_person: Model<Option<Arc<str>>> = app.models_mut().insert(Some(Arc::from("pedro")));
 
-    let render = |cx: &mut ElementContext<'_, App>| {
+    let render = |cx: &mut ElementContext<'_>| {
         use fret_ui_shadcn::facade::{
             ContextMenu, ContextMenuCheckboxItem, ContextMenuEntry, ContextMenuItem,
             ContextMenuLabel, ContextMenuRadioGroup, ContextMenuRadioItemSpec, ContextMenuShortcut,
@@ -9766,10 +9766,10 @@ fn build_context_menu_demo_submenu_snapshot(web_name: &str) -> (WebGolden, Seman
     let theme = web_theme(&web);
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme(&mut app);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = StyleAwareServices::default();
 
@@ -9780,7 +9780,7 @@ fn build_context_menu_demo_submenu_snapshot(web_name: &str) -> (WebGolden, Seman
     let checked_full_urls: Model<bool> = app.models_mut().insert(false);
     let radio_person: Model<Option<Arc<str>>> = app.models_mut().insert(Some(Arc::from("pedro")));
 
-    let render = |cx: &mut ElementContext<'_, App>| {
+    let render = |cx: &mut ElementContext<'_>| {
         let el = build_context_menu_demo(
             cx,
             open.clone(),
@@ -10217,10 +10217,10 @@ fn assert_tooltip_demo_overlay_placement_matches(web_name: &str) {
     let expected_cross = rect_cross_delta(web_side, web_align, web_trigger.rect, web_portal.rect);
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme(&mut app);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = StyleAwareServices::default();
 
@@ -10230,7 +10230,7 @@ fn assert_tooltip_demo_overlay_placement_matches(web_name: &str) {
     let content_id_out: Rc<Cell<Option<GlobalElementId>>> = Rc::new(Cell::new(None));
 
     fn build_trigger(
-        cx: &mut ElementContext<'_, App>,
+        cx: &mut ElementContext<'_>,
         trigger_id_out: Rc<Cell<Option<GlobalElementId>>>,
         trigger_w: f32,
         trigger_h: f32,
@@ -10401,10 +10401,10 @@ fn assert_hover_card_demo_overlay_placement_matches(web_name: &str) {
     let expected_cross = rect_cross_delta(web_side, web_align, web_trigger.rect, web_portal.rect);
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme(&mut app);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = StyleAwareServices::default();
 
@@ -10558,7 +10558,7 @@ fn assert_hover_card_demo_overlay_placement_matches(web_name: &str) {
     );
 }
 
-fn shadcn_nav_menu_demo_indicator_panel<H: UiHost>(cx: &mut ElementContext<'_, H>) -> AnyElement {
+fn shadcn_nav_menu_demo_indicator_panel(cx: &mut ElementContext<'_>) -> AnyElement {
     cx.container(
         ContainerProps {
             layout: {
@@ -10600,10 +10600,10 @@ fn web_vs_fret_navigation_menu_demo_variant_overlay_placement_matches(
     let expected_cross = rect_cross_delta(web_side, web_align, web_trigger.rect, web_content.rect);
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme(&mut app);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = StyleAwareServices::default();
 
@@ -10845,10 +10845,10 @@ fn web_vs_fret_navigation_menu_demo_hover_switch_overlay_placement_matches(
     let expected_cross = rect_cross_delta(web_side, web_align, web_trigger.rect, web_content.rect);
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme(&mut app);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = StyleAwareServices::default();
 
@@ -11156,10 +11156,10 @@ fn assert_navigation_menu_demo_mobile_viewport_geometry_matches(
     let expected_cross = rect_cross_delta(web_side, web_align, web_trigger.rect, web_viewport.rect);
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme(&mut app);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = StyleAwareServices::from_web_theme(&theme);
 
@@ -11420,10 +11420,10 @@ fn assert_navigation_menu_demo_mobile_viewport_insets_match(web_name: &str, trig
     let expected_bottom = rect_bottom(web_viewport.rect) - rect_bottom(web_content.rect);
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme(&mut app);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = StyleAwareServices::from_web_theme(&theme);
 
@@ -11666,10 +11666,10 @@ fn assert_navigation_menu_demo_mobile_viewport_geometry_after_hover_matches(
     let expected_cross = rect_cross_delta(web_side, web_align, web_trigger.rect, web_viewport.rect);
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme(&mut app);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = StyleAwareServices::from_web_theme(&theme);
 
@@ -12062,10 +12062,10 @@ fn navigation_menu_demo_home_mobile_small_viewport_height_matches_legacy() {
     let expected_cross = rect_cross_delta(web_side, web_align, web_trigger.rect, web_viewport.rect);
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme(&mut app);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = StyleAwareServices::from_web_theme(&theme);
 
@@ -12273,14 +12273,14 @@ fn assert_menubar_demo_checkbox_indicator_slot_inset_matches_web_impl(web_name: 
     });
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme(&mut app);
 
     let view_bookmarks_bar: Model<bool> = app.models_mut().insert(false);
     let view_full_urls: Model<bool> = app.models_mut().insert(true);
     let profile_value: Model<Option<Arc<str>>> = app.models_mut().insert(Some(Arc::from("benoit")));
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = StyleAwareServices::default();
 
@@ -12419,14 +12419,14 @@ fn assert_menubar_demo_radio_indicator_slot_inset_matches_web_impl(web_name: &st
         .unwrap_or_else(|| panic!("missing web Andy paddingLeft for {web_name}"));
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme(&mut app);
 
     let view_bookmarks_bar: Model<bool> = app.models_mut().insert(false);
     let view_full_urls: Model<bool> = app.models_mut().insert(true);
     let profile_value: Model<Option<Arc<str>>> = app.models_mut().insert(Some(Arc::from("benoit")));
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = StyleAwareServices::default();
 
@@ -12584,13 +12584,13 @@ fn assert_menubar_demo_constrained_overlay_placement_matches(web_name: &str) {
     let expected_cross = rect_cross_delta(web_side, web_align, web_trigger.rect, web_portal.rect);
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme(&mut app);
     let view_bookmarks_bar: Model<bool> = app.models_mut().insert(false);
     let view_full_urls: Model<bool> = app.models_mut().insert(true);
     let profile_value: Model<Option<Arc<str>>> = app.models_mut().insert(Some(Arc::from("benoit")));
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = StyleAwareServices::default();
 
@@ -12815,13 +12815,13 @@ fn assert_menubar_demo_constrained_menu_item_height_matches(web_name: &str) {
         .unwrap_or_else(|| panic!("missing web menu item rows for {web_name}"));
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme(&mut app);
     let view_bookmarks_bar: Model<bool> = app.models_mut().insert(false);
     let view_full_urls: Model<bool> = app.models_mut().insert(true);
     let profile_value: Model<Option<Arc<str>>> = app.models_mut().insert(Some(Arc::from("benoit")));
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = StyleAwareServices::default();
 
@@ -12966,13 +12966,13 @@ fn assert_menubar_demo_item_padding_and_shortcut_match_impl(web_name: &str) {
     );
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme(&mut app);
     let view_bookmarks_bar: Model<bool> = app.models_mut().insert(false);
     let view_full_urls: Model<bool> = app.models_mut().insert(true);
     let profile_value: Model<Option<Arc<str>>> = app.models_mut().insert(Some(Arc::from("benoit")));
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = StyleAwareServices::default();
 
@@ -13183,13 +13183,13 @@ fn assert_menubar_demo_constrained_menu_content_insets_match(web_name: &str) {
         .h;
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme(&mut app);
     let view_bookmarks_bar: Model<bool> = app.models_mut().insert(false);
     let view_full_urls: Model<bool> = app.models_mut().insert(true);
     let profile_value: Model<Option<Arc<str>>> = app.models_mut().insert(Some(Arc::from("benoit")));
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = StyleAwareServices::default();
 
@@ -13302,13 +13302,13 @@ fn assert_menubar_demo_constrained_scroll_state_matches(web_name: &str) {
     .unwrap_or_else(|| panic!("missing web first visible menu item for {web_name}"));
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme(&mut app);
     let view_bookmarks_bar: Model<bool> = app.models_mut().insert(false);
     let view_full_urls: Model<bool> = app.models_mut().insert(true);
     let profile_value: Model<Option<Arc<str>>> = app.models_mut().insert(Some(Arc::from("benoit")));
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = StyleAwareServices::default();
 
@@ -13430,13 +13430,13 @@ fn assert_menubar_demo_wheel_does_not_move_overlay(web_name: &str, wheel_dy_px: 
     .unwrap_or_else(|| panic!("missing web first visible menu item for {web_name}"));
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme(&mut app);
     let view_bookmarks_bar: Model<bool> = app.models_mut().insert(false);
     let view_full_urls: Model<bool> = app.models_mut().insert(true);
     let profile_value: Model<Option<Arc<str>>> = app.models_mut().insert(Some(Arc::from("benoit")));
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = StyleAwareServices::default();
 
@@ -13450,7 +13450,7 @@ fn assert_menubar_demo_wheel_does_not_move_overlay(web_name: &str, wheel_dy_px: 
         "Print...",
     ];
 
-    let render = |cx: &mut ElementContext<'_, App>| {
+    let render = |cx: &mut ElementContext<'_>| {
         let menubar = build_menubar_demo(
             cx,
             view_bookmarks_bar.clone(),
@@ -13669,18 +13669,18 @@ fn build_menubar_demo_submenu_snapshot(web_name: &str) -> (WebGolden, SemanticsS
     let theme = web_theme(&web);
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme(&mut app);
     let view_bookmarks_bar: Model<bool> = app.models_mut().insert(false);
     let view_full_urls: Model<bool> = app.models_mut().insert(true);
     let profile_value: Model<Option<Arc<str>>> = app.models_mut().insert(Some(Arc::from("benoit")));
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = StyleAwareServices::default();
 
     let bounds = bounds_for_web_theme(&theme);
-    let render = |cx: &mut ElementContext<'_, App>| {
+    let render = |cx: &mut ElementContext<'_>| {
         let menubar = build_menubar_demo(
             cx,
             view_bookmarks_bar.clone(),
@@ -14017,10 +14017,10 @@ fn web_command_dialog_listbox<'a>(theme: &'a WebGoldenTheme) -> &'a WebNode {
 
 fn command_dialog_open_snapshot(theme: &WebGoldenTheme) -> fret_core::SemanticsSnapshot {
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme(&mut app);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = StyleAwareServices::default();
 
@@ -14029,7 +14029,7 @@ fn command_dialog_open_snapshot(theme: &WebGoldenTheme) -> fret_core::SemanticsS
     let query: Model<String> = app.models_mut().insert(String::new());
     let open: Model<bool> = app.models_mut().insert(false);
 
-    let render = |cx: &mut ElementContext<'_, App>| {
+    let render = |cx: &mut ElementContext<'_>| {
         use shadcn::{Button, CommandDialog};
 
         let entries = vec![
@@ -14230,17 +14230,17 @@ fn fret_first_toast_item_rect(snap: &SemanticsSnapshot) -> Rect {
 fn assert_sonner_toast_rect_matches_web(
     web_name: &str,
     web: &WebGolden,
-    dispatch_toast: impl FnOnce(&shadcn::Sonner, &mut dyn fret_ui::action::UiActionHost, AppWindowId),
+    dispatch_toast: impl FnOnce(&shadcn::Sonner, &mut fret_ui::action::ActionCx<'_>),
 ) {
     let theme = web_theme(web);
     let bounds = bounds_for_web_theme(theme);
     let web_toast = web_first_sonner_toast_rect(theme);
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme(&mut app);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = StyleAwareServices::from_web_theme(theme);
 
@@ -14256,10 +14256,9 @@ fn assert_sonner_toast_rect_matches_web(
     );
 
     let sonner = shadcn::Sonner::global(&mut app);
-    {
-        let mut host = fret_ui::action::UiActionHostAdapter { app: &mut app };
-        dispatch_toast(&sonner, &mut host, window);
-    }
+    ui.invoke_action(&mut app, window, fret_ui::GlobalElementId(0), |action_cx| {
+        dispatch_toast(&sonner, action_cx)
+    });
 
     // Let the toast open animation settle.
     for frame_id in 2..=24 {

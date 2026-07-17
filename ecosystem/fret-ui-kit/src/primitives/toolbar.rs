@@ -13,8 +13,8 @@
 
 use std::sync::Arc;
 
+use fret_ui::ElementContext;
 use fret_ui::element::{AnyElement, RovingFlexProps};
-use fret_ui::{ElementContext, UiHost};
 
 use crate::IntoUiElement;
 use crate::primitives::direction::LayoutDirection;
@@ -58,29 +58,29 @@ pub fn toolbar_roving_flex_props(
 
 /// Render a toolbar-like roving focus group with an APG-aligned navigation policy.
 #[track_caller]
-pub fn toolbar_roving_group_apg<H: UiHost, I, T>(
-    cx: &mut ElementContext<'_, H>,
+pub fn toolbar_roving_group_apg<I, T>(
+    cx: &mut ElementContext<'_>,
     props: RovingFlexProps,
-    children: impl FnOnce(&mut ElementContext<'_, H>) -> I,
+    children: impl FnOnce(&mut ElementContext<'_>) -> I,
 ) -> AnyElement
 where
     I: IntoIterator<Item = T>,
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     roving_focus_group::roving_focus_group_apg(cx, props, TypeaheadPolicy::None, children)
 }
 
 /// Like `toolbar_roving_group_apg`, but respects Radix `dir` behavior for horizontal navigation.
 #[track_caller]
-pub fn toolbar_roving_group_apg_with_direction<H: UiHost, I, T>(
-    cx: &mut ElementContext<'_, H>,
+pub fn toolbar_roving_group_apg_with_direction<I, T>(
+    cx: &mut ElementContext<'_>,
     props: RovingFlexProps,
     dir: LayoutDirection,
-    children: impl FnOnce(&mut ElementContext<'_, H>) -> I,
+    children: impl FnOnce(&mut ElementContext<'_>) -> I,
 ) -> AnyElement
 where
     I: IntoIterator<Item = T>,
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     roving_focus_group::roving_focus_group_apg_with_direction(
         cx,

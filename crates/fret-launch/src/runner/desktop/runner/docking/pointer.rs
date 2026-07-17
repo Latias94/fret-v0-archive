@@ -4,7 +4,6 @@ impl<D: WinitAppDriver> WinitRunner<D> {
     pub(in crate::runner::desktop::runner) fn dock_drag_pointer_id(
         &self,
     ) -> Option<fret_core::PointerId> {
-        use fret_runtime::DragHost as _;
         self.app.find_drag_pointer_id(|d| {
             d.cross_window_hover
                 && (d.kind == fret_runtime::DRAG_KIND_DOCK_PANEL

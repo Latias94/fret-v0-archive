@@ -6,12 +6,12 @@ use fret_core::{Px, TextAlign};
 use fret_ui_kit::{IntoUiElement, ui};
 use fret_ui_shadcn::{facade as shadcn, prelude::*};
 
-fn profile_field<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn profile_field(
+    cx: &mut ElementContext<'_>,
     label: &'static str,
     model: Model<String>,
     input_test_id: Option<&'static str>,
-) -> impl IntoUiElement<H> + use<H> {
+) -> impl IntoUiElement + use<> {
     let input =
         shadcn::Input::new(model).refine_layout(LayoutRefinement::default().w_full().min_w_0());
     let input = match input_test_id {
@@ -30,12 +30,12 @@ struct ProfileFormTestIds {
     save: &'static str,
 }
 
-fn profile_form<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn profile_form(
+    cx: &mut ElementContext<'_>,
     email: Model<String>,
     username: Model<String>,
     test_ids: Option<ProfileFormTestIds>,
-) -> impl IntoUiElement<H> + use<H> {
+) -> impl IntoUiElement + use<> {
     let form = ui::v_stack(|cx| {
         ui::children![
             cx;

@@ -13,7 +13,7 @@ fn table_helper_keeps_header_and_body_columns_aligned_and_clips_long_cells() {
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
 
@@ -127,7 +127,7 @@ fn table_helper_pins_left_and_right_columns_while_center_columns_scroll() {
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
     let scroll = fret_ui::scroll::ScrollHandle::default();
@@ -139,7 +139,7 @@ fn table_helper_pins_left_and_right_columns_while_center_columns_scroll() {
         TableColumn::px("Score###score", Px(64.0)).pinned_right(),
     ];
 
-    let build = |cx: &mut ElementContext<'_, TestHost>| {
+    let build = |cx: &mut ElementContext<'_>| {
         let scroll = scroll.clone();
         crate::imui_raw(cx, |ui| {
             ui.table_with_options(
@@ -229,7 +229,7 @@ fn table_helper_applies_explicit_row_and_cell_background_overrides() {
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
 

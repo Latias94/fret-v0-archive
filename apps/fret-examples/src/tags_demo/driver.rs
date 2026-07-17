@@ -3,7 +3,7 @@ use fret::app::prelude::*;
 
 use super::TagsDemoView;
 
-pub fn build_app() -> fret::app::App {
+pub fn build_app() -> fret_runtime::Application {
     crate::build_default_view_demo_app()
 }
 

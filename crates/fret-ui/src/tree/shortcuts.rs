@@ -3,6 +3,18 @@ use std::sync::Arc;
 
 const PENDING_SHORTCUT_TIMEOUT: Duration = Duration::from_millis(1000);
 
+fn report_keymap_resource_error(
+    operation: &'static str,
+    error: &fret_runtime::resource::ResourceError,
+) {
+    tracing::error!(
+        operation,
+        resource = ?fret_runtime::ui_resources::KEYMAP.id(),
+        error = %error,
+        "shortcut routing failed to read the Keymap Resource"
+    );
+}
+
 #[derive(Debug, Clone)]
 pub(super) struct CapturedKeystroke {
     pub(super) chord: KeyChord,
@@ -49,7 +61,7 @@ pub(super) struct KeydownShortcutParams<'a> {
     pub(super) repeat: bool,
 }
 
-impl<H: UiHost> UiTree<H> {
+impl UiTree {
     fn focus_chain_contains(&self, start: NodeId, target: NodeId) -> bool {
         let mut node = Some(start);
         while let Some(id) = node {
@@ -61,7 +73,11 @@ impl<H: UiHost> UiTree<H> {
         false
     }
 
-    fn key_context_for_node(&self, app: &mut H, node: NodeId) -> Option<Arc<str>> {
+    fn key_context_for_node(
+        &self,
+        app: &mut fret_runtime::Application,
+        node: NodeId,
+    ) -> Option<Arc<str>> {
         let window = self.window?;
         crate::declarative::frame::with_element_record_for_node(app, window, node, |r| {
             r.key_context.clone()
@@ -71,7 +87,7 @@ impl<H: UiHost> UiTree<H> {
 
     pub(super) fn shortcut_key_context_stack(
         &self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         barrier_root: Option<NodeId>,
     ) -> Vec<Arc<str>> {
         let base_root = self
@@ -112,7 +128,7 @@ impl<H: UiHost> UiTree<H> {
     #[cfg(feature = "diagnostics")]
     fn record_shortcut_routing_decision(
         &self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         params: &KeydownShortcutParams<'_>,
         outcome: fret_runtime::ShortcutRoutingOutcome,
         pending_sequence_len: u32,
@@ -157,7 +173,7 @@ impl<H: UiHost> UiTree<H> {
 
     fn command_is_enabled_for_shortcut_dispatch(
         &mut self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         fallback_input_ctx: &InputContext,
         command: &CommandId,
     ) -> bool {
@@ -174,8 +190,7 @@ impl<H: UiHost> UiTree<H> {
         let Some(window) = self.window else {
             return true;
         };
-        fret_runtime::command_is_enabled_for_window_with_input_ctx_fallback(
-            app,
+        app.command_is_enabled_for_window_with_input_ctx_fallback(
             window,
             command,
             fallback_input_ctx.clone(),
@@ -185,7 +200,7 @@ impl<H: UiHost> UiTree<H> {
     #[cfg(feature = "diagnostics")]
     pub(in crate::tree) fn record_shortcut_command_dispatch_source(
         &self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         command: &CommandId,
     ) {
         let Some(window) = self.window else {
@@ -203,7 +218,11 @@ impl<H: UiHost> UiTree<H> {
         );
     }
 
-    pub(in crate::tree) fn push_shortcut_command_effect(&self, app: &mut H, command: CommandId) {
+    pub(in crate::tree) fn push_shortcut_command_effect(
+        &self,
+        app: &mut fret_runtime::Application,
+        command: CommandId,
+    ) {
         if self.window.is_some_and(|window| {
             !crate::action::command_dispatch_is_enabled(app, window, &command)
         }) {
@@ -219,7 +238,7 @@ impl<H: UiHost> UiTree<H> {
 
     fn dispatch_shortcut_command(
         &mut self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         services: &mut dyn UiServices,
         command: CommandId,
     ) {
@@ -236,7 +255,7 @@ impl<H: UiHost> UiTree<H> {
 
     pub(super) fn sync_pending_shortcut_overlay_state(
         &mut self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         input_ctx: Option<&InputContext>,
     ) {
         let Some(window) = self.window else {
@@ -252,51 +271,62 @@ impl<H: UiHost> UiTree<H> {
 
         let input_ctx = input_ctx.cloned().unwrap_or_default();
 
-        let continuations = if sequence.is_empty() {
+        let mut continuations = if sequence.is_empty() {
             Vec::new()
-        } else if let Some(service) = app.global::<KeymapService>() {
-            let mut conts: Vec<crate::pending_shortcut::PendingShortcutContinuation> = service
-                .keymap
-                .continuations_with_key_contexts(
-                    &input_ctx,
-                    &self.pending_shortcut.key_contexts,
-                    &sequence,
-                )
-                .into_iter()
-                .map(|c| crate::pending_shortcut::PendingShortcutContinuation {
-                    next: c.next,
-                    command: c.matched.exact.clone().flatten(),
-                    has_continuation: c.matched.has_continuation,
-                })
-                .collect();
-
-            conts.sort_by(|a, b| {
-                fn mods_key(mods: fret_core::Modifiers) -> u8 {
-                    (mods.ctrl as u8)
-                        | ((mods.shift as u8) << 1)
-                        | ((mods.alt as u8) << 2)
-                        | ((mods.meta as u8) << 3)
-                        | ((mods.alt_gr as u8) << 4)
-                }
-                fn key_key(key: KeyCode) -> u8 {
-                    match key {
-                        KeyCode::ArrowLeft => 0,
-                        KeyCode::ArrowRight => 1,
-                        KeyCode::ArrowUp => 2,
-                        KeyCode::ArrowDown => 3,
-                        _ => 255,
-                    }
-                }
-
-                mods_key(a.next.mods)
-                    .cmp(&mods_key(b.next.mods))
-                    .then_with(|| key_key(a.next.key).cmp(&key_key(b.next.key)))
-            });
-
-            conts
         } else {
-            Vec::new()
+            match app.read_optional_resource(
+                app.app_scope(),
+                fret_runtime::ui_resources::KEYMAP,
+                |service| {
+                    service
+                        .keymap
+                        .continuations_with_key_contexts(
+                            &input_ctx,
+                            &self.pending_shortcut.key_contexts,
+                            &sequence,
+                        )
+                        .into_iter()
+                        .map(
+                            |continuation| crate::pending_shortcut::PendingShortcutContinuation {
+                                next: continuation.next,
+                                command: continuation.matched.exact.clone().flatten(),
+                                has_continuation: continuation.matched.has_continuation,
+                            },
+                        )
+                        .collect::<Vec<_>>()
+                },
+            ) {
+                Ok(Some(continuations)) => continuations,
+                Ok(None) => Vec::new(),
+                Err(error) => {
+                    report_keymap_resource_error("pending-shortcut-overlay", &error);
+                    Vec::new()
+                }
+            }
         };
+
+        fn mods_key(mods: fret_core::Modifiers) -> u8 {
+            (mods.ctrl as u8)
+                | ((mods.shift as u8) << 1)
+                | ((mods.alt as u8) << 2)
+                | ((mods.meta as u8) << 3)
+                | ((mods.alt_gr as u8) << 4)
+        }
+        fn key_key(key: KeyCode) -> u8 {
+            match key {
+                KeyCode::ArrowLeft => 0,
+                KeyCode::ArrowRight => 1,
+                KeyCode::ArrowUp => 2,
+                KeyCode::ArrowDown => 3,
+                _ => 255,
+            }
+        }
+
+        continuations.sort_by(|a, b| {
+            mods_key(a.next.mods)
+                .cmp(&mods_key(b.next.mods))
+                .then_with(|| key_key(a.next.key).cmp(&key_key(b.next.key)))
+        });
 
         app.with_global_mut(
             crate::PendingShortcutOverlayState::default,
@@ -308,7 +338,7 @@ impl<H: UiHost> UiTree<H> {
 
     pub(in crate::tree) fn refresh_pending_shortcut_overlay_state_if_needed(
         &mut self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         input_ctx: &InputContext,
     ) {
         if self.pending_shortcut.keystrokes.is_empty() {
@@ -350,7 +380,7 @@ impl<H: UiHost> UiTree<H> {
 
     pub(super) fn handle_keydown_shortcuts(
         &mut self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         services: &mut dyn UiServices,
         params: KeydownShortcutParams<'_>,
     ) -> bool {
@@ -371,53 +401,86 @@ impl<H: UiHost> UiTree<H> {
 
         if params.repeat {
             // Allow key-repeat only for explicitly repeatable commands (e.g. text editing).
-            if let Some(service) = app.global::<KeymapService>() {
-                let chord = KeyChord::new(params.key, params.modifiers);
-                if let Some(command) =
+            let chord = KeyChord::new(params.key, params.modifiers);
+            let command = match app.read_optional_resource(
+                app.app_scope(),
+                fret_runtime::ui_resources::KEYMAP,
+                |service| {
                     service
                         .keymap
                         .resolve_with_key_contexts(params.input_ctx, key_contexts, chord)
-                    && app
-                        .commands()
-                        .get(command.clone())
-                        .is_some_and(|m| m.repeatable)
-                {
-                    if self.command_is_enabled_for_shortcut_dispatch(
-                        app,
-                        params.input_ctx,
-                        &command,
-                    ) {
-                        #[cfg(feature = "diagnostics")]
-                        self.record_shortcut_routing_decision(
-                            app,
-                            &params,
-                            fret_runtime::ShortcutRoutingOutcome::CommandDispatched,
-                            self.pending_shortcut
-                                .keystrokes
-                                .len()
-                                .min(u32::MAX as usize) as u32,
-                            Some(command.clone()),
-                            Some(true),
-                        );
-                        self.suppress_text_input_until_key_up = Some(params.key);
-                        self.dispatch_shortcut_command(app, services, command);
-                        return true;
-                    }
-
+                },
+            ) {
+                Ok(Some(command)) => command,
+                Ok(None) => {
                     #[cfg(feature = "diagnostics")]
                     self.record_shortcut_routing_decision(
                         app,
                         &params,
-                        fret_runtime::ShortcutRoutingOutcome::CommandDisabled,
+                        fret_runtime::ShortcutRoutingOutcome::NoKeymap,
                         self.pending_shortcut
                             .keystrokes
                             .len()
                             .min(u32::MAX as usize) as u32,
-                        Some(command),
-                        Some(false),
+                        None,
+                        None,
                     );
                     return false;
                 }
+                Err(error) => {
+                    report_keymap_resource_error("repeat-keydown", &error);
+                    #[cfg(feature = "diagnostics")]
+                    self.record_shortcut_routing_decision(
+                        app,
+                        &params,
+                        fret_runtime::ShortcutRoutingOutcome::KeymapResourceError,
+                        self.pending_shortcut
+                            .keystrokes
+                            .len()
+                            .min(u32::MAX as usize) as u32,
+                        None,
+                        None,
+                    );
+                    return true;
+                }
+            };
+            if let Some(command) = command
+                && app
+                    .commands()
+                    .get(command.clone())
+                    .is_some_and(|metadata| metadata.repeatable)
+            {
+                if self.command_is_enabled_for_shortcut_dispatch(app, params.input_ctx, &command) {
+                    #[cfg(feature = "diagnostics")]
+                    self.record_shortcut_routing_decision(
+                        app,
+                        &params,
+                        fret_runtime::ShortcutRoutingOutcome::CommandDispatched,
+                        self.pending_shortcut
+                            .keystrokes
+                            .len()
+                            .min(u32::MAX as usize) as u32,
+                        Some(command.clone()),
+                        Some(true),
+                    );
+                    self.suppress_text_input_until_key_up = Some(params.key);
+                    self.dispatch_shortcut_command(app, services, command);
+                    return true;
+                }
+
+                #[cfg(feature = "diagnostics")]
+                self.record_shortcut_routing_decision(
+                    app,
+                    &params,
+                    fret_runtime::ShortcutRoutingOutcome::CommandDisabled,
+                    self.pending_shortcut
+                        .keystrokes
+                        .len()
+                        .min(u32::MAX as usize) as u32,
+                    Some(command),
+                    Some(false),
+                );
+                return false;
             }
             #[cfg(feature = "diagnostics")]
             self.record_shortcut_routing_decision(
@@ -434,22 +497,6 @@ impl<H: UiHost> UiTree<H> {
             return false;
         }
 
-        let Some(service) = app.global::<KeymapService>() else {
-            #[cfg(feature = "diagnostics")]
-            self.record_shortcut_routing_decision(
-                app,
-                &params,
-                fret_runtime::ShortcutRoutingOutcome::NoKeymap,
-                self.pending_shortcut
-                    .keystrokes
-                    .len()
-                    .min(u32::MAX as usize) as u32,
-                None,
-                None,
-            );
-            return false;
-        };
-
         let chord = KeyChord::new(params.key, params.modifiers);
 
         if !self.pending_shortcut.keystrokes.is_empty() {
@@ -463,11 +510,45 @@ impl<H: UiHost> UiTree<H> {
                 .iter()
                 .map(|s| s.chord)
                 .collect();
-            let matched = service.keymap.match_sequence_with_key_contexts(
-                params.input_ctx,
-                &self.pending_shortcut.key_contexts,
-                &sequence,
-            );
+            let matched = match app.read_optional_resource(
+                app.app_scope(),
+                fret_runtime::ui_resources::KEYMAP,
+                |service| {
+                    service.keymap.match_sequence_with_key_contexts(
+                        params.input_ctx,
+                        &self.pending_shortcut.key_contexts,
+                        &sequence,
+                    )
+                },
+            ) {
+                Ok(Some(matched)) => matched,
+                Ok(None) => {
+                    #[cfg(feature = "diagnostics")]
+                    self.record_shortcut_routing_decision(
+                        app,
+                        &params,
+                        fret_runtime::ShortcutRoutingOutcome::NoKeymap,
+                        sequence.len().min(u32::MAX as usize) as u32,
+                        None,
+                        None,
+                    );
+                    return false;
+                }
+                Err(error) => {
+                    report_keymap_resource_error("pending-sequence-keydown", &error);
+                    #[cfg(feature = "diagnostics")]
+                    self.record_shortcut_routing_decision(
+                        app,
+                        &params,
+                        fret_runtime::ShortcutRoutingOutcome::KeymapResourceError,
+                        sequence.len().min(u32::MAX as usize) as u32,
+                        None,
+                        None,
+                    );
+                    self.clear_pending_shortcut(app);
+                    return true;
+                }
+            };
 
             if matched.has_continuation {
                 #[cfg(feature = "diagnostics")]
@@ -551,11 +632,44 @@ impl<H: UiHost> UiTree<H> {
             return true;
         }
 
-        let matched = service.keymap.match_sequence_with_key_contexts(
-            params.input_ctx,
-            key_contexts,
-            std::slice::from_ref(&chord),
-        );
+        let matched = match app.read_optional_resource(
+            app.app_scope(),
+            fret_runtime::ui_resources::KEYMAP,
+            |service| {
+                service.keymap.match_sequence_with_key_contexts(
+                    params.input_ctx,
+                    key_contexts,
+                    std::slice::from_ref(&chord),
+                )
+            },
+        ) {
+            Ok(Some(matched)) => matched,
+            Ok(None) => {
+                #[cfg(feature = "diagnostics")]
+                self.record_shortcut_routing_decision(
+                    app,
+                    &params,
+                    fret_runtime::ShortcutRoutingOutcome::NoKeymap,
+                    0,
+                    None,
+                    None,
+                );
+                return false;
+            }
+            Err(error) => {
+                report_keymap_resource_error("initial-keydown", &error);
+                #[cfg(feature = "diagnostics")]
+                self.record_shortcut_routing_decision(
+                    app,
+                    &params,
+                    fret_runtime::ShortcutRoutingOutcome::KeymapResourceError,
+                    0,
+                    None,
+                    None,
+                );
+                return true;
+            }
+        };
         if matched.has_continuation {
             let exact_command = matched.exact.and_then(|c| c);
             #[cfg(feature = "diagnostics")]
@@ -581,11 +695,8 @@ impl<H: UiHost> UiTree<H> {
             return true;
         }
 
-        if let Some(command) =
-            service
-                .keymap
-                .resolve_with_key_contexts(params.input_ctx, key_contexts, chord)
-        {
+        let command = matched.exact.flatten();
+        if let Some(command) = command {
             if self.command_is_enabled_for_shortcut_dispatch(app, params.input_ctx, &command) {
                 #[cfg(feature = "diagnostics")]
                 self.record_shortcut_routing_decision(
@@ -636,7 +747,7 @@ impl<H: UiHost> UiTree<H> {
         false
     }
 
-    pub(super) fn clear_pending_shortcut(&mut self, app: &mut H) {
+    pub(super) fn clear_pending_shortcut(&mut self, app: &mut fret_runtime::Application) {
         if let Some(token) = self.pending_shortcut.timer.take() {
             app.push_effect(Effect::CancelTimer { token });
         }
@@ -644,7 +755,10 @@ impl<H: UiHost> UiTree<H> {
         self.sync_pending_shortcut_overlay_state(app, None);
     }
 
-    pub(super) fn schedule_pending_shortcut_timeout(&mut self, app: &mut H) {
+    pub(super) fn schedule_pending_shortcut_timeout(
+        &mut self,
+        app: &mut fret_runtime::Application,
+    ) {
         if self.pending_shortcut.keystrokes.is_empty() {
             return;
         }
@@ -664,7 +778,7 @@ impl<H: UiHost> UiTree<H> {
 
     pub(super) fn replay_captured_keystrokes(
         &mut self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         services: &mut dyn UiServices,
         ctx: &InputContext,
         keystrokes: Vec<CapturedKeystroke>,
@@ -673,9 +787,19 @@ impl<H: UiHost> UiTree<H> {
         self.replaying_pending_shortcut = true;
 
         for stroke in keystrokes {
-            if let Some(service) = app.global::<KeymapService>()
-                && let Some(command) = service.keymap.resolve(ctx, stroke.chord)
-            {
+            let command = match app.read_optional_resource(
+                app.app_scope(),
+                fret_runtime::ui_resources::KEYMAP,
+                |service| service.keymap.resolve(ctx, stroke.chord),
+            ) {
+                Ok(Some(command)) => command,
+                Ok(None) => None,
+                Err(error) => {
+                    report_keymap_resource_error("pending-sequence-replay", &error);
+                    continue;
+                }
+            };
+            if let Some(command) = command {
                 if self.command_is_enabled_for_shortcut_dispatch(app, ctx, &command) {
                     self.push_shortcut_command_effect(app, command);
                 }
@@ -720,8 +844,84 @@ mod tests {
     #[derive(Default)]
     struct RootStack;
 
-    impl<H: UiHost> Widget<H> for RootStack {
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+    fn provide_keymap(app: &mut fret_runtime::Application, keymap: Keymap) {
+        app.provide_resource(
+            app.app_scope(),
+            fret_runtime::ui_resources::KEYMAP,
+            KeymapService { keymap },
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn keymap_resource_error_is_consumed_instead_of_treated_as_no_keymap() {
+        const CONFLICTING_KEYMAP: fret_runtime::resource::Resource<u64> =
+            fret_runtime::resource::Resource::transient(
+                fret_runtime::resource::ResourceId::from_u128(
+                    0xca7d_a9a6_4dd2_465e_ab3c_cc71_ebec_30a8,
+                ),
+                "test.conflicting-keymap",
+                fret_runtime::resource::ResourceScopes::APP,
+            );
+
+        let input_ctx = InputContext::default();
+        let mut services = FakeUiServices;
+
+        let mut missing_app = TestHost::new();
+        let mut missing_ui: UiTree = UiTree::new();
+        missing_ui.set_window(AppWindowId::default());
+        let missing_was_consumed = missing_ui.handle_keydown_shortcuts(
+            &mut missing_app,
+            &mut services,
+            KeydownShortcutParams {
+                input_ctx: &input_ctx,
+                barrier_root: None,
+                focus_is_text_input: false,
+                #[cfg(feature = "diagnostics")]
+                phase: fret_runtime::ShortcutRoutingPhase::PreDispatch,
+                #[cfg(feature = "diagnostics")]
+                deferred: false,
+                key: KeyCode::KeyA,
+                modifiers: Modifiers::default(),
+                repeat: false,
+            },
+        );
+        assert!(
+            !missing_was_consumed,
+            "absence remains a normal NoKeymap outcome"
+        );
+
+        let mut conflicting_app = TestHost::new();
+        let scope = conflicting_app.app_scope();
+        conflicting_app
+            .provide_resource(scope, CONFLICTING_KEYMAP, 1)
+            .unwrap();
+        let mut conflicting_ui: UiTree = UiTree::new();
+        conflicting_ui.set_window(AppWindowId::default());
+        let error_was_consumed = conflicting_ui.handle_keydown_shortcuts(
+            &mut conflicting_app,
+            &mut services,
+            KeydownShortcutParams {
+                input_ctx: &input_ctx,
+                barrier_root: None,
+                focus_is_text_input: false,
+                #[cfg(feature = "diagnostics")]
+                phase: fret_runtime::ShortcutRoutingPhase::PreDispatch,
+                #[cfg(feature = "diagnostics")]
+                deferred: false,
+                key: KeyCode::KeyA,
+                modifiers: Modifiers::default(),
+                repeat: false,
+            },
+        );
+        assert!(
+            error_was_consumed,
+            "a structural Keymap Resource error must fail closed instead of falling through"
+        );
+    }
+
+    impl Widget for RootStack {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             for &child in cx.children {
                 let _ = cx.layout_in(child, cx.bounds);
             }
@@ -733,7 +933,7 @@ mod tests {
         saw_arrow_right: Arc<AtomicBool>,
     }
 
-    impl<H: UiHost> Widget<H> for TextInputConsumesArrows {
+    impl Widget for TextInputConsumesArrows {
         fn is_focusable(&self) -> bool {
             true
         }
@@ -742,7 +942,7 @@ mod tests {
             true
         }
 
-        fn event(&mut self, cx: &mut EventCx<'_, H>, event: &Event) {
+        fn event(&mut self, cx: &mut EventCx<'_>, event: &Event) {
             match event {
                 Event::Pointer(fret_core::PointerEvent::Down { .. }) => {
                     cx.request_focus(cx.node);
@@ -760,7 +960,7 @@ mod tests {
             }
         }
 
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             cx.available
         }
     }
@@ -847,9 +1047,9 @@ mod tests {
             when: None,
             command: Some(command.clone()),
         });
-        app.set_global(KeymapService { keymap });
+        provide_keymap(&mut app, keymap);
 
-        let mut ui: UiTree<TestHost> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(AppWindowId::default());
 
         let saw_arrow_right = Arc::new(AtomicBool::new(false));
@@ -949,9 +1149,9 @@ mod tests {
             when: Some(WhenExpr::parse("keyctx.demo").unwrap()),
             command: Some(command.clone()),
         });
-        app.set_global(KeymapService { keymap });
+        provide_keymap(&mut app, keymap);
 
-        let mut ui: UiTree<TestHost> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(AppWindowId::default());
 
         let old_root = ui.create_node(RootStack);
@@ -999,12 +1199,12 @@ mod tests {
     #[derive(Default)]
     struct FocusableLeaf;
 
-    impl<H: UiHost> Widget<H> for FocusableLeaf {
+    impl Widget for FocusableLeaf {
         fn is_focusable(&self) -> bool {
             true
         }
 
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             cx.available
         }
     }
@@ -1040,10 +1240,10 @@ mod tests {
             when: Some(WhenExpr::parse("focus.is_text_input").unwrap()),
             command: Some(CommandId::from("test.pending_overlay_text")),
         });
-        app.set_global(KeymapService { keymap });
+        provide_keymap(&mut app, keymap);
 
         let window = AppWindowId::default();
-        let mut ui: UiTree<TestHost> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let root = ui.create_node(RootStack);
@@ -1143,12 +1343,12 @@ mod tests {
         target: NodeId,
     }
 
-    impl<H: UiHost> Widget<H> for FocusTargetCommand {
+    impl Widget for FocusTargetCommand {
         fn is_focusable(&self) -> bool {
             true
         }
 
-        fn command(&mut self, cx: &mut CommandCx<'_, H>, command: &CommandId) -> bool {
+        fn command(&mut self, cx: &mut CommandCx<'_>, command: &CommandId) -> bool {
             if command.as_str() != "test.focus_second" {
                 return false;
             }
@@ -1156,7 +1356,7 @@ mod tests {
             true
         }
 
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             cx.available
         }
     }
@@ -1167,7 +1367,7 @@ mod tests {
         app.set_global(PlatformCapabilities::default());
 
         let window = AppWindowId::default();
-        let mut ui: UiTree<TestHost> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let root = ui.create_node(RootStack);

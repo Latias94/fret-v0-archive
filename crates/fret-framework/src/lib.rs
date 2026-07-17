@@ -100,11 +100,8 @@ pub mod prelude {
     pub use fret_core::{AppWindowId, CursorIcon, Event, Point, Px, Rect, Scene, Size};
 
     #[cfg(feature = "runtime")]
-    // Keep retired names on an independently shrinkable ledger line.
-    #[rustfmt::skip]
     pub use fret_runtime::{
-        CommandId, Effect as RuntimeEffect, GlobalsHost, PlatformCapabilities,
-        TickId, UiHost,
+        Application, CommandId, Effect as RuntimeEffect, PlatformCapabilities, TickId,
     };
 
     #[cfg(feature = "ui")]

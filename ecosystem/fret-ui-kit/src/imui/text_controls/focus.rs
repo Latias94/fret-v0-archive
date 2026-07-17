@@ -2,7 +2,6 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use fret_runtime::TimerToken;
-use fret_ui::UiHost;
 
 #[derive(Debug, Default)]
 struct ImuiTextFocusSelectionState {
@@ -11,8 +10,8 @@ struct ImuiTextFocusSelectionState {
     timer: Option<TimerToken>,
 }
 
-pub(super) fn sync_select_all_on_focus<H: UiHost>(
-    cx: &mut fret_ui::ElementContext<'_, H>,
+pub(super) fn sync_select_all_on_focus(
+    cx: &mut fret_ui::ElementContext<'_>,
     id: fret_ui::GlobalElementId,
     is_focused: bool,
     has_text: bool,
@@ -61,7 +60,7 @@ pub(super) fn sync_select_all_on_focus<H: UiHost>(
         let state_for_timer = state.clone();
         cx.timer_on_timer_for(
             id,
-            Arc::new(move |host, action_cx, token| {
+            Arc::new(move |host, token| {
                 let mut state = state_for_timer.lock().unwrap_or_else(|e| e.into_inner());
                 if state.timer != Some(token) {
                     return false;
@@ -71,8 +70,8 @@ pub(super) fn sync_select_all_on_focus<H: UiHost>(
                     return false;
                 }
                 state.pending_select_all = false;
-                host.record_transient_event(action_cx, super::super::KEY_SELECT_ALL_ON_FOCUS);
-                host.request_redraw(action_cx.window);
+                host.record_transient_event(super::super::KEY_SELECT_ALL_ON_FOCUS);
+                host.request_redraw();
                 true
             }),
         );

@@ -14,7 +14,7 @@ struct HoverCardDemoProbe {
 }
 
 fn build_shadcn_hover_card_demo_page_with_probe(
-    cx: &mut ElementContext<'_, App>,
+    cx: &mut ElementContext<'_>,
     open: &Model<bool>,
     probe: Option<&HoverCardDemoProbe>,
 ) -> AnyElement {

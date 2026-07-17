@@ -1,5 +1,5 @@
 use fret::assets::{AssetBundleId, AssetLocator, AssetRequest, AssetRevision, StaticAssetEntry};
-use fret_app::App;
+use fret_runtime::Application;
 
 pub(crate) const UI_GALLERY_DEMO_ASSET_BUNDLE_NAME: &str = "ui-gallery-demo-assets";
 pub(crate) const UI_GALLERY_SHARED_MEDIA_PREVIEW_KEY: &str = "shared/media-preview.jpg";
@@ -173,7 +173,7 @@ fn ui_gallery_demo_bundle_request(key: &'static str) -> AssetRequest {
     AssetRequest::new(AssetLocator::bundle(ui_gallery_demo_asset_bundle(), key))
 }
 
-pub(crate) fn install_gallery_demo_asset_bundle(app: &mut App) {
+pub(crate) fn install_gallery_demo_asset_bundle(app: &mut Application) {
     fret::assets::register_bundle_entries(
         app,
         ui_gallery_demo_asset_bundle(),
@@ -187,7 +187,7 @@ mod tests {
 
     #[test]
     fn install_gallery_demo_asset_bundle_registers_shared_media_preview_locator() {
-        let mut app = App::new();
+        let mut app = Application::new();
 
         install_gallery_demo_asset_bundle(&mut app);
 
@@ -214,7 +214,7 @@ mod tests {
 
     #[test]
     fn install_gallery_demo_asset_bundle_registers_card_cover_locator() {
-        let mut app = App::new();
+        let mut app = Application::new();
 
         install_gallery_demo_asset_bundle(&mut app);
 
@@ -238,7 +238,7 @@ mod tests {
 
     #[test]
     fn install_gallery_demo_asset_bundle_registers_aspect_ratio_preview_locators() {
-        let mut app = App::new();
+        let mut app = Application::new();
 
         install_gallery_demo_asset_bundle(&mut app);
 
@@ -285,7 +285,7 @@ mod tests {
 
     #[test]
     fn install_gallery_demo_asset_bundle_registers_profile_square_locator() {
-        let mut app = App::new();
+        let mut app = Application::new();
 
         install_gallery_demo_asset_bundle(&mut app);
 
@@ -309,7 +309,7 @@ mod tests {
 
     #[test]
     fn install_gallery_demo_asset_bundle_registers_sampling_locator() {
-        let mut app = App::new();
+        let mut app = Application::new();
 
         install_gallery_demo_asset_bundle(&mut app);
 
@@ -338,7 +338,7 @@ mod tests {
 
     #[test]
     fn install_gallery_demo_asset_bundle_registers_ai_attachment_preview_locators() {
-        let mut app = App::new();
+        let mut app = Application::new();
 
         install_gallery_demo_asset_bundle(&mut app);
 

@@ -1,5 +1,4 @@
 use anyhow::Context as _;
-use fret_app::{App, CommandId, Effect, WindowRequest};
 use fret_core::geometry::{Corners, Edges, Point, Px, Rect, Size};
 use fret_core::scene::{Color, DrawOrder, SceneOp};
 use fret_core::text::{
@@ -30,6 +29,7 @@ use fret_render::viewport_overlay::{
     push_thick_line_quad, push_triangle,
 };
 use fret_render::{RenderTargetColorSpace, Renderer, WgpuContext};
+use fret_runtime::{Application, CommandId, Effect, WindowRequest};
 use fret_runtime::{
     ModelCx, ModelHost, ModelUpdateError, PlatformCapabilities, WindowCommandAvailability,
     WindowCommandAvailabilityService,
@@ -2014,20 +2014,20 @@ struct Gizmo3dDemoModelBinding {
 }
 
 impl Gizmo3dDemoModelBinding {
-    fn new(app: &mut App) -> Self {
+    fn new(app: &mut Application) -> Self {
         Self {
             model: app.models_mut().insert(Gizmo3dDemoModel::default()),
         }
     }
 
-    fn apply_viewport_theme(&self, app: &mut App) {
+    fn apply_viewport_theme(&self, app: &mut Application) {
         let theme = Theme::global(&*app).clone();
         let _ = self.update(app, |model, _cx| {
             apply_viewport_gizmo_theme(&theme, model);
         });
     }
 
-    fn next_theme_preset_request(&self, app: &mut App) -> Option<DemoThemePresetRequest> {
+    fn next_theme_preset_request(&self, app: &mut Application) -> Option<DemoThemePresetRequest> {
         self.read(app, |_app, model| {
             if model.is_busy() {
                 return None;
@@ -2040,7 +2040,12 @@ impl Gizmo3dDemoModelBinding {
         .flatten()
     }
 
-    fn apply_theme_preset(&self, app: &mut App, request: DemoThemePresetRequest, theme: &Theme) {
+    fn apply_theme_preset(
+        &self,
+        app: &mut Application,
+        request: DemoThemePresetRequest,
+        theme: &Theme,
+    ) {
         let _ = self.update(app, |model, _cx| {
             model.theme_preset_index = request.index;
             apply_viewport_gizmo_theme(theme, model);
@@ -2049,7 +2054,7 @@ impl Gizmo3dDemoModelBinding {
 
     fn sync_viewport_target(
         &self,
-        app: &mut App,
+        app: &mut Application,
         target: RenderTargetId,
         viewport_px: (u32, u32),
     ) -> bool {
@@ -2069,7 +2074,7 @@ impl Gizmo3dDemoModelBinding {
         .is_ok()
     }
 
-    fn sync_cursor_scale_from_viewport(&self, app: &mut App, target_px_per_screen_px: f32) {
+    fn sync_cursor_scale_from_viewport(&self, app: &mut Application, target_px_per_screen_px: f32) {
         let _ = self.update(app, |model, _cx| {
             apply_gizmo_cursor_units_per_screen_px(model, target_px_per_screen_px);
         });
@@ -2077,7 +2082,7 @@ impl Gizmo3dDemoModelBinding {
 
     fn handle_viewport_input(
         &self,
-        app: &mut App,
+        app: &mut Application,
         event: &ViewportInputEvent,
     ) -> Result<PendingUndoRecords, ModelUpdateError> {
         self.update(app, |m, _cx| {
@@ -2424,7 +2429,7 @@ impl Gizmo3dDemoModelBinding {
         })
     }
 
-    fn step_frame_animation(&self, app: &mut App, now: Instant) -> bool {
+    fn step_frame_animation(&self, app: &mut Application, now: Instant) -> bool {
         self.update(app, |model, _cx| {
             let dt = model
                 .last_frame_instant
@@ -2436,7 +2441,11 @@ impl Gizmo3dDemoModelBinding {
         .unwrap_or(false)
     }
 
-    fn frame_render_snapshot(&self, app: &mut App, size: (u32, u32)) -> Gizmo3dFrameRenderSnapshot {
+    fn frame_render_snapshot(
+        &self,
+        app: &mut Application,
+        size: (u32, u32),
+    ) -> Gizmo3dFrameRenderSnapshot {
         self.update(app, |model, _cx| {
             let view_proj = camera_view_projection(size, model.camera);
 
@@ -2505,7 +2514,7 @@ impl Gizmo3dDemoModelBinding {
         .unwrap_or_default()
     }
 
-    fn cancel_active_or_in_progress(&self, app: &mut App) -> bool {
+    fn cancel_active_or_in_progress(&self, app: &mut Application) -> bool {
         self.update(app, |model, _cx| {
             model.cancel_active_viewport_tool_interaction()
                 || model.cancel_in_progress_interaction()
@@ -2513,7 +2522,7 @@ impl Gizmo3dDemoModelBinding {
         .unwrap_or(false)
     }
 
-    fn apply_target_transforms(&self, app: &mut App, updated: &[GizmoTarget3d]) {
+    fn apply_target_transforms(&self, app: &mut Application, updated: &[GizmoTarget3d]) {
         let _ = self.update(app, |model, _cx| {
             for updated in updated {
                 if let Some(target) = model
@@ -2527,7 +2536,11 @@ impl Gizmo3dDemoModelBinding {
         });
     }
 
-    fn apply_custom_scalar_values(&self, app: &mut App, values: &HashMap<CustomScalarKey, f32>) {
+    fn apply_custom_scalar_values(
+        &self,
+        app: &mut Application,
+        values: &HashMap<CustomScalarKey, f32>,
+    ) {
         let _ = self.update(app, |model, _cx| {
             for (&key, &value) in values {
                 model.custom_scalar_values.insert(key, value);
@@ -2537,7 +2550,7 @@ impl Gizmo3dDemoModelBinding {
 
     fn set_transform_mode(
         &self,
-        app: &mut App,
+        app: &mut Application,
         mode: GizmoMode,
         op_mask_preset: GizmoOpMaskPreset,
     ) {
@@ -2553,13 +2566,13 @@ impl Gizmo3dDemoModelBinding {
         });
     }
 
-    fn toggle_help(&self, app: &mut App) {
+    fn toggle_help(&self, app: &mut Application) {
         let _ = self.update(app, |model, _cx| {
             model.show_help = !model.show_help;
         });
     }
 
-    fn toggle_op_mask(&self, app: &mut App) {
+    fn toggle_op_mask(&self, app: &mut Application) {
         let _ = self.update(app, |model, _cx| {
             if model.is_busy() {
                 return;
@@ -2579,7 +2592,7 @@ impl Gizmo3dDemoModelBinding {
         });
     }
 
-    fn toggle_depth_mode(&self, app: &mut App) {
+    fn toggle_depth_mode(&self, app: &mut Application) {
         let _ = self.update(app, |model, _cx| {
             if model.is_busy() {
                 return;
@@ -2591,7 +2604,7 @@ impl Gizmo3dDemoModelBinding {
         });
     }
 
-    fn toggle_universal_translate_depth(&self, app: &mut App) {
+    fn toggle_universal_translate_depth(&self, app: &mut Application) {
         let _ = self.update(app, |model, _cx| {
             if model.is_busy() {
                 return;
@@ -2601,7 +2614,7 @@ impl Gizmo3dDemoModelBinding {
         });
     }
 
-    fn cycle_visual_preset(&self, app: &mut App, view_gizmo: bool) {
+    fn cycle_visual_preset(&self, app: &mut Application, view_gizmo: bool) {
         let _ = self.update(app, |model, _cx| {
             if model.is_busy() {
                 return;
@@ -2651,7 +2664,7 @@ impl Gizmo3dDemoModelBinding {
         });
     }
 
-    fn cycle_size_policy(&self, app: &mut App) {
+    fn cycle_size_policy(&self, app: &mut Application) {
         let _ = self.update(app, |model, _cx| {
             if model.is_busy() {
                 return;
@@ -2673,7 +2686,7 @@ impl Gizmo3dDemoModelBinding {
         });
     }
 
-    fn adjust_size_policy_fraction(&self, app: &mut App, delta: f32) {
+    fn adjust_size_policy_fraction(&self, app: &mut Application, delta: f32) {
         let _ = self.update(app, |model, _cx| {
             if model.is_busy() {
                 return;
@@ -2703,7 +2716,7 @@ impl Gizmo3dDemoModelBinding {
         });
     }
 
-    fn adjust_gizmo_size_px(&self, app: &mut App, delta_screen_px: f32) {
+    fn adjust_gizmo_size_px(&self, app: &mut Application, delta_screen_px: f32) {
         let _ = self.update(app, |model, _cx| {
             if model.is_busy() {
                 return;
@@ -2718,7 +2731,7 @@ impl Gizmo3dDemoModelBinding {
         });
     }
 
-    fn adjust_gizmo_stroke_px(&self, app: &mut App, delta_screen_px: f32) {
+    fn adjust_gizmo_stroke_px(&self, app: &mut Application, delta_screen_px: f32) {
         let _ = self.update(app, |model, _cx| {
             if model.is_busy() {
                 return;
@@ -2745,7 +2758,7 @@ impl Gizmo3dDemoModelBinding {
         });
     }
 
-    fn cycle_op_mask_preset(&self, app: &mut App, direction: i32) {
+    fn cycle_op_mask_preset(&self, app: &mut Application, direction: i32) {
         let _ = self.update(app, |model, _cx| {
             if model.is_busy() || !model.op_mask_enabled {
                 return;
@@ -2757,7 +2770,7 @@ impl Gizmo3dDemoModelBinding {
         });
     }
 
-    fn toggle_gizmo_orientation(&self, app: &mut App) {
+    fn toggle_gizmo_orientation(&self, app: &mut Application) {
         let _ = self.update(app, |model, _cx| {
             if model.input.dragging || model.gizmo_mgr.state.active.is_some() {
                 return;
@@ -2769,7 +2782,7 @@ impl Gizmo3dDemoModelBinding {
         });
     }
 
-    fn toggle_gizmo_pivot_mode(&self, app: &mut App) {
+    fn toggle_gizmo_pivot_mode(&self, app: &mut Application) {
         let _ = self.update(app, |model, _cx| {
             if model.input.dragging || model.gizmo_mgr.state.active.is_some() {
                 return;
@@ -2781,7 +2794,7 @@ impl Gizmo3dDemoModelBinding {
         });
     }
 
-    fn cycle_active_target(&self, app: &mut App, direction: i32) {
+    fn cycle_active_target(&self, app: &mut Application, direction: i32) {
         let _ = self.update(app, |model, _cx| {
             if model.input.dragging
                 || model.gizmo_mgr.state.active.is_some()
@@ -2803,7 +2816,7 @@ impl Gizmo3dDemoModelBinding {
         });
     }
 
-    fn frame_targets(&self, app: &mut App, frame_all: bool, smooth_time_s: f32) {
+    fn frame_targets(&self, app: &mut Application, frame_all: bool, smooth_time_s: f32) {
         let _ = self.update(app, |model, _cx| {
             if model.input.dragging || model.gizmo_mgr.state.active.is_some() {
                 return;
@@ -2828,7 +2841,7 @@ impl Gizmo3dDemoModelBinding {
         });
     }
 
-    fn apply_select_all_shortcut(&self, app: &mut App, clear: bool) {
+    fn apply_select_all_shortcut(&self, app: &mut Application, clear: bool) {
         let _ = self.update(app, |model, _cx| {
             let is_busy = model.input.dragging
                 || model.gizmo_mgr.state.active.is_some()
@@ -2852,7 +2865,12 @@ impl Gizmo3dDemoModelBinding {
         });
     }
 
-    fn apply_target_selection_shortcut(&self, app: &mut App, id: GizmoTargetId, op: SelectionOp) {
+    fn apply_target_selection_shortcut(
+        &self,
+        app: &mut Application,
+        id: GizmoTargetId,
+        op: SelectionOp,
+    ) {
         let _ = self.update(app, |model, _cx| {
             if model.input.dragging || model.gizmo_mgr.state.active.is_some() {
                 return;
@@ -2879,7 +2897,7 @@ impl Gizmo3dDemoModelBinding {
 }
 
 struct Gizmo3dDemoWindowState {
-    ui: UiTree<App>,
+    ui: UiTree,
     root: Option<fret_core::NodeId>,
     plot: Plot3dPanelBinding,
     demo: Gizmo3dDemoModelBinding,
@@ -2897,7 +2915,7 @@ struct Gizmo3dDemoDriver;
 
 impl Gizmo3dDemoDriver {
     fn sync_window_command_availability(
-        app: &mut App,
+        app: &mut Application,
         window: AppWindowId,
         doc: &DocumentId,
     ) -> WindowCommandAvailability {
@@ -2936,7 +2954,7 @@ impl Gizmo3dDemoDriver {
         availability
     }
 
-    fn build_ui(app: &mut App, window: AppWindowId) -> Gizmo3dDemoWindowState {
+    fn build_ui(app: &mut Application, window: AppWindowId) -> Gizmo3dDemoWindowState {
         let plot = Plot3dPanelBinding::new(
             app,
             Plot3dViewport {
@@ -2954,7 +2972,7 @@ impl Gizmo3dDemoDriver {
             svc.per_window.insert(window, demo.clone());
         });
 
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let doc: DocumentId = "gizmo3d_demo.scene".into();
@@ -2991,7 +3009,7 @@ impl Gizmo3dDemoDriver {
     }
 
     fn ensure_target(
-        app: &mut App,
+        app: &mut Application,
         window: AppWindowId,
         state: &mut Gizmo3dDemoWindowState,
         context: &WgpuContext,
@@ -3395,7 +3413,7 @@ fn fs_main(in: VsOut) -> @location(0) vec4f {
 
     fn handle_undo_redo_shortcut(
         &mut self,
-        app: &mut App,
+        app: &mut Application,
         window: AppWindowId,
         state: &mut Gizmo3dDemoWindowState,
         undo: bool,
@@ -3670,13 +3688,13 @@ fn camera_view_projection(size: (u32, u32), camera: OrbitCamera) -> Mat4 {
     proj * view
 }
 
-fn init(_driver: &mut Gizmo3dDemoDriver, app: &mut App, _main_window: AppWindowId) {
+fn init(_driver: &mut Gizmo3dDemoDriver, app: &mut Application, _main_window: AppWindowId) {
     install_viewport_overlay_3d_immediate(app);
 }
 
 fn create_window_state(
     _driver: &mut Gizmo3dDemoDriver,
-    app: &mut App,
+    app: &mut Application,
     window: AppWindowId,
 ) -> Gizmo3dDemoWindowState {
     let state = Gizmo3dDemoDriver::build_ui(app, window);
@@ -4033,7 +4051,11 @@ fn handle_global_changes(
     context.app.request_redraw(context.window);
 }
 
-fn viewport_input(_driver: &mut Gizmo3dDemoDriver, app: &mut App, event: ViewportInputEvent) {
+fn viewport_input(
+    _driver: &mut Gizmo3dDemoDriver,
+    app: &mut Application,
+    event: ViewportInputEvent,
+) {
     let model = app.with_global_mut(Gizmo3dDemoService::default, |svc, _app| {
         svc.per_window.get(&event.window).cloned()
     });
@@ -4067,7 +4089,7 @@ fn viewport_input(_driver: &mut Gizmo3dDemoDriver, app: &mut App, event: Viewpor
 
 fn record_engine_frame(
     _driver: &mut Gizmo3dDemoDriver,
-    app: &mut App,
+    app: &mut Application,
     window: AppWindowId,
     state: &mut Gizmo3dDemoWindowState,
     context: &WgpuContext,
@@ -4633,8 +4655,8 @@ fn configure_fn_driver_hooks(hooks: &mut FnDriverHooks<Gizmo3dDemoDriver, Gizmo3
     hooks.record_engine_frame = Some(record_engine_frame);
 }
 
-pub fn build_app() -> App {
-    let mut app = App::new();
+pub fn build_app() -> Application {
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     app
 }

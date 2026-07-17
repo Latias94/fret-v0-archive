@@ -11,11 +11,11 @@ fn child_region_helper_can_switch_between_framed_and_bare_chrome() {
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
 
-    let render = |cx: &mut ElementContext<'_, TestHost>| {
+    let render = |cx: &mut ElementContext<'_>| {
         crate::imui_raw(cx, |ui| {
             ui.horizontal_with_options(
                 HorizontalOptions {
@@ -135,11 +135,11 @@ fn child_region_helper_renders_resize_y_handle_without_breaking_scroll_chrome() 
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
 
-    let render = |cx: &mut ElementContext<'_, TestHost>| {
+    let render = |cx: &mut ElementContext<'_>| {
         crate::imui_raw(cx, |ui| {
             let response = ui.child_region_with_options(
                 "imui-child-region.resize-y",

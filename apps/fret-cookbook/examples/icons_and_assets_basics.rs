@@ -11,6 +11,7 @@ use fret::{
 };
 use fret_core::{ImageColorSpace, ImageId};
 use fret_icons::FrozenIconRegistry;
+use fret_runtime::Application;
 use fret_ui::element::{ImageProps, LayoutStyle, Length, SvgIconProps};
 
 const TEST_ID_ROOT: &str = "cookbook.icons_and_assets_basics.root";
@@ -41,7 +42,7 @@ fn demo_package_bundle() -> AssetBundleId {
 struct IconsAndAssetsBundle;
 
 impl InstallIntoApp for IconsAndAssetsBundle {
-    fn install_into_app(self, app: &mut fret::app::App) {
+    fn install_into_app(self, app: &mut Application) {
         shadcn::app::install(app);
         fret_icons_lucide::app::install(app);
         assets::register_bundle_entries(app, demo_package_bundle(), PACKAGE_ASSET_ENTRIES);
@@ -72,7 +73,7 @@ fn render_image_preview(
     cx: &mut AppComponentCx<'_>,
     title: &'static str,
     image: Option<ImageId>,
-) -> impl IntoUiElement<App> + use<> {
+) -> impl UiChild + use<> {
     let theme = cx.theme_snapshot();
     let border = ColorRef::Color(theme.color_token("border"));
 
@@ -107,7 +108,7 @@ struct IconsAndAssetsBasicsView {
 }
 
 impl View for IconsAndAssetsBasicsView {
-    fn init(_app: &mut App, _window: WindowId) -> Self {
+    fn init(_app: &mut Application, _window: WindowId) -> Self {
         let bundle_image_request = AssetRequest::new(AssetLocator::bundle(
             demo_package_bundle(),
             PACKAGE_IMAGE_KEY,

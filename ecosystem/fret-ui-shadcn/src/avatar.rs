@@ -7,7 +7,7 @@ use fret_ui::element::{
     AnyElement, ContainerProps, CrossAlign, ElementKind, FlexProps, ImageProps,
     InteractivityGateProps, LayoutStyle, Length, MainAlign, Overflow, SizeStyle,
 };
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 use fret_ui_kit::declarative::model_watch::ModelWatchExt as _;
 use fret_ui_kit::declarative::scheduling;
 use fret_ui_kit::declarative::style as decl_style;
@@ -27,16 +27,16 @@ struct AvatarSizeProviderState {
     current: AvatarSize,
 }
 
-fn inherited_avatar_size<H: UiHost>(cx: &ElementContext<'_, H>) -> Option<AvatarSize> {
+fn inherited_avatar_size(cx: &ElementContext<'_>) -> Option<AvatarSize> {
     cx.provided::<AvatarSizeProviderState>()
         .map(|st| st.current)
 }
 
 #[track_caller]
-fn with_avatar_size_provider<H: UiHost, R>(
-    cx: &mut ElementContext<'_, H>,
+fn with_avatar_size_provider<R>(
+    cx: &mut ElementContext<'_>,
     size: AvatarSize,
-    f: impl FnOnce(&mut ElementContext<'_, H>) -> R,
+    f: impl FnOnce(&mut ElementContext<'_>) -> R,
 ) -> R {
     cx.provide(AvatarSizeProviderState { current: size }, f)
 }
@@ -54,10 +54,10 @@ pub enum AvatarSize {
 ///
 /// This avoids footguns where callers construct `AvatarBadge` / `AvatarGroupCount` elements outside
 /// the `Avatar` subtree and accidentally miss inherited size defaults.
-pub fn avatar_sized<H: UiHost, I>(
-    cx: &mut ElementContext<'_, H>,
+pub fn avatar_sized<I>(
+    cx: &mut ElementContext<'_>,
     size: AvatarSize,
-    f: impl FnOnce(&mut ElementContext<'_, H>) -> I,
+    f: impl FnOnce(&mut ElementContext<'_>) -> I,
 ) -> Avatar
 where
     I: IntoIterator<Item = AnyElement>,
@@ -122,7 +122,7 @@ impl Avatar {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let size_variant = self.size;
         with_avatar_size_provider(cx, size_variant, |cx| {
             let theme = Theme::global(&*cx.app).snapshot();
@@ -225,7 +225,7 @@ impl AvatarBadge {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let size = self
             .size
             .or_else(|| inherited_avatar_size(cx))
@@ -353,8 +353,8 @@ impl AvatarGroup {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
-        let run = |cx: &mut ElementContext<'_, H>| {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
+        let run = |cx: &mut ElementContext<'_>| {
             let dir = crate::direction::use_direction(cx, None);
             let props = {
                 let theme = Theme::global(&*cx.app);
@@ -455,7 +455,7 @@ impl AvatarGroupCount {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let size = self
             .size
             .or_else(|| inherited_avatar_size(cx))
@@ -542,7 +542,7 @@ enum AvatarImageSource {
 }
 
 impl AvatarImageSource {
-    fn resolve<H: UiHost>(&self, cx: &mut ElementContext<'_, H>) -> Option<ImageId> {
+    fn resolve(&self, cx: &mut ElementContext<'_>) -> Option<ImageId> {
         match self {
             Self::Ready(image) => Some(*image),
             Self::Optional(image) => *image,
@@ -595,7 +595,7 @@ impl AvatarImage {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         cx.scope(|cx| {
             let id = cx.root_id();
             let image = self.source.resolve(cx);
@@ -719,7 +719,7 @@ impl AvatarFallback {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         cx.scope(|cx| {
             let id = cx.root_id();
             let theme = Theme::global(&*cx.app).snapshot();
@@ -835,12 +835,12 @@ mod tests {
 
     use std::time::Duration;
 
-    use fret_app::App;
     use fret_core::{
         AppWindowId, PathCommand, PathConstraints, PathId, PathMetrics, PathService, PathStyle,
         Point, Px, Rect, SemanticsRole, Size as CoreSize, SvgId, SvgService, TextBlobId,
         TextConstraints, TextMetrics, TextService, WindowFrameClockService,
     };
+    use fret_runtime::Application;
     use fret_runtime::{Effect, FrameId};
     use fret_ui::element::{ElementKind, InsetEdge, MarginEdge, PositionStyle};
     use fret_ui::tree::UiTree;
@@ -903,8 +903,8 @@ mod tests {
     }
 
     fn render_frame(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn fret_core::UiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -940,7 +940,7 @@ mod tests {
     #[test]
     fn avatar_badge_can_inherit_or_override_size() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             fret_core::Size::new(Px(200.0), Px(120.0)),
@@ -981,7 +981,7 @@ mod tests {
     #[test]
     fn avatar_group_count_can_inherit_or_override_size() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             fret_core::Size::new(Px(200.0), Px(120.0)),
@@ -1014,8 +1014,8 @@ mod tests {
     #[test]
     fn avatar_fallback_delay_gates_text_until_elapsed() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         app.with_global_mut(WindowFrameClockService::default, |svc, _app| {
@@ -1053,8 +1053,8 @@ mod tests {
     #[test]
     fn avatar_fallback_hides_when_image_becomes_available() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         app.with_global_mut(WindowFrameClockService::default, |svc, _app| {
@@ -1115,7 +1115,7 @@ mod tests {
     #[test]
     fn avatar_root_clips_overflow_like_shadcn() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             fret_core::Size::new(Px(200.0), Px(120.0)),
@@ -1134,7 +1134,7 @@ mod tests {
     #[test]
     fn avatar_empty_supports_children_builder_lane() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             fret_core::Size::new(Px(200.0), Px(120.0)),
@@ -1158,7 +1158,7 @@ mod tests {
     #[test]
     fn avatar_group_empty_supports_children_builder_lane() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             fret_core::Size::new(Px(200.0), Px(120.0)),
@@ -1183,7 +1183,7 @@ mod tests {
     #[test]
     fn avatar_group_count_empty_supports_children_builder_lane() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             fret_core::Size::new(Px(200.0), Px(120.0)),
@@ -1206,7 +1206,7 @@ mod tests {
     #[test]
     fn avatar_with_badge_uses_wrapper_to_avoid_clipping_badge() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             fret_core::Size::new(Px(200.0), Px(120.0)),
@@ -1246,7 +1246,7 @@ mod tests {
     #[test]
     fn avatar_badge_keeps_physical_bottom_right_in_rtl() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             fret_core::Size::new(Px(200.0), Px(120.0)),
@@ -1279,7 +1279,7 @@ mod tests {
     #[test]
     fn avatar_group_uses_logical_visual_order_in_rtl() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             fret_core::Size::new(Px(260.0), Px(120.0)),
@@ -1331,8 +1331,8 @@ mod tests {
     #[test]
     fn avatar_image_uses_fill_layout_when_image_is_ready() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let image = app.models_mut().insert(Some(ImageId::default()));
@@ -1405,8 +1405,8 @@ mod tests {
     #[test]
     fn avatar_image_emits_cover_fit_scene_op() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let image = app.models_mut().insert(Some(ImageId::default()));
@@ -1443,8 +1443,8 @@ mod tests {
     #[test]
     fn avatar_fallback_delay_requests_animation_frames_while_pending() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let image = app.models_mut().insert(None::<ImageId>);

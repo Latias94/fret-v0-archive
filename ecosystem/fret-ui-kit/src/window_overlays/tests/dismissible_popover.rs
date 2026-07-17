@@ -3,8 +3,8 @@ use super::*;
 #[test]
 fn dismissible_popover_closes_on_outside_press() {
     let window = AppWindowId::default();
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let open = app.models_mut().insert(false);
@@ -112,8 +112,8 @@ fn dismissible_popover_closes_on_outside_press() {
 #[test]
 fn dismissible_popover_does_not_close_on_inside_press() {
     let window = AppWindowId::default();
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let open = app.models_mut().insert(false);
@@ -246,8 +246,8 @@ fn dismissible_popover_does_not_close_on_inside_press() {
 #[test]
 fn dismissible_popover_does_not_close_on_outside_press_in_branch_subtree() {
     let window = AppWindowId::default();
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let open = app.models_mut().insert(false);
@@ -409,8 +409,8 @@ fn dismissible_popover_does_not_close_on_outside_press_in_branch_subtree() {
 #[test]
 fn dismissible_popover_treats_trigger_as_implicit_branch() {
     let window = AppWindowId::default();
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let open = app.models_mut().insert(false);
@@ -534,8 +534,8 @@ fn dismissible_popover_treats_trigger_as_implicit_branch() {
 #[test]
 fn dismissible_popover_compound_trigger_branches_prevent_toggle_race() {
     let window = AppWindowId::default();
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let open = app.models_mut().insert(false);
@@ -656,8 +656,8 @@ fn dismissible_popover_compound_trigger_branches_prevent_toggle_race() {
 #[test]
 fn dismissible_popover_closes_on_focus_change_outside() {
     let window = AppWindowId::default();
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let open = app.models_mut().insert(false);
@@ -791,8 +791,8 @@ fn dismissible_popover_closes_on_focus_change_outside() {
 #[test]
 fn dismissible_popover_focus_outside_routes_through_dismiss_handler() {
     let window = AppWindowId::default();
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let open = app.models_mut().insert(false);
@@ -888,7 +888,7 @@ fn dismissible_popover_focus_outside_routes_through_dismiss_handler() {
         Arc::new(std::sync::Mutex::new(None));
     let reason_cell_for_handler = reason_cell.clone();
     let handler: crate::primitives::dismissable_layer::OnDismissRequest =
-        Arc::new(move |_host, _cx, req| {
+        Arc::new(move |_action_cx, req| {
             let mut lock = reason_cell_for_handler.lock().unwrap();
             *lock = Some(req.reason);
             req.prevent_default();
@@ -941,8 +941,8 @@ fn dismissible_popover_focus_outside_routes_through_dismiss_handler() {
 #[test]
 fn dismissible_popover_does_not_close_on_focus_change_to_trigger() {
     let window = AppWindowId::default();
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let open = app.models_mut().insert(false);

@@ -11,7 +11,7 @@ fn table_column_visibility_menu_item_updates_visibility_state() {
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
 
@@ -51,7 +51,7 @@ fn table_column_visibility_menu_item_updates_visibility_state() {
     );
     click_at(&mut ui, &mut app, &mut services, item);
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let changed = Rc::new(Cell::new(false));
     let visible = Rc::new(Cell::new(true));
     let changed_out = changed.clone();
@@ -103,7 +103,7 @@ fn table_column_visibility_menu_items_update_shared_visibility_state_and_filter_
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
 
@@ -184,7 +184,7 @@ fn table_column_visibility_menu_items_update_shared_visibility_state_and_filter_
     );
     click_at(&mut ui, &mut app, &mut services, status);
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let changed = Rc::new(Cell::new(false));
     let visible = Rc::new(Cell::new(true));
     let changed_out = changed.clone();
@@ -233,7 +233,7 @@ fn table_column_visibility_menu_items_update_shared_visibility_state_and_filter_
     assert!(applied_visible[2].visible());
     assert!(applied_visible[3].visible());
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let _root = run_frame(
         &mut ui,
         &mut app,

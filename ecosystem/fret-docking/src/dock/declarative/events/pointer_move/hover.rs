@@ -1,7 +1,7 @@
 use super::*;
 
-pub(super) fn update_pointer_move_hover<H: UiHost + 'static>(
-    cx: &mut fret_ui::managed_surface::ManagedSurfaceEventCx<'_, '_, H>,
+pub(super) fn update_pointer_move_hover(
+    cx: &mut fret_ui::managed_surface::ManagedSurfaceEventCx<'_, '_>,
     window: AppWindowId,
     position: fret_core::Point,
 ) {

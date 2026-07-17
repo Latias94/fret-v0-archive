@@ -45,9 +45,9 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                     .variant(shadcn::ButtonVariant::Ghost)
                     .size(shadcn::ButtonSize::Sm)
                     .test_id("ui-ai-reasoning-hooks-trigger")
-                    .on_activate(cx.actions().listen(move |host, action_cx| {
-                        let _ = host.models_mut().update(&open_model, |value| *value = !*value);
-                        host.notify(action_cx);
+                    .on_activate(cx.actions().listen(move |host| {
+                        let _ = host.update_model(&open_model, |value| *value = !*value);
+                        host.notify();
                     }))
                     .into_element(cx);
 

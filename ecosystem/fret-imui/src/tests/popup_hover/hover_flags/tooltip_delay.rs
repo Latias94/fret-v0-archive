@@ -11,7 +11,7 @@ fn hovered_for_tooltip_requires_stationary_and_delay_short_even_when_disabled() 
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
 
@@ -55,7 +55,7 @@ fn hovered_for_tooltip_requires_stationary_and_delay_short_even_when_disabled() 
         MouseButtons::default(),
     );
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     ui.request_semantics_snapshot();
     let _root = run_frame(
         &mut ui,
@@ -95,7 +95,7 @@ fn hovered_for_tooltip_requires_stationary_and_delay_short_even_when_disabled() 
         "expected hover timers to be scheduled; dispatched={dispatched}"
     );
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     ui.request_semantics_snapshot();
     let _root = run_frame(
         &mut ui,

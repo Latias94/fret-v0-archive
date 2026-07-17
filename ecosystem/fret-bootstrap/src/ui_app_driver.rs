@@ -1,7 +1,3 @@
-use fret_app::App;
-use fret_app::CommandId;
-use fret_app::Effect;
-use fret_app::Model;
 use fret_core::{
     AppWindowId, Color, Corners, Edges, Event, NodeId, Px, Rect, TextOverflow, TextWrap,
     UiServices, ViewportInputEvent,
@@ -11,6 +7,7 @@ use fret_launch::{
     WinitGlobalContext, WinitHotReloadContext, WinitRenderContext, WinitWindowContext,
 };
 use fret_render::{Renderer, WgpuContext};
+use fret_runtime::{Application, CommandId, Effect, Model};
 use fret_runtime::{FrameId, TickId};
 use fret_ui::element::Elements;
 use fret_ui::overlay_placement::LayoutDirection;
@@ -78,7 +75,7 @@ fn post_frame_ui_focus_request_can_apply(
 /// then focuses the original live element or dispatches the supplied UI-only fallback command.
 /// `guard` makes the transaction's authority explicit instead of overloading a missing element ID.
 pub fn defer_ui_focus_until_after_frame(
-    app: &mut App,
+    app: &mut Application,
     window: AppWindowId,
     guard: PostFrameUiFocusGuard,
     target: Option<fret_ui::elements::GlobalElementId>,
@@ -108,15 +105,15 @@ pub fn defer_ui_focus_until_after_frame(
 pub struct PostFrameUiFocusLifecycle;
 
 impl PostFrameUiFocusLifecycle {
-    pub fn begin_frame(app: &mut App, window: AppWindowId) {
+    pub fn begin_frame(app: &mut Application, window: AppWindowId) {
         promote_post_frame_ui_focus_requests(app, window);
     }
 
     pub fn finish_frame(
-        app: &mut App,
+        app: &mut Application,
         services: &mut dyn UiServices,
         window: AppWindowId,
-        ui: &mut UiTree<App>,
+        ui: &mut UiTree,
     ) {
         if ui.has_active_input_barrier() {
             return;
@@ -158,7 +155,7 @@ impl PostFrameUiFocusLifecycle {
         }
     }
 
-    pub fn clear_window(app: &mut App, window: AppWindowId) {
+    pub fn clear_window(app: &mut Application, window: AppWindowId) {
         clear_post_frame_ui_focus_requests(app, window);
     }
 }
@@ -168,7 +165,7 @@ impl PostFrameUiFocusLifecycle {
 /// The caller owns pending dispatch-source routing. Any domain outcome previously recorded in
 /// [`fret_runtime::WindowPendingCommandDispatchOutcomeService`] is consumed into the final trace.
 pub fn record_driver_handled_command_dispatch(
-    app: &mut App,
+    app: &mut Application,
     window: AppWindowId,
     command: &CommandId,
     source: &fret_runtime::CommandDispatchSourceV1,
@@ -206,7 +203,7 @@ pub fn record_driver_handled_command_dispatch(
     );
 }
 
-fn promote_post_frame_ui_focus_requests(app: &mut App, window: AppWindowId) {
+fn promote_post_frame_ui_focus_requests(app: &mut Application, window: AppWindowId) {
     app.with_global_mut_untracked(WindowPostFrameUiFocusService::default, |service, _app| {
         let Some(queue) = service.by_window.get_mut(&window) else {
             return;
@@ -218,7 +215,7 @@ fn promote_post_frame_ui_focus_requests(app: &mut App, window: AppWindowId) {
 }
 
 fn take_ready_post_frame_ui_focus_requests(
-    app: &mut App,
+    app: &mut Application,
     window: AppWindowId,
 ) -> Vec<PostFrameUiFocusRequest> {
     app.with_global_mut_untracked(WindowPostFrameUiFocusService::default, |service, _app| {
@@ -233,24 +230,24 @@ fn take_ready_post_frame_ui_focus_requests(
     })
 }
 
-fn clear_post_frame_ui_focus_requests(app: &mut App, window: AppWindowId) {
+fn clear_post_frame_ui_focus_requests(app: &mut Application, window: AppWindowId) {
     app.with_global_mut_untracked(WindowPostFrameUiFocusService::default, |service, _app| {
         service.by_window.remove(&window);
     });
 }
 
-type ViewFn<S> = for<'a> fn(&mut ElementContext<'a, App>, &mut S) -> ViewElements;
+type ViewFn<S> = for<'a> fn(&mut ElementContext<'a>, &mut S) -> ViewElements;
 
 type EventHookFn<S> =
-    fn(&mut App, &mut dyn UiServices, AppWindowId, &mut UiTree<App>, &mut S, &Event);
+    fn(&mut Application, &mut dyn UiServices, AppWindowId, &mut UiTree, &mut S, &Event);
 
-type AppEventHookFn<S> = fn(&mut App, AppWindowId, &mut S, &Event);
+type AppEventHookFn<S> = fn(&mut Application, AppWindowId, &mut S, &Event);
 
 type CommandHookFn<S> =
-    fn(&mut App, &mut dyn UiServices, AppWindowId, &mut UiTree<App>, &mut S, &CommandId);
+    fn(&mut Application, &mut dyn UiServices, AppWindowId, &mut UiTree, &mut S, &CommandId);
 
 type CommandBeforeUiHookFn<S> =
-    fn(&mut App, &mut dyn UiServices, AppWindowId, &mut UiTree<App>, &mut S, &CommandId) -> bool;
+    fn(&mut Application, &mut dyn UiServices, AppWindowId, &mut UiTree, &mut S, &CommandId) -> bool;
 
 /// Data-only routing context for app-owned command hooks that run before retained UI dispatch.
 ///
@@ -263,24 +260,30 @@ pub struct UiAppCommandBeforeUiContext<'a> {
     pub source_is_within_active_input_barrier_scope: bool,
 }
 
-type AppCommandBeforeUiHookFn<S> =
-    for<'a> fn(&mut App, AppWindowId, &mut S, &CommandId, UiAppCommandBeforeUiContext<'a>) -> bool;
+type AppCommandBeforeUiHookFn<S> = for<'a> fn(
+    &mut Application,
+    AppWindowId,
+    &mut S,
+    &CommandId,
+    UiAppCommandBeforeUiContext<'a>,
+) -> bool;
 
 type PreferencesHookFn<S> =
-    fn(&mut App, &mut dyn UiServices, AppWindowId, &mut UiTree<App>, &mut S);
+    fn(&mut Application, &mut dyn UiServices, AppWindowId, &mut UiTree, &mut S);
 
-type HotReloadHookFn<S> = fn(&mut App, &mut dyn UiServices, AppWindowId, &mut UiTree<App>, &mut S);
+type HotReloadHookFn<S> =
+    fn(&mut Application, &mut dyn UiServices, AppWindowId, &mut UiTree, &mut S);
 
 type ModelChangesHookFn<S> =
-    fn(&mut App, AppWindowId, &mut UiTree<App>, &mut S, &[fret_app::ModelId]);
+    fn(&mut Application, AppWindowId, &mut UiTree, &mut S, &[fret_runtime::ModelId]);
 type GlobalChangesHookFn<S> =
-    fn(&mut App, AppWindowId, &mut UiTree<App>, &mut S, &[std::any::TypeId]);
-type AppGlobalChangesHookFn<S> = fn(&mut App, AppWindowId, &mut S, &[std::any::TypeId]);
+    fn(&mut Application, AppWindowId, &mut UiTree, &mut S, &[std::any::TypeId]);
+type AppGlobalChangesHookFn<S> = fn(&mut Application, AppWindowId, &mut S, &[std::any::TypeId]);
 
 type RecordEngineFrameHookFn<S> = fn(
-    &mut App,
+    &mut Application,
     AppWindowId,
-    &mut UiTree<App>,
+    &mut UiTree,
     &mut S,
     &WgpuContext,
     &mut Renderer,
@@ -290,14 +293,14 @@ type RecordEngineFrameHookFn<S> = fn(
 ) -> EngineFrameUpdate;
 
 type RendererPerfSampleHookFn<S> = fn(
-    &mut App,
+    &mut Application,
     AppWindowId,
-    &mut UiTree<App>,
+    &mut UiTree,
     &mut S,
     Option<fret_render::RendererPerfFrameSample>,
 );
 
-type FrameStageHookFn<S> = fn(&mut App, AppWindowId, &mut S, UiAppFrameObservation);
+type FrameStageHookFn<S> = fn(&mut Application, AppWindowId, &mut S, UiAppFrameObservation);
 
 /// Ordered checkpoints emitted by the `UiAppDriver` frame path.
 ///
@@ -334,7 +337,7 @@ pub trait UiAppFrameStageSink {
 }
 
 fn record_frame_stage_into_sink<S: UiAppFrameStageSink>(
-    _app: &mut App,
+    _app: &mut Application,
     _window: AppWindowId,
     state: &mut S,
     observation: UiAppFrameObservation,
@@ -344,7 +347,7 @@ fn record_frame_stage_into_sink<S: UiAppFrameStageSink>(
 
 #[cfg(feature = "ui-app-command-palette")]
 pub type CommandPaletteOverlayFn =
-    for<'a> fn(&mut ElementContext<'a, App>, CommandPaletteOverlayCx, &mut ViewElements);
+    for<'a> fn(&mut ElementContext<'a>, CommandPaletteOverlayCx, &mut ViewElements);
 
 #[cfg(feature = "ui-app-command-palette")]
 #[derive(Debug, Clone)]
@@ -367,7 +370,7 @@ pub struct CommandPaletteOverlayCx {
 /// predictable (ADR 0105).
 pub struct UiAppDriver<S> {
     root_name: &'static str,
-    init_window: fn(&mut App, AppWindowId) -> S,
+    init_window: fn(&mut Application, AppWindowId) -> S,
     view: ViewFn<S>,
     close_on_window_close_requested: bool,
     #[cfg(feature = "ui-assets")]
@@ -385,15 +388,16 @@ pub struct UiAppDriver<S> {
     on_app_global_changes: Option<AppGlobalChangesHookFn<S>>,
     on_global_changes_middleware: Option<GlobalChangesHookFn<S>>,
 
-    window_create_spec:
-        Option<fn(&mut App, &fret_app::CreateWindowRequest) -> Option<WindowCreateSpec>>,
-    window_created: Option<fn(&mut App, &fret_app::CreateWindowRequest, AppWindowId)>,
-    before_close_window: Option<fn(&mut App, AppWindowId) -> bool>,
+    window_create_spec: Option<
+        fn(&mut Application, &fret_runtime::CreateWindowRequest) -> Option<WindowCreateSpec>,
+    >,
+    window_created: Option<fn(&mut Application, &fret_runtime::CreateWindowRequest, AppWindowId)>,
+    before_close_window: Option<fn(&mut Application, AppWindowId) -> bool>,
 
-    handle_global_command: Option<fn(&mut App, &mut dyn UiServices, CommandId)>,
+    handle_global_command: Option<fn(&mut Application, &mut dyn UiServices, CommandId)>,
 
-    viewport_input: Option<fn(&mut App, ViewportInputEvent)>,
-    dock_op: Option<fn(&mut App, fret_core::DockOp)>,
+    viewport_input: Option<fn(&mut Application, ViewportInputEvent)>,
+    dock_op: Option<fn(&mut Application, fret_core::DockOp)>,
     record_engine_frame: Option<RecordEngineFrameHookFn<S>>,
     renderer_perf_sample: Option<RendererPerfSampleHookFn<S>>,
     on_frame_stage: Option<FrameStageHookFn<S>>,
@@ -407,7 +411,7 @@ pub struct UiAppDriver<S> {
 impl<S> UiAppDriver<S> {
     pub fn new(
         root_name: &'static str,
-        init_window: fn(&mut App, AppWindowId) -> S,
+        init_window: fn(&mut Application, AppWindowId) -> S,
         view: ViewFn<S>,
     ) -> Self {
         Self {
@@ -558,7 +562,7 @@ impl<S> UiAppDriver<S> {
 
     pub fn window_create_spec(
         mut self,
-        f: fn(&mut App, &fret_app::CreateWindowRequest) -> Option<WindowCreateSpec>,
+        f: fn(&mut Application, &fret_runtime::CreateWindowRequest) -> Option<WindowCreateSpec>,
     ) -> Self {
         self.window_create_spec = Some(f);
         self
@@ -566,31 +570,31 @@ impl<S> UiAppDriver<S> {
 
     pub fn window_created(
         mut self,
-        f: fn(&mut App, &fret_app::CreateWindowRequest, AppWindowId),
+        f: fn(&mut Application, &fret_runtime::CreateWindowRequest, AppWindowId),
     ) -> Self {
         self.window_created = Some(f);
         self
     }
 
-    pub fn before_close_window(mut self, f: fn(&mut App, AppWindowId) -> bool) -> Self {
+    pub fn before_close_window(mut self, f: fn(&mut Application, AppWindowId) -> bool) -> Self {
         self.before_close_window = Some(f);
         self
     }
 
     pub fn handle_global_command(
         mut self,
-        f: fn(&mut App, &mut dyn UiServices, CommandId),
+        f: fn(&mut Application, &mut dyn UiServices, CommandId),
     ) -> Self {
         self.handle_global_command = Some(f);
         self
     }
 
-    pub fn viewport_input(mut self, f: fn(&mut App, ViewportInputEvent)) -> Self {
+    pub fn viewport_input(mut self, f: fn(&mut Application, ViewportInputEvent)) -> Self {
         self.viewport_input = Some(f);
         self
     }
 
-    pub fn dock_op(mut self, f: fn(&mut App, fret_core::DockOp)) -> Self {
+    pub fn dock_op(mut self, f: fn(&mut Application, fret_core::DockOp)) -> Self {
         self.dock_op = Some(f);
         self
     }
@@ -618,6 +622,7 @@ impl<S> UiAppDriver<S> {
             hooks.handle_global_command = Some(ui_app_handle_global_command::<S>);
             hooks.handle_model_changes = Some(ui_app_handle_model_changes::<S>);
             hooks.handle_global_changes = Some(ui_app_handle_global_changes::<S>);
+            hooks.handle_resource_changes = Some(ui_app_handle_resource_changes::<S>);
 
             hooks.hot_reload_window = Some(ui_app_hot_reload_window::<S>);
 
@@ -625,19 +630,10 @@ impl<S> UiAppDriver<S> {
             hooks.window_created = Some(ui_app_window_created::<S>);
             hooks.before_close_window = Some(ui_app_before_close_window::<S>);
 
-            hooks.semantics_snapshot = Some(ui_app_accessibility_snapshot::<S>);
-            hooks.accessibility_focus = Some(ui_app_accessibility_focus::<S>);
-            hooks.accessibility_invoke = Some(ui_app_accessibility_invoke::<S>);
-            hooks.accessibility_set_value_text = Some(ui_app_accessibility_set_value_text::<S>);
-            hooks.accessibility_set_value_numeric =
-                Some(ui_app_accessibility_set_value_numeric::<S>);
-            hooks.accessibility_decrement = Some(ui_app_accessibility_decrement::<S>);
-            hooks.accessibility_increment = Some(ui_app_accessibility_increment::<S>);
-            hooks.accessibility_scroll_by = Some(ui_app_accessibility_scroll_by::<S>);
-            hooks.accessibility_set_text_selection =
-                Some(ui_app_accessibility_set_text_selection::<S>);
-            hooks.accessibility_replace_selected_text =
-                Some(ui_app_accessibility_replace_selected_text::<S>);
+            hooks.accessibility_activation_requested =
+                Some(ui_app_accessibility_activation_requested::<S>);
+            hooks.published_semantics_snapshot = Some(ui_app_published_semantics_snapshot::<S>);
+            hooks.accessibility_action = Some(ui_app_accessibility_action::<S>);
 
             hooks.viewport_input = Some(ui_app_viewport_input::<S>);
             hooks.dock_op = Some(ui_app_dock_op::<S>);
@@ -656,7 +652,7 @@ impl<S: UiAppFrameStageSink> UiAppDriver<S> {
 }
 
 pub struct UiAppWindowState<S> {
-    pub ui: UiTree<App>,
+    pub ui: UiTree,
     pub root: Option<NodeId>,
     pub state: S,
     pending_invalidation: PendingInvalidationBatch,
@@ -664,14 +660,14 @@ pub struct UiAppWindowState<S> {
 
 #[derive(Debug, Default)]
 struct PendingInvalidationBatch {
-    models: Vec<fret_app::ModelId>,
-    models_seen: HashSet<fret_app::ModelId>,
+    models: Vec<fret_runtime::ModelId>,
+    models_seen: HashSet<fret_runtime::ModelId>,
     globals: Vec<std::any::TypeId>,
     globals_seen: HashSet<std::any::TypeId>,
 }
 
 impl PendingInvalidationBatch {
-    fn push_models(&mut self, changed: &[fret_app::ModelId]) {
+    fn push_models(&mut self, changed: &[fret_runtime::ModelId]) {
         for &id in changed {
             if self.models_seen.insert(id) {
                 self.models.push(id);
@@ -687,7 +683,7 @@ impl PendingInvalidationBatch {
         }
     }
 
-    fn take(&mut self) -> (Vec<fret_app::ModelId>, Vec<std::any::TypeId>) {
+    fn take(&mut self) -> (Vec<fret_runtime::ModelId>, Vec<std::any::TypeId>) {
         let models = std::mem::take(&mut self.models);
         let globals = std::mem::take(&mut self.globals);
         self.models_seen.clear();
@@ -699,8 +695,8 @@ impl PendingInvalidationBatch {
 #[cfg(feature = "ui-app-command-palette")]
 #[derive(Debug, Clone)]
 pub struct CommandPaletteModels {
-    pub open: fret_app::Model<bool>,
-    pub query: fret_app::Model<String>,
+    pub open: fret_runtime::Model<bool>,
+    pub query: fret_runtime::Model<String>,
     gating_handle: Option<fret_runtime::WindowCommandGatingHandle>,
 }
 
@@ -735,7 +731,11 @@ impl CommandPaletteService {
             .and_then(|models| models.gating_handle.take())
     }
 
-    fn ensure_window(&mut self, app: &mut App, window: AppWindowId) -> CommandPaletteModels {
+    fn ensure_window(
+        &mut self,
+        app: &mut Application,
+        window: AppWindowId,
+    ) -> CommandPaletteModels {
         if let Some(existing) = self.by_window.get(&window) {
             return existing.clone();
         }
@@ -751,7 +751,7 @@ impl CommandPaletteService {
 }
 
 #[cfg(feature = "ui-app-command-palette")]
-fn command_palette_toggle(app: &mut App, window: AppWindowId) -> bool {
+fn command_palette_toggle(app: &mut Application, window: AppWindowId) -> bool {
     let (next_open, prev_gating_handle) =
         app.with_global_mut(CommandPaletteService::default, |svc, app| {
             let models = svc.ensure_window(app, window);
@@ -800,7 +800,11 @@ fn command_palette_toggle(app: &mut App, window: AppWindowId) -> bool {
 }
 
 #[cfg(feature = "ui-app-command-palette")]
-fn command_palette_cleanup_gating_if_closed(app: &mut App, window: AppWindowId, open_now: bool) {
+fn command_palette_cleanup_gating_if_closed(
+    app: &mut Application,
+    window: AppWindowId,
+    open_now: bool,
+) {
     if open_now {
         return;
     }
@@ -821,7 +825,7 @@ fn command_palette_cleanup_gating_if_closed(app: &mut App, window: AppWindowId, 
 #[cfg(feature = "ui-app-command-palette")]
 fn render_command_palette_overlay_if_needed<S>(
     driver: &UiAppDriver<S>,
-    cx: &mut ElementContext<'_, App>,
+    cx: &mut ElementContext<'_>,
     out: &mut ViewElements,
 ) {
     if !driver.command_palette_enabled {
@@ -859,7 +863,7 @@ mod command_palette_gating_tests {
     #[test]
     fn command_palette_toggle_pushes_snapshot_and_cleanup_pops_when_closed() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         assert_eq!(command_palette_toggle(&mut app, window), true);
         assert!(
@@ -887,7 +891,7 @@ mod command_palette_gating_tests {
     #[test]
     fn command_palette_close_does_not_clear_other_pushed_overrides() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         assert_eq!(command_palette_toggle(&mut app, window), true);
 
@@ -929,7 +933,7 @@ mod command_palette_gating_tests {
     #[test]
     fn command_palette_cleanup_does_not_mark_service_changed_each_frame() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let _ = app.take_changed_globals();
         assert_eq!(command_palette_toggle(&mut app, window), true);
@@ -968,7 +972,11 @@ impl PreferencesOverlayService {
         self.by_window.get(&window).cloned()
     }
 
-    fn ensure_window(&mut self, app: &mut App, window: AppWindowId) -> PreferencesOverlayModels {
+    fn ensure_window(
+        &mut self,
+        app: &mut Application,
+        window: AppWindowId,
+    ) -> PreferencesOverlayModels {
         if let Some(existing) = self.by_window.get(&window) {
             return existing.clone();
         }
@@ -982,10 +990,10 @@ impl PreferencesOverlayService {
 }
 
 pub fn default_on_preferences<S>(
-    app: &mut App,
+    app: &mut Application,
     _services: &mut dyn UiServices,
     window: AppWindowId,
-    _ui: &mut UiTree<App>,
+    _ui: &mut UiTree,
     _state: &mut S,
 ) {
     app.with_global_mut(PreferencesOverlayService::default, |svc, app| {
@@ -995,7 +1003,7 @@ pub fn default_on_preferences<S>(
     app.request_redraw(window);
 }
 
-fn drive_preferences_overlay(cx: &mut ElementContext<'_, App>) {
+fn drive_preferences_overlay(cx: &mut ElementContext<'_>) {
     let Some(models) = cx
         .app
         .global::<PreferencesOverlayService>()
@@ -1072,9 +1080,9 @@ fn drive_preferences_overlay(cx: &mut ElementContext<'_, App>) {
                 ..Default::default()
             },
             move |cx, _st| {
-                cx.pressable_add_on_activate(std::sync::Arc::new(move |host, action_cx, _| {
-                    let _ = host.models_mut().update(&open, |v| *v = false);
-                    host.request_redraw(action_cx.window);
+                cx.pressable_add_on_activate(std::sync::Arc::new(move |action_cx, _| {
+                    let _ = action_cx.update_model(&open, |v| *v = false);
+                    action_cx.request_redraw();
                 }));
 
                 vec![cx.container(
@@ -1319,14 +1327,9 @@ fn drive_preferences_overlay(cx: &mut ElementContext<'_, App>) {
                                             },
                                             move |cx, _st| {
                                                 cx.pressable_add_on_activate(std::sync::Arc::new(
-                                                    move |host, action_cx, _| {
-                                                        let token = host.next_clipboard_token();
-                                                        host.push_effect(
-                                                            Effect::ClipboardWriteText {
-                                                                window: action_cx.window,
-                                                                token,
-                                                                text: text_for_copy.clone(),
-                                                            },
+                                                    move |action_cx, _| {
+                                                        action_cx.write_clipboard_text(
+                                                            text_for_copy.clone(),
                                                         );
                                                     },
                                                 ));
@@ -1414,7 +1417,7 @@ fn drive_preferences_overlay(cx: &mut ElementContext<'_, App>) {
     );
 
     let open = models.open.clone();
-    let children = dialog_prim::modal_dialog_layer_elements(
+    let children = dialog_prim::modal_dialog_layer_elements::<_, _>(
         cx,
         open.clone(),
         dialog_prim::DialogOptions::default(),
@@ -1598,7 +1601,7 @@ fn hotpatch_module_path_for_address(addr: usize) -> Option<std::path::PathBuf> {
     }
 }
 
-#[cfg(all(feature = "hotpatch-subsecond", not(target_arch = "wasm32")))]
+#[cfg(all(feature = "hotpatch-subsecond", not(target_arch = "wasm32"), windows))]
 fn hotpatch_head16(addr: usize) -> Option<[u8; 16]> {
     if addr == 0 {
         return None;
@@ -1632,7 +1635,7 @@ fn hotpatch_head_bytes(addr: usize, len: usize) -> Option<String> {
     }
 }
 
-#[cfg(all(feature = "hotpatch-subsecond", not(target_arch = "wasm32")))]
+#[cfg(all(feature = "hotpatch-subsecond", not(target_arch = "wasm32"), windows))]
 fn hotpatch_call_target_from_head16(addr: usize, head16: &[u8; 16]) -> Option<usize> {
     if addr == 0 {
         return None;
@@ -1650,7 +1653,7 @@ fn hotpatch_call_target_from_head16(addr: usize, head16: &[u8; 16]) -> Option<us
     Some(target as usize)
 }
 
-#[cfg(all(feature = "hotpatch-subsecond", not(target_arch = "wasm32")))]
+#[cfg(all(feature = "hotpatch-subsecond", not(target_arch = "wasm32"), windows))]
 fn hotpatch_abs_jmp_target_from_head16(head16: &[u8; 16]) -> Option<usize> {
     if head16[0] != 0x48 || head16[1] != 0xB8 || head16[10] != 0xFF || head16[11] != 0xE0 {
         return None;
@@ -1666,13 +1669,13 @@ fn hotpatch_abs_jmp_target_from_head16(head16: &[u8; 16]) -> Option<usize> {
 
 fn ui_app_create_window_state<S>(
     driver: &mut UiAppDriver<S>,
-    app: &mut App,
+    app: &mut Application,
     window: AppWindowId,
 ) -> UiAppWindowState<S> {
     #[cfg(not(target_arch = "wasm32"))]
     crate::dev_reload::DevReloadWatcher::install_if_enabled(app);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     ui.set_debug_enabled(
         std::env::var_os("FRET_UI_DEBUG_STATS").is_some_and(|v| !v.is_empty())
@@ -1821,7 +1824,7 @@ fn ui_app_handle_event<S>(
     }
 
     if driver.close_on_window_close_requested && matches!(event, Event::WindowCloseRequested) {
-        app.push_effect(Effect::Window(fret_app::WindowRequest::Close(window)));
+        app.push_effect(Effect::Window(fret_runtime::WindowRequest::Close(window)));
     }
 }
 
@@ -2001,16 +2004,36 @@ fn ui_app_handle_command<S>(
             }
         }
         fret_app::core_commands::APP_LOCALE_SWITCH_NEXT => {
-            if fret_app::core_commands::handle_locale_cycle_command(app, &command) {
-                app.request_redraw(window);
-                record_driver_handled_command_dispatch(
-                    app,
-                    window,
-                    &command,
-                    &pending_source,
-                    started_from_focus,
-                );
-                return;
+            match fret_app::core_commands::handle_locale_cycle_command(app, &command) {
+                Ok(true) => {
+                    app.request_redraw(window);
+                    record_driver_handled_command_dispatch(
+                        app,
+                        window,
+                        &command,
+                        &pending_source,
+                        started_from_focus,
+                    );
+                    return;
+                }
+                Ok(false) => {}
+                Err(error) => {
+                    #[cfg(feature = "tracing")]
+                    tracing::warn!(
+                        error = %error,
+                        "failed to update the locale Resource for the locale-cycle command"
+                    );
+                    #[cfg(not(feature = "tracing"))]
+                    let _ = error;
+                    record_driver_handled_command_dispatch(
+                        app,
+                        window,
+                        &command,
+                        &pending_source,
+                        started_from_focus,
+                    );
+                    return;
+                }
             }
         }
         fret_app::core_commands::APP_QUIT => {
@@ -2154,7 +2177,7 @@ fn ui_app_handle_global_command<S>(
 fn ui_app_handle_model_changes<S>(
     driver: &mut UiAppDriver<S>,
     context: WinitWindowContext<'_, UiAppWindowState<S>>,
-    changed: &[fret_app::ModelId],
+    changed: &[fret_runtime::ModelId],
 ) {
     let WinitWindowContext {
         app, window, state, ..
@@ -2244,6 +2267,18 @@ fn ui_app_handle_global_changes<S>(
         {
             f(app, window, &mut state.ui, &mut state.state, changed);
         }
+    }
+}
+
+fn ui_app_handle_resource_changes<S>(
+    _driver: &mut UiAppDriver<S>,
+    context: WinitWindowContext<'_, UiAppWindowState<S>>,
+    changed: &[fret_runtime::resource::ResourceChange],
+) {
+    let WinitWindowContext { app, window, .. } = context;
+
+    if !changed.is_empty() {
+        app.request_redraw(window);
     }
 }
 
@@ -2524,7 +2559,7 @@ fn measure_ui_driver_phase_for_frame<T>(
 
 fn ui_app_observe_frame_stage<S>(
     driver: &mut UiAppDriver<S>,
-    app: &mut App,
+    app: &mut Application,
     window: AppWindowId,
     state: &mut UiAppWindowState<S>,
     bounds: Rect,
@@ -3249,8 +3284,8 @@ fn ui_app_hot_reload_window<S>(
 
 fn ui_app_window_create_spec<S>(
     driver: &mut UiAppDriver<S>,
-    app: &mut App,
-    request: &fret_app::CreateWindowRequest,
+    app: &mut Application,
+    request: &fret_runtime::CreateWindowRequest,
 ) -> Option<WindowCreateSpec> {
     let Some(f) = driver.window_create_spec else {
         return None;
@@ -3270,8 +3305,8 @@ fn ui_app_window_create_spec<S>(
 
 fn ui_app_window_created<S>(
     driver: &mut UiAppDriver<S>,
-    app: &mut App,
-    request: &fret_app::CreateWindowRequest,
+    app: &mut Application,
+    request: &fret_runtime::CreateWindowRequest,
     new_window: AppWindowId,
 ) {
     if let Some(f) = driver.window_created {
@@ -3323,7 +3358,7 @@ fn ui_app_window_created<S>(
 
 fn ui_app_before_close_window<S>(
     driver: &mut UiAppDriver<S>,
-    app: &mut App,
+    app: &mut Application,
     window: AppWindowId,
 ) -> bool {
     let allow_close = match driver.before_close_window {
@@ -3347,143 +3382,39 @@ fn ui_app_before_close_window<S>(
     allow_close
 }
 
-fn ui_app_accessibility_snapshot<S>(
+fn ui_app_published_semantics_snapshot<S>(
     _driver: &mut UiAppDriver<S>,
-    _app: &mut App,
+    _app: &mut Application,
     _window: AppWindowId,
     state: &mut UiAppWindowState<S>,
-) -> Option<std::sync::Arc<fret_core::SemanticsSnapshot>> {
-    // Accessibility snapshots are requested by the runner after layout. Request when the tree is
-    // semantically dirty (or when no snapshot exists yet) so accessibility activation does not turn
-    // paint-only animation frames into full semantics rebuilds.
+) -> Option<fret_core::PublishedSemanticsSnapshot> {
     state.ui.request_semantics_snapshot_if_dirty();
-    state.ui.semantics_snapshot_arc()
+    state.ui.published_semantics_snapshot().cloned()
 }
 
-fn ui_app_accessibility_focus<S>(
+fn ui_app_accessibility_activation_requested<S>(
     _driver: &mut UiAppDriver<S>,
-    app: &mut App,
+    _app: &mut Application,
     _window: AppWindowId,
     state: &mut UiAppWindowState<S>,
-    target: NodeId,
 ) {
-    fret_ui_app::accessibility_actions::focus(&mut state.ui, app, target);
+    state.ui.request_semantics_snapshot_if_dirty();
 }
 
-fn ui_app_accessibility_invoke<S>(
+fn ui_app_accessibility_action<S>(
     _driver: &mut UiAppDriver<S>,
-    app: &mut App,
-    services: &mut dyn UiServices,
-    _window: AppWindowId,
+    app: &mut Application,
     state: &mut UiAppWindowState<S>,
-    target: NodeId,
-) {
-    fret_ui_app::accessibility_actions::invoke(&mut state.ui, app, services, target);
+    request: fret_core::SemanticsActionRequest,
+) -> fret_core::SemanticsActionOutcome {
+    state.ui.dispatch_accessibility_action(app, request)
 }
 
-fn ui_app_accessibility_set_value_text<S>(
-    _driver: &mut UiAppDriver<S>,
-    app: &mut App,
-    services: &mut dyn UiServices,
-    _window: AppWindowId,
-    state: &mut UiAppWindowState<S>,
-    target: NodeId,
-    value: &str,
+fn ui_app_viewport_input<S>(
+    driver: &mut UiAppDriver<S>,
+    app: &mut Application,
+    event: ViewportInputEvent,
 ) {
-    fret_ui_app::accessibility_actions::set_value_text(&mut state.ui, app, services, target, value);
-}
-
-fn ui_app_accessibility_set_value_numeric<S>(
-    _driver: &mut UiAppDriver<S>,
-    app: &mut App,
-    services: &mut dyn UiServices,
-    _window: AppWindowId,
-    state: &mut UiAppWindowState<S>,
-    target: NodeId,
-    value: f64,
-) {
-    fret_ui_app::accessibility_actions::set_value_numeric(
-        &mut state.ui,
-        app,
-        services,
-        target,
-        value,
-    );
-}
-
-fn ui_app_accessibility_decrement<S>(
-    _driver: &mut UiAppDriver<S>,
-    app: &mut App,
-    services: &mut dyn UiServices,
-    _window: AppWindowId,
-    state: &mut UiAppWindowState<S>,
-    target: NodeId,
-) {
-    fret_ui_app::accessibility_actions::decrement(&mut state.ui, app, services, target);
-}
-
-fn ui_app_accessibility_increment<S>(
-    _driver: &mut UiAppDriver<S>,
-    app: &mut App,
-    services: &mut dyn UiServices,
-    _window: AppWindowId,
-    state: &mut UiAppWindowState<S>,
-    target: NodeId,
-) {
-    fret_ui_app::accessibility_actions::increment(&mut state.ui, app, services, target);
-}
-
-fn ui_app_accessibility_scroll_by<S>(
-    _driver: &mut UiAppDriver<S>,
-    app: &mut App,
-    _window: AppWindowId,
-    state: &mut UiAppWindowState<S>,
-    target: NodeId,
-    dx: f64,
-    dy: f64,
-) {
-    fret_ui_app::accessibility_actions::scroll_by(&mut state.ui, app, target, dx, dy);
-}
-
-fn ui_app_accessibility_set_text_selection<S>(
-    _driver: &mut UiAppDriver<S>,
-    app: &mut App,
-    services: &mut dyn UiServices,
-    _window: AppWindowId,
-    state: &mut UiAppWindowState<S>,
-    target: NodeId,
-    anchor: u32,
-    focus: u32,
-) {
-    fret_ui_app::accessibility_actions::set_text_selection(
-        &mut state.ui,
-        app,
-        services,
-        target,
-        anchor,
-        focus,
-    );
-}
-
-fn ui_app_accessibility_replace_selected_text<S>(
-    _driver: &mut UiAppDriver<S>,
-    app: &mut App,
-    services: &mut dyn UiServices,
-    _window: AppWindowId,
-    state: &mut UiAppWindowState<S>,
-    target: NodeId,
-    value: &str,
-) {
-    fret_ui_app::accessibility_actions::replace_selected_text(
-        &mut state.ui,
-        app,
-        services,
-        target,
-        value,
-    );
-}
-
-fn ui_app_viewport_input<S>(driver: &mut UiAppDriver<S>, app: &mut App, event: ViewportInputEvent) {
     #[cfg(feature = "diagnostics")]
     {
         app.with_global_mut_untracked(UiDiagnosticsService::default, |svc, _app| {
@@ -3505,7 +3436,7 @@ fn ui_app_viewport_input<S>(driver: &mut UiAppDriver<S>, app: &mut App, event: V
     }
 }
 
-fn ui_app_dock_op<S>(driver: &mut UiAppDriver<S>, app: &mut App, op: fret_core::DockOp) {
+fn ui_app_dock_op<S>(driver: &mut UiAppDriver<S>, app: &mut Application, op: fret_core::DockOp) {
     if let Some(f) = driver.dock_op {
         #[cfg(all(feature = "hotpatch-subsecond", not(target_arch = "wasm32")))]
         {
@@ -3522,7 +3453,7 @@ fn ui_app_dock_op<S>(driver: &mut UiAppDriver<S>, app: &mut App, op: fret_core::
 
 fn ui_app_record_engine_frame<S>(
     driver: &mut UiAppDriver<S>,
-    app: &mut App,
+    app: &mut Application,
     window: AppWindowId,
     state: &mut UiAppWindowState<S>,
     context: &WgpuContext,
@@ -3571,7 +3502,7 @@ fn ui_app_record_engine_frame<S>(
 #[allow(clippy::needless_return)]
 fn ui_app_renderer_perf_sample<S>(
     driver: &mut UiAppDriver<S>,
-    app: &mut App,
+    app: &mut Application,
     window: AppWindowId,
     state: &mut UiAppWindowState<S>,
     sample: Option<fret_render::RendererPerfFrameSample>,
@@ -3593,8 +3524,8 @@ fn ui_app_renderer_perf_sample<S>(
     });
 }
 
-fn reset_ui_tree_for_hotpatch(app: &mut App, window: AppWindowId, ui: &mut UiTree<App>) {
-    let mut new_ui: UiTree<App> = UiTree::new();
+fn reset_ui_tree_for_hotpatch(app: &mut Application, window: AppWindowId, ui: &mut UiTree) {
+    let mut new_ui: UiTree = UiTree::new();
     new_ui.set_window(window);
 
     let old = std::mem::replace(ui, new_ui);
@@ -3624,7 +3555,7 @@ mod tests {
 
     #[test]
     fn post_frame_ui_focus_requests_preserve_fifo_order() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let window = AppWindowId::default();
         let first = fret_ui::elements::GlobalElementId(1);
         let second = fret_ui::elements::GlobalElementId(2);
@@ -3681,7 +3612,7 @@ mod tests {
 
     #[test]
     fn post_frame_ui_focus_requests_are_cleared_when_a_window_closes() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let window = AppWindowId::default();
         defer_ui_focus_until_after_frame(
             &mut app,
@@ -3764,12 +3695,12 @@ mod tests {
         ));
     }
 
-    fn init_window(app: &mut App, window: AppWindowId) -> u8 {
+    fn init_window(app: &mut Application, window: AppWindowId) -> u8 {
         let _ = (app, window);
         0
     }
 
-    fn view(_cx: &mut ElementContext<'_, App>, _st: &mut u8) -> ViewElements {
+    fn view(_cx: &mut ElementContext<'_>, _st: &mut u8) -> ViewElements {
         ViewElements::default()
     }
 
@@ -3849,7 +3780,7 @@ mod tests {
         }
     }
 
-    fn frame_harness_init(_app: &mut App, _window: AppWindowId) -> FrameHarnessSmokeState {
+    fn frame_harness_init(_app: &mut Application, _window: AppWindowId) -> FrameHarnessSmokeState {
         FrameHarnessSmokeState {
             dirty: true,
             ..Default::default()
@@ -3857,7 +3788,7 @@ mod tests {
     }
 
     fn frame_harness_view(
-        _cx: &mut ElementContext<'_, App>,
+        _cx: &mut ElementContext<'_>,
         state: &mut FrameHarnessSmokeState,
     ) -> ViewElements {
         state.rendered = true;
@@ -3871,12 +3802,12 @@ mod tests {
         third: Option<fret_ui::elements::GlobalElementId>,
     }
 
-    fn focus_batch_init(_app: &mut App, _window: AppWindowId) -> FocusBatchHarnessState {
+    fn focus_batch_init(_app: &mut Application, _window: AppWindowId) -> FocusBatchHarnessState {
         FocusBatchHarnessState::default()
     }
 
     fn focus_batch_view(
-        cx: &mut ElementContext<'_, App>,
+        cx: &mut ElementContext<'_>,
         state: &mut FocusBatchHarnessState,
     ) -> ViewElements {
         let props = fret_ui::element::PressableProps {
@@ -3899,10 +3830,10 @@ mod tests {
     }
 
     fn frame_harness_on_command(
-        _app: &mut App,
+        _app: &mut Application,
         _services: &mut dyn UiServices,
         _window: AppWindowId,
-        _ui: &mut UiTree<App>,
+        _ui: &mut UiTree,
         state: &mut FrameHarnessSmokeState,
         command: &CommandId,
     ) {
@@ -3910,10 +3841,10 @@ mod tests {
     }
 
     fn frame_harness_on_command_before_ui(
-        _app: &mut App,
+        _app: &mut Application,
         _services: &mut dyn UiServices,
         _window: AppWindowId,
-        _ui: &mut UiTree<App>,
+        _ui: &mut UiTree,
         state: &mut FrameHarnessSmokeState,
         command: &CommandId,
     ) -> bool {
@@ -3922,10 +3853,10 @@ mod tests {
     }
 
     fn frame_harness_legacy_hook_consumes_source(
-        app: &mut App,
+        app: &mut Application,
         _services: &mut dyn UiServices,
         window: AppWindowId,
-        _ui: &mut UiTree<App>,
+        _ui: &mut UiTree,
         state: &mut FrameHarnessSmokeState,
         command: &CommandId,
     ) -> bool {
@@ -3940,7 +3871,7 @@ mod tests {
     }
 
     fn frame_harness_on_app_command_before_ui(
-        _app: &mut App,
+        _app: &mut Application,
         _window: AppWindowId,
         state: &mut FrameHarnessSmokeState,
         command: &CommandId,
@@ -3954,10 +3885,10 @@ mod tests {
     }
 
     fn frame_harness_on_event(
-        _app: &mut App,
+        _app: &mut Application,
         _services: &mut dyn UiServices,
         _window: AppWindowId,
-        _ui: &mut UiTree<App>,
+        _ui: &mut UiTree,
         state: &mut FrameHarnessSmokeState,
         event: &Event,
     ) {
@@ -3996,7 +3927,7 @@ mod tests {
 
     fn render_test_frame<S>(
         driver: &mut UiAppDriver<S>,
-        app: &mut App,
+        app: &mut Application,
         services: &mut FakeUiServices,
         window: AppWindowId,
         state: &mut UiAppWindowState<S>,
@@ -4017,9 +3948,9 @@ mod tests {
     }
 
     fn middleware(
-        app: &mut App,
+        app: &mut Application,
         window: AppWindowId,
-        ui: &mut UiTree<App>,
+        ui: &mut UiTree,
         st: &mut u8,
         changed: &[TypeId],
     ) {
@@ -4029,9 +3960,9 @@ mod tests {
     }
 
     fn user_hook(
-        app: &mut App,
+        app: &mut Application,
         window: AppWindowId,
-        ui: &mut UiTree<App>,
+        ui: &mut UiTree,
         st: &mut u8,
         changed: &[TypeId],
     ) {
@@ -4046,7 +3977,7 @@ mod tests {
         MIDDLEWARE_SEQ.store(0, Ordering::SeqCst);
         USER_SEQ.store(0, Ordering::SeqCst);
 
-        let mut app = App::new();
+        let mut app = Application::new();
         let window = AppWindowId::default();
         let mut state = UiAppWindowState {
             ui: UiTree::default(),
@@ -4079,7 +4010,7 @@ mod tests {
 
     #[test]
     fn frame_stage_sink_observes_ui_app_render_order() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let window = AppWindowId::default();
         let mut services = FakeUiServices;
         let mut driver = UiAppDriver::new(
@@ -4110,8 +4041,30 @@ mod tests {
     }
 
     #[test]
+    fn accessibility_activation_requests_initial_semantics_before_the_render_pass() {
+        let mut app = Application::new();
+        let window = AppWindowId::default();
+        let mut services = FakeUiServices;
+        let mut driver = UiAppDriver::new(
+            "accessibility-activation",
+            frame_harness_init,
+            frame_harness_view,
+        );
+        let mut state = ui_app_create_window_state(&mut driver, &mut app, window);
+        assert!(state.ui.published_semantics_snapshot().is_none());
+
+        ui_app_accessibility_activation_requested(&mut driver, &mut app, window, &mut state);
+        render_test_frame(&mut driver, &mut app, &mut services, window, &mut state);
+
+        assert!(
+            state.ui.published_semantics_snapshot().is_some(),
+            "the activation turn must arm semantics before layout refreshes the initial tree"
+        );
+    }
+
+    #[test]
     fn post_frame_focus_batch_rechecks_guard_after_each_restore() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let window = AppWindowId::default();
         let mut services = FakeUiServices;
         let mut driver = UiAppDriver::new("focus-batch", focus_batch_init, focus_batch_view);
@@ -4153,7 +4106,7 @@ mod tests {
 
     #[test]
     fn frame_harness_workspace_smoke_covers_command_close_diagnostics_and_sequence() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let window = AppWindowId::default();
         let mut services = FakeUiServices;
         let mut driver = UiAppDriver::new(
@@ -4192,7 +4145,7 @@ mod tests {
             !effects_after_close.iter().any(|effect| {
                 matches!(
                     effect,
-                    Effect::Window(fret_app::WindowRequest::Close(close_window))
+                    Effect::Window(fret_runtime::WindowRequest::Close(close_window))
                         if *close_window == window
                 )
             }),
@@ -4227,7 +4180,7 @@ mod tests {
 
     #[test]
     fn command_before_ui_trace_preserves_source_and_entry_focus_state() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let window = AppWindowId::default();
         let mut services = FakeUiServices;
         let mut driver = UiAppDriver::new(
@@ -4318,7 +4271,7 @@ mod tests {
 
     #[test]
     fn repeated_same_command_preserves_fifo_sources_across_app_hook_cleanup() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let window = AppWindowId::default();
         let mut services = FakeUiServices;
         let mut driver = UiAppDriver::new(
@@ -4380,7 +4333,7 @@ mod tests {
 
     #[test]
     fn repeated_same_command_preserves_fifo_when_legacy_hook_consumes_its_source() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let window = AppWindowId::default();
         let mut services = FakeUiServices;
         let mut driver = UiAppDriver::new(
@@ -4442,7 +4395,7 @@ mod tests {
 
     #[test]
     fn command_before_first_frame_discards_only_its_restored_source() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let window = AppWindowId::default();
         let mut services = FakeUiServices;
         let mut driver = UiAppDriver::new(

@@ -75,8 +75,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                                 decl_text::text_paragraph(
                                     cx,
                                     "Open the child drawer, then drag its handle. The child should track the drag while the parent remains stationary.",
-                                )
-                                .into_element(cx),
+                                ),
                                 child,
                             ]
                         })

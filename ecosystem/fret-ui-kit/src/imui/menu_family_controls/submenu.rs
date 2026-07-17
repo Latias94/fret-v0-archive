@@ -1,7 +1,5 @@
 use std::sync::Arc;
 
-use fret_ui::UiHost;
-
 use crate::imui::{
     BeginSubmenuOptions, DisclosureResponse, ImUiFacade, UiWriterImUiFacadeExt, popup_overlay,
 };
@@ -11,10 +9,7 @@ mod popup;
 mod state;
 mod trigger;
 
-pub(in crate::imui) fn begin_submenu_with_options<
-    H: UiHost,
-    W: UiWriterImUiFacadeExt<H> + ?Sized,
->(
+pub(in crate::imui) fn begin_submenu_with_options<H, W: UiWriterImUiFacadeExt<H> + ?Sized>(
     ui: &mut W,
     id: &str,
     label: Arc<str>,

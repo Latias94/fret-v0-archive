@@ -1,4 +1,4 @@
-use fret_app::{App, Model};
+use fret_runtime::Model;
 use fret_core::Px;
 use fret_ui::element::{AnyElement, ContainerProps, LayoutStyle, Length, ViewCacheProps};
 use fret_ui::{ElementContext, Invalidation};
@@ -13,7 +13,7 @@ use crate::spec::{
 use crate::ui;
 
 pub(super) fn sidebar_view(
-    cx: &mut ElementContext<'_, App>,
+    cx: &mut ElementContext<'_>,
     theme: &Theme,
     bisect: u32,
     cache_sidebar: bool,
@@ -141,7 +141,7 @@ pub(super) fn sidebar_view(
 }
 
 pub(super) fn content_view(
-    cx: &mut ElementContext<'_, App>,
+    cx: &mut ElementContext<'_>,
     theme: &Theme,
     bisect: u32,
     cache_content: bool,

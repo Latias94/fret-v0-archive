@@ -1,4 +1,4 @@
-use fret_ui::{GlobalElementId, UiHost};
+use fret_ui::GlobalElementId;
 
 use super::{ImUiFacade, PopupModalOptions, UiWriterImUiFacadeExt};
 
@@ -8,7 +8,7 @@ mod layout;
 mod request;
 mod state;
 
-pub(super) fn begin_popup_modal_with_options<H: UiHost, W: UiWriterImUiFacadeExt<H> + ?Sized>(
+pub(super) fn begin_popup_modal_with_options<H, W: UiWriterImUiFacadeExt<H> + ?Sized>(
     ui: &mut W,
     id: &str,
     trigger: Option<GlobalElementId>,

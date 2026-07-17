@@ -1,9 +1,9 @@
-use fret_app::App;
 use fret_core::{
     AppWindowId, FrameId, PathCommand, PathConstraints, PathId, PathMetrics, PathService,
     PathStyle, Point, Px, Rect, SemanticsRole, Size as CoreSize, SvgId, SvgService, TextBlobId,
     TextConstraints, TextMetrics, TextService,
 };
+use fret_runtime::Application;
 use fret_runtime::Model;
 use fret_ui::Theme;
 use fret_ui::element::{ContainerProps, LayoutStyle, Length};
@@ -71,8 +71,8 @@ impl fret_core::MaterialService for FakeServices {
 }
 
 fn render_frame(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     window: AppWindowId,
     bounds: Rect,
@@ -151,8 +151,8 @@ fn render_frame(
 #[test]
 fn dropdown_menu_content_height_clamps_to_available_height() {
     let window = AppWindowId::default();
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
 

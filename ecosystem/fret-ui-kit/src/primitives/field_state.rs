@@ -11,7 +11,7 @@
 //! provider that components can query during `into_element` construction.
 
 use crate::primitives::control_registry::ControlId;
-use fret_ui::{ElementContext, UiHost};
+use fret_ui::ElementContext;
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct FieldState {
@@ -24,43 +24,40 @@ pub struct FieldControlAssociation {
     pub control_id: ControlId,
 }
 
-pub fn inherited_field_state<H: UiHost>(cx: &ElementContext<'_, H>) -> Option<FieldState> {
+pub fn inherited_field_state(cx: &ElementContext<'_>) -> Option<FieldState> {
     cx.provided::<FieldState>().copied()
 }
 
-pub fn use_field_state_in_scope<H: UiHost>(
-    cx: &ElementContext<'_, H>,
-    local: Option<FieldState>,
-) -> FieldState {
+pub fn use_field_state_in_scope(cx: &ElementContext<'_>, local: Option<FieldState>) -> FieldState {
     local.or(inherited_field_state(cx)).unwrap_or_default()
 }
 
-pub fn inherited_field_control_id<H: UiHost>(cx: &ElementContext<'_, H>) -> Option<ControlId> {
+pub fn inherited_field_control_id(cx: &ElementContext<'_>) -> Option<ControlId> {
     cx.provided::<FieldControlAssociation>()
         .map(|assoc| assoc.control_id.clone())
 }
 
-pub fn use_field_control_id_in_scope<H: UiHost>(
-    cx: &ElementContext<'_, H>,
+pub fn use_field_control_id_in_scope(
+    cx: &ElementContext<'_>,
     local: Option<ControlId>,
 ) -> Option<ControlId> {
     local.or_else(|| inherited_field_control_id(cx))
 }
 
 #[track_caller]
-pub fn with_field_state_provider<H: UiHost, R>(
-    cx: &mut ElementContext<'_, H>,
+pub fn with_field_state_provider<R>(
+    cx: &mut ElementContext<'_>,
     state: FieldState,
-    f: impl FnOnce(&mut ElementContext<'_, H>) -> R,
+    f: impl FnOnce(&mut ElementContext<'_>) -> R,
 ) -> R {
     cx.provide(state, f)
 }
 
 #[track_caller]
-pub fn with_field_control_association_provider<H: UiHost, R>(
-    cx: &mut ElementContext<'_, H>,
+pub fn with_field_control_association_provider<R>(
+    cx: &mut ElementContext<'_>,
     control_id: Option<ControlId>,
-    f: impl FnOnce(&mut ElementContext<'_, H>) -> R,
+    f: impl FnOnce(&mut ElementContext<'_>) -> R,
 ) -> R {
     if let Some(control_id) = control_id {
         cx.provide(FieldControlAssociation { control_id }, f)
@@ -73,8 +70,8 @@ pub fn with_field_control_association_provider<H: UiHost, R>(
 mod tests {
     use super::*;
 
-    use fret_app::App;
     use fret_core::{AppWindowId, Point, Px, Rect, Size};
+    use fret_runtime::Application;
 
     fn bounds() -> Rect {
         Rect::new(Point::new(Px(0.0), Px(0.0)), Size::new(Px(10.0), Px(10.0)))
@@ -83,7 +80,7 @@ mod tests {
     #[test]
     fn field_state_provider_inherits_and_restores() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         fret_ui::elements::with_element_cx(&mut app, window, bounds(), "test", |cx| {
             assert_eq!(inherited_field_state(cx), None);
@@ -122,7 +119,7 @@ mod tests {
     #[test]
     fn field_control_association_provider_inherits_and_restores() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let control_id = ControlId::from("field.control");
 
         fret_ui::elements::with_element_cx(&mut app, window, bounds(), "test", |cx| {

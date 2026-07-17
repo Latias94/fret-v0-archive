@@ -198,7 +198,7 @@ fn web_find_first_div_by_class_tokens<'a>(
 }
 
 fn carousel_card_content(
-    cx: &mut fret_ui::ElementContext<'_, App>,
+    cx: &mut fret_ui::ElementContext<'_>,
     number: u32,
     text_px: Px,
     line_height: Px,
@@ -235,7 +235,7 @@ fn carousel_card_content(
 }
 
 fn carousel_slide(
-    cx: &mut fret_ui::ElementContext<'_, App>,
+    cx: &mut fret_ui::ElementContext<'_>,
     number: u32,
     text_px: Px,
     line_height: Px,
@@ -261,7 +261,7 @@ fn assert_carousel_geometry_matches_web(
     web_name: &str,
     max_w: &str,
     web_item_tokens: &[&str],
-    build: impl FnOnce(&mut fret_ui::ElementContext<'_, App>) -> AnyElement,
+    build: impl FnOnce(&mut fret_ui::ElementContext<'_>) -> AnyElement,
 ) {
     let web = read_web_golden(web_name);
     let theme = web_theme(&web);

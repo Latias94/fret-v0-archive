@@ -6,7 +6,7 @@ use fret_core::{Color, Edges, Px};
 use fret_runtime::Model;
 use fret_ui::element::{AnchoredProps, LayoutStyle, Length, SizeStyle};
 use fret_ui::overlay_placement::{Align, Side};
-use fret_ui::{ElementContext, Invalidation, UiHost};
+use fret_ui::{ElementContext, Invalidation};
 use fret_ui_kit::OverlayPresence;
 use fret_ui_kit::primitives::dismissable_layer::DismissReason;
 use fret_ui_kit::primitives::{popper, tooltip as radix_tooltip};
@@ -16,8 +16,8 @@ use panel::color_tooltip_panel;
 use super::super::model::{format_hex, hsv_numeric_text, rgb_numeric_text};
 use super::super::{ColorEditAlphaPreview, ColorEditTooltipOptions};
 
-pub(in crate::controls::color_edit) fn request_color_tooltip_overlay<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(in crate::controls::color_edit) fn request_color_tooltip_overlay(
+    cx: &mut ElementContext<'_>,
     swatch_id: fret_ui::elements::GlobalElementId,
     open: Model<bool>,
     current: Color,
@@ -87,10 +87,10 @@ pub(in crate::controls::color_edit) fn request_color_tooltip_overlay<H: UiHost>(
     request.close_on_window_focus_lost = true;
     request.close_on_window_resize = true;
     request.dismissible_on_dismiss_request =
-        Some(Arc::new(move |host, action_cx, req| match req.reason {
+        Some(Arc::new(move |action_cx, req| match req.reason {
             DismissReason::Escape | DismissReason::OutsidePress { .. } => {
-                let _ = host.models_mut().update(&open, |value| *value = false);
-                host.request_redraw(action_cx.window);
+                let _ = action_cx.update_model(&open, |value| *value = false);
+                action_cx.request_redraw();
             }
             _ => req.prevent_default(),
         }));

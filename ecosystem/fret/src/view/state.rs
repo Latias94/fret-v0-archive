@@ -1,17 +1,15 @@
 use std::any::Any;
 use std::hash::Hash;
 
-use fret_ui::UiHost;
-
 use super::{AppUi, LocalState, WatchedState};
 
 /// Grouped LocalState-first helpers for the default app authoring surface.
 #[doc(hidden)]
-pub struct AppUiState<'view, 'cx, 'a, H: UiHost> {
-    pub(super) cx: &'view mut AppUi<'cx, 'a, H>,
+pub struct AppUiState<'view, 'cx, 'a> {
+    pub(super) cx: &'view mut AppUi<'cx, 'a>,
 }
 
-impl<'view, 'cx, 'a, H: UiHost> AppUiState<'view, 'cx, 'a, H> {
+impl<'view, 'cx, 'a> AppUiState<'view, 'cx, 'a> {
     #[track_caller]
     pub fn local<T>(self) -> LocalState<T>
     where
@@ -36,10 +34,7 @@ impl<'view, 'cx, 'a, H: UiHost> AppUiState<'view, 'cx, 'a, H> {
         self.cx.local_with(init)
     }
 
-    pub fn watch<T: Any>(
-        self,
-        local: &'view LocalState<T>,
-    ) -> WatchedState<'view, 'view, 'a, H, T> {
+    pub fn watch<T: Any>(self, local: &'view LocalState<T>) -> WatchedState<'view, 'view, 'a, T> {
         self.cx.watch_local(local)
     }
 }

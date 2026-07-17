@@ -2,8 +2,8 @@ use std::sync::Arc;
 
 use fret_core::{Color, Px};
 use fret_runtime::Model;
+use fret_ui::ElementContext;
 use fret_ui::element::{AnyElement, LayoutStyle, Length, PressableA11y, PressableProps, SizeStyle};
-use fret_ui::{ElementContext, UiHost};
 
 use super::super::HSV_PICKER_SIZE;
 use super::alpha_percent_text;
@@ -14,8 +14,8 @@ mod surface;
 use pointer::{install_alpha_bar_pointer_handlers, install_vertical_alpha_bar_pointer_handlers};
 use surface::{alpha_bar_surface, vertical_alpha_bar_surface};
 
-pub(in crate::controls::color_edit::popup) fn vertical_alpha_bar<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(in crate::controls::color_edit::popup) fn vertical_alpha_bar(
+    cx: &mut ElementContext<'_>,
     current: Color,
     model: Model<Color>,
     draft: Model<String>,
@@ -59,8 +59,8 @@ pub(in crate::controls::color_edit::popup) fn vertical_alpha_bar<H: UiHost>(
     bar.a11y_value(value)
 }
 
-pub(in crate::controls::color_edit::popup) fn alpha_bar<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(in crate::controls::color_edit::popup) fn alpha_bar(
+    cx: &mut ElementContext<'_>,
     current: Color,
     model: Model<Color>,
     draft: Model<String>,

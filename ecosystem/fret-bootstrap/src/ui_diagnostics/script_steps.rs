@@ -100,7 +100,7 @@ pub(super) fn handle_window_effect_steps(
                 let size = fret_core::Size::new(fret_core::Px(width_px), fret_core::Px(height_px));
                 output
                     .effects
-                    .push(Effect::Window(fret_app::WindowRequest::SetInnerSize {
+                    .push(Effect::Window(fret_runtime::WindowRequest::SetInnerSize {
                         window: target_window,
                         size,
                     }));
@@ -176,7 +176,7 @@ pub(super) fn handle_window_effect_steps(
                 let patch = window_style_request_from_patch(style);
                 output
                     .effects
-                    .push(Effect::Window(fret_app::WindowRequest::SetStyle {
+                    .push(Effect::Window(fret_runtime::WindowRequest::SetStyle {
                         window: target_window,
                         style: patch,
                     }));
@@ -206,15 +206,15 @@ pub(super) fn handle_window_effect_steps(
                 anchor_window,
                 target_window.as_ref(),
             ) {
-                output
-                    .effects
-                    .push(Effect::Window(fret_app::WindowRequest::SetOuterPosition {
+                output.effects.push(Effect::Window(
+                    fret_runtime::WindowRequest::SetOuterPosition {
                         window: target_window,
                         position: fret_core::WindowLogicalPosition {
                             x: x_px.round() as i32,
                             y: y_px.round() as i32,
                         },
-                    }));
+                    },
+                ));
                 active.wait_until = None;
                 active.screenshot_wait = None;
                 active.next_step = active.next_step.saturating_add(1);
@@ -463,7 +463,7 @@ pub(super) fn handle_window_effect_steps(
             ) {
                 output
                     .effects
-                    .push(Effect::Window(fret_app::WindowRequest::Raise {
+                    .push(Effect::Window(fret_runtime::WindowRequest::Raise {
                         window: target_window,
                         sender: Some(window),
                     }));
@@ -599,7 +599,7 @@ pub(super) fn handle_window_effect_steps(
 
 pub(super) fn handle_effect_only_steps(
     svc: &mut UiDiagnosticsService,
-    app: &mut App,
+    app: &mut Application,
     window: AppWindowId,
     step: UiActionStepV2,
     active: &mut ActiveScript,
@@ -854,7 +854,7 @@ fn window_style_request_from_patch(
 
 pub(super) fn handle_capture_steps(
     svc: &mut UiDiagnosticsService,
-    app: &App,
+    app: &Application,
     window: AppWindowId,
     step_index: usize,
     step: UiActionStepV2,
@@ -1045,14 +1045,14 @@ pub(super) fn handle_capture_steps(
 
 pub(super) fn handle_capture_layout_sidecar_step(
     svc: &mut UiDiagnosticsService,
-    app: &mut App,
+    app: &mut Application,
     window: AppWindowId,
     _window_bounds: Rect,
     step_index: usize,
     label: Option<String>,
     root_label_filter: Option<String>,
     _scale_factor: f32,
-    ui: &mut Option<&mut UiTree<App>>,
+    ui: &mut Option<&mut UiTree>,
     active: &mut ActiveScript,
     output: &mut UiScriptFrameOutput,
 ) -> bool {

@@ -1,7 +1,6 @@
 use std::time::Duration;
 
 use fret_ui::ElementContext;
-use fret_ui::UiHost;
 use fret_ui::theme::CubicBezier;
 
 use crate::declarative::transition;
@@ -14,17 +13,13 @@ use crate::headless::presence::{PresenceOutput, ScaleFadePresenceOutput};
 /// - it holds a continuous-frames lease while animating,
 /// - and it requests redraws while animating.
 #[track_caller]
-pub fn fade_presence<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-    open: bool,
-    fade_ticks: u64,
-) -> PresenceOutput {
+pub fn fade_presence(cx: &mut ElementContext<'_>, open: bool, fade_ticks: u64) -> PresenceOutput {
     fade_presence_with_durations(cx, open, fade_ticks, fade_ticks)
 }
 
 #[track_caller]
-pub fn fade_presence_with_durations<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn fade_presence_with_durations(
+    cx: &mut ElementContext<'_>,
     open: bool,
     open_ticks: u64,
     close_ticks: u64,
@@ -44,8 +39,8 @@ pub fn fade_presence_with_durations<H: UiHost>(
 }
 
 #[track_caller]
-pub fn fade_presence_with_durations_and_cubic_bezier<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn fade_presence_with_durations_and_cubic_bezier(
+    cx: &mut ElementContext<'_>,
     open: bool,
     open_ticks: u64,
     close_ticks: u64,
@@ -66,8 +61,8 @@ pub fn fade_presence_with_durations_and_cubic_bezier<H: UiHost>(
 }
 
 #[track_caller]
-pub fn fade_presence_with_durations_and_cubic_bezier_duration<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn fade_presence_with_durations_and_cubic_bezier_duration(
+    cx: &mut ElementContext<'_>,
     open: bool,
     open_duration: Duration,
     close_duration: Duration,
@@ -89,8 +84,8 @@ pub fn fade_presence_with_durations_and_cubic_bezier_duration<H: UiHost>(
 
 /// Drive a scale+fade presence transition using the UI runtime's monotonic frame clock.
 #[track_caller]
-pub fn scale_fade_presence<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn scale_fade_presence(
+    cx: &mut ElementContext<'_>,
     open: bool,
     ticks: u64,
     from_scale: f32,
@@ -101,8 +96,8 @@ pub fn scale_fade_presence<H: UiHost>(
 
 /// Drive a scale+fade presence transition with separate open/close durations.
 #[track_caller]
-pub fn scale_fade_presence_with_durations<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn scale_fade_presence_with_durations(
+    cx: &mut ElementContext<'_>,
     open: bool,
     open_ticks: u64,
     close_ticks: u64,
@@ -121,8 +116,8 @@ pub fn scale_fade_presence_with_durations<H: UiHost>(
 }
 
 #[track_caller]
-pub fn scale_fade_presence_with_durations_and_easing<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn scale_fade_presence_with_durations_and_easing(
+    cx: &mut ElementContext<'_>,
     open: bool,
     open_ticks: u64,
     close_ticks: u64,
@@ -147,8 +142,8 @@ pub fn scale_fade_presence_with_durations_and_easing<H: UiHost>(
 }
 
 #[track_caller]
-pub fn scale_fade_presence_with_durations_and_cubic_bezier<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn scale_fade_presence_with_durations_and_cubic_bezier(
+    cx: &mut ElementContext<'_>,
     open: bool,
     open_ticks: u64,
     close_ticks: u64,
@@ -173,8 +168,8 @@ pub fn scale_fade_presence_with_durations_and_cubic_bezier<H: UiHost>(
 }
 
 #[track_caller]
-pub fn scale_fade_presence_with_durations_and_cubic_bezier_duration<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn scale_fade_presence_with_durations_and_cubic_bezier_duration(
+    cx: &mut ElementContext<'_>,
     open: bool,
     open_duration: Duration,
     close_duration: Duration,

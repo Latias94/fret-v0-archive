@@ -214,7 +214,7 @@ fn observe_tree_case(
 ) -> Result<ObservedTree, ScenarioObserveError> {
     let window = AppWindowId::default();
     let mut app = crate::test_host::TestHost::new();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     ui.set_debug_enabled(true);
     ui.set_view_cache_enabled(true);
@@ -293,7 +293,7 @@ fn observe_tree_case(
 #[allow(clippy::too_many_arguments)]
 fn apply_step(
     app: &mut crate::test_host::TestHost,
-    ui: &mut UiTree<crate::test_host::TestHost>,
+    ui: &mut UiTree,
     window: AppWindowId,
     ids: &HashMap<String, fret_core::NodeId>,
     nodes: &[TreeNodeSpec],
@@ -468,10 +468,11 @@ fn register_scroll_surface(
         );
     });
 
+    let frame_id = app.frame_id();
     crate::declarative::frame::register_scroll_handle_bindings_batch(
         app,
         window,
-        app.frame_id(),
+        frame_id,
         [crate::declarative::frame::ScrollHandleBinding {
             handle_key: handle.binding_key(),
             element,
@@ -535,7 +536,7 @@ fn seed_virtual_list_state(
 }
 
 fn append_metrics(
-    ui: &UiTree<crate::test_host::TestHost>,
+    ui: &UiTree,
     ids: &HashMap<String, fret_core::NodeId>,
     nodes: &[TreeNodeSpec],
     observed: &mut ObservedTree,
@@ -603,7 +604,7 @@ fn append_metrics(
 }
 
 fn append_scroll_handle_change_metrics(
-    ui: &UiTree<crate::test_host::TestHost>,
+    ui: &UiTree,
     observed: &mut ObservedTree,
     prefix: Option<&str>,
     baseline: DebugBaseline,
@@ -685,7 +686,7 @@ fn append_scroll_handle_change_metrics(
 }
 
 fn append_invalidation_walk_metrics(
-    ui: &UiTree<crate::test_host::TestHost>,
+    ui: &UiTree,
     observed: &mut ObservedTree,
     prefix: Option<&str>,
     baseline: DebugBaseline,
@@ -780,7 +781,7 @@ fn lookup_node(
 }
 
 fn lookup_existing_node(
-    ui: &UiTree<crate::test_host::TestHost>,
+    ui: &UiTree,
     ids: &HashMap<String, fret_core::NodeId>,
     node: &str,
 ) -> Result<fret_core::NodeId, ScenarioObserveError> {

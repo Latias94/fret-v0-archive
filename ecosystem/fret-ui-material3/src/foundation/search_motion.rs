@@ -6,8 +6,8 @@
 //! is recipe-specific.
 
 use fret_core::{Point, Px, Rect, Transform2D};
+use fret_ui::Theme;
 use fret_ui::elements::ElementContext;
-use fret_ui::{Theme, UiHost};
 
 use crate::foundation::motion_roles::{MaterialMotionRole, material_motion_spring_in_scope};
 use crate::motion::SpringAnimator;
@@ -33,8 +33,8 @@ struct SearchMotionRuntime {
     closing_started_at: Option<u64>,
 }
 
-pub(crate) fn drive_search_motion<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(crate) fn drive_search_motion(
+    cx: &mut ElementContext<'_>,
     open: bool,
     kind: SearchMotionKind,
     close_grace_frames: Option<u64>,

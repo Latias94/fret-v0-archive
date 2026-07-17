@@ -1,6 +1,6 @@
 use fret_core::Px;
+use fret_ui::ElementContext;
 use fret_ui::element::{AnyElement, LayoutStyle, Length};
-use fret_ui::{ElementContext, UiHost};
 
 use crate::imui::TableOptions;
 
@@ -8,8 +8,8 @@ mod horizontal;
 
 use horizontal::table_h_flex;
 
-pub(super) fn table_row_outer_group<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn table_row_outer_group(
+    cx: &mut ElementContext<'_>,
     children: Vec<AnyElement>,
 ) -> AnyElement {
     let mut layout = LayoutStyle::default();
@@ -26,8 +26,8 @@ pub(super) fn table_row_outer_group<H: UiHost>(
     )
 }
 
-pub(super) fn table_fill_row_group<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn table_fill_row_group(
+    cx: &mut ElementContext<'_>,
     cells: Vec<AnyElement>,
     options: &TableOptions,
 ) -> AnyElement {
@@ -40,8 +40,8 @@ pub(super) fn table_fill_row_group<H: UiHost>(
     table_h_flex(cx, cells, options.column_gap.clone(), layout)
 }
 
-pub(super) fn table_pinned_row_group<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn table_pinned_row_group(
+    cx: &mut ElementContext<'_>,
     cells: Vec<AnyElement>,
     options: &TableOptions,
 ) -> AnyElement {
@@ -51,8 +51,8 @@ pub(super) fn table_pinned_row_group<H: UiHost>(
     table_h_flex(cx, cells, options.column_gap.clone(), layout)
 }
 
-pub(super) fn table_scroll_content_row_group<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn table_scroll_content_row_group(
+    cx: &mut ElementContext<'_>,
     cells: Vec<AnyElement>,
     options: &TableOptions,
 ) -> AnyElement {

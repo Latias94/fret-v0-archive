@@ -101,9 +101,13 @@ pub use scene::{
     SceneValidationError, SceneValidationErrorKind, SweepGradient, TileMode, UvPoint, UvRect,
 };
 pub use semantics::{
-    SemanticsActions, SemanticsCheckedState, SemanticsFlags, SemanticsInlineSpan, SemanticsInvalid,
-    SemanticsLive, SemanticsNode, SemanticsNodeExtra, SemanticsNumeric, SemanticsOrientation,
-    SemanticsPressedState, SemanticsRole, SemanticsRoot, SemanticsScroll, SemanticsSnapshot,
+    PublishedSemanticsSnapshot, SemanticsAction, SemanticsActionOutcome,
+    SemanticsActionRejectReason, SemanticsActionRequest, SemanticsActionValue, SemanticsActions,
+    SemanticsCheckedState, SemanticsFlags, SemanticsInlineSpan, SemanticsInvalid, SemanticsLive,
+    SemanticsNode, SemanticsNodeExtra, SemanticsNumeric, SemanticsNumericValue,
+    SemanticsOrientation, SemanticsPressedState, SemanticsRevision, SemanticsRevisionError,
+    SemanticsRole, SemanticsRoot, SemanticsScroll, SemanticsScrollDelta, SemanticsSnapshot,
+    SemanticsTextSelection, SemanticsTreeId, SemanticsTreeIdError,
 };
 pub use services::UiServices;
 pub use share::{ShareItem, ShareSheetOutcome};

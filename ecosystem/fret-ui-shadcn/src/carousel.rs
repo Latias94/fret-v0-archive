@@ -6,15 +6,16 @@ use fret_core::{
     Edges, KeyCode, LayoutDirection, MouseButton, Point, Px, SemanticsOrientation, SemanticsRole,
 };
 use fret_icons::ids;
-use fret_runtime::{Effect, Model, ModelHost, ModelStore, TimerToken};
+use fret_runtime::{Model, ModelHost, ModelStore, TimerToken};
 use fret_ui::action::{
-    ActionCx, ActivateReason, KeyDownCx, OnKeyDown, OnWheel, UiActionHost, WheelCx,
+    ActionCx, ActivateReason, FocusActionCx, KeyDownCx, OnKeyDown, OnWheel, PointerActionCx,
+    WheelCx,
 };
 use fret_ui::element::{
     AnyElement, ContainerProps, CrossAlign, ElementKind, FlexProps, HoverRegionProps, LayoutStyle,
     MainAlign, PointerRegionProps, RenderTransformProps, SemanticsDecoration, VisualTransformProps,
 };
-use fret_ui::{ElementContext, Invalidation, Theme, UiHost};
+use fret_ui::{ElementContext, Invalidation, Theme};
 use fret_ui_headless::carousel as headless_carousel;
 use fret_ui_headless::embla as headless_embla;
 use fret_ui_headless::snap_points as headless_snap_points;
@@ -310,6 +311,30 @@ impl CarouselAutoplayApi {
 
     pub fn reset(&self, host: &mut impl ModelHost) {
         let _ = host.update_model(&self.commands, |q, _| {
+            q.pending.push(CarouselAutoplayCommand::Reset);
+        });
+    }
+
+    pub fn play_action(&self, action_cx: &mut ActionCx<'_>) {
+        let _ = action_cx.update_model(&self.commands, |q| {
+            q.pending.push(CarouselAutoplayCommand::Play);
+        });
+    }
+
+    pub fn stop_action(&self, action_cx: &mut ActionCx<'_>) {
+        let _ = action_cx.update_model(&self.commands, |q| {
+            q.pending.push(CarouselAutoplayCommand::Stop);
+        });
+    }
+
+    pub fn pause_action(&self, action_cx: &mut ActionCx<'_>) {
+        let _ = action_cx.update_model(&self.commands, |q| {
+            q.pending.push(CarouselAutoplayCommand::Pause);
+        });
+    }
+
+    pub fn reset_action(&self, action_cx: &mut ActionCx<'_>) {
+        let _ = action_cx.update_model(&self.commands, |q| {
             q.pending.push(CarouselAutoplayCommand::Reset);
         });
     }
@@ -1037,8 +1062,8 @@ fn autoplay_time_until_next(now: Instant, runtime: CarouselRuntime) -> Option<Du
     Some(delay.saturating_sub(elapsed))
 }
 
-fn carousel_models<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn carousel_models(
+    cx: &mut ElementContext<'_>,
     options_base: CarouselOptions,
 ) -> (
     Model<usize>,
@@ -1072,32 +1097,28 @@ fn carousel_models<H: UiHost>(
     )
 }
 
-fn carousel_api_commands_model<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-) -> Model<CarouselCommandQueue> {
+fn carousel_api_commands_model(cx: &mut ElementContext<'_>) -> Model<CarouselCommandQueue> {
     cx.local_model_keyed("api_commands", CarouselCommandQueue::default)
 }
 
-fn carousel_autoplay_commands_model<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn carousel_autoplay_commands_model(
+    cx: &mut ElementContext<'_>,
 ) -> Model<CarouselAutoplayCommandQueue> {
     cx.local_model_keyed("autoplay_commands", CarouselAutoplayCommandQueue::default)
 }
 
-fn carousel_autoplay_snapshot_model<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn carousel_autoplay_snapshot_model(
+    cx: &mut ElementContext<'_>,
 ) -> Model<CarouselAutoplayApiSnapshot> {
     cx.local_model_keyed("autoplay_snapshot", CarouselAutoplayApiSnapshot::default)
 }
 
-fn carousel_autoplay_delays_model<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-) -> Model<Option<Arc<[Duration]>>> {
+fn carousel_autoplay_delays_model(cx: &mut ElementContext<'_>) -> Model<Option<Arc<[Duration]>>> {
     cx.local_model_keyed("autoplay_delays", || None::<Arc<[Duration]>>)
 }
 
-fn carousel_slides_in_view_tracker_model<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn carousel_slides_in_view_tracker_model(
+    cx: &mut ElementContext<'_>,
 ) -> Model<headless_embla::slides_in_view::SlidesInViewTracker> {
     cx.local_model_keyed(
         "slides_in_view_tracker",
@@ -1105,16 +1126,16 @@ fn carousel_slides_in_view_tracker_model<H: UiHost>(
     )
 }
 
-fn carousel_slide_content_ids_model<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn carousel_slide_content_ids_model(
+    cx: &mut ElementContext<'_>,
 ) -> Model<Arc<[fret_ui::elements::GlobalElementId]>> {
     cx.local_model_keyed("slide_content_ids", || {
         Arc::from(Vec::<fret_ui::elements::GlobalElementId>::new())
     })
 }
 
-fn carousel_parts_models<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn carousel_parts_models(
+    cx: &mut ElementContext<'_>,
 ) -> (Model<Option<CarouselApi>>, Model<CarouselApiSnapshot>) {
     (
         cx.local_model_keyed("api_handle", || None::<CarouselApi>),
@@ -1412,10 +1433,10 @@ impl Carousel {
     /// This is a thin adapter over [`Carousel::into_element`] that accepts shadcn-style parts
     /// (`CarouselContent`, `CarouselItem`, `CarouselPrevious`, `CarouselNext`).
     #[track_caller]
-    pub fn into_element_parts<H: UiHost>(
+    pub fn into_element_parts(
         self,
-        cx: &mut ElementContext<'_, H>,
-        content: impl FnOnce(&mut ElementContext<'_, H>) -> CarouselContent,
+        cx: &mut ElementContext<'_>,
+        content: impl FnOnce(&mut ElementContext<'_>) -> CarouselContent,
         previous: CarouselPrevious,
         next: CarouselNext,
     ) -> AnyElement {
@@ -1452,9 +1473,9 @@ impl Carousel {
     /// Use this when the parts are already assembled as a `CarouselContent` value and the caller
     /// does not need `cx` during content construction.
     #[track_caller]
-    pub fn into_element_parts_content<H: UiHost>(
+    pub fn into_element_parts_content(
         self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         content: CarouselContent,
         previous: CarouselPrevious,
         next: CarouselNext,
@@ -1463,7 +1484,7 @@ impl Carousel {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         cx.scope(|cx| {
             let theme = Theme::global(&*cx.app).snapshot();
             let orientation = self.orientation;
@@ -1576,7 +1597,7 @@ impl Carousel {
                 _ => None,
             };
 
-            let render_root = |cx: &mut ElementContext<'_, H>| {
+            let render_root = |cx: &mut ElementContext<'_>| {
                 let root_layout = decl_style::layout_style(
                     &theme,
                     // Upstream shadcn places the prev/next controls outside the viewport (`-left-12` /
@@ -2050,7 +2071,8 @@ impl Carousel {
             let embla_duration_for_down = options.embla_duration;
             let skip_snaps_for_down = options.skip_snaps;
             let drag_free_for_down = options.drag_free;
-            let on_down: fret_ui::action::OnPointerDown = Arc::new(move |host, _cx, down| {
+            let on_down: fret_ui::action::OnPointerDown =
+                Arc::new(move |host: &mut PointerActionCx<'_>, down| {
                 if down.button != MouseButton::Left {
                     return false;
                 }
@@ -2066,34 +2088,28 @@ impl Carousel {
                         return false;
                     }
                     let settling = host
-                        .models_mut()
-                        .read(&runtime_for_down, |st| st.embla_settling)
-                        .ok()
+                        .read_model(&runtime_for_down, |st| st.embla_settling)
                         .unwrap_or(false);
                     if !settling {
                         return false;
                     }
-                    host.models_mut()
-                        .read(&embla_engine_for_down, |v| {
+                    host.read_model(&embla_engine_for_down, |v| {
                             v.as_ref().is_some_and(|engine| {
                                 (engine.scroll_body.target() - engine.scroll_body.location()).abs()
                                     >= 2.0
                             })
                         })
-                        .ok()
                         .unwrap_or(false)
                 })();
 
                 if autoplay_stop_for_down {
                     let token = host
-                        .models_mut()
-                        .read(&runtime_for_down, |st| st.autoplay_token)
-                        .ok()
+                        .read_model(&runtime_for_down, |st| st.autoplay_token)
                         .flatten();
                     if let Some(token) = token {
-                        host.push_effect(Effect::CancelTimer { token });
+                        host.cancel_timer(token);
                     }
-                    let _ = host.models_mut().update(&runtime_for_down, |st| {
+                    let _ = host.update_model(&runtime_for_down, |st| {
                         st.autoplay_token = None;
                         st.autoplay_timer_started_at = None;
                         st.autoplay_timer_delay = None;
@@ -2103,11 +2119,9 @@ impl Carousel {
                 }
 
                 let start_offset = host
-                    .models_mut()
-                    .read(&offset_for_down, |v| *v)
-                    .ok()
+                    .read_model(&offset_for_down, |v| *v)
                     .unwrap_or(Px(0.0));
-                let _ = host.models_mut().update(&runtime_for_down, |st| {
+                let _ = host.update_model(&runtime_for_down, |st| {
                     headless_carousel::on_pointer_down(
                         &mut st.drag,
                         true,
@@ -2120,30 +2134,21 @@ impl Carousel {
                 });
 
                 let snaps: Arc<[Px]> = host
-                    .models_mut()
-                    .read(&snaps_for_down, |v| v.clone())
-                    .ok()
+                    .read_model(&snaps_for_down, |v| v.clone())
                     .unwrap_or_else(|| Arc::from(Vec::<Px>::new()));
                 let max_offset = host
-                    .models_mut()
-                    .read(&max_offset_for_down, |v| *v)
-                    .ok()
+                    .read_model(&max_offset_for_down, |v| *v)
                     .unwrap_or(Px(0.0));
                 let view_size = host
-                    .models_mut()
-                    .read(&extent_for_down, |v| v.0.max(0.0))
-                    .ok()
+                    .read_model(&extent_for_down, |v| v.0.max(0.0))
                     .unwrap_or(0.0);
                 let index: usize = host
-                    .models_mut()
-                    .read(&index_for_down, |v| *v)
-                    .ok()
+                    .read_model(&index_for_down, |v| *v)
                     .unwrap_or(0);
 
                 let can_use_embla_engine = embla_engine_enabled_for_down && snaps.len() > 1;
                 let loop_enabled = if can_use_embla_engine {
-                    host.models_mut()
-                        .read(&slides_for_down, |slides| {
+                    host.read_model(&slides_for_down, |slides| {
                             resolve_loop_enabled_effective(
                                 loop_requested_for_down,
                                 items_len,
@@ -2151,13 +2156,12 @@ impl Carousel {
                                 slides,
                             )
                         })
-                        .ok()
                         .unwrap_or(loop_requested_for_down)
                 } else {
                     false
                 };
 
-                let _ = host.models_mut().update(&embla_engine_for_down, |v| {
+                let _ = host.update_model(&embla_engine_for_down, |v| {
                     if !can_use_embla_engine || view_size <= 0.0 {
                         *v = None;
                         return;
@@ -2203,45 +2207,39 @@ impl Carousel {
             let embla_engine_for_move = embla_engine_model.clone();
             let dnd_service_for_move = fret_ui_kit::dnd::dnd_service_model(cx);
             let direction_for_move = layout_direction;
-            let on_move: fret_ui::action::OnPointerMove = Arc::new(move |host, _cx, mv| {
+            let on_move: fret_ui::action::OnPointerMove =
+                Arc::new(move |host: &mut PointerActionCx<'_>, mv| {
                 let runtime = host
-                    .models_mut()
-                    .read(&runtime_for_move, |st| *st)
-                    .ok()
+                    .read_model(&runtime_for_move, |st| *st)
                     .unwrap_or_default();
                 if !runtime.drag.armed && !runtime.drag.dragging {
                     return false;
                 }
 
-                if fret_ui_kit::dnd::pointer_is_tracking_any_sensor(
-                    host.models_mut(),
+                if fret_ui_kit::dnd::pointer_is_tracking_any_sensor_action(
+                    host.as_action(),
                     &dnd_service_for_move,
-                    _cx.window,
                     mv.pointer_id,
                 ) {
-                    let _ = host.models_mut().update(&runtime_for_move, |st| {
+                    let _ = host.update_model(&runtime_for_move, |st| {
                         st.drag = headless_carousel::CarouselDragState::default();
                     });
                     return false;
                 }
 
                 if !mv.buttons.left {
-                    let _ = host.models_mut().update(&runtime_for_move, |st| {
+                    let _ = host.update_model(&runtime_for_move, |st| {
                         st.drag = headless_carousel::CarouselDragState::default();
                     });
                     return false;
                 }
 
                 let max_offset = host
-                    .models_mut()
-                    .read(&max_offset_for_move, |v| *v)
-                    .ok()
+                    .read_model(&max_offset_for_move, |v| *v)
                     .unwrap_or(Px(0.0));
 
                 let cur_offset = host
-                    .models_mut()
-                    .read(&offset_for_move, |v| *v)
-                    .ok()
+                    .read_model(&offset_for_move, |v| *v)
                     .unwrap_or(Px(0.0));
 
                 let max_offset = if max_offset.0 > 0.0 {
@@ -2262,7 +2260,7 @@ impl Carousel {
                 };
 
                 if max_offset.0 <= 0.0 {
-                    let _ = host.models_mut().update(&runtime_for_move, |st| {
+                    let _ = host.update_model(&runtime_for_move, |st| {
                         st.drag = headless_carousel::CarouselDragState::default();
                     });
                     return false;
@@ -2272,7 +2270,7 @@ impl Carousel {
                 let mut consumed = false;
                 let mut desired_offset_unclamped = None;
 
-                let _ = host.models_mut().update(&runtime_for_move, |st| {
+                let _ = host.update_model(&runtime_for_move, |st| {
                     let out = headless_carousel::on_pointer_move(
                         drag_config,
                         &mut st.drag,
@@ -2313,7 +2311,7 @@ impl Carousel {
 
                 if let Some(desired) = desired_offset_unclamped {
                     let mut next_offset = None;
-                    let _ = host.models_mut().update(&embla_engine_for_move, |v| {
+                    let _ = host.update_model(&embla_engine_for_move, |v| {
                         let Some(engine) = v.as_mut() else {
                             next_offset = Some(Px(desired.0.clamp(0.0, max_offset.0)));
                             return;
@@ -2335,8 +2333,8 @@ impl Carousel {
                     });
 
                     if let Some(next) = next_offset {
-                        let _ = host.models_mut().update(&offset_for_move, |v| *v = next);
-                        host.request_redraw(_cx.window);
+                        let _ = host.update_model(&offset_for_move, |v| *v = next);
+                        host.request_redraw();
                     }
                 }
 
@@ -2357,22 +2355,21 @@ impl Carousel {
             let slides_for_up = slides_model.clone();
             let extent_for_up = extent_model.clone();
             let direction_for_up = layout_direction;
-            let on_up: fret_ui::action::OnPointerUp = Arc::new(move |host, cx, up| {
+            let on_up: fret_ui::action::OnPointerUp =
+                Arc::new(move |host: &mut PointerActionCx<'_>, up| {
                 let runtime = host
-                    .models_mut()
-                    .read(&runtime_for_up, |st| *st)
-                    .ok()
+                    .read_model(&runtime_for_up, |st| *st)
                     .unwrap_or_default();
                 if !runtime.drag.dragging {
                     if runtime.prevent_click {
                         host.release_pointer_capture();
-                        let _ = host.models_mut().update(&runtime_for_up, |st| {
+                        let _ = host.update_model(&runtime_for_up, |st| {
                             st.drag = headless_carousel::CarouselDragState::default();
                             st.prevent_click = false;
                         });
                         return true;
                     }
-                    let _ = host.models_mut().update(&runtime_for_up, |st| {
+                    let _ = host.update_model(&runtime_for_up, |st| {
                         st.drag = headless_carousel::CarouselDragState::default();
                         st.prevent_click = false;
                     });
@@ -2382,31 +2379,22 @@ impl Carousel {
                 host.release_pointer_capture();
 
                 let offset = host
-                    .models_mut()
-                    .read(&offset_for_up, |v| *v)
-                    .ok()
+                    .read_model(&offset_for_up, |v| *v)
                     .unwrap_or(Px(0.0));
                 let max_offset = host
-                    .models_mut()
-                    .read(&max_offset_for_up, |v| *v)
-                    .ok()
+                    .read_model(&max_offset_for_up, |v| *v)
                     .unwrap_or(Px(0.0));
 
                 let mut drag = runtime.drag;
                 let snaps: Arc<[Px]> = host
-                    .models_mut()
-                    .read(&snaps_for_up, |v| v.clone())
-                    .ok()
+                    .read_model(&snaps_for_up, |v| v.clone())
                     .unwrap_or_else(|| Arc::from(Vec::<Px>::new()));
 
                 let view_size_for_loop = host
-                    .models_mut()
-                    .read(&extent_for_up, |v| v.0.max(0.0))
-                    .ok()
+                    .read_model(&extent_for_up, |v| v.0.max(0.0))
                     .unwrap_or(0.0);
                 let loop_enabled_effective = if loop_requested_for_up {
-                    host.models_mut()
-                        .read(&slides_for_up, |slides| {
+                    host.read_model(&slides_for_up, |slides| {
                             resolve_loop_enabled_effective(
                                 true,
                                 items_len,
@@ -2414,7 +2402,6 @@ impl Carousel {
                                 slides,
                             )
                         })
-                        .ok()
                         .unwrap_or(false)
                 } else {
                     false
@@ -2455,9 +2442,7 @@ impl Carousel {
                     .expect("release output when dragging");
 
                     let index: usize = host
-                        .models_mut()
-                        .read(&index_for_up, |v| *v)
-                        .ok()
+                        .read_model(&index_for_up, |v| *v)
                         .unwrap_or(0);
 
                     let mut engine = headless_embla::engine::Engine::new(
@@ -2490,29 +2475,25 @@ impl Carousel {
                         None
                     };
 
-                    let _ = host.models_mut().update(&embla_engine_for_up, |v| {
+                    let _ = host.update_model(&embla_engine_for_up, |v| {
                         *v = Some(engine);
                     });
 
                     let next_index = select.map(|s| s.target_snap).unwrap_or(release.next_index);
-                    let _ = host
-                        .models_mut()
-                        .update(&index_for_up, |v| *v = next_index);
+                    let _ = host.update_model(&index_for_up, |v| *v = next_index);
                     if drag_free_for_up {
-                        let _ = host
-                            .models_mut()
-                            .update(&offset_for_up, |v| *v = release.target_offset);
+                        let _ = host.update_model(&offset_for_up, |v| *v = release.target_offset);
                     }
 
-                    let _ = host.models_mut().update(&runtime_for_up, |st| {
+                    let _ = host.update_model(&runtime_for_up, |st| {
                         st.drag = headless_carousel::CarouselDragState::default();
                         st.settling = false;
                         st.embla_settling = true;
                         st.prevent_click = false;
                         st.selection_initialized = true;
                     });
-                    host.push_effect(Effect::RequestAnimationFrame(cx.window));
-                    host.request_redraw(cx.window);
+                    host.request_animation_frame();
+                    host.request_redraw();
                     return true;
                 }
                 let release = if snaps.len() > 1 {
@@ -2550,10 +2531,8 @@ impl Carousel {
                     .expect("release output when dragging")
                 };
 
-                let _ = host
-                    .models_mut()
-                    .update(&index_for_up, |v| *v = release.next_index);
-                let _ = host.models_mut().update(&runtime_for_up, |st| {
+                let _ = host.update_model(&index_for_up, |v| *v = release.next_index);
+                let _ = host.update_model(&runtime_for_up, |st| {
                     st.drag = headless_carousel::CarouselDragState::default();
                     st.settling = true;
                     st.embla_settling = false;
@@ -2562,33 +2541,32 @@ impl Carousel {
                     st.settle_to = release.target_offset;
                     st.settle_generation = st.settle_generation.saturating_add(1);
                 });
-                host.request_redraw(cx.window);
+                host.request_redraw();
                 true
             });
 
             let runtime_for_cancel = runtime_model.clone();
             let embla_engine_for_cancel = embla_engine_model.clone();
-            let on_cancel: fret_ui::action::OnPointerCancel = Arc::new(move |host, cx, _cancel| {
+            let on_cancel: fret_ui::action::OnPointerCancel = Arc::new(
+                move |host: &mut PointerActionCx<'_>, _cancel| {
                 let runtime = host
-                    .models_mut()
-                    .read(&runtime_for_cancel, |st| *st)
-                    .ok()
+                    .read_model(&runtime_for_cancel, |st| *st)
                     .unwrap_or_default();
                 if !runtime.drag.dragging && !runtime.drag.armed {
                     return false;
                 }
 
                 host.release_pointer_capture();
-                let _ = host.models_mut().update(&runtime_for_cancel, |st| {
+                let _ = host.update_model(&runtime_for_cancel, |st| {
                     st.drag = headless_carousel::CarouselDragState::default();
                     st.settling = false;
                     st.embla_settling = false;
                     st.prevent_click = false;
                 });
-                let _ = host.models_mut().update(&embla_engine_for_cancel, |v| {
+                let _ = host.update_model(&embla_engine_for_cancel, |v| {
                     *v = None;
                 });
-                host.request_redraw(cx.window);
+                host.request_redraw();
                 true
             });
 
@@ -2607,17 +2585,15 @@ impl Carousel {
             let skip_snaps_for_prev = options.skip_snaps;
             let drag_free_for_prev = options.drag_free;
             let on_prev: fret_ui::action::OnActivate = Arc::new(
-                move |host: &mut dyn UiActionHost, cx: ActionCx, _reason: ActivateReason| {
+                move |host: &mut ActionCx<'_>, _reason: ActivateReason| {
                     if autoplay_stop_for_prev {
                         let token = host
-                            .models_mut()
-                            .read(&runtime_for_prev, |st| st.autoplay_token)
-                            .ok()
+                            .read_model(&runtime_for_prev, |st| st.autoplay_token)
                             .flatten();
                         if let Some(token) = token {
-                            host.push_effect(Effect::CancelTimer { token });
+                            host.cancel_timer(token);
                         }
-                        let _ = host.models_mut().update(&runtime_for_prev, |st| {
+                        let _ = host.update_model(&runtime_for_prev, |st| {
                             st.autoplay_token = None;
                             st.autoplay_timer_started_at = None;
                             st.autoplay_timer_delay = None;
@@ -2627,30 +2603,22 @@ impl Carousel {
                     }
 
                     let snaps: Arc<[Px]> = host
-                        .models_mut()
-                        .read(&snaps_for_prev, |v| v.clone())
-                        .ok()
+                        .read_model(&snaps_for_prev, |v| v.clone())
                         .unwrap_or_else(|| Arc::from(Vec::<Px>::new()));
                     let index: usize = host
-                        .models_mut()
-                        .read(&index_for_prev, |v| *v)
-                        .ok()
+                        .read_model(&index_for_prev, |v| *v)
                         .unwrap_or(0);
                     if snaps.len() <= 1 {
                         return;
                     }
 
                     let view_size = host
-                        .models_mut()
-                        .read(&extent_for_prev, |v| v.0.max(0.0))
-                        .ok()
+                        .read_model(&extent_for_prev, |v| v.0.max(0.0))
                         .unwrap_or(0.0);
                     let loop_enabled_effective = if loop_requested_for_prev {
-                        host.models_mut()
-                            .read(&slides_for_prev, |slides| {
+                        host.read_model(&slides_for_prev, |slides| {
                                 resolve_loop_enabled_effective(true, items_len, view_size, slides)
                             })
-                            .ok()
                             .unwrap_or(false)
                     } else {
                         false
@@ -2658,9 +2626,7 @@ impl Carousel {
 
                     if embla_engine_enabled_for_prev {
                         let max_offset = host
-                            .models_mut()
-                            .read(&max_offset_for_prev, |v| *v)
-                            .ok()
+                            .read_model(&max_offset_for_prev, |v| *v)
                             .unwrap_or(Px(0.0));
                         let content_size = (max_offset.0.max(0.0) + view_size.max(0.0)).max(0.0);
                         let mut scroll_snaps = snaps.iter().map(|px| -px.0).collect::<Vec<_>>();
@@ -2668,14 +2634,12 @@ impl Carousel {
                             scroll_snaps.push(0.0);
                         }
                         let cur = host
-                            .models_mut()
-                            .read(&offset_for_prev, |v| *v)
-                            .ok()
+                            .read_model(&offset_for_prev, |v| *v)
                             .unwrap_or(Px(0.0));
                         let start_snap = resolve_nearest_snap_index(snaps.as_ref(), cur);
 
                         let mut select = None;
-                        let _ = host.models_mut().update(&embla_engine_for_prev, |v| {
+                        let _ = host.update_model(&embla_engine_for_prev, |v| {
                             if let Some(engine) = v.as_mut() {
                                 engine.set_options(
                                     loop_enabled_effective,
@@ -2709,17 +2673,16 @@ impl Carousel {
                         });
                         if let Some(select) = select {
                             let _ = host
-                                .models_mut()
-                                .update(&index_for_prev, |v| *v = select.target_snap);
+                                .update_model(&index_for_prev, |v| *v = select.target_snap);
                         }
-                        let _ = host.models_mut().update(&runtime_for_prev, |st| {
+                        let _ = host.update_model(&runtime_for_prev, |st| {
                             st.drag = headless_carousel::CarouselDragState::default();
                             st.settling = false;
                             st.embla_settling = true;
                             st.selection_initialized = true;
                         });
-                        host.push_effect(Effect::RequestAnimationFrame(cx.window));
-                        host.request_redraw(cx.window);
+                        host.request_animation_frame();
+                        host.request_redraw();
                         return;
                     }
 
@@ -2736,14 +2699,10 @@ impl Carousel {
                     }
                     let target = snaps[target_index];
                     let cur = host
-                        .models_mut()
-                        .read(&offset_for_prev, |v| *v)
-                        .ok()
+                        .read_model(&offset_for_prev, |v| *v)
                         .unwrap_or(Px(0.0));
-                    let _ = host
-                        .models_mut()
-                        .update(&index_for_prev, |v| *v = target_index);
-                    let _ = host.models_mut().update(&runtime_for_prev, |st| {
+                    let _ = host.update_model(&index_for_prev, |v| *v = target_index);
+                    let _ = host.update_model(&runtime_for_prev, |st| {
                         st.drag = headless_carousel::CarouselDragState::default();
                         st.settling = true;
                         st.embla_settling = false;
@@ -2751,7 +2710,7 @@ impl Carousel {
                         st.settle_to = target;
                         st.settle_generation = st.settle_generation.saturating_add(1);
                     });
-                    host.request_redraw(cx.window);
+                    host.request_redraw();
                 },
             );
 
@@ -2770,17 +2729,15 @@ impl Carousel {
             let skip_snaps_for_next = options.skip_snaps;
             let drag_free_for_next = options.drag_free;
             let on_next: fret_ui::action::OnActivate = Arc::new(
-                move |host: &mut dyn UiActionHost, cx: ActionCx, _reason: ActivateReason| {
+                move |host: &mut ActionCx<'_>, _reason: ActivateReason| {
                     if autoplay_stop_for_next {
                         let token = host
-                            .models_mut()
-                            .read(&runtime_for_next, |st| st.autoplay_token)
-                            .ok()
+                            .read_model(&runtime_for_next, |st| st.autoplay_token)
                             .flatten();
                         if let Some(token) = token {
-                            host.push_effect(Effect::CancelTimer { token });
+                            host.cancel_timer(token);
                         }
-                        let _ = host.models_mut().update(&runtime_for_next, |st| {
+                        let _ = host.update_model(&runtime_for_next, |st| {
                             st.autoplay_token = None;
                             st.autoplay_timer_started_at = None;
                             st.autoplay_timer_delay = None;
@@ -2790,30 +2747,22 @@ impl Carousel {
                     }
 
                     let snaps: Arc<[Px]> = host
-                        .models_mut()
-                        .read(&snaps_for_next, |v| v.clone())
-                        .ok()
+                        .read_model(&snaps_for_next, |v| v.clone())
                         .unwrap_or_else(|| Arc::from(Vec::<Px>::new()));
                     let index: usize = host
-                        .models_mut()
-                        .read(&index_for_next, |v| *v)
-                        .ok()
+                        .read_model(&index_for_next, |v| *v)
                         .unwrap_or(0);
                     if snaps.len() <= 1 {
                         return;
                     }
 
                     let view_size = host
-                        .models_mut()
-                        .read(&extent_for_next, |v| v.0.max(0.0))
-                        .ok()
+                        .read_model(&extent_for_next, |v| v.0.max(0.0))
                         .unwrap_or(0.0);
                     let loop_enabled_effective = if loop_requested_for_next {
-                        host.models_mut()
-                            .read(&slides_for_next, |slides| {
+                        host.read_model(&slides_for_next, |slides| {
                                 resolve_loop_enabled_effective(true, items_len, view_size, slides)
                             })
-                            .ok()
                             .unwrap_or(false)
                     } else {
                         false
@@ -2821,9 +2770,7 @@ impl Carousel {
 
                     if embla_engine_enabled_for_next {
                         let max_offset = host
-                            .models_mut()
-                            .read(&max_offset_for_next, |v| *v)
-                            .ok()
+                            .read_model(&max_offset_for_next, |v| *v)
                             .unwrap_or(Px(0.0));
                         let content_size = (max_offset.0.max(0.0) + view_size.max(0.0)).max(0.0);
                         let mut scroll_snaps = snaps.iter().map(|px| -px.0).collect::<Vec<_>>();
@@ -2831,14 +2778,12 @@ impl Carousel {
                             scroll_snaps.push(0.0);
                         }
                         let cur = host
-                            .models_mut()
-                            .read(&offset_for_next, |v| *v)
-                            .ok()
+                            .read_model(&offset_for_next, |v| *v)
                             .unwrap_or(Px(0.0));
                         let start_snap = resolve_nearest_snap_index(snaps.as_ref(), cur);
 
                         let mut select = None;
-                        let _ = host.models_mut().update(&embla_engine_for_next, |v| {
+                        let _ = host.update_model(&embla_engine_for_next, |v| {
                             if let Some(engine) = v.as_mut() {
                                 engine.set_options(
                                     loop_enabled_effective,
@@ -2872,17 +2817,16 @@ impl Carousel {
                         });
                         if let Some(select) = select {
                             let _ = host
-                                .models_mut()
-                                .update(&index_for_next, |v| *v = select.target_snap);
+                                .update_model(&index_for_next, |v| *v = select.target_snap);
                         }
-                        let _ = host.models_mut().update(&runtime_for_next, |st| {
+                        let _ = host.update_model(&runtime_for_next, |st| {
                             st.drag = headless_carousel::CarouselDragState::default();
                             st.settling = false;
                             st.embla_settling = true;
                             st.selection_initialized = true;
                         });
-                        host.push_effect(Effect::RequestAnimationFrame(cx.window));
-                        host.request_redraw(cx.window);
+                        host.request_animation_frame();
+                        host.request_redraw();
                         return;
                     }
 
@@ -2899,14 +2843,10 @@ impl Carousel {
                     }
                     let target = snaps[target_index];
                     let cur = host
-                        .models_mut()
-                        .read(&offset_for_next, |v| *v)
-                        .ok()
+                        .read_model(&offset_for_next, |v| *v)
                         .unwrap_or(Px(0.0));
-                    let _ = host
-                        .models_mut()
-                        .update(&index_for_next, |v| *v = target_index);
-                    let _ = host.models_mut().update(&runtime_for_next, |st| {
+                    let _ = host.update_model(&index_for_next, |v| *v = target_index);
+                    let _ = host.update_model(&runtime_for_next, |st| {
                         st.drag = headless_carousel::CarouselDragState::default();
                         st.settling = true;
                         st.embla_settling = false;
@@ -2914,7 +2854,7 @@ impl Carousel {
                         st.settle_to = target;
                         st.settle_generation = st.settle_generation.saturating_add(1);
                     });
-                    host.request_redraw(cx.window);
+                    host.request_redraw();
                 },
             );
 
@@ -2935,21 +2875,17 @@ impl Carousel {
             let watch_focus_for_key = options.watch_focus;
             let direction_for_key = layout_direction;
             let on_key_down: OnKeyDown = Arc::new(
-                move |host: &mut dyn fret_ui::action::UiFocusActionHost,
-                      cx: ActionCx,
-                      down: KeyDownCx| {
+                move |host: &mut FocusActionCx<'_>, down: KeyDownCx| {
                     if watch_focus_for_key && down.key == KeyCode::Tab {
-                        let _ = host.models_mut().update(&runtime_for_key, |st| {
+                        let _ = host.update_model(&runtime_for_key, |st| {
                             st.focus_tab_generation = st.focus_tab_generation.saturating_add(1);
                         });
-                        host.request_redraw(cx.window);
+                        host.request_redraw();
                         return false;
                     }
 
                     let snaps: Arc<[Px]> = host
-                        .models_mut()
-                        .read(&snaps_for_key, |v| v.clone())
-                        .ok()
+                        .read_model(&snaps_for_key, |v| v.clone())
                         .unwrap_or_else(|| Arc::from(Vec::<Px>::new()));
                     if snaps.len() <= 1 {
                         return false;
@@ -2968,14 +2904,12 @@ impl Carousel {
 
                     if autoplay_stop_for_key {
                         let token = host
-                            .models_mut()
-                            .read(&runtime_for_key, |st| st.autoplay_token)
-                            .ok()
+                            .read_model(&runtime_for_key, |st| st.autoplay_token)
                             .flatten();
                         if let Some(token) = token {
-                            host.push_effect(Effect::CancelTimer { token });
+                            host.cancel_timer(token);
                         }
-                        let _ = host.models_mut().update(&runtime_for_key, |st| {
+                        let _ = host.update_model(&runtime_for_key, |st| {
                             st.autoplay_token = None;
                             st.autoplay_timer_started_at = None;
                             st.autoplay_timer_delay = None;
@@ -2985,19 +2919,14 @@ impl Carousel {
                     }
 
                     let index: usize = host
-                        .models_mut()
-                        .read(&index_for_key, |v| *v)
-                        .ok()
+                        .read_model(&index_for_key, |v| *v)
                         .unwrap_or(0);
 
                     let view_size_for_loop = host
-                        .models_mut()
-                        .read(&extent_for_key, |v| v.0.max(0.0))
-                        .ok()
+                        .read_model(&extent_for_key, |v| v.0.max(0.0))
                         .unwrap_or(0.0);
                     let loop_enabled = if loop_requested_for_key {
-                        host.models_mut()
-                            .read(&slides_for_key, |slides| {
+                        host.read_model(&slides_for_key, |slides| {
                                 resolve_loop_enabled_effective(
                                     true,
                                     items_len,
@@ -3005,7 +2934,6 @@ impl Carousel {
                                     slides,
                                 )
                             })
-                            .ok()
                             .unwrap_or(false)
                     } else {
                         false
@@ -3026,21 +2954,15 @@ impl Carousel {
 
                     let target = snaps[target_index];
                     let cur = host
-                        .models_mut()
-                        .read(&offset_for_key, |v| *v)
-                        .ok()
+                        .read_model(&offset_for_key, |v| *v)
                         .unwrap_or(Px(0.0));
 
                     if embla_engine_enabled_for_key {
                         let view_size = host
-                            .models_mut()
-                            .read(&extent_for_key, |v| v.0.max(0.0))
-                            .ok()
+                            .read_model(&extent_for_key, |v| v.0.max(0.0))
                             .unwrap_or(0.0);
                         let max_offset = host
-                            .models_mut()
-                            .read(&max_offset_for_key, |v| *v)
-                            .ok()
+                            .read_model(&max_offset_for_key, |v| *v)
                             .unwrap_or(Px(0.0));
                         let content_size =
                             (max_offset.0.max(0.0) + view_size.max(0.0)).max(0.0);
@@ -3051,7 +2973,7 @@ impl Carousel {
                         let start_snap = resolve_nearest_snap_index(snaps.as_ref(), cur);
 
                         let mut select = None;
-                        let _ = host.models_mut().update(&embla_engine_for_key, |v| {
+                        let _ = host.update_model(&embla_engine_for_key, |v| {
                             if let Some(engine) = v.as_mut() {
                                 engine.set_options(
                                     loop_enabled,
@@ -3092,31 +3014,28 @@ impl Carousel {
                         });
                         if let Some(select) = select {
                             let _ = host
-                                .models_mut()
-                                .update(&index_for_key, |v| *v = select.target_snap);
+                                .update_model(&index_for_key, |v| *v = select.target_snap);
                         }
-                        let _ = host.models_mut().update(&runtime_for_key, |st| {
+                        let _ = host.update_model(&runtime_for_key, |st| {
                             st.drag = headless_carousel::CarouselDragState::default();
                             st.settling = false;
                             st.embla_settling = true;
                             st.selection_initialized = true;
                         });
-                        host.push_effect(Effect::RequestAnimationFrame(cx.window));
-                        host.request_redraw(cx.window);
+                        host.request_animation_frame();
+                        host.request_redraw();
                         return true;
                     }
 
-                    let _ = host
-                        .models_mut()
-                        .update(&index_for_key, |v| *v = target_index);
-                    let _ = host.models_mut().update(&runtime_for_key, |st| {
+                    let _ = host.update_model(&index_for_key, |v| *v = target_index);
+                    let _ = host.update_model(&runtime_for_key, |st| {
                         st.drag = headless_carousel::CarouselDragState::default();
                         st.settling = true;
                         st.settle_from = cur;
                         st.settle_to = target;
                         st.settle_generation = st.settle_generation.saturating_add(1);
                     });
-                    host.request_redraw(cx.window);
+                    host.request_redraw();
                     true
                 },
             );
@@ -3326,13 +3245,9 @@ impl Carousel {
                 let on_prev_for_wheel = on_prev.clone();
                 let on_next_for_wheel = on_next.clone();
                 let handler: OnWheel = Arc::new(
-                    move |host: &mut dyn fret_ui::action::UiPointerActionHost,
-                          cx: ActionCx,
-                          wheel: WheelCx| {
+                    move |host: &mut PointerActionCx<'_>, wheel: WheelCx| {
                         let snaps_len = host
-                            .models_mut()
-                            .read(&snaps_for_wheel, |v: &Arc<[Px]>| v.len())
-                            .ok()
+                            .read_model(&snaps_for_wheel, |v: &Arc<[Px]>| v.len())
                             .unwrap_or(0);
                         if snaps_len <= 1 {
                             return false;
@@ -3346,8 +3261,7 @@ impl Carousel {
                         let max_steps = cfg.max_steps_per_event.max(1).min(8);
 
                         let (prev_steps, next_steps) = host
-                            .models_mut()
-                            .update(&runtime_for_wheel, |st| {
+                            .update_model(&runtime_for_wheel, |st| {
                                 let mut accum = st.wheel_accum_main_px;
                                 if accum != 0.0 && accum.signum() != delta_main.signum() {
                                     accum = 0.0;
@@ -3370,12 +3284,11 @@ impl Carousel {
                             })
                             .unwrap_or((0usize, 0usize));
 
-                        let host_action: &mut dyn UiActionHost = host;
                         for _ in 0..prev_steps {
-                            on_prev_for_wheel(host_action, cx, ActivateReason::Pointer);
+                            on_prev_for_wheel(host.as_action(), ActivateReason::Pointer);
                         }
                         for _ in 0..next_steps {
-                            on_next_for_wheel(host_action, cx, ActivateReason::Pointer);
+                            on_next_for_wheel(host.as_action(), ActivateReason::Pointer);
                         }
 
                         true
@@ -4381,16 +4294,14 @@ impl Carousel {
                 let index_for_timer = index_model.clone();
                 let offset_for_timer = offset_model.clone();
                 let autoplay_delays_for_timer = autoplay_delays_model.clone();
-                    let loop_requested_for_timer = options.loop_enabled;
-                    let extent_for_timer = extent_model.clone();
-                    let slides_for_timer = slides_model.clone();
-                    cx.timer_on_timer_for(
-                        root.id,
-                        Arc::new(move |host, action_cx, token| {
-                        let runtime = host
-                            .models_mut()
-                            .read(&runtime_for_timer, |st| *st)
-                            .ok()
+                let loop_requested_for_timer = options.loop_enabled;
+                let extent_for_timer = extent_model.clone();
+                let slides_for_timer = slides_model.clone();
+                cx.timer_on_timer_for(
+                    root.id,
+                    Arc::new(move |action_cx: &mut FocusActionCx<'_>, token| {
+                        let runtime = action_cx
+                            .read_model(&runtime_for_timer, |st| *st)
                             .unwrap_or_default();
                         if runtime.autoplay_token.as_ref() != Some(&token) {
                             return false;
@@ -4400,7 +4311,7 @@ impl Carousel {
                             || runtime.autoplay_stopped_by_last_snap
                             || (cfg.pause_on_hover && runtime.autoplay_hovered)
                         {
-                            let _ = host.models_mut().update(&runtime_for_timer, |st| {
+                            let _ = action_cx.update_model(&runtime_for_timer, |st| {
                                 st.autoplay_token = None;
                                 st.autoplay_timer_started_at = None;
                                 st.autoplay_timer_delay = None;
@@ -4408,13 +4319,11 @@ impl Carousel {
                             return true;
                         }
 
-                        let snaps: Arc<[Px]> = host
-                            .models_mut()
-                            .read(&snaps_for_timer, |v| v.clone())
-                            .ok()
+                        let snaps: Arc<[Px]> = action_cx
+                            .read_model(&snaps_for_timer, |v| v.clone())
                             .unwrap_or_else(|| Arc::from(Vec::<Px>::new()));
                         if snaps.len() <= 1 {
-                            let _ = host.models_mut().update(&runtime_for_timer, |st| {
+                            let _ = action_cx.update_model(&runtime_for_timer, |st| {
                                 st.autoplay_token = None;
                                 st.autoplay_timer_started_at = None;
                                 st.autoplay_timer_delay = None;
@@ -4422,19 +4331,15 @@ impl Carousel {
                             return true;
                         }
 
-                        let index: usize = host
-                            .models_mut()
-                            .read(&index_for_timer, |v| *v)
-                            .ok()
+                        let index: usize = action_cx
+                            .read_model(&index_for_timer, |v| *v)
                             .unwrap_or(0);
-                        let view_size_for_loop = host
-                            .models_mut()
-                            .read(&extent_for_timer, |v| v.0.max(0.0))
-                            .ok()
+                        let view_size_for_loop = action_cx
+                            .read_model(&extent_for_timer, |v| v.0.max(0.0))
                             .unwrap_or(0.0);
                         let loop_enabled = if loop_requested_for_timer {
-                            host.models_mut()
-                                .read(&slides_for_timer, |slides| {
+                            action_cx
+                                .read_model(&slides_for_timer, |slides| {
                                     resolve_loop_enabled_effective(
                                         true,
                                         items_len,
@@ -4442,7 +4347,6 @@ impl Carousel {
                                         slides,
                                     )
                                 })
-                                .ok()
                                 .unwrap_or(false)
                         } else {
                             false
@@ -4452,7 +4356,7 @@ impl Carousel {
                         } else if loop_enabled {
                             0
                         } else {
-                            let _ = host.models_mut().update(&runtime_for_timer, |st| {
+                            let _ = action_cx.update_model(&runtime_for_timer, |st| {
                                 st.autoplay_token = None;
                                 st.autoplay_timer_started_at = None;
                                 st.autoplay_timer_delay = None;
@@ -4465,20 +4369,15 @@ impl Carousel {
                             cfg.stop_on_last_snap && index.saturating_add(1) == last_index;
 
                         let target = snaps[target_index];
-                        let cur = host
-                            .models_mut()
-                            .read(&offset_for_timer, |v| *v)
-                            .ok()
+                        let cur = action_cx
+                            .read_model(&offset_for_timer, |v| *v)
                             .unwrap_or(Px(0.0));
-                        let _ = host
-                            .models_mut()
-                            .update(&index_for_timer, |v| *v = target_index);
+                        let _ = action_cx.update_model(&index_for_timer, |v| *v = target_index);
 
                         if cfg.instant {
-                            let _ = host
-                                .models_mut()
-                                .update(&offset_for_timer, |v| *v = target);
-                            let _ = host.models_mut().update(&runtime_for_timer, |st| {
+                            let _ =
+                                action_cx.update_model(&offset_for_timer, |v| *v = target);
+                            let _ = action_cx.update_model(&runtime_for_timer, |st| {
                                 st.drag = headless_carousel::CarouselDragState::default();
                                 st.settling = false;
                                 st.embla_settling = false;
@@ -4487,7 +4386,7 @@ impl Carousel {
                                 st.settle_generation = st.settle_generation.saturating_add(1);
                             });
                         } else {
-                            let _ = host.models_mut().update(&runtime_for_timer, |st| {
+                            let _ = action_cx.update_model(&runtime_for_timer, |st| {
                                 st.drag = headless_carousel::CarouselDragState::default();
                                 st.settling = true;
                                 st.settle_from = cur;
@@ -4495,10 +4394,10 @@ impl Carousel {
                                 st.settle_generation = st.settle_generation.saturating_add(1);
                             });
                         }
-                        host.request_redraw(action_cx.window);
+                        action_cx.request_redraw();
 
                         if kill_after_select {
-                            let _ = host.models_mut().update(&runtime_for_timer, |st| {
+                            let _ = action_cx.update_model(&runtime_for_timer, |st| {
                                 st.autoplay_token = None;
                                 st.autoplay_timer_started_at = None;
                                 st.autoplay_timer_delay = None;
@@ -4511,24 +4410,17 @@ impl Carousel {
                         let per_snap_delay = autoplay_delays_for_timer
                             .as_ref()
                             .and_then(|m| {
-                                host.models_mut()
-                                    .read(m, |v| v.clone())
-                                    .ok()
-                                    .flatten()
+                                action_cx.read_model(m, |v| v.clone()).flatten()
                             })
                             .and_then(|delays| delays.get(target_index).copied());
                         let now = Instant::now();
                         let delay = per_snap_delay.unwrap_or(cfg.delay);
-                        let _ = host.models_mut().update(&runtime_for_timer, |st| {
+                        let next_token = action_cx.set_timer(delay, None);
+                        let _ = action_cx.update_model(&runtime_for_timer, |st| {
+                            st.autoplay_token = Some(next_token);
                             st.autoplay_timer_started_at = Some(now);
                             st.autoplay_timer_delay = Some(delay);
                             st.autoplay_pause_delay = None;
-                        });
-                        host.push_effect(Effect::SetTimer {
-                            window: Some(action_cx.window),
-                            token,
-                            after: delay,
-                            repeat: None,
                         });
                         true
                     }),
@@ -5035,11 +4927,11 @@ pub struct CarouselContext {
     pub root_test_id: Arc<str>,
 }
 
-pub fn carousel_context<H: UiHost>(cx: &ElementContext<'_, H>) -> Option<CarouselContext> {
+pub fn carousel_context(cx: &ElementContext<'_>) -> Option<CarouselContext> {
     cx.provided::<CarouselContext>().cloned()
 }
 
 #[track_caller]
-pub fn use_carousel<H: UiHost>(cx: &ElementContext<'_, H>) -> CarouselContext {
+pub fn use_carousel(cx: &ElementContext<'_>) -> CarouselContext {
     carousel_context(cx).expect("use_carousel must be used within a `Carousel`")
 }

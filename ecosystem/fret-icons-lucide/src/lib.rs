@@ -221,7 +221,7 @@ mod tests {
         assert!(!public_surface.contains("pub use advanced::"));
         assert!(!public_surface.contains("pub fn install("));
         assert!(!public_surface.contains("pub fn install_with_ui_services("));
-        assert!(APP_RS.contains("pub fn install(app: &mut fret_app::App)"));
+        assert!(APP_RS.contains("pub fn install(app: &mut fret_runtime::Application)"));
         assert!(APP_RS.contains("let frozen = icons.freeze().unwrap_or_else(|errors|"));
         assert!(APP_RS.contains("panic_on_icon_registry_freeze_failure("));
         assert!(APP_RS.contains("panic_on_icon_pack_metadata_conflict("));
@@ -248,7 +248,7 @@ mod tests {
     #[cfg(feature = "app-integration")]
     #[test]
     fn app_install_records_pack_metadata_and_freezes_registry() {
-        let mut app = fret_app::App::new();
+        let mut app = fret_runtime::Application::new();
         crate::app::install(&mut app);
 
         let installed = app

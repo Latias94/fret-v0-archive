@@ -38,15 +38,14 @@ fn bind_selection_actions(
     data: Arc<[PaymentRow]>,
     columns: Arc<[ColumnDef<PaymentRow>]>,
 ) {
-    cx.actions().models::<act::ToggleAllPageRows>({
+    cx.actions().handle::<act::ToggleAllPageRows>({
         let state = state.clone();
         let data = data.clone();
         let columns = columns.clone();
-        move |models| {
-            let current = models
-                .read(&state, |st| st.clone())
-                .ok()
-                .unwrap_or_default();
+        move |action_cx| {
+            let Some(current) = action_cx.read_model(&state, Clone::clone) else {
+                return false;
+            };
             let next = Table::builder(data.as_ref())
                 .columns(columns.as_ref().to_vec())
                 .get_row_key(|row, _index, _parent| RowKey(row.key))
@@ -54,19 +53,17 @@ fn bind_selection_actions(
                 .build()
                 .toggled_all_page_rows_selected(None);
 
-            let _ = models.update(&state, |st| {
-                st.row_selection = next;
-            });
-            true
+            action_cx
+                .update_model(&state, |st| st.row_selection = next)
+                .is_some()
         }
     });
 
-    cx.actions().payload_models::<act::ToggleRowSelected>({
-        move |models, row_key| {
-            let current = models
-                .read(&state, |st| st.clone())
-                .ok()
-                .unwrap_or_default();
+    cx.actions().handle_payload::<act::ToggleRowSelected>({
+        move |action_cx, row_key| {
+            let Some(current) = action_cx.read_model(&state, Clone::clone) else {
+                return false;
+            };
             let next = Table::builder(data.as_ref())
                 .columns(columns.as_ref().to_vec())
                 .get_row_key(|row, _index, _parent| RowKey(row.key))
@@ -74,17 +71,16 @@ fn bind_selection_actions(
                 .build()
                 .toggled_row_selected(RowKey(row_key), None, true);
 
-            let _ = models.update(&state, |st| {
-                st.row_selection = next;
-            });
-            true
+            action_cx
+                .update_model(&state, |st| st.row_selection = next)
+                .is_some()
         }
     });
 }
 
-fn align_end<B>(child: B) -> impl IntoUiElement<fret_app::App> + use<B>
+fn align_end<B>(child: B) -> impl IntoUiElement + use<B>
 where
-    B: IntoUiElement<fret_app::App>,
+    B: IntoUiElement,
 {
     ui::h_flex(move |cx| ui::children![cx; child])
         .layout(LayoutRefinement::default().w_full())
@@ -95,7 +91,7 @@ fn bottom_controls(
     cx: &mut AppComponentCx<'_>,
     state: Model<TableState>,
     output: Model<TableViewOutput>,
-) -> impl IntoUiElement<fret_app::App> + use<> {
+) -> impl IntoUiElement + use<> {
     let state_value = cx.watch_model(&state).layout().cloned().unwrap_or_default();
     let output_value = cx
         .watch_model(&output)
@@ -130,8 +126,8 @@ fn bottom_controls(
                 .disabled(!prev_enabled)
                 .on_activate(cx.actions().listen({
                     let state = state.clone();
-                    move |host, _action_cx| {
-                        let _ = host.models_mut().update(&state, |st| {
+                    move |host| {
+                        let _ = host.update_model(&state, |st| {
                             st.pagination.page_index = st.pagination.page_index.saturating_sub(1);
                         });
                     }
@@ -143,8 +139,8 @@ fn bottom_controls(
                 .disabled(!next_enabled)
                 .on_activate(cx.actions().listen({
                     let state = state.clone();
-                    move |host, _action_cx| {
-                        let _ = host.models_mut().update(&state, |st| {
+                    move |host| {
+                        let _ = host.update_model(&state, |st| {
                             st.pagination.page_index = st.pagination.page_index.saturating_add(1);
                         });
                     }

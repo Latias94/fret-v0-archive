@@ -8,7 +8,7 @@ use fret_ui::action::{ActivateReason, OnActivate};
 use fret_ui::element::{
     AnyElement, ContainerProps, LayoutStyle, Length, PressableA11y, PressableProps, SizeStyle,
 };
-use fret_ui::{ElementContext, GlobalElementId, Theme, UiHost};
+use fret_ui::{ElementContext, GlobalElementId, Theme};
 use fret_ui_kit::headless::text_assist::TextAssistMatch;
 
 use super::super::{OnTextAssistFieldAccept, accept::accept_text_assist_match};
@@ -31,8 +31,8 @@ pub(super) struct TextAssistOptionRowInput {
     pub(super) on_accept: Option<OnTextAssistFieldAccept>,
 }
 
-pub(super) fn text_assist_option_row<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn text_assist_option_row(
+    cx: &mut ElementContext<'_>,
     input: TextAssistOptionRowInput,
 ) -> (AnyElement, GlobalElementId) {
     let TextAssistOptionRowInput {
@@ -85,18 +85,16 @@ pub(super) fn text_assist_option_row<H: UiHost>(
             let active_item_id_model = active_item_id_model.clone();
             let active = active.clone();
             let on_accept = on_accept.clone();
-            let on_activate: OnActivate =
-                Arc::new(move |host, action_cx, _reason: ActivateReason| {
-                    accept_text_assist_match(
-                        host,
-                        action_cx,
-                        &query_model,
-                        &dismissed_query_model,
-                        &active_item_id_model,
-                        active.clone(),
-                        on_accept.as_ref(),
-                    );
-                });
+            let on_activate: OnActivate = Arc::new(move |host, _reason: ActivateReason| {
+                accept_text_assist_match(
+                    host,
+                    &query_model,
+                    &dismissed_query_model,
+                    &active_item_id_model,
+                    active.clone(),
+                    on_accept.as_ref(),
+                );
+            });
             cx.pressable_add_on_activate(on_activate);
 
             let hovered = st.hovered || st.hovered_raw;

@@ -4,13 +4,13 @@ use std::sync::Arc;
 
 use fret_core::{Axis, Corners, Edges, Px};
 use fret_runtime::Model;
+use fret_ui::ElementContext;
 use fret_ui::element::{
     AnchoredProps, AnyElement, ContainerProps, CrossAlign, FlexProps, LayoutStyle, Length,
     MainAlign, Overflow, SizeStyle, SpacingLength,
 };
 use fret_ui::elements::GlobalElementId;
 use fret_ui::scroll::ScrollHandle;
-use fret_ui::{ElementContext, UiHost};
 use fret_ui_kit::primitives::{combobox as kit_combobox, popper};
 
 use crate::controls::MiniSearchBox;
@@ -40,8 +40,8 @@ pub(in crate::controls::enum_select::overlay) struct EnumSelectOverlayPanelInput
     pub(in crate::controls::enum_select::overlay) should_reveal_selected: bool,
 }
 
-pub(in crate::controls::enum_select::overlay) fn enum_select_overlay_panel<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(in crate::controls::enum_select::overlay) fn enum_select_overlay_panel(
+    cx: &mut ElementContext<'_>,
     input: EnumSelectOverlayPanelInput,
 ) -> AnyElement {
     let EnumSelectOverlayPanelInput {

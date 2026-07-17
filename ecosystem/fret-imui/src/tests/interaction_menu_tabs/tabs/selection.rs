@@ -11,7 +11,7 @@ fn tab_bar_helper_switches_selected_panel_and_updates_selection_model() {
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
 
@@ -19,7 +19,7 @@ fn tab_bar_helper_switches_selected_panel_and_updates_selection_model() {
     let selected_out = Rc::new(RefCell::new(None::<Arc<str>>));
     let selected_out_render = selected_out.clone();
 
-    let render = |cx: &mut ElementContext<'_, TestHost>| {
+    let render = |cx: &mut ElementContext<'_>| {
         crate::imui_raw(cx, |ui| {
             ui.tab_bar_with_options(
                 "workspace",
@@ -104,7 +104,7 @@ fn tab_bar_helper_switches_selected_panel_and_updates_selection_model() {
     );
     click_at(&mut ui, &mut app, &mut services, scene_tab);
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let _root = run_frame(
         &mut ui,
         &mut app,
@@ -146,7 +146,7 @@ fn tab_bar_helper_switches_selected_panel_and_updates_selection_model() {
     assert!(scene_node.flags.selected);
     assert!(!inspector_node.flags.selected);
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let _root = run_frame(
         &mut ui,
         &mut app,

@@ -5,13 +5,13 @@ use std::sync::Arc;
 
 use fret_core::{AppWindowId, Color, Edges, Px, TextStyle};
 use fret_runtime::{Model, ModelStore};
+use fret_ui::ThemeSnapshot;
 use fret_ui::action::PressablePointerDownResult;
 use fret_ui::element::{
     ColumnProps, InsetStyle, LayoutStyle, Length, PositionStyle, PressableProps, RowProps,
     SizeStyle, TextProps,
 };
 use fret_ui::elements::ElementContext;
-use fret_ui::{ThemeSnapshot, UiHost};
 
 use crate::core::{Graph, NodeId};
 use crate::ui::editors::chrome::{
@@ -89,9 +89,9 @@ impl PortalTextEditor {
         }
     }
 
-    pub fn render_text_input_for_node<H: UiHost, S: PortalTextEditSpec>(
+    pub fn render_text_input_for_node<S: PortalTextEditSpec>(
         &self,
-        ecx: &mut ElementContext<'_, H>,
+        ecx: &mut ElementContext<'_>,
         graph: &Graph,
         layout: NodeGraphPortalNodeLayout,
         style: &NodeGraphStyle,
@@ -194,7 +194,7 @@ impl PortalTextEditor {
 
                             let dec = cx.pressable(minus, |cx, state| {
                                 let cmd_node = node;
-                                cx.pressable_on_pointer_down(Arc::new(move |host, cx, down| {
+                                cx.pressable_on_pointer_down(Arc::new(move |action_cx, down| {
                                     let mode = if down.modifiers.shift {
                                         PortalTextStepMode::Coarse
                                     } else if down.modifiers.ctrl || down.modifiers.meta {
@@ -203,13 +203,11 @@ impl PortalTextEditor {
                                         PortalTextStepMode::Normal
                                     };
 
-                                    host.dispatch_command(
-                                        Some(cx.window),
+                                    action_cx.dispatch_command(
                                         portal_step_text_command_with_mode(cmd_node, -1, mode),
+                                        fret_ui::action::ActivateReason::Pointer,
                                     );
-                                    host.prevent_default(
-                                        fret_runtime::DefaultAction::FocusOnPointerDown,
-                                    );
+                                    action_cx.prevent_focus_on_pointer_down();
                                     PressablePointerDownResult::SkipDefaultAndStopPropagation
                                 }));
                                 vec![render_pressable_small_button(
@@ -224,7 +222,7 @@ impl PortalTextEditor {
 
                             let inc = cx.pressable(plus, |cx, state| {
                                 let cmd_node = node;
-                                cx.pressable_on_pointer_down(Arc::new(move |host, cx, down| {
+                                cx.pressable_on_pointer_down(Arc::new(move |action_cx, down| {
                                     let mode = if down.modifiers.shift {
                                         PortalTextStepMode::Coarse
                                     } else if down.modifiers.ctrl || down.modifiers.meta {
@@ -233,13 +231,11 @@ impl PortalTextEditor {
                                         PortalTextStepMode::Normal
                                     };
 
-                                    host.dispatch_command(
-                                        Some(cx.window),
+                                    action_cx.dispatch_command(
                                         portal_step_text_command_with_mode(cmd_node, 1, mode),
+                                        fret_ui::action::ActivateReason::Pointer,
                                     );
-                                    host.prevent_default(
-                                        fret_runtime::DefaultAction::FocusOnPointerDown,
-                                    );
+                                    action_cx.prevent_focus_on_pointer_down();
                                     PressablePointerDownResult::SkipDefaultAndStopPropagation
                                 }));
                                 vec![render_pressable_small_button(
@@ -286,11 +282,11 @@ impl PortalTextEditor {
         }
     }
 
-    fn with_session_mut<H: UiHost, R>(
+    fn with_session_mut<R>(
         &self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         window: AppWindowId,
-        f: impl FnOnce(&mut PortalTextEditorSession, &mut H) -> R,
+        f: impl FnOnce(&mut PortalTextEditorSession, &mut fret_runtime::Application) -> R,
     ) -> R {
         let key = self.session_key(window);
         let mut sessions = self.sessions.borrow_mut();
@@ -310,7 +306,12 @@ impl PortalTextEditor {
         f(session, models)
     }
 
-    fn sync_session_for_graph<H: UiHost>(&self, app: &mut H, window: AppWindowId, graph: &Graph) {
+    fn sync_session_for_graph(
+        &self,
+        app: &mut fret_runtime::Application,
+        window: AppWindowId,
+        graph: &Graph,
+    ) {
         let live: HashSet<NodeId> = graph.nodes.keys().copied().collect();
         self.with_session_mut(app, window, |session, _app| {
             session.inputs.retain(|k, _| live.contains(k));
@@ -320,9 +321,9 @@ impl PortalTextEditor {
         });
     }
 
-    fn ensure_input_model<H: UiHost, S: PortalTextEditSpec>(
+    fn ensure_input_model<S: PortalTextEditSpec>(
         &self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         window: AppWindowId,
         graph: &Graph,
         node: NodeId,
@@ -332,9 +333,9 @@ impl PortalTextEditor {
         self.ensure_input_model_with_initial(app, window, node, text)
     }
 
-    fn ensure_input_model_with_initial<H: UiHost>(
+    fn ensure_input_model_with_initial(
         &self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         window: AppWindowId,
         node: NodeId,
         initial_text: String,
@@ -366,9 +367,9 @@ impl PortalTextEditor {
         })
     }
 
-    fn ensure_error_model<H: UiHost>(
+    fn ensure_error_model(
         &self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         window: AppWindowId,
         node: NodeId,
     ) -> Model<Option<Arc<str>>> {
@@ -381,9 +382,9 @@ impl PortalTextEditor {
         })
     }
 
-    fn set_error<H: UiHost>(
+    fn set_error(
         &self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         window: AppWindowId,
         node: NodeId,
         error: Option<Arc<str>>,
@@ -407,9 +408,9 @@ impl PortalTextEditor {
         });
     }
 
-    fn write_input_text<H: UiHost>(
+    fn write_input_text(
         &self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         window: AppWindowId,
         node: NodeId,
         text: String,
@@ -443,9 +444,9 @@ impl PortalTextEditor {
         });
     }
 
-    fn maybe_sync_from_graph<H: UiHost>(
+    fn maybe_sync_from_graph(
         &self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         window: AppWindowId,
         node: NodeId,
         input_model: &Model<String>,
@@ -487,9 +488,9 @@ impl PortalTextEditor {
         }
     }
 
-    fn maybe_clear_error_on_input_change<H: UiHost>(
+    fn maybe_clear_error_on_input_change(
         &self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         window: AppWindowId,
         node: NodeId,
         input_model: &Model<String>,
@@ -554,48 +555,61 @@ impl<S> PortalTextEditHandler<S> {
 impl<S: PortalTextEditSpec> NodeGraphDeclarativePortalCommandHandler for PortalTextEditHandler<S> {
     fn handle_portal_command(
         &mut self,
-        host: &mut dyn fret_ui::action::UiFocusActionHost,
-        cx: fret_ui::action::ActionCx,
+        action_cx: &mut fret_ui::action::FocusActionCx<'_>,
         graph: &Graph,
         command: PortalTextCommand,
     ) -> PortalCommandOutcome {
-        let mut session = ModelPortalTextCommandSession {
-            editor: self.editor.clone(),
-            models: host.models_mut(),
-            window: cx.window,
+        let node = match command {
+            PortalTextCommand::Submit { node }
+            | PortalTextCommand::Cancel { node }
+            | PortalTextCommand::Step { node, .. } => node,
+        };
+        let key = self.editor.session_key(action_cx.window());
+        let (input, error) = self
+            .editor
+            .sessions
+            .borrow()
+            .get(&key)
+            .map(|session| {
+                (
+                    session.inputs.get(&node).cloned(),
+                    session.errors.get(&node).cloned(),
+                )
+            })
+            .unwrap_or((None, None));
+        let mut session = ActionPortalTextCommandSession {
+            action_cx,
+            input,
+            error,
         };
         handle_portal_text_command_with_session(graph, &self.spec, &mut session, command)
     }
 }
 
-struct ModelPortalTextCommandSession<'a> {
-    editor: PortalTextEditor,
-    models: &'a mut ModelStore,
-    window: AppWindowId,
+struct ActionPortalTextCommandSession<'a, 'cx> {
+    action_cx: &'a mut fret_ui::action::FocusActionCx<'cx>,
+    input: Option<Model<String>>,
+    error: Option<Model<Option<Arc<str>>>>,
 }
 
-impl PortalTextCommandSession for ModelPortalTextCommandSession<'_> {
-    fn current_text(&mut self, node: NodeId, initial_text: String) -> String {
-        let model = self.editor.ensure_input_model_with_initial_models(
-            self.models,
-            self.window,
-            node,
-            initial_text,
-        );
-        self.models
-            .read(&model, |v| v.clone())
-            .ok()
-            .unwrap_or_default()
+impl PortalTextCommandSession for ActionPortalTextCommandSession<'_, '_> {
+    fn current_text(&mut self, _node: NodeId, initial_text: String) -> String {
+        self.input
+            .as_ref()
+            .and_then(|model| self.action_cx.read_model(model, Clone::clone))
+            .unwrap_or(initial_text)
     }
 
-    fn write_text(&mut self, node: NodeId, text: String) {
-        self.editor
-            .write_input_text_models(self.models, self.window, node, text);
+    fn write_text(&mut self, _node: NodeId, text: String) {
+        if let Some(model) = self.input.as_ref() {
+            let _ = self.action_cx.update_model(model, |value| *value = text);
+        }
     }
 
-    fn set_error(&mut self, node: NodeId, message: Option<Arc<str>>) {
-        self.editor
-            .set_error_models(self.models, self.window, node, message);
+    fn set_error(&mut self, _node: NodeId, message: Option<Arc<str>>) {
+        if let Some(model) = self.error.as_ref() {
+            let _ = self.action_cx.update_model(model, |value| *value = message);
+        }
     }
 }
 

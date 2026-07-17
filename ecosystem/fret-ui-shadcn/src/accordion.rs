@@ -12,7 +12,7 @@ use fret_ui::element::{
     InteractivityGateProps, LayoutStyle, Length, MainAlign, OpacityProps, PressableProps,
     RovingFlexProps, RovingFocusProps, RowProps, StyledTextProps, VisualTransformProps,
 };
-use fret_ui::{ElementContext, Theme, ThemeSnapshot, UiHost};
+use fret_ui::{ElementContext, Theme, ThemeSnapshot};
 use fret_ui_kit::declarative::icon as decl_icon;
 use fret_ui_kit::declarative::motion::drive_tween_f32_for_element;
 use fret_ui_kit::declarative::style as decl_style;
@@ -285,9 +285,9 @@ pub mod composable {
             self
         }
 
-        fn into_element<H: UiHost>(
+        fn into_element(
             self,
-            cx: &mut ElementContext<'_, H>,
+            cx: &mut ElementContext<'_>,
             root: &radix_accordion::AccordionRoot,
             value: Arc<str>,
             enabled: bool,
@@ -634,7 +634,7 @@ pub mod composable {
             self
         }
 
-        fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+        fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
             let theme = Theme::global(&*cx.app).snapshot();
             let chrome = ChromeRefinement::default()
                 .pt(Space::N0)
@@ -912,7 +912,7 @@ pub mod composable {
         }
 
         #[track_caller]
-        pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+        pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
             cx.scope(|cx| {
                 let theme = Theme::global(&*cx.app).snapshot();
 
@@ -1286,9 +1286,9 @@ impl AccordionTrigger {
         self
     }
 
-    fn into_element<H: UiHost>(
+    fn into_element(
         self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         root: &radix_accordion::AccordionRoot,
         value: Arc<str>,
         enabled: bool,
@@ -1627,7 +1627,7 @@ impl AccordionContent {
         self
     }
 
-    fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).snapshot();
         let chrome = ChromeRefinement::default()
             .pt(Space::N0)
@@ -1887,7 +1887,7 @@ impl Accordion {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         cx.scope(|cx| {
         let theme = Theme::global(&*cx.app).snapshot();
 
@@ -2173,10 +2173,10 @@ impl Accordion {
 }
 
 /// Builder-preserving controlled helper for the common accordion authoring path.
-pub fn accordion_single<H: UiHost, I>(
-    cx: &mut ElementContext<'_, H>,
+pub fn accordion_single<I>(
+    cx: &mut ElementContext<'_>,
     model: impl IntoOptionalTextValueModel,
-    f: impl FnOnce(&mut ElementContext<'_, H>) -> I,
+    f: impl FnOnce(&mut ElementContext<'_>) -> I,
 ) -> Accordion
 where
     I: IntoIterator<Item = AccordionItem>,
@@ -2185,10 +2185,10 @@ where
 }
 
 /// Builder-preserving uncontrolled helper for the common `defaultValue` accordion path.
-pub fn accordion_single_uncontrolled<H: UiHost, T: Into<Arc<str>>, I>(
-    cx: &mut ElementContext<'_, H>,
+pub fn accordion_single_uncontrolled<T: Into<Arc<str>>, I>(
+    cx: &mut ElementContext<'_>,
     default_value: Option<T>,
-    f: impl FnOnce(&mut ElementContext<'_, H>) -> I,
+    f: impl FnOnce(&mut ElementContext<'_>) -> I,
 ) -> Accordion
 where
     I: IntoIterator<Item = AccordionItem>,
@@ -2197,10 +2197,10 @@ where
 }
 
 /// Builder-preserving controlled helper for the common multi-open accordion path.
-pub fn accordion_multiple<H: UiHost, I>(
-    cx: &mut ElementContext<'_, H>,
+pub fn accordion_multiple<I>(
+    cx: &mut ElementContext<'_>,
     model: impl IntoTextVecModel,
-    f: impl FnOnce(&mut ElementContext<'_, H>) -> I,
+    f: impl FnOnce(&mut ElementContext<'_>) -> I,
 ) -> Accordion
 where
     I: IntoIterator<Item = AccordionItem>,
@@ -2209,10 +2209,10 @@ where
 }
 
 /// Builder-preserving uncontrolled helper for the common multi-open `defaultValue` path.
-pub fn accordion_multiple_uncontrolled<H: UiHost, V, I>(
-    cx: &mut ElementContext<'_, H>,
+pub fn accordion_multiple_uncontrolled<V, I>(
+    cx: &mut ElementContext<'_>,
     default_value: V,
-    f: impl FnOnce(&mut ElementContext<'_, H>) -> I,
+    f: impl FnOnce(&mut ElementContext<'_>) -> I,
 ) -> Accordion
 where
     V: IntoIterator,
@@ -2227,13 +2227,13 @@ mod tests {
     use std::sync::Arc;
     use std::sync::Mutex;
 
-    use fret_app::App;
     use fret_core::{
         AppWindowId, NodeId, PathCommand, Point, Rect, Size, SvgId, SvgService, TextOverflow,
         TextWrap,
     };
     use fret_core::{PathConstraints, PathId, PathMetrics, PathService, PathStyle};
     use fret_core::{Px, TextAlign, TextBlobId, TextConstraints, TextMetrics, TextService};
+    use fret_runtime::Application;
     use fret_runtime::{FrameId, TickId};
     use fret_ui::Theme;
     use fret_ui::UiTree;
@@ -2257,7 +2257,7 @@ mod tests {
     #[test]
     fn accordion_trigger_label_defaults_do_not_force_foreground_color() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let b = bounds();
 
         fret_ui::elements::with_element_cx(&mut app, window, b, "test", |cx| {
@@ -2282,7 +2282,7 @@ mod tests {
     #[test]
     fn accordion_trigger_label_defaults_preserve_shared_text_role_contracts() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let b = bounds();
 
         fret_ui::elements::with_element_cx(&mut app, window, b, "test", |cx| {
@@ -2306,7 +2306,7 @@ mod tests {
     #[test]
     fn accordion_trigger_hover_underline_preserves_shared_text_role_metadata() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let b = bounds();
 
         fret_ui::elements::with_element_cx(&mut app, window, b, "test", |cx| {
@@ -2328,7 +2328,7 @@ mod tests {
     #[test]
     fn accordion_trigger_label_defaults_keep_bare_text_wrapping_policy() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let b = bounds();
 
         fret_ui::elements::with_element_cx(&mut app, window, b, "test", |cx| {
@@ -2360,8 +2360,8 @@ mod tests {
         use fret_ui_kit::declarative::transition::ticks_60hz_for_duration;
 
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         crate::shadcn_themes::apply_shadcn_new_york(
@@ -2409,8 +2409,8 @@ mod tests {
         }
 
         fn render_frame(
-            ui: &mut UiTree<App>,
-            app: &mut App,
+            ui: &mut UiTree,
+            app: &mut Application,
             services: &mut dyn fret_core::UiServices,
             window: AppWindowId,
             bounds: Rect,
@@ -2606,7 +2606,7 @@ mod tests {
     #[test]
     fn accordion_content_defaults_use_zero_gap_and_do_not_stretch_children() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let b = bounds();
 
         fret_ui::elements::with_element_cx(&mut app, window, b, "test", |cx| {
@@ -2689,8 +2689,8 @@ mod tests {
     }
 
     fn render_accordion_frame(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn fret_core::UiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -2724,8 +2724,8 @@ mod tests {
     }
 
     fn render_accordion_frame_with_on_value_change(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn fret_core::UiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -2759,8 +2759,8 @@ mod tests {
     }
 
     fn render_accordion_frame_composable(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn fret_core::UiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -2805,8 +2805,8 @@ mod tests {
     }
 
     fn render_accordion_frame_composable_with_semantics(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn fret_core::UiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -2822,8 +2822,8 @@ mod tests {
     }
 
     fn render_accordion_frame_uncontrolled(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn fret_core::UiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -2857,8 +2857,8 @@ mod tests {
     }
 
     fn render_accordion_frame_composable_uncontrolled(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn fret_core::UiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -2898,8 +2898,8 @@ mod tests {
     }
 
     fn render_accordion_frame_with_semantics(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn fret_core::UiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -2915,8 +2915,8 @@ mod tests {
     }
 
     fn render_accordion_frame_with_measured_content_test_id(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn fret_core::UiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -2964,7 +2964,7 @@ mod tests {
         ui.layout_all(app, services, bounds, 1.0);
     }
 
-    fn node_id_by_test_id(ui: &UiTree<App>, test_id: &str) -> NodeId {
+    fn node_id_by_test_id(ui: &UiTree, test_id: &str) -> NodeId {
         ui.semantics_snapshot()
             .expect("semantics snapshot")
             .nodes
@@ -2975,8 +2975,8 @@ mod tests {
     }
 
     fn render_accordion_frame_uncontrolled_with_semantics(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn fret_core::UiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -3000,8 +3000,8 @@ mod tests {
     }
 
     fn render_accordion_frame_composable_uncontrolled_with_semantics(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn fret_core::UiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -3027,8 +3027,8 @@ mod tests {
     #[test]
     fn accordion_single_collapsible_toggles_active_item() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert::<Option<Arc<str>>>(None);
@@ -3143,8 +3143,8 @@ mod tests {
     #[test]
     fn accordion_single_collapsible_toggles_active_item_composable() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert::<Option<Arc<str>>>(None);
@@ -3259,8 +3259,8 @@ mod tests {
     #[test]
     fn accordion_single_non_collapsible_does_not_close_active_item() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert::<Option<Arc<str>>>(None);
@@ -3403,7 +3403,7 @@ mod tests {
 
     #[test]
     fn accordion_content_remains_mounted_for_close_animation_when_measured() {
-        fn snapshot_has_label(ui: &UiTree<App>, label: &str) -> bool {
+        fn snapshot_has_label(ui: &UiTree, label: &str) -> bool {
             ui.semantics_snapshot()
                 .expect("semantics snapshot")
                 .nodes
@@ -3412,8 +3412,8 @@ mod tests {
         }
 
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert::<Option<Arc<str>>>(None);
@@ -3485,8 +3485,8 @@ mod tests {
     #[test]
     fn accordion_content_measured_height_animates_between_open_and_closed_over_time() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app
@@ -3582,7 +3582,7 @@ mod tests {
 
     #[test]
     fn accordion_single_uncontrolled_applies_default_value_once_and_does_not_reset() {
-        fn snapshot_has_label(ui: &UiTree<App>, label: &str) -> bool {
+        fn snapshot_has_label(ui: &UiTree, label: &str) -> bool {
             ui.semantics_snapshot()
                 .expect("semantics snapshot")
                 .nodes
@@ -3591,8 +3591,8 @@ mod tests {
         }
 
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let mut services = FakeServices;
@@ -3673,7 +3673,7 @@ mod tests {
 
     #[test]
     fn accordion_single_uncontrolled_toggles_active_item_composable() {
-        fn snapshot_has_label(ui: &UiTree<App>, label: &str) -> bool {
+        fn snapshot_has_label(ui: &UiTree, label: &str) -> bool {
             ui.semantics_snapshot()
                 .expect("semantics snapshot")
                 .nodes
@@ -3682,8 +3682,8 @@ mod tests {
         }
 
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let mut services = FakeServices;
@@ -3801,8 +3801,8 @@ mod tests {
     #[test]
     fn accordion_single_uncontrolled_composable_places_content_below_the_trigger() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let mut services = FakeServices;
@@ -3853,8 +3853,8 @@ mod tests {
     #[test]
     fn accordion_trigger_controls_resolves_to_content_when_open() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app
@@ -3899,8 +3899,8 @@ mod tests {
     #[test]
     fn accordion_content_is_region_and_labelled_by_trigger_when_open() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app
@@ -3957,8 +3957,8 @@ mod tests {
     #[test]
     fn accordion_trigger_open_non_collapsible_is_aria_disabled() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app
@@ -4022,8 +4022,8 @@ mod tests {
     #[test]
     fn accordion_trigger_controls_resolves_to_content_when_open_composable() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app
@@ -4068,8 +4068,8 @@ mod tests {
     #[test]
     fn accordion_content_is_region_and_labelled_by_trigger_when_open_composable() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app
@@ -4126,8 +4126,8 @@ mod tests {
     #[test]
     fn accordion_trigger_open_non_collapsible_is_aria_disabled_composable() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app
@@ -4190,7 +4190,7 @@ mod tests {
 
     #[test]
     fn accordion_on_value_change_builder_sets_handler() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let open = app
             .models_mut()
             .insert::<Option<Arc<str>>>(Some(Arc::from("item-1")));
@@ -4201,7 +4201,7 @@ mod tests {
 
     #[test]
     fn accordion_root_on_value_change_builder_sets_handler() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let open = app
             .models_mut()
             .insert::<Option<Arc<str>>>(Some(Arc::from("item-1")));
@@ -4214,8 +4214,8 @@ mod tests {
     #[test]
     fn accordion_on_value_change_fires_once_when_selection_changes() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app

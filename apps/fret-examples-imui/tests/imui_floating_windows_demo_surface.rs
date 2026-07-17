@@ -5,7 +5,7 @@ fn imui_floating_windows_demo_uses_local_state_first_bindings() {
 
     for needle in [
         ".with_open(&open_a_state)",
-        "host.local_state_txn(|tx| tx.set(&clicked_state, true))",
+        "action_cx.update_model(clicked_state.model(),",
         "a_overlap_clicked_state.paint(cx).value_or_default()",
         "combo_model_with_options(\"imui-float-demo.select.popup\",\"Mode\",&select_mode_state,",
     ] {
@@ -16,17 +16,16 @@ fn imui_floating_windows_demo_uses_local_state_first_bindings() {
     }
 
     for forbidden in [
-        "fret::advanced::raw",
+        "UiActionHostLocalStateTxnExt",
         "LocalStateElementContextExt",
-        "LocalStateRawModelExt",
         "clone_model",
+        "ModelStore",
         "models_mut(",
         ".paint_value_in(",
-        ".model()",
     ] {
         assert!(
             !source.contains(forbidden),
-            "imui_floating_windows_demo should not reopen the raw LocalState bridge: `{forbidden}`"
+            "imui_floating_windows_demo should keep action writes capability-scoped: `{forbidden}`"
         );
     }
 }

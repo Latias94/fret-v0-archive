@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
-use fret_app::App;
 use fret_core::{AppWindowId, Point, Px, Rect, Size};
+use fret_runtime::Application as App;
 use fret_ui::element::ElementKind;
 use fret_ui::elements::with_element_cx;
 
@@ -26,7 +26,7 @@ fn numeric_input_from_presentation_adopts_format_parse_and_chrome_affixes() {
 
 #[test]
 fn numeric_input_defaults_to_trailing_icon_error_display() {
-    let model = fret_app::App::new().models_mut().insert(1.25f64);
+    let model = App::new().models_mut().insert(1.25f64);
     let input = NumericInput::new(
         model,
         Arc::new(|v| Arc::from(format!("{v:.2}"))),

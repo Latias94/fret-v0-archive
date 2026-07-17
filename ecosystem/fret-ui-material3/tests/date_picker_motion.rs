@@ -1,7 +1,7 @@
 //! Fixed-frame motion regression tests for Material 3 date picker dialogs.
 
 use fret_core::{AppWindowId, Point, Px, Rect, Scene, SceneOp, Size, UiServices};
-use fret_runtime::{ModelHost, PlatformCapabilities};
+use fret_runtime::PlatformCapabilities;
 use fret_ui::UiTree;
 use fret_ui_kit::headless::calendar::CalendarMonth;
 use fret_ui_kit::{OverlayController, OverlayStackEntryKind};
@@ -12,7 +12,7 @@ use time::{Date, Month};
 mod support;
 
 use support::goldens::run_overlay_frame_with_scene_scaled;
-use support::host::{FakeUiServices, TestHost};
+use support::host::{Application, FakeUiServices};
 use support::theme::apply_material_theme;
 
 fn scene_has_intermediate_opacity(scene: &Scene) -> bool {
@@ -40,7 +40,7 @@ fn scene_has_dialog_rise_scale(scene: &Scene) -> bool {
     })
 }
 
-fn assert_modal_open(ui: &UiTree<TestHost>, app: &mut TestHost, window: AppWindowId) {
+fn assert_modal_open(ui: &UiTree, app: &mut Application, window: AppWindowId) {
     let stack = OverlayController::stack_snapshot_for_window(ui, app, window);
     assert!(
         stack
@@ -53,13 +53,13 @@ fn assert_modal_open(ui: &UiTree<TestHost>, app: &mut TestHost, window: AppWindo
 
 #[test]
 fn date_picker_modal_scrim_and_panel_animate_on_open_close_frames() {
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let bounds = Rect::new(
@@ -74,18 +74,17 @@ fn date_picker_modal_scrim_and_panel_animate_on_open_close_frames() {
     let open_model = open.clone();
     let month_model = month.clone();
     let selected_model = selected.clone();
-    let render =
-        move |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
-            let open = open_model.clone();
-            let month = month_model.clone();
-            let selected = selected_model.clone();
-            fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
-                let dialog = DatePickerDialog::new(open, month, selected)
-                    .today(Some(today))
-                    .test_id("m3-date-picker-modal");
-                vec![dialog.into_element(cx, |cx| cx.text("Underlay"))]
-            })
-        };
+    let render = move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
+        let open = open_model.clone();
+        let month = month_model.clone();
+        let selected = selected_model.clone();
+        fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
+            let dialog = DatePickerDialog::new(open, month, selected)
+                .today(Some(today))
+                .test_id("m3-date-picker-modal");
+            vec![dialog.into_element(cx, |cx| cx.text("Underlay"))]
+        })
+    };
 
     run_overlay_frame_with_scene_scaled(
         &mut ui,

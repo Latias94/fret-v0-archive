@@ -1271,6 +1271,17 @@ impl WindowElementState {
         None
     }
 
+    pub(crate) fn try_with_current_frame_state<S: Any, R>(
+        &self,
+        element: GlobalElementId,
+        f: impl FnOnce(&S) -> R,
+    ) -> Option<R> {
+        self.next_state
+            .get(&(element, TypeId::of::<S>()))
+            .and_then(|value| value.downcast_ref::<S>())
+            .map(f)
+    }
+
     pub(crate) fn has_state<S: Any>(&self, element: GlobalElementId) -> bool {
         let key = (element, TypeId::of::<S>());
         self.state_any_ref(&key).is_some()
@@ -1758,6 +1769,10 @@ impl WindowElementState {
 
         let elements = elements.to_vec();
         for element in elements {
+            self.touch_state_key((
+                element,
+                TypeId::of::<crate::action::AccessibilityActionHooks>(),
+            ));
             self.touch_state_key((element, TypeId::of::<crate::action::PressableActionHooks>()));
             self.touch_state_key((
                 element,
@@ -3472,6 +3487,77 @@ mod tests {
                 .and_then(|frame| frame.state_keys.as_ref())
                 .map(Vec::as_slice),
             Some(&[state_key][..])
+        );
+    }
+
+    #[test]
+    fn current_frame_state_query_does_not_promote_rendered_state() {
+        let mut state = WindowElementState::default();
+        let element = GlobalElementId(1);
+        let key = (element, TypeId::of::<u32>());
+
+        state.prepare_for_frame(FrameId(1), 2);
+        state.with_state_mut(element, || 7_u32, |_| {});
+        state.prepare_for_frame(FrameId(2), 2);
+
+        assert!(state.next_state.is_empty());
+        assert!(state.rendered_state.contains_key(&key));
+        assert_eq!(
+            state.try_with_current_frame_state::<u32, _>(element, |value| *value),
+            None
+        );
+        assert!(state.next_state.is_empty());
+        assert!(state.rendered_state.contains_key(&key));
+    }
+
+    #[test]
+    fn view_cache_fallback_keeps_accessibility_hooks_current() {
+        let mut state = WindowElementState::default();
+        let root = GlobalElementId(1);
+        let child = GlobalElementId(2);
+        let hook_key = (
+            child,
+            TypeId::of::<crate::action::AccessibilityActionHooks>(),
+        );
+
+        state.prepare_for_frame(FrameId(1), 2);
+        state.set_node_entry(
+            root,
+            NodeEntry {
+                node: NodeId::default(),
+                last_seen_frame: FrameId(1),
+                root,
+            },
+        );
+        state.set_node_entry(
+            child,
+            NodeEntry {
+                node: NodeId::default(),
+                last_seen_frame: FrameId(1),
+                root,
+            },
+        );
+        state.begin_view_cache_scope(root);
+        state.mark_authoring_identity_seen(child);
+        state.end_view_cache_scope(root);
+        state.with_state_mut(
+            child,
+            crate::action::AccessibilityActionHooks::default,
+            |hooks| hooks.on_increment = Some(std::sync::Arc::new(|_| {})),
+        );
+
+        state.prepare_for_frame(FrameId(2), 2);
+        assert!(state.next_state.is_empty());
+        assert!(state.rendered_state.contains_key(&hook_key));
+
+        state.touch_view_cache_action_hook_state_for_subtree_elements(root);
+        assert!(state.next_state.contains_key(&hook_key));
+        assert_eq!(
+            state.try_with_current_frame_state::<crate::action::AccessibilityActionHooks, _>(
+                child,
+                |hooks| hooks.on_increment.is_some(),
+            ),
+            Some(true)
         );
     }
 

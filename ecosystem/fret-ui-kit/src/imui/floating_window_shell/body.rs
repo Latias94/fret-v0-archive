@@ -1,11 +1,11 @@
 use fret_core::Color;
 use fret_ui::element::AnyElement;
-use fret_ui::{ElementContext, GlobalElementId, UiHost};
+use fret_ui::{ElementContext, GlobalElementId};
 
 use super::props::{clipped_body_props, shell_column_props, title_bar_container_props};
 
-pub(in crate::imui::floating_window_shell) fn floating_window_shell_body_element<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(in crate::imui::floating_window_shell) fn floating_window_shell_body_element(
+    cx: &mut ElementContext<'_>,
     window_id: GlobalElementId,
     title_bar_row: AnyElement,
     content: AnyElement,

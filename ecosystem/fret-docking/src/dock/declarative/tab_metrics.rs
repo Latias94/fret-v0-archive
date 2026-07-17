@@ -2,7 +2,6 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use fret_core::{AppWindowId, PanelKey, Rect, TextConstraints, TextOverflow, TextStyle, TextWrap};
-use fret_ui::UiHost;
 
 use super::super::manager::DockManager;
 use super::super::tab_bar_drop_target::tab_bar_insert_index_for_drop;
@@ -76,8 +75,8 @@ fn prepare_declarative_tab_glyph(
     PreparedTabTitle { blob, metrics }
 }
 
-pub(super) fn declarative_tab_detail_titles<H: UiHost>(
-    app: &H,
+pub(super) fn declarative_tab_detail_titles(
+    app: &fret_runtime::Application,
     frame: &DockSpaceElementFrame,
 ) -> HashMap<PanelKey, String> {
     let mut titles = HashMap::new();
@@ -121,8 +120,8 @@ pub(super) fn prepare_declarative_tab_detail_paint(
     (tab_titles, close_glyph, overflow_glyph)
 }
 
-pub(super) fn declarative_tab_widths_for_layout<H: UiHost>(
-    app: &H,
+pub(super) fn declarative_tab_widths_for_layout(
+    app: &fret_runtime::Application,
     window: AppWindowId,
     theme: fret_ui::ThemeSnapshot,
     layout: &HashMap<fret_core::DockNodeId, Rect>,
@@ -167,8 +166,8 @@ pub(super) fn declarative_tab_widths_for_layout<H: UiHost>(
     widths
 }
 
-pub(super) fn declarative_tab_widths_from_prepared_titles<H: UiHost>(
-    app: &H,
+pub(super) fn declarative_tab_widths_from_prepared_titles(
+    app: &fret_runtime::Application,
     theme: fret_ui::ThemeSnapshot,
     frame: &DockSpaceElementFrame,
     tab_titles: &HashMap<PanelKey, PreparedTabTitle>,
@@ -268,8 +267,8 @@ pub(super) fn declarative_clamp_and_ensure_active_visible(
     }
 }
 
-pub(super) fn declarative_tab_scroll_for_frame<H: UiHost>(
-    app: &H,
+pub(super) fn declarative_tab_scroll_for_frame(
+    app: &fret_runtime::Application,
     window: AppWindowId,
     theme: fret_ui::ThemeSnapshot,
     layout_all: &HashMap<fret_core::DockNodeId, Rect>,
@@ -398,8 +397,8 @@ pub(super) fn declarative_apply_tab_bar_drag_auto_scroll(
     true
 }
 
-pub(super) fn declarative_sync_tab_scroll_for_window<H: UiHost>(
-    app: &mut H,
+pub(super) fn declarative_sync_tab_scroll_for_window(
+    app: &mut fret_runtime::Application,
     window: AppWindowId,
     tab_scroll: &HashMap<fret_core::DockNodeId, fret_core::Px>,
     visible_tabs: impl IntoIterator<Item = fret_core::DockNodeId>,

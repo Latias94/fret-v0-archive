@@ -2,8 +2,8 @@ use std::collections::{HashMap, HashSet};
 
 use fret_core::{AppWindowId, DockNode, DockNodeId, DockOp, PanelKey, PointerId, WindowAnchor};
 use fret_runtime::{
-    CreateWindowKind, CreateWindowRequest, Effect, PlatformCapabilities, TickId, UiHost,
-    WindowRequest, WindowRole,
+    CreateWindowKind, CreateWindowRequest, Effect, PlatformCapabilities, TickId, WindowRequest,
+    WindowRole,
 };
 
 use crate::dock::DockManager;
@@ -39,7 +39,10 @@ impl DockFloatingOsWindowRegistry {
     }
 }
 
-pub(crate) fn is_dock_floating_os_window<H: UiHost>(app: &H, window: AppWindowId) -> bool {
+pub(crate) fn is_dock_floating_os_window(
+    app: &fret_runtime::Application,
+    window: AppWindowId,
+) -> bool {
     app.global::<DockFloatingOsWindowRegistry>()
         .is_some_and(|reg| reg.contains(window))
 }
@@ -52,8 +55,8 @@ pub(super) fn dock_tear_off_supported(caps: Option<&PlatformCapabilities>) -> bo
     })
 }
 
-pub(super) fn push_dock_floating_window_create<H: UiHost>(
-    app: &mut H,
+pub(super) fn push_dock_floating_window_create(
+    app: &mut fret_runtime::Application,
     source_window: AppWindowId,
     panel: PanelKey,
     anchor: Option<WindowAnchor>,
@@ -62,8 +65,8 @@ pub(super) fn push_dock_floating_window_create<H: UiHost>(
     app.push_effect(Effect::Window(WindowRequest::Create(request)));
 }
 
-pub(super) fn queue_dock_floating_window_create<H: UiHost>(
-    app: &mut H,
+pub(super) fn queue_dock_floating_window_create(
+    app: &mut fret_runtime::Application,
     source_window: AppWindowId,
     panel: PanelKey,
     anchor: Option<WindowAnchor>,
@@ -72,8 +75,8 @@ pub(super) fn queue_dock_floating_window_create<H: UiHost>(
     commands::push_runtime_command(app, DockRuntimeCommand::CreateWindow(request));
 }
 
-fn dock_floating_window_create_request<H: UiHost>(
-    app: &H,
+fn dock_floating_window_create_request(
+    app: &fret_runtime::Application,
     source_window: AppWindowId,
     panel: PanelKey,
     anchor: Option<WindowAnchor>,

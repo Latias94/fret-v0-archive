@@ -1,37 +1,37 @@
 use std::sync::Arc;
 
 use fret_core::{Color, Corners, Edges, Px};
+use fret_ui::ElementContext;
 use fret_ui::element::{AnyElement, ContainerProps};
-use fret_ui::{ElementContext, UiHost};
 
 use super::{CONTROL_RADIUS, ImUiControlPalette};
 
-pub(in crate::imui) fn control_text<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(in crate::imui) fn control_text(
+    cx: &mut ElementContext<'_>,
     text: Arc<str>,
     color: Color,
 ) -> AnyElement {
     crate::declarative::text::text_button_label(cx, text).inherit_foreground(color)
 }
 
-pub(in crate::imui) fn fill_text<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(in crate::imui) fn fill_text(
+    cx: &mut ElementContext<'_>,
     text: Arc<str>,
     color: Color,
 ) -> AnyElement {
     crate::declarative::text::text_control_label(cx, text).inherit_foreground(color)
 }
 
-pub(in crate::imui) fn caption_text<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(in crate::imui) fn caption_text(
+    cx: &mut ElementContext<'_>,
     text: Arc<str>,
     palette: ImUiControlPalette,
 ) -> AnyElement {
     fill_text(cx, text, palette.muted_foreground)
 }
 
-pub(in crate::imui) fn pill<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(in crate::imui) fn pill(
+    cx: &mut ElementContext<'_>,
     text: Arc<str>,
     bg: Color,
     fg: Color,

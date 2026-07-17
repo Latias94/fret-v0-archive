@@ -3,7 +3,7 @@ use crate::runner::common::scheduling;
 use super::*;
 
 pub(super) fn commit_presented_frame_for_window(
-    app: &mut App,
+    app: &mut Application,
     frame_id: &mut FrameId,
     window: AppWindowId,
 ) {

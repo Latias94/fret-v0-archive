@@ -2,10 +2,10 @@ use std::sync::Arc;
 
 use fret_core::{Axis, Color, Edges, Px};
 use fret_runtime::Model;
+use fret_ui::ElementContext;
 use fret_ui::element::{
     AnyElement, CrossAlign, FlexProps, LayoutStyle, Length, MainAlign, SizeStyle, SpacingLength,
 };
-use fret_ui::{ElementContext, UiHost};
 
 use crate::primitives::input_group::derived_test_id;
 
@@ -15,8 +15,8 @@ mod card;
 
 use card::picker_option_button;
 
-pub(super) fn picker_options_row<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn picker_options_row(
+    cx: &mut ElementContext<'_>,
     current: Color,
     runtime_options: ColorEditPopupRuntimeOptions,
     runtime_model: Model<ColorEditPopupRuntimeOptions>,

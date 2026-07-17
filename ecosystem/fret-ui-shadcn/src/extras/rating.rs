@@ -7,7 +7,7 @@ use fret_ui::element::{
     CrossAlign, FlexProps, LayoutStyle, Length, MainAlign, PressableA11y, PressableProps,
     SemanticsProps, SizeStyle,
 };
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 use fret_ui_kit::declarative::action_hooks::ActionHooksExt as _;
 use fret_ui_kit::declarative::collection_semantics::CollectionSemanticsExt as _;
 use fret_ui_kit::declarative::controllable_state::use_controllable_model;
@@ -108,10 +108,7 @@ impl Rating {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(
-        self,
-        cx: &mut ElementContext<'_, H>,
-    ) -> fret_ui::element::AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> fret_ui::element::AnyElement {
         cx.scope(|cx| {
             let theme = Theme::global(&*cx.app).snapshot();
 
@@ -189,16 +186,16 @@ impl Rating {
                         if !read_only {
                             let model = model_for_items.clone();
                             let hover = hover_for_items.clone();
-                            cx.roving_on_active_change(Arc::new(move |host, action_cx, idx| {
+                            cx.roving_on_active_change(Arc::new(move |action_cx, idx| {
                                 let next = idx.saturating_add(1);
                                 let Ok(next) = u8::try_from(next) else {
                                     return;
                                 };
-                                let _ = host.models_mut().update(&hover, |v| *v = None);
-                                let current = host.models_mut().get_cloned(&model).unwrap_or(0);
+                                let _ = action_cx.update_model(&hover, |v| *v = None);
+                                let current = action_cx.read_model(&model, |v| *v).unwrap_or(0);
                                 if current != next {
-                                    let _ = host.models_mut().update(&model, |v| *v = next);
-                                    host.request_redraw(action_cx.window);
+                                    let _ = action_cx.update_model(&model, |v| *v = next);
+                                    action_cx.request_redraw();
                                 }
                             }));
                         }
@@ -210,17 +207,17 @@ impl Rating {
 
                             let hover = hover_for_items.clone();
                             let hover_target = index_1_based;
-                            let hover_hook: OnHoverChange = Arc::new(move |host, action_cx, on| {
-                                let current = host.models_mut().get_cloned(&hover).unwrap_or(None);
+                            let hover_hook: OnHoverChange = Arc::new(move |action_cx, on| {
+                                let current = action_cx.read_model(&hover, |v| *v).flatten();
                                 if on {
                                     let next = Some(hover_target);
                                     if current != next {
-                                        let _ = host.models_mut().update(&hover, |v| *v = next);
-                                        host.request_redraw(action_cx.window);
+                                        let _ = action_cx.update_model(&hover, |v| *v = next);
+                                        action_cx.request_redraw();
                                     }
                                 } else if current == Some(hover_target) {
-                                    let _ = host.models_mut().update(&hover, |v| *v = None);
-                                    host.request_redraw(action_cx.window);
+                                    let _ = action_cx.update_model(&hover, |v| *v = None);
+                                    action_cx.request_redraw();
                                 }
                             });
 

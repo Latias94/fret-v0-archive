@@ -1,6 +1,5 @@
 #[cfg(not(target_arch = "wasm32"))]
 use anyhow::Context as _;
-use fret_app::{App, Effect, WindowRequest};
 use fret_core::{AppWindowId, Event};
 use fret_launch::{
     FnDriver, WinitEventContext, WinitHotReloadContext, WinitRenderContext, WinitRunnerConfig,
@@ -13,10 +12,11 @@ use fret_plot::plot::axis::AxisLabelFormatter;
 use fret_plot::series::Series;
 use fret_plot::style::LinePlotStyle;
 use fret_runtime::PlatformCapabilities;
+use fret_runtime::{Application, Effect, WindowRequest};
 use fret_ui::{UiTree, declarative};
 
 pub struct PlotDemoWindowState {
-    ui: UiTree<App>,
+    ui: UiTree,
     root: Option<fret_core::NodeId>,
     plot: LinePlotPanelBinding,
     last_logged_output_revision: u64,
@@ -26,7 +26,7 @@ pub struct PlotDemoWindowState {
 pub struct PlotDemoDriver;
 
 impl PlotDemoDriver {
-    fn build_ui(app: &mut App, window: AppWindowId) -> PlotDemoWindowState {
+    fn build_ui(app: &mut Application, window: AppWindowId) -> PlotDemoWindowState {
         let n = 4096usize;
 
         let mut series0: Vec<DataPoint> = Vec::with_capacity(n);
@@ -94,7 +94,7 @@ impl PlotDemoDriver {
             ]),
         );
 
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         PlotDemoWindowState {
@@ -108,7 +108,7 @@ impl PlotDemoDriver {
 
 fn create_window_state(
     _driver: &mut PlotDemoDriver,
-    app: &mut App,
+    app: &mut Application,
     window: AppWindowId,
 ) -> PlotDemoWindowState {
     PlotDemoDriver::build_ui(app, window)
@@ -242,8 +242,8 @@ fn render(_driver: &mut PlotDemoDriver, context: WinitRenderContext<'_, PlotDemo
     frame.paint_all(scene);
 }
 
-pub fn build_app() -> App {
-    let mut app = App::new();
+pub fn build_app() -> Application {
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     app
 }

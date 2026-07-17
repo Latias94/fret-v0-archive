@@ -5,7 +5,7 @@ pub(crate) fn assert_overlay_chrome_matches(
     web_name: &str,
     web_portal_role: &str,
     fret_role: SemanticsRole,
-    build: impl Fn(&mut ElementContext<'_, App>, &Model<bool>) -> AnyElement + Clone,
+    build: impl Fn(&mut ElementContext<'_>, &Model<bool>) -> AnyElement + Clone,
 ) {
     let web = read_web_golden_open(web_name);
     let theme = web_theme(&web);
@@ -17,10 +17,10 @@ pub(crate) fn assert_overlay_chrome_matches(
     let web_h = web_portal.rect.h;
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme(&mut app);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
 
@@ -91,7 +91,7 @@ pub(crate) fn assert_click_overlay_chrome_matches(
     fret_role: SemanticsRole,
     fret_trigger_role: SemanticsRole,
     fret_trigger_label: &str,
-    build: impl Fn(&mut ElementContext<'_, App>) -> AnyElement + Clone,
+    build: impl Fn(&mut ElementContext<'_>) -> AnyElement + Clone,
 ) {
     let web = read_web_golden_open(web_name);
     let theme = web_theme(&web);
@@ -101,10 +101,10 @@ pub(crate) fn assert_click_overlay_chrome_matches(
     let web_radius = web_corner_radii_effective_px(web_portal).expect("web radius px");
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme(&mut app);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
 
@@ -187,7 +187,7 @@ pub(crate) fn assert_click_overlay_surface_colors_match_by_portal_slot_theme(
     fret_trigger_role: SemanticsRole,
     fret_trigger_label: &str,
     settle_frames: u64,
-    build: impl Fn(&mut ElementContext<'_, App>) -> AnyElement + Clone,
+    build: impl Fn(&mut ElementContext<'_>) -> AnyElement + Clone,
 ) {
     let web = read_web_golden_open(web_name);
     let theme = web_theme_named(&web, web_theme_name);
@@ -215,10 +215,10 @@ pub(crate) fn assert_click_overlay_surface_colors_match_by_portal_slot_theme(
     });
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme_scheme(&mut app, scheme);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
 
@@ -395,7 +395,7 @@ pub(crate) fn find_best_chrome_quad_by_size(
 pub(crate) fn assert_overlay_chrome_matches_by_portal_slot(
     web_name: &str,
     web_portal_slot: &str,
-    build: impl Fn(&mut ElementContext<'_, App>, &Model<bool>) -> AnyElement + Clone,
+    build: impl Fn(&mut ElementContext<'_>, &Model<bool>) -> AnyElement + Clone,
 ) {
     let web = read_web_golden_open(web_name);
     let theme = web_theme(&web);
@@ -423,10 +423,10 @@ pub(crate) fn assert_overlay_chrome_matches_by_portal_slot(
     let web_h = web_portal.rect.h;
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme(&mut app);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
 
@@ -551,7 +551,7 @@ pub(crate) fn assert_overlay_chrome_matches_by_portal_slot_theme(
     web_theme_name: &str,
     scheme: shadcn::themes::ShadcnColorScheme,
     settle_frames: u64,
-    build: impl Fn(&mut ElementContext<'_, App>, &Model<bool>) -> AnyElement + Clone,
+    build: impl Fn(&mut ElementContext<'_>, &Model<bool>) -> AnyElement + Clone,
 ) {
     let web = read_web_golden_open(web_name);
     let theme = web_theme_named(&web, web_theme_name);
@@ -579,10 +579,10 @@ pub(crate) fn assert_overlay_chrome_matches_by_portal_slot_theme(
     });
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme_scheme(&mut app, scheme);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
 
@@ -707,7 +707,7 @@ pub(crate) fn assert_overlay_surface_colors_match(
     scheme: shadcn::themes::ShadcnColorScheme,
     fret_role: SemanticsRole,
     settle_frames: u64,
-    build: impl Fn(&mut ElementContext<'_, App>, &Model<bool>) -> AnyElement + Clone,
+    build: impl Fn(&mut ElementContext<'_>, &Model<bool>) -> AnyElement + Clone,
 ) {
     let web = read_web_golden_open(web_name);
     let theme = web_theme_named(&web, web_theme_name);
@@ -737,10 +737,10 @@ pub(crate) fn assert_overlay_surface_colors_match(
         });
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme_scheme(&mut app, scheme);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
 
@@ -849,7 +849,7 @@ pub(crate) fn assert_overlay_panel_size_matches_by_portal_slot_theme(
     scheme: shadcn::themes::ShadcnColorScheme,
     fret_role: SemanticsRole,
     settle_frames: u64,
-    build: impl Fn(&mut ElementContext<'_, App>, &Model<bool>) -> AnyElement + Clone,
+    build: impl Fn(&mut ElementContext<'_>, &Model<bool>) -> AnyElement + Clone,
 ) {
     let web = read_web_golden_open(web_name);
     let theme = web_theme_named(&web, web_theme_name);
@@ -872,10 +872,10 @@ pub(crate) fn assert_overlay_panel_size_matches_by_portal_slot_theme(
         });
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme_scheme(&mut app, scheme);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
 
@@ -958,7 +958,7 @@ pub(crate) fn assert_overlay_panel_size_matches_by_portal_slot_theme_with_tol(
     fret_role: SemanticsRole,
     settle_frames: u64,
     tol: f32,
-    build: impl Fn(&mut ElementContext<'_, App>, &Model<bool>) -> AnyElement + Clone,
+    build: impl Fn(&mut ElementContext<'_>, &Model<bool>) -> AnyElement + Clone,
 ) {
     let web = read_web_golden_open(web_name);
     let theme = web_theme_named(&web, web_theme_name);
@@ -981,10 +981,10 @@ pub(crate) fn assert_overlay_panel_size_matches_by_portal_slot_theme_with_tol(
         });
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme_scheme(&mut app, scheme);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
 
@@ -1066,7 +1066,7 @@ pub(crate) fn assert_overlay_shadow_insets_match(
     scheme: shadcn::themes::ShadcnColorScheme,
     fret_role: SemanticsRole,
     settle_frames: u64,
-    build: impl Fn(&mut ElementContext<'_, App>, &Model<bool>) -> AnyElement + Clone,
+    build: impl Fn(&mut ElementContext<'_>, &Model<bool>) -> AnyElement + Clone,
 ) {
     let web = read_web_golden_open(web_name);
     let theme = web_theme_named(&web, web_theme_name);
@@ -1087,10 +1087,10 @@ pub(crate) fn assert_overlay_shadow_insets_match(
         });
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme_scheme(&mut app, scheme);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
 
@@ -1142,7 +1142,7 @@ pub(crate) fn assert_click_overlay_shadow_insets_match_by_portal_slot_theme(
     fret_trigger_role: SemanticsRole,
     fret_trigger_label: &str,
     settle_frames: u64,
-    build: impl Fn(&mut ElementContext<'_, App>) -> AnyElement + Clone,
+    build: impl Fn(&mut ElementContext<'_>) -> AnyElement + Clone,
 ) {
     let web = read_web_golden_open(web_name);
     let theme = web_theme_named(&web, web_theme_name);
@@ -1162,10 +1162,10 @@ pub(crate) fn assert_click_overlay_shadow_insets_match_by_portal_slot_theme(
     });
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme_scheme(&mut app, scheme);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
 
@@ -1229,7 +1229,7 @@ pub(crate) fn assert_click_overlay_panel_size_matches_by_portal_slot_theme(
     fret_trigger_role: SemanticsRole,
     fret_trigger_label: &str,
     settle_frames: u64,
-    build: impl Fn(&mut ElementContext<'_, App>) -> AnyElement + Clone,
+    build: impl Fn(&mut ElementContext<'_>) -> AnyElement + Clone,
 ) {
     let web = read_web_golden_open(web_name);
     let theme = web_theme_named(&web, web_theme_name);
@@ -1248,10 +1248,10 @@ pub(crate) fn assert_click_overlay_panel_size_matches_by_portal_slot_theme(
     });
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme_scheme(&mut app, scheme);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
 
@@ -1323,7 +1323,7 @@ pub(crate) fn assert_hover_overlay_chrome_matches(
     fret_role: SemanticsRole,
     fret_trigger_label: &str,
     build: impl Fn(
-        &mut ElementContext<'_, App>,
+        &mut ElementContext<'_>,
         &std::rc::Rc<std::cell::Cell<Option<fret_ui::elements::GlobalElementId>>>,
     ) -> AnyElement
     + Clone,
@@ -1344,10 +1344,10 @@ pub(crate) fn assert_hover_overlay_chrome_matches(
     let web_radius = web_corner_radii_effective_px(web_portal).expect("web radius px");
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme(&mut app);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
 
@@ -1454,7 +1454,7 @@ pub(crate) fn assert_hover_overlay_surface_colors_match_by_portal_slot_theme(
     fret_trigger_label: &str,
     settle_frames: u64,
     build: impl Fn(
-        &mut ElementContext<'_, App>,
+        &mut ElementContext<'_>,
         &std::rc::Rc<std::cell::Cell<Option<fret_ui::elements::GlobalElementId>>>,
     ) -> AnyElement
     + Clone,
@@ -1485,10 +1485,10 @@ pub(crate) fn assert_hover_overlay_surface_colors_match_by_portal_slot_theme(
     });
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme_scheme(&mut app, scheme);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
 
@@ -1635,7 +1635,7 @@ pub(crate) fn assert_hover_overlay_panel_size_matches_by_portal_slot_theme(
     fret_trigger_label: &str,
     settle_frames: u64,
     build: impl Fn(
-        &mut ElementContext<'_, App>,
+        &mut ElementContext<'_>,
         &std::rc::Rc<std::cell::Cell<Option<fret_ui::elements::GlobalElementId>>>,
     ) -> AnyElement
     + Clone,
@@ -1662,7 +1662,7 @@ pub(crate) fn assert_hover_overlay_panel_height_matches_by_portal_slot_theme(
     fret_trigger_label: &str,
     settle_frames: u64,
     build: impl Fn(
-        &mut ElementContext<'_, App>,
+        &mut ElementContext<'_>,
         &std::rc::Rc<std::cell::Cell<Option<fret_ui::elements::GlobalElementId>>>,
     ) -> AnyElement
     + Clone,
@@ -1690,7 +1690,7 @@ pub(crate) fn assert_hover_overlay_panel_size_matches_by_portal_slot_theme_with_
     settle_frames: u64,
     check_width: bool,
     build: impl Fn(
-        &mut ElementContext<'_, App>,
+        &mut ElementContext<'_>,
         &std::rc::Rc<std::cell::Cell<Option<fret_ui::elements::GlobalElementId>>>,
     ) -> AnyElement
     + Clone,
@@ -1712,10 +1712,10 @@ pub(crate) fn assert_hover_overlay_panel_size_matches_by_portal_slot_theme_with_
     });
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme_scheme(&mut app, scheme);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
 

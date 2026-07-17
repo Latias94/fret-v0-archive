@@ -102,7 +102,10 @@ fret-icons = { path = "../ecosystem/fret-icons" }
 If your crate registers commands, tokens, settings, or asset helpers, expose:
 
 ```rust
-pub fn install(app: &mut fret_app::App, services: &mut dyn fret_core::UiServices)
+pub fn install(
+    app: &mut fret_runtime::Application,
+    services: &mut dyn fret_core::UiServices,
+)
 ```
 
 Rules:
@@ -128,7 +131,7 @@ use fret::integration::InstallIntoApp;
 pub struct MyKitBundle;
 
 impl InstallIntoApp for MyKitBundle {
-    fn install_into_app(self, app: &mut fret::app::App) {
+    fn install_into_app(self, app: &mut fret_runtime::Application) {
         fret_icons_lucide::app::install(app);
         assets::register_bundle_entries(
             app,
@@ -182,7 +185,7 @@ utilities that fragment authoring.
 Minimal integration contract (ecosystem-level, stable-ish):
 
 - Implement `fret_ui_kit::UiPatchTarget` so `.ui()` becomes available via `fret_ui_kit::UiExt`.
-- Implement `fret_ui_kit::IntoUiElement<H>` for reusable generic helpers.
+- Implement `fret_ui_kit::IntoUiElement` for reusable generic helpers.
 - For host-agnostic component types that already have an inherent `into_element(self, cx)`,
   prefer the `fret_ui_kit` helper macros so any adapter glue stays internal rather than becoming
   part of the public teaching surface.

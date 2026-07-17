@@ -9,6 +9,7 @@ use fret::{
     },
     shadcn,
 };
+use fret_runtime::Application;
 use fret_ui::element::{ImageProps, LayoutStyle, Length, SizeStyle, SvgIconProps};
 
 const APP_ID: &str = "cookbook-app-owned-bundle-assets-basics";
@@ -37,7 +38,7 @@ struct AppOwnedBundleAssetsBasicsView {
 }
 
 impl View for AppOwnedBundleAssetsBasicsView {
-    fn init(_app: &mut App, _window: WindowId) -> Self {
+    fn init(_app: &mut Application, _window: WindowId) -> Self {
         Self {
             image_request: AssetRequest::new(AssetLocator::bundle(demo_app_bundle(), IMAGE_KEY)),
             svg_request: AssetRequest::new(AssetLocator::bundle(demo_app_bundle(), SVG_KEY)),
@@ -109,7 +110,7 @@ impl View for AppOwnedBundleAssetsBasicsView {
 fn render_image_panel(
     theme: &ThemeSnapshot,
     state: ui_assets::ImageSourceState,
-) -> impl IntoUiElement<App> + use<> {
+) -> impl UiChild + use<> {
     let status = match state.status {
         ui_assets::ImageLoadingStatus::Idle => "idle",
         ui_assets::ImageLoadingStatus::Loading => "loading",
@@ -206,7 +207,7 @@ fn render_image_panel(
 fn render_svg_panel(
     theme: &ThemeSnapshot,
     state: ui_assets::SvgAssetSourceState,
-) -> impl IntoUiElement<App> + use<> {
+) -> impl UiChild + use<> {
     let status = if state.error.is_some() {
         "error"
     } else if state.source.is_some() {

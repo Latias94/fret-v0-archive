@@ -1,11 +1,10 @@
 #[cfg(all(not(target_arch = "wasm32"), feature = "hotpatch"))]
 mod hotpatch {
-    use fret_app::{App, CommandId};
     use fret_bootstrap::BootstrapBuilder;
     use fret_bootstrap::HotLiterals;
     use fret_bootstrap::ui_app_driver::UiAppDriver;
     use fret_core::{AppWindowId, UiServices};
-    use fret_runtime::{Model, ModelStore};
+    use fret_runtime::{Application, CommandId, Model, ModelStore};
     use fret_ui::{ElementContext, Invalidation};
     use fret_ui_kit::declarative::ElementContextThemeExt as _;
     use fret_ui_shadcn::{facade as shadcn, prelude::*};
@@ -74,14 +73,14 @@ mod hotpatch {
             .on_command(on_command)
             .into_fn_driver();
 
-        BootstrapBuilder::new(App::new(), driver)
+        BootstrapBuilder::new(Application::new(), driver)
             .with_default_config_files()?
             .with_lucide_icons()
             .run()
             .map_err(anyhow::Error::from)
     }
 
-    fn init_window(app: &mut App, _window: AppWindowId) -> State {
+    fn init_window(app: &mut Application, _window: AppWindowId) -> State {
         let counter = app.models_mut().insert(0i64);
         let debug: Model<Arc<str>> = app.models_mut().insert(Arc::<str>::from("ready"));
         State { counter, debug }
@@ -90,7 +89,7 @@ mod hotpatch {
     #[inline(never)]
     #[unsafe(export_name = "fret_hotpatch_smoke_demo_view")]
     fn view(
-        cx: &mut ElementContext<'_, App>,
+        cx: &mut ElementContext<'_>,
         st: &mut State,
     ) -> fret_bootstrap::ui_app_driver::ViewElements {
         if cfg!(debug_assertions)
@@ -168,10 +167,10 @@ mod hotpatch {
     }
 
     fn on_event(
-        app: &mut App,
+        app: &mut Application,
         _services: &mut dyn UiServices,
         _window: AppWindowId,
-        _ui: &mut fret_ui::UiTree<App>,
+        _ui: &mut fret_ui::UiTree,
         state: &mut State,
         event: &fret_core::Event,
     ) {
@@ -195,10 +194,10 @@ mod hotpatch {
     }
 
     fn on_command(
-        app: &mut App,
+        app: &mut Application,
         _services: &mut dyn UiServices,
         window: AppWindowId,
-        _ui: &mut fret_ui::UiTree<App>,
+        _ui: &mut fret_ui::UiTree,
         state: &mut State,
         cmd: &CommandId,
     ) {

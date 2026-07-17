@@ -1,7 +1,7 @@
-use fret_app::App;
 use fret_core::time::Duration;
 use fret_core::{AppWindowId, Rect, Scene};
 use fret_render::Renderer;
+use fret_runtime::Application;
 
 use super::redraw_hitch::{RedrawPhase, measure_redraw_phase};
 use super::window_redraw_text_diagnostics::{
@@ -11,7 +11,7 @@ use super::window_redraw_text_diagnostics::{
 use super::{WinitAppDriver, WinitRenderContext};
 
 pub(super) struct WindowRedrawRenderInput<'a, D: WinitAppDriver> {
-    pub(super) app: &'a mut App,
+    pub(super) app: &'a mut Application,
     pub(super) driver: &'a mut D,
     pub(super) renderer: &'a mut Renderer,
     pub(super) app_window: AppWindowId,

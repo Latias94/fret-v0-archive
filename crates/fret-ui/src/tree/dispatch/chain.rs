@@ -4,11 +4,11 @@ use std::collections::HashMap;
 use super::PendingInvalidation;
 use super::event_chain::pointer_cancel_event_for_capture_switch;
 
-impl<H: UiHost> UiTree<H> {
+impl UiTree {
     #[allow(clippy::too_many_arguments)]
     pub(in crate::tree::dispatch) fn dispatch_event_to_node_chain(
         &mut self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         services: &mut dyn UiServices,
         dispatch_cx: &DispatchCx,
         input_ctx: &InputContext,
@@ -562,7 +562,7 @@ impl<H: UiHost> UiTree<H> {
 
     pub(in crate::tree::dispatch) fn dispatch_event_to_subtree_bubble(
         &mut self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         services: &mut dyn UiServices,
         dispatch_cx: &DispatchCx,
         input_ctx: &InputContext,

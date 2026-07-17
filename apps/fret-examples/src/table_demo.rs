@@ -2,13 +2,13 @@ use anyhow::Context as _;
 use fret::app::LocalState;
 use fret::app::text;
 use fret::app::{AppLocalStateExt as _, AppLocalStateTxnExt as _};
-use fret_app::{App, CommandId, Effect, WindowRequest};
 use fret_core::{AppWindowId, Corners, Edges, Event, Px};
 use fret_launch::{
     FnDriver, WindowCreateSpec, WinitCommandContext, WinitEventContext, WinitHotReloadContext,
     WinitRenderContext, WinitRunnerConfig, WinitWindowContext,
 };
 use fret_runtime::PlatformCapabilities;
+use fret_runtime::{Application, CommandId, Effect, WindowRequest};
 use fret_ui::UiTree;
 use fret_ui::VirtualListScrollHandle;
 use fret_ui::declarative;
@@ -42,7 +42,7 @@ struct DemoRow {
 }
 
 pub struct TableDemoWindowState {
-    ui: UiTree<App>,
+    ui: UiTree,
     table_state: LocalState<TableState>,
     rows: Arc<[DemoRow]>,
     scroll: VirtualListScrollHandle,
@@ -63,7 +63,7 @@ pub struct TableDemoWindowState {
 pub struct TableDemoDriver;
 
 impl TableDemoDriver {
-    fn build_ui(app: &mut App, window: AppWindowId) -> TableDemoWindowState {
+    fn build_ui(app: &mut Application, window: AppWindowId) -> TableDemoWindowState {
         let started_at = Instant::now();
         let profile_frames_left = std::env::var_os("FRET_TABLE_DEMO_PROFILE_FRAMES")
             .and_then(|v| v.to_string_lossy().parse::<u64>().ok())
@@ -103,7 +103,7 @@ impl TableDemoDriver {
         };
         let table_state = app.local_state(table_state);
 
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         TableDemoWindowState {
@@ -128,7 +128,7 @@ impl TableDemoDriver {
 
 fn create_window_state(
     _driver: &mut TableDemoDriver,
-    app: &mut App,
+    app: &mut Application,
     window: AppWindowId,
 ) -> TableDemoWindowState {
     TableDemoDriver::build_ui(app, window)
@@ -707,7 +707,7 @@ fn render(_driver: &mut TableDemoDriver, context: WinitRenderContext<'_, TableDe
 
 fn window_create_spec(
     _driver: &mut TableDemoDriver,
-    app: &mut App,
+    app: &mut Application,
     request: &fret_app::CreateWindowRequest,
 ) -> Option<WindowCreateSpec> {
     None
@@ -753,7 +753,7 @@ pub fn run() -> anyhow::Result<()> {
         })
         .try_init();
 
-    let mut app = App::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
 
     let config = WinitRunnerConfig {

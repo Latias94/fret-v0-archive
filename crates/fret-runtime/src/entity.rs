@@ -8,6 +8,7 @@ use slotmap::SlotMap;
 use crate::application::{Application, RuntimeInner};
 use crate::census::{CarrierId, CodeLease};
 use crate::owner::{CodeOrigin, OwnerError, RuntimeId};
+use crate::resource::ScopeId;
 use crate::restart::RuntimeEntryError;
 
 slotmap::new_key_type! {
@@ -41,8 +42,6 @@ pub enum EntityError {
     TypeMismatch { entity: EntityId },
     #[error("entity {entity:?} revision overflow requires a supervised restart")]
     RevisionOverflow { entity: EntityId },
-    #[error("entity {entity:?} strong-count overflow requires a supervised restart")]
-    StrongCountOverflow { entity: EntityId },
     #[error(transparent)]
     Owner(#[from] OwnerError),
 }
@@ -96,12 +95,13 @@ impl<T> std::error::Error for RejectedEntity<T> {}
 pub(crate) struct TakenEntity<T> {
     pub(crate) value: Box<T>,
     pub(crate) origin: CodeOrigin,
+    pub(crate) revision: u64,
 }
 
 struct EntityEntry {
     value: Option<Box<dyn Any>>,
     revision: u64,
-    strong: u64,
+    lease_alive: bool,
     origin: CodeOrigin,
     carrier: CarrierId,
 }
@@ -136,7 +136,7 @@ impl EntityStore {
             self.entries.insert(EntityEntry {
                 value: Some(Box::new(value)),
                 revision: 0,
-                strong: 1,
+                lease_alive: true,
                 origin,
                 carrier,
             }),
@@ -149,7 +149,7 @@ impl EntityStore {
         }
         self.entries
             .get(entity.slot)
-            .is_some_and(|entry| entry.strong > 0)
+            .is_some_and(|entry| entry.lease_alive)
     }
 
     pub(crate) fn revision(
@@ -172,23 +172,6 @@ impl EntityStore {
         Ok(entry.origin)
     }
 
-    pub(crate) fn retain(
-        &mut self,
-        entity: EntityId,
-        validate: impl FnOnce(CodeOrigin) -> Result<(), OwnerError>,
-    ) -> Result<(), EntityError> {
-        let entry = self.entry_mut(entity)?;
-        validate(entry.origin)?;
-        if entry.strong == 0 {
-            return Err(EntityError::Stale { entity });
-        }
-        entry.strong = entry
-            .strong
-            .checked_add(1)
-            .ok_or(EntityError::StrongCountOverflow { entity })?;
-        Ok(())
-    }
-
     pub(crate) fn take<T: Any>(
         &mut self,
         entity: EntityId,
@@ -196,7 +179,7 @@ impl EntityStore {
     ) -> Result<TakenEntity<T>, EntityError> {
         let entry = self.entry_mut(entity)?;
         validate(entry.origin)?;
-        if entry.strong == 0 {
+        if !entry.lease_alive {
             return Err(EntityError::Stale { entity });
         }
         let value = entry
@@ -210,6 +193,7 @@ impl EntityStore {
         Ok(TakenEntity {
             value,
             origin: entry.origin,
+            revision: entry.revision,
         })
     }
 
@@ -228,7 +212,7 @@ impl EntityStore {
                 .checked_add(1)
                 .ok_or(EntityError::RevisionOverflow { entity })?;
         }
-        if entry.strong == 0 {
+        if !entry.lease_alive {
             Ok(self.remove(entity))
         } else {
             Ok(None)
@@ -240,13 +224,10 @@ impl EntityStore {
         entity: EntityId,
     ) -> Result<Option<RemovedEntity>, EntityError> {
         let entry = self.entry_mut(entity)?;
-        entry.strong = entry
-            .strong
-            .checked_sub(1)
-            .ok_or(EntityError::Stale { entity })?;
-        if entry.strong != 0 {
-            return Ok(None);
+        if !entry.lease_alive {
+            return Err(EntityError::Stale { entity });
         }
+        entry.lease_alive = false;
         if entry.value.is_none() {
             return Ok(None);
         }
@@ -303,49 +284,106 @@ impl EntityStore {
     }
 }
 
-/// Strong typed handle to an application-owned value.
-pub struct Entity<T> {
+pub(crate) struct EntityLease {
     runtime: Weak<RuntimeInner>,
     id: EntityId,
+}
+
+impl Drop for EntityLease {
+    fn drop(&mut self) {
+        if let Some(runtime) = self.runtime.upgrade() {
+            runtime.release_entity(self.id);
+        }
+    }
+}
+
+impl Application {
+    pub(crate) fn read_entity_by_id<T: Any, R>(
+        &self,
+        entity: EntityId,
+        label: &'static str,
+        read: impl FnOnce(&T) -> R,
+    ) -> Result<R, EntityError> {
+        let runtime = Rc::clone(self.runtime());
+        let (value, origin, _revision, active) = runtime.take_entity::<T>(entity, label)?;
+        let result = catch_unwind(AssertUnwindSafe(|| read(&value)));
+        finish_entity_access(&runtime, entity, origin, value, active, false, result)
+    }
+
+    pub(crate) fn update_entity_by_id<T: Any, R>(
+        &mut self,
+        entity: EntityId,
+        scope: ScopeId,
+        label: &'static str,
+        update: impl FnOnce(&mut T, &mut UpdateCx<'_, T>) -> R,
+    ) -> Result<R, EntityError> {
+        let runtime = Rc::clone(self.runtime());
+        let (mut value, origin, _revision, active) = runtime.take_entity::<T>(entity, label)?;
+        let result = catch_unwind(AssertUnwindSafe(|| {
+            let mut cx = UpdateCx {
+                app: self,
+                entity,
+                scope,
+                _type: PhantomData,
+            };
+            update(&mut value, &mut cx)
+        }));
+        finish_entity_access(&runtime, entity, origin, value, active, true, result)
+    }
+}
+
+fn finish_entity_access<T: Any, R>(
+    runtime: &RuntimeInner,
+    entity: EntityId,
+    origin: CodeOrigin,
+    value: Box<T>,
+    active: CodeLease,
+    changed: bool,
+    result: std::thread::Result<R>,
+) -> Result<R, EntityError> {
+    let restored = runtime.restore_entity(entity, origin, value, changed);
+    drop(active);
+    match result {
+        Ok(result) => {
+            restored?;
+            Ok(result)
+        }
+        Err(panic) => resume_unwind(panic),
+    }
+}
+
+/// Cheap, cloneable strong typed handle to an application-owned value.
+pub struct Entity<T> {
+    lease: Rc<EntityLease>,
     _type: PhantomData<fn() -> T>,
 }
 
 impl<T> Entity<T> {
     pub(crate) fn new(runtime: Weak<RuntimeInner>, id: EntityId) -> Self {
         Self {
-            runtime,
-            id,
+            lease: Rc::new(EntityLease { runtime, id }),
             _type: PhantomData,
         }
     }
 
     pub fn id(&self) -> EntityId {
-        self.id
+        self.lease.id
     }
 
     pub fn downgrade(&self) -> WeakEntity<T> {
         WeakEntity {
-            runtime: self.runtime.clone(),
-            id: self.id,
+            lease: Rc::downgrade(&self.lease),
+            id: self.id(),
             _type: PhantomData,
         }
-    }
-
-    /// Retain another strong handle only while user dispatch is open.
-    pub fn try_clone(&self, app: &Application) -> Result<Self, EntityError> {
-        let runtime = self.runtime_for(app)?;
-        runtime.retain_entity(self.id)?;
-        Ok(Self::new(Rc::downgrade(&runtime), self.id))
     }
 
     pub fn read<R>(&self, app: &Application, read: impl FnOnce(&T) -> R) -> Result<R, EntityError>
     where
         T: Any,
     {
-        let runtime = self.runtime_for(app)?;
-        let (value, origin, active) = runtime.take_entity::<T>(self.id, "entity read")?;
-        let result = catch_unwind(AssertUnwindSafe(|| read(&value)));
-        self.finish_access(&runtime, origin, value, active, false, result)
+        self.runtime_for(app)?;
+        app.read_entity_by_id(self.id(), "entity read", read)
     }
 
     pub fn update<R>(
@@ -356,62 +394,21 @@ impl<T> Entity<T> {
     where
         T: Any,
     {
-        let runtime = self.runtime_for(app)?;
-        let (mut value, origin, active) = runtime.take_entity::<T>(self.id, "entity update")?;
-        let result = catch_unwind(AssertUnwindSafe(|| {
-            let mut cx = UpdateCx {
-                app,
-                entity: self.id,
-                _type: PhantomData,
-            };
-            update(&mut value, &mut cx)
-        }));
-        self.finish_access(&runtime, origin, value, active, true, result)
-    }
-
-    fn finish_access<R>(
-        &self,
-        runtime: &RuntimeInner,
-        origin: CodeOrigin,
-        value: Box<T>,
-        active: CodeLease,
-        changed: bool,
-        result: std::thread::Result<R>,
-    ) -> Result<R, EntityError>
-    where
-        T: Any,
-    {
-        let restored = runtime.restore_entity(self.id, origin, value, changed);
-        drop(active);
-        match result {
-            Ok(result) => {
-                restored?;
-                Ok(result)
-            }
-            Err(panic) => resume_unwind(panic),
-        }
+        self.runtime_for(app)?;
+        let scope = app.app_scope();
+        app.update_entity_by_id(self.id(), scope, "entity update", update)
     }
 
     pub fn revision(&self, app: &Application) -> Result<u64, EntityError> {
-        self.runtime_for(app)?.entity_revision(self.id)
+        self.runtime_for(app)?.entity_revision(self.id())
     }
 
-    pub fn observe(&self, app: &Application) -> Result<EntityObservation<T>, EntityError> {
-        let runtime = self.runtime_for(app)?;
-        let revision = runtime.entity_revision(self.id)?;
-        Ok(EntityObservation {
-            runtime: Rc::downgrade(&runtime),
-            id: self.id,
-            revision,
-            _type: PhantomData,
-        })
-    }
-
-    fn runtime_for(&self, app: &Application) -> Result<Rc<RuntimeInner>, EntityError> {
+    pub(crate) fn runtime_for(&self, app: &Application) -> Result<Rc<RuntimeInner>, EntityError> {
         let runtime = self
+            .lease
             .runtime
             .upgrade()
-            .ok_or(EntityError::Stale { entity: self.id })?;
+            .ok_or(EntityError::Stale { entity: self.id() })?;
         if Rc::ptr_eq(&runtime, app.runtime()) {
             Ok(runtime)
         } else {
@@ -420,10 +417,11 @@ impl<T> Entity<T> {
     }
 }
 
-impl<T> Drop for Entity<T> {
-    fn drop(&mut self) {
-        if let Some(runtime) = self.runtime.upgrade() {
-            runtime.release_entity(self.id);
+impl<T> Clone for Entity<T> {
+    fn clone(&self) -> Self {
+        Self {
+            lease: self.lease.clone(),
+            _type: PhantomData,
         }
     }
 }
@@ -432,14 +430,14 @@ impl<T> std::fmt::Debug for Entity<T> {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter
             .debug_struct("Entity")
-            .field("id", &self.id)
+            .field("id", &self.id())
             .finish()
     }
 }
 
 impl<T> PartialEq for Entity<T> {
     fn eq(&self, other: &Self) -> bool {
-        self.id == other.id
+        self.id() == other.id()
     }
 }
 
@@ -447,12 +445,12 @@ impl<T> Eq for Entity<T> {}
 
 impl<T> std::hash::Hash for Entity<T> {
     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
-        self.id.hash(state);
+        self.id().hash(state);
     }
 }
 
 pub struct WeakEntity<T> {
-    runtime: Weak<RuntimeInner>,
+    lease: Weak<EntityLease>,
     id: EntityId,
     _type: PhantomData<fn() -> T>,
 }
@@ -462,25 +460,21 @@ impl<T> WeakEntity<T> {
         self.id
     }
 
-    pub fn upgrade(&self, app: &Application) -> Result<Option<Entity<T>>, EntityError> {
-        let Some(runtime) = self.runtime.upgrade() else {
-            return Ok(None);
-        };
-        if !Rc::ptr_eq(&runtime, app.runtime()) {
-            return Err(EntityError::WrongApplication);
-        }
-        match runtime.retain_entity(self.id) {
-            Ok(()) => Ok(Some(Entity::new(Rc::downgrade(&runtime), self.id))),
-            Err(EntityError::Stale { .. }) => Ok(None),
-            Err(error) => Err(error),
-        }
+    pub fn upgrade(&self) -> Option<Entity<T>> {
+        let lease = self.lease.upgrade()?;
+        let runtime = lease.runtime.upgrade()?;
+        runtime.entity_origin(lease.id).ok()?;
+        Some(Entity {
+            lease,
+            _type: PhantomData,
+        })
     }
 }
 
 impl<T> Clone for WeakEntity<T> {
     fn clone(&self) -> Self {
         Self {
-            runtime: self.runtime.clone(),
+            lease: self.lease.clone(),
             id: self.id,
             _type: PhantomData,
         }
@@ -496,30 +490,11 @@ impl<T> std::fmt::Debug for WeakEntity<T> {
     }
 }
 
-pub struct EntityObservation<T> {
-    runtime: Weak<RuntimeInner>,
-    id: EntityId,
-    revision: u64,
-    _type: PhantomData<fn() -> T>,
-}
-
-impl<T> EntityObservation<T> {
-    pub fn is_stale(&self, app: &Application) -> Result<bool, EntityError> {
-        let runtime = self
-            .runtime
-            .upgrade()
-            .ok_or(EntityError::Stale { entity: self.id })?;
-        if !Rc::ptr_eq(&runtime, app.runtime()) {
-            return Err(EntityError::WrongApplication);
-        }
-        Ok(runtime.entity_revision(self.id)? != self.revision)
-    }
-}
-
 /// Capabilities available while one Entity is being updated.
 pub struct UpdateCx<'a, T> {
     app: &'a mut Application,
     entity: EntityId,
+    scope: ScopeId,
     _type: PhantomData<fn() -> T>,
 }
 
@@ -528,11 +503,17 @@ impl<T> UpdateCx<'_, T> {
         self.entity
     }
 
+    pub fn scope(&self) -> ScopeId {
+        self.scope
+    }
+
     pub fn update<U: Any, R>(
         &mut self,
         entity: &Entity<U>,
         update: impl FnOnce(&mut U, &mut UpdateCx<'_, U>) -> R,
     ) -> Result<R, EntityError> {
-        entity.update(self.app, update)
+        entity.runtime_for(self.app)?;
+        self.app
+            .update_entity_by_id(entity.id(), self.scope, "nested entity update", update)
     }
 }

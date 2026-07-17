@@ -1,6 +1,5 @@
 use fret_core::{AppWindowId, PanelKey, Rect};
 use fret_runtime::Effect;
-use fret_ui::UiHost;
 
 use super::super::diagnostics::{diagnostics_env_enabled, should_publish_docking_diagnostics};
 use super::super::drop_resolve::{
@@ -29,8 +28,8 @@ use hover_autoscroll::apply_drag_hover_auto_scroll;
 use target::{declarative_dragged_tab_for_drop, resolve_declarative_drag_target};
 
 #[allow(clippy::too_many_arguments)]
-pub(super) fn declarative_resolve_internal_drag_drop<H: UiHost>(
-    app: &mut H,
+pub(super) fn declarative_resolve_internal_drag_drop(
+    app: &mut fret_runtime::Application,
     window: AppWindowId,
     pointer_id: fret_core::PointerId,
     bounds: Rect,
@@ -144,8 +143,8 @@ pub(super) fn declarative_resolve_internal_drag_drop<H: UiHost>(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(super) fn declarative_resolve_internal_drag_hover<H: UiHost>(
-    app: &mut H,
+pub(super) fn declarative_resolve_internal_drag_hover(
+    app: &mut fret_runtime::Application,
     window: AppWindowId,
     pointer_id: fret_core::PointerId,
     bounds: Rect,
@@ -264,8 +263,8 @@ pub(super) fn declarative_resolve_internal_drag_hover<H: UiHost>(
     (Vec::new(), changed || auto_scrolled, false)
 }
 
-pub(super) fn declarative_panel_drag_allowed<H: UiHost>(
-    app: &H,
+pub(super) fn declarative_panel_drag_allowed(
+    app: &fret_runtime::Application,
     window: AppWindowId,
     panel: &PanelKey,
 ) -> bool {
@@ -280,8 +279,8 @@ pub(super) fn declarative_panel_drag_allowed<H: UiHost>(
         .is_none_or(|policy| policy.allow_panel_drag(window, panel, info))
 }
 
-pub(super) fn declarative_tabs_group_drag_allowed<H: UiHost>(
-    app: &H,
+pub(super) fn declarative_tabs_group_drag_allowed(
+    app: &fret_runtime::Application,
     window: AppWindowId,
     tabs: fret_core::DockNodeId,
 ) -> bool {

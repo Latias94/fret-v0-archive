@@ -4,10 +4,10 @@ use super::*;
 fn public_declarative_dock_space_entry_point_starts_tab_drag_after_threshold() {
     struct EmptyRegistry;
 
-    impl DockPanelElementRegistry<TestHost> for EmptyRegistry {
+    impl DockPanelElementRegistry for EmptyRegistry {
         fn render_panel(
             &self,
-            _cx: &mut fret_ui::ElementContext<'_, TestHost>,
+            _cx: &mut fret_ui::ElementContext<'_>,
             _window: AppWindowId,
             _panel: &PanelKey,
         ) -> Option<fret_ui::element::AnyElement> {
@@ -18,22 +18,24 @@ fn public_declarative_dock_space_entry_point_starts_tab_drag_after_threshold() {
     let window = AppWindowId::default();
     let panel_0 = PanelKey::new("demo.public.declarative.tab-drag.0");
     let panel_1 = PanelKey::new("demo.public.declarative.tab-drag.1");
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
-    app.set_global(fret_runtime::DockingInteractionSettings {
-        tab_drag_threshold: Px(4.0),
-        ..Default::default()
-    });
-    app.set_global(DockManager::default());
-    app.with_global_mut(
-        DockPanelElementRegistryService::<TestHost>::default,
-        |svc, _app| {
-            svc.set(Arc::new(EmptyRegistry));
+    app.provide_resource(
+        app.app_scope(),
+        fret_runtime::ui_resources::DOCKING_INTERACTION_SETTINGS,
+        fret_runtime::DockingInteractionSettings {
+            tab_drag_threshold: Px(4.0),
+            ..Default::default()
         },
-    );
+    )
+    .unwrap();
+    app.set_global(DockManager::default());
+    app.with_global_mut(DockPanelElementRegistryService::default, |svc, _app| {
+        svc.set(Arc::new(EmptyRegistry));
+    });
     app.with_global_mut(DockManager::default, |dock, _app| {
         for (index, panel) in [panel_0.clone(), panel_1.clone()].iter().enumerate() {
             dock.ensure_panel(panel, || crate::DockPanel {
@@ -92,7 +94,7 @@ fn public_declarative_dock_space_entry_point_starts_tab_drag_after_threshold() {
             pointer_type: fret_core::PointerType::Mouse,
         }),
     );
-    let _ = app.take_effects();
+    let _ = take_effects(&mut app);
 
     let move_pos = Point::new(Px(start.x.0 + 12.0), start.y);
     ui.dispatch_event(
@@ -142,10 +144,10 @@ fn public_declarative_dock_space_entry_point_starts_tab_drag_after_threshold() {
 fn public_declarative_dock_space_entry_point_respects_tab_drag_threshold() {
     struct EmptyRegistry;
 
-    impl DockPanelElementRegistry<TestHost> for EmptyRegistry {
+    impl DockPanelElementRegistry for EmptyRegistry {
         fn render_panel(
             &self,
-            _cx: &mut fret_ui::ElementContext<'_, TestHost>,
+            _cx: &mut fret_ui::ElementContext<'_>,
             _window: AppWindowId,
             _panel: &PanelKey,
         ) -> Option<fret_ui::element::AnyElement> {
@@ -155,22 +157,24 @@ fn public_declarative_dock_space_entry_point_respects_tab_drag_threshold() {
 
     let window = AppWindowId::default();
     let panel = PanelKey::new("demo.public.declarative.tab-drag-threshold");
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
-    app.set_global(fret_runtime::DockingInteractionSettings {
-        tab_drag_threshold: Px(100.0),
-        ..Default::default()
-    });
-    app.set_global(DockManager::default());
-    app.with_global_mut(
-        DockPanelElementRegistryService::<TestHost>::default,
-        |svc, _app| {
-            svc.set(Arc::new(EmptyRegistry));
+    app.provide_resource(
+        app.app_scope(),
+        fret_runtime::ui_resources::DOCKING_INTERACTION_SETTINGS,
+        fret_runtime::DockingInteractionSettings {
+            tab_drag_threshold: Px(100.0),
+            ..Default::default()
         },
-    );
+    )
+    .unwrap();
+    app.set_global(DockManager::default());
+    app.with_global_mut(DockPanelElementRegistryService::default, |svc, _app| {
+        svc.set(Arc::new(EmptyRegistry));
+    });
     app.with_global_mut(DockManager::default, |dock, _app| {
         dock.ensure_panel(&panel, || crate::DockPanel {
             title: "Threshold".to_string(),
@@ -227,7 +231,7 @@ fn public_declarative_dock_space_entry_point_respects_tab_drag_threshold() {
             pointer_type: fret_core::PointerType::Mouse,
         }),
     );
-    let _ = app.take_effects();
+    let _ = take_effects(&mut app);
 
     ui.dispatch_event(
         &mut app,
@@ -258,10 +262,10 @@ fn public_declarative_dock_space_entry_point_respects_tab_drag_threshold() {
 fn public_declarative_dock_space_entry_point_respects_panel_drag_policy() {
     struct EmptyRegistry;
 
-    impl DockPanelElementRegistry<TestHost> for EmptyRegistry {
+    impl DockPanelElementRegistry for EmptyRegistry {
         fn render_panel(
             &self,
-            _cx: &mut fret_ui::ElementContext<'_, TestHost>,
+            _cx: &mut fret_ui::ElementContext<'_>,
             _window: AppWindowId,
             _panel: &PanelKey,
         ) -> Option<fret_ui::element::AnyElement> {
@@ -284,22 +288,24 @@ fn public_declarative_dock_space_entry_point_respects_panel_drag_policy() {
 
     let window = AppWindowId::default();
     let panel = PanelKey::new("demo.public.declarative.tab-drag-policy");
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
-    app.set_global(fret_runtime::DockingInteractionSettings {
-        tab_drag_threshold: Px(0.0),
-        ..Default::default()
-    });
-    app.set_global(DockManager::default());
-    app.with_global_mut(
-        DockPanelElementRegistryService::<TestHost>::default,
-        |svc, _app| {
-            svc.set(Arc::new(EmptyRegistry));
+    app.provide_resource(
+        app.app_scope(),
+        fret_runtime::ui_resources::DOCKING_INTERACTION_SETTINGS,
+        fret_runtime::DockingInteractionSettings {
+            tab_drag_threshold: Px(0.0),
+            ..Default::default()
         },
-    );
+    )
+    .unwrap();
+    app.set_global(DockManager::default());
+    app.with_global_mut(DockPanelElementRegistryService::default, |svc, _app| {
+        svc.set(Arc::new(EmptyRegistry));
+    });
     app.with_global_mut(DockingPolicyService::default, |svc, _app| {
         svc.set(Arc::new(DisallowDrag));
     });
@@ -359,7 +365,7 @@ fn public_declarative_dock_space_entry_point_respects_panel_drag_policy() {
             pointer_type: fret_core::PointerType::Mouse,
         }),
     );
-    let _ = app.take_effects();
+    let _ = take_effects(&mut app);
 
     ui.dispatch_event(
         &mut app,
@@ -391,10 +397,10 @@ fn public_declarative_dock_space_entry_point_respects_panel_drag_policy() {
 fn public_declarative_dock_space_entry_point_starts_tabs_group_drag_after_threshold() {
     struct EmptyRegistry;
 
-    impl DockPanelElementRegistry<TestHost> for EmptyRegistry {
+    impl DockPanelElementRegistry for EmptyRegistry {
         fn render_panel(
             &self,
-            _cx: &mut fret_ui::ElementContext<'_, TestHost>,
+            _cx: &mut fret_ui::ElementContext<'_>,
             _window: AppWindowId,
             _panel: &PanelKey,
         ) -> Option<fret_ui::element::AnyElement> {
@@ -405,22 +411,24 @@ fn public_declarative_dock_space_entry_point_starts_tabs_group_drag_after_thresh
     let window = AppWindowId::default();
     let panel_0 = PanelKey::new("demo.public.declarative.tabs-drag.0");
     let panel_1 = PanelKey::new("demo.public.declarative.tabs-drag.1");
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
-    app.set_global(fret_runtime::DockingInteractionSettings {
-        tab_drag_threshold: Px(4.0),
-        ..Default::default()
-    });
-    app.set_global(DockManager::default());
-    app.with_global_mut(
-        DockPanelElementRegistryService::<TestHost>::default,
-        |svc, _app| {
-            svc.set(Arc::new(EmptyRegistry));
+    app.provide_resource(
+        app.app_scope(),
+        fret_runtime::ui_resources::DOCKING_INTERACTION_SETTINGS,
+        fret_runtime::DockingInteractionSettings {
+            tab_drag_threshold: Px(4.0),
+            ..Default::default()
         },
-    );
+    )
+    .unwrap();
+    app.set_global(DockManager::default());
+    app.with_global_mut(DockPanelElementRegistryService::default, |svc, _app| {
+        svc.set(Arc::new(EmptyRegistry));
+    });
     let tabs_node = app.with_global_mut(DockManager::default, |dock, _app| {
         for (index, panel) in [panel_0.clone(), panel_1.clone()].iter().enumerate() {
             dock.ensure_panel(panel, || crate::DockPanel {
@@ -478,7 +486,7 @@ fn public_declarative_dock_space_entry_point_starts_tabs_group_drag_after_thresh
             pointer_type: fret_core::PointerType::Mouse,
         }),
     );
-    let _ = app.take_effects();
+    let _ = take_effects(&mut app);
 
     let move_pos = Point::new(Px(start.x.0 + 12.0), start.y);
     ui.dispatch_event(
@@ -530,10 +538,10 @@ fn public_declarative_dock_space_entry_point_starts_tabs_group_drag_after_thresh
 fn public_declarative_dock_space_entry_point_respects_tabs_group_drag_policy() {
     struct EmptyRegistry;
 
-    impl DockPanelElementRegistry<TestHost> for EmptyRegistry {
+    impl DockPanelElementRegistry for EmptyRegistry {
         fn render_panel(
             &self,
-            _cx: &mut fret_ui::ElementContext<'_, TestHost>,
+            _cx: &mut fret_ui::ElementContext<'_>,
             _window: AppWindowId,
             _panel: &PanelKey,
         ) -> Option<fret_ui::element::AnyElement> {
@@ -551,22 +559,24 @@ fn public_declarative_dock_space_entry_point_respects_tabs_group_drag_policy() {
 
     let window = AppWindowId::default();
     let panel = PanelKey::new("demo.public.declarative.tabs-drag-policy");
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
-    app.set_global(fret_runtime::DockingInteractionSettings {
-        tab_drag_threshold: Px(0.0),
-        ..Default::default()
-    });
-    app.set_global(DockManager::default());
-    app.with_global_mut(
-        DockPanelElementRegistryService::<TestHost>::default,
-        |svc, _app| {
-            svc.set(Arc::new(EmptyRegistry));
+    app.provide_resource(
+        app.app_scope(),
+        fret_runtime::ui_resources::DOCKING_INTERACTION_SETTINGS,
+        fret_runtime::DockingInteractionSettings {
+            tab_drag_threshold: Px(0.0),
+            ..Default::default()
         },
-    );
+    )
+    .unwrap();
+    app.set_global(DockManager::default());
+    app.with_global_mut(DockPanelElementRegistryService::default, |svc, _app| {
+        svc.set(Arc::new(EmptyRegistry));
+    });
     app.with_global_mut(DockingPolicyService::default, |svc, _app| {
         svc.set(Arc::new(DisallowTabsGroupDrag));
     });
@@ -624,7 +634,7 @@ fn public_declarative_dock_space_entry_point_respects_tabs_group_drag_policy() {
             pointer_type: fret_core::PointerType::Mouse,
         }),
     );
-    let _ = app.take_effects();
+    let _ = take_effects(&mut app);
 
     ui.dispatch_event(
         &mut app,

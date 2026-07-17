@@ -1,13 +1,13 @@
+use fret_ui::ElementContext;
 use fret_ui::element::AnyElement;
 use fret_ui::scroll::ScrollHandle;
-use fret_ui::{ElementContext, UiHost};
 
 use super::split::PinnedTableGroups;
 use super::{layout, scroll};
 use crate::imui::TableOptions;
 
-pub(super) fn wrap_split_table_row_groups<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn wrap_split_table_row_groups(
+    cx: &mut ElementContext<'_>,
     groups: PinnedTableGroups,
     options: &TableOptions,
     scroll_x: Option<ScrollHandle>,

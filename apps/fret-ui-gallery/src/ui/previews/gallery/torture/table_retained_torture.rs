@@ -143,52 +143,52 @@ pub(in crate::ui) fn preview_table_retained_torture(
     };
 
     let state_for_pin_top = state.clone();
-    let on_pin_top: fret_ui::action::OnActivate = Arc::new(move |host, action_cx, _reason| {
-        let _ = host.models_mut().update(&state_for_pin_top, |st| {
+    let on_pin_top: fret_ui::action::OnActivate = Arc::new(move |host, _reason| {
+        let _ = host.update_model(&state_for_pin_top, |st| {
             let Some(&row_key) = st.row_selection.iter().next() else {
                 return;
             };
             pin_rows(&mut st.row_pinning, Some(RowPinPosition::Top), [row_key]);
         });
-        host.request_redraw(action_cx.window);
+        host.request_redraw();
     });
 
     let state_for_pin_bottom = state.clone();
-    let on_pin_bottom: fret_ui::action::OnActivate = Arc::new(move |host, action_cx, _reason| {
-        let _ = host.models_mut().update(&state_for_pin_bottom, |st| {
+    let on_pin_bottom: fret_ui::action::OnActivate = Arc::new(move |host, _reason| {
+        let _ = host.update_model(&state_for_pin_bottom, |st| {
             let Some(&row_key) = st.row_selection.iter().next() else {
                 return;
             };
             pin_rows(&mut st.row_pinning, Some(RowPinPosition::Bottom), [row_key]);
         });
-        host.request_redraw(action_cx.window);
+        host.request_redraw();
     });
 
     let state_for_unpin = state.clone();
-    let on_unpin: fret_ui::action::OnActivate = Arc::new(move |host, action_cx, _reason| {
-        let _ = host.models_mut().update(&state_for_unpin, |st| {
+    let on_unpin: fret_ui::action::OnActivate = Arc::new(move |host, _reason| {
+        let _ = host.update_model(&state_for_unpin, |st| {
             let Some(&row_key) = st.row_selection.iter().next() else {
                 return;
             };
             pin_rows(&mut st.row_pinning, None, [row_key]);
         });
-        host.request_redraw(action_cx.window);
+        host.request_redraw();
     });
 
     let state_for_prev_page = state.clone();
-    let on_prev_page: fret_ui::action::OnActivate = Arc::new(move |host, action_cx, _reason| {
-        let _ = host.models_mut().update(&state_for_prev_page, |st| {
+    let on_prev_page: fret_ui::action::OnActivate = Arc::new(move |host, _reason| {
+        let _ = host.update_model(&state_for_prev_page, |st| {
             st.pagination.page_index = st.pagination.page_index.saturating_sub(1);
         });
-        host.request_redraw(action_cx.window);
+        host.request_redraw();
     });
 
     let state_for_next_page = state.clone();
-    let on_next_page: fret_ui::action::OnActivate = Arc::new(move |host, action_cx, _reason| {
-        let _ = host.models_mut().update(&state_for_next_page, |st| {
+    let on_next_page: fret_ui::action::OnActivate = Arc::new(move |host, _reason| {
+        let _ = host.update_model(&state_for_next_page, |st| {
             st.pagination.page_index = st.pagination.page_index.saturating_add(1);
         });
-        host.request_redraw(action_cx.window);
+        host.request_redraw();
     });
 
     let actions = ui::h_row(|cx| {
@@ -301,7 +301,7 @@ pub(in crate::ui) fn preview_table_retained_torture(
                 Arc::new(|col: &ColumnDef<TableRow>| Arc::<str>::from(col.id.as_ref()));
             let row_key_at = Arc::new(|row: &TableRow, _index: usize| RowKey(row.id));
             let cell_at = Arc::new(
-                move |cx: &mut dyn fret_ui::ElementContextAccess<'_, App>,
+                move |cx: &mut dyn fret_ui::ElementContextAccess<'_>,
                       col: &ColumnDef<TableRow>,
                       row: &TableRow| {
                     let cx = cx.elements();

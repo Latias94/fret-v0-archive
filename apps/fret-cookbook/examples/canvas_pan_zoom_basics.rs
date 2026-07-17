@@ -1,9 +1,10 @@
 use fret::app::prelude::*;
-use fret::app::{LocalState, RenderContextAccess as _};
+use fret::app::{LocalState, LocalStateTxn, RenderContextAccess as _};
 use fret::canvas::{self, CanvasPaint, PanZoom2D, PanZoomCanvasPaintCx, Point, Rect, Size};
 use fret::pointer::{CursorIcon, MouseButton, PointerDown, PointerId, PointerMove, PointerUp};
 use fret::semantics::{SemanticsDecoration, SemanticsRole};
 use fret::{shadcn, style::Space};
+use fret_runtime::Application;
 
 mod act {
     fret::actions!([
@@ -45,7 +46,7 @@ struct CanvasPanZoomBasicsView {
 }
 
 impl View for CanvasPanZoomBasicsView {
-    fn init(app: &mut App, _window: WindowId) -> Self {
+    fn init(app: &mut Application, _window: WindowId) -> Self {
         Self {
             view: app.local_state(PanZoom2D::default()),
             node_origin: app.local_state(Point::new(Px(120.0), Px(120.0))),
@@ -148,104 +149,120 @@ impl View for CanvasPanZoomBasicsView {
             let view_model_down = view_model.clone();
             let node_origin_model_down = node_origin_model.clone();
             let drag_model_down = drag_model.clone();
-            let on_pointer_down = move |cx: &mut fret::pointer::PointerActionCx<'_>,
-                                        down: PointerDown| {
-                if down.button != MouseButton::Left {
-                    return false;
-                }
-
-                let bounds = cx.bounds();
-                let view = cx.local_value_or(&view_model_down, PanZoom2D::default());
-                let origin =
-                    cx.local_value_or(&node_origin_model_down, Point::new(Px(0.0), Px(0.0)));
-
-                let canvas_pos = view.screen_to_canvas(bounds, down.position);
-                let r = node_rect(origin);
-                let inside = canvas_pos.x.0 >= r.origin.x.0
-                    && canvas_pos.y.0 >= r.origin.y.0
-                    && canvas_pos.x.0 <= r.origin.x.0 + r.size.width.0
-                    && canvas_pos.y.0 <= r.origin.y.0 + r.size.height.0;
-                if !inside {
-                    return false;
-                }
-
-                cx.prevent_focus_on_pointer_down();
-                cx.capture_pointer();
-                cx.set_cursor_icon(CursorIcon::Pointer);
-                cx.set_local(
-                    &drag_model_down,
-                    Some(NodeDragState {
-                        pointer_id: down.pointer_id,
-                        start_canvas: canvas_pos,
-                        origin_at_start: origin,
-                    }),
-                );
-                true
-            };
-
             let view_model_move = view_model.clone();
             let node_origin_model_move = node_origin_model.clone();
             let drag_model_move = drag_model.clone();
-            let on_pointer_move = move |cx: &mut fret::pointer::PointerActionCx<'_>,
-                                        mv: PointerMove| {
-                let bounds = cx.bounds();
-                let view = cx.local_value_or(&view_model_move, PanZoom2D::default());
+            let drag_model_up = drag_model.clone();
+            let drag_count_model_up = drag_count_model.clone();
 
-                if let Some(drag) = cx.local_value_or(&drag_model_move, None) {
-                    if drag.pointer_id != mv.pointer_id {
+            let canvas = canvas::PanZoomCanvas::new(&self.view)
+                .default_view(PanZoom2D::default())
+                .desktop_canvas_cad()
+                .pan_button(MouseButton::Middle)
+                .on_pointer_down(move |cx, down: PointerDown| {
+                    if down.button != MouseButton::Left {
                         return false;
                     }
 
+                    let bounds = cx.bounds();
+                    let (view, origin) = LocalStateTxn::with_action(cx.as_action(), |tx| {
+                        (
+                            tx.value_or(&view_model_down, PanZoom2D::default()),
+                            tx.value_or(&node_origin_model_down, Point::new(Px(0.0), Px(0.0))),
+                        )
+                    });
+
+                    let canvas_pos = view.screen_to_canvas(bounds, down.position);
+                    let r = node_rect(origin);
+                    let inside = canvas_pos.x.0 >= r.origin.x.0
+                        && canvas_pos.y.0 >= r.origin.y.0
+                        && canvas_pos.x.0 <= r.origin.x.0 + r.size.width.0
+                        && canvas_pos.y.0 <= r.origin.y.0 + r.size.height.0;
+                    if !inside {
+                        return false;
+                    }
+
+                    cx.prevent_focus_on_pointer_down();
+                    cx.capture_pointer();
+                    cx.set_cursor_icon(CursorIcon::Pointer);
+                    let _ = LocalStateTxn::with_action(cx.as_action(), |tx| {
+                        tx.set(
+                            &drag_model_down,
+                            Some(NodeDragState {
+                                pointer_id: down.pointer_id,
+                                start_canvas: canvas_pos,
+                                origin_at_start: origin,
+                            }),
+                        )
+                    });
+                    true
+                })
+                .on_pointer_move(move |cx, mv: PointerMove| {
+                    let bounds = cx.bounds();
+                    let (view, drag, origin) = LocalStateTxn::with_action(cx.as_action(), |tx| {
+                        (
+                            tx.value_or(&view_model_move, PanZoom2D::default()),
+                            tx.value_or(&drag_model_move, None),
+                            tx.value_or(&node_origin_model_move, Point::new(Px(0.0), Px(0.0))),
+                        )
+                    });
+
+                    if let Some(drag) = drag {
+                        if drag.pointer_id != mv.pointer_id {
+                            return false;
+                        }
+
+                        let canvas_pos = view.screen_to_canvas(bounds, mv.position);
+                        let dx = canvas_pos.x.0 - drag.start_canvas.x.0;
+                        let dy = canvas_pos.y.0 - drag.start_canvas.y.0;
+
+                        let next = Point::new(
+                            Px(drag.origin_at_start.x.0 + dx),
+                            Px(drag.origin_at_start.y.0 + dy),
+                        );
+                        let _ = LocalStateTxn::with_action(cx.as_action(), |tx| {
+                            tx.set(&node_origin_model_move, next)
+                        });
+                        cx.set_cursor_icon(CursorIcon::Pointer);
+                        return true;
+                    }
+
+                    // Hover cursor hint (do not consume the event).
                     let canvas_pos = view.screen_to_canvas(bounds, mv.position);
-                    let dx = canvas_pos.x.0 - drag.start_canvas.x.0;
-                    let dy = canvas_pos.y.0 - drag.start_canvas.y.0;
+                    let r = node_rect(origin);
+                    let inside = canvas_pos.x.0 >= r.origin.x.0
+                        && canvas_pos.y.0 >= r.origin.y.0
+                        && canvas_pos.x.0 <= r.origin.x.0 + r.size.width.0
+                        && canvas_pos.y.0 <= r.origin.y.0 + r.size.height.0;
+                    if inside {
+                        cx.set_cursor_icon(CursorIcon::Pointer);
+                    }
+                    false
+                })
+                .on_pointer_up(move |cx, up: PointerUp| {
+                    if up.button != MouseButton::Left {
+                        return false;
+                    }
 
-                    let next = Point::new(
-                        Px(drag.origin_at_start.x.0 + dx),
-                        Px(drag.origin_at_start.y.0 + dy),
-                    );
-                    cx.set_local(&node_origin_model_move, next);
-                    cx.set_cursor_icon(CursorIcon::Pointer);
-                    return true;
-                }
+                    let drag = LocalStateTxn::with_action(cx.as_action(), |tx| {
+                        tx.value_or(&drag_model_up, None)
+                    });
+                    let Some(drag) = drag else {
+                        return false;
+                    };
+                    if drag.pointer_id != up.pointer_id {
+                        return false;
+                    }
 
-                // Hover cursor hint (do not consume the event).
-                let origin =
-                    cx.local_value_or(&node_origin_model_move, Point::new(Px(0.0), Px(0.0)));
-                let canvas_pos = view.screen_to_canvas(bounds, mv.position);
-                let r = node_rect(origin);
-                let inside = canvas_pos.x.0 >= r.origin.x.0
-                    && canvas_pos.y.0 >= r.origin.y.0
-                    && canvas_pos.x.0 <= r.origin.x.0 + r.size.width.0
-                    && canvas_pos.y.0 <= r.origin.y.0 + r.size.height.0;
-                if inside {
-                    cx.set_cursor_icon(CursorIcon::Pointer);
-                }
-                false
-            };
-
-            let drag_model_up = drag_model.clone();
-            let drag_count_model_up = drag_count_model.clone();
-            let on_pointer_up = move |cx: &mut fret::pointer::PointerActionCx<'_>,
-                                      up: PointerUp| {
-                if up.button != MouseButton::Left {
-                    return false;
-                }
-
-                let Some(drag) = cx.local_value_or(&drag_model_up, None) else {
-                    return false;
-                };
-                if drag.pointer_id != up.pointer_id {
-                    return false;
-                }
-
-                cx.release_pointer_capture();
-                cx.set_local(&drag_model_up, None);
-                cx.update_local(&drag_count_model_up, |n| {
-                    *n = n.saturating_add(1);
+                    cx.release_pointer_capture();
+                    LocalStateTxn::with_action(cx.as_action(), |tx| {
+                        let _ = tx.set(&drag_model_up, None);
+                        let _ = tx.update(&drag_count_model_up, |n| {
+                            *n = n.saturating_add(1);
+                        });
+                    });
+                    true
                 });
-                true
-            };
 
             let bg = theme.color_token("card");
             let grid = theme.color_token("border");
@@ -324,15 +341,7 @@ impl View for CanvasPanZoomBasicsView {
                 });
             };
 
-            canvas::PanZoomCanvas::new(&self.view)
-                .default_view(PanZoom2D::default())
-                .desktop_canvas_cad()
-                .pan_button(MouseButton::Middle)
-                .on_pointer_down(on_pointer_down)
-                .on_pointer_move(on_pointer_move)
-                .on_pointer_up(on_pointer_up)
-                .into_element(cx, paint)
-                .test_id(TEST_ID_CANVAS)
+            canvas.into_element(cx, paint).test_id(TEST_ID_CANVAS)
         };
 
         let card = shadcn::card(|cx| {

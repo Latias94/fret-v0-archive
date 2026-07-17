@@ -1,6 +1,6 @@
 use fret_core::{Rect, Size};
 use fret_runtime::Model;
-use fret_ui::{ElementContext, GlobalElementId, UiHost};
+use fret_ui::{ElementContext, GlobalElementId};
 
 use crate::imui::{popup_render_generation_for_window, with_popup_store_for_id};
 
@@ -9,8 +9,8 @@ pub(super) struct PopupMenuPanelState {
     pub(super) desired: Size,
 }
 
-pub(super) fn prepare_popup_menu_panel_state<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn prepare_popup_menu_panel_state(
+    cx: &mut ElementContext<'_>,
     id: &str,
     estimated_size: Size,
 ) -> Option<PopupMenuPanelState> {
@@ -40,16 +40,16 @@ pub(super) fn prepare_popup_menu_panel_state<H: UiHost>(
     Some(PopupMenuPanelState { anchor, desired })
 }
 
-pub(super) fn store_popup_menu_panel_id<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn store_popup_menu_panel_id(
+    cx: &mut ElementContext<'_>,
     id: &str,
     panel_id: GlobalElementId,
 ) {
     with_popup_store_for_id(cx, id, |st, _app| st.panel_id = Some(panel_id));
 }
 
-fn close_popup_menu_missing_anchor<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn close_popup_menu_missing_anchor(
+    cx: &mut ElementContext<'_>,
     id: &str,
     open: &Model<bool>,
     anchor_model: &Model<Option<Rect>>,
@@ -63,7 +63,7 @@ fn close_popup_menu_missing_anchor<H: UiHost>(
     cx.app.request_redraw(cx.window);
 }
 
-fn refresh_popup_menu_keep_alive<H: UiHost>(cx: &mut ElementContext<'_, H>, id: &str) {
+fn refresh_popup_menu_keep_alive(cx: &mut ElementContext<'_>, id: &str) {
     let keep_alive_generation = popup_render_generation_for_window(cx);
     with_popup_store_for_id(cx, id, move |st, _app| {
         st.keep_alive_generation = Some(keep_alive_generation);

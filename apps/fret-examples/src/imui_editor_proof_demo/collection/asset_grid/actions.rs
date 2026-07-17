@@ -5,13 +5,13 @@ use fret_core::Point;
 use fret_runtime::Model;
 use fret_ui::GlobalElementId;
 
-use super::super::super::KernelApp;
+use super::super::super::Application;
 use super::super::model_owner::ProofCollectionModelOwner;
 use super::super::selection::ProofCollectionKeyboardState;
 use super::ProofCollectionAssetGridModels;
 
 pub(super) fn proof_collection_asset_grid_publish_active_focus_target(
-    app: &mut KernelApp,
+    app: &mut Application,
     active_focus_target: &Model<Option<GlobalElementId>>,
     focus_target: GlobalElementId,
 ) {
@@ -20,7 +20,7 @@ pub(super) fn proof_collection_asset_grid_publish_active_focus_target(
 }
 
 pub(super) fn proof_collection_asset_grid_activate_clicked_asset(
-    app: &mut KernelApp,
+    app: &mut Application,
     keyboard: &Model<ProofCollectionKeyboardState>,
     asset_id: Arc<str>,
 ) {
@@ -28,7 +28,7 @@ pub(super) fn proof_collection_asset_grid_activate_clicked_asset(
 }
 
 pub(super) fn proof_collection_asset_grid_apply_context_menu(
-    app: &mut KernelApp,
+    app: &mut Application,
     models: &ProofCollectionAssetGridModels,
     next_selection: ImUiMultiSelectState<Arc<str>>,
     next_keyboard: ProofCollectionKeyboardState,

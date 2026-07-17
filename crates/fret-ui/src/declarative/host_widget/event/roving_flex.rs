@@ -1,9 +1,9 @@
 use super::ElementHostWidget;
 use crate::declarative::prelude::*;
 
-pub(super) fn handle_roving_flex<H: UiHost>(
+pub(super) fn handle_roving_flex(
     this: &mut ElementHostWidget,
-    cx: &mut EventCx<'_, H>,
+    cx: &mut EventCx<'_>,
     window: AppWindowId,
     props: crate::element::RovingFlexProps,
     event: &Event,
@@ -41,8 +41,8 @@ pub(super) fn handle_roving_flex<H: UiHost>(
         }
     }
 
-    fn collect_roving_items_in_subtree<H: UiHost>(
-        app: &mut H,
+    fn collect_roving_items_in_subtree(
+        app: &mut Application,
         window: AppWindowId,
         node: NodeId,
         out: &mut Vec<NodeId>,
@@ -64,78 +64,6 @@ pub(super) fn handle_roving_flex<H: UiHost>(
             // Within a group wrapper subtree, we want to pick up all focusable items in visual
             // order, even if they are nested under layout containers (e.g. Flex).
             collect_roving_items_in_subtree(app, window, child, out);
-        }
-    }
-
-    struct RovingHookHost<'a, H: UiHost> {
-        app: &'a mut H,
-        window: AppWindowId,
-        element: crate::GlobalElementId,
-        requested_focus_target: &'a mut Option<crate::GlobalElementId>,
-        notify_requested: &'a mut bool,
-        notify_requested_location: &'a mut Option<crate::widget::UiSourceLocation>,
-    }
-
-    impl<H: UiHost> action::UiActionHost for RovingHookHost<'_, H> {
-        fn models_mut(&mut self) -> &mut fret_runtime::ModelStore {
-            self.app.models_mut()
-        }
-
-        fn push_effect(&mut self, effect: Effect) {
-            match effect {
-                Effect::SetTimer {
-                    window: Some(window),
-                    token,
-                    ..
-                } if window == self.window => {
-                    crate::elements::record_timer_target(
-                        &mut *self.app,
-                        window,
-                        token,
-                        self.element,
-                    );
-                }
-                Effect::CancelTimer { token } => {
-                    crate::elements::clear_timer_target(&mut *self.app, self.window, token);
-                }
-                _ => {}
-            }
-            self.app.push_effect(effect);
-        }
-
-        fn request_redraw(&mut self, window: AppWindowId) {
-            self.app.request_redraw(window);
-        }
-
-        fn next_timer_token(&mut self) -> fret_runtime::TimerToken {
-            self.app.next_timer_token()
-        }
-
-        fn next_clipboard_token(&mut self) -> fret_runtime::ClipboardToken {
-            self.app.next_clipboard_token()
-        }
-
-        fn next_share_sheet_token(&mut self) -> fret_runtime::ShareSheetToken {
-            self.app.next_share_sheet_token()
-        }
-
-        #[track_caller]
-        fn notify(&mut self, _cx: action::ActionCx) {
-            *self.notify_requested = true;
-            if self.notify_requested_location.is_none() {
-                let caller = std::panic::Location::caller();
-                *self.notify_requested_location = Some(crate::widget::UiSourceLocation {
-                    file: caller.file(),
-                    line: caller.line(),
-                    column: caller.column(),
-                });
-            }
-        }
-    }
-
-    impl<H: UiHost> action::UiFocusActionHost for RovingHookHost<'_, H> {
-        fn request_focus(&mut self, target: crate::GlobalElementId) {
-            *self.requested_focus_target = Some(target);
         }
     }
 
@@ -165,21 +93,19 @@ pub(super) fn handle_roving_flex<H: UiHost>(
             .and_then(|service| service.snapshot(window))
             .map(|snapshot| snapshot.is_composing)
             .unwrap_or(false);
-        let mut host = RovingHookHost {
-            app: &mut *cx.app,
+        let mut action_cx = action::FocusActionCx::new(
+            &mut *cx.app,
             window,
-            element: this.element,
-            requested_focus_target: &mut cx.requested_focus_target,
-            notify_requested: &mut cx.notify_requested,
-            notify_requested_location: &mut cx.notify_requested_location,
-        };
+            this.element,
+            None,
+            Some(&mut cx.notify_requested),
+            Some(&mut cx.notify_requested_location),
+            &mut cx.requested_focus_target,
+            Some(&mut cx.requested_focus),
+        );
         let handled = key_hooks.iter().any(|h| {
             h(
-                &mut host,
-                action::ActionCx {
-                    window,
-                    target: this.element,
-                },
+                &mut action_cx,
                 action::KeyDownCx {
                     key: *key,
                     modifiers: *modifiers,
@@ -246,20 +172,16 @@ pub(super) fn handle_roving_flex<H: UiHost>(
     let mut handled = false;
 
     if let Some(h) = navigate_hook {
-        let mut host = RovingHookHost {
-            app: &mut *cx.app,
+        let mut action_cx = action::ActionCx::new(
+            &mut *cx.app,
             window,
-            element: this.element,
-            requested_focus_target: &mut cx.requested_focus_target,
-            notify_requested: &mut cx.notify_requested,
-            notify_requested_location: &mut cx.notify_requested_location,
-        };
+            this.element,
+            None,
+            Some(&mut cx.notify_requested),
+            Some(&mut cx.notify_requested_location),
+        );
         let result = h(
-            &mut host,
-            action::ActionCx {
-                window,
-                target: this.element,
-            },
+            &mut action_cx,
             crate::action::RovingNavigateCx {
                 key: *key,
                 modifiers: *modifiers,
@@ -295,20 +217,16 @@ pub(super) fn handle_roving_flex<H: UiHost>(
 
         if let Some(h) = hook {
             let tick = cx.app.tick_id().0;
-            let mut host = RovingHookHost {
-                app: &mut *cx.app,
+            let mut action_cx = action::ActionCx::new(
+                &mut *cx.app,
                 window,
-                element: this.element,
-                requested_focus_target: &mut cx.requested_focus_target,
-                notify_requested: &mut cx.notify_requested,
-                notify_requested_location: &mut cx.notify_requested_location,
-            };
+                this.element,
+                None,
+                Some(&mut cx.notify_requested),
+                Some(&mut cx.notify_requested_location),
+            );
             target = h(
-                &mut host,
-                action::ActionCx {
-                    window,
-                    target: this.element,
-                },
+                &mut action_cx,
                 crate::action::RovingTypeaheadCx {
                     input: ch,
                     current,
@@ -350,22 +268,15 @@ pub(super) fn handle_roving_flex<H: UiHost>(
     );
 
     if let Some(h) = hook {
-        let mut host = RovingHookHost {
-            app: &mut *cx.app,
+        let mut action_cx = action::ActionCx::new(
+            &mut *cx.app,
             window,
-            element: this.element,
-            requested_focus_target: &mut cx.requested_focus_target,
-            notify_requested: &mut cx.notify_requested,
-            notify_requested_location: &mut cx.notify_requested_location,
-        };
-        h(
-            &mut host,
-            action::ActionCx {
-                window,
-                target: this.element,
-            },
-            target,
+            this.element,
+            None,
+            Some(&mut cx.notify_requested),
+            Some(&mut cx.notify_requested_location),
         );
+        h(&mut action_cx, target);
     }
 
     cx.request_redraw();

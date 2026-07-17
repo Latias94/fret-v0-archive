@@ -3,13 +3,13 @@ use std::sync::Arc;
 
 use fret_core::{Corners, Edges, Point, Px, Rect, SemanticsRole, Size, TextOverflow, TextWrap};
 use fret_ui::action::{
-    ActionCx, ActivateReason, PressablePointerDownResult, PressablePointerUpResult, UiActionHost,
+    ActionCx, ActivateReason, PressablePointerDownResult, PressablePointerUpResult,
 };
 use fret_ui::element::{
     AnyElement, ColumnProps, ContainerProps, CrossAlign, Length, MainAlign, PointerRegionProps,
     PressableProps, RowProps, SemanticsProps, SpacingEdges, SpacingLength, TextProps,
 };
-use fret_ui::{ElementContext, GlobalElementId, UiHost};
+use fret_ui::{ElementContext, GlobalElementId};
 
 use crate::core::{Symbol, SymbolId};
 use crate::ui::{NodeGraphStyle, NodeGraphSurfaceBinding};
@@ -28,7 +28,7 @@ use super::group_rename::NodeGraphOverlayState;
 use super::rename_policy::open_symbol_rename_session;
 
 type BlackboardActionHandler =
-    Arc<dyn Fn(&mut dyn UiActionHost, ActionCx, ActivateReason, BlackboardAction) + 'static>;
+    Arc<dyn Fn(&mut ActionCx<'_>, ActivateReason, BlackboardAction) + 'static>;
 
 #[derive(Clone)]
 pub(super) struct NodeGraphBlackboardActionIntegration {
@@ -46,8 +46,8 @@ pub(super) struct NodeGraphBlackboardOverlayElementProps {
     pub(super) focus_target: Option<GlobalElementId>,
 }
 
-pub(super) fn node_graph_blackboard_overlay_element<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn node_graph_blackboard_overlay_element(
+    cx: &mut ElementContext<'_>,
     props: NodeGraphBlackboardOverlayElementProps,
 ) -> AnyElement {
     let panel = blackboard_panel_size(&props.style, props.symbols.len());
@@ -76,19 +76,18 @@ pub(super) fn node_graph_blackboard_overlay_element<H: UiHost>(
             let key_invoked_at_window = last_invoked_at_window.clone();
             cx.key_on_key_down_for(
                 blackboard_root,
-                Arc::new(move |host, action_cx, down| {
+                Arc::new(move |action_cx, down| {
                     if down.repeat || down.ime_composing {
                         return false;
                     }
 
                     let items = blackboard_actions_in_order(&key_symbols);
                     let mut plan = BlackboardKeyboardInteractionPlan::Ignore;
-                    let updated = host
-                        .models_mut()
-                        .update(&key_interaction, |state| {
+                    let updated = action_cx
+                        .update_model(&key_interaction, |state| {
                             plan = plan_blackboard_keyboard_interaction(state, down.key, &items);
                         })
-                        .is_ok();
+                        .is_some();
                     if !updated {
                         return false;
                     }
@@ -96,7 +95,7 @@ pub(super) fn node_graph_blackboard_overlay_element<H: UiHost>(
                     match plan {
                         BlackboardKeyboardInteractionPlan::Ignore => false,
                         BlackboardKeyboardInteractionPlan::Select { finish_event, .. } => {
-                            host.notify(action_cx);
+                            action_cx.notify();
                             finish_event
                         }
                         BlackboardKeyboardInteractionPlan::Activate {
@@ -104,23 +103,22 @@ pub(super) fn node_graph_blackboard_overlay_element<H: UiHost>(
                             finish_event,
                         } => {
                             dispatch_blackboard_action(
-                                host,
-                                action_cx,
+                                action_cx.as_action(),
                                 key_on_action.as_ref(),
                                 key_action_integration.as_ref(),
                                 &key_invoked_at_window,
                                 action,
                                 ActivateReason::Keyboard,
                             );
-                            host.request_focus(blackboard_root);
-                            host.notify(action_cx);
+                            action_cx.request_focus(blackboard_root);
+                            action_cx.notify();
                             finish_event
                         }
                         BlackboardKeyboardInteractionPlan::FocusCanvas { finish_event } => {
                             if let Some(focus_target) = focus_target {
-                                host.request_focus(focus_target);
+                                action_cx.request_focus(focus_target);
                             }
-                            host.notify(action_cx);
+                            action_cx.notify();
                             finish_event
                         }
                     }
@@ -128,7 +126,7 @@ pub(super) fn node_graph_blackboard_overlay_element<H: UiHost>(
             );
 
             vec![cx.pointer_region(PointerRegionProps::default(), move |cx| {
-                cx.pointer_region_on_pointer_down(Arc::new(move |host, action_cx, down| {
+                cx.pointer_region_on_pointer_down(Arc::new(move |action_cx, down| {
                     if down.hit_is_pressable {
                         return false;
                     }
@@ -142,10 +140,10 @@ pub(super) fn node_graph_blackboard_overlay_element<H: UiHost>(
                     };
 
                     if plan.request_focus {
-                        host.request_focus(blackboard_root);
+                        action_cx.request_focus(blackboard_root);
                     }
                     if plan.repaint {
-                        host.request_redraw(action_cx.window);
+                        action_cx.request_redraw();
                     }
                     plan.stop_propagation
                 }));
@@ -224,8 +222,8 @@ fn panel_column(style: &NodeGraphStyle) -> ColumnProps {
     props
 }
 
-fn blackboard_header<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn blackboard_header(
+    cx: &mut ElementContext<'_>,
     style: &NodeGraphStyle,
     on_action: Option<&BlackboardActionHandler>,
     action_integration: Option<&NodeGraphBlackboardActionIntegration>,
@@ -252,8 +250,8 @@ fn blackboard_header<H: UiHost>(
     })
 }
 
-fn blackboard_symbol_row<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn blackboard_symbol_row(
+    cx: &mut ElementContext<'_>,
     style: &NodeGraphStyle,
     symbol_id: SymbolId,
     symbol: &Symbol,
@@ -315,8 +313,8 @@ fn row_props(style: &NodeGraphStyle) -> RowProps {
     props
 }
 
-fn text_element<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn text_element(
+    cx: &mut ElementContext<'_>,
     style: &NodeGraphStyle,
     text: impl Into<Arc<str>>,
     test_id: Option<impl Into<Arc<str>>>,
@@ -336,8 +334,8 @@ fn text_element<H: UiHost>(
     }
 }
 
-fn action_button<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn action_button(
+    cx: &mut ElementContext<'_>,
     style: &NodeGraphStyle,
     action: BlackboardAction,
     on_action: Option<&BlackboardActionHandler>,
@@ -357,8 +355,8 @@ fn action_button<H: UiHost>(
 
         cx.pressable(props, move |cx, _state| {
             let pointer_interaction = interaction.clone();
-            cx.pressable_on_pointer_down(Arc::new(move |host, action_cx, down| {
-                let _ = host.models_mut().update(&pointer_interaction, |state| {
+            cx.pressable_on_pointer_down(Arc::new(move |action_cx, down| {
+                let _ = action_cx.update_model(&pointer_interaction, |state| {
                     let _ = plan_blackboard_pointer_down_interaction(
                         state,
                         down.button,
@@ -366,15 +364,15 @@ fn action_button<H: UiHost>(
                         Some(action),
                     );
                 });
-                host.request_focus(blackboard_root);
-                host.notify(action_cx);
+                action_cx.request_focus(blackboard_root);
+                action_cx.notify();
                 PressablePointerDownResult::Continue
             }));
 
             let pointer_up_interaction = interaction.clone();
             let pointer_up_invoked_at_window = last_invoked_at_window.clone();
-            cx.pressable_on_pointer_up(Arc::new(move |host, action_cx, up| {
-                let _ = host.models_mut().update(&pointer_up_interaction, |state| {
+            cx.pressable_on_pointer_up(Arc::new(move |action_cx, up| {
+                let _ = action_cx.update_model(&pointer_up_interaction, |state| {
                     let _ = plan_blackboard_pointer_up_interaction(
                         state,
                         up.button,
@@ -383,12 +381,10 @@ fn action_button<H: UiHost>(
                     );
                 });
                 let invoked_at = up.position_window.unwrap_or(up.position);
-                let _ = host
-                    .models_mut()
-                    .update(&pointer_up_invoked_at_window, |point| {
-                        *point = invoked_at;
-                    });
-                host.notify(action_cx);
+                let _ = action_cx.update_model(&pointer_up_invoked_at_window, |point| {
+                    *point = invoked_at;
+                });
+                action_cx.notify();
                 PressablePointerUpResult::Continue
             }));
 
@@ -397,9 +393,8 @@ fn action_button<H: UiHost>(
             if let Some(on_action) = on_action.cloned() {
                 let action_integration = action_integration.clone();
                 let activate_invoked_at_window = activate_invoked_at_window.clone();
-                cx.pressable_on_activate(Arc::new(move |host, action_cx, reason| {
+                cx.pressable_on_activate(Arc::new(move |action_cx, reason| {
                     dispatch_blackboard_action(
-                        host,
                         action_cx,
                         Some(&on_action),
                         action_integration.as_ref(),
@@ -407,12 +402,11 @@ fn action_button<H: UiHost>(
                         action,
                         reason,
                     );
-                    host.notify(action_cx);
+                    action_cx.notify();
                 }));
             } else if let Some(action_integration) = action_integration {
-                cx.pressable_on_activate(Arc::new(move |host, action_cx, reason| {
+                cx.pressable_on_activate(Arc::new(move |action_cx, reason| {
                     dispatch_blackboard_action(
-                        host,
                         action_cx,
                         None,
                         Some(&action_integration),
@@ -420,11 +414,11 @@ fn action_button<H: UiHost>(
                         action,
                         reason,
                     );
-                    host.notify(action_cx);
+                    action_cx.notify();
                 }));
             }
-            cx.pressable_on_activate_focus(Arc::new(move |host, _action_cx, _reason| {
-                host.request_focus(blackboard_root);
+            cx.pressable_on_activate_focus(Arc::new(move |action_cx, _reason| {
+                action_cx.request_focus(blackboard_root);
             }));
 
             vec![text_element(
@@ -438,8 +432,7 @@ fn action_button<H: UiHost>(
 }
 
 fn dispatch_blackboard_action(
-    host: &mut dyn UiActionHost,
-    action_cx: ActionCx,
+    action_cx: &mut ActionCx<'_>,
     on_action: Option<&BlackboardActionHandler>,
     action_integration: Option<&NodeGraphBlackboardActionIntegration>,
     last_invoked_at_window: &fret_runtime::Model<Point>,
@@ -447,33 +440,33 @@ fn dispatch_blackboard_action(
     reason: ActivateReason,
 ) {
     if let Some(integration) = action_integration {
-        dispatch_blackboard_integrated_action(host, integration, last_invoked_at_window, action);
+        dispatch_blackboard_integrated_action(
+            action_cx,
+            integration,
+            last_invoked_at_window,
+            action,
+        );
     }
     if let Some(on_action) = on_action {
-        on_action(host, action_cx, reason, action);
+        on_action(action_cx, reason, action);
     }
 }
 
 fn dispatch_blackboard_integrated_action(
-    host: &mut dyn UiActionHost,
+    host: &mut ActionCx<'_>,
     integration: &NodeGraphBlackboardActionIntegration,
     last_invoked_at_window: &fret_runtime::Model<Point>,
     action: BlackboardAction,
 ) -> bool {
     let store = integration.binding.store_model();
-    let snapshot = host
-        .models_mut()
-        .read(&store, |store| {
-            (store.graph().clone(), store.view_state().clone())
-        })
-        .ok();
+    let snapshot = host.read_model(&store, |store| {
+        (store.graph().clone(), store.view_state().clone())
+    });
     let Some((graph, view_state)) = snapshot else {
         return false;
     };
     let invoked_at_window = host
-        .models_mut()
-        .read(last_invoked_at_window, |point| *point)
-        .ok()
+        .read_model(last_invoked_at_window, |point| *point)
         .unwrap_or_else(|| Point::new(Px(0.0), Px(0.0)));
 
     let Some(plan) = plan_blackboard_action(
@@ -489,14 +482,13 @@ fn dispatch_blackboard_integrated_action(
     match plan {
         BlackboardActionPlan::Transaction(tx) => integration
             .binding
-            .dispatch_transaction_action_host(host, &tx)
+            .dispatch_transaction_action_cx(host, &tx)
             .is_ok(),
         BlackboardActionPlan::OpenSymbolRename(rename) => host
-            .models_mut()
-            .update(&integration.overlay_state, |state| {
+            .update_model(&integration.overlay_state, |state| {
                 open_symbol_rename_session(state, rename);
             })
-            .is_ok(),
+            .is_some(),
     }
 }
 
@@ -531,8 +523,7 @@ fn symbol_label_test_id(symbol: SymbolId) -> Arc<str> {
 
 #[cfg(test)]
 mod tests {
-    use std::any::{Any, TypeId};
-    use std::collections::{BTreeMap, HashMap};
+    use std::collections::BTreeMap;
     use std::sync::Arc;
 
     use fret_core::{
@@ -540,11 +531,6 @@ mod tests {
         MouseButton, PathCommand, PathConstraints, PathId, PathMetrics, PathService, PathStyle,
         Point, PointerId, PointerType, Px, Rect, SemanticsRole, SvgId, SvgService, TextConstraints,
         TextMetrics, TextService,
-    };
-    use fret_runtime::{
-        ClipboardToken, CommandRegistry, CommandsHost, DragHost, DragKindId, DragSession, Effect,
-        EffectSink, FrameId, GlobalsHost, ImageUploadToken, ModelHost, ModelId, ModelStore,
-        ModelsHost, ShareSheetToken, TickId, TimeHost, TimerToken,
     };
     use fret_ui::GlobalElementId;
     use fret_ui::action::ActivateReason;
@@ -568,157 +554,7 @@ mod tests {
     use crate::ui::overlays::rename_policy::active_rename_session;
     use crate::ui::style::NodeGraphStyle;
 
-    #[derive(Default)]
-    struct TestUiHost {
-        globals: HashMap<TypeId, Box<dyn Any>>,
-        models: ModelStore,
-        commands: CommandRegistry,
-        tick_id: TickId,
-        frame_id: FrameId,
-        next_timer_token: u64,
-        next_clipboard_token: u64,
-        next_share_sheet_token: u64,
-        next_image_upload_token: u64,
-    }
-
-    impl GlobalsHost for TestUiHost {
-        fn set_global<T: Any>(&mut self, value: T) {
-            self.globals.insert(TypeId::of::<T>(), Box::new(value));
-        }
-
-        fn global<T: Any>(&self) -> Option<&T> {
-            self.globals
-                .get(&TypeId::of::<T>())
-                .and_then(|v| v.downcast_ref::<T>())
-        }
-
-        fn with_global_mut<T: Any, R>(
-            &mut self,
-            init: impl FnOnce() -> T,
-            f: impl FnOnce(&mut T, &mut Self) -> R,
-        ) -> R {
-            let type_id = TypeId::of::<T>();
-            let existing = self.globals.remove(&type_id);
-            let mut value = existing
-                .and_then(|v| v.downcast::<T>().ok().map(|v| *v))
-                .unwrap_or_else(init);
-            let out = f(&mut value, self);
-            self.globals.insert(type_id, Box::new(value));
-            out
-        }
-    }
-
-    impl ModelHost for TestUiHost {
-        fn models(&self) -> &ModelStore {
-            &self.models
-        }
-
-        fn models_mut(&mut self) -> &mut ModelStore {
-            &mut self.models
-        }
-    }
-
-    impl ModelsHost for TestUiHost {
-        fn take_changed_models(&mut self) -> Vec<ModelId> {
-            Vec::new()
-        }
-    }
-
-    impl CommandsHost for TestUiHost {
-        fn commands(&self) -> &CommandRegistry {
-            &self.commands
-        }
-    }
-
-    impl EffectSink for TestUiHost {
-        fn request_redraw(&mut self, _window: AppWindowId) {}
-
-        fn push_effect(&mut self, _effect: Effect) {}
-    }
-
-    impl TimeHost for TestUiHost {
-        fn tick_id(&self) -> TickId {
-            self.tick_id
-        }
-
-        fn frame_id(&self) -> FrameId {
-            self.frame_id
-        }
-
-        fn next_timer_token(&mut self) -> TimerToken {
-            let out = TimerToken(self.next_timer_token);
-            self.next_timer_token = self.next_timer_token.saturating_add(1);
-            out
-        }
-
-        fn next_clipboard_token(&mut self) -> ClipboardToken {
-            let out = ClipboardToken(self.next_clipboard_token);
-            self.next_clipboard_token = self.next_clipboard_token.saturating_add(1);
-            out
-        }
-
-        fn next_share_sheet_token(&mut self) -> ShareSheetToken {
-            let out = ShareSheetToken(self.next_share_sheet_token);
-            self.next_share_sheet_token = self.next_share_sheet_token.saturating_add(1);
-            out
-        }
-
-        fn next_image_upload_token(&mut self) -> ImageUploadToken {
-            let out = ImageUploadToken(self.next_image_upload_token);
-            self.next_image_upload_token = self.next_image_upload_token.saturating_add(1);
-            out
-        }
-    }
-
-    impl DragHost for TestUiHost {
-        fn drag(&self, _pointer_id: PointerId) -> Option<&DragSession> {
-            None
-        }
-
-        fn drag_mut(&mut self, _pointer_id: PointerId) -> Option<&mut DragSession> {
-            None
-        }
-
-        fn cancel_drag(&mut self, _pointer_id: PointerId) {}
-
-        fn any_drag_session(&self, _predicate: impl FnMut(&DragSession) -> bool) -> bool {
-            false
-        }
-
-        fn find_drag_pointer_id(
-            &self,
-            _predicate: impl FnMut(&DragSession) -> bool,
-        ) -> Option<PointerId> {
-            None
-        }
-
-        fn cancel_drag_sessions(
-            &mut self,
-            _predicate: impl FnMut(&DragSession) -> bool,
-        ) -> Vec<PointerId> {
-            Vec::new()
-        }
-
-        fn begin_drag_with_kind<T: Any>(
-            &mut self,
-            _pointer_id: PointerId,
-            _kind: DragKindId,
-            _source_window: AppWindowId,
-            _start: Point,
-            _payload: T,
-        ) {
-        }
-
-        fn begin_cross_window_drag_with_kind<T: Any>(
-            &mut self,
-            _pointer_id: PointerId,
-            _kind: DragKindId,
-            _source_window: AppWindowId,
-            _start: Point,
-            _payload: T,
-        ) {
-        }
-    }
+    type TestApp = fret_runtime::Application;
 
     #[derive(Default)]
     struct FakeUiServices;
@@ -790,7 +626,7 @@ mod tests {
         style: NodeGraphStyle,
         symbols: BTreeMap<SymbolId, Symbol>,
     ) -> fret_ui::element::AnyElement {
-        let mut host = TestUiHost::default();
+        let mut host = TestApp::default();
         let mut runtime = fret_ui::ElementRuntime::new();
         let window = AppWindowId::default();
         let bounds = Rect::new(
@@ -925,8 +761,8 @@ mod tests {
 
     #[test]
     fn blackboard_declarative_activation_routes_action_hook_without_retained_widget() {
-        let mut host = TestUiHost::default();
-        let mut ui = fret_ui::UiTree::<TestUiHost>::new();
+        let mut host = TestApp::default();
+        let mut ui = fret_ui::UiTree::new();
         let mut services = FakeUiServices;
         let window = AppWindowId::default();
         ui.set_window(window);
@@ -955,8 +791,8 @@ mod tests {
                     NodeGraphBlackboardOverlayElementProps {
                         style: NodeGraphStyle::default(),
                         symbols,
-                        on_action: Some(Arc::new(move |host, _cx, reason, action| {
-                            let _ = host.models_mut().update(&activations, |items| {
+                        on_action: Some(Arc::new(move |action_cx, reason, action| {
+                            let _ = action_cx.update_model(&activations, |items| {
                                 items.push((action, reason));
                             });
                         })),
@@ -995,8 +831,8 @@ mod tests {
 
     #[test]
     fn blackboard_declarative_button_pointer_up_completes_capture_focus_and_activation() {
-        let mut host = TestUiHost::default();
-        let mut ui = fret_ui::UiTree::<TestUiHost>::new();
+        let mut host = TestApp::default();
+        let mut ui = fret_ui::UiTree::new();
         let mut services = FakeUiServices;
         let window = AppWindowId::default();
         ui.set_window(window);
@@ -1046,8 +882,8 @@ mod tests {
 
     #[test]
     fn blackboard_declarative_root_keyboard_navigation_activation_and_escape_match_retained_host() {
-        let mut host = TestUiHost::default();
-        let mut ui = fret_ui::UiTree::<TestUiHost>::new();
+        let mut host = TestApp::default();
+        let mut ui = fret_ui::UiTree::new();
         let mut services = FakeUiServices;
         let window = AppWindowId::default();
         ui.set_window(window);
@@ -1136,8 +972,8 @@ mod tests {
 
     #[test]
     fn blackboard_declarative_pointer_events_fall_through_outside_panel_and_block_inside_panel() {
-        let mut host = TestUiHost::default();
-        let mut ui = fret_ui::UiTree::<TestUiHost>::new();
+        let mut host = TestApp::default();
+        let mut ui = fret_ui::UiTree::new();
         let mut services = FakeUiServices;
         let window = AppWindowId::default();
         ui.set_window(window);
@@ -1146,7 +982,7 @@ mod tests {
             Point::new(Px(0.0), Px(0.0)),
             fret_core::Size::new(Px(320.0), Px(220.0)),
         );
-        let underlay_downs = host.models.insert(0_u32);
+        let underlay_downs = host.models_mut().insert(0_u32);
         let activations = host
             .models_mut()
             .insert(Vec::<(BlackboardAction, ActivateReason)>::new());
@@ -1211,8 +1047,8 @@ mod tests {
 
     #[test]
     fn blackboard_declarative_add_symbol_commits_through_surface_binding() {
-        let mut host = TestUiHost::default();
-        let mut ui = fret_ui::UiTree::<TestUiHost>::new();
+        let mut host = TestApp::default();
+        let mut ui = fret_ui::UiTree::new();
         let mut services = FakeUiServices;
         let window = AppWindowId::default();
         ui.set_window(window);
@@ -1252,8 +1088,8 @@ mod tests {
 
     #[test]
     fn blackboard_declarative_insert_ref_uses_binding_view_state_and_surface_bounds() {
-        let mut host = TestUiHost::default();
-        let mut ui = fret_ui::UiTree::<TestUiHost>::new();
+        let mut host = TestApp::default();
+        let mut ui = fret_ui::UiTree::new();
         let mut services = FakeUiServices;
         let window = AppWindowId::default();
         ui.set_window(window);
@@ -1302,8 +1138,8 @@ mod tests {
 
     #[test]
     fn blackboard_declarative_delete_symbol_removes_refs_before_symbol_through_binding() {
-        let mut host = TestUiHost::default();
-        let mut ui = fret_ui::UiTree::<TestUiHost>::new();
+        let mut host = TestApp::default();
+        let mut ui = fret_ui::UiTree::new();
         let mut services = FakeUiServices;
         let window = AppWindowId::default();
         ui.set_window(window);
@@ -1369,8 +1205,8 @@ mod tests {
 
     #[test]
     fn blackboard_declarative_rename_opens_overlay_state_without_transaction() {
-        let mut host = TestUiHost::default();
-        let mut ui = fret_ui::UiTree::<TestUiHost>::new();
+        let mut host = TestApp::default();
+        let mut ui = fret_ui::UiTree::new();
         let mut services = FakeUiServices;
         let window = AppWindowId::default();
         ui.set_window(window);
@@ -1417,7 +1253,7 @@ mod tests {
     }
 
     fn blackboard_binding_and_overlays(
-        host: &mut TestUiHost,
+        host: &mut TestApp,
         graph: Graph,
         view_state: NodeGraphViewState,
     ) -> (
@@ -1436,8 +1272,8 @@ mod tests {
 
     #[allow(clippy::too_many_arguments)]
     fn render_integrated_blackboard(
-        ui: &mut fret_ui::UiTree<TestUiHost>,
-        host: &mut TestUiHost,
+        ui: &mut fret_ui::UiTree,
+        host: &mut TestApp,
         services: &mut FakeUiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -1484,7 +1320,7 @@ mod tests {
     }
 
     fn blackboard_symbol_action_button_node(
-        ui: &fret_ui::UiTree<TestUiHost>,
+        ui: &fret_ui::UiTree,
         root: fret_core::NodeId,
         action_child_index: usize,
     ) -> fret_core::NodeId {
@@ -1497,8 +1333,8 @@ mod tests {
     }
 
     fn click_node(
-        ui: &mut fret_ui::UiTree<TestUiHost>,
-        host: &mut TestUiHost,
+        ui: &mut fret_ui::UiTree,
+        host: &mut TestApp,
         services: &mut FakeUiServices,
         node: fret_core::NodeId,
     ) {
@@ -1533,8 +1369,8 @@ mod tests {
 
     #[allow(clippy::too_many_arguments)]
     fn render_blackboard_root(
-        ui: &mut fret_ui::UiTree<TestUiHost>,
-        host: &mut TestUiHost,
+        ui: &mut fret_ui::UiTree,
+        host: &mut TestApp,
         services: &mut FakeUiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -1558,8 +1394,8 @@ mod tests {
                     NodeGraphBlackboardOverlayElementProps {
                         style,
                         symbols,
-                        on_action: Some(Arc::new(move |host, _cx, reason, action| {
-                            let _ = host.models_mut().update(&activations, |items| {
+                        on_action: Some(Arc::new(move |action_cx, reason, action| {
+                            let _ = action_cx.update_model(&activations, |items| {
                                 items.push((action, reason));
                             });
                         })),
@@ -1576,8 +1412,8 @@ mod tests {
 
     #[allow(clippy::too_many_arguments)]
     fn rerender_blackboard_with_surface(
-        ui: &mut fret_ui::UiTree<TestUiHost>,
-        host: &mut TestUiHost,
+        ui: &mut fret_ui::UiTree,
+        host: &mut TestApp,
         services: &mut FakeUiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -1608,8 +1444,8 @@ mod tests {
                         NodeGraphBlackboardOverlayElementProps {
                             style: NodeGraphStyle::default(),
                             symbols,
-                            on_action: Some(Arc::new(move |host, _cx, reason, action| {
-                                let _ = host.models_mut().update(&activations, |items| {
+                            on_action: Some(Arc::new(move |action_cx, reason, action| {
+                                let _ = action_cx.update_model(&activations, |items| {
                                     items.push((action, reason));
                                 });
                             })),
@@ -1628,8 +1464,8 @@ mod tests {
 
     #[allow(clippy::too_many_arguments)]
     fn render_blackboard_with_recording_surface(
-        ui: &mut fret_ui::UiTree<TestUiHost>,
-        host: &mut TestUiHost,
+        ui: &mut fret_ui::UiTree,
+        host: &mut TestApp,
         services: &mut FakeUiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -1657,17 +1493,15 @@ mod tests {
 
                     let surface_counter = underlay_downs.clone();
                     let surface_pointer = cx.pointer_region(surface_props, move |cx| {
-                        cx.pointer_region_on_pointer_down(Arc::new(
-                            move |host, _action_cx, down| {
-                                if down.button != MouseButton::Left {
-                                    return false;
-                                }
-                                let _ = host.models_mut().update(&surface_counter, |count| {
-                                    *count = count.saturating_add(1);
-                                });
-                                true
-                            },
-                        ));
+                        cx.pointer_region_on_pointer_down(Arc::new(move |action_cx, down| {
+                            if down.button != MouseButton::Left {
+                                return false;
+                            }
+                            let _ = action_cx.update_model(&surface_counter, |count| {
+                                *count = count.saturating_add(1);
+                            });
+                            true
+                        }));
                         Vec::new()
                     });
 
@@ -1687,8 +1521,8 @@ mod tests {
                         NodeGraphBlackboardOverlayElementProps {
                             style,
                             symbols,
-                            on_action: Some(Arc::new(move |host, _cx, reason, action| {
-                                let _ = host.models_mut().update(&activations, |items| {
+                            on_action: Some(Arc::new(move |action_cx, reason, action| {
+                                let _ = action_cx.update_model(&activations, |items| {
                                     items.push((action, reason));
                                 });
                             })),
@@ -1706,7 +1540,7 @@ mod tests {
     }
 
     fn blackboard_add_button_node(
-        ui: &fret_ui::UiTree<TestUiHost>,
+        ui: &fret_ui::UiTree,
         root: fret_core::NodeId,
     ) -> fret_core::NodeId {
         let blackboard = ui.children(root)[0];
@@ -1718,8 +1552,8 @@ mod tests {
     }
 
     fn blackboard_semantics_value(
-        ui: &mut fret_ui::UiTree<TestUiHost>,
-        host: &mut TestUiHost,
+        ui: &mut fret_ui::UiTree,
+        host: &mut TestApp,
         services: &mut FakeUiServices,
         bounds: Rect,
     ) -> Option<String> {
@@ -1734,8 +1568,8 @@ mod tests {
     }
 
     fn dispatch_key_down(
-        ui: &mut fret_ui::UiTree<TestUiHost>,
-        host: &mut TestUiHost,
+        ui: &mut fret_ui::UiTree,
+        host: &mut TestApp,
         services: &mut FakeUiServices,
         key: fret_core::KeyCode,
     ) {
@@ -1750,17 +1584,14 @@ mod tests {
         );
     }
 
-    fn pointer_position_inside_node(
-        ui: &fret_ui::UiTree<TestUiHost>,
-        node: fret_core::NodeId,
-    ) -> Point {
+    fn pointer_position_inside_node(ui: &fret_ui::UiTree, node: fret_core::NodeId) -> Point {
         let rect = ui.debug_node_bounds(node).expect("node should be laid out");
         Point::new(Px(rect.origin.x.0 + 1.0), Px(rect.origin.y.0 + 1.0))
     }
 
     fn dispatch_pointer_down_at(
-        ui: &mut fret_ui::UiTree<TestUiHost>,
-        host: &mut TestUiHost,
+        ui: &mut fret_ui::UiTree,
+        host: &mut TestApp,
         services: &mut FakeUiServices,
         position: Point,
     ) {
@@ -1779,8 +1610,8 @@ mod tests {
     }
 
     fn dispatch_pointer_up_at(
-        ui: &mut fret_ui::UiTree<TestUiHost>,
-        host: &mut TestUiHost,
+        ui: &mut fret_ui::UiTree,
+        host: &mut TestApp,
         services: &mut FakeUiServices,
         position: Point,
     ) {

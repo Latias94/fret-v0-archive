@@ -1,12 +1,12 @@
 #![allow(clippy::arc_with_non_send_sync)]
 
 use super::*;
-use fret_runtime::{GlobalsHost, PlatformCapabilities};
+use fret_runtime::PlatformCapabilities;
 
 #[test]
 fn keyed_elements_reuse_node_ids_across_reorder() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -77,7 +77,7 @@ fn keyed_elements_reuse_node_ids_across_reorder() {
 #[test]
 fn opacity_element_emits_opacity_stack_ops() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -127,7 +127,7 @@ fn opacity_element_emits_opacity_stack_ops() {
 #[test]
 fn transparent_wrappers_use_paint_passthrough_without_instance_lookup() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -171,7 +171,7 @@ fn transparent_wrappers_use_paint_passthrough_without_instance_lookup() {
 fn paint_passthrough_replays_observed_deps_for_transparent_wrapper() {
     let mut app = TestHost::new();
     let observed = app.models_mut().insert(0u32);
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -213,7 +213,7 @@ fn paint_passthrough_replays_observed_deps_for_transparent_wrapper() {
     );
 
     ui.test_clear_node_invalidations(root);
-    let _ = observed.update(&mut app, |value, _cx| *value += 1);
+    let _ = observed.update(&mut *app, |value, _cx| *value += 1);
     let changed = app.take_changed_models();
     assert!(ui.propagate_model_changes(&mut app, &changed));
 }
@@ -221,7 +221,7 @@ fn paint_passthrough_replays_observed_deps_for_transparent_wrapper() {
 #[test]
 fn paint_passthrough_preserves_clip_and_inherited_foreground() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -282,7 +282,7 @@ fn paint_passthrough_preserves_clip_and_inherited_foreground() {
 #[test]
 fn effect_layer_element_emits_effect_stack_ops() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -339,7 +339,7 @@ fn effect_layer_element_emits_effect_stack_ops() {
 #[test]
 fn backdrop_source_group_element_emits_backdrop_source_group_stack_ops() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -402,7 +402,7 @@ fn backdrop_source_group_element_emits_backdrop_source_group_stack_ops() {
 #[test]
 fn mask_layer_element_emits_mask_stack_ops() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -479,7 +479,7 @@ fn mask_layer_element_emits_mask_stack_ops() {
 #[test]
 fn composite_group_element_emits_composite_stack_ops() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -526,7 +526,7 @@ fn composite_group_element_emits_composite_stack_ops() {
 #[test]
 fn visual_transform_element_emits_transform_stack_ops() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -579,7 +579,7 @@ fn visual_transform_element_emits_transform_stack_ops() {
 #[test]
 fn visual_transform_does_not_affect_hit_testing() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -638,7 +638,7 @@ fn visual_transform_does_not_affect_hit_testing() {
 #[test]
 fn render_transform_affects_hit_testing() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -697,7 +697,7 @@ fn render_transform_affects_hit_testing() {
 #[test]
 fn mask_layer_is_paint_only_for_hit_testing_by_default() {
     fn build_root(
-        ui: &mut UiTree<TestHost>,
+        ui: &mut UiTree,
         app: &mut TestHost,
         services: &mut FakeTextService,
         window: AppWindowId,
@@ -754,7 +754,7 @@ fn mask_layer_is_paint_only_for_hit_testing_by_default() {
     }
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -813,7 +813,7 @@ fn mask_layer_is_paint_only_for_hit_testing_by_default() {
 #[test]
 fn hit_test_gate_is_layout_transparent_for_intrinsic_sizing() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -875,7 +875,7 @@ fn hit_test_gate_is_layout_transparent_for_intrinsic_sizing() {
 #[test]
 fn key_hook_runs_for_focused_text_input() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -905,14 +905,14 @@ fn key_hook_runs_for_focused_text_input() {
             let invoked = invoked.clone();
             cx.key_on_key_down_for(
                 input.id,
-                Arc::new(move |host, _cx, down| {
+                Arc::new(move |action_cx, down| {
                     if down.repeat {
                         return false;
                     }
                     if down.key != fret_core::KeyCode::ArrowDown {
                         return false;
                     }
-                    let _ = host.models_mut().update(&invoked, |v: &mut u32| *v += 1);
+                    let _ = action_cx.update_model(&invoked, |v: &mut u32| *v += 1);
                     true
                 }),
             );
@@ -973,7 +973,7 @@ fn render_root_rebuild_refreshes_window_input_context_snapshot_before_paint() {
     let mut app = TestHost::new();
     app.set_global(fret_runtime::PlatformCapabilities::default());
 
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -1050,7 +1050,7 @@ fn render_root_rebuild_refreshes_window_key_context_snapshot_before_next_publish
     let mut app = TestHost::new();
     app.set_global(fret_runtime::PlatformCapabilities::default());
 
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -1131,7 +1131,7 @@ fn render_root_rebuild_refreshes_command_action_availability_before_next_publish
             .with_scope(fret_runtime::CommandScope::Widget),
     );
 
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -1154,7 +1154,7 @@ fn render_root_rebuild_refreshes_command_action_availability_before_next_publish
             availability_element = Some(root.id);
             cx.command_on_command_availability_for(
                 root.id,
-                Arc::new(|_host, _acx, requested| {
+                Arc::new(|_acx, requested| {
                     if requested.as_str() == "test.render_root_available" {
                         return crate::widget::CommandAvailability::Available;
                     }
@@ -1222,7 +1222,7 @@ fn render_root_rebuild_refreshes_focus_traversal_availability_before_layout() {
             .with_scope(fret_runtime::CommandScope::Widget),
     );
 
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -1311,7 +1311,7 @@ fn layout_refines_focus_traversal_availability_after_structural_fallback() {
             .with_scope(fret_runtime::CommandScope::Widget),
     );
 
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -1388,7 +1388,7 @@ fn focus_traversal_command_can_focus_rebuilt_declarative_nodes_before_layout() {
     let mut app = TestHost::new();
     app.set_global(fret_runtime::PlatformCapabilities::default());
 
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -1463,7 +1463,7 @@ fn render_layer_interaction_root_initial_attach_commits_window_snapshot_after_ro
     let mut app = TestHost::new();
     app.set_global(fret_runtime::PlatformCapabilities::default());
 
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -1550,7 +1550,7 @@ fn render_layer_interaction_root_parent_attach_commits_window_snapshot_after_roo
     let mut app = TestHost::new();
     app.set_global(fret_runtime::PlatformCapabilities::default());
 
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -1622,8 +1622,8 @@ fn nested_render_root_during_layout_defers_window_snapshot_publish_until_post_la
     #[derive(Debug, Default)]
     struct NestedRenderRootLayoutWidget;
 
-    impl Widget<TestHost> for NestedRenderRootLayoutWidget {
-        fn layout(&mut self, cx: &mut LayoutCx<'_, TestHost>) -> Size {
+    impl Widget for NestedRenderRootLayoutWidget {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let window = cx.window.expect("window");
             let nested = render_root(
                 cx.tree,
@@ -1652,7 +1652,7 @@ fn nested_render_root_during_layout_defers_window_snapshot_publish_until_post_la
             cx.available
         }
 
-        fn paint(&mut self, cx: &mut PaintCx<'_, TestHost>) {
+        fn paint(&mut self, cx: &mut PaintCx<'_>) {
             for &child in cx.children {
                 cx.paint(child, cx.bounds);
             }
@@ -1666,7 +1666,7 @@ fn nested_render_root_during_layout_defers_window_snapshot_publish_until_post_la
         fret_runtime::CommandMeta::new("Widget").with_scope(fret_runtime::CommandScope::Widget),
     );
 
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -1698,7 +1698,7 @@ fn imperative_tree_mutation_requires_explicit_window_snapshot_commit_for_input_c
     let mut app = TestHost::new();
     app.set_global(fret_runtime::PlatformCapabilities::default());
 
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -1773,7 +1773,7 @@ fn imperative_tree_mutation_requires_explicit_window_snapshot_commit_for_key_con
     let mut app = TestHost::new();
     app.set_global(fret_runtime::PlatformCapabilities::default());
 
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -1855,7 +1855,7 @@ fn imperative_tree_mutation_requires_explicit_window_snapshot_commit_for_command
             .with_scope(fret_runtime::CommandScope::Widget),
     );
 
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -1878,7 +1878,7 @@ fn imperative_tree_mutation_requires_explicit_window_snapshot_commit_for_command
             availability_element = Some(root.id);
             cx.command_on_command_availability_for(
                 root.id,
-                Arc::new(|_host, _acx, requested| {
+                Arc::new(|_acx, requested| {
                     if requested.as_str() == "test.imperative_commit_available" {
                         return crate::widget::CommandAvailability::Available;
                     }
@@ -1939,7 +1939,7 @@ fn layout_all_after_imperative_tree_mutation_still_requires_explicit_window_snap
             .with_scope(fret_runtime::CommandScope::Widget),
     );
 
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -1966,7 +1966,7 @@ fn layout_all_after_imperative_tree_mutation_still_requires_explicit_window_snap
                 .key_context("demo");
             cx.command_on_command_availability_for(
                 root.id,
-                Arc::new(|_host, _acx, requested| {
+                Arc::new(|_acx, requested| {
                     if requested.as_str() == "test.imperative_layout_commit_available" {
                         return crate::widget::CommandAvailability::Available;
                     }
@@ -2070,7 +2070,7 @@ fn layout_all_after_imperative_tree_mutation_still_requires_explicit_window_snap
 #[test]
 fn key_hook_can_request_focus() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -2115,11 +2115,11 @@ fn key_hook_can_request_focus() {
             let second_target = second.id;
             cx.key_on_key_down_for(
                 first.id,
-                Arc::new(move |host, _cx, down| {
+                Arc::new(move |action_cx, down| {
                     if down.repeat || down.key != fret_core::KeyCode::ArrowRight {
                         return false;
                     }
-                    host.request_focus(second_target);
+                    action_cx.request_focus(second_target);
                     true
                 }),
             );
@@ -2193,14 +2193,14 @@ fn key_hook_focus_request_ignores_stale_detached_node_entry() {
     #[derive(Default)]
     struct DetachedDummy;
 
-    impl<H: UiHost> Widget<H> for DetachedDummy {
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+    impl Widget for DetachedDummy {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             cx.available
         }
     }
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -2245,11 +2245,11 @@ fn key_hook_focus_request_ignores_stale_detached_node_entry() {
             let second_target = second.id;
             cx.key_on_key_down_for(
                 first.id,
-                Arc::new(move |host, _cx, down| {
+                Arc::new(move |action_cx, down| {
                     if down.repeat || down.key != fret_core::KeyCode::ArrowRight {
                         return false;
                     }
-                    host.request_focus(second_target);
+                    action_cx.request_focus(second_target);
                     true
                 }),
             );
@@ -2300,7 +2300,7 @@ fn key_hook_focus_request_ignores_stale_detached_node_entry() {
 #[test]
 fn continuous_frames_lease_requests_animation_frames_while_held() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -2376,7 +2376,7 @@ fn continuous_frames_lease_requests_animation_frames_while_held() {
 #[test]
 fn stale_nodes_are_swept_after_gc_lag() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -2448,7 +2448,7 @@ fn stale_nodes_are_swept_after_gc_lag() {
 #[test]
 fn stale_nodes_are_swept_after_gc_lag_under_view_cache_reuse() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_view_cache_enabled(true);
@@ -2576,7 +2576,7 @@ fn view_cache_subtree_membership_includes_nested_cache_roots() {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_view_cache_enabled(true);
@@ -2705,7 +2705,7 @@ fn view_cache_subtree_membership_includes_nested_cache_roots() {
 #[test]
 fn layer_interaction_root_recreates_nodes_after_layer_removal() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 

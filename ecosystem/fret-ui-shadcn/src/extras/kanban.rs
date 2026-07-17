@@ -10,7 +10,7 @@ use fret_ui::action::{
 use fret_ui::element::{
     AnyElement, ContainerProps, LayoutStyle, Length, PointerRegionProps, ScrollAxis,
 };
-use fret_ui::{ElementContext, Invalidation, Theme, UiHost};
+use fret_ui::{ElementContext, Invalidation, Theme};
 use fret_ui_kit::declarative::model_watch::ModelWatchExt as _;
 use fret_ui_kit::declarative::style as decl_style;
 use fret_ui_kit::declarative::transition;
@@ -151,7 +151,7 @@ fn drag_details_from_sensor(sensor: SensorOutput) -> Option<(PointerId, Point, P
     }
 }
 
-fn get_state_model<H: UiHost>(cx: &mut ElementContext<'_, H>) -> Model<KanbanDndState> {
+fn get_state_model(cx: &mut ElementContext<'_>) -> Model<KanbanDndState> {
     cx.local_model_keyed("dnd_state", KanbanDndState::default)
 }
 
@@ -366,7 +366,7 @@ impl Kanban {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         self.into_element_with(cx, |cx, item, _ctx| {
             ui::text(item.name.clone())
                 .font_medium()
@@ -378,10 +378,10 @@ impl Kanban {
     }
 
     #[track_caller]
-    pub fn into_element_with<H: UiHost>(
+    pub fn into_element_with(
         self,
-        cx: &mut ElementContext<'_, H>,
-        render_card: impl Fn(&mut ElementContext<'_, H>, &KanbanItem, KanbanCardCtx) -> AnyElement,
+        cx: &mut ElementContext<'_>,
+        render_card: impl Fn(&mut ElementContext<'_>, &KanbanItem, KanbanCardCtx) -> AnyElement,
     ) -> AnyElement {
         cx.scope(|cx| {
             let theme = Theme::global(&*cx.app).snapshot();
@@ -760,8 +760,7 @@ impl Kanban {
 
                                 let state_on_update = state_on_move.clone();
                                 let on_update = Arc::new(
-                                    move |host: &mut dyn fret_ui::action::UiPointerActionHost,
-                                          action_cx: fret_ui::action::ActionCx,
+                                    move |action_cx: &mut fret_ui::action::PointerActionCx<'_>,
                                           update: &DndUpdate| {
                                         let Some((pointer_id, position, translation)) =
                                             drag_details_from_sensor(update.sensor)
@@ -769,10 +768,9 @@ impl Kanban {
                                             return;
                                         };
 
-                                        let origin_rect = dnd::droppable_rect_in_scope(
-                                            host.models_mut(),
+                                        let origin_rect = dnd::droppable_rect_in_scope_action(
+                                            action_cx.as_action(),
                                             &dnd_on_update,
-                                            action_cx.window,
                                             frame_id,
                                             scope,
                                             card_dnd_id,
@@ -789,10 +787,9 @@ impl Kanban {
                                             {
                                                 None
                                             }
-                                            Some(over_id) => dnd::droppable_rect_in_scope(
-                                                host.models_mut(),
+                                            Some(over_id) => dnd::droppable_rect_in_scope_action(
+                                                action_cx.as_action(),
                                                 &dnd_on_update,
-                                                action_cx.window,
                                                 frame_id,
                                                 scope,
                                                 over_id,
@@ -808,7 +805,7 @@ impl Kanban {
 
                                         let mut changed = false;
                                         let mut became_dragging = false;
-                                        let _ = host.models_mut().update(&state_on_update, |st| {
+                                        let _ = action_cx.update_model(&state_on_update, |st| {
                                             let Some(state) = st.pointers.get_mut(&pointer_id)
                                             else {
                                                 return;
@@ -828,10 +825,10 @@ impl Kanban {
                                         });
 
                                         if became_dragging {
-                                            host.capture_pointer();
+                                            action_cx.capture_pointer();
                                         }
                                         if changed {
-                                            host.request_redraw(action_cx.window);
+                                            action_cx.request_redraw();
                                         }
                                     },
                                 );
@@ -854,7 +851,7 @@ impl Kanban {
                                 let cancel_forwarder_on_move = cancel_forwarder.clone();
 
                                 let on_down: OnPointerDown =
-                                    Arc::new(move |host, action_cx, down: PointerDownCx| {
+                                    Arc::new(move |host, down: PointerDownCx| {
                                         if down.button != MouseButton::Left {
                                             return false;
                                         }
@@ -862,9 +859,9 @@ impl Kanban {
                                             return false;
                                         }
 
-                                        let _ = down_forwarder(host, action_cx, down);
+                                        let _ = down_forwarder(host, down);
 
-                                        let _ = host.models_mut().update(&state_on_down, |st| {
+                                        let _ = host.update_model(&state_on_down, |st| {
                                             st.pointers.insert(
                                                 down.pointer_id,
                                                 KanbanPointerState {
@@ -879,17 +876,17 @@ impl Kanban {
                                             );
                                         });
 
-                                        host.request_redraw(action_cx.window);
+                                        host.request_redraw();
                                         false
                                     });
 
                                 let on_move: OnPointerMove =
-                                    Arc::new(move |host, action_cx, mv: PointerMoveCx| {
+                                    Arc::new(move |host, mv: PointerMoveCx| {
                                         let pointer_id = mv.pointer_id;
                                         let mut tracked = false;
                                         let mut canceled = false;
                                         let mut was_dragging = false;
-                                        let _ = host.models_mut().update(&state_on_move, |st| {
+                                        let _ = host.update_model(&state_on_move, |st| {
                                             let Some(state) = st.pointers.get(&pointer_id) else {
                                                 return;
                                             };
@@ -902,14 +899,13 @@ impl Kanban {
                                         }
 
                                         if !mv.buttons.left {
-                                            let _ = host.models_mut().update(&state_on_move, |st| {
+                                            let _ = host.update_model(&state_on_move, |st| {
                                                 canceled = st.pointers.remove(&pointer_id).is_some();
                                             });
 
                                             if canceled {
                                                 let _ = cancel_forwarder_on_move(
                                                     host,
-                                                    action_cx,
                                                     PointerCancelCx {
                                                         pointer_id,
                                                         position: Some(mv.position),
@@ -926,15 +922,14 @@ impl Kanban {
                                                 if was_dragging {
                                                     host.release_pointer_capture();
                                                 }
-                                                host.request_redraw(action_cx.window);
+                                                host.request_redraw();
                                                 return true;
                                             }
                                         }
 
-                                        let _ = move_forwarder(host, action_cx, mv);
+                                        let _ = move_forwarder(host, mv);
 
-                                        host.models_mut()
-                                            .read(&state_on_move, |st| {
+                                        host.read_model(&state_on_move, |st| {
                                                 st.pointers
                                                     .get(&pointer_id)
                                                     .is_some_and(|state| state.dragging)
@@ -943,7 +938,7 @@ impl Kanban {
                                     });
 
                                 let on_up: OnPointerUp =
-                                    Arc::new(move |host, action_cx, up: PointerUpCx| {
+                                    Arc::new(move |host, up: PointerUpCx| {
                                         if up.button != MouseButton::Left {
                                             return false;
                                         }
@@ -952,7 +947,7 @@ impl Kanban {
                                         let mut had_pointer = false;
                                         let mut was_dragging = false;
 
-                                        let _ = host.models_mut().update(&state_on_up, |st| {
+                                        let _ = host.update_model(&state_on_up, |st| {
                                             let Some(state) = st.pointers.remove(&up.pointer_id)
                                             else {
                                                 return;
@@ -978,22 +973,21 @@ impl Kanban {
                                             return false;
                                         }
 
-                                        let _ = up_forwarder(host, action_cx, up);
+                                        let _ = up_forwarder(host, up);
                                         if was_dragging {
                                             host.release_pointer_capture();
                                         }
 
                                         if let Some((active, over)) = reorder {
-                                            let over_rect = dnd::droppable_rect_in_scope(
-                                                host.models_mut(),
+                                            let over_rect = dnd::droppable_rect_in_scope_action(
+                                                host.as_action(),
                                                 &dnd_on_up,
-                                                action_cx.window,
                                                 frame_id,
                                                 scope,
                                                 over,
                                             );
                                             let _ =
-                                                host.models_mut().update(&items_on_up, |items| {
+                                                host.update_model(&items_on_up, |items| {
                                                     let _ = apply_drop_reorder(
                                                         items,
                                                         columns_for_up.as_ref(),
@@ -1006,16 +1000,16 @@ impl Kanban {
                                         }
 
                                         if was_dragging {
-                                            host.request_redraw(action_cx.window);
+                                            host.request_redraw();
                                         }
                                         was_dragging
                                     });
 
                                 let on_cancel: OnPointerCancel =
-                                    Arc::new(move |host, action_cx, cancel: PointerCancelCx| {
+                                    Arc::new(move |host, cancel: PointerCancelCx| {
                                         let mut had_pointer = false;
                                         let mut was_dragging = false;
-                                        let _ = host.models_mut().update(&state_on_cancel, |st| {
+                                        let _ = host.update_model(&state_on_cancel, |st| {
                                             let Some(state) = st.pointers.remove(&cancel.pointer_id)
                                             else {
                                                 return;
@@ -1028,10 +1022,10 @@ impl Kanban {
                                             return false;
                                         }
 
-                                        let _ = cancel_forwarder(host, action_cx, cancel);
+                                        let _ = cancel_forwarder(host, cancel);
                                         if was_dragging {
                                             host.release_pointer_capture();
-                                            host.request_redraw(action_cx.window);
+                                            host.request_redraw();
                                         }
                                         true
                                     });

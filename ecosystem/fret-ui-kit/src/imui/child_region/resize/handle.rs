@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
+use fret_ui::ElementContext;
 use fret_ui::element::{AnyElement, PointerRegionProps};
-use fret_ui::{ElementContext, UiHost};
 
 use crate::imui::DragResponse;
 
@@ -12,8 +12,8 @@ use events::install_child_region_resize_handle_pointer_events;
 mod drag_state;
 mod events;
 
-pub(super) fn child_region_resize_handle<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn child_region_resize_handle(
+    cx: &mut ElementContext<'_>,
     id: &str,
     axis: ChildRegionResizeAxis,
     enabled: bool,

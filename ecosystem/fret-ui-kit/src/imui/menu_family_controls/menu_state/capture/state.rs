@@ -1,7 +1,6 @@
 use std::sync::Arc;
 
 use fret_runtime::Model;
-use fret_ui::UiHost;
 
 use crate::imui::UiWriterImUiFacadeExt;
 
@@ -26,7 +25,7 @@ pub(in crate::imui::menu_family_controls) struct MenuRenderState {
 
 impl BeginMenuState {
     pub(in crate::imui::menu_family_controls) fn read_row_open<
-        H: UiHost,
+        H,
         W: UiWriterImUiFacadeExt<H> + ?Sized,
     >(
         &self,
@@ -36,7 +35,7 @@ impl BeginMenuState {
     }
 
     pub(in crate::imui::menu_family_controls) fn read_menubar_open_menu<
-        H: UiHost,
+        H,
         W: UiWriterImUiFacadeExt<H> + ?Sized,
     >(
         &self,
@@ -49,7 +48,7 @@ impl BeginMenuState {
 }
 
 pub(in crate::imui::menu_family_controls) fn record_render_state<
-    H: UiHost,
+    H,
     W: UiWriterImUiFacadeExt<H> + ?Sized,
 >(
     ui: &mut W,

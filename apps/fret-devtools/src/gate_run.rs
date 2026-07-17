@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc;
 
-use fret_app::App;
+use fret_runtime::Application;
 use fret_diag::DevtoolsGateScriptTargetCommandV1;
 use serde::Serialize;
 
@@ -45,7 +45,7 @@ struct GateRunResultRecordV1 {
     finished_unix_ms: u64,
 }
 
-pub(crate) fn poll_gate_run_jobs(app: &mut App, st: &mut State) {
+pub(crate) fn poll_gate_run_jobs(app: &mut Application, st: &mut State) {
     while let Ok(msg) = st.gate_run_rx.try_recv() {
         let result_path_text = msg.result_path.to_string_lossy().to_string();
         let _ = app
@@ -104,7 +104,7 @@ pub(crate) fn poll_gate_run_jobs(app: &mut App, st: &mut State) {
 }
 
 pub(crate) fn start_gate_run(
-    app: &mut App,
+    app: &mut Application,
     st: &mut State,
     command: DevtoolsGateScriptTargetCommandV1,
 ) -> Result<(), String> {

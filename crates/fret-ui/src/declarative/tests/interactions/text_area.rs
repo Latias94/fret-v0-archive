@@ -7,7 +7,7 @@ fn text_area_select_all_is_blocked_when_empty() {
 
     let model = app.models_mut().insert(String::new());
 
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -68,7 +68,7 @@ fn text_area_read_only_blocks_mutation_but_allows_selection_copy() {
 
     let model = app.models_mut().insert("hello\nworld".to_string());
 
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -156,7 +156,7 @@ fn text_area_tab_key_respects_allow_tab_input_policy() {
     let blocked_model = app.models_mut().insert(String::from("blocked"));
     let allowed_model = app.models_mut().insert(String::from("allowed"));
 
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -240,7 +240,7 @@ fn text_area_double_click_respects_window_text_boundary_mode_under_render_transf
 
         let model = app.models_mut().insert("can't".to_string());
 
-        let mut ui: UiTree<TestHost> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         let window = AppWindowId::default();
         ui.set_window(window);
         ui.set_debug_enabled(true);
@@ -345,7 +345,7 @@ fn text_area_triple_click_selects_logical_line_including_newline_under_render_tr
 
     let model = app.models_mut().insert("abc\ndef".to_string());
 
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -443,7 +443,7 @@ fn text_area_double_click_cancels_ime_preedit() {
     let base_len_utf16: u32 = text.encode_utf16().count().try_into().unwrap();
     let model = app.models_mut().insert(text);
 
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -554,7 +554,7 @@ fn text_area_triple_click_cancels_ime_preedit() {
     let base_len_utf16: u32 = text.encode_utf16().count().try_into().unwrap();
     let model = app.models_mut().insert(text);
 
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -673,7 +673,7 @@ fn text_area_double_click_respects_window_text_boundary_mode_under_scroll_offset
 
     let model = app.models_mut().insert("can't".to_string());
 
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -828,7 +828,7 @@ fn text_area_word_navigation_respects_window_text_boundary_mode() {
 
         let model = app.models_mut().insert("can't".to_string());
 
-        let mut ui: UiTree<TestHost> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         let window = AppWindowId::default();
         ui.set_window(window);
         ui.set_debug_enabled(true);
@@ -953,7 +953,7 @@ fn text_area_delete_word_respects_window_text_boundary_mode() {
 
         let model = app.models_mut().insert("can't".to_string());
 
-        let mut ui: UiTree<TestHost> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         let window = AppWindowId::default();
         ui.set_window(window);
         ui.set_debug_enabled(true);
@@ -1056,7 +1056,7 @@ fn text_area_triple_click_selects_logical_line_including_newline_under_scroll_of
 
     let model = app.models_mut().insert("abc\ndef".to_string());
 
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);

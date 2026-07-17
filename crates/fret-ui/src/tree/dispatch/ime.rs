@@ -1,6 +1,6 @@
 use super::*;
 
-impl<H: UiHost> UiTree<H> {
+impl UiTree {
     pub(super) fn update_ime_composing_for_event(
         &mut self,
         focus_is_text_input: bool,

@@ -92,6 +92,14 @@ where
         })
     }
 
+    pub(crate) fn resolve(&self, slot: CodeSlotId) -> Result<(CodeOrigin, M), TakeCodeError> {
+        let entry = self.entries.get(slot).ok_or(TakeCodeError::Stale)?;
+        if entry.value.is_none() {
+            return Err(TakeCodeError::Busy);
+        }
+        Ok((entry.origin, entry.metadata))
+    }
+
     pub(crate) fn restore(
         &mut self,
         slot: CodeSlotId,

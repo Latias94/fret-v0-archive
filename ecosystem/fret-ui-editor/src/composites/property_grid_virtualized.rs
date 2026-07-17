@@ -11,7 +11,7 @@ use fret_core::Px;
 use fret_ui::element::VirtualListOptions;
 use fret_ui::element::{AnyElement, LayoutStyle, Length, SizeStyle};
 use fret_ui::scroll::VirtualListScrollHandle;
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 
 use crate::composites::property_row::{
     PropertyRow, PropertyRowLayoutVariant, PropertyRowOptions, property_row_label_text,
@@ -73,13 +73,13 @@ impl PropertyGridVirtualized {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(
+    pub fn into_element(
         self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         len: usize,
         mut key_at: impl FnMut(usize) -> fret_ui::ItemKey + 'static,
         mut row_at: impl FnMut(
-            &mut ElementContext<'_, H>,
+            &mut ElementContext<'_>,
             usize,
             PropertyGridVirtualizedRowCx,
         ) -> AnyElement
@@ -102,13 +102,13 @@ impl PropertyGridVirtualized {
         }
     }
 
-    fn into_element_keyed<H: UiHost>(
+    fn into_element_keyed(
         self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         len: usize,
         key_at: &mut dyn FnMut(usize) -> fret_ui::ItemKey,
         row_at: &mut dyn FnMut(
-            &mut ElementContext<'_, H>,
+            &mut ElementContext<'_>,
             usize,
             PropertyGridVirtualizedRowCx,
         ) -> AnyElement,
@@ -178,30 +178,26 @@ impl PropertyGridVirtualizedRowCx {
         self.row_options.clone()
     }
 
-    pub fn label_text<H: UiHost>(
-        &self,
-        cx: &mut ElementContext<'_, H>,
-        text: impl Into<Arc<str>>,
-    ) -> AnyElement {
+    pub fn label_text(&self, cx: &mut ElementContext<'_>, text: impl Into<Arc<str>>) -> AnyElement {
         property_row_label_text(cx, text)
     }
 
-    pub fn row<H: UiHost>(
+    pub fn row(
         &self,
-        cx: &mut ElementContext<'_, H>,
-        label: impl FnOnce(&mut ElementContext<'_, H>) -> AnyElement,
-        value: impl FnOnce(&mut ElementContext<'_, H>) -> AnyElement,
+        cx: &mut ElementContext<'_>,
+        label: impl FnOnce(&mut ElementContext<'_>) -> AnyElement,
+        value: impl FnOnce(&mut ElementContext<'_>) -> AnyElement,
     ) -> AnyElement {
         self.row_with(cx, PropertyRow::new(), label, value, |_cx| None)
     }
 
-    pub fn row_with<H: UiHost>(
+    pub fn row_with(
         &self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         row: PropertyRow,
-        label: impl FnOnce(&mut ElementContext<'_, H>) -> AnyElement,
-        value: impl FnOnce(&mut ElementContext<'_, H>) -> AnyElement,
-        actions: impl FnOnce(&mut ElementContext<'_, H>) -> Option<AnyElement>,
+        label: impl FnOnce(&mut ElementContext<'_>) -> AnyElement,
+        value: impl FnOnce(&mut ElementContext<'_>) -> AnyElement,
+        actions: impl FnOnce(&mut ElementContext<'_>) -> Option<AnyElement>,
     ) -> AnyElement {
         let mut row = row;
         row.options = row.options.with_grid_defaults(&self.row_options());

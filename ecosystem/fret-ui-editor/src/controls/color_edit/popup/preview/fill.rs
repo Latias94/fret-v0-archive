@@ -1,9 +1,9 @@
 use fret_core::{Color, Corners, DrawOrder, Edges, Paint, Point, Px, Rect, SceneOp, Size};
+use fret_ui::ElementContext;
 use fret_ui::canvas::CanvasPainter;
 use fret_ui::element::{
     AnyElement, CanvasProps, ContainerProps, LayoutStyle, Length, Overflow, SizeStyle,
 };
-use fret_ui::{ElementContext, UiHost};
 
 use super::super::super::ColorEditAlphaPreview;
 
@@ -11,8 +11,8 @@ pub(in crate::controls::color_edit) mod checkerboard;
 
 pub(in crate::controls::color_edit::popup) use checkerboard::checkerboard_grid;
 
-pub(in crate::controls::color_edit) fn color_preview_stack<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(in crate::controls::color_edit) fn color_preview_stack(
+    cx: &mut ElementContext<'_>,
     color: Color,
     radius: Px,
     alpha_preview: ColorEditAlphaPreview,
@@ -27,11 +27,7 @@ pub(in crate::controls::color_edit) fn color_preview_stack<H: UiHost>(
     }
 }
 
-fn checkerboard_preview_fill<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-    color: Color,
-    radius: Px,
-) -> AnyElement {
+fn checkerboard_preview_fill(cx: &mut ElementContext<'_>, color: Color, radius: Px) -> AnyElement {
     cx.canvas(
         CanvasProps {
             layout: fill_preview_layout(),
@@ -43,11 +39,7 @@ fn checkerboard_preview_fill<H: UiHost>(
     )
 }
 
-fn solid_preview_fill<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-    color: Color,
-    radius: Px,
-) -> AnyElement {
+fn solid_preview_fill(cx: &mut ElementContext<'_>, color: Color, radius: Px) -> AnyElement {
     cx.container(
         ContainerProps {
             layout: fill_preview_layout(),
@@ -59,11 +51,7 @@ fn solid_preview_fill<H: UiHost>(
     )
 }
 
-fn half_alpha_preview_fill<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-    color: Color,
-    radius: Px,
-) -> AnyElement {
+fn half_alpha_preview_fill(cx: &mut ElementContext<'_>, color: Color, radius: Px) -> AnyElement {
     cx.canvas(
         CanvasProps {
             layout: fill_preview_layout(),
@@ -163,13 +151,13 @@ pub(in crate::controls::color_edit) fn preview_color_for_alpha_visibility(
 mod tests {
     use super::*;
 
-    use fret_app::App;
     use fret_core::{AppWindowId, Color, Px, Rect};
+    use fret_runtime::Application;
     use fret_ui::element::ElementKind;
 
     #[test]
     fn checkerboard_preview_returns_canvas_root_directly() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let window = AppWindowId::default();
         let element = fret_ui::elements::with_element_cx(
             &mut app,
@@ -192,7 +180,7 @@ mod tests {
 
     #[test]
     fn half_alpha_preview_returns_canvas_root_directly() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let window = AppWindowId::default();
         let element = fret_ui::elements::with_element_cx(
             &mut app,

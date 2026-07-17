@@ -16,12 +16,12 @@ struct CounterWidget {
     counts: Counts,
 }
 
-impl<H: UiHost> Widget<H> for CounterWidget {
+impl Widget for CounterWidget {
     fn hit_test(&self, _bounds: Rect, _position: Point) -> bool {
         true
     }
 
-    fn event(&mut self, cx: &mut EventCx<'_, H>, event: &Event) {
+    fn event(&mut self, cx: &mut EventCx<'_>, event: &Event) {
         match event {
             Event::Pointer(PointerEvent::Move { .. }) => {
                 let _ = cx
@@ -45,19 +45,19 @@ impl<H: UiHost> Widget<H> for CounterWidget {
         }
     }
 
-    fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+    fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
         cx.available
     }
 }
 
 struct HitTestTransparent;
 
-impl<H: UiHost> Widget<H> for HitTestTransparent {
+impl Widget for HitTestTransparent {
     fn hit_test(&self, _bounds: Rect, _position: Point) -> bool {
         false
     }
 
-    fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+    fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
         cx.available
     }
 }
@@ -66,12 +66,12 @@ struct OutsidePressObserverCounter {
     observer_downs: Model<u32>,
 }
 
-impl<H: UiHost> Widget<H> for OutsidePressObserverCounter {
+impl Widget for OutsidePressObserverCounter {
     fn hit_test(&self, _bounds: Rect, _position: Point) -> bool {
         false
     }
 
-    fn event_observer(&mut self, cx: &mut crate::widget::ObserverCx<'_, H>, event: &Event) {
+    fn event_observer(&mut self, cx: &mut crate::widget::ObserverCx<'_>, event: &Event) {
         if cx.input_ctx.dispatch_phase != fret_runtime::InputDispatchPhase::Preview {
             return;
         }
@@ -83,7 +83,7 @@ impl<H: UiHost> Widget<H> for OutsidePressObserverCounter {
         }
     }
 
-    fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+    fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
         cx.available
     }
 }
@@ -92,12 +92,12 @@ struct PointerMoveObserverCounter {
     observer_moves: Model<u32>,
 }
 
-impl<H: UiHost> Widget<H> for PointerMoveObserverCounter {
+impl Widget for PointerMoveObserverCounter {
     fn hit_test(&self, _bounds: Rect, _position: Point) -> bool {
         false
     }
 
-    fn event_observer(&mut self, cx: &mut crate::widget::ObserverCx<'_, H>, event: &Event) {
+    fn event_observer(&mut self, cx: &mut crate::widget::ObserverCx<'_>, event: &Event) {
         if cx.input_ctx.dispatch_phase != fret_runtime::InputDispatchPhase::Preview {
             return;
         }
@@ -109,7 +109,7 @@ impl<H: UiHost> Widget<H> for PointerMoveObserverCounter {
         }
     }
 
-    fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+    fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
         cx.available
     }
 }
@@ -120,12 +120,12 @@ struct CornerCaptureOverlay {
     observer_downs: Model<u32>,
 }
 
-impl<H: UiHost> Widget<H> for CornerCaptureOverlay {
+impl Widget for CornerCaptureOverlay {
     fn hit_test(&self, _bounds: Rect, position: Point) -> bool {
         position.x.0 <= 20.0 && position.y.0 <= 20.0
     }
 
-    fn event_observer(&mut self, cx: &mut crate::widget::ObserverCx<'_, H>, event: &Event) {
+    fn event_observer(&mut self, cx: &mut crate::widget::ObserverCx<'_>, event: &Event) {
         if cx.input_ctx.dispatch_phase != fret_runtime::InputDispatchPhase::Preview {
             return;
         }
@@ -137,7 +137,7 @@ impl<H: UiHost> Widget<H> for CornerCaptureOverlay {
         }
     }
 
-    fn event(&mut self, cx: &mut EventCx<'_, H>, event: &Event) {
+    fn event(&mut self, cx: &mut EventCx<'_>, event: &Event) {
         if cx.input_ctx.dispatch_phase != fret_runtime::InputDispatchPhase::Bubble {
             return;
         }
@@ -161,13 +161,13 @@ impl<H: UiHost> Widget<H> for CornerCaptureOverlay {
         }
     }
 
-    fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+    fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
         cx.available
     }
 }
 
 fn render_lower_overlay_occlusion_hover_scene(
-    ui: &mut UiTree<crate::test_host::TestHost>,
+    ui: &mut UiTree,
     app: &mut crate::test_host::TestHost,
     services: &mut dyn fret_core::UiServices,
     window: AppWindowId,

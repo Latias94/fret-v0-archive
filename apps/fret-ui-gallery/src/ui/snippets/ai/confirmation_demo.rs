@@ -30,60 +30,60 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
     });
 
     ui::v_flex(move |cx| {
-        cx.actions().models::<act::RequestApproval>({
+        cx.actions().handle::<act::RequestApproval>({
             let state = state.clone();
             let approval = approval.clone();
-            move |models| {
-                let state_updated = models
-                    .update(&state, |value| {
+            move |action_cx| {
+                let state_updated = action_cx
+                    .update_model(&state, |value| {
                         *value = ui_ai::ToolUiPartState::ApprovalRequested
                     })
-                    .is_ok();
-                let approval_updated = models
-                    .update(&approval, |value| {
+                    .is_some();
+                let approval_updated = action_cx
+                    .update_model(&approval, |value| {
                         *value = Some(ui_ai::ToolUiPartApproval::new("approval-1"));
                     })
-                    .is_ok();
+                    .is_some();
                 state_updated && approval_updated
             }
         });
 
-        cx.actions().models::<act::RejectApproval>({
+        cx.actions().handle::<act::RejectApproval>({
             let state = state.clone();
             let approval = approval.clone();
-            move |models| {
-                let state_updated = models
-                    .update(&state, |value| {
+            move |action_cx| {
+                let state_updated = action_cx
+                    .update_model(&state, |value| {
                         *value = ui_ai::ToolUiPartState::OutputDenied
                     })
-                    .is_ok();
-                let approval_updated = models
-                    .update(&approval, |value| {
+                    .is_some();
+                let approval_updated = action_cx
+                    .update_model(&approval, |value| {
                         if let Some(current) = value.clone() {
                             *value = Some(current.approved(false));
                         }
                     })
-                    .is_ok();
+                    .is_some();
                 state_updated && approval_updated
             }
         });
 
-        cx.actions().models::<act::ApproveApproval>({
+        cx.actions().handle::<act::ApproveApproval>({
             let state = state.clone();
             let approval = approval.clone();
-            move |models| {
-                let state_updated = models
-                    .update(&state, |value| {
+            move |action_cx| {
+                let state_updated = action_cx
+                    .update_model(&state, |value| {
                         *value = ui_ai::ToolUiPartState::OutputAvailable
                     })
-                    .is_ok();
-                let approval_updated = models
-                    .update(&approval, |value| {
+                    .is_some();
+                let approval_updated = action_cx
+                    .update_model(&approval, |value| {
                         if let Some(current) = value.clone() {
                             *value = Some(current.approved(true));
                         }
                     })
-                    .is_ok();
+                    .is_some();
                 state_updated && approval_updated
             }
         });

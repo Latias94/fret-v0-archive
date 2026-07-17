@@ -1,12 +1,12 @@
 use anyhow::Context as _;
 use fret::app::text;
-use fret_app::{App, CommandId, Effect, Model, WindowRequest};
 use fret_core::{AppWindowId, Corners, Edges, Event, Px};
 use fret_launch::{
     FnDriver, WindowCreateSpec, WinitCommandContext, WinitEventContext, WinitHotReloadContext,
     WinitRenderContext, WinitRunnerConfig, WinitWindowContext,
 };
 use fret_render::{Renderer, WgpuContext};
+use fret_runtime::{Application, CommandId, Effect, Model, WindowRequest};
 use fret_runtime::{ModelStore, PlatformCapabilities};
 use fret_ui::declarative;
 use fret_ui::element::{
@@ -67,7 +67,7 @@ struct DemoRow {
 }
 
 pub struct TableStressWindowState {
-    ui: UiTree<App>,
+    ui: UiTree,
     controls: TableStressControls,
     rows: Arc<[DemoRow]>,
     columns: Arc<[ColumnDef<DemoRow>]>,
@@ -222,27 +222,27 @@ impl TableStressControls {
         self.table_state.clone()
     }
 
-    fn toggle_sorting(&self, app: &mut App) -> bool {
+    fn toggle_sorting(&self, app: &mut Application) -> bool {
         TableStressModelOwner::new(app.models_mut()).toggle_sorting(&self.table_state)
     }
 
-    fn toggle_role_filter(&self, app: &mut App) -> bool {
+    fn toggle_role_filter(&self, app: &mut Application) -> bool {
         TableStressModelOwner::new(app.models_mut()).toggle_role_filter(&self.table_state)
     }
 
-    fn toggle_global_filter(&self, app: &mut App) -> bool {
+    fn toggle_global_filter(&self, app: &mut Application) -> bool {
         TableStressModelOwner::new(app.models_mut()).toggle_global_filter(&self.table_state)
     }
 
-    fn clear_filters(&self, app: &mut App) -> bool {
+    fn clear_filters(&self, app: &mut Application) -> bool {
         TableStressModelOwner::new(app.models_mut()).clear_filters(&self.table_state)
     }
 
-    fn bump_items_revision(&self, app: &mut App) -> bool {
+    fn bump_items_revision(&self, app: &mut Application) -> bool {
         TableStressModelOwner::new(app.models_mut()).bump_items_revision(&self.items_revision)
     }
 
-    fn render_snapshot(&self, cx: &mut ElementContext<'_, App>) -> TableStressSnapshot {
+    fn render_snapshot(&self, cx: &mut ElementContext<'_>) -> TableStressSnapshot {
         cx.observe_model(&self.table_state, Invalidation::Layout);
         cx.observe_model(&self.items_revision, Invalidation::Layout);
 
@@ -281,7 +281,7 @@ impl TableStressControls {
 pub struct TableStressDriver;
 
 impl TableStressDriver {
-    fn build_ui(app: &mut App, window: AppWindowId) -> TableStressWindowState {
+    fn build_ui(app: &mut Application, window: AppWindowId) -> TableStressWindowState {
         let started_at = Instant::now();
         let profile_frames_left = parse_env_u64("FRET_TABLE_DEMO_PROFILE_FRAMES").unwrap_or(0);
         let exit_after_frames = parse_env_u64("FRET_TABLE_DEMO_EXIT_AFTER_FRAMES");
@@ -334,7 +334,7 @@ impl TableStressDriver {
             .into_boxed_slice(),
         );
 
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         alloc_profile::reset();
@@ -371,7 +371,7 @@ impl TableStressDriver {
 
 fn gpu_ready(
     driver: &mut TableStressDriver,
-    app: &mut App,
+    app: &mut Application,
     context: &WgpuContext,
     renderer: &mut Renderer,
 ) {
@@ -380,7 +380,7 @@ fn gpu_ready(
 
 fn gpu_frame_prepare(
     driver: &mut TableStressDriver,
-    app: &mut App,
+    app: &mut Application,
     window: fret_core::AppWindowId,
     state: &mut TableStressWindowState,
     context: &WgpuContext,
@@ -449,7 +449,7 @@ fn gpu_frame_prepare(
 
 fn create_window_state(
     _driver: &mut TableStressDriver,
-    app: &mut App,
+    app: &mut Application,
     window: AppWindowId,
 ) -> TableStressWindowState {
     TableStressDriver::build_ui(app, window)
@@ -867,7 +867,7 @@ fn render(
 
 fn window_create_spec(
     _driver: &mut TableStressDriver,
-    app: &mut App,
+    app: &mut Application,
     request: &fret_app::CreateWindowRequest,
 ) -> Option<WindowCreateSpec> {
     None
@@ -915,7 +915,7 @@ pub fn run() -> anyhow::Result<()> {
         })
         .try_init();
 
-    let mut app = App::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
 
     let config = WinitRunnerConfig {
@@ -946,7 +946,7 @@ mod tests {
 
     #[test]
     fn table_stress_controls_preserve_command_state_transitions() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let controls = TableStressControls::new(app.models_mut(), 10);
 
         assert!(controls.toggle_sorting(&mut app));

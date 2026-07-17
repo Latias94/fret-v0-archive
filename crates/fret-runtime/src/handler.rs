@@ -1,9 +1,26 @@
+use std::any::{Any, TypeId};
+
 use crate::application::Application;
-use crate::census::Census;
-use crate::code_registry::{CodeRegistry, CodeSlotId};
+use crate::code_registry::{CodeEntry, CodeRegistry, CodeSlotId};
 use crate::entity::{Entity, EntityError, EntityId, UpdateCx};
 use crate::owner::{CodeOrigin, OwnerError};
+use crate::resource::{Resource, ResourceError, ScopeId};
 use crate::restart::RuntimeEntryError;
+use crate::stable_id::define_stable_id;
+use crate::{ClipboardToken, ShareSheetToken, TimerToken};
+
+pub(crate) type HandlerRegistry = CodeRegistry<HandlerFn, HandlerMetadata>;
+
+define_stable_id!(
+    /// Stable, code-free identity for one handler payload/response protocol.
+    pub struct HandlerProtocolId,
+    "handler protocol ID"
+);
+
+impl HandlerProtocolId {
+    /// Protocol used by handlers with unit payloads and responses.
+    pub const UNIT: Self = Self::from_u128(0);
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
@@ -24,11 +41,32 @@ pub enum HandlerTarget {
 pub struct HandlerRoute {
     category: HandlerCategory,
     target: HandlerTarget,
+    protocol: HandlerProtocolId,
 }
 
 impl HandlerRoute {
+    /// Construct a route for the unit payload/response protocol.
     pub const fn new(category: HandlerCategory, target: HandlerTarget) -> Self {
-        Self { category, target }
+        Self::for_protocol(category, target, HandlerProtocolId::UNIT)
+    }
+
+    /// Construct a route for an explicit typed handler protocol.
+    pub const fn for_protocol(
+        category: HandlerCategory,
+        target: HandlerTarget,
+        protocol: HandlerProtocolId,
+    ) -> Self {
+        Self {
+            category,
+            target,
+            protocol,
+        }
+    }
+
+    /// Replace the route's protocol while preserving its category and target.
+    pub const fn with_protocol(mut self, protocol: HandlerProtocolId) -> Self {
+        self.protocol = protocol;
+        self
     }
 
     pub const fn category(self) -> HandlerCategory {
@@ -37,6 +75,10 @@ impl HandlerRoute {
 
     pub const fn target(self) -> HandlerTarget {
         self.target
+    }
+
+    pub const fn protocol(self) -> HandlerProtocolId {
+        self.protocol
     }
 }
 
@@ -69,8 +111,25 @@ pub enum HandlerError {
     CategoryMismatch,
     #[error("handler target does not match the dispatch route")]
     TargetMismatch,
+    #[error("handler protocol mismatch: expected {expected}, got {actual}")]
+    ProtocolMismatch {
+        expected: HandlerProtocolId,
+        actual: HandlerProtocolId,
+    },
     #[error("handler target is stale")]
     TargetStale,
+    #[error(transparent)]
+    Entity(#[from] EntityError),
+    #[error("handler payload is missing for protocol {protocol}")]
+    MissingPayload { protocol: HandlerProtocolId },
+    #[error("handler payload type does not match protocol {protocol}")]
+    PayloadTypeMismatch { protocol: HandlerProtocolId },
+    #[error("handler response is missing for protocol {protocol}")]
+    MissingResponse { protocol: HandlerProtocolId },
+    #[error("handler response was written more than once for protocol {protocol}")]
+    DuplicateResponse { protocol: HandlerProtocolId },
+    #[error("handler response type does not match protocol {protocol}")]
+    ResponseTypeMismatch { protocol: HandlerProtocolId },
     #[error("Extension-owned handlers are controlled by their Extension activation capability")]
     ExtensionCapabilityRequired,
     #[error(transparent)]
@@ -79,15 +138,22 @@ pub enum HandlerError {
 
 pub struct HandlerCx<'a> {
     pub(crate) app: &'a mut Application,
+    route: HandlerRoute,
+    scope: ScopeId,
 }
 
 impl<'a> HandlerCx<'a> {
-    pub(crate) fn new(app: &'a mut Application) -> Self {
-        Self { app }
+    pub(crate) fn new(app: &'a mut Application, route: HandlerRoute, scope: ScopeId) -> Self {
+        Self { app, route, scope }
     }
 
-    pub fn census(&self) -> Census<'_> {
-        self.app.census()
+    pub fn read<T: 'static, R>(
+        &self,
+        entity: &Entity<T>,
+        read: impl FnOnce(&T) -> R,
+    ) -> Result<R, EntityError> {
+        self.app
+            .read_entity_by_id(entity.id(), "handler entity read", read)
     }
 
     pub fn update<T: 'static, R>(
@@ -95,17 +161,227 @@ impl<'a> HandlerCx<'a> {
         entity: &Entity<T>,
         update: impl FnOnce(&mut T, &mut UpdateCx<'_, T>) -> R,
     ) -> Result<R, EntityError> {
-        entity.update(self.app, update)
+        self.app
+            .update_entity_by_id(entity.id(), self.scope, "handler entity update", update)
     }
 
-    pub fn invoke_handler(
+    pub fn read_target<T: 'static, R>(
+        &self,
+        read: impl FnOnce(&T) -> R,
+    ) -> Result<R, HandlerError> {
+        let HandlerTarget::Entity(entity) = self.route.target() else {
+            return Err(HandlerError::TargetMismatch);
+        };
+        self.app
+            .read_entity_by_id(entity, "handler target read", read)
+            .map_err(HandlerError::from)
+    }
+
+    pub fn update_target<T: 'static, R>(
         &mut self,
-        handler: HandlerId,
-        route: HandlerRoute,
-    ) -> Result<(), HandlerError> {
-        self.app.invoke_handler(handler, route)
+        update: impl FnOnce(&mut T, &mut UpdateCx<'_, T>) -> R,
+    ) -> Result<R, HandlerError> {
+        let HandlerTarget::Entity(entity) = self.route.target() else {
+            return Err(HandlerError::TargetMismatch);
+        };
+        self.app
+            .update_entity_by_id(entity, self.scope, "handler target update", update)
+            .map_err(HandlerError::from)
+    }
+
+    pub fn read_resource<T: 'static, R>(
+        &self,
+        resource: Resource<T>,
+        read: impl FnOnce(&T) -> R,
+    ) -> Result<R, ResourceError> {
+        self.app.read_resource(self.scope, resource, read)
+    }
+
+    pub fn read_optional_resource<T: 'static, R>(
+        &self,
+        resource: Resource<T>,
+        read: impl FnOnce(&T) -> R,
+    ) -> Result<Option<R>, ResourceError> {
+        self.app.read_optional_resource(self.scope, resource, read)
+    }
+
+    /// Reserve a timer token without publishing a timer request.
+    pub fn reserve_timer_token(&mut self) -> TimerToken {
+        self.app.next_timer_token()
+    }
+
+    /// Reserve a clipboard token without publishing a clipboard request.
+    pub fn reserve_clipboard_token(&mut self) -> ClipboardToken {
+        self.app.next_clipboard_token()
+    }
+
+    /// Reserve a share-sheet token without publishing a share request.
+    pub fn reserve_share_sheet_token(&mut self) -> ShareSheetToken {
+        self.app.next_share_sheet_token()
     }
 }
 
-pub(crate) type HandlerFn = Box<dyn for<'a> FnMut(&mut HandlerCx<'a>)>;
-pub(crate) type HandlerRegistry = CodeRegistry<HandlerFn, HandlerRoute>;
+pub(crate) struct HandlerInvocation {
+    protocol: HandlerProtocolId,
+    payload_type: TypeId,
+    response_type: TypeId,
+    payload: Option<Box<dyn Any>>,
+    response: Option<Box<dyn Any>>,
+}
+
+impl HandlerInvocation {
+    pub(crate) fn new<P: 'static, R: 'static>(protocol: HandlerProtocolId, payload: P) -> Self {
+        Self {
+            protocol,
+            payload_type: TypeId::of::<P>(),
+            response_type: TypeId::of::<R>(),
+            payload: Some(Box::new(payload)),
+            response: None,
+        }
+    }
+
+    fn validate_signature<P: 'static, R: 'static>(&self) -> Result<(), HandlerError> {
+        if self.payload_type != TypeId::of::<P>() {
+            return Err(HandlerError::PayloadTypeMismatch {
+                protocol: self.protocol,
+            });
+        }
+        if self.response_type != TypeId::of::<R>() {
+            return Err(HandlerError::ResponseTypeMismatch {
+                protocol: self.protocol,
+            });
+        }
+        Ok(())
+    }
+
+    fn take_payload<P: 'static>(&mut self) -> Result<P, HandlerError> {
+        if self.payload_type != TypeId::of::<P>() {
+            return Err(HandlerError::PayloadTypeMismatch {
+                protocol: self.protocol,
+            });
+        }
+        let payload = self.payload.take().ok_or(HandlerError::MissingPayload {
+            protocol: self.protocol,
+        })?;
+        payload
+            .downcast::<P>()
+            .map(|payload| *payload)
+            .map_err(|_| HandlerError::PayloadTypeMismatch {
+                protocol: self.protocol,
+            })
+    }
+
+    fn set_response<R: 'static>(&mut self, response: R) -> Result<(), HandlerError> {
+        if self.response.is_some() {
+            return Err(HandlerError::DuplicateResponse {
+                protocol: self.protocol,
+            });
+        }
+        if self.response_type != TypeId::of::<R>() {
+            return Err(HandlerError::ResponseTypeMismatch {
+                protocol: self.protocol,
+            });
+        }
+        self.response = Some(Box::new(response));
+        Ok(())
+    }
+
+    pub(crate) fn take_response<R: 'static>(&mut self) -> Result<R, HandlerError> {
+        if self.response_type != TypeId::of::<R>() {
+            return Err(HandlerError::ResponseTypeMismatch {
+                protocol: self.protocol,
+            });
+        }
+        let response = self.response.take().ok_or(HandlerError::MissingResponse {
+            protocol: self.protocol,
+        })?;
+        response
+            .downcast::<R>()
+            .map(|response| *response)
+            .map_err(|_| HandlerError::ResponseTypeMismatch {
+                protocol: self.protocol,
+            })
+    }
+}
+
+pub(crate) fn typed_handler_fn<P: 'static, R: 'static>(
+    mut handler: impl for<'a> FnMut(&mut HandlerCx<'a>, P) -> R + 'static,
+) -> HandlerFn {
+    Box::new(move |cx, invocation| {
+        invocation.validate_signature::<P, R>()?;
+        let payload = invocation.take_payload::<P>()?;
+        let response = handler(cx, payload);
+        invocation.set_response(response)
+    })
+}
+
+pub(crate) fn fallible_typed_handler_fn<P: 'static, R: 'static>(
+    mut handler: impl for<'a> FnMut(&mut HandlerCx<'a>, P) -> Result<R, HandlerError> + 'static,
+) -> HandlerFn {
+    Box::new(move |cx, invocation| {
+        invocation.validate_signature::<P, R>()?;
+        let payload = invocation.take_payload::<P>()?;
+        let response = handler(cx, payload)?;
+        invocation.set_response(response)
+    })
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct HandlerMetadata {
+    route: HandlerRoute,
+    payload_type: TypeId,
+    response_type: TypeId,
+}
+
+impl HandlerMetadata {
+    pub(crate) fn new<P: 'static, R: 'static>(route: HandlerRoute) -> Self {
+        Self {
+            route,
+            payload_type: TypeId::of::<P>(),
+            response_type: TypeId::of::<R>(),
+        }
+    }
+
+    pub(crate) fn route(self) -> HandlerRoute {
+        self.route
+    }
+
+    pub(crate) fn validate_signature<P: 'static, R: 'static>(self) -> Result<(), HandlerError> {
+        if self.payload_type != TypeId::of::<P>() {
+            return Err(HandlerError::PayloadTypeMismatch {
+                protocol: self.route.protocol(),
+            });
+        }
+        if self.response_type != TypeId::of::<R>() {
+            return Err(HandlerError::ResponseTypeMismatch {
+                protocol: self.route.protocol(),
+            });
+        }
+        Ok(())
+    }
+}
+
+pub(crate) type HandlerFn =
+    Box<dyn for<'a> FnMut(&mut HandlerCx<'a>, &mut HandlerInvocation) -> Result<(), HandlerError>>;
+pub(crate) type HandlerEntry = CodeEntry<HandlerFn, HandlerMetadata>;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn response_cardinality_errors_are_explicit() {
+        let mut invocation = HandlerInvocation::new::<(), u32>(HandlerProtocolId::from_u128(1), ());
+
+        assert!(matches!(
+            invocation.take_response::<u32>(),
+            Err(HandlerError::MissingResponse { .. })
+        ));
+        invocation.set_response(1_u32).unwrap();
+        assert!(matches!(
+            invocation.set_response(2_u32),
+            Err(HandlerError::DuplicateResponse { .. })
+        ));
+        assert_eq!(invocation.take_response::<u32>().unwrap(), 1);
+    }
+}

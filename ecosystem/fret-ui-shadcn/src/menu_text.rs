@@ -1,13 +1,13 @@
 use std::sync::Arc;
 
 use fret_core::{Color, TextStyle};
+use fret_ui::ElementContext;
 use fret_ui::element::AnyElement;
-use fret_ui::{ElementContext, UiHost};
 use fret_ui_kit::declarative::text as decl_text;
 use fret_ui_kit::typography;
 
-pub(crate) fn menu_item_label<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(crate) fn menu_item_label(
+    cx: &mut ElementContext<'_>,
     label: Arc<str>,
     style: &TextStyle,
     foreground: Color,
@@ -20,8 +20,8 @@ pub(crate) fn menu_item_label<H: UiHost>(
         .inherit_foreground(foreground)
 }
 
-pub(crate) fn menu_section_label<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(crate) fn menu_section_label(
+    cx: &mut ElementContext<'_>,
     label: Arc<str>,
     style: &TextStyle,
     foreground: Color,
@@ -38,16 +38,16 @@ pub(crate) fn menu_section_label<H: UiHost>(
 mod tests {
     use super::*;
 
-    use fret_app::App;
     use fret_core::{
         AppWindowId, FontId, FontWeight, Point, Px, Rect, Size, TextOverflow, TextWrap,
     };
+    use fret_runtime::Application;
     use fret_ui::element::{ElementKind, Length};
 
     #[test]
     fn menu_item_label_uses_shared_list_row_role_with_menu_refinement() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(Point::new(Px(0.0), Px(0.0)), Size::new(Px(160.0), Px(40.0)));
 
         let foreground = fret_core::Color {
@@ -86,7 +86,7 @@ mod tests {
     #[test]
     fn menu_section_label_uses_sm_medium_foreground_refinement() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(Point::new(Px(0.0), Px(0.0)), Size::new(Px(160.0), Px(40.0)));
 
         let foreground = fret_core::Color {

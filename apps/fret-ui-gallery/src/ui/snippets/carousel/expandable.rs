@@ -23,14 +23,11 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
     let set_expandable_selected = |next: Option<usize>| {
         let expandable_selected = expandable_selected.clone();
         Arc::new(
-            move |host: &mut dyn fret_ui::action::UiActionHost,
-                  action_cx: fret_ui::action::ActionCx,
+            move |host: &mut fret_ui::action::ActionCx<'_>,
                   _reason: fret_ui::action::ActivateReason| {
                 let next = next;
-                let _ = host
-                    .models_mut()
-                    .update(&expandable_selected, |cur| *cur = next);
-                host.request_redraw(action_cx.window);
+                let _ = host.update_model(&expandable_selected, |cur| *cur = next);
+                host.request_redraw();
             },
         ) as fret_ui::action::OnActivate
     };

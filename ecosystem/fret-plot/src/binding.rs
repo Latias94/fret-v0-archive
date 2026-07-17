@@ -1,7 +1,7 @@
 //! App-facing plot bindings that hide raw runtime model plumbing from examples.
 
-use fret_runtime::{Model, ModelCx, ModelHost, ModelUpdateError};
-use fret_ui::{ElementContextAccess, Invalidation, UiHost};
+use fret_runtime::{Application, Model, ModelCx, ModelUpdateError};
+use fret_ui::{ElementContextAccess, Invalidation};
 
 use crate::declarative::{
     AreaPlotPanelProps, BarsPlotPanelProps, CandlestickPlotPanelProps, ErrorBarsPlotPanelProps,
@@ -24,75 +24,73 @@ struct PlotPanelBindingCore<M> {
 
 impl<M: 'static> PlotPanelBindingCore<M> {
     #[track_caller]
-    fn new(host: &mut impl ModelHost, model: M) -> Self {
-        Self::new_with_state(host, model, PlotState::default())
+    fn new(app: &mut Application, model: M) -> Self {
+        Self::new_with_state(app, model, PlotState::default())
     }
 
     #[track_caller]
-    fn new_with_state(host: &mut impl ModelHost, model: M, state: PlotState) -> Self {
+    fn new_with_state(app: &mut Application, model: M, state: PlotState) -> Self {
         Self {
-            model: host.models_mut().insert(model),
-            state: host.models_mut().insert(state),
-            output: host.models_mut().insert(PlotOutput::default()),
+            model: app.models_mut().insert(model),
+            state: app.models_mut().insert(state),
+            output: app.models_mut().insert(PlotOutput::default()),
         }
     }
 
-    fn output_layout<'a, H, Cx>(&self, cx: &mut Cx) -> PlotOutput
+    fn output_layout<'a, Cx>(&self, cx: &mut Cx) -> PlotOutput
     where
-        H: UiHost + 'a,
-        Cx: ElementContextAccess<'a, H>,
+        Cx: ElementContextAccess<'a>,
     {
         cx.elements()
             .get_model_copied(&self.output, Invalidation::Layout)
             .unwrap_or_default()
     }
 
-    fn output_paint<'a, H, Cx>(&self, cx: &mut Cx) -> PlotOutput
+    fn output_paint<'a, Cx>(&self, cx: &mut Cx) -> PlotOutput
     where
-        H: UiHost + 'a,
-        Cx: ElementContextAccess<'a, H>,
+        Cx: ElementContextAccess<'a>,
     {
         cx.elements()
             .get_model_copied(&self.output, Invalidation::Paint)
             .unwrap_or_default()
     }
 
-    fn output_untracked(&self, host: &impl ModelHost) -> PlotOutput {
+    fn output_untracked(&self, app: &Application) -> PlotOutput {
         self.output
-            .read_ref(host, |output| *output)
+            .read_ref(app, |output| *output)
             .unwrap_or_default()
     }
 
     fn read_model_untracked<R>(
         &self,
-        host: &impl ModelHost,
+        app: &Application,
         f: impl FnOnce(&M) -> R,
     ) -> Result<R, ModelUpdateError> {
-        self.model.read_ref(host, f)
+        self.model.read_ref(app, f)
     }
 
-    fn update_model<H: ModelHost, R>(
+    fn update_model<R>(
         &self,
-        host: &mut H,
-        f: impl FnOnce(&mut M, &mut ModelCx<'_, H>) -> R,
+        app: &mut Application,
+        f: impl FnOnce(&mut M, &mut ModelCx<'_, Application>) -> R,
     ) -> Result<R, ModelUpdateError> {
-        self.model.update(host, f)
+        self.model.update(app, f)
     }
 
     fn read_state_untracked<R>(
         &self,
-        host: &impl ModelHost,
+        app: &Application,
         f: impl FnOnce(&PlotState) -> R,
     ) -> Result<R, ModelUpdateError> {
-        self.state.read_ref(host, f)
+        self.state.read_ref(app, f)
     }
 
     fn update_state<R>(
         &self,
-        host: &mut impl ModelHost,
+        app: &mut Application,
         f: impl FnOnce(&mut PlotState) -> R,
     ) -> Result<R, ModelUpdateError> {
-        self.state.update(host, |state, _cx| f(state))
+        self.state.update(app, |state, _cx| f(state))
     }
 
     fn linked_member(&self) -> LinkedPlotMember {
@@ -112,19 +110,19 @@ macro_rules! define_plot_panel_binding {
         }
 
         impl $binding {
-            /// Insert the plot model, interaction state, and output channel into a model host.
+            /// Insert the plot model, interaction state, and output channel into the application.
             #[track_caller]
-            pub fn new(host: &mut impl ModelHost, model: $model) -> Self {
+            pub fn new(app: &mut Application, model: $model) -> Self {
                 Self {
-                    core: PlotPanelBindingCore::new(host, model),
+                    core: PlotPanelBindingCore::new(app, model),
                 }
             }
 
             /// Insert the plot model with caller-provided initial interaction state.
             #[track_caller]
-            pub fn new_with_state(host: &mut impl ModelHost, model: $model, state: PlotState) -> Self {
+            pub fn new_with_state(app: &mut Application, model: $model, state: PlotState) -> Self {
                 Self {
-                    core: PlotPanelBindingCore::new_with_state(host, model, state),
+                    core: PlotPanelBindingCore::new_with_state(app, model, state),
                 }
             }
 
@@ -136,19 +134,17 @@ macro_rules! define_plot_panel_binding {
             }
 
             /// Read the latest plot output through a layout invalidation tracked read.
-            pub fn output_layout<'a, H, Cx>(&self, cx: &mut Cx) -> PlotOutput
+            pub fn output_layout<'a, Cx>(&self, cx: &mut Cx) -> PlotOutput
             where
-                H: UiHost + 'a,
-                Cx: ElementContextAccess<'a, H>,
+                Cx: ElementContextAccess<'a>,
             {
                 self.core.output_layout(cx)
             }
 
             /// Read the latest plot output through a paint invalidation tracked read.
-            pub fn output_paint<'a, H, Cx>(&self, cx: &mut Cx) -> PlotOutput
+            pub fn output_paint<'a, Cx>(&self, cx: &mut Cx) -> PlotOutput
             where
-                H: UiHost + 'a,
-                Cx: ElementContextAccess<'a, H>,
+                Cx: ElementContextAccess<'a>,
             {
                 self.core.output_paint(cx)
             }
@@ -157,8 +153,8 @@ macro_rules! define_plot_panel_binding {
             ///
             /// This is intended for event handlers, diagnostics, and logging code that needs to
             /// observe interaction output outside a render/layout context.
-            pub fn output_untracked(&self, host: &impl ModelHost) -> PlotOutput {
-                self.core.output_untracked(host)
+            pub fn output_untracked(&self, app: &Application) -> PlotOutput {
+                self.core.output_untracked(app)
             }
 
             /// Read the controlled plot model without exposing the raw model handle.
@@ -167,10 +163,10 @@ macro_rules! define_plot_panel_binding {
             /// that should still keep application code on the binding surface.
             pub fn read_model_untracked<R>(
                 &self,
-                host: &impl ModelHost,
+                app: &Application,
                 f: impl FnOnce(&$model) -> R,
             ) -> Result<R, ModelUpdateError> {
-                self.core.read_model_untracked(host, f)
+                self.core.read_model_untracked(app, f)
             }
 
             /// Mutate the controlled plot model without exposing the raw model handle.
@@ -178,12 +174,12 @@ macro_rules! define_plot_panel_binding {
             /// Use this for advanced plot behaviors that own the plot model lifecycle, such as
             /// stress harnesses that deliberately alter data bounds to force path rebuilds.
             #[track_caller]
-            pub fn update_model<H: ModelHost, R>(
+            pub fn update_model<R>(
                 &self,
-                host: &mut H,
-                f: impl FnOnce(&mut $model, &mut ModelCx<'_, H>) -> R,
+                app: &mut Application,
+                f: impl FnOnce(&mut $model, &mut ModelCx<'_, Application>) -> R,
             ) -> Result<R, ModelUpdateError> {
-                self.core.update_model(host, f)
+                self.core.update_model(app, f)
             }
 
             /// Read caller-owned plot state without registering a UI invalidation dependency.
@@ -192,10 +188,10 @@ macro_rules! define_plot_panel_binding {
             /// decisions based on view bounds, query selection, or overlays.
             pub fn read_state_untracked<R>(
                 &self,
-                host: &impl ModelHost,
+                app: &Application,
                 f: impl FnOnce(&PlotState) -> R,
             ) -> Result<R, ModelUpdateError> {
-                self.core.read_state_untracked(host, f)
+                self.core.read_state_untracked(app, f)
             }
 
             /// Mutate caller-owned plot state without exposing the raw model handle.
@@ -204,10 +200,10 @@ macro_rules! define_plot_panel_binding {
             /// linked cursor/view coordination, or externally-controlled view bounds.
             pub fn update_state<R>(
                 &self,
-                host: &mut impl ModelHost,
+                app: &mut Application,
                 f: impl FnOnce(&mut PlotState) -> R,
             ) -> Result<R, ModelUpdateError> {
-                self.core.update_state(host, f)
+                self.core.update_state(app, f)
             }
 
             /// Build the coordinator member used by [`LinkedPlotGroup`](crate::linking::LinkedPlotGroup).
@@ -360,7 +356,7 @@ define_plot_panel_binding!(
 mod tests {
     use std::sync::Arc;
 
-    use fret_runtime::{ModelHost, ModelStore};
+    use fret_runtime::Application;
 
     use crate::cartesian::DataPoint;
     use crate::linking::{LinkedPlotGroup, PlotLinkPolicy};
@@ -379,21 +375,6 @@ mod tests {
         HistogramPlotPanelBinding, LinePlotPanelBinding, ShadedPlotPanelBinding,
         StemsPlotPanelBinding,
     };
-
-    #[derive(Default)]
-    struct TestHost {
-        models: ModelStore,
-    }
-
-    impl ModelHost for TestHost {
-        fn models(&self) -> &ModelStore {
-            &self.models
-        }
-
-        fn models_mut(&mut self) -> &mut ModelStore {
-            &mut self.models
-        }
-    }
 
     fn sample_line_model() -> LinePlotModel {
         LinePlotModel::from_series(vec![LineSeries::new(
@@ -514,7 +495,7 @@ mod tests {
 
     #[test]
     fn line_plot_binding_creates_props_with_state_and_output_without_public_raw_handles() {
-        let mut host = TestHost::default();
+        let mut host = Application::default();
 
         let binding = LinePlotPanelBinding::new(&mut host, sample_line_model());
         let props = binding.panel_props();
@@ -530,7 +511,7 @@ mod tests {
 
     #[test]
     fn line_plot_binding_reads_output_without_exposing_output_model_handle() {
-        let mut host = TestHost::default();
+        let mut host = Application::default();
 
         let binding = LinePlotPanelBinding::new(&mut host, sample_line_model());
         let props = binding.panel_props();
@@ -551,7 +532,7 @@ mod tests {
 
     #[test]
     fn line_plot_binding_updates_model_without_exposing_model_handle() {
-        let mut host = TestHost::default();
+        let mut host = Application::default();
 
         let binding = LinePlotPanelBinding::new(&mut host, sample_line_model());
         let len = binding.update_model(&mut host, |model, _cx| {
@@ -568,7 +549,7 @@ mod tests {
 
     #[test]
     fn line_plot_binding_accepts_initial_state_without_public_raw_handles() {
-        let mut host = TestHost::default();
+        let mut host = Application::default();
         let initial_state = PlotState {
             overlays: PlotOverlays {
                 inf_lines_x: vec![InfLineX::new(0.5)],
@@ -588,7 +569,7 @@ mod tests {
 
     #[test]
     fn line_plot_binding_updates_state_without_exposing_state_model_handle() {
-        let mut host = TestHost::default();
+        let mut host = Application::default();
 
         let binding = LinePlotPanelBinding::new(&mut host, sample_line_model());
         let len = binding.update_state(&mut host, |state| {
@@ -605,7 +586,7 @@ mod tests {
 
     #[test]
     fn line_plot_binding_creates_linked_member_without_manual_raw_model_wiring() {
-        let mut host = TestHost::default();
+        let mut host = Application::default();
 
         let binding = LinePlotPanelBinding::new(&mut host, sample_line_model());
         let mut group = LinkedPlotGroup::new(PlotLinkPolicy::default());
@@ -616,7 +597,7 @@ mod tests {
 
     #[test]
     fn histogram_plot_binding_creates_props_with_state_and_output_without_public_raw_handles() {
-        let mut host = TestHost::default();
+        let mut host = Application::default();
 
         let binding = HistogramPlotPanelBinding::new(&mut host, sample_histogram_model());
         let props = binding.panel_props();
@@ -632,7 +613,7 @@ mod tests {
 
     #[test]
     fn histogram_plot_binding_reads_output_without_exposing_output_model_handle() {
-        let mut host = TestHost::default();
+        let mut host = Application::default();
 
         let binding = HistogramPlotPanelBinding::new(&mut host, sample_histogram_model());
         let props = binding.panel_props();
@@ -653,7 +634,7 @@ mod tests {
 
     #[test]
     fn stems_plot_binding_creates_props_with_state_and_output_without_public_raw_handles() {
-        let mut host = TestHost::default();
+        let mut host = Application::default();
 
         let binding = StemsPlotPanelBinding::new(&mut host, sample_stems_model());
         let props = binding.panel_props();
@@ -669,7 +650,7 @@ mod tests {
 
     #[test]
     fn stems_plot_binding_reads_output_without_exposing_output_model_handle() {
-        let mut host = TestHost::default();
+        let mut host = Application::default();
 
         let binding = StemsPlotPanelBinding::new(&mut host, sample_stems_model());
         let props = binding.panel_props();
@@ -690,7 +671,7 @@ mod tests {
 
     #[test]
     fn error_bars_plot_binding_creates_props_with_state_and_output_without_public_raw_handles() {
-        let mut host = TestHost::default();
+        let mut host = Application::default();
 
         let binding = ErrorBarsPlotPanelBinding::new(&mut host, sample_error_bars_model());
         let props = binding.panel_props();
@@ -706,7 +687,7 @@ mod tests {
 
     #[test]
     fn error_bars_plot_binding_reads_output_without_exposing_output_model_handle() {
-        let mut host = TestHost::default();
+        let mut host = Application::default();
 
         let binding = ErrorBarsPlotPanelBinding::new(&mut host, sample_error_bars_model());
         let props = binding.panel_props();
@@ -727,7 +708,7 @@ mod tests {
 
     #[test]
     fn bars_plot_binding_creates_props_with_state_and_output_without_public_raw_handles() {
-        let mut host = TestHost::default();
+        let mut host = Application::default();
 
         let binding = BarsPlotPanelBinding::new(&mut host, sample_bars_model());
         let props = binding.panel_props();
@@ -743,7 +724,7 @@ mod tests {
 
     #[test]
     fn bars_plot_binding_reads_output_without_exposing_output_model_handle() {
-        let mut host = TestHost::default();
+        let mut host = Application::default();
 
         let binding = BarsPlotPanelBinding::new(&mut host, sample_bars_model());
         let props = binding.panel_props();
@@ -764,7 +745,7 @@ mod tests {
 
     #[test]
     fn area_plot_binding_creates_props_with_state_and_output_without_public_raw_handles() {
-        let mut host = TestHost::default();
+        let mut host = Application::default();
 
         let binding = AreaPlotPanelBinding::new(&mut host, sample_area_model());
         let props = binding.panel_props();
@@ -780,7 +761,7 @@ mod tests {
 
     #[test]
     fn area_plot_binding_reads_output_without_exposing_output_model_handle() {
-        let mut host = TestHost::default();
+        let mut host = Application::default();
 
         let binding = AreaPlotPanelBinding::new(&mut host, sample_area_model());
         let props = binding.panel_props();
@@ -801,7 +782,7 @@ mod tests {
 
     #[test]
     fn shaded_plot_binding_creates_props_with_state_and_output_without_public_raw_handles() {
-        let mut host = TestHost::default();
+        let mut host = Application::default();
 
         let binding = ShadedPlotPanelBinding::new(&mut host, sample_shaded_model());
         let props = binding.panel_props();
@@ -817,7 +798,7 @@ mod tests {
 
     #[test]
     fn shaded_plot_binding_reads_output_without_exposing_output_model_handle() {
-        let mut host = TestHost::default();
+        let mut host = Application::default();
 
         let binding = ShadedPlotPanelBinding::new(&mut host, sample_shaded_model());
         let props = binding.panel_props();
@@ -838,7 +819,7 @@ mod tests {
 
     #[test]
     fn candlestick_plot_binding_creates_props_with_state_and_output_without_public_raw_handles() {
-        let mut host = TestHost::default();
+        let mut host = Application::default();
 
         let binding = CandlestickPlotPanelBinding::new(&mut host, sample_candlestick_model());
         let props = binding.panel_props();
@@ -854,7 +835,7 @@ mod tests {
 
     #[test]
     fn candlestick_plot_binding_reads_output_without_exposing_output_model_handle() {
-        let mut host = TestHost::default();
+        let mut host = Application::default();
 
         let binding = CandlestickPlotPanelBinding::new(&mut host, sample_candlestick_model());
         let props = binding.panel_props();
@@ -875,7 +856,7 @@ mod tests {
 
     #[test]
     fn heatmap_plot_binding_creates_props_with_state_and_output_without_public_raw_handles() {
-        let mut host = TestHost::default();
+        let mut host = Application::default();
 
         let binding = HeatmapPlotPanelBinding::new(&mut host, sample_heatmap_model());
         let props = binding.panel_props();
@@ -891,7 +872,7 @@ mod tests {
 
     #[test]
     fn heatmap_plot_binding_reads_output_without_exposing_output_model_handle() {
-        let mut host = TestHost::default();
+        let mut host = Application::default();
 
         let binding = HeatmapPlotPanelBinding::new(&mut host, sample_heatmap_model());
         let props = binding.panel_props();
@@ -912,7 +893,7 @@ mod tests {
 
     #[test]
     fn histogram2d_plot_binding_creates_props_with_state_and_output_without_public_raw_handles() {
-        let mut host = TestHost::default();
+        let mut host = Application::default();
 
         let binding = Histogram2DPlotPanelBinding::new(&mut host, sample_histogram2d_model());
         let props = binding.panel_props();
@@ -928,7 +909,7 @@ mod tests {
 
     #[test]
     fn histogram2d_plot_binding_reads_output_without_exposing_output_model_handle() {
-        let mut host = TestHost::default();
+        let mut host = Application::default();
 
         let binding = Histogram2DPlotPanelBinding::new(&mut host, sample_histogram2d_model());
         let props = binding.panel_props();

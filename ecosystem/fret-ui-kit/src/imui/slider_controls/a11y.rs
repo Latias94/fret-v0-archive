@@ -1,6 +1,6 @@
 use fret_core::{SemanticsOrientation, SemanticsRole};
+use fret_ui::ElementContext;
 use fret_ui::element::SemanticsDecoration;
-use fret_ui::{ElementContext, UiHost};
 
 pub(super) struct SliderA11y {
     pub(super) current: f32,
@@ -9,8 +9,8 @@ pub(super) struct SliderA11y {
     pub(super) decoration: SemanticsDecoration,
 }
 
-pub(super) fn resolve<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn resolve(
+    cx: &mut ElementContext<'_>,
     model: &fret_runtime::Model<f32>,
     min: f32,
     max: f32,

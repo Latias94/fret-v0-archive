@@ -4,40 +4,11 @@
 from __future__ import annotations
 
 import argparse
-import os
 import sys
-import tempfile
 from pathlib import Path
 
 import _legacy_surface_policy as policy
-
-
-def _atomic_write_text(path: Path, text: str) -> None:
-    temporary_path: Path | None = None
-    path.parent.mkdir(parents=True, exist_ok=True)
-    try:
-        with tempfile.NamedTemporaryFile(
-            mode="w",
-            encoding="utf-8",
-            dir=path.parent,
-            prefix=f".{path.name}.",
-            suffix=".tmp",
-            delete=False,
-        ) as temporary:
-            temporary_path = Path(temporary.name)
-            written = temporary.write(text)
-            if written != len(text):
-                raise OSError(f"short write while preparing {path.name}")
-            temporary.flush()
-            os.fsync(temporary.fileno())
-        os.replace(temporary_path, path)
-    except BaseException:
-        if temporary_path is not None:
-            try:
-                temporary_path.unlink()
-            except OSError:
-                pass
-        raise
+from _gate_lib import atomic_write_text
 
 
 def main(argv: list[str]) -> int:
@@ -79,7 +50,7 @@ def main(argv: list[str]) -> int:
         if not args.replace_existing:
             raise SystemExit(f"refusing to rewrite existing ledger: {output}")
 
-    _atomic_write_text(output, rendered)
+    atomic_write_text(output, rendered)
     try:
         display = output.relative_to(root)
     except ValueError:

@@ -16,7 +16,7 @@
 
 use super::direction;
 use super::direction::LayoutDirection;
-use fret_ui::{ElementContext, UiHost};
+use fret_ui::ElementContext;
 
 /// Captured provider outcomes that should be consistent inside a portal root.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -26,7 +26,7 @@ pub struct PortalInherited {
 
 impl PortalInherited {
     /// Capture inherited values from the current element scope stack.
-    pub fn capture<H: UiHost>(cx: &ElementContext<'_, H>) -> Self {
+    pub fn capture(cx: &ElementContext<'_>) -> Self {
         Self {
             direction: direction::use_direction_in_scope(cx, None),
         }
@@ -34,10 +34,10 @@ impl PortalInherited {
 
     /// Re-install the captured inherited values for the duration of `f`.
     #[track_caller]
-    pub fn install<H: UiHost, R>(
+    pub fn install<R>(
         self,
-        cx: &mut ElementContext<'_, H>,
-        f: impl FnOnce(&mut ElementContext<'_, H>) -> R,
+        cx: &mut ElementContext<'_>,
+        f: impl FnOnce(&mut ElementContext<'_>) -> R,
     ) -> R {
         direction::with_direction_provider(cx, self.direction, f)
     }
@@ -45,11 +45,11 @@ impl PortalInherited {
 
 /// Run `f` inside a portal root name scope while preserving captured inherited values.
 #[track_caller]
-pub fn with_root_name_inheriting<H: UiHost, R>(
-    cx: &mut ElementContext<'_, H>,
+pub fn with_root_name_inheriting<R>(
+    cx: &mut ElementContext<'_>,
     root_name: &str,
     inherited: PortalInherited,
-    f: impl FnOnce(&mut ElementContext<'_, H>) -> R,
+    f: impl FnOnce(&mut ElementContext<'_>) -> R,
 ) -> R {
     cx.with_root_name(root_name, |cx| inherited.install(cx, f))
 }
@@ -58,8 +58,8 @@ pub fn with_root_name_inheriting<H: UiHost, R>(
 mod tests {
     use super::*;
 
-    use fret_app::App;
     use fret_core::{AppWindowId, Point, Px, Rect, Size};
+    use fret_runtime::Application;
 
     fn bounds() -> Rect {
         Rect::new(Point::new(Px(0.0), Px(0.0)), Size::new(Px(10.0), Px(10.0)))
@@ -68,7 +68,7 @@ mod tests {
     #[test]
     fn portal_inherited_reinstalls_direction_across_root_name() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         fret_ui::elements::with_element_cx(&mut app, window, bounds(), "test", |cx| {
             assert_eq!(

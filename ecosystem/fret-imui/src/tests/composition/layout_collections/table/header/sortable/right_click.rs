@@ -11,7 +11,7 @@ fn table_sortable_header_reports_context_menu_request_on_right_click() {
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
 
@@ -65,7 +65,7 @@ fn table_sortable_header_reports_context_menu_request_on_right_click() {
     );
     right_click_at(&mut ui, &mut app, &mut services, at);
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let requested_out = requested.clone();
     let anchor_matches_click_out = anchor_matches_click.clone();
     let _root = run_frame(
@@ -101,7 +101,7 @@ fn table_sortable_header_reports_context_menu_request_on_right_click() {
     assert!(requested.get());
     assert!(anchor_matches_click.get());
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let requested_out = requested.clone();
     let _root = run_frame(
         &mut ui,

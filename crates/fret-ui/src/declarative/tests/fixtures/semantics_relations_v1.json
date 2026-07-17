@@ -258,7 +258,7 @@
             "kind": "semantics_action_is",
             "target": { "kind": "test_id", "id": "option-two" },
             "action": "invoke",
-            "expected": true
+            "expected": false
           },
           {
             "kind": "ui_predicate",
@@ -274,6 +274,42 @@
       "evidence": {
         "upstream_ref": "ARIA setsize/posinset and selectable option state",
         "note": "Pressable listbox options must expose collection metadata and state so recipe parity can catch virtualized/listbox drift."
+      }
+    },
+    {
+      "id": "direct-accessibility-hooks-advertise-exact-actions",
+      "scenario": { "kind": "direct_accessibility_hooks" },
+      "oracle": {
+        "predicates": [
+          {
+            "kind": "semantics_action_is",
+            "target": { "kind": "test_id", "id": "direct-button" },
+            "action": "invoke",
+            "expected": true
+          },
+          {
+            "kind": "semantics_action_is",
+            "target": { "kind": "test_id", "id": "direct-slider" },
+            "action": "set_value",
+            "expected": true
+          },
+          {
+            "kind": "semantics_action_is",
+            "target": { "kind": "test_id", "id": "direct-slider" },
+            "action": "increment",
+            "expected": true
+          },
+          {
+            "kind": "semantics_action_is",
+            "target": { "kind": "test_id", "id": "direct-slider" },
+            "action": "decrement",
+            "expected": true
+          }
+        ]
+      },
+      "evidence": {
+        "upstream_ref": "Exact accessibility capability bindings",
+        "note": "Direct hooks, rather than role or metadata alone, are the authority for advertised actions."
       }
     },
     {
@@ -323,19 +359,19 @@
             "kind": "semantics_action_is",
             "target": { "kind": "test_id", "id": "volume-slider" },
             "action": "increment",
-            "expected": true
+            "expected": false
           },
           {
             "kind": "semantics_action_is",
             "target": { "kind": "test_id", "id": "volume-slider" },
             "action": "decrement",
-            "expected": true
+            "expected": false
           },
           {
             "kind": "semantics_action_is",
             "target": { "kind": "test_id", "id": "volume-slider" },
             "action": "set_value",
-            "expected": true
+            "expected": false
           },
           {
             "kind": "ui_predicate",

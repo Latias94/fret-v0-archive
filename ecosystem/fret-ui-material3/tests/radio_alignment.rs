@@ -2,14 +2,14 @@ use fret_core::{
     AppWindowId, DrawOrder, Edges, NodeId, Point, PointerId, Px, Rect, Scene, SceneOp, Size,
     UiServices,
 };
-use fret_runtime::{ModelHost, PlatformCapabilities};
+use fret_runtime::PlatformCapabilities;
 use fret_ui::{Theme, UiTree};
 use fret_ui_material3::tokens::v30::{DynamicVariant, SchemeMode};
 
 mod support;
 
 use support::events::{pointer_down, pointer_up};
-use support::host::{FakeUiServices, TestHost};
+use support::host::{Application, FakeUiServices};
 use support::interaction_harness::{
     QuadGeomSig, SceneSig, scene_quad_geometry_signature, scene_signature,
 };
@@ -18,7 +18,7 @@ use support::theme::apply_material_theme;
 #[test]
 fn radio_selected_dot_is_centered_in_outline() {
     for scale_factor in [1.0, 1.25, 2.0] {
-        let mut app = TestHost::default();
+        let mut app = Application::default();
         app.set_global(PlatformCapabilities::default());
 
         let cfg = fret_ui_material3::tokens::v30::theme_config_with_colors(
@@ -29,7 +29,7 @@ fn radio_selected_dot_is_centered_in_outline() {
 
         let window = AppWindowId::default();
         let mut services = FakeUiServices;
-        let mut ui: UiTree<TestHost> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let bounds = Rect::new(
@@ -39,15 +39,14 @@ fn radio_selected_dot_is_centered_in_outline() {
 
         let selected = app.models_mut().insert(true);
 
-        let render =
-            |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
-                fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
-                    let child = fret_ui_material3::Radio::new(selected.clone())
-                        .a11y_label("radio")
-                        .into_element(cx);
-                    vec![with_padding(cx, Px(37.0), child)]
-                })
-            };
+        let render = |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
+            fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
+                let child = fret_ui_material3::Radio::new(selected.clone())
+                    .a11y_label("radio")
+                    .into_element(cx);
+                vec![with_padding(cx, Px(37.0), child)]
+            })
+        };
 
         let mut found = None;
         for _ in 0..12 {
@@ -120,7 +119,7 @@ fn radio_selected_dot_is_centered_in_outline() {
 #[test]
 fn radio_ripple_origin_tracks_pointer_down_position() {
     for scale_factor in [1.0, 1.25, 2.0] {
-        let mut app = TestHost::default();
+        let mut app = Application::default();
         app.set_global(PlatformCapabilities::default());
 
         let cfg = fret_ui_material3::tokens::v30::theme_config_with_colors(
@@ -131,7 +130,7 @@ fn radio_ripple_origin_tracks_pointer_down_position() {
 
         let window = AppWindowId::default();
         let mut services = FakeUiServices;
-        let mut ui: UiTree<TestHost> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let bounds = Rect::new(
@@ -141,15 +140,14 @@ fn radio_ripple_origin_tracks_pointer_down_position() {
 
         let selected = app.models_mut().insert(false);
 
-        let render =
-            |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
-                fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
-                    let child = fret_ui_material3::Radio::new(selected.clone())
-                        .a11y_label("radio")
-                        .into_element(cx);
-                    vec![with_padding(cx, Px(37.0), child)]
-                })
-            };
+        let render = |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
+            fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
+                let child = fret_ui_material3::Radio::new(selected.clone())
+                    .a11y_label("radio")
+                    .into_element(cx);
+                vec![with_padding(cx, Px(37.0), child)]
+            })
+        };
 
         let root = render(&mut ui, &mut app, &mut services);
         ui.set_root(root);
@@ -269,13 +267,13 @@ fn radio_pressed_scene_structure_is_stable() {
     ];
 
     for (mode, variant, label) in cases {
-        let mut app = TestHost::default();
+        let mut app = Application::default();
         app.set_global(PlatformCapabilities::default());
         apply_material_theme(&mut app, mode, variant);
 
         let window = AppWindowId::default();
         let mut services = FakeUiServices;
-        let mut ui: UiTree<TestHost> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let bounds = Rect::new(
@@ -284,16 +282,15 @@ fn radio_pressed_scene_structure_is_stable() {
         );
 
         let selected = app.models_mut().insert(false);
-        let render =
-            |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
-                fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
-                    let radio = Radio::new(selected.clone())
-                        .a11y_label("radio")
-                        .test_id("radio")
-                        .into_element(cx);
-                    vec![with_padding(cx, Px(32.0), radio)]
-                })
-            };
+        let render = |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
+            fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
+                let radio = Radio::new(selected.clone())
+                    .a11y_label("radio")
+                    .test_id("radio")
+                    .into_element(cx);
+                vec![with_padding(cx, Px(32.0), radio)]
+            })
+        };
 
         let root = render(&mut ui, &mut app, &mut services);
         ui.set_root(root);

@@ -2,9 +2,7 @@
 
 use fret::router::{NavigationAction, Router};
 use fret_app::{
-    ActivationPolicy, App, CommandId, CommandMeta, CreateWindowKind, CreateWindowRequest, Effect,
-    LayeredConfigPaths, Menu, MenuBar, MenuBarIntegrationModeV1, MenuItem, MenuRole, Model,
-    Platform, SettingsFileV1, WindowRequest, WindowRole, WindowStyleRequest, load_layered_settings,
+    LayeredConfigPaths, MenuBarIntegrationModeV1, SettingsFileV1, load_layered_settings,
 };
 use fret_core::{
     AppWindowId, Event, ExternalDropReadLimits, FileDialogFilter, FileDialogOptions, TimerToken,
@@ -17,12 +15,14 @@ use fret_launch::{
 };
 use fret_runtime::command_dispatch_diagnostics::PendingCommandDispatchSourceTicket;
 use fret_runtime::{
-    CommandDispatchSourceV1, FrameId, MenuItemToggle, MenuItemToggleKind, PlatformCapabilities,
+    ActivationPolicy, Application, CommandDispatchSourceV1, CommandId, CommandMeta,
+    CreateWindowKind, CreateWindowRequest, Effect, FrameId, Menu, MenuBar, MenuItem, MenuItemToggle,
+    MenuItemToggleKind, MenuRole, Model, Platform, PlatformCapabilities,
     WindowCommandAvailabilityService, WindowCommandEnabledService,
     WindowPendingCommandDispatchOutcomeService, WindowPendingCommandDispatchSourceService,
+    WindowRequest, WindowRole, WindowStyleRequest,
 };
 use fret_ui::UiTree;
-use fret_ui::action::{UiActionHost, UiActionHostAdapter};
 #[cfg(feature = "gallery-dev")]
 use fret_ui::scroll::VirtualListScrollHandle;
 use fret_ui_shadcn::facade as shadcn;
@@ -106,7 +106,7 @@ fn ui_gallery_expected_bundled_family_names() -> Vec<&'static str> {
 }
 
 fn ensure_ui_gallery_bundle_asset_entries_registered(
-    app: &mut App,
+    app: &mut Application,
     bundle: fret::assets::AssetBundleId,
     entries: impl IntoIterator<Item = fret::assets::StaticAssetEntry>,
 ) -> bool {
@@ -122,7 +122,7 @@ fn ensure_ui_gallery_bundle_asset_entries_registered(
     )
 }
 
-fn ensure_ui_gallery_default_bundled_font_assets_registered(app: &mut App) -> bool {
+fn ensure_ui_gallery_default_bundled_font_assets_registered(app: &mut Application) -> bool {
     let mut changed = ensure_ui_gallery_bundle_asset_entries_registered(
         app,
         fret_fonts::bundled_asset_bundle(),
@@ -140,7 +140,7 @@ fn ensure_ui_gallery_default_bundled_font_assets_registered(app: &mut App) -> bo
 }
 
 fn ensure_ui_gallery_imported_font_asset_resolver(
-    app: &mut App,
+    app: &mut Application,
 ) -> Arc<fret_fonts::ImportedFontAssetResolver> {
     let mut resolver = None;
     app.with_global_mut(UiGalleryImportedFontAssetLayer::default, |layer, app| {
@@ -154,7 +154,7 @@ fn ensure_ui_gallery_imported_font_asset_resolver(
 }
 
 fn ui_gallery_install_imported_font_assets(
-    app: &mut App,
+    app: &mut Application,
     files: &[fret_core::file_dialog::FileDialogFileData],
 ) -> fret_fonts::ImportedFontAssetBatch {
     let batch = fret_fonts::build_imported_font_asset_batch(
@@ -180,7 +180,7 @@ struct UiGalleryDefaultProfileFontInjectionState {
     pending_catalog_signature: Option<UiGalleryFontCatalogSignature>,
 }
 
-fn ui_gallery_font_catalog_signature(app: &App) -> Option<UiGalleryFontCatalogSignature> {
+fn ui_gallery_font_catalog_signature(app: &Application) -> Option<UiGalleryFontCatalogSignature> {
     app.global::<fret_runtime::FontCatalog>()
         .map(|catalog| UiGalleryFontCatalogSignature {
             revision: catalog.revision,
@@ -188,7 +188,7 @@ fn ui_gallery_font_catalog_signature(app: &App) -> Option<UiGalleryFontCatalogSi
         })
 }
 
-fn ui_gallery_default_profile_expected_families_present(app: &App) -> bool {
+fn ui_gallery_default_profile_expected_families_present(app: &Application) -> bool {
     let Some(catalog) = app.global::<fret_runtime::FontCatalog>() else {
         return false;
     };
@@ -203,7 +203,7 @@ fn ui_gallery_default_profile_expected_families_present(app: &App) -> bool {
         })
 }
 
-fn ui_gallery_preferred_text_locale(app: &App) -> Option<String> {
+fn ui_gallery_preferred_text_locale(app: &Application) -> Option<String> {
     app.global::<fret_runtime::fret_i18n::I18nService>()
         .and_then(|service| service.preferred_locales().first())
         .map(|locale| locale.to_string())
@@ -243,7 +243,7 @@ fn ui_gallery_font_catalog_entries_from_renderer(
 }
 
 fn publish_ui_gallery_font_catalog_from_renderer(
-    app: &mut App,
+    app: &mut Application,
     renderer: &mut fret_render::Renderer,
 ) {
     let update = fret_runtime::apply_font_catalog_update_with_metadata(
@@ -260,7 +260,7 @@ fn publish_ui_gallery_font_catalog_from_renderer(
 }
 
 pub(crate) fn ui_gallery_default_profile_font_requests(
-    app: &mut App,
+    app: &mut Application,
 ) -> Vec<fret::assets::AssetRequest> {
     let _ = ensure_ui_gallery_default_bundled_font_assets_registered(app);
     ui_gallery_expected_bundled_faces()
@@ -270,7 +270,7 @@ pub(crate) fn ui_gallery_default_profile_font_requests(
 }
 
 pub(crate) fn ensure_ui_gallery_default_profile_fonts_present(
-    app: &mut App,
+    app: &mut Application,
     window: AppWindowId,
 ) -> bool {
     let catalog_signature = ui_gallery_font_catalog_signature(app);
@@ -404,7 +404,7 @@ impl DebugHudState {
     }
 }
 
-fn sync_in_flight_frame_id(app: &mut App) {
+fn sync_in_flight_frame_id(app: &mut Application) {
     // `fret-launch` commits the presented frame id after `render()` returns. Custom Winit drivers
     // still need the in-flight frame id during view/layout so frame-based policies (tooltip hover
     // intent, presence/motion, other delayed interactions) observe a monotonic clock while the
@@ -414,7 +414,7 @@ fn sync_in_flight_frame_id(app: &mut App) {
 }
 
 struct UiGalleryWindowState {
-    ui: UiTree<App>,
+    ui: UiTree,
     root: Option<fret_core::NodeId>,
     debug_hud: DebugHudState,
     pending_taffy_dump: Option<PendingTaffyDumpRequest>,
@@ -603,7 +603,7 @@ struct UiGalleryDriver;
 
 impl UiGalleryDriver {
     fn consume_pending_command_dispatch_source(
-        app: &mut App,
+        app: &mut Application,
         window: AppWindowId,
         command: &CommandId,
     ) -> CommandDispatchSourceV1 {
@@ -617,7 +617,7 @@ impl UiGalleryDriver {
     }
 
     fn restore_pending_command_dispatch_source(
-        app: &mut App,
+        app: &mut Application,
         window: AppWindowId,
         command: &CommandId,
         source: CommandDispatchSourceV1,
@@ -637,7 +637,7 @@ impl UiGalleryDriver {
     }
 
     fn workspace_modal_allows_workbench_command(
-        app: &mut App,
+        app: &mut Application,
         state: &mut UiGalleryWindowState,
         source: &CommandDispatchSourceV1,
     ) -> bool {
@@ -660,7 +660,7 @@ impl UiGalleryDriver {
     }
 
     fn record_workspace_workbench_outcome(
-        app: &mut App,
+        app: &mut Application,
         window: AppWindowId,
         command: &CommandId,
         outcome: &WorkspaceWorkbenchCommandOutcome,
@@ -677,7 +677,7 @@ impl UiGalleryDriver {
     }
 
     fn apply_workspace_workbench_outcome(
-        app: &mut App,
+        app: &mut Application,
         window: AppWindowId,
         outcome: &WorkspaceWorkbenchCommandOutcome,
     ) {
@@ -706,7 +706,7 @@ impl UiGalleryDriver {
         }
     }
 
-    fn sync_undo_availability(app: &mut App, window: AppWindowId, doc: &DocumentId) {
+    fn sync_undo_availability(app: &mut Application, window: AppWindowId, doc: &DocumentId) {
         let mut edit_can_undo = false;
         let mut edit_can_redo = false;
 
@@ -738,7 +738,7 @@ impl UiGalleryDriver {
     }
 
     fn handle_gallery_command(
-        app: &mut App,
+        app: &mut Application,
         state: &mut UiGalleryWindowState,
         window: AppWindowId,
         command: &CommandId,
@@ -947,9 +947,8 @@ impl UiGalleryDriver {
                     });
 
                     let sonner = shadcn::Sonner::global(app);
-                    let mut host = UiActionHostAdapter { app };
                     sonner.toast_message(
-                        &mut host,
+                        app,
                         window,
                         "Layout dump queued",
                         shadcn::ToastMessageOptions::new().description(
@@ -957,7 +956,7 @@ impl UiGalleryDriver {
                         ),
                     );
 
-                    let _ = host.models_mut().update(&state.last_action, |v| {
+                    let _ = app.models_mut().update(&state.last_action, |v| {
                         *v = Arc::<str>::from("code_editor.dump_taffy");
                     });
                 }
@@ -965,9 +964,8 @@ impl UiGalleryDriver {
                 #[cfg(target_arch = "wasm32")]
                 {
                     let sonner = shadcn::Sonner::global(app);
-                    let mut host = UiActionHostAdapter { app };
                     sonner.toast_error_message(
-                        &mut host,
+                        app,
                         window,
                         "Layout dump unsupported",
                         shadcn::ToastMessageOptions::new()
@@ -991,27 +989,26 @@ impl UiGalleryDriver {
                 });
 
                 let sonner = shadcn::Sonner::global(app);
-                let mut host = UiActionHostAdapter { app };
                 if is_disabled {
                     sonner.toast_success_message(
-                        &mut host,
+                        app,
                         window,
                         "Preferences enabled",
                         shadcn::ToastMessageOptions::new()
                             .description("Cleared WindowCommandEnabledService override."),
                     );
-                    let _ = host.models_mut().update(&state.last_action, |v| {
+                    let _ = app.models_mut().update(&state.last_action, |v| {
                         *v = Arc::<str>::from("cmd.preferences_enabled");
                     });
                 } else {
                     sonner.toast_error_message(
-                        &mut host,
+                        app,
                         window,
                         "Preferences disabled",
                         shadcn::ToastMessageOptions::new()
                             .description("Set WindowCommandEnabledService override: disabled."),
                     );
-                    let _ = host.models_mut().update(&state.last_action, |v| {
+                    let _ = app.models_mut().update(&state.last_action, |v| {
                         *v = Arc::<str>::from("cmd.preferences_disabled");
                     });
                 }
@@ -1112,7 +1109,7 @@ impl UiGalleryDriver {
     }
 
     fn render_ui(
-        app: &mut App,
+        app: &mut Application,
         services: &mut dyn UiServices,
         window: AppWindowId,
         state: &mut UiGalleryWindowState,
@@ -1195,7 +1192,14 @@ fn bool_from_window_query(key: &str) -> Option<bool> {
     None
 }
 
-pub fn build_app() -> App {
+fn new_application_with_default_ui_services() -> Application {
+    let mut app = Application::new();
+    fret_app::install_default_ui_services(&mut app)
+        .expect("UI gallery composition should install default UI services");
+    app
+}
+
+pub fn build_app() -> Application {
     fn ui_gallery_project_root() -> std::path::PathBuf {
         let raw = std::env::var_os("FRET_UI_GALLERY_PROJECT_ROOT")
             .and_then(|v| (!v.is_empty()).then_some(v));
@@ -1212,7 +1216,7 @@ pub fn build_app() -> App {
         std::path::PathBuf::from(trimmed)
     }
 
-    let mut app = App::new();
+    let mut app = new_application_with_default_ui_services();
     let mut caps = PlatformCapabilities::default();
     caps.shell.share_sheet = true;
     caps.shell.incoming_open = true;
@@ -1235,7 +1239,7 @@ pub fn build_app() -> App {
     let project_root = ui_gallery_project_root();
     let config_paths = LayeredConfigPaths::for_project_root(&project_root);
     if let Ok((settings, _report)) = load_layered_settings(&config_paths) {
-        fret_app::settings::apply_settings_globals(&mut app, &settings);
+        fret_app::settings::apply_settings(&mut app, &settings);
     }
 
     app_bootstrap::register_commands_and_menus(&mut app);
@@ -1364,7 +1368,7 @@ impl WinitAppDriver for UiGalleryDriver {
 
     fn gpu_ready(
         &mut self,
-        app: &mut App,
+        app: &mut Application,
         _context: &fret_render::WgpuContext,
         renderer: &mut fret_render::Renderer,
     ) {
@@ -1384,7 +1388,7 @@ impl WinitAppDriver for UiGalleryDriver {
 
     fn renderer_perf_sample(
         &mut self,
-        app: &mut App,
+        app: &mut Application,
         window: AppWindowId,
         _state: &mut Self::WindowState,
         sample: Option<fret_render::RendererPerfFrameSample>,
@@ -1400,14 +1404,14 @@ impl WinitAppDriver for UiGalleryDriver {
         );
     }
 
-    fn create_window_state(&mut self, app: &mut App, window: AppWindowId) -> Self::WindowState {
+    fn create_window_state(&mut self, app: &mut Application, window: AppWindowId) -> Self::WindowState {
         Self::build_ui(app, window)
     }
 
     fn handle_model_changes(
         &mut self,
         context: WinitWindowContext<'_, Self::WindowState>,
-        changed: &[fret_app::ModelId],
+        changed: &[fret_runtime::ModelId],
     ) {
         context.app.with_global_mut_untracked(
             UiDiagnosticsService::default,
@@ -1492,15 +1496,14 @@ impl WinitAppDriver for UiGalleryDriver {
                 };
 
                 let sonner = shadcn::Sonner::global(context.app);
-                let mut host = UiActionHostAdapter { app: context.app };
                 let opts = shadcn::ToastMessageOptions::new()
                     .description(description.unwrap_or_else(|| "OK".to_string()))
                     .duration(Duration::from_secs(6));
 
                 if has_error {
-                    sonner.toast_error_message(&mut host, context.window, title, opts);
+                    sonner.toast_error_message(context.app, context.window, title, opts);
                 } else {
-                    sonner.toast_success_message(&mut host, context.window, title, opts);
+                    sonner.toast_success_message(context.app, context.window, title, opts);
                 }
             }
         }
@@ -1724,15 +1727,14 @@ impl WinitAppDriver for UiGalleryDriver {
                 });
 
                 let sonner = shadcn::Sonner::global(app);
-                let mut host = UiActionHostAdapter { app };
                 sonner.toast_message(
-                    &mut host,
+                    app,
                     window,
                     "Share sheet",
                     shadcn::ToastMessageOptions::new().description("Requested."),
                 );
 
-                let _ = host.models_mut().update(&state.last_action, |v| {
+                let _ = app.models_mut().update(&state.last_action, |v| {
                     *v = Arc::<str>::from("shell.share_sheet");
                 });
             }
@@ -1846,16 +1848,15 @@ impl WinitAppDriver for UiGalleryDriver {
                     .update(&state.settings_open, |v| *v = false);
 
                 let sonner = shadcn::Sonner::global(app);
-                let mut host = UiActionHostAdapter { app };
                 sonner.toast_success_message(
-                    &mut host,
+                    app,
                     window,
                     "Settings applied",
                     shadcn::ToastMessageOptions::new()
                         .description("Menu bar and text fallback settings updated."),
                 );
 
-                let _ = host.models_mut().update(&state.last_action, |v| {
+                let _ = app.models_mut().update(&state.last_action, |v| {
                     *v = Arc::<str>::from("settings.apply");
                 });
             }
@@ -1896,7 +1897,7 @@ impl WinitAppDriver for UiGalleryDriver {
                         let paths = LayeredConfigPaths::for_project_root(".");
                         let (settings, _report) =
                             load_layered_settings(&paths).map_err(std::io::Error::other)?;
-                        fret_app::settings::apply_settings_globals(app, &settings);
+                        fret_app::settings::apply_settings(app, &settings);
                         let mut fonts = Self::current_text_font_family_config(app);
                         fonts.common_fallback_injection = settings.fonts.common_fallback_injection;
                         app.set_global::<fret_core::TextFontFamilyConfig>(fonts);
@@ -1905,11 +1906,10 @@ impl WinitAppDriver for UiGalleryDriver {
                     });
 
                     let sonner = shadcn::Sonner::global(app);
-                    let mut host = UiActionHostAdapter { app };
                     match result {
                         Ok(()) => {
                             sonner.toast_success_message(
-                                &mut host,
+                                app,
                                 window,
                                 "Wrote settings.json",
                                 shadcn::ToastMessageOptions::new()
@@ -1918,7 +1918,7 @@ impl WinitAppDriver for UiGalleryDriver {
                         }
                         Err(e) => {
                             sonner.toast_error_message(
-                                &mut host,
+                                app,
                                 window,
                                 "Write failed",
                                 shadcn::ToastMessageOptions::new().description(format!("{e}")),
@@ -1926,10 +1926,10 @@ impl WinitAppDriver for UiGalleryDriver {
                         }
                     }
 
-                    let _ = host
+                    let _ = app
                         .models_mut()
                         .update(&state.settings_open, |v| *v = false);
-                    let _ = host.models_mut().update(&state.last_action, |v| {
+                    let _ = app.models_mut().update(&state.last_action, |v| {
                         *v = Arc::<str>::from("settings.write_project");
                     });
                 }
@@ -1937,9 +1937,8 @@ impl WinitAppDriver for UiGalleryDriver {
                 #[cfg(target_arch = "wasm32")]
                 {
                     let sonner = shadcn::Sonner::global(app);
-                    let mut host = UiActionHostAdapter { app };
                     sonner.toast_error_message(
-                        &mut host,
+                        app,
                         window,
                         "Write failed",
                         shadcn::ToastMessageOptions::new()
@@ -1955,14 +1954,13 @@ impl WinitAppDriver for UiGalleryDriver {
                     });
                 } else {
                     let sonner = shadcn::Sonner::global(app);
-                    let mut host = UiActionHostAdapter { app };
                     sonner.toast_message(
-                        &mut host,
+                        app,
                         window,
                         "About",
                         shadcn::ToastMessageOptions::new().description("Fret UI Gallery"),
                     );
-                    let _ = host.models_mut().update(&state.last_action, |v| {
+                    let _ = app.models_mut().update(&state.last_action, |v| {
                         *v = Arc::<str>::from("cmd.about");
                     });
                 }
@@ -1977,11 +1975,20 @@ impl WinitAppDriver for UiGalleryDriver {
                 });
             }
             fret_app::core_commands::APP_LOCALE_SWITCH_NEXT => {
-                if fret_app::core_commands::handle_locale_cycle_command(app, &command) {
-                    Self::sync_menu_bar_after_state_change(app, window);
-                    let _ = app.models_mut().update(&state.last_action, |v| {
-                        *v = Arc::<str>::from("cmd.locale.switch_next");
-                    });
+                match fret_app::core_commands::handle_locale_cycle_command(app, &command) {
+                    Ok(true) => {
+                        Self::sync_menu_bar_after_state_change(app, window);
+                        let _ = app.models_mut().update(&state.last_action, |v| {
+                            *v = Arc::<str>::from("cmd.locale.switch_next");
+                        });
+                    }
+                    Ok(false) => {}
+                    Err(error) => {
+                        tracing::warn!(
+                            error = %error,
+                            "failed to update the locale Resource for the locale-cycle command"
+                        );
+                    }
                 }
             }
             fret_app::core_commands::APP_QUIT => {
@@ -1992,53 +1999,49 @@ impl WinitAppDriver for UiGalleryDriver {
             }
             CMD_TOAST_DEFAULT => {
                 let sonner = shadcn::Sonner::global(app);
-                let mut host = UiActionHostAdapter { app };
                 sonner.toast(
-                    &mut host,
+                    app,
                     window,
                     shadcn::ToastRequest::new("Default toast")
                         .id(shadcn::ToastId(100))
                         .description("Hello from fret-ui-gallery."),
                 );
-                let _ = host.models_mut().update(&state.last_action, |v| {
+                let _ = app.models_mut().update(&state.last_action, |v| {
                     *v = Arc::<str>::from("toast.default");
                 });
             }
             CMD_TOAST_SUCCESS => {
                 let sonner = shadcn::Sonner::global(app);
-                let mut host = UiActionHostAdapter { app };
                 sonner.toast(
-                    &mut host,
+                    app,
                     window,
                     shadcn::ToastRequest::new("Success")
                         .id(shadcn::ToastId(101))
                         .variant(shadcn::ToastVariant::Success)
                         .description("Everything worked."),
                 );
-                let _ = host.models_mut().update(&state.last_action, |v| {
+                let _ = app.models_mut().update(&state.last_action, |v| {
                     *v = Arc::<str>::from("toast.success");
                 });
             }
             CMD_TOAST_ERROR => {
                 let sonner = shadcn::Sonner::global(app);
-                let mut host = UiActionHostAdapter { app };
                 sonner.toast(
-                    &mut host,
+                    app,
                     window,
                     shadcn::ToastRequest::new("Error")
                         .id(shadcn::ToastId(102))
                         .variant(shadcn::ToastVariant::Error)
                         .description("Something failed."),
                 );
-                let _ = host.models_mut().update(&state.last_action, |v| {
+                let _ = app.models_mut().update(&state.last_action, |v| {
                     *v = Arc::<str>::from("toast.error");
                 });
             }
             CMD_TOAST_SHOW_ACTION_CANCEL => {
                 let sonner = shadcn::Sonner::global(app);
-                let mut host = UiActionHostAdapter { app };
                 sonner.toast(
-                    &mut host,
+                    app,
                     window,
                     shadcn::ToastRequest::new("Action toast")
                         .id(shadcn::ToastId(103))
@@ -2053,7 +2056,7 @@ impl WinitAppDriver for UiGalleryDriver {
                         ))
                         .duration(Some(Duration::from_secs(6))),
                 );
-                let _ = host.models_mut().update(&state.last_action, |v| {
+                let _ = app.models_mut().update(&state.last_action, |v| {
                     *v = Arc::<str>::from("toast.action_cancel");
                 });
             }
@@ -2123,9 +2126,8 @@ impl WinitAppDriver for UiGalleryDriver {
             Event::FileDialogData(data) => {
                 if state.pending_file_dialog != Some(UiGalleryFileDialogKind::LoadFonts) {
                     state.pending_file_dialog = None;
-                    let mut host = UiActionHostAdapter { app };
-                    host.push_effect(Effect::FileDialogRelease { token: data.token });
-                    host.request_redraw(window);
+                    app.push_effect(Effect::FileDialogRelease { token: data.token });
+                    app.request_redraw(window);
                     return;
                 }
 
@@ -2135,7 +2137,6 @@ impl WinitAppDriver for UiGalleryDriver {
                 let requests = font_batch.requests;
 
                 let sonner = shadcn::Sonner::global(app);
-                let mut host = UiActionHostAdapter { app };
 
                 if requests.is_empty() {
                     let description = match (rejected_files, data.errors.len()) {
@@ -2158,13 +2159,13 @@ impl WinitAppDriver for UiGalleryDriver {
                         ),
                     };
                     sonner.toast_error_message(
-                        &mut host,
+                        app,
                         window,
                         "Import local fonts failed",
                         shadcn::ToastMessageOptions::new().description(description),
                     );
                 } else {
-                    host.push_effect(Effect::TextAddFontAssets { requests });
+                    app.push_effect(Effect::TextAddFontAssets { requests });
                     let description = match (rejected_files, data.errors.len()) {
                         (0, 0) => "Local font files staged in the runtime font asset resolver."
                             .to_string(),
@@ -2181,27 +2182,26 @@ impl WinitAppDriver for UiGalleryDriver {
                         ),
                     };
                     sonner.toast_success_message(
-                        &mut host,
+                        app,
                         window,
                         "Local fonts imported",
                         shadcn::ToastMessageOptions::new().description(description),
                     );
                 }
 
-                host.push_effect(Effect::FileDialogRelease { token: data.token });
+                app.push_effect(Effect::FileDialogRelease { token: data.token });
                 state.pending_file_dialog = None;
-                host.request_redraw(window);
+                app.request_redraw(window);
             }
             Event::FileDialogCanceled => {
                 let sonner = shadcn::Sonner::global(app);
-                let mut host = UiActionHostAdapter { app };
                 let title = match state.pending_file_dialog.take() {
                     Some(UiGalleryFileDialogKind::LoadFonts) => "Import local fonts canceled",
                     Some(UiGalleryFileDialogKind::InputPicture) => "Choose file canceled",
                     None => "File dialog canceled",
                 };
                 sonner.toast_message(
-                    &mut host,
+                    app,
                     window,
                     title,
                     shadcn::ToastMessageOptions::new()
@@ -2210,11 +2210,10 @@ impl WinitAppDriver for UiGalleryDriver {
             }
             Event::ShareSheetCompleted { token: _, outcome } => {
                 let sonner = shadcn::Sonner::global(app);
-                let mut host = UiActionHostAdapter { app };
                 match outcome {
                     fret_core::ShareSheetOutcome::Shared => {
                         sonner.toast_success_message(
-                            &mut host,
+                            app,
                             window,
                             "Share sheet",
                             shadcn::ToastMessageOptions::new().description("Shared successfully."),
@@ -2222,7 +2221,7 @@ impl WinitAppDriver for UiGalleryDriver {
                     }
                     fret_core::ShareSheetOutcome::Canceled => {
                         sonner.toast_message(
-                            &mut host,
+                            app,
                             window,
                             "Share sheet",
                             shadcn::ToastMessageOptions::new().description("Canceled."),
@@ -2230,7 +2229,7 @@ impl WinitAppDriver for UiGalleryDriver {
                     }
                     fret_core::ShareSheetOutcome::Unavailable => {
                         sonner.toast_error_message(
-                            &mut host,
+                            app,
                             window,
                             "Share sheet",
                             shadcn::ToastMessageOptions::new().description("Unavailable."),
@@ -2238,17 +2237,17 @@ impl WinitAppDriver for UiGalleryDriver {
                     }
                     fret_core::ShareSheetOutcome::Failed { message } => {
                         sonner.toast_error_message(
-                            &mut host,
+                            app,
                             window,
                             "Share sheet",
                             shadcn::ToastMessageOptions::new().description(message.clone()),
                         );
                     }
                 }
-                let _ = host.models_mut().update(&state.last_action, |v| {
+                let _ = app.models_mut().update(&state.last_action, |v| {
                     *v = Arc::<str>::from("shell.share_sheet.completed");
                 });
-                host.request_redraw(window);
+                app.request_redraw(window);
             }
             Event::ImageRegistered { .. } | Event::ImageRegisterFailed { .. } => {}
             Event::Timer { token } if *token == DEBUG_WINDOW_OPEN_KEEPALIVE_TIMER => {
@@ -2321,14 +2320,10 @@ impl WinitAppDriver for UiGalleryDriver {
             }
         }
 
-        let should_drive_ui_assets = match event {
-            Event::ImageRegistered { token, .. } | Event::ImageRegisterFailed { token, .. } => {
-                use fret_ui_assets::image_asset_cache::ImageAssetCacheHostExt as _;
-                app.with_image_asset_cache(|cache, _app| cache.key_for_token(*token).is_some())
-            }
-            _ => false,
-        };
-        if should_drive_ui_assets {
+        if matches!(
+            event,
+            Event::ImageRegistered { .. } | Event::ImageRegisterFailed { .. }
+        ) {
             let _ = fret_ui_assets::UiAssets::handle_event(app, window, event);
         }
     }
@@ -2394,12 +2389,11 @@ impl WinitAppDriver for UiGalleryDriver {
             };
 
             let sonner = shadcn::Sonner::global(app);
-            let mut host = UiActionHostAdapter { app };
             match result {
                 Ok(path) => {
                     tracing::info!(path = %path.display(), "wrote taffy dump");
                     sonner.toast_success_message(
-                        &mut host,
+                        app,
                         window,
                         "Layout dump written",
                         shadcn::ToastMessageOptions::new()
@@ -2409,7 +2403,7 @@ impl WinitAppDriver for UiGalleryDriver {
                 Err(err) => {
                     tracing::warn!(error = %err, "failed to write taffy dump");
                     sonner.toast_error_message(
-                        &mut host,
+                        app,
                         window,
                         "Layout dump failed",
                         shadcn::ToastMessageOptions::new().description(format!("{err}")),
@@ -2545,7 +2539,7 @@ impl WinitAppDriver for UiGalleryDriver {
 
     fn window_create_spec(
         &mut self,
-        _app: &mut App,
+        _app: &mut Application,
         request: &CreateWindowRequest,
     ) -> Option<WindowCreateSpec> {
         match &request.kind {
@@ -2559,23 +2553,41 @@ impl WinitAppDriver for UiGalleryDriver {
 
     fn window_created(
         &mut self,
-        _app: &mut App,
-        _request: &fret_app::CreateWindowRequest,
+        _app: &mut Application,
+        _request: &fret_runtime::CreateWindowRequest,
         _new_window: AppWindowId,
     ) {
     }
 
-    fn semantics_snapshot(
+    fn accessibility_activation_requested(
         &mut self,
-        _app: &mut App,
+        _app: &mut Application,
         _window: AppWindowId,
         state: &mut Self::WindowState,
-    ) -> Option<Arc<fret_core::SemanticsSnapshot>> {
+    ) {
+        state.ui.request_semantics_snapshot_if_dirty();
+    }
+
+    fn published_semantics_snapshot(
+        &mut self,
+        _app: &mut Application,
+        _window: AppWindowId,
+        state: &mut Self::WindowState,
+    ) -> Option<fret_core::PublishedSemanticsSnapshot> {
         // This is the primary semantics hook used by accessibility and other runner integrations.
         // Accessibility should get fresh snapshots after semantic tree changes, but paint-only
         // animation frames must not force a full semantics rebuild every frame.
         state.ui.request_semantics_snapshot_if_dirty();
-        state.ui.semantics_snapshot_arc()
+        state.ui.published_semantics_snapshot().cloned()
+    }
+
+    fn accessibility_action(
+        &mut self,
+        app: &mut Application,
+        state: &mut Self::WindowState,
+        request: fret_core::SemanticsActionRequest,
+    ) -> fret_core::SemanticsActionOutcome {
+        state.ui.dispatch_accessibility_action(app, request)
     }
 }
 
@@ -2644,7 +2656,7 @@ mod tests {
     }
 
     fn record_command_source(
-        app: &mut App,
+        app: &mut Application,
         window: AppWindowId,
         command: &CommandId,
         element: u64,
@@ -2669,7 +2681,7 @@ mod tests {
 
     #[test]
     fn sync_in_flight_frame_id_advances_monotonically() {
-        let mut app = App::new();
+        let mut app = Application::new();
 
         assert_eq!(app.frame_id(), FrameId(0));
         sync_in_flight_frame_id(&mut app);
@@ -2681,7 +2693,7 @@ mod tests {
 
     #[test]
     fn ui_gallery_default_profile_font_requests_stay_on_asset_request_lane() {
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let requests = ui_gallery_default_profile_font_requests(&mut app);
         let expected: Vec<_> = ui_gallery_expected_bundled_faces()
@@ -2700,7 +2712,7 @@ mod tests {
 
     #[test]
     fn ui_gallery_local_font_import_installs_memory_asset_requests() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let files = vec![
             fret_core::file_dialog::FileDialogFileData {
                 name: "Acme Sans.ttf".to_string(),
@@ -2733,7 +2745,7 @@ mod tests {
 
     #[test]
     fn ensure_ui_gallery_default_profile_fonts_present_requeues_after_catalog_regression() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let window = AppWindowId::default();
 
         assert!(ensure_ui_gallery_default_profile_fonts_present(
@@ -2798,7 +2810,7 @@ mod tests {
 
     #[test]
     fn driver_handled_command_dispatch_records_source_and_scope() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let window = AppWindowId::default();
         let command = CommandId::new("ui_gallery.test.driver_handled");
         app.commands_mut().register(
@@ -2869,7 +2881,7 @@ mod tests {
 
     #[test]
     fn pre_ui_driver_routes_consume_source_and_record_trace() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let window = AppWindowId::default();
         let mut state = UiGalleryDriver::build_ui(&mut app, window);
         let mut services = FakeUiServices;
@@ -2921,7 +2933,7 @@ mod tests {
 
     #[test]
     fn unmounted_ui_dispatch_discards_only_the_restored_source() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let window = AppWindowId::default();
         let mut state = UiGalleryDriver::build_ui(&mut app, window);
         let mut services = FakeUiServices;

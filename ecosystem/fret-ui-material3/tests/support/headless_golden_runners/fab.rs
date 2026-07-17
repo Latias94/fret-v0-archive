@@ -11,7 +11,7 @@ use crate::support::{
         Material3HeadlessGoldenV1, Material3HeadlessSuiteV1, settle_material3_scene_snapshot_v1,
         write_or_assert_material3_suite_for_test_v1,
     },
-    host::{FakeUiServices, TestHost},
+    host::{Application, FakeUiServices},
     layout::with_padding,
     theme::apply_material_theme,
 };
@@ -27,13 +27,13 @@ pub(crate) fn run_material3_headless_fab_suite_goldens_v1() {
             let mode = scheme.mode;
             let variant = scheme.variant;
             let label = scheme.label;
-            let mut app = TestHost::default();
+            let mut app = Application::default();
             app.set_global(PlatformCapabilities::default());
             apply_material_theme(&mut app, mode, variant);
 
             let window = AppWindowId::default();
             let mut services = FakeUiServices;
-            let mut ui: UiTree<TestHost> = UiTree::new();
+            let mut ui: UiTree = UiTree::new();
             ui.set_window(window);
 
             let bounds = Rect::new(
@@ -41,65 +41,64 @@ pub(crate) fn run_material3_headless_fab_suite_goldens_v1() {
                 Size::new(Px(420.0), Px(240.0)),
             );
 
-            let render =
-                |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
-                    fret_ui::declarative::render_root(
-                        ui,
-                        app,
-                        services,
-                        window,
-                        bounds,
-                        "fab_root",
-                        |cx| {
-                            let mut props = FlexProps::default();
-                            props.direction = fret_core::Axis::Vertical;
-                            props.gap = fret_ui::element::SpacingLength::Px(Px(16.0));
-                            let content = cx.flex(props, |cx| {
-                                let row =
-                                    |cx: &mut fret_ui::elements::ElementContext<'_, TestHost>,
-                                     variant: FabVariant,
-                                     id_prefix: &'static str| {
-                                        let mut props = FlexProps::default();
-                                        props.direction = fret_core::Axis::Horizontal;
-                                        props.gap = fret_ui::element::SpacingLength::Px(Px(16.0));
-                                        cx.flex(props, move |cx| {
-                                            vec![
-                                                Fab::new(fret_icons::ids::ui::SEARCH)
-                                                    .variant(variant)
-                                                    .a11y_label("fab")
-                                                    .test_id(format!("{id_prefix}-fab"))
-                                                    .into_element(cx),
-                                                Fab::new(fret_icons::ids::ui::SEARCH)
-                                                    .variant(variant)
-                                                    .size(FabSize::Small)
-                                                    .a11y_label("fab small")
-                                                    .test_id(format!("{id_prefix}-fab-small"))
-                                                    .into_element(cx),
-                                                Fab::new(fret_icons::ids::ui::SEARCH)
-                                                    .variant(variant)
-                                                    .size(FabSize::Large)
-                                                    .a11y_label("fab large")
-                                                    .test_id(format!("{id_prefix}-fab-large"))
-                                                    .into_element(cx),
-                                                Fab::new(fret_icons::ids::ui::SEARCH)
-                                                    .variant(variant)
-                                                    .label("Create")
-                                                    .test_id(format!("{id_prefix}-extended-fab"))
-                                                    .into_element(cx),
-                                            ]
-                                        })
-                                    };
+            let render = |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
+                fret_ui::declarative::render_root(
+                    ui,
+                    app,
+                    services,
+                    window,
+                    bounds,
+                    "fab_root",
+                    |cx| {
+                        let mut props = FlexProps::default();
+                        props.direction = fret_core::Axis::Vertical;
+                        props.gap = fret_ui::element::SpacingLength::Px(Px(16.0));
+                        let content = cx.flex(props, |cx| {
+                            let row =
+                                |cx: &mut fret_ui::elements::ElementContext<'_>,
+                                 variant: FabVariant,
+                                 id_prefix: &'static str| {
+                                    let mut props = FlexProps::default();
+                                    props.direction = fret_core::Axis::Horizontal;
+                                    props.gap = fret_ui::element::SpacingLength::Px(Px(16.0));
+                                    cx.flex(props, move |cx| {
+                                        vec![
+                                            Fab::new(fret_icons::ids::ui::SEARCH)
+                                                .variant(variant)
+                                                .a11y_label("fab")
+                                                .test_id(format!("{id_prefix}-fab"))
+                                                .into_element(cx),
+                                            Fab::new(fret_icons::ids::ui::SEARCH)
+                                                .variant(variant)
+                                                .size(FabSize::Small)
+                                                .a11y_label("fab small")
+                                                .test_id(format!("{id_prefix}-fab-small"))
+                                                .into_element(cx),
+                                            Fab::new(fret_icons::ids::ui::SEARCH)
+                                                .variant(variant)
+                                                .size(FabSize::Large)
+                                                .a11y_label("fab large")
+                                                .test_id(format!("{id_prefix}-fab-large"))
+                                                .into_element(cx),
+                                            Fab::new(fret_icons::ids::ui::SEARCH)
+                                                .variant(variant)
+                                                .label("Create")
+                                                .test_id(format!("{id_prefix}-extended-fab"))
+                                                .into_element(cx),
+                                        ]
+                                    })
+                                };
 
-                                vec![
-                                    row(cx, FabVariant::Surface, "fab-surface"),
-                                    row(cx, FabVariant::Primary, "fab-primary"),
-                                ]
-                            });
+                            vec![
+                                row(cx, FabVariant::Surface, "fab-surface"),
+                                row(cx, FabVariant::Primary, "fab-primary"),
+                            ]
+                        });
 
-                            vec![with_padding(cx, Px(24.0), content)]
-                        },
-                    )
-                };
+                        vec![with_padding(cx, Px(24.0), content)]
+                    },
+                )
+            };
 
             let root = render(&mut ui, &mut app, &mut services);
             ui.set_root(root);

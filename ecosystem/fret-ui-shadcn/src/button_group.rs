@@ -14,7 +14,7 @@ use fret_core::{Axis, Corners, Edges, FontId, FontWeight, Px, TextStyle};
 use fret_ui::element::{
     AnyElement, FlexProps, LayoutStyle, Length, SemanticsDecoration, SizeStyle,
 };
-use fret_ui::{ElementContext, GlobalElementId, Theme, UiHost};
+use fret_ui::{ElementContext, GlobalElementId, Theme};
 use fret_ui_kit::declarative::style as decl_style;
 use fret_ui_kit::typography::{self, TextIntent};
 use fret_ui_kit::{ChromeRefinement, ColorRef, LayoutRefinement, MetricRef, Radius, Space, ui};
@@ -118,7 +118,7 @@ impl ButtonGroupText {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).snapshot();
 
         let bg = theme.color_token("muted");
@@ -288,7 +288,7 @@ impl ButtonGroupSeparator {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let (bg, thickness, mut layout) = {
             let theme = Theme::global(&*cx.app);
 
@@ -536,7 +536,7 @@ impl ButtonGroup {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).snapshot();
         let dir = crate::direction::use_direction(cx, None);
 
@@ -922,14 +922,14 @@ mod tests {
     use super::*;
 
     use crate::direction::LayoutDirection;
-    use fret_app::App;
     use fret_core::{AppWindowId, Point, Px, Rect, Size};
+    use fret_runtime::Application;
     use fret_ui::element::{ElementKind, Length, MarginEdge, SpacingLength};
     use fret_ui_kit::declarative::text as decl_text;
 
     use crate::rtl;
 
-    fn apply_theme(app: &mut App) {
+    fn apply_theme(app: &mut Application) {
         crate::shadcn_themes::apply_shadcn_new_york(
             app,
             crate::shadcn_themes::ShadcnBaseColor::Neutral,
@@ -944,13 +944,17 @@ mod tests {
         )
     }
 
-    fn render_group(app: &mut App, window: AppWindowId, group: ButtonGroup) -> AnyElement {
+    fn render_group(app: &mut Application, window: AppWindowId, group: ButtonGroup) -> AnyElement {
         fret_ui::elements::with_element_cx(app, window, bounds_320x240(), "test", |cx| {
             group.into_element(cx)
         })
     }
 
-    fn render_group_rtl(app: &mut App, window: AppWindowId, group: ButtonGroup) -> AnyElement {
+    fn render_group_rtl(
+        app: &mut Application,
+        window: AppWindowId,
+        group: ButtonGroup,
+    ) -> AnyElement {
         fret_ui::elements::with_element_cx(app, window, bounds_320x240(), "test", |cx| {
             crate::direction::with_direction_provider(cx, LayoutDirection::Rtl, |cx| {
                 group.into_element(cx)
@@ -980,7 +984,7 @@ mod tests {
     #[test]
     fn button_group_stamps_role_without_layout_wrapper() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         apply_theme(&mut app);
 
@@ -1011,7 +1015,7 @@ mod tests {
     #[test]
     fn button_group_can_reference_a_label_element_for_a11y_association() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_theme(&mut app);
 
         let element =
@@ -1047,7 +1051,7 @@ mod tests {
     #[test]
     fn button_group_defaults_to_w_fit_horizontal_stretch_and_no_gap() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_theme(&mut app);
 
         let element = render_group(&mut app, window, ButtonGroup::new(basic_text_items()));
@@ -1067,7 +1071,7 @@ mod tests {
     #[test]
     fn button_group_with_input_promotes_root_width_out_of_w_fit_auto_lane() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_theme(&mut app);
 
         let model = app.models_mut().insert(String::new());
@@ -1091,7 +1095,7 @@ mod tests {
     #[test]
     fn button_group_nested_flex_growing_group_fills_available_width() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_theme(&mut app);
 
         let nested = ButtonGroup::new(basic_text_items())
@@ -1121,7 +1125,7 @@ mod tests {
     #[test]
     fn button_group_horizontal_merges_borders_and_corners_for_children() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_theme(&mut app);
 
         let outer = render_group(&mut app, window, ButtonGroup::new(basic_text_items()));
@@ -1150,7 +1154,7 @@ mod tests {
     #[test]
     fn button_group_horizontal_text_items_fill_stretched_control_row() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_theme(&mut app);
 
         let outer = render_group(
@@ -1187,7 +1191,7 @@ mod tests {
     #[test]
     fn button_group_text_derives_internal_label_test_id() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_theme(&mut app);
 
         let text = render_group(
@@ -1219,7 +1223,7 @@ mod tests {
     #[test]
     fn button_group_text_custom_children_do_not_get_derived_label_test_id() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_theme(&mut app);
 
         let child = fret_ui::elements::with_element_cx(
@@ -1258,7 +1262,7 @@ mod tests {
     #[test]
     fn button_group_horizontal_uses_logical_visual_order_in_rtl() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_theme(&mut app);
 
         let outer = render_group_rtl(
@@ -1296,7 +1300,7 @@ mod tests {
     #[test]
     fn button_group_vertical_merges_borders_and_corners_for_children() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_theme(&mut app);
 
         let outer = render_group(
@@ -1331,7 +1335,7 @@ mod tests {
     #[test]
     fn button_group_nested_group_inserts_gap_8px() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_theme(&mut app);
 
         let nested = ButtonGroup::new([ButtonGroupText::new("N").into()]);
@@ -1352,7 +1356,7 @@ mod tests {
     #[test]
     fn button_group_text_new_children_preserves_inline_custom_content() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_theme(&mut app);
 
         let text =
@@ -1377,7 +1381,7 @@ mod tests {
     #[test]
     fn button_group_text_children_preserve_shared_button_label_role_contracts() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_theme(&mut app);
 
         let text =
@@ -1403,7 +1407,7 @@ mod tests {
     #[test]
     fn button_group_separator_defaults_to_zero_margins() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_theme(&mut app);
 
         let vertical =

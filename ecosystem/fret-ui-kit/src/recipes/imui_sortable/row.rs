@@ -1,7 +1,5 @@
 use std::any::Any;
 
-use fret_ui::UiHost;
-
 use crate::imui::{ResponseExt, UiWriterImUiFacadeExt};
 
 use super::{SortableRowOptions, SortableRowResponse, vertical_insertion_side};
@@ -12,7 +10,7 @@ use super::{SortableRowOptions, SortableRowResponse, vertical_insertion_side};
 /// - publishing the row payload,
 /// - resolving compatible target preview/delivery,
 /// - and deriving `Before` / `After` from the row rect midpoint.
-pub fn sortable_row<H: UiHost, W: UiWriterImUiFacadeExt<H> + ?Sized, T: Any>(
+pub fn sortable_row<H, W: UiWriterImUiFacadeExt<H> + ?Sized, T: Any>(
     ui: &mut W,
     trigger: ResponseExt,
     payload: T,
@@ -20,7 +18,7 @@ pub fn sortable_row<H: UiHost, W: UiWriterImUiFacadeExt<H> + ?Sized, T: Any>(
     sortable_row_with_options(ui, trigger, payload, SortableRowOptions::default())
 }
 
-pub fn sortable_row_with_options<H: UiHost, W: UiWriterImUiFacadeExt<H> + ?Sized, T: Any>(
+pub fn sortable_row_with_options<H, W: UiWriterImUiFacadeExt<H> + ?Sized, T: Any>(
     ui: &mut W,
     trigger: ResponseExt,
     payload: T,

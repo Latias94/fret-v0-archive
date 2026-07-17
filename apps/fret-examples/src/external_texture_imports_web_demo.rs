@@ -11,7 +11,6 @@
 
 use anyhow::Context as _;
 use fret::advanced::view::AppRenderDataExt as _;
-use fret_app::{App, Effect};
 use fret_bootstrap::ui_diagnostics::UiDiagnosticsService;
 use fret_core::scene::Paint;
 use fret_core::{AppWindowId, Event, KeyCode, Px};
@@ -26,6 +25,7 @@ use fret_render::{
     RenderTargetColorSpace, RenderTargetIngestStrategy, RenderTargetMetadata, Renderer, WgpuContext,
 };
 use fret_runtime::PlatformCapabilities;
+use fret_runtime::{Application, Effect};
 use fret_ui::declarative;
 use fret_ui::element::{
     ContainerProps, CrossAlign, Elements, FlexProps, LayoutStyle, Length, MainAlign,
@@ -129,7 +129,7 @@ impl WebExternalCanvasSource {
 }
 
 pub struct ExternalTextureImportsWebWindowState {
-    ui: UiTree<App>,
+    ui: UiTree,
     root: Option<fret_core::NodeId>,
 
     show: fret_runtime::Model<bool>,
@@ -148,10 +148,13 @@ pub struct ExternalTextureImportsWebWindowState {
 pub struct ExternalTextureImportsWebDriver;
 
 impl ExternalTextureImportsWebDriver {
-    fn build_ui(app: &mut App, window: AppWindowId) -> ExternalTextureImportsWebWindowState {
+    fn build_ui(
+        app: &mut Application,
+        window: AppWindowId,
+    ) -> ExternalTextureImportsWebWindowState {
         let show = app.models_mut().insert(true);
 
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         ExternalTextureImportsWebWindowState {
@@ -253,7 +256,7 @@ impl ExternalTextureImportsWebDriver {
     }
 
     fn render_root(
-        cx: &mut ElementContext<'_, App>,
+        cx: &mut ElementContext<'_>,
         show_model: fret_runtime::Model<bool>,
         target: fret_core::RenderTargetId,
         target_px_size: (u32, u32),
@@ -281,35 +284,34 @@ impl ExternalTextureImportsWebDriver {
         row.layout.size.width = Length::Fill;
         row.layout.size.height = Length::Fill;
 
-        let make_panel = |cx: &mut ElementContext<'_, App>,
-                          fit: fret_core::ViewportFit,
-                          test_id: &'static str| {
-            cx.container(
-                ContainerProps {
-                    layout: panel_layout,
-                    border: fret_core::Edges::all(Px(1.0)),
-                    border_paint: Some(Paint::Solid(theme.color_token("border"))),
-                    background: Some(theme.color_token("muted")),
-                    corner_radii: fret_core::Corners::all(Px(10.0)),
-                    ..Default::default()
-                },
-                |cx| {
-                    let mut layout = LayoutStyle::default();
-                    layout.size.width = Length::Fill;
-                    layout.size.height = Length::Fill;
-                    vec![
-                        cx.viewport_surface_props(ViewportSurfaceProps {
-                            layout,
-                            target,
-                            target_px_size,
-                            fit,
-                            opacity: if show { 1.0 } else { 0.0 },
-                        })
-                        .test_id(test_id),
-                    ]
-                },
-            )
-        };
+        let make_panel =
+            |cx: &mut ElementContext<'_>, fit: fret_core::ViewportFit, test_id: &'static str| {
+                cx.container(
+                    ContainerProps {
+                        layout: panel_layout,
+                        border: fret_core::Edges::all(Px(1.0)),
+                        border_paint: Some(Paint::Solid(theme.color_token("border"))),
+                        background: Some(theme.color_token("muted")),
+                        corner_radii: fret_core::Corners::all(Px(10.0)),
+                        ..Default::default()
+                    },
+                    |cx| {
+                        let mut layout = LayoutStyle::default();
+                        layout.size.width = Length::Fill;
+                        layout.size.height = Length::Fill;
+                        vec![
+                            cx.viewport_surface_props(ViewportSurfaceProps {
+                                layout,
+                                target,
+                                target_px_size,
+                                fit,
+                                opacity: if show { 1.0 } else { 0.0 },
+                            })
+                            .test_id(test_id),
+                        ]
+                    },
+                )
+            };
 
         vec![
             cx.container(
@@ -366,7 +368,7 @@ fn handle_global_changes(
 
 fn create_window_state(
     _driver: &mut ExternalTextureImportsWebDriver,
-    app: &mut App,
+    app: &mut Application,
     window: AppWindowId,
 ) -> ExternalTextureImportsWebWindowState {
     ExternalTextureImportsWebDriver::build_ui(app, window)
@@ -374,7 +376,7 @@ fn create_window_state(
 
 fn gpu_ready(
     _driver: &mut ExternalTextureImportsWebDriver,
-    app: &mut App,
+    app: &mut Application,
     _context: &WgpuContext,
     _renderer: &mut Renderer,
 ) {
@@ -383,7 +385,7 @@ fn gpu_ready(
 
 fn record_engine_frame(
     _driver: &mut ExternalTextureImportsWebDriver,
-    app: &mut App,
+    app: &mut Application,
     window: AppWindowId,
     state: &mut ExternalTextureImportsWebWindowState,
     context: &WgpuContext,
@@ -612,8 +614,8 @@ fn web_time_seconds() -> f64 {
     }
 }
 
-pub fn build_app() -> App {
-    App::new()
+pub fn build_app() -> Application {
+    Application::new()
 }
 
 pub fn build_runner_config() -> WinitRunnerConfig {

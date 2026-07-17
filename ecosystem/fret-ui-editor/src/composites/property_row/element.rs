@@ -1,6 +1,6 @@
 use fret_core::Px;
 use fret_ui::element::{AnyElement, LayoutStyle};
-use fret_ui::{ElementContext, Invalidation, Theme, UiHost};
+use fret_ui::{ElementContext, Invalidation, Theme};
 
 use super::layout::{
     PropertyRowResolvedLayout, apply_property_row_min_height, resolve_property_row_layout,
@@ -78,17 +78,16 @@ pub(super) fn kind_layout_mut(
     }
 }
 
-pub(super) fn property_row_land_child<H, Build, Patch, Fallback>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn property_row_land_child<Build, Patch, Fallback>(
+    cx: &mut ElementContext<'_>,
     build: Build,
     patch: Patch,
     fallback: Fallback,
 ) -> AnyElement
 where
-    H: UiHost,
-    Build: FnOnce(&mut ElementContext<'_, H>) -> AnyElement,
+    Build: FnOnce(&mut ElementContext<'_>) -> AnyElement,
     Patch: FnOnce(&mut LayoutStyle),
-    Fallback: FnOnce(&mut ElementContext<'_, H>, AnyElement) -> AnyElement,
+    Fallback: FnOnce(&mut ElementContext<'_>, AnyElement) -> AnyElement,
 {
     let mut element = build(cx);
     if let Some(layout) = kind_layout_mut(&mut element.kind) {
@@ -99,8 +98,8 @@ where
     }
 }
 
-pub(super) fn property_row_element<H, Label, Value, Actions>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn property_row_element<Label, Value, Actions>(
+    cx: &mut ElementContext<'_>,
     options: PropertyRowOptions,
     reset: Option<PropertyRowReset>,
     label: Label,
@@ -108,10 +107,9 @@ pub(super) fn property_row_element<H, Label, Value, Actions>(
     actions: Actions,
 ) -> AnyElement
 where
-    H: UiHost,
-    Label: FnOnce(&mut ElementContext<'_, H>) -> AnyElement,
-    Value: FnOnce(&mut ElementContext<'_, H>) -> AnyElement,
-    Actions: FnOnce(&mut ElementContext<'_, H>) -> Option<AnyElement>,
+    Label: FnOnce(&mut ElementContext<'_>) -> AnyElement,
+    Value: FnOnce(&mut ElementContext<'_>) -> AnyElement,
+    Actions: FnOnce(&mut ElementContext<'_>) -> Option<AnyElement>,
 {
     let bounds = if matches!(options.variant, PropertyRowLayoutVariant::Auto) {
         cx.layout_query_bounds(cx.root_id(), Invalidation::Layout)

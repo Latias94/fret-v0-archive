@@ -3,10 +3,12 @@ use std::sync::Arc;
 
 use fret_core::{Axis, Color, Edges, ExternalDragKind, FontWeight, Px};
 use fret_icons::IconId;
-use fret_runtime::{ActionId, Effect, Model};
-use fret_ui::action::{ActivateReason, OnActivate, OnExternalDrag, OnKeyDown};
+use fret_runtime::{ActionId, Model};
+use fret_ui::action::{
+    ActivateReason, ExternalDragActionCx, OnActivate, OnExternalDrag, OnKeyDown,
+};
 use fret_ui::element::{AnyElement, ContainerProps, CrossAlign, FlexProps, MainAlign};
-use fret_ui::{ElementContext, Invalidation, Theme, UiHost};
+use fret_ui::{ElementContext, Invalidation, Theme};
 use fret_ui_kit::declarative::controllable_state;
 use fret_ui_kit::declarative::icon as decl_icon;
 use fret_ui_kit::declarative::style as decl_style;
@@ -64,10 +66,8 @@ impl PromptInputError {
     }
 }
 
-pub type OnPromptInputError = Arc<
-    dyn Fn(&mut dyn fret_ui::action::UiActionHost, fret_ui::action::ActionCx, PromptInputError)
-        + 'static,
->;
+pub type OnPromptInputError =
+    Arc<dyn for<'a> Fn(&mut fret_ui::action::ActionCx<'a>, PromptInputError) + 'static>;
 
 /// Upstream parity data for AI Elements `PromptInput` submission.
 ///
@@ -78,14 +78,8 @@ pub struct PromptInputMessage {
     pub files: Vec<AttachmentData>,
 }
 
-pub type OnPromptInputSubmit = Arc<
-    dyn Fn(
-            &mut dyn fret_ui::action::UiActionHost,
-            fret_ui::action::ActionCx,
-            PromptInputMessage,
-            ActivateReason,
-        ) + 'static,
->;
+pub type OnPromptInputSubmit =
+    Arc<dyn Fn(&mut fret_ui::action::ActionCx<'_>, PromptInputMessage, ActivateReason) + 'static>;
 
 #[derive(Debug, Clone)]
 pub struct PromptInputController {
@@ -150,7 +144,7 @@ impl PromptInputStatus {
     }
 }
 
-pub fn use_prompt_input_config<H: UiHost>(cx: &ElementContext<'_, H>) -> Option<PromptInputConfig> {
+pub fn use_prompt_input_config(cx: &ElementContext<'_>) -> Option<PromptInputConfig> {
     cx.provided::<PromptInputConfig>().cloned()
 }
 
@@ -159,8 +153,8 @@ pub struct PromptInputReferencedSourcesController {
     pub sources: Model<Vec<AttachmentSourceDocumentData>>,
 }
 
-pub fn use_prompt_input_referenced_sources<H: UiHost>(
-    cx: &ElementContext<'_, H>,
+pub fn use_prompt_input_referenced_sources(
+    cx: &ElementContext<'_>,
 ) -> Option<PromptInputReferencedSourcesController> {
     cx.provided::<PromptInputReferencedSourcesController>()
         .cloned()
@@ -170,9 +164,7 @@ pub fn use_prompt_input_referenced_sources<H: UiHost>(
 ///
 /// This mirrors AI Elements `PromptInputProvider` behavior: prefer a local controller (inside a
 /// `PromptInput`), falling back to a provider controller when present.
-pub fn use_prompt_input_controller<H: UiHost>(
-    cx: &ElementContext<'_, H>,
-) -> Option<PromptInputController> {
+pub fn use_prompt_input_controller(cx: &ElementContext<'_>) -> Option<PromptInputController> {
     cx.provided::<PromptInputLocalController>()
         .map(|local| local.controller.clone())
         .or_else(|| {
@@ -218,10 +210,10 @@ impl PromptInputProvider {
         self
     }
 
-    pub fn into_element_with_children<H: UiHost>(
+    pub fn into_element_with_children(
         self,
-        cx: &mut ElementContext<'_, H>,
-        children: impl FnOnce(&mut ElementContext<'_, H>, PromptInputController) -> Vec<AnyElement>,
+        cx: &mut ElementContext<'_>,
+        children: impl FnOnce(&mut ElementContext<'_>, PromptInputController) -> Vec<AnyElement>,
     ) -> AnyElement {
         let controlled_text = self.text.clone();
         let controlled_attachments = self.attachments.clone();
@@ -260,8 +252,8 @@ fn prompt_input_send_activate(
     on_submit: Option<OnPromptInputSubmit>,
     on_send: Option<OnActivate>,
 ) -> OnActivate {
-    Arc::new(move |host, action_cx, reason| {
-        let text_value = host.models_mut().read(&text, Clone::clone).ok();
+    Arc::new(move |host, reason| {
+        let text_value = host.read_model(&text, Clone::clone);
         let is_empty = text_value
             .as_deref()
             .map(|v| v.trim().is_empty())
@@ -269,7 +261,7 @@ fn prompt_input_send_activate(
 
         let attachments_len = attachments
             .as_ref()
-            .and_then(|m| host.models_mut().read(m, |v| v.len()).ok())
+            .and_then(|m| host.read_model(m, |v| v.len()))
             .unwrap_or(0);
 
         if is_empty && attachments_len == 0 {
@@ -280,23 +272,23 @@ fn prompt_input_send_activate(
             text: Arc::<str>::from(text_value.unwrap_or_default()),
             files: attachments
                 .as_ref()
-                .and_then(|m| host.models_mut().read(m, Clone::clone).ok())
+                .and_then(|m| host.read_model(m, Clone::clone))
                 .unwrap_or_default(),
         };
 
         if let Some(on_submit) = on_submit.as_ref() {
-            on_submit(host, action_cx, message, reason);
+            on_submit(host, message, reason);
         } else if let Some(on_send) = on_send.as_ref() {
-            on_send(host, action_cx, reason);
+            on_send(host, reason);
         } else {
             return;
         }
 
         if clear_on_send {
-            let _ = host.models_mut().update(&text, |v| v.clear());
+            let _ = host.update_model(&text, |v| v.clear());
         }
         if clear_attachments_on_send && let Some(attachments) = attachments.as_ref() {
-            let _ = host.models_mut().update(attachments, |v| v.clear());
+            let _ = host.update_model(attachments, |v| v.clear());
         }
     })
 }
@@ -308,7 +300,7 @@ fn prompt_input_control_key_handler(
     loading: bool,
     send_activate: OnActivate,
 ) -> OnKeyDown {
-    Arc::new(move |host, action_cx, down| {
+    Arc::new(move |host, down| {
         if disabled {
             return false;
         }
@@ -322,37 +314,33 @@ fn prompt_input_control_key_handler(
                     return false;
                 }
 
-                let text_value = host.models_mut().read(&text, Clone::clone).ok();
+                let text_value = host.read_model(&text, Clone::clone);
                 let is_empty = text_value
                     .as_deref()
                     .map(|v| v.trim().is_empty())
                     .unwrap_or(true);
                 let attachments_len = attachments
                     .as_ref()
-                    .and_then(|m| host.models_mut().read(m, |v| v.len()).ok())
+                    .and_then(|m| host.read_model(m, |v| v.len()))
                     .unwrap_or(0);
                 if is_empty && attachments_len == 0 {
                     return false;
                 }
 
-                send_activate(host, action_cx, ActivateReason::Keyboard);
-                host.notify(action_cx);
+                send_activate(host.as_action(), ActivateReason::Keyboard);
+                host.notify();
                 true
             }
             fret_core::KeyCode::Backspace => {
                 let Some(attachments) = attachments.as_ref() else {
                     return false;
                 };
-                let attachments_len = host
-                    .models_mut()
-                    .read(attachments, |v| v.len())
-                    .ok()
-                    .unwrap_or(0);
+                let attachments_len = host.read_model(attachments, |v| v.len()).unwrap_or(0);
                 if attachments_len == 0 {
                     return false;
                 }
 
-                let text_value = host.models_mut().read(&text, Clone::clone).ok();
+                let text_value = host.read_model(&text, Clone::clone);
                 let is_empty = text_value
                     .as_deref()
                     .map(|v| v.trim().is_empty())
@@ -361,10 +349,10 @@ fn prompt_input_control_key_handler(
                     return false;
                 }
 
-                let _ = host.models_mut().update(attachments, |v| {
+                let _ = host.update_model(attachments, |v| {
                     let _ = v.pop();
                 });
-                host.notify(action_cx);
+                host.notify();
                 true
             }
             _ => false,
@@ -436,20 +424,18 @@ fn prompt_input_accept_matches(accept: &str, file_name: &str, media_type: Option
 }
 
 fn prompt_input_emit_error(
-    host: &mut dyn fret_ui::action::UiActionHost,
-    action_cx: fret_ui::action::ActionCx,
+    host: &mut fret_ui::action::ActionCx<'_>,
     on_error: Option<&OnPromptInputError>,
     code: PromptInputErrorCode,
     message: &'static str,
 ) {
     if let Some(on_error) = on_error {
-        on_error(host, action_cx, PromptInputError::new(code, message));
+        on_error(host, PromptInputError::new(code, message));
     }
 }
 
 fn prompt_input_handle_drop_files(
-    host: &mut dyn fret_ui::action::UiActionHost,
-    action_cx: fret_ui::action::ActionCx,
+    host: &mut ExternalDragActionCx<'_>,
     attachments_model: &Model<Vec<AttachmentData>>,
     drop_files: &fret_core::ExternalDragFiles,
     accept: Option<&str>,
@@ -458,9 +444,7 @@ fn prompt_input_handle_drop_files(
     on_error: Option<&OnPromptInputError>,
 ) -> bool {
     if drop_files.files.is_empty() {
-        host.push_effect(Effect::ExternalDropRelease {
-            token: drop_files.token,
-        });
+        host.release_external_drop(drop_files.token);
         return true;
     }
 
@@ -477,16 +461,13 @@ fn prompt_input_handle_drop_files(
 
     if !drop_files.files.is_empty() && accepted.is_empty() {
         prompt_input_emit_error(
-            host,
-            action_cx,
+            host.as_action(),
             on_error,
             PromptInputErrorCode::Accept,
             "No files match the accepted types.",
         );
-        host.push_effect(Effect::ExternalDropRelease {
-            token: drop_files.token,
-        });
-        host.notify(action_cx);
+        host.release_external_drop(drop_files.token);
+        host.notify();
         return true;
     }
 
@@ -502,40 +483,30 @@ fn prompt_input_handle_drop_files(
     if accepted_len > 0 && max_file_size_bytes.is_some() && sized.is_empty() {
         // If `max_file_size_bytes` was set and we filtered everything out, mirror upstream.
         prompt_input_emit_error(
-            host,
-            action_cx,
+            host.as_action(),
             on_error,
             PromptInputErrorCode::MaxFileSize,
             "All files exceed the maximum size.",
         );
-        host.push_effect(Effect::ExternalDropRelease {
-            token: drop_files.token,
-        });
-        host.notify(action_cx);
+        host.release_external_drop(drop_files.token);
+        host.notify();
         return true;
     }
 
-    let existing_len = host
-        .models_mut()
-        .read(attachments_model, |v| v.len())
-        .ok()
-        .unwrap_or(0);
+    let existing_len = host.read_model(attachments_model, |v| v.len()).unwrap_or(0);
     let capacity = max_files
         .map(|m| m.saturating_sub(existing_len))
         .unwrap_or(usize::MAX);
 
     if capacity == 0 && !sized.is_empty() {
         prompt_input_emit_error(
-            host,
-            action_cx,
+            host.as_action(),
             on_error,
             PromptInputErrorCode::MaxFiles,
             "Too many files. Some were not added.",
         );
-        host.push_effect(Effect::ExternalDropRelease {
-            token: drop_files.token,
-        });
-        host.notify(action_cx);
+        host.release_external_drop(drop_files.token);
+        host.notify();
         return true;
     }
 
@@ -557,7 +528,7 @@ fn prompt_input_handle_drop_files(
         })
         .collect();
 
-    let _ = host.models_mut().update(attachments_model, |v| {
+    let _ = host.update_model(attachments_model, |v| {
         for item in &dropped {
             let id = item.id();
             if v.iter()
@@ -571,18 +542,15 @@ fn prompt_input_handle_drop_files(
 
     if max_files.is_some() && sized.len() > capacity {
         prompt_input_emit_error(
-            host,
-            action_cx,
+            host.as_action(),
             on_error,
             PromptInputErrorCode::MaxFiles,
             "Too many files. Some were not added.",
         );
     }
 
-    host.push_effect(Effect::ExternalDropRelease {
-        token: drop_files.token,
-    });
-    host.notify(action_cx);
+    host.release_external_drop(drop_files.token);
+    host.notify();
     true
 }
 
@@ -593,8 +561,8 @@ pub struct PromptInputSlots {
 }
 
 #[track_caller]
-fn prompt_input_referenced_sources_model<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn prompt_input_referenced_sources_model(
+    cx: &mut ElementContext<'_>,
     controlled: Option<Model<Vec<AttachmentSourceDocumentData>>>,
 ) -> Model<Vec<AttachmentSourceDocumentData>> {
     if let Some(model) = controlled {
@@ -871,10 +839,10 @@ impl PromptInputRoot {
         PromptInputChildren::new(self, parts)
     }
 
-    pub fn into_element_with_slots<H: UiHost>(
+    pub fn into_element_with_slots(
         self,
-        cx: &mut ElementContext<'_, H>,
-        slots: impl FnOnce(&mut ElementContext<'_, H>) -> PromptInputSlots,
+        cx: &mut ElementContext<'_>,
+        slots: impl FnOnce(&mut ElementContext<'_>) -> PromptInputSlots,
     ) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
 
@@ -1054,8 +1022,7 @@ impl PromptInputRoot {
                                 let max_file_size_bytes = self.max_file_size_bytes;
                                 let on_error = self.on_error.clone();
                                 Arc::new(
-                                    move |host: &mut dyn fret_ui::action::UiActionHost,
-                                          action_cx: fret_ui::action::ActionCx,
+                                    move |host: &mut ExternalDragActionCx<'_>,
                                           e: &fret_core::ExternalDragEvent| {
                                         if disabled || loading {
                                             return false;
@@ -1066,7 +1033,6 @@ impl PromptInputRoot {
                                         };
                                         prompt_input_handle_drop_files(
                                             host,
-                                            action_cx,
                                             &attachments,
                                             files,
                                             accept.as_deref(),
@@ -1094,7 +1060,7 @@ impl PromptInputRoot {
         })
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         self.into_element_with_slots(cx, |_cx| PromptInputSlots::default())
     }
 }
@@ -1162,9 +1128,9 @@ impl PromptInputTextarea {
     }
 }
 
-impl<H: UiHost> IntoUiElement<H> for PromptInputTextarea {
+impl IntoUiElement for PromptInputTextarea {
     #[track_caller]
-    fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         self.apply_to_root(PromptInputRoot::new_uncontrolled())
             .into_element(cx)
     }
@@ -1275,7 +1241,7 @@ impl PromptInputChildren {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let mut header: Option<PromptInputHeader> = None;
         let mut body: Option<PromptInputBody> = None;
         let mut footer: Option<PromptInputFooter> = None;
@@ -1320,9 +1286,9 @@ impl PromptInputChildren {
     }
 }
 
-impl<H: UiHost> IntoUiElement<H> for PromptInputChildren {
+impl IntoUiElement for PromptInputChildren {
     #[track_caller]
-    fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         PromptInputChildren::into_element(self, cx)
     }
 }
@@ -1730,7 +1696,7 @@ impl PromptInput {
         self.into_root().children(parts)
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
 
         let provider = use_prompt_input_controller(cx);
@@ -1896,10 +1862,8 @@ impl PromptInput {
                 let on_remove = attachments_model.map(|attachments_model| {
                     let model = attachments_model.clone();
                     Arc::new(
-                        move |host: &mut dyn fret_ui::action::UiActionHost,
-                              _action_cx: fret_ui::action::ActionCx,
-                              id: Arc<str>| {
-                            let _ = host.models_mut().update(&model, |v| {
+                        move |host: &mut fret_ui::action::ActionCx<'_>, id: Arc<str>| {
+                            let _ = host.update_model(&model, |v| {
                                 v.retain(|item| item.id().as_ref() != id.as_ref());
                             });
                         },
@@ -1956,7 +1920,7 @@ impl PromptInput {
                 let loading = self.loading;
                 let send_activate = send_activate.clone();
 
-                Arc::new(move |host, action_cx, down| {
+                Arc::new(move |host, down| {
                     if disabled {
                         return false;
                     }
@@ -1970,45 +1934,42 @@ impl PromptInput {
                                 return false;
                             }
 
-                            let text = host.models_mut().read(&text_model, Clone::clone).ok();
+                            let text = host.read_model(&text_model, Clone::clone);
                             let is_empty =
                                 text.as_deref().map(|v| v.trim().is_empty()).unwrap_or(true);
                             let attachments_len = attachments_model
                                 .as_ref()
-                                .and_then(|m| host.models_mut().read(m, |v| v.len()).ok())
+                                .and_then(|m| host.read_model(m, |v| v.len()))
                                 .unwrap_or(0);
                             if is_empty && attachments_len == 0 {
                                 return false;
                             }
 
-                            send_activate(host, action_cx, ActivateReason::Keyboard);
-                            host.notify(action_cx);
+                            send_activate(host.as_action(), ActivateReason::Keyboard);
+                            host.notify();
                             true
                         }
                         fret_core::KeyCode::Backspace => {
                             let Some(attachments_model) = attachments_model.as_ref() else {
                                 return false;
                             };
-                            let attachments_len = host
-                                .models_mut()
-                                .read(attachments_model, |v| v.len())
-                                .ok()
-                                .unwrap_or(0);
+                            let attachments_len =
+                                host.read_model(attachments_model, |v| v.len()).unwrap_or(0);
                             if attachments_len == 0 {
                                 return false;
                             }
 
-                            let text = host.models_mut().read(&text_model, Clone::clone).ok();
+                            let text = host.read_model(&text_model, Clone::clone);
                             let is_empty =
                                 text.as_deref().map(|v| v.trim().is_empty()).unwrap_or(true);
                             if !is_empty {
                                 return false;
                             }
 
-                            let _ = host.models_mut().update(attachments_model, |v| {
+                            let _ = host.update_model(attachments_model, |v| {
                                 let _ = v.pop();
                             });
-                            host.notify(action_cx);
+                            host.notify();
                             true
                         }
                         _ => false,
@@ -2097,8 +2058,7 @@ impl PromptInput {
                         let max_file_size_bytes = self.max_file_size_bytes;
                         let on_error = self.on_error.clone();
                         Arc::new(
-                            move |host: &mut dyn fret_ui::action::UiActionHost,
-                                  action_cx: fret_ui::action::ActionCx,
+                            move |host: &mut ExternalDragActionCx<'_>,
                                   e: &fret_core::ExternalDragEvent| {
                                 if disabled || loading {
                                     return false;
@@ -2109,7 +2069,6 @@ impl PromptInput {
                                 };
                                 prompt_input_handle_drop_files(
                                     host,
-                                    action_cx,
                                     &attachments,
                                     files,
                                     accept.as_deref(),
@@ -2156,8 +2115,7 @@ impl PromptInputSelect {
 
     pub fn on_value_change(
         mut self,
-        f: impl Fn(&mut dyn fret_ui::action::UiActionHost, fret_ui::action::ActionCx, Arc<str>)
-        + 'static,
+        f: impl Fn(&mut fret_ui::action::ActionCx<'_>, Arc<str>) + 'static,
     ) -> Self {
         self.inner = self.inner.on_value_change(f);
         self
@@ -2224,7 +2182,7 @@ impl PromptInputSelect {
         self.inner
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         self.inner.into_element(cx)
     }
 }
@@ -2527,7 +2485,7 @@ impl PromptInputHoverCard {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let mut trigger: Option<PromptInputHoverCardTrigger> = None;
         let mut content: Option<PromptInputHoverCardContent> = None;
 
@@ -2577,7 +2535,7 @@ impl PromptInputHoverCardTrigger {
         Self { child }
     }
 
-    pub fn into_element<H: UiHost>(self, _cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, _cx: &mut ElementContext<'_>) -> AnyElement {
         self.child
     }
 }
@@ -2665,7 +2623,7 @@ impl PromptInputHoverCardContent {
         content
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         self.into_builder().into_element(cx)
     }
 }
@@ -2734,7 +2692,7 @@ impl PromptInputTabsList {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let children = self
             .children
             .into_iter()
@@ -2838,7 +2796,7 @@ impl PromptInputTab {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let children = self
             .children
             .into_iter()
@@ -2897,7 +2855,7 @@ impl PromptInputTabLabel {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let mut children = self.children;
 
         if children.is_empty() {
@@ -2999,7 +2957,7 @@ impl PromptInputTabBody {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let children = self
             .children
             .into_iter()
@@ -3041,7 +2999,7 @@ impl PromptInputTabItem {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let mut item = ui::h_flex(move |_cx| self.children)
             .gap(Space::N2)
             .items_center()
@@ -3157,7 +3115,7 @@ impl PromptInputCommand {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let query = controllable_state::use_controllable_model(cx, self.query, || {
             self.default_query.to_string()
         })
@@ -3473,12 +3431,7 @@ impl PromptInputCommandItem {
 
     pub fn on_select_value_action<F>(mut self, on_select: F) -> Self
     where
-        F: Fn(
-                &mut dyn fret_ui::action::UiActionHost,
-                fret_ui::action::ActionCx,
-                ActivateReason,
-                Arc<str>,
-            ) + 'static,
+        F: Fn(&mut fret_ui::action::ActionCx<'_>, ActivateReason, Arc<str>) + 'static,
     {
         self.inner = self.inner.on_select_value_action(on_select);
         self
@@ -3632,7 +3585,7 @@ impl From<PromptInputReferencedSourcesRow> for PromptInputHeaderChild {
 }
 
 impl PromptInputHeaderChild {
-    fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         match self {
             Self::Element(el) => el,
             Self::AttachmentsRow(row) => row.into_element(cx),
@@ -3664,7 +3617,7 @@ impl PromptInputHeader {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
         let gap = MetricRef::space(Space::N1).resolve(&theme);
         let children = self.children;
@@ -3719,7 +3672,7 @@ impl From<PromptInputTools> for PromptInputFooterChild {
 }
 
 impl PromptInputFooterChild {
-    fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         match self {
             Self::Element(el) => el,
             Self::Submit(submit) => submit.into_element(cx),
@@ -3755,7 +3708,7 @@ impl PromptInputFooter {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
         let gap = MetricRef::space(Space::N2).resolve(&theme);
 
@@ -3820,7 +3773,7 @@ impl From<PromptInputActionMenu> for PromptInputToolsChild {
 }
 
 impl PromptInputToolsChild {
-    fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         match self {
             Self::Element(el) => el,
             Self::ActionMenu(menu) => menu.into_element(cx),
@@ -3872,7 +3825,7 @@ impl PromptInputTools {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
         let gap = MetricRef::space(Space::N1).resolve(&theme);
 
@@ -4008,7 +3961,7 @@ impl PromptInputButton {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let icon_only = self.icon.is_some() && self.children.is_empty();
         let size = self.size.unwrap_or({
             if icon_only {
@@ -4222,9 +4175,9 @@ impl PromptInputActionMenuTrigger {
         self
     }
 
-    pub fn into_element_with_open<H: UiHost>(
+    pub fn into_element_with_open(
         self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         open: Model<bool>,
     ) -> AnyElement {
         let cfg = use_prompt_input_config(cx);
@@ -4328,7 +4281,7 @@ enum PromptInputActionMenuContentEntry {
 }
 
 impl PromptInputActionMenuContentEntry {
-    fn into_entry<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> DropdownMenuEntry {
+    fn into_entry(self, cx: &mut ElementContext<'_>) -> DropdownMenuEntry {
         match self {
             Self::Entry(entry) => entry,
             Self::Item(item) => item.into_entry(),
@@ -4373,7 +4326,7 @@ impl PromptInputActionMenuContent {
         self
     }
 
-    pub fn into_entries<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> Vec<DropdownMenuEntry> {
+    pub fn into_entries(self, cx: &mut ElementContext<'_>) -> Vec<DropdownMenuEntry> {
         self.entries
             .into_iter()
             .map(|entry| entry.into_entry(cx))
@@ -4382,7 +4335,7 @@ impl PromptInputActionMenuContent {
 }
 
 #[track_caller]
-fn prompt_input_action_menu_open_model<H: UiHost>(cx: &mut ElementContext<'_, H>) -> Model<bool> {
+fn prompt_input_action_menu_open_model(cx: &mut ElementContext<'_>) -> Model<bool> {
     cx.local_model(|| false)
 }
 
@@ -4433,7 +4386,7 @@ impl PromptInputActionMenu {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let open = prompt_input_action_menu_open_model(cx);
         let modal = self.modal;
         let align = self.align;
@@ -4495,7 +4448,7 @@ impl PromptInputActionAddAttachments {
         self
     }
 
-    pub fn into_entry<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> DropdownMenuEntry {
+    pub fn into_entry(self, cx: &mut ElementContext<'_>) -> DropdownMenuEntry {
         let cfg = use_prompt_input_config(cx);
         let on_activate = self
             .on_activate
@@ -4562,7 +4515,7 @@ impl PromptInputActionAddScreenshot {
         self
     }
 
-    pub fn into_entry<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> DropdownMenuEntry {
+    pub fn into_entry(self, cx: &mut ElementContext<'_>) -> DropdownMenuEntry {
         let cfg = use_prompt_input_config(cx);
         let on_activate = self
             .on_activate
@@ -4630,7 +4583,7 @@ impl PromptInputAttachmentsRow {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let attachments_model = self
             .attachments
             .or_else(|| use_prompt_input_controller(cx).and_then(|c| c.attachments));
@@ -4663,8 +4616,8 @@ impl PromptInputAttachmentsRow {
 
         let on_remove: crate::elements::attachments::OnAttachmentRemove = {
             let model = attachments_model.clone();
-            Arc::new(move |host, _action_cx, id| {
-                let _ = host.models_mut().update(&model, |v| {
+            Arc::new(move |host, id| {
+                let _ = host.update_model(&model, |v| {
                     v.retain(|item| item.id().as_ref() != id.as_ref());
                 });
             })
@@ -4732,7 +4685,7 @@ impl PromptInputReferencedSourcesRow {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let Some(controller) = use_prompt_input_referenced_sources(cx) else {
             return crate::elements::empty_placeholder(cx);
         };
@@ -4758,8 +4711,8 @@ impl PromptInputReferencedSourcesRow {
 
         let on_remove: crate::elements::attachments::OnAttachmentRemove = {
             let model = controller.sources.clone();
-            Arc::new(move |host, _action_cx, id| {
-                let _ = host.models_mut().update(&model, |v| {
+            Arc::new(move |host, id| {
+                let _ = host.update_model(&model, |v| {
                     v.retain(|item| item.id.as_ref() != id.as_ref());
                 });
             })
@@ -4826,7 +4779,7 @@ impl PromptInputActionAddAttachmentsButton {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let cfg = use_prompt_input_config(cx);
         let on_add = cfg.as_ref().and_then(|c| c.on_add_attachments.clone());
         let disabled = cfg.as_ref().map(|c| c.disabled).unwrap_or(true);
@@ -4882,7 +4835,7 @@ impl PromptInputSubmit {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let cfg = use_prompt_input_config(cx);
         let controller = use_prompt_input_controller(cx);
 
@@ -4976,7 +4929,6 @@ impl PromptInputSubmit {
 mod tests {
     use super::*;
 
-    use fret_app::App;
     use fret_core::{
         AppWindowId, Event, ExternalDragEvent, ExternalDragFile, ExternalDragFiles,
         ExternalDragKind, ExternalDropToken, KeyCode, MaterialDescriptor, MaterialId,
@@ -4985,6 +4937,7 @@ mod tests {
         PointerId, PointerType, Px, Rect, Size, SvgId, SvgService, TextBlobId, TextConstraints,
         TextInput, TextMetrics, TextService,
     };
+    use fret_runtime::Application;
     use fret_ui::UiTree;
     use fret_ui::declarative::render_root;
     use std::sync::{
@@ -5075,8 +5028,8 @@ mod tests {
     #[test]
     fn prompt_input_provider_text_model_receives_text_input() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let controlled_text = app.models_mut().insert(String::new());
@@ -5154,13 +5107,13 @@ mod tests {
     #[test]
     fn prompt_input_children_lane_accepts_scoped_builtin_parts() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let attachments = app.models_mut().insert(vec![AttachmentData::File(
             AttachmentFileData::new("att-1")
                 .filename("design.png")
                 .media_type("image/png"),
         )]);
-        let on_submit: OnPromptInputSubmit = Arc::new(|_host, _action_cx, _message, _reason| {});
+        let on_submit: OnPromptInputSubmit = Arc::new(|_host, _message, _reason| {});
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(240.0), Px(180.0)),
@@ -5194,10 +5147,10 @@ mod tests {
     #[test]
     fn prompt_input_tools_child_builder_accepts_deferred_action_menu() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let attachments = app.models_mut().insert(Vec::<AttachmentData>::new());
-        let on_submit: OnPromptInputSubmit = Arc::new(|_host, _action_cx, _message, _reason| {});
-        let on_add_attachments: OnActivate = Arc::new(|_host, _action_cx, _reason| {});
+        let on_submit: OnPromptInputSubmit = Arc::new(|_host, _message, _reason| {});
+        let on_add_attachments: OnActivate = Arc::new(|_host, _reason| {});
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(240.0), Px(180.0)),
@@ -5251,10 +5204,10 @@ mod tests {
             Size::new(Px(240.0), Px(180.0)),
         );
 
-        let mut app = App::new();
+        let mut app = Application::new();
         let value = app.models_mut().insert(Some(Arc::<str>::from("gpt-4o")));
         let open = app.models_mut().insert(false);
-        let on_submit: OnPromptInputSubmit = Arc::new(|_host, _action_cx, _message, _reason| {});
+        let on_submit: OnPromptInputSubmit = Arc::new(|_host, _message, _reason| {});
 
         let _element =
             fret_ui::elements::with_element_cx(&mut app, window, bounds, "prompt-input", |cx| {
@@ -5298,8 +5251,8 @@ mod tests {
             Size::new(Px(320.0), Px(220.0)),
         );
 
-        let mut app = App::new();
-        let on_submit: OnPromptInputSubmit = Arc::new(|_host, _action_cx, _message, _reason| {});
+        let mut app = Application::new();
+        let on_submit: OnPromptInputSubmit = Arc::new(|_host, _message, _reason| {});
 
         let _element =
             fret_ui::elements::with_element_cx(&mut app, window, bounds, "prompt-input", |cx| {
@@ -5368,8 +5321,8 @@ mod tests {
     #[test]
     fn prompt_input_on_submit_receives_message_and_supersedes_legacy_on_send() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let text = app.models_mut().insert(String::new());
@@ -5379,13 +5332,13 @@ mod tests {
 
         let on_submit: OnPromptInputSubmit = {
             let submitted = submitted.clone();
-            Arc::new(move |_host, _action_cx, message, _reason| {
+            Arc::new(move |_host, message, _reason| {
                 submitted.lock().unwrap().push(message);
             })
         };
         let on_send: OnActivate = {
             let legacy_send_count = legacy_send_count.clone();
-            Arc::new(move |_host, _action_cx, _reason| {
+            Arc::new(move |_host, _reason| {
                 legacy_send_count.fetch_add(1, Ordering::SeqCst);
             })
         };
@@ -5495,8 +5448,8 @@ mod tests {
             Size::new(Px(240.0), Px(180.0)),
         );
 
-        let mut app = App::new();
-        let on_add_attachments: OnActivate = Arc::new(|_host, _action_cx, _reason| {});
+        let mut app = Application::new();
+        let on_add_attachments: OnActivate = Arc::new(|_host, _reason| {});
         let entries = fret_ui::elements::with_element_cx(
             &mut app,
             window,
@@ -5552,15 +5505,15 @@ mod tests {
     #[test]
     fn prompt_input_drop_respects_max_files_and_emits_error() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let attachments = app.models_mut().insert(Vec::<AttachmentData>::new());
         let errors: Arc<Mutex<Vec<PromptInputErrorCode>>> = Arc::new(Mutex::new(Vec::new()));
         let on_error: OnPromptInputError = {
             let errors = errors.clone();
-            Arc::new(move |_host, _action_cx, err| {
+            Arc::new(move |_host, err| {
                 errors.lock().unwrap().push(err.code);
             })
         };
@@ -5631,15 +5584,15 @@ mod tests {
     #[test]
     fn prompt_input_drop_accept_and_size_errors_do_not_add_attachments() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let attachments = app.models_mut().insert(Vec::<AttachmentData>::new());
         let errors: Arc<Mutex<Vec<PromptInputErrorCode>>> = Arc::new(Mutex::new(Vec::new()));
         let on_error: OnPromptInputError = {
             let errors = errors.clone();
-            Arc::new(move |_host, _action_cx, err| {
+            Arc::new(move |_host, err| {
                 errors.lock().unwrap().push(err.code);
             })
         };

@@ -11,7 +11,7 @@ fn context_menu_popup_arrow_keys_move_focus_between_items() {
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
 
@@ -67,7 +67,7 @@ fn context_menu_popup_arrow_keys_move_focus_between_items() {
         Modifiers::default(),
     );
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     ui.request_semantics_snapshot();
     let _root = run_frame(
         &mut ui,
@@ -126,7 +126,7 @@ fn context_menu_popup_arrow_keys_move_focus_between_items() {
         Modifiers::default(),
     );
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     ui.request_semantics_snapshot();
     let _root = run_frame(
         &mut ui,
@@ -184,7 +184,7 @@ fn context_menu_popup_arrow_keys_move_focus_between_items() {
         Modifiers::default(),
     );
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     ui.request_semantics_snapshot();
     let _root = run_frame(
         &mut ui,

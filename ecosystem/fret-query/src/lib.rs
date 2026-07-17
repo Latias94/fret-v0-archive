@@ -46,7 +46,9 @@ pub use fret_executor::{
     FutureSpawnRejectReason, FutureSpawnRejected, LegacyFutureSpawner, LegacyFutureSpawnerHandle,
     LegacyLocalFutureDriver, LegacySendFutureDriver,
 };
-use fret_runtime::{DispatcherHandle, InboxDrainHost, InboxDrainRegistry, Model, ModelId, UiHost};
+use fret_runtime::{
+    Application, DispatcherHandle, InboxDrainHost, InboxDrainRegistry, Model, ModelId,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum QueryStatus {
@@ -1135,7 +1137,7 @@ impl QueryClient {
         }
     }
 
-    fn ensure_registered<H: UiHost>(&mut self, app: &mut H) {
+    fn ensure_registered(&mut self, app: &mut Application) {
         if self.runtime.registered.swap(true, Ordering::SeqCst) {
             return;
         }
@@ -1209,16 +1211,15 @@ impl QueryClient {
         updated
     }
 
-    pub fn use_query<H, T>(
+    pub fn use_query<T>(
         &mut self,
-        app: &mut H,
+        app: &mut Application,
         window: AppWindowId,
         key: QueryKey<T>,
         policy: QueryPolicy,
         fetch: impl FnOnce(CancellationToken) -> Result<T, QueryError> + Send + 'static,
     ) -> QueryHandle<T>
     where
-        H: UiHost,
         T: Any + Send + Sync + 'static,
     {
         self.ensure_registered(app);
@@ -1252,16 +1253,15 @@ impl QueryClient {
     ///
     /// This requires installing a `LegacyFutureSpawnerHandle` as a global (e.g. a tokio-backed spawner),
     /// so `fret-query` can integrate with any async runtime without forcing one in the kernel.
-    pub fn use_query_async<H, T, Fut>(
+    pub fn use_query_async<T, Fut>(
         &mut self,
-        app: &mut H,
+        app: &mut Application,
         window: AppWindowId,
         key: QueryKey<T>,
         policy: QueryPolicy,
         fetch: impl FnOnce(CancellationToken) -> Fut + Send + 'static,
     ) -> QueryHandle<T>
     where
-        H: UiHost,
         T: Any + Send + Sync + 'static,
         Fut: Future<Output = Result<T, QueryError>> + Send + 'static,
     {
@@ -1320,16 +1320,15 @@ impl QueryClient {
     }
 
     /// Use a query whose fetch function is an async `!Send` future (typically wasm).
-    pub fn use_query_async_local<H, T, Fut>(
+    pub fn use_query_async_local<T, Fut>(
         &mut self,
-        app: &mut H,
+        app: &mut Application,
         window: AppWindowId,
         key: QueryKey<T>,
         policy: QueryPolicy,
         fetch: impl FnOnce(CancellationToken) -> Fut + 'static,
     ) -> QueryHandle<T>
     where
-        H: UiHost,
         T: Any + Send + Sync + 'static,
         Fut: Future<Output = Result<T, QueryError>> + 'static,
     {
@@ -1391,16 +1390,15 @@ impl QueryClient {
     ///
     /// This is semantically equivalent to calling [`QueryClient::use_query`] at least once, but is
     /// intended for non-render paths (e.g. hover prefetch, navigation intent, service warmup).
-    pub fn prefetch<H, T>(
+    pub fn prefetch<T>(
         &mut self,
-        app: &mut H,
+        app: &mut Application,
         window: AppWindowId,
         key: QueryKey<T>,
         policy: QueryPolicy,
         fetch: impl FnOnce(CancellationToken) -> Result<T, QueryError> + Send + 'static,
     ) -> QueryHandle<T>
     where
-        H: UiHost,
         T: Any + Send + Sync + 'static,
     {
         self.use_query(app, window, key, policy, fetch)
@@ -1411,48 +1409,45 @@ impl QueryClient {
     /// Note: inflight behavior is still controlled by [`QueryPolicy`]:
     /// - if `dedupe_inflight=true`, an inflight request will not be duplicated.
     /// - if `cancel_mode=CancelInFlight`, the previous inflight task is canceled before starting.
-    pub fn refetch<H, T>(
+    pub fn refetch<T>(
         &mut self,
-        app: &mut H,
+        app: &mut Application,
         window: AppWindowId,
         key: QueryKey<T>,
         policy: QueryPolicy,
         fetch: impl FnOnce(CancellationToken) -> Result<T, QueryError> + Send + 'static,
     ) -> QueryHandle<T>
     where
-        H: UiHost,
         T: Any + Send + Sync + 'static,
     {
         self.invalidate(app, key);
         self.use_query(app, window, key, policy, fetch)
     }
 
-    pub fn prefetch_async<H, T, Fut>(
+    pub fn prefetch_async<T, Fut>(
         &mut self,
-        app: &mut H,
+        app: &mut Application,
         window: AppWindowId,
         key: QueryKey<T>,
         policy: QueryPolicy,
         fetch: impl FnOnce(CancellationToken) -> Fut + Send + 'static,
     ) -> QueryHandle<T>
     where
-        H: UiHost,
         T: Any + Send + Sync + 'static,
         Fut: Future<Output = Result<T, QueryError>> + Send + 'static,
     {
         self.use_query_async(app, window, key, policy, fetch)
     }
 
-    pub fn refetch_async<H, T, Fut>(
+    pub fn refetch_async<T, Fut>(
         &mut self,
-        app: &mut H,
+        app: &mut Application,
         window: AppWindowId,
         key: QueryKey<T>,
         policy: QueryPolicy,
         fetch: impl FnOnce(CancellationToken) -> Fut + Send + 'static,
     ) -> QueryHandle<T>
     where
-        H: UiHost,
         T: Any + Send + Sync + 'static,
         Fut: Future<Output = Result<T, QueryError>> + Send + 'static,
     {
@@ -1460,32 +1455,30 @@ impl QueryClient {
         self.use_query_async(app, window, key, policy, fetch)
     }
 
-    pub fn prefetch_async_local<H, T, Fut>(
+    pub fn prefetch_async_local<T, Fut>(
         &mut self,
-        app: &mut H,
+        app: &mut Application,
         window: AppWindowId,
         key: QueryKey<T>,
         policy: QueryPolicy,
         fetch: impl FnOnce(CancellationToken) -> Fut + 'static,
     ) -> QueryHandle<T>
     where
-        H: UiHost,
         T: Any + Send + Sync + 'static,
         Fut: Future<Output = Result<T, QueryError>> + 'static,
     {
         self.use_query_async_local(app, window, key, policy, fetch)
     }
 
-    pub fn refetch_async_local<H, T, Fut>(
+    pub fn refetch_async_local<T, Fut>(
         &mut self,
-        app: &mut H,
+        app: &mut Application,
         window: AppWindowId,
         key: QueryKey<T>,
         policy: QueryPolicy,
         fetch: impl FnOnce(CancellationToken) -> Fut + 'static,
     ) -> QueryHandle<T>
     where
-        H: UiHost,
         T: Any + Send + Sync + 'static,
         Fut: Future<Output = Result<T, QueryError>> + 'static,
     {
@@ -1502,9 +1495,8 @@ impl QueryClient {
     /// Notes:
     /// - Cancellation is cooperative (fetch implementations should check the `CancellationToken`).
     /// - A canceled task completion (if it still produces one) will be ignored as stale.
-    pub fn cancel_inflight<H, T>(&mut self, app: &mut H, key: QueryKey<T>)
+    pub fn cancel_inflight<T>(&mut self, app: &mut Application, key: QueryKey<T>)
     where
-        H: UiHost,
         T: Any + Send + Sync + 'static,
     {
         let key_id = key.id();
@@ -1579,9 +1571,8 @@ impl QueryClient {
         }
     }
 
-    pub fn invalidate<H, T>(&mut self, _app: &mut H, key: QueryKey<T>)
+    pub fn invalidate<T>(&mut self, _app: &mut Application, key: QueryKey<T>)
     where
-        H: UiHost,
         T: Any + Send + Sync + 'static,
     {
         let key_id = key.id();
@@ -1789,9 +1780,9 @@ impl QueryClient {
         remounted
     }
 
-    fn should_fetch<H: UiHost, T: Any + Send + Sync + 'static>(
+    fn should_fetch<T: Any + Send + Sync + 'static>(
         &self,
-        app: &mut H,
+        app: &mut Application,
         model: &Model<QueryState<T>>,
         key: QueryKeyId,
         now: Instant,
@@ -2016,9 +2007,9 @@ impl QueryClient {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn start_fetch<H, T>(
+    fn start_fetch<T>(
         &mut self,
-        app: &mut H,
+        app: &mut Application,
         window: AppWindowId,
         key: QueryKey<T>,
         policy: QueryPolicy,
@@ -2026,7 +2017,6 @@ impl QueryClient {
         fetch: impl FnOnce(CancellationToken) -> Result<T, QueryError> + Send + 'static,
         now: Instant,
     ) where
-        H: UiHost,
         T: Any + Send + Sync + 'static,
     {
         let key_id = key.id();
@@ -2077,9 +2067,9 @@ impl QueryClient {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn start_fetch_async<H, T, Fut>(
+    fn start_fetch_async<T, Fut>(
         &mut self,
-        app: &mut H,
+        app: &mut Application,
         window: AppWindowId,
         key: QueryKey<T>,
         policy: QueryPolicy,
@@ -2088,7 +2078,6 @@ impl QueryClient {
         fetch: impl FnOnce(CancellationToken) -> Fut + Send + 'static,
         now: Instant,
     ) where
-        H: UiHost,
         T: Any + Send + Sync + 'static,
         Fut: Future<Output = Result<T, QueryError>> + Send + 'static,
     {
@@ -2150,9 +2139,9 @@ impl QueryClient {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn start_fetch_async_local<H, T, Fut>(
+    fn start_fetch_async_local<T, Fut>(
         &mut self,
-        app: &mut H,
+        app: &mut Application,
         window: AppWindowId,
         key: QueryKey<T>,
         policy: QueryPolicy,
@@ -2161,7 +2150,6 @@ impl QueryClient {
         fetch: impl FnOnce(CancellationToken) -> Fut + 'static,
         now: Instant,
     ) where
-        H: UiHost,
         T: Any + Send + Sync + 'static,
         Fut: Future<Output = Result<T, QueryError>> + 'static,
     {
@@ -2330,9 +2318,9 @@ fn apply_query_retry_state<T: Any + Send + Sync + 'static>(
     state.retry = retry;
 }
 
-pub fn with_query_client<H: UiHost, R>(
-    app: &mut H,
-    f: impl FnOnce(&mut QueryClient, &mut H) -> R,
+pub fn with_query_client<R>(
+    app: &mut Application,
+    f: impl FnOnce(&mut QueryClient, &mut Application) -> R,
 ) -> Option<R> {
     let dispatcher = app.global::<DispatcherHandle>()?.clone();
     Some(app.with_global_mut_untracked(
@@ -2374,7 +2362,7 @@ pub mod ui {
     use super::*;
     use std::future::Future;
 
-    use fret_ui::{ElementContext, UiHost};
+    use fret_ui::ElementContext;
 
     pub trait QueryElementContextExt {
         fn use_query<T: Any + Send + Sync + 'static>(
@@ -2405,7 +2393,7 @@ pub mod ui {
             Fut: Future<Output = Result<T, QueryError>> + 'static;
     }
 
-    impl<'a, H: UiHost> QueryElementContextExt for ElementContext<'a, H> {
+    impl QueryElementContextExt for ElementContext<'_> {
         fn use_query<T: Any + Send + Sync + 'static>(
             &mut self,
             key: QueryKey<T>,
@@ -2495,11 +2483,11 @@ mod tests {
     use std::future::Future;
     use std::pin::Pin;
 
-    use fret_app::App;
     use fret_executor::{
         ExecutionStatus, FutureDrain, FutureDrainClaimed, FutureSpawnRejectReason,
         FutureSpawnRejected, InboxConfig, LegacyLocalFutureDriver, LegacySendFutureDriver,
     };
+    use fret_runtime::Application;
     use fret_runtime::{DispatchPriority, Dispatcher, ExecCapabilities, Runnable};
     use pollster::block_on;
 
@@ -2541,7 +2529,7 @@ mod tests {
         }
     }
 
-    fn drain_inboxes(app: &mut App, window: Option<AppWindowId>) -> bool {
+    fn drain_inboxes(app: &mut Application, window: Option<AppWindowId>) -> bool {
         app.with_global_mut_untracked(InboxDrainRegistry::default, |registry, app| {
             registry.drain_all(app, window)
         })
@@ -2638,7 +2626,7 @@ mod tests {
 
     #[test]
     fn dedupes_inflight_by_default() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let dispatcher = Arc::new(TestDispatcher::default());
         let dispatcher_handle: DispatcherHandle = dispatcher.clone();
         app.set_global::<DispatcherHandle>(dispatcher_handle);
@@ -2657,7 +2645,7 @@ mod tests {
 
     #[test]
     fn keep_inflight_retains_superseded_task_until_terminal() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let dispatcher = Arc::new(TestDispatcher::default());
         let dispatcher_handle: DispatcherHandle = dispatcher.clone();
         app.set_global::<DispatcherHandle>(dispatcher_handle);
@@ -2762,7 +2750,7 @@ mod tests {
 
     #[test]
     fn invalidate_triggers_refetch() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let dispatcher = Arc::new(TestDispatcher::default());
         let dispatcher_handle: DispatcherHandle = dispatcher.clone();
         app.set_global::<DispatcherHandle>(dispatcher_handle);
@@ -2798,7 +2786,7 @@ mod tests {
 
     #[test]
     fn use_query_async_fetches_and_applies() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let dispatcher = Arc::new(TestDispatcher::default());
         let dispatcher_handle: DispatcherHandle = dispatcher.clone();
         app.set_global::<DispatcherHandle>(dispatcher_handle);
@@ -2833,7 +2821,7 @@ mod tests {
 
     #[test]
     fn local_completion_drained_before_spawn_returns_does_not_leave_phantom_inflight() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let dispatcher: DispatcherHandle = Arc::new(TestDispatcher::default());
         app.set_global::<DispatcherHandle>(dispatcher);
         let spawner: LegacyFutureSpawnerHandle = Arc::new(ReentrantLocalSpawner);
@@ -2843,7 +2831,7 @@ mod tests {
         let key = QueryKey::<u32>::new("test.query.reentrant_spawn.v1", &0u32);
         let handle = with_query_client(&mut app, |client, app| {
             let runtime = client.runtime.clone();
-            let mut host = App::new();
+            let mut host = Application::new();
             *host.models_mut() = app.models().clone();
             REENTRANT_QUERY_DRAIN.with(|slot| {
                 assert!(slot.borrow().is_none());
@@ -2886,7 +2874,7 @@ mod tests {
 
     #[test]
     fn completion_flood_cannot_leave_the_oldest_query_loading() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let dispatcher = Arc::new(TestDispatcher::default());
         let dispatcher_handle: DispatcherHandle = dispatcher.clone();
         app.set_global::<DispatcherHandle>(dispatcher_handle);
@@ -2927,7 +2915,7 @@ mod tests {
 
     #[test]
     fn rejected_send_spawn_transitions_query_to_terminal_error() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let dispatcher = Arc::new(TestDispatcher::default());
         let dispatcher_handle: DispatcherHandle = dispatcher.clone();
         app.set_global::<DispatcherHandle>(dispatcher_handle);
@@ -2956,7 +2944,7 @@ mod tests {
 
     #[test]
     fn dropped_send_future_transitions_query_to_terminal_error() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let dispatcher = Arc::new(TestDispatcher::default());
         let dispatcher_handle: DispatcherHandle = dispatcher.clone();
         app.set_global::<DispatcherHandle>(dispatcher_handle);
@@ -2996,7 +2984,7 @@ mod tests {
 
     #[test]
     fn panicking_send_future_transitions_query_to_terminal_error() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let dispatcher = Arc::new(TestDispatcher::default());
         let dispatcher_handle: DispatcherHandle = dispatcher.clone();
         app.set_global::<DispatcherHandle>(dispatcher_handle);
@@ -3031,7 +3019,7 @@ mod tests {
 
     #[test]
     fn panicking_background_fetch_transitions_query_to_terminal_error() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let dispatcher = Arc::new(TestDispatcher::default());
         let dispatcher_handle: DispatcherHandle = dispatcher.clone();
         app.set_global::<DispatcherHandle>(dispatcher_handle);
@@ -3058,7 +3046,7 @@ mod tests {
 
     #[test]
     fn use_query_async_local_fetches_and_applies() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let dispatcher = Arc::new(TestDispatcher::default());
         let dispatcher_handle: DispatcherHandle = dispatcher.clone();
         app.set_global::<DispatcherHandle>(dispatcher_handle);
@@ -3086,7 +3074,7 @@ mod tests {
 
     #[test]
     fn refetch_forces_fetch_when_fresh() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let dispatcher = Arc::new(TestDispatcher::default());
         let dispatcher_handle: DispatcherHandle = dispatcher.clone();
         app.set_global::<DispatcherHandle>(dispatcher_handle);
@@ -3133,7 +3121,7 @@ mod tests {
 
     #[test]
     fn stale_time_does_not_refetch_while_continuously_observed() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let dispatcher = Arc::new(TestDispatcher::default());
         let dispatcher_handle: DispatcherHandle = dispatcher.clone();
         app.set_global::<DispatcherHandle>(dispatcher_handle);
@@ -3172,7 +3160,7 @@ mod tests {
 
     #[test]
     fn stale_time_refetches_on_remount_after_frame_gap() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let dispatcher = Arc::new(TestDispatcher::default());
         let dispatcher_handle: DispatcherHandle = dispatcher.clone();
         app.set_global::<DispatcherHandle>(dispatcher_handle);
@@ -3208,7 +3196,7 @@ mod tests {
 
     #[test]
     fn remount_does_not_refetch_when_data_is_still_fresh() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let dispatcher = Arc::new(TestDispatcher::default());
         let dispatcher_handle: DispatcherHandle = dispatcher.clone();
         app.set_global::<DispatcherHandle>(dispatcher_handle);
@@ -3244,7 +3232,7 @@ mod tests {
 
     #[test]
     fn remount_does_not_refetch_error_without_retry_policy() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let dispatcher = Arc::new(TestDispatcher::default());
         let dispatcher_handle: DispatcherHandle = dispatcher.clone();
         app.set_global::<DispatcherHandle>(dispatcher_handle);
@@ -3287,7 +3275,7 @@ mod tests {
 
     #[test]
     fn gc_drops_cached_models() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let dispatcher = Arc::new(TestDispatcher::default());
         let dispatcher_handle: DispatcherHandle = dispatcher.clone();
         app.set_global::<DispatcherHandle>(dispatcher_handle);
@@ -3341,7 +3329,7 @@ mod tests {
 
     #[test]
     fn snapshot_reports_query_runtime_metadata() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let dispatcher = Arc::new(TestDispatcher::default());
         let dispatcher_handle: DispatcherHandle = dispatcher.clone();
         app.set_global::<DispatcherHandle>(dispatcher_handle);
@@ -3387,7 +3375,7 @@ mod tests {
 
     #[test]
     fn snapshot_excludes_evicted_entries_after_gc() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let dispatcher = Arc::new(TestDispatcher::default());
         let dispatcher_handle: DispatcherHandle = dispatcher.clone();
         app.set_global::<DispatcherHandle>(dispatcher_handle);
@@ -3437,7 +3425,7 @@ mod tests {
 
     #[test]
     fn retry_fixed_zero_delay_allows_followup_fetch_after_error() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let dispatcher = Arc::new(TestDispatcher::default());
         let dispatcher_handle: DispatcherHandle = dispatcher.clone();
         app.set_global::<DispatcherHandle>(dispatcher_handle);
@@ -3498,7 +3486,7 @@ mod tests {
 
     #[test]
     fn invalidate_namespace_cancels_inflight_and_ignores_stale_completion() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let dispatcher = Arc::new(TestDispatcher::default());
         let dispatcher_handle: DispatcherHandle = dispatcher.clone();
         app.set_global::<DispatcherHandle>(dispatcher_handle);

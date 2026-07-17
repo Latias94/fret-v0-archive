@@ -7,7 +7,7 @@
 //! surface instead of becoming public application protocol.
 
 use fret_core::{AppWindowId, DockNodeId, DockOp, PanelKey, WindowAnchor};
-use fret_runtime::{CreateWindowRequest, PlatformCapabilities, UiHost};
+use fret_runtime::{CreateWindowRequest, PlatformCapabilities};
 
 mod apply;
 mod auto_close;
@@ -33,14 +33,14 @@ pub(crate) fn dock_tear_off_supported(caps: Option<&PlatformCapabilities>) -> bo
 ///
 /// This is a small app-layer integration hook: it bumps the internal invalidation models that the
 /// dock host observes, forcing a layout pass on the next frame.
-pub fn request_dock_invalidation<H: UiHost>(
-    app: &mut H,
+pub fn request_dock_invalidation(
+    app: &mut fret_runtime::Application,
     windows: impl IntoIterator<Item = AppWindowId>,
 ) {
     layout_invalidation::invalidate_windows(app, windows);
 }
 
-pub(crate) fn handle_dock_op<H: UiHost>(app: &mut H, op: DockOp) -> bool {
+pub(crate) fn handle_dock_op(app: &mut fret_runtime::Application, op: DockOp) -> bool {
     DockRuntimeCoordinator::host_effects().handle_dock_op(app, op)
 }
 
@@ -49,12 +49,15 @@ pub(crate) fn handle_dock_op<H: UiHost>(app: &mut H, op: DockOp) -> bool {
 /// This is the route used by [`crate::DockSurface`]. Graph mutations are still applied through the
 /// core `DockOp` vocabulary, while docking-owned OS-window creates/closes are queued as
 /// [`DockRuntimeCommand`] instead of being pushed through the host effect queue.
-pub(crate) fn handle_dock_op_with_runtime_commands<H: UiHost>(app: &mut H, op: DockOp) -> bool {
+pub(crate) fn handle_dock_op_with_runtime_commands(
+    app: &mut fret_runtime::Application,
+    op: DockOp,
+) -> bool {
     DockRuntimeCoordinator::docking_commands().handle_dock_op(app, op)
 }
 
-pub(crate) fn request_float_panel_to_new_window<H: UiHost>(
-    app: &mut H,
+pub(crate) fn request_float_panel_to_new_window(
+    app: &mut fret_runtime::Application,
     source_window: AppWindowId,
     panel: PanelKey,
     anchor: Option<WindowAnchor>,
@@ -62,8 +65,8 @@ pub(crate) fn request_float_panel_to_new_window<H: UiHost>(
     request::queue_request_float_panel_to_new_window(app, source_window, panel, anchor)
 }
 
-pub(crate) fn request_float_panel_to_new_window_with_host_effects<H: UiHost>(
-    app: &mut H,
+pub(crate) fn request_float_panel_to_new_window_with_host_effects(
+    app: &mut fret_runtime::Application,
     source_window: AppWindowId,
     panel: PanelKey,
     anchor: Option<WindowAnchor>,
@@ -72,8 +75,8 @@ pub(crate) fn request_float_panel_to_new_window_with_host_effects<H: UiHost>(
 }
 
 /// Queue a docking-owned OS-window tear-off command for a tab stack.
-pub(crate) fn request_float_tabs_to_new_window<H: UiHost>(
-    app: &mut H,
+pub(crate) fn request_float_tabs_to_new_window(
+    app: &mut fret_runtime::Application,
     source_window: AppWindowId,
     source_tabs: DockNodeId,
     panel: PanelKey,
@@ -82,8 +85,8 @@ pub(crate) fn request_float_tabs_to_new_window<H: UiHost>(
     request::queue_request_float_tabs_to_new_window(app, source_window, source_tabs, panel, anchor)
 }
 
-pub(crate) fn request_float_tabs_to_new_window_with_host_effects<H: UiHost>(
-    app: &mut H,
+pub(crate) fn request_float_tabs_to_new_window_with_host_effects(
+    app: &mut fret_runtime::Application,
     source_window: AppWindowId,
     source_tabs: DockNodeId,
     panel: PanelKey,
@@ -93,16 +96,18 @@ pub(crate) fn request_float_tabs_to_new_window_with_host_effects<H: UiHost>(
 }
 
 /// Drain docking-owned runtime commands queued by [`crate::DockSurface`] or host adapters.
-pub(crate) fn take_runtime_commands<H: UiHost>(app: &mut H) -> Vec<DockRuntimeCommand> {
+pub(crate) fn take_runtime_commands(
+    app: &mut fret_runtime::Application,
+) -> Vec<DockRuntimeCommand> {
     commands::take_runtime_commands(app)
 }
 
-pub(crate) fn runtime_command_cursor<H: UiHost>(app: &mut H) -> u64 {
+pub(crate) fn runtime_command_cursor(app: &mut fret_runtime::Application) -> u64 {
     commands::runtime_command_cursor(app)
 }
 
-pub(crate) fn take_runtime_commands_since<H: UiHost>(
-    app: &mut H,
+pub(crate) fn take_runtime_commands_since(
+    app: &mut fret_runtime::Application,
     cursor: u64,
 ) -> Vec<DockRuntimeCommand> {
     commands::take_runtime_commands_since(app, cursor)
@@ -112,8 +117,8 @@ pub(crate) fn take_runtime_commands_since<H: UiHost>(
 ///
 /// Cancellation and missing-manager cleanup are queued as [`DockRuntimeCommand::CloseWindow`]
 /// instead of being pushed through the host effect queue.
-pub(crate) fn complete_queued_window_created<H: UiHost>(
-    app: &mut H,
+pub(crate) fn complete_queued_window_created(
+    app: &mut fret_runtime::Application,
     request: &CreateWindowRequest,
     new_window: AppWindowId,
 ) -> bool {
@@ -121,16 +126,16 @@ pub(crate) fn complete_queued_window_created<H: UiHost>(
 }
 
 #[cfg(test)]
-pub(crate) fn handle_dock_window_created<H: UiHost>(
-    app: &mut H,
+pub(crate) fn handle_dock_window_created(
+    app: &mut fret_runtime::Application,
     request: &CreateWindowRequest,
     new_window: AppWindowId,
 ) -> bool {
     DockRuntimeCoordinator::host_effects().window_created(app, request, new_window)
 }
 
-pub(crate) fn handle_dock_before_close_window<H: UiHost>(
-    app: &mut H,
+pub(crate) fn handle_dock_before_close_window(
+    app: &mut fret_runtime::Application,
     closing_window: AppWindowId,
     target_window: AppWindowId,
 ) -> bool {

@@ -2,13 +2,13 @@ use super::*;
 
 pub(super) fn handle_focus_step(
     svc: &mut UiDiagnosticsService,
-    app: &mut App,
+    app: &mut Application,
     window: AppWindowId,
     step_index: usize,
     step: UiActionStepV2,
     element_runtime: Option<&ElementRuntime>,
     semantics_snapshot: Option<&fret_core::SemanticsSnapshot>,
-    ui: Option<&mut UiTree<App>>,
+    ui: Option<&mut UiTree>,
     active: &mut ActiveScript,
     output: &mut UiScriptFrameOutput,
     force_dump_label: &mut Option<String>,
@@ -69,8 +69,18 @@ pub(super) fn handle_focus_step(
         return true;
     };
 
-    ui.set_focus(Some(node.id));
-    ui.publish_window_runtime_snapshots(app);
+    if let Err(error) =
+        dispatch_diagnostics_semantics_action(ui, app, window, node.id, SemanticsAction::Focus)
+    {
+        *force_dump_label = Some(format!(
+            "script-step-{step_index:04}-focus-semantics-action-failed"
+        ));
+        *stop_script = true;
+        *failure_reason = Some(format!("focus_{error}"));
+        active.v2_step_state = None;
+        output.request_redraw = true;
+        return true;
+    }
     let injected_step_index = step_index.min(u32::MAX as usize) as u32;
     record_focus_trace(
         &mut active.focus_trace,
@@ -126,14 +136,13 @@ pub(super) fn handle_focus_step(
 
 pub(super) fn handle_activate_step(
     svc: &mut UiDiagnosticsService,
-    app: &mut App,
-    services: &mut dyn fret_core::UiServices,
+    app: &mut Application,
     window: AppWindowId,
     step_index: usize,
     step: UiActionStepV2,
     element_runtime: Option<&ElementRuntime>,
     semantics_snapshot: Option<&fret_core::SemanticsSnapshot>,
-    ui: Option<&mut UiTree<App>>,
+    ui: Option<&mut UiTree>,
     active: &mut ActiveScript,
     output: &mut UiScriptFrameOutput,
     force_dump_label: &mut Option<String>,
@@ -196,13 +205,18 @@ pub(super) fn handle_activate_step(
         return true;
     };
 
-    fret_ui_app::accessibility_actions::invoke_with_role(
-        ui,
-        app,
-        services,
-        node.id,
-        Some(node.role),
-    );
+    if let Err(error) =
+        dispatch_diagnostics_semantics_action(ui, app, window, node.id, SemanticsAction::Invoke)
+    {
+        *force_dump_label = Some(format!(
+            "script-step-{step_index:04}-activate-semantics-action-failed"
+        ));
+        *stop_script = true;
+        *failure_reason = Some(format!("activate_{error}"));
+        active.v2_step_state = None;
+        output.request_redraw = true;
+        return true;
+    }
     let injected_step_index = step_index.min(u32::MAX as usize) as u32;
     active.last_injected_step = Some(injected_step_index);
     active.next_step = active.next_step.saturating_add(1);

@@ -8,9 +8,9 @@ use fret_ui_shadcn::{facade as shadcn, prelude::*};
 
 const CMD_NAV_SONNER: &str = "ui_gallery.nav.select.sonner";
 
-fn centered<B>(body: B) -> impl IntoUiElement<fret_app::App> + use<B>
+fn centered<B>(body: B) -> impl IntoUiElement + use<B>
 where
-    B: IntoUiElement<fret_app::App>,
+    B: IntoUiElement,
 {
     ui::h_flex(move |cx| [body.into_element(cx)])
         .layout(LayoutRefinement::default().w_full())

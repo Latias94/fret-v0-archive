@@ -1,5 +1,5 @@
-use fret_runtime::PlatformCapabilities;
-use fret_ui::{Theme, UiHost};
+use fret_runtime::{Application, PlatformCapabilities};
+use fret_ui::Theme;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DegradationReason {
@@ -29,7 +29,7 @@ pub struct RecipeDiagnostics {
     pub degraded: Vec<RecipeDegradedEvent>,
 }
 
-pub fn report_recipe_degraded<H: UiHost>(app: &mut H, event: RecipeDegradedEvent) {
+pub fn report_recipe_degraded(app: &mut Application, event: RecipeDegradedEvent) {
     app.with_global_mut_untracked(RecipeDiagnostics::default, |diag, _app| {
         diag.degraded.push(event);
     });
@@ -62,7 +62,7 @@ impl<T> ResolvedWithFallback<T> {
         }
     }
 
-    pub fn report_if_degraded<H: UiHost>(&self, app: &mut H) {
+    pub fn report_if_degraded(&self, app: &mut Application) {
         if !self.degraded {
             return;
         }

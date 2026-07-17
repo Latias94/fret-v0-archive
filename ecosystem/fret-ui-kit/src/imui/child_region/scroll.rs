@@ -1,5 +1,5 @@
+use fret_ui::ElementContext;
 use fret_ui::element::AnyElement;
-use fret_ui::{ElementContext, UiHost};
 
 use super::super::{ImUiFacade, containers::build_imui_children_with_focus};
 
@@ -9,8 +9,8 @@ mod types;
 use chrome::apply_child_region_scroll_chrome;
 pub(super) use types::ChildRegionScrollInput;
 
-pub(super) fn child_region_scroll_element<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn child_region_scroll_element<H>(
+    cx: &mut ElementContext<'_>,
     input: ChildRegionScrollInput<impl for<'cx2, 'a2> FnOnce(&mut ImUiFacade<'cx2, 'a2, H>)>,
 ) -> AnyElement {
     let ChildRegionScrollInput {

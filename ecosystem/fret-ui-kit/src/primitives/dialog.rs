@@ -17,12 +17,12 @@
 use std::sync::Arc;
 
 use fret_runtime::Model;
+use fret_ui::ElementContext;
 use fret_ui::element::{
     AnyElement, ContainerProps, Elements, InsetStyle, LayoutStyle, Length, PositionStyle,
     PressableA11y, PressableProps, SizeStyle,
 };
 use fret_ui::elements::GlobalElementId;
-use fret_ui::{ElementContext, UiHost};
 
 use crate::declarative::ModelWatchExt;
 use crate::primitives::dismissable_layer::{DismissReason, DismissRequestCx, OnDismissRequest};
@@ -74,8 +74,8 @@ impl DialogCloseAutoFocusGuardPolicy {
 ///   request is prevented.
 /// - The returned close hook runs the caller hook (if any) and then applies the guard policy
 ///   unless the caller prevented default.
-pub fn dialog_close_auto_focus_guard_hooks<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn dialog_close_auto_focus_guard_hooks(
+    cx: &mut ElementContext<'_>,
     policy: DialogCloseAutoFocusGuardPolicy,
     open: Model<bool>,
     on_dismiss_request: Option<OnDismissRequest>,
@@ -104,9 +104,9 @@ pub fn dialog_close_auto_focus_guard_hooks<H: UiHost>(
         let user_dismiss_request = on_dismiss_request.clone();
         let open_for_default_close = open.clone();
         let dismiss_reason_for_hook = dismiss_reason.clone();
-        let handler: OnDismissRequest = Arc::new(move |host, cx, req| {
+        let handler: OnDismissRequest = Arc::new(move |host, req| {
             if let Some(user) = user_dismiss_request.as_ref() {
-                user(host, cx, req);
+                user(host, req);
             }
 
             if !req.default_prevented() {
@@ -115,16 +115,12 @@ pub fn dialog_close_auto_focus_guard_hooks<H: UiHost>(
                     DismissReason::FocusOutside => policy.prevent_on_focus_outside,
                     _ => false,
                 };
-                let _ = host.models_mut().update(&dismiss_reason_for_hook, |v| {
+                host.update_model(&dismiss_reason_for_hook, |v| {
                     *v = should_store.then_some(req.reason);
                 });
-                let _ = host
-                    .models_mut()
-                    .update(&open_for_default_close, |v| *v = false);
+                host.update_model(&open_for_default_close, |v| *v = false);
             } else {
-                let _ = host
-                    .models_mut()
-                    .update(&dismiss_reason_for_hook, |v| *v = None);
+                host.update_model(&dismiss_reason_for_hook, |v| *v = None);
             }
         });
         handler
@@ -133,19 +129,13 @@ pub fn dialog_close_auto_focus_guard_hooks<H: UiHost>(
     let on_close_auto_focus: Option<OnCloseAutoFocus> = should_install_close.then(|| {
         let dismiss_reason_for_close = dismiss_reason.clone();
         let user = on_close_auto_focus.clone();
-        let handler: OnCloseAutoFocus = Arc::new(move |host, cx, req| {
+        let handler: OnCloseAutoFocus = Arc::new(move |host, req| {
             if let Some(user) = user.as_ref() {
-                user(host, cx, req);
+                user(host, req);
             }
 
-            let reason = host
-                .models_mut()
-                .read(&dismiss_reason_for_close, |v| *v)
-                .ok()
-                .flatten();
-            let _ = host
-                .models_mut()
-                .update(&dismiss_reason_for_close, |v| *v = None);
+            let reason = host.read_model(&dismiss_reason_for_close, |v| *v).flatten();
+            host.update_model(&dismiss_reason_for_close, |v| *v = None);
 
             if req.default_prevented() {
                 return;
@@ -228,8 +218,8 @@ pub fn dialog_root_name(id: GlobalElementId) -> String {
 /// This is a convenience helper for authoring Radix-shaped dialog roots:
 /// - if `controlled_open` is provided, it is used directly
 /// - otherwise an internal model is created (once) using `default_open` (Radix `defaultOpen`)
-pub fn dialog_use_open_model<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn dialog_use_open_model(
+    cx: &mut ElementContext<'_>,
     controlled_open: Option<Model<bool>>,
     default_open: impl FnOnce() -> bool,
 ) -> crate::primitives::controllable_state::ControllableModel<bool> {
@@ -282,9 +272,9 @@ impl DialogRoot {
         self.options.clone()
     }
 
-    pub fn modal_request_with_dismiss_handler<H: UiHost, I, T>(
+    pub fn modal_request_with_dismiss_handler<I, T>(
         &self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         id: GlobalElementId,
         trigger: GlobalElementId,
         presence: OverlayPresence,
@@ -293,7 +283,7 @@ impl DialogRoot {
     ) -> OverlayRequest
     where
         I: IntoIterator<Item = T>,
-        T: IntoUiElement<H>,
+        T: IntoUiElement,
     {
         let children = collect_children(cx, children);
         modal_dialog_request_with_options_and_dismiss_handler(
@@ -308,19 +298,19 @@ impl DialogRoot {
     }
 
     /// Returns a `Model<bool>` that behaves like Radix `useControllableState` for `open`.
-    pub fn use_open_model<H: UiHost>(
+    pub fn use_open_model(
         &self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
     ) -> crate::primitives::controllable_state::ControllableModel<bool> {
         dialog_use_open_model(cx, self.open.clone(), || self.default_open)
     }
 
-    pub fn open_model<H: UiHost>(&self, cx: &mut ElementContext<'_, H>) -> Model<bool> {
+    pub fn open_model(&self, cx: &mut ElementContext<'_>) -> Model<bool> {
         self.use_open_model(cx).model()
     }
 
     /// Reads the current open value from the derived open model.
-    pub fn is_open<H: UiHost>(&self, cx: &mut ElementContext<'_, H>) -> bool {
+    pub fn is_open(&self, cx: &mut ElementContext<'_>) -> bool {
         let open_model = self.open_model(cx);
         cx.watch_model(&open_model)
             .layout()
@@ -328,9 +318,9 @@ impl DialogRoot {
             .unwrap_or(false)
     }
 
-    pub fn modal_request<H: UiHost, I, T>(
+    pub fn modal_request<I, T>(
         &self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         id: GlobalElementId,
         trigger: GlobalElementId,
         presence: OverlayPresence,
@@ -338,7 +328,7 @@ impl DialogRoot {
     ) -> OverlayRequest
     where
         I: IntoIterator<Item = T>,
-        T: IntoUiElement<H>,
+        T: IntoUiElement,
     {
         let children = collect_children(cx, children);
         modal_dialog_request_with_options(
@@ -441,15 +431,15 @@ pub fn modal_barrier_layout() -> LayoutStyle {
 /// pressed.
 ///
 /// The barrier is intentionally skin-agnostic: pass any background/visual elements as `children`.
-pub fn modal_barrier<H: UiHost, I, T>(
-    cx: &mut ElementContext<'_, H>,
+pub fn modal_barrier<I, T>(
+    cx: &mut ElementContext<'_>,
     open: Model<bool>,
     dismiss_on_press: bool,
     children: I,
 ) -> AnyElement
 where
     I: IntoIterator<Item = T>,
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     modal_barrier_with_dismiss_handler(cx, open, dismiss_on_press, None, children)
 }
@@ -459,8 +449,8 @@ where
 ///
 /// When `on_dismiss_request` is provided and `dismiss_on_press` is enabled, barrier presses invoke
 /// the handler with `DismissReason::OutsidePress` and do not close `open` automatically.
-pub fn modal_barrier_with_dismiss_handler<H: UiHost, I, T>(
-    cx: &mut ElementContext<'_, H>,
+pub fn modal_barrier_with_dismiss_handler<I, T>(
+    cx: &mut ElementContext<'_>,
     open: Model<bool>,
     dismiss_on_press: bool,
     on_dismiss_request: Option<OnDismissRequest>,
@@ -468,7 +458,7 @@ pub fn modal_barrier_with_dismiss_handler<H: UiHost, I, T>(
 ) -> AnyElement
 where
     I: IntoIterator<Item = T>,
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     let layout = modal_barrier_layout();
     let children = collect_children(cx, children);
@@ -488,7 +478,7 @@ where
             move |cx, _st| {
                 if let Some(on_dismiss_request) = on_dismiss_request.clone() {
                     let open_for_dismiss = open.clone();
-                    cx.pressable_add_on_pointer_up(Arc::new(move |host, action_cx, up| {
+                    cx.pressable_add_on_pointer_up(Arc::new(move |host, up| {
                         let mut req = DismissRequestCx::new(DismissReason::OutsidePress {
                             pointer: Some(fret_ui::action::OutsidePressCx {
                                 pointer_id: up.pointer_id,
@@ -498,15 +488,15 @@ where
                                 click_count: up.click_count,
                             }),
                         });
-                        on_dismiss_request(host, action_cx, &mut req);
+                        on_dismiss_request(host.as_action(), &mut req);
                         if !req.default_prevented() {
-                            let _ = host.models_mut().update(&open_for_dismiss, |v| *v = false);
+                            host.update_model(&open_for_dismiss, |v| *v = false);
                         }
                         fret_ui::action::PressablePointerUpResult::SkipActivate
                     }));
                 } else {
-                    cx.pressable_add_on_pointer_up(Arc::new(move |host, _action_cx, _up| {
-                        let _ = host.models_mut().update(&open, |v| *v = false);
+                    cx.pressable_add_on_pointer_up(Arc::new(move |host, _up| {
+                        host.update_model(&open, |v| *v = false);
                         fret_ui::action::PressablePointerUpResult::SkipActivate
                     }));
                 }
@@ -527,8 +517,8 @@ where
 
 /// Convenience helper to assemble modal overlay children in a Radix-like order: barrier then
 /// content.
-pub fn modal_dialog_layer_elements<H: UiHost, I, T>(
-    cx: &mut ElementContext<'_, H>,
+pub fn modal_dialog_layer_elements<I, T>(
+    cx: &mut ElementContext<'_>,
     open: Model<bool>,
     options: DialogOptions,
     barrier_children: I,
@@ -536,7 +526,7 @@ pub fn modal_dialog_layer_elements<H: UiHost, I, T>(
 ) -> Elements
 where
     I: IntoIterator<Item = T>,
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     Elements::from([
         modal_barrier(cx, open, options.dismiss_on_overlay_press, barrier_children),
@@ -546,8 +536,8 @@ where
 
 /// Convenience helper to assemble modal overlay children in a Radix-like order (barrier then
 /// content), while routing barrier presses through an optional dismiss handler.
-pub fn modal_dialog_layer_elements_with_dismiss_handler<H: UiHost, I, T>(
-    cx: &mut ElementContext<'_, H>,
+pub fn modal_dialog_layer_elements_with_dismiss_handler<I, T>(
+    cx: &mut ElementContext<'_>,
     open: Model<bool>,
     options: DialogOptions,
     on_dismiss_request: Option<OnDismissRequest>,
@@ -556,7 +546,7 @@ pub fn modal_dialog_layer_elements_with_dismiss_handler<H: UiHost, I, T>(
 ) -> Elements
 where
     I: IntoIterator<Item = T>,
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     Elements::from([
         modal_barrier_with_dismiss_handler(
@@ -571,7 +561,7 @@ where
 }
 
 /// Requests a Radix-style modal dialog overlay for the current window.
-pub fn request_modal_dialog<H: UiHost>(cx: &mut ElementContext<'_, H>, request: OverlayRequest) {
+pub fn request_modal_dialog(cx: &mut ElementContext<'_>, request: OverlayRequest) {
     OverlayController::request(cx, request);
 }
 
@@ -582,13 +572,13 @@ mod tests {
     use crate::primitives::dismissable_layer::DismissReason;
     use std::sync::Arc;
 
-    use fret_app::App;
     use fret_core::AppWindowId;
     use fret_core::Event;
     use fret_core::{PathCommand, SvgId, SvgService};
     use fret_core::{PathConstraints, PathId, PathMetrics, PathService, PathStyle};
     use fret_core::{Point, Px, Rect, Size};
     use fret_core::{TextBlobId, TextConstraints, TextInput, TextMetrics, TextService};
+    use fret_runtime::Application;
     use fret_ui::UiTree;
     use fret_ui::element::{ContainerProps, ElementKind, LayoutStyle, Length, PressableProps};
     use fret_ui::elements::GlobalElementId;
@@ -660,7 +650,7 @@ mod tests {
     #[test]
     fn dialog_root_open_model_uses_controlled_model() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let b = bounds();
 
         let controlled = app.models_mut().insert(true);
@@ -685,10 +675,10 @@ mod tests {
 
     #[test]
     fn modal_dialog_request_with_options_and_dismiss_handler_sets_dismiss_handler() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let open = app.models_mut().insert(false);
 
-        let handler: OnDismissRequest = Arc::new(|_host, _cx, _req: &mut DismissRequestCx| {});
+        let handler: OnDismissRequest = Arc::new(|_action_cx, _req: &mut DismissRequestCx| {});
         let req = modal_dialog_request_with_options_and_dismiss_handler(
             GlobalElementId(0x123),
             GlobalElementId(0x123),
@@ -705,7 +695,7 @@ mod tests {
     #[test]
     fn apply_dialog_trigger_a11y_sets_controls_and_expanded() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let b = bounds();
 
         fret_ui::elements::with_element_cx(&mut app, window, b, "test", |cx| {
@@ -732,7 +722,7 @@ mod tests {
 
     #[test]
     fn modal_dialog_request_sets_default_root_name() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let open = app.models_mut().insert(false);
         let id = GlobalElementId(0x123);
         let trigger = GlobalElementId(0x456);
@@ -750,7 +740,7 @@ mod tests {
 
     #[test]
     fn modal_dialog_request_with_options_sets_initial_focus() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let open = app.models_mut().insert(false);
         let id = GlobalElementId(0x123);
         let trigger = GlobalElementId(0x456);
@@ -771,8 +761,8 @@ mod tests {
     #[test]
     fn modal_dialog_installs_barrier_root_for_semantics_snapshot() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let mut services = FakeServices::default();
@@ -796,7 +786,7 @@ mod tests {
         let overlay_children =
             fret_ui::elements::with_element_cx(&mut app, window, b, "modal", |cx| {
                 let content = cx.container(ContainerProps::default(), |_cx| Vec::new());
-                modal_dialog_layer_elements(
+                modal_dialog_layer_elements::<_, _>(
                     cx,
                     open.clone(),
                     DialogOptions::default(),
@@ -831,12 +821,12 @@ mod tests {
     #[test]
     fn modal_barrier_is_hidden_from_accessibility_tree_but_still_invokable() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let b = bounds();
         let open = app.models_mut().insert(true);
 
         let barrier = fret_ui::elements::with_element_cx(&mut app, window, b, "modal", |cx| {
-            modal_barrier(cx, open, true, Vec::<AnyElement>::new())
+            modal_barrier::<_, _>(cx, open, true, Vec::<AnyElement>::new())
         });
 
         let ElementKind::Pressable(PressableProps {
@@ -857,8 +847,8 @@ mod tests {
     #[test]
     fn modal_barrier_can_dismiss_on_press() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let mut services = FakeServices::default();
@@ -881,7 +871,7 @@ mod tests {
 
         let overlay_children =
             fret_ui::elements::with_element_cx(&mut app, window, b, "modal", |cx| {
-                vec![modal_barrier(
+                vec![modal_barrier::<_, _>(
                     cx,
                     open.clone(),
                     true,
@@ -948,8 +938,8 @@ mod tests {
     #[test]
     fn modal_barrier_can_route_dismissals_through_handler() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let mut services = FakeServices::default();
@@ -973,14 +963,14 @@ mod tests {
         let reason_cell: Arc<std::sync::Mutex<Option<DismissReason>>> =
             Arc::new(std::sync::Mutex::new(None));
         let reason_cell_for_handler = reason_cell.clone();
-        let handler: OnDismissRequest = Arc::new(move |_host, _cx, req| {
+        let handler: OnDismissRequest = Arc::new(move |_action_cx, req| {
             *reason_cell_for_handler.lock().expect("reason lock") = Some(req.reason);
             req.prevent_default();
         });
 
         let overlay_children =
             fret_ui::elements::with_element_cx(&mut app, window, b, "modal", |cx| {
-                vec![modal_barrier_with_dismiss_handler(
+                vec![modal_barrier_with_dismiss_handler::<_, _>(
                     cx,
                     open.clone(),
                     true,
@@ -1060,8 +1050,8 @@ mod tests {
     #[test]
     fn modal_dialog_focuses_first_focusable_descendant_by_default() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let mut services = FakeServices::default();
@@ -1103,7 +1093,7 @@ mod tests {
                     },
                 );
 
-                modal_dialog_layer_elements(
+                modal_dialog_layer_elements::<_, _>(
                     cx,
                     open.clone(),
                     DialogOptions::default(),

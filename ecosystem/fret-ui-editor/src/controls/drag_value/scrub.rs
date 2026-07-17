@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use fret_core::Px;
 use fret_ui::element::{AnyElement, LayoutStyle, Length, SizeStyle};
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 
 use crate::primitives::EditorDensity;
 use crate::primitives::chrome::ResolvedEditorFrameChrome;
@@ -32,8 +32,8 @@ pub(super) struct DragValueScrubFrameArgs {
     pub(super) value_test_id: Option<Arc<str>>,
 }
 
-pub(super) fn drag_value_scrub_frame<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn drag_value_scrub_frame(
+    cx: &mut ElementContext<'_>,
     args: DragValueScrubFrameArgs,
 ) -> AnyElement {
     let DragValueScrubFrameArgs {

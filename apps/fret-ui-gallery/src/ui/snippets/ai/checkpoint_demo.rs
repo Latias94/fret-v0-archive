@@ -5,7 +5,7 @@ use fret::app::AppRenderActionsExt as _;
 use fret::{AppComponentCx, UiChild};
 use fret_core::Px;
 use fret_ui::Invalidation;
-use fret_ui::action::{ActionCx, UiActionHost};
+use fret_ui::action::ActionCx;
 use fret_ui_ai as ui_ai;
 use fret_ui_kit::declarative::ElementContextThemeExt;
 use fret_ui_kit::declarative::style as decl_style;
@@ -58,25 +58,21 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
 
     let restore_to_checkpoint = {
         let visible_message_count_model = visible_message_count_model.clone();
-        move |host: &mut dyn UiActionHost, acx: ActionCx| {
-            let _ = host
-                .models_mut()
-                .update(&visible_message_count_model, |count| {
-                    *count = INITIAL_CHECKPOINTS[0].message_count;
-                });
-            host.request_redraw(acx.window);
+        move |host: &mut ActionCx<'_>| {
+            let _ = host.update_model(&visible_message_count_model, |count| {
+                *count = INITIAL_CHECKPOINTS[0].message_count;
+            });
+            host.request_redraw();
         }
     };
 
     let reset_demo = {
         let visible_message_count_model = visible_message_count_model.clone();
-        move |host: &mut dyn UiActionHost, acx: ActionCx| {
-            let _ = host
-                .models_mut()
-                .update(&visible_message_count_model, |count| {
-                    *count = INITIAL_MESSAGES.len();
-                });
-            host.request_redraw(acx.window);
+        move |host: &mut ActionCx<'_>| {
+            let _ = host.update_model(&visible_message_count_model, |count| {
+                *count = INITIAL_MESSAGES.len();
+            });
+            host.request_redraw();
         }
     };
 

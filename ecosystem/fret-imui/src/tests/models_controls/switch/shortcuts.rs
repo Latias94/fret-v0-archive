@@ -11,7 +11,7 @@ fn switch_model_activate_shortcut_is_scoped_to_focused_switch() {
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
 
@@ -28,7 +28,7 @@ fn switch_model_activate_shortcut_is_scoped_to_focused_switch() {
     let target_value = Rc::new(Cell::new(false));
     let other_value = Rc::new(Cell::new(false));
 
-    let render = |cx: &mut ElementContext<'_, TestHost>,
+    let render = |cx: &mut ElementContext<'_>,
                   target_value_out: &Rc<Cell<bool>>,
                   other_value_out: &Rc<Cell<bool>>| {
         crate::imui_raw(cx, |ui| {
@@ -94,7 +94,7 @@ fn switch_model_activate_shortcut_is_scoped_to_focused_switch() {
         },
     );
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let target_value_out = target_value.clone();
     let other_value_out = other_value.clone();
     let _root = run_frame(
@@ -120,7 +120,7 @@ fn switch_model_activate_shortcut_is_scoped_to_focused_switch() {
     );
     click_at(&mut ui, &mut app, &mut services, other);
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let target_value_out = target_value.clone();
     let other_value_out = other_value.clone();
     let _root = run_frame(
@@ -146,7 +146,7 @@ fn switch_model_activate_shortcut_is_scoped_to_focused_switch() {
         },
     );
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let target_value_out = target_value.clone();
     let other_value_out = other_value.clone();
     let _root = run_frame(
@@ -172,7 +172,7 @@ fn switch_model_activate_shortcut_is_scoped_to_focused_switch() {
     );
     click_at(&mut ui, &mut app, &mut services, target);
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let target_value_out = target_value.clone();
     let other_value_out = other_value.clone();
     let _root = run_frame(
@@ -198,7 +198,7 @@ fn switch_model_activate_shortcut_is_scoped_to_focused_switch() {
         },
     );
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let target_value_out = target_value.clone();
     let other_value_out = other_value.clone();
     let _root = run_frame(

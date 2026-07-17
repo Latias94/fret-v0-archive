@@ -229,10 +229,10 @@ fn drag_update_fractions_handles_nan_bounds() {
 
 struct EmptyDeclarativeRegistry;
 
-impl DockPanelElementRegistry<TestHost> for EmptyDeclarativeRegistry {
+impl DockPanelElementRegistry for EmptyDeclarativeRegistry {
     fn render_panel(
         &self,
-        _cx: &mut fret_ui::ElementContext<'_, TestHost>,
+        _cx: &mut fret_ui::ElementContext<'_>,
         _window: AppWindowId,
         _panel: &PanelKey,
     ) -> Option<fret_ui::element::AnyElement> {
@@ -264,8 +264,8 @@ impl Default for SplitDragHarnessOptions {
 fn render_public_declarative_split_drag_harness(
     options: SplitDragHarnessOptions,
 ) -> (
-    UiTree<TestHost>,
-    TestHost,
+    UiTree,
+    Application,
     FakeTextService,
     AppWindowId,
     Rect,
@@ -273,18 +273,15 @@ fn render_public_declarative_split_drag_harness(
     fret_core::DockNodeId,
 ) {
     let window = AppWindowId::default();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     app.set_global(DockManager::default());
-    app.with_global_mut(
-        DockPanelElementRegistryService::<TestHost>::default,
-        |svc, _app| {
-            svc.set(Arc::new(EmptyDeclarativeRegistry));
-        },
-    );
+    app.with_global_mut(DockPanelElementRegistryService::default, |svc, _app| {
+        svc.set(Arc::new(EmptyDeclarativeRegistry));
+    });
     if let Some(policy) = options.policy {
         app.with_global_mut(DockingPolicyService::default, |svc, _app| {
             svc.set(policy());
@@ -348,7 +345,7 @@ fn render_public_declarative_split_drag_harness(
 }
 
 fn horizontal_handle_position(
-    app: &TestHost,
+    app: &Application,
     bounds: Rect,
     split: fret_core::DockNodeId,
     handle_ix: usize,
@@ -379,7 +376,7 @@ fn horizontal_handle_position(
     )
 }
 
-fn split_fractions_for(app: &TestHost, split: fret_core::DockNodeId) -> Vec<f32> {
+fn split_fractions_for(app: &Application, split: fret_core::DockNodeId) -> Vec<f32> {
     app.global::<DockManager>()
         .and_then(|dock| {
             let DockNode::Split { fractions, .. } = dock.workspace.graph.node(split)? else {
@@ -408,7 +405,7 @@ fn public_declarative_dock_space_split_handle_hover_sets_resize_cursor_effect() 
         }),
     );
 
-    let effects = app.take_effects();
+    let effects = take_effects(&mut app);
     assert!(
         effects.iter().any(|e| matches!(
             e,
@@ -509,7 +506,7 @@ fn public_declarative_dock_space_split_handle_drag_respects_panel_min_size_polic
         }),
     );
 
-    let effects = app.take_effects();
+    let effects = take_effects(&mut app);
     assert!(
         effects.iter().any(|effect| matches!(
             effect,

@@ -1,5 +1,4 @@
 use std::cell::Cell;
-use std::marker::PhantomData;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -12,7 +11,6 @@ use fret_ui::element::{
 use fret_ui::overlay_placement::Side;
 use fret_ui::{
     ElementContext, ElementContextAccess, Invalidation, Theme, ThemeNamedColorKey, ThemeSnapshot,
-    UiHost,
 };
 use fret_ui_kit::declarative::model_watch::ModelWatchExt as _;
 use fret_ui_kit::declarative::style as decl_style;
@@ -103,9 +101,8 @@ pub struct SheetTrigger {
     child: AnyElement,
 }
 
-pub struct SheetTriggerBuild<H, T> {
+pub struct SheetTriggerBuild<T> {
     child: Option<T>,
-    _phantom: PhantomData<fn() -> H>,
 }
 
 impl SheetTrigger {
@@ -114,28 +111,25 @@ impl SheetTrigger {
     }
 
     /// Builder-first variant that late-lands the trigger child at `into_element(cx)` time.
-    pub fn build<H: UiHost, T>(child: T) -> SheetTriggerBuild<H, T>
+    pub fn build<T>(child: T) -> SheetTriggerBuild<T>
     where
-        T: IntoUiElement<H>,
+        T: IntoUiElement,
     {
-        SheetTriggerBuild {
-            child: Some(child),
-            _phantom: PhantomData,
-        }
+        SheetTriggerBuild { child: Some(child) }
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, _cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, _cx: &mut ElementContext<'_>) -> AnyElement {
         self.child
     }
 }
 
-impl<H: UiHost, T> SheetTriggerBuild<H, T>
+impl<T> SheetTriggerBuild<T>
 where
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     #[track_caller]
-    pub fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         SheetTrigger::new(
             self.child
                 .expect("expected sheet trigger child")
@@ -145,32 +139,32 @@ where
     }
 }
 
-impl<H: UiHost, T> IntoUiElement<H> for SheetTriggerBuild<H, T>
+impl<T> IntoUiElement for SheetTriggerBuild<T>
 where
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     #[track_caller]
-    fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         SheetTriggerBuild::into_element(self, cx)
     }
 }
 
 #[doc(hidden)]
-pub trait SheetCompositionTriggerArg<H: UiHost> {
-    fn into_sheet_trigger(self, cx: &mut ElementContext<'_, H>) -> SheetTrigger;
+pub trait SheetCompositionTriggerArg {
+    fn into_sheet_trigger(self, cx: &mut ElementContext<'_>) -> SheetTrigger;
 }
 
-impl<H: UiHost> SheetCompositionTriggerArg<H> for SheetTrigger {
-    fn into_sheet_trigger(self, _cx: &mut ElementContext<'_, H>) -> SheetTrigger {
+impl SheetCompositionTriggerArg for SheetTrigger {
+    fn into_sheet_trigger(self, _cx: &mut ElementContext<'_>) -> SheetTrigger {
         self
     }
 }
 
-impl<H: UiHost, T> SheetCompositionTriggerArg<H> for SheetTriggerBuild<H, T>
+impl<T> SheetCompositionTriggerArg for SheetTriggerBuild<T>
 where
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
-    fn into_sheet_trigger(self, cx: &mut ElementContext<'_, H>) -> SheetTrigger {
+    fn into_sheet_trigger(self, cx: &mut ElementContext<'_>) -> SheetTrigger {
         SheetTrigger::new(
             self.child
                 .expect("expected sheet trigger child")
@@ -219,20 +213,20 @@ struct SheetSideProviderState {
     current: SheetSide,
 }
 
-fn inherited_sheet_side<H: UiHost>(cx: &ElementContext<'_, H>) -> Option<SheetSide> {
+fn inherited_sheet_side(cx: &ElementContext<'_>) -> Option<SheetSide> {
     cx.provided::<SheetSideProviderState>().map(|st| st.current)
 }
 
 #[track_caller]
-fn with_sheet_side_provider<H: UiHost, R>(
-    cx: &mut ElementContext<'_, H>,
+fn with_sheet_side_provider<R>(
+    cx: &mut ElementContext<'_>,
     side: SheetSide,
-    f: impl FnOnce(&mut ElementContext<'_, H>) -> R,
+    f: impl FnOnce(&mut ElementContext<'_>) -> R,
 ) -> R {
     cx.provide(SheetSideProviderState { current: side }, f)
 }
 
-fn sheet_side_in_scope<H: UiHost>(cx: &ElementContext<'_, H>) -> SheetSide {
+fn sheet_side_in_scope(cx: &ElementContext<'_>) -> SheetSide {
     inherited_sheet_side(cx).unwrap_or_default()
 }
 
@@ -242,15 +236,15 @@ struct SheetOpenProviderState {
 }
 
 #[track_caller]
-fn with_sheet_open_provider<H: UiHost, R>(
-    cx: &mut ElementContext<'_, H>,
+fn with_sheet_open_provider<R>(
+    cx: &mut ElementContext<'_>,
     open: Model<bool>,
-    f: impl FnOnce(&mut ElementContext<'_, H>) -> R,
+    f: impl FnOnce(&mut ElementContext<'_>) -> R,
 ) -> R {
     cx.provide(SheetOpenProviderState { current: open }, f)
 }
 
-fn inherited_sheet_open<H: UiHost>(cx: &ElementContext<'_, H>) -> Option<Model<bool>> {
+fn inherited_sheet_open(cx: &ElementContext<'_>) -> Option<Model<bool>> {
     cx.provided::<SheetOpenProviderState>()
         .map(|st| st.current.clone())
 }
@@ -388,8 +382,8 @@ impl Sheet {
     ///
     /// Note: If `open` is `None`, the internal model is stored in element state at the call site.
     /// Call this from a stable subtree (key the parent node if needed).
-    pub fn new_controllable<H: UiHost>(
-        cx: &mut ElementContext<'_, H>,
+    pub fn new_controllable(
+        cx: &mut ElementContext<'_>,
         open: Option<Model<bool>>,
         default_open: bool,
     ) -> Self {
@@ -555,26 +549,26 @@ impl Sheet {
     ///
     /// This bridges Fret's closure-root authoring model with the nested part mental model used by
     /// shadcn/Radix while keeping the underlying mechanism surface unchanged.
-    pub fn compose<H: UiHost>(self) -> SheetComposition<H> {
+    pub fn compose(self) -> SheetComposition {
         SheetComposition::new(self)
     }
 
     /// Returns a part-children builder for root-level authoring that is closer to upstream nested
     /// children composition while still lowering into the existing recipe-layer slots.
-    pub fn children<H: UiHost, I, P>(self, parts: I) -> SheetChildren<H>
+    pub fn children<I, P>(self, parts: I) -> SheetChildren
     where
         I: IntoIterator<Item = P>,
-        P: Into<SheetPart<H>>,
+        P: Into<SheetPart>,
     {
         SheetChildren::new(self, parts)
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(
+    pub fn into_element(
         self,
-        cx: &mut ElementContext<'_, H>,
-        trigger: impl FnOnce(&mut ElementContext<'_, H>) -> AnyElement,
-        content: impl FnOnce(&mut ElementContext<'_, H>) -> AnyElement,
+        cx: &mut ElementContext<'_>,
+        trigger: impl FnOnce(&mut ElementContext<'_>) -> AnyElement,
+        content: impl FnOnce(&mut ElementContext<'_>) -> AnyElement,
     ) -> AnyElement {
         cx.scope(|cx| {
             let theme = Theme::global(&*cx.app).snapshot();
@@ -631,11 +625,10 @@ impl Sheet {
                 let on_dismiss_request = if !modal && !self.overlay_closable {
                     let user = self.on_dismiss_request.clone();
                     Some(Arc::new(
-                        move |host: &mut dyn fret_ui::action::UiActionHost,
-                              action_cx: fret_ui::action::ActionCx,
+                        move |action_cx: &mut fret_ui::action::ActionCx<'_>,
                               req: &mut fret_ui_kit::primitives::dismissable_layer::DismissRequestCx| {
                             if let Some(user) = user.as_ref() {
-                                user(host, action_cx, req);
+                                user(action_cx, req);
                             }
                             if !req.default_prevented()
                                 && matches!(
@@ -703,7 +696,7 @@ impl Sheet {
                     &overlay_root_name,
                     portal_inherited,
                     |cx| {
-                        let overlay_fill = |cx: &mut ElementContext<'_, H>| {
+                        let overlay_fill = |cx: &mut ElementContext<'_>| {
                             let mut barrier_overlay_color = overlay_color;
                             barrier_overlay_color.a =
                                 (barrier_overlay_color.a * opacity).max(0.0).min(1.0);
@@ -1060,14 +1053,14 @@ impl Sheet {
     }
 
     #[track_caller]
-    pub fn into_element_in<'a, H: UiHost + 'a, Cx>(
+    pub fn into_element_in<'a, Cx>(
         self,
         cx: &mut Cx,
-        trigger: impl FnOnce(&mut ElementContext<'_, H>) -> AnyElement,
-        content: impl FnOnce(&mut ElementContext<'_, H>) -> AnyElement,
+        trigger: impl FnOnce(&mut ElementContext<'_>) -> AnyElement,
+        content: impl FnOnce(&mut ElementContext<'_>) -> AnyElement,
     ) -> AnyElement
     where
-        Cx: ElementContextAccess<'a, H>,
+        Cx: ElementContextAccess<'a>,
     {
         self.into_element(cx.elements(), trigger, content)
     }
@@ -1081,13 +1074,13 @@ impl Sheet {
     /// trigger is a `Pressable` (e.g. shadcn `Button`), matching the upstream Radix trigger
     /// contract.
     #[track_caller]
-    pub fn into_element_parts<H: UiHost>(
+    pub fn into_element_parts(
         self,
-        cx: &mut ElementContext<'_, H>,
-        trigger: impl FnOnce(&mut ElementContext<'_, H>) -> SheetTrigger,
+        cx: &mut ElementContext<'_>,
+        trigger: impl FnOnce(&mut ElementContext<'_>) -> SheetTrigger,
         _portal: SheetPortal,
         overlay: SheetOverlay,
-        content: impl FnOnce(&mut ElementContext<'_, H>) -> AnyElement,
+        content: impl FnOnce(&mut ElementContext<'_>) -> AnyElement,
     ) -> AnyElement {
         let sheet = overlay.apply_to(self);
         let open_for_trigger = sheet.open.clone();
@@ -1099,11 +1092,10 @@ impl Sheet {
                 cx.pressable_add_on_activate_for(
                     trigger_el.id,
                     Arc::new(
-                        move |host: &mut dyn fret_ui::action::UiActionHost,
-                              acx: fret_ui::action::ActionCx,
+                        move |action_cx: &mut fret_ui::action::ActionCx<'_>,
                               _reason: fret_ui::action::ActivateReason| {
-                            let _ = host.models_mut().update(&open, |v| *v = true);
-                            host.request_redraw(acx.window);
+                            let _ = action_cx.update_model(&open, |v| *v = true);
+                            action_cx.request_redraw();
                         },
                     ),
                 );
@@ -1115,22 +1107,21 @@ impl Sheet {
 }
 
 /// Recipe-level builder for composing a sheet from shadcn-style parts.
-type SheetDeferredContent<H> = Box<dyn FnOnce(&mut ElementContext<'_, H>) -> AnyElement + 'static>;
-type SheetDeferredTrigger<H> =
-    Box<dyn FnOnce(&mut ElementContext<'_, H>) -> SheetTrigger + 'static>;
+type SheetDeferredContent = Box<dyn FnOnce(&mut ElementContext<'_>) -> AnyElement + 'static>;
+type SheetDeferredTrigger = Box<dyn FnOnce(&mut ElementContext<'_>) -> SheetTrigger + 'static>;
 
 /// Root-level part adapter for shadcn-style `Sheet` children composition.
 ///
 /// This stays in the recipe layer. It does not widen the mechanism contract in `fret-ui`; it only
 /// collects authored parts and lowers them into the existing trigger/content slot surface.
-pub enum SheetPart<H: UiHost> {
-    Trigger(SheetDeferredTrigger<H>),
+pub enum SheetPart {
+    Trigger(SheetDeferredTrigger),
     Portal(SheetPortal),
     Overlay(SheetOverlay),
-    Content(SheetDeferredContent<H>),
+    Content(SheetDeferredContent),
 }
 
-impl<H: UiHost> std::fmt::Debug for SheetPart<H> {
+impl std::fmt::Debug for SheetPart {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Trigger(_) => f.write_str("SheetPart::Trigger(<deferred>)"),
@@ -1141,10 +1132,10 @@ impl<H: UiHost> std::fmt::Debug for SheetPart<H> {
     }
 }
 
-impl<H: UiHost> SheetPart<H> {
+impl SheetPart {
     pub fn trigger<T>(trigger: T) -> Self
     where
-        T: SheetCompositionTriggerArg<H> + 'static,
+        T: SheetCompositionTriggerArg + 'static,
     {
         Self::Trigger(Box::new(move |cx| trigger.into_sheet_trigger(cx)))
     }
@@ -1159,57 +1150,57 @@ impl<H: UiHost> SheetPart<H> {
 
     pub fn content<T>(content: T) -> Self
     where
-        T: IntoUiElement<H> + 'static,
+        T: IntoUiElement + 'static,
     {
         Self::Content(Box::new(move |cx| content.into_element(cx)))
     }
 
     pub fn content_with(
-        content: impl FnOnce(&mut ElementContext<'_, H>) -> AnyElement + 'static,
+        content: impl FnOnce(&mut ElementContext<'_>) -> AnyElement + 'static,
     ) -> Self {
         Self::Content(Box::new(content))
     }
 }
 
-impl<H: UiHost> From<SheetTrigger> for SheetPart<H> {
+impl From<SheetTrigger> for SheetPart {
     fn from(value: SheetTrigger) -> Self {
         Self::trigger(value)
     }
 }
 
-impl<H: UiHost + 'static, T> From<SheetTriggerBuild<H, T>> for SheetPart<H>
+impl<T> From<SheetTriggerBuild<T>> for SheetPart
 where
-    T: IntoUiElement<H> + 'static,
+    T: IntoUiElement + 'static,
 {
-    fn from(value: SheetTriggerBuild<H, T>) -> Self {
+    fn from(value: SheetTriggerBuild<T>) -> Self {
         Self::trigger(value)
     }
 }
 
-impl<H: UiHost> From<SheetPortal> for SheetPart<H> {
+impl From<SheetPortal> for SheetPart {
     fn from(value: SheetPortal) -> Self {
         Self::portal(value)
     }
 }
 
-impl<H: UiHost> From<SheetOverlay> for SheetPart<H> {
+impl From<SheetOverlay> for SheetPart {
     fn from(value: SheetOverlay) -> Self {
         Self::overlay(value)
     }
 }
 
-impl<H: UiHost> From<SheetContent> for SheetPart<H> {
+impl From<SheetContent> for SheetPart {
     fn from(value: SheetContent) -> Self {
-        Self::content(value)
+        Self::Content(Box::new(move |cx| value.into_element(cx)))
     }
 }
 
-impl<H: UiHost + 'static, B> From<SheetContentBuild<H, B>> for SheetPart<H>
+impl<B> From<SheetContentBuild<B>> for SheetPart
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>) + 'static,
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>) + 'static,
 {
-    fn from(value: SheetContentBuild<H, B>) -> Self {
-        Self::content(value)
+    fn from(value: SheetContentBuild<B>) -> Self {
+        Self::Content(Box::new(move |cx| value.into_element(cx)))
     }
 }
 
@@ -1217,12 +1208,12 @@ where
 ///
 /// This is the closest Fret recipe surface to upstream nested children today:
 /// collect `SheetPart`s, then late-land them at the root call site.
-pub struct SheetChildren<H: UiHost> {
+pub struct SheetChildren {
     sheet: Sheet,
-    parts: Vec<SheetPart<H>>,
+    parts: Vec<SheetPart>,
 }
 
-impl<H: UiHost> std::fmt::Debug for SheetChildren<H> {
+impl std::fmt::Debug for SheetChildren {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let mut trigger = 0usize;
         let mut portal = 0usize;
@@ -1248,11 +1239,11 @@ impl<H: UiHost> std::fmt::Debug for SheetChildren<H> {
     }
 }
 
-impl<H: UiHost> SheetChildren<H> {
+impl SheetChildren {
     pub fn new<I, P>(sheet: Sheet, parts: I) -> Self
     where
         I: IntoIterator<Item = P>,
-        P: Into<SheetPart<H>>,
+        P: Into<SheetPart>,
     {
         Self {
             sheet,
@@ -1261,11 +1252,11 @@ impl<H: UiHost> SheetChildren<H> {
     }
 
     #[track_caller]
-    pub fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
-        let mut trigger: Option<SheetDeferredTrigger<H>> = None;
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
+        let mut trigger: Option<SheetDeferredTrigger> = None;
         let mut portal = SheetPortal::new();
         let mut overlay = SheetOverlay::new();
-        let mut content: Option<SheetDeferredContent<H>> = None;
+        let mut content: Option<SheetDeferredContent> = None;
 
         for part in self.parts {
             match part {
@@ -1305,27 +1296,27 @@ impl<H: UiHost> SheetChildren<H> {
     }
 }
 
-impl<H: UiHost> IntoUiElement<H> for SheetChildren<H> {
+impl IntoUiElement for SheetChildren {
     #[track_caller]
-    fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         SheetChildren::into_element(self, cx)
     }
 }
 
-enum SheetCompositionContent<H: UiHost> {
+enum SheetCompositionContent {
     Eager(AnyElement),
-    Deferred(SheetDeferredContent<H>),
+    Deferred(SheetDeferredContent),
 }
 
-pub struct SheetComposition<H: UiHost, TTrigger = SheetTrigger> {
+pub struct SheetComposition<TTrigger = SheetTrigger> {
     sheet: Sheet,
     trigger: Option<TTrigger>,
     portal: SheetPortal,
     overlay: SheetOverlay,
-    content: Option<SheetCompositionContent<H>>,
+    content: Option<SheetCompositionContent>,
 }
 
-impl<H: UiHost, TTrigger> std::fmt::Debug for SheetComposition<H, TTrigger> {
+impl<TTrigger> std::fmt::Debug for SheetComposition<TTrigger> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("SheetComposition")
             .field("sheet", &self.sheet)
@@ -1337,7 +1328,7 @@ impl<H: UiHost, TTrigger> std::fmt::Debug for SheetComposition<H, TTrigger> {
     }
 }
 
-impl<H: UiHost> SheetComposition<H> {
+impl SheetComposition {
     pub fn new(sheet: Sheet) -> Self {
         Self {
             sheet,
@@ -1349,8 +1340,8 @@ impl<H: UiHost> SheetComposition<H> {
     }
 }
 
-impl<H: UiHost, TTrigger> SheetComposition<H, TTrigger> {
-    pub fn trigger<TNextTrigger>(self, trigger: TNextTrigger) -> SheetComposition<H, TNextTrigger> {
+impl<TTrigger> SheetComposition<TTrigger> {
+    pub fn trigger<TNextTrigger>(self, trigger: TNextTrigger) -> SheetComposition<TNextTrigger> {
         SheetComposition {
             sheet: self.sheet,
             trigger: Some(trigger),
@@ -1377,16 +1368,16 @@ impl<H: UiHost, TTrigger> SheetComposition<H, TTrigger> {
 
     pub fn content_with(
         mut self,
-        content: impl FnOnce(&mut ElementContext<'_, H>) -> AnyElement + 'static,
+        content: impl FnOnce(&mut ElementContext<'_>) -> AnyElement + 'static,
     ) -> Self {
         self.content = Some(SheetCompositionContent::Deferred(Box::new(content)));
         self
     }
 
     #[track_caller]
-    pub fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement
     where
-        TTrigger: SheetCompositionTriggerArg<H>,
+        TTrigger: SheetCompositionTriggerArg,
     {
         let trigger = self
             .trigger
@@ -1418,12 +1409,12 @@ impl<H: UiHost, TTrigger> SheetComposition<H, TTrigger> {
     }
 }
 
-impl<H: UiHost, TTrigger> IntoUiElement<H> for SheetComposition<H, TTrigger>
+impl<TTrigger> IntoUiElement for SheetComposition<TTrigger>
 where
-    TTrigger: SheetCompositionTriggerArg<H>,
+    TTrigger: SheetCompositionTriggerArg,
 {
     #[track_caller]
-    fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         SheetComposition::into_element(self, cx)
     }
 }
@@ -1474,11 +1465,7 @@ impl SheetClose {
     }
 
     #[track_caller]
-    pub fn build<H: UiHost>(
-        self,
-        cx: &mut ElementContext<'_, H>,
-        child: impl IntoUiElement<H>,
-    ) -> AnyElement {
+    pub fn build(self, cx: &mut ElementContext<'_>, child: impl IntoUiElement) -> AnyElement {
         let open = self.open.unwrap_or_else(|| {
             inherited_sheet_open(cx).unwrap_or_else(|| {
                 panic!("SheetClose::from_scope() must be used while rendering Sheet content")
@@ -1492,7 +1479,7 @@ impl SheetClose {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let open = self.open.unwrap_or_else(|| {
             inherited_sheet_open(cx).unwrap_or_else(|| {
                 panic!("SheetClose::from_scope() must be used while rendering Sheet content")
@@ -1506,9 +1493,9 @@ impl SheetClose {
     }
 }
 
-fn collect_built_sheet_children<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-    build: impl FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+fn collect_built_sheet_children(
+    cx: &mut ElementContext<'_>,
+    build: impl FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 ) -> Vec<AnyElement> {
     let mut out = Vec::new();
     build(cx, &mut out);
@@ -1535,9 +1522,9 @@ impl SheetContent {
         }
     }
 
-    pub fn build<H: UiHost, B>(build: B) -> SheetContentBuild<H, B>
+    pub fn build<B>(build: B) -> SheetContentBuild<B>
     where
-        B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+        B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
     {
         SheetContentBuild {
             build: Some(build),
@@ -1545,7 +1532,6 @@ impl SheetContent {
             layout: LayoutRefinement::default(),
             show_close_button: true,
             test_id: None,
-            _phantom: PhantomData,
         }
     }
 
@@ -1566,17 +1552,17 @@ impl SheetContent {
     }
 
     #[track_caller]
-    pub fn with_children<H: UiHost>(
+    pub fn with_children(
         mut self,
-        cx: &mut ElementContext<'_, H>,
-        build: impl FnOnce(&mut ElementContext<'_, H>) -> Vec<AnyElement>,
+        cx: &mut ElementContext<'_>,
+        build: impl FnOnce(&mut ElementContext<'_>) -> Vec<AnyElement>,
     ) -> AnyElement {
         self.children = build(cx);
         self.into_element(cx)
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).snapshot();
 
         let bg = theme.color_token("background");
@@ -1715,18 +1701,17 @@ impl SheetContent {
     }
 }
 
-pub struct SheetContentBuild<H, B> {
+pub struct SheetContentBuild<B> {
     build: Option<B>,
     chrome: ChromeRefinement,
     layout: LayoutRefinement,
     show_close_button: bool,
     test_id: Option<Arc<str>>,
-    _phantom: PhantomData<fn() -> H>,
 }
 
-impl<H: UiHost, B> SheetContentBuild<H, B>
+impl<B> SheetContentBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     pub fn refine_style(mut self, style: ChromeRefinement) -> Self {
         self.chrome = self.chrome.merge(style);
@@ -1753,7 +1738,7 @@ where
     }
 
     #[track_caller]
-    pub fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let children = collect_built_sheet_children(
             cx,
             self.build.expect("expected sheet content build closure"),
@@ -1771,31 +1756,31 @@ where
     }
 }
 
-impl<H: UiHost, B> UiPatchTarget for SheetContentBuild<H, B>
+impl<B> UiPatchTarget for SheetContentBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     fn apply_ui_patch(self, patch: UiPatch) -> Self {
         self.refine_style(patch.chrome).refine_layout(patch.layout)
     }
 }
 
-impl<H: UiHost, B> UiSupportsChrome for SheetContentBuild<H, B> where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>)
+impl<B> UiSupportsChrome for SheetContentBuild<B> where
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>)
 {
 }
 
-impl<H: UiHost, B> UiSupportsLayout for SheetContentBuild<H, B> where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>)
+impl<B> UiSupportsLayout for SheetContentBuild<B> where
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>)
 {
 }
 
-impl<H: UiHost, B> IntoUiElement<H> for SheetContentBuild<H, B>
+impl<B> IntoUiElement for SheetContentBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     #[track_caller]
-    fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         SheetContentBuild::into_element(self, cx)
     }
 }
@@ -1812,28 +1797,25 @@ impl SheetHeader {
         Self { children }
     }
 
-    pub fn build<H: UiHost, B>(build: B) -> SheetHeaderBuild<H, B>
+    pub fn build<B>(build: B) -> SheetHeaderBuild<B>
     where
-        B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+        B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
     {
-        SheetHeaderBuild {
-            build: Some(build),
-            _phantom: PhantomData,
-        }
+        SheetHeaderBuild { build: Some(build) }
     }
 
     #[track_caller]
-    pub fn with_children<H: UiHost>(
+    pub fn with_children(
         mut self,
-        cx: &mut ElementContext<'_, H>,
-        build: impl FnOnce(&mut ElementContext<'_, H>) -> Vec<AnyElement>,
+        cx: &mut ElementContext<'_>,
+        build: impl FnOnce(&mut ElementContext<'_>) -> Vec<AnyElement>,
     ) -> AnyElement {
         self.children = build(cx);
         self.into_element(cx)
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let props = decl_style::container_props(
             Theme::global(&*cx.app),
             ChromeRefinement::default().p(Space::N4),
@@ -1851,17 +1833,16 @@ impl SheetHeader {
     }
 }
 
-pub struct SheetHeaderBuild<H, B> {
+pub struct SheetHeaderBuild<B> {
     build: Option<B>,
-    _phantom: PhantomData<fn() -> H>,
 }
 
-impl<H: UiHost, B> SheetHeaderBuild<H, B>
+impl<B> SheetHeaderBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     #[track_caller]
-    pub fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         SheetHeader::new(collect_built_sheet_children(
             cx,
             self.build.expect("expected sheet header build closure"),
@@ -1870,21 +1851,21 @@ where
     }
 }
 
-impl<H: UiHost, B> UiPatchTarget for SheetHeaderBuild<H, B>
+impl<B> UiPatchTarget for SheetHeaderBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     fn apply_ui_patch(self, _patch: UiPatch) -> Self {
         self
     }
 }
 
-impl<H: UiHost, B> IntoUiElement<H> for SheetHeaderBuild<H, B>
+impl<B> IntoUiElement for SheetHeaderBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     #[track_caller]
-    fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         SheetHeaderBuild::into_element(self, cx)
     }
 }
@@ -1901,28 +1882,25 @@ impl SheetFooter {
         Self { children }
     }
 
-    pub fn build<H: UiHost, B>(build: B) -> SheetFooterBuild<H, B>
+    pub fn build<B>(build: B) -> SheetFooterBuild<B>
     where
-        B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+        B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
     {
-        SheetFooterBuild {
-            build: Some(build),
-            _phantom: PhantomData,
-        }
+        SheetFooterBuild { build: Some(build) }
     }
 
     #[track_caller]
-    pub fn with_children<H: UiHost>(
+    pub fn with_children(
         mut self,
-        cx: &mut ElementContext<'_, H>,
-        build: impl FnOnce(&mut ElementContext<'_, H>) -> Vec<AnyElement>,
+        cx: &mut ElementContext<'_>,
+        build: impl FnOnce(&mut ElementContext<'_>) -> Vec<AnyElement>,
     ) -> AnyElement {
         self.children = build(cx);
         self.into_element(cx)
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let props = decl_style::container_props(
             Theme::global(&*cx.app),
             ChromeRefinement::default().p(Space::N4),
@@ -1942,17 +1920,16 @@ impl SheetFooter {
     }
 }
 
-pub struct SheetFooterBuild<H, B> {
+pub struct SheetFooterBuild<B> {
     build: Option<B>,
-    _phantom: PhantomData<fn() -> H>,
 }
 
-impl<H: UiHost, B> SheetFooterBuild<H, B>
+impl<B> SheetFooterBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     #[track_caller]
-    pub fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         SheetFooter::new(collect_built_sheet_children(
             cx,
             self.build.expect("expected sheet footer build closure"),
@@ -1961,21 +1938,21 @@ where
     }
 }
 
-impl<H: UiHost, B> UiPatchTarget for SheetFooterBuild<H, B>
+impl<B> UiPatchTarget for SheetFooterBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     fn apply_ui_patch(self, _patch: UiPatch) -> Self {
         self
     }
 }
 
-impl<H: UiHost, B> IntoUiElement<H> for SheetFooterBuild<H, B>
+impl<B> IntoUiElement for SheetFooterBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     #[track_caller]
-    fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         SheetFooterBuild::into_element(self, cx)
     }
 }
@@ -2006,7 +1983,7 @@ impl SheetTitle {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).snapshot();
         let fg = theme
             .color_by_key("foreground")
@@ -2166,7 +2143,7 @@ impl SheetDescription {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).snapshot();
 
         let description = match self.content {
@@ -2202,10 +2179,10 @@ mod tests {
     use std::sync::Mutex;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    use fret_app::App;
     use fret_core::{AppWindowId, Edges, PathCommand, Point, Rect, Size, SvgId, SvgService};
     use fret_core::{PathConstraints, PathId, PathMetrics, PathService, PathStyle};
     use fret_core::{Px, TextBlobId, TextConstraints, TextMetrics, TextService};
+    use fret_runtime::Application;
     use fret_ui::UiTree;
     use fret_ui::element::{ContainerProps, ElementKind, PressableProps};
     use fret_ui_kit::UiExt as _;
@@ -2260,7 +2237,7 @@ mod tests {
     #[test]
     fn sheet_trigger_build_push_ui_accepts_late_landed_child() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(200.0), Px(120.0)),
@@ -2280,8 +2257,8 @@ mod tests {
     }
 
     #[allow(dead_code)]
-    fn sheet_content_build_accepts_builder_first_sections<H: UiHost>(
-        cx: &mut ElementContext<'_, H>,
+    fn sheet_content_build_accepts_builder_first_sections(
+        cx: &mut ElementContext<'_>,
     ) -> AnyElement {
         SheetContent::build(|cx, out| {
             out.push_ui(
@@ -2305,7 +2282,7 @@ mod tests {
     #[test]
     fn sheet_content_with_children_accepts_composable_sections_surface() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(320.0), Px(200.0)),
@@ -2334,7 +2311,7 @@ mod tests {
     #[test]
     fn sheet_description_scopes_inherited_text_style() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(320.0), Px(120.0)),
@@ -2367,7 +2344,7 @@ mod tests {
     #[test]
     fn sheet_description_children_preserve_shared_text_role_contracts() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(320.0), Px(160.0)),
@@ -2399,7 +2376,7 @@ mod tests {
     #[test]
     fn sheet_title_children_patch_rich_text_with_title_typography() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(320.0), Px(140.0)),
@@ -2446,7 +2423,7 @@ mod tests {
     #[test]
     fn sheet_title_children_preserve_shared_text_role_contracts() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(320.0), Px(140.0)),
@@ -2473,7 +2450,7 @@ mod tests {
     #[test]
     fn sheet_header_inner_stack_is_fill_width_for_wrapping_text() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(320.0), Px(120.0)),
@@ -2512,7 +2489,7 @@ mod tests {
     #[test]
     fn sheet_new_controllable_uses_controlled_model_when_provided() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(200.0), Px(120.0)),
@@ -2529,7 +2506,7 @@ mod tests {
     #[test]
     fn sheet_new_controllable_applies_default_open() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(200.0), Px(120.0)),
@@ -2548,7 +2525,7 @@ mod tests {
 
     #[test]
     fn sheet_disable_pointer_dismissal_alias_maps_overlay_closable() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let open = app.models_mut().insert(false);
 
         let a = Sheet::new(open.clone()).disable_pointer_dismissal(true);
@@ -2560,7 +2537,7 @@ mod tests {
 
     #[test]
     fn sheet_modal_mode_alias_sets_expected_mode() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let open = app.models_mut().insert(false);
 
         let modal = Sheet::new(open.clone()).modal(true);
@@ -2604,7 +2581,7 @@ mod tests {
     #[test]
     fn sheet_content_padding_includes_window_insets_for_bottom_side() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(200.0), Px(120.0)),
@@ -2731,8 +2708,8 @@ mod tests {
     #[test]
     fn sheet_into_element_parts_trigger_opens_on_activate() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let bounds = Rect::new(
@@ -2803,8 +2780,8 @@ mod tests {
     #[test]
     fn sheet_composition_trigger_accepts_late_landed_child() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let bounds = Rect::new(
@@ -2885,8 +2862,8 @@ mod tests {
     #[test]
     fn sheet_children_builder_opens_and_closes_with_default_close_button() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(false);
@@ -2897,7 +2874,7 @@ mod tests {
         );
 
         let render =
-            |ui: &mut UiTree<App>, app: &mut App, services: &mut dyn fret_core::UiServices| {
+            |ui: &mut UiTree, app: &mut Application, services: &mut dyn fret_core::UiServices| {
                 OverlayController::begin_frame(app, window);
                 let mut trigger_id: Option<fret_ui::elements::GlobalElementId> = None;
                 let root = fret_ui::declarative::render_root(
@@ -3040,8 +3017,8 @@ mod tests {
     #[test]
     fn sheet_children_builder_exports_trigger_and_content_relations() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(true);
@@ -3222,8 +3199,8 @@ mod tests {
     #[test]
     fn sheet_compose_content_with_supports_from_scope_close() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let bounds = Rect::new(
@@ -3269,8 +3246,8 @@ mod tests {
     #[test]
     fn sheet_children_content_with_supports_from_scope_close() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let bounds = Rect::new(
@@ -3316,7 +3293,7 @@ mod tests {
     #[test]
     fn sheet_bottom_auto_max_height_fraction_clamps_tall_content_with_edge_gap() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let mut ui = UiTree::new();
         let mut services = FakeServices;
 
@@ -3394,7 +3371,7 @@ mod tests {
     #[test]
     fn sheet_right_fractional_width_clamps_to_max_width() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let mut ui = UiTree::new();
         let mut services = FakeServices;
 
@@ -3454,8 +3431,8 @@ mod tests {
     }
 
     fn render_sheet_frame_with_real_content(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn fret_core::UiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -3541,8 +3518,8 @@ mod tests {
     #[test]
     fn sheet_real_content_stays_within_panel_bounds_on_narrow_right_viewport() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(true);
@@ -3621,8 +3598,8 @@ mod tests {
     }
 
     fn render_sheet_frame(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn fret_core::UiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -3700,8 +3677,8 @@ mod tests {
     }
 
     fn render_sheet_frame_with_auto_focus_hooks_and_mode(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn fret_core::UiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -3807,8 +3784,8 @@ mod tests {
     }
 
     fn render_sheet_frame_with_auto_focus_hooks(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn fret_core::UiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -3842,8 +3819,8 @@ mod tests {
     }
 
     fn render_sheet_frame_with_open_auto_focus_redirect_target(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn fret_core::UiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -3966,8 +3943,8 @@ mod tests {
     }
 
     fn render_sheet_frame_with_underlay(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn fret_core::UiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -4049,8 +4026,8 @@ mod tests {
     #[test]
     fn sheet_overlay_click_closes_when_overlay_closable() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(false);
@@ -4207,8 +4184,8 @@ mod tests {
     #[test]
     fn sheet_close_button_closes() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(false);
@@ -4349,8 +4326,8 @@ mod tests {
     #[test]
     fn sheet_overlay_click_does_not_close_when_not_overlay_closable() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(true);
@@ -4409,8 +4386,8 @@ mod tests {
     #[test]
     fn sheet_escape_closes() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(true);
@@ -4454,8 +4431,8 @@ mod tests {
     #[test]
     fn sheet_escape_closes_by_default_when_handler_allows() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(true);
@@ -4463,7 +4440,7 @@ mod tests {
         let reason_cell: Arc<std::sync::Mutex<Option<DismissReason>>> =
             Arc::new(std::sync::Mutex::new(None));
         let reason_cell_for_handler = reason_cell.clone();
-        let handler: OnDismissRequest = Arc::new(move |_host, _cx, req| {
+        let handler: OnDismissRequest = Arc::new(move |_action_cx, req| {
             *reason_cell_for_handler.lock().expect("reason lock") = Some(req.reason);
         });
 
@@ -4511,8 +4488,8 @@ mod tests {
     #[test]
     fn sheet_escape_can_be_intercepted() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(true);
@@ -4520,7 +4497,7 @@ mod tests {
         let reason_cell: Arc<std::sync::Mutex<Option<DismissReason>>> =
             Arc::new(std::sync::Mutex::new(None));
         let reason_cell_for_handler = reason_cell.clone();
-        let handler: OnDismissRequest = Arc::new(move |_host, _cx, req| {
+        let handler: OnDismissRequest = Arc::new(move |_action_cx, req| {
             *reason_cell_for_handler.lock().expect("reason lock") = Some(req.reason);
             req.prevent_default();
         });
@@ -4569,8 +4546,8 @@ mod tests {
     #[test]
     fn sheet_overlay_click_can_be_intercepted() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(true);
@@ -4578,7 +4555,7 @@ mod tests {
         let reason_cell: Arc<std::sync::Mutex<Option<DismissReason>>> =
             Arc::new(std::sync::Mutex::new(None));
         let reason_cell_for_handler = reason_cell.clone();
-        let handler: OnDismissRequest = Arc::new(move |_host, _cx, req| {
+        let handler: OnDismissRequest = Arc::new(move |_action_cx, req| {
             *reason_cell_for_handler.lock().expect("reason lock") = Some(req.reason);
             req.prevent_default();
         });
@@ -4652,8 +4629,8 @@ mod tests {
     #[test]
     fn sheet_focuses_first_focusable_on_open_and_restores_trigger_on_close() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(false);
@@ -4776,8 +4753,8 @@ mod tests {
     #[test]
     fn sheet_close_transition_keeps_modal_barrier_blocking_underlay() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(false);
@@ -4938,8 +4915,8 @@ mod tests {
     #[test]
     fn sheet_non_modal_focuses_popup_root_on_open() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(false);
@@ -5034,8 +5011,8 @@ mod tests {
     #[test]
     fn sheet_non_modal_overlay_color_renders_visual_scrim_without_blocking_underlay() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(false);
@@ -5056,7 +5033,7 @@ mod tests {
         );
 
         let render_frame =
-            |ui: &mut UiTree<App>, app: &mut App, services: &mut FakeServices, frame: u64| {
+            |ui: &mut UiTree, app: &mut Application, services: &mut FakeServices, frame: u64| {
                 app.set_frame_id(fret_runtime::FrameId(frame));
                 OverlayController::begin_frame(app, window);
 
@@ -5194,8 +5171,8 @@ mod tests {
     #[test]
     fn sheet_open_auto_focus_can_be_prevented() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(false);
@@ -5208,7 +5185,7 @@ mod tests {
 
         let calls = Arc::new(AtomicUsize::new(0));
         let calls_for_handler = calls.clone();
-        let handler: OnOpenAutoFocus = Arc::new(move |_host, _action_cx, req| {
+        let handler: OnOpenAutoFocus = Arc::new(move |_focus_cx, req| {
             calls_for_handler.fetch_add(1, Ordering::SeqCst);
             req.prevent_default();
         });
@@ -5288,8 +5265,8 @@ mod tests {
     #[test]
     fn sheet_open_auto_focus_can_be_redirected() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(false);
@@ -5305,13 +5282,13 @@ mod tests {
 
         let calls = Arc::new(AtomicUsize::new(0));
         let calls_for_handler = calls.clone();
-        let handler: OnOpenAutoFocus = Arc::new(move |host, _action_cx, req| {
+        let handler: OnOpenAutoFocus = Arc::new(move |focus_cx, req| {
             calls_for_handler.fetch_add(1, Ordering::SeqCst);
             let id = *redirect_focus_id_for_handler
                 .lock()
                 .unwrap_or_else(|e| e.into_inner());
             if let Some(id) = id {
-                host.request_focus(id);
+                focus_cx.request_focus(id);
             }
             req.prevent_default();
         });
@@ -5394,8 +5371,8 @@ mod tests {
     #[test]
     fn sheet_open_auto_focus_redirect_to_underlay_is_clamped_to_modal_layer() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(false);
@@ -5414,13 +5391,13 @@ mod tests {
         let calls = Arc::new(AtomicUsize::new(0));
         let calls_for_handler = calls.clone();
         let underlay_id_for_handler = underlay_id_cell.clone();
-        let handler: OnOpenAutoFocus = Arc::new(move |host, _action_cx, req| {
+        let handler: OnOpenAutoFocus = Arc::new(move |focus_cx, req| {
             calls_for_handler.fetch_add(1, Ordering::SeqCst);
             let id = *underlay_id_for_handler
                 .lock()
                 .unwrap_or_else(|e| e.into_inner());
             if let Some(id) = id {
-                host.request_focus(id);
+                focus_cx.request_focus(id);
             }
             req.prevent_default();
         });
@@ -5503,8 +5480,8 @@ mod tests {
     #[test]
     fn sheet_close_auto_focus_can_be_prevented_and_redirected() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(true);
@@ -5521,13 +5498,13 @@ mod tests {
 
         let calls = Arc::new(AtomicUsize::new(0));
         let calls_for_handler = calls.clone();
-        let handler: OnCloseAutoFocus = Arc::new(move |host, _action_cx, req| {
+        let handler: OnCloseAutoFocus = Arc::new(move |focus_cx, req| {
             calls_for_handler.fetch_add(1, Ordering::SeqCst);
             let id = *underlay_id_for_handler
                 .lock()
                 .unwrap_or_else(|e| e.into_inner());
             if let Some(id) = id {
-                host.request_focus(id);
+                focus_cx.request_focus(id);
             }
             req.prevent_default();
         });

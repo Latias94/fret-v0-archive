@@ -140,16 +140,6 @@ enum AssetStartupBundleTarget {
     Explicit(AssetBundleId),
 }
 
-impl AssetStartupBundleTarget {
-    #[cfg(all(not(target_arch = "wasm32"), feature = "launch"))]
-    fn resolve(self, app_bundle: AssetBundleId) -> AssetBundleId {
-        match self {
-            Self::App => app_bundle,
-            Self::Explicit(bundle) => bundle,
-        }
-    }
-}
-
 #[cfg_attr(
     not(all(not(target_arch = "wasm32"), feature = "launch")),
     allow(dead_code)
@@ -271,28 +261,12 @@ impl AssetStartupPlan {
     }
 
     #[cfg(all(not(target_arch = "wasm32"), feature = "launch"))]
-    pub(crate) fn into_launch(
-        self,
-        app_bundle: AssetBundleId,
-        mode: AssetStartupMode,
-    ) -> Result<fret_launch::assets::AssetStartupPlan, AssetStartupPlanError> {
-        let mounts = match mode {
-            AssetStartupMode::Development => self.development,
-            AssetStartupMode::Packaged => self.packaged,
-        };
-
-        if mounts.is_empty() {
-            return Err(match mode {
-                AssetStartupMode::Development => AssetStartupPlanError::MissingDevelopmentLane,
-                AssetStartupMode::Packaged => AssetStartupPlanError::MissingPackagedLane,
-            });
-        }
-
+    pub(crate) fn into_launch(self) -> fret_launch::assets::AssetStartupPlan {
         let mut plan = fret_launch::assets::AssetStartupPlan::new();
-        for mount in mounts {
-            plan = mount.apply_to_launch(plan, app_bundle.clone());
+        for mount in self.development.into_iter().chain(self.packaged) {
+            plan = mount.apply_to_launch(plan);
         }
-        Ok(plan)
+        plan
     }
 }
 
@@ -301,16 +275,25 @@ impl AssetStartupMountSpec {
     fn apply_to_launch(
         self,
         plan: fret_launch::assets::AssetStartupPlan,
-        app_bundle: AssetBundleId,
     ) -> fret_launch::assets::AssetStartupPlan {
         match self {
             Self::Manifest { path } => plan.development_manifest(path),
-            Self::Dir { bundle, dir } => {
-                plan.development_bundle_dir(bundle.resolve(app_bundle), dir)
-            }
-            Self::BundleEntries { bundle, entries } => {
-                plan.packaged_bundle_entries(bundle.resolve(app_bundle), entries)
-            }
+            Self::Dir {
+                bundle: AssetStartupBundleTarget::App,
+                dir,
+            } => plan.development_dir(dir),
+            Self::Dir {
+                bundle: AssetStartupBundleTarget::Explicit(bundle),
+                dir,
+            } => plan.development_bundle_dir(bundle, dir),
+            Self::BundleEntries {
+                bundle: AssetStartupBundleTarget::App,
+                entries,
+            } => plan.packaged_entries(entries),
+            Self::BundleEntries {
+                bundle: AssetStartupBundleTarget::Explicit(bundle),
+                entries,
+            } => plan.packaged_bundle_entries(bundle, entries),
             Self::EmbeddedEntries { owner, entries } => {
                 plan.packaged_embedded_entries(owner, entries)
             }

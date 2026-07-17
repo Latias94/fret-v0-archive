@@ -1,9 +1,9 @@
 use super::ElementHostWidget;
 use crate::declarative::prelude::*;
 
-pub(super) fn handle_text_input_region<H: UiHost>(
+pub(super) fn handle_text_input_region(
     this: &mut ElementHostWidget,
-    cx: &mut EventCx<'_, H>,
+    cx: &mut EventCx<'_>,
     window: AppWindowId,
     props: crate::element::TextInputRegionProps,
     event: &Event,
@@ -12,55 +12,7 @@ pub(super) fn handle_text_input_region<H: UiHost>(
         return;
     }
 
-    struct TextInputRegionHookHost<'a, H: UiHost> {
-        app: &'a mut H,
-        notify_requested: &'a mut bool,
-        notify_requested_location: &'a mut Option<crate::widget::UiSourceLocation>,
-    }
-
-    impl<H: UiHost> action::UiActionHost for TextInputRegionHookHost<'_, H> {
-        fn models_mut(&mut self) -> &mut fret_runtime::ModelStore {
-            self.app.models_mut()
-        }
-
-        fn push_effect(&mut self, effect: Effect) {
-            self.app.push_effect(effect);
-        }
-
-        fn request_redraw(&mut self, window: AppWindowId) {
-            self.app.request_redraw(window);
-        }
-
-        fn next_timer_token(&mut self) -> fret_runtime::TimerToken {
-            self.app.next_timer_token()
-        }
-
-        fn next_clipboard_token(&mut self) -> fret_runtime::ClipboardToken {
-            self.app.next_clipboard_token()
-        }
-
-        fn next_share_sheet_token(&mut self) -> fret_runtime::ShareSheetToken {
-            self.app.next_share_sheet_token()
-        }
-
-        #[track_caller]
-        fn notify(&mut self, _cx: action::ActionCx) {
-            *self.notify_requested = true;
-            if self.notify_requested_location.is_none() {
-                let caller = std::panic::Location::caller();
-                *self.notify_requested_location = Some(crate::widget::UiSourceLocation {
-                    file: caller.file(),
-                    line: caller.line(),
-                    column: caller.column(),
-                });
-            }
-        }
-    }
-
-    let action_cx = action::ActionCx {
-        window,
-        target: this.element,
-    };
+    let source_test_id = super::super::action_source_test_id_for_node(cx.app, window, cx.node);
 
     match event {
         Event::Pointer(fret_core::PointerEvent::Down { button, .. }) => {
@@ -85,12 +37,18 @@ pub(super) fn handle_text_input_region<H: UiHost>(
             let Some(hook) = hook else {
                 return;
             };
-            let mut host = TextInputRegionHookHost {
-                app: &mut *cx.app,
-                notify_requested: &mut cx.notify_requested,
-                notify_requested_location: &mut cx.notify_requested_location,
+            let handled = {
+                let mut action_cx = action::ActionCx::new(
+                    &mut *cx.app,
+                    window,
+                    this.element,
+                    source_test_id.clone(),
+                    Some(&mut cx.notify_requested),
+                    Some(&mut cx.notify_requested_location),
+                );
+                hook(&mut action_cx, text.as_str())
             };
-            if hook(&mut host, action_cx, text.as_str()) {
+            if handled {
                 cx.stop_propagation();
             }
         }
@@ -105,12 +63,18 @@ pub(super) fn handle_text_input_region<H: UiHost>(
             let Some(hook) = hook else {
                 return;
             };
-            let mut host = TextInputRegionHookHost {
-                app: &mut *cx.app,
-                notify_requested: &mut cx.notify_requested,
-                notify_requested_location: &mut cx.notify_requested_location,
+            let handled = {
+                let mut action_cx = action::ActionCx::new(
+                    &mut *cx.app,
+                    window,
+                    this.element,
+                    source_test_id.clone(),
+                    Some(&mut cx.notify_requested),
+                    Some(&mut cx.notify_requested_location),
+                );
+                hook(&mut action_cx, ime)
             };
-            if hook(&mut host, action_cx, ime) {
+            if handled {
                 cx.stop_propagation();
             }
         }
@@ -125,12 +89,18 @@ pub(super) fn handle_text_input_region<H: UiHost>(
             let Some(hook) = hook else {
                 return;
             };
-            let mut host = TextInputRegionHookHost {
-                app: &mut *cx.app,
-                notify_requested: &mut cx.notify_requested,
-                notify_requested_location: &mut cx.notify_requested_location,
+            let handled = {
+                let mut action_cx = action::ActionCx::new(
+                    &mut *cx.app,
+                    window,
+                    this.element,
+                    source_test_id.clone(),
+                    Some(&mut cx.notify_requested),
+                    Some(&mut cx.notify_requested_location),
+                );
+                hook(&mut action_cx, *token, text.as_str())
             };
-            if hook(&mut host, action_cx, *token, text.as_str()) {
+            if handled {
                 cx.stop_propagation();
             }
         }
@@ -145,12 +115,18 @@ pub(super) fn handle_text_input_region<H: UiHost>(
             let Some(hook) = hook else {
                 return;
             };
-            let mut host = TextInputRegionHookHost {
-                app: &mut *cx.app,
-                notify_requested: &mut cx.notify_requested,
-                notify_requested_location: &mut cx.notify_requested_location,
+            let handled = {
+                let mut action_cx = action::ActionCx::new(
+                    &mut *cx.app,
+                    window,
+                    this.element,
+                    source_test_id.clone(),
+                    Some(&mut cx.notify_requested),
+                    Some(&mut cx.notify_requested_location),
+                );
+                hook(&mut action_cx, *token, error)
             };
-            if hook(&mut host, action_cx, *token, error) {
+            if handled {
                 cx.stop_propagation();
             }
         }
@@ -165,12 +141,18 @@ pub(super) fn handle_text_input_region<H: UiHost>(
             let Some(hook) = hook else {
                 return;
             };
-            let mut host = TextInputRegionHookHost {
-                app: &mut *cx.app,
-                notify_requested: &mut cx.notify_requested,
-                notify_requested_location: &mut cx.notify_requested_location,
+            let handled = {
+                let mut action_cx = action::ActionCx::new(
+                    &mut *cx.app,
+                    window,
+                    this.element,
+                    source_test_id,
+                    Some(&mut cx.notify_requested),
+                    Some(&mut cx.notify_requested_location),
+                );
+                hook(&mut action_cx, *anchor, *focus)
             };
-            if hook(&mut host, action_cx, *anchor, *focus) {
+            if handled {
                 cx.stop_propagation();
             }
         }

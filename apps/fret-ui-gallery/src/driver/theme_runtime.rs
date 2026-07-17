@@ -169,7 +169,7 @@ impl UiGalleryDriver {
         cfg
     }
 
-    pub(crate) fn sync_shadcn_theme(app: &mut App, state: &mut UiGalleryWindowState) {
+    pub(crate) fn sync_shadcn_theme(app: &mut Application, state: &mut UiGalleryWindowState) {
         let preset = app.models().get_cloned(&state.theme_preset).flatten();
         if preset.as_deref() == state.applied_theme_preset.as_deref() {
             return;
@@ -230,7 +230,7 @@ impl UiGalleryDriver {
         state.applied_motion_preset_theme_preset = None;
     }
 
-    pub(crate) fn sync_motion_preset(app: &mut App, state: &mut UiGalleryWindowState) {
+    pub(crate) fn sync_motion_preset(app: &mut Application, state: &mut UiGalleryWindowState) {
         let theme_preset = app.models().get_cloned(&state.theme_preset).flatten();
         let preset = app
             .models()

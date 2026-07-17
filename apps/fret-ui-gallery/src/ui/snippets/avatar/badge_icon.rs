@@ -8,9 +8,9 @@ use fret_ui::Theme;
 use fret_ui_kit::{ColorRef, IntoUiElement};
 use fret_ui_shadcn::{facade as shadcn, prelude::*};
 
-fn wrap_row<H: UiHost, F>(children: F) -> impl IntoUiElement<H> + use<H, F>
+fn wrap_row<F>(children: F) -> impl IntoUiElement + use<F>
 where
-    F: FnOnce(&mut ElementContext<'_, H>) -> Vec<AnyElement>,
+    F: FnOnce(&mut ElementContext<'_>) -> Vec<AnyElement>,
 {
     fret_ui_kit::ui::h_flex(children)
         .gap(Space::N4)
@@ -19,12 +19,12 @@ where
         .items_center()
 }
 
-fn icon<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn icon(
+    cx: &mut ElementContext<'_>,
     name: &'static str,
     size: Px,
     fg: ColorRef,
-) -> impl IntoUiElement<H> + use<H> {
+) -> impl IntoUiElement + use<> {
     icon::icon_with(
         cx,
         fret_icons::IconId::new_static(name),

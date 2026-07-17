@@ -1,7 +1,6 @@
 use std::sync::Arc;
 
 use super::render_root;
-use crate::UiHost;
 use crate::action::{ActivateReason, LayerInteractionReason};
 use crate::element::{AnyElement, CrossAlign, Length, MainAlign, TextInputProps};
 use crate::elements::{ContinuousFrames, ElementContext};
@@ -123,15 +122,15 @@ impl fret_core::MaterialService for FakeTextService {
 #[derive(Default)]
 struct FillStack;
 
-impl<H: UiHost> Widget<H> for FillStack {
-    fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+impl Widget for FillStack {
+    fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
         for &child in cx.children {
             let _ = cx.layout(child, cx.available);
         }
         cx.available
     }
 
-    fn paint(&mut self, cx: &mut PaintCx<'_, H>) {
+    fn paint(&mut self, cx: &mut PaintCx<'_>) {
         for &child in cx.children {
             cx.paint(child, cx.bounds);
         }
@@ -140,7 +139,7 @@ impl<H: UiHost> Widget<H> for FillStack {
 
 #[track_caller]
 fn build_keyed_rows(
-    cx: &mut ElementContext<'_, TestHost>,
+    cx: &mut ElementContext<'_>,
     items: &[u64],
     ids: &mut Vec<(u64, crate::elements::GlobalElementId)>,
 ) -> Vec<crate::element::AnyElement> {
@@ -155,13 +154,13 @@ fn build_keyed_rows(
 
 #[track_caller]
 fn render_root_for_frame(
-    ui: &mut UiTree<TestHost>,
+    ui: &mut UiTree,
     app: &mut TestHost,
     services: &mut FakeTextService,
     window: AppWindowId,
     bounds: Rect,
     name: &str,
-    build_root: impl FnOnce(&mut ElementContext<'_, TestHost>) -> Vec<AnyElement>,
+    build_root: impl FnOnce(&mut ElementContext<'_>) -> Vec<AnyElement>,
 ) -> NodeId {
     // View-cache subtree reuse relies on invalidation flags being applied before mount.
     let _ = ui.propagate_pending_model_changes(app);
@@ -170,17 +169,12 @@ fn render_root_for_frame(
     root
 }
 
-fn layout_frame(
-    ui: &mut UiTree<TestHost>,
-    app: &mut TestHost,
-    services: &mut FakeTextService,
-    bounds: Rect,
-) {
+fn layout_frame(ui: &mut UiTree, app: &mut TestHost, services: &mut FakeTextService, bounds: Rect) {
     ui.layout_all(app, services, bounds, 1.0);
 }
 
 fn paint_frame(
-    ui: &mut UiTree<TestHost>,
+    ui: &mut UiTree,
     app: &mut TestHost,
     services: &mut FakeTextService,
     bounds: Rect,

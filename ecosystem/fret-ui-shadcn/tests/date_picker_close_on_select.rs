@@ -1,5 +1,5 @@
-use fret_app::App;
 use fret_core::{AppWindowId, FrameId, Point, Px, Rect, Size as CoreSize};
+use fret_runtime::Application;
 use fret_runtime::Model;
 use fret_ui::ElementContext;
 use fret_ui::element::AnyElement;
@@ -32,13 +32,13 @@ fn center_of(bounds: fret_core::Rect) -> Point {
 }
 
 fn render_frame(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     window: AppWindowId,
     bounds: Rect,
     frame_id: u64,
-    root: impl FnOnce(&mut ElementContext<'_, App>) -> Vec<AnyElement>,
+    root: impl FnOnce(&mut ElementContext<'_>) -> Vec<AnyElement>,
 ) {
     app.set_frame_id(FrameId(frame_id));
     OverlayController::begin_frame(app, window);
@@ -58,8 +58,8 @@ fn render_frame(
 }
 
 fn render_frames<F>(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     window: AppWindowId,
     bounds: Rect,
@@ -67,7 +67,7 @@ fn render_frames<F>(
     frame_count: u64,
     mut root: F,
 ) where
-    F: FnMut(&mut ElementContext<'_, App>) -> Vec<AnyElement>,
+    F: FnMut(&mut ElementContext<'_>) -> Vec<AnyElement>,
 {
     for offset in 0..frame_count {
         render_frame(
@@ -83,8 +83,8 @@ fn render_frames<F>(
 }
 
 fn click_test_id(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     test_id: &str,
 ) {
@@ -99,10 +99,10 @@ fn click_test_id(
     click_at(ui, app, services, center_of(bounds));
 }
 
-fn setup_harness() -> (AppWindowId, Rect, App, UiTree<App>, FakeServices) {
+fn setup_harness() -> (AppWindowId, Rect, Application, UiTree, FakeServices) {
     let window = AppWindowId::default();
     let bounds = test_bounds();
-    let mut app = App::new();
+    let mut app = Application::new();
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
         &mut app,
         fret_ui_shadcn::facade::themes::ShadcnBaseColor::Neutral,

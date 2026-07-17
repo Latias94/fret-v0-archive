@@ -15,15 +15,16 @@ ADVANCED_HELPER_CONTEXT_POLICIES = (
             "let theme = cx.theme_snapshot();",
             "let cx = cx.elements();",
             "fn assets_page<C>(cx: &mut AppComponentCx<'_>, theme: &ThemeSnapshot, card: C) -> Ui",
-            "C: IntoUiElement<App>",
+            "C: IntoUiElement,",
             "fn render_image_panel(",
-            ") -> impl IntoUiElement<App> + use<>",
+            ") -> impl IntoUiElement + use<>",
             "fn render_svg_panel(",
         ),
         (
             "fn render_view(cx: &mut AppComponentCx<'_>) -> Ui",
             "fn render_image_panel(cx: &mut ElementContext<'_, KernelApp>,",
             "fn render_svg_panel(cx: &mut ElementContext<'_, KernelApp>,",
+            "IntoUiElement<",
         ),
     ),
     (
@@ -32,11 +33,12 @@ ADVANCED_HELPER_CONTEXT_POLICIES = (
             "fn watch_first_f32(cx: &mut AppComponentCx<'_>,",
             "fn stage(",
             "cx: &mut AppComponentCx<'_>,",
-            ") -> impl IntoUiElement<App> + use<>",
+            ") -> impl IntoUiElement + use<>",
             "let label_row = |cx: &mut AppComponentCx<'_>, label: &str, value: String|",
         ),
         (
             "fn watch_first_f32(cx: &mut ElementContext<'_, KernelApp>,",
+            "IntoUiElement<",
         ),
     ),
     (
@@ -45,35 +47,38 @@ ADVANCED_HELPER_CONTEXT_POLICIES = (
             "fn watch_first_f32(cx: &mut AppComponentCx<'_>,",
             "fn stage(",
             "cx: &mut AppComponentCx<'_>,",
-            ") -> impl IntoUiElement<App> + use<>",
+            ") -> impl IntoUiElement + use<>",
             "let label_row = |cx: &mut AppComponentCx<'_>, label: &str, value: String|",
         ),
         (
             "fn watch_first_f32(cx: &mut ElementContext<'_, KernelApp>,",
+            "IntoUiElement<",
         ),
     ),
     (
         "custom_effect_v3_demo.rs",
         (
-            "fn animated_backdrop(cx: &mut AppComponentCx<'_>) -> impl IntoUiElement<App> + use<>",
+            "fn animated_backdrop(cx: &mut AppComponentCx<'_>) -> impl IntoUiElement + use<>",
             "fn stage_controls(",
             "cx: &mut AppComponentCx<'_>,",
             "fn lens_shell(",
-            ") -> impl IntoUiElement<App> + use<>",
+            ") -> impl IntoUiElement + use<>",
         ),
         (
             "fn animated_backdrop(cx: &mut ElementContext<'_, KernelApp>)",
+            "IntoUiElement<",
         ),
     ),
     (
         "postprocess_theme_demo.rs",
         (
             "fn watch_first_f32(cx: &mut AppComponentCx<'_>,",
-            "fn stage_cards(cx: &mut AppComponentCx<'_>) -> impl IntoUiElement<App> + use<>",
+            "fn stage_cards(cx: &mut AppComponentCx<'_>) -> impl IntoUiElement + use<>",
             "let card = |cx: &mut AppComponentCx<'_>, title: &str, subtitle: &str|",
         ),
         (
             "fn stage_cards(cx: &mut ElementContext<'_, KernelApp>)",
+            "IntoUiElement<",
         ),
     ),
     (
@@ -91,11 +96,14 @@ ADVANCED_HELPER_CONTEXT_POLICIES = (
         "genui_demo.rs",
         (
             "fn genui_page<L, R>(cx: &mut AppComponentCx<'_>, theme: ThemeSnapshot, left: L, right: R) -> Ui",
-            "L: IntoUiElement<KernelApp>",
-            "R: IntoUiElement<KernelApp>",
+            "L: IntoUiElement,",
+            "R: IntoUiElement,",
             "genui_page(cx, theme, left, right)",
         ),
-        ("let page = ui::container(move |cx| {",),
+        (
+            "let page = ui::container(move |cx| {",
+            "IntoUiElement<",
+        ),
     ),
     (
         "liquid_glass_demo.rs",

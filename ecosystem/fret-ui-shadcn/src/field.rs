@@ -1,4 +1,3 @@
-use std::marker::PhantomData;
 use std::sync::Arc;
 
 use crate::direction::LayoutDirection;
@@ -9,7 +8,7 @@ use fret_ui::element::{
     AnyElement, ColumnProps, ContainerProps, CrossAlign, ElementKind, LayoutQueryRegionProps,
     LayoutStyle, MainAlign, PointerRegionProps, RowProps, SemanticsDecoration, SemanticsProps,
 };
-use fret_ui::{ElementContext, Invalidation, Theme, UiHost};
+use fret_ui::{ElementContext, Invalidation, Theme};
 use fret_ui_kit::declarative::style as decl_style;
 use fret_ui_kit::primitives::control_registry::{
     ControlAction, ControlId, DescriptionEntry, ErrorEntry, LabelEntry, control_registry_model,
@@ -455,14 +454,13 @@ impl FieldSet {
         }
     }
 
-    pub fn build<H: UiHost, B>(build: B) -> FieldSetBuild<H, B>
+    pub fn build<B>(build: B) -> FieldSetBuild<B>
     where
-        B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+        B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
     {
         FieldSetBuild {
             build: Some(build),
             layout: LayoutRefinement::default(),
-            _phantom: PhantomData,
         }
     }
 
@@ -472,7 +470,7 @@ impl FieldSet {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let has_radio_or_checkbox_group = self.children.iter().any(is_radio_group_element)
             || self.children.iter().any(is_checkbox_group_element);
 
@@ -624,13 +622,13 @@ impl FieldSet {
     }
 }
 
-pub fn field_set<H: UiHost, I, F, T>(
+pub fn field_set<I, F, T>(
     f: F,
-) -> FieldSetBuild<H, impl FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>)>
+) -> FieldSetBuild<impl FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>)>
 where
-    F: FnOnce(&mut ElementContext<'_, H>) -> I,
+    F: FnOnce(&mut ElementContext<'_>) -> I,
     I: IntoIterator<Item = T>,
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     FieldSet::build(move |cx, out| {
         let children = f(cx);
@@ -672,7 +670,7 @@ impl FieldLegend {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let (fg, size, line_height, layout) = {
             let theme = Theme::global(&*cx.app);
             let fg = theme
@@ -754,16 +752,15 @@ impl FieldGroup {
         }
     }
 
-    pub fn build<H: UiHost, B>(build: B) -> FieldGroupBuild<H, B>
+    pub fn build<B>(build: B) -> FieldGroupBuild<B>
     where
-        B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+        B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
     {
         FieldGroupBuild {
             build: Some(build),
             slot: FieldGroupSlot::default(),
             gap: None,
             layout: LayoutRefinement::default(),
-            _phantom: PhantomData,
         }
     }
 
@@ -788,7 +785,7 @@ impl FieldGroup {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let (gap, layout) = {
             let theme = Theme::global(&*cx.app);
             let gap = self
@@ -825,13 +822,13 @@ impl FieldGroup {
     }
 }
 
-pub fn field_group<H: UiHost, I, F, T>(
+pub fn field_group<I, F, T>(
     f: F,
-) -> FieldGroupBuild<H, impl FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>)>
+) -> FieldGroupBuild<impl FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>)>
 where
-    F: FnOnce(&mut ElementContext<'_, H>) -> I,
+    F: FnOnce(&mut ElementContext<'_>) -> I,
     I: IntoIterator<Item = T>,
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     FieldGroup::build(move |cx, out| {
         let children = f(cx);
@@ -839,15 +836,14 @@ where
     })
 }
 
-pub struct FieldSetBuild<H, B> {
+pub struct FieldSetBuild<B> {
     build: Option<B>,
     layout: LayoutRefinement,
-    _phantom: PhantomData<fn() -> H>,
 }
 
-impl<H: UiHost, B> FieldSetBuild<H, B>
+impl<B> FieldSetBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     pub fn refine_layout(mut self, layout: LayoutRefinement) -> Self {
         self.layout = self.layout.merge(layout);
@@ -855,7 +851,7 @@ where
     }
 
     #[track_caller]
-    pub fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let children =
             collect_built_field_children(cx, self.build.expect("expected field-set build closure"));
         FieldSet::new(children)
@@ -864,41 +860,40 @@ where
     }
 }
 
-impl<H: UiHost, B> UiPatchTarget for FieldSetBuild<H, B>
+impl<B> UiPatchTarget for FieldSetBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     fn apply_ui_patch(self, patch: UiPatch) -> Self {
         self.refine_layout(patch.layout)
     }
 }
 
-impl<H: UiHost, B> UiSupportsLayout for FieldSetBuild<H, B> where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>)
+impl<B> UiSupportsLayout for FieldSetBuild<B> where
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>)
 {
 }
 
-impl<H: UiHost, B> IntoUiElement<H> for FieldSetBuild<H, B>
+impl<B> IntoUiElement for FieldSetBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     #[track_caller]
-    fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         FieldSetBuild::into_element(self, cx)
     }
 }
 
-pub struct FieldGroupBuild<H, B> {
+pub struct FieldGroupBuild<B> {
     build: Option<B>,
     slot: FieldGroupSlot,
     gap: Option<MetricRef>,
     layout: LayoutRefinement,
-    _phantom: PhantomData<fn() -> H>,
 }
 
-impl<H: UiHost, B> FieldGroupBuild<H, B>
+impl<B> FieldGroupBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     pub fn checkbox_group(mut self) -> Self {
         self.slot = FieldGroupSlot::CheckboxGroup;
@@ -921,7 +916,7 @@ where
     }
 
     #[track_caller]
-    pub fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let children = collect_built_field_children(
             cx,
             self.build.expect("expected field-group build closure"),
@@ -937,46 +932,46 @@ where
     }
 }
 
-impl<H: UiHost, B> UiPatchTarget for FieldGroupBuild<H, B>
+impl<B> UiPatchTarget for FieldGroupBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     fn apply_ui_patch(self, patch: UiPatch) -> Self {
         self.refine_layout(patch.layout)
     }
 }
 
-impl<H: UiHost, B> UiSupportsLayout for FieldGroupBuild<H, B> where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>)
+impl<B> UiSupportsLayout for FieldGroupBuild<B> where
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>)
 {
 }
 
-impl<H: UiHost, B> IntoUiElement<H> for FieldGroupBuild<H, B>
+impl<B> IntoUiElement for FieldGroupBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     #[track_caller]
-    fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         FieldGroupBuild::into_element(self, cx)
     }
 }
 
-fn collect_built_field_children<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-    build: impl FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+fn collect_built_field_children(
+    cx: &mut ElementContext<'_>,
+    build: impl FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 ) -> Vec<AnyElement> {
     let mut out = Vec::new();
     build(cx, &mut out);
     out
 }
 
-fn extend_landed_field_children<H: UiHost, I, T>(
-    cx: &mut ElementContext<'_, H>,
+fn extend_landed_field_children<I, T>(
+    cx: &mut ElementContext<'_>,
     out: &mut Vec<AnyElement>,
     children: I,
 ) where
     I: IntoIterator<Item = T>,
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     for child in children {
         out.push(child.into_element(cx));
@@ -995,7 +990,7 @@ impl FieldContent {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let (gap, layout) = {
             let theme = Theme::global(&*cx.app);
             let gap = MetricRef::space(Space::N1p5).resolve(theme);
@@ -1040,7 +1035,7 @@ impl FieldTitle {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let (fg, px, line_height) = {
             let theme = Theme::global(&*cx.app);
             let field_state = field_state_prim::use_field_state_in_scope(cx, None);
@@ -1247,7 +1242,7 @@ impl FieldLabel {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let (default_fg, px, line_height) = {
             let theme = Theme::global(&*cx.app);
 
@@ -1408,29 +1403,27 @@ impl FieldLabel {
                             let for_control_on_pointer = for_control.clone();
                             let control_snapshot_on_pointer = control_snapshot.clone();
                             cx.pointer_region_add_on_pointer_down(Arc::new(
-                                move |host, acx, down| {
+                                move |pointer_cx, down| {
                                     if suppress_nested_pressable_forwarding
                                         && down.hit_pressable_target_in_descendant_subtree
                                     {
                                         return false;
                                     }
 
-                                    let target = host
-                                        .models_mut()
-                                        .read(&control_registry_on_pointer, |reg| {
-                                            reg.control_for(acx.window, &for_control_on_pointer)
-                                                .map(|c| {
-                                                    (
-                                                        c.enabled,
-                                                        c.element,
-                                                        matches!(
-                                                            c.action,
-                                                            ControlAction::FocusOnly
-                                                        ),
-                                                    )
-                                                })
+                                    let target = pointer_cx
+                                        .read_model(&control_registry_on_pointer, |reg| {
+                                            reg.control_for(
+                                                pointer_cx.window(),
+                                                &for_control_on_pointer,
+                                            )
+                                            .map(|c| {
+                                                (
+                                                    c.enabled,
+                                                    c.element,
+                                                    matches!(c.action, ControlAction::FocusOnly),
+                                                )
+                                            })
                                         })
-                                        .ok()
                                         .flatten()
                                         .or_else(|| {
                                             control_snapshot_on_pointer.as_ref().map(|c| {
@@ -1443,14 +1436,12 @@ impl FieldLabel {
                                         });
                                     if let Some((true, element, focus_on_pointer_down)) = target {
                                         if focus_on_pointer_down {
-                                            host.prevent_default(
-                                                fret_runtime::DefaultAction::FocusOnPointerDown,
-                                            );
-                                            host.request_focus(element);
-                                            host.capture_pointer();
+                                            pointer_cx.prevent_focus_on_pointer_down();
+                                            pointer_cx.request_focus(element);
+                                            pointer_cx.capture_pointer();
                                             return true;
                                         }
-                                        host.capture_pointer();
+                                        pointer_cx.capture_pointer();
                                     }
                                     true
                                 },
@@ -1459,8 +1450,8 @@ impl FieldLabel {
                             let control_registry_on_pointer_up = control_registry.clone();
                             let for_control_on_pointer_up = for_control.clone();
                             let control_snapshot_on_pointer_up = control_snapshot.clone();
-                            cx.pointer_region_add_on_pointer_up(Arc::new(move |host, acx, up| {
-                                host.release_pointer_capture();
+                            cx.pointer_region_add_on_pointer_up(Arc::new(move |pointer_cx, up| {
+                                pointer_cx.release_pointer_capture();
                                 if !up.is_click {
                                     return true;
                                 }
@@ -1469,13 +1460,14 @@ impl FieldLabel {
                                 {
                                     return false;
                                 }
-                                let control = host
-                                    .models_mut()
-                                    .read(&control_registry_on_pointer_up, |reg| {
-                                        reg.control_for(acx.window, &for_control_on_pointer_up)
-                                            .cloned()
+                                let control = pointer_cx
+                                    .read_model(&control_registry_on_pointer_up, |reg| {
+                                        reg.control_for(
+                                            pointer_cx.window(),
+                                            &for_control_on_pointer_up,
+                                        )
+                                        .cloned()
                                     })
-                                    .ok()
                                     .flatten();
                                 let Some(control) =
                                     control.or_else(|| control_snapshot_on_pointer_up.clone())
@@ -1490,9 +1482,9 @@ impl FieldLabel {
                                 if focus_only {
                                     return true;
                                 }
-                                host.request_focus(control.element);
-                                control.action.invoke(host, acx);
-                                host.request_redraw(acx.window);
+                                pointer_cx.request_focus(control.element);
+                                control.action.invoke(pointer_cx.as_action());
+                                pointer_cx.request_redraw();
                                 true
                             }));
 
@@ -1587,7 +1579,7 @@ impl FieldDescription {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).snapshot();
 
         let align = match crate::direction::use_direction(cx, None) {
@@ -1670,7 +1662,7 @@ impl FieldError {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let (fg, px, line_height) = {
             let theme = Theme::global(&*cx.app);
             let fg = theme.color_token("destructive");
@@ -1757,7 +1749,7 @@ impl FieldSeparator {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let (outer_layout, layout, line_layout, label_props, border) = {
             let theme = Theme::global(&*cx.app);
 
@@ -1885,9 +1877,9 @@ impl Field {
         }
     }
 
-    pub fn build<H: UiHost, B>(build: B) -> FieldBuild<H, B>
+    pub fn build<B>(build: B) -> FieldBuild<B>
     where
-        B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+        B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
     {
         FieldBuild {
             build: Some(build),
@@ -1896,7 +1888,6 @@ impl Field {
             disabled: false,
             chrome: ChromeRefinement::default(),
             layout: LayoutRefinement::default(),
-            _phantom: PhantomData,
         }
     }
 
@@ -1928,7 +1919,7 @@ impl Field {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let field_state = field_state_prim::FieldState {
             invalid: self.invalid,
             disabled: self.disabled,
@@ -2133,19 +2124,18 @@ impl Field {
     }
 }
 
-pub struct FieldBuild<H, B> {
+pub struct FieldBuild<B> {
     build: Option<B>,
     orientation: FieldOrientation,
     invalid: bool,
     disabled: bool,
     chrome: ChromeRefinement,
     layout: LayoutRefinement,
-    _phantom: PhantomData<fn() -> H>,
 }
 
-impl<H: UiHost, B> FieldBuild<H, B>
+impl<B> FieldBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     pub fn invalid(mut self, invalid: bool) -> Self {
         self.invalid = invalid;
@@ -2173,7 +2163,7 @@ where
     }
 
     #[track_caller]
-    pub fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let field_state = field_state_prim::FieldState {
             invalid: self.invalid,
             disabled: self.disabled,
@@ -2228,31 +2218,31 @@ where
     }
 }
 
-impl<H: UiHost, B> UiPatchTarget for FieldBuild<H, B>
+impl<B> UiPatchTarget for FieldBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     fn apply_ui_patch(self, patch: UiPatch) -> Self {
         self.refine_style(patch.chrome).refine_layout(patch.layout)
     }
 }
 
-impl<H: UiHost, B> UiSupportsChrome for FieldBuild<H, B> where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>)
+impl<B> UiSupportsChrome for FieldBuild<B> where
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>)
 {
 }
 
-impl<H: UiHost, B> UiSupportsLayout for FieldBuild<H, B> where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>)
+impl<B> UiSupportsLayout for FieldBuild<B> where
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>)
 {
 }
 
-impl<H: UiHost, B> IntoUiElement<H> for FieldBuild<H, B>
+impl<B> IntoUiElement for FieldBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     #[track_caller]
-    fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         FieldBuild::into_element(self, cx)
     }
 }
@@ -2261,12 +2251,12 @@ where
 mod tests {
     use super::*;
 
-    use fret_app::App;
     use fret_core::{
         AppWindowId, MaterialService, Modifiers, MouseButton, PathCommand, PathConstraints, PathId,
         PathMetrics, PathService, PathStyle, Point, Px, Rect, Size, SvgId, SvgService, TextBlobId,
         TextConstraints, TextInput, TextMetrics, TextService,
     };
+    use fret_runtime::Application;
     use fret_runtime::Model;
     use fret_ui::tree::UiTree;
     use fret_ui_kit::primitives::control_registry::{ControlId, control_registry_model};
@@ -2366,7 +2356,7 @@ mod tests {
     #[test]
     fn checkbox_group_stamps_list_role_without_layout_wrapper() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let bounds = Rect::new(Point::new(Px(0.0), Px(0.0)), Size::new(Px(120.0), Px(80.0)));
 
@@ -2389,7 +2379,7 @@ mod tests {
     #[test]
     fn field_build_collects_children() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let element =
             fret_ui::elements::with_element_cx(&mut app, window, bounds(), "test", |cx| {
@@ -2409,7 +2399,7 @@ mod tests {
     #[test]
     fn field_vertical_defaults_to_gap_3() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(120.0), Px(120.0)),
@@ -2451,7 +2441,7 @@ mod tests {
     #[test]
     fn field_title_and_plain_label_approximate_upstream_w_fit_defaults() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
@@ -2476,7 +2466,7 @@ mod tests {
     #[test]
     fn field_title_children_patch_rich_text_with_title_typography() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
 
         let element =
@@ -2525,7 +2515,7 @@ mod tests {
     #[test]
     fn field_title_children_preserve_shared_text_role_contracts() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
 
         let element =
@@ -2554,7 +2544,7 @@ mod tests {
     #[test]
     fn field_description_scopes_inherited_text_style() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let element =
             fret_ui::elements::with_element_cx(&mut app, window, bounds(), "test", |cx| {
@@ -2588,7 +2578,7 @@ mod tests {
     #[test]
     fn field_registers_label_and_helper_text_for_control_registry_association() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(240.0), Px(180.0)),
@@ -2677,7 +2667,7 @@ mod tests {
     #[test]
     fn field_stamps_group_role_for_accessibility() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(240.0), Px(120.0)),
@@ -2696,7 +2686,7 @@ mod tests {
     #[test]
     fn field_error_stamps_alert_role_and_live_region() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(240.0), Px(120.0)),
@@ -2718,10 +2708,10 @@ mod tests {
     #[test]
     fn field_label_click_to_focus_skips_nested_pressables() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
 
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let mut services = FakeServices;
@@ -2888,10 +2878,10 @@ mod tests {
     #[test]
     fn field_label_click_focuses_registered_control_inside_ancestor_pressable() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
 
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let mut services = FakeServices;
@@ -2999,10 +2989,10 @@ mod tests {
     #[test]
     fn field_label_wrap_click_invokes_registered_control_inside_ancestor_pressable() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
 
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let mut services = FakeServices;
@@ -3125,10 +3115,10 @@ mod tests {
     #[test]
     fn field_label_click_invokes_registered_control_action() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
 
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let mut services = FakeServices;

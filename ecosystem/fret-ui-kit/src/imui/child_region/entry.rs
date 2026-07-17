@@ -2,12 +2,12 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use fret_ui::element::AnyElement;
-use fret_ui::{ElementContext, GlobalElementId, UiHost};
+use fret_ui::{ElementContext, GlobalElementId};
 
 use super::super::{ChildRegionOptions, ChildRegionResponse, ImUiFacade};
 
-pub(in crate::imui::child_region) fn child_region_keyed_element<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(in crate::imui::child_region) fn child_region_keyed_element<H>(
+    cx: &mut ElementContext<'_>,
     id: &str,
     build_focus: Option<Rc<Cell<Option<GlobalElementId>>>>,
     options: ChildRegionOptions,

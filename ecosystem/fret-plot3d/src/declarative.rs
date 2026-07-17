@@ -2,8 +2,8 @@ use fret_core::geometry::{Edges, Px, Rect};
 use fret_core::scene::{Color, Paint};
 use fret_core::{RenderTargetId, SemanticsRole, ViewportFit, ViewportMapping};
 use fret_runtime::Model;
+use fret_ui::ElementContext;
 use fret_ui::element::{AnyElement, ContainerProps, Length, SemanticsDecoration};
-use fret_ui::{ElementContext, UiHost};
 use fret_ui_kit::declarative::viewport_surface::{
     ViewportSurfacePanelProps, viewport_surface_panel,
 };
@@ -90,10 +90,7 @@ impl Plot3dPanelProps {
     }
 }
 
-pub fn plot3d_panel<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-    props: Plot3dPanelProps,
-) -> AnyElement {
+pub fn plot3d_panel(cx: &mut ElementContext<'_>, props: Plot3dPanelProps) -> AnyElement {
     cx.observe_model(&props.model, fret_ui::Invalidation::Paint);
 
     let viewport = props
@@ -135,8 +132,8 @@ pub fn plot3d_panel<H: UiHost>(
     })
 }
 
-pub fn plot3d_panel_with_model<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn plot3d_panel_with_model(
+    cx: &mut ElementContext<'_>,
     model: Model<Plot3dModel>,
 ) -> AnyElement {
     plot3d_panel(cx, Plot3dPanelProps::new(model))
@@ -146,12 +143,12 @@ pub fn plot3d_panel_with_model<H: UiHost>(
 mod tests {
     use super::*;
 
-    use fret_app::App;
     use fret_core::scene::SceneOp;
     use fret_core::{
         AppWindowId, FrameId, PathConstraints, PathId, PathMetrics, PathService, Point, Px, Rect,
         Scene, Size, TextBlobId, TextConstraints, TextInput, TextMetrics, TextService,
     };
+    use fret_runtime::Application;
     use fret_ui::UiTree;
 
     const LIB_RS: &str = include_str!("lib.rs");
@@ -231,7 +228,7 @@ mod tests {
             Size::new(Px(320.0), Px(200.0)),
         );
         let target = fret_core::RenderTargetId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         app.set_frame_id(FrameId(1));
         let model = app.models_mut().insert(Plot3dModel {
             viewport: Plot3dViewport {
@@ -241,7 +238,7 @@ mod tests {
                 opacity: 0.5,
             },
         });
-        let mut ui = UiTree::<App>::new();
+        let mut ui = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
 

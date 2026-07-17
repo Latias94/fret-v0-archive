@@ -7,7 +7,7 @@ use fret_ui::element::PositionStyle;
 
 #[test]
 fn space_falls_back_to_theme_padding_scale() {
-    let mut app = fret_app::App::default();
+    let mut app = fret_runtime::Application::default();
 
     let cfg = ThemeConfig {
         name: "Test".to_string(),
@@ -29,7 +29,7 @@ fn space_falls_back_to_theme_padding_scale() {
 
 #[test]
 fn space_token_overrides_theme_fallback() {
-    let mut app = fret_app::App::default();
+    let mut app = fret_runtime::Application::default();
 
     let cfg = ThemeConfig {
         name: "Test".to_string(),
@@ -47,7 +47,7 @@ fn space_token_overrides_theme_fallback() {
 
 #[test]
 fn radius_falls_back_to_baseline_metric_tokens() {
-    let mut app = fret_app::App::default();
+    let mut app = fret_runtime::Application::default();
 
     let cfg = ThemeConfig {
         name: "Test".to_string(),
@@ -155,7 +155,7 @@ fn merge_override_slot_is_right_biased() {
 
 #[test]
 fn color_fallback_theme_token_alpha_mul_derives_from_base_token() {
-    let mut app = fret_app::App::default();
+    let mut app = fret_runtime::Application::default();
 
     let cfg = ThemeConfig {
         name: "Test".to_string(),
@@ -183,7 +183,7 @@ fn color_fallback_theme_token_alpha_mul_derives_from_base_token() {
 
 #[test]
 fn state_specific_token_overrides_fallback_derivation() {
-    let mut app = fret_app::App::default();
+    let mut app = fret_runtime::Application::default();
 
     let cfg = ThemeConfig {
         name: "Test".to_string(),
@@ -215,7 +215,7 @@ fn state_specific_token_overrides_fallback_derivation() {
 
 #[test]
 fn named_color_ref_resolves_via_theme_named_color_tokens() {
-    let mut app = fret_app::App::default();
+    let mut app = fret_runtime::Application::default();
 
     let cfg = ThemeConfig {
         name: "Test".to_string(),

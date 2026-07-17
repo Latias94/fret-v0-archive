@@ -6,9 +6,9 @@ use crate::{
     RunnerError,
 };
 #[cfg(all(not(target_arch = "wasm32"), feature = "desktop"))]
-use fret_app::App as KernelApp;
-#[cfg(all(not(target_arch = "wasm32"), feature = "desktop"))]
 use fret_framework as kernel;
+#[cfg(all(not(target_arch = "wasm32"), feature = "desktop"))]
+use fret_runtime::Application;
 
 #[cfg(all(not(target_arch = "wasm32"), feature = "desktop"))]
 fn map_bootstrap_asset_builder_error(err: fret_bootstrap::BootstrapError) -> Error {
@@ -51,10 +51,10 @@ impl<S> UiAppDriver<S> {
     pub fn on_event(
         mut self,
         f: fn(
-            &mut KernelApp,
+            &mut Application,
             &mut dyn fret_core::UiServices,
             fret_core::AppWindowId,
-            &mut fret_ui::UiTree<KernelApp>,
+            &mut fret_ui::UiTree,
             &mut S,
             &fret_core::Event,
         ),
@@ -65,7 +65,7 @@ impl<S> UiAppDriver<S> {
 
     pub fn on_app_event(
         mut self,
-        f: fn(&mut KernelApp, fret_core::AppWindowId, &mut S, &fret_core::Event),
+        f: fn(&mut Application, fret_core::AppWindowId, &mut S, &fret_core::Event),
     ) -> Self {
         self.inner = self.inner.on_app_event(f);
         self
@@ -74,10 +74,10 @@ impl<S> UiAppDriver<S> {
     pub fn on_command_before_ui(
         mut self,
         f: fn(
-            &mut KernelApp,
+            &mut Application,
             &mut dyn fret_core::UiServices,
             fret_core::AppWindowId,
-            &mut fret_ui::UiTree<KernelApp>,
+            &mut fret_ui::UiTree,
             &mut S,
             &fret_runtime::CommandId,
         ) -> bool,
@@ -89,7 +89,7 @@ impl<S> UiAppDriver<S> {
     pub fn on_app_command_before_ui(
         mut self,
         f: fn(
-            &mut KernelApp,
+            &mut Application,
             fret_core::AppWindowId,
             &mut S,
             &fret_runtime::CommandId,
@@ -103,10 +103,10 @@ impl<S> UiAppDriver<S> {
     pub fn on_command(
         mut self,
         f: fn(
-            &mut KernelApp,
+            &mut Application,
             &mut dyn fret_core::UiServices,
             fret_core::AppWindowId,
-            &mut fret_ui::UiTree<KernelApp>,
+            &mut fret_ui::UiTree,
             &mut S,
             &fret_runtime::CommandId,
         ),
@@ -118,10 +118,10 @@ impl<S> UiAppDriver<S> {
     pub fn on_preferences(
         mut self,
         f: fn(
-            &mut KernelApp,
+            &mut Application,
             &mut dyn fret_core::UiServices,
             fret_core::AppWindowId,
-            &mut fret_ui::UiTree<KernelApp>,
+            &mut fret_ui::UiTree,
             &mut S,
         ),
     ) -> Self {
@@ -132,10 +132,10 @@ impl<S> UiAppDriver<S> {
     pub fn on_hot_reload_window(
         mut self,
         f: fn(
-            &mut KernelApp,
+            &mut Application,
             &mut dyn fret_core::UiServices,
             fret_core::AppWindowId,
-            &mut fret_ui::UiTree<KernelApp>,
+            &mut fret_ui::UiTree,
             &mut S,
         ),
     ) -> Self {
@@ -146,9 +146,9 @@ impl<S> UiAppDriver<S> {
     pub fn on_model_changes(
         mut self,
         f: fn(
-            &mut KernelApp,
+            &mut Application,
             fret_core::AppWindowId,
-            &mut fret_ui::UiTree<KernelApp>,
+            &mut fret_ui::UiTree,
             &mut S,
             &[fret_app::ModelId],
         ),
@@ -160,9 +160,9 @@ impl<S> UiAppDriver<S> {
     pub fn on_global_changes(
         mut self,
         f: fn(
-            &mut KernelApp,
+            &mut Application,
             fret_core::AppWindowId,
-            &mut fret_ui::UiTree<KernelApp>,
+            &mut fret_ui::UiTree,
             &mut S,
             &[std::any::TypeId],
         ),
@@ -173,7 +173,7 @@ impl<S> UiAppDriver<S> {
 
     pub fn on_app_global_changes(
         mut self,
-        f: fn(&mut KernelApp, fret_core::AppWindowId, &mut S, &[std::any::TypeId]),
+        f: fn(&mut Application, fret_core::AppWindowId, &mut S, &[std::any::TypeId]),
     ) -> Self {
         self.inner = self.inner.on_app_global_changes(f);
         self
@@ -182,7 +182,7 @@ impl<S> UiAppDriver<S> {
     pub fn window_create_spec(
         mut self,
         f: fn(
-            &mut KernelApp,
+            &mut Application,
             &fret_app::CreateWindowRequest,
         ) -> Option<fret_launch::WindowCreateSpec>,
     ) -> Self {
@@ -192,7 +192,7 @@ impl<S> UiAppDriver<S> {
 
     pub fn window_created(
         mut self,
-        f: fn(&mut KernelApp, &fret_app::CreateWindowRequest, fret_core::AppWindowId),
+        f: fn(&mut Application, &fret_app::CreateWindowRequest, fret_core::AppWindowId),
     ) -> Self {
         self.inner = self.inner.window_created(f);
         self
@@ -200,7 +200,7 @@ impl<S> UiAppDriver<S> {
 
     pub fn before_close_window(
         mut self,
-        f: fn(&mut KernelApp, fret_core::AppWindowId) -> bool,
+        f: fn(&mut Application, fret_core::AppWindowId) -> bool,
     ) -> Self {
         self.inner = self.inner.before_close_window(f);
         self
@@ -208,13 +208,16 @@ impl<S> UiAppDriver<S> {
 
     pub fn handle_global_command(
         mut self,
-        f: fn(&mut KernelApp, &mut dyn fret_core::UiServices, fret_runtime::CommandId),
+        f: fn(&mut Application, &mut dyn fret_core::UiServices, fret_runtime::CommandId),
     ) -> Self {
         self.inner = self.inner.handle_global_command(f);
         self
     }
 
-    pub fn viewport_input(mut self, f: fn(&mut KernelApp, fret_core::ViewportInputEvent)) -> Self {
+    pub fn viewport_input(
+        mut self,
+        f: fn(&mut Application, fret_core::ViewportInputEvent),
+    ) -> Self {
         self.inner = self.inner.viewport_input(f);
         self
     }
@@ -222,9 +225,9 @@ impl<S> UiAppDriver<S> {
     pub fn record_engine_frame(
         mut self,
         f: fn(
-            &mut KernelApp,
+            &mut Application,
             fret_core::AppWindowId,
-            &mut fret_ui::UiTree<KernelApp>,
+            &mut fret_ui::UiTree,
             &mut S,
             &kernel::render::WgpuContext,
             &mut kernel::render::Renderer,
@@ -237,7 +240,7 @@ impl<S> UiAppDriver<S> {
         self
     }
 
-    pub fn dock_op(mut self, f: fn(&mut KernelApp, fret_core::DockOp)) -> Self {
+    pub fn dock_op(mut self, f: fn(&mut Application, fret_core::DockOp)) -> Self {
         self.inner = self.inner.dock_op(f);
         self
     }
@@ -245,7 +248,7 @@ impl<S> UiAppDriver<S> {
     /// Observe ordered app-frame stages without taking ownership of retained-tree staging.
     pub fn on_frame_stage(
         mut self,
-        f: fn(&mut KernelApp, fret_core::AppWindowId, &mut S, crate::app::UiAppFrameObservation),
+        f: fn(&mut Application, fret_core::AppWindowId, &mut S, crate::app::UiAppFrameObservation),
     ) -> Self {
         self.inner = self.inner.on_frame_stage(f);
         self
@@ -284,7 +287,7 @@ impl<S: 'static> UiAppBuilder<S> {
 
     pub(crate) fn install_services(
         self,
-        install: fn(&mut crate::app::App, &mut dyn fret_core::UiServices),
+        install: fn(&mut fret_runtime::Application, &mut dyn fret_core::UiServices),
     ) -> Self {
         Self {
             inner: self.inner.install(install),
@@ -293,7 +296,7 @@ impl<S: 'static> UiAppBuilder<S> {
 
     pub(crate) fn install_custom_effects(
         self,
-        install: fn(&mut KernelApp, &mut dyn fret_core::CustomEffectService),
+        install: fn(&mut Application, &mut dyn fret_core::CustomEffectService),
     ) -> Self {
         Self {
             inner: self.inner.install_custom_effects(install),
@@ -302,7 +305,7 @@ impl<S: 'static> UiAppBuilder<S> {
 
     pub(crate) fn on_gpu_ready(
         self,
-        f: impl FnOnce(&mut KernelApp, &kernel::render::WgpuContext, &mut kernel::render::Renderer)
+        f: impl FnOnce(&mut Application, &kernel::render::WgpuContext, &mut kernel::render::Renderer)
         + 'static,
     ) -> Self {
         Self {
@@ -426,7 +429,7 @@ impl<S: 'static> UiAppBuilder<S> {
     /// Use this when the setup needs to capture runtime values or is intentionally local to this
     /// call site. Prefer [`setup`](Self::setup) with named installer functions, tuples, or named
     /// [`crate::integration::InstallIntoApp`] bundles for reusable/default app wiring.
-    pub fn setup_with(self, f: impl FnOnce(&mut crate::app::App)) -> Self {
+    pub fn setup_with(self, f: impl FnOnce(&mut fret_runtime::Application)) -> Self {
         Self {
             inner: self.inner.init_app(f),
         }
@@ -460,7 +463,8 @@ impl<S: 'static> UiAppBuilder<S> {
         let entries = entries.into_iter().collect::<Vec<_>>();
         Self {
             inner: self.inner.init_app(move |app| {
-                crate::assets::register_bundle_entries(app, bundle, entries);
+                crate::assets::register_bundle_entries(app, bundle, entries)
+                    .expect("builder bundle assets should register");
             }),
         }
     }
@@ -478,7 +482,8 @@ impl<S: 'static> UiAppBuilder<S> {
         let entries = entries.into_iter().collect::<Vec<_>>();
         Self {
             inner: self.inner.init_app(move |app| {
-                crate::assets::register_embedded_entries(app, owner, entries);
+                crate::assets::register_embedded_entries(app, owner, entries)
+                    .expect("builder embedded assets should register");
             }),
         }
     }
@@ -610,7 +615,10 @@ pub(crate) fn apply_desktop_defaults_stage_with<D: fret_launch::WinitAppDriver +
     }
 
     // Always ensure an i18n backend exists unless the app provides one.
-    let builder = builder.init_app(fret_bootstrap::install_default_i18n_backend);
+    let builder = builder.init_app(|app| {
+        fret_bootstrap::install_default_i18n_backend(app)
+            .expect("fret defaults must install the application i18n Resource");
+    });
     let _ = defaults;
 
     #[cfg(feature = "diagnostics")]
@@ -683,9 +691,9 @@ pub(crate) fn run_native_builder<D: fret_launch::WinitAppDriver + 'static>(
 
 #[cfg(all(not(target_arch = "wasm32"), feature = "desktop", feature = "shadcn"))]
 pub(crate) fn shadcn_sync_theme_from_environment_on_global_changes<S>(
-    app: &mut KernelApp,
+    app: &mut Application,
     window: fret_core::AppWindowId,
-    _ui: &mut fret_ui::UiTree<KernelApp>,
+    _ui: &mut fret_ui::UiTree,
     _st: &mut S,
     changed: &[std::any::TypeId],
 ) {

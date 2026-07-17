@@ -1,5 +1,6 @@
 use fret::app::prelude::*;
 use fret::style::Space;
+use fret_runtime::Application;
 
 mod act {
     fret::actions!([Click = "cookbook.hello.click.v1"]);
@@ -14,7 +15,7 @@ const TEST_ID_RENDER_MARKER: &str = "cookbook.hello.render_marker";
 struct HelloView;
 
 impl View for HelloView {
-    fn init(_app: &mut App, _window: WindowId) -> Self {
+    fn init(_app: &mut Application, _window: WindowId) -> Self {
         Self
     }
 

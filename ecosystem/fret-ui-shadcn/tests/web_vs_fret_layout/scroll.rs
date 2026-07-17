@@ -407,20 +407,20 @@ fn web_vs_fret_layout_scroll_area_demo_scrollbar_bounds_match_web_hover() {
     );
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
         &mut app,
         fret_ui_shadcn::facade::themes::ShadcnBaseColor::Neutral,
         fret_ui_shadcn::facade::themes::ShadcnColorScheme::Light,
     );
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices::default();
 
     let handle = ScrollHandle::default();
 
-    let render = |cx: &mut fret_ui::ElementContext<'_, App>| {
+    let render = |cx: &mut fret_ui::ElementContext<'_>| {
         let content = cx.container(
             ContainerProps {
                 layout: {
@@ -617,20 +617,20 @@ fn web_vs_fret_layout_scroll_area_demo_thumb_background_matches_web_hover_light(
     );
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
         &mut app,
         fret_ui_shadcn::facade::themes::ShadcnBaseColor::Neutral,
         fret_ui_shadcn::facade::themes::ShadcnColorScheme::Light,
     );
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices::default();
 
     let handle = ScrollHandle::default();
 
-    let render = |cx: &mut fret_ui::ElementContext<'_, App>| {
+    let render = |cx: &mut fret_ui::ElementContext<'_>| {
         let content = cx.container(
             ContainerProps {
                 layout: {
@@ -818,20 +818,20 @@ fn web_vs_fret_layout_scroll_area_demo_thumb_background_matches_web_hover_dark()
     );
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
         &mut app,
         fret_ui_shadcn::facade::themes::ShadcnBaseColor::Neutral,
         fret_ui_shadcn::facade::themes::ShadcnColorScheme::Dark,
     );
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices::default();
 
     let handle = ScrollHandle::default();
 
-    let render = |cx: &mut fret_ui::ElementContext<'_, App>| {
+    let render = |cx: &mut fret_ui::ElementContext<'_>| {
         let content = cx.container(
             ContainerProps {
                 layout: {
@@ -1015,14 +1015,14 @@ fn web_vs_fret_layout_scroll_area_demo_scrollbar_hides_after_hover_out_delay() {
     );
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
         &mut app,
         fret_ui_shadcn::facade::themes::ShadcnBaseColor::Neutral,
         fret_ui_shadcn::facade::themes::ShadcnColorScheme::Light,
     );
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices::default();
 
@@ -1031,7 +1031,7 @@ fn web_vs_fret_layout_scroll_area_demo_scrollbar_hides_after_hover_out_delay() {
     let root_w = web_root.rect.w;
     let root_h = web_root.rect.h;
 
-    let render = |cx: &mut fret_ui::ElementContext<'_, App>| {
+    let render = |cx: &mut fret_ui::ElementContext<'_>| {
         let handle = handle.clone();
         vec![cx.semantics(
             fret_ui::element::SemanticsProps {
@@ -1315,20 +1315,20 @@ fn web_vs_fret_layout_scroll_area_demo_thumb_bounds_match_web_scrolled() {
     );
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
         &mut app,
         fret_ui_shadcn::facade::themes::ShadcnBaseColor::Neutral,
         fret_ui_shadcn::facade::themes::ShadcnColorScheme::Light,
     );
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices::default();
 
     let handle = ScrollHandle::default();
 
-    let render = |cx: &mut fret_ui::ElementContext<'_, App>| {
+    let render = |cx: &mut fret_ui::ElementContext<'_>| {
         let content = cx.container(
             ContainerProps {
                 layout: {
@@ -1512,20 +1512,20 @@ fn web_vs_fret_layout_scroll_area_horizontal_demo_scrollbar_bounds_match_web_hov
     );
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
         &mut app,
         fret_ui_shadcn::facade::themes::ShadcnBaseColor::Neutral,
         fret_ui_shadcn::facade::themes::ShadcnColorScheme::Light,
     );
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices::default();
 
     let handle = ScrollHandle::default();
 
-    let render = |cx: &mut fret_ui::ElementContext<'_, App>| {
+    let render = |cx: &mut fret_ui::ElementContext<'_>| {
         let content = cx.container(
             ContainerProps {
                 layout: {
@@ -1725,20 +1725,20 @@ fn web_vs_fret_layout_scroll_area_horizontal_demo_thumb_background_matches_web_h
     );
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
         &mut app,
         fret_ui_shadcn::facade::themes::ShadcnBaseColor::Neutral,
         fret_ui_shadcn::facade::themes::ShadcnColorScheme::Light,
     );
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices::default();
 
     let handle = ScrollHandle::default();
 
-    let render = |cx: &mut fret_ui::ElementContext<'_, App>| {
+    let render = |cx: &mut fret_ui::ElementContext<'_>| {
         let content = cx.container(
             ContainerProps {
                 layout: {
@@ -1931,20 +1931,20 @@ fn web_vs_fret_layout_scroll_area_horizontal_demo_thumb_background_matches_web_h
     );
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
         &mut app,
         fret_ui_shadcn::facade::themes::ShadcnBaseColor::Neutral,
         fret_ui_shadcn::facade::themes::ShadcnColorScheme::Dark,
     );
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices::default();
 
     let handle = ScrollHandle::default();
 
-    let render = |cx: &mut fret_ui::ElementContext<'_, App>| {
+    let render = |cx: &mut fret_ui::ElementContext<'_>| {
         let content = cx.container(
             ContainerProps {
                 layout: {
@@ -2135,14 +2135,14 @@ fn web_vs_fret_layout_scroll_area_horizontal_demo_scrollbar_hides_after_hover_ou
     );
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
         &mut app,
         fret_ui_shadcn::facade::themes::ShadcnBaseColor::Neutral,
         fret_ui_shadcn::facade::themes::ShadcnColorScheme::Light,
     );
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices::default();
 
@@ -2151,7 +2151,7 @@ fn web_vs_fret_layout_scroll_area_horizontal_demo_scrollbar_hides_after_hover_ou
     let root_w = web_root.rect.w;
     let root_h = web_root.rect.h;
 
-    let render = |cx: &mut fret_ui::ElementContext<'_, App>| {
+    let render = |cx: &mut fret_ui::ElementContext<'_>| {
         let handle = handle.clone();
         vec![cx.semantics(
             fret_ui::element::SemanticsProps {
@@ -2431,20 +2431,20 @@ fn web_vs_fret_layout_scroll_area_horizontal_demo_thumb_bounds_match_web_scrolle
     );
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
         &mut app,
         fret_ui_shadcn::facade::themes::ShadcnBaseColor::Neutral,
         fret_ui_shadcn::facade::themes::ShadcnColorScheme::Light,
     );
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices::default();
 
     let handle = ScrollHandle::default();
 
-    let render = |cx: &mut fret_ui::ElementContext<'_, App>| {
+    let render = |cx: &mut fret_ui::ElementContext<'_>| {
         let content = cx.container(
             ContainerProps {
                 layout: {

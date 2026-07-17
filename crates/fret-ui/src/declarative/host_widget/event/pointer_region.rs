@@ -1,6 +1,5 @@
 use super::ElementHostWidget;
 use crate::declarative::prelude::*;
-use fret_runtime::DragHost;
 
 fn position_local(bounds: Rect, mapped: Point) -> Point {
     Point::new(
@@ -9,9 +8,9 @@ fn position_local(bounds: Rect, mapped: Point) -> Point {
     )
 }
 
-pub(super) fn handle_pointer_region<H: UiHost>(
+pub(super) fn handle_pointer_region(
     this: &mut ElementHostWidget,
-    cx: &mut EventCx<'_, H>,
+    cx: &mut EventCx<'_>,
     window: AppWindowId,
     props: PointerRegionProps,
     event: &Event,
@@ -44,189 +43,6 @@ pub(super) fn handle_pointer_region<H: UiHost>(
         .global::<fret_core::WindowMetricsService>()
         .and_then(|svc| svc.scale_factor(window))
         .unwrap_or(1.0);
-
-    struct PointerHookHost<'a, H: UiHost> {
-        app: &'a mut H,
-        window: AppWindowId,
-        element: crate::GlobalElementId,
-        node: NodeId,
-        bounds: Rect,
-        input_ctx: &'a fret_runtime::InputContext,
-        prevented_default_actions: &'a mut fret_runtime::DefaultActionSet,
-        requested_focus_target: &'a mut Option<crate::GlobalElementId>,
-        requested_capture: &'a mut Option<Option<NodeId>>,
-        requested_cursor: &'a mut Option<fret_core::CursorIcon>,
-        notify_requested: &'a mut bool,
-        notify_requested_location: &'a mut Option<crate::widget::UiSourceLocation>,
-        invalidations: &'a mut Vec<(NodeId, Invalidation)>,
-    }
-
-    impl<H: UiHost> action::UiActionHost for PointerHookHost<'_, H> {
-        fn models_mut(&mut self) -> &mut fret_runtime::ModelStore {
-            self.app.models_mut()
-        }
-
-        fn push_effect(&mut self, effect: Effect) {
-            match effect {
-                Effect::SetTimer {
-                    window: Some(window),
-                    token,
-                    ..
-                } if window == self.window => {
-                    crate::elements::record_timer_target(
-                        &mut *self.app,
-                        window,
-                        token,
-                        self.element,
-                    );
-                }
-                Effect::CancelTimer { token } => {
-                    crate::elements::clear_timer_target(&mut *self.app, self.window, token);
-                }
-                _ => {}
-            }
-            self.app.push_effect(effect);
-        }
-
-        fn request_redraw(&mut self, window: AppWindowId) {
-            self.app.request_redraw(window);
-        }
-
-        fn next_timer_token(&mut self) -> fret_runtime::TimerToken {
-            self.app.next_timer_token()
-        }
-
-        fn next_clipboard_token(&mut self) -> fret_runtime::ClipboardToken {
-            self.app.next_clipboard_token()
-        }
-
-        fn next_share_sheet_token(&mut self) -> fret_runtime::ShareSheetToken {
-            self.app.next_share_sheet_token()
-        }
-
-        fn record_pending_command_dispatch_source(
-            &mut self,
-            cx: action::ActionCx,
-            command: &fret_runtime::CommandId,
-            reason: action::ActivateReason,
-        ) {
-            crate::action::record_pending_command_dispatch_source_if_enabled(
-                self.app, cx, command, reason, None,
-            );
-        }
-
-        fn record_pending_action_payload(
-            &mut self,
-            cx: action::ActionCx,
-            action: &fret_runtime::ActionId,
-            payload: Box<dyn std::any::Any + Send + Sync>,
-        ) {
-            crate::action::record_pending_action_payload_if_enabled(self.app, cx, action, payload);
-        }
-
-        fn record_transient_event(&mut self, cx: action::ActionCx, key: u64) {
-            crate::elements::record_transient_event(&mut *self.app, cx.window, cx.target, key);
-        }
-
-        #[track_caller]
-        fn notify(&mut self, _cx: action::ActionCx) {
-            *self.notify_requested = true;
-            if self.notify_requested_location.is_none() {
-                let caller = std::panic::Location::caller();
-                *self.notify_requested_location = Some(crate::widget::UiSourceLocation {
-                    file: caller.file(),
-                    line: caller.line(),
-                    column: caller.column(),
-                });
-            }
-        }
-    }
-
-    impl<H: UiHost> action::UiFocusActionHost for PointerHookHost<'_, H> {
-        fn request_focus(&mut self, target: crate::GlobalElementId) {
-            *self.requested_focus_target = Some(target);
-        }
-    }
-
-    impl<H: UiHost> action::UiPointerActionHost for PointerHookHost<'_, H> {
-        fn bounds(&self) -> Rect {
-            self.bounds
-        }
-
-        fn capture_pointer(&mut self) {
-            *self.requested_capture = Some(Some(self.node));
-        }
-
-        fn release_pointer_capture(&mut self) {
-            *self.requested_capture = Some(None);
-        }
-
-        fn set_cursor_icon(&mut self, icon: fret_core::CursorIcon) {
-            if !self.input_ctx.caps.ui.cursor_icons {
-                return;
-            }
-            *self.requested_cursor = Some(icon);
-        }
-
-        fn prevent_default(&mut self, action: fret_runtime::DefaultAction) {
-            self.prevented_default_actions.insert(action);
-        }
-
-        fn invalidate(&mut self, invalidation: Invalidation) {
-            self.invalidations.push((self.node, invalidation));
-        }
-    }
-
-    impl<H: UiHost> action::UiDragActionHost for PointerHookHost<'_, H> {
-        fn begin_drag_with_kind(
-            &mut self,
-            pointer_id: fret_core::PointerId,
-            kind: fret_runtime::DragKindId,
-            source_window: AppWindowId,
-            start: Point,
-        ) {
-            DragHost::begin_drag_with_kind(
-                &mut *self.app,
-                pointer_id,
-                kind,
-                source_window,
-                start,
-                (),
-            );
-        }
-
-        fn begin_cross_window_drag_with_kind(
-            &mut self,
-            pointer_id: fret_core::PointerId,
-            kind: fret_runtime::DragKindId,
-            source_window: AppWindowId,
-            start: Point,
-        ) {
-            DragHost::begin_cross_window_drag_with_kind(
-                &mut *self.app,
-                pointer_id,
-                kind,
-                source_window,
-                start,
-                (),
-            );
-        }
-
-        fn drag(&self, pointer_id: fret_core::PointerId) -> Option<&fret_runtime::DragSession> {
-            DragHost::drag(&*self.app, pointer_id)
-        }
-
-        fn drag_mut(
-            &mut self,
-            pointer_id: fret_core::PointerId,
-        ) -> Option<&mut fret_runtime::DragSession> {
-            DragHost::drag_mut(&mut *self.app, pointer_id)
-        }
-
-        fn cancel_drag(&mut self, pointer_id: fret_core::PointerId) {
-            DragHost::cancel_drag(&mut *self.app, pointer_id);
-        }
-    }
 
     match event {
         Event::Pointer(fret_core::PointerEvent::Down {
@@ -278,29 +94,23 @@ pub(super) fn handle_pointer_region<H: UiHost>(
                 },
             );
 
-            let mut host = PointerHookHost {
-                app: &mut *cx.app,
+            let mut action_cx = action::PointerActionCx::new(
+                &mut *cx.app,
                 window,
-                element: this.element,
-                node: cx.node,
-                bounds: cx.bounds,
-                input_ctx: &cx.input_ctx,
-                prevented_default_actions: cx.prevented_default_actions,
-                requested_focus_target: &mut cx.requested_focus_target,
-                requested_capture: &mut cx.requested_capture,
-                requested_cursor: &mut cx.requested_cursor,
-                notify_requested: &mut cx.notify_requested,
-                notify_requested_location: &mut cx.notify_requested_location,
-                invalidations: &mut cx.invalidations,
-            };
-            let handled = h(
-                &mut host,
-                action::ActionCx {
-                    window,
-                    target: this.element,
-                },
-                down,
+                this.element,
+                None,
+                Some(&mut cx.notify_requested),
+                Some(&mut cx.notify_requested_location),
+                cx.node,
+                cx.bounds,
+                cx.input_ctx.caps.ui.cursor_icons,
+                cx.prevented_default_actions,
+                &mut cx.requested_focus_target,
+                &mut cx.requested_capture,
+                &mut cx.requested_cursor,
+                &mut cx.invalidations,
             );
+            let handled = h(&mut action_cx, down);
 
             if handled {
                 cx.stop_propagation();
@@ -365,29 +175,23 @@ pub(super) fn handle_pointer_region<H: UiHost>(
                 );
             }
 
-            let mut host = PointerHookHost {
-                app: &mut *cx.app,
+            let mut action_cx = action::PointerActionCx::new(
+                &mut *cx.app,
                 window,
-                element: this.element,
-                node: cx.node,
-                bounds: cx.bounds,
-                input_ctx: &cx.input_ctx,
-                prevented_default_actions: cx.prevented_default_actions,
-                requested_focus_target: &mut cx.requested_focus_target,
-                requested_capture: &mut cx.requested_capture,
-                requested_cursor: &mut cx.requested_cursor,
-                notify_requested: &mut cx.notify_requested,
-                notify_requested_location: &mut cx.notify_requested_location,
-                invalidations: &mut cx.invalidations,
-            };
-            let handled = h(
-                &mut host,
-                action::ActionCx {
-                    window,
-                    target: this.element,
-                },
-                mv,
+                this.element,
+                None,
+                Some(&mut cx.notify_requested),
+                Some(&mut cx.notify_requested_location),
+                cx.node,
+                cx.bounds,
+                cx.input_ctx.caps.ui.cursor_icons,
+                cx.prevented_default_actions,
+                &mut cx.requested_focus_target,
+                &mut cx.requested_capture,
+                &mut cx.requested_cursor,
+                &mut cx.invalidations,
             );
+            let handled = h(&mut action_cx, mv);
 
             if handled {
                 cx.stop_propagation();
@@ -426,29 +230,23 @@ pub(super) fn handle_pointer_region<H: UiHost>(
                 pointer_type: *pointer_type,
             };
 
-            let mut host = PointerHookHost {
-                app: &mut *cx.app,
+            let mut action_cx = action::PointerActionCx::new(
+                &mut *cx.app,
                 window,
-                element: this.element,
-                node: cx.node,
-                bounds: cx.bounds,
-                input_ctx: &cx.input_ctx,
-                prevented_default_actions: cx.prevented_default_actions,
-                requested_focus_target: &mut cx.requested_focus_target,
-                requested_capture: &mut cx.requested_capture,
-                requested_cursor: &mut cx.requested_cursor,
-                notify_requested: &mut cx.notify_requested,
-                notify_requested_location: &mut cx.notify_requested_location,
-                invalidations: &mut cx.invalidations,
-            };
-            let handled = h(
-                &mut host,
-                action::ActionCx {
-                    window,
-                    target: this.element,
-                },
-                wheel,
+                this.element,
+                None,
+                Some(&mut cx.notify_requested),
+                Some(&mut cx.notify_requested_location),
+                cx.node,
+                cx.bounds,
+                cx.input_ctx.caps.ui.cursor_icons,
+                cx.prevented_default_actions,
+                &mut cx.requested_focus_target,
+                &mut cx.requested_capture,
+                &mut cx.requested_cursor,
+                &mut cx.invalidations,
             );
+            let handled = h(&mut action_cx, wheel);
 
             if handled {
                 cx.stop_propagation();
@@ -486,29 +284,23 @@ pub(super) fn handle_pointer_region<H: UiHost>(
                 pointer_type: *pointer_type,
             };
 
-            let mut host = PointerHookHost {
-                app: &mut *cx.app,
+            let mut action_cx = action::PointerActionCx::new(
+                &mut *cx.app,
                 window,
-                element: this.element,
-                node: cx.node,
-                bounds: cx.bounds,
-                input_ctx: &cx.input_ctx,
-                prevented_default_actions: cx.prevented_default_actions,
-                requested_focus_target: &mut cx.requested_focus_target,
-                requested_capture: &mut cx.requested_capture,
-                requested_cursor: &mut cx.requested_cursor,
-                notify_requested: &mut cx.notify_requested,
-                notify_requested_location: &mut cx.notify_requested_location,
-                invalidations: &mut cx.invalidations,
-            };
-            let handled = h(
-                &mut host,
-                action::ActionCx {
-                    window,
-                    target: this.element,
-                },
-                pinch,
+                this.element,
+                None,
+                Some(&mut cx.notify_requested),
+                Some(&mut cx.notify_requested_location),
+                cx.node,
+                cx.bounds,
+                cx.input_ctx.caps.ui.cursor_icons,
+                cx.prevented_default_actions,
+                &mut cx.requested_focus_target,
+                &mut cx.requested_capture,
+                &mut cx.requested_cursor,
+                &mut cx.invalidations,
             );
+            let handled = h(&mut action_cx, pinch);
 
             if handled {
                 cx.stop_propagation();
@@ -586,29 +378,23 @@ pub(super) fn handle_pointer_region<H: UiHost>(
             };
 
             if let Some(h) = hook {
-                let mut host = PointerHookHost {
-                    app: &mut *cx.app,
+                let mut action_cx = action::PointerActionCx::new(
+                    &mut *cx.app,
                     window,
-                    element: this.element,
-                    node: cx.node,
-                    bounds: cx.bounds,
-                    input_ctx: &cx.input_ctx,
-                    prevented_default_actions: cx.prevented_default_actions,
-                    requested_focus_target: &mut cx.requested_focus_target,
-                    requested_capture: &mut cx.requested_capture,
-                    requested_cursor: &mut cx.requested_cursor,
-                    notify_requested: &mut cx.notify_requested,
-                    notify_requested_location: &mut cx.notify_requested_location,
-                    invalidations: &mut cx.invalidations,
-                };
-                let handled = h(
-                    &mut host,
-                    action::ActionCx {
-                        window,
-                        target: this.element,
-                    },
-                    up,
+                    this.element,
+                    None,
+                    Some(&mut cx.notify_requested),
+                    Some(&mut cx.notify_requested_location),
+                    cx.node,
+                    cx.bounds,
+                    cx.input_ctx.caps.ui.cursor_icons,
+                    cx.prevented_default_actions,
+                    &mut cx.requested_focus_target,
+                    &mut cx.requested_capture,
+                    &mut cx.requested_cursor,
+                    &mut cx.invalidations,
                 );
+                let handled = h(&mut action_cx, up);
 
                 if handled {
                     cx.stop_propagation();
@@ -644,29 +430,23 @@ pub(super) fn handle_pointer_region<H: UiHost>(
                     reason: e.reason,
                 };
 
-                let mut host = PointerHookHost {
-                    app: &mut *cx.app,
+                let mut action_cx = action::PointerActionCx::new(
+                    &mut *cx.app,
                     window,
-                    element: this.element,
-                    node: cx.node,
-                    bounds: cx.bounds,
-                    input_ctx: &cx.input_ctx,
-                    prevented_default_actions: cx.prevented_default_actions,
-                    requested_focus_target: &mut cx.requested_focus_target,
-                    requested_capture: &mut cx.requested_capture,
-                    requested_cursor: &mut cx.requested_cursor,
-                    notify_requested: &mut cx.notify_requested,
-                    notify_requested_location: &mut cx.notify_requested_location,
-                    invalidations: &mut cx.invalidations,
-                };
-                let handled = h(
-                    &mut host,
-                    action::ActionCx {
-                        window,
-                        target: this.element,
-                    },
-                    cancel,
+                    this.element,
+                    None,
+                    Some(&mut cx.notify_requested),
+                    Some(&mut cx.notify_requested_location),
+                    cx.node,
+                    cx.bounds,
+                    cx.input_ctx.caps.ui.cursor_icons,
+                    cx.prevented_default_actions,
+                    &mut cx.requested_focus_target,
+                    &mut cx.requested_capture,
+                    &mut cx.requested_cursor,
+                    &mut cx.invalidations,
                 );
+                let handled = h(&mut action_cx, cancel);
 
                 if handled {
                     cx.stop_propagation();

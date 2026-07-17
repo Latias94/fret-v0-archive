@@ -1,15 +1,10 @@
-use fret_ui::UiHost;
-
 mod element;
 mod props;
 
 use crate::imui::{ResponseExt, TextAreaOptions, UiWriterImUiFacadeExt};
 use element::textarea_model_element_with_options;
 
-pub(in crate::imui) fn textarea_model_with_options<
-    H: UiHost,
-    W: UiWriterImUiFacadeExt<H> + ?Sized,
->(
+pub(in crate::imui) fn textarea_model_with_options<H, W: UiWriterImUiFacadeExt<H> + ?Sized>(
     ui: &mut W,
     model: &fret_runtime::Model<String>,
     options: TextAreaOptions,

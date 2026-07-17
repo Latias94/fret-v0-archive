@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use fret_core::Color;
 use fret_runtime::Model;
-use fret_ui::{ElementContext, UiHost};
+use fret_ui::ElementContext;
 use fret_ui_editor::controls::EnumSelectItem;
 
 pub(super) fn editor_material_shading_items() -> Arc<[EnumSelectItem]> {
@@ -23,10 +23,10 @@ pub(super) fn editor_material_shading_items() -> Arc<[EnumSelectItem]> {
     .into()
 }
 
-pub(super) fn named_demo_state<H: UiHost, S: Clone + 'static>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn named_demo_state<S: Clone + 'static>(
+    cx: &mut ElementContext<'_>,
     name: &'static str,
-    init: impl FnOnce(&mut ElementContext<'_, H>) -> S,
+    init: impl FnOnce(&mut ElementContext<'_>) -> S,
 ) -> S {
     cx.named(name, |cx| {
         let slot = cx.slot_id();
@@ -51,19 +51,19 @@ pub(super) fn named_demo_state<H: UiHost, S: Clone + 'static>(
     })
 }
 
-pub(super) fn editor_demo_value_model<H: UiHost>(cx: &mut ElementContext<'_, H>) -> Model<f64> {
+pub(super) fn editor_demo_value_model(cx: &mut ElementContext<'_>) -> Model<f64> {
     named_demo_state(cx, "imui_editor_proof_demo.model.value", |cx| {
         cx.app.models_mut().insert(0.8_f64)
     })
 }
 
-pub(super) fn editor_demo_roughness_model<H: UiHost>(cx: &mut ElementContext<'_, H>) -> Model<f64> {
+pub(super) fn editor_demo_roughness_model(cx: &mut ElementContext<'_>) -> Model<f64> {
     named_demo_state(cx, "imui_editor_proof_demo.model.roughness", |cx| {
         cx.app.models_mut().insert(0.35_f64)
     })
 }
 
-pub(super) fn editor_demo_metallic_model<H: UiHost>(cx: &mut ElementContext<'_, H>) -> Model<f64> {
+pub(super) fn editor_demo_metallic_model(cx: &mut ElementContext<'_>) -> Model<f64> {
     named_demo_state(cx, "imui_editor_proof_demo.model.metallic", |cx| {
         cx.app.models_mut().insert(0.1_f64)
     })
@@ -76,16 +76,14 @@ pub(super) struct GradientDemoStop {
     pub(super) color: Model<Color>,
 }
 
-pub(super) fn editor_demo_gradient_angle_model<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-) -> Model<f64> {
+pub(super) fn editor_demo_gradient_angle_model(cx: &mut ElementContext<'_>) -> Model<f64> {
     named_demo_state(cx, "imui_editor_proof_demo.model.gradient_angle", |cx| {
         cx.app.models_mut().insert(45.0_f64)
     })
 }
 
-pub(super) fn editor_demo_gradient_stops_model<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn editor_demo_gradient_stops_model(
+    cx: &mut ElementContext<'_>,
 ) -> Model<Vec<GradientDemoStop>> {
     named_demo_state(cx, "imui_editor_proof_demo.model.gradient_stops", |cx| {
         let stop_0_pos = cx.app.models_mut().insert(0.0_f64);
@@ -113,17 +111,13 @@ pub(super) fn editor_demo_gradient_stops_model<H: UiHost>(
     })
 }
 
-pub(super) fn editor_demo_gradient_next_id_model<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-) -> Model<u64> {
+pub(super) fn editor_demo_gradient_next_id_model(cx: &mut ElementContext<'_>) -> Model<u64> {
     named_demo_state(cx, "imui_editor_proof_demo.model.gradient_next_id", |cx| {
         cx.app.models_mut().insert(3_u64)
     })
 }
 
-pub(super) fn editor_demo_base_color_model<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-) -> Model<Color> {
+pub(super) fn editor_demo_base_color_model(cx: &mut ElementContext<'_>) -> Model<Color> {
     named_demo_state(cx, "imui_editor_proof_demo.model.base_color", |cx| {
         cx.app.models_mut().insert(Color {
             r: 0.9,
@@ -134,8 +128,8 @@ pub(super) fn editor_demo_base_color_model<H: UiHost>(
     })
 }
 
-pub(super) fn editor_demo_position_models<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn editor_demo_position_models(
+    cx: &mut ElementContext<'_>,
 ) -> (Model<f64>, Model<f64>, Model<f64>) {
     named_demo_state(cx, "imui_editor_proof_demo.model.position", |cx| {
         let x = cx.app.models_mut().insert(0.0_f64);
@@ -145,8 +139,8 @@ pub(super) fn editor_demo_position_models<H: UiHost>(
     })
 }
 
-pub(super) fn editor_demo_rotation_models<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn editor_demo_rotation_models(
+    cx: &mut ElementContext<'_>,
 ) -> (Model<f64>, Model<f64>, Model<f64>) {
     named_demo_state(cx, "imui_editor_proof_demo.model.rotation", |cx| {
         let x = cx.app.models_mut().insert(0.0_f64);
@@ -156,8 +150,8 @@ pub(super) fn editor_demo_rotation_models<H: UiHost>(
     })
 }
 
-pub(super) fn editor_demo_scale_models<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn editor_demo_scale_models(
+    cx: &mut ElementContext<'_>,
 ) -> (Model<f64>, Model<f64>, Model<f64>) {
     named_demo_state(cx, "imui_editor_proof_demo.model.scale", |cx| {
         let x = cx.app.models_mut().insert(1.0_f64);
@@ -167,26 +161,20 @@ pub(super) fn editor_demo_scale_models<H: UiHost>(
     })
 }
 
-pub(super) fn editor_demo_alpha_clip_model<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-) -> Model<bool> {
+pub(super) fn editor_demo_alpha_clip_model(cx: &mut ElementContext<'_>) -> Model<bool> {
     named_demo_state(cx, "imui_editor_proof_demo.model.alpha_clip", |cx| {
         cx.app.models_mut().insert(false)
     })
 }
 
-pub(super) fn editor_demo_cast_shadows_model<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-) -> Model<Option<bool>> {
+pub(super) fn editor_demo_cast_shadows_model(cx: &mut ElementContext<'_>) -> Model<Option<bool>> {
     named_demo_state(cx, "imui_editor_proof_demo.model.cast_shadows", |cx| {
         // Start in "mixed/indeterminate" to exercise tri-state checkbox rendering.
         cx.app.models_mut().insert(None::<bool>)
     })
 }
 
-pub(super) fn editor_demo_shading_model<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-) -> Model<Option<Arc<str>>> {
+pub(super) fn editor_demo_shading_model(cx: &mut ElementContext<'_>) -> Model<Option<Arc<str>>> {
     named_demo_state(cx, "imui_editor_proof_demo.model.shading_model", |cx| {
         cx.app
             .models_mut()
@@ -194,28 +182,26 @@ pub(super) fn editor_demo_shading_model<H: UiHost>(
     })
 }
 
-pub(super) fn editor_demo_iterations_model<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-) -> Model<i32> {
+pub(super) fn editor_demo_iterations_model(cx: &mut ElementContext<'_>) -> Model<i32> {
     named_demo_state(cx, "imui_editor_proof_demo.model.iterations", |cx| {
         cx.app.models_mut().insert(16_i32)
     })
 }
 
-pub(super) fn editor_demo_exposure_model<H: UiHost>(cx: &mut ElementContext<'_, H>) -> Model<f64> {
+pub(super) fn editor_demo_exposure_model(cx: &mut ElementContext<'_>) -> Model<f64> {
     named_demo_state(cx, "imui_editor_proof_demo.model.exposure", |cx| {
         cx.app.models_mut().insert(0.75_f64)
     })
 }
 
-pub(super) fn editor_demo_search_model<H: UiHost>(cx: &mut ElementContext<'_, H>) -> Model<String> {
+pub(super) fn editor_demo_search_model(cx: &mut ElementContext<'_>) -> Model<String> {
     named_demo_state(cx, "imui_editor_proof_demo.model.search", |cx| {
         cx.app.models_mut().insert(String::new())
     })
 }
 
-pub(super) fn editor_demo_search_assist_dismissed_query_model<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn editor_demo_search_assist_dismissed_query_model(
+    cx: &mut ElementContext<'_>,
 ) -> Model<String> {
     named_demo_state(
         cx,
@@ -224,8 +210,8 @@ pub(super) fn editor_demo_search_assist_dismissed_query_model<H: UiHost>(
     )
 }
 
-pub(super) fn editor_demo_search_assist_active_item_model<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn editor_demo_search_assist_active_item_model(
+    cx: &mut ElementContext<'_>,
 ) -> Model<Option<Arc<str>>> {
     named_demo_state(
         cx,
@@ -234,38 +220,32 @@ pub(super) fn editor_demo_search_assist_active_item_model<H: UiHost>(
     )
 }
 
-pub(super) fn editor_demo_name_model<H: UiHost>(cx: &mut ElementContext<'_, H>) -> Model<String> {
+pub(super) fn editor_demo_name_model(cx: &mut ElementContext<'_>) -> Model<String> {
     named_demo_state(cx, "imui_editor_proof_demo.model.name", |cx| {
         cx.app.models_mut().insert("Cube".to_string())
     })
 }
 
-pub(super) fn editor_demo_buffered_name_model<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-) -> Model<String> {
+pub(super) fn editor_demo_buffered_name_model(cx: &mut ElementContext<'_>) -> Model<String> {
     named_demo_state(cx, "imui_editor_proof_demo.model.buffered_name", |cx| {
         cx.app.models_mut().insert("Buffered Cube".to_string())
     })
 }
 
-pub(super) fn editor_demo_inline_rename_model<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-) -> Model<String> {
+pub(super) fn editor_demo_inline_rename_model(cx: &mut ElementContext<'_>) -> Model<String> {
     named_demo_state(cx, "imui_editor_proof_demo.model.inline_rename", |cx| {
         cx.app.models_mut().insert("Props_Root".to_string())
     })
 }
 
-pub(super) fn editor_demo_name_assist_model<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-) -> Model<String> {
+pub(super) fn editor_demo_name_assist_model(cx: &mut ElementContext<'_>) -> Model<String> {
     named_demo_state(cx, "imui_editor_proof_demo.model.name_assist", |cx| {
         cx.app.models_mut().insert(String::new())
     })
 }
 
-pub(super) fn editor_demo_name_assist_dismissed_query_model<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn editor_demo_name_assist_dismissed_query_model(
+    cx: &mut ElementContext<'_>,
 ) -> Model<String> {
     named_demo_state(
         cx,
@@ -274,8 +254,8 @@ pub(super) fn editor_demo_name_assist_dismissed_query_model<H: UiHost>(
     )
 }
 
-pub(super) fn editor_demo_name_assist_active_item_model<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn editor_demo_name_assist_active_item_model(
+    cx: &mut ElementContext<'_>,
 ) -> Model<Option<Arc<str>>> {
     named_demo_state(
         cx,
@@ -284,9 +264,7 @@ pub(super) fn editor_demo_name_assist_active_item_model<H: UiHost>(
     )
 }
 
-pub(super) fn editor_demo_name_assist_accepted_model<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-) -> Model<String> {
+pub(super) fn editor_demo_name_assist_accepted_model(cx: &mut ElementContext<'_>) -> Model<String> {
     named_demo_state(
         cx,
         "imui_editor_proof_demo.model.name_assist_accepted",
@@ -294,17 +272,13 @@ pub(super) fn editor_demo_name_assist_accepted_model<H: UiHost>(
     )
 }
 
-pub(super) fn editor_demo_password_model<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-) -> Model<String> {
+pub(super) fn editor_demo_password_model(cx: &mut ElementContext<'_>) -> Model<String> {
     named_demo_state(cx, "imui_editor_proof_demo.model.password", |cx| {
         cx.app.models_mut().insert("secret42".to_string())
     })
 }
 
-pub(super) fn editor_demo_drag_value_outcome_model<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-) -> Model<String> {
+pub(super) fn editor_demo_drag_value_outcome_model(cx: &mut ElementContext<'_>) -> Model<String> {
     named_demo_state(
         cx,
         "imui_editor_proof_demo.model.drag_value_outcome",
@@ -312,16 +286,14 @@ pub(super) fn editor_demo_drag_value_outcome_model<H: UiHost>(
     )
 }
 
-pub(super) fn editor_demo_password_outcome_model<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-) -> Model<String> {
+pub(super) fn editor_demo_password_outcome_model(cx: &mut ElementContext<'_>) -> Model<String> {
     named_demo_state(cx, "imui_editor_proof_demo.model.password_outcome", |cx| {
         cx.app.models_mut().insert(String::new())
     })
 }
 
-pub(super) fn editor_demo_inline_rename_outcome_model<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn editor_demo_inline_rename_outcome_model(
+    cx: &mut ElementContext<'_>,
 ) -> Model<String> {
     named_demo_state(
         cx,
@@ -330,7 +302,7 @@ pub(super) fn editor_demo_inline_rename_outcome_model<H: UiHost>(
     )
 }
 
-pub(super) fn editor_demo_notes_model<H: UiHost>(cx: &mut ElementContext<'_, H>) -> Model<String> {
+pub(super) fn editor_demo_notes_model(cx: &mut ElementContext<'_>) -> Model<String> {
     named_demo_state(cx, "imui_editor_proof_demo.model.notes", |cx| {
         cx.app
             .models_mut()
@@ -338,25 +310,19 @@ pub(super) fn editor_demo_notes_model<H: UiHost>(cx: &mut ElementContext<'_, H>)
     })
 }
 
-pub(super) fn editor_demo_notes_outcome_model<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-) -> Model<String> {
+pub(super) fn editor_demo_notes_outcome_model(cx: &mut ElementContext<'_>) -> Model<String> {
     named_demo_state(cx, "imui_editor_proof_demo.model.notes_outcome", |cx| {
         cx.app.models_mut().insert(String::new())
     })
 }
 
-pub(super) fn editor_demo_position_outcome_model<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-) -> Model<String> {
+pub(super) fn editor_demo_position_outcome_model(cx: &mut ElementContext<'_>) -> Model<String> {
     named_demo_state(cx, "imui_editor_proof_demo.model.position_outcome", |cx| {
         cx.app.models_mut().insert(String::new())
     })
 }
 
-pub(super) fn editor_demo_transform_outcome_model<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-) -> Model<String> {
+pub(super) fn editor_demo_transform_outcome_model(cx: &mut ElementContext<'_>) -> Model<String> {
     named_demo_state(cx, "imui_editor_proof_demo.model.transform_outcome", |cx| {
         cx.app.models_mut().insert(String::new())
     })

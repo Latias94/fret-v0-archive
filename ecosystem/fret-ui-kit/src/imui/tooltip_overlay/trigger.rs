@@ -1,12 +1,12 @@
 use std::sync::Arc;
 
 use fret_core::{PointerType, Px};
-use fret_ui::{ElementContext, GlobalElementId, UiHost};
+use fret_ui::{ElementContext, GlobalElementId};
 
 use crate::primitives::tooltip as radix_tooltip;
 
-pub(super) fn install_pointer_move_open_gate_for<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn install_pointer_move_open_gate_for(
+    cx: &mut ElementContext<'_>,
     trigger: GlobalElementId,
     models: radix_tooltip::TooltipTriggerEventModels,
     pointer_in_transit_buffer: Px,
@@ -14,19 +14,15 @@ pub(super) fn install_pointer_move_open_gate_for<H: UiHost>(
 ) {
     cx.pressable_add_on_pointer_move_for(
         trigger,
-        Arc::new(move |host, action_cx, mv| {
+        Arc::new(move |host, mv| {
             if mv.pointer_type == PointerType::Touch {
                 return false;
             }
 
-            let _ = host
-                .models_mut()
-                .update(&last_pointer, |value| *value = Some(mv.position));
+            let _ = host.update_model(&last_pointer, |value| *value = Some(mv.position));
 
             let geometry = host
-                .models_mut()
-                .read(&models.pointer_transit_geometry, |value| *value)
-                .ok()
+                .read_model(&models.pointer_transit_geometry, |value| *value)
                 .flatten();
             if let Some((anchor, floating)) = geometry
                 && radix_tooltip::tooltip_pointer_in_transit(
@@ -40,15 +36,11 @@ pub(super) fn install_pointer_move_open_gate_for<H: UiHost>(
             }
 
             let already = host
-                .models_mut()
-                .read(&models.has_pointer_move_opened, |value| *value)
-                .ok()
+                .read_model(&models.has_pointer_move_opened, |value| *value)
                 .unwrap_or(false);
             if !already {
-                let _ = host
-                    .models_mut()
-                    .update(&models.has_pointer_move_opened, |value| *value = true);
-                host.request_redraw(action_cx.window);
+                let _ = host.update_model(&models.has_pointer_move_opened, |value| *value = true);
+                host.request_redraw();
             }
 
             false

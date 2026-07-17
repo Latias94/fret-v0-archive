@@ -8,7 +8,7 @@ use fret_ui::element::{
     PressableProps, SpacerProps, VirtualListMeasureMode,
 };
 use fret_ui::scroll::{ScrollStrategy, VirtualListScrollHandle};
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 
 use crate::declarative::action_hooks::ActionHooksExt;
 use crate::declarative::model_watch::ModelWatchExt as _;
@@ -18,7 +18,7 @@ use crate::{
     flatten_tree,
 };
 
-type RetainedTreeRowFn<H> = dyn for<'a> Fn(&mut ElementContext<'a, H>, usize) -> AnyElement;
+type RetainedTreeRowFn = dyn for<'a> Fn(&mut ElementContext<'a>, usize) -> AnyElement;
 
 fn resolve_list_colors(theme: &Theme) -> (Color, Color, Color, Color) {
     let list_bg = theme
@@ -64,21 +64,15 @@ fn resolve_indent(theme: &Theme) -> Px {
 
 struct DefaultTreeRowRenderer;
 
-fn default_tree_row_label<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-    label: impl Into<Arc<str>>,
-) -> AnyElement {
+fn default_tree_row_label(cx: &mut ElementContext<'_>, label: impl Into<Arc<str>>) -> AnyElement {
     crate::declarative::text::text_list_row_label(cx, label)
 }
 
-fn tree_toggle_glyph<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-    glyph: impl Into<Arc<str>>,
-) -> AnyElement {
+fn tree_toggle_glyph(cx: &mut ElementContext<'_>, glyph: impl Into<Arc<str>>) -> AnyElement {
     crate::declarative::text::text_chrome_glyph(cx, glyph)
 }
 
-fn tree_missing_virtual_row_placeholder<H: UiHost>(cx: &mut ElementContext<'_, H>) -> AnyElement {
+fn tree_missing_virtual_row_placeholder(cx: &mut ElementContext<'_>) -> AnyElement {
     cx.spacer(SpacerProps::default())
 }
 
@@ -95,10 +89,10 @@ fn retained_tree_row_layout(row_h: Px, measure_mode: VirtualListMeasureMode) -> 
     layout
 }
 
-impl<H: UiHost> TreeRowRenderer<H> for DefaultTreeRowRenderer {
+impl TreeRowRenderer for DefaultTreeRowRenderer {
     fn render_row(
         &mut self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         entry: &TreeEntry,
         _state: TreeRowState,
     ) -> Elements {
@@ -158,8 +152,8 @@ fn toggle_tree_item_expanded(state: &mut TreeState, id: TreeItemId) {
 /// - selection/expand policies live in this UI-kit helper because it owns the `TreeState` model,
 /// - consumers can still use a custom row renderer for content policy.
 #[track_caller]
-pub fn tree_view<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn tree_view(
+    cx: &mut ElementContext<'_>,
     items: Model<Vec<crate::TreeItem>>,
     state: Model<TreeState>,
     size: Size,
@@ -178,8 +172,8 @@ pub fn tree_view<H: UiHost>(
 ///   use [`tree_view_retained_with_measure_mode`] with `VirtualListMeasureMode::Measured`.
 /// - `debug_row_test_id_prefix` is intended for scripted UI Gallery harnesses.
 #[track_caller]
-pub fn tree_view_retained<H: UiHost + 'static>(
-    cx: &mut ElementContext<'_, H>,
+pub fn tree_view_retained(
+    cx: &mut ElementContext<'_>,
     items: Model<Vec<crate::TreeItem>>,
     state: Model<TreeState>,
     size: Size,
@@ -199,12 +193,12 @@ pub fn tree_view_retained<H: UiHost + 'static>(
 #[allow(clippy::items_after_test_module)]
 mod tests {
     use super::*;
-    use fret_app::App;
     use fret_core::{
         AppWindowId, PathCommand, PathConstraints, PathId, PathMetrics, PathService, PathStyle,
         Point, Rect, SvgId, SvgService, TextBlobId, TextConstraints, TextInput, TextMetrics,
         TextOverflow, TextService, TextWrap,
     };
+    use fret_runtime::Application;
     use fret_ui::element::ElementKind;
     use fret_ui::{ThemeConfig, UiTree};
 
@@ -284,8 +278,8 @@ mod tests {
     }
 
     fn render_retained_tree(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut FakeServices,
         window: AppWindowId,
         bounds: Rect,
@@ -326,7 +320,7 @@ mod tests {
         }
     }
 
-    fn semantics_node_id_by_test_id(ui: &UiTree<App>, test_id: &str) -> fret_core::NodeId {
+    fn semantics_node_id_by_test_id(ui: &UiTree, test_id: &str) -> fret_core::NodeId {
         ui.semantics_snapshot()
             .expect("semantics snapshot")
             .nodes
@@ -378,7 +372,7 @@ mod tests {
     #[test]
     fn default_tree_row_label_uses_shared_list_row_text_role() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let element =
             fret_ui::elements::with_element_cx(&mut app, window, test_bounds(), "test", |cx| {
                 default_tree_row_label(cx, "Long tree row label that should not wrap")
@@ -397,7 +391,7 @@ mod tests {
     #[test]
     fn tree_toggle_glyph_uses_shared_chrome_glyph_text_role() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let element =
             fret_ui::elements::with_element_cx(&mut app, window, test_bounds(), "test", |cx| {
                 tree_toggle_glyph(cx, ">")
@@ -415,7 +409,7 @@ mod tests {
     #[test]
     fn missing_tree_virtual_row_placeholder_is_not_text() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let element =
             fret_ui::elements::with_element_cx(&mut app, window, test_bounds(), "test", |cx| {
                 tree_missing_virtual_row_placeholder(cx)
@@ -457,7 +451,7 @@ mod tests {
     #[test]
     fn retained_tree_fixed_rows_mount_as_clip_boundaries() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let mut ui = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
@@ -503,7 +497,7 @@ mod tests {
     #[test]
     fn retained_tree_measured_rows_do_not_force_row_clip() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let mut ui = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
@@ -544,8 +538,8 @@ mod tests {
 
 /// A variant of [`tree_view_retained`] that allows opting into measured (variable-height) rows.
 #[track_caller]
-pub fn tree_view_retained_with_measure_mode<H: UiHost + 'static>(
-    cx: &mut ElementContext<'_, H>,
+pub fn tree_view_retained_with_measure_mode(
+    cx: &mut ElementContext<'_>,
     items: Model<Vec<crate::TreeItem>>,
     state: Model<TreeState>,
     size: Size,
@@ -563,12 +557,12 @@ pub fn tree_view_retained_with_measure_mode<H: UiHost + 'static>(
 }
 
 #[track_caller]
-pub fn tree_view_with_renderer<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn tree_view_with_renderer(
+    cx: &mut ElementContext<'_>,
     items: Model<Vec<crate::TreeItem>>,
     state: Model<TreeState>,
     size: Size,
-    renderer: &mut impl TreeRowRenderer<H>,
+    renderer: &mut impl TreeRowRenderer,
 ) -> AnyElement {
     let items_revision = cx.app.models().revision(&items).unwrap_or(0);
     let state_revision = cx.app.models().revision(&state).unwrap_or(0);
@@ -770,8 +764,8 @@ pub fn tree_view_with_renderer<H: UiHost>(
 }
 
 #[track_caller]
-fn tree_view_retained_impl<H: UiHost + 'static>(
-    cx: &mut ElementContext<'_, H>,
+fn tree_view_retained_impl(
+    cx: &mut ElementContext<'_>,
     items: Model<Vec<crate::TreeItem>>,
     state: Model<TreeState>,
     size: Size,
@@ -855,143 +849,132 @@ fn tree_view_retained_impl<H: UiHost + 'static>(
             });
             let row_test_id_prefix = debug_row_test_id_prefix.clone();
 
-            let row: Arc<RetainedTreeRowFn<H>> =
-                Arc::new(move |cx: &mut ElementContext<'_, H>, i| {
-                    let Some(entry) = entries_for_row.get(i).cloned() else {
-                        return tree_missing_virtual_row_placeholder(cx);
-                    };
+            let row: Arc<RetainedTreeRowFn> = Arc::new(move |cx: &mut ElementContext<'_>, i| {
+                let Some(entry) = entries_for_row.get(i).cloned() else {
+                    return tree_missing_virtual_row_placeholder(cx);
+                };
 
-                    let is_selected = selected == Some(entry.id);
-                    let is_expanded = entry.has_children && expanded.contains(&entry.id);
-                    let row_state = TreeRowState {
-                        selected: is_selected,
-                        expanded: is_expanded,
-                        disabled: entry.disabled,
-                        depth: entry.depth,
-                        has_children: entry.has_children,
-                    };
-                    let bg = if is_selected { Some(row_active) } else { None };
-                    let enabled = !entry.disabled;
+                let is_selected = selected == Some(entry.id);
+                let is_expanded = entry.has_children && expanded.contains(&entry.id);
+                let row_state = TreeRowState {
+                    selected: is_selected,
+                    expanded: is_expanded,
+                    disabled: entry.disabled,
+                    depth: entry.depth,
+                    has_children: entry.has_children,
+                };
+                let bg = if is_selected { Some(row_active) } else { None };
+                let enabled = !entry.disabled;
 
-                    let pad_left = Px(row_px.0 + indent.0 * (entry.depth as f32).max(0.0));
-                    let debug_test_id: Option<Arc<str>> = row_test_id_prefix
-                        .as_ref()
-                        .map(|prefix| Arc::from(format!("{prefix}-{}", entry.id)));
-                    let debug_toggle_test_id: Option<Arc<str>> = debug_test_id
-                        .as_ref()
-                        .map(|id| Arc::from(format!("{id}-toggle")));
+                let pad_left = Px(row_px.0 + indent.0 * (entry.depth as f32).max(0.0));
+                let debug_test_id: Option<Arc<str>> = row_test_id_prefix
+                    .as_ref()
+                    .map(|prefix| Arc::from(format!("{prefix}-{}", entry.id)));
+                let debug_toggle_test_id: Option<Arc<str>> = debug_test_id
+                    .as_ref()
+                    .map(|id| Arc::from(format!("{id}-toggle")));
 
-                    cx.pressable(
-                        PressableProps {
-                            layout: retained_tree_row_layout(row_h, measure_mode),
-                            enabled,
-                            a11y: tree_item_a11y(
-                                &entry,
-                                is_selected,
-                                is_expanded,
-                                debug_test_id.clone(),
-                            ),
-                            ..Default::default()
-                        },
-                        |cx, st| {
-                            if enabled {
-                                let row_id = entry.id;
-                                cx.pressable_update_model(&state, move |st| {
-                                    select_tree_item(st, row_id);
-                                });
-                            }
-                            let row_bg = if bg.is_some() {
-                                bg
-                            } else if enabled && st.pressed {
-                                Some(row_active)
-                            } else if enabled && st.hovered {
-                                Some(row_hover)
-                            } else {
-                                None
-                            };
+                cx.pressable(
+                    PressableProps {
+                        layout: retained_tree_row_layout(row_h, measure_mode),
+                        enabled,
+                        a11y: tree_item_a11y(
+                            &entry,
+                            is_selected,
+                            is_expanded,
+                            debug_test_id.clone(),
+                        ),
+                        ..Default::default()
+                    },
+                    |cx, st| {
+                        if enabled {
+                            let row_id = entry.id;
+                            cx.pressable_update_model(&state, move |st| {
+                                select_tree_item(st, row_id);
+                            });
+                        }
+                        let row_bg = if bg.is_some() {
+                            bg
+                        } else if enabled && st.pressed {
+                            Some(row_active)
+                        } else if enabled && st.hovered {
+                            Some(row_hover)
+                        } else {
+                            None
+                        };
 
-                            let mut renderer = DefaultTreeRowRenderer;
-                            vec![
-                                cx.container(
-                                    ContainerProps {
-                                        padding: Edges {
-                                            top: row_py,
-                                            right: row_px,
-                                            bottom: row_py,
-                                            left: pad_left,
-                                        }
-                                        .into(),
-                                        background: row_bg,
-                                        ..Default::default()
-                                    },
-                                    |cx| {
-                                        vec![
-                                            ui::h_row(|cx| {
-                                                let mut out = Vec::new();
+                        let mut renderer = DefaultTreeRowRenderer;
+                        vec![
+                            cx.container(
+                                ContainerProps {
+                                    padding: Edges {
+                                        top: row_py,
+                                        right: row_px,
+                                        bottom: row_py,
+                                        left: pad_left,
+                                    }
+                                    .into(),
+                                    background: row_bg,
+                                    ..Default::default()
+                                },
+                                |cx| {
+                                    vec![
+                                        ui::h_row(|cx| {
+                                            let mut out = Vec::new();
 
-                                                if entry.has_children {
-                                                    let glyph: Arc<str> =
-                                                        Arc::from(if is_expanded {
-                                                            "v"
-                                                        } else {
-                                                            ">"
-                                                        });
-                                                    out.push(cx.pressable(
-                                                        PressableProps {
-                                                            enabled: entry.has_children,
-                                                            a11y: PressableA11y {
-                                                                role: Some(SemanticsRole::Button),
-                                                                label: Some(Arc::from("Toggle")),
-                                                                expanded: Some(is_expanded),
-                                                                test_id:
-                                                                    debug_toggle_test_id.clone(),
-                                                                ..Default::default()
-                                                            },
+                                            if entry.has_children {
+                                                let glyph: Arc<str> =
+                                                    Arc::from(if is_expanded { "v" } else { ">" });
+                                                out.push(cx.pressable(
+                                                    PressableProps {
+                                                        enabled: entry.has_children,
+                                                        a11y: PressableA11y {
+                                                            role: Some(SemanticsRole::Button),
+                                                            label: Some(Arc::from("Toggle")),
+                                                            expanded: Some(is_expanded),
+                                                            test_id: debug_toggle_test_id.clone(),
                                                             ..Default::default()
                                                         },
-                                                        |cx, _st| {
-                                                            let row_id = entry.id;
-                                                            cx.pressable_update_model(
-                                                                &state,
-                                                                move |st| {
-                                                                    toggle_tree_item_expanded(
-                                                                        st, row_id,
-                                                                    );
-                                                                },
-                                                            );
-                                                            vec![tree_toggle_glyph(
-                                                                cx,
-                                                                glyph.clone(),
-                                                            )]
-                                                        },
-                                                    ));
-                                                } else {
-                                                    out.push(cx.spacer(SpacerProps {
-                                                        min: Px(14.0),
                                                         ..Default::default()
-                                                    }));
-                                                }
+                                                    },
+                                                    |cx, _st| {
+                                                        let row_id = entry.id;
+                                                        cx.pressable_update_model(
+                                                            &state,
+                                                            move |st| {
+                                                                toggle_tree_item_expanded(
+                                                                    st, row_id,
+                                                                );
+                                                            },
+                                                        );
+                                                        vec![tree_toggle_glyph(cx, glyph.clone())]
+                                                    },
+                                                ));
+                                            } else {
+                                                out.push(cx.spacer(SpacerProps {
+                                                    min: Px(14.0),
+                                                    ..Default::default()
+                                                }));
+                                            }
 
-                                                out.extend(
-                                                    renderer.render_row(cx, &entry, row_state),
-                                                );
-                                                out.push(cx.spacer(SpacerProps::default()));
-                                                out.extend(
-                                                    renderer.render_trailing(cx, &entry, row_state),
-                                                );
-                                                out
-                                            })
-                                            .gap(Space::N2)
-                                            .justify_start()
-                                            .items_center()
-                                            .into_element(cx),
-                                        ]
-                                    },
-                                ),
-                            ]
-                        },
-                    )
-                });
+                                            out.extend(renderer.render_row(cx, &entry, row_state));
+                                            out.push(cx.spacer(SpacerProps::default()));
+                                            out.extend(
+                                                renderer.render_trailing(cx, &entry, row_state),
+                                            );
+                                            out
+                                        })
+                                        .gap(Space::N2)
+                                        .justify_start()
+                                        .items_center()
+                                        .into_element(cx),
+                                    ]
+                                },
+                            ),
+                        ]
+                    },
+                )
+            });
 
             vec![cx.virtual_list_keyed_retained_with_layout(
                 fill_layout,

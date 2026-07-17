@@ -236,11 +236,11 @@ pub(crate) fn period_selector_state_layer_opacity(
 mod tests {
     use super::*;
 
-    use fret_app::App;
+    use fret_runtime::Application;
     use fret_ui::{Theme, theme::ThemeConfig};
 
-    fn theme_with_patch(patch: ThemeConfig) -> (App, Theme) {
-        let mut app = App::new();
+    fn theme_with_patch(patch: ThemeConfig) -> (Application, Theme) {
+        let mut app = Application::new();
         Theme::with_global_mut(&mut app, |theme| theme.apply_config_patch(&patch));
         let theme = Theme::global(&app).clone();
         (app, theme)
@@ -248,7 +248,7 @@ mod tests {
 
     #[test]
     fn time_input_metrics_keep_material_defaults() {
-        let app = App::new();
+        let app = Application::new();
         let theme = Theme::global(&app);
 
         assert_eq!(time_input_field_container_width(theme), Px(96.0));

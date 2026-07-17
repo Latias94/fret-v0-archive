@@ -123,8 +123,8 @@ pub(super) fn absolute_child_envelope_size_if_definite(
     ))
 }
 
-pub(super) fn layout_positioned_child<H: UiHost>(
-    cx: &mut LayoutCx<'_, H>,
+pub(super) fn layout_positioned_child(
+    cx: &mut LayoutCx<'_>,
     child: NodeId,
     base: Rect,
     style: PositionedLayoutStyle,
@@ -293,8 +293,8 @@ fn absolute_positioned_bounds_if_definite(
     ))
 }
 
-pub(super) fn layout_absolute_child_with_bounds<H: UiHost>(
-    cx: &mut LayoutCx<'_, H>,
+pub(super) fn layout_absolute_child_with_bounds(
+    cx: &mut LayoutCx<'_>,
     child: NodeId,
     bounds: Rect,
 ) {
@@ -302,8 +302,8 @@ pub(super) fn layout_absolute_child_with_bounds<H: UiHost>(
     let _ = cx.layout_in(child, bounds);
 }
 
-pub(super) fn layout_absolute_child_with_definite_or_probe_bounds<H: UiHost>(
-    cx: &mut LayoutCx<'_, H>,
+pub(super) fn layout_absolute_child_with_definite_or_probe_bounds(
+    cx: &mut LayoutCx<'_>,
     child: NodeId,
     base: Rect,
     probe: Rect,
@@ -318,8 +318,8 @@ pub(super) fn layout_absolute_child_with_definite_or_probe_bounds<H: UiHost>(
     layout_absolute_child_with_bounds(cx, child, bounds);
 }
 
-pub(super) fn layout_absolute_child_with_probe_bounds<H: UiHost>(
-    cx: &mut LayoutCx<'_, H>,
+pub(super) fn layout_absolute_child_with_probe_bounds(
+    cx: &mut LayoutCx<'_>,
     child: NodeId,
     base: Rect,
     probe: Rect,

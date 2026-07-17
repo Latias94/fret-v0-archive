@@ -66,10 +66,10 @@ fn assert_navigation_menu_trigger_surface_colors_match(
     });
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme_scheme(&mut app, scheme);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
 

@@ -3,15 +3,15 @@ use std::sync::Arc;
 use fret_core::KeyCode;
 use fret_ui::action::ActivateReason;
 use fret_ui::element::PressableState;
-use fret_ui::{ElementContext, GlobalElementId, UiHost};
+use fret_ui::{ElementContext, GlobalElementId};
 
 use super::super::{
     KEY_CLICKED, KEY_CONTEXT_MENU_REQUESTED, ResponseExt, item_behavior,
     mark_lifecycle_instant_if_inactive,
 };
 
-pub(super) fn install_image_item_behavior<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn install_image_item_behavior(
+    cx: &mut ElementContext<'_>,
     id: GlobalElementId,
     state: PressableState,
     enabled: bool,
@@ -26,26 +26,26 @@ pub(super) fn install_image_item_behavior<H: UiHost>(
     );
     let lifecycle_model_for_activate = behavior.lifecycle_model.clone();
 
-    cx.pressable_on_activate(crate::on_activate(move |host, acx, reason| {
+    cx.pressable_on_activate(crate::on_activate(move |host, reason| {
         if reason == ActivateReason::Keyboard {
-            mark_lifecycle_instant_if_inactive(host, acx, &lifecycle_model_for_activate, false);
+            mark_lifecycle_instant_if_inactive(host, &lifecycle_model_for_activate, false);
         }
-        host.record_transient_event(acx, KEY_CLICKED);
-        host.notify(acx);
+        host.record_transient_event(KEY_CLICKED);
+        host.notify();
     }));
 
     if enabled {
         cx.key_on_key_down_for(
             id,
-            Arc::new(move |host, acx, down| {
+            Arc::new(move |host, down| {
                 let is_menu_key = down.key == KeyCode::ContextMenu;
                 let is_shift_f10 = down.key == KeyCode::F10 && down.modifiers.shift;
                 if !(is_menu_key || is_shift_f10) {
                     return false;
                 }
 
-                host.record_transient_event(acx, KEY_CONTEXT_MENU_REQUESTED);
-                host.notify(acx);
+                host.record_transient_event(KEY_CONTEXT_MENU_REQUESTED);
+                host.notify();
                 true
             }),
         );

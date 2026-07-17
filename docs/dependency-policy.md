@@ -3,8 +3,8 @@
 This document exists to keep early dependency decisions aligned with Fret’s long-term goals:
 desktop-first now, wasm/WebGPU later, and a clean split between UI contracts and backend implementations.
 
-ADRs 0334-0338 define the accepted vNext target. The target topology is not implemented yet;
-current crate paths below are 0.1 migration evidence where explicitly labeled.
+ADRs 0334-0344 define the accepted vNext target. The complete target topology is not implemented;
+current crate paths below are migration evidence where explicitly labeled.
 
 ## Principles
 

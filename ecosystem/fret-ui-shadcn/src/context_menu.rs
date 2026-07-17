@@ -1,7 +1,6 @@
 use std::any::Any;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
-use std::marker::PhantomData;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 
@@ -12,8 +11,8 @@ use crate::test_id::test_id_slug;
 use fret_core::time::Duration;
 use fret_core::{Edges, FontId, FontWeight, Point, Px, Rect, Size, TextStyle};
 use fret_icons::{IconId, ids};
-use fret_runtime::{CommandId, Effect, Model, ModelId, TimerToken, WindowCommandGatingSnapshot};
-use fret_ui::action::{ActionCx, PressablePointerUpResult, UiActionHost, UiPointerActionHost};
+use fret_runtime::{CommandId, Model, ModelId, TimerToken, WindowCommandGatingSnapshot};
+use fret_ui::action::{ActionCx, PointerActionCx, PressablePointerUpResult};
 use fret_ui::element::{
     AnyElement, ContainerProps, CrossAlign, Elements, FlexProps, InsetStyle, LayoutStyle, Length,
     MainAlign, Overflow, PointerRegionProps, PositionStyle, PressableProps, RingStyle,
@@ -22,7 +21,7 @@ use fret_ui::element::{
 };
 use fret_ui::elements::GlobalElementId;
 use fret_ui::overlay_placement::Align;
-use fret_ui::{ElementContext, Theme, ThemeSnapshot, UiHost};
+use fret_ui::{ElementContext, Theme, ThemeSnapshot};
 use fret_ui_kit::declarative::action_hooks::ActionHooksExt as _;
 use fret_ui_kit::declarative::collection_semantics::CollectionSemanticsExt as _;
 use fret_ui_kit::declarative::icon as decl_icon;
@@ -73,9 +72,8 @@ pub struct ContextMenuTrigger {
     child: AnyElement,
 }
 
-pub struct ContextMenuTriggerBuild<H, T> {
+pub struct ContextMenuTriggerBuild<T> {
     child: Option<T>,
-    _phantom: PhantomData<fn() -> H>,
 }
 
 impl ContextMenuTrigger {
@@ -84,28 +82,25 @@ impl ContextMenuTrigger {
     }
 
     /// Builder-first variant that late-lands the trigger child at `into_element(cx)` time.
-    pub fn build<H: UiHost, T>(child: T) -> ContextMenuTriggerBuild<H, T>
+    pub fn build<T>(child: T) -> ContextMenuTriggerBuild<T>
     where
-        T: IntoUiElement<H>,
+        T: IntoUiElement,
     {
-        ContextMenuTriggerBuild {
-            child: Some(child),
-            _phantom: PhantomData,
-        }
+        ContextMenuTriggerBuild { child: Some(child) }
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, _cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, _cx: &mut ElementContext<'_>) -> AnyElement {
         self.child
     }
 }
 
-impl<H: UiHost, T> ContextMenuTriggerBuild<H, T>
+impl<T> ContextMenuTriggerBuild<T>
 where
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     #[track_caller]
-    pub fn into_trigger(self, cx: &mut ElementContext<'_, H>) -> ContextMenuTrigger {
+    pub fn into_trigger(self, cx: &mut ElementContext<'_>) -> ContextMenuTrigger {
         ContextMenuTrigger::new(
             self.child
                 .expect("expected context-menu trigger child")
@@ -114,24 +109,24 @@ where
     }
 
     #[track_caller]
-    pub fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         self.into_trigger(cx).into_element(cx)
     }
 }
 
-impl<H: UiHost> IntoUiElement<H> for ContextMenuTrigger {
+impl IntoUiElement for ContextMenuTrigger {
     #[track_caller]
-    fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         ContextMenuTrigger::into_element(self, cx)
     }
 }
 
-impl<H: UiHost, T> IntoUiElement<H> for ContextMenuTriggerBuild<H, T>
+impl<T> IntoUiElement for ContextMenuTriggerBuild<T>
 where
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     #[track_caller]
-    fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         ContextMenuTriggerBuild::into_element(self, cx)
     }
 }
@@ -398,8 +393,8 @@ struct ContextMenuRovingMetadata {
 }
 
 impl ContextMenuRovingMetadata {
-    fn from_entries<H: UiHost>(
-        cx: &ElementContext<'_, H>,
+    fn from_entries(
+        cx: &ElementContext<'_>,
         gating: &WindowCommandGatingSnapshot,
         entries: &[ContextMenuEntry],
         align_leading_icons: bool,
@@ -424,15 +419,15 @@ impl ContextMenuRovingMetadata {
     }
 }
 
-struct ContextMenuRovingMetadataBuilder<'a, 'cx, H: UiHost> {
-    cx: &'a ElementContext<'cx, H>,
+struct ContextMenuRovingMetadataBuilder<'a, 'cx> {
+    cx: &'a ElementContext<'cx>,
     gating: &'a WindowCommandGatingSnapshot,
     labels: Vec<Arc<str>>,
     disabled: Vec<bool>,
     has_leading_slot: bool,
 }
 
-impl<H: UiHost> ContextMenuRovingMetadataBuilder<'_, '_, H> {
+impl ContextMenuRovingMetadataBuilder<'_, '_> {
     fn extend(&mut self, entries: &[ContextMenuEntry]) {
         for entry in entries {
             match entry {
@@ -548,35 +543,28 @@ fn context_menu_cancel_open_distance_exceeds_threshold(anchor: Point, position: 
 }
 
 fn context_menu_cancel_open_clear_inner(
-    host: &mut dyn fret_ui::action::UiActionHost,
+    action_cx: &mut ActionCx<'_>,
     state: &mut ContextMenuCancelOpenState,
 ) {
     if let Some(token) = state.armed.take() {
-        host.push_effect(Effect::CancelTimer { token });
+        action_cx.cancel_timer(token);
     }
     *state = ContextMenuCancelOpenState::default();
 }
 
 fn context_menu_cancel_open_start(
     shared: &ContextMenuCancelOpenShared,
-    host: &mut dyn UiPointerActionHost,
-    window: fret_core::AppWindowId,
+    action_cx: &mut PointerActionCx<'_>,
     pointer_id: fret_core::PointerId,
     anchor: Point,
 ) {
-    let token = host.next_timer_token();
     let mut state = shared.lock().unwrap_or_else(|e| e.into_inner());
-    context_menu_cancel_open_clear_inner(host, &mut state);
+    context_menu_cancel_open_clear_inner(action_cx.as_action(), &mut state);
+    let token = action_cx.set_timer(CONTEXT_MENU_CANCEL_OPEN_DELAY, None);
     state.active = true;
     state.pointer_id = Some(pointer_id);
     state.anchor = Some(anchor);
     state.armed = Some(token);
-    host.push_effect(Effect::SetTimer {
-        window: Some(window),
-        token,
-        after: CONTEXT_MENU_CANCEL_OPEN_DELAY,
-        repeat: None,
-    });
 }
 
 fn context_menu_cancel_open_mark_moved_if_needed(
@@ -596,11 +584,7 @@ fn context_menu_cancel_open_mark_moved_if_needed(
     }
 }
 
-fn context_menu_cancel_open_on_timer(
-    shared: &ContextMenuCancelOpenShared,
-    _host: &mut dyn fret_ui::action::UiActionHost,
-    token: TimerToken,
-) {
+fn context_menu_cancel_open_on_timer(shared: &ContextMenuCancelOpenShared, token: TimerToken) {
     let mut state = shared.lock().unwrap_or_else(|e| e.into_inner());
     if state.armed != Some(token) {
         return;
@@ -611,7 +595,7 @@ fn context_menu_cancel_open_on_timer(
 
 fn context_menu_cancel_open_on_pointer_up(
     shared: &ContextMenuCancelOpenShared,
-    host: &mut dyn fret_ui::action::UiActionHost,
+    action_cx: &mut ActionCx<'_>,
     open: &Model<bool>,
     pointer_id: fret_core::PointerId,
     position: Point,
@@ -637,31 +621,31 @@ fn context_menu_cancel_open_on_pointer_up(
             }
         });
     if should_cancel {
-        let _ = host.models_mut().update(open, |v| *v = false);
+        let _ = action_cx.update_model(open, |v| *v = false);
     }
-    context_menu_cancel_open_clear_inner(host, &mut state);
+    context_menu_cancel_open_clear_inner(action_cx, &mut state);
 }
 
 fn context_menu_cancel_open_stop_without_close(
     shared: &ContextMenuCancelOpenShared,
-    host: &mut dyn fret_ui::action::UiActionHost,
+    action_cx: &mut ActionCx<'_>,
     pointer_id: fret_core::PointerId,
 ) {
     let mut state = shared.lock().unwrap_or_else(|e| e.into_inner());
     if !state.active || state.pointer_id != Some(pointer_id) {
         return;
     }
-    context_menu_cancel_open_clear_inner(host, &mut state);
+    context_menu_cancel_open_clear_inner(action_cx, &mut state);
 }
 
 fn context_menu_cancel_open_item_pointer_up_handler(
     shared: ContextMenuCancelOpenShared,
     open: Model<bool>,
 ) -> fret_ui::action::OnPressablePointerUp {
-    Arc::new(move |host, _acx, up| {
+    Arc::new(move |action_cx, up| {
         context_menu_cancel_open_on_pointer_up(
             &shared,
-            host,
+            action_cx.as_action(),
             &open,
             up.pointer_id,
             up.position,
@@ -888,7 +872,7 @@ impl ContextMenuShortcut {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).snapshot();
         let fg = theme.color_token("muted-foreground");
         let font_size = theme.metric_token("font.size");
@@ -1009,7 +993,7 @@ impl ContextMenuCheckboxItem {
     /// [`ContextMenuCheckboxItem::new`], the model update happens before the callback.
     pub fn on_checked_change(
         mut self,
-        f: impl Fn(&mut dyn UiActionHost, ActionCx, bool) + 'static,
+        f: impl for<'a> Fn(&mut ActionCx<'a>, bool) + 'static,
     ) -> Self {
         self.on_checked_change = Some(Arc::new(f));
         self
@@ -1090,7 +1074,7 @@ impl ContextMenuRadioGroup {
     /// [`ContextMenuRadioGroup::new`], the model update happens before the callback.
     pub fn on_value_change(
         mut self,
-        f: impl Fn(&mut dyn UiActionHost, ActionCx, Arc<str>) + 'static,
+        f: impl for<'a> Fn(&mut ActionCx<'a>, Arc<str>) + 'static,
     ) -> Self {
         self.on_value_change = Some(Arc::new(f));
         self
@@ -1295,7 +1279,7 @@ impl ContextMenuRadioItem {
     /// [`ContextMenuRadioItem::new`], the model update happens before the callback.
     pub fn on_value_change(
         mut self,
-        f: impl Fn(&mut dyn UiActionHost, ActionCx, Arc<str>) + 'static,
+        f: impl for<'a> Fn(&mut ActionCx<'a>, Arc<str>) + 'static,
     ) -> Self {
         self.on_value_change = Some(Arc::new(f));
         self
@@ -1403,8 +1387,8 @@ fn take_submenu_entries_by_value(
     None
 }
 
-fn menu_structural_group<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn menu_structural_group(
+    cx: &mut ElementContext<'_>,
     role: fret_core::SemanticsRole,
     children: Vec<AnyElement>,
 ) -> AnyElement {
@@ -1429,8 +1413,8 @@ fn menu_structural_group<H: UiHost>(
     )
 }
 
-fn context_menu_label_element<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn context_menu_label_element(
+    cx: &mut ElementContext<'_>,
     text: Arc<str>,
     inset: bool,
     pad_x: Px,
@@ -1451,8 +1435,8 @@ fn context_menu_label_element<H: UiHost>(
     )
 }
 
-fn record_context_menu_item_focus_target<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn record_context_menu_item_focus_target(
+    cx: &mut ElementContext<'_>,
     item_id: GlobalElementId,
     first_item_focus_id: &Rc<Cell<Option<GlobalElementId>>>,
     last_item_focus_id: &Rc<Cell<Option<GlobalElementId>>>,
@@ -1502,9 +1486,9 @@ struct ContextMenuRenderEnv {
 }
 
 impl ContextMenuRenderEnv {
-    fn render_entries<H: UiHost>(
+    fn render_entries(
         &self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         entries: Vec<ContextMenuEntry>,
         item_ix: &mut usize,
     ) -> Elements {
@@ -1550,11 +1534,7 @@ impl ContextMenuRenderEnv {
         out.into()
     }
 
-    fn render_label<H: UiHost>(
-        &self,
-        cx: &mut ElementContext<'_, H>,
-        label: ContextMenuLabel,
-    ) -> AnyElement {
+    fn render_label(&self, cx: &mut ElementContext<'_>, label: ContextMenuLabel) -> AnyElement {
         context_menu_label_element(
             cx,
             label.text,
@@ -1565,7 +1545,7 @@ impl ContextMenuRenderEnv {
         )
     }
 
-    fn render_separator<H: UiHost>(&self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn render_separator(&self, cx: &mut ElementContext<'_>) -> AnyElement {
         let border = self.border;
         cx.container(
             ContainerProps {
@@ -1588,9 +1568,9 @@ impl ContextMenuRenderEnv {
         )
     }
 
-    fn render_item<H: UiHost>(
+    fn render_item(
         &self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         item: ContextMenuItem,
         item_ix: &mut usize,
     ) -> AnyElement {
@@ -1745,9 +1725,9 @@ impl ContextMenuRenderEnv {
         })
     }
 
-    fn render_checkbox_item<H: UiHost>(
+    fn render_checkbox_item(
         &self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         item: ContextMenuCheckboxItem,
         item_ix: &mut usize,
     ) -> AnyElement {
@@ -1803,10 +1783,10 @@ impl ContextMenuRenderEnv {
                 if !disabled {
                     let checked_for_activate = checked.clone();
                     let on_checked_change_for_activate = on_checked_change.clone();
-                    cx.pressable_on_activate(Arc::new(move |host, action_cx, _reason| {
-                        let next = checked_for_activate.toggle(host);
+                    cx.pressable_on_activate(Arc::new(move |action_cx, _reason| {
+                        let next = checked_for_activate.toggle(action_cx);
                         if let Some(handler) = on_checked_change_for_activate.as_ref() {
-                            handler(host, action_cx, next);
+                            handler(action_cx, next);
                         }
                     }));
                 }
@@ -1877,9 +1857,9 @@ impl ContextMenuRenderEnv {
         })
     }
 
-    fn render_radio_item<H: UiHost>(
+    fn render_radio_item(
         &self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         item: ContextMenuRadioItem,
         item_ix: &mut usize,
     ) -> AnyElement {
@@ -1938,13 +1918,14 @@ impl ContextMenuRenderEnv {
                     let group_value_for_activate = group_value.clone();
                     let value_for_activate = value.clone();
                     let on_value_change_for_activate = on_value_change.clone();
-                    cx.pressable_on_activate(Arc::new(move |host, action_cx, _reason| {
-                        let Some(next) = group_value_for_activate.select(host, &value_for_activate)
+                    cx.pressable_on_activate(Arc::new(move |action_cx, _reason| {
+                        let Some(next) =
+                            group_value_for_activate.select(action_cx, &value_for_activate)
                         else {
                             return;
                         };
                         if let Some(handler) = on_value_change_for_activate.as_ref() {
-                            handler(host, action_cx, next);
+                            handler(action_cx, next);
                         }
                     }));
                 }
@@ -2051,9 +2032,9 @@ struct ContextMenuContentRenderEnv {
 }
 
 impl ContextMenuContentRenderEnv {
-    fn render_entry<H: UiHost>(
+    fn render_entry(
         &self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         entry: ContextMenuEntry,
         item_ix: &mut usize,
     ) -> AnyElement {
@@ -2081,9 +2062,9 @@ impl ContextMenuContentRenderEnv {
         }
     }
 
-    fn render_entries<H: UiHost>(
+    fn render_entries(
         &self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         entries: Vec<ContextMenuEntry>,
         item_ix: &mut usize,
     ) -> Elements {
@@ -2096,11 +2077,7 @@ impl ContextMenuContentRenderEnv {
         out.into()
     }
 
-    fn render_label<H: UiHost>(
-        &self,
-        cx: &mut ElementContext<'_, H>,
-        label: ContextMenuLabel,
-    ) -> AnyElement {
+    fn render_label(&self, cx: &mut ElementContext<'_>, label: ContextMenuLabel) -> AnyElement {
         context_menu_label_element(
             cx,
             label.text,
@@ -2111,7 +2088,7 @@ impl ContextMenuContentRenderEnv {
         )
     }
 
-    fn render_separator<H: UiHost>(&self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn render_separator(&self, cx: &mut ElementContext<'_>) -> AnyElement {
         let border = self.border;
         cx.container(
             ContainerProps {
@@ -2134,9 +2111,9 @@ impl ContextMenuContentRenderEnv {
         )
     }
 
-    fn render_item<H: UiHost>(
+    fn render_item(
         &self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         item: ContextMenuItem,
         item_ix: &mut usize,
     ) -> AnyElement {
@@ -2367,9 +2344,9 @@ impl ContextMenuContentRenderEnv {
         })
     }
 
-    fn render_checkbox_item<H: UiHost>(
+    fn render_checkbox_item(
         &self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         item: ContextMenuCheckboxItem,
         item_ix: &mut usize,
     ) -> AnyElement {
@@ -2456,10 +2433,10 @@ impl ContextMenuContentRenderEnv {
 
                     let checked_for_activate = checked.clone();
                     let on_checked_change_for_activate = on_checked_change.clone();
-                    cx.pressable_on_activate(Arc::new(move |host, action_cx, _reason| {
-                        let next = checked_for_activate.toggle(host);
+                    cx.pressable_on_activate(Arc::new(move |action_cx, _reason| {
+                        let next = checked_for_activate.toggle(action_cx);
                         if let Some(handler) = on_checked_change_for_activate.as_ref() {
-                            handler(host, action_cx, next);
+                            handler(action_cx, next);
                         }
                     }));
                 }
@@ -2511,9 +2488,9 @@ impl ContextMenuContentRenderEnv {
         })
     }
 
-    fn render_radio_item<H: UiHost>(
+    fn render_radio_item(
         &self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         item: ContextMenuRadioItem,
         item_ix: &mut usize,
     ) -> AnyElement {
@@ -2605,13 +2582,14 @@ impl ContextMenuContentRenderEnv {
                     let group_value_for_activate = group_value.clone();
                     let value_for_activate = value.clone();
                     let on_value_change_for_activate = on_value_change.clone();
-                    cx.pressable_on_activate(Arc::new(move |host, action_cx, _reason| {
-                        let Some(next) = group_value_for_activate.select(host, &value_for_activate)
+                    cx.pressable_on_activate(Arc::new(move |action_cx, _reason| {
+                        let Some(next) =
+                            group_value_for_activate.select(action_cx, &value_for_activate)
                         else {
                             return;
                         };
                         if let Some(handler) = on_value_change_for_activate.as_ref() {
-                            handler(host, action_cx, next);
+                            handler(action_cx, next);
                         }
                     }));
                 }
@@ -2664,8 +2642,8 @@ impl ContextMenuContentRenderEnv {
     }
 }
 
-fn menu_row_children<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn menu_row_children(
+    cx: &mut ElementContext<'_>,
     label: Arc<str>,
     leading: Option<AnyElement>,
     leading_icon: Option<IconId>,
@@ -2838,8 +2816,8 @@ fn menu_row_children<H: UiHost>(
     vec![chrome].into()
 }
 
-fn submenu_chevron_icon<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn submenu_chevron_icon(
+    cx: &mut ElementContext<'_>,
     direction: LayoutDirection,
     fg: fret_core::Color,
 ) -> AnyElement {
@@ -2871,9 +2849,9 @@ fn submenu_chevron_icon<H: UiHost>(
     )
 }
 
-fn menu_icon_slot<H: UiHost, B>(cx: &mut ElementContext<'_, H>, element: B) -> AnyElement
+fn menu_icon_slot<B>(cx: &mut ElementContext<'_>, element: B) -> AnyElement
 where
-    B: IntoUiElement<H>,
+    B: IntoUiElement,
 {
     cx.flex(
         FlexProps {
@@ -2895,7 +2873,7 @@ where
     )
 }
 
-fn menu_icon_slot_empty<H: UiHost>(cx: &mut ElementContext<'_, H>) -> AnyElement {
+fn menu_icon_slot_empty(cx: &mut ElementContext<'_>) -> AnyElement {
     cx.flex(
         FlexProps {
             layout: {
@@ -2916,8 +2894,8 @@ fn menu_icon_slot_empty<H: UiHost>(cx: &mut ElementContext<'_, H>) -> AnyElement
     )
 }
 
-fn context_menu_submenu_panel<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn context_menu_submenu_panel(
+    cx: &mut ElementContext<'_>,
     open_value: Arc<str>,
     placed: Rect,
     entries: Vec<ContextMenuEntry>,
@@ -3132,7 +3110,7 @@ impl ContextMenu {
     /// Default typed root constructor for the common uncontrolled context-menu authoring path.
     ///
     /// This stores the internal `open` model at the root call site and starts closed.
-    pub fn uncontrolled<H: UiHost>(cx: &mut ElementContext<'_, H>) -> Self {
+    pub fn uncontrolled(cx: &mut ElementContext<'_>) -> Self {
         Self::new_controllable(cx, None, false)
     }
 
@@ -3140,8 +3118,8 @@ impl ContextMenu {
     ///
     /// Note: If `open` is `None`, the internal model is stored in element state at the call site.
     /// Call this from a stable subtree (key the parent node if needed).
-    pub fn new_controllable<H: UiHost>(
-        cx: &mut ElementContext<'_, H>,
+    pub fn new_controllable(
+        cx: &mut ElementContext<'_>,
         open: Option<Model<bool>>,
         default_open: bool,
     ) -> Self {
@@ -3281,17 +3259,17 @@ impl ContextMenu {
     ///
     /// This keeps the root authoring surface on a typed builder lane while still lowering into the
     /// existing `build_parts(...)` path at the final landing seam.
-    pub fn compose<H: UiHost>(self) -> ContextMenuComposition<H> {
+    pub fn compose(self) -> ContextMenuComposition {
         ContextMenuComposition::new(self)
     }
 
     /// Host-bound builder-first helper that late-lands the trigger at the root call site.
     #[track_caller]
-    pub fn build<H: UiHost, I>(
+    pub fn build<I>(
         self,
-        cx: &mut ElementContext<'_, H>,
-        trigger: impl IntoUiElement<H>,
-        entries: impl FnOnce(&mut ElementContext<'_, H>) -> I,
+        cx: &mut ElementContext<'_>,
+        trigger: impl IntoUiElement,
+        entries: impl FnOnce(&mut ElementContext<'_>) -> I,
     ) -> AnyElement
     where
         I: IntoIterator<Item = ContextMenuEntry>,
@@ -3305,12 +3283,12 @@ impl ContextMenu {
     /// `ContextMenuTrigger` and `ContextMenuContent` parts (and to attach content placement
     /// options in a shadcn-like location).
     #[track_caller]
-    pub fn build_parts<H: UiHost, I>(
+    pub fn build_parts<I>(
         self,
-        cx: &mut ElementContext<'_, H>,
-        trigger: impl IntoUiElement<H>,
+        cx: &mut ElementContext<'_>,
+        trigger: impl IntoUiElement,
         content: impl Into<ContextMenuContent>,
-        entries: impl FnOnce(&mut ElementContext<'_, H>) -> I,
+        entries: impl FnOnce(&mut ElementContext<'_>) -> I,
     ) -> AnyElement
     where
         I: IntoIterator<Item = ContextMenuEntry>,
@@ -3325,12 +3303,12 @@ impl ContextMenu {
     /// `ContextMenuTrigger` and `ContextMenuContent` parts (and to attach content placement
     /// options in a shadcn-like location).
     #[track_caller]
-    pub fn into_element_parts<H: UiHost, I>(
+    pub fn into_element_parts<I>(
         self,
-        cx: &mut ElementContext<'_, H>,
-        trigger: impl FnOnce(&mut ElementContext<'_, H>) -> ContextMenuTrigger,
+        cx: &mut ElementContext<'_>,
+        trigger: impl FnOnce(&mut ElementContext<'_>) -> ContextMenuTrigger,
         content: impl Into<ContextMenuContent>,
-        entries: impl FnOnce(&mut ElementContext<'_, H>) -> I,
+        entries: impl FnOnce(&mut ElementContext<'_>) -> I,
     ) -> AnyElement
     where
         I: IntoIterator<Item = ContextMenuEntry>,
@@ -3340,11 +3318,11 @@ impl ContextMenu {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost, I>(
+    pub fn into_element<I>(
         self,
-        cx: &mut ElementContext<'_, H>,
-        trigger: impl FnOnce(&mut ElementContext<'_, H>) -> AnyElement,
-        entries: impl FnOnce(&mut ElementContext<'_, H>) -> I,
+        cx: &mut ElementContext<'_>,
+        trigger: impl FnOnce(&mut ElementContext<'_>) -> AnyElement,
+        entries: impl FnOnce(&mut ElementContext<'_>) -> I,
     ) -> AnyElement
     where
         I: IntoIterator<Item = ContextMenuEntry>,
@@ -3438,8 +3416,7 @@ impl ContextMenu {
                 let anchor_store_model = anchor_store_model.clone();
                 let touch_long_press = touch_long_press.clone();
                 let cancel_open = cancel_open.clone();
-                move |host: &mut dyn fret_ui::action::UiPointerActionHost,
-                      cx: fret_ui::action::ActionCx,
+                move |host: &mut PointerActionCx<'_>,
                       down: fret_ui::action::PointerDownCx| {
                     if disabled {
                         return false;
@@ -3447,14 +3424,16 @@ impl ContextMenu {
                     let touch_long_press_handled = menu::context_menu_touch_long_press_on_pointer_down(
                         &touch_long_press,
                         host,
-                        cx,
                         down,
                     );
-                    let handled = base_pointer_policy(host, cx, down);
+                    let handled = base_pointer_policy(host, down);
                     if handled {
-                        menu::context_menu_touch_long_press_clear(&touch_long_press, host);
+                        menu::context_menu_touch_long_press_clear(
+                            &touch_long_press,
+                            host.as_action(),
+                        );
                         let anchor_position = down.position_window.unwrap_or(down.position);
-                        let _ = host.models_mut().update(&anchor_store_model, |map| {
+                        let _ = host.update_model(&anchor_store_model, |map| {
                             map.insert(open_model_id, anchor_position);
                         });
                         // Base UI: once opened, wait 500ms before allowing `mouseup` to cancel-open.
@@ -3463,7 +3442,6 @@ impl ContextMenu {
                             context_menu_cancel_open_start(
                                 &cancel_open,
                                 host,
-                                cx.window,
                                 down.pointer_id,
                                 down.position,
                             );
@@ -3494,18 +3472,18 @@ impl ContextMenu {
                 }, move |cx| {
                     cx.pointer_region_on_pointer_down(pointer_policy_for_region);
                     let cancel_open_for_move = cancel_open_for_region.clone();
-                    cx.pointer_region_on_pointer_move(Arc::new(move |host, acx, mv| {
+                    cx.pointer_region_on_pointer_move(Arc::new(move |host, mv| {
                         context_menu_cancel_open_mark_moved_if_needed(
                             &cancel_open_for_move,
                             mv.pointer_id,
                             mv.position,
                         );
-                        touch_on_move(host, acx, mv)
+                        touch_on_move(host, mv)
                     }));
                     let cancel_open_for_up = cancel_open_for_region.clone();
                     let cancel_open_for_up_release = cancel_open_for_region.clone();
                     let open_for_up = open_for_region.clone();
-                    cx.pointer_region_on_pointer_up(Arc::new(move |host, acx, up| {
+                    cx.pointer_region_on_pointer_up(Arc::new(move |host, up| {
                         context_menu_cancel_open_mark_moved_if_needed(
                             &cancel_open_for_up_release,
                             up.pointer_id,
@@ -3513,7 +3491,7 @@ impl ContextMenu {
                         );
                         context_menu_cancel_open_on_pointer_up(
                             &cancel_open_for_up,
-                            host,
+                            host.as_action(),
                             &open_for_up,
                             up.pointer_id,
                             up.position,
@@ -3524,24 +3502,24 @@ impl ContextMenu {
                         {
                             host.release_pointer_capture();
                         }
-                        touch_on_up(host, acx, up)
+                        touch_on_up(host, up)
                     }));
                     let cancel_open_for_cancel = cancel_open_for_region.clone();
-                    cx.pointer_region_on_pointer_cancel(Arc::new(move |host, acx, cancel| {
+                    cx.pointer_region_on_pointer_cancel(Arc::new(move |host, cancel| {
                         context_menu_cancel_open_stop_without_close(
                             &cancel_open_for_cancel,
-                            host,
+                            host.as_action(),
                             cancel.pointer_id,
                         );
                         host.release_pointer_capture();
-                        touch_on_cancel(host, acx, cancel)
+                        touch_on_cancel(host, cancel)
                     }));
                     let region_id = cx.root_id();
                     let cancel_open_for_timer = cancel_open_for_region.clone();
                     cx.timer_on_timer_for(
                         region_id,
-                        Arc::new(move |host, action_cx, token| {
-                            context_menu_cancel_open_on_timer(&cancel_open_for_timer, host, token);
+                        Arc::new(move |host, token| {
+                            context_menu_cancel_open_on_timer(&cancel_open_for_timer, token);
                             let Some(anchor) = menu::context_menu_touch_long_press_take_anchor_on_timer(
                                 &touch_long_press_for_timer,
                                 token,
@@ -3549,11 +3527,11 @@ impl ContextMenu {
                                 return false;
                             };
 
-                            let _ = host.models_mut().update(&anchor_store_model_for_timer, |map| {
+                            let _ = host.update_model(&anchor_store_model_for_timer, |map| {
                                 map.insert(open_model_id, anchor);
                             });
-                            let _ = host.models_mut().update(&open_for_timer, |v| *v = true);
-                            host.request_redraw(action_cx.window);
+                            let _ = host.update_model(&open_for_timer, |v| *v = true);
+                            host.request_redraw();
                             true
                         }),
                     );
@@ -3965,35 +3943,31 @@ impl ContextMenu {
                                 first_item_focus_id_for_handler_fallback.clone();
                             let last_item_focus_id_for_fallback =
                                 last_item_focus_id_for_handler_fallback.clone();
-                            move |host, _cx, it| {
+                            move |focus_cx, it| {
                                 if it.repeat {
                                     return false;
                                 }
                                 match it.key {
                                     fret_core::KeyCode::ArrowDown => {
-                                        let Some(target) = host
-                                            .models_mut()
-                                            .read(&first_item_focus_id_model, |v| *v)
-                                            .ok()
+                                        let Some(target) = focus_cx
+                                            .read_model(&first_item_focus_id_model, |v| *v)
                                             .flatten()
                                             .or(first_item_focus_id_for_fallback.get())
                                         else {
                                             return false;
                                         };
-                                        host.request_focus(target);
+                                        focus_cx.request_focus(target);
                                         true
                                     }
                                     fret_core::KeyCode::ArrowUp => {
-                                        let Some(target) = host
-                                            .models_mut()
-                                            .read(&last_item_focus_id_model, |v| *v)
-                                            .ok()
+                                        let Some(target) = focus_cx
+                                            .read_model(&last_item_focus_id_model, |v| *v)
                                             .flatten()
                                             .or(last_item_focus_id_for_fallback.get())
                                         else {
                                             return false;
                                         };
-                                        host.request_focus(target);
+                                        focus_cx.request_focus(target);
                                         true
                                     }
                                     _ => false,
@@ -4181,22 +4155,22 @@ impl ContextMenu {
 }
 
 /// Recipe-level builder for composing a context menu from shadcn-style parts.
-type ContextMenuDeferredEntries<H> =
-    Box<dyn FnOnce(&mut ElementContext<'_, H>) -> Vec<ContextMenuEntry> + 'static>;
+type ContextMenuDeferredEntries =
+    Box<dyn FnOnce(&mut ElementContext<'_>) -> Vec<ContextMenuEntry> + 'static>;
 
-enum ContextMenuCompositionEntries<H: UiHost> {
+enum ContextMenuCompositionEntries {
     Eager(Vec<ContextMenuEntry>),
-    Deferred(ContextMenuDeferredEntries<H>),
+    Deferred(ContextMenuDeferredEntries),
 }
 
-pub struct ContextMenuComposition<H: UiHost, TTrigger = ContextMenuTrigger> {
+pub struct ContextMenuComposition<TTrigger = ContextMenuTrigger> {
     menu: ContextMenu,
     trigger: Option<TTrigger>,
     content: ContextMenuContent,
-    entries: Option<ContextMenuCompositionEntries<H>>,
+    entries: Option<ContextMenuCompositionEntries>,
 }
 
-impl<H: UiHost, TTrigger> std::fmt::Debug for ContextMenuComposition<H, TTrigger> {
+impl<TTrigger> std::fmt::Debug for ContextMenuComposition<TTrigger> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("ContextMenuComposition")
             .field("menu", &self.menu)
@@ -4207,7 +4181,7 @@ impl<H: UiHost, TTrigger> std::fmt::Debug for ContextMenuComposition<H, TTrigger
     }
 }
 
-impl<H: UiHost> ContextMenuComposition<H> {
+impl ContextMenuComposition {
     pub fn new(menu: ContextMenu) -> Self {
         Self {
             menu,
@@ -4218,11 +4192,11 @@ impl<H: UiHost> ContextMenuComposition<H> {
     }
 }
 
-impl<H: UiHost, TTrigger> ContextMenuComposition<H, TTrigger> {
+impl<TTrigger> ContextMenuComposition<TTrigger> {
     pub fn trigger<TNextTrigger>(
         self,
         trigger: TNextTrigger,
-    ) -> ContextMenuComposition<H, TNextTrigger> {
+    ) -> ContextMenuComposition<TNextTrigger> {
         ContextMenuComposition {
             menu: self.menu,
             trigger: Some(trigger),
@@ -4245,16 +4219,16 @@ impl<H: UiHost, TTrigger> ContextMenuComposition<H, TTrigger> {
 
     pub fn entries_with(
         mut self,
-        entries: impl FnOnce(&mut ElementContext<'_, H>) -> Vec<ContextMenuEntry> + 'static,
+        entries: impl FnOnce(&mut ElementContext<'_>) -> Vec<ContextMenuEntry> + 'static,
     ) -> Self {
         self.entries = Some(ContextMenuCompositionEntries::Deferred(Box::new(entries)));
         self
     }
 
     #[track_caller]
-    pub fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement
     where
-        TTrigger: IntoUiElement<H>,
+        TTrigger: IntoUiElement,
     {
         let trigger = self
             .trigger
@@ -4277,12 +4251,12 @@ impl<H: UiHost, TTrigger> ContextMenuComposition<H, TTrigger> {
     }
 }
 
-impl<H: UiHost, TTrigger> IntoUiElement<H> for ContextMenuComposition<H, TTrigger>
+impl<TTrigger> IntoUiElement for ContextMenuComposition<TTrigger>
 where
-    TTrigger: IntoUiElement<H>,
+    TTrigger: IntoUiElement,
 {
     #[track_caller]
-    fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         ContextMenuComposition::into_element(self, cx)
     }
 }
@@ -4295,7 +4269,6 @@ mod tests {
     use std::sync::Mutex;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    use fret_app::App;
     use fret_core::UiServices;
     use fret_core::window::ColorScheme;
     use fret_core::{
@@ -4304,6 +4277,7 @@ mod tests {
     };
     use fret_core::{PathService, PathStyle, Point, Px, Rect, SemanticsRole, Size};
     use fret_core::{SvgId, SvgService, TextBlobId, TextConstraints, TextMetrics, TextService};
+    use fret_runtime::Application;
     use fret_runtime::{Effect, FrameId, WindowPendingActionPayloadService};
     use fret_ui::element::PressableA11y;
     use fret_ui::tree::UiTree;
@@ -4334,7 +4308,7 @@ mod tests {
     }
 
     fn consume_pending_payload_within_ttl(
-        app: &mut App,
+        app: &mut Application,
         window: AppWindowId,
         command: &CommandId,
     ) -> Option<Box<dyn std::any::Any + Send + Sync>> {
@@ -4353,7 +4327,7 @@ mod tests {
     #[test]
     fn context_menu_label_element_uses_shared_menu_group_text_role() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(Point::new(Px(0.0), Px(0.0)), Size::new(Px(240.0), Px(96.0)));
 
         let element = fret_ui::elements::with_element_cx(&mut app, window, bounds, "test", |cx| {
@@ -4381,7 +4355,7 @@ mod tests {
 
     #[test]
     fn destructive_focus_bg_fallback_tracks_theme_color_scheme() {
-        let mut app = App::new();
+        let mut app = Application::new();
         Theme::with_global_mut(&mut app, |theme| {
             theme.apply_config(&ThemeConfig {
                 name: "Test".to_string(),
@@ -4432,7 +4406,7 @@ mod tests {
 
     #[test]
     fn context_menu_portal_wraps_content_config() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let open = app.models_mut().insert(false);
 
         let content = ContextMenuPortal::new(ContextMenuContent::new().side_offset(Px(9.0)));
@@ -4444,8 +4418,8 @@ mod tests {
     #[test]
     fn context_menu_trigger_region_layout_can_forward_outer_flex_item_semantics() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
         let bounds = Rect::new(
@@ -4517,7 +4491,7 @@ mod tests {
     #[test]
     fn context_menu_new_controllable_uses_controlled_model_when_provided() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(200.0), Px(120.0)),
@@ -4534,7 +4508,7 @@ mod tests {
     #[test]
     fn context_menu_uncontrolled_multiple_instances_do_not_share_open_model() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(200.0), Px(120.0)),
@@ -4551,7 +4525,7 @@ mod tests {
     #[test]
     fn context_menu_row_attaches_inherited_foreground_without_wrapper() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(240.0), Px(120.0)),
@@ -4623,7 +4597,7 @@ mod tests {
     #[test]
     fn context_menu_new_controllable_applies_default_open() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(200.0), Px(120.0)),
@@ -4759,8 +4733,8 @@ mod tests {
     }
 
     fn render_frame(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn UiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -4815,8 +4789,8 @@ mod tests {
     #[test]
     fn context_menu_test_id_prefix_derives_content_id() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(true);
@@ -4884,8 +4858,8 @@ mod tests {
     }
 
     fn render_frame_with_dismiss_handler(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn UiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -4943,8 +4917,8 @@ mod tests {
     }
 
     fn render_frame_focusable_trigger(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn UiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -4954,8 +4928,8 @@ mod tests {
     }
 
     fn render_frame_focusable_trigger_with_disabled(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn UiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -5019,8 +4993,8 @@ mod tests {
     }
 
     fn render_frame_focusable_trigger_with_rekey(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn UiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -5090,8 +5064,8 @@ mod tests {
     }
 
     fn render_frame_focusable_trigger_with_owner_rekey(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn UiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -5162,8 +5136,8 @@ mod tests {
     }
 
     fn render_frame_focusable_trigger_with_debug_cancel_open(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn UiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -5236,27 +5210,26 @@ mod tests {
                     let anchor_store_model = anchor_store_model.clone();
                     let touch_long_press = touch_long_press.clone();
                     let cancel_open = shared.clone();
-                    move |host: &mut dyn fret_ui::action::UiPointerActionHost,
-                          acx: fret_ui::action::ActionCx,
-                          down: fret_ui::action::PointerDownCx| {
+                    move |host: &mut PointerActionCx<'_>, down: fret_ui::action::PointerDownCx| {
                         let touch_long_press_handled =
                             menu::context_menu_touch_long_press_on_pointer_down(
                                 &touch_long_press,
                                 host,
-                                acx,
                                 down,
                             );
-                        let handled = base_pointer_policy(host, acx, down);
+                        let handled = base_pointer_policy(host, down);
                         if handled {
-                            menu::context_menu_touch_long_press_clear(&touch_long_press, host);
-                            let _ = host.models_mut().update(&anchor_store_model, |map| {
+                            menu::context_menu_touch_long_press_clear(
+                                &touch_long_press,
+                                host.as_action(),
+                            );
+                            let _ = host.update_model(&anchor_store_model, |map| {
                                 map.insert(open_model_id, down.position);
                             });
                             if down.button == fret_core::MouseButton::Right {
                                 context_menu_cancel_open_start(
                                     &cancel_open,
                                     host,
-                                    acx.window,
                                     down.pointer_id,
                                     down.position,
                                 );
@@ -5278,7 +5251,7 @@ mod tests {
                         cx.pointer_region(PointerRegionProps::default(), move |cx| {
                             cx.pointer_region_on_pointer_down(pointer_policy_for_region);
                             let cancel_open_for_move = cancel_open_for_region.clone();
-                            cx.pointer_region_on_pointer_move(Arc::new(move |_host, _acx, mv| {
+                            cx.pointer_region_on_pointer_move(Arc::new(move |_host, mv| {
                                 context_menu_cancel_open_mark_moved_if_needed(
                                     &cancel_open_for_move,
                                     mv.pointer_id,
@@ -5289,7 +5262,7 @@ mod tests {
                             let cancel_open_for_up = cancel_open_for_region.clone();
                             let cancel_open_for_up_release = cancel_open_for_region.clone();
                             let open_for_up = open_for_region.clone();
-                            cx.pointer_region_on_pointer_up(Arc::new(move |host, _acx, up| {
+                            cx.pointer_region_on_pointer_up(Arc::new(move |host, up| {
                                 context_menu_cancel_open_mark_moved_if_needed(
                                     &cancel_open_for_up_release,
                                     up.pointer_id,
@@ -5297,7 +5270,7 @@ mod tests {
                                 );
                                 context_menu_cancel_open_on_pointer_up(
                                     &cancel_open_for_up,
-                                    host,
+                                    host.as_action(),
                                     &open_for_up,
                                     up.pointer_id,
                                     up.position,
@@ -5314,10 +5287,9 @@ mod tests {
                             let cancel_open_for_timer = cancel_open_for_region.clone();
                             cx.timer_on_timer_for(
                                 region_id,
-                                Arc::new(move |host, _acx, token| {
+                                Arc::new(move |_host, token| {
                                     context_menu_cancel_open_on_timer(
                                         &cancel_open_for_timer,
-                                        host,
                                         token,
                                     );
                                     false
@@ -5408,8 +5380,8 @@ mod tests {
         use fret_core::MouseButton;
 
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
 
@@ -5421,7 +5393,7 @@ mod tests {
 
         let dismiss_calls = Arc::new(AtomicUsize::new(0));
         let dismiss_calls_for_handler = dismiss_calls.clone();
-        let handler: OnDismissRequest = Arc::new(move |_host, _action_cx, req| {
+        let handler: OnDismissRequest = Arc::new(move |_action_cx, req| {
             dismiss_calls_for_handler.fetch_add(1, Ordering::SeqCst);
             req.prevent_default();
         });
@@ -5483,8 +5455,8 @@ mod tests {
         use fret_runtime::Effect;
 
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
 
@@ -5575,8 +5547,8 @@ mod tests {
         use fret_runtime::Effect;
 
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
 
@@ -5678,8 +5650,8 @@ mod tests {
         use fret_runtime::Effect;
 
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
 
@@ -5779,8 +5751,8 @@ mod tests {
     }
 
     fn render_frame_focusable_trigger_with_underlay(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn UiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -5870,8 +5842,8 @@ mod tests {
     }
 
     fn render_frame_focusable_trigger_with_underlay_modal_and_dismiss_handler(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn UiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -5966,8 +5938,8 @@ mod tests {
     }
 
     fn render_frame_focusable_trigger_with_underlay_and_entries(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn UiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -6058,8 +6030,8 @@ mod tests {
     }
 
     fn render_frame_focusable_trigger_with_underlay_and_entries_and_dismiss_handler(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn UiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -6151,8 +6123,8 @@ mod tests {
     }
 
     fn render_frame_focusable_trigger_with_underlay_and_entries_and_auto_focus_hooks(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn UiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -6253,8 +6225,8 @@ mod tests {
     }
 
     fn render_frame_focusable_trigger_with_entries(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn UiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -6305,8 +6277,8 @@ mod tests {
     }
 
     fn render_frame_pressable_ancestor_with_non_pressable_trigger_and_entries(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn UiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -6378,8 +6350,8 @@ mod tests {
     #[test]
     fn context_menu_item_action_payload_records_pending_payload() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(false);
@@ -6512,8 +6484,8 @@ mod tests {
     #[test]
     fn context_menu_touch_long_press_trigger_does_not_delegate_capture_to_pressable_ancestor() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(false);
@@ -6568,8 +6540,8 @@ mod tests {
     #[test]
     fn context_menu_touch_long_press_item_tap_dispatches_command_inside_pressable_ancestor() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(false);
@@ -6741,8 +6713,8 @@ mod tests {
     #[test]
     fn context_menu_submenu_item_action_payload_records_pending_payload() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(false);
@@ -6914,8 +6886,8 @@ mod tests {
     #[test]
     fn context_menu_checkbox_item_from_checked_emits_on_checked_change() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(false);
@@ -6927,17 +6899,15 @@ mod tests {
         );
         let mut services = FakeServices;
 
-        let build_entries = |app: &App| {
+        let build_entries = |app: &Application| {
             let checked_now = app.models().get_copied(&checked).unwrap_or(false);
             let checked_for_cb = checked.clone();
             let change_count_for_cb = change_count.clone();
             vec![ContextMenuEntry::CheckboxItem(
                 ContextMenuCheckboxItem::from_checked(checked_now, "Status Bar")
-                    .on_checked_change(move |host, _action_cx, next| {
-                        let _ = host
-                            .models_mut()
-                            .update(&checked_for_cb, |value| *value = next);
-                        let _ = host.models_mut().update(&change_count_for_cb, |value| {
+                    .on_checked_change(move |action_cx, next| {
+                        let _ = action_cx.update_model(&checked_for_cb, |value| *value = next);
+                        let _ = action_cx.update_model(&change_count_for_cb, |value| {
                             *value = value.saturating_add(1)
                         });
                     })
@@ -7036,8 +7006,8 @@ mod tests {
     #[test]
     fn context_menu_radio_group_from_value_emits_on_value_change() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(false);
@@ -7049,7 +7019,7 @@ mod tests {
         );
         let mut services = FakeServices;
 
-        let build_entries = |app: &App| {
+        let build_entries = |app: &Application| {
             let selected_now = app
                 .models()
                 .read(&selected, |value| value.clone())
@@ -7059,11 +7029,10 @@ mod tests {
             let change_count_for_cb = change_count.clone();
             vec![ContextMenuEntry::RadioGroup(
                 ContextMenuRadioGroup::from_value(selected_now)
-                    .on_value_change(move |host, _action_cx, next| {
-                        let _ = host
-                            .models_mut()
-                            .update(&selected_for_cb, |value| *value = Some(next));
-                        let _ = host.models_mut().update(&change_count_for_cb, |value| {
+                    .on_value_change(move |action_cx, next| {
+                        let _ =
+                            action_cx.update_model(&selected_for_cb, |value| *value = Some(next));
+                        let _ = action_cx.update_model(&change_count_for_cb, |value| {
                             *value = value.saturating_add(1)
                         });
                     })
@@ -7166,8 +7135,8 @@ mod tests {
     #[test]
     fn context_menu_opens_on_shift_f10() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(false);
@@ -7229,8 +7198,8 @@ mod tests {
     #[test]
     fn context_menu_opens_on_context_menu_key() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(false);
@@ -7280,8 +7249,8 @@ mod tests {
     #[test]
     fn context_menu_disabled_blocks_pointer_and_keyboard_open() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(false);
@@ -7380,8 +7349,8 @@ mod tests {
     #[test]
     fn context_menu_focus_outside_can_be_prevented_via_dismiss_handler() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(false);
@@ -7397,7 +7366,7 @@ mod tests {
             Mutex<Option<fret_ui_kit::primitives::dismissable_layer::DismissReason>>,
         > = Arc::new(Mutex::new(None));
         let reason_cell_for_handler = reason_cell.clone();
-        let handler: OnDismissRequest = Arc::new(move |_host, _action_cx, req| {
+        let handler: OnDismissRequest = Arc::new(move |_action_cx, req| {
             if matches!(
                 req.reason,
                 fret_ui_kit::primitives::dismissable_layer::DismissReason::FocusOutside
@@ -7511,8 +7480,8 @@ mod tests {
     #[test]
     fn context_menu_keyboard_open_auto_focus_can_be_prevented() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(false);
@@ -7530,7 +7499,7 @@ mod tests {
 
         let calls = Arc::new(AtomicUsize::new(0));
         let calls_for_handler = calls.clone();
-        let handler: OnOpenAutoFocus = Arc::new(move |_host, _action_cx, req| {
+        let handler: OnOpenAutoFocus = Arc::new(move |_focus_cx, req| {
             calls_for_handler.fetch_add(1, Ordering::SeqCst);
             req.prevent_default();
         });
@@ -7598,8 +7567,8 @@ mod tests {
     #[test]
     fn context_menu_close_auto_focus_can_be_prevented_and_redirected() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(false);
@@ -7618,10 +7587,10 @@ mod tests {
         let calls = Arc::new(AtomicUsize::new(0));
         let calls_for_handler = calls.clone();
         let underlay_id_out_for_handler = underlay_id_out.clone();
-        let handler: OnCloseAutoFocus = Arc::new(move |host, _action_cx, req| {
+        let handler: OnCloseAutoFocus = Arc::new(move |focus_cx, req| {
             calls_for_handler.fetch_add(1, Ordering::SeqCst);
             if let Some(underlay) = underlay_id_out_for_handler.get() {
-                host.request_focus(underlay);
+                focus_cx.request_focus(underlay);
             }
             req.prevent_default();
         });
@@ -7717,8 +7686,8 @@ mod tests {
     #[test]
     fn context_menu_pointer_open_focuses_content_not_first_item() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(false);
@@ -7802,8 +7771,8 @@ mod tests {
     #[test]
     fn context_menu_pointer_open_arrow_down_enters_first_enabled_item() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(false);
@@ -7946,8 +7915,8 @@ mod tests {
     #[test]
     fn context_menu_pointer_open_arrow_down_enters_first_enabled_checkbox_or_radio_item() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(false);
@@ -8092,8 +8061,8 @@ mod tests {
     #[test]
     fn context_menu_disabled_item_skips_roving_focus_and_suppresses_action_state() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(false);
@@ -8265,8 +8234,8 @@ mod tests {
     #[test]
     fn context_menu_ignores_right_mouse_up_directly_under_anchor_before_move() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(false);
@@ -8374,8 +8343,8 @@ mod tests {
     #[test]
     fn context_menu_cancel_open_state_marks_moved_after_pointer_leaves_anchor() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(false);
@@ -8490,8 +8459,8 @@ mod tests {
     #[test]
     fn context_menu_closes_on_right_mouse_up_after_pointer_moves_away_from_anchor() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(false);
@@ -8614,8 +8583,8 @@ mod tests {
     #[test]
     fn context_menu_modal_outside_press_closes_without_activating_underlay() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(false);
@@ -8747,8 +8716,8 @@ mod tests {
     #[test]
     fn context_menu_click_through_outside_press_closes_and_focuses_underlay() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(false);
@@ -8904,8 +8873,8 @@ mod tests {
     #[test]
     fn context_menu_click_through_outside_press_can_be_prevented_and_still_activates_underlay() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(false);
@@ -8919,7 +8888,7 @@ mod tests {
 
         let dismiss_calls = Arc::new(AtomicUsize::new(0));
         let dismiss_calls_for_handler = dismiss_calls.clone();
-        let handler: OnDismissRequest = Arc::new(move |_host, _action_cx, req| {
+        let handler: OnDismissRequest = Arc::new(move |_action_cx, req| {
             dismiss_calls_for_handler.fetch_add(1, Ordering::SeqCst);
             req.prevent_default();
         });
@@ -9029,8 +8998,8 @@ mod tests {
     #[test]
     fn context_menu_close_transition_is_click_through_and_drops_pointer_occlusion() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(false);
@@ -9232,8 +9201,8 @@ mod tests {
         use fret_runtime::Effect;
 
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(false);
@@ -9434,8 +9403,8 @@ mod tests {
         use fret_runtime::Effect;
 
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(false);
@@ -9723,8 +9692,8 @@ mod tests {
     #[test]
     fn context_menu_items_have_collection_position_metadata_excluding_separators() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(false);
@@ -9772,8 +9741,8 @@ mod tests {
         use std::time::Duration;
 
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(false);
@@ -9916,8 +9885,8 @@ mod tests {
     #[test]
     fn context_menu_submenu_opens_on_arrow_right_without_pointer_move() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(false);

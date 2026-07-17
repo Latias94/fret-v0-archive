@@ -4,19 +4,19 @@ use super::*;
 fn dock_drag_suppresses_pointer_capture_requests_from_non_anchor_nodes() {
     struct CaptureOnDown;
 
-    impl<H: UiHost> Widget<H> for CaptureOnDown {
+    impl Widget for CaptureOnDown {
         fn hit_test(&self, _bounds: Rect, _position: Point) -> bool {
             true
         }
 
-        fn event(&mut self, cx: &mut EventCx<'_, H>, event: &Event) {
+        fn event(&mut self, cx: &mut EventCx<'_>, event: &Event) {
             if matches!(event, Event::Pointer(PointerEvent::Down { .. })) {
                 cx.capture_pointer(cx.node);
                 cx.stop_propagation();
             }
         }
 
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             cx.available
         }
     }
@@ -72,19 +72,19 @@ fn dock_drag_suppresses_pointer_capture_requests_from_non_anchor_nodes() {
 fn dock_drag_allows_pointer_capture_for_anchor_node() {
     struct CaptureOnDown;
 
-    impl<H: UiHost> Widget<H> for CaptureOnDown {
+    impl Widget for CaptureOnDown {
         fn hit_test(&self, _bounds: Rect, _position: Point) -> bool {
             true
         }
 
-        fn event(&mut self, cx: &mut EventCx<'_, H>, event: &Event) {
+        fn event(&mut self, cx: &mut EventCx<'_>, event: &Event) {
             if matches!(event, Event::Pointer(PointerEvent::Down { .. })) {
                 cx.capture_pointer(cx.node);
                 cx.stop_propagation();
             }
         }
 
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             cx.available
         }
     }
@@ -168,9 +168,9 @@ fn escape_cancels_dock_drag_and_does_not_dismiss_overlays() {
         crate::action::LayerInteractionActionHooks::default,
         |hooks| {
             let dismissed = dismissed.clone();
-            hooks.on_request = Some(Arc::new(move |host, _cx, req| {
+            hooks.on_request = Some(Arc::new(move |action_cx, req| {
                 assert_eq!(req.reason, crate::action::LayerInteractionReason::Escape);
-                let _ = host.models_mut().update(&dismissed, |v| *v = true);
+                let _ = action_cx.update_model(&dismissed, |v| *v = true);
             }));
         },
     );

@@ -6,7 +6,7 @@ use fret_core::{SemanticsInvalid, TextStyle};
 use fret_runtime::Model;
 use fret_ui::TextInputStyle;
 use fret_ui::element::{AnyElement, LayoutStyle, Length, SizeStyle, TextInputProps};
-use fret_ui::{ElementContext, GlobalElementId, UiHost};
+use fret_ui::{ElementContext, GlobalElementId};
 
 use crate::primitives::EditorDensity;
 use crate::primitives::chrome::joined_text_input_style;
@@ -43,13 +43,12 @@ pub(super) struct NumericInputTextEntryArgs<T> {
     pub(super) on_outcome: Option<OnNumericInputOutcome>,
 }
 
-pub(super) fn numeric_input_text_entry<T, H>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn numeric_input_text_entry<T>(
+    cx: &mut ElementContext<'_>,
     args: NumericInputTextEntryArgs<T>,
 ) -> AnyElement
 where
     T: Copy + Default + 'static,
-    H: UiHost,
 {
     let NumericInputTextEntryArgs {
         model,

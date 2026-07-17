@@ -1,8 +1,8 @@
 use super::*;
 
 #[track_caller]
-pub(super) fn use_uncontrolled_model<T: Clone + 'static, H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn use_uncontrolled_model<T: Clone + 'static>(
+    cx: &mut ElementContext<'_>,
     default_value: impl FnOnce() -> T,
 ) -> Model<T> {
     cx.local_model(default_value)
@@ -43,12 +43,43 @@ pub(super) fn authoritative_surface_boundary_snapshot(
     }
 }
 
-pub(super) fn read_authoritative_view_state_action_host<T>(
-    host: &mut dyn fret_ui::action::UiActionHost,
+pub(super) fn read_authoritative_view_state_action_cx<T>(
+    host: &mut fret_ui::action::ActionCx<'_>,
     binding: &NodeGraphSurfaceBinding,
     f: impl FnOnce(&NodeGraphViewState) -> T,
 ) -> Option<T> {
-    read_authoritative_view_state_in_models(host.models_mut(), binding, f)
+    let store = binding.store_model();
+    host.read_model(&store, |store| f(store.view_state()))
+}
+
+pub(super) fn read_authoritative_graph_action_cx<T>(
+    cx: &mut fret_ui::action::ActionCx<'_>,
+    binding: &NodeGraphSurfaceBinding,
+    f: impl FnOnce(&crate::core::Graph) -> T,
+) -> Option<T> {
+    let store = binding.store_model();
+    cx.read_model(&store, |store| f(store.graph()))
+}
+
+pub(super) fn read_authoritative_interaction_config_action_cx<T>(
+    cx: &mut fret_ui::action::ActionCx<'_>,
+    binding: &NodeGraphSurfaceBinding,
+    f: impl FnOnce(&crate::io::NodeGraphInteractionConfig) -> T,
+) -> Option<T> {
+    let store = binding.store_model();
+    cx.read_model(&store, |store| f(store.interaction()))
+}
+
+pub(super) fn read_authoritative_interaction_state_action_cx<T>(
+    cx: &mut fret_ui::action::ActionCx<'_>,
+    binding: &NodeGraphSurfaceBinding,
+    f: impl FnOnce(&crate::io::NodeGraphInteractionState) -> T,
+) -> Option<T> {
+    let store = binding.store_model();
+    cx.read_model(&store, |store| {
+        let interaction = store.resolved_interaction_state();
+        f(&interaction)
+    })
 }
 
 pub(super) fn read_authoritative_view_state_in_models<T>(

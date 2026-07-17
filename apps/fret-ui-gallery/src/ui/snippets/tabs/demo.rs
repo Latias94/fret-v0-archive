@@ -11,7 +11,7 @@ fn field(
     model: Model<String>,
     a11y: &'static str,
     password: bool,
-) -> impl IntoUiElement<fret_app::App> + use<> {
+) -> impl IntoUiElement + use<> {
     let mut input = shadcn::Input::new(model)
         .a11y_label(a11y)
         .refine_layout(LayoutRefinement::default().w_full().min_w_0());

@@ -24,14 +24,14 @@ use std::panic::Location;
 use fret_core::time::Instant;
 use fret_core::{Point, Px, Rect, Size};
 use fret_runtime::FrameId;
-use fret_ui::action::{ActionCx, OnTimer, PointerDownCx, PointerMoveCx, UiPointerActionHost};
+use fret_ui::ElementContext;
+use fret_ui::action::{OnTimer, PointerActionCx, PointerDownCx, PointerMoveCx};
 use fret_ui::canvas::{CanvasPainter, CanvasPrepaintCx};
 use fret_ui::element::{
     AnyElement, CanvasProps, Length, PointerRegionProps, ScrollAxis, ScrollProps,
 };
 use fret_ui::scroll::ScrollHandle;
 use fret_ui::virtual_list::VirtualListMetrics;
-use fret_ui::{ElementContext, UiHost};
 use tracing::info;
 
 #[derive(Debug, Clone, Copy)]
@@ -437,8 +437,8 @@ fn paint_windowed_rows<P>(
 /// This matches how other `CanvasPainter` consumers treat `Rect` coordinates (absolute in the
 /// current transform space) and avoids callers accidentally painting at the window origin.
 #[track_caller]
-pub fn windowed_rows_surface<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn windowed_rows_surface(
+    cx: &mut ElementContext<'_>,
     props: WindowedRowsSurfaceProps,
     paint_row: impl for<'p> Fn(&mut CanvasPainter<'p>, usize, Rect) + 'static,
 ) -> AnyElement {
@@ -574,26 +574,20 @@ pub fn windowed_rows_surface<H: UiHost>(
 }
 
 pub type OnWindowedRowsPointerDown = std::sync::Arc<
-    dyn Fn(&mut dyn UiPointerActionHost, ActionCx, usize, PointerDownCx) -> bool + 'static,
+    dyn for<'a> Fn(&mut PointerActionCx<'a>, usize, PointerDownCx) -> bool + 'static,
 >;
 
 pub type OnWindowedRowsPointerMove = std::sync::Arc<
-    dyn Fn(&mut dyn UiPointerActionHost, ActionCx, Option<usize>, PointerMoveCx) -> bool + 'static,
+    dyn for<'a> Fn(&mut PointerActionCx<'a>, Option<usize>, PointerMoveCx) -> bool + 'static,
 >;
 
 pub type OnWindowedRowsPointerUp = std::sync::Arc<
-    dyn Fn(
-            &mut dyn UiPointerActionHost,
-            ActionCx,
-            Option<usize>,
-            fret_ui::action::PointerUpCx,
-        ) -> bool
+    dyn for<'a> Fn(&mut PointerActionCx<'a>, Option<usize>, fret_ui::action::PointerUpCx) -> bool
         + 'static,
 >;
 
 pub type OnWindowedRowsPointerCancel = std::sync::Arc<
-    dyn Fn(&mut dyn UiPointerActionHost, ActionCx, fret_ui::action::PointerCancelCx) -> bool
-        + 'static,
+    dyn for<'a> Fn(&mut PointerActionCx<'a>, fret_ui::action::PointerCancelCx) -> bool + 'static,
 >;
 
 #[derive(Default, Clone)]
@@ -664,8 +658,8 @@ fn row_index_for_pointer(
 /// Like [`windowed_rows_surface`], but wraps the canvas in a `PointerRegion` that performs row
 /// hit-testing and forwards pointer events to the provided handlers.
 #[track_caller]
-pub fn windowed_rows_surface_with_pointer_region<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn windowed_rows_surface_with_pointer_region(
+    cx: &mut ElementContext<'_>,
     props: WindowedRowsSurfaceProps,
     pointer: PointerRegionProps,
     handlers: WindowedRowsSurfacePointerHandlers,
@@ -790,50 +784,36 @@ pub fn windowed_rows_surface_with_pointer_region<H: UiHost>(
             if let Some(on_pointer_down) = on_pointer_down.clone() {
                 let scroll_handle = scroll_handle.clone();
                 let metrics = metrics.clone();
-                cx.pointer_region_on_pointer_down(std::sync::Arc::new(
-                    move |host, action_cx, down| {
-                        let bounds = host.bounds();
-                        let idx = row_index_for_pointer(
-                            &metrics,
-                            &scroll_handle,
-                            bounds,
-                            down.position,
-                            len,
-                        );
-                        let Some(idx) = idx else {
-                            return false;
-                        };
-                        on_pointer_down(host, action_cx, idx, down)
-                    },
-                ));
+                cx.pointer_region_on_pointer_down(std::sync::Arc::new(move |host, down| {
+                    let bounds = host.bounds();
+                    let idx =
+                        row_index_for_pointer(&metrics, &scroll_handle, bounds, down.position, len);
+                    let Some(idx) = idx else {
+                        return false;
+                    };
+                    on_pointer_down(host, idx, down)
+                }));
             }
 
             if let Some(on_pointer_move) = on_pointer_move.clone() {
                 let scroll_handle = scroll_handle.clone();
                 let metrics = metrics.clone();
-                cx.pointer_region_on_pointer_move(std::sync::Arc::new(
-                    move |host, action_cx, mv| {
-                        let bounds = host.bounds();
-                        let idx = row_index_for_pointer(
-                            &metrics,
-                            &scroll_handle,
-                            bounds,
-                            mv.position,
-                            len,
-                        );
-                        on_pointer_move(host, action_cx, idx, mv)
-                    },
-                ));
+                cx.pointer_region_on_pointer_move(std::sync::Arc::new(move |host, mv| {
+                    let bounds = host.bounds();
+                    let idx =
+                        row_index_for_pointer(&metrics, &scroll_handle, bounds, mv.position, len);
+                    on_pointer_move(host, idx, mv)
+                }));
             }
 
             if let Some(on_pointer_up) = on_pointer_up.clone() {
                 let scroll_handle = scroll_handle.clone();
                 let metrics = metrics.clone();
-                cx.pointer_region_on_pointer_up(std::sync::Arc::new(move |host, action_cx, up| {
+                cx.pointer_region_on_pointer_up(std::sync::Arc::new(move |host, up| {
                     let bounds = host.bounds();
                     let idx =
                         row_index_for_pointer(&metrics, &scroll_handle, bounds, up.position, len);
-                    on_pointer_up(host, action_cx, idx, up)
+                    on_pointer_up(host, idx, up)
                 }));
             }
 
@@ -887,8 +867,8 @@ pub fn windowed_rows_surface_with_pointer_region<H: UiHost>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use fret_app::App;
     use fret_core::{AppWindowId, Point, Rect, Scene, Size};
+    use fret_runtime::Application;
     use fret_ui::{UiTree, declarative::render_root};
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::{Arc, Mutex};
@@ -1037,8 +1017,8 @@ mod tests {
     #[test]
     fn on_prepaint_frame_runs_before_on_paint_frame_for_windowed_rows_surface() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let mut services = FakeServices;

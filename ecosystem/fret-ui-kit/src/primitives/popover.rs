@@ -19,9 +19,9 @@ use std::sync::Arc;
 use crate::primitives::dismissable_layer::{DismissReason, OnDismissRequest};
 use fret_core::{Px, Rect};
 use fret_runtime::Model;
+use fret_ui::ElementContext;
 use fret_ui::element::{AnyElement, Elements, LayoutStyle, SemanticsProps};
 use fret_ui::elements::GlobalElementId;
-use fret_ui::{ElementContext, UiHost};
 
 use crate::declarative::ModelWatchExt;
 use crate::primitives::focus_scope::{OnCloseAutoFocus, OnOpenAutoFocus};
@@ -86,8 +86,8 @@ impl PopoverCloseAutoFocusGuardPolicy {
 ///   request is prevented.
 /// - The returned close hook runs the caller hook (if any) and then applies the guard policy
 ///   unless the caller prevented default.
-pub fn popover_close_auto_focus_guard_hooks<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn popover_close_auto_focus_guard_hooks(
+    cx: &mut ElementContext<'_>,
     policy: PopoverCloseAutoFocusGuardPolicy,
     open: Model<bool>,
     on_dismiss_request: Option<OnDismissRequest>,
@@ -104,9 +104,9 @@ pub fn popover_close_auto_focus_guard_hooks<H: UiHost>(
     let dismiss_handler: OnDismissRequest = {
         let open_for_default_close = open.clone();
         let dismiss_reason_for_hook = dismiss_reason.clone();
-        Arc::new(move |host, cx, req| {
+        Arc::new(move |host, req| {
             if let Some(user) = on_dismiss_request.as_ref() {
-                user(host, cx, req);
+                user(host, req);
             }
 
             if !req.default_prevented() {
@@ -115,16 +115,12 @@ pub fn popover_close_auto_focus_guard_hooks<H: UiHost>(
                     DismissReason::FocusOutside => policy.prevent_on_focus_outside,
                     _ => false,
                 };
-                let _ = host.models_mut().update(&dismiss_reason_for_hook, |v| {
+                host.update_model(&dismiss_reason_for_hook, |v| {
                     *v = should_store.then_some(req.reason);
                 });
-                let _ = host
-                    .models_mut()
-                    .update(&open_for_default_close, |v| *v = false);
+                host.update_model(&open_for_default_close, |v| *v = false);
             } else {
-                let _ = host
-                    .models_mut()
-                    .update(&dismiss_reason_for_hook, |v| *v = None);
+                host.update_model(&dismiss_reason_for_hook, |v| *v = None);
             }
         })
     };
@@ -132,19 +128,13 @@ pub fn popover_close_auto_focus_guard_hooks<H: UiHost>(
     let on_close_auto_focus: Option<OnCloseAutoFocus> = {
         let dismiss_reason_for_close = dismiss_reason.clone();
         let user = on_close_auto_focus.clone();
-        Some(Arc::new(move |host, cx, req| {
+        Some(Arc::new(move |host, req| {
             if let Some(user) = user.as_ref() {
-                user(host, cx, req);
+                user(host, req);
             }
 
-            let reason = host
-                .models_mut()
-                .read(&dismiss_reason_for_close, |v| *v)
-                .ok()
-                .flatten();
-            let _ = host
-                .models_mut()
-                .update(&dismiss_reason_for_close, |v| *v = None);
+            let reason = host.read_model(&dismiss_reason_for_close, |v| *v).flatten();
+            host.update_model(&dismiss_reason_for_close, |v| *v = None);
 
             if req.default_prevented() {
                 return;
@@ -328,9 +318,9 @@ impl PopoverRoot {
         self.options.clone()
     }
 
-    pub fn request_with_dismiss_handler<H: UiHost, I, T>(
+    pub fn request_with_dismiss_handler<I, T>(
         &self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         id: GlobalElementId,
         trigger: GlobalElementId,
         presence: OverlayPresence,
@@ -339,7 +329,7 @@ impl PopoverRoot {
     ) -> OverlayRequest
     where
         I: IntoIterator<Item = T>,
-        T: IntoUiElement<H>,
+        T: IntoUiElement,
     {
         popover_request_with_dismiss_handler(
             id,
@@ -353,19 +343,19 @@ impl PopoverRoot {
     }
 
     /// Returns a `Model<bool>` that behaves like Radix `useControllableState` for `open`.
-    pub fn use_open_model<H: UiHost>(
+    pub fn use_open_model(
         &self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
     ) -> crate::primitives::controllable_state::ControllableModel<bool> {
         popover_use_open_model(cx, self.open.clone(), || self.default_open)
     }
 
-    pub fn open_model<H: UiHost>(&self, cx: &mut ElementContext<'_, H>) -> Model<bool> {
+    pub fn open_model(&self, cx: &mut ElementContext<'_>) -> Model<bool> {
         self.use_open_model(cx).model()
     }
 
     /// Reads the current open value from the derived open model.
-    pub fn is_open<H: UiHost>(&self, cx: &mut ElementContext<'_, H>) -> bool {
+    pub fn is_open(&self, cx: &mut ElementContext<'_>) -> bool {
         let open_model = self.open_model(cx);
         cx.watch_model(&open_model)
             .layout()
@@ -379,8 +369,8 @@ impl PopoverRoot {
 /// This is a convenience helper for authoring Radix-shaped popover roots:
 /// - if `controlled_open` is provided, it is used directly
 /// - otherwise an internal model is created (once) using `default_open` (Radix `defaultOpen`)
-pub fn popover_use_open_model<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn popover_use_open_model(
+    cx: &mut ElementContext<'_>,
     controlled_open: Option<Model<bool>>,
     default_open: impl FnOnce() -> bool,
 ) -> crate::primitives::controllable_state::ControllableModel<bool> {
@@ -388,14 +378,14 @@ pub fn popover_use_open_model<H: UiHost>(
 }
 
 /// A minimal semantics wrapper matching Radix `PopoverContent` (`role="dialog"`).
-pub fn popover_dialog_wrapper<H: UiHost, I, T>(
-    cx: &mut ElementContext<'_, H>,
+pub fn popover_dialog_wrapper<I, T>(
+    cx: &mut ElementContext<'_>,
     label: Option<Arc<str>>,
-    f: impl FnOnce(&mut ElementContext<'_, H>) -> I,
+    f: impl FnOnce(&mut ElementContext<'_>) -> I,
 ) -> AnyElement
 where
     I: IntoIterator<Item = T>,
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     cx.semantics_with_id(
         SemanticsProps {
@@ -414,13 +404,13 @@ where
 ///
 /// This is intended for `aria-controls` / `controls_element` style relationships:
 /// the trigger can reference this element to indicate which dialog/panel it controls.
-pub fn popover_dialog_wrapper_id<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn popover_dialog_wrapper_id(
+    cx: &mut ElementContext<'_>,
     overlay_root_name: &str,
 ) -> GlobalElementId {
     let inherited = portal_inherited::PortalInherited::capture(cx);
     portal_inherited::with_root_name_inheriting(cx, overlay_root_name, inherited, |cx| {
-        let element = popover_dialog_wrapper(cx, None, |_cx| Vec::<AnyElement>::new());
+        let element = popover_dialog_wrapper::<_, _>(cx, None, |_cx| Vec::<AnyElement>::new());
         element.id
     })
 }
@@ -540,23 +530,23 @@ pub fn popover_modal_barrier_layout() -> LayoutStyle {
 /// This is a thin wrapper over `primitives::dialog::modal_barrier` so non-shadcn users can reuse
 /// the same "hide others + block outside pointer events" outcome without depending on dialog
 /// primitives.
-pub fn popover_modal_barrier<H: UiHost, I, T>(
-    cx: &mut ElementContext<'_, H>,
+pub fn popover_modal_barrier<I, T>(
+    cx: &mut ElementContext<'_>,
     open: Model<bool>,
     dismiss_on_press: bool,
     children: I,
 ) -> AnyElement
 where
     I: IntoIterator<Item = T>,
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     popover_modal_barrier_with_dismiss_handler(cx, open, dismiss_on_press, None, children)
 }
 
 /// Builds a full-window modal barrier for Radix-like popover overlays, routing presses through an
 /// optional dismiss handler.
-pub fn popover_modal_barrier_with_dismiss_handler<H: UiHost, I, T>(
-    cx: &mut ElementContext<'_, H>,
+pub fn popover_modal_barrier_with_dismiss_handler<I, T>(
+    cx: &mut ElementContext<'_>,
     open: Model<bool>,
     dismiss_on_press: bool,
     on_dismiss_request: Option<OnDismissRequest>,
@@ -564,7 +554,7 @@ pub fn popover_modal_barrier_with_dismiss_handler<H: UiHost, I, T>(
 ) -> AnyElement
 where
     I: IntoIterator<Item = T>,
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     dialog_prim::modal_barrier_with_dismiss_handler(
         cx,
@@ -580,15 +570,15 @@ where
 ///
 /// This delegates to the Dialog barrier helpers, since Radix Popover's modal variant shares the
 /// same "hide others + block outside pointer events" outcome.
-pub fn popover_modal_layer_elements<H: UiHost, I, T>(
-    cx: &mut ElementContext<'_, H>,
+pub fn popover_modal_layer_elements<I, T>(
+    cx: &mut ElementContext<'_>,
     open: Model<bool>,
     barrier_children: I,
     content: AnyElement,
 ) -> Elements
 where
     I: IntoIterator<Item = T>,
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     Elements::from([
         popover_modal_barrier(cx, open, true, barrier_children),
@@ -598,8 +588,8 @@ where
 
 /// Convenience helper to assemble modal popover overlay children in a Radix-like order (barrier
 /// then content), while routing barrier presses through an optional dismiss handler.
-pub fn popover_modal_layer_elements_with_dismiss_handler<H: UiHost, I, T>(
-    cx: &mut ElementContext<'_, H>,
+pub fn popover_modal_layer_elements_with_dismiss_handler<I, T>(
+    cx: &mut ElementContext<'_>,
     open: Model<bool>,
     on_dismiss_request: Option<OnDismissRequest>,
     barrier_children: I,
@@ -607,7 +597,7 @@ pub fn popover_modal_layer_elements_with_dismiss_handler<H: UiHost, I, T>(
 ) -> Elements
 where
     I: IntoIterator<Item = T>,
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     Elements::from([
         popover_modal_barrier_with_dismiss_handler(
@@ -642,15 +632,12 @@ pub fn dismissible_popover_request(
 }
 
 /// Requests a Radix-style non-modal popover overlay for the current window.
-pub fn request_dismissible_popover<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-    request: OverlayRequest,
-) {
+pub fn request_dismissible_popover(cx: &mut ElementContext<'_>, request: OverlayRequest) {
     OverlayController::request(cx, request);
 }
 
 /// Requests a Radix-style popover overlay for the current window.
-pub fn request_popover<H: UiHost>(cx: &mut ElementContext<'_, H>, request: OverlayRequest) {
+pub fn request_popover(cx: &mut ElementContext<'_>, request: OverlayRequest) {
     OverlayController::request(cx, request);
 }
 
@@ -659,7 +646,6 @@ mod tests {
     use super::*;
 
     use crate::primitives::dismissable_layer::DismissReason;
-    use fret_app::App;
     use fret_core::Event;
     use fret_core::{
         AppWindowId, Modifiers, MouseButton, PathCommand, Point, Rect, Size, SvgId, SvgService,
@@ -669,6 +655,7 @@ mod tests {
         PointerEvent, PointerId, PointerType, Px, TextBlobId, TextConstraints, TextInput,
         TextMetrics, TextService,
     };
+    use fret_runtime::Application;
     use fret_ui::UiTree;
     use fret_ui::element::{
         AnyElement, ElementKind, InsetStyle, LayoutStyle, Length, PositionStyle, PressableProps,
@@ -742,7 +729,7 @@ mod tests {
     #[test]
     fn popover_root_open_model_uses_controlled_model() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let b = bounds();
 
         let controlled = app.models_mut().insert(true);
@@ -770,7 +757,7 @@ mod tests {
     #[test]
     fn apply_popover_trigger_a11y_sets_controls_and_expanded() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let b = bounds();
 
         fret_ui::elements::with_element_cx(&mut app, window, b, "test", |cx| {
@@ -784,7 +771,7 @@ mod tests {
                 |_cx, _st| Vec::new(),
             );
 
-            let dialog_id = popover_dialog_wrapper_id::<App>(cx, "popover-a11y-test");
+            let dialog_id = popover_dialog_wrapper_id(cx, "popover-a11y-test");
             let trigger = apply_popover_trigger_a11y(trigger, true, Some(dialog_id));
 
             let ElementKind::Pressable(PressableProps { a11y, .. }) = &trigger.kind else {
@@ -819,16 +806,16 @@ mod tests {
     #[test]
     fn popover_dialog_wrapper_id_matches_rendered_wrapper_id() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let b = bounds();
 
         fret_ui::elements::with_element_cx(&mut app, window, b, "test", |cx| {
             let root_name = "popover-dialog-wrapper-id-test";
-            let computed = popover_dialog_wrapper_id::<App>(cx, root_name);
+            let computed = popover_dialog_wrapper_id(cx, root_name);
             let inherited = portal_inherited::PortalInherited::capture(cx);
             let rendered =
                 portal_inherited::with_root_name_inheriting(cx, root_name, inherited, |cx| {
-                    popover_dialog_wrapper(cx, None, |_cx| Vec::<AnyElement>::new())
+                    popover_dialog_wrapper::<_, _>(cx, None, |_cx| Vec::<AnyElement>::new())
                 });
             assert_eq!(computed, rendered.id);
         });
@@ -836,7 +823,7 @@ mod tests {
 
     #[test]
     fn dismissible_popover_request_sets_default_root_name() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let model = app.models_mut().insert(false);
 
         let req = dismissible_popover_request(
@@ -851,11 +838,11 @@ mod tests {
 
     #[test]
     fn popover_request_with_dismiss_handler_sets_dismiss_handler() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let open = app.models_mut().insert(false);
 
         let handler: OnDismissRequest = Arc::new(
-            |_host, _cx, _req: &mut crate::primitives::dismissable_layer::DismissRequestCx| {},
+            |_action_cx, _req: &mut crate::primitives::dismissable_layer::DismissRequestCx| {},
         );
         let req = popover_request_with_dismiss_handler(
             GlobalElementId(0x123),
@@ -872,7 +859,7 @@ mod tests {
 
     #[test]
     fn popover_request_propagates_options_and_chooses_kind() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let open = app.models_mut().insert(false);
         let id = GlobalElementId(0x111);
         let trigger = GlobalElementId(0x222);
@@ -913,7 +900,7 @@ mod tests {
 
     #[test]
     fn popover_request_with_anchor_adds_dismissable_branch() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let open = app.models_mut().insert(false);
         let id = GlobalElementId(0x111);
         let trigger = GlobalElementId(0x222);
@@ -934,15 +921,19 @@ mod tests {
     #[test]
     fn popover_modal_layer_children_wraps_with_barrier() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let b = bounds();
         let open = app.models_mut().insert(true);
 
         fret_ui::elements::with_element_cx(&mut app, window, b, "test", |cx| {
             let content: AnyElement = cx.container(Default::default(), |_cx| Vec::new());
-            let children =
-                popover_modal_layer_elements(cx, open.clone(), Vec::<AnyElement>::new(), content)
-                    .into_vec();
+            let children = popover_modal_layer_elements::<_, _>(
+                cx,
+                open.clone(),
+                Vec::<AnyElement>::new(),
+                content,
+            )
+            .into_vec();
             assert_eq!(children.len(), 2);
         });
     }
@@ -950,8 +941,8 @@ mod tests {
     #[test]
     fn popover_click_through_outside_press_closes_without_restoring_focus_to_trigger() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices::default();
         let b = bounds();
@@ -961,8 +952,8 @@ mod tests {
             std::rc::Rc::new(std::cell::Cell::new(None));
 
         fn render_frame(
-            ui: &mut UiTree<App>,
-            app: &mut App,
+            ui: &mut UiTree,
+            app: &mut Application,
             services: &mut FakeServices,
             window: AppWindowId,
             bounds: Rect,
@@ -1179,8 +1170,8 @@ mod tests {
     #[test]
     fn popover_modal_barrier_press_can_be_intercepted() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let mut services = FakeServices::default();
@@ -1219,7 +1210,7 @@ mod tests {
         let reason_cell: std::sync::Arc<std::sync::Mutex<Option<DismissReason>>> =
             std::sync::Arc::new(std::sync::Mutex::new(None));
         let reason_cell_for_handler = reason_cell.clone();
-        let handler: OnDismissRequest = Arc::new(move |_host, _cx, req| {
+        let handler: OnDismissRequest = Arc::new(move |_action_cx, req| {
             *reason_cell_for_handler.lock().expect("reason lock") = Some(req.reason);
             req.prevent_default();
         });
@@ -1250,7 +1241,7 @@ mod tests {
                     },
                     |_cx, _st| Vec::new(),
                 );
-                popover_modal_layer_elements_with_dismiss_handler(
+                popover_modal_layer_elements_with_dismiss_handler::<_, _>(
                     cx,
                     open.clone(),
                     Some(handler.clone()),

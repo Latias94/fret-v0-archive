@@ -4,15 +4,13 @@ use std::sync::Arc;
 use fret_canvas::view::PanZoom2D;
 use fret_core::{Corners, Edges, MouseButton, Point, PointerId, Px, Rect, SemanticsRole, Size};
 use fret_runtime::Model;
+use fret_ui::ElementContext;
 use fret_ui::Invalidation;
-use fret_ui::action::{
-    ActionCx, PressablePointerDownResult, PressablePointerUpResult, UiActionHost,
-};
+use fret_ui::action::{ActionCx, PressablePointerDownResult, PressablePointerUpResult};
 use fret_ui::element::{
     AnyElement, ContainerProps, InsetEdge, Length, PositionStyle, PressableProps,
     SemanticsDecoration,
 };
-use fret_ui::{ElementContext, UiHost};
 
 use crate::core::{EdgeId, EdgeReconnectable, EdgeReconnectableEndpoint, Graph, PortId};
 use crate::io::{NodeGraphInteractionState, NodeGraphViewState};
@@ -26,7 +24,7 @@ use crate::ui::internals::NodeGraphInternalsSnapshot;
 use crate::ui::style::NodeGraphStyle;
 
 use super::surface_math::pointer_crossed_threshold;
-use super::surface_support::read_authoritative_interaction_config_in_models;
+use super::surface_support::read_authoritative_interaction_config_action_cx;
 use super::{
     NodeGraphDeclarativeInsertNodePickerRequest, NodeGraphDeclarativeInteractionContext,
     NodeGraphDeclarativeInteractionHookRef, commit_graph_transaction,
@@ -183,8 +181,8 @@ pub(super) fn hit_test_edge_update_anchor_at_window_point(
         .copied()
 }
 
-pub(super) fn push_edge_update_anchor_controls<H: UiHost + 'static>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn push_edge_update_anchor_controls(
+    cx: &mut ElementContext<'_>,
     interactive_overlay_children: &mut Vec<AnyElement>,
     anchors: &[EdgeUpdateAnchorInfo],
     reconnect_drag: &Model<Option<ReconnectDragState>>,
@@ -237,8 +235,8 @@ pub(super) fn push_edge_update_anchor_controls<H: UiHost + 'static>(
     }
 }
 
-fn edge_update_anchor_control<H: UiHost + 'static>(
-    cx: &mut ElementContext<'_, H>,
+fn edge_update_anchor_control(
+    cx: &mut ElementContext<'_>,
     bounds: Rect,
     anchor: EdgeUpdateAnchorInfo,
     rect: Rect,
@@ -269,9 +267,8 @@ fn edge_update_anchor_control<H: UiHost + 'static>(
     cx.pressable(pressable, move |cx, _state| {
         let reconnect_drag_for_down = reconnect_drag.clone();
         let binding_for_down = binding.clone();
-        cx.pressable_on_pointer_down(Arc::new(move |host, action_cx, down| {
-            begin_reconnect_drag_pointer_down_action_host(
-                host,
+        cx.pressable_on_pointer_down(Arc::new(move |action_cx, down| {
+            begin_reconnect_drag_pointer_down_action_cx(
                 action_cx,
                 &reconnect_drag_for_down,
                 &binding_for_down,
@@ -282,9 +279,8 @@ fn edge_update_anchor_control<H: UiHost + 'static>(
 
         let reconnect_drag_for_move = reconnect_drag.clone();
         let binding_for_move = binding.clone();
-        cx.pressable_on_pointer_move(Arc::new(move |host, action_cx, mv| {
-            handle_reconnect_drag_pointer_move_action_host(
-                host,
+        cx.pressable_on_pointer_move(Arc::new(move |action_cx, mv| {
+            handle_reconnect_drag_pointer_move_action_cx(
                 action_cx,
                 &reconnect_drag_for_move,
                 &binding_for_move,
@@ -296,9 +292,8 @@ fn edge_update_anchor_control<H: UiHost + 'static>(
         let drop_context_for_up = drop_context.clone();
         let interaction_hook_for_up = interaction_hook.clone();
         let binding_for_up = binding.clone();
-        cx.pressable_on_pointer_up(Arc::new(move |host, action_cx, up| {
-            if finish_reconnect_drag_pointer_up_action_host(
-                host,
+        cx.pressable_on_pointer_up(Arc::new(move |action_cx, up| {
+            if finish_reconnect_drag_pointer_up_action_cx(
                 action_cx,
                 &reconnect_drag_for_up,
                 &binding_for_up,
@@ -322,9 +317,8 @@ fn edge_update_anchor_control<H: UiHost + 'static>(
     )
 }
 
-pub(super) fn begin_reconnect_drag_pointer_down_action_host(
-    host: &mut dyn fret_ui::action::UiPointerActionHost,
-    action_cx: ActionCx,
+pub(super) fn begin_reconnect_drag_pointer_down_action_cx(
+    action_cx: &mut fret_ui::action::PointerActionCx<'_>,
     reconnect_drag: &Model<Option<ReconnectDragState>>,
     binding: &NodeGraphSurfaceBinding,
     anchor: EdgeUpdateAnchorInfo,
@@ -344,33 +338,31 @@ pub(super) fn begin_reconnect_drag_pointer_down_action_host(
         anchor_port: anchor.anchor_port,
         fixed_port: anchor.opposite_port,
     };
-    let armed = host
-        .models_mut()
-        .update(reconnect_drag, |state| {
+    let armed = action_cx
+        .update_model(reconnect_drag, |state| {
             *state = Some(next);
             true
         })
-        .ok()
         .unwrap_or(false);
     if !armed {
         return PressablePointerDownResult::Continue;
     }
-    emit_reconnect_start_action_host(host, binding, next);
-    host.request_focus(action_cx.target);
-    host.capture_pointer();
-    host.invalidate(Invalidation::Layout);
-    host.notify(action_cx);
-    host.request_redraw(action_cx.window);
+    emit_reconnect_start_action_cx(action_cx.as_action(), binding, next);
+    action_cx.request_focus_self();
+    action_cx.capture_pointer();
+    action_cx.invalidate(Invalidation::Layout);
+    action_cx.notify();
+    action_cx.request_redraw();
     PressablePointerDownResult::SkipDefaultAndStopPropagation
 }
 
-fn emit_reconnect_start_action_host(
-    host: &mut dyn UiActionHost,
+fn emit_reconnect_start_action_cx(
+    host: &mut ActionCx<'_>,
     binding: &NodeGraphSurfaceBinding,
     drag: ReconnectDragState,
 ) {
     let store = binding.store_model();
-    let _ = host.models_mut().update(&store, |store| {
+    let _ = host.update_model(&store, |store| {
         let ev = ConnectStart {
             kind: reconnect_drag_kind(drag),
             mode: store.resolved_interaction_state().connection_mode,
@@ -379,8 +371,8 @@ fn emit_reconnect_start_action_host(
     });
 }
 
-fn emit_reconnect_end_action_host(
-    host: &mut dyn UiActionHost,
+fn emit_reconnect_end_action_cx(
+    host: &mut ActionCx<'_>,
     binding: &NodeGraphSurfaceBinding,
     drag: ReconnectDragState,
     target: Option<PortId>,
@@ -388,7 +380,7 @@ fn emit_reconnect_end_action_host(
 ) -> Option<ConnectEnd> {
     let store = binding.store_model();
     let mut emitted = None;
-    let _ = host.models_mut().update(&store, |store| {
+    let _ = host.update_model(&store, |store| {
         let ev = ConnectEnd {
             kind: reconnect_drag_kind(drag),
             mode: store.resolved_interaction_state().connection_mode,
@@ -409,42 +401,41 @@ fn reconnect_drag_kind(drag: ReconnectDragState) -> ConnectDragKind {
     }
 }
 
-pub(super) fn cancel_reconnect_drag_action_host(
-    host: &mut dyn UiActionHost,
-    action_cx: ActionCx,
+pub(super) fn cancel_reconnect_drag_action_cx(
+    action_cx: &mut ActionCx<'_>,
     reconnect_drag: &Model<Option<ReconnectDragState>>,
     binding: &NodeGraphSurfaceBinding,
 ) -> bool {
-    let current = host
-        .models_mut()
-        .read(reconnect_drag, |state| *state)
-        .ok()
+    let current = action_cx
+        .read_model(reconnect_drag, |state| *state)
         .flatten();
     let Some(current) = current else {
         return false;
     };
 
-    let _ =
-        emit_reconnect_end_action_host(host, binding, current, None, ConnectEndOutcome::Canceled);
-    let cleared = clear_reconnect_drag_action_host(host, reconnect_drag);
+    let _ = emit_reconnect_end_action_cx(
+        action_cx,
+        binding,
+        current,
+        None,
+        ConnectEndOutcome::Canceled,
+    );
+    let cleared = clear_reconnect_drag_action_cx(action_cx, reconnect_drag);
     if cleared {
-        host.notify(action_cx);
-        host.request_redraw(action_cx.window);
+        action_cx.notify();
+        action_cx.request_redraw();
     }
     cleared
 }
 
-pub(super) fn handle_reconnect_drag_pointer_move_action_host(
-    host: &mut dyn fret_ui::action::UiPointerActionHost,
-    action_cx: ActionCx,
+pub(super) fn handle_reconnect_drag_pointer_move_action_cx(
+    action_cx: &mut fret_ui::action::PointerActionCx<'_>,
     reconnect_drag: &Model<Option<ReconnectDragState>>,
     binding: &NodeGraphSurfaceBinding,
     mv: fret_ui::action::PointerMoveCx,
 ) -> bool {
-    let Some(current) = host
-        .models_mut()
-        .read(reconnect_drag, |state| *state)
-        .ok()
+    let Some(current) = action_cx
+        .read_model(reconnect_drag, |state| *state)
         .flatten()
     else {
         return false;
@@ -455,16 +446,17 @@ pub(super) fn handle_reconnect_drag_pointer_move_action_host(
     }
 
     if !mv.buttons.left {
-        let cleared = cancel_reconnect_drag_action_host(host, action_cx, reconnect_drag, binding);
+        let cleared =
+            cancel_reconnect_drag_action_cx(action_cx.as_action(), reconnect_drag, binding);
         if cleared {
-            host.release_pointer_capture();
-            host.invalidate(Invalidation::Layout);
+            action_cx.release_pointer_capture();
+            action_cx.invalidate(Invalidation::Layout);
         }
         return true;
     }
 
     let threshold =
-        read_authoritative_interaction_config_in_models(host.models_mut(), binding, |config| {
+        read_authoritative_interaction_config_action_cx(action_cx.as_action(), binding, |config| {
             config.connection_drag_threshold
         })
         .unwrap_or(1.0);
@@ -475,7 +467,7 @@ pub(super) fn handle_reconnect_drag_pointer_move_action_host(
     }
 
     let mut changed = false;
-    let _ = host.models_mut().update(reconnect_drag, |state| {
+    let _ = action_cx.update_model(reconnect_drag, |state| {
         if let Some(state) = state.as_mut() {
             if state.activate(mv.position) {
                 changed = true;
@@ -486,16 +478,15 @@ pub(super) fn handle_reconnect_drag_pointer_move_action_host(
         }
     });
     if changed {
-        host.invalidate(Invalidation::Layout);
-        host.notify(action_cx);
-        host.request_redraw(action_cx.window);
+        action_cx.invalidate(Invalidation::Layout);
+        action_cx.notify();
+        action_cx.request_redraw();
     }
     true
 }
 
-pub(super) fn finish_reconnect_drag_pointer_up_action_host(
-    host: &mut dyn fret_ui::action::UiPointerActionHost,
-    action_cx: ActionCx,
+pub(super) fn finish_reconnect_drag_pointer_up_action_cx(
+    action_cx: &mut fret_ui::action::PointerActionCx<'_>,
     reconnect_drag: &Model<Option<ReconnectDragState>>,
     binding: &NodeGraphSurfaceBinding,
     drop_context: &ReconnectDropContext,
@@ -506,10 +497,8 @@ pub(super) fn finish_reconnect_drag_pointer_up_action_host(
         return false;
     }
 
-    let Some(current) = host
-        .models_mut()
-        .read(reconnect_drag, |state| *state)
-        .ok()
+    let Some(current) = action_cx
+        .read_model(reconnect_drag, |state| *state)
         .flatten()
     else {
         return false;
@@ -519,23 +508,28 @@ pub(super) fn finish_reconnect_drag_pointer_up_action_host(
     }
 
     let drop_result = if current.is_active() {
-        commit_reconnect_drop_action_host(host, binding, drop_context, current, up.position)
+        commit_reconnect_drop_action_cx(
+            action_cx.as_action(),
+            binding,
+            drop_context,
+            current,
+            up.position,
+        )
     } else {
         ReconnectDropResult {
             target: None,
             outcome: ConnectEndOutcome::NoOp,
         }
     };
-    let connect_end = emit_reconnect_end_action_host(
-        host,
+    let connect_end = emit_reconnect_end_action_cx(
+        action_cx.as_action(),
         binding,
         current,
         drop_result.target,
         drop_result.outcome,
     );
     if let Some(connect_end) = connect_end.as_ref() {
-        request_insert_node_picker_if_needed_action_host(
-            host,
+        request_insert_node_picker_if_needed_action_cx(
             action_cx,
             binding,
             drop_context,
@@ -545,19 +539,18 @@ pub(super) fn finish_reconnect_drag_pointer_up_action_host(
         );
     }
 
-    let cleared = clear_reconnect_drag_action_host(host, reconnect_drag);
+    let cleared = clear_reconnect_drag_action_cx(action_cx.as_action(), reconnect_drag);
     if cleared {
-        host.release_pointer_capture();
-        host.invalidate(Invalidation::Layout);
-        host.notify(action_cx);
-        host.request_redraw(action_cx.window);
+        action_cx.release_pointer_capture();
+        action_cx.invalidate(Invalidation::Layout);
+        action_cx.notify();
+        action_cx.request_redraw();
     }
     true
 }
 
-fn request_insert_node_picker_if_needed_action_host(
-    host: &mut dyn fret_ui::action::UiPointerActionHost,
-    action_cx: ActionCx,
+fn request_insert_node_picker_if_needed_action_cx(
+    action_cx: &mut fret_ui::action::PointerActionCx<'_>,
     binding: &NodeGraphSurfaceBinding,
     drop_context: &ReconnectDropContext,
     drop_screen: Point,
@@ -579,40 +572,37 @@ fn request_insert_node_picker_if_needed_action_host(
             .screen_to_canvas(drop_context.bounds, drop_screen),
     };
     let mut hook = interaction_hook.borrow_mut();
-    let mut ctx = NodeGraphDeclarativeInteractionContext::new(host, action_cx, binding);
+    let mut ctx = NodeGraphDeclarativeInteractionContext::from_pointer(action_cx, binding);
     let _ = hook.handle_insert_node_picker_request(&mut ctx, request);
 }
 
-pub(super) fn cancel_reconnect_drag_pointer_action_host(
-    host: &mut dyn fret_ui::action::UiPointerActionHost,
-    action_cx: ActionCx,
+pub(super) fn cancel_reconnect_drag_pointer_action_cx(
+    action_cx: &mut fret_ui::action::PointerActionCx<'_>,
     reconnect_drag: &Model<Option<ReconnectDragState>>,
     binding: &NodeGraphSurfaceBinding,
 ) -> bool {
-    let cleared = cancel_reconnect_drag_action_host(host, action_cx, reconnect_drag, binding);
+    let cleared = cancel_reconnect_drag_action_cx(action_cx.as_action(), reconnect_drag, binding);
     if cleared {
-        host.release_pointer_capture();
-        host.invalidate(Invalidation::Layout);
+        action_cx.release_pointer_capture();
+        action_cx.invalidate(Invalidation::Layout);
     }
     cleared
 }
 
-pub(super) fn clear_reconnect_drag_action_host(
-    host: &mut dyn fret_ui::action::UiActionHost,
+pub(super) fn clear_reconnect_drag_action_cx(
+    host: &mut fret_ui::action::ActionCx<'_>,
     reconnect_drag: &Model<Option<ReconnectDragState>>,
 ) -> bool {
-    host.models_mut()
-        .update(reconnect_drag, |state| {
-            let was_active = state.is_some();
-            *state = None;
-            was_active
-        })
-        .ok()
-        .unwrap_or(false)
+    host.update_model(reconnect_drag, |state| {
+        let was_active = state.is_some();
+        *state = None;
+        was_active
+    })
+    .unwrap_or(false)
 }
 
-fn commit_reconnect_drop_action_host(
-    host: &mut dyn fret_ui::action::UiActionHost,
+fn commit_reconnect_drop_action_cx(
+    host: &mut fret_ui::action::ActionCx<'_>,
     binding: &NodeGraphSurfaceBinding,
     drop_context: &ReconnectDropContext,
     drag: ReconnectDragState,
@@ -624,7 +614,7 @@ fn commit_reconnect_drop_action_host(
             outcome: ConnectEndOutcome::NoOp,
         };
     };
-    let decision = read_reconnect_drop_decision_action_host(
+    let decision = read_reconnect_drop_decision_action_cx(
         host,
         binding,
         geom,
@@ -686,8 +676,8 @@ impl ReconnectDropDecision {
     }
 }
 
-fn read_reconnect_drop_decision_action_host(
-    host: &mut dyn fret_ui::action::UiActionHost,
+fn read_reconnect_drop_decision_action_cx(
+    host: &mut fret_ui::action::ActionCx<'_>,
     binding: &NodeGraphSurfaceBinding,
     geom: &CanvasGeometry,
     drop_context: &ReconnectDropContext,
@@ -695,13 +685,9 @@ fn read_reconnect_drop_decision_action_host(
     drop_screen: Point,
 ) -> ReconnectDropDecision {
     let store = binding.store_model();
-    let Some((graph, interaction)) = host
-        .models_mut()
-        .read(&store, |store| {
-            (store.graph().clone(), store.resolved_interaction_state())
-        })
-        .ok()
-    else {
+    let Some((graph, interaction)) = host.read_model(&store, |store| {
+        (store.graph().clone(), store.resolved_interaction_state())
+    }) else {
         return ReconnectDropDecision::Empty;
     };
     hit_test_reconnect_drop_decision(
@@ -810,8 +796,8 @@ fn port_allows_reconnect_endpoint(
     connectable && endpoint_connectable
 }
 
-fn edge_update_anchor_visual<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn edge_update_anchor_visual(
+    cx: &mut ElementContext<'_>,
     anchor: EdgeUpdateAnchorInfo,
     style_tokens: NodeGraphStyle,
 ) -> AnyElement {

@@ -10,7 +10,7 @@ fn metric_card(
     title: &'static str,
     description: &'static str,
     content: &'static str,
-) -> impl IntoUiElement<fret_app::App> + use<> {
+) -> impl IntoUiElement + use<> {
     shadcn::card(move |cx| {
         ui::children![
             cx;

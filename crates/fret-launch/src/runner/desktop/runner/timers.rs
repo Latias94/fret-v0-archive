@@ -1,7 +1,7 @@
 use fret_core::time::Instant;
 
-use fret_app::Effect;
 use fret_core::Event;
+use fret_runtime::Effect;
 
 use super::window::TimerEntry;
 use super::{WinitEventContext, WinitRunner};
@@ -48,11 +48,21 @@ impl<D: super::WinitAppDriver> WinitRunner<D> {
             fired_any = true;
 
             let all_windows = self.windows.keys().collect::<Vec<_>>();
-            if let Some(asset_reload) = self.asset_reload.as_mut()
-                && asset_reload.handle_timer(&mut self.app, token, &all_windows)
-            {
-                self.finish_fired_timer(token, entry.repeat);
-                continue;
+            if let Some(asset_reload) = self.asset_reload.as_mut() {
+                match asset_reload.handle_timer(&mut self.app, token, &all_windows) {
+                    Ok(true) => {
+                        self.finish_fired_timer(token, entry.repeat);
+                        continue;
+                    }
+                    Ok(false) => {}
+                    Err(error) => {
+                        tracing::error!(
+                            ?error,
+                            "asset reload Resource update failed; disabling reload"
+                        );
+                        self.asset_reload = None;
+                    }
+                }
             }
 
             let target = entry
@@ -112,8 +122,8 @@ mod tests {
     use std::cell::Cell;
     use std::time::Duration;
 
-    use fret_app::App;
     use fret_core::{AppWindowId, Event, TimerToken, time::Instant};
+    use fret_runtime::Application;
 
     use crate::{WinitAppDriver, WinitEventContext, WinitRenderContext};
 
@@ -131,7 +141,7 @@ mod tests {
 
         fn create_window_state(
             &mut self,
-            _app: &mut App,
+            _app: &mut Application,
             _window: AppWindowId,
         ) -> Self::WindowState {
             TimerTestWindowState
@@ -155,7 +165,7 @@ mod tests {
         let fired = std::rc::Rc::new(Cell::new(0));
         let mut runner = WinitRunner::new(
             WinitRunnerConfig::default(),
-            App::new(),
+            Application::new(),
             TimerTestDriver {
                 fired: fired.clone(),
             },
@@ -190,7 +200,7 @@ mod tests {
         let fired = std::rc::Rc::new(Cell::new(0));
         let mut runner = WinitRunner::new(
             WinitRunnerConfig::default(),
-            App::new(),
+            Application::new(),
             TimerTestDriver {
                 fired: fired.clone(),
             },
@@ -236,7 +246,7 @@ mod tests {
         let fired = std::rc::Rc::new(Cell::new(0));
         let mut runner = WinitRunner::new(
             WinitRunnerConfig::default(),
-            App::new(),
+            Application::new(),
             TimerTestDriver {
                 fired: fired.clone(),
             },

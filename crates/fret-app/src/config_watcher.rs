@@ -2,10 +2,10 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use fret_core::AppWindowId;
-use fret_runtime::{Effect, TimerToken};
+use fret_runtime::{Application, Effect, TimerToken};
 
 use crate::config_files::LayeredConfigPaths;
-use crate::{App, KeymapFileError, MenuBarFileError, SettingsError};
+use crate::{KeymapFileError, MenuBarFileError, SettingsError};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct FileStamp {
@@ -77,7 +77,7 @@ pub struct ConfigFilesWatcher {
 }
 
 impl ConfigFilesWatcher {
-    pub fn install(app: &mut App, poll_interval: Duration, project_root: impl AsRef<Path>) {
+    pub fn install(app: &mut Application, poll_interval: Duration, project_root: impl AsRef<Path>) {
         if cfg!(target_arch = "wasm32") {
             return;
         }
@@ -136,7 +136,11 @@ impl ConfigFilesWatcher {
         self.token
     }
 
-    fn poll_and_reload(&mut self, app: &mut App, window: AppWindowId) -> ConfigFilesWatcherTick {
+    fn poll_and_reload(
+        &mut self,
+        app: &mut Application,
+        window: AppWindowId,
+    ) -> ConfigFilesWatcherTick {
         let paths = LayeredConfigPaths::for_project_root(&self.project_root);
 
         let next_settings = LayeredStamps {
@@ -173,12 +177,16 @@ impl ConfigFilesWatcher {
 
         if settings_changed {
             match crate::config_files::load_layered_settings(&paths) {
-                Ok((settings, _report)) => {
-                    crate::settings::apply_settings_globals(app, &settings);
-                    crate::menu_bar::sync_os_menu_bar(app);
-                    app.request_redraw(window);
-                    tick.reloaded_settings = true;
-                }
+                Ok((settings, _report)) => match crate::settings::apply_settings(app, &settings) {
+                    Ok(()) => {
+                        crate::menu_bar::sync_os_menu_bar(app);
+                        app.request_redraw(window);
+                        tick.reloaded_settings = true;
+                    }
+                    Err(error) => {
+                        tick.settings_error = Some(format!("resource update failed: {error}"));
+                    }
+                },
                 Err(e) => {
                     tick.settings_error = Some(format_settings_error(&e));
                 }
@@ -187,25 +195,33 @@ impl ConfigFilesWatcher {
 
         if keymap_changed {
             match crate::config_files::load_layered_keymap(&paths) {
-                Ok((layered, report)) => {
-                    crate::keymap::apply_layered_keymap(app, layered);
-                    app.request_redraw(window);
-                    tick.reloaded_keymap = true;
+                Ok((layered, report)) => match crate::keymap::apply_layered_keymap(app, layered) {
+                    Ok(()) => {
+                        app.request_redraw(window);
+                        tick.reloaded_keymap = true;
 
-                    let actionable = report
-                        .conflicts
-                        .iter()
-                        .filter(|c| c.kind != fret_runtime::keymap::KeymapConflictKind::Redundant)
-                        .count();
-                    tick.actionable_keymap_conflicts = actionable;
-                    tick.keymap_conflict_samples = report
-                        .conflicts
-                        .iter()
-                        .filter(|c| c.kind != fret_runtime::keymap::KeymapConflictKind::Redundant)
-                        .take(5)
-                        .map(format_keymap_conflict)
-                        .collect();
-                }
+                        let actionable = report
+                            .conflicts
+                            .iter()
+                            .filter(|c| {
+                                c.kind != fret_runtime::keymap::KeymapConflictKind::Redundant
+                            })
+                            .count();
+                        tick.actionable_keymap_conflicts = actionable;
+                        tick.keymap_conflict_samples = report
+                            .conflicts
+                            .iter()
+                            .filter(|c| {
+                                c.kind != fret_runtime::keymap::KeymapConflictKind::Redundant
+                            })
+                            .take(5)
+                            .map(format_keymap_conflict)
+                            .collect();
+                    }
+                    Err(error) => {
+                        tick.keymap_error = Some(format!("resource update failed: {error}"));
+                    }
+                },
                 Err(e) => {
                     tick.keymap_error = Some(format_keymap_error(&e));
                 }
@@ -231,7 +247,7 @@ impl ConfigFilesWatcher {
 }
 
 pub fn handle_config_files_watcher_timer(
-    app: &mut App,
+    app: &mut Application,
     window: AppWindowId,
     token: TimerToken,
 ) -> Option<ConfigFilesWatcherTick> {

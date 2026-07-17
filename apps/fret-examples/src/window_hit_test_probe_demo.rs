@@ -1,19 +1,19 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use fret::advanced::KernelApp;
 use fret::advanced::interop::run_native_with_driver;
 use fret::advanced::text;
 use fret_app::{CreateWindowKind, CreateWindowRequest, Effect, WindowRequest};
 use fret_bootstrap::ui_app_driver::{self, ViewElements};
 use fret_core::{AppWindowId, Px};
 use fret_launch::{WindowCreateSpec, WindowLogicalSize, WinitRunnerConfig};
+use fret_runtime::Application;
 use fret_runtime::Model;
 use fret_runtime::{
     ActivationPolicy, WindowDecorationsRequest, WindowRole, WindowStyleRequest, WindowZLevel,
 };
+use fret_ui::ElementContext;
 use fret_ui::element::{LayoutStyle, Length, SizeStyle};
-use fret_ui::{ElementContext, UiHost};
 use fret_ui_kit::IntoUiElement as _;
 use fret_ui_kit::declarative::TrackedModelExt as _;
 use fret_ui_kit::declarative::{ElementContextThemeExt as _, UiElementTestIdExt as _};
@@ -25,22 +25,22 @@ const OVERLAY_LOGICAL_WINDOW_ID: &str = "overlay";
 const TEST_ID_BASE_ROOT: &str = "window-hit-test-probe.base.root";
 const TEST_ID_OVERLAY_ROOT: &str = "window-hit-test-probe.overlay.root";
 
-fn window_hit_test_title_text<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn window_hit_test_title_text(
+    cx: &mut ElementContext<'_>,
     text: impl Into<Arc<str>>,
 ) -> fret_ui::element::AnyElement {
     text::section_chrome_label(cx, text)
 }
 
-fn window_hit_test_readout_text<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn window_hit_test_readout_text(
+    cx: &mut ElementContext<'_>,
     text: impl Into<Arc<str>>,
 ) -> fret_ui::element::AnyElement {
     text::control_readout(cx, text)
 }
 
-fn window_hit_test_code_label_text<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn window_hit_test_code_label_text(
+    cx: &mut ElementContext<'_>,
     text: impl Into<Arc<str>>,
 ) -> fret_ui::element::AnyElement {
     text::code_label(cx, text)
@@ -59,7 +59,7 @@ pub fn run() -> anyhow::Result<()> {
     // Keep deterministic overlap: place restored windows relative to the anchor point.
     config.new_window_anchor_offset = (0.0, 0.0);
 
-    run_native_with_driver(config, KernelApp::new(), driver)?;
+    run_native_with_driver(config, Application::new(), driver)?;
     Ok(())
 }
 
@@ -70,7 +70,7 @@ struct WindowBootstrapService {
     logical_by_window: HashMap<AppWindowId, String>,
 }
 
-fn ensure_overlay_window_requested(app: &mut KernelApp, window: AppWindowId) {
+fn ensure_overlay_window_requested(app: &mut Application, window: AppWindowId) {
     app.with_global_mut(WindowBootstrapService::default, |svc, app| {
         if svc.main_window.is_none() {
             svc.main_window = Some(window);
@@ -109,7 +109,7 @@ struct WindowState {
     status: Model<Arc<str>>,
 }
 
-fn init_window(app: &mut KernelApp, window: AppWindowId) -> WindowState {
+fn init_window(app: &mut Application, window: AppWindowId) -> WindowState {
     ensure_overlay_window_requested(app, window);
     WindowState {
         window,
@@ -118,7 +118,7 @@ fn init_window(app: &mut KernelApp, window: AppWindowId) -> WindowState {
 }
 
 fn window_create_spec(
-    _app: &mut KernelApp,
+    _app: &mut Application,
     request: &CreateWindowRequest,
 ) -> Option<WindowCreateSpec> {
     match &request.kind {
@@ -130,7 +130,7 @@ fn window_create_spec(
     }
 }
 
-fn window_created(app: &mut KernelApp, request: &CreateWindowRequest, new_window: AppWindowId) {
+fn window_created(app: &mut Application, request: &CreateWindowRequest, new_window: AppWindowId) {
     if let CreateWindowKind::DockRestore { logical_window_id } = &request.kind {
         app.with_global_mut(WindowBootstrapService::default, |svc, _app| {
             svc.logical_by_window
@@ -149,7 +149,7 @@ fn window_created(app: &mut KernelApp, request: &CreateWindowRequest, new_window
     }
 }
 
-fn view(cx: &mut ElementContext<'_, KernelApp>, st: &mut WindowState) -> ViewElements {
+fn view(cx: &mut ElementContext<'_>, st: &mut WindowState) -> ViewElements {
     let theme = cx.theme().snapshot();
     let color_secondary = theme.color_token("secondary");
     let color_background = theme.color_token("background");

@@ -4,12 +4,12 @@ use super::*;
 fn outside_press_observer_must_not_capture_pointer_or_break_click_through() {
     struct CaptureOnPointerDownOutside;
 
-    impl<H: UiHost> Widget<H> for CaptureOnPointerDownOutside {
+    impl Widget for CaptureOnPointerDownOutside {
         fn hit_test(&self, _bounds: Rect, _position: Point) -> bool {
             false
         }
 
-        fn event(&mut self, cx: &mut EventCx<'_, H>, event: &Event) {
+        fn event(&mut self, cx: &mut EventCx<'_>, event: &Event) {
             if matches!(event, Event::Pointer(PointerEvent::Down { .. })) {
                 cx.capture_pointer(cx.node);
             }
@@ -84,12 +84,12 @@ fn outside_press_observer_trusts_authoritative_hit_layer_root() {
         observer: Model<u32>,
     }
 
-    impl<H: UiHost> Widget<H> for RecordObserverDown {
+    impl Widget for RecordObserverDown {
         fn hit_test(&self, _bounds: Rect, _position: Point) -> bool {
             false
         }
 
-        fn event_observer(&mut self, cx: &mut crate::widget::ObserverCx<'_, H>, event: &Event) {
+        fn event_observer(&mut self, cx: &mut crate::widget::ObserverCx<'_>, event: &Event) {
             if matches!(event, Event::Pointer(PointerEvent::Down { .. })) {
                 let _ = cx
                     .app
@@ -98,15 +98,15 @@ fn outside_press_observer_trusts_authoritative_hit_layer_root() {
             }
         }
 
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             cx.available
         }
     }
 
     struct PassiveUnderlay;
 
-    impl<H: UiHost> Widget<H> for PassiveUnderlay {
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+    impl Widget for PassiveUnderlay {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             cx.available
         }
     }
@@ -179,12 +179,12 @@ fn outside_press_observer_respects_overlay_render_transform() {
         observer: Model<u32>,
     }
 
-    impl<H: UiHost> Widget<H> for RecordObserverDown {
+    impl Widget for RecordObserverDown {
         fn hit_test(&self, _bounds: Rect, _position: Point) -> bool {
             false
         }
 
-        fn event_observer(&mut self, cx: &mut crate::widget::ObserverCx<'_, H>, event: &Event) {
+        fn event_observer(&mut self, cx: &mut crate::widget::ObserverCx<'_>, event: &Event) {
             if matches!(event, Event::Pointer(PointerEvent::Down { .. })) {
                 let _ = cx
                     .app
@@ -200,7 +200,7 @@ fn outside_press_observer_respects_overlay_render_transform() {
             Some(translate * rotate)
         }
 
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let Some(&child) = cx.children.first() else {
                 return cx.available;
             };
@@ -209,7 +209,7 @@ fn outside_press_observer_respects_overlay_render_transform() {
             cx.available
         }
 
-        fn paint(&mut self, cx: &mut PaintCx<'_, H>) {
+        fn paint(&mut self, cx: &mut PaintCx<'_>) {
             let Some(&child) = cx.children.first() else {
                 return;
             };
@@ -222,8 +222,8 @@ fn outside_press_observer_respects_overlay_render_transform() {
         normal: Model<u32>,
     }
 
-    impl<H: UiHost> Widget<H> for CountNormalDown {
-        fn event(&mut self, cx: &mut EventCx<'_, H>, event: &Event) {
+    impl Widget for CountNormalDown {
+        fn event(&mut self, cx: &mut EventCx<'_>, event: &Event) {
             if cx.input_ctx.dispatch_phase != fret_runtime::InputDispatchPhase::Bubble {
                 return;
             }
@@ -236,7 +236,7 @@ fn outside_press_observer_respects_overlay_render_transform() {
             }
         }
 
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             cx.available
         }
     }
@@ -331,12 +331,12 @@ fn outside_press_observer_is_delayed_for_touch_until_pointer_up() {
         observer: Model<u32>,
     }
 
-    impl<H: UiHost> Widget<H> for RecordObserverDown {
+    impl Widget for RecordObserverDown {
         fn hit_test(&self, _bounds: Rect, _position: Point) -> bool {
             false
         }
 
-        fn event_observer(&mut self, cx: &mut crate::widget::ObserverCx<'_, H>, event: &Event) {
+        fn event_observer(&mut self, cx: &mut crate::widget::ObserverCx<'_>, event: &Event) {
             if cx.input_ctx.dispatch_phase != fret_runtime::InputDispatchPhase::Preview {
                 return;
             }
@@ -348,7 +348,7 @@ fn outside_press_observer_is_delayed_for_touch_until_pointer_up() {
             }
         }
 
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             cx.available
         }
     }
@@ -419,12 +419,12 @@ fn dock_drag_suppresses_outside_press_observer_dispatch_window_globally() {
         observer: Model<u32>,
     }
 
-    impl<H: UiHost> Widget<H> for RecordObserverDown {
+    impl Widget for RecordObserverDown {
         fn hit_test(&self, _bounds: Rect, _position: Point) -> bool {
             false
         }
 
-        fn event_observer(&mut self, cx: &mut crate::widget::ObserverCx<'_, H>, event: &Event) {
+        fn event_observer(&mut self, cx: &mut crate::widget::ObserverCx<'_>, event: &Event) {
             if cx.input_ctx.dispatch_phase != fret_runtime::InputDispatchPhase::Preview {
                 return;
             }
@@ -436,7 +436,7 @@ fn dock_drag_suppresses_outside_press_observer_dispatch_window_globally() {
             }
         }
 
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             cx.available
         }
     }
@@ -445,12 +445,12 @@ fn dock_drag_suppresses_outside_press_observer_dispatch_window_globally() {
         normal: Model<u32>,
     }
 
-    impl<H: UiHost> Widget<H> for CountNormalDown {
+    impl Widget for CountNormalDown {
         fn hit_test(&self, _bounds: Rect, _position: Point) -> bool {
             true
         }
 
-        fn event(&mut self, cx: &mut EventCx<'_, H>, event: &Event) {
+        fn event(&mut self, cx: &mut EventCx<'_>, event: &Event) {
             if cx.input_ctx.dispatch_phase != fret_runtime::InputDispatchPhase::Bubble {
                 return;
             }
@@ -463,7 +463,7 @@ fn dock_drag_suppresses_outside_press_observer_dispatch_window_globally() {
             }
         }
 
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             cx.available
         }
     }
@@ -546,12 +546,12 @@ fn outside_press_observer_is_canceled_for_touch_drags() {
         observer: Model<u32>,
     }
 
-    impl<H: UiHost> Widget<H> for RecordObserverDown {
+    impl Widget for RecordObserverDown {
         fn hit_test(&self, _bounds: Rect, _position: Point) -> bool {
             false
         }
 
-        fn event_observer(&mut self, cx: &mut crate::widget::ObserverCx<'_, H>, event: &Event) {
+        fn event_observer(&mut self, cx: &mut crate::widget::ObserverCx<'_>, event: &Event) {
             if cx.input_ctx.dispatch_phase != fret_runtime::InputDispatchPhase::Preview {
                 return;
             }
@@ -563,7 +563,7 @@ fn outside_press_observer_is_canceled_for_touch_drags() {
             }
         }
 
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             cx.available
         }
     }
@@ -646,12 +646,12 @@ fn outside_press_observer_is_suppressed_during_dock_drag() {
         observer: Model<u32>,
     }
 
-    impl<H: UiHost> Widget<H> for RecordObserverDown {
+    impl Widget for RecordObserverDown {
         fn hit_test(&self, _bounds: Rect, _position: Point) -> bool {
             false
         }
 
-        fn event_observer(&mut self, cx: &mut crate::widget::ObserverCx<'_, H>, event: &Event) {
+        fn event_observer(&mut self, cx: &mut crate::widget::ObserverCx<'_>, event: &Event) {
             if cx.input_ctx.dispatch_phase != fret_runtime::InputDispatchPhase::Preview {
                 return;
             }
@@ -770,8 +770,8 @@ fn outside_press_observer_is_suppressed_during_dock_drag() {
 fn outside_press_observer_is_suppressed_while_other_pointer_is_captured_in_different_layer() {
     struct CaptureOnDown;
 
-    impl<H: UiHost> Widget<H> for CaptureOnDown {
-        fn event(&mut self, cx: &mut EventCx<'_, H>, event: &Event) {
+    impl Widget for CaptureOnDown {
+        fn event(&mut self, cx: &mut EventCx<'_>, event: &Event) {
             if matches!(event, Event::Pointer(PointerEvent::Down { .. })) {
                 cx.capture_pointer(cx.node);
             }
@@ -782,12 +782,12 @@ fn outside_press_observer_is_suppressed_while_other_pointer_is_captured_in_diffe
         observer: Model<u32>,
     }
 
-    impl<H: UiHost> Widget<H> for RecordObserverDown {
+    impl Widget for RecordObserverDown {
         fn hit_test(&self, _bounds: Rect, _position: Point) -> bool {
             false
         }
 
-        fn event_observer(&mut self, cx: &mut crate::widget::ObserverCx<'_, H>, event: &Event) {
+        fn event_observer(&mut self, cx: &mut crate::widget::ObserverCx<'_>, event: &Event) {
             if cx.input_ctx.dispatch_phase != fret_runtime::InputDispatchPhase::Preview {
                 return;
             }
@@ -870,12 +870,12 @@ fn outside_press_observer_works_with_view_cache_root_and_prepaint_reuse() {
         observer: Model<u32>,
     }
 
-    impl<H: UiHost> Widget<H> for RecordObserverDown {
+    impl Widget for RecordObserverDown {
         fn hit_test(&self, _bounds: Rect, _position: Point) -> bool {
             false
         }
 
-        fn event_observer(&mut self, cx: &mut crate::widget::ObserverCx<'_, H>, event: &Event) {
+        fn event_observer(&mut self, cx: &mut crate::widget::ObserverCx<'_>, event: &Event) {
             if matches!(event, Event::Pointer(PointerEvent::Down { .. })) {
                 let _ = cx
                     .app
@@ -891,7 +891,7 @@ fn outside_press_observer_works_with_view_cache_root_and_prepaint_reuse() {
             Some(translate * rotate)
         }
 
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let Some(&child) = cx.children.first() else {
                 return cx.available;
             };
@@ -900,7 +900,7 @@ fn outside_press_observer_works_with_view_cache_root_and_prepaint_reuse() {
             cx.available
         }
 
-        fn paint(&mut self, cx: &mut PaintCx<'_, H>) {
+        fn paint(&mut self, cx: &mut PaintCx<'_>) {
             let Some(&child) = cx.children.first() else {
                 return;
             };
@@ -913,8 +913,8 @@ fn outside_press_observer_works_with_view_cache_root_and_prepaint_reuse() {
         normal: Model<u32>,
     }
 
-    impl<H: UiHost> Widget<H> for CountNormalDown {
-        fn event(&mut self, cx: &mut EventCx<'_, H>, event: &Event) {
+    impl Widget for CountNormalDown {
+        fn event(&mut self, cx: &mut EventCx<'_>, event: &Event) {
             if cx.input_ctx.dispatch_phase != fret_runtime::InputDispatchPhase::Bubble {
                 return;
             }
@@ -927,7 +927,7 @@ fn outside_press_observer_works_with_view_cache_root_and_prepaint_reuse() {
             }
         }
 
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             cx.available
         }
     }
@@ -1044,12 +1044,12 @@ fn outside_press_observer_dispatch_sets_input_context_phase() {
         phase: fret_runtime::Model<fret_runtime::InputDispatchPhase>,
     }
 
-    impl<H: UiHost> Widget<H> for RecordObserverPhase {
+    impl Widget for RecordObserverPhase {
         fn hit_test(&self, _bounds: Rect, _position: Point) -> bool {
             false
         }
 
-        fn event_observer(&mut self, cx: &mut crate::widget::ObserverCx<'_, H>, event: &Event) {
+        fn event_observer(&mut self, cx: &mut crate::widget::ObserverCx<'_>, event: &Event) {
             if matches!(event, Event::Pointer(PointerEvent::Down { .. })) {
                 let _ = cx
                     .app
@@ -1065,8 +1065,8 @@ fn outside_press_observer_dispatch_sets_input_context_phase() {
         phase: fret_runtime::Model<fret_runtime::InputDispatchPhase>,
     }
 
-    impl<H: UiHost> Widget<H> for RecordNormalPhase {
-        fn event(&mut self, cx: &mut EventCx<'_, H>, event: &Event) {
+    impl Widget for RecordNormalPhase {
+        fn event(&mut self, cx: &mut EventCx<'_>, event: &Event) {
             if matches!(event, Event::Pointer(PointerEvent::Down { .. })) {
                 let _ = cx
                     .app
@@ -1140,12 +1140,12 @@ fn outside_press_observer_dispatches_only_topmost_layer_interaction_non_modal_ov
         observer_down: Model<u32>,
     }
 
-    impl<H: UiHost> Widget<H> for RecordOutsidePress {
+    impl Widget for RecordOutsidePress {
         fn hit_test(&self, _bounds: Rect, _position: Point) -> bool {
             false
         }
 
-        fn event_observer(&mut self, cx: &mut crate::widget::ObserverCx<'_, H>, event: &Event) {
+        fn event_observer(&mut self, cx: &mut crate::widget::ObserverCx<'_>, event: &Event) {
             if matches!(event, Event::Pointer(PointerEvent::Down { .. })) {
                 let _ = cx
                     .app
@@ -1154,7 +1154,7 @@ fn outside_press_observer_dispatches_only_topmost_layer_interaction_non_modal_ov
             }
         }
 
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             cx.available
         }
     }
@@ -1221,12 +1221,12 @@ fn outside_press_branches_can_exempt_triggers_outside_layer_subtree() {
         downs: Model<u32>,
     }
 
-    impl<H: UiHost> Widget<H> for TriggerCounter {
+    impl Widget for TriggerCounter {
         fn hit_test(&self, _bounds: Rect, position: Point) -> bool {
             position.x.0 <= 20.0 && position.y.0 <= 20.0
         }
 
-        fn event(&mut self, cx: &mut EventCx<'_, H>, event: &Event) {
+        fn event(&mut self, cx: &mut EventCx<'_>, event: &Event) {
             if cx.input_ctx.dispatch_phase != fret_runtime::InputDispatchPhase::Bubble {
                 return;
             }
@@ -1239,7 +1239,7 @@ fn outside_press_branches_can_exempt_triggers_outside_layer_subtree() {
             }
         }
 
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             cx.available
         }
     }
@@ -1248,12 +1248,12 @@ fn outside_press_branches_can_exempt_triggers_outside_layer_subtree() {
         observer_down: Model<u32>,
     }
 
-    impl<H: UiHost> Widget<H> for RecordOutsidePress {
+    impl Widget for RecordOutsidePress {
         fn hit_test(&self, _bounds: Rect, _position: Point) -> bool {
             false
         }
 
-        fn event_observer(&mut self, cx: &mut crate::widget::ObserverCx<'_, H>, event: &Event) {
+        fn event_observer(&mut self, cx: &mut crate::widget::ObserverCx<'_>, event: &Event) {
             if cx.input_ctx.dispatch_phase != fret_runtime::InputDispatchPhase::Preview {
                 return;
             }
@@ -1265,7 +1265,7 @@ fn outside_press_branches_can_exempt_triggers_outside_layer_subtree() {
             }
         }
 
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             cx.available
         }
     }
@@ -1348,12 +1348,12 @@ fn outside_press_observer_can_suppress_hit_test_dispatch() {
         observer: Model<u32>,
     }
 
-    impl<H: UiHost> Widget<H> for RecordObserverDown {
+    impl Widget for RecordObserverDown {
         fn hit_test(&self, _bounds: Rect, _position: Point) -> bool {
             false
         }
 
-        fn event_observer(&mut self, cx: &mut crate::widget::ObserverCx<'_, H>, event: &Event) {
+        fn event_observer(&mut self, cx: &mut crate::widget::ObserverCx<'_>, event: &Event) {
             if matches!(event, Event::Pointer(PointerEvent::Down { .. })) {
                 let _ = cx
                     .app
@@ -1368,8 +1368,8 @@ fn outside_press_observer_can_suppress_hit_test_dispatch() {
         clicks: Model<u32>,
     }
 
-    impl<H: UiHost> Widget<H> for PressToClickCounter {
-        fn event(&mut self, cx: &mut EventCx<'_, H>, event: &Event) {
+    impl Widget for PressToClickCounter {
+        fn event(&mut self, cx: &mut EventCx<'_>, event: &Event) {
             match event {
                 Event::Pointer(PointerEvent::Down {
                     button: fret_core::MouseButton::Left,
@@ -1394,7 +1394,7 @@ fn outside_press_observer_can_suppress_hit_test_dispatch() {
             }
         }
 
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             cx.available
         }
     }
@@ -1472,12 +1472,12 @@ fn outside_press_observer_suppression_respects_dismissable_branches() {
         observer: Model<u32>,
     }
 
-    impl<H: UiHost> Widget<H> for RecordObserverDown {
+    impl Widget for RecordObserverDown {
         fn hit_test(&self, _bounds: Rect, _position: Point) -> bool {
             false
         }
 
-        fn event_observer(&mut self, cx: &mut crate::widget::ObserverCx<'_, H>, event: &Event) {
+        fn event_observer(&mut self, cx: &mut crate::widget::ObserverCx<'_>, event: &Event) {
             if matches!(event, Event::Pointer(PointerEvent::Down { .. })) {
                 let _ = cx
                     .app
@@ -1492,8 +1492,8 @@ fn outside_press_observer_suppression_respects_dismissable_branches() {
         clicks: Model<u32>,
     }
 
-    impl<H: UiHost> Widget<H> for PressToClickCounter {
-        fn event(&mut self, cx: &mut EventCx<'_, H>, event: &Event) {
+    impl Widget for PressToClickCounter {
+        fn event(&mut self, cx: &mut EventCx<'_>, event: &Event) {
             match event {
                 Event::Pointer(PointerEvent::Down {
                     button: fret_core::MouseButton::Left,
@@ -1518,7 +1518,7 @@ fn outside_press_observer_suppression_respects_dismissable_branches() {
             }
         }
 
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             cx.available
         }
     }
@@ -1597,12 +1597,12 @@ fn outside_press_branch_containment_uses_child_edges_not_parent_pointers() {
         observer: Model<u32>,
     }
 
-    impl<H: UiHost> Widget<H> for RecordObserverDown {
+    impl Widget for RecordObserverDown {
         fn hit_test(&self, _bounds: Rect, _position: Point) -> bool {
             false
         }
 
-        fn event_observer(&mut self, cx: &mut crate::widget::ObserverCx<'_, H>, event: &Event) {
+        fn event_observer(&mut self, cx: &mut crate::widget::ObserverCx<'_>, event: &Event) {
             if cx.input_ctx.dispatch_phase != fret_runtime::InputDispatchPhase::Preview {
                 return;
             }
@@ -1614,19 +1614,19 @@ fn outside_press_branch_containment_uses_child_edges_not_parent_pointers() {
             }
         }
 
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             cx.available
         }
     }
 
     struct HitTarget;
 
-    impl<H: UiHost> Widget<H> for HitTarget {
+    impl Widget for HitTarget {
         fn hit_test(&self, bounds: Rect, position: Point) -> bool {
             bounds.contains(position)
         }
 
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             cx.available
         }
     }

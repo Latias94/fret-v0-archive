@@ -45,7 +45,7 @@ Keep the component taxonomy and app wiring separate:
   and should be composed through app setup (`fret_icons_lucide::app::install`,
   `fret_icons_radix::app::install`, or your own bundle surface) rather than hidden inside
   component code
-- thin helper constructors prefer typed `IntoUiElement<H>` outputs by default; explicit raw helper
+- thin helper constructors prefer typed `IntoUiElement` outputs by default; explicit raw helper
   seams are intentionally rare and documented when concrete landed-child storage still requires
   them
 

@@ -4,7 +4,6 @@ use std::time::Duration;
 use fret_core::{WindowFrameClockService, WindowMetricsService};
 use fret_ui::ElementContext;
 use fret_ui::Invalidation;
-use fret_ui::UiHost;
 use fret_ui::elements::ContinuousFrames;
 use fret_ui::theme::CubicBezier;
 
@@ -70,8 +69,8 @@ fn scale_60fps_ticks_to_frame_ticks_rounded(ticks: u64, frame_delta: Duration) -
     scaled.clamp(1.0, 10_000.0) as u64
 }
 
-pub(crate) fn effective_transition_durations_for_cx<H: UiHost>(
-    cx: &ElementContext<'_, H>,
+pub(crate) fn effective_transition_durations_for_cx(
+    cx: &ElementContext<'_>,
     open_ticks_60fps: u64,
     close_ticks_60fps: u64,
 ) -> (u64, u64) {
@@ -110,11 +109,7 @@ fn settled_transition_output(open: bool) -> TransitionOutput {
 }
 
 #[track_caller]
-pub fn drive_transition<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-    open: bool,
-    ticks: u64,
-) -> TransitionOutput {
+pub fn drive_transition(cx: &mut ElementContext<'_>, open: bool, ticks: u64) -> TransitionOutput {
     let loc = Location::caller();
     cx.keyed((loc.file(), loc.line(), loc.column(), "smoothstep"), |cx| {
         drive_transition_with_durations_and_easing_impl(
@@ -129,8 +124,8 @@ pub fn drive_transition<H: UiHost>(
 }
 
 #[track_caller]
-pub fn drive_transition_with_durations<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn drive_transition_with_durations(
+    cx: &mut ElementContext<'_>,
     open: bool,
     open_ticks: u64,
     close_ticks: u64,
@@ -148,8 +143,8 @@ pub fn drive_transition_with_durations<H: UiHost>(
     })
 }
 
-fn drive_transition_with_durations_and_easing_impl<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn drive_transition_with_durations_and_easing_impl(
+    cx: &mut ElementContext<'_>,
     open: bool,
     open_ticks: u64,
     close_ticks: u64,
@@ -261,8 +256,8 @@ fn drive_transition_with_durations_and_easing_impl<H: UiHost>(
 }
 
 #[track_caller]
-pub fn drive_transition_with_durations_duration<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn drive_transition_with_durations_duration(
+    cx: &mut ElementContext<'_>,
     open: bool,
     open_duration: Duration,
     close_duration: Duration,
@@ -273,8 +268,8 @@ pub fn drive_transition_with_durations_duration<H: UiHost>(
 }
 
 #[track_caller]
-pub fn drive_transition_duration<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn drive_transition_duration(
+    cx: &mut ElementContext<'_>,
     open: bool,
     duration: Duration,
 ) -> TransitionOutput {
@@ -283,8 +278,8 @@ pub fn drive_transition_duration<H: UiHost>(
 }
 
 #[track_caller]
-pub fn drive_transition_with_durations_and_easing<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn drive_transition_with_durations_and_easing(
+    cx: &mut ElementContext<'_>,
     open: bool,
     open_ticks: u64,
     close_ticks: u64,
@@ -304,8 +299,8 @@ pub fn drive_transition_with_durations_and_easing<H: UiHost>(
 }
 
 #[track_caller]
-pub fn drive_transition_with_durations_and_easing_duration<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn drive_transition_with_durations_and_easing_duration(
+    cx: &mut ElementContext<'_>,
     open: bool,
     open_duration: Duration,
     close_duration: Duration,
@@ -317,8 +312,8 @@ pub fn drive_transition_with_durations_and_easing_duration<H: UiHost>(
 }
 
 #[track_caller]
-pub fn drive_transition_with_durations_and_easing_with_mount_behavior<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn drive_transition_with_durations_and_easing_with_mount_behavior(
+    cx: &mut ElementContext<'_>,
     open: bool,
     open_ticks: u64,
     close_ticks: u64,
@@ -342,8 +337,8 @@ pub fn drive_transition_with_durations_and_easing_with_mount_behavior<H: UiHost>
 }
 
 #[track_caller]
-pub fn drive_transition_with_durations_and_easing_duration_with_mount_behavior<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn drive_transition_with_durations_and_easing_duration_with_mount_behavior(
+    cx: &mut ElementContext<'_>,
     open: bool,
     open_duration: Duration,
     close_duration: Duration,
@@ -363,8 +358,8 @@ pub fn drive_transition_with_durations_and_easing_duration_with_mount_behavior<H
 }
 
 #[track_caller]
-pub fn drive_transition_with_durations_and_cubic_bezier<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn drive_transition_with_durations_and_cubic_bezier(
+    cx: &mut ElementContext<'_>,
     open: bool,
     open_ticks: u64,
     close_ticks: u64,
@@ -460,8 +455,8 @@ pub fn drive_transition_with_durations_and_cubic_bezier<H: UiHost>(
 }
 
 #[track_caller]
-pub fn drive_transition_with_durations_and_cubic_bezier_duration<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn drive_transition_with_durations_and_cubic_bezier_duration(
+    cx: &mut ElementContext<'_>,
     open: bool,
     open_duration: Duration,
     close_duration: Duration,
@@ -473,8 +468,8 @@ pub fn drive_transition_with_durations_and_cubic_bezier_duration<H: UiHost>(
 }
 
 #[track_caller]
-pub fn drive_transition_with_durations_and_cubic_bezier_with_mount_behavior<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn drive_transition_with_durations_and_cubic_bezier_with_mount_behavior(
+    cx: &mut ElementContext<'_>,
     open: bool,
     open_ticks: u64,
     close_ticks: u64,
@@ -602,8 +597,8 @@ pub fn drive_transition_with_durations_and_cubic_bezier_with_mount_behavior<H: U
 }
 
 #[track_caller]
-pub fn drive_transition_with_durations_and_cubic_bezier_duration_with_mount_behavior<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn drive_transition_with_durations_and_cubic_bezier_duration_with_mount_behavior(
+    cx: &mut ElementContext<'_>,
     open: bool,
     open_duration: Duration,
     close_duration: Duration,
@@ -625,8 +620,8 @@ pub fn drive_transition_with_durations_and_cubic_bezier_duration_with_mount_beha
 #[cfg(test)]
 mod tests {
     use super::*;
-    use fret_app::App;
     use fret_core::{AppWindowId, Point, Px, Rect, Size, WindowFrameClockService};
+    use fret_runtime::Application;
     use fret_runtime::{Effect, FrameId, TickId};
     use std::time::Duration;
 
@@ -640,7 +635,7 @@ mod tests {
     #[test]
     fn transition_requests_redraw_while_animating() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         app.set_tick_id(TickId(1));
         app.set_frame_id(FrameId(1));
@@ -658,7 +653,7 @@ mod tests {
     #[test]
     fn multiple_transitions_in_one_element_do_not_share_state() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         app.set_tick_id(TickId(1));
         app.set_frame_id(FrameId(1));
@@ -681,7 +676,7 @@ mod tests {
     #[test]
     fn transition_can_snap_to_target_on_mount_then_animate_on_toggle() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         app.set_tick_id(TickId(1));
         app.set_frame_id(FrameId(1));
@@ -719,7 +714,7 @@ mod tests {
     #[test]
     fn transition_respects_reduced_motion_and_does_not_request_frames() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         app.with_global_mut(fret_ui::elements::ElementRuntime::new, |rt, _app| {
             rt.set_window_prefers_reduced_motion(window, Some(true));
@@ -755,7 +750,7 @@ mod tests {
     #[test]
     fn transition_scales_60fps_ticks_using_fixed_frame_delta() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         app.with_global_mut(WindowFrameClockService::default, |svc, _app| {
             svc.set_fixed_delta(window, Some(Duration::from_millis(8)));
@@ -802,7 +797,7 @@ mod tests {
     #[test]
     fn transition_does_not_advance_multiple_times_within_one_frame() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         // Ensure we have a stable frame delta so duration scaling (if enabled) is deterministic.
         app.with_global_mut(WindowFrameClockService::default, |svc, _app| {

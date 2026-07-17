@@ -6,7 +6,7 @@
 use std::sync::Arc;
 
 use fret_runtime::Model;
-use fret_ui::{ElementContext, UiHost};
+use fret_ui::ElementContext;
 
 use crate::on_activate;
 
@@ -19,14 +19,14 @@ pub fn is_selected(selected: Option<&Arc<str>>, value: &Arc<str>) -> bool {
 ///
 /// Intended to be called inside a pressable closure for the radio item.
 #[track_caller]
-pub fn wire_select_on_activate<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn wire_select_on_activate(
+    cx: &mut ElementContext<'_>,
     group_value: Model<Option<Arc<str>>>,
     value: Arc<str>,
 ) {
-    let handler = on_activate(move |host, _acx, _reason| {
+    let handler = on_activate(move |host, _reason| {
         let next = Some(value.clone());
-        let _ = host.models_mut().update(&group_value, |v| *v = next);
+        host.update_model(&group_value, |v| *v = next);
     });
     cx.pressable_add_on_activate(handler);
 }
@@ -35,12 +35,12 @@ pub fn wire_select_on_activate<H: UiHost>(
 mod tests {
     use super::*;
 
-    use fret_app::App;
     use fret_core::{AppWindowId, Modifiers, MouseButton, Point, Px, Rect, SemanticsRole, Size};
     use fret_core::{
         PathCommand, PathConstraints, PathId, PathMetrics, PathService, PathStyle, SvgId,
         SvgService, TextBlobId, TextConstraints, TextInput, TextMetrics, TextService, UiServices,
     };
+    use fret_runtime::Application;
     use fret_runtime::FrameId;
     use fret_ui::element::{
         ContainerProps, InsetStyle, LayoutStyle, Length, PositionStyle, PressableProps, SizeStyle,
@@ -108,8 +108,8 @@ mod tests {
     }
 
     fn render_frame(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn UiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -197,8 +197,8 @@ mod tests {
     #[test]
     fn radio_item_sets_group_value_and_emits_checked_flag() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let mut services = FakeServices;

@@ -4,8 +4,8 @@ use std::sync::{Arc, Mutex};
 
 use fret_core::{CursorIcon, MouseButton, Px};
 use fret_runtime::Model;
+use fret_ui::ElementContext;
 use fret_ui::action::{PressablePointerDownResult, PressablePointerUpResult};
-use fret_ui::{ElementContext, UiHost};
 
 use crate::primitives::drag_value_core::DragValueScalar;
 use crate::primitives::numeric_text_entry::{
@@ -36,12 +36,11 @@ pub(super) struct SliderInteractionHandlersArgs<T> {
     pub(super) thumb_d: Px,
 }
 
-pub(super) fn install_slider_interaction_handlers<T, H>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn install_slider_interaction_handlers<T>(
+    cx: &mut ElementContext<'_>,
     args: SliderInteractionHandlersArgs<T>,
 ) where
     T: DragValueScalar + Default,
-    H: UiHost,
 {
     let SliderInteractionHandlersArgs {
         state,
@@ -63,7 +62,7 @@ pub(super) fn install_slider_interaction_handlers<T, H>(
     let state_for_down = state.clone();
     let focus_handoff_for_down = focus_handoff;
     let model_for_down = model.clone();
-    cx.pressable_add_on_pointer_down(Arc::new(move |host, action_cx, down| {
+    cx.pressable_add_on_pointer_down(Arc::new(move |host, down| {
         if !interactive_enabled {
             return PressablePointerDownResult::Continue;
         }
@@ -76,7 +75,7 @@ pub(super) fn install_slider_interaction_handlers<T, H>(
                     .unwrap_or_else(|e| e.into_inner());
                 arm_numeric_text_entry_focus_handoff(&mut handoff);
             }
-            host.request_redraw(action_cx.window);
+            host.request_redraw();
             return PressablePointerDownResult::SkipDefaultAndStopPropagation;
         }
 
@@ -99,8 +98,8 @@ pub(super) fn install_slider_interaction_handlers<T, H>(
             thumb_d.0 as f64,
         );
         let next_t = T::from_f64(next);
-        let _ = host.models_mut().update(&model_for_down, |v| *v = next_t);
-        host.request_redraw(action_cx.window);
+        let _ = host.update_model(&model_for_down, |v| *v = next_t);
+        host.request_redraw();
 
         host.set_cursor_icon(CursorIcon::ColResize);
 
@@ -112,7 +111,7 @@ pub(super) fn install_slider_interaction_handlers<T, H>(
 
     let state_for_move = state.clone();
     let model_for_move = model;
-    cx.pressable_add_on_pointer_move(Arc::new(move |host, action_cx, mv| {
+    cx.pressable_add_on_pointer_move(Arc::new(move |host, mv| {
         let mut st_lock = state_for_move.lock().unwrap_or_else(|e| e.into_inner());
         if !is_slider_drag_pointer(&st_lock, mv.pointer_id) {
             return false;
@@ -139,13 +138,13 @@ pub(super) fn install_slider_interaction_handlers<T, H>(
             thumb_d.0 as f64,
         );
         let next_t = T::from_f64(next);
-        let _ = host.models_mut().update(&model_for_move, |v| *v = next_t);
-        host.request_redraw(action_cx.window);
+        let _ = host.update_model(&model_for_move, |v| *v = next_t);
+        host.request_redraw();
         true
     }));
 
     let state_for_up = state;
-    cx.pressable_add_on_pointer_up(Arc::new(move |_host, _action_cx, up| {
+    cx.pressable_add_on_pointer_up(Arc::new(move |_action_cx, up| {
         let mut st = state_for_up.lock().unwrap_or_else(|e| e.into_inner());
         finish_slider_drag(&mut st, up.pointer_id);
         PressablePointerUpResult::Continue

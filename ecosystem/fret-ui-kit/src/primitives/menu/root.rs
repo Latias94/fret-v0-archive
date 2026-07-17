@@ -7,9 +7,9 @@
 //! - installing a timer handler for submenu focus/close delays
 //! - producing a DismissableLayer pointer-move observer for submenu grace intent
 
+use fret_ui::ElementContext;
 use fret_ui::element::AnyElement;
 use fret_ui::elements::GlobalElementId;
-use fret_ui::{ElementContext, UiHost};
 
 use fret_runtime::Model;
 use fret_ui_headless::entry_focus::{EntryFocusOpenModality, EntryFocusTargets};
@@ -85,8 +85,8 @@ impl MenuCloseAutoFocusGuardPolicy {
 ///   request is prevented.
 /// - The returned close hook runs the caller hook (if any) and then applies the guard policy
 ///   unless the caller prevented default.
-pub fn menu_close_auto_focus_guard_hooks<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn menu_close_auto_focus_guard_hooks(
+    cx: &mut ElementContext<'_>,
     policy: MenuCloseAutoFocusGuardPolicy,
     open: Model<bool>,
     on_dismiss_request: Option<OnDismissRequest>,
@@ -103,9 +103,9 @@ pub fn menu_close_auto_focus_guard_hooks<H: UiHost>(
     let dismiss_handler: OnDismissRequest = {
         let open_for_default_close = open.clone();
         let dismiss_reason_for_hook = dismiss_reason.clone();
-        Arc::new(move |host, cx, req| {
+        Arc::new(move |host, req| {
             if let Some(user) = on_dismiss_request.as_ref() {
-                user(host, cx, req);
+                user(host, req);
             }
 
             if !req.default_prevented() {
@@ -115,16 +115,12 @@ pub fn menu_close_auto_focus_guard_hooks<H: UiHost>(
                     DismissReason::Escape => policy.prevent_on_escape,
                     _ => false,
                 };
-                let _ = host.models_mut().update(&dismiss_reason_for_hook, |v| {
+                host.update_model(&dismiss_reason_for_hook, |v| {
                     *v = should_prevent.then_some(req.reason);
                 });
-                let _ = host
-                    .models_mut()
-                    .update(&open_for_default_close, |v| *v = false);
+                host.update_model(&open_for_default_close, |v| *v = false);
             } else {
-                let _ = host
-                    .models_mut()
-                    .update(&dismiss_reason_for_hook, |v| *v = None);
+                host.update_model(&dismiss_reason_for_hook, |v| *v = None);
             }
         })
     };
@@ -132,19 +128,13 @@ pub fn menu_close_auto_focus_guard_hooks<H: UiHost>(
     let on_close_auto_focus: Option<OnCloseAutoFocus> = {
         let dismiss_reason_for_close = dismiss_reason.clone();
         let user = on_close_auto_focus.clone();
-        Some(Arc::new(move |host, cx, req| {
+        Some(Arc::new(move |host, req| {
             if let Some(user) = user.as_ref() {
-                user(host, cx, req);
+                user(host, req);
             }
 
-            let reason = host
-                .models_mut()
-                .read(&dismiss_reason_for_close, |v| *v)
-                .ok()
-                .flatten();
-            let _ = host
-                .models_mut()
-                .update(&dismiss_reason_for_close, |v| *v = None);
+            let reason = host.read_model(&dismiss_reason_for_close, |v| *v).flatten();
+            host.update_model(&dismiss_reason_for_close, |v| *v = None);
 
             if req.default_prevented() {
                 return;
@@ -197,8 +187,8 @@ pub fn menu_overlay_root_name(id: GlobalElementId) -> String {
 ///
 /// Call this inside the overlay root scope (e.g. `portal_inherited::with_root_name_inheriting(...)`),
 /// so the models are scoped to that root.
-pub fn ensure_submenu<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn ensure_submenu(
+    cx: &mut ElementContext<'_>,
     timer_handler_element: GlobalElementId,
     cfg: sub::MenuSubmenuConfig,
 ) -> sub::MenuSubmenuModels {
@@ -212,8 +202,8 @@ pub fn ensure_submenu<H: UiHost>(
 /// This is a convenience wrapper used by menu wrappers (`DropdownMenu`, `Menubar`, etc) so they
 /// don't have to remember to call both `sub::sync_root_open` and `ensure_submenu` inside the
 /// overlay root scope.
-pub fn sync_root_open_and_ensure_submenu<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn sync_root_open_and_ensure_submenu(
+    cx: &mut ElementContext<'_>,
     is_open: bool,
     timer_handler_element: GlobalElementId,
     cfg: sub::MenuSubmenuConfig,
@@ -224,8 +214,8 @@ pub fn sync_root_open_and_ensure_submenu<H: UiHost>(
 
 /// Sync root open state and ensure submenu models exist inside a named overlay root.
 #[track_caller]
-pub fn with_root_name_sync_root_open_and_ensure_submenu<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn with_root_name_sync_root_open_and_ensure_submenu(
+    cx: &mut ElementContext<'_>,
     root_name: &str,
     is_open: bool,
     cfg: sub::MenuSubmenuConfig,
@@ -241,8 +231,8 @@ pub fn submenu_pointer_move_handler(
     models: sub::MenuSubmenuModels,
     cfg: sub::MenuSubmenuConfig,
 ) -> OnDismissiblePointerMove {
-    dismissable_layer::pointer_move_handler(move |host, acx, mv| {
-        sub::handle_dismissible_pointer_move(host, acx, mv, &models, cfg)
+    dismissable_layer::pointer_move_handler(move |host, mv| {
+        sub::handle_dismissible_pointer_move(host, mv, &models, cfg)
     })
 }
 
@@ -253,8 +243,8 @@ pub fn submenu_pointer_move_handler(
 /// - Gates initial focus by last input modality (ADR 0094):
 ///   - keyboard: allow entry focus (first focusable descendant)
 ///   - pointer: focus the content container and prevent entry focus
-pub fn dismissible_menu_request<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn dismissible_menu_request(
+    cx: &mut ElementContext<'_>,
     id: GlobalElementId,
     trigger: GlobalElementId,
     open: Model<bool>,
@@ -284,8 +274,8 @@ pub fn dismissible_menu_request<H: UiHost>(
 
 /// Build a shadcn/Radix-aligned menu overlay request that routes dismissals through an optional
 /// dismiss handler (Radix `DismissableLayer` "preventDefault" outcome).
-pub fn dismissible_menu_request_with_dismiss_handler<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn dismissible_menu_request_with_dismiss_handler(
+    cx: &mut ElementContext<'_>,
     id: GlobalElementId,
     trigger: GlobalElementId,
     open: Model<bool>,
@@ -321,8 +311,8 @@ pub fn dismissible_menu_request_with_dismiss_handler<H: UiHost>(
 /// behavior by:
 /// - blocking underlay pointer interaction while open, and
 /// - controlling whether outside-press dismissal is click-through.
-pub fn dismissible_menu_request_with_modal<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn dismissible_menu_request_with_modal(
+    cx: &mut ElementContext<'_>,
     id: GlobalElementId,
     trigger: GlobalElementId,
     open: Model<bool>,
@@ -354,8 +344,8 @@ pub fn dismissible_menu_request_with_modal<H: UiHost>(
 
 /// Build a shadcn/Radix-aligned menu overlay request with explicit modal behavior and an optional
 /// dismiss handler.
-pub fn dismissible_menu_request_with_modal_and_dismiss_handler<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn dismissible_menu_request_with_modal_and_dismiss_handler(
+    cx: &mut ElementContext<'_>,
     id: GlobalElementId,
     trigger: GlobalElementId,
     open: Model<bool>,
@@ -390,15 +380,15 @@ mod tests {
 
     use std::sync::Arc;
 
-    use fret_app::App;
     use fret_core::{
         AppWindowId, Event, KeyCode, Modifiers, MouseButtons, Point, PointerEvent, PointerId,
         PointerType, Px, Rect, Size,
     };
+    use fret_runtime::Application;
 
     #[test]
     fn menu_modal_controls_underlay_pointer_blocking_and_click_through() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let open = app.models_mut().insert(false);
 
         let req = base_menu_overlay_request(
@@ -426,13 +416,13 @@ mod tests {
 
     #[test]
     fn menu_request_can_install_dismiss_handler() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let open = app.models_mut().insert(false);
 
         let window = AppWindowId::default();
         let bounds = Rect::new(Point::new(Px(0.0), Px(0.0)), Size::new(Px(10.0), Px(10.0)));
         let handler: OnDismissRequest = Arc::new(
-            |_host, _cx, _req: &mut crate::primitives::dismissable_layer::DismissRequestCx| {},
+            |_action_cx, _req: &mut crate::primitives::dismissable_layer::DismissRequestCx| {},
         );
 
         fret_ui::elements::with_element_cx(&mut app, window, bounds, "test", |cx| {
@@ -457,7 +447,7 @@ mod tests {
 
     #[test]
     fn menu_request_gates_initial_focus_by_modality() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let open = app.models_mut().insert(false);
 
         let window = AppWindowId::default();

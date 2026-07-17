@@ -3,8 +3,8 @@
 //! Recipes should usually ask for a role such as "overlay scale" or "field chrome" instead of
 //! choosing raw spring keys. The raw `MotionSchemeKey` mapping stays local to this Module.
 
+use fret_ui::Theme;
 use fret_ui::elements::ElementContext;
-use fret_ui::{Theme, UiHost};
 
 use crate::foundation::motion_scheme::{MotionSchemeKey, sys_spring_in_scope};
 use crate::motion::SpringSpec;
@@ -58,8 +58,8 @@ impl MaterialMotionRole {
     }
 }
 
-pub(crate) fn material_motion_spring_in_scope<H: UiHost>(
-    cx: &ElementContext<'_, H>,
+pub(crate) fn material_motion_spring_in_scope(
+    cx: &ElementContext<'_>,
     theme: &Theme,
     role: MaterialMotionRole,
 ) -> SpringSpec {

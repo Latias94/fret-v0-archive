@@ -122,19 +122,15 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                                             destructive_description_props(
                                                 theme.color_token("primary"),
                                             ),
-                                            Some(Arc::new(
-                                                move |host, _action_cx, _reason, activation| {
-                                                    if !diag_mode
-                                                        && is_safe_open_url(&activation.tag)
-                                                    {
-                                                        host.push_effect(Effect::OpenUrl {
-                                                            url: activation.tag.to_string(),
-                                                            target: None,
-                                                            rel: None,
-                                                        });
-                                                    }
-                                                },
-                                            )),
+                                            Some(Arc::new(move |host, _reason, activation| {
+                                                if !diag_mode && is_safe_open_url(&activation.tag) {
+                                                    host.open_url(
+                                                        activation.tag.to_string(),
+                                                        None,
+                                                        None,
+                                                    );
+                                                }
+                                            })),
                                         )
                                         .into_element(cx)
                                         .test_id(

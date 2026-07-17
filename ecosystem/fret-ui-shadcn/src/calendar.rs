@@ -11,7 +11,7 @@ use fret_ui::element::{
     Overflow, PressableA11y, PressableProps, RovingFlexProps, RovingFocusProps, SemanticFlexProps,
     TextProps,
 };
-use fret_ui::{ElementContext, Invalidation, Theme, ThemeSnapshot, UiHost};
+use fret_ui::{ElementContext, Invalidation, Theme, ThemeSnapshot};
 use fret_ui_kit::declarative::chrome::control_chrome_pressable_with_id_props;
 use fret_ui_kit::declarative::controllable_state;
 use fret_ui_kit::declarative::icon as decl_icon;
@@ -358,8 +358,8 @@ fn apply_calendar_day_text_layout(
     element
 }
 
-fn calendar_day_label_text<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn calendar_day_label_text(
+    cx: &mut ElementContext<'_>,
     text: Arc<str>,
     text_style: TextStyle,
     color: Color,
@@ -375,8 +375,8 @@ fn calendar_day_label_text<H: UiHost>(
     )
 }
 
-fn calendar_day_supporting_text<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn calendar_day_supporting_text(
+    cx: &mut ElementContext<'_>,
     text: Arc<str>,
     text_style: TextStyle,
     color: Color,
@@ -393,8 +393,8 @@ fn calendar_day_supporting_text<H: UiHost>(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn calendar_day_button_children<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(crate) fn calendar_day_button_children(
+    cx: &mut ElementContext<'_>,
     theme: &ThemeSnapshot,
     day_text: Arc<str>,
     supporting_text: Option<Arc<str>>,
@@ -573,8 +573,8 @@ impl Calendar {
     /// finally from `OffsetDateTime::now_utc().date()`.
     ///
     /// Use `Calendar::new(...)` when the month model must be owned externally.
-    pub fn new_controllable<H: UiHost>(
-        cx: &mut ElementContext<'_, H>,
+    pub fn new_controllable(
+        cx: &mut ElementContext<'_>,
         selected: Option<Model<Option<Date>>>,
         default_selected: Option<Date>,
     ) -> Self {
@@ -733,7 +733,7 @@ impl Calendar {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).snapshot();
 
         let month_model = self.month.clone();
@@ -1107,7 +1107,7 @@ impl Calendar {
                                 let direction = crate::direction::use_direction(cx, None);
                                 let month_model = month_model_days.clone();
                                 let disabled_for_nav = Arc::clone(&disabled);
-                                cx.roving_on_navigate(Arc::new(move |host, _cx, it| {
+                                cx.roving_on_navigate(Arc::new(move |host, it| {
                                     use fret_core::KeyCode;
                                     use fret_ui::action::RovingNavigateResult;
 
@@ -1145,7 +1145,7 @@ impl Calendar {
 
                                     match it.key {
                                         KeyCode::PageUp => {
-                                            let _ = host.models_mut().update(&month_model, |m| {
+                                            let _ = host.update_model(&month_model, |m| {
                                                 *m = m.prev_month();
                                             });
                                             RovingNavigateResult::Handled {
@@ -1153,7 +1153,7 @@ impl Calendar {
                                             }
                                         }
                                         KeyCode::PageDown => {
-                                            let _ = host.models_mut().update(&month_model, |m| {
+                                            let _ = host.update_model(&month_model, |m| {
                                                 *m = m.next_month();
                                             });
                                             RovingNavigateResult::Handled {
@@ -1292,8 +1292,8 @@ impl Calendar {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn calendar_multi_month_view<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn calendar_multi_month_view(
+    cx: &mut ElementContext<'_>,
     theme: &ThemeSnapshot,
     is_row: bool,
     start_month: CalendarMonth,
@@ -1465,8 +1465,8 @@ fn calendar_multi_month_view<H: UiHost>(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn calendar_month_view<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn calendar_month_view(
+    cx: &mut ElementContext<'_>,
     theme: &ThemeSnapshot,
     month: CalendarMonth,
     locale: CalendarLocale,
@@ -1610,7 +1610,7 @@ fn calendar_month_view<H: UiHost>(
         let direction = crate::direction::use_direction(cx, None);
         let month_model = month_model.clone();
         let disabled_for_nav = Arc::clone(&disabled);
-        cx.roving_on_navigate(Arc::new(move |host, _cx, it| {
+        cx.roving_on_navigate(Arc::new(move |host, it| {
             use fret_core::KeyCode;
             use fret_ui::action::RovingNavigateResult;
 
@@ -1644,7 +1644,7 @@ fn calendar_month_view<H: UiHost>(
 
             match it.key {
                 KeyCode::PageUp => {
-                    let _ = host.models_mut().update(&month_model, |m| {
+                    let _ = host.update_model(&month_model, |m| {
                         *m = m.prev_month();
                     });
                     RovingNavigateResult::Handled {
@@ -1652,7 +1652,7 @@ fn calendar_month_view<H: UiHost>(
                     }
                 }
                 KeyCode::PageDown => {
-                    let _ = host.models_mut().update(&month_model, |m| {
+                    let _ = host.update_model(&month_model, |m| {
                         *m = m.next_month();
                     });
                     RovingNavigateResult::Handled {
@@ -1828,8 +1828,8 @@ fn month_number(month: Month) -> u8 {
     }
 }
 
-pub(crate) fn calendar_caption_value_models<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(crate) fn calendar_caption_value_models(
+    cx: &mut ElementContext<'_>,
     caption_layout: CalendarCaptionLayout,
     month: CalendarMonth,
 ) -> CalendarCaptionValueModels {
@@ -1848,25 +1848,25 @@ pub(crate) fn calendar_caption_value_models<H: UiHost>(
 }
 
 fn sync_calendar_caption_values(
-    host: &mut dyn fret_ui::action::UiActionHost,
+    host: &mut fret_ui::action::ActionCx<'_>,
     month_value: Option<&CalendarCaptionValueModel>,
     year_value: Option<&CalendarCaptionValueModel>,
     month: CalendarMonth,
 ) {
     if let Some(month_value) = month_value {
-        let _ = host.models_mut().update(month_value, |value| {
+        let _ = host.update_model(month_value, |value| {
             *value = Some(Arc::from(month_key(month).1.to_string()));
         });
     }
     if let Some(year_value) = year_value {
-        let _ = host.models_mut().update(year_value, |value| {
+        let _ = host.update_model(year_value, |value| {
             *value = Some(Arc::from(month.year.to_string()));
         });
     }
 }
 
-pub(crate) fn calendar_single_month_header<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(crate) fn calendar_single_month_header(
+    cx: &mut ElementContext<'_>,
     header_key: &'static str,
     props: CalendarSingleMonthHeaderProps,
 ) -> AnyElement {
@@ -1920,20 +1920,15 @@ pub(crate) fn calendar_single_month_header<H: UiHost>(
                 if disable_navigation {
                     return;
                 }
-                let next_month = host
-                    .models_mut()
-                    .read(&month_model_prev, |m| {
-                        let cand = m.prev_month();
-                        month_bounds.map_or(cand, |b| clamp_start_month(cand, b, 1))
-                    })
-                    .ok();
+                let next_month = host.read_model(&month_model_prev, |m| {
+                    let cand = m.prev_month();
+                    month_bounds.map_or(cand, |b| clamp_start_month(cand, b, 1))
+                });
                 let Some(next_month) = next_month else {
                     return;
                 };
 
-                let _ = host
-                    .models_mut()
-                    .update(&month_model_prev, |m| *m = next_month);
+                let _ = host.update_model(&month_model_prev, |m| *m = next_month);
                 sync_calendar_caption_values(
                     host,
                     caption_month_value_for_prev.as_ref(),
@@ -1958,20 +1953,15 @@ pub(crate) fn calendar_single_month_header<H: UiHost>(
                 if disable_navigation {
                     return;
                 }
-                let next_month = host
-                    .models_mut()
-                    .read(&month_model_next, |m| {
-                        let cand = m.next_month();
-                        month_bounds.map_or(cand, |b| clamp_start_month(cand, b, 1))
-                    })
-                    .ok();
+                let next_month = host.read_model(&month_model_next, |m| {
+                    let cand = m.next_month();
+                    month_bounds.map_or(cand, |b| clamp_start_month(cand, b, 1))
+                });
                 let Some(next_month) = next_month else {
                     return;
                 };
 
-                let _ = host
-                    .models_mut()
-                    .update(&month_model_next, |m| *m = next_month);
+                let _ = host.update_model(&month_model_next, |m| *m = next_month);
                 sync_calendar_caption_values(
                     host,
                     caption_month_value_for_next.as_ref(),
@@ -2012,7 +2002,7 @@ pub(crate) fn calendar_single_month_header<H: UiHost>(
                     .min_w_0()
                     .min_h_0();
 
-                let mut month_select = Select::new_controllable::<H, Arc<str>>(
+                let mut month_select = Select::new_controllable::<Arc<str>>(
                     cx,
                     Some(month_value.clone()),
                     None::<Arc<str>>,
@@ -2032,7 +2022,7 @@ pub(crate) fn calendar_single_month_header<H: UiHost>(
                     .trigger_font_weight(FontWeight::MEDIUM)
                     .side_offset(Px(0.0))
                     .position(SelectPosition::Popper)
-                    .on_value_change(move |host, _acx, raw| {
+                    .on_value_change(move |host, raw| {
                         let Ok(month_num) = raw.parse::<u8>() else {
                             return;
                         };
@@ -2041,16 +2031,12 @@ pub(crate) fn calendar_single_month_header<H: UiHost>(
                         };
 
                         let cur_year = host
-                            .models_mut()
-                            .read(&month_model_for_month, |m| m.year)
-                            .ok()
+                            .read_model(&month_model_for_month, |m| m.year)
                             .unwrap_or(today_year);
                         let cand = CalendarMonth::new(cur_year, month);
                         let next = month_bounds.map_or(cand, |b| clamp_start_month(cand, b, 1));
 
-                        let _ = host
-                            .models_mut()
-                            .update(&month_model_for_month, |m| *m = next);
+                        let _ = host.update_model(&month_model_for_month, |m| *m = next);
                         sync_calendar_caption_values(
                             host,
                             Some(&month_value_for_month),
@@ -2078,7 +2064,7 @@ pub(crate) fn calendar_single_month_header<H: UiHost>(
                 let year_trigger_test_id = test_id_prefix
                     .as_ref()
                     .map(|p| Arc::<str>::from(format!("{p}.caption-year-trigger")));
-                let mut year_select = Select::new_controllable::<H, Arc<str>>(
+                let mut year_select = Select::new_controllable::<Arc<str>>(
                     cx,
                     Some(year_value.clone()),
                     None::<Arc<str>>,
@@ -2098,19 +2084,17 @@ pub(crate) fn calendar_single_month_header<H: UiHost>(
                     .trigger_font_weight(FontWeight::MEDIUM)
                     .side_offset(Px(0.0))
                     .position(SelectPosition::Popper)
-                    .on_value_change(move |host, _acx, raw| {
+                    .on_value_change(move |host, raw| {
                         let Ok(year) = raw.parse::<i32>() else {
                             return;
                         };
                         let cur_month = host
-                            .models_mut()
-                            .read(&year_model, |m| m.month)
-                            .ok()
+                            .read_model(&year_model, |m| m.month)
                             .unwrap_or(Month::January);
                         let cand = CalendarMonth::new(year, cur_month);
                         let next = month_bounds.map_or(cand, |b| clamp_start_month(cand, b, 1));
 
-                        let _ = host.models_mut().update(&year_model, |m| *m = next);
+                        let _ = host.update_model(&year_model, |m| *m = next);
                         sync_calendar_caption_values(
                             host,
                             Some(&month_value_for_year),
@@ -2201,8 +2185,8 @@ pub(crate) fn calendar_single_month_header<H: UiHost>(
     })
 }
 
-pub(crate) fn calendar_multi_month_nav_overlay<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(crate) fn calendar_multi_month_nav_overlay(
+    cx: &mut ElementContext<'_>,
     props: CalendarMultiMonthNavProps,
 ) -> AnyElement {
     let CalendarMultiMonthNavProps {
@@ -2245,7 +2229,7 @@ pub(crate) fn calendar_multi_month_nav_overlay<H: UiHost>(
             if disable_navigation {
                 return;
             }
-            let _ = host.models_mut().update(&month_model_prev, |m| {
+            let _ = host.update_model(&month_model_prev, |m| {
                 let cand = m.prev_month();
                 *m = month_bounds.map_or(cand, |b| clamp_start_month(cand, b, number_of_months));
             });
@@ -2264,7 +2248,7 @@ pub(crate) fn calendar_multi_month_nav_overlay<H: UiHost>(
             if disable_navigation {
                 return;
             }
-            let _ = host.models_mut().update(&month_model_next, |m| {
+            let _ = host.update_model(&month_model_next, |m| {
                 let cand = m.next_month();
                 *m = month_bounds.map_or(cand, |b| clamp_start_month(cand, b, number_of_months));
             });
@@ -2291,8 +2275,8 @@ pub(crate) fn calendar_multi_month_nav_overlay<H: UiHost>(
     )
 }
 
-pub(crate) fn calendar_month_caption<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(crate) fn calendar_month_caption(
+    cx: &mut ElementContext<'_>,
     title: Arc<str>,
     text_style: TextStyle,
     day_size: Px,
@@ -2331,8 +2315,8 @@ pub(crate) fn calendar_month_caption<H: UiHost>(
     )
 }
 
-pub(crate) fn calendar_weekday_row<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(crate) fn calendar_weekday_row(
+    cx: &mut ElementContext<'_>,
     theme: &ThemeSnapshot,
     weekday_labels: Arc<[Arc<str>]>,
     text_style: TextStyle,
@@ -2444,14 +2428,14 @@ fn ordinal_suffix(day: u8) -> &'static str {
     }
 }
 
-pub(crate) fn calendar_nav_icon_button<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(crate) fn calendar_nav_icon_button(
+    cx: &mut ElementContext<'_>,
     label: &'static str,
     button_size_px: Px,
     icon: fret_icons::IconId,
     test_id: Option<Arc<str>>,
     enabled: bool,
-    on_activate: impl Fn(&mut dyn fret_ui::action::UiActionHost) + 'static,
+    on_activate: impl for<'a> Fn(&mut fret_ui::action::ActionCx<'a>) + 'static,
 ) -> AnyElement {
     let icon = decl_icon::icon_with(
         cx,
@@ -2474,7 +2458,7 @@ pub(crate) fn calendar_nav_icon_button<H: UiHost>(
                 .w_px(MetricRef::Px(button_size_px))
                 .h_px(MetricRef::Px(button_size_px)),
         )
-        .on_activate(Arc::new(move |host, _acx, _reason| on_activate(host)));
+        .on_activate(Arc::new(move |action_cx, _reason| on_activate(action_cx)));
 
     let button = if let Some(test_id) = test_id {
         button.test_id(test_id)
@@ -2485,8 +2469,8 @@ pub(crate) fn calendar_nav_icon_button<H: UiHost>(
     button.into_element(cx)
 }
 
-fn calendar_centered_text_cell<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn calendar_centered_text_cell(
+    cx: &mut ElementContext<'_>,
     text: Arc<str>,
     style: TextStyle,
     color: Option<Color>,
@@ -2522,8 +2506,8 @@ fn calendar_centered_text_cell<H: UiHost>(
     )
 }
 
-fn calendar_cell_slot<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn calendar_cell_slot(
+    cx: &mut ElementContext<'_>,
     size: Px,
     row_bottom_gap: Px,
     child: AnyElement,
@@ -2546,8 +2530,8 @@ fn calendar_cell_slot<H: UiHost>(
     )
 }
 
-fn calendar_hidden_day_cell<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn calendar_hidden_day_cell(
+    cx: &mut ElementContext<'_>,
     theme: &ThemeSnapshot,
     size: Px,
     week_row_gap: Px,
@@ -2576,15 +2560,15 @@ fn calendar_hidden_day_cell<H: UiHost>(
             ..Default::default()
         };
 
-        let children = move |_cx: &mut ElementContext<'_, H>| Vec::<AnyElement>::new();
+        let children = move |_cx: &mut ElementContext<'_>| Vec::<AnyElement>::new();
         (pressable, chrome_props, children)
     });
 
     calendar_cell_slot(cx, size, week_row_gap, inner)
 }
 
-fn calendar_day_cell<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn calendar_day_cell(
+    cx: &mut ElementContext<'_>,
     theme: &ThemeSnapshot,
     locale: CalendarLocale,
     date: Date,
@@ -2676,12 +2660,12 @@ fn calendar_day_cell<H: UiHost>(
         let selected_model = selected_model.clone();
         let close_on_select = close_on_select.clone();
 
-        cx.pressable_add_on_activate(Arc::new(move |host, _acx, _reason| {
+        cx.pressable_add_on_activate(Arc::new(move |host, _reason| {
             if disabled {
                 return;
             }
 
-            let _ = host.models_mut().update(&selected_model, |v| {
+            let _ = host.update_model(&selected_model, |v| {
                 match day_picker_select_single(date, *v, required) {
                     SelectionUpdate::NoChange => {}
                     SelectionUpdate::Set(next) => *v = next,
@@ -2689,7 +2673,7 @@ fn calendar_day_cell<H: UiHost>(
             });
 
             if let Some(open) = close_on_select.as_ref() {
-                let _ = host.models_mut().update(open, |v| *v = false);
+                let _ = host.update_model(open, |v| *v = false);
             }
         }));
 
@@ -2740,7 +2724,7 @@ fn calendar_day_cell<H: UiHost>(
             ..Default::default()
         };
 
-        let children = move |cx: &mut ElementContext<'_, H>| {
+        let children = move |cx: &mut ElementContext<'_>| {
             calendar_day_button_children(
                 cx,
                 theme,
@@ -2766,8 +2750,8 @@ fn calendar_day_cell<H: UiHost>(
 mod tests {
     use super::*;
 
-    use fret_app::App;
     use fret_core::{AppWindowId, Point, Rect, Size};
+    use fret_runtime::Application;
     use fret_ui::element::{ContainerProps, ElementKind, LayoutQueryRegionProps, Length};
 
     fn find_layout_query_region(root: &AnyElement) -> &LayoutQueryRegionProps {
@@ -2817,7 +2801,7 @@ mod tests {
     #[test]
     fn calendar_new_controllable_uses_controlled_model_when_provided() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(240.0), Px(180.0)),
@@ -2841,7 +2825,7 @@ mod tests {
     #[test]
     fn calendar_new_controllable_applies_default_selected_and_month() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(240.0), Px(180.0)),
@@ -2883,7 +2867,7 @@ mod tests {
         }
 
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(800.0), Px(600.0)),
@@ -2920,7 +2904,7 @@ mod tests {
     #[test]
     fn calendar_query_region_stays_intrinsic_for_single_month_and_fill_for_multi_month() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(800.0), Px(600.0)),
@@ -2954,7 +2938,7 @@ mod tests {
     #[test]
     fn calendar_day_button_supporting_text_renders_only_for_in_month_days() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(320.0), Px(240.0)),
@@ -2990,7 +2974,7 @@ mod tests {
     #[test]
     fn calendar_day_button_text_uses_shared_roles() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(112.0), Px(240.0)),
@@ -3067,7 +3051,7 @@ mod tests {
     #[test]
     fn calendar_dropdown_caption_layout_renders_month_and_year_triggers() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(360.0), Px(280.0)),

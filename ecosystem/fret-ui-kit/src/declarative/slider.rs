@@ -1,6 +1,6 @@
 use fret_core::{Axis, Px, Rect};
 use fret_runtime::Model;
-use fret_ui::action::UiPointerActionHost;
+use fret_ui::action::PointerActionCx;
 
 use crate::headless::slider as headless_slider;
 
@@ -57,7 +57,7 @@ fn value_from_pointer_axis(
 /// the value, keeping the chosen thumb index for subsequent pointer move events.
 #[allow(clippy::too_many_arguments)]
 pub fn start_slider_drag_from_pointer_axis(
-    host: &mut dyn UiPointerActionHost,
+    action_cx: &mut PointerActionCx<'_>,
     model: &Model<Vec<f32>>,
     bounds: Rect,
     axis: Axis,
@@ -82,9 +82,8 @@ pub fn start_slider_drag_from_pointer_axis(
         return 0;
     };
 
-    let mut prev_values = host
-        .models_mut()
-        .get_cloned(model)
+    let mut prev_values = action_cx
+        .update_model(model, |values| values.clone())
         .unwrap_or_else(|| vec![min]);
     if prev_values.is_empty() {
         prev_values.push(min);
@@ -105,9 +104,7 @@ pub fn start_slider_drag_from_pointer_axis(
         return at_index;
     };
 
-    let _ = host
-        .models_mut()
-        .update(model, |values| *values = update.values);
+    let _ = action_cx.update_model(model, |values| *values = update.values);
     update.value_index_to_change
 }
 
@@ -117,7 +114,7 @@ pub fn start_slider_drag_from_pointer_axis(
 /// drag gesture is active (Radix `valueIndexToChangeRef`).
 #[allow(clippy::too_many_arguments)]
 pub fn update_slider_model_from_pointer_axis(
-    host: &mut dyn UiPointerActionHost,
+    action_cx: &mut PointerActionCx<'_>,
     model: &Model<Vec<f32>>,
     bounds: Rect,
     axis: Axis,
@@ -143,9 +140,8 @@ pub fn update_slider_model_from_pointer_axis(
         return value_index_to_change;
     };
 
-    let mut prev_values = host
-        .models_mut()
-        .get_cloned(model)
+    let mut prev_values = action_cx
+        .update_model(model, |values| values.clone())
         .unwrap_or_else(|| vec![min]);
     if prev_values.is_empty() {
         prev_values.push(min);
@@ -164,9 +160,7 @@ pub fn update_slider_model_from_pointer_axis(
         return at_index;
     };
 
-    let _ = host
-        .models_mut()
-        .update(model, |values| *values = update.values);
+    let _ = action_cx.update_model(model, |values| *values = update.values);
     update.value_index_to_change
 }
 
@@ -177,7 +171,7 @@ pub fn update_slider_model_from_pointer_axis(
 /// single-thumb use case.
 #[allow(clippy::too_many_arguments)]
 pub fn update_single_slider_model_from_pointer_axis(
-    host: &mut dyn UiPointerActionHost,
+    action_cx: &mut PointerActionCx<'_>,
     model: &Model<Vec<f32>>,
     bounds: Rect,
     axis: Axis,
@@ -189,7 +183,7 @@ pub fn update_single_slider_model_from_pointer_axis(
     min_at_axis_start: bool,
 ) {
     let _ = update_slider_model_from_pointer_axis(
-        host,
+        action_cx,
         model,
         bounds,
         axis,
@@ -206,7 +200,7 @@ pub fn update_single_slider_model_from_pointer_axis(
 
 #[allow(clippy::too_many_arguments)]
 pub fn start_slider_drag_from_pointer_x(
-    host: &mut dyn UiPointerActionHost,
+    action_cx: &mut PointerActionCx<'_>,
     model: &Model<Vec<f32>>,
     bounds: Rect,
     pointer_x: Px,
@@ -217,7 +211,7 @@ pub fn start_slider_drag_from_pointer_x(
     min_steps_between_thumbs: u32,
 ) -> usize {
     start_slider_drag_from_pointer_axis(
-        host,
+        action_cx,
         model,
         bounds,
         Axis::Horizontal,
@@ -233,7 +227,7 @@ pub fn start_slider_drag_from_pointer_x(
 
 #[allow(clippy::too_many_arguments)]
 pub fn update_slider_model_from_pointer_x(
-    host: &mut dyn UiPointerActionHost,
+    action_cx: &mut PointerActionCx<'_>,
     model: &Model<Vec<f32>>,
     bounds: Rect,
     pointer_x: Px,
@@ -245,7 +239,7 @@ pub fn update_slider_model_from_pointer_x(
     min_steps_between_thumbs: u32,
 ) -> usize {
     update_slider_model_from_pointer_axis(
-        host,
+        action_cx,
         model,
         bounds,
         Axis::Horizontal,
@@ -262,7 +256,7 @@ pub fn update_slider_model_from_pointer_x(
 
 #[allow(clippy::too_many_arguments)]
 pub fn update_single_slider_model_from_pointer_x(
-    host: &mut dyn UiPointerActionHost,
+    action_cx: &mut PointerActionCx<'_>,
     model: &Model<Vec<f32>>,
     bounds: Rect,
     pointer_x: Px,
@@ -272,7 +266,7 @@ pub fn update_single_slider_model_from_pointer_x(
     thumb_size: Px,
 ) {
     update_single_slider_model_from_pointer_axis(
-        host,
+        action_cx,
         model,
         bounds,
         Axis::Horizontal,

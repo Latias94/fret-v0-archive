@@ -1,7 +1,6 @@
 use std::sync::Arc;
 
 use fret_runtime::Model;
-use fret_ui::UiHost;
 
 mod row;
 mod selection;
@@ -21,7 +20,7 @@ pub(super) struct InputTextPickerPopupItemInput<'a> {
     pub(super) popup_open: Model<bool>,
 }
 
-pub(super) fn render_text_picker_popup_item<H: UiHost>(
+pub(super) fn render_text_picker_popup_item<H>(
     ui: &mut ImUiFacade<'_, '_, H>,
     input: InputTextPickerPopupItemInput<'_>,
 ) -> Option<InputTextPickerKeyboardPick> {

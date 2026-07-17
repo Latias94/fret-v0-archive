@@ -1,6 +1,5 @@
 pub use crate::AppComponentCx;
 pub use crate::AppRenderCx;
-pub use crate::advanced::KernelApp;
 #[cfg(all(not(target_arch = "wasm32"), feature = "desktop"))]
 pub use crate::advanced::driver::{FretAppAdvancedExt as _, UiAppBuilderAdvancedExt as _};
 #[cfg(all(not(target_arch = "wasm32"), feature = "desktop"))]

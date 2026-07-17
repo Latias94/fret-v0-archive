@@ -4,7 +4,7 @@ use super::*;
 #[test]
 fn debug_draw_default_element_stays_noninteractive_canvas() {
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
 
     fret_ui::elements::with_element_cx(&mut app, window, bounds(), "debug-draw.canvas", |cx| {
         let mut response = ResponseExt::default();
@@ -33,7 +33,7 @@ fn debug_draw_default_element_stays_noninteractive_canvas() {
 #[test]
 fn debug_draw_interaction_wraps_canvas_in_pressable_response_surface() {
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
 
     fret_ui::elements::with_element_cx(&mut app, window, bounds(), "debug-draw.pressable", |cx| {
         let mut response = ResponseExt::default();

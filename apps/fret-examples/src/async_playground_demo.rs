@@ -16,6 +16,7 @@ use fret::query::{
 use fret::scroll::ScrollHandle;
 use fret::style::ThemeSnapshot;
 use fret_executor::TokioSpawner;
+use fret_runtime::Application;
 use fret_ui_kit::IntoUiElementInExt as _;
 use fret_ui_kit::declarative::QueryHandleWatchExt as _;
 use fret_ui_kit::declarative::UiElementTestIdExt as _;
@@ -137,7 +138,7 @@ struct TokioRuntimeGlobal {
     _rt: Arc<tokio::runtime::Runtime>,
 }
 
-fn install_tokio_spawner(app: &mut App) {
+fn install_tokio_spawner(app: &mut Application) {
     let rt = tokio::runtime::Builder::new_multi_thread()
         .enable_time()
         .build()
@@ -149,7 +150,7 @@ fn install_tokio_spawner(app: &mut App) {
     app.set_global::<TokioRuntimeGlobal>(TokioRuntimeGlobal { _rt: rt });
 }
 
-fn apply_theme(app: &mut App, dark: bool) {
+fn apply_theme(app: &mut Application, dark: bool) {
     shadcn::themes::apply_shadcn_new_york(
         app,
         shadcn::themes::ShadcnBaseColor::Zinc,
@@ -161,7 +162,7 @@ fn apply_theme(app: &mut App, dark: bool) {
     );
 }
 
-fn install_light_theme(app: &mut App) {
+fn install_light_theme(app: &mut Application) {
     apply_theme(app, false);
 }
 
@@ -172,7 +173,7 @@ struct SelectLocals {
 }
 
 impl SelectLocals {
-    fn new(app: &mut App, initial: Option<&'static str>) -> Self {
+    fn new(app: &mut Application, initial: Option<&'static str>) -> Self {
         Self {
             value: app.local_state(initial.map(Arc::from)),
             open: app.local_state(false),
@@ -189,7 +190,7 @@ struct QueryConfigLocals {
 }
 
 impl QueryConfigLocals {
-    fn new(app: &mut App) -> Self {
+    fn new(app: &mut Application) -> Self {
         Self {
             stale_time_s: app.local_state("2".to_string()),
             cache_time_s: app.local_state("30".to_string()),
@@ -295,7 +296,7 @@ pub fn run() -> anyhow::Result<()> {
 }
 
 impl View for AsyncPlaygroundView {
-    fn init(app: &mut App, _window: WindowId) -> Self {
+    fn init(app: &mut Application, _window: WindowId) -> Self {
         let mut configs = HashMap::new();
         for id in QueryId::ALL {
             configs.insert(id, QueryConfigLocals::new(app));

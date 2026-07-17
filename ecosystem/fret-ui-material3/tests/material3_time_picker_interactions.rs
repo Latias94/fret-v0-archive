@@ -2,7 +2,7 @@ use fret_core::{
     AppWindowId, Event, KeyCode, NodeId, Point, PointerId, Px, Rect, SemanticsInvalid,
     SemanticsLive, Size, UiServices,
 };
-use fret_runtime::{ModelHost, PlatformCapabilities};
+use fret_runtime::PlatformCapabilities;
 use fret_ui::UiTree;
 use fret_ui_material3::tokens::v30::{DynamicVariant, SchemeMode};
 
@@ -11,11 +11,11 @@ mod support;
 use support::events::{
     drain_zero_delay_timer_tokens, key_down, key_up, pointer_down, pointer_move, pointer_up,
 };
-use support::host::{FakeUiServices, TestHost};
+use support::host::{Application, FakeUiServices};
 use support::layout::{semantics_node_id_by_test_id, with_padding};
 use support::theme::apply_material_theme;
 
-fn semantics_invalid_by_test_id(ui: &UiTree<TestHost>, test_id: &str) -> Option<SemanticsInvalid> {
+fn semantics_invalid_by_test_id(ui: &UiTree, test_id: &str) -> Option<SemanticsInvalid> {
     ui.semantics_snapshot().and_then(|snapshot| {
         snapshot
             .nodes
@@ -25,7 +25,7 @@ fn semantics_invalid_by_test_id(ui: &UiTree<TestHost>, test_id: &str) -> Option<
     })
 }
 
-fn semantics_label_by_test_id(ui: &UiTree<TestHost>, test_id: &str) -> Option<String> {
+fn semantics_label_by_test_id(ui: &UiTree, test_id: &str) -> Option<String> {
     ui.semantics_snapshot().and_then(|snapshot| {
         snapshot
             .nodes
@@ -35,10 +35,7 @@ fn semantics_label_by_test_id(ui: &UiTree<TestHost>, test_id: &str) -> Option<St
     })
 }
 
-fn semantics_live_by_test_id(
-    ui: &UiTree<TestHost>,
-    test_id: &str,
-) -> Option<(SemanticsLive, bool)> {
+fn semantics_live_by_test_id(ui: &UiTree, test_id: &str) -> Option<(SemanticsLive, bool)> {
     ui.semantics_snapshot().and_then(|snapshot| {
         snapshot
             .nodes
@@ -55,13 +52,13 @@ fn time_picker_clock_dial_drag_updates_time() {
     use fret_ui_material3::{DockedTimePicker, TimePickerDisplayMode};
     use time::Time;
 
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let bounds = Rect::new(
@@ -73,16 +70,15 @@ fn time_picker_clock_dial_drag_updates_time() {
     let time = app.models_mut().insert(selected_time);
     let time_for_render = time.clone();
 
-    let render =
-        move |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
-            fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
-                let picker = DockedTimePicker::new(time_for_render.clone())
-                    .display_mode(TimePickerDisplayMode::Dial)
-                    .test_id("time-picker-docked")
-                    .into_element(cx);
-                vec![with_padding(cx, Px(24.0), picker)]
-            })
-        };
+    let render = move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
+        fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
+            let picker = DockedTimePicker::new(time_for_render.clone())
+                .display_mode(TimePickerDisplayMode::Dial)
+                .test_id("time-picker-docked")
+                .into_element(cx);
+            vec![with_padding(cx, Px(24.0), picker)]
+        })
+    };
 
     let root = render(&mut ui, &mut app, &mut services);
     ui.set_root(root);
@@ -139,13 +135,13 @@ fn time_picker_selector_keyboard_arrows_step_time() {
     use fret_ui_material3::{DockedTimePicker, TimePickerDisplayMode};
     use time::Time;
 
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let bounds = Rect::new(
@@ -157,16 +153,15 @@ fn time_picker_selector_keyboard_arrows_step_time() {
     let time = app.models_mut().insert(selected_time);
     let time_for_render = time.clone();
 
-    let render =
-        move |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
-            fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
-                let picker = DockedTimePicker::new(time_for_render.clone())
-                    .display_mode(TimePickerDisplayMode::Dial)
-                    .test_id("time-picker-docked")
-                    .into_element(cx);
-                vec![with_padding(cx, Px(24.0), picker)]
-            })
-        };
+    let render = move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
+        fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
+            let picker = DockedTimePicker::new(time_for_render.clone())
+                .display_mode(TimePickerDisplayMode::Dial)
+                .test_id("time-picker-docked")
+                .into_element(cx);
+            vec![with_padding(cx, Px(24.0), picker)]
+        })
+    };
 
     let root = render(&mut ui, &mut app, &mut services);
     ui.set_root(root);
@@ -232,13 +227,13 @@ fn time_picker_time_input_replaces_and_auto_advances_hour() {
     use fret_ui_material3::{DockedTimePicker, TimePickerDisplayMode};
     use time::Time;
 
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let bounds = Rect::new(
@@ -250,16 +245,15 @@ fn time_picker_time_input_replaces_and_auto_advances_hour() {
     let time = app.models_mut().insert(selected_time);
     let time_for_render = time.clone();
 
-    let render =
-        move |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
-            fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
-                let picker = DockedTimePicker::new(time_for_render.clone())
-                    .display_mode(TimePickerDisplayMode::Input)
-                    .test_id("time-picker-docked-input")
-                    .into_element(cx);
-                vec![with_padding(cx, Px(24.0), picker)]
-            })
-        };
+    let render = move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
+        fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
+            let picker = DockedTimePicker::new(time_for_render.clone())
+                .display_mode(TimePickerDisplayMode::Input)
+                .test_id("time-picker-docked-input")
+                .into_element(cx);
+            vec![with_padding(cx, Px(24.0), picker)]
+        })
+    };
 
     let root = render(&mut ui, &mut app, &mut services);
     ui.set_root(root);
@@ -333,13 +327,13 @@ fn time_picker_time_input_rejects_invalid_values_and_recovers() {
     use fret_ui_material3::{DockedTimePicker, TimePickerDisplayMode};
     use time::Time;
 
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let bounds = Rect::new(
@@ -351,17 +345,16 @@ fn time_picker_time_input_rejects_invalid_values_and_recovers() {
     let time = app.models_mut().insert(selected_time);
     let time_for_render = time.clone();
 
-    let render =
-        move |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
-            fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
-                let picker = DockedTimePicker::new(time_for_render.clone())
-                    .is_24h(true)
-                    .display_mode(TimePickerDisplayMode::Input)
-                    .test_id("time-picker-docked-input")
-                    .into_element(cx);
-                vec![with_padding(cx, Px(24.0), picker)]
-            })
-        };
+    let render = move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
+        fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
+            let picker = DockedTimePicker::new(time_for_render.clone())
+                .is_24h(true)
+                .display_mode(TimePickerDisplayMode::Input)
+                .test_id("time-picker-docked-input")
+                .into_element(cx);
+            vec![with_padding(cx, Px(24.0), picker)]
+        })
+    };
 
     let root = render(&mut ui, &mut app, &mut services);
     ui.set_root(root);

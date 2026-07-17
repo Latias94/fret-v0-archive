@@ -6,6 +6,7 @@ use fret_plot::models::{LinePlotModel, LineSeries};
 use fret_plot::series::Series;
 use fret_plot::state::{PlotOverlays, PlotState};
 use fret_plot::style::{LinePlotStyle, SeriesTooltipMode};
+use fret_runtime::Application;
 
 mod driver;
 
@@ -16,7 +17,7 @@ struct TagsDemoView {
 }
 
 impl View for TagsDemoView {
-    fn init(app: &mut App, _window: WindowId) -> Self {
+    fn init(app: &mut Application, _window: WindowId) -> Self {
         let n = 2048usize;
         let mut series0 = Vec::with_capacity(n);
         for i in 0..n {

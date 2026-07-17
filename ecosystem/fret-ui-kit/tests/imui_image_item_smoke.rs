@@ -4,11 +4,10 @@ use std::sync::Arc;
 
 use fret_core::scene::{ImageSamplingHint, UvRect};
 use fret_core::{ImageId, Px, Size, ViewportFit};
-use fret_ui::UiHost;
 use fret_ui_kit::imui::{ImageItemOptions, ImageItemVariant, UiWriterImUiFacadeExt};
 
 #[allow(dead_code)]
-fn image_item_api_compiles<H: UiHost>(ui: &mut impl UiWriterImUiFacadeExt<H>) {
+fn image_item_api_compiles<H>(ui: &mut impl UiWriterImUiFacadeExt<H>) {
     let image = ImageId::default();
     let size = Size::new(Px(48.0), Px(32.0));
 

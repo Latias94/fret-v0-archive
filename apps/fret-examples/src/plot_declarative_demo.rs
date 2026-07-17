@@ -6,6 +6,7 @@ use fret_plot::declarative::line_plot_panel_in;
 use fret_plot::models::{LinePlotModel, LineSeries};
 use fret_plot::series::Series;
 use fret_plot::style::LinePlotStyle;
+use fret_runtime::Application;
 
 struct PlotDeclarativeView {
     plot: LinePlotPanelBinding,
@@ -26,7 +27,7 @@ pub fn run() -> anyhow::Result<()> {
 }
 
 impl View for PlotDeclarativeView {
-    fn init(app: &mut App, _window: WindowId) -> Self {
+    fn init(app: &mut Application, _window: WindowId) -> Self {
         let n = 2048usize;
         let mut signal_a = Vec::with_capacity(n);
         let mut signal_b = Vec::with_capacity(n);

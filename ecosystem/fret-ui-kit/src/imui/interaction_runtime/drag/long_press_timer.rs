@@ -1,12 +1,9 @@
-use fret_ui::action::UiActionHostExt as _;
-
 pub(super) fn arm_for(
-    host: &mut dyn fret_ui::action::UiActionHost,
-    action_cx: fret_ui::action::ActionCx,
+    action_cx: &mut fret_ui::action::PointerActionCx<'_>,
     model: &fret_runtime::Model<super::super::LongPressSignalState>,
 ) {
-    let token = host.next_timer_token();
-    let previous = host
+    let token = action_cx.set_timer(crate::imui::LONG_PRESS_DELAY, None);
+    let previous = action_cx
         .update_model(model, |state| {
             let previous = state.timer.take();
             state.timer = Some(token);
@@ -15,21 +12,15 @@ pub(super) fn arm_for(
         })
         .flatten();
     if let Some(previous) = previous {
-        host.push_effect(fret_runtime::Effect::CancelTimer { token: previous });
+        action_cx.cancel_timer(previous);
     }
-    host.push_effect(fret_runtime::Effect::SetTimer {
-        window: Some(action_cx.window),
-        token,
-        after: crate::imui::LONG_PRESS_DELAY,
-        repeat: None,
-    });
 }
 
 pub(super) fn cancel_for(
-    host: &mut dyn fret_ui::action::UiActionHost,
+    action_cx: &mut fret_ui::action::PointerActionCx<'_>,
     model: &fret_runtime::Model<super::super::LongPressSignalState>,
 ) {
-    let previous = host
+    let previous = action_cx
         .update_model(model, |state| {
             let previous = state.timer.take();
             state.holding = false;
@@ -37,6 +28,6 @@ pub(super) fn cancel_for(
         })
         .flatten();
     if let Some(previous) = previous {
-        host.push_effect(fret_runtime::Effect::CancelTimer { token: previous });
+        action_cx.cancel_timer(previous);
     }
 }

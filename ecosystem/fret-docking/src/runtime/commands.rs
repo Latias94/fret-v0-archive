@@ -1,5 +1,5 @@
 use fret_core::{AppWindowId, PanelKey};
-use fret_runtime::{CreateWindowKind, CreateWindowRequest, Effect, UiHost, WindowRequest};
+use fret_runtime::{CreateWindowKind, CreateWindowRequest, Effect, WindowRequest};
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum DockRuntimeCommand {
@@ -81,18 +81,21 @@ impl DockRuntimeCommandQueue {
     }
 }
 
-pub(super) fn push_runtime_command<H: UiHost>(app: &mut H, command: DockRuntimeCommand) {
+pub(super) fn push_runtime_command(
+    app: &mut fret_runtime::Application,
+    command: DockRuntimeCommand,
+) {
     app.with_global_mut(DockRuntimeCommandQueue::default, |queue, _app| {
         queue.push(command);
     });
 }
 
-pub(super) fn queue_close_window<H: UiHost>(app: &mut H, window: AppWindowId) {
+pub(super) fn queue_close_window(app: &mut fret_runtime::Application, window: AppWindowId) {
     push_runtime_command(app, DockRuntimeCommand::CloseWindow(window));
 }
 
-pub(super) fn dispatch_close_window<H: UiHost>(
-    app: &mut H,
+pub(super) fn dispatch_close_window(
+    app: &mut fret_runtime::Application,
     dispatch: CloseWindowDispatch,
     window: AppWindowId,
 ) {
@@ -106,18 +109,20 @@ pub(super) fn dispatch_close_window<H: UiHost>(
     }
 }
 
-pub(super) fn take_runtime_commands<H: UiHost>(app: &mut H) -> Vec<DockRuntimeCommand> {
+pub(super) fn take_runtime_commands(
+    app: &mut fret_runtime::Application,
+) -> Vec<DockRuntimeCommand> {
     app.with_global_mut(DockRuntimeCommandQueue::default, |queue, _app| queue.take())
 }
 
-pub(super) fn runtime_command_cursor<H: UiHost>(app: &mut H) -> u64 {
+pub(super) fn runtime_command_cursor(app: &mut fret_runtime::Application) -> u64 {
     app.with_global_mut(DockRuntimeCommandQueue::default, |queue, _app| {
         queue.cursor()
     })
 }
 
-pub(super) fn take_runtime_commands_since<H: UiHost>(
-    app: &mut H,
+pub(super) fn take_runtime_commands_since(
+    app: &mut fret_runtime::Application,
     cursor: u64,
 ) -> Vec<DockRuntimeCommand> {
     app.with_global_mut(DockRuntimeCommandQueue::default, |queue, _app| {
@@ -125,8 +130,8 @@ pub(super) fn take_runtime_commands_since<H: UiHost>(
     })
 }
 
-pub(super) fn remove_queued_create_windows<H: UiHost>(
-    app: &mut H,
+pub(super) fn remove_queued_create_windows(
+    app: &mut fret_runtime::Application,
     canceled: &[(AppWindowId, PanelKey)],
 ) -> usize {
     app.with_global_mut(DockRuntimeCommandQueue::default, |queue, _app| {

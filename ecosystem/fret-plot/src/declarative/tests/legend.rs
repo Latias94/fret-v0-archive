@@ -2,8 +2,8 @@ use super::*;
 
 #[test]
 fn line_plot_panel_paints_series_legend_on_declarative_path() {
-    let mut app = TestHost::default();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_debug_enabled(true);
     let window = AppWindowId::default();
     ui.set_window(window);
@@ -113,8 +113,8 @@ fn line_plot_panel_paints_series_legend_on_declarative_path() {
 
 #[test]
 fn line_plot_panel_legend_swatch_click_toggles_series_visibility_on_declarative_path() {
-    let mut app = TestHost::default();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_debug_enabled(true);
     let window = AppWindowId::default();
     ui.set_window(window);
@@ -230,8 +230,8 @@ fn line_plot_panel_legend_swatch_click_toggles_series_visibility_on_declarative_
 
 #[test]
 fn line_plot_panel_legend_label_click_pins_and_unpins_series_on_declarative_path() {
-    let mut app = TestHost::default();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_debug_enabled(true);
     let window = AppWindowId::default();
     ui.set_window(window);
@@ -365,8 +365,8 @@ fn line_plot_panel_legend_label_click_pins_and_unpins_series_on_declarative_path
 
 #[test]
 fn line_plot_panel_legend_shift_click_solos_and_restores_series_on_declarative_path() {
-    let mut app = TestHost::default();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_debug_enabled(true);
     let window = AppWindowId::default();
     ui.set_window(window);
@@ -525,8 +525,8 @@ fn line_plot_panel_legend_shift_click_solos_and_restores_series_on_declarative_p
 
 #[test]
 fn line_plot_panel_legend_hover_emphasizes_series_on_declarative_path() {
-    let mut app = TestHost::default();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_debug_enabled(true);
     let window = AppWindowId::default();
     ui.set_window(window);

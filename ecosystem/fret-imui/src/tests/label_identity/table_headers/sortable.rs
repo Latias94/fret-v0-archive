@@ -11,14 +11,14 @@ fn table_sortable_header_reports_app_owned_trigger_without_sorting_rows() {
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
 
     let name_clicked = Rc::new(Cell::new(false));
     let status_clicked = Rc::new(Cell::new(false));
 
-    let render = |cx: &mut ElementContext<'_, TestHost>,
+    let render = |cx: &mut ElementContext<'_>,
                   name_clicked_out: &Rc<Cell<bool>>,
                   status_clicked_out: &Rc<Cell<bool>>| {
         crate::imui_raw(cx, |ui| {
@@ -114,7 +114,7 @@ fn table_sortable_header_reports_app_owned_trigger_without_sorting_rows() {
     );
     click_at(&mut ui, &mut app, &mut services, click_point);
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let name_clicked_out = name_clicked.clone();
     let status_clicked_out = status_clicked.clone();
     let _root = run_frame(

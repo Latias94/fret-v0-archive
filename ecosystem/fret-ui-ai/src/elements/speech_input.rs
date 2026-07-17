@@ -12,9 +12,8 @@ use std::time::Duration;
 
 use fret_core::{Color, Point, Px, Transform2D};
 use fret_runtime::Model;
-use fret_ui::action::ActionCx;
 use fret_ui::element::{AnyElement, SemanticsDecoration, VisualTransformProps};
-use fret_ui::{ElementContext, Invalidation, Theme, ThemeNamedColorKey, UiHost};
+use fret_ui::{ElementContext, Invalidation, Theme, ThemeNamedColorKey};
 use fret_ui_kit::declarative::controllable_state;
 use fret_ui_kit::declarative::motion::drive_loop_progress;
 use fret_ui_kit::declarative::style as decl_style;
@@ -23,7 +22,7 @@ use fret_ui_shadcn::facade::ButtonStyle;
 use fret_ui_shadcn::facade::{Button, ButtonSize, ButtonVariant, Spinner};
 
 pub type OnSpeechInputListeningChange =
-    Arc<dyn Fn(&mut dyn fret_ui::action::UiActionHost, ActionCx, bool) + 'static>;
+    Arc<dyn for<'a> Fn(&mut fret_ui::action::ActionCx<'a>, bool) + 'static>;
 
 #[derive(Clone)]
 pub struct SpeechInput {
@@ -171,7 +170,7 @@ impl SpeechInput {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         cx.scope(|cx| {
             let listening =
                 controllable_state::use_controllable_model(cx, self.listening.clone(), || {
@@ -218,23 +217,26 @@ impl SpeechInput {
                 )
             };
 
-            let on_activate: fret_ui::action::OnActivate = Arc::new(move |host, action_cx, _| {
-                if host.models_mut().get_copied(&processing).unwrap_or(false) {
+            let on_activate: fret_ui::action::OnActivate = Arc::new(move |host, _| {
+                if host
+                    .read_model(&processing, |value| *value)
+                    .unwrap_or(false)
+                {
                     return;
                 }
 
                 let mut next = false;
-                let _ = host.models_mut().update(&listening, |v| {
+                let _ = host.update_model(&listening, |v| {
                     *v = !*v;
                     next = *v;
                 });
 
                 if let Some(cb) = on_listening_change.clone() {
-                    cb(host, action_cx, next);
+                    cb(host, next);
                 }
 
-                host.notify(action_cx);
-                host.request_redraw(action_cx.window);
+                host.notify();
+                host.request_redraw();
             });
 
             let label: Arc<str> = Arc::from(if listening_now {
@@ -327,8 +329,8 @@ fn button_style_for_state(theme: &fret_ui::ThemeSnapshot, listening: bool) -> Bu
         )))
 }
 
-fn speech_input_pulse_ring<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn speech_input_pulse_ring(
+    cx: &mut ElementContext<'_>,
     theme: &fret_ui::ThemeSnapshot,
     progress: f32,
     center: Point,

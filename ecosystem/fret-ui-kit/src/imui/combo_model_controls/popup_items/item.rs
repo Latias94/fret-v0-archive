@@ -1,7 +1,5 @@
 use std::sync::Arc;
 
-use fret_ui::UiHost;
-
 use super::ComboModelItemsInput;
 use crate::imui::{SelectableOptions, UiWriterImUiFacadeExt};
 
@@ -11,7 +9,7 @@ pub(super) struct ComboModelItemInput<'a, 'b> {
     pub(super) owner: &'a ComboModelItemsInput<'b>,
 }
 
-pub(super) fn render_combo_model_item<H: UiHost, W: UiWriterImUiFacadeExt<H> + ?Sized>(
+pub(super) fn render_combo_model_item<H, W: UiWriterImUiFacadeExt<H> + ?Sized>(
     ui: &mut W,
     input: ComboModelItemInput<'_, '_>,
 ) {

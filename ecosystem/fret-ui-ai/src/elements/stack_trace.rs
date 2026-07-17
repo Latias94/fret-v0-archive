@@ -8,14 +8,14 @@ use fret_core::{
     TextOverflow, TextStyle, TextWrap, Transform2D,
 };
 use fret_icons::ids;
-use fret_runtime::{Effect, Model};
-use fret_ui::action::{ActionCx, UiActionHost};
+use fret_runtime::Model;
+use fret_ui::action::ActionCx;
 use fret_ui::element::{
     AnyElement, ContainerProps, InteractivityGateProps, LayoutStyle, Length, PressableA11y,
     PressableProps, SemanticsDecoration, SemanticsProps, SizeStyle, TextProps,
     VisualTransformProps,
 };
-use fret_ui::{ElementContext, Invalidation, Theme, UiHost};
+use fret_ui::{ElementContext, Invalidation, Theme};
 use fret_ui_kit::declarative::chrome::centered_fixed_chrome_pressable_with_id_props;
 use fret_ui_kit::declarative::controllable_state;
 use fret_ui_kit::declarative::icon as decl_icon;
@@ -33,9 +33,9 @@ use super::clipboard_copy::{
 };
 
 pub type OnStackTraceFilePathClick =
-    Arc<dyn Fn(&mut dyn UiActionHost, ActionCx, Arc<str>, Option<u32>, Option<u32>) + 'static>;
+    Arc<dyn for<'a> Fn(&mut ActionCx<'a>, Arc<str>, Option<u32>, Option<u32>) + 'static>;
 
-fn hidden<H: UiHost>(cx: &mut ElementContext<'_, H>) -> AnyElement {
+fn hidden(cx: &mut ElementContext<'_>) -> AnyElement {
     cx.interactivity_gate_props(
         InteractivityGateProps {
             layout: LayoutStyle::default(),
@@ -102,7 +102,7 @@ struct StackTraceContext {
     on_file_path_click: Option<OnStackTraceFilePathClick>,
 }
 
-fn use_stack_trace_context<H: UiHost>(cx: &ElementContext<'_, H>) -> Option<StackTraceContext> {
+fn use_stack_trace_context(cx: &ElementContext<'_>) -> Option<StackTraceContext> {
     cx.provided::<StackTraceContext>().cloned()
 }
 
@@ -232,18 +232,9 @@ pub fn parse_stack_trace(raw: impl Into<Arc<str>>) -> ParsedStackTrace {
 #[derive(Clone)]
 pub struct StackTraceCopyButton {
     raw: Option<Arc<str>>,
-    on_copy: Option<
-        Arc<dyn Fn(&mut dyn fret_ui::action::UiActionHost, fret_ui::action::ActionCx) + 'static>,
-    >,
-    on_error: Option<
-        Arc<
-            dyn Fn(
-                    &mut dyn fret_ui::action::UiActionHost,
-                    fret_ui::action::ActionCx,
-                    ClipboardAccessError,
-                ) + 'static,
-        >,
-    >,
+    on_copy: Option<Arc<dyn for<'a> Fn(&mut fret_ui::action::ActionCx<'a>) + 'static>>,
+    on_error:
+        Option<Arc<dyn Fn(&mut fret_ui::action::ActionCx<'_>, ClipboardAccessError) + 'static>>,
     timeout: Duration,
     test_id: Option<Arc<str>>,
     copied_marker_test_id: Option<Arc<str>>,
@@ -287,9 +278,7 @@ impl StackTraceCopyButton {
     /// Called after clipboard write completion succeeds.
     pub fn on_copy(
         mut self,
-        on_copy: Arc<
-            dyn Fn(&mut dyn fret_ui::action::UiActionHost, fret_ui::action::ActionCx) + 'static,
-        >,
+        on_copy: Arc<dyn for<'a> Fn(&mut fret_ui::action::ActionCx<'a>) + 'static>,
     ) -> Self {
         self.on_copy = Some(on_copy);
         self
@@ -298,13 +287,7 @@ impl StackTraceCopyButton {
     /// Called after clipboard write completion fails.
     pub fn on_error(
         mut self,
-        on_error: Arc<
-            dyn Fn(
-                    &mut dyn fret_ui::action::UiActionHost,
-                    fret_ui::action::ActionCx,
-                    ClipboardAccessError,
-                ) + 'static,
-        >,
+        on_error: Arc<dyn Fn(&mut fret_ui::action::ActionCx<'_>, ClipboardAccessError) + 'static>,
     ) -> Self {
         self.on_error = Some(on_error);
         self
@@ -328,7 +311,7 @@ impl StackTraceCopyButton {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let Some(raw) = self
             .raw
             .or_else(|| use_stack_trace_context(cx).map(|ctx| ctx.raw))
@@ -356,12 +339,12 @@ impl StackTraceCopyButton {
                 id,
                 Arc::new({
                     let feedback = feedback.clone();
-                    move |host, action_cx, token| {
+                    move |host, token| {
                         if !handle_reset_timer(&feedback, token) {
                             return false;
                         }
-                        host.notify(action_cx);
-                        host.request_redraw(action_cx.window);
+                        host.notify();
+                        host.request_redraw();
                         true
                     }
                 }),
@@ -371,33 +354,26 @@ impl StackTraceCopyButton {
                 let feedback = feedback.clone();
                 let on_copy = on_copy.clone();
                 let on_error = on_error.clone();
-                Arc::new(move |host, action_cx, token, outcome| {
+                Arc::new(move |host, token, outcome| {
                     let Some(result) =
-                        finish_request(&feedback, token, outcome, || host.next_timer_token())
+                        finish_request(&feedback, token, outcome, |prev_reset, succeeded| {
+                            if let Some(prev_reset) = prev_reset {
+                                host.cancel_timer(prev_reset);
+                            }
+                            succeeded.then(|| host.set_timer(timeout, None))
+                        })
                     else {
                         return false;
                     };
-
-                    if let Some(prev_reset) = result.prev_reset {
-                        host.push_effect(Effect::CancelTimer { token: prev_reset });
-                    }
-                    if let Some(reset_token) = result.next_reset {
-                        host.push_effect(Effect::SetTimer {
-                            window: Some(action_cx.window),
-                            token: reset_token,
-                            after: timeout,
-                            repeat: None,
-                        });
-                    }
                     if let Some(error) = result.error {
                         if let Some(on_error) = on_error.as_ref() {
-                            on_error(host, action_cx, error);
+                            on_error(host, error);
                         }
                     } else if let Some(on_copy) = on_copy.as_ref() {
-                        on_copy(host, action_cx);
+                        on_copy(host);
                     }
-                    host.notify(action_cx);
-                    host.request_redraw(action_cx.window);
+                    host.notify();
+                    host.request_redraw();
                     true
                 })
             });
@@ -405,19 +381,12 @@ impl StackTraceCopyButton {
             cx.pressable_on_activate({
                 let raw = raw.clone();
                 let feedback = feedback.clone();
-                Arc::new(move |host, action_cx, _reason| {
-                    let Some(request) = begin_request(&feedback, || host.next_clipboard_token())
-                    else {
-                        return;
-                    };
-
-                    if let Some(prev_reset) = request.prev_reset {
-                        host.push_effect(Effect::CancelTimer { token: prev_reset });
-                    }
-                    host.push_effect(Effect::ClipboardWriteText {
-                        window: action_cx.window,
-                        token: request.clipboard_token,
-                        text: raw.to_string(),
+                Arc::new(move |host, _reason| {
+                    let _ = begin_request(&feedback, |prev_reset| {
+                        if let Some(prev_reset) = prev_reset {
+                            host.cancel_timer(prev_reset);
+                        }
+                        host.write_clipboard_text(raw.to_string())
                     });
                 })
             });
@@ -542,7 +511,7 @@ impl StackTraceHeader {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let Some(context) = use_stack_trace_context(cx) else {
             return hidden(cx);
         };
@@ -606,7 +575,7 @@ impl StackTraceError {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
         let error_fg = theme
             .color_by_key("destructive")
@@ -668,7 +637,7 @@ impl StackTraceErrorType {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
         let context = use_stack_trace_context(cx);
         let text = self
@@ -727,7 +696,7 @@ impl StackTraceErrorMessage {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
         let context = use_stack_trace_context(cx);
         let text = self
@@ -790,7 +759,7 @@ impl StackTraceActions {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let mut children = self.children;
         if children.is_empty() {
             children = vec![
@@ -828,7 +797,7 @@ impl StackTraceExpandButton {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
         let Some(context) = use_stack_trace_context(cx) else {
             return hidden(cx);
@@ -910,7 +879,7 @@ impl StackTraceContent {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let Some(context) = use_stack_trace_context(cx) else {
             return hidden(cx);
         };
@@ -1059,7 +1028,7 @@ impl StackTraceFrames {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let context = use_stack_trace_context(cx);
         let Some(frames_src) = self
             .frames
@@ -1198,17 +1167,14 @@ impl StackTraceFrames {
                             let style_for_button = style.clone();
                             let button = cx.pressable(pressable, move |cx, _st| {
                                 if let Some(click) = click_payload.clone() {
-                                    cx.pressable_on_activate(Arc::new(
-                                        move |host, action_cx, _| {
-                                            click(
-                                                host,
-                                                action_cx,
-                                                file_path_payload.clone(),
-                                                line_payload,
-                                                col_payload,
-                                            );
-                                        },
-                                    ));
+                                    cx.pressable_on_activate(Arc::new(move |host, _| {
+                                        click(
+                                            host,
+                                            file_path_payload.clone(),
+                                            line_payload,
+                                            col_payload,
+                                        );
+                                    }));
                                 }
 
                                 vec![cx.text_props(TextProps {
@@ -1449,7 +1415,7 @@ impl StackTrace {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let max_height = self.max_height;
         let test_id_header_trigger = self.test_id_header_trigger.clone();
         let test_id_copy_button = self.test_id_copy_button.clone();
@@ -1506,10 +1472,10 @@ impl StackTrace {
         })
     }
 
-    pub fn into_element_with_children<H: UiHost>(
+    pub fn into_element_with_children(
         self,
-        cx: &mut ElementContext<'_, H>,
-        children: impl FnOnce(&mut ElementContext<'_, H>) -> Vec<AnyElement>,
+        cx: &mut ElementContext<'_>,
+        children: impl FnOnce(&mut ElementContext<'_>) -> Vec<AnyElement>,
     ) -> AnyElement {
         let trace_raw = self.trace.clone();
         let parsed = parse_stack_trace(self.trace);
@@ -1582,8 +1548,8 @@ impl StackTrace {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use fret_app::App;
     use fret_core::{AppWindowId, Point, Px, Rect, Size};
+    use fret_runtime::Application;
     use fret_ui::element::{AnyElement, ElementKind};
 
     fn bounds() -> Rect {
@@ -1654,7 +1620,7 @@ mod tests {
     #[test]
     fn stack_trace_root_provides_context_to_default_parts() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let element =
             fret_ui::elements::with_element_cx(&mut app, window, bounds(), "test", |cx| {
@@ -1676,7 +1642,7 @@ mod tests {
     #[test]
     fn stack_trace_error_type_stays_empty_when_trace_has_no_type_prefix() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let element =
             fret_ui::elements::with_element_cx(&mut app, window, bounds(), "test", |cx| {

@@ -7,19 +7,19 @@ use fret_core::{
     SemanticsRole, Size, TextOverflow, TextSpan, TextStyle, TextWrap, UnderlineStyle,
 };
 use fret_runtime::{
-    CommandId, CommandScope, Effect, InputContext, InputDispatchPhase, KeymapService, MenuBar,
-    MenuItem, MenuItemToggle, MenuItemToggleKind, Platform, PlatformCapabilities, TimerToken,
-    WhenExpr, WindowCommandGatingSnapshot, best_effort_snapshot_for_window_with_input_ctx_fallback,
+    CommandId, CommandScope, InputContext, InputDispatchPhase, MenuBar, MenuItem, MenuItemToggle,
+    MenuItemToggleKind, Platform, PlatformCapabilities, TimerToken, WhenExpr,
+    WindowCommandGatingSnapshot, best_effort_snapshot_for_window_with_input_ctx_fallback,
     format_sequence,
 };
-use fret_ui::action::{ActionCx, OnCommand, OnTimer, UiActionHost};
+use fret_ui::action::{ActionCx, OnCommand, OnTimer};
 use fret_ui::element::{
     AnyElement, ContainerProps, CrossAlign, FlexProps, LayoutStyle, Length, MainAlign, Overflow,
     PressableA11y, PressableProps, RovingFlexProps, RovingFocusProps, ScrollAxis, ScrollProps,
     SemanticsProps, SizeStyle, StyledTextProps, TextProps,
 };
 use fret_ui::elements::GlobalElementId;
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 
 use fret_ui_kit::declarative::ElementContextThemeExt;
 use fret_ui_kit::declarative::chrome::control_chrome_pressable_with_id_props;
@@ -208,8 +208,8 @@ struct InWindowMenubarBridgeState {
 }
 
 #[track_caller]
-fn ensure_last_focus_before_menubar_model<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn ensure_last_focus_before_menubar_model(
+    cx: &mut ElementContext<'_>,
     group: GlobalElementId,
 ) -> fret_runtime::Model<Option<GlobalElementId>> {
     let existing = cx.state_for(group, InWindowMenubarBridgeState::default, |st| {
@@ -227,8 +227,8 @@ fn ensure_last_focus_before_menubar_model<H: UiHost>(
 }
 
 #[track_caller]
-fn ensure_menubar_focus_is_trigger_model<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn ensure_menubar_focus_is_trigger_model(
+    cx: &mut ElementContext<'_>,
     group: GlobalElementId,
 ) -> fret_runtime::Model<bool> {
     let existing = cx.state_for(group, InWindowMenubarBridgeState::default, |st| {
@@ -246,8 +246,8 @@ fn ensure_menubar_focus_is_trigger_model<H: UiHost>(
 }
 
 #[track_caller]
-fn ensure_pending_menubar_focus_model<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn ensure_pending_menubar_focus_model(
+    cx: &mut ElementContext<'_>,
     group: GlobalElementId,
 ) -> fret_runtime::Model<Option<PendingMenubarTriggerFocus>> {
     let existing = cx.state_for(group, InWindowMenubarBridgeState::default, |st| {
@@ -265,41 +265,32 @@ fn ensure_pending_menubar_focus_model<H: UiHost>(
 }
 
 fn cancel_pending_menubar_focus(
-    host: &mut dyn UiActionHost,
+    action_cx: &mut ActionCx<'_>,
     pending_focus: &fret_runtime::Model<Option<PendingMenubarTriggerFocus>>,
 ) {
-    let pending = host.models_mut().read(pending_focus, |v| *v).ok().flatten();
+    let pending = action_cx.read_model(pending_focus, |v| *v).flatten();
     let Some(pending) = pending else {
         return;
     };
 
-    host.push_effect(Effect::CancelTimer {
-        token: pending.token,
-    });
-    let _ = host.models_mut().update(pending_focus, |v| *v = None);
+    action_cx.cancel_timer(pending.token);
+    let _ = action_cx.update_model(pending_focus, |v| *v = None);
 }
 
 fn arm_pending_menubar_focus(
-    host: &mut dyn UiActionHost,
-    window: fret_core::AppWindowId,
+    action_cx: &mut ActionCx<'_>,
     pending_focus: &fret_runtime::Model<Option<PendingMenubarTriggerFocus>>,
     target: GlobalElementId,
 ) {
-    cancel_pending_menubar_focus(host, pending_focus);
+    cancel_pending_menubar_focus(action_cx, pending_focus);
 
-    let token = host.next_timer_token();
-    let _ = host.models_mut().update(pending_focus, |v| {
+    let token = action_cx.set_timer(std::time::Duration::ZERO, None);
+    let _ = action_cx.update_model(pending_focus, |v| {
         *v = Some(PendingMenubarTriggerFocus {
             token,
             target,
             attempts: 0,
         });
-    });
-    host.push_effect(Effect::SetTimer {
-        window: Some(window),
-        token,
-        after: std::time::Duration::ZERO,
-        repeat: None,
     });
 }
 
@@ -309,29 +300,27 @@ fn focus_menu_bar_command_handler(
     last_focus_before_menubar: fret_runtime::Model<Option<GlobalElementId>>,
     pending_focus: fret_runtime::Model<Option<PendingMenubarTriggerFocus>>,
 ) -> OnCommand {
-    Arc::new(move |host, acx, command| {
+    Arc::new(move |acx, command| {
         if command.as_str() != fret_app::core_commands::FOCUS_MENU_BAR {
             return false;
         }
 
-        cancel_pending_menubar_focus(host, &pending_focus);
+        cancel_pending_menubar_focus(acx.as_action(), &pending_focus);
 
-        let active = host.models_mut().get_cloned(&group_active).flatten();
+        let active = acx.read_model(&group_active, Clone::clone).flatten();
         if let Some(active) = active {
-            let _ = host.models_mut().update(&active.open, |v| *v = false);
-            let _ = host.models_mut().update(&group_active, |v| *v = None);
-            let restore = host
-                .models_mut()
-                .get_cloned(&last_focus_before_menubar)
+            let _ = acx.update_model(&active.open, |v| *v = false);
+            let _ = acx.update_model(&group_active, |v| *v = None);
+            let restore = acx
+                .read_model(&last_focus_before_menubar, Clone::clone)
                 .flatten();
-            host.request_focus(restore.unwrap_or(active.trigger));
-            host.request_redraw(acx.window);
+            acx.request_focus(restore.unwrap_or(active.trigger));
+            acx.request_redraw();
             return true;
         }
 
-        let entries = host
-            .models_mut()
-            .get_cloned(&trigger_registry)
+        let entries = acx
+            .read_model(&trigger_registry, Clone::clone)
             .unwrap_or_default();
         let target = entries.iter().find(|e| e.enabled).cloned();
         let Some(target) = target else {
@@ -339,16 +328,16 @@ fn focus_menu_bar_command_handler(
         };
 
         let open_for_state = target.open.clone();
-        let _ = host.models_mut().update(&group_active, |v| {
+        let _ = acx.update_model(&group_active, |v| {
             *v = Some(menubar_trigger_row::MenubarActiveTrigger {
                 trigger: target.trigger,
                 open: open_for_state,
             });
         });
 
-        host.request_focus(target.trigger);
-        arm_pending_menubar_focus(host, acx.window, &pending_focus, target.trigger);
-        host.request_redraw(acx.window);
+        acx.request_focus(target.trigger);
+        arm_pending_menubar_focus(acx.as_action(), &pending_focus, target.trigger);
+        acx.request_redraw();
         true
     })
 }
@@ -358,14 +347,10 @@ fn pending_menubar_focus_timer_handler(
     focus_is_trigger: fret_runtime::Model<bool>,
     pending_focus: fret_runtime::Model<Option<PendingMenubarTriggerFocus>>,
 ) -> OnTimer {
-    Arc::new(move |host, acx, token| {
+    Arc::new(move |acx, token| {
         const MAX_ATTEMPTS: u32 = 4;
 
-        let pending = host
-            .models_mut()
-            .read(&pending_focus, |v| *v)
-            .ok()
-            .flatten();
+        let pending = acx.read_model(&pending_focus, |v| *v).flatten();
         let Some(pending) = pending else {
             return false;
         };
@@ -373,40 +358,36 @@ fn pending_menubar_focus_timer_handler(
             return false;
         }
 
-        let active = host.models_mut().get_cloned(&group_active).flatten();
+        let active = acx.read_model(&group_active, Clone::clone).flatten();
         let Some(active) = active else {
-            let _ = host.models_mut().update(&pending_focus, |v| *v = None);
+            let _ = acx.update_model(&pending_focus, |v| *v = None);
             return true;
         };
         if active.trigger != pending.target {
-            let _ = host.models_mut().update(&pending_focus, |v| *v = None);
+            let _ = acx.update_model(&pending_focus, |v| *v = None);
             return true;
         }
 
-        let trigger_focused = host
-            .models_mut()
-            .read(&focus_is_trigger, |v| *v)
-            .ok()
-            .unwrap_or(false);
+        let trigger_focused = acx.read_model(&focus_is_trigger, |v| *v).unwrap_or(false);
         if trigger_focused {
-            let _ = host.models_mut().update(&pending_focus, |v| *v = None);
+            let _ = acx.update_model(&pending_focus, |v| *v = None);
             return true;
         }
 
-        host.request_focus(pending.target);
-        host.request_redraw(acx.window);
+        acx.request_focus(pending.target);
+        acx.request_redraw();
         if pending.attempts >= MAX_ATTEMPTS {
-            let _ = host.models_mut().update(&pending_focus, |v| *v = None);
+            let _ = acx.update_model(&pending_focus, |v| *v = None);
             return true;
         }
 
-        let retry_token = host.next_timer_token();
         let retry_after = if pending.attempts == 0 {
             std::time::Duration::ZERO
         } else {
             std::time::Duration::from_millis(16)
         };
-        let _ = host.models_mut().update(&pending_focus, |v| {
+        let retry_token = acx.set_timer(retry_after, None);
+        let _ = acx.update_model(&pending_focus, |v| {
             if v.is_some_and(|current| current.token == token) {
                 *v = Some(PendingMenubarTriggerFocus {
                     token: retry_token,
@@ -415,18 +396,12 @@ fn pending_menubar_focus_timer_handler(
                 });
             }
         });
-        host.push_effect(Effect::SetTimer {
-            window: Some(acx.window),
-            token: retry_token,
-            after: retry_after,
-            repeat: None,
-        });
         true
     })
 }
 
-pub fn install_in_window_menubar_focus_bridge<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn install_in_window_menubar_focus_bridge(
+    cx: &mut ElementContext<'_>,
     element: GlobalElementId,
     handle: &InWindowMenubarFocusHandle,
 ) {
@@ -469,8 +444,8 @@ pub fn install_in_window_menubar_focus_bridge<H: UiHost>(
     );
     cx.key_on_key_down_for(
         element,
-        Arc::new(move |host, acx, down| {
-            on_alt(host, acx, down) || on_mnemonic(host, acx, down) || on_escape(host, acx, down)
+        Arc::new(move |acx, down| {
+            on_alt(acx, down) || on_mnemonic(acx, down) || on_escape(acx, down)
         }),
     );
 }
@@ -565,8 +540,8 @@ fn menu_bar_command_ids(menu_bar: &MenuBar) -> Vec<CommandId> {
     commands
 }
 
-fn command_item<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn command_item(
+    cx: &mut ElementContext<'_>,
     command: &CommandId,
     item_when: Option<&WhenExpr>,
     toggle: Option<MenuItemToggle>,
@@ -578,15 +553,22 @@ fn command_item<H: UiHost>(
         Some(meta) => {
             let shortcut = if opts.include_shortcuts {
                 cx.app
-                    .global::<KeymapService>()
-                    .and_then(|svc| {
-                        svc.keymap
-                            .display_shortcut_for_command_sequence_with_key_contexts(
-                                shortcut_base_ctx,
-                                gating.key_contexts(),
-                                command,
-                            )
-                    })
+                    .read_optional_resource(
+                        cx.app.app_scope(),
+                        fret_runtime::ui_resources::KEYMAP,
+                        |service| {
+                            service
+                                .keymap
+                                .display_shortcut_for_command_sequence_with_key_contexts(
+                                    shortcut_base_ctx,
+                                    gating.key_contexts(),
+                                    command,
+                                )
+                        },
+                    )
+                    .ok()
+                    .flatten()
+                    .flatten()
                     .or_else(|| {
                         meta.default_keybindings
                             .iter()
@@ -706,8 +688,8 @@ fn sanitize_entries(entries: Vec<InWindowMenuEntry>) -> Vec<InWindowMenuEntry> {
     out
 }
 
-fn build_entries<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn build_entries(
+    cx: &mut ElementContext<'_>,
     items: &[MenuItem],
     gating: &WindowCommandGatingSnapshot,
     shortcut_base_ctx: &InputContext,
@@ -780,8 +762,8 @@ fn build_entries<H: UiHost>(
 ///
 /// This bridge intentionally does not depend on `fret-ui-shadcn` so apps can choose their own
 /// chrome/recipe layer while keeping menu structure derived from commands (ADR 0023).
-pub fn menubar_from_runtime<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn menubar_from_runtime(
+    cx: &mut ElementContext<'_>,
     menu_bar: &MenuBar,
     opts: MenubarFromRuntimeOptions,
 ) -> AnyElement {
@@ -789,8 +771,8 @@ pub fn menubar_from_runtime<H: UiHost>(
     el
 }
 
-pub fn menubar_from_runtime_with_focus_handle<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn menubar_from_runtime_with_focus_handle(
+    cx: &mut ElementContext<'_>,
     menu_bar: &MenuBar,
     opts: MenubarFromRuntimeOptions,
 ) -> (AnyElement, InWindowMenubarFocusHandle) {
@@ -824,7 +806,7 @@ pub fn menubar_from_runtime_with_focus_handle<H: UiHost>(
     );
     cx.key_on_key_down_for(
         group,
-        Arc::new(move |host, acx, down| on_mnemonic(host, acx, down) || on_escape(host, acx, down)),
+        Arc::new(move |acx, down| on_mnemonic(acx, down) || on_escape(acx, down)),
     );
 
     let fallback_ctx = menu_fallback_input_context(cx, opts.platform);
@@ -1041,8 +1023,8 @@ pub fn menubar_from_runtime_with_focus_handle<H: UiHost>(
 }
 
 #[track_caller]
-fn render_menu_from_runtime<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn render_menu_from_runtime(
+    cx: &mut ElementContext<'_>,
     group_active: fret_runtime::Model<Option<menubar_trigger_row::MenubarActiveTrigger>>,
     trigger_registry: fret_runtime::Model<Vec<menubar_trigger_row::MenubarTriggerRowEntry>>,
     last_focus_before_menubar: fret_runtime::Model<Option<GlobalElementId>>,
@@ -1121,10 +1103,10 @@ fn render_menu_from_runtime<H: UiHost>(
                 patient_click_sticky,
                 patient_click_timer,
             ));
-            cx.pressable_add_on_pointer_down(Arc::new(move |host, action_cx, down| {
+            cx.pressable_add_on_pointer_down(Arc::new(move |action_cx, down| {
                 if down.button == fret_core::MouseButton::Left {
-                    host.request_focus(trigger_id);
-                    host.request_redraw(action_cx.window);
+                    action_cx.request_focus(trigger_id);
+                    action_cx.request_redraw();
                 }
                 fret_ui::action::PressablePointerDownResult::Continue
             }));
@@ -1148,7 +1130,7 @@ fn render_menu_from_runtime<H: UiHost>(
 
             let overlay_root_name = menu::menubar_root_name(trigger_id);
             let content_id_for_trigger =
-                menu::content_panel::menu_content_semantics_id::<H>(cx, &overlay_root_name);
+                menu::content_panel::menu_content_semantics_id(cx, &overlay_root_name);
 
             let trigger_bg = if is_open {
                 Some(bg_open)
@@ -1247,8 +1229,8 @@ fn render_menu_from_runtime<H: UiHost>(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn request_menu_overlay<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn request_menu_overlay(
+    cx: &mut ElementContext<'_>,
     theme: fret_ui::ThemeSnapshot,
     trigger_id: GlobalElementId,
     open: fret_runtime::Model<bool>,
@@ -1519,16 +1501,14 @@ fn request_menu_overlay<H: UiHost>(
             (children, Some(dismissible_on_pointer_move))
         });
 
-    let on_dismiss_request: Option<OnDismissRequest> = Some(Arc::new(move |host, acx, req| {
-        let _ = host.models_mut().update(&open_for_dismiss, |v| *v = false);
+    let on_dismiss_request: Option<OnDismissRequest> = Some(Arc::new(move |acx, req| {
+        let _ = acx.update_model(&open_for_dismiss, |v| *v = false);
         if matches!(req.reason, DismissReason::Escape) {
-            arm_pending_menubar_focus(host, acx.window, &pending_focus, trigger_id);
+            arm_pending_menubar_focus(acx, &pending_focus, trigger_id);
         } else {
-            let _ = host
-                .models_mut()
-                .update(&group_active_for_dismiss, |v| *v = None);
+            let _ = acx.update_model(&group_active_for_dismiss, |v| *v = None);
         }
-        host.request_redraw(acx.window);
+        acx.request_redraw();
     }));
 
     let keyboard_entry_focus = first_item_focus_id.get().or_else(|| content_focus_id.get());
@@ -1553,8 +1533,8 @@ fn request_menu_overlay<H: UiHost>(
     OverlayController::request(cx, request);
 }
 
-fn render_menu_entries<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn render_menu_entries(
+    cx: &mut ElementContext<'_>,
     theme: fret_ui::ThemeSnapshot,
     entries: &[InWindowMenuEntry],
     open: fret_runtime::Model<bool>,
@@ -1636,8 +1616,8 @@ fn render_menu_entries<H: UiHost>(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn render_menu_item<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn render_menu_item(
+    cx: &mut ElementContext<'_>,
     theme: fret_ui::ThemeSnapshot,
     item: &InWindowMenuItem,
     open: fret_runtime::Model<bool>,
@@ -1697,7 +1677,7 @@ fn render_menu_item<H: UiHost>(
             );
 
             let overlay_root_name = menu::root::menu_overlay_root_name(item_id);
-            let submenu_content_id = menu::sub_content::submenu_content_semantics_id::<H>(
+            let submenu_content_id = menu::sub_content::submenu_content_semantics_id(
                 cx,
                 &overlay_root_name,
                 &item.value,
@@ -1741,21 +1721,17 @@ fn render_menu_item<H: UiHost>(
         if let Some(command) = item.command.clone() {
             let open_for_close = open.clone();
             let group_active_for_close = group_active.clone();
-            cx.pressable_add_on_activate(Arc::new(
-                move |host: &mut dyn UiActionHost, acx: ActionCx, _reason| {
-                    host.dispatch_command(Some(acx.window), command.clone());
-                    let _ = host.models_mut().update(&open_for_close, |v| *v = false);
-                    let _ = host
-                        .models_mut()
-                        .update(&group_active_for_close, |v| *v = None);
-                    host.request_redraw(acx.window);
-                },
-            ));
+            cx.pressable_add_on_activate(Arc::new(move |acx, reason| {
+                acx.dispatch_command(command.clone(), reason);
+                let _ = acx.update_model(&open_for_close, |v| *v = false);
+                let _ = acx.update_model(&group_active_for_close, |v| *v = None);
+                acx.request_redraw();
+            }));
         }
-        cx.pressable_add_on_pointer_down(Arc::new(move |host, action_cx, down| {
+        cx.pressable_add_on_pointer_down(Arc::new(move |action_cx, down| {
             if down.button == fret_core::MouseButton::Left {
-                host.request_focus(item_id);
-                host.request_redraw(action_cx.window);
+                action_cx.request_focus(item_id);
+                action_cx.request_redraw();
             }
             fret_ui::action::PressablePointerDownResult::Continue
         }));
@@ -1915,10 +1891,7 @@ fn render_menu_item<H: UiHost>(
     })
 }
 
-fn menu_fallback_input_context<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-    platform: Platform,
-) -> InputContext {
+fn menu_fallback_input_context(cx: &mut ElementContext<'_>, platform: Platform) -> InputContext {
     let caps = cx
         .app
         .global::<PlatformCapabilities>()
@@ -1969,53 +1942,12 @@ impl Default for MenubarFromRuntimeOptions {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use fret_app::App;
     #[cfg(feature = "shadcn")]
     use fret_core::{Point, Px, Rect, Size};
-    use fret_runtime::{CommandId, Effect};
+    use fret_runtime::{Application, CommandId, Effect};
     #[cfg(feature = "shadcn")]
     use fret_runtime::{Menu, MenuBar, MenuItem};
-    use fret_ui::action::{ActionCx, UiActionHost, UiFocusActionHost};
-    #[cfg(feature = "shadcn")]
     use fret_ui::tree::UiTree;
-    use std::cell::Cell;
-
-    struct Host<'a> {
-        app: &'a mut App,
-        last_focus_requested: Cell<Option<GlobalElementId>>,
-    }
-
-    impl UiActionHost for Host<'_> {
-        fn models_mut(&mut self) -> &mut fret_runtime::ModelStore {
-            self.app.models_mut()
-        }
-
-        fn push_effect(&mut self, effect: Effect) {
-            self.app.push_effect(effect);
-        }
-
-        fn request_redraw(&mut self, window: fret_core::AppWindowId) {
-            self.app.request_redraw(window);
-        }
-
-        fn next_timer_token(&mut self) -> TimerToken {
-            self.app.next_timer_token()
-        }
-
-        fn next_clipboard_token(&mut self) -> fret_runtime::ClipboardToken {
-            self.app.next_clipboard_token()
-        }
-
-        fn next_share_sheet_token(&mut self) -> fret_runtime::ShareSheetToken {
-            self.app.next_share_sheet_token()
-        }
-    }
-
-    impl UiFocusActionHost for Host<'_> {
-        fn request_focus(&mut self, target: GlobalElementId) {
-            self.last_focus_requested.set(Some(target));
-        }
-    }
 
     fn plain_item(label: &str) -> InWindowMenuItem {
         InWindowMenuItem {
@@ -2128,20 +2060,18 @@ mod tests {
     #[test]
     fn focus_menu_bar_command_arms_zero_delay_focus_retry_for_first_enabled_trigger() {
         let window = fret_core::AppWindowId::default();
-        let mut app = App::new();
-        let mut host = Host {
-            app: &mut app,
-            last_focus_requested: Cell::new(None),
-        };
+        let mut app = Application::new();
+        let mut ui = UiTree::new();
+        ui.set_window(window);
 
         let target = GlobalElementId(7);
         let prior_focus = GlobalElementId(9);
-        let open = host.models_mut().insert(false);
-        let disabled_open = host.models_mut().insert(false);
+        let open = app.models_mut().insert(false);
+        let disabled_open = app.models_mut().insert(false);
         let group_active: fret_runtime::Model<Option<menubar_trigger_row::MenubarActiveTrigger>> =
-            host.models_mut().insert(None);
-        let focus_is_trigger = host.models_mut().insert(false);
-        let trigger_registry = host.models_mut().insert(vec![
+            app.models_mut().insert(None);
+        let focus_is_trigger = app.models_mut().insert(false);
+        let trigger_registry = app.models_mut().insert(vec![
             menubar_trigger_row::MenubarTriggerRowEntry {
                 logical_key: Arc::from("disabled"),
                 trigger: GlobalElementId(3),
@@ -2157,8 +2087,8 @@ mod tests {
                 mnemonic: Some('f'),
             },
         ]);
-        let last_focus_before_menubar = host.models_mut().insert(Some(prior_focus));
-        let pending_focus = host.models_mut().insert(None);
+        let last_focus_before_menubar = app.models_mut().insert(Some(prior_focus));
+        let pending_focus = app.models_mut().insert(None);
 
         let on_command = focus_menu_bar_command_handler(
             group_active.clone(),
@@ -2166,33 +2096,25 @@ mod tests {
             last_focus_before_menubar,
             pending_focus.clone(),
         );
-        assert!(on_command(
-            &mut host,
-            ActionCx {
-                window,
-                target: GlobalElementId(1),
-            },
-            CommandId::from(fret_app::core_commands::FOCUS_MENU_BAR),
-        ));
-        assert_eq!(host.last_focus_requested.get(), Some(target));
+        assert!(
+            ui.invoke_focus_action(&mut app, window, GlobalElementId(1), |cx| {
+                on_command(cx, CommandId::from(fret_app::core_commands::FOCUS_MENU_BAR))
+            })
+        );
 
-        let active = host
-            .models_mut()
+        let active = app
+            .models()
             .read(&group_active, |v| v.clone())
             .ok()
             .flatten();
         assert_eq!(active.as_ref().map(|v| v.trigger), Some(target));
 
-        let pending = host
-            .models_mut()
-            .read(&pending_focus, |v| *v)
-            .ok()
-            .flatten();
+        let pending = app.models().read(&pending_focus, |v| *v).ok().flatten();
         let pending = pending.expect("pending menubar focus");
         assert_eq!(pending.target, target);
         assert_eq!(pending.attempts, 0);
 
-        let effects = host.app.flush_effects();
+        let effects = app.flush_effects();
         assert!(
             effects.iter().any(|effect| matches!(
                 effect,
@@ -2202,23 +2124,18 @@ mod tests {
             "expected a zero-delay focus retry timer"
         );
 
-        host.last_focus_requested.set(None);
         let on_timer = pending_menubar_focus_timer_handler(
             group_active,
             focus_is_trigger.clone(),
             pending_focus.clone(),
         );
-        assert!(on_timer(
-            &mut host,
-            ActionCx {
-                window,
-                target: GlobalElementId(1),
-            },
-            pending.token,
-        ));
-        assert_eq!(host.last_focus_requested.get(), Some(target));
-        let pending_retry = host
-            .models_mut()
+        assert!(
+            ui.invoke_focus_action(&mut app, window, GlobalElementId(1), |cx| {
+                on_timer(cx, pending.token)
+            })
+        );
+        let pending_retry = app
+            .models()
             .read(&pending_focus, |v| *v)
             .ok()
             .flatten()
@@ -2226,7 +2143,7 @@ mod tests {
         assert_eq!(pending_retry.target, target);
         assert_eq!(pending_retry.attempts, 1);
 
-        let retry_effects = host.app.flush_effects();
+        let retry_effects = app.flush_effects();
         assert!(
             retry_effects.iter().any(|effect| matches!(
                 effect,
@@ -2236,19 +2153,14 @@ mod tests {
             "expected first retry to stay on the next tick"
         );
 
-        let _ = host.models_mut().update(&focus_is_trigger, |v| *v = true);
-        host.last_focus_requested.set(None);
-        assert!(on_timer(
-            &mut host,
-            ActionCx {
-                window,
-                target: GlobalElementId(1),
-            },
-            pending_retry.token,
-        ));
-        assert_eq!(host.last_focus_requested.get(), None);
+        let _ = app.models_mut().update(&focus_is_trigger, |v| *v = true);
         assert!(
-            host.models_mut()
+            ui.invoke_focus_action(&mut app, window, GlobalElementId(1), |cx| {
+                on_timer(cx, pending_retry.token)
+            })
+        );
+        assert!(
+            app.models()
                 .read(&pending_focus, |v| *v)
                 .ok()
                 .flatten()
@@ -2260,25 +2172,23 @@ mod tests {
     #[test]
     fn focus_menu_bar_command_cancels_pending_retry_when_toggling_off() {
         let window = fret_core::AppWindowId::default();
-        let mut app = App::new();
-        let mut host = Host {
-            app: &mut app,
-            last_focus_requested: Cell::new(None),
-        };
+        let mut app = Application::new();
+        let mut ui = UiTree::new();
+        ui.set_window(window);
 
         let active_trigger = GlobalElementId(11);
         let restore_focus = GlobalElementId(42);
-        let open = host.models_mut().insert(true);
+        let open = app.models_mut().insert(true);
         let group_active: fret_runtime::Model<Option<menubar_trigger_row::MenubarActiveTrigger>> =
-            host.models_mut()
+            app.models_mut()
                 .insert(Some(menubar_trigger_row::MenubarActiveTrigger {
                     trigger: active_trigger,
                     open: open.clone(),
                 }));
-        let trigger_registry = host.models_mut().insert(Vec::new());
-        let last_focus_before_menubar = host.models_mut().insert(Some(restore_focus));
-        let token = host.next_timer_token();
-        let pending_focus = host.models_mut().insert(Some(PendingMenubarTriggerFocus {
+        let trigger_registry = app.models_mut().insert(Vec::new());
+        let last_focus_before_menubar = app.models_mut().insert(Some(restore_focus));
+        let token = app.next_timer_token();
+        let pending_focus = app.models_mut().insert(Some(PendingMenubarTriggerFocus {
             token,
             target: active_trigger,
             attempts: 2,
@@ -2290,18 +2200,14 @@ mod tests {
             last_focus_before_menubar,
             pending_focus.clone(),
         );
-        assert!(on_command(
-            &mut host,
-            ActionCx {
-                window,
-                target: GlobalElementId(2),
-            },
-            CommandId::from(fret_app::core_commands::FOCUS_MENU_BAR),
-        ));
-
-        assert_eq!(host.last_focus_requested.get(), Some(restore_focus));
         assert!(
-            host.models_mut()
+            ui.invoke_focus_action(&mut app, window, GlobalElementId(2), |cx| {
+                on_command(cx, CommandId::from(fret_app::core_commands::FOCUS_MENU_BAR))
+            })
+        );
+
+        assert!(
+            app.models()
                 .read(&group_active, |v| v.clone())
                 .ok()
                 .flatten()
@@ -2309,7 +2215,7 @@ mod tests {
             "expected menubar active state to clear"
         );
         assert!(
-            host.models_mut()
+            app.models()
                 .read(&pending_focus, |v| *v)
                 .ok()
                 .flatten()
@@ -2317,11 +2223,11 @@ mod tests {
             "expected pending retry timer to clear"
         );
         assert!(
-            !host.models_mut().read(&open, |v| *v).ok().unwrap_or(true),
+            !app.models().read(&open, |v| *v).ok().unwrap_or(true),
             "expected active menu to close"
         );
 
-        let effects = host.app.flush_effects();
+        let effects = app.flush_effects();
         assert!(
             effects.iter().any(|effect| matches!(
                 effect,
@@ -2335,7 +2241,6 @@ mod tests {
     #[test]
     fn escape_unwinds_submenu_then_menu_and_restores_focus() {
         use crate::shadcn::themes::{ShadcnBaseColor, ShadcnColorScheme, apply_shadcn_new_york};
-        use fret_app::App;
         use fret_runtime::Effect;
         use fret_ui_kit::OverlayController;
 
@@ -2433,8 +2338,8 @@ mod tests {
         }
 
         fn render_frame(
-            ui: &mut UiTree<App>,
-            app: &mut App,
+            ui: &mut UiTree,
+            app: &mut Application,
             services: &mut dyn fret_core::UiServices,
             window: fret_core::AppWindowId,
             bounds: Rect,
@@ -2509,8 +2414,8 @@ mod tests {
         }
 
         fn press_key(
-            ui: &mut UiTree<App>,
-            app: &mut App,
+            ui: &mut UiTree,
+            app: &mut Application,
             services: &mut dyn fret_core::UiServices,
             key: fret_core::KeyCode,
         ) {
@@ -2534,8 +2439,8 @@ mod tests {
         }
 
         fn pointer_up(
-            ui: &mut UiTree<App>,
-            app: &mut App,
+            ui: &mut UiTree,
+            app: &mut Application,
             services: &mut dyn fret_core::UiServices,
             at: Point,
             is_click: bool,
@@ -2556,8 +2461,8 @@ mod tests {
         }
 
         fn pointer_down(
-            ui: &mut UiTree<App>,
-            app: &mut App,
+            ui: &mut UiTree,
+            app: &mut Application,
             services: &mut dyn fret_core::UiServices,
             at: Point,
         ) {
@@ -2583,7 +2488,7 @@ mod tests {
         }
 
         let window = fret_core::AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         app.set_global(fret_runtime::PlatformCapabilities::default());
         app.commands_mut().register(
             CommandId::from("test.noop"),
@@ -2591,7 +2496,7 @@ mod tests {
                 .with_scope(fret_runtime::CommandScope::Widget),
         );
 
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let mut services = FakeServices::default();
@@ -2679,7 +2584,6 @@ mod tests {
     #[test]
     fn focus_menu_bar_active_mnemonic_works_when_trigger_child_has_focus() {
         use crate::shadcn::themes::{ShadcnBaseColor, ShadcnColorScheme, apply_shadcn_new_york};
-        use fret_app::App;
         use fret_ui_kit::OverlayController;
         use std::cell::{Cell, RefCell};
         use std::rc::Rc;
@@ -2820,8 +2724,8 @@ mod tests {
         }
 
         fn press_key(
-            ui: &mut UiTree<App>,
-            app: &mut App,
+            ui: &mut UiTree,
+            app: &mut Application,
             services: &mut dyn fret_core::UiServices,
             key: fret_core::KeyCode,
         ) {
@@ -2845,8 +2749,8 @@ mod tests {
         }
 
         fn render_frame(
-            ui: &mut UiTree<App>,
-            app: &mut App,
+            ui: &mut UiTree,
+            app: &mut Application,
             services: &mut dyn fret_core::UiServices,
             window: fret_core::AppWindowId,
             bounds: Rect,
@@ -2912,11 +2816,9 @@ mod tests {
                         });
                         cx.key_add_on_key_down_capture_for(
                             content.id,
-                            Arc::new(move |host, _acx, down| {
+                            Arc::new(move |acx, down| {
                                 if down.key == fret_core::KeyCode::KeyF {
-                                    let _ = host
-                                        .models_mut()
-                                        .update(&panel_key_capture_count, |v| *v += 1);
+                                    let _ = acx.update_model(&panel_key_capture_count, |v| *v += 1);
                                 }
                                 false
                             }),
@@ -2925,11 +2827,10 @@ mod tests {
                             install_in_window_menubar_focus_bridge(cx, content.id, &handle);
                             cx.key_add_on_key_down_for(
                                 content.id,
-                                Arc::new(move |host, _acx, down| {
+                                Arc::new(move |acx, down| {
                                     if down.key == fret_core::KeyCode::KeyF {
-                                        let _ = host
-                                            .models_mut()
-                                            .update(&panel_key_tail_count, |v| *v += 1);
+                                        let _ =
+                                            acx.update_model(&panel_key_tail_count, |v| *v += 1);
                                     }
                                     false
                                 }),
@@ -2949,10 +2850,10 @@ mod tests {
         }
 
         let window = fret_core::AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         app.set_global(fret_runtime::PlatformCapabilities::default());
 
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let mut services = FakeServices::default();
@@ -2996,8 +2897,8 @@ mod tests {
         );
         assert_focus_test_id(&snap, "before-menubar");
 
-        let activate_menubar = |ui: &mut UiTree<App>,
-                                app: &mut App,
+        let activate_menubar = |ui: &mut UiTree,
+                                app: &mut Application,
                                 services: &mut dyn fret_core::UiServices|
          -> fret_core::SemanticsSnapshot {
             let handle = handle_out
@@ -3013,25 +2914,11 @@ mod tests {
                 handle.last_focus_before_menubar.clone(),
                 handle.pending_focus.clone(),
             );
-            let requested = {
-                let mut host = Host {
-                    app,
-                    last_focus_requested: Cell::new(None),
-                };
-                assert!(on_command(
-                    &mut host,
-                    ActionCx {
-                        window,
-                        target: GlobalElementId(1),
-                    },
-                    CommandId::from(fret_app::core_commands::FOCUS_MENU_BAR),
-                ));
-                host.last_focus_requested.get()
-            };
-            let requested = requested.expect("focus.menu_bar should request a trigger focus");
-            let requested_node = fret_ui::elements::node_for_element(app, window, requested)
-                .expect("menubar trigger node");
-            ui.set_focus(Some(requested_node));
+            assert!(
+                ui.invoke_focus_action(app, window, GlobalElementId(1), |cx| {
+                    on_command(cx, CommandId::from(fret_app::core_commands::FOCUS_MENU_BAR))
+                })
+            );
 
             let _ = render_frame(
                 ui,
@@ -3062,26 +2949,11 @@ mod tests {
                 handle.focus_is_trigger.clone(),
                 handle.pending_focus.clone(),
             );
-            let requested = {
-                let mut host = Host {
-                    app,
-                    last_focus_requested: Cell::new(None),
-                };
-                assert!(on_timer(
-                    &mut host,
-                    ActionCx {
-                        window,
-                        target: GlobalElementId(1),
-                    },
-                    pending.token,
-                ));
-                host.last_focus_requested.get()
-            };
-            if let Some(requested) = requested {
-                let requested_node = fret_ui::elements::node_for_element(app, window, requested)
-                    .expect("timer requested trigger node");
-                ui.set_focus(Some(requested_node));
-            }
+            assert!(
+                ui.invoke_focus_action(app, window, GlobalElementId(1), |cx| {
+                    on_timer(cx, pending.token)
+                })
+            );
 
             let snap = render_frame(
                 ui,
@@ -3154,17 +3026,9 @@ mod tests {
             handle.trigger_registry.clone(),
             handle.focus_is_trigger.clone(),
         );
-        let direct_handled = {
-            let mut host = Host {
-                app: &mut app,
-                last_focus_requested: Cell::new(None),
-            };
+        let direct_handled = ui.invoke_focus_action(&mut app, window, GlobalElementId(1), |cx| {
             direct_mnemonic(
-                &mut host,
-                ActionCx {
-                    window,
-                    target: GlobalElementId(1),
-                },
+                cx,
                 fret_ui::action::KeyDownCx {
                     key: fret_core::KeyCode::KeyF,
                     modifiers: fret_core::Modifiers::default(),
@@ -3172,7 +3036,7 @@ mod tests {
                     ime_composing: false,
                 },
             )
-        };
+        });
         assert!(
             direct_handled,
             "expected direct active-mnemonic handler to open the active trigger"

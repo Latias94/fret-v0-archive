@@ -68,8 +68,8 @@ impl fret_core::MaterialService for FakeUiServices {
 }
 
 fn render_todo_demo_snapshot_for_frame(
-    app: &mut App,
-    ui: &mut UiTree<App>,
+    app: &mut Application,
+    ui: &mut UiTree,
     services: &mut FakeUiServices,
     window: WindowId,
     bounds: Rect,
@@ -92,7 +92,7 @@ fn render_todo_demo_snapshot_for_frame(
         .clone()
 }
 
-fn seed_window_metrics(app: &mut App, window: WindowId, bounds: Rect, scale_factor: f32) {
+fn seed_window_metrics(app: &mut Application, window: WindowId, bounds: Rect, scale_factor: f32) {
     app.with_global_mut_untracked(WindowMetricsService::default, |svc, _app| {
         svc.set_inner_size(window, bounds.size);
         svc.set_scale_factor(window, scale_factor);
@@ -104,8 +104,8 @@ fn seed_window_metrics(app: &mut App, window: WindowId, bounds: Rect, scale_fact
 }
 
 fn render_todo_demo_runtime_snapshot_for_frame(
-    app: &mut App,
-    ui: &mut UiTree<App>,
+    app: &mut Application,
+    ui: &mut UiTree,
     services: &mut FakeUiServices,
     window: WindowId,
     bounds: Rect,
@@ -156,7 +156,7 @@ fn node_by_test_id<'a>(
 
 #[test]
 fn todo_demo_registers_vendor_icons_used_by_layout() {
-    let mut app = App::new();
+    let mut app = Application::new();
     fret_icons_lucide::app::install(&mut app);
     let icons = app
         .global::<IconRegistry>()
@@ -221,7 +221,7 @@ fn todo_demo_responsive_layout_keeps_inline_row_actions_for_non_hover_pointers()
 
 #[test]
 fn todo_demo_compact_start_snapshot_keeps_footer_filters_across_cache_reuse() {
-    let mut app = App::new();
+    let mut app = Application::new();
     install_demo_theme(&mut app);
     fret_icons_lucide::app::install(&mut app);
 
@@ -230,7 +230,7 @@ fn todo_demo_compact_start_snapshot_keeps_footer_filters_across_cache_reuse() {
         Point::new(Px(0.0), Px(0.0)),
         Size::new(Px(420.0), Px(560.0)),
     );
-    let mut ui = UiTree::<App>::new();
+    let mut ui = UiTree::new();
     ui.set_window(window);
     ui.set_view_cache_enabled(true);
     let mut services = FakeUiServices;
@@ -293,7 +293,7 @@ fn todo_demo_compact_start_snapshot_keeps_footer_filters_across_cache_reuse() {
 
 #[test]
 fn todo_demo_resize_to_compact_keeps_footer_filters_across_cache_reuse() {
-    let mut app = App::new();
+    let mut app = Application::new();
     install_demo_theme(&mut app);
     fret_icons_lucide::app::install(&mut app);
 
@@ -306,7 +306,7 @@ fn todo_demo_resize_to_compact_keeps_footer_filters_across_cache_reuse() {
         Point::new(Px(0.0), Px(0.0)),
         Size::new(Px(420.0), Px(560.0)),
     );
-    let mut ui = UiTree::<App>::new();
+    let mut ui = UiTree::new();
     ui.set_window(window);
     ui.set_view_cache_enabled(true);
     let mut services = FakeUiServices;
@@ -375,7 +375,7 @@ fn todo_demo_resize_to_compact_keeps_footer_filters_across_cache_reuse() {
 
 #[test]
 fn todo_demo_compact_start_keeps_footer_filters_after_many_reuse_frames() {
-    let mut app = App::new();
+    let mut app = Application::new();
     install_demo_theme(&mut app);
     fret_icons_lucide::app::install(&mut app);
 
@@ -384,7 +384,7 @@ fn todo_demo_compact_start_keeps_footer_filters_after_many_reuse_frames() {
         Point::new(Px(0.0), Px(0.0)),
         Size::new(Px(420.0), Px(560.0)),
     );
-    let mut ui = UiTree::<App>::new();
+    let mut ui = UiTree::new();
     ui.set_window(window);
     ui.set_view_cache_enabled(true);
     let mut services = FakeUiServices;
@@ -429,7 +429,7 @@ fn todo_demo_compact_start_keeps_footer_filters_after_many_reuse_frames() {
 
 #[test]
 fn todo_demo_view_runtime_cache_enable_transition_keeps_footer_filters_after_compact_resize() {
-    let mut app = App::new();
+    let mut app = Application::new();
     install_demo_theme(&mut app);
     fret_icons_lucide::app::install(&mut app);
 
@@ -442,7 +442,7 @@ fn todo_demo_view_runtime_cache_enable_transition_keeps_footer_filters_after_com
         Point::new(Px(0.0), Px(0.0)),
         Size::new(Px(420.0), Px(560.0)),
     );
-    let mut ui = UiTree::<App>::new();
+    let mut ui = UiTree::new();
     ui.set_window(window);
     ui.set_debug_enabled(true);
     let mut services = FakeUiServices;

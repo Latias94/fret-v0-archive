@@ -1,6 +1,6 @@
 use fret_core::{Edges, Px};
+use fret_ui::ElementContext;
 use fret_ui::element::{AnyElement, ContainerProps, GridProps, GridTrackSizing, SpacingLength};
-use fret_ui::{ElementContext, UiHost};
 
 use super::super::super::super::super::SV_PICKER_STEPS;
 use super::super::super::super::super::model::{
@@ -8,7 +8,7 @@ use super::super::super::super::super::model::{
 };
 use super::super::super::super::preview::fill_preview_layout;
 
-pub(super) fn sv_picker_grid<H: UiHost>(cx: &mut ElementContext<'_, H>, hue: f32) -> AnyElement {
+pub(super) fn sv_picker_grid(cx: &mut ElementContext<'_>, hue: f32) -> AnyElement {
     cx.grid(
         GridProps {
             layout: fill_preview_layout(),

@@ -13,7 +13,7 @@ use fret_core::{Event, MouseButton, Point, PointerEvent, Rect, Size, Transform2D
 fn anchored_places_child_via_render_transform_and_updates_layout_out() {
     let window = AppWindowId::default();
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let mut services = FakeTextService::default();
@@ -59,10 +59,8 @@ fn anchored_places_child_via_render_transform_and_updates_layout_out() {
                     vec![cx.pressable(PressableProps::default(), move |cx, _st| {
                         let clicks = clicks.clone();
                         #[allow(clippy::arc_with_non_send_sync)]
-                        cx.pressable_add_on_activate(Arc::new(move |host, _action_cx, _reason| {
-                            let _ = host
-                                .models_mut()
-                                .update(&clicks, |v| *v = v.saturating_add(1));
+                        cx.pressable_add_on_activate(Arc::new(move |action_cx, _reason| {
+                            let _ = action_cx.update_model(&clicks, |v| *v = v.saturating_add(1));
                         }));
 
                         vec![cx.container(
@@ -165,7 +163,7 @@ fn anchored_places_child_via_render_transform_and_updates_layout_out() {
 fn anchored_can_resolve_anchor_element_bounds_in_layout() {
     let window = AppWindowId::default();
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let mut services = FakeTextService::default();
@@ -276,7 +274,7 @@ fn anchored_can_resolve_anchor_element_bounds_in_layout() {
 fn anchored_can_resolve_preceding_absolute_anchor_element_in_same_frame() {
     let window = AppWindowId::default();
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let mut services = FakeTextService::default();
@@ -393,7 +391,7 @@ fn anchored_can_resolve_preceding_absolute_anchor_element_in_same_frame() {
 fn anchored_anchor_element_uses_render_transformed_visual_bounds() {
     let window = AppWindowId::default();
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let mut services = FakeTextService::default();
@@ -504,7 +502,7 @@ fn anchored_anchor_element_uses_render_transformed_visual_bounds() {
 fn anchored_anchor_element_uses_scroll_transformed_visual_bounds() {
     let window = AppWindowId::default();
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let mut services = FakeTextService::default();
@@ -668,14 +666,14 @@ fn anchored_anchor_element_ignores_stale_detached_node_entry() {
 
     struct DetachedDummy;
 
-    impl<H: UiHost> Widget<H> for DetachedDummy {
-        fn layout(&mut self, _cx: &mut LayoutCx<'_, H>) -> Size {
+    impl Widget for DetachedDummy {
+        fn layout(&mut self, _cx: &mut LayoutCx<'_>) -> Size {
             Size::new(Px(0.0), Px(0.0))
         }
     }
 
     fn render_frame(
-        ui: &mut UiTree<TestHost>,
+        ui: &mut UiTree,
         app: &mut TestHost,
         services: &mut FakeTextService,
         window: AppWindowId,
@@ -744,7 +742,7 @@ fn anchored_anchor_element_ignores_stale_detached_node_entry() {
 
     let window = AppWindowId::default();
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let mut services = FakeTextService::default();

@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use fret_ui::{ElementContext, UiHost};
+use fret_ui::ElementContext;
 
 use super::super::super::{BuiltTableCell, TableColumn, TableOptions, body, cell};
 
@@ -12,8 +12,8 @@ pub(super) struct BodyRowCellsInput<'a> {
     pub(super) options: &'a TableOptions,
 }
 
-pub(super) fn prepare_body_row_cells<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn prepare_body_row_cells(
+    cx: &mut ElementContext<'_>,
     input: BodyRowCellsInput<'_>,
 ) -> Vec<body::PreparedTableCell> {
     let BodyRowCellsInput {

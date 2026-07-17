@@ -3,14 +3,13 @@ use std::collections::HashSet;
 use fret_core::time::Instant;
 use winit::event_loop::ActiveEventLoop;
 
+use crate::runner::common::drain_application_inboxes;
+
 use super::WinitRunner;
 
 impl<D: super::WinitAppDriver> WinitRunner<D> {
     pub(super) fn drain_inboxes(&mut self, window: Option<fret_core::AppWindowId>) -> bool {
-        let did_work = self.app.with_global_mut_untracked(
-            fret_runtime::InboxDrainRegistry::default,
-            |registry, app| registry.drain_all(app, window),
-        );
+        let did_work = drain_application_inboxes(&mut self.app, window);
         tracing::trace!(?window, did_work, "driver: drain_inboxes");
         did_work
     }

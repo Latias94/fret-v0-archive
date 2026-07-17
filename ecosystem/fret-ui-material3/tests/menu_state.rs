@@ -7,7 +7,7 @@ use fret_core::{
     SemanticsNode, SemanticsRole, Size, UiServices,
 };
 use fret_icons::ids;
-use fret_runtime::{ModelHost, PlatformCapabilities};
+use fret_runtime::PlatformCapabilities;
 use fret_ui::element::{Length, PressableA11y, PressableProps};
 use fret_ui::{UiTree, declarative};
 use fret_ui_kit::{OverlayController, OverlayStackEntryKind};
@@ -21,7 +21,7 @@ mod support;
 
 use support::events::{key_down, key_up, pointer_down, pointer_move};
 use support::goldens::run_overlay_frame_with_scene_scaled;
-use support::host::{FakeUiServices, TestHost};
+use support::host::{Application, FakeUiServices};
 use support::layout::{semantics_node_id_by_test_id, with_padding};
 use support::theme::{apply_material_theme, apply_material_theme_rtl};
 
@@ -34,8 +34,8 @@ fn assert_px_close(actual: f32, expected: f32, context: &str) {
 }
 
 fn live_test_id_layout_bounds(
-    ui: &UiTree<TestHost>,
-    app: &TestHost,
+    ui: &UiTree,
+    app: &Application,
     window: AppWindowId,
     id: &str,
 ) -> Rect {
@@ -52,7 +52,7 @@ fn rect_right(rect: Rect) -> f32 {
     rect.origin.x.0 + rect.size.width.0
 }
 
-fn semantics_node_by_test_id(ui: &UiTree<TestHost>, test_id: &str) -> SemanticsNode {
+fn semantics_node_by_test_id(ui: &UiTree, test_id: &str) -> SemanticsNode {
     ui.semantics_snapshot()
         .and_then(|snapshot| {
             snapshot
@@ -65,8 +65,8 @@ fn semantics_node_by_test_id(ui: &UiTree<TestHost>, test_id: &str) -> SemanticsN
 }
 
 fn dispatch_key_pair(
-    ui: &mut UiTree<TestHost>,
-    app: &mut TestHost,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn UiServices,
     key: KeyCode,
 ) {
@@ -97,8 +97,8 @@ fn scene_has_intermediate_overlay_motion(scene: &Scene) -> bool {
 }
 
 fn paint(
-    ui: &mut UiTree<TestHost>,
-    app: &mut TestHost,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn UiServices,
     bounds: Rect,
 ) -> Scene {
@@ -135,44 +135,43 @@ fn state_layer_alphas_for_chrome(scene: &Scene, chrome: Rect) -> Vec<f32> {
 
 #[test]
 fn menu_matches_material_item_geometry_and_semantics() {
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let bounds = Rect::new(
         Point::new(Px(0.0), Px(0.0)),
         Size::new(Px(520.0), Px(320.0)),
     );
-    let render =
-        move |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
-            declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
-                let menu = Menu::new()
-                    .a11y_label("Material menu")
-                    .test_id("m3-menu")
-                    .entries(vec![
-                        MenuEntry::Item(MenuItem::new("Alpha").test_id("m3-menu-alpha")),
-                        MenuEntry::Item(
-                            MenuItem::new("Beta disabled")
-                                .disabled(true)
-                                .test_id("m3-menu-beta-disabled"),
-                        ),
-                        MenuEntry::Separator,
-                        MenuEntry::Item(
-                            MenuItem::new(
-                                "Gamma with an intentionally long label that exercises max width",
-                            )
-                            .test_id("m3-menu-gamma"),
-                        ),
-                    ])
-                    .into_element(cx);
-                vec![with_padding(cx, Px(32.0), menu)]
-            })
-        };
+    let render = move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
+        declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
+            let menu = Menu::new()
+                .a11y_label("Material menu")
+                .test_id("m3-menu")
+                .entries(vec![
+                    MenuEntry::Item(MenuItem::new("Alpha").test_id("m3-menu-alpha")),
+                    MenuEntry::Item(
+                        MenuItem::new("Beta disabled")
+                            .disabled(true)
+                            .test_id("m3-menu-beta-disabled"),
+                    ),
+                    MenuEntry::Separator,
+                    MenuEntry::Item(
+                        MenuItem::new(
+                            "Gamma with an intentionally long label that exercises max width",
+                        )
+                        .test_id("m3-menu-gamma"),
+                    ),
+                ])
+                .into_element(cx);
+            vec![with_padding(cx, Px(32.0), menu)]
+        })
+    };
 
     let root = render(&mut ui, &mut app, &mut services);
     ui.set_root(root);
@@ -230,50 +229,49 @@ fn menu_matches_material_item_geometry_and_semantics() {
 
 #[test]
 fn menu_group_wraps_entries_without_skewing_collection_metadata() {
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let bounds = Rect::new(
         Point::new(Px(0.0), Px(0.0)),
         Size::new(Px(520.0), Px(360.0)),
     );
-    let render =
-        move |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
-            declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
-                let menu = Menu::new()
-                    .a11y_label("Grouped Material menu")
-                    .test_id("m3-grouped-menu")
-                    .entries(vec![
-                        MenuEntry::Group(
-                            MenuGroup::new(vec![
-                                MenuEntry::Label(
-                                    MenuLabel::new("Edit").test_id("m3-grouped-label-edit"),
-                                ),
-                                MenuEntry::Item(MenuItem::new("Cut").test_id("m3-grouped-cut")),
-                                MenuEntry::Item(MenuItem::new("Copy").test_id("m3-grouped-copy")),
-                            ])
-                            .a11y_label("Edit actions")
-                            .test_id("m3-grouped-edit"),
-                        ),
-                        MenuEntry::Separator,
-                        MenuEntry::Group(
-                            MenuGroup::new(vec![MenuEntry::Item(
-                                MenuItem::new("Settings").test_id("m3-grouped-settings"),
-                            )])
-                            .a11y_label("Application actions")
-                            .test_id("m3-grouped-application"),
-                        ),
-                    ])
-                    .into_element(cx);
-                vec![with_padding(cx, Px(32.0), menu)]
-            })
-        };
+    let render = move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
+        declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
+            let menu = Menu::new()
+                .a11y_label("Grouped Material menu")
+                .test_id("m3-grouped-menu")
+                .entries(vec![
+                    MenuEntry::Group(
+                        MenuGroup::new(vec![
+                            MenuEntry::Label(
+                                MenuLabel::new("Edit").test_id("m3-grouped-label-edit"),
+                            ),
+                            MenuEntry::Item(MenuItem::new("Cut").test_id("m3-grouped-cut")),
+                            MenuEntry::Item(MenuItem::new("Copy").test_id("m3-grouped-copy")),
+                        ])
+                        .a11y_label("Edit actions")
+                        .test_id("m3-grouped-edit"),
+                    ),
+                    MenuEntry::Separator,
+                    MenuEntry::Group(
+                        MenuGroup::new(vec![MenuEntry::Item(
+                            MenuItem::new("Settings").test_id("m3-grouped-settings"),
+                        )])
+                        .a11y_label("Application actions")
+                        .test_id("m3-grouped-application"),
+                    ),
+                ])
+                .into_element(cx);
+            vec![with_padding(cx, Px(32.0), menu)]
+        })
+    };
 
     let root = render(&mut ui, &mut app, &mut services);
     ui.set_root(root);
@@ -306,13 +304,13 @@ fn menu_group_wraps_entries_without_skewing_collection_metadata() {
 
 #[test]
 fn menu_rich_items_expose_material_slots_and_checked_semantics() {
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let checked = app.models_mut().insert(true);
@@ -326,9 +324,7 @@ fn menu_rich_items_expose_material_slots_and_checked_semantics() {
         Point::new(Px(0.0), Px(0.0)),
         Size::new(Px(520.0), Px(360.0)),
     );
-    let render = move |ui: &mut UiTree<TestHost>,
-                       app: &mut TestHost,
-                       services: &mut dyn UiServices| {
+    let render = move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
         let checked = checked_for_render.clone();
         let selected = selected_for_render.clone();
         declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
@@ -452,13 +448,13 @@ fn menu_rich_items_expose_material_slots_and_checked_semantics() {
 
 #[test]
 fn menu_checkbox_and_radio_items_update_models_on_activation() {
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let checked = app.models_mut().insert(false);
@@ -470,9 +466,7 @@ fn menu_checkbox_and_radio_items_update_models_on_activation() {
         Point::new(Px(0.0), Px(0.0)),
         Size::new(Px(420.0), Px(260.0)),
     );
-    let render = move |ui: &mut UiTree<TestHost>,
-                       app: &mut TestHost,
-                       services: &mut dyn UiServices| {
+    let render = move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
         let checked = checked_for_render.clone();
         let selected = selected_for_render.clone();
         declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
@@ -520,32 +514,31 @@ fn menu_checkbox_and_radio_items_update_models_on_activation() {
 
 #[test]
 fn menu_pressed_state_layer_animates_over_item_chrome() {
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let bounds = Rect::new(
         Point::new(Px(0.0), Px(0.0)),
         Size::new(Px(420.0), Px(260.0)),
     );
-    let render =
-        move |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
-            declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
-                let menu = Menu::new()
-                    .a11y_label("Material menu")
-                    .test_id("m3-motion-menu")
-                    .entries(vec![MenuEntry::Item(
-                        MenuItem::new("Alpha").test_id("m3-motion-alpha"),
-                    )])
-                    .into_element(cx);
-                vec![with_padding(cx, Px(24.0), menu)]
-            })
-        };
+    let render = move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
+        declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
+            let menu = Menu::new()
+                .a11y_label("Material menu")
+                .test_id("m3-motion-menu")
+                .entries(vec![MenuEntry::Item(
+                    MenuItem::new("Alpha").test_id("m3-motion-alpha"),
+                )])
+                .into_element(cx);
+            vec![with_padding(cx, Px(24.0), menu)]
+        })
+    };
 
     let root = render(&mut ui, &mut app, &mut services);
     ui.set_root(root);
@@ -594,13 +587,13 @@ fn menu_pressed_state_layer_animates_over_item_chrome() {
 
 #[test]
 fn menu_roving_focus_includes_disabled_items_without_activation() {
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let bounds = Rect::new(
@@ -610,32 +603,30 @@ fn menu_roving_focus_includes_disabled_items_without_activation() {
     let activated = app.models_mut().insert(false);
     let activated_for_render = activated.clone();
 
-    let render =
-        move |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
-            let activated = activated_for_render.clone();
-            declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
-                let disabled_activate = activated.clone();
-                let menu = Menu::new()
-                    .a11y_label("Material menu")
-                    .test_id("m3-focus-menu")
-                    .entries(vec![
-                        MenuEntry::Item(MenuItem::new("Alpha").test_id("m3-focus-alpha")),
-                        MenuEntry::Item(
-                            MenuItem::new("Beta disabled")
-                                .disabled(true)
-                                .on_select(Arc::new(move |host, _cx, _reason| {
-                                    let _ = host
-                                        .models_mut()
-                                        .update(&disabled_activate, |value| *value = true);
-                                }))
-                                .test_id("m3-focus-beta-disabled"),
-                        ),
-                        MenuEntry::Item(MenuItem::new("Gamma").test_id("m3-focus-gamma")),
-                    ])
-                    .into_element(cx);
-                vec![with_padding(cx, Px(24.0), menu)]
-            })
-        };
+    let render = move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
+        let activated = activated_for_render.clone();
+        declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
+            let disabled_activate = activated.clone();
+            let menu = Menu::new()
+                .a11y_label("Material menu")
+                .test_id("m3-focus-menu")
+                .entries(vec![
+                    MenuEntry::Item(MenuItem::new("Alpha").test_id("m3-focus-alpha")),
+                    MenuEntry::Item(
+                        MenuItem::new("Beta disabled")
+                            .disabled(true)
+                            .on_select(Arc::new(move |action_cx, _reason| {
+                                let _ = action_cx
+                                    .update_model(&disabled_activate, |value| *value = true);
+                            }))
+                            .test_id("m3-focus-beta-disabled"),
+                    ),
+                    MenuEntry::Item(MenuItem::new("Gamma").test_id("m3-focus-gamma")),
+                ])
+                .into_element(cx);
+            vec![with_padding(cx, Px(24.0), menu)]
+        })
+    };
 
     let root = render(&mut ui, &mut app, &mut services);
     ui.set_root(root);
@@ -685,13 +676,13 @@ fn menu_roving_focus_includes_disabled_items_without_activation() {
 
 #[test]
 fn dropdown_menu_rtl_start_align_uses_material_theme_direction() {
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme_rtl(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let bounds = Rect::new(
@@ -699,9 +690,7 @@ fn dropdown_menu_rtl_start_align_uses_material_theme_direction() {
         Size::new(Px(640.0), Px(420.0)),
     );
     let open = app.models_mut().insert(true);
-    let render = move |ui: &mut UiTree<TestHost>,
-                       app: &mut TestHost,
-                       services: &mut dyn UiServices| {
+    let render = move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
         let open = open.clone();
         declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
             let dropdown = DropdownMenu::new(open)
@@ -790,13 +779,13 @@ fn dropdown_menu_rtl_start_align_uses_material_theme_direction() {
 
 #[test]
 fn dropdown_menu_matches_material_panel_focus_and_motion() {
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let bounds = Rect::new(
@@ -805,44 +794,43 @@ fn dropdown_menu_matches_material_panel_focus_and_motion() {
     );
     let open = app.models_mut().insert(false);
     let open_for_render = open.clone();
-    let render =
-        move |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
-            let open = open_for_render.clone();
-            declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
-                let dropdown = DropdownMenu::new(open)
-                    .a11y_label("Material dropdown menu")
-                    .test_id("m3-dropdown")
-                    .into_element(
-                        cx,
-                        |cx| {
-                            let mut props = PressableProps::default();
-                            props.layout.size.width = Length::Px(Px(360.0));
-                            props.layout.size.height = Length::Px(Px(40.0));
-                            props.a11y = PressableA11y {
-                                label: Some(Arc::<str>::from("Open menu")),
-                                test_id: Some(Arc::<str>::from("m3-dropdown-trigger")),
-                                ..Default::default()
-                            };
-                            cx.pressable(props, |_cx, _st| Vec::new())
-                        },
-                        |_cx| {
-                            vec![
-                                MenuEntry::Item(
-                                    MenuItem::new("Disabled Alpha")
-                                        .disabled(true)
-                                        .test_id("m3-dropdown-disabled-alpha"),
-                                ),
-                                MenuEntry::Item(MenuItem::new("Beta").test_id("m3-dropdown-beta")),
-                                MenuEntry::Item(
-                                    MenuItem::new("Gamma with an intentionally long menu label")
-                                        .test_id("m3-dropdown-gamma"),
-                                ),
-                            ]
-                        },
-                    );
-                vec![with_padding(cx, Px(32.0), dropdown)]
-            })
-        };
+    let render = move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
+        let open = open_for_render.clone();
+        declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
+            let dropdown = DropdownMenu::new(open)
+                .a11y_label("Material dropdown menu")
+                .test_id("m3-dropdown")
+                .into_element(
+                    cx,
+                    |cx| {
+                        let mut props = PressableProps::default();
+                        props.layout.size.width = Length::Px(Px(360.0));
+                        props.layout.size.height = Length::Px(Px(40.0));
+                        props.a11y = PressableA11y {
+                            label: Some(Arc::<str>::from("Open menu")),
+                            test_id: Some(Arc::<str>::from("m3-dropdown-trigger")),
+                            ..Default::default()
+                        };
+                        cx.pressable(props, |_cx, _st| Vec::new())
+                    },
+                    |_cx| {
+                        vec![
+                            MenuEntry::Item(
+                                MenuItem::new("Disabled Alpha")
+                                    .disabled(true)
+                                    .test_id("m3-dropdown-disabled-alpha"),
+                            ),
+                            MenuEntry::Item(MenuItem::new("Beta").test_id("m3-dropdown-beta")),
+                            MenuEntry::Item(
+                                MenuItem::new("Gamma with an intentionally long menu label")
+                                    .test_id("m3-dropdown-gamma"),
+                            ),
+                        ]
+                    },
+                );
+            vec![with_padding(cx, Px(32.0), dropdown)]
+        })
+    };
 
     run_overlay_frame_with_scene_scaled(
         &mut ui,
@@ -949,13 +937,13 @@ fn dropdown_menu_matches_material_panel_focus_and_motion() {
 
 #[test]
 fn dropdown_menu_submenu_opens_on_arrow_right_and_arrow_left_restores_trigger_focus() {
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let bounds = Rect::new(
@@ -963,9 +951,7 @@ fn dropdown_menu_submenu_opens_on_arrow_right_and_arrow_left_restores_trigger_fo
         Size::new(Px(720.0), Px(420.0)),
     );
     let open = app.models_mut().insert(true);
-    let render = move |ui: &mut UiTree<TestHost>,
-                       app: &mut TestHost,
-                       services: &mut dyn UiServices| {
+    let render = move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
         let open = open.clone();
         declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
             let dropdown = DropdownMenu::new(open)
@@ -1087,13 +1073,13 @@ fn dropdown_menu_submenu_opens_on_arrow_right_and_arrow_left_restores_trigger_fo
 
 #[test]
 fn dropdown_menu_submenu_uses_rtl_inline_end_key_and_clamps_long_content() {
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme_rtl(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let bounds = Rect::new(
@@ -1101,52 +1087,51 @@ fn dropdown_menu_submenu_uses_rtl_inline_end_key_and_clamps_long_content() {
         Size::new(Px(720.0), Px(420.0)),
     );
     let open = app.models_mut().insert(true);
-    let render =
-        move |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
-            let open = open.clone();
-            declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
-                let dropdown = DropdownMenu::new(open)
-                    .align(DropdownMenuAlign::Start)
-                    .a11y_label("RTL long Material submenu dropdown")
-                    .test_id("m3-rtl-long-submenu")
-                    .max_height(Px(160.0))
-                    .submenu_min_width(Px(192.0))
-                    .into_element(
-                        cx,
-                        |cx| {
-                            let mut props = PressableProps::default();
-                            props.layout.size.width = Length::Px(Px(220.0));
-                            props.layout.size.height = Length::Px(Px(40.0));
-                            props.a11y = PressableA11y {
-                                label: Some(Arc::<str>::from("Open RTL submenu menu")),
-                                test_id: Some(Arc::<str>::from("m3-rtl-long-submenu-trigger")),
-                                ..Default::default()
-                            };
-                            cx.pressable(props, |_cx, _st| Vec::new())
-                        },
-                        |_cx| {
-                            vec![
-                                MenuEntry::Item(
-                                    MenuItem::new("More")
-                                        .value("more")
-                                        .test_id("m3-rtl-long-submenu-more")
-                                        .submenu((0..20).map(|idx| {
-                                            MenuEntry::Item(
-                                                MenuItem::new(format!("Nested {idx:02}")).test_id(
-                                                    format!("m3-rtl-long-submenu-item-{idx:02}"),
-                                                ),
-                                            )
-                                        })),
-                                ),
-                                MenuEntry::Item(
-                                    MenuItem::new("Other").test_id("m3-rtl-long-submenu-other"),
-                                ),
-                            ]
-                        },
-                    );
-                vec![with_padding(cx, Px(320.0), dropdown)]
-            })
-        };
+    let render = move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
+        let open = open.clone();
+        declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
+            let dropdown = DropdownMenu::new(open)
+                .align(DropdownMenuAlign::Start)
+                .a11y_label("RTL long Material submenu dropdown")
+                .test_id("m3-rtl-long-submenu")
+                .max_height(Px(160.0))
+                .submenu_min_width(Px(192.0))
+                .into_element(
+                    cx,
+                    |cx| {
+                        let mut props = PressableProps::default();
+                        props.layout.size.width = Length::Px(Px(220.0));
+                        props.layout.size.height = Length::Px(Px(40.0));
+                        props.a11y = PressableA11y {
+                            label: Some(Arc::<str>::from("Open RTL submenu menu")),
+                            test_id: Some(Arc::<str>::from("m3-rtl-long-submenu-trigger")),
+                            ..Default::default()
+                        };
+                        cx.pressable(props, |_cx, _st| Vec::new())
+                    },
+                    |_cx| {
+                        vec![
+                            MenuEntry::Item(
+                                MenuItem::new("More")
+                                    .value("more")
+                                    .test_id("m3-rtl-long-submenu-more")
+                                    .submenu((0..20).map(|idx| {
+                                        MenuEntry::Item(
+                                            MenuItem::new(format!("Nested {idx:02}")).test_id(
+                                                format!("m3-rtl-long-submenu-item-{idx:02}"),
+                                            ),
+                                        )
+                                    })),
+                            ),
+                            MenuEntry::Item(
+                                MenuItem::new("Other").test_id("m3-rtl-long-submenu-other"),
+                            ),
+                        ]
+                    },
+                );
+            vec![with_padding(cx, Px(320.0), dropdown)]
+        })
+    };
 
     for _ in 0..8 {
         run_overlay_frame_with_scene_scaled(
@@ -1208,13 +1193,13 @@ fn dropdown_menu_submenu_uses_rtl_inline_end_key_and_clamps_long_content() {
 
 #[test]
 fn dropdown_menu_long_content_uses_scrollable_material_viewport() {
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let bounds = Rect::new(
@@ -1222,41 +1207,40 @@ fn dropdown_menu_long_content_uses_scrollable_material_viewport() {
         Size::new(Px(420.0), Px(260.0)),
     );
     let open = app.models_mut().insert(true);
-    let render =
-        move |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
-            let open = open.clone();
-            declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
-                let dropdown = DropdownMenu::new(open)
-                    .a11y_label("Long Material dropdown menu")
-                    .test_id("m3-long-dropdown")
-                    .max_height(Px(160.0))
-                    .into_element(
-                        cx,
-                        |cx| {
-                            let mut props = PressableProps::default();
-                            props.layout.size.width = Length::Px(Px(180.0));
-                            props.layout.size.height = Length::Px(Px(40.0));
-                            props.a11y = PressableA11y {
-                                label: Some(Arc::<str>::from("Open long menu")),
-                                test_id: Some(Arc::<str>::from("m3-long-dropdown-trigger")),
-                                ..Default::default()
-                            };
-                            cx.pressable(props, |_cx, _st| Vec::new())
-                        },
-                        |_cx| {
-                            (0..24)
-                                .map(|idx| {
-                                    MenuEntry::Item(
-                                        MenuItem::new(format!("Item {idx:02}"))
-                                            .test_id(format!("m3-long-dropdown-item-{idx:02}")),
-                                    )
-                                })
-                                .collect()
-                        },
-                    );
-                vec![with_padding(cx, Px(24.0), dropdown)]
-            })
-        };
+    let render = move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
+        let open = open.clone();
+        declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
+            let dropdown = DropdownMenu::new(open)
+                .a11y_label("Long Material dropdown menu")
+                .test_id("m3-long-dropdown")
+                .max_height(Px(160.0))
+                .into_element(
+                    cx,
+                    |cx| {
+                        let mut props = PressableProps::default();
+                        props.layout.size.width = Length::Px(Px(180.0));
+                        props.layout.size.height = Length::Px(Px(40.0));
+                        props.a11y = PressableA11y {
+                            label: Some(Arc::<str>::from("Open long menu")),
+                            test_id: Some(Arc::<str>::from("m3-long-dropdown-trigger")),
+                            ..Default::default()
+                        };
+                        cx.pressable(props, |_cx, _st| Vec::new())
+                    },
+                    |_cx| {
+                        (0..24)
+                            .map(|idx| {
+                                MenuEntry::Item(
+                                    MenuItem::new(format!("Item {idx:02}"))
+                                        .test_id(format!("m3-long-dropdown-item-{idx:02}")),
+                                )
+                            })
+                            .collect()
+                    },
+                );
+            vec![with_padding(cx, Px(24.0), dropdown)]
+        })
+    };
 
     for _ in 0..12 {
         run_overlay_frame_with_scene_scaled(

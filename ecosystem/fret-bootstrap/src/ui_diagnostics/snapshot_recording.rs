@@ -1,7 +1,7 @@
 use super::*;
 
 pub(super) fn changed_model_sources_top(
-    app: &App,
+    app: &Application,
     changed_models: &[u64],
 ) -> Vec<UiChangedModelSourceHotspotV1> {
     if changed_models.is_empty() {
@@ -43,7 +43,7 @@ pub(super) fn changed_model_sources_top(
 }
 
 #[cfg(feature = "preload-icon-svgs")]
-pub(super) fn icon_svg_cache_stats(app: &App) -> Option<UiRetainedSvgCacheStatsV1> {
+pub(super) fn icon_svg_cache_stats(app: &Application) -> Option<UiRetainedSvgCacheStatsV1> {
     let stats = app.global::<fret_ui_kit::declarative::icon::IconSvgPreloadDiagnostics>()?;
     let entries = stats.entries;
     let bytes_ready = stats.bytes_ready;
@@ -59,12 +59,15 @@ pub(super) fn icon_svg_cache_stats(app: &App) -> Option<UiRetainedSvgCacheStatsV
 }
 
 #[cfg(not(feature = "preload-icon-svgs"))]
-pub(super) fn icon_svg_cache_stats(_app: &App) -> Option<UiRetainedSvgCacheStatsV1> {
+pub(super) fn icon_svg_cache_stats(_app: &Application) -> Option<UiRetainedSvgCacheStatsV1> {
     None
 }
 
 #[cfg(feature = "diagnostics-canvas")]
-pub(super) fn canvas_cache_stats_for_window(app: &App, window: u64) -> Vec<UiCanvasCacheEntryV1> {
+pub(super) fn canvas_cache_stats_for_window(
+    app: &Application,
+    window: u64,
+) -> Vec<UiCanvasCacheEntryV1> {
     let Some(registry) = app.global::<fret_canvas::diagnostics::CanvasCacheStatsRegistry>() else {
         return Vec::new();
     };
@@ -168,12 +171,15 @@ pub(super) fn canvas_cache_stats_for_window(app: &App, window: u64) -> Vec<UiCan
 }
 
 #[cfg(not(feature = "diagnostics-canvas"))]
-pub(super) fn canvas_cache_stats_for_window(_app: &App, _window: u64) -> Vec<UiCanvasCacheEntryV1> {
+pub(super) fn canvas_cache_stats_for_window(
+    _app: &Application,
+    _window: u64,
+) -> Vec<UiCanvasCacheEntryV1> {
     Vec::new()
 }
 
 pub(super) fn resource_caches_for_window(
-    app: &App,
+    app: &Application,
     window: u64,
     redact_text: bool,
     max_debug_string_bytes: usize,

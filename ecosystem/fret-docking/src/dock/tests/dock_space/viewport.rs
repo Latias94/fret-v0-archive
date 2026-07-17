@@ -4,10 +4,10 @@ use super::*;
 fn public_declarative_dock_space_entry_point_requests_tear_off_after_stable_oob_frame() {
     struct EmptyRegistry;
 
-    impl DockPanelElementRegistry<TestHost> for EmptyRegistry {
+    impl DockPanelElementRegistry for EmptyRegistry {
         fn render_panel(
             &self,
-            _cx: &mut fret_ui::ElementContext<'_, TestHost>,
+            _cx: &mut fret_ui::ElementContext<'_>,
             _window: AppWindowId,
             _panel: &PanelKey,
         ) -> Option<fret_ui::element::AnyElement> {
@@ -18,18 +18,15 @@ fn public_declarative_dock_space_entry_point_requests_tear_off_after_stable_oob_
     let window = AppWindowId::default();
     let panel = PanelKey::new("demo.public.declarative.tear-off");
 
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     app.set_global(DockManager::default());
-    app.with_global_mut(
-        DockPanelElementRegistryService::<TestHost>::default,
-        |svc, _app| {
-            svc.set(Arc::new(EmptyRegistry));
-        },
-    );
+    app.with_global_mut(DockPanelElementRegistryService::default, |svc, _app| {
+        svc.set(Arc::new(EmptyRegistry));
+    });
     app.with_global_mut(DockManager::default, |dock, _app| {
         dock.ensure_panel(&panel, || crate::DockPanel {
             title: "Hierarchy".to_string(),
@@ -99,7 +96,7 @@ fn public_declarative_dock_space_entry_point_requests_tear_off_after_stable_oob_
             pointer_id: fret_core::PointerId(0),
         }),
     );
-    let effects = app.take_effects();
+    let effects = take_effects(&mut app);
     assert!(
         !effects.iter().any(|effect| matches!(
             effect,
@@ -124,7 +121,7 @@ fn public_declarative_dock_space_entry_point_requests_tear_off_after_stable_oob_
             pointer_id: fret_core::PointerId(0),
         }),
     );
-    let effects = app.take_effects();
+    let effects = take_effects(&mut app);
     assert!(
         effects.iter().any(|effect| matches!(
             effect,
@@ -142,10 +139,10 @@ fn public_declarative_dock_space_entry_point_requests_tear_off_after_stable_oob_
 fn public_declarative_dock_space_entry_point_publishes_diagnostics_and_liveness() {
     struct DeclarativePanelRegistry;
 
-    impl DockPanelElementRegistry<TestHost> for DeclarativePanelRegistry {
+    impl DockPanelElementRegistry for DeclarativePanelRegistry {
         fn render_panel(
             &self,
-            cx: &mut fret_ui::ElementContext<'_, TestHost>,
+            cx: &mut fret_ui::ElementContext<'_>,
             _window: AppWindowId,
             _panel: &PanelKey,
         ) -> Option<fret_ui::element::AnyElement> {
@@ -160,20 +157,17 @@ fn public_declarative_dock_space_entry_point_publishes_diagnostics_and_liveness(
     let window = AppWindowId::default();
     let panel = PanelKey::new("demo.public.declarative.diagnostics");
 
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     ui.set_debug_enabled(true);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     app.set_global(DockManager::default());
     app.set_global(fret_runtime::WindowInteractionDiagnosticsStore::default());
-    app.with_global_mut(
-        DockPanelElementRegistryService::<TestHost>::default,
-        |svc, _app| {
-            svc.set(Arc::new(DeclarativePanelRegistry));
-        },
-    );
+    app.with_global_mut(DockPanelElementRegistryService::default, |svc, _app| {
+        svc.set(Arc::new(DeclarativePanelRegistry));
+    });
     app.with_global_mut(DockManager::default, |dock, _app| {
         dock.ensure_panel(&panel, || crate::DockPanel {
             title: "Diagnostics".to_string(),
@@ -258,10 +252,10 @@ fn public_declarative_dock_space_entry_point_publishes_diagnostics_and_liveness(
 fn public_declarative_dock_space_entry_point_syncs_viewport_layouts() {
     struct DeclarativePanelRegistry;
 
-    impl DockPanelElementRegistry<TestHost> for DeclarativePanelRegistry {
+    impl DockPanelElementRegistry for DeclarativePanelRegistry {
         fn render_panel(
             &self,
-            cx: &mut fret_ui::ElementContext<'_, TestHost>,
+            cx: &mut fret_ui::ElementContext<'_>,
             _window: AppWindowId,
             _panel: &PanelKey,
         ) -> Option<fret_ui::element::AnyElement> {
@@ -278,18 +272,15 @@ fn public_declarative_dock_space_entry_point_syncs_viewport_layouts() {
     let stale_target = fret_core::RenderTargetId::from(KeyData::from_ffi(43));
     let panel = PanelKey::new("demo.public.declarative.viewport");
 
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     app.set_global(DockManager::default());
-    app.with_global_mut(
-        DockPanelElementRegistryService::<TestHost>::default,
-        |svc, _app| {
-            svc.set(Arc::new(DeclarativePanelRegistry));
-        },
-    );
+    app.with_global_mut(DockPanelElementRegistryService::default, |svc, _app| {
+        svc.set(Arc::new(DeclarativePanelRegistry));
+    });
     app.with_global_mut(DockManager::default, |dock, _app| {
         dock.ensure_panel(&panel, || crate::DockPanel {
             title: "Viewport".to_string(),
@@ -367,10 +358,10 @@ fn public_declarative_dock_space_entry_point_syncs_viewport_layouts() {
 fn public_declarative_dock_space_entry_point_paints_viewport_surface() {
     struct EmptyRegistry;
 
-    impl DockPanelElementRegistry<TestHost> for EmptyRegistry {
+    impl DockPanelElementRegistry for EmptyRegistry {
         fn render_panel(
             &self,
-            _cx: &mut fret_ui::ElementContext<'_, TestHost>,
+            _cx: &mut fret_ui::ElementContext<'_>,
             _window: AppWindowId,
             _panel: &PanelKey,
         ) -> Option<fret_ui::element::AnyElement> {
@@ -382,18 +373,15 @@ fn public_declarative_dock_space_entry_point_paints_viewport_surface() {
     let target = fret_core::RenderTargetId::from(KeyData::from_ffi(44));
     let panel = PanelKey::new("demo.public.declarative.viewport.surface");
 
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     app.set_global(DockManager::default());
-    app.with_global_mut(
-        DockPanelElementRegistryService::<TestHost>::default,
-        |svc, _app| {
-            svc.set(Arc::new(EmptyRegistry));
-        },
-    );
+    app.with_global_mut(DockPanelElementRegistryService::default, |svc, _app| {
+        svc.set(Arc::new(EmptyRegistry));
+    });
     app.with_global_mut(DockManager::default, |dock, _app| {
         dock.ensure_panel(&panel, || crate::DockPanel {
             title: "Viewport".to_string(),
@@ -462,8 +450,8 @@ fn render_public_declarative_viewport_host(
     target_key: u64,
     panel_key: &'static str,
 ) -> (
-    UiTree<TestHost>,
-    TestHost,
+    UiTree,
+    Application,
     FakeTextService,
     AppWindowId,
     fret_core::RenderTargetId,
@@ -472,10 +460,10 @@ fn render_public_declarative_viewport_host(
 ) {
     struct EmptyRegistry;
 
-    impl DockPanelElementRegistry<TestHost> for EmptyRegistry {
+    impl DockPanelElementRegistry for EmptyRegistry {
         fn render_panel(
             &self,
-            _cx: &mut fret_ui::ElementContext<'_, TestHost>,
+            _cx: &mut fret_ui::ElementContext<'_>,
             _window: AppWindowId,
             _panel: &PanelKey,
         ) -> Option<fret_ui::element::AnyElement> {
@@ -487,18 +475,15 @@ fn render_public_declarative_viewport_host(
     let target = fret_core::RenderTargetId::from(KeyData::from_ffi(target_key));
     let panel = PanelKey::new(panel_key);
 
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     app.set_global(DockManager::default());
-    app.with_global_mut(
-        DockPanelElementRegistryService::<TestHost>::default,
-        |svc, _app| {
-            svc.set(Arc::new(EmptyRegistry));
-        },
-    );
+    app.with_global_mut(DockPanelElementRegistryService::default, |svc, _app| {
+        svc.set(Arc::new(EmptyRegistry));
+    });
     app.with_global_mut(DockManager::default, |dock, _app| {
         dock.ensure_panel(&panel, || crate::DockPanel {
             title: "Viewport".to_string(),
@@ -577,7 +562,7 @@ fn public_declarative_dock_space_entry_point_captures_viewport_pointer_input() {
         }),
     );
 
-    let effects = app.take_effects();
+    let effects = take_effects(&mut app);
     let Some(Effect::ViewportInput(down)) = effects
         .iter()
         .find(|effect| matches!(effect, Effect::ViewportInput(_)))
@@ -615,7 +600,7 @@ fn public_declarative_dock_space_entry_point_captures_viewport_pointer_input() {
         }),
     );
 
-    let effects = app.take_effects();
+    let effects = take_effects(&mut app);
     let Some(Effect::ViewportInput(move_input)) = effects
         .iter()
         .find(|effect| matches!(effect, Effect::ViewportInput(_)))
@@ -661,7 +646,7 @@ fn public_declarative_dock_space_entry_point_captures_viewport_pointer_input() {
         }),
     );
 
-    let effects = app.take_effects();
+    let effects = take_effects(&mut app);
     let Some(Effect::ViewportInput(up_input)) = effects
         .iter()
         .find(|effect| matches!(effect, Effect::ViewportInput(_)))
@@ -720,7 +705,7 @@ fn public_declarative_dock_space_entry_point_viewport_capture_ignores_other_poin
             pointer_type: fret_core::PointerType::Mouse,
         }),
     );
-    let _ = app.take_effects();
+    let _ = take_effects(&mut app);
 
     ui.dispatch_event(
         &mut app,
@@ -733,7 +718,7 @@ fn public_declarative_dock_space_entry_point_viewport_capture_ignores_other_poin
             pointer_type: fret_core::PointerType::Mouse,
         }),
     );
-    let effects = app.take_effects();
+    let effects = take_effects(&mut app);
     assert!(
         !effects
             .iter()
@@ -754,7 +739,7 @@ fn public_declarative_dock_space_entry_point_viewport_capture_ignores_other_poin
             pointer_type: fret_core::PointerType::Mouse,
         }),
     );
-    let _ = app.take_effects();
+    let _ = take_effects(&mut app);
     assert!(
         ui.captured_for(fret_core::PointerId(0)).is_some(),
         "other pointer up must not release pointer 0 viewport capture"
@@ -775,7 +760,7 @@ fn public_declarative_dock_space_entry_point_viewport_capture_ignores_other_poin
         }),
     );
 
-    let effects = app.take_effects();
+    let effects = take_effects(&mut app);
     let Some(Effect::ViewportInput(input)) = effects
         .iter()
         .find(|effect| matches!(effect, Effect::ViewportInput(_)))
@@ -827,7 +812,7 @@ fn public_declarative_dock_space_entry_point_forwards_viewport_right_click_input
         }),
     );
 
-    let effects = app.take_effects();
+    let effects = take_effects(&mut app);
     let Some(Effect::ViewportInput(down)) = effects
         .iter()
         .find(|effect| matches!(effect, Effect::ViewportInput(_)))
@@ -864,7 +849,7 @@ fn public_declarative_dock_space_entry_point_forwards_viewport_right_click_input
         }),
     );
 
-    let effects = app.take_effects();
+    let effects = take_effects(&mut app);
     let Some(Effect::ViewportInput(up)) = effects
         .iter()
         .find(|effect| matches!(effect, Effect::ViewportInput(_)))
@@ -920,7 +905,7 @@ fn public_declarative_dock_space_entry_point_suppresses_viewport_right_drag_clic
             pointer_type: fret_core::PointerType::Mouse,
         }),
     );
-    let _ = app.take_effects();
+    let _ = take_effects(&mut app);
 
     ui.dispatch_event(
         &mut app,
@@ -936,7 +921,7 @@ fn public_declarative_dock_space_entry_point_suppresses_viewport_right_drag_clic
             pointer_type: fret_core::PointerType::Mouse,
         }),
     );
-    let _ = app.take_effects();
+    let _ = take_effects(&mut app);
 
     ui.dispatch_event(
         &mut app,
@@ -952,7 +937,7 @@ fn public_declarative_dock_space_entry_point_suppresses_viewport_right_drag_clic
         }),
     );
 
-    let effects = app.take_effects();
+    let effects = take_effects(&mut app);
     let Some(Effect::ViewportInput(up)) = effects
         .iter()
         .find(|effect| matches!(effect, Effect::ViewportInput(_)))
@@ -1007,7 +992,7 @@ fn public_declarative_dock_space_entry_point_cancels_viewport_pointer_capture() 
             pointer_type: fret_core::PointerType::Mouse,
         }),
     );
-    let _ = app.take_effects();
+    let _ = take_effects(&mut app);
     assert!(
         ui.captured_for(fret_core::PointerId(0)).is_some(),
         "expected declarative viewport input to request pointer capture"
@@ -1026,7 +1011,7 @@ fn public_declarative_dock_space_entry_point_cancels_viewport_pointer_capture() 
         }),
     );
 
-    let effects = app.take_effects();
+    let effects = take_effects(&mut app);
     let Some(Effect::ViewportInput(cancel_input)) = effects
         .iter()
         .find(|effect| matches!(effect, Effect::ViewportInput(_)))

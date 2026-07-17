@@ -1,4 +1,4 @@
-use fret_app::App;
+use fret_runtime::Application;
 use fret_ui::Theme;
 use serde::Deserialize;
 
@@ -146,7 +146,7 @@ pub(super) fn theme_for(scheme: &Scheme) -> Theme {
         ..Default::default()
     };
     let cfg = theme_config_with_colors(TypographyOptions::default(), colors);
-    let mut app = App::new();
+    let mut app = Application::new();
     Theme::with_global_mut(&mut app, |theme| theme.apply_config(&cfg));
     Theme::global(&app).clone()
 }

@@ -84,7 +84,7 @@ fn observe_roving_flex(
 ) -> Result<ObservedTree, ScenarioObserveError> {
     let window = AppWindowId::default();
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     ui.set_debug_enabled(true);
 
@@ -156,7 +156,7 @@ fn observe_roving_flex(
 }
 
 fn build_roving_flex(
-    cx: &mut ElementContext<'_, TestHost>,
+    cx: &mut ElementContext<'_>,
     scenario: &RovingFlexScenario,
     selection_model: fret_runtime::Model<Option<Arc<str>>>,
     typeahead_calls: fret_runtime::Model<u32>,
@@ -209,14 +209,14 @@ fn build_roving_flex(
 }
 
 fn install_roving_callbacks(
-    cx: &mut ElementContext<'_, TestHost>,
+    cx: &mut ElementContext<'_>,
     wrap: bool,
     selection_model: fret_runtime::Model<Option<Arc<str>>>,
     typeahead_calls: fret_runtime::Model<u32>,
     typeahead: Option<RovingTypeaheadScenario>,
 ) {
     let values: Arc<[Arc<str>]> = Arc::from([Arc::from("a"), Arc::from("b"), Arc::from("c")]);
-    cx.roving_on_navigate(Arc::new(move |_host, _cx, it| {
+    cx.roving_on_navigate(Arc::new(move |_cx, it| {
         use crate::action::RovingNavigateResult;
         use fret_core::KeyCode;
 
@@ -251,33 +251,29 @@ fn install_roving_callbacks(
         RovingNavigateResult::Handled { target }
     }));
 
-    cx.roving_on_active_change(Arc::new(move |host, _cx, idx| {
+    cx.roving_on_active_change(Arc::new(move |action_cx, idx| {
         let Some(value) = values.get(idx).cloned() else {
             return;
         };
-        let _ = host
-            .models_mut()
-            .update(&selection_model, |selected| *selected = Some(value));
+        let _ = action_cx.update_model(&selection_model, |selected| *selected = Some(value));
     }));
 
     if let Some(typeahead) = typeahead {
-        cx.roving_on_typeahead(Arc::new(move |host, _cx, _it| {
-            let _ = host
-                .models_mut()
-                .update(&typeahead_calls, |calls| *calls += 1);
+        cx.roving_on_typeahead(Arc::new(move |action_cx, _it| {
+            let _ = action_cx.update_model(&typeahead_calls, |calls| *calls += 1);
             typeahead.target.map(RovingItem::index)
         }));
     }
 }
 
 fn build_roving_item(
-    cx: &mut ElementContext<'_, TestHost>,
+    cx: &mut ElementContext<'_>,
     label: &'static str,
     test_id: &'static str,
     out: &mut Option<crate::elements::GlobalElementId>,
     wrap_in_pointer_region: bool,
 ) -> AnyElement {
-    let mut make_pressable = |cx: &mut ElementContext<'_, TestHost>| {
+    let mut make_pressable = |cx: &mut ElementContext<'_>| {
         cx.pressable_with_id(
             crate::element::PressableProps {
                 layout: {

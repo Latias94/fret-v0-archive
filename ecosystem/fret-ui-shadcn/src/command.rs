@@ -2,7 +2,6 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
-use std::marker::PhantomData;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -22,7 +21,7 @@ use fret_ui::element::{
 };
 use fret_ui::elements::GlobalElementId;
 use fret_ui::scroll::{ScrollHandle, ScrollStrategy, VirtualListScrollHandle};
-use fret_ui::{ElementContext, TextInputStyle, Theme, ThemeSnapshot, UiHost};
+use fret_ui::{ElementContext, TextInputStyle, Theme, ThemeSnapshot};
 use fret_ui_headless::cmdk_score;
 use fret_ui_headless::cmdk_selection;
 use fret_ui_kit::command::{
@@ -56,14 +55,8 @@ type OnOpenChange = Arc<dyn Fn(bool) + Send + Sync + 'static>;
 type OnOpenChangeWithReason =
     Arc<dyn Fn(bool, CommandDialogOpenChangeReason) + Send + Sync + 'static>;
 type OnValueChange = Arc<dyn Fn(Option<Arc<str>>) + Send + Sync + 'static>;
-type OnSelectValueAction = Arc<
-    dyn Fn(
-            &mut dyn fret_ui::action::UiActionHost,
-            fret_ui::action::ActionCx,
-            ActivateReason,
-            Arc<str>,
-        ) + 'static,
->;
+type OnSelectValueAction =
+    Arc<dyn for<'a> Fn(&mut fret_ui::action::ActionCx<'a>, ActivateReason, Arc<str>) + 'static>;
 
 type CommandPaletteFilter = dyn Fn(&str, &str, &[&str]) -> f32 + Send + Sync + 'static;
 pub type CommandPaletteFilterFn = Arc<CommandPaletteFilter>;
@@ -107,8 +100,8 @@ struct PendingCommandDispatch {
     reason: ActivateReason,
 }
 
-fn dispatch_pending_command_after_dialog_close<H: UiHost>(
-    app: &mut H,
+fn dispatch_pending_command_after_dialog_close(
+    app: &mut fret_runtime::Application,
     window: fret_core::AppWindowId,
     pending: PendingCommandDispatch,
 ) -> bool {
@@ -147,14 +140,12 @@ fn dispatch_pending_command_after_dialog_close<H: UiHost>(
 
 pub use fret_ui_kit::command::CommandCatalogOptions;
 
-pub fn command_entries_from_host_commands<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-) -> Vec<CommandEntry> {
+pub fn command_entries_from_host_commands(cx: &mut ElementContext<'_>) -> Vec<CommandEntry> {
     command_entries_from_host_commands_with_options(cx, CommandCatalogOptions::default())
 }
 
-pub fn command_entries_from_host_commands_with_options<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn command_entries_from_host_commands_with_options(
+    cx: &mut ElementContext<'_>,
     options: CommandCatalogOptions,
 ) -> Vec<CommandEntry> {
     fret_ui_kit::command::command_catalog_entries_from_host_commands_with_options(cx, options)
@@ -163,8 +154,8 @@ pub fn command_entries_from_host_commands_with_options<H: UiHost>(
         .collect()
 }
 
-pub fn command_entries_from_host_commands_with_gating_snapshot<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn command_entries_from_host_commands_with_gating_snapshot(
+    cx: &mut ElementContext<'_>,
     options: CommandCatalogOptions,
     gating: &WindowCommandGatingSnapshot,
 ) -> Vec<CommandEntry> {
@@ -240,8 +231,8 @@ fn sanitize_test_id_segment(raw: &str) -> String {
     out
 }
 
-fn command_text_input<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn command_text_input(
+    cx: &mut ElementContext<'_>,
     model: Model<String>,
     a11y_label: Arc<str>,
     placeholder: Option<Arc<str>>,
@@ -307,8 +298,8 @@ fn command_text_input<H: UiHost>(
     cx.text_input(props)
 }
 
-fn cmdk_highlighted_label<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn cmdk_highlighted_label(
+    cx: &mut ElementContext<'_>,
     label: Arc<str>,
     query: &str,
     fg: Color,
@@ -441,8 +432,8 @@ pub(crate) fn item_text_style(theme: &ThemeSnapshot) -> TextStyle {
     style
 }
 
-fn command_group_heading_element<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn command_group_heading_element(
+    cx: &mut ElementContext<'_>,
     heading: Arc<str>,
     pad_x: Px,
 ) -> AnyElement {
@@ -518,7 +509,7 @@ impl CommandShortcut {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).snapshot();
         let fg = theme.color_token("muted-foreground");
         let style = shortcut_text_style(&theme);
@@ -583,7 +574,7 @@ impl Command {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let (props, fg_root) = {
             let theme = Theme::global(&*cx.app).snapshot();
             let base = ChromeRefinement::default()
@@ -733,7 +724,7 @@ impl CommandInput {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         cx.scope(|cx| {
             cx.watch_model(&self.model).observe();
             let theme = Theme::global(&*cx.app).snapshot();
@@ -1030,12 +1021,7 @@ impl CommandItem {
     /// cmdk: `onSelect(value)`. Called when the item is activated, with the item's resolved `value`.
     pub fn on_select_value_action<F>(mut self, on_select: F) -> Self
     where
-        F: Fn(
-                &mut dyn fret_ui::action::UiActionHost,
-                fret_ui::action::ActionCx,
-                ActivateReason,
-                Arc<str>,
-            ) + 'static,
+        F: for<'a> Fn(&mut fret_ui::action::ActionCx<'a>, ActivateReason, Arc<str>) + 'static,
     {
         self.on_select_value = Some(Arc::new(on_select));
         self
@@ -1141,7 +1127,7 @@ impl CommandEmpty {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         cx.container(
             ContainerProps {
                 layout: {
@@ -1219,7 +1205,7 @@ impl CommandLoading {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let text_for_semantics = self.text.clone();
         let text_for_render = self.text.clone();
         let test_id = self.test_id.clone();
@@ -1422,7 +1408,7 @@ impl CommandList {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         cx.scope(|cx| {
             let disabled = self.disabled;
             let entries = self.entries;
@@ -1680,19 +1666,18 @@ impl CommandList {
                                                 let on_select_value = on_select_value.clone();
                                                 let value = value_for_select.clone();
                                                 cx.pressable_add_on_activate(Arc::new(
-                                                    move |host, action_cx, reason| {
+                                                    move |action_cx, reason| {
                                                         if let Some(on_select_value) =
                                                             on_select_value.clone()
                                                         {
                                                             on_select_value(
-                                                                host,
                                                                 action_cx,
                                                                 reason,
                                                                 value.clone(),
                                                             );
                                                         }
                                                         if let Some(on_select) = on_select.clone() {
-                                                            on_select(host, action_cx, reason);
+                                                            on_select(action_cx, reason);
                                                         }
                                                     },
                                                 ));
@@ -2093,8 +2078,8 @@ fn command_palette_static_single_item(render_rows: &[CommandPaletteRenderRow]) -
     }
 }
 
-fn command_palette_list_body<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn command_palette_list_body(
+    cx: &mut ElementContext<'_>,
     rows: Vec<AnyElement>,
     group_pad_x: Px,
     group_pad_y: Px,
@@ -2125,8 +2110,8 @@ fn command_palette_list_body<H: UiHost>(
     )
 }
 
-fn command_palette_static_list_surface<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn command_palette_static_list_surface(
+    cx: &mut ElementContext<'_>,
     theme: &ThemeSnapshot,
     layout: LayoutRefinement,
     body: AnyElement,
@@ -2142,8 +2127,8 @@ fn command_palette_static_list_surface<H: UiHost>(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn command_palette_render_item_row<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn command_palette_render_item_row(
+    cx: &mut ElementContext<'_>,
     item: CommandPaletteItemRowData,
     children: Vec<AnyElement>,
     idx: usize,
@@ -2228,14 +2213,14 @@ fn command_palette_render_item_row<H: UiHost>(
                 {
                     cx.pressable_add_on_activate(Arc::new({
                         let command = command.clone();
-                        move |host, action_cx, reason| {
+                        move |action_cx, reason| {
                             if let Ok(mut slot) = pending_dispatch.lock() {
                                 *slot = Some(PendingCommandDispatch {
                                     command: command.clone(),
                                     reason,
                                 });
                             }
-                            host.request_redraw(action_cx.window);
+                            action_cx.request_redraw();
                         }
                     }));
                 } else if enabled {
@@ -2245,26 +2230,26 @@ fn command_palette_render_item_row<H: UiHost>(
                     let on_select = on_select.clone();
                     let on_select_value = on_select_value.clone();
                     let value = value.clone();
-                    cx.pressable_add_on_activate(Arc::new(move |host, action_cx, reason| {
+                    cx.pressable_add_on_activate(Arc::new(move |action_cx, reason| {
                         if let Some(on_select_value) = on_select_value.clone() {
-                            on_select_value(host, action_cx, reason, value.clone());
+                            on_select_value(action_cx, reason, value.clone());
                         }
                         if let Some(on_select) = on_select.clone() {
-                            on_select(host, action_cx, reason);
+                            on_select(action_cx, reason);
                         }
                     }));
                 }
                 if navigable && !disable_pointer_selection {
                     let active = active_for_row.clone();
-                    cx.pressable_on_hover_change(Arc::new(move |host, action_cx, hovered| {
+                    cx.pressable_on_hover_change(Arc::new(move |action_cx, hovered| {
                         if !hovered {
                             return;
                         }
-                        let current = host.models_mut().get_cloned(&active).unwrap_or(None);
+                        let current = action_cx.read_model(&active, |v| v.clone()).flatten();
                         let next = Some(value.clone());
                         if current != next {
-                            let _ = host.models_mut().update(&active, |v| *v = next.clone());
-                            host.request_redraw(action_cx.window);
+                            let _ = action_cx.update_model(&active, |v| *v = next.clone());
+                            action_cx.request_redraw();
                         }
                     }));
                 }
@@ -2962,8 +2947,8 @@ impl CommandPalette {
     ///
     /// Upstream cmdk/shadcn surfaces typically own this state internally, but exposing a Radix-like
     /// `value` / `defaultValue` style entry point makes it easier to compose dialogs and recipes.
-    pub fn new_controllable<H: UiHost>(
-        cx: &mut ElementContext<'_, H>,
+    pub fn new_controllable(
+        cx: &mut ElementContext<'_>,
         query: Option<Model<String>>,
         default_query: String,
         items: impl IntoIterator<Item = CommandItem>,
@@ -3205,7 +3190,7 @@ impl CommandPalette {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         struct KeyHandlerState {
             disabled: Rc<Cell<bool>>,
             wrap: Rc<Cell<bool>>,
@@ -3781,45 +3766,40 @@ impl CommandPalette {
                     let wrap_read = wrap_cell.clone();
                     let vim_bindings_read = vim_bindings_cell.clone();
 
-                    let handler: fret_ui::action::OnKeyDown =
-                        Arc::new(move |host, action_cx, down| {
-                            if disabled_read.get() {
-                                return false;
+                    let handler: fret_ui::action::OnKeyDown = Arc::new(move |action_cx, down| {
+                        if disabled_read.get() {
+                            return false;
+                        }
+
+                        // Align cmdk: avoid triggering navigation/activation shortcuts while IME composition
+                        // is still active (e.g. CJK preedit). See `cmdk`'s `isComposing` guard.
+                        if down.ime_composing {
+                            return false;
+                        }
+
+                        let navigation = navigation_read.borrow();
+                        let entries = navigation.entries.as_ref();
+                        let navigation_disabled_flags = navigation.navigation_disabled.as_ref();
+                        let activation_disabled_flags = navigation.activation_disabled.as_ref();
+                        let groups = navigation.item_groups.as_ref();
+                        let group_order = navigation.group_order.as_ref();
+
+                        let current_value =
+                            action_cx.read_model(&active, Clone::clone).unwrap_or(None);
+                        let current_idx = current_value.as_ref().and_then(|v| {
+                            entries.iter().position(|e| e.value.as_ref() == v.as_ref())
+                        });
+
+                        let mut set_active_by_idx = |idx: Option<usize>| {
+                            let next = idx.and_then(|i| entries.get(i)).map(|e| e.value.clone());
+                            if next != current_value {
+                                let _ = action_cx.update_model(&active, |v| *v = next.clone());
+                                action_cx.request_redraw();
                             }
+                        };
 
-                            // Align cmdk: avoid triggering navigation/activation shortcuts while IME composition
-                            // is still active (e.g. CJK preedit). See `cmdk`'s `isComposing` guard.
-                            if down.ime_composing {
-                                return false;
-                            }
-
-                            let navigation = navigation_read.borrow();
-                            let entries = navigation.entries.as_ref();
-                            let navigation_disabled_flags = navigation.navigation_disabled.as_ref();
-                            let activation_disabled_flags = navigation.activation_disabled.as_ref();
-                            let groups = navigation.item_groups.as_ref();
-                            let group_order = navigation.group_order.as_ref();
-
-                            let current_value =
-                                host.models_mut().get_cloned(&active).unwrap_or(None);
-                            let current_idx = current_value.as_ref().and_then(|v| {
-                                entries.iter().position(|e| e.value.as_ref() == v.as_ref())
-                            });
-
-                            let mut set_active_by_idx = |idx: Option<usize>| {
-                                let next =
-                                    idx.and_then(|i| entries.get(i)).map(|e| e.value.clone());
-                                if next != current_value {
-                                    let _ =
-                                        host.models_mut().update(&active, |v| *v = next.clone());
-                                    host.request_redraw(action_cx.window);
-                                }
-                            };
-
-                            let move_by_item = |forward: bool,
-                                                set_active_by_idx: &mut dyn FnMut(
-                                Option<usize>,
-                            )| {
+                        let move_by_item =
+                            |forward: bool, set_active_by_idx: &mut dyn FnMut(Option<usize>)| {
                                 let next_idx = cmdk_selection::next_active_index(
                                     navigation_disabled_flags,
                                     current_idx,
@@ -3829,10 +3809,8 @@ impl CommandPalette {
                                 set_active_by_idx(next_idx);
                             };
 
-                            let move_to_edge = |forward: bool,
-                                                set_active_by_idx: &mut dyn FnMut(
-                                Option<usize>,
-                            )| {
+                        let move_to_edge =
+                            |forward: bool, set_active_by_idx: &mut dyn FnMut(Option<usize>)| {
                                 let next_idx = if forward {
                                     cmdk_selection::last_enabled(navigation_disabled_flags)
                                 } else {
@@ -3841,10 +3819,8 @@ impl CommandPalette {
                                 set_active_by_idx(next_idx);
                             };
 
-                            let move_by_group = |forward: bool,
-                                                 set_active_by_idx: &mut dyn FnMut(
-                                Option<usize>,
-                            )| {
+                        let move_by_group =
+                            |forward: bool, set_active_by_idx: &mut dyn FnMut(Option<usize>)| {
                                 let Some(cur_idx) = current_idx else {
                                     move_by_item(forward, set_active_by_idx);
                                     return;
@@ -3894,102 +3870,102 @@ impl CommandPalette {
                                 move_by_item(forward, set_active_by_idx);
                             };
 
-                            match down.key {
-                                KeyCode::KeyN | KeyCode::KeyJ => {
-                                    if vim_bindings_read.get() && down.modifiers.ctrl {
-                                        move_by_item(true, &mut set_active_by_idx);
-                                        return true;
-                                    }
-                                    false
+                        match down.key {
+                            KeyCode::KeyN | KeyCode::KeyJ => {
+                                if vim_bindings_read.get() && down.modifiers.ctrl {
+                                    move_by_item(true, &mut set_active_by_idx);
+                                    return true;
                                 }
-                                KeyCode::KeyP | KeyCode::KeyK => {
-                                    if vim_bindings_read.get() && down.modifiers.ctrl {
-                                        move_by_item(false, &mut set_active_by_idx);
-                                        return true;
-                                    }
-                                    false
-                                }
-                                KeyCode::ArrowDown | KeyCode::ArrowUp => {
-                                    let forward = down.key == KeyCode::ArrowDown;
-                                    if down.modifiers.meta {
-                                        move_to_edge(forward, &mut set_active_by_idx);
-                                    } else if down.modifiers.alt {
-                                        move_by_group(forward, &mut set_active_by_idx);
-                                    } else {
-                                        move_by_item(forward, &mut set_active_by_idx);
-                                    }
-                                    true
-                                }
-                                KeyCode::Home => {
-                                    let next_idx =
-                                        cmdk_selection::first_enabled(navigation_disabled_flags);
-                                    set_active_by_idx(next_idx);
-                                    true
-                                }
-                                KeyCode::End => {
-                                    let next_idx =
-                                        cmdk_selection::last_enabled(navigation_disabled_flags);
-                                    set_active_by_idx(next_idx);
-                                    true
-                                }
-                                KeyCode::PageDown | KeyCode::PageUp => {
-                                    let forward = down.key == KeyCode::PageDown;
-                                    let next_idx = cmdk_selection::advance_active_index(
-                                        navigation_disabled_flags,
-                                        current_idx,
-                                        forward,
-                                        wrap_read.get(),
-                                        10,
-                                    );
-                                    set_active_by_idx(next_idx);
-                                    true
-                                }
-                                KeyCode::Enter | KeyCode::NumpadEnter => {
-                                    let Some(idx) = cmdk_selection::clamp_active_index(
-                                        navigation_disabled_flags,
-                                        current_idx,
-                                    ) else {
-                                        return false;
-                                    };
-
-                                    if activation_disabled_flags.get(idx).copied() != Some(false) {
-                                        return false;
-                                    }
-
-                                    let Some(entry) = entries.get(idx) else {
-                                        return false;
-                                    };
-
-                                    if let Some(on_select_value) = entry.on_select_value.clone() {
-                                        on_select_value(
-                                            host,
-                                            action_cx,
-                                            ActivateReason::Keyboard,
-                                            entry.value.clone(),
-                                        );
-                                    }
-
-                                    if let Some(on_select) = entry.on_select.clone() {
-                                        on_select(host, action_cx, ActivateReason::Keyboard);
-                                    }
-
-                                    if let Some(command) = entry.command.clone() {
-                                        if let Some(pending_dispatch) = pending_dispatch.clone() {
-                                            if let Ok(mut slot) = pending_dispatch.lock() {
-                                                *slot = Some(PendingCommandDispatch {
-                                                    command,
-                                                    reason: ActivateReason::Keyboard,
-                                                });
-                                            }
-                                        } else {
-                                            host.dispatch_command(Some(action_cx.window), command);
-                                        }
-                                    }
-                                    true
-                                }
-                                _ => false,
+                                false
                             }
-                        });
+                            KeyCode::KeyP | KeyCode::KeyK => {
+                                if vim_bindings_read.get() && down.modifiers.ctrl {
+                                    move_by_item(false, &mut set_active_by_idx);
+                                    return true;
+                                }
+                                false
+                            }
+                            KeyCode::ArrowDown | KeyCode::ArrowUp => {
+                                let forward = down.key == KeyCode::ArrowDown;
+                                if down.modifiers.meta {
+                                    move_to_edge(forward, &mut set_active_by_idx);
+                                } else if down.modifiers.alt {
+                                    move_by_group(forward, &mut set_active_by_idx);
+                                } else {
+                                    move_by_item(forward, &mut set_active_by_idx);
+                                }
+                                true
+                            }
+                            KeyCode::Home => {
+                                let next_idx =
+                                    cmdk_selection::first_enabled(navigation_disabled_flags);
+                                set_active_by_idx(next_idx);
+                                true
+                            }
+                            KeyCode::End => {
+                                let next_idx =
+                                    cmdk_selection::last_enabled(navigation_disabled_flags);
+                                set_active_by_idx(next_idx);
+                                true
+                            }
+                            KeyCode::PageDown | KeyCode::PageUp => {
+                                let forward = down.key == KeyCode::PageDown;
+                                let next_idx = cmdk_selection::advance_active_index(
+                                    navigation_disabled_flags,
+                                    current_idx,
+                                    forward,
+                                    wrap_read.get(),
+                                    10,
+                                );
+                                set_active_by_idx(next_idx);
+                                true
+                            }
+                            KeyCode::Enter | KeyCode::NumpadEnter => {
+                                let Some(idx) = cmdk_selection::clamp_active_index(
+                                    navigation_disabled_flags,
+                                    current_idx,
+                                ) else {
+                                    return false;
+                                };
+
+                                if activation_disabled_flags.get(idx).copied() != Some(false) {
+                                    return false;
+                                }
+
+                                let Some(entry) = entries.get(idx) else {
+                                    return false;
+                                };
+
+                                if let Some(on_select_value) = entry.on_select_value.clone() {
+                                    on_select_value(
+                                        action_cx.as_action(),
+                                        ActivateReason::Keyboard,
+                                        entry.value.clone(),
+                                    );
+                                }
+
+                                if let Some(on_select) = entry.on_select.clone() {
+                                    on_select(action_cx.as_action(), ActivateReason::Keyboard);
+                                }
+
+                                if let Some(command) = entry.command.clone() {
+                                    if let Some(pending_dispatch) = pending_dispatch.clone() {
+                                        if let Ok(mut slot) = pending_dispatch.lock() {
+                                            *slot = Some(PendingCommandDispatch {
+                                                command,
+                                                reason: ActivateReason::Keyboard,
+                                            });
+                                        }
+                                    } else {
+                                        action_cx
+                                            .dispatch_command(command, ActivateReason::Keyboard);
+                                    }
+                                }
+                                true
+                            }
+                            _ => false,
+                        }
+                    });
 
                     KeyHandlerState {
                         disabled: disabled_cell,
@@ -4158,8 +4134,8 @@ impl CommandDialog {
     /// Creates a command dialog with controlled/uncontrolled models:
     /// - `open` / `default_open` (Dialog visibility)
     /// - `query` / `default_query` (cmdk input text)
-    pub fn new_controllable<H: UiHost>(
-        cx: &mut ElementContext<'_, H>,
+    pub fn new_controllable(
+        cx: &mut ElementContext<'_>,
         open: Option<Model<bool>>,
         default_open: bool,
         query: Option<Model<String>>,
@@ -4174,8 +4150,8 @@ impl CommandDialog {
         Self::new(open, query, items)
     }
 
-    pub fn new_with_host_commands<H: UiHost>(
-        cx: &mut ElementContext<'_, H>,
+    pub fn new_with_host_commands(
+        cx: &mut ElementContext<'_>,
         open: Model<bool>,
         query: Model<String>,
     ) -> Self {
@@ -4358,10 +4334,10 @@ impl CommandDialog {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(
+    pub fn into_element(
         self,
-        cx: &mut ElementContext<'_, H>,
-        trigger: impl FnOnce(&mut ElementContext<'_, H>) -> AnyElement,
+        cx: &mut ElementContext<'_>,
+        trigger: impl FnOnce(&mut ElementContext<'_>) -> AnyElement,
     ) -> AnyElement {
         let open = self.open;
         let open_model = open.clone();
@@ -4469,7 +4445,7 @@ impl CommandDialog {
             .on_open_change_complete(dialog_on_open_change_complete)
             .on_dismiss_request(Some(Arc::new({
                 let open_change_reason_cell = open_change_reason_cell.clone();
-                move |_host, _cx, req| {
+                move |_action_cx, req| {
                     if let Ok(mut slot) = open_change_reason_cell.lock() {
                         *slot = Some(command_dialog_open_change_reason_from_dismiss_reason(
                             req.reason,
@@ -4487,13 +4463,13 @@ impl CommandDialog {
                         let open_model = open_model.clone();
                         let query_model = query_model.clone();
                         let open_change_reason_cell = open_change_reason_cell.clone();
-                        move |host, action_cx, _reason| {
+                        move |action_cx, _reason| {
                             if let Ok(mut slot) = open_change_reason_cell.lock() {
                                 *slot = Some(CommandDialogOpenChangeReason::ItemPress);
                             }
-                            let _ = host.models_mut().update(&open_model, |v| *v = false);
-                            let _ = host.models_mut().update(&query_model, |v| v.clear());
-                            host.request_redraw(action_cx.window);
+                            let _ = action_cx.update_model(&open_model, |v| *v = false);
+                            let _ = action_cx.update_model(&query_model, |v| v.clear());
+                            action_cx.request_redraw();
                         }
                     });
 
@@ -4504,9 +4480,9 @@ impl CommandDialog {
                                 item.on_select = Some(match item.on_select.take() {
                                     Some(prev) => {
                                         let close_action = close_action.clone();
-                                        Arc::new(move |host, cx, reason| {
-                                            prev(host, cx, reason);
-                                            close_action(host, cx, reason);
+                                        Arc::new(move |action_cx, reason| {
+                                            prev(action_cx, reason);
+                                            close_action(action_cx, reason);
                                         })
                                     }
                                     None => close_action.clone(),
@@ -4521,9 +4497,9 @@ impl CommandDialog {
                                         item.on_select = Some(match item.on_select.take() {
                                             Some(prev) => {
                                                 let close_action = close_action.clone();
-                                                Arc::new(move |host, cx, reason| {
-                                                    prev(host, cx, reason);
-                                                    close_action(host, cx, reason);
+                                                Arc::new(move |action_cx, reason| {
+                                                    prev(action_cx, reason);
+                                                    close_action(action_cx, reason);
                                                 })
                                             }
                                             None => close_action.clone(),
@@ -4628,19 +4604,18 @@ fn command_palette_value_change_event(
     None
 }
 
-pub struct CommandBuild<H, B> {
+pub struct CommandBuild<B> {
     build: Option<B>,
-    _phantom: PhantomData<fn() -> H>,
 }
 
-impl<H: UiHost, B, I, T> CommandBuild<H, B>
+impl<B, I, T> CommandBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>) -> I,
+    B: FnOnce(&mut ElementContext<'_>) -> I,
     I: IntoIterator<Item = T>,
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     #[track_caller]
-    pub fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let children = (self.build.expect("command build closure already taken"))(cx)
             .into_iter()
             .map(|child| child.into_element(cx))
@@ -4649,28 +4624,25 @@ where
     }
 }
 
-impl<H: UiHost, B, I, T> IntoUiElement<H> for CommandBuild<H, B>
+impl<B, I, T> IntoUiElement for CommandBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>) -> I,
+    B: FnOnce(&mut ElementContext<'_>) -> I,
     I: IntoIterator<Item = T>,
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     #[track_caller]
-    fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         CommandBuild::into_element(self, cx)
     }
 }
 
-pub fn command<H: UiHost, I, F, T>(f: F) -> impl IntoUiElement<H> + use<H, I, F, T>
+pub fn command<I, F, T>(f: F) -> CommandBuild<F>
 where
-    F: FnOnce(&mut ElementContext<'_, H>) -> I,
+    F: FnOnce(&mut ElementContext<'_>) -> I,
     I: IntoIterator<Item = T>,
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
-    CommandBuild {
-        build: Some(f),
-        _phantom: PhantomData,
-    }
+    CommandBuild { build: Some(f) }
 }
 
 #[cfg(test)]
@@ -4680,18 +4652,18 @@ mod tests {
     use std::cell::RefCell;
     use std::sync::Mutex;
 
-    use fret_app::App;
     use fret_core::{
         AppWindowId, Modifiers, MouseButtons, Point, Px, Rect, SemanticsRole, Size, SvgId,
         SvgService,
     };
     use fret_core::{PathCommand, PathConstraints, PathId, PathMetrics, PathService, PathStyle};
     use fret_core::{TextBlobId, TextConstraints, TextMetrics, TextService};
+    use fret_runtime::Application;
     use fret_ui::tree::UiTree;
 
     #[test]
     fn command_dialog_close_complete_drops_disabled_dispatch_metadata() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let window = AppWindowId::default();
         let command = CommandId::from("workspace.dirty_close.discard");
         app.with_global_mut(
@@ -4839,7 +4811,7 @@ mod tests {
         use fret_ui::elements::GlobalElementId;
 
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         fret_ui::elements::with_element_cx(&mut app, window, bounds(), "test", |cx| {
             let command = Command::new(vec![AnyElement::new(
@@ -4862,7 +4834,7 @@ mod tests {
     #[test]
     fn command_group_heading_uses_shared_menu_group_text_role() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let element =
             fret_ui::elements::with_element_cx(&mut app, window, bounds(), "test", |cx| {
@@ -4910,7 +4882,7 @@ mod tests {
     #[test]
     fn command_empty_and_loading_use_shared_status_message_text_role() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let empty = fret_ui::elements::with_element_cx(&mut app, window, bounds(), "empty", |cx| {
             CommandEmpty::new("No matching commands").into_element(cx)
@@ -4977,7 +4949,7 @@ mod tests {
     #[test]
     fn command_palette_new_controllable_prefers_controlled_query_model() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let query = app.models_mut().insert(String::from("hello"));
 
         fret_ui::elements::with_element_cx(&mut app, window, bounds(), "cmdk", |cx| {
@@ -4994,7 +4966,7 @@ mod tests {
     #[test]
     fn command_palette_new_controllable_applies_default_query() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let model_out: RefCell<Option<Model<String>>> = RefCell::new(None);
 
         fret_ui::elements::with_element_cx(&mut app, window, bounds(), "cmdk", |cx| {
@@ -5011,7 +4983,7 @@ mod tests {
     #[test]
     fn command_dialog_new_controllable_prefers_controlled_models() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let open = app.models_mut().insert(true);
         let query = app.models_mut().insert(String::from("hello"));
 
@@ -5031,7 +5003,7 @@ mod tests {
 
     #[test]
     fn command_dialog_open_change_builders_set_handlers() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let open = app.models_mut().insert(false);
         let query = app.models_mut().insert(String::new());
 
@@ -5047,7 +5019,7 @@ mod tests {
 
     #[test]
     fn command_dialog_placeholder_builder_sets_placeholder() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let open = app.models_mut().insert(false);
         let query = app.models_mut().insert(String::new());
 
@@ -5062,7 +5034,7 @@ mod tests {
 
     #[test]
     fn command_dialog_show_close_button_defaults_to_true_and_can_opt_out() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let open = app.models_mut().insert(false);
         let query = app.models_mut().insert(String::new());
 
@@ -5100,8 +5072,8 @@ mod tests {
     #[test]
     fn command_dialog_open_change_with_reason_reports_item_press_when_close_on_select() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(true);
@@ -5112,7 +5084,7 @@ mod tests {
         let bounds = bounds();
         let mut services = FakeServices;
 
-        let render_frame = |ui: &mut UiTree<App>, app: &mut App, services: &mut FakeServices| {
+        let render_frame = |ui: &mut UiTree, app: &mut Application, services: &mut FakeServices| {
             let next_frame = fret_runtime::FrameId(app.frame_id().0.saturating_add(1));
             app.set_frame_id(next_frame);
             crate::shadcn_themes::apply_shadcn_new_york(
@@ -5176,8 +5148,8 @@ mod tests {
     }
 
     fn click(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn fret_core::UiServices,
         at: Point,
     ) {
@@ -5216,8 +5188,8 @@ mod tests {
     }
 
     fn render_dialog_frame(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn fret_core::UiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -5261,8 +5233,8 @@ mod tests {
     #[test]
     fn command_item_on_select_value_action_receives_value() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(true);
@@ -5275,11 +5247,11 @@ mod tests {
                     .value("alpha-id")
                     .on_select_value_action({
                         let selected_value = selected_value.clone();
-                        move |host, action_cx, _reason, value| {
-                            let _ = host.models_mut().update(&selected_value, |cur| {
+                        move |action_cx, _reason, value| {
+                            let _ = action_cx.update_model(&selected_value, |cur| {
                                 *cur = Some(value.clone());
                             });
-                            host.request_redraw(action_cx.window);
+                            action_cx.request_redraw();
                         }
                     }),
             ]
@@ -5334,8 +5306,8 @@ mod tests {
     #[test]
     fn command_item_children_surface_renders_custom_row_while_preserving_option_label() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let query = app.models_mut().insert(String::new());
@@ -5402,8 +5374,8 @@ mod tests {
     #[test]
     fn command_dialog_close_on_select_closes_and_clears_query() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(true);
@@ -5412,9 +5384,9 @@ mod tests {
 
         let on_select: fret_ui::action::OnActivate = Arc::new({
             let selected = selected.clone();
-            move |host, action_cx, _reason| {
-                let _ = host.models_mut().update(&selected, |v| *v = true);
-                host.request_redraw(action_cx.window);
+            move |action_cx, _reason| {
+                let _ = action_cx.update_model(&selected, |v| *v = true);
+                action_cx.request_redraw();
             }
         });
 
@@ -5465,8 +5437,8 @@ mod tests {
     #[test]
     fn command_dialog_close_on_select_false_does_not_close_or_clear_query() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(true);
@@ -5475,9 +5447,9 @@ mod tests {
 
         let on_select: fret_ui::action::OnActivate = Arc::new({
             let selected = selected.clone();
-            move |host, action_cx, _reason| {
-                let _ = host.models_mut().update(&selected, |v| *v = true);
-                host.request_redraw(action_cx.window);
+            move |action_cx, _reason| {
+                let _ = action_cx.update_model(&selected, |v| *v = true);
+                action_cx.request_redraw();
             }
         });
 
@@ -5531,8 +5503,8 @@ mod tests {
     #[test]
     fn command_dialog_list_can_overflow_viewport_in_tight_heights() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(true);
@@ -5608,8 +5580,8 @@ mod tests {
     #[test]
     fn command_dialog_content_stays_within_panel_bounds_on_sm_viewport() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(true);
@@ -5704,8 +5676,8 @@ mod tests {
     }
 
     fn render_frame(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn fret_core::UiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -5727,8 +5699,8 @@ mod tests {
     }
 
     fn render_frame_with_value(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn fret_core::UiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -5755,8 +5727,8 @@ mod tests {
     }
 
     fn render_frame_with_value_and_on_value_change(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn fret_core::UiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -5785,8 +5757,8 @@ mod tests {
     }
 
     fn render_frame_disable_pointer_selection(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn fret_core::UiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -5933,8 +5905,8 @@ mod tests {
     #[test]
     fn command_palette_virtualized_rows_use_bounded_scroll_viewport() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         ui.set_debug_enabled(true);
 
@@ -5952,7 +5924,7 @@ mod tests {
                 .collect::<Vec<_>>()
         };
 
-        let render_frame = |ui: &mut UiTree<App>, app: &mut App, services: &mut FakeServices| {
+        let render_frame = |ui: &mut UiTree, app: &mut Application, services: &mut FakeServices| {
             let next_frame = fret_runtime::FrameId(app.frame_id().0.saturating_add(1));
             app.set_frame_id(next_frame);
 
@@ -6025,8 +5997,8 @@ mod tests {
     #[test]
     fn command_palette_full_rows_use_bounded_scroll_viewport_probe() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let query = app.models_mut().insert(String::new());
@@ -6075,8 +6047,8 @@ mod tests {
     #[test]
     fn command_palette_listboxes_use_scrollbarless_viewport_chrome() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let query = app.models_mut().insert(String::new());
@@ -6154,8 +6126,8 @@ mod tests {
     #[test]
     fn command_palette_single_item_full_rows_use_static_list_surface() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let query = app.models_mut().insert(String::from("gam"));
@@ -6233,8 +6205,8 @@ mod tests {
     #[test]
     fn command_palette_single_item_static_list_surface_preserves_active_descendant_semantics() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let query = app.models_mut().insert(String::from("gam"));
@@ -6319,8 +6291,8 @@ mod tests {
     #[test]
     fn command_palette_virtualized_list_preserves_active_descendant_semantics_on_first_frame() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let query = app.models_mut().insert(String::from("Item 000"));
@@ -6338,7 +6310,7 @@ mod tests {
                 .collect::<Vec<_>>()
         };
 
-        let render = |ui: &mut UiTree<App>, app: &mut App, services: &mut FakeServices| {
+        let render = |ui: &mut UiTree, app: &mut Application, services: &mut FakeServices| {
             let next_frame = fret_runtime::FrameId(app.frame_id().0.saturating_add(1));
             app.set_frame_id(next_frame);
 
@@ -6452,8 +6424,8 @@ mod tests {
     #[test]
     fn cmdk_loading_row_renders_when_no_items() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let query = app.models_mut().insert(String::new());
@@ -6502,8 +6474,8 @@ mod tests {
     #[test]
     fn cmdk_arrow_moves_highlight_while_focus_stays_in_input() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let model = app.models_mut().insert(String::new());
@@ -6602,8 +6574,8 @@ mod tests {
     #[test]
     fn cmdk_default_disabled_item_is_skipped_by_active_descendant_navigation() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let model = app.models_mut().insert(String::new());
@@ -6695,17 +6667,17 @@ mod tests {
     #[test]
     fn cmdk_focusable_disabled_item_can_be_active_descendant_without_keyboard_activation() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let model = app.models_mut().insert(String::new());
         let invoked = app.models_mut().insert(false);
         let on_select: fret_ui::action::OnActivate = Arc::new({
             let invoked = invoked.clone();
-            move |host, action_cx, _reason| {
-                let _ = host.models_mut().update(&invoked, |value| *value = true);
-                host.request_redraw(action_cx.window);
+            move |action_cx, _reason| {
+                let _ = action_cx.update_model(&invoked, |value| *value = true);
+                action_cx.request_redraw();
             }
         });
         let bounds = Rect::new(
@@ -6817,8 +6789,8 @@ mod tests {
     #[test]
     fn command_palette_test_id_prefix_derives_surface_ids() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let query = app.models_mut().insert(String::new());
@@ -6881,8 +6853,8 @@ mod tests {
     #[test]
     fn command_palette_list_viewport_test_id_mounts_scroll_semantics_surface() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let query = app.models_mut().insert(String::new());
@@ -6934,8 +6906,8 @@ mod tests {
     #[test]
     fn command_palette_explicit_item_test_id_overrides_prefix_derivation() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let query = app.models_mut().insert(String::new());
@@ -6992,8 +6964,8 @@ mod tests {
     #[test]
     fn command_dialog_test_id_builders_forward_to_palette_semantics() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(true);
@@ -7059,8 +7031,8 @@ mod tests {
     #[test]
     fn cmdk_renders_empty_state_when_filtered_to_no_items() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let query = app.models_mut().insert(String::from("zzz"));
@@ -7101,8 +7073,8 @@ mod tests {
     #[test]
     fn cmdk_on_value_change_emits_active_value_changes() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let model = app.models_mut().insert(String::new());
@@ -7192,8 +7164,8 @@ mod tests {
     #[test]
     fn cmdk_value_model_respects_controlled_selection() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let query = app.models_mut().insert(String::new());
@@ -7270,8 +7242,8 @@ mod tests {
     #[test]
     fn cmdk_value_model_updates_on_arrow_navigation() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let query = app.models_mut().insert(String::new());
@@ -7375,7 +7347,7 @@ mod tests {
             ax1 < bx2 && ax2 > bx1 && ay1 < by2 && ay2 > by1
         }
 
-        fn find_scroll_viewport(ui: &UiTree<App>, node: fret_core::NodeId, target_h: Px) -> Rect {
+        fn find_scroll_viewport(ui: &UiTree, node: fret_core::NodeId, target_h: Px) -> Rect {
             let path = ui.debug_node_path(node);
             for &ancestor in path.iter().rev() {
                 let Some(bounds) = ui.debug_node_bounds(ancestor) else {
@@ -7389,8 +7361,8 @@ mod tests {
         }
 
         fn render_frame(
-            ui: &mut UiTree<App>,
-            app: &mut App,
+            ui: &mut UiTree,
+            app: &mut Application,
             services: &mut dyn fret_core::UiServices,
             window: AppWindowId,
             bounds: Rect,
@@ -7425,8 +7397,8 @@ mod tests {
         }
 
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let model = app.models_mut().insert(String::new());
@@ -7515,8 +7487,8 @@ mod tests {
     #[test]
     fn cmdk_hover_moves_highlight_while_focus_stays_in_input() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let model = app.models_mut().insert(String::new());
@@ -7700,8 +7672,8 @@ mod tests {
     #[test]
     fn cmdk_disable_pointer_selection_prevents_hover_highlight() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let model = app.models_mut().insert(String::new());
@@ -7795,8 +7767,8 @@ mod tests {
     #[test]
     fn cmdk_highlight_tracks_value_across_reorder() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let model = app.models_mut().insert(String::new());
@@ -7894,8 +7866,8 @@ mod tests {
     #[test]
     fn cmdk_filters_by_value_alias() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let model = app.models_mut().insert(String::from("settings"));
@@ -8232,8 +8204,8 @@ mod tests {
     #[test]
     fn cmdk_filters_by_keywords() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let model = app.models_mut().insert(String::from("prefs"));

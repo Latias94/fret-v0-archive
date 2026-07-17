@@ -19,7 +19,7 @@ struct DatePickerCase {
 }
 
 fn build_date_picker_with_presets_open_overlay(
-    cx: &mut ElementContext<'_, App>,
+    cx: &mut ElementContext<'_>,
     open: &Model<bool>,
 ) -> AnyElement {
     use fret_ui_headless::calendar::CalendarMonth;
@@ -38,7 +38,7 @@ fn build_date_picker_with_presets_open_overlay(
 }
 
 fn build_date_picker_with_presets_preset_tomorrow_open_overlay(
-    cx: &mut ElementContext<'_, App>,
+    cx: &mut ElementContext<'_>,
     open: &Model<bool>,
 ) -> AnyElement {
     use fret_ui_headless::calendar::CalendarMonth;
@@ -59,7 +59,7 @@ fn build_date_picker_with_presets_preset_tomorrow_open_overlay(
 }
 
 fn build_date_picker_with_presets_select_listbox_overlay(
-    cx: &mut ElementContext<'_, App>,
+    cx: &mut ElementContext<'_>,
     open: &Model<bool>,
 ) -> AnyElement {
     use fret_ui_kit::{ChromeRefinement, LengthRefinement, MetricRef};
@@ -104,7 +104,7 @@ fn build_date_picker_with_presets_select_listbox_overlay(
 }
 
 fn build_date_range_picker_open_overlay(
-    cx: &mut ElementContext<'_, App>,
+    cx: &mut ElementContext<'_>,
     open: &Model<bool>,
 ) -> AnyElement {
     use fret_ui_headless::calendar::{CalendarMonth, DateRangeSelection};

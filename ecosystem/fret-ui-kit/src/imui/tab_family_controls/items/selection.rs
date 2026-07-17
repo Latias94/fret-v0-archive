@@ -1,12 +1,12 @@
 use std::sync::Arc;
 
 use fret_runtime::Model;
-use fret_ui::{ElementContext, UiHost};
+use fret_ui::ElementContext;
 
 use super::BuiltTabItem;
 
-pub(super) fn normalize_selected_tab<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn normalize_selected_tab(
+    cx: &mut ElementContext<'_>,
     selected_model: &Model<Option<Arc<str>>>,
     items: &[BuiltTabItem],
 ) -> Option<Arc<str>> {

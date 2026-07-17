@@ -4,9 +4,9 @@ use std::sync::Arc;
 
 use fret_core::{Color, Corners, DrawOrder, Edges, Px, Rect, SemanticsRole, Size, Transform2D};
 use fret_runtime::Model;
+use fret_ui::Invalidation;
 use fret_ui::element::{AnyElement, CanvasProps, InsetEdge, Length, SemanticsProps, StackProps};
 use fret_ui::elements::ElementContext;
-use fret_ui::{Invalidation, UiHost};
 use fret_ui_kit::declarative::ElementContextThemeExt as _;
 
 use crate::foundation::test_id::{
@@ -144,7 +144,7 @@ impl LinearProgressIndicator {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let (h, track_thickness, active_thickness) = cx.with_theme(|theme| {
             let h = progress_tokens::linear_height(theme);
             let track_thickness = progress_tokens::linear_track_thickness(theme).0.min(h.0);
@@ -609,7 +609,7 @@ impl CircularProgressIndicator {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let (size, track_thickness, active_thickness) = cx.with_theme(|theme| {
             (
                 progress_tokens::circular_size(theme),

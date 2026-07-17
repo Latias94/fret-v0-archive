@@ -3,7 +3,7 @@ use super::*;
 #[test]
 fn hidden_table_columns_do_not_render_header_body_or_response() {
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
 
     let columns = vec![
         TableColumn::fill("Name###name"),
@@ -52,7 +52,7 @@ fn hidden_table_columns_do_not_render_header_body_or_response() {
 #[test]
 fn horizontal_scroll_option_wraps_unpinned_header_and_body_center_groups() {
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
 
     let columns = vec![
         TableColumn::px("Name###name", Px(180.0)),

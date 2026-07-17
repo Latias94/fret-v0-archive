@@ -1,6 +1,6 @@
 use super::super::*;
 
-impl<'cx, 'a, H: UiHost> ImUiFacade<'cx, 'a, H> {
+impl<'cx, 'a, H> ImUiFacade<'cx, 'a, H> {
     pub fn button_command(&mut self, command: impl Into<CommandId>) -> ResponseExt {
         self.button_command_with_options(command, ButtonOptions::default())
     }

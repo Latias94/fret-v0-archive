@@ -13,6 +13,49 @@ from vnext_topology import ledger
 
 
 ACTIVE_TEXT_SUFFIXES = legacy_surface.TEXT_SUFFIXES
+_NEGATED_RETIREMENT_TEMPLATE = (
+    r"\b(?:do\s+not|must\s+not|never)\s+"
+    r"(?:remove|delete|retire|absorb|supersede)\b[^.\n]{0,120}{name}"
+)
+_NEGATIVE_REFERENCE_TEMPLATES = (
+    r"\b(?:absorb|absorbs|absorbed|delete|deletes|deleted|remove|removes|removed|"
+    r"retire|retires|retired|replace|replaces|replaced|supersede|supersedes|"
+    r"superseded|merge|merges|merged)\b[^.\n]{0,180}{name}",
+    r"\b(?:move|moves|moved|migrate|migrates|migrated)\b[^.\n]{0,140}"
+    r"\bfrom\s+[^.\n]{0,80}{name}",
+    r"\b(?:no|zero)\s+(?:active\s+)?(?:packages?|crates?|dependencies|dependency|"
+    r"consumers?|references?|compatibility|facades?|wrappers?)\b[^.\n]{0,180}{name}",
+    r"\b(?:does\s+not|do\s+not|must\s+not|never)\s+"
+    r"(?:include|ship|publish|reference|depend\s+on|use)\b[^.\n]{0,160}{name}",
+    r"{name}[^.\n]{0,140}\b(?:is|are|was|were|has\s+been|have\s+been|"
+    r"will\s+be|must\s+be)?\s*(?:removed|deleted|retired|absorbed|superseded|"
+    r"forbidden|unsupported|absent|merge|merged)\b",
+    r"{name}[^.\n]{0,140}\b(?:loses?|lost)\s+(?:its\s+)?"
+    r"(?:dependency|dependencies|consumer|consumers|owner|ownership)\b",
+    r"{name}[^.\n]{0,180}\b(?:has|have)\s+no\s+(?:active\s+)?"
+    r"(?:packages?|crates?|dependencies|consumers?|references?|facades?|wrappers?)\b",
+    r"\bzero\s+[^.\n]{0,80}{name}\s+(?:dependencies|consumers?|references?)\b",
+    r"\b(?:behavior|implementation|evidence|owner|ownership)\s+from\s+"
+    r"[^.\n]{0,80}{name}",
+)
+_HISTORICAL_EVIDENCE_MARKERS = (
+    "pre-vnext",
+    "historical evidence",
+    "historical record",
+    "superseded",
+    "formerly",
+    "previously",
+    "that path proved",
+    "(done;",
+)
+_ACTIVE_GUIDANCE_TEMPLATE = (
+    r"\b(?:install|use|depend\s+on|add|publish|build|run|retain|keep)\b"
+    r"[^.\n]{0,120}{name}"
+)
+_NEGATED_ACTIVE_GUIDANCE_PREFIX_RE = re.compile(
+    r"\b(?:do(?:es)?\s+not|must\s+not|never|no\s+longer)\s*$",
+    flags=re.IGNORECASE,
+)
 
 
 def is_active_reference_file(
@@ -43,8 +86,11 @@ def is_active_reference_file(
         }:
             return False
         if path.name.startswith("test_") or path.name in {
+            "_legacy_surface_policy.py",
             "check_vnext_topology.py",
+            "legacy_surface_allowance.toml",
             "package_disposition.toml",
+            "ui_boundary.py",
         }:
             return False
     return True
@@ -109,6 +155,88 @@ def removed_name_pattern(name: str) -> re.Pattern[str]:
     return re.compile(legacy_surface.crate_name_pattern(name))
 
 
+def _reference_block(lines: list[str], line_index: int) -> str:
+    start = line_index
+    while start > 0 and lines[start - 1].strip() and line_index - start < 6:
+        start -= 1
+    end = line_index + 1
+    while end < len(lines) and lines[end].strip() and end - line_index <= 6:
+        end += 1
+    return " ".join(line.strip() for line in lines[start:end])
+
+
+def _pattern_for_name(template: str, name_pattern: str) -> str:
+    return template.replace("{name}", name_pattern)
+
+
+def _has_active_guidance(block: str, name_pattern: str) -> bool:
+    pattern = re.compile(
+        _pattern_for_name(_ACTIVE_GUIDANCE_TEMPLATE, name_pattern),
+        flags=re.IGNORECASE,
+    )
+    for match in pattern.finditer(block):
+        prefix = block[max(0, match.start() - 32) : match.start()]
+        if _NEGATED_ACTIVE_GUIDANCE_PREFIX_RE.search(prefix) is None:
+            return True
+    return False
+
+
+def _is_historical_release_evidence(root: Path, path: Path) -> bool:
+    try:
+        relative = path.relative_to(root)
+    except ValueError:
+        return False
+    return (
+        relative.parts[:2] == ("docs", "release")
+        and path.suffix == ".txt"
+        and any(token in path.stem for token in ("dry-run", "publish-order", "publish-waves"))
+    )
+
+
+def is_allowed_removed_document_reference(
+    root: Path,
+    path: Path,
+    lines: list[str],
+    line_index: int,
+    name: str,
+) -> bool:
+    try:
+        relative = path.relative_to(root)
+    except ValueError:
+        return False
+    if relative.parts[:1] != ("docs",):
+        return False
+    if _is_historical_release_evidence(root, path):
+        return True
+
+    escaped_name = legacy_surface.crate_name_pattern(name)
+    line = lines[line_index]
+    block = _reference_block(lines, line_index)
+    if re.search(
+        _pattern_for_name(_NEGATED_RETIREMENT_TEMPLATE, escaped_name),
+        block,
+        flags=re.IGNORECASE,
+    ):
+        return False
+    if _has_active_guidance(block, escaped_name):
+        return False
+    if any(
+        re.search(_pattern_for_name(template, escaped_name), line, flags=re.IGNORECASE)
+        for template in _NEGATIVE_REFERENCE_TEMPLATES
+    ):
+        return True
+
+    if any(
+        re.search(_pattern_for_name(template, escaped_name), block, flags=re.IGNORECASE)
+        for template in _NEGATIVE_REFERENCE_TEMPLATES
+    ):
+        return True
+    normalized_block = block.lower()
+    if not any(marker in normalized_block for marker in _HISTORICAL_EVIDENCE_MARKERS):
+        return False
+    return True
+
+
 def check_removed_references(
     config: dict[str, Any], root: Path, violations: list[ledger.Violation]
 ) -> None:
@@ -134,9 +262,18 @@ def check_removed_references(
                 path=path,
             )
             continue
-        for line_no, line in enumerate(source.splitlines(), start=1):
+        lines = source.splitlines()
+        for line_no, line in enumerate(lines, start=1):
             for name, pattern in removed.items():
                 if pattern.search(line) is None:
+                    continue
+                if is_allowed_removed_document_reference(
+                    root,
+                    path,
+                    lines,
+                    line_no - 1,
+                    name,
+                ):
                     continue
                 ledger.add_violation(
                     violations,

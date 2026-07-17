@@ -1,5 +1,5 @@
 use fret_core::Px;
-use fret_ui::{ElementContext, Invalidation, UiHost};
+use fret_ui::{ElementContext, Invalidation};
 
 use crate::{MetricRef, PaddingRefinement};
 
@@ -12,8 +12,8 @@ use super::{occlusion_insets_or_zero, safe_area_insets_or_zero};
 /// - safe-area padding avoids notches / rounded corners,
 /// - occlusion padding avoids transient obstructions like the on-screen keyboard (IME).
 #[track_caller]
-pub fn window_insets_padding_refinement_or_zero<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn window_insets_padding_refinement_or_zero(
+    cx: &mut ElementContext<'_>,
     invalidation: Invalidation,
     base_padding_px: Px,
 ) -> PaddingRefinement {

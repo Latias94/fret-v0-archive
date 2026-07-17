@@ -111,8 +111,8 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                         )
                         .on_checked_change({
                             let menu_state = menu_state.clone();
-                            move |host, _action_cx, checked| {
-                                let _ = host.models_mut().update(&menu_state, |state| {
+                            move |host, checked| {
+                                let _ = host.update_model(&menu_state, |state| {
                                     state.show_status_bar = checked;
                                 });
                             }
@@ -125,8 +125,8 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                         )
                         .on_checked_change({
                             let menu_state = menu_state.clone();
-                            move |host, _action_cx, checked| {
-                                let _ = host.models_mut().update(&menu_state, |state| {
+                            move |host, checked| {
+                                let _ = host.update_model(&menu_state, |state| {
                                     state.show_activity_bar = checked;
                                 });
                             }
@@ -139,8 +139,8 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                         )
                         .on_checked_change({
                             let menu_state = menu_state.clone();
-                            move |host, _action_cx, checked| {
-                                let _ = host.models_mut().update(&menu_state, |state| {
+                            move |host, checked| {
+                                let _ = host.update_model(&menu_state, |state| {
                                     state.show_panel = checked;
                                 });
                             }
@@ -155,10 +155,10 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                         shadcn::DropdownMenuRadioGroup::from_value(menu_state_now.position.clone())
                             .on_value_change({
                                 let menu_state = menu_state.clone();
-                                move |host, _action_cx, value| {
-                                    let _ = host
-                                        .models_mut()
-                                        .update(&menu_state, |state| state.position = Some(value));
+                                move |host, value| {
+                                    let _ = host.update_model(&menu_state, |state| {
+                                        state.position = Some(value)
+                                    });
                                 }
                             })
                             .item(

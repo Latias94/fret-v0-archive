@@ -1,5 +1,5 @@
-use fret_app::App;
 use fret_core::AppWindowId;
+use fret_runtime::Application;
 use fret_runtime::FrameId;
 
 use super::EngineFrameKeepalive;
@@ -10,7 +10,7 @@ use super::window_redraw_diag_screenshots::WindowRedrawBundleScreenshotReadback;
 use super::window_redraw_present_submit::PresentSubmitOutcome;
 
 pub(super) struct WindowRedrawPresentFinishInput<'a> {
-    pub(super) app: &'a mut App,
+    pub(super) app: &'a mut Application,
     pub(super) frame_id: &'a mut FrameId,
     pub(super) app_window: AppWindowId,
     pub(super) present_outcome: PresentSubmitOutcome,

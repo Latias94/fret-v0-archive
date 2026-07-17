@@ -2,13 +2,13 @@ use super::*;
 
 #[test]
 fn window_resize_closes_modal_overlays_that_opt_in() {
-    let mut app = App::new();
+    let mut app = Application::new();
     let mut ui = UiTree::new();
     let mut services = FakeServices::default();
     let window = AppWindowId::default();
 
     let open = app.models_mut().insert(true);
-    fret_runtime::apply_window_metrics_event(&mut app, window, &Event::WindowFocusChanged(true));
+    set_window_focus(&mut app, window, true);
 
     let bounds_a = Rect::new(
         Point::new(Px(0.0), Px(0.0)),
@@ -74,7 +74,7 @@ fn window_resize_closes_modal_overlays_that_opt_in() {
 
 #[test]
 fn window_focus_lost_closes_modal_overlays_that_opt_in() {
-    let mut app = App::new();
+    let mut app = Application::new();
     let mut ui = UiTree::new();
     let mut services = FakeServices::default();
     let window = AppWindowId::default();
@@ -95,7 +95,7 @@ fn window_focus_lost_closes_modal_overlays_that_opt_in() {
         open.clone(),
     );
 
-    fret_runtime::apply_window_metrics_event(&mut app, window, &Event::WindowFocusChanged(true));
+    set_window_focus(&mut app, window, true);
     request_modal_for_window(
         &mut app,
         window,
@@ -118,7 +118,7 @@ fn window_focus_lost_closes_modal_overlays_that_opt_in() {
     assert_eq!(app.models().get_copied(&open), Some(true));
 
     begin_frame(&mut app, window);
-    fret_runtime::apply_window_metrics_event(&mut app, window, &Event::WindowFocusChanged(false));
+    set_window_focus(&mut app, window, false);
     request_modal_for_window(
         &mut app,
         window,
@@ -144,8 +144,8 @@ fn window_focus_lost_closes_modal_overlays_that_opt_in() {
 #[test]
 fn modal_blocks_underlay_click_and_closes_on_escape() {
     let window = AppWindowId::default();
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let open = app.models_mut().insert(true);
@@ -274,8 +274,8 @@ fn modal_blocks_underlay_click_and_closes_on_escape() {
 #[test]
 fn modal_dismiss_handler_can_prevent_default_close() {
     let window = AppWindowId::default();
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let open = app.models_mut().insert(true);
@@ -315,10 +315,8 @@ fn modal_dismiss_handler_can_prevent_default_close() {
             initial_focus: None,
             on_open_auto_focus: None,
             on_close_auto_focus: None,
-            on_dismiss_request: Some(Arc::new(move |host, _cx, req| {
-                let _ = host
-                    .models_mut()
-                    .update(&dismiss_called_for_handler, |v| *v = true);
+            on_dismiss_request: Some(Arc::new(move |host, req| {
+                let _ = host.update_model(&dismiss_called_for_handler, |v| *v = true);
                 req.prevent_default();
             })),
             children: Vec::new(),
@@ -345,8 +343,8 @@ fn modal_dismiss_handler_can_prevent_default_close() {
 #[test]
 fn modal_can_remain_present_while_still_blocking_underlay_during_close_animation() {
     let window = AppWindowId::default();
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let open = app.models_mut().insert(false);
@@ -490,8 +488,8 @@ fn modal_can_remain_present_while_still_blocking_underlay_during_close_animation
 #[test]
 fn modal_restores_focus_to_trigger_while_closing_but_still_present() {
     let window = AppWindowId::default();
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let open = app.models_mut().insert(true);
@@ -517,8 +515,8 @@ fn modal_restores_focus_to_trigger_while_closing_but_still_present() {
         fret_ui::elements::node_for_element(&mut app, window, trigger).expect("trigger node");
     ui.set_focus(Some(trigger_node));
 
-    fn build_modal_children<H: fret_ui::UiHost>(
-        cx: &mut fret_ui::ElementContext<'_, H>,
+    fn build_modal_children(
+        cx: &mut fret_ui::ElementContext<'_>,
         focusable_out: Option<&mut Option<GlobalElementId>>,
     ) -> Vec<fret_ui::element::AnyElement> {
         vec![cx.pressable_with_id(
@@ -633,8 +631,8 @@ fn modal_restores_focus_to_trigger_while_closing_but_still_present() {
 #[test]
 fn modal_close_auto_focus_handler_can_prevent_default_restore() {
     let window = AppWindowId::default();
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let open = app.models_mut().insert(true);
@@ -655,8 +653,8 @@ fn modal_close_auto_focus_handler_can_prevent_default_restore() {
     );
     ui.layout_all(&mut app, &mut services, bounds, 1.0);
 
-    fn build_modal_children<H: fret_ui::UiHost>(
-        cx: &mut fret_ui::ElementContext<'_, H>,
+    fn build_modal_children(
+        cx: &mut fret_ui::ElementContext<'_>,
         focusable_out: Option<&mut Option<GlobalElementId>>,
     ) -> Vec<fret_ui::element::AnyElement> {
         vec![cx.pressable_with_id(
@@ -689,7 +687,7 @@ fn modal_close_auto_focus_handler_can_prevent_default_restore() {
     let modal_focusable = modal_focusable.expect("modal focusable element id");
 
     let on_close_auto_focus: crate::primitives::focus_scope::OnCloseAutoFocus =
-        Arc::new(|_host, _cx, req| req.prevent_default());
+        Arc::new(|_action_cx, req| req.prevent_default());
 
     // Second frame: mount modal and focus inside.
     begin_frame(&mut app, window);
@@ -769,8 +767,8 @@ fn modal_close_auto_focus_handler_can_prevent_default_restore() {
 #[test]
 fn modal_initial_focus_is_only_applied_on_opening_edge() {
     let window = AppWindowId::default();
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let open = app.models_mut().insert(true);
@@ -796,8 +794,8 @@ fn modal_initial_focus_is_only_applied_on_opening_edge() {
     let mut a: Option<GlobalElementId> = None;
     let mut b: Option<GlobalElementId> = None;
 
-    fn build_modal_children<H: fret_ui::UiHost>(
-        cx: &mut fret_ui::ElementContext<'_, H>,
+    fn build_modal_children(
+        cx: &mut fret_ui::ElementContext<'_>,
         a_out: Option<&mut Option<GlobalElementId>>,
         b_out: Option<&mut Option<GlobalElementId>>,
     ) -> Vec<fret_ui::element::AnyElement> {
@@ -917,14 +915,14 @@ fn modal_initial_focus_is_only_applied_on_opening_edge() {
 #[test]
 fn reopening_attached_modal_republishes_input_context_after_focus_handoff() {
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     let command = fret_runtime::CommandId::from("test.modal_reopen_available");
     app.commands_mut().register(
         command.clone(),
         fret_runtime::CommandMeta::new("Modal Reopen Available")
             .with_scope(fret_runtime::CommandScope::Widget),
     );
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let open = app.models_mut().insert(false);
@@ -939,8 +937,8 @@ fn reopening_attached_modal_republishes_input_context_after_focus_handoff() {
 
     let value = app.models_mut().insert(String::new());
 
-    fn build_modal_children<H: fret_ui::UiHost>(
-        cx: &mut fret_ui::ElementContext<'_, H>,
+    fn build_modal_children(
+        cx: &mut fret_ui::ElementContext<'_>,
         focusable_out: Option<&mut Option<GlobalElementId>>,
         value: Model<String>,
         command: fret_runtime::CommandId,
@@ -954,7 +952,7 @@ fn reopening_attached_modal_republishes_input_context_after_focus_handoff() {
         let shell = cx.container(ContainerProps::default(), |_cx| vec![input]);
         cx.command_on_command_availability_for(
             shell.id,
-            Arc::new(move |_host, _acx, requested| {
+            Arc::new(move |_action_cx, requested| {
                 if requested == command {
                     return fret_ui::CommandAvailability::Available;
                 }
@@ -1187,8 +1185,8 @@ fn reopening_attached_modal_republishes_input_context_after_focus_handoff() {
 #[test]
 fn modal_reasserts_focus_when_focus_leaves_modal_layer_while_open() {
     let window = AppWindowId::default();
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let open = app.models_mut().insert(true);
@@ -1214,8 +1212,8 @@ fn modal_reasserts_focus_when_focus_leaves_modal_layer_while_open() {
         fret_ui::elements::node_for_element(&mut app, window, trigger).expect("trigger node");
     ui.set_focus(Some(trigger_node));
 
-    fn build_modal_children<H: fret_ui::UiHost>(
-        cx: &mut fret_ui::ElementContext<'_, H>,
+    fn build_modal_children(
+        cx: &mut fret_ui::ElementContext<'_>,
         focusable_out: Option<&mut Option<GlobalElementId>>,
     ) -> Vec<fret_ui::element::AnyElement> {
         vec![cx.pressable_with_id(
@@ -1326,8 +1324,8 @@ fn modal_reasserts_focus_when_focus_leaves_modal_layer_while_open() {
 #[test]
 fn popover_requested_after_modal_stays_above_parent_modal_layer() {
     let window = AppWindowId::default();
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let parent_open = app.models_mut().insert(true);

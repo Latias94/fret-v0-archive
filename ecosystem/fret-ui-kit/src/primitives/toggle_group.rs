@@ -10,8 +10,8 @@ use std::sync::Arc;
 
 use fret_core::SemanticsRole;
 use fret_runtime::Model;
+use fret_ui::ElementContext;
 use fret_ui::element::PressableA11y;
-use fret_ui::{ElementContext, UiHost};
 
 /// Matches Radix ToggleGroup `type` outcome.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -68,8 +68,8 @@ pub fn toggle_group_item_a11y(label: Arc<str>, pressed: bool) -> PressableA11y {
 
 /// Returns a selection model for a single-select toggle group that behaves like Radix
 /// `useControllableState` (`value` / `defaultValue`).
-pub fn toggle_group_use_single_model<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn toggle_group_use_single_model(
+    cx: &mut ElementContext<'_>,
     controlled: Option<Model<Option<Arc<str>>>>,
     default_value: impl FnOnce() -> Option<Arc<str>>,
 ) -> crate::primitives::controllable_state::ControllableModel<Option<Arc<str>>> {
@@ -78,8 +78,8 @@ pub fn toggle_group_use_single_model<H: UiHost>(
 
 /// Returns a selection model for a multi-select toggle group that behaves like Radix
 /// `useControllableState` (`value` / `defaultValue`).
-pub fn toggle_group_use_multiple_model<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn toggle_group_use_multiple_model(
+    cx: &mut ElementContext<'_>,
     controlled: Option<Model<Vec<Arc<str>>>>,
     default_value: impl FnOnce() -> Vec<Arc<str>>,
 ) -> crate::primitives::controllable_state::ControllableModel<Vec<Arc<str>>> {

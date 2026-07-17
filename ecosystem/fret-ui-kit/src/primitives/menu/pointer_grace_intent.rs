@@ -15,7 +15,7 @@ use std::time::Duration;
 
 use fret_core::{Point, Px, Rect};
 use fret_runtime::{Model, TimerToken};
-use fret_ui::action::{ActionCx, PointerMoveCx, UiActionHost};
+use fret_ui::action::{ActionCx, PointerMoveCx};
 
 use crate::headless::safe_hover::safe_hover_contains;
 
@@ -168,8 +168,7 @@ fn is_pointer_moving_to_submenu(
 ///
 /// Returns `true` when it changes the timer state.
 pub fn drive_close_timer_on_pointer_move(
-    host: &mut dyn UiActionHost,
-    acx: ActionCx,
+    host: &mut ActionCx<'_>,
     mv: PointerMoveCx,
     geometry: Option<PointerGraceIntentGeometry>,
     config: PointerGraceIntentConfig,
@@ -177,27 +176,23 @@ pub fn drive_close_timer_on_pointer_move(
     close_timer: &Model<Option<TimerToken>>,
 ) -> bool {
     let Some(geometry) = geometry else {
-        let _ = host
-            .models_mut()
-            .update(last_pointer, |v| *v = Some(mv.position));
+        host.update_model(last_pointer, |v| *v = Some(mv.position));
         return false;
     };
 
-    let prev = host.models_mut().read(last_pointer, |v| *v).ok().flatten();
-    let _ = host
-        .models_mut()
-        .update(last_pointer, |v| *v = Some(mv.position));
+    let prev = host.read_model(last_pointer, |v| *v).flatten();
+    host.update_model(last_pointer, |v| *v = Some(mv.position));
 
     let safe = is_pointer_moving_to_submenu(prev, mv.position, geometry, config.buffer);
 
-    let pending = host.models_mut().read(close_timer, |v| *v).ok().flatten();
+    let pending = host.read_model(close_timer, |v| *v).flatten();
     if safe {
         let Some(token) = pending else {
             return false;
         };
-        host.push_effect(fret_runtime::Effect::CancelTimer { token });
-        let _ = host.models_mut().update(close_timer, |v| *v = None);
-        host.request_redraw(acx.window);
+        host.cancel_timer(token);
+        host.update_model(close_timer, |v| *v = None);
+        host.request_redraw();
         return true;
     }
 
@@ -205,15 +200,9 @@ pub fn drive_close_timer_on_pointer_move(
         return false;
     }
 
-    let token = host.next_timer_token();
-    host.push_effect(fret_runtime::Effect::SetTimer {
-        window: Some(acx.window),
-        token,
-        after: config.close_delay,
-        repeat: None,
-    });
-    let _ = host.models_mut().update(close_timer, |v| *v = Some(token));
-    host.request_redraw(acx.window);
+    let token = host.set_timer(config.close_delay, None);
+    host.update_model(close_timer, |v| *v = Some(token));
+    host.request_redraw();
     true
 }
 

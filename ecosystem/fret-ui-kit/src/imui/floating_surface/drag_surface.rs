@@ -1,5 +1,5 @@
 use fret_ui::element::{AnyElement, PointerRegionProps};
-use fret_ui::{ElementContext, GlobalElementId, UiHost};
+use fret_ui::{ElementContext, GlobalElementId};
 
 use super::OnFloatingAreaLeftDoubleClick;
 use crate::imui::{FloatingAreaContext, ImUiFacade};
@@ -7,8 +7,8 @@ use crate::imui::{FloatingAreaContext, ImUiFacade};
 mod behavior;
 mod content;
 
-pub(in crate::imui) fn floating_area_drag_surface_element<H: UiHost, Setup, Build>(
-    cx: &mut ElementContext<'_, H>,
+pub(in crate::imui) fn floating_area_drag_surface_element<H, Setup, Build>(
+    cx: &mut ElementContext<'_>,
     area: FloatingAreaContext,
     props: PointerRegionProps,
     on_left_double_click: Option<OnFloatingAreaLeftDoubleClick>,
@@ -18,7 +18,7 @@ pub(in crate::imui) fn floating_area_drag_surface_element<H: UiHost, Setup, Buil
     build: Build,
 ) -> AnyElement
 where
-    Setup: FnOnce(&mut ElementContext<'_, H>, GlobalElementId),
+    Setup: FnOnce(&mut ElementContext<'_>, GlobalElementId),
     Build: for<'cx2, 'a2> FnOnce(&mut ImUiFacade<'cx2, 'a2, H>),
 {
     let mut build = Some(build);

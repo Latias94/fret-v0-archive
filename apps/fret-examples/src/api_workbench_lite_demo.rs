@@ -8,13 +8,14 @@ use fret::children::UiElementSinkExt as _;
 use fret::icons::IconId;
 use fret::mutation::{
     CancellationToken, LegacyFutureSpawnerHandle, MutationConcurrencyPolicy, MutationError,
-    MutationHandle, MutationPolicy, MutationState,
+    MutationHandle, MutationHandleActionExt as _, MutationPolicy, MutationState,
 };
 use fret::query::{QueryError, QueryHandle, QueryKey, QueryPolicy, QueryState};
 use fret::style::{LayoutRefinement, Space};
 use fret_app::{CommandId, CommandMeta, DefaultKeybinding, KeyChord, PlatformFilter};
 use fret_core::{KeyCode, Modifiers, Px};
 use fret_executor::TokioSpawner;
+use fret_runtime::Application;
 use fret_ui::element::AnyElement;
 use fret_ui_kit::declarative::ElementContextThemeExt as _;
 use fret_ui_shadcn::facade as shadcn;
@@ -166,151 +167,33 @@ struct WorkbenchLocals {
     response_headers: LocalState<String>,
 }
 
-type ApiWorkbenchModelStore = fret_runtime::ModelStore;
-
-struct ApiWorkbenchModelOwner<'a> {
-    models: &'a mut ApiWorkbenchModelStore,
-}
-
-impl<'a> ApiWorkbenchModelOwner<'a> {
-    fn new(models: &'a mut ApiWorkbenchModelStore) -> Self {
-        Self { models }
+fn request_snapshot(tx: &LocalStateTxn<'_>, locals: &WorkbenchLocals) -> Option<RequestSnapshot> {
+    let url_value = tx.value_or_default(&locals.url);
+    if url_value.trim().is_empty() {
+        return None;
     }
 
-    fn request_snapshot(&mut self, locals: &WorkbenchLocals) -> Option<RequestSnapshot> {
-        LocalStateTxn::with_model_store(self.models, |tx| {
-            let url_value = tx.value_or_default(&locals.url);
-            if url_value.trim().is_empty() {
-                return None;
-            }
-
-            let selected_collection = tx.value_or(&locals.selected_collection, None);
-            Some(RequestSnapshot {
-                collection_id: selected_collection
-                    .as_deref()
-                    .and_then(collection_id_from_key),
-                collection_label: selected_collection
-                    .as_deref()
-                    .and_then(collection_id_from_key)
-                    .map(|id| Arc::<str>::from(collection_preset(id).label))
-                    .unwrap_or_else(|| Arc::<str>::from("Scratch request")),
-                method: tx
-                    .value_or(&locals.method, None)
-                    .unwrap_or_else(|| Arc::<str>::from("GET")),
-                url: Arc::from(url_value),
-                headers_text: Arc::from(tx.value_or_default(&locals.headers)),
-                body: Arc::from(tx.value_or_default(&locals.body)),
-                env: EnvironmentSnapshot {
-                    base_url: Arc::from(tx.value_or_default(&locals.base_url)),
-                    auth_token: Arc::from(tx.value_or_default(&locals.auth_token)),
-                },
-            })
-        })
-    }
-
-    fn prepare_request_submission_ui(&mut self, locals: &WorkbenchLocals) -> bool {
-        LocalStateTxn::with_model_store(self.models, |tx| prepare_request_submission_ui(tx, locals))
-    }
-
-    fn apply_response_snapshot(
-        &mut self,
-        locals: &WorkbenchLocals,
-        state: MutationState<RequestSnapshot, ResponsePayload>,
-    ) -> bool {
-        LocalStateTxn::with_model_store(self.models, |tx| {
-            apply_response_snapshot(tx, locals, state)
-        })
-    }
-
-    fn apply_collection(&mut self, locals: &WorkbenchLocals, preset_id: u8) -> bool {
-        LocalStateTxn::with_model_store(self.models, |tx| apply_collection(tx, locals, preset_id))
-    }
-
-    fn submit_request(
-        &mut self,
-        window: WindowId,
-        locals: &WorkbenchLocals,
-        response_mutation: &MutationHandle<RequestSnapshot, ResponsePayload>,
-        history_save_mutation: &MutationHandle<RequestSnapshot, ()>,
-    ) -> bool {
-        let Some(snapshot) = self.request_snapshot(locals) else {
-            return false;
-        };
-        let snapshot_url = snapshot.url.clone();
-
-        let mut handled = self.prepare_request_submission_ui(locals);
-        handled = history_save_mutation.submit(self.models, window, snapshot.clone()) || handled;
-        handled = response_mutation.submit(self.models, window, snapshot) || handled;
-
-        tracing::info!(url = %snapshot_url, handled, "api_workbench_lite queued request");
-
-        handled
-    }
-
-    fn retry_last_request(
-        &mut self,
-        window: WindowId,
-        locals: &WorkbenchLocals,
-        response_mutation: &MutationHandle<RequestSnapshot, ResponsePayload>,
-        history_save_mutation: &MutationHandle<RequestSnapshot, ()>,
-    ) -> bool {
-        if !self.can_retry_last_request(response_mutation) {
-            return false;
-        }
-
-        let mut handled = self.prepare_request_submission_ui(locals);
-        handled = history_save_mutation.retry_last(self.models, window) || handled;
-        handled = response_mutation.retry_last(self.models, window) || handled;
-        tracing::info!(handled, "api_workbench_lite retried last request");
-        handled
-    }
-
-    fn can_retry_last_request(
-        &mut self,
-        response_mutation: &MutationHandle<RequestSnapshot, ResponsePayload>,
-    ) -> bool {
-        self.models
-            .read(response_mutation.model(), |st| {
-                st.input.is_some() && !st.is_running()
-            })
-            .ok()
-            .unwrap_or(false)
-    }
-
-    fn load_history(
-        &mut self,
-        locals: &WorkbenchLocals,
-        history_query: &QueryHandle<Vec<PersistedHistoryEntry>>,
-        history_id: u64,
-    ) -> bool {
-        let history = self
-            .models
-            .read(history_query.model(), Clone::clone)
-            .ok()
-            .and_then(|state: QueryState<Vec<PersistedHistoryEntry>>| {
-                state.data.map(|data| (*data).clone())
-            })
-            .unwrap_or_default();
-        let Some(entry) = history.iter().find(|entry| entry.id == history_id).cloned() else {
-            return false;
-        };
-
-        LocalStateTxn::with_model_store(self.models, |tx| {
-            let mut handled = tx.set(&locals.selected_history, Some(history_id));
-            handled = tx.set(
-                &locals.selected_collection,
-                entry
-                    .collection_id
-                    .map(|id| Arc::<str>::from(collection_key(id))),
-            ) || handled;
-            handled = tx.set(&locals.method, Some(entry.method.clone())) || handled;
-            handled = tx.set(&locals.url, entry.url.to_string()) || handled;
-            handled = tx.set(&locals.headers, entry.headers_text.to_string()) || handled;
-            handled = tx.set(&locals.body, entry.body.to_string()) || handled;
-            handled = tx.set(&locals.request_tab, Some(Arc::<str>::from("body"))) || handled;
-            handled
-        })
-    }
+    let selected_collection = tx.value_or(&locals.selected_collection, None);
+    Some(RequestSnapshot {
+        collection_id: selected_collection
+            .as_deref()
+            .and_then(collection_id_from_key),
+        collection_label: selected_collection
+            .as_deref()
+            .and_then(collection_id_from_key)
+            .map(|id| Arc::<str>::from(collection_preset(id).label))
+            .unwrap_or_else(|| Arc::<str>::from("Scratch request")),
+        method: tx
+            .value_or(&locals.method, None)
+            .unwrap_or_else(|| Arc::<str>::from("GET")),
+        url: Arc::from(url_value),
+        headers_text: Arc::from(tx.value_or_default(&locals.headers)),
+        body: Arc::from(tx.value_or_default(&locals.body)),
+        env: EnvironmentSnapshot {
+            base_url: Arc::from(tx.value_or_default(&locals.base_url)),
+            auth_token: Arc::from(tx.value_or_default(&locals.auth_token)),
+        },
+    })
 }
 
 impl WorkbenchLocals {
@@ -348,13 +231,11 @@ impl WorkbenchLocals {
     }
 }
 
-struct ApiWorkbenchLiteView {
-    window: WindowId,
-}
+struct ApiWorkbenchLiteView;
 
 impl View for ApiWorkbenchLiteView {
-    fn init(_app: &mut App, window: WindowId) -> Self {
-        Self { window }
+    fn init(_app: &mut Application, _window: WindowId) -> Self {
+        Self
     }
 
     fn render(&mut self, cx: &mut AppUi<'_, '_>) -> Ui {
@@ -395,7 +276,6 @@ impl View for ApiWorkbenchLiteView {
             &response_mutation,
             &history_save_mutation,
             &history_query,
-            self.window,
         );
 
         let method = locals
@@ -412,14 +292,12 @@ impl View for ApiWorkbenchLiteView {
             &history_save_mutation,
             HISTORY_QUERY_NS,
         );
-        let _ = cx.data().update_after_mutation_completion(
+        let _ = cx.data().update_locals_after_mutation_completion(
             RESPONSE_APPLY_EFFECT,
             &response_mutation,
             {
                 let locals = locals.clone();
-                move |models, state| {
-                    ApiWorkbenchModelOwner::new(models).apply_response_snapshot(&locals, state)
-                }
+                move |tx, state| apply_response_snapshot(tx, &locals, state)
             },
         );
 
@@ -539,7 +417,6 @@ fn bind_actions(
     response_mutation: &MutationHandle<RequestSnapshot, ResponsePayload>,
     history_save_mutation: &MutationHandle<RequestSnapshot, ()>,
     history_query: &QueryHandle<Vec<PersistedHistoryEntry>>,
-    window: WindowId,
 ) {
     cx.actions()
         .local(&locals.settings_open)
@@ -548,30 +425,48 @@ fn bind_actions(
         .local(&locals.settings_open)
         .set::<act::CloseSettings>(false);
 
-    cx.actions().models::<act::SendRequest>({
+    cx.actions().handle_managed::<act::SendRequest>({
         let locals = locals.clone();
         let response_mutation = response_mutation.clone();
         let history_save_mutation = history_save_mutation.clone();
-        move |models| {
-            ApiWorkbenchModelOwner::new(models).submit_request(
-                window,
-                &locals,
-                &response_mutation,
-                &history_save_mutation,
-            )
+        move |action_cx| {
+            let Some(snapshot) =
+                LocalStateTxn::with_action(action_cx, |tx| request_snapshot(tx, &locals))
+            else {
+                return false;
+            };
+            let snapshot_url = snapshot.url.clone();
+            let locals_changed = LocalStateTxn::with_action(action_cx, |tx| {
+                prepare_request_submission_ui(tx, &locals)
+            });
+            let history_changed = history_save_mutation.submit_action(action_cx, snapshot.clone());
+            let response_changed = response_mutation.submit_action(action_cx, snapshot);
+            let mutation_changed = history_changed || response_changed;
+            if locals_changed && !mutation_changed {
+                action_cx.request_redraw();
+                action_cx.notify();
+            }
+            let handled = locals_changed || mutation_changed;
+            tracing::info!(url = %snapshot_url, handled, "api_workbench_lite queued request");
+            handled
         }
     });
-    cx.actions().models::<act::RetryLastRequest>({
+    cx.actions().handle_managed::<act::RetryLastRequest>({
         let locals = locals.clone();
         let response_mutation = response_mutation.clone();
         let history_save_mutation = history_save_mutation.clone();
-        move |models| {
-            ApiWorkbenchModelOwner::new(models).retry_last_request(
-                window,
-                &locals,
-                &response_mutation,
-                &history_save_mutation,
-            )
+        move |action_cx| {
+            let response_changed = response_mutation.retry_last_action(action_cx);
+            if !response_changed {
+                return false;
+            }
+            let locals_changed = LocalStateTxn::with_action(action_cx, |tx| {
+                prepare_request_submission_ui(tx, &locals)
+            });
+            let history_changed = history_save_mutation.retry_last_action(action_cx);
+            let handled = response_changed || history_changed || locals_changed;
+            tracing::info!(handled, "api_workbench_lite retried last request");
+            handled
         }
     });
 
@@ -586,10 +481,13 @@ fn bind_actions(
         });
     cx.actions().availability::<act::RetryLastRequest>({
         let response_mutation = response_mutation.clone();
-        move |host, _acx| {
-            if ApiWorkbenchModelOwner::new(host.models_mut())
-                .can_retry_last_request(&response_mutation)
-            {
+        move |action_cx| {
+            let can_retry = action_cx
+                .read_model(response_mutation.model(), |state| {
+                    state.input.is_some() && !state.is_running()
+                })
+                .unwrap_or(false);
+            if can_retry {
                 fret_ui::CommandAvailability::Available
             } else {
                 fret_ui::CommandAvailability::Blocked
@@ -597,18 +495,32 @@ fn bind_actions(
         }
     });
 
-    cx.actions().payload_models::<act::LoadCollection>({
+    cx.actions().handle_payload::<act::LoadCollection>({
         let locals = locals.clone();
-        move |models, preset_id| {
-            ApiWorkbenchModelOwner::new(models).apply_collection(&locals, preset_id)
+        move |action_cx, preset_id| {
+            LocalStateTxn::with_action(action_cx.as_action(), |tx| {
+                apply_collection(tx, &locals, preset_id)
+            })
         }
     });
 
-    cx.actions().payload_models::<act::LoadHistory>({
+    cx.actions().handle_payload::<act::LoadHistory>({
         let locals = locals.clone();
         let history_query = history_query.clone();
-        move |models, history_id| {
-            ApiWorkbenchModelOwner::new(models).load_history(&locals, &history_query, history_id)
+        move |action_cx, history_id| {
+            let entry = action_cx
+                .read_model(history_query.model(), |state| {
+                    state.data.as_deref().and_then(|history| {
+                        history.iter().find(|entry| entry.id == history_id).cloned()
+                    })
+                })
+                .flatten();
+            let Some(entry) = entry else {
+                return false;
+            };
+            LocalStateTxn::with_action(action_cx.as_action(), |tx| {
+                apply_history_entry(tx, &locals, history_id, &entry)
+            })
         }
     });
 }
@@ -1083,7 +995,7 @@ fn apply_response_snapshot(
     changed
 }
 
-fn install_tokio_spawner_and_history_db(app: &mut App) {
+fn install_tokio_spawner_and_history_db(app: &mut Application) {
     let rt = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
@@ -1100,7 +1012,7 @@ fn install_tokio_spawner_and_history_db(app: &mut App) {
     });
 }
 
-fn install_demo_theme(app: &mut App) {
+fn install_demo_theme(app: &mut Application) {
     shadcn::themes::apply_shadcn_new_york(
         app,
         shadcn::themes::ShadcnBaseColor::Slate,
@@ -1108,7 +1020,7 @@ fn install_demo_theme(app: &mut App) {
     );
 }
 
-fn install_commands(app: &mut App) {
+fn install_commands(app: &mut Application) {
     app.commands_mut().register(
         CommandId::new(act::SendRequest::ID_STR),
         CommandMeta::new("Send request")
@@ -1198,7 +1110,8 @@ fn install_commands(app: &mut App) {
                 ),
             ]),
     );
-    fret_app::install_command_default_keybindings_into_keymap(app);
+    fret_app::install_command_default_keybindings_into_keymap(app)
+        .expect("workbench commands require the application keymap Resource");
 }
 
 async fn open_history_db_pool() -> anyhow::Result<sqlx::SqlitePool> {
@@ -1561,6 +1474,27 @@ fn apply_collection(tx: &mut LocalStateTxn<'_>, locals: &WorkbenchLocals, preset
     handled = tx.set(&locals.url, preset.url.to_string()) || handled;
     handled = tx.set(&locals.headers, preset.headers.to_string()) || handled;
     handled = tx.set(&locals.body, preset.body.to_string()) || handled;
+    handled = tx.set(&locals.request_tab, Some(Arc::<str>::from("body"))) || handled;
+    handled
+}
+
+fn apply_history_entry(
+    tx: &mut LocalStateTxn<'_>,
+    locals: &WorkbenchLocals,
+    history_id: u64,
+    entry: &PersistedHistoryEntry,
+) -> bool {
+    let mut handled = tx.set(&locals.selected_history, Some(history_id));
+    handled = tx.set(
+        &locals.selected_collection,
+        entry
+            .collection_id
+            .map(|id| Arc::<str>::from(collection_key(id))),
+    ) || handled;
+    handled = tx.set(&locals.method, Some(entry.method.clone())) || handled;
+    handled = tx.set(&locals.url, entry.url.to_string()) || handled;
+    handled = tx.set(&locals.headers, entry.headers_text.to_string()) || handled;
+    handled = tx.set(&locals.body, entry.body.to_string()) || handled;
     handled = tx.set(&locals.request_tab, Some(Arc::<str>::from("body"))) || handled;
     handled
 }

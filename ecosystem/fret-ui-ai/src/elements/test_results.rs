@@ -12,7 +12,7 @@ use fret_ui::element::{
     AnyElement, ContainerProps, LayoutStyle, Length, PressableA11y, PressableProps,
     SemanticsDecoration, SemanticsProps, SizeStyle, TextProps, VisualTransformProps,
 };
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 use fret_ui_kit::declarative::icon as decl_icon;
 use fret_ui_kit::declarative::style as decl_style;
 use fret_ui_kit::typography;
@@ -23,9 +23,8 @@ use fret_ui_kit::{
 };
 use fret_ui_shadcn::facade::{Collapsible, CollapsibleContent, CollapsibleTrigger, ScrollArea};
 
-pub type OnTestActivate = Arc<
-    dyn Fn(&mut dyn fret_ui::action::UiActionHost, fret_ui::action::ActionCx, Arc<str>) + 'static,
->;
+pub type OnTestActivate =
+    Arc<dyn for<'a> Fn(&mut fret_ui::action::ActionCx<'a>, Arc<str>) + 'static>;
 
 fn alpha(color: Color, a: f32) -> Color {
     Color {
@@ -149,9 +148,7 @@ impl TestResultsSummaryData {
     }
 }
 
-fn use_test_results_summary<H: UiHost>(
-    cx: &ElementContext<'_, H>,
-) -> Option<TestResultsSummaryData> {
+fn use_test_results_summary(cx: &ElementContext<'_>) -> Option<TestResultsSummaryData> {
     cx.provided::<TestResultsSummaryData>().cloned()
 }
 
@@ -161,7 +158,7 @@ struct TestSuiteContextData {
     status: TestStatusKind,
 }
 
-fn use_test_suite_context<H: UiHost>(cx: &ElementContext<'_, H>) -> Option<TestSuiteContextData> {
+fn use_test_suite_context(cx: &ElementContext<'_>) -> Option<TestSuiteContextData> {
     cx.provided::<TestSuiteContextData>().cloned()
 }
 
@@ -172,12 +169,12 @@ struct TestContextData {
     duration_ms: Option<u32>,
 }
 
-fn use_test_context<H: UiHost>(cx: &ElementContext<'_, H>) -> Option<TestContextData> {
+fn use_test_context(cx: &ElementContext<'_>) -> Option<TestContextData> {
     cx.provided::<TestContextData>().cloned()
 }
 
-fn status_badge<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn status_badge(
+    cx: &mut ElementContext<'_>,
     theme: &Theme,
     status: TestStatusKind,
     label: Arc<str>,
@@ -300,10 +297,10 @@ impl TestResults {
         self
     }
 
-    pub fn into_element_with_children<H: UiHost>(
+    pub fn into_element_with_children(
         mut self,
-        cx: &mut ElementContext<'_, H>,
-        children: impl FnOnce(&mut ElementContext<'_, H>) -> Vec<AnyElement>,
+        cx: &mut ElementContext<'_>,
+        children: impl FnOnce(&mut ElementContext<'_>) -> Vec<AnyElement>,
     ) -> AnyElement {
         let built_children = if let Some(summary) = self.summary.clone() {
             cx.provide(summary, children)
@@ -314,7 +311,7 @@ impl TestResults {
         self.into_element(cx)
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
 
         let base_chrome = ChromeRefinement::default()
@@ -341,7 +338,7 @@ impl TestResults {
         let root = cx.container(
             decl_style::container_props(&theme, chrome, layout),
             move |cx| {
-                let render_children = |cx: &mut ElementContext<'_, H>| {
+                let render_children = |cx: &mut ElementContext<'_>| {
                     if let Some(children) = explicit_children {
                         return children;
                     }
@@ -412,7 +409,7 @@ impl TestResultsHeader {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
         let border = theme.color_token("border");
 
@@ -506,7 +503,7 @@ impl TestResultsSummary {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
         let Some(summary) = self.summary.or_else(|| use_test_results_summary(cx)) else {
             return cx.container(
@@ -621,7 +618,7 @@ impl TestResultsDuration {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
         let Some(summary) = self.summary.or_else(|| use_test_results_summary(cx)) else {
             return cx.container(
@@ -733,7 +730,7 @@ impl TestResultsProgress {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
         let Some(summary) = self.summary.or_else(|| use_test_results_summary(cx)) else {
             return cx.container(
@@ -886,8 +883,8 @@ pub struct TestResultsContent {
     chrome: ChromeRefinement,
 }
 
-fn status_icon<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn status_icon(
+    cx: &mut ElementContext<'_>,
     theme: &Theme,
     status: TestStatusKind,
     size: Px,
@@ -960,7 +957,7 @@ impl TestSuite {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let base_chrome = ChromeRefinement::default()
             .rounded(Radius::Lg)
             .border_1()
@@ -1090,9 +1087,9 @@ impl TestSuiteName {
         self
     }
 
-    fn into_trigger<H: UiHost>(
+    fn into_trigger(
         self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         open_model: Model<bool>,
         is_open: bool,
     ) -> AnyElement {
@@ -1292,7 +1289,7 @@ impl TestSuiteStats {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
         let layout = self.layout;
         let content = if let Some(children) = self.children {
@@ -1438,7 +1435,7 @@ impl TestStatus {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
         let layout = self.layout;
         if let Some(children) = self.children {
@@ -1512,7 +1509,7 @@ impl TestName {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
         let layout = self.layout;
         if let Some(children) = self.children {
@@ -1588,7 +1585,7 @@ impl TestDuration {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
         let duration_ms = self
             .duration_ms
@@ -1675,10 +1672,10 @@ impl Test {
         self
     }
 
-    pub fn into_element_with_children<H: UiHost>(
+    pub fn into_element_with_children(
         mut self,
-        cx: &mut ElementContext<'_, H>,
-        children: impl FnOnce(&mut ElementContext<'_, H>) -> Vec<AnyElement>,
+        cx: &mut ElementContext<'_>,
+        children: impl FnOnce(&mut ElementContext<'_>) -> Vec<AnyElement>,
     ) -> AnyElement {
         let context = TestContextData {
             name: self.name.clone(),
@@ -1689,7 +1686,7 @@ impl Test {
         self.into_element(cx)
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
 
         let status = self.status;
@@ -1707,7 +1704,7 @@ impl Test {
 
         let children = self.children;
         let details = self.details;
-        let content_factory = move |cx: &mut ElementContext<'_, H>| {
+        let content_factory = move |cx: &mut ElementContext<'_>| {
             cx.provide(test_context.clone(), |cx| {
                 let content = if let Some(children) = children {
                     ui::h_row(move |_cx| children)
@@ -1783,8 +1780,8 @@ impl Test {
             cx.pressable_on_activate({
                 let on_activate = on_activate.clone();
                 let label_name = label_name.clone();
-                Arc::new(move |host, action_cx, _reason| {
-                    on_activate(host, action_cx, label_name.clone());
+                Arc::new(move |host, _reason| {
+                    on_activate(host, label_name.clone());
                 })
             });
 
@@ -1833,7 +1830,7 @@ impl TestError {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
         let destructive = theme
             .color_by_key("destructive")
@@ -1875,7 +1872,7 @@ impl TestErrorMessage {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
         let fg = TestStatusKind::Failed.color(&theme);
 
@@ -1919,7 +1916,7 @@ impl TestErrorStack {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
         let fg = TestStatusKind::Failed.color(&theme);
         let text_px = theme
@@ -1983,7 +1980,7 @@ impl TestSuiteContent {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
         let border = theme.color_token("border");
 
@@ -2074,7 +2071,7 @@ impl TestResultsContent {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
         let children = self.children;
         let layout = self.layout;
@@ -2105,8 +2102,8 @@ impl TestResultsContent {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use fret_app::App;
     use fret_core::{AppWindowId, Point, Px, Rect, Size};
+    use fret_runtime::Application;
     use fret_ui::element::{AnyElement, ElementKind};
 
     fn bounds() -> Rect {
@@ -2129,7 +2126,7 @@ mod tests {
             .find_map(|child| find_text_by_content(child, needle))
     }
 
-    fn plain_text<H: UiHost>(cx: &mut ElementContext<'_, H>, text: &'static str) -> AnyElement {
+    fn plain_text(cx: &mut ElementContext<'_>, text: &'static str) -> AnyElement {
         cx.text_props(TextProps {
             layout: LayoutStyle::default(),
             text: Arc::<str>::from(text),
@@ -2194,7 +2191,7 @@ mod tests {
     #[test]
     fn test_results_root_provides_summary_to_context_parts() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let summary = TestResultsSummaryData::new(3, 1, 2, 6).duration_ms(1234);
 
         let element =
@@ -2211,7 +2208,7 @@ mod tests {
     #[test]
     fn test_suite_root_provides_context_to_trigger_parts() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let element =
             fret_ui::elements::with_element_cx(&mut app, window, bounds(), "test", |cx| {
@@ -2228,7 +2225,7 @@ mod tests {
     #[test]
     fn test_row_provides_context_to_default_parts() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let element =
             fret_ui::elements::with_element_cx(&mut app, window, bounds(), "test", |cx| {
@@ -2244,7 +2241,7 @@ mod tests {
     #[test]
     fn summary_duration_and_progress_children_can_override_default_output() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let summary = TestResultsSummaryData::new(3, 1, 2, 6).duration_ms(1234);
 
         let element =
@@ -2280,7 +2277,7 @@ mod tests {
     #[test]
     fn suite_stats_and_test_part_children_can_override_default_output() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let element =
             fret_ui::elements::with_element_cx(&mut app, window, bounds(), "test", |cx| {

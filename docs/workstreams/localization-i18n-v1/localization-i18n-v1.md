@@ -298,7 +298,7 @@ Notes:
   - runtime `I18nService` (locale chain + pseudo mode + `t`/`t_args`).
 - Added `ecosystem/fret-i18n-fluent` backend adapter with deterministic locale fallback tests.
 - Extended `crates/fret-app/src/settings.rs` with locale settings and `i18n_service()` resolver.
-- Unified settings application via `apply_settings_globals` to keep globals consistent:
+- Unified settings application via `apply_settings` to keep scoped Resources consistent:
   - `SettingsFileV1`,
   - `DockingInteractionSettings`,
   - `I18nService`.

@@ -6,11 +6,11 @@ use fret_core::Px;
 use fret_ui::Theme;
 use fret_ui_shadcn::{facade as shadcn, prelude::*};
 
-fn rtl_image<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn rtl_image(
+    cx: &mut ElementContext<'_>,
     demo_image: Option<Model<Option<ImageId>>>,
     content_test_id: &'static str,
-) -> impl IntoUiElement<H> + use<H> {
+) -> impl IntoUiElement + use<> {
     let model_image_id = demo_image
         .as_ref()
         .and_then(|model| cx.watch_model(model).layout().cloned().flatten());
@@ -27,8 +27,8 @@ fn rtl_image<H: UiHost>(
         .test_id(content_test_id)
 }
 
-fn ratio_example<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn ratio_example(
+    cx: &mut ElementContext<'_>,
     ratio: f32,
     max_w: Px,
     test_id: &'static str,
@@ -36,7 +36,7 @@ fn ratio_example<H: UiHost>(
     content_test_id: &'static str,
     caption_test_id: &'static str,
     demo_image: Option<Model<Option<ImageId>>>,
-) -> impl IntoUiElement<H> + use<H> {
+) -> impl IntoUiElement + use<> {
     let theme = Theme::global(&*cx.app);
     let muted_bg = theme.color_token("muted");
     let border = theme.color_token("border");
@@ -94,10 +94,10 @@ use fret::component::ui_assets::ImageId;
 use fret_ui_kit::IntoUiElement;
 use fret_ui_kit::declarative::ModelWatchExt as _;
 
-pub fn render_preview<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn render_preview(
+    cx: &mut ElementContext<'_>,
     demo_image: Option<Model<Option<ImageId>>>,
-) -> impl IntoUiElement<H> + use<H> {
+) -> impl IntoUiElement + use<> {
     with_direction_provider(cx, LayoutDirection::Rtl, move |cx| {
         ratio_example(
             cx,

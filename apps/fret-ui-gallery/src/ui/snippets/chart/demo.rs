@@ -19,7 +19,7 @@ enum DemoChartKind {
 fn trending_footer(
     cx: &mut AppComponentCx<'_>,
     secondary: &'static str,
-) -> impl IntoUiElement<fret_app::App> + use<> {
+) -> impl IntoUiElement + use<> {
     let icon = icon::icon(cx, fret_icons::IconId::new_static("lucide.trending-up"));
     ui::v_flex(move |cx| {
         vec![
@@ -48,7 +48,7 @@ fn chart_card(
     canvas: AnyElement,
     footer_secondary: &'static str,
     test_id: &'static str,
-) -> impl IntoUiElement<fret_app::App> + use<> {
+) -> impl IntoUiElement + use<> {
     shadcn::card(move |cx| {
         ui::children![
             cx;

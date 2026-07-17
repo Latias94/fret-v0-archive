@@ -4,10 +4,9 @@ use fret_authoring::UiWriter;
 use fret_core::AppWindowId;
 use fret_docking::DockSurface;
 use fret_docking::imui::{DockSpaceElementOptions, dock_space_declarative_with};
-use fret_ui::UiHost;
 
 #[allow(dead_code)]
-fn docking_imui_handshake_compiles<H: UiHost + 'static>(ui: &mut impl UiWriter<H>) {
+fn docking_imui_handshake_compiles<H>(ui: &mut impl UiWriter<H>) {
     dock_space_declarative_with(ui, DockSpaceElementOptions::default());
 
     let surface = DockSurface::new(AppWindowId::default());

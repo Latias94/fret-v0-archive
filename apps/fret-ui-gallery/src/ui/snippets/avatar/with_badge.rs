@@ -9,9 +9,9 @@ use fret_ui::Invalidation;
 use fret_ui_kit::{ColorRef, IntoUiElement};
 use fret_ui_shadcn::{facade as shadcn, prelude::*};
 
-fn wrap_row<H: UiHost, F>(children: F) -> impl IntoUiElement<H> + use<H, F>
+fn wrap_row<F>(children: F) -> impl IntoUiElement + use<F>
 where
-    F: FnOnce(&mut ElementContext<'_, H>) -> Vec<AnyElement>,
+    F: FnOnce(&mut ElementContext<'_>) -> Vec<AnyElement>,
 {
     fret_ui_kit::ui::h_flex(children)
         .gap(Space::N4)
@@ -20,13 +20,13 @@ where
         .items_center()
 }
 
-fn avatar_with_badge<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn avatar_with_badge(
+    cx: &mut ElementContext<'_>,
     avatar_image: Option<ImageId>,
     size: shadcn::AvatarSize,
     badge: shadcn::AvatarBadge,
     test_id: &'static str,
-) -> impl IntoUiElement<H> + use<H> {
+) -> impl IntoUiElement + use<> {
     let image = shadcn::AvatarImage::maybe(avatar_image).into_element(cx);
     let fallback = shadcn::AvatarFallback::new("CN")
         .when_image_missing(avatar_image)

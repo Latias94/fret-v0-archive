@@ -1,9 +1,9 @@
 use fret_core::{Axis, Corners, Edges, Px};
+use fret_ui::ElementContext;
 use fret_ui::element::{
     AnyElement, ContainerProps, CrossAlign, FlexProps, LayoutStyle, Length, MainAlign, Overflow,
     SizeStyle, SpacingLength,
 };
-use fret_ui::{ElementContext, UiHost};
 
 use super::super::super::ColorEditPopupPicker;
 use super::super::super::model::{HsvColor, sanitize_hue};
@@ -12,8 +12,8 @@ use super::super::picker::{hue_bar_preview_stack, hue_wheel_canvas, sv_picker_pr
 const PICKER_OPTION_THUMBNAIL_WIDTH: Px = Px(64.0);
 pub(super) const PICKER_OPTION_THUMBNAIL_HEIGHT: Px = Px(44.0);
 
-pub(super) fn picker_option_thumbnail<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn picker_option_thumbnail(
+    cx: &mut ElementContext<'_>,
     picker: ColorEditPopupPicker,
     hsv: HsvColor,
 ) -> AnyElement {
@@ -24,10 +24,7 @@ pub(super) fn picker_option_thumbnail<H: UiHost>(
     }
 }
 
-fn hue_bar_picker_thumbnail<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-    hsv: HsvColor,
-) -> AnyElement {
+fn hue_bar_picker_thumbnail(cx: &mut ElementContext<'_>, hsv: HsvColor) -> AnyElement {
     cx.flex(
         FlexProps {
             layout: LayoutStyle {
@@ -58,19 +55,16 @@ fn hue_bar_picker_thumbnail<H: UiHost>(
     )
 }
 
-fn hue_wheel_picker_thumbnail<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-    hsv: HsvColor,
-) -> AnyElement {
+fn hue_wheel_picker_thumbnail(cx: &mut ElementContext<'_>, hsv: HsvColor) -> AnyElement {
     picker_thumbnail_clip(cx, Length::Px(PICKER_OPTION_THUMBNAIL_WIDTH), move |cx| {
         vec![hue_wheel_canvas(cx, hsv)]
     })
 }
 
-fn picker_thumbnail_clip<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn picker_thumbnail_clip(
+    cx: &mut ElementContext<'_>,
     width: Length,
-    f: impl FnOnce(&mut ElementContext<'_, H>) -> Vec<AnyElement> + 'static,
+    f: impl FnOnce(&mut ElementContext<'_>) -> Vec<AnyElement> + 'static,
 ) -> AnyElement {
     cx.container(
         ContainerProps {

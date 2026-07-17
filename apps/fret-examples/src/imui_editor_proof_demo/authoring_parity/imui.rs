@@ -1,7 +1,6 @@
 use std::sync::Arc;
 
 use fret::AppComponentCx;
-use fret::advanced::KernelApp;
 use fret::imui::{kit, prelude::*};
 use fret_ui_editor::composites::{PropertyGrid, PropertyGroup, PropertyRow};
 use fret_ui_editor::controls::{
@@ -34,9 +33,9 @@ pub(super) fn render_authoring_parity_imui_group<FCollection>(
     shading_items: Arc<[EnumSelectItem]>,
     asset_chips: Arc<[super::super::ProofDragAsset]>,
     render_collection_browser: FCollection,
-) -> impl IntoUiElement<KernelApp> + use<FCollection>
+) -> impl IntoUiElement + use<FCollection>
 where
-    FCollection: for<'cx, 'a> FnOnce(&mut fret::imui::ImUi<'cx, 'a, KernelApp>) + 'static,
+    FCollection: for<'cx, 'a> FnOnce(&mut fret::imui::ImUi<'cx, 'a>) + 'static,
 {
     let value_presentation = super::super::proof_helpers::authoring_parity_value_presentation();
     let blend_presentation = super::super::proof_helpers::authoring_parity_blend_presentation();

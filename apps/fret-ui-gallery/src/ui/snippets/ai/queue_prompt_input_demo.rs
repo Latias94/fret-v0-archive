@@ -127,31 +127,29 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
 
     let on_send: fret_ui::action::OnActivate = Arc::new({
         let sent_count = sent_count.clone();
-        move |host, action_cx, _reason| {
-            let _ = host
-                .models_mut()
-                .update(&sent_count, |v| *v = v.saturating_add(1));
-            host.notify(action_cx);
-            host.request_redraw(action_cx.window);
+        move |host, _reason| {
+            let _ = host.update_model(&sent_count, |v| *v = v.saturating_add(1));
+            host.notify();
+            host.request_redraw();
         }
     });
 
     let on_add_attachments: fret_ui::action::OnActivate = Arc::new({
         let attachments = attachments.clone();
-        move |host, action_cx, _reason| {
+        move |host, _reason| {
             let file = ui_ai::AttachmentFileData::new("att-0")
                 .filename("design.png")
                 .media_type("image/png")
                 .size_bytes(42_000);
             let item = ui_ai::AttachmentData::File(file);
-            let _ = host.models_mut().update(&attachments, |v| {
+            let _ = host.update_model(&attachments, |v| {
                 if v.iter().any(|x| x.id().as_ref() == "att-0") {
                     return;
                 }
                 v.push(item);
             });
-            host.notify(action_cx);
-            host.request_redraw(action_cx.window);
+            host.notify();
+            host.request_redraw();
         }
     });
 
@@ -164,12 +162,12 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
             let on_remove: ui_ai::OnQueueItemActionActivate = Arc::new({
                 let todos = todos.clone();
                 let todo_id = todo.id.clone();
-                move |host, action_cx| {
-                    let _ = host.models_mut().update(&todos, |v| {
+                move |host| {
+                    let _ = host.update_model(&todos, |v| {
                         v.retain(|t| t.id != todo_id);
                     });
-                    host.notify(action_cx);
-                    host.request_redraw(action_cx.window);
+                    host.notify();
+                    host.request_redraw();
                 }
             });
 
@@ -298,14 +296,12 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                 let model_selected = model_selected.clone();
                 let model_query = model_query.clone();
                 let model_open = model_open.clone();
-                Arc::new(move |host, action_cx, _reason| {
-                    let _ = host
-                        .models_mut()
-                        .update(&model_selected, |v| *v = Arc::<str>::from(value));
-                    let _ = host.models_mut().update(&model_query, |v| v.clear());
-                    let _ = host.models_mut().update(&model_open, |v| *v = false);
-                    host.notify(action_cx);
-                    host.request_redraw(action_cx.window);
+                Arc::new(move |host, _reason| {
+                    let _ = host.update_model(&model_selected, |v| *v = Arc::<str>::from(value));
+                    let _ = host.update_model(&model_query, |v| v.clear());
+                    let _ = host.update_model(&model_open, |v| *v = false);
+                    host.notify();
+                    host.request_redraw();
                 })
             };
 

@@ -1,7 +1,7 @@
 use super::*;
 
-pub(super) fn handle_pointer_move_pending_tabs_group_drag<H: UiHost + 'static>(
-    cx: &mut fret_ui::managed_surface::ManagedSurfaceEventCx<'_, '_, H>,
+pub(super) fn handle_pointer_move_pending_tabs_group_drag(
+    cx: &mut fret_ui::managed_surface::ManagedSurfaceEventCx<'_, '_>,
     window: AppWindowId,
     position: fret_core::Point,
     buttons: fret_core::MouseButtons,
@@ -29,10 +29,15 @@ pub(super) fn handle_pointer_move_pending_tabs_group_drag<H: UiHost + 'static>(
         return true;
     }
 
-    let settings = cx
-        .app()
-        .global::<fret_runtime::DockingInteractionSettings>()
-        .copied()
+    let app = cx.app();
+    let settings = app
+        .read_optional_resource(
+            app.app_scope(),
+            fret_runtime::ui_resources::DOCKING_INTERACTION_SETTINGS,
+            |settings| *settings,
+        )
+        .ok()
+        .flatten()
         .unwrap_or_default();
     let activation = fret_dnd::ActivationConstraint::Distance {
         px: settings.tab_drag_threshold.0,

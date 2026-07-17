@@ -121,7 +121,7 @@ fn observe_case(
 ) -> Result<ObservedTree, ScenarioObserveError> {
     let window = AppWindowId::default();
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     ui.set_debug_enabled(true);
 
@@ -370,7 +370,7 @@ fn scenario_needs_paint(scenario: &LayoutPrimitiveScenario) -> bool {
 }
 
 fn observe_pre_layout_scalar_metrics(
-    ui: &mut UiTree<TestHost>,
+    ui: &mut UiTree,
     app: &mut TestHost,
     services: &mut LayoutPrimitiveServices,
     root: NodeId,
@@ -443,7 +443,7 @@ fn observe_pre_layout_scalar_metrics(
 }
 
 fn observe_post_layout_scalar_metrics(
-    ui: &mut UiTree<TestHost>,
+    ui: &mut UiTree,
     app: &mut TestHost,
     services: &mut LayoutPrimitiveServices,
     root: NodeId,
@@ -870,7 +870,7 @@ fn observe_post_layout_scalar_metrics(
 }
 
 fn child_at(
-    ui: &UiTree<TestHost>,
+    ui: &UiTree,
     node: NodeId,
     index: usize,
     label: &str,
@@ -973,8 +973,8 @@ fn resolve_text_align_for_direction(
     }
 }
 
-fn directional_text_props<H: UiHost>(
-    cx: &ElementContext<'_, H>,
+fn directional_text_props(
+    cx: &ElementContext<'_>,
     text: &'static str,
     logical_align: fret_core::TextAlign,
     width: Px,
@@ -1012,7 +1012,7 @@ fn prepared_text_constraint_for_width(
 }
 
 fn build_scenario(
-    cx: &mut ElementContext<'_, TestHost>,
+    cx: &mut ElementContext<'_>,
     scenario: &LayoutPrimitiveScenario,
     transformed: &mut Option<TrackedTransform>,
 ) -> Vec<AnyElement> {
@@ -2286,7 +2286,7 @@ impl fret_core::MaterialService for LayoutPrimitiveServices {
 }
 
 fn hit_sample(
-    ui: &UiTree<TestHost>,
+    ui: &UiTree,
     snapshot: &fret_core::SemanticsSnapshot,
     id: &str,
     point: Point,

@@ -5,7 +5,7 @@ use std::sync::Arc;
 use fret_core::Px;
 use fret_runtime::Model;
 use fret_ui::element::{AnyElement, ColumnProps, Length, SpacingLength};
-use fret_ui::{ElementContext, GlobalElementId, UiHost};
+use fret_ui::{ElementContext, GlobalElementId};
 
 mod list;
 mod panel;
@@ -25,8 +25,8 @@ pub(super) struct BuiltTabItem {
     pub(super) panel_children: Vec<AnyElement>,
 }
 
-pub(super) fn render_tab_bar<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn render_tab_bar(
+    cx: &mut ElementContext<'_>,
     selected_model: Model<Option<Arc<str>>>,
     items: Vec<BuiltTabItem>,
     build_focus: Option<Rc<Cell<Option<GlobalElementId>>>>,

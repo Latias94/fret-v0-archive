@@ -8,10 +8,10 @@ struct AvailabilityWidget {
     result: CommandAvailability,
 }
 
-impl<H: UiHost> Widget<H> for AvailabilityWidget {
+impl Widget for AvailabilityWidget {
     fn command_availability(
         &self,
-        _cx: &mut CommandAvailabilityCx<'_, H>,
+        _cx: &mut CommandAvailabilityCx<'_>,
         command: &CommandId,
     ) -> CommandAvailability {
         if command.as_str() == self.command.as_str() {
@@ -28,7 +28,7 @@ fn command_availability_walks_focus_chain() {
     app.set_global(PlatformCapabilities::default());
 
     let window = AppWindowId::default();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let cmd = CommandId::from("test.cmd");
@@ -61,7 +61,7 @@ fn command_availability_blocked_stops_walk() {
     app.set_global(PlatformCapabilities::default());
 
     let window = AppWindowId::default();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let cmd = CommandId::from("test.cmd");
@@ -94,7 +94,7 @@ fn command_availability_falls_back_to_default_root_when_focus_in_other_layer() {
     app.set_global(PlatformCapabilities::default());
 
     let window = AppWindowId::default();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let cmd = CommandId::from("test.cmd");
@@ -126,7 +126,7 @@ fn command_availability_uses_dispatch_snapshot_parent_not_retained_parent() {
     app.set_global(PlatformCapabilities::default());
 
     let window = AppWindowId::default();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let cmd = CommandId::from("test.cmd");
@@ -173,10 +173,10 @@ fn dispatch_command_falls_back_to_default_root_when_focus_in_other_layer() {
         calls: Arc<AtomicUsize>,
     }
 
-    impl<H: UiHost> Widget<H> for HandleCommandWidget {
+    impl Widget for HandleCommandWidget {
         fn command_availability(
             &self,
-            _cx: &mut CommandAvailabilityCx<'_, H>,
+            _cx: &mut CommandAvailabilityCx<'_>,
             command: &CommandId,
         ) -> CommandAvailability {
             if command.as_str() == self.command.as_str() {
@@ -186,7 +186,7 @@ fn dispatch_command_falls_back_to_default_root_when_focus_in_other_layer() {
             }
         }
 
-        fn command(&mut self, _cx: &mut CommandCx<'_, H>, command: &CommandId) -> bool {
+        fn command(&mut self, _cx: &mut CommandCx<'_>, command: &CommandId) -> bool {
             if command.as_str() != self.command.as_str() {
                 return false;
             }
@@ -194,7 +194,7 @@ fn dispatch_command_falls_back_to_default_root_when_focus_in_other_layer() {
             true
         }
 
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             cx.available
         }
     }
@@ -203,7 +203,7 @@ fn dispatch_command_falls_back_to_default_root_when_focus_in_other_layer() {
     app.set_global(PlatformCapabilities::default());
 
     let window = AppWindowId::default();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let cmd = CommandId::from("test.cmd");
@@ -239,7 +239,7 @@ fn focus_menu_bar_command_availability_tracks_menu_bar_focus_service() {
         CommandMeta::new("Focus Menu Bar").with_scope(CommandScope::Widget),
     );
 
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let root = ui.create_node(TestStack);

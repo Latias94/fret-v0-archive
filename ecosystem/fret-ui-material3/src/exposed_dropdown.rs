@@ -11,10 +11,10 @@ use std::sync::Arc;
 
 use fret_icons::IconId;
 use fret_runtime::Model;
+use fret_ui::Invalidation;
 use fret_ui::action::OnPressablePointerDown;
 use fret_ui::element::AnyElement;
 use fret_ui::elements::{ElementContext, GlobalElementId};
-use fret_ui::{Invalidation, UiHost};
 use fret_ui_kit::declarative::controllable_state;
 
 use crate::{Autocomplete, AutocompleteItem, AutocompleteVariant, OnAutocompleteSelect};
@@ -94,8 +94,8 @@ impl ExposedDropdown {
     ///
     /// When a model is `None`, it is stored at the root call site and initialized from the
     /// corresponding default value.
-    pub fn new_controllable<H: UiHost>(
-        cx: &mut ElementContext<'_, H>,
+    pub fn new_controllable(
+        cx: &mut ElementContext<'_>,
         selected_value: Option<Model<Option<Arc<str>>>>,
         default_selected_value: Option<Arc<str>>,
         query: Option<Model<String>>,
@@ -113,7 +113,7 @@ impl ExposedDropdown {
 
     /// Default teaching-surface constructor for an exposed dropdown that owns its selection and
     /// query models.
-    pub fn uncontrolled<H: UiHost>(cx: &mut ElementContext<'_, H>) -> Self {
+    pub fn uncontrolled(cx: &mut ElementContext<'_>) -> Self {
         Self::new_controllable(cx, None, None, None, String::new())
     }
 
@@ -219,7 +219,7 @@ impl ExposedDropdown {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         exposed_dropdown_into_element(cx, self)
     }
 }
@@ -231,8 +231,8 @@ fn label_for_value<'a>(items: &'a [AutocompleteItem], value: &str) -> Option<&'a
         .map(|it| &it.label)
 }
 
-fn exposed_dropdown_into_element<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn exposed_dropdown_into_element(
+    cx: &mut ElementContext<'_>,
     exposed: ExposedDropdown,
 ) -> AnyElement {
     cx.scope(|cx| {
@@ -320,8 +320,8 @@ fn exposed_dropdown_into_element<H: UiHost>(
 
 #[cfg(test)]
 mod tests {
-    use fret_app::App;
     use fret_core::{AppWindowId, Point, Px, Rect, Size};
+    use fret_runtime::Application;
     use fret_ui::elements::with_element_cx;
     use fret_ui_kit::declarative::model_watch::ModelWatchExt as _;
 
@@ -337,7 +337,7 @@ mod tests {
     #[test]
     fn exposed_dropdown_new_controllable_uses_controlled_models_when_provided() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let controlled_selected = app.models_mut().insert(Some(Arc::<str>::from("beta")));
         let controlled_query = app.models_mut().insert(String::from("be"));
 
@@ -363,7 +363,7 @@ mod tests {
     #[test]
     fn exposed_dropdown_new_controllable_applies_default_selected_and_query() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         with_element_cx(
             &mut app,
@@ -397,7 +397,7 @@ mod tests {
     #[test]
     fn exposed_dropdown_uncontrolled_multiple_instances_do_not_share_models() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         with_element_cx(
             &mut app,

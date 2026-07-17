@@ -1,10 +1,10 @@
 use std::sync::Arc;
 
 use fret_core::{Color, Px, TextAlign, TextOverflow, TextStyle, TextWrap};
+use fret_ui::ElementContext;
 use fret_ui::element::{
     AnyElement, CrossAlign, FlexProps, LayoutStyle, Length, MainAlign, TextInkOverflow, TextProps,
 };
-use fret_ui::{ElementContext, UiHost};
 
 pub(super) fn fill_layout() -> LayoutStyle {
     let mut layout = LayoutStyle::default();
@@ -84,8 +84,8 @@ pub(super) fn fill_grow_layout() -> LayoutStyle {
     layout
 }
 
-pub(super) fn centered_row<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn centered_row(
+    cx: &mut ElementContext<'_>,
     text: Arc<str>,
     style: TextStyle,
     color: Option<Color>,

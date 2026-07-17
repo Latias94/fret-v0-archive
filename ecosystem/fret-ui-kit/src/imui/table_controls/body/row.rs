@@ -1,15 +1,15 @@
 use std::sync::Arc;
 
 use fret_core::{Color, SemanticsRole};
+use fret_ui::ElementContext;
 use fret_ui::element::{AnyElement, ContainerProps, Length, SemanticsProps};
 use fret_ui::scroll::ScrollHandle;
-use fret_ui::{ElementContext, UiHost};
 
 use super::super::{TableOptions, row_groups};
 use super::{PreparedTableCell, TablePalette};
 
-pub(in super::super) fn wrap_table_row<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(in super::super) fn wrap_table_row(
+    cx: &mut ElementContext<'_>,
     cells: Vec<PreparedTableCell>,
     test_id: Option<Arc<str>>,
     header: bool,

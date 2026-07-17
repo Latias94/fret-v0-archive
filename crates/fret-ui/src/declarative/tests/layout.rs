@@ -11,8 +11,8 @@ impl TwoViewportRects {
     }
 }
 
-impl<H: UiHost> Widget<H> for TwoViewportRects {
-    fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+impl Widget for TwoViewportRects {
+    fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
         if let Some(&a) = cx.children.first() {
             let _ = cx.layout_viewport_root(a, self.a);
         }

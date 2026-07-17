@@ -9,7 +9,7 @@ fn extras_marquee_perf_demo_keeps_title_on_chrome_role() {
 
     for needle in [
         "usefret::advanced::text;",
-        "fnmarquee_perf_title_text(cx:&mutElementContext<'_,KernelApp>,",
+        "fnmarquee_perf_title_text(cx:&mutElementContext<'_>,",
         "text::section_chrome_label(cx,text)",
         "marquee_perf_title_text(cx,\"Marqueeperfprobe(extras)\")",
     ] {

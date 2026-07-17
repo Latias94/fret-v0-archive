@@ -1,4 +1,8 @@
 use super::*;
+use fret_core::{
+    SemanticsAction, SemanticsActionOutcome, SemanticsActionRequest, SemanticsActionValue,
+    SemanticsNumericValue,
+};
 
 #[test]
 fn slider_f32_model_reports_changed_once_after_pointer_input() {
@@ -11,7 +15,7 @@ fn slider_f32_model_reports_changed_once_after_pointer_input() {
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
 
@@ -84,7 +88,7 @@ fn slider_f32_model_reports_changed_once_after_pointer_input() {
     );
     click_at(&mut ui, &mut app, &mut services, at);
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let changed_out = changed.clone();
     let value_out = value.clone();
     let _root = run_frame(
@@ -123,7 +127,7 @@ fn slider_f32_model_reports_changed_once_after_pointer_input() {
     assert!(changed.get());
     assert!(value.get() >= 70.0);
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let changed_out = changed.clone();
     let value_out = value.clone();
     let _root = run_frame(
@@ -161,4 +165,162 @@ fn slider_f32_model_reports_changed_once_after_pointer_input() {
     );
     assert!(!changed.get());
     assert!(value.get() >= 70.0);
+}
+
+#[test]
+fn slider_f32_model_accessibility_actions_update_model_and_report_changed_once() {
+    let window = AppWindowId::default();
+    let bounds = Rect::new(
+        Point::new(Px(0.0), Px(0.0)),
+        Size::new(Px(360.0), Px(140.0)),
+    );
+
+    let mut ui = UiTree::new();
+    ui.set_window(window);
+
+    let mut app = Application::new();
+    app.set_global(PlatformCapabilities::default());
+    let mut services = FakeTextService::default();
+    let model = app.models_mut().insert(10.0_f32);
+    let changed = Rc::new(Cell::new(false));
+
+    let changed_out = changed.clone();
+    let root = run_frame(
+        &mut ui,
+        &mut app,
+        &mut services,
+        window,
+        bounds,
+        "imui-slider-accessibility",
+        |cx| {
+            crate::imui_raw(cx, |ui| {
+                changed_out.set(
+                    ui.slider_f32_model_with_options(
+                        "Volume",
+                        &model,
+                        SliderOptions {
+                            min: 0.0,
+                            max: 100.0,
+                            step: 1.0,
+                            test_id: Some(Arc::from("imui-slider-accessibility")),
+                            ..Default::default()
+                        },
+                    )
+                    .changed(),
+                );
+            })
+        },
+    );
+    ui.set_root(root);
+    assert!(!changed.get());
+
+    ui.request_semantics_snapshot();
+    ui.layout_all(&mut app, &mut services, bounds, 1.0);
+    let publication = ui
+        .published_semantics_snapshot()
+        .expect("published semantics snapshot")
+        .clone();
+    let slider = publication
+        .snapshot()
+        .nodes
+        .iter()
+        .find(|node| node.test_id.as_deref() == Some("imui-slider-accessibility"))
+        .expect("slider semantics node");
+    assert!(slider.actions.set_value);
+    assert!(slider.actions.increment);
+    assert!(slider.actions.decrement);
+    let target = slider.id;
+
+    for action in [
+        SemanticsAction::Increment,
+        SemanticsAction::SetValue(SemanticsActionValue::Numeric(
+            SemanticsNumericValue::new(99.6).expect("finite numeric value"),
+        )),
+        SemanticsAction::Decrement,
+    ] {
+        let publication = ui
+            .published_semantics_snapshot()
+            .expect("current published semantics snapshot")
+            .clone();
+        let outcome = ui.dispatch_accessibility_action(
+            &mut app,
+            SemanticsActionRequest {
+                window: publication.window(),
+                tree: publication.tree(),
+                revision: publication.revision(),
+                target,
+                action,
+            },
+        );
+        assert_eq!(outcome, SemanticsActionOutcome::Handled);
+
+        ui.request_semantics_snapshot();
+        ui.layout_all(&mut app, &mut services, bounds, 1.0);
+    }
+
+    let current = app
+        .models()
+        .get_copied(&model)
+        .expect("slider model remains live");
+    assert!((current - 99.0).abs() <= f32::EPSILON);
+
+    advance_app_frame(&mut app);
+    let changed_out = changed.clone();
+    let _root = run_frame(
+        &mut ui,
+        &mut app,
+        &mut services,
+        window,
+        bounds,
+        "imui-slider-accessibility",
+        |cx| {
+            crate::imui_raw(cx, |ui| {
+                changed_out.set(
+                    ui.slider_f32_model_with_options(
+                        "Volume",
+                        &model,
+                        SliderOptions {
+                            min: 0.0,
+                            max: 100.0,
+                            step: 1.0,
+                            test_id: Some(Arc::from("imui-slider-accessibility")),
+                            ..Default::default()
+                        },
+                    )
+                    .changed(),
+                );
+            })
+        },
+    );
+    assert!(changed.get());
+
+    advance_app_frame(&mut app);
+    let changed_out = changed.clone();
+    let _root = run_frame(
+        &mut ui,
+        &mut app,
+        &mut services,
+        window,
+        bounds,
+        "imui-slider-accessibility",
+        |cx| {
+            crate::imui_raw(cx, |ui| {
+                changed_out.set(
+                    ui.slider_f32_model_with_options(
+                        "Volume",
+                        &model,
+                        SliderOptions {
+                            min: 0.0,
+                            max: 100.0,
+                            step: 1.0,
+                            test_id: Some(Arc::from("imui-slider-accessibility")),
+                            ..Default::default()
+                        },
+                    )
+                    .changed(),
+                );
+            })
+        },
+    );
+    assert!(!changed.get());
 }

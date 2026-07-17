@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
 use fret_core::{Color, Corners, Edges, Px};
+use fret_ui::ElementContext;
 use fret_ui::element::{ContainerProps, PressableState};
-use fret_ui::{ElementContext, UiHost};
 
 use super::super::{ButtonVariant, control_chrome};
 
@@ -26,8 +26,8 @@ impl ButtonVisual {
     }
 }
 
-pub(super) fn resolve_button_visual<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn resolve_button_visual(
+    cx: &mut ElementContext<'_>,
     enabled: bool,
     state: PressableState,
     variant: ButtonVariant,

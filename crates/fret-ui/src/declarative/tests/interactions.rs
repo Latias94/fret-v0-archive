@@ -1,7 +1,6 @@
 #![allow(clippy::arc_with_non_send_sync)]
 
 use super::*;
-use fret_runtime::GlobalsHost as _;
 use std::sync::Arc;
 
 fn attributed_plain(text: &str) -> fret_core::AttributedText {

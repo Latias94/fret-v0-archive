@@ -12,32 +12,31 @@
 
 use std::collections::BTreeMap;
 
-use fret_ui::UiHost;
 use fret_ui::element::Elements;
 use fret_ui::elements::ElementContext;
 
 use crate::core::{Graph, NodeKindKey};
 use crate::ui::{NodeGraphDeclarativePortalRenderer, NodeGraphPortalNodeLayout};
 
-pub type NodeGraphNodeRenderer<H> =
-    dyn for<'a> FnMut(&mut ElementContext<'a, H>, &Graph, NodeGraphPortalNodeLayout) -> Elements;
+pub type NodeGraphNodeRenderer =
+    dyn for<'a> FnMut(&mut ElementContext<'a>, &Graph, NodeGraphPortalNodeLayout) -> Elements;
 
 /// ReactFlow-style `nodeTypes` mapping (via the canvas portal escape hatch).
 ///
 /// This registry provides a stable place to hang per-kind node view implementations that can be
 /// composed into the declarative visible-subset portal layer.
-pub struct NodeGraphNodeTypes<H: UiHost> {
-    node_types: BTreeMap<NodeKindKey, Box<NodeGraphNodeRenderer<H>>>,
-    fallback: Option<Box<NodeGraphNodeRenderer<H>>>,
+pub struct NodeGraphNodeTypes {
+    node_types: BTreeMap<NodeKindKey, Box<NodeGraphNodeRenderer>>,
+    fallback: Option<Box<NodeGraphNodeRenderer>>,
 }
 
-impl<H: UiHost> Default for NodeGraphNodeTypes<H> {
+impl Default for NodeGraphNodeTypes {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl<H: UiHost> NodeGraphNodeTypes<H> {
+impl NodeGraphNodeTypes {
     pub fn new() -> Self {
         Self {
             node_types: BTreeMap::new(),
@@ -48,7 +47,7 @@ impl<H: UiHost> NodeGraphNodeTypes<H> {
     pub fn with_fallback<R>(
         mut self,
         mut renderer: impl for<'a> FnMut(
-            &mut ElementContext<'a, H>,
+            &mut ElementContext<'a>,
             &Graph,
             NodeGraphPortalNodeLayout,
         ) -> R
@@ -67,7 +66,7 @@ impl<H: UiHost> NodeGraphNodeTypes<H> {
         mut self,
         kind: NodeKindKey,
         mut renderer: impl for<'a> FnMut(
-            &mut ElementContext<'a, H>,
+            &mut ElementContext<'a>,
             &Graph,
             NodeGraphPortalNodeLayout,
         ) -> R
@@ -86,14 +85,14 @@ impl<H: UiHost> NodeGraphNodeTypes<H> {
     /// Converts this registry into a portal renderer closure.
     pub fn into_portal_renderer(
         mut self,
-    ) -> impl for<'a> FnMut(&mut ElementContext<'a, H>, &Graph, NodeGraphPortalNodeLayout) -> Elements
+    ) -> impl for<'a> FnMut(&mut ElementContext<'a>, &Graph, NodeGraphPortalNodeLayout) -> Elements
     {
         move |ecx, graph, layout| self.render(ecx, graph, layout)
     }
 
     pub fn render(
         &mut self,
-        ecx: &mut ElementContext<'_, H>,
+        ecx: &mut ElementContext<'_>,
         graph: &Graph,
         layout: NodeGraphPortalNodeLayout,
     ) -> Elements {
@@ -113,10 +112,10 @@ impl<H: UiHost> NodeGraphNodeTypes<H> {
     }
 }
 
-impl<H: UiHost> NodeGraphDeclarativePortalRenderer<H> for NodeGraphNodeTypes<H> {
+impl NodeGraphDeclarativePortalRenderer for NodeGraphNodeTypes {
     fn render_portal(
         &mut self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         graph: &Graph,
         layout: NodeGraphPortalNodeLayout,
     ) -> Elements {

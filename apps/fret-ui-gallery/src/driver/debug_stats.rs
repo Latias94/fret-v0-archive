@@ -1,4 +1,4 @@
-use fret_app::{App, Model};
+use fret_runtime::{Application, Model};
 use fret_core::AppWindowId;
 use fret_ui::UiTree;
 use std::sync::Arc;
@@ -12,8 +12,8 @@ pub(crate) struct DebugHudBundle {
 }
 
 pub(crate) fn compute_debug_hud_bundle(
-    app: &mut App,
-    ui: &UiTree<App>,
+    app: &mut Application,
+    ui: &UiTree,
     window: AppWindowId,
     debug_hud: &mut DebugHudState,
     inspector_enabled: &Model<bool>,

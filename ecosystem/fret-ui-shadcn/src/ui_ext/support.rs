@@ -9,11 +9,11 @@ macro_rules! impl_ui_patch_chrome_layout {
         impl ::fret_ui_kit::UiSupportsChrome for $ty {}
         impl ::fret_ui_kit::UiSupportsLayout for $ty {}
 
-        impl<H: ::fret_ui::UiHost> ::fret_ui_kit::IntoUiElement<H> for $ty {
+        impl ::fret_ui_kit::IntoUiElement for $ty {
             #[track_caller]
             fn into_element(
                 self,
-                cx: &mut ::fret_ui::ElementContext<'_, H>,
+                cx: &mut ::fret_ui::ElementContext<'_>,
             ) -> ::fret_ui::element::AnyElement {
                 <$ty>::into_element(self, cx)
             }
@@ -31,11 +31,11 @@ macro_rules! impl_ui_patch_layout_only {
 
         impl ::fret_ui_kit::UiSupportsLayout for $ty {}
 
-        impl<H: ::fret_ui::UiHost> ::fret_ui_kit::IntoUiElement<H> for $ty {
+        impl ::fret_ui_kit::IntoUiElement for $ty {
             #[track_caller]
             fn into_element(
                 self,
-                cx: &mut ::fret_ui::ElementContext<'_, H>,
+                cx: &mut ::fret_ui::ElementContext<'_>,
             ) -> ::fret_ui::element::AnyElement {
                 <$ty>::into_element(self, cx)
             }
@@ -76,11 +76,11 @@ macro_rules! impl_ui_patch_passthrough {
             }
         }
 
-        impl<H: ::fret_ui::UiHost> ::fret_ui_kit::IntoUiElement<H> for $ty {
+        impl ::fret_ui_kit::IntoUiElement for $ty {
             #[track_caller]
             fn into_element(
                 self,
-                cx: &mut ::fret_ui::ElementContext<'_, H>,
+                cx: &mut ::fret_ui::ElementContext<'_>,
             ) -> ::fret_ui::element::AnyElement {
                 <$ty>::into_element(self, cx)
             }

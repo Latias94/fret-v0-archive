@@ -1,11 +1,11 @@
 use fret_runtime::Model;
+use fret_ui::ElementContext;
 use fret_ui::element::{Length, TextAreaProps};
-use fret_ui::{ElementContext, UiHost};
 
 use crate::imui::TextAreaOptions;
 
-pub(super) fn textarea_props<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn textarea_props(
+    cx: &mut ElementContext<'_>,
     model: Model<String>,
     enabled: bool,
     options: &TextAreaOptions,

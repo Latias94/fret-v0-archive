@@ -12,7 +12,6 @@ use std::any::Any;
 use std::sync::Arc;
 
 use fret::AppComponentCx;
-use fret::advanced::KernelApp;
 use fret::advanced::driver::ViewElements;
 use fret::advanced::text;
 use fret::app::LocalState;
@@ -32,10 +31,11 @@ use fret_genui_core::spec_fixer::{SpecFixups, auto_fix_spec};
 use fret_genui_core::validate::ValidationMode;
 use fret_genui_shadcn::catalog::shadcn_catalog_v1;
 use fret_genui_shadcn::resolver::ShadcnResolver;
+use fret_runtime::Application;
 use fret_runtime::{Model, ModelStore};
-use fret_ui::action::UiActionHost;
+use fret_ui::ElementContext;
+use fret_ui::action::ActionCx;
 use fret_ui::element::AnyElement;
-use fret_ui::{ElementContext, UiHost};
 use fret_ui_kit::IntoUiElement;
 use fret_ui_kit::declarative::ElementContextThemeExt as _;
 use fret_ui_kit::declarative::TrackedModelExt as _;
@@ -54,7 +54,7 @@ mod act {
     ]);
 }
 
-fn install_demo_theme(app: &mut KernelApp) {
+fn install_demo_theme(app: &mut Application) {
     shadcn::themes::apply_shadcn_new_york(
         app,
         shadcn::themes::ShadcnBaseColor::Slate,
@@ -62,42 +62,74 @@ fn install_demo_theme(app: &mut KernelApp) {
     );
 }
 
-fn genui_code_line_text<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-    text: impl Into<Arc<str>>,
-) -> AnyElement {
+fn genui_code_line_text(cx: &mut ElementContext<'_>, text: impl Into<Arc<str>>) -> AnyElement {
     text::code_block(cx, text)
 }
 
-fn genui_readout_text<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-    text: impl Into<Arc<str>>,
-) -> AnyElement {
+fn genui_readout_text(cx: &mut ElementContext<'_>, text: impl Into<Arc<str>>) -> AnyElement {
     text::control_readout(cx, text)
 }
 
-fn genui_paragraph_text<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-    text: impl Into<Arc<str>>,
-) -> AnyElement {
+fn genui_paragraph_text(cx: &mut ElementContext<'_>, text: impl Into<Arc<str>>) -> AnyElement {
     text::compact_paragraph(cx, text)
 }
 
-struct GenUiModelOwner<'a> {
-    models: &'a mut ModelStore,
+trait GenUiModelAccess {
+    fn update<T: Any, R>(
+        &mut self,
+        model: &Model<T>,
+        update: impl FnOnce(&mut T) -> R,
+    ) -> Option<R>;
+
+    fn read<T: Any, R>(&mut self, model: &Model<T>, read: impl FnOnce(&T) -> R) -> Option<R>;
 }
 
-impl<'a> GenUiModelOwner<'a> {
-    fn new(models: &'a mut ModelStore) -> Self {
+impl GenUiModelAccess for ModelStore {
+    fn update<T: Any, R>(
+        &mut self,
+        model: &Model<T>,
+        update: impl FnOnce(&mut T) -> R,
+    ) -> Option<R> {
+        self.update(model, update).ok()
+    }
+
+    fn read<T: Any, R>(&mut self, model: &Model<T>, read: impl FnOnce(&T) -> R) -> Option<R> {
+        ModelStore::read(self, model, read).ok()
+    }
+}
+
+impl GenUiModelAccess for ActionCx<'_> {
+    fn update<T: Any, R>(
+        &mut self,
+        model: &Model<T>,
+        update: impl FnOnce(&mut T) -> R,
+    ) -> Option<R> {
+        self.update_model(model, update)
+    }
+
+    fn read<T: Any, R>(&mut self, model: &Model<T>, read: impl FnOnce(&T) -> R) -> Option<R> {
+        self.read_model(model, read)
+    }
+}
+
+struct GenUiModelOwner<'a, M> {
+    models: &'a mut M,
+}
+
+impl<'a, M> GenUiModelOwner<'a, M>
+where
+    M: GenUiModelAccess,
+{
+    fn new(models: &'a mut M) -> Self {
         Self { models }
     }
 
     fn update<T: Any, R>(&mut self, model: &Model<T>, f: impl FnOnce(&mut T) -> R) -> Option<R> {
-        self.models.update(model, f).ok()
+        self.models.update(model, f)
     }
 
     fn read<T: Any, R>(&mut self, model: &Model<T>, f: impl FnOnce(&T) -> R) -> Option<R> {
-        self.models.read(model, f).ok()
+        self.models.read(model, f)
     }
 }
 
@@ -460,8 +492,8 @@ struct GenUiState {
     genui_state: Model<Value>,
     validation_state: Model<ValidationStateV1>,
     action_queue: Model<GenUiActionQueue>,
-    queue_summary: Option<Arc<str>>,
-    auto_apply_standard_actions: LocalState<bool>,
+    queue_summary: Model<Option<Arc<str>>>,
+    auto_apply_standard_actions: Model<bool>,
     auto_fix_on_apply: LocalState<bool>,
     auto_fix_summary: Option<Arc<str>>,
     editor_text: LocalState<String>,
@@ -473,12 +505,17 @@ struct GenUiState {
 }
 
 impl GenUiState {
-    fn clear_action_queue(&self, app: &mut KernelApp) {
+    fn clear_action_queue(&self, app: &mut Application) {
         let mut owner = GenUiModelOwner::new(app.models_mut());
         let _ = owner.update(&self.action_queue, |q| q.invocations.clear());
     }
 
-    fn reset_runtime_models(&self, app: &mut KernelApp, seed: Value) {
+    fn set_queue_summary(&self, app: &mut Application, summary: Option<Arc<str>>) {
+        let mut owner = GenUiModelOwner::new(app.models_mut());
+        let _ = owner.update(&self.queue_summary, |value| *value = summary);
+    }
+
+    fn reset_runtime_models(&self, app: &mut Application, seed: Value) {
         let mut owner = GenUiModelOwner::new(app.models_mut());
         let _ = owner.update(&self.genui_state, |v| *v = seed);
         let _ = owner.update(&self.validation_state, |v| {
@@ -487,39 +524,189 @@ impl GenUiState {
         self.clear_action_queue(app);
     }
 
-    fn queued_invocations(
-        &self,
-        app: &KernelApp,
-    ) -> Vec<fret_genui_core::render::GenUiActionInvocation> {
+    fn auto_apply_enabled(&self, app: &Application) -> bool {
         app.models()
-            .read(&self.action_queue, |q| q.invocations.clone())
-            .ok()
-            .unwrap_or_default()
+            .get_copied(&self.auto_apply_standard_actions)
+            .unwrap_or(true)
     }
 
-    fn auto_apply_enabled(&self, app: &mut KernelApp) -> bool {
-        app.local_state_txn(|tx| tx.value_or(&self.auto_apply_standard_actions, true))
-    }
-
-    fn auto_fix_enabled(&self, app: &mut KernelApp) -> bool {
+    fn auto_fix_enabled(&self, app: &mut Application) -> bool {
         app.local_state_txn(|tx| tx.value_or(&self.auto_fix_on_apply, true))
     }
 
-    fn editor_text_value(&self, app: &mut KernelApp) -> String {
+    fn editor_text_value(&self, app: &mut Application) -> String {
         app.local_state_txn(|tx| tx.value_or_default(&self.editor_text))
     }
 
-    fn stream_text_value(&self, app: &mut KernelApp) -> String {
+    fn stream_text_value(&self, app: &mut Application) -> String {
         app.local_state_txn(|tx| tx.value_or_default(&self.stream_text))
     }
 
-    fn stream_patch_only_enabled(&self, app: &mut KernelApp) -> bool {
+    fn stream_patch_only_enabled(&self, app: &mut Application) -> bool {
         app.local_state_txn(|tx| tx.value_or(&self.stream_patch_only, false))
     }
 }
 
+#[derive(Clone)]
+struct GenUiQueuedActionModels {
+    state: Model<Value>,
+    validation: Model<ValidationStateV1>,
+    queue: Model<GenUiActionQueue>,
+    summary: Model<Option<Arc<str>>>,
+    auto_apply: Model<bool>,
+}
+
+impl From<&GenUiState> for GenUiQueuedActionModels {
+    fn from(state: &GenUiState) -> Self {
+        Self {
+            state: state.genui_state.clone(),
+            validation: state.validation_state.clone(),
+            queue: state.action_queue.clone(),
+            summary: state.queue_summary.clone(),
+            auto_apply: state.auto_apply_standard_actions.clone(),
+        }
+    }
+}
+
+fn apply_genui_queued_actions(
+    action_cx: &mut ActionCx<'_>,
+    models: &GenUiQueuedActionModels,
+) -> bool {
+    let auto_apply = GenUiModelOwner::new(action_cx)
+        .read(&models.auto_apply, |enabled| *enabled)
+        .unwrap_or(true);
+    if auto_apply {
+        let _ = GenUiModelOwner::new(action_cx).update(&models.summary, |summary| {
+            *summary = Some(Arc::<str>::from(
+                "Queue apply is disabled when auto-apply is on (queue is a log). Turn auto-apply off to replay the queue via executor.",
+            ));
+        });
+        return true;
+    }
+
+    let invocations = GenUiModelOwner::new(action_cx)
+        .read(&models.queue, |queue| queue.invocations.clone())
+        .unwrap_or_default();
+    let state_model_for_confirm = models.state.clone();
+    let state_model_for_submit = models.state.clone();
+    let validation_model = models.validation.clone();
+    let validation_registry = Arc::new(ValidationRegistryV1::new().with_validator(Arc::new(
+        |state| {
+            let mut issues = Vec::new();
+            let email = json_pointer::get_opt(state, "/form/email")
+                .and_then(|value| value.as_str())
+                .unwrap_or("")
+                .trim();
+            if email.is_empty() {
+                issues.push(ValidationIssueV1 {
+                    path: "/form/email".to_string(),
+                    code: "required".to_string(),
+                    message: "Email is required.".to_string(),
+                });
+            } else if !email.contains('@') || !email.contains('.') {
+                issues.push(ValidationIssueV1 {
+                    path: "/form/email".to_string(),
+                    code: "format".to_string(),
+                    message: "Email must look like an email address.".to_string(),
+                });
+            }
+            issues
+        },
+    )));
+
+    let mut executor = GenUiActionExecutorV1::new(models.state.clone())
+        .confirm_policy(Box::new(move |action_cx, invocation, confirm| {
+            let requires_confirm = match confirm {
+                Value::Bool(value) => *value,
+                _ => true,
+            };
+            if !requires_confirm || invocation.action.as_ref() == "formSubmit" {
+                return true;
+            }
+
+            let mut owner = GenUiModelOwner::new(action_cx);
+            let enabled = owner
+                .read(&state_model_for_confirm, |state| {
+                    json_pointer::get_opt(state, "/enabled")
+                        .and_then(|value| value.as_bool())
+                        .unwrap_or(true)
+                })
+                .unwrap_or(true);
+            if enabled {
+                return true;
+            }
+
+            let _ = owner.update(&state_model_for_confirm, |state| {
+                let _ = json_pointer::set(
+                    state,
+                    "/lastResult",
+                    Value::String("confirm denied (enabled=false)".to_string()),
+                );
+            });
+            false
+        }))
+        .with_standard_actions()
+        .with_portable_effect_actions();
+
+    executor.register_handler("formSubmit", {
+        let validation_registry = validation_registry.clone();
+        Arc::new(move |action_cx, state, _invocation| {
+            let mut owner = GenUiModelOwner::new(action_cx);
+            let current = owner.read(state, Clone::clone).unwrap_or(Value::Null);
+            let validation = validate_all(&current, &validation_registry);
+            let is_valid = validation.is_ok();
+            let issues_for_state = Value::Array(
+                validation
+                    .issues
+                    .iter()
+                    .map(|issue| {
+                        let mut object = serde_json::Map::new();
+                        object.insert("path".to_string(), Value::String(issue.path.clone()));
+                        object.insert("code".to_string(), Value::String(issue.code.clone()));
+                        object.insert("message".to_string(), Value::String(issue.message.clone()));
+                        Value::Object(object)
+                    })
+                    .collect(),
+            );
+
+            let _ = owner.update(&validation_model, |state| *state = validation);
+            let _ = owner.update(&state_model_for_submit, |state| {
+                let _ = json_pointer::set(state, "/validation/issues", issues_for_state.clone());
+                let _ = json_pointer::set(state, "/validation/hasErrors", Value::Bool(!is_valid));
+            });
+
+            if is_valid {
+                Ok(())
+            } else {
+                Err(fret_genui_core::executor::GenUiExecError::HandlerFailed {
+                    message: "validation failed".to_string(),
+                })
+            }
+        })
+    });
+
+    let mut applied = 0_usize;
+    let mut skipped = 0_usize;
+    let mut errors = 0_usize;
+    for invocation in &invocations {
+        match executor.execute_invocation(action_cx, invocation) {
+            GenUiActionOutcome::Applied => applied = applied.saturating_add(1),
+            GenUiActionOutcome::Skipped => skipped = skipped.saturating_add(1),
+            GenUiActionOutcome::Error(_) => errors = errors.saturating_add(1),
+        }
+    }
+
+    let mut owner = GenUiModelOwner::new(action_cx);
+    let _ = owner.update(&models.summary, |summary| {
+        *summary = Some(Arc::<str>::from(format!(
+            "applied queue via executor: applied={applied}, skipped={skipped}, errors={errors}"
+        )));
+    });
+    let _ = owner.update(&models.queue, |queue| queue.invocations.clear());
+    true
+}
+
 const TRANSIENT_GENUI_CLEAR_ACTIONS: u64 = 0x47454E5549_0001;
-const TRANSIENT_GENUI_APPLY_QUEUED_ACTIONS: u64 = 0x47454E5549_0002;
 const TRANSIENT_GENUI_RESET_STATE: u64 = 0x47454E5549_0003;
 const TRANSIENT_GENUI_APPLY_EDITOR_SPEC: u64 = 0x47454E5549_0004;
 const TRANSIENT_GENUI_RESET_EDITOR: u64 = 0x47454E5549_0005;
@@ -535,7 +722,6 @@ struct GenUiView {
 #[derive(Debug, Clone)]
 enum Msg {
     ClearActions,
-    ApplyQueuedActions,
     ResetState,
     ApplyEditorSpec,
     ResetEditor,
@@ -546,7 +732,7 @@ enum Msg {
 }
 
 impl GenUiView {
-    fn init_state(app: &mut KernelApp) -> GenUiState {
+    fn init_state(app: &mut Application) -> GenUiState {
         let spec: SpecV1 = serde_json::from_str(SPEC_JSON).expect("SPEC_JSON must parse");
         let seed = spec.state.clone().unwrap_or(Value::Null);
         let mut catalog = shadcn_catalog_v1();
@@ -566,8 +752,8 @@ impl GenUiView {
             genui_state: app.models_mut().insert(seed),
             validation_state: app.models_mut().insert(ValidationStateV1::default()),
             action_queue: app.models_mut().insert(GenUiActionQueue::default()),
-            queue_summary: None,
-            auto_apply_standard_actions: app.local_state(true),
+            queue_summary: app.models_mut().insert(None),
+            auto_apply_standard_actions: app.models_mut().insert(true),
             auto_fix_on_apply: app.local_state(true),
             auto_fix_summary: None,
             editor_text: app.local_state(SPEC_JSON.to_string()),
@@ -579,187 +765,57 @@ impl GenUiView {
         }
     }
 
-    fn handle_msg(app: &mut KernelApp, state: &mut GenUiState, message: Msg) {
+    fn handle_msg(app: &mut Application, state: &mut GenUiState, message: Msg) {
         match message {
             Msg::ClearActions => {
                 state.clear_action_queue(app);
-                state.queue_summary = None;
-            }
-            Msg::ApplyQueuedActions => {
-                let auto_apply = state.auto_apply_enabled(app);
-                let invocations = state.queued_invocations(app);
-
-                if auto_apply {
-                    state.queue_summary = Some(Arc::<str>::from(
-                        "Queue apply is disabled when auto-apply is on (queue is a log). Turn auto-apply off to replay the queue via executor.",
-                    ));
-                    return;
-                }
-
-                let mut host = fret_ui::action::UiActionHostAdapter { app };
-                let state_model = state.genui_state.clone();
-                let state_model_for_confirm = state_model.clone();
-                let state_model_for_submit = state_model.clone();
-                let validation_model = state.validation_state.clone();
-                let validation_registry =
-                    Arc::new(ValidationRegistryV1::new().with_validator(Arc::new(|st| {
-                        let mut issues: Vec<ValidationIssueV1> = Vec::new();
-                        let email = json_pointer::get_opt(st, "/form/email")
-                            .and_then(|v| v.as_str())
-                            .unwrap_or("")
-                            .trim();
-                        if email.is_empty() {
-                            issues.push(ValidationIssueV1 {
-                                path: "/form/email".to_string(),
-                                code: "required".to_string(),
-                                message: "Email is required.".to_string(),
-                            });
-                        } else if !email.contains('@') || !email.contains('.') {
-                            issues.push(ValidationIssueV1 {
-                                path: "/form/email".to_string(),
-                                code: "format".to_string(),
-                                message: "Email must look like an email address.".to_string(),
-                            });
-                        }
-                        issues
-                    })));
-                let mut executor = GenUiActionExecutorV1::new(state_model.clone())
-                    .confirm_policy(Box::new(move |host, inv, confirm| {
-                        let requires_confirm = match confirm {
-                            Value::Bool(v) => *v,
-                            _ => true,
-                        };
-                        if !requires_confirm {
-                            return true;
-                        }
-                        if inv.action.as_ref() == "formSubmit" {
-                            return true;
-                        }
-
-                        let mut owner = GenUiModelOwner::new(host.models_mut());
-                        let enabled = owner
-                            .read(&state_model_for_confirm, |v| {
-                                json_pointer::get_opt(v, "/enabled")
-                                    .and_then(|v| v.as_bool())
-                                    .unwrap_or(true)
-                            })
-                            .unwrap_or(true);
-                        if enabled {
-                            return true;
-                        }
-
-                        let _ = owner.update(&state_model_for_confirm, |v| {
-                            let _ = json_pointer::set(
-                                v,
-                                "/lastResult",
-                                Value::String("confirm denied (enabled=false)".to_string()),
-                            );
-                        });
-                        false
-                    }))
-                    .with_standard_actions()
-                    .with_portable_effect_actions();
-                {
-                    let validation_registry = validation_registry.clone();
-                    executor.register_handler(
-                        "formSubmit",
-                        Arc::new(move |host, state, _inv| {
-                            let mut owner = GenUiModelOwner::new(host.models_mut());
-                            let current = owner.read(state, Clone::clone).unwrap_or(Value::Null);
-                            let out = validate_all(&current, &validation_registry);
-                            let ok = out.is_ok();
-
-                            let issues_for_state = Value::Array(
-                                out.issues
-                                    .iter()
-                                    .map(|i| {
-                                        let mut obj = serde_json::Map::new();
-                                        obj.insert(
-                                            "path".to_string(),
-                                            Value::String(i.path.clone()),
-                                        );
-                                        obj.insert(
-                                            "code".to_string(),
-                                            Value::String(i.code.clone()),
-                                        );
-                                        obj.insert(
-                                            "message".to_string(),
-                                            Value::String(i.message.clone()),
-                                        );
-                                        Value::Object(obj)
-                                    })
-                                    .collect::<Vec<_>>(),
-                            );
-
-                            let _ = owner.update(&validation_model, |v| *v = out);
-                            let _ = owner.update(&state_model_for_submit, |v| {
-                                let _ = json_pointer::set(
-                                    v,
-                                    "/validation/issues",
-                                    issues_for_state.clone(),
-                                );
-                                let _ =
-                                    json_pointer::set(v, "/validation/hasErrors", Value::Bool(!ok));
-                            });
-
-                            if ok {
-                                Ok(())
-                            } else {
-                                Err(fret_genui_core::executor::GenUiExecError::HandlerFailed {
-                                    message: "validation failed".to_string(),
-                                })
-                            }
-                        }),
-                    );
-                }
-
-                let mut applied: usize = 0;
-                let mut skipped: usize = 0;
-                let mut errors: usize = 0;
-                for inv in invocations.iter() {
-                    match executor.execute_invocation(&mut host, inv) {
-                        GenUiActionOutcome::Applied => applied = applied.saturating_add(1),
-                        GenUiActionOutcome::Skipped => skipped = skipped.saturating_add(1),
-                        GenUiActionOutcome::Error(_) => errors = errors.saturating_add(1),
-                    }
-                }
-                state.queue_summary = Some(Arc::<str>::from(format!(
-                    "applied queue via executor: applied={applied}, skipped={skipped}, errors={errors}"
-                )));
-                state.clear_action_queue(app);
+                state.set_queue_summary(app, None);
             }
             Msg::SetAutoApply(value) => {
-                app.local_state_txn(|tx| {
-                    tx.set(&state.auto_apply_standard_actions, value);
-                });
+                let _ = GenUiModelOwner::new(app.models_mut())
+                    .update(&state.auto_apply_standard_actions, |enabled| {
+                        *enabled = value
+                    });
                 if value {
                     state.clear_action_queue(app);
-                    state.queue_summary = Some(Arc::<str>::from(
-                        "Switched to live mode (auto-apply on). Queue cleared.",
-                    ));
+                    state.set_queue_summary(
+                        app,
+                        Some(Arc::<str>::from(
+                            "Switched to live mode (auto-apply on). Queue cleared.",
+                        )),
+                    );
                 } else {
-                    state.queue_summary = Some(Arc::<str>::from(
-                        "Switched to queue-only mode (auto-apply off). Pressing buttons will not change state until you apply the queue via executor.",
-                    ));
+                    state.set_queue_summary(
+                        app,
+                        Some(Arc::<str>::from(
+                            "Switched to queue-only mode (auto-apply off). Pressing buttons will not change state until you apply the queue via executor.",
+                        )),
+                    );
                 }
             }
             Msg::AutoApplyToggled => {
                 let enabled = state.auto_apply_enabled(app);
                 if enabled {
                     state.clear_action_queue(app);
-                    state.queue_summary = Some(Arc::<str>::from(
-                        "Switched to live mode (auto-apply on). Queue cleared.",
-                    ));
+                    state.set_queue_summary(
+                        app,
+                        Some(Arc::<str>::from(
+                            "Switched to live mode (auto-apply on). Queue cleared.",
+                        )),
+                    );
                 } else {
-                    state.queue_summary = Some(Arc::<str>::from(
-                        "Switched to queue-only mode (auto-apply off). Pressing buttons will not change state until you apply the queue via executor.",
-                    ));
+                    state.set_queue_summary(
+                        app,
+                        Some(Arc::<str>::from(
+                            "Switched to queue-only mode (auto-apply off). Pressing buttons will not change state until you apply the queue via executor.",
+                        )),
+                    );
                 }
             }
             Msg::ResetState => {
                 let seed = state.spec.state.clone().unwrap_or(Value::Null);
                 state.reset_runtime_models(app, seed);
-                state.queue_summary = None;
+                state.set_queue_summary(app, None);
             }
             Msg::ApplyEditorSpec => {
                 let text = state.editor_text_value(app);
@@ -772,7 +828,7 @@ impl GenUiView {
                         state.auto_fix_summary = summarize_fixups(auto_fix, &fixups);
                         let seed = state.spec.state.clone().unwrap_or(Value::Null);
                         state.reset_runtime_models(app, seed);
-                        state.queue_summary = None;
+                        state.set_queue_summary(app, None);
 
                         if auto_fix {
                             let pretty = serde_json::to_string_pretty(&state.spec)
@@ -793,7 +849,7 @@ impl GenUiView {
                 });
                 state.editor_error = None;
                 state.auto_fix_summary = None;
-                state.queue_summary = None;
+                state.set_queue_summary(app, None);
             }
             Msg::ApplyStream => {
                 let text = state.stream_text_value(app);
@@ -843,7 +899,7 @@ impl GenUiView {
 
                         let seed = state.spec.state.clone().unwrap_or(Value::Null);
                         state.reset_runtime_models(app, seed);
-                        state.queue_summary = None;
+                        state.set_queue_summary(app, None);
 
                         let pretty = serde_json::to_string_pretty(&state.spec)
                             .unwrap_or_else(|_| "<spec>".to_string());
@@ -865,24 +921,27 @@ impl GenUiView {
                 state.stream_summary = None;
                 state.stream_error = None;
                 state.auto_fix_summary = None;
-                state.queue_summary = None;
+                state.set_queue_summary(app, None);
             }
         }
     }
 }
 
 impl View for GenUiView {
-    fn init(app: &mut KernelApp, _window: AppWindowId) -> Self {
+    fn init(app: &mut Application, _window: AppWindowId) -> Self {
         Self {
             st: Self::init_state(app),
         }
     }
 
     fn render(&mut self, cx: &mut AppUi<'_, '_>) -> Ui {
+        let queued_action_models = GenUiQueuedActionModels::from(&self.st);
+        cx.actions()
+            .handle::<act::ApplyQueuedActions>(move |action_cx| {
+                apply_genui_queued_actions(action_cx.as_action(), &queued_action_models)
+            });
         cx.actions()
             .transient::<act::ClearActions>(TRANSIENT_GENUI_CLEAR_ACTIONS);
-        cx.actions()
-            .transient::<act::ApplyQueuedActions>(TRANSIENT_GENUI_APPLY_QUEUED_ACTIONS);
         cx.actions()
             .transient::<act::ResetState>(TRANSIENT_GENUI_RESET_STATE);
         cx.actions()
@@ -900,12 +959,6 @@ impl View for GenUiView {
 
         if cx.effects().take_transient(TRANSIENT_GENUI_CLEAR_ACTIONS) {
             Self::handle_msg(cx.app_mut(), &mut self.st, Msg::ClearActions);
-        }
-        if cx
-            .effects()
-            .take_transient(TRANSIENT_GENUI_APPLY_QUEUED_ACTIONS)
-        {
-            Self::handle_msg(cx.app_mut(), &mut self.st, Msg::ApplyQueuedActions);
         }
         if cx.effects().take_transient(TRANSIENT_GENUI_RESET_STATE) {
             Self::handle_msg(cx.app_mut(), &mut self.st, Msg::ResetState);
@@ -939,7 +992,7 @@ impl View for GenUiView {
     }
 }
 
-fn view(cx: &mut ElementContext<'_, KernelApp>, st: &mut GenUiState) -> ViewElements {
+fn view(cx: &mut ElementContext<'_>, st: &mut GenUiState) -> ViewElements {
     let theme = cx.theme_snapshot();
 
     let clear_cmd: fret_runtime::CommandId = act::ClearActions.into();
@@ -955,7 +1008,11 @@ fn view(cx: &mut ElementContext<'_, KernelApp>, st: &mut GenUiState) -> ViewElem
     let apply_queue_cmd_banner = apply_queue_cmd.clone();
 
     let auto_apply_state = st.auto_apply_standard_actions.clone();
-    let auto_apply_enabled = st.auto_apply_standard_actions.layout_value(cx);
+    let auto_apply_enabled = st
+        .auto_apply_standard_actions
+        .layout(cx)
+        .read_ref(|enabled| *enabled)
+        .unwrap_or(true);
 
     let auto_fix_state = st.auto_fix_on_apply.clone();
     let _auto_fix_enabled = st.auto_fix_on_apply.layout_value(cx);
@@ -1216,7 +1273,12 @@ fn view(cx: &mut ElementContext<'_, KernelApp>, st: &mut GenUiState) -> ViewElem
     let editor_model = st.editor_text.clone();
     let editor_error = st.editor_error.clone();
     let auto_fix_summary = st.auto_fix_summary.clone();
-    let queue_summary = st.queue_summary.clone();
+    let queue_summary = st
+        .queue_summary
+        .layout(cx)
+        .read_ref(Clone::clone)
+        .ok()
+        .flatten();
     let stream_model = st.stream_text.clone();
     let stream_patch_only_state = st.stream_patch_only.clone();
     let stream_patch_only = st.stream_patch_only.layout_value(cx);
@@ -1497,8 +1559,8 @@ fn view(cx: &mut ElementContext<'_, KernelApp>, st: &mut GenUiState) -> ViewElem
 
 fn genui_page<L, R>(cx: &mut AppComponentCx<'_>, theme: ThemeSnapshot, left: L, right: R) -> Ui
 where
-    L: IntoUiElement<KernelApp>,
-    R: IntoUiElement<KernelApp>,
+    L: IntoUiElement,
+    R: IntoUiElement,
 {
     ui::container(move |cx| {
         ui::children![

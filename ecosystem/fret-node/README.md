@@ -32,7 +32,7 @@ fn init(app: &mut fret::App, graph: Graph) -> NodeGraphSurfaceBinding {
     )
 }
 
-fn view(cx: &mut fret_ui::ElementContext<'_, fret::App>, surface: &NodeGraphSurfaceBinding) {
+fn view(cx: &mut fret_ui::ElementContext<'_>, surface: &NodeGraphSurfaceBinding) {
     surface.observe(cx);
     node_graph_surface(cx, surface.surface_props());
 }

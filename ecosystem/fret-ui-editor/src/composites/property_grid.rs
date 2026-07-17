@@ -10,7 +10,7 @@ use fret_core::{Axis, Edges, Px};
 use fret_ui::element::{
     AnyElement, CrossAlign, FlexProps, LayoutStyle, Length, MainAlign, SizeStyle, SpacingLength,
 };
-use fret_ui::{ElementContext, ElementContextAccess, Theme, UiHost};
+use fret_ui::{ElementContext, ElementContextAccess, Theme};
 
 use crate::composites::property_row::{PropertyRow, property_row_label_text};
 use crate::composites::property_row::{PropertyRowLayoutVariant, PropertyRowOptions};
@@ -64,10 +64,10 @@ impl PropertyGrid {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(
+    pub fn into_element(
         self,
-        cx: &mut ElementContext<'_, H>,
-        rows: impl FnOnce(&mut ElementContext<'_, H>, PropertyGridRowCx) -> Vec<AnyElement>,
+        cx: &mut ElementContext<'_>,
+        rows: impl FnOnce(&mut ElementContext<'_>, PropertyGridRowCx) -> Vec<AnyElement>,
     ) -> AnyElement {
         let (density, row_opts, row_gap) = {
             let theme = Theme::global(&*cx.app);
@@ -124,13 +124,13 @@ impl PropertyGrid {
     }
 
     #[track_caller]
-    pub fn into_element_in<'a, H: UiHost + 'a, Cx>(
+    pub fn into_element_in<'a, Cx>(
         self,
         cx: &mut Cx,
-        rows: impl FnOnce(&mut ElementContext<'_, H>, PropertyGridRowCx) -> Vec<AnyElement>,
+        rows: impl FnOnce(&mut ElementContext<'_>, PropertyGridRowCx) -> Vec<AnyElement>,
     ) -> AnyElement
     where
-        Cx: ElementContextAccess<'a, H>,
+        Cx: ElementContextAccess<'a>,
     {
         self.into_element(cx.elements(), rows)
     }
@@ -151,30 +151,26 @@ impl PropertyGridRowCx {
         self.row_options.clone()
     }
 
-    pub fn label_text<H: UiHost>(
-        &self,
-        cx: &mut ElementContext<'_, H>,
-        text: impl Into<Arc<str>>,
-    ) -> AnyElement {
+    pub fn label_text(&self, cx: &mut ElementContext<'_>, text: impl Into<Arc<str>>) -> AnyElement {
         property_row_label_text(cx, text)
     }
 
-    pub fn row<H: UiHost>(
+    pub fn row(
         &self,
-        cx: &mut ElementContext<'_, H>,
-        label: impl FnOnce(&mut ElementContext<'_, H>) -> AnyElement,
-        value: impl FnOnce(&mut ElementContext<'_, H>) -> AnyElement,
+        cx: &mut ElementContext<'_>,
+        label: impl FnOnce(&mut ElementContext<'_>) -> AnyElement,
+        value: impl FnOnce(&mut ElementContext<'_>) -> AnyElement,
     ) -> AnyElement {
         self.row_with(cx, PropertyRow::new(), label, value, |_cx| None)
     }
 
-    pub fn row_with<H: UiHost>(
+    pub fn row_with(
         &self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         row: PropertyRow,
-        label: impl FnOnce(&mut ElementContext<'_, H>) -> AnyElement,
-        value: impl FnOnce(&mut ElementContext<'_, H>) -> AnyElement,
-        actions: impl FnOnce(&mut ElementContext<'_, H>) -> Option<AnyElement>,
+        label: impl FnOnce(&mut ElementContext<'_>) -> AnyElement,
+        value: impl FnOnce(&mut ElementContext<'_>) -> AnyElement,
+        actions: impl FnOnce(&mut ElementContext<'_>) -> Option<AnyElement>,
     ) -> AnyElement {
         let mut row = row;
         row.options = row.options.with_grid_defaults(&self.row_options());

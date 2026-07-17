@@ -4,8 +4,8 @@ use std::sync::{Arc, Mutex};
 
 use fret_core::{Color, TextStyle};
 use fret_runtime::Model;
+use fret_ui::ElementContext;
 use fret_ui::element::{AnyElement, LayoutStyle};
-use fret_ui::{ElementContext, UiHost};
 
 use crate::controls::numeric_input::{NumericFormatFn, NumericParseFn, NumericValidateFn};
 use crate::primitives::chrome::ResolvedEditorFrameChrome;
@@ -61,13 +61,12 @@ pub(super) struct AxisDragValueTypingElementArgs<T> {
     pub(super) typing_reset_test_id: Option<Arc<str>>,
 }
 
-pub(super) fn axis_drag_value_typing_element<T, H>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn axis_drag_value_typing_element<T>(
+    cx: &mut ElementContext<'_>,
     args: AxisDragValueTypingElementArgs<T>,
 ) -> AnyElement
 where
     T: DragValueScalar + Default,
-    H: UiHost,
 {
     let AxisDragValueTypingElementArgs {
         state,

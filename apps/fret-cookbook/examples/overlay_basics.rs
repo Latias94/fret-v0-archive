@@ -8,6 +8,7 @@ use fret_app::{
     PlatformFilter, format_sequence,
 };
 use fret_core::{KeyCode, Modifiers};
+use fret_runtime::Application;
 use fret_ui::CommandAvailability;
 
 mod act {
@@ -25,7 +26,7 @@ const TEST_ID_UNDERLAY_SHORTCUT: &str = "cookbook.overlays.underlay.shortcut";
 const TEST_ID_UNDERLAY_BUMPS: &str = "cookbook.overlays.underlay.bumps";
 const TEST_ID_UNDERLAY_BUMP: &str = "cookbook.overlays.underlay.bump";
 
-fn install_commands(app: &mut App) {
+fn install_commands(app: &mut Application) {
     let cmd: CommandId = act::BumpUnderlay.into();
     let meta = CommandMeta::new("Bump underlay")
         .with_description(
@@ -59,13 +60,14 @@ fn install_commands(app: &mut App) {
         ]);
 
     app.commands_mut().register(cmd, meta);
-    fret_app::install_command_default_keybindings_into_keymap(app);
+    fret_app::install_command_default_keybindings_into_keymap(app)
+        .expect("overlay commands require the application keymap Resource");
 }
 
 struct OverlayBasicsView;
 
 impl View for OverlayBasicsView {
-    fn init(_app: &mut App, _window: WindowId) -> Self {
+    fn init(_app: &mut Application, _window: WindowId) -> Self {
         Self
     }
 
@@ -84,9 +86,9 @@ impl View for OverlayBasicsView {
                 *v = v.saturating_add(1);
             });
         cx.actions()
-            .availability::<act::OpenDialog>(|_host, _acx| CommandAvailability::Available);
+            .availability::<act::OpenDialog>(|_action_cx| CommandAvailability::Available);
         cx.actions()
-            .availability::<act::BumpUnderlay>(|_host, _acx| CommandAvailability::Available);
+            .availability::<act::BumpUnderlay>(|_action_cx| CommandAvailability::Available);
 
         let dialog_open_for_footer = dialog_open_state.clone();
         let dialog_open_for_close = dialog_open_state.clone();

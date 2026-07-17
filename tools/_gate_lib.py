@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import os
 import re
 import sys
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable, Sequence
@@ -13,6 +15,33 @@ _RUST_RAW_STRING_OPEN = re.compile(r'(?:br|cr|r)(?P<hashes>#{0,255})"')
 _RUST_CHAR_LITERAL = re.compile(
     r"'(?:[^'\\\r\n]|\\(?:x[0-9A-Fa-f]{2}|u\{[0-9A-Fa-f_]{1,6}\}|[^\r\n]))'"
 )
+
+
+def atomic_write_text(path: Path, text: str) -> None:
+    temporary_path: Path | None = None
+    path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=path.parent,
+            prefix=f".{path.name}.",
+            suffix=".tmp",
+            delete=False,
+        ) as temporary:
+            temporary_path = Path(temporary.name)
+            if temporary.write(text) != len(text):
+                raise OSError(f"short write while preparing {path.name}")
+            temporary.flush()
+            os.fsync(temporary.fileno())
+        os.replace(temporary_path, path)
+    except BaseException:
+        if temporary_path is not None:
+            try:
+                temporary_path.unlink()
+            except OSError:
+                pass
+        raise
 
 
 @dataclass(frozen=True)

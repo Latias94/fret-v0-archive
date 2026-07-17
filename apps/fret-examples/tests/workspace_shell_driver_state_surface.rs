@@ -9,7 +9,7 @@ fn workspace_shell_driver_routes_workspace_transactions_through_workbench() {
 
     for needle in [
         "structWorkspaceShellModelBundle{window_layout:Model<WorkspaceWindowLayout>,workbench:WorkspaceWorkbench,",
-        "fnnew(app:&mutApp,window_layout:WorkspaceWindowLayout,file_tree_items:Vec<TreeItem>,file_tree_state:TreeState,block_dirty_close:bool,)->Self{",
+        "fnnew(app:&mutApplication,window_layout:WorkspaceWindowLayout,file_tree_items:Vec<TreeItem>,file_tree_state:TreeState,block_dirty_close:bool,)->Self{",
         "WorkspaceWorkbench::new(app.models_mut(),window_layout.clone(),block_dirty_close);",
         "implfret::workspace::WorkspaceWindowStateforWorkspaceShellWindowState{",
         "fnworkspace_workbench(&self)->&WorkspaceWorkbench{",
@@ -30,7 +30,7 @@ fn workspace_shell_driver_routes_workspace_transactions_through_workbench() {
 
     for forbidden in [
         "ModelStore",
-        "UiTree<App>",
+        "UiTree",
         "FnDriver",
         "RenderRootContext",
         "UiFrameCx",

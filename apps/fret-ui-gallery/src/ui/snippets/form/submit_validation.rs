@@ -82,17 +82,15 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
         let form_state = form_state.clone();
         let submit_result = submit_result.clone();
         shadcn::Button::new("Submit")
-            .on_activate(cx.actions().listen(move |host, action_cx| {
-                let valid = registry.submit_action_host(host, &form_state);
+            .on_activate(cx.actions().listen(move |host| {
+                let valid = registry.submit_action(host, &form_state);
                 let status = if valid {
                     Arc::<str>::from("valid")
                 } else {
                     Arc::<str>::from("invalid")
                 };
-                let _ = host
-                    .models_mut()
-                    .update(&submit_result, move |value| *value = status);
-                host.request_redraw(action_cx.window);
+                let _ = host.update_model(&submit_result, move |value| *value = status);
+                host.request_redraw();
             }))
             .refine_layout(LayoutRefinement::default().w_full())
             .into_element(cx)

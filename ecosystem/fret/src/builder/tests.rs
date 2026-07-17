@@ -5,10 +5,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::FretApp;
-use crate::advanced::{
-    FretAppAdvancedExt as _, KernelApp, UiAppBuilderAdvancedExt as _, ViewElements,
-};
-use crate::app::App;
+use crate::advanced::{FretAppAdvancedExt as _, UiAppBuilderAdvancedExt as _, ViewElements};
 use crate::app::prelude::FretApp as AppPreludeFretApp;
 use crate::view::View;
 use crate::{AppUi, Defaults, Error, Ui, WindowId};
@@ -16,13 +13,13 @@ use fret_app::CreateWindowRequest;
 use fret_assets::{AssetBundleId, AssetRevision, FileAssetManifestResolver, StaticAssetEntry};
 use fret_core::{AppWindowId, DockOp, Event, KeyCode, Modifiers, UiServices, ViewportInputEvent};
 use fret_runtime::{
-    CommandId, CommandMeta, DefaultKeybinding, FrameId, InputContext, KeyChord, KeymapService,
+    Application, CommandId, CommandMeta, DefaultKeybinding, FrameId, InputContext, KeyChord,
     Platform, PlatformCapabilities, PlatformFilter, TickId,
 };
 #[cfg(feature = "shadcn")]
 use fret_ui::Theme;
 
-fn install_bundle_fixture(_app: &mut App) {}
+fn install_bundle_fixture(_app: &mut Application) {}
 
 static INSTALL_INTO_APP_CALLS: AtomicUsize = AtomicUsize::new(0);
 static INSTALL_INTO_APP_TEST_LOCK: Mutex<()> = Mutex::new(());
@@ -30,22 +27,22 @@ static INSTALL_INTO_APP_TEST_LOCK: Mutex<()> = Mutex::new(());
 struct BundleInstaller;
 
 impl crate::integration::InstallIntoApp for BundleInstaller {
-    fn install_into_app(self, app: &mut App) {
+    fn install_into_app(self, app: &mut Application) {
         INSTALL_INTO_APP_CALLS.fetch_add(1, Ordering::SeqCst);
         app.commands_mut();
     }
 }
 
-fn install_bundle_step_a(_app: &mut App) {
+fn install_bundle_step_a(_app: &mut Application) {
     INSTALL_INTO_APP_CALLS.fetch_add(1, Ordering::SeqCst);
 }
 
-fn install_bundle_step_b(_app: &mut App) {
+fn install_bundle_step_b(_app: &mut Application) {
     INSTALL_INTO_APP_CALLS.fetch_add(1, Ordering::SeqCst);
 }
 
 #[cfg(feature = "shadcn")]
-fn install_dark_shadcn_theme(app: &mut App) {
+fn install_dark_shadcn_theme(app: &mut Application) {
     crate::shadcn::themes::apply_shadcn_new_york(
         app,
         crate::shadcn::themes::ShadcnBaseColor::Slate,
@@ -55,12 +52,12 @@ fn install_dark_shadcn_theme(app: &mut App) {
 
 #[cfg(feature = "shadcn")]
 fn dark_shadcn_background() -> fret_core::Color {
-    let mut app = App::new();
+    let mut app = Application::new();
     install_dark_shadcn_theme(&mut app);
     Theme::global(&app).color_token("background")
 }
 
-fn install_test_command_with_default_keybinding(app: &mut App) {
+fn install_test_command_with_default_keybinding(app: &mut Application) {
     app.commands_mut().register(
         CommandId::from("tests.fret_app_setup_order.command"),
         CommandMeta::new("Setup order test command").with_default_keybindings([
@@ -79,54 +76,54 @@ fn install_test_command_with_default_keybinding(app: &mut App) {
     );
 }
 
-fn install(_app: &mut App, _services: &mut dyn UiServices) {}
+fn install(_app: &mut Application, _services: &mut dyn UiServices) {}
 
 fn on_view_event(
-    _app: &mut KernelApp,
+    _app: &mut Application,
     _services: &mut dyn UiServices,
     _window: AppWindowId,
-    _ui: &mut fret_ui::UiTree<KernelApp>,
+    _ui: &mut fret_ui::UiTree,
     _st: &mut crate::view::ViewWindowState<SmokeView>,
     _event: &Event,
 ) {
 }
 
 fn on_view_command(
-    _app: &mut KernelApp,
+    _app: &mut Application,
     _services: &mut dyn UiServices,
     _window: AppWindowId,
-    _ui: &mut fret_ui::UiTree<KernelApp>,
+    _ui: &mut fret_ui::UiTree,
     _st: &mut crate::view::ViewWindowState<SmokeView>,
     _command: &CommandId,
 ) {
 }
 
 fn handle_global_command(
-    _app: &mut KernelApp,
+    _app: &mut Application,
     _services: &mut dyn UiServices,
     _command: CommandId,
 ) {
 }
 
 fn window_create_spec(
-    _app: &mut KernelApp,
+    _app: &mut Application,
     _request: &CreateWindowRequest,
 ) -> Option<fret_launch::WindowCreateSpec> {
     None
 }
 
-fn window_created(_app: &mut KernelApp, _request: &CreateWindowRequest, _window: AppWindowId) {}
+fn window_created(_app: &mut Application, _request: &CreateWindowRequest, _window: AppWindowId) {}
 
-fn before_close_window(_app: &mut KernelApp, _window: AppWindowId) -> bool {
+fn before_close_window(_app: &mut Application, _window: AppWindowId) -> bool {
     true
 }
 
-fn viewport_input(_app: &mut KernelApp, _event: ViewportInputEvent) {}
+fn viewport_input(_app: &mut Application, _event: ViewportInputEvent) {}
 
 fn record_view_engine_frame(
-    _app: &mut KernelApp,
+    _app: &mut Application,
     _window: AppWindowId,
-    _ui: &mut fret_ui::UiTree<KernelApp>,
+    _ui: &mut fret_ui::UiTree,
     _st: &mut crate::view::ViewWindowState<SmokeView>,
     _context: &fret_framework::render::WgpuContext,
     _renderer: &mut fret_framework::render::Renderer,
@@ -137,16 +134,19 @@ fn record_view_engine_frame(
     fret_launch::EngineFrameUpdate::default()
 }
 
-fn install_custom_effects(_app: &mut KernelApp, _service: &mut dyn fret_core::CustomEffectService) {
+fn install_custom_effects(
+    _app: &mut Application,
+    _service: &mut dyn fret_core::CustomEffectService,
+) {
 }
 
-fn dock_op(_app: &mut KernelApp, _op: DockOp) {}
+fn dock_op(_app: &mut Application, _op: DockOp) {}
 
-fn init_window_state(_app: &mut KernelApp, _window: AppWindowId) -> u8 {
+fn init_window_state(_app: &mut Application, _window: AppWindowId) -> u8 {
     0
 }
 
-fn hook_view(_cx: &mut fret_ui::ElementContext<'_, KernelApp>, _st: &mut u8) -> ViewElements {
+fn hook_view(_cx: &mut fret_ui::ElementContext<'_>, _st: &mut u8) -> ViewElements {
     ViewElements::default()
 }
 
@@ -208,7 +208,7 @@ fn configure_hook_driver(driver: crate::UiAppDriver<u8>) -> crate::UiAppDriver<u
 struct SmokeView;
 
 impl View for SmokeView {
-    fn init(_app: &mut App, _window: WindowId) -> Self {
+    fn init(_app: &mut Application, _window: WindowId) -> Self {
         Self
     }
 
@@ -359,11 +359,12 @@ fn ui_app_builder_can_configure_default_aux_window_surface() {
 fn file_manifest_resolver_from_bundle_dir_installs_on_host_path() {
     let asset_dir = write_asset_dir_fixture("fret-register-file-bundle-dir");
     let bundle = AssetBundleId::app("builder-register-file-bundle-dir");
-    let mut app = App::new();
+    let mut app = Application::new();
     let resolver = FileAssetManifestResolver::from_bundle_dir(bundle.clone(), &asset_dir)
         .expect("bundle dir resolver should build");
 
-    crate::assets::register_resolver(&mut app, Arc::new(resolver));
+    crate::assets::register_resolver(&mut app, Arc::new(resolver))
+        .expect("bundle directory resolver should register");
 
     let resolved = crate::assets::resolve_locator(
         &app,
@@ -378,11 +379,12 @@ fn file_manifest_resolver_from_bundle_dir_installs_on_host_path() {
 fn file_manifest_resolver_from_bundle_dir_exposes_external_file_reference_on_host_path() {
     let asset_dir = write_asset_dir_fixture("fret-register-file-bundle-dir-reference");
     let bundle = AssetBundleId::app("builder-register-file-bundle-dir-reference");
-    let mut app = App::new();
+    let mut app = Application::new();
     let resolver = FileAssetManifestResolver::from_bundle_dir(bundle.clone(), &asset_dir)
         .expect("bundle dir resolver should build");
 
-    crate::assets::register_resolver(&mut app, Arc::new(resolver));
+    crate::assets::register_resolver(&mut app, Arc::new(resolver))
+        .expect("bundle directory resolver should register");
 
     let resolved = crate::assets::resolve_locator_reference(
         &app,
@@ -786,8 +788,12 @@ fn fret_app_runtime_defaults_still_observe_setup_registered_commands() {
                 },
             );
             let command = app
-                .global::<KeymapService>()
-                .and_then(|svc| svc.keymap.resolve(&ctx, chord));
+                .read_resource(
+                    app.app_scope(),
+                    fret_runtime::ui_resources::KEYMAP,
+                    |service| service.keymap.resolve(&ctx, chord),
+                )
+                .unwrap();
 
             assert_eq!(
                 command.as_ref().map(CommandId::as_str),

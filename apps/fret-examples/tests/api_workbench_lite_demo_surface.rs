@@ -65,13 +65,20 @@ fn api_workbench_lite_demo_uses_app_local_state_and_explicit_shadcn_imports() {
     for needle in [
         "usefret::app::prelude::*;",
         "usefret::app::{LocalState,LocalStateTxn};",
+        "MutationHandleActionExtas_",
         "usefret_ui_shadcn::facadeasshadcn;",
         "structWorkbenchLocals{method:LocalState<Option<Arc<str>>>,",
-        "typeApiWorkbenchModelStore=fret_runtime::ModelStore;",
-        "ApiWorkbenchModelOwner::new(models).submit_request(",
-        "ApiWorkbenchModelOwner::new(models).retry_last_request(",
-        "ApiWorkbenchModelOwner::new(host.models_mut()).can_retry_last_request(",
-        "ApiWorkbenchModelOwner::new(models).load_history(",
+        "cx.actions().handle_managed::<act::SendRequest>",
+        "cx.actions().handle_managed::<act::RetryLastRequest>",
+        "LocalStateTxn::with_action(action_cx",
+        "history_save_mutation.submit_action(action_cx,snapshot.clone())",
+        "response_mutation.submit_action(action_cx,snapshot)",
+        "history_save_mutation.retry_last_action(action_cx)",
+        "response_mutation.retry_last_action(action_cx)",
+        "action_cx.read_model(response_mutation.model(),|state|{state.input.is_some()&&!state.is_running()})",
+        "cx.actions().handle_payload::<act::LoadCollection>",
+        "cx.actions().handle_payload::<act::LoadHistory>",
+        "cx.data().update_locals_after_mutation_completion(",
         "FretApp::new(\"api-workbench-lite\")",
     ] {
         assert!(
@@ -91,57 +98,31 @@ fn api_workbench_lite_demo_uses_app_local_state_and_explicit_shadcn_imports() {
         "LocalStateModelStoreExt",
         "LocalStateRawModelExt",
         "LocalStateElementContextExt",
+        "host.models_mut()",
+        "fret_runtime::ModelStore",
+        "ApiWorkbenchModelStore",
+        "ApiWorkbenchModelOwner",
+        "LocalStateTxn::with_model_store",
+        ".models::<act::",
+        ".payload_models::<act::",
+        "move |models, state|",
     ] {
         assert!(
             !source.contains(forbidden),
-            "api workbench lite demo should not reintroduce broad or kernel-facing imports: `{forbidden}`"
-        );
-    }
-
-    let owner_start = source
-        .find("type ApiWorkbenchModelStore = fret_runtime::ModelStore;")
-        .expect("api workbench lite demo should name one local model-owner boundary");
-    let owner_end = source
-        .find("impl WorkbenchLocals")
-        .expect("api workbench lite demo should define locals after the model owner");
-    let owner_source = &source[owner_start..owner_end];
-    let outside_owner = format!("{}{}", &source[..owner_start], &source[owner_end..]);
-
-    for forbidden in [
-        "fnsubmit_request(models:&mutfret_runtime::ModelStore",
-        "fnretry_last_request(models:&mutfret_runtime::ModelStore",
-        "fnload_history(models:&mutfret_runtime::ModelStore",
-    ] {
-        assert!(
-            !compact.contains(forbidden),
-            "api workbench lite demo should keep raw ModelStore signatures behind the owner alias: `{forbidden}`"
-        );
-    }
-
-    for raw_boundary in [
-        "fret_runtime::ModelStore",
-        "ApiWorkbenchModelStore",
-        "LocalStateTxn::with_model_store",
-        "history_save_mutation.submit(self.models",
-        "response_mutation.submit(self.models",
-        "history_save_mutation.retry_last(self.models",
-        "response_mutation.retry_last(self.models",
-        ".read(response_mutation.model()",
-        ".read(history_query.model()",
-    ] {
-        assert!(
-            owner_source.contains(raw_boundary),
-            "api workbench lite owner should explicitly contain raw bridge `{raw_boundary}`"
-        );
-        assert!(
-            !outside_owner.contains(raw_boundary),
-            "api workbench lite raw bridge `{raw_boundary}` should not appear outside the local owner"
+            "api workbench lite demo should not reintroduce broad, kernel-facing, or raw model access: `{forbidden}`"
         );
     }
 
     assert_eq!(
         source.matches("host.models_mut()").count(),
+        0,
+        "api workbench lite command availability should not reopen mutable host access"
+    );
+    assert_eq!(
+        compact
+            .matches("action_cx.read_model(response_mutation.model()")
+            .count(),
         1,
-        "api workbench lite demo should keep command-availability ModelStore access behind the owner boundary"
+        "api workbench lite command availability should use its read-only action capability"
     );
 }

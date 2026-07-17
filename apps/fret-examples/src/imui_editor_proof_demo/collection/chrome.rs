@@ -2,10 +2,10 @@ use std::sync::Arc;
 
 use fret::imui::{UiWriter as _, UiWriterImUiFacadeExt};
 
-use super::super::{KernelApp, proof_compact_readout_element, proof_section_chrome_label};
+use super::super::{Application, proof_compact_readout_element, proof_section_chrome_label};
 
 pub(in super::super) fn proof_collection_readout_text(
-    ui: &mut (impl UiWriterImUiFacadeExt<KernelApp> + ?Sized),
+    ui: &mut (impl UiWriterImUiFacadeExt<Application> + ?Sized),
     text: impl Into<Arc<str>>,
     test_id: &'static str,
 ) {
@@ -14,7 +14,9 @@ pub(in super::super) fn proof_collection_readout_text(
     ui.add(element);
 }
 
-pub(super) fn render_collection_header(ui: &mut (impl UiWriterImUiFacadeExt<KernelApp> + ?Sized)) {
+pub(super) fn render_collection_header(
+    ui: &mut (impl UiWriterImUiFacadeExt<Application> + ?Sized),
+) {
     proof_collection_section_label(
         ui,
         "Collection-first asset browser proof",
@@ -29,7 +31,7 @@ pub(super) fn render_collection_header(ui: &mut (impl UiWriterImUiFacadeExt<Kern
 }
 
 pub(super) fn proof_collection_section_label(
-    ui: &mut (impl UiWriterImUiFacadeExt<KernelApp> + ?Sized),
+    ui: &mut (impl UiWriterImUiFacadeExt<Application> + ?Sized),
     text: &'static str,
     test_id: &'static str,
 ) {

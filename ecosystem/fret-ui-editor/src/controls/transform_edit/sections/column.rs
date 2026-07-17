@@ -7,7 +7,7 @@ use fret_runtime::Model;
 use fret_ui::element::{
     AnyElement, CrossAlign, FlexProps, LayoutStyle, Length, MainAlign, SizeStyle, SpacingLength,
 };
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 
 use crate::controls::{Checkbox, CheckboxOptions};
 use crate::primitives::colors::editor_muted_foreground;
@@ -15,10 +15,10 @@ use crate::primitives::readout::{
     editor_inline_control_label_text_props, editor_section_heading_text_props,
 };
 
-pub(in crate::controls::transform_edit) fn section_col<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(in crate::controls::transform_edit) fn section_col(
+    cx: &mut ElementContext<'_>,
     label: &'static str,
-    content: impl FnOnce(&mut ElementContext<'_, H>) -> AnyElement,
+    content: impl FnOnce(&mut ElementContext<'_>) -> AnyElement,
 ) -> AnyElement {
     let theme = Theme::global(&*cx.app);
     let label_fg = editor_muted_foreground(theme);
@@ -31,13 +31,13 @@ pub(in crate::controls::transform_edit) fn section_col<H: UiHost>(
     section_col_shell(cx, heading, vec![body])
 }
 
-pub(in crate::controls::transform_edit) fn section_col_with_link<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(in crate::controls::transform_edit) fn section_col_with_link(
+    cx: &mut ElementContext<'_>,
     label: &'static str,
     show_link: bool,
     linked_scale: Model<bool>,
     link_test_id: Option<Arc<str>>,
-    content: impl FnOnce(&mut ElementContext<'_, H>) -> AnyElement,
+    content: impl FnOnce(&mut ElementContext<'_>) -> AnyElement,
 ) -> AnyElement {
     let theme = Theme::global(&*cx.app);
     let label_fg = editor_muted_foreground(theme);
@@ -96,8 +96,8 @@ pub(in crate::controls::transform_edit) fn section_col_with_link<H: UiHost>(
     }
 }
 
-fn section_col_shell<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn section_col_shell(
+    cx: &mut ElementContext<'_>,
     heading: AnyElement,
     body_children: Vec<AnyElement>,
 ) -> AnyElement {
@@ -131,8 +131,8 @@ fn section_col_shell<H: UiHost>(
 mod tests {
     use std::sync::Arc;
 
-    use fret_app::App;
     use fret_core::{AppWindowId, Point, Px, Rect, Size};
+    use fret_runtime::Application as App;
     use fret_runtime::Model;
     use fret_ui::elements::with_element_cx;
 

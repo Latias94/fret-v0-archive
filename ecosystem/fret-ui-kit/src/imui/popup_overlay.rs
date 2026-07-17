@@ -1,4 +1,4 @@
-use fret_ui::{GlobalElementId, UiHost};
+use fret_ui::GlobalElementId;
 
 use super::{ImUiFacade, PopupMenuOptions, PopupModalOptions, UiWriterImUiFacadeExt};
 
@@ -13,7 +13,7 @@ pub(super) use state::{
     close_popup, drop_popup_scope, open_popup, open_popup_at, popup_open_model,
 };
 
-pub(super) fn begin_popup_menu_with_options<H: UiHost, W: UiWriterImUiFacadeExt<H> + ?Sized>(
+pub(super) fn begin_popup_menu_with_options<H, W: UiWriterImUiFacadeExt<H> + ?Sized>(
     ui: &mut W,
     id: &str,
     trigger: Option<GlobalElementId>,
@@ -31,7 +31,7 @@ pub(super) fn begin_popup_menu_with_options<H: UiHost, W: UiWriterImUiFacadeExt<
     )
 }
 
-pub(super) fn begin_popup_modal_with_options<H: UiHost, W: UiWriterImUiFacadeExt<H> + ?Sized>(
+pub(super) fn begin_popup_modal_with_options<H, W: UiWriterImUiFacadeExt<H> + ?Sized>(
     ui: &mut W,
     id: &str,
     trigger: Option<GlobalElementId>,

@@ -1,13 +1,21 @@
 use super::*;
 
 fn supports_numeric_set_value(node: &fret_core::SemanticsNode) -> bool {
+    let numeric = node.extra.numeric;
+    let (Some(value), Some(min), Some(max), Some(step)) =
+        (numeric.value, numeric.min, numeric.max, numeric.step)
+    else {
+        return false;
+    };
+
     node.actions.set_value
-        && matches!(
-            node.role,
-            fret_core::SemanticsRole::Slider
-                | fret_core::SemanticsRole::SpinButton
-                | fret_core::SemanticsRole::Splitter
-        )
+        && value.is_finite()
+        && min.is_finite()
+        && max.is_finite()
+        && step.is_finite()
+        && min <= value
+        && value <= max
+        && step > 0.0
 }
 
 fn is_descendant_of(
@@ -49,15 +57,14 @@ fn numeric_set_value_target(
 
 pub(super) fn handle_set_slider_value_step(
     svc: &mut UiDiagnosticsService,
-    app: &mut App,
-    services: &mut dyn fret_core::UiServices,
+    app: &mut Application,
     window: AppWindowId,
     window_bounds: Rect,
     step_index: usize,
     step: UiActionStepV2,
     element_runtime: Option<&ElementRuntime>,
     semantics_snapshot: Option<&fret_core::SemanticsSnapshot>,
-    mut ui: Option<&mut UiTree<App>>,
+    mut ui: Option<&mut UiTree>,
     active: &mut ActiveScript,
     output: &mut UiScriptFrameOutput,
     force_dump_label: &mut Option<String>,
@@ -130,17 +137,48 @@ pub(super) fn handle_set_slider_value_step(
                 let target_t = ((value - min) / span).clamp(0.0, 1.0);
 
                 if state.phase == 0 {
-                    if let Some(ui) = ui.as_deref_mut()
-                        && let Some(numeric_target) = numeric_set_value_target(snapshot, node)
-                    {
-                        active.last_injected_step = Some(step_index.min(u32::MAX as usize) as u32);
-                        fret_ui_app::accessibility_actions::set_value_numeric(
+                    if let Some(numeric_target) = numeric_set_value_target(snapshot, node) {
+                        let Some(ui) = ui.as_deref_mut() else {
+                            *force_dump_label = Some(format!(
+                                "script-step-{step_index:04}-set_slider_value-no-ui-tree"
+                            ));
+                            *stop_script = true;
+                            *failure_reason = Some("set_slider_value_requires_ui_tree".to_string());
+                            active.v2_step_state = None;
+                            output.request_redraw = true;
+                            return true;
+                        };
+                        let Some(value) = fret_core::SemanticsNumericValue::new(value as f64)
+                        else {
+                            *force_dump_label = Some(format!(
+                                "script-step-{step_index:04}-set_slider_value-invalid-value"
+                            ));
+                            *stop_script = true;
+                            *failure_reason = Some("set_slider_value_invalid_value".to_string());
+                            active.v2_step_state = None;
+                            output.request_redraw = true;
+                            return true;
+                        };
+                        if let Err(error) = dispatch_diagnostics_semantics_action(
                             ui,
                             app,
-                            services,
+                            window,
                             numeric_target,
-                            value as f64,
-                        );
+                            SemanticsAction::SetValue(fret_core::SemanticsActionValue::Numeric(
+                                value,
+                            )),
+                        ) {
+                            *force_dump_label = Some(format!(
+                                "script-step-{step_index:04}-set_slider_value-semantics-action-failed"
+                            ));
+                            *stop_script = true;
+                            *failure_reason = Some(format!("set_slider_value_{error}"));
+                            active.v2_step_state = None;
+                            output.request_redraw = true;
+                            return true;
+                        }
+
+                        active.last_injected_step = Some(step_index.min(u32::MAX as usize) as u32);
                         state.phase = 1;
                         active.v2_step_state = Some(V2StepState::SetSliderValue(state));
                         output.request_redraw = true;
@@ -326,6 +364,7 @@ mod tests {
         parent: Option<NodeId>,
         role: SemanticsRole,
         set_value: bool,
+        numeric: bool,
     ) -> SemanticsNode {
         SemanticsNode {
             id,
@@ -339,7 +378,20 @@ mod tests {
             set_size: None,
             label: None,
             value: None,
-            extra: SemanticsNodeExtra::default(),
+            extra: SemanticsNodeExtra {
+                numeric: if numeric {
+                    fret_core::SemanticsNumeric {
+                        value: Some(5.0),
+                        min: Some(0.0),
+                        max: Some(10.0),
+                        step: Some(1.0),
+                        jump: None,
+                    }
+                } else {
+                    Default::default()
+                },
+                ..Default::default()
+            },
             text_selection: None,
             text_composition: None,
             actions: SemanticsActions {
@@ -354,8 +406,8 @@ mod tests {
     }
 
     #[test]
-    fn numeric_set_value_target_keeps_direct_slider_selection() {
-        let slider = semantics_node(node_id(2), None, SemanticsRole::Slider, true);
+    fn numeric_set_value_target_uses_capability_and_metadata_without_role_inference() {
+        let slider = semantics_node(node_id(2), None, SemanticsRole::Generic, true, true);
         let snapshot = SemanticsSnapshot {
             nodes: vec![slider.clone()],
             ..Default::default()
@@ -369,9 +421,15 @@ mod tests {
 
     #[test]
     fn numeric_set_value_target_finds_slider_descendant_from_generic_selection() {
-        let root = semantics_node(node_id(1), None, SemanticsRole::Generic, false);
-        let slider = semantics_node(node_id(2), Some(root.id), SemanticsRole::Slider, true);
-        let thumb = semantics_node(node_id(3), Some(slider.id), SemanticsRole::Generic, false);
+        let root = semantics_node(node_id(1), None, SemanticsRole::Generic, false, false);
+        let slider = semantics_node(node_id(2), Some(root.id), SemanticsRole::Slider, true, true);
+        let thumb = semantics_node(
+            node_id(3),
+            Some(slider.id),
+            SemanticsRole::Generic,
+            false,
+            false,
+        );
         let snapshot = SemanticsSnapshot {
             nodes: vec![root.clone(), slider.clone(), thumb],
             ..Default::default()
@@ -382,8 +440,14 @@ mod tests {
 
     #[test]
     fn numeric_set_value_target_ignores_descendants_without_numeric_set_value() {
-        let root = semantics_node(node_id(1), None, SemanticsRole::Generic, false);
-        let generic_child = semantics_node(node_id(2), Some(root.id), SemanticsRole::Generic, true);
+        let root = semantics_node(node_id(1), None, SemanticsRole::Generic, false, false);
+        let generic_child = semantics_node(
+            node_id(2),
+            Some(root.id),
+            SemanticsRole::Slider,
+            true,
+            false,
+        );
         let snapshot = SemanticsSnapshot {
             nodes: vec![root.clone(), generic_child],
             ..Default::default()

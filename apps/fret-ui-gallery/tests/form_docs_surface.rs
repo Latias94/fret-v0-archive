@@ -91,7 +91,7 @@ fn form_snippets_keep_curated_form_field_surface_without_raw_typography() {
     for needle in [
         "FormRegistry::new().options(FormRegistryOptions {",
         "validate_mode: FormValidateMode::OnSubmit",
-        "registry.submit_action_host(host, &form_state)",
+        "registry.submit_action(host, &form_state)",
         "shadcn::FormField::new(",
         "decl_text::text_control_readout(cx, format!(\"status={result_status}\"))",
         ".test_id(\"ui-gallery-form-submit-validation\")",

@@ -11,7 +11,7 @@ fn drop_popup_scope_closes_and_forgets_internal_state() {
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
 
@@ -51,7 +51,7 @@ fn drop_popup_scope_closes_and_forgets_internal_state() {
     );
     click_at(&mut ui, &mut app, &mut services, trigger);
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let _root = run_frame(
         &mut ui,
         &mut app,
@@ -82,7 +82,7 @@ fn drop_popup_scope_closes_and_forgets_internal_state() {
         "imui-popup-imui-drop-popup-scope",
     ));
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let _root = run_frame(
         &mut ui,
         &mut app,

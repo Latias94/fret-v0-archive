@@ -92,8 +92,8 @@ fn gc_node_retention_decision(
     GcNodeRetentionDecision::Drop
 }
 
-fn collect_live_retained_keep_alive_roots<H: UiHost>(
-    ui: &UiTree<H>,
+fn collect_live_retained_keep_alive_roots(
+    ui: &UiTree,
     window_state: &mut crate::elements::WindowElementState,
 ) -> Vec<NodeId> {
     // Retained keep-alive roots are authoritative only while the retained node still exists.
@@ -104,8 +104,8 @@ fn collect_live_retained_keep_alive_roots<H: UiHost>(
         .collect()
 }
 
-fn element_resolves_live_attached_node<H: UiHost>(
-    ui: &mut UiTree<H>,
+fn element_resolves_live_attached_node(
+    ui: &mut UiTree,
     window_state: &crate::elements::WindowElementState,
     element: GlobalElementId,
 ) -> bool {
@@ -114,8 +114,8 @@ fn element_resolves_live_attached_node<H: UiHost>(
         .is_some()
 }
 
-fn collect_keep_alive_view_cache_elements_in_place<H: UiHost>(
-    ui: &mut UiTree<H>,
+fn collect_keep_alive_view_cache_elements_in_place(
+    ui: &mut UiTree,
     window_state: &crate::elements::WindowElementState,
     out: &mut HashSet<GlobalElementId>,
     visited_roots: &mut HashSet<GlobalElementId>,
@@ -208,18 +208,18 @@ fn validate_element_tree_unique_ids_or_log(
     tracing::error!("{msg}");
 }
 
-pub struct RenderRootContext<'a, H: UiHost> {
-    pub ui: &'a mut UiTree<H>,
-    pub app: &'a mut H,
+pub struct RenderRootContext<'a> {
+    pub ui: &'a mut UiTree,
+    pub app: &'a mut Application,
     pub services: &'a mut dyn fret_core::UiServices,
     pub window: AppWindowId,
     pub bounds: Rect,
 }
 
-impl<'a, H: UiHost + 'static> RenderRootContext<'a, H> {
+impl<'a> RenderRootContext<'a> {
     pub fn new(
-        ui: &'a mut UiTree<H>,
-        app: &'a mut H,
+        ui: &'a mut UiTree,
+        app: &'a mut Application,
         services: &'a mut dyn fret_core::UiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -236,7 +236,7 @@ impl<'a, H: UiHost + 'static> RenderRootContext<'a, H> {
     pub fn render_root<I>(
         self,
         root_name: &str,
-        render: impl FnOnce(&mut ElementContext<'_, H>) -> I,
+        render: impl FnOnce(&mut ElementContext<'_>) -> I,
     ) -> NodeId
     where
         I: IntoIterator<Item = AnyElement>,
@@ -255,7 +255,7 @@ impl<'a, H: UiHost + 'static> RenderRootContext<'a, H> {
     pub fn render_layer_interaction_root_with_hooks<I>(
         self,
         root_name: &str,
-        render: impl FnOnce(&mut ElementContext<'_, H>) -> I,
+        render: impl FnOnce(&mut ElementContext<'_>) -> I,
     ) -> NodeId
     where
         I: IntoIterator<Item = AnyElement>,
@@ -272,8 +272,8 @@ impl<'a, H: UiHost + 'static> RenderRootContext<'a, H> {
     }
 }
 
-pub(crate) fn with_window_frame<H: UiHost, R>(
-    app: &mut H,
+pub(crate) fn with_window_frame<R>(
+    app: &mut Application,
     window: AppWindowId,
     f: impl FnOnce(Option<&WindowFrame>) -> R,
 ) -> R {
@@ -282,8 +282,8 @@ pub(crate) fn with_window_frame<H: UiHost, R>(
     })
 }
 
-pub(crate) fn node_for_element_in_window_frame<H: UiHost>(
-    app: &mut H,
+pub(crate) fn node_for_element_in_window_frame(
+    app: &mut Application,
     window: AppWindowId,
     element: GlobalElementId,
 ) -> Option<NodeId> {
@@ -321,8 +321,8 @@ fn sync_window_frame_children(window_frame: &mut WindowFrame, parent: NodeId, ch
         .insert(parent, Arc::<[NodeId]>::from(children));
 }
 
-pub(crate) fn children_for_node_in_window_frame<H: UiHost>(
-    app: &mut H,
+pub(crate) fn children_for_node_in_window_frame(
+    app: &mut Application,
     window: AppWindowId,
     node: NodeId,
 ) -> Vec<NodeId> {
@@ -334,8 +334,8 @@ pub(crate) fn children_for_node_in_window_frame<H: UiHost>(
     })
 }
 
-pub(crate) fn node_contains_in_window_frame<H: UiHost>(
-    app: &mut H,
+pub(crate) fn node_contains_in_window_frame(
+    app: &mut Application,
     window: AppWindowId,
     root: NodeId,
     needle: NodeId,
@@ -358,9 +358,9 @@ pub(crate) fn node_contains_in_window_frame<H: UiHost>(
     false
 }
 
-fn finish_declarative_window_snapshot_commit_after_root_render<H: UiHost>(
-    ui: &mut UiTree<H>,
-    app: &mut H,
+fn finish_declarative_window_snapshot_commit_after_root_render(
+    ui: &mut UiTree,
+    app: &mut Application,
     root_node: NodeId,
 ) {
     let root_attached = ui.node_is_attached_to_layer_tree(root_node);
@@ -390,17 +390,16 @@ fn finish_declarative_window_snapshot_commit_after_root_render<H: UiHost>(
 /// If a mechanism widget invokes this during an active layout pass (for example nested cached
 /// panel content), window-level runtime snapshots are deferred until the post-layout refine step
 /// to avoid re-entering widget borrows from command/input snapshot publication.
-pub fn render_root<H, I>(
-    ui: &mut UiTree<H>,
-    app: &mut H,
+pub fn render_root<I>(
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     window: AppWindowId,
     bounds: Rect,
     root_name: &str,
-    render: impl FnOnce(&mut ElementContext<'_, H>) -> I,
+    render: impl FnOnce(&mut ElementContext<'_>) -> I,
 ) -> NodeId
 where
-    H: UiHost + 'static,
     I: IntoIterator<Item = AnyElement>,
 {
     let frame_id = app.frame_id();
@@ -464,7 +463,7 @@ where
         false,
     );
 
-    let ui_ref: &UiTree<H> = &*ui;
+    let ui_ref: &UiTree = &*ui;
     let children: Vec<AnyElement> =
         app.with_global_mut_untracked(crate::elements::ElementRuntime::new, |runtime, app| {
             runtime.prepare_window_for_frame(window, frame_id);
@@ -921,6 +920,7 @@ where
                     for removed in removed {
                         window_frame.instances.remove(removed);
                         window_frame.children.remove(removed);
+                        window_frame.accessibility_hook_stamps.remove(removed);
                     }
                     if any_removed {
                         window_frame.revision = window_frame.revision.saturating_add(1);
@@ -965,26 +965,25 @@ where
 ///   Call `UiTree::commit_pending_declarative_window_runtime_snapshots(...)` after attachment when
 ///   same-frame window-level consumers must observe the rebuilt root immediately.
 #[allow(clippy::too_many_arguments)]
-pub fn render_layer_interaction_root_with_hooks<H, I>(
-    ui: &mut UiTree<H>,
-    app: &mut H,
+pub fn render_layer_interaction_root_with_hooks<I>(
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     window: AppWindowId,
     bounds: Rect,
     root_name: &str,
-    render: impl FnOnce(&mut ElementContext<'_, H>) -> I,
+    render: impl FnOnce(&mut ElementContext<'_>) -> I,
 ) -> NodeId
 where
-    H: UiHost + 'static,
     I: IntoIterator<Item = AnyElement>,
 {
     render_layer_interaction_root_impl(ui, app, services, window, bounds, root_name, render)
 }
 
 #[allow(clippy::too_many_arguments)]
-fn render_layer_interaction_root_impl<H: UiHost + 'static, F, I>(
-    ui: &mut UiTree<H>,
-    app: &mut H,
+fn render_layer_interaction_root_impl<F, I>(
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     window: AppWindowId,
     bounds: Rect,
@@ -992,7 +991,7 @@ fn render_layer_interaction_root_impl<H: UiHost + 'static, F, I>(
     render: F,
 ) -> NodeId
 where
-    F: FnOnce(&mut ElementContext<'_, H>) -> I,
+    F: FnOnce(&mut ElementContext<'_>) -> I,
     I: IntoIterator<Item = AnyElement>,
 {
     let frame_id = app.frame_id();
@@ -1010,7 +1009,7 @@ where
         false,
     );
 
-    let ui_ref: &UiTree<H> = &*ui;
+    let ui_ref: &UiTree = &*ui;
     let children: Vec<AnyElement> =
         app.with_global_mut_untracked(crate::elements::ElementRuntime::new, |runtime, app| {
             runtime.prepare_window_for_frame(window, frame_id);
@@ -1398,6 +1397,7 @@ where
                     for removed in removed {
                         window_frame.instances.remove(removed);
                         window_frame.children.remove(removed);
+                        window_frame.accessibility_hook_stamps.remove(removed);
                     }
                     if any_removed {
                         window_frame.revision = window_frame.revision.saturating_add(1);
@@ -1429,8 +1429,8 @@ where
 }
 
 #[allow(clippy::too_many_arguments)]
-fn mount_element<H: UiHost + 'static>(
-    ui: &mut UiTree<H>,
+fn mount_element(
+    ui: &mut UiTree,
     _window: AppWindowId,
     root_id: GlobalElementId,
     frame_id: fret_runtime::FrameId,
@@ -1703,6 +1703,8 @@ fn mount_element<H: UiHost + 'static>(
         ElementInstance::VirtualList(props) if virtual_list_can_be_layout_barrier(props)
     );
 
+    let accessibility_hook_stamp = current_accessibility_hook_stamp(window_state, id);
+
     let previous_record = window_frame.instances.get(node);
     let previous_instance = previous_record.map(|r| &r.instance);
     let previous_inherited_foreground = previous_record.and_then(|r| r.inherited_foreground);
@@ -1721,6 +1723,15 @@ fn mount_element<H: UiHost + 'static>(
         }
         if previous_inherited_text_style != inherited_text_style.as_ref() {
             mask |= INVALIDATION_LAYOUT | INVALIDATION_PAINT;
+        }
+        if window_frame
+            .accessibility_hook_stamps
+            .get(node)
+            .copied()
+            .unwrap_or_default()
+            != accessibility_hook_stamp
+        {
+            mask |= INVALIDATION_SEMANTICS;
         }
         if ui.interactive_resize_active() && ui.hover_edge_changed_this_frame() {
             mask &= !INVALIDATION_LAYOUT;
@@ -1770,6 +1781,9 @@ fn mount_element<H: UiHost + 'static>(
     if inserted {
         window_frame.revision = window_frame.revision.saturating_add(1);
     }
+    window_frame
+        .accessibility_hook_stamps
+        .insert(node, accessibility_hook_stamp);
 
     if reuse_view_cache {
         let reuse_span = if tracing::enabled!(tracing::Level::TRACE) {
@@ -1914,9 +1928,9 @@ fn mount_element<H: UiHost + 'static>(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn reconcile_retained_virtual_list_hosts<H: UiHost + 'static>(
-    ui: &mut UiTree<H>,
-    app: &mut H,
+fn reconcile_retained_virtual_list_hosts(
+    ui: &mut UiTree,
+    app: &mut Application,
     window: AppWindowId,
     bounds: Rect,
     root_id: GlobalElementId,
@@ -2004,7 +2018,10 @@ fn reconcile_retained_virtual_list_hosts<H: UiHost + 'static>(
             });
 
         let Some((key_at, row, range_extractor)) = window_state
-            .try_with_state_mut::<crate::windowed_surface_host::RetainedVirtualListHostCallbacks<H>, _>(
+            .try_with_state_mut::<
+                crate::windowed_surface_host::RetainedVirtualListHostCallbacks,
+                _,
+            >(
                 element,
                 |st| (Arc::clone(&st.key_at), Arc::clone(&st.row), st.range_extractor),
             )
@@ -2211,7 +2228,7 @@ fn reconcile_retained_virtual_list_hosts<H: UiHost + 'static>(
                     element,
                     window_state,
                 );
-                let ui_ref: &UiTree<H> = &*ui;
+                let ui_ref: &UiTree = &*ui;
                 let mut should_reuse_view_cache =
                     |node: NodeId| ui_ref.should_reuse_view_cache_node(node);
                 cx.set_view_cache_should_reuse(&mut should_reuse_view_cache);
@@ -2423,6 +2440,43 @@ const INVALIDATION_LAYOUT: u8 = 1 << 1;
 const INVALIDATION_PAINT: u8 = 1 << 2;
 const INVALIDATION_SEMANTICS: u8 = 1 << 3;
 const INVALIDATION_TEXT_CONTENT: u8 = 1 << 4;
+
+fn current_accessibility_hook_stamp(
+    window_state: &crate::elements::WindowElementState,
+    element: GlobalElementId,
+) -> crate::declarative::frame::AccessibilityHookStamp {
+    let invoke = window_state
+        .try_with_current_frame_state::<crate::action::PressableActionHooks, _>(element, |hooks| {
+            hooks.on_activate.is_some() || hooks.on_activate_focus.is_some()
+        })
+        .unwrap_or(false);
+    let (set_numeric_value, increment, decrement) = window_state
+        .try_with_current_frame_state::<crate::action::AccessibilityActionHooks, _>(
+            element,
+            |hooks| {
+                (
+                    hooks.on_set_numeric_value.is_some(),
+                    hooks.on_increment.is_some(),
+                    hooks.on_decrement.is_some(),
+                )
+            },
+        )
+        .unwrap_or_default();
+    let set_text_selection = window_state
+        .try_with_current_frame_state::<crate::action::TextInputRegionActionHooks, _>(
+            element,
+            |hooks| hooks.on_set_selection.is_some(),
+        )
+        .unwrap_or(false);
+
+    crate::declarative::frame::AccessibilityHookStamp {
+        invoke,
+        set_numeric_value,
+        increment,
+        decrement,
+        set_text_selection,
+    }
+}
 
 fn paint_passthrough_for_layout(
     layout: LayoutStyle,
@@ -2999,7 +3053,7 @@ fn virtual_list_layout_inputs_changed(
         || previous.gap != next.gap
 }
 
-fn apply_pending_invalidations<H: UiHost>(ui: &mut UiTree<H>, pending: &mut HashMap<NodeId, u8>) {
+fn apply_pending_invalidations(ui: &mut UiTree, pending: &mut HashMap<NodeId, u8>) {
     for (node, mask) in pending.drain() {
         let detail = if (mask & INVALIDATION_TEXT_CONTENT) != 0 {
             UiDebugInvalidationDetail::DeclarativeTextContentChanged
@@ -3058,8 +3112,8 @@ fn collect_declarative_elements_for_frame_subtree(
     out
 }
 
-fn refresh_view_cache_membership_for_ancestor_roots<H: UiHost>(
-    ui: &mut UiTree<H>,
+fn refresh_view_cache_membership_for_ancestor_roots(
+    ui: &mut UiTree,
     window_state: &mut crate::elements::WindowElementState,
     window_frame: &WindowFrame,
     node: NodeId,
@@ -3079,8 +3133,8 @@ fn refresh_view_cache_membership_for_ancestor_roots<H: UiHost>(
 }
 
 #[cfg(test)]
-fn collect_reachable_nodes_for_gc<H: UiHost>(
-    ui: &UiTree<H>,
+fn collect_reachable_nodes_for_gc(
+    ui: &UiTree,
     window_frame: Option<&WindowFrame>,
     roots: impl IntoIterator<Item = NodeId>,
 ) -> HashSet<NodeId> {
@@ -3090,8 +3144,8 @@ fn collect_reachable_nodes_for_gc<H: UiHost>(
     out
 }
 
-fn collect_reachable_nodes_for_gc_in_place<H: UiHost>(
-    ui: &UiTree<H>,
+fn collect_reachable_nodes_for_gc_in_place(
+    ui: &UiTree,
     window_frame: Option<&WindowFrame>,
     roots: impl IntoIterator<Item = NodeId>,
     out: &mut HashSet<NodeId>,
@@ -3115,8 +3169,8 @@ fn collect_reachable_nodes_for_gc_in_place<H: UiHost>(
     }
 }
 
-fn collect_scroll_handle_bindings_for_existing_subtree<H: UiHost>(
-    ui: &UiTree<H>,
+fn collect_scroll_handle_bindings_for_existing_subtree(
+    ui: &UiTree,
     window_frame: &WindowFrame,
     out: &mut Vec<crate::declarative::frame::ScrollHandleBinding>,
     root: NodeId,
@@ -3140,15 +3194,15 @@ mod tests {
     #[derive(Default)]
     struct TestWidget;
 
-    impl<H: UiHost> Widget<H> for TestWidget {
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+    impl Widget for TestWidget {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             for &child in cx.children {
                 let _ = cx.layout_in(child, cx.bounds);
             }
             cx.available
         }
 
-        fn paint(&mut self, _cx: &mut PaintCx<'_, H>) {}
+        fn paint(&mut self, _cx: &mut PaintCx<'_>) {}
     }
 
     #[derive(Default)]
@@ -3232,7 +3286,7 @@ mod tests {
             virtual_item(14, 14),
             virtual_item(15, 15),
         ];
-        let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         let children = (0..4)
             .map(|_| ui.create_node(TestWidget))
             .collect::<Vec<_>>();
@@ -3259,7 +3313,7 @@ mod tests {
             virtual_item(13, 13),
         ];
         let desired = vec![virtual_item(12, 12), virtual_item(13, 13)];
-        let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         let children = (0..3)
             .map(|_| ui.create_node(TestWidget))
             .collect::<Vec<_>>();
@@ -3274,7 +3328,7 @@ mod tests {
     fn gc_reachability_unions_ui_and_window_frame_children() {
         use fret_runtime::FrameId;
 
-        let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(AppWindowId::default());
         ui.set_debug_enabled(true);
         ui.begin_debug_frame_if_needed(FrameId(1));
@@ -3299,7 +3353,7 @@ mod tests {
 
     #[test]
     fn gc_retention_rejects_stale_parent_pointer_layer_membership() {
-        let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(AppWindowId::default());
 
         let root = ui.create_node(TestWidget);
@@ -3364,7 +3418,7 @@ mod tests {
 
     #[test]
     fn gc_prunes_removed_retained_keep_alive_roots_before_reachability() {
-        let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(AppWindowId::default());
 
         let root = ui.create_node(TestWidget);
@@ -3451,7 +3505,7 @@ mod tests {
 
     #[test]
     fn keep_alive_view_cache_membership_ignores_stale_nested_cache_roots() {
-        let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(AppWindowId::default());
 
         let outer_node = ui.create_node(TestWidget);
@@ -3521,8 +3575,8 @@ mod tests {
     }
 }
 
-fn view_cache_root_needs_layout_for_deferred_scroll_requests<H: UiHost>(
-    ui: &UiTree<H>,
+fn view_cache_root_needs_layout_for_deferred_scroll_requests(
+    ui: &UiTree,
     window_frame: &WindowFrame,
     root: NodeId,
 ) -> bool {
@@ -3540,8 +3594,8 @@ fn view_cache_root_needs_layout_for_deferred_scroll_requests<H: UiHost>(
     false
 }
 
-fn push_existing_subtree_children<H: UiHost>(
-    ui: &UiTree<H>,
+fn push_existing_subtree_children(
+    ui: &UiTree,
     window_frame: &WindowFrame,
     node: NodeId,
     stack: &mut Vec<NodeId>,
@@ -3567,8 +3621,8 @@ fn push_existing_subtree_children<H: UiHost>(
     }
 }
 
-fn inherit_observations_for_existing_subtree<H: UiHost>(
-    ui: &UiTree<H>,
+fn inherit_observations_for_existing_subtree(
+    ui: &UiTree,
     window_state: &mut crate::elements::WindowElementState,
     window_frame: &WindowFrame,
     root: NodeId,

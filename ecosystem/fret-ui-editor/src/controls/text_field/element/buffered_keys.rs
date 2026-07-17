@@ -2,8 +2,8 @@ use std::sync::{Arc, Mutex};
 
 use fret_core::KeyCode;
 use fret_runtime::{CommandId, Model};
-use fret_ui::action::{ActionCx, UiFocusActionHost};
-use fret_ui::{ElementContext, GlobalElementId, UiHost};
+use fret_ui::action::FocusActionCx;
+use fret_ui::{ElementContext, GlobalElementId};
 
 use super::super::OnTextFieldOutcome;
 use super::super::buffered::{self, BufferedTextFieldState};
@@ -22,8 +22,8 @@ pub(super) struct TextFieldBufferedKeyHandlerArgs {
     pub(super) on_outcome: Option<OnTextFieldOutcome>,
 }
 
-pub(super) fn install_buffered_text_field_key_handler<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn install_buffered_text_field_key_handler(
+    cx: &mut ElementContext<'_>,
     args: TextFieldBufferedKeyHandlerArgs,
 ) {
     let TextFieldBufferedKeyHandlerArgs {
@@ -37,51 +37,46 @@ pub(super) fn install_buffered_text_field_key_handler<H: UiHost>(
 
     cx.key_add_on_key_down_capture_for(
         entry_id,
-        Arc::new(
-            move |host: &mut dyn UiFocusActionHost, action_cx: ActionCx, down| {
-                if down.ime_composing || down.repeat {
-                    return false;
-                }
+        Arc::new(move |host: &mut FocusActionCx<'_>, down| {
+            if down.ime_composing || down.repeat {
+                return false;
+            }
 
-                match down.key {
-                    KeyCode::Enter | KeyCode::NumpadEnter => match &mode {
-                        TextFieldBufferedKeyMode::SingleLine { submit_command } => {
-                            buffered::commit_buffered_text_field(
-                                host,
-                                action_cx,
-                                &model,
-                                &draft,
-                                &buffered_state,
-                                on_outcome.as_ref(),
-                                submit_command.as_ref(),
-                            )
-                        }
-                        TextFieldBufferedKeyMode::Multiline
-                            if buffered::is_multiline_buffered_commit_shortcut(down) =>
-                        {
-                            buffered::commit_buffered_text_field(
-                                host,
-                                action_cx,
-                                &model,
-                                &draft,
-                                &buffered_state,
-                                on_outcome.as_ref(),
-                                None,
-                            )
-                        }
-                        TextFieldBufferedKeyMode::Multiline => false,
-                    },
-                    KeyCode::Escape => buffered::cancel_buffered_text_field(
-                        host,
-                        action_cx,
-                        &model,
-                        &draft,
-                        &buffered_state,
-                        on_outcome.as_ref(),
-                    ),
-                    _ => false,
-                }
-            },
-        ),
+            match down.key {
+                KeyCode::Enter | KeyCode::NumpadEnter => match &mode {
+                    TextFieldBufferedKeyMode::SingleLine { submit_command } => {
+                        buffered::commit_buffered_text_field(
+                            host,
+                            &model,
+                            &draft,
+                            &buffered_state,
+                            on_outcome.as_ref(),
+                            submit_command.as_ref(),
+                        )
+                    }
+                    TextFieldBufferedKeyMode::Multiline
+                        if buffered::is_multiline_buffered_commit_shortcut(down) =>
+                    {
+                        buffered::commit_buffered_text_field(
+                            host,
+                            &model,
+                            &draft,
+                            &buffered_state,
+                            on_outcome.as_ref(),
+                            None,
+                        )
+                    }
+                    TextFieldBufferedKeyMode::Multiline => false,
+                },
+                KeyCode::Escape => buffered::cancel_buffered_text_field(
+                    host,
+                    &model,
+                    &draft,
+                    &buffered_state,
+                    on_outcome.as_ref(),
+                ),
+                _ => false,
+            }
+        }),
     );
 }

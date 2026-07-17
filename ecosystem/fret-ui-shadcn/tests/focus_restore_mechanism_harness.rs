@@ -1,10 +1,10 @@
 use std::sync::Arc;
 
-use fret_app::App;
 use fret_core::{AppWindowId, FrameId, KeyCode, Point, Px, Rect, Size as CoreSize};
 use fret_mechanism_harness::{
     MechanismCase, MechanismHarness, MechanismSuite, ObservedTree, ScenarioObserveError,
 };
+use fret_runtime::Application;
 use fret_runtime::{Effect, Model};
 use fret_ui::ElementContext;
 use fret_ui::action::OnActivate;
@@ -155,7 +155,7 @@ fn observe_dialog_escape_restore() -> Result<ObservedTree, ScenarioObserveError>
     let bounds = default_bounds();
     let mut app = themed_app();
     let open: Model<bool> = app.models_mut().insert(false);
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
     let mut timers = TimerQueue::default();
@@ -205,7 +205,7 @@ fn observe_dialog_outside_press_restore() -> Result<ObservedTree, ScenarioObserv
     let bounds = default_bounds();
     let mut app = themed_app();
     let open: Model<bool> = app.models_mut().insert(false);
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
     let mut timers = TimerQueue::default();
@@ -260,7 +260,7 @@ fn observe_popover_escape_restore() -> Result<ObservedTree, ScenarioObserveError
     let bounds = default_bounds();
     let mut app = themed_app();
     let open: Model<bool> = app.models_mut().insert(false);
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
     let mut timers = TimerQueue::default();
@@ -313,7 +313,7 @@ fn observe_popover_outside_press_focuses_underlay() -> Result<ObservedTree, Scen
     let mut app = themed_app();
     let open: Model<bool> = app.models_mut().insert(false);
     let underlay_activated: Model<bool> = app.models_mut().insert(false);
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
     let mut timers = TimerQueue::default();
@@ -381,7 +381,7 @@ fn observe_popover_outside_press_prevent_default_focuses_underlay()
     let open: Model<bool> = app.models_mut().insert(false);
     let underlay_activated: Model<bool> = app.models_mut().insert(false);
     let dismiss_calls: Model<u32> = app.models_mut().insert(0);
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
     let mut timers = TimerQueue::default();
@@ -450,7 +450,7 @@ fn observe_popover_focus_outside_preserves_underlay_focus()
     let mut app = themed_app();
     let open: Model<bool> = app.models_mut().insert(false);
     let underlay_activated: Model<bool> = app.models_mut().insert(false);
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
     let mut timers = TimerQueue::default();
@@ -515,7 +515,7 @@ fn observe_popover_focus_outside_prevent_default_preserves_underlay_focus()
     let open: Model<bool> = app.models_mut().insert(false);
     let underlay_activated: Model<bool> = app.models_mut().insert(false);
     let dismiss_calls: Model<u32> = app.models_mut().insert(0);
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
     let mut timers = TimerQueue::default();
@@ -583,7 +583,7 @@ fn observe_combobox_escape_restore() -> Result<ObservedTree, ScenarioObserveErro
     let mut app = themed_app();
     let value: Model<Option<Arc<str>>> = app.models_mut().insert(None);
     let open: Model<bool> = app.models_mut().insert(false);
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
     let mut timers = TimerQueue::default();
@@ -637,7 +637,7 @@ fn observe_select_escape_restore() -> Result<ObservedTree, ScenarioObserveError>
     let mut app = themed_app();
     let value: Model<Option<Arc<str>>> = app.models_mut().insert(None);
     let open: Model<bool> = app.models_mut().insert(false);
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
     let mut timers = TimerQueue::default();
@@ -690,7 +690,7 @@ fn observe_dropdown_menu_escape_restore() -> Result<ObservedTree, ScenarioObserv
     let bounds = default_bounds();
     let mut app = themed_app();
     let open: Model<bool> = app.models_mut().insert(false);
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
     let mut timers = TimerQueue::default();
@@ -742,7 +742,7 @@ fn observe_combobox_outside_press_restore() -> Result<ObservedTree, ScenarioObse
     let value: Model<Option<Arc<str>>> = app.models_mut().insert(None);
     let open: Model<bool> = app.models_mut().insert(false);
     let underlay_activated: Model<bool> = app.models_mut().insert(false);
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
     let mut timers = TimerQueue::default();
@@ -810,7 +810,7 @@ fn observe_select_outside_press_restore() -> Result<ObservedTree, ScenarioObserv
     let value: Model<Option<Arc<str>>> = app.models_mut().insert(None);
     let open: Model<bool> = app.models_mut().insert(false);
     let underlay_activated: Model<bool> = app.models_mut().insert(false);
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
     let mut timers = TimerQueue::default();
@@ -879,7 +879,7 @@ fn observe_select_outside_press_prevent_default_blocks_underlay()
     let open: Model<bool> = app.models_mut().insert(false);
     let underlay_activated: Model<bool> = app.models_mut().insert(false);
     let dismiss_calls: Model<u32> = app.models_mut().insert(0);
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
     let mut timers = TimerQueue::default();
@@ -950,7 +950,7 @@ fn observe_dropdown_menu_outside_press_clears_focus() -> Result<ObservedTree, Sc
     let bounds = default_bounds();
     let mut app = themed_app();
     let open: Model<bool> = app.models_mut().insert(false);
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
     let mut timers = TimerQueue::default();
@@ -1009,7 +1009,7 @@ fn observe_dropdown_menu_non_modal_outside_press_prevent_default_focuses_underla
     let open: Model<bool> = app.models_mut().insert(false);
     let underlay_activated: Model<bool> = app.models_mut().insert(false);
     let dismiss_calls: Model<u32> = app.models_mut().insert(0);
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
     let mut timers = TimerQueue::default();
@@ -1082,7 +1082,7 @@ fn observe_dropdown_menu_modal_outside_press_prevent_default_blocks_underlay()
     let open: Model<bool> = app.models_mut().insert(false);
     let underlay_activated: Model<bool> = app.models_mut().insert(false);
     let dismiss_calls: Model<u32> = app.models_mut().insert(0);
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
     let mut timers = TimerQueue::default();
@@ -1154,7 +1154,7 @@ fn observe_dropdown_menu_non_modal_focus_outside_preserves_underlay_focus()
     let mut app = themed_app();
     let open: Model<bool> = app.models_mut().insert(false);
     let underlay_activated: Model<bool> = app.models_mut().insert(false);
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
     let mut timers = TimerQueue::default();
@@ -1225,7 +1225,7 @@ fn observe_dropdown_menu_non_modal_focus_outside_prevent_default_preserves_under
     let open: Model<bool> = app.models_mut().insert(false);
     let underlay_activated: Model<bool> = app.models_mut().insert(false);
     let dismiss_calls: Model<u32> = app.models_mut().insert(0);
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
     let mut timers = TimerQueue::default();
@@ -1295,7 +1295,7 @@ fn observe_context_menu_escape_clears_focus() -> Result<ObservedTree, ScenarioOb
     let bounds = default_bounds();
     let mut app = themed_app();
     let open: Model<bool> = app.models_mut().insert(false);
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
     let mut timers = TimerQueue::default();
@@ -1347,7 +1347,7 @@ fn observe_context_menu_outside_press_focuses_underlay()
     let mut app = themed_app();
     let open: Model<bool> = app.models_mut().insert(false);
     let underlay_activated: Model<bool> = app.models_mut().insert(false);
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
     let mut timers = TimerQueue::default();
@@ -1412,7 +1412,7 @@ fn observe_context_menu_outside_press_prevent_default_focuses_underlay()
     let open: Model<bool> = app.models_mut().insert(false);
     let underlay_activated: Model<bool> = app.models_mut().insert(false);
     let dismiss_calls: Model<u32> = app.models_mut().insert(0);
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
     let mut timers = TimerQueue::default();
@@ -1484,7 +1484,7 @@ fn observe_context_menu_focus_outside_preserves_underlay_focus()
     let mut app = themed_app();
     let open: Model<bool> = app.models_mut().insert(false);
     let underlay_activated: Model<bool> = app.models_mut().insert(false);
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
     let mut timers = TimerQueue::default();
@@ -1549,7 +1549,7 @@ fn observe_context_menu_focus_outside_prevent_default_preserves_underlay_focus()
     let open: Model<bool> = app.models_mut().insert(false);
     let underlay_activated: Model<bool> = app.models_mut().insert(false);
     let dismiss_calls: Model<u32> = app.models_mut().insert(0);
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
     let mut timers = TimerQueue::default();
@@ -1621,7 +1621,7 @@ fn observe_dropdown_menu_submenu_keyboard_restore() -> Result<ObservedTree, Scen
     let bounds = default_bounds();
     let mut app = themed_app();
     let open: Model<bool> = app.models_mut().insert(false);
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
 
@@ -1791,7 +1791,7 @@ fn observe_context_menu_submenu_keyboard_restore() -> Result<ObservedTree, Scena
     let bounds = default_bounds();
     let mut app = themed_app();
     let open: Model<bool> = app.models_mut().insert(false);
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
 
@@ -1961,7 +1961,7 @@ fn observe_menubar_submenu_keyboard_restore() -> Result<ObservedTree, ScenarioOb
     let bounds = default_bounds();
     let mut app = themed_app();
     let open: Model<bool> = app.models_mut().insert(true);
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
 
@@ -2085,14 +2085,14 @@ fn observe_menubar_submenu_keyboard_restore() -> Result<ObservedTree, ScenarioOb
 }
 
 fn render_frame(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     window: AppWindowId,
     bounds: Rect,
     name: &str,
     request_semantics: bool,
-    root: impl FnOnce(&mut ElementContext<'_, App>) -> Vec<AnyElement>,
+    root: impl FnOnce(&mut ElementContext<'_>) -> Vec<AnyElement>,
 ) {
     let next_frame = FrameId(app.frame_id().0.saturating_add(1));
     app.set_frame_id(next_frame);
@@ -2107,8 +2107,8 @@ fn render_frame(
 }
 
 fn render_dialog_frame(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     window: AppWindowId,
     bounds: Rect,
@@ -2142,8 +2142,8 @@ fn render_dialog_frame(
 }
 
 fn render_popover_frame(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     window: AppWindowId,
     bounds: Rect,
@@ -2176,8 +2176,8 @@ fn render_popover_frame(
 }
 
 fn render_popover_with_underlay_frame(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     window: AppWindowId,
     bounds: Rect,
@@ -2199,8 +2199,8 @@ fn render_popover_with_underlay_frame(
 }
 
 fn render_popover_with_underlay_frame_with_dismiss_handler(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     window: AppWindowId,
     bounds: Rect,
@@ -2218,11 +2218,9 @@ fn render_popover_with_underlay_frame_with_dismiss_handler(
         "mechanism-focus-restore-popover-outside",
         request_semantics,
         move |cx| {
-            let on_underlay_activate: OnActivate = Arc::new(move |host, acx, _reason| {
-                let _ = host
-                    .models_mut()
-                    .update(&underlay_activated, |activated| *activated = true);
-                host.request_redraw(acx.window);
+            let on_underlay_activate: OnActivate = Arc::new(move |action_cx, _reason| {
+                let _ = action_cx.update_model(&underlay_activated, |activated| *activated = true);
+                action_cx.request_redraw();
             });
             let underlay = shadcn::Button::new("Underlay")
                 .test_id("underlay")
@@ -2253,15 +2251,10 @@ fn render_popover_with_underlay_frame_with_dismiss_handler(
     );
 }
 
-fn underlay_button(
-    cx: &mut ElementContext<'_, App>,
-    underlay_activated: Model<bool>,
-) -> AnyElement {
-    let on_underlay_activate: OnActivate = Arc::new(move |host, acx, _reason| {
-        let _ = host
-            .models_mut()
-            .update(&underlay_activated, |activated| *activated = true);
-        host.request_redraw(acx.window);
+fn underlay_button(cx: &mut ElementContext<'_>, underlay_activated: Model<bool>) -> AnyElement {
+    let on_underlay_activate: OnActivate = Arc::new(move |action_cx, _reason| {
+        let _ = action_cx.update_model(&underlay_activated, |activated| *activated = true);
+        action_cx.request_redraw();
     });
     shadcn::Button::new("Underlay")
         .test_id("underlay")
@@ -2276,8 +2269,8 @@ fn underlay_button(
 }
 
 fn render_combobox_frame(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     window: AppWindowId,
     bounds: Rect,
@@ -2326,8 +2319,8 @@ fn render_combobox_frame(
 }
 
 fn render_combobox_with_underlay_frame(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     window: AppWindowId,
     bounds: Rect,
@@ -2376,8 +2369,8 @@ fn render_combobox_with_underlay_frame(
 }
 
 fn render_select_frame(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     window: AppWindowId,
     bounds: Rect,
@@ -2411,8 +2404,8 @@ fn render_select_frame(
 }
 
 fn render_select_with_underlay_frame(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     window: AppWindowId,
     bounds: Rect,
@@ -2436,8 +2429,8 @@ fn render_select_with_underlay_frame(
 }
 
 fn render_select_with_underlay_frame_with_dismiss_handler(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     window: AppWindowId,
     bounds: Rect,
@@ -2474,8 +2467,8 @@ fn render_select_with_underlay_frame_with_dismiss_handler(
 }
 
 fn render_dropdown_menu_frame(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     window: AppWindowId,
     bounds: Rect,
@@ -2514,8 +2507,8 @@ fn render_dropdown_menu_frame(
 }
 
 fn render_dropdown_menu_submenu_frame(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     window: AppWindowId,
     bounds: Rect,
@@ -2560,8 +2553,8 @@ fn render_dropdown_menu_submenu_frame(
 }
 
 fn render_dropdown_menu_non_modal_frame(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     window: AppWindowId,
     bounds: Rect,
@@ -2604,8 +2597,8 @@ fn render_dropdown_menu_non_modal_frame(
 }
 
 fn render_dropdown_menu_with_underlay_frame(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     window: AppWindowId,
     bounds: Rect,
@@ -2652,8 +2645,8 @@ fn render_dropdown_menu_with_underlay_frame(
 }
 
 fn render_context_menu_frame(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     window: AppWindowId,
     bounds: Rect,
@@ -2688,8 +2681,8 @@ fn render_context_menu_frame(
 }
 
 fn render_context_menu_submenu_frame(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     window: AppWindowId,
     bounds: Rect,
@@ -2734,8 +2727,8 @@ fn render_context_menu_submenu_frame(
 }
 
 fn render_menubar_submenu_frame(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     window: AppWindowId,
     bounds: Rect,
@@ -2781,8 +2774,8 @@ fn render_menubar_submenu_frame(
 }
 
 fn render_context_menu_with_underlay_frame(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     window: AppWindowId,
     bounds: Rect,
@@ -2805,8 +2798,8 @@ fn render_context_menu_with_underlay_frame(
 }
 
 fn render_context_menu_with_underlay_frame_with_dismiss_handler(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     window: AppWindowId,
     bounds: Rect,
@@ -2849,8 +2842,8 @@ fn render_context_menu_with_underlay_frame_with_dismiss_handler(
 }
 
 fn click_trigger(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     test_id: &str,
 ) -> Result<(), ScenarioObserveError> {
@@ -2860,8 +2853,8 @@ fn click_trigger(
 }
 
 fn right_click_trigger(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     test_id: &str,
 ) -> Result<(), ScenarioObserveError> {
@@ -2871,9 +2864,9 @@ fn right_click_trigger(
 }
 
 fn prevent_outside_press_handler(dismiss_calls: Model<u32>) -> OnDismissRequest {
-    Arc::new(move |host, _cx, req| match req.reason {
+    Arc::new(move |action_cx, req| match req.reason {
         DismissReason::OutsidePress { .. } => {
-            let _ = host.models_mut().update(&dismiss_calls, |count| {
+            let _ = action_cx.update_model(&dismiss_calls, |count| {
                 *count += 1;
             });
             req.prevent_default();
@@ -2886,9 +2879,9 @@ fn prevent_outside_press_handler(dismiss_calls: Model<u32>) -> OnDismissRequest 
 }
 
 fn prevent_focus_outside_handler(dismiss_calls: Model<u32>) -> OnDismissRequest {
-    Arc::new(move |host, _cx, req| {
+    Arc::new(move |action_cx, req| {
         if matches!(req.reason, DismissReason::FocusOutside) {
-            let _ = host.models_mut().update(&dismiss_calls, |count| {
+            let _ = action_cx.update_model(&dismiss_calls, |count| {
                 *count += 1;
             });
             req.prevent_default();
@@ -2897,8 +2890,8 @@ fn prevent_focus_outside_handler(dismiss_calls: Model<u32>) -> OnDismissRequest 
 }
 
 fn click_at_with_pointer_id(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     pointer_id: u64,
     position: Point,
@@ -2930,7 +2923,7 @@ fn click_at_with_pointer_id(
     );
 }
 
-fn focus_test_id(ui: &mut UiTree<App>, test_id: &str) -> Result<(), ScenarioObserveError> {
+fn focus_test_id(ui: &mut UiTree, test_id: &str) -> Result<(), ScenarioObserveError> {
     let snap = ui.semantics_snapshot().cloned().ok_or_else(|| {
         ScenarioObserveError::new("missing semantics snapshot before focus lookup")
     })?;
@@ -2943,7 +2936,7 @@ fn focus_test_id(ui: &mut UiTree<App>, test_id: &str) -> Result<(), ScenarioObse
     Ok(())
 }
 
-fn point_for_test_id(ui: &UiTree<App>, test_id: &str) -> Result<Point, ScenarioObserveError> {
+fn point_for_test_id(ui: &UiTree, test_id: &str) -> Result<Point, ScenarioObserveError> {
     let snap = ui.semantics_snapshot().cloned().ok_or_else(|| {
         ScenarioObserveError::new("missing semantics snapshot before point lookup")
     })?;
@@ -2958,7 +2951,7 @@ fn point_for_test_id(ui: &UiTree<App>, test_id: &str) -> Result<Point, ScenarioO
     ))
 }
 
-fn point_for_label(ui: &UiTree<App>, label: &str) -> Result<Point, ScenarioObserveError> {
+fn point_for_label(ui: &UiTree, label: &str) -> Result<Point, ScenarioObserveError> {
     let snap = ui.semantics_snapshot().cloned().ok_or_else(|| {
         ScenarioObserveError::new("missing semantics snapshot before label lookup")
     })?;
@@ -2974,8 +2967,8 @@ fn point_for_label(ui: &UiTree<App>, label: &str) -> Result<Point, ScenarioObser
 }
 
 fn observed_focus_restore_tree(
-    ui: &UiTree<App>,
-    app: &App,
+    ui: &UiTree,
+    app: &Application,
     open: &Model<bool>,
     bounds: Rect,
 ) -> Result<ObservedTree, ScenarioObserveError> {
@@ -2996,8 +2989,8 @@ fn observed_focus_restore_tree(
 }
 
 fn observed_focus_policy_tree(
-    ui: &UiTree<App>,
-    app: &App,
+    ui: &UiTree,
+    app: &Application,
     open: &Model<bool>,
     bounds: Rect,
 ) -> Result<ObservedTree, ScenarioObserveError> {
@@ -3015,7 +3008,7 @@ fn observed_focus_policy_tree(
 
 fn set_bool_model_metric(
     observed: &mut ObservedTree,
-    app: &App,
+    app: &Application,
     model: &Model<bool>,
     metric_id: &'static str,
 ) {
@@ -3031,7 +3024,7 @@ fn set_bool_model_metric(
 
 fn set_u32_model_metric(
     observed: &mut ObservedTree,
-    app: &App,
+    app: &Application,
     model: &Model<u32>,
     metric_id: &'static str,
 ) {
@@ -3041,7 +3034,11 @@ fn set_u32_model_metric(
     );
 }
 
-fn expect_open(app: &App, open: &Model<bool>, expected: bool) -> Result<(), ScenarioObserveError> {
+fn expect_open(
+    app: &Application,
+    open: &Model<bool>,
+    expected: bool,
+) -> Result<(), ScenarioObserveError> {
     let actual = app.models().get_copied(open);
     if actual == Some(expected) {
         Ok(())
@@ -3053,8 +3050,8 @@ fn expect_open(app: &App, open: &Model<bool>, expected: bool) -> Result<(), Scen
 }
 
 fn flush_timers(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     timers: &mut TimerQueue,
 ) {
@@ -3069,8 +3066,8 @@ fn default_bounds() -> Rect {
     )
 }
 
-fn themed_app() -> App {
-    let mut app = App::new();
+fn themed_app() -> Application {
+    let mut app = Application::new();
     shadcn::themes::apply_shadcn_new_york(
         &mut app,
         shadcn::themes::ShadcnBaseColor::Neutral,

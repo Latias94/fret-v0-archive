@@ -1,7 +1,6 @@
 use std::sync::Arc;
 
 use fret_core::SemanticsRole;
-use fret_ui::UiHost;
 use fret_ui::element::PressableState;
 use fret_ui::elements::GlobalElementId;
 
@@ -15,7 +14,7 @@ mod checked;
 pub(in crate::imui) use action::menu_item_action_with_options;
 pub(in crate::imui) use checked::{menu_item_checkbox_with_options, menu_item_radio_with_options};
 
-pub(in crate::imui) fn menu_item_with_options<H: UiHost, W: UiWriterImUiFacadeExt<H> + ?Sized>(
+pub(in crate::imui) fn menu_item_with_options<H, W: UiWriterImUiFacadeExt<H> + ?Sized>(
     ui: &mut W,
     label: Arc<str>,
     options: MenuItemOptions,
@@ -24,11 +23,11 @@ pub(in crate::imui) fn menu_item_with_options<H: UiHost, W: UiWriterImUiFacadeEx
         ui,
         label,
         options,
-        core::noop_menu_item_pressable_hook::<H>,
+        core::noop_menu_item_pressable_hook,
     )
 }
 
-fn menu_item_impl<H: UiHost, W: UiWriterImUiFacadeExt<H> + ?Sized>(
+fn menu_item_impl<H, W: UiWriterImUiFacadeExt<H> + ?Sized>(
     ui: &mut W,
     label: Arc<str>,
     options: MenuItemOptions,
@@ -43,12 +42,12 @@ fn menu_item_impl<H: UiHost, W: UiWriterImUiFacadeExt<H> + ?Sized>(
         role,
         checked,
         action,
-        core::noop_menu_item_pressable_hook::<H>,
+        core::noop_menu_item_pressable_hook,
     )
 }
 
 pub(in crate::imui) fn menu_item_with_options_and_pressable_hook<
-    H: UiHost,
+    H,
     W: UiWriterImUiFacadeExt<H> + ?Sized,
     F,
 >(
@@ -59,7 +58,7 @@ pub(in crate::imui) fn menu_item_with_options_and_pressable_hook<
 ) -> ResponseExt
 where
     F: Clone
-        + for<'cx> Fn(&mut fret_ui::ElementContext<'cx, H>, PressableState, GlobalElementId, bool),
+        + for<'cx> Fn(&mut fret_ui::ElementContext<'cx>, PressableState, GlobalElementId, bool),
 {
     core::menu_item_impl_with_pressable_hook(
         ui,

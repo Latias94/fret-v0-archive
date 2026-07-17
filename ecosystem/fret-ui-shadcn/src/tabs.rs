@@ -13,7 +13,7 @@ use fret_ui::element::{
     StackProps, SvgIconProps,
 };
 use fret_ui::elements::GlobalElementId;
-use fret_ui::{ElementContext, Theme, ThemeSnapshot, UiHost};
+use fret_ui::{ElementContext, Theme, ThemeSnapshot};
 use fret_ui_headless::motion::tolerance::Tolerance;
 use fret_ui_kit::declarative::action_hooks::ActionHooksExt;
 use fret_ui_kit::declarative::chrome::control_chrome_pressable_with_id_props;
@@ -396,8 +396,8 @@ enum TabsSharedIndicatorKind {
     Line,
 }
 
-fn tabs_shared_indicator<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn tabs_shared_indicator(
+    cx: &mut ElementContext<'_>,
     container_id: GlobalElementId,
     orientation: TabsOrientation,
     kind: TabsSharedIndicatorKind,
@@ -783,7 +783,7 @@ fn tabs_shared_indicator<H: UiHost>(
 }
 
 fn set_tabs_value_and_emit_change(
-    host: &mut dyn fret_ui::action::UiActionHost,
+    host: &mut fret_ui::action::ActionCx<'_>,
     model: &Model<Option<Arc<str>>>,
     values: &[Arc<str>],
     disabled: &[bool],
@@ -796,7 +796,7 @@ fn set_tabs_value_and_emit_change(
     orientation: TabsOrientation,
     direction: crate::direction::LayoutDirection,
 ) {
-    let prev_value = host.models_mut().read(model, |v| v.clone()).ok().flatten();
+    let prev_value = host.read_model(model, |v| v.clone()).flatten();
     if prev_value == next {
         return;
     }
@@ -824,7 +824,7 @@ fn set_tabs_value_and_emit_change(
 
     let mut changed = false;
     let next_for_update = next.clone();
-    let _ = host.models_mut().update(model, |value| {
+    let _ = host.update_model(model, |value| {
         if *value != next_for_update {
             *value = next_for_update.clone();
             changed = true;
@@ -1336,7 +1336,7 @@ impl TabsRoot {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let Self {
             model,
             default_value,
@@ -1850,7 +1850,7 @@ impl Tabs {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let controlled_model = self.model;
         let default_value = self.default_value;
         let items = self.items;
@@ -2157,12 +2157,12 @@ impl Tabs {
                                         on_value_change_with_event_details.clone();
                                     let orientation_for_roving = orientation;
                                     let direction_for_roving = layout_direction;
-                                    cx.roving_on_active_change(Arc::new(move |host, _acx, idx| {
+                                    cx.roving_on_active_change(Arc::new(move |action_cx, idx| {
                                         let Some(value) = values_for_roving.get(idx).cloned() else {
                                             return;
                                         };
                                         set_tabs_value_and_emit_change(
-                                            host,
+                                            action_cx,
                                             &model_for_roving,
                                             values_for_roving.as_ref(),
                                             disabled_for_roving.as_ref(),
@@ -2302,7 +2302,7 @@ impl Tabs {
                                             on_value_change_with_event_details.clone();
 
                                         cx.pressable_add_on_pointer_down(Arc::new(
-                                            move |host, _cx, down| {
+                                            move |pointer_cx, down| {
                                                 use fret_ui::action::PressablePointerDownResult as R;
 
                                                 match radix_tabs::tabs_trigger_pointer_down_action(
@@ -2313,7 +2313,7 @@ impl Tabs {
                                                 ) {
                                                     radix_tabs::TabsTriggerPointerDownAction::Select => {
                                                         set_tabs_value_and_emit_change(
-                                                            host,
+                                                            pointer_cx.as_action(),
                                                             &model_for_pointer,
                                                             values_for_pointer.as_ref(),
                                                             disabled_for_pointer.as_ref(),
@@ -2332,9 +2332,7 @@ impl Tabs {
                                                         R::Continue
                                                     }
                                                     radix_tabs::TabsTriggerPointerDownAction::PreventFocus => {
-                                                        host.prevent_default(
-                                                            fret_runtime::DefaultAction::FocusOnPointerDown,
-                                                        );
+                                                        pointer_cx.prevent_focus_on_pointer_down();
                                                         R::SkipDefault
                                                     }
                                                     radix_tabs::TabsTriggerPointerDownAction::Ignore => R::Continue,
@@ -2353,9 +2351,9 @@ impl Tabs {
                                         let on_value_change_with_event_details_for_activate =
                                             on_value_change_with_event_details.clone();
                                         cx.pressable_add_on_activate(Arc::new(
-                                            move |host, _acx, _reason| {
+                                            move |action_cx, _reason| {
                                                 set_tabs_value_and_emit_change(
-                                                    host,
+                                                    action_cx,
                                                     &model_for_activate,
                                                     values_for_activate.as_ref(),
                                                     disabled_for_activate.as_ref(),
@@ -2555,7 +2553,7 @@ impl Tabs {
                                         }
 
                                         let mut trigger_children = trigger_children;
-                                        let content = move |cx: &mut ElementContext<'_, H>| {
+                                        let content = move |cx: &mut ElementContext<'_>| {
                                             current_color::scope_children(
                                                 cx,
                                                 fg_ref.clone(),
@@ -2967,10 +2965,10 @@ impl Tabs {
 }
 
 /// Builder-preserving controlled helper for the common tabs authoring path.
-pub fn tabs<H: UiHost, I>(
-    cx: &mut ElementContext<'_, H>,
+pub fn tabs<I>(
+    cx: &mut ElementContext<'_>,
     model: impl IntoOptionalTextValueModel,
-    f: impl FnOnce(&mut ElementContext<'_, H>) -> I,
+    f: impl FnOnce(&mut ElementContext<'_>) -> I,
 ) -> Tabs
 where
     I: IntoIterator<Item = TabsItem>,
@@ -2979,10 +2977,10 @@ where
 }
 
 /// Builder-preserving uncontrolled helper for the common `defaultValue` tabs authoring path.
-pub fn tabs_uncontrolled<H: UiHost, T: Into<Arc<str>>, I>(
-    cx: &mut ElementContext<'_, H>,
+pub fn tabs_uncontrolled<T: Into<Arc<str>>, I>(
+    cx: &mut ElementContext<'_>,
     default_value: Option<T>,
-    f: impl FnOnce(&mut ElementContext<'_, H>) -> I,
+    f: impl FnOnce(&mut ElementContext<'_>) -> I,
 ) -> Tabs
 where
     I: IntoIterator<Item = TabsItem>,
@@ -2993,13 +2991,13 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use fret_app::App;
     use fret_core::{
         AppWindowId, Color, Modifiers, MouseButton, Point, PointerType, Px, Rect, SemanticsRole,
         Size, SvgId, SvgService,
     };
     use fret_core::{PathCommand, PathConstraints, PathId, PathMetrics, PathService, PathStyle};
     use fret_core::{TextBlobId, TextConstraints, TextMetrics, TextService};
+    use fret_runtime::Application;
     use fret_runtime::{FrameId, TickId};
     use fret_ui::element::ColumnProps;
     use fret_ui::elements::{ElementRuntime, GlobalElementId, node_for_element};
@@ -3049,7 +3047,7 @@ mod tests {
 
     #[test]
     fn tabs_list_variants_match_upstream_default_and_line_intent() {
-        let mut app = App::new();
+        let mut app = Application::new();
         crate::shadcn_themes::apply_shadcn_new_york(
             &mut app,
             crate::shadcn_themes::ShadcnBaseColor::Slate,
@@ -3077,7 +3075,7 @@ mod tests {
     #[test]
     fn tabs_content_defaults_to_flex_grow_fill_like_shadcn() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         crate::shadcn_themes::apply_shadcn_new_york(
             &mut app,
             crate::shadcn_themes::ShadcnBaseColor::Slate,
@@ -3123,7 +3121,7 @@ mod tests {
     #[test]
     fn tabs_trigger_content_attaches_foreground_without_wrapper() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         crate::shadcn_themes::apply_shadcn_new_york(
             &mut app,
             crate::shadcn_themes::ShadcnBaseColor::Slate,
@@ -3166,7 +3164,7 @@ mod tests {
     #[test]
     fn tabs_trigger_applies_default_style_to_bare_label_text() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         crate::shadcn_themes::apply_shadcn_new_york(
             &mut app,
             crate::shadcn_themes::ShadcnBaseColor::Slate,
@@ -3206,7 +3204,7 @@ mod tests {
     #[test]
     fn tabs_trigger_children_preserve_shared_button_label_role_contracts() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         crate::shadcn_themes::apply_shadcn_new_york(
             &mut app,
             crate::shadcn_themes::ShadcnBaseColor::Slate,
@@ -3254,8 +3252,8 @@ mod tests {
     #[test]
     fn tabs_selected_trigger_is_vertically_centered_in_tab_list() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let model = app.models_mut().insert(Some(Arc::from("alpha")));
@@ -3316,8 +3314,8 @@ mod tests {
     #[test]
     fn tabs_vertical_orientation_does_not_clip_triggers() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let model = app.models_mut().insert(Some(Arc::from("preview")));
@@ -3408,8 +3406,8 @@ mod tests {
     #[test]
     fn tabs_vertical_line_variant_stretches_triggers_to_shared_width() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let model = app.models_mut().insert(Some(Arc::from("preview")));
@@ -3492,7 +3490,7 @@ mod tests {
         }
 
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             fret_core::Size::new(Px(320.0), Px(200.0)),
@@ -3522,8 +3520,8 @@ mod tests {
     #[test]
     fn tabs_content_test_id_stamps_active_tab_panel_relation_endpoint() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let model = app.models_mut().insert(Some(Arc::<str>::from("alpha")));
@@ -3601,8 +3599,8 @@ mod tests {
     #[test]
     fn tabs_shared_indicator_test_id_has_non_empty_bounds() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         crate::shadcn_themes::apply_shadcn_new_york(
@@ -3695,8 +3693,8 @@ mod tests {
         }
 
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         crate::shadcn_themes::apply_shadcn_new_york(
@@ -3810,8 +3808,8 @@ mod tests {
         use fret_ui_kit::declarative::transition::ticks_60hz_for_duration;
 
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         crate::shadcn_themes::apply_shadcn_new_york(
@@ -3845,8 +3843,8 @@ mod tests {
         }
 
         fn render_frame(
-            ui: &mut UiTree<App>,
-            app: &mut App,
+            ui: &mut UiTree,
+            app: &mut Application,
             services: &mut dyn fret_core::UiServices,
             window: AppWindowId,
             bounds: Rect,
@@ -4064,8 +4062,8 @@ mod tests {
     }
 
     fn render(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn fret_core::UiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -4093,8 +4091,8 @@ mod tests {
     }
 
     fn render_uncontrolled(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn fret_core::UiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -4128,8 +4126,8 @@ mod tests {
     }
 
     fn render_composable(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn fret_core::UiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -4168,7 +4166,7 @@ mod tests {
         root
     }
 
-    fn bump_frame(app: &mut App) {
+    fn bump_frame(app: &mut Application) {
         app.set_tick_id(TickId(app.tick_id().0.saturating_add(1)));
         app.set_frame_id(FrameId(app.frame_id().0.saturating_add(1)));
     }
@@ -4176,8 +4174,8 @@ mod tests {
     #[test]
     fn tabs_layout_regression_does_not_stack_overflow_in_auto_sized_column() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let model = app.models_mut().insert(Some(Arc::from("alpha")));
@@ -4233,8 +4231,8 @@ mod tests {
     #[test]
     fn tabs_trigger_mouse_down_selects_immediately_like_radix() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let model = app.models_mut().insert(Some(Arc::from("alpha")));
@@ -4287,8 +4285,8 @@ mod tests {
     #[test]
     fn tabs_root_composable_selects_on_left_click() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let model = app.models_mut().insert(Some(Arc::from("alpha")));
@@ -4341,8 +4339,8 @@ mod tests {
     #[test]
     fn tabs_trigger_ctrl_click_does_not_select_or_focus() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let model = app.models_mut().insert(Some(Arc::from("alpha")));
@@ -4399,7 +4397,7 @@ mod tests {
 
     #[test]
     fn tabs_uncontrolled_applies_default_value_once_and_allows_selection_changes() {
-        fn tab_is_selected(ui: &UiTree<App>, label: &str) -> bool {
+        fn tab_is_selected(ui: &UiTree, label: &str) -> bool {
             ui.semantics_snapshot()
                 .expect("semantics snapshot")
                 .nodes
@@ -4410,8 +4408,8 @@ mod tests {
         }
 
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let bounds = Rect::new(
@@ -4481,7 +4479,7 @@ mod tests {
 
     #[test]
     fn tabs_on_value_change_builder_sets_handler() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let model = app.models_mut().insert(None::<Arc<str>>);
 
         let tabs = Tabs::new(model).on_value_change(Some(Arc::new(|_value| {})));
@@ -4490,7 +4488,7 @@ mod tests {
 
     #[test]
     fn tabs_root_on_value_change_builder_sets_handler() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let model = app.models_mut().insert(None::<Arc<str>>);
 
         let tabs = TabsRoot::new(model).on_value_change(Some(Arc::new(|_value| {})));
@@ -4499,7 +4497,7 @@ mod tests {
 
     #[test]
     fn tabs_on_value_change_with_source_builder_sets_handler() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let model = app.models_mut().insert(None::<Arc<str>>);
 
         let tabs =
@@ -4509,7 +4507,7 @@ mod tests {
 
     #[test]
     fn tabs_root_on_value_change_with_source_builder_sets_handler() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let model = app.models_mut().insert(None::<Arc<str>>);
 
         let tabs =
@@ -4520,8 +4518,8 @@ mod tests {
     #[test]
     fn tabs_on_value_change_fires_once_when_selection_changes() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let model = app.models_mut().insert(Some(Arc::from("alpha")));
@@ -4603,8 +4601,8 @@ mod tests {
     #[test]
     fn tabs_on_value_change_with_source_reports_pointer_down() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let model = app.models_mut().insert(Some(Arc::from("alpha")));
@@ -4687,8 +4685,8 @@ mod tests {
     #[test]
     fn tabs_on_value_change_with_source_reports_roving_active_change() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let model = app.models_mut().insert(Some(Arc::from("alpha")));
@@ -4761,8 +4759,8 @@ mod tests {
     #[test]
     fn tabs_on_value_change_with_details_reports_activation_direction_on_pointer_down() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let model = app.models_mut().insert(Some(Arc::from("alpha")));
@@ -4849,8 +4847,8 @@ mod tests {
     #[test]
     fn tabs_on_value_change_with_details_reports_activation_direction_on_roving_active_change() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let model = app.models_mut().insert(Some(Arc::from("alpha")));
@@ -4931,8 +4929,8 @@ mod tests {
     fn tabs_on_value_change_with_details_reports_left_activation_direction_in_rtl_on_pointer_down()
     {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let model = app.models_mut().insert(Some(Arc::from("alpha")));
@@ -5024,8 +5022,8 @@ mod tests {
     fn tabs_on_value_change_with_details_reports_left_activation_direction_in_rtl_on_roving_active_change()
      {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let model = app.models_mut().insert(Some(Arc::from("alpha")));
@@ -5109,8 +5107,8 @@ mod tests {
     #[test]
     fn tabs_on_value_change_with_event_details_can_cancel_model_update() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let model = app.models_mut().insert(Some(Arc::from("alpha")));
@@ -5213,8 +5211,8 @@ mod tests {
     }
 
     fn render_force_mount_frame(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn fret_core::UiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -5262,8 +5260,8 @@ mod tests {
     }
 
     fn render_presence_motion_frame(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn fret_core::UiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -5325,8 +5323,8 @@ mod tests {
     #[test]
     fn tabs_manual_activation_does_not_change_model_on_arrow_navigation() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let model = app.models_mut().insert(Some(Arc::from("alpha")));
@@ -5429,8 +5427,8 @@ mod tests {
     #[test]
     fn tabs_without_force_mount_allows_inactive_panel_nodes_to_be_swept() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let model = app.models_mut().insert(Some(Arc::from("alpha")));
@@ -5483,8 +5481,8 @@ mod tests {
     #[test]
     fn tabs_force_mount_keeps_inactive_panel_nodes_alive() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let model = app.models_mut().insert(Some(Arc::from("alpha")));
@@ -5541,8 +5539,8 @@ mod tests {
         use fret_ui_kit::declarative::transition::ticks_60hz_for_duration;
 
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let model = app.models_mut().insert(Some(Arc::from("alpha")));
@@ -5624,8 +5622,8 @@ mod tests {
     #[test]
     fn tabs_on_value_change_with_event_details_can_cancel_pointer_down() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let model = app.models_mut().insert(Some(Arc::from("alpha")));
@@ -5731,8 +5729,8 @@ mod tests {
     #[test]
     fn tabs_on_value_change_with_event_details_can_cancel_roving_active_change() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let model = app.models_mut().insert(Some(Arc::from("alpha")));

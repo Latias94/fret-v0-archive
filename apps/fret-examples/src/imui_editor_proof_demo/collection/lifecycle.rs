@@ -1,10 +1,10 @@
 use fret::imui::ImUi;
 
+use super::ProofCollectionAsset;
 use super::runtime_state::{ProofCollectionRuntimeModels, ProofCollectionRuntimeSnapshot};
-use super::{KernelApp, ProofCollectionAsset};
 
 pub(super) fn clear_stale_collection_rename_session(
-    ui: &mut ImUi<'_, '_, KernelApp>,
+    ui: &mut ImUi<'_, '_>,
     models: &ProofCollectionRuntimeModels,
     snapshot: &ProofCollectionRuntimeSnapshot,
     assets: &[ProofCollectionAsset],

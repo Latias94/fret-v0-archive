@@ -2,10 +2,10 @@ use std::sync::Arc;
 
 use fret_core::{Axis, Color, Edges, Px};
 use fret_runtime::Model;
+use fret_ui::ElementContext;
 use fret_ui::element::{
     AnyElement, CrossAlign, FlexProps, LayoutStyle, Length, MainAlign, SizeStyle, SpacingLength,
 };
-use fret_ui::{ElementContext, UiHost};
 
 use crate::primitives::input_group::derived_test_id;
 
@@ -14,8 +14,8 @@ use super::hue_bar::hue_bar;
 use super::hue_wheel_picker::hue_wheel_picker;
 use super::sv::sv_picker;
 
-pub(in crate::controls::color_edit::popup) fn hsv_picker<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(in crate::controls::color_edit::popup) fn hsv_picker(
+    cx: &mut ElementContext<'_>,
     current: Color,
     model: Model<Color>,
     draft: Model<String>,
@@ -83,8 +83,8 @@ pub(in crate::controls::color_edit::popup) fn hsv_picker<H: UiHost>(
     picker
 }
 
-pub(in crate::controls::color_edit::popup) fn hsv_hue_wheel_picker<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(in crate::controls::color_edit::popup) fn hsv_hue_wheel_picker(
+    cx: &mut ElementContext<'_>,
     current: Color,
     model: Model<Color>,
     draft: Model<String>,

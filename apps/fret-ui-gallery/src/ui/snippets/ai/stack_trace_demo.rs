@@ -21,32 +21,27 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
 
     let on_copy = Arc::new({
         let status = status.clone();
-        move |host: &mut dyn fret_ui::action::UiActionHost, action_cx: fret_ui::action::ActionCx| {
-            let _ = host.models_mut().update(&status, |text| {
+        move |host: &mut fret_ui::action::ActionCx<'_>| {
+            let _ = host.update_model(&status, |text| {
                 *text = Arc::<str>::from("Copied stack trace")
             });
-            host.notify(action_cx);
+            host.notify();
         }
     });
     let on_error = Arc::new({
         let status = status.clone();
-        move |host: &mut dyn fret_ui::action::UiActionHost,
-              action_cx: fret_ui::action::ActionCx,
-              error: fret_core::ClipboardAccessError| {
+        move |host: &mut fret_ui::action::ActionCx<'_>, error: fret_core::ClipboardAccessError| {
             let label = error
                 .message
                 .unwrap_or_else(|| format!("Copy failed: {:?}", error.kind));
-            let _ = host
-                .models_mut()
-                .update(&status, |text| *text = Arc::<str>::from(label));
-            host.notify(action_cx);
+            let _ = host.update_model(&status, |text| *text = Arc::<str>::from(label));
+            host.notify();
         }
     });
 
     let on_file_path_click = Arc::new({
         let status = status.clone();
-        move |host: &mut dyn fret_ui::action::UiActionHost,
-              action_cx: fret_ui::action::ActionCx,
+        move |host: &mut fret_ui::action::ActionCx<'_>,
               path: Arc<str>,
               line: Option<u32>,
               column: Option<u32>| {
@@ -55,10 +50,8 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                 (Some(line), None) => format!("Open file seam: {path}:{line}"),
                 _ => format!("Open file seam: {path}"),
             };
-            let _ = host
-                .models_mut()
-                .update(&status, |text| *text = Arc::<str>::from(label));
-            host.notify(action_cx);
+            let _ = host.update_model(&status, |text| *text = Arc::<str>::from(label));
+            host.notify();
         }
     });
 

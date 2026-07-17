@@ -26,7 +26,7 @@ fn transcription_builder_surface_table(cx: &mut AppComponentCx<'_>) -> impl UiCh
             [
                 "Transcription",
                 "on_seek",
-                "Arc<Fn(&mut UiActionHost, ActionCx, f32)>",
+                "Arc<Fn(&mut ActionCx<'_>, f32)>",
                 "None",
                 "Seek intent seam fired by segment activation. Playback transport stays app-owned.",
             ],

@@ -8,7 +8,7 @@ use fret_ui_kit::IntoUiElement;
 use fret_ui_shadcn::{facade as shadcn, prelude::*};
 use std::sync::Arc;
 
-fn dot_separator<H: UiHost>(cx: &mut ElementContext<'_, H>) -> impl IntoUiElement<H> + use<H> {
+fn dot_separator(cx: &mut ElementContext<'_>) -> impl IntoUiElement + use<> {
     shadcn::BreadcrumbSeparatorPart::new()
         .children(|cx| {
             [icon::icon_with(
@@ -30,7 +30,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                 let home = shadcn::BreadcrumbItemPart::new().into_element(cx, |cx| {
                     vec![
                         shadcn::BreadcrumbLink::new("الرئيسية")
-                            .on_activate(Arc::new(|_host, _acx, _reason| {}))
+                            .on_activate(Arc::new(|_host, _reason| {}))
                             .into_element(cx),
                     ]
                 });
@@ -76,14 +76,14 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                                     vec![
                                         shadcn::DropdownMenuGroup::new([
                                             shadcn::DropdownMenuItem::new("التوثيق")
-                                                .on_activate(Arc::new(|_host, _acx, _reason| {}))
+                                                .on_activate(Arc::new(|_host, _reason| {}))
                                                 .test_id("ui-gallery-breadcrumb-rtl-dropdown-docs")
                                                 .into(),
                                             shadcn::DropdownMenuItem::new("السمات")
-                                                .on_activate(Arc::new(|_host, _acx, _reason| {}))
+                                                .on_activate(Arc::new(|_host, _reason| {}))
                                                 .into(),
                                             shadcn::DropdownMenuItem::new("جيت هاب")
-                                                .on_activate(Arc::new(|_host, _acx, _reason| {}))
+                                                .on_activate(Arc::new(|_host, _reason| {}))
                                                 .into(),
                                         ])
                                         .into(),

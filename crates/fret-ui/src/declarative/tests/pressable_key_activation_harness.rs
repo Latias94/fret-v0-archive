@@ -70,7 +70,7 @@ fn mechanism_harness_pressable_key_activation_matches_oracles() {
 
 fn run_case(case: &Case) {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -109,10 +109,8 @@ fn run_case(case: &Case) {
             let activated = activated_for_render.clone();
             let mut element = cx.pressable(props, move |cx, _state| {
                 let activated = activated.clone();
-                cx.pressable_on_activate(Arc::new(move |host, _cx, _reason| {
-                    let _ = host
-                        .models_mut()
-                        .update(&activated, |value: &mut bool| *value = true);
+                cx.pressable_on_activate(Arc::new(move |action_cx, _reason| {
+                    let _ = action_cx.update_model(&activated, |value: &mut bool| *value = true);
                 }));
                 vec![cx.text("Target")]
             });
@@ -201,7 +199,7 @@ impl KeyCase {
 }
 
 fn dispatch_key_pair(
-    ui: &mut UiTree<TestHost>,
+    ui: &mut UiTree,
     app: &mut TestHost,
     services: &mut FakeTextService,
     key: KeyCase,

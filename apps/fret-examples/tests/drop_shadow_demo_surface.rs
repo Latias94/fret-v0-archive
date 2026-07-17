@@ -11,9 +11,9 @@ fn drop_shadow_demo_uses_app_view_imports_with_explicit_effect_seams() {
         "usefret::app::prelude::*;",
         "usefret_core::scene::{Color,DropShadowV1,EffectChain,EffectMode,EffectQuality,EffectStep};",
         "usefret_ui::element::{AnyElement,ContainerProps,LayoutStyle,Length,Overflow,SizeStyle,SpacerProps,};",
-        "usefret_ui::{ElementContext,UiHost};",
-        "fninstall_demo_theme(app:&mutApp)",
-        "fninit(_app:&mutApp,_window:WindowId)->Self",
+        "usefret_ui::ElementContext;",
+        "fninstall_demo_theme(app:&mutApplication)",
+        "fninit(_app:&mutApplication,_window:WindowId)->Self",
         ".view::<DropShadowDemoView>()?",
         "EffectStep::DropShadowV1(DropShadowV1{",
     ] {

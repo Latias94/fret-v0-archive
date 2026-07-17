@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc;
 
-use fret_app::App;
+use fret_runtime::Application;
 use serde::Serialize;
 
 use crate::{State, now_unix_ms, push_log, repo_root_from_script_paths};
@@ -67,7 +67,7 @@ struct WorkflowRunOutputArtifactV1 {
     path: String,
 }
 
-pub(crate) fn poll_workflow_run_jobs(app: &mut App, st: &mut State) {
+pub(crate) fn poll_workflow_run_jobs(app: &mut Application, st: &mut State) {
     while let Ok(msg) = st.workflow_run_rx.try_recv() {
         let result_path_text = msg.result_path.to_string_lossy().to_string();
         let _ = app
@@ -138,7 +138,7 @@ pub(crate) fn poll_workflow_run_jobs(app: &mut App, st: &mut State) {
 }
 
 pub(crate) fn start_workflow_run(
-    app: &mut App,
+    app: &mut Application,
     st: &mut State,
     command: DevtoolsWorkflowRunCommandV1,
 ) -> Result<(), String> {

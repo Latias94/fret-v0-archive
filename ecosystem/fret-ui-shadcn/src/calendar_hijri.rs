@@ -9,7 +9,7 @@ use fret_ui::element::{
     AnyElement, FlexProps, LayoutStyle, Length, MainAlign, Overflow, PressableA11y, PressableProps,
     RovingFlexProps, RovingFocusProps, TextProps,
 };
-use fret_ui::{ElementContext, Theme, ThemeSnapshot, UiHost};
+use fret_ui::{ElementContext, Theme, ThemeSnapshot};
 use fret_ui_headless::calendar_solar_hijri::{SolarHijriMonth, solar_hijri_month_grid_compact};
 use fret_ui_kit::declarative::chrome::control_chrome_pressable_with_id_props;
 use fret_ui_kit::declarative::icon as decl_icon;
@@ -131,13 +131,13 @@ fn hijri_weekday_labels_logical_order(week_start: Weekday) -> Arc<[Arc<str>]> {
     labels.into()
 }
 
-fn calendar_nav_icon_button<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn calendar_nav_icon_button(
+    cx: &mut ElementContext<'_>,
     label: &'static str,
     button_size_px: Px,
     icon: fret_icons::IconId,
     enabled: bool,
-    on_activate: impl Fn(&mut dyn fret_ui::action::UiActionHost) + 'static,
+    on_activate: impl for<'a> Fn(&mut fret_ui::action::ActionCx<'a>) + 'static,
 ) -> AnyElement {
     let icon = decl_icon::icon_with(
         cx,
@@ -160,12 +160,12 @@ fn calendar_nav_icon_button<H: UiHost>(
                 .w_px(MetricRef::Px(button_size_px))
                 .h_px(MetricRef::Px(button_size_px)),
         )
-        .on_activate(Arc::new(move |host, _acx, _reason| on_activate(host)))
+        .on_activate(Arc::new(move |action_cx, _reason| on_activate(action_cx)))
         .into_element(cx)
 }
 
-fn hijri_day_cell<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn hijri_day_cell(
+    cx: &mut ElementContext<'_>,
     theme: &ThemeSnapshot,
     date: Date,
     in_month: bool,
@@ -228,13 +228,11 @@ fn hijri_day_cell<H: UiHost>(
     control_chrome_pressable_with_id_props(cx, move |cx, st, _id| {
         let selected_model = selected_model.clone();
 
-        cx.pressable_add_on_activate(Arc::new(move |host, _acx, _reason| {
+        cx.pressable_add_on_activate(Arc::new(move |host, _reason| {
             if disabled {
                 return;
             }
-            let _ = host
-                .models_mut()
-                .update(&selected_model, |v| *v = Some(date));
+            let _ = host.update_model(&selected_model, |v| *v = Some(date));
         }));
 
         let hover_bg = theme.color_token("accent");
@@ -286,7 +284,7 @@ fn hijri_day_cell<H: UiHost>(
 
         let chrome_props = decl_style::container_props(theme, chrome, LayoutRefinement::default());
 
-        let children = move |cx: &mut ElementContext<'_, H>| {
+        let children = move |cx: &mut ElementContext<'_>| {
             calendar_day_button_children(
                 cx,
                 theme,
@@ -365,7 +363,7 @@ impl CalendarHijri {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         cx.scope(|cx| {
             crate::direction::with_direction_provider(
                 cx,
@@ -455,7 +453,7 @@ impl CalendarHijri {
                                     if disable_navigation {
                                         return;
                                     }
-                                    let _ = host.models_mut().update(&month_model_prev, |m| {
+                                    let _ = host.update_model(&month_model_prev, |m| {
                                         *m = m.prev_month();
                                     });
                                 },
@@ -476,7 +474,7 @@ impl CalendarHijri {
                                     if disable_navigation {
                                         return;
                                     }
-                                    let _ = host.models_mut().update(&month_model_next, |m| {
+                                    let _ = host.update_model(&month_model_next, |m| {
                                         *m = m.next_month();
                                     });
                                 },
@@ -626,8 +624,8 @@ impl CalendarHijri {
     }
 }
 
-fn calendar_hidden_cell<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn calendar_hidden_cell(
+    cx: &mut ElementContext<'_>,
     theme: &ThemeSnapshot,
     size: Px,
     week_row_gap: Px,
@@ -658,7 +656,7 @@ fn calendar_hidden_cell<H: UiHost>(
             ..Default::default()
         };
 
-        let children = move |_cx: &mut ElementContext<'_, H>| Vec::<AnyElement>::new();
+        let children = move |_cx: &mut ElementContext<'_>| Vec::<AnyElement>::new();
         (pressable, chrome_props, children)
     })
 }
@@ -667,8 +665,8 @@ fn calendar_hidden_cell<H: UiHost>(
 mod tests {
     use super::*;
 
-    use fret_app::App;
     use fret_core::{AppWindowId, Point, Rect, Size};
+    use fret_runtime::Application;
     use fret_ui::element::ElementKind;
     use time::Month;
 
@@ -724,7 +722,7 @@ mod tests {
     #[test]
     fn calendar_hijri_day_cells_render_stable_test_ids() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(360.0), Px(320.0)),
@@ -751,7 +749,7 @@ mod tests {
     #[test]
     fn calendar_hijri_day_text_uses_shared_role() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(360.0), Px(320.0)),

@@ -5,8 +5,8 @@ fn pointer_move_observers_are_suppressed_when_pointer_is_captured_by_another_lay
     #[derive(Default)]
     struct CaptureOnDown;
 
-    impl<H: UiHost> Widget<H> for CaptureOnDown {
-        fn event(&mut self, cx: &mut EventCx<'_, H>, event: &Event) {
+    impl Widget for CaptureOnDown {
+        fn event(&mut self, cx: &mut EventCx<'_>, event: &Event) {
             if matches!(event, Event::Pointer(PointerEvent::Down { .. })) {
                 cx.capture_pointer(cx.node);
             }
@@ -18,8 +18,8 @@ fn pointer_move_observers_are_suppressed_when_pointer_is_captured_by_another_lay
         moves: Arc<AtomicUsize>,
     }
 
-    impl<H: UiHost> Widget<H> for CountMoves {
-        fn event(&mut self, _cx: &mut EventCx<'_, H>, event: &Event) {
+    impl Widget for CountMoves {
+        fn event(&mut self, _cx: &mut EventCx<'_>, event: &Event) {
             if matches!(event, Event::Pointer(PointerEvent::Move { .. })) {
                 self.moves.fetch_add(1, Ordering::SeqCst);
             }
@@ -91,7 +91,7 @@ fn pointer_capture_switch_dispatches_pointer_cancel_to_previous_capture_target()
     #[derive(Default)]
     struct CaptureTarget;
 
-    impl<H: UiHost> Widget<H> for CaptureTarget {
+    impl Widget for CaptureTarget {
         fn hit_test(&self, _bounds: Rect, _position: Point) -> bool {
             false
         }
@@ -102,8 +102,8 @@ fn pointer_capture_switch_dispatches_pointer_cancel_to_previous_capture_target()
         cancels: Arc<AtomicUsize>,
     }
 
-    impl<H: UiHost> Widget<H> for CaptureAndTransfer {
-        fn event(&mut self, cx: &mut EventCx<'_, H>, event: &Event) {
+    impl Widget for CaptureAndTransfer {
+        fn event(&mut self, cx: &mut EventCx<'_>, event: &Event) {
             match event {
                 Event::Pointer(PointerEvent::Down { button, .. })
                     if *button == fret_core::MouseButton::Left =>
@@ -189,8 +189,8 @@ fn pointer_move_observers_ignore_touch_pointers() {
         moves: Arc<AtomicUsize>,
     }
 
-    impl<H: UiHost> Widget<H> for CountObserverMoves {
-        fn event_observer(&mut self, _cx: &mut crate::widget::ObserverCx<'_, H>, event: &Event) {
+    impl Widget for CountObserverMoves {
+        fn event_observer(&mut self, _cx: &mut crate::widget::ObserverCx<'_>, event: &Event) {
             if matches!(event, Event::Pointer(PointerEvent::Move { .. })) {
                 self.moves.fetch_add(1, Ordering::SeqCst);
             }

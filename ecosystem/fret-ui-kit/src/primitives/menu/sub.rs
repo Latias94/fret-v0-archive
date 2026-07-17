@@ -16,11 +16,11 @@ use std::time::Duration;
 
 use fret_core::{Point, Px, Rect, Size};
 use fret_runtime::{Effect, Model, TimerToken};
-use fret_ui::action::{ActionCx, PointerMoveCx, UiActionHost, UiFocusActionHost};
+use fret_ui::action::{ActionCx, FocusActionCx, PointerMoveCx};
 use fret_ui::overlay_placement::{
     Align, AnchoredPanelOptions, Offset, ShiftOptions, Side, StickyMode, anchored_panel_layout,
 };
-use fret_ui::{ElementContext, GlobalElementId, UiHost};
+use fret_ui::{ElementContext, GlobalElementId};
 
 use crate::overlay;
 use crate::primitives::direction::LayoutDirection;
@@ -168,10 +168,7 @@ pub fn estimated_desired_size_for_row_count(
     )
 }
 
-pub fn clear_focus_target_in_models<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-    models: &MenuSubmenuModels,
-) {
+pub fn clear_focus_target_in_models(cx: &mut ElementContext<'_>, models: &MenuSubmenuModels) {
     clear_focus_target(cx, &models.focus_target);
 }
 
@@ -179,8 +176,8 @@ pub fn clear_focus_target_in_models<H: UiHost>(
 ///
 /// When a submenu is already open, its trigger can continue to move due to layout/scroll. Updating
 /// geometry ahead of rendering keeps pointer-grace intent and safe-corridor heuristics stable.
-pub fn sync_open_geometry_from_trigger_if_present<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn sync_open_geometry_from_trigger_if_present(
+    cx: &mut ElementContext<'_>,
     models: &MenuSubmenuModels,
     outer: Rect,
     desired: Size,
@@ -196,12 +193,12 @@ pub fn sync_open_geometry_from_trigger_if_present<H: UiHost>(
     }
 }
 
-pub fn with_open_submenu<H: UiHost, R>(
-    cx: &mut ElementContext<'_, H>,
+pub fn with_open_submenu<R>(
+    cx: &mut ElementContext<'_>,
     models: &MenuSubmenuModels,
     outer: Rect,
     desired: Size,
-    f: impl FnOnce(&mut ElementContext<'_, H>, Arc<str>, MenuSubmenuGeometry) -> R,
+    f: impl FnOnce(&mut ElementContext<'_>, Arc<str>, MenuSubmenuGeometry) -> R,
 ) -> Option<R> {
     let open_value = cx
         .app
@@ -218,12 +215,12 @@ pub fn with_open_submenu<H: UiHost, R>(
 
 /// Like [`with_open_submenu`], but eagerly syncs submenu geometry from the current trigger anchor
 /// before resolving the geometry model.
-pub fn with_open_submenu_synced<H: UiHost, R>(
-    cx: &mut ElementContext<'_, H>,
+pub fn with_open_submenu_synced<R>(
+    cx: &mut ElementContext<'_>,
     models: &MenuSubmenuModels,
     outer: Rect,
     desired: Size,
-    f: impl FnOnce(&mut ElementContext<'_, H>, Arc<str>, MenuSubmenuGeometry) -> R,
+    f: impl FnOnce(&mut ElementContext<'_>, Arc<str>, MenuSubmenuGeometry) -> R,
 ) -> Option<R> {
     let open_value = cx
         .app
@@ -239,8 +236,8 @@ pub fn with_open_submenu_synced<H: UiHost, R>(
     Some(f(cx, open_value, geometry))
 }
 
-pub fn resolve_open_geometry<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn resolve_open_geometry(
+    cx: &mut ElementContext<'_>,
     models: &MenuSubmenuModels,
     outer: Rect,
     desired: Size,
@@ -277,8 +274,8 @@ pub fn resolve_open_geometry<H: UiHost>(
 /// This is typically called from within a `MenuSubTrigger` pressable closure when the submenu is
 /// already open, so pointer-grace intent has up-to-date geometry even before the submenu panel is
 /// rendered/measured.
-pub fn set_geometry_from_element_anchor_if_present<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn set_geometry_from_element_anchor_if_present(
+    cx: &mut ElementContext<'_>,
     element: GlobalElementId,
     models: &MenuSubmenuModels,
     outer: Rect,
@@ -334,18 +331,15 @@ struct MenuSubmenuState {
     was_open: bool,
 }
 
-fn cancel_timer(host: &mut dyn UiActionHost, timer: &Model<Option<TimerToken>>) {
-    let token = host.models_mut().read(timer, |v| *v).ok().flatten();
+fn cancel_timer(host: &mut ActionCx<'_>, timer: &Model<Option<TimerToken>>) {
+    let token = host.read_model(timer, |v| *v).flatten();
     if let Some(token) = token {
-        host.push_effect(Effect::CancelTimer { token });
+        host.cancel_timer(token);
     }
-    let _ = host.models_mut().update(timer, |v| *v = None);
+    host.update_model(timer, |v| *v = None);
 }
 
-fn cancel_timer_in_element_context<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-    timer: &Model<Option<TimerToken>>,
-) {
+fn cancel_timer_in_element_context(cx: &mut ElementContext<'_>, timer: &Model<Option<TimerToken>>) {
     let token = cx.app.models_mut().read(timer, |v| *v).ok().flatten();
     if let Some(token) = token {
         cx.app.push_effect(Effect::CancelTimer { token });
@@ -354,27 +348,27 @@ fn cancel_timer_in_element_context<H: UiHost>(
 }
 
 fn cancel_timer_if_matches(
-    host: &mut dyn UiActionHost,
+    host: &mut ActionCx<'_>,
     timer: &Model<Option<TimerToken>>,
     token: TimerToken,
 ) {
-    let armed = host.models_mut().read(timer, |v| *v).ok().flatten();
+    let armed = host.read_model(timer, |v| *v).flatten();
     if armed != Some(token) {
         return;
     }
-    let _ = host.models_mut().update(timer, |v| *v = None);
+    host.update_model(timer, |v| *v = None);
 }
 
-pub fn cancel_close_timer(host: &mut dyn UiActionHost, close_timer: &Model<Option<TimerToken>>) {
+pub fn cancel_close_timer(host: &mut ActionCx<'_>, close_timer: &Model<Option<TimerToken>>) {
     cancel_timer(host, close_timer);
 }
 
-pub fn cancel_focus_timer(host: &mut dyn UiActionHost, focus_timer: &Model<Option<TimerToken>>) {
+pub fn cancel_focus_timer(host: &mut ActionCx<'_>, focus_timer: &Model<Option<TimerToken>>) {
     cancel_timer(host, focus_timer);
 }
 
-pub fn sync_root_open_for<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn sync_root_open_for(
+    cx: &mut ElementContext<'_>,
     timer_handler_element: GlobalElementId,
     is_open: bool,
 ) {
@@ -529,12 +523,12 @@ pub fn sync_root_open_for<H: UiHost>(
     }
 }
 
-pub fn sync_root_open<H: UiHost>(cx: &mut ElementContext<'_, H>, is_open: bool) {
+pub fn sync_root_open(cx: &mut ElementContext<'_>, is_open: bool) {
     sync_root_open_for(cx, cx.root_id(), is_open);
 }
 
-pub fn ensure_models_for<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn ensure_models_for(
+    cx: &mut ElementContext<'_>,
     timer_handler_element: GlobalElementId,
 ) -> MenuSubmenuModels {
     let open_value = cx.state_for(timer_handler_element, MenuSubmenuState::default, |st| {
@@ -741,7 +735,7 @@ pub fn ensure_models_for<H: UiHost>(
     }
 }
 
-pub fn ensure_models<H: UiHost>(cx: &mut ElementContext<'_, H>) -> MenuSubmenuModels {
+pub fn ensure_models(cx: &mut ElementContext<'_>) -> MenuSubmenuModels {
     ensure_models_for(cx, cx.root_id())
 }
 
@@ -750,99 +744,59 @@ pub fn on_timer_handler(
     cfg: MenuSubmenuConfig,
 ) -> fret_ui::action::OnTimer {
     #[allow(clippy::arc_with_non_send_sync)]
-    Arc::new(move |host, acx, token| {
-        let close_armed = host
-            .models_mut()
-            .read(&models.close_timer, |v| *v)
-            .ok()
-            .flatten();
-        let focus_armed = host
-            .models_mut()
-            .read(&models.focus_timer, |v| *v)
-            .ok()
-            .flatten();
-        let open_armed = host
-            .models_mut()
-            .read(&models.open_timer, |v| *v)
-            .ok()
-            .flatten();
+    Arc::new(move |host, token| {
+        let close_armed = host.read_model(&models.close_timer, |v| *v).flatten();
+        let focus_armed = host.read_model(&models.focus_timer, |v| *v).flatten();
+        let open_armed = host.read_model(&models.open_timer, |v| *v).flatten();
         let pointer_grace_armed = host
-            .models_mut()
-            .read(&models.pointer_grace_timer, |v| *v)
-            .ok()
+            .read_model(&models.pointer_grace_timer, |v| *v)
             .flatten();
 
         if close_armed == Some(token) {
-            cancel_timer(host, &models.open_timer);
-            cancel_timer(host, &models.focus_timer);
-            cancel_timer(host, &models.pointer_grace_timer);
-            let _ = host.models_mut().update(&models.open_value, |v| *v = None);
-            let _ = host.models_mut().update(&models.trigger, |v| *v = None);
-            let _ = host
-                .models_mut()
-                .update(&models.last_pointer, |v| *v = None);
-            let _ = host.models_mut().update(&models.pointer_dir, |v| *v = None);
-            let _ = host
-                .models_mut()
-                .update(&models.pointer_grace_intent, |v| *v = None);
-            let _ = host.models_mut().update(&models.geometry, |v| *v = None);
-            let _ = host
-                .models_mut()
-                .update(&models.pending_open_value, |v| *v = None);
-            let _ = host
-                .models_mut()
-                .update(&models.pending_open_trigger, |v| *v = None);
-            cancel_timer_if_matches(host, &models.close_timer, token);
-            host.request_redraw(acx.window);
+            let action_cx = host.as_action();
+            cancel_timer(action_cx, &models.open_timer);
+            cancel_timer(action_cx, &models.focus_timer);
+            cancel_timer(action_cx, &models.pointer_grace_timer);
+            action_cx.update_model(&models.open_value, |v| *v = None);
+            action_cx.update_model(&models.trigger, |v| *v = None);
+            action_cx.update_model(&models.last_pointer, |v| *v = None);
+            action_cx.update_model(&models.pointer_dir, |v| *v = None);
+            action_cx.update_model(&models.pointer_grace_intent, |v| *v = None);
+            action_cx.update_model(&models.geometry, |v| *v = None);
+            action_cx.update_model(&models.pending_open_value, |v| *v = None);
+            action_cx.update_model(&models.pending_open_trigger, |v| *v = None);
+            cancel_timer_if_matches(action_cx, &models.close_timer, token);
+            action_cx.request_redraw();
             return true;
         }
 
         if pointer_grace_armed == Some(token) {
-            cancel_timer_if_matches(host, &models.pointer_grace_timer, token);
-            let _ = host
-                .models_mut()
-                .update(&models.pointer_grace_intent, |v| *v = None);
-            host.request_redraw(acx.window);
+            let action_cx = host.as_action();
+            cancel_timer_if_matches(action_cx, &models.pointer_grace_timer, token);
+            action_cx.update_model(&models.pointer_grace_intent, |v| *v = None);
+            action_cx.request_redraw();
             return true;
         }
 
         if open_armed == Some(token) {
             let pending_value = host
-                .models_mut()
-                .read(&models.pending_open_value, |v| v.clone())
-                .ok()
+                .read_model(&models.pending_open_value, |v| v.clone())
                 .flatten();
             let pending_trigger = host
-                .models_mut()
-                .read(&models.pending_open_trigger, |v| *v)
-                .ok()
+                .read_model(&models.pending_open_trigger, |v| *v)
                 .flatten();
 
-            cancel_timer_if_matches(host, &models.open_timer, token);
+            cancel_timer_if_matches(host.as_action(), &models.open_timer, token);
 
             let Some(pending_value) = pending_value else {
                 return false;
             };
 
-            let open_value = host
-                .models_mut()
-                .read(&models.open_value, |v| v.clone())
-                .ok()
-                .flatten();
-            let pointer = host
-                .models_mut()
-                .read(&models.last_pointer, |v| *v)
-                .ok()
-                .flatten();
-            let pointer_dir = host
-                .models_mut()
-                .read(&models.pointer_dir, |v| *v)
-                .ok()
-                .flatten();
+            let open_value = host.read_model(&models.open_value, |v| v.clone()).flatten();
+            let pointer = host.read_model(&models.last_pointer, |v| *v).flatten();
+            let pointer_dir = host.read_model(&models.pointer_dir, |v| *v).flatten();
             let grace_intent = host
-                .models_mut()
-                .read(&models.pointer_grace_intent, |v| *v)
-                .ok()
+                .read_model(&models.pointer_grace_intent, |v| *v)
                 .flatten();
 
             let switching_away = open_value
@@ -859,95 +813,61 @@ pub fn on_timer_handler(
                 _ => false,
             };
             if switching_away && moving_towards && in_grace_area {
-                let token = host.next_timer_token();
-                host.push_effect(Effect::SetTimer {
-                    window: Some(acx.window),
-                    token,
-                    after: cfg.open_delay,
-                    repeat: None,
-                });
-                let _ = host
-                    .models_mut()
-                    .update(&models.open_timer, |v| *v = Some(token));
-                host.request_redraw(acx.window);
+                let token = host.set_timer(cfg.open_delay, None);
+                host.update_model(&models.open_timer, |v| *v = Some(token));
+                host.request_redraw();
                 return true;
             }
 
-            let _ = host
-                .models_mut()
-                .update(&models.pending_open_value, |v| *v = None);
-            let _ = host
-                .models_mut()
-                .update(&models.pending_open_trigger, |v| *v = None);
-            cancel_timer(host, &models.pointer_grace_timer);
-            let _ = host
-                .models_mut()
-                .update(&models.pointer_grace_intent, |v| *v = None);
+            host.update_model(&models.pending_open_value, |v| *v = None);
+            host.update_model(&models.pending_open_trigger, |v| *v = None);
+            cancel_timer(host.as_action(), &models.pointer_grace_timer);
+            host.update_model(&models.pointer_grace_intent, |v| *v = None);
 
-            let _ = host
-                .models_mut()
-                .update(&models.open_value, |v| *v = Some(pending_value));
-            let _ = host
-                .models_mut()
-                .update(&models.trigger, |v| *v = pending_trigger);
-            let _ = host.models_mut().update(&models.geometry, |v| *v = None);
-            host.request_redraw(acx.window);
+            host.update_model(&models.open_value, |v| *v = Some(pending_value));
+            host.update_model(&models.trigger, |v| *v = pending_trigger);
+            host.update_model(&models.geometry, |v| *v = None);
+            host.request_redraw();
             return true;
         }
 
         if focus_armed == Some(token) {
             const MAX_FOCUS_RETRY_ATTEMPTS: u32 = 4;
 
-            let target = host
-                .models_mut()
-                .read(&models.focus_target, |v| *v)
-                .ok()
-                .flatten();
+            let target = host.read_model(&models.focus_target, |v| *v).flatten();
             if let Some(target) = target {
                 host.request_focus(target);
-                cancel_timer_if_matches(host, &models.focus_timer, token);
-                let _ = host
-                    .models_mut()
-                    .update(&models.focus_retry_attempts, |v| *v = 0);
-                host.request_redraw(acx.window);
+                cancel_timer_if_matches(host.as_action(), &models.focus_timer, token);
+                host.update_model(&models.focus_retry_attempts, |v| *v = 0);
+                host.request_redraw();
                 return true;
             }
 
             let attempts = host
-                .models_mut()
-                .read(&models.focus_retry_attempts, |v| *v)
-                .ok()
+                .read_model(&models.focus_retry_attempts, |v| *v)
                 .unwrap_or(0);
             if attempts >= MAX_FOCUS_RETRY_ATTEMPTS {
-                cancel_timer_if_matches(host, &models.focus_timer, token);
-                let _ = host
-                    .models_mut()
-                    .update(&models.focus_retry_attempts, |v| *v = 0);
-                host.request_redraw(acx.window);
+                cancel_timer_if_matches(host.as_action(), &models.focus_timer, token);
+                host.update_model(&models.focus_retry_attempts, |v| *v = 0);
+                host.request_redraw();
                 return true;
             }
 
-            let retry_token = host.next_timer_token();
             let retry_after = if attempts == 0 {
                 Duration::from_millis(0)
             } else {
                 Duration::from_millis(16)
             };
-            let _ = host.models_mut().update(&models.focus_timer, |v| {
+            let retry_token = host.set_timer(retry_after, None);
+            host.update_model(&models.focus_timer, |v| {
                 if *v == Some(token) {
                     *v = Some(retry_token);
                 }
             });
-            let _ = host.models_mut().update(&models.focus_retry_attempts, |v| {
+            host.update_model(&models.focus_retry_attempts, |v| {
                 *v = attempts.saturating_add(1);
             });
-            host.push_effect(Effect::SetTimer {
-                window: Some(acx.window),
-                token: retry_token,
-                after: retry_after,
-                repeat: None,
-            });
-            host.request_redraw(acx.window);
+            host.request_redraw();
             return true;
         }
 
@@ -955,8 +875,8 @@ pub fn on_timer_handler(
     })
 }
 
-pub fn install_timer_handler<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn install_timer_handler(
+    cx: &mut ElementContext<'_>,
     element: GlobalElementId,
     models: MenuSubmenuModels,
     cfg: MenuSubmenuConfig,
@@ -968,28 +888,15 @@ pub fn install_timer_handler<H: UiHost>(
 }
 
 pub fn handle_dismissible_pointer_move(
-    host: &mut dyn UiActionHost,
-    acx: ActionCx,
+    host: &mut ActionCx<'_>,
     mv: PointerMoveCx,
     models: &MenuSubmenuModels,
     cfg: MenuSubmenuConfig,
 ) -> bool {
-    let prev_pointer = host
-        .models_mut()
-        .read(&models.last_pointer, |v| *v)
-        .ok()
-        .flatten();
-    let prev_dir = host
-        .models_mut()
-        .read(&models.pointer_dir, |v| *v)
-        .ok()
-        .flatten();
+    let prev_pointer = host.read_model(&models.last_pointer, |v| *v).flatten();
+    let prev_dir = host.read_model(&models.pointer_dir, |v| *v).flatten();
 
-    let geometry = host
-        .models_mut()
-        .read(&models.geometry, |v| *v)
-        .ok()
-        .flatten();
+    let geometry = host.read_model(&models.geometry, |v| *v).flatten();
     let grace = geometry.map(|g| pointer_grace_intent::PointerGraceIntentGeometry {
         reference: g.reference,
         floating: g.floating,
@@ -999,9 +906,7 @@ pub fn handle_dismissible_pointer_move(
     // pointer wanders away. Without geometry we can't compute a safe-hover corridor, so fall back
     // to arming the close-delay timer once.
     let submenu_open = host
-        .models_mut()
-        .read(&models.open_value, |v| v.is_some())
-        .ok()
+        .read_model(&models.open_value, |v| v.is_some())
         .unwrap_or(false);
     if !submenu_open {
         let next_dir = match prev_pointer {
@@ -1011,12 +916,8 @@ pub fn handle_dismissible_pointer_move(
                 None => prev_dir,
             },
         };
-        let _ = host
-            .models_mut()
-            .update(&models.pointer_dir, |v| *v = next_dir);
-        let _ = host
-            .models_mut()
-            .update(&models.last_pointer, |v| *v = Some(mv.position));
+        host.update_model(&models.pointer_dir, |v| *v = next_dir);
+        host.update_model(&models.last_pointer, |v| *v = Some(mv.position));
         return false;
     }
 
@@ -1028,39 +929,22 @@ pub fn handle_dismissible_pointer_move(
                 None => prev_dir,
             },
         };
-        let _ = host
-            .models_mut()
-            .update(&models.pointer_dir, |v| *v = next_dir);
-        let _ = host
-            .models_mut()
-            .update(&models.last_pointer, |v| *v = Some(mv.position));
+        host.update_model(&models.pointer_dir, |v| *v = next_dir);
+        host.update_model(&models.last_pointer, |v| *v = Some(mv.position));
 
-        let pending = host
-            .models_mut()
-            .read(&models.close_timer, |v| *v)
-            .ok()
-            .flatten();
+        let pending = host.read_model(&models.close_timer, |v| *v).flatten();
         if pending.is_some() {
             return false;
         }
 
-        let token = host.next_timer_token();
-        host.push_effect(Effect::SetTimer {
-            window: Some(acx.window),
-            token,
-            after: cfg.close_delay,
-            repeat: None,
-        });
-        let _ = host
-            .models_mut()
-            .update(&models.close_timer, |v| *v = Some(token));
-        host.request_redraw(acx.window);
+        let token = host.set_timer(cfg.close_delay, None);
+        host.update_model(&models.close_timer, |v| *v = Some(token));
+        host.request_redraw();
         return true;
     }
 
     let changed = pointer_grace_intent::drive_close_timer_on_pointer_move(
         host,
-        acx,
         mv,
         grace,
         pointer_grace_intent::PointerGraceIntentConfig::new(cfg.safe_hover_buffer, cfg.close_delay),
@@ -1075,9 +959,7 @@ pub fn handle_dismissible_pointer_move(
             None => prev_dir,
         },
     };
-    let _ = host
-        .models_mut()
-        .update(&models.pointer_dir, |v| *v = next_dir);
+    host.update_model(&models.pointer_dir, |v| *v = next_dir);
 
     let mut did_update_grace_intent = false;
     if let Some(grace) = grace {
@@ -1094,50 +976,36 @@ pub fn handle_dismissible_pointer_move(
         };
         if grace.floating.contains(mv.position) {
             cancel_timer(host, &models.pointer_grace_timer);
-            let _ = host
-                .models_mut()
-                .update(&models.pointer_grace_intent, |v| *v = None);
+            host.update_model(&models.pointer_grace_intent, |v| *v = None);
             did_update_grace_intent = true;
         } else if prev_pointer.is_some_and(|prev| exit_reference.contains(prev))
             && !exit_reference.contains(mv.position)
         {
             let submenu_open = host
-                .models_mut()
-                .read(&models.open_value, |v| v.is_some())
-                .ok()
+                .read_model(&models.open_value, |v| v.is_some())
                 .unwrap_or(false);
             if submenu_open
                 && let Some(intent) =
                     pointer_grace_intent::grace_intent_from_exit_point(mv.position, grace, Px(5.0))
             {
-                let _ = host
-                    .models_mut()
-                    .update(&models.pointer_grace_intent, |v| *v = Some(intent));
+                host.update_model(&models.pointer_grace_intent, |v| *v = Some(intent));
                 cancel_timer(host, &models.pointer_grace_timer);
-                let token = host.next_timer_token();
-                host.push_effect(Effect::SetTimer {
-                    window: Some(acx.window),
-                    token,
-                    after: cfg.pointer_grace_timeout,
-                    repeat: None,
-                });
-                let _ = host
-                    .models_mut()
-                    .update(&models.pointer_grace_timer, |v| *v = Some(token));
+                let token = host.set_timer(cfg.pointer_grace_timeout, None);
+                host.update_model(&models.pointer_grace_timer, |v| *v = Some(token));
                 did_update_grace_intent = true;
             }
         }
     }
 
     if did_update_grace_intent {
-        host.request_redraw(acx.window);
+        host.request_redraw();
     }
 
     changed || did_update_grace_intent
 }
 
-pub fn set_geometry_if_changed<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn set_geometry_if_changed(
+    cx: &mut ElementContext<'_>,
     geometry: MenuSubmenuGeometry,
     geometry_model: &Model<Option<MenuSubmenuGeometry>>,
 ) {
@@ -1149,8 +1017,8 @@ pub fn set_geometry_if_changed<H: UiHost>(
     });
 }
 
-pub fn set_trigger_if_none<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn set_trigger_if_none(
+    cx: &mut ElementContext<'_>,
     trigger_id: GlobalElementId,
     trigger_model: &Model<Option<GlobalElementId>>,
 ) {
@@ -1161,15 +1029,15 @@ pub fn set_trigger_if_none<H: UiHost>(
     });
 }
 
-pub fn clear_focus_target<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn clear_focus_target(
+    cx: &mut ElementContext<'_>,
     focus_target: &Model<Option<GlobalElementId>>,
 ) {
     let _ = cx.app.models_mut().update(focus_target, |v| *v = None);
 }
 
-pub fn set_focus_target_if_none<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn set_focus_target_if_none(
+    cx: &mut ElementContext<'_>,
     focus_target: &Model<Option<GlobalElementId>>,
     target: GlobalElementId,
 ) -> bool {
@@ -1183,8 +1051,8 @@ pub fn set_focus_target_if_none<H: UiHost>(
     did_set
 }
 
-pub fn sync_while_trigger_hovered<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn sync_while_trigger_hovered(
+    cx: &mut ElementContext<'_>,
     models: &MenuSubmenuModels,
     _cfg: MenuSubmenuConfig,
     has_submenu: bool,
@@ -1227,8 +1095,8 @@ pub fn sync_while_trigger_hovered<H: UiHost>(
     }
 }
 
-pub fn close_if_focus_moved_without_pointer<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn close_if_focus_moved_without_pointer(
+    cx: &mut ElementContext<'_>,
     models: &MenuSubmenuModels,
     focused_value: &Arc<str>,
     focused_item_id: GlobalElementId,
@@ -1285,8 +1153,7 @@ pub fn close_if_focus_moved_without_pointer<H: UiHost>(
 
 /// Handle submenu trigger hover changes, applying a small open delay to avoid accidental opens.
 pub fn handle_sub_trigger_hover_change(
-    host: &mut dyn UiActionHost,
-    acx: ActionCx,
+    host: &mut ActionCx<'_>,
     models: &MenuSubmenuModels,
     cfg: MenuSubmenuConfig,
     trigger_id: GlobalElementId,
@@ -1295,34 +1162,22 @@ pub fn handle_sub_trigger_hover_change(
 ) {
     if !is_hovered {
         cancel_timer(host, &models.open_timer);
-        let _ = host
-            .models_mut()
-            .update(&models.pending_open_value, |v| *v = None);
-        let _ = host
-            .models_mut()
-            .update(&models.pending_open_trigger, |v| *v = None);
+        host.update_model(&models.pending_open_value, |v| *v = None);
+        host.update_model(&models.pending_open_trigger, |v| *v = None);
         return;
     }
 
     cancel_timer(host, &models.close_timer);
     cancel_timer(host, &models.focus_timer);
 
-    let current_open = host
-        .models_mut()
-        .read(&models.open_value, |v| v.clone())
-        .ok()
-        .flatten();
+    let current_open = host.read_model(&models.open_value, |v| v.clone()).flatten();
     let already_open = current_open
         .as_ref()
         .is_some_and(|cur| cur.as_ref() == value.as_ref());
     if already_open {
         cancel_timer(host, &models.open_timer);
-        let _ = host
-            .models_mut()
-            .update(&models.pending_open_value, |v| *v = None);
-        let _ = host
-            .models_mut()
-            .update(&models.pending_open_trigger, |v| *v = None);
+        host.update_model(&models.pending_open_value, |v| *v = None);
+        host.update_model(&models.pending_open_trigger, |v| *v = None);
         return;
     }
 
@@ -1333,20 +1188,10 @@ pub fn handle_sub_trigger_hover_change(
         //
         // This keeps us closer to Radix's `onItemEnter(event).preventDefault()` semantics and avoids
         // repeatedly arming "switch submenu" open-delay timers while the pointer is in transit.
-        let pointer = host
-            .models_mut()
-            .read(&models.last_pointer, |v| *v)
-            .ok()
-            .flatten();
-        let pointer_dir = host
-            .models_mut()
-            .read(&models.pointer_dir, |v| *v)
-            .ok()
-            .flatten();
+        let pointer = host.read_model(&models.last_pointer, |v| *v).flatten();
+        let pointer_dir = host.read_model(&models.pointer_dir, |v| *v).flatten();
         let grace_intent = host
-            .models_mut()
-            .read(&models.pointer_grace_intent, |v| *v)
-            .ok()
+            .read_model(&models.pointer_grace_intent, |v| *v)
             .flatten();
 
         let switching_away = current_open.as_ref() != value.as_ref();
@@ -1362,13 +1207,9 @@ pub fn handle_sub_trigger_hover_change(
 
         if switching_away && moving_towards && in_grace_area {
             cancel_timer(host, &models.open_timer);
-            let _ = host
-                .models_mut()
-                .update(&models.pending_open_value, |v| *v = None);
-            let _ = host
-                .models_mut()
-                .update(&models.pending_open_trigger, |v| *v = None);
-            host.request_redraw(acx.window);
+            host.update_model(&models.pending_open_value, |v| *v = None);
+            host.update_model(&models.pending_open_trigger, |v| *v = None);
+            host.request_redraw();
             return;
         }
 
@@ -1376,92 +1217,49 @@ pub fn handle_sub_trigger_hover_change(
         // submenu trigger. We only switch once the hover open-delay timer fires.
     }
 
-    let _ = host
-        .models_mut()
-        .update(&models.pending_open_value, |v| *v = Some(value));
-    let _ = host
-        .models_mut()
-        .update(&models.pending_open_trigger, |v| *v = Some(trigger_id));
+    host.update_model(&models.pending_open_value, |v| *v = Some(value));
+    host.update_model(&models.pending_open_trigger, |v| *v = Some(trigger_id));
 
     if cfg.open_delay == Duration::from_millis(0) {
         let pending_value = host
-            .models_mut()
-            .read(&models.pending_open_value, |v| v.clone())
-            .ok()
+            .read_model(&models.pending_open_value, |v| v.clone())
             .flatten();
         let pending_trigger = host
-            .models_mut()
-            .read(&models.pending_open_trigger, |v| *v)
-            .ok()
+            .read_model(&models.pending_open_trigger, |v| *v)
             .flatten();
-        let _ = host
-            .models_mut()
-            .update(&models.pending_open_value, |v| *v = None);
-        let _ = host
-            .models_mut()
-            .update(&models.pending_open_trigger, |v| *v = None);
-        let _ = host.models_mut().update(&models.open_timer, |v| *v = None);
+        host.update_model(&models.pending_open_value, |v| *v = None);
+        host.update_model(&models.pending_open_trigger, |v| *v = None);
+        host.update_model(&models.open_timer, |v| *v = None);
 
-        let _ = host
-            .models_mut()
-            .update(&models.open_value, |v| *v = pending_value);
-        let _ = host
-            .models_mut()
-            .update(&models.trigger, |v| *v = pending_trigger);
-        host.request_redraw(acx.window);
+        host.update_model(&models.open_value, |v| *v = pending_value);
+        host.update_model(&models.trigger, |v| *v = pending_trigger);
+        host.request_redraw();
         return;
     }
 
     cancel_timer(host, &models.open_timer);
-    let token = host.next_timer_token();
-    host.push_effect(Effect::SetTimer {
-        window: Some(acx.window),
-        token,
-        after: cfg.open_delay,
-        repeat: None,
-    });
-    let _ = host
-        .models_mut()
-        .update(&models.open_timer, |v| *v = Some(token));
-    host.request_redraw(acx.window);
+    let token = host.set_timer(cfg.open_delay, None);
+    host.update_model(&models.open_timer, |v| *v = Some(token));
+    host.request_redraw();
 }
 
-pub fn open_on_activate(
-    host: &mut dyn UiActionHost,
-    acx: ActionCx,
-    models: &MenuSubmenuModels,
-    value: Arc<str>,
-) {
+pub fn open_on_activate(host: &mut ActionCx<'_>, models: &MenuSubmenuModels, value: Arc<str>) {
     cancel_timer(host, &models.close_timer);
     cancel_timer(host, &models.open_timer);
     cancel_timer(host, &models.pointer_grace_timer);
-    let _ = host
-        .models_mut()
-        .update(&models.pointer_grace_intent, |v| *v = None);
-    let _ = host
-        .models_mut()
-        .update(&models.pending_open_value, |v| *v = None);
-    let _ = host
-        .models_mut()
-        .update(&models.pending_open_trigger, |v| *v = None);
-    let _ = host
-        .models_mut()
-        .update(&models.focus_target, |v| *v = None);
-    let _ = host
-        .models_mut()
-        .update(&models.focus_retry_attempts, |v| *v = 0);
-    let _ = host
-        .models_mut()
-        .update(&models.open_value, |v| *v = Some(value));
-    let _ = host
-        .models_mut()
-        .update(&models.trigger, |v| *v = Some(acx.target));
-    host.request_redraw(acx.window);
+    host.update_model(&models.pointer_grace_intent, |v| *v = None);
+    host.update_model(&models.pending_open_value, |v| *v = None);
+    host.update_model(&models.pending_open_trigger, |v| *v = None);
+    host.update_model(&models.focus_target, |v| *v = None);
+    host.update_model(&models.focus_retry_attempts, |v| *v = 0);
+    host.update_model(&models.open_value, |v| *v = Some(value));
+    let target = host.target();
+    host.update_model(&models.trigger, |v| *v = Some(target));
+    host.request_redraw();
 }
 
 pub fn open_on_arrow_right(
-    host: &mut dyn UiActionHost,
-    acx: ActionCx,
+    host: &mut ActionCx<'_>,
     models: &MenuSubmenuModels,
     trigger_id: GlobalElementId,
     value: Arc<str>,
@@ -1471,73 +1269,37 @@ pub fn open_on_arrow_right(
     cancel_timer(host, &models.close_timer);
     cancel_timer(host, &models.open_timer);
     cancel_timer(host, &models.pointer_grace_timer);
-    let _ = host
-        .models_mut()
-        .update(&models.pointer_grace_intent, |v| *v = None);
-    let _ = host
-        .models_mut()
-        .update(&models.pending_open_value, |v| *v = None);
-    let _ = host
-        .models_mut()
-        .update(&models.pending_open_trigger, |v| *v = None);
-    let _ = host
-        .models_mut()
-        .update(&models.focus_target, |v| *v = None);
-    let _ = host
-        .models_mut()
-        .update(&models.focus_retry_attempts, |v| *v = 0);
+    host.update_model(&models.pointer_grace_intent, |v| *v = None);
+    host.update_model(&models.pending_open_value, |v| *v = None);
+    host.update_model(&models.pending_open_trigger, |v| *v = None);
+    host.update_model(&models.focus_target, |v| *v = None);
+    host.update_model(&models.focus_retry_attempts, |v| *v = 0);
 
-    let _ = host
-        .models_mut()
-        .update(&models.open_value, |v| *v = Some(value));
-    let _ = host
-        .models_mut()
-        .update(&models.trigger, |v| *v = Some(trigger_id));
+    host.update_model(&models.open_value, |v| *v = Some(value));
+    host.update_model(&models.trigger, |v| *v = Some(trigger_id));
 
-    let token = host.next_timer_token();
-    host.push_effect(Effect::SetTimer {
-        window: Some(acx.window),
-        token,
-        after: focus_delay,
-        repeat: None,
-    });
-    let _ = host
-        .models_mut()
-        .update(&models.focus_timer, |v| *v = Some(token));
-    host.request_redraw(acx.window);
+    let token = host.set_timer(focus_delay, None);
+    host.update_model(&models.focus_timer, |v| *v = Some(token));
+    host.request_redraw();
 }
 
-pub fn close_on_arrow_left(host: &mut dyn UiActionHost, acx: ActionCx, models: &MenuSubmenuModels) {
-    let _ = host.models_mut().update(&models.open_value, |v| *v = None);
-    let _ = host.models_mut().update(&models.trigger, |v| *v = None);
-    let _ = host.models_mut().update(&models.geometry, |v| *v = None);
-    let _ = host
-        .models_mut()
-        .update(&models.pointer_grace_intent, |v| *v = None);
-    let _ = host
-        .models_mut()
-        .update(&models.pending_open_value, |v| *v = None);
-    let _ = host
-        .models_mut()
-        .update(&models.pending_open_trigger, |v| *v = None);
+pub fn close_on_arrow_left(host: &mut ActionCx<'_>, models: &MenuSubmenuModels) {
+    host.update_model(&models.open_value, |v| *v = None);
+    host.update_model(&models.trigger, |v| *v = None);
+    host.update_model(&models.geometry, |v| *v = None);
+    host.update_model(&models.pointer_grace_intent, |v| *v = None);
+    host.update_model(&models.pending_open_value, |v| *v = None);
+    host.update_model(&models.pending_open_trigger, |v| *v = None);
     cancel_timer(host, &models.open_timer);
     cancel_timer(host, &models.close_timer);
     cancel_timer(host, &models.pointer_grace_timer);
     cancel_timer(host, &models.focus_timer);
-    host.request_redraw(acx.window);
+    host.request_redraw();
 }
 
-pub fn close_and_restore_trigger(
-    host: &mut dyn UiFocusActionHost,
-    acx: ActionCx,
-    models: &MenuSubmenuModels,
-) {
-    let trigger = host
-        .models_mut()
-        .read(&models.trigger, |v| *v)
-        .ok()
-        .flatten();
-    close_on_arrow_left(host, acx, models);
+pub fn close_and_restore_trigger(host: &mut FocusActionCx<'_>, models: &MenuSubmenuModels) {
+    let trigger = host.read_model(&models.trigger, |v| *v).flatten();
+    close_on_arrow_left(host.as_action(), models);
     if let Some(trigger) = trigger {
         host.request_focus(trigger);
     }
@@ -1548,12 +1310,12 @@ pub fn submenu_item_close_key_handler(
     dir: LayoutDirection,
 ) -> fret_ui::action::OnKeyDown {
     #[allow(clippy::arc_with_non_send_sync)]
-    Arc::new(move |host, acx, down| {
+    Arc::new(move |host, down| {
         if down.repeat {
             return false;
         }
         if down.key == fret_core::KeyCode::Escape {
-            close_and_restore_trigger(host, acx, &models);
+            close_and_restore_trigger(host, &models);
             return true;
         }
         let is_close_key = matches!(
@@ -1564,13 +1326,13 @@ pub fn submenu_item_close_key_handler(
         if !is_close_key {
             return false;
         }
-        close_and_restore_trigger(host, acx, &models);
+        close_and_restore_trigger(host, &models);
         true
     })
 }
 
-pub fn focus_first_available_on_open<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn focus_first_available_on_open(
+    cx: &mut ElementContext<'_>,
     models: &MenuSubmenuModels,
     item_id: GlobalElementId,
     disabled: bool,
@@ -1585,14 +1347,131 @@ pub fn focus_first_available_on_open<H: UiHost>(
 mod tests {
     use super::*;
 
-    use std::cell::Cell;
     use std::sync::Arc;
 
-    use fret_app::App;
-    use fret_core::{AppWindowId, Point, Px, Rect, Size};
-    use fret_runtime::Effect;
-    use fret_ui::GlobalElementId;
-    use fret_ui::action::{ActionCx, UiActionHost, UiFocusActionHost};
+    use fret_core::{
+        AppWindowId, MaterialDescriptor, MaterialId, MaterialRegistrationError, PathCommand,
+        PathConstraints, PathId, PathMetrics, PathService, PathStyle, Point, Px, Rect, Size, SvgId,
+        SvgService, TextBlobId, TextConstraints, TextInput, TextMetrics, TextService,
+    };
+    use fret_runtime::Application;
+    use fret_ui::action::{ActionCx, FocusActionCx};
+    use fret_ui::element::PressableProps;
+    use fret_ui::{GlobalElementId, UiTree};
+
+    #[derive(Default)]
+    struct FakeServices;
+
+    impl TextService for FakeServices {
+        fn prepare(
+            &mut self,
+            _input: &TextInput,
+            _constraints: TextConstraints,
+        ) -> (TextBlobId, TextMetrics) {
+            (
+                TextBlobId::default(),
+                TextMetrics {
+                    size: Size::new(Px(0.0), Px(0.0)),
+                    baseline: Px(0.0),
+                },
+            )
+        }
+
+        fn release(&mut self, _blob: TextBlobId) {}
+    }
+
+    impl PathService for FakeServices {
+        fn prepare(
+            &mut self,
+            _commands: &[PathCommand],
+            _style: PathStyle,
+            _constraints: PathConstraints,
+        ) -> (PathId, PathMetrics) {
+            (PathId::default(), PathMetrics::default())
+        }
+
+        fn release(&mut self, _path: PathId) {}
+    }
+
+    impl SvgService for FakeServices {
+        fn register_svg(&mut self, _bytes: &[u8]) -> SvgId {
+            SvgId::default()
+        }
+
+        fn unregister_svg(&mut self, _svg: SvgId) -> bool {
+            true
+        }
+    }
+
+    impl fret_core::MaterialService for FakeServices {
+        fn register_material(
+            &mut self,
+            _desc: MaterialDescriptor,
+        ) -> Result<MaterialId, MaterialRegistrationError> {
+            Err(MaterialRegistrationError::Unsupported)
+        }
+
+        fn unregister_material(&mut self, _id: MaterialId) -> bool {
+            true
+        }
+    }
+
+    fn invoke_action<R>(
+        ui: &mut UiTree,
+        app: &mut Application,
+        window: AppWindowId,
+        target: GlobalElementId,
+        invoke: impl FnOnce(&mut ActionCx<'_>) -> R,
+    ) -> R {
+        ui.invoke_action(app, window, target, invoke)
+    }
+
+    fn invoke_focus_action<R>(
+        ui: &mut UiTree,
+        app: &mut Application,
+        window: AppWindowId,
+        target: GlobalElementId,
+        invoke: impl FnOnce(&mut FocusActionCx<'_>) -> R,
+    ) -> R {
+        ui.invoke_focus_action(app, window, target, invoke)
+    }
+
+    fn mount_focus_target(
+        ui: &mut UiTree,
+        app: &mut Application,
+        window: AppWindowId,
+    ) -> (GlobalElementId, fret_core::NodeId) {
+        let mut services = FakeServices;
+        let bounds = Rect::new(Point::new(Px(0.0), Px(0.0)), Size::new(Px(100.0), Px(40.0)));
+        let mut target = None;
+        let root = fret_ui::declarative::render_root(
+            ui,
+            app,
+            &mut services,
+            window,
+            bounds,
+            "menu-sub-focus-target",
+            |cx| {
+                vec![cx.pressable_with_id(
+                    PressableProps {
+                        focusable: true,
+                        ..Default::default()
+                    },
+                    |_cx, _state, id| {
+                        target = Some(id);
+                        Vec::new()
+                    },
+                )]
+            },
+        );
+        ui.set_root(root);
+
+        let target = target.expect("focus target element id");
+        let node = ui
+            .live_attached_node_for_element(app, target)
+            .expect("focus target node");
+        (target, node)
+    }
 
     #[test]
     fn default_pointer_grace_timeout_matches_radix() {
@@ -1641,44 +1520,7 @@ mod tests {
         );
     }
 
-    struct Host<'a> {
-        app: &'a mut App,
-        last_focus_requested: Cell<Option<GlobalElementId>>,
-    }
-
-    impl UiActionHost for Host<'_> {
-        fn models_mut(&mut self) -> &mut fret_runtime::ModelStore {
-            self.app.models_mut()
-        }
-
-        fn push_effect(&mut self, effect: Effect) {
-            self.app.push_effect(effect);
-        }
-
-        fn request_redraw(&mut self, window: AppWindowId) {
-            self.app.request_redraw(window);
-        }
-
-        fn next_timer_token(&mut self) -> TimerToken {
-            self.app.next_timer_token()
-        }
-
-        fn next_clipboard_token(&mut self) -> fret_runtime::ClipboardToken {
-            self.app.next_clipboard_token()
-        }
-
-        fn next_share_sheet_token(&mut self) -> fret_runtime::ShareSheetToken {
-            self.app.next_share_sheet_token()
-        }
-    }
-
-    impl UiFocusActionHost for Host<'_> {
-        fn request_focus(&mut self, target: GlobalElementId) {
-            self.last_focus_requested.set(Some(target));
-        }
-    }
-
-    fn new_models(app: &mut App) -> MenuSubmenuModels {
+    fn new_models(app: &mut Application) -> MenuSubmenuModels {
         MenuSubmenuModels {
             open_value: app.models_mut().insert(None),
             trigger: app.models_mut().insert(None),
@@ -1714,56 +1556,48 @@ mod tests {
     #[test]
     fn submenu_trigger_hover_does_not_switch_while_pointer_in_grace_polygon() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut host = Host {
-            app: &mut app,
-            last_focus_requested: Cell::new(None),
-        };
+        let mut app = Application::new();
+        let mut ui = UiTree::new();
+        ui.set_window(window);
 
-        let models = new_models(host.app);
+        let models = new_models(&mut app);
         let cfg = MenuSubmenuConfig::default();
 
-        let _ = host
+        let _ = app
             .models_mut()
             .update(&models.open_value, |v| *v = Some(Arc::from("a")));
-        let _ = host.models_mut().update(&models.last_pointer, |v| {
+        let _ = app.models_mut().update(&models.last_pointer, |v| {
             *v = Some(Point::new(Px(12.0), Px(5.0)))
         });
-        let _ = host.models_mut().update(&models.pointer_dir, |v| {
+        let _ = app.models_mut().update(&models.pointer_dir, |v| {
             *v = Some(pointer_grace_intent::GraceSide::Right)
         });
-        let _ = host.models_mut().update(&models.pointer_grace_intent, |v| {
+        let _ = app.models_mut().update(&models.pointer_grace_intent, |v| {
             *v = Some(right_side_grace_intent())
         });
 
-        handle_sub_trigger_hover_change(
-            &mut host,
-            ActionCx {
-                window,
-                target: GlobalElementId(1),
-            },
-            &models,
-            cfg,
-            GlobalElementId(2),
-            true,
-            Arc::from("b"),
-        );
+        invoke_action(&mut ui, &mut app, window, GlobalElementId(1), |cx| {
+            handle_sub_trigger_hover_change(
+                cx,
+                &models,
+                cfg,
+                GlobalElementId(2),
+                true,
+                Arc::from("b"),
+            )
+        });
 
-        let open_value = host
-            .models_mut()
+        let open_value = app
+            .models()
             .read(&models.open_value, |v| v.clone())
             .ok()
             .flatten();
-        let pending_open = host
-            .models_mut()
+        let pending_open = app
+            .models()
             .read(&models.pending_open_value, |v| v.clone())
             .ok()
             .flatten();
-        let open_timer = host
-            .models_mut()
-            .read(&models.open_timer, |v| *v)
-            .ok()
-            .flatten();
+        let open_timer = app.models().read(&models.open_timer, |v| *v).ok().flatten();
 
         assert_eq!(open_value.as_deref(), Some("a"));
         assert!(pending_open.is_none());
@@ -1773,56 +1607,49 @@ mod tests {
     #[test]
     fn submenu_open_timer_defers_switch_while_pointer_in_grace_polygon() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut host = Host {
-            app: &mut app,
-            last_focus_requested: Cell::new(None),
-        };
+        let mut app = Application::new();
+        let mut ui = UiTree::new();
+        ui.set_window(window);
 
-        let models = new_models(host.app);
+        let models = new_models(&mut app);
         let cfg = MenuSubmenuConfig::default();
 
-        let _ = host
+        let _ = app
             .models_mut()
             .update(&models.open_value, |v| *v = Some(Arc::from("a")));
-        let _ = host
+        let _ = app
             .models_mut()
             .update(&models.pending_open_value, |v| *v = Some(Arc::from("b")));
-        let _ = host.models_mut().update(&models.last_pointer, |v| {
+        let _ = app.models_mut().update(&models.last_pointer, |v| {
             *v = Some(Point::new(Px(12.0), Px(5.0)))
         });
-        let _ = host.models_mut().update(&models.pointer_dir, |v| {
+        let _ = app.models_mut().update(&models.pointer_dir, |v| {
             *v = Some(pointer_grace_intent::GraceSide::Right)
         });
-        let _ = host.models_mut().update(&models.pointer_grace_intent, |v| {
+        let _ = app.models_mut().update(&models.pointer_grace_intent, |v| {
             *v = Some(right_side_grace_intent())
         });
 
-        let token = host.next_timer_token();
-        let _ = host
+        let token = app.next_timer_token();
+        let _ = app
             .models_mut()
             .update(&models.open_timer, |v| *v = Some(token));
 
         let on_timer = on_timer_handler(models.clone(), cfg);
-        assert!(on_timer(
-            &mut host,
-            ActionCx {
-                window,
-                target: GlobalElementId(1),
-            },
-            token
+        assert!(invoke_focus_action(
+            &mut ui,
+            &mut app,
+            window,
+            GlobalElementId(1),
+            |cx| on_timer(cx, token),
         ));
 
-        let open_value = host
-            .models_mut()
+        let open_value = app
+            .models()
             .read(&models.open_value, |v| v.clone())
             .ok()
             .flatten();
-        let open_timer = host
-            .models_mut()
-            .read(&models.open_timer, |v| *v)
-            .ok()
-            .flatten();
+        let open_timer = app.models().read(&models.open_timer, |v| *v).ok().flatten();
 
         assert_eq!(open_value.as_deref(), Some("a"));
         assert!(open_timer.is_some_and(|t| t != token));
@@ -1831,72 +1658,56 @@ mod tests {
     #[test]
     fn submenu_trigger_hover_switches_to_sibling_when_outside_grace_polygon() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut host = Host {
-            app: &mut app,
-            last_focus_requested: Cell::new(None),
-        };
+        let mut app = Application::new();
+        let mut ui = UiTree::new();
+        ui.set_window(window);
 
-        let models = new_models(host.app);
+        let models = new_models(&mut app);
         let cfg = MenuSubmenuConfig::default();
         let old_trigger = GlobalElementId(10);
         let new_trigger = GlobalElementId(11);
 
-        let _ = host
+        let _ = app
             .models_mut()
             .update(&models.open_value, |v| *v = Some(Arc::from("a")));
-        let _ = host
+        let _ = app
             .models_mut()
             .update(&models.trigger, |v| *v = Some(old_trigger));
-        let _ = host.models_mut().update(&models.last_pointer, |v| {
+        let _ = app.models_mut().update(&models.last_pointer, |v| {
             *v = Some(Point::new(Px(200.0), Px(40.0)))
         });
-        let _ = host.models_mut().update(&models.pointer_dir, |v| {
+        let _ = app.models_mut().update(&models.pointer_dir, |v| {
             *v = Some(pointer_grace_intent::GraceSide::Left)
         });
 
-        handle_sub_trigger_hover_change(
-            &mut host,
-            ActionCx {
-                window,
-                target: old_trigger,
-            },
-            &models,
-            cfg,
-            new_trigger,
-            true,
-            Arc::from("b"),
-        );
+        invoke_action(&mut ui, &mut app, window, old_trigger, |cx| {
+            handle_sub_trigger_hover_change(cx, &models, cfg, new_trigger, true, Arc::from("b"))
+        });
 
-        let armed = host
-            .models_mut()
+        let armed = app
+            .models()
             .read(&models.open_timer, |v| *v)
             .ok()
             .flatten()
             .expect("expected sibling hover to arm an open timer");
 
         let on_timer = on_timer_handler(models.clone(), cfg);
-        assert!(on_timer(
-            &mut host,
-            ActionCx {
-                window,
-                target: new_trigger,
-            },
-            armed
+        assert!(invoke_focus_action(
+            &mut ui,
+            &mut app,
+            window,
+            new_trigger,
+            |cx| on_timer(cx, armed),
         ));
 
-        let open_value = host
-            .models_mut()
+        let open_value = app
+            .models()
             .read(&models.open_value, |v| v.clone())
             .ok()
             .flatten();
-        let trigger = host
-            .models_mut()
-            .read(&models.trigger, |v| *v)
-            .ok()
-            .flatten();
-        let pending_open = host
-            .models_mut()
+        let trigger = app.models().read(&models.trigger, |v| *v).ok().flatten();
+        let pending_open = app
+            .models()
             .read(&models.pending_open_value, |v| v.clone())
             .ok()
             .flatten();
@@ -1909,61 +1720,55 @@ mod tests {
     #[test]
     fn focus_timer_retries_until_submenu_focus_target_is_ready() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut host = Host {
-            app: &mut app,
-            last_focus_requested: Cell::new(None),
-        };
+        let mut app = Application::new();
+        let mut ui = UiTree::new();
+        ui.set_window(window);
 
-        let models = new_models(host.app);
+        let models = new_models(&mut app);
         let cfg = MenuSubmenuConfig::default();
 
-        let token = host.next_timer_token();
-        let _ = host
+        let token = app.next_timer_token();
+        let _ = app
             .models_mut()
             .update(&models.focus_timer, |v| *v = Some(token));
 
         let on_timer = on_timer_handler(models.clone(), cfg);
-        assert!(on_timer(
-            &mut host,
-            ActionCx {
-                window,
-                target: GlobalElementId(1),
-            },
-            token,
+        assert!(invoke_focus_action(
+            &mut ui,
+            &mut app,
+            window,
+            GlobalElementId(1),
+            |cx| on_timer(cx, token),
         ));
 
-        let retry_token = host
-            .models_mut()
+        let retry_token = app
+            .models()
             .read(&models.focus_timer, |v| *v)
             .ok()
             .flatten()
             .expect("retry timer should be armed");
         assert_ne!(retry_token, token);
         assert_eq!(
-            host.models_mut()
-                .read(&models.focus_retry_attempts, |v| *v)
-                .ok(),
+            app.models().read(&models.focus_retry_attempts, |v| *v).ok(),
             Some(1)
         );
-        assert_eq!(host.last_focus_requested.get(), None);
+        assert_eq!(ui.focus(), None);
 
-        let target = GlobalElementId(99);
-        let _ = host
+        let (target, target_node) = mount_focus_target(&mut ui, &mut app, window);
+        let _ = app
             .models_mut()
             .update(&models.focus_target, |v| *v = Some(target));
-        assert!(on_timer(
-            &mut host,
-            ActionCx {
-                window,
-                target: GlobalElementId(1),
-            },
-            retry_token,
+        assert!(invoke_focus_action(
+            &mut ui,
+            &mut app,
+            window,
+            GlobalElementId(1),
+            |cx| on_timer(cx, retry_token),
         ));
 
-        assert_eq!(host.last_focus_requested.get(), Some(target));
+        assert_eq!(ui.focus(), Some(target_node));
         assert!(
-            host.models_mut()
+            app.models()
                 .read(&models.focus_timer, |v| *v)
                 .ok()
                 .flatten()
@@ -1971,9 +1776,7 @@ mod tests {
             "focus timer should clear after successful focus"
         );
         assert_eq!(
-            host.models_mut()
-                .read(&models.focus_retry_attempts, |v| *v)
-                .ok(),
+            app.models().read(&models.focus_retry_attempts, |v| *v).ok(),
             Some(0)
         );
     }
@@ -1981,40 +1784,37 @@ mod tests {
     #[test]
     fn pointer_grace_timer_clears_grace_intent() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut host = Host {
-            app: &mut app,
-            last_focus_requested: Cell::new(None),
-        };
+        let mut app = Application::new();
+        let mut ui = UiTree::new();
+        ui.set_window(window);
 
-        let models = new_models(host.app);
+        let models = new_models(&mut app);
         let cfg = MenuSubmenuConfig::default();
 
-        let token = host.next_timer_token();
-        let _ = host
+        let token = app.next_timer_token();
+        let _ = app
             .models_mut()
             .update(&models.pointer_grace_timer, |v| *v = Some(token));
-        let _ = host.models_mut().update(&models.pointer_grace_intent, |v| {
+        let _ = app.models_mut().update(&models.pointer_grace_intent, |v| {
             *v = Some(right_side_grace_intent())
         });
 
         let on_timer = on_timer_handler(models.clone(), cfg);
-        assert!(on_timer(
-            &mut host,
-            ActionCx {
-                window,
-                target: GlobalElementId(1),
-            },
-            token
+        assert!(invoke_focus_action(
+            &mut ui,
+            &mut app,
+            window,
+            GlobalElementId(1),
+            |cx| on_timer(cx, token),
         ));
 
-        let intent = host
-            .models_mut()
+        let intent = app
+            .models()
             .read(&models.pointer_grace_intent, |v| *v)
             .ok()
             .flatten();
-        let armed = host
-            .models_mut()
+        let armed = app
+            .models()
             .read(&models.pointer_grace_timer, |v| *v)
             .ok()
             .flatten();

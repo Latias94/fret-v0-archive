@@ -1,13 +1,13 @@
 use std::sync::Arc;
 
 use fret_ui::element::{AnyElement, LayoutStyle, Length};
-use fret_ui::{ElementContext, GlobalElementId, UiHost};
+use fret_ui::{ElementContext, GlobalElementId};
 
 use super::BuiltTabItem;
 use crate::primitives::tabs;
 
-pub(super) fn render_selected_tab_panel<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn render_selected_tab_panel(
+    cx: &mut ElementContext<'_>,
     selected: Option<Arc<str>>,
     selected_trigger_id: Option<GlobalElementId>,
     items: Vec<BuiltTabItem>,

@@ -1,7 +1,7 @@
 use super::*;
 
 pub(in crate::imui::facade_writer) fn drag_source_with_options<
-    H: UiHost,
+    H,
     W: UiWriterImUiFacadeExt<H> + ?Sized,
     T: std::any::Any,
 >(
@@ -14,7 +14,7 @@ pub(in crate::imui::facade_writer) fn drag_source_with_options<
 }
 
 pub(in crate::imui::facade_writer) fn drop_target_with_options<
-    H: UiHost,
+    H,
     W: UiWriterImUiFacadeExt<H> + ?Sized,
     T: std::any::Any,
 >(

@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use fret_core::Modifiers;
-use fret_ui::{ElementContext, GlobalElementId, UiHost};
+use fret_ui::{ElementContext, GlobalElementId};
 
 use super::super::LongPressSignalState;
 
@@ -15,8 +15,8 @@ struct ImUiPointerClickModifiersStore {
     by_element: HashMap<GlobalElementId, fret_runtime::Model<Modifiers>>,
 }
 
-pub(in crate::imui) fn long_press_signal_model_for<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(in crate::imui) fn long_press_signal_model_for(
+    cx: &mut ElementContext<'_>,
     id: GlobalElementId,
 ) -> fret_runtime::Model<LongPressSignalState> {
     cx.app
@@ -28,8 +28,8 @@ pub(in crate::imui) fn long_press_signal_model_for<H: UiHost>(
         })
 }
 
-pub(in crate::imui) fn pointer_click_modifiers_model_for<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(in crate::imui) fn pointer_click_modifiers_model_for(
+    cx: &mut ElementContext<'_>,
     id: GlobalElementId,
 ) -> fret_runtime::Model<Modifiers> {
     cx.app

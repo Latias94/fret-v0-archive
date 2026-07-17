@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
 use fret_core::Color;
+use fret_ui::ElementContext;
 use fret_ui::element::AnyElement;
-use fret_ui::{ElementContext, UiHost};
 
 use crate::imui::control_chrome;
 
@@ -26,9 +26,9 @@ impl ButtonVisualContent {
         }
     }
 
-    pub(in crate::imui::button_controls) fn children<H: UiHost>(
+    pub(in crate::imui::button_controls) fn children(
         self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
     ) -> Vec<AnyElement> {
         let Some(foreground) = self.foreground else {
             return Vec::new();

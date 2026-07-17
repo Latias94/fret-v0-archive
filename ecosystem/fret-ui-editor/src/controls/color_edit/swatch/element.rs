@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use fret_core::{Corners, Px, SemanticsRole};
 use fret_ui::element::{AnyElement, LayoutStyle, Length, PressableA11y, PressableProps, SizeStyle};
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 
 use crate::primitives::style::EditorStyle;
 use crate::primitives::{EditorDensity, EditorTokenKeys};
@@ -16,8 +16,8 @@ use super::visual::{ColorSwatchVisualArgs, color_swatch_visual};
 use crate::controls::color_edit::ColorEditDragDropPayload;
 use crate::controls::color_edit::drag_drop::{install_color_drag_source, update_color_drop_target};
 
-pub(in crate::controls::color_edit) fn color_swatch<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(in crate::controls::color_edit) fn color_swatch(
+    cx: &mut ElementContext<'_>,
     args: ColorEditSwatchArgs,
 ) -> AnyElement {
     let ColorEditSwatchArgs {

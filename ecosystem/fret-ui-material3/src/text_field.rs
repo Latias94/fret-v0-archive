@@ -21,7 +21,7 @@ use fret_ui::element::{
     TextInputProps, VisualTransformProps,
 };
 use fret_ui::elements::ElementContext;
-use fret_ui::{GlobalElementId, Invalidation, TextAreaStyle, Theme, UiHost};
+use fret_ui::{GlobalElementId, Invalidation, TextAreaStyle, Theme};
 use fret_ui_kit::declarative::controllable_state;
 use fret_ui_kit::typography::{self, TextIntent};
 use fret_ui_kit::{
@@ -176,8 +176,8 @@ fn maybe_force_strut_from_style(mut style: fret_core::TextStyle) -> fret_core::T
     style
 }
 
-fn material_text_field_input_text_style<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn material_text_field_input_text_style(
+    cx: &mut ElementContext<'_>,
     multiline: bool,
     stable_line_boxes: bool,
 ) -> TextStyle {
@@ -333,8 +333,8 @@ impl TextField {
         }
     }
 
-    pub fn new_controllable<H: UiHost>(
-        cx: &mut ElementContext<'_, H>,
+    pub fn new_controllable(
+        cx: &mut ElementContext<'_>,
         value: Option<Model<String>>,
         default_value: impl Into<String>,
     ) -> Self {
@@ -343,7 +343,7 @@ impl TextField {
         Self::new(value)
     }
 
-    pub fn uncontrolled<H: UiHost>(cx: &mut ElementContext<'_, H>) -> Self {
+    pub fn uncontrolled(cx: &mut ElementContext<'_>) -> Self {
         Self::new_controllable(cx, None, String::new())
     }
 
@@ -526,7 +526,7 @@ impl TextField {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         cx.scope(|cx| {
             let TextField {
                 model,
@@ -1190,10 +1190,10 @@ impl TextField {
                                         if enabled {
                                             let handler = handler.clone();
                                             cx.pressable_on_pointer_down(Arc::new(
-                                                move |host, action_cx, down: PointerDownCx| {
-                                                    host.request_focus(input_id_for_focus);
+                                                move |action_cx, down: PointerDownCx| {
+                                                    action_cx.request_focus(input_id_for_focus);
                                                     if let Some(ref h) = handler {
-                                                        return h(host, action_cx, down);
+                                                        return h(action_cx, down);
                                                     }
                                                     PressablePointerDownResult::Continue
                                                 },
@@ -1341,10 +1341,10 @@ impl TextField {
                                         if enabled {
                                             let handler = handler.clone();
                                             cx.pressable_on_pointer_down(Arc::new(
-                                                move |host, action_cx, down: PointerDownCx| {
-                                                    host.request_focus(input_id_for_focus);
+                                                move |action_cx, down: PointerDownCx| {
+                                                    action_cx.request_focus(input_id_for_focus);
                                                     if let Some(ref h) = handler {
-                                                        return h(host, action_cx, down);
+                                                        return h(action_cx, down);
                                                     }
                                                     PressablePointerDownResult::Continue
                                                 },
@@ -1361,7 +1361,7 @@ impl TextField {
 
                                         vec![cx.pointer_region(props, move |cx| {
                                             cx.pointer_region_on_pointer_down(Arc::new(
-                                                |_host, _cx, _down| false,
+                                                |_action_cx, _down| false,
                                             ));
 
                                             let pressed = enabled && state.pressed;
@@ -1478,8 +1478,8 @@ impl TextField {
     }
 }
 
-fn text_field_label<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn text_field_label(
+    cx: &mut ElementContext<'_>,
     token_namespace: TextFieldTokenNamespace,
     variant: TextFieldVariant,
     text: Arc<str>,
@@ -1541,8 +1541,8 @@ fn text_field_label<H: UiHost>(
     label
 }
 
-fn text_field_supporting_text<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn text_field_supporting_text(
+    cx: &mut ElementContext<'_>,
     token_namespace: TextFieldTokenNamespace,
     variant: TextFieldVariant,
     text: Arc<str>,
@@ -1594,8 +1594,8 @@ fn text_field_supporting_text<H: UiHost>(
     supporting_text
 }
 
-fn text_field_widget_states<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn text_field_widget_states(
+    cx: &mut ElementContext<'_>,
     hovered: bool,
     focused: bool,
     disabled: bool,
@@ -1668,8 +1668,8 @@ fn apply_text_field_input_overrides(
 #[cfg(test)]
 mod controllable_state_tests {
     use super::*;
-    use fret_app::App;
     use fret_core::{AppWindowId, Point, Rect, Size};
+    use fret_runtime::Application;
     use fret_ui::elements::with_element_cx;
     use fret_ui_kit::declarative::model_watch::ModelWatchExt as _;
 
@@ -1683,7 +1683,7 @@ mod controllable_state_tests {
     #[test]
     fn text_field_new_controllable_uses_controlled_value_when_provided() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let controlled = app.models_mut().insert(String::from("alpha"));
 
         with_element_cx(
@@ -1701,7 +1701,7 @@ mod controllable_state_tests {
     #[test]
     fn text_field_new_controllable_applies_default_value() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         with_element_cx(&mut app, window, bounds(), "m3-text-field-default", |cx| {
             let field = TextField::new_controllable(cx, None, "hello");
@@ -1717,7 +1717,7 @@ mod controllable_state_tests {
     #[test]
     fn text_field_uncontrolled_multiple_instances_do_not_share_models() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         with_element_cx(
             &mut app,

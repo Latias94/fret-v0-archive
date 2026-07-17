@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use fret_core::SemanticsRole;
 use fret_ui::element::{AnyElement, SemanticsProps};
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 use fret_ui_kit::declarative::style as decl_style;
 use fret_ui_kit::{ChromeRefinement, ColorFallback, ColorRef, LayoutRefinement, Radius, Space};
 
@@ -90,7 +90,7 @@ impl WorkflowPanel {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
         let base_chrome = ChromeRefinement::default()
             .rounded(Radius::Md)
@@ -144,7 +144,7 @@ mod ui_builder_integration_tests {
             T: fret_ui_kit::UiPatchTarget
                 + fret_ui_kit::UiSupportsChrome
                 + fret_ui_kit::UiSupportsLayout
-                + fret_ui_kit::IntoUiElement<fret_app::App>,
+                + fret_ui_kit::IntoUiElement,
         >() {
         }
         assert_chrome_layout::<WorkflowPanel>();

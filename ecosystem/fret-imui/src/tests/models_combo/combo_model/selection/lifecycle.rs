@@ -11,7 +11,7 @@ fn combo_model_lifecycle_reports_edit_on_option_pick() {
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
 
@@ -78,7 +78,7 @@ fn combo_model_lifecycle_reports_edit_on_option_pick() {
     );
     click_at(&mut ui, &mut app, &mut services, trigger);
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let activated_out = activated.clone();
     let deactivated_out = deactivated.clone();
     let edited_out = edited.clone();
@@ -133,7 +133,7 @@ fn combo_model_lifecycle_reports_edit_on_option_pick() {
     );
     click_at(&mut ui, &mut app, &mut services, first_option);
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let activated_out = activated.clone();
     let deactivated_out = deactivated.clone();
     let edited_out = edited.clone();

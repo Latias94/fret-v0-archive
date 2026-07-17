@@ -81,7 +81,7 @@ impl PathService for DummyServices {
 }
 
 fn drive_frame(
-    app: &mut App,
+    app: &mut Application,
     services: &mut DummyServices,
     window: AppWindowId,
     state: &mut UiGalleryWindowState,
@@ -93,7 +93,7 @@ fn drive_frame(
     state.ui.paint_all(app, services, bounds, &mut scene, 1.0);
 }
 
-fn ui_tree_stats(ui: &UiTree<App>, root: fret_core::NodeId) -> (usize, usize) {
+fn ui_tree_stats(ui: &UiTree, root: fret_core::NodeId) -> (usize, usize) {
     let mut max_depth: usize = 0;
     let mut node_count: usize = 0;
 
@@ -272,7 +272,7 @@ fn nav_to_datatable_does_not_stack_overflow_with_wgpu_renderer_services() {
 fn nav_to_datatable_repro_on_small_stack() {
     #[stacksafe::stacksafe]
     fn render_ui_stacksafe(
-        app: &mut App,
+        app: &mut Application,
         services: &mut fret_render::Renderer,
         window: AppWindowId,
         state: &mut UiGalleryWindowState,

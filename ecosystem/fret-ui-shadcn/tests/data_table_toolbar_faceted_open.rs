@@ -1,5 +1,5 @@
-use fret_app::App;
 use fret_core::{AppWindowId, FrameId, Point, Px, Rect, Size as CoreSize};
+use fret_runtime::Application;
 use fret_ui::tree::UiTree;
 use fret_ui_kit::OverlayController;
 use fret_ui_shadcn::facade as shadcn;
@@ -23,8 +23,8 @@ mod timers;
 use timers::TimerQueue;
 
 fn render_frame(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     window: AppWindowId,
     bounds: Rect,
@@ -100,7 +100,7 @@ fn data_table_toolbar_faceted_trigger_opens_palette_input() {
         CoreSize::new(Px(900.0), Px(320.0)),
     );
 
-    let mut app = App::new();
+    let mut app = Application::new();
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
         &mut app,
         fret_ui_shadcn::facade::themes::ShadcnBaseColor::Neutral,
@@ -117,7 +117,7 @@ fn data_table_toolbar_faceted_trigger_opens_palette_input() {
     );
     let state = app.models_mut().insert(TableState::default());
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
     let mut timers = TimerQueue::default();

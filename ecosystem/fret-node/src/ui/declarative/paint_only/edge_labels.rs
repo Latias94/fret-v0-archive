@@ -1,12 +1,12 @@
 use std::sync::Arc;
 
 use fret_core::{Corners, Point, Px, Rect, SemanticsRole};
+use fret_ui::ElementContext;
 use fret_ui::element::{
     AnyElement, ContainerProps, InsetEdge, Length, PositionStyle, SemanticsDecoration,
     SpacingEdges, SpacingLength, TextProps,
 };
 use fret_ui::layout_constraints::{AvailableSpace, LayoutConstraints, LayoutSize};
-use fret_ui::{ElementContext, UiHost};
 
 use crate::core::{EdgeId, Graph};
 use crate::ui::NodeGraphSurfaceBinding;
@@ -25,8 +25,8 @@ struct EdgeLabelInfo {
     label: Option<Arc<str>>,
 }
 
-pub(super) fn push_edge_label_overlays<H: UiHost + 'static>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn push_edge_label_overlays(
+    cx: &mut ElementContext<'_>,
     overlay_children: &mut Vec<AnyElement>,
     interactive_overlay_children: &mut Vec<AnyElement>,
     binding: &NodeGraphSurfaceBinding,
@@ -34,7 +34,7 @@ pub(super) fn push_edge_label_overlays<H: UiHost + 'static>(
     bounds: Rect,
     zoom: f32,
     style_tokens: &NodeGraphStyle,
-    mut edge_label_renderer: Option<&mut dyn NodeGraphDeclarativeEdgeLabelRenderer<H>>,
+    mut edge_label_renderer: Option<&mut dyn NodeGraphDeclarativeEdgeLabelRenderer>,
 ) {
     let Some(edge_draws) = edge_draws else {
         return;
@@ -143,8 +143,8 @@ fn edge_label_info(
     })
 }
 
-fn edge_label_host_element<H: UiHost + 'static>(
-    cx: &mut ElementContext<'_, H>,
+fn edge_label_host_element(
+    cx: &mut ElementContext<'_>,
     bounds: Rect,
     info: EdgeLabelInfo,
     ordinal: usize,
@@ -216,8 +216,8 @@ fn edge_label_host_element<H: UiHost + 'static>(
     )
 }
 
-fn edge_label_custom_children<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn edge_label_custom_children(
+    cx: &mut ElementContext<'_>,
     children: Vec<AnyElement>,
 ) -> Vec<AnyElement> {
     if children.len() == 1 {
@@ -227,8 +227,8 @@ fn edge_label_custom_children<H: UiHost>(
     vec![cx.container(ContainerProps::default(), move |_cx| children)]
 }
 
-fn edge_label_child<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn edge_label_child(
+    cx: &mut ElementContext<'_>,
     edge: EdgeId,
     label: Arc<str>,
     ordinal: usize,

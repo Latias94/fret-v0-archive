@@ -26,7 +26,7 @@ fn proof_rects() -> ManagedSurfaceProofFrame {
 #[test]
 fn managed_surface_places_declarative_child_roots_from_host_layout() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -125,7 +125,7 @@ fn managed_surface_places_declarative_child_roots_from_host_layout() {
 #[test]
 fn managed_surface_layout_can_measure_child_before_placement() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -196,7 +196,7 @@ fn managed_surface_layout_can_measure_child_before_placement() {
 #[test]
 fn managed_surface_layout_can_limit_hit_testing_to_host_selected_rects() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -286,7 +286,7 @@ fn managed_surface_layout_can_limit_hit_testing_to_host_selected_rects() {
 #[test]
 fn managed_surface_hit_test_mask_clips_full_size_children() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -376,7 +376,7 @@ fn managed_surface_hit_test_mask_clips_full_size_children() {
 #[test]
 fn managed_surface_layout_focus_request_element_survives_same_frame_resolution() {
     fn render_focus_fallback_root(
-        ui: &mut UiTree<TestHost>,
+        ui: &mut UiTree,
         app: &mut TestHost,
         services: &mut FakeTextService,
         window: AppWindowId,
@@ -450,7 +450,7 @@ fn managed_surface_layout_focus_request_element_survives_same_frame_resolution()
     }
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -491,7 +491,7 @@ fn managed_surface_layout_focus_request_element_survives_same_frame_resolution()
 #[test]
 fn managed_surface_paints_child_roots_in_host_selected_order_and_rects() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -607,7 +607,7 @@ fn managed_surface_paints_child_roots_in_host_selected_order_and_rects() {
 #[test]
 fn managed_surface_prepaint_hook_runs_when_enabled() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -667,7 +667,7 @@ fn managed_surface_prepaint_hook_runs_when_enabled() {
 fn managed_surface_dispatches_event_command_and_availability_hooks() {
     let mut app = TestHost::new();
     app.set_global(fret_runtime::PlatformCapabilities::default());
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -777,7 +777,7 @@ fn managed_surface_dispatches_event_command_and_availability_hooks() {
 #[test]
 fn managed_surface_paint_exposes_services_scale_factor_and_child_bounds() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -908,7 +908,7 @@ fn managed_surface_paint_exposes_services_scale_factor_and_child_bounds() {
 #[test]
 fn managed_surface_defers_paint_time_text_release_until_next_paint() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_paint_cache_enabled(false);

@@ -1,7 +1,7 @@
-use fret_app::{App, Effect, ModelId};
 use fret_core::{
     AppWindowId, Event, ImeEvent, KeyCode, Modifiers, MouseButton, MouseButtons, NodeId, Point,
-    PointerEvent, PointerId, PointerType, Px, Rect, Scene, SemanticsRole,
+    PointerEvent, PointerId, PointerType, Px, Rect, Scene, SemanticsAction, SemanticsActionOutcome,
+    SemanticsActionRejectReason, SemanticsActionRequest, SemanticsRole,
 };
 #[cfg(feature = "diagnostics-ws")]
 use fret_diag_protocol::{
@@ -31,7 +31,7 @@ use fret_diag_protocol::{
     UiWindowDecorationsRequestV1, UiWindowHitTestRequestV1, UiWindowStyleMatchV1, UiWindowTargetV1,
     UiWindowZLevelV1,
 };
-use fret_runtime::DragHost as _;
+use fret_runtime::{Application, Effect, ModelId};
 use fret_ui::elements::ElementRuntime;
 use fret_ui::{Invalidation, UiDebugFrameStats, UiDebugHitTest, UiDebugLayerInfo, UiTree};
 use serde::{Deserialize, Serialize};
@@ -142,12 +142,120 @@ mod ui_diagnostics_devtools_ws;
 use snapshot_types::WindowRing;
 pub use snapshot_types::*;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum DiagnosticsSemanticsActionError {
+    PublicationUnavailable,
+    Rejected(SemanticsActionRejectReason),
+    UnsupportedOutcome,
+}
+
+impl std::fmt::Display for DiagnosticsSemanticsActionError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(match self {
+            Self::PublicationUnavailable => "semantics_publication_unavailable",
+            Self::Rejected(reason) => match reason {
+                SemanticsActionRejectReason::WrongWindow => {
+                    "semantics_action_rejected_wrong_window"
+                }
+                SemanticsActionRejectReason::StaleTree => "semantics_action_rejected_stale_tree",
+                SemanticsActionRejectReason::StaleSnapshot => {
+                    "semantics_action_rejected_stale_snapshot"
+                }
+                SemanticsActionRejectReason::StaleTarget => {
+                    "semantics_action_rejected_stale_target"
+                }
+                SemanticsActionRejectReason::BarrierRejected => "semantics_action_rejected_barrier",
+                SemanticsActionRejectReason::UnsupportedAction => {
+                    "semantics_action_rejected_unsupported_action"
+                }
+                SemanticsActionRejectReason::Disabled => "semantics_action_rejected_disabled",
+                SemanticsActionRejectReason::ReadOnly => "semantics_action_rejected_read_only",
+                SemanticsActionRejectReason::ActiveComposition => {
+                    "semantics_action_rejected_active_composition"
+                }
+                SemanticsActionRejectReason::InvalidPayload => {
+                    "semantics_action_rejected_invalid_payload"
+                }
+                SemanticsActionRejectReason::StaleHandler => {
+                    "semantics_action_rejected_stale_handler"
+                }
+                _ => "semantics_action_rejected_unknown_reason",
+            },
+            Self::UnsupportedOutcome => "semantics_action_unsupported_outcome",
+        })
+    }
+}
+
+fn dispatch_diagnostics_semantics_action(
+    ui: &mut UiTree,
+    app: &mut Application,
+    window: AppWindowId,
+    target: NodeId,
+    action: SemanticsAction,
+) -> Result<(), DiagnosticsSemanticsActionError> {
+    let publication = ui
+        .published_semantics_snapshot()
+        .cloned()
+        .ok_or(DiagnosticsSemanticsActionError::PublicationUnavailable)?;
+    let request = SemanticsActionRequest {
+        window,
+        tree: publication.tree(),
+        revision: publication.revision(),
+        target,
+        action,
+    };
+
+    match ui.dispatch_accessibility_action(app, request) {
+        SemanticsActionOutcome::Handled => Ok(()),
+        SemanticsActionOutcome::Rejected(reason) => {
+            Err(DiagnosticsSemanticsActionError::Rejected(reason))
+        }
+        _ => Err(DiagnosticsSemanticsActionError::UnsupportedOutcome),
+    }
+}
+
+#[cfg(test)]
+mod diagnostics_semantics_action_tests {
+    use super::*;
+
+    #[test]
+    fn typed_action_requires_a_published_snapshot() {
+        let mut app = Application::new();
+        let mut ui = UiTree::new();
+
+        assert_eq!(
+            dispatch_diagnostics_semantics_action(
+                &mut ui,
+                &mut app,
+                AppWindowId::default(),
+                NodeId::default(),
+                SemanticsAction::Focus,
+            ),
+            Err(DiagnosticsSemanticsActionError::PublicationUnavailable)
+        );
+    }
+
+    #[test]
+    fn rejection_failure_codes_are_stable_and_machine_readable() {
+        assert_eq!(
+            DiagnosticsSemanticsActionError::Rejected(SemanticsActionRejectReason::StaleSnapshot)
+                .to_string(),
+            "semantics_action_rejected_stale_snapshot"
+        );
+        assert_eq!(
+            DiagnosticsSemanticsActionError::Rejected(SemanticsActionRejectReason::InvalidPayload)
+                .to_string(),
+            "semantics_action_rejected_invalid_payload"
+        );
+    }
+}
+
 /// Writer for `debug.extensions` entries (best-effort, bounded).
 ///
 /// This is an ecosystem-facing seam: external crates can register closures that publish small,
 /// debug-oriented JSON values into the exported diagnostics snapshots.
 pub type UiDebugExtensionWriterV1 =
-    Arc<dyn Fn(&App, AppWindowId) -> Option<serde_json::Value> + 'static>;
+    Arc<dyn Fn(&Application, AppWindowId) -> Option<serde_json::Value> + 'static>;
 
 /// Frame-local real perf span capture for diagnostics trace attribution.
 ///
@@ -271,7 +379,7 @@ include!("ui_diagnostics/service.rs");
 /// - payloads are bounded and may be clipped,
 /// - keys must be lowercase, dot-separated, and end with `.vN` (e.g. `dock.graph.v1`).
 pub fn register_debug_extension_best_effort(
-    app: &mut App,
+    app: &mut Application,
     key: impl Into<String>,
     writer: UiDebugExtensionWriterV1,
 ) {
@@ -289,7 +397,7 @@ pub fn register_debug_extension_best_effort(
 /// - ignore external (non-script) pointer/keyboard input while a script is running (determinism),
 /// - record platform-delivered events into the diagnostics ring buffer (for `event_kind_seen`, etc),
 /// - intercept inspect/pick controls when enabled.
-pub fn maybe_consume_event(app: &mut App, window: AppWindowId, event: &Event) -> bool {
+pub fn maybe_consume_event(app: &mut Application, window: AppWindowId, event: &Event) -> bool {
     #[cfg(feature = "diagnostics")]
     {
         if let Event::Timer { token } = event
@@ -1616,11 +1724,11 @@ mod tests {
     fn command_dispatch_trace_infers_source_test_id_from_semantics_snapshot() {
         use fret_ui::elements::GlobalElementId;
 
-        let mut app = fret_app::App::new();
+        let mut app = fret_runtime::Application::new();
         app.set_global(fret_runtime::PlatformCapabilities::default());
 
         let window = AppWindowId::default();
-        let mut ui: fret_ui::UiTree<fret_app::App> = fret_ui::UiTree::new();
+        let mut ui = fret_ui::UiTree::new();
         ui.set_window(window);
 
         let mut services = FakeUiServices::default();
@@ -4006,7 +4114,7 @@ mod tests {
         svc.inspector.enabled = true;
         svc.inspector.state.help_open_windows.insert(window);
 
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let event = Event::KeyDown {
             key: KeyCode::KeyA,
@@ -4045,7 +4153,7 @@ mod tests {
         svc.inspector.enabled = true;
         svc.inspector.state.help_open_windows.insert(window);
 
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let event = Event::KeyDown {
             key: KeyCode::PageDown,
@@ -4099,12 +4207,12 @@ mod tests {
     #[test]
     fn inspect_overlay_render_keeps_window_runtime_snapshots_authoritative_to_base_ui() {
         fn render_base(
-            app: &mut App,
-            ui: &mut fret_ui::UiTree<App>,
+            app: &mut Application,
+            ui: &mut fret_ui::UiTree,
             services: &mut FakeUiServices,
             window: AppWindowId,
             bounds: Rect,
-            value: fret_app::Model<String>,
+            value: fret_runtime::Model<String>,
         ) {
             let mut input_element = None;
             let root = fret_ui::declarative::render_root(
@@ -4124,7 +4232,7 @@ mod tests {
                         .key_context("demo");
                     cx.command_on_command_availability_for(
                         root.id,
-                        Arc::new(|_host, _acx, requested| {
+                        Arc::new(|_action_cx, requested| {
                             if requested.as_str() == "test.inspect_overlay_available" {
                                 return fret_ui::CommandAvailability::Available;
                             }
@@ -4144,7 +4252,7 @@ mod tests {
             ui.set_focus(Some(input_node));
         }
 
-        let mut app = App::new();
+        let mut app = Application::new();
         app.set_global(fret_runtime::PlatformCapabilities::default());
 
         let command = fret_runtime::CommandId::from("test.inspect_overlay_available");
@@ -4156,7 +4264,7 @@ mod tests {
 
         let window = AppWindowId::default();
         let bounds = rect(0.0, 0.0, 240.0, 120.0);
-        let mut ui: fret_ui::UiTree<App> = fret_ui::UiTree::new();
+        let mut ui: fret_ui::UiTree = fret_ui::UiTree::new();
         ui.set_window(window);
         let mut services = FakeUiServices;
 
@@ -4425,7 +4533,7 @@ mod tests {
         );
         svc.pending_script_run_id = Some(1);
 
-        let mut app = App::new();
+        let mut app = Application::new();
         let mut services = FakeUiServices;
         let _ = svc.drive_script_for_window(
             &mut app,

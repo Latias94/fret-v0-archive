@@ -11,7 +11,7 @@ fn hovered_allow_when_blocked_by_popup_reads_underlay_hit_test() {
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
 
@@ -78,7 +78,7 @@ fn hovered_allow_when_blocked_by_popup_reads_underlay_hit_test() {
         eprintln!("allow_when_blocked_by_popup: layers={layers:?}");
     }
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     ui.request_semantics_snapshot();
     let _root = run_frame(
         &mut ui,

@@ -5,7 +5,7 @@ use fret_core::{FontWeight, Px, TextOverflow, TextStyle, TextWrap};
 use fret_icons::{IconId, ids};
 use fret_runtime::Model;
 use fret_ui::element::{AnyElement, LayoutStyle, TextProps};
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 use fret_ui_kit::declarative::icon as decl_icon;
 use fret_ui_kit::declarative::style as decl_style;
 use fret_ui_kit::typography;
@@ -193,9 +193,9 @@ impl ToolHeader {
         self
     }
 
-    fn into_trigger<H: UiHost>(
+    fn into_trigger(
         self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         open_model: fret_runtime::Model<bool>,
         is_open: bool,
     ) -> AnyElement {
@@ -340,7 +340,7 @@ impl ToolContent {
         self
     }
 
-    fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let children = self.children;
         let body = ui::v_stack(move |_cx| children)
             .layout(LayoutRefinement::default().w_full())
@@ -391,7 +391,7 @@ impl ToolInput {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
         let title = ToolSectionTitle::new("Parameters").into_element(cx);
 
@@ -491,7 +491,7 @@ impl ToolOutput {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> Option<AnyElement> {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> Option<AnyElement> {
         if self.output.is_none() && self.error_text.is_none() && self.children.is_empty() {
             return None;
         }
@@ -654,7 +654,7 @@ impl Tool {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let Some(header) = self.header else {
             debug_assert!(false, "Tool requires a ToolHeader");
             return cx.container(Default::default(), |_| Vec::new());
@@ -731,7 +731,7 @@ impl ToolSectionTitle {
         Self { text: text.into() }
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
 
         let text = Arc::<str>::from(self.text.to_ascii_uppercase());
@@ -776,8 +776,8 @@ fn derive_tool_label(name: &Arc<str>) -> Arc<str> {
 mod tests {
     use super::*;
 
-    use fret_app::App;
     use fret_core::{AppWindowId, Point, Px, Rect, Size};
+    use fret_runtime::Application;
     use fret_ui::element::{ElementKind, Length};
 
     fn bounds() -> Rect {
@@ -800,7 +800,7 @@ mod tests {
     #[test]
     fn tool_header_label_can_shrink_within_trigger_row() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let title =
             "A very long tool title that should wrap instead of overflowing the trigger row";
         let open_model = app.models_mut().insert(false);
@@ -822,7 +822,7 @@ mod tests {
     #[test]
     fn tool_root_children_lane_matches_docs_shaped_composition() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let el = fret_ui::elements::with_element_cx(&mut app, window, bounds(), "tool", |cx| {
             Tool::root()
@@ -847,7 +847,7 @@ mod tests {
     #[test]
     fn tool_output_custom_children_support_rich_output_lane() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let el = fret_ui::elements::with_element_cx(&mut app, window, bounds(), "tool", |cx| {
             ToolOutput::custom([cx.text("Rich output body")])

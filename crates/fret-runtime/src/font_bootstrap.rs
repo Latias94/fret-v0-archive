@@ -1,7 +1,7 @@
 use fret_core::TextFontFamilyConfig;
 use std::collections::HashSet;
 
-use crate::{FontCatalog, FontCatalogCache, FontCatalogEntry, FontCatalogMetadata, GlobalsHost};
+use crate::{Application, FontCatalog, FontCatalogCache, FontCatalogEntry, FontCatalogMetadata};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FontFamilyDefaultsPolicy {
@@ -178,7 +178,7 @@ fn apply_family_defaults_policy(
 }
 
 pub fn apply_font_catalog_update(
-    app: &mut impl GlobalsHost,
+    app: &mut Application,
     families: Vec<String>,
     policy: FontFamilyDefaultsPolicy,
 ) -> FontCatalogUpdate {
@@ -227,7 +227,7 @@ pub fn apply_font_catalog_update(
 }
 
 pub fn apply_font_catalog_update_with_metadata(
-    app: &mut impl GlobalsHost,
+    app: &mut Application,
     entries: Vec<FontCatalogEntry>,
     policy: FontFamilyDefaultsPolicy,
 ) -> FontCatalogUpdate {
@@ -284,49 +284,10 @@ pub fn apply_font_catalog_update_with_metadata(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::any::{Any, TypeId};
-    use std::collections::HashMap;
-
-    #[derive(Default)]
-    struct TestApp {
-        globals: HashMap<TypeId, Box<dyn Any>>,
-    }
-
-    impl GlobalsHost for TestApp {
-        fn global<T: 'static>(&self) -> Option<&T> {
-            self.globals
-                .get(&TypeId::of::<T>())
-                .and_then(|v| v.downcast_ref::<T>())
-        }
-
-        fn set_global<T: 'static>(&mut self, value: T) {
-            self.globals.insert(TypeId::of::<T>(), Box::new(value));
-        }
-
-        fn with_global_mut<T: 'static, R>(
-            &mut self,
-            init: impl FnOnce() -> T,
-            f: impl FnOnce(&mut T, &mut Self) -> R,
-        ) -> R {
-            let type_id = TypeId::of::<T>();
-
-            let mut value: T = self
-                .globals
-                .remove(&type_id)
-                .and_then(|v| v.downcast::<T>().ok())
-                .map(|v| *v)
-                .unwrap_or_else(init);
-
-            let out = f(&mut value, self);
-
-            self.globals.insert(type_id, Box::new(value));
-            out
-        }
-    }
 
     #[test]
     fn curated_defaults_include_profile_and_platform_fallbacks() {
-        let mut app = TestApp::default();
+        let mut app = Application::new();
         let update = apply_font_catalog_update(
             &mut app,
             vec!["Inter".to_string(), "JetBrains Mono".to_string()],
@@ -354,7 +315,7 @@ mod tests {
 
     #[test]
     fn apply_update_does_not_bump_revision_when_families_unchanged() {
-        let mut app = TestApp::default();
+        let mut app = Application::new();
 
         let update0 = apply_font_catalog_update(
             &mut app,
@@ -378,7 +339,7 @@ mod tests {
 
     #[test]
     fn apply_update_with_metadata_sets_metadata_global() {
-        let mut app = TestApp::default();
+        let mut app = Application::new();
         let entries = vec![
             FontCatalogEntry {
                 family: "Inter".to_string(),
@@ -418,7 +379,7 @@ mod tests {
 
     #[test]
     fn apply_update_with_metadata_does_not_bump_revision_when_entries_unchanged() {
-        let mut app = TestApp::default();
+        let mut app = Application::new();
         let entries = vec![
             FontCatalogEntry {
                 family: "Inter".to_string(),

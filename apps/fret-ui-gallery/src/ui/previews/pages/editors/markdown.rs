@@ -160,20 +160,20 @@ pub(in crate::ui) fn preview_markdown_editor_source(
                         .variant(shadcn::ButtonVariant::Outline)
                         .size(shadcn::ButtonSize::Sm)
                         .test_id("ui-gallery-markdown-editor-soft-wrap-set-off")
-                        .on_activate(Arc::new(move |host, action_cx, _reason| {
-                            let _ = host.models_mut().update(&set_soft_wrap_off, |v| *v = false);
-                            host.notify(action_cx);
-                            host.request_redraw(action_cx.window);
+                        .on_activate(Arc::new(move |host, _reason| {
+                            let _ = host.update_model(&set_soft_wrap_off, |v| *v = false);
+                            host.notify();
+                            host.request_redraw();
                         }))
                         .into_element(cx),
                     shadcn::Button::new("Wrap: 80")
                         .variant(shadcn::ButtonVariant::Outline)
                         .size(shadcn::ButtonSize::Sm)
                         .test_id("ui-gallery-markdown-editor-soft-wrap-set-on")
-                        .on_activate(Arc::new(move |host, action_cx, _reason| {
-                            let _ = host.models_mut().update(&set_soft_wrap_on, |v| *v = true);
-                            host.notify(action_cx);
-                            host.request_redraw(action_cx.window);
+                        .on_activate(Arc::new(move |host, _reason| {
+                            let _ = host.update_model(&set_soft_wrap_on, |v| *v = true);
+                            host.notify();
+                            host.request_redraw();
                         }))
                         .into_element(cx),
                     doc_layout::control_readout_text(
@@ -205,27 +205,27 @@ pub(in crate::ui) fn preview_markdown_editor_source(
                             .variant(shadcn::ButtonVariant::Outline)
                             .size(shadcn::ButtonSize::Sm)
                             .test_id("ui-gallery-markdown-editor-folds-set-off")
-                            .on_activate(Arc::new(move |host, action_cx, _reason| {
-                                let _ = host.models_mut().update(&set_folds_off, |v| *v = false);
-                                host.notify(action_cx);
-                                host.request_redraw(action_cx.window);
+                            .on_activate(Arc::new(move |host, _reason| {
+                                let _ = host.update_model(&set_folds_off, |v| *v = false);
+                                host.notify();
+                                host.request_redraw();
                             }))
                             .into_element(cx),
                         shadcn::Button::new("Folds: on")
                             .variant(shadcn::ButtonVariant::Outline)
                             .size(shadcn::ButtonSize::Sm)
                             .test_id("ui-gallery-markdown-editor-folds-set-on")
-                            .on_activate(Arc::new(move |host, action_cx, _reason| {
-                                let _ = host.models_mut().update(&set_folds_on, |v| *v = true);
-                                host.notify(action_cx);
-                                host.request_redraw(action_cx.window);
+                            .on_activate(Arc::new(move |host, _reason| {
+                                let _ = host.update_model(&set_folds_on, |v| *v = true);
+                                host.notify();
+                                host.request_redraw();
                             }))
                             .into_element(cx),
                         shadcn::Button::new("Caret: in fold")
                             .variant(shadcn::ButtonVariant::Outline)
                             .size(shadcn::ButtonSize::Sm)
                             .test_id("ui-gallery-markdown-editor-folds-set-caret-inside")
-                            .on_activate(Arc::new(move |host, action_cx, _reason| {
+                            .on_activate(Arc::new(move |host, _reason| {
                                 if !caret_handle.interaction().enabled {
                                     return;
                                 }
@@ -244,8 +244,8 @@ pub(in crate::ui) fn preview_markdown_editor_source(
                                 };
 
                                 caret_handle.set_caret(byte);
-                                host.notify(action_cx);
-                                host.request_redraw(action_cx.window);
+                                host.notify();
+                                host.request_redraw();
                             }))
                             .into_element(cx),
                         doc_layout::control_readout_text(
@@ -264,20 +264,20 @@ pub(in crate::ui) fn preview_markdown_editor_source(
                             .variant(shadcn::ButtonVariant::Outline)
                             .size(shadcn::ButtonSize::Sm)
                             .test_id("ui-gallery-markdown-editor-inlays-set-off")
-                            .on_activate(Arc::new(move |host, action_cx, _reason| {
-                                let _ = host.models_mut().update(&set_inlays_off, |v| *v = false);
-                                host.notify(action_cx);
-                                host.request_redraw(action_cx.window);
+                            .on_activate(Arc::new(move |host, _reason| {
+                                let _ = host.update_model(&set_inlays_off, |v| *v = false);
+                                host.notify();
+                                host.request_redraw();
                             }))
                             .into_element(cx),
                         shadcn::Button::new("Inlays: on")
                             .variant(shadcn::ButtonVariant::Outline)
                             .size(shadcn::ButtonSize::Sm)
                             .test_id("ui-gallery-markdown-editor-inlays-set-on")
-                            .on_activate(Arc::new(move |host, action_cx, _reason| {
-                                let _ = host.models_mut().update(&set_inlays_on, |v| *v = true);
-                                host.notify(action_cx);
-                                host.request_redraw(action_cx.window);
+                            .on_activate(Arc::new(move |host, _reason| {
+                                let _ = host.update_model(&set_inlays_on, |v| *v = true);
+                                host.notify();
+                                host.request_redraw();
                             }))
                             .into_element(cx),
                         doc_layout::control_readout_text(
@@ -296,8 +296,7 @@ pub(in crate::ui) fn preview_markdown_editor_source(
                 let inject = {
                     let handle = header_handle.clone();
                     Arc::new(
-                        move |host: &mut dyn fret_ui::action::UiPointerActionHost,
-                              action_cx: fret_ui::action::ActionCx,
+                        move |host: &mut fret_ui::action::PointerActionCx<'_>,
                               _up: fret_ui::action::PointerUpCx| {
                             if !handle.interaction().enabled {
                                 return true;
@@ -308,8 +307,8 @@ pub(in crate::ui) fn preview_markdown_editor_source(
                             if let Some(region_id) = handle.region_id() {
                                 host.request_focus(region_id);
                             }
-                            host.notify(action_cx);
-                            host.request_redraw(action_cx.window);
+                            host.notify();
+                            host.request_redraw();
                             true
                         },
                     )
@@ -318,8 +317,7 @@ pub(in crate::ui) fn preview_markdown_editor_source(
                 let clear = {
                     let handle = header_handle.clone();
                     Arc::new(
-                        move |host: &mut dyn fret_ui::action::UiPointerActionHost,
-                              action_cx: fret_ui::action::ActionCx,
+                        move |host: &mut fret_ui::action::PointerActionCx<'_>,
                               _up: fret_ui::action::PointerUpCx| {
                             if !handle.interaction().enabled {
                                 return true;
@@ -330,8 +328,8 @@ pub(in crate::ui) fn preview_markdown_editor_source(
                             if let Some(region_id) = handle.region_id() {
                                 host.request_focus(region_id);
                             }
-                            host.notify(action_cx);
-                            host.request_redraw(action_cx.window);
+                            host.notify();
+                            host.request_redraw();
                             true
                         },
                     )
@@ -339,8 +337,8 @@ pub(in crate::ui) fn preview_markdown_editor_source(
 
                 let inject = cx
                     .pointer_region(fret_ui::element::PointerRegionProps::default(), move |cx| {
-                        cx.pointer_region_on_pointer_down(Arc::new(|host, _cx, _down| {
-                            host.prevent_default(fret_runtime::DefaultAction::FocusOnPointerDown);
+                        cx.pointer_region_on_pointer_down(Arc::new(|host, _down| {
+                            host.prevent_focus_on_pointer_down();
                             true
                         }));
                         cx.pointer_region_on_pointer_up(inject.clone());
@@ -355,8 +353,8 @@ pub(in crate::ui) fn preview_markdown_editor_source(
 
                 let clear = cx
                     .pointer_region(fret_ui::element::PointerRegionProps::default(), move |cx| {
-                        cx.pointer_region_on_pointer_down(Arc::new(|host, _cx, _down| {
-                            host.prevent_default(fret_runtime::DefaultAction::FocusOnPointerDown);
+                        cx.pointer_region_on_pointer_down(Arc::new(|host, _down| {
+                            host.prevent_focus_on_pointer_down();
                             true
                         }));
                         cx.pointer_region_on_pointer_up(clear.clone());
@@ -374,36 +372,36 @@ pub(in crate::ui) fn preview_markdown_editor_source(
                         .variant(shadcn::ButtonVariant::Outline)
                         .size(shadcn::ButtonSize::Sm)
                         .test_id("ui-gallery-markdown-editor-mode-edit")
-                        .on_activate(Arc::new(move |host, action_cx, _reason| {
+                        .on_activate(Arc::new(move |host, _reason| {
                             edit_handle.set_interaction(
                                 code_editor::CodeEditorInteractionOptions::editor(),
                             );
-                            host.notify(action_cx);
-                            host.request_redraw(action_cx.window);
+                            host.notify();
+                            host.request_redraw();
                         }))
                         .into_element(cx),
                     shadcn::Button::new("Mode: read-only")
                         .variant(shadcn::ButtonVariant::Outline)
                         .size(shadcn::ButtonSize::Sm)
                         .test_id("ui-gallery-markdown-editor-mode-read-only")
-                        .on_activate(Arc::new(move |host, action_cx, _reason| {
+                        .on_activate(Arc::new(move |host, _reason| {
                             read_only_handle.set_interaction(
                                 code_editor::CodeEditorInteractionOptions::read_only(),
                             );
-                            host.notify(action_cx);
-                            host.request_redraw(action_cx.window);
+                            host.notify();
+                            host.request_redraw();
                         }))
                         .into_element(cx),
                     shadcn::Button::new("Mode: disabled")
                         .variant(shadcn::ButtonVariant::Outline)
                         .size(shadcn::ButtonSize::Sm)
                         .test_id("ui-gallery-markdown-editor-mode-disabled")
-                        .on_activate(Arc::new(move |host, action_cx, _reason| {
+                        .on_activate(Arc::new(move |host, _reason| {
                             disabled_handle.set_interaction(
                                 code_editor::CodeEditorInteractionOptions::disabled(),
                             );
-                            host.notify(action_cx);
-                            host.request_redraw(action_cx.window);
+                            host.notify();
+                            host.request_redraw();
                         }))
                         .into_element(cx),
                     inject,
@@ -479,12 +477,11 @@ pub(in crate::ui) fn preview_markdown_editor_source(
             .selectable_text_with_id_props(move |cx, id| {
                 cx.selectable_text_on_activate_span_for(
                     id,
-                    Arc::new(move |host, action_cx, _reason, activation| {
+                    Arc::new(move |host, _reason, activation| {
                         let _ = host
-                            .models_mut()
-                            .update(&activate_model, |v| *v = Some(activation.tag.clone()));
-                        host.notify(action_cx);
-                        host.request_redraw(action_cx.window);
+                            .update_model(&activate_model, |v| *v = Some(activation.tag.clone()));
+                        host.notify();
+                        host.request_redraw();
                     }),
                 );
                 props

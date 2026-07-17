@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn imui_text_wrapped_is_explicit_wrapping_text() {
-    let mut app = App::new();
+    let mut app = Application::new();
 
     elements::with_element_cx(
         &mut app,

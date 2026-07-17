@@ -9,8 +9,8 @@ pub(super) fn diagnostics_env_enabled() -> bool {
         || std::env::var_os("FRET_DIAG_DIR").is_some_and(|v| !v.is_empty())
 }
 
-pub(super) fn should_publish_docking_diagnostics<H: fret_ui::UiHost>(
-    app: &H,
+pub(super) fn should_publish_docking_diagnostics(
+    app: &fret_runtime::Application,
     diag_env_enabled: bool,
 ) -> bool {
     diag_env_enabled
@@ -81,8 +81,8 @@ pub(super) fn dock_drag_ghost_snapshot_for_window(
     })
 }
 
-fn dock_drag_diagnostics_for_window<H: fret_ui::UiHost>(
-    app: &H,
+fn dock_drag_diagnostics_for_window(
+    app: &fret_runtime::Application,
     window: fret_core::AppWindowId,
 ) -> Option<fret_runtime::DockDragDiagnostics> {
     let pointer_id = app.find_drag_pointer_id(|d| {
@@ -157,8 +157,8 @@ pub(super) struct DockingDiagnosticsExtras {
     pub tab_strip_active_visibility: Option<fret_runtime::DockTabStripActiveVisibilityDiagnostics>,
 }
 
-pub(super) fn publish_docking_diagnostics_snapshot<H: fret_ui::UiHost>(
-    app: &mut H,
+pub(super) fn publish_docking_diagnostics_snapshot(
+    app: &mut fret_runtime::Application,
     window: fret_core::AppWindowId,
     frame_id: fret_runtime::FrameId,
     extras: DockingDiagnosticsExtras,

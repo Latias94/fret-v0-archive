@@ -9,7 +9,7 @@ use fret_ui::scroll::ScrollHandle;
 use fret_ui_kit::IntoUiElement;
 use fret_ui_kit::declarative::text as decl_text;
 use fret_ui_shadcn::{facade as shadcn, prelude::*};
-fn row<H: UiHost>(cx: &mut ElementContext<'_, H>, i: usize) -> impl IntoUiElement<H> + use<H> {
+fn row(cx: &mut ElementContext<'_>, i: usize) -> impl IntoUiElement + use<> {
     let zebra = (i % 2) == 0;
     let theme = cx.theme();
     let bg = if zebra {
@@ -55,10 +55,10 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
             let inner_handle = inner_handle.clone();
             shadcn::Button::new("Reset")
                 .variant(shadcn::ButtonVariant::Secondary)
-                .on_activate(cx.actions().listen(move |host, action_cx| {
+                .on_activate(cx.actions().listen(move |host| {
                     outer_handle.scroll_to_offset(Point::new(Px(0.0), Px(0.0)));
                     inner_handle.scroll_to_offset(Point::new(Px(0.0), Px(0.0)));
-                    host.request_redraw(action_cx.window);
+                    host.request_redraw();
                 }))
                 .test_id("ui-gallery-scroll-area-nested-reset")
                 .into_element(cx)

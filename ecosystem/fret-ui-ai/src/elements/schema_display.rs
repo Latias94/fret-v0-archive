@@ -12,7 +12,7 @@ use fret_ui::element::{
     AnyElement, ContainerProps, InteractivityGateProps, LayoutStyle, Length, PressableProps,
     SemanticsDecoration, SizeStyle, StyledTextProps, TextProps,
 };
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 use fret_ui_kit::declarative::action_hooks::ActionHooksExt as _;
 use fret_ui_kit::declarative::icon as decl_icon;
 use fret_ui_kit::declarative::style as decl_style;
@@ -55,7 +55,7 @@ fn monospace_style(theme: &Theme, size: Px, weight: FontWeight) -> TextStyle {
     })
 }
 
-fn hidden<H: UiHost>(cx: &mut ElementContext<'_, H>) -> AnyElement {
+fn hidden(cx: &mut ElementContext<'_>) -> AnyElement {
     cx.interactivity_gate_props(
         InteractivityGateProps {
             layout: LayoutStyle::default(),
@@ -176,13 +176,13 @@ struct SchemaDisplayLocalState {
     context: Option<SchemaDisplayContext>,
 }
 
-fn schema_display_context<H: UiHost>(cx: &ElementContext<'_, H>) -> Option<SchemaDisplayContext> {
+fn schema_display_context(cx: &ElementContext<'_>) -> Option<SchemaDisplayContext> {
     cx.inherited_state::<SchemaDisplayLocalState>()
         .and_then(|state| state.context.clone())
 }
 
 #[track_caller]
-fn require_schema_display_context<H: UiHost>(cx: &ElementContext<'_, H>) -> SchemaDisplayContext {
+fn require_schema_display_context(cx: &ElementContext<'_>) -> SchemaDisplayContext {
     schema_display_context(cx).unwrap_or_else(|| {
         panic!("SchemaDisplay context is missing. Use SchemaDisplay::into_element_with_children(...) when composing context-aware children such as SchemaDisplayMethod::from_context().")
     })
@@ -398,10 +398,10 @@ impl SchemaDisplay {
         }
     }
 
-    pub fn into_element_with_children<H: UiHost>(
+    pub fn into_element_with_children(
         mut self,
-        cx: &mut ElementContext<'_, H>,
-        children: impl FnOnce(&mut ElementContext<'_, H>) -> Vec<AnyElement>,
+        cx: &mut ElementContext<'_>,
+        children: impl FnOnce(&mut ElementContext<'_>) -> Vec<AnyElement>,
     ) -> AnyElement {
         let context = self.context();
         cx.root_state(SchemaDisplayLocalState::default, |state| {
@@ -412,7 +412,7 @@ impl SchemaDisplay {
         self.into_element(cx)
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
 
         let base_chrome = ChromeRefinement::default()
@@ -557,7 +557,7 @@ impl SchemaDisplayHeader {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
 
         let mut props = decl_style::container_props(&theme, self.chrome, self.layout);
@@ -603,7 +603,7 @@ impl SchemaDisplayMethod {
         }
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
         let method = if self.from_context {
             require_schema_display_context(cx).method
@@ -683,7 +683,7 @@ impl SchemaDisplayPath {
         }
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
         let path = if self.from_context {
             require_schema_display_context(cx).path
@@ -790,7 +790,7 @@ impl SchemaDisplayDescription {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
         let text = if self.from_context {
             require_schema_display_context(cx).description
@@ -846,7 +846,7 @@ impl SchemaDisplayContent {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
         let mut out: Vec<AnyElement> = Vec::new();
 
@@ -937,7 +937,7 @@ impl SchemaDisplayParameters {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let SchemaDisplayParameters {
             parameters,
             from_context,
@@ -1072,7 +1072,7 @@ impl SchemaDisplayRequest {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let SchemaDisplayRequest {
             properties,
             from_context,
@@ -1215,7 +1215,7 @@ impl SchemaDisplayResponse {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let SchemaDisplayResponse {
             properties,
             from_context,
@@ -1292,7 +1292,7 @@ impl SchemaDisplayParameter {
         Self { parameter }
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
         let theme_for_line = theme.clone();
 
@@ -1408,7 +1408,7 @@ impl SchemaDisplayProperty {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
 
         let base_left = 40.0;
@@ -1524,7 +1524,7 @@ impl SchemaDisplayExample {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
 
         let chrome = ChromeRefinement::default()
@@ -1575,7 +1575,7 @@ impl SchemaDisplayExample {
     }
 }
 
-fn with_top_divider<H: UiHost>(cx: &mut ElementContext<'_, H>, child: AnyElement) -> AnyElement {
+fn with_top_divider(cx: &mut ElementContext<'_>, child: AnyElement) -> AnyElement {
     let theme = Theme::global(&*cx.app).clone();
     let mut props = ContainerProps::default();
     props.layout.size.width = Length::Fill;
@@ -1590,7 +1590,7 @@ fn with_top_divider<H: UiHost>(cx: &mut ElementContext<'_, H>, child: AnyElement
     cx.container(props, move |_cx| vec![child])
 }
 
-fn required_badge<H: UiHost>(cx: &mut ElementContext<'_, H>) -> AnyElement {
+fn required_badge(cx: &mut ElementContext<'_>) -> AnyElement {
     let theme = Theme::global(&*cx.app).clone();
 
     let red = theme
@@ -1608,8 +1608,8 @@ fn required_badge<H: UiHost>(cx: &mut ElementContext<'_, H>) -> AnyElement {
         .into_element(cx)
 }
 
-fn monospace_text<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn monospace_text(
+    cx: &mut ElementContext<'_>,
     theme: &Theme,
     text: Arc<str>,
     size: Px,
@@ -1634,8 +1634,8 @@ fn monospace_text<H: UiHost>(
     })
 }
 
-fn schema_inline_description<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn schema_inline_description(
+    cx: &mut ElementContext<'_>,
     theme: &Theme,
     text: Arc<str>,
     padding_left: Px,
@@ -1662,8 +1662,8 @@ fn schema_inline_description<H: UiHost>(
     )
 }
 
-fn schema_section_trigger<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn schema_section_trigger(
+    cx: &mut ElementContext<'_>,
     open_model: Model<bool>,
     is_open: bool,
     title: &'static str,
@@ -1752,8 +1752,8 @@ fn schema_section_trigger<H: UiHost>(
     })
 }
 
-fn schema_parameter_list<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn schema_parameter_list(
+    cx: &mut ElementContext<'_>,
     parameters: Arc<[SchemaParameter]>,
 ) -> AnyElement {
     let mut rows: Vec<AnyElement> = Vec::new();
@@ -1772,8 +1772,8 @@ fn schema_parameter_list<H: UiHost>(
         .into_element(cx)
 }
 
-fn schema_property_trigger_row<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn schema_property_trigger_row(
+    cx: &mut ElementContext<'_>,
     theme: &Theme,
     open_model: Model<bool>,
     is_open: bool,
@@ -1860,8 +1860,8 @@ fn schema_property_trigger_row<H: UiHost>(
     })
 }
 
-fn schema_property_leaf<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn schema_property_leaf(
+    cx: &mut ElementContext<'_>,
     theme: &Theme,
     prop: SchemaProperty,
     padding_left: Px,
@@ -1938,8 +1938,8 @@ fn schema_property_leaf<H: UiHost>(
     )
 }
 
-fn schema_property_list_from_vec<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn schema_property_list_from_vec(
+    cx: &mut ElementContext<'_>,
     properties: Vec<SchemaProperty>,
     depth: u32,
     test_id_first_trigger: Option<Arc<str>>,
@@ -1974,8 +1974,8 @@ fn schema_property_list_from_vec<H: UiHost>(
 mod tests {
     use super::*;
 
-    use fret_app::App;
     use fret_core::{AppWindowId, Point, Rect, Size};
+    use fret_runtime::Application;
     use fret_ui::element::ElementKind;
     use fret_ui::{Theme, ThemeConfig};
 
@@ -1999,7 +1999,7 @@ mod tests {
 
     #[test]
     fn schema_display_put_method_uses_orange_accent() {
-        let app = App::new();
+        let app = Application::new();
         let theme = Theme::global(&app).clone();
         assert_eq!(
             HttpMethod::Put.accent_color(&theme),
@@ -2014,7 +2014,7 @@ mod tests {
     #[test]
     fn schema_display_root_wraps_default_sections_in_single_stacked_child() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let element =
             fret_ui::elements::with_element_cx(&mut app, window, bounds(), "test", |cx| {
@@ -2042,7 +2042,7 @@ mod tests {
     #[test]
     fn schema_display_children_override_is_stacked_in_single_body_child() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let element =
             fret_ui::elements::with_element_cx(&mut app, window, bounds(), "test", |cx| {
@@ -2066,7 +2066,7 @@ mod tests {
     #[test]
     fn schema_display_context_driven_children_can_consume_root_context() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let element =
             fret_ui::elements::with_element_cx(&mut app, window, bounds(), "test", |cx| {
@@ -2104,7 +2104,7 @@ mod tests {
     #[test]
     fn schema_display_request_children_override_replaces_default_property_rows() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let element =
             fret_ui::elements::with_element_cx(&mut app, window, bounds(), "test", |cx| {
@@ -2121,7 +2121,7 @@ mod tests {
     #[test]
     fn schema_display_description_scopes_inherited_description_typography() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         Theme::with_global_mut(&mut app, |theme| {
             theme.apply_config(&ThemeConfig {
                 name: "Schema Test".to_string(),
@@ -2172,7 +2172,7 @@ mod tests {
     #[test]
     fn schema_inline_description_scopes_inherited_description_typography() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         Theme::with_global_mut(&mut app, |theme| {
             theme.apply_config(&ThemeConfig {
                 name: "Schema Inline Test".to_string(),

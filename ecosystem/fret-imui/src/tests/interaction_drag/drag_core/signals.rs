@@ -11,7 +11,7 @@ fn drag_started_stopped_and_delta_are_consistent() {
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
 
@@ -48,7 +48,7 @@ fn drag_started_stopped_and_delta_are_consistent() {
     let start = first_child_point(&ui, root);
     pointer_down_at(&mut ui, &mut app, &mut services, start);
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let started_out = started.clone();
     let dragging_out = dragging.clone();
     let stopped_out = stopped.clone();
@@ -87,7 +87,7 @@ fn drag_started_stopped_and_delta_are_consistent() {
         },
     );
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let started_out = started.clone();
     let dragging_out = dragging.clone();
     let stopped_out = stopped.clone();
@@ -126,7 +126,7 @@ fn drag_started_stopped_and_delta_are_consistent() {
         },
     );
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let started_out = started.clone();
     let dragging_out = dragging.clone();
     let stopped_out = stopped.clone();
@@ -155,7 +155,7 @@ fn drag_started_stopped_and_delta_are_consistent() {
 
     pointer_up_at_with_is_click(&mut ui, &mut app, &mut services, p2, false);
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let started_out = started.clone();
     let dragging_out = dragging.clone();
     let stopped_out = stopped.clone();

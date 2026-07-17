@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
 use super::{PropertyGroup, PropertyGroupOptions};
-use fret_app::App;
 use fret_core::{AppWindowId, Axis, Edges, Point, Px, Rect, Size};
+use fret_runtime::Application as App;
 use fret_ui::Theme;
 use fret_ui::element::{
     AnyElement, CrossAlign, ElementKind, FlexItemStyle, FlexProps, LayoutStyle, Length, MainAlign,

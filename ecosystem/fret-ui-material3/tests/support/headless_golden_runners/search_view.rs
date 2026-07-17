@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use fret_core::{AppWindowId, Point, Px, Rect, Size, UiServices};
-use fret_runtime::{ModelHost, PlatformCapabilities};
+use fret_runtime::PlatformCapabilities;
 use fret_ui::UiTree;
 
 use super::{MATERIAL3_HEADLESS_SCALE_FACTORS_V1, MATERIAL3_HEADLESS_SCHEMES_V1, scale_segment};
@@ -11,7 +11,7 @@ use crate::support::{
         settle_material3_overlay_scene_snapshot_v1, write_or_assert_material3_suite_for_test_v1,
     },
     headless_search_cases::load_material3_search_golden_suite_v1,
-    host::{FakeUiServices, TestHost},
+    host::{Application, FakeUiServices},
     layout::with_padding,
     theme::apply_material_theme,
 };
@@ -34,13 +34,13 @@ pub(crate) fn run_material3_headless_search_view_suite_goldens_v1() {
 
             for case in search_suite.search_view_cases() {
                 let case_name = case.id();
-                let mut app = TestHost::default();
+                let mut app = Application::default();
                 app.set_global(PlatformCapabilities::default());
                 apply_material_theme(&mut app, mode, variant);
 
                 let window = AppWindowId::default();
                 let mut services = FakeUiServices;
-                let mut ui: UiTree<TestHost> = UiTree::new();
+                let mut ui: UiTree = UiTree::new();
                 ui.set_window(window);
 
                 let bounds = Rect::new(
@@ -53,8 +53,8 @@ pub(crate) fn run_material3_headless_search_view_suite_goldens_v1() {
                 let presentation = case.presentation();
                 let results = search_view_results.clone();
 
-                let render = move |ui: &mut UiTree<TestHost>,
-                                   app: &mut TestHost,
+                let render = move |ui: &mut UiTree,
+                                   app: &mut Application,
                                    services: &mut dyn UiServices| {
                     let results = results.clone();
                     fret_ui::declarative::render_root(

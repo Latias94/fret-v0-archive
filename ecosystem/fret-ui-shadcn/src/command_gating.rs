@@ -3,9 +3,8 @@ use fret_runtime::{
     CommandId, InputContext, InputDispatchPhase, Platform, PlatformCapabilities,
     WindowCommandGatingService, WindowCommandGatingSnapshot,
 };
-use fret_ui::UiHost;
 
-pub(crate) fn default_input_context<H: UiHost>(app: &H) -> InputContext {
+pub(crate) fn default_input_context(app: &fret_runtime::Application) -> InputContext {
     let caps = app
         .global::<PlatformCapabilities>()
         .cloned()
@@ -25,8 +24,8 @@ pub(crate) fn default_input_context<H: UiHost>(app: &H) -> InputContext {
     }
 }
 
-pub(crate) fn snapshot_for_window<H: UiHost>(
-    app: &H,
+pub(crate) fn snapshot_for_window(
+    app: &fret_runtime::Application,
     window: AppWindowId,
 ) -> WindowCommandGatingSnapshot {
     let fallback_input_ctx = default_input_context(app);
@@ -42,8 +41,8 @@ pub(crate) fn snapshot_for_window<H: UiHost>(
         })
 }
 
-pub(crate) fn command_is_disabled_by_gating<H: UiHost>(
-    app: &H,
+pub(crate) fn command_is_disabled_by_gating(
+    app: &fret_runtime::Application,
     gating: &WindowCommandGatingSnapshot,
     command: Option<&CommandId>,
 ) -> bool {

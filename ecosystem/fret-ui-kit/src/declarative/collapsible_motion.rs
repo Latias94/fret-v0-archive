@@ -7,9 +7,9 @@
 //! clipped wrapper height using a `TransitionTimeline` progress value.
 
 use fret_core::{Px, Size};
+use fret_ui::ElementContext;
 use fret_ui::elements::GlobalElementId;
 use fret_ui::theme::CubicBezier;
-use fret_ui::{ElementContext, UiHost};
 
 use crate::headless::transition::TransitionOutput;
 use crate::{LayoutRefinement, Space};
@@ -73,18 +73,12 @@ fn zero_height_wrapper_refinement() -> LayoutRefinement {
 }
 
 /// Read the last cached open height for a collapsible content subtree.
-pub fn last_measured_height_for<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-    state_id: GlobalElementId,
-) -> Px {
+pub fn last_measured_height_for(cx: &mut ElementContext<'_>, state_id: GlobalElementId) -> Px {
     cx.state_for(state_id, MeasuredSizeState::default, |st| st.last.height)
 }
 
 /// Read the last cached open size for a collapsible content subtree.
-pub fn last_measured_size_for<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-    state_id: GlobalElementId,
-) -> Size {
+pub fn last_measured_size_for(cx: &mut ElementContext<'_>, state_id: GlobalElementId) -> Size {
     cx.state_for(state_id, MeasuredSizeState::default, |st| st.last)
 }
 
@@ -92,8 +86,8 @@ pub fn last_measured_size_for<H: UiHost>(
 ///
 /// This should be called from the same element scope that renders the wrapper (so the wrapper ID
 /// is stable), but the cached value can be stored on a separate `state_id` (typically the root).
-pub fn update_measured_height_if_open_for<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn update_measured_height_if_open_for(
+    cx: &mut ElementContext<'_>,
     state_id: GlobalElementId,
     wrapper_element_id: GlobalElementId,
     open: bool,
@@ -125,8 +119,8 @@ pub fn update_measured_height_if_open_for<H: UiHost>(
 ///
 /// This is intended to support the first open animation: callers can render a hidden, absolutely
 /// positioned copy of the content that does not affect layout, then read its last-frame bounds.
-pub fn update_measured_size_from_element_if_open_for<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn update_measured_size_from_element_if_open_for(
+    cx: &mut ElementContext<'_>,
     state_id: GlobalElementId,
     measure_element_id: GlobalElementId,
     open: bool,
@@ -212,8 +206,8 @@ pub fn collapsible_height_wrapper_refinement(
 /// 2. Render a wrapper element with a stable id (e.g. using `cx.keyed(...)`).
 /// 3. Call `update_measured_for_motion(...)` with the wrapper element id to update cached size.
 #[allow(clippy::too_many_arguments)]
-pub fn measured_height_motion_for_root<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn measured_height_motion_for_root(
+    cx: &mut ElementContext<'_>,
     open: bool,
     force_mount: bool,
     require_measurement_for_close: bool,
@@ -338,8 +332,8 @@ pub fn measured_height_motion_for_root<H: UiHost>(
 
 /// Like [`measured_height_motion_for_root`], but uses a cubic-bezier easing curve.
 #[allow(clippy::too_many_arguments)]
-pub fn measured_height_motion_for_root_with_cubic_bezier<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn measured_height_motion_for_root_with_cubic_bezier(
+    cx: &mut ElementContext<'_>,
     open: bool,
     force_mount: bool,
     require_measurement_for_close: bool,
@@ -463,8 +457,8 @@ pub fn measured_height_motion_for_root_with_cubic_bezier<H: UiHost>(
 ///
 /// When `motion.wants_measurement=true`, the wrapper is expected to be an off-flow measurement
 /// wrapper.
-pub fn update_measured_for_motion<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn update_measured_for_motion(
+    cx: &mut ElementContext<'_>,
     motion: MeasuredHeightMotionOutput,
     wrapper_element_id: GlobalElementId,
 ) -> Size {
@@ -491,13 +485,13 @@ pub fn update_measured_for_motion<H: UiHost>(
 mod tests {
     use super::*;
 
-    use fret_app::App;
     use fret_core::{
         AppWindowId, PathCommand, SvgId, SvgService, TextBlobId, TextConstraints, TextInput,
         TextMetrics, TextService,
     };
     use fret_core::{PathConstraints, PathId, PathMetrics, PathService, PathStyle};
     use fret_core::{Point, Px, Rect};
+    use fret_runtime::Application;
     use fret_runtime::{FrameId, TickId};
     use fret_ui::element::{ContainerProps, LayoutStyle, Length, OpacityProps};
     use fret_ui::elements::GlobalElementId;
@@ -567,8 +561,8 @@ mod tests {
     #[test]
     fn collapsible_can_measure_off_flow_then_animate_open() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(false);
@@ -581,12 +575,12 @@ mod tests {
 
         let wrapper_id_out: std::cell::Cell<Option<GlobalElementId>> = std::cell::Cell::new(None);
 
-        let bump_frame = |app: &mut App| {
+        let bump_frame = |app: &mut Application| {
             app.set_tick_id(TickId(app.tick_id().0.saturating_add(1)));
             app.set_frame_id(FrameId(app.frame_id().0.saturating_add(1)));
         };
 
-        let render = |ui: &mut UiTree<App>, app: &mut App, services: &mut FakeServices| {
+        let render = |ui: &mut UiTree, app: &mut Application, services: &mut FakeServices| {
             bump_frame(app);
             let wrapper_id_out = &wrapper_id_out;
 

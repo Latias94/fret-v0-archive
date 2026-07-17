@@ -2,8 +2,9 @@
 
 use std::any::Any;
 
-use fret_runtime::{Model, ModelStore, ModelUpdateError};
-use fret_ui::{ElementContext, Invalidation, UiHost};
+use fret_runtime::{Application, Model, ModelStore, ModelUpdateError};
+use fret_ui::action::{ActionCx, ActionModelCx, ActionModelReadCx};
+use fret_ui::{ElementContext, Invalidation};
 
 use super::RenderContextAccess;
 
@@ -51,21 +52,46 @@ impl<T> LocalState<T> {
         }
     }
 
-    /// Update this local slot from an action dispatch and participate in the tracked-write
-    /// rerender rule (`request_redraw(window)` + `notify(action_cx)`) when the write succeeds.
-    pub(super) fn update_action(
+    /// Read this local slot from a capability-scoped action handler.
+    ///
+    /// This keeps grouped handlers on an explicit typed handle instead of reopening raw
+    /// `ModelStore` access.
+    pub fn read_from_action<R>(
         &self,
-        host: &mut dyn fret_ui::action::UiFocusActionHost,
-        action_cx: fret_ui::action::ActionCx,
-        f: impl FnOnce(&mut T),
-    ) -> bool
+        action_cx: &ActionCx<'_>,
+        read: impl FnOnce(&T) -> R,
+    ) -> Option<R>
     where
         T: Any,
     {
-        let handled = self.update_in(host.models_mut(), f);
+        action_cx.read_model(&self.model, read)
+    }
+
+    /// Update this local slot from a capability-scoped action handler.
+    ///
+    /// The surrounding grouped handler owns the handled/redraw/notify decision. The return value
+    /// is `None` only when the captured local is no longer live.
+    pub fn update_from_action<R>(
+        &self,
+        action_cx: &mut ActionCx<'_>,
+        update: impl FnOnce(&mut T) -> R,
+    ) -> Option<R>
+    where
+        T: Any,
+    {
+        action_cx.update_model(&self.model, update)
+    }
+
+    /// Update this local slot from an action dispatch and participate in the tracked-write
+    /// rerender rule (`request_redraw(window)` + `notify(action_cx)`) when the write succeeds.
+    pub(super) fn update_action(&self, action_cx: &mut ActionCx<'_>, f: impl FnOnce(&mut T)) -> bool
+    where
+        T: Any,
+    {
+        let handled = action_cx.update_model(&self.model, f).is_some();
         if handled {
-            host.request_redraw(action_cx.window);
-            host.notify(action_cx);
+            action_cx.request_redraw();
+            action_cx.notify();
         }
         handled
     }
@@ -74,33 +100,27 @@ impl<T> LocalState<T> {
     /// `handled` before triggering redraw + `notify()`.
     pub(super) fn update_action_if(
         &self,
-        host: &mut dyn fret_ui::action::UiFocusActionHost,
-        action_cx: fret_ui::action::ActionCx,
+        action_cx: &mut ActionCx<'_>,
         f: impl FnOnce(&mut T) -> bool,
     ) -> bool
     where
         T: Any,
     {
-        let handled = self.update_in_if(host.models_mut(), f);
+        let handled = action_cx.update_model(&self.model, f).unwrap_or(false);
         if handled {
-            host.request_redraw(action_cx.window);
-            host.notify(action_cx);
+            action_cx.request_redraw();
+            action_cx.notify();
         }
         handled
     }
 
     /// Set this local slot from an action dispatch and participate in the tracked-write rerender
     /// rule (`request_redraw(window)` + `notify(action_cx)`) when the write succeeds.
-    pub(super) fn set_action(
-        &self,
-        host: &mut dyn fret_ui::action::UiFocusActionHost,
-        action_cx: fret_ui::action::ActionCx,
-        value: T,
-    ) -> bool
+    pub(super) fn set_action(&self, action_cx: &mut ActionCx<'_>, value: T) -> bool
     where
         T: Any,
     {
-        self.update_action(host, action_cx, move |slot| *slot = value)
+        self.update_action(action_cx, move |slot| *slot = value)
     }
 
     /// Read the current local value through a layout invalidation tracked read on the default app
@@ -108,10 +128,10 @@ impl<T> LocalState<T> {
     ///
     /// `LocalState<T>` on the app lane always owns an inserted slot, so this keeps the invalidation
     /// phase explicit without repeating fallback noise at the call site.
-    pub fn layout_value<'a, H: UiHost + 'a, Cx>(&self, cx: &mut Cx) -> T
+    pub fn layout_value<'a, Cx>(&self, cx: &mut Cx) -> T
     where
         T: Any + Clone,
-        Cx: RenderContextAccess<'a, H>,
+        Cx: RenderContextAccess<'a>,
     {
         self.layout(cx)
             .value()
@@ -125,14 +145,10 @@ impl<T> LocalState<T> {
     /// lightweight formatting) and should not clone the entire `T` just to compute that result.
     /// Keep raw `layout(cx).read_ref(...)` when you intentionally want the explicit tracked-read
     /// builder.
-    pub fn layout_read_ref<'a, H: UiHost + 'a, Cx, R>(
-        &self,
-        cx: &mut Cx,
-        f: impl FnOnce(&T) -> R,
-    ) -> R
+    pub fn layout_read_ref<'a, Cx, R>(&self, cx: &mut Cx, f: impl FnOnce(&T) -> R) -> R
     where
         T: Any,
-        Cx: RenderContextAccess<'a, H>,
+        Cx: RenderContextAccess<'a>,
     {
         self.layout(cx)
             .read_ref(f)
@@ -144,10 +160,10 @@ impl<T> LocalState<T> {
     ///
     /// Keep raw `watch(...).paint().value_*` when you intentionally want the explicit builder; use
     /// this for ordinary initialized app locals that only need the paint-phase value.
-    pub fn paint_value<'a, H: UiHost + 'a, Cx>(&self, cx: &mut Cx) -> T
+    pub fn paint_value<'a, Cx>(&self, cx: &mut Cx) -> T
     where
         T: Any + Clone,
-        Cx: RenderContextAccess<'a, H>,
+        Cx: RenderContextAccess<'a>,
     {
         self.paint(cx)
             .value()
@@ -160,27 +176,23 @@ impl<T> LocalState<T> {
     /// Use this when paint-time app code only needs a projection and should not clone the whole
     /// slot. Keep raw `paint(cx).read_ref(...)` when you intentionally want the explicit
     /// tracked-read builder.
-    pub fn paint_read_ref<'a, H: UiHost + 'a, Cx, R>(
-        &self,
-        cx: &mut Cx,
-        f: impl FnOnce(&T) -> R,
-    ) -> R
+    pub fn paint_read_ref<'a, Cx, R>(&self, cx: &mut Cx, f: impl FnOnce(&T) -> R) -> R
     where
         T: Any,
-        Cx: RenderContextAccess<'a, H>,
+        Cx: RenderContextAccess<'a>,
     {
         self.paint(cx)
             .read_ref(f)
             .expect("LocalState-first app code should always read initialized locals")
     }
 
-    pub fn watch<'watch, 'a, H: UiHost + 'a, Cx>(
+    pub fn watch<'watch, 'a, Cx>(
         &'watch self,
         cx: &'watch mut Cx,
-    ) -> WatchedState<'watch, 'watch, 'a, H, T>
+    ) -> WatchedState<'watch, 'watch, 'a, T>
     where
         T: Any,
-        Cx: RenderContextAccess<'a, H>,
+        Cx: RenderContextAccess<'a>,
     {
         WatchedState::new(cx.elements(), &self.model)
     }
@@ -199,7 +211,7 @@ pub trait AppLocalStateExt {
         T: Any;
 }
 
-impl AppLocalStateExt for crate::app::App {
+impl AppLocalStateExt for Application {
     #[track_caller]
     fn local_state<T>(&mut self, value: T) -> LocalState<T>
     where
@@ -211,40 +223,16 @@ impl AppLocalStateExt for crate::app::App {
 
 /// App-facing transaction entry for local state writes outside render.
 ///
-/// Use this when app-owned callbacks or function-driver hooks have `&mut App` but should still
-/// stay on the LocalState-first surface instead of reopening raw `ModelStore` access. Render-time
-/// action handlers should usually prefer `cx.actions().local(...)` or
-/// `cx.actions().locals_with(...)`.
+/// Use this when app-owned callbacks or function-driver hooks have `&mut Application` but should
+/// still stay on the LocalState-first surface instead of reopening raw `ModelStore` access.
+/// Render-time action handlers should usually prefer `cx.actions().local(...)`.
 pub trait AppLocalStateTxnExt {
     fn local_state_txn<R>(&mut self, f: impl FnOnce(&mut LocalStateTxn<'_>) -> R) -> R;
 }
 
-impl AppLocalStateTxnExt for crate::app::App {
+impl AppLocalStateTxnExt for Application {
     fn local_state_txn<R>(&mut self, f: impl FnOnce(&mut LocalStateTxn<'_>) -> R) -> R {
-        let mut tx = LocalStateTxn {
-            models: self.models_mut(),
-        };
-        f(&mut tx)
-    }
-}
-
-/// Action-host transaction entry for local state writes in app-facing activation callbacks.
-///
-/// Use this for widget or ecosystem callbacks that receive `&mut dyn UiActionHost` rather than
-/// `&mut App`. It keeps callback code on the LocalState-first surface without reopening the raw
-/// `ModelStore` bridge.
-pub trait UiActionHostLocalStateTxnExt {
-    fn local_state_txn<R>(&mut self, f: impl FnOnce(&mut LocalStateTxn<'_>) -> R) -> R;
-}
-
-impl<H> UiActionHostLocalStateTxnExt for H
-where
-    H: fret_ui::action::UiActionHost + ?Sized,
-{
-    fn local_state_txn<R>(&mut self, f: impl FnOnce(&mut LocalStateTxn<'_>) -> R) -> R {
-        let mut tx = LocalStateTxn {
-            models: self.models_mut(),
-        };
+        let mut tx = LocalStateTxn::from_model_store(self.models_mut());
         f(&mut tx)
     }
 }
@@ -252,14 +240,43 @@ where
 /// A narrow, LocalState-focused transaction wrapper used to keep the default authoring surface
 /// free of direct `ModelStore` plumbing.
 ///
-/// This is intentionally *not* a general-purpose model transaction API. If you need to coordinate
-/// across shared `Model<T>` graphs, use `cx.actions().models::<A>(...)` directly.
+/// This is intentionally *not* a general-purpose model transaction API.
 #[doc(hidden)]
 pub struct LocalStateTxn<'a> {
-    pub(super) models: &'a mut ModelStore,
+    backend: LocalStateTxnBackend<'a>,
+}
+
+enum LocalStateTxnBackend<'a> {
+    ModelStore(&'a mut ModelStore),
+    Action(ActionModelCx<'a>),
 }
 
 impl<'a> LocalStateTxn<'a> {
+    pub(super) fn from_model_store(models: &'a mut ModelStore) -> Self {
+        Self {
+            backend: LocalStateTxnBackend::ModelStore(models),
+        }
+    }
+
+    pub(super) fn from_action(models: ActionModelCx<'a>) -> Self {
+        Self {
+            backend: LocalStateTxnBackend::Action(models),
+        }
+    }
+
+    /// Run a local-state transaction inside one capability-scoped action callback.
+    ///
+    /// The registered handler remains responsible for redraw and notification. This helper only
+    /// narrows typed model access to the captured [`LocalState`] handles used by the transaction.
+    #[doc(hidden)]
+    pub fn with_action<R>(
+        action_cx: &mut ActionCx<'_>,
+        f: impl FnOnce(&mut LocalStateTxn<'_>) -> R,
+    ) -> R {
+        let mut tx = LocalStateTxn::from_action(action_cx.model_context());
+        f(&mut tx)
+    }
+
     /// Borrow an existing action `ModelStore` as a local-state transaction.
     ///
     /// This is for mixed handlers that already receive `ModelStore` for shared model or mutation
@@ -268,31 +285,28 @@ impl<'a> LocalStateTxn<'a> {
         models: &mut ModelStore,
         f: impl FnOnce(&mut LocalStateTxn<'_>) -> R,
     ) -> R {
-        let mut tx = LocalStateTxn { models };
+        let mut tx = LocalStateTxn::from_model_store(models);
         f(&mut tx)
     }
 
     /// Read the current value from an initialized local slot.
     ///
-    /// `LocalState<T>` on the app lane always owns an inserted model slot, so ordinary
-    /// `locals_with((...)).on::<A>(...)` transactions can read with `tx.value(&local)` instead of
-    /// reopening fallback noise at every call site.
+    /// `LocalState<T>` on the app lane always owns an inserted model slot.
     pub fn value<T: Any + Clone>(&self, local: &LocalState<T>) -> T {
-        local
-            .value_in(self.models)
+        self.read_ref(local, Clone::clone)
             .expect("LocalState-first action transactions should always read initialized locals")
     }
 
     pub fn value_or<T: Any + Clone>(&self, local: &LocalState<T>, default: T) -> T {
-        local.value_in_or(self.models, default)
+        self.read_ref(local, Clone::clone).unwrap_or(default)
     }
 
     pub fn value_or_else<T: Any + Clone>(&self, local: &LocalState<T>, f: impl FnOnce() -> T) -> T {
-        local.value_in_or_else(self.models, f)
+        self.read_ref(local, Clone::clone).unwrap_or_else(|_| f())
     }
 
     pub fn value_or_default<T: Any + Clone + Default>(&self, local: &LocalState<T>) -> T {
-        local.value_in_or_default(self.models)
+        self.read_ref(local, Clone::clone).unwrap_or_default()
     }
 
     pub fn read_ref<T: Any, R>(
@@ -300,15 +314,21 @@ impl<'a> LocalStateTxn<'a> {
         local: &LocalState<T>,
         f: impl FnOnce(&T) -> R,
     ) -> Result<R, ModelUpdateError> {
-        local.read_in(self.models, f)
+        match &self.backend {
+            LocalStateTxnBackend::ModelStore(models) => models.read(&local.model, f),
+            LocalStateTxnBackend::Action(models) => models.read(&local.model, f),
+        }
     }
 
     pub fn set<T: Any>(&mut self, local: &LocalState<T>, value: T) -> bool {
-        local.set_in(self.models, value)
+        self.update(local, move |slot| *slot = value)
     }
 
     pub fn update<T: Any>(&mut self, local: &LocalState<T>, f: impl FnOnce(&mut T)) -> bool {
-        local.update_in(self.models, f)
+        match &mut self.backend {
+            LocalStateTxnBackend::ModelStore(models) => models.update(&local.model, f).is_ok(),
+            LocalStateTxnBackend::Action(models) => models.update(&local.model, f).is_ok(),
+        }
     }
 
     pub fn update_if<T: Any>(
@@ -316,7 +336,12 @@ impl<'a> LocalStateTxn<'a> {
         local: &LocalState<T>,
         f: impl FnOnce(&mut T) -> bool,
     ) -> bool {
-        local.update_in_if(self.models, f)
+        match &mut self.backend {
+            LocalStateTxnBackend::ModelStore(models) => {
+                models.update(&local.model, f).unwrap_or(false)
+            }
+            LocalStateTxnBackend::Action(models) => models.update(&local.model, f).unwrap_or(false),
+        }
     }
 
     /// Update an existing shared `Model<T>` while staying inside a LocalState-first action
@@ -330,15 +355,56 @@ impl<'a> LocalStateTxn<'a> {
         model: &Model<T>,
         f: impl FnOnce(&mut T),
     ) -> bool {
-        self.models.update(model, f).is_ok()
+        match &mut self.backend {
+            LocalStateTxnBackend::ModelStore(models) => models.update(model, f).is_ok(),
+            LocalStateTxnBackend::Action(models) => models.update(model, f).is_ok(),
+        }
+    }
+}
+
+/// Read-only LocalState transaction used while computing command availability.
+///
+/// The separate type keeps availability queries incapable of mutating model-backed state.
+#[doc(hidden)]
+pub struct LocalStateReadTxn<'a> {
+    models: ActionModelReadCx<'a>,
+}
+
+impl<'a> LocalStateReadTxn<'a> {
+    pub(super) fn from_action(models: ActionModelReadCx<'a>) -> Self {
+        Self { models }
+    }
+
+    pub fn value<T: Any + Clone>(&self, local: &LocalState<T>) -> T {
+        self.read_ref(local, Clone::clone)
+            .expect("LocalState-first availability queries should always read initialized locals")
+    }
+
+    pub fn value_or<T: Any + Clone>(&self, local: &LocalState<T>, default: T) -> T {
+        self.read_ref(local, Clone::clone).unwrap_or(default)
+    }
+
+    pub fn value_or_else<T: Any + Clone>(&self, local: &LocalState<T>, f: impl FnOnce() -> T) -> T {
+        self.read_ref(local, Clone::clone).unwrap_or_else(|_| f())
+    }
+
+    pub fn value_or_default<T: Any + Clone + Default>(&self, local: &LocalState<T>) -> T {
+        self.read_ref(local, Clone::clone).unwrap_or_default()
+    }
+
+    pub fn read_ref<T: Any, R>(
+        &self,
+        local: &LocalState<T>,
+        f: impl FnOnce(&T) -> R,
+    ) -> Result<R, ModelUpdateError> {
+        self.models.read(&local.model, f)
     }
 }
 
 /// Hidden capture helper for `locals_with(...)`.
 ///
-/// This lets first-party and downstream app code pass `&LocalState<T>` handles directly into a
-/// registered action closure without repeating a `LocalState::clone(...)` prelude at every call
-/// site.
+/// This lets app code pass `&LocalState<T>` handles directly into a registered action closure
+/// without repeating a `LocalState::clone(...)` prelude at every call site.
 #[doc(hidden)]
 pub trait LocalActionCapture {
     type Owned: Clone + 'static;
@@ -396,14 +462,14 @@ impl_local_action_capture_tuple!(
 /// user-facing tracked-read chain (`paint/layout/hit_test`, `value_*`, `observe`, `revision`,
 /// `read_ref`, `read`) rather than acting as a purely structural callback or namespace wrapper.
 #[must_use]
-pub struct WatchedState<'cx, 'm, 'a, H: UiHost, T: Any> {
-    cx: &'cx mut ElementContext<'a, H>,
+pub struct WatchedState<'cx, 'm, 'a, T: Any> {
+    cx: &'cx mut ElementContext<'a>,
     model: &'m Model<T>,
     invalidation: Invalidation,
 }
 
-impl<'cx, 'm, 'a, H: UiHost, T: Any> WatchedState<'cx, 'm, 'a, H, T> {
-    pub(super) fn new(cx: &'cx mut ElementContext<'a, H>, model: &'m Model<T>) -> Self {
+impl<'cx, 'm, 'a, T: Any> WatchedState<'cx, 'm, 'a, T> {
+    pub(super) fn new(cx: &'cx mut ElementContext<'a>, model: &'m Model<T>) -> Self {
         Self {
             cx,
             model,
@@ -520,7 +586,7 @@ impl<'cx, 'm, 'a, H: UiHost, T: Any> WatchedState<'cx, 'm, 'a, H, T> {
         self.cx.read_model_ref(self.model, self.invalidation, f)
     }
 
-    pub fn read<R>(self, f: impl FnOnce(&mut H, &T) -> R) -> Result<R, ModelUpdateError> {
+    pub fn read<R>(self, f: impl FnOnce(&mut Application, &T) -> R) -> Result<R, ModelUpdateError> {
         self.cx.read_model(self.model, self.invalidation, f)
     }
 }
@@ -533,63 +599,63 @@ impl<'cx, 'm, 'a, H: UiHost, T: Any> WatchedState<'cx, 'm, 'a, H, T> {
 /// `watch(cx)` when you need custom invalidation, `observe()`, `revision()`, or direct `read*()`
 /// access on the tracked-read builder.
 pub trait TrackedStateExt<T: Any> {
-    fn watch<'watch, 'a, H: UiHost + 'a, Cx>(
+    fn watch<'watch, 'a, Cx>(
         &'watch self,
         cx: &'watch mut Cx,
-    ) -> WatchedState<'watch, 'watch, 'a, H, T>
+    ) -> WatchedState<'watch, 'watch, 'a, T>
     where
-        Cx: RenderContextAccess<'a, H>;
+        Cx: RenderContextAccess<'a>;
 
-    fn paint<'watch, 'a, H: UiHost + 'a, Cx>(
+    fn paint<'watch, 'a, Cx>(
         &'watch self,
         cx: &'watch mut Cx,
-    ) -> WatchedState<'watch, 'watch, 'a, H, T>
+    ) -> WatchedState<'watch, 'watch, 'a, T>
     where
-        Cx: RenderContextAccess<'a, H>,
+        Cx: RenderContextAccess<'a>,
     {
         self.watch(cx).paint()
     }
 
-    fn layout<'watch, 'a, H: UiHost + 'a, Cx>(
+    fn layout<'watch, 'a, Cx>(
         &'watch self,
         cx: &'watch mut Cx,
-    ) -> WatchedState<'watch, 'watch, 'a, H, T>
+    ) -> WatchedState<'watch, 'watch, 'a, T>
     where
-        Cx: RenderContextAccess<'a, H>,
+        Cx: RenderContextAccess<'a>,
     {
         self.watch(cx).layout()
     }
 
-    fn hit_test<'watch, 'a, H: UiHost + 'a, Cx>(
+    fn hit_test<'watch, 'a, Cx>(
         &'watch self,
         cx: &'watch mut Cx,
-    ) -> WatchedState<'watch, 'watch, 'a, H, T>
+    ) -> WatchedState<'watch, 'watch, 'a, T>
     where
-        Cx: RenderContextAccess<'a, H>,
+        Cx: RenderContextAccess<'a>,
     {
         self.watch(cx).hit_test()
     }
 }
 
 impl<T: Any> TrackedStateExt<T> for LocalState<T> {
-    fn watch<'watch, 'a, H: UiHost + 'a, Cx>(
+    fn watch<'watch, 'a, Cx>(
         &'watch self,
         cx: &'watch mut Cx,
-    ) -> WatchedState<'watch, 'watch, 'a, H, T>
+    ) -> WatchedState<'watch, 'watch, 'a, T>
     where
-        Cx: RenderContextAccess<'a, H>,
+        Cx: RenderContextAccess<'a>,
     {
         WatchedState::new(cx.elements(), &self.model)
     }
 }
 
 impl<T: Any> TrackedStateExt<T> for Model<T> {
-    fn watch<'watch, 'a, H: UiHost + 'a, Cx>(
+    fn watch<'watch, 'a, Cx>(
         &'watch self,
         cx: &'watch mut Cx,
-    ) -> WatchedState<'watch, 'watch, 'a, H, T>
+    ) -> WatchedState<'watch, 'watch, 'a, T>
     where
-        Cx: RenderContextAccess<'a, H>,
+        Cx: RenderContextAccess<'a>,
     {
         WatchedState::new(cx.elements(), self)
     }
@@ -597,12 +663,12 @@ impl<T: Any> TrackedStateExt<T> for Model<T> {
 
 #[cfg(feature = "state-query")]
 impl<T: 'static> TrackedStateExt<fret_query::QueryState<T>> for fret_query::QueryHandle<T> {
-    fn watch<'watch, 'a, H: UiHost + 'a, Cx>(
+    fn watch<'watch, 'a, Cx>(
         &'watch self,
         cx: &'watch mut Cx,
-    ) -> WatchedState<'watch, 'watch, 'a, H, fret_query::QueryState<T>>
+    ) -> WatchedState<'watch, 'watch, 'a, fret_query::QueryState<T>>
     where
-        Cx: RenderContextAccess<'a, H>,
+        Cx: RenderContextAccess<'a>,
     {
         WatchedState::new(cx.elements(), self.model())
     }
@@ -612,12 +678,12 @@ impl<T: 'static> TrackedStateExt<fret_query::QueryState<T>> for fret_query::Quer
 impl<TIn: 'static, TOut: 'static> TrackedStateExt<fret_mutation::MutationState<TIn, TOut>>
     for fret_mutation::MutationHandle<TIn, TOut>
 {
-    fn watch<'watch, 'a, H: UiHost + 'a, Cx>(
+    fn watch<'watch, 'a, Cx>(
         &'watch self,
         cx: &'watch mut Cx,
-    ) -> WatchedState<'watch, 'watch, 'a, H, fret_mutation::MutationState<TIn, TOut>>
+    ) -> WatchedState<'watch, 'watch, 'a, fret_mutation::MutationState<TIn, TOut>>
     where
-        Cx: RenderContextAccess<'a, H>,
+        Cx: RenderContextAccess<'a>,
     {
         WatchedState::new(cx.elements(), self.model())
     }

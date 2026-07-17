@@ -1,17 +1,16 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use fret_app::App;
 use fret_core::{AppWindowId, Point, Px, Rect, Size};
 use fret_genui_core::render::{
     ComponentResolver, GenUiActionQueue, GenUiRuntime, RenderLimits, RenderedChildV1, render_spec,
 };
 use fret_genui_core::spec::{ElementKey, ElementV1, SpecV1};
 use fret_genui_core::validate::ValidationMode;
-use fret_runtime::Model;
-use fret_ui::action::{ActionCx, ActivateReason, OnActivate, UiActionHostAdapter};
+use fret_runtime::{Application, Model};
+use fret_ui::action::{ActivateReason, OnActivate};
 use fret_ui::element::{AnyElement, ContainerProps};
-use fret_ui::{ElementContext, GlobalElementId, UiHost};
+use fret_ui::{ElementContext, GlobalElementId, UiTree};
 use serde_json::{Value, json};
 
 #[derive(Debug, thiserror::Error)]
@@ -35,12 +34,12 @@ impl TestResolver {
     }
 }
 
-impl<H: UiHost> ComponentResolver<H> for TestResolver {
+impl ComponentResolver for TestResolver {
     type Error = TestResolverError;
 
     fn render_element(
         &mut self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         _key: &ElementKey,
         element: &ElementV1,
         props: &fret_genui_core::props::ResolvedProps,
@@ -73,7 +72,7 @@ impl<H: UiHost> ComponentResolver<H> for TestResolver {
 }
 
 fn render_and_capture_button(
-    app: &mut App,
+    app: &mut Application,
     state: &Model<Value>,
     queue: Option<Model<GenUiActionQueue>>,
     spec: &SpecV1,
@@ -107,25 +106,26 @@ fn render_and_capture_button(
     resolver.take_handler(label).expect("handler exists")
 }
 
-fn invoke_press(app: &mut App, on: &OnActivate) {
-    let mut host = UiActionHostAdapter { app };
-    (on)(
-        &mut host,
-        ActionCx {
-            window: AppWindowId::default(),
-            target: GlobalElementId(42),
-        },
-        ActivateReason::Pointer,
-    );
+fn invoke_press(app: &mut Application, on: &OnActivate) {
+    let window = AppWindowId::default();
+    let target = GlobalElementId(42);
+    let mut ui = UiTree::new();
+    ui.set_window(window);
+    ui.invoke_action(app, window, target, |cx| {
+        on(cx, ActivateReason::Pointer);
+    });
 }
 
-fn queue_len(app: &App, queue: &Model<GenUiActionQueue>) -> usize {
+fn queue_len(app: &Application, queue: &Model<GenUiActionQueue>) -> usize {
     app.models()
         .read(queue, |q| q.invocations.len())
         .unwrap_or(0)
 }
 
-fn last_queue_action(app: &App, queue: &Model<GenUiActionQueue>) -> Option<(Arc<str>, Value)> {
+fn last_queue_action(
+    app: &Application,
+    queue: &Model<GenUiActionQueue>,
+) -> Option<(Arc<str>, Value)> {
     app.models()
         .read(queue, |q| {
             q.invocations
@@ -138,7 +138,7 @@ fn last_queue_action(app: &App, queue: &Model<GenUiActionQueue>) -> Option<(Arc<
 
 #[test]
 fn press_emits_queue_and_optionally_updates_state() {
-    let mut app = App::new();
+    let mut app = Application::new();
     let state = app.models_mut().insert(json!({ "count": 0 }));
     let queue = app.models_mut().insert(GenUiActionQueue::default());
 

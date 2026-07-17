@@ -42,10 +42,10 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
             .size(shadcn::ButtonSize::Sm)
             .refine_layout(LayoutRefinement::default().flex_1().min_w(Px(72.0)))
             .test_id(test_id)
-            .on_activate(Arc::new(move |host, _acx, _reason| {
+            .on_activate(Arc::new(move |host, _reason| {
                 let new_date = today + time::Duration::days(days);
-                let _ = host.models_mut().update(&selected, |v| *v = Some(new_date));
-                let _ = host.models_mut().update(&month, |m| {
+                let _ = host.update_model(&selected, |v| *v = Some(new_date));
+                let _ = host.update_model(&month, |m| {
                     *m = CalendarMonth::from_date(new_date);
                 });
             }))

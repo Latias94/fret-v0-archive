@@ -71,7 +71,7 @@ impl ElementHostWidget {
         }
     }
 
-    pub(super) fn semantics_impl<H: UiHost>(&mut self, cx: &mut SemanticsCx<'_, H>) {
+    pub(super) fn semantics_impl(&mut self, cx: &mut SemanticsCx<'_>) {
         let _element_id = self.element;
         let Some(window) = cx.window else {
             return;
@@ -162,6 +162,8 @@ impl ElementHostWidget {
                 if let Some(editable) = props.value_editable {
                     cx.set_value_editable(editable);
                 }
+                cx.set_increment_supported(props.increment_supported);
+                cx.set_decrement_supported(props.decrement_supported);
                 if props.disabled {
                     cx.set_disabled(true);
                 }
@@ -421,9 +423,16 @@ impl ElementHostWidget {
                         props.enabled && (props.focusable || cx.focus == Some(cx.node)),
                     );
                     if props.enabled {
+                        let hook_stamp =
+                            crate::declarative::frame::accessibility_hook_stamp_for_node(
+                                cx.app, window, cx.node,
+                            );
+                        cx.set_value_editable(hook_stamp.set_numeric_value);
+                        cx.set_increment_supported(hook_stamp.increment);
+                        cx.set_decrement_supported(hook_stamp.decrement);
+
                         if role == SemanticsRole::Slider || role == SemanticsRole::SpinButton {
                             cx.set_invokable(false);
-                            cx.set_value_editable(true);
                         } else {
                             cx.set_invokable(true);
                         }
@@ -504,7 +513,6 @@ impl ElementHostWidget {
             }
             ElementInstance::Scroll(props) => {
                 cx.set_role(SemanticsRole::Viewport);
-                cx.set_scroll_by_supported(true);
 
                 let scroll_x = props.axis.scroll_x();
                 let scroll_y = props.axis.scroll_y();
@@ -529,6 +537,9 @@ impl ElementHostWidget {
                 );
                 let offset = handle.offset();
                 let max = handle.max_offset();
+                let can_scroll_x = scroll_x && max.x.0 > 0.01;
+                let can_scroll_y = scroll_y && max.y.0 > 0.01;
+                cx.set_scroll_by_supported(can_scroll_x || can_scroll_y);
                 if scroll_x {
                     cx.set_scroll_x(Some(offset.x.0 as f64), Some(0.0), Some(max.x.0 as f64));
                 }

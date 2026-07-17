@@ -2,8 +2,7 @@ use std::sync::Arc;
 
 use fret_core::KeyCode;
 use fret_runtime::{KeyChord, Model};
-use fret_ui::action::UiActionHostExt as _;
-use fret_ui::{ElementContext, GlobalElementId, UiHost};
+use fret_ui::{ElementContext, GlobalElementId};
 
 use crate::imui::interaction_runtime::ImUiLifecycleSessionState;
 
@@ -14,8 +13,8 @@ pub(super) struct CheckboxKeyboardInput {
     pub(super) lifecycle_model: Model<ImUiLifecycleSessionState>,
 }
 
-pub(super) fn install_checkbox_keyboard<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn install_checkbox_keyboard(
+    cx: &mut ElementContext<'_>,
     id: GlobalElementId,
     input: CheckboxKeyboardInput,
 ) {
@@ -23,7 +22,7 @@ pub(super) fn install_checkbox_keyboard<H: UiHost>(
     let lifecycle_model_for_shortcut = input.lifecycle_model.clone();
     cx.key_on_key_down_for(
         id,
-        Arc::new(move |host, acx, down| {
+        Arc::new(move |host, down| {
             if let Some(shortcut) = input.activate_shortcut {
                 let matches_shortcut = down.key == shortcut.key && down.modifiers == shortcut.mods;
                 if matches_shortcut
@@ -31,9 +30,12 @@ pub(super) fn install_checkbox_keyboard<H: UiHost>(
                     && !down.ime_composing
                 {
                     let _ = host.update_model(&model_for_shortcut, |v: &mut bool| *v = !*v);
-                    crate::imui::mark_lifecycle_edit(host, acx, &lifecycle_model_for_shortcut);
-                    host.record_transient_event(acx, crate::imui::KEY_CHANGED);
-                    host.notify(acx);
+                    crate::imui::mark_lifecycle_edit(
+                        host.as_action(),
+                        &lifecycle_model_for_shortcut,
+                    );
+                    host.record_transient_event(crate::imui::KEY_CHANGED);
+                    host.notify();
                     return true;
                 }
             }
@@ -44,8 +46,8 @@ pub(super) fn install_checkbox_keyboard<H: UiHost>(
                 return false;
             }
 
-            host.record_transient_event(acx, crate::imui::KEY_CONTEXT_MENU_REQUESTED);
-            host.notify(acx);
+            host.record_transient_event(crate::imui::KEY_CONTEXT_MENU_REQUESTED);
+            host.notify();
             true
         }),
     );

@@ -1,5 +1,5 @@
 use fret_core::Point;
-use fret_ui::{ElementContext, UiHost};
+use fret_ui::ElementContext;
 
 #[derive(Clone, Copy)]
 pub(super) struct FloatingAreaDragSnapshot {
@@ -8,8 +8,8 @@ pub(super) struct FloatingAreaDragSnapshot {
     pub(super) start_position: Point,
 }
 
-pub(super) fn floating_area_drag_snapshot<H: UiHost>(
-    cx: &ElementContext<'_, H>,
+pub(super) fn floating_area_drag_snapshot(
+    cx: &ElementContext<'_>,
     drag_kind: fret_runtime::DragKindId,
 ) -> Option<FloatingAreaDragSnapshot> {
     cx.app

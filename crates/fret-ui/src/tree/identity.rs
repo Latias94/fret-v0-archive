@@ -17,6 +17,12 @@ impl StableNodeHandle {
     pub(crate) fn node(self) -> NodeId {
         self.node
     }
+
+    pub(crate) fn is_current(self, tree: &UiTree) -> bool {
+        tree.nodes
+            .get(self.node)
+            .is_some_and(|entry| entry.element_binding_generation == self.binding_generation)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -98,12 +104,12 @@ impl LiveTopologyIndex {
         }
     }
 
-    fn replace_child_parent_edges<H: UiHost>(
+    fn replace_child_parent_edges(
         &mut self,
         parent: NodeId,
         old_children: &[NodeId],
         new_children: &[NodeId],
-        nodes: &SlotMap<NodeId, Node<H>>,
+        nodes: &SlotMap<NodeId, Node>,
     ) {
         if old_children == new_children {
             for &child in new_children {
@@ -170,7 +176,7 @@ impl ElementNodeIndex {
     }
 }
 
-impl<H: UiHost> UiTree<H> {
+impl UiTree {
     pub(crate) fn stable_node_handle_for_node(&self, node: NodeId) -> Option<StableNodeHandle> {
         self.nodes
             .get(node)

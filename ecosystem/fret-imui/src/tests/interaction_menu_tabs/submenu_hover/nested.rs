@@ -11,7 +11,7 @@ fn begin_submenu_helper_opens_nested_menu_and_tracks_expanded_semantics() {
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
 
@@ -35,7 +35,7 @@ fn begin_submenu_helper_opens_nested_menu_and_tracks_expanded_semantics() {
     let recent_open = Rc::new(Cell::new(false));
     let file_open_out = file_open.clone();
     let recent_open_out = recent_open.clone();
-    let render = |cx: &mut ElementContext<'_, TestHost>, command: &CommandId| {
+    let render = |cx: &mut ElementContext<'_>, command: &CommandId| {
         crate::imui_raw(cx, |ui| {
             ui.menu_bar_with_options(
                 fret_ui_kit::imui::MenuBarOptions {
@@ -126,7 +126,7 @@ fn begin_submenu_helper_opens_nested_menu_and_tracks_expanded_semantics() {
     );
     click_at(&mut ui, &mut app, &mut services, file_trigger);
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let _root = run_frame(
         &mut ui,
         &mut app,
@@ -166,7 +166,7 @@ fn begin_submenu_helper_opens_nested_menu_and_tracks_expanded_semantics() {
     );
     click_at(&mut ui, &mut app, &mut services, recent_trigger);
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let _root = run_frame(
         &mut ui,
         &mut app,
@@ -186,7 +186,7 @@ fn begin_submenu_helper_opens_nested_menu_and_tracks_expanded_semantics() {
         "imui-begin-submenu.file.recent.project",
     ));
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let _root = run_frame(
         &mut ui,
         &mut app,
@@ -226,7 +226,7 @@ fn begin_submenu_helper_opens_nested_menu_and_tracks_expanded_semantics() {
         "imui-begin-submenu.file.recent.project",
     );
     click_at(&mut ui, &mut app, &mut services, project_item);
-    assert!(app.effects.iter().any(|effect| {
+    assert!(peek_effects(&mut app).iter().any(|effect| {
         matches!(
             effect,
             Effect::Command { window: Some(target_window), command: target_command }
@@ -234,8 +234,8 @@ fn begin_submenu_helper_opens_nested_menu_and_tracks_expanded_semantics() {
         )
     }));
 
-    app.effects.clear();
-    app.advance_frame();
+    clear_effects(&mut app);
+    advance_app_frame(&mut app);
     let _root = run_frame(
         &mut ui,
         &mut app,

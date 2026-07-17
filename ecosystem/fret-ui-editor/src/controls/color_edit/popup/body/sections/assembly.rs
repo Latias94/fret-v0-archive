@@ -1,4 +1,4 @@
-use fret_ui::{ElementContext, UiHost};
+use fret_ui::ElementContext;
 
 use super::super::layout::ColorPopupContentArgs;
 use super::actions::{
@@ -9,8 +9,8 @@ use super::preview::color_popup_side_preview_section;
 use super::swatches::{color_popup_history_swatches_section, color_popup_preset_swatches_section};
 use super::{ColorPopupBodySections, ColorPopupBodySectionsArgs};
 
-pub(in crate::controls::color_edit::popup::body) fn color_popup_body_sections<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(in crate::controls::color_edit::popup::body) fn color_popup_body_sections(
+    cx: &mut ElementContext<'_>,
     args: ColorPopupBodySectionsArgs,
 ) -> ColorPopupBodySections {
     let ColorPopupBodySectionsArgs {

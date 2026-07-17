@@ -2,9 +2,11 @@ use std::any::Any;
 use std::hash::Hash;
 
 use fret_core::AppWindowId;
-use fret_runtime::Model;
-use fret_ui::action::{OnCommand, OnCommandAvailability};
-use fret_ui::{ElementContext, UiHost};
+use fret_runtime::{Application, Model};
+use fret_ui::ElementContext;
+use fret_ui::action::{
+    CommandAvailabilityActionCx, FocusActionCx, OnCommand, OnCommandAvailability,
+};
 
 use super::{
     AppUiActions, AppUiData, AppUiEffects, AppUiState, LocalState, LocalStateRawModelExt as _,
@@ -31,16 +33,16 @@ use super::{
 ///
 /// Reach for `cx.state().local*` on the default app lane, or call `cx.elements()` explicitly when
 /// advanced/component-heavy code intentionally needs the lower-level `ElementContext` substrate.
-pub struct AppUi<'cx, 'a, H: UiHost> {
-    pub(super) cx: &'cx mut ElementContext<'a, H>,
+pub struct AppUi<'cx, 'a> {
+    pub(super) cx: &'cx mut ElementContext<'a>,
     pub(super) action_root: fret_ui::GlobalElementId,
     pub(super) action_handlers: crate::actions::ActionHandlerTable,
     pub(super) action_handlers_used: bool,
 }
 
-impl<'cx, 'a, H: UiHost> AppUi<'cx, 'a, H> {
+impl<'cx, 'a> AppUi<'cx, 'a> {
     pub(crate) fn new(
-        cx: &'cx mut ElementContext<'a, H>,
+        cx: &'cx mut ElementContext<'a>,
         action_root: fret_ui::GlobalElementId,
     ) -> Self {
         Self {
@@ -57,17 +59,17 @@ impl<'cx, 'a, H: UiHost> AppUi<'cx, 'a, H> {
     /// lower-level identity/state substrate (`scope`, `slot_state`, `local_model`, `state_for`,
     /// etc.). Default app-facing code should prefer `state()`, `actions()`, `data()`, `effects()`,
     /// and `keyed()` first.
-    pub fn elements(&mut self) -> &mut ElementContext<'a, H> {
+    pub fn elements(&mut self) -> &mut ElementContext<'a> {
         self.cx
     }
 
     /// Borrow the current app/host explicitly from the default app-facing render lane.
-    pub fn app(&self) -> &H {
+    pub fn app(&self) -> &Application {
         self.cx.app
     }
 
     /// Borrow the current app/host mutably from the default app-facing render lane.
-    pub fn app_mut(&mut self) -> &mut H {
+    pub fn app_mut(&mut self) -> &mut Application {
         self.cx.app
     }
 
@@ -80,7 +82,7 @@ impl<'cx, 'a, H: UiHost> AppUi<'cx, 'a, H> {
     ///
     /// Discover this namespace through `cx.state()` rather than naming the returned carrier type
     /// directly. The grouped surface owns `local`, `local_keyed`, `local_init`, and `watch`.
-    pub fn state(&mut self) -> AppUiState<'_, 'cx, 'a, H> {
+    pub fn state(&mut self) -> AppUiState<'_, 'cx, 'a> {
         AppUiState { cx: self }
     }
 
@@ -88,9 +90,8 @@ impl<'cx, 'a, H: UiHost> AppUi<'cx, 'a, H> {
     ///
     /// Discover this namespace through `cx.actions()` rather than naming the returned carrier
     /// type directly. The grouped surface owns widget-local action glue, one-slot local writes,
-    /// coordinated `locals_with((...)).on::<A>(...)`, keyed payload writes, transients, and
-    /// availability hooks.
-    pub fn actions(&mut self) -> AppUiActions<'_, 'cx, 'a, H> {
+    /// keyed payload writes, transients, and availability hooks.
+    pub fn actions(&mut self) -> AppUiActions<'_, 'cx, 'a> {
         AppUiActions { cx: self }
     }
 
@@ -99,7 +100,7 @@ impl<'cx, 'a, H: UiHost> AppUi<'cx, 'a, H> {
     /// Discover this namespace through `cx.data()` rather than naming the returned carrier type
     /// directly. The grouped surface owns selector helpers, query creation, mutation creation,
     /// and query invalidation / mutation-success handoff helpers with the redraw shell included.
-    pub fn data(&mut self) -> AppUiData<'_, 'cx, 'a, H> {
+    pub fn data(&mut self) -> AppUiData<'_, 'cx, 'a> {
         AppUiData { cx: self }
     }
 
@@ -107,7 +108,7 @@ impl<'cx, 'a, H: UiHost> AppUi<'cx, 'a, H> {
     ///
     /// Discover this namespace through `cx.effects()` rather than naming the returned carrier type
     /// directly. The grouped surface currently owns transient consumption.
-    pub fn effects(&mut self) -> AppUiEffects<'_, 'cx, 'a, H> {
+    pub fn effects(&mut self) -> AppUiEffects<'_, 'cx, 'a> {
         AppUiEffects { cx: self }
     }
 
@@ -118,7 +119,7 @@ impl<'cx, 'a, H: UiHost> AppUi<'cx, 'a, H> {
     pub fn keyed<K: Hash, R>(
         &mut self,
         key: K,
-        f: impl for<'b> FnOnce(&mut AppUi<'b, 'a, H>) -> R,
+        f: impl for<'b> FnOnce(&mut AppUi<'b, 'a>) -> R,
     ) -> R {
         let action_root = self.action_root;
         let action_handlers = std::mem::take(&mut self.action_handlers);
@@ -142,8 +143,7 @@ impl<'cx, 'a, H: UiHost> AppUi<'cx, 'a, H> {
 
     pub(super) fn register_action_handler<A: crate::TypedAction>(
         &mut self,
-        f: impl Fn(&mut dyn fret_ui::action::UiFocusActionHost, fret_ui::action::ActionCx) -> bool
-        + 'static,
+        f: impl for<'action> Fn(&mut FocusActionCx<'action>) -> bool + 'static,
     ) {
         self.action_handlers_used = true;
         let next = std::mem::take(&mut self.action_handlers).on::<A>(f);
@@ -152,12 +152,7 @@ impl<'cx, 'a, H: UiHost> AppUi<'cx, 'a, H> {
 
     pub(super) fn register_payload_action_handler<A: crate::actions::TypedPayloadAction>(
         &mut self,
-        f: impl Fn(
-            &mut dyn fret_ui::action::UiFocusActionHost,
-            fret_ui::action::ActionCx,
-            A::Payload,
-        ) -> bool
-        + 'static,
+        f: impl for<'action> Fn(&mut FocusActionCx<'action>, A::Payload) -> bool + 'static,
     ) {
         self.action_handlers_used = true;
         let next = std::mem::take(&mut self.action_handlers).on_payload::<A>(f);
@@ -166,10 +161,7 @@ impl<'cx, 'a, H: UiHost> AppUi<'cx, 'a, H> {
 
     pub(super) fn register_action_availability_handler<A: crate::TypedAction>(
         &mut self,
-        f: impl Fn(
-            &mut dyn fret_ui::action::UiCommandAvailabilityActionHost,
-            fret_ui::action::CommandAvailabilityActionCx,
-        ) -> fret_ui::CommandAvailability
+        f: impl for<'action> Fn(&CommandAvailabilityActionCx<'action>) -> fret_ui::CommandAvailability
         + 'static,
     ) {
         self.action_handlers_used = true;
@@ -213,7 +205,7 @@ impl<'cx, 'a, H: UiHost> AppUi<'cx, 'a, H> {
     pub(crate) fn watch_local<'m, T: Any>(
         &'m mut self,
         local: &'m LocalState<T>,
-    ) -> WatchedState<'m, 'm, 'a, H, T> {
+    ) -> WatchedState<'m, 'm, 'a, T> {
         WatchedState::new(self.cx, local.model())
     }
 

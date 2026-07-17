@@ -570,6 +570,7 @@ mod tests {
                 increment: true,
                 scroll_by: true,
                 set_text_selection: true,
+                replace_selected_text: true,
             },
             labelled_by: Vec::new(),
             described_by: Vec::new(),

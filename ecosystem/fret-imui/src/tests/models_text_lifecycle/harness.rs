@@ -9,8 +9,8 @@ pub(super) const LIFECYCLE_BLUR_TARGET_TEST_ID: &str = "imui-input-text-lifecycl
 pub(super) struct InputTextLifecycleScenario {
     window: AppWindowId,
     bounds: Rect,
-    pub(super) ui: UiTree<TestHost>,
-    pub(super) app: TestHost,
+    pub(super) ui: UiTree,
+    pub(super) app: Application,
     pub(super) services: FakeTextService,
 }
 
@@ -25,7 +25,7 @@ impl InputTextLifecycleScenario {
         let mut ui = UiTree::new();
         ui.set_window(window);
 
-        let mut app = TestHost::new();
+        let mut app = Application::new();
         app.set_global(PlatformCapabilities::default());
 
         Self {
@@ -164,7 +164,7 @@ impl InputTextLifecycleScenario {
     }
 
     pub(super) fn advance_frame(&mut self) {
-        self.app.advance_frame();
+        advance_app_frame(&mut self.app);
     }
 
     pub(super) fn model_text(&self, model: &fret_runtime::Model<String>) -> Option<String> {

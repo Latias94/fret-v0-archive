@@ -9,7 +9,7 @@
 use std::sync::{Arc, Mutex};
 
 use fret_runtime::Model;
-use fret_ui::action::{ActionCx, KeyDownCx, UiFocusActionHost};
+use fret_ui::action::{FocusActionCx, KeyDownCx};
 
 mod focus;
 mod replace;
@@ -27,8 +27,7 @@ use replace::{NumericReplacementPlan, replacement_plan};
 mod tests;
 
 pub(crate) fn handle_numeric_text_entry_replace_key(
-    host: &mut dyn UiFocusActionHost,
-    action_cx: ActionCx,
+    host: &mut FocusActionCx<'_>,
     down: KeyDownCx,
     focus_state: &Arc<Mutex<NumericTextEntryFocusState>>,
     draft: &Model<String>,
@@ -51,22 +50,22 @@ pub(crate) fn handle_numeric_text_entry_replace_key(
         NumericReplacementPlan::Ignore | NumericReplacementPlan::Disarm => None,
         NumericReplacementPlan::ClearAndContinue => {
             clear_numeric_text_entry(host, draft, error);
-            host.request_redraw(action_cx.window);
+            host.request_redraw();
             Some(false)
         }
         NumericReplacementPlan::ClearAndConsume => {
             clear_numeric_text_entry(host, draft, error);
-            host.request_redraw(action_cx.window);
+            host.request_redraw();
             Some(true)
         }
     }
 }
 
 fn clear_numeric_text_entry(
-    host: &mut dyn UiFocusActionHost,
+    host: &mut FocusActionCx<'_>,
     draft: &Model<String>,
     error: &Model<Option<Arc<str>>>,
 ) {
-    let _ = host.models_mut().update(draft, |text| text.clear());
-    let _ = host.models_mut().update(error, |value| *value = None);
+    let _ = host.update_model(draft, |text| text.clear());
+    let _ = host.update_model(error, |value| *value = None);
 }

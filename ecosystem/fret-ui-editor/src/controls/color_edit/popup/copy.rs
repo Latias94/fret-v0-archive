@@ -8,7 +8,7 @@ use fret_core::{Color, Edges, Px};
 use fret_runtime::Model;
 use fret_ui::element::{AnchoredProps, LayoutStyle, Length, PointerRegionProps, SizeStyle};
 use fret_ui::overlay_placement::{Align, Side};
-use fret_ui::{ElementContext, Invalidation, UiHost};
+use fret_ui::{ElementContext, Invalidation};
 use fret_ui_kit::primitives::focus_scope::OnCloseAutoFocus;
 use fret_ui_kit::primitives::popper;
 use fret_ui_kit::{OverlayController, OverlayPresence, OverlayRequest};
@@ -19,8 +19,8 @@ pub(in crate::controls::color_edit) use entries::ColorEditCopyFormat;
 pub(in crate::controls::color_edit) use entries::{ColorEditCopyEntry, color_copy_entries};
 use panel::color_copy_menu_panel;
 
-pub(in crate::controls::color_edit) fn request_color_copy_menu_overlay<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(in crate::controls::color_edit) fn request_color_copy_menu_overlay(
+    cx: &mut ElementContext<'_>,
     swatch_id: fret_ui::elements::GlobalElementId,
     open: Model<bool>,
     current: Color,
@@ -40,9 +40,9 @@ pub(in crate::controls::color_edit) fn request_color_copy_menu_overlay<H: UiHost
         .unwrap_or(false);
     let presence = OverlayPresence::instant(is_open);
 
-    let close_focus: OnCloseAutoFocus = Arc::new(move |host, _cx, req| {
+    let close_focus: OnCloseAutoFocus = Arc::new(move |action_cx, req| {
         req.prevent_default();
-        host.request_focus(swatch_id);
+        action_cx.request_focus(swatch_id);
     });
 
     let placement = popper::PopperContentPlacement::new(

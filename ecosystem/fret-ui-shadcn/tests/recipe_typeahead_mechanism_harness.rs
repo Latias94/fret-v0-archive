@@ -1,10 +1,10 @@
 use std::sync::Arc;
 
-use fret_app::App;
 use fret_core::{AppWindowId, FrameId, KeyCode, Point, Px, Rect, Size as CoreSize};
 use fret_mechanism_harness::{
     MechanismCase, MechanismHarness, MechanismSuite, ObservedTree, ScenarioObserveError,
 };
+use fret_runtime::Application;
 use fret_runtime::{Model, TickId};
 use fret_ui::ElementContext;
 use fret_ui::element::AnyElement;
@@ -126,7 +126,7 @@ fn observe_select_trigger_typeahead(
     let value: Model<Option<Arc<str>>> = app.models_mut().insert(None);
     let open: Model<bool> = app.models_mut().insert(false);
     let change_calls: Model<u32> = app.models_mut().insert(0);
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
 
@@ -194,7 +194,7 @@ fn observe_dropdown_menu_open_typeahead(
     let bounds = default_bounds();
     let mut app = themed_app();
     let open: Model<bool> = app.models_mut().insert(false);
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
     let mut timers = TimerQueue::default();
@@ -264,7 +264,7 @@ fn observe_menubar_open_typeahead(key: TypeaheadKey) -> Result<ObservedTree, Sce
     let window = AppWindowId::default();
     let bounds = default_bounds();
     let mut app = themed_app();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
 
@@ -419,8 +419,8 @@ fn context_menu_open_on_back(
     timeout_ticks: u64,
 ) -> Result<
     (
-        UiTree<App>,
-        App,
+        UiTree,
+        Application,
         FakeServices,
         AppWindowId,
         Rect,
@@ -432,7 +432,7 @@ fn context_menu_open_on_back(
     let bounds = default_bounds();
     let mut app = themed_app();
     let open: Model<bool> = app.models_mut().insert(false);
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
     let mut timers = TimerQueue::default();
@@ -479,8 +479,8 @@ fn context_menu_submenu_open_on_save_page(
     timeout_ticks: u64,
 ) -> Result<
     (
-        UiTree<App>,
-        App,
+        UiTree,
+        Application,
         FakeServices,
         AppWindowId,
         Rect,
@@ -492,7 +492,7 @@ fn context_menu_submenu_open_on_save_page(
     let bounds = default_bounds();
     let mut app = themed_app();
     let open: Model<bool> = app.models_mut().insert(false);
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
     let mut timers = TimerQueue::default();
@@ -566,8 +566,8 @@ fn context_menu_submenu_open_on_save_page(
 }
 
 fn render_select_typeahead_frame(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     window: AppWindowId,
     bounds: Rect,
@@ -594,9 +594,9 @@ fn render_select_typeahead_frame(
                     .value(shadcn::SelectValue::new().placeholder("Select"))
                     .a11y_label("Select")
                     .trigger_test_id("select-trigger")
-                    .on_value_change(move |host, action_cx, _chosen| {
-                        let _ = host.models_mut().update(&change_calls, |count| *count += 1);
-                        host.request_redraw(action_cx.window);
+                    .on_value_change(move |action_cx, _chosen| {
+                        let _ = action_cx.update_model(&change_calls, |count| *count += 1);
+                        action_cx.request_redraw();
                     })
                     .items(items)
                     .into_element(cx),
@@ -606,8 +606,8 @@ fn render_select_typeahead_frame(
 }
 
 fn render_dropdown_menu_typeahead_frame(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     window: AppWindowId,
     bounds: Rect,
@@ -650,8 +650,8 @@ fn render_dropdown_menu_typeahead_frame(
 }
 
 fn render_menubar_typeahead_frame(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     window: AppWindowId,
     bounds: Rect,
@@ -694,8 +694,8 @@ fn render_menubar_typeahead_frame(
 }
 
 fn render_context_menu_typeahead_frame(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     window: AppWindowId,
     bounds: Rect,
@@ -748,8 +748,8 @@ fn render_context_menu_typeahead_frame(
 }
 
 fn render_context_menu_submenu_typeahead_frame(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     window: AppWindowId,
     bounds: Rect,
@@ -855,14 +855,14 @@ fn render_context_menu_submenu_typeahead_frame(
 }
 
 fn render_frame(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     window: AppWindowId,
     bounds: Rect,
     name: &str,
     request_semantics: bool,
-    root: impl FnOnce(&mut ElementContext<'_, App>) -> Vec<AnyElement>,
+    root: impl FnOnce(&mut ElementContext<'_>) -> Vec<AnyElement>,
 ) {
     let next_frame = FrameId(app.frame_id().0.saturating_add(1));
     app.set_frame_id(next_frame);
@@ -877,8 +877,8 @@ fn render_frame(
 }
 
 fn click_trigger(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     test_id: &str,
 ) -> Result<(), ScenarioObserveError> {
@@ -888,8 +888,8 @@ fn click_trigger(
 }
 
 fn right_click_trigger(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     test_id: &str,
 ) -> Result<(), ScenarioObserveError> {
@@ -899,8 +899,8 @@ fn right_click_trigger(
 }
 
 fn observed_with_open_metric(
-    ui: &UiTree<App>,
-    app: &App,
+    ui: &UiTree,
+    app: &Application,
     open: &Model<bool>,
     bounds: Rect,
     missing_message: &'static str,
@@ -922,8 +922,8 @@ fn observed_with_open_metric(
 }
 
 fn flush_timers(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     timers: &mut TimerQueue,
 ) {
@@ -941,7 +941,7 @@ fn find_by_test_id<'a>(
         .unwrap_or_else(|| panic!("missing semantics node with test_id={id:?}"))
 }
 
-fn point_for_test_id(ui: &UiTree<App>, test_id: &str) -> Result<Point, ScenarioObserveError> {
+fn point_for_test_id(ui: &UiTree, test_id: &str) -> Result<Point, ScenarioObserveError> {
     let snap = ui.semantics_snapshot().cloned().ok_or_else(|| {
         ScenarioObserveError::new("missing semantics snapshot before point lookup")
     })?;
@@ -972,8 +972,8 @@ fn default_bounds() -> Rect {
     )
 }
 
-fn themed_app() -> App {
-    let mut app = App::new();
+fn themed_app() -> Application {
+    let mut app = Application::new();
     shadcn::themes::apply_shadcn_new_york(
         &mut app,
         shadcn::themes::ShadcnBaseColor::Neutral,

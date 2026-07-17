@@ -1,6 +1,5 @@
 use std::sync::Arc;
 
-use crate::action::UiActionHost;
 use fret_core::{
     AppWindowId, Event, FrameId, Modifiers, MouseButton, NodeId, Point, PointerType, Px, Rect, Size,
 };
@@ -85,7 +84,7 @@ fn observe_stale_parent_focus_scope(
     app.set_global(fret_runtime::PlatformCapabilities::default());
 
     let window = AppWindowId::default();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     ui.set_debug_enabled(true);
 
@@ -179,7 +178,7 @@ fn observe_stale_parent_focus_scope(
 }
 
 fn build_focus_scope(
-    cx: &mut ElementContext<'_, crate::test_host::TestHost>,
+    cx: &mut ElementContext<'_>,
     trap_focus: bool,
     after_activated: fret_runtime::Model<bool>,
     ids: &mut FocusScopeElementIds,
@@ -234,7 +233,7 @@ fn build_focus_scope(
 }
 
 fn build_focus_button(
-    cx: &mut ElementContext<'_, crate::test_host::TestHost>,
+    cx: &mut ElementContext<'_>,
     label: &'static str,
     test_id: &'static str,
     out: &mut Option<crate::elements::GlobalElementId>,
@@ -256,12 +255,12 @@ fn build_focus_button(
             },
             ..Default::default()
         },
-        |cx: &mut ElementContext<'_, crate::test_host::TestHost>, _state, id| {
+        |cx: &mut ElementContext<'_>, _state, id| {
             *out = Some(id);
             if let Some(model) = on_activate_model {
                 cx.pressable_on_activate(Arc::new(
-                    move |host: &mut dyn UiActionHost, _cx, _reason| {
-                        let _ = host.models_mut().update(&model, |v| *v = true);
+                    move |action_cx: &mut crate::action::ActionCx<'_>, _reason| {
+                        let _ = action_cx.update_model(&model, |v| *v = true);
                     },
                 ));
             }
@@ -271,7 +270,7 @@ fn build_focus_button(
 }
 
 fn dispatch_pointer_click(
-    ui: &mut UiTree<crate::test_host::TestHost>,
+    ui: &mut UiTree,
     app: &mut crate::test_host::TestHost,
     services: &mut FakeUiServices,
     target: NodeId,

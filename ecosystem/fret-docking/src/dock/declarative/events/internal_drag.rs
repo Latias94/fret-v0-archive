@@ -1,7 +1,7 @@
 use super::*;
 
-pub(super) fn handle_internal_drag_event<H: UiHost + 'static>(
-    cx: &mut fret_ui::managed_surface::ManagedSurfaceEventCx<'_, '_, H>,
+pub(super) fn handle_internal_drag_event(
+    cx: &mut fret_ui::managed_surface::ManagedSurfaceEventCx<'_, '_>,
     event: &fret_core::Event,
     drag: &fret_core::InternalDragEvent,
     window: AppWindowId,
@@ -20,8 +20,8 @@ pub(super) fn handle_internal_drag_event<H: UiHost + 'static>(
     }
 }
 
-fn handle_internal_drag_hover<H: UiHost + 'static>(
-    cx: &mut fret_ui::managed_surface::ManagedSurfaceEventCx<'_, '_, H>,
+fn handle_internal_drag_hover(
+    cx: &mut fret_ui::managed_surface::ManagedSurfaceEventCx<'_, '_>,
     event: &fret_core::Event,
     drag: &fret_core::InternalDragEvent,
     window: AppWindowId,
@@ -59,8 +59,8 @@ fn handle_internal_drag_hover<H: UiHost + 'static>(
     }
 }
 
-fn handle_internal_drag_drop<H: UiHost + 'static>(
-    cx: &mut fret_ui::managed_surface::ManagedSurfaceEventCx<'_, '_, H>,
+fn handle_internal_drag_drop(
+    cx: &mut fret_ui::managed_surface::ManagedSurfaceEventCx<'_, '_>,
     event: &fret_core::Event,
     drag: &fret_core::InternalDragEvent,
     window: AppWindowId,
@@ -98,8 +98,8 @@ fn handle_internal_drag_drop<H: UiHost + 'static>(
     }
 }
 
-fn handle_internal_drag_clear_hover<H: UiHost + 'static>(
-    cx: &mut fret_ui::managed_surface::ManagedSurfaceEventCx<'_, '_, H>,
+fn handle_internal_drag_clear_hover(
+    cx: &mut fret_ui::managed_surface::ManagedSurfaceEventCx<'_, '_>,
 ) {
     let hover_cleared = cx
         .app()

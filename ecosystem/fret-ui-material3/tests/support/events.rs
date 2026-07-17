@@ -4,7 +4,7 @@ use fret_core::{
 };
 use fret_runtime::Effect;
 
-use super::host::TestHost;
+use super::host::Application;
 
 pub(crate) fn pointer_down(pointer_id: PointerId, position: Point) -> Event {
     Event::Pointer(PointerEvent::Down {
@@ -65,21 +65,26 @@ pub(crate) fn key_up(key: KeyCode) -> Event {
 }
 
 pub(crate) fn drain_zero_delay_timer_tokens(
-    app: &mut TestHost,
+    app: &mut Application,
     window: AppWindowId,
 ) -> Vec<fret_runtime::TimerToken> {
     let mut out: Vec<fret_runtime::TimerToken> = Vec::new();
-    app.effects.retain(|effect| match effect {
-        Effect::SetTimer {
-            window: Some(w),
-            token,
-            after,
-            repeat: None,
-        } if *w == window && after.as_millis() == 0 => {
-            out.push(*token);
-            false
+    let mut retained = Vec::new();
+    for effect in app.flush_effects() {
+        match effect {
+            Effect::SetTimer {
+                window: Some(effect_window),
+                token,
+                after,
+                repeat: None,
+            } if effect_window == window && after.as_millis() == 0 => {
+                out.push(token);
+            }
+            effect => retained.push(effect),
         }
-        _ => true,
-    });
+    }
+    for effect in retained {
+        app.push_effect(effect);
+    }
     out
 }

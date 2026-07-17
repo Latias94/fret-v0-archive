@@ -2,27 +2,26 @@ use std::sync::Arc;
 
 use fret_core::MouseButton;
 use fret_runtime::{DragKindId, Model};
-use fret_ui::action::{PressablePointerUpResult, UiActionHostExt as _};
-use fret_ui::{ElementContext, GlobalElementId, UiHost};
+use fret_ui::action::PressablePointerUpResult;
+use fret_ui::{ElementContext, GlobalElementId};
 
 use super::super::super::super::store::{DeliveredDragPayload, ImUiDragDropStore};
 
-pub(super) fn install_payload_up_delivery_hook<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn install_payload_up_delivery_hook(
+    cx: &mut ElementContext<'_>,
     trigger_id: GlobalElementId,
     kind: DragKindId,
     store: Model<ImUiDragDropStore>,
 ) {
     cx.pressable_add_on_pointer_up_for(
         trigger_id,
-        Arc::new(move |host, _acx, up| {
+        Arc::new(move |host, up| {
             if up.button != MouseButton::Left {
                 return PressablePointerUpResult::Continue;
             }
 
             let Some((session_id, hovered_target, payload)) = host
-                .models_mut()
-                .read(&store, |st| {
+                .read_model(&store, |st| {
                     st.active.iter().find_map(|(session_id, active)| {
                         (active.pointer_id == up.pointer_id
                             && active.kind == kind
@@ -30,7 +29,6 @@ pub(super) fn install_payload_up_delivery_hook<H: UiHost>(
                             .then(|| (*session_id, active.hovered_target, active.payload.clone()))
                     })
                 })
-                .ok()
                 .flatten()
             else {
                 return PressablePointerUpResult::Continue;

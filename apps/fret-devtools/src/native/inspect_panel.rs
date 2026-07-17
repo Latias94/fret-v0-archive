@@ -1,4 +1,3 @@
-use fret_app::App;
 use fret_core::Px;
 use fret_diag_protocol::{
     UiInspectFocusV1, UiInspectHoverV1, UiInspectNodeSummaryV1, UiInspectOverlayHookV1,
@@ -11,7 +10,7 @@ use fret_ui_kit::ui;
 use super::ui_primitives::{diag_section, text_blob_sized};
 
 pub(super) fn inspect_panel(
-    cx: &mut ElementContext<'_, App>,
+    cx: &mut ElementContext<'_>,
     hover_json: &str,
     focus_json: &str,
     overlay_json: &str,

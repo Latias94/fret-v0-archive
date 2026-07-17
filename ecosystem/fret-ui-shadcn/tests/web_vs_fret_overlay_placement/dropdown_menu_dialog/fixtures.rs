@@ -17,7 +17,7 @@ struct DropdownMenuDialogCase {
 }
 
 fn build_dropdown_menu_dialog_overlay(
-    cx: &mut ElementContext<'_, App>,
+    cx: &mut ElementContext<'_>,
     open: &Model<bool>,
 ) -> AnyElement {
     use fret_ui_kit::{LayoutRefinement, MetricRef};

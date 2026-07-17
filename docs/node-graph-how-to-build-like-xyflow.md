@@ -52,23 +52,37 @@ Minimal composition pattern:
 
 ```rust
 use fret_node::io::{NodeGraphEditorConfig, NodeGraphViewState};
-use fret_node::ui::{NodeGraphSurfaceBinding, node_graph_surface};
+use fret::app::prelude::*;
+use fret_node::ui::{NodeGraphSurfaceBinding, node_graph_surface_in};
 use fret_node::Graph;
+use fret_runtime::Application;
 
-fn init(app: &mut fret::App, graph: Graph) -> NodeGraphSurfaceBinding {
-    NodeGraphSurfaceBinding::new(
-        app.models_mut(),
-        graph,
-        NodeGraphViewState::default(),
-        NodeGraphEditorConfig::default(),
-    )
+struct NodeGraphView {
+    surface: NodeGraphSurfaceBinding,
 }
 
-fn view(cx: &mut fret_ui::ElementContext<'_, fret::App>, surface: &NodeGraphSurfaceBinding) {
-    surface.observe(cx);
-    node_graph_surface(cx, surface.surface_props());
+impl View for NodeGraphView {
+    fn init(app: &mut Application, _window: WindowId) -> Self {
+        Self {
+            surface: NodeGraphSurfaceBinding::new(
+                app.models_mut(),
+                Graph::default(),
+                NodeGraphViewState::default(),
+                NodeGraphEditorConfig::default(),
+            ),
+        }
+    }
+
+    fn render(&mut self, cx: &mut AppUi<'_, '_>) -> Ui {
+        self.surface.observe_in(cx);
+        node_graph_surface_in(cx, self.surface.surface_props()).into()
+    }
 }
 ```
+
+The concrete `Application` owns the current compatibility model store used by `fret-node`; the
+application type is not a replaceable host parameter. The vNext Entity/Resource migration will
+replace that compatibility store without changing this concrete runtime boundary.
 
 Use this surface as the root of the editor composition, then add optional node portals, panels,
 toolbars, minimap, controls, diagnostics, or domain actions through the binding/controller path.

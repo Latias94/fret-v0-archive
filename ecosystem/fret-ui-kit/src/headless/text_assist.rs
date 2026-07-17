@@ -11,9 +11,9 @@ use std::sync::Arc;
 
 use fret_core::{KeyCode, NodeId};
 use fret_runtime::Model;
-use fret_ui::action::{ActionCx, OnKeyDown, UiFocusActionHost};
+use fret_ui::ElementContext;
+use fret_ui::action::{FocusActionCx, OnKeyDown};
 use fret_ui::elements::GlobalElementId;
-use fret_ui::{ElementContext, UiHost};
 
 use crate::declarative::active_descendant::{
     active_descendant_for_index, active_element_for_index,
@@ -47,7 +47,7 @@ impl Default for InputOwnedTextAssistKeyOptions {
 }
 
 pub type OnTextAssistAccept =
-    Arc<dyn Fn(&mut dyn UiFocusActionHost, ActionCx, TextAssistMatch) + 'static>;
+    Arc<dyn for<'a> Fn(&mut FocusActionCx<'a>, TextAssistMatch) + 'static>;
 
 pub fn input_owned_text_assist_expanded(
     query: &str,
@@ -80,8 +80,8 @@ pub fn active_match_index(controller: &TextAssistController) -> Option<usize> {
         .position(|entry| &entry.item_id == active)
 }
 
-pub fn input_owned_text_assist_semantics<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn input_owned_text_assist_semantics(
+    cx: &mut ElementContext<'_>,
     option_elements: &[GlobalElementId],
     active_index: Option<usize>,
     controls_element: Option<GlobalElementId>,
@@ -108,25 +108,19 @@ pub fn input_owned_text_assist_key_handler(
     options: InputOwnedTextAssistKeyOptions,
     on_accept: OnTextAssistAccept,
 ) -> OnKeyDown {
-    Arc::new(move |host, action_cx, down| {
+    Arc::new(move |host, down| {
         if down.repeat || down.ime_composing {
             return false;
         }
 
         let query = host
-            .models_mut()
-            .read(&query_model, Clone::clone)
-            .ok()
+            .read_model(&query_model, |query| query.clone())
             .unwrap_or_default();
         let dismissed_query = host
-            .models_mut()
-            .read(&dismissed_query_model, Clone::clone)
-            .ok()
+            .read_model(&dismissed_query_model, |query| query.clone())
             .unwrap_or_default();
         let active_item_id = host
-            .models_mut()
-            .read(&active_item_id_model, Clone::clone)
-            .ok()
+            .read_model(&active_item_id_model, |active| active.clone())
             .unwrap_or(None);
 
         let mut controller = controller_with_active_item_id(
@@ -163,7 +157,7 @@ pub fn input_owned_text_assist_key_handler(
             }
 
             if query == dismissed_query {
-                let _ = host.models_mut().update(&dismissed_query_model, |value| {
+                let _ = host.update_model(&dismissed_query_model, |value| {
                     value.clear();
                 });
             }
@@ -171,7 +165,7 @@ pub fn input_owned_text_assist_key_handler(
             controller.move_active(movement);
             let next_active = controller.active_item_id().cloned();
             if set_active_item_if_changed(host, &active_item_id_model, next_active.as_ref()) {
-                host.request_redraw(action_cx.window);
+                host.request_redraw();
             }
             return true;
         }
@@ -184,18 +178,18 @@ pub fn input_owned_text_assist_key_handler(
                 let Some(active) = controller.active_match().cloned() else {
                     return false;
                 };
-                on_accept(host, action_cx, active);
+                on_accept(host, active);
                 true
             }
             KeyCode::Escape => {
                 if !expanded {
                     return false;
                 }
-                let _ = host.models_mut().update(&dismissed_query_model, |value| {
+                let _ = host.update_model(&dismissed_query_model, |value| {
                     value.clear();
                     value.push_str(&query);
                 });
-                host.request_redraw(action_cx.window);
+                host.request_redraw();
                 true
             }
             _ => false,
@@ -204,33 +198,29 @@ pub fn input_owned_text_assist_key_handler(
 }
 
 fn set_active_item_if_changed(
-    host: &mut dyn UiFocusActionHost,
+    host: &mut FocusActionCx<'_>,
     model: &Model<Option<Arc<str>>>,
     next: Option<&Arc<str>>,
 ) -> bool {
     let next = next.cloned();
     let unchanged = host
-        .models_mut()
-        .read(model, |value| value.as_ref() == next.as_ref())
+        .read_model(model, |value| value.as_ref() == next.as_ref())
         .unwrap_or(false);
     if unchanged {
         return false;
     }
 
-    host.models_mut()
-        .update(model, |value| *value = next)
-        .is_ok()
+    host.update_model(model, |value| *value = next).is_some()
 }
 
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
 
-    use fret_app::App;
     use fret_core::{AppWindowId, KeyCode, Modifiers};
-    use fret_runtime::{ClipboardToken, Effect, ShareSheetToken, TimerToken};
-    use fret_ui::GlobalElementId;
-    use fret_ui::action::{ActionCx, UiActionHost, UiActionHostAdapter, UiFocusActionHost};
+    use fret_runtime::{Application, Effect};
+    use fret_ui::action::KeyDownCx;
+    use fret_ui::{GlobalElementId, UiTree};
 
     use super::{
         InputOwnedTextAssistKeyOptions, TextAssistItem, TextAssistMatchMode, active_match_index,
@@ -287,45 +277,9 @@ mod tests {
         assert_eq!(active_match_index(&controller), Some(1));
     }
 
-    struct TestFocusHost<'a> {
-        inner: UiActionHostAdapter<'a, App>,
-        redraws: usize,
-    }
-
-    impl UiActionHost for TestFocusHost<'_> {
-        fn models_mut(&mut self) -> &mut fret_runtime::ModelStore {
-            self.inner.models_mut()
-        }
-
-        fn push_effect(&mut self, effect: Effect) {
-            self.inner.push_effect(effect);
-        }
-
-        fn request_redraw(&mut self, window: AppWindowId) {
-            self.redraws += 1;
-            self.inner.request_redraw(window);
-        }
-
-        fn next_timer_token(&mut self) -> TimerToken {
-            self.inner.next_timer_token()
-        }
-
-        fn next_clipboard_token(&mut self) -> ClipboardToken {
-            self.inner.next_clipboard_token()
-        }
-
-        fn next_share_sheet_token(&mut self) -> ShareSheetToken {
-            self.inner.next_share_sheet_token()
-        }
-    }
-
-    impl UiFocusActionHost for TestFocusHost<'_> {
-        fn request_focus(&mut self, _target: GlobalElementId) {}
-    }
-
     #[test]
     fn key_handler_skips_boundary_noop_active_item_writes() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let query = app.models_mut().insert(String::from("c"));
         let dismissed_query = app.models_mut().insert(String::new());
         let active_item_id = app.models_mut().insert(Some(Arc::from("cube")));
@@ -341,29 +295,28 @@ mod tests {
                 wrap_navigation: false,
                 page_step: 4,
             },
-            Arc::new(|_, _, _| {}),
+            Arc::new(|_, _| {}),
         );
 
-        let (handled, redraws) = {
-            let mut host = TestFocusHost {
-                inner: UiActionHostAdapter { app: &mut app },
-                redraws: 0,
-            };
-            let handled = on_key(
-                &mut host,
-                ActionCx {
-                    window: AppWindowId::default(),
-                    target: GlobalElementId(7),
-                },
-                fret_ui::action::KeyDownCx {
+        let window = AppWindowId::default();
+        let mut ui = UiTree::new();
+        ui.set_window(window);
+        let handled = ui.invoke_focus_action(&mut app, window, GlobalElementId(7), |action_cx| {
+            on_key(
+                action_cx,
+                KeyDownCx {
                     key: KeyCode::ArrowUp,
                     modifiers: Modifiers::default(),
                     repeat: false,
                     ime_composing: false,
                 },
-            );
-            (handled, host.redraws)
-        };
+            )
+        });
+        let redraws = app
+            .flush_effects()
+            .into_iter()
+            .filter(|effect| matches!(effect, Effect::Redraw(effect_window) if *effect_window == window))
+            .count();
 
         assert!(handled);
         assert_eq!(active_item_id.revision(&app), active_revision);
@@ -379,7 +332,7 @@ mod tests {
 
     #[test]
     fn key_handler_updates_active_item_when_navigation_changes() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let query = app.models_mut().insert(String::from("c"));
         let dismissed_query = app.models_mut().insert(String::new());
         let active_item_id = app.models_mut().insert(Some(Arc::from("cube")));
@@ -395,29 +348,28 @@ mod tests {
                 wrap_navigation: false,
                 page_step: 4,
             },
-            Arc::new(|_, _, _| {}),
+            Arc::new(|_, _| {}),
         );
 
-        let (handled, redraws) = {
-            let mut host = TestFocusHost {
-                inner: UiActionHostAdapter { app: &mut app },
-                redraws: 0,
-            };
-            let handled = on_key(
-                &mut host,
-                ActionCx {
-                    window: AppWindowId::default(),
-                    target: GlobalElementId(7),
-                },
-                fret_ui::action::KeyDownCx {
+        let window = AppWindowId::default();
+        let mut ui = UiTree::new();
+        ui.set_window(window);
+        let handled = ui.invoke_focus_action(&mut app, window, GlobalElementId(7), |action_cx| {
+            on_key(
+                action_cx,
+                KeyDownCx {
                     key: KeyCode::ArrowDown,
                     modifiers: Modifiers::default(),
                     repeat: false,
                     ime_composing: false,
                 },
-            );
-            (handled, host.redraws)
-        };
+            )
+        });
+        let redraws = app
+            .flush_effects()
+            .into_iter()
+            .filter(|effect| matches!(effect, Effect::Redraw(effect_window) if *effect_window == window))
+            .count();
 
         assert!(handled);
         assert_ne!(active_item_id.revision(&app), active_revision);

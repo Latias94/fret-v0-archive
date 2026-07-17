@@ -1,7 +1,5 @@
 use std::sync::Arc;
 
-use fret_ui::UiHost;
-
 mod candidates;
 mod popup;
 mod state;
@@ -29,7 +27,6 @@ pub(super) fn prepare_text_picker_session<H, W>(
     options: &InputTextPickerOptions,
 ) -> PreparedTextPickerSession
 where
-    H: UiHost,
     W: UiWriterImUiFacadeExt<H> + ?Sized,
 {
     let state = state::read_text_picker_session_state(ui, id, model, options);

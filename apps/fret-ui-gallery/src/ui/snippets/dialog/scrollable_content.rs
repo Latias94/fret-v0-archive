@@ -7,11 +7,11 @@ use fret_ui_kit::IntoUiElement;
 use fret_ui_kit::declarative::text as decl_text;
 use fret_ui_shadcn::{facade as shadcn, prelude::*};
 
-fn lorem_block<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn lorem_block(
+    cx: &mut ElementContext<'_>,
     prefix: &'static str,
     lines: usize,
-) -> impl IntoUiElement<H> + use<H> {
+) -> impl IntoUiElement + use<> {
     let _ = cx;
     ui::v_flex(move |cx| {
         (0..lines)

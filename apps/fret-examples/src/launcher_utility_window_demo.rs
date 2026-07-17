@@ -1,7 +1,6 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use fret::advanced::KernelApp;
 use fret::advanced::driver::{UiAppDriver, ViewElements, ui_app_with_hooks};
 use fret::advanced::text;
 use fret::app::{
@@ -9,19 +8,22 @@ use fret::app::{
 };
 use fret_app::{CommandId, Effect, WindowRequest};
 use fret_core::{AppWindowId, MouseButton, Px, SemanticsRole};
+use fret_runtime::Application;
 use fret_runtime::DefaultAction;
 use fret_runtime::{
     RunnerWindowStyleDiagnosticsStore, TimerToken, WindowDecorationsRequest, WindowResizeDirection,
     WindowStyleRequest, WindowZLevel,
 };
+use fret_ui::ElementContext;
 use fret_ui::element::{LayoutStyle, Length, PointerRegionProps, SemanticsDecoration, SizeStyle};
-use fret_ui::{ElementContext, UiHost};
 use fret_ui_kit::{LayoutRefinement, Space, ui};
 use fret_ui_shadcn::facade as shadcn;
 
 const CMD_BLINK: &str = "launcher_utility_window_demo.blink";
 const CMD_TOGGLE_ALWAYS_ON_TOP: &str = "launcher_utility_window_demo.toggle_always_on_top";
 const CMD_QUIT: &str = "launcher_utility_window_demo.quit";
+const CMD_BEGIN_DRAG: &str = "launcher_utility_window_demo.begin_drag";
+const CMD_BEGIN_RESIZE_SE: &str = "launcher_utility_window_demo.begin_resize_se";
 
 const TEST_ID_ROOT: &str = "utility-window.root";
 const TEST_ID_DRAG_REGION: &str = "utility-window.chrome.drag_region";
@@ -31,35 +33,35 @@ const TEST_ID_TOGGLE_ALWAYS_ON_TOP: &str = "utility-window.always_on_top";
 const TEST_ID_QUIT: &str = "utility-window.quit";
 const TEST_ID_STYLE_TEXT: &str = "utility-window.style_effective";
 
-fn launcher_utility_title_text<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn launcher_utility_title_text(
+    cx: &mut ElementContext<'_>,
     text: impl Into<Arc<str>>,
 ) -> fret_ui::element::AnyElement {
     text::section_chrome_label(cx, text)
 }
 
-fn launcher_utility_readout_text<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn launcher_utility_readout_text(
+    cx: &mut ElementContext<'_>,
     text: impl Into<Arc<str>>,
 ) -> fret_ui::element::AnyElement {
     text::control_readout(cx, text)
 }
 
-fn launcher_utility_code_label_text<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn launcher_utility_code_label_text(
+    cx: &mut ElementContext<'_>,
     text: impl Into<Arc<str>>,
 ) -> fret_ui::element::AnyElement {
     text::code_label(cx, text)
 }
 
-fn launcher_utility_glyph_text<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn launcher_utility_glyph_text(
+    cx: &mut ElementContext<'_>,
     text: impl Into<Arc<str>>,
 ) -> fret_ui::element::AnyElement {
     text::chrome_glyph(cx, text)
 }
 
-fn install_commands(app: &mut KernelApp) {
+fn install_commands(app: &mut Application) {
     app.commands_mut().register(
         CommandId::from(CMD_BLINK),
         fret_app::CommandMeta::new("Blink (hide + show)"),
@@ -71,6 +73,14 @@ fn install_commands(app: &mut KernelApp) {
     app.commands_mut().register(
         CommandId::from(CMD_QUIT),
         fret_app::CommandMeta::new("Quit"),
+    );
+    app.commands_mut().register(
+        CommandId::from(CMD_BEGIN_DRAG),
+        fret_app::CommandMeta::new("Begin window drag"),
+    );
+    app.commands_mut().register(
+        CommandId::from(CMD_BEGIN_RESIZE_SE),
+        fret_app::CommandMeta::new("Begin southeast window resize"),
     );
 }
 
@@ -109,7 +119,7 @@ struct LauncherUtilityWindowViewSettings {
     status: Arc<str>,
 }
 
-fn init_window(app: &mut KernelApp, window: AppWindowId) -> LauncherUtilityWindowState {
+fn init_window(app: &mut Application, window: AppWindowId) -> LauncherUtilityWindowState {
     LauncherUtilityWindowState {
         window,
         always_on_top: app.local_state(false),
@@ -125,10 +135,10 @@ fn configure_driver(
 }
 
 fn on_command(
-    app: &mut KernelApp,
+    app: &mut Application,
     _services: &mut dyn fret_core::UiServices,
     window: AppWindowId,
-    _ui: &mut fret_ui::UiTree<KernelApp>,
+    _ui: &mut fret_ui::UiTree,
     st: &mut LauncherUtilityWindowState,
     command: &CommandId,
 ) {
@@ -186,15 +196,24 @@ fn on_command(
         CMD_QUIT => {
             app.push_effect(Effect::QuitApp);
         }
+        CMD_BEGIN_DRAG => {
+            app.push_effect(Effect::Window(WindowRequest::BeginDrag { window }));
+        }
+        CMD_BEGIN_RESIZE_SE => {
+            app.push_effect(Effect::Window(WindowRequest::BeginResize {
+                window,
+                direction: WindowResizeDirection::Se,
+            }));
+        }
         _ => {}
     }
 }
 
 fn on_event(
-    app: &mut KernelApp,
+    app: &mut Application,
     _services: &mut dyn fret_core::UiServices,
     window: AppWindowId,
-    _ui: &mut fret_ui::UiTree<KernelApp>,
+    _ui: &mut fret_ui::UiTree,
     st: &mut LauncherUtilityWindowState,
     event: &fret_core::Event,
 ) {
@@ -214,10 +233,7 @@ fn on_event(
     app.request_redraw(window);
 }
 
-fn view(
-    cx: &mut ElementContext<'_, KernelApp>,
-    st: &mut LauncherUtilityWindowState,
-) -> ViewElements {
+fn view(cx: &mut ElementContext<'_>, st: &mut LauncherUtilityWindowState) -> ViewElements {
     let theme = cx.theme().snapshot();
     let color_background = theme.color_token("background");
     let color_secondary = theme.color_token("secondary");
@@ -273,14 +289,15 @@ fn view(
 
                     let drag_region = cx
                         .pointer_region(drag_region_props, |cx| {
-                            cx.pointer_region_on_pointer_down(Arc::new(|host, acx, down| {
+                            cx.pointer_region_on_pointer_down(Arc::new(|action_cx, down| {
                                 if down.button != MouseButton::Left {
                                     return false;
                                 }
-                                host.prevent_default(DefaultAction::FocusOnPointerDown);
-                                host.push_effect(Effect::Window(WindowRequest::BeginDrag {
-                                    window: acx.window,
-                                }));
+                                action_cx.prevent_focus_on_pointer_down();
+                                action_cx.dispatch_command(
+                                    CommandId::from(CMD_BEGIN_DRAG),
+                                    fret_ui::action::ActivateReason::Pointer,
+                                );
                                 true
                             }));
 
@@ -370,14 +387,14 @@ fn view(
 
         let resize_handle = cx
             .pointer_region(resize_props, |cx| {
-                cx.pointer_region_on_pointer_down(Arc::new(|host, acx, down| {
+                cx.pointer_region_on_pointer_down(Arc::new(|action_cx, down| {
                     if down.button != MouseButton::Left {
                         return false;
                     }
-                    host.push_effect(Effect::Window(WindowRequest::BeginResize {
-                        window: acx.window,
-                        direction: WindowResizeDirection::Se,
-                    }));
+                    action_cx.dispatch_command(
+                        CommandId::from(CMD_BEGIN_RESIZE_SE),
+                        fret_ui::action::ActivateReason::Pointer,
+                    );
                     true
                 }));
 

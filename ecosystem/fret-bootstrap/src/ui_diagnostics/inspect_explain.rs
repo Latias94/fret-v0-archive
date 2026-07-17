@@ -1,11 +1,10 @@
-use fret_app::App;
 use fret_core::{AppWindowId, Point};
 use fret_ui::UiTree;
 use fret_ui::tree::PointerOcclusion;
 use slotmap::Key as _;
 
 pub(super) fn build_inspect_explainability_lines(
-    ui: &mut UiTree<App>,
+    ui: &mut UiTree,
     window: AppWindowId,
     pointer_pos: Option<Point>,
 ) -> Vec<String> {

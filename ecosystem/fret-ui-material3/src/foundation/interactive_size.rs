@@ -12,7 +12,6 @@ use std::sync::Arc;
 
 use fret_core::Px;
 use fret_ui::Theme;
-use fret_ui::UiHost;
 use fret_ui::element::{AnyElement, CrossAlign, FlexProps, LayoutStyle, Length, MainAlign};
 use fret_ui::elements::ElementContext;
 
@@ -37,7 +36,7 @@ pub fn enforce_minimum_interactive_size(layout: &mut LayoutStyle, theme: &Theme)
     layout.size.min_height = Some(Length::Px(min));
 }
 
-pub fn centered_fill<H: UiHost>(cx: &mut ElementContext<'_, H>, child: AnyElement) -> AnyElement {
+pub fn centered_fill(cx: &mut ElementContext<'_>, child: AnyElement) -> AnyElement {
     let mut props = FlexProps::default();
     props.layout.size.width = Length::Fill;
     props.layout.size.height = Length::Fill;
@@ -46,8 +45,8 @@ pub fn centered_fill<H: UiHost>(cx: &mut ElementContext<'_, H>, child: AnyElemen
     cx.flex(props, move |_cx| vec![child])
 }
 
-pub fn centered_fill_with_chrome_test_id<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn centered_fill_with_chrome_test_id(
+    cx: &mut ElementContext<'_>,
     base_test_id: Option<&Arc<str>>,
     chrome: AnyElement,
 ) -> AnyElement {
@@ -63,11 +62,11 @@ pub fn centered_fill_with_chrome_test_id<H: UiHost>(
 mod tests {
     use super::*;
 
-    use fret_app::App;
+    use fret_runtime::Application;
     use fret_ui::{Theme, theme::ThemeConfig};
 
-    fn theme_with_patch(patch: ThemeConfig) -> (App, Theme) {
-        let mut app = App::new();
+    fn theme_with_patch(patch: ThemeConfig) -> (Application, Theme) {
+        let mut app = Application::new();
         Theme::with_global_mut(&mut app, |theme| theme.apply_config_patch(&patch));
         let theme = Theme::global(&app).clone();
         (app, theme)
@@ -75,7 +74,7 @@ mod tests {
 
     #[test]
     fn minimum_interactive_size_defaults_to_material_touch_target() {
-        let app = App::new();
+        let app = Application::new();
         let theme = Theme::global(&app);
 
         assert_eq!(

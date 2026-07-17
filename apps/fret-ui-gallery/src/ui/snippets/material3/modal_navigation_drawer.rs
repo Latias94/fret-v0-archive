@@ -57,16 +57,16 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
 
     let open_drawer: OnActivate = {
         let open = open.clone();
-        Arc::new(move |host, action_cx, _reason| {
-            let _ = host.models_mut().update(&open, |v| *v = true);
-            host.request_redraw(action_cx.window);
+        Arc::new(move |host, _reason| {
+            let _ = host.update_model(&open, |v| *v = true);
+            host.request_redraw();
         })
     };
     let close_on_select: OnActivate = {
         let open = open.clone();
-        Arc::new(move |host, action_cx, _reason| {
-            let _ = host.models_mut().update(&open, |v| *v = false);
-            host.request_redraw(action_cx.window);
+        Arc::new(move |host, _reason| {
+            let _ = host.update_model(&open, |v| *v = false);
+            host.request_redraw();
         })
     };
     let current_for_content = current.clone();

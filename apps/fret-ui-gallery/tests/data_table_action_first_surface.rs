@@ -5,12 +5,20 @@ fn data_table_selection_snippets_keep_action_first_surface() {
         include_str!("../src/ui/snippets/data_table/guide_demo.rs"),
     ] {
         assert!(
-            source.contains("cx.actions().models::<act::ToggleAllPageRows>"),
-            "data_table snippets should register header select-all through the action-first models surface"
+            source.contains("cx.actions().handle::<act::ToggleAllPageRows>"),
+            "data_table snippets should register header select-all through the capability-scoped action surface"
         );
         assert!(
-            source.contains("cx.actions().payload_models::<act::ToggleRowSelected>"),
-            "data_table snippets should register row selection through the payload_models surface"
+            source.contains("cx.actions().handle_payload::<act::ToggleRowSelected>"),
+            "data_table snippets should register row selection through the capability-scoped payload action surface"
+        );
+        assert!(
+            source.contains("action_cx.read_model(&state"),
+            "data_table snippets should read the captured table handle through the action context"
+        );
+        assert!(
+            source.contains(".update_model(&state"),
+            "data_table snippets should update the captured table handle through the action context"
         );
         assert!(
             source.contains(".action(act::ToggleAllPageRows)"),
@@ -32,6 +40,18 @@ fn data_table_selection_snippets_keep_action_first_surface() {
             !source.contains(".on_click(CommandId::new("),
             "data_table selection snippets should not fall back to command-id click handlers for selection"
         );
+        for forbidden in [
+            "cx.actions().models::<",
+            "cx.actions().payload_models::<",
+            "ModelStore",
+            "with_models_mut",
+            "fret::advanced",
+        ] {
+            assert!(
+                !source.contains(forbidden),
+                "data_table selection snippets reintroduced an action compatibility bridge: `{forbidden}`"
+            );
+        }
     }
 }
 

@@ -2,7 +2,7 @@ use fret_assets::{
     AssetExternalReference, AssetLoadError, AssetLocator, AssetRequest, AssetResolver,
     AssetRevision, ResolvedAssetReference,
 };
-use fret_runtime::GlobalsHost;
+use fret_runtime::{Application, ResolveAssetError};
 
 use crate::ImageSource;
 
@@ -48,27 +48,27 @@ pub fn resolve_image_source_from_locator(
 }
 
 pub fn resolve_image_source_from_host(
-    host: &impl GlobalsHost,
+    app: &Application,
     request: &AssetRequest,
-) -> Result<ImageSource, AssetLoadError> {
-    match fret_runtime::resolve_asset_reference(host, request) {
+) -> Result<ImageSource, ResolveAssetError> {
+    match fret_runtime::resolve_asset_reference(app, request) {
         Ok(resolved) => {
             if let Some(source) = image_source_from_reference(&resolved) {
                 return Ok(source);
             }
         }
-        Err(AssetLoadError::ExternalReferenceUnavailable { .. }) => {}
+        Err(ResolveAssetError::Load(AssetLoadError::ExternalReferenceUnavailable { .. })) => {}
         Err(err) => return Err(err),
     }
-    let resolved = fret_runtime::resolve_asset_bytes(host, request)?;
+    let resolved = fret_runtime::resolve_asset_bytes(app, request)?;
     Ok(ImageSource::from_resolved_asset_bytes(&resolved))
 }
 
 pub fn resolve_image_source_from_host_locator(
-    host: &impl GlobalsHost,
+    app: &Application,
     locator: AssetLocator,
-) -> Result<ImageSource, AssetLoadError> {
-    resolve_image_source_from_host(host, &AssetRequest::new(locator))
+) -> Result<ImageSource, ResolveAssetError> {
+    resolve_image_source_from_host(app, &AssetRequest::new(locator))
 }
 
 #[cfg(feature = "ui")]
@@ -90,19 +90,19 @@ pub fn resolve_svg_source_from_locator(
 
 #[cfg(feature = "ui")]
 pub fn resolve_svg_source_from_host(
-    host: &impl GlobalsHost,
+    app: &Application,
     request: &AssetRequest,
-) -> Result<fret_ui::SvgSource, AssetLoadError> {
-    let resolved = fret_runtime::resolve_asset_bytes(host, request)?;
+) -> Result<fret_ui::SvgSource, ResolveAssetError> {
+    let resolved = fret_runtime::resolve_asset_bytes(app, request)?;
     Ok(fret_ui::SvgSource::Bytes(resolved.bytes))
 }
 
 #[cfg(feature = "ui")]
 pub fn resolve_svg_source_from_host_locator(
-    host: &impl GlobalsHost,
+    app: &Application,
     locator: AssetLocator,
-) -> Result<fret_ui::SvgSource, AssetLoadError> {
-    resolve_svg_source_from_host(host, &AssetRequest::new(locator))
+) -> Result<fret_ui::SvgSource, ResolveAssetError> {
+    resolve_svg_source_from_host(app, &AssetRequest::new(locator))
 }
 
 pub fn resolved_revision(
@@ -115,16 +115,14 @@ pub fn resolved_revision(
 }
 
 pub fn resolved_revision_from_host(
-    host: &impl GlobalsHost,
+    app: &Application,
     request: &AssetRequest,
-) -> Result<AssetRevision, AssetLoadError> {
-    fret_runtime::resolve_asset_bytes(host, request).map(|resolved| resolved.revision)
+) -> Result<AssetRevision, ResolveAssetError> {
+    fret_runtime::resolve_asset_bytes(app, request).map(|resolved| resolved.revision)
 }
 
 #[cfg(test)]
 mod tests {
-    use std::any::{Any, TypeId};
-    use std::collections::HashMap;
     #[cfg(not(target_arch = "wasm32"))]
     use std::path::{Path, PathBuf};
     use std::sync::Arc;
@@ -133,38 +131,10 @@ mod tests {
         AssetCapabilities, AssetExternalReference, AssetLocator, AssetRequest, AssetResolver,
         AssetRevision, InMemoryAssetResolver, ResolvedAssetBytes, ResolvedAssetReference,
     };
+    use fret_runtime::resource::{Resource, ResourceError};
+    use fret_runtime::ui_resources::ASSET_RESOLVER;
 
     use super::*;
-
-    #[derive(Default)]
-    struct TestHost {
-        globals: HashMap<TypeId, Box<dyn Any>>,
-    }
-
-    impl GlobalsHost for TestHost {
-        fn set_global<T: Any>(&mut self, value: T) {
-            self.globals.insert(TypeId::of::<T>(), Box::new(value));
-        }
-
-        fn global<T: Any>(&self) -> Option<&T> {
-            self.globals.get(&TypeId::of::<T>())?.downcast_ref::<T>()
-        }
-
-        fn with_global_mut<T: Any, R>(
-            &mut self,
-            init: impl FnOnce() -> T,
-            f: impl FnOnce(&mut T, &mut Self) -> R,
-        ) -> R {
-            let type_id = TypeId::of::<T>();
-            let mut value = match self.globals.remove(&type_id) {
-                None => init(),
-                Some(value) => *value.downcast::<T>().expect("global type id must match"),
-            };
-            let out = f(&mut value, self);
-            self.globals.insert(type_id, Box::new(value));
-            out
-        }
-    }
 
     #[cfg(not(target_arch = "wasm32"))]
     struct TempAssetDir {
@@ -251,10 +221,11 @@ mod tests {
 
     #[test]
     fn resolve_image_source_supports_bundle_assets_via_host_service() {
-        let mut host = TestHost::default();
+        let mut host = Application::new();
         let mut resolver = InMemoryAssetResolver::new();
         resolver.insert_bundle("app", "images/logo.png", AssetRevision(6), [1u8, 2, 3]);
-        fret_runtime::set_asset_resolver(&mut host, Arc::new(resolver));
+        fret_runtime::set_asset_resolver(&mut host, Arc::new(resolver))
+            .expect("asset resolver Resource should install");
 
         let request = AssetRequest::new(AssetLocator::bundle("app", "images/logo.png"));
         let source =
@@ -273,7 +244,7 @@ mod tests {
 
     #[test]
     fn resolve_image_source_supports_embedded_assets_via_host_service() {
-        let mut host = TestHost::default();
+        let mut host = Application::new();
         let mut resolver = InMemoryAssetResolver::new();
         resolver.insert_embedded(
             "fret-ui-shadcn",
@@ -281,7 +252,8 @@ mod tests {
             AssetRevision(8),
             [9u8, 8, 7],
         );
-        fret_runtime::set_asset_resolver(&mut host, Arc::new(resolver));
+        fret_runtime::set_asset_resolver(&mut host, Arc::new(resolver))
+            .expect("asset resolver Resource should install");
 
         let request =
             AssetRequest::new(AssetLocator::embedded("fret-ui-shadcn", "icons/search.svg"));
@@ -296,6 +268,30 @@ mod tests {
         );
     }
 
+    #[test]
+    fn resolve_image_source_from_host_preserves_resource_type_mismatch() {
+        let mut app = Application::new();
+        let wrong_type = Resource::<u64>::transient(
+            ASSET_RESOLVER.id(),
+            ASSET_RESOLVER.diagnostic_name(),
+            ASSET_RESOLVER.scopes(),
+        );
+        app.provide_resource(app.app_scope(), wrong_type, 1)
+            .expect("wrong-type test Resource should install");
+
+        let error = resolve_image_source_from_host_locator(
+            &app,
+            AssetLocator::bundle("app", "images/logo.png"),
+        )
+        .expect_err("asset resolver type mismatch should fail through the Resource channel");
+
+        assert!(matches!(
+            error,
+            ResolveAssetError::Resource(ResourceError::TypeMismatch { resource })
+                if resource == ASSET_RESOLVER.id()
+        ));
+    }
+
     #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn resolve_image_source_from_host_prefers_file_reference_for_file_backed_bundle_assets() {
@@ -303,8 +299,9 @@ mod tests {
         let resolver = fret_assets::FileAssetManifestResolver::from_bundle_dir("app", root.path())
             .expect("bundle dir should scan");
 
-        let mut host = TestHost::default();
-        fret_runtime::set_asset_resolver(&mut host, Arc::new(resolver));
+        let mut host = Application::new();
+        fret_runtime::set_asset_resolver(&mut host, Arc::new(resolver))
+            .expect("asset resolver Resource should install");
 
         let source = resolve_image_source_from_host_locator(
             &host,
@@ -319,7 +316,7 @@ mod tests {
     #[cfg(feature = "ui")]
     #[test]
     fn resolve_svg_source_from_host_locator_reads_byte_backed_bundle_assets() {
-        let mut host = TestHost::default();
+        let mut host = Application::new();
         fret_runtime::register_bundle_asset_entries(
             &mut host,
             "app",
@@ -329,7 +326,8 @@ mod tests {
                 br#"<svg viewBox="0 0 1 1"></svg>"#,
             )
             .with_media_type("image/svg+xml")],
-        );
+        )
+        .expect("bundle asset Resource should install");
 
         let source = resolve_svg_source_from_host_locator(
             &host,
@@ -379,8 +377,9 @@ mod tests {
             }
         }
 
-        let mut host = TestHost::default();
-        fret_runtime::set_asset_resolver(&mut host, Arc::new(ReferenceOnlyUrlResolver));
+        let mut host = Application::new();
+        fret_runtime::set_asset_resolver(&mut host, Arc::new(ReferenceOnlyUrlResolver))
+            .expect("asset resolver Resource should install");
 
         let err = resolve_svg_source_from_host_locator(
             &host,
@@ -390,15 +389,15 @@ mod tests {
 
         assert_eq!(
             err,
-            AssetLoadError::ReferenceOnlyLocator {
+            ResolveAssetError::Load(AssetLoadError::ReferenceOnlyLocator {
                 kind: fret_assets::AssetLocatorKind::Url,
-            }
+            })
         );
     }
 
     #[test]
     fn resolve_image_source_from_host_propagates_unsupported_file_locator_kind() {
-        let mut host = TestHost::default();
+        let mut host = Application::new();
         fret_runtime::register_bundle_asset_entries(
             &mut host,
             "app",
@@ -407,7 +406,8 @@ mod tests {
                 AssetRevision(1),
                 b"png",
             )],
-        );
+        )
+        .expect("bundle asset Resource should install");
 
         let err =
             resolve_image_source_from_host_locator(&host, AssetLocator::file("assets/logo.png"))
@@ -415,9 +415,9 @@ mod tests {
 
         assert_eq!(
             err,
-            AssetLoadError::UnsupportedLocatorKind {
+            ResolveAssetError::Load(AssetLoadError::UnsupportedLocatorKind {
                 kind: fret_assets::AssetLocatorKind::File,
-            }
+            })
         );
     }
 
@@ -454,8 +454,9 @@ mod tests {
             }
         }
 
-        let mut host = TestHost::default();
-        fret_runtime::set_asset_resolver(&mut host, Arc::new(ByteUrlResolver));
+        let mut host = Application::new();
+        fret_runtime::set_asset_resolver(&mut host, Arc::new(ByteUrlResolver))
+            .expect("asset resolver Resource should install");
 
         let source = resolve_image_source_from_host_locator(
             &host,
@@ -507,8 +508,9 @@ mod tests {
             }
         }
 
-        let mut host = TestHost::default();
-        fret_runtime::set_asset_resolver(&mut host, Arc::new(ReferenceOnlyUrlResolver));
+        let mut host = Application::new();
+        fret_runtime::set_asset_resolver(&mut host, Arc::new(ReferenceOnlyUrlResolver))
+            .expect("asset resolver Resource should install");
 
         let source = resolve_image_source_from_host_locator(
             &host,
@@ -563,8 +565,9 @@ mod tests {
             }
         }
 
-        let mut host = TestHost::default();
-        fret_runtime::register_asset_resolver(&mut host, Arc::new(FileReferenceResolver));
+        let mut host = Application::new();
+        fret_runtime::register_asset_resolver(&mut host, Arc::new(FileReferenceResolver))
+            .expect("asset resolver Resource should install");
         fret_runtime::register_bundle_asset_entries(
             &mut host,
             "app",
@@ -573,7 +576,8 @@ mod tests {
                 AssetRevision(9),
                 b"override",
             )],
-        );
+        )
+        .expect("bundle asset Resource should install");
 
         let source = resolve_image_source_from_host_locator(
             &host,

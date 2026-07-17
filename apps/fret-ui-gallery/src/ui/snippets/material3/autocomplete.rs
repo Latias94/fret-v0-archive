@@ -183,16 +183,16 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
 
     let open_action: OnActivate = {
         let dialog_open = dialog_open.clone();
-        Arc::new(move |host, action_cx, _reason| {
-            let _ = host.models_mut().update(&dialog_open, |v| *v = true);
-            host.request_redraw(action_cx.window);
+        Arc::new(move |host, _reason| {
+            let _ = host.update_model(&dialog_open, |v| *v = true);
+            host.request_redraw();
         })
     };
     let close_action: OnActivate = {
         let dialog_open = dialog_open.clone();
-        Arc::new(move |host, action_cx, _reason| {
-            let _ = host.models_mut().update(&dialog_open, |v| *v = false);
-            host.request_redraw(action_cx.window);
+        Arc::new(move |host, _reason| {
+            let _ = host.update_model(&dialog_open, |v| *v = false);
+            host.request_redraw();
         })
     };
 

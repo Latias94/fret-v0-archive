@@ -3,7 +3,7 @@ use std::sync::Arc;
 use crate::test_id::attach_test_id;
 use fret_core::{FontWeight, Px, TextOverflow, TextStyleRefinement, TextWrap};
 use fret_ui::element::{AnyElement, ElementKind, LayoutStyle, Length};
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 use fret_ui_kit::declarative::style as decl_style;
 use fret_ui_kit::{
     ChromeRefinement, ColorFallback, ColorRef, LayoutRefinement, Radius, Space, typography, ui,
@@ -55,7 +55,7 @@ impl Announcement {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).snapshot();
 
         let border = theme.color_token("border");
@@ -122,7 +122,7 @@ impl AnnouncementTag {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).snapshot();
         let mut bg = theme.color_token("foreground");
         bg.a = (bg.a * 0.05).clamp(0.0, 1.0);
@@ -221,7 +221,7 @@ impl AnnouncementTitle {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme_handle = Theme::global(&*cx.app);
         let title_refinement = announcement_title_text_refinement(theme_handle);
         let theme = theme_handle.snapshot();
@@ -267,8 +267,8 @@ impl AnnouncementTitle {
 mod tests {
     use super::*;
 
-    use fret_app::App;
     use fret_core::{AppWindowId, FontWeight, Point, Rect, Size, TextOverflow, TextWrap};
+    use fret_runtime::Application;
     use fret_ui::Theme;
     use fret_ui::element::{ElementKind, Length, Overflow};
     use fret_ui_kit::declarative::text as decl_text;
@@ -293,7 +293,7 @@ mod tests {
     #[test]
     fn announcement_title_keeps_composable_children_on_truncated_title_contract() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let title = "Shadcn Extras landed in Fret with a very long title";
 
         let element =
@@ -341,7 +341,7 @@ mod tests {
     #[test]
     fn announcement_title_preserves_shared_button_label_role_contracts() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let title = "Shadcn Extras landed in Fret with a very long title";
 
         let element =

@@ -1,13 +1,11 @@
 use super::*;
-use crate::UiHost;
-use crate::test_host::TestHost;
 use crate::tree::UiTree;
 use crate::widget::{LayoutCx, Widget};
 use fret_core::{
     AppWindowId, Axis, Event, KeyCode, MouseButton, PathCommand, PathConstraints, PathMetrics,
     PathService, PathStyle, Point, Px, Rect, Size, TextConstraints, TextMetrics, TextService,
 };
-use fret_runtime::{Effect, PlatformCapabilities};
+use fret_runtime::{Application, Effect, PlatformCapabilities};
 
 #[derive(Default)]
 struct FakeUiServices;
@@ -70,15 +68,15 @@ impl fret_core::MaterialService for FakeUiServices {
 }
 
 struct Dummy;
-impl<H: UiHost> Widget<H> for Dummy {
-    fn layout(&mut self, _cx: &mut LayoutCx<'_, H>) -> Size {
+impl Widget for Dummy {
+    fn layout(&mut self, _cx: &mut LayoutCx<'_>) -> Size {
         Size::new(Px(0.0), Px(0.0))
     }
 }
 
 struct FocusableDummy;
-impl<H: UiHost> Widget<H> for FocusableDummy {
-    fn layout(&mut self, _cx: &mut LayoutCx<'_, H>) -> Size {
+impl Widget for FocusableDummy {
+    fn layout(&mut self, _cx: &mut LayoutCx<'_>) -> Size {
         Size::new(Px(0.0), Px(0.0))
     }
 
@@ -103,7 +101,7 @@ fn resizable_panel_group_keyboard_arrow_keys_nudge_when_handle_child_is_focused(
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
 
     let fractions = app.models_mut().insert(vec![0.5, 0.5]);
@@ -154,7 +152,7 @@ fn resizable_panel_group_drag_updates_fractions_model() {
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
 
     let fractions = app.models_mut().insert(vec![0.33, 0.34, 0.33]);
@@ -177,7 +175,7 @@ fn resizable_panel_group_drag_updates_fractions_model() {
     let mut services = FakeUiServices;
     let size = Size::new(Px(600.0), Px(40.0));
     let _ = ui.layout(&mut app, &mut services, root_id, size, 1.0);
-    let _ = app.take_effects();
+    let _ = app.flush_effects();
 
     let bounds = Rect::new(Point::new(Px(0.0), Px(0.0)), size);
     let fractions_now = app.models().get_cloned(&fractions).unwrap_or_default();
@@ -232,7 +230,7 @@ fn resizable_panel_group_drag_updates_fractions_model() {
     let v = app.models().get_cloned(&fractions).unwrap_or_default();
     assert_eq!(v.len(), 3);
     assert!(v[0] > 0.33, "expected left panel to grow, got {v:?}");
-    let effects = app.take_effects();
+    let effects = app.flush_effects();
     assert!(
         effects.iter().any(|e| matches!(
             e,
@@ -250,7 +248,7 @@ fn resizable_panel_group_pushes_growth_through_following_panels() {
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
 
     let fractions = app.models_mut().insert(vec![0.33, 0.34, 0.33]);
@@ -360,7 +358,7 @@ fn resizable_panel_group_shrink_clamps_to_min_px() {
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
 
     let fractions = app.models_mut().insert(vec![0.5, 0.25, 0.25]);

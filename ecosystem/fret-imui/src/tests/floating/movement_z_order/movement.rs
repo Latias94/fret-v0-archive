@@ -11,7 +11,7 @@ fn floating_window_moves_when_dragging_title_bar() {
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
 
@@ -54,7 +54,7 @@ fn floating_window_moves_when_dragging_title_bar() {
         },
     );
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let root = run_frame(
         &mut ui,
         &mut app,
@@ -92,7 +92,7 @@ fn floating_area_moves_when_dragging_drag_surface() {
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
 
@@ -150,7 +150,7 @@ fn floating_area_moves_when_dragging_drag_surface() {
         },
     );
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let _root = run_frame(
         &mut ui,
         &mut app,

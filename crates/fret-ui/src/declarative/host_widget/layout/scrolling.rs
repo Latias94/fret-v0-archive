@@ -401,9 +401,9 @@ fn scroll_trusted_shrink_has_axis_evidence(trusted: Px, loose: Px, content: Px) 
             || loose.0 > trusted.0 + SCROLL_OVERFLOW_NONLEAF_OVERSHOOT_TOLERANCE)
 }
 
-fn maybe_schedule_extent_probe_after_observation_budget_hit<H: UiHost>(
-    app: &mut H,
-    tree: &mut UiTree<H>,
+fn maybe_schedule_extent_probe_after_observation_budget_hit(
+    app: &mut Application,
+    tree: &mut UiTree,
     window: AppWindowId,
     node: NodeId,
     element: GlobalElementId,
@@ -451,13 +451,13 @@ trait ScrollOverflowTree {
     ) -> Option<Px>;
 }
 
-struct UiTreeScrollOverflowTree<'a, 'b, H: UiHost> {
-    tree: &'a crate::tree::UiTree<H>,
-    app: &'b mut H,
+struct UiTreeScrollOverflowTree<'a, 'b> {
+    tree: &'a crate::tree::UiTree,
+    app: &'b mut Application,
     window: AppWindowId,
 }
 
-impl<H: UiHost> ScrollOverflowTree for UiTreeScrollOverflowTree<'_, '_, H> {
+impl ScrollOverflowTree for UiTreeScrollOverflowTree<'_, '_> {
     fn children_ref(&self, node: NodeId) -> &[NodeId] {
         self.tree.children_ref(node)
     }
@@ -1093,7 +1093,7 @@ impl ScrollProbeSeed {
     }
 }
 
-fn resolve_retained_measured_max_child<H: UiHost>(cx: &LayoutCx<'_, H>) -> Option<Size> {
+fn resolve_retained_measured_max_child(cx: &LayoutCx<'_>) -> Option<Size> {
     let mut max_child = Size::new(Px(0.0), Px(0.0));
     let mut found = false;
 
@@ -1108,8 +1108,8 @@ fn resolve_retained_measured_max_child<H: UiHost>(cx: &LayoutCx<'_, H>) -> Optio
     found.then_some(max_child)
 }
 
-fn resolve_scroll_probe_seed<H: UiHost>(
-    cx: &LayoutCx<'_, H>,
+fn resolve_scroll_probe_seed(
+    cx: &LayoutCx<'_>,
     intrinsic_measure_cache: Option<crate::element::ScrollIntrinsicMeasureCache>,
     intrinsic_cache_key: Option<crate::element::ScrollIntrinsicMeasureCacheKey>,
     retained_measured_max_child: Option<Size>,
@@ -1137,8 +1137,8 @@ fn resolve_scroll_probe_seed<H: UiHost>(
     seed
 }
 
-fn clean_geometry_scroll_side_effect_fast_path_allowed<H: UiHost>(
-    cx: &LayoutCx<'_, H>,
+fn clean_geometry_scroll_side_effect_fast_path_allowed(
+    cx: &LayoutCx<'_>,
     props: &crate::element::ScrollProps,
     pending_extent_probe: bool,
     must_probe_for_growing_extent: bool,
@@ -1278,8 +1278,8 @@ struct ScrollAuthoritativeExtentCommit {
     clear_pending_extent_probe: bool,
 }
 
-fn commit_scroll_authoritative_extent<H: UiHost>(
-    app: &mut H,
+fn commit_scroll_authoritative_extent(
+    app: &mut Application,
     window: AppWindowId,
     element: GlobalElementId,
     commit: ScrollAuthoritativeExtentCommit,
@@ -1332,9 +1332,9 @@ fn commit_scroll_authoritative_extent<H: UiHost>(
 }
 
 impl ElementHostWidget {
-    pub(super) fn layout_virtual_list_impl<H: UiHost>(
+    pub(super) fn layout_virtual_list_impl(
         &mut self,
-        cx: &mut LayoutCx<'_, H>,
+        cx: &mut LayoutCx<'_>,
         window: AppWindowId,
         props: crate::element::VirtualListProps,
     ) -> Size {
@@ -2084,9 +2084,9 @@ impl ElementHostWidget {
         size
     }
 
-    pub(super) fn layout_scroll_impl<H: UiHost>(
+    pub(super) fn layout_scroll_impl(
         &mut self,
-        cx: &mut LayoutCx<'_, H>,
+        cx: &mut LayoutCx<'_>,
         window: AppWindowId,
         props: crate::element::ScrollProps,
     ) -> Size {
@@ -3750,9 +3750,9 @@ impl ElementHostWidget {
         desired
     }
 
-    pub(super) fn layout_scrollbar_impl<H: UiHost>(
+    pub(super) fn layout_scrollbar_impl(
         &mut self,
-        cx: &mut LayoutCx<'_, H>,
+        cx: &mut LayoutCx<'_>,
         props: crate::element::ScrollbarProps,
     ) -> Size {
         clamp_to_constraints(cx.available, props.layout, cx.available)
@@ -3766,12 +3766,12 @@ mod budget_probe_tests {
     #[derive(Default)]
     struct TestWidget;
 
-    impl<H: UiHost> Widget<H> for TestWidget {
-        fn layout(&mut self, _cx: &mut LayoutCx<'_, H>) -> Size {
+    impl Widget for TestWidget {
+        fn layout(&mut self, _cx: &mut LayoutCx<'_>) -> Size {
             Size::new(Px(0.0), Px(0.0))
         }
 
-        fn paint(&mut self, _cx: &mut PaintCx<'_, H>) {}
+        fn paint(&mut self, _cx: &mut PaintCx<'_>) {}
     }
 
     fn make_observation(
@@ -3818,7 +3818,7 @@ mod budget_probe_tests {
     #[test]
     fn scroll_post_layout_observation_budget_hit_schedules_probe_next_frame() {
         let mut app = crate::test_host::TestHost::new();
-        let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         let window = AppWindowId::default();
         ui.set_window(window);
         ui.set_debug_enabled(true);
@@ -3900,7 +3900,7 @@ mod budget_probe_tests {
     #[test]
     fn scroll_post_layout_observation_deep_scan_can_resolve_wrapper_budget_hit() {
         let mut app = crate::test_host::TestHost::new();
-        let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         let window = AppWindowId::default();
         ui.set_window(window);
 
@@ -3943,7 +3943,7 @@ mod budget_probe_tests {
     #[test]
     fn scroll_post_layout_observation_budget_hit_schedules_probe_without_edge_requirement() {
         let mut app = crate::test_host::TestHost::new();
-        let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         let window = AppWindowId::default();
         ui.set_window(window);
 

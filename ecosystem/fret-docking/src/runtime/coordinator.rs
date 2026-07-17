@@ -1,5 +1,5 @@
 use fret_core::{AppWindowId, DockOp};
-use fret_runtime::{CreateWindowRequest, UiHost};
+use fret_runtime::CreateWindowRequest;
 
 use super::{apply, before_close, window_created};
 
@@ -27,16 +27,16 @@ impl DockRuntimeCoordinator {
         }
     }
 
-    pub(super) fn handle_dock_op<H: UiHost>(&self, app: &mut H, op: DockOp) -> bool {
+    pub(super) fn handle_dock_op(&self, app: &mut fret_runtime::Application, op: DockOp) -> bool {
         match self.route {
             DockRuntimeCommandRoute::HostEffects => apply::handle_applied_dock_op(app, op),
             DockRuntimeCommandRoute::DockingCommands => apply::queue_applied_dock_op(app, op),
         }
     }
 
-    pub(super) fn window_created<H: UiHost>(
+    pub(super) fn window_created(
         &self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         request: &CreateWindowRequest,
         new_window: AppWindowId,
     ) -> bool {
@@ -50,9 +50,9 @@ impl DockRuntimeCoordinator {
         }
     }
 
-    pub(super) fn before_close_window<H: UiHost>(
+    pub(super) fn before_close_window(
         &self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         closing_window: AppWindowId,
         target_window: AppWindowId,
     ) -> bool {

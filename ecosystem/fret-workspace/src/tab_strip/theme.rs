@@ -1,5 +1,5 @@
 use fret_core::{Color, Px, TextStyle};
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 
 use crate::theme_tokens::{
     workspace_tabstrip_background, workspace_tabstrip_border, workspace_tabstrip_scroll_foreground,
@@ -71,7 +71,7 @@ impl WorkspaceTabStripTheme {
         }
     }
 
-    pub(super) fn resolve<H: UiHost>(cx: &mut ElementContext<'_, H>) -> Self {
+    pub(super) fn resolve(cx: &mut ElementContext<'_>) -> Self {
         Self::from_theme(Theme::global(cx.app))
     }
 }
@@ -79,13 +79,13 @@ impl WorkspaceTabStripTheme {
 #[cfg(test)]
 mod tests {
     use super::WorkspaceTabStripTheme;
-    use fret_app::App;
     use fret_core::Color;
+    use fret_runtime::Application;
     use fret_ui::{Theme, ThemeConfig};
 
     #[test]
     fn workspace_tab_hover_background_prefers_owner_token_over_accent() {
-        let mut app = App::new();
+        let mut app = Application::new();
         Theme::with_global_mut(&mut app, |theme| {
             let mut cfg = ThemeConfig::default();
             cfg.colors

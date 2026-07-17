@@ -3,11 +3,10 @@ use std::collections::HashSet;
 
 use fret_core::{AppWindowId, NodeId};
 
-use crate::UiHost;
 use crate::action::LayerInteractionActionHooks;
 use crate::widget::Invalidation;
 
-use fret_runtime::{ModelId, TimerToken};
+use fret_runtime::{Application, ModelId, TimerToken};
 
 use super::{ElementRuntime, GlobalElementId, WindowElementState};
 
@@ -35,8 +34,8 @@ fn update_element_target(
     (prev_element, prev_node, next_element, next_node)
 }
 
-pub(crate) fn with_observed_deps_for_element<H: UiHost, R>(
-    app: &mut H,
+pub(crate) fn with_observed_deps_for_element<R>(
+    app: &mut Application,
     window: AppWindowId,
     element: GlobalElementId,
     f: impl FnOnce(&[(ModelId, Invalidation)], &[(TypeId, Invalidation)]) -> R,
@@ -69,8 +68,8 @@ pub(crate) fn with_observed_deps_for_element<H: UiHost, R>(
     })
 }
 
-pub(crate) fn observed_deps_presence_copy_into<H: UiHost>(
-    app: &mut H,
+pub(crate) fn observed_deps_presence_copy_into(
+    app: &mut Application,
     window: AppWindowId,
     out: &mut HashSet<GlobalElementId>,
 ) {
@@ -84,8 +83,8 @@ pub(crate) fn observed_deps_presence_copy_into<H: UiHost>(
     });
 }
 
-pub fn with_element_state<H: UiHost, S: Any, R>(
-    app: &mut H,
+pub fn with_element_state<S: Any, R>(
+    app: &mut Application,
     window: AppWindowId,
     element: GlobalElementId,
     init: impl FnOnce() -> S,
@@ -99,8 +98,8 @@ pub fn with_element_state<H: UiHost, S: Any, R>(
     })
 }
 
-pub(crate) fn try_with_element_state<H: UiHost, S: Any, R>(
-    app: &mut H,
+pub(crate) fn try_with_element_state<S: Any, R>(
+    app: &mut Application,
     window: AppWindowId,
     element: GlobalElementId,
     f: impl FnOnce(&mut S) -> R,
@@ -113,8 +112,8 @@ pub(crate) fn try_with_element_state<H: UiHost, S: Any, R>(
     })
 }
 
-pub(crate) fn with_window_state<H: UiHost, R>(
-    app: &mut H,
+pub(crate) fn with_window_state<R>(
+    app: &mut Application,
     window: AppWindowId,
     f: impl FnOnce(&mut WindowElementState) -> R,
 ) -> R {
@@ -126,15 +125,15 @@ pub(crate) fn with_window_state<H: UiHost, R>(
     })
 }
 
-pub(crate) fn action_route_fallback_roots<H: UiHost>(
-    app: &mut H,
+pub(crate) fn action_route_fallback_roots(
+    app: &mut Application,
     window: AppWindowId,
 ) -> Vec<GlobalElementId> {
     with_window_state(app, window, |st| st.action_route_fallback_roots())
 }
 
-pub(crate) fn record_timer_target<H: UiHost>(
-    app: &mut H,
+pub(crate) fn record_timer_target(
+    app: &mut Application,
     window: AppWindowId,
     token: TimerToken,
     target: GlobalElementId,
@@ -147,8 +146,8 @@ pub(crate) fn record_timer_target<H: UiHost>(
     });
 }
 
-pub(crate) fn record_timer_target_node<H: UiHost>(
-    app: &mut H,
+pub(crate) fn record_timer_target_node(
+    app: &mut Application,
     window: AppWindowId,
     token: TimerToken,
     node: NodeId,
@@ -159,14 +158,14 @@ pub(crate) fn record_timer_target_node<H: UiHost>(
     });
 }
 
-pub(crate) fn clear_timer_target<H: UiHost>(app: &mut H, window: AppWindowId, token: TimerToken) {
+pub(crate) fn clear_timer_target(app: &mut Application, window: AppWindowId, token: TimerToken) {
     with_window_state(app, window, |st| {
         st.timer_targets.remove(&token);
     });
 }
 
-pub(crate) fn record_transient_event<H: UiHost>(
-    app: &mut H,
+pub(crate) fn record_transient_event(
+    app: &mut Application,
     window: AppWindowId,
     element: GlobalElementId,
     key: u64,
@@ -176,16 +175,16 @@ pub(crate) fn record_transient_event<H: UiHost>(
     });
 }
 
-pub(crate) fn timer_target<H: UiHost>(
-    app: &mut H,
+pub(crate) fn timer_target(
+    app: &mut Application,
     window: AppWindowId,
     token: TimerToken,
 ) -> Option<crate::elements::runtime::TimerTarget> {
     with_window_state(app, window, |st| st.timer_targets.get(&token).copied())
 }
 
-pub(crate) fn update_hovered_pressable_with_node<H: UiHost>(
-    app: &mut H,
+pub(crate) fn update_hovered_pressable_with_node(
+    app: &mut Application,
     window: AppWindowId,
     next: Option<(GlobalElementId, NodeId)>,
 ) -> (
@@ -206,8 +205,8 @@ pub(crate) fn update_hovered_pressable_with_node<H: UiHost>(
     })
 }
 
-pub(crate) fn update_hovered_pressable<H: UiHost>(
-    app: &mut H,
+pub(crate) fn update_hovered_pressable(
+    app: &mut Application,
     window: AppWindowId,
     next: Option<GlobalElementId>,
 ) -> (
@@ -226,8 +225,8 @@ pub(crate) fn update_hovered_pressable<H: UiHost>(
     })
 }
 
-pub(crate) fn update_hovered_pressable_raw_with_node<H: UiHost>(
-    app: &mut H,
+pub(crate) fn update_hovered_pressable_raw_with_node(
+    app: &mut Application,
     window: AppWindowId,
     next: Option<(GlobalElementId, NodeId)>,
 ) -> (
@@ -248,8 +247,8 @@ pub(crate) fn update_hovered_pressable_raw_with_node<H: UiHost>(
     })
 }
 
-pub(crate) fn update_hovered_pressable_raw_below_barrier_with_node<H: UiHost>(
-    app: &mut H,
+pub(crate) fn update_hovered_pressable_raw_below_barrier_with_node(
+    app: &mut Application,
     window: AppWindowId,
     next: Option<(GlobalElementId, NodeId)>,
 ) -> (
@@ -270,8 +269,8 @@ pub(crate) fn update_hovered_pressable_raw_below_barrier_with_node<H: UiHost>(
     })
 }
 
-pub(crate) fn update_hovered_hover_region<H: UiHost>(
-    app: &mut H,
+pub(crate) fn update_hovered_hover_region(
+    app: &mut Application,
     window: AppWindowId,
     next: Option<GlobalElementId>,
 ) -> (
@@ -290,8 +289,8 @@ pub(crate) fn update_hovered_hover_region<H: UiHost>(
     })
 }
 
-pub(crate) fn update_hovered_hover_region_with_node<H: UiHost>(
-    app: &mut H,
+pub(crate) fn update_hovered_hover_region_with_node(
+    app: &mut Application,
     window: AppWindowId,
     next: Option<(GlobalElementId, NodeId)>,
 ) -> (
@@ -312,8 +311,8 @@ pub(crate) fn update_hovered_hover_region_with_node<H: UiHost>(
     })
 }
 
-pub(crate) fn set_pressed_pressable_with_node<H: UiHost>(
-    app: &mut H,
+pub(crate) fn set_pressed_pressable_with_node(
+    app: &mut Application,
     window: AppWindowId,
     pressed: Option<(GlobalElementId, NodeId)>,
 ) -> Option<NodeId> {
@@ -332,8 +331,8 @@ pub(crate) fn set_pressed_pressable_with_node<H: UiHost>(
     })
 }
 
-pub(crate) fn set_pressed_pressable<H: UiHost>(
-    app: &mut H,
+pub(crate) fn set_pressed_pressable(
+    app: &mut Application,
     window: AppWindowId,
     pressed: Option<GlobalElementId>,
 ) -> Option<NodeId> {
@@ -349,16 +348,16 @@ pub(crate) fn set_pressed_pressable<H: UiHost>(
     })
 }
 
-pub(crate) fn is_pressed_pressable<H: UiHost>(
-    app: &mut H,
+pub(crate) fn is_pressed_pressable(
+    app: &mut Application,
     window: AppWindowId,
     element: GlobalElementId,
 ) -> bool {
     with_window_state(app, window, |st| st.pressed_pressable == Some(element))
 }
 
-pub fn take_element_state<H: UiHost, S: Any>(
-    app: &mut H,
+pub fn take_element_state<S: Any>(
+    app: &mut Application,
     window: AppWindowId,
     element: GlobalElementId,
 ) -> Option<S> {
@@ -377,8 +376,8 @@ pub fn take_element_state<H: UiHost, S: Any>(
 /// `LayerInteractionRoot`.
 ///
 /// This is intended for diagnostics and cross-crate UI policy tests.
-pub fn layer_interaction_has_pointer_move_handler<H: UiHost>(
-    app: &mut H,
+pub fn layer_interaction_has_pointer_move_handler(
+    app: &mut Application,
     window: AppWindowId,
     element: GlobalElementId,
 ) -> bool {

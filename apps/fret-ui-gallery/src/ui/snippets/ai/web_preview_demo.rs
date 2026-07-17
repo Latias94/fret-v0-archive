@@ -65,45 +65,57 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
         .unwrap_or(false);
     let url_model = cx.local_model_keyed("url_model", String::new);
 
-    cx.actions().models::<act::NavigateBack>({
+    cx.actions().handle::<act::NavigateBack>({
         let history = history.clone();
         let history_ix = history_ix.clone();
         let url_model = url_model.clone();
-        move |models| {
-            let ix = models.get_cloned(&history_ix).unwrap_or(0);
+        move |action_cx| {
+            let Some(ix) = action_cx.read_model(&history_ix, |value| *value) else {
+                return false;
+            };
             if ix == 0 {
                 return false;
             }
             let next_ix = ix - 1;
-            let next_url = models
-                .read(&history, |entries| entries.get(next_ix).cloned())
-                .ok()
+            let next_url = action_cx
+                .read_model(&history, |entries| entries.get(next_ix).cloned())
                 .flatten()
                 .unwrap_or_default();
-            let history_ix_updated = models.update(&history_ix, |value| *value = next_ix).is_ok();
-            let url_updated = models.update(&url_model, |value| *value = next_url).is_ok();
+            let history_ix_updated = action_cx
+                .update_model(&history_ix, |value| *value = next_ix)
+                .is_some();
+            let url_updated = action_cx
+                .update_model(&url_model, |value| *value = next_url)
+                .is_some();
             history_ix_updated && url_updated
         }
     });
 
-    cx.actions().models::<act::NavigateForward>({
+    cx.actions().handle::<act::NavigateForward>({
         let history = history.clone();
         let history_ix = history_ix.clone();
         let url_model = url_model.clone();
-        move |models| {
-            let ix = models.get_cloned(&history_ix).unwrap_or(0);
-            let len = models.read(&history, |entries| entries.len()).unwrap_or(0);
+        move |action_cx| {
+            let Some(ix) = action_cx.read_model(&history_ix, |value| *value) else {
+                return false;
+            };
+            let Some(len) = action_cx.read_model(&history, |entries| entries.len()) else {
+                return false;
+            };
             if len == 0 || ix + 1 >= len {
                 return false;
             }
             let next_ix = ix + 1;
-            let next_url = models
-                .read(&history, |entries| entries.get(next_ix).cloned())
-                .ok()
+            let next_url = action_cx
+                .read_model(&history, |entries| entries.get(next_ix).cloned())
                 .flatten()
                 .unwrap_or_default();
-            let history_ix_updated = models.update(&history_ix, |value| *value = next_ix).is_ok();
-            let url_updated = models.update(&url_model, |value| *value = next_url).is_ok();
+            let history_ix_updated = action_cx
+                .update_model(&history_ix, |value| *value = next_ix)
+                .is_some();
+            let url_updated = action_cx
+                .update_model(&url_model, |value| *value = next_url)
+                .is_some();
             history_ix_updated && url_updated
         }
     });
@@ -132,21 +144,19 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
         let history_ix = history_ix.clone();
         let committed = committed.clone();
         let loading = loading.clone();
-        move |host, action_cx, next| {
-            let _ = host.models_mut().update(&committed, |v| *v = true);
-            let _ = host.models_mut().update(&loading, |v| *v = false);
-            let ix = host.models_mut().get_cloned(&history_ix).unwrap_or(0);
-            let _ = host.models_mut().update(&history, |v| {
+        move |host, next| {
+            let _ = host.update_model(&committed, |v| *v = true);
+            let _ = host.update_model(&loading, |v| *v = false);
+            let ix = host.read_model(&history_ix, Clone::clone).unwrap_or(0);
+            let _ = host.update_model(&history, |v| {
                 if !v.is_empty() && ix + 1 < v.len() {
                     v.truncate(ix + 1);
                 }
                 v.push(next.to_string());
             });
-            let len = host.models_mut().read(&history, |h| h.len()).unwrap_or(0);
-            let _ = host
-                .models_mut()
-                .update(&history_ix, |v| *v = len.saturating_sub(1));
-            host.notify(action_cx);
+            let len = host.read_model(&history, |h| h.len()).unwrap_or(0);
+            let _ = host.update_model(&history_ix, |v| *v = len.saturating_sub(1));
+            host.notify();
         }
     });
 

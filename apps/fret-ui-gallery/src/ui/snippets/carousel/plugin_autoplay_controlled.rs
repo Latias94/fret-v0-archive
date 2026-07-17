@@ -22,7 +22,7 @@ fn slide_card(
     cx: &mut AppComponentCx<'_>,
     idx: usize,
     visual: SlideVisual,
-) -> impl IntoUiElement<fret_app::App> + use<> {
+) -> impl IntoUiElement + use<> {
     let theme = Theme::global(&*cx.app).clone();
 
     let number = ui::text(format!("{idx}"))
@@ -54,7 +54,7 @@ fn slide(
     cx: &mut AppComponentCx<'_>,
     idx: usize,
     visual: SlideVisual,
-) -> impl IntoUiElement<fret_app::App> + use<> {
+) -> impl IntoUiElement + use<> {
     let card = slide_card(cx, idx, visual).into_element(cx);
     ui::container(move |_cx| vec![card]).w_full().p_1()
 }
@@ -76,15 +76,11 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
         let autoplay_api = autoplay_api.clone();
         shadcn::Button::new("Stop")
             .variant(shadcn::ButtonVariant::Secondary)
-            .on_activate(Arc::new(move |host, action_cx, _reason| {
-                let api = host
-                    .models_mut()
-                    .read(&autoplay_api, |v| v.clone())
-                    .ok()
-                    .flatten();
+            .on_activate(Arc::new(move |host, _reason| {
+                let api = host.read_model(&autoplay_api, |v| v.clone()).flatten();
                 if let Some(api) = api {
-                    api.stop_store(host.models_mut());
-                    host.request_redraw(action_cx.window);
+                    api.stop_action(host);
+                    host.request_redraw();
                 }
             }))
             .test_id("ui-gallery-carousel-autoplay-controlled-stop")
@@ -95,15 +91,11 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
         let autoplay_api = autoplay_api.clone();
         shadcn::Button::new("Reset")
             .variant(shadcn::ButtonVariant::Secondary)
-            .on_activate(Arc::new(move |host, action_cx, _reason| {
-                let api = host
-                    .models_mut()
-                    .read(&autoplay_api, |v| v.clone())
-                    .ok()
-                    .flatten();
+            .on_activate(Arc::new(move |host, _reason| {
+                let api = host.read_model(&autoplay_api, |v| v.clone()).flatten();
                 if let Some(api) = api {
-                    api.reset_store(host.models_mut());
-                    host.request_redraw(action_cx.window);
+                    api.reset_action(host);
+                    host.request_redraw();
                 }
             }))
             .test_id("ui-gallery-carousel-autoplay-controlled-reset")
@@ -114,15 +106,11 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
         let autoplay_api = autoplay_api.clone();
         shadcn::Button::new("Pause")
             .variant(shadcn::ButtonVariant::Secondary)
-            .on_activate(Arc::new(move |host, action_cx, _reason| {
-                let api = host
-                    .models_mut()
-                    .read(&autoplay_api, |v| v.clone())
-                    .ok()
-                    .flatten();
+            .on_activate(Arc::new(move |host, _reason| {
+                let api = host.read_model(&autoplay_api, |v| v.clone()).flatten();
                 if let Some(api) = api {
-                    api.pause_store(host.models_mut());
-                    host.request_redraw(action_cx.window);
+                    api.pause_action(host);
+                    host.request_redraw();
                 }
             }))
             .test_id("ui-gallery-carousel-autoplay-controlled-pause")
@@ -133,15 +121,11 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
         let autoplay_api = autoplay_api.clone();
         shadcn::Button::new("Play")
             .variant(shadcn::ButtonVariant::Secondary)
-            .on_activate(Arc::new(move |host, action_cx, _reason| {
-                let api = host
-                    .models_mut()
-                    .read(&autoplay_api, |v| v.clone())
-                    .ok()
-                    .flatten();
+            .on_activate(Arc::new(move |host, _reason| {
+                let api = host.read_model(&autoplay_api, |v| v.clone()).flatten();
                 if let Some(api) = api {
-                    api.play_store(host.models_mut());
-                    host.request_redraw(action_cx.window);
+                    api.play_action(host);
+                    host.request_redraw();
                 }
             }))
             .test_id("ui-gallery-carousel-autoplay-controlled-play")

@@ -1,18 +1,22 @@
 use super::*;
 
-use fret_core::{AppWindowId, Point, Px, Rect, SemanticsRole, Size};
+use crate::accessibility::{
+    AccessibilityActionCapabilities, AccessibilityActionQueryCx, AccessibilityValueKind,
+};
+use fret_core::{AppWindowId, SemanticsRole, Size};
+use fret_runtime::Application;
 
 #[derive(Debug, Clone, Copy)]
 struct RangeLikeNoNumeric {
     role: SemanticsRole,
 }
 
-impl<H: UiHost> Widget<H> for RangeLikeNoNumeric {
-    fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+impl Widget for RangeLikeNoNumeric {
+    fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
         cx.available
     }
 
-    fn semantics(&mut self, cx: &mut SemanticsCx<'_, H>) {
+    fn semantics(&mut self, cx: &mut SemanticsCx<'_>) {
         cx.set_role(self.role);
         cx.set_value_editable(true);
     }
@@ -21,50 +25,70 @@ impl<H: UiHost> Widget<H> for RangeLikeNoNumeric {
 #[derive(Debug, Clone, Copy)]
 struct RangeLikeWithNumeric {
     role: SemanticsRole,
+    direct_actions: bool,
 }
 
-impl<H: UiHost> Widget<H> for RangeLikeWithNumeric {
-    fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+impl Widget for RangeLikeWithNumeric {
+    fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
         cx.available
     }
 
-    fn semantics(&mut self, cx: &mut SemanticsCx<'_, H>) {
+    fn semantics(&mut self, cx: &mut SemanticsCx<'_>) {
         cx.set_role(self.role);
         cx.set_numeric_value(Some(50.0));
         cx.set_numeric_range(Some(0.0), Some(100.0));
         cx.set_numeric_step(Some(1.0));
         cx.set_value_editable(true);
+        cx.set_increment_supported(true);
+        cx.set_decrement_supported(true);
+    }
+
+    fn accessibility_action_capabilities(
+        &self,
+        _cx: &mut AccessibilityActionQueryCx<'_>,
+    ) -> AccessibilityActionCapabilities {
+        if !self.direct_actions {
+            return AccessibilityActionCapabilities::default();
+        }
+        AccessibilityActionCapabilities {
+            set_value: Some(AccessibilityValueKind::Numeric),
+            decrement: true,
+            increment: true,
+            ..AccessibilityActionCapabilities::default()
+        }
     }
 }
 
 #[test]
-fn range_like_set_value_is_only_exposed_when_numeric_metadata_is_present() {
+fn range_metadata_does_not_advertise_actions_without_direct_numeric_bindings() {
     let window = AppWindowId::default();
-    let mut app = crate::test_host::TestHost::default();
-    let mut services = FakeUiServices::default();
-
-    let bounds = Rect::new(
-        Point::new(Px(0.0), Px(0.0)),
-        fret_core::Size::new(Px(200.0), Px(120.0)),
-    );
+    let mut app = Application::new();
 
     for role in [
         SemanticsRole::Slider,
         SemanticsRole::SpinButton,
         SemanticsRole::Splitter,
     ] {
-        let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let root = ui.create_node(TestStack::default());
         let no_numeric = ui.create_node(RangeLikeNoNumeric { role });
-        let with_numeric = ui.create_node(RangeLikeWithNumeric { role });
+        let metadata_only = ui.create_node(RangeLikeWithNumeric {
+            role,
+            direct_actions: false,
+        });
+        let direct_numeric = ui.create_node(RangeLikeWithNumeric {
+            role,
+            direct_actions: true,
+        });
         ui.add_child(root, no_numeric);
-        ui.add_child(root, with_numeric);
+        ui.add_child(root, metadata_only);
+        ui.add_child(root, direct_numeric);
         ui.set_root(root);
 
         ui.request_semantics_snapshot();
-        ui.layout_all(&mut app, &mut services, bounds, 1.0);
+        ui.refresh_semantics_snapshot(&mut app);
 
         let snap = ui.semantics_snapshot().expect("semantics snapshot");
 
@@ -73,23 +97,29 @@ fn range_like_set_value_is_only_exposed_when_numeric_metadata_is_present() {
             .iter()
             .find(|n| n.id == no_numeric)
             .expect("node");
-        assert!(no_numeric_node.actions.increment);
-        assert!(no_numeric_node.actions.decrement);
-        assert!(
-            !no_numeric_node.actions.set_value,
-            "expected SetValue to be gated off without numeric metadata (role={role:?})"
-        );
+        assert!(!no_numeric_node.actions.increment);
+        assert!(!no_numeric_node.actions.decrement);
+        assert!(!no_numeric_node.actions.set_value);
 
-        let with_numeric_node = snap
+        let metadata_only_node = snap
             .nodes
             .iter()
-            .find(|n| n.id == with_numeric)
+            .find(|n| n.id == metadata_only)
             .expect("node");
-        assert!(with_numeric_node.actions.increment);
-        assert!(with_numeric_node.actions.decrement);
+        assert!(!metadata_only_node.actions.increment);
+        assert!(!metadata_only_node.actions.decrement);
         assert!(
-            with_numeric_node.actions.set_value,
-            "expected SetValue to be exposed when numeric metadata is present (role={role:?})"
+            !metadata_only_node.actions.set_value,
+            "numeric metadata must not imply a direct operation (role={role:?})"
         );
+
+        let direct_numeric_node = snap
+            .nodes
+            .iter()
+            .find(|n| n.id == direct_numeric)
+            .expect("node");
+        assert!(direct_numeric_node.actions.increment);
+        assert!(direct_numeric_node.actions.decrement);
+        assert!(direct_numeric_node.actions.set_value);
     }
 }

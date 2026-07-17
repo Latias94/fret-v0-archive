@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn set_children_noops_when_unchanged() {
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(AppWindowId::default());
 
     let root = ui.create_node(TestStack);
@@ -26,7 +26,7 @@ fn set_children_noops_when_unchanged() {
 
 #[test]
 fn set_children_invalidates_parent_when_changed() {
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(AppWindowId::default());
 
     let root = ui.create_node(TestStack);
@@ -49,7 +49,7 @@ fn set_children_invalidates_parent_when_changed() {
 #[test]
 fn set_children_same_children_records_parent_drift_without_global_repair_and_reconnects_layout() {
     let mut app = crate::test_host::TestHost::new();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(AppWindowId::default());
     ui.set_debug_enabled(true);
 
@@ -113,7 +113,7 @@ fn set_children_same_children_records_parent_drift_without_global_repair_and_rec
 fn set_children_in_mount_same_children_syncs_parent_edge_without_global_repair_and_reconnects_layout()
  {
     let mut app = crate::test_host::TestHost::new();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(AppWindowId::default());
     ui.set_debug_enabled(true);
 
@@ -162,7 +162,7 @@ fn set_children_in_mount_same_children_syncs_parent_edge_without_global_repair_a
 
 #[test]
 fn set_children_in_mount_new_dirty_layer_root_skips_redundant_structural_walk() {
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(AppWindowId::default());
     ui.set_debug_enabled(true);
     ui.begin_debug_frame_if_needed(FrameId(1));
@@ -200,7 +200,7 @@ fn set_children_in_mount_new_dirty_layer_root_skips_redundant_structural_walk() 
 
 #[test]
 fn set_children_in_mount_stale_retained_none_parent_does_not_skip_live_ancestor_walk() {
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(AppWindowId::default());
 
     let root = ui.create_node(TestStack);
@@ -245,7 +245,7 @@ fn set_children_in_mount_stale_retained_none_parent_does_not_skip_live_ancestor_
 
 #[test]
 fn add_child_reparents_from_old_parent_without_leaving_stale_child_edges() {
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(AppWindowId::default());
 
     let root = ui.create_node(TestStack);
@@ -274,7 +274,7 @@ fn add_child_reparents_from_old_parent_without_leaving_stale_child_edges() {
 
 #[test]
 fn add_child_noops_when_child_is_already_attached_once_to_same_parent() {
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(AppWindowId::default());
 
     let root = ui.create_node(TestStack);
@@ -297,7 +297,7 @@ fn add_child_noops_when_child_is_already_attached_once_to_same_parent() {
 
 #[test]
 fn set_children_reparents_from_old_parent_without_leaving_stale_child_edges() {
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(AppWindowId::default());
 
     let root = ui.create_node(TestStack);
@@ -327,7 +327,7 @@ fn set_children_reparents_from_old_parent_without_leaving_stale_child_edges() {
 
 #[test]
 fn set_children_in_mount_reparents_from_old_parent_without_leaving_stale_child_edges() {
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(AppWindowId::default());
 
     let root = ui.create_node(TestStack);
@@ -357,7 +357,7 @@ fn set_children_in_mount_reparents_from_old_parent_without_leaving_stale_child_e
 
 #[test]
 fn set_children_barrier_reparents_from_old_barrier_without_leaving_stale_child_edges() {
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(AppWindowId::default());
 
     let root = ui.create_node(TestStack);
@@ -392,7 +392,7 @@ fn set_children_barrier_reparents_from_old_barrier_without_leaving_stale_child_e
 
 #[test]
 fn set_children_reparents_from_old_barrier_using_barrier_detach_semantics() {
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(AppWindowId::default());
 
     let root = ui.create_node(TestStack);

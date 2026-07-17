@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use fret_core::{Color, Corners, Edges, Px};
 use fret_ui::element::{AnyElement, ContainerProps, LayoutStyle, Length, SizeStyle};
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 
 use crate::primitives::colors::{
     editor_accent, editor_border, editor_focus_ring, editor_foreground, editor_muted_foreground,
@@ -80,7 +80,7 @@ impl FieldStatusBadge {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app);
         let density = EditorDensity::resolve(theme);
 

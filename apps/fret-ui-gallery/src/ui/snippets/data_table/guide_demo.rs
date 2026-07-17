@@ -44,15 +44,14 @@ fn bind_selection_actions(
     data: Arc<[DemoProcessRow]>,
     columns: Arc<[ColumnDef<DemoProcessRow>]>,
 ) {
-    cx.actions().models::<act::ToggleAllPageRows>({
+    cx.actions().handle::<act::ToggleAllPageRows>({
         let state = state.clone();
         let data = data.clone();
         let columns = columns.clone();
-        move |models| {
-            let current = models
-                .read(&state, |st| st.clone())
-                .ok()
-                .unwrap_or_default();
+        move |action_cx| {
+            let Some(current) = action_cx.read_model(&state, Clone::clone) else {
+                return false;
+            };
             let next = Table::builder(data.as_ref())
                 .columns(columns.as_ref().to_vec())
                 .get_row_key(|row, _index, _parent| RowKey(row.id))
@@ -60,19 +59,17 @@ fn bind_selection_actions(
                 .build()
                 .toggled_all_page_rows_selected(None);
 
-            let _ = models.update(&state, |st| {
-                st.row_selection = next;
-            });
-            true
+            action_cx
+                .update_model(&state, |st| st.row_selection = next)
+                .is_some()
         }
     });
 
-    cx.actions().payload_models::<act::ToggleRowSelected>({
-        move |models, row_id| {
-            let current = models
-                .read(&state, |st| st.clone())
-                .ok()
-                .unwrap_or_default();
+    cx.actions().handle_payload::<act::ToggleRowSelected>({
+        move |action_cx, row_id| {
+            let Some(current) = action_cx.read_model(&state, Clone::clone) else {
+                return false;
+            };
             let next = Table::builder(data.as_ref())
                 .columns(columns.as_ref().to_vec())
                 .get_row_key(|row, _index, _parent| RowKey(row.id))
@@ -80,17 +77,16 @@ fn bind_selection_actions(
                 .build()
                 .toggled_row_selected(RowKey(row_id), None, true);
 
-            let _ = models.update(&state, |st| {
-                st.row_selection = next;
-            });
-            true
+            action_cx
+                .update_model(&state, |st| st.row_selection = next)
+                .is_some()
         }
     });
 }
 
-fn align_end<B>(child: B) -> impl IntoUiElement<fret_app::App> + use<B>
+fn align_end<B>(child: B) -> impl IntoUiElement + use<B>
 where
-    B: IntoUiElement<fret_app::App>,
+    B: IntoUiElement,
 {
     ui::h_flex(move |cx| ui::children![cx; child])
         .layout(LayoutRefinement::default().w_full())

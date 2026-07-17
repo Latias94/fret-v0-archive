@@ -1,6 +1,5 @@
 use fret_runtime::Model;
-use fret_ui::UiHost;
-use fret_ui::action::UiActionHost;
+use fret_ui::action::ActionCx;
 
 use crate::core::CanvasPoint;
 use crate::io::NodeGraphViewState;
@@ -34,8 +33,8 @@ impl Default for NodeGraphMiniMapBindings {
     }
 }
 
-pub(super) fn apply_minimap_viewport_update<H: UiHost>(
-    host: &mut H,
+pub(super) fn apply_minimap_viewport_update(
+    host: &mut fret_runtime::Application,
     navigation: &NodeGraphMiniMapNavigationBinding,
     view_state: &Model<NodeGraphViewState>,
     store: Option<&Model<NodeGraphStore>>,
@@ -71,8 +70,8 @@ pub(super) fn apply_minimap_viewport_update<H: UiHost>(
     }
 }
 
-pub(super) fn apply_minimap_viewport_update_action_host(
-    host: &mut dyn UiActionHost,
+pub(super) fn apply_minimap_viewport_update_action_cx(
+    host: &mut ActionCx<'_>,
     navigation: &NodeGraphMiniMapNavigationBinding,
     view_state: &Model<NodeGraphViewState>,
     store: Option<&Model<NodeGraphStore>>,
@@ -84,23 +83,23 @@ pub(super) fn apply_minimap_viewport_update_action_host(
     match navigation {
         NodeGraphMiniMapNavigationBinding::Disabled => {}
         NodeGraphMiniMapNavigationBinding::Controller(controller) => {
-            if controller.set_viewport_with_options_action_host(
+            if controller.set_viewport_with_options_action_cx(
                 host,
                 pan,
                 zoom,
                 NodeGraphSetViewportOptions::default(),
             ) {
-                let _ = controller.sync_view_state_model_from_store_action_host(host, view_state);
+                let _ = controller.sync_view_state_model_from_store_action_cx(host, view_state);
             }
         }
         NodeGraphMiniMapNavigationBinding::Default => {
-            let _ = host.models_mut().update(view_state, |state| {
+            let _ = host.update_model(view_state, |state| {
                 state.pan = pan;
                 state.zoom = zoom;
             });
 
             if let Some(store) = store {
-                let _ = host.models_mut().update(store, |store| {
+                let _ = host.update_model(store, |store| {
                     store.set_viewport(pan, zoom);
                 });
             }

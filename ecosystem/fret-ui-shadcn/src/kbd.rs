@@ -6,7 +6,7 @@ use fret_icons::IconId;
 use fret_ui::element::{
     AnyElement, CrossAlign, FlexProps, LayoutStyle, Length, MainAlign, SizeStyle,
 };
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 use fret_ui_kit::declarative::icon as decl_icon;
 use fret_ui_kit::declarative::style as decl_style;
 use fret_ui_kit::declarative::text as decl_text;
@@ -67,12 +67,12 @@ impl Kbd {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         kbd_with_patch(cx, self.content, self.chrome, self.layout)
     }
 }
 
-pub fn kbd<H: UiHost, T>(text: T) -> impl IntoUiElement<H> + use<H, T>
+pub fn kbd<T>(text: T) -> impl IntoUiElement + use<T>
 where
     T: Into<Arc<str>>,
 {
@@ -84,7 +84,7 @@ where
 /// This intentionally stays raw because `Kbd::from_children(...)` stores an explicit
 /// `Vec<AnyElement>` child list for icon-first keycap composition.
 #[track_caller]
-pub fn kbd_icon<H: UiHost>(cx: &mut ElementContext<'_, H>, icon: IconId) -> AnyElement {
+pub fn kbd_icon(cx: &mut ElementContext<'_>, icon: IconId) -> AnyElement {
     let theme = Theme::global(&*cx.app).snapshot();
     let px = theme
         .metric_by_key("component.kbd.text_px")
@@ -93,8 +93,8 @@ pub fn kbd_icon<H: UiHost>(cx: &mut ElementContext<'_, H>, icon: IconId) -> AnyE
     decl_icon::icon_with(cx, icon, Some(px), None)
 }
 
-fn kbd_with_patch<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn kbd_with_patch(
+    cx: &mut ElementContext<'_>,
     content: KbdContent,
     chrome_override: ChromeRefinement,
     layout_override: LayoutRefinement,
@@ -208,7 +208,7 @@ impl KbdGroup {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).snapshot();
         let gap = MetricRef::space(Space::N1).resolve(&theme);
         let direction = crate::direction::use_direction(cx, None);
@@ -235,10 +235,10 @@ mod tests {
     use super::*;
 
     use crate::direction::LayoutDirection;
-    use fret_app::App;
     use fret_core::{
         AppWindowId, Color, Point, Px, Rect, Size as CoreSize, TextOverflow, TextWrap,
     };
+    use fret_runtime::Application;
     use fret_ui::element::{ElementKind, Length, MarginEdge, SpacingLength};
 
     fn bounds() -> Rect {
@@ -266,7 +266,7 @@ mod tests {
     #[test]
     fn kbd_defaults_match_shadcn_constraints_and_typography() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         crate::shadcn_themes::apply_shadcn_new_york(
             &mut app,
@@ -335,7 +335,7 @@ mod tests {
             (crate::shadcn_themes::ShadcnColorScheme::Light, 0.20),
             (crate::shadcn_themes::ShadcnColorScheme::Dark, 0.10),
         ] {
-            let mut app = App::new();
+            let mut app = Application::new();
             crate::shadcn_themes::apply_shadcn_new_york(
                 &mut app,
                 crate::shadcn_themes::ShadcnBaseColor::Neutral,
@@ -363,7 +363,7 @@ mod tests {
     #[test]
     fn kbd_group_gap_matches_shadcn() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         crate::shadcn_themes::apply_shadcn_new_york(
             &mut app,
             crate::shadcn_themes::ShadcnBaseColor::Neutral,
@@ -390,7 +390,7 @@ mod tests {
     #[test]
     fn kbd_group_reverses_children_in_rtl() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let element =
             fret_ui::elements::with_element_cx(&mut app, window, bounds(), "test", |cx| {
@@ -419,7 +419,7 @@ mod tests {
     #[test]
     fn kbd_icon_default_size_matches_text_px_metric() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         crate::shadcn_themes::apply_shadcn_new_york(
             &mut app,
@@ -442,7 +442,7 @@ mod tests {
     #[test]
     fn kbd_layout_does_not_apply_vertical_margins() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let element =
             fret_ui::elements::with_element_cx(&mut app, window, bounds(), "test", |cx| {
                 Kbd::new("K").into_element(cx)

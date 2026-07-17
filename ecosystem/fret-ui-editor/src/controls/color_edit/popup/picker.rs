@@ -2,9 +2,9 @@ use std::sync::Arc;
 
 use fret_core::{Color, Px};
 use fret_runtime::Model;
-use fret_ui::action::{ActionCx, UiPointerActionHost};
+use fret_ui::action::ActionCx;
 use fret_ui::element::{AnyElement, ContainerProps, FlexItemStyle, LayoutStyle, Length, SizeStyle};
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 
 use crate::primitives::colors::{editor_border, editor_focus_ring};
 
@@ -30,7 +30,7 @@ fn picker_border_and_ring(theme: &Theme) -> (Color, Color) {
     (editor_border(theme), editor_focus_ring(theme))
 }
 
-fn horizontal_bar_thumb_spacer<H: UiHost>(cx: &mut ElementContext<'_, H>, grow: f32) -> AnyElement {
+fn horizontal_bar_thumb_spacer(cx: &mut ElementContext<'_>, grow: f32) -> AnyElement {
     cx.container(
         ContainerProps {
             layout: LayoutStyle {
@@ -54,8 +54,7 @@ fn horizontal_bar_thumb_spacer<H: UiHost>(cx: &mut ElementContext<'_, H>, grow: 
 }
 
 fn apply_hsv_color(
-    host: &mut dyn UiPointerActionHost,
-    action_cx: ActionCx,
+    action_cx: &mut ActionCx<'_>,
     model: &Model<Color>,
     draft: &Model<String>,
     error: &Model<Option<Arc<str>>>,
@@ -66,10 +65,8 @@ fn apply_hsv_color(
     let next = hsv_to_color_preserving_alpha(next_hsv, current.a);
     let formatted = format_hex(next, show_alpha);
 
-    let _ = host.models_mut().update(model, |c| *c = next);
-    let _ = host
-        .models_mut()
-        .update(draft, |s| *s = formatted.as_ref().to_string());
-    let _ = host.models_mut().update(error, |e| *e = None);
-    host.request_redraw(action_cx.window);
+    let _ = action_cx.update_model(model, |c| *c = next);
+    let _ = action_cx.update_model(draft, |s| *s = formatted.as_ref().to_string());
+    let _ = action_cx.update_model(error, |e| *e = None);
+    action_cx.request_redraw();
 }

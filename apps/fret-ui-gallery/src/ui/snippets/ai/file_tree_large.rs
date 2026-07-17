@@ -61,8 +61,8 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
     .selected_path(selected_value.clone())
     .on_select(Arc::new({
         let selected = selected.clone();
-        move |host, _action_cx: ActionCx, path| {
-            let _ = host.models_mut().update(&selected, |v| *v = Some(path));
+        move |host, path| {
+            let _ = host.update_model(&selected, |v| *v = Some(path));
         }
     }))
     .test_id_root("ui-ai-file-tree-large-root")

@@ -5,13 +5,13 @@ use std::sync::Arc;
 
 use fret_core::{AppWindowId, Color, Edges, MouseButton, Px, SemanticsRole, TextStyle};
 use fret_runtime::{Model, ModelStore};
+use fret_ui::ThemeSnapshot;
 use fret_ui::action::{PointerDownCx, PointerMoveCx, PointerUpCx};
 use fret_ui::element::{
     ColumnProps, HoverRegionProps, InsetStyle, LayoutStyle, Length, PointerRegionProps,
     PositionStyle, PressableProps, RowProps, SemanticsProps, SizeStyle, TextProps,
 };
 use fret_ui::elements::ElementContext;
-use fret_ui::{ThemeSnapshot, UiHost};
 
 use crate::core::{Graph, NodeId};
 use crate::ui::editors::chrome::{
@@ -85,9 +85,9 @@ impl PortalNumberEditor {
         }
     }
 
-    pub fn render_number_input_for_node<H: UiHost, S: PortalNumberEditSpec>(
+    pub fn render_number_input_for_node<S: PortalNumberEditSpec>(
         &self,
-        ecx: &mut ElementContext<'_, H>,
+        ecx: &mut ElementContext<'_>,
         graph_model: Model<Graph>,
         graph: &Graph,
         layout: NodeGraphPortalNodeLayout,
@@ -216,10 +216,9 @@ impl PortalNumberEditor {
                                         let down_spec = drag_spec.clone();
                                         let down_state = drag_state.clone();
                                         let down_input = drag_input.clone();
-                                        move |host, cx, down| {
+                                        move |action_cx, down| {
                                             handle_drag_pointer_down(
-                                                host,
-                                                cx.window,
+                                                action_cx,
                                                 &graph_model,
                                                 &down_spec,
                                                 &down_state,
@@ -235,9 +234,9 @@ impl PortalNumberEditor {
                                         let mv_spec = drag_spec.clone();
                                         let mv_state = drag_state.clone();
                                         let mv_input = drag_input.clone();
-                                        move |host, _cx, mv| {
+                                        move |action_cx, mv| {
                                             handle_drag_pointer_move(
-                                                host,
+                                                action_cx,
                                                 &graph_model,
                                                 &mv_spec,
                                                 &mv_state,
@@ -250,10 +249,9 @@ impl PortalNumberEditor {
 
                                     cx.pointer_region_on_pointer_up(Arc::new({
                                         let up_state = drag_state.clone();
-                                        move |host, cx, up| {
+                                        move |action_cx, up| {
                                             handle_drag_pointer_up(
-                                                host,
-                                                cx.window,
+                                                action_cx,
                                                 &up_state,
                                                 cmd_node,
                                                 up,
@@ -299,7 +297,7 @@ impl PortalNumberEditor {
                                 let stepper_ui = ui.clone();
                                 let dec = cx.pressable(minus, |cx, state| {
                                     let cmd_node = node;
-                                    cx.pressable_on_pointer_down(Arc::new(move |host, cx, down| {
+                                    cx.pressable_on_pointer_down(Arc::new(move |action_cx, down| {
                                         let mode = if down.modifiers.shift {
                                             PortalTextStepMode::Coarse
                                         } else if down.modifiers.ctrl || down.modifiers.meta {
@@ -308,11 +306,11 @@ impl PortalNumberEditor {
                                             PortalTextStepMode::Normal
                                         };
 
-                                     host.dispatch_command(
-                                         Some(cx.window),
+                                     action_cx.dispatch_command(
                                          portal_step_text_command_with_mode(cmd_node, -1, mode),
+                                         fret_ui::action::ActivateReason::Pointer,
                                      );
-                                     host.prevent_default(fret_runtime::DefaultAction::FocusOnPointerDown);
+                                     action_cx.prevent_focus_on_pointer_down();
                                      fret_ui::action::PressablePointerDownResult::SkipDefaultAndStopPropagation
                                  }));
                                  vec![render_pressable_small_button(
@@ -326,7 +324,7 @@ impl PortalNumberEditor {
                                 let stepper_ui = ui.clone();
                                 let inc = cx.pressable(plus, |cx, state| {
                                     let cmd_node = node;
-                                    cx.pressable_on_pointer_down(Arc::new(move |host, cx, down| {
+                                    cx.pressable_on_pointer_down(Arc::new(move |action_cx, down| {
                                         let mode = if down.modifiers.shift {
                                             PortalTextStepMode::Coarse
                                         } else if down.modifiers.ctrl || down.modifiers.meta {
@@ -335,11 +333,11 @@ impl PortalNumberEditor {
                                             PortalTextStepMode::Normal
                                         };
 
-                                     host.dispatch_command(
-                                         Some(cx.window),
+                                     action_cx.dispatch_command(
                                          portal_step_text_command_with_mode(cmd_node, 1, mode),
+                                         fret_ui::action::ActivateReason::Pointer,
                                      );
-                                     host.prevent_default(fret_runtime::DefaultAction::FocusOnPointerDown);
+                                     action_cx.prevent_focus_on_pointer_down();
                                      fret_ui::action::PressablePointerDownResult::SkipDefaultAndStopPropagation
                                  }));
                                  vec![render_pressable_small_button(
@@ -390,11 +388,11 @@ impl PortalNumberEditor {
         }
     }
 
-    fn with_session_mut<H: UiHost, R>(
+    fn with_session_mut<R>(
         &self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         window: AppWindowId,
-        f: impl FnOnce(&mut PortalNumberEditorSession, &mut H) -> R,
+        f: impl FnOnce(&mut PortalNumberEditorSession, &mut fret_runtime::Application) -> R,
     ) -> R {
         let key = self.session_key(window);
         let mut sessions = self.sessions.borrow_mut();
@@ -414,7 +412,12 @@ impl PortalNumberEditor {
         f(session, models)
     }
 
-    fn sync_session_for_graph<H: UiHost>(&self, app: &mut H, window: AppWindowId, graph: &Graph) {
+    fn sync_session_for_graph(
+        &self,
+        app: &mut fret_runtime::Application,
+        window: AppWindowId,
+        graph: &Graph,
+    ) {
         let live: HashSet<NodeId> = graph.nodes.keys().copied().collect();
         self.with_session_mut(app, window, |session, _app| {
             session.inputs.retain(|node, _| live.contains(node));
@@ -423,9 +426,9 @@ impl PortalNumberEditor {
         });
     }
 
-    fn ensure_input_model<H: UiHost>(
+    fn ensure_input_model(
         &self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         window: AppWindowId,
         node: NodeId,
         initial_text: String,
@@ -455,9 +458,9 @@ impl PortalNumberEditor {
         })
     }
 
-    fn ensure_error_model<H: UiHost>(
+    fn ensure_error_model(
         &self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         window: AppWindowId,
         node: NodeId,
     ) -> Model<Option<PortalNumberEditorError>> {
@@ -470,9 +473,9 @@ impl PortalNumberEditor {
         })
     }
 
-    fn ensure_drag_model<H: UiHost>(
+    fn ensure_drag_model(
         &self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         window: AppWindowId,
     ) -> Model<Option<PortalNumberDragSession>> {
         self.with_session_mut(app, window, |session, app| {
@@ -483,9 +486,9 @@ impl PortalNumberEditor {
         })
     }
 
-    fn maybe_sync_from_graph<H: UiHost>(
+    fn maybe_sync_from_graph(
         &self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         window: AppWindowId,
         node: NodeId,
         input_model: &Model<String>,
@@ -512,9 +515,9 @@ impl PortalNumberEditor {
         }
     }
 
-    fn maybe_clear_error_on_input_change<H: UiHost>(
+    fn maybe_clear_error_on_input_change(
         &self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         input_model: &Model<String>,
         error_model: &Model<Option<PortalNumberEditorError>>,
     ) {
@@ -535,9 +538,9 @@ impl PortalNumberEditor {
         }
     }
 
-    fn set_error<H: UiHost>(
+    fn set_error(
         &self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         window: AppWindowId,
         node: NodeId,
         input_model: &Model<String>,
@@ -618,50 +621,72 @@ impl<S: PortalNumberEditSpec> NodeGraphDeclarativePortalCommandHandler
 {
     fn handle_portal_command(
         &mut self,
-        host: &mut dyn fret_ui::action::UiFocusActionHost,
-        cx: fret_ui::action::ActionCx,
+        action_cx: &mut fret_ui::action::FocusActionCx<'_>,
         graph: &Graph,
         command: PortalTextCommand,
     ) -> PortalCommandOutcome {
-        let mut session = ModelPortalNumberCommandSession {
-            editor: self.editor.clone(),
-            models: host.models_mut(),
-            window: cx.window,
+        let node = match command {
+            PortalTextCommand::Submit { node }
+            | PortalTextCommand::Cancel { node }
+            | PortalTextCommand::Step { node, .. } => node,
+        };
+        let key = self.editor.session_key(action_cx.window());
+        let (input, error) = self
+            .editor
+            .sessions
+            .borrow()
+            .get(&key)
+            .map(|session| {
+                (
+                    session.inputs.get(&node).cloned(),
+                    session.errors.get(&node).cloned(),
+                )
+            })
+            .unwrap_or((None, None));
+        let mut session = ActionPortalNumberCommandSession {
+            action_cx,
+            input,
+            error,
         };
         handle_portal_number_command_with_session(graph, &self.spec, &mut session, command)
     }
 }
 
-struct ModelPortalNumberCommandSession<'a> {
-    editor: PortalNumberEditor,
-    models: &'a mut ModelStore,
-    window: AppWindowId,
+struct ActionPortalNumberCommandSession<'a, 'cx> {
+    action_cx: &'a mut fret_ui::action::FocusActionCx<'cx>,
+    input: Option<Model<String>>,
+    error: Option<Model<Option<PortalNumberEditorError>>>,
 }
 
-impl PortalNumberCommandSession for ModelPortalNumberCommandSession<'_> {
-    fn current_text(&mut self, node: NodeId, initial_text: String) -> String {
-        let model =
-            self.editor
-                .ensure_input_model_models(self.models, self.window, node, initial_text);
-        self.models
-            .read(&model, |v| v.clone())
-            .ok()
-            .unwrap_or_default()
+impl PortalNumberCommandSession for ActionPortalNumberCommandSession<'_, '_> {
+    fn current_text(&mut self, _node: NodeId, initial_text: String) -> String {
+        self.input
+            .as_ref()
+            .and_then(|model| self.action_cx.read_model(model, Clone::clone))
+            .unwrap_or(initial_text)
     }
 
-    fn write_text(&mut self, node: NodeId, text: String) {
-        let model =
-            self.editor
-                .ensure_input_model_models(self.models, self.window, node, text.clone());
-        let _ = self.models.update(&model, |v| *v = text);
+    fn write_text(&mut self, _node: NodeId, text: String) {
+        if let Some(model) = self.input.as_ref() {
+            let _ = self.action_cx.update_model(model, |value| *value = text);
+        }
     }
 
-    fn set_error(&mut self, node: NodeId, message: Option<Arc<str>>) {
-        let input_model =
-            self.editor
-                .ensure_input_model_models(self.models, self.window, node, String::new());
-        self.editor
-            .set_error_models(self.models, self.window, node, &input_model, message);
+    fn set_error(&mut self, _node: NodeId, message: Option<Arc<str>>) {
+        let Some(error_model) = self.error.as_ref() else {
+            return;
+        };
+        let input = self
+            .input
+            .as_ref()
+            .and_then(|model| self.action_cx.read_model(model, Clone::clone))
+            .unwrap_or_default();
+        let _ = self.action_cx.update_model(error_model, |value| {
+            *value = message.map(|message| PortalNumberEditorError {
+                last_input: input,
+                message,
+            });
+        });
     }
 }
 
@@ -681,8 +706,8 @@ struct PortalNumberDragSession {
     started: bool,
 }
 
-fn is_dragging<H: UiHost>(
-    app: &mut H,
+fn is_dragging(
+    app: &mut fret_runtime::Application,
     drag: &Model<Option<PortalNumberDragSession>>,
     node: NodeId,
 ) -> bool {
@@ -702,8 +727,7 @@ fn step_mode_for_down(down: PointerDownCx) -> PortalTextStepMode {
 }
 
 fn handle_drag_pointer_down<S: PortalNumberEditSpec>(
-    host: &mut dyn fret_ui::action::UiPointerActionHost,
-    window: AppWindowId,
+    host: &mut fret_ui::action::PointerActionCx<'_>,
     graph_model: &Model<Graph>,
     spec: &S,
     drag_state: &Model<Option<PortalNumberDragSession>>,
@@ -717,23 +741,19 @@ fn handle_drag_pointer_down<S: PortalNumberEditSpec>(
 
     let mode = step_mode_for_down(down);
     let current_text = host
-        .models_mut()
-        .read(input_model, |v| v.clone())
-        .ok()
+        .read_model(input_model, |v| v.clone())
         .unwrap_or_default();
 
     let (start_value, threshold_px) = host
-        .models_mut()
-        .read(graph_model, |graph| {
+        .read_model(graph_model, |graph| {
             let initial = spec.initial_value(graph, node)?;
             let parsed = spec.parse_text(&current_text).ok().unwrap_or(initial);
             Some((parsed, spec.drag_threshold_px(graph, node)))
         })
-        .ok()
         .flatten()
         .unwrap_or((0.0, 1.0));
 
-    let _ = host.models_mut().update(drag_state, |v| {
+    let _ = host.update_model(drag_state, |v| {
         *v = Some(PortalNumberDragSession {
             node,
             start_pos: down.position,
@@ -746,12 +766,12 @@ fn handle_drag_pointer_down<S: PortalNumberEditSpec>(
 
     host.capture_pointer();
     host.set_cursor_icon(fret_core::CursorIcon::ColResize);
-    host.request_redraw(window);
+    host.request_redraw();
     true
 }
 
 fn handle_drag_pointer_move<S: PortalNumberEditSpec>(
-    host: &mut dyn fret_ui::action::UiPointerActionHost,
+    host: &mut fret_ui::action::PointerActionCx<'_>,
     graph_model: &Model<Graph>,
     spec: &S,
     drag_state: &Model<Option<PortalNumberDragSession>>,
@@ -759,7 +779,7 @@ fn handle_drag_pointer_move<S: PortalNumberEditSpec>(
     node: NodeId,
     mv: PointerMoveCx,
 ) -> bool {
-    let active = host.models_mut().read(drag_state, |v| *v).ok().flatten();
+    let active = host.read_model(drag_state, |v| *v).flatten();
 
     let Some(active) = active else {
         return false;
@@ -784,7 +804,7 @@ fn handle_drag_pointer_move<S: PortalNumberEditSpec>(
         active.started = true;
         active.start_pos.x = adjusted;
 
-        let _ = host.models_mut().update(drag_state, |v| {
+        let _ = host.update_model(drag_state, |v| {
             if let Some(s) = v.as_mut()
                 && s.node == node
             {
@@ -796,11 +816,9 @@ fn handle_drag_pointer_move<S: PortalNumberEditSpec>(
 
     let dx = mv.position.x.0 - active.start_pos.x.0;
     let next = host
-        .models_mut()
-        .read(graph_model, |graph| {
+        .read_model(graph_model, |graph| {
             spec.drag_value_with_mode(graph, node, active.start_value, dx, active.mode)
         })
-        .ok()
         .flatten();
 
     let Some(next_value) = next else {
@@ -808,13 +826,12 @@ fn handle_drag_pointer_move<S: PortalNumberEditSpec>(
     };
 
     let next_text = spec.format_value(next_value);
-    let _ = host.models_mut().update(input_model, |v| *v = next_text);
+    let _ = host.update_model(input_model, |v| *v = next_text);
     true
 }
 
 fn handle_drag_pointer_up(
-    host: &mut dyn fret_ui::action::UiPointerActionHost,
-    window: AppWindowId,
+    host: &mut fret_ui::action::PointerActionCx<'_>,
     drag_state: &Model<Option<PortalNumberDragSession>>,
     node: NodeId,
     up: PointerUpCx,
@@ -823,11 +840,7 @@ fn handle_drag_pointer_up(
         return false;
     }
 
-    let ended = host
-        .models_mut()
-        .update(drag_state, |v| v.take())
-        .ok()
-        .flatten();
+    let ended = host.update_model(drag_state, |v| v.take()).flatten();
 
     let Some(ended) = ended else {
         return false;
@@ -839,9 +852,12 @@ fn handle_drag_pointer_up(
     host.release_pointer_capture();
     host.set_cursor_icon(fret_core::CursorIcon::Default);
     if ended.started {
-        host.dispatch_command(Some(window), portal_submit_text_command(node));
+        host.dispatch_command(
+            portal_submit_text_command(node),
+            fret_ui::action::ActivateReason::Pointer,
+        );
     }
-    host.request_redraw(window);
+    host.request_redraw();
     true
 }
 

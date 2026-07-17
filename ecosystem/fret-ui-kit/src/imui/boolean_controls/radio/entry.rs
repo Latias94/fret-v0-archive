@@ -1,6 +1,5 @@
 use std::sync::Arc;
 
-use fret_ui::UiHost;
 use fret_ui::element::MainAlign;
 
 use super::super::super::label_identity::parse_label_identity;
@@ -9,7 +8,7 @@ use super::super::visual;
 use super::{behavior, props};
 use crate::declarative::chrome::control_chrome_pressable_with_id_props;
 
-pub(in crate::imui) fn radio_with_options<H: UiHost, W: UiWriterImUiFacadeExt<H> + ?Sized>(
+pub(in crate::imui) fn radio_with_options<H, W: UiWriterImUiFacadeExt<H> + ?Sized>(
     ui: &mut W,
     label: Arc<str>,
     selected: bool,
@@ -23,7 +22,7 @@ pub(in crate::imui) fn radio_with_options<H: UiHost, W: UiWriterImUiFacadeExt<H>
     })
 }
 
-fn radio_with_options_inner<H: UiHost, W: UiWriterImUiFacadeExt<H> + ?Sized>(
+fn radio_with_options_inner<H, W: UiWriterImUiFacadeExt<H> + ?Sized>(
     ui: &mut W,
     label: Arc<str>,
     selected: bool,
@@ -42,7 +41,7 @@ fn radio_with_options_inner<H: UiHost, W: UiWriterImUiFacadeExt<H> + ?Sized>(
             props::radio_pressable_props(label.clone(), selected, &options, enabled, focusable);
 
         let label_for_visuals = label.clone();
-        control_chrome_pressable_with_id_props(cx, move |cx, state, id| {
+        control_chrome_pressable_with_id_props::<_, _, _, _>(cx, move |cx, state, id| {
             behavior::install_radio_behavior(
                 cx,
                 id,

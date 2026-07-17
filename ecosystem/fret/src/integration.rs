@@ -5,14 +5,14 @@
 //! reusable app-facing bundle without widening the default app-author surface. For small app-local
 //! composition, tuples are also supported directly.
 //!
-//! The implementation intentionally accepts any `FnOnce(&mut App)` rather than only
-//! `fn(&mut App)`. Rust does not let plain function items satisfy a trait-bound-only
-//! `fn(&mut App)` implementation without explicit casts at call sites, so the broad impl is the
+//! The implementation intentionally accepts any `FnOnce(&mut Application)` rather than only
+//! `fn(&mut Application)`. Rust does not let plain function items satisfy a trait-bound-only
+//! `fn(&mut Application)` implementation without explicit casts at call sites, so the broad impl is the
 //! least noisy option. Treat that as an implementation accommodation, not a teaching change:
 //! first-party docs/examples should keep `.setup(...)` on named installers, tuples, or named
 //! bundles and reserve `UiAppBuilder::setup_with(...)` for one-off inline closures.
 
-use crate::app::App;
+use fret_runtime::Application;
 
 /// Shared app-level integration seam for reusable ecosystem bundles.
 ///
@@ -24,14 +24,14 @@ use crate::app::App;
 /// `UiAppBuilder::setup_with(...)`.
 pub trait InstallIntoApp {
     /// Install app-owned globals, commands, and other early app wiring.
-    fn install_into_app(self, app: &mut App);
+    fn install_into_app(self, app: &mut Application);
 }
 
 impl<F> InstallIntoApp for F
 where
-    F: FnOnce(&mut App),
+    F: FnOnce(&mut Application),
 {
-    fn install_into_app(self, app: &mut App) {
+    fn install_into_app(self, app: &mut Application) {
         (self)(app);
     }
 }
@@ -42,7 +42,7 @@ macro_rules! impl_install_into_app_tuple {
         where
             $($ty: InstallIntoApp,)+
         {
-            fn install_into_app(self, app: &mut App) {
+            fn install_into_app(self, app: &mut Application) {
                 let ($($value,)+) = self;
                 $(
                     $value.install_into_app(app);
@@ -63,10 +63,10 @@ mod tests {
     use fret_icons::{IconId, IconRegistry, ids};
 
     use super::InstallIntoApp;
-    use crate::app::App;
     use crate::assets::{
         self, AssetBundleId, AssetLocator, AssetRequest, AssetRevision, StaticAssetEntry,
     };
+    use fret_runtime::Application;
 
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     struct Marker(u32);
@@ -80,18 +80,18 @@ mod tests {
     struct BundleInstaller;
 
     impl InstallIntoApp for BundleInstaller {
-        fn install_into_app(self, app: &mut App) {
+        fn install_into_app(self, app: &mut Application) {
             app.set_global(Marker(7));
         }
     }
 
-    fn install_marker(app: &mut App) {
+    fn install_marker(app: &mut Application) {
         app.set_global(Marker(1));
     }
 
     #[test]
     fn function_installers_implement_install_into_app() {
-        let mut app = App::new();
+        let mut app = Application::new();
 
         install_marker.install_into_app(&mut app);
 
@@ -100,17 +100,18 @@ mod tests {
 
     #[test]
     fn inline_closures_still_implement_install_into_app_for_ergonomics() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let marker_value = 5;
 
-        (move |app: &mut App| app.set_global(Marker(marker_value))).install_into_app(&mut app);
+        (move |app: &mut Application| app.set_global(Marker(marker_value)))
+            .install_into_app(&mut app);
 
         assert_eq!(app.global::<Marker>().copied(), Some(Marker(5)));
     }
 
     #[test]
     fn bundle_types_can_implement_install_into_app() {
-        let mut app = App::new();
+        let mut app = Application::new();
 
         BundleInstaller.install_into_app(&mut app);
 
@@ -119,10 +120,10 @@ mod tests {
 
     #[test]
     fn tuples_compose_small_app_local_installers() {
-        let mut app = App::new();
-        let install_a = |app: &mut App| app.set_global(Marker(1));
-        let install_b = |app: &mut App| app.set_global(MarkerB(2));
-        let install_c = |app: &mut App| app.set_global(MarkerC(3));
+        let mut app = Application::new();
+        let install_a = |app: &mut Application| app.set_global(Marker(1));
+        let install_b = |app: &mut Application| app.set_global(MarkerB(2));
+        let install_c = |app: &mut Application| app.set_global(MarkerC(3));
 
         (install_a, install_b, install_c).install_into_app(&mut app);
 
@@ -142,7 +143,7 @@ mod tests {
     struct DemoDependencyBundle;
 
     impl InstallIntoApp for DemoDependencyBundle {
-        fn install_into_app(self, app: &mut App) {
+        fn install_into_app(self, app: &mut Application) {
             app.with_global_mut(IconRegistry::default, |icons, _app| {
                 let _ = icons.register_svg_bytes(
                     IconId::new_static("demo-kit.search"),
@@ -161,11 +162,12 @@ mod tests {
                     br#"<svg id="dependency-logo"></svg>"#,
                 )
                 .with_media_type("image/svg+xml")],
-            );
+            )
+            .expect("demo bundle assets should register");
         }
     }
 
-    fn install_app_search_override(app: &mut App) {
+    fn install_app_search_override(app: &mut Application) {
         app.with_global_mut(IconRegistry::default, |icons, _app| {
             let _ = icons.register_svg_bytes(
                 IconId::new_static("app.search"),
@@ -177,7 +179,7 @@ mod tests {
 
     #[test]
     fn ecosystem_bundle_installer_can_publish_package_assets_and_icons() {
-        let mut app = App::new();
+        let mut app = Application::new();
 
         DemoDependencyBundle.install_into_app(&mut app);
 
@@ -207,7 +209,7 @@ mod tests {
 
     #[test]
     fn app_follow_up_installer_can_override_semantic_icon_without_replaying_bundle_mounts() {
-        let mut app = App::new();
+        let mut app = Application::new();
 
         (DemoDependencyBundle, install_app_search_override).install_into_app(&mut app);
 

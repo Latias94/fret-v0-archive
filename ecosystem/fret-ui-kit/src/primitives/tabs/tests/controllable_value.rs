@@ -1,14 +1,14 @@
 use std::cell::Cell;
 
-use fret_app::App;
 use fret_core::AppWindowId;
+use fret_runtime::Application;
 
 use super::*;
 
 #[test]
 fn tabs_use_value_model_prefers_controlled_and_does_not_call_default() {
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     let b = bounds();
 
     let controlled = app.models_mut().insert(Some(Arc::from("a")));

@@ -1,6 +1,6 @@
 use super::*;
 
-fn clear_all_invalidations(ui: &mut UiTree<crate::test_host::TestHost>) {
+fn clear_all_invalidations(ui: &mut UiTree) {
     for node in ui.nodes.values_mut() {
         node.invalidation = InvalidationFlags::default();
     }
@@ -11,7 +11,7 @@ fn clear_all_invalidations(ui: &mut UiTree<crate::test_host::TestHost>) {
 }
 
 fn assert_resize_settles_after_quiet_layout_all(
-    ui: &mut UiTree<crate::test_host::TestHost>,
+    ui: &mut UiTree,
     app: &mut crate::test_host::TestHost,
     services: &mut FakeUiServices,
     bounds: Rect,
@@ -42,7 +42,7 @@ fn assert_resize_settles_after_quiet_layout_all(
 }
 
 fn render_resize_sensitive_root(
-    ui: &mut UiTree<crate::test_host::TestHost>,
+    ui: &mut UiTree,
     app: &mut crate::test_host::TestHost,
     services: &mut FakeUiServices,
     window: AppWindowId,
@@ -90,7 +90,7 @@ fn render_resize_sensitive_root(
 }
 
 fn assert_authoritative_compact_flow(
-    ui: &mut UiTree<crate::test_host::TestHost>,
+    ui: &mut UiTree,
     app: &mut crate::test_host::TestHost,
     window: AppWindowId,
     root: NodeId,
@@ -153,7 +153,7 @@ struct WrapAwareTextService {
 fn descendant_text_nodes_for(
     app: &mut crate::test_host::TestHost,
     window: AppWindowId,
-    ui: &UiTree<crate::test_host::TestHost>,
+    ui: &UiTree,
     root: NodeId,
     text: &str,
 ) -> Vec<NodeId> {
@@ -263,7 +263,7 @@ impl fret_core::MaterialService for WrapAwareTextService {
 fn interactive_resize_wrapped_text_uses_exact_width_by_default() {
     let mut app = crate::test_host::TestHost::new();
     let window = AppWindowId::default();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let roomy_bounds = Rect::new(
@@ -327,7 +327,7 @@ fn interactive_resize_wrapped_text_width_bucketing_is_opt_in() {
 
     let mut app = crate::test_host::TestHost::new();
     let window = AppWindowId::default();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let roomy_bounds = Rect::new(
@@ -382,7 +382,7 @@ fn interactive_resize_wrapped_text_width_bucketing_is_opt_in() {
 }
 
 fn render_gallery_like_wrapping_header(
-    ui: &mut UiTree<crate::test_host::TestHost>,
+    ui: &mut UiTree,
     app: &mut crate::test_host::TestHost,
     services: &mut WrapAwareTextService,
     window: AppWindowId,
@@ -435,7 +435,7 @@ fn render_gallery_like_wrapping_header(
 }
 
 fn render_gallery_kit_wrapping_header(
-    ui: &mut UiTree<crate::test_host::TestHost>,
+    ui: &mut UiTree,
     app: &mut crate::test_host::TestHost,
     services: &mut WrapAwareTextService,
     window: AppWindowId,
@@ -496,7 +496,7 @@ fn render_gallery_kit_wrapping_header(
 fn interactive_resize_cached_flow_remeasures_word_wrapped_text_height() {
     let mut app = crate::test_host::TestHost::new();
     let window = AppWindowId::default();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     ui.set_debug_enabled(true);
 
@@ -600,7 +600,7 @@ fn interactive_resize_cached_flow_remeasures_word_wrapped_text_height() {
 fn interactive_resize_cached_flow_remeasures_kit_row_wrapped_text_height() {
     let mut app = crate::test_host::TestHost::new();
     let window = AppWindowId::default();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     ui.set_debug_enabled(true);
 
@@ -722,8 +722,8 @@ struct DynamicViewportRoot {
     viewport: std::sync::Arc<std::sync::Mutex<Rect>>,
 }
 
-impl<H: UiHost> Widget<H> for DynamicViewportRoot {
-    fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+impl Widget for DynamicViewportRoot {
+    fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
         let viewport = *self.viewport.lock().expect("viewport lock");
         let _ = cx.layout_viewport_root(self.child, viewport);
         cx.available
@@ -734,7 +734,7 @@ impl<H: UiHost> Widget<H> for DynamicViewportRoot {
 fn interactive_resize_cached_flow_rebuilds_authoritatively_when_descendants_turn_layout_dirty() {
     let mut app = crate::test_host::TestHost::new();
     let window = AppWindowId::default();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let roomy_bounds = Rect::new(
@@ -818,7 +818,7 @@ fn interactive_resize_viewport_root_rebuilds_authoritatively_when_descendants_tu
 
     let mut app = crate::test_host::TestHost::new();
     let window = AppWindowId::default();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let roomy_bounds = Rect::new(
@@ -908,7 +908,7 @@ fn interactive_resize_viewport_root_rebuilds_authoritatively_when_descendants_tu
 fn interactive_resize_layout_in_keeps_authoritative_flow_without_deferred_rebuild() {
     let mut app = crate::test_host::TestHost::new();
     let window = AppWindowId::default();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let roomy_bounds = Rect::new(
@@ -992,7 +992,7 @@ fn interactive_resize_layout_in_keeps_authoritative_flow_without_deferred_rebuil
 fn interactive_resize_layout_advances_resize_state_without_deferred_rebuild() {
     let mut app = crate::test_host::TestHost::new();
     let window = AppWindowId::default();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let roomy_bounds = Rect::new(
@@ -1088,7 +1088,7 @@ fn interactive_resize_layout_advances_resize_state_without_deferred_rebuild() {
 fn interactive_resize_cached_flow_reuse_defers_full_rebuild_until_quiet_window() {
     let mut app = crate::test_host::TestHost::new();
     let window = AppWindowId::default();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     ui.set_debug_enabled(true);
 
@@ -1170,7 +1170,7 @@ fn interactive_resize_cached_flow_reuse_defers_full_rebuild_until_quiet_window()
 fn layout_request_build_roots_sample_dirty_descendant_sources() {
     let mut app = crate::test_host::TestHost::new();
     let window = AppWindowId::default();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     ui.set_debug_enabled(true);
 
@@ -1230,7 +1230,7 @@ fn layout_request_build_roots_sample_dirty_descendant_sources() {
 fn layout_request_build_roots_classify_initial_mount_dirty_descendants() {
     let mut app = crate::test_host::TestHost::new();
     let window = AppWindowId::default();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     ui.set_debug_enabled(true);
 
@@ -1268,7 +1268,7 @@ fn layout_request_build_roots_classify_initial_mount_dirty_descendants() {
 fn layout_request_build_roots_classify_structural_child_rewrites() {
     let mut app = crate::test_host::TestHost::new();
     let window = AppWindowId::default();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     ui.set_debug_enabled(true);
 
@@ -1315,7 +1315,7 @@ fn layout_request_build_roots_classify_structural_child_rewrites() {
 fn layout_request_build_roots_classify_view_cache_layout_dirty_expansion() {
     let mut app = crate::test_host::TestHost::new();
     let window = AppWindowId::default();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     ui.set_view_cache_enabled(true);
     ui.set_debug_enabled(true);

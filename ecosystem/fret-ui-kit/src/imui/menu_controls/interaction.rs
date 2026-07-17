@@ -2,10 +2,10 @@ use std::sync::Arc;
 
 use fret_core::SemanticsRole;
 use fret_runtime::ActionId;
+use fret_ui::ElementContext;
 use fret_ui::action::ActivateReason;
 use fret_ui::element::PressableState;
 use fret_ui::elements::GlobalElementId;
-use fret_ui::{ElementContext, UiHost};
 
 use crate::command::ElementCommandGatingExt as _;
 use crate::imui::menu_family_controls::ImUiMenubarPolicyState;
@@ -17,8 +17,8 @@ mod parts;
 
 pub(super) use parts::{MenuItemInteraction, MenuItemInteractionParts};
 
-pub(super) fn resolve_menu_item_interaction<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn resolve_menu_item_interaction(
+    cx: &mut ElementContext<'_>,
     label: &Arc<str>,
     options: &MenuItemOptions,
     role: SemanticsRole,
@@ -46,16 +46,16 @@ pub(super) fn resolve_menu_item_interaction<H: UiHost>(
     })
 }
 
-pub(super) fn install_menu_item_interaction<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn install_menu_item_interaction(
+    cx: &mut ElementContext<'_>,
     id: GlobalElementId,
     interaction: &MenuItemInteraction,
 ) -> active_trigger_behavior::ActiveTriggerBehavior {
     behavior::install_menu_item_behavior(cx, id, interaction)
 }
 
-pub(super) fn populate_menu_item_response<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn populate_menu_item_response(
+    cx: &mut ElementContext<'_>,
     id: GlobalElementId,
     state: PressableState,
     behavior: &active_trigger_behavior::ActiveTriggerBehavior,
@@ -66,10 +66,9 @@ pub(super) fn populate_menu_item_response<H: UiHost>(
 }
 
 pub(super) fn dispatch_menu_item_action(
-    host: &mut dyn fret_ui::action::UiActionHost,
-    acx: fret_ui::action::ActionCx,
+    host: &mut fret_ui::action::ActionCx<'_>,
     reason: ActivateReason,
     action: Option<ActionId>,
 ) {
-    behavior::dispatch_menu_item_action(host, acx, reason, action);
+    behavior::dispatch_menu_item_action(host, reason, action);
 }

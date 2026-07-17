@@ -111,7 +111,7 @@ impl UiDispatchSnapshot {
     }
 }
 
-impl<H: UiHost> UiTree<H> {
+impl UiTree {
     pub(in crate::tree) fn invalidate_dispatch_snapshot_cache(&mut self) {
         self.dispatch_snapshot_products.invalidate();
         self.command_routing_snapshots.invalidate_cached_routes();

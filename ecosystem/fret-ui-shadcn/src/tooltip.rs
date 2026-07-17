@@ -18,7 +18,6 @@ use fret_ui_kit::{
     ChromeRefinement, ColorRef, IntoUiElement, LayoutRefinement, MetricRef, OverlayPresence,
     Radius, Space, ui,
 };
-use std::marker::PhantomData;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -32,7 +31,6 @@ use fret_ui::element::{
 use fret_ui::overlay_placement::{Align, Side};
 use fret_ui::{
     ElementContext, ElementContextAccess, GlobalElementId, Invalidation, Theme, ThemeSnapshot,
-    UiHost,
 };
 
 use crate::overlay_motion;
@@ -194,8 +192,8 @@ struct TooltipTriggerEventModels {
     pointer_transit_geometry: Model<Option<(Rect, Rect)>>,
 }
 
-fn tooltip_trigger_event_models<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn tooltip_trigger_event_models(
+    cx: &mut ElementContext<'_>,
     tooltip_id: GlobalElementId,
 ) -> TooltipTriggerEventModels {
     TooltipTriggerEventModels {
@@ -445,10 +443,10 @@ impl TooltipProvider {
         self
     }
 
-    pub fn with<H: UiHost, I>(
+    pub fn with<I>(
         self,
-        cx: &mut ElementContext<'_, H>,
-        f: impl FnOnce(&mut ElementContext<'_, H>) -> I,
+        cx: &mut ElementContext<'_>,
+        f: impl FnOnce(&mut ElementContext<'_>) -> I,
     ) -> Vec<AnyElement>
     where
         I: IntoIterator<Item = AnyElement>,
@@ -456,22 +454,22 @@ impl TooltipProvider {
         self.with_elements(cx, f).into_vec()
     }
 
-    pub fn with_in<'a, H: UiHost + 'a, Cx, I>(
+    pub fn with_in<'a, Cx, I>(
         self,
         cx: &mut Cx,
-        f: impl FnOnce(&mut ElementContext<'_, H>) -> I,
+        f: impl FnOnce(&mut ElementContext<'_>) -> I,
     ) -> Vec<AnyElement>
     where
-        Cx: ElementContextAccess<'a, H>,
+        Cx: ElementContextAccess<'a>,
         I: IntoIterator<Item = AnyElement>,
     {
         self.with_elements_in(cx, f).into_vec()
     }
 
-    pub fn with_elements<H: UiHost, I>(
+    pub fn with_elements<I>(
         self,
-        cx: &mut ElementContext<'_, H>,
-        f: impl FnOnce(&mut ElementContext<'_, H>) -> I,
+        cx: &mut ElementContext<'_>,
+        f: impl FnOnce(&mut ElementContext<'_>) -> I,
     ) -> Elements
     where
         I: IntoIterator<Item = AnyElement>,
@@ -498,13 +496,13 @@ impl TooltipProvider {
         )
     }
 
-    pub fn with_elements_in<'a, H: UiHost + 'a, Cx, I>(
+    pub fn with_elements_in<'a, Cx, I>(
         self,
         cx: &mut Cx,
-        f: impl FnOnce(&mut ElementContext<'_, H>) -> I,
+        f: impl FnOnce(&mut ElementContext<'_>) -> I,
     ) -> Elements
     where
-        Cx: ElementContextAccess<'a, H>,
+        Cx: ElementContextAccess<'a>,
         I: IntoIterator<Item = AnyElement>,
     {
         self.with_elements(cx.elements(), f)
@@ -621,9 +619,9 @@ impl std::fmt::Debug for Tooltip {
 
 impl Tooltip {
     /// Default typed root constructor that late-lands the trigger at the overlay boundary.
-    pub fn new<H: UiHost>(
-        cx: &mut ElementContext<'_, H>,
-        trigger: impl IntoUiElement<H>,
+    pub fn new(
+        cx: &mut ElementContext<'_>,
+        trigger: impl IntoUiElement,
         content: impl Into<TooltipContentArg>,
     ) -> Self {
         Self::new_raw(trigger.into_element(cx), content)
@@ -823,7 +821,7 @@ impl Tooltip {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).snapshot();
 
         let layout = decl_style::layout_style(&theme, self.layout);
@@ -1031,8 +1029,8 @@ impl Tooltip {
                 trigger_id,
                 Arc::new({
                     let state = event_models.state.clone();
-                    move |host, acx, down| {
-                        let _ = host.models_mut().update(&state, |st| {
+                    move |pointer_cx, down| {
+                        let _ = pointer_cx.update_model(&state, |st| {
                             if down.pointer_type != PointerType::Touch {
                                 st.close_requested = true;
                                 st.close_reason = Some(TooltipOpenChangeReason::TriggerPress);
@@ -1042,7 +1040,7 @@ impl Tooltip {
                                 st.suppress_hover_open = true;
                             }
                         });
-                        host.request_redraw(acx.window);
+                        pointer_cx.request_redraw();
                         fret_ui::action::PressablePointerDownResult::Continue
                     }
                 }),
@@ -1052,13 +1050,13 @@ impl Tooltip {
                 trigger_id,
                 Arc::new({
                     let state = event_models.state.clone();
-                    move |host, acx, _reason| {
-                        let _ = host.models_mut().update(&state, |st| {
+                    move |action_cx, _reason| {
+                        let _ = action_cx.update_model(&state, |st| {
                             st.close_requested = true;
                             st.close_reason = Some(TooltipOpenChangeReason::TriggerPress);
                             st.suppress_focus_open = true;
                         });
-                        host.request_redraw(acx.window);
+                        action_cx.request_redraw();
                     }
                 }),
             );
@@ -1067,16 +1065,16 @@ impl Tooltip {
                 trigger_id,
                 Arc::new({
                     let state = event_models.state.clone();
-                    move |host, acx, down| {
+                    move |focus_cx, down| {
                         if down.repeat || down.key != KeyCode::Escape {
                             return false;
                         }
-                        let _ = host.models_mut().update(&state, |st| {
+                        let _ = focus_cx.update_model(&state, |st| {
                             st.close_requested = true;
                             st.close_reason = Some(TooltipOpenChangeReason::EscapeKey);
                             st.suppress_focus_open = true;
                         });
-                        host.request_redraw(acx.window);
+                        focus_cx.request_redraw();
                         true
                     }
                 }),
@@ -1091,19 +1089,15 @@ impl Tooltip {
                     let pointer_transit_geometry =
                         pointer_transit_geometry_for_pointer_move.clone();
                     let last_pointer = last_pointer_for_trigger.clone();
-                    move |host, acx, mv| {
+                    move |pointer_cx, mv| {
                         if mv.pointer_type == PointerType::Touch {
                             return false;
                         }
 
-                        let _ = host
-                            .models_mut()
-                            .update(&last_pointer, |v| *v = Some(mv.position));
+                        let _ = pointer_cx.update_model(&last_pointer, |v| *v = Some(mv.position));
 
-                        let geometry = host
-                            .models_mut()
-                            .read(&pointer_transit_geometry, |v| *v)
-                            .ok()
+                        let geometry = pointer_cx
+                            .read_model(&pointer_transit_geometry, |v| *v)
                             .flatten();
                         if let Some((anchor, floating)) = geometry
                             && radix_tooltip::tooltip_pointer_in_transit(
@@ -1115,16 +1109,14 @@ impl Tooltip {
                         {
                             return false;
                         }
-                        let already = host
-                            .models_mut()
-                            .read(&state, |st| st.has_pointer_move_opened)
-                            .ok()
+                        let already = pointer_cx
+                            .read_model(&state, |st| st.has_pointer_move_opened)
                             .unwrap_or(false);
                         if !already {
-                            let _ = host.models_mut().update(&state, |st| {
+                            let _ = pointer_cx.update_model(&state, |st| {
                                 st.has_pointer_move_opened = true;
                             });
-                            host.request_redraw(acx.window);
+                            pointer_cx.request_redraw();
                         }
                         false
                     }
@@ -1361,9 +1353,9 @@ impl Tooltip {
             request.trigger = Some(trigger_id);
             request.dismissible_on_dismiss_request = Some(radix_dismissable_layer::handler({
                 let state = event_models.state.clone();
-                move |host, acx, _reason| {
+                move |action_cx, _reason| {
                     let reason = tooltip_open_change_reason_from_dismiss_reason(_reason.reason);
-                    let _ = host.models_mut().update(&state, |st| {
+                    let _ = action_cx.update_model(&state, |st| {
                         st.close_requested = true;
                         st.close_reason = Some(reason);
                         st.suppress_focus_open = true;
@@ -1371,7 +1363,7 @@ impl Tooltip {
                             st.suppress_hover_open = true;
                         }
                     });
-                    host.request_redraw(acx.window);
+                    action_cx.request_redraw();
                 }
             }));
             if !disable_hoverable_content || track_cursor_axis.enabled() {
@@ -1393,9 +1385,8 @@ pub struct TooltipTrigger {
     child: AnyElement,
 }
 
-pub struct TooltipTriggerBuild<H, T> {
+pub struct TooltipTriggerBuild<T> {
     child: Option<T>,
-    _phantom: PhantomData<fn() -> H>,
 }
 
 impl TooltipTrigger {
@@ -1404,28 +1395,25 @@ impl TooltipTrigger {
     }
 
     /// Builder-first variant that late-lands the trigger child at `into_element(cx)` time.
-    pub fn build<H: UiHost, T>(child: T) -> TooltipTriggerBuild<H, T>
+    pub fn build<T>(child: T) -> TooltipTriggerBuild<T>
     where
-        T: IntoUiElement<H>,
+        T: IntoUiElement,
     {
-        TooltipTriggerBuild {
-            child: Some(child),
-            _phantom: PhantomData,
-        }
+        TooltipTriggerBuild { child: Some(child) }
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, _cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, _cx: &mut ElementContext<'_>) -> AnyElement {
         self.child
     }
 }
 
-impl<H: UiHost, T> TooltipTriggerBuild<H, T>
+impl<T> TooltipTriggerBuild<T>
 where
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     #[track_caller]
-    pub fn into_trigger(self, cx: &mut ElementContext<'_, H>) -> TooltipTrigger {
+    pub fn into_trigger(self, cx: &mut ElementContext<'_>) -> TooltipTrigger {
         TooltipTrigger::new(
             self.child
                 .expect("expected tooltip trigger child")
@@ -1434,17 +1422,17 @@ where
     }
 
     #[track_caller]
-    pub fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         self.into_trigger(cx).into_element(cx)
     }
 }
 
-impl<H: UiHost, T> IntoUiElement<H> for TooltipTriggerBuild<H, T>
+impl<T> IntoUiElement for TooltipTriggerBuild<T>
 where
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     #[track_caller]
-    fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         TooltipTriggerBuild::into_element(self, cx)
     }
 }
@@ -1457,9 +1445,8 @@ pub struct TooltipAnchor {
     child: AnyElement,
 }
 
-pub struct TooltipAnchorBuild<H, T> {
+pub struct TooltipAnchorBuild<T> {
     child: Option<T>,
-    _phantom: PhantomData<fn() -> H>,
 }
 
 impl TooltipAnchor {
@@ -1471,14 +1458,11 @@ impl TooltipAnchor {
     ///
     /// If you need the anchor ID before final landing, call [`TooltipAnchorBuild::into_anchor`] or
     /// keep using [`TooltipAnchor::new`] with an already-landed child.
-    pub fn build<H: UiHost, T>(child: T) -> TooltipAnchorBuild<H, T>
+    pub fn build<T>(child: T) -> TooltipAnchorBuild<T>
     where
-        T: IntoUiElement<H>,
+        T: IntoUiElement,
     {
-        TooltipAnchorBuild {
-            child: Some(child),
-            _phantom: PhantomData,
-        }
+        TooltipAnchorBuild { child: Some(child) }
     }
 
     pub fn element_id(&self) -> fret_ui::elements::GlobalElementId {
@@ -1486,17 +1470,17 @@ impl TooltipAnchor {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, _cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, _cx: &mut ElementContext<'_>) -> AnyElement {
         self.child
     }
 }
 
-impl<H: UiHost, T> TooltipAnchorBuild<H, T>
+impl<T> TooltipAnchorBuild<T>
 where
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     #[track_caller]
-    pub fn into_anchor(self, cx: &mut ElementContext<'_, H>) -> TooltipAnchor {
+    pub fn into_anchor(self, cx: &mut ElementContext<'_>) -> TooltipAnchor {
         TooltipAnchor::new(
             self.child
                 .expect("expected tooltip anchor child")
@@ -1505,17 +1489,17 @@ where
     }
 
     #[track_caller]
-    pub fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         self.into_anchor(cx).into_element(cx)
     }
 }
 
-impl<H: UiHost, T> IntoUiElement<H> for TooltipAnchorBuild<H, T>
+impl<T> IntoUiElement for TooltipAnchorBuild<T>
 where
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     #[track_caller]
-    fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         TooltipAnchorBuild::into_element(self, cx)
     }
 }
@@ -1540,8 +1524,8 @@ impl TooltipContentText {
     }
 }
 
-impl<H: UiHost> IntoUiElement<H> for TooltipContentText {
-    fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+impl IntoUiElement for TooltipContentText {
+    fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).snapshot();
         let text_style = tooltip_text_style(&theme);
         let fg = tooltip_text_fg(&theme);
@@ -1578,11 +1562,11 @@ impl TooltipContent {
     /// (e.g. `Kbd` uses `bg-background/20 text-background` inside tooltips). Fret models these
     /// selectors via inherited state, so this helper ensures descendants can observe the slot.
     #[track_caller]
-    pub fn build<H: UiHost, I, F, T>(cx: &mut ElementContext<'_, H>, f: F) -> Self
+    pub fn build<I, F, T>(cx: &mut ElementContext<'_>, f: F) -> Self
     where
-        F: FnOnce(&mut ElementContext<'_, H>) -> I,
+        F: FnOnce(&mut ElementContext<'_>) -> I,
         I: IntoIterator<Item = T>,
-        T: IntoUiElement<H>,
+        T: IntoUiElement,
     {
         let children = with_surface_slot_provider(cx, ShadcnSurfaceSlot::TooltipContent, |cx| {
             f(cx)
@@ -1594,7 +1578,7 @@ impl TooltipContent {
         TooltipContent::new(children)
     }
 
-    pub fn text<H: UiHost, T>(text: T) -> impl IntoUiElement<H> + use<H, T>
+    pub fn text<T>(text: T) -> impl IntoUiElement + use<T>
     where
         T: Into<Arc<str>>,
     {
@@ -1621,7 +1605,7 @@ impl TooltipContent {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).snapshot();
 
         // shadcn/ui v4 uses `w-fit max-w-xs` for tooltip content.
@@ -1663,12 +1647,12 @@ mod tests {
     use std::cell::Cell;
     use std::rc::Rc;
 
-    use fret_app::App;
     use fret_core::{
         AppWindowId, PathCommand, PathConstraints, PathId, PathMetrics, PathService, PathStyle,
         Point, Px, Rect, SemanticsRole, Size as CoreSize, SvgId, SvgService, TextBlobId,
         TextConstraints, TextMetrics, TextService,
     };
+    use fret_runtime::Application;
     use fret_runtime::{FrameId, TickId};
     use fret_ui::element::{
         ContainerProps, ElementKind, FlexProps, LayoutStyle, Length, PressableA11y, PressableProps,
@@ -1683,7 +1667,7 @@ mod tests {
     #[test]
     fn tooltip_trigger_build_push_ui_accepts_late_landed_child() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             CoreSize::new(Px(200.0), Px(120.0)),
@@ -1705,7 +1689,7 @@ mod tests {
     #[test]
     fn tooltip_anchor_build_push_ui_accepts_late_landed_child() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             CoreSize::new(Px(200.0), Px(120.0)),
@@ -1727,7 +1711,7 @@ mod tests {
     #[test]
     fn tooltip_new_into_element_accepts_late_landed_trigger_and_content() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             CoreSize::new(Px(200.0), Px(120.0)),
@@ -1745,7 +1729,7 @@ mod tests {
     #[test]
     fn tooltip_new_accepts_tooltip_content_builder() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             CoreSize::new(Px(200.0), Px(120.0)),
@@ -1766,7 +1750,7 @@ mod tests {
         use fret_ui::elements::GlobalElementId;
 
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             CoreSize::new(Px(200.0), Px(120.0)),
@@ -1794,7 +1778,7 @@ mod tests {
         use fret_ui::elements::GlobalElementId;
 
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             CoreSize::new(Px(200.0), Px(120.0)),
@@ -1821,7 +1805,7 @@ mod tests {
     #[test]
     fn tooltip_content_test_id_marks_tooltip_semantics_node() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             CoreSize::new(Px(200.0), Px(120.0)),
@@ -2030,7 +2014,7 @@ mod tests {
     #[test]
     fn tooltip_content_applies_default_style_to_bare_text() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             CoreSize::new(Px(240.0), Px(120.0)),
@@ -2060,7 +2044,7 @@ mod tests {
     #[test]
     fn tooltip_content_preserves_shared_control_readout_role_contracts() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             CoreSize::new(Px(240.0), Px(120.0)),
@@ -2123,7 +2107,7 @@ mod tests {
 
     #[test]
     fn tooltip_aliases_map_to_existing_fields() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let trigger = AnyElement::new(
             fret_ui::elements::GlobalElementId(1),
             ElementKind::Container(ContainerProps::default()),
@@ -2309,8 +2293,8 @@ mod tests {
     }
 
     fn render_tooltip_frame(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn fret_core::UiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -2363,8 +2347,8 @@ mod tests {
     #[test]
     fn tooltip_opens_on_keyboard_focus_without_hover() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let trigger_id: Rc<Cell<Option<fret_ui::elements::GlobalElementId>>> =
@@ -2441,8 +2425,8 @@ mod tests {
     #[test]
     fn tooltip_opens_after_delay_and_closes_after_close_delay() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let trigger_id: Rc<Cell<Option<fret_ui::elements::GlobalElementId>>> =
@@ -2457,8 +2441,8 @@ mod tests {
         );
 
         fn render_frame(
-            ui: &mut UiTree<App>,
-            app: &mut App,
+            ui: &mut UiTree,
+            app: &mut Application,
             services: &mut dyn fret_core::UiServices,
             window: AppWindowId,
             bounds: Rect,
@@ -2743,8 +2727,8 @@ mod tests {
     #[test]
     fn tooltip_arrow_does_not_drift_after_repeated_hover_cycles() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let trigger_id: Rc<Cell<Option<fret_ui::elements::GlobalElementId>>> =
@@ -2762,8 +2746,8 @@ mod tests {
         let panel_test_id: Arc<str> = Arc::from("tooltip-panel");
 
         fn render_frame(
-            ui: &mut UiTree<App>,
-            app: &mut App,
+            ui: &mut UiTree,
+            app: &mut Application,
             services: &mut dyn fret_core::UiServices,
             window: AppWindowId,
             bounds: Rect,
@@ -2960,8 +2944,8 @@ mod tests {
     #[test]
     fn tooltip_closes_on_pointer_down_and_does_not_reopen_until_hover_leave() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let trigger_id: Rc<Cell<Option<fret_ui::elements::GlobalElementId>>> =
@@ -2976,8 +2960,8 @@ mod tests {
         );
 
         fn render_frame(
-            ui: &mut UiTree<App>,
-            app: &mut App,
+            ui: &mut UiTree,
+            app: &mut Application,
             services: &mut dyn fret_core::UiServices,
             window: AppWindowId,
             bounds: Rect,
@@ -3235,11 +3219,11 @@ mod tests {
     #[test]
     fn tooltip_provider_skips_delay_after_recent_close() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
-        // This test "fast-forwards" by jumping `App::frame_id` without rendering intermediate
+        // This test "fast-forwards" by jumping `Application::frame_id` without rendering intermediate
         // frames. Keep element state alive across that jump so we can validate provider delay
         // semantics rather than `ElementRuntime` GC behavior.
         app.with_global_mut(fret_ui::elements::ElementRuntime::new, |rt, _app| {
@@ -3258,8 +3242,8 @@ mod tests {
         );
 
         fn render_frame(
-            ui: &mut UiTree<App>,
-            app: &mut App,
+            ui: &mut UiTree,
+            app: &mut Application,
             services: &mut dyn fret_core::UiServices,
             window: AppWindowId,
             bounds: Rect,
@@ -3463,8 +3447,8 @@ mod tests {
     #[test]
     fn tooltip_opening_another_tooltip_closes_previous() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let content_1_id: Rc<Cell<Option<fret_ui::elements::GlobalElementId>>> =
@@ -3479,8 +3463,8 @@ mod tests {
         );
 
         fn render_frame(
-            ui: &mut UiTree<App>,
-            app: &mut App,
+            ui: &mut UiTree,
+            app: &mut Application,
             services: &mut dyn fret_core::UiServices,
             window: AppWindowId,
             bounds: Rect,
@@ -3725,8 +3709,8 @@ mod tests {
     #[test]
     fn tooltip_closes_on_outside_press() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let trigger_id: Rc<Cell<Option<fret_ui::elements::GlobalElementId>>> =
@@ -3748,8 +3732,8 @@ mod tests {
         }
 
         fn render_frame(
-            ui: &mut UiTree<App>,
-            app: &mut App,
+            ui: &mut UiTree,
+            app: &mut Application,
             services: &mut dyn fret_core::UiServices,
             window: AppWindowId,
             bounds: Rect,
@@ -3922,8 +3906,8 @@ mod tests {
     #[test]
     fn tooltip_closes_on_escape_while_focused() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let trigger_id: Rc<Cell<Option<fret_ui::elements::GlobalElementId>>> =
@@ -3938,8 +3922,8 @@ mod tests {
         );
 
         fn render_frame(
-            ui: &mut UiTree<App>,
-            app: &mut App,
+            ui: &mut UiTree,
+            app: &mut Application,
             services: &mut dyn fret_core::UiServices,
             window: AppWindowId,
             bounds: Rect,
@@ -4104,8 +4088,8 @@ mod tests {
     #[test]
     fn tooltip_closes_when_trigger_scrolls() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let trigger_id: Rc<Cell<Option<fret_ui::elements::GlobalElementId>>> =
@@ -4128,8 +4112,8 @@ mod tests {
         }
 
         fn render_scroll_frame(
-            ui: &mut UiTree<App>,
-            app: &mut App,
+            ui: &mut UiTree,
+            app: &mut Application,
             services: &mut dyn fret_core::UiServices,
             window: AppWindowId,
             bounds: Rect,
@@ -4333,8 +4317,8 @@ mod tests {
     #[test]
     fn tooltip_does_not_close_on_unrelated_scroll() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let trigger_id: Rc<Cell<Option<fret_ui::elements::GlobalElementId>>> =
@@ -4360,8 +4344,8 @@ mod tests {
         }
 
         fn render_frame(
-            ui: &mut UiTree<App>,
-            app: &mut App,
+            ui: &mut UiTree,
+            app: &mut Application,
             services: &mut dyn fret_core::UiServices,
             window: AppWindowId,
             bounds: Rect,
@@ -4624,8 +4608,8 @@ mod tests {
     #[test]
     fn tooltip_remains_open_while_pointer_moves_over_content() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let trigger_id: Rc<Cell<Option<fret_ui::elements::GlobalElementId>>> =
@@ -4647,8 +4631,8 @@ mod tests {
         }
 
         fn render_frame(
-            ui: &mut UiTree<App>,
-            app: &mut App,
+            ui: &mut UiTree,
+            app: &mut Application,
             services: &mut dyn fret_core::UiServices,
             window: AppWindowId,
             bounds: Rect,
@@ -4796,8 +4780,8 @@ mod tests {
     #[test]
     fn tooltip_pointer_in_transit_suppresses_other_trigger_hover_open() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let content_1_id: Rc<Cell<Option<fret_ui::elements::GlobalElementId>>> =
@@ -4819,8 +4803,8 @@ mod tests {
         }
 
         fn render_frame(
-            ui: &mut UiTree<App>,
-            app: &mut App,
+            ui: &mut UiTree,
+            app: &mut Application,
             services: &mut dyn fret_core::UiServices,
             window: AppWindowId,
             bounds: Rect,
@@ -5037,8 +5021,8 @@ mod tests {
     #[test]
     fn tooltip_closes_when_hoverable_content_disabled() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let trigger_id: Rc<Cell<Option<fret_ui::elements::GlobalElementId>>> =
@@ -5060,8 +5044,8 @@ mod tests {
         }
 
         fn render_frame(
-            ui: &mut UiTree<App>,
-            app: &mut App,
+            ui: &mut UiTree,
+            app: &mut Application,
             services: &mut dyn fret_core::UiServices,
             window: AppWindowId,
             bounds: Rect,
@@ -5253,8 +5237,8 @@ mod tests {
     #[test]
     fn tooltip_anchor_override_uses_anchor_bounds_for_placement() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let anchor_id: Rc<Cell<Option<fret_ui::elements::GlobalElementId>>> =
@@ -5271,8 +5255,8 @@ mod tests {
         );
 
         fn render_frame(
-            ui: &mut UiTree<App>,
-            app: &mut App,
+            ui: &mut UiTree,
+            app: &mut Application,
             services: &mut dyn fret_core::UiServices,
             window: AppWindowId,
             bounds: Rect,

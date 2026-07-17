@@ -3,11 +3,10 @@
 use std::sync::Arc;
 
 use fret_core::SemanticsRole;
-use fret_ui::UiHost;
 use fret_ui_kit::imui::{ImUiMultiSelectState, SelectableOptions, UiWriterImUiFacadeExt};
 
 #[allow(dead_code)]
-fn selectable_api_compiles<H: UiHost>(
+fn selectable_api_compiles<H>(
     ui: &mut impl UiWriterImUiFacadeExt<H>,
     selection_model: &fret_runtime::Model<ImUiMultiSelectState<Arc<str>>>,
 ) {

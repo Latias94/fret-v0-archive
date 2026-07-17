@@ -6,11 +6,9 @@ mod trigger;
 
 use std::sync::Arc;
 
-use fret_ui::UiHost;
-
 use super::{ComboOptions, ComboResponse, UiWriterImUiFacadeExt};
 
-pub(super) fn combo_with_options<H: UiHost, W: UiWriterImUiFacadeExt<H> + ?Sized>(
+pub(super) fn combo_with_options<H, W: UiWriterImUiFacadeExt<H> + ?Sized>(
     ui: &mut W,
     id: &str,
     label: Arc<str>,

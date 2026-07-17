@@ -112,7 +112,7 @@ fn fail_invalid_clipboard_write_expectation(
 
 fn fail_clipboard_write_result_step(
     service: &UiDiagnosticsService,
-    app: &App,
+    app: &Application,
     window: AppWindowId,
     step_index: usize,
     step_name: &str,
@@ -164,7 +164,7 @@ fn observed_completion_from_diag(
 
 fn handle_clipboard_write_result_step(
     service: &mut UiDiagnosticsService,
-    app: &App,
+    app: &Application,
     window: AppWindowId,
     step_index: usize,
     step: UiActionStepV2,
@@ -361,7 +361,7 @@ fn handle_clipboard_write_result_step(
 
 pub(super) fn handle_clipboard_steps(
     service: &mut UiDiagnosticsService,
-    app: &App,
+    app: &Application,
     window: AppWindowId,
     step_index: usize,
     step: UiActionStepV2,
@@ -420,7 +420,7 @@ pub(super) fn handle_clipboard_steps(
 
 fn handle_assert_clipboard_text_step(
     service: &mut UiDiagnosticsService,
-    app: &App,
+    app: &Application,
     window: AppWindowId,
     step_index: usize,
     step: UiActionStepV2,

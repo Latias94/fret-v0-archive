@@ -1,5 +1,5 @@
 use fret_ui::element::AnyElement;
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 
 use super::{BuiltTableRow, TableColumn, TableOptions, TableResponse};
 use super::{header_row, palette};
@@ -9,8 +9,8 @@ mod body_rows;
 mod plan;
 mod root;
 
-pub(super) fn render_table<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn render_table(
+    cx: &mut ElementContext<'_>,
     id: &str,
     columns: Vec<TableColumn>,
     rows: Vec<BuiltTableRow>,

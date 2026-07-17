@@ -4,10 +4,10 @@ use std::time::Duration;
 use fret_core::AppWindowId;
 use fret_core::Px;
 use fret_icons::IconId;
-use fret_runtime::{CommandId, Model};
-use fret_ui::action::UiActionHost;
+use fret_runtime::{Application, CommandId, Model};
+use fret_ui::ElementContext;
+use fret_ui::action::ActionCx;
 use fret_ui::element::{AnyElement, LayoutStyle, Length, SpacerProps};
-use fret_ui::{ElementContext, UiHost};
 use fret_ui_kit::{OverlayController, OverlayRequest, ToastStore};
 
 pub use fret_ui_kit::{
@@ -248,7 +248,7 @@ impl Toaster {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         cx.scope(|cx| {
             let id = cx.root_id();
             let store = OverlayController::toast_store(&mut *cx.app);
@@ -489,7 +489,7 @@ impl std::fmt::Debug for Sonner {
 }
 
 impl Sonner {
-    pub fn global<H: UiHost>(app: &mut H) -> Self {
+    pub fn global(app: &mut fret_runtime::Application) -> Self {
         Self {
             store: OverlayController::toast_store(app),
         }
@@ -501,24 +501,24 @@ impl Sonner {
     /// existing toast is updated (useful for `Loading -> Success/Error` flows).
     pub fn toast(
         &self,
-        host: &mut dyn UiActionHost,
+        app: &mut Application,
         window: AppWindowId,
         request: ToastRequest,
     ) -> ToastId {
-        OverlayController::toast_action(host, self.store.clone(), window, request)
+        OverlayController::show_toast(app, self.store.clone(), window, request)
     }
 
     /// A convenience helper matching the "message-style" `sonner` surface:
     /// `toast("title", { description, action, cancel, ... })`.
     pub fn toast_message(
         &self,
-        host: &mut dyn UiActionHost,
+        app: &mut Application,
         window: AppWindowId,
         title: impl Into<Arc<str>>,
         options: ToastMessageOptions,
     ) -> ToastId {
         self.toast(
-            host,
+            app,
             window,
             apply_toast_message_options(
                 base_message_request(title.into(), ToastVariant::Default),
@@ -529,14 +529,14 @@ impl Sonner {
 
     pub fn toast_message_update(
         &self,
-        host: &mut dyn UiActionHost,
+        app: &mut Application,
         window: AppWindowId,
         id: ToastId,
         title: impl Into<Arc<str>>,
         options: ToastMessageOptions,
     ) -> ToastId {
         self.toast_update(
-            host,
+            app,
             window,
             id,
             apply_toast_message_options(
@@ -548,13 +548,13 @@ impl Sonner {
 
     pub fn toast_success_message(
         &self,
-        host: &mut dyn UiActionHost,
+        app: &mut Application,
         window: AppWindowId,
         title: impl Into<Arc<str>>,
         options: ToastMessageOptions,
     ) -> ToastId {
         self.toast(
-            host,
+            app,
             window,
             apply_toast_message_options(
                 base_message_request(title.into(), ToastVariant::Success),
@@ -565,13 +565,13 @@ impl Sonner {
 
     pub fn toast_error_message(
         &self,
-        host: &mut dyn UiActionHost,
+        app: &mut Application,
         window: AppWindowId,
         title: impl Into<Arc<str>>,
         options: ToastMessageOptions,
     ) -> ToastId {
         self.toast(
-            host,
+            app,
             window,
             apply_toast_message_options(
                 base_message_request(title.into(), ToastVariant::Error),
@@ -582,13 +582,13 @@ impl Sonner {
 
     pub fn toast_info_message(
         &self,
-        host: &mut dyn UiActionHost,
+        app: &mut Application,
         window: AppWindowId,
         title: impl Into<Arc<str>>,
         options: ToastMessageOptions,
     ) -> ToastId {
         self.toast(
-            host,
+            app,
             window,
             apply_toast_message_options(
                 base_message_request(title.into(), ToastVariant::Info),
@@ -599,13 +599,13 @@ impl Sonner {
 
     pub fn toast_warning_message(
         &self,
-        host: &mut dyn UiActionHost,
+        app: &mut Application,
         window: AppWindowId,
         title: impl Into<Arc<str>>,
         options: ToastMessageOptions,
     ) -> ToastId {
         self.toast(
-            host,
+            app,
             window,
             apply_toast_message_options(
                 base_message_request(title.into(), ToastVariant::Warning),
@@ -616,13 +616,13 @@ impl Sonner {
 
     pub fn toast_loading_message(
         &self,
-        host: &mut dyn UiActionHost,
+        app: &mut Application,
         window: AppWindowId,
         title: impl Into<Arc<str>>,
         options: ToastMessageOptions,
     ) -> ToastId {
         self.toast(
-            host,
+            app,
             window,
             apply_toast_message_options(
                 base_message_request(title.into(), ToastVariant::Loading),
@@ -634,22 +634,22 @@ impl Sonner {
     /// Updates an existing toast by id (or creates a new one if the id is no longer valid).
     pub fn toast_update(
         &self,
-        host: &mut dyn UiActionHost,
+        app: &mut Application,
         window: AppWindowId,
         id: ToastId,
         request: ToastRequest,
     ) -> ToastId {
-        self.toast(host, window, request.id(id))
+        self.toast(app, window, request.id(id))
     }
 
     pub fn toast_loading(
         &self,
-        host: &mut dyn UiActionHost,
+        app: &mut Application,
         window: AppWindowId,
         title: impl Into<std::sync::Arc<str>>,
     ) -> ToastId {
         self.toast(
-            host,
+            app,
             window,
             ToastRequest::new(title).variant(ToastVariant::Loading),
         )
@@ -657,13 +657,13 @@ impl Sonner {
 
     pub fn toast_loading_update(
         &self,
-        host: &mut dyn UiActionHost,
+        app: &mut Application,
         window: AppWindowId,
         id: ToastId,
         title: impl Into<std::sync::Arc<str>>,
     ) -> ToastId {
         self.toast_update(
-            host,
+            app,
             window,
             id,
             ToastRequest::new(title).variant(ToastVariant::Loading),
@@ -672,12 +672,12 @@ impl Sonner {
 
     pub fn toast_success(
         &self,
-        host: &mut dyn UiActionHost,
+        app: &mut Application,
         window: AppWindowId,
         title: impl Into<std::sync::Arc<str>>,
     ) -> ToastId {
         self.toast(
-            host,
+            app,
             window,
             ToastRequest::new(title).variant(ToastVariant::Success),
         )
@@ -685,13 +685,13 @@ impl Sonner {
 
     pub fn toast_success_update(
         &self,
-        host: &mut dyn UiActionHost,
+        app: &mut Application,
         window: AppWindowId,
         id: ToastId,
         title: impl Into<std::sync::Arc<str>>,
     ) -> ToastId {
         self.toast_update(
-            host,
+            app,
             window,
             id,
             ToastRequest::new(title).variant(ToastVariant::Success),
@@ -700,12 +700,12 @@ impl Sonner {
 
     pub fn toast_error(
         &self,
-        host: &mut dyn UiActionHost,
+        app: &mut Application,
         window: AppWindowId,
         title: impl Into<std::sync::Arc<str>>,
     ) -> ToastId {
         self.toast(
-            host,
+            app,
             window,
             ToastRequest::new(title).variant(ToastVariant::Error),
         )
@@ -713,13 +713,13 @@ impl Sonner {
 
     pub fn toast_error_update(
         &self,
-        host: &mut dyn UiActionHost,
+        app: &mut Application,
         window: AppWindowId,
         id: ToastId,
         title: impl Into<std::sync::Arc<str>>,
     ) -> ToastId {
         self.toast_update(
-            host,
+            app,
             window,
             id,
             ToastRequest::new(title).variant(ToastVariant::Error),
@@ -728,12 +728,12 @@ impl Sonner {
 
     pub fn toast_info(
         &self,
-        host: &mut dyn UiActionHost,
+        app: &mut Application,
         window: AppWindowId,
         title: impl Into<std::sync::Arc<str>>,
     ) -> ToastId {
         self.toast(
-            host,
+            app,
             window,
             ToastRequest::new(title).variant(ToastVariant::Info),
         )
@@ -741,13 +741,13 @@ impl Sonner {
 
     pub fn toast_info_update(
         &self,
-        host: &mut dyn UiActionHost,
+        app: &mut Application,
         window: AppWindowId,
         id: ToastId,
         title: impl Into<std::sync::Arc<str>>,
     ) -> ToastId {
         self.toast_update(
-            host,
+            app,
             window,
             id,
             ToastRequest::new(title).variant(ToastVariant::Info),
@@ -756,12 +756,12 @@ impl Sonner {
 
     pub fn toast_warning(
         &self,
-        host: &mut dyn UiActionHost,
+        app: &mut Application,
         window: AppWindowId,
         title: impl Into<std::sync::Arc<str>>,
     ) -> ToastId {
         self.toast(
-            host,
+            app,
             window,
             ToastRequest::new(title).variant(ToastVariant::Warning),
         )
@@ -769,25 +769,25 @@ impl Sonner {
 
     pub fn toast_warning_update(
         &self,
-        host: &mut dyn UiActionHost,
+        app: &mut Application,
         window: AppWindowId,
         id: ToastId,
         title: impl Into<std::sync::Arc<str>>,
     ) -> ToastId {
         self.toast_update(
-            host,
+            app,
             window,
             id,
             ToastRequest::new(title).variant(ToastVariant::Warning),
         )
     }
 
-    pub fn dismiss(&self, host: &mut dyn UiActionHost, window: AppWindowId, id: ToastId) -> bool {
-        OverlayController::dismiss_toast_action(host, self.store.clone(), window, id)
+    pub fn dismiss(&self, app: &mut Application, window: AppWindowId, id: ToastId) -> bool {
+        OverlayController::dismiss_toast(app, self.store.clone(), window, id)
     }
 
-    pub fn dismiss_all(&self, host: &mut dyn UiActionHost, window: AppWindowId) -> usize {
-        OverlayController::dismiss_all_toasts_action(host, self.store.clone(), window)
+    pub fn dismiss_all(&self, app: &mut Application, window: AppWindowId) -> usize {
+        OverlayController::dismiss_all_toasts(app, self.store.clone(), window)
     }
 
     /// Starts a manual "promise" toast flow, similar to `sonner`'s `toast.promise(...)` on the web.
@@ -796,12 +796,12 @@ impl Sonner {
     /// the same toast id (e.g. `Loading -> Success/Error`).
     pub fn toast_promise(
         &self,
-        host: &mut dyn UiActionHost,
+        app: &mut Application,
         window: AppWindowId,
         loading: impl Into<std::sync::Arc<str>>,
     ) -> ToastPromise {
         let id = self.toast(
-            host,
+            app,
             window,
             ToastRequest::new(loading)
                 .variant(ToastVariant::Loading)
@@ -817,13 +817,304 @@ impl Sonner {
 
     pub fn toast_promise_with(
         &self,
-        host: &mut dyn UiActionHost,
+        app: &mut Application,
         window: AppWindowId,
         loading: ToastRequest,
     ) -> ToastPromise {
         let id = self.toast(
-            host,
+            app,
             window,
+            loading
+                .variant(ToastVariant::Loading)
+                .duration(None)
+                .promise(true),
+        );
+        ToastPromise {
+            sonner: self.clone(),
+            window,
+            id,
+        }
+    }
+}
+
+impl Sonner {
+    /// Dispatches a toast request from an element action handler.
+    pub fn toast_action(&self, action_cx: &mut ActionCx<'_>, request: ToastRequest) -> ToastId {
+        OverlayController::show_toast_action(action_cx, self.store.clone(), request)
+    }
+
+    pub fn toast_message_action(
+        &self,
+        action_cx: &mut ActionCx<'_>,
+        title: impl Into<Arc<str>>,
+        options: ToastMessageOptions,
+    ) -> ToastId {
+        self.toast_action(
+            action_cx,
+            apply_toast_message_options(
+                base_message_request(title.into(), ToastVariant::Default),
+                options,
+            ),
+        )
+    }
+
+    pub fn toast_message_update_action(
+        &self,
+        action_cx: &mut ActionCx<'_>,
+        id: ToastId,
+        title: impl Into<Arc<str>>,
+        options: ToastMessageOptions,
+    ) -> ToastId {
+        self.toast_update_action(
+            action_cx,
+            id,
+            apply_toast_message_options(
+                base_message_request(title.into(), ToastVariant::Default),
+                options,
+            ),
+        )
+    }
+
+    pub fn toast_success_message_action(
+        &self,
+        action_cx: &mut ActionCx<'_>,
+        title: impl Into<Arc<str>>,
+        options: ToastMessageOptions,
+    ) -> ToastId {
+        self.toast_action(
+            action_cx,
+            apply_toast_message_options(
+                base_message_request(title.into(), ToastVariant::Success),
+                options,
+            ),
+        )
+    }
+
+    pub fn toast_error_message_action(
+        &self,
+        action_cx: &mut ActionCx<'_>,
+        title: impl Into<Arc<str>>,
+        options: ToastMessageOptions,
+    ) -> ToastId {
+        self.toast_action(
+            action_cx,
+            apply_toast_message_options(
+                base_message_request(title.into(), ToastVariant::Error),
+                options,
+            ),
+        )
+    }
+
+    pub fn toast_info_message_action(
+        &self,
+        action_cx: &mut ActionCx<'_>,
+        title: impl Into<Arc<str>>,
+        options: ToastMessageOptions,
+    ) -> ToastId {
+        self.toast_action(
+            action_cx,
+            apply_toast_message_options(
+                base_message_request(title.into(), ToastVariant::Info),
+                options,
+            ),
+        )
+    }
+
+    pub fn toast_warning_message_action(
+        &self,
+        action_cx: &mut ActionCx<'_>,
+        title: impl Into<Arc<str>>,
+        options: ToastMessageOptions,
+    ) -> ToastId {
+        self.toast_action(
+            action_cx,
+            apply_toast_message_options(
+                base_message_request(title.into(), ToastVariant::Warning),
+                options,
+            ),
+        )
+    }
+
+    pub fn toast_loading_message_action(
+        &self,
+        action_cx: &mut ActionCx<'_>,
+        title: impl Into<Arc<str>>,
+        options: ToastMessageOptions,
+    ) -> ToastId {
+        self.toast_action(
+            action_cx,
+            apply_toast_message_options(
+                base_message_request(title.into(), ToastVariant::Loading),
+                options,
+            ),
+        )
+    }
+
+    pub fn toast_update_action(
+        &self,
+        action_cx: &mut ActionCx<'_>,
+        id: ToastId,
+        request: ToastRequest,
+    ) -> ToastId {
+        self.toast_action(action_cx, request.id(id))
+    }
+
+    pub fn toast_loading_action(
+        &self,
+        action_cx: &mut ActionCx<'_>,
+        title: impl Into<Arc<str>>,
+    ) -> ToastId {
+        self.toast_action(
+            action_cx,
+            ToastRequest::new(title).variant(ToastVariant::Loading),
+        )
+    }
+
+    pub fn toast_loading_update_action(
+        &self,
+        action_cx: &mut ActionCx<'_>,
+        id: ToastId,
+        title: impl Into<Arc<str>>,
+    ) -> ToastId {
+        self.toast_update_action(
+            action_cx,
+            id,
+            ToastRequest::new(title).variant(ToastVariant::Loading),
+        )
+    }
+
+    pub fn toast_success_action(
+        &self,
+        action_cx: &mut ActionCx<'_>,
+        title: impl Into<Arc<str>>,
+    ) -> ToastId {
+        self.toast_action(
+            action_cx,
+            ToastRequest::new(title).variant(ToastVariant::Success),
+        )
+    }
+
+    pub fn toast_success_update_action(
+        &self,
+        action_cx: &mut ActionCx<'_>,
+        id: ToastId,
+        title: impl Into<Arc<str>>,
+    ) -> ToastId {
+        self.toast_update_action(
+            action_cx,
+            id,
+            ToastRequest::new(title).variant(ToastVariant::Success),
+        )
+    }
+
+    pub fn toast_error_action(
+        &self,
+        action_cx: &mut ActionCx<'_>,
+        title: impl Into<Arc<str>>,
+    ) -> ToastId {
+        self.toast_action(
+            action_cx,
+            ToastRequest::new(title).variant(ToastVariant::Error),
+        )
+    }
+
+    pub fn toast_error_update_action(
+        &self,
+        action_cx: &mut ActionCx<'_>,
+        id: ToastId,
+        title: impl Into<Arc<str>>,
+    ) -> ToastId {
+        self.toast_update_action(
+            action_cx,
+            id,
+            ToastRequest::new(title).variant(ToastVariant::Error),
+        )
+    }
+
+    pub fn toast_info_action(
+        &self,
+        action_cx: &mut ActionCx<'_>,
+        title: impl Into<Arc<str>>,
+    ) -> ToastId {
+        self.toast_action(
+            action_cx,
+            ToastRequest::new(title).variant(ToastVariant::Info),
+        )
+    }
+
+    pub fn toast_info_update_action(
+        &self,
+        action_cx: &mut ActionCx<'_>,
+        id: ToastId,
+        title: impl Into<Arc<str>>,
+    ) -> ToastId {
+        self.toast_update_action(
+            action_cx,
+            id,
+            ToastRequest::new(title).variant(ToastVariant::Info),
+        )
+    }
+
+    pub fn toast_warning_action(
+        &self,
+        action_cx: &mut ActionCx<'_>,
+        title: impl Into<Arc<str>>,
+    ) -> ToastId {
+        self.toast_action(
+            action_cx,
+            ToastRequest::new(title).variant(ToastVariant::Warning),
+        )
+    }
+
+    pub fn toast_warning_update_action(
+        &self,
+        action_cx: &mut ActionCx<'_>,
+        id: ToastId,
+        title: impl Into<Arc<str>>,
+    ) -> ToastId {
+        self.toast_update_action(
+            action_cx,
+            id,
+            ToastRequest::new(title).variant(ToastVariant::Warning),
+        )
+    }
+
+    pub fn dismiss_action(&self, action_cx: &mut ActionCx<'_>, id: ToastId) -> bool {
+        OverlayController::dismiss_toast_action(action_cx, self.store.clone(), id)
+    }
+
+    pub fn dismiss_all_action(&self, action_cx: &mut ActionCx<'_>) -> usize {
+        OverlayController::dismiss_all_toasts_action(action_cx, self.store.clone())
+    }
+
+    pub fn toast_promise_action(
+        &self,
+        action_cx: &mut ActionCx<'_>,
+        loading: impl Into<Arc<str>>,
+    ) -> ToastPromise {
+        let window = action_cx.window();
+        let id = self.toast_action(
+            action_cx,
+            ToastRequest::new(loading)
+                .variant(ToastVariant::Loading)
+                .duration(None)
+                .promise(true),
+        );
+        ToastPromise {
+            sonner: self.clone(),
+            window,
+            id,
+        }
+    }
+
+    pub fn toast_promise_with_action(
+        &self,
+        action_cx: &mut ActionCx<'_>,
+        loading: ToastRequest,
+    ) -> ToastPromise {
+        let window = action_cx.window();
+        let id = self.toast_action(
+            action_cx,
             loading
                 .variant(ToastVariant::Loading)
                 .duration(None)
@@ -849,28 +1140,23 @@ impl ToastPromise {
         self.id
     }
 
-    pub fn update(&self, host: &mut dyn UiActionHost, request: ToastRequest) -> ToastId {
-        self.sonner
-            .toast_update(host, self.window, self.id, request)
+    pub fn update(&self, app: &mut Application, request: ToastRequest) -> ToastId {
+        self.sonner.toast_update(app, self.window, self.id, request)
     }
 
-    pub fn success(
-        &self,
-        host: &mut dyn UiActionHost,
-        title: impl Into<std::sync::Arc<str>>,
-    ) -> ToastId {
+    pub fn success(&self, app: &mut Application, title: impl Into<std::sync::Arc<str>>) -> ToastId {
         self.sonner
-            .toast_success_update(host, self.window, self.id, title)
+            .toast_success_update(app, self.window, self.id, title)
     }
 
     pub fn success_with(
         &self,
-        host: &mut dyn UiActionHost,
+        app: &mut Application,
         title: impl Into<Arc<str>>,
         options: ToastMessageOptions,
     ) -> ToastId {
         self.update(
-            host,
+            app,
             apply_toast_message_options(
                 base_message_request(title.into(), ToastVariant::Success),
                 options,
@@ -878,23 +1164,19 @@ impl ToastPromise {
         )
     }
 
-    pub fn error(
-        &self,
-        host: &mut dyn UiActionHost,
-        title: impl Into<std::sync::Arc<str>>,
-    ) -> ToastId {
+    pub fn error(&self, app: &mut Application, title: impl Into<std::sync::Arc<str>>) -> ToastId {
         self.sonner
-            .toast_error_update(host, self.window, self.id, title)
+            .toast_error_update(app, self.window, self.id, title)
     }
 
     pub fn error_with(
         &self,
-        host: &mut dyn UiActionHost,
+        app: &mut Application,
         title: impl Into<Arc<str>>,
         options: ToastMessageOptions,
     ) -> ToastId {
         self.update(
-            host,
+            app,
             apply_toast_message_options(
                 base_message_request(title.into(), ToastVariant::Error),
                 options,
@@ -902,8 +1184,66 @@ impl ToastPromise {
         )
     }
 
-    pub fn dismiss(&self, host: &mut dyn UiActionHost) -> bool {
-        self.sonner.dismiss(host, self.window, self.id)
+    pub fn dismiss(&self, app: &mut Application) -> bool {
+        self.sonner.dismiss(app, self.window, self.id)
+    }
+}
+
+impl ToastPromise {
+    pub fn update_action(&self, action_cx: &mut ActionCx<'_>, request: ToastRequest) -> ToastId {
+        self.sonner.toast_update_action(action_cx, self.id, request)
+    }
+
+    pub fn success_action(
+        &self,
+        action_cx: &mut ActionCx<'_>,
+        title: impl Into<Arc<str>>,
+    ) -> ToastId {
+        self.sonner
+            .toast_success_update_action(action_cx, self.id, title)
+    }
+
+    pub fn success_with_action(
+        &self,
+        action_cx: &mut ActionCx<'_>,
+        title: impl Into<Arc<str>>,
+        options: ToastMessageOptions,
+    ) -> ToastId {
+        self.update_action(
+            action_cx,
+            apply_toast_message_options(
+                base_message_request(title.into(), ToastVariant::Success),
+                options,
+            ),
+        )
+    }
+
+    pub fn error_action(
+        &self,
+        action_cx: &mut ActionCx<'_>,
+        title: impl Into<Arc<str>>,
+    ) -> ToastId {
+        self.sonner
+            .toast_error_update_action(action_cx, self.id, title)
+    }
+
+    pub fn error_with_action(
+        &self,
+        action_cx: &mut ActionCx<'_>,
+        title: impl Into<Arc<str>>,
+        options: ToastMessageOptions,
+    ) -> ToastId {
+        self.update_action(
+            action_cx,
+            apply_toast_message_options(
+                base_message_request(title.into(), ToastVariant::Error),
+                options,
+            ),
+        )
+    }
+
+    pub fn dismiss_action(&self, action_cx: &mut ActionCx<'_>) -> bool {
+        self.sonner.dismiss_action(action_cx, self.id)
     }
 }
 
@@ -942,7 +1282,6 @@ mod tests {
     use std::sync::Arc;
 
     use fret_runtime::FrameId;
-    use fret_ui::action::UiActionHostAdapter;
     use fret_ui::element::ElementKind;
     use fret_ui::tree::UiTree;
 
@@ -1013,7 +1352,7 @@ mod tests {
         )
     }
 
-    fn apply_theme(app: &mut fret_app::App) {
+    fn apply_theme(app: &mut fret_runtime::Application) {
         crate::shadcn_themes::apply_shadcn_new_york(
             app,
             crate::shadcn_themes::ShadcnBaseColor::Neutral,
@@ -1022,12 +1361,12 @@ mod tests {
     }
 
     fn render_frame(
-        ui: &mut UiTree<fret_app::App>,
-        app: &mut fret_app::App,
+        ui: &mut UiTree,
+        app: &mut fret_runtime::Application,
         services: &mut dyn fret_core::UiServices,
         window: AppWindowId,
         frame_id: u64,
-        f: impl FnOnce(&mut ElementContext<'_, fret_app::App>) -> Vec<AnyElement>,
+        f: impl FnOnce(&mut ElementContext<'_>) -> Vec<AnyElement>,
     ) {
         app.set_frame_id(FrameId(frame_id));
         apply_theme(app);
@@ -1115,7 +1454,7 @@ mod tests {
     #[test]
     fn toaster_into_element_is_layout_neutral() {
         let window = AppWindowId::default();
-        let mut app = fret_app::App::new();
+        let mut app = fret_runtime::Application::new();
         apply_theme(&mut app);
 
         let element =
@@ -1137,8 +1476,8 @@ mod tests {
     #[test]
     fn toaster_installs_toast_layer_and_visibility_tracks_toast_presence() {
         let window = AppWindowId::default();
-        let mut app = fret_app::App::new();
-        let mut ui: UiTree<fret_app::App> = UiTree::new();
+        let mut app = fret_runtime::Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
 
@@ -1156,8 +1495,7 @@ mod tests {
         assert!(!toast_entry.hit_testable);
 
         let sonner = Sonner::global(&mut app);
-        let mut host = fret_ui::action::UiActionHostAdapter { app: &mut app };
-        let _ = sonner.toast(&mut host, window, ToastRequest::new("Hello").duration(None));
+        let _ = sonner.toast(&mut app, window, ToastRequest::new("Hello").duration(None));
 
         render_frame(&mut ui, &mut app, &mut services, window, 2, |cx| {
             vec![Toaster::new().into_element(cx)]
@@ -1177,18 +1515,17 @@ mod tests {
     #[test]
     fn toast_dismiss_all_closes_all_active_toasts() {
         let window = AppWindowId::default();
-        let mut app = fret_app::App::new();
+        let mut app = fret_runtime::Application::new();
         let sonner = Sonner::global(&mut app);
 
-        let mut host = UiActionHostAdapter { app: &mut app };
-        let _ = sonner.toast(&mut host, window, ToastRequest::new("A").duration(None));
-        let _ = sonner.toast(&mut host, window, ToastRequest::new("B").duration(None));
+        let _ = sonner.toast(&mut app, window, ToastRequest::new("A").duration(None));
+        let _ = sonner.toast(&mut app, window, ToastRequest::new("B").duration(None));
 
-        let dismissed = sonner.dismiss_all(&mut host, window);
+        let dismissed = sonner.dismiss_all(&mut app, window);
         assert_eq!(dismissed, 2);
 
-        let counts = host
-            .models_mut()
+        let counts = app
+            .models()
             .read(&sonner.store, |st| st.window_counts(window))
             .expect("toast store readable");
         assert_eq!(counts.open, 0);

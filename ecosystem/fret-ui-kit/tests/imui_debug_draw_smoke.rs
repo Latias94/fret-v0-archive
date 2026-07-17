@@ -5,7 +5,7 @@ use fret_core::{
     Color, ImageId, Point, Px, Rect, Size, StrokeCapV1, StrokeJoinV1, SvgFit, UvPoint, UvRect,
     ViewportFit,
 };
-use fret_ui::{SvgSource, UiHost};
+use fret_ui::SvgSource;
 use fret_ui_kit::imui::{
     DebugDrawCommandKind, DebugDrawCommandSummary, DebugDrawImageMeshOptions,
     DebugDrawImageOptions, DebugDrawImageQuadOptions, DebugDrawInteractionOptions,
@@ -14,7 +14,7 @@ use fret_ui_kit::imui::{
 };
 
 #[allow(dead_code)]
-fn debug_draw_api_compiles<H: UiHost>(ui: &mut impl UiWriterImUiFacadeExt<H>) {
+fn debug_draw_api_compiles<H>(ui: &mut impl UiWriterImUiFacadeExt<H>) {
     let response = ui.debug_draw("debug-hud", |draw| {
         draw.add_line(
             Point::new(Px(0.0), Px(0.0)),

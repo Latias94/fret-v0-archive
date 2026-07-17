@@ -11,7 +11,7 @@ fn floating_window_title_bar_double_click_toggles_collapsed() {
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
 
@@ -75,7 +75,7 @@ fn floating_window_title_bar_double_click_toggles_collapsed() {
     );
     double_click_at(&mut ui, &mut app, &mut services, title_bar);
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let collapsed_out = collapsed.clone();
     let resizing_out = resizing.clone();
     let area_id_out = area_id.clone();
@@ -150,7 +150,7 @@ fn floating_window_title_bar_double_click_toggles_collapsed() {
     );
     double_click_at(&mut ui, &mut app, &mut services, title_bar_after_collapse);
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let collapsed_out = collapsed.clone();
     let resizing_out = resizing.clone();
     let area_id_out = area_id.clone();

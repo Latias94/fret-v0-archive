@@ -7,7 +7,7 @@
 use std::time::Duration;
 
 use fret_ui::theme::CubicBezier;
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 
 const THEME_DURATION_SHADCN_MOTION_TOAST_ENTER: &str = "duration.shadcn.motion.toast.enter";
 const THEME_DURATION_SHADCN_MOTION_TOAST_EXIT: &str = "duration.shadcn.motion.toast.exit";
@@ -32,7 +32,7 @@ pub const DEFAULT_SHADCN_TOAST_EXIT_DURATION: Duration = Duration::from_millis(2
 pub const DEFAULT_SHADCN_TOAST_STACK_SHIFT_DURATION: Duration = Duration::from_millis(200);
 pub const DEFAULT_SHADCN_TOAST_STACK_SHIFT_STAGGER: Duration = Duration::from_millis(20);
 
-fn theme_duration_ms_by_key<H: UiHost>(cx: &ElementContext<'_, H>, key: &str) -> Option<Duration> {
+fn theme_duration_ms_by_key(cx: &ElementContext<'_>, key: &str) -> Option<Duration> {
     let theme = Theme::global(&*cx.app);
     theme
         .duration_ms_by_key(key)
@@ -40,22 +40,20 @@ fn theme_duration_ms_by_key<H: UiHost>(cx: &ElementContext<'_, H>, key: &str) ->
 }
 
 /// shadcn semantic toast enter duration (`duration.shadcn.motion.toast.enter`).
-pub fn shadcn_toast_enter_duration_opt<H: UiHost>(cx: &ElementContext<'_, H>) -> Option<Duration> {
+pub fn shadcn_toast_enter_duration_opt(cx: &ElementContext<'_>) -> Option<Duration> {
     theme_duration_ms_by_key(cx, THEME_DURATION_SHADCN_MOTION_TOAST_ENTER)
         .or_else(|| theme_duration_ms_by_key(cx, THEME_DURATION_MOTION_PRESENCE_ENTER))
 }
 
 /// shadcn semantic toast exit duration (`duration.shadcn.motion.toast.exit`).
-pub fn shadcn_toast_exit_duration_opt<H: UiHost>(cx: &ElementContext<'_, H>) -> Option<Duration> {
+pub fn shadcn_toast_exit_duration_opt(cx: &ElementContext<'_>) -> Option<Duration> {
     theme_duration_ms_by_key(cx, THEME_DURATION_SHADCN_MOTION_TOAST_EXIT)
         .or_else(|| theme_duration_ms_by_key(cx, THEME_DURATION_MOTION_PRESENCE_EXIT))
 }
 
 /// Toast stack shift duration (`duration.shadcn.motion.toast.stack.shift`, falling back to
 /// `duration.motion.stack.shift`, then to toast/presence enter durations).
-pub fn shadcn_toast_stack_shift_duration_opt<H: UiHost>(
-    cx: &ElementContext<'_, H>,
-) -> Option<Duration> {
+pub fn shadcn_toast_stack_shift_duration_opt(cx: &ElementContext<'_>) -> Option<Duration> {
     theme_duration_ms_by_key(cx, THEME_DURATION_SHADCN_MOTION_TOAST_STACK_SHIFT)
         .or_else(|| theme_duration_ms_by_key(cx, THEME_DURATION_MOTION_STACK_SHIFT))
         .or_else(|| shadcn_toast_enter_duration_opt(cx))
@@ -63,16 +61,14 @@ pub fn shadcn_toast_stack_shift_duration_opt<H: UiHost>(
 
 /// Toast stack shift stagger delay per item (`duration.shadcn.motion.toast.stack.shift.stagger`,
 /// falling back to `duration.motion.stack.shift.stagger`).
-pub fn shadcn_toast_stack_shift_stagger_opt<H: UiHost>(
-    cx: &ElementContext<'_, H>,
-) -> Option<Duration> {
+pub fn shadcn_toast_stack_shift_stagger_opt(cx: &ElementContext<'_>) -> Option<Duration> {
     theme_duration_ms_by_key(cx, THEME_DURATION_SHADCN_MOTION_TOAST_STACK_SHIFT_STAGGER)
         .or_else(|| theme_duration_ms_by_key(cx, THEME_DURATION_MOTION_STACK_SHIFT_STAGGER))
 }
 
 /// shadcn semantic toast easing curve (`easing.shadcn.motion.toast`, falling back to
 /// `easing.shadcn.motion`).
-pub fn shadcn_toast_ease_bezier<H: UiHost>(cx: &ElementContext<'_, H>) -> CubicBezier {
+pub fn shadcn_toast_ease_bezier(cx: &ElementContext<'_>) -> CubicBezier {
     let theme = Theme::global(&*cx.app);
     theme
         .easing_by_key(THEME_EASING_SHADCN_MOTION_TOAST)
@@ -88,7 +84,7 @@ pub fn shadcn_toast_ease_bezier<H: UiHost>(cx: &ElementContext<'_, H>) -> CubicB
 
 /// Toast stack shift easing curve (`easing.shadcn.motion.toast.stack.shift`, falling back to
 /// `easing.motion.stack.shift`, then to the toast easing).
-pub fn shadcn_toast_stack_shift_ease_bezier<H: UiHost>(cx: &ElementContext<'_, H>) -> CubicBezier {
+pub fn shadcn_toast_stack_shift_ease_bezier(cx: &ElementContext<'_>) -> CubicBezier {
     let theme = Theme::global(&*cx.app);
     theme
         .easing_by_key(THEME_EASING_SHADCN_MOTION_TOAST_STACK_SHIFT)

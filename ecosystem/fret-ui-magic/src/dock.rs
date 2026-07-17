@@ -2,12 +2,11 @@ use std::sync::Arc;
 
 use fret_core::geometry::{Corners, Edges, Point, Px};
 use fret_core::{Color, Transform2D};
-use fret_ui::action::UiActionHostExt as _;
 use fret_ui::element::{
     AnyElement, ContainerProps, HoverRegionProps, LayoutStyle, Length, Overflow,
     PointerRegionProps, RowProps, VisualTransformProps,
 };
-use fret_ui::{ElementContext, Invalidation, UiHost};
+use fret_ui::{ElementContext, Invalidation};
 
 use crate::collect_children;
 
@@ -70,14 +69,14 @@ fn dock_item_scale(pointer_x: Option<Px>, item_center_x: Px, magnify: f32, radiu
 }
 
 #[track_caller]
-pub fn dock<H: UiHost, I, T>(
-    cx: &mut ElementContext<'_, H>,
+pub fn dock<I, T>(
+    cx: &mut ElementContext<'_>,
     props: DockProps,
-    children: impl FnOnce(&mut ElementContext<'_, H>) -> I,
+    children: impl FnOnce(&mut ElementContext<'_>) -> I,
 ) -> AnyElement
 where
     I: IntoIterator<Item = T>,
-    T: fret_ui_kit::IntoUiElement<H>,
+    T: fret_ui_kit::IntoUiElement,
 {
     let pointer_local = cx.local_model(|| None::<Point>);
 
@@ -86,33 +85,33 @@ where
         .unwrap_or(None);
 
     let pointer_local_for_move = pointer_local.clone();
-    let on_move: fret_ui::action::OnPointerMove = Arc::new(move |host, acx, mv| {
+    let on_move: fret_ui::action::OnPointerMove = Arc::new(move |host, mv| {
         let local = mv.position_local;
 
         let _ = host.update_model(&pointer_local_for_move, |p| {
             *p = Some(local);
         });
-        host.notify(acx);
+        host.notify();
         host.invalidate(Invalidation::Paint);
         false
     });
 
     let pointer_local_for_cancel = pointer_local.clone();
-    let on_cancel: fret_ui::action::OnPointerCancel = Arc::new(move |host, acx, _cancel| {
+    let on_cancel: fret_ui::action::OnPointerCancel = Arc::new(move |host, _cancel| {
         let _ = host.update_model(&pointer_local_for_cancel, |p| {
             *p = None;
         });
-        host.notify(acx);
+        host.notify();
         host.invalidate(Invalidation::Paint);
         false
     });
 
     let pointer_local_for_up = pointer_local;
-    let on_up: fret_ui::action::OnPointerUp = Arc::new(move |host, acx, _up| {
+    let on_up: fret_ui::action::OnPointerUp = Arc::new(move |host, _up| {
         let _ = host.update_model(&pointer_local_for_up, |p| {
             *p = None;
         });
-        host.notify(acx);
+        host.notify();
         host.invalidate(Invalidation::Paint);
         false
     });

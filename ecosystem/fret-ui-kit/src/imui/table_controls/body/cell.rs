@@ -1,14 +1,14 @@
 use std::sync::Arc;
 
 use fret_core::{Color, SemanticsRole};
+use fret_ui::ElementContext;
 use fret_ui::element::{AnyElement, ContainerProps, SemanticsDecoration};
-use fret_ui::{ElementContext, UiHost};
 
 use super::super::cell::{table_cell_layout, table_cell_padding};
 use super::super::{TableColumn, TableOptions};
 
-pub(in super::super) fn wrap_table_cell<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(in super::super) fn wrap_table_cell(
+    cx: &mut ElementContext<'_>,
     column: &TableColumn,
     content: AnyElement,
     test_id: Option<Arc<str>>,

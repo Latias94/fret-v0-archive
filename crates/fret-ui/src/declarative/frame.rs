@@ -12,6 +12,7 @@ pub(crate) struct WindowFrame {
     pub(super) revision: u64,
     pub(crate) instances: SecondaryMap<NodeId, ElementRecord>,
     pub(crate) children: SecondaryMap<NodeId, Arc<[NodeId]>>,
+    pub(crate) accessibility_hook_stamps: SecondaryMap<NodeId, AccessibilityHookStamp>,
 }
 
 impl Default for WindowFrame {
@@ -21,8 +22,18 @@ impl Default for WindowFrame {
             revision: 0,
             instances: SecondaryMap::new(),
             children: SecondaryMap::new(),
+            accessibility_hook_stamps: SecondaryMap::new(),
         }
     }
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct AccessibilityHookStamp {
+    pub(crate) invoke: bool,
+    pub(crate) set_numeric_value: bool,
+    pub(crate) increment: bool,
+    pub(crate) decrement: bool,
+    pub(crate) set_text_selection: bool,
 }
 
 #[allow(clippy::large_enum_variant)]
@@ -173,8 +184,8 @@ impl Default for LayerInteractionRootProps {
     }
 }
 
-pub(crate) fn element_record_for_node<H: UiHost>(
-    app: &mut H,
+pub(crate) fn element_record_for_node(
+    app: &mut Application,
     window: AppWindowId,
     node: NodeId,
 ) -> Option<ElementRecord> {
@@ -184,8 +195,8 @@ pub(crate) fn element_record_for_node<H: UiHost>(
         .cloned()
 }
 
-pub(crate) fn with_element_record_for_node<H: UiHost, R>(
-    app: &mut H,
+pub(crate) fn with_element_record_for_node<R>(
+    app: &mut Application,
     window: AppWindowId,
     node: NodeId,
     f: impl FnOnce(&ElementRecord) -> R,
@@ -196,8 +207,20 @@ pub(crate) fn with_element_record_for_node<H: UiHost, R>(
         .map(f)
 }
 
-pub(crate) fn inherited_text_style_for_node<H: UiHost>(
-    app: &mut H,
+pub(crate) fn accessibility_hook_stamp_for_node(
+    app: &Application,
+    window: AppWindowId,
+    node: NodeId,
+) -> AccessibilityHookStamp {
+    app.global::<ElementFrame>()
+        .and_then(|frame| frame.windows.get(&window))
+        .and_then(|window_frame| window_frame.accessibility_hook_stamps.get(node))
+        .copied()
+        .unwrap_or_default()
+}
+
+pub(crate) fn inherited_text_style_for_node(
+    app: &mut Application,
     window: AppWindowId,
     node: NodeId,
 ) -> Option<fret_core::TextStyleRefinement> {
@@ -207,8 +230,8 @@ pub(crate) fn inherited_text_style_for_node<H: UiHost>(
     .flatten()
 }
 
-pub(crate) fn layout_direction_for_node<H: UiHost>(
-    app: &mut H,
+pub(crate) fn layout_direction_for_node(
+    app: &mut Application,
     window: AppWindowId,
     node: NodeId,
 ) -> fret_core::LayoutDirection {
@@ -216,20 +239,24 @@ pub(crate) fn layout_direction_for_node<H: UiHost>(
         .unwrap_or_default()
 }
 
-pub(crate) fn effective_test_id_for_record(record: &ElementRecord) -> Option<&str> {
+pub(crate) fn effective_test_id_arc_for_record(record: &ElementRecord) -> Option<&Arc<str>> {
     let instance_test_id = match &record.instance {
-        ElementInstance::Semantics(props) => props.test_id.as_deref(),
-        ElementInstance::TextInput(props) => props.test_id.as_deref(),
-        ElementInstance::TextArea(props) => props.test_id.as_deref(),
-        ElementInstance::Pressable(props) => props.a11y.test_id.as_deref(),
+        ElementInstance::Semantics(props) => props.test_id.as_ref(),
+        ElementInstance::TextInput(props) => props.test_id.as_ref(),
+        ElementInstance::TextArea(props) => props.test_id.as_ref(),
+        ElementInstance::Pressable(props) => props.a11y.test_id.as_ref(),
         _ => None,
     };
 
     record
         .semantics_decoration
         .as_ref()
-        .and_then(|decoration| decoration.test_id.as_deref())
+        .and_then(|decoration| decoration.test_id.as_ref())
         .or(instance_test_id)
+}
+
+pub(crate) fn effective_test_id_for_record(record: &ElementRecord) -> Option<&str> {
+    effective_test_id_arc_for_record(record).map(AsRef::as_ref)
 }
 
 #[cfg(feature = "diagnostics")]
@@ -241,8 +268,8 @@ pub struct LiveTestIdMatch {
 }
 
 #[cfg(feature = "diagnostics")]
-pub fn live_test_id_matches_for_window<H: UiHost>(
-    app: &H,
+pub fn live_test_id_matches_for_window(
+    app: &Application,
     window: AppWindowId,
     test_id: &str,
 ) -> Vec<LiveTestIdMatch> {
@@ -267,8 +294,8 @@ pub fn live_test_id_matches_for_window<H: UiHost>(
 }
 
 #[allow(dead_code)]
-pub(crate) fn with_window_frame_mut<H: UiHost, R>(
-    app: &mut H,
+pub(crate) fn with_window_frame_mut<R>(
+    app: &mut Application,
     window: AppWindowId,
     f: impl FnOnce(&mut WindowFrame) -> R,
 ) -> R {
@@ -325,8 +352,8 @@ fn prepare_window_scroll_registry_for_frame(
     }
 }
 
-pub(crate) fn register_scroll_handle_bindings_batch<H: UiHost>(
-    app: &mut H,
+pub(crate) fn register_scroll_handle_bindings_batch(
+    app: &mut Application,
     window: AppWindowId,
     frame_id: FrameId,
     bindings: impl IntoIterator<Item = ScrollHandleBinding>,
@@ -348,8 +375,8 @@ pub(crate) fn register_scroll_handle_bindings_batch<H: UiHost>(
     });
 }
 
-pub(crate) fn bound_elements_for_scroll_handle<H: UiHost>(
-    app: &mut H,
+pub(crate) fn bound_elements_for_scroll_handle(
+    app: &mut Application,
     window: AppWindowId,
     handle_key: usize,
 ) -> Vec<GlobalElementId> {
@@ -363,8 +390,8 @@ pub(crate) fn bound_elements_for_scroll_handle<H: UiHost>(
     })
 }
 
-pub(crate) fn take_changed_scroll_handle_keys<H: UiHost>(
-    app: &mut H,
+pub(crate) fn take_changed_scroll_handle_keys(
+    app: &mut Application,
     window: AppWindowId,
 ) -> Vec<ScrollHandleChange> {
     app.with_global_mut_untracked(ScrollHandleRegistry::default, |registry, _app| {
@@ -438,8 +465,8 @@ pub(crate) fn take_changed_scroll_handle_keys<H: UiHost>(
     })
 }
 
-pub(crate) fn peek_changed_scroll_handle_keys<H: UiHost>(
-    app: &mut H,
+pub(crate) fn peek_changed_scroll_handle_keys(
+    app: &mut Application,
     window: AppWindowId,
 ) -> Vec<ScrollHandleChange> {
     app.with_global_mut_untracked(ScrollHandleRegistry::default, |registry, _app| {
@@ -732,8 +759,8 @@ mod tests {
     }
 }
 
-pub(crate) fn layout_style_for_node<H: UiHost>(
-    app: &mut H,
+pub(crate) fn layout_style_for_node(
+    app: &mut Application,
     window: AppWindowId,
     node: NodeId,
 ) -> LayoutStyle {
@@ -743,8 +770,8 @@ pub(crate) fn layout_style_for_node<H: UiHost>(
     .unwrap_or_default()
 }
 
-pub(crate) fn ordered_flex_children<'a, H: UiHost>(
-    app: &mut H,
+pub(crate) fn ordered_flex_children<'a>(
+    app: &mut Application,
     window: AppWindowId,
     children: &'a [NodeId],
 ) -> Cow<'a, [NodeId]> {

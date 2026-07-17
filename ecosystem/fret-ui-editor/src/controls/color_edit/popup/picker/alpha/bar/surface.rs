@@ -1,12 +1,12 @@
 use fret_core::{Corners, Edges, Px};
 use fret_ui::element::{AnyElement, ContainerProps, LayoutStyle, Length, Overflow, SizeStyle};
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 
 use super::super::super::picker_border_and_ring;
 use super::super::preview::{alpha_bar_preview_stack, vertical_alpha_bar_preview_stack};
 
-pub(super) fn vertical_alpha_bar_surface<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn vertical_alpha_bar_surface(
+    cx: &mut ElementContext<'_>,
     focused: bool,
     rgb: u32,
     alpha: f32,
@@ -16,8 +16,8 @@ pub(super) fn vertical_alpha_bar_surface<H: UiHost>(
     })
 }
 
-pub(super) fn alpha_bar_surface<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn alpha_bar_surface(
+    cx: &mut ElementContext<'_>,
     focused: bool,
     rgb: u32,
     alpha: f32,
@@ -27,10 +27,10 @@ pub(super) fn alpha_bar_surface<H: UiHost>(
     })
 }
 
-fn alpha_bar_surface_frame<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn alpha_bar_surface_frame(
+    cx: &mut ElementContext<'_>,
     focused: bool,
-    children: impl FnOnce(&mut ElementContext<'_, H>) -> Vec<AnyElement> + 'static,
+    children: impl FnOnce(&mut ElementContext<'_>) -> Vec<AnyElement> + 'static,
 ) -> AnyElement {
     let theme = Theme::global(&*cx.app);
     let (border, ring) = picker_border_and_ring(theme);

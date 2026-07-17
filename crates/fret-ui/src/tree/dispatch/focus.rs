@@ -1,10 +1,10 @@
 use super::*;
 use std::collections::HashSet;
 
-impl<H: UiHost> UiTree<H> {
+impl UiTree {
     fn active_trapped_focus_scope_root_in_snapshot(
         &self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         window: Option<AppWindowId>,
         snapshot: &UiDispatchSnapshot,
     ) -> Option<NodeId> {
@@ -28,7 +28,7 @@ impl<H: UiHost> UiTree<H> {
 
     fn active_trapped_focus_scope_root(
         &self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         window: Option<AppWindowId>,
     ) -> Option<NodeId> {
         let window = window?;
@@ -49,7 +49,7 @@ impl<H: UiHost> UiTree<H> {
 
     pub(in crate::tree) fn focus_request_is_allowed(
         &self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         window: Option<AppWindowId>,
         active_roots: &[NodeId],
         requested_focus: NodeId,
@@ -93,7 +93,7 @@ impl<H: UiHost> UiTree<H> {
 
     pub(in crate::tree) fn resolve_requested_focus(
         &mut self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         requested_focus: Option<NodeId>,
         requested_focus_target: Option<crate::GlobalElementId>,
     ) -> Option<NodeId> {

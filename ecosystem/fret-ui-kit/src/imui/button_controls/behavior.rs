@@ -1,7 +1,5 @@
 use std::sync::Arc;
 
-use fret_ui::UiHost;
-
 use super::super::{ButtonOptions, ResponseExt, UiWriterImUiFacadeExt};
 use super::visual;
 use crate::command::ElementCommandGatingExt as _;
@@ -15,7 +13,7 @@ mod response;
 
 pub(super) use action::ButtonAction;
 
-pub(super) fn button_pressable<H: UiHost, W: UiWriterImUiFacadeExt<H> + ?Sized>(
+pub(super) fn button_pressable<H, W: UiWriterImUiFacadeExt<H> + ?Sized>(
     ui: &mut W,
     label: Arc<str>,
     options: ButtonOptions,
@@ -34,7 +32,7 @@ pub(super) fn button_pressable<H: UiHost, W: UiWriterImUiFacadeExt<H> + ?Sized>(
         let activate_shortcut = options.activate_shortcut;
         let shortcut_repeat = options.shortcut_repeat;
 
-        control_chrome_pressable_with_id_props(cx, move |cx, state, id| {
+        control_chrome_pressable_with_id_props::<_, _, _, _>(cx, move |cx, state, id| {
             let behavior = super::super::item_behavior::install_pressable_item_behavior(cx, id);
             activation::install_button_activation_behavior(
                 cx,

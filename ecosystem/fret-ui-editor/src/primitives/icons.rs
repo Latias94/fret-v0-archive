@@ -1,13 +1,13 @@
 use fret_core::Px;
 use fret_icons::IconId;
+use fret_ui::ElementContext;
 use fret_ui::element::AnyElement;
-use fret_ui::{ElementContext, UiHost};
 
 use crate::primitives::EditorDensity;
 
 #[track_caller]
-pub(crate) fn editor_icon<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(crate) fn editor_icon(
+    cx: &mut ElementContext<'_>,
     density: EditorDensity,
     icon: IconId,
     size: Option<Px>,
@@ -16,8 +16,8 @@ pub(crate) fn editor_icon<H: UiHost>(
 }
 
 #[track_caller]
-pub(crate) fn editor_icon_with<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(crate) fn editor_icon_with(
+    cx: &mut ElementContext<'_>,
     density: EditorDensity,
     icon: IconId,
     size: Option<Px>,

@@ -1,8 +1,8 @@
 use fret_core::{Axis, Px};
+use fret_ui::ElementContext;
 use fret_ui::element::{
     AnyElement, CrossAlign, FlexProps, LayoutStyle, Length, MainAlign, SizeStyle, SpacingLength,
 };
-use fret_ui::{ElementContext, UiHost};
 
 use super::super::super::ColorEditPopupPicker;
 
@@ -28,8 +28,8 @@ pub(super) fn color_popup_width(picker: ColorEditPopupPicker, has_side_preview: 
     }
 }
 
-pub(super) fn color_popup_content<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn color_popup_content(
+    cx: &mut ElementContext<'_>,
     args: ColorPopupContentArgs,
 ) -> AnyElement {
     let ColorPopupContentArgs {
@@ -93,8 +93,8 @@ pub(super) fn color_popup_content<H: UiHost>(
     )
 }
 
-fn picker_side_preview_row<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn picker_side_preview_row(
+    cx: &mut ElementContext<'_>,
     picker: AnyElement,
     side_preview: AnyElement,
 ) -> AnyElement {

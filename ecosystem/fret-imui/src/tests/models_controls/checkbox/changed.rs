@@ -11,7 +11,7 @@ fn checkbox_changed_is_delivered_once_and_updates_model() {
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
 
@@ -48,7 +48,7 @@ fn checkbox_changed_is_delivered_once_and_updates_model() {
     let at = first_child_point(&ui, root);
     click_at(&mut ui, &mut app, &mut services, at);
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let changed_out = changed.clone();
     let value_out = value.clone();
     let _root = run_frame(
@@ -74,7 +74,7 @@ fn checkbox_changed_is_delivered_once_and_updates_model() {
     assert!(changed.get());
     assert!(value.get());
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let changed_out = changed.clone();
     let value_out = value.clone();
     let _root = run_frame(

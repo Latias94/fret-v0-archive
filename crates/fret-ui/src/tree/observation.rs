@@ -115,13 +115,26 @@ struct SubscriberObservationRecord<T> {
     entries: Vec<(T, ObservationMask)>,
 }
 
-#[derive(Default)]
-pub(super) struct ObservationIndex {
-    by_node: HashMap<NodeId, SubscriberObservationRecord<ModelId>>,
-    by_subscriber_counts: HashMap<ObservationSubscriber, HashMap<ModelId, ObservationMaskCounts>>,
-    pub(super) by_subscriber: HashMap<ObservationSubscriber, Vec<(ModelId, ObservationMask)>>,
-    pub(super) by_model: HashMap<ModelId, HashMap<ObservationSubscriber, ObservationMask>>,
+pub(super) struct TypedObservationIndex<K> {
+    by_node: HashMap<NodeId, SubscriberObservationRecord<K>>,
+    by_subscriber_counts: HashMap<ObservationSubscriber, HashMap<K, ObservationMaskCounts>>,
+    pub(super) by_subscriber: HashMap<ObservationSubscriber, Vec<(K, ObservationMask)>>,
+    pub(super) by_id: HashMap<K, HashMap<ObservationSubscriber, ObservationMask>>,
 }
+
+impl<K> Default for TypedObservationIndex<K> {
+    fn default() -> Self {
+        Self {
+            by_node: HashMap::new(),
+            by_subscriber_counts: HashMap::new(),
+            by_subscriber: HashMap::new(),
+            by_id: HashMap::new(),
+        }
+    }
+}
+
+pub(super) type ObservationIndex = TypedObservationIndex<ModelId>;
+pub(super) type GlobalObservationIndex = TypedObservationIndex<TypeId>;
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub(in crate::tree) struct ObservationIndexRecordStats {
@@ -136,12 +149,15 @@ pub(in crate::tree) struct ObservationIndexRemoveStats {
     pub(super) edges: u32,
 }
 
-impl ObservationIndex {
+impl<K> TypedObservationIndex<K>
+where
+    K: Copy + Eq + std::hash::Hash,
+{
     #[cfg(test)]
     pub(super) fn record_with_stats(
         &mut self,
         node: NodeId,
-        observations: &[(ModelId, Invalidation)],
+        observations: &[(K, Invalidation)],
     ) -> ObservationIndexRecordStats {
         self.record_node_for_subscriber_with_stats(
             node,
@@ -154,7 +170,7 @@ impl ObservationIndex {
         &mut self,
         node: NodeId,
         subscriber: ObservationSubscriber,
-        observations: &[(ModelId, Invalidation)],
+        observations: &[(K, Invalidation)],
     ) {
         let _ = self.record_node_for_subscriber_inner(node, subscriber, observations, false);
     }
@@ -163,7 +179,7 @@ impl ObservationIndex {
         &mut self,
         node: NodeId,
         subscriber: ObservationSubscriber,
-        observations: &[(ModelId, Invalidation)],
+        observations: &[(K, Invalidation)],
     ) -> ObservationIndexRecordStats {
         self.record_node_for_subscriber_inner(node, subscriber, observations, true)
     }
@@ -172,10 +188,10 @@ impl ObservationIndex {
         &mut self,
         node: NodeId,
         subscriber: ObservationSubscriber,
-        observations: &[(ModelId, Invalidation)],
+        observations: &[(K, Invalidation)],
         collect_stats: bool,
     ) -> ObservationIndexRecordStats {
-        let next_entries = model_observation_entries(observations);
+        let next_entries = observation_entries(observations);
         let prev = self.by_node.remove(&node);
         let prev_entries = prev
             .as_ref()
@@ -183,14 +199,14 @@ impl ObservationIndex {
             .unwrap_or(&[]);
 
         if let Some(prev) = &prev {
-            for (model, mask) in prev.entries.iter().copied() {
-                self.apply_model_delta(prev.subscriber, model, mask, false);
+            for (id, mask) in prev.entries.iter().copied() {
+                self.apply_delta(prev.subscriber, id, mask, false);
             }
         }
 
         if !next_entries.is_empty() {
-            for (model, mask) in next_entries.iter().copied() {
-                self.apply_model_delta(subscriber, model, mask, true);
+            for (id, mask) in next_entries.iter().copied() {
+                self.apply_delta(subscriber, id, mask, true);
             }
             self.by_node.insert(
                 node,
@@ -220,8 +236,8 @@ impl ObservationIndex {
             return ObservationIndexRemoveStats::default();
         };
         let edges = prev.entries.len().min(u32::MAX as usize) as u32;
-        for (model, mask) in prev.entries.iter().copied() {
-            self.apply_model_delta(prev.subscriber, model, mask, false);
+        for (id, mask) in prev.entries.iter().copied() {
+            self.apply_delta(prev.subscriber, id, mask, false);
         }
         ObservationIndexRemoveStats {
             removed: true,
@@ -247,8 +263,8 @@ impl ObservationIndex {
         if !stats.removed
             && let Some(entries) = self.by_subscriber.get(&subscriber).cloned()
         {
-            for (model, mask) in entries {
-                self.apply_model_delta(subscriber, model, mask, false);
+            for (id, mask) in entries {
+                self.apply_delta(subscriber, id, mask, false);
                 stats.edges = stats.edges.saturating_add(1);
             }
             stats.removed = stats.edges > 0;
@@ -256,10 +272,10 @@ impl ObservationIndex {
         stats
     }
 
-    fn apply_model_delta(
+    fn apply_delta(
         &mut self,
         subscriber: ObservationSubscriber,
-        model: ModelId,
+        id: K,
         mask: ObservationMask,
         add: bool,
     ) {
@@ -267,7 +283,7 @@ impl ObservationIndex {
             .by_subscriber_counts
             .entry(subscriber)
             .or_default()
-            .entry(model)
+            .entry(id)
             .or_default();
         if add {
             counts.add_mask(mask);
@@ -278,193 +294,22 @@ impl ObservationIndex {
         let empty = counts.is_empty();
 
         if empty {
-            if let Some(models) = self.by_subscriber_counts.get_mut(&subscriber) {
-                models.remove(&model);
-                if models.is_empty() {
+            if let Some(ids) = self.by_subscriber_counts.get_mut(&subscriber) {
+                ids.remove(&id);
+                if ids.is_empty() {
                     self.by_subscriber_counts.remove(&subscriber);
                 }
             }
-            remove_model_from_subscriber(&mut self.by_subscriber, subscriber, &model);
-            remove_subscriber_from_model(&mut self.by_model, model, subscriber);
+            remove_id_from_subscriber(&mut self.by_subscriber, subscriber, &id);
+            remove_subscriber_from_id(&mut self.by_id, id, subscriber);
         } else {
-            upsert_subscriber_model(&mut self.by_subscriber, subscriber, model, next);
-            self.by_model
-                .entry(model)
-                .or_default()
-                .insert(subscriber, next);
+            upsert_subscriber_id(&mut self.by_subscriber, subscriber, id, next);
+            self.by_id.entry(id).or_default().insert(subscriber, next);
         }
     }
 }
 
-#[derive(Default)]
-pub(super) struct GlobalObservationIndex {
-    by_node: HashMap<NodeId, SubscriberObservationRecord<TypeId>>,
-    by_subscriber_counts: HashMap<ObservationSubscriber, HashMap<TypeId, ObservationMaskCounts>>,
-    pub(super) by_subscriber: HashMap<ObservationSubscriber, Vec<(TypeId, ObservationMask)>>,
-    pub(super) by_global: HashMap<TypeId, HashMap<ObservationSubscriber, ObservationMask>>,
-}
-
-impl GlobalObservationIndex {
-    #[cfg(test)]
-    pub(super) fn record_with_stats(
-        &mut self,
-        node: NodeId,
-        observations: &[(TypeId, Invalidation)],
-    ) -> ObservationIndexRecordStats {
-        self.record_node_for_subscriber_with_stats(
-            node,
-            ObservationSubscriber::node(node),
-            observations,
-        )
-    }
-
-    pub(super) fn record_node_for_subscriber(
-        &mut self,
-        node: NodeId,
-        subscriber: ObservationSubscriber,
-        observations: &[(TypeId, Invalidation)],
-    ) {
-        let _ = self.record_node_for_subscriber_inner(node, subscriber, observations, false);
-    }
-
-    pub(super) fn record_node_for_subscriber_with_stats(
-        &mut self,
-        node: NodeId,
-        subscriber: ObservationSubscriber,
-        observations: &[(TypeId, Invalidation)],
-    ) -> ObservationIndexRecordStats {
-        self.record_node_for_subscriber_inner(node, subscriber, observations, true)
-    }
-
-    fn record_node_for_subscriber_inner(
-        &mut self,
-        node: NodeId,
-        subscriber: ObservationSubscriber,
-        observations: &[(TypeId, Invalidation)],
-        collect_stats: bool,
-    ) -> ObservationIndexRecordStats {
-        let next_entries = global_observation_entries(observations);
-        let prev = self.by_node.remove(&node);
-        let prev_entries = prev
-            .as_ref()
-            .map(|record| record.entries.as_slice())
-            .unwrap_or(&[]);
-
-        if let Some(prev) = &prev {
-            for (global, mask) in prev.entries.iter().copied() {
-                self.apply_global_delta(prev.subscriber, global, mask, false);
-            }
-        }
-
-        if !next_entries.is_empty() {
-            for (global, mask) in next_entries.iter().copied() {
-                self.apply_global_delta(subscriber, global, mask, true);
-            }
-            self.by_node.insert(
-                node,
-                SubscriberObservationRecord {
-                    subscriber,
-                    entries: next_entries.clone(),
-                },
-            );
-        }
-
-        if collect_stats {
-            if prev
-                .as_ref()
-                .is_some_and(|record| record.subscriber != subscriber)
-            {
-                observation_subscriber_migration_stats(prev_entries, next_entries.as_slice())
-            } else {
-                observation_record_stats(prev_entries, next_entries.as_slice())
-            }
-        } else {
-            ObservationIndexRecordStats::default()
-        }
-    }
-
-    pub(super) fn remove_node(&mut self, node: NodeId) -> ObservationIndexRemoveStats {
-        let Some(prev) = self.by_node.remove(&node) else {
-            return ObservationIndexRemoveStats::default();
-        };
-        let edges = prev.entries.len().min(u32::MAX as usize) as u32;
-        for (global, mask) in prev.entries.iter().copied() {
-            self.apply_global_delta(prev.subscriber, global, mask, false);
-        }
-        ObservationIndexRemoveStats {
-            removed: true,
-            edges,
-        }
-    }
-
-    pub(super) fn remove_boundary(&mut self, boundary: BoundaryId) -> ObservationIndexRemoveStats {
-        let subscriber = ObservationSubscriber::boundary(boundary);
-        let nodes: Vec<NodeId> = self
-            .by_node
-            .iter()
-            .filter_map(|(&node, record)| (record.subscriber == subscriber).then_some(node))
-            .collect();
-
-        let mut stats = ObservationIndexRemoveStats::default();
-        for node in nodes {
-            let removed = self.remove_node(node);
-            stats.removed |= removed.removed;
-            stats.edges = stats.edges.saturating_add(removed.edges);
-        }
-
-        if !stats.removed
-            && let Some(entries) = self.by_subscriber.get(&subscriber).cloned()
-        {
-            for (global, mask) in entries {
-                self.apply_global_delta(subscriber, global, mask, false);
-                stats.edges = stats.edges.saturating_add(1);
-            }
-            stats.removed = stats.edges > 0;
-        }
-        stats
-    }
-
-    fn apply_global_delta(
-        &mut self,
-        subscriber: ObservationSubscriber,
-        global: TypeId,
-        mask: ObservationMask,
-        add: bool,
-    ) {
-        let counts = self
-            .by_subscriber_counts
-            .entry(subscriber)
-            .or_default()
-            .entry(global)
-            .or_default();
-        if add {
-            counts.add_mask(mask);
-        } else {
-            counts.remove_mask(mask);
-        }
-        let next = counts.mask();
-        let empty = counts.is_empty();
-
-        if empty {
-            if let Some(globals) = self.by_subscriber_counts.get_mut(&subscriber) {
-                globals.remove(&global);
-                if globals.is_empty() {
-                    self.by_subscriber_counts.remove(&subscriber);
-                }
-            }
-            remove_model_from_subscriber(&mut self.by_subscriber, subscriber, &global);
-            remove_subscriber_from_model(&mut self.by_global, global, subscriber);
-        } else {
-            upsert_subscriber_model(&mut self.by_subscriber, subscriber, global, next);
-            self.by_global
-                .entry(global)
-                .or_default()
-                .insert(subscriber, next);
-        }
-    }
-}
-
-impl<H: UiHost> UiTree<H> {
+impl UiTree {
     pub(in crate::tree) fn observation_subscriber_for_node(
         &mut self,
         node: NodeId,
@@ -479,39 +324,23 @@ impl<H: UiHost> UiTree<H> {
     }
 }
 
-fn model_observation_entries(
-    observations: &[(ModelId, Invalidation)],
-) -> Vec<(ModelId, ObservationMask)> {
-    let mut entries: Vec<(ModelId, ObservationMask)> = Vec::with_capacity(observations.len());
-    for &(model, inv) in observations {
-        if let Some((_, mask)) = entries.iter_mut().find(|(m, _)| *m == model) {
+fn observation_entries<K: Copy + PartialEq>(
+    observations: &[(K, Invalidation)],
+) -> Vec<(K, ObservationMask)> {
+    let mut entries: Vec<(K, ObservationMask)> = Vec::with_capacity(observations.len());
+    for &(id, inv) in observations {
+        if let Some((_, mask)) = entries.iter_mut().find(|(entry, _)| *entry == id) {
             mask.add(inv);
         } else {
             let mut mask = ObservationMask::default();
             mask.add(inv);
-            entries.push((model, mask));
+            entries.push((id, mask));
         }
     }
     entries
 }
 
-fn global_observation_entries(
-    observations: &[(TypeId, Invalidation)],
-) -> Vec<(TypeId, ObservationMask)> {
-    let mut entries: Vec<(TypeId, ObservationMask)> = Vec::with_capacity(observations.len());
-    for &(global, inv) in observations {
-        if let Some((_, mask)) = entries.iter_mut().find(|(g, _)| *g == global) {
-            mask.add(inv);
-        } else {
-            let mut mask = ObservationMask::default();
-            mask.add(inv);
-            entries.push((global, mask));
-        }
-    }
-    entries
-}
-
-fn upsert_subscriber_model<T: Copy + PartialEq>(
+fn upsert_subscriber_id<T: Copy + PartialEq>(
     by_subscriber: &mut HashMap<ObservationSubscriber, Vec<(T, ObservationMask)>>,
     subscriber: ObservationSubscriber,
     id: T,
@@ -525,7 +354,7 @@ fn upsert_subscriber_model<T: Copy + PartialEq>(
     }
 }
 
-fn remove_model_from_subscriber<T: PartialEq>(
+fn remove_id_from_subscriber<T: PartialEq>(
     by_subscriber: &mut HashMap<ObservationSubscriber, Vec<(T, ObservationMask)>>,
     subscriber: ObservationSubscriber,
     id: &T,
@@ -541,19 +370,19 @@ fn remove_model_from_subscriber<T: PartialEq>(
     }
 }
 
-fn remove_subscriber_from_model<T: Eq + std::hash::Hash>(
-    by_model: &mut HashMap<T, HashMap<ObservationSubscriber, ObservationMask>>,
+fn remove_subscriber_from_id<T: Eq + std::hash::Hash>(
+    by_id: &mut HashMap<T, HashMap<ObservationSubscriber, ObservationMask>>,
     id: T,
     subscriber: ObservationSubscriber,
 ) {
-    let remove_id = if let Some(subscribers) = by_model.get_mut(&id) {
+    let remove_id = if let Some(subscribers) = by_id.get_mut(&id) {
         subscribers.remove(&subscriber);
         subscribers.is_empty()
     } else {
         false
     };
     if remove_id {
-        by_model.remove(&id);
+        by_id.remove(&id);
     }
 }
 

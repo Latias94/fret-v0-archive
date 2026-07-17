@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use fret_core::TextStyle;
-use fret_ui::action::{ActionCx, UiFocusActionHost};
+use fret_ui::action::FocusActionCx;
 use fret_ui::element::{LayoutStyle, Length, SizeStyle};
 use fret_ui_kit::Size;
 use fret_ui_kit::typography;
@@ -75,7 +75,7 @@ pub enum NumericInputOutcome {
 }
 
 pub type OnNumericInputOutcome =
-    Arc<dyn Fn(&mut dyn UiFocusActionHost, ActionCx, NumericInputOutcome) + 'static>;
+    Arc<dyn for<'a> Fn(&mut FocusActionCx<'a>, NumericInputOutcome) + 'static>;
 
 pub(super) fn editor_numeric_input_text_style(
     base: TextStyle,

@@ -100,8 +100,8 @@ struct CrossRootLayout {
     overlay_root_bounds: Rect,
 }
 
-impl<H: UiHost> Widget<H> for CrossRootLayout {
-    fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+impl Widget for CrossRootLayout {
+    fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
         if let Some(&anchor_root) = cx.children.first() {
             let _ = cx.layout_viewport_root(anchor_root, self.anchor_root_bounds);
         }
@@ -129,7 +129,7 @@ fn observe_anchored_cross_root_case(
 ) -> Result<ObservedTree, ScenarioObserveError> {
     let window = AppWindowId::default();
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let mut services = FakeTextService::default();
@@ -242,7 +242,7 @@ fn observe_anchored_cross_root_case(
 }
 
 fn render_anchor_root(
-    ui: &mut UiTree<TestHost>,
+    ui: &mut UiTree,
     app: &mut TestHost,
     services: &mut FakeTextService,
     window: AppWindowId,
@@ -266,7 +266,7 @@ fn render_anchor_root(
 }
 
 fn render_overlay_root(
-    ui: &mut UiTree<TestHost>,
+    ui: &mut UiTree,
     app: &mut TestHost,
     services: &mut FakeTextService,
     window: AppWindowId,
@@ -317,7 +317,7 @@ fn render_overlay_root(
     )
 }
 
-fn anchor_element_node(cx: &mut ElementContext<'_, TestHost>, bounds: Rect) -> AnyElement {
+fn anchor_element_node(cx: &mut ElementContext<'_>, bounds: Rect) -> AnyElement {
     let mut props = ContainerProps::default();
     props.layout.position = PositionStyle::Absolute;
     props.layout.inset.left = InsetEdge::Px(bounds.origin.x);

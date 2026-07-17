@@ -1,6 +1,6 @@
 use super::*;
 
-impl<H: UiHost> UiTree<H> {
+impl UiTree {
     fn build_event_chain_nodes_leaf_to_root(
         &self,
         start: NodeId,

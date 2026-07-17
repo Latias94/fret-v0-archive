@@ -1,9 +1,9 @@
-use fret_app::App;
 use fret_core::{
     AppWindowId, Event, FrameId, Modifiers, MouseButton, PathCommand, PathConstraints, PathId,
     PathMetrics, PathService, PathStyle, Point, PointerEvent, PointerId, PointerType, Px, Rect,
     Size as CoreSize, SvgId, SvgService, TextBlobId, TextConstraints, TextMetrics, TextService,
 };
+use fret_runtime::Application;
 use fret_runtime::{CommandId, Effect};
 use fret_ui::tree::UiTree;
 use fret_workspace::WorkspaceTabStrip;
@@ -69,8 +69,8 @@ impl SvgService for FakeServices {
 }
 
 fn render_frame(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     window: AppWindowId,
     bounds: Rect,
@@ -101,7 +101,7 @@ fn render_frame(
     ui.layout_all(app, services, bounds, 1.0);
 }
 
-fn find_node_by_test_id(ui: &UiTree<App>, test_id: &str) -> fret_core::NodeId {
+fn find_node_by_test_id(ui: &UiTree, test_id: &str) -> fret_core::NodeId {
     let snap = ui.semantics_snapshot().expect("semantics snapshot").clone();
     snap.nodes
         .iter()
@@ -110,7 +110,7 @@ fn find_node_by_test_id(ui: &UiTree<App>, test_id: &str) -> fret_core::NodeId {
         .unwrap_or_else(|| panic!("expected semantics node with test_id={test_id}"))
 }
 
-fn find_bounds_by_test_id(ui: &UiTree<App>, test_id: &str) -> Rect {
+fn find_bounds_by_test_id(ui: &UiTree, test_id: &str) -> Rect {
     let snap = ui.semantics_snapshot().expect("semantics snapshot").clone();
     snap.nodes
         .iter()
@@ -126,7 +126,12 @@ fn center(bounds: Rect) -> Point {
     )
 }
 
-fn click(ui: &mut UiTree<App>, app: &mut App, services: &mut dyn fret_core::UiServices, p: Point) {
+fn click(
+    ui: &mut UiTree,
+    app: &mut Application,
+    services: &mut dyn fret_core::UiServices,
+    p: Point,
+) {
     ui.dispatch_event(
         app,
         services,
@@ -154,7 +159,7 @@ fn click(ui: &mut UiTree<App>, app: &mut App, services: &mut dyn fret_core::UiSe
     );
 }
 
-fn take_dispatched_commands(app: &mut App) -> Vec<CommandId> {
+fn take_dispatched_commands(app: &mut Application) -> Vec<CommandId> {
     app.flush_effects()
         .into_iter()
         .filter_map(|e| match e {
@@ -170,8 +175,8 @@ fn take_dispatched_commands(app: &mut App) -> Vec<CommandId> {
 #[test]
 fn pointer_click_on_inactive_tab_dispatches_activate() {
     let window = AppWindowId::default();
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
 
@@ -202,8 +207,8 @@ fn pointer_click_on_inactive_tab_dispatches_activate() {
 #[test]
 fn arrow_right_moves_focus_and_auto_activates_next_tab() {
     let window = AppWindowId::default();
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
 

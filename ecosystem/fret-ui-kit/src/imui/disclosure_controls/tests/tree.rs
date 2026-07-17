@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn tree_node_leaf_uses_tree_item_semantics() {
-    let mut app = App::new();
+    let mut app = Application::new();
     fret_ui::elements::with_element_cx(
         &mut app,
         Default::default(),

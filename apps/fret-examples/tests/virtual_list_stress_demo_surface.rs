@@ -58,7 +58,7 @@ fn virtual_list_stress_demo_model_state_stays_behind_controls_binding() {
         "fnnew(models:&mutModelStore)->Self{",
         "fntoggle_rows_enabled(&self,models:&mutModelStore)->bool{",
         "fntoggle_reversed_and_bump_revision(&self,models:&mutModelStore)->bool{",
-        "fnlayout_snapshot(&self,cx:&mutElementContext<'_,App>)->VirtualListStressSnapshot{",
+        "fnlayout_snapshot(&self,cx:&mutElementContext<'_>)->VirtualListStressSnapshot{",
         "letcontrols=VirtualListStressControls::new(app.models_mut());",
         "controls:VirtualListStressControls,",
         "state.controls.toggle_rows_enabled(app.models_mut());",

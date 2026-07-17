@@ -7,14 +7,14 @@ fn pointer_move_is_forwarded_to_previous_hover_target() {
         moves: Arc<AtomicUsize>,
     }
 
-    impl<H: UiHost> Widget<H> for CountMoves {
-        fn event(&mut self, _cx: &mut EventCx<'_, H>, event: &Event) {
+    impl Widget for CountMoves {
+        fn event(&mut self, _cx: &mut EventCx<'_>, event: &Event) {
             if matches!(event, Event::Pointer(PointerEvent::Move { .. })) {
                 self.moves.fetch_add(1, Ordering::SeqCst);
             }
         }
 
-        fn event_observer(&mut self, _cx: &mut crate::widget::ObserverCx<'_, H>, event: &Event) {
+        fn event_observer(&mut self, _cx: &mut crate::widget::ObserverCx<'_>, event: &Event) {
             if matches!(event, Event::Pointer(PointerEvent::Move { .. })) {
                 self.moves.fetch_add(1, Ordering::SeqCst);
             }
@@ -91,8 +91,8 @@ fn synthetic_hover_move_is_pointer_local() {
         moves: Arc<AtomicUsize>,
     }
 
-    impl<H: UiHost> Widget<H> for CountMoves {
-        fn event(&mut self, _cx: &mut EventCx<'_, H>, event: &Event) {
+    impl Widget for CountMoves {
+        fn event(&mut self, _cx: &mut EventCx<'_>, event: &Event) {
             if matches!(event, Event::Pointer(PointerEvent::Move { .. })) {
                 self.moves.fetch_add(1, Ordering::SeqCst);
             }

@@ -1,8 +1,7 @@
 use fret_canvas::view::PanZoom2D;
 use fret_core::{Point, Px, Rect};
 use fret_runtime::{Model, ModelStore};
-use fret_ui::UiHost;
-use fret_ui::action::UiActionHost;
+use fret_ui::action::ActionCx;
 use serde_json::Value;
 
 use crate::core::{
@@ -80,17 +79,7 @@ impl NodeGraphController {
 
 #[cfg(test)]
 mod tests {
-    use std::any::{Any, TypeId};
-    use std::collections::HashMap;
-
-    use fret_core::{AppWindowId, Point, Px, Rect, Size};
-    use fret_runtime::ui_host::{
-        CommandsHost, DragHost, EffectSink, GlobalsHost, ModelsHost, TimeHost,
-    };
-    use fret_runtime::{
-        ClipboardToken, CommandRegistry, DragKindId, DragSession, DragSessionId, Effect, FrameId,
-        ModelHost, ModelStore, ShareSheetToken, TickId, TimerToken,
-    };
+    use fret_core::{Point, Px, Rect, Size};
     use serde_json::Value;
 
     use super::{
@@ -118,225 +107,16 @@ mod tests {
         crate::io::NodeGraphEditorConfig::default()
     }
 
-    #[derive(Default)]
-    struct TestUiHostImpl {
-        globals: HashMap<TypeId, Box<dyn Any>>,
-        models: ModelStore,
-        commands: CommandRegistry,
-        effects: Vec<Effect>,
-        drag: Option<DragSession>,
-        tick_id: TickId,
-        frame_id: FrameId,
-        next_timer_token: u64,
-        next_clipboard_token: u64,
-        next_share_sheet_token: u64,
-        next_image_upload_token: u64,
-    }
+    type TestApp = fret_runtime::Application;
 
-    impl GlobalsHost for TestUiHostImpl {
-        fn set_global<T: Any>(&mut self, value: T) {
-            self.globals.insert(TypeId::of::<T>(), Box::new(value));
-        }
-
-        fn global<T: Any>(&self) -> Option<&T> {
-            self.globals
-                .get(&TypeId::of::<T>())
-                .and_then(|value| value.downcast_ref::<T>())
-        }
-
-        fn with_global_mut<T: Any, R>(
-            &mut self,
-            init: impl FnOnce() -> T,
-            f: impl FnOnce(&mut T, &mut Self) -> R,
-        ) -> R {
-            let type_id = TypeId::of::<T>();
-            if !self.globals.contains_key(&type_id) {
-                self.globals.insert(type_id, Box::new(init()));
-            }
-            let boxed = self
-                .globals
-                .remove(&type_id)
-                .expect("global must exist")
-                .downcast::<T>()
-                .ok()
-                .expect("global has wrong type");
-            let mut value = *boxed;
-            let out = f(&mut value, self);
-            self.globals.insert(type_id, Box::new(value));
-            out
-        }
-    }
-
-    impl ModelHost for TestUiHostImpl {
-        fn models(&self) -> &ModelStore {
-            &self.models
-        }
-
-        fn models_mut(&mut self) -> &mut ModelStore {
-            &mut self.models
-        }
-    }
-
-    impl ModelsHost for TestUiHostImpl {
-        fn take_changed_models(&mut self) -> Vec<fret_runtime::ModelId> {
-            self.models.take_changed_models()
-        }
-    }
-
-    impl CommandsHost for TestUiHostImpl {
-        fn commands(&self) -> &CommandRegistry {
-            &self.commands
-        }
-    }
-
-    impl fret_ui::action::UiActionHost for TestUiHostImpl {
-        fn models_mut(&mut self) -> &mut ModelStore {
-            &mut self.models
-        }
-
-        fn push_effect(&mut self, effect: Effect) {
-            self.effects.push(effect);
-        }
-
-        fn request_redraw(&mut self, _window: AppWindowId) {}
-
-        fn next_timer_token(&mut self) -> TimerToken {
-            self.next_timer_token = self.next_timer_token.saturating_add(1);
-            TimerToken(self.next_timer_token)
-        }
-
-        fn next_clipboard_token(&mut self) -> ClipboardToken {
-            self.next_clipboard_token = self.next_clipboard_token.saturating_add(1);
-            ClipboardToken(self.next_clipboard_token)
-        }
-
-        fn next_share_sheet_token(&mut self) -> ShareSheetToken {
-            self.next_share_sheet_token = self.next_share_sheet_token.saturating_add(1);
-            ShareSheetToken(self.next_share_sheet_token)
-        }
-    }
-
-    impl EffectSink for TestUiHostImpl {
-        fn request_redraw(&mut self, _window: AppWindowId) {}
-
-        fn push_effect(&mut self, effect: Effect) {
-            self.effects.push(effect);
-        }
-    }
-
-    impl TimeHost for TestUiHostImpl {
-        fn tick_id(&self) -> TickId {
-            self.tick_id
-        }
-
-        fn frame_id(&self) -> FrameId {
-            self.frame_id
-        }
-
-        fn next_timer_token(&mut self) -> TimerToken {
-            self.next_timer_token = self.next_timer_token.saturating_add(1);
-            TimerToken(self.next_timer_token)
-        }
-
-        fn next_clipboard_token(&mut self) -> ClipboardToken {
-            self.next_clipboard_token = self.next_clipboard_token.saturating_add(1);
-            ClipboardToken(self.next_clipboard_token)
-        }
-
-        fn next_share_sheet_token(&mut self) -> ShareSheetToken {
-            self.next_share_sheet_token = self.next_share_sheet_token.saturating_add(1);
-            ShareSheetToken(self.next_share_sheet_token)
-        }
-
-        fn next_image_upload_token(&mut self) -> fret_runtime::ImageUploadToken {
-            self.next_image_upload_token = self.next_image_upload_token.saturating_add(1);
-            fret_runtime::ImageUploadToken(self.next_image_upload_token)
-        }
-    }
-
-    impl DragHost for TestUiHostImpl {
-        fn drag(&self, pointer_id: fret_core::PointerId) -> Option<&DragSession> {
-            self.drag
-                .as_ref()
-                .filter(|drag| drag.pointer_id == pointer_id)
-        }
-
-        fn drag_mut(&mut self, pointer_id: fret_core::PointerId) -> Option<&mut DragSession> {
-            self.drag
-                .as_mut()
-                .filter(|drag| drag.pointer_id == pointer_id)
-        }
-
-        fn cancel_drag(&mut self, pointer_id: fret_core::PointerId) {
-            if self.drag(pointer_id).is_some() {
-                self.drag = None;
-            }
-        }
-
-        fn any_drag_session(&self, mut predicate: impl FnMut(&DragSession) -> bool) -> bool {
-            self.drag.as_ref().is_some_and(|drag| predicate(drag))
-        }
-
-        fn find_drag_pointer_id(
-            &self,
-            mut predicate: impl FnMut(&DragSession) -> bool,
-        ) -> Option<fret_core::PointerId> {
-            self.drag
-                .as_ref()
-                .filter(|drag| predicate(drag))
-                .map(|drag| drag.pointer_id)
-        }
-
-        fn cancel_drag_sessions(
-            &mut self,
-            mut predicate: impl FnMut(&DragSession) -> bool,
-        ) -> Vec<fret_core::PointerId> {
-            let Some(drag) = self.drag.as_ref() else {
-                return Vec::new();
-            };
-            if !predicate(drag) {
-                return Vec::new();
-            }
-            let pointer_id = drag.pointer_id;
-            self.drag = None;
-            vec![pointer_id]
-        }
-
-        fn begin_drag_with_kind<T: Any>(
-            &mut self,
-            pointer_id: fret_core::PointerId,
-            kind: DragKindId,
-            source_window: AppWindowId,
-            start: Point,
-            payload: T,
-        ) {
-            self.drag = Some(DragSession::new(
-                DragSessionId(1),
-                pointer_id,
-                source_window,
-                kind,
-                start,
-                payload,
-            ));
-        }
-
-        fn begin_cross_window_drag_with_kind<T: Any>(
-            &mut self,
-            pointer_id: fret_core::PointerId,
-            kind: DragKindId,
-            source_window: AppWindowId,
-            start: Point,
-            payload: T,
-        ) {
-            self.drag = Some(DragSession::new_cross_window(
-                DragSessionId(1),
-                pointer_id,
-                source_window,
-                kind,
-                start,
-                payload,
-            ));
-        }
+    fn invoke_action<R>(
+        app: &mut TestApp,
+        invoke: impl FnOnce(&mut fret_ui::action::ActionCx<'_>) -> R,
+    ) -> R {
+        let window = fret_core::AppWindowId::default();
+        let mut ui = fret_ui::UiTree::new();
+        ui.set_window(window);
+        ui.invoke_action(app, window, fret_ui::GlobalElementId(1), invoke)
     }
 
     fn test_node(pos: CanvasPoint, ports: Vec<PortId>) -> Node {
@@ -420,11 +200,11 @@ mod tests {
 
     #[test]
     fn controller_dispatch_transaction_and_sync_models_updates_bound_models() {
-        let mut host = TestUiHostImpl::default();
+        let mut host = TestApp::default();
         let (graph_value, node_a, _node_b) = make_test_graph_two_nodes();
-        let graph = host.models.insert(graph_value.clone());
-        let view = host.models.insert(NodeGraphViewState::default());
-        let store = host.models.insert(NodeGraphStore::new(
+        let graph = host.models_mut().insert(graph_value.clone());
+        let view = host.models_mut().insert(NodeGraphViewState::default());
+        let store = host.models_mut().insert(NodeGraphStore::new(
             graph_value,
             NodeGraphViewState::default(),
             default_editor_config(),
@@ -472,14 +252,14 @@ mod tests {
     }
 
     #[test]
-    fn controller_replace_graph_and_sync_models_action_host_updates_bound_models() {
-        let mut host = TestUiHostImpl::default();
+    fn controller_replace_graph_and_sync_models_action_cx_updates_bound_models() {
+        let mut host = TestApp::default();
         let (graph_value, node_a, node_b) = make_test_graph_two_nodes();
         let mut initial_view = NodeGraphViewState::default();
         initial_view.selected_nodes = vec![node_b];
-        let graph = host.models.insert(graph_value.clone());
-        let view = host.models.insert(initial_view.clone());
-        let store = host.models.insert(NodeGraphStore::new(
+        let graph = host.models_mut().insert(graph_value.clone());
+        let view = host.models_mut().insert(initial_view.clone());
+        let store = host.models_mut().insert(NodeGraphStore::new(
             graph_value,
             initial_view,
             default_editor_config(),
@@ -500,14 +280,15 @@ mod tests {
                 .expect("node a"),
         );
 
-        controller
-            .replace_graph_and_sync_models_action_host(
-                &mut host,
+        invoke_action(&mut host, |action_cx| {
+            controller.replace_graph_and_sync_models_action_cx(
+                action_cx,
                 &graph,
                 &view,
                 replacement.clone(),
             )
-            .expect("replace graph through controller");
+        })
+        .expect("replace graph through controller");
 
         let model_nodes = graph
             .read_ref(&host, |value| {
@@ -537,12 +318,12 @@ mod tests {
     }
 
     #[test]
-    fn controller_replace_document_and_sync_models_action_host_resets_history() {
-        let mut host = TestUiHostImpl::default();
+    fn controller_replace_document_and_sync_models_action_cx_resets_history() {
+        let mut host = TestApp::default();
         let (graph_value, node_a, node_b) = make_test_graph_two_nodes();
-        let graph = host.models.insert(graph_value.clone());
-        let view = host.models.insert(NodeGraphViewState::default());
-        let store = host.models.insert(NodeGraphStore::new(
+        let graph = host.models_mut().insert(graph_value.clone());
+        let view = host.models_mut().insert(NodeGraphViewState::default());
+        let store = host.models_mut().insert(NodeGraphStore::new(
             graph_value,
             NodeGraphViewState::default(),
             default_editor_config(),
@@ -586,11 +367,12 @@ mod tests {
         next_view.zoom = 1.75;
         next_view.selected_nodes = vec![node_a];
 
-        controller
-            .replace_document_and_sync_models_action_host(
-                &mut host, &graph, &view, next_graph, next_view,
+        invoke_action(&mut host, |action_cx| {
+            controller.replace_document_and_sync_models_action_cx(
+                action_cx, &graph, &view, next_graph, next_view,
             )
-            .expect("replace document through controller");
+        })
+        .expect("replace document through controller");
 
         let model_nodes = graph
             .read_ref(&host, |value| {
@@ -629,11 +411,11 @@ mod tests {
     }
 
     #[test]
-    fn controller_replace_view_state_and_sync_model_action_host_updates_view_projection_model() {
-        let mut host = TestUiHostImpl::default();
+    fn controller_replace_view_state_and_sync_model_action_cx_updates_view_projection_model() {
+        let mut host = TestApp::default();
         let (graph_value, _node_a, _node_b) = make_test_graph_two_nodes();
-        let view = host.models.insert(NodeGraphViewState::default());
-        let store = host.models.insert(NodeGraphStore::new(
+        let view = host.models_mut().insert(NodeGraphViewState::default());
+        let store = host.models_mut().insert(NodeGraphStore::new(
             graph_value,
             NodeGraphViewState::default(),
             default_editor_config(),
@@ -643,9 +425,14 @@ mod tests {
         next_view.pan = CanvasPoint { x: 12.0, y: 34.0 };
         next_view.zoom = 1.5;
 
-        controller
-            .replace_view_state_and_sync_model_action_host(&mut host, &view, next_view.clone())
-            .expect("replace view-state through controller");
+        invoke_action(&mut host, |action_cx| {
+            controller.replace_view_state_and_sync_model_action_cx(
+                action_cx,
+                &view,
+                next_view.clone(),
+            )
+        })
+        .expect("replace view-state through controller");
 
         let model_view = view.read_ref(&host, |state| state.clone()).ok().unwrap();
         let store_view = store
@@ -659,8 +446,8 @@ mod tests {
     }
 
     #[test]
-    fn controller_set_selection_and_sync_view_model_action_host_updates_view_projection_model() {
-        let mut host = TestUiHostImpl::default();
+    fn controller_set_selection_and_sync_view_model_action_cx_updates_view_projection_model() {
+        let mut host = TestApp::default();
         let (mut graph, node_a, a_out, node_b, b_in) = make_test_graph_two_nodes_with_ports();
         let edge = EdgeId::new();
         graph.edges.insert(
@@ -674,23 +461,24 @@ mod tests {
                 reconnectable: None,
             },
         );
-        let view = host.models.insert(NodeGraphViewState::default());
-        let store = host.models.insert(NodeGraphStore::new(
+        let view = host.models_mut().insert(NodeGraphViewState::default());
+        let store = host.models_mut().insert(NodeGraphStore::new(
             graph,
             NodeGraphViewState::default(),
             default_editor_config(),
         ));
         let controller = NodeGraphController::new(store.clone());
 
-        controller
-            .set_selection_and_sync_view_model_action_host(
-                &mut host,
+        invoke_action(&mut host, |action_cx| {
+            controller.set_selection_and_sync_view_model_action_cx(
+                action_cx,
                 &view,
                 vec![node_a, node_b],
                 vec![edge],
                 Vec::new(),
             )
-            .expect("set selection through controller");
+        })
+        .expect("set selection through controller");
 
         let model_view = view.read_ref(&host, |state| state.clone()).ok().unwrap();
         let store_view = store
@@ -705,9 +493,9 @@ mod tests {
 
     #[test]
     fn controller_set_viewport_falls_back_to_store_without_queue() {
-        let mut host = TestUiHostImpl::default();
+        let mut host = TestApp::default();
         let (graph_value, _node_a, _node_b) = make_test_graph_two_nodes();
-        let store = host.models.insert(NodeGraphStore::new(
+        let store = host.models_mut().insert(NodeGraphStore::new(
             graph_value,
             NodeGraphViewState::default(),
             default_editor_config(),
@@ -722,21 +510,19 @@ mod tests {
     }
 
     #[test]
-    fn controller_set_viewport_action_host_falls_back_to_store_without_queue() {
-        let mut host = TestUiHostImpl::default();
+    fn controller_set_viewport_action_cx_falls_back_to_store_without_queue() {
+        let mut host = TestApp::default();
         let (graph_value, _node_a, _node_b) = make_test_graph_two_nodes();
-        let store = host.models.insert(NodeGraphStore::new(
+        let store = host.models_mut().insert(NodeGraphStore::new(
             graph_value,
             NodeGraphViewState::default(),
             default_editor_config(),
         ));
         let controller = NodeGraphController::new(store);
 
-        assert!(controller.set_viewport_action_host(
-            &mut host,
-            CanvasPoint { x: -12.0, y: 8.0 },
-            1.75,
-        ));
+        assert!(invoke_action(&mut host, |action_cx| {
+            controller.set_viewport_action_cx(action_cx, CanvasPoint { x: -12.0, y: 8.0 }, 1.75)
+        }));
         assert_eq!(
             controller.viewport(&host),
             (CanvasPoint { x: -12.0, y: 8.0 }, 1.75)
@@ -745,9 +531,9 @@ mod tests {
 
     #[test]
     fn controller_set_viewport_fallback_clamps_zoom_options() {
-        let mut host = TestUiHostImpl::default();
+        let mut host = TestApp::default();
         let (graph_value, _node_a, _node_b) = make_test_graph_two_nodes();
-        let store = host.models.insert(NodeGraphStore::new(
+        let store = host.models_mut().insert(NodeGraphStore::new(
             graph_value,
             NodeGraphViewState::default(),
             default_editor_config(),
@@ -771,12 +557,12 @@ mod tests {
 
     #[test]
     fn controller_screen_to_canvas_uses_store_viewport() {
-        let mut host = TestUiHostImpl::default();
+        let mut host = TestApp::default();
         let (graph_value, _node_a, _node_b) = make_test_graph_two_nodes();
         let mut view_state = NodeGraphViewState::default();
         view_state.pan = CanvasPoint { x: 10.0, y: 20.0 };
         view_state.zoom = 2.0;
-        let store = host.models.insert(NodeGraphStore::new(
+        let store = host.models_mut().insert(NodeGraphStore::new(
             graph_value,
             view_state,
             default_editor_config(),
@@ -797,12 +583,12 @@ mod tests {
 
     #[test]
     fn controller_canvas_to_screen_uses_store_viewport() {
-        let mut host = TestUiHostImpl::default();
+        let mut host = TestApp::default();
         let (graph_value, _node_a, _node_b) = make_test_graph_two_nodes();
         let mut view_state = NodeGraphViewState::default();
         view_state.pan = CanvasPoint { x: 10.0, y: 20.0 };
         view_state.zoom = 2.0;
-        let store = host.models.insert(NodeGraphStore::new(
+        let store = host.models_mut().insert(NodeGraphStore::new(
             graph_value,
             view_state,
             default_editor_config(),
@@ -823,9 +609,9 @@ mod tests {
 
     #[test]
     fn controller_set_center_in_bounds_falls_back_to_store_without_queue() {
-        let mut host = TestUiHostImpl::default();
+        let mut host = TestApp::default();
         let (graph_value, _node_a, _node_b) = make_test_graph_two_nodes();
-        let store = host.models.insert(NodeGraphStore::new(
+        let store = host.models_mut().insert(NodeGraphStore::new(
             graph_value,
             NodeGraphViewState::default(),
             default_editor_config(),
@@ -851,11 +637,11 @@ mod tests {
 
     #[test]
     fn controller_set_center_in_bounds_uses_current_zoom_when_omitted() {
-        let mut host = TestUiHostImpl::default();
+        let mut host = TestApp::default();
         let (graph_value, _node_a, _node_b) = make_test_graph_two_nodes();
         let mut store_view = NodeGraphViewState::default();
         store_view.zoom = 2.0;
-        let store = host.models.insert(NodeGraphStore::new(
+        let store = host.models_mut().insert(NodeGraphStore::new(
             graph_value,
             store_view,
             default_editor_config(),
@@ -882,9 +668,9 @@ mod tests {
 
     #[test]
     fn controller_set_center_in_bounds_honors_explicit_zoom_override() {
-        let mut host = TestUiHostImpl::default();
+        let mut host = TestApp::default();
         let (graph_value, _node_a, _node_b) = make_test_graph_two_nodes();
-        let store = host.models.insert(NodeGraphStore::new(
+        let store = host.models_mut().insert(NodeGraphStore::new(
             graph_value,
             NodeGraphViewState::default(),
             default_editor_config(),
@@ -911,7 +697,7 @@ mod tests {
 
     #[test]
     fn controller_fit_view_nodes_in_bounds_falls_back_to_store_without_queue() {
-        let mut host = TestUiHostImpl::default();
+        let mut host = TestApp::default();
         let mut graph = Graph::new(GraphId::new());
         let node_a = NodeId::new();
         let node_b = NodeId::new();
@@ -937,7 +723,7 @@ mod tests {
                 Vec::new(),
             ),
         );
-        let store = host.models.insert(NodeGraphStore::new(
+        let store = host.models_mut().insert(NodeGraphStore::new(
             graph,
             NodeGraphViewState::default(),
             default_editor_config(),
@@ -991,8 +777,8 @@ mod tests {
     }
 
     #[test]
-    fn controller_fit_view_nodes_in_bounds_action_host_falls_back_to_store_without_queue() {
-        let mut host = TestUiHostImpl::default();
+    fn controller_fit_view_nodes_in_bounds_action_cx_falls_back_to_store_without_queue() {
+        let mut host = TestApp::default();
         let mut graph = Graph::new(GraphId::new());
         let node_a = NodeId::new();
         let node_b = NodeId::new();
@@ -1018,7 +804,7 @@ mod tests {
                 Vec::new(),
             ),
         );
-        let store = host.models.insert(NodeGraphStore::new(
+        let store = host.models_mut().insert(NodeGraphStore::new(
             graph,
             NodeGraphViewState::default(),
             default_editor_config(),
@@ -1035,14 +821,14 @@ mod tests {
             ..NodeGraphFitViewOptions::default()
         };
 
-        assert!(
-            controller.fit_view_nodes_in_bounds_with_options_action_host(
-                &mut host,
+        assert!(invoke_action(&mut host, |action_cx| {
+            controller.fit_view_nodes_in_bounds_with_options_action_cx(
+                action_cx,
                 bounds,
                 vec![node_a, node_b],
                 options,
             )
-        );
+        }));
 
         let expected = compute_fit_view_target(
             &[
@@ -1075,9 +861,9 @@ mod tests {
 
     #[test]
     fn controller_fit_canvas_rect_in_bounds_falls_back_to_store_without_queue() {
-        let mut host = TestUiHostImpl::default();
+        let mut host = TestApp::default();
         let (graph_value, _node_a, _node_b) = make_test_graph_two_nodes();
-        let store = host.models.insert(NodeGraphStore::new(
+        let store = host.models_mut().insert(NodeGraphStore::new(
             graph_value,
             NodeGraphViewState::default(),
             default_editor_config(),
@@ -1126,10 +912,10 @@ mod tests {
     }
 
     #[test]
-    fn controller_fit_canvas_rect_in_bounds_action_host_falls_back_to_store_without_queue() {
-        let mut host = TestUiHostImpl::default();
+    fn controller_fit_canvas_rect_in_bounds_action_cx_falls_back_to_store_without_queue() {
+        let mut host = TestApp::default();
         let (graph_value, _node_a, _node_b) = make_test_graph_two_nodes();
-        let store = host.models.insert(NodeGraphStore::new(
+        let store = host.models_mut().insert(NodeGraphStore::new(
             graph_value,
             NodeGraphViewState::default(),
             default_editor_config(),
@@ -1150,14 +936,14 @@ mod tests {
             ..NodeGraphFitViewOptions::default()
         };
 
-        assert!(
-            controller.fit_canvas_rect_in_bounds_with_options_action_host(
-                &mut host,
+        assert!(invoke_action(&mut host, |action_cx| {
+            controller.fit_canvas_rect_in_bounds_with_options_action_cx(
+                action_cx,
                 bounds,
                 target_canvas,
                 options,
             )
-        );
+        }));
 
         let expected = compute_fit_view_target_for_canvas_rect(
             target_canvas,
@@ -1181,7 +967,7 @@ mod tests {
 
     #[test]
     fn controller_queries_use_store_lookups() {
-        let mut host = TestUiHostImpl::default();
+        let mut host = TestApp::default();
         let (mut graph, node_a, a_out, node_b, b_in) = make_test_graph_two_nodes_with_ports();
         let edge = EdgeId::new();
         graph.edges.insert(
@@ -1195,7 +981,7 @@ mod tests {
                 reconnectable: None,
             },
         );
-        let store = host.models.insert(NodeGraphStore::new(
+        let store = host.models_mut().insert(NodeGraphStore::new(
             graph,
             NodeGraphViewState::default(),
             default_editor_config(),
@@ -1273,7 +1059,7 @@ mod tests {
 
     #[test]
     fn binding_query_helpers_proxy_controller_queries() {
-        let mut host = TestUiHostImpl::default();
+        let mut host = TestApp::default();
         let (mut graph_value, node_a, a_out, node_b, b_in) = make_test_graph_two_nodes_with_ports();
         let edge = EdgeId::new();
         graph_value.edges.insert(
@@ -1287,10 +1073,10 @@ mod tests {
                 reconnectable: None,
             },
         );
-        let graph = host.models.insert(graph_value.clone());
-        let view = host.models.insert(NodeGraphViewState::default());
-        let editor_config = host.models.insert(default_editor_config());
-        let store = host.models.insert(NodeGraphStore::new(
+        let graph = host.models_mut().insert(graph_value.clone());
+        let view = host.models_mut().insert(NodeGraphViewState::default());
+        let editor_config = host.models_mut().insert(default_editor_config());
+        let store = host.models_mut().insert(NodeGraphStore::new(
             graph_value,
             NodeGraphViewState::default(),
             default_editor_config(),
@@ -1339,9 +1125,9 @@ mod tests {
 
     #[test]
     fn controller_update_node_dispatches_graph_diff_through_store() {
-        let mut host = TestUiHostImpl::default();
+        let mut host = TestApp::default();
         let (graph_value, node_a, _node_b) = make_test_graph_two_nodes();
-        let store = host.models.insert(NodeGraphStore::new(
+        let store = host.models_mut().insert(NodeGraphStore::new(
             graph_value,
             NodeGraphViewState::default(),
             default_editor_config(),
@@ -1375,9 +1161,9 @@ mod tests {
 
     #[test]
     fn controller_update_node_reports_missing_node() {
-        let mut host = TestUiHostImpl::default();
+        let mut host = TestApp::default();
         let (graph_value, _node_a, _node_b) = make_test_graph_two_nodes();
-        let store = host.models.insert(NodeGraphStore::new(
+        let store = host.models_mut().insert(NodeGraphStore::new(
             graph_value,
             NodeGraphViewState::default(),
             default_editor_config(),
@@ -1396,7 +1182,7 @@ mod tests {
 
     #[test]
     fn controller_update_edge_dispatches_graph_diff_through_store() {
-        let mut host = TestUiHostImpl::default();
+        let mut host = TestApp::default();
         let (mut graph_value, _node_a, a_out, _node_b, b_in) =
             make_test_graph_two_nodes_with_ports();
         let edge = EdgeId::new();
@@ -1411,18 +1197,19 @@ mod tests {
                 reconnectable: None,
             },
         );
-        let store = host.models.insert(NodeGraphStore::new(
+        let store = host.models_mut().insert(NodeGraphStore::new(
             graph_value,
             NodeGraphViewState::default(),
             default_editor_config(),
         ));
         let controller = NodeGraphController::new(store.clone());
 
-        let outcome = controller
-            .update_edge_action_host(&mut host, edge, |value| {
+        let outcome = invoke_action(&mut host, |action_cx| {
+            controller.update_edge_action_cx(action_cx, edge, |value| {
                 value.selectable = Some(false);
             })
-            .expect("update edge through controller");
+        })
+        .expect("update edge through controller");
 
         assert_eq!(
             outcome.patch.transaction.label.as_deref(),
@@ -1446,7 +1233,7 @@ mod tests {
 
     #[test]
     fn binding_update_helpers_sync_bound_graph_models() {
-        let mut host = TestUiHostImpl::default();
+        let mut host = TestApp::default();
         let (mut graph_value, node_a, a_out, _node_b, b_in) =
             make_test_graph_two_nodes_with_ports();
         let edge = EdgeId::new();
@@ -1461,10 +1248,10 @@ mod tests {
                 reconnectable: None,
             },
         );
-        let graph = host.models.insert(graph_value.clone());
-        let view = host.models.insert(NodeGraphViewState::default());
-        let editor_config = host.models.insert(default_editor_config());
-        let store = host.models.insert(NodeGraphStore::new(
+        let graph = host.models_mut().insert(graph_value.clone());
+        let view = host.models_mut().insert(NodeGraphViewState::default());
+        let editor_config = host.models_mut().insert(default_editor_config());
+        let store = host.models_mut().insert(NodeGraphStore::new(
             graph_value,
             NodeGraphViewState::default(),
             default_editor_config(),
@@ -1476,16 +1263,18 @@ mod tests {
             NodeGraphController::new(store.clone()),
         );
 
-        binding
-            .update_node_action_host(&mut host, node_a, |node| {
+        invoke_action(&mut host, |action_cx| {
+            binding.update_node_action_cx(action_cx, node_a, |node| {
                 node.collapsed = true;
             })
-            .expect("binding update node");
-        binding
-            .update_edge_action_host(&mut host, edge, |value| {
+        })
+        .expect("binding update node");
+        invoke_action(&mut host, |action_cx| {
+            binding.update_edge_action_cx(action_cx, edge, |value| {
                 value.deletable = Some(false);
             })
-            .expect("binding update edge");
+        })
+        .expect("binding update edge");
 
         let (graph_node_collapsed, graph_edge_deletable) = graph
             .read_ref(&host, |value| {
@@ -1518,9 +1307,9 @@ mod tests {
 
     #[test]
     fn controller_submit_transaction_dispatches_to_store() {
-        let mut host = TestUiHostImpl::default();
+        let mut host = TestApp::default();
         let (graph_value, node_a, _node_b) = make_test_graph_two_nodes();
-        let store = host.models.insert(NodeGraphStore::new(
+        let store = host.models_mut().insert(NodeGraphStore::new(
             graph_value,
             NodeGraphViewState::default(),
             default_editor_config(),
@@ -1549,10 +1338,10 @@ mod tests {
 
     #[test]
     fn controller_submit_transaction_and_sync_graph_model_dispatches_without_edit_queue() {
-        let mut host = TestUiHostImpl::default();
+        let mut host = TestApp::default();
         let (graph_value, node_a, _node_b) = make_test_graph_two_nodes();
-        let graph = host.models.insert(graph_value.clone());
-        let store = host.models.insert(NodeGraphStore::new(
+        let graph = host.models_mut().insert(graph_value.clone());
+        let store = host.models_mut().insert(NodeGraphStore::new(
             graph_value,
             NodeGraphViewState::default(),
             default_editor_config(),
@@ -1581,12 +1370,12 @@ mod tests {
 
     #[test]
     fn controller_undo_and_redo_sync_models_without_edit_queue() {
-        let mut host = TestUiHostImpl::default();
+        let mut host = TestApp::default();
         let (graph_value, node_a, _node_b) = make_test_graph_two_nodes();
-        let graph = host.models.insert(graph_value.clone());
+        let graph = host.models_mut().insert(graph_value.clone());
         let initial_view = NodeGraphViewState::default();
-        let view_state = host.models.insert(initial_view.clone());
-        let store = host.models.insert(NodeGraphStore::new(
+        let view_state = host.models_mut().insert(initial_view.clone());
+        let store = host.models_mut().insert(NodeGraphStore::new(
             graph_value,
             initial_view,
             default_editor_config(),

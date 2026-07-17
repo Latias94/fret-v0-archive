@@ -127,7 +127,7 @@ impl<D: WinitAppDriver> WinitRunner<D> {
                 app_window,
                 &mut state.user,
                 &mut state.accessibility,
-                &mut state.last_semantics_snapshot,
+                &mut state.published_semantics_snapshot,
                 accessibility_scale_factor,
             );
 
@@ -167,7 +167,7 @@ impl<D: WinitAppDriver> WinitRunner<D> {
                     app_window,
                     user: &mut state.user,
                     window: state.window.as_ref(),
-                    last_semantics_snapshot: &state.last_semantics_snapshot,
+                    published_semantics_snapshot: &state.published_semantics_snapshot,
                 },
             );
 

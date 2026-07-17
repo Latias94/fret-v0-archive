@@ -4,13 +4,13 @@ use fret::advanced::view::{AppUiRenderRootState, render_root_with_app_ui};
 use fret::app::text;
 use fret::app::{AppLocalStateExt as _, AppLocalStateTxnExt as _};
 use fret::app::{LocalState, TrackedStateExt as _};
-use fret_app::{App, CommandId, Effect, WindowRequest};
 use fret_core::{AppWindowId, Corners, Edges, Event, Px};
 use fret_launch::{
     FnDriver, WindowCreateSpec, WinitCommandContext, WinitEventContext, WinitHotReloadContext,
     WinitRenderContext, WinitRunnerConfig, WinitWindowContext,
 };
 use fret_runtime::PlatformCapabilities;
+use fret_runtime::{Application, CommandId, Effect, WindowRequest};
 use fret_ui::UiTree;
 use fret_ui::declarative;
 use fret_ui::element::{
@@ -28,7 +28,7 @@ use std::sync::Arc;
 use time::{Date, OffsetDateTime};
 
 pub struct DemoWindowState {
-    ui: UiTree<App>,
+    ui: UiTree,
     app_ui_root: AppUiRenderRootState,
     form_state: LocalState<FormState>,
     registry: FormRegistry,
@@ -46,7 +46,7 @@ pub struct DemoWindowState {
 pub struct FormDemoDriver;
 
 impl FormDemoDriver {
-    fn build_ui(app: &mut App, window: AppWindowId) -> DemoWindowState {
+    fn build_ui(app: &mut Application, window: AppWindowId) -> DemoWindowState {
         let today = OffsetDateTime::now_utc().date();
         let name = app.local_state(String::new());
         let email = app.local_state(String::new());
@@ -80,7 +80,7 @@ impl FormDemoDriver {
         });
         registry.register_into_form_state(app, &form_state);
 
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         DemoWindowState {
@@ -102,7 +102,7 @@ impl FormDemoDriver {
 
 fn create_window_state(
     _driver: &mut FormDemoDriver,
-    app: &mut App,
+    app: &mut Application,
     window: AppWindowId,
 ) -> DemoWindowState {
     FormDemoDriver::build_ui(app, window)
@@ -417,7 +417,7 @@ fn render(_driver: &mut FormDemoDriver, context: WinitRenderContext<'_, DemoWind
 
 fn window_create_spec(
     _driver: &mut FormDemoDriver,
-    _app: &mut App,
+    _app: &mut Application,
     _request: &fret_app::CreateWindowRequest,
 ) -> Option<WindowCreateSpec> {
     None
@@ -453,7 +453,7 @@ pub fn run() -> anyhow::Result<()> {
         )
         .try_init();
 
-    let mut app = App::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
 
     let config = WinitRunnerConfig {

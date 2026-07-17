@@ -7,7 +7,7 @@ use fret_core::{Color, Paint, Px, SvgId};
 #[test]
 fn foreground_scope_late_binds_foreground_for_text_and_icons() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -86,7 +86,7 @@ fn foreground_scope_late_binds_foreground_for_text_and_icons() {
 #[test]
 fn inherited_foreground_on_existing_root_late_binds_for_text_icon_and_spinner() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 

@@ -1,5 +1,18 @@
 # ADR 0288: A11y Numeric and Range Semantics (v1)
 
+<!-- fret-adr-metadata
+{
+  "schema_version": 1,
+  "amended_by": [
+    "0340"
+  ]
+}
+-->
+
+vNext amendment note (2026-07-15): ADR 0340 replaces key-sequence convergence with an exact
+target-bound numeric operation and separates full-value, selection, and selected-text replacement
+capabilities. The structured numeric data and validation rules below remain authoritative.
+
 Status: Accepted
 
 ## Context
@@ -107,9 +120,9 @@ Rationale:
 
 - prevents “fake capability”: advertising `SetValue` without the ability to honor it deterministically.
 
-The default app driver MAY implement slider `SetValue` by translating target values into an equivalent key sequence
-(`Home/End/PageUp/PageDown/ArrowUp/ArrowDown`) so it reuses the widget’s existing keyboard semantics and keeps policy in
-ecosystem layers.
+The pre-vNext default app driver may translate target values into an equivalent key sequence while
+that implementation remains isolated. vNext must use the direct target-bound operation required by
+ADR 0340; key-sequence convergence is not a supported mechanism contract.
 
 ### D6 — AccessKit mapping is best-effort and additive
 
@@ -130,13 +143,13 @@ When structured fields are present, the AccessKit adapter emits:
 - Default driver hooks:
   - dispatch: `crates/fret-launch/src/runner/desktop/runner/app_handler.rs`
   - default app driver wiring: `ecosystem/fret-bootstrap/src/ui_app_driver.rs`
-- Best-effort slider `SetValue(NumericValue)` handling: `crates/fret-ui-app/src/accessibility_actions.rs`
+- Direct numeric action handling: `crates/fret-ui/src/{accessibility/,tree/ui_tree_accessibility.rs}`
 - Ecosystem adoption:
   - slider: `ecosystem/fret-ui-shadcn/src/slider.rs`
   - progress: `ecosystem/fret-ui-shadcn/src/progress.rs`
 - Gates:
   - mechanism gating: `crates/fret-ui/src/tree/tests/semantics_slider_set_value_gate.rs`
-  - convergence unit tests: `crates/fret-ui-app/src/accessibility_actions.rs`
+  - convergence unit tests: `crates/fret-ui/src/tree/tests/accessibility_actions.rs`
   - shadcn E2E: `ecosystem/fret-ui-shadcn/src/slider.rs`
 
 ## Alternatives considered

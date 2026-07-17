@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use fret_core::Color;
-use fret_ui::action::{ActionCx, UiActionHost};
+use fret_ui::action::ActionCx;
 
 use super::palette::ColorEditPaletteEntry;
 use crate::controls::color_edit::drag_drop::palette_slot_drop_from_payload;
@@ -88,4 +88,4 @@ impl ColorEditPaletteSlotDrop {
 }
 
 pub type OnColorEditPaletteSlotDrop =
-    Arc<dyn Fn(&mut dyn UiActionHost, ActionCx, ColorEditPaletteSlotDrop) + 'static>;
+    Arc<dyn for<'a> Fn(&mut ActionCx<'a>, ColorEditPaletteSlotDrop) + 'static>;

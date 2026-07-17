@@ -12,7 +12,7 @@ pub(in crate::imui) const KEY_FLOAT_WINDOW_TOGGLE_COLLAPSED: u64 =
     super::super::fnv1a64(b"fret-ui-kit.imui.float_window.toggle_collapsed.v1");
 
 pub(in crate::imui) type OnFloatingAreaLeftDoubleClick =
-    Arc<dyn Fn(&mut dyn fret_ui::action::UiPointerActionHost, fret_ui::action::ActionCx) + 'static>;
+    Arc<dyn for<'a> Fn(&mut fret_ui::action::PointerActionCx<'a>) + 'static>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(in crate::imui) enum FloatWindowResizeHandle {

@@ -2,7 +2,6 @@ use std::collections::HashMap;
 
 use fret_core::{AppWindowId, Rect};
 use fret_runtime::Effect;
-use fret_ui::UiHost;
 use fret_ui_headless::tab_strip_controller as tabstrip_controller;
 
 use super::super::hit_test::hit_test_tab;
@@ -19,16 +18,16 @@ use super::tab_metrics::{
     declarative_tab_scroll_for_frame, declarative_tab_widths_for_layout,
 };
 
-pub(super) fn declarative_tab_overflow_menu_for_window<H: UiHost>(
-    app: &H,
+pub(super) fn declarative_tab_overflow_menu_for_window(
+    app: &fret_runtime::Application,
     window: AppWindowId,
 ) -> Option<TabOverflowMenuState> {
     app.global::<DeclarativeDockInteractionService>()
         .and_then(|service| service.tab_overflow_menu(window))
 }
 
-pub(super) fn declarative_open_tab_overflow_menu<H: UiHost>(
-    app: &H,
+pub(super) fn declarative_open_tab_overflow_menu(
+    app: &fret_runtime::Application,
     window: AppWindowId,
     layout_all: &HashMap<fret_core::DockNodeId, Rect>,
     tab_scroll: &HashMap<fret_core::DockNodeId, fret_core::Px>,
@@ -94,8 +93,8 @@ pub(super) fn declarative_open_tab_overflow_menu<H: UiHost>(
     None
 }
 
-pub(super) fn declarative_handle_tab_overflow_menu_left_click<H: UiHost>(
-    app: &H,
+pub(super) fn declarative_handle_tab_overflow_menu_left_click(
+    app: &fret_runtime::Application,
     window: AppWindowId,
     menu: TabOverflowMenuState,
     layout_all: &HashMap<fret_core::DockNodeId, Rect>,
@@ -174,8 +173,8 @@ pub(super) fn declarative_handle_tab_overflow_menu_left_click<H: UiHost>(
     (handled, next_menu, effects)
 }
 
-pub(super) fn declarative_handle_tab_overflow_menu_wheel<H: UiHost>(
-    app: &H,
+pub(super) fn declarative_handle_tab_overflow_menu_wheel(
+    app: &fret_runtime::Application,
     menu: TabOverflowMenuState,
     layout_all: &HashMap<fret_core::DockNodeId, Rect>,
     theme: fret_ui::ThemeSnapshot,
@@ -215,8 +214,8 @@ pub(super) fn declarative_handle_tab_overflow_menu_wheel<H: UiHost>(
     (true, Some(next_menu))
 }
 
-pub(super) fn declarative_handle_tab_strip_wheel<H: UiHost>(
-    app: &H,
+pub(super) fn declarative_handle_tab_strip_wheel(
+    app: &fret_runtime::Application,
     window: AppWindowId,
     layout_all: &HashMap<fret_core::DockNodeId, Rect>,
     theme: fret_ui::ThemeSnapshot,
@@ -280,8 +279,8 @@ pub(super) fn declarative_handle_tab_strip_wheel<H: UiHost>(
     None
 }
 
-pub(super) fn declarative_tab_hover_for_position<H: UiHost>(
-    app: &H,
+pub(super) fn declarative_tab_hover_for_position(
+    app: &fret_runtime::Application,
     window: AppWindowId,
     layout_all: &HashMap<fret_core::DockNodeId, Rect>,
     theme: fret_ui::ThemeSnapshot,

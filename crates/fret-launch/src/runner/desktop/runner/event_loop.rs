@@ -66,13 +66,19 @@ impl<D: WinitAppDriver> WinitRunner<D> {
                 #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
                 RunnerUserEvent::AssetReloadWake => {
                     let windows = self.windows.keys().collect::<Vec<_>>();
-                    if let Some(asset_reload) = self.asset_reload.as_mut() {
-                        let _ = asset_reload.handle_proxy_wake(&mut self.app, &windows);
+                    if let Some(asset_reload) = self.asset_reload.as_mut()
+                        && let Err(error) = asset_reload.handle_proxy_wake(&mut self.app, &windows)
+                    {
+                        tracing::error!(
+                            ?error,
+                            "asset reload Resource update failed; disabling reload"
+                        );
+                        self.asset_reload = None;
                     }
                 }
                 #[cfg(windows)]
                 RunnerUserEvent::WindowsMenuCommand { window, command } => {
-                    self.app.push_effect(fret_app::Effect::Command {
+                    self.app.push_effect(fret_runtime::Effect::Command {
                         window: Some(window),
                         command,
                     });
@@ -80,7 +86,7 @@ impl<D: WinitAppDriver> WinitRunner<D> {
                 #[cfg(target_os = "macos")]
                 RunnerUserEvent::MacosMenuCommand { window, command } => {
                     self.app
-                        .push_effect(fret_app::Effect::Command { window, command });
+                        .push_effect(fret_runtime::Effect::Command { window, command });
                 }
                 #[cfg(target_os = "macos")]
                 RunnerUserEvent::MacosMenuWillOpen => {
@@ -101,7 +107,7 @@ impl<D: WinitAppDriver> WinitRunner<D> {
         event_loop: &dyn ActiveEventLoop,
     ) -> bool {
         // Ensure effects requested during `RedrawRequested` (after the pre-render drain) are still
-        // observed before the loop sleeps (e.g. `App::request_redraw()` inside a render callback).
+        // observed before the loop sleeps (e.g. `Application::request_redraw()` inside a render callback).
         self.drain_effects(event_loop);
 
         if self.is_suspended {
@@ -152,13 +158,13 @@ impl<D: WinitAppDriver> WinitRunner<D> {
         }
 
         #[cfg(feature = "hotpatch-subsecond")]
-        if let Some(trigger) = self.hotpatch.as_ref() {
-            if let Some(deadline) = trigger.next_poll_at() {
-                next_deadline = Some(match next_deadline {
-                    Some(cur) => cur.min(deadline),
-                    None => deadline,
-                });
-            }
+        if let Some(trigger) = self.hotpatch.as_ref()
+            && let Some(deadline) = trigger.next_poll_at()
+        {
+            next_deadline = Some(match next_deadline {
+                Some(cur) => cur.min(deadline),
+                None => deadline,
+            });
         }
 
         let drag_poll = self.dock_drag_pointer_id().is_some();

@@ -10,18 +10,23 @@ use std::sync::{
     atomic::{AtomicBool, AtomicUsize, Ordering},
 };
 
+fn provide_keymap(app: &mut fret_runtime::Application, service: KeymapService) {
+    app.provide_resource(app.app_scope(), fret_runtime::ui_resources::KEYMAP, service)
+        .unwrap();
+}
+
 #[derive(Default)]
 struct TestStack;
 
-impl<H: UiHost> Widget<H> for TestStack {
-    fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+impl Widget for TestStack {
+    fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
         for &child in cx.children {
             let _ = cx.layout_in(child, cx.bounds);
         }
         cx.available
     }
 
-    fn paint(&mut self, cx: &mut PaintCx<'_, H>) {
+    fn paint(&mut self, cx: &mut PaintCx<'_>) {
         for &child in cx.children {
             if let Some(bounds) = cx.child_bounds(child) {
                 cx.paint(child, bounds);
@@ -100,12 +105,12 @@ struct PaintObservingWidget {
     model: Model<u32>,
 }
 
-impl<H: UiHost> Widget<H> for PaintObservingWidget {
-    fn layout(&mut self, _cx: &mut LayoutCx<'_, H>) -> Size {
+impl Widget for PaintObservingWidget {
+    fn layout(&mut self, _cx: &mut LayoutCx<'_>) -> Size {
         Size::new(fret_core::Px(10.0), fret_core::Px(10.0))
     }
 
-    fn paint(&mut self, cx: &mut PaintCx<'_, H>) {
+    fn paint(&mut self, cx: &mut PaintCx<'_>) {
         cx.observe_model(&self.model, Invalidation::Paint);
     }
 }
@@ -114,18 +119,18 @@ struct HitTestObservingWidget {
     model: Model<u32>,
 }
 
-impl<H: UiHost> Widget<H> for HitTestObservingWidget {
-    fn layout(&mut self, _cx: &mut LayoutCx<'_, H>) -> Size {
+impl Widget for HitTestObservingWidget {
+    fn layout(&mut self, _cx: &mut LayoutCx<'_>) -> Size {
         Size::new(fret_core::Px(10.0), fret_core::Px(10.0))
     }
 
-    fn paint(&mut self, cx: &mut PaintCx<'_, H>) {
+    fn paint(&mut self, cx: &mut PaintCx<'_>) {
         cx.observe_model(&self.model, Invalidation::HitTest);
     }
 }
 
-impl<H: UiHost> Widget<H> for ObservingWidget {
-    fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+impl Widget for ObservingWidget {
+    fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
         cx.observe_model(&self.model, Invalidation::Layout);
         let _ = cx.services.text().prepare_str(
             "x",
@@ -145,7 +150,7 @@ impl<H: UiHost> Widget<H> for ObservingWidget {
         Size::new(fret_core::Px(10.0), fret_core::Px(10.0))
     }
 
-    fn paint(&mut self, cx: &mut PaintCx<'_, H>) {
+    fn paint(&mut self, cx: &mut PaintCx<'_>) {
         cx.observe_model(&self.model, Invalidation::Paint);
         let _ = cx.scene;
     }
@@ -153,7 +158,7 @@ impl<H: UiHost> Widget<H> for ObservingWidget {
 
 struct RoundedClipWidget;
 
-impl<H: UiHost> Widget<H> for RoundedClipWidget {
+impl Widget for RoundedClipWidget {
     fn clips_hit_test(&self, _bounds: Rect) -> bool {
         true
     }
@@ -162,7 +167,7 @@ impl<H: UiHost> Widget<H> for RoundedClipWidget {
         Some(Corners::all(Px(20.0)))
     }
 
-    fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+    fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
         cx.available
     }
 }
@@ -171,8 +176,8 @@ struct CountingPaintWidget {
     paints: Arc<AtomicUsize>,
 }
 
-impl<H: UiHost> Widget<H> for CountingPaintWidget {
-    fn paint(&mut self, cx: &mut PaintCx<'_, H>) {
+impl Widget for CountingPaintWidget {
+    fn paint(&mut self, cx: &mut PaintCx<'_>) {
         self.paints.fetch_add(1, Ordering::SeqCst);
         cx.scene.push(SceneOp::Quad {
             order: DrawOrder(0),
@@ -189,8 +194,8 @@ struct CountingLayoutWidget {
     layouts: Arc<AtomicUsize>,
 }
 
-impl<H: UiHost> Widget<H> for CountingLayoutWidget {
-    fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+impl Widget for CountingLayoutWidget {
+    fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
         self.layouts.fetch_add(1, Ordering::SeqCst);
         cx.available
     }
@@ -200,8 +205,8 @@ struct ClickCounter {
     clicks: Model<u32>,
 }
 
-impl<H: UiHost> Widget<H> for ClickCounter {
-    fn event(&mut self, cx: &mut EventCx<'_, H>, event: &Event) {
+impl Widget for ClickCounter {
+    fn event(&mut self, cx: &mut EventCx<'_>, event: &Event) {
         if matches!(
             event,
             Event::Pointer(fret_core::PointerEvent::Up {
@@ -217,11 +222,13 @@ impl<H: UiHost> Widget<H> for ClickCounter {
         }
     }
 
-    fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+    fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
         cx.available
     }
 }
 
+mod accessibility_actions;
+mod action_invocation;
 mod alt_menu_bar_activation;
 mod barrier_subtree_layout_dirty_aggregation;
 mod bounds_tree;

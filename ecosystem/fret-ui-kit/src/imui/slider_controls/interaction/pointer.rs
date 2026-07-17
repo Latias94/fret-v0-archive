@@ -1,5 +1,5 @@
 use fret_runtime::Model;
-use fret_ui::{ElementContext, GlobalElementId, UiHost};
+use fret_ui::{ElementContext, GlobalElementId};
 
 use super::SliderInteractionRange;
 use crate::imui::interaction_runtime::{ImUiActiveItemState, ImUiLifecycleSessionState};
@@ -9,8 +9,8 @@ mod move_handler;
 mod up;
 mod value_update;
 
-pub(super) fn install_slider_pointer_handlers<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn install_slider_pointer_handlers(
+    cx: &mut ElementContext<'_>,
     id: GlobalElementId,
     model: Model<f32>,
     range: SliderInteractionRange,

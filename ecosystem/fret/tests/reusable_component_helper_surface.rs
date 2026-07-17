@@ -20,7 +20,7 @@ fn shadcn_docs_keep_reusable_helper_guidance_on_unified_component_conversion_tra
     assert!(SHADCN_DECLARATIVE_PROGRESS.contains(
         "reusable generic helpers in `fret-ui-shadcn` / `fret-ui-kit` should converge on the unified"
     ));
-    assert!(SHADCN_DECLARATIVE_PROGRESS.contains("`IntoUiElement<H>`"));
+    assert!(SHADCN_DECLARATIVE_PROGRESS.contains("`IntoUiElement`"));
     assert!(SHADCN_DECLARATIVE_PROGRESS.contains("do not have to pre-land into `AnyElement`"));
 }
 
@@ -31,8 +31,8 @@ fn shadcn_ui_ext_glue_stays_on_unified_component_conversion_trait() {
         ("ui_ext/data.rs", UI_EXT_DATA_RS),
     ] {
         assert!(
-            source.contains("IntoUiElement<H>"),
-            "{label} should stay on IntoUiElement<H>"
+            source.contains("IntoUiElement"),
+            "{label} should stay on IntoUiElement"
         );
         assert!(
             !source.contains("::fret_ui_kit::UiIntoElement"),
@@ -52,33 +52,34 @@ fn shadcn_ui_builder_ext_prefers_unified_helper_inputs_over_prelanded_anyelement
         (
             "ui_builder_ext/collapsible.rs",
             UI_BUILDER_EXT_COLLAPSIBLE_RS,
-            "FnOnce(&mut ElementContext<'_, H>, bool) -> AnyElement",
+            "FnOnce(&mut ElementContext<'_>, bool) -> AnyElement",
         ),
         (
             "ui_builder_ext/command_dialog.rs",
             UI_BUILDER_EXT_COMMAND_DIALOG_RS,
-            "FnOnce(&mut ElementContext<'_, H>) -> AnyElement",
+            "FnOnce(&mut ElementContext<'_>) -> AnyElement",
         ),
         (
             "ui_builder_ext/data.rs",
             UI_BUILDER_EXT_DATA_RS,
-            "FnMut(&mut ElementContext<'_, H>, usize, usize) -> AnyElement",
+            "FnMut(&mut ElementContext<'_>, usize, usize) -> AnyElement",
         ),
         (
             "ui_builder_ext/menus.rs",
             UI_BUILDER_EXT_MENUS_RS,
-            "FnOnce(&mut ElementContext<'_, H>) -> AnyElement",
+            "FnOnce(&mut ElementContext<'_>) -> AnyElement",
         ),
         (
             "ui_builder_ext/overlay_roots.rs",
             UI_BUILDER_EXT_OVERLAY_ROOTS_RS,
-            "FnOnce(&mut ElementContext<'_, H>) -> AnyElement",
+            "FnOnce(&mut ElementContext<'_>) -> AnyElement",
         ),
     ] {
         assert!(
-            source.contains("IntoUiElement<H>"),
-            "{label} should accept IntoUiElement<H>"
+            source.contains("IntoUiElement"),
+            "{label} should accept children through the concrete Application conversion lane"
         );
+        assert!(!source.contains("ElementContext<'_, H>"));
         assert!(
             !source.contains(forbidden),
             "{label} reintroduced a pre-landed AnyElement helper input"

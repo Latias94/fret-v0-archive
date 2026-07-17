@@ -3,7 +3,7 @@ use std::rc::Rc;
 
 use fret_ui::element::AnyElement;
 use fret_ui::scroll::VirtualListScrollHandle;
-use fret_ui::{ElementContext, GlobalElementId, UiHost};
+use fret_ui::{ElementContext, GlobalElementId};
 
 use super::super::{ImUiFacade, VirtualListOptions, VirtualListResponse};
 use super::range::VirtualListRenderedRangeTracker;
@@ -13,8 +13,8 @@ use row_item::{VirtualListRowItemInput, build_virtual_list_row_item};
 mod output;
 mod row_item;
 
-pub(in crate::imui) fn virtual_list_element<H: UiHost, K, R>(
-    cx: &mut ElementContext<'_, H>,
+pub(in crate::imui) fn virtual_list_element<H, K, R>(
+    cx: &mut ElementContext<'_>,
     id: &str,
     len: usize,
     build_focus: Option<Rc<Cell<Option<GlobalElementId>>>>,

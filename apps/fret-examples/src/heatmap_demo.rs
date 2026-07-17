@@ -1,6 +1,5 @@
 #[cfg(not(target_arch = "wasm32"))]
 use anyhow::Context as _;
-use fret_app::{App, Effect, WindowRequest};
 use fret_core::{AppWindowId, Event};
 use fret_launch::{
     FnDriver, WinitEventContext, WinitHotReloadContext, WinitRenderContext, WinitRunnerConfig,
@@ -11,10 +10,11 @@ use fret_plot::declarative::heatmap_plot_panel_in;
 use fret_plot::models::HeatmapPlotModel;
 use fret_plot::style::LinePlotStyle;
 use fret_runtime::PlatformCapabilities;
+use fret_runtime::{Application, Effect, WindowRequest};
 use fret_ui::{UiTree, declarative};
 
 struct HeatmapDemoWindowState {
-    ui: UiTree<App>,
+    ui: UiTree,
     root: Option<fret_core::NodeId>,
     plot: HeatmapPlotPanelBinding,
     last_logged_output_revision: u64,
@@ -24,7 +24,7 @@ struct HeatmapDemoWindowState {
 struct HeatmapDemoDriver;
 
 impl HeatmapDemoDriver {
-    fn build_ui(app: &mut App, window: AppWindowId) -> HeatmapDemoWindowState {
+    fn build_ui(app: &mut Application, window: AppWindowId) -> HeatmapDemoWindowState {
         let cols = 128usize;
         let rows = 128usize;
 
@@ -56,7 +56,7 @@ impl HeatmapDemoDriver {
             HeatmapPlotModel::new(data_bounds, cols, rows, values),
         );
 
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         HeatmapDemoWindowState {
@@ -70,7 +70,7 @@ impl HeatmapDemoDriver {
 
 fn create_window_state(
     _driver: &mut HeatmapDemoDriver,
-    app: &mut App,
+    app: &mut Application,
     window: AppWindowId,
 ) -> HeatmapDemoWindowState {
     HeatmapDemoDriver::build_ui(app, window)
@@ -179,8 +179,8 @@ fn render(
     frame.paint_all(scene);
 }
 
-pub fn build_app() -> App {
-    let mut app = App::new();
+pub fn build_app() -> Application {
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     app
 }

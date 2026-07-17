@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use fret_app::App;
+use fret_runtime::Application;
 
 use super::recent_evidence::{
     RecentEvidenceTarget, devtools_recent_failed_evidence_target, recent_evidence_failing_count,
@@ -28,7 +28,7 @@ pub(super) struct HeaderDiagnosticsState {
 }
 
 pub(super) fn collect_header_diagnostics_state(
-    app: &App,
+    app: &Application,
     st: &State,
 ) -> HeaderDiagnosticsState {
     let has_session = app

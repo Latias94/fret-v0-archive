@@ -10,7 +10,7 @@ use std::sync::Arc;
 use fret_runtime::Model;
 use fret_ui::action::{ActivateReason, OnActivate};
 use fret_ui::element::{AnyElement, LayoutStyle, Length, SizeStyle, TextInputProps};
-use fret_ui::{ElementContext, Invalidation, Theme, UiHost};
+use fret_ui::{ElementContext, Invalidation, Theme};
 use fret_ui_kit::{ChromeRefinement, Size};
 
 use crate::primitives::chrome::{joined_text_input_style, resolve_editor_text_field_style};
@@ -81,7 +81,7 @@ impl MiniSearchBox {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let MiniSearchBox { model, options } = self;
 
         let has_value = cx
@@ -159,11 +159,10 @@ impl MiniSearchBox {
                 }
 
                 let model_for_clear = model_for_trailing.clone();
-                let on_activate: OnActivate =
-                    Arc::new(move |host, action_cx, _reason: ActivateReason| {
-                        let _ = host.models_mut().update(&model_for_clear, |s| s.clear());
-                        host.request_redraw(action_cx.window);
-                    });
+                let on_activate: OnActivate = Arc::new(move |host, _reason: ActivateReason| {
+                    let _ = host.update_model(&model_for_clear, |s| s.clear());
+                    host.request_redraw();
+                });
 
                 vec![editor_clear_button_segment(
                     cx,

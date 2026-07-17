@@ -8,7 +8,7 @@ use fret_ui::element::{
     AnyElement, InteractivityGateProps, LayoutStyle, PressableA11y, PressableProps, SemanticsProps,
     TextProps,
 };
-use fret_ui::{ElementContext, Invalidation, Theme, UiHost};
+use fret_ui::{ElementContext, Invalidation, Theme};
 use fret_ui_kit::declarative::icon as decl_icon;
 use fret_ui_kit::declarative::style as decl_style;
 use fret_ui_kit::typography;
@@ -34,7 +34,7 @@ fn hostname_for_url(url: &str) -> Option<&str> {
     (!host.is_empty()).then_some(host)
 }
 
-fn hidden<H: UiHost>(cx: &mut ElementContext<'_, H>) -> AnyElement {
+fn hidden(cx: &mut ElementContext<'_>) -> AnyElement {
     cx.interactivity_gate_props(
         InteractivityGateProps {
             layout: LayoutStyle::default(),
@@ -45,8 +45,8 @@ fn hidden<H: UiHost>(cx: &mut ElementContext<'_, H>) -> AnyElement {
     )
 }
 
-fn inline_citation_title_text<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn inline_citation_title_text(
+    cx: &mut ElementContext<'_>,
     theme: &Theme,
     title: Arc<str>,
 ) -> AnyElement {
@@ -67,8 +67,8 @@ fn inline_citation_title_text<H: UiHost>(
     })
 }
 
-fn inline_citation_url_element<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn inline_citation_url_element(
+    cx: &mut ElementContext<'_>,
     theme: &Theme,
     url: Arc<str>,
     on_open_url: Option<fret_markdown::OnLinkActivate>,
@@ -79,8 +79,8 @@ fn inline_citation_url_element<H: UiHost>(
                 href: url.clone(),
                 text: url.clone(),
             };
-            let on_activate: OnActivate = Arc::new(move |host, cx, reason| {
-                handler(host, cx, reason, link.clone());
+            let on_activate: OnActivate = Arc::new(move |host, reason| {
+                handler(host, reason, link.clone());
             });
 
             let url_text = cx.text_props(TextProps {
@@ -140,8 +140,8 @@ fn inline_citation_url_element<H: UiHost>(
     }
 }
 
-fn inline_citation_description_text<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn inline_citation_description_text(
+    cx: &mut ElementContext<'_>,
     theme: &Theme,
     description: Arc<str>,
 ) -> AnyElement {
@@ -162,8 +162,8 @@ fn inline_citation_description_text<H: UiHost>(
     })
 }
 
-fn inline_citation_quote_block<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn inline_citation_quote_block(
+    cx: &mut ElementContext<'_>,
     theme: &Theme,
     quote: Arc<str>,
 ) -> AnyElement {
@@ -220,8 +220,8 @@ fn inline_citation_quote_block<H: UiHost>(
 
 // Legacy helper kept only for unit tests; production code uses the compound parts below.
 #[cfg(test)]
-fn inline_citation_source_body<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn inline_citation_source_body(
+    cx: &mut ElementContext<'_>,
     theme: &Theme,
     source: SourceItem,
     on_open_url: Option<fret_markdown::OnLinkActivate>,
@@ -307,9 +307,7 @@ impl std::fmt::Debug for InlineCitationParts {
     }
 }
 
-pub fn use_inline_citation_parts<H: UiHost>(
-    cx: &ElementContext<'_, H>,
-) -> Option<InlineCitationParts> {
+pub fn use_inline_citation_parts(cx: &ElementContext<'_>) -> Option<InlineCitationParts> {
     cx.provided::<InlineCitationParts>().cloned()
 }
 
@@ -349,8 +347,8 @@ impl InlineCitationParts {
     }
 }
 
-fn inline_citation_clamped_index<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn inline_citation_clamped_index(
+    cx: &mut ElementContext<'_>,
     index_model: &Model<usize>,
     len: usize,
 ) -> usize {
@@ -434,14 +432,12 @@ impl InlineCitationRoot {
             return self;
         };
 
-        let on_activate: OnActivate = Arc::new(move |host, _cx, _reason| {
+        let on_activate: OnActivate = Arc::new(move |host, _reason| {
             #[cfg(debug_assertions)]
             if std::env::var_os("FRET_DIAG_DEBUG_AI_INLINE_CITATION_ACTIVATE").is_some() {
                 eprintln!("inline_citation activate: source_id={}", source_id.as_ref());
             }
-            let _ = host
-                .models_mut()
-                .update(&model, |v| *v = Some(source_id.clone()));
+            let _ = host.update_model(&model, |v| *v = Some(source_id.clone()));
         });
 
         self.on_activate = Some(on_activate);
@@ -468,26 +464,25 @@ impl InlineCitationRoot {
     /// This is equivalent to calling `into_element_with_children(...)` and landing the provided
     /// part values inside the nearest `InlineCitationParts` provider scope.
     #[track_caller]
-    pub fn into_element_parts<H, TText, TCard>(
+    pub fn into_element_parts<TText, TCard>(
         self,
         text: TText,
         card: TCard,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
     ) -> AnyElement
     where
-        H: UiHost,
-        TText: IntoUiElement<H>,
-        TCard: IntoUiElement<H>,
+        TText: IntoUiElement,
+        TCard: IntoUiElement,
     {
         self.into_element_with_children(cx, move |cx| {
             vec![text.into_element(cx), card.into_element(cx)]
         })
     }
 
-    pub fn into_element_with_children<H: UiHost>(
+    pub fn into_element_with_children(
         self,
-        cx: &mut ElementContext<'_, H>,
-        children: impl FnOnce(&mut ElementContext<'_, H>) -> Vec<AnyElement>,
+        cx: &mut ElementContext<'_>,
+        children: impl FnOnce(&mut ElementContext<'_>) -> Vec<AnyElement>,
     ) -> AnyElement {
         let resolved_sources: Arc<[SourceItem]> = self
             .sources
@@ -534,7 +529,7 @@ impl InlineCitationRoot {
         })
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         self.into_element_with_children(cx, |_cx| Vec::new())
     }
 }
@@ -545,16 +540,16 @@ impl Default for InlineCitationRoot {
     }
 }
 
-impl<H: UiHost> IntoUiElement<H> for InlineCitationText {
+impl IntoUiElement for InlineCitationText {
     #[track_caller]
-    fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         InlineCitationText::into_element(self, cx)
     }
 }
 
-impl<H: UiHost> IntoUiElement<H> for InlineCitationCard {
+impl IntoUiElement for InlineCitationCard {
     #[track_caller]
-    fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         InlineCitationCard::into_element(self, cx)
     }
 }
@@ -592,7 +587,7 @@ impl InlineCitationText {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let Some(parts) = use_inline_citation_parts(cx) else {
             return hidden(cx);
         };
@@ -679,7 +674,7 @@ impl InlineCitationCardTrigger {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let Some(parts) = use_inline_citation_parts(cx) else {
             return hidden(cx);
         };
@@ -762,7 +757,7 @@ impl InlineCitationCarouselPrev {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let Some(parts) = use_inline_citation_parts(cx) else {
             return hidden(cx);
         };
@@ -779,8 +774,8 @@ impl InlineCitationCarouselPrev {
 
         let on_prev: OnActivate = Arc::new({
             let index_model = parts.index_model();
-            move |host, _cx, _reason| {
-                let _ = host.models_mut().update(&index_model, |v| {
+            move |host, _reason| {
+                let _ = host.update_model(&index_model, |v| {
                     *v = v.saturating_sub(1);
                 });
             }
@@ -827,7 +822,7 @@ impl InlineCitationCarouselNext {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let Some(parts) = use_inline_citation_parts(cx) else {
             return hidden(cx);
         };
@@ -844,8 +839,8 @@ impl InlineCitationCarouselNext {
 
         let on_next: OnActivate = Arc::new({
             let index_model = parts.index_model();
-            move |host, _cx, _reason| {
-                let _ = host.models_mut().update(&index_model, |v| {
+            move |host, _reason| {
+                let _ = host.update_model(&index_model, |v| {
                     *v = v.saturating_add(1);
                 });
             }
@@ -892,7 +887,7 @@ impl InlineCitationCarouselIndex {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let Some(parts) = use_inline_citation_parts(cx) else {
             return hidden(cx);
         };
@@ -972,7 +967,7 @@ impl InlineCitationCarouselHeader {
         }
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
 
         let mut children = self.children;
@@ -1040,7 +1035,7 @@ impl InlineCitationSource {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let Some(parts) = use_inline_citation_parts(cx) else {
             return hidden(cx);
         };
@@ -1099,7 +1094,7 @@ impl InlineCitationQuote {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let Some(parts) = use_inline_citation_parts(cx) else {
             return hidden(cx);
         };
@@ -1155,7 +1150,7 @@ impl InlineCitationCarouselItem {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
         let body_inner = ui::v_stack(move |_cx| self.children)
             .layout(LayoutRefinement::default().w_full().min_w_0())
@@ -1204,7 +1199,7 @@ impl InlineCitationCarouselContent {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         if self.children.len() == 1 {
             return self
                 .children
@@ -1262,7 +1257,7 @@ impl InlineCitationCarousel {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let header = self
             .header
             .unwrap_or_else(|| InlineCitationCarouselHeader::default().into_element(cx));
@@ -1327,7 +1322,7 @@ impl InlineCitationCardBody {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let Some(parts) = use_inline_citation_parts(cx) else {
             return hidden(cx);
         };
@@ -1413,7 +1408,7 @@ impl InlineCitationCard {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let Some(parts) = use_inline_citation_parts(cx) else {
             return hidden(cx);
         };
@@ -1528,14 +1523,12 @@ impl InlineCitation {
             return self;
         };
 
-        let on_activate: OnActivate = Arc::new(move |host, _cx, _reason| {
+        let on_activate: OnActivate = Arc::new(move |host, _reason| {
             #[cfg(debug_assertions)]
             if std::env::var_os("FRET_DIAG_DEBUG_AI_INLINE_CITATION_ACTIVATE").is_some() {
                 eprintln!("inline_citation activate: source_id={}", source_id.as_ref());
             }
-            let _ = host
-                .models_mut()
-                .update(&model, |v| *v = Some(source_id.clone()));
+            let _ = host.update_model(&model, |v| *v = Some(source_id.clone()));
         });
 
         self.on_activate = Some(on_activate);
@@ -1567,15 +1560,15 @@ impl InlineCitation {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let label = self.label.clone();
         self.into_element_with_children(cx, move |cx| vec![cx.text(label.clone())])
     }
 
-    fn into_element_with_children<H: UiHost>(
+    fn into_element_with_children(
         self,
-        cx: &mut ElementContext<'_, H>,
-        children: impl FnOnce(&mut ElementContext<'_, H>) -> Vec<AnyElement>,
+        cx: &mut ElementContext<'_>,
+        children: impl FnOnce(&mut ElementContext<'_>) -> Vec<AnyElement>,
     ) -> AnyElement {
         let InlineCitation {
             label,
@@ -1682,7 +1675,7 @@ impl InlineCitationWithChildren {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let Self { root, children } = self;
         root.into_element_with_children(cx, move |_cx| children)
     }
@@ -1692,8 +1685,8 @@ impl InlineCitationWithChildren {
 mod tests {
     use super::*;
 
-    use fret_app::App;
     use fret_core::{AppWindowId, Point, Rect, Size};
+    use fret_runtime::Application;
     use fret_ui::element::{ElementKind, Length, PressableProps};
 
     fn bounds() -> Rect {
@@ -1728,11 +1721,11 @@ mod tests {
     #[test]
     fn inline_citation_title_and_url_can_truncate_within_card_width() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let title =
             "A very long source title that should truncate instead of overflowing the hover card";
         let url = "https://example.com/a/very/long/url/that/should/truncate/inside/the/hover/card";
-        let on_open_url: fret_markdown::OnLinkActivate = Arc::new(|_, _, _, _| {});
+        let on_open_url: fret_markdown::OnLinkActivate = Arc::new(|_, _, _| {});
 
         let el = fret_ui::elements::with_element_cx(&mut app, window, bounds(), "citation", |cx| {
             let theme = Theme::global(&*cx.app).clone();
@@ -1765,7 +1758,7 @@ mod tests {
     #[test]
     fn inline_citation_quote_can_wrap_within_card_width() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let excerpt = "A very long quoted excerpt that should wrap inside the hover card instead of overflowing in one line.";
 
         let el = fret_ui::elements::with_element_cx(
@@ -1794,7 +1787,7 @@ mod tests {
     #[test]
     fn inline_citation_source_body_uses_shared_typography_presets() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let title = "Alpha source";
         let url = "https://example.com/source-1";
         let excerpt = "Quoted excerpt";
@@ -1852,7 +1845,7 @@ mod tests {
     #[test]
     fn inline_citation_source_body_renders_description_and_quote_separately() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let description =
             "A comprehensive study on recent developments in natural language processing.";
         let quote = "The technology continues to evolve rapidly.";
@@ -1905,7 +1898,7 @@ mod tests {
     #[test]
     fn inline_citation_with_children_renders_custom_inline_copy() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let inline_copy = "The technology continues to evolve rapidly, with new breakthroughs being announced regularly";
         let sources: Arc<[SourceItem]> = Arc::from(vec![
             SourceItem::new("source-1", "Advances in Natural Language Processing")
@@ -1933,7 +1926,7 @@ mod tests {
     #[test]
     fn inline_citation_root_into_element_parts_renders_hostname_trigger() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let sources: Arc<[SourceItem]> = Arc::from(vec![
             SourceItem::new("source-1", "Alpha source").url("https://example.com/foo"),
         ]);

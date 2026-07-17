@@ -3,7 +3,7 @@ use fret_ui::element::{
     AnyElement, ContainerProps, CrossAlign, FlexProps, HitTestGateProps, LayoutStyle, Length,
     Overflow,
 };
-use fret_ui::{ElementContext, ElementContextAccess, Theme, UiHost};
+use fret_ui::{ElementContext, ElementContextAccess, Theme};
 use fret_ui_kit::IntoUiElement;
 
 use crate::theme_tokens::{
@@ -53,7 +53,7 @@ fn no_shrink_layout() -> LayoutStyle {
     layout
 }
 
-fn flex_fill_slot<H: UiHost>(cx: &mut ElementContext<'_, H>) -> AnyElement {
+fn flex_fill_slot(cx: &mut ElementContext<'_>) -> AnyElement {
     cx.hit_test_gate_props(
         HitTestGateProps {
             layout: flex_grow_layout(),
@@ -178,13 +178,13 @@ impl<Center, Top, Left, Right, Bottom> WorkspaceFrame<Center, Top, Left, Right, 
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement
     where
-        Center: IntoUiElement<H>,
-        Top: IntoUiElement<H>,
-        Left: IntoUiElement<H>,
-        Right: IntoUiElement<H>,
-        Bottom: IntoUiElement<H>,
+        Center: IntoUiElement,
+        Top: IntoUiElement,
+        Left: IntoUiElement,
+        Right: IntoUiElement,
+        Bottom: IntoUiElement,
     {
         let theme = Theme::global(cx.app);
         let background = self
@@ -256,14 +256,14 @@ impl<Center, Top, Left, Right, Bottom> WorkspaceFrame<Center, Top, Left, Right, 
     }
 
     #[track_caller]
-    pub fn into_element_in<'a, H: UiHost + 'a, Cx>(self, cx: &mut Cx) -> AnyElement
+    pub fn into_element_in<'a, Cx>(self, cx: &mut Cx) -> AnyElement
     where
-        Cx: ElementContextAccess<'a, H>,
-        Center: IntoUiElement<H>,
-        Top: IntoUiElement<H>,
-        Left: IntoUiElement<H>,
-        Right: IntoUiElement<H>,
-        Bottom: IntoUiElement<H>,
+        Cx: ElementContextAccess<'a>,
+        Center: IntoUiElement,
+        Top: IntoUiElement,
+        Left: IntoUiElement,
+        Right: IntoUiElement,
+        Bottom: IntoUiElement,
     {
         self.into_element(cx.elements())
     }
@@ -272,13 +272,12 @@ impl<Center, Top, Left, Right, Bottom> WorkspaceFrame<Center, Top, Left, Right, 
 #[cfg(test)]
 mod tests {
     use super::WorkspaceFrame;
-    use fret_app::App;
     use fret_ui::ElementContext;
     use fret_ui::element::AnyElement;
     use fret_ui_kit::ui;
 
     #[allow(dead_code)]
-    fn workspace_frame_accepts_typed_slot_inputs(cx: &mut ElementContext<'_, App>) -> AnyElement {
+    fn workspace_frame_accepts_typed_slot_inputs(cx: &mut ElementContext<'_>) -> AnyElement {
         WorkspaceFrame::new(ui::text("center"))
             .top(ui::text("top"))
             .left(ui::text("left"))
@@ -344,7 +343,7 @@ impl WorkspaceTopBar {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(cx.app);
         let bg = workspace_top_bar_background(theme);
         let border = workspace_top_bar_border(theme);
@@ -465,7 +464,7 @@ impl WorkspaceStatusBar {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(cx.app);
         let bg = workspace_status_bar_background(theme);
         let border = workspace_status_bar_border(theme);

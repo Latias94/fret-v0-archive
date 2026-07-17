@@ -13,24 +13,24 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
         .unwrap_or_default();
 
     let paragraph = shadcn::typography::p_rich([
-        shadcn::typography::inline_text(
-            "The king thought long and hard, and finally came up with ",
-        ),
-        shadcn::typography::inline_link("a brilliant plan", "https://example.com/kings-plan"),
-        shadcn::typography::inline_text(
-            ". Activate the link to capture the last href without dropping to low-level selectable-text hooks.",
-        ),
-    ])
-    .on_activate_link(Arc::new({
-        let last_activated = last_activated.clone();
-        move |host, action_cx, _reason, activation| {
-            let _ = host
-                .models_mut()
-                .update(&last_activated, |value| *value = Some(activation.tag.clone()));
-            host.notify(action_cx);
-            host.request_redraw(action_cx.window);
-        }
-    }))
+            shadcn::typography::inline_text(
+                "The king thought long and hard, and finally came up with ",
+            ),
+            shadcn::typography::inline_link("a brilliant plan", "https://example.com/kings-plan"),
+            shadcn::typography::inline_text(
+                ". Activate the link to capture the last href without dropping to low-level selectable-text hooks.",
+            ),
+        ])
+        .on_activate_link(Arc::new({
+            let last_activated = last_activated.clone();
+            move |host, _reason, activation| {
+                let _ = host.update_model(&last_activated, |value| {
+                    *value = Some(activation.tag.clone());
+                });
+                host.notify();
+                host.request_redraw();
+            }
+        }))
     .into_element(cx)
     .test_id("ui-gallery-typography-interactive-links-paragraph");
 

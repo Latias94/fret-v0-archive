@@ -11,11 +11,11 @@ fn begin_submenu_helper_hover_opens_submenu_after_pointer_entry() {
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
 
-    let render = |cx: &mut ElementContext<'_, TestHost>| {
+    let render = |cx: &mut ElementContext<'_>| {
         crate::imui_raw(cx, |ui| {
             ui.menu_bar_with_options(
                 fret_ui_kit::imui::MenuBarOptions {
@@ -123,7 +123,7 @@ fn begin_submenu_helper_hover_opens_submenu_after_pointer_entry() {
         "imui-submenu-hover-switch.file.history",
     ));
 
-    app.effects.clear();
+    clear_effects(&mut app);
     let recent_trigger = point_for_test_id(
         &mut ui,
         &mut app,

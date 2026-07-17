@@ -96,6 +96,20 @@ impl Default for App {
     }
 }
 
+impl fret_runtime::InboxDrainHost for App {
+    fn request_redraw(&mut self, window: AppWindowId) {
+        App::request_redraw(self, window);
+    }
+
+    fn push_effect(&mut self, effect: Effect) {
+        App::push_effect(self, effect);
+    }
+
+    fn models_mut(&mut self) -> &mut ModelStore {
+        App::models_mut(self)
+    }
+}
+
 impl App {
     pub fn new() -> Self {
         let mut app = Self {
@@ -129,7 +143,7 @@ impl App {
         app.set_global(fret_runtime::fret_i18n::I18nService::default());
 
         crate::core_commands::register_core_commands(app.commands_mut());
-        crate::keymap::install_command_default_keybindings_into_keymap(&mut app);
+        crate::legacy_defaults::install_command_default_keybindings_into_keymap(&mut app);
 
         app
     }
@@ -518,10 +532,6 @@ impl App {
         self.drags.get(&pointer_id)
     }
 
-    pub(crate) fn drags(&self) -> impl Iterator<Item = &DragSession> {
-        self.drags.values()
-    }
-
     pub fn drag_mut(&mut self, pointer_id: PointerId) -> Option<&mut DragSession> {
         self.drags.get_mut(&pointer_id)
     }
@@ -836,53 +846,6 @@ mod global_lease_tests {
             "nested global leases should not count as a persisted mutation"
         );
         assert_eq!(app.take_changed_globals(), vec![counter_id]);
-    }
-
-    #[test]
-    fn monitor_topology_refresh_tracks_only_real_snapshot_changes() {
-        let mut app = App::new();
-        let _ = app.take_changed_globals();
-        let topology_id = TypeId::of::<fret_runtime::RunnerMonitorTopologyDiagnosticsStore>();
-        let rect = |x, y, width, height| fret_runtime::RunnerMonitorRectPhysicalV1 {
-            x,
-            y,
-            width,
-            height,
-        };
-        let snapshot = fret_runtime::RunnerMonitorTopologySnapshotV1 {
-            virtual_desktop_bounds_physical: Some(rect(0, 0, 1920, 1080)),
-            monitors: vec![fret_runtime::RunnerMonitorInfoV1 {
-                bounds_physical: rect(0, 0, 1920, 1080),
-                scale_factor: 1.0,
-            }],
-        };
-
-        assert!(fret_runtime::update_runner_monitor_topology_diagnostics(
-            &mut app,
-            snapshot.clone()
-        ));
-        assert_eq!(app.take_changed_globals(), vec![topology_id]);
-
-        assert!(!fret_runtime::update_runner_monitor_topology_diagnostics(
-            &mut app,
-            snapshot.clone()
-        ));
-        assert!(
-            app.take_changed_globals().is_empty(),
-            "unchanged per-frame topology refreshes should not trigger global-change invalidation"
-        );
-
-        let changed = fret_runtime::RunnerMonitorTopologySnapshotV1 {
-            virtual_desktop_bounds_physical: Some(rect(0, 0, 2560, 1440)),
-            monitors: vec![fret_runtime::RunnerMonitorInfoV1 {
-                bounds_physical: rect(0, 0, 2560, 1440),
-                scale_factor: 1.25,
-            }],
-        };
-        assert!(fret_runtime::update_runner_monitor_topology_diagnostics(
-            &mut app, changed
-        ));
-        assert_eq!(app.take_changed_globals(), vec![topology_id]);
     }
 }
 

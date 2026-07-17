@@ -7,7 +7,7 @@ use fret_ui_ai as ui_ai;
 use std::sync::Arc;
 
 pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
-    let on_open_url: OnLinkActivate = Arc::new(move |_host, _acx, _reason, link| {
+    let on_open_url: OnLinkActivate = Arc::new(move |_host, _reason, link| {
         tracing::info!("sources_demo open_url: {}", link.href.as_ref());
     });
 

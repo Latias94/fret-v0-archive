@@ -1,7 +1,7 @@
 use std::{collections::BTreeMap, sync::Arc};
 
 use fret_core::{AppWindowId, KeyCode, Point, Px, Rect, Size, UiServices};
-use fret_runtime::{Model, ModelHost, PlatformCapabilities};
+use fret_runtime::{Model, PlatformCapabilities};
 use fret_ui::{
     UiTree,
     element::{ContainerProps, FlexProps, Length},
@@ -17,7 +17,7 @@ use crate::support::{
     },
     headless_exposed_dropdown_cases::load_material3_exposed_dropdown_golden_suite_v1,
     headless_interactions::{dispatch_key_tap, focus_test_id, node_id_by_test_id},
-    host::{FakeUiServices, TestHost},
+    host::{Application, FakeUiServices},
     layout::with_padding,
     theme::apply_material_theme,
 };
@@ -42,13 +42,13 @@ pub(crate) fn run_material3_headless_exposed_dropdown_suite_goldens_v1() {
             let closed_case = exposed_suite.closed_case();
 
             {
-                let mut app = TestHost::default();
+                let mut app = Application::default();
                 app.set_global(PlatformCapabilities::default());
                 apply_material_theme(&mut app, mode, variant);
 
                 let window = AppWindowId::default();
                 let mut services = FakeUiServices;
-                let mut ui: UiTree<TestHost> = UiTree::new();
+                let mut ui: UiTree = UiTree::new();
                 ui.set_window(window);
 
                 let outlined_selected = app.models_mut().insert(Some(Arc::<str>::from("beta")));
@@ -57,29 +57,28 @@ pub(crate) fn run_material3_headless_exposed_dropdown_suite_goldens_v1() {
                 let filled_query = app.models_mut().insert(String::new());
                 let items = exposed_items.clone();
 
-                let render = move |ui: &mut UiTree<TestHost>,
-                                   app: &mut TestHost,
-                                   services: &mut dyn UiServices| {
-                    fret_ui::declarative::render_root(
-                        ui,
-                        app,
-                        services,
-                        window,
-                        bounds,
-                        "root",
-                        |cx| {
-                            let content = exposed_dropdown_pair(
-                                cx,
-                                items.clone(),
-                                outlined_selected.clone(),
-                                outlined_query.clone(),
-                                filled_selected.clone(),
-                                filled_query.clone(),
-                            );
-                            vec![with_padding(cx, Px(24.0), content)]
-                        },
-                    )
-                };
+                let render =
+                    move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
+                        fret_ui::declarative::render_root(
+                            ui,
+                            app,
+                            services,
+                            window,
+                            bounds,
+                            "root",
+                            |cx| {
+                                let content = exposed_dropdown_pair(
+                                    cx,
+                                    items.clone(),
+                                    outlined_selected.clone(),
+                                    outlined_query.clone(),
+                                    filled_selected.clone(),
+                                    filled_query.clone(),
+                                );
+                                vec![with_padding(cx, Px(24.0), content)]
+                            },
+                        )
+                    };
 
                 let message = format!(
                     "expected the Material3 exposed dropdown closed scene to be stable after animations settle ({label}, {scale})"
@@ -105,13 +104,13 @@ pub(crate) fn run_material3_headless_exposed_dropdown_suite_goldens_v1() {
                 let case_name = case.id();
                 let context = format!("{label}, {scale}, {case_name}");
 
-                let mut app = TestHost::default();
+                let mut app = Application::default();
                 app.set_global(PlatformCapabilities::default());
                 apply_material_theme(&mut app, mode, variant);
 
                 let window = AppWindowId::default();
                 let mut services = FakeUiServices;
-                let mut ui: UiTree<TestHost> = UiTree::new();
+                let mut ui: UiTree = UiTree::new();
                 ui.set_window(window);
 
                 let outlined_selected = app.models_mut().insert(Some(Arc::<str>::from("beta")));
@@ -120,29 +119,28 @@ pub(crate) fn run_material3_headless_exposed_dropdown_suite_goldens_v1() {
                 let filled_query = app.models_mut().insert(String::new());
                 let items = exposed_items.clone();
 
-                let render = move |ui: &mut UiTree<TestHost>,
-                                   app: &mut TestHost,
-                                   services: &mut dyn UiServices| {
-                    fret_ui::declarative::render_root(
-                        ui,
-                        app,
-                        services,
-                        window,
-                        bounds,
-                        "root",
-                        |cx| {
-                            let content = exposed_dropdown_pair(
-                                cx,
-                                items.clone(),
-                                outlined_selected.clone(),
-                                outlined_query.clone(),
-                                filled_selected.clone(),
-                                filled_query.clone(),
-                            );
-                            vec![with_padding(cx, Px(24.0), content)]
-                        },
-                    )
-                };
+                let render =
+                    move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
+                        fret_ui::declarative::render_root(
+                            ui,
+                            app,
+                            services,
+                            window,
+                            bounds,
+                            "root",
+                            |cx| {
+                                let content = exposed_dropdown_pair(
+                                    cx,
+                                    items.clone(),
+                                    outlined_selected.clone(),
+                                    outlined_query.clone(),
+                                    filled_selected.clone(),
+                                    filled_query.clone(),
+                                );
+                                vec![with_padding(cx, Px(24.0), content)]
+                            },
+                        )
+                    };
 
                 run_overlay_frame_scaled(
                     &mut ui,
@@ -208,7 +206,7 @@ pub(crate) fn run_material3_headless_exposed_dropdown_suite_goldens_v1() {
     }
 
     fn exposed_dropdown_pair(
-        cx: &mut fret_ui::elements::ElementContext<'_, TestHost>,
+        cx: &mut fret_ui::elements::ElementContext<'_>,
         items: Arc<[AutocompleteItem]>,
         outlined_selected: Model<Option<Arc<str>>>,
         outlined_query: Model<String>,

@@ -7,12 +7,12 @@ use std::sync::Arc;
 
 use fret_core::{Axis, Corners, Edges, Px};
 use fret_icons::IconId;
-use fret_ui::action::{ActionCx, ActivateReason, OnActivate, UiActionHost};
+use fret_ui::action::{ActionCx, ActivateReason, OnActivate};
 use fret_ui::element::{
     AnyElement, ContainerProps, CrossAlign, FlexProps, LayoutStyle, Length, MainAlign,
     PressableA11y, PressableProps, SizeStyle, SpacingLength,
 };
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 use fret_ui_kit::ColorRef;
 
 use crate::primitives::EditorDensity;
@@ -20,7 +20,7 @@ use crate::primitives::colors::editor_muted_foreground;
 use crate::primitives::icons::editor_icon_with;
 use crate::primitives::visuals::{editor_icon_button_bg, editor_icon_button_border};
 
-pub type OnIconButtonActivate = Arc<dyn Fn(&mut dyn UiActionHost, ActionCx) + 'static>;
+pub type OnIconButtonActivate = Arc<dyn for<'a> Fn(&mut ActionCx<'a>) + 'static>;
 
 #[derive(Debug, Clone)]
 pub struct IconButtonOptions {
@@ -73,7 +73,7 @@ impl IconButton {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let density = {
             let theme = Theme::global(&*cx.app);
             EditorDensity::resolve(theme)
@@ -113,9 +113,9 @@ impl IconButton {
             move |cx, st| {
                 let on_activate: OnActivate = Arc::new({
                     let on_activate = on_activate.clone();
-                    move |host, action_cx: ActionCx, _reason: ActivateReason| {
-                        on_activate(host, action_cx);
-                        host.request_redraw(action_cx.window);
+                    move |host, _reason: ActivateReason| {
+                        on_activate(host);
+                        host.request_redraw();
                     }
                 });
                 cx.pressable_add_on_activate(on_activate);

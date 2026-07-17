@@ -950,6 +950,11 @@ impl ModelStore {
     pub fn notify<T: Any>(&mut self, model: &Model<T>) -> Result<(), ModelUpdateError> {
         self.notify_with_changed_at(model, Location::caller())
     }
+
+    /// Migration-only census used to keep legacy Model values from crossing a code epoch.
+    pub(crate) fn legacy_entry_count(&self) -> usize {
+        self.state().storage.len()
+    }
 }
 
 impl Clone for ModelStore {

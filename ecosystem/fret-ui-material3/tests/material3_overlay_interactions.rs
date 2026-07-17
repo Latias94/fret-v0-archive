@@ -4,7 +4,7 @@ use fret_core::{
     AppWindowId, Event, KeyCode, NodeId, Point, PointerId, Px, Rect, Scene, SceneOp, Size,
     UiServices,
 };
-use fret_runtime::{Effect, ModelHost, PlatformCapabilities};
+use fret_runtime::{Effect, PlatformCapabilities};
 use fret_ui::UiTree;
 use fret_ui_kit::declarative::action_hooks::ActionHooksExt as _;
 use fret_ui_material3::tokens::v30::{DynamicVariant, SchemeMode};
@@ -15,7 +15,7 @@ use support::events::{
     key_down, key_up, pointer_down, pointer_move, pointer_move_touch, pointer_up,
 };
 use support::goldens::run_overlay_frame;
-use support::host::{FakeUiServices, TestHost};
+use support::host::{Application, FakeUiServices};
 use support::interaction_harness::{
     QuadGeomSig, SceneSig, scene_quad_geometry_signature, scene_signature,
 };
@@ -27,17 +27,16 @@ use support::theme::apply_material_theme;
 #[test]
 fn snackbar_action_emits_command_and_dismisses() {
     use fret_runtime::CommandId;
-    use fret_ui::action::UiActionHostAdapter;
     use fret_ui_kit::ToastStore;
     use fret_ui_material3::{Snackbar, SnackbarController, SnackbarHost};
 
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let bounds = Rect::new(
@@ -49,22 +48,18 @@ fn snackbar_action_emits_command_and_dismisses() {
     let controller = SnackbarController::new(store.clone());
     let cmd = CommandId::new("material3_snackbar_action");
 
-    {
-        let mut action_host = UiActionHostAdapter { app: &mut app };
-        let _id = controller.show(
-            &mut action_host,
-            window,
-            Snackbar::new("Saved").action_id("Undo", cmd.clone()),
-        );
-    }
+    let _id = controller.show(
+        &mut app,
+        window,
+        Snackbar::new("Saved").action_id("Undo", cmd.clone()),
+    );
 
-    let render =
-        move |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
-            let store = store.clone();
-            fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
-                vec![SnackbarHost::new(store).max_snackbars(1).into_element(cx)]
-            })
-        };
+    let render = move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
+        let store = store.clone();
+        fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
+            vec![SnackbarHost::new(store).max_snackbars(1).into_element(cx)]
+        })
+    };
 
     run_overlay_frame(
         &mut ui,
@@ -142,24 +137,24 @@ fn snackbar_action_emits_command_and_dismisses() {
         Px(action_bounds.origin.y.0 + action_bounds.size.height.0 * 0.5),
     );
 
-    app.effects.clear();
+    drop(app.flush_effects());
     ui.dispatch_event(
         &mut app,
         &mut services,
         &pointer_down(PointerId(1), click_at),
     );
     ui.dispatch_event(&mut app, &mut services, &pointer_up(PointerId(1), click_at));
+    let effects = app.flush_effects();
 
     assert!(
-        app.effects.iter().any(|effect| matches!(
+        effects.iter().any(|effect| matches!(
             effect,
             Effect::Command { command, .. } if *command == cmd
         )),
         "expected clicking snackbar action to emit a command effect"
     );
 
-    let remove_tokens: Vec<fret_runtime::TimerToken> = app
-        .effects
+    let remove_tokens: Vec<fret_runtime::TimerToken> = effects
         .iter()
         .filter_map(|effect| match effect {
             Effect::SetTimer {
@@ -205,17 +200,16 @@ fn snackbar_action_emits_command_and_dismisses() {
 
 #[test]
 fn snackbar_dismiss_button_dismisses_without_emitting_command() {
-    use fret_ui::action::UiActionHostAdapter;
     use fret_ui_kit::ToastStore;
     use fret_ui_material3::{Snackbar, SnackbarController, SnackbarHost};
 
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let bounds = Rect::new(
@@ -225,18 +219,14 @@ fn snackbar_dismiss_button_dismisses_without_emitting_command() {
 
     let store = app.models_mut().insert(ToastStore::default());
     let controller = SnackbarController::new(store.clone());
-    {
-        let mut action_host = UiActionHostAdapter { app: &mut app };
-        let _id = controller.show(&mut action_host, window, Snackbar::new("Dismiss me"));
-    }
+    let _id = controller.show(&mut app, window, Snackbar::new("Dismiss me"));
 
-    let render =
-        move |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
-            let store = store.clone();
-            fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
-                vec![SnackbarHost::new(store).max_snackbars(1).into_element(cx)]
-            })
-        };
+    let render = move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
+        let store = store.clone();
+        fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
+            vec![SnackbarHost::new(store).max_snackbars(1).into_element(cx)]
+        })
+    };
 
     run_overlay_frame(
         &mut ui,
@@ -314,23 +304,23 @@ fn snackbar_dismiss_button_dismisses_without_emitting_command() {
         Px(close_bounds.origin.y.0 + close_bounds.size.height.0 * 0.5),
     );
 
-    app.effects.clear();
+    drop(app.flush_effects());
     ui.dispatch_event(
         &mut app,
         &mut services,
         &pointer_down(PointerId(1), click_at),
     );
     ui.dispatch_event(&mut app, &mut services, &pointer_up(PointerId(1), click_at));
+    let effects = app.flush_effects();
 
     assert!(
-        !app.effects
+        !effects
             .iter()
             .any(|effect| matches!(effect, Effect::Command { .. })),
         "expected clicking snackbar dismiss button not to emit a command effect",
     );
 
-    let remove_tokens: Vec<fret_runtime::TimerToken> = app
-        .effects
+    let remove_tokens: Vec<fret_runtime::TimerToken> = effects
         .iter()
         .filter_map(|effect| match effect {
             Effect::SetTimer {
@@ -394,13 +384,13 @@ fn menu_pressed_scene_structure_is_stable() {
     ];
 
     for (mode, variant, label) in cases {
-        let mut app = TestHost::default();
+        let mut app = Application::default();
         app.set_global(PlatformCapabilities::default());
         apply_material_theme(&mut app, mode, variant);
 
         let window = AppWindowId::default();
         let mut services = FakeUiServices;
-        let mut ui: UiTree<TestHost> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let bounds = Rect::new(
@@ -414,17 +404,16 @@ fn menu_pressed_scene_structure_is_stable() {
             MenuEntry::Item(MenuItem::new("C").test_id("menu-item-c")),
         ];
 
-        let render =
-            |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
-                fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
-                    let menu = Menu::new()
-                        .entries(entries.clone())
-                        .a11y_label("menu")
-                        .test_id("menu")
-                        .into_element(cx);
-                    vec![with_padding(cx, Px(24.0), menu)]
-                })
-            };
+        let render = |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
+            fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
+                let menu = Menu::new()
+                    .entries(entries.clone())
+                    .a11y_label("menu")
+                    .test_id("menu")
+                    .into_element(cx);
+                vec![with_padding(cx, Px(24.0), menu)]
+            })
+        };
 
         let root = render(&mut ui, &mut app, &mut services);
         ui.set_root(root);
@@ -503,13 +492,13 @@ fn menu_style_overrides_apply_to_container_and_label() {
     use fret_ui_kit::{ColorRef, WidgetStateProperty};
     use fret_ui_material3::menu::{Menu, MenuEntry, MenuItem, MenuStyle};
 
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let bounds = Rect::new(
@@ -607,13 +596,13 @@ fn dialog_focus_is_contained_and_restored_across_schemes() {
     ];
 
     for (mode, variant, label) in cases {
-        let mut app = TestHost::default();
+        let mut app = Application::default();
         app.set_global(PlatformCapabilities::default());
         apply_material_theme(&mut app, mode, variant);
 
         let window = AppWindowId::default();
         let mut services = FakeUiServices;
-        let mut ui: UiTree<TestHost> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let bounds = Rect::new(
@@ -623,27 +612,26 @@ fn dialog_focus_is_contained_and_restored_across_schemes() {
 
         let open = app.models_mut().insert(false);
 
-        let render =
-            |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
-                fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
-                    let dialog = Dialog::new(open.clone())
-                        .headline("Dialog")
-                        .supporting_text("Body")
-                        .actions(vec![DialogAction::new("OK").test_id("dialog-ok")])
-                        .test_id("dialog")
-                        .into_element(
-                            cx,
-                            |cx| {
-                                let trigger = Button::new("Open dialog")
-                                    .test_id("dialog-trigger")
-                                    .into_element(cx);
-                                with_padding(cx, Px(24.0), trigger)
-                            },
-                            |_cx| Vec::new(),
-                        );
-                    vec![dialog]
-                })
-            };
+        let render = |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
+            fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
+                let dialog = Dialog::new(open.clone())
+                    .headline("Dialog")
+                    .supporting_text("Body")
+                    .actions(vec![DialogAction::new("OK").test_id("dialog-ok")])
+                    .test_id("dialog")
+                    .into_element(
+                        cx,
+                        |cx| {
+                            let trigger = Button::new("Open dialog")
+                                .test_id("dialog-trigger")
+                                .into_element(cx);
+                            with_padding(cx, Px(24.0), trigger)
+                        },
+                        |_cx| Vec::new(),
+                    );
+                vec![dialog]
+            })
+        };
 
         run_overlay_frame(
             &mut ui,
@@ -767,13 +755,13 @@ fn dialog_style_overrides_apply_to_container_and_text() {
     use fret_ui_kit::{ColorRef, WidgetStateProperty};
     use fret_ui_material3::{Button, Dialog, DialogAction, DialogStyle};
 
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let bounds = Rect::new(
@@ -811,7 +799,7 @@ fn dialog_style_overrides_apply_to_container_and_text() {
             override_supporting,
         ))));
 
-    let render = |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
+    let render = |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
         fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
             let dialog = Dialog::new(open.clone())
                 .headline("Dialog")
@@ -889,13 +877,13 @@ fn select_inside_dialog_closes_inner_popover_before_modal_dialog() {
     use fret_ui_kit::{OverlayController, OverlayStackEntryKind};
     use fret_ui_material3::{Button, Dialog, DialogAction, Select, SelectItem};
 
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let bounds = Rect::new(
@@ -915,40 +903,39 @@ fn select_inside_dialog_closes_inner_popover_before_modal_dialog() {
     let dialog_open_for_render = dialog_open.clone();
     let selected_for_render = selected.clone();
     let items_for_render = items.clone();
-    let render =
-        move |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
-            let dialog_open = dialog_open_for_render.clone();
-            let selected = selected_for_render.clone();
-            let items = items_for_render.clone();
-            fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
-                let dialog = Dialog::new(dialog_open.clone())
-                    .headline("Preferences")
-                    .supporting_text("The nested Select should behave like the top overlay.")
-                    .actions(vec![DialogAction::new("Done").test_id("dialog-done")])
-                    .test_id("dialog")
-                    .into_element(
-                        cx,
-                        |cx| {
-                            let trigger = Button::new("Open dialog")
-                                .test_id("dialog-trigger")
-                                .into_element(cx);
-                            with_padding(cx, Px(24.0), trigger)
-                        },
-                        move |cx| {
-                            vec![
-                                Select::new(selected.clone())
-                                    .a11y_label("Dialog Select")
-                                    .label("Project")
-                                    .placeholder("Pick one")
-                                    .items(items.clone())
-                                    .test_id("dialog-select")
-                                    .into_element(cx),
-                            ]
-                        },
-                    );
-                vec![dialog]
-            })
-        };
+    let render = move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
+        let dialog_open = dialog_open_for_render.clone();
+        let selected = selected_for_render.clone();
+        let items = items_for_render.clone();
+        fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
+            let dialog = Dialog::new(dialog_open.clone())
+                .headline("Preferences")
+                .supporting_text("The nested Select should behave like the top overlay.")
+                .actions(vec![DialogAction::new("Done").test_id("dialog-done")])
+                .test_id("dialog")
+                .into_element(
+                    cx,
+                    |cx| {
+                        let trigger = Button::new("Open dialog")
+                            .test_id("dialog-trigger")
+                            .into_element(cx);
+                        with_padding(cx, Px(24.0), trigger)
+                    },
+                    move |cx| {
+                        vec![
+                            Select::new(selected.clone())
+                                .a11y_label("Dialog Select")
+                                .label("Project")
+                                .placeholder("Pick one")
+                                .items(items.clone())
+                                .test_id("dialog-select")
+                                .into_element(cx),
+                        ]
+                    },
+                );
+            vec![dialog]
+        })
+    };
 
     run_overlay_frame(
         &mut ui,
@@ -1090,13 +1077,13 @@ fn autocomplete_inside_dialog_escape_closes_inner_popover_before_modal_dialog() 
     use fret_ui_kit::{OverlayController, OverlayStackEntryKind};
     use fret_ui_material3::{Autocomplete, AutocompleteItem, Button, Dialog, DialogAction};
 
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let bounds = Rect::new(
@@ -1118,42 +1105,41 @@ fn autocomplete_inside_dialog_escape_closes_inner_popover_before_modal_dialog() 
     let query_for_render = query.clone();
     let selected_for_render = selected.clone();
     let items_for_render = items.clone();
-    let render =
-        move |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
-            let dialog_open = dialog_open_for_render.clone();
-            let query = query_for_render.clone();
-            let selected = selected_for_render.clone();
-            let items = items_for_render.clone();
-            fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
-                let dialog = Dialog::new(dialog_open.clone())
-                    .headline("Preferences")
-                    .supporting_text("The nested Autocomplete should behave like the top overlay.")
-                    .actions(vec![DialogAction::new("Done").test_id("dialog-done")])
-                    .test_id("dialog")
-                    .into_element(
-                        cx,
-                        |cx| {
-                            let trigger = Button::new("Open dialog")
-                                .test_id("dialog-trigger")
-                                .into_element(cx);
-                            with_padding(cx, Px(24.0), trigger)
-                        },
-                        move |cx| {
-                            vec![
-                                Autocomplete::new(query.clone())
-                                    .selected_value(selected.clone())
-                                    .a11y_label("Dialog Autocomplete")
-                                    .label("Project")
-                                    .placeholder("Type to filter")
-                                    .items(items.clone())
-                                    .test_id("dialog-autocomplete")
-                                    .into_element(cx),
-                            ]
-                        },
-                    );
-                vec![dialog]
-            })
-        };
+    let render = move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
+        let dialog_open = dialog_open_for_render.clone();
+        let query = query_for_render.clone();
+        let selected = selected_for_render.clone();
+        let items = items_for_render.clone();
+        fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
+            let dialog = Dialog::new(dialog_open.clone())
+                .headline("Preferences")
+                .supporting_text("The nested Autocomplete should behave like the top overlay.")
+                .actions(vec![DialogAction::new("Done").test_id("dialog-done")])
+                .test_id("dialog")
+                .into_element(
+                    cx,
+                    |cx| {
+                        let trigger = Button::new("Open dialog")
+                            .test_id("dialog-trigger")
+                            .into_element(cx);
+                        with_padding(cx, Px(24.0), trigger)
+                    },
+                    move |cx| {
+                        vec![
+                            Autocomplete::new(query.clone())
+                                .selected_value(selected.clone())
+                                .a11y_label("Dialog Autocomplete")
+                                .label("Project")
+                                .placeholder("Type to filter")
+                                .items(items.clone())
+                                .test_id("dialog-autocomplete")
+                                .into_element(cx),
+                        ]
+                    },
+                );
+            vec![dialog]
+        })
+    };
 
     run_overlay_frame(
         &mut ui,
@@ -1311,13 +1297,13 @@ fn field_overlays_inside_modal_bottom_sheet_close_before_sheet() {
         TextFieldVariant,
     };
 
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let bounds = Rect::new(
@@ -1351,71 +1337,70 @@ fn field_overlays_inside_modal_bottom_sheet_close_before_sheet() {
     let autocomplete_value_for_render = autocomplete_value.clone();
     let select_items_for_render = select_items.clone();
     let autocomplete_items_for_render = autocomplete_items.clone();
-    let render =
-        move |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
-            let sheet_open = sheet_open_for_render.clone();
-            let text_value = text_value_for_render.clone();
-            let select_value = select_value_for_render.clone();
-            let autocomplete_query = autocomplete_query_for_render.clone();
-            let autocomplete_value = autocomplete_value_for_render.clone();
-            let select_items = select_items_for_render.clone();
-            let autocomplete_items = autocomplete_items_for_render.clone();
+    let render = move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
+        let sheet_open = sheet_open_for_render.clone();
+        let text_value = text_value_for_render.clone();
+        let select_value = select_value_for_render.clone();
+        let autocomplete_query = autocomplete_query_for_render.clone();
+        let autocomplete_value = autocomplete_value_for_render.clone();
+        let select_items = select_items_for_render.clone();
+        let autocomplete_items = autocomplete_items_for_render.clone();
 
-            fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
-                let sheet = ModalBottomSheet::new(sheet_open.clone())
-                    .test_id("sheet")
-                    .into_element(
-                        cx,
-                        |cx| {
-                            let trigger = Button::new("Open sheet")
-                                .test_id("sheet-trigger")
-                                .into_element(cx);
-                            with_padding(cx, Px(24.0), trigger)
-                        },
-                        move |cx| {
-                            let mut column = FlexProps::default();
-                            column.direction = fret_core::Axis::Vertical;
-                            column.gap = SpacingLength::Px(Px(16.0));
-                            column.layout.size.width = Length::Fill;
+        fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
+            let sheet = ModalBottomSheet::new(sheet_open.clone())
+                .test_id("sheet")
+                .into_element(
+                    cx,
+                    |cx| {
+                        let trigger = Button::new("Open sheet")
+                            .test_id("sheet-trigger")
+                            .into_element(cx);
+                        with_padding(cx, Px(24.0), trigger)
+                    },
+                    move |cx| {
+                        let mut column = FlexProps::default();
+                        column.direction = fret_core::Axis::Vertical;
+                        column.gap = SpacingLength::Px(Px(16.0));
+                        column.layout.size.width = Length::Fill;
 
-                            let text_value = text_value.clone();
-                            let select_value = select_value.clone();
-                            let autocomplete_query = autocomplete_query.clone();
-                            let autocomplete_value = autocomplete_value.clone();
-                            let select_items = select_items.clone();
-                            let autocomplete_items = autocomplete_items.clone();
+                        let text_value = text_value.clone();
+                        let select_value = select_value.clone();
+                        let autocomplete_query = autocomplete_query.clone();
+                        let autocomplete_value = autocomplete_value.clone();
+                        let select_items = select_items.clone();
+                        let autocomplete_items = autocomplete_items.clone();
 
-                            vec![cx.flex(column, move |cx| {
-                                vec![
-                                    TextField::new(text_value.clone())
-                                        .variant(TextFieldVariant::Outlined)
-                                        .label("Project name")
-                                        .placeholder("Type a name")
-                                        .a11y_label("Sheet project name")
-                                        .test_id("sheet-text-field")
-                                        .into_element(cx),
-                                    Select::new(select_value.clone())
-                                        .label("Project")
-                                        .placeholder("Pick one")
-                                        .items(select_items.clone())
-                                        .a11y_label("Sheet Select")
-                                        .test_id("sheet-select")
-                                        .into_element(cx),
-                                    Autocomplete::new(autocomplete_query.clone())
-                                        .selected_value(autocomplete_value.clone())
-                                        .label("Assignee")
-                                        .placeholder("Type to filter")
-                                        .items(autocomplete_items.clone())
-                                        .a11y_label("Sheet Autocomplete")
-                                        .test_id("sheet-autocomplete")
-                                        .into_element(cx),
-                                ]
-                            })]
-                        },
-                    );
-                vec![sheet]
-            })
-        };
+                        vec![cx.flex(column, move |cx| {
+                            vec![
+                                TextField::new(text_value.clone())
+                                    .variant(TextFieldVariant::Outlined)
+                                    .label("Project name")
+                                    .placeholder("Type a name")
+                                    .a11y_label("Sheet project name")
+                                    .test_id("sheet-text-field")
+                                    .into_element(cx),
+                                Select::new(select_value.clone())
+                                    .label("Project")
+                                    .placeholder("Pick one")
+                                    .items(select_items.clone())
+                                    .a11y_label("Sheet Select")
+                                    .test_id("sheet-select")
+                                    .into_element(cx),
+                                Autocomplete::new(autocomplete_query.clone())
+                                    .selected_value(autocomplete_value.clone())
+                                    .label("Assignee")
+                                    .placeholder("Type to filter")
+                                    .items(autocomplete_items.clone())
+                                    .a11y_label("Sheet Autocomplete")
+                                    .test_id("sheet-autocomplete")
+                                    .into_element(cx),
+                            ]
+                        })]
+                    },
+                );
+            vec![sheet]
+        })
+    };
 
     run_overlay_frame(
         &mut ui,
@@ -1679,13 +1664,13 @@ fn search_view_and_dropdown_menu_arbitrate_sibling_popovers() {
         Button, DropdownMenu, List, ListItem, MenuEntry, MenuItem, SearchView,
     };
 
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let bounds = Rect::new(
@@ -1702,82 +1687,81 @@ fn search_view_and_dropdown_menu_arbitrate_sibling_popovers() {
     let search_query_for_render = search_query.clone();
     let selected_suggestion_for_render = selected_suggestion.clone();
     let menu_open_for_render = menu_open.clone();
-    let render =
-        move |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
-            let search_open = search_open_for_render.clone();
-            let search_query = search_query_for_render.clone();
-            let selected_suggestion = selected_suggestion_for_render.clone();
-            let menu_open = menu_open_for_render.clone();
+    let render = move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
+        let search_open = search_open_for_render.clone();
+        let search_query = search_query_for_render.clone();
+        let selected_suggestion = selected_suggestion_for_render.clone();
+        let menu_open = menu_open_for_render.clone();
 
-            fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
-                let search = SearchView::new(search_open.clone(), search_query.clone())
-                    .a11y_label("Search actions")
-                    .placeholder("Search commands")
-                    .test_id("search-menu-search")
-                    .overlay_test_id("search-menu-search-panel")
-                    .into_element(cx, move |cx| {
+        fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
+            let search = SearchView::new(search_open.clone(), search_query.clone())
+                .a11y_label("Search actions")
+                .placeholder("Search commands")
+                .test_id("search-menu-search")
+                .overlay_test_id("search-menu-search-panel")
+                .into_element(cx, move |cx| {
+                    vec![
+                        List::new(selected_suggestion.clone())
+                            .a11y_label("Search suggestions")
+                            .test_id("search-menu-search-suggestions")
+                            .items(vec![
+                                ListItem::new("alpha", "Alpha")
+                                    .test_id("search-menu-search-option-alpha"),
+                                ListItem::new("beta", "Beta")
+                                    .test_id("search-menu-search-option-beta"),
+                            ])
+                            .into_element(cx),
+                    ]
+                });
+
+            let search = {
+                let mut container = ContainerProps::default();
+                container.layout.size.width = Length::Px(Px(420.0));
+                container.layout.overflow = Overflow::Visible;
+                cx.container(container, move |_cx| vec![search])
+            };
+
+            let toggle_menu_open: OnActivate = {
+                let menu_open = menu_open.clone();
+                Arc::new(move |action_cx, _reason| {
+                    let _ = action_cx.update_model(&menu_open, |v| *v = !*v);
+                    action_cx.request_redraw();
+                })
+            };
+
+            let menu = DropdownMenu::new(menu_open.clone())
+                .a11y_label("Search actions menu")
+                .test_id("search-menu-dropdown")
+                .into_element(
+                    cx,
+                    move |cx| {
+                        Button::new("Actions")
+                            .on_activate(toggle_menu_open.clone())
+                            .test_id("search-menu-menu-trigger")
+                            .into_element(cx)
+                    },
+                    |_cx| {
                         vec![
-                            List::new(selected_suggestion.clone())
-                                .a11y_label("Search suggestions")
-                                .test_id("search-menu-search-suggestions")
-                                .items(vec![
-                                    ListItem::new("alpha", "Alpha")
-                                        .test_id("search-menu-search-option-alpha"),
-                                    ListItem::new("beta", "Beta")
-                                        .test_id("search-menu-search-option-beta"),
-                                ])
-                                .into_element(cx),
+                            MenuEntry::Item(
+                                MenuItem::new("Filter alpha").test_id("search-menu-menu-alpha"),
+                            ),
+                            MenuEntry::Item(
+                                MenuItem::new("Clear search").test_id("search-menu-menu-clear"),
+                            ),
                         ]
-                    });
+                    },
+                );
 
-                let search = {
-                    let mut container = ContainerProps::default();
-                    container.layout.size.width = Length::Px(Px(420.0));
-                    container.layout.overflow = Overflow::Visible;
-                    cx.container(container, move |_cx| vec![search])
-                };
+            let mut row = FlexProps::default();
+            row.direction = fret_core::Axis::Horizontal;
+            row.align = fret_ui::element::CrossAlign::Center;
+            row.gap = SpacingLength::Px(Px(12.0));
+            row.layout.size.width = Length::Fill;
 
-                let toggle_menu_open: OnActivate = {
-                    let menu_open = menu_open.clone();
-                    Arc::new(move |host, action_cx, _reason| {
-                        let _ = host.models_mut().update(&menu_open, |v| *v = !*v);
-                        host.request_redraw(action_cx.window);
-                    })
-                };
-
-                let menu = DropdownMenu::new(menu_open.clone())
-                    .a11y_label("Search actions menu")
-                    .test_id("search-menu-dropdown")
-                    .into_element(
-                        cx,
-                        move |cx| {
-                            Button::new("Actions")
-                                .on_activate(toggle_menu_open.clone())
-                                .test_id("search-menu-menu-trigger")
-                                .into_element(cx)
-                        },
-                        |_cx| {
-                            vec![
-                                MenuEntry::Item(
-                                    MenuItem::new("Filter alpha").test_id("search-menu-menu-alpha"),
-                                ),
-                                MenuEntry::Item(
-                                    MenuItem::new("Clear search").test_id("search-menu-menu-clear"),
-                                ),
-                            ]
-                        },
-                    );
-
-                let mut row = FlexProps::default();
-                row.direction = fret_core::Axis::Horizontal;
-                row.align = fret_ui::element::CrossAlign::Center;
-                row.gap = SpacingLength::Px(Px(12.0));
-                row.layout.size.width = Length::Fill;
-
-                let row = cx.flex(row, move |_cx| vec![search, menu]);
-                vec![with_padding(cx, Px(24.0), row)]
-            })
-        };
+            let row = cx.flex(row, move |_cx| vec![search, menu]);
+            vec![with_padding(cx, Px(24.0), row)]
+        })
+    };
 
     run_overlay_frame(
         &mut ui,
@@ -1955,13 +1939,13 @@ fn search_view_full_screen_blocks_sibling_menu_until_dismissed() {
         SearchViewPresentation,
     };
 
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::Expressive);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let bounds = Rect::new(
@@ -1978,9 +1962,7 @@ fn search_view_full_screen_blocks_sibling_menu_until_dismissed() {
     let search_query_for_render = search_query.clone();
     let selected_suggestion_for_render = selected_suggestion.clone();
     let menu_open_for_render = menu_open.clone();
-    let render = move |ui: &mut UiTree<TestHost>,
-                       app: &mut TestHost,
-                       services: &mut dyn UiServices| {
+    let render = move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
         let search_open = search_open_for_render.clone();
         let search_query = search_query_for_render.clone();
         let selected_suggestion = selected_suggestion_for_render.clone();
@@ -2015,9 +1997,9 @@ fn search_view_full_screen_blocks_sibling_menu_until_dismissed() {
 
             let toggle_menu_open: OnActivate = {
                 let menu_open = menu_open.clone();
-                Arc::new(move |host, action_cx, _reason| {
-                    let _ = host.models_mut().update(&menu_open, |v| *v = !*v);
-                    host.request_redraw(action_cx.window);
+                Arc::new(move |action_cx, _reason| {
+                    let _ = action_cx.update_model(&menu_open, |v| *v = !*v);
+                    action_cx.request_redraw();
                 })
             };
 
@@ -2280,13 +2262,13 @@ fn dialog_scrim_dismisses_without_activating_underlay() {
     ];
 
     for (mode, variant, label) in cases {
-        let mut app = TestHost::default();
+        let mut app = Application::default();
         app.set_global(PlatformCapabilities::default());
         apply_material_theme(&mut app, mode, variant);
 
         let window = AppWindowId::default();
         let mut services = FakeUiServices;
-        let mut ui: UiTree<TestHost> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let bounds = Rect::new(
@@ -2300,7 +2282,7 @@ fn dialog_scrim_dismisses_without_activating_underlay() {
         let open_model = open.clone();
         let underlay_model = underlay_toggled.clone();
         let render =
-            move |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
+            move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
                 let open_model = open_model.clone();
                 let underlay_model = underlay_model.clone();
                 fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
@@ -2450,8 +2432,8 @@ fn tooltip_opens_and_closes_on_hover_across_schemes() {
     use fret_ui_material3::{Button, PlainTooltip, TooltipProvider};
 
     fn render_tooltip_root(
-        ui: &mut UiTree<TestHost>,
-        app: &mut TestHost,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn UiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -2489,13 +2471,13 @@ fn tooltip_opens_and_closes_on_hover_across_schemes() {
     ];
 
     for (mode, variant, label) in cases {
-        let mut app = TestHost::default();
+        let mut app = Application::default();
         app.set_global(PlatformCapabilities::default());
         apply_material_theme(&mut app, mode, variant);
 
         let window = AppWindowId::default();
         let mut services = FakeUiServices;
-        let mut ui: UiTree<TestHost> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let bounds = Rect::new(
@@ -2599,13 +2581,13 @@ fn rich_tooltip_opens_and_closes_on_hover_smoke() {
     use fret_ui_kit::{OverlayController, OverlayStackEntryKind};
     use fret_ui_material3::{Button, RichTooltip, TooltipProvider};
 
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Dark, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let bounds = Rect::new(
@@ -2613,7 +2595,7 @@ fn rich_tooltip_opens_and_closes_on_hover_smoke() {
         Size::new(Px(420.0), Px(320.0)),
     );
 
-    let render = |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
+    let render = |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
         fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
             TooltipProvider::new()
                 .delay_duration_frames(0)
@@ -2728,13 +2710,13 @@ fn tooltip_does_not_open_on_touch_move() {
     use fret_ui_kit::{OverlayController, OverlayStackEntryKind};
     use fret_ui_material3::{Button, PlainTooltip, TooltipProvider};
 
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Dark, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let bounds = Rect::new(
@@ -2742,7 +2724,7 @@ fn tooltip_does_not_open_on_touch_move() {
         Size::new(Px(420.0), Px(320.0)),
     );
 
-    let render = |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
+    let render = |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
         fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
             TooltipProvider::new()
                 .delay_duration_frames(0)
@@ -2838,13 +2820,13 @@ fn tooltip_is_click_through_and_does_not_block_underlay_activation_across_scheme
     ];
 
     for (mode, variant, label) in cases {
-        let mut app = TestHost::default();
+        let mut app = Application::default();
         app.set_global(PlatformCapabilities::default());
         apply_material_theme(&mut app, mode, variant);
 
         let window = AppWindowId::default();
         let mut services = FakeUiServices;
-        let mut ui: UiTree<TestHost> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let bounds = Rect::new(
@@ -2854,8 +2836,8 @@ fn tooltip_is_click_through_and_does_not_block_underlay_activation_across_scheme
 
         let underlay_toggled = app.models_mut().insert(false);
         let underlay_toggled_for_render = underlay_toggled.clone();
-        let render = move |ui: &mut UiTree<TestHost>,
-                           app: &mut TestHost,
+        let render = move |ui: &mut UiTree,
+                           app: &mut Application,
                            services: &mut dyn UiServices| {
             fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
                 TooltipProvider::new()
@@ -3056,13 +3038,13 @@ fn dropdown_menu_dismisses_and_restores_focus_across_schemes() {
     ];
 
     for (mode, variant, label) in cases {
-        let mut app = TestHost::default();
+        let mut app = Application::default();
         app.set_global(PlatformCapabilities::default());
         apply_material_theme(&mut app, mode, variant);
 
         let window = AppWindowId::default();
         let mut services = FakeUiServices;
-        let mut ui: UiTree<TestHost> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let bounds = Rect::new(
@@ -3076,7 +3058,7 @@ fn dropdown_menu_dismisses_and_restores_focus_across_schemes() {
         let open_model = open.clone();
         let underlay_model = underlay_toggled.clone();
         let render =
-            move |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
+            move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
                 fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
                     let menu = DropdownMenu::new(open_model.clone())
                         .a11y_label("menu")

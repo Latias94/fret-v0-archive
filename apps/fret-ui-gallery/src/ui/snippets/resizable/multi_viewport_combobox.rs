@@ -21,13 +21,13 @@ fn deployment_items() -> Vec<shadcn::ComboboxItem> {
     ]
 }
 
-fn frame<H: UiHost, B>(
-    cx: &mut ElementContext<'_, H>,
+fn frame<B>(
+    cx: &mut ElementContext<'_>,
     layout: LayoutRefinement,
     body: B,
-) -> impl IntoUiElement<H> + use<H, B>
+) -> impl IntoUiElement + use<B>
 where
-    B: IntoUiElement<H>,
+    B: IntoUiElement,
 {
     let props = decl_style::container_props(
         cx.theme(),
@@ -37,7 +37,7 @@ where
     ui::container_props(props, move |cx| [body.into_element(cx)])
 }
 
-fn overview_panel<H: UiHost>(cx: &mut ElementContext<'_, H>) -> AnyElement {
+fn overview_panel(cx: &mut ElementContext<'_>) -> AnyElement {
     let body = ui::v_flex(|cx| {
         vec![
             shadcn::typography::small("Primary viewport").into_element(cx),
@@ -59,8 +59,8 @@ fn overview_panel<H: UiHost>(cx: &mut ElementContext<'_, H>) -> AnyElement {
     .test_id(format!("{TEST_ID_PREFIX}-left-panel"))
 }
 
-fn combobox_panel<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn combobox_panel(
+    cx: &mut ElementContext<'_>,
     value: Model<Option<Arc<str>>>,
     open: Model<bool>,
     query: Model<String>,

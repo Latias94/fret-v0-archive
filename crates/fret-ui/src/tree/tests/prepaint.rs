@@ -216,13 +216,13 @@ struct PrepaintCountStack {
     calls: std::sync::Arc<std::sync::atomic::AtomicUsize>,
 }
 
-impl<H: UiHost> Widget<H> for PrepaintCountStack {
-    fn prepaint(&mut self, _cx: &mut crate::widget::PrepaintCx<'_, H>) {
+impl Widget for PrepaintCountStack {
+    fn prepaint(&mut self, _cx: &mut crate::widget::PrepaintCx<'_>) {
         use std::sync::atomic::Ordering;
         self.calls.fetch_add(1, Ordering::SeqCst);
     }
 
-    fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+    fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
         for &child in cx.children {
             let _ = cx.layout_in(child, cx.bounds);
         }
@@ -311,15 +311,15 @@ fn prepaint_hook_runs_for_manual_cache_root_when_global_view_cache_is_disabled()
 
 struct PrepaintActionStack;
 
-impl<H: UiHost> Widget<H> for PrepaintActionStack {
-    fn prepaint(&mut self, cx: &mut crate::widget::PrepaintCx<'_, H>) {
+impl Widget for PrepaintActionStack {
+    fn prepaint(&mut self, cx: &mut crate::widget::PrepaintCx<'_>) {
         cx.invalidate_self(crate::widget::Invalidation::Paint);
         cx.invalidate_self(crate::widget::Invalidation::HitTestOnly);
         cx.request_redraw();
         cx.request_animation_frame();
     }
 
-    fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+    fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
         for &child in cx.children {
             let _ = cx.layout_in(child, cx.bounds);
         }
@@ -376,8 +376,8 @@ struct PrepaintOutputCounter {
     seen_prev: std::sync::Arc<std::sync::atomic::AtomicUsize>,
 }
 
-impl<H: UiHost> Widget<H> for PrepaintOutputCounter {
-    fn prepaint(&mut self, cx: &mut crate::widget::PrepaintCx<'_, H>) {
+impl Widget for PrepaintOutputCounter {
+    fn prepaint(&mut self, cx: &mut crate::widget::PrepaintCx<'_>) {
         use std::sync::atomic::Ordering;
         let prev = cx.output::<u32>().copied().unwrap_or(0);
         if prev > 0 {
@@ -386,7 +386,7 @@ impl<H: UiHost> Widget<H> for PrepaintOutputCounter {
         cx.set_output(prev.saturating_add(1));
     }
 
-    fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+    fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
         for &child in cx.children {
             let _ = cx.layout_in(child, cx.bounds);
         }

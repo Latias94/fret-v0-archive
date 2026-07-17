@@ -27,8 +27,8 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
         ])
         .into_element(cx),
         ui_ai::CommitActions::new([ui_ai::CommitCopyButton::new(hash.clone())
-            .on_copy(Arc::new(|host, action_cx| {
-                host.notify(action_cx);
+            .on_copy(Arc::new(|host| {
+                host.notify();
             }))
             .test_id("ui-ai-commit-copy")
             .copied_marker_test_id("ui-ai-commit-copied-marker")

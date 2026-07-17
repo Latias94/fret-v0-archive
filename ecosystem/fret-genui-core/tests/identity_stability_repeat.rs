@@ -1,16 +1,15 @@
 use std::collections::BTreeMap;
 
-use fret_app::App;
 use fret_core::{AppWindowId, Point, Px, Rect, Size};
 use fret_genui_core::render::{
     ComponentResolver, GenUiRuntime, RenderLimits, RenderedChildV1, render_spec,
 };
 use fret_genui_core::spec::SpecV1;
 use fret_genui_core::validate::ValidationMode;
-use fret_runtime::Model;
+use fret_runtime::{Application, Model};
 use fret_ui::action::OnActivate;
 use fret_ui::element::{AnyElement, ContainerProps};
-use fret_ui::{ElementContext, GlobalElementId, UiHost};
+use fret_ui::{ElementContext, GlobalElementId};
 use serde_json::{Value, json};
 
 #[derive(Debug, thiserror::Error)]
@@ -36,12 +35,12 @@ impl TestResolver {
     }
 }
 
-impl<H: UiHost> ComponentResolver<H> for TestResolver {
+impl ComponentResolver for TestResolver {
     type Error = TestResolverError;
 
     fn render_element(
         &mut self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         _key: &fret_genui_core::spec::ElementKey,
         element: &fret_genui_core::spec::ElementV1,
         props: &fret_genui_core::props::ResolvedProps,
@@ -69,7 +68,7 @@ impl<H: UiHost> ComponentResolver<H> for TestResolver {
 }
 
 fn frame_item_ids(
-    app: &mut App,
+    app: &mut Application,
     state: &Model<Value>,
     spec: &SpecV1,
 ) -> BTreeMap<String, GlobalElementId> {
@@ -99,7 +98,7 @@ fn frame_item_ids(
 
 #[test]
 fn repeat_with_key_preserves_ids_across_reorder() {
-    let mut app = App::new();
+    let mut app = Application::new();
     let state = app.models_mut().insert(json!({
         "todos": [
             { "id": "a", "label": "A" },

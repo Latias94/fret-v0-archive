@@ -15,7 +15,7 @@ use fret_ui::element::{
 };
 use fret_ui::overlay_placement::Side;
 use fret_ui::theme::CubicBezier;
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 
 pub const SHADCN_SLIDE_PX: Px = Px(8.0);
 
@@ -48,17 +48,14 @@ const THEME_EASING_MOTION_STANDARD: &str = "easing.motion.standard";
 const THEME_EASING_MOTION_EMPHASIZED: &str = "easing.motion.emphasized";
 const THEME_EASING_MOTION_LAYOUT_EXPAND: &str = "easing.motion.layout.expand";
 
-fn theme_duration_ms_by_key<H: UiHost>(cx: &ElementContext<'_, H>, key: &str) -> Option<Duration> {
+fn theme_duration_ms_by_key(cx: &ElementContext<'_>, key: &str) -> Option<Duration> {
     let theme = Theme::global(&*cx.app);
     theme
         .duration_ms_by_key(key)
         .map(|ms| Duration::from_millis(ms as u64))
 }
 
-fn theme_duration_ms_by_keys<H: UiHost>(
-    cx: &ElementContext<'_, H>,
-    keys: &[&str],
-) -> Option<Duration> {
+fn theme_duration_ms_by_keys(cx: &ElementContext<'_>, keys: &[&str]) -> Option<Duration> {
     for key in keys {
         if let Some(duration) = theme_duration_ms_by_key(cx, key) {
             return Some(duration);
@@ -68,37 +65,37 @@ fn theme_duration_ms_by_keys<H: UiHost>(
 }
 
 /// shadcn overlay duration token (100ms).
-pub fn shadcn_motion_duration_100<H: UiHost>(cx: &ElementContext<'_, H>) -> Duration {
+pub fn shadcn_motion_duration_100(cx: &ElementContext<'_>) -> Duration {
     theme_duration_ms_by_key(cx, THEME_DURATION_SHADCN_MOTION_100)
         .unwrap_or(SHADCN_MOTION_DURATION_100)
 }
 
 /// shadcn duration token (150ms).
-pub fn shadcn_motion_duration_150<H: UiHost>(cx: &ElementContext<'_, H>) -> Duration {
+pub fn shadcn_motion_duration_150(cx: &ElementContext<'_>) -> Duration {
     theme_duration_ms_by_key(cx, THEME_DURATION_SHADCN_MOTION_150)
         .unwrap_or(SHADCN_MOTION_DURATION_150)
 }
 
 /// shadcn overlay duration token (200ms).
-pub fn shadcn_motion_duration_200<H: UiHost>(cx: &ElementContext<'_, H>) -> Duration {
+pub fn shadcn_motion_duration_200(cx: &ElementContext<'_>) -> Duration {
     theme_duration_ms_by_key(cx, THEME_DURATION_SHADCN_MOTION_200)
         .unwrap_or(SHADCN_MOTION_DURATION_200)
 }
 
 /// shadcn overlay duration token (300ms).
-pub fn shadcn_motion_duration_300<H: UiHost>(cx: &ElementContext<'_, H>) -> Duration {
+pub fn shadcn_motion_duration_300(cx: &ElementContext<'_>) -> Duration {
     theme_duration_ms_by_key(cx, THEME_DURATION_SHADCN_MOTION_300)
         .unwrap_or(SHADCN_MOTION_DURATION_300)
 }
 
 /// shadcn overlay duration token (500ms).
-pub fn shadcn_motion_duration_500<H: UiHost>(cx: &ElementContext<'_, H>) -> Duration {
+pub fn shadcn_motion_duration_500(cx: &ElementContext<'_>) -> Duration {
     theme_duration_ms_by_key(cx, THEME_DURATION_SHADCN_MOTION_500)
         .unwrap_or(SHADCN_MOTION_DURATION_500)
 }
 
 /// shadcn semantic overlay open duration (defaults to `duration.shadcn.motion.200`).
-pub fn shadcn_overlay_open_duration<H: UiHost>(cx: &ElementContext<'_, H>) -> Duration {
+pub fn shadcn_overlay_open_duration(cx: &ElementContext<'_>) -> Duration {
     theme_duration_ms_by_keys(
         cx,
         &[
@@ -111,7 +108,7 @@ pub fn shadcn_overlay_open_duration<H: UiHost>(cx: &ElementContext<'_, H>) -> Du
 }
 
 /// shadcn semantic overlay close duration (defaults to `duration.shadcn.motion.200`).
-pub fn shadcn_overlay_close_duration<H: UiHost>(cx: &ElementContext<'_, H>) -> Duration {
+pub fn shadcn_overlay_close_duration(cx: &ElementContext<'_>) -> Duration {
     theme_duration_ms_by_keys(
         cx,
         &[
@@ -124,7 +121,7 @@ pub fn shadcn_overlay_close_duration<H: UiHost>(cx: &ElementContext<'_, H>) -> D
 }
 
 /// shadcn overlay cubic-bezier easing curve (`ease-[cubic-bezier(0.22,1,0.36,1)]` by default).
-pub fn shadcn_motion_ease_bezier<H: UiHost>(cx: &ElementContext<'_, H>) -> CubicBezier {
+pub fn shadcn_motion_ease_bezier(cx: &ElementContext<'_>) -> CubicBezier {
     let theme = Theme::global(&*cx.app);
     theme
         .easing_by_key(THEME_EASING_SHADCN_MOTION)
@@ -138,7 +135,7 @@ pub fn shadcn_motion_ease_bezier<H: UiHost>(cx: &ElementContext<'_, H>) -> Cubic
 }
 
 /// shadcn semantic overlay easing curve (defaults to `easing.shadcn.motion`).
-pub fn shadcn_overlay_ease_bezier<H: UiHost>(cx: &ElementContext<'_, H>) -> CubicBezier {
+pub fn shadcn_overlay_ease_bezier(cx: &ElementContext<'_>) -> CubicBezier {
     let theme = Theme::global(&*cx.app);
     theme
         .easing_by_key(THEME_EASING_SHADCN_MOTION_OVERLAY)
@@ -154,7 +151,7 @@ pub fn shadcn_overlay_ease_bezier<H: UiHost>(cx: &ElementContext<'_, H>) -> Cubi
 }
 
 /// shadcn semantic sidebar toggle duration (defaults to `duration.shadcn.motion.200`).
-pub fn shadcn_sidebar_toggle_duration<H: UiHost>(cx: &ElementContext<'_, H>) -> Duration {
+pub fn shadcn_sidebar_toggle_duration(cx: &ElementContext<'_>) -> Duration {
     theme_duration_ms_by_keys(
         cx,
         &[
@@ -171,7 +168,7 @@ pub fn shadcn_sidebar_toggle_duration<H: UiHost>(cx: &ElementContext<'_, H>) -> 
 ///
 /// This is intended for width/height transitions that affect layout (e.g. a navigation menu
 /// viewport resizing as content switches, expandable carousels, etc.).
-pub fn motion_layout_expand_duration<H: UiHost>(cx: &ElementContext<'_, H>) -> Duration {
+pub fn motion_layout_expand_duration(cx: &ElementContext<'_>) -> Duration {
     theme_duration_ms_by_keys(
         cx,
         &[
@@ -184,7 +181,7 @@ pub fn motion_layout_expand_duration<H: UiHost>(cx: &ElementContext<'_, H>) -> D
 }
 
 /// Semantic layout-expand easing curve (cross-ecosystem key).
-pub fn motion_layout_expand_ease_bezier<H: UiHost>(cx: &ElementContext<'_, H>) -> CubicBezier {
+pub fn motion_layout_expand_ease_bezier(cx: &ElementContext<'_>) -> CubicBezier {
     let theme = Theme::global(&*cx.app);
     theme
         .easing_by_key(THEME_EASING_MOTION_LAYOUT_EXPAND)
@@ -200,7 +197,7 @@ pub fn motion_layout_expand_ease_bezier<H: UiHost>(cx: &ElementContext<'_, H>) -
 }
 
 /// shadcn semantic sidebar easing curve (defaults to `easing.shadcn.motion`).
-pub fn shadcn_sidebar_ease_bezier<H: UiHost>(cx: &ElementContext<'_, H>) -> CubicBezier {
+pub fn shadcn_sidebar_ease_bezier(cx: &ElementContext<'_>) -> CubicBezier {
     let theme = Theme::global(&*cx.app);
     theme
         .easing_by_key(THEME_EASING_SHADCN_MOTION_SIDEBAR)
@@ -253,8 +250,8 @@ fn fullscreen_motion_layout() -> LayoutStyle {
 ///
 /// Use this wrapper for overlay motion that should remain interactive while animating. For
 /// paint-only transforms (spinners, arrows), prefer `VisualTransform`.
-pub fn wrap_opacity_and_render_transform<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn wrap_opacity_and_render_transform(
+    cx: &mut ElementContext<'_>,
     opacity: f32,
     transform: Transform2D,
     children: Vec<AnyElement>,
@@ -270,8 +267,8 @@ pub fn wrap_opacity_and_render_transform<H: UiHost>(
 }
 
 /// Like [`wrap_opacity_and_render_transform`], but allows gating interactivity.
-pub fn wrap_opacity_and_render_transform_gated<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn wrap_opacity_and_render_transform_gated(
+    cx: &mut ElementContext<'_>,
     opacity: f32,
     transform: Transform2D,
     interactive: bool,
@@ -289,8 +286,8 @@ pub fn wrap_opacity_and_render_transform_gated<H: UiHost>(
 }
 
 /// Like [`wrap_opacity_and_render_transform`], but allows customizing layouts.
-pub fn wrap_opacity_and_render_transform_with_layouts<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn wrap_opacity_and_render_transform_with_layouts(
+    cx: &mut ElementContext<'_>,
     opacity_layout: LayoutStyle,
     opacity: f32,
     transform_props: RenderTransformProps,
@@ -309,8 +306,8 @@ pub fn wrap_opacity_and_render_transform_with_layouts<H: UiHost>(
 ///
 /// This is useful for Radix-like `hideWhenDetached` behavior where content remains mounted for
 /// measurement/state preservation but should not be interactable when hidden.
-pub fn wrap_opacity_and_render_transform_with_layouts_gated<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn wrap_opacity_and_render_transform_with_layouts_gated(
+    cx: &mut ElementContext<'_>,
     opacity_layout: LayoutStyle,
     opacity: f32,
     transform_props: RenderTransformProps,
@@ -343,8 +340,8 @@ pub fn wrap_opacity_and_render_transform_with_layouts_gated<H: UiHost>(
 /// This is useful for overlays where we want stable pointer targeting during open/close motion
 /// (e.g. outside-press semantics should be based on the steady-state geometry, not the animated
 /// scale/slide).
-pub fn wrap_opacity_and_visual_transform<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn wrap_opacity_and_visual_transform(
+    cx: &mut ElementContext<'_>,
     opacity: f32,
     transform: Transform2D,
     children: Vec<AnyElement>,
@@ -360,8 +357,8 @@ pub fn wrap_opacity_and_visual_transform<H: UiHost>(
 }
 
 /// Like [`wrap_opacity_and_visual_transform`], but allows gating interactivity.
-pub fn wrap_opacity_and_visual_transform_gated<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn wrap_opacity_and_visual_transform_gated(
+    cx: &mut ElementContext<'_>,
     opacity: f32,
     transform: Transform2D,
     interactive: bool,
@@ -379,8 +376,8 @@ pub fn wrap_opacity_and_visual_transform_gated<H: UiHost>(
 }
 
 /// Like [`wrap_opacity_and_visual_transform`], but allows customizing layouts.
-pub fn wrap_opacity_and_visual_transform_with_layouts<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn wrap_opacity_and_visual_transform_with_layouts(
+    cx: &mut ElementContext<'_>,
     opacity_layout: LayoutStyle,
     opacity: f32,
     transform_props: VisualTransformProps,
@@ -396,8 +393,8 @@ pub fn wrap_opacity_and_visual_transform_with_layouts<H: UiHost>(
 }
 
 /// Like [`wrap_opacity_and_visual_transform_with_layouts`], but allows gating interactivity.
-pub fn wrap_opacity_and_visual_transform_with_layouts_gated<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn wrap_opacity_and_visual_transform_with_layouts_gated(
+    cx: &mut ElementContext<'_>,
     opacity_layout: LayoutStyle,
     opacity: f32,
     transform_props: VisualTransformProps,

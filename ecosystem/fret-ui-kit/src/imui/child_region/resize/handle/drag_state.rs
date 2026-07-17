@@ -1,4 +1,4 @@
-use fret_ui::{ElementContext, GlobalElementId, UiHost};
+use fret_ui::{ElementContext, GlobalElementId};
 
 use crate::imui::{DragResponse, ResponseExt, populate_pressable_drag_response};
 
@@ -7,8 +7,8 @@ struct ChildRegionResizeDragState {
     was_dragging: bool,
 }
 
-pub(super) fn populate_child_region_resize_drag_response<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn populate_child_region_resize_drag_response(
+    cx: &mut ElementContext<'_>,
     region_id: GlobalElementId,
     drag: &mut DragResponse,
 ) {

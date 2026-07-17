@@ -161,7 +161,7 @@ fn prompt_input_public_surface_keeps_docs_shaped_children_and_select_lane() {
 fn sources_public_surface_keeps_docs_shaped_compound_and_custom_children() {
     for marker in [
         "pub struct Sources {",
-        "pub fn into_element_parts<H: UiHost>(",
+        "pub fn into_element_parts(",
         "pub struct SourcesTrigger {",
         "pub fn children(mut self, children: impl IntoIterator<Item = AnyElement>) -> Self {",
         "pub struct SourcesContent {",
@@ -180,12 +180,12 @@ fn code_block_public_surface_keeps_docs_shaped_header_and_copy_parts() {
     for marker in [
         "pub struct CodeBlock {",
         "pub fn windowed(mut self, windowed: fret_code_view::CodeBlockWindowedOptions) -> Self {",
-        "pub fn into_element_with_children<H: UiHost>(",
-        "pub fn into_element_with_children_windowed<H: UiHost + 'static>(",
-        "pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {",
-        "pub fn into_element_windowed<H: UiHost + 'static>(",
-        "pub fn into_element_with_children_non_windowed<H: UiHost>(",
-        "pub fn into_element_non_windowed<H: UiHost>(",
+        "pub fn into_element_with_children(",
+        "pub fn into_element_with_children_windowed(",
+        "pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {",
+        "pub fn into_element_windowed(",
+        "pub fn into_element_with_children_non_windowed(",
+        "pub fn into_element_non_windowed(",
         "pub struct CodeBlockHeader {",
         "pub struct CodeBlockTitle {",
         "pub struct CodeBlockActions {",
@@ -207,8 +207,8 @@ fn code_block_public_surface_keeps_docs_shaped_header_and_copy_parts() {
 fn inline_citation_public_surface_keeps_docs_shaped_compound_and_custom_children() {
     for marker in [
         "pub struct InlineCitationRoot {",
-        "pub fn into_element_parts<H, TText, TCard>(",
-        "pub fn into_element_with_children<H: UiHost>(",
+        "pub fn into_element_parts<TText, TCard>(",
+        "pub fn into_element_with_children(",
         "pub struct InlineCitationText {",
         "pub struct InlineCitationCard {",
         "pub struct InlineCitationWithChildren {",
@@ -233,7 +233,7 @@ fn file_tree_public_surface_keeps_docs_shaped_children_and_action_types() {
         "pub struct FileTreeFolder {",
         "pub struct FileTreeFile {",
         "pub struct FileTreeAction {",
-        "pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {",
+        "pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {",
     ] {
         assert!(
             FILE_TREE_RS.contains(marker),
@@ -263,13 +263,8 @@ fn agent_public_surface_keeps_docs_shaped_children_lane() {
 #[test]
 fn message_branch_surface_does_not_require_static_host() {
     assert!(
-        !MESSAGE_BRANCH_RS.contains("UiHost + 'static"),
-        "message_branch.rs should not require `H: UiHost + 'static` on non-retained surfaces"
-    );
-    assert!(
-        MESSAGE_BRANCH_RS.contains(
-            "pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {"
-        ),
+        MESSAGE_BRANCH_RS
+            .contains("pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {"),
         "message_branch.rs should keep non-static host entry points"
     );
 }
@@ -277,11 +272,7 @@ fn message_branch_surface_does_not_require_static_host() {
 #[test]
 fn audio_player_surface_does_not_require_static_host() {
     assert!(
-        !AUDIO_PLAYER_RS.contains("UiHost + 'static"),
-        "audio_player.rs should not require `H: UiHost + 'static` on provider, button, or slider surfaces"
-    );
-    assert!(
-        AUDIO_PLAYER_RS.contains("pub fn into_element_with_children<H: UiHost>("),
+        AUDIO_PLAYER_RS.contains("pub fn into_element_with_children("),
         "audio_player.rs should keep the root children lane available to non-static hosts"
     );
 }
@@ -313,11 +304,7 @@ fn audio_player_public_surface_keeps_docs_shaped_children_and_source_builders() 
 #[test]
 fn attachments_surface_does_not_require_static_host() {
     assert!(
-        !ATTACHMENTS_RS.contains("UiHost + 'static"),
-        "attachments.rs should not require `H: UiHost + 'static` on hover-region item or remove-button surfaces"
-    );
-    assert!(
-        ATTACHMENTS_RS.contains("pub fn into_element_with_children<H: UiHost>("),
+        ATTACHMENTS_RS.contains("pub fn into_element_with_children("),
         "attachments.rs should keep the root children lane available to non-static hosts"
     );
 }
@@ -325,11 +312,7 @@ fn attachments_surface_does_not_require_static_host() {
 #[test]
 fn open_in_chat_surface_does_not_require_static_host() {
     assert!(
-        !OPEN_IN_CHAT_RS.contains("UiHost + 'static"),
-        "open_in_chat.rs should not require `H: UiHost + 'static` on dropdown-menu trigger or item-entry surfaces"
-    );
-    assert!(
-        OPEN_IN_CHAT_RS.contains("pub fn into_element_with_entries<H: UiHost>("),
+        OPEN_IN_CHAT_RS.contains("pub fn into_element_with_entries("),
         "open_in_chat.rs should keep the menu entries lane available to non-static hosts"
     );
 }
@@ -337,11 +320,7 @@ fn open_in_chat_surface_does_not_require_static_host() {
 #[test]
 fn mic_selector_surface_does_not_require_static_host() {
     assert!(
-        !MIC_SELECTOR_RS.contains("UiHost + 'static"),
-        "mic_selector.rs should not require `H: UiHost + 'static` on popover, trigger, or command-list surfaces"
-    );
-    assert!(
-        MIC_SELECTOR_RS.contains("pub fn into_element_with_children<H, F>("),
+        MIC_SELECTOR_RS.contains("pub fn into_element_with_children<F>("),
         "mic_selector.rs should keep the compound children lane"
     );
 }
@@ -349,13 +328,8 @@ fn mic_selector_surface_does_not_require_static_host() {
 #[test]
 fn artifact_surface_does_not_require_static_host() {
     assert!(
-        !ARTIFACT_RS_AI.contains("UiHost + 'static"),
-        "artifact.rs should not require `H: UiHost + 'static` on close-button surfaces"
-    );
-    assert!(
-        ARTIFACT_RS_AI.contains(
-            "pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {"
-        ),
+        ARTIFACT_RS_AI
+            .contains("pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {"),
         "artifact.rs should keep non-static host entry points"
     );
 }
@@ -363,13 +337,8 @@ fn artifact_surface_does_not_require_static_host() {
 #[test]
 fn message_actions_surface_does_not_require_static_host() {
     assert!(
-        !MESSAGE_ACTIONS_RS_AI.contains("UiHost + 'static"),
-        "message_actions.rs should not require `H: UiHost + 'static` on tooltip action surfaces"
-    );
-    assert!(
-        MESSAGE_ACTIONS_RS_AI.contains(
-            "pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {"
-        ),
+        MESSAGE_ACTIONS_RS_AI
+            .contains("pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {"),
         "message_actions.rs should keep non-static host entry points"
     );
 }
@@ -377,24 +346,16 @@ fn message_actions_surface_does_not_require_static_host() {
 #[test]
 fn prompt_input_surface_does_not_require_static_host() {
     assert!(
-        !PROMPT_INPUT_RS_AI.contains("UiHost + 'static"),
-        "prompt_input.rs should not require `H: UiHost + 'static` on provider, dropdown, tooltip, or prompt-button surfaces"
-    );
-    assert!(
-        PROMPT_INPUT_RS_AI.contains("pub fn into_element_with_slots<H: UiHost>("),
+        PROMPT_INPUT_RS_AI.contains("pub fn into_element_with_slots("),
         "prompt_input.rs should keep the slot-based root lane available to non-static hosts"
     );
 }
 
 #[test]
 fn message_response_surface_does_not_require_static_host() {
-    assert!(
-        !MESSAGE_RESPONSE_RS.contains("UiHost + 'static"),
-        "message_response.rs should use the non-windowed markdown lane and avoid static-host bounds"
-    );
     for marker in [
-        "pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {",
-        "fret_markdown::MarkdownComponents::<H>::default()",
+        "pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {",
+        "fret_markdown::MarkdownComponents::default()",
         "fret_markdown::markdown_streaming_pulldown_with_non_windowed(",
         "into_element_with_non_windowed(cx, &components)",
     ] {
@@ -407,12 +368,8 @@ fn message_response_surface_does_not_require_static_host() {
 
 #[test]
 fn message_parts_surface_does_not_require_static_host() {
-    assert!(
-        !MESSAGE_PARTS_RS.contains("UiHost + 'static"),
-        "message_parts.rs should keep rich-message composition available to non-static hosts"
-    );
     for marker in [
-        "pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {",
+        "pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {",
         "MessagePart::Markdown(md) => {",
         "let mut response =",
         "MessageResponse::new(md.text.clone()).finalized(md.finalized);",
@@ -428,13 +385,9 @@ fn message_parts_surface_does_not_require_static_host() {
 fn reasoning_surface_does_not_require_static_host_for_markdown_content_lane() {
     assert!(
         REASONING_RS.contains(
-            "pub fn into_element<H: UiHost>(\n        self,\n        cx: &mut ElementContext<'_, H>,\n        trigger: impl FnOnce(&mut ElementContext<'_, H>) -> AnyElement,\n        content: impl FnOnce(&mut ElementContext<'_, H>) -> AnyElement,\n    ) -> AnyElement {"
+            "pub fn into_element(\n        self,\n        cx: &mut ElementContext<'_>,\n        trigger: impl FnOnce(&mut ElementContext<'_>) -> AnyElement,\n        content: impl FnOnce(&mut ElementContext<'_>) -> AnyElement,\n    ) -> AnyElement {"
         ),
         "reasoning.rs should keep the lower-level root lane available to non-static hosts"
-    );
-    assert!(
-        !REASONING_RS.contains("UiHost + 'static"),
-        "reasoning.rs should avoid static-host bounds once reasoning content uses non-windowed markdown"
     );
     assert!(
         REASONING_RS.contains(".into_element_with_non_windowed(cx, &components)"),
@@ -444,17 +397,13 @@ fn reasoning_surface_does_not_require_static_host_for_markdown_content_lane() {
 
 #[test]
 fn code_block_surface_only_keeps_static_host_where_windowed_code_view_still_requires_it() {
-    assert!(
-        CODE_BLOCK_RS.matches("UiHost + 'static").count() == 2,
-        "code_block.rs should only keep two static-host occurrences on the explicit windowed lanes"
-    );
     for marker in [
-        "pub fn into_element_with_children<H: UiHost>(",
-        "pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {",
-        "pub fn into_element_with_children_non_windowed<H: UiHost>(",
-        "pub fn into_element_non_windowed<H: UiHost>(",
-        "pub fn into_element_with_children_windowed<H: UiHost + 'static>(",
-        "pub fn into_element_windowed<H: UiHost + 'static>(",
+        "pub fn into_element_with_children(",
+        "pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {",
+        "pub fn into_element_with_children_non_windowed(",
+        "pub fn into_element_non_windowed(",
+        "pub fn into_element_with_children_windowed(",
+        "pub fn into_element_windowed(",
     ] {
         assert!(
             CODE_BLOCK_RS.contains(marker),
@@ -466,11 +415,7 @@ fn code_block_surface_only_keeps_static_host_where_windowed_code_view_still_requ
 #[test]
 fn stack_trace_surface_does_not_require_static_host() {
     assert!(
-        !STACK_TRACE_RS.contains("UiHost + 'static"),
-        "stack_trace.rs should not require `H: UiHost + 'static` on copy/header/content/frame surfaces"
-    );
-    assert!(
-        STACK_TRACE_RS.contains("pub fn into_element_with_children<H: UiHost>("),
+        STACK_TRACE_RS.contains("pub fn into_element_with_children("),
         "stack_trace.rs should keep the root children lane available to non-static hosts"
     );
 }
@@ -478,11 +423,7 @@ fn stack_trace_surface_does_not_require_static_host() {
 #[test]
 fn chain_of_thought_surface_does_not_require_static_host() {
     assert!(
-        !CHAIN_OF_THOUGHT_RS.contains("UiHost + 'static"),
-        "chain_of_thought.rs should not require `H: UiHost + 'static` on collapsible surfaces"
-    );
-    assert!(
-        CHAIN_OF_THOUGHT_RS.contains("pub fn into_element_with_children<H: UiHost>("),
+        CHAIN_OF_THOUGHT_RS.contains("pub fn into_element_with_children("),
         "chain_of_thought.rs should keep the root children lane available to non-static hosts"
     );
 }
@@ -490,17 +431,12 @@ fn chain_of_thought_surface_does_not_require_static_host() {
 #[test]
 fn schema_display_surface_does_not_require_static_host() {
     assert!(
-        !SCHEMA_DISPLAY_RS.contains("UiHost + 'static"),
-        "schema_display.rs should not require `H: UiHost + 'static` on collapsible section surfaces"
-    );
-    assert!(
-        SCHEMA_DISPLAY_RS.contains("pub fn into_element_with_children<H: UiHost>("),
+        SCHEMA_DISPLAY_RS.contains("pub fn into_element_with_children("),
         "schema_display.rs should keep the root context-driven children lane available to non-static hosts"
     );
     assert!(
-        SCHEMA_DISPLAY_RS.contains(
-            "pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {"
-        ),
+        SCHEMA_DISPLAY_RS
+            .contains("pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {"),
         "schema_display.rs should keep non-static host entry points"
     );
     assert!(
@@ -515,13 +451,8 @@ fn schema_display_surface_does_not_require_static_host() {
 #[test]
 fn speech_input_surface_does_not_require_static_host() {
     assert!(
-        !SPEECH_INPUT_RS.contains("UiHost + 'static"),
-        "speech_input.rs should not require `H: UiHost + 'static` on button or pulse-ring surfaces"
-    );
-    assert!(
-        SPEECH_INPUT_RS.contains(
-            "pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {"
-        ),
+        SPEECH_INPUT_RS
+            .contains("pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {"),
         "speech_input.rs should keep a non-static host entry point"
     );
 }
@@ -529,11 +460,7 @@ fn speech_input_surface_does_not_require_static_host() {
 #[test]
 fn model_selector_surface_does_not_require_static_host() {
     assert!(
-        !MODEL_SELECTOR_RS.contains("UiHost + 'static"),
-        "model_selector.rs should not require `H: UiHost + 'static` on dialog composition surfaces"
-    );
-    assert!(
-        MODEL_SELECTOR_RS.contains("pub fn into_element_with_children<H, F>("),
+        MODEL_SELECTOR_RS.contains("pub fn into_element_with_children<F>("),
         "model_selector.rs should keep the compound children lane"
     );
 }
@@ -541,11 +468,7 @@ fn model_selector_surface_does_not_require_static_host() {
 #[test]
 fn voice_selector_surface_does_not_require_static_host() {
     assert!(
-        !VOICE_SELECTOR_RS.contains("UiHost + 'static"),
-        "voice_selector.rs should not require `H: UiHost + 'static` on dialog, command-list, or preview button surfaces"
-    );
-    assert!(
-        VOICE_SELECTOR_RS.contains("pub fn into_element_with_children<H, F>("),
+        VOICE_SELECTOR_RS.contains("pub fn into_element_with_children<F>("),
         "voice_selector.rs should keep the compound children lane"
     );
 }
@@ -553,11 +476,7 @@ fn voice_selector_surface_does_not_require_static_host() {
 #[test]
 fn context_surface_does_not_require_static_host() {
     assert!(
-        !CONTEXT_RS.contains("UiHost + 'static"),
-        "context.rs should not require `H: UiHost + 'static` on hover-card root or slot-resolution surfaces"
-    );
-    assert!(
-        CONTEXT_RS.contains("pub fn into_element_with_children<H: UiHost>("),
+        CONTEXT_RS.contains("pub fn into_element_with_children("),
         "context.rs should keep the root children lane available to non-static hosts"
     );
 }
@@ -565,18 +484,13 @@ fn context_surface_does_not_require_static_host() {
 #[test]
 fn conversation_surface_does_not_require_static_host() {
     assert!(
-        CONVERSATION_RS.contains("pub fn into_element_with_children<H: UiHost>("),
+        CONVERSATION_RS.contains("pub fn into_element_with_children("),
         "conversation.rs should keep the arbitrary-children root lane available to non-static hosts"
     );
     assert!(
-        CONVERSATION_RS.contains(
-            "pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {"
-        ),
+        CONVERSATION_RS
+            .contains("pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {"),
         "conversation.rs should keep the transcript entry point available to non-static hosts"
-    );
-    assert!(
-        !CONVERSATION_RS.contains("UiHost + 'static"),
-        "conversation.rs should not require a static host after switching to non-retained virtualization"
     );
     assert!(
         CONVERSATION_RS.contains("cx.virtual_list_keyed_with_layout("),
@@ -586,12 +500,8 @@ fn conversation_surface_does_not_require_static_host() {
 
 #[test]
 fn ai_conversation_surface_does_not_require_static_host() {
-    assert!(
-        !AI_CONVERSATION_RS.contains("UiHost + 'static"),
-        "ai_conversation.rs should keep transcript composition available to non-static hosts"
-    );
     for marker in [
-        "pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {",
+        "pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {",
         "cx.virtual_list_keyed_with_layout(",
         "let mut bubble = MessageParts::new(msg.role, msg.parts.clone());",
     ] {
@@ -604,12 +514,8 @@ fn ai_conversation_surface_does_not_require_static_host() {
 
 #[test]
 fn ai_chat_surface_does_not_require_static_host() {
-    assert!(
-        !AI_CHAT_RS.contains("UiHost + 'static"),
-        "ai_chat.rs should keep chat composition available to non-static hosts"
-    );
     for marker in [
-        "pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {",
+        "pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {",
         "AiConversationTranscript::from_arc(messages_value.clone())",
         "Conversation::new([])",
     ] {
@@ -623,21 +529,16 @@ fn ai_chat_surface_does_not_require_static_host() {
 #[test]
 fn file_tree_surface_does_not_require_static_host() {
     assert!(
-        FILE_TREE_RS.contains(
-            "pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {"
-        ),
+        FILE_TREE_RS
+            .contains("pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {"),
         "file_tree.rs should keep the tree entry point available to non-static hosts"
-    );
-    assert!(
-        !FILE_TREE_RS.contains("UiHost + 'static"),
-        "file_tree.rs should not require a static host after switching to non-retained virtualization"
     );
     for marker in [
         "cx.virtual_list_keyed_with_layout(",
-        "fn render_actions<H: UiHost>(",
-        "fn file_tree_indent_el<H: UiHost>(",
-        "fn render_folder_row<H: UiHost>(",
-        "fn render_file_row<H: UiHost>(",
+        "fn render_actions(",
+        "fn file_tree_indent_el(",
+        "fn render_folder_row(",
+        "fn render_file_row(",
     ] {
         assert!(
             FILE_TREE_RS.contains(marker),
@@ -649,11 +550,7 @@ fn file_tree_surface_does_not_require_static_host() {
 #[test]
 fn inline_citation_surface_does_not_require_static_host() {
     assert!(
-        !INLINE_CITATION_RS.contains("UiHost + 'static"),
-        "inline_citation.rs should not require `H: UiHost + 'static` on hover-card, compound-parts, or children surfaces"
-    );
-    assert!(
-        INLINE_CITATION_RS.contains("pub fn into_element_with_children<H: UiHost>("),
+        INLINE_CITATION_RS.contains("pub fn into_element_with_children("),
         "inline_citation.rs should keep the root children lane available to non-static hosts"
     );
 }
@@ -661,11 +558,7 @@ fn inline_citation_surface_does_not_require_static_host() {
 #[test]
 fn web_preview_surface_does_not_require_static_host() {
     assert!(
-        !WEB_PREVIEW_RS_AI.contains("UiHost + 'static"),
-        "web_preview.rs should not require `H: UiHost + 'static` on provider, url, or console surfaces"
-    );
-    assert!(
-        WEB_PREVIEW_RS_AI.contains("pub fn into_element_with_children<H: UiHost>("),
+        WEB_PREVIEW_RS_AI.contains("pub fn into_element_with_children("),
         "web_preview.rs should keep the root children lane available to non-static hosts"
     );
 }
@@ -673,7 +566,7 @@ fn web_preview_surface_does_not_require_static_host() {
 #[test]
 fn hidden_ai_element_paths_use_non_text_placeholder() {
     assert!(
-        ELEMENTS_MOD_RS.contains("pub(crate) fn empty_placeholder<H: UiHost>"),
+        ELEMENTS_MOD_RS.contains("pub(crate) fn empty_placeholder"),
         "elements/mod.rs should own the crate-local no-content placeholder helper"
     );
     assert!(

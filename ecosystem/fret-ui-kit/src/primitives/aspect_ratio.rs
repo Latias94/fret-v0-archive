@@ -7,7 +7,7 @@
 //! declarative helper that stamps the `aspect_ratio` constraint onto a container.
 
 use fret_ui::element::{AnyElement, Overflow};
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 
 use crate::declarative::style as decl_style;
 use crate::{ChromeRefinement, LayoutRefinement, Space};
@@ -81,7 +81,7 @@ impl AspectRatio {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let base_layout = LayoutRefinement::default().relative().w_full();
         let theme = Theme::global(&*cx.app);
         let mut props = decl_style::container_props(
@@ -113,14 +113,14 @@ impl AspectRatio {
 mod tests {
     use super::*;
 
-    use fret_app::App;
     use fret_core::{AppWindowId, Point, Px, Rect, Size};
+    use fret_runtime::Application;
     use fret_ui::element::ElementKind;
 
     #[test]
     fn aspect_ratio_stamps_layout_ratio() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(200.0), Px(120.0)),
@@ -141,7 +141,7 @@ mod tests {
     #[test]
     fn aspect_ratio_with_child_defaults_to_square_ratio() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(200.0), Px(120.0)),
@@ -161,7 +161,7 @@ mod tests {
     #[test]
     fn aspect_ratio_ratio_builder_overrides_default() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(200.0), Px(120.0)),
@@ -183,7 +183,7 @@ mod tests {
     #[test]
     fn aspect_ratio_with_children_defaults_to_square_ratio() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(200.0), Px(120.0)),
@@ -204,7 +204,7 @@ mod tests {
     #[test]
     fn aspect_ratio_preserves_multiple_direct_children_inside_content_host() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(200.0), Px(120.0)),

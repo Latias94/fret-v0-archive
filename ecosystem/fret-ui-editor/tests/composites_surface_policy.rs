@@ -16,17 +16,17 @@ fn editor_composites_expose_explicit_context_access_overloads() {
         (
             "inspector_panel.rs",
             &inspector,
-            "pub fn into_element_in<'a, H: UiHost + 'a, Cx>( self, cx: &mut Cx, toolbar: impl FnOnce(&mut ElementContext<'_, H>, &InspectorPanelCx) -> Vec<AnyElement>, contents: impl FnOnce(&mut ElementContext<'_, H>, &InspectorPanelCx) -> Vec<AnyElement>, ) -> AnyElement where Cx: ElementContextAccess<'a, H>,",
+            "pub fn into_element_in<'a, Cx>( self, cx: &mut Cx, toolbar: impl FnOnce(&mut ElementContext<'_>, &InspectorPanelCx) -> Vec<AnyElement>, contents: impl FnOnce(&mut ElementContext<'_>, &InspectorPanelCx) -> Vec<AnyElement>, ) -> AnyElement where Cx: ElementContextAccess<'a>,",
         ),
         (
             "property_group.rs",
             &property_group,
-            "pub fn into_element_in<'a, H: UiHost + 'a, Cx>( self, cx: &mut Cx, header_actions: impl FnOnce(&mut ElementContext<'_, H>) -> Option<AnyElement>, contents: impl FnOnce(&mut ElementContext<'_, H>) -> Vec<AnyElement>, ) -> AnyElement where Cx: ElementContextAccess<'a, H>,",
+            "pub fn into_element_in<'a, Cx>( self, cx: &mut Cx, header_actions: impl FnOnce(&mut ElementContext<'_>) -> Option<AnyElement>, contents: impl FnOnce(&mut ElementContext<'_>) -> Vec<AnyElement>, ) -> AnyElement where Cx: ElementContextAccess<'a>,",
         ),
         (
             "property_grid.rs",
             &property_grid,
-            "pub fn into_element_in<'a, H: UiHost + 'a, Cx>( self, cx: &mut Cx, rows: impl FnOnce(&mut ElementContext<'_, H>, PropertyGridRowCx) -> Vec<AnyElement>, ) -> AnyElement where Cx: ElementContextAccess<'a, H>,",
+            "pub fn into_element_in<'a, Cx>( self, cx: &mut Cx, rows: impl FnOnce(&mut ElementContext<'_>, PropertyGridRowCx) -> Vec<AnyElement>, ) -> AnyElement where Cx: ElementContextAccess<'a>,",
         ),
     ] {
         let marker = normalize_ws(marker);

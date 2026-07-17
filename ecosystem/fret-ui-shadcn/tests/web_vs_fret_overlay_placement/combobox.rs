@@ -4,10 +4,10 @@ use fret_ui_shadcn::facade as shadcn;
 #[test]
 fn fret_combobox_popover_tracks_trigger_when_underlay_scrolls() {
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme(&mut app);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let mut services = StyleAwareServices::default();
@@ -24,7 +24,7 @@ fn fret_combobox_popover_tracks_trigger_when_underlay_scrolls() {
     let open: Model<bool> = app.models_mut().insert(false);
     let scroll_handle = ScrollHandle::default();
 
-    let render = |cx: &mut ElementContext<'_, App>, open: &Model<bool>| {
+    let render = |cx: &mut ElementContext<'_>, open: &Model<bool>| {
         use fret_ui_shadcn::facade::{Combobox, ComboboxItem};
 
         let value = value.clone();
@@ -256,10 +256,10 @@ fn fret_combobox_popover_tracks_trigger_when_underlay_scrolls() {
 #[test]
 fn fret_combobox_responsive_drawer_blocks_underlay_scroll_on_mobile() {
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme(&mut app);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let mut services = StyleAwareServices::default();
@@ -277,7 +277,7 @@ fn fret_combobox_responsive_drawer_blocks_underlay_scroll_on_mobile() {
     let open: Model<bool> = app.models_mut().insert(false);
     let scroll_handle = ScrollHandle::default();
 
-    let render = |cx: &mut ElementContext<'_, App>, open: &Model<bool>| {
+    let render = |cx: &mut ElementContext<'_>, open: &Model<bool>| {
         use fret_ui_shadcn::facade::{Combobox, ComboboxItem};
 
         let value = value.clone();

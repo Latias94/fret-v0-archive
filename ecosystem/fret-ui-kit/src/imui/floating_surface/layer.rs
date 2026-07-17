@@ -1,5 +1,5 @@
 use fret_ui::element::AnyElement;
-use fret_ui::{ElementContext, GlobalElementId, UiHost};
+use fret_ui::{ElementContext, GlobalElementId};
 
 use super::super::ImUiFacade;
 
@@ -16,8 +16,8 @@ struct FloatWindowLayerMarker {
     layer: GlobalElementId,
 }
 
-pub(super) fn register_floating_layer_child<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn register_floating_layer_child(
+    cx: &mut ElementContext<'_>,
     child_id: GlobalElementId,
 ) {
     if let Some(marker) = cx.inherited_state::<FloatWindowLayerMarker>() {
@@ -27,8 +27,8 @@ pub(super) fn register_floating_layer_child<H: UiHost>(
     }
 }
 
-pub(in crate::imui) fn float_layer_bring_to_front_if_activated<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(in crate::imui) fn float_layer_bring_to_front_if_activated(
+    cx: &mut ElementContext<'_>,
     window_id: GlobalElementId,
 ) {
     if !cx.take_transient_for(window_id, super::KEY_FLOAT_WINDOW_ACTIVATE) {
@@ -42,8 +42,8 @@ pub(in crate::imui) fn float_layer_bring_to_front_if_activated<H: UiHost>(
     });
 }
 
-pub(in crate::imui) fn floating_layer_element<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(in crate::imui) fn floating_layer_element<H>(
+    cx: &mut ElementContext<'_>,
     id: &str,
     f: impl for<'cx2, 'a2> FnOnce(&mut ImUiFacade<'cx2, 'a2, H>),
 ) -> AnyElement {
@@ -57,11 +57,7 @@ pub(in crate::imui) fn floating_layer_element<H: UiHost>(
 
         let mut windows: Vec<AnyElement> = Vec::new();
         {
-            let mut ui = ImUiFacade {
-                cx,
-                out: &mut windows,
-                build_focus: None,
-            };
+            let mut ui = ImUiFacade::<H>::new(cx, &mut windows, None);
             f(&mut ui);
         }
 

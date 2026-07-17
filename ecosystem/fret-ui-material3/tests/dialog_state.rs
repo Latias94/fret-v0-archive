@@ -1,5 +1,5 @@
 use fret_core::{AppWindowId, Point, Px, Rect, Scene, SceneOp, SemanticsRole, Size, UiServices};
-use fret_runtime::{ModelHost, PlatformCapabilities};
+use fret_runtime::PlatformCapabilities;
 use fret_ui::UiTree;
 use fret_ui_kit::{OverlayController, OverlayStackEntryKind};
 use fret_ui_material3::tokens::v30::{DynamicVariant, SchemeMode};
@@ -8,7 +8,7 @@ use fret_ui_material3::{Button, Dialog, DialogAction};
 mod support;
 
 use support::goldens::run_overlay_frame_with_scene_scaled;
-use support::host::{FakeUiServices, TestHost};
+use support::host::{Application, FakeUiServices};
 use support::layout::{semantics_node_id_by_test_id, with_padding};
 use support::theme::apply_material_theme;
 
@@ -44,7 +44,7 @@ fn scene_has_dialog_rise_scale(scene: &Scene) -> bool {
     })
 }
 
-fn visual_bounds_by_test_id(ui: &UiTree<TestHost>, test_id: &str) -> Rect {
+fn visual_bounds_by_test_id(ui: &UiTree, test_id: &str) -> Rect {
     let node = semantics_node_id_by_test_id(ui, test_id)
         .unwrap_or_else(|| panic!("expected semantics node for test_id {test_id}"));
     ui.debug_node_visual_bounds(node)
@@ -61,8 +61,8 @@ fn assert_px_close(actual: f32, expected: f32, context: &str) {
 }
 
 fn render_open_dialog_frame(
-    ui: &mut UiTree<TestHost>,
-    app: &mut TestHost,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn UiServices,
     window: AppWindowId,
     open: fret_runtime::Model<bool>,
@@ -104,13 +104,13 @@ fn render_open_dialog_frame(
 
 #[test]
 fn dialog_panel_exposes_material_parts_relations_and_spacing() {
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let open = app.models_mut().insert(true);
 
@@ -171,13 +171,13 @@ fn dialog_panel_exposes_material_parts_relations_and_spacing() {
 
 #[test]
 fn dialog_scrim_and_panel_animate_on_open_close_frames() {
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let open = app.models_mut().insert(false);
 

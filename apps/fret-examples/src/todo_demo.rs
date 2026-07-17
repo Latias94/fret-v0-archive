@@ -11,6 +11,7 @@ use fret::style::{
     AttributedText, ChromeRefinement, Color, ColorRef, Corners, DashPatternV1, DecorationLineStyle,
     Radius, Space, StrikethroughStyle, TextPaintStyle, TextSpan, ThemeSnapshot,
 };
+use fret_runtime::Application;
 use fret_ui_kit::declarative::model_watch::ModelWatchExt as _;
 use fret_ui_kit::{WidgetStateProperty, WidgetStates};
 
@@ -304,7 +305,7 @@ impl TodoLocals {
 struct TodoDemoView;
 
 impl View for TodoDemoView {
-    fn init(_app: &mut App, _window: WindowId) -> Self {
+    fn init(_app: &mut Application, _window: WindowId) -> Self {
         Self
     }
 
@@ -699,7 +700,7 @@ fn filter_group<'a, Cx>(
     theme: ThemeSnapshot,
 ) -> impl UiChild + use<Cx>
 where
-    Cx: fret::app::ElementContextAccess<'a, App>,
+    Cx: fret::app::ElementContextAccess<'a>,
 {
     let style = shadcn::ToggleGroupStyle::default()
         .item_background(
@@ -751,7 +752,7 @@ fn filter_group_item<'a, Cx>(
     test_id: &str,
 ) -> shadcn::ToggleGroupItem
 where
-    Cx: fret::app::ElementContextAccess<'a, App>,
+    Cx: fret::app::ElementContextAccess<'a>,
 {
     let label = todo_filter_label_text(cx, filter.label()).into_element_in(cx);
     shadcn::ToggleGroupItem::new(filter.value(), [label])
@@ -772,7 +773,7 @@ fn todo_row<'a, Cx>(
     always_show_remove_action: bool,
 ) -> impl UiChild + use<Cx>
 where
-    Cx: fret::app::ElementContextAccess<'a, App>,
+    Cx: fret::app::ElementContextAccess<'a>,
 {
     let row_done = row.done;
     let row_id = row.id;
@@ -990,7 +991,7 @@ pub fn run() -> anyhow::Result<()> {
         .map_err(anyhow::Error::from)
 }
 
-fn install_demo_theme(app: &mut App) {
+fn install_demo_theme(app: &mut Application) {
     shadcn::themes::apply_shadcn_new_york(
         app,
         shadcn::themes::ShadcnBaseColor::Slate,

@@ -1,9 +1,9 @@
 use std::sync::Arc;
 
+use fret_ui::ElementContext;
 use fret_ui::element::{
     AnyElement, CanvasCachePolicy, CanvasProps, LayoutStyle, Length, SizeStyle,
 };
-use fret_ui::{ElementContext, UiHost};
 
 use super::super::commands::DebugDrawCommand;
 use super::super::paint::paint_debug_draw_commands;
@@ -19,8 +19,8 @@ pub(super) fn debug_draw_fill_layout() -> LayoutStyle {
     }
 }
 
-pub(super) fn debug_draw_canvas_element<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn debug_draw_canvas_element(
+    cx: &mut ElementContext<'_>,
     commands: Arc<[DebugDrawCommand]>,
     layout: LayoutStyle,
     clip_to_bounds: bool,

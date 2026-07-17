@@ -2,13 +2,13 @@ use super::*;
 
 pub(super) fn handle_keyboard_text_steps(
     svc: &mut UiDiagnosticsService,
-    app: &App,
+    app: &Application,
     window: AppWindowId,
     step_index: usize,
     step: UiActionStepV2,
     element_runtime: Option<&ElementRuntime>,
     semantics_snapshot: Option<&fret_core::SemanticsSnapshot>,
-    ui: Option<&UiTree<App>>,
+    ui: Option<&UiTree>,
     active: &mut ActiveScript,
     output: &mut UiScriptFrameOutput,
     force_dump_label: &mut Option<String>,
@@ -239,14 +239,14 @@ pub(super) fn handle_keyboard_text_steps(
 
 pub(super) fn handle_type_text_into_step(
     svc: &mut UiDiagnosticsService,
-    app: &App,
+    app: &Application,
     window: AppWindowId,
     window_bounds: Rect,
     step_index: usize,
     step: UiActionStepV2,
     element_runtime: Option<&ElementRuntime>,
     semantics_snapshot: Option<&fret_core::SemanticsSnapshot>,
-    mut ui: Option<&mut UiTree<App>>,
+    mut ui: Option<&mut UiTree>,
     active: &mut ActiveScript,
     output: &mut UiScriptFrameOutput,
     force_dump_label: &mut Option<String>,
@@ -508,14 +508,13 @@ pub(super) fn handle_type_text_into_step(
 
 pub(super) fn handle_set_text_value_step(
     svc: &mut UiDiagnosticsService,
-    app: &mut App,
-    services: &mut dyn fret_core::UiServices,
+    app: &mut Application,
     window: AppWindowId,
     step_index: usize,
     step: UiActionStepV2,
     element_runtime: Option<&ElementRuntime>,
     semantics_snapshot: Option<&fret_core::SemanticsSnapshot>,
-    ui: Option<&mut UiTree<App>>,
+    ui: Option<&mut UiTree>,
     active: &mut ActiveScript,
     output: &mut UiScriptFrameOutput,
     force_dump_label: &mut Option<String>,
@@ -670,8 +669,34 @@ pub(super) fn handle_set_text_value_step(
         return true;
     };
 
+    if let Err(error) = dispatch_diagnostics_semantics_action(
+        ui,
+        app,
+        window,
+        node.id,
+        SemanticsAction::SetValue(fret_core::SemanticsActionValue::Text(text)),
+    ) {
+        *force_dump_label = Some(format!(
+            "script-step-{step_index:04}-set_text_value-semantics-action-failed"
+        ));
+        push_set_text_value_failure_event(
+            svc,
+            app,
+            window,
+            active,
+            "set_text_value.semantics_action_failed",
+            step_index,
+            Some(state.remaining_frames),
+            Some(node),
+        );
+        *stop_script = true;
+        *failure_reason = Some(format!("set_text_value_{error}"));
+        active.v2_step_state = None;
+        output.request_redraw = true;
+        return true;
+    }
+
     active.last_injected_step = Some(step_index.min(u32::MAX as usize) as u32);
-    fret_ui_app::accessibility_actions::set_value_text(ui, app, services, node.id, text.as_str());
     record_focus_trace(
         &mut active.focus_trace,
         app,
@@ -703,14 +728,14 @@ pub(super) fn handle_set_text_value_step(
 
 pub(super) fn handle_paste_text_into_step(
     svc: &mut UiDiagnosticsService,
-    app: &App,
+    app: &Application,
     window: AppWindowId,
     window_bounds: Rect,
     step_index: usize,
     step: UiActionStepV2,
     element_runtime: Option<&ElementRuntime>,
     semantics_snapshot: Option<&fret_core::SemanticsSnapshot>,
-    mut ui: Option<&mut UiTree<App>>,
+    mut ui: Option<&mut UiTree>,
     active: &mut ActiveScript,
     output: &mut UiScriptFrameOutput,
     force_dump_label: &mut Option<String>,
@@ -1150,7 +1175,7 @@ pub(super) fn handle_paste_text_into_step(
 
 fn push_set_text_value_failure_event(
     svc: &UiDiagnosticsService,
-    app: &App,
+    app: &Application,
     window: AppWindowId,
     active: &mut ActiveScript,
     kind: &'static str,
@@ -1255,7 +1280,7 @@ fn selector_resolution_summary_note(
 
 fn push_text_input_timeout_event(
     svc: &UiDiagnosticsService,
-    app: &App,
+    app: &Application,
     window: AppWindowId,
     active: &mut ActiveScript,
     kind: &'static str,

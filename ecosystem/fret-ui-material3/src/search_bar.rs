@@ -9,13 +9,13 @@ use std::sync::Arc;
 use fret_core::{Color, Corners, Edges, Px, SemanticsRole, SvgFit, TextStyle};
 use fret_icons::{IconId, IconRegistry, MISSING_ICON_SVG, ResolvedSvgOwned};
 use fret_runtime::Model;
-use fret_ui::action::{PointerDownCx, PressablePointerDownResult, UiPointerActionHost};
+use fret_ui::action::{PointerDownCx, PressablePointerDownResult};
 use fret_ui::element::{
     AnyElement, ContainerProps, CrossAlign, FlexProps, Length, MainAlign, Overflow,
     PointerRegionProps, PressableA11y, PressableProps, SvgIconProps, TextInputProps,
 };
 use fret_ui::elements::ElementContext;
-use fret_ui::{GlobalElementId, SvgSource, Theme, UiHost};
+use fret_ui::{GlobalElementId, SvgSource, Theme};
 use fret_ui_kit::{
     ColorRef, OverrideSlot, WidgetState, WidgetStateProperty, WidgetStates,
     resolve_override_slot_with,
@@ -340,7 +340,7 @@ impl SearchBar {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         cx.scope(|cx| {
             let part_test_ids = self.test_id.as_ref().map(SearchBarPartTestIds::from_base);
             let chrome_test_id = part_test_ids.as_ref().map(|ids| ids.chrome.clone());
@@ -578,12 +578,10 @@ impl SearchBar {
 
                 if enabled && input_id != GlobalElementId(0) {
                     let input_id_for_focus = input_id;
-                    cx.pressable_on_pointer_down(Arc::new(
-                        move |host: &mut dyn UiPointerActionHost, _action_cx, _down| {
-                            host.request_focus(input_id_for_focus);
-                            PressablePointerDownResult::Continue
-                        },
-                    ));
+                    cx.pressable_on_pointer_down(Arc::new(move |action_cx, _down| {
+                        action_cx.request_focus(input_id_for_focus);
+                        PressablePointerDownResult::Continue
+                    }));
                 }
 
                 let pointer_region = cx.named("pointer_region", |cx| {
@@ -593,45 +591,41 @@ impl SearchBar {
                     props.layout.size.height = Length::Fill;
                     cx.pointer_region(props, move |cx| {
                         let pointer_down_for_down = pointer_down_state.clone();
-                        cx.pointer_region_on_pointer_down(Arc::new(
-                            move |host, action_cx, down| {
-                                pointer_down_for_down.set(Some(down));
-                                host.invalidate(fret_ui::Invalidation::Paint);
-                                host.notify(action_cx);
-                                host.request_redraw(action_cx.window);
-                                false
-                            },
-                        ));
+                        cx.pointer_region_on_pointer_down(Arc::new(move |action_cx, down| {
+                            pointer_down_for_down.set(Some(down));
+                            action_cx.invalidate(fret_ui::Invalidation::Paint);
+                            action_cx.notify();
+                            action_cx.request_redraw();
+                            false
+                        }));
 
                         let pointer_down_for_up = pointer_down_state.clone();
-                        cx.pointer_region_on_pointer_up(Arc::new(move |host, action_cx, up| {
+                        cx.pointer_region_on_pointer_up(Arc::new(move |action_cx, up| {
                             if pointer_down_for_up
                                 .get()
                                 .is_some_and(|down| down.pointer_id == up.pointer_id)
                             {
                                 pointer_down_for_up.set(None);
-                                host.invalidate(fret_ui::Invalidation::Paint);
-                                host.notify(action_cx);
-                                host.request_redraw(action_cx.window);
+                                action_cx.invalidate(fret_ui::Invalidation::Paint);
+                                action_cx.notify();
+                                action_cx.request_redraw();
                             }
                             false
                         }));
 
                         let pointer_down_for_cancel = pointer_down_state.clone();
-                        cx.pointer_region_on_pointer_cancel(Arc::new(
-                            move |host, action_cx, cancel| {
-                                if pointer_down_for_cancel
-                                    .get()
-                                    .is_some_and(|down| down.pointer_id == cancel.pointer_id)
-                                {
-                                    pointer_down_for_cancel.set(None);
-                                    host.invalidate(fret_ui::Invalidation::Paint);
-                                    host.notify(action_cx);
-                                    host.request_redraw(action_cx.window);
-                                }
-                                false
-                            },
-                        ));
+                        cx.pointer_region_on_pointer_cancel(Arc::new(move |action_cx, cancel| {
+                            if pointer_down_for_cancel
+                                .get()
+                                .is_some_and(|down| down.pointer_id == cancel.pointer_id)
+                            {
+                                pointer_down_for_cancel.set(None);
+                                action_cx.invalidate(fret_ui::Invalidation::Paint);
+                                action_cx.notify();
+                                action_cx.request_redraw();
+                            }
+                            false
+                        }));
 
                         let mut row = FlexProps::default();
                         row.layout.size.width = Length::Fill;
@@ -779,8 +773,8 @@ fn search_bar_text_input_chrome(
     style
 }
 
-fn material_search_bar_icon<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn material_search_bar_icon(
+    cx: &mut ElementContext<'_>,
     icon: &IconId,
     size: Px,
     color: Color,
@@ -795,7 +789,7 @@ fn material_search_bar_icon<H: UiHost>(
     cx.svg_icon_props(props)
 }
 
-fn svg_source_for_icon<H: UiHost>(cx: &mut ElementContext<'_, H>, icon: &IconId) -> SvgSource {
+fn svg_source_for_icon(cx: &mut ElementContext<'_>, icon: &IconId) -> SvgSource {
     let resolved = cx
         .app
         .with_global_mut(IconRegistry::default, |icons, _app| {

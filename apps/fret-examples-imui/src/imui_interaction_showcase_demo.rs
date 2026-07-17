@@ -16,6 +16,7 @@ use std::sync::Arc;
 
 use fret::{FretApp, advanced::prelude::*, app::AppLocalStateTxnExt as _, imui::prelude::*};
 use fret_core::Px;
+use fret_runtime::Application;
 use fret_ui::Invalidation;
 use fret_ui::element::AnyElement;
 use fret_ui_kit::{ColorRef, LayoutRefinement, LengthRefinement, Space, UiExt as _, ui};
@@ -129,7 +130,7 @@ pub fn run() -> anyhow::Result<()> {
 }
 
 impl View for ImUiInteractionShowcaseView {
-    fn init(app: &mut KernelApp, _window: AppWindowId) -> Self {
+    fn init(app: &mut Application, _window: AppWindowId) -> Self {
         shadcn::themes::apply_shadcn_new_york(
             app,
             shadcn::themes::ShadcnBaseColor::Slate,
@@ -419,7 +420,7 @@ impl View for ImUiInteractionShowcaseView {
 }
 
 fn render_showcase_header_strip(
-    cx: &mut ElementContext<'_, KernelApp>,
+    cx: &mut ElementContext<'_>,
     active_tab: &str,
     review_mode: Option<Arc<str>>,
     autosave_enabled: bool,
@@ -584,7 +585,7 @@ mod tests {
 
 #[allow(clippy::too_many_arguments)]
 fn render_interaction_lab_card(
-    cx: &mut ElementContext<'_, KernelApp>,
+    cx: &mut ElementContext<'_>,
     pulse_count: LocalState<u32>,
     secondary_pulse_count: LocalState<u32>,
     long_press_count: LocalState<u32>,
@@ -683,7 +684,7 @@ fn render_interaction_lab_card(
         vec![
             status_row,
             summary,
-            ui::container(move |cx: &mut ElementContext<'_, KernelApp>| {
+            ui::container(move |cx: &mut ElementContext<'_>| {
                 imui(cx, move |ui| {
                     let pulse_count = pulse_count.clone();
                     let secondary_pulse_count = secondary_pulse_count.clone();
@@ -1152,7 +1153,7 @@ fn render_interaction_lab_card(
 
 #[allow(clippy::too_many_arguments)]
 fn render_shell_showcase_card(
-    cx: &mut ElementContext<'_, KernelApp>,
+    cx: &mut ElementContext<'_>,
     menu_open_count: LocalState<u32>,
     submenu_toggle_count: LocalState<u32>,
     tab_switch_count: LocalState<u32>,
@@ -1206,7 +1207,7 @@ fn render_shell_showcase_card(
     let body = ui::v_flex(move |cx| {
         vec![
             shell_summary,
-            ui::container(move |cx: &mut ElementContext<'_, KernelApp>| {
+            ui::container(move |cx: &mut ElementContext<'_>| {
                 imui(cx, move |ui| {
                     let menu_open_count = menu_open_count.clone();
                     let submenu_toggle_count = submenu_toggle_count.clone();
@@ -1542,7 +1543,7 @@ fn render_shell_showcase_card(
 }
 
 fn render_showcase_hero(
-    cx: &mut ElementContext<'_, KernelApp>,
+    cx: &mut ElementContext<'_>,
     pulse_count: u32,
     secondary_pulse_count: u32,
     long_press_count: u32,
@@ -1770,10 +1771,7 @@ fn render_showcase_hero(
     )
 }
 
-fn render_timeline_card(
-    cx: &mut ElementContext<'_, KernelApp>,
-    events: &[ShowcaseEvent],
-) -> AnyElement {
+fn render_timeline_card(cx: &mut ElementContext<'_>, events: &[ShowcaseEvent]) -> AnyElement {
     let mut rows = Vec::with_capacity(events.len());
     for (index, event) in events.iter().enumerate() {
         let event_id = event.id;
@@ -1829,7 +1827,7 @@ fn render_timeline_card(
 }
 
 fn render_response_inspector_card(
-    cx: &mut ElementContext<'_, KernelApp>,
+    cx: &mut ElementContext<'_>,
     inspector: &ShowcaseInspectorState,
     pulse_holding: bool,
     drag_active: bool,
@@ -1952,7 +1950,7 @@ fn render_response_inspector_card(
 }
 
 fn showcase_card(
-    cx: &mut ElementContext<'_, KernelApp>,
+    cx: &mut ElementContext<'_>,
     test_id: &'static str,
     eyebrow: &'static str,
     title: &'static str,
@@ -1982,7 +1980,7 @@ fn showcase_card(
 }
 
 fn telemetry_meter(
-    cx: &mut ElementContext<'_, KernelApp>,
+    cx: &mut ElementContext<'_>,
     title: &'static str,
     value: f32,
     max_value: f32,
@@ -2033,7 +2031,7 @@ fn telemetry_meter(
 }
 
 fn compact_metric_tile(
-    cx: &mut ElementContext<'_, KernelApp>,
+    cx: &mut ElementContext<'_>,
     title: &'static str,
     value: impl Into<Arc<str>>,
     detail: impl Into<Arc<str>>,
@@ -2067,7 +2065,7 @@ fn compact_metric_tile(
 }
 
 fn inspector_signal_row(
-    cx: &mut ElementContext<'_, KernelApp>,
+    cx: &mut ElementContext<'_>,
     label: impl Into<Arc<str>>,
     active: bool,
     detail: impl Into<Arc<str>>,
@@ -2120,7 +2118,7 @@ fn inspector_signal_row(
 }
 
 fn inspector_signal_pill(
-    cx: &mut ElementContext<'_, KernelApp>,
+    cx: &mut ElementContext<'_>,
     label: &'static str,
     active: bool,
     detail: impl Into<Arc<str>>,
@@ -2164,7 +2162,7 @@ fn inspector_flag(
 }
 
 fn badge(
-    cx: &mut ElementContext<'_, KernelApp>,
+    cx: &mut ElementContext<'_>,
     label: impl Into<Arc<str>>,
     variant: shadcn::BadgeVariant,
 ) -> AnyElement {
@@ -2172,7 +2170,7 @@ fn badge(
 }
 
 fn push_showcase_event(
-    app: &mut KernelApp,
+    app: &mut Application,
     next_id: &LocalState<u64>,
     timeline: &LocalState<Vec<ShowcaseEvent>>,
     label: impl Into<Arc<str>>,
@@ -2191,7 +2189,7 @@ fn push_showcase_event(
 }
 
 fn record_showcase_response(
-    app: &mut KernelApp,
+    app: &mut Application,
     inspector: &LocalState<ShowcaseInspectorState>,
     source: impl Into<Arc<str>>,
     summary: impl Into<Arc<str>>,
@@ -2209,7 +2207,7 @@ fn record_showcase_response(
     });
 }
 
-fn set_bool_if_changed(app: &mut KernelApp, state: &LocalState<bool>, next: bool) {
+fn set_bool_if_changed(app: &mut Application, state: &LocalState<bool>, next: bool) {
     app.local_state_txn(|tx| {
         if tx.value_or_default(state) != next {
             tx.set(state, next);

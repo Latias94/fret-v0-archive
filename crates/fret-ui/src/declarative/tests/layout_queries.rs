@@ -1,13 +1,12 @@
 use super::*;
 
-use fret_runtime::GlobalsHost;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 #[test]
 fn layout_query_bounds_are_frame_lagged_and_invalidate_view_cache_next_frame() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_view_cache_enabled(true);
@@ -147,7 +146,7 @@ fn layout_query_bounds_are_frame_lagged_and_invalidate_view_cache_next_frame() {
 #[test]
 fn bounds_for_element_reflects_current_frame_layout_after_layout_all() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -220,7 +219,7 @@ fn bounds_for_element_reflects_current_frame_layout_after_layout_all() {
 #[test]
 fn layout_query_region_ignores_origin_and_small_size_jitter_for_invalidation() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 

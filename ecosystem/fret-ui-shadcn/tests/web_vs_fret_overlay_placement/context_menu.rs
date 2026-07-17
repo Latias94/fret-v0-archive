@@ -3,10 +3,10 @@ use super::*;
 #[test]
 fn fret_context_menu_does_not_move_when_underlay_scrolls() {
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme(&mut app);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let mut services = StyleAwareServices::default();
@@ -24,7 +24,7 @@ fn fret_context_menu_does_not_move_when_underlay_scrolls() {
 
     let trigger_test_id = "scroll-underlay-context-menu-trigger";
 
-    let render = |cx: &mut ElementContext<'_, App>, open: &Model<bool>| {
+    let render = |cx: &mut ElementContext<'_>, open: &Model<bool>| {
         use fret_ui_shadcn::facade::{ContextMenu, ContextMenuEntry, ContextMenuItem};
 
         let open = open.clone();

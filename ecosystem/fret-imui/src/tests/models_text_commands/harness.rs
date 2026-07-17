@@ -3,8 +3,8 @@ use super::*;
 pub(super) struct InputTextCommandScenario {
     window: AppWindowId,
     bounds: Rect,
-    pub(super) ui: UiTree<TestHost>,
-    pub(super) app: TestHost,
+    pub(super) ui: UiTree,
+    pub(super) app: Application,
     pub(super) services: FakeTextService,
 }
 
@@ -19,7 +19,7 @@ impl InputTextCommandScenario {
         let mut ui = UiTree::new();
         ui.set_window(window);
 
-        let mut app = TestHost::new();
+        let mut app = Application::new();
         app.set_global(PlatformCapabilities::default());
 
         Self {
@@ -66,12 +66,11 @@ impl InputTextCommandScenario {
     }
 
     pub(super) fn clear_effects(&mut self) {
-        self.app.effects.clear();
+        clear_effects(&mut self.app);
     }
 
-    pub(super) fn commands_for_window(&self) -> Vec<fret_runtime::CommandId> {
-        self.app
-            .effects
+    pub(super) fn commands_for_window(&mut self) -> Vec<fret_runtime::CommandId> {
+        peek_effects(&mut self.app)
             .iter()
             .filter_map(|effect| match effect {
                 Effect::Command {

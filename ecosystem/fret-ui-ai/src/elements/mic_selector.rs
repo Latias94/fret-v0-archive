@@ -11,9 +11,8 @@ use std::sync::Arc;
 
 use fret_core::{Color, FontWeight, Px, TextAlign, TextWrap};
 use fret_runtime::Model;
-use fret_ui::action::ActionCx;
 use fret_ui::element::{AnyElement, SemanticsDecoration, TextProps};
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 use fret_ui_kit::declarative::controllable_state;
 use fret_ui_kit::declarative::icon as decl_icon;
 use fret_ui_kit::declarative::visually_hidden::visually_hidden;
@@ -31,7 +30,7 @@ pub enum MicSelectorChildSlot {
 }
 
 pub type OnMicSelectorValueChange =
-    Arc<dyn Fn(&mut dyn fret_ui::action::UiActionHost, ActionCx, Option<Arc<str>>) + 'static>;
+    Arc<dyn for<'a> Fn(&mut fret_ui::action::ActionCx<'a>, Option<Arc<str>>) + 'static>;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MicSelectorDevice {
@@ -72,18 +71,16 @@ impl std::fmt::Debug for MicSelectorController {
 #[derive(Debug, Clone, Copy)]
 struct MicSelectorAnchorWidth(Option<Px>);
 
-pub fn use_mic_selector_controller<H: UiHost>(
-    cx: &ElementContext<'_, H>,
-) -> Option<MicSelectorController> {
+pub fn use_mic_selector_controller(cx: &ElementContext<'_>) -> Option<MicSelectorController> {
     cx.provided::<MicSelectorController>().cloned()
 }
 
-fn use_mic_selector_anchor_width<H: UiHost>(cx: &ElementContext<'_, H>) -> Option<Px> {
+fn use_mic_selector_anchor_width(cx: &ElementContext<'_>) -> Option<Px> {
     cx.provided::<MicSelectorAnchorWidth>().and_then(|st| st.0)
 }
 
 #[track_caller]
-fn query_model<H: UiHost>(cx: &mut ElementContext<'_, H>) -> Model<String> {
+fn query_model(cx: &mut ElementContext<'_>) -> Model<String> {
     cx.local_model(String::new)
 }
 
@@ -206,14 +203,13 @@ impl MicSelector {
     /// This mirrors the existing AI Elements pattern used elsewhere in the repo: descendants are
     /// built under the nearest provider context, while callers still write an explicit trigger /
     /// content pair.
-    pub fn into_element_with_children<H, F>(
+    pub fn into_element_with_children<F>(
         self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         children: F,
     ) -> AnyElement
     where
-        H: UiHost,
-        F: Fn(&mut ElementContext<'_, H>, MicSelectorChildSlot) -> AnyElement + Clone + 'static,
+        F: Fn(&mut ElementContext<'_>, MicSelectorChildSlot) -> AnyElement + Clone + 'static,
     {
         let open = fret_ui_kit::primitives::popover::PopoverRoot::new()
             .open(self.open.clone())
@@ -258,11 +254,11 @@ impl MicSelector {
         )
     }
 
-    pub fn into_element<H: UiHost>(
+    pub fn into_element(
         self,
-        cx: &mut ElementContext<'_, H>,
-        trigger: impl FnOnce(&mut ElementContext<'_, H>) -> AnyElement,
-        content: impl FnOnce(&mut ElementContext<'_, H>) -> AnyElement,
+        cx: &mut ElementContext<'_>,
+        trigger: impl FnOnce(&mut ElementContext<'_>) -> AnyElement,
+        content: impl FnOnce(&mut ElementContext<'_>) -> AnyElement,
     ) -> AnyElement {
         let open = fret_ui_kit::primitives::popover::PopoverRoot::new()
             .open(self.open.clone())
@@ -363,7 +359,7 @@ impl MicSelectorWithChildren {
         self.children([MicSelectorChild::Content(content)])
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let mut trigger = None;
         let mut content = None;
 
@@ -451,7 +447,7 @@ impl MicSelectorTrigger {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let Some(controller) = use_mic_selector_controller(cx) else {
             return visually_hidden(cx, |_| Vec::<AnyElement>::new());
         };
@@ -467,10 +463,10 @@ impl MicSelectorTrigger {
         }
         children.push(icon);
 
-        let on_activate: fret_ui::action::OnActivate = Arc::new(move |host, action_cx, _| {
-            let _ = host.models_mut().update(&query, |v| v.clear());
-            host.notify(action_cx);
-            host.request_redraw(action_cx.window);
+        let on_activate: fret_ui::action::OnActivate = Arc::new(move |host, _| {
+            let _ = host.update_model(&query, |v| v.clear());
+            host.notify();
+            host.request_redraw();
         });
 
         let mut btn = Button::new("Microphone")
@@ -566,7 +562,7 @@ impl MicSelectorContent {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let mut children = Vec::with_capacity(
             self.children.len()
                 + usize::from(self.input.is_some())
@@ -644,7 +640,7 @@ impl MicSelectorInput {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let Some(controller) = use_mic_selector_controller(cx) else {
             return visually_hidden(cx, |_| Vec::<AnyElement>::new());
         };
@@ -701,7 +697,7 @@ impl MicSelectorValue {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let Some(controller) = use_mic_selector_controller(cx) else {
             return visually_hidden(cx, |_| Vec::<AnyElement>::new());
         };
@@ -784,7 +780,7 @@ impl MicSelectorLabel {
         Self { device }
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
         let label = self.device.label.as_ref();
 
@@ -857,17 +853,15 @@ fn mic_selector_select_action(
     let query_model = controller.query.clone();
     let on_value_change = controller.on_value_change.clone();
 
-    Arc::new(move |host, action_cx, _| {
-        let _ = host
-            .models_mut()
-            .update(&value_model, |v| *v = Some(value.clone()));
-        let _ = host.models_mut().update(&query_model, |v| v.clear());
-        let _ = host.models_mut().update(&open_model, |v| *v = false);
+    Arc::new(move |host, _| {
+        let _ = host.update_model(&value_model, |v| *v = Some(value.clone()));
+        let _ = host.update_model(&query_model, |v| v.clear());
+        let _ = host.update_model(&open_model, |v| *v = false);
         if let Some(cb) = on_value_change.clone() {
-            cb(host, action_cx, Some(value.clone()));
+            cb(host, Some(value.clone()));
         }
-        host.notify(action_cx);
-        host.request_redraw(action_cx.window);
+        host.notify();
+        host.request_redraw();
     })
 }
 
@@ -925,7 +919,7 @@ impl std::fmt::Debug for MicSelectorItemChild {
 }
 
 impl MicSelectorItemChild {
-    fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         match self {
             Self::Label(value) => value.into_element(cx),
             Self::Custom(value) => value,
@@ -1037,9 +1031,9 @@ impl MicSelectorItem {
         self
     }
 
-    fn into_command_item<H: UiHost>(
+    fn into_command_item(
         self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         controller: &MicSelectorController,
         test_id_prefix: Option<&Arc<str>>,
     ) -> CommandItem {
@@ -1230,8 +1224,8 @@ impl MicSelectorList {
             .collect()
     }
 
-    fn resolve_entries<H: UiHost>(
-        cx: &mut ElementContext<'_, H>,
+    fn resolve_entries(
+        cx: &mut ElementContext<'_>,
         controller: &MicSelectorController,
         test_id_prefix: Option<&Arc<str>>,
         entries: Vec<MicSelectorListEntry>,
@@ -1247,8 +1241,8 @@ impl MicSelectorList {
             .collect()
     }
 
-    fn into_element_with_entries<H: UiHost>(
-        cx: &mut ElementContext<'_, H>,
+    fn into_element_with_entries(
+        cx: &mut ElementContext<'_>,
         empty_text: Arc<str>,
         scroll_layout: LayoutRefinement,
         entries: Vec<CommandEntry>,
@@ -1268,13 +1262,12 @@ impl MicSelectorList {
     ///
     /// The closure receives the current device slice and returns explicit selector entries,
     /// preserving the docs-style compound composition while keeping device enumeration app-owned.
-    pub fn into_element_with_children<H, F, I>(
+    pub fn into_element_with_children<F, I>(
         self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         children: F,
     ) -> AnyElement
     where
-        H: UiHost,
         F: FnOnce(Arc<[MicSelectorDevice]>) -> I,
         I: IntoIterator,
         I::Item: Into<MicSelectorListEntry>,
@@ -1303,7 +1296,7 @@ impl MicSelectorList {
         Self::into_element_with_entries(cx, empty_text, scroll_layout, entries)
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let Self {
             empty_text,
             test_id_prefix,
@@ -1371,9 +1364,8 @@ impl<F> MicSelectorListWithChildren<F> {
         self
     }
 
-    pub fn into_element<H, I>(self, cx: &mut ElementContext<'_, H>) -> AnyElement
+    pub fn into_element<I>(self, cx: &mut ElementContext<'_>) -> AnyElement
     where
-        H: UiHost,
         F: FnOnce(Arc<[MicSelectorDevice]>) -> I,
         I: IntoIterator,
         I::Item: Into<MicSelectorListEntry>,
@@ -1401,8 +1393,8 @@ where
 mod tests {
     use super::*;
 
-    use fret_app::App;
     use fret_core::{AppWindowId, Point, Px, Rect, Size};
+    use fret_runtime::Application;
     use fret_ui::element::{ElementKind, TextProps};
 
     fn bounds() -> Rect {
@@ -1462,7 +1454,7 @@ mod tests {
     #[test]
     fn mic_selector_surfaces_use_shared_sm_typography_preset() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let device = MicSelectorDevice::new("usb-mic", "Podcast Mic (1234:abcd)");
         let controller = MicSelectorController {
             devices: std::sync::Arc::from([device.clone()]),
@@ -1510,7 +1502,7 @@ mod tests {
     #[test]
     fn mic_selector_compound_children_surface_builds() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let devices = Arc::from([MicSelectorDevice::new(
             "default",
             "Default Microphone (1234:abcd)",
@@ -1543,7 +1535,7 @@ mod tests {
     #[test]
     fn mic_selector_list_children_builder_builds_typed_item_rows() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let device = MicSelectorDevice::new("usb-mic", "Podcast Mic (1234:abcd)");
         let controller = MicSelectorController {
             devices: Arc::from([device.clone()]),

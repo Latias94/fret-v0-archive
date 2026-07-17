@@ -1,8 +1,8 @@
 impl UiTreeDebugSnapshotV1 {
     fn from_tree(
-        app: &App,
+        app: &Application,
         window: AppWindowId,
-        ui: &UiTree<App>,
+        ui: &UiTree,
         renderer_perf: Option<fret_render::RendererPerfFrameSample>,
         wgpu_hub_report: Option<fret_render::WgpuHubReportFrameSample>,
         wgpu_allocator_report: Option<fret_render::WgpuAllocatorReportFrameSample>,
@@ -112,14 +112,15 @@ impl UiTreeDebugSnapshotV1 {
         });
 
         let resource_loading = {
-            let asset_load = fret_runtime::asset_resolver(app)
-                .map(|service| service.diagnostics_snapshot())
+            let asset_load = fret_runtime::asset_load_diagnostics(app)
+                .ok()
+                .flatten()
                 .filter(|snapshot| snapshot.total_requests > 0)
                 .map(UiAssetLoadDiagnosticsSnapshotV1::from_runtime);
             let asset_reload = UiAssetReloadDiagnosticsSnapshotV1::from_runtime(
-                fret_runtime::asset_reload_epoch(app),
-                fret_runtime::asset_reload_support(app),
-                fret_runtime::asset_reload_status(app),
+                fret_runtime::asset_reload_epoch(app).ok().flatten(),
+                fret_runtime::asset_reload_support(app).ok().flatten(),
+                fret_runtime::asset_reload_status(app).ok().flatten(),
             );
             let font_environment = UiFontEnvironmentDiagnosticsSnapshotV1::from_runtime(
                 app.global::<fret_runtime::BundledFontBaselineSnapshot>(),

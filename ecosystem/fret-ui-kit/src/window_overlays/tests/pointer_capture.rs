@@ -3,8 +3,8 @@ use super::*;
 #[test]
 fn pointer_capture_forces_menu_like_overlay_to_close_and_drop_occlusion() {
     let window = AppWindowId::default();
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let open = app.models_mut().insert(false);
@@ -109,8 +109,8 @@ fn pointer_capture_forces_menu_like_overlay_to_close_and_drop_occlusion() {
 #[test]
 fn pointer_capture_forces_consuming_popover_to_close() {
     let window = AppWindowId::default();
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let open = app.models_mut().insert(false);
@@ -206,8 +206,8 @@ fn pointer_capture_forces_consuming_popover_to_close() {
 #[test]
 fn pointer_capture_hides_hover_overlays_in_same_window() {
     let window = AppWindowId::default();
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let open = app.models_mut().insert(false);
@@ -308,8 +308,8 @@ fn pointer_capture_hides_hover_overlays_in_same_window() {
 #[test]
 fn pointer_capture_restores_hover_overlays_after_release() {
     let window = AppWindowId::default();
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let open = app.models_mut().insert(false);
@@ -456,8 +456,8 @@ fn pointer_capture_restores_hover_overlays_after_release() {
 #[test]
 fn pointer_capture_hides_tooltips_in_same_window() {
     let window = AppWindowId::default();
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let open = app.models_mut().insert(false);
@@ -558,8 +558,8 @@ fn pointer_capture_hides_tooltips_in_same_window() {
 #[test]
 fn pointer_capture_restores_tooltips_after_release() {
     let window = AppWindowId::default();
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let open = app.models_mut().insert(false);
@@ -709,8 +709,8 @@ fn pointer_capture_restores_tooltips_after_release() {
 #[test]
 fn pointer_capture_keeps_noninteractive_hover_overlays_and_tooltips_visible() {
     let window = AppWindowId::default();
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let open = app.models_mut().insert(true);
@@ -848,8 +848,8 @@ fn pointer_capture_keeps_noninteractive_hover_overlays_and_tooltips_visible() {
 #[test]
 fn pointer_capture_multiple_roots_hides_hover_overlays_and_tooltips() {
     let window = AppWindowId::default();
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let open = app.models_mut().insert(false);
@@ -971,7 +971,7 @@ fn pointer_capture_multiple_roots_hides_hover_overlays_and_tooltips() {
                     ..Default::default()
                 },
                 |cx| {
-                    cx.pointer_region_on_pointer_down(Arc::new(move |host, _cx, _down| {
+                    cx.pointer_region_on_pointer_down(Arc::new(move |host, _down| {
                         host.capture_pointer();
                         true
                     }));

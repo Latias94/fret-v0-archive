@@ -43,9 +43,9 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
 
     let on_activate: ui_ai::OnTestActivate = Arc::new({
         let activated = activated.clone();
-        move |host, action_cx, _name| {
-            let _ = host.models_mut().update(&activated, |v| *v = true);
-            host.notify(action_cx);
+        move |host, _name| {
+            let _ = host.update_model(&activated, |v| *v = true);
+            host.notify();
         }
     });
 

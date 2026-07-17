@@ -5,15 +5,15 @@ mod options;
 
 use std::sync::Arc;
 
-use fret_ui::action::{ActionCx, UiActionHost};
+use fret_ui::action::ActionCx;
 use fret_ui::element::AnyElement;
-use fret_ui::{ElementContext, ElementContextAccess, UiHost};
+use fret_ui::{ElementContext, ElementContextAccess};
 
 use element::property_group_element;
 
 pub use options::PropertyGroupOptions;
 
-pub type OnPropertyGroupToggle = Arc<dyn Fn(&mut dyn UiActionHost, ActionCx, bool) + 'static>;
+pub type OnPropertyGroupToggle = Arc<dyn for<'a> Fn(&mut ActionCx<'a>, bool) + 'static>;
 
 #[cfg(test)]
 mod tests;
@@ -45,11 +45,11 @@ impl PropertyGroup {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(
+    pub fn into_element(
         self,
-        cx: &mut ElementContext<'_, H>,
-        header_actions: impl FnOnce(&mut ElementContext<'_, H>) -> Option<AnyElement>,
-        contents: impl FnOnce(&mut ElementContext<'_, H>) -> Vec<AnyElement>,
+        cx: &mut ElementContext<'_>,
+        header_actions: impl FnOnce(&mut ElementContext<'_>) -> Option<AnyElement>,
+        contents: impl FnOnce(&mut ElementContext<'_>) -> Vec<AnyElement>,
     ) -> AnyElement {
         property_group_element(
             cx,
@@ -62,14 +62,14 @@ impl PropertyGroup {
     }
 
     #[track_caller]
-    pub fn into_element_in<'a, H: UiHost + 'a, Cx>(
+    pub fn into_element_in<'a, Cx>(
         self,
         cx: &mut Cx,
-        header_actions: impl FnOnce(&mut ElementContext<'_, H>) -> Option<AnyElement>,
-        contents: impl FnOnce(&mut ElementContext<'_, H>) -> Vec<AnyElement>,
+        header_actions: impl FnOnce(&mut ElementContext<'_>) -> Option<AnyElement>,
+        contents: impl FnOnce(&mut ElementContext<'_>) -> Vec<AnyElement>,
     ) -> AnyElement
     where
-        Cx: ElementContextAccess<'a, H>,
+        Cx: ElementContextAccess<'a>,
     {
         self.into_element(cx.elements(), header_actions, contents)
     }

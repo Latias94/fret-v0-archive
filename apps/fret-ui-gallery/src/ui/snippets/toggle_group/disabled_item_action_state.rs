@@ -8,8 +8,8 @@ use fret_ui_kit::primitives::control_registry::ControlId;
 use fret_ui_shadcn::{facade as shadcn, prelude::*};
 use std::sync::Arc;
 
-fn text_item<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn text_item(
+    cx: &mut ElementContext<'_>,
     value: &'static str,
     label: &'static str,
     disabled: bool,

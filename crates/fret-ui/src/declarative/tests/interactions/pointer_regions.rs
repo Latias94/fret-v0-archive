@@ -3,7 +3,7 @@ use super::*;
 #[test]
 fn declarative_pointer_region_can_capture_and_receive_move_up() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -27,43 +27,37 @@ fn declarative_pointer_region_can_capture_and_receive_move_up() {
             let counter_up = counter.clone();
 
             let on_down = Arc::new(
-                move |host: &mut dyn crate::action::UiPointerActionHost,
-                      cx: crate::action::ActionCx,
+                move |action_cx: &mut crate::action::PointerActionCx<'_>,
                       down: crate::action::PointerDownCx| {
                     if down.button != MouseButton::Left {
                         return false;
                     }
-                    host.capture_pointer();
-                    let _ = host
-                        .models_mut()
-                        .update(&counter_down, |v: &mut u32| *v = v.saturating_add(1));
-                    host.request_redraw(cx.window);
+                    action_cx.capture_pointer();
+                    let _ = action_cx
+                        .update_model(&counter_down, |v: &mut u32| *v = v.saturating_add(1));
+                    action_cx.request_redraw();
                     true
                 },
             );
 
             let on_move = Arc::new(
-                move |host: &mut dyn crate::action::UiPointerActionHost,
-                      _cx: crate::action::ActionCx,
+                move |action_cx: &mut crate::action::PointerActionCx<'_>,
                       _mv: crate::action::PointerMoveCx| {
-                    let _ = host
-                        .models_mut()
-                        .update(&counter_move, |v: &mut u32| *v = v.saturating_add(10));
+                    let _ = action_cx
+                        .update_model(&counter_move, |v: &mut u32| *v = v.saturating_add(10));
                     true
                 },
             );
 
             let on_up = Arc::new(
-                move |host: &mut dyn crate::action::UiPointerActionHost,
-                      cx: crate::action::ActionCx,
+                move |action_cx: &mut crate::action::PointerActionCx<'_>,
                       up: crate::action::PointerUpCx| {
                     if up.button == MouseButton::Left {
-                        host.release_pointer_capture();
+                        action_cx.release_pointer_capture();
                     }
-                    let _ = host
-                        .models_mut()
-                        .update(&counter_up, |v: &mut u32| *v = v.saturating_add(100));
-                    host.request_redraw(cx.window);
+                    let _ = action_cx
+                        .update_model(&counter_up, |v: &mut u32| *v = v.saturating_add(100));
+                    action_cx.request_redraw();
                     true
                 },
             );
@@ -140,7 +134,7 @@ fn declarative_pointer_region_can_capture_and_receive_move_up() {
 #[test]
 fn declarative_pointer_region_pointer_down_runs_when_descendant_pressable_stops_bubble() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -161,16 +155,14 @@ fn declarative_pointer_region_pointer_down_runs_when_descendant_pressable_stops_
         |cx| {
             let counter = counter.clone();
             let on_down = Arc::new(
-                move |host: &mut dyn crate::action::UiPointerActionHost,
-                      cx: crate::action::ActionCx,
+                move |action_cx: &mut crate::action::PointerActionCx<'_>,
                       down: crate::action::PointerDownCx| {
                     if down.button != MouseButton::Left {
                         return false;
                     }
-                    let _ = host
-                        .models_mut()
-                        .update(&counter, |v: &mut u32| *v = v.saturating_add(1));
-                    host.request_redraw(cx.window);
+                    let _ =
+                        action_cx.update_model(&counter, |v: &mut u32| *v = v.saturating_add(1));
+                    action_cx.request_redraw();
                     false
                 },
             );
@@ -218,7 +210,7 @@ fn declarative_pointer_region_pointer_down_runs_when_descendant_pressable_stops_
 #[test]
 fn pointer_down_payload_marks_hit_is_text_input_for_text_input_region_descendants() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -239,13 +231,11 @@ fn pointer_down_payload_marks_hit_is_text_input_for_text_input_region_descendant
         |cx| {
             let seen = seen.clone();
             let on_down = Arc::new(
-                move |host: &mut dyn crate::action::UiPointerActionHost,
-                      cx: crate::action::ActionCx,
+                move |action_cx: &mut crate::action::PointerActionCx<'_>,
                       down: crate::action::PointerDownCx| {
-                    let _ = host
-                        .models_mut()
-                        .update(&seen, |v: &mut bool| *v = down.hit_is_text_input);
-                    host.request_redraw(cx.window);
+                    let _ =
+                        action_cx.update_model(&seen, |v: &mut bool| *v = down.hit_is_text_input);
+                    action_cx.request_redraw();
                     false
                 },
             );
@@ -293,7 +283,7 @@ fn pointer_down_payload_marks_hit_is_text_input_for_text_input_region_descendant
 #[test]
 fn pointer_down_payload_marks_hit_is_pressable_for_pressable_descendants() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -319,19 +309,17 @@ fn pointer_down_payload_marks_hit_is_pressable_for_pressable_descendants() {
             let seen_target = seen_target.clone();
             let seen_descendant = seen_descendant.clone();
             let on_down = Arc::new(
-                move |host: &mut dyn crate::action::UiPointerActionHost,
-                      cx: crate::action::ActionCx,
+                move |action_cx: &mut crate::action::PointerActionCx<'_>,
                       down: crate::action::PointerDownCx| {
-                    let _ = host
-                        .models_mut()
-                        .update(&seen, |v: &mut bool| *v = down.hit_is_pressable);
-                    let _ = host.models_mut().update(&seen_target, |v| {
+                    let _ =
+                        action_cx.update_model(&seen, |v: &mut bool| *v = down.hit_is_pressable);
+                    let _ = action_cx.update_model(&seen_target, |v| {
                         *v = down.hit_pressable_target;
                     });
-                    let _ = host.models_mut().update(&seen_descendant, |v| {
+                    let _ = action_cx.update_model(&seen_descendant, |v| {
                         *v = Some(down.hit_pressable_target_in_descendant_subtree);
                     });
-                    host.request_redraw(cx.window);
+                    action_cx.request_redraw();
                     false
                 },
             );
@@ -397,7 +385,7 @@ fn pointer_down_payload_marks_hit_is_pressable_for_pressable_descendants() {
 #[test]
 fn pointer_up_payload_exposes_pressable_hit_target_from_pointer_down() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -421,21 +409,19 @@ fn pointer_up_payload_exposes_pressable_hit_target_from_pointer_down() {
             let seen_target = seen_target.clone();
             let seen_descendant = seen_descendant.clone();
             let on_down = Arc::new(
-                move |_host: &mut dyn crate::action::UiPointerActionHost,
-                      _cx: crate::action::ActionCx,
+                move |_action_cx: &mut crate::action::PointerActionCx<'_>,
                       _down: crate::action::PointerDownCx| { false },
             );
             let on_up = Arc::new(
-                move |host: &mut dyn crate::action::UiPointerActionHost,
-                      cx: crate::action::ActionCx,
+                move |action_cx: &mut crate::action::PointerActionCx<'_>,
                       up: crate::action::PointerUpCx| {
-                    let _ = host.models_mut().update(&seen_target, |v| {
+                    let _ = action_cx.update_model(&seen_target, |v| {
                         *v = up.down_hit_pressable_target;
                     });
-                    let _ = host.models_mut().update(&seen_descendant, |v| {
+                    let _ = action_cx.update_model(&seen_descendant, |v| {
                         *v = Some(up.down_hit_pressable_target_in_descendant_subtree);
                     });
-                    host.request_redraw(cx.window);
+                    action_cx.request_redraw();
                     false
                 },
             );
@@ -515,7 +501,7 @@ fn pointer_up_payload_exposes_pressable_hit_target_from_pointer_down() {
 #[test]
 fn pointer_payload_distinguishes_descendant_from_ancestor_pressable_targets() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -548,32 +534,30 @@ fn pointer_payload_distinguishes_descendant_from_ancestor_pressable_targets() {
             let inner_pressable_id = inner_pressable_id.clone();
 
             let on_down = Arc::new(
-                move |host: &mut dyn crate::action::UiPointerActionHost,
-                      cx: crate::action::ActionCx,
+                move |action_cx: &mut crate::action::PointerActionCx<'_>,
                       down: crate::action::PointerDownCx| {
-                    host.capture_pointer();
-                    let _ = host.models_mut().update(&seen_down_target, |v| {
+                    action_cx.capture_pointer();
+                    let _ = action_cx.update_model(&seen_down_target, |v| {
                         *v = down.hit_pressable_target;
                     });
-                    let _ = host.models_mut().update(&seen_down_descendant, |v| {
+                    let _ = action_cx.update_model(&seen_down_descendant, |v| {
                         *v = Some(down.hit_pressable_target_in_descendant_subtree);
                     });
-                    host.request_redraw(cx.window);
+                    action_cx.request_redraw();
                     false
                 },
             );
             let on_up = Arc::new(
-                move |host: &mut dyn crate::action::UiPointerActionHost,
-                      cx: crate::action::ActionCx,
+                move |action_cx: &mut crate::action::PointerActionCx<'_>,
                       up: crate::action::PointerUpCx| {
-                    host.release_pointer_capture();
-                    let _ = host.models_mut().update(&seen_up_target, |v| {
+                    action_cx.release_pointer_capture();
+                    let _ = action_cx.update_model(&seen_up_target, |v| {
                         *v = up.down_hit_pressable_target;
                     });
-                    let _ = host.models_mut().update(&seen_up_descendant, |v| {
+                    let _ = action_cx.update_model(&seen_up_descendant, |v| {
                         *v = Some(up.down_hit_pressable_target_in_descendant_subtree);
                     });
-                    host.request_redraw(cx.window);
+                    action_cx.request_redraw();
                     false
                 },
             );
@@ -762,7 +746,7 @@ fn pointer_payload_distinguishes_descendant_from_ancestor_pressable_targets() {
 #[test]
 fn declarative_pointer_region_can_handle_pointer_cancel() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -785,32 +769,29 @@ fn declarative_pointer_region_can_handle_pointer_cancel() {
             let counter_cancel = counter.clone();
 
             let on_down = Arc::new(
-                move |host: &mut dyn crate::action::UiPointerActionHost,
-                      cx: crate::action::ActionCx,
+                move |action_cx: &mut crate::action::PointerActionCx<'_>,
                       down: crate::action::PointerDownCx| {
                     if down.button != MouseButton::Left {
                         return false;
                     }
-                    host.capture_pointer();
-                    let _ = host
-                        .models_mut()
-                        .update(&counter_down, |v: &mut u32| *v = v.saturating_add(1));
-                    host.request_redraw(cx.window);
+                    action_cx.capture_pointer();
+                    let _ = action_cx
+                        .update_model(&counter_down, |v: &mut u32| *v = v.saturating_add(1));
+                    action_cx.request_redraw();
                     true
                 },
             );
 
             let on_cancel = Arc::new(
-                move |host: &mut dyn crate::action::UiPointerActionHost,
-                      cx: crate::action::ActionCx,
+                move |action_cx: &mut crate::action::PointerActionCx<'_>,
                       cancel: crate::action::PointerCancelCx| {
-                    host.release_pointer_capture();
-                    let _ = host.models_mut().update(&counter_cancel, |v: &mut u32| {
+                    action_cx.release_pointer_capture();
+                    let _ = action_cx.update_model(&counter_cancel, |v: &mut u32| {
                         *v = v.saturating_add(match cancel.reason {
                             fret_core::PointerCancelReason::LeftWindow => 100,
                         })
                     });
-                    host.request_redraw(cx.window);
+                    action_cx.request_redraw();
                     true
                 },
             );
@@ -871,7 +852,7 @@ fn declarative_pointer_region_can_handle_pointer_cancel() {
 #[test]
 fn declarative_pointer_region_can_handle_wheel() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -892,13 +873,11 @@ fn declarative_pointer_region_can_handle_wheel() {
         |cx| {
             let counter_wheel = counter.clone();
             let on_wheel = Arc::new(
-                move |host: &mut dyn crate::action::UiPointerActionHost,
-                      cx: crate::action::ActionCx,
+                move |action_cx: &mut crate::action::PointerActionCx<'_>,
                       _wheel: crate::action::WheelCx| {
-                    let _ = host
-                        .models_mut()
-                        .update(&counter_wheel, |v: &mut u32| *v = v.saturating_add(1));
-                    host.request_redraw(cx.window);
+                    let _ = action_cx
+                        .update_model(&counter_wheel, |v: &mut u32| *v = v.saturating_add(1));
+                    action_cx.request_redraw();
                     true
                 },
             );
@@ -935,7 +914,7 @@ fn declarative_pointer_region_can_handle_wheel() {
 #[test]
 fn declarative_pointer_region_can_handle_pinch_gesture() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -956,13 +935,11 @@ fn declarative_pointer_region_can_handle_pinch_gesture() {
         |cx| {
             let counter_pinch = counter.clone();
             let on_pinch = Arc::new(
-                move |host: &mut dyn crate::action::UiPointerActionHost,
-                      cx: crate::action::ActionCx,
+                move |action_cx: &mut crate::action::PointerActionCx<'_>,
                       _pinch: crate::action::PinchGestureCx| {
-                    let _ = host
-                        .models_mut()
-                        .update(&counter_pinch, |v: &mut u32| *v = v.saturating_add(1));
-                    host.request_redraw(cx.window);
+                    let _ = action_cx
+                        .update_model(&counter_pinch, |v: &mut u32| *v = v.saturating_add(1));
+                    action_cx.request_redraw();
                     true
                 },
             );
@@ -999,7 +976,7 @@ fn declarative_pointer_region_can_handle_pinch_gesture() {
 #[test]
 fn declarative_internal_drag_region_can_handle_internal_drag_events() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -1026,20 +1003,18 @@ fn declarative_internal_drag_region_can_handle_internal_drag_events() {
             props.layout.size.height = Length::Fill;
             vec![cx.internal_drag_region(props, |cx| {
                 cx.internal_drag_region_on_internal_drag(Arc::new(
-                    move |host: &mut dyn crate::action::UiDragActionHost,
-                          acx: crate::action::ActionCx,
+                    move |action_cx: &mut crate::action::DragActionCx<'_>,
                           drag: crate::action::InternalDragCx| {
-                        let Some(session) = host.drag(drag.pointer_id) else {
+                        let Some(session) = action_cx.drag(drag.pointer_id) else {
                             return false;
                         };
                         if session.kind != drag_kind {
                             return false;
                         }
                         if drag.kind == fret_core::InternalDragKind::Over {
-                            let _ = host
-                                .models_mut()
-                                .update(&counter, |v: &mut u32| *v = v.saturating_add(1));
-                            host.request_redraw(acx.window);
+                            let _ = action_cx
+                                .update_model(&counter, |v: &mut u32| *v = v.saturating_add(1));
+                            action_cx.request_redraw();
                             return true;
                         }
                         false
@@ -1082,7 +1057,7 @@ fn declarative_internal_drag_region_can_handle_internal_drag_events() {
 #[test]
 fn declarative_internal_drag_region_can_install_route_anchor() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -1125,7 +1100,7 @@ fn declarative_internal_drag_region_can_install_route_anchor() {
 #[test]
 fn internal_drag_after_raw_rebuild_does_not_route_to_detached_stale_frame_region() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -1152,20 +1127,18 @@ fn internal_drag_after_raw_rebuild_does_not_route_to_detached_stale_frame_region
             props.layout.size.height = Length::Fill;
             vec![cx.internal_drag_region(props, |cx| {
                 cx.internal_drag_region_on_internal_drag(Arc::new(
-                    move |host: &mut dyn crate::action::UiDragActionHost,
-                          acx: crate::action::ActionCx,
+                    move |action_cx: &mut crate::action::DragActionCx<'_>,
                           drag: crate::action::InternalDragCx| {
-                        let Some(session) = host.drag(drag.pointer_id) else {
+                        let Some(session) = action_cx.drag(drag.pointer_id) else {
                             return false;
                         };
                         if session.kind != drag_kind {
                             return false;
                         }
                         if drag.kind == fret_core::InternalDragKind::Over {
-                            let _ = host
-                                .models_mut()
-                                .update(&counter, |v: &mut u32| *v = v.saturating_add(1));
-                            host.request_redraw(acx.window);
+                            let _ = action_cx
+                                .update_model(&counter, |v: &mut u32| *v = v.saturating_add(1));
+                            action_cx.request_redraw();
                             return true;
                         }
                         false
@@ -1246,7 +1219,7 @@ fn internal_drag_after_raw_rebuild_does_not_route_to_detached_stale_frame_region
 #[test]
 fn declarative_command_availability_hooks_participate_in_dispatch_path_queries() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -1267,11 +1240,11 @@ fn declarative_command_availability_hooks_participate_in_dispatch_path_queries()
                     let id = cx.root_id();
                     cx.command_on_command_availability_for(
                         id,
-                        Arc::new(|_host, acx, command| {
+                        Arc::new(|acx, command| {
                             if command.as_str() != "edit.copy" {
                                 return crate::widget::CommandAvailability::NotHandled;
                             }
-                            if !acx.focus_in_subtree {
+                            if !acx.focus_in_subtree() {
                                 return crate::widget::CommandAvailability::NotHandled;
                             }
                             crate::widget::CommandAvailability::Available
@@ -1305,7 +1278,7 @@ fn declarative_command_availability_hooks_participate_in_dispatch_path_queries()
 #[test]
 fn declarative_pointer_region_hook_can_request_focus_for_other_element() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -1347,11 +1320,11 @@ fn declarative_pointer_region_hook_can_request_focus_for_other_element() {
                             ..Default::default()
                         },
                         |cx| {
-                            cx.pointer_region_on_pointer_down(Arc::new(move |host, _cx, down| {
+                            cx.pointer_region_on_pointer_down(Arc::new(move |action_cx, down| {
                                 if down.button != MouseButton::Left {
                                     return false;
                                 }
-                                host.request_focus(target);
+                                action_cx.request_focus(target);
                                 true
                             }));
                             vec![]
@@ -1395,14 +1368,14 @@ fn declarative_pointer_region_focus_request_ignores_stale_detached_node_entry() 
     #[derive(Default)]
     struct DetachedDummy;
 
-    impl<H: UiHost> Widget<H> for DetachedDummy {
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+    impl Widget for DetachedDummy {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             cx.available
         }
     }
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -1449,11 +1422,11 @@ fn declarative_pointer_region_focus_request_ignores_stale_detached_node_entry() 
                             ..Default::default()
                         },
                         |cx| {
-                            cx.pointer_region_on_pointer_down(Arc::new(move |host, _cx, down| {
+                            cx.pointer_region_on_pointer_down(Arc::new(move |action_cx, down| {
                                 if down.button != MouseButton::Left {
                                     return false;
                                 }
-                                host.request_focus(target);
+                                action_cx.request_focus(target);
                                 true
                             }));
                             vec![]
@@ -1510,7 +1483,7 @@ fn declarative_pointer_region_focus_request_ignores_stale_detached_node_entry() 
 #[test]
 fn declarative_pointer_region_capture_phase_pointer_moves_do_not_double_dispatch() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -1532,13 +1505,10 @@ fn declarative_pointer_region_capture_phase_pointer_moves_do_not_double_dispatch
         |cx| {
             let on_move = Arc::new({
                 let moves = moves.clone();
-                move |host: &mut dyn crate::action::UiPointerActionHost,
-                      cx: crate::action::ActionCx,
+                move |action_cx: &mut crate::action::PointerActionCx<'_>,
                       _mv: crate::action::PointerMoveCx| {
-                    let _ = host
-                        .models_mut()
-                        .update(&moves, |v: &mut u32| *v = v.saturating_add(1));
-                    host.request_redraw(cx.window);
+                    let _ = action_cx.update_model(&moves, |v: &mut u32| *v = v.saturating_add(1));
+                    action_cx.request_redraw();
                     false
                 }
             });

@@ -7,7 +7,7 @@ use fret_core::{Axis, Edges, Px};
 use fret_ui::element::{
     AnyElement, CrossAlign, FlexProps, LayoutStyle, Length, MainAlign, SizeStyle,
 };
-use fret_ui::{ElementContext, GlobalElementId, Invalidation, UiHost};
+use fret_ui::{ElementContext, GlobalElementId, Invalidation};
 use fret_ui_kit::declarative::ModelWatchExt as _;
 use fret_ui_kit::headless::text_assist::{
     active_match_index, controller_with_active_item_id, input_owned_text_assist_semantics,
@@ -28,10 +28,7 @@ use crate::controls::{TextField, TextFieldAssistiveSemantics};
 const TEXT_ASSIST_ROOT_GAP: Px = Px(6.0);
 
 impl TextAssistField {
-    pub(super) fn into_element_keyed<H: UiHost>(
-        self,
-        cx: &mut ElementContext<'_, H>,
-    ) -> AnyElement {
+    pub(super) fn into_element_keyed(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let TextAssistField {
             query_model,
             dismissed_query_model,

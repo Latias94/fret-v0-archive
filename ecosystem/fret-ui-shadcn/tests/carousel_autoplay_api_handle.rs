@@ -1,5 +1,5 @@
-use fret_app::App;
 use fret_core::{AppWindowId, Event, FrameId, Point, Px, Rect, Size as CoreSize, TimerToken};
+use fret_runtime::Application;
 use fret_runtime::{Effect, Model};
 use fret_ui::tree::UiTree;
 use fret_ui_kit::{LayoutRefinement, MetricRef, OverlayController, Space};
@@ -19,8 +19,8 @@ fn window_bounds() -> Rect {
 }
 
 fn render_frame(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     window: AppWindowId,
     bounds: Rect,
@@ -68,7 +68,10 @@ fn render_frame(
     ui.layout_all(app, services, bounds, 1.0);
 }
 
-fn take_last_timer_after(app: &mut App, window: AppWindowId) -> Option<(TimerToken, Duration)> {
+fn take_last_timer_after(
+    app: &mut Application,
+    window: AppWindowId,
+) -> Option<(TimerToken, Duration)> {
     app.flush_effects()
         .into_iter()
         .filter_map(|e| match e {
@@ -83,7 +86,7 @@ fn take_last_timer_after(app: &mut App, window: AppWindowId) -> Option<(TimerTok
         .last()
 }
 
-fn flush_contains_set_timer(app: &mut App, window: AppWindowId) -> bool {
+fn flush_contains_set_timer(app: &mut Application, window: AppWindowId) -> bool {
     app.flush_effects().into_iter().any(|e| {
         matches!(
             e,
@@ -100,8 +103,8 @@ fn carousel_autoplay_stop_on_interaction_stops_after_slide_receives_focus() {
     let window = AppWindowId::default();
     let bounds = window_bounds();
 
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = StyleAwareServices::default();
 
@@ -109,8 +112,8 @@ fn carousel_autoplay_stop_on_interaction_stops_after_slide_receives_focus() {
     let opts = shadcn::CarouselOptions::default();
 
     fn render_focus_stop_frame(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn fret_core::UiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -235,8 +238,8 @@ fn carousel_autoplay_api_handle_publishes_and_accepts_stop_reset() {
     let window = AppWindowId::default();
     let bounds = window_bounds();
 
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = StyleAwareServices::default();
 
@@ -323,8 +326,8 @@ fn carousel_autoplay_api_handle_accepts_pause_and_play() {
     let window = AppWindowId::default();
     let bounds = window_bounds();
 
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = StyleAwareServices::default();
 
@@ -399,8 +402,8 @@ fn carousel_autoplay_stop_on_last_snap_stops_after_reaching_last_snap() {
     let window = AppWindowId::default();
     let bounds = window_bounds();
 
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = StyleAwareServices::default();
 
@@ -408,8 +411,8 @@ fn carousel_autoplay_stop_on_last_snap_stops_after_reaching_last_snap() {
     let opts = shadcn::CarouselOptions::default().loop_enabled(false);
 
     fn render_stop_on_last_snap_frame(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn fret_core::UiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -476,7 +479,7 @@ fn carousel_autoplay_stop_on_last_snap_stops_after_reaching_last_snap() {
         .flatten()
         .expect("expected CarouselAutoplayApi handle to be published");
 
-    let (token, _) = take_last_timer_after(&mut app, window)
+    let (mut token, _) = take_last_timer_after(&mut app, window)
         .expect("expected autoplay to arm a timer via Effect::SetTimer");
 
     for _ in 0..10 {
@@ -505,9 +508,9 @@ fn carousel_autoplay_stop_on_last_snap_stops_after_reaching_last_snap() {
             return;
         }
 
-        // Drain any rescheduled timer effects so they don't accumulate across the loop and
-        // trip the "no reschedule after stopping" assertion.
-        let _ = app.flush_effects();
+        token = take_last_timer_after(&mut app, window)
+            .expect("expected autoplay to reschedule with a fresh timer token")
+            .0;
     }
 
     panic!(
@@ -521,8 +524,8 @@ fn carousel_autoplay_per_snap_delays_reschedule_timer_after_with_expected_values
     let window = AppWindowId::default();
     let bounds = window_bounds();
 
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = StyleAwareServices::default();
 

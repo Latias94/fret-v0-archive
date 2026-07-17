@@ -1,9 +1,9 @@
 use std::sync::Arc;
 
-use fret::advanced::KernelApp;
 use fret::advanced::driver::{ViewElements, ui_app_with_hooks};
 use fret::advanced::text;
 use fret_core::{AppWindowId, Px};
+use fret_runtime::Application;
 use fret_ui::ElementContext;
 use fret_ui::element::AnyElement;
 use fret_ui_kit::{LayoutRefinement, Space, ui};
@@ -11,10 +11,7 @@ use fret_ui_shadcn::facade as shadcn;
 
 struct ExtrasMarqueePerfState;
 
-fn marquee_perf_title_text(
-    cx: &mut ElementContext<'_, KernelApp>,
-    text: impl Into<Arc<str>>,
-) -> AnyElement {
+fn marquee_perf_title_text(cx: &mut ElementContext<'_>, text: impl Into<Arc<str>>) -> AnyElement {
     text::section_chrome_label(cx, text)
 }
 
@@ -26,11 +23,11 @@ pub fn run() -> anyhow::Result<()> {
         .map_err(anyhow::Error::from)
 }
 
-fn init_window(_app: &mut KernelApp, _window: AppWindowId) -> ExtrasMarqueePerfState {
+fn init_window(_app: &mut Application, _window: AppWindowId) -> ExtrasMarqueePerfState {
     ExtrasMarqueePerfState
 }
 
-fn view(cx: &mut ElementContext<'_, KernelApp>, _st: &mut ExtrasMarqueePerfState) -> ViewElements {
+fn view(cx: &mut ElementContext<'_>, _st: &mut ExtrasMarqueePerfState) -> ViewElements {
     let marquee = shadcn::extras::Marquee::new([
         "Alpha", "Beta", "Gamma", "Delta", "Epsilon", "Zeta", "Eta", "Theta",
     ])

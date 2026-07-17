@@ -8,7 +8,7 @@ use fret_ui::element::{
     SemanticsProps, StackProps,
 };
 use fret_ui::scroll::{ScrollHandle, ScrollStrategy, VirtualListScrollHandle};
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 use fret_ui_kit::declarative::style as decl_style;
 use fret_ui_kit::ui;
 use fret_ui_kit::{Items, Justify, LayoutRefinement, Space};
@@ -54,15 +54,13 @@ struct ConversationRuntimeState {
     initialized: bool,
 }
 
-pub(crate) fn use_conversation_context<H: UiHost>(
-    cx: &ElementContext<'_, H>,
-) -> Option<ConversationContext> {
+pub(crate) fn use_conversation_context(cx: &ElementContext<'_>) -> Option<ConversationContext> {
     cx.inherited_state::<ConversationLocalState>()
         .and_then(|state| state.context.clone())
 }
 
-pub(crate) fn conversation_slot_placeholder<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(crate) fn conversation_slot_placeholder(
+    cx: &mut ElementContext<'_>,
     slot_key: &'static str,
     semantics: Option<SemanticsDecoration>,
     children: Vec<AnyElement>,
@@ -82,8 +80,8 @@ pub(crate) fn conversation_slot_placeholder<H: UiHost>(
     slot
 }
 
-fn content_with_default_layout<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn content_with_default_layout(
+    cx: &mut ElementContext<'_>,
     theme: &Theme,
     content_padding: Space,
     content_gap: Space,
@@ -152,8 +150,8 @@ fn resolve_conversation_root_children(children: Vec<AnyElement>) -> ResolvedConv
     resolved
 }
 
-fn conversation_scroll_handle<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn conversation_scroll_handle(
+    cx: &mut ElementContext<'_>,
     provided_handle: Option<ScrollHandle>,
 ) -> ScrollHandle {
     cx.root_state(ConversationRuntimeState::default, |state| {
@@ -164,8 +162,8 @@ fn conversation_scroll_handle<H: UiHost>(
     })
 }
 
-fn render_conversation_root<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn render_conversation_root(
+    cx: &mut ElementContext<'_>,
     theme: &Theme,
     layout: LayoutRefinement,
     content_padding: Space,
@@ -315,13 +313,12 @@ fn render_conversation_root<H: UiHost>(
                 ));
             } else if show_scroll_to_bottom_button && !effectively_at_bottom {
                 let handle_for_button = handle.clone();
-                let on_activate: OnActivate =
-                    std::sync::Arc::new(move |host, action_cx, _reason| {
-                        let max = handle_for_button.max_offset();
-                        let cur = handle_for_button.offset();
-                        handle_for_button.scroll_to_offset(Point::new(cur.x, max.y));
-                        host.request_redraw(action_cx.window);
-                    });
+                let on_activate: OnActivate = std::sync::Arc::new(move |host, _reason| {
+                    let max = handle_for_button.max_offset();
+                    let cur = handle_for_button.offset();
+                    handle_for_button.scroll_to_offset(Point::new(cur.x, max.y));
+                    host.request_redraw();
+                });
 
                 let button = Button::new("")
                     .a11y_label("Scroll to bottom")
@@ -448,7 +445,7 @@ impl ConversationContent {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
         let content = content_with_default_layout(
             cx,
@@ -555,7 +552,7 @@ impl ConversationTranscript {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         #[derive(Debug, Default, Clone)]
         struct ConversationState {
             handle: VirtualListScrollHandle,
@@ -726,9 +723,9 @@ impl ConversationTranscript {
 
                 if show_scroll_to_bottom_button && !effectively_at_bottom {
                     let handle_for_button = handle.clone();
-                    let on_activate: OnActivate = std::sync::Arc::new(move |host, cx, _reason| {
+                    let on_activate: OnActivate = std::sync::Arc::new(move |host, _reason| {
                         handle_for_button.scroll_to_item(usize::MAX, ScrollStrategy::End);
-                        host.request_redraw(cx.window);
+                        host.request_redraw();
                     });
 
                     let button = Button::new("")
@@ -865,10 +862,10 @@ impl Conversation {
         self
     }
 
-    pub fn into_element_with_children<H: UiHost>(
+    pub fn into_element_with_children(
         self,
-        cx: &mut ElementContext<'_, H>,
-        children: impl FnOnce(&mut ElementContext<'_, H>) -> Vec<AnyElement>,
+        cx: &mut ElementContext<'_>,
+        children: impl FnOnce(&mut ElementContext<'_>) -> Vec<AnyElement>,
     ) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
         let layout = self
@@ -897,7 +894,7 @@ impl Conversation {
         )
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
 
         let layout = self
@@ -926,8 +923,8 @@ mod tests {
     use super::*;
 
     use crate::{ConversationDownload, ConversationScrollButton};
-    use fret_app::App;
     use fret_core::{AppWindowId, Point, Rect, Size};
+    use fret_runtime::Application;
     use fret_ui::element::{ElementKind, TextProps};
 
     fn bounds() -> Rect {
@@ -995,7 +992,7 @@ mod tests {
     #[test]
     fn conversation_direct_children_resolve_content_and_overlay_slots() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let handle = ScrollHandle::default();
         handle.set_viewport_size(Size::new(Px(320.0), Px(120.0)));
         handle.set_content_size(Size::new(Px(320.0), Px(720.0)));
@@ -1034,7 +1031,7 @@ mod tests {
     #[test]
     fn conversation_legacy_children_render_without_explicit_content_slot() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let handle = ScrollHandle::default();
         handle.set_viewport_size(Size::new(Px(320.0), Px(160.0)));
         handle.set_content_size(Size::new(Px(320.0), Px(320.0)));

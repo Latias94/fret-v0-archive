@@ -1,0 +1,12 @@
+[package]
+name = "fret-vnext-ui-boundary-retired-ui-action-host"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.92"
+publish = false
+
+[dependencies]
+fret-ui = { path = "../../../../../crates/fret-ui" }
+
+[workspace]
+resolver = "3"

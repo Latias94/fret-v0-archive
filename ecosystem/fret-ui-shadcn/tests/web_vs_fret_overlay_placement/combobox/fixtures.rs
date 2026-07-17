@@ -20,10 +20,7 @@ struct ComboboxCase {
     recipe: ComboboxRecipe,
 }
 
-fn build_combobox_popover_overlay(
-    cx: &mut ElementContext<'_, App>,
-    open: &Model<bool>,
-) -> AnyElement {
+fn build_combobox_popover_overlay(cx: &mut ElementContext<'_>, open: &Model<bool>) -> AnyElement {
     use fret_ui_kit::{LayoutRefinement, MetricRef};
     use fret_ui_shadcn::facade::{
         Button, ButtonVariant, Popover, PopoverAlign, PopoverContent, PopoverSide,
@@ -52,7 +49,7 @@ fn build_combobox_popover_overlay(
 }
 
 fn build_combobox_responsive_overlay(
-    cx: &mut ElementContext<'_, App>,
+    cx: &mut ElementContext<'_>,
     open: &Model<bool>,
 ) -> AnyElement {
     use shadcn::{Combobox, ComboboxItem};

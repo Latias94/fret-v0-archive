@@ -1,5 +1,5 @@
+use fret_ui::ElementContext;
 use fret_ui::element::AnyElement;
-use fret_ui::{ElementContext, UiHost};
 
 use crate::primitives::drag_value_core::DragValueScalar;
 
@@ -14,10 +14,7 @@ impl<T> Vec2Edit<T>
 where
     T: DragValueScalar + Default,
 {
-    pub(super) fn into_element_keyed<H: UiHost>(
-        self,
-        cx: &mut ElementContext<'_, H>,
-    ) -> AnyElement {
+    pub(super) fn into_element_keyed(self, cx: &mut ElementContext<'_>) -> AnyElement {
         vec_edit_element(
             cx,
             VecEditElementArgs {
@@ -39,10 +36,7 @@ impl<T> Vec3Edit<T>
 where
     T: DragValueScalar + Default,
 {
-    pub(super) fn into_element_keyed<H: UiHost>(
-        self,
-        cx: &mut ElementContext<'_, H>,
-    ) -> AnyElement {
+    pub(super) fn into_element_keyed(self, cx: &mut ElementContext<'_>) -> AnyElement {
         vec_edit_element(
             cx,
             VecEditElementArgs {
@@ -65,10 +59,7 @@ impl<T> Vec4Edit<T>
 where
     T: DragValueScalar + Default,
 {
-    pub(super) fn into_element_keyed<H: UiHost>(
-        self,
-        cx: &mut ElementContext<'_, H>,
-    ) -> AnyElement {
+    pub(super) fn into_element_keyed(self, cx: &mut ElementContext<'_>) -> AnyElement {
         vec_edit_element(
             cx,
             VecEditElementArgs {

@@ -8,12 +8,12 @@ use fret_assets::{AssetCapabilities, AssetKindHint, AssetLocator, AssetRequest};
 use fret_core::{Color, Corners, ImageId, Px, SemanticsRole, TextOverflow, TextWrap, ViewportFit};
 use fret_icons::IconId;
 use fret_runtime::Model;
-use fret_ui::action::{ActionCx, UiActionHost};
+use fret_ui::action::ActionCx;
 use fret_ui::element::{
     AnyElement, ContainerProps, HoverRegionProps, ImageProps, InteractivityGateProps, LayoutStyle,
     Length, MarginEdge, PressableA11y, PressableProps, SemanticsDecoration, TextProps,
 };
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 use fret_ui_assets::ui::ImageSourceElementContextExt as _;
 use fret_ui_kit::declarative::ModelWatchExt as _;
 use fret_ui_kit::declarative::chrome::control_chrome_pressable_with_id_props;
@@ -26,10 +26,10 @@ use fret_ui_kit::{WidgetStateProperty, WidgetStates};
 use fret_ui_shadcn::facade::ButtonStyle;
 use fret_ui_shadcn::facade::{self as shadcn, Button, ButtonSize, ButtonVariant};
 
-pub type OnAttachmentActivate = Arc<dyn Fn(&mut dyn UiActionHost, ActionCx, Arc<str>) + 'static>;
-pub type OnAttachmentRemove = Arc<dyn Fn(&mut dyn UiActionHost, ActionCx, Arc<str>) + 'static>;
+pub type OnAttachmentActivate = Arc<dyn for<'a> Fn(&mut ActionCx<'a>, Arc<str>) + 'static>;
+pub type OnAttachmentRemove = Arc<dyn for<'a> Fn(&mut ActionCx<'a>, Arc<str>) + 'static>;
 
-fn use_attachment_parts<H: UiHost>(cx: &ElementContext<'_, H>) -> Option<AttachmentChildParts> {
+fn use_attachment_parts(cx: &ElementContext<'_>) -> Option<AttachmentChildParts> {
     cx.provided::<AttachmentChildParts>().cloned()
 }
 
@@ -263,19 +263,19 @@ fn capability_gated_attachment_preview_request_for(
     supports_request.then_some(request)
 }
 
-fn resolve_attachment_preview_source_from_host(
-    host: &impl fret_runtime::GlobalsHost,
+fn resolve_attachment_preview_source_from_app(
+    app: &fret_runtime::Application,
     data: &AttachmentData,
 ) -> Option<fret_ui_assets::ImageSource> {
     let request = capability_gated_attachment_preview_request_for(
         data,
-        fret_runtime::asset_capabilities(host),
+        fret_runtime::asset_capabilities(app).ok().flatten(),
     )?;
-    fret_ui_assets::resolve_image_source_from_host(host, &request).ok()
+    fret_ui_assets::resolve_image_source_from_host(app, &request).ok()
 }
 
-fn resolve_attachment_preview_image<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn resolve_attachment_preview_image(
+    cx: &mut ElementContext<'_>,
     data: &AttachmentData,
 ) -> Option<ImageId> {
     match data {
@@ -284,7 +284,7 @@ fn resolve_attachment_preview_image<H: UiHost>(
                 return Some(image);
             }
 
-            let source = resolve_attachment_preview_source_from_host(&*cx.app, data)?;
+            let source = resolve_attachment_preview_source_from_app(&*cx.app, data)?;
             cx.use_image_source_state(&source).image
         }
         AttachmentData::SourceDocument(_) => None,
@@ -335,7 +335,7 @@ impl Attachments {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
 
         let gap = MetricRef::space(Space::N2).resolve(&theme);
@@ -479,15 +479,15 @@ impl Attachment {
         self
     }
 
-    pub fn into_element_with_children<H: UiHost>(
+    pub fn into_element_with_children(
         self,
-        cx: &mut ElementContext<'_, H>,
-        children: impl for<'a> Fn(&mut ElementContext<'a, H>, AttachmentChildParts) -> Vec<AnyElement>
+        cx: &mut ElementContext<'_>,
+        children: impl for<'a> Fn(&mut ElementContext<'a>, AttachmentChildParts) -> Vec<AnyElement>
         + 'static,
     ) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
         let children: Arc<
-            dyn for<'a> Fn(&mut ElementContext<'a, H>, AttachmentChildParts) -> Vec<AnyElement>,
+            dyn for<'a> Fn(&mut ElementContext<'a>, AttachmentChildParts) -> Vec<AnyElement>,
         > = Arc::new(children);
 
         let data = self.data;
@@ -549,10 +549,10 @@ impl Attachment {
                 if let Some(on_activate) = on_activate.clone() {
                     cx.pressable_on_activate({
                         let id = data.id().clone();
-                        Arc::new(move |host, action_cx, _reason| {
-                            on_activate(host, action_cx, id.clone());
-                            host.notify(action_cx);
-                            host.request_redraw(action_cx.window);
+                        Arc::new(move |host, _reason| {
+                            on_activate(host, id.clone());
+                            host.notify();
+                            host.request_redraw();
                         })
                     });
                 }
@@ -629,7 +629,7 @@ impl Attachment {
         el
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         self.into_element_with_children(cx, move |cx, parts| {
             let preview = parts.preview().into_element(cx);
             let info = parts.info().into_element(cx);
@@ -831,7 +831,7 @@ impl AttachmentPreview {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let Some(parts) = use_attachment_parts(cx).or_else(|| {
             self.data.clone().map(|data| AttachmentChildParts {
                 data,
@@ -993,7 +993,7 @@ impl AttachmentInfo {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let Some(parts) = use_attachment_parts(cx).or_else(|| {
             self.data.clone().map(|data| AttachmentChildParts {
                 data,
@@ -1177,7 +1177,7 @@ impl AttachmentRemove {
             .unwrap_or(AttachmentVariant::Grid)
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let parts = use_attachment_parts(cx);
         let variant = self.resolved_variant(parts.as_ref());
         let on_remove = self
@@ -1206,10 +1206,10 @@ impl AttachmentRemove {
                 AttachmentVariant::List => ButtonSize::Icon,
             })
             .icon(IconId::new("lucide.x"))
-            .on_activate(Arc::new(move |host, action_cx, _reason| {
-                on_remove(host, action_cx, id.clone());
-                host.notify(action_cx);
-                host.request_redraw(action_cx.window);
+            .on_activate(Arc::new(move |host, _reason| {
+                on_remove(host, id.clone());
+                host.notify();
+                host.request_redraw();
             }));
 
         match variant {
@@ -1309,7 +1309,7 @@ impl AttachmentHoverCard {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let content = match self.content {
             AttachmentHoverCardContentArg::Element(content) => content,
             AttachmentHoverCardContentArg::Builder(content) => content.into_element(cx),
@@ -1337,7 +1337,7 @@ impl AttachmentHoverCardTrigger {
         Self { child }
     }
 
-    pub fn into_element<H: UiHost>(self, _cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, _cx: &mut ElementContext<'_>) -> AnyElement {
         self.child
     }
 }
@@ -1425,7 +1425,7 @@ impl AttachmentHoverCardContent {
         content
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         self.into_builder().into_element(cx)
     }
 }
@@ -1463,7 +1463,7 @@ impl AttachmentEmpty {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
         let fg = resolve_muted_fg(&theme);
 
@@ -1563,11 +1563,11 @@ mod tests {
 
     #[test]
     fn attachment_hover_card_trigger_is_layout_transparent() {
-        use fret_app::App;
         use fret_core::{AppWindowId, Point, Px, Rect, Size};
+        use fret_runtime::Application;
 
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(200.0), Px(120.0)),
@@ -1652,11 +1652,11 @@ mod tests {
     fn attachment_preview_source_accepts_byte_backed_url_resolvers() {
         use std::sync::Arc;
 
-        use fret_app::App;
         use fret_assets::{
             AssetLoadError, AssetResolver, AssetRevision, ResolvedAssetBytes,
             ResolvedAssetReference,
         };
+        use fret_runtime::Application;
 
         struct ByteUrlResolver;
 
@@ -1696,21 +1696,22 @@ mod tests {
                 .url("https://example.com/preview.png"),
         );
 
-        let mut app = App::new();
-        fret_runtime::set_asset_resolver(&mut app, Arc::new(ByteUrlResolver));
+        let mut app = Application::new();
+        fret_runtime::set_asset_resolver(&mut app, Arc::new(ByteUrlResolver))
+            .expect("byte-backed URL resolver should install");
 
-        assert!(resolve_attachment_preview_source_from_host(&app, &data).is_some());
+        assert!(resolve_attachment_preview_source_from_app(&app, &data).is_some());
     }
 
     #[test]
     fn attachment_preview_source_accepts_reference_only_url_resolvers() {
         use std::sync::Arc;
 
-        use fret_app::App;
         use fret_assets::{
             AssetExternalReference, AssetLoadError, AssetResolver, AssetRevision,
             ResolvedAssetBytes, ResolvedAssetReference,
         };
+        use fret_runtime::Application;
 
         struct ReferenceOnlyUrlResolver;
 
@@ -1750,18 +1751,19 @@ mod tests {
                 .url("https://example.com/preview.png"),
         );
 
-        let mut app = App::new();
-        fret_runtime::set_asset_resolver(&mut app, Arc::new(ReferenceOnlyUrlResolver));
+        let mut app = Application::new();
+        fret_runtime::set_asset_resolver(&mut app, Arc::new(ReferenceOnlyUrlResolver))
+            .expect("reference-only URL resolver should install");
 
-        assert!(resolve_attachment_preview_source_from_host(&app, &data).is_some());
+        assert!(resolve_attachment_preview_source_from_app(&app, &data).is_some());
     }
 
     #[test]
     fn attachment_preview_source_accepts_first_party_url_passthrough_resolver() {
         use std::sync::Arc;
 
-        use fret_app::App;
         use fret_assets::UrlPassthroughAssetResolver;
+        use fret_runtime::Application;
 
         let data = AttachmentData::File(
             AttachmentFileData::new("att-image")
@@ -1770,9 +1772,10 @@ mod tests {
                 .url("https://example.com/preview.png"),
         );
 
-        let mut app = App::new();
-        fret_runtime::set_asset_resolver(&mut app, Arc::new(UrlPassthroughAssetResolver::new()));
+        let mut app = Application::new();
+        fret_runtime::set_asset_resolver(&mut app, Arc::new(UrlPassthroughAssetResolver::new()))
+            .expect("URL passthrough resolver should install");
 
-        assert!(resolve_attachment_preview_source_from_host(&app, &data).is_some());
+        assert!(resolve_attachment_preview_source_from_app(&app, &data).is_some());
     }
 }

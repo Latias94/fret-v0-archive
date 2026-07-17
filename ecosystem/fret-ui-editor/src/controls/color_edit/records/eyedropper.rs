@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use fret_core::Color;
-use fret_ui::action::{ActionCx, UiActionHost};
+use fret_ui::action::ActionCx;
 
 /// App-owned eyedropper activation request emitted from an editor `ColorEdit` popup.
 ///
@@ -45,6 +45,5 @@ impl ColorEditEyedropperRequest {
 ///
 /// Return `Some(sampled_color)` for synchronous sampling and the control will update its color
 /// model, draft text, and validation state. Return `None` for asynchronous app/platform flows.
-pub type OnColorEditEyedropper = Arc<
-    dyn Fn(&mut dyn UiActionHost, ActionCx, ColorEditEyedropperRequest) -> Option<Color> + 'static,
->;
+pub type OnColorEditEyedropper =
+    Arc<dyn for<'a> Fn(&mut ActionCx<'a>, ColorEditEyedropperRequest) -> Option<Color> + 'static>;

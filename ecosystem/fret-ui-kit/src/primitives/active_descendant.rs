@@ -11,12 +11,12 @@ mod tests {
     use super::*;
     use crate::declarative::collection_semantics::CollectionSemanticsExt as _;
     use crate::declarative::model_watch::ModelWatchExt as _;
-    use fret_app::App;
     use fret_core::{
         AppWindowId, NodeId, PathCommand, PathConstraints, PathId, PathMetrics, PathService,
         PathStyle, Point, Px, Rect, SemanticsRole, SvgId, SvgService, TextBlobId, TextConstraints,
         TextInput, TextMetrics, TextService,
     };
+    use fret_runtime::Application;
     use fret_ui::element::{
         ContainerProps, FlexProps, LayoutStyle, Length, MainAlign, Overflow, PressableA11y,
         PressableProps, ScrollProps, TextInputProps,
@@ -96,8 +96,8 @@ mod tests {
     #[test]
     fn active_descendant_is_set_when_active_item_is_present_and_cleared_when_missing() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         Theme::with_global_mut(&mut app, |theme| {
@@ -116,8 +116,8 @@ mod tests {
         let bounds = bounds();
 
         fn render_frame(
-            ui: &mut UiTree<App>,
-            app: &mut App,
+            ui: &mut UiTree,
+            app: &mut Application,
             services: &mut dyn fret_core::UiServices,
             window: AppWindowId,
             bounds: Rect,
@@ -307,8 +307,8 @@ mod tests {
     #[test]
     fn active_descendant_helper_ignores_removed_element_with_only_last_known_mapping() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         Theme::with_global_mut(&mut app, |theme| {
@@ -326,8 +326,8 @@ mod tests {
         let bounds = bounds();
 
         fn render_frame(
-            ui: &mut UiTree<App>,
-            app: &mut App,
+            ui: &mut UiTree,
+            app: &mut Application,
             services: &mut dyn fret_core::UiServices,
             window: AppWindowId,
             bounds: Rect,
@@ -454,8 +454,8 @@ mod tests {
     #[test]
     fn scrolls_active_option_into_view_while_focus_stays_in_input() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         Theme::with_global_mut(&mut app, |theme| {
@@ -491,8 +491,8 @@ mod tests {
         }
 
         fn render_frame(
-            ui: &mut UiTree<App>,
-            app: &mut App,
+            ui: &mut UiTree,
+            app: &mut Application,
             services: &mut dyn fret_core::UiServices,
             window: AppWindowId,
             bounds: Rect,
@@ -507,7 +507,7 @@ mod tests {
                 let active_index = cx.watch_model(&active_index).cloned_or_default();
 
                 let mut option_elements: Vec<GlobalElementId> = Vec::new();
-                let option = |cx: &mut fret_ui::ElementContext<'_, App>,
+                let option = |cx: &mut fret_ui::ElementContext<'_>,
                               label: &'static str,
                               idx: usize,
                               count: usize| {

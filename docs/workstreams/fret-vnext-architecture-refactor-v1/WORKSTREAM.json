@@ -3,7 +3,7 @@
   "slug": "fret-vnext-architecture-refactor-v1",
   "title": "Fret vNext Architecture Refactor v1",
   "status": "active",
-  "updated": "2026-07-14",
+  "updated": "2026-07-17",
   "scope_kind": "execution",
   "problem": "Fret's proven GPU UI mechanisms are split across competing authoring, state, extension, host, and live-code doctrines; this lane converges them on the single vNext contract and removes the superseded generation without a compatibility product.",
   "authoritative_docs": [
@@ -29,13 +29,16 @@
     }
   ],
   "repro": {
-    "summary": "Re-run the completed owner-bound Task, Subscription, executor, and legacy-adapter lifecycle contract before removing legacy host-trait propagation in U7.",
+    "summary": "Re-run the completed concrete UI/runtime boundary, portable target profiles, and full consumer migration before beginning U8 authoring work.",
     "commands": [
-      "cargo nextest run -p fret-runtime -p fret-executor -p fret-query -p fret-mutation --all-features --no-fail-fast",
-      "cargo nextest run --release -p fret-runtime -p fret-executor -p fret-query -p fret-mutation --all-features --no-fail-fast",
-      "cargo test -p fret-runtime --doc",
+      "cargo nextest run --workspace --no-fail-fast",
       "cargo clippy --workspace --all-targets -- -D warnings",
-      "python3 tools/check_vnext_async_lifecycle.py",
+      "python3 tools/check_vnext_ui_boundary.py",
+      "python3 -m unittest tools.test_vnext_ui_boundary_downstream -v",
+      "python3 tools/check_consumption_profiles.py",
+      "python3 tools/check_consumption_profiles.py --ci-profile native",
+      "python3 tools/check_consumption_profiles.py --ci-profile web",
+      "python3 tools/check_consumption_profiles.py --ci-profile mobile",
       "python3 tools/check_layering.py",
       "python3 tools/check_surface_policy.py --compare-ref 357e06e29eed6ad78967e2c0973145e0e807ab7f"
     ]
@@ -58,16 +61,36 @@
       "command": "python3 tools/check_layering.py"
     },
     {
-      "name": "u6-async-debug",
-      "command": "cargo nextest run -p fret-runtime -p fret-executor -p fret-query -p fret-mutation --all-features --no-fail-fast"
+      "name": "u7-workspace",
+      "command": "cargo nextest run --workspace --no-fail-fast"
     },
     {
-      "name": "u6-async-release",
-      "command": "cargo nextest run --release -p fret-runtime -p fret-executor -p fret-query -p fret-mutation --all-features --no-fail-fast"
+      "name": "u7-ui-boundary-tests",
+      "command": "python3 -m unittest tools.test_check_vnext_ui_boundary -v"
     },
     {
-      "name": "vnext-async-lifecycle",
-      "command": "python3 tools/check_vnext_async_lifecycle.py"
+      "name": "u7-ui-boundary-downstream",
+      "command": "python3 -m unittest tools.test_vnext_ui_boundary_downstream -v"
+    },
+    {
+      "name": "vnext-ui-boundary",
+      "command": "python3 tools/check_vnext_ui_boundary.py"
+    },
+    {
+      "name": "u7-consumption-default",
+      "command": "python3 tools/check_consumption_profiles.py"
+    },
+    {
+      "name": "u7-consumption-native",
+      "command": "python3 tools/check_consumption_profiles.py --ci-profile native"
+    },
+    {
+      "name": "u7-consumption-web",
+      "command": "python3 tools/check_consumption_profiles.py --ci-profile web"
+    },
+    {
+      "name": "u7-consumption-mobile",
+      "command": "python3 tools/check_consumption_profiles.py --ci-profile mobile"
     },
     {
       "name": "vnext-topology",
@@ -125,7 +148,19 @@
     "ecosystem/fret-query/src/lib.rs",
     "ecosystem/fret-mutation/src/lib.rs",
     "tools/vnext_async_lifecycle/",
-    "tools/test_check_vnext_async_lifecycle.py"
+    "tools/test_check_vnext_async_lifecycle.py",
+    "crates/fret-ui/src/action.rs",
+    "crates/fret-ui/src/accessibility/",
+    "crates/fret-ui/src/elements/cx.rs",
+    "crates/fret-ui/src/tree/",
+    "crates/fret-ui/tests/runtime_integration.rs",
+    "crates/fret-ui/tests/portable_boundary.rs",
+    "crates/fret-ui/tests/accessibility_action_convergence.rs",
+    "tools/vnext/ui_boundary.py",
+    "tools/check_vnext_ui_boundary.py",
+    "tools/test_check_vnext_ui_boundary.py",
+    "tools/test_vnext_ui_boundary_downstream.py",
+    "tools/fixtures/vnext-ui-boundary/"
   ],
   "adr_refs": [
     "docs/adr/0334-public-authoring-and-element-lowering-v2.md",
@@ -134,6 +169,8 @@
     "docs/adr/0337-transactional-live-code-patching.md",
     "docs/adr/0338-vnext-crate-topology-and-host-boundaries.md",
     "docs/adr/0339-query-resource-ownership-and-cache-lifecycles.md",
+    "docs/adr/0341-capability-scoped-ui-handler-contexts.md",
+    "docs/adr/0344-view-placements-and-atomic-window-publication.md",
     "docs/adr/IMPLEMENTATION_ALIGNMENT.md"
   ],
   "continue_policy": {

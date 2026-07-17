@@ -1,7 +1,5 @@
 use std::sync::Arc;
 
-use fret_ui::UiHost;
-
 use crate::imui::{BeginMenuOptions, DisclosureResponse, ImUiFacade, UiWriterImUiFacadeExt};
 use open::open_begin_menu_popup_if_requested;
 use trigger_flow::{BeginMenuTriggerInput, run_begin_menu_trigger_flow};
@@ -11,7 +9,7 @@ use super::menu_state;
 mod open;
 mod trigger_flow;
 
-pub(in crate::imui) fn begin_menu_with_options<H: UiHost, W: UiWriterImUiFacadeExt<H> + ?Sized>(
+pub(in crate::imui) fn begin_menu_with_options<H, W: UiWriterImUiFacadeExt<H> + ?Sized>(
     ui: &mut W,
     id: &str,
     label: Arc<str>,

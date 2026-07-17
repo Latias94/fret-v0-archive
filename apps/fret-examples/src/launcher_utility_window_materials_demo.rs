@@ -1,17 +1,17 @@
 use std::sync::Arc;
 
-use fret::advanced::KernelApp;
 use fret::advanced::driver::{UiAppDriver, ViewElements, ui_app_with_hooks};
 use fret::advanced::text;
 use fret::app::{AppLocalStateExt as _, AppLocalStateTxnExt as _, LocalState};
 use fret_app::{CommandId, Effect, WindowRequest};
 use fret_core::{AppWindowId, Px};
+use fret_runtime::Application;
 use fret_runtime::{
     RunnerWindowStyleDiagnosticsStore, WindowBackgroundMaterialRequest, WindowDecorationsRequest,
     WindowStyleRequest,
 };
+use fret_ui::ElementContext;
 use fret_ui::element::{LayoutStyle, Length, SemanticsDecoration, SizeStyle};
-use fret_ui::{ElementContext, UiHost};
 use fret_ui_kit::{LayoutRefinement, Space, ui};
 use fret_ui_shadcn::facade as shadcn;
 
@@ -26,28 +26,28 @@ const TEST_ID_TO_MICA: &str = "utility-window.materials.to_mica";
 const TEST_ID_TO_ACRYLIC: &str = "utility-window.materials.to_acrylic";
 const TEST_ID_STYLE_TEXT: &str = "utility-window.materials.style_effective";
 
-fn launcher_utility_materials_title_text<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn launcher_utility_materials_title_text(
+    cx: &mut ElementContext<'_>,
     text: impl Into<Arc<str>>,
 ) -> fret_ui::element::AnyElement {
     text::section_chrome_label(cx, text)
 }
 
-fn launcher_utility_materials_readout_text<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn launcher_utility_materials_readout_text(
+    cx: &mut ElementContext<'_>,
     text: impl Into<Arc<str>>,
 ) -> fret_ui::element::AnyElement {
     text::control_readout(cx, text)
 }
 
-fn launcher_utility_materials_code_label_text<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn launcher_utility_materials_code_label_text(
+    cx: &mut ElementContext<'_>,
     text: impl Into<Arc<str>>,
 ) -> fret_ui::element::AnyElement {
     text::code_label(cx, text)
 }
 
-fn install_commands(app: &mut KernelApp) {
+fn install_commands(app: &mut Application) {
     app.commands_mut().register(
         CommandId::from(CMD_TO_NONE),
         fret_app::CommandMeta::new("Background material: None"),
@@ -94,7 +94,7 @@ struct LauncherUtilityWindowMaterialsState {
     status: LocalState<Arc<str>>,
 }
 
-fn init_window(app: &mut KernelApp, window: AppWindowId) -> LauncherUtilityWindowMaterialsState {
+fn init_window(app: &mut Application, window: AppWindowId) -> LauncherUtilityWindowMaterialsState {
     LauncherUtilityWindowMaterialsState {
         window,
         status: app.local_state(Arc::from("Idle")),
@@ -108,10 +108,10 @@ fn configure_driver(
 }
 
 fn on_command(
-    app: &mut KernelApp,
+    app: &mut Application,
     _services: &mut dyn fret_core::UiServices,
     window: AppWindowId,
-    _ui: &mut fret_ui::UiTree<KernelApp>,
+    _ui: &mut fret_ui::UiTree,
     st: &mut LauncherUtilityWindowMaterialsState,
     command: &CommandId,
 ) {
@@ -137,10 +137,7 @@ fn on_command(
     app.request_redraw(window);
 }
 
-fn view(
-    cx: &mut ElementContext<'_, KernelApp>,
-    st: &mut LauncherUtilityWindowMaterialsState,
-) -> ViewElements {
+fn view(cx: &mut ElementContext<'_>, st: &mut LauncherUtilityWindowMaterialsState) -> ViewElements {
     let theme = cx.theme().snapshot();
     let color_secondary = theme.color_token("secondary");
 

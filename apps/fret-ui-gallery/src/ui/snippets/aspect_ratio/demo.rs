@@ -6,9 +6,9 @@ use fret_ui::Theme;
 use fret_ui_kit::IntoUiElement;
 use fret_ui_shadcn::{facade as shadcn, prelude::*};
 
-fn render_frame<H: UiHost, E>(image: E) -> impl IntoUiElement<H> + use<H, E>
+fn render_frame<E>(image: E) -> impl IntoUiElement + use<E>
 where
-    E: IntoUiElement<H>,
+    E: IntoUiElement,
 {
     ui::h_flex(move |cx| {
         let theme = Theme::global(&*cx.app);
@@ -50,8 +50,8 @@ use fret::component::ui_assets::ImageId;
 use fret_ui_kit::declarative::ModelWatchExt as _;
 use fret_ui_kit::primitives::visually_hidden::visually_hidden_label;
 
-fn preview_status_marker<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn preview_status_marker(
+    cx: &mut ElementContext<'_>,
     image_id: Option<ImageId>,
     loading: bool,
 ) -> AnyElement {
@@ -75,10 +75,10 @@ fn preview_status_marker<H: UiHost>(
     visually_hidden_label(cx, label).test_id(test_id)
 }
 
-pub fn render_preview<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn render_preview(
+    cx: &mut ElementContext<'_>,
     demo_image: Option<Model<Option<ImageId>>>,
-) -> impl IntoUiElement<H> + use<H> {
+) -> impl IntoUiElement + use<> {
     let model_image_id = demo_image
         .as_ref()
         .and_then(|model| cx.watch_model(model).layout().cloned().flatten());

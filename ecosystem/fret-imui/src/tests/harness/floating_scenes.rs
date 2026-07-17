@@ -37,7 +37,7 @@ pub(crate) fn open_window_options_with_behavior(
 }
 
 pub(crate) fn render_floating_layer_with_overlay(
-    cx: &mut ElementContext<'_, TestHost>,
+    cx: &mut ElementContext<'_>,
     open: fret_runtime::Model<bool>,
     variant: FloatingLayerOverlayVariant,
     overlay_id_out: Rc<Cell<Option<GlobalElementId>>>,
@@ -115,16 +115,12 @@ pub(crate) fn render_floating_layer_with_overlay(
 
                         let open_for_dismiss = open_for_request.clone();
                         let on_dismiss_request: OnDismissRequest =
-                            Arc::new(move |host, acx, req: &mut DismissRequestCx| {
-                                match req.reason {
-                                    DismissReason::Escape | DismissReason::OutsidePress { .. } => {
-                                        let _ = host
-                                            .models_mut()
-                                            .update(&open_for_dismiss, |v| *v = false);
-                                        host.notify(acx);
-                                    }
-                                    _ => {}
+                            Arc::new(move |host, req: &mut DismissRequestCx| match req.reason {
+                                DismissReason::Escape | DismissReason::OutsidePress { .. } => {
+                                    host.update_model(&open_for_dismiss, |v| *v = false);
+                                    host.notify();
                                 }
+                                _ => {}
                             });
 
                         let mut req = match variant {

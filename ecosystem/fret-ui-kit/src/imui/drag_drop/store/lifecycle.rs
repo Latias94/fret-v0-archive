@@ -1,10 +1,10 @@
 use fret_runtime::Model;
-use fret_ui::{ElementContext, Invalidation, UiHost};
+use fret_ui::{ElementContext, Invalidation};
 
 use super::state::{ImUiDragDropStore, ImUiDragDropStoreGlobal};
 
-pub(in crate::imui::drag_drop) fn store_model_for<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(in crate::imui::drag_drop) fn store_model_for(
+    cx: &mut ElementContext<'_>,
 ) -> Model<ImUiDragDropStore> {
     cx.app
         .with_global_mut_untracked(ImUiDragDropStoreGlobal::default, |st, app| {
@@ -18,8 +18,8 @@ pub(in crate::imui::drag_drop) fn store_model_for<H: UiHost>(
         })
 }
 
-pub(in crate::imui::drag_drop) fn prune_store<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(in crate::imui::drag_drop) fn prune_store(
+    cx: &mut ElementContext<'_>,
     store: &Model<ImUiDragDropStore>,
 ) {
     let current_tick = cx.app.tick_id();

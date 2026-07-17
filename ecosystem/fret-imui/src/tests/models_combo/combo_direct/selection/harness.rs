@@ -10,8 +10,8 @@ const ITEMS: [&str; 2] = ["Alpha", "Beta"];
 pub(super) struct ComboDirectSelectionScenario {
     window: AppWindowId,
     bounds: Rect,
-    ui: UiTree<TestHost>,
-    app: TestHost,
+    ui: UiTree,
+    app: Application,
     services: FakeTextService,
     selected_model: Model<Option<Arc<str>>>,
     selected: Rc<RefCell<Option<Arc<str>>>>,
@@ -28,7 +28,7 @@ impl ComboDirectSelectionScenario {
         let mut ui = UiTree::new();
         ui.set_window(window);
 
-        let mut app = TestHost::new();
+        let mut app = Application::new();
         app.set_global(PlatformCapabilities::default());
         let selected_model = app.models_mut().insert(None::<Arc<str>>);
 
@@ -85,7 +85,7 @@ impl ComboDirectSelectionScenario {
     }
 
     pub(super) fn advance_frame(&mut self) {
-        self.app.advance_frame();
+        advance_app_frame(&mut self.app);
     }
 
     pub(super) fn selected(&self) -> Option<Arc<str>> {
@@ -104,7 +104,7 @@ impl ComboDirectSelectionScenario {
 }
 
 fn render_selectable_combo(
-    cx: &mut ElementContext<'_, TestHost>,
+    cx: &mut ElementContext<'_>,
     selected_model: Model<Option<Arc<str>>>,
     selected_out: Rc<RefCell<Option<Arc<str>>>>,
 ) -> Elements {

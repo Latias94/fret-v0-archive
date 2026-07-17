@@ -97,6 +97,8 @@ EXPECTED_VNEXT_DOMAIN_OWNERS: dict[str, str] = {
     "crate-topology": "0338",
     "render-host-boundary": "0338",
     "query-resource-lifecycle": "0339",
+    "accessibility-action-ingress": "0340",
+    "ui-handler-contexts": "0341",
 }
 
 EXPECTED_SUPERSESSION_EDGES: dict[str, tuple[str, ...]] = {
@@ -131,6 +133,8 @@ EXPECTED_SUPERSESSION_EDGES: dict[str, tuple[str, ...]] = {
         "0308",
     ),
     "0339": ("0225",),
+    "0340": (),
+    "0341": (),
 }
 
 EXPECTED_AMENDMENT_EDGES: dict[str, tuple[str, ...]] = {
@@ -153,6 +157,8 @@ EXPECTED_AMENDMENT_EDGES: dict[str, tuple[str, ...]] = {
     "0337": (),
     "0338": ("0004", "0066", "0077", "0106", "0109", "0132", "0330"),
     "0339": (),
+    "0340": ("0033", "0288"),
+    "0341": ("0334", "0336", "0338"),
 }
 
 
@@ -777,12 +783,12 @@ def check_adr_supersession(
                     f"found {list(metadata.amended_by)}",
                 )
             )
-        if metadata.domains:
+        if metadata.domains and adr_id not in replacement_ids:
             violations.append(
                 _violation(
                     "amended-active-domain",
                     metadata.path,
-                    f"amended ADR {adr_id} cannot own a vNext contract domain",
+                    f"amended non-replacement ADR {adr_id} cannot own a vNext contract domain",
                 )
             )
 

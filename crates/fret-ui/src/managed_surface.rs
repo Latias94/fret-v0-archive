@@ -2,64 +2,52 @@ use std::any::Any;
 use std::sync::Arc;
 
 use fret_core::{AppWindowId, NodeId, Point, Rect, Size, UiServices};
-use fret_runtime::CommandId;
+use fret_runtime::{Application, CommandId};
 
+use crate::Theme;
 use crate::layout_constraints::LayoutConstraints;
 use crate::layout_pass::LayoutPassKind;
 use crate::widget::{
     CommandAvailability, CommandAvailabilityCx, CommandCx, EventCx, Invalidation, LayoutCx,
     PaintCx, PrepaintCx,
 };
-use crate::{Theme, UiHost};
 
-pub type OnManagedSurfaceLayout<H> =
-    Arc<dyn for<'a, 'b> Fn(&mut ManagedSurfaceLayoutCx<'a, 'b, H>) + 'static>;
-pub type OnManagedSurfacePrepaint<H> =
-    Arc<dyn for<'a, 'b> Fn(&mut ManagedSurfacePrepaintCx<'a, 'b, H>) + 'static>;
-pub type OnManagedSurfacePaint<H> =
-    Arc<dyn for<'a, 'b> Fn(&mut ManagedSurfacePaintCx<'a, 'b, H>) + 'static>;
-pub type OnManagedSurfaceEvent<H> =
-    Arc<dyn for<'a, 'b> Fn(&mut ManagedSurfaceEventCx<'a, 'b, H>, &fret_core::Event) + 'static>;
-pub type OnManagedSurfaceCommand<H> =
-    Arc<dyn for<'a, 'b> Fn(&mut ManagedSurfaceCommandCx<'a, 'b, H>, &CommandId) -> bool + 'static>;
-pub type OnManagedSurfaceCommandAvailability<H> = Arc<
+pub type OnManagedSurfaceLayout =
+    Arc<dyn for<'a, 'b> Fn(&mut ManagedSurfaceLayoutCx<'a, 'b>) + 'static>;
+pub type OnManagedSurfacePrepaint =
+    Arc<dyn for<'a, 'b> Fn(&mut ManagedSurfacePrepaintCx<'a, 'b>) + 'static>;
+pub type OnManagedSurfacePaint =
+    Arc<dyn for<'a, 'b> Fn(&mut ManagedSurfacePaintCx<'a, 'b>) + 'static>;
+pub type OnManagedSurfaceEvent =
+    Arc<dyn for<'a, 'b> Fn(&mut ManagedSurfaceEventCx<'a, 'b>, &fret_core::Event) + 'static>;
+pub type OnManagedSurfaceCommand =
+    Arc<dyn for<'a, 'b> Fn(&mut ManagedSurfaceCommandCx<'a, 'b>, &CommandId) -> bool + 'static>;
+pub type OnManagedSurfaceCommandAvailability = Arc<
     dyn for<'a, 'b> Fn(
-            &mut ManagedSurfaceCommandAvailabilityCx<'a, 'b, H>,
+            &mut ManagedSurfaceCommandAvailabilityCx<'a, 'b>,
             &CommandId,
         ) -> CommandAvailability
         + 'static,
 >;
 
-pub(crate) struct ManagedSurfaceHooks<H: UiHost> {
-    pub on_layout: Option<OnManagedSurfaceLayout<H>>,
-    pub on_prepaint: Option<OnManagedSurfacePrepaint<H>>,
-    pub on_paint: Option<OnManagedSurfacePaint<H>>,
-    pub on_event: Option<OnManagedSurfaceEvent<H>>,
-    pub on_command: Option<OnManagedSurfaceCommand<H>>,
-    pub on_command_availability: Option<OnManagedSurfaceCommandAvailability<H>>,
+#[derive(Default)]
+pub(crate) struct ManagedSurfaceHooks {
+    pub on_layout: Option<OnManagedSurfaceLayout>,
+    pub on_prepaint: Option<OnManagedSurfacePrepaint>,
+    pub on_paint: Option<OnManagedSurfacePaint>,
+    pub on_event: Option<OnManagedSurfaceEvent>,
+    pub on_command: Option<OnManagedSurfaceCommand>,
+    pub on_command_availability: Option<OnManagedSurfaceCommandAvailability>,
 }
 
-impl<H: UiHost> Default for ManagedSurfaceHooks<H> {
-    fn default() -> Self {
-        Self {
-            on_layout: None,
-            on_prepaint: None,
-            on_paint: None,
-            on_event: None,
-            on_command: None,
-            on_command_availability: None,
-        }
-    }
-}
-
-pub struct ManagedSurfaceLayoutCx<'a, 'b, H: UiHost> {
-    cx: &'a mut LayoutCx<'b, H>,
+pub struct ManagedSurfaceLayoutCx<'a, 'b> {
+    cx: &'a mut LayoutCx<'b>,
     laid_out: Vec<NodeId>,
     hit_test_rects: Option<Vec<Rect>>,
 }
 
-impl<'a, 'b, H: UiHost> ManagedSurfaceLayoutCx<'a, 'b, H> {
-    pub(crate) fn new(cx: &'a mut LayoutCx<'b, H>) -> Self {
+impl<'a, 'b> ManagedSurfaceLayoutCx<'a, 'b> {
+    pub(crate) fn new(cx: &'a mut LayoutCx<'b>) -> Self {
         Self {
             cx,
             laid_out: Vec::new(),
@@ -67,7 +55,7 @@ impl<'a, 'b, H: UiHost> ManagedSurfaceLayoutCx<'a, 'b, H> {
         }
     }
 
-    pub fn app(&mut self) -> &mut H {
+    pub fn app(&mut self) -> &mut Application {
         self.cx.app
     }
 
@@ -191,16 +179,16 @@ impl ManagedSurfaceHitTestMask {
     }
 }
 
-pub struct ManagedSurfacePrepaintCx<'a, 'b, H: UiHost> {
-    cx: &'a mut PrepaintCx<'b, H>,
+pub struct ManagedSurfacePrepaintCx<'a, 'b> {
+    cx: &'a mut PrepaintCx<'b>,
 }
 
-impl<'a, 'b, H: UiHost> ManagedSurfacePrepaintCx<'a, 'b, H> {
-    pub(crate) fn new(cx: &'a mut PrepaintCx<'b, H>) -> Self {
+impl<'a, 'b> ManagedSurfacePrepaintCx<'a, 'b> {
+    pub(crate) fn new(cx: &'a mut PrepaintCx<'b>) -> Self {
         Self { cx }
     }
 
-    pub fn app(&mut self) -> &mut H {
+    pub fn app(&mut self) -> &mut Application {
         self.cx.app
     }
 
@@ -245,16 +233,16 @@ impl<'a, 'b, H: UiHost> ManagedSurfacePrepaintCx<'a, 'b, H> {
     }
 }
 
-pub struct ManagedSurfaceEventCx<'a, 'b, H: UiHost> {
-    cx: &'a mut EventCx<'b, H>,
+pub struct ManagedSurfaceEventCx<'a, 'b> {
+    cx: &'a mut EventCx<'b>,
 }
 
-impl<'a, 'b, H: UiHost> ManagedSurfaceEventCx<'a, 'b, H> {
-    pub(crate) fn new(cx: &'a mut EventCx<'b, H>) -> Self {
+impl<'a, 'b> ManagedSurfaceEventCx<'a, 'b> {
+    pub(crate) fn new(cx: &'a mut EventCx<'b>) -> Self {
         Self { cx }
     }
 
-    pub fn app(&mut self) -> &mut H {
+    pub fn app(&mut self) -> &mut Application {
         self.cx.app
     }
 
@@ -327,16 +315,16 @@ impl<'a, 'b, H: UiHost> ManagedSurfaceEventCx<'a, 'b, H> {
     }
 }
 
-pub struct ManagedSurfaceCommandCx<'a, 'b, H: UiHost> {
-    cx: &'a mut CommandCx<'b, H>,
+pub struct ManagedSurfaceCommandCx<'a, 'b> {
+    cx: &'a mut CommandCx<'b>,
 }
 
-impl<'a, 'b, H: UiHost> ManagedSurfaceCommandCx<'a, 'b, H> {
-    pub(crate) fn new(cx: &'a mut CommandCx<'b, H>) -> Self {
+impl<'a, 'b> ManagedSurfaceCommandCx<'a, 'b> {
+    pub(crate) fn new(cx: &'a mut CommandCx<'b>) -> Self {
         Self { cx }
     }
 
-    pub fn app(&mut self) -> &mut H {
+    pub fn app(&mut self) -> &mut Application {
         self.cx.app
     }
 
@@ -384,16 +372,16 @@ impl<'a, 'b, H: UiHost> ManagedSurfaceCommandCx<'a, 'b, H> {
     }
 }
 
-pub struct ManagedSurfaceCommandAvailabilityCx<'a, 'b, H: UiHost> {
-    cx: &'a mut CommandAvailabilityCx<'b, H>,
+pub struct ManagedSurfaceCommandAvailabilityCx<'a, 'b> {
+    cx: &'a mut CommandAvailabilityCx<'b>,
 }
 
-impl<'a, 'b, H: UiHost> ManagedSurfaceCommandAvailabilityCx<'a, 'b, H> {
-    pub(crate) fn new(cx: &'a mut CommandAvailabilityCx<'b, H>) -> Self {
+impl<'a, 'b> ManagedSurfaceCommandAvailabilityCx<'a, 'b> {
+    pub(crate) fn new(cx: &'a mut CommandAvailabilityCx<'b>) -> Self {
         Self { cx }
     }
 
-    pub fn app(&mut self) -> &mut H {
+    pub fn app(&mut self) -> &mut Application {
         self.cx.app
     }
 
@@ -417,16 +405,16 @@ impl<'a, 'b, H: UiHost> ManagedSurfaceCommandAvailabilityCx<'a, 'b, H> {
     }
 }
 
-pub struct ManagedSurfacePaintCx<'a, 'b, H: UiHost> {
-    cx: &'a mut PaintCx<'b, H>,
+pub struct ManagedSurfacePaintCx<'a, 'b> {
+    cx: &'a mut PaintCx<'b>,
 }
 
-impl<'a, 'b, H: UiHost> ManagedSurfacePaintCx<'a, 'b, H> {
-    pub(crate) fn new(cx: &'a mut PaintCx<'b, H>) -> Self {
+impl<'a, 'b> ManagedSurfacePaintCx<'a, 'b> {
+    pub(crate) fn new(cx: &'a mut PaintCx<'b>) -> Self {
         Self { cx }
     }
 
-    pub fn app(&mut self) -> &mut H {
+    pub fn app(&mut self) -> &mut Application {
         self.cx.app
     }
 

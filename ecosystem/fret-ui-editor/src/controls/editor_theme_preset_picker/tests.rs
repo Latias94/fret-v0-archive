@@ -1,8 +1,8 @@
-use fret_app::App;
 use fret_core::{
     AppWindowId, Event, Modifiers, MouseButton, Point, PointerEvent, PointerId, PointerType, Px,
     Rect, SemanticsRole, SemanticsSnapshot, Size,
 };
+use fret_runtime::Application as App;
 use fret_runtime::Model;
 use fret_ui::{Theme, UiTree, declarative};
 
@@ -19,7 +19,7 @@ fn editor_theme_preset_picker_stamps_listbox_options_and_selected_state() {
     let bounds = test_bounds();
     let mut app = App::new();
     let mut services = WrappingTextServices;
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let model = app.models_mut().insert(EditorThemePreset::ImguiLikeDense);
 
@@ -62,7 +62,7 @@ fn editor_theme_preset_picker_click_updates_model_and_replays_reversible_preset(
     let bounds = test_bounds();
     let mut app = App::new();
     let mut services = WrappingTextServices;
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let model = app.models_mut().insert(EditorThemePreset::Default);
 
@@ -138,7 +138,7 @@ fn test_bounds() -> Rect {
 }
 
 fn render_picker_frame(
-    ui: &mut UiTree<App>,
+    ui: &mut UiTree,
     app: &mut App,
     services: &mut WrappingTextServices,
     window: AppWindowId,
@@ -191,7 +191,7 @@ fn editor_theme_preset_picker_options_builder_projects_fields() {
 }
 
 fn pump_semantics(
-    ui: &mut UiTree<App>,
+    ui: &mut UiTree,
     app: &mut App,
     services: &mut WrappingTextServices,
     bounds: Rect,
@@ -203,7 +203,7 @@ fn pump_semantics(
 }
 
 fn click_test_id(
-    ui: &mut UiTree<App>,
+    ui: &mut UiTree,
     app: &mut App,
     services: &mut WrappingTextServices,
     test_id: &str,

@@ -1,10 +1,10 @@
 use std::sync::Arc;
 
 use fret_core::{Axis, Edges, Px};
+use fret_ui::ElementContext;
 use fret_ui::element::{
     AnyElement, CrossAlign, FlexProps, LayoutStyle, Length, MainAlign, SizeStyle, SpacingLength,
 };
-use fret_ui::{ElementContext, UiHost};
 
 use crate::composites::PropertyRow;
 use crate::composites::property_row::{PropertyRowOptions, property_row_label_text};
@@ -17,8 +17,8 @@ use crate::primitives::{EditorDensity, NumericPresentation};
 
 use super::GradientStopBinding;
 
-pub(super) fn gradient_stop_row<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn gradient_stop_row(
+    cx: &mut ElementContext<'_>,
     density: EditorDensity,
     enabled: bool,
     stops_test_id: Option<Arc<str>>,
@@ -82,8 +82,8 @@ pub(super) fn gradient_stop_row<H: UiHost>(
         },
         move |cx| {
             let remove = remove.clone()?;
-            let on_activate: OnIconButtonActivate = Arc::new(move |host, action_cx| {
-                remove(host, action_cx, stop_id);
+            let on_activate: OnIconButtonActivate = Arc::new(move |host| {
+                remove(host, stop_id);
             });
             Some(
                 IconButton::new(fret_icons::ids::ui::CLOSE, on_activate)

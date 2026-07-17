@@ -566,7 +566,7 @@ fn gallery_data_preview_modules_prefer_ui_cx_on_the_internal_gallery_surface() {
             "FnOnce(&mut AppComponentCx<'_>)",
             "FnOnce(&mut AppComponentCx<'a>)",
         ],
-        &["ElementContext<'_, H>", "ElementContext<'a, H>"],
+        &["ElementContext<'_>", "ElementContext<'a, H>"],
         "internal data preview surface",
     );
 }
@@ -1105,7 +1105,7 @@ fn editor_preview_modules_prefer_ui_cx_on_the_internal_gallery_surface() {
             "Fn(&mut AppComponentCx<'_>)",
             "Fn(&mut AppComponentCx<'a>)",
         ],
-        &["ElementContext<'_, H>", "ElementContext<'a, H>"],
+        &["ElementContext<'_>", "ElementContext<'a, H>"],
         "internal editor preview surface",
     );
 }

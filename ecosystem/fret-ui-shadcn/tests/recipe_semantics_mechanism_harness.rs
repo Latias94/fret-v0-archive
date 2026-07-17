@@ -1,10 +1,10 @@
 use std::sync::Arc;
 
-use fret_app::App;
 use fret_core::{AppWindowId, FrameId, KeyCode, Point, Px, Rect, Size as CoreSize};
 use fret_mechanism_harness::{
     MechanismCase, MechanismHarness, MechanismSuite, ObservedTree, ScenarioObserveError,
 };
+use fret_runtime::Application;
 use fret_runtime::Model;
 use fret_ui::ElementContext;
 use fret_ui::element::AnyElement;
@@ -85,7 +85,7 @@ fn observe_combobox_open(
     let mut app = themed_app();
     let value: Model<Option<Arc<str>>> = app.models_mut().insert(selected.map(Arc::from));
     let open: Model<bool> = app.models_mut().insert(false);
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
 
@@ -179,7 +179,7 @@ fn observe_select_open(
     let mut app = themed_app();
     let value: Model<Option<Arc<str>>> = app.models_mut().insert(selected.map(Arc::from));
     let open: Model<bool> = app.models_mut().insert(false);
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
 
@@ -255,8 +255,8 @@ fn observe_select_open(
 }
 
 fn render_combobox_frame(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     window: AppWindowId,
     bounds: Rect,
@@ -285,8 +285,8 @@ fn render_combobox_frame(
 }
 
 fn render_select_frame(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     window: AppWindowId,
     bounds: Rect,
@@ -317,14 +317,14 @@ fn render_select_frame(
 }
 
 fn render_frame(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     window: AppWindowId,
     bounds: Rect,
     name: &str,
     request_semantics: bool,
-    root: impl FnOnce(&mut ElementContext<'_, App>) -> Vec<AnyElement>,
+    root: impl FnOnce(&mut ElementContext<'_>) -> Vec<AnyElement>,
 ) {
     let next_frame = FrameId(app.frame_id().0.saturating_add(1));
     app.set_frame_id(next_frame);
@@ -371,8 +371,8 @@ fn default_bounds() -> Rect {
     )
 }
 
-fn themed_app() -> App {
-    let mut app = App::new();
+fn themed_app() -> Application {
+    let mut app = Application::new();
     shadcn::themes::apply_shadcn_new_york(
         &mut app,
         shadcn::themes::ShadcnBaseColor::Neutral,

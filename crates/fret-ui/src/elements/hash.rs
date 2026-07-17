@@ -24,7 +24,7 @@ pub(crate) fn derive_child_id(
     GlobalElementId(hasher.finish())
 }
 
-pub(crate) fn stable_hash<T: Hash>(value: &T) -> u64 {
+pub(crate) fn stable_hash<T: Hash + ?Sized>(value: &T) -> u64 {
     let mut hasher = Fnv1a64::default();
     value.hash(&mut hasher);
     hasher.finish()

@@ -1,12 +1,12 @@
 use std::sync::Arc;
 
-use fret_app::App;
 use fret_core::AppWindowId;
 use fret_runner_winit::{ImeSurroundingTextUpdate, WinitPlatform};
+use fret_runtime::Application;
 use winit::window::Window;
 
 pub(super) fn apply_window_redraw_text_input_snapshot(
-    app: &App,
+    app: &Application,
     app_window: AppWindowId,
     platform: &mut WinitPlatform,
     window: &dyn Window,

@@ -25,11 +25,9 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
             .test_id("ui-ai-workflow-controls-demo-zoom-in")
             .on_activate(cx.actions().listen({
                 let clicks_model = clicks_model.clone();
-                move |host, acx| {
-                    let _ = host
-                        .models_mut()
-                        .update(&clicks_model, |v| *v = v.saturating_add(1));
-                    host.request_redraw(acx.window);
+                move |host| {
+                    let _ = host.update_model(&clicks_model, |v| *v = v.saturating_add(1));
+                    host.request_redraw();
                 }
             }))
             .into_element(cx),
@@ -37,11 +35,9 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
             .test_id("ui-ai-workflow-controls-demo-zoom-out")
             .on_activate(cx.actions().listen({
                 let clicks_model = clicks_model.clone();
-                move |host, acx| {
-                    let _ = host
-                        .models_mut()
-                        .update(&clicks_model, |v| *v = v.saturating_add(1));
-                    host.request_redraw(acx.window);
+                move |host| {
+                    let _ = host.update_model(&clicks_model, |v| *v = v.saturating_add(1));
+                    host.request_redraw();
                 }
             }))
             .into_element(cx),
@@ -49,11 +45,9 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
             .test_id("ui-ai-workflow-controls-demo-fit")
             .on_activate(cx.actions().listen({
                 let clicks_model = clicks_model.clone();
-                move |host, acx| {
-                    let _ = host
-                        .models_mut()
-                        .update(&clicks_model, |v| *v = v.saturating_add(1));
-                    host.request_redraw(acx.window);
+                move |host| {
+                    let _ = host.update_model(&clicks_model, |v| *v = v.saturating_add(1));
+                    host.request_redraw();
                 }
             }))
             .into_element(cx),

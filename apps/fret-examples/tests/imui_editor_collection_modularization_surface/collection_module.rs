@@ -2,7 +2,7 @@ pub(super) fn assert_collection_module_routing(collection_source: &str) {
     for needle in [
         "use fret::imui::ImUi;",
         "pub(super) fn render_collection_first_asset_browser_proof(",
-        "ui: &mut ImUi<'_, '_, KernelApp>",
+        "ui: &mut ImUi<'_, '_>",
         "mod asset_grid;",
         "mod assets;",
         "mod browser_scope;",
@@ -55,5 +55,9 @@ pub(super) fn assert_collection_module_routing(collection_source: &str) {
     assert!(
         !collection_source.contains("use fret::imui::prelude::*;"),
         "the demo-local collection module should not rely on the broad imui prelude",
+    );
+    assert!(
+        !collection_source.contains("ImUi<'_, '_, Application>"),
+        "the collection module should not restore the retired host-generic ImUi shape",
     );
 }

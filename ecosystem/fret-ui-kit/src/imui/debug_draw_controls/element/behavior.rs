@@ -1,11 +1,11 @@
 use fret_ui::action::ActivateReason;
 use fret_ui::element::PressableState;
-use fret_ui::{ElementContext, GlobalElementId, UiHost};
+use fret_ui::{ElementContext, GlobalElementId};
 
 use crate::imui::{KEY_CLICKED, ResponseExt, item_behavior, mark_lifecycle_instant_if_inactive};
 
-pub(super) fn install_debug_draw_pressable_behavior<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn install_debug_draw_pressable_behavior(
+    cx: &mut ElementContext<'_>,
     id: GlobalElementId,
     state: PressableState,
     enabled: bool,
@@ -20,12 +20,12 @@ pub(super) fn install_debug_draw_pressable_behavior<H: UiHost>(
     );
     let lifecycle_model_for_activate = behavior.lifecycle_model.clone();
 
-    cx.pressable_on_activate(crate::on_activate(move |host, acx, reason| {
+    cx.pressable_on_activate(crate::on_activate(move |host, reason| {
         if reason == ActivateReason::Keyboard {
-            mark_lifecycle_instant_if_inactive(host, acx, &lifecycle_model_for_activate, false);
+            mark_lifecycle_instant_if_inactive(host, &lifecycle_model_for_activate, false);
         }
-        host.record_transient_event(acx, KEY_CLICKED);
-        host.notify(acx);
+        host.record_transient_event(KEY_CLICKED);
+        host.notify();
     }));
 
     let clicked = cx.take_transient_for(id, KEY_CLICKED);

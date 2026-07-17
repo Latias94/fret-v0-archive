@@ -1,11 +1,10 @@
 #![cfg(feature = "imui")]
 
 use fret_core::{Point, Px, Rect, Size};
-use fret_ui::UiHost;
 use fret_ui_kit::imui::{PopupMenuOptions, PopupModalOptions, ResponseExt, UiWriterImUiFacadeExt};
 
 #[allow(dead_code)]
-fn popup_api_compiles<H: UiHost>(ui: &mut impl UiWriterImUiFacadeExt<H>) {
+fn popup_api_compiles<H>(ui: &mut impl UiWriterImUiFacadeExt<H>) {
     ui.open_popup("tools");
     ui.open_popup_at(
         "tools",

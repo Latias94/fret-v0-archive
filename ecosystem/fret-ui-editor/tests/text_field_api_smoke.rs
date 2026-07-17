@@ -12,9 +12,7 @@ use fret_ui_editor::controls::{
 fn text_field_accepts_editor_text_extensions(value_model: &Model<String>) {
     let draft_controller = TextFieldDraftController::new();
     let _field = TextField::new(value_model.clone())
-        .on_outcome(Some(Arc::new(
-            |_host, _action_cx, _outcome: TextFieldOutcome| {},
-        )))
+        .on_outcome(Some(Arc::new(|_action_cx, _outcome: TextFieldOutcome| {})))
         .options(TextFieldOptions {
             id_source: Some(Arc::from("tests.text_field.password")),
             mode: TextFieldMode::Password,

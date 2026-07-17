@@ -51,7 +51,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                     rel: None,
                 })
                 .trailing_icon(IconId::new_static("lucide.arrow-up-right"))
-                .on_activate(Arc::new(|_host, _acx, _reason| {}))
+                .on_activate(Arc::new(|_host, _reason| {}))
                 .test_id("ui-gallery-empty-demo-learn-more"),
         ]
     })

@@ -231,12 +231,12 @@ pub(super) fn assert_rename_owner_split(
     for needle in [
         "pub(in super::super) struct ProofCollectionInlineRenameFocusState",
         "timer: Option<TimerToken>",
-        "pub(in super::super) fn proof_collection_inline_rename_focus_state<",
-        "pub(in super::super) fn proof_collection_sync_inline_rename_focus<",
+        "pub(in super::super) fn proof_collection_inline_rename_focus_state(",
+        "pub(in super::super) fn proof_collection_sync_inline_rename_focus(",
         "pub(in super::super) fn proof_collection_restore_focus_after_inline_rename(",
         "cx.timer_add_on_timer_for(",
-        "host.request_focus(input_id);",
-        "host.request_redraw(action_cx.window);",
+        "action_cx.request_focus(input_id);",
+        "action_cx.request_redraw();",
         "Duration::ZERO",
     ] {
         assert!(

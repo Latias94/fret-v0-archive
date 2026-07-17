@@ -52,7 +52,7 @@ fn table_stress_demo_model_state_stays_behind_controls_binding() {
         "items_revision:Model<u64>,",
         "controls:TableStressControls,",
         "fnnew(models:&mutModelStore,row_count:usize)->Self{",
-        "fnrender_snapshot(&self,cx:&mutElementContext<'_,App>)->TableStressSnapshot{",
+        "fnrender_snapshot(&self,cx:&mutElementContext<'_>)->TableStressSnapshot{",
         "lettable_state=state.controls.table_model();",
         "letcontrols=state.controls.render_snapshot(cx);",
         "structTableStressModelOwner<'a>{",

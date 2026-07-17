@@ -1,8 +1,8 @@
-use fret_app::App;
 use fret_core::{
     AppWindowId, Event, FrameId, Modifiers, MouseButton, Point, PointerEvent, PointerId,
     PointerType, Px, Rect, SemanticsRole, Size as CoreSize,
 };
+use fret_runtime::Application;
 use fret_runtime::{DragKindId, Model};
 use fret_ui::element::{
     ContainerProps, InsetEdge, LayoutStyle, Length, PointerRegionProps, PositionStyle,
@@ -19,8 +19,8 @@ use style_aware_services::StyleAwareServices;
 const TEST_DND_KIND: DragKindId = DragKindId(9_001);
 
 fn render_frame(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     window: AppWindowId,
     bounds: Rect,
@@ -45,15 +45,14 @@ fn render_frame(
 
             let on_update_started = dnd_started.clone();
             let on_update = Arc::new(
-                move |host: &mut dyn fret_ui::action::UiPointerActionHost,
-                      _action_cx,
+                move |action_cx: &mut fret_ui::action::PointerActionCx<'_>,
                       update: &fret_ui_kit::dnd::DndUpdate| {
                     if matches!(
                         update.sensor,
                         fret_ui_kit::dnd::SensorOutput::DragStart { .. }
                             | fret_ui_kit::dnd::SensorOutput::DragMove { .. }
                     ) {
-                        let _ = host.models_mut().update(&on_update_started, |v| *v = true);
+                        let _ = action_cx.update_model(&on_update_started, |v| *v = true);
                     }
                 },
             );
@@ -76,9 +75,9 @@ fn render_frame(
 
             let down_forwarder = forwarders.on_pointer_down();
             let on_down_started = dnd_started.clone();
-            let on_down: fret_ui::action::OnPointerDown = Arc::new(move |host, action_cx, down| {
-                let _ = host.models_mut().update(&on_down_started, |v| *v = false);
-                (down_forwarder)(host, action_cx, down)
+            let on_down: fret_ui::action::OnPointerDown = Arc::new(move |action_cx, down| {
+                let _ = action_cx.update_model(&on_down_started, |v| *v = false);
+                (down_forwarder)(action_cx, down)
             });
 
             let on_move = forwarders.on_pointer_move();
@@ -151,8 +150,8 @@ fn render_frame(
 #[test]
 fn carousel_drag_changes_offset_without_dnd_arbitration() {
     let window = AppWindowId::default();
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = StyleAwareServices::default();
 
@@ -229,8 +228,8 @@ fn carousel_drag_changes_offset_without_dnd_arbitration() {
 #[test]
 fn carousel_dnd_tracking_blocks_carousel_drag_when_handle_does_not_capture() {
     let window = AppWindowId::default();
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = StyleAwareServices::default();
 
@@ -325,8 +324,8 @@ fn carousel_dnd_tracking_blocks_carousel_drag_when_handle_does_not_capture() {
 #[test]
 fn carousel_dnd_handle_capture_enables_dnd_activation_without_carousel_scroll() {
     let window = AppWindowId::default();
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = StyleAwareServices::default();
 

@@ -1,7 +1,7 @@
 use crate::context_menu::{ContextMenu, ContextMenuEntry, ContextMenuItem};
 use fret_runtime::{CommandId, Model};
+use fret_ui::ElementContext;
 use fret_ui::element::AnyElement;
-use fret_ui::{ElementContext, UiHost};
 use fret_ui_kit::IntoUiElement;
 
 /// Returns standard text-edit context menu entries (Copy/Cut/Paste/Select All).
@@ -51,23 +51,22 @@ pub fn text_selection_context_menu_entries() -> Vec<ContextMenuEntry> {
 /// ```
 /// # use fret_runtime::Model;
 /// # use fret_ui::ElementContext;
-/// # use fret_ui::UiHost;
 /// # use fret_ui_shadcn::{facade as shadcn, prelude::*};
 /// # use fret_ui_shadcn::text_edit_context_menu_controllable;
-/// # fn demo<H: UiHost>(cx: &mut ElementContext<'_, H>, model: Model<String>) {
+/// # fn demo(cx: &mut ElementContext<'_>, model: Model<String>) {
 /// let trigger =
-///     |cx: &mut ElementContext<'_, H>| shadcn::Input::new(model.clone()).into_element(cx);
+///     |cx: &mut ElementContext<'_>| shadcn::Input::new(model.clone()).into_element(cx);
 /// let _menu = text_edit_context_menu_controllable(cx, None, false, trigger);
 /// # }
 /// ```
 #[track_caller]
-pub fn text_edit_context_menu<H: UiHost, TTrigger>(
-    cx: &mut ElementContext<'_, H>,
+pub fn text_edit_context_menu<TTrigger>(
+    cx: &mut ElementContext<'_>,
     open: Model<bool>,
-    trigger: impl FnOnce(&mut ElementContext<'_, H>) -> TTrigger,
+    trigger: impl FnOnce(&mut ElementContext<'_>) -> TTrigger,
 ) -> AnyElement
 where
-    TTrigger: IntoUiElement<H>,
+    TTrigger: IntoUiElement,
 {
     let trigger = trigger(cx);
     ContextMenu::from_open(open).build(cx, trigger, |_cx| text_edit_context_menu_entries())
@@ -78,13 +77,13 @@ where
 /// Use this for non-editable selectable text surfaces.
 /// This keeps the same deliberate raw landing seam as [`text_edit_context_menu`].
 #[track_caller]
-pub fn text_selection_context_menu<H: UiHost, TTrigger>(
-    cx: &mut ElementContext<'_, H>,
+pub fn text_selection_context_menu<TTrigger>(
+    cx: &mut ElementContext<'_>,
     open: Model<bool>,
-    trigger: impl FnOnce(&mut ElementContext<'_, H>) -> TTrigger,
+    trigger: impl FnOnce(&mut ElementContext<'_>) -> TTrigger,
 ) -> AnyElement
 where
-    TTrigger: IntoUiElement<H>,
+    TTrigger: IntoUiElement,
 {
     let trigger = trigger(cx);
     ContextMenu::from_open(open).build(cx, trigger, |_cx| text_selection_context_menu_entries())
@@ -93,14 +92,14 @@ where
 /// Like [`text_edit_context_menu`], but supports controlled/uncontrolled open state.
 /// This keeps the same deliberate raw landing seam as [`text_edit_context_menu`].
 #[track_caller]
-pub fn text_edit_context_menu_controllable<H: UiHost, TTrigger>(
-    cx: &mut ElementContext<'_, H>,
+pub fn text_edit_context_menu_controllable<TTrigger>(
+    cx: &mut ElementContext<'_>,
     open: Option<Model<bool>>,
     default_open: bool,
-    trigger: impl FnOnce(&mut ElementContext<'_, H>) -> TTrigger,
+    trigger: impl FnOnce(&mut ElementContext<'_>) -> TTrigger,
 ) -> AnyElement
 where
-    TTrigger: IntoUiElement<H>,
+    TTrigger: IntoUiElement,
 {
     let trigger = trigger(cx);
     ContextMenu::new_controllable(cx, open, default_open)
@@ -110,14 +109,14 @@ where
 /// Like [`text_selection_context_menu`], but supports controlled/uncontrolled open state.
 /// This keeps the same deliberate raw landing seam as [`text_edit_context_menu`].
 #[track_caller]
-pub fn text_selection_context_menu_controllable<H: UiHost, TTrigger>(
-    cx: &mut ElementContext<'_, H>,
+pub fn text_selection_context_menu_controllable<TTrigger>(
+    cx: &mut ElementContext<'_>,
     open: Option<Model<bool>>,
     default_open: bool,
-    trigger: impl FnOnce(&mut ElementContext<'_, H>) -> TTrigger,
+    trigger: impl FnOnce(&mut ElementContext<'_>) -> TTrigger,
 ) -> AnyElement
 where
-    TTrigger: IntoUiElement<H>,
+    TTrigger: IntoUiElement,
 {
     let trigger = trigger(cx);
     ContextMenu::new_controllable(cx, open, default_open)

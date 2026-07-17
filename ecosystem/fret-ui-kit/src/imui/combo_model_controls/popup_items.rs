@@ -1,7 +1,6 @@
 use std::sync::Arc;
 
 use fret_runtime::Model;
-use fret_ui::UiHost;
 
 use super::super::UiWriterImUiFacadeExt;
 
@@ -16,7 +15,7 @@ pub(super) struct ComboModelItemsInput<'a> {
     pub(super) trigger_test_id: Option<Arc<str>>,
 }
 
-pub(super) fn render_combo_model_items<H: UiHost, W: UiWriterImUiFacadeExt<H> + ?Sized>(
+pub(super) fn render_combo_model_items<H, W: UiWriterImUiFacadeExt<H> + ?Sized>(
     ui: &mut W,
     input: ComboModelItemsInput<'_>,
 ) {

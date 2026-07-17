@@ -9,8 +9,8 @@ impl KeyCounter {
     }
 }
 
-impl<H: UiHost> Widget<H> for KeyCounter {
-    fn event(&mut self, cx: &mut EventCx<'_, H>, event: &Event) {
+impl Widget for KeyCounter {
+    fn event(&mut self, cx: &mut EventCx<'_>, event: &Event) {
         if matches!(event, Event::KeyDown { .. }) {
             let _ = cx
                 .app
@@ -19,7 +19,7 @@ impl<H: UiHost> Widget<H> for KeyCounter {
         }
     }
 
-    fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+    fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
         cx.available
     }
 }
@@ -30,7 +30,7 @@ fn key_events_route_to_focus_barrier_root_when_unfocused() {
     app.set_global(PlatformCapabilities::default());
 
     let window = AppWindowId::default();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let underlay_hits = app.models_mut().insert(0u32);
@@ -82,7 +82,7 @@ fn key_events_route_to_focused_non_modal_occluding_overlay_layer() {
     app.set_global(PlatformCapabilities::default());
 
     let window = AppWindowId::default();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let underlay_hits = app.models_mut().insert(0u32);
@@ -165,10 +165,10 @@ fn shortcuts_use_focus_barrier_key_context_scope_when_input_barrier_is_off() {
         when: Some(fret_runtime::WhenExpr::parse("keyctx.overlay").expect("overlay when expr")),
         command: Some(overlay_command.clone()),
     });
-    app.set_global(KeymapService { keymap });
+    provide_keymap(&mut app, KeymapService { keymap });
 
     let window = AppWindowId::default();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let base_root = ui.create_node(TestStack);
@@ -268,7 +268,7 @@ fn shortcut_key_context_stack_uses_child_edges_for_focused_barrier_descendant() 
     app.set_global(PlatformCapabilities::default());
 
     let window = AppWindowId::default();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let base_root = ui.create_node(TestStack);

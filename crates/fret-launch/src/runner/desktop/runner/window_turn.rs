@@ -1,4 +1,28 @@
 use super::*;
+use fret_runner_winit::accessibility::QueuedAccessibilityAction;
+
+fn dispatch_queued_accessibility_action<D: WinitAppDriver>(
+    driver: &mut D,
+    app: &mut Application,
+    state: &mut D::WindowState,
+    queued: &QueuedAccessibilityAction,
+) -> Result<
+    (
+        fret_core::SemanticsTreeId,
+        fret_core::SemanticsRevision,
+        fret_core::NodeId,
+        fret_core::SemanticsActionOutcome,
+    ),
+    fret_a11y_accesskit::AccessKitActionDecodeError,
+> {
+    let request =
+        fret_a11y_accesskit::decode_action_request(queued.request(), queued.publication())?;
+    let tree = request.tree;
+    let revision = request.revision;
+    let target = request.target;
+    let outcome = driver.accessibility_action(app, state, request);
+    Ok((tree, revision, target, outcome))
+}
 
 impl<D: WinitAppDriver> WinitRunner<D> {
     pub(super) fn handle_about_to_wait_window_platform_and_accessibility(&mut self) {
@@ -163,148 +187,216 @@ impl<D: WinitAppDriver> WinitRunner<D> {
                         store.record_activation_request(app_window, app.frame_id());
                     },
                 );
+                self.driver.accessibility_activation_requested(
+                    &mut self.app,
+                    app_window,
+                    &mut state.user,
+                );
                 state.window.request_redraw();
             }
 
             let mut requests = Vec::new();
             a11y.drain_actions(&mut requests);
-            a11y.drain_actions_fallback(&mut requests);
 
-            for req in requests {
-                if let Some(target) = accessibility::focus_target_from_action(&req) {
-                    self.driver.accessibility_focus(
-                        &mut self.app,
-                        app_window,
-                        &mut state.user,
-                        target,
-                    );
-                    self.app.request_redraw(app_window);
-                    continue;
-                }
-
-                if let Some(target) = accessibility::invoke_target_from_action(&req) {
-                    let services = Self::ui_services_mut(&mut self.renderer, &mut self.no_services);
-                    self.driver.accessibility_invoke(
-                        &mut self.app,
-                        services,
-                        app_window,
-                        &mut state.user,
-                        target,
-                    );
-                    self.app.request_redraw(app_window);
-                    continue;
-                }
-
-                if let Some((target, action)) = accessibility::stepper_target_from_action(&req) {
-                    let services = Self::ui_services_mut(&mut self.renderer, &mut self.no_services);
-                    match action {
-                        accessibility::StepperAction::Decrement => {
-                            self.driver.accessibility_decrement(
-                                &mut self.app,
-                                services,
-                                app_window,
-                                &mut state.user,
-                                target,
-                            );
-                        }
-                        accessibility::StepperAction::Increment => {
-                            self.driver.accessibility_increment(
-                                &mut self.app,
-                                services,
-                                app_window,
-                                &mut state.user,
-                                target,
-                            );
-                        }
-                    }
-                    self.app.request_redraw(app_window);
-                    continue;
-                }
-
-                if let Some((target, data)) = accessibility::set_value_from_action(&req) {
-                    let services = Self::ui_services_mut(&mut self.renderer, &mut self.no_services);
-                    match data {
-                        accessibility::SetValueData::Text(value) => {
-                            self.driver.accessibility_set_value_text(
-                                &mut self.app,
-                                services,
-                                app_window,
-                                &mut state.user,
-                                target,
-                                &value,
-                            );
-                        }
-                        accessibility::SetValueData::Numeric(value) => {
-                            self.driver.accessibility_set_value_numeric(
-                                &mut self.app,
-                                services,
-                                app_window,
-                                &mut state.user,
-                                target,
-                                value,
-                            );
-                        }
-                    }
-                    self.app.request_redraw(app_window);
-                    continue;
-                }
-
-                let snapshot = state.last_semantics_snapshot.clone().or_else(|| {
-                    self.driver
-                        .semantics_snapshot(&mut self.app, app_window, &mut state.user)
-                });
-                if let Some(snapshot) = snapshot {
-                    if let Some((target, data)) =
-                        accessibility::scroll_by_from_action(&req, &snapshot)
-                    {
-                        self.driver.accessibility_scroll_by(
-                            &mut self.app,
-                            app_window,
-                            &mut state.user,
-                            target,
-                            data.dx,
-                            data.dy,
+            for queued_action in requests {
+                let (tree, revision, target, outcome) = match dispatch_queued_accessibility_action(
+                    &mut self.driver,
+                    &mut self.app,
+                    &mut state.user,
+                    &queued_action,
+                ) {
+                    Ok(dispatched) => dispatched,
+                    Err(error) => {
+                        tracing::debug!(
+                            window = ?app_window,
+                            tree = queued_action.publication().tree().get(),
+                            revision = queued_action.publication().revision().get(),
+                            error = %error,
+                            "rejected native accessibility action during portable decoding"
                         );
-                        self.app.request_redraw(app_window);
                         continue;
                     }
-
-                    if let Some((target, value)) =
-                        accessibility::replace_selected_text_from_action(&req, &snapshot)
-                    {
-                        let services =
-                            Self::ui_services_mut(&mut self.renderer, &mut self.no_services);
-                        self.driver.accessibility_replace_selected_text(
-                            &mut self.app,
-                            services,
-                            app_window,
-                            &mut state.user,
-                            target,
-                            &value,
-                        );
-                        self.app.request_redraw(app_window);
-                        continue;
-                    }
-
-                    if let Some((target, data)) =
-                        accessibility::set_text_selection_from_action(&req, &snapshot)
-                    {
-                        let services =
-                            Self::ui_services_mut(&mut self.renderer, &mut self.no_services);
-                        self.driver.accessibility_set_text_selection(
-                            &mut self.app,
-                            services,
-                            app_window,
-                            &mut state.user,
-                            target,
-                            data.anchor,
-                            data.focus,
-                        );
-                        self.app.request_redraw(app_window);
-                        continue;
-                    }
+                };
+                if outcome == fret_core::SemanticsActionOutcome::Handled {
+                    self.app.request_redraw(app_window);
+                    continue;
                 }
+
+                tracing::debug!(
+                    window = ?app_window,
+                    tree = tree.get(),
+                    revision = revision.get(),
+                    target = ?target,
+                    outcome = ?outcome,
+                    "UI rejected accessibility action"
+                );
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use accesskit::{Action, ActionRequest, NodeId as AccessKitNodeId, TreeId};
+    use fret_core::{
+        AppWindowId, PublishedSemanticsSnapshot, SemanticsActionOutcome,
+        SemanticsActionRejectReason, SemanticsRevision, SemanticsSnapshot, SemanticsTreeId,
+    };
+    use fret_runner_winit::accessibility::QueuedAccessibilityAction;
+    use fret_runtime::Application;
+
+    use super::dispatch_queued_accessibility_action;
+    use crate::{WinitAppDriver, WinitEventContext, WinitRenderContext};
+
+    struct ContractDriver;
+
+    struct ContractState {
+        window: AppWindowId,
+        tree: SemanticsTreeId,
+        revision: SemanticsRevision,
+        handled_mutations: usize,
+    }
+
+    impl WinitAppDriver for ContractDriver {
+        type WindowState = ContractState;
+
+        fn create_window_state(
+            &mut self,
+            _app: &mut Application,
+            window: AppWindowId,
+        ) -> Self::WindowState {
+            ContractState {
+                window,
+                tree: SemanticsTreeId::from_raw(1).expect("non-zero tree ID"),
+                revision: SemanticsRevision::initial(),
+                handled_mutations: 0,
+            }
+        }
+
+        fn handle_event(
+            &mut self,
+            _context: WinitEventContext<'_, Self::WindowState>,
+            _event: &fret_core::Event,
+        ) {
+        }
+
+        fn render(&mut self, _context: WinitRenderContext<'_, Self::WindowState>) {}
+
+        fn accessibility_action(
+            &mut self,
+            _app: &mut Application,
+            state: &mut Self::WindowState,
+            request: fret_core::SemanticsActionRequest,
+        ) -> SemanticsActionOutcome {
+            if request.window != state.window {
+                return SemanticsActionOutcome::Rejected(SemanticsActionRejectReason::WrongWindow);
+            }
+            if request.tree != state.tree {
+                return SemanticsActionOutcome::Rejected(SemanticsActionRejectReason::StaleTree);
+            }
+            if request.revision != state.revision {
+                return SemanticsActionOutcome::Rejected(
+                    SemanticsActionRejectReason::StaleSnapshot,
+                );
+            }
+            state.handled_mutations = state.handled_mutations.saturating_add(1);
+            SemanticsActionOutcome::Handled
+        }
+    }
+
+    fn publication(window: AppWindowId, tree: u64, revision: u64) -> PublishedSemanticsSnapshot {
+        PublishedSemanticsSnapshot::new(
+            SemanticsTreeId::from_raw(tree).expect("non-zero tree ID"),
+            SemanticsRevision::from_raw(revision).expect("non-zero revision"),
+            Arc::new(SemanticsSnapshot {
+                window,
+                ..Default::default()
+            }),
+        )
+    }
+
+    fn queued_action(publication: PublishedSemanticsSnapshot) -> QueuedAccessibilityAction {
+        QueuedAccessibilityAction::new(
+            ActionRequest {
+                action: Action::Focus,
+                target_tree: TreeId::ROOT,
+                target_node: AccessKitNodeId(2),
+                data: None,
+            },
+            publication,
+        )
+    }
+
+    fn state_for(publication: &PublishedSemanticsSnapshot) -> ContractState {
+        ContractState {
+            window: publication.window(),
+            tree: publication.tree(),
+            revision: publication.revision(),
+            handled_mutations: 0,
+        }
+    }
+
+    #[test]
+    fn queued_action_with_the_current_publication_is_handled() {
+        let current = publication(AppWindowId::default(), 7, 11);
+        let queued = queued_action(current.clone());
+        let mut state = state_for(&current);
+        let mut driver = ContractDriver;
+        let mut app = Application::new();
+
+        let (tree, revision, _target, outcome) =
+            dispatch_queued_accessibility_action(&mut driver, &mut app, &mut state, &queued)
+                .expect("focus request should decode");
+
+        assert_eq!(tree, current.tree());
+        assert_eq!(revision, current.revision());
+        assert_eq!(outcome, SemanticsActionOutcome::Handled);
+        assert_eq!(state.handled_mutations, 1);
+    }
+
+    #[test]
+    fn queued_action_rejects_after_the_current_revision_changes() {
+        let queued_publication = publication(AppWindowId::default(), 7, 11);
+        let queued = queued_action(queued_publication.clone());
+        let current = publication(AppWindowId::default(), 7, 12);
+        let mut state = state_for(&current);
+        let mut driver = ContractDriver;
+        let mut app = Application::new();
+
+        let (tree, revision, _target, outcome) =
+            dispatch_queued_accessibility_action(&mut driver, &mut app, &mut state, &queued)
+                .expect("focus request should decode against its queued publication");
+
+        assert_eq!(tree, queued_publication.tree());
+        assert_eq!(revision, queued_publication.revision());
+        assert_eq!(
+            outcome,
+            SemanticsActionOutcome::Rejected(SemanticsActionRejectReason::StaleSnapshot)
+        );
+        assert_eq!(state.handled_mutations, 0);
+    }
+
+    #[test]
+    fn queued_action_rejects_after_the_current_tree_changes() {
+        let queued_publication = publication(AppWindowId::default(), 7, 11);
+        let queued = queued_action(queued_publication.clone());
+        let current = publication(AppWindowId::default(), 8, 1);
+        let mut state = state_for(&current);
+        let mut driver = ContractDriver;
+        let mut app = Application::new();
+
+        let (tree, revision, _target, outcome) =
+            dispatch_queued_accessibility_action(&mut driver, &mut app, &mut state, &queued)
+                .expect("focus request should decode against its queued publication");
+
+        assert_eq!(tree, queued_publication.tree());
+        assert_eq!(revision, queued_publication.revision());
+        assert_eq!(
+            outcome,
+            SemanticsActionOutcome::Rejected(SemanticsActionRejectReason::StaleTree)
+        );
+        assert_eq!(state.handled_mutations, 0);
     }
 }

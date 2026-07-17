@@ -39,7 +39,7 @@ struct DrawerOverlayChromeCase {
     theme: WebThemeName,
 }
 
-fn build_drawer_demo(cx: &mut ElementContext<'_, App>, open: &Model<bool>) -> AnyElement {
+fn build_drawer_demo(cx: &mut ElementContext<'_>, open: &Model<bool>) -> AnyElement {
     use shadcn::{Button, ButtonVariant, Drawer, DrawerContent};
 
     Drawer::new(open.clone()).into_element(

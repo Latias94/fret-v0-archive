@@ -3,7 +3,7 @@
 use std::sync::{Arc, Mutex};
 
 use fret_runtime::Model;
-use fret_ui::{ElementContext, GlobalElementId, UiHost};
+use fret_ui::{ElementContext, GlobalElementId};
 
 use crate::primitives::numeric_text_entry::{
     NumericInputSelectionBehavior, NumericTextEntryFocusHandoffState, NumericTextEntryFocusState,
@@ -27,8 +27,8 @@ pub(super) struct AxisDragValueTypingFocusArgs {
     pub(super) selection_behavior: NumericInputSelectionBehavior,
 }
 
-pub(super) fn axis_drag_value_sync_typing_focus<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn axis_drag_value_sync_typing_focus(
+    cx: &mut ElementContext<'_>,
     args: AxisDragValueTypingFocusArgs,
 ) {
     let AxisDragValueTypingFocusArgs {
@@ -78,8 +78,8 @@ pub(super) fn axis_drag_value_sync_typing_focus<H: UiHost>(
     }
 }
 
-pub(super) fn axis_drag_value_clear_typing_error_when_draft_changes<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn axis_drag_value_clear_typing_error_when_draft_changes(
+    cx: &mut ElementContext<'_>,
     is_focused: bool,
     draft: &Model<String>,
     error: &Model<Option<Arc<str>>>,

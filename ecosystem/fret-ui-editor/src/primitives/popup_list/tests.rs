@@ -1,5 +1,5 @@
-use fret_app::App;
 use fret_core::{Color, Px};
+use fret_runtime::Application as App;
 use fret_ui::{Theme, ThemeConfig};
 
 use super::{

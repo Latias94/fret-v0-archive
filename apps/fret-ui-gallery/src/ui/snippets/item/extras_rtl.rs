@@ -10,7 +10,7 @@ const CMD_APP_OPEN: &str = "ui_gallery.app.open";
 fn outline_button_sm(
     cx: &mut AppComponentCx<'_>,
     label: &'static str,
-) -> impl IntoUiElement<fret_app::App> + use<> {
+) -> impl IntoUiElement + use<> {
     shadcn::Button::new(label)
         .variant(shadcn::ButtonVariant::Outline)
         .size(shadcn::ButtonSize::Sm)
@@ -23,7 +23,7 @@ fn item_basic(
     description: &'static str,
     actions: Vec<AnyElement>,
     test_id: &'static str,
-) -> impl IntoUiElement<fret_app::App> + use<> {
+) -> impl IntoUiElement + use<> {
     let content_children = [
         shadcn::ItemTitle::new(title).into_element(cx),
         shadcn::ItemDescription::new(description).into_element(cx),

@@ -20,7 +20,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
         PortCapacity, PortDirection, PortId, PortKey, PortKind,
     };
     use fret_runtime::Model;
-    use fret_ui::action::{ActionCx, UiActionHost};
+    use fret_ui::action::ActionCx;
     use fret_ui::element::{LayoutQueryRegionProps, SemanticsProps};
     use fret_ui_kit::declarative::style as decl_style;
     use fret_ui_kit::ui;
@@ -277,14 +277,13 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
         let bounds = bounds.clone();
         let binding = binding.clone();
         let view_state = view_state.clone();
-        move |host: &mut dyn UiActionHost, action_cx: ActionCx| {
-            let Some(bounds) = host.models_mut().read(&bounds, |b| *b).ok().flatten() else {
+        move |host: &mut ActionCx<'_>| {
+            let Some(bounds) = host.read_model(&bounds, |b| *b).flatten() else {
                 return;
             };
 
             let (pan, zoom) = host
-                .models_mut()
-                .read(&view_state, |state| (state.pan, state.zoom))
+                .read_model(&view_state, |state| (state.pan, state.zoom))
                 .unwrap_or((CanvasPoint::default(), 1.0));
             let next_zoom = {
                 let z = if zoom.is_finite() && zoom > 0.0 {
@@ -295,8 +294,8 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                 (z * 1.10).min(4.0)
             };
             let (pan, zoom) = zoom_around_view_center(bounds, pan, zoom, next_zoom);
-            let _ = binding.set_viewport_action_host(host, pan, zoom);
-            host.request_redraw(action_cx.window);
+            let _ = binding.set_viewport_action_cx(host, pan, zoom);
+            host.request_redraw();
         }
     };
 
@@ -304,14 +303,13 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
         let bounds = bounds.clone();
         let binding = binding.clone();
         let view_state = view_state.clone();
-        move |host: &mut dyn UiActionHost, action_cx: ActionCx| {
-            let Some(bounds) = host.models_mut().read(&bounds, |b| *b).ok().flatten() else {
+        move |host: &mut ActionCx<'_>| {
+            let Some(bounds) = host.read_model(&bounds, |b| *b).flatten() else {
                 return;
             };
 
             let (pan, zoom) = host
-                .models_mut()
-                .read(&view_state, |state| (state.pan, state.zoom))
+                .read_model(&view_state, |state| (state.pan, state.zoom))
                 .unwrap_or((CanvasPoint::default(), 1.0));
             let next_zoom = {
                 let z = if zoom.is_finite() && zoom > 0.0 {
@@ -322,8 +320,8 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                 (z / 1.10).max(0.15)
             };
             let (pan, zoom) = zoom_around_view_center(bounds, pan, zoom, next_zoom);
-            let _ = binding.set_viewport_action_host(host, pan, zoom);
-            host.request_redraw(action_cx.window);
+            let _ = binding.set_viewport_action_cx(host, pan, zoom);
+            host.request_redraw();
         }
     };
 
@@ -331,26 +329,25 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
         let binding = binding.clone();
         let bounds = bounds.clone();
         let graph = graph.clone();
-        move |host: &mut dyn UiActionHost, action_cx: ActionCx| {
-            let Some(bounds) = host.models_mut().read(&bounds, |b| *b).ok().flatten() else {
+        move |host: &mut ActionCx<'_>| {
+            let Some(bounds) = host.read_model(&bounds, |b| *b).flatten() else {
                 return;
             };
             let nodes = host
-                .models_mut()
-                .read(&graph, |graph| {
+                .read_model(&graph, |graph| {
                     graph.nodes.keys().copied().collect::<Vec<_>>()
                 })
                 .unwrap_or_default();
-            let _ = binding.fit_view_nodes_in_bounds_action_host(host, bounds, nodes);
-            host.request_redraw(action_cx.window);
+            let _ = binding.fit_view_nodes_in_bounds_action_cx(host, bounds, nodes);
+            host.request_redraw();
         }
     };
 
     let reset_view = {
         let binding = binding.clone();
-        move |host: &mut dyn UiActionHost, action_cx: ActionCx| {
-            let _ = binding.set_viewport_action_host(host, CanvasPoint::default(), 1.0);
-            host.request_redraw(action_cx.window);
+        move |host: &mut ActionCx<'_>| {
+            let _ = binding.set_viewport_action_cx(host, CanvasPoint::default(), 1.0);
+            host.request_redraw();
         }
     };
 
@@ -439,7 +436,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
 
         let surface = cx.layout_query_region_with_id(region, move |cx, region_id| {
             if let Some(rect) = cx.layout_query_bounds(region_id, fret_ui::Invalidation::Layout) {
-                let previous = cx.app.models_mut().read(&bounds, |b| *b).ok().flatten();
+                let previous = cx.app.models_mut().read(&bounds, |b| *b).flatten();
                 if previous != Some(rect) {
                     let _ = cx.app.models_mut().update(&bounds, |b| *b = Some(rect));
                 }

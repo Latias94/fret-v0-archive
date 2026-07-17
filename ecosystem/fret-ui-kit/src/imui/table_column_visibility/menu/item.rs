@@ -1,12 +1,11 @@
 use std::sync::Arc;
 
 use fret_runtime::Model;
-use fret_ui::UiHost;
 
 use super::super::ImUiTableColumnVisibilityState;
 use crate::imui::{MenuItemOptions, ResponseExt, TableColumn, UiWriterImUiFacadeExt};
 
-pub fn table_column_visibility_menu_item<H: UiHost, W: UiWriterImUiFacadeExt<H> + ?Sized>(
+pub fn table_column_visibility_menu_item<H, W: UiWriterImUiFacadeExt<H> + ?Sized>(
     ui: &mut W,
     column: &TableColumn,
     model: &Model<ImUiTableColumnVisibilityState>,

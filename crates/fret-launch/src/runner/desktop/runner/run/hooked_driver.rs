@@ -1,5 +1,5 @@
-use fret_app::App;
 use fret_render::{Renderer, WgpuContext};
+use fret_runtime::Application;
 
 use super::{OnGpuReadyHook, OnMainWindowCreatedHook};
 
@@ -26,14 +26,14 @@ impl<D> HookedDriver<D> {
 impl<D: super::WinitAppDriver> super::WinitAppDriver for HookedDriver<D> {
     type WindowState = D::WindowState;
 
-    fn init(&mut self, app: &mut App, main_window: fret_core::AppWindowId) {
+    fn init(&mut self, app: &mut Application, main_window: fret_core::AppWindowId) {
         if let Some(hook) = self.on_main_window_created.take() {
             hook(app, main_window);
         }
         self.inner.init(app, main_window);
     }
 
-    fn gpu_ready(&mut self, app: &mut App, context: &WgpuContext, renderer: &mut Renderer) {
+    fn gpu_ready(&mut self, app: &mut Application, context: &WgpuContext, renderer: &mut Renderer) {
         let diag_renderer_perf =
             std::env::var_os("FRET_DIAG_RENDERER_PERF").is_some_and(|v| !v.is_empty());
         if diag_renderer_perf {
@@ -45,13 +45,17 @@ impl<D: super::WinitAppDriver> super::WinitAppDriver for HookedDriver<D> {
         self.inner.gpu_ready(app, context, renderer);
     }
 
-    fn hot_reload_global(&mut self, app: &mut App, services: &mut dyn fret_core::UiServices) {
+    fn hot_reload_global(
+        &mut self,
+        app: &mut Application,
+        services: &mut dyn fret_core::UiServices,
+    ) {
         self.inner.hot_reload_global(app, services);
     }
 
     fn hot_reload_window(
         &mut self,
-        app: &mut App,
+        app: &mut Application,
         services: &mut dyn fret_core::UiServices,
         window: fret_core::AppWindowId,
         state: &mut Self::WindowState,
@@ -61,7 +65,7 @@ impl<D: super::WinitAppDriver> super::WinitAppDriver for HookedDriver<D> {
 
     fn gpu_frame_prepare(
         &mut self,
-        app: &mut App,
+        app: &mut Application,
         window: fret_core::AppWindowId,
         state: &mut Self::WindowState,
         context: &WgpuContext,
@@ -74,7 +78,7 @@ impl<D: super::WinitAppDriver> super::WinitAppDriver for HookedDriver<D> {
 
     fn record_engine_frame(
         &mut self,
-        app: &mut App,
+        app: &mut Application,
         window: fret_core::AppWindowId,
         state: &mut Self::WindowState,
         context: &WgpuContext,
@@ -97,7 +101,7 @@ impl<D: super::WinitAppDriver> super::WinitAppDriver for HookedDriver<D> {
 
     fn record_engine_commands(
         &mut self,
-        app: &mut App,
+        app: &mut Application,
         window: fret_core::AppWindowId,
         state: &mut Self::WindowState,
         context: &WgpuContext,
@@ -120,7 +124,7 @@ impl<D: super::WinitAppDriver> super::WinitAppDriver for HookedDriver<D> {
 
     fn renderer_perf_sample(
         &mut self,
-        app: &mut App,
+        app: &mut Application,
         window: fret_core::AppWindowId,
         state: &mut Self::WindowState,
         sample: Option<fret_render::RendererPerfFrameSample>,
@@ -128,18 +132,18 @@ impl<D: super::WinitAppDriver> super::WinitAppDriver for HookedDriver<D> {
         self.inner.renderer_perf_sample(app, window, state, sample);
     }
 
-    fn viewport_input(&mut self, app: &mut App, event: fret_core::ViewportInputEvent) {
+    fn viewport_input(&mut self, app: &mut Application, event: fret_core::ViewportInputEvent) {
         self.inner.viewport_input(app, event);
     }
 
-    fn dock_op(&mut self, app: &mut App, op: fret_core::DockOp) {
+    fn dock_op(&mut self, app: &mut Application, op: fret_core::DockOp) {
         self.inner.dock_op(app, op);
     }
 
     fn handle_command(
         &mut self,
         context: super::WinitCommandContext<'_, Self::WindowState>,
-        command: fret_app::CommandId,
+        command: fret_runtime::CommandId,
     ) {
         self.inner.handle_command(context, command);
     }
@@ -147,7 +151,7 @@ impl<D: super::WinitAppDriver> super::WinitAppDriver for HookedDriver<D> {
     fn handle_global_command(
         &mut self,
         context: super::WinitGlobalContext<'_>,
-        command: fret_app::CommandId,
+        command: fret_runtime::CommandId,
     ) {
         self.inner.handle_global_command(context, command);
     }
@@ -155,7 +159,7 @@ impl<D: super::WinitAppDriver> super::WinitAppDriver for HookedDriver<D> {
     fn handle_model_changes(
         &mut self,
         context: super::WinitWindowContext<'_, Self::WindowState>,
-        changed: &[fret_app::ModelId],
+        changed: &[fret_runtime::ModelId],
     ) {
         self.inner.handle_model_changes(context, changed);
     }
@@ -168,9 +172,17 @@ impl<D: super::WinitAppDriver> super::WinitAppDriver for HookedDriver<D> {
         self.inner.handle_global_changes(context, changed);
     }
 
+    fn handle_resource_changes(
+        &mut self,
+        context: super::WinitWindowContext<'_, Self::WindowState>,
+        changed: &[fret_runtime::resource::ResourceChange],
+    ) {
+        self.inner.handle_resource_changes(context, changed);
+    }
+
     fn create_window_state(
         &mut self,
-        app: &mut App,
+        app: &mut Application,
         window: fret_core::AppWindowId,
     ) -> Self::WindowState {
         self.inner.create_window_state(app, window)
@@ -190,143 +202,54 @@ impl<D: super::WinitAppDriver> super::WinitAppDriver for HookedDriver<D> {
 
     fn window_create_spec(
         &mut self,
-        app: &mut App,
-        request: &fret_app::CreateWindowRequest,
+        app: &mut Application,
+        request: &fret_runtime::CreateWindowRequest,
     ) -> Option<super::WindowCreateSpec> {
         self.inner.window_create_spec(app, request)
     }
 
     fn window_created(
         &mut self,
-        app: &mut App,
-        request: &fret_app::CreateWindowRequest,
+        app: &mut Application,
+        request: &fret_runtime::CreateWindowRequest,
         new_window: fret_core::AppWindowId,
     ) {
         self.inner.window_created(app, request, new_window);
     }
 
-    fn before_close_window(&mut self, app: &mut App, window: fret_core::AppWindowId) -> bool {
+    fn before_close_window(
+        &mut self,
+        app: &mut Application,
+        window: fret_core::AppWindowId,
+    ) -> bool {
         self.inner.before_close_window(app, window)
     }
 
-    fn semantics_snapshot(
+    fn accessibility_activation_requested(
         &mut self,
-        app: &mut App,
+        app: &mut Application,
         window: fret_core::AppWindowId,
         state: &mut Self::WindowState,
-    ) -> Option<std::sync::Arc<fret_core::SemanticsSnapshot>> {
-        self.inner.semantics_snapshot(app, window, state)
-    }
-
-    fn accessibility_focus(
-        &mut self,
-        app: &mut App,
-        window: fret_core::AppWindowId,
-        state: &mut Self::WindowState,
-        target: fret_core::NodeId,
-    ) {
-        self.inner.accessibility_focus(app, window, state, target);
-    }
-
-    fn accessibility_invoke(
-        &mut self,
-        app: &mut App,
-        services: &mut dyn fret_core::UiServices,
-        window: fret_core::AppWindowId,
-        state: &mut Self::WindowState,
-        target: fret_core::NodeId,
     ) {
         self.inner
-            .accessibility_invoke(app, services, window, state, target);
+            .accessibility_activation_requested(app, window, state);
     }
 
-    fn accessibility_set_value_text(
+    fn published_semantics_snapshot(
         &mut self,
-        app: &mut App,
-        services: &mut dyn fret_core::UiServices,
+        app: &mut Application,
         window: fret_core::AppWindowId,
         state: &mut Self::WindowState,
-        target: fret_core::NodeId,
-        value: &str,
-    ) {
-        self.inner
-            .accessibility_set_value_text(app, services, window, state, target, value);
+    ) -> Option<fret_core::PublishedSemanticsSnapshot> {
+        self.inner.published_semantics_snapshot(app, window, state)
     }
 
-    fn accessibility_set_value_numeric(
+    fn accessibility_action(
         &mut self,
-        app: &mut App,
-        services: &mut dyn fret_core::UiServices,
-        window: fret_core::AppWindowId,
+        app: &mut Application,
         state: &mut Self::WindowState,
-        target: fret_core::NodeId,
-        value: f64,
-    ) {
-        self.inner
-            .accessibility_set_value_numeric(app, services, window, state, target, value);
-    }
-
-    fn accessibility_decrement(
-        &mut self,
-        app: &mut App,
-        services: &mut dyn fret_core::UiServices,
-        window: fret_core::AppWindowId,
-        state: &mut Self::WindowState,
-        target: fret_core::NodeId,
-    ) {
-        self.inner
-            .accessibility_decrement(app, services, window, state, target);
-    }
-
-    fn accessibility_increment(
-        &mut self,
-        app: &mut App,
-        services: &mut dyn fret_core::UiServices,
-        window: fret_core::AppWindowId,
-        state: &mut Self::WindowState,
-        target: fret_core::NodeId,
-    ) {
-        self.inner
-            .accessibility_increment(app, services, window, state, target);
-    }
-
-    fn accessibility_scroll_by(
-        &mut self,
-        app: &mut App,
-        window: fret_core::AppWindowId,
-        state: &mut Self::WindowState,
-        target: fret_core::NodeId,
-        dx: f64,
-        dy: f64,
-    ) {
-        self.inner
-            .accessibility_scroll_by(app, window, state, target, dx, dy);
-    }
-
-    fn accessibility_set_text_selection(
-        &mut self,
-        app: &mut App,
-        services: &mut dyn fret_core::UiServices,
-        window: fret_core::AppWindowId,
-        state: &mut Self::WindowState,
-        target: fret_core::NodeId,
-        anchor: u32,
-        focus: u32,
-    ) {
-        self.inner
-            .accessibility_set_text_selection(app, services, window, state, target, anchor, focus);
-    }
-
-    fn accessibility_replace_selected_text(
-        &mut self,
-        app: &mut App,
-        services: &mut dyn fret_core::UiServices,
-        window: fret_core::AppWindowId,
-        state: &mut Self::WindowState,
-        target: fret_core::NodeId,
-        value: &str,
-    ) {
-        self.inner
-            .accessibility_replace_selected_text(app, services, window, state, target, value);
+        request: fret_core::SemanticsActionRequest,
+    ) -> fret_core::SemanticsActionOutcome {
+        self.inner.accessibility_action(app, state, request)
     }
 }

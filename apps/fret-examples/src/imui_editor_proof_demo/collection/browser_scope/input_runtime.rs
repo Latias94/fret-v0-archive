@@ -9,6 +9,7 @@ use fret_ui::element::{Length, PointerRegionProps};
 use fret_ui::scroll::ScrollHandle;
 use fret_ui::{ElementContext, GlobalElementId};
 
+use super::super::ProofCollectionAsset;
 use super::super::box_select::{ProofCollectionBoxSelectState, ProofCollectionRenderedItem};
 use super::super::geometry::ProofCollectionLayoutMetrics;
 use super::super::keyboard::{
@@ -16,7 +17,6 @@ use super::super::keyboard::{
 };
 use super::super::rename::ProofCollectionRenameSession;
 use super::super::selection::ProofCollectionKeyboardState;
-use super::super::{KernelApp, ProofCollectionAsset};
 
 mod box_select;
 mod context_menu;
@@ -61,7 +61,7 @@ pub(super) fn proof_collection_browser_scope_pointer_props() -> PointerRegionPro
 }
 
 pub(super) fn install_collection_browser_scope_input_runtime(
-    cx: &mut ElementContext<'_, KernelApp>,
+    cx: &mut ElementContext<'_>,
     scope_id: GlobalElementId,
     models: ProofCollectionBrowserScopeInputModels,
     state: ProofCollectionBrowserScopeInputState<'_>,
@@ -107,10 +107,9 @@ pub(super) fn install_collection_browser_scope_input_runtime(
             collection_keys,
             rendered_items,
         },
-        Arc::new(move |host, acx, up| {
+        Arc::new(move |action_cx, up| {
             publish_collection_browser_scope_context_menu_anchor(
-                host,
-                acx,
+                action_cx,
                 &context_menu_anchor_model_for_up,
                 up,
             )

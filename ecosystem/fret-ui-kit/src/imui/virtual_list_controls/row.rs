@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use fret_core::{Px, SemanticsRole};
 use fret_ui::element::{AnyElement, ContainerProps, Length, Overflow, SemanticsProps};
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 
 mod children;
 mod metrics;
@@ -12,8 +12,8 @@ mod metrics;
 pub(super) use children::pack_row_children;
 pub(super) use metrics::{row_height_for_index, row_test_id};
 
-pub(super) fn wrap_row<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn wrap_row(
+    cx: &mut ElementContext<'_>,
     index: usize,
     content: AnyElement,
     test_id: Option<Arc<str>>,

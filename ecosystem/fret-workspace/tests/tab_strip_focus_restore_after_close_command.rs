@@ -1,9 +1,9 @@
-use fret_app::App;
 use fret_core::{
     AppWindowId, FrameId, PathCommand, PathConstraints, PathId, PathMetrics, PathService,
     PathStyle, Point, Px, Rect, Size as CoreSize, SvgId, SvgService, TextBlobId, TextConstraints,
     TextMetrics, TextService,
 };
+use fret_runtime::Application;
 use fret_runtime::CommandId;
 use fret_ui::tree::UiTree;
 use fret_workspace::WorkspaceTabStrip;
@@ -69,8 +69,8 @@ impl SvgService for FakeServices {
 }
 
 fn render_frame(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     window: AppWindowId,
     bounds: Rect,
@@ -102,7 +102,7 @@ fn render_frame(
     ui.layout_all(app, services, bounds, 1.0);
 }
 
-fn find_node_by_test_id(ui: &UiTree<App>, test_id: &str) -> fret_core::NodeId {
+fn find_node_by_test_id(ui: &UiTree, test_id: &str) -> fret_core::NodeId {
     let snap = ui.semantics_snapshot().expect("semantics snapshot").clone();
     snap.nodes
         .iter()
@@ -114,8 +114,8 @@ fn find_node_by_test_id(ui: &UiTree<App>, test_id: &str) -> fret_core::NodeId {
 #[test]
 fn close_active_tab_prefocuses_predicted_next_tab_when_strip_is_focused() {
     let window = AppWindowId::default();
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
 

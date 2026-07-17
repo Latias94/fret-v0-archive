@@ -7,8 +7,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 fn focus_on_pointer_down_defaults_to_first_focusable_ancestor() {
     struct Focusable;
 
-    impl<H: UiHost> Widget<H> for Focusable {
-        fn layout(&mut self, _cx: &mut LayoutCx<'_, H>) -> Size {
+    impl Widget for Focusable {
+        fn layout(&mut self, _cx: &mut LayoutCx<'_>) -> Size {
             Size::new(Px(100.0), Px(100.0))
         }
 
@@ -60,12 +60,12 @@ fn focus_on_pointer_down_defaults_to_first_focusable_ancestor() {
 fn default_focus_ancestor_uses_child_edges_under_stale_parent_pointers() {
     struct FocusableStack;
 
-    impl<H: UiHost> Widget<H> for FocusableStack {
+    impl Widget for FocusableStack {
         fn is_focusable(&self) -> bool {
             true
         }
 
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             for &child in cx.children {
                 let _ = cx.layout_in(child, cx.bounds);
             }
@@ -75,8 +75,8 @@ fn default_focus_ancestor_uses_child_edges_under_stale_parent_pointers() {
 
     struct PassiveLeaf;
 
-    impl<H: UiHost> Widget<H> for PassiveLeaf {
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+    impl Widget for PassiveLeaf {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             cx.available
         }
     }
@@ -113,14 +113,14 @@ fn pointer_driven_focus_requests_do_not_scroll_into_view() {
         scroll_calls: Arc<AtomicUsize>,
     }
 
-    impl<H: UiHost> Widget<H> for SpyScroll {
+    impl Widget for SpyScroll {
         fn can_scroll_descendant_into_view(&self) -> bool {
             true
         }
 
         fn scroll_descendant_into_view(
             &mut self,
-            _cx: &mut ScrollIntoViewCx<'_, H>,
+            _cx: &mut ScrollIntoViewCx<'_>,
             _descendant_bounds: Rect,
         ) -> ScrollIntoViewResult {
             self.scroll_calls.fetch_add(1, Ordering::SeqCst);
@@ -130,7 +130,7 @@ fn pointer_driven_focus_requests_do_not_scroll_into_view() {
             }
         }
 
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let bounds = cx.bounds;
             for &child in cx.children {
                 let _ = cx.layout_in(child, bounds);
@@ -141,18 +141,18 @@ fn pointer_driven_focus_requests_do_not_scroll_into_view() {
 
     struct FocusOnPointerUp;
 
-    impl<H: UiHost> Widget<H> for FocusOnPointerUp {
+    impl Widget for FocusOnPointerUp {
         fn is_focusable(&self) -> bool {
             true
         }
 
-        fn event(&mut self, cx: &mut EventCx<'_, H>, event: &Event) {
+        fn event(&mut self, cx: &mut EventCx<'_>, event: &Event) {
             if matches!(event, Event::Pointer(PointerEvent::Up { .. })) {
                 cx.request_focus(cx.node);
             }
         }
 
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             cx.available
         }
     }
@@ -222,8 +222,8 @@ fn pointer_driven_focus_requests_do_not_scroll_into_view() {
 fn prevent_default_focus_on_pointer_down_suppresses_default_focus() {
     struct PreventFocus;
 
-    impl<H: UiHost> Widget<H> for PreventFocus {
-        fn layout(&mut self, _cx: &mut LayoutCx<'_, H>) -> Size {
+    impl Widget for PreventFocus {
+        fn layout(&mut self, _cx: &mut LayoutCx<'_>) -> Size {
             Size::new(Px(100.0), Px(100.0))
         }
 
@@ -231,7 +231,7 @@ fn prevent_default_focus_on_pointer_down_suppresses_default_focus() {
             true
         }
 
-        fn event(&mut self, cx: &mut EventCx<'_, H>, event: &Event) {
+        fn event(&mut self, cx: &mut EventCx<'_>, event: &Event) {
             if matches!(event, Event::Pointer(PointerEvent::Down { .. })) {
                 cx.prevent_default(fret_runtime::DefaultAction::FocusOnPointerDown);
             }
@@ -281,8 +281,8 @@ fn prevent_default_focus_on_pointer_down_suppresses_default_focus() {
 fn stop_propagation_does_not_suppress_default_focus_on_pointer_down() {
     struct FocusableStack;
 
-    impl<H: UiHost> Widget<H> for FocusableStack {
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+    impl Widget for FocusableStack {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             for &child in cx.children {
                 let _ = cx.layout_in(child, cx.bounds);
             }
@@ -296,12 +296,12 @@ fn stop_propagation_does_not_suppress_default_focus_on_pointer_down() {
 
     struct StopPropagationLeaf;
 
-    impl<H: UiHost> Widget<H> for StopPropagationLeaf {
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+    impl Widget for StopPropagationLeaf {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             cx.available
         }
 
-        fn event(&mut self, cx: &mut EventCx<'_, H>, event: &Event) {
+        fn event(&mut self, cx: &mut EventCx<'_>, event: &Event) {
             if matches!(event, Event::Pointer(PointerEvent::Down { .. })) {
                 cx.stop_propagation();
             }
@@ -354,8 +354,8 @@ fn stop_propagation_does_not_suppress_default_focus_on_pointer_down() {
 fn touch_focus_on_pointer_down_requests_virtual_keyboard_for_text_input() {
     struct FocusableTextInput;
 
-    impl<H: UiHost> Widget<H> for FocusableTextInput {
-        fn layout(&mut self, _cx: &mut LayoutCx<'_, H>) -> Size {
+    impl Widget for FocusableTextInput {
+        fn layout(&mut self, _cx: &mut LayoutCx<'_>) -> Size {
             Size::new(Px(100.0), Px(100.0))
         }
 
@@ -423,8 +423,8 @@ fn touch_focus_on_pointer_down_requests_virtual_keyboard_for_text_input() {
 fn mouse_focus_on_pointer_down_does_not_request_virtual_keyboard_for_text_input() {
     struct FocusableTextInput;
 
-    impl<H: UiHost> Widget<H> for FocusableTextInput {
-        fn layout(&mut self, _cx: &mut LayoutCx<'_, H>) -> Size {
+    impl Widget for FocusableTextInput {
+        fn layout(&mut self, _cx: &mut LayoutCx<'_>) -> Size {
             Size::new(Px(100.0), Px(100.0))
         }
 

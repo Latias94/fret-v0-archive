@@ -1,4 +1,4 @@
-use fret_ui::{ElementContext, UiHost};
+use fret_ui::ElementContext;
 
 use crate::alert::{Alert, AlertDescription, AlertTitle, AlertVariant};
 use crate::badge::{Badge, BadgeVariant};
@@ -13,14 +13,13 @@ use std::any::Any;
 
 #[cfg(feature = "state-selector")]
 #[track_caller]
-pub fn use_selector_badge<H, Deps, TValue>(
-    cx: &mut ElementContext<'_, H>,
+pub fn use_selector_badge<Deps, TValue>(
+    cx: &mut ElementContext<'_>,
     variant: BadgeVariant,
-    deps: impl FnOnce(&mut ElementContext<'_, H>) -> Deps,
-    compute: impl FnOnce(&mut ElementContext<'_, H>) -> TValue,
+    deps: impl FnOnce(&mut ElementContext<'_>) -> Deps,
+    compute: impl FnOnce(&mut ElementContext<'_>) -> TValue,
 ) -> Badge
 where
-    H: UiHost,
     Deps: Any + PartialEq,
     TValue: Any + Clone + ToString,
 {
@@ -41,18 +40,12 @@ pub fn query_status_badge_for<T>(state: &QueryState<T>) -> Badge {
 }
 
 #[cfg(feature = "state-query")]
-pub fn query_status_badge<H: UiHost, T>(
-    _cx: &mut ElementContext<'_, H>,
-    state: &QueryState<T>,
-) -> Badge {
+pub fn query_status_badge<T>(_cx: &mut ElementContext<'_>, state: &QueryState<T>) -> Badge {
     query_status_badge_for(state)
 }
 
 #[cfg(feature = "state-query")]
-pub fn query_error_alert<H: UiHost, T>(
-    cx: &mut ElementContext<'_, H>,
-    state: &QueryState<T>,
-) -> Option<Alert> {
+pub fn query_error_alert<T>(cx: &mut ElementContext<'_>, state: &QueryState<T>) -> Option<Alert> {
     let error = state.error.as_ref()?;
 
     let title = AlertTitle::new("Request failed").into_element(cx);

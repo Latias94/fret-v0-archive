@@ -191,7 +191,7 @@ enum ObserverFilter {
     None,
 }
 
-impl<H: UiHost> Widget<H> for RoutingProbeWidget {
+impl Widget for RoutingProbeWidget {
     fn hit_test(&self, bounds: Rect, position: Point) -> bool {
         match self.hit_region {
             HitRegion::Corner { width, height } => {
@@ -205,7 +205,7 @@ impl<H: UiHost> Widget<H> for RoutingProbeWidget {
         }
     }
 
-    fn event_observer(&mut self, cx: &mut crate::widget::ObserverCx<'_, H>, event: &Event) {
+    fn event_observer(&mut self, cx: &mut crate::widget::ObserverCx<'_>, event: &Event) {
         if cx.input_ctx.dispatch_phase != fret_runtime::InputDispatchPhase::Preview {
             return;
         }
@@ -214,7 +214,7 @@ impl<H: UiHost> Widget<H> for RoutingProbeWidget {
         }
     }
 
-    fn event(&mut self, cx: &mut EventCx<'_, H>, event: &Event) {
+    fn event(&mut self, cx: &mut EventCx<'_>, event: &Event) {
         if cx.input_ctx.dispatch_phase != fret_runtime::InputDispatchPhase::Bubble {
             return;
         }
@@ -227,7 +227,7 @@ impl<H: UiHost> Widget<H> for RoutingProbeWidget {
         }
     }
 
-    fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+    fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
         cx.available
     }
 }
@@ -286,7 +286,7 @@ fn observe_pointer_occlusion_routing_case(
 ) -> Result<ObservedTree, ScenarioObserveError> {
     let window = AppWindowId::default();
     let mut app = crate::test_host::TestHost::new();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let underlay_events = EventCounts::default();
@@ -474,7 +474,7 @@ fn append_count_metrics(observed: &mut ObservedTree, prefix: &str, counts: &Even
     observed.set_metric(format!("{prefix}.cancels"), counts.load_cancels());
 }
 
-fn append_capture_metrics(ui: &UiTree<crate::test_host::TestHost>, observed: &mut ObservedTree) {
+fn append_capture_metrics(ui: &UiTree, observed: &mut ObservedTree) {
     let pointer0 = ui.captured_for(fret_core::PointerId(0));
     let pointer1 = ui.captured_for(fret_core::PointerId(1));
     observed.set_metric("capture.pointer0_active", bool_metric(pointer0.is_some()));
@@ -485,10 +485,7 @@ fn append_capture_metrics(ui: &UiTree<crate::test_host::TestHost>, observed: &mu
     );
 }
 
-fn append_arbitration_metrics(
-    ui: &UiTree<crate::test_host::TestHost>,
-    observed: &mut ObservedTree,
-) {
+fn append_arbitration_metrics(ui: &UiTree, observed: &mut ObservedTree) {
     let arbitration = ui.input_arbitration_snapshot();
     observed.set_metric(
         "arbitration.modal_barrier_present",

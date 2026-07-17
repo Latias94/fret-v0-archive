@@ -5,7 +5,7 @@ mod item_methods;
 
 pub(super) use command::menu_item_command_with_options;
 
-impl<'cx, 'a, H: UiHost> ImUiFacade<'cx, 'a, H> {
+impl<'cx, 'a, H> ImUiFacade<'cx, 'a, H> {
     pub fn begin_menu(
         &mut self,
         id: &str,

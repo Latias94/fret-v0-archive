@@ -15,7 +15,7 @@ pub struct UiHitTestSnapshotV1 {
 }
 
 impl UiHitTestSnapshotV1 {
-    fn from_tree(position: Point, ui: &mut UiTree<App>) -> Self {
+    fn from_tree(position: Point, ui: &mut UiTree) -> Self {
         let hit_test = ui.debug_hit_test_routing(position);
         let arbitration = ui.input_arbitration_snapshot();
         let layers = ui.debug_layers_in_paint_order();

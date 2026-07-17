@@ -5,7 +5,7 @@ use fret_runtime::ModelId;
 const CX_RS_SOURCE: &str = include_str!("../../elements/cx.rs");
 
 #[track_caller]
-fn bump_root_scoped_counter<H: crate::UiHost>(cx: &mut crate::ElementContext<'_, H>) -> u32 {
+fn bump_root_scoped_counter(cx: &mut crate::ElementContext<'_>) -> u32 {
     cx.root_state(u32::default, |value| {
         *value = value.saturating_add(1);
         *value
@@ -13,48 +13,38 @@ fn bump_root_scoped_counter<H: crate::UiHost>(cx: &mut crate::ElementContext<'_,
 }
 
 #[track_caller]
-fn bump_callsite_scoped_counter<H: crate::UiHost>(cx: &mut crate::ElementContext<'_, H>) -> u32 {
+fn bump_callsite_scoped_counter(cx: &mut crate::ElementContext<'_>) -> u32 {
     cx.slot_state(u32::default, |value| {
         *value = value.saturating_add(1);
         *value
     })
 }
 
-fn two_root_scoped_counters<H: crate::UiHost>(cx: &mut crate::ElementContext<'_, H>) -> (u32, u32) {
+fn two_root_scoped_counters(cx: &mut crate::ElementContext<'_>) -> (u32, u32) {
     let a = bump_root_scoped_counter(cx);
     let b = bump_root_scoped_counter(cx);
     (a, b)
 }
 
-fn two_callsite_scoped_counters<H: crate::UiHost>(
-    cx: &mut crate::ElementContext<'_, H>,
-) -> (u32, u32) {
+fn two_callsite_scoped_counters(cx: &mut crate::ElementContext<'_>) -> (u32, u32) {
     let a = bump_callsite_scoped_counter(cx);
     let b = bump_callsite_scoped_counter(cx);
     (a, b)
 }
 
 #[track_caller]
-fn remember_keyed_child_helper_slot<H: crate::UiHost>(
-    cx: &mut crate::ElementContext<'_, H>,
-    item: u64,
-) -> u64 {
+fn remember_keyed_child_helper_slot(cx: &mut crate::ElementContext<'_>, item: u64) -> u64 {
     cx.slot_state(|| item, |remembered| *remembered)
 }
 
 #[track_caller]
-fn keyed_child_helper_local_model_id<H: crate::UiHost>(
-    cx: &mut crate::ElementContext<'_, H>,
-    item: u64,
-) -> ModelId {
+fn keyed_child_helper_local_model_id(cx: &mut crate::ElementContext<'_>, item: u64) -> ModelId {
     cx.local_model(|| item).id()
 }
 
 #[cfg(debug_assertions)]
 #[track_caller]
-fn repeated_call_diagnostics_pair<H: crate::UiHost>(
-    cx: &mut crate::ElementContext<'_, H>,
-) -> (bool, bool) {
+fn repeated_call_diagnostics_pair(cx: &mut crate::ElementContext<'_>) -> (bool, bool) {
     let loc = std::panic::Location::caller();
     (
         cx.note_repeated_call_in_render_evaluation_at(loc),
@@ -64,9 +54,7 @@ fn repeated_call_diagnostics_pair<H: crate::UiHost>(
 
 #[cfg(debug_assertions)]
 #[track_caller]
-fn repeated_call_diagnostics_triple<H: crate::UiHost>(
-    cx: &mut crate::ElementContext<'_, H>,
-) -> (bool, bool, bool) {
+fn repeated_call_diagnostics_triple(cx: &mut crate::ElementContext<'_>) -> (bool, bool, bool) {
     let loc = std::panic::Location::caller();
     (
         cx.note_repeated_call_in_render_evaluation_at(loc),
@@ -78,7 +66,7 @@ fn repeated_call_diagnostics_triple<H: crate::UiHost>(
 #[test]
 fn named_scopes_produce_stable_element_ids_across_frames() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -126,7 +114,7 @@ fn named_scopes_produce_stable_element_ids_across_frames() {
 #[test]
 fn scope_only_authoring_identity_is_live_for_current_frame() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -187,7 +175,7 @@ fn scope_only_authoring_identity_is_live_for_current_frame() {
 #[test]
 fn keyed_list_reorder_preserves_element_identity_for_state() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -247,7 +235,7 @@ fn keyed_list_reorder_preserves_element_identity_for_state() {
 #[test]
 fn unkeyed_list_reorder_does_not_preserve_element_identity_for_state() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -307,10 +295,10 @@ fn unkeyed_list_reorder_does_not_preserve_element_identity_for_state() {
 }
 
 #[test]
-#[cfg(feature = "diagnostics")]
+#[cfg(all(feature = "diagnostics", debug_assertions))]
 fn identity_diagnostics_record_unkeyed_list_reorder() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -376,10 +364,10 @@ fn identity_diagnostics_record_unkeyed_list_reorder() {
 }
 
 #[test]
-#[cfg(feature = "diagnostics")]
+#[cfg(all(feature = "diagnostics", debug_assertions))]
 fn identity_diagnostics_record_duplicate_keyed_list_item_hash() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -504,7 +492,7 @@ fn element_tree_duplicate_ids_detect_duplicates_in_one_frame() {
 #[test]
 fn local_model_assigns_distinct_callsite_slots_and_preserves_ids_across_frames() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -559,7 +547,7 @@ fn local_model_assigns_distinct_callsite_slots_and_preserves_ids_across_frames()
 #[test]
 fn local_model_keyed_preserves_model_identity_across_reorder() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -618,7 +606,7 @@ fn local_model_keyed_preserves_model_identity_across_reorder() {
 #[test]
 fn slot_state_in_keyed_child_scope_preserves_state_across_reorder() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -730,7 +718,7 @@ fn repeated_call_diagnostics_only_warn_on_second_call_in_one_evaluation() {
 #[test]
 fn local_model_in_keyed_child_scope_preserves_model_identity_across_reorder() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -792,7 +780,7 @@ fn local_model_in_keyed_child_scope_preserves_model_identity_across_reorder() {
 #[test]
 fn model_for_preserves_model_identity_for_explicit_element_id() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -839,7 +827,7 @@ fn model_for_preserves_model_identity_for_explicit_element_id() {
 #[cfg(feature = "diagnostics")]
 fn named_scopes_appear_in_debug_paths() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -884,7 +872,7 @@ fn named_scopes_appear_in_debug_paths() {
 #[cfg(feature = "diagnostics")]
 fn debug_paths_survive_gc_when_touching_only_leaf_elements() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 

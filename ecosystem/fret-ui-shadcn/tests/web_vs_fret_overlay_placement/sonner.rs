@@ -15,7 +15,7 @@ fn web_vs_fret_sonner_open_toast_rect_matches_web_fixtures() {
     for case in suite.cases {
         eprintln!("sonner toast open case={}", case.id);
         let web = read_web_golden_open(&case.web_name);
-        assert_sonner_toast_rect_matches_web(&case.web_name, &web, move |sonner, host, window| {
+        assert_sonner_toast_rect_matches_web(&case.web_name, &web, move |sonner, action_cx| {
             let mut opts = shadcn::ToastMessageOptions::new();
             if let Some(desc) = &case.description {
                 opts = opts.description(desc.clone());
@@ -26,22 +26,24 @@ fn web_vs_fret_sonner_open_toast_rect_matches_web_fixtures() {
 
             match case.kind {
                 SonnerToastKind::Message => {
-                    let _ = sonner.toast_message(host, window, case.title.clone(), opts);
+                    let _ = sonner.toast_message_action(action_cx, case.title.clone(), opts);
                 }
                 SonnerToastKind::Success => {
-                    let _ = sonner.toast_success_message(host, window, case.title.clone(), opts);
+                    let _ =
+                        sonner.toast_success_message_action(action_cx, case.title.clone(), opts);
                 }
                 SonnerToastKind::Info => {
-                    let _ = sonner.toast_info_message(host, window, case.title.clone(), opts);
+                    let _ = sonner.toast_info_message_action(action_cx, case.title.clone(), opts);
                 }
                 SonnerToastKind::Warning => {
-                    let _ = sonner.toast_warning_message(host, window, case.title.clone(), opts);
+                    let _ =
+                        sonner.toast_warning_message_action(action_cx, case.title.clone(), opts);
                 }
                 SonnerToastKind::Error => {
-                    let _ = sonner.toast_error_message(host, window, case.title.clone(), opts);
+                    let _ = sonner.toast_error_message_action(action_cx, case.title.clone(), opts);
                 }
                 SonnerToastKind::Promise => {
-                    let _promise = sonner.toast_promise(host, window, case.title.clone());
+                    let _promise = sonner.toast_promise_action(action_cx, case.title.clone());
                 }
             }
         });

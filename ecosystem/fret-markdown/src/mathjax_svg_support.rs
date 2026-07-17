@@ -11,7 +11,7 @@ use fret_ui::SvgSource;
 use fret_ui::element::{
     AnyElement, ContainerProps, Length, ScrollAxis, ScrollProps, SvgIconProps, TextProps,
 };
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 use fret_ui_kit::declarative::QueryHandleWatchExt as _;
 use fret_ui_kit::typography;
 
@@ -50,8 +50,8 @@ fn mathjax_svg_query_policy() -> QueryPolicy {
     }
 }
 
-pub(super) fn render_math_block_mathjax_svg<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn render_math_block_mathjax_svg(
+    cx: &mut ElementContext<'_>,
     theme: &Theme,
     markdown_theme: MarkdownTheme,
     latex: Arc<str>,
@@ -119,8 +119,8 @@ pub(super) fn render_math_block_mathjax_svg<H: UiHost>(
     })
 }
 
-pub(super) fn render_inline_math_mathjax_svg<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn render_inline_math_mathjax_svg(
+    cx: &mut ElementContext<'_>,
     theme: &Theme,
     markdown_theme: MarkdownTheme,
     info: InlineMathInfo,
@@ -146,8 +146,8 @@ pub(super) fn render_inline_math_mathjax_svg<H: UiHost>(
     }
 }
 
-fn render_inline_math_svg<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn render_inline_math_svg(
+    cx: &mut ElementContext<'_>,
     theme: &Theme,
     markdown_theme: MarkdownTheme,
     svg_bytes: Arc<[u8]>,
@@ -175,8 +175,8 @@ fn render_inline_math_svg<H: UiHost>(
     })
 }
 
-fn render_inline_math_source<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn render_inline_math_source(
+    cx: &mut ElementContext<'_>,
     theme: &Theme,
     markdown_theme: MarkdownTheme,
     info: InlineMathInfo,
@@ -215,8 +215,8 @@ fn render_inline_math_source<H: UiHost>(
     })
 }
 
-fn mathjax_svg_entry<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn mathjax_svg_entry(
+    cx: &mut ElementContext<'_>,
     mode: MathJaxMode,
     latex: Arc<str>,
 ) -> MathJaxSvgEntry {

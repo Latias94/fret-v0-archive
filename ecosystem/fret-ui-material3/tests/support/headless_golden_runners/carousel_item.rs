@@ -17,7 +17,7 @@ use crate::support::{
     headless_interactions::{
         dispatch_idle_pointer, dispatch_key_tap, focus_test_id, hover_test_id,
     },
-    host::{FakeUiServices, TestHost},
+    host::{Application, FakeUiServices},
     layout::with_padding,
     theme::apply_material_theme,
 };
@@ -36,13 +36,13 @@ pub(crate) fn run_material3_headless_carousel_item_suite_goldens_v1() {
 
             for case in carousel_suite.cases() {
                 let case_name = case.id();
-                let mut app = TestHost::default();
+                let mut app = Application::default();
                 app.set_global(PlatformCapabilities::default());
                 apply_material_theme(&mut app, mode, variant);
 
                 let window = AppWindowId::default();
                 let mut services = FakeUiServices;
-                let mut ui: UiTree<TestHost> = UiTree::new();
+                let mut ui: UiTree = UiTree::new();
                 ui.set_window(window);
 
                 let bounds = Rect::new(
@@ -50,10 +50,10 @@ pub(crate) fn run_material3_headless_carousel_item_suite_goldens_v1() {
                     Size::new(Px(520.0), Px(340.0)),
                 );
 
-                let on_activate: fret_ui::action::OnActivate = Arc::new(|_host, _cx, _reason| {});
+                let on_activate: fret_ui::action::OnActivate = Arc::new(|_action_cx, _reason| {});
 
-                let render = |ui: &mut UiTree<TestHost>,
-                              app: &mut TestHost,
+                let render = |ui: &mut UiTree,
+                              app: &mut Application,
                               services: &mut dyn UiServices| {
                     fret_ui::declarative::render_root(
                         ui,
@@ -70,8 +70,7 @@ pub(crate) fn run_material3_headless_carousel_item_suite_goldens_v1() {
                             let body_color = theme.color_token("md.sys.color.on-surface");
 
                             let item_content =
-                                |cx: &mut fret_ui::elements::ElementContext<'_, TestHost>,
-                                 label: &str| {
+                                |cx: &mut fret_ui::elements::ElementContext<'_>, label: &str| {
                                     let mut container = ContainerProps::default();
                                     container.layout.size.width = Length::Fill;
                                     container.layout.size.height = Length::Fill;

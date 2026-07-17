@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use fret_core::{AppWindowId, DockNodeId, Point, Px, Rect};
-use fret_ui::{ThemeSnapshot, UiHost};
+use fret_ui::ThemeSnapshot;
 
 use super::super::super::drop_resolve::resolve_dock_drop_target;
 use super::super::super::host_frame::DockSpaceLayoutSnapshot;
@@ -27,8 +27,8 @@ pub(super) struct DeclarativeDragTargetResolution {
     pub(super) candidates: Vec<fret_runtime::DockDropCandidateRectDiagnostics>,
 }
 
-pub(super) fn declarative_dragged_tab_for_drop<H: UiHost>(
-    app: &H,
+pub(super) fn declarative_dragged_tab_for_drop(
+    app: &fret_runtime::Application,
     drag: &fret_runtime::DragSession,
 ) -> Option<(DockNodeId, usize)> {
     let payload = drag.payload::<DockPanelDragPayload>()?;
@@ -39,8 +39,8 @@ pub(super) fn declarative_dragged_tab_for_drop<H: UiHost>(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(super) fn resolve_declarative_drag_target<H: UiHost>(
-    app: &H,
+pub(super) fn resolve_declarative_drag_target(
+    app: &fret_runtime::Application,
     window: AppWindowId,
     bounds: Rect,
     theme: ThemeSnapshot,
@@ -53,8 +53,13 @@ pub(super) fn resolve_declarative_drag_target<H: UiHost>(
     let snapshot = declarative_layout_snapshot_for_bounds(app, window, bounds)?;
     let (_chrome, dock_bounds) = dock_space_regions(bounds);
     let settings = app
-        .global::<fret_runtime::DockingInteractionSettings>()
-        .copied()
+        .read_optional_resource(
+            app.app_scope(),
+            fret_runtime::ui_resources::DOCKING_INTERACTION_SETTINGS,
+            |settings| *settings,
+        )
+        .ok()
+        .flatten()
         .unwrap_or_default();
     let font_size = theme.metric_token("font.size");
     let hint_font_size_inner = Px((font_size.0 * settings.dock_hint_scale_inner.max(0.0)).max(0.0));

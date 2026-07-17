@@ -46,10 +46,10 @@ pub(crate) struct NodeGraphEdgeToolbarInternalsHostTestProps {
 }
 
 #[cfg(test)]
-pub(crate) fn node_graph_edge_toolbar_host_for_internals_test<H: fret_ui::UiHost + 'static>(
-    cx: &mut fret_ui::ElementContext<'_, H>,
+pub(crate) fn node_graph_edge_toolbar_host_for_internals_test(
+    cx: &mut fret_ui::ElementContext<'_>,
     props: NodeGraphEdgeToolbarInternalsHostTestProps,
-    children: impl FnOnce(&mut fret_ui::ElementContext<'_, H>) -> Vec<fret_ui::element::AnyElement>,
+    children: impl FnOnce(&mut fret_ui::ElementContext<'_>) -> Vec<fret_ui::element::AnyElement>,
 ) -> fret_ui::element::AnyElement {
     let target = toolbars_declarative::resolve_edge_toolbar_declarative_target(
         &props.view_state,

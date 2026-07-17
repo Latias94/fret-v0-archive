@@ -1,5 +1,5 @@
-use fret_app::Effect;
 use fret_core::Event;
+use fret_runtime::Effect;
 use fret_runtime::{PlatformCapabilities, WindowRequest};
 use js_sys::{Array, Function, Object, Promise, Reflect, Uint8Array};
 use wasm_bindgen::{JsCast, JsValue};

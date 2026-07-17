@@ -6,7 +6,7 @@ use fret_core::{
     AppWindowId, Axis, Point, PointerId, Px, Rect, Scene, SceneOp, SemanticsNode, SemanticsRole,
     Size, UiServices,
 };
-use fret_runtime::{Model, ModelHost, PlatformCapabilities};
+use fret_runtime::{Model, PlatformCapabilities};
 use fret_ui::UiTree;
 use fret_ui::element::{FlexProps, Length};
 use fret_ui_material3::tokens::v30::{DynamicVariant, SchemeMode};
@@ -15,7 +15,7 @@ use fret_ui_material3::{RangeSlider, Slider};
 mod support;
 
 use support::events::{pointer_down, pointer_move, pointer_up};
-use support::host::{FakeUiServices, TestHost};
+use support::host::{Application, FakeUiServices};
 use support::layout::with_padding;
 use support::theme::apply_material_theme;
 
@@ -27,8 +27,8 @@ fn bounds() -> Rect {
 }
 
 fn render_slider(
-    ui: &mut UiTree<TestHost>,
-    app: &mut TestHost,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn UiServices,
     window: AppWindowId,
     value: Model<f32>,
@@ -57,8 +57,8 @@ fn render_slider(
 }
 
 fn render_range_slider(
-    ui: &mut UiTree<TestHost>,
-    app: &mut TestHost,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn UiServices,
     window: AppWindowId,
     values: Model<[f32; 2]>,
@@ -86,13 +86,13 @@ fn render_range_slider(
     ui.layout_all(app, services, bounds, 1.0);
 }
 
-fn paint(ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices) -> Scene {
+fn paint(ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices) -> Scene {
     let mut scene = Scene::default();
     ui.paint_all(app, services, bounds(), &mut scene, 1.0);
     scene
 }
 
-fn semantics_node<'a>(ui: &'a UiTree<TestHost>, test_id: &str) -> &'a SemanticsNode {
+fn semantics_node<'a>(ui: &'a UiTree, test_id: &str) -> &'a SemanticsNode {
     ui.semantics_snapshot()
         .and_then(|snapshot| {
             snapshot
@@ -104,8 +104,8 @@ fn semantics_node<'a>(ui: &'a UiTree<TestHost>, test_id: &str) -> &'a SemanticsN
 }
 
 fn visual_bounds_by_test_id(
-    ui: &UiTree<TestHost>,
-    app: &TestHost,
+    ui: &UiTree,
+    app: &Application,
     window: AppWindowId,
     test_id: &str,
 ) -> Rect {
@@ -156,7 +156,7 @@ fn state_layer_alphas(scene: &Scene) -> Vec<f32> {
         .collect()
 }
 
-fn slider_center_at(ui: &UiTree<TestHost>, test_id: &str, t: f32) -> Point {
+fn slider_center_at(ui: &UiTree, test_id: &str, t: f32) -> Point {
     let node = semantics_node(ui, test_id);
     let bounds = ui
         .debug_node_visual_bounds(node.id)
@@ -169,13 +169,13 @@ fn slider_center_at(ui: &UiTree<TestHost>, test_id: &str, t: f32) -> Point {
 
 #[test]
 fn slider_semantics_expose_continuous_numeric_actions() {
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let value = app.models_mut().insert(0.4_f32);
@@ -197,13 +197,13 @@ fn slider_semantics_expose_continuous_numeric_actions() {
 
 #[test]
 fn range_slider_thumb_semantics_are_constrained_by_peer_thumb() {
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let values = app.models_mut().insert([0.3_f32, 0.7_f32]);
@@ -237,13 +237,13 @@ fn range_slider_thumb_semantics_are_constrained_by_peer_thumb() {
 
 #[test]
 fn slider_active_track_and_handle_bounds_follow_pointer_drag() {
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let value = app.models_mut().insert(0.25_f32);
@@ -286,13 +286,13 @@ fn slider_active_track_and_handle_bounds_follow_pointer_drag() {
 
 #[test]
 fn slider_state_layer_animates_after_press() {
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let value = app.models_mut().insert(0.5_f32);

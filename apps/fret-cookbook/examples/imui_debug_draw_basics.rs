@@ -10,6 +10,7 @@ use fret::imui::{
 };
 use fret::style::Space;
 use fret_core::{Color, ImageId, Point, Px, Rect, Size, UvPoint};
+use fret_runtime::Application;
 
 const TEST_ID_ROOT: &str = "cookbook.imui_debug_draw.root";
 const TEST_ID_CANVAS: &str = "cookbook.imui_debug_draw.canvas";
@@ -20,12 +21,12 @@ const TEST_ID_RESPONSE_SUMMARY: &str = "cookbook.imui_debug_draw.summary.respons
 struct ImUiDebugDrawBasicsView;
 
 impl View for ImUiDebugDrawBasicsView {
-    fn init(_app: &mut App, _window: WindowId) -> Self {
+    fn init(_app: &mut Application, _window: WindowId) -> Self {
         Self
     }
 
     fn render(&mut self, cx: &mut AppUi<'_, '_>) -> Ui {
-        ui::v_flex(|cx| {
+        let root = ui::v_flex(|cx| {
             let debug_draw = ui::v_flex(|cx| {
                 imui_in(cx, |ui| {
                     ui.text("Debug draw");
@@ -147,9 +148,9 @@ impl View for ImUiDebugDrawBasicsView {
         })
         .size_full()
         .gap(Space::N4)
-        .test_id(TEST_ID_ROOT)
-        .into_element_in(cx)
-        .into()
+        .test_id(TEST_ID_ROOT);
+
+        ui::single(cx, root)
     }
 }
 

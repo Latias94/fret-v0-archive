@@ -1,7 +1,7 @@
 //! Private shared behavior for active-only immediate-mode triggers.
 
 use fret_ui::element::PressableState;
-use fret_ui::{ElementContext, GlobalElementId, UiHost};
+use fret_ui::{ElementContext, GlobalElementId};
 
 mod install;
 mod keyboard;
@@ -13,16 +13,16 @@ mod types;
 pub(super) use options::ActiveTriggerBehaviorOptions;
 pub(super) use types::{ActiveTriggerBehavior, ActiveTriggerResponseInput};
 
-pub(super) fn install_active_trigger_behavior<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn install_active_trigger_behavior(
+    cx: &mut ElementContext<'_>,
     id: GlobalElementId,
     options: ActiveTriggerBehaviorOptions,
 ) -> ActiveTriggerBehavior {
     install::install_active_trigger_behavior(cx, id, options)
 }
 
-pub(super) fn populate_active_trigger_response<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn populate_active_trigger_response(
+    cx: &mut ElementContext<'_>,
     id: GlobalElementId,
     state: PressableState,
     behavior: &ActiveTriggerBehavior,

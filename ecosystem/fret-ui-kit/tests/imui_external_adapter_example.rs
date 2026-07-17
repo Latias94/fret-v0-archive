@@ -3,14 +3,13 @@
 use std::hash::Hash;
 use std::sync::Arc;
 
-use fret_ui::UiHost;
 use fret_ui_kit::imui::adapters::{AdapterSeamOptions, AdapterSignalRecord, report_adapter_signal};
 use fret_ui_kit::imui::{ResponseExt, UiWriterImUiFacadeExt};
 
 mod external_widget_crate_scaffold {
     use super::*;
 
-    pub fn toolbar_button_adapter<H: UiHost, K: Hash>(
+    pub fn toolbar_button_adapter<H, K: Hash>(
         ui: &mut impl UiWriterImUiFacadeExt<H>,
         identity_key: K,
         label: impl Into<Arc<str>>,
@@ -23,7 +22,7 @@ mod external_widget_crate_scaffold {
 }
 
 #[allow(dead_code)]
-fn external_adapter_example_compiles<H: UiHost>(ui: &mut impl UiWriterImUiFacadeExt<H>) {
+fn external_adapter_example_compiles<H>(ui: &mut impl UiWriterImUiFacadeExt<H>) {
     let mut records: Vec<AdapterSignalRecord> = Vec::new();
     let mut reporter = |record: AdapterSignalRecord| records.push(record);
 

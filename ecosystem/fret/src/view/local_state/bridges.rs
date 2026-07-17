@@ -1,7 +1,7 @@
 use std::any::Any;
 
 use fret_runtime::{Model, ModelStore, ModelUpdateError};
-use fret_ui::{ElementContext, UiHost};
+use fret_ui::ElementContext;
 
 use super::{LocalState, WatchedState};
 
@@ -36,8 +36,8 @@ impl<T> LocalStateRawModelExt<T> for LocalState<T> {
 
 /// Explicit `ModelStore` bridge for advanced transactions and manual/hybrid surfaces.
 ///
-/// Keep default app writes on grouped helpers such as `cx.actions().local(...)` or
-/// `cx.actions().locals_with(...)`; import this trait only when the surrounding code already owns
+/// Keep default app writes on grouped helpers such as `cx.actions().local(...)`; import this trait
+/// only when the surrounding code already owns
 /// `ModelStore`.
 pub trait LocalStateModelStoreExt<T> {
     fn read_in<R>(
@@ -156,63 +156,63 @@ impl<T> LocalStateModelStoreExt<T> for LocalState<T> {
 /// `AppUi`. This trait is intentionally omitted from `fret::app::prelude::*` and reexported from
 /// `fret::advanced::raw`; import it only when a helper already owns an `ElementContext`.
 pub trait LocalStateElementContextExt<T: Any> {
-    fn watch_in<'cx, 'm, 'a, H: UiHost>(
+    fn watch_in<'cx, 'm, 'a>(
         &'m self,
-        cx: &'cx mut ElementContext<'a, H>,
-    ) -> WatchedState<'cx, 'm, 'a, H, T>;
+        cx: &'cx mut ElementContext<'a>,
+    ) -> WatchedState<'cx, 'm, 'a, T>;
 
-    fn paint_in<'cx, 'm, 'a, H: UiHost>(
+    fn paint_in<'cx, 'm, 'a>(
         &'m self,
-        cx: &'cx mut ElementContext<'a, H>,
-    ) -> WatchedState<'cx, 'm, 'a, H, T>;
+        cx: &'cx mut ElementContext<'a>,
+    ) -> WatchedState<'cx, 'm, 'a, T>;
 
-    fn paint_value_in<'cx, 'm, 'a, H: UiHost>(&'m self, cx: &'cx mut ElementContext<'a, H>) -> T
+    fn paint_value_in<'cx, 'm, 'a>(&'m self, cx: &'cx mut ElementContext<'a>) -> T
     where
         T: Clone;
 
-    fn paint_read_ref_in<'cx, 'm, 'a, H: UiHost, R>(
+    fn paint_read_ref_in<'cx, 'm, 'a, R>(
         &'m self,
-        cx: &'cx mut ElementContext<'a, H>,
+        cx: &'cx mut ElementContext<'a>,
         f: impl FnOnce(&T) -> R,
     ) -> R;
 
-    fn layout_in<'cx, 'm, 'a, H: UiHost>(
+    fn layout_in<'cx, 'm, 'a>(
         &'m self,
-        cx: &'cx mut ElementContext<'a, H>,
-    ) -> WatchedState<'cx, 'm, 'a, H, T>;
+        cx: &'cx mut ElementContext<'a>,
+    ) -> WatchedState<'cx, 'm, 'a, T>;
 
-    fn layout_value_in<'cx, 'm, 'a, H: UiHost>(&'m self, cx: &'cx mut ElementContext<'a, H>) -> T
+    fn layout_value_in<'cx, 'm, 'a>(&'m self, cx: &'cx mut ElementContext<'a>) -> T
     where
         T: Clone;
 
-    fn layout_read_ref_in<'cx, 'm, 'a, H: UiHost, R>(
+    fn layout_read_ref_in<'cx, 'm, 'a, R>(
         &'m self,
-        cx: &'cx mut ElementContext<'a, H>,
+        cx: &'cx mut ElementContext<'a>,
         f: impl FnOnce(&T) -> R,
     ) -> R;
 
-    fn hit_test_in<'cx, 'm, 'a, H: UiHost>(
+    fn hit_test_in<'cx, 'm, 'a>(
         &'m self,
-        cx: &'cx mut ElementContext<'a, H>,
-    ) -> WatchedState<'cx, 'm, 'a, H, T>;
+        cx: &'cx mut ElementContext<'a>,
+    ) -> WatchedState<'cx, 'm, 'a, T>;
 }
 
 impl<T: Any> LocalStateElementContextExt<T> for LocalState<T> {
-    fn watch_in<'cx, 'm, 'a, H: UiHost>(
+    fn watch_in<'cx, 'm, 'a>(
         &'m self,
-        cx: &'cx mut ElementContext<'a, H>,
-    ) -> WatchedState<'cx, 'm, 'a, H, T> {
+        cx: &'cx mut ElementContext<'a>,
+    ) -> WatchedState<'cx, 'm, 'a, T> {
         WatchedState::new(cx, &self.model)
     }
 
-    fn paint_in<'cx, 'm, 'a, H: UiHost>(
+    fn paint_in<'cx, 'm, 'a>(
         &'m self,
-        cx: &'cx mut ElementContext<'a, H>,
-    ) -> WatchedState<'cx, 'm, 'a, H, T> {
+        cx: &'cx mut ElementContext<'a>,
+    ) -> WatchedState<'cx, 'm, 'a, T> {
         self.watch_in(cx).paint()
     }
 
-    fn paint_value_in<'cx, 'm, 'a, H: UiHost>(&'m self, cx: &'cx mut ElementContext<'a, H>) -> T
+    fn paint_value_in<'cx, 'm, 'a>(&'m self, cx: &'cx mut ElementContext<'a>) -> T
     where
         T: Clone,
     {
@@ -221,9 +221,9 @@ impl<T: Any> LocalStateElementContextExt<T> for LocalState<T> {
             .expect("LocalState bridge code should always read initialized locals")
     }
 
-    fn paint_read_ref_in<'cx, 'm, 'a, H: UiHost, R>(
+    fn paint_read_ref_in<'cx, 'm, 'a, R>(
         &'m self,
-        cx: &'cx mut ElementContext<'a, H>,
+        cx: &'cx mut ElementContext<'a>,
         f: impl FnOnce(&T) -> R,
     ) -> R {
         self.paint_in(cx)
@@ -231,14 +231,14 @@ impl<T: Any> LocalStateElementContextExt<T> for LocalState<T> {
             .expect("LocalState bridge code should always read initialized locals")
     }
 
-    fn layout_in<'cx, 'm, 'a, H: UiHost>(
+    fn layout_in<'cx, 'm, 'a>(
         &'m self,
-        cx: &'cx mut ElementContext<'a, H>,
-    ) -> WatchedState<'cx, 'm, 'a, H, T> {
+        cx: &'cx mut ElementContext<'a>,
+    ) -> WatchedState<'cx, 'm, 'a, T> {
         self.watch_in(cx).layout()
     }
 
-    fn layout_value_in<'cx, 'm, 'a, H: UiHost>(&'m self, cx: &'cx mut ElementContext<'a, H>) -> T
+    fn layout_value_in<'cx, 'm, 'a>(&'m self, cx: &'cx mut ElementContext<'a>) -> T
     where
         T: Clone,
     {
@@ -247,9 +247,9 @@ impl<T: Any> LocalStateElementContextExt<T> for LocalState<T> {
             .expect("LocalState bridge code should always read initialized locals")
     }
 
-    fn layout_read_ref_in<'cx, 'm, 'a, H: UiHost, R>(
+    fn layout_read_ref_in<'cx, 'm, 'a, R>(
         &'m self,
-        cx: &'cx mut ElementContext<'a, H>,
+        cx: &'cx mut ElementContext<'a>,
         f: impl FnOnce(&T) -> R,
     ) -> R {
         self.layout_in(cx)
@@ -257,10 +257,10 @@ impl<T: Any> LocalStateElementContextExt<T> for LocalState<T> {
             .expect("LocalState bridge code should always read initialized locals")
     }
 
-    fn hit_test_in<'cx, 'm, 'a, H: UiHost>(
+    fn hit_test_in<'cx, 'm, 'a>(
         &'m self,
-        cx: &'cx mut ElementContext<'a, H>,
-    ) -> WatchedState<'cx, 'm, 'a, H, T> {
+        cx: &'cx mut ElementContext<'a>,
+    ) -> WatchedState<'cx, 'm, 'a, T> {
         self.watch_in(cx).hit_test()
     }
 }

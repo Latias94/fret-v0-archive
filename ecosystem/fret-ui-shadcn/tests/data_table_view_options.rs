@@ -1,6 +1,6 @@
-use fret_app::{App, Effect};
 use fret_core::{AppWindowId, FrameId, Point, Px, Rect, SemanticsRole, Size as CoreSize};
 use fret_runtime::Model;
+use fret_runtime::{Application, Effect};
 use fret_ui::tree::UiTree;
 use fret_ui_headless::table::{ColumnDef, TableState};
 use fret_ui_kit::OverlayController;
@@ -23,8 +23,8 @@ mod timers;
 use timers::TimerQueue;
 
 fn render_frame(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     window: AppWindowId,
     bounds: Rect,
@@ -69,8 +69,8 @@ fn render_frame(
 }
 
 fn dispatch_command_effects(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
 ) -> bool {
     let effects = app.flush_effects();
@@ -87,8 +87,8 @@ fn dispatch_command_effects(
 }
 
 fn pump_effects(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     timers: &mut TimerQueue,
 ) {
@@ -157,8 +157,8 @@ fn largest_menu<'a>(snap: &'a fret_core::SemanticsSnapshot) -> &'a fret_core::Se
 }
 
 fn mount_view_options(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     window: AppWindowId,
     bounds: Rect,
@@ -185,8 +185,8 @@ fn mount_view_options(
 }
 
 fn open_view_options_menu(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     timers: &mut TimerQueue,
     window: AppWindowId,
@@ -229,7 +229,7 @@ fn data_table_view_options_from_table_state_updates_column_visibility_and_resets
         CoreSize::new(Px(1200.0), Px(240.0)),
     );
 
-    let mut app = App::new();
+    let mut app = Application::new();
     shadcn::themes::apply_shadcn_new_york(
         &mut app,
         shadcn::themes::ShadcnBaseColor::Neutral,
@@ -249,7 +249,7 @@ fn data_table_view_options_from_table_state_updates_column_visibility_and_resets
     let state = app.models_mut().insert(state_value);
     let open = app.models_mut().insert(false);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
     let mut timers = TimerQueue::default();
@@ -323,7 +323,7 @@ fn data_table_view_options_from_table_state_uses_tasks_menu_width_default() {
         CoreSize::new(Px(1200.0), Px(240.0)),
     );
 
-    let mut app = App::new();
+    let mut app = Application::new();
     shadcn::themes::apply_shadcn_new_york(
         &mut app,
         shadcn::themes::ShadcnBaseColor::Neutral,
@@ -335,7 +335,7 @@ fn data_table_view_options_from_table_state_uses_tasks_menu_width_default() {
     let state = app.models_mut().insert(TableState::default());
     let open = app.models_mut().insert(false);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
     let mut timers = TimerQueue::default();
@@ -384,7 +384,7 @@ fn data_table_view_options_from_table_state_preserves_external_visibility_update
         CoreSize::new(Px(1200.0), Px(240.0)),
     );
 
-    let mut app = App::new();
+    let mut app = Application::new();
     shadcn::themes::apply_shadcn_new_york(
         &mut app,
         shadcn::themes::ShadcnBaseColor::Neutral,
@@ -404,7 +404,7 @@ fn data_table_view_options_from_table_state_preserves_external_visibility_update
     let state = app.models_mut().insert(state_value);
     let open = app.models_mut().insert(false);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
 
@@ -458,7 +458,7 @@ fn data_table_view_options_from_table_state_uses_group_leaf_columns() {
         CoreSize::new(Px(1200.0), Px(240.0)),
     );
 
-    let mut app = App::new();
+    let mut app = Application::new();
     shadcn::themes::apply_shadcn_new_york(
         &mut app,
         shadcn::themes::ShadcnBaseColor::Neutral,
@@ -475,7 +475,7 @@ fn data_table_view_options_from_table_state_uses_group_leaf_columns() {
     let state = app.models_mut().insert(TableState::default());
     let open = app.models_mut().insert(false);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
     let mut timers = TimerQueue::default();
@@ -530,7 +530,7 @@ fn data_table_view_options_from_table_state_hides_trigger_below_lg() {
         CoreSize::new(Px(900.0), Px(240.0)),
     );
 
-    let mut app = App::new();
+    let mut app = Application::new();
     shadcn::themes::apply_shadcn_new_york(
         &mut app,
         shadcn::themes::ShadcnBaseColor::Neutral,
@@ -542,7 +542,7 @@ fn data_table_view_options_from_table_state_hides_trigger_below_lg() {
     let state = app.models_mut().insert(TableState::default());
     let open = app.models_mut().insert(false);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
 
@@ -576,7 +576,7 @@ fn data_table_view_options_always_visible_override_keeps_trigger_below_lg() {
         CoreSize::new(Px(900.0), Px(240.0)),
     );
 
-    let mut app = App::new();
+    let mut app = Application::new();
     shadcn::themes::apply_shadcn_new_york(
         &mut app,
         shadcn::themes::ShadcnBaseColor::Neutral,
@@ -588,7 +588,7 @@ fn data_table_view_options_always_visible_override_keeps_trigger_below_lg() {
     let state = app.models_mut().insert(TableState::default());
     let open = app.models_mut().insert(false);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
 

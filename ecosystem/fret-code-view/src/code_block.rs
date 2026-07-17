@@ -17,7 +17,7 @@ use fret_ui::element::{
     TextProps, VirtualListKeyCacheMode, VirtualListOptions, WheelRegionProps,
 };
 use fret_ui::scroll::{ScrollHandle, VirtualListScrollHandle};
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 use fret_ui_kit::declarative::style as decl_style;
 use fret_ui_kit::typography;
 use fret_ui_kit::{
@@ -115,8 +115,8 @@ fn build_line_numbers(prepared: &crate::prepare::PreparedCodeBlock) -> Arc<str> 
 }
 
 #[track_caller]
-fn resolve_code_block_cached_text<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn resolve_code_block_cached_text(
+    cx: &mut ElementContext<'_>,
     theme: &Theme,
     prepared: &Arc<crate::prepare::PreparedCodeBlock>,
     disable_ligatures: bool,
@@ -423,7 +423,7 @@ impl CodeBlock {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         debug_assert!(
             self.windowed.is_none(),
             "CodeBlock::windowed(...) requires CodeBlock::into_element_windowed(...)"
@@ -471,10 +471,7 @@ impl CodeBlock {
     }
 
     #[track_caller]
-    pub fn into_element_windowed<H: UiHost + 'static>(
-        self,
-        cx: &mut ElementContext<'_, H>,
-    ) -> AnyElement {
+    pub fn into_element_windowed(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let windowed = self.windowed.unwrap_or_default();
         code_block_with_header_slots_impl(
             cx,
@@ -510,18 +507,15 @@ impl CodeBlock {
     }
 
     #[track_caller]
-    pub fn into_element_non_windowed<H: UiHost>(
-        mut self,
-        cx: &mut ElementContext<'_, H>,
-    ) -> AnyElement {
+    pub fn into_element_non_windowed(mut self, cx: &mut ElementContext<'_>) -> AnyElement {
         self.windowed = None;
         self.into_element(cx)
     }
 }
 
 #[track_caller]
-pub fn code_block<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn code_block(
+    cx: &mut ElementContext<'_>,
     code: &str,
     language: Option<&str>,
     show_line_numbers: bool,
@@ -536,8 +530,8 @@ pub fn code_block<H: UiHost>(
 }
 
 #[track_caller]
-pub fn code_block_windowed<H: UiHost + 'static>(
-    cx: &mut ElementContext<'_, H>,
+pub fn code_block_windowed(
+    cx: &mut ElementContext<'_>,
     code: &str,
     language: Option<&str>,
     show_line_numbers: bool,
@@ -553,8 +547,8 @@ pub fn code_block_windowed<H: UiHost + 'static>(
 }
 
 #[track_caller]
-pub fn code_block_non_windowed<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn code_block_non_windowed(
+    cx: &mut ElementContext<'_>,
     code: &str,
     language: Option<&str>,
     show_line_numbers: bool,
@@ -612,8 +606,8 @@ impl Default for CodeBlockUiOptions {
 }
 
 #[track_caller]
-pub fn code_block_with<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn code_block_with(
+    cx: &mut ElementContext<'_>,
     code: &str,
     language: Option<&str>,
     show_line_numbers: bool,
@@ -630,8 +624,8 @@ pub fn code_block_with<H: UiHost>(
 }
 
 #[track_caller]
-pub fn code_block_with_windowed<H: UiHost + 'static>(
-    cx: &mut ElementContext<'_, H>,
+pub fn code_block_with_windowed(
+    cx: &mut ElementContext<'_>,
     code: &str,
     language: Option<&str>,
     show_line_numbers: bool,
@@ -650,8 +644,8 @@ pub fn code_block_with_windowed<H: UiHost + 'static>(
 }
 
 #[track_caller]
-pub fn code_block_with_non_windowed<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn code_block_with_non_windowed(
+    cx: &mut ElementContext<'_>,
     code: &str,
     language: Option<&str>,
     show_line_numbers: bool,
@@ -668,8 +662,8 @@ pub fn code_block_with_non_windowed<H: UiHost>(
 }
 
 #[track_caller]
-pub fn code_block_with_header_slots<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn code_block_with_header_slots(
+    cx: &mut ElementContext<'_>,
     code: &str,
     language: Option<&str>,
     show_line_numbers: bool,
@@ -687,8 +681,8 @@ pub fn code_block_with_header_slots<H: UiHost>(
 }
 
 #[track_caller]
-pub fn code_block_with_header_slots_windowed<H: UiHost + 'static>(
-    cx: &mut ElementContext<'_, H>,
+pub fn code_block_with_header_slots_windowed(
+    cx: &mut ElementContext<'_>,
     code: &str,
     language: Option<&str>,
     show_line_numbers: bool,
@@ -716,8 +710,8 @@ pub fn code_block_with_header_slots_windowed<H: UiHost + 'static>(
 }
 
 #[track_caller]
-pub fn code_block_with_header_slots_non_windowed<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn code_block_with_header_slots_non_windowed(
+    cx: &mut ElementContext<'_>,
     code: &str,
     language: Option<&str>,
     show_line_numbers: bool,
@@ -751,8 +745,8 @@ pub fn code_block_with_header_slots_non_windowed<H: UiHost>(
 }
 
 #[track_caller]
-fn code_block_with_header_slots_impl<H: UiHost, F>(
-    cx: &mut ElementContext<'_, H>,
+fn code_block_with_header_slots_impl<F>(
+    cx: &mut ElementContext<'_>,
     code: CodeBlockInput<'_>,
     language: Option<&str>,
     show_line_numbers: bool,
@@ -763,7 +757,7 @@ fn code_block_with_header_slots_impl<H: UiHost, F>(
 ) -> AnyElement
 where
     F: Fn(
-        &mut ElementContext<'_, H>,
+        &mut ElementContext<'_>,
         &Theme,
         Arc<crate::prepare::PreparedCodeBlock>,
         CodeBlockUiOptions,
@@ -854,8 +848,8 @@ fn code_block_needs_hover_tracking(options: CodeBlockUiOptions) -> bool {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn render_code_block_content<H: UiHost, F>(
-    cx: &mut ElementContext<'_, H>,
+fn render_code_block_content<F>(
+    cx: &mut ElementContext<'_>,
     theme: &Theme,
     language: Option<&str>,
     mut header: CodeBlockHeaderSlots,
@@ -868,7 +862,7 @@ fn render_code_block_content<H: UiHost, F>(
 ) -> Vec<AnyElement>
 where
     F: Fn(
-        &mut ElementContext<'_, H>,
+        &mut ElementContext<'_>,
         &Theme,
         Arc<crate::prepare::PreparedCodeBlock>,
         CodeBlockUiOptions,
@@ -951,8 +945,8 @@ struct CopyButtonInHeader {
     visible: bool,
 }
 
-fn render_code_block_header<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn render_code_block_header(
+    cx: &mut ElementContext<'_>,
     theme: &Theme,
     language: Option<&str>,
     header: CodeBlockHeaderSlots,
@@ -1041,8 +1035,8 @@ fn render_code_block_header<H: UiHost>(
 
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
-fn render_code_block_body<H: UiHost + 'static>(
-    cx: &mut ElementContext<'_, H>,
+fn render_code_block_body(
+    cx: &mut ElementContext<'_>,
     theme: &Theme,
     prepared: Arc<crate::prepare::PreparedCodeBlock>,
     options: CodeBlockUiOptions,
@@ -1110,8 +1104,8 @@ fn render_code_block_body<H: UiHost + 'static>(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn render_code_block_body_non_windowed<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn render_code_block_body_non_windowed(
+    cx: &mut ElementContext<'_>,
     theme: &Theme,
     prepared: Arc<crate::prepare::PreparedCodeBlock>,
     wrap: CodeBlockWrap,
@@ -1274,8 +1268,8 @@ fn fill_layout() -> LayoutStyle {
     layout
 }
 
-fn overlay_chrome<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn overlay_chrome(
+    cx: &mut ElementContext<'_>,
     layout: LayoutStyle,
     visible: bool,
     child: AnyElement,
@@ -1662,8 +1656,8 @@ impl CodeBlockLineRowTheme {
     }
 }
 
-fn render_code_block_line_row<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn render_code_block_line_row(
+    cx: &mut ElementContext<'_>,
     row_theme: &CodeBlockLineRowTheme,
     rich: AttributedText,
     line_count: usize,
@@ -1688,8 +1682,8 @@ fn render_code_block_line_row<H: UiHost>(
 
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
-fn render_code_block_windowed_lines<H: UiHost + 'static>(
-    cx: &mut ElementContext<'_, H>,
+fn render_code_block_windowed_lines(
+    cx: &mut ElementContext<'_>,
     theme: &Theme,
     prepared: Arc<crate::prepare::PreparedCodeBlock>,
     overscan: usize,
@@ -1951,8 +1945,8 @@ fn render_code_block_windowed_lines<H: UiHost + 'static>(
     )
 }
 
-fn render_code_block_with_line_numbers<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn render_code_block_with_line_numbers(
+    cx: &mut ElementContext<'_>,
     theme: &Theme,
     line_numbers: Arc<str>,
     code: AnyElement,
@@ -2014,8 +2008,8 @@ fn render_code_block_with_line_numbers<H: UiHost>(
 }
 
 #[track_caller]
-fn render_code_block_text<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn render_code_block_text(
+    cx: &mut ElementContext<'_>,
     theme: &Theme,
     rich: AttributedText,
     wrap: CodeBlockWrap,
@@ -2449,13 +2443,13 @@ mod tests {
     #[test]
     fn code_block_public_surface_defaults_to_non_windowed_host_lane() {
         for marker in [
-            "pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {",
-            "pub fn into_element_non_windowed<H: UiHost>(",
-            "pub fn code_block<H: UiHost>(",
-            "pub fn code_block_with<H: UiHost>(",
-            "pub fn code_block_with_non_windowed<H: UiHost>(",
-            "pub fn code_block_with_header_slots<H: UiHost>(",
-            "pub fn code_block_with_header_slots_non_windowed<H: UiHost>(",
+            "pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {",
+            "pub fn into_element_non_windowed(",
+            "pub fn code_block(",
+            "pub fn code_block_with(",
+            "pub fn code_block_with_non_windowed(",
+            "pub fn code_block_with_header_slots(",
+            "pub fn code_block_with_header_slots_non_windowed(",
         ] {
             assert!(
                 CODE_BLOCK_RS.contains(marker),
@@ -2486,11 +2480,11 @@ mod tests {
             "pub enum CodeBlockWindowedHighlightMode {",
             "pub fn highlight_mode(mut self, mode: CodeBlockWindowedHighlightMode) -> Self {",
             "pub fn windowed(mut self, options: CodeBlockWindowedOptions) -> Self {",
-            "pub fn into_element_windowed<H: UiHost + 'static>(",
-            "pub fn code_block_windowed<H: UiHost + 'static>(",
-            "pub fn code_block_with_windowed<H: UiHost + 'static>(",
-            "pub fn code_block_with_header_slots_windowed<H: UiHost + 'static>(",
-            "fn render_code_block_windowed_lines<H: UiHost + 'static>(",
+            "pub fn into_element_windowed(",
+            "pub fn code_block_windowed(",
+            "pub fn code_block_with_windowed(",
+            "pub fn code_block_with_header_slots_windowed(",
+            "fn render_code_block_windowed_lines(",
             "CodeBlock::windowed(...) requires CodeBlock::into_element_windowed(...)",
         ] {
             assert!(

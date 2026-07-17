@@ -1,9 +1,9 @@
 use std::collections::{HashMap, HashSet};
 
-use fret_app::{App, Effect};
 use fret_core::AppWindowId;
 use fret_core::{Event, KeyCode, Point};
 use fret_diag_protocol::UiInspectConfigV1;
+use fret_runtime::{Application, Effect};
 use fret_ui::elements::ElementRuntime;
 use slotmap::Key as _;
 
@@ -522,7 +522,7 @@ impl InspectController {
     pub(super) fn maybe_intercept_event_for_shortcuts(
         &mut self,
         cfg: &UiDiagnosticsConfig,
-        app: &mut App,
+        app: &mut Application,
         window: AppWindowId,
         event: &Event,
     ) -> bool {
@@ -1227,7 +1227,7 @@ impl InspectController {
 
     fn handle_help_mode_key(
         &mut self,
-        app: &mut App,
+        app: &mut Application,
         window: AppWindowId,
         key: KeyCode,
         wants_command: bool,

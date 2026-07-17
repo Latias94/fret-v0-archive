@@ -1,4 +1,4 @@
-use fret_ui::{GlobalElementId, UiHost};
+use fret_ui::GlobalElementId;
 
 use super::super::super::{UiWriterImUiFacadeExt, with_popup_store_for_id};
 
@@ -8,7 +8,7 @@ pub(in crate::imui::text_picker_controls) struct TextPickerPopupSnapshot {
 }
 
 pub(in crate::imui::text_picker_controls) fn read_text_picker_popup_snapshot<
-    H: UiHost,
+    H,
     W: UiWriterImUiFacadeExt<H> + ?Sized,
 >(
     ui: &mut W,

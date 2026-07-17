@@ -11,7 +11,7 @@ fn key_capture_hooks_propagate_to_ancestors_and_can_stop_bubble() {
     let capture_ran = app.models_mut().insert(false);
     let bubble_ran = app.models_mut().insert(false);
 
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -33,12 +33,12 @@ fn key_capture_hooks_propagate_to_ancestors_and_can_stop_bubble() {
                 let bubble_ran = bubble_ran_for_hook.clone();
                 cx.key_add_on_key_down_for(
                     id,
-                    Arc::new(move |host, action_cx, down| {
+                    Arc::new(move |action_cx, down| {
                         if down.key != KeyCode::ArrowRight {
                             return false;
                         }
-                        let _ = host.models_mut().update(&bubble_ran, |v| *v = true);
-                        host.request_redraw(action_cx.window);
+                        let _ = action_cx.update_model(&bubble_ran, |v| *v = true);
+                        action_cx.request_redraw();
                         true
                     }),
                 );
@@ -55,14 +55,12 @@ fn key_capture_hooks_propagate_to_ancestors_and_can_stop_bubble() {
 
             cx.key_add_on_key_down_capture_for(
                 container.id,
-                Arc::new(move |host, action_cx, down| {
+                Arc::new(move |action_cx, down| {
                     if down.key != KeyCode::ArrowRight {
                         return false;
                     }
-                    let _ = host
-                        .models_mut()
-                        .update(&capture_ran_for_hook, |v| *v = true);
-                    host.request_redraw(action_cx.window);
+                    let _ = action_cx.update_model(&capture_ran_for_hook, |v| *v = true);
+                    action_cx.request_redraw();
                     true
                 }),
             );
@@ -104,7 +102,7 @@ fn key_bubble_hooks_propagate_to_ancestors_when_not_handled() {
 
     let root_ran = app.models_mut().insert(false);
 
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -135,12 +133,12 @@ fn key_bubble_hooks_propagate_to_ancestors_when_not_handled() {
 
             cx.key_add_on_key_down_for(
                 container.id,
-                Arc::new(move |host, action_cx, down| {
+                Arc::new(move |action_cx, down| {
                     if down.key != KeyCode::ArrowRight {
                         return false;
                     }
-                    let _ = host.models_mut().update(&root_ran_for_hook, |v| *v = true);
-                    host.request_redraw(action_cx.window);
+                    let _ = action_cx.update_model(&root_ran_for_hook, |v| *v = true);
+                    action_cx.request_redraw();
                     true
                 }),
             );

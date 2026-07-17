@@ -263,15 +263,15 @@ pub(in crate::ui) fn preview_data_table_torture(
                         .on_activate(cx.actions().listen({
                             let reset_state = reset_state.clone();
                             let reset_epoch = reset_epoch.clone();
-                            move |host, _action_cx| {
-                                let _ = host.models_mut().update(&reset_state, |st| {
+                            move |host| {
+                                let _ = host.update_model(&reset_state, |st| {
                                     *st = fret_ui_headless::table::TableState::default();
                                     st.pagination.page_size = reset_page_size;
                                     st.pagination.page_index = 0;
                                 });
-                                let _ = host
-                                    .models_mut()
-                                    .update(&reset_epoch, |epoch| *epoch = epoch.wrapping_add(1));
+                                let _ = host.update_model(&reset_epoch, |epoch| {
+                                    *epoch = epoch.wrapping_add(1)
+                                });
                             }
                         }))
                         .into_element(cx),

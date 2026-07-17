@@ -1,11 +1,11 @@
 use super::super::*;
 
-impl<H: UiHost> UiTree<H> {
+impl UiTree {
     #[stacksafe::stacksafe]
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn paint_node(
         &mut self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         services: &mut dyn UiServices,
         node: NodeId,
         bounds: Rect,
@@ -809,7 +809,11 @@ impl<H: UiHost> UiTree<H> {
         }
     }
 
-    fn touch_paint_cache_replay_state_for_subtree(&mut self, app: &mut H, node: NodeId) {
+    fn touch_paint_cache_replay_state_for_subtree(
+        &mut self,
+        app: &mut fret_runtime::Application,
+        node: NodeId,
+    ) {
         let Some(window) = self.window else {
             return;
         };

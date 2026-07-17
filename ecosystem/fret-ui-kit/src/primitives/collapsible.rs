@@ -10,18 +10,18 @@ use std::sync::Arc;
 
 use fret_core::{Px, SemanticsRole, Size};
 use fret_runtime::Model;
+use fret_ui::ElementContext;
 use fret_ui::element::{AnyElement, PressableA11y, SemanticsProps};
 use fret_ui::elements::GlobalElementId;
 use fret_ui::theme::CubicBezier;
-use fret_ui::{ElementContext, UiHost};
 
 use crate::declarative::ModelWatchExt;
 use crate::primitives::trigger_a11y;
 
 /// Returns an open-state model that behaves like Radix `useControllableState` (`open` /
 /// `defaultOpen`).
-pub fn collapsible_use_open_model<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn collapsible_use_open_model(
+    cx: &mut ElementContext<'_>,
     controlled_open: Option<Model<bool>>,
     default_open: impl FnOnce() -> bool,
 ) -> crate::primitives::controllable_state::ControllableModel<bool> {
@@ -58,15 +58,15 @@ impl CollapsibleRoot {
     }
 
     /// Returns a `Model<bool>` that behaves like Radix `useControllableState` for `open`.
-    pub fn use_open_model<H: UiHost>(
+    pub fn use_open_model(
         &self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
     ) -> crate::primitives::controllable_state::ControllableModel<bool> {
         collapsible_use_open_model(cx, self.open.clone(), || self.default_open)
     }
 
     /// Reads the current open value from the derived open model.
-    pub fn is_open<H: UiHost>(&self, cx: &mut ElementContext<'_, H>) -> bool {
+    pub fn is_open(&self, cx: &mut ElementContext<'_>) -> bool {
         let open_model = self.use_open_model(cx).model();
         cx.watch_model(&open_model)
             .layout()
@@ -123,24 +123,18 @@ pub fn apply_collapsible_trigger_controls_expanded(
 ///
 /// This is a Radix-aligned outcome for Collapsible/Accordion height animations: Radix measures the
 /// content and exposes it to styling via CSS variables. Fret caches the value in per-element state.
-pub fn last_measured_height_for<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-    state_id: GlobalElementId,
-) -> Px {
+pub fn last_measured_height_for(cx: &mut ElementContext<'_>, state_id: GlobalElementId) -> Px {
     crate::declarative::collapsible_motion::last_measured_height_for(cx, state_id)
 }
 
 /// Read the last cached open size for a collapsible content subtree.
-pub fn last_measured_size_for<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-    state_id: GlobalElementId,
-) -> Size {
+pub fn last_measured_size_for(cx: &mut ElementContext<'_>, state_id: GlobalElementId) -> Size {
     crate::declarative::collapsible_motion::last_measured_size_for(cx, state_id)
 }
 
 /// Update the cached open height from the previously-laid-out bounds of `wrapper_element_id`.
-pub fn update_measured_height_if_open_for<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn update_measured_height_if_open_for(
+    cx: &mut ElementContext<'_>,
     state_id: GlobalElementId,
     wrapper_element_id: GlobalElementId,
     open: bool,
@@ -156,8 +150,8 @@ pub fn update_measured_height_if_open_for<H: UiHost>(
 }
 
 /// Update the cached open size from a "measurement element" that is laid out off-flow.
-pub fn update_measured_size_from_element_if_open_for<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn update_measured_size_from_element_if_open_for(
+    cx: &mut ElementContext<'_>,
     state_id: GlobalElementId,
     measure_element_id: GlobalElementId,
     open: bool,
@@ -200,8 +194,8 @@ pub use crate::declarative::collapsible_motion::MeasuredHeightMotionOutput;
 /// This is a Radix-aligned outcome for components that animate open/close using measured content
 /// height (Collapsible, Accordion items, etc.).
 #[allow(clippy::too_many_arguments)]
-pub fn measured_height_motion_for_root<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn measured_height_motion_for_root(
+    cx: &mut ElementContext<'_>,
     open: bool,
     force_mount: bool,
     require_measurement_for_close: bool,
@@ -222,8 +216,8 @@ pub fn measured_height_motion_for_root<H: UiHost>(
 
 /// Like [`measured_height_motion_for_root`], but uses a cubic-bezier easing curve.
 #[allow(clippy::too_many_arguments)]
-pub fn measured_height_motion_for_root_with_cubic_bezier<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn measured_height_motion_for_root_with_cubic_bezier(
+    cx: &mut ElementContext<'_>,
     open: bool,
     force_mount: bool,
     require_measurement_for_close: bool,
@@ -243,8 +237,8 @@ pub fn measured_height_motion_for_root_with_cubic_bezier<H: UiHost>(
 }
 
 /// Updates cached measured size/height for a motion plan based on the wrapper element id.
-pub fn update_measured_for_motion<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn update_measured_for_motion(
+    cx: &mut ElementContext<'_>,
     motion: MeasuredHeightMotionOutput,
     wrapper_element_id: GlobalElementId,
 ) -> Size {
@@ -261,8 +255,8 @@ mod tests {
 
     use std::cell::Cell;
 
-    use fret_app::App;
     use fret_core::{AppWindowId, Point, Px, Rect, Size};
+    use fret_runtime::Application;
     use fret_ui::element::{ElementKind, LayoutStyle, PressableProps};
 
     fn bounds() -> Rect {
@@ -275,7 +269,7 @@ mod tests {
     #[test]
     fn collapsible_use_open_model_prefers_controlled_and_does_not_call_default() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let b = bounds();
 
         let controlled = app.models_mut().insert(true);
@@ -296,7 +290,7 @@ mod tests {
     #[test]
     fn apply_collapsible_trigger_controls_sets_controls_on_pressable() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let b = bounds();
 
         fret_ui::elements::with_element_cx(&mut app, window, b, "test", |cx| {
@@ -321,7 +315,7 @@ mod tests {
     #[test]
     fn apply_collapsible_trigger_controls_expanded_sets_expanded_and_controls() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let b = bounds();
 
         fret_ui::elements::with_element_cx(&mut app, window, b, "test", |cx| {

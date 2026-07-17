@@ -5,7 +5,7 @@ use fret_ui::action::OnActivate;
 use fret_ui::element::{
     AnyElement, ContainerProps, LayoutStyle, Length, PressableA11y, PressableProps, SizeStyle,
 };
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 
 use crate::primitives::colors::{editor_accent, editor_border};
 use crate::primitives::popup_list::{
@@ -13,8 +13,8 @@ use crate::primitives::popup_list::{
 };
 use crate::primitives::readout::editor_popup_list_centered_row_text_props;
 
-pub(in crate::controls::color_edit::popup) fn option_button<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(in crate::controls::color_edit::popup) fn option_button(
+    cx: &mut ElementContext<'_>,
     label: &'static str,
     role: SemanticsRole,
     selected: bool,

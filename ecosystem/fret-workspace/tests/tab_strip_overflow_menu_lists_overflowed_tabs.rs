@@ -1,10 +1,12 @@
-use fret_app::App;
+#![cfg(feature = "shadcn-context-menu")]
+
 use fret_core::{
     AppWindowId, Event, FrameId, Modifiers, MouseButton, Point, PointerEvent, PointerId,
     PointerType, Px, Rect, SemanticsRole, Size as CoreSize,
 };
 use fret_core::{PathCommand, PathConstraints, PathId, PathMetrics, PathService, PathStyle, SvgId};
 use fret_core::{SvgService, TextBlobId, TextConstraints, TextMetrics, TextService};
+use fret_runtime::Application;
 use fret_runtime::CommandId;
 use fret_ui::element::{ColumnProps, Length};
 use fret_ui::tree::UiTree;
@@ -70,8 +72,8 @@ impl SvgService for FakeServices {
 }
 
 fn render_frame(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     window: AppWindowId,
     bounds: Rect,
@@ -126,8 +128,8 @@ fn render_frame(
 }
 
 fn dispatch_pointer_down(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     button: MouseButton,
     position: Point,
@@ -147,8 +149,8 @@ fn dispatch_pointer_down(
 }
 
 fn dispatch_pointer_up(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     button: MouseButton,
     position: Point,
@@ -179,8 +181,8 @@ fn center(bounds: &Rect) -> Point {
 #[test]
 fn tab_strip_overflow_menu_renders_entries() {
     let window = AppWindowId::default();
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
 

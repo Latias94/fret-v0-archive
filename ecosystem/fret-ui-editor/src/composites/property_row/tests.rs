@@ -1,7 +1,7 @@
 use std::sync::{Arc, Mutex};
 
-use fret_app::App;
 use fret_core::{AppWindowId, Color, Point, Px, Rect, Size, TextStyle};
+use fret_runtime::Application as App;
 use fret_ui::element::{AnyElement, ElementKind, Overflow};
 use fret_ui::elements::GlobalElementId;
 use fret_ui::{Theme, UiTree, declarative};
@@ -257,7 +257,7 @@ fn column_without_trailing_slots_keeps_text_roots_directly_under_root() {
 fn row_with_trailing_slots_keeps_slot_children_directly_under_root() {
     let mut app = App::new();
     let window = AppWindowId::default();
-    let reset = PropertyRowReset::new(Arc::new(|_, _| {}));
+    let reset = PropertyRowReset::new(Arc::new(|_| {}));
     let gap = Px(8.0);
     let trailing_gap = Px(4.0);
     let metrics = InspectorLayoutMetrics::resolve(Theme::global(&app));
@@ -341,7 +341,7 @@ fn row_with_trailing_slots_keeps_slot_children_directly_under_root() {
 fn column_with_reset_slot_keeps_button_root_directly_under_header() {
     let mut app = App::new();
     let window = AppWindowId::default();
-    let reset = PropertyRowReset::new(Arc::new(|_, _| {}));
+    let reset = PropertyRowReset::new(Arc::new(|_| {}));
     let metrics = InspectorLayoutMetrics::resolve(Theme::global(&app));
     let affordance_extent = metrics.density.affordance_extent();
     let reset_slot_width = if metrics.reset_slot_width.0 > affordance_extent.0 {
@@ -448,7 +448,7 @@ fn row_with_trailing_action_keeps_action_root_directly_under_row() {
                     |cx| property_row_label_text(cx, "Exposure"),
                     |cx| cx.text("0.50"),
                     |cx| {
-                        let on_activate: OnIconButtonActivate = Arc::new(|_, _| {});
+                        let on_activate: OnIconButtonActivate = Arc::new(|_| {});
                         Some(
                             IconButton::new(fret_icons::ids::ui::CLOSE, on_activate)
                                 .options(IconButtonOptions {
@@ -503,7 +503,7 @@ fn column_with_trailing_action_keeps_action_root_directly_under_header() {
                     |cx| property_row_label_text(cx, "Exposure"),
                     |cx| cx.text("0.50"),
                     |cx| {
-                        let on_activate: OnIconButtonActivate = Arc::new(|_, _| {});
+                        let on_activate: OnIconButtonActivate = Arc::new(|_| {});
                         Some(
                             IconButton::new(fret_icons::ids::ui::CLOSE, on_activate)
                                 .options(IconButtonOptions {
@@ -545,7 +545,7 @@ fn column_with_trailing_action_keeps_action_root_directly_under_header() {
 #[test]
 fn row_label_slot_keeps_fixed_line_box_when_label_text_wraps_under_narrow_layout() {
     let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -606,7 +606,7 @@ fn row_label_slot_keeps_fixed_line_box_when_label_text_wraps_under_narrow_layout
 #[test]
 fn row_value_slot_grows_to_wrapping_value_text_under_narrow_layout() {
     let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 

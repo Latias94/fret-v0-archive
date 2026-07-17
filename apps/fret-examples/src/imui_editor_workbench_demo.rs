@@ -8,6 +8,7 @@
 
 use fret::app::prelude::*;
 use fret::{Defaults, FretApp};
+use fret_runtime::Application;
 use fret_ui_kit::{IntoUiElementInExt as _, Space};
 
 mod quick_actions;
@@ -44,7 +45,7 @@ pub fn run() -> anyhow::Result<()> {
 }
 
 impl View for ImUiEditorWorkbenchView {
-    fn init(app: &mut App, window: WindowId) -> Self {
+    fn init(app: &mut Application, window: WindowId) -> Self {
         Self {
             notes: crate::editor_notes_demo::EditorNotesDemoView::init(app, window),
         }

@@ -2,7 +2,8 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use fret_core::{AppWindowId, Rect};
-use fret_ui::{GlobalElementId, UiHost};
+use fret_runtime::Application;
+use fret_ui::GlobalElementId;
 
 #[derive(Clone)]
 pub(in crate::imui) struct PopupStoreState {
@@ -18,7 +19,7 @@ pub(in crate::imui) struct PopupStoreState {
 }
 
 impl PopupStoreState {
-    pub(super) fn new<H: UiHost>(app: &mut H) -> Self {
+    pub(super) fn new(app: &mut Application) -> Self {
         Self {
             open: app.models_mut().insert(false),
             anchor: app.models_mut().insert(None::<Rect>),

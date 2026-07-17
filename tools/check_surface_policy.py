@@ -404,7 +404,6 @@ MANUAL_CHART_DEMO_FILENAMES = (
 )
 
 MANUAL_CHART_ALLOWED_RAW_SEAMS = (
-    "fret_app",
     "fret_core",
     "fret_launch",
     "fret_runtime",
@@ -635,7 +634,6 @@ CUSTOM_EFFECT_NATIVE_REFERENCE_ALLOWED_RAW_SEAMS = (
 )
 
 CUSTOM_EFFECT_WEB_REFERENCE_ALLOWED_RAW_SEAMS = (
-    "fret_app",
     "fret_core",
     "fret_launch",
     "fret_runtime",
@@ -690,7 +688,6 @@ STREAMING_IMPORT_DEMO_FILENAMES = (
 )
 
 STREAMING_IMPORT_ALLOWED_RAW_SEAMS = (
-    "fret_app",
     "fret_core",
     "fret_launch",
     "fret_runtime",
@@ -742,6 +739,7 @@ CUSTOM_EFFECT_V2_WEB_ALLOWED_RAW_SEAMS = (
 CUSTOM_EFFECT_V2_WEB_OWNER_HELPER_ALLOWED_RAW_SEAMS = (
     "fret_core",
     "fret_runtime",
+    "fret_ui",
     "ModelStore",
 )
 
@@ -949,7 +947,7 @@ DOCKING_ARBITRATION_REQUIRED_COMPACT_MARKERS = (
     "letcontrols=DockingArbitrationControls::new(app.models_mut());",
     "DockingArbitrationControlsService::default",
     "svc.set(window,controls);",
-    "letnext=controls.toggle_drop_mask_disallow_left_edge(host);",
+    "letnext=controls.toggle_drop_mask_disallow_left_edge(action_cx);",
     "controls.set_synth_pointer_debug(app,msg);",
     "controls.set_last_viewport_input(app,msg);",
     "if!synth.enabled&&pressed{return;}",
@@ -992,9 +990,9 @@ PLOT_STRESS_REQUIRED_COMPACT_MARKERS = (
     "structPlotStressModelOwner{",
     "plot:LinePlotPanelBinding",
     "fnplot_binding(&self)->LinePlotPanelBinding",
-    "fnanimate_enabled(&self,app:&App)->bool",
-    "fntoggle_animate(&self,app:&mutApp)",
-    "fnshift_plot_bounds_for_animation(&self,app:&mutApp,frame:u64)",
+    "fnanimate_enabled(&self,app:&Application)->bool",
+    "fntoggle_animate(&self,app:&mutApplication)",
+    "fnshift_plot_bounds_for_animation(&self,app:&mutApplication,frame:u64)",
     "self.plot.update_model(app,|model,_cx|",
     "state.models.plot_binding()",
     "LinePlotModel::from_series_with_bounds(",
@@ -2124,37 +2122,23 @@ API_WORKBENCH_REQUIRED_COMPACT_MARKERS = (
     "usefret::app::{LocalState,LocalStateTxn};",
     "usefret_ui_shadcn::facadeasshadcn;",
     "structWorkbenchLocals{method:LocalState<Option<Arc<str>>>,",
-    "typeApiWorkbenchModelStore=fret_runtime::ModelStore;",
-    "structApiWorkbenchModelOwner<'a>{",
-    "models:&'amutApiWorkbenchModelStore,",
-    "fnrequest_snapshot(&mutself,locals:&WorkbenchLocals)->Option<RequestSnapshot>{",
-    "fnprepare_request_submission_ui(&mutself,locals:&WorkbenchLocals)->bool{",
-    "fnapply_response_snapshot(",
-    "fnapply_collection(&mutself,locals:&WorkbenchLocals,preset_id:u8)->bool{",
-    "fnsubmit_request(",
-    "fnretry_last_request(",
-    "fncan_retry_last_request(",
-    "fnload_history(",
+    "MutationHandleActionExtas_",
+    "fnrequest_snapshot(",
+    "tx:&LocalStateTxn<'_>",
+    "locals:&WorkbenchLocals",
+    "update_locals_after_mutation_completion(",
+    "cx.actions().handle_managed::<act::SendRequest>",
+    "LocalStateTxn::with_action(action_cx,|tx|request_snapshot(tx,&locals))",
+    "history_save_mutation.submit_action(action_cx,snapshot.clone())",
+    "response_mutation.submit_action(action_cx,snapshot)",
+    "cx.actions().handle_managed::<act::RetryLastRequest>",
+    "response_mutation.retry_last_action(action_cx)",
+    "history_save_mutation.retry_last_action(action_cx)",
+    ".read_model(response_mutation.model(),|state|{",
+    ".read_model(history_query.model(),|state|{",
+    "LocalStateTxn::with_action(action_cx.as_action(),|tx|{",
     "implWorkbenchLocals{",
-    "ApiWorkbenchModelOwner::new(models).apply_response_snapshot(&locals,state)",
-    "ApiWorkbenchModelOwner::new(models).submit_request(",
-    "ApiWorkbenchModelOwner::new(models).retry_last_request(",
-    "ApiWorkbenchModelOwner::new(host.models_mut()).can_retry_last_request(",
-    "ApiWorkbenchModelOwner::new(models).apply_collection(&locals,preset_id)",
-    "ApiWorkbenchModelOwner::new(models).load_history(&locals,&history_query,history_id)",
     "FretApp::new(\"api-workbench-lite\")",
-)
-
-API_WORKBENCH_OWNER_RAW_BOUNDARY_MARKERS = (
-    "fret_runtime::ModelStore",
-    "ApiWorkbenchModelStore",
-    "LocalStateTxn::with_model_store",
-    "history_save_mutation.submit(self.models",
-    "response_mutation.submit(self.models",
-    "history_save_mutation.retry_last(self.models",
-    "response_mutation.retry_last(self.models",
-    ".read(response_mutation.model()",
-    ".read(history_query.model()",
 )
 
 API_WORKBENCH_FORBIDDEN_SOURCE_MARKERS = (
@@ -2168,12 +2152,19 @@ API_WORKBENCH_FORBIDDEN_SOURCE_MARKERS = (
     "LocalStateModelStoreExt",
     "LocalStateRawModelExt",
     "LocalStateElementContextExt",
+    "ApiWorkbenchModelOwner",
+    "ApiWorkbenchModelStore",
+    "fret_runtime::ModelStore",
+    "LocalStateTxn::with_model_store",
 )
 
 API_WORKBENCH_FORBIDDEN_COMPACT_MARKERS = (
     "fnsubmit_request(models:&mutfret_runtime::ModelStore",
     "fnretry_last_request(models:&mutfret_runtime::ModelStore",
     "fnload_history(models:&mutfret_runtime::ModelStore",
+    ".actions().models::<",
+    ".actions().payload_models::<",
+    "update_after_mutation_completion(",
 )
 
 API_WORKBENCH_FORBIDDEN_RAW_MODEL_ACCESS_PATTERNS: tuple[
@@ -2219,7 +2210,7 @@ API_WORKBENCH_FORBIDDEN_RAW_MODEL_ACCESS_PATTERNS: tuple[
     ),
 )
 
-API_WORKBENCH_OUTSIDE_OWNER_RAW_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+API_WORKBENCH_FORBIDDEN_RAW_BRIDGE_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     (
         "LocalStateTxn::with_model_store",
         re.compile(r"\bLocalStateTxn\s*::\s*with_model_store\s*\("),
@@ -2236,24 +2227,39 @@ API_WORKBENCH_OUTSIDE_OWNER_RAW_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...
         "mutation/query model read",
         re.compile(r"\.\s*read\s*\(\s*(?:response_mutation|history_query)\s*\.\s*model\s*\("),
     ),
+    (
+        "models_mut()",
+        re.compile(r"\bmodels_mut\s*\("),
+    ),
 )
 
 GENUI_OWNER = "examples-genui-demo"
 
 GENUI_REQUIRED_COMPACT_MARKERS = (
     "usefret_runtime::{Model,ModelStore};",
-    "structGenUiModelOwner<'a>{",
-    "models:&'amutModelStore,",
-    "fnupdate<T:Any,R>(&mutself,model:&Model<T>,f:implFnOnce(&mutT)->R)->Option<R>{",
-    "fnread<T:Any,R>(&mutself,model:&Model<T>,f:implFnOnce(&T)->R)->Option<R>{",
-    "fnreset_runtime_models(&self,app:&mutKernelApp,seed:Value)",
+    "usefret_ui::action::ActionCx;",
+    "traitGenUiModelAccess{",
+    "implGenUiModelAccessforModelStore{",
+    "self.update(model,update).ok()",
+    "ModelStore::read(self,model,read).ok()",
+    "implGenUiModelAccessforActionCx<'_>{",
+    "self.update_model(model,update)",
+    "self.read_model(model,read)",
+    "structGenUiModelOwner<'a,M>{",
+    "models:&'amutM,",
+    "M:GenUiModelAccess,",
+    "fnupdate<T:Any,R>(&mutself,model:&Model<T>",
+    "fnread<T:Any,R>(&mutself,model:&Model<T>",
+    "fnreset_runtime_models(&self,app:&mutApplication,seed:Value)",
     "state.reset_runtime_models(app,seed);",
     "letmutowner=GenUiModelOwner::new(app.models_mut());",
-    "letmutowner=GenUiModelOwner::new(host.models_mut());",
+    "letmutowner=GenUiModelOwner::new(action_cx);",
     "owner.read(&state_model_for_confirm,",
     "owner.update(&state_model_for_confirm,",
-    "owner.update(&validation_model,|v|*v=out);",
-    "owner.update(&state_model_for_submit,",
+    "owner.update(&validation_model,|state|*state=validation);",
+    "owner.update(&state_model_for_submit,|state|{",
+    "cx.actions().handle::<act::ApplyQueuedActions>",
+    "apply_genui_queued_actions(action_cx.as_action(),",
 )
 
 GENUI_FORBIDDEN_COMPACT_MARKERS = (
@@ -2290,11 +2296,11 @@ GENUI_FORBIDDEN_RAW_MODEL_ACCESS_PATTERNS: tuple[tuple[str, re.Pattern[str]], ..
 WINDOW_HIT_TEST_PROBE_OWNER = "examples-window-hit-test-probe"
 
 WINDOW_HIT_TEST_PROBE_REQUIRED_MARKERS = (
-    "use fret::advanced::KernelApp;",
+    "use fret_runtime::Application;",
     "use fret::advanced::interop::run_native_with_driver;",
     "use fret_bootstrap::ui_app_driver::{self, ViewElements};",
     "ui_app_driver::UiAppDriver::new(",
-    "run_native_with_driver(config, KernelApp::new(), driver)?;",
+    "run_native_with_driver(config, Application::new(), driver)?;",
 )
 
 WINDOW_HIT_TEST_PROBE_FORBIDDEN_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
@@ -2358,7 +2364,7 @@ VIRTUAL_LIST_STRESS_REQUIRED_MARKERS = (
     "fn new(models: &mut ModelStore) -> Self",
     "fn toggle_rows_enabled(&self, models: &mut ModelStore) -> bool",
     "fn toggle_reversed_and_bump_revision(&self, models: &mut ModelStore) -> bool",
-    "fn layout_snapshot(&self, cx: &mut ElementContext<'_, App>) -> VirtualListStressSnapshot",
+    "fn layout_snapshot(&self, cx: &mut ElementContext<'_>) -> VirtualListStressSnapshot",
     "let controls = VirtualListStressControls::new(app.models_mut());",
     "controls: VirtualListStressControls,",
     "state.controls.toggle_rows_enabled(app.models_mut())",
@@ -2411,7 +2417,7 @@ TABLE_STRESS_REQUIRED_MARKERS = (
     "items_revision: Model<u64>",
     "controls: TableStressControls,",
     "fn new(models: &mut ModelStore, row_count: usize) -> Self",
-    "fn render_snapshot(&self, cx: &mut ElementContext<'_, App>) -> TableStressSnapshot",
+    "fn render_snapshot(&self, cx: &mut ElementContext<'_>) -> TableStressSnapshot",
     "let table_state = state.controls.table_model();",
     "let controls = state.controls.render_snapshot(cx);",
     "struct TableStressModelOwner<'a>",
@@ -2474,7 +2480,7 @@ CANVAS_DATAGRID_STRESS_REQUIRED_COMPACT_MARKERS = (
     "variable_sizes:Model<bool>,",
     "clamp_rows:Model<bool>,",
     "revision:Model<u64>,",
-    "fnnew(app:&mutApp)->Self{",
+    "fnnew(app:&mutApplication)->Self{",
     "letcontrols=CanvasDataGridStressControls::new(app);",
     "controls:CanvasDataGridStressControls,",
     "letcontrols=state.controls.layout_snapshot(cx);",
@@ -2527,7 +2533,7 @@ CANVAS_DATAGRID_STRESS_FORBIDDEN_RAW_WRITE_PATTERNS: tuple[
 )
 
 DATATABLE_REQUIRED_COMPACT_MARKERS = (
-    "usefret::app::{self,App,AppLocalStateExtas_,LocalState,RenderContextAccessas_,text};",
+    "usefret::app::{self,AppLocalStateExtas_,LocalState,RenderContextAccessas_,text};",
     "table_output:LocalState<shadcn::DataTableViewOutput>,",
     "table_recipe:shadcn::DataTableRecipe<DemoRow>,",
     "lettable_output=app.local_state(shadcn::DataTableViewOutput::default());",
@@ -2683,7 +2689,6 @@ COMPARISON_SURFACES: tuple[SurfacePath, ...] = (
             "fret_runtime",
             "fret_ui",
             "AnyElement",
-            "ModelStore",
         ),
         owner=API_WORKBENCH_OWNER,
     ),
@@ -2717,7 +2722,6 @@ COMPARISON_SURFACES: tuple[SurfacePath, ...] = (
         "imui_editor_proof_demo/authoring_parity",
         "it compares declarative and immediate-mode authoring surfaces inside the editor proof",
         (
-            "fret::advanced",
             "fret_core",
             "fret_runtime",
             "fret_ui",
@@ -2749,7 +2753,6 @@ INTERNAL_HARNESS_SURFACES: tuple[SurfacePath, ...] = (
         "dev-only hotpatch maintainer smoke harness with manual driver hooks and owner-routed model writes",
         owner=HOTPATCH_SMOKE_OWNER,
         allowed_raw_seams=(
-            "fret_app",
             "fret_core",
             "fret_runtime",
             "fret_ui",
@@ -2762,14 +2765,14 @@ INTERNAL_HARNESS_SURFACES: tuple[SurfacePath, ...] = (
         "lib.rs",
         "the examples crate root owns shared native/web harness helpers, launch glue, and theme "
         "interop helpers for demo shells",
-        ("fret::advanced", "fret_app", "fret_core", "fret_launch", "fret_runtime"),
+        ("fret::advanced", "fret_core", "fret_launch", "fret_runtime"),
         owner="examples-harness-root",
     ),
     _fret_examples_internal_harness(
         "first_frame_smoke_demo.rs",
         "the first-frame smoke harness owns manual FnDriver startup, explicit render hooks, and "
         "auto-close behavior for launch/backend validation",
-        ("fret_app", "fret_core", "fret_launch", "FnDriver"),
+        ("fret_core", "fret_launch", "fret_runtime", "FnDriver"),
         owner="examples-first-frame-smoke",
     ),
     _fret_examples_internal_harness(
@@ -2990,13 +2993,13 @@ INTERNAL_HARNESS_SURFACES: tuple[SurfacePath, ...] = (
     _fret_examples_internal_harness(
         "plot_image_demo/driver.rs",
         "the plot-image driver module owns native/web compatibility launch signatures for demo shells",
-        ("fret_launch",),
+        ("fret_launch", "fret_runtime"),
         owner="examples-plot-image-driver",
     ),
     _fret_examples_internal_harness(
         "tags_demo/driver.rs",
         "the plot-tags driver module owns native/web compatibility launch signatures for demo shells",
-        ("fret_launch",),
+        ("fret_launch", "fret_runtime"),
         owner="examples-plot-tags-driver",
     ),
     _fret_examples_internal_harness(
@@ -3022,7 +3025,6 @@ RENDERER_LAB_SURFACES: tuple[SurfacePath, ...] = (
         "semantics through manual FnDriver scene ops",
         (
             "fret::advanced",
-            "fret_app",
             "fret_core",
             "fret_launch",
             "fret_runtime",
@@ -3041,14 +3043,14 @@ RENDERER_LAB_SURFACES: tuple[SurfacePath, ...] = (
         "effects_demo.rs",
         "it owns manual FnDriver renderer hooks, direct SceneOp effect composition, and "
         "env-driven renderer perf reporting rather than an app-authoring lesson",
-        ("fret_app", "fret_core", "fret_launch", "FnDriver"),
+        ("fret_core", "fret_launch", "fret_runtime", "FnDriver"),
         owner="examples-effects-renderer-lab",
     ),
     _fret_examples_renderer_lab_surface(
         "image_upload_demo.rs",
         "it validates keyed image asset upload, eviction, and direct SceneOp image rendering "
         "through manual FnDriver hooks",
-        ("fret::advanced", "fret_app", "fret_core", "fret_launch", "FnDriver"),
+        ("fret::advanced", "fret_core", "fret_launch", "fret_runtime", "FnDriver"),
         owner="examples-image-upload-renderer-lab",
     ),
     _fret_examples_renderer_lab_surface(
@@ -3265,7 +3267,6 @@ ADVANCED_MANUAL_SURFACES: tuple[SurfacePath, ...] = (
             "fret_runtime",
             "fret_ui",
             "FnDriver",
-            "UiActionHostAdapter",
             "UiTree",
         ),
         owner="examples-shadcn-sonner-demo",
@@ -3290,7 +3291,6 @@ ADVANCED_MANUAL_SURFACES: tuple[SurfacePath, ...] = (
         "the native markdown proof owns remote image fetch/decode, markdown-specific low-level "
         "image/SVG props and pressable image-placeholder affordances",
         (
-            "fret::advanced",
             "fret_core",
             "fret_ui",
         ),
@@ -3299,7 +3299,7 @@ ADVANCED_MANUAL_SURFACES: tuple[SurfacePath, ...] = (
     _fret_examples_advanced_surface(
         "genui_demo.rs",
         "the GenUI reference deliberately owns generator/runtime/editor integration, raw model "
-        "ownership, action queue plumbing, and host-generic render helper boundaries",
+        "ownership, action queue plumbing, and a bounded ModelStore/ActionCx access adapter",
         (
             "fret::advanced",
             "fret_core",
@@ -3308,7 +3308,6 @@ ADVANCED_MANUAL_SURFACES: tuple[SurfacePath, ...] = (
             "AnyElement",
             "ElementContext",
             "ModelStore",
-            "UiActionHostAdapter",
         ),
         owner=GENUI_OWNER,
     ),
@@ -3459,7 +3458,6 @@ ADVANCED_MANUAL_SURFACES: tuple[SurfacePath, ...] = (
         "plot_demo.rs",
         "the plot proof owns manual driver state and retained plot model integration",
         (
-            "fret_app",
             "fret_core",
             "fret_launch",
             "fret_runtime",
@@ -3475,7 +3473,6 @@ ADVANCED_MANUAL_SURFACES: tuple[SurfacePath, ...] = (
         "integration",
         (
             "fret::advanced",
-            "fret_app",
             "fret_core",
             "fret_launch",
             "fret_runtime",
@@ -3639,6 +3636,17 @@ RUNTIME_CRATE_REFERENCE_PATTERN = (
     r"|\bextern\s+crate\s+fret_runtime\b"
 )
 
+# U7 makes `fret-runtime::Application` the one concrete UI integration owner before U15
+# recomposes the taught facade. Keep this exception exact so it cannot authorize any other raw
+# runtime API, grouped import, or alias.
+U7_CONCRETE_APPLICATION_IMPORT_PATTERN = re.compile(
+    r"^\s*use\s+fret_runtime::Application\s*;\s*$"
+)
+
+
+def _is_u7_concrete_application_import(line: str) -> bool:
+    return U7_CONCRETE_APPLICATION_IMPORT_PATTERN.fullmatch(line) is not None
+
 
 DEFAULT_FORBIDDEN_PATTERNS: tuple[tuple[str, str], ...] = (
     (
@@ -3728,7 +3736,7 @@ DEFAULT_PLOT_OVERLAY_REQUIRED_COMPACT_MARKERS: dict[str, tuple[str, ...]] = {
         "plot:LinePlotPanelBinding",
         "FretApp::new(\"plot-declarative-demo\")",
         ".view::<PlotDeclarativeView>()?",
-        "fninit(app:&mutApp,_window:WindowId)->Self",
+        "fninit(app:&mutApplication,_window:WindowId)->Self",
         "LinePlotModel::from_series(",
         "LineSeries::new(",
         "Series::from_points_sorted(",
@@ -3743,7 +3751,7 @@ DEFAULT_PLOT_OVERLAY_REQUIRED_COMPACT_MARKERS: dict[str, tuple[str, ...]] = {
         "usefret_plot::declarative::line_plot_panel_in;",
         "TagsDemoView",
         "plot:LinePlotPanelBinding",
-        "fninit(app:&mutApp,_window:WindowId)->Self",
+        "fninit(app:&mutApplication,_window:WindowId)->Self",
         "LinePlotModel::from_series(",
         "LineSeries::new(",
         "Series::from_points_sorted(",
@@ -3765,7 +3773,7 @@ DEFAULT_PLOT_OVERLAY_REQUIRED_COMPACT_MARKERS: dict[str, tuple[str, ...]] = {
         "PlotImageDemoView",
         "plot:LinePlotPanelBinding",
         "image:Option<ui_assets::ImageId>",
-        "fninit(app:&mutApp,_window:WindowId)->Self",
+        "fninit(app:&mutApplication,_window:WindowId)->Self",
         "LinePlotModel::from_series(",
         "LineSeries::new(",
         "Series::from_points_sorted(",
@@ -4863,12 +4871,13 @@ def _scan_workspace_shell_driver_owner_boundary(
     return violations
 
 
-def _scan_api_workbench_model_owner_boundary(
+def _scan_api_workbench_managed_action_boundary(
     root: Path, spec: SurfacePath
 ) -> list[SurfaceViolation]:
     if spec.owner != API_WORKBENCH_OWNER:
         return []
 
+    rule = "comparison-surface-api-workbench-managed-action-boundary"
     violations: list[SurfaceViolation] = []
     for path in _iter_source_files(root / spec.path):
         text = _read_text(path)
@@ -4882,70 +4891,22 @@ def _scan_api_workbench_model_owner_boundary(
         if missing_markers:
             violations.append(
                 SurfaceViolation(
-                    rule="comparison-surface-api-workbench-model-owner-boundary",
+                    rule=rule,
                     path=path,
                     line_no=1,
                     message=(
-                        "API Workbench raw model/data mutation seams must stay behind "
-                        f"ApiWorkbenchModelOwner; missing compact markers: {', '.join(missing_markers)}"
+                        "API Workbench query/mutation work must stay on managed action seams; "
+                        f"missing compact markers: {', '.join(missing_markers)}"
                     ),
                 )
             )
-
-        owner_start = production_text.find(
-            "type ApiWorkbenchModelStore = fret_runtime::ModelStore;"
-        )
-        owner_end = production_text.find("impl WorkbenchLocals")
-        if owner_start < 0 or owner_end < 0 or owner_end <= owner_start:
-            violations.append(
-                SurfaceViolation(
-                    rule="comparison-surface-api-workbench-model-owner-boundary",
-                    path=path,
-                    line_no=1,
-                    message=(
-                        "API Workbench must keep one local ApiWorkbenchModelOwner block "
-                        "between the raw ModelStore alias and WorkbenchLocals"
-                    ),
-                )
-            )
-            owner_source = ""
-            outside_owner = production_text
-        else:
-            owner_source = production_text[owner_start:owner_end]
-            outside_owner = production_text[:owner_start] + production_text[owner_end:]
-
-        for marker in API_WORKBENCH_OWNER_RAW_BOUNDARY_MARKERS:
-            if marker not in owner_source:
-                violations.append(
-                    SurfaceViolation(
-                        rule="comparison-surface-api-workbench-model-owner-boundary",
-                        path=path,
-                        line_no=1,
-                        message=(
-                            "API Workbench owner must explicitly contain raw bridge "
-                            f"`{marker}`"
-                        ),
-                    )
-                )
-            if marker in outside_owner:
-                violations.append(
-                    SurfaceViolation(
-                        rule="comparison-surface-api-workbench-model-owner-boundary",
-                        path=path,
-                        line_no=1,
-                        message=(
-                            "API Workbench raw bridge "
-                            f"`{marker}` must not appear outside ApiWorkbenchModelOwner"
-                        ),
-                    )
-                )
 
         for marker in API_WORKBENCH_FORBIDDEN_SOURCE_MARKERS:
             if marker not in production_text:
                 continue
             violations.append(
                 SurfaceViolation(
-                    rule="comparison-surface-api-workbench-model-owner-boundary",
+                    rule=rule,
                     path=path,
                     line_no=1,
                     message=(
@@ -4960,31 +4921,30 @@ def _scan_api_workbench_model_owner_boundary(
                 continue
             violations.append(
                 SurfaceViolation(
-                    rule="comparison-surface-api-workbench-model-owner-boundary",
+                    rule=rule,
                     path=path,
                     line_no=1,
                     message=(
-                        "API Workbench must keep raw ModelStore signatures behind "
-                        f"ApiWorkbenchModelStore; compact `{marker}` bypasses the owner alias"
+                        "API Workbench must use managed action/query/mutation helpers; "
+                        f"compact `{marker}` reintroduces a raw callback path"
                     ),
                 )
             )
 
-        outside_lines = _code_lines_for_scan(path, outside_owner)
-        for line_no, line in outside_lines:
+        for line_no, line in _code_lines_for_scan(path, production_text):
             if path.suffix == ".rs" and _is_rust_source_line_ignorable(line):
                 continue
-            for seam, pattern in API_WORKBENCH_OUTSIDE_OWNER_RAW_PATTERNS:
+            for seam, pattern in API_WORKBENCH_FORBIDDEN_RAW_BRIDGE_PATTERNS:
                 if not pattern.search(line):
                     continue
                 violations.append(
                     SurfaceViolation(
-                        rule="comparison-surface-api-workbench-model-owner-boundary",
+                        rule=rule,
                         path=path,
                         line_no=line_no,
                         message=(
                             "API Workbench raw query/mutation bridge must route through "
-                            f"ApiWorkbenchModelOwner; direct `{seam}` bypasses the owner boundary"
+                            f"managed action helpers; direct `{seam}` bypasses that boundary"
                         ),
                         source=line.strip(),
                     )
@@ -4999,12 +4959,12 @@ def _scan_api_workbench_model_owner_boundary(
                     continue
                 violations.append(
                     SurfaceViolation(
-                        rule="comparison-surface-api-workbench-model-owner-boundary",
+                        rule=rule,
                         path=path,
                         line_no=line_no,
                         message=(
                             "API Workbench runtime model reads/writes must route through "
-                            f"ApiWorkbenchModelOwner; direct `{seam}` bypasses the owner boundary"
+                            f"ActionCx or the app-facing data helpers; direct `{seam}` bypasses that boundary"
                         ),
                         source=line.strip(),
                     )
@@ -5039,26 +4999,25 @@ def _scan_api_workbench_model_owner_boundary(
                     continue
                 violations.append(
                     SurfaceViolation(
-                        rule="comparison-surface-api-workbench-model-owner-boundary",
+                        rule=rule,
                         path=path,
                         line_no=1,
                         message=(
                             "API Workbench runtime model reads/writes must route through "
-                            f"ApiWorkbenchModelOwner; ModelStore alias `{forbidden}` bypasses the owner boundary"
+                            f"ActionCx or the app-facing data helpers; ModelStore alias `{forbidden}` bypasses that boundary"
                         ),
                     )
                 )
 
         host_models_mut_count = production_text.count("host.models_mut()")
-        if host_models_mut_count != 1:
+        if host_models_mut_count != 0:
             violations.append(
                 SurfaceViolation(
-                    rule="comparison-surface-api-workbench-model-owner-boundary",
+                    rule=rule,
                     path=path,
                     line_no=1,
                     message=(
-                        "API Workbench should keep the only host.models_mut() bridge inside "
-                        "ApiWorkbenchModelOwner command availability; "
+                        "API Workbench must not expose host.models_mut() through action availability; "
                         f"found {host_models_mut_count}"
                     ),
                 )
@@ -5094,6 +5053,18 @@ def _scan_genui_model_owner_boundary(
                 )
             )
 
+        access_start = production_text.find("trait GenUiModelAccess")
+        access_end = production_text.find("pub fn run()", access_start)
+        if access_start < 0 or access_end <= access_start:
+            outside_access_bridge = production_text
+        else:
+            bridge_line_count = production_text[access_start:access_end].count("\n")
+            outside_access_bridge = (
+                production_text[:access_start]
+                + ("\n" * bridge_line_count)
+                + production_text[access_end:]
+            )
+
         for marker in GENUI_FORBIDDEN_COMPACT_MARKERS:
             if marker not in compact_production:
                 continue
@@ -5109,7 +5080,7 @@ def _scan_genui_model_owner_boundary(
                 )
             )
 
-        for line_no, line in _code_lines_for_scan(path, production_text):
+        for line_no, line in _code_lines_for_scan(path, outside_access_bridge):
             if path.suffix == ".rs" and _is_rust_source_line_ignorable(line):
                 continue
             for seam, pattern in GENUI_FORBIDDEN_RAW_MODEL_ACCESS_PATTERNS:
@@ -5516,7 +5487,8 @@ def _scan_editor_notes_bindings_boundary(
             "\n".join(
                 line
                 for _line_no, line in _code_lines_for_scan(path, production_text)
-                if path.suffix != ".rs" or not _is_rust_source_line_ignorable(line)
+                if (path.suffix != ".rs" or not _is_rust_source_line_ignorable(line))
+                and not _is_u7_concrete_application_import(line)
             )
         )
         for seam, marker in EDITOR_NOTES_FORBIDDEN_COMPACT_MARKERS:
@@ -5542,10 +5514,19 @@ def _scan_default_authoring_surface(root: Path, spec: SurfacePath) -> list[Surfa
     violations: list[SurfaceViolation] = []
     for path in _iter_source_files(root / spec.path):
         text = _read_text(path)
-        for line_no, line in _code_lines_for_scan(path, text):
+        for line_no, line in _code_lines_for_scan(
+            path,
+            text,
+            skip_rust_cfg_test_modules=path.suffix == ".rs",
+        ):
             if path.suffix == ".rs" and _is_rust_source_line_ignorable(line):
                 continue
             for pattern, message in DEFAULT_FORBIDDEN_PATTERNS:
+                if (
+                    pattern == RUNTIME_CRATE_REFERENCE_PATTERN
+                    and _is_u7_concrete_application_import(line)
+                ):
+                    continue
                 if re.search(pattern, line):
                     violations.append(
                         SurfaceViolation(
@@ -5673,6 +5654,11 @@ def _scan_classified_raw_surface(root: Path, spec: SurfacePath) -> list[SurfaceV
             for seam, pattern in RAW_SEAM_PATTERNS:
                 if not pattern.search(line):
                     continue
+                if seam == "fret_runtime" and _is_u7_concrete_application_import(line):
+                    # The import replaces both the old `fret_app::App` owner and the temporary
+                    # runtime classification during U7. Other runtime references remain raw.
+                    used_raw_seams.update(("fret_app", "fret_runtime"))
+                    continue
                 used_raw_seams.add(seam)
                 if seam in allowed_raw_seams:
                     continue
@@ -5703,7 +5689,7 @@ def _scan_classified_raw_surface(root: Path, spec: SurfacePath) -> list[SurfaceV
     violations.extend(_scan_echarts_adapter_binding_boundary(root, spec))
     violations.extend(_scan_echarts_multi_grid_binding_boundary(root, spec))
     violations.extend(_scan_workspace_shell_driver_owner_boundary(root, spec))
-    violations.extend(_scan_api_workbench_model_owner_boundary(root, spec))
+    violations.extend(_scan_api_workbench_managed_action_boundary(root, spec))
     violations.extend(_scan_genui_model_owner_boundary(root, spec))
     violations.extend(_scan_window_hit_test_probe_boundary(root, spec))
     violations.extend(_scan_components_gallery_owner_boundary(root, spec))
@@ -5929,6 +5915,8 @@ def _scan_unclassified_public_examples(
                 for seam, pattern, message in PUBLIC_EXAMPLE_CLASSIFICATION_PATTERNS:
                     if not pattern.search(line):
                         continue
+                    if seam == "runtime-crate" and _is_u7_concrete_application_import(line):
+                        continue
                     violations.append(
                         SurfaceViolation(
                             rule="public-example-unclassified-raw-seam",
@@ -6085,6 +6073,7 @@ def _check_legacy_surface_ledger(
             required_roots=required_roots,
             compare_ledger=compare_ledger,
             baseline_observations=baseline_observations,
+            compare_commit=compare_commit,
         )
     except (OSError, KeyError, TypeError, ValueError) as error:
         return [

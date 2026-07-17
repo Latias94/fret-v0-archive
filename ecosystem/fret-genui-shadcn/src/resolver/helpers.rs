@@ -4,19 +4,16 @@ use fret_genui_core::actions;
 use fret_genui_core::render::{GenUiActionInvocation, GenUiActionQueue, GenUiRenderScope};
 use fret_genui_core::spec::ElementKey;
 use fret_runtime::Model;
-use fret_ui::action::{ActionCx, UiActionHost, UiActionHostExt};
+use fret_ui::ElementContext;
+use fret_ui::action::ActionCx;
 use fret_ui::element::AnyElement;
-use fret_ui::{ElementContext, UiHost};
 use fret_ui_shadcn::facade as shadcn;
 use serde_json::Value;
 
 use super::ShadcnResolver;
 
 impl ShadcnResolver {
-    pub(super) fn text_element<H: UiHost>(
-        cx: &mut ElementContext<'_, H>,
-        text: Arc<str>,
-    ) -> AnyElement {
+    pub(super) fn text_element(cx: &mut ElementContext<'_>, text: Arc<str>) -> AnyElement {
         fret_ui_kit::ui::text(text).into_element(cx)
     }
 
@@ -43,9 +40,9 @@ impl ShadcnResolver {
         Some(Arc::<str>::from(v.to_string()))
     }
 
-    pub(super) fn unknown_component<H: UiHost>(
+    pub(super) fn unknown_component(
         &mut self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         key: &ElementKey,
         component: &str,
     ) -> AnyElement {
@@ -123,12 +120,12 @@ impl ShadcnResolver {
         })
     }
 
-    pub(super) fn genui_scope<H: UiHost>(cx: &ElementContext<'_, H>) -> Option<GenUiRenderScope> {
+    pub(super) fn genui_scope(cx: &ElementContext<'_>) -> Option<GenUiRenderScope> {
         cx.inherited_state::<GenUiRenderScope>().cloned()
     }
 
-    pub(super) fn emit_set_state<H: UiHost>(
-        cx: &mut ElementContext<'_, H>,
+    pub(super) fn emit_set_state(
+        cx: &mut ElementContext<'_>,
         scope: &GenUiRenderScope,
         element_key: &ElementKey,
         event: &str,
@@ -191,8 +188,7 @@ impl ShadcnResolver {
     }
 
     pub(super) fn emit_set_state_action(
-        host: &mut dyn UiActionHost,
-        cx: ActionCx,
+        cx: &mut ActionCx<'_>,
         queue: Option<&Model<GenUiActionQueue>>,
         state_model: Option<&Model<Value>>,
         auto_apply_standard_actions: bool,
@@ -216,14 +212,14 @@ impl ShadcnResolver {
         // Preferred path: emit into the queue (app decides when/how to apply).
         if let Some(queue) = queue {
             if auto_apply_standard_actions && let Some(state_model) = state_model {
-                let _ = host.update_model(state_model, |state| {
+                let _ = cx.update_model(state_model, |state| {
                     actions::apply_standard_action(state, "setState", &params)
                 });
             }
 
             let inv = GenUiActionInvocation {
-                window: cx.window,
-                source: cx.target,
+                window: cx.window(),
+                source: cx.target(),
                 element_key: element_key.clone(),
                 event: Arc::from(event),
                 action: Arc::from("setState"),
@@ -235,8 +231,8 @@ impl ShadcnResolver {
                 repeat_index: None,
             };
 
-            let _ = host.update_model(queue, |q| q.invocations.push(inv));
-            host.request_redraw(cx.window);
+            let _ = cx.update_model(queue, |q| q.invocations.push(inv));
+            cx.request_redraw();
             return;
         }
 
@@ -244,15 +240,14 @@ impl ShadcnResolver {
         let Some(state_model) = state_model else {
             return;
         };
-        let _ = host.update_model(state_model, |state| {
+        let _ = cx.update_model(state_model, |state| {
             actions::apply_standard_action(state, "setState", &params)
         });
-        host.request_redraw(cx.window);
+        cx.request_redraw();
     }
 
     pub(super) fn emit_action_invocation_action(
-        host: &mut dyn UiActionHost,
-        cx: ActionCx,
+        cx: &mut ActionCx<'_>,
         queue: Option<&Model<GenUiActionQueue>>,
         state_model: Option<&Model<Value>>,
         auto_apply_standard_actions: bool,
@@ -263,14 +258,14 @@ impl ShadcnResolver {
     ) {
         if let Some(queue) = queue {
             if auto_apply_standard_actions && let Some(state_model) = state_model {
-                let _ = host.update_model(state_model, |state| {
+                let _ = cx.update_model(state_model, |state| {
                     actions::apply_standard_action(state, action.as_ref(), &params)
                 });
             }
 
             let inv = GenUiActionInvocation {
-                window: cx.window,
-                source: cx.target,
+                window: cx.window(),
+                source: cx.target(),
                 element_key: element_key.clone(),
                 event: Arc::from(event),
                 action: action.clone(),
@@ -281,62 +276,62 @@ impl ShadcnResolver {
                 repeat_base_path: None,
                 repeat_index: None,
             };
-            let _ = host.update_model(queue, |q| q.invocations.push(inv));
-            host.request_redraw(cx.window);
+            let _ = cx.update_model(queue, |q| q.invocations.push(inv));
+            cx.request_redraw();
             return;
         }
 
         if auto_apply_standard_actions && let Some(state_model) = state_model {
-            let _ = host.update_model(state_model, |state| {
+            let _ = cx.update_model(state_model, |state| {
                 actions::apply_standard_action(state, action.as_ref(), &params)
             });
         }
 
-        host.request_redraw(cx.window);
+        cx.request_redraw();
     }
 
-    pub(super) fn ensure_string_model<H: UiHost>(
-        cx: &mut ElementContext<'_, H>,
+    pub(super) fn ensure_string_model(
+        cx: &mut ElementContext<'_>,
         key: &ElementKey,
         initial: String,
     ) -> Model<String> {
         cx.local_model_keyed(key.clone(), move || initial)
     }
 
-    pub(super) fn ensure_optional_arc_str_model<H: UiHost>(
-        cx: &mut ElementContext<'_, H>,
+    pub(super) fn ensure_optional_arc_str_model(
+        cx: &mut ElementContext<'_>,
         key: &ElementKey,
         initial: Option<Arc<str>>,
     ) -> Model<Option<Arc<str>>> {
         cx.local_model_keyed(key.clone(), move || initial)
     }
 
-    pub(super) fn ensure_vec_f32_model<H: UiHost>(
-        cx: &mut ElementContext<'_, H>,
+    pub(super) fn ensure_vec_f32_model(
+        cx: &mut ElementContext<'_>,
         key: &ElementKey,
         initial: Vec<f32>,
     ) -> Model<Vec<f32>> {
         cx.local_model_keyed(key.clone(), move || initial)
     }
 
-    pub(super) fn ensure_f32_model<H: UiHost>(
-        cx: &mut ElementContext<'_, H>,
+    pub(super) fn ensure_f32_model(
+        cx: &mut ElementContext<'_>,
         key: &ElementKey,
         initial: f32,
     ) -> Model<f32> {
         cx.local_model_keyed(key.clone(), move || initial)
     }
 
-    pub(super) fn ensure_bool_model<H: UiHost>(
-        cx: &mut ElementContext<'_, H>,
+    pub(super) fn ensure_bool_model(
+        cx: &mut ElementContext<'_>,
         key: &ElementKey,
         initial: bool,
     ) -> Model<bool> {
         cx.local_model_keyed(key.clone(), move || initial)
     }
 
-    pub(super) fn ensure_vec_arc_str_model<H: UiHost>(
-        cx: &mut ElementContext<'_, H>,
+    pub(super) fn ensure_vec_arc_str_model(
+        cx: &mut ElementContext<'_>,
         key: &ElementKey,
         initial: Vec<Arc<str>>,
     ) -> Model<Vec<Arc<str>>> {

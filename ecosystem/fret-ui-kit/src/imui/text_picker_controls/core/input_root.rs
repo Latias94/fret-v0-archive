@@ -1,7 +1,6 @@
 use std::sync::Arc;
 
 use fret_runtime::Model;
-use fret_ui::UiHost;
 
 mod options;
 mod render;
@@ -29,7 +28,7 @@ pub(super) struct TextPickerInputRootResult {
     pub(super) item_test_id_base: Option<Arc<str>>,
 }
 
-pub(super) fn build_text_picker_input_root<H: UiHost, W: UiWriterImUiFacadeExt<H> + ?Sized>(
+pub(super) fn build_text_picker_input_root<H, W: UiWriterImUiFacadeExt<H> + ?Sized>(
     ui: &mut W,
     input: TextPickerInputRootInput<'_>,
 ) -> TextPickerInputRootResult {

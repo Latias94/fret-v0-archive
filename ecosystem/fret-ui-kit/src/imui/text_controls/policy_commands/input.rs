@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use fret_ui::UiHost;
+use fret_ui::action::ActivateReason;
 
 use crate::imui::InputTextOptions;
 
@@ -8,8 +8,8 @@ mod resolve;
 
 use resolve::{InputTextPolicyCommands, resolve_input_text_policy_command};
 
-pub(in crate::imui::text_controls) fn install_input_text_policy_commands<H: UiHost>(
-    cx: &mut fret_ui::ElementContext<'_, H>,
+pub(in crate::imui::text_controls) fn install_input_text_policy_commands(
+    cx: &mut fret_ui::ElementContext<'_>,
     id: fret_ui::GlobalElementId,
     options: &InputTextOptions,
 ) {
@@ -20,12 +20,12 @@ pub(in crate::imui::text_controls) fn install_input_text_policy_commands<H: UiHo
 
     cx.key_add_on_key_down_for(
         id,
-        Arc::new(move |host, action_cx, down| {
+        Arc::new(move |host, down| {
             let Some(command) = resolve_input_text_policy_command(&commands, down) else {
                 return false;
             };
 
-            host.dispatch_command(Some(action_cx.window), command);
+            host.dispatch_command(command, ActivateReason::Keyboard);
             true
         }),
     );

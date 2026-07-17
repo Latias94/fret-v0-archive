@@ -1,11 +1,9 @@
-use fret_ui::UiHost;
-
 use super::super::{
     InputTextPickerResponse, ResponseExt, UiWriterImUiFacadeExt, model_value_changed_for,
 };
 use super::popup::InputTextPickerPopupResult;
 
-pub(super) fn finish_text_picker_response<H: UiHost, W: UiWriterImUiFacadeExt<H> + ?Sized>(
+pub(super) fn finish_text_picker_response<H, W: UiWriterImUiFacadeExt<H> + ?Sized>(
     ui: &mut W,
     model: &fret_runtime::Model<String>,
     mut input: ResponseExt,
@@ -25,7 +23,7 @@ pub(super) fn finish_text_picker_response<H: UiHost, W: UiWriterImUiFacadeExt<H>
     }
 }
 
-fn merge_text_picker_pick_response<H: UiHost, W: UiWriterImUiFacadeExt<H> + ?Sized>(
+fn merge_text_picker_pick_response<H, W: UiWriterImUiFacadeExt<H> + ?Sized>(
     ui: &mut W,
     model: &fret_runtime::Model<String>,
     input: &mut ResponseExt,

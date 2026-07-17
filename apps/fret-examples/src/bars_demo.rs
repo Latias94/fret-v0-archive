@@ -6,7 +6,6 @@ use delinea::{
     AxisKind, AxisPointerTrigger, AxisPointerType, AxisScale, ChartEngine, ChartSpec, DatasetSpec,
     FieldSpec, GridSpec, SeriesEncode, SeriesKind, SeriesSpec,
 };
-use fret_app::{App, Effect, WindowRequest};
 use fret_chart::{ChartCanvasPanelBinding, chart_canvas_panel};
 use fret_core::{AppWindowId, Event};
 #[cfg(not(target_arch = "wasm32"))]
@@ -16,10 +15,11 @@ use fret_launch::{
     WinitRunnerConfig,
 };
 use fret_runtime::PlatformCapabilities;
+use fret_runtime::{Application, Effect, WindowRequest};
 use fret_ui::{UiTree, declarative};
 
 pub struct BarsDemoWindowState {
-    ui: UiTree<App>,
+    ui: UiTree,
     root: Option<fret_core::NodeId>,
     chart: ChartCanvasPanelBinding,
     last_logged_output_revision: u64,
@@ -130,8 +130,8 @@ impl BarsDemoDriver {
         (engine, spec)
     }
 
-    fn build_ui(app: &mut App, window: AppWindowId) -> BarsDemoWindowState {
-        let mut ui: UiTree<App> = UiTree::new();
+    fn build_ui(app: &mut Application, window: AppWindowId) -> BarsDemoWindowState {
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let (engine, spec) = Self::build_chart();
@@ -148,7 +148,7 @@ impl BarsDemoDriver {
 
 fn create_window_state(
     _driver: &mut BarsDemoDriver,
-    app: &mut App,
+    app: &mut Application,
     window: AppWindowId,
 ) -> BarsDemoWindowState {
     BarsDemoDriver::build_ui(app, window)
@@ -255,8 +255,8 @@ fn render(_driver: &mut BarsDemoDriver, context: WinitRenderContext<'_, BarsDemo
     frame.paint_all(scene);
 }
 
-pub fn build_app() -> App {
-    let mut app = App::new();
+pub fn build_app() -> Application {
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     app
 }

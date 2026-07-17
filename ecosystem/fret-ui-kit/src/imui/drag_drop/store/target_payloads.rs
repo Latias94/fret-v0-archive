@@ -3,12 +3,12 @@ use std::rc::Rc;
 
 use fret_core::Point;
 use fret_runtime::{DragSessionId, Model};
-use fret_ui::{ElementContext, GlobalElementId, Invalidation, UiHost};
+use fret_ui::{ElementContext, GlobalElementId, Invalidation};
 
 use super::state::ImUiDragDropStore;
 
-pub(in crate::imui::drag_drop) fn first_active_payload_for<T: Any, H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(in crate::imui::drag_drop) fn first_active_payload_for<T: Any>(
+    cx: &mut ElementContext<'_>,
     store: &Model<ImUiDragDropStore>,
 ) -> Option<(DragSessionId, GlobalElementId, Point, Rc<T>)> {
     cx.read_model(store, Invalidation::Paint, |app, st| {
@@ -37,8 +37,8 @@ pub(in crate::imui::drag_drop) fn first_active_payload_for<T: Any, H: UiHost>(
     .flatten()
 }
 
-pub(in crate::imui::drag_drop) fn take_delivered_payload_for<T: Any, H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(in crate::imui::drag_drop) fn take_delivered_payload_for<T: Any>(
+    cx: &mut ElementContext<'_>,
     store: &Model<ImUiDragDropStore>,
     target_id: GlobalElementId,
 ) -> Option<(DragSessionId, GlobalElementId, Point, Rc<T>)> {

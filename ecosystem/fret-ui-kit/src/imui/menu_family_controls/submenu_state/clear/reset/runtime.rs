@@ -1,11 +1,9 @@
-use fret_ui::{ElementContext, UiHost};
+use fret_ui::ElementContext;
 
 use crate::primitives::menu::sub::MenuSubmenuModels;
 
-pub(in crate::imui::menu_family_controls::submenu_state::clear) fn clear_submenu_runtime_models<
-    H: UiHost,
->(
-    cx: &mut ElementContext<'_, H>,
+pub(in crate::imui::menu_family_controls::submenu_state::clear) fn clear_submenu_runtime_models(
+    cx: &mut ElementContext<'_>,
     models: &MenuSubmenuModels,
 ) {
     let _ = cx

@@ -6,10 +6,10 @@ struct HandleCommandWidget {
     command: CommandId,
 }
 
-impl<H: UiHost> Widget<H> for HandleCommandWidget {
+impl Widget for HandleCommandWidget {
     fn command_availability(
         &self,
-        _cx: &mut CommandAvailabilityCx<'_, H>,
+        _cx: &mut CommandAvailabilityCx<'_>,
         command: &CommandId,
     ) -> CommandAvailability {
         if command.as_str() == self.command.as_str() {
@@ -19,18 +19,18 @@ impl<H: UiHost> Widget<H> for HandleCommandWidget {
         }
     }
 
-    fn command(&mut self, _cx: &mut CommandCx<'_, H>, command: &CommandId) -> bool {
+    fn command(&mut self, _cx: &mut CommandCx<'_>, command: &CommandId) -> bool {
         command.as_str() == self.command.as_str()
     }
 
-    fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+    fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
         for &child in cx.children {
             let _ = cx.layout_in(child, cx.bounds);
         }
         cx.available
     }
 
-    fn paint(&mut self, cx: &mut PaintCx<'_, H>) {
+    fn paint(&mut self, cx: &mut PaintCx<'_>) {
         for &child in cx.children {
             if let Some(bounds) = cx.child_bounds(child) {
                 cx.paint(child, bounds);
@@ -47,7 +47,7 @@ fn dispatch_command_records_programmatic_source_by_default() {
     app.set_global(PlatformCapabilities::default());
 
     let window = AppWindowId::default();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let cmd = CommandId::from("test.cmd");
@@ -81,7 +81,7 @@ fn dispatch_command_consumes_pending_pointer_source_metadata() {
     app.set_global(PlatformCapabilities::default());
 
     let window = AppWindowId::default();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let cmd = CommandId::from("test.cmd");
@@ -140,7 +140,7 @@ fn dispatch_command_bubbles_from_pending_source_element_when_focus_is_none() {
     app.set_global(PlatformCapabilities::default());
 
     let window = AppWindowId::default();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let cmd = CommandId::from("test.cmd");
@@ -206,7 +206,7 @@ fn dispatch_command_prefers_pending_source_element_over_stale_focus() {
     app.set_global(PlatformCapabilities::default());
 
     let window = AppWindowId::default();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let cmd = CommandId::from("test.cmd");
@@ -276,7 +276,7 @@ fn dispatch_command_source_element_ignores_stale_detached_node_entry() {
     app.set_global(PlatformCapabilities::default());
 
     let window = AppWindowId::default();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let cmd = CommandId::from("test.cmd");
@@ -346,7 +346,7 @@ fn dispatch_command_bubble_uses_dispatch_snapshot_parent_not_retained_parent() {
     app.set_global(PlatformCapabilities::default());
 
     let window = AppWindowId::default();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let cmd = CommandId::from("test.cmd");
@@ -405,7 +405,7 @@ fn dispatch_command_ignores_pending_source_node_outside_dispatch_snapshot() {
     app.set_global(PlatformCapabilities::default());
 
     let window = AppWindowId::default();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let cmd = CommandId::from("test.cmd");

@@ -1,10 +1,10 @@
 use fret_core::Px;
+use fret_ui::ElementContext;
 use fret_ui::element::{AnyElement, LayoutStyle, Length, ScrollAxis, ScrollProps};
 use fret_ui::scroll::ScrollHandle;
-use fret_ui::{ElementContext, UiHost};
 
-pub(super) fn wrap_table_center_scroll<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn wrap_table_center_scroll(
+    cx: &mut ElementContext<'_>,
     scroll_x: Option<ScrollHandle>,
     row: AnyElement,
 ) -> AnyElement {

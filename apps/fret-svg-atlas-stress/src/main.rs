@@ -1,4 +1,3 @@
-use fret_app::{App, Effect, WindowRequest};
 use fret_core::SvgService as _;
 use fret_core::{AppWindowId, Color, Event, KeyCode, Point, Px, Rect, Scene, Size, SvgFit};
 use fret_launch::{
@@ -8,7 +7,7 @@ use fret_launch::{
 use fret_render::{
     ClearColor, RenderSceneParams, RenderSceneSourceSelection, Renderer, WgpuContext,
 };
-use fret_runtime::PlatformCapabilities;
+use fret_runtime::{Application, CreateWindowRequest, Effect, PlatformCapabilities, WindowRequest};
 use std::time::{Duration, Instant};
 use winit::event_loop::EventLoop;
 
@@ -548,7 +547,7 @@ impl WinitAppDriver for SvgAtlasStressDriver {
 
     fn gpu_ready(
         &mut self,
-        _app: &mut App,
+        _app: &mut Application,
         _context: &fret_render::WgpuContext,
         renderer: &mut fret_render::Renderer,
     ) {
@@ -556,7 +555,11 @@ impl WinitAppDriver for SvgAtlasStressDriver {
         renderer.set_perf_enabled(true);
     }
 
-    fn create_window_state(&mut self, _app: &mut App, _window: AppWindowId) -> Self::WindowState {
+    fn create_window_state(
+        &mut self,
+        _app: &mut Application,
+        _window: AppWindowId,
+    ) -> Self::WindowState {
         Self::print_help();
         let st = SvgAtlasStressState {
             max_frames: self.max_frames,
@@ -568,7 +571,7 @@ impl WinitAppDriver for SvgAtlasStressDriver {
 
     fn gpu_frame_prepare(
         &mut self,
-        _app: &mut App,
+        _app: &mut Application,
         _window: AppWindowId,
         state: &mut Self::WindowState,
         _context: &fret_render::WgpuContext,
@@ -800,16 +803,16 @@ impl WinitAppDriver for SvgAtlasStressDriver {
 
     fn window_create_spec(
         &mut self,
-        _app: &mut App,
-        _request: &fret_app::CreateWindowRequest,
+        _app: &mut Application,
+        _request: &CreateWindowRequest,
     ) -> Option<WindowCreateSpec> {
         None
     }
 
     fn window_created(
         &mut self,
-        _app: &mut App,
-        _request: &fret_app::CreateWindowRequest,
+        _app: &mut Application,
+        _request: &CreateWindowRequest,
         _new_window: AppWindowId,
     ) {
     }
@@ -826,7 +829,7 @@ fn main() -> anyhow::Result<()> {
         .try_init();
 
     let event_loop = EventLoop::new()?;
-    let mut app = App::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
 
     let config = WinitRunnerConfig {

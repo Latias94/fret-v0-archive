@@ -12,7 +12,7 @@ fn push_id_keeps_changed_signal_stable_after_reorder() {
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
 
@@ -67,7 +67,7 @@ fn push_id_keeps_changed_signal_stable_after_reorder() {
     click_at(&mut ui, &mut app, &mut services, at);
     text_input_event(&mut ui, &mut app, &mut services, "hello");
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let order_out = order.clone();
     let changed_out = changed.clone();
     let _root = run_frame(
@@ -110,7 +110,7 @@ fn push_id_keeps_changed_signal_stable_after_reorder() {
     assert_eq!(changed.borrow().get(&2).copied().unwrap_or(false), false);
 
     order.borrow_mut().swap(0, 1);
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let order_out = order.clone();
     let changed_out = changed.clone();
     let _root = run_frame(

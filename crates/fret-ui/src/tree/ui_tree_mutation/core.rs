@@ -3,8 +3,8 @@ use crate::tree::node_storage::{
     TextWrapNoneMeasureCache, TextWrappedMeasureCache, TextWrappedMeasureCaches,
 };
 
-impl<H: UiHost> UiTree<H> {
-    pub(crate) fn create_node(&mut self, widget: impl Widget<H> + 'static) -> NodeId {
+impl UiTree {
+    pub(crate) fn create_node(&mut self, widget: impl Widget + 'static) -> NodeId {
         let node = Node::new(widget);
         let inv = node.invalidation;
         let id = self.nodes.insert(node);
@@ -75,7 +75,7 @@ impl<H: UiHost> UiTree<H> {
     pub(crate) fn create_node_for_element(
         &mut self,
         element: GlobalElementId,
-        widget: impl Widget<H> + 'static,
+        widget: impl Widget + 'static,
     ) -> NodeId {
         let node = Node::new_for_element(element, widget);
         let inv = node.invalidation;

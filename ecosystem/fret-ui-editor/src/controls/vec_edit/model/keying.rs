@@ -3,8 +3,8 @@
 use std::hash::Hash;
 use std::panic::Location;
 
+use fret_ui::ElementContext;
 use fret_ui::element::AnyElement;
-use fret_ui::{ElementContext, UiHost};
 
 use crate::primitives::drag_value_core::DragValueScalar;
 
@@ -13,12 +13,11 @@ use super::{Vec2Edit, Vec3Edit, Vec4Edit};
 type Callsite = (&'static str, u32, u32);
 
 #[track_caller]
-pub(super) fn vec2_edit_into_element<H, T>(
+pub(super) fn vec2_edit_into_element<T>(
     control: Vec2Edit<T>,
-    cx: &mut ElementContext<'_, H>,
+    cx: &mut ElementContext<'_>,
 ) -> AnyElement
 where
-    H: UiHost,
     T: DragValueScalar + Default,
 {
     let model_ids = (control.x.id(), control.y.id());
@@ -36,12 +35,11 @@ where
 }
 
 #[track_caller]
-pub(super) fn vec3_edit_into_element<H, T>(
+pub(super) fn vec3_edit_into_element<T>(
     control: Vec3Edit<T>,
-    cx: &mut ElementContext<'_, H>,
+    cx: &mut ElementContext<'_>,
 ) -> AnyElement
 where
-    H: UiHost,
     T: DragValueScalar + Default,
 {
     let model_ids = (control.x.id(), control.y.id(), control.z.id());
@@ -59,12 +57,11 @@ where
 }
 
 #[track_caller]
-pub(super) fn vec4_edit_into_element<H, T>(
+pub(super) fn vec4_edit_into_element<T>(
     control: Vec4Edit<T>,
-    cx: &mut ElementContext<'_, H>,
+    cx: &mut ElementContext<'_>,
 ) -> AnyElement
 where
-    H: UiHost,
     T: DragValueScalar + Default,
 {
     let model_ids = (
@@ -92,8 +89,8 @@ fn current_callsite() -> Callsite {
     (loc.file(), loc.line(), loc.column())
 }
 
-fn keyed_vec_edit<H, K, F>(
-    cx: &mut ElementContext<'_, H>,
+fn keyed_vec_edit<K, F>(
+    cx: &mut ElementContext<'_>,
     key_namespace: &'static str,
     id_source: Option<&str>,
     callsite: Callsite,
@@ -101,9 +98,8 @@ fn keyed_vec_edit<H, K, F>(
     mount: F,
 ) -> AnyElement
 where
-    H: UiHost,
     K: Hash,
-    F: FnOnce(&mut ElementContext<'_, H>) -> AnyElement,
+    F: FnOnce(&mut ElementContext<'_>) -> AnyElement,
 {
     if let Some(id_source) = id_source {
         cx.keyed((key_namespace, id_source, model_ids), mount)

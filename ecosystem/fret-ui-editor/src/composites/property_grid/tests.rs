@@ -1,7 +1,7 @@
 use std::sync::{Arc, Mutex};
 
-use fret_app::App;
 use fret_core::{AppWindowId, Color, Point, Px, Rect, Size, TextStyle};
+use fret_runtime::Application as App;
 use fret_ui::elements::GlobalElementId;
 use fret_ui::{UiTree, declarative};
 use fret_ui_kit::headless::text_assist::TextAssistItem;
@@ -94,7 +94,7 @@ fn property_grid_with_single_row_returns_the_row_directly() {
 #[test]
 fn property_grid_keeps_rows_separated_when_value_text_wraps_under_narrow_layout() {
     let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     let mut services = WrappingTextServices;
@@ -279,7 +279,7 @@ fn property_grid_row_context_defaults_to_row_variant() {
 #[test]
 fn property_grid_keeps_common_editor_controls_on_same_row_height() {
     let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     let mut services = WrappingTextServices;

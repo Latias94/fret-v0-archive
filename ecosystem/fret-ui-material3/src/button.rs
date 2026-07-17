@@ -12,13 +12,13 @@ use std::sync::Arc;
 use fret_core::{Axis, Color, Corners, Edges, Px, SemanticsRole, SvgFit, TextOverflow, TextWrap};
 use fret_icons::IconId;
 use fret_runtime::ActionId;
+use fret_ui::Theme;
 use fret_ui::action::OnActivate;
 use fret_ui::element::{
     AnyElement, ContainerProps, CrossAlign, FlexProps, Length, MainAlign, Overflow,
     PointerRegionProps, PressableA11y, PressableProps, SvgIconProps, TextProps,
 };
 use fret_ui::elements::ElementContext;
-use fret_ui::{Theme, UiHost};
 use fret_ui_kit::command::ElementCommandGatingExt as _;
 use fret_ui_kit::declarative::action_hooks::ActionHooksExt as _;
 use fret_ui_kit::declarative::chrome::control_chrome_pressable_with_id_props;
@@ -223,7 +223,7 @@ impl Button {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         cx.scope(|cx| {
             control_chrome_pressable_with_id_props(cx, |cx, st, pressable_id| {
                 let action_enabled = self
@@ -450,7 +450,7 @@ impl Button {
                     // PointerRegion is used to record `PointerRegionState.last_down` so ripple
                     // origins can align to pointer position without custom hook plumbing.
                     cx.pointer_region(props, move |cx| {
-                        cx.pointer_region_on_pointer_down(Arc::new(|_host, _cx, _down| false));
+                        cx.pointer_region_on_pointer_down(Arc::new(|_action_cx, _down| false));
 
                         let overlay = material_ink_layer_for_pressable(
                             cx,
@@ -505,8 +505,8 @@ impl Button {
     }
 }
 
-fn material_button_chrome_props<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn material_button_chrome_props(
+    cx: &mut ElementContext<'_>,
     background: Option<Color>,
     corner_radii: Corners,
     outline: Option<ButtonOutline>,
@@ -539,8 +539,8 @@ fn material_button_chrome_props<H: UiHost>(
     props
 }
 
-fn material_button_label<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn material_button_label(
+    cx: &mut ElementContext<'_>,
     style: fret_core::TextStyle,
     label: &Arc<str>,
     color: Color,
@@ -555,8 +555,8 @@ fn material_button_label<H: UiHost>(
     cx.text_props(props)
 }
 
-fn material_button_icon<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn material_button_icon(
+    cx: &mut ElementContext<'_>,
     icon: &IconId,
     size: Px,
     color: Color,
@@ -571,8 +571,8 @@ fn material_button_icon<H: UiHost>(
     cx.svg_icon_props(props)
 }
 
-fn material_button_content<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn material_button_content(
+    cx: &mut ElementContext<'_>,
     size: ButtonSizeTokens,
     gap: Px,
     children: Vec<AnyElement>,
@@ -612,8 +612,8 @@ fn button_pressed_corner_spring(scheme: SpringSpec) -> SpringSpec {
     scheme
 }
 
-fn animated_button_corner_radii<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn animated_button_corner_radii(
+    cx: &mut ElementContext<'_>,
     pressable_id: fret_ui::elements::GlobalElementId,
     now_frame: u64,
     pressed: bool,
@@ -658,9 +658,9 @@ fn button_outline(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use fret_app::App;
     use fret_core::{Point, Rect, Size};
     use fret_icons::ids;
+    use fret_runtime::Application;
     use fret_ui::element::{ElementKind, Length, TextProps};
 
     fn bounds() -> Rect {
@@ -683,7 +683,7 @@ mod tests {
     #[test]
     fn button_labels_can_shrink_between_icon_slots() {
         let window = fret_core::AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let label = Arc::<str>::from(
             "A very long material button label that should shrink between the icon slots",
         );
@@ -707,7 +707,7 @@ mod tests {
     #[test]
     fn button_chrome_applies_material_min_width() {
         let window = fret_core::AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         fret_ui::elements::with_element_cx(&mut app, window, bounds(), "m3-button", |cx| {
             let theme = Theme::global(&*cx.app);
@@ -728,7 +728,7 @@ mod tests {
 
     #[test]
     fn button_elevation_tokens_follow_material_state_matrix() {
-        let app = App::new();
+        let app = Application::new();
         let theme = Theme::global(&app);
 
         assert_eq!(
@@ -766,7 +766,7 @@ mod tests {
 
     #[test]
     fn outlined_button_outline_uses_typed_token_accessor() {
-        let app = App::new();
+        let app = Application::new();
         let theme = Theme::global(&app);
         let size_tokens = button_tokens::size_tokens(theme, ButtonSize::Small);
 
@@ -788,7 +788,7 @@ mod tests {
     #[test]
     fn button_pressed_shape_motion_uses_default_effects_spring() {
         let window = fret_core::AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let cfg =
             crate::tokens::v30::theme_config(crate::tokens::v30::TypographyOptions::default());
         Theme::with_global_mut(&mut app, |theme| {

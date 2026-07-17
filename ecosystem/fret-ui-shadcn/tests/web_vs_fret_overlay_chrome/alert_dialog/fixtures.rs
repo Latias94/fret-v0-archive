@@ -15,7 +15,7 @@ struct AlertDialogOverlayChromeCase {
     recipe: AlertDialogOverlayChromeRecipe,
 }
 
-fn build_alert_dialog_demo(cx: &mut ElementContext<'_, App>, open: &Model<bool>) -> AnyElement {
+fn build_alert_dialog_demo(cx: &mut ElementContext<'_>, open: &Model<bool>) -> AnyElement {
     use shadcn::{AlertDialog, AlertDialogContent, Button, ButtonVariant};
 
     AlertDialog::new(open.clone()).into_element(

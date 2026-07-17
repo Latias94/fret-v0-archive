@@ -20,12 +20,12 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
         .unwrap_or(false);
 
     ui::v_flex(|cx| {
-        cx.actions().models::<act::ToggleSnapshot>({
+        cx.actions().handle::<act::ToggleSnapshot>({
             let checked_snapshot = checked_snapshot.clone();
-            move |models| {
-                models
-                    .update(&checked_snapshot, |value| *value = !*value)
-                    .is_ok()
+            move |action_cx| {
+                action_cx
+                    .update_model(&checked_snapshot, |value| *value = !*value)
+                    .is_some()
             }
         });
 

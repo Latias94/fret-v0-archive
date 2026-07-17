@@ -1,16 +1,13 @@
 use fret_core::{Axis, Color, Corners, Edges, Px};
+use fret_ui::ElementContext;
 use fret_ui::element::{
     AnyElement, ContainerProps, CrossAlign, FlexItemStyle, FlexProps, LayoutStyle, Length,
     MainAlign, SizeStyle, SpacingLength,
 };
-use fret_ui::{ElementContext, UiHost};
 
 use super::super::super::super::preview::fill_preview_layout;
 
-pub(super) fn vertical_bar_thumb_overlay<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-    position: f32,
-) -> AnyElement {
+pub(super) fn vertical_bar_thumb_overlay(cx: &mut ElementContext<'_>, position: f32) -> AnyElement {
     let top_grow = position.clamp(0.0, 1.0);
     let bottom_grow = (1.0 - top_grow).max(0.0);
     cx.flex(
@@ -56,7 +53,7 @@ pub(super) fn vertical_bar_thumb_overlay<H: UiHost>(
     )
 }
 
-fn vertical_bar_thumb_spacer<H: UiHost>(cx: &mut ElementContext<'_, H>, grow: f32) -> AnyElement {
+fn vertical_bar_thumb_spacer(cx: &mut ElementContext<'_>, grow: f32) -> AnyElement {
     cx.container(
         ContainerProps {
             layout: LayoutStyle {

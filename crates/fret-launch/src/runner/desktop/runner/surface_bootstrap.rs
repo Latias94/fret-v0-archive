@@ -130,7 +130,13 @@ impl<D: WinitAppDriver> WinitRunner<D> {
 
                 self.publish_wgpu_adapter_selection_diagnostics(&context);
 
-                let startup_async = self.install_renderer_bootstrap(context);
+                let startup_async = match self.install_renderer_bootstrap(context) {
+                    Ok(startup_async) => startup_async,
+                    Err(error) => {
+                        error!(?error, "renderer font bootstrap failed");
+                        return;
+                    }
+                };
 
                 if let Some(main_window) = self.main_window
                     && let Some(surface) = main_surface
@@ -225,7 +231,13 @@ impl<D: WinitAppDriver> WinitRunner<D> {
                 };
             self.publish_wgpu_adapter_selection_diagnostics(&context);
 
-            let startup_async = self.install_renderer_bootstrap(context);
+            let startup_async = match self.install_renderer_bootstrap(context) {
+                Ok(startup_async) => startup_async,
+                Err(error) => {
+                    error!(?error, "renderer font bootstrap failed");
+                    return;
+                }
+            };
 
             let main_window =
                 match self.insert_window(window.0, window.1, Some(surface), style.clone()) {

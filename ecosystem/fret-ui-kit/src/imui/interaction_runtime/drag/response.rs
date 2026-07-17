@@ -1,13 +1,13 @@
 use fret_core::Point;
-use fret_ui::{ElementContext, GlobalElementId, UiHost};
+use fret_ui::{ElementContext, GlobalElementId};
 
 #[derive(Debug, Default)]
 struct DragReportState {
     last_position: Option<Point>,
 }
 
-pub(in crate::imui) fn populate_pressable_drag_response<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(in crate::imui) fn populate_pressable_drag_response(
+    cx: &mut ElementContext<'_>,
     id: GlobalElementId,
     response: &mut crate::imui::ResponseExt,
 ) {

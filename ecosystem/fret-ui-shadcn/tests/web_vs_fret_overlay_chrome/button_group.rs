@@ -4,18 +4,17 @@ use super::*;
 mod fixtures;
 
 fn build_shadcn_button_group_demo_dropdown_menu(
-    cx: &mut ElementContext<'_, App>,
+    cx: &mut ElementContext<'_>,
     open: &Model<bool>,
     label_value: Model<Option<Arc<str>>>,
 ) -> AnyElement {
-    use fret_ui::UiHost;
     use fret_ui::element::{ContainerProps, LayoutStyle, Length};
     use fret_ui_shadcn::facade::{
         Button, ButtonSize, ButtonVariant, DropdownMenu, DropdownMenuAlign, DropdownMenuEntry,
         DropdownMenuGroup, DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItemSpec,
     };
 
-    fn icon_stub<H: UiHost>(cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn icon_stub(cx: &mut ElementContext<'_>) -> AnyElement {
         cx.container(
             ContainerProps {
                 layout: {
@@ -117,10 +116,10 @@ fn assert_button_group_demo_dropdown_menu_destructive_item_idle_fg_matches_web(
     });
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme_scheme(&mut app, scheme);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = StyleAwareServices::default();
 
@@ -223,10 +222,10 @@ fn assert_button_group_demo_dropdown_menu_destructive_focused_item_chrome_matche
     });
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme_scheme(&mut app, scheme);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = StyleAwareServices::default();
 

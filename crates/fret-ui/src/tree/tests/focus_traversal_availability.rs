@@ -3,12 +3,12 @@ use super::*;
 #[derive(Default)]
 struct FocusableLeaf;
 
-impl<H: UiHost> Widget<H> for FocusableLeaf {
+impl Widget for FocusableLeaf {
     fn is_focusable(&self) -> bool {
         true
     }
 
-    fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+    fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
         cx.available
     }
 }
@@ -19,7 +19,7 @@ fn focus_next_is_available_when_focusables_exist() {
     app.set_global(PlatformCapabilities::default());
 
     let window = AppWindowId::default();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let root = ui.create_node(TestStack);
@@ -44,7 +44,7 @@ fn focus_next_is_unavailable_when_no_focusables_exist() {
     app.set_global(PlatformCapabilities::default());
 
     let window = AppWindowId::default();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let root = ui.create_node(TestStack);
@@ -67,7 +67,7 @@ fn focus_next_availability_does_not_depend_on_retained_parent_pointers() {
     app.set_global(PlatformCapabilities::default());
 
     let window = AppWindowId::default();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let root = ui.create_node(TestStack);

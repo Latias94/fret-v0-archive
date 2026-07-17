@@ -6,12 +6,12 @@
 use std::sync::Arc;
 
 use fret_runtime::Model;
-use fret_ui::action::{ActionCx, UiActionHost};
-use fret_ui::{ElementContext, UiHost};
+use fret_ui::ElementContext;
+use fret_ui::action::ActionCx;
 use fret_ui_kit::declarative::model_watch::ModelWatchExt as _;
 
-pub(crate) type OnCheckedChange = Arc<dyn Fn(&mut dyn UiActionHost, ActionCx, bool) + 'static>;
-pub(crate) type OnValueChange = Arc<dyn Fn(&mut dyn UiActionHost, ActionCx, Arc<str>) + 'static>;
+pub(crate) type OnCheckedChange = Arc<dyn for<'a> Fn(&mut ActionCx<'a>, bool) + 'static>;
+pub(crate) type OnValueChange = Arc<dyn for<'a> Fn(&mut ActionCx<'a>, Arc<str>) + 'static>;
 
 #[derive(Debug, Clone)]
 pub enum MenuCheckboxChecked {
@@ -20,18 +20,18 @@ pub enum MenuCheckboxChecked {
 }
 
 impl MenuCheckboxChecked {
-    pub(crate) fn snapshot<H: UiHost>(&self, cx: &mut ElementContext<'_, H>) -> bool {
+    pub(crate) fn snapshot(&self, cx: &mut ElementContext<'_>) -> bool {
         match self {
             Self::Model(model) => cx.watch_model(model).copied().unwrap_or(false),
             Self::Value(value) => *value,
         }
     }
 
-    pub(crate) fn toggle(&self, host: &mut dyn UiActionHost) -> bool {
+    pub(crate) fn toggle(&self, host: &mut ActionCx<'_>) -> bool {
         match self {
             Self::Model(model) => {
-                let next = !host.models_mut().get_copied(model).unwrap_or(false);
-                let _ = host.models_mut().update(model, |value| *value = next);
+                let next = !host.read_model(model, |value| *value).unwrap_or(false);
+                let _ = host.update_model(model, |value| *value = next);
                 next
             }
             Self::Value(value) => !*value,
@@ -46,20 +46,18 @@ pub enum MenuRadioValue {
 }
 
 impl MenuRadioValue {
-    pub(crate) fn snapshot<H: UiHost>(&self, cx: &mut ElementContext<'_, H>) -> Option<Arc<str>> {
+    pub(crate) fn snapshot(&self, cx: &mut ElementContext<'_>) -> Option<Arc<str>> {
         match self {
             Self::Model(model) => cx.watch_model(model).cloned().flatten(),
             Self::Value(value) => value.clone(),
         }
     }
 
-    pub(crate) fn select(&self, host: &mut dyn UiActionHost, value: &Arc<str>) -> Option<Arc<str>> {
+    pub(crate) fn select(&self, host: &mut ActionCx<'_>, value: &Arc<str>) -> Option<Arc<str>> {
         match self {
             Self::Model(model) => {
                 let current = host
-                    .models_mut()
-                    .read(model, |selected| selected.clone())
-                    .ok()
+                    .read_model(model, |selected| selected.clone())
                     .flatten();
                 if current
                     .as_ref()
@@ -68,9 +66,7 @@ impl MenuRadioValue {
                     return None;
                 }
                 let next = Some(value.clone());
-                let _ = host
-                    .models_mut()
-                    .update(model, |selected| *selected = next.clone());
+                let _ = host.update_model(model, |selected| *selected = next.clone());
                 next
             }
             Self::Value(current) => {

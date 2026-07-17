@@ -20,10 +20,10 @@ fn web_vs_fret_menubar_root_shadow_matches_web() {
     );
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme_scheme(&mut app, shadcn::themes::ShadcnColorScheme::Light);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
 
@@ -76,10 +76,10 @@ fn web_vs_fret_menubar_root_shadow_matches_web_dark() {
     );
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme_scheme(&mut app, shadcn::themes::ShadcnColorScheme::Dark);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
 
@@ -117,7 +117,7 @@ fn web_vs_fret_menubar_root_shadow_matches_web_dark() {
 }
 
 #[track_caller]
-fn build_shadcn_menubar_demo(cx: &mut ElementContext<'_, App>) -> AnyElement {
+fn build_shadcn_menubar_demo(cx: &mut ElementContext<'_>) -> AnyElement {
     use fret_ui_shadcn::facade::{
         Menubar, MenubarCheckboxItem, MenubarEntry, MenubarItem, MenubarMenu, MenubarRadioGroup,
         MenubarRadioItemSpec, MenubarShortcut,
@@ -233,10 +233,10 @@ fn assert_menubar_focused_item_chrome_matches_web(
     });
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme_scheme(&mut app, scheme);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = StyleAwareServices::default();
 
@@ -341,7 +341,7 @@ fn assert_menubar_focused_item_chrome_matches_web(
 }
 
 fn build_shadcn_menubar_file_menu_destructive(
-    cx: &mut ElementContext<'_, App>,
+    cx: &mut ElementContext<'_>,
     new_tab_destructive: bool,
     new_window_destructive: bool,
 ) -> AnyElement {
@@ -379,8 +379,8 @@ fn build_shadcn_menubar_file_menu_destructive(
 }
 
 fn render_shadcn_menubar_file_menu_settled(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     window: AppWindowId,
     bounds: Rect,
@@ -435,10 +435,10 @@ fn assert_menubar_file_menu_destructive_item_idle_fg_matches_web(
     });
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme_scheme(&mut app, scheme);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = StyleAwareServices::default();
 
@@ -542,10 +542,10 @@ fn assert_menubar_file_menu_destructive_focused_item_chrome_matches_web(
     });
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme_scheme(&mut app, scheme);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = StyleAwareServices::default();
 
@@ -668,10 +668,10 @@ fn assert_menubar_highlighted_item_chrome_matches_web(
     });
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme_scheme(&mut app, scheme);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = StyleAwareServices::default();
 
@@ -783,10 +783,10 @@ fn assert_menubar_submenu_highlighted_item_chrome_matches_web(
     });
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme_scheme(&mut app, scheme);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = StyleAwareServices::default();
 

@@ -1,7 +1,6 @@
 use std::sync::Arc;
 
 use fret_runtime::Model;
-use fret_ui::UiHost;
 
 use crate::imui::{ComboModelOptions, UiWriterImUiFacadeExt};
 
@@ -12,7 +11,7 @@ pub(super) struct ComboModelEntryState {
     pub(super) popup_open: Model<bool>,
 }
 
-pub(super) fn read_combo_model_entry_state<H: UiHost, W: UiWriterImUiFacadeExt<H> + ?Sized>(
+pub(super) fn read_combo_model_entry_state<H, W: UiWriterImUiFacadeExt<H> + ?Sized>(
     ui: &mut W,
     id: &str,
     model: &Model<Option<Arc<str>>>,
@@ -31,7 +30,7 @@ pub(super) fn read_combo_model_entry_state<H: UiHost, W: UiWriterImUiFacadeExt<H
     }
 }
 
-fn read_combo_model_selected<H: UiHost, W: UiWriterImUiFacadeExt<H> + ?Sized>(
+fn read_combo_model_selected<H, W: UiWriterImUiFacadeExt<H> + ?Sized>(
     ui: &mut W,
     model: &Model<Option<Arc<str>>>,
 ) -> Option<Arc<str>> {

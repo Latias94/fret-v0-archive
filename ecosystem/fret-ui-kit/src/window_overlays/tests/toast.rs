@@ -45,8 +45,8 @@ fn scene_has_text_color(scene: &fret_core::Scene, expected: fret_core::Color) ->
 #[test]
 fn toast_viewport_focus_command_focuses_active_toast_layer() {
     let window = AppWindowId::default();
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices::default();
 
@@ -68,12 +68,7 @@ fn toast_viewport_focus_command_focuses_active_toast_layer() {
     ui.set_root(base);
 
     let store = toast_store(&mut app);
-    let _ = toast_action(
-        &mut UiActionHostAdapter { app: &mut app },
-        store.clone(),
-        window,
-        ToastRequest::new("Hello"),
-    );
+    let _ = show_toast(&mut app, store.clone(), window, ToastRequest::new("Hello"));
 
     begin_frame(&mut app, window);
     let viewport_id = GlobalElementId(0xbeef);
@@ -114,8 +109,8 @@ fn toast_viewport_focus_command_focuses_active_toast_layer() {
 #[test]
 fn toast_layer_container_aria_label_is_exposed_in_semantics_snapshot() {
     let window = AppWindowId::default();
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices::default();
 
@@ -137,12 +132,7 @@ fn toast_layer_container_aria_label_is_exposed_in_semantics_snapshot() {
     ui.set_root(base);
 
     let store = toast_store(&mut app);
-    let _ = toast_action(
-        &mut UiActionHostAdapter { app: &mut app },
-        store.clone(),
-        window,
-        ToastRequest::new("Hello"),
-    );
+    let _ = show_toast(&mut app, store.clone(), window, ToastRequest::new("Hello"));
 
     begin_frame(&mut app, window);
     let viewport_id = GlobalElementId(0xbeef);
@@ -169,8 +159,8 @@ fn toast_layer_container_aria_label_is_exposed_in_semantics_snapshot() {
 #[test]
 fn toast_layer_custom_aria_label_overrides_container_label() {
     let window = AppWindowId::default();
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices::default();
 
@@ -192,12 +182,7 @@ fn toast_layer_custom_aria_label_overrides_container_label() {
     ui.set_root(base);
 
     let store = toast_store(&mut app);
-    let _ = toast_action(
-        &mut UiActionHostAdapter { app: &mut app },
-        store.clone(),
-        window,
-        ToastRequest::new("Hello"),
-    );
+    let _ = show_toast(&mut app, store.clone(), window, ToastRequest::new("Hello"));
 
     begin_frame(&mut app, window);
     let viewport_id = GlobalElementId(0xbeef);
@@ -226,8 +211,8 @@ fn toast_layer_custom_aria_label_overrides_container_label() {
 #[test]
 fn toast_layer_close_button_has_a11y_label() {
     let window = AppWindowId::default();
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices::default();
 
@@ -249,12 +234,7 @@ fn toast_layer_close_button_has_a11y_label() {
     ui.set_root(base);
 
     let store = toast_store(&mut app);
-    let _ = toast_action(
-        &mut UiActionHostAdapter { app: &mut app },
-        store.clone(),
-        window,
-        ToastRequest::new("Hello"),
-    );
+    let _ = show_toast(&mut app, store.clone(), window, ToastRequest::new("Hello"));
 
     begin_frame(&mut app, window);
     let viewport_id = GlobalElementId(0xbeef);
@@ -286,8 +266,8 @@ fn toast_layer_close_button_has_a11y_label() {
 #[test]
 fn toast_action_and_cancel_labels_are_exposed_in_semantics_snapshot() {
     let window = AppWindowId::default();
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices::default();
 
@@ -309,8 +289,8 @@ fn toast_action_and_cancel_labels_are_exposed_in_semantics_snapshot() {
     ui.set_root(base);
 
     let store = toast_store(&mut app);
-    let _ = toast_action(
-        &mut UiActionHostAdapter { app: &mut app },
+    let _ = show_toast(
+        &mut app,
         store.clone(),
         window,
         ToastRequest::new("Hello")
@@ -357,8 +337,8 @@ fn toast_action_and_cancel_labels_are_exposed_in_semantics_snapshot() {
 #[test]
 fn toast_layer_style_direct_colors_are_painted() {
     let window = AppWindowId::default();
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices::default();
 
@@ -411,8 +391,8 @@ fn toast_layer_style_direct_colors_are_painted() {
     };
 
     let store = toast_store(&mut app);
-    let _ = toast_action(
-        &mut UiActionHostAdapter { app: &mut app },
+    let _ = show_toast(
+        &mut app,
         store.clone(),
         window,
         ToastRequest::new("Saved")
@@ -472,8 +452,8 @@ fn toast_layer_style_direct_colors_are_painted() {
 #[test]
 fn toast_action_cancel_and_close_test_ids_derive_from_root_test_id() {
     let window = AppWindowId::default();
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices::default();
 
@@ -495,8 +475,8 @@ fn toast_action_cancel_and_close_test_ids_derive_from_root_test_id() {
     ui.set_root(base);
 
     let store = toast_store(&mut app);
-    let _ = toast_action(
-        &mut UiActionHostAdapter { app: &mut app },
+    let _ = show_toast(
+        &mut app,
         store.clone(),
         window,
         ToastRequest::new("Hello")
@@ -541,8 +521,8 @@ fn toast_action_cancel_and_close_test_ids_derive_from_root_test_id() {
 #[test]
 fn toast_layers_scope_named_toasts_to_matching_toaster_id() {
     let window = AppWindowId::default();
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices::default();
 
@@ -564,17 +544,16 @@ fn toast_layers_scope_named_toasts_to_matching_toaster_id() {
     ui.set_root(base);
 
     let store = toast_store(&mut app);
-    let mut host = UiActionHostAdapter { app: &mut app };
-    let _ = toast_action(
-        &mut host,
+    let _ = show_toast(
+        &mut app,
         store.clone(),
         window,
         ToastRequest::new("Global")
             .duration(None)
             .test_id("toast-global"),
     );
-    let _ = toast_action(
-        &mut host,
+    let _ = show_toast(
+        &mut app,
         store.clone(),
         window,
         ToastRequest::new("Local")
@@ -622,8 +601,8 @@ fn toast_layers_scope_named_toasts_to_matching_toaster_id() {
 #[test]
 fn toast_request_can_disable_close_button() {
     let window = AppWindowId::default();
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices::default();
 
@@ -645,8 +624,8 @@ fn toast_request_can_disable_close_button() {
     ui.set_root(base);
 
     let store = toast_store(&mut app);
-    let _ = toast_action(
-        &mut UiActionHostAdapter { app: &mut app },
+    let _ = show_toast(
+        &mut app,
         store.clone(),
         window,
         ToastRequest::new("Hello").close_button(false),
@@ -682,8 +661,8 @@ fn toast_request_can_disable_close_button() {
 #[test]
 fn toast_layer_mobile_offset_defaults_to_16px_at_600px_breakpoint() {
     let window = AppWindowId::default();
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices::default();
 
@@ -705,8 +684,8 @@ fn toast_layer_mobile_offset_defaults_to_16px_at_600px_breakpoint() {
     ui.set_root(base);
 
     let store = toast_store(&mut app);
-    let _ = toast_action(
-        &mut UiActionHostAdapter { app: &mut app },
+    let _ = show_toast(
+        &mut app,
         store.clone(),
         window,
         ToastRequest::new("Hello").test_id("toast-mobile-default-offset"),
@@ -747,8 +726,8 @@ fn toast_layer_mobile_offset_defaults_to_16px_at_600px_breakpoint() {
 #[test]
 fn toast_layer_mobile_offset_can_override_left_and_right() {
     let window = AppWindowId::default();
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices::default();
 
@@ -770,8 +749,8 @@ fn toast_layer_mobile_offset_can_override_left_and_right() {
     ui.set_root(base);
 
     let store = toast_store(&mut app);
-    let _ = toast_action(
-        &mut UiActionHostAdapter { app: &mut app },
+    let _ = show_toast(
+        &mut app,
         store.clone(),
         window,
         ToastRequest::new("Hello").test_id("toast-mobile-custom-offset"),
@@ -827,8 +806,8 @@ fn toast_layer_mobile_offset_can_override_left_and_right() {
 #[test]
 fn toast_hit_testing_tracks_render_transform() {
     let window = AppWindowId::default();
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices::default();
 
@@ -850,8 +829,8 @@ fn toast_hit_testing_tracks_render_transform() {
     ui.set_root(base);
 
     let store = toast_store(&mut app);
-    let toast_id = toast_action(
-        &mut UiActionHostAdapter { app: &mut app },
+    let toast_id = show_toast(
+        &mut app,
         store.clone(),
         window,
         ToastRequest::new("Hello").duration(None),
@@ -993,12 +972,12 @@ fn toast_hit_testing_tracks_render_transform() {
 #[test]
 fn toast_layer_stays_above_modal_even_when_installed_first() {
     let window = AppWindowId::default();
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices::default();
 
-    fret_runtime::apply_window_metrics_event(&mut app, window, &Event::WindowFocusChanged(true));
+    set_window_focus(&mut app, window, true);
 
     let bounds = Rect::new(
         Point::new(Px(0.0), Px(0.0)),
@@ -1018,8 +997,8 @@ fn toast_layer_stays_above_modal_even_when_installed_first() {
     ui.set_root(base);
 
     let store = toast_store(&mut app);
-    let toast_id = toast_action(
-        &mut UiActionHostAdapter { app: &mut app },
+    let toast_id = show_toast(
+        &mut app,
         store.clone(),
         window,
         ToastRequest::new("Hello").duration(None),

@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use fret_core::PointerId;
 use fret_runtime::{DragKindId, DragSessionId, Model, TickId};
-use fret_ui::{ElementContext, GlobalElementId, Invalidation, UiHost};
+use fret_ui::{ElementContext, GlobalElementId, Invalidation};
 
 use super::super::ColorEditDragDropPayload;
 
@@ -32,8 +32,8 @@ pub(in crate::controls::color_edit) struct DeliveredColorDrop {
     pub(super) payload: ColorEditDragDropPayload,
 }
 
-pub(in crate::controls::color_edit) fn color_drag_drop_store_for<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(in crate::controls::color_edit) fn color_drag_drop_store_for(
+    cx: &mut ElementContext<'_>,
 ) -> Model<ColorDragDropStore> {
     cx.app
         .with_global_mut_untracked(ColorDragDropStoreGlobal::default, |st, app| {
@@ -47,8 +47,8 @@ pub(in crate::controls::color_edit) fn color_drag_drop_store_for<H: UiHost>(
         })
 }
 
-pub(in crate::controls::color_edit) fn prune_color_drag_drop_store<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(in crate::controls::color_edit) fn prune_color_drag_drop_store(
+    cx: &mut ElementContext<'_>,
     store: &Model<ColorDragDropStore>,
 ) {
     let current_tick = cx.app.tick_id();

@@ -1,7 +1,7 @@
 use super::*;
 
-pub(super) fn handle_pointer_move_viewport_capture<H: UiHost + 'static>(
-    cx: &mut fret_ui::managed_surface::ManagedSurfaceEventCx<'_, '_, H>,
+pub(super) fn handle_pointer_move_viewport_capture(
+    cx: &mut fret_ui::managed_surface::ManagedSurfaceEventCx<'_, '_>,
     window: AppWindowId,
     position: fret_core::Point,
     buttons: fret_core::MouseButtons,
@@ -16,10 +16,15 @@ pub(super) fn handle_pointer_move_viewport_capture<H: UiHost + 'static>(
     if let Some(mut capture) = viewport_capture {
         capture.last = position;
         if !capture.moved && capture.button == fret_core::MouseButton::Right {
-            let settings = cx
-                .app()
-                .global::<fret_runtime::DockingInteractionSettings>()
-                .copied()
+            let app = cx.app();
+            let settings = app
+                .read_optional_resource(
+                    app.app_scope(),
+                    fret_runtime::ui_resources::DOCKING_INTERACTION_SETTINGS,
+                    |settings| *settings,
+                )
+                .ok()
+                .flatten()
                 .unwrap_or_default();
             let dx = position.x.0 - capture.start.x.0;
             let dy = position.y.0 - capture.start.y.0;

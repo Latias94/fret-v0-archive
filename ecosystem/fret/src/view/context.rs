@@ -1,10 +1,11 @@
 use fret_core::AppWindowId;
-use fret_ui::{Invalidation, UiHost};
+use fret_runtime::Application;
+use fret_ui::Invalidation;
 
 /// A stateful view object that renders into the existing declarative IR (`Ui`).
 pub trait View: 'static {
     /// Initialize the view for a specific window.
-    fn init(app: &mut crate::app::App, window: crate::WindowId) -> Self
+    fn init(app: &mut Application, window: crate::WindowId) -> Self
     where
         Self: Sized;
 
@@ -15,16 +16,16 @@ pub trait View: 'static {
 /// Explicit render-authoring helper capability for app-facing extracted helper functions.
 ///
 /// This keeps helper signatures on one named lane without forcing them to accept the full `AppUi`
-/// surface or a raw `ElementContext<'_, H>` type directly.
-pub trait RenderContextAccess<'a, H: UiHost + 'a>: fret_ui::ElementContextAccess<'a, H> {
-    fn app<'b>(&'b mut self) -> &'b H
+/// surface or a raw `ElementContext<'_>` type directly.
+pub trait RenderContextAccess<'a>: fret_ui::ElementContextAccess<'a> {
+    fn app<'b>(&'b mut self) -> &'b Application
     where
         'a: 'b,
     {
         &*self.elements().app
     }
 
-    fn app_mut<'b>(&'b mut self) -> &'b mut H
+    fn app_mut<'b>(&'b mut self) -> &'b mut Application
     where
         'a: 'b,
     {
@@ -48,16 +49,12 @@ pub trait RenderContextAccess<'a, H: UiHost + 'a>: fret_ui::ElementContextAccess
     }
 }
 
-impl<'a, H: UiHost + 'a, T> RenderContextAccess<'a, H> for T where
-    T: fret_ui::ElementContextAccess<'a, H>
-{
-}
+impl<'a, T> RenderContextAccess<'a> for T where T: fret_ui::ElementContextAccess<'a> {}
 
 /// Named default extracted-helper render lane for ordinary `fret` app code.
 ///
-/// This is the app-facing façade over `RenderContextAccess<'a, crate::app::App>` so new helper
-/// signatures can name the default lane directly without spelling the generic host parameter at
-/// every callsite.
-pub trait AppRenderContext<'a>: RenderContextAccess<'a, crate::app::App> {}
+/// This is the app-facing facade over `RenderContextAccess<'a>` so new helper signatures can name
+/// the default lane directly without spelling the concrete runtime carrier at every callsite.
+pub trait AppRenderContext<'a>: RenderContextAccess<'a> {}
 
-impl<'a, T> AppRenderContext<'a> for T where T: RenderContextAccess<'a, crate::app::App> {}
+impl<'a, T> AppRenderContext<'a> for T where T: RenderContextAccess<'a> {}

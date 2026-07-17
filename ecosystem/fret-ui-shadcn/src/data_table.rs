@@ -8,7 +8,7 @@ use fret_ui::element::{
     Overflow,
 };
 use fret_ui::scroll::VirtualListScrollHandle;
-use fret_ui::{ElementContext, ElementContextAccess, Theme, ThemeSnapshot, UiHost};
+use fret_ui::{ElementContext, ElementContextAccess, Theme, ThemeSnapshot};
 use fret_ui_kit::declarative::icon as decl_icon;
 use fret_ui_kit::declarative::style as decl_style;
 use fret_ui_kit::declarative::table::{
@@ -170,19 +170,16 @@ pub enum DataTableVirtualizationStrategy {
     Retained,
 }
 
-fn wire_column_actions_command_handler<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-    state: Model<TableState>,
-) {
+fn wire_column_actions_command_handler(cx: &mut ElementContext<'_>, state: Model<TableState>) {
     cx.command_on_command_for(
         cx.root_id(),
-        Arc::new(move |host, acx, command| {
+        Arc::new(move |action_cx, command| {
             let Some((action, column_id)) = parse_column_action(command.as_str()) else {
                 return false;
             };
 
             let column_id: ColumnId = Arc::from(column_id);
-            let _ = host.models_mut().update(&state, |st| {
+            let _ = action_cx.update_model(&state, |st| {
                 match action {
                     ColumnAction::SortAsc => {
                         st.sorting = vec![SortSpec {
@@ -224,18 +221,18 @@ fn wire_column_actions_command_handler<H: UiHost>(
                 st.pagination.page_index = 0;
             });
 
-            host.request_redraw(acx.window);
+            action_cx.request_redraw();
             true
         }),
     );
 }
 
-fn menu_open_model<H: UiHost>(cx: &mut ElementContext<'_, H>) -> Model<bool> {
+fn menu_open_model(cx: &mut ElementContext<'_>) -> Model<bool> {
     cx.local_model(|| false)
 }
 
-fn render_column_actions_menu<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn render_column_actions_menu(
+    cx: &mut ElementContext<'_>,
     state: Model<TableState>,
     column_id: Arc<str>,
     can_sort: bool,
@@ -461,16 +458,16 @@ impl DataTable {
     /// Notes (v0):
     /// - supports fixed-height and measured (variable-height) rows
     #[track_caller]
-    pub fn into_element_retained<H: UiHost + 'static, TData>(
+    pub fn into_element_retained<TData>(
         self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         data: Arc<[TData]>,
         data_revision: u64,
         state: impl IntoTableStateModel,
         columns: impl Into<Arc<[ColumnDef<TData>]>>,
         get_row_key: impl Fn(&TData, usize, Option<&RowKey>) -> RowKey + 'static,
         header_label: impl Fn(&ColumnDef<TData>) -> Arc<str> + 'static,
-        cell_at: impl Fn(&mut ElementContext<'_, H>, &ColumnDef<TData>, &TData) -> AnyElement + 'static,
+        cell_at: impl Fn(&mut ElementContext<'_>, &ColumnDef<TData>, &TData) -> AnyElement + 'static,
     ) -> AnyElement
     where
         TData: 'static,
@@ -486,7 +483,7 @@ impl DataTable {
             None::<
                 Arc<
                     dyn for<'a> Fn(
-                        &mut dyn ElementContextAccess<'a, H>,
+                        &mut dyn ElementContextAccess<'a>,
                         &ColumnDef<TData>,
                         Option<bool>,
                     ) -> Option<Vec<AnyElement>>,
@@ -496,9 +493,9 @@ impl DataTable {
         )
     }
 
-    fn into_element_retained_with_header_cell_opt<H: UiHost + 'static, TData>(
+    fn into_element_retained_with_header_cell_opt<TData>(
         self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         data: Arc<[TData]>,
         data_revision: u64,
         state: impl IntoTableStateModel,
@@ -508,13 +505,13 @@ impl DataTable {
         header_cell_at: Option<
             Arc<
                 dyn for<'a> Fn(
-                    &mut dyn ElementContextAccess<'a, H>,
+                    &mut dyn ElementContextAccess<'a>,
                     &ColumnDef<TData>,
                     Option<bool>,
                 ) -> Option<Vec<AnyElement>>,
             >,
         >,
-        cell_at: impl Fn(&mut ElementContext<'_, H>, &ColumnDef<TData>, &TData) -> AnyElement + 'static,
+        cell_at: impl Fn(&mut ElementContext<'_>, &ColumnDef<TData>, &TData) -> AnyElement + 'static,
     ) -> AnyElement
     where
         TData: 'static,
@@ -563,7 +560,7 @@ impl DataTable {
             let cell_at_raw = Arc::new(cell_at);
             let body_text_style_for_cells = body_text_style.clone();
             let cell_at = Arc::new(
-                move |cx: &mut dyn ElementContextAccess<'_, H>,
+                move |cx: &mut dyn ElementContextAccess<'_>,
                       col: &ColumnDef<TData>,
                       row: &TData| {
                     let el = cell_at_raw(cx.elements(), col, row);
@@ -572,11 +569,11 @@ impl DataTable {
             );
 
             let header_accessory_at: Option<
-                Arc<dyn Fn(&mut dyn ElementContextAccess<'_, H>, &ColumnDef<TData>) -> AnyElement>,
+                Arc<dyn Fn(&mut dyn ElementContextAccess<'_>, &ColumnDef<TData>) -> AnyElement>,
             > = if column_actions_menu {
                 let state_for_actions = state.clone();
                 Some(Arc::new(
-                    move |cx: &mut dyn ElementContextAccess<'_, H>, col: &ColumnDef<TData>| {
+                    move |cx: &mut dyn ElementContextAccess<'_>, col: &ColumnDef<TData>| {
                         render_column_actions_menu(
                             cx.elements(),
                             state_for_actions.clone(),
@@ -635,16 +632,16 @@ impl DataTable {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost + 'static, TData>(
+    pub fn into_element<TData>(
         self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         data: Arc<[TData]>,
         data_revision: u64,
         state: impl IntoTableStateModel,
         columns: impl Into<Arc<[ColumnDef<TData>]>>,
         get_row_key: impl Fn(&TData, usize, Option<&RowKey>) -> RowKey + 'static,
         header_label: impl Fn(&ColumnDef<TData>) -> Arc<str> + 'static,
-        cell_at: impl Fn(&mut ElementContext<'_, H>, &ColumnDef<TData>, &TData) -> AnyElement + 'static,
+        cell_at: impl Fn(&mut ElementContext<'_>, &ColumnDef<TData>, &TData) -> AnyElement + 'static,
     ) -> AnyElement
     where
         TData: 'static,
@@ -680,7 +677,7 @@ impl DataTable {
                 None::<
                     Arc<
                         dyn Fn(
-                            &mut ElementContext<'_, H>,
+                            &mut ElementContext<'_>,
                             &ColumnDef<TData>,
                             Option<bool>,
                         ) -> Option<Vec<AnyElement>>,
@@ -692,7 +689,7 @@ impl DataTable {
     }
 
     #[track_caller]
-    pub fn into_element_in<'a, H: UiHost + 'static + 'a, Cx, TData>(
+    pub fn into_element_in<'a, Cx, TData>(
         self,
         cx: &mut Cx,
         data: Arc<[TData]>,
@@ -701,10 +698,10 @@ impl DataTable {
         columns: impl Into<Arc<[ColumnDef<TData>]>>,
         get_row_key: impl Fn(&TData, usize, Option<&RowKey>) -> RowKey + 'static,
         header_label: impl Fn(&ColumnDef<TData>) -> Arc<str> + 'static,
-        cell_at: impl Fn(&mut ElementContext<'_, H>, &ColumnDef<TData>, &TData) -> AnyElement + 'static,
+        cell_at: impl Fn(&mut ElementContext<'_>, &ColumnDef<TData>, &TData) -> AnyElement + 'static,
     ) -> AnyElement
     where
-        Cx: ElementContextAccess<'a, H>,
+        Cx: ElementContextAccess<'a>,
         TData: 'static,
     {
         self.into_element(
@@ -724,9 +721,9 @@ impl DataTable {
     /// Return `Some(Vec<AnyElement>)` to fully replace the default header content for that column.
     /// Return `None` to fall back to the default (label + sort indicator + optional column menu).
     #[track_caller]
-    pub fn into_element_with_header_cell<H: UiHost + 'static, TData>(
+    pub fn into_element_with_header_cell<TData>(
         self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         data: Arc<[TData]>,
         data_revision: u64,
         state: impl IntoTableStateModel,
@@ -734,12 +731,12 @@ impl DataTable {
         get_row_key: impl Fn(&TData, usize, Option<&RowKey>) -> RowKey + 'static,
         header_label: impl Fn(&ColumnDef<TData>) -> Arc<str> + 'static,
         header_cell_at: impl Fn(
-            &mut ElementContext<'_, H>,
+            &mut ElementContext<'_>,
             &ColumnDef<TData>,
             Option<bool>,
         ) -> Option<Vec<AnyElement>>
         + 'static,
-        cell_at: impl Fn(&mut ElementContext<'_, H>, &ColumnDef<TData>, &TData) -> AnyElement + 'static,
+        cell_at: impl Fn(&mut ElementContext<'_>, &ColumnDef<TData>, &TData) -> AnyElement + 'static,
     ) -> AnyElement
     where
         TData: 'static,
@@ -755,7 +752,7 @@ impl DataTable {
         if use_retained {
             let header_cell_at_raw = Arc::new(header_cell_at);
             let header_cell_at = Arc::new(
-                move |cx: &mut dyn ElementContextAccess<'_, H>,
+                move |cx: &mut dyn ElementContextAccess<'_>,
                       col: &ColumnDef<TData>,
                       sort_state: Option<bool>| {
                     header_cell_at_raw(cx.elements(), col, sort_state)
@@ -787,9 +784,9 @@ impl DataTable {
         }
     }
 
-    fn into_element_with_header_cell_opt<H: UiHost + 'static, TData>(
+    fn into_element_with_header_cell_opt<TData>(
         self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         data: Arc<[TData]>,
         data_revision: u64,
         state: Model<TableState>,
@@ -799,13 +796,13 @@ impl DataTable {
         header_cell_at: Option<
             Arc<
                 dyn Fn(
-                    &mut ElementContext<'_, H>,
+                    &mut ElementContext<'_>,
                     &ColumnDef<TData>,
                     Option<bool>,
                 ) -> Option<Vec<AnyElement>>,
             >,
         >,
-        cell_at: impl Fn(&mut ElementContext<'_, H>, &ColumnDef<TData>, &TData) -> AnyElement + 'static,
+        cell_at: impl Fn(&mut ElementContext<'_>, &ColumnDef<TData>, &TData) -> AnyElement + 'static,
     ) -> AnyElement
     where
         TData: 'static,
@@ -860,7 +857,7 @@ impl DataTable {
             let header_label = Arc::new(header_label);
             let cell_at_raw = Arc::new(cell_at);
             let body_text_style_for_cells = body_text_style.clone();
-            let cell_at = Arc::new(move |cx: &mut ElementContext<'_, H>,
+            let cell_at = Arc::new(move |cx: &mut ElementContext<'_>,
                                      col: &ColumnDef<TData>,
                                      row: &TData| {
                 let el = cell_at_raw(cx, col, row);
@@ -1182,12 +1179,12 @@ impl DataTable {
 mod tests {
     use super::*;
     use crate::shadcn_themes::{ShadcnBaseColor, ShadcnColorScheme, apply_shadcn_new_york};
-    use fret_app::App;
     use fret_core::{
         AppWindowId, Event, Modifiers, MouseButton, PathCommand, PathConstraints, PathId,
         PathMetrics, PathService, Point, PointerEvent, PointerId, PointerType, Px, Rect, SvgId,
         SvgService, TextBlobId, TextConstraints, TextInput, TextMetrics, TextService,
     };
+    use fret_runtime::Application;
     use fret_runtime::Model;
     use fret_ui::ThemeConfig;
     use fret_ui::UiTree;
@@ -1283,8 +1280,8 @@ mod tests {
     }
 
     fn render_data_table_frame(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut FakeServices,
         window: AppWindowId,
         bounds: Rect,
@@ -1332,8 +1329,8 @@ mod tests {
     }
 
     fn render_retained_data_table_frame(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut FakeServices,
         window: AppWindowId,
         bounds: Rect,
@@ -1384,8 +1381,8 @@ mod tests {
     }
 
     fn pump_retained_data_table(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut FakeServices,
         window: AppWindowId,
         bounds: Rect,
@@ -1408,8 +1405,8 @@ mod tests {
     }
 
     fn click_test_id(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut FakeServices,
         test_id: &str,
         modifiers: Modifiers,
@@ -1477,7 +1474,7 @@ mod tests {
     #[test]
     fn data_table_default_text_style_applies_to_bare_body_text() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             fret_core::Size::new(Px(640.0), Px(480.0)),
@@ -1501,7 +1498,7 @@ mod tests {
     #[test]
     fn data_table_default_text_style_preserves_shared_text_role_contracts() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             fret_core::Size::new(Px(640.0), Px(480.0)),
@@ -1530,8 +1527,8 @@ mod tests {
     #[test]
     fn data_table_fixed_height_wrapper_keeps_header_and_first_body_row_visible() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         fret_ui::Theme::with_global_mut(&mut app, |theme| {
@@ -1606,8 +1603,8 @@ mod tests {
     #[test]
     fn data_table_default_fixed_rows_use_retained_virtual_list_host() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         ui.set_debug_enabled(true);
 
@@ -1664,8 +1661,8 @@ mod tests {
     #[test]
     fn data_table_default_fixed_rows_with_output_still_use_retained_host() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         ui.set_debug_enabled(true);
 
@@ -1749,8 +1746,8 @@ mod tests {
     #[test]
     fn data_table_default_measured_rows_use_retained_virtual_list_host() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         ui.set_debug_enabled(true);
 
@@ -1846,8 +1843,8 @@ mod tests {
     #[test]
     fn data_table_default_custom_header_cells_use_retained_virtual_list_host() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         ui.set_debug_enabled(true);
 
@@ -1949,8 +1946,8 @@ mod tests {
     #[test]
     fn retained_data_table_header_debug_ids_sort_with_column_actions() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         fret_ui::Theme::with_global_mut(&mut app, |theme| {

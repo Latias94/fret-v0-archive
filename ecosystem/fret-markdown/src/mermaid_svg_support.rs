@@ -12,7 +12,7 @@ use fret_ui::element::{
     AnyElement, ContainerProps, CrossAlign, FlexProps, Length, MainAlign, ScrollAxis, ScrollProps,
     SvgIconProps, TextProps,
 };
-use fret_ui::{ElementContext, SvgSource, Theme, UiHost};
+use fret_ui::{ElementContext, SvgSource, Theme};
 use fret_ui_kit::declarative::QueryHandleWatchExt as _;
 use fret_ui_kit::typography;
 
@@ -54,8 +54,8 @@ fn mermaid_svg_query_policy() -> QueryPolicy {
     }
 }
 
-pub(super) fn render_mermaid_code_fence<H: UiHost + 'static>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn render_mermaid_code_fence(
+    cx: &mut ElementContext<'_>,
     theme: &Theme,
     info: CodeBlockInfo,
     options: fret_code_view::CodeBlockUiOptions,
@@ -89,8 +89,8 @@ pub(super) fn render_mermaid_code_fence<H: UiHost + 'static>(
     }
 }
 
-pub(super) fn render_mermaid_code_fence_non_windowed<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn render_mermaid_code_fence_non_windowed(
+    cx: &mut ElementContext<'_>,
     theme: &Theme,
     info: CodeBlockInfo,
     options: fret_code_view::CodeBlockUiOptions,
@@ -121,8 +121,8 @@ pub(super) fn render_mermaid_code_fence_non_windowed<H: UiHost>(
     }
 }
 
-fn render_mermaid_svg<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn render_mermaid_svg(
+    cx: &mut ElementContext<'_>,
     theme: &Theme,
     options: fret_code_view::CodeBlockUiOptions,
     header: fret_code_view::CodeBlockHeaderSlots,
@@ -173,8 +173,8 @@ fn render_mermaid_svg<H: UiHost>(
     })
 }
 
-fn render_mermaid_header_row<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn render_mermaid_header_row(
+    cx: &mut ElementContext<'_>,
     theme: &Theme,
     header: fret_code_view::CodeBlockHeaderSlots,
 ) -> AnyElement {
@@ -238,10 +238,7 @@ fn render_mermaid_header_row<H: UiHost>(
     })
 }
 
-fn mermaid_svg_entry<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-    info: &CodeBlockInfo,
-) -> MermaidSvgEntry {
+fn mermaid_svg_entry(cx: &mut ElementContext<'_>, info: &CodeBlockInfo) -> MermaidSvgEntry {
     let code_trimmed = info.code.trim();
     if code_trimmed.is_empty() {
         return MermaidSvgEntry::Error(Arc::<str>::from("empty diagram"));

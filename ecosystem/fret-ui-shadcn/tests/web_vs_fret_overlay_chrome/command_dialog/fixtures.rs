@@ -43,7 +43,7 @@ struct CommandDialogOverlayChromeCase {
 }
 
 fn build_command_dialog_panel_chrome(
-    cx: &mut ElementContext<'_, App>,
+    cx: &mut ElementContext<'_>,
     open: &Model<bool>,
 ) -> AnyElement {
     build_shadcn_command_dialog_page(cx, open)

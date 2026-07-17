@@ -1,6 +1,6 @@
 use fret_core::{Axis, Edges, Px};
 use fret_ui::element::{AnyElement, CrossAlign, FlexProps, MainAlign, SpacingLength};
-use fret_ui::{ElementContext, Invalidation, Theme, UiHost};
+use fret_ui::{ElementContext, Invalidation, Theme};
 
 use crate::primitives::EditorDensity;
 
@@ -13,10 +13,7 @@ mod section_control;
 use section_control::transform_edit_section_controls;
 
 impl TransformEdit {
-    pub(super) fn into_element_keyed<H: UiHost>(
-        self,
-        cx: &mut ElementContext<'_, H>,
-    ) -> AnyElement {
+    pub(super) fn into_element_keyed(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app);
         let density = EditorDensity::resolve(theme);
 

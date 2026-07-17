@@ -1,6 +1,6 @@
 use super::super::*;
 
-impl<H: UiHost> UiTree<H> {
+impl UiTree {
     pub(in crate::tree) fn mark_invalidation(&mut self, node: NodeId, inv: Invalidation) {
         self.mark_invalidation_with_source(node, inv, UiDebugInvalidationSource::Other);
     }

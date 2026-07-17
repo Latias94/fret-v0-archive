@@ -9,25 +9,21 @@ use super::{
 use fret::app::AppRenderActionsExt as _;
 use fret::{AppComponentCx, UiChild};
 use fret_ui::Invalidation;
-use fret_ui::UiHost;
-use fret_ui::action::{ActionCx, UiActionHost};
+use fret_ui::action::ActionCx;
 use fret_ui::element::{AnyElement, SemanticsDecoration};
 use fret_ui_kit::IntoUiElement;
 use fret_ui_shadcn::{facade as shadcn, prelude::*};
 use std::sync::Arc;
 
-fn wrap_controls_row<H: UiHost>(
-    gap: Space,
-    children: Vec<AnyElement>,
-) -> impl IntoUiElement<H> + use<H> {
-    preview_controls_row::<H>(gap, children)
+fn wrap_controls_row(gap: Space, children: Vec<AnyElement>) -> impl IntoUiElement + use<> {
+    preview_controls_row(gap, children)
 }
 
 fn type_button(
     cx: &mut AppComponentCx<'_>,
     label: &'static str,
     test_id: &'static str,
-    on_activate: impl Fn(&mut dyn UiActionHost, ActionCx) + 'static,
+    on_activate: impl for<'a> Fn(&mut ActionCx<'a>) + 'static,
 ) -> AnyElement {
     shadcn::Button::new(label)
         .variant(shadcn::ButtonVariant::Outline)
@@ -48,20 +44,19 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
             cx,
             "Default",
             "ui-gallery-sonner-types-default",
-            move |host, action_cx| {
-                sonner.toast(
+            move |host| {
+                sonner.toast_action(
                     host,
-                    action_cx.window,
                     message_request(
                         "Event has been created",
                         shadcn::ToastVariant::Default,
                         shadcn::ToastMessageOptions::new(),
                     ),
                 );
-                let _ = host.models_mut().update(&last_action, |value| {
+                let _ = host.update_model(&last_action, |value| {
                     *value = Arc::<str>::from("sonner.types.default");
                 });
-                host.request_redraw(action_cx.window);
+                host.request_redraw();
             },
         )
     };
@@ -73,20 +68,19 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
             cx,
             "Success",
             "ui-gallery-sonner-types-success",
-            move |host, action_cx| {
-                sonner.toast(
+            move |host| {
+                sonner.toast_action(
                     host,
-                    action_cx.window,
                     message_request(
                         "Event has been created",
                         shadcn::ToastVariant::Success,
                         shadcn::ToastMessageOptions::new(),
                     ),
                 );
-                let _ = host.models_mut().update(&last_action, |value| {
+                let _ = host.update_model(&last_action, |value| {
                     *value = Arc::<str>::from("sonner.types.success");
                 });
-                host.request_redraw(action_cx.window);
+                host.request_redraw();
             },
         )
     };
@@ -94,26 +88,20 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
     let info_button = {
         let sonner = sonner.clone();
         let last_action = last_action.clone();
-        type_button(
-            cx,
-            "Info",
-            "ui-gallery-sonner-types-info",
-            move |host, action_cx| {
-                sonner.toast(
-                    host,
-                    action_cx.window,
-                    message_request(
-                        "Be at the area 10 minutes before the event time",
-                        shadcn::ToastVariant::Info,
-                        shadcn::ToastMessageOptions::new(),
-                    ),
-                );
-                let _ = host.models_mut().update(&last_action, |value| {
-                    *value = Arc::<str>::from("sonner.types.info");
-                });
-                host.request_redraw(action_cx.window);
-            },
-        )
+        type_button(cx, "Info", "ui-gallery-sonner-types-info", move |host| {
+            sonner.toast_action(
+                host,
+                message_request(
+                    "Be at the area 10 minutes before the event time",
+                    shadcn::ToastVariant::Info,
+                    shadcn::ToastMessageOptions::new(),
+                ),
+            );
+            let _ = host.update_model(&last_action, |value| {
+                *value = Arc::<str>::from("sonner.types.info");
+            });
+            host.request_redraw();
+        })
     };
 
     let warning_button = {
@@ -123,20 +111,19 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
             cx,
             "Warning",
             "ui-gallery-sonner-types-warning",
-            move |host, action_cx| {
-                sonner.toast(
+            move |host| {
+                sonner.toast_action(
                     host,
-                    action_cx.window,
                     message_request(
                         "Event start time cannot be earlier than 8am",
                         shadcn::ToastVariant::Warning,
                         shadcn::ToastMessageOptions::new(),
                     ),
                 );
-                let _ = host.models_mut().update(&last_action, |value| {
+                let _ = host.update_model(&last_action, |value| {
                     *value = Arc::<str>::from("sonner.types.warning");
                 });
-                host.request_redraw(action_cx.window);
+                host.request_redraw();
             },
         )
     };
@@ -144,26 +131,20 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
     let error_button = {
         let sonner = sonner.clone();
         let last_action = last_action.clone();
-        type_button(
-            cx,
-            "Error",
-            "ui-gallery-sonner-types-error",
-            move |host, action_cx| {
-                sonner.toast(
-                    host,
-                    action_cx.window,
-                    message_request(
-                        "Event has not been created",
-                        shadcn::ToastVariant::Error,
-                        shadcn::ToastMessageOptions::new(),
-                    ),
-                );
-                let _ = host.models_mut().update(&last_action, |value| {
-                    *value = Arc::<str>::from("sonner.types.error");
-                });
-                host.request_redraw(action_cx.window);
-            },
-        )
+        type_button(cx, "Error", "ui-gallery-sonner-types-error", move |host| {
+            sonner.toast_action(
+                host,
+                message_request(
+                    "Event has not been created",
+                    shadcn::ToastVariant::Error,
+                    shadcn::ToastMessageOptions::new(),
+                ),
+            );
+            let _ = host.update_model(&last_action, |value| {
+                *value = Arc::<str>::from("sonner.types.error");
+            });
+            host.request_redraw();
+        })
     };
 
     let promise_button = {
@@ -174,32 +155,22 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
             cx,
             "Promise",
             "ui-gallery-sonner-types-promise",
-            move |host, action_cx| {
-                let pending = host.models_mut().get_copied(&pending_model).flatten();
+            move |host| {
+                let pending = host.read_model(&pending_model, |value| *value).flatten();
                 if let Some(id) = pending {
-                    sonner.toast_success_update(
-                        host,
-                        action_cx.window,
-                        id,
-                        "Event has been created",
-                    );
-                    let _ = host
-                        .models_mut()
-                        .update(&pending_model, |slot| *slot = None);
-                    let _ = host.models_mut().update(&last_action, |value| {
+                    sonner.toast_success_update_action(host, id, "Event has been created");
+                    let _ = host.update_model(&pending_model, |slot| *slot = None);
+                    let _ = host.update_model(&last_action, |value| {
                         *value = Arc::<str>::from("sonner.types.promise.resolve");
                     });
                 } else {
-                    let promise =
-                        sonner.toast_promise_with(host, action_cx.window, request("Loading..."));
-                    let _ = host
-                        .models_mut()
-                        .update(&pending_model, |slot| *slot = Some(promise.id()));
-                    let _ = host.models_mut().update(&last_action, |value| {
+                    let promise = sonner.toast_promise_with_action(host, request("Loading..."));
+                    let _ = host.update_model(&pending_model, |slot| *slot = Some(promise.id()));
+                    let _ = host.update_model(&last_action, |value| {
                         *value = Arc::<str>::from("sonner.types.promise.start");
                     });
                 }
-                host.request_redraw(action_cx.window);
+                host.request_redraw();
             },
         )
     };
@@ -209,7 +180,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
         .flatten()
         .is_some();
 
-    let buttons = wrap_controls_row::<fret_app::App>(
+    let buttons = wrap_controls_row(
         Space::N2,
         vec![
             default_button,
@@ -222,7 +193,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
     )
     .into_element(cx);
 
-    preview_stack::<fret_app::App>(
+    preview_stack(
         Space::N3,
         vec![
             buttons,

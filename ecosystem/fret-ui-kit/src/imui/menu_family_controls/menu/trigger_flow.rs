@@ -1,7 +1,6 @@
 use std::sync::Arc;
 
 use fret_runtime::KeyChord;
-use fret_ui::UiHost;
 
 use crate::imui::{ResponseExt, UiWriterImUiFacadeExt};
 
@@ -21,7 +20,7 @@ pub(in crate::imui::menu_family_controls) struct BeginMenuTriggerFlow {
 }
 
 pub(in crate::imui::menu_family_controls) fn run_begin_menu_trigger_flow<
-    H: UiHost,
+    H,
     W: UiWriterImUiFacadeExt<H> + ?Sized,
 >(
     ui: &mut W,

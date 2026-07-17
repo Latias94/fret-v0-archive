@@ -146,7 +146,7 @@ impl UiDiagnosticsService {
 
     pub fn maybe_intercept_event_for_inspect_shortcuts(
         &mut self,
-        app: &mut App,
+        app: &mut Application,
         window: AppWindowId,
         event: &Event,
     ) -> bool {
@@ -164,7 +164,7 @@ impl UiDiagnosticsService {
     /// to avoid triggering app behavior while selecting a target (GPUI/Zed inspect style).
     pub fn maybe_intercept_event_for_picking(
         &mut self,
-        app: &mut App,
+        app: &mut Application,
         window: AppWindowId,
         event: &Event,
     ) -> bool {

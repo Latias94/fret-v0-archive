@@ -1,6 +1,5 @@
 #[cfg(not(target_arch = "wasm32"))]
 use anyhow::Context as _;
-use fret_app::{App, Effect, WindowRequest};
 use fret_core::{AppWindowId, Event};
 use fret_launch::{
     FnDriver, WinitEventContext, WinitHotReloadContext, WinitRenderContext, WinitRunnerConfig,
@@ -10,11 +9,12 @@ use fret_plot::declarative::candlestick_plot_panel_in;
 use fret_plot::models::{CandlestickPlotModel, CandlestickSeries, OhlcPoint};
 use fret_plot::style::LinePlotStyle;
 use fret_runtime::PlatformCapabilities;
+use fret_runtime::{Application, Effect, WindowRequest};
 use fret_ui::{UiTree, declarative};
 use std::sync::Arc;
 
 struct CandlestickDemoWindowState {
-    ui: UiTree<App>,
+    ui: UiTree,
     root: Option<fret_core::NodeId>,
     plot: CandlestickPlotPanelBinding,
     last_logged_output_revision: u64,
@@ -24,7 +24,7 @@ struct CandlestickDemoWindowState {
 struct CandlestickDemoDriver;
 
 impl CandlestickDemoDriver {
-    fn build_ui(app: &mut App, window: AppWindowId) -> CandlestickDemoWindowState {
+    fn build_ui(app: &mut Application, window: AppWindowId) -> CandlestickDemoWindowState {
         let n = 512usize;
 
         let mut out: Vec<OhlcPoint> = Vec::with_capacity(n);
@@ -54,7 +54,7 @@ impl CandlestickDemoDriver {
             ]),
         );
 
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         CandlestickDemoWindowState {
@@ -68,7 +68,7 @@ impl CandlestickDemoDriver {
 
 fn create_window_state(
     _driver: &mut CandlestickDemoDriver,
-    app: &mut App,
+    app: &mut Application,
     window: AppWindowId,
 ) -> CandlestickDemoWindowState {
     CandlestickDemoDriver::build_ui(app, window)
@@ -176,8 +176,8 @@ fn render(
     frame.paint_all(scene);
 }
 
-pub fn build_app() -> App {
-    let mut app = App::new();
+pub fn build_app() -> Application {
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     app
 }

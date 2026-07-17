@@ -1,7 +1,7 @@
 use std::sync::{Arc, Mutex};
 
 use fret_ui::element::AnyElement;
-use fret_ui::{ElementContext, Invalidation, Theme, UiHost};
+use fret_ui::{ElementContext, Invalidation, Theme};
 use fret_ui_kit::ChromeRefinement;
 
 use crate::primitives::chrome::resolve_editor_text_field_style;
@@ -29,10 +29,7 @@ impl<T> AxisDragValue<T>
 where
     T: DragValueScalar + Default,
 {
-    pub(super) fn into_element_keyed<H: UiHost>(
-        self,
-        cx: &mut ElementContext<'_, H>,
-    ) -> AnyElement {
+    pub(super) fn into_element_keyed(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let state: Arc<Mutex<AxisDragValueState>> = cx.slot_state(
             || Arc::new(Mutex::new(AxisDragValueState::default())),
             |s| s.clone(),

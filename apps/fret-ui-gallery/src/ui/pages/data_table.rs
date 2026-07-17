@@ -28,7 +28,7 @@ pub(super) fn preview_data_table(cx: &mut AppComponentCx<'_>) -> Vec<AnyElement>
         "Sorting is in scope: sortable headers and column-action menu items mutate the caller-visible TableState.sorting; callers still provide sortable accessors/comparators for domain columns.",
         "Row keyboard focus follows the composite-list contract: row activation focuses the active ListItem, the table List exposes that row through active-descendant semantics, and TableState.row_selection remains caller-visible.",
         "Stable automation identity is derived from caller-owned TableDebugIds: a row prefix yields <prefix><RowKey> for rows and <prefix><RowKey>-cell-<ColumnId> for cells when row_cell_test_ids is enabled.",
-        "Selection-column examples now keep typed `.action(...)` / `.action_payload(...)` on the checkbox surface and grouped `cx.actions().models::<A>(...)` / `payload_models::<A>(...)` at the view layer instead of routing through root command ids.",
+        "Selection-column examples keep typed `.action(...)` / `.action_payload(...)` on the checkbox surface and grouped `cx.actions().handle::<A>(...)` / `handle_payload::<A>(...)` at the view layer. Each handler captures only the typed model handles it needs and accesses them through the capability-scoped action context instead of a root command id or raw model store.",
         "`DataGrid` remains the canvas-first option for dense editor surfaces; use `experimental::DataGridElement` when you need richer per-cell UI than the guide-style table surface.",
     ]);
     let notes = doc_layout::notes_block([

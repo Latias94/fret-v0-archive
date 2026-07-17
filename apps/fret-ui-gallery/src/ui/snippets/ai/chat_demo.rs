@@ -37,7 +37,7 @@ fn state_marker(cx: &mut AppComponentCx<'_>, test_id: &'static str) -> AnyElemen
 
 pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
     use fret_ui::Invalidation;
-    use fret_ui::action::{ActionCx, OnActivate, UiActionHost};
+    use fret_ui::action::{ActionCx, OnActivate};
     use fret_ui_kit::ui;
     use fret_ui_kit::{LayoutRefinement, Space};
 
@@ -218,7 +218,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
         let loading = loading.clone();
         let next_id = next_id.clone();
         let content_revision = content_revision.clone();
-        move |host, action_cx, _reason| {
+        move |host, _reason| {
             fn chunk_for_demo(text: &str, chars_per_chunk: usize) -> Arc<[Arc<str>]> {
                 let mut out = Vec::new();
                 let mut buf = String::new();
@@ -240,13 +240,9 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                 out.into()
             }
 
-            let attachments_len = host
-                .models_mut()
-                .read(&attachments, |v| v.len())
-                .ok()
-                .unwrap_or(0);
+            let attachments_len = host.read_model(&attachments, |v| v.len()).unwrap_or(0);
 
-            let text = host.models_mut().read(&prompt, Clone::clone).ok();
+            let text = host.read_model(&prompt, Clone::clone);
             let Some(text) = text else { return };
             let text = text.trim().to_string();
             let text = if text.is_empty() {
@@ -259,8 +255,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
             };
 
             let user_id = host
-                .models_mut()
-                .update(&next_id, |v| {
+                .update_model(&next_id, |v| {
                     let id = *v;
                     *v = v.saturating_add(1);
                     id
@@ -268,8 +263,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                 .ok()
                 .unwrap_or(0);
             let assistant_id = host
-                .models_mut()
-                .update(&next_id, |v| {
+                .update_model(&next_id, |v| {
                     let id = *v;
                     *v = v.saturating_add(1);
                     id
@@ -316,7 +310,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                     ]
                 })));
 
-            let _ = host.models_mut().update(&messages, |list| {
+            let _ = host.update_model(&messages, |list| {
                 let mut vec = list.as_ref().to_vec();
                 vec.push(ui_ai::AiMessage::new(
                     user_id,
@@ -337,11 +331,9 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                 ));
                 *list = vec.into();
             });
-            let _ = host
-                .models_mut()
-                .update(&content_revision, |v| *v = v.saturating_add(1));
+            let _ = host.update_model(&content_revision, |v| *v = v.saturating_add(1));
 
-            let _ = host.models_mut().update(&pending, |v| {
+            let _ = host.update_model(&pending, |v| {
                 *v = Some(PendingReply {
                     assistant_id,
                     chunks,
@@ -353,9 +345,9 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                     citations,
                 })
             });
-            let _ = host.models_mut().update(&loading, |v| *v = true);
-            host.notify(action_cx);
-            host.request_redraw(action_cx.window);
+            let _ = host.update_model(&loading, |v| *v = true);
+            host.notify();
+            host.request_redraw();
         }
     });
 
@@ -364,22 +356,20 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
         let pending = pending.clone();
         let loading = loading.clone();
         let content_revision = content_revision.clone();
-        move |host, action_cx, _reason| {
+        move |host, _reason| {
             let assistant_id = host
-                .models_mut()
-                .read(&pending, |v| v.as_ref().map(|p| p.assistant_id))
-                .ok()
+                .read_model(&pending, |v| v.as_ref().map(|p| p.assistant_id))
                 .flatten();
 
-            let _ = host.models_mut().update(&pending, |v| *v = None);
-            let _ = host.models_mut().update(&loading, |v| *v = false);
-            host.notify(action_cx);
-            host.request_redraw(action_cx.window);
+            let _ = host.update_model(&pending, |v| *v = None);
+            let _ = host.update_model(&loading, |v| *v = false);
+            host.notify();
+            host.request_redraw();
 
             let Some(assistant_id) = assistant_id else {
                 return;
             };
-            let _ = host.models_mut().update(&messages, |list| {
+            let _ = host.update_model(&messages, |list| {
                 let vec: Vec<_> = list
                     .iter()
                     .cloned()
@@ -387,25 +377,21 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                     .collect();
                 *list = vec.into();
             });
-            let _ = host
-                .models_mut()
-                .update(&content_revision, |v| *v = v.saturating_add(1));
+            let _ = host.update_model(&content_revision, |v| *v = v.saturating_add(1));
         }
     });
 
     let export_markdown: OnActivate = Arc::new({
         let messages = messages.clone();
         let exported_md_len = exported_md_len.clone();
-        move |host, _action_cx, _reason| {
-            let messages = host.models_mut().read(&messages, Clone::clone).ok();
+        move |host, _reason| {
+            let messages = host.read_model(&messages, Clone::clone);
             let Some(messages) = messages else {
                 return;
             };
 
             let md = ui_ai::messages_to_markdown(messages.as_ref());
-            let _ = host
-                .models_mut()
-                .update(&exported_md_len, |v| *v = Some(md.len()));
+            let _ = host.update_model(&exported_md_len, |v| *v = Some(md.len()));
         }
     });
 
@@ -414,7 +400,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
         let pending = pending.clone();
         let loading = loading.clone();
         let content_revision = content_revision.clone();
-        move |host: &mut dyn UiActionHost, _action_cx: ActionCx| {
+        move |host: &mut ActionCx<'_>| {
             fn chunk_for_demo(text: &str, chars_per_chunk: usize) -> Arc<[Arc<str>]> {
                 let mut out = Vec::new();
                 let mut buf = String::new();
@@ -475,24 +461,22 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
 
             let assistant_id = 4u64;
 
-            let _ = host
-                .models_mut()
-                .update(&messages, |list: &mut Arc<[ui_ai::AiMessage]>| {
-                    let mut vec = list.as_ref().to_vec();
-                    if let Some(msg) = vec.iter_mut().find(|m| m.id == assistant_id) {
-                        msg.parts = Arc::from(vec![
-                            ui_ai::MessagePart::Markdown(ui_ai::MarkdownPart::streaming(
-                                Arc::<str>::from(""),
-                            )),
-                            ui_ai::MessagePart::ToolCall(tool_call_running.clone()),
-                            ui_ai::MessagePart::Sources(sources.clone()),
-                            ui_ai::MessagePart::Citations(citations.clone()),
-                        ]);
-                    }
-                    *list = vec.into();
-                });
+            let _ = host.update_model(&messages, |list: &mut Arc<[ui_ai::AiMessage]>| {
+                let mut vec = list.as_ref().to_vec();
+                if let Some(msg) = vec.iter_mut().find(|m| m.id == assistant_id) {
+                    msg.parts = Arc::from(vec![
+                        ui_ai::MessagePart::Markdown(ui_ai::MarkdownPart::streaming(
+                            Arc::<str>::from(""),
+                        )),
+                        ui_ai::MessagePart::ToolCall(tool_call_running.clone()),
+                        ui_ai::MessagePart::Sources(sources.clone()),
+                        ui_ai::MessagePart::Citations(citations.clone()),
+                    ]);
+                }
+                *list = vec.into();
+            });
 
-            let _ = host.models_mut().update(&pending, |v| {
+            let _ = host.update_model(&pending, |v| {
                 *v = Some(PendingReply {
                     assistant_id,
                     chunks,
@@ -505,10 +489,8 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                 })
             });
 
-            let _ = host.models_mut().update(&loading, |v| *v = true);
-            let _ = host
-                .models_mut()
-                .update(&content_revision, |v| *v = v.saturating_add(1));
+            let _ = host.update_model(&loading, |v| *v = true);
+            let _ = host.update_model(&content_revision, |v| *v = v.saturating_add(1));
         }
     };
 
@@ -549,28 +531,23 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
     let add_attachments: OnActivate = Arc::new({
         let attachments = attachments.clone();
         let next_attachment_id = next_attachment_id.clone();
-        move |host, action_cx, _reason| {
-            let n = host
-                .models_mut()
-                .read(&next_attachment_id, |v| *v)
-                .unwrap_or(0);
+        move |host, _reason| {
+            let n = host.read_model(&next_attachment_id, |v| *v).unwrap_or(0);
             let next = Arc::<str>::from(format!("att-{n}"));
-            let _ = host
-                .models_mut()
-                .update(&next_attachment_id, |v| *v = v.saturating_add(1));
+            let _ = host.update_model(&next_attachment_id, |v| *v = v.saturating_add(1));
 
             let file = ui_ai::AttachmentFileData::new(next.clone())
                 .filename("design.png")
                 .media_type("image/png")
                 .size_bytes(42_000);
             let item = ui_ai::AttachmentData::File(file);
-            let _ = host.models_mut().update(&attachments, |v| {
+            let _ = host.update_model(&attachments, |v| {
                 if v.iter().any(|x| x.id().as_ref() == next.as_ref()) {
                     return;
                 }
                 v.push(item);
             });
-            host.notify(action_cx);
+            host.notify();
         }
     });
 

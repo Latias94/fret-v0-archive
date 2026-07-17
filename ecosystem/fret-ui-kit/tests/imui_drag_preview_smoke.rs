@@ -1,6 +1,5 @@
 #![cfg(feature = "imui")]
 
-use fret_ui::UiHost;
 use fret_ui_kit::imui::{DragSourceOptions, ResponseExt, UiWriterImUiFacadeExt};
 use fret_ui_kit::recipes::imui_drag_preview::{
     DragPreviewGhostOptions, drag_preview_ghost, drag_preview_ghost_with_options,
@@ -9,7 +8,7 @@ use fret_ui_kit::recipes::imui_drag_preview::{
 };
 
 #[allow(dead_code)]
-fn drag_preview_recipe_api_compiles<H: UiHost + 'static>(ui: &mut impl UiWriterImUiFacadeExt<H>) {
+fn drag_preview_recipe_api_compiles<H: 'static>(ui: &mut impl UiWriterImUiFacadeExt<H>) {
     let source = ui.drag_source_with_options(
         ResponseExt::default(),
         (),
@@ -45,7 +44,7 @@ fn drag_preview_recipe_api_compiles<H: UiHost + 'static>(ui: &mut impl UiWriterI
     );
 
     ui.with_cx_mut(|cx| {
-        let _: bool = render_cross_window_drag_preview_ghosts(cx);
+        let _: bool = render_cross_window_drag_preview_ghosts::<H>(cx);
     });
 }
 

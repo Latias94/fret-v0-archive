@@ -6,7 +6,7 @@
 use std::marker::PhantomData;
 
 use fret_runtime::Model;
-use fret_ui::{ElementContext, UiHost};
+use fret_ui::ElementContext;
 
 #[derive(Debug, Clone)]
 pub struct ControllableModel<T> {
@@ -29,8 +29,8 @@ impl<T> ControllableModel<T> {
 /// - if `controlled` is provided, it is used directly
 /// - otherwise an internal model is created (once) using `default_value`
 #[track_caller]
-pub fn use_controllable_model<T: Clone + 'static, H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn use_controllable_model<T: Clone + 'static>(
+    cx: &mut ElementContext<'_>,
     controlled: Option<Model<T>>,
     default_value: impl FnOnce() -> T,
 ) -> ControllableModel<T> {

@@ -1,6 +1,6 @@
 use fret_runtime::Model;
 use fret_ui::element::PressableState;
-use fret_ui::{ElementContext, GlobalElementId, UiHost};
+use fret_ui::{ElementContext, GlobalElementId};
 
 use super::super::super::{ResponseExt, context_menu_anchor_model_for};
 use super::super::spec::DisclosureSpec;
@@ -10,8 +10,8 @@ mod keyboard;
 mod pointer;
 mod response;
 
-pub(super) fn install_disclosure_trigger_behavior<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn install_disclosure_trigger_behavior(
+    cx: &mut ElementContext<'_>,
     state: &PressableState,
     trigger_id: GlobalElementId,
     spec: &DisclosureSpec,

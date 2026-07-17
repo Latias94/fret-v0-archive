@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use fret_core::Point;
-use fret_ui::{ElementContext, GlobalElementId, UiHost};
+use fret_ui::{ElementContext, GlobalElementId};
 
 use super::super::super::super::{
     FloatingAreaOptions, point_add, point_sub, snap_point_to_device_pixels,
@@ -9,8 +9,8 @@ use super::super::super::super::{
 use super::super::super::state::FloatingAreaState;
 use super::snapshot::FloatingAreaDragSnapshot;
 
-pub(super) fn commit_floating_area_drag_state<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn commit_floating_area_drag_state(
+    cx: &mut ElementContext<'_>,
     area_id: GlobalElementId,
     id: &str,
     initial_position: Point,

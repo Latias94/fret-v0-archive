@@ -1,12 +1,13 @@
-use fret_app::{App, CommandId, CommandMeta, Effect};
 use fret_core::{KeyCode, Modifiers};
-use fret_runtime::{DefaultKeybinding, KeyChord, PlatformFilter};
+use fret_runtime::{
+    Application, CommandId, CommandMeta, DefaultKeybinding, Effect, KeyChord, PlatformFilter,
+};
 
 use crate::spec::*;
 
 use super::UiGalleryDriver;
 
-pub(super) fn register_commands_and_menus(app: &mut App) {
+pub(super) fn register_commands_and_menus(app: &mut Application) {
     // Minimal command surface for `CommandDialog::new_with_host_commands`.
     fret_app::core_commands::register_core_commands(app.commands_mut());
     app.commands_mut().register(
@@ -225,7 +226,8 @@ pub(super) fn register_commands_and_menus(app: &mut App) {
     );
 
     fret_workspace::commands::register_workspace_commands(app.commands_mut());
-    fret_app::install_command_default_keybindings_into_keymap(app);
+    fret_app::install_command_default_keybindings_into_keymap(app)
+        .expect("gallery commands require the application keymap Resource");
     UiGalleryDriver::sync_dynamic_menu_command_metadata(app);
     app.push_effect(Effect::SetMenuBar {
         window: None,

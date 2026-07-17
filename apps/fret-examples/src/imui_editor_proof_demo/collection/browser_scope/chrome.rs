@@ -6,8 +6,6 @@ use fret_ui::ElementContext;
 use fret_ui::element::AnyElement;
 use fret_ui::scroll::ScrollHandle;
 
-use super::super::KernelApp;
-
 pub(super) fn collection_browser_child_region_id() -> &'static str {
     "imui-editor-proof.authoring.imui.collection.browser"
 }
@@ -47,7 +45,7 @@ pub(super) fn collection_browser_child_region_options(
 }
 
 pub(super) fn collection_browser_box_select_marquee(
-    cx: &mut ElementContext<'_, KernelApp>,
+    cx: &mut ElementContext<'_>,
     drag_rect: Rect,
 ) -> AnyElement {
     let theme = fret_ui::Theme::global(&*cx.app);

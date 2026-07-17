@@ -11,7 +11,7 @@ use fret_ui_material3::tokens::v30::{DynamicVariant, SchemeMode};
 
 mod support;
 
-use support::host::{FakeUiServices, TestHost};
+use support::host::{Application, FakeUiServices};
 use support::layout::{semantics_node_id_by_test_id, with_padding};
 use support::theme::apply_material_theme;
 
@@ -23,8 +23,8 @@ fn bounds() -> Rect {
 }
 
 fn render_dividers(
-    ui: &mut UiTree<TestHost>,
-    app: &mut TestHost,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn UiServices,
     window: AppWindowId,
 ) {
@@ -71,7 +71,7 @@ fn render_dividers(
     ui.layout_all(app, services, bounds, 1.0);
 }
 
-fn semantics_node<'a>(ui: &'a UiTree<TestHost>, test_id: &str) -> &'a fret_core::SemanticsNode {
+fn semantics_node<'a>(ui: &'a UiTree, test_id: &str) -> &'a fret_core::SemanticsNode {
     ui.semantics_snapshot()
         .and_then(|snapshot| {
             snapshot
@@ -82,7 +82,7 @@ fn semantics_node<'a>(ui: &'a UiTree<TestHost>, test_id: &str) -> &'a fret_core:
         .unwrap_or_else(|| panic!("expected semantics node for test_id {test_id}"))
 }
 
-fn layout_bounds_by_test_id(ui: &UiTree<TestHost>, test_id: &str) -> Rect {
+fn layout_bounds_by_test_id(ui: &UiTree, test_id: &str) -> Rect {
     let node = semantics_node_id_by_test_id(ui, test_id)
         .unwrap_or_else(|| panic!("expected semantics node {test_id}"));
     ui.debug_node_bounds(node)
@@ -99,13 +99,13 @@ fn assert_px_close(actual: f32, expected: f32, context: &str) {
 
 #[test]
 fn divider_semantics_and_orientation_bounds_are_stable() {
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     render_dividers(&mut ui, &mut app, &mut services, window);

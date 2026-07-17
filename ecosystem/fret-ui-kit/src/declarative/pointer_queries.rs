@@ -1,14 +1,11 @@
 use fret_core::PointerType;
-use fret_ui::{ElementContextAccess, Invalidation, UiHost};
+use fret_ui::{ElementContextAccess, Invalidation};
 
 /// Returns the most recent committed primary pointer type for the window (ADR 0232).
 #[track_caller]
-pub fn primary_pointer_type<'a, H: UiHost + 'a, Cx>(
-    cx: &mut Cx,
-    invalidation: Invalidation,
-) -> PointerType
+pub fn primary_pointer_type<'a, Cx>(cx: &mut Cx, invalidation: Invalidation) -> PointerType
 where
-    Cx: ElementContextAccess<'a, H>,
+    Cx: ElementContextAccess<'a>,
 {
     cx.elements().environment_primary_pointer_type(invalidation)
 }
@@ -20,13 +17,13 @@ where
 ///   precise capability data.
 /// - When the pointer type is `Unknown`, `default_when_unknown` is returned.
 #[track_caller]
-pub fn primary_pointer_can_hover<'a, H: UiHost + 'a, Cx>(
+pub fn primary_pointer_can_hover<'a, Cx>(
     cx: &mut Cx,
     invalidation: Invalidation,
     default_when_unknown: bool,
 ) -> bool
 where
-    Cx: ElementContextAccess<'a, H>,
+    Cx: ElementContextAccess<'a>,
 {
     cx.elements()
         .environment_primary_pointer_can_hover(invalidation, default_when_unknown)
@@ -36,13 +33,13 @@ where
 ///
 /// When the pointer type is `Unknown`, `default_when_unknown` is returned.
 #[track_caller]
-pub fn primary_pointer_is_coarse<'a, H: UiHost + 'a, Cx>(
+pub fn primary_pointer_is_coarse<'a, Cx>(
     cx: &mut Cx,
     invalidation: Invalidation,
     default_when_unknown: bool,
 ) -> bool
 where
-    Cx: ElementContextAccess<'a, H>,
+    Cx: ElementContextAccess<'a>,
 {
     cx.elements()
         .environment_primary_pointer_is_coarse(invalidation, default_when_unknown)

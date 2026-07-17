@@ -9,7 +9,7 @@ mod tests {
 
     #[test]
     fn surface_padding_pr_behaves_like_px() {
-        let mut app = fret_app::App::default();
+        let mut app = fret_runtime::Application::default();
         Theme::with_global_mut(&mut app, |theme| {
             theme.apply_config(&ThemeConfig {
                 name: "Test".to_string(),
@@ -37,7 +37,7 @@ mod tests {
 
     #[test]
     fn surface_padding_pb_behaves_like_py() {
-        let mut app = fret_app::App::default();
+        let mut app = fret_runtime::Application::default();
         Theme::with_global_mut(&mut app, |theme| {
             theme.apply_config(&ThemeConfig {
                 name: "Test".to_string(),
@@ -65,7 +65,7 @@ mod tests {
 
     #[test]
     fn input_padding_per_edge_overrides_axis_defaults() {
-        let mut app = fret_app::App::default();
+        let mut app = fret_runtime::Application::default();
         Theme::with_global_mut(&mut app, |theme| {
             theme.apply_config(&ThemeConfig {
                 name: "Test".to_string(),
@@ -90,7 +90,7 @@ mod tests {
 
     #[test]
     fn control_padding_pr_behaves_like_px() {
-        let mut app = fret_app::App::default();
+        let mut app = fret_runtime::Application::default();
         Theme::with_global_mut(&mut app, |theme| {
             theme.apply_config(&ThemeConfig {
                 name: "Test".to_string(),

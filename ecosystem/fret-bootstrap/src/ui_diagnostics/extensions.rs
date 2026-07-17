@@ -5,7 +5,8 @@ use std::collections::BTreeMap;
 
 pub(super) type DebugExtensionsMapV1 = BTreeMap<String, Value>;
 
-pub(super) type DebugExtensionWriterV1 = Arc<dyn Fn(&App, AppWindowId) -> Option<Value> + 'static>;
+pub(super) type DebugExtensionWriterV1 =
+    Arc<dyn Fn(&Application, AppWindowId) -> Option<Value> + 'static>;
 
 const MAX_EXTENSION_BYTES_V1: usize = 64 * 1024;
 const MAX_EXTENSIONS_TOTAL_BYTES_V1: usize = 256 * 1024;
@@ -36,7 +37,7 @@ impl DebugExtensionsRegistryV1 {
         self.writers.push((key, writer));
     }
 
-    pub(super) fn capture(&self, app: &App, window: AppWindowId) -> DebugExtensionsMapV1 {
+    pub(super) fn capture(&self, app: &Application, window: AppWindowId) -> DebugExtensionsMapV1 {
         let mut out: DebugExtensionsMapV1 = BTreeMap::new();
         let mut used_bytes: usize = 0;
 
@@ -186,7 +187,7 @@ mod tests {
             "test.big.v1".to_string(),
             Arc::new(|_app, _window| Some(Value::String("x".repeat(MAX_EXTENSION_BYTES_V1 + 16)))),
         );
-        let app = App::new();
+        let app = Application::new();
         let window = AppWindowId::from(KeyData::from_ffi(1));
 
         let out = reg.capture(&app, window);

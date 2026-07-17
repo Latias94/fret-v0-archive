@@ -1,5 +1,6 @@
 use fret::app::prelude::*;
 use fret::style::Space;
+use fret_runtime::Application;
 use fret_ui_kit::headless::calendar::CalendarMonth;
 use time::{Date, Month};
 
@@ -10,7 +11,7 @@ const TEST_ID_SELECTED: &str = "cookbook.date_picker_basics.selected";
 struct DatePickerBasicsView;
 
 impl View for DatePickerBasicsView {
-    fn init(_app: &mut App, _window: WindowId) -> Self {
+    fn init(_app: &mut Application, _window: WindowId) -> Self {
         Self
     }
 

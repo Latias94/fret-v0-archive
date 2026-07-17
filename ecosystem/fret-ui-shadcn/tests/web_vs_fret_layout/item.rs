@@ -404,7 +404,7 @@ fn item_description_clamps_to_two_lines_by_default() {
     );
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
 
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
         &mut app,
@@ -421,7 +421,7 @@ fn item_description_clamps_to_two_lines_by_default() {
     };
     let max_h = Px(line_height.0 * 2.0);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = StyleAwareServices::default();
 
@@ -618,7 +618,7 @@ fn web_vs_fret_layout_item_variant_item_heights_match_web() {
             LayoutRefinement::default().w_px(MetricRef::Px(Px(web_items[0].rect.w))),
         );
 
-        let mk_item = |cx: &mut fret_ui::ElementContext<'_, App>,
+        let mk_item = |cx: &mut fret_ui::ElementContext<'_>,
                        variant: shadcn::ItemVariant,
                        title: &str,
                        desc: &str,
@@ -902,7 +902,7 @@ fn web_vs_fret_layout_item_group_item_and_separator_heights_match_web() {
             LayoutRefinement::default().w_full().max_w(max_w),
         );
 
-        let plus = |cx: &mut fret_ui::ElementContext<'_, App>| {
+        let plus = |cx: &mut fret_ui::ElementContext<'_>| {
             let icon = decl_icon::icon(cx, IconId::new_static("lucide.plus"));
             shadcn::Button::new("")
                 .variant(shadcn::ButtonVariant::Ghost)

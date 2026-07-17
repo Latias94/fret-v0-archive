@@ -1,5 +1,5 @@
+use fret_ui::ElementContext;
 use fret_ui::scroll::ScrollHandle;
-use fret_ui::{ElementContext, UiHost};
 
 use super::super::{TableColumn, TableOptions, test_ids};
 use crate::imui::TableColumnPin;
@@ -10,8 +10,8 @@ pub(super) struct TableRenderPlan {
     pub(super) show_header: bool,
 }
 
-pub(super) fn build_table_render_plan<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn build_table_render_plan(
+    cx: &mut ElementContext<'_>,
     columns: &[TableColumn],
     options: &TableOptions,
 ) -> TableRenderPlan {
@@ -41,8 +41,8 @@ pub(super) fn build_table_render_plan<H: UiHost>(
     }
 }
 
-fn resolve_table_scroll_handle<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn resolve_table_scroll_handle(
+    cx: &mut ElementContext<'_>,
     has_pinned_columns: bool,
     options: &TableOptions,
 ) -> Option<ScrollHandle> {

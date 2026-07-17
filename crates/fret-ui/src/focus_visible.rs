@@ -1,5 +1,5 @@
-use crate::UiHost;
 use fret_core::{AppWindowId, Event, KeyCode, PointerEvent};
+use fret_runtime::Application;
 use std::collections::HashMap;
 
 #[derive(Default)]
@@ -22,7 +22,7 @@ fn is_navigation_key(key: KeyCode) -> bool {
     )
 }
 
-pub fn is_focus_visible<H: UiHost>(app: &mut H, window: Option<AppWindowId>) -> bool {
+pub fn is_focus_visible(app: &mut Application, window: Option<AppWindowId>) -> bool {
     let Some(window) = window else {
         return false;
     };
@@ -32,11 +32,7 @@ pub fn is_focus_visible<H: UiHost>(app: &mut H, window: Option<AppWindowId>) -> 
     state.per_window.get(&window).copied().unwrap_or(false)
 }
 
-fn set_focus_visible_if_changed<H: UiHost>(
-    app: &mut H,
-    window: AppWindowId,
-    visible: bool,
-) -> bool {
+fn set_focus_visible_if_changed(app: &mut Application, window: AppWindowId, visible: bool) -> bool {
     app.with_global_mut_untracked(FocusVisibleState::default, |state, _app| {
         let prev = state.per_window.get(&window).copied().unwrap_or(false);
         if prev != visible {
@@ -48,7 +44,7 @@ fn set_focus_visible_if_changed<H: UiHost>(
     })
 }
 
-pub fn update_for_event<H: UiHost>(app: &mut H, window: AppWindowId, event: &Event) -> bool {
+pub fn update_for_event(app: &mut Application, window: AppWindowId, event: &Event) -> bool {
     match event {
         Event::Pointer(PointerEvent::Down { .. }) => {
             set_focus_visible_if_changed(app, window, false)

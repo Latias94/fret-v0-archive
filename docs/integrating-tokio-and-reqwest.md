@@ -174,12 +174,13 @@ When the trigger is one completed mutation on the default app lane, prefer
 cx.data().invalidate_query_namespace("my_app.http.user.v1");
 ```
 
-If you are already at a pure `&mut App` / driver boundary, keep the raw client helper:
+If you are already at a pure `&mut fret_runtime::Application` / driver boundary, keep the raw
+client helper:
 
 ```rust
 use fret_query::with_query_client;
 
-fn after_mutation_committed(app: &mut fret_app::App) {
+fn after_mutation_committed(app: &mut fret_runtime::Application) {
     let _ = with_query_client(app, |client, app| {
         client.invalidate_namespace("my_app.http.user.v1");
     });

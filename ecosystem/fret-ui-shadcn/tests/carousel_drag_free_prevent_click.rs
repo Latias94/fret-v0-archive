@@ -1,11 +1,11 @@
 use fret_ui_shadcn::facade as shadcn;
 use std::sync::Arc;
 
-use fret_app::App;
 use fret_core::{
     AppWindowId, Event, FrameId, Modifiers, MouseButton, Point, PointerEvent, PointerType, Rect,
     SemanticsRole, Size as CoreSize,
 };
+use fret_runtime::Application;
 use fret_runtime::Effect;
 use fret_runtime::Model;
 use fret_ui::tree::UiTree;
@@ -36,8 +36,8 @@ fn bounds_center(r: Rect) -> Point {
 }
 
 fn click_center(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     center: Point,
 ) {
@@ -85,8 +85,8 @@ fn rect_overlap_area(a: Rect, b: Rect) -> f32 {
 }
 
 fn render_frame(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     window: AppWindowId,
     bounds: Rect,
@@ -109,8 +109,8 @@ fn render_frame(
             let slides = (0..5).map(|_i| {
                 let click_count_model = click_count_model.clone();
                 let on_activate = Arc::new(
-                    move |host: &mut dyn fret_ui::action::UiActionHost, _cx, _reason| {
-                        let _ = host.models_mut().update(&click_count_model, |v| {
+                    move |action_cx: &mut fret_ui::action::ActionCx<'_>, _reason| {
+                        let _ = action_cx.update_model(&click_count_model, |v| {
                             *v = v.saturating_add(1);
                         });
                     },
@@ -153,14 +153,14 @@ fn carousel_drag_free_mouse_click_while_moving_is_prevented() {
     let window = AppWindowId::default();
     let bounds = window_bounds();
 
-    let mut app = App::new();
+    let mut app = Application::new();
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
         &mut app,
         fret_ui_shadcn::facade::themes::ShadcnBaseColor::Neutral,
         fret_ui_shadcn::facade::themes::ShadcnColorScheme::Light,
     );
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = StyleAwareServices::default();
 

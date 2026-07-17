@@ -1,9 +1,7 @@
-use fret_ui::UiHost;
-
 use super::super::keyboard::install_picker_keyboard_handler;
 use super::types::InputTextPickerPopupInput;
 
-pub(super) fn install_popup_keyboard_handler_if_needed<H: UiHost>(
+pub(super) fn install_popup_keyboard_handler_if_needed<H>(
     ui: &mut super::super::super::ImUiFacade<'_, '_, H>,
     input: &InputTextPickerPopupInput<'_>,
 ) {

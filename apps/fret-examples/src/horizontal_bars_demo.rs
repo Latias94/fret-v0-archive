@@ -1,11 +1,11 @@
 #[cfg(not(target_arch = "wasm32"))]
 use anyhow::Context as _;
-use fret_app::{App, Effect, WindowRequest};
 use fret_core::{AppWindowId, Event};
 #[cfg(not(target_arch = "wasm32"))]
 use fret_launch::run_app;
 use fret_launch::{FnDriver, WinitEventContext, WinitRenderContext, WinitRunnerConfig};
 use fret_runtime::PlatformCapabilities;
+use fret_runtime::{Application, Effect, WindowRequest};
 use fret_ui::UiTree;
 
 use delinea::data::{Column, DataTable};
@@ -20,7 +20,7 @@ use delinea::{
 use fret_chart::{ChartCanvasPanelBinding, chart_canvas_panel};
 
 struct HorizontalBarsDemoWindowState {
-    ui: UiTree<App>,
+    ui: UiTree,
     root: Option<fret_core::NodeId>,
     chart: ChartCanvasPanelBinding,
 }
@@ -29,8 +29,8 @@ struct HorizontalBarsDemoWindowState {
 struct HorizontalBarsDemoDriver;
 
 impl HorizontalBarsDemoDriver {
-    fn build_ui(app: &mut App, window: AppWindowId) -> HorizontalBarsDemoWindowState {
-        let mut ui: UiTree<App> = UiTree::new();
+    fn build_ui(app: &mut Application, window: AppWindowId) -> HorizontalBarsDemoWindowState {
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let (engine, spec) = Self::build_chart();
@@ -223,7 +223,7 @@ impl HorizontalBarsDemoDriver {
 
 fn create_window_state(
     _driver: &mut HorizontalBarsDemoDriver,
-    app: &mut App,
+    app: &mut Application,
     window: AppWindowId,
 ) -> HorizontalBarsDemoWindowState {
     HorizontalBarsDemoDriver::build_ui(app, window)
@@ -297,8 +297,8 @@ fn render(
     frame.paint_all(scene);
 }
 
-pub fn build_app() -> App {
-    let mut app = App::new();
+pub fn build_app() -> Application {
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     app
 }

@@ -80,7 +80,7 @@ fn px_hash_bits(value: Px) -> u64 {
     value.0.to_bits() as u64
 }
 
-impl<H: UiHost> UiTree<H> {
+impl UiTree {
     pub(in crate::tree) fn recompute_paint_geometry_fingerprint(&mut self, node: NodeId) -> u64 {
         let Some(entry) = self.nodes.get(node) else {
             return 0;

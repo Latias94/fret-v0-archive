@@ -1,6 +1,5 @@
 use std::sync::Arc;
 
-use fret_ui::UiHost;
 use fret_ui::element::AnyElement;
 use fret_ui::{ElementContext, GlobalElementId};
 
@@ -12,8 +11,8 @@ use super::super::FloatWindowResizeHandle;
 use super::FloatingWindowResizeHandleTestIds;
 use pointer::resize_handle_element;
 
-pub(in crate::imui) fn resize_stack_element<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(in crate::imui) fn resize_stack_element(
+    cx: &mut ElementContext<'_>,
     window_id: GlobalElementId,
     body: AnyElement,
     blocker: Option<AnyElement>,

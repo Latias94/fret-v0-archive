@@ -22,6 +22,7 @@ use fret::imui::{
     prelude::*,
 };
 use fret::style::{Color, ColorRef, Space};
+use fret_runtime::Application;
 
 const TEST_ID_ROOT: &str = "cookbook.imui_editor_controls.root";
 const TEST_ID_EXPOSURE: &str = "cookbook.imui_editor_controls.exposure";
@@ -46,7 +47,7 @@ struct ImUiEditorControlsBasicsView {
 }
 
 impl View for ImUiEditorControlsBasicsView {
-    fn init(app: &mut App, _window: WindowId) -> Self {
+    fn init(app: &mut Application, _window: WindowId) -> Self {
         Self {
             exposure: app.local_state(1.25),
             roughness: app.local_state(0.42),
@@ -279,7 +280,7 @@ impl View for ImUiEditorControlsBasicsView {
     }
 }
 
-fn install_editor_cookbook_defaults(app: &mut App) {
+fn install_editor_cookbook_defaults(app: &mut Application) {
     fret_cookbook::install_cookbook_defaults(app);
     install_editor_theme_preset(app, EditorThemePreset::ImguiLikeDense);
 }

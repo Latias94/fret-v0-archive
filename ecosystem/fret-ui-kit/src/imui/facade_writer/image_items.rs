@@ -1,6 +1,6 @@
 use super::*;
 
-pub(super) fn image_item_with_options<H: UiHost, W: UiWriterImUiFacadeExt<H> + ?Sized>(
+pub(super) fn image_item_with_options<H, W: UiWriterImUiFacadeExt<H> + ?Sized>(
     ui: &mut W,
     id: &str,
     image: fret_core::ImageId,
@@ -10,7 +10,7 @@ pub(super) fn image_item_with_options<H: UiHost, W: UiWriterImUiFacadeExt<H> + ?
     image_item_controls::image_item_with_options(ui, id, image, size, options)
 }
 
-pub(super) fn image_button_with_options<H: UiHost, W: UiWriterImUiFacadeExt<H> + ?Sized>(
+pub(super) fn image_button_with_options<H, W: UiWriterImUiFacadeExt<H> + ?Sized>(
     ui: &mut W,
     id: &str,
     image: fret_core::ImageId,

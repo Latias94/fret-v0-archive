@@ -5,7 +5,7 @@ use fret_ui::element::{
     AnyElement, ContainerProps, CrossAlign, FlexItemStyle, FlexProps, LayoutStyle, Length,
     MainAlign, SizeStyle, SpacingLength,
 };
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 
 use crate::primitives::EditorDensity;
 use crate::primitives::colors::editor_foreground;
@@ -20,8 +20,8 @@ pub(crate) use icon::{
     editor_icon_segment,
 };
 
-pub(crate) fn editor_input_group_inset<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(crate) fn editor_input_group_inset(
+    cx: &mut ElementContext<'_>,
     padding: Edges,
     child: AnyElement,
 ) -> AnyElement {
@@ -47,8 +47,8 @@ pub(crate) fn editor_input_group_inset<H: UiHost>(
     )
 }
 
-pub(crate) fn editor_input_group_segment<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(crate) fn editor_input_group_segment(
+    cx: &mut ElementContext<'_>,
     layout: LayoutStyle,
     padding: Edges,
     child: AnyElement,
@@ -63,8 +63,8 @@ pub(crate) fn editor_input_group_segment<H: UiHost>(
     )
 }
 
-pub(crate) fn editor_input_group_row<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(crate) fn editor_input_group_row(
+    cx: &mut ElementContext<'_>,
     gap: Px,
     children: Vec<AnyElement>,
 ) -> AnyElement {
@@ -94,10 +94,7 @@ pub(crate) fn editor_input_group_row<H: UiHost>(
     )
 }
 
-pub(crate) fn editor_input_group_divider<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-    color: Color,
-) -> AnyElement {
+pub(crate) fn editor_input_group_divider(cx: &mut ElementContext<'_>, color: Color) -> AnyElement {
     cx.container(
         ContainerProps {
             layout: LayoutStyle {
@@ -115,8 +112,8 @@ pub(crate) fn editor_input_group_divider<H: UiHost>(
     )
 }
 
-pub(crate) fn editor_text_segment<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(crate) fn editor_text_segment(
+    cx: &mut ElementContext<'_>,
     density: EditorDensity,
     text_px: Px,
     text: Arc<str>,
@@ -145,8 +142,8 @@ pub(crate) fn editor_text_segment<H: UiHost>(
     )
 }
 
-pub(crate) fn editor_input_value_text<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(crate) fn editor_input_value_text(
+    cx: &mut ElementContext<'_>,
     density: EditorDensity,
     text_px: Px,
     text: Arc<str>,
@@ -166,8 +163,8 @@ pub(crate) fn derived_test_id(base: Option<&Arc<str>>, suffix: &str) -> Option<A
     base.map(|id| Arc::<str>::from(format!("{}.{}", id.as_ref(), suffix)))
 }
 
-pub(crate) fn editor_axis_segment<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(crate) fn editor_axis_segment(
+    cx: &mut ElementContext<'_>,
     density: EditorDensity,
     label: std::sync::Arc<str>,
     tint: Color,

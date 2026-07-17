@@ -1,6 +1,5 @@
 use std::any::Any;
 
-use fret_runtime::UiHost;
 use fret_ui::{ElementContext, Invalidation};
 
 /// Ergonomic helpers for observing-and-reading globals during declarative rendering.
@@ -15,9 +14,9 @@ pub trait GlobalWatchExt {
     fn watch_global<'cx, T: Any>(&'cx mut self) -> Self::WatchedGlobal<'cx, T>;
 }
 
-impl<'a, H: UiHost> GlobalWatchExt for ElementContext<'a, H> {
+impl<'a> GlobalWatchExt for ElementContext<'a> {
     type WatchedGlobal<'cx, T: Any>
-        = WatchedGlobal<'cx, 'a, H, T>
+        = WatchedGlobal<'cx, 'a, T>
     where
         Self: 'cx;
 
@@ -31,13 +30,13 @@ impl<'a, H: UiHost> GlobalWatchExt for ElementContext<'a, H> {
 }
 
 #[must_use]
-pub struct WatchedGlobal<'cx, 'a, H: UiHost, T: Any> {
-    cx: &'cx mut ElementContext<'a, H>,
+pub struct WatchedGlobal<'cx, 'a, T: Any> {
+    cx: &'cx mut ElementContext<'a>,
     invalidation: Invalidation,
     _ty: std::marker::PhantomData<T>,
 }
 
-impl<'cx, 'a, H: UiHost, T: Any> WatchedGlobal<'cx, 'a, H, T> {
+impl<'cx, 'a, T: Any> WatchedGlobal<'cx, 'a, T> {
     pub fn invalidation(mut self, invalidation: Invalidation) -> Self {
         self.invalidation = invalidation;
         self

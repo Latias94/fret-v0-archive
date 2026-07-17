@@ -1,5 +1,5 @@
 use fret_core::Point;
-use fret_ui::{ElementContext, GlobalElementId, UiHost};
+use fret_ui::{ElementContext, GlobalElementId};
 
 #[derive(Debug, Clone, Copy)]
 pub(in crate::imui) struct FloatingWindowResizeSnapshot {
@@ -9,8 +9,8 @@ pub(in crate::imui) struct FloatingWindowResizeSnapshot {
     pub(super) start_position: Point,
 }
 
-pub(in crate::imui) fn current_resize_snapshot<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(in crate::imui) fn current_resize_snapshot(
+    cx: &mut ElementContext<'_>,
     window_id: GlobalElementId,
     resize_enabled: bool,
 ) -> Option<FloatingWindowResizeSnapshot> {

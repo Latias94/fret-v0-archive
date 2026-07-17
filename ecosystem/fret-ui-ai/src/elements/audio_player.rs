@@ -6,11 +6,10 @@ use std::sync::Arc;
 
 use fret_core::{Color, FontWeight, Px, SemanticsRole, TextOverflow, TextWrap};
 use fret_runtime::Model;
-use fret_ui::action::ActionCx;
 use fret_ui::element::{
     AnyElement, InteractivityGateProps, LayoutStyle, SemanticsDecoration, TextProps,
 };
-use fret_ui::{ElementContext, Invalidation, Theme, UiHost};
+use fret_ui::{ElementContext, Invalidation, Theme};
 use fret_ui_kit::declarative::controllable_state;
 use fret_ui_kit::declarative::icon as decl_icon;
 use fret_ui_kit::declarative::style as decl_style;
@@ -22,13 +21,13 @@ use fret_ui_shadcn::facade::{
 };
 
 pub type OnAudioPlayerPlayChange =
-    Arc<dyn Fn(&mut dyn fret_ui::action::UiActionHost, ActionCx, bool) + 'static>;
+    Arc<dyn for<'a> Fn(&mut fret_ui::action::ActionCx<'a>, bool) + 'static>;
 pub type OnAudioPlayerMuteChange =
-    Arc<dyn Fn(&mut dyn fret_ui::action::UiActionHost, ActionCx, bool) + 'static>;
+    Arc<dyn for<'a> Fn(&mut fret_ui::action::ActionCx<'a>, bool) + 'static>;
 pub type OnAudioPlayerSeekTo =
-    Arc<dyn Fn(&mut dyn fret_ui::action::UiActionHost, ActionCx, f32) + 'static>;
+    Arc<dyn for<'a> Fn(&mut fret_ui::action::ActionCx<'a>, f32) + 'static>;
 pub type OnAudioPlayerVolumeChange =
-    Arc<dyn Fn(&mut dyn fret_ui::action::UiActionHost, ActionCx, f32) + 'static>;
+    Arc<dyn for<'a> Fn(&mut fret_ui::action::ActionCx<'a>, f32) + 'static>;
 
 #[derive(Clone)]
 pub struct AudioPlayerController {
@@ -63,13 +62,11 @@ impl std::fmt::Debug for AudioPlayerController {
     }
 }
 
-pub fn use_audio_player_controller<H: UiHost>(
-    cx: &ElementContext<'_, H>,
-) -> Option<AudioPlayerController> {
+pub fn use_audio_player_controller(cx: &ElementContext<'_>) -> Option<AudioPlayerController> {
     cx.provided::<AudioPlayerController>().cloned()
 }
 
-fn hidden<H: UiHost>(cx: &mut ElementContext<'_, H>) -> AnyElement {
+fn hidden(cx: &mut ElementContext<'_>) -> AnyElement {
     cx.interactivity_gate_props(
         InteractivityGateProps {
             layout: LayoutStyle::default(),
@@ -286,10 +283,10 @@ impl AudioPlayer {
         self
     }
 
-    pub fn into_element_with_children<H: UiHost>(
+    pub fn into_element_with_children(
         self,
-        cx: &mut ElementContext<'_, H>,
-        children: impl FnOnce(&mut ElementContext<'_, H>, AudioPlayerController) -> Vec<AnyElement>,
+        cx: &mut ElementContext<'_>,
+        children: impl FnOnce(&mut ElementContext<'_>, AudioPlayerController) -> Vec<AnyElement>,
     ) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
 
@@ -442,7 +439,7 @@ impl AudioPlayerWithChildren {
         self.children([AudioPlayerChild::ControlBar(control_bar)])
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let Self { root, children } = self;
         root.into_element_with_children(cx, move |cx, _controller| {
             children
@@ -532,7 +529,7 @@ impl AudioPlayerControlBar {
         self.children([AudioPlayerControlBarChild::VolumeRange(range)])
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let items = self
             .children
             .into_iter()
@@ -574,7 +571,7 @@ pub enum AudioPlayerControlBarChild {
 }
 
 impl AudioPlayerControlBarChild {
-    fn into_group_item<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> ButtonGroupItem {
+    fn into_group_item(self, cx: &mut ElementContext<'_>) -> ButtonGroupItem {
         match self {
             Self::Item(value) => value,
             Self::PlayButton(value) => value.into_group_item(cx),
@@ -666,7 +663,7 @@ impl AudioPlayerPlayButton {
         self
     }
 
-    fn build_button<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> Option<Button> {
+    fn build_button(self, cx: &mut ElementContext<'_>) -> Option<Button> {
         let Some(controller) = use_audio_player_controller(cx) else {
             return None;
         };
@@ -690,17 +687,17 @@ impl AudioPlayerPlayButton {
             .variant(ButtonVariant::Outline)
             .size(ButtonSize::IconSm)
             .children([icon])
-            .on_activate(Arc::new(move |host, action_cx, _reason| {
+            .on_activate(Arc::new(move |host, _reason| {
                 let mut next = playing_now;
-                let _ = host.models_mut().update(&playing, |v| {
+                let _ = host.update_model(&playing, |v| {
                     next = !*v;
                     *v = next;
                 });
                 if let Some(cb) = on_playing_change.clone() {
-                    cb(host, action_cx, next);
+                    cb(host, next);
                 }
-                host.notify(action_cx);
-                host.request_redraw(action_cx.window);
+                host.notify();
+                host.request_redraw();
             }));
         if let Some(test_id) = self.test_id {
             button = button.test_id(test_id);
@@ -708,13 +705,13 @@ impl AudioPlayerPlayButton {
         Some(button)
     }
 
-    fn into_group_item<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> ButtonGroupItem {
+    fn into_group_item(self, cx: &mut ElementContext<'_>) -> ButtonGroupItem {
         self.build_button(cx)
             .map(ButtonGroupItem::from)
             .unwrap_or_else(|| hidden(cx).into())
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         self.build_button(cx)
             .map(|button| button.into_element(cx))
             .unwrap_or_else(|| hidden(cx))
@@ -752,7 +749,7 @@ impl AudioPlayerSeekBackwardButton {
         self
     }
 
-    fn build_button<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> Option<Button> {
+    fn build_button(self, cx: &mut ElementContext<'_>) -> Option<Button> {
         let Some(controller) = use_audio_player_controller(cx) else {
             return None;
         };
@@ -773,9 +770,9 @@ impl AudioPlayerSeekBackwardButton {
             .variant(ButtonVariant::Outline)
             .size(ButtonSize::IconSm)
             .children([icon])
-            .on_activate(Arc::new(move |host, action_cx, _reason| {
+            .on_activate(Arc::new(move |host, _reason| {
                 let mut next_secs = 0.0;
-                let _ = host.models_mut().update(&time, |v| {
+                let _ = host.update_model(&time, |v| {
                     let cur = read_single(v, 0.0);
                     next_secs = clamp_f32(cur - offset, 0.0, max_now);
                     if v.is_empty() {
@@ -785,10 +782,10 @@ impl AudioPlayerSeekBackwardButton {
                     }
                 });
                 if let Some(cb) = on_seek_to.clone() {
-                    cb(host, action_cx, next_secs);
+                    cb(host, next_secs);
                 }
-                host.notify(action_cx);
-                host.request_redraw(action_cx.window);
+                host.notify();
+                host.request_redraw();
             }));
         if let Some(test_id) = self.test_id {
             button = button.test_id(test_id);
@@ -796,13 +793,13 @@ impl AudioPlayerSeekBackwardButton {
         Some(button)
     }
 
-    fn into_group_item<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> ButtonGroupItem {
+    fn into_group_item(self, cx: &mut ElementContext<'_>) -> ButtonGroupItem {
         self.build_button(cx)
             .map(ButtonGroupItem::from)
             .unwrap_or_else(|| hidden(cx).into())
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         self.build_button(cx)
             .map(|button| button.into_element(cx))
             .unwrap_or_else(|| hidden(cx))
@@ -840,7 +837,7 @@ impl AudioPlayerSeekForwardButton {
         self
     }
 
-    fn build_button<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> Option<Button> {
+    fn build_button(self, cx: &mut ElementContext<'_>) -> Option<Button> {
         let Some(controller) = use_audio_player_controller(cx) else {
             return None;
         };
@@ -861,9 +858,9 @@ impl AudioPlayerSeekForwardButton {
             .variant(ButtonVariant::Outline)
             .size(ButtonSize::IconSm)
             .children([icon])
-            .on_activate(Arc::new(move |host, action_cx, _reason| {
+            .on_activate(Arc::new(move |host, _reason| {
                 let mut next_secs = 0.0;
-                let _ = host.models_mut().update(&time, |v| {
+                let _ = host.update_model(&time, |v| {
                     let cur = read_single(v, 0.0);
                     next_secs = clamp_f32(cur + offset, 0.0, max_now);
                     if v.is_empty() {
@@ -873,10 +870,10 @@ impl AudioPlayerSeekForwardButton {
                     }
                 });
                 if let Some(cb) = on_seek_to.clone() {
-                    cb(host, action_cx, next_secs);
+                    cb(host, next_secs);
                 }
-                host.notify(action_cx);
-                host.request_redraw(action_cx.window);
+                host.notify();
+                host.request_redraw();
             }));
         if let Some(test_id) = self.test_id {
             button = button.test_id(test_id);
@@ -884,13 +881,13 @@ impl AudioPlayerSeekForwardButton {
         Some(button)
     }
 
-    fn into_group_item<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> ButtonGroupItem {
+    fn into_group_item(self, cx: &mut ElementContext<'_>) -> ButtonGroupItem {
         self.build_button(cx)
             .map(ButtonGroupItem::from)
             .unwrap_or_else(|| hidden(cx).into())
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         self.build_button(cx)
             .map(|button| button.into_element(cx))
             .unwrap_or_else(|| hidden(cx))
@@ -913,7 +910,7 @@ impl AudioPlayerTimeDisplay {
         self
     }
 
-    fn build_text<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> Option<ButtonGroupText> {
+    fn build_text(self, cx: &mut ElementContext<'_>) -> Option<ButtonGroupText> {
         let Some(controller) = use_audio_player_controller(cx) else {
             return None;
         };
@@ -933,13 +930,13 @@ impl AudioPlayerTimeDisplay {
         Some(text)
     }
 
-    fn into_group_item<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> ButtonGroupItem {
+    fn into_group_item(self, cx: &mut ElementContext<'_>) -> ButtonGroupItem {
         self.build_text(cx)
             .map(ButtonGroupItem::from)
             .unwrap_or_else(|| hidden(cx).into())
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         self.build_text(cx)
             .map(|text| text.into_element(cx))
             .unwrap_or_else(|| hidden(cx))
@@ -980,8 +977,8 @@ impl AudioPlayerTimeRange {
         self
     }
 
-    fn build_slider<H: UiHost>(
-        cx: &mut ElementContext<'_, H>,
+    fn build_slider(
+        cx: &mut ElementContext<'_>,
         controller: AudioPlayerController,
         test_id: Option<Arc<str>>,
         layout: LayoutRefinement,
@@ -997,13 +994,13 @@ impl AudioPlayerTimeRange {
             .step(1.0)
             .a11y_label("Seek")
             .refine_layout(layout)
-            .on_value_commit(move |host, action_cx, values| {
+            .on_value_commit(move |host, values| {
                 let secs = read_single(&values, 0.0);
                 if let Some(cb) = on_seek_to.clone() {
-                    cb(host, action_cx, secs);
+                    cb(host, secs);
                 }
-                host.notify(action_cx);
-                host.request_redraw(action_cx.window);
+                host.notify();
+                host.request_redraw();
             });
         if let Some(test_id) = test_id {
             slider = slider.test_id(test_id);
@@ -1011,7 +1008,7 @@ impl AudioPlayerTimeRange {
         slider
     }
 
-    fn into_group_item<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> ButtonGroupItem {
+    fn into_group_item(self, cx: &mut ElementContext<'_>) -> ButtonGroupItem {
         let Some(controller) = use_audio_player_controller(cx) else {
             return hidden(cx).into();
         };
@@ -1034,7 +1031,7 @@ impl AudioPlayerTimeRange {
             .into()
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let Some(controller) = use_audio_player_controller(cx) else {
             return hidden(cx);
         };
@@ -1059,7 +1056,7 @@ impl AudioPlayerDurationDisplay {
         self
     }
 
-    fn build_text<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> Option<ButtonGroupText> {
+    fn build_text(self, cx: &mut ElementContext<'_>) -> Option<ButtonGroupText> {
         let Some(controller) = use_audio_player_controller(cx) else {
             return None;
         };
@@ -1078,13 +1075,13 @@ impl AudioPlayerDurationDisplay {
         Some(text)
     }
 
-    fn into_group_item<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> ButtonGroupItem {
+    fn into_group_item(self, cx: &mut ElementContext<'_>) -> ButtonGroupItem {
         self.build_text(cx)
             .map(ButtonGroupItem::from)
             .unwrap_or_else(|| hidden(cx).into())
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         self.build_text(cx)
             .map(|text| text.into_element(cx))
             .unwrap_or_else(|| hidden(cx))
@@ -1107,7 +1104,7 @@ impl AudioPlayerMuteButton {
         self
     }
 
-    fn build_button<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> Option<Button> {
+    fn build_button(self, cx: &mut ElementContext<'_>) -> Option<Button> {
         let Some(controller) = use_audio_player_controller(cx) else {
             return None;
         };
@@ -1131,17 +1128,17 @@ impl AudioPlayerMuteButton {
             .variant(ButtonVariant::Ghost)
             .size(ButtonSize::IconSm)
             .children([icon])
-            .on_activate(Arc::new(move |host, action_cx, _reason| {
+            .on_activate(Arc::new(move |host, _reason| {
                 let mut next = muted_now;
-                let _ = host.models_mut().update(&muted, |v| {
+                let _ = host.update_model(&muted, |v| {
                     next = !*v;
                     *v = next;
                 });
                 if let Some(cb) = on_mute_change.clone() {
-                    cb(host, action_cx, next);
+                    cb(host, next);
                 }
-                host.notify(action_cx);
-                host.request_redraw(action_cx.window);
+                host.notify();
+                host.request_redraw();
             }));
         if let Some(test_id) = self.test_id {
             button = button.test_id(test_id);
@@ -1149,13 +1146,13 @@ impl AudioPlayerMuteButton {
         Some(button)
     }
 
-    fn into_group_item<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> ButtonGroupItem {
+    fn into_group_item(self, cx: &mut ElementContext<'_>) -> ButtonGroupItem {
         self.build_button(cx)
             .map(ButtonGroupItem::from)
             .unwrap_or_else(|| hidden(cx).into())
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         self.build_button(cx)
             .map(|button| button.into_element(cx))
             .unwrap_or_else(|| hidden(cx))
@@ -1193,8 +1190,8 @@ impl AudioPlayerVolumeRange {
         self
     }
 
-    fn build_slider<H: UiHost>(
-        _cx: &mut ElementContext<'_, H>,
+    fn build_slider(
+        _cx: &mut ElementContext<'_>,
         controller: AudioPlayerController,
         test_id: Option<Arc<str>>,
         layout: LayoutRefinement,
@@ -1206,13 +1203,13 @@ impl AudioPlayerVolumeRange {
             .step(0.01)
             .a11y_label("Volume")
             .refine_layout(layout)
-            .on_value_commit(move |host, action_cx, values| {
+            .on_value_commit(move |host, values| {
                 let v = clamp_f32(read_single(&values, 1.0), 0.0, 1.0);
                 if let Some(cb) = on_volume_change.clone() {
-                    cb(host, action_cx, v);
+                    cb(host, v);
                 }
-                host.notify(action_cx);
-                host.request_redraw(action_cx.window);
+                host.notify();
+                host.request_redraw();
             });
         if let Some(test_id) = test_id {
             slider = slider.test_id(test_id);
@@ -1220,7 +1217,7 @@ impl AudioPlayerVolumeRange {
         slider
     }
 
-    fn into_group_item<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> ButtonGroupItem {
+    fn into_group_item(self, cx: &mut ElementContext<'_>) -> ButtonGroupItem {
         let Some(controller) = use_audio_player_controller(cx) else {
             return hidden(cx).into();
         };
@@ -1243,7 +1240,7 @@ impl AudioPlayerVolumeRange {
             .into()
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let Some(controller) = use_audio_player_controller(cx) else {
             return hidden(cx);
         };
@@ -1310,7 +1307,7 @@ impl AudioPlayerElement {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
 
         let el = cx.text_props(TextProps {
@@ -1344,8 +1341,8 @@ impl AudioPlayerElement {
 mod tests {
     use super::*;
 
-    use fret_app::App;
     use fret_core::{AppWindowId, Point, Px, Rect, Size};
+    use fret_runtime::Application;
     use fret_ui::element::{AnyElement, ElementKind};
     use fret_ui_kit::{LengthRefinement, MetricRef};
 
@@ -1371,7 +1368,7 @@ mod tests {
     #[test]
     fn audio_player_root_provides_controller_to_children() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let element =
             fret_ui::elements::with_element_cx(&mut app, window, bounds(), "test", |cx| {
@@ -1390,7 +1387,7 @@ mod tests {
     #[test]
     fn audio_player_docs_shaped_children_surface_renders_element_and_control_bar() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let element =
             fret_ui::elements::with_element_cx(&mut app, window, bounds(), "test", |cx| {
@@ -1435,7 +1432,7 @@ mod tests {
     #[test]
     fn audio_player_element_uses_shared_sm_typography_preset() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let element =
             fret_ui::elements::with_element_cx(&mut app, window, bounds(), "test", |cx| {

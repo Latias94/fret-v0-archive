@@ -1,10 +1,10 @@
-use fret_app::App;
 use fret_core::{
     AppWindowId, Color, Corners, Edges, Paint, PathCommand, PathConstraints, PathId, PathMetrics,
     PathService, PathStyle, Point, Px, Rect, Scene, SceneOp, SemanticsLive, SemanticsRole,
     Size as CoreSize, SvgId, SvgService, TextBlobId, TextConstraints, TextMetrics, TextService,
     Transform2D, UvRect,
 };
+use fret_runtime::Application;
 use fret_ui::element::{
     AnyElement, ContainerProps, LayoutStyle, Length, PressableA11y, PressableProps,
     SemanticsDecoration, SemanticsProps,
@@ -632,12 +632,12 @@ fn snapshot_for_root_with_services<I, F>(
     services: &mut dyn fret_core::UiServices,
     build: F,
 ) where
-    F: FnOnce(&mut fret_ui::ElementContext<'_, App>) -> I,
+    F: FnOnce(&mut fret_ui::ElementContext<'_>) -> I,
     I: IntoIterator<Item = AnyElement>,
 {
     let window = AppWindowId::default();
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let root =
@@ -715,7 +715,7 @@ fn snapshot_for_root_with_services<I, F>(
 
 fn snapshot_for_root<I, F>(name: &str, bounds: Rect, build: F)
 where
-    F: FnOnce(&mut fret_ui::ElementContext<'_, App>) -> I,
+    F: FnOnce(&mut fret_ui::ElementContext<'_>) -> I,
     I: IntoIterator<Item = AnyElement>,
 {
     let mut services = FakeServices;
@@ -724,7 +724,7 @@ where
 
 fn snapshot_for_root_with_style_metrics<I, F>(name: &str, bounds: Rect, build: F)
 where
-    F: FnOnce(&mut fret_ui::ElementContext<'_, App>) -> I,
+    F: FnOnce(&mut fret_ui::ElementContext<'_>) -> I,
     I: IntoIterator<Item = AnyElement>,
 {
     let mut services = StyleAwareServices::default();

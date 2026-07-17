@@ -1,14 +1,13 @@
 use std::sync::Arc;
 
 use fret::AppComponentCx;
-use fret::advanced::KernelApp;
 use fret_runtime::Model;
 use fret_ui::ElementContext;
-use fret_ui::action::{ActionCx, UiActionHost};
+use fret_ui::action::ActionCx;
 use fret_ui::element::AnyElement;
 use fret_ui_editor::composites::{
-    InspectorPanelCx, PropertyGrid, PropertyGroup, PropertyGroupOptions, PropertyRow,
-    PropertyRowReset, PropertyRowResetOptions,
+    InspectorPanelCx, OnPropertyRowReset, PropertyGrid, PropertyGroup, PropertyGroupOptions,
+    PropertyRow, PropertyRowReset, PropertyRowResetOptions,
 };
 use fret_ui_editor::controls::{
     Checkbox, CheckboxOptions, ColorEdit, ColorEditOptions, DragValue, DragValueOutcome,
@@ -48,7 +47,7 @@ pub struct EditorMaterialSurface {
     pub any_match: bool,
 }
 
-fn editor_material_models(cx: &mut ElementContext<'_, KernelApp>) -> EditorMaterialModels {
+fn editor_material_models(cx: &mut ElementContext<'_>) -> EditorMaterialModels {
     let roughness = editor_demo_roughness_model(cx);
     let metallic = editor_demo_metallic_model(cx);
 
@@ -123,7 +122,7 @@ impl EditorMaterialVisibility {
 }
 
 pub fn render_editor_material_surface(
-    cx: &mut ElementContext<'_, KernelApp>,
+    cx: &mut ElementContext<'_>,
     panel_cx: &InspectorPanelCx,
 ) -> EditorMaterialSurface {
     let visibility = EditorMaterialVisibility::from_panel(panel_cx);
@@ -154,7 +153,7 @@ pub fn render_editor_material_surface(
 }
 
 fn render_editor_material_rows(
-    cx: &mut ElementContext<'_, KernelApp>,
+    cx: &mut ElementContext<'_>,
     visibility: EditorMaterialVisibility,
     models: EditorMaterialModels,
 ) -> Vec<AnyElement> {
@@ -177,8 +176,8 @@ fn render_editor_material_rows(
                     let outcome_model = models.opacity_outcome.clone();
                     DragValue::from_presentation(models.opacity.clone(), fixed_presentation.clone())
                         .validate(Some(validate.clone()))
-                        .on_outcome(Some(Arc::new(move |host, action_cx, outcome| {
-                            record_drag_value_outcome(host, action_cx, &outcome_model, outcome);
+                        .on_outcome(Some(Arc::new(move |action_cx, outcome| {
+                            record_drag_value_outcome(action_cx, &outcome_model, outcome);
                         })))
                         .options(fret_ui_editor::controls::DragValueOptions {
                             constraints: NumericValueConstraints {
@@ -374,32 +373,25 @@ fn material_unit_interval_validate() -> NumericValidateFn<f64> {
     })
 }
 
-fn reset_button(
-    on_reset: Arc<dyn Fn(&mut dyn UiActionHost, ActionCx) + 'static>,
-    test_id: &'static str,
-) -> PropertyRowReset {
+fn reset_button(on_reset: OnPropertyRowReset, test_id: &'static str) -> PropertyRowReset {
     PropertyRowReset::new(on_reset).options(PropertyRowResetOptions {
         test_id: Some(Arc::from(test_id)),
         ..Default::default()
     })
 }
 
-fn reset_f64_action(
-    model: Model<f64>,
-    value: f64,
-) -> Arc<dyn Fn(&mut dyn UiActionHost, ActionCx) + 'static> {
-    Arc::new(move |host, action_cx| {
-        EditorProofModelOwner::new(host.models_mut()).set_f64(&model, value);
-        host.request_redraw(action_cx.window);
+fn reset_f64_action(model: Model<f64>, value: f64) -> OnPropertyRowReset {
+    Arc::new(move |action_cx| {
+        EditorProofModelOwner::new(action_cx).set_f64(&model, value);
+        action_cx.request_redraw();
     })
 }
 
 fn record_drag_value_outcome(
-    host: &mut dyn UiActionHost,
-    action_cx: ActionCx,
+    action_cx: &mut ActionCx<'_>,
     outcome_model: &Model<String>,
     outcome: DragValueOutcome,
 ) {
-    EditorProofModelOwner::new(host.models_mut()).record_drag_value_outcome(outcome_model, outcome);
-    host.request_redraw(action_cx.window);
+    EditorProofModelOwner::new(action_cx).record_drag_value_outcome(outcome_model, outcome);
+    action_cx.request_redraw();
 }

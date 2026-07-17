@@ -1,7 +1,8 @@
 use fret_core::{KeyCode, NodeId, Point, PointerId, Px, Rect, UiServices};
-use fret_ui::{UiHost, UiTree};
+use fret_ui::UiTree;
 
 use super::events::{key_down, key_up, pointer_move};
+use super::host::Application;
 
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct HeadlessHoverTarget {
@@ -10,11 +11,7 @@ pub(crate) struct HeadlessHoverTarget {
     pub(crate) center: Point,
 }
 
-pub(crate) fn node_id_by_test_id<H: UiHost>(
-    ui: &UiTree<H>,
-    test_id: &str,
-    context: &str,
-) -> NodeId {
+pub(crate) fn node_id_by_test_id(ui: &UiTree, test_id: &str, context: &str) -> NodeId {
     ui.semantics_snapshot()
         .and_then(|snapshot| {
             snapshot
@@ -25,9 +22,9 @@ pub(crate) fn node_id_by_test_id<H: UiHost>(
         .unwrap_or_else(|| panic!("expected {test_id} in semantics snapshot ({context})"))
 }
 
-pub(crate) fn hover_test_id<H: UiHost>(
-    ui: &mut UiTree<H>,
-    app: &mut H,
+pub(crate) fn hover_test_id(
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn UiServices,
     test_id: &str,
     context: &str,
@@ -48,15 +45,15 @@ pub(crate) fn hover_test_id<H: UiHost>(
     }
 }
 
-pub(crate) fn focus_test_id<H: UiHost>(ui: &mut UiTree<H>, test_id: &str, context: &str) -> NodeId {
+pub(crate) fn focus_test_id(ui: &mut UiTree, test_id: &str, context: &str) -> NodeId {
     let node_id = node_id_by_test_id(ui, test_id, context);
     ui.set_focus(Some(node_id));
     node_id
 }
 
-pub(crate) fn dispatch_idle_pointer<H: UiHost>(
-    ui: &mut UiTree<H>,
-    app: &mut H,
+pub(crate) fn dispatch_idle_pointer(
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn UiServices,
 ) {
     ui.dispatch_event(
@@ -66,9 +63,9 @@ pub(crate) fn dispatch_idle_pointer<H: UiHost>(
     );
 }
 
-pub(crate) fn dispatch_key_tap<H: UiHost>(
-    ui: &mut UiTree<H>,
-    app: &mut H,
+pub(crate) fn dispatch_key_tap(
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn UiServices,
     key: KeyCode,
 ) {

@@ -11,7 +11,7 @@ fn floating_layer_menu_outside_press_dismisses_without_activating_underlay() {
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
 
@@ -77,7 +77,7 @@ fn floating_layer_menu_outside_press_dismisses_without_activating_underlay() {
     );
     click_at(&mut ui, &mut app, &mut services, title_bar_a);
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let _root2 = run_frame(
         &mut ui,
         &mut app,
@@ -109,7 +109,7 @@ fn floating_layer_menu_outside_press_dismisses_without_activating_underlay() {
     app.models_mut()
         .update(&open, |v| *v = true)
         .expect("open model update");
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let _root3 = run_frame(
         &mut ui,
         &mut app,
@@ -146,7 +146,7 @@ fn floating_layer_menu_outside_press_dismisses_without_activating_underlay() {
     );
     click_at(&mut ui, &mut app, &mut services, click_b);
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let _root3 = run_frame(
         &mut ui,
         &mut app,

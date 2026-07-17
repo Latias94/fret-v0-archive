@@ -122,18 +122,17 @@ pub(in crate::ui) fn preview_text_bidi_rtl_conformance(
                     shadcn::ButtonVariant::Outline
                 };
 
-                let on_activate: fret_ui::action::OnActivate =
-                    Arc::new(move |host, action_cx, _reason| {
-                        let mut st = state_for_click.borrow_mut();
-                        st.selected_sample = i;
-                        st.anchor = 0;
-                        st.caret = 0;
-                        st.affinity = CaretAffinity::Downstream;
-                        st.pending_down = None;
-                        st.last_drag_pos = None;
-                        st.dragging = false;
-                        host.request_redraw(action_cx.window);
-                    });
+                let on_activate: fret_ui::action::OnActivate = Arc::new(move |host, _reason| {
+                    let mut st = state_for_click.borrow_mut();
+                    st.selected_sample = i;
+                    st.anchor = 0;
+                    st.caret = 0;
+                    st.affinity = CaretAffinity::Downstream;
+                    st.pending_down = None;
+                    st.last_drag_pos = None;
+                    st.dragging = false;
+                    host.request_redraw();
+                });
 
                 shadcn::Button::new(s.label)
                     .variant(variant)
@@ -223,33 +222,33 @@ pub(in crate::ui) fn preview_text_bidi_rtl_conformance(
 
     let diagnostic = {
         let state_for_handlers = state.clone();
-        let on_down: fret_ui::action::OnPointerDown = Arc::new(move |host, action_cx, down| {
+        let on_down: fret_ui::action::OnPointerDown = Arc::new(move |host, down| {
             let mut st = state_for_handlers.borrow_mut();
             st.pending_down = Some((down.position, down.modifiers.shift));
             st.last_drag_pos = Some(down.position);
             st.dragging = true;
             host.invalidate(fret_ui::Invalidation::Paint);
-            host.request_redraw(action_cx.window);
+            host.request_redraw();
             true
         });
 
         let state_for_handlers = state.clone();
-        let on_move: fret_ui::action::OnPointerMove = Arc::new(move |host, action_cx, mv| {
+        let on_move: fret_ui::action::OnPointerMove = Arc::new(move |host, mv| {
             let mut st = state_for_handlers.borrow_mut();
             if st.dragging && mv.buttons.left {
                 st.last_drag_pos = Some(mv.position);
                 host.invalidate(fret_ui::Invalidation::Paint);
-                host.request_redraw(action_cx.window);
+                host.request_redraw();
             }
             true
         });
 
         let state_for_handlers = state.clone();
-        let on_up: fret_ui::action::OnPointerUp = Arc::new(move |host, action_cx, _up| {
+        let on_up: fret_ui::action::OnPointerUp = Arc::new(move |host, _up| {
             let mut st = state_for_handlers.borrow_mut();
             st.dragging = false;
             host.invalidate(fret_ui::Invalidation::Paint);
-            host.request_redraw(action_cx.window);
+            host.request_redraw();
             true
         });
 

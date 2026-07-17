@@ -42,7 +42,7 @@ struct DialogOverlayChromeCase {
     theme: Option<WebThemeName>,
 }
 
-fn build_dialog_demo(cx: &mut ElementContext<'_, App>, open: &Model<bool>) -> AnyElement {
+fn build_dialog_demo(cx: &mut ElementContext<'_>, open: &Model<bool>) -> AnyElement {
     use shadcn::{Button, ButtonVariant, Dialog, DialogContent};
 
     Dialog::new(open.clone()).into_element(

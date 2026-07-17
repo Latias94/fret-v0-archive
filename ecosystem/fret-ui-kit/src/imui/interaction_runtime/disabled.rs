@@ -1,7 +1,7 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use fret_ui::{ElementContext, UiHost};
+use fret_ui::ElementContext;
 
 pub(in super::super) struct DisabledScopeGuard {
     depth: Rc<Cell<u32>>,
@@ -28,11 +28,11 @@ impl Drop for DisabledScopeGuard {
     }
 }
 
-pub(in super::super) fn imui_is_disabled<H: UiHost>(cx: &mut ElementContext<'_, H>) -> bool {
+pub(in super::super) fn imui_is_disabled(cx: &mut ElementContext<'_>) -> bool {
     super::disabled_scope_depth_for(cx).get() > 0
 }
 
-pub(in super::super) fn disabled_alpha_for<H: UiHost>(cx: &ElementContext<'_, H>) -> f32 {
+pub(in super::super) fn disabled_alpha_for(cx: &ElementContext<'_>) -> f32 {
     let theme = fret_ui::Theme::global(&*cx.app);
     let v = theme
         .number_by_key(crate::theme_tokens::number::COMPONENT_IMUI_DISABLED_ALPHA)

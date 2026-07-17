@@ -12,7 +12,7 @@ fn sortable_rows_reorder_using_drop_positions() {
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
 
@@ -78,7 +78,7 @@ fn sortable_rows_reorder_using_drop_positions() {
         },
     );
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let _root = run_frame(
         &mut ui,
         &mut app,
@@ -108,7 +108,7 @@ fn sortable_rows_reorder_using_drop_positions() {
 
     pointer_up_at_with_is_click(&mut ui, &mut app, &mut services, target_lower, false);
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let _root = run_frame(
         &mut ui,
         &mut app,

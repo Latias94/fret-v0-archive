@@ -2,7 +2,7 @@ use super::*;
 
 pub(super) fn handle_assert_step(
     svc: &mut UiDiagnosticsService,
-    app: &App,
+    app: &Application,
     window: AppWindowId,
     window_bounds: Rect,
     anchor_window: AppWindowId,

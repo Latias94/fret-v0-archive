@@ -1,11 +1,11 @@
 use super::*;
 use crate::UiTree;
-use crate::test_host::TestHost;
 use crate::widget::Widget;
 use fret_core::{
     AppWindowId, CaretAffinity, Color, Corners, Edges, Event, Paint, Point, Px, Rect, Scene,
     SceneOp, Size, TextConstraints, TextLineMetrics, TextMetrics, TextService,
 };
+use fret_runtime::Application;
 use fret_runtime::{Effect, PlatformCapabilities, TextInteractionSettings};
 use slotmap::KeyData;
 use std::collections::HashMap;
@@ -27,10 +27,8 @@ fn surrounding_text_snapshot_is_cached_across_frames() {
     area.caret = 2500;
     area.selection_anchor = 2500;
 
-    let s1 = <TextArea as Widget<TestHost>>::platform_text_input_snapshot(&area)
-        .expect("expected snapshot");
-    let s2 = <TextArea as Widget<TestHost>>::platform_text_input_snapshot(&area)
-        .expect("expected snapshot");
+    let s1 = <TextArea as Widget>::platform_text_input_snapshot(&area).expect("expected snapshot");
+    let s2 = <TextArea as Widget>::platform_text_input_snapshot(&area).expect("expected snapshot");
 
     let t1 = s1
         .surrounding_text
@@ -45,10 +43,8 @@ fn surrounding_text_snapshot_is_cached_across_frames() {
 
     area.caret = 2501;
     area.selection_anchor = 2501;
-    let s3 = <TextArea as Widget<TestHost>>::platform_text_input_snapshot(&area)
-        .expect("expected snapshot");
-    let s4 = <TextArea as Widget<TestHost>>::platform_text_input_snapshot(&area)
-        .expect("expected snapshot");
+    let s3 = <TextArea as Widget>::platform_text_input_snapshot(&area).expect("expected snapshot");
+    let s4 = <TextArea as Widget>::platform_text_input_snapshot(&area).expect("expected snapshot");
 
     let t3 = s3
         .surrounding_text
@@ -74,12 +70,12 @@ impl RenderTransformWrapper {
     }
 }
 
-impl Widget<TestHost> for RenderTransformWrapper {
+impl Widget for RenderTransformWrapper {
     fn render_transform(&self, _bounds: Rect) -> Option<fret_core::Transform2D> {
         Some(self.transform)
     }
 
-    fn layout(&mut self, cx: &mut crate::widget::LayoutCx<'_, TestHost>) -> Size {
+    fn layout(&mut self, cx: &mut crate::widget::LayoutCx<'_>) -> Size {
         let Some(&child) = cx.children.first() else {
             return Size::default();
         };
@@ -410,7 +406,7 @@ fn caret_is_visible_when_text_area_is_focused_and_empty() {
     ui.set_root(area);
     ui.set_focus(Some(area));
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut text = FakeTextService::default();
 
@@ -462,7 +458,7 @@ fn text_area_caret_blinks_when_enabled() {
     ui.set_root(area);
     ui.set_focus(Some(area));
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     app.set_global(TextInteractionSettings {
         caret_blink: true,
@@ -477,7 +473,7 @@ fn text_area_caret_blinks_when_enabled() {
     ui.paint_all(&mut app, &mut text, bounds, &mut scene0, 1.0);
 
     let token0 = app
-        .take_effects()
+        .flush_effects()
         .into_iter()
         .find_map(|e| match e {
             Effect::SetTimer { token, .. } => Some(token),
@@ -494,7 +490,7 @@ fn text_area_caret_blinks_when_enabled() {
     );
 
     ui.dispatch_event(&mut app, &mut text, &Event::Timer { token: token0 });
-    let _ = app.take_effects();
+    let _ = app.flush_effects();
 
     let mut scene1 = Scene::default();
     ui.paint_all(&mut app, &mut text, bounds, &mut scene1, 1.0);
@@ -533,7 +529,7 @@ fn text_area_blur_hides_caret_and_clears_preedit_before_refocus() {
     ui.set_root(area);
     ui.set_focus(Some(area));
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     app.set_global(TextInteractionSettings {
         caret_blink: true,
@@ -543,7 +539,7 @@ fn text_area_blur_hides_caret_and_clears_preedit_before_refocus() {
     let mut text = FakeTextService::default();
 
     ui.layout_all(&mut app, &mut text, bounds, 1.0);
-    let _ = app.take_effects();
+    let _ = app.flush_effects();
 
     ui.dispatch_event(
         &mut app,
@@ -557,7 +553,7 @@ fn text_area_blur_hides_caret_and_clears_preedit_before_refocus() {
     let mut focused_scene = Scene::default();
     ui.paint_all(&mut app, &mut text, bounds, &mut focused_scene, 1.0);
 
-    let focused_effects = app.take_effects();
+    let focused_effects = app.flush_effects();
     let blink_token = focused_effects
         .iter()
         .find_map(|effect| match effect {
@@ -588,7 +584,7 @@ fn text_area_blur_hides_caret_and_clears_preedit_before_refocus() {
     let mut blur_scene = Scene::default();
     ui.paint_all(&mut app, &mut text, bounds, &mut blur_scene, 1.0);
 
-    let blur_effects = app.take_effects();
+    let blur_effects = app.flush_effects();
     assert!(
         blur_effects.iter().any(|effect| matches!(
             effect,
@@ -617,7 +613,7 @@ fn text_area_blur_hides_caret_and_clears_preedit_before_refocus() {
 
     let mut refocus_scene = Scene::default();
     ui.paint_all(&mut app, &mut text, bounds, &mut refocus_scene, 1.0);
-    let _ = app.take_effects();
+    let _ = app.flush_effects();
 
     let refocus_snapshot = app
         .global::<fret_runtime::WindowTextInputSnapshotService>()
@@ -672,7 +668,7 @@ fn focused_border_color_switches_when_focus_visible_is_enabled() {
     ui.set_root(area);
     ui.set_focus(Some(area));
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut text = FakeTextService::default();
 
@@ -721,12 +717,12 @@ fn focused_border_color_switches_when_focus_visible_is_enabled() {
 }
 
 fn command_cx<'a>(
-    app: &'a mut TestHost,
+    app: &'a mut Application,
     services: &'a mut FakeTextService,
-    tree: &'a mut UiTree<TestHost>,
+    tree: &'a mut UiTree,
     node: fret_core::NodeId,
     window: fret_core::AppWindowId,
-) -> crate::widget::CommandCx<'a, TestHost> {
+) -> crate::widget::CommandCx<'a> {
     crate::widget::CommandCx {
         app,
         services,
@@ -756,7 +752,7 @@ fn text_area_hover_sets_text_cursor_effect() {
     let root = ui.create_node(TextArea::default());
     ui.set_root(root);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut text = FakeTextService::default();
 
@@ -767,7 +763,7 @@ fn text_area_hover_sets_text_cursor_effect() {
         Size::new(Px(300.0), Px(200.0)),
         1.0,
     );
-    let _ = app.take_effects();
+    let _ = app.flush_effects();
 
     ui.dispatch_event(
         &mut app,
@@ -781,7 +777,7 @@ fn text_area_hover_sets_text_cursor_effect() {
         }),
     );
 
-    let effects = app.take_effects();
+    let effects = app.flush_effects();
     assert!(
         effects.iter().any(|e| matches!(
             e,
@@ -813,16 +809,16 @@ fn right_click_focuses_and_preserves_selection_for_context_menus() {
     ui.set_root(area);
     ui.set_focus(None);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut text = AutoscrollTextService::default();
 
     ui.layout_all(&mut app, &mut text, bounds, 1.0);
-    let _ = app.take_effects();
+    let _ = app.flush_effects();
 
     let mut scene = Scene::default();
     ui.paint_all(&mut app, &mut text, bounds, &mut scene, 1.0);
-    let _ = app.take_effects();
+    let _ = app.flush_effects();
 
     ui.dispatch_event(
         &mut app,
@@ -907,7 +903,7 @@ fn selection_highlight_is_visible_for_nonempty_selection_rects() {
     ui.set_root(area);
     ui.set_focus(None);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = SelectionRectTextService::default();
 
@@ -951,17 +947,17 @@ fn ime_cursor_area_is_in_visual_space_after_render_transform() {
         ui.set_root(root);
         ui.set_focus(Some(area));
 
-        let mut app = TestHost::new();
+        let mut app = Application::new();
         app.set_global(PlatformCapabilities::default());
         let mut services = FakeTextService::default();
 
         ui.layout_all(&mut app, &mut services, bounds, 1.0);
-        let _ = app.take_effects();
+        let _ = app.flush_effects();
 
         let mut scene = Scene::default();
         ui.paint(&mut app, &mut services, root, bounds, &mut scene, 1.0);
 
-        app.take_effects()
+        app.flush_effects()
             .into_iter()
             .find_map(|e| match e {
                 Effect::ImeSetCursorArea { rect, .. } => Some(rect.origin),
@@ -992,7 +988,7 @@ fn ime_cursor_area_is_in_visual_space_after_render_transform() {
 #[test]
 fn text_area_command_availability_tracks_selection_and_clipboard_caps() {
     let window = AppWindowId::default();
-    let mut app = TestHost::new();
+    let mut app = Application::new();
 
     let mut caps = PlatformCapabilities::default();
     caps.clipboard.text.read = true;
@@ -1069,17 +1065,17 @@ fn dragging_selection_autoscrolls_horizontally_when_wrap_none() {
     ui.set_root(root);
     ui.set_focus(Some(area));
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut text = AutoscrollTextService::default();
 
     ui.layout_all(&mut app, &mut text, bounds, 1.0);
-    let _ = app.take_effects();
+    let _ = app.flush_effects();
 
     text.last_prepare_max_width = Some(Px(-1.0));
     let mut scene = Scene::default();
     ui.paint_all(&mut app, &mut text, bounds, &mut scene, 1.0);
-    let _ = app.take_effects();
+    let _ = app.flush_effects();
 
     assert!(
         text.last_prepare_max_width.is_none(),
@@ -1100,7 +1096,7 @@ fn dragging_selection_autoscrolls_horizontally_when_wrap_none() {
     );
 
     let mut token = app
-        .take_effects()
+        .flush_effects()
         .into_iter()
         .find_map(|e| match e {
             Effect::SetTimer { token, .. } => Some(token),
@@ -1122,7 +1118,7 @@ fn dragging_selection_autoscrolls_horizontally_when_wrap_none() {
             pointer_type: fret_core::PointerType::Mouse,
         }),
     );
-    let _ = app.take_effects();
+    let _ = app.flush_effects();
 
     let mut scene = Scene::default();
     ui.paint_all(&mut app, &mut text, bounds, &mut scene, 1.0);
@@ -1144,7 +1140,7 @@ fn dragging_selection_autoscrolls_horizontally_when_wrap_none() {
         ui.dispatch_event(&mut app, &mut text, &Event::Timer { token });
 
         token = app
-            .take_effects()
+            .flush_effects()
             .into_iter()
             .find_map(|e| match e {
                 Effect::SetTimer { token, .. } => Some(token),
@@ -1206,7 +1202,7 @@ fn text_area_copy_clamps_out_of_range_selection_indices() {
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
 
@@ -1224,7 +1220,7 @@ fn text_area_copy_clamps_out_of_range_selection_indices() {
     );
 
     assert!(
-        app.take_effects().iter().any(
+        app.flush_effects().iter().any(
             |e| matches!(e, Effect::ClipboardWriteText { text, .. } if text == "hello\nworld")
         ),
         "expected edit.copy to clamp indices and copy the selected text"
@@ -1244,7 +1240,7 @@ fn ime_cursor_area_moves_with_preedit_cursor() {
     ui.set_root(root);
     ui.set_focus(Some(root));
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut text = FakeTextService::default();
 
@@ -1255,12 +1251,12 @@ fn ime_cursor_area_moves_with_preedit_cursor() {
         Size::new(Px(300.0), Px(200.0)),
         1.0,
     );
-    let _ = app.take_effects();
+    let _ = app.flush_effects();
 
     fn paint_once(
-        ui: &mut UiTree<TestHost>,
+        ui: &mut UiTree,
         root: fret_core::NodeId,
-        app: &mut TestHost,
+        app: &mut Application,
         text: &mut FakeTextService,
     ) -> f32 {
         let mut scene = Scene::default();
@@ -1275,7 +1271,7 @@ fn ime_cursor_area_moves_with_preedit_cursor() {
             &mut scene,
             1.0,
         );
-        app.take_effects()
+        app.flush_effects()
             .into_iter()
             .find_map(|e| match e {
                 Effect::ImeSetCursorArea { rect, .. } => Some(rect.origin.x.0),
@@ -1321,7 +1317,7 @@ fn ime_commit_clears_preedit_state() {
     ui.set_root(root);
     ui.set_focus(Some(root));
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut text = FakeTextService::default();
 
@@ -1332,12 +1328,12 @@ fn ime_commit_clears_preedit_state() {
         Size::new(Px(300.0), Px(200.0)),
         1.0,
     );
-    let _ = app.take_effects();
+    let _ = app.flush_effects();
 
     fn paint_once(
-        ui: &mut UiTree<TestHost>,
+        ui: &mut UiTree,
         root: fret_core::NodeId,
-        app: &mut TestHost,
+        app: &mut Application,
         text: &mut FakeTextService,
     ) -> Option<f32> {
         let mut scene = Scene::default();
@@ -1352,7 +1348,7 @@ fn ime_commit_clears_preedit_state() {
             &mut scene,
             1.0,
         );
-        app.take_effects().into_iter().find_map(|e| match e {
+        app.flush_effects().into_iter().find_map(|e| match e {
             Effect::ImeSetCursorArea { rect, .. } => Some(rect.origin.x.0),
             _ => None,
         })
@@ -1374,7 +1370,7 @@ fn ime_commit_clears_preedit_state() {
         &mut text,
         &Event::Ime(fret_core::ImeEvent::Commit("abcd".to_string())),
     );
-    let _ = app.take_effects();
+    let _ = app.flush_effects();
 
     let x_after_commit = paint_once(&mut ui, root, &mut app, &mut text).unwrap_or(x_preedit);
     assert!(
@@ -1384,13 +1380,13 @@ fn ime_commit_clears_preedit_state() {
 }
 
 fn event_cx<'a>(
-    app: &'a mut TestHost,
+    app: &'a mut Application,
     services: &'a mut dyn fret_core::UiServices,
     node: fret_core::NodeId,
     window: fret_core::AppWindowId,
     bounds: Rect,
     prevented_default_actions: &'a mut fret_runtime::DefaultActionSet,
-) -> EventCx<'a, TestHost> {
+) -> EventCx<'a> {
     EventCx {
         app,
         services,
@@ -1436,7 +1432,7 @@ fn ime_commit_normalizes_newlines_to_lf() {
         Size::new(Px(300.0), Px(200.0)),
     );
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
     let mut prevented_default_actions = fret_runtime::DefaultActionSet::default();
@@ -1470,7 +1466,7 @@ fn ime_delete_surrounding_deletes_base_text_without_clearing_preedit() {
         Size::new(Px(300.0), Px(200.0)),
     );
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
     let mut prevented_default_actions = fret_runtime::DefaultActionSet::default();
@@ -1514,7 +1510,7 @@ fn ime_commit_replaces_selection_and_clears_it() {
         Size::new(Px(300.0), Px(200.0)),
     );
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
     let mut prevented_default_actions = fret_runtime::DefaultActionSet::default();
@@ -1552,7 +1548,7 @@ fn text_area_double_click_selection_respects_text_boundary_mode() {
         Size::new(Px(300.0), Px(200.0)),
     );
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
     let mut prevented_default_actions = fret_runtime::DefaultActionSet::default();
@@ -1620,7 +1616,7 @@ fn preedit_does_not_mutate_buffer_until_commit() {
         Size::new(Px(300.0), Px(200.0)),
     );
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
     let mut prevented_default_actions = fret_runtime::DefaultActionSet::default();
@@ -1668,7 +1664,7 @@ fn ime_commit_replaces_original_selection_after_preedit_starts() {
         Size::new(Px(300.0), Px(200.0)),
     );
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
     let mut prevented_default_actions = fret_runtime::DefaultActionSet::default();
@@ -1713,7 +1709,7 @@ fn clipboard_text_normalizes_newlines_to_lf() {
         Size::new(Px(300.0), Px(200.0)),
     );
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
     let mut prevented_default_actions = fret_runtime::DefaultActionSet::default();
@@ -1823,7 +1819,7 @@ fn ime_cursor_area_reflects_scroll_offset_in_paint_space() {
         Size::new(Px(300.0), Px(200.0)),
     );
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = YTextService::default();
 
@@ -1837,7 +1833,7 @@ fn ime_cursor_area_reflects_scroll_offset_in_paint_space() {
 
     fn paint_once(
         area: &mut TextArea,
-        app: &mut TestHost,
+        app: &mut Application,
         services: &mut YTextService,
         node: fret_core::NodeId,
         window: fret_core::AppWindowId,
@@ -1846,7 +1842,7 @@ fn ime_cursor_area_reflects_scroll_offset_in_paint_space() {
         let mut scene = Scene::default();
         let mut observe_model = |_id, _inv| {};
         let mut observe_global = |_id, _inv| {};
-        let mut tree = crate::tree::UiTree::<TestHost>::default();
+        let mut tree = crate::tree::UiTree::default();
 
         let mut cx = crate::widget::PaintCx {
             app,
@@ -1869,7 +1865,7 @@ fn ime_cursor_area_reflects_scroll_offset_in_paint_space() {
 
         area.paint(&mut cx);
 
-        app.take_effects()
+        app.flush_effects()
             .into_iter()
             .find_map(|e| match e {
                 Effect::ImeSetCursorArea { rect, .. } => Some(rect),
@@ -1927,14 +1923,14 @@ fn semantics_value_and_composition_include_inline_preedit() {
     ui.set_root(root);
     ui.set_focus(Some(root));
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
 
     let bounds = Rect::new(Point::new(Px(0.0), Px(0.0)), Size::new(Px(200.0), Px(80.0)));
 
     ui.layout_all(&mut app, &mut services, bounds, 1.0);
-    let _ = app.take_effects();
+    let _ = app.flush_effects();
 
     ui.dispatch_event(
         &mut app,

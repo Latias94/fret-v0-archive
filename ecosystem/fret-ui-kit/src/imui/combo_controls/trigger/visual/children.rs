@@ -1,12 +1,12 @@
 use std::sync::Arc;
 
+use fret_ui::ElementContext;
 use fret_ui::element::AnyElement;
-use fret_ui::{ElementContext, UiHost};
 
 use crate::imui::control_chrome::{self, ImUiControlPalette};
 
-pub(in crate::imui::combo_controls::trigger) fn combo_trigger_children<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(in crate::imui::combo_controls::trigger) fn combo_trigger_children(
+    cx: &mut ElementContext<'_>,
     label: Arc<str>,
     preview: Arc<str>,
     open: bool,
@@ -32,8 +32,8 @@ pub(in crate::imui::combo_controls::trigger) fn combo_trigger_children<H: UiHost
     })]
 }
 
-fn combo_trigger_state_badge<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn combo_trigger_state_badge(
+    cx: &mut ElementContext<'_>,
     open: bool,
     palette: ImUiControlPalette,
 ) -> AnyElement {

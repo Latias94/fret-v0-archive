@@ -180,19 +180,19 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
         let marketing_emails = marketing_emails.clone();
         let security_emails = security_emails.clone();
 
-        let on_activate: fret_ui::action::OnActivate = Arc::new(move |host, action_cx, _reason| {
-            let valid = registry.submit_action_host(host, &form_state);
+        let on_activate: fret_ui::action::OnActivate = Arc::new(move |host, _reason| {
+            let valid = registry.submit_action(host, &form_state);
             if !valid {
-                host.request_redraw(action_cx.window);
+                host.request_redraw();
                 return;
             }
 
             fn read_model<T: std::any::Any, R>(
-                host: &mut dyn fret_ui::action::UiActionHost,
+                host: &fret_ui::action::ActionCx<'_>,
                 model: &Model<T>,
                 f: impl FnOnce(&T) -> R,
             ) -> Option<R> {
-                host.models_mut().read(model, f).ok()
+                host.read_model(model, f)
             }
 
             let username = read_model(host, &username, |v| v.clone()).unwrap_or_default();
@@ -230,13 +230,12 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
             let pretty =
                 serde_json::to_string_pretty(&payload).unwrap_or_else(|_| "{}".to_string());
 
-            sonner.toast_message(
+            sonner.toast_message_action(
                 host,
-                action_cx.window,
                 "You submitted the following values:",
                 shadcn::ToastMessageOptions::new().description(pretty),
             );
-            host.request_redraw(action_cx.window);
+            host.request_redraw();
         });
 
         shadcn::Button::new("Submit")

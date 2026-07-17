@@ -1,15 +1,15 @@
 use fret_core::{Axis, Color, Corners, Edges, Px};
+use fret_ui::ElementContext;
 use fret_ui::element::{
     AnyElement, ContainerProps, CrossAlign, FlexItemStyle, FlexProps, LayoutStyle, Length,
     MainAlign, SizeStyle, SpacingLength,
 };
-use fret_ui::{ElementContext, UiHost};
 
 use super::super::super::super::preview::fill_preview_layout;
 use super::super::super::horizontal_bar_thumb_spacer;
 
-pub(super) fn sv_picker_thumb_overlay<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn sv_picker_thumb_overlay(
+    cx: &mut ElementContext<'_>,
     saturation: f32,
     value: f32,
 ) -> AnyElement {
@@ -91,7 +91,7 @@ pub(super) fn sv_picker_thumb_overlay<H: UiHost>(
     )
 }
 
-fn sv_thumb_vertical_spacer<H: UiHost>(cx: &mut ElementContext<'_, H>, grow: f32) -> AnyElement {
+fn sv_thumb_vertical_spacer(cx: &mut ElementContext<'_>, grow: f32) -> AnyElement {
     cx.container(
         ContainerProps {
             layout: LayoutStyle {

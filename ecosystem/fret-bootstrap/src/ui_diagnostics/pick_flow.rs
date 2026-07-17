@@ -21,7 +21,7 @@ impl UiDiagnosticsService {
         &mut self,
         pending: inspect_controller::PendingPick,
         raw_semantics: Option<&fret_core::SemanticsSnapshot>,
-        ui: &UiTree<App>,
+        ui: &UiTree,
         element_runtime: Option<&ElementRuntime>,
     ) {
         let window = pending.window;

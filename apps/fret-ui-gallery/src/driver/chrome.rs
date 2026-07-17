@@ -1,4 +1,4 @@
-use fret_app::{App, Model};
+use fret_runtime::Model;
 use fret_core::SemanticsRole;
 use fret_ui::element::AnyElement;
 use fret_ui::element::SemanticsProps;
@@ -12,7 +12,7 @@ use super::text_roles;
 use crate::spec::{CMD_APP_SETTINGS, page_meta};
 
 pub(super) fn tab_strip_view(
-    cx: &mut ElementContext<'_, App>,
+    cx: &mut ElementContext<'_>,
     disabled: bool,
     workspace_window_layout: &Model<WorkspaceWindowLayout>,
 ) -> AnyElement {
@@ -47,7 +47,7 @@ pub(super) fn tab_strip_view(
 }
 
 pub(super) fn top_bar_view(
-    cx: &mut ElementContext<'_, App>,
+    cx: &mut ElementContext<'_>,
     left: Vec<AnyElement>,
     tab_strip: Option<AnyElement>,
 ) -> AnyElement {

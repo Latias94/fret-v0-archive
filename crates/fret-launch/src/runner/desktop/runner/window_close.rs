@@ -108,7 +108,6 @@ impl<D: WinitAppDriver> WinitRunner<D> {
         }
 
         {
-            use fret_runtime::DragHost as _;
             use std::collections::HashSet;
 
             let mut visited: HashSet<fret_core::PointerId> = HashSet::new();

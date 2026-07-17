@@ -2,11 +2,7 @@ use super::*;
 
 #[test]
 fn drag_preview_ghost_follows_pointer_and_clears_on_release() {
-    fn subtree_contains_bounds(
-        ui: &UiTree<TestHost>,
-        node: fret_core::NodeId,
-        expected: Rect,
-    ) -> bool {
+    fn subtree_contains_bounds(ui: &UiTree, node: fret_core::NodeId, expected: Rect) -> bool {
         if ui.debug_node_bounds(node) == Some(expected) {
             return true;
         }
@@ -26,7 +22,7 @@ fn drag_preview_ghost_follows_pointer_and_clears_on_release() {
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
 
@@ -99,7 +95,7 @@ fn drag_preview_ghost_follows_pointer_and_clears_on_release() {
         },
     );
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let source_position_out = source_position.clone();
     let _root = run_frame(
         &mut ui,
@@ -159,7 +155,7 @@ fn drag_preview_ghost_follows_pointer_and_clears_on_release() {
 
     pointer_up_at_with_is_click(&mut ui, &mut app, &mut services, drag_point, false);
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let source_position_out = source_position.clone();
     let _root = run_frame(
         &mut ui,

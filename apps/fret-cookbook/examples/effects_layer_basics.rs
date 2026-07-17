@@ -6,6 +6,7 @@ use fret::app::prelude::*;
 use fret::component::prelude::*;
 use fret::{FretApp, shadcn};
 use fret_core::scene::{EffectChain, EffectMode, EffectStep};
+use fret_runtime::Application;
 
 const TEST_ID_ROOT: &str = "cookbook.effects_layer_basics.root";
 const TEST_ID_GROUP: &str = "cookbook.effects_layer_basics.effect_group";
@@ -68,7 +69,7 @@ struct EffectsLayerBasicsView {
 }
 
 impl View for EffectsLayerBasicsView {
-    fn init(app: &mut App, _window: WindowId) -> Self {
+    fn init(app: &mut Application, _window: WindowId) -> Self {
         Self {
             effect: app.local_state(Some(Arc::from(EffectKind::None.as_str()))),
         }

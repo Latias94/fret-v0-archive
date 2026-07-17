@@ -23,12 +23,13 @@ use fret_core::scene::{
 };
 use fret_core::{Color, Corners, Edges, EffectId, ImageColorSpace, Px};
 use fret_render::RendererCapabilities;
+use fret_runtime::Application;
 use fret_ui::element::{
     AnyElement, ContainerProps, CrossAlign, EffectLayerProps, InsetStyle, LayoutStyle, Length,
     MainAlign, Overflow, PositionStyle, RowProps, SizeStyle, SpacerProps, SpacingLength,
 };
 use fret_ui::{ElementContext, Invalidation, Theme};
-use fret_ui_assets::image_asset_cache::{ImageAssetCacheHostExt, ImageAssetKey};
+use fret_ui_assets::{image_asset_cache::ImageAssetKey, image_asset_state};
 use fret_ui_kit::custom_effects::{CustomEffectProgramV2, CustomEffectProgramV3};
 use fret_ui_kit::declarative::UiElementTestIdExt as _;
 use fret_ui_kit::declarative::action_hooks::ActionHooksExt as _;
@@ -284,12 +285,12 @@ fn generate_warp_map_rg_signed(width: u32, height: u32) -> Vec<u8> {
 }
 
 fn lens_panel(
-    cx: &mut ElementContext<'_, App>,
+    cx: &mut ElementContext<'_>,
     label: Arc<str>,
     radius: Px,
     mode: EffectMode,
     chain: EffectChain,
-) -> impl IntoUiElement<App> + use<> {
+) -> impl IntoUiElement + use<> {
     let mut outer_layout = LayoutStyle::default();
     outer_layout.size.width = Length::Px(Px(320.0));
     outer_layout.size.height = Length::Px(Px(220.0));
@@ -428,7 +429,7 @@ struct LiquidGlassModeSettings {
     use_dither: bool,
 }
 
-fn install_demo_theme(app: &mut App) {
+fn install_demo_theme(app: &mut Application) {
     shadcn::themes::apply_shadcn_new_york(
         app,
         shadcn::themes::ShadcnBaseColor::Slate,
@@ -446,7 +447,7 @@ pub fn run() -> anyhow::Result<()> {
         .map_err(anyhow::Error::from)
 }
 
-fn install_custom_effects(app: &mut App, effects: &mut dyn fret_core::CustomEffectService) {
+fn install_custom_effects(app: &mut Application, effects: &mut dyn fret_core::CustomEffectService) {
     let mut program_v2 = CustomEffectProgramV2::wgsl_utf8(CUSTOM_WARP_V2_WGSL);
     let v2 = match program_v2.ensure_registered(effects) {
         Ok(id) => Some(id),
@@ -632,7 +633,7 @@ impl LiquidGlassState {
 }
 
 impl View for LiquidGlassView {
-    fn init(app: &mut App, _window: WindowId) -> Self {
+    fn init(app: &mut Application, _window: WindowId) -> Self {
         let warp_map_size = (128u32, 128u32);
         let warp_map_rgba = generate_warp_map_rg_signed(warp_map_size.0, warp_map_size.1);
         let warp_map_key = ImageAssetKey::from_rgba8(
@@ -665,7 +666,7 @@ impl View for LiquidGlassView {
     }
 }
 
-fn view(cx: &mut ElementContext<'_, App>, st: &mut LiquidGlassState) -> Ui {
+fn view(cx: &mut ElementContext<'_>, st: &mut LiquidGlassState) -> Ui {
     let theme = Theme::global(&*cx.app).snapshot();
     let theme_stage = theme.clone();
     let viewport = cx.environment_viewport_bounds(Invalidation::Layout);
@@ -794,17 +795,16 @@ fn view(cx: &mut ElementContext<'_, App>, st: &mut LiquidGlassState) -> Ui {
         cx.request_animation_frame();
     }
 
-    let warp_image = cx.app.with_image_asset_cache(|cache, app| {
-        cache.use_rgba8_keyed(
-            app,
-            cx.window,
-            st.warp_map_key,
-            st.warp_map_size.0,
-            st.warp_map_size.1,
-            st.warp_map_rgba.as_ref().as_slice(),
-            ImageColorSpace::Linear,
-        )
-    });
+    let (warp_image_key, warp_image, _status) = image_asset_state::use_rgba8_image_state(
+        cx.app,
+        cx.window,
+        st.warp_map_size.0,
+        st.warp_map_size.1,
+        st.warp_map_rgba.as_ref().as_slice(),
+        ImageColorSpace::Linear,
+    )
+    .expect("image asset resources should be available while rendering the warp map");
+    debug_assert_eq!(warp_image_key, st.warp_map_key);
     let warp_map_loaded = warp_image.is_some();
 
     let renderer_caps = cx.app.global::<RendererCapabilities>().cloned();

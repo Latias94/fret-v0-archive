@@ -2,12 +2,12 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use fret_runtime::{
-    ActionId, CommandId, CommandMeta, CommandScope, InputContext, InputDispatchPhase,
-    KeymapService, Platform, PlatformCapabilities, WindowCommandGatingSnapshot, format_sequence,
+    ActionId, Application, CommandId, CommandMeta, CommandScope, InputContext, InputDispatchPhase,
+    Platform, PlatformCapabilities, WindowCommandGatingSnapshot, format_sequence,
 };
-use fret_ui::{ElementContext, UiHost};
+use fret_ui::ElementContext;
 
-pub fn default_fallback_input_context<H: UiHost>(app: &H) -> InputContext {
+pub fn default_fallback_input_context(app: &Application) -> InputContext {
     let caps = app
         .global::<PlatformCapabilities>()
         .cloned()
@@ -16,7 +16,7 @@ pub fn default_fallback_input_context<H: UiHost>(app: &H) -> InputContext {
 }
 
 /// Best-effort input context for global command discovery surfaces such as command palettes.
-pub fn command_palette_input_context<H: UiHost>(app: &H) -> InputContext {
+pub fn command_palette_input_context(app: &Application) -> InputContext {
     let caps = app
         .global::<PlatformCapabilities>()
         .cloned()
@@ -104,8 +104,8 @@ impl CommandCatalogItem {
     }
 }
 
-pub fn command_presentation_for_window<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn command_presentation_for_window(
+    cx: &mut ElementContext<'_>,
     command: &CommandId,
 ) -> CommandPresentation {
     command_presentation_for_window_with_platform(cx, command, Platform::current())
@@ -137,14 +137,14 @@ pub enum CommandCatalogEntry {
     Group(CommandCatalogGroup),
 }
 
-pub fn command_catalog_entries_from_host_commands<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn command_catalog_entries_from_host_commands(
+    cx: &mut ElementContext<'_>,
 ) -> Vec<CommandCatalogEntry> {
     command_catalog_entries_from_host_commands_with_options(cx, CommandCatalogOptions::default())
 }
 
-pub fn command_catalog_entries_from_host_commands_with_options<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn command_catalog_entries_from_host_commands_with_options(
+    cx: &mut ElementContext<'_>,
     options: CommandCatalogOptions,
 ) -> Vec<CommandCatalogEntry> {
     cx.request_all_window_command_action_availability();
@@ -165,8 +165,8 @@ pub fn command_catalog_entries_from_host_commands_with_options<H: UiHost>(
     command_catalog_entries_from_host_commands_with_gating_snapshot(cx, options, &gating)
 }
 
-pub fn command_catalog_entries_from_host_commands_with_gating_snapshot<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn command_catalog_entries_from_host_commands_with_gating_snapshot(
+    cx: &mut ElementContext<'_>,
     options: CommandCatalogOptions,
     gating: &WindowCommandGatingSnapshot,
 ) -> Vec<CommandCatalogEntry> {
@@ -235,7 +235,7 @@ pub trait ElementCommandGatingExt {
     fn dispatch_action_if_enabled(&mut self, action: ActionId) -> bool;
 }
 
-impl<H: UiHost> ElementCommandGatingExt for ElementContext<'_, H> {
+impl ElementCommandGatingExt for ElementContext<'_> {
     fn command_is_enabled(&self, command: &CommandId) -> bool {
         let fallback_input_ctx = default_fallback_input_context(&*self.app);
         render_command_is_enabled_for_window(&*self.app, self.window, command, fallback_input_ctx)
@@ -283,8 +283,8 @@ impl<H: UiHost> ElementCommandGatingExt for ElementContext<'_, H> {
     }
 }
 
-fn render_command_is_enabled_for_window<H: UiHost>(
-    app: &H,
+fn render_command_is_enabled_for_window(
+    app: &Application,
     window: fret_core::AppWindowId,
     command: &CommandId,
     fallback_input_ctx: InputContext,
@@ -311,8 +311,8 @@ fn render_command_is_enabled_for_window<H: UiHost>(
     }
 }
 
-fn command_catalog_item_from_meta_with_gating<H: UiHost>(
-    app: &H,
+fn command_catalog_item_from_meta_with_gating(
+    app: &Application,
     gating: &WindowCommandGatingSnapshot,
     id: &CommandId,
     meta: &CommandMeta,
@@ -338,8 +338,8 @@ fn command_catalog_item_from_meta_with_gating<H: UiHost>(
     item
 }
 
-fn command_presentation_for_window_with_platform<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn command_presentation_for_window_with_platform(
+    cx: &mut ElementContext<'_>,
     command: &CommandId,
     platform: Platform,
 ) -> CommandPresentation {
@@ -352,8 +352,8 @@ fn command_presentation_for_window_with_platform<H: UiHost>(
     command_presentation_from_meta_with_gating(&*cx.app, &gating, command, meta)
 }
 
-fn command_presentation_from_meta_with_gating<H: UiHost>(
-    app: &H,
+fn command_presentation_from_meta_with_gating(
+    app: &Application,
     gating: &WindowCommandGatingSnapshot,
     command: &CommandId,
     meta: Option<&CommandMeta>,
@@ -374,39 +374,46 @@ fn command_presentation_from_meta_with_gating<H: UiHost>(
     }
 }
 
-fn command_shortcut_label_with_gating<H: UiHost>(
-    app: &H,
+fn command_shortcut_label_with_gating(
+    app: &Application,
     gating: &WindowCommandGatingSnapshot,
     command: &CommandId,
     meta: Option<&CommandMeta>,
 ) -> Option<Arc<str>> {
     let input_ctx = gating.input_ctx();
-    app.global::<KeymapService>()
-        .and_then(|svc| {
-            svc.keymap
+    app.read_optional_resource(
+        app.app_scope(),
+        fret_runtime::ui_resources::KEYMAP,
+        |service| {
+            service
+                .keymap
                 .display_shortcut_for_command_sequence_with_key_contexts(
                     input_ctx,
                     gating.key_contexts(),
                     command,
                 )
+        },
+    )
+    .ok()
+    .flatten()
+    .flatten()
+    .or_else(|| {
+        meta.and_then(|meta| {
+            meta.default_keybindings
+                .iter()
+                .find(|binding| {
+                    binding.platform.matches(input_ctx.platform)
+                        && binding.when.as_ref().is_none_or(|when| {
+                            when.eval_with_key_contexts(input_ctx, gating.key_contexts())
+                        })
+                })
+                .map(|binding| binding.sequence.clone())
         })
-        .or_else(|| {
-            meta.and_then(|meta| {
-                meta.default_keybindings
-                    .iter()
-                    .find(|binding| {
-                        binding.platform.matches(input_ctx.platform)
-                            && binding.when.as_ref().is_none_or(|when| {
-                                when.eval_with_key_contexts(input_ctx, gating.key_contexts())
-                            })
-                    })
-                    .map(|binding| binding.sequence.clone())
-            })
-        })
-        .map(|seq| Arc::from(format_sequence(input_ctx.platform, &seq)))
+    })
+    .map(|seq| Arc::from(format_sequence(input_ctx.platform, &seq)))
 }
 
-fn fallback_input_context_for_platform<H: UiHost>(app: &H, platform: Platform) -> InputContext {
+fn fallback_input_context_for_platform(app: &Application, platform: Platform) -> InputContext {
     let mut input_ctx = default_fallback_input_context(app);
     input_ctx.platform = platform;
     input_ctx
@@ -427,8 +434,8 @@ mod tests {
 
     use std::collections::HashMap;
 
-    use fret_app::App;
     use fret_core::{AppWindowId, KeyCode, Modifiers, Point, Px, Rect, Size};
+    use fret_runtime::Application;
     use fret_runtime::{
         CommandScope, DefaultKeybinding, KeyChord, PlatformFilter,
         WindowCommandActionAvailabilityService, WindowCommandEnabledService,
@@ -457,7 +464,7 @@ mod tests {
     #[test]
     fn host_command_entries_respect_window_command_enabled_overrides() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let cmd = CommandId::from("test.disabled-command");
         app.commands_mut()
@@ -481,7 +488,7 @@ mod tests {
     #[test]
     fn host_command_entries_respect_widget_action_availability_snapshot() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let cmd = CommandId::from("test.widget-action");
         app.commands_mut().register(
@@ -513,7 +520,7 @@ mod tests {
     #[test]
     fn host_command_entries_prefer_window_command_gating_snapshot_when_present() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let cmd = CommandId::from("test.widget-action");
         app.commands_mut().register(
@@ -561,7 +568,7 @@ mod tests {
     #[test]
     fn render_time_command_gating_ignores_widget_action_availability_feedback() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let cmd = CommandId::from("test.widget-action");
         app.commands_mut().register(
@@ -642,7 +649,7 @@ mod tests {
     #[test]
     fn command_presentation_uses_default_keybindings_when_keymap_service_is_missing() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let cmd = CommandId::from("test.open");
         let chord = KeyChord::new(
@@ -673,7 +680,7 @@ mod tests {
     #[test]
     fn command_presentation_respects_window_command_enabled_overrides() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let cmd = CommandId::from("test.disabled");
         app.commands_mut()

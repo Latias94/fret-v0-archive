@@ -1,4 +1,3 @@
-use std::marker::PhantomData;
 use std::sync::Arc;
 use std::time::Duration;
 use std::{cell::Cell, rc::Rc};
@@ -13,7 +12,7 @@ use fret_ui::element::{
     ScrollProps, SemanticFlexProps, SemanticsDecoration, StackProps, VisualTransformProps,
 };
 use fret_ui::overlay_placement::{Align, Side};
-use fret_ui::{ElementContext, Invalidation, Theme, UiHost};
+use fret_ui::{ElementContext, Invalidation, Theme};
 use fret_ui_kit::declarative::model_watch::ModelWatchExt as _;
 use fret_ui_kit::declarative::{primary_pointer_can_hover, scheduling, style as decl_style};
 use fret_ui_kit::headless::safe_hover;
@@ -396,8 +395,8 @@ fn popover_open_change_events(
     (changed, completed)
 }
 
-fn popover_hover_last_pointer_model<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn popover_hover_last_pointer_model(
+    cx: &mut ElementContext<'_>,
     popover_id: fret_ui::elements::GlobalElementId,
 ) -> Model<Option<Point>> {
     cx.model_for(popover_id, || None::<Point>)
@@ -542,10 +541,10 @@ impl Popover {
     }
 
     /// Default typed root constructor for the common uncontrolled popover authoring path.
-    pub fn new<H: UiHost>(
-        cx: &mut ElementContext<'_, H>,
-        trigger: impl IntoUiElement<H>,
-        content: impl IntoUiElement<H>,
+    pub fn new(
+        cx: &mut ElementContext<'_>,
+        trigger: impl IntoUiElement,
+        content: impl IntoUiElement,
     ) -> Self {
         let trigger = trigger.into_element(cx);
         let content = content.into_element(cx);
@@ -553,11 +552,7 @@ impl Popover {
     }
 
     /// Explicit raw root seam for already-landed trigger/content elements.
-    pub fn new_raw<H: UiHost>(
-        cx: &mut ElementContext<'_, H>,
-        trigger: AnyElement,
-        content: AnyElement,
-    ) -> Self {
+    pub fn new_raw(cx: &mut ElementContext<'_>, trigger: AnyElement, content: AnyElement) -> Self {
         Self::new_controllable_raw(cx, None, false, trigger, content)
     }
 
@@ -565,12 +560,12 @@ impl Popover {
     ///
     /// Note: If `open` is `None`, the internal model is stored in element state at the call site.
     /// Call this from a stable subtree (key the parent node if needed).
-    pub fn new_controllable<H: UiHost>(
-        cx: &mut ElementContext<'_, H>,
+    pub fn new_controllable(
+        cx: &mut ElementContext<'_>,
         open: Option<Model<bool>>,
         default_open: bool,
-        trigger: impl IntoUiElement<H>,
-        content: impl IntoUiElement<H>,
+        trigger: impl IntoUiElement,
+        content: impl IntoUiElement,
     ) -> Self {
         let trigger = trigger.into_element(cx);
         let content = content.into_element(cx);
@@ -579,8 +574,8 @@ impl Popover {
 
     /// Explicit advanced seam for authoring against a controlled/uncontrolled open model while
     /// still supplying trigger/content manually through `into_element(...)`.
-    pub fn from_open_controllable<H: UiHost>(
-        cx: &mut ElementContext<'_, H>,
+    pub fn from_open_controllable(
+        cx: &mut ElementContext<'_>,
         open: Option<Model<bool>>,
         default_open: bool,
     ) -> Self {
@@ -593,8 +588,8 @@ impl Popover {
 
     /// Explicit raw root seam for controlled/uncontrolled authoring with already-landed
     /// trigger/content parts.
-    pub fn new_controllable_raw<H: UiHost>(
-        cx: &mut ElementContext<'_, H>,
+    pub fn new_controllable_raw(
+        cx: &mut ElementContext<'_>,
         open: Option<Model<bool>>,
         default_open: bool,
         trigger: AnyElement,
@@ -873,21 +868,21 @@ impl Popover {
     }
 
     #[track_caller]
-    pub fn into_element_with<H: UiHost>(
+    pub fn into_element_with(
         self,
-        cx: &mut ElementContext<'_, H>,
-        trigger: impl FnOnce(&mut ElementContext<'_, H>) -> AnyElement,
-        content: impl FnOnce(&mut ElementContext<'_, H>) -> AnyElement,
+        cx: &mut ElementContext<'_>,
+        trigger: impl FnOnce(&mut ElementContext<'_>) -> AnyElement,
+        content: impl FnOnce(&mut ElementContext<'_>) -> AnyElement,
     ) -> AnyElement {
         self.into_element_with_anchor(cx, trigger, move |cx, _anchor| content(cx))
     }
 
     #[track_caller]
-    pub fn into_element_with_anchor<H: UiHost>(
+    pub fn into_element_with_anchor(
         self,
-        cx: &mut ElementContext<'_, H>,
-        trigger: impl FnOnce(&mut ElementContext<'_, H>) -> AnyElement,
-        content: impl FnOnce(&mut ElementContext<'_, H>, fret_core::Rect) -> AnyElement,
+        cx: &mut ElementContext<'_>,
+        trigger: impl FnOnce(&mut ElementContext<'_>) -> AnyElement,
+        content: impl FnOnce(&mut ElementContext<'_>, fret_core::Rect) -> AnyElement,
     ) -> AnyElement {
         cx.scope(|cx| {
             let theme = Theme::global(&*cx.app).snapshot();
@@ -906,8 +901,8 @@ impl Popover {
                     trigger_id,
                     Arc::new({
                         let open = self.open.clone();
-                        move |host, _acx, _reason| {
-                            let _ = host.models_mut().update(&open, |v| *v = !*v);
+                        move |action_cx, _reason| {
+                            let _ = action_cx.update_model(&open, |v| *v = !*v);
                         }
                     }),
                 );
@@ -1420,13 +1415,12 @@ impl Popover {
                     let hover_last_pointer = hover_last_pointer
                         .clone()
                         .expect("hover pointer model should exist when open_on_hover=true");
-                    request.dismissible_on_pointer_move = Some(Arc::new(move |host, _acx, mv| {
+                    request.dismissible_on_pointer_move = Some(Arc::new(move |pointer_cx, mv| {
                         if mv.pointer_type == fret_core::PointerType::Touch {
                             return false;
                         }
-                        let _ = host
-                            .models_mut()
-                            .update(&hover_last_pointer, |v| *v = Some(mv.position));
+                        let _ = pointer_cx
+                            .update_model(&hover_last_pointer, |v| *v = Some(mv.position));
                         false
                     }));
                 }
@@ -1437,11 +1431,9 @@ impl Popover {
             radix_popover::apply_popover_trigger_a11y(trigger, is_open, dialog_id_for_trigger)
         })
     }
-}
 
-impl<H: UiHost> IntoUiElement<H> for Popover {
     #[track_caller]
-    fn into_element(mut self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(mut self, cx: &mut ElementContext<'_>) -> AnyElement {
         let trigger = self
             .trigger_child
             .take()
@@ -1451,6 +1443,13 @@ impl<H: UiHost> IntoUiElement<H> for Popover {
             .take()
             .expect("Popover::into_element(cx) requires trigger/content; use Popover::new(...) / Popover::new_controllable(...) or the advanced from_open(...).into_element_with(...) seam");
         self.into_element_with(cx, move |_cx| trigger, move |_cx| content)
+    }
+}
+
+impl IntoUiElement for Popover {
+    #[track_caller]
+    fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
+        Popover::into_element(self, cx)
     }
 }
 
@@ -1480,10 +1479,9 @@ pub struct PopoverTrigger {
     auto_toggle: bool,
 }
 
-pub struct PopoverTriggerBuild<H, T> {
+pub struct PopoverTriggerBuild<T> {
     child: Option<T>,
     auto_toggle: bool,
-    _phantom: PhantomData<fn() -> H>,
 }
 
 impl PopoverTrigger {
@@ -1495,14 +1493,13 @@ impl PopoverTrigger {
     }
 
     /// Builder-first variant that late-lands the trigger child at `into_element(cx)` time.
-    pub fn build<H: UiHost, T>(child: T) -> PopoverTriggerBuild<H, T>
+    pub fn build<T>(child: T) -> PopoverTriggerBuild<T>
     where
-        T: IntoUiElement<H>,
+        T: IntoUiElement,
     {
         PopoverTriggerBuild {
             child: Some(child),
             auto_toggle: true,
-            _phantom: PhantomData,
         }
     }
 
@@ -1516,7 +1513,7 @@ impl PopoverTrigger {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let child = self.child;
         let auto_toggle = self.auto_toggle;
         cx.state_for(child.id, PopoverTriggerContract::default, |st| {
@@ -1526,9 +1523,9 @@ impl PopoverTrigger {
     }
 }
 
-impl<H: UiHost, T> PopoverTriggerBuild<H, T>
+impl<T> PopoverTriggerBuild<T>
 where
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     /// Mirrors [`PopoverTrigger::auto_toggle`] on the late-landing builder path.
     pub fn auto_toggle(mut self, auto_toggle: bool) -> Self {
@@ -1537,7 +1534,7 @@ where
     }
 
     #[track_caller]
-    pub fn into_trigger(self, cx: &mut ElementContext<'_, H>) -> PopoverTrigger {
+    pub fn into_trigger(self, cx: &mut ElementContext<'_>) -> PopoverTrigger {
         PopoverTrigger::new(
             self.child
                 .expect("expected popover trigger child")
@@ -1547,17 +1544,17 @@ where
     }
 
     #[track_caller]
-    pub fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         self.into_trigger(cx).into_element(cx)
     }
 }
 
-impl<H: UiHost, T> IntoUiElement<H> for PopoverTriggerBuild<H, T>
+impl<T> IntoUiElement for PopoverTriggerBuild<T>
 where
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     #[track_caller]
-    fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         PopoverTriggerBuild::into_element(self, cx)
     }
 }
@@ -1571,9 +1568,8 @@ pub struct PopoverAnchor {
     child: AnyElement,
 }
 
-pub struct PopoverAnchorBuild<H, T> {
+pub struct PopoverAnchorBuild<T> {
     child: Option<T>,
-    _phantom: PhantomData<fn() -> H>,
 }
 
 impl PopoverAnchor {
@@ -1585,14 +1581,11 @@ impl PopoverAnchor {
     ///
     /// If you need the anchor ID before final landing, call [`PopoverAnchorBuild::into_anchor`] or
     /// keep using [`PopoverAnchor::new`] with an already-landed child.
-    pub fn build<H: UiHost, T>(child: T) -> PopoverAnchorBuild<H, T>
+    pub fn build<T>(child: T) -> PopoverAnchorBuild<T>
     where
-        T: IntoUiElement<H>,
+        T: IntoUiElement,
     {
-        PopoverAnchorBuild {
-            child: Some(child),
-            _phantom: PhantomData,
-        }
+        PopoverAnchorBuild { child: Some(child) }
     }
 
     pub fn element_id(&self) -> fret_ui::elements::GlobalElementId {
@@ -1600,17 +1593,17 @@ impl PopoverAnchor {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, _cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, _cx: &mut ElementContext<'_>) -> AnyElement {
         self.child
     }
 }
 
-impl<H: UiHost, T> PopoverAnchorBuild<H, T>
+impl<T> PopoverAnchorBuild<T>
 where
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     #[track_caller]
-    pub fn into_anchor(self, cx: &mut ElementContext<'_, H>) -> PopoverAnchor {
+    pub fn into_anchor(self, cx: &mut ElementContext<'_>) -> PopoverAnchor {
         PopoverAnchor::new(
             self.child
                 .expect("expected popover anchor child")
@@ -1619,17 +1612,17 @@ where
     }
 
     #[track_caller]
-    pub fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         self.into_anchor(cx).into_element(cx)
     }
 }
 
-impl<H: UiHost, T> IntoUiElement<H> for PopoverAnchorBuild<H, T>
+impl<T> IntoUiElement for PopoverAnchorBuild<T>
 where
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     #[track_caller]
-    fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         PopoverAnchorBuild::into_element(self, cx)
     }
 }
@@ -1665,11 +1658,11 @@ impl PopoverContent {
 
     /// Builder-first variant that late-lands popover content children at `into_element(cx)` time.
     #[track_caller]
-    pub fn build<H: UiHost, I, F, T>(cx: &mut ElementContext<'_, H>, f: F) -> Self
+    pub fn build<I, F, T>(cx: &mut ElementContext<'_>, f: F) -> Self
     where
-        F: FnOnce(&mut ElementContext<'_, H>) -> I,
+        F: FnOnce(&mut ElementContext<'_>) -> I,
         I: IntoIterator<Item = T>,
-        T: IntoUiElement<H>,
+        T: IntoUiElement,
     {
         let children = f(cx)
             .into_iter()
@@ -1700,7 +1693,7 @@ impl PopoverContent {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app);
         let chrome = popover_content_chrome().merge(self.chrome);
         let props = decl_style::container_props(theme, chrome, self.layout);
@@ -1746,7 +1739,7 @@ impl PopoverHeader {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let props = decl_style::container_props(
             Theme::global(&*cx.app),
             ChromeRefinement::default(),
@@ -1790,7 +1783,7 @@ impl PopoverTitle {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).snapshot();
         let fg = theme.color_token("popover.foreground");
 
@@ -1941,7 +1934,7 @@ impl PopoverDescription {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).snapshot();
 
         match self.content {
@@ -1979,7 +1972,6 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     use crate::test_support::render_overlay_frame;
-    use fret_app::App;
     use fret_core::{
         AppWindowId, Corners, MouseButton, PathCommand, Point, Rect, Scene, Size as CoreSize,
         SvgId, SvgService,
@@ -1989,8 +1981,9 @@ mod tests {
     };
     use fret_core::{KeyCode, Modifiers, Transform2D};
     use fret_core::{PathConstraints, PathId, PathMetrics, PathService, PathStyle};
-    use fret_runtime::Effect;
-    use fret_runtime::FrameId;
+    use fret_runtime::{
+        Application, BindingV1, Effect, FrameId, KeySpecV1, Keymap, KeymapFileV1, KeymapService,
+    };
     use fret_ui::UiTree;
     use fret_ui::element::{
         ContainerProps, CrossAlign, ElementKind, FlexProps, HoverRegionProps, LayoutStyle, Length,
@@ -2022,7 +2015,7 @@ mod tests {
     #[test]
     fn popover_trigger_build_push_ui_accepts_late_landed_child() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             CoreSize::new(Px(200.0), Px(120.0)),
@@ -2041,7 +2034,7 @@ mod tests {
     #[test]
     fn popover_description_scopes_inherited_text_style() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             CoreSize::new(Px(320.0), Px(120.0)),
@@ -2074,7 +2067,7 @@ mod tests {
     #[test]
     fn popover_description_children_preserve_shared_text_role_contracts() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             CoreSize::new(Px(320.0), Px(160.0)),
@@ -2106,7 +2099,7 @@ mod tests {
     #[test]
     fn popover_title_children_patch_rich_text_with_title_typography() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             CoreSize::new(Px(320.0), Px(140.0)),
@@ -2151,7 +2144,7 @@ mod tests {
     #[test]
     fn popover_title_children_preserve_shared_text_role_contracts() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             CoreSize::new(Px(320.0), Px(140.0)),
@@ -2178,7 +2171,7 @@ mod tests {
     #[test]
     fn popover_header_inner_stack_is_fill_width_for_wrapping_text() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             CoreSize::new(Px(320.0), Px(120.0)),
@@ -2211,7 +2204,7 @@ mod tests {
     #[test]
     fn popover_anchor_build_push_ui_accepts_late_landed_child() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             CoreSize::new(Px(200.0), Px(120.0)),
@@ -2237,8 +2230,8 @@ mod tests {
         }
 
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
 
@@ -2267,24 +2260,23 @@ mod tests {
                 ])
                 .test_id("popover-build-panel");
 
-                let trigger: PopoverTriggerBuild<App, _> =
-                    PopoverTrigger::build(cx.pressable_with_id(
-                        PressableProps {
-                            layout: {
-                                let mut layout = LayoutStyle::default();
-                                layout.size.width = Length::Px(Px(120.0));
-                                layout.size.height = Length::Px(Px(40.0));
-                                layout
-                            },
-                            enabled: true,
-                            focusable: true,
-                            ..Default::default()
+                let trigger: PopoverTriggerBuild<_> = PopoverTrigger::build(cx.pressable_with_id(
+                    PressableProps {
+                        layout: {
+                            let mut layout = LayoutStyle::default();
+                            layout.size.width = Length::Px(Px(120.0));
+                            layout.size.height = Length::Px(Px(40.0));
+                            layout
                         },
-                        move |cx, _st, id| {
-                            trigger_id.set(Some(id));
-                            vec![cx.container(ContainerProps::default(), |_cx| Vec::new())]
-                        },
-                    ));
+                        enabled: true,
+                        focusable: true,
+                        ..Default::default()
+                    },
+                    move |cx, _st, id| {
+                        trigger_id.set(Some(id));
+                        vec![cx.container(ContainerProps::default(), |_cx| Vec::new())]
+                    },
+                ));
                 let popover =
                     Popover::new_controllable(cx, Some(open.clone()), false, trigger, content)
                         .into_element(cx);
@@ -2332,7 +2324,7 @@ mod tests {
     #[test]
     fn popover_from_open_controllable_uses_controlled_model_when_provided() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             CoreSize::new(Px(200.0), Px(120.0)),
@@ -2349,7 +2341,7 @@ mod tests {
     #[test]
     fn popover_from_open_controllable_applies_default_open() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             CoreSize::new(Px(200.0), Px(120.0)),
@@ -2369,7 +2361,7 @@ mod tests {
     #[test]
     fn popover_new_into_element_accepts_late_landed_trigger_and_content() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             CoreSize::new(Px(200.0), Px(120.0)),
@@ -2387,7 +2379,7 @@ mod tests {
     #[test]
     fn popover_content_build_accepts_late_landed_children() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             CoreSize::new(Px(200.0), Px(120.0)),
@@ -2410,7 +2402,7 @@ mod tests {
     #[test]
     fn popover_content_does_not_stretch_children_by_default() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             CoreSize::new(Px(320.0), Px(200.0)),
@@ -2477,7 +2469,7 @@ mod tests {
     #[test]
     fn popover_size_hint_reads_hover_region_max_height() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             CoreSize::new(Px(320.0), Px(240.0)),
@@ -2525,7 +2517,7 @@ mod tests {
     #[test]
     fn popover_size_hint_reads_command_list_scroll_max_height() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         crate::facade::themes::apply_shadcn_new_york(
             &mut app,
             crate::facade::themes::ShadcnBaseColor::Neutral,
@@ -2568,7 +2560,7 @@ mod tests {
     #[test]
     fn popover_size_hint_keeps_combobox_placement_on_bottom_when_it_fits() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         crate::facade::themes::apply_shadcn_new_york(
             &mut app,
             crate::facade::themes::ShadcnBaseColor::Neutral,
@@ -2672,8 +2664,8 @@ mod tests {
         }
 
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
 
@@ -2687,7 +2679,7 @@ mod tests {
             CoreSize::new(Px(800.0), Px(600.0)),
         );
 
-        let render_frame = |ui: &mut UiTree<App>, app: &mut App, services: &mut FakeServices| {
+        let render_frame = |ui: &mut UiTree, app: &mut Application, services: &mut FakeServices| {
             let trigger_id = trigger_id.clone();
             let content_id = content_id.clone();
             let _ = render_overlay_frame(
@@ -2788,8 +2780,8 @@ mod tests {
         }
 
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
 
@@ -2803,7 +2795,7 @@ mod tests {
             CoreSize::new(Px(800.0), Px(600.0)),
         );
 
-        let render_frame = |ui: &mut UiTree<App>, app: &mut App, services: &mut FakeServices| {
+        let render_frame = |ui: &mut UiTree, app: &mut Application, services: &mut FakeServices| {
             let trigger_id = trigger_id.clone();
             let content_id = content_id.clone();
             let _ = render_overlay_frame(
@@ -2979,8 +2971,8 @@ mod tests {
     }
 
     fn render_popover_frame(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn fret_core::UiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -3080,8 +3072,8 @@ mod tests {
     #[test]
     fn popover_content_keeps_command_children_fill_width() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(false);
@@ -3095,7 +3087,7 @@ mod tests {
             CoreSize::new(Px(800.0), Px(600.0)),
         );
 
-        let render_frame = |ui: &mut UiTree<App>, app: &mut App, services: &mut FakeServices| {
+        let render_frame = |ui: &mut UiTree, app: &mut Application, services: &mut FakeServices| {
             let _ = render_overlay_frame(
                 ui,
                 app,
@@ -3209,8 +3201,8 @@ mod tests {
     }
 
     fn render_popover_frame_with_auto_focus_hooks(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn fret_core::UiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -3317,8 +3309,8 @@ mod tests {
     }
 
     fn render_popover_frame_with_open_auto_focus_redirect_target(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn fret_core::UiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -3445,8 +3437,8 @@ mod tests {
     #[test]
     fn popover_open_auto_focus_can_be_prevented() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(false);
@@ -3459,7 +3451,7 @@ mod tests {
 
         let calls = Arc::new(AtomicUsize::new(0));
         let calls_for_handler = calls.clone();
-        let handler: OnOpenAutoFocus = Arc::new(move |_host, _action_cx, req| {
+        let handler: OnOpenAutoFocus = Arc::new(move |_focus_cx, req| {
             calls_for_handler.fetch_add(1, Ordering::SeqCst);
             req.prevent_default();
         });
@@ -3536,8 +3528,8 @@ mod tests {
     #[test]
     fn popover_open_auto_focus_can_be_redirected() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(false);
@@ -3553,13 +3545,13 @@ mod tests {
 
         let calls = Arc::new(AtomicUsize::new(0));
         let calls_for_handler = calls.clone();
-        let handler: OnOpenAutoFocus = Arc::new(move |host, _action_cx, req| {
+        let handler: OnOpenAutoFocus = Arc::new(move |focus_cx, req| {
             calls_for_handler.fetch_add(1, Ordering::SeqCst);
             let id = *redirect_focus_id_for_handler
                 .lock()
                 .unwrap_or_else(|e| e.into_inner());
             if let Some(id) = id {
-                host.request_focus(id);
+                focus_cx.request_focus(id);
             }
             req.prevent_default();
         });
@@ -3640,8 +3632,8 @@ mod tests {
     #[test]
     fn popover_close_auto_focus_can_be_prevented_and_redirected() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(true);
@@ -3658,13 +3650,13 @@ mod tests {
 
         let calls = Arc::new(AtomicUsize::new(0));
         let calls_for_handler = calls.clone();
-        let handler: OnCloseAutoFocus = Arc::new(move |host, _action_cx, req| {
+        let handler: OnCloseAutoFocus = Arc::new(move |focus_cx, req| {
             calls_for_handler.fetch_add(1, Ordering::SeqCst);
             let id = *underlay_id_for_handler
                 .lock()
                 .unwrap_or_else(|e| e.into_inner());
             if let Some(id) = id {
-                host.request_focus(id);
+                focus_cx.request_focus(id);
             }
             req.prevent_default();
         });
@@ -3761,8 +3753,8 @@ mod tests {
     #[test]
     fn popover_can_consume_outside_pointer_down_events() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(true);
@@ -3879,8 +3871,8 @@ mod tests {
     #[test]
     fn popover_outside_press_can_be_intercepted() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(true);
@@ -3892,7 +3884,7 @@ mod tests {
             Cell<Option<fret_ui_kit::primitives::dismissable_layer::DismissReason>>,
         > = Rc::new(Cell::new(None));
         let dismiss_reason_cell = dismiss_reason.clone();
-        let handler: OnDismissRequest = Arc::new(move |_host, _cx, req| {
+        let handler: OnDismissRequest = Arc::new(move |_action_cx, req| {
             dismiss_reason_cell.set(Some(req.reason));
             req.prevent_default();
         });
@@ -4038,8 +4030,8 @@ mod tests {
     #[test]
     fn popover_trigger_exposes_expanded_and_controls_semantics() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(false);
@@ -4155,8 +4147,8 @@ mod tests {
     #[test]
     fn popover_trigger_keeps_authored_button_semantics_when_avatar_is_nested_child() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         crate::shadcn_themes::apply_shadcn_new_york(
@@ -4252,8 +4244,8 @@ mod tests {
     }
 
     fn render_popover_in_clipped_surface_frame(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn fret_core::UiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -4356,8 +4348,8 @@ mod tests {
     #[test]
     fn popover_outside_press_closes_without_overriding_new_focus() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(false);
@@ -4538,8 +4530,8 @@ mod tests {
     #[test]
     fn popover_portal_escapes_overflow_clip_ancestor() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(false);
@@ -4655,8 +4647,8 @@ mod tests {
     #[test]
     fn popover_arrow_is_hit_testable_and_does_not_dismiss_on_click() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(false);
@@ -4794,8 +4786,8 @@ mod tests {
     #[test]
     fn popover_anchor_override_changes_anchor_rect_passed_to_content() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open_model = app.models_mut().insert(false);
@@ -4810,7 +4802,7 @@ mod tests {
         );
 
         let render =
-            |ui: &mut UiTree<App>, app: &mut App, services: &mut dyn fret_core::UiServices| {
+            |ui: &mut UiTree, app: &mut Application, services: &mut dyn fret_core::UiServices| {
                 OverlayController::begin_frame(app, window);
                 let anchor_id_out_for_frame = anchor_id_out.clone();
                 let anchor_rect_out_for_frame = anchor_rect_out.clone();
@@ -4936,8 +4928,8 @@ mod tests {
     #[test]
     fn popover_anchor_override_is_treated_as_dismissable_branch() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open_model = app.models_mut().insert(false);
@@ -4951,7 +4943,7 @@ mod tests {
         );
 
         let render =
-            |ui: &mut UiTree<App>, app: &mut App, services: &mut dyn fret_core::UiServices| {
+            |ui: &mut UiTree, app: &mut Application, services: &mut dyn fret_core::UiServices| {
                 OverlayController::begin_frame(app, window);
                 let anchor_id_out_for_frame = anchor_id_out.clone();
                 let open = open_model.clone();
@@ -5074,8 +5066,8 @@ mod tests {
     #[test]
     fn modal_popover_outside_click_closes_without_activating_underlay() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(true);
@@ -5227,8 +5219,8 @@ mod tests {
     #[test]
     fn modal_popover_outside_click_can_be_intercepted() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(true);
@@ -5238,7 +5230,7 @@ mod tests {
             Cell<Option<fret_ui_kit::primitives::dismissable_layer::DismissReason>>,
         > = Rc::new(Cell::new(None));
         let dismiss_reason_cell = dismiss_reason.clone();
-        let handler: OnDismissRequest = Arc::new(move |_host, _cx, req| {
+        let handler: OnDismissRequest = Arc::new(move |_action_cx, req| {
             dismiss_reason_cell.set(Some(req.reason));
             req.prevent_default();
         });
@@ -5386,7 +5378,7 @@ mod tests {
         assert_eq!(cx.click_count, 1);
     }
 
-    fn apply_command_effects(ui: &mut UiTree<App>, app: &mut App, services: &mut FakeServices) {
+    fn apply_command_effects(ui: &mut UiTree, app: &mut Application, services: &mut FakeServices) {
         let effects = app.flush_effects();
         for effect in effects {
             let Effect::Command { window: _, command } = effect else {
@@ -5396,11 +5388,46 @@ mod tests {
         }
     }
 
+    fn provide_focus_traversal_keymap(app: &mut Application) {
+        app.provide_resource(
+            app.app_scope(),
+            fret_runtime::ui_resources::KEYMAP,
+            KeymapService {
+                keymap: Keymap::from_v1(KeymapFileV1 {
+                    keymap_version: 1,
+                    bindings: vec![
+                        BindingV1 {
+                            command: Some("focus.next".into()),
+                            platform: None,
+                            when: None,
+                            keys: KeySpecV1 {
+                                mods: vec![],
+                                key: "Tab".into(),
+                            },
+                        },
+                        BindingV1 {
+                            command: Some("focus.previous".into()),
+                            platform: None,
+                            when: None,
+                            keys: KeySpecV1 {
+                                mods: vec!["shift".into()],
+                                key: "Tab".into(),
+                            },
+                        },
+                    ],
+                })
+                .expect("valid focus traversal keymap"),
+            },
+        )
+        .expect("provide focus traversal keymap");
+    }
+
     #[test]
     fn modal_popover_traps_tab_navigation() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        provide_focus_traversal_keymap(&mut app);
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(false);
@@ -5417,7 +5444,7 @@ mod tests {
             CoreSize::new(Px(800.0), Px(600.0)),
         );
 
-        let render_frame = |ui: &mut UiTree<App>, app: &mut App, services: &mut FakeServices| {
+        let render_frame = |ui: &mut UiTree, app: &mut Application, services: &mut FakeServices| {
             OverlayController::begin_frame(app, window);
 
             let underlay_id = underlay_id.clone();
@@ -5605,8 +5632,8 @@ mod tests {
     #[test]
     fn modal_popover_close_transition_keeps_modal_barrier_blocking_underlay() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(false);
@@ -5619,7 +5646,7 @@ mod tests {
         );
 
         let render_frame =
-            |ui: &mut UiTree<App>, app: &mut App, services: &mut FakeServices, frame: u64| {
+            |ui: &mut UiTree, app: &mut Application, services: &mut FakeServices, frame: u64| {
                 app.set_frame_id(FrameId(frame));
 
                 OverlayController::begin_frame(app, window);
@@ -5812,8 +5839,8 @@ mod tests {
     fn modal_popover_close_transition_restores_trigger_focus_while_barrier_blocks_underlay_pointer()
     {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(false);
@@ -5830,7 +5857,7 @@ mod tests {
             CoreSize::new(Px(800.0), Px(600.0)),
         );
 
-        let render_frame = |ui: &mut UiTree<App>, app: &mut App, services: &mut FakeServices| {
+        let render_frame = |ui: &mut UiTree, app: &mut Application, services: &mut FakeServices| {
             let _ = render_overlay_frame(
                 ui,
                 app,
@@ -5997,8 +6024,8 @@ mod tests {
     #[test]
     fn modal_popover_close_transition_on_close_auto_focus_can_prevent_default_and_restore_focus() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(false);
@@ -6010,13 +6037,13 @@ mod tests {
 
         let calls = Arc::new(AtomicUsize::new(0));
         let calls_for_handler = calls.clone();
-        let handler: OnCloseAutoFocus = Arc::new(move |host, _action_cx, req| {
+        let handler: OnCloseAutoFocus = Arc::new(move |focus_cx, req| {
             calls_for_handler.fetch_add(1, Ordering::SeqCst);
             let trigger = *trigger_id_for_handler
                 .lock()
                 .unwrap_or_else(|e| e.into_inner());
             if let Some(trigger) = trigger {
-                host.request_focus(trigger);
+                focus_cx.request_focus(trigger);
             }
             req.prevent_default();
         });
@@ -6032,7 +6059,7 @@ mod tests {
             CoreSize::new(Px(800.0), Px(600.0)),
         );
 
-        let render_frame = |ui: &mut UiTree<App>, app: &mut App, services: &mut FakeServices| {
+        let render_frame = |ui: &mut UiTree, app: &mut Application, services: &mut FakeServices| {
             let _ = render_overlay_frame(
                 ui,
                 app,
@@ -6211,8 +6238,8 @@ mod tests {
         use fret_core::{Event, MouseButtons};
 
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(false);
@@ -6230,8 +6257,8 @@ mod tests {
         );
 
         fn render_frame(
-            ui: &mut UiTree<App>,
-            app: &mut App,
+            ui: &mut UiTree,
+            app: &mut Application,
             services: &mut dyn fret_core::UiServices,
             window: AppWindowId,
             frame_bounds: Rect,
@@ -6486,8 +6513,8 @@ mod tests {
         }
 
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
 
@@ -6591,8 +6618,8 @@ mod tests {
         }
 
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
 
@@ -6701,8 +6728,8 @@ mod tests {
         }
 
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
 
@@ -6716,7 +6743,7 @@ mod tests {
         );
 
         let render_frame =
-            |ui: &mut UiTree<App>, app: &mut App, services: &mut FakeServices, frame: u64| {
+            |ui: &mut UiTree, app: &mut Application, services: &mut FakeServices, frame: u64| {
                 app.set_frame_id(FrameId(frame));
                 OverlayController::begin_frame(app, window);
                 let root = fret_ui::declarative::render_root(
@@ -6818,8 +6845,8 @@ mod tests {
         }
 
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
 
@@ -6835,7 +6862,7 @@ mod tests {
         );
 
         let render_frame =
-            |ui: &mut UiTree<App>, app: &mut App, services: &mut FakeServices, frame: u64| {
+            |ui: &mut UiTree, app: &mut Application, services: &mut FakeServices, frame: u64| {
                 app.set_frame_id(FrameId(frame));
                 OverlayController::begin_frame(app, window);
                 let root = fret_ui::declarative::render_root(
@@ -6951,8 +6978,8 @@ mod tests {
         }
 
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
 
@@ -6968,7 +6995,7 @@ mod tests {
         );
 
         let render_frame =
-            |ui: &mut UiTree<App>, app: &mut App, services: &mut FakeServices, frame: u64| {
+            |ui: &mut UiTree, app: &mut Application, services: &mut FakeServices, frame: u64| {
                 app.set_frame_id(FrameId(frame));
                 OverlayController::begin_frame(app, window);
                 let root = fret_ui::declarative::render_root(
@@ -7123,8 +7150,8 @@ mod tests {
         }
 
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
 
@@ -7242,8 +7269,9 @@ mod tests {
     #[test]
     fn popover_modal_trap_focus_traps_tab_but_keeps_outside_click_through() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        provide_focus_traversal_keymap(&mut app);
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(false);
@@ -7264,7 +7292,7 @@ mod tests {
         );
 
         let render_frame =
-            |ui: &mut UiTree<App>, app: &mut App, services: &mut FakeServices, frame: u64| {
+            |ui: &mut UiTree, app: &mut Application, services: &mut FakeServices, frame: u64| {
                 app.set_frame_id(FrameId(frame));
                 OverlayController::begin_frame(app, window);
 
@@ -7485,7 +7513,7 @@ mod tests {
     #[test]
     fn popover_force_mount_alias_sets_keep_mounted() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let open = app.models_mut().insert(false);
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
@@ -7502,7 +7530,7 @@ mod tests {
 
     #[test]
     fn popover_shift_cross_axis_defaults_to_true_and_can_be_disabled() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let open = app.models_mut().insert(false);
         let a = Popover::from_open(open.clone());
         let b = Popover::from_open(open).shift_cross_axis(false);
@@ -7512,7 +7540,7 @@ mod tests {
 
     #[test]
     fn popover_modal_mode_alias_sets_expected_mode() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let open = app.models_mut().insert(false);
 
         let non_modal = Popover::from_open(open.clone()).modal_mode(PopoverModalMode::NonModal);

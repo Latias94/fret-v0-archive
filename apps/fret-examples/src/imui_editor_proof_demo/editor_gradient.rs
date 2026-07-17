@@ -1,6 +1,5 @@
 use std::sync::Arc;
 
-use fret::advanced::KernelApp;
 use fret::app::AppRenderDataExt as _;
 use fret_core::Color;
 use fret_runtime::Model;
@@ -29,7 +28,7 @@ pub struct EditorGradientSurface {
     pub any_match: bool,
 }
 
-fn editor_gradient_models(cx: &mut ElementContext<'_, KernelApp>) -> EditorGradientModels {
+fn editor_gradient_models(cx: &mut ElementContext<'_>) -> EditorGradientModels {
     EditorGradientModels {
         angle_degrees: editor_demo_gradient_angle_model(cx),
         stops: editor_demo_gradient_stops_model(cx),
@@ -66,7 +65,7 @@ impl EditorGradientVisibility {
 }
 
 pub(super) fn render_editor_gradient_surface(
-    cx: &mut ElementContext<'_, KernelApp>,
+    cx: &mut ElementContext<'_>,
     panel_cx: &InspectorPanelCx,
 ) -> EditorGradientSurface {
     let visibility = EditorGradientVisibility::from_panel(panel_cx);
@@ -97,12 +96,25 @@ pub(super) fn render_editor_gradient_surface(
 }
 
 fn render_gradient_editor(
-    cx: &mut ElementContext<'_, KernelApp>,
+    cx: &mut ElementContext<'_>,
     models: EditorGradientModels,
 ) -> fret_ui::element::AnyElement {
     let stops = cx.data().selector_model_paint(&models.stops, |stops| stops);
+    let next_id = cx
+        .data()
+        .selector_model_paint(&models.next_id, |next_id| next_id);
+    let next_stop = GradientDemoStop {
+        id: next_id,
+        position: cx.local_model_keyed(("editor-gradient-stop-position", next_id), || 0.5_f64),
+        color: cx.local_model_keyed(("editor-gradient-stop-color", next_id), || Color {
+            r: 0.85,
+            g: 0.85,
+            b: 0.85,
+            a: 1.0,
+        }),
+    };
     let on_remove = remove_gradient_stop_action(models.stops.clone());
-    let on_add = add_gradient_stop_action(models.stops.clone(), models.next_id.clone());
+    let on_add = add_gradient_stop_action(models.stops.clone(), models.next_id.clone(), next_stop);
     let bindings = gradient_stop_bindings(stops, on_remove);
 
     GradientEditor::new(bindings)
@@ -120,45 +132,36 @@ fn render_gradient_editor(
 }
 
 fn remove_gradient_stop_action(stops_model: Model<Vec<GradientDemoStop>>) -> OnGradientStopAction {
-    Arc::new(move |host, action_cx, stop_id| {
-        let _ = host
-            .models_mut()
-            .update(&stops_model, |stops| stops.retain(|s| s.id != stop_id));
-        host.request_redraw(action_cx.window);
+    Arc::new(move |action_cx, stop_id| {
+        let _ = action_cx.update_model(&stops_model, |stops| {
+            stops.retain(|stop| stop.id != stop_id)
+        });
+        action_cx.request_redraw();
     })
 }
 
 fn add_gradient_stop_action(
     stops_model: Model<Vec<GradientDemoStop>>,
     next_id_model: Model<u64>,
+    next_stop: GradientDemoStop,
 ) -> OnGradientAction {
-    Arc::new(move |host, action_cx| {
-        let id = host
-            .models_mut()
-            .update(&next_id_model, |v| {
-                let out = *v;
-                *v = v.saturating_add(1);
-                out
+    Arc::new(move |action_cx| {
+        let inserted = action_cx
+            .update_model(&stops_model, |stops| {
+                if stops.iter().any(|stop| stop.id == next_stop.id) {
+                    false
+                } else {
+                    stops.push(next_stop.clone());
+                    true
+                }
             })
-            .unwrap_or(1);
-
-        let position = host.models_mut().insert(0.5_f64);
-        let color = host.models_mut().insert(Color {
-            r: 0.85,
-            g: 0.85,
-            b: 0.85,
-            a: 1.0,
-        });
-        let stop = GradientDemoStop {
-            id,
-            position,
-            color,
-        };
-
-        let _ = host
-            .models_mut()
-            .update(&stops_model, |stops| stops.push(stop));
-        host.request_redraw(action_cx.window);
+            .unwrap_or(false);
+        if inserted {
+            let _ = action_cx.update_model(&next_id_model, |next_id| {
+                *next_id = (*next_id).max(next_stop.id.saturating_add(1));
+            });
+            action_cx.request_redraw();
+        }
     })
 }
 

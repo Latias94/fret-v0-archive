@@ -28,7 +28,7 @@ For each module, we consider it “closed enough to scale” when:
 
 ---
 
-## vNext System Layering (Accepted Target, Not Yet Implemented)
+## vNext System Layering (Accepted Target, Alignment Tracked Per ADR)
 
 **Contracts (portable):**
 
@@ -43,7 +43,7 @@ For each module, we consider it “closed enough to scale” when:
 - `crates/fret-runtime` - application lifecycle, Entity storage, scopes, Resources, Extensions,
   owner/epoch registries, Tasks, Subscriptions, commands, and live-code coordination.
 - `crates/fret-ui` - View/RenderOnce lowering plus retained layout, input, focus, text, semantics,
-  paint, and cache mechanisms.
+  paint, and cache mechanisms, integrated directly with `fret_runtime::Application`.
 
 **Concrete renderer and target hosts:**
 
@@ -61,14 +61,17 @@ For each module, we consider it “closed enough to scale” when:
 - `crates/fretboard` - public scaffolding, diagnostics tooling, authoritative patch-manifest
   production, and restart supervision.
 
-ADRs 0334-0338 own this target. Their initial implementation alignment is `Not implemented`.
+ADRs 0334-0344 own this target. Their implementation alignment is tracked independently; partial
+runtime/UI convergence does not imply that handler retention, rendering, or target hosts are closed.
 
 ## Current 0.1 Physical Layering (Migration Evidence)
 
-The current checkout still contains `fret-app`, `fret-ui-app`, `fret-platform-native`,
-`fret-platform-web`, `fret-runner-winit`, `fret-runner-web`, `fret-launch`, `fret-render-core`,
-`fret-framework`, `fret-bootstrap`, and `fret-ui-kit`. Existing module sections below describe those
-paths as runnable evidence and migration inputs only; they are not target owners.
+The former integrated UI bridge package has been deleted, and `fret-ui` now consumes
+`fret_runtime::Application` directly. The current checkout still contains `fret-app`,
+`fret-platform-native`, `fret-platform-web`, the native/web runner bridges, `fret-launch`,
+`fret-render-core`, `fret-framework`, `fret-bootstrap`, and `fret-ui-kit`. Existing module sections
+below describe those paths as runnable evidence and migration inputs only; they are not target
+owners.
 
 The retained algorithms, behavior suites, diagnostics, and performance evidence behind those paths
 remain valid unless a named vNext ADR changes the behavior. Hard dependency rules live in
@@ -161,28 +164,35 @@ the vNext owner map above for new architecture decisions.
 - Docking model + ops are stable and serializable (layout versioning stays explicit).
 - Event payloads remain portable (no `PathBuf` / no backend types).
 
-### `fret-runtime` (Host Boundary)
+### `fret-runtime` (Concrete Portable Runtime Owner)
 
 **Read first**
 
-- ADR 0052: `docs/adr/0052-ui-host-runtime-boundary.md`
+- ADR 0335: `docs/adr/0335-scoped-resources-and-transactional-extensions.md`
+- ADR 0336: `docs/adr/0336-owned-runtime-code-and-code-free-retention.md`
+- ADR 0341: `docs/adr/0341-capability-scoped-ui-handler-contexts.md`
+- ADR 0344: `docs/adr/0344-view-placements-and-atomic-window-publication.md`
 - ADR 0001 (effects): `docs/adr/0001-app-effects.md`
 - ADR 0022 (when expressions): `docs/adr/0022-when-expressions.md`
 - ADR 0054 (capabilities): `docs/adr/0054-platform-capabilities-and-portability-matrix.md`
 
 **Code entry points**
 
-- `crates/fret-runtime/src/ui_host.rs`
+- `crates/fret-runtime/src/application.rs`
+- `crates/fret-runtime/src/handler.rs`
+- `crates/fret-runtime/src/resource/`
 - `crates/fret-runtime/src/effect.rs`
-- `crates/fret-runtime/src/input.rs`
-- `crates/fret-runtime/src/when_expr.rs`
+- `crates/fret-runtime/src/window_input_context.rs`
 
 **Closure checklist (P0)**
 
-- `UiHost` stays small and portable (no backend types; prefer `Effect`).
-- Capability gates are used for enable/disable, not ad-hoc widget branching.
+- `Application` remains concrete and portable; UI types do not multiply over a host generic.
+- ADR 0344 requires one atomic Window publication head plus explicit deferred retirement and close;
+  none of that integrated publication contract exists in the current runtime.
+- Production placement identity, Window/Workspace scope binding, complete detached UI candidates,
+  and target-host wiring must land together before ADR 0344 can advance from `Not implemented`.
 
-### `fret-app` (Default Integrated Runtime)
+### `fret-app` (Legacy Migration Inventory)
 
 **Read first**
 
@@ -194,7 +204,6 @@ the vNext owner map above for new architecture decisions.
 **Code entry points**
 
 - `crates/fret-app/src/app.rs`
-- `crates/fret-app/src/ui_host.rs`
 - `crates/fret-app/src/settings.rs`
 
 **Closure checklist (P0)**
@@ -210,6 +219,8 @@ the vNext owner map above for new architecture decisions.
 - Declarative model: ADR 0028 `docs/adr/0028-declarative-elements-and-element-state.md`
 - Authoring ergonomics: ADR 0039 `docs/adr/0039-component-authoring-model-render-renderonce-and-intoelement.md`
 - Action hooks: ADR 0074 `docs/adr/0074-component-owned-interaction-policy-and-runtime-action-hooks.md` + `docs/action-hooks.md`
+- Concrete handler contexts: ADR 0341 `docs/adr/0341-capability-scoped-ui-handler-contexts.md`
+- Atomic Window publication: ADR 0344 `docs/adr/0344-view-placements-and-atomic-window-publication.md`
 - Layout contract: ADR 0035 / 0057 / 0062 / 0076 (constraints, Tailwind semantics, perf hardening)
 - Overlays: ADR 0011 / 0067 / 0069 (`multi-root`, `policy architecture`, `outside press`)
 - Placement: ADR 0064 `docs/adr/0064-overlay-placement-contract.md`
@@ -224,8 +235,10 @@ the vNext owner map above for new architecture decisions.
 **Code entry points**
 
 - `crates/fret-ui/src/tree/mod.rs` (routing + focus/capture + layers + paint cache)
+- `crates/fret-ui/src/tree/commands.rs` (`UiTree::publish_window_runtime_snapshots`, the current
+  local runtime-service snapshot boundary)
 - `crates/fret-ui/src/elements/mod.rs`, `crates/fret-ui/src/declarative.rs`
-- `crates/fret-ui/src/action.rs` (action hook substrate)
+- `crates/fret-ui/src/action.rs` (concrete capability contexts and action hook substrate)
 - `crates/fret-ui/src/overlay_placement/mod.rs`
 - `crates/fret-ui/src/scroll.rs`, `crates/fret-ui/src/virtual_list.rs`
 - `crates/fret-ui/src/text_input/mod.rs`, `crates/fret-ui/src/text_area/mod.rs`
@@ -249,7 +262,9 @@ the vNext owner map above for new architecture decisions.
 
 ```mermaid
 flowchart LR
-  Host[Runner / UiHost] --> UiTree[UiTree (layers + routing + layout + paint)]
+  Host[Target host / runner] --> App[Application]
+  App --> UiTree[UiTree (layers + routing + layout + paint)]
+  UiTree --> RuntimeSnapshots[Window runtime service snapshots]
   UiTree --> Scene[Scene ops (paint stream)]
   UiTree --> Semantics[SemanticsSnapshot (a11y stream)]
   UiTree --> Effects[Effects (IME / commands / requests)]

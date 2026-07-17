@@ -11,7 +11,7 @@ fn table_resizable_header_reports_drag_response() {
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
 
@@ -22,7 +22,7 @@ fn table_resizable_header_reports_drag_response() {
     let resize_total_x = Rc::new(Cell::new(0.0f32));
     let resize_width = Rc::new(Cell::new(0.0f32));
 
-    let render = |cx: &mut ElementContext<'_, TestHost>| {
+    let render = |cx: &mut ElementContext<'_>| {
         crate::imui_raw(cx, |ui| {
             let columns = [
                 TableColumn::px("Name###asset-name", Px(140.0))

@@ -11,7 +11,7 @@ fn textarea_submit_and_cancel_commands_dispatch_from_focused_multiline_field() {
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
 
@@ -43,7 +43,7 @@ fn textarea_submit_and_cancel_commands_dispatch_from_focused_multiline_field() {
 
     let at = first_child_point(&ui, root);
     click_at(&mut ui, &mut app, &mut services, at);
-    app.effects.clear();
+    clear_effects(&mut app);
 
     key_down(
         &mut ui,
@@ -69,8 +69,7 @@ fn textarea_submit_and_cancel_commands_dispatch_from_focused_multiline_field() {
         true,
     );
 
-    let commands: Vec<_> = app
-        .effects
+    let commands: Vec<_> = peek_effects(&mut app)
         .iter()
         .filter_map(|effect| match effect {
             Effect::Command {
@@ -99,7 +98,7 @@ fn textarea_enter_submit_policy_can_opt_into_enter_and_repeat() {
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
 
@@ -131,7 +130,7 @@ fn textarea_enter_submit_policy_can_opt_into_enter_and_repeat() {
 
     let at = first_child_point(&ui, root);
     click_at(&mut ui, &mut app, &mut services, at);
-    app.effects.clear();
+    clear_effects(&mut app);
 
     key_down(
         &mut ui,
@@ -150,8 +149,7 @@ fn textarea_enter_submit_policy_can_opt_into_enter_and_repeat() {
     );
     key_down_ctrl(&mut ui, &mut app, &mut services, KeyCode::Enter);
 
-    let commands: Vec<_> = app
-        .effects
+    let commands: Vec<_> = peek_effects(&mut app)
         .iter()
         .filter_map(|effect| match effect {
             Effect::Command {
@@ -180,7 +178,7 @@ fn textarea_enter_submit_policy_consumes_repeat_when_repeat_is_disabled() {
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
 
@@ -211,7 +209,7 @@ fn textarea_enter_submit_policy_consumes_repeat_when_repeat_is_disabled() {
 
     let at = first_child_point(&ui, root);
     click_at(&mut ui, &mut app, &mut services, at);
-    app.effects.clear();
+    clear_effects(&mut app);
 
     key_down(
         &mut ui,
@@ -229,8 +227,7 @@ fn textarea_enter_submit_policy_consumes_repeat_when_repeat_is_disabled() {
         true,
     );
 
-    let commands: Vec<_> = app
-        .effects
+    let commands: Vec<_> = peek_effects(&mut app)
         .iter()
         .filter_map(|effect| match effect {
             Effect::Command {

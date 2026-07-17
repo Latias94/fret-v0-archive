@@ -1,6 +1,6 @@
 use fret_runtime::KeyChord;
 use fret_ui::element::PressableState;
-use fret_ui::{ElementContext, GlobalElementId, UiHost};
+use fret_ui::{ElementContext, GlobalElementId};
 
 use crate::imui::{ResponseExt, item_behavior};
 
@@ -14,8 +14,8 @@ pub(super) struct ComboTriggerBehaviorInput {
     pub(super) shortcut_repeat: bool,
 }
 
-pub(super) fn install_combo_trigger_behavior<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn install_combo_trigger_behavior(
+    cx: &mut ElementContext<'_>,
     id: GlobalElementId,
     state: PressableState,
     input: ComboTriggerBehaviorInput,

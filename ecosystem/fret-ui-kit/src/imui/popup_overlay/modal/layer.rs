@@ -1,4 +1,4 @@
-use fret_ui::{ElementContext, GlobalElementId, UiHost};
+use fret_ui::{ElementContext, GlobalElementId};
 
 mod backdrop;
 mod focus;
@@ -11,8 +11,8 @@ pub(super) use types::{PopupModalLayerBuilt, PopupModalLayerInput};
 use super::layout;
 use crate::imui::popup_overlay::ImUiFacade;
 
-pub(super) fn build_popup_modal_layer<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn build_popup_modal_layer<H>(
+    cx: &mut ElementContext<'_>,
     input: PopupModalLayerInput<'_, impl for<'cx2, 'a2> FnOnce(&mut ImUiFacade<'cx2, 'a2, H>)>,
 ) -> PopupModalLayerBuilt {
     let PopupModalLayerInput {

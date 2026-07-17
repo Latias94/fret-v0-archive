@@ -9,7 +9,7 @@ use fret_core::{
 };
 use fret_icons::ids;
 use fret_runtime::{
-    CommandId, Effect, InputContext, InputDispatchPhase, Model, Platform, PlatformCapabilities,
+    CommandId, InputContext, InputDispatchPhase, Model, Platform, PlatformCapabilities,
     WindowCommandGatingService, WindowCommandGatingSnapshot,
 };
 use fret_ui::action::OnActivate;
@@ -20,7 +20,7 @@ use fret_ui::element::{
     VisualTransformProps,
 };
 use fret_ui::overlay_placement::{Align, Side};
-use fret_ui::{ElementContext, GlobalElementId, Invalidation, Theme, ThemeSnapshot, UiHost};
+use fret_ui::{ElementContext, GlobalElementId, Invalidation, Theme, ThemeSnapshot};
 use fret_ui_kit::declarative::action_hooks::ActionHooksExt as _;
 use fret_ui_kit::declarative::chrome::control_chrome_pressable_with_id_props;
 use fret_ui_kit::declarative::icon as decl_icon;
@@ -45,8 +45,8 @@ use fret_ui_kit::{
 use crate::overlay_motion;
 use crate::rtl;
 
-fn drive_navigation_menu_trigger_chevron_motion<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn drive_navigation_menu_trigger_chevron_motion(
+    cx: &mut ElementContext<'_>,
     key: Arc<str>,
     open: bool,
 ) -> fret_ui_kit::headless::transition::TransitionOutput {
@@ -72,7 +72,7 @@ fn drive_navigation_menu_trigger_chevron_motion<H: UiHost>(
     })
 }
 
-fn navigation_menu_input_context<H: UiHost>(app: &H) -> InputContext {
+fn navigation_menu_input_context(app: &fret_runtime::Application) -> InputContext {
     let caps = app
         .global::<PlatformCapabilities>()
         .cloned()
@@ -92,8 +92,8 @@ fn navigation_menu_input_context<H: UiHost>(app: &H) -> InputContext {
     }
 }
 
-fn command_is_disabled_by_gating<H: UiHost>(
-    app: &H,
+fn command_is_disabled_by_gating(
+    app: &fret_runtime::Application,
     gating: &WindowCommandGatingSnapshot,
     command: Option<&CommandId>,
 ) -> bool {
@@ -107,12 +107,12 @@ fn open_url_on_activate(
     target: Option<Arc<str>>,
     rel: Option<Arc<str>>,
 ) -> OnActivate {
-    Arc::new(move |host, _acx, _reason| {
-        host.push_effect(Effect::OpenUrl {
-            url: url.to_string(),
-            target: target.as_ref().map(|value| value.to_string()),
-            rel: rel.as_ref().map(|value| value.to_string()),
-        });
+    Arc::new(move |action_cx, _reason| {
+        action_cx.open_url(
+            url.to_string(),
+            target.as_ref().map(|value| value.to_string()),
+            rel.as_ref().map(|value| value.to_string()),
+        );
     })
 }
 
@@ -320,8 +320,8 @@ fn nav_menu_indicator_diamond_size(theme: &ThemeSnapshot) -> Px {
         .unwrap_or(Px(8.0))
 }
 
-fn nav_menu_md_breakpoint<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn nav_menu_md_breakpoint(
+    cx: &mut ElementContext<'_>,
     query: NavigationMenuMdBreakpointQuery,
     region_id: GlobalElementId,
 ) -> bool {
@@ -573,7 +573,7 @@ impl NavigationMenuLink {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         #[derive(Default)]
         struct ModifierState {
             suppress_dismiss_for_next_activate: bool,
@@ -693,7 +693,7 @@ impl NavigationMenuLink {
             );
 
             let modifier_state_for_pointer = modifier_state.clone();
-            cx.pressable_add_on_pointer_down(Arc::new(move |_host, _cx, down| {
+            cx.pressable_add_on_pointer_down(Arc::new(move |_pointer_cx, down| {
                 use fret_ui::action::PressablePointerDownResult as R;
 
                 let suppress =
@@ -708,15 +708,15 @@ impl NavigationMenuLink {
             let modifier_state_for_activate = modifier_state.clone();
             let model_for_activate = model.clone();
             cx.pressable_dispatch_command_if_enabled_opt(command.clone());
-            cx.pressable_add_on_activate(Arc::new(move |host, action_cx, _reason| {
+            cx.pressable_add_on_activate(Arc::new(move |action_cx, reason| {
                 if disabled {
                     return;
                 }
 
                 if let Some(on_activate) = on_activate.clone() {
-                    on_activate(host, action_cx, _reason);
+                    on_activate(action_cx, reason);
                 } else if let Some(on_activate) = fallback_open_url.clone() {
-                    on_activate(host, action_cx, _reason);
+                    on_activate(action_cx, reason);
                 }
 
                 let mut st = modifier_state_for_activate
@@ -728,7 +728,7 @@ impl NavigationMenuLink {
                     return;
                 }
 
-                let _ = host.models_mut().update(&model_for_activate, |v| *v = None);
+                let _ = action_cx.update_model(&model_for_activate, |v| *v = None);
             }));
 
             let theme = Theme::global(&*cx.app).snapshot();
@@ -1285,7 +1285,7 @@ impl NavigationMenu {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let controlled_model = self.model;
         let default_value = self.default_value;
         let mut items = self.items;
@@ -1502,13 +1502,8 @@ impl NavigationMenu {
                     );
 
                     if !open_for_motion && selected.is_some() && !motion.present {
-                        let mut host = fret_ui::action::UiActionHostAdapter { app: &mut *cx.app };
-                        let action_cx = fret_ui::action::ActionCx {
-                            window: cx.window,
-                            target: root_id,
-                        };
                         let mut st = root_state.lock().unwrap_or_else(|e| e.into_inner());
-                        st.on_item_dismiss(&mut host, action_cx, &value_model, cfg);
+                        st.reconcile_closed(cx.app, cx.window, &value_model, cfg);
                         selected_local = None;
                     }
 
@@ -1691,17 +1686,16 @@ impl NavigationMenu {
                                         let item_on_activate = on_activate.clone();
                                         let item_fallback_open_url = fallback_open_url.clone();
                                         let combined_on_activate: OnActivate = Arc::new(
-                                            move |host, action_cx, reason| {
+                                            move |action_cx, reason| {
                                                 if let Some(on_activate) = item_on_activate.clone() {
-                                                    on_activate(host, action_cx, reason);
+                                                    on_activate(action_cx, reason);
                                                 } else if let Some(on_activate) =
                                                     item_fallback_open_url.clone()
                                                 {
-                                                    on_activate(host, action_cx, reason);
+                                                    on_activate(action_cx, reason);
                                                 }
-                                                let _ = host
-                                                    .models_mut()
-                                                    .update(&model_for_activate, |v| *v = None);
+                                                let _ = action_cx
+                                                    .update_model(&model_for_activate, |v| *v = None);
                                             },
                                         );
 
@@ -2165,8 +2159,7 @@ impl NavigationMenu {
                         let safe_corridor_for_overlay_layout = safe_corridor.clone();
                         let safe_corridor_for_content_hover = safe_corridor.clone();
                         let on_pointer_move: fret_ui_kit::primitives::dismissable_layer::OnDismissiblePointerMove = Arc::new(
-                            move |_host: &mut dyn fret_ui::action::UiActionHost,
-                                  _acx: fret_ui::action::ActionCx,
+                            move |_action_cx: &mut fret_ui::action::ActionCx<'_>,
                                   mv: fret_ui::action::PointerMoveCx| {
                                 if mv.pointer_type == PointerType::Touch {
                                     return false;
@@ -2242,7 +2235,7 @@ impl NavigationMenu {
                                         let root_state_for_hover = root_state_for_hover.clone();
                                         let value_for_hover = value_for_hover.clone();
                                         cx.pressable_on_hover_change(Arc::new(
-                                            move |host, action_cx, hovered| {
+                                            move |action_cx, hovered| {
                                                 if hovered {
                                                     let mut safe = safe_corridor_for_content_hover
                                                         .lock()
@@ -2253,10 +2246,9 @@ impl NavigationMenu {
                                                     .lock()
                                                     .unwrap_or_else(|e| e.into_inner());
                                                 if hovered {
-                                                    root.on_content_enter(host);
+                                                    root.on_content_enter(action_cx);
                                                 } else {
                                                     root.on_content_leave(
-                                                        host,
                                                         action_cx,
                                                         &value_for_hover,
                                                         cfg,
@@ -2598,10 +2590,10 @@ impl NavigationMenu {
 }
 
 /// Builder-preserving controlled helper for the common navigation-menu root path.
-pub fn navigation_menu<H: UiHost, I>(
-    cx: &mut ElementContext<'_, H>,
+pub fn navigation_menu<I>(
+    cx: &mut ElementContext<'_>,
     model: impl IntoOptionalTextValueModel,
-    f: impl FnOnce(&mut ElementContext<'_, H>) -> I,
+    f: impl FnOnce(&mut ElementContext<'_>) -> I,
 ) -> NavigationMenu
 where
     I: IntoIterator<Item = NavigationMenuItem>,
@@ -2609,9 +2601,9 @@ where
     NavigationMenu::new(model).items(f(cx))
 }
 
-pub fn navigation_menu_list<H: UiHost, I>(
-    cx: &mut ElementContext<'_, H>,
-    f: impl FnOnce(&mut ElementContext<'_, H>) -> I,
+pub fn navigation_menu_list<I>(
+    cx: &mut ElementContext<'_>,
+    f: impl FnOnce(&mut ElementContext<'_>) -> I,
 ) -> NavigationMenuList
 where
     I: IntoIterator<Item = NavigationMenuItem>,
@@ -2620,10 +2612,10 @@ where
 }
 
 /// Builder-preserving uncontrolled helper for the common `defaultValue` root path.
-pub fn navigation_menu_uncontrolled<H: UiHost, T: Into<Arc<str>>, I>(
-    cx: &mut ElementContext<'_, H>,
+pub fn navigation_menu_uncontrolled<T: Into<Arc<str>>, I>(
+    cx: &mut ElementContext<'_>,
     default_value: Option<T>,
-    f: impl FnOnce(&mut ElementContext<'_, H>) -> I,
+    f: impl FnOnce(&mut ElementContext<'_>) -> I,
 ) -> NavigationMenu
 where
     I: IntoIterator<Item = NavigationMenuItem>,
@@ -2638,7 +2630,6 @@ pub type NavigationMenuRoot = NavigationMenu;
 mod tests {
     use super::*;
 
-    use fret_app::App;
     use fret_core::{
         AppWindowId, KeyCode, Modifiers, MouseButton, MouseButtons, Point, PointerEvent,
         PointerType, Px, Rect, Size,
@@ -2646,6 +2637,7 @@ mod tests {
     use fret_core::{PathCommand, PathConstraints, PathId, PathMetrics, PathService, PathStyle};
     use fret_core::{SvgId, SvgService};
     use fret_core::{TextBlobId, TextConstraints, TextMetrics, TextService};
+    use fret_runtime::Application;
     use fret_runtime::{
         CommandMeta, CommandScope, FrameId, TickId, WindowCommandActionAvailabilityService,
         WindowCommandEnabledService, WindowCommandGatingService, WindowCommandGatingSnapshot,
@@ -2715,7 +2707,7 @@ mod tests {
         }
     }
 
-    fn bump_frame(app: &mut App) {
+    fn bump_frame(app: &mut Application) {
         app.set_tick_id(TickId(app.tick_id().0.saturating_add(1)));
         app.set_frame_id(FrameId(app.frame_id().0.saturating_add(1)));
     }
@@ -2723,7 +2715,7 @@ mod tests {
     #[test]
     fn trigger_chevron_motion_advances_and_settles_like_a_300ms_transition() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
@@ -2843,7 +2835,7 @@ mod tests {
 
     #[test]
     fn navigation_menu_delay_aliases_update_config() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let model = app.models_mut().insert(None::<Arc<str>>);
         let menu = NavigationMenu::new(model)
             .delay_ms(120)
@@ -2866,7 +2858,7 @@ mod tests {
 
     #[test]
     fn navigation_menu_trigger_style_applies_h_9_and_flex_shrink_0() {
-        let app = App::new();
+        let app = Application::new();
         let theme = Theme::global(&app).snapshot();
         let style = navigation_menu_trigger_style(&theme);
         let layout = decl_style::layout_style(&theme, style.layout);
@@ -2877,7 +2869,7 @@ mod tests {
 
     #[test]
     fn navigation_menu_duration_aliases_update_config() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let model = app.models_mut().insert(None::<Arc<str>>);
         let menu = NavigationMenu::new(model)
             .delay_duration(std::time::Duration::from_millis(10))
@@ -2900,7 +2892,7 @@ mod tests {
 
     #[test]
     fn navigation_menu_on_open_change_complete_builder_sets_handler() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let model = app.models_mut().insert(None::<Arc<str>>);
         let menu = NavigationMenu::new(model).on_open_change_complete(Some(Arc::new(|_open| {})));
 
@@ -2909,7 +2901,7 @@ mod tests {
 
     #[test]
     fn navigation_menu_on_value_change_builder_sets_handler() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let model = app.models_mut().insert(None::<Arc<str>>);
         let menu = NavigationMenu::new(model).on_value_change(Some(Arc::new(|_value| {})));
 
@@ -2991,8 +2983,8 @@ mod tests {
     }
 
     fn render_menu_and_get_rendered_widths(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut FakeServices,
         window: AppWindowId,
         bounds: Rect,
@@ -3088,8 +3080,8 @@ mod tests {
     #[test]
     fn navigation_menu_md_breakpoint_query_can_follow_viewport_or_container_width() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let model = app.models_mut().insert(Some(Arc::<str>::from("alpha")));
@@ -3148,8 +3140,8 @@ mod tests {
     #[test]
     fn hovering_trigger_opens_after_delay_like_radix() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let model = app.models_mut().insert(None::<Arc<str>>);
@@ -3231,8 +3223,8 @@ mod tests {
     #[test]
     fn viewport_disabled_still_opens_after_delay_like_radix() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let model = app.models_mut().insert(None::<Arc<str>>);
@@ -3315,8 +3307,8 @@ mod tests {
     #[test]
     fn escape_close_sets_trigger_gate_and_does_not_reopen_on_pointer_move() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let model = app.models_mut().insert(None::<Arc<str>>);
@@ -3431,8 +3423,8 @@ mod tests {
     #[test]
     fn horizontal_arrow_keys_move_focus_between_triggers_like_radix() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let model = app.models_mut().insert(None::<Arc<str>>);
@@ -3514,8 +3506,8 @@ mod tests {
     #[test]
     fn entry_key_focuses_first_link_like_radix() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let model = app.models_mut().insert(None::<Arc<str>>);
@@ -3526,8 +3518,8 @@ mod tests {
         );
         let mut services = FakeServices;
 
-        let render_frame = |ui: &mut UiTree<App>,
-                            app: &mut App,
+        let render_frame = |ui: &mut UiTree,
+                            app: &mut Application,
                             services: &mut FakeServices,
                             frame: u64| {
             app.set_tick_id(TickId(frame));
@@ -3657,8 +3649,8 @@ mod tests {
     #[test]
     fn navigation_menu_content_test_id_stamps_controls_target_wrapper() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let model = app.models_mut().insert(Some(Arc::<str>::from("alpha")));
@@ -3728,8 +3720,8 @@ mod tests {
     #[test]
     fn navigation_menu_link_does_not_dismiss_on_ctrl_click() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let model = app.models_mut().insert(Some(Arc::from("alpha")));
@@ -3839,7 +3831,7 @@ mod tests {
     #[test]
     fn navigation_menu_link_default_icons_do_not_inherit_current_color() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(400.0), Px(240.0)),
@@ -3891,7 +3883,7 @@ mod tests {
     #[test]
     fn navigation_menu_link_applies_default_style_to_bare_text() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(400.0), Px(240.0)),
@@ -3917,7 +3909,7 @@ mod tests {
     #[test]
     fn navigation_menu_link_preserves_shared_text_role_contracts() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(400.0), Px(240.0)),
@@ -3947,7 +3939,7 @@ mod tests {
     #[test]
     fn navigation_menu_link_uses_control_chrome_with_derived_chrome_id() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(400.0), Px(240.0)),
@@ -4002,8 +3994,8 @@ mod tests {
     #[test]
     fn navigation_menu_indicator_can_be_disabled() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let model = app.models_mut().insert::<Option<Arc<str>>>(None);
@@ -4090,8 +4082,8 @@ mod tests {
         }
 
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let model = app.models_mut().insert(None::<Arc<str>>);
@@ -4104,7 +4096,7 @@ mod tests {
         let mut services = FakeServices;
 
         let render_frame =
-            |ui: &mut UiTree<App>, app: &mut App, services: &mut FakeServices, frame: u64| {
+            |ui: &mut UiTree, app: &mut Application, services: &mut FakeServices, frame: u64| {
                 app.set_tick_id(TickId(frame));
                 app.set_frame_id(FrameId(frame));
                 OverlayController::begin_frame(app, window);
@@ -4271,8 +4263,8 @@ mod tests {
     fn navigation_menu_viewport_align_start_respects_direction_provider() {
         fn run(dir: LayoutDirection) -> (Rect, Rect) {
             let window = AppWindowId::default();
-            let mut app = App::new();
-            let mut ui: UiTree<App> = UiTree::new();
+            let mut app = Application::new();
+            let mut ui: UiTree = UiTree::new();
             ui.set_window(window);
 
             let model = app.models_mut().insert(Some(Arc::from("alpha")));
@@ -4283,8 +4275,8 @@ mod tests {
             );
             let mut services = FakeServices;
 
-            let render_frame = |ui: &mut UiTree<App>,
-                                app: &mut App,
+            let render_frame = |ui: &mut UiTree,
+                                app: &mut Application,
                                 services: &mut FakeServices| {
                 bump_frame(app);
                 OverlayController::begin_frame(app, window);
@@ -4426,8 +4418,8 @@ mod tests {
     #[test]
     fn navigation_menu_link_is_disabled_by_window_command_enabled_service() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let model = app.models_mut().insert(None::<Arc<str>>);
@@ -4482,8 +4474,8 @@ mod tests {
     #[test]
     fn navigation_menu_link_is_disabled_when_widget_action_is_unavailable() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let model = app.models_mut().insert(None::<Arc<str>>);
@@ -4543,8 +4535,8 @@ mod tests {
     #[test]
     fn navigation_menu_link_prefers_window_command_gating_snapshot_when_present() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let model = app.models_mut().insert(None::<Arc<str>>);
@@ -4617,8 +4609,8 @@ mod tests {
     #[test]
     fn navigation_menu_link_command_activation_records_pointer_source() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let model = app.models_mut().insert(None::<Arc<str>>);
@@ -4728,8 +4720,8 @@ mod tests {
     #[test]
     fn navigation_menu_contentless_item_command_activation_records_pointer_source() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let model = app.models_mut().insert(Some(Arc::<str>::from("alpha")));
@@ -4853,8 +4845,8 @@ mod tests {
     #[test]
     fn navigation_menu_link_href_without_on_activate_emits_open_url_effect() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let model = app.models_mut().insert(None::<Arc<str>>);
@@ -4949,8 +4941,8 @@ mod tests {
     #[test]
     fn navigation_menu_item_href_without_on_activate_emits_open_url_effect() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let model = app.models_mut().insert(None::<Arc<str>>);

@@ -1935,7 +1935,7 @@ fn web_vs_fret_layout_field_choice_card_geometry() {
             .border_color(fret_ui_kit::ColorRef::Color(border))
             .p_4();
 
-        let make_card = |cx: &mut fret_ui::ElementContext<'_, App>,
+        let make_card = |cx: &mut fret_ui::ElementContext<'_>,
                          title: &'static str,
                          desc: &'static str,
                          checked: bool| {

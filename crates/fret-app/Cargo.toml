@@ -9,6 +9,7 @@ repository.workspace = true
 homepage.workspace = true
 documentation.workspace = true
 description = "App-level model, command, and effect surfaces for Fret applications."
+publish = false
 
 [dependencies]
 fret-core = { version = "0.1.0", path = "../fret-core" }
@@ -17,3 +18,4 @@ slotmap.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
+tracing.workspace = true

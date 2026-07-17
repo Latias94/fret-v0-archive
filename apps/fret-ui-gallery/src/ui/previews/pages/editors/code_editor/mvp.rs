@@ -58,23 +58,17 @@ pub(in crate::ui) fn preview_code_editor_mvp(
     );
 
     let boundary_identifier_set_identifier = boundary_identifier.clone();
-    let set_identifier_mode: fret_ui::action::OnActivate =
-        Arc::new(move |host, action_cx, _reason| {
-            let _ = host
-                .models_mut()
-                .update(&boundary_identifier_set_identifier, |v| *v = true);
-            host.notify(action_cx);
-            host.request_redraw(action_cx.window);
-        });
+    let set_identifier_mode: fret_ui::action::OnActivate = Arc::new(move |host, _reason| {
+        let _ = host.update_model(&boundary_identifier_set_identifier, |v| *v = true);
+        host.notify();
+        host.request_redraw();
+    });
     let boundary_identifier_set_unicode = boundary_identifier.clone();
-    let set_unicode_mode: fret_ui::action::OnActivate =
-        Arc::new(move |host, action_cx, _reason| {
-            let _ = host
-                .models_mut()
-                .update(&boundary_identifier_set_unicode, |v| *v = false);
-            host.notify(action_cx);
-            host.request_redraw(action_cx.window);
-        });
+    let set_unicode_mode: fret_ui::action::OnActivate = Arc::new(move |host, _reason| {
+        let _ = host.update_model(&boundary_identifier_set_unicode, |v| *v = false);
+        host.notify();
+        host.request_redraw();
+    });
 
     let header = header::build_header(
         cx,

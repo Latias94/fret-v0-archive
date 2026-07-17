@@ -1,7 +1,6 @@
 use std::collections::HashMap;
 
 use fret_runtime::ModelId;
-use fret_ui::UiHost;
 use fret_ui::elements::GlobalElementId;
 
 #[derive(Default)]
@@ -12,7 +11,7 @@ pub(crate) struct ModalA11yRegistry {
     content_max_width_by_modal: HashMap<ModelId, fret_core::Px>,
 }
 
-pub(crate) fn begin_modal_a11y_scope<H: UiHost>(app: &mut H, modal: ModelId) {
+pub(crate) fn begin_modal_a11y_scope(app: &mut fret_runtime::Application, modal: ModelId) {
     app.with_global_mut_untracked(ModalA11yRegistry::default, |reg, _app| {
         reg.stack.push(modal);
         reg.title_by_modal.remove(&modal);
@@ -23,7 +22,7 @@ pub(crate) fn begin_modal_a11y_scope<H: UiHost>(app: &mut H, modal: ModelId) {
     });
 }
 
-pub(crate) fn end_modal_a11y_scope<H: UiHost>(app: &mut H, expected: ModelId) {
+pub(crate) fn end_modal_a11y_scope(app: &mut fret_runtime::Application, expected: ModelId) {
     app.with_global_mut_untracked(ModalA11yRegistry::default, |reg, _app| {
         let popped = reg.stack.pop();
         if cfg!(debug_assertions) {
@@ -34,7 +33,7 @@ pub(crate) fn end_modal_a11y_scope<H: UiHost>(app: &mut H, expected: ModelId) {
     });
 }
 
-pub(crate) fn register_modal_title<H: UiHost>(app: &mut H, element: GlobalElementId) {
+pub(crate) fn register_modal_title(app: &mut fret_runtime::Application, element: GlobalElementId) {
     app.with_global_mut_untracked(ModalA11yRegistry::default, |reg, _app| {
         let Some(active) = reg.stack.last().copied() else {
             return;
@@ -43,7 +42,10 @@ pub(crate) fn register_modal_title<H: UiHost>(app: &mut H, element: GlobalElemen
     });
 }
 
-pub(crate) fn register_modal_description<H: UiHost>(app: &mut H, element: GlobalElementId) {
+pub(crate) fn register_modal_description(
+    app: &mut fret_runtime::Application,
+    element: GlobalElementId,
+) {
     app.with_global_mut_untracked(ModalA11yRegistry::default, |reg, _app| {
         let Some(active) = reg.stack.last().copied() else {
             return;
@@ -52,7 +54,10 @@ pub(crate) fn register_modal_description<H: UiHost>(app: &mut H, element: Global
     });
 }
 
-pub(crate) fn register_modal_content_max_width<H: UiHost>(app: &mut H, max_width: fret_core::Px) {
+pub(crate) fn register_modal_content_max_width(
+    app: &mut fret_runtime::Application,
+    max_width: fret_core::Px,
+) {
     app.with_global_mut_untracked(ModalA11yRegistry::default, |reg, _app| {
         let Some(active) = reg.stack.last().copied() else {
             return;
@@ -61,8 +66,8 @@ pub(crate) fn register_modal_content_max_width<H: UiHost>(app: &mut H, max_width
     });
 }
 
-pub(crate) fn modal_content_max_width_for_current_scope<H: UiHost>(
-    app: &mut H,
+pub(crate) fn modal_content_max_width_for_current_scope(
+    app: &mut fret_runtime::Application,
 ) -> Option<fret_core::Px> {
     app.with_global_mut_untracked(ModalA11yRegistry::default, |reg, _app| {
         let Some(active) = reg.stack.last().copied() else {
@@ -72,8 +77,8 @@ pub(crate) fn modal_content_max_width_for_current_scope<H: UiHost>(
     })
 }
 
-pub(crate) fn modal_relations_for_current_scope<H: UiHost>(
-    app: &mut H,
+pub(crate) fn modal_relations_for_current_scope(
+    app: &mut fret_runtime::Application,
 ) -> (Option<u64>, Option<u64>) {
     app.with_global_mut_untracked(ModalA11yRegistry::default, |reg, _app| {
         let Some(active) = reg.stack.last().copied() else {

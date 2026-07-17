@@ -98,9 +98,9 @@ impl NodeGraphController {
     ///
     /// This helper is intended for XyFlow-style ergonomic node updates without bypassing
     /// transaction/history/validation. Structural port edits stay on explicit transactions.
-    pub fn update_node<H: UiHost, F>(
+    pub fn update_node<F>(
         &self,
-        host: &mut H,
+        host: &mut fret_runtime::Application,
         node_id: NodeId,
         update: F,
     ) -> Result<DispatchOutcome, NodeGraphControllerError>
@@ -111,22 +111,27 @@ impl NodeGraphController {
     }
 
     /// Applies a non-structural node update from an object-safe action hook.
-    pub fn update_node_action_host<F>(
+    pub fn update_node_action_cx<F>(
         &self,
-        host: &mut dyn UiActionHost,
+        cx: &mut ActionCx<'_>,
         node_id: NodeId,
         update: F,
     ) -> Result<DispatchOutcome, NodeGraphControllerError>
     where
         F: FnOnce(&mut NodeGraphNodeUpdate),
     {
-        self.update_node_in_models(host.models_mut(), node_id, update)
+        let tx = cx
+            .read_model(&self.store, move |store| {
+                build_update_node_transaction(store.graph(), node_id, update)
+            })
+            .ok_or(NodeGraphControllerError::StoreUnavailable)??;
+        self.dispatch_transaction_action_cx(cx, &tx)
     }
 
     /// Applies an edge update through the authoritative store transaction path.
-    pub fn update_edge<H: UiHost, F>(
+    pub fn update_edge<F>(
         &self,
-        host: &mut H,
+        host: &mut fret_runtime::Application,
         edge_id: EdgeId,
         update: F,
     ) -> Result<DispatchOutcome, NodeGraphControllerError>
@@ -137,16 +142,21 @@ impl NodeGraphController {
     }
 
     /// Applies an edge update from an object-safe action hook.
-    pub fn update_edge_action_host<F>(
+    pub fn update_edge_action_cx<F>(
         &self,
-        host: &mut dyn UiActionHost,
+        cx: &mut ActionCx<'_>,
         edge_id: EdgeId,
         update: F,
     ) -> Result<DispatchOutcome, NodeGraphControllerError>
     where
         F: FnOnce(&mut NodeGraphEdgeUpdate),
     {
-        self.update_edge_in_models(host.models_mut(), edge_id, update)
+        let tx = cx
+            .read_model(&self.store, move |store| {
+                build_update_edge_transaction(store.graph(), edge_id, update)
+            })
+            .ok_or(NodeGraphControllerError::StoreUnavailable)??;
+        self.dispatch_transaction_action_cx(cx, &tx)
     }
 
     fn update_node_in_models<F>(

@@ -2,12 +2,12 @@
 
 use std::sync::Arc;
 
-use fret_app::App;
 use fret_core::{AppWindowId, Point, Px, Rect, Size};
 use fret_genui_core::render::{GenUiRuntime, render_spec};
 use fret_genui_core::validate::ValidationMode;
 use fret_genui_shadcn::catalog::shadcn_catalog_v1;
 use fret_genui_shadcn::resolver::ShadcnResolver;
+use fret_runtime::Application;
 use fret_ui::element::{AnyElement, ElementKind, TextProps};
 use fret_ui_shadcn::facade::themes as shadcn_themes;
 use serde_json::{Value, json};
@@ -24,7 +24,7 @@ fn collect_text_nodes(el: &AnyElement, out: &mut Vec<Arc<str>>) {
 
 #[test]
 fn genui_layout_and_typography_smoke_renders_under_strict_catalog_validation() {
-    let mut app = App::new();
+    let mut app = Application::new();
 
     shadcn_themes::apply_shadcn_new_york(
         &mut app,

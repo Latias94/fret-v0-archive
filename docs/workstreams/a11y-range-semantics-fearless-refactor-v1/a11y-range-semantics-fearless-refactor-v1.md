@@ -89,9 +89,11 @@ Action notes:
 - `SemanticsActions.increment` / `SemanticsActions.decrement` are a portable stepper surface for “range-like” controls
   (slider/spinbutton/splitter). In `fret-ui`, `value_editable` on these roles maps to `increment/decrement` (instead of
   always exposing `SetValue`).
-- Range-like controls may also expose a `SetValue` surface; the default `fret-ui-app` driver implements it by
-  translating target values into `Home/End/PageUp/PageDown/ArrowUp/ArrowDown` key sequences. This surface is gated by
-  the runtime: it is only exposed when the numeric metadata includes `value/min/max/step`.
+- Historically, the former integrated UI bridge package implemented `SetValue` by translating a
+  target value into `Home/End/PageUp/PageDown/ArrowUp/ArrowDown` key sequences. The current
+  `fret-ui` path follows ADR 0340: it executes an exact target-bound numeric operation directly and
+  does not synthesize keyboard input. The capability is advertised only when the target exposes the
+  matching direct operation and valid numeric metadata.
 
 ## Closure checklist (range/numeric controls)
 

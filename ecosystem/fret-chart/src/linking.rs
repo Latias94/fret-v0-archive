@@ -6,8 +6,7 @@ use delinea::engine::window::DataWindow;
 use delinea::ids::{AxisId, DatasetId, FieldId};
 use delinea::spec::AxisKind;
 use delinea::{ChartSpec, LinkEvent};
-use fret_runtime::Model;
-use fret_ui::UiHost;
+use fret_runtime::{Application, Model};
 
 use crate::ChartCanvasOutput;
 
@@ -260,7 +259,7 @@ impl LinkedChartGroup {
         self
     }
 
-    pub fn tick<H: UiHost>(&mut self, app: &mut H) -> bool {
+    pub fn tick(&mut self, app: &mut Application) -> bool {
         if self.members.len() <= 1 {
             return false;
         }

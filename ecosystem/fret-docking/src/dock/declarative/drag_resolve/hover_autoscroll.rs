@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use fret_core::{AppWindowId, DockNodeId, Point, Px, Rect};
-use fret_ui::{ThemeSnapshot, UiHost};
+use fret_ui::ThemeSnapshot;
 
 use super::super::super::layout::split_tab_bar;
 use super::super::super::manager::DockManager;
@@ -15,8 +15,8 @@ use super::super::tab_metrics::{
 // This file owns declarative docking hover-time tab-bar drag auto-scroll.
 
 #[allow(clippy::too_many_arguments)]
-pub(super) fn apply_drag_hover_auto_scroll<H: UiHost>(
-    app: &mut H,
+pub(super) fn apply_drag_hover_auto_scroll(
+    app: &mut fret_runtime::Application,
     window: AppWindowId,
     hover: &mut Option<DockDropTarget>,
     layout_all: &HashMap<DockNodeId, Rect>,

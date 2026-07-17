@@ -1,7 +1,7 @@
-use fret_ui::{ElementContext, GlobalElementId, UiHost};
+use fret_ui::{ElementContext, GlobalElementId};
 
-pub(in crate::imui) fn hover_blocked_by_active_item_for<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(in crate::imui) fn hover_blocked_by_active_item_for(
+    cx: &mut ElementContext<'_>,
     id: GlobalElementId,
     active_item_model: &fret_runtime::Model<super::super::ImUiActiveItemState>,
 ) -> bool {

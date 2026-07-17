@@ -8,7 +8,7 @@ use fret_core::{
 };
 use fret_ui::element::{AnyElement, CrossAlign, ScrollAxis, SemanticsDecoration, TextInkOverflow};
 use fret_ui::scroll::ScrollHandle;
-use fret_ui::{ElementContext, ElementContextAccess, UiHost};
+use fret_ui::{ElementContext, ElementContextAccess};
 use std::panic::Location;
 use std::sync::Arc;
 
@@ -53,30 +53,29 @@ pub trait UiSupportsLayout {}
 /// This trait keeps `.into_element(cx)` as the one public landing operation whether the value is:
 ///
 /// - already-landed raw elements, or
-/// - host-bound (for example late builders that capture `H`-typed closures internally).
-pub trait IntoUiElement<H: UiHost>: Sized {
+/// - late builders that lower against the concrete portable runtime.
+pub trait IntoUiElement: Sized {
     #[track_caller]
-    fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement;
+    fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement;
 }
 
 /// Explicit landing helpers for surfaces that only expose [`ElementContextAccess`] rather than a
 /// raw `&mut ElementContext<...>`.
-pub trait IntoUiElementInExt<H: UiHost>: IntoUiElement<H> + Sized {
+pub trait IntoUiElementInExt: IntoUiElement + Sized {
     #[track_caller]
     fn into_element_in<'a, Cx>(self, cx: &mut Cx) -> AnyElement
     where
-        Cx: ElementContextAccess<'a, H>,
-        H: 'a,
+        Cx: ElementContextAccess<'a>,
     {
         self.into_element(cx.elements())
     }
 }
 
-impl<H: UiHost, T> IntoUiElementInExt<H> for T where T: IntoUiElement<H> {}
+impl<T> IntoUiElementInExt for T where T: IntoUiElement {}
 
-impl<H: UiHost> IntoUiElement<H> for AnyElement {
+impl IntoUiElement for AnyElement {
     #[track_caller]
-    fn into_element(self, _cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn into_element(self, _cx: &mut ElementContext<'_>) -> AnyElement {
         self
     }
 }
@@ -1116,7 +1115,7 @@ impl<T: UiPatchTarget> UiBuilder<T> {
     }
 }
 
-impl<H, F> UiBuilder<crate::ui::FlexBox<H, F>> {
+impl<F> UiBuilder<crate::ui::FlexBox<F>> {
     pub fn gap(mut self, gap: impl Into<MetricRef>) -> Self {
         self.inner.gap = gap.into();
         self.inner.gap_length = None;
@@ -1198,7 +1197,7 @@ impl<H, F> UiBuilder<crate::ui::FlexBox<H, F>> {
     }
 }
 
-impl<H, B> UiBuilder<crate::ui::FlexBoxBuild<H, B>> {
+impl<B> UiBuilder<crate::ui::FlexBoxBuild<B>> {
     pub fn gap(mut self, gap: impl Into<MetricRef>) -> Self {
         self.inner.gap = gap.into();
         self.inner.gap_length = None;
@@ -1280,7 +1279,7 @@ impl<H, B> UiBuilder<crate::ui::FlexBoxBuild<H, B>> {
     }
 }
 
-impl<H, F> UiBuilder<crate::ui::ScrollAreaBox<H, F>> {
+impl<F> UiBuilder<crate::ui::ScrollAreaBox<F>> {
     pub fn axis(mut self, axis: ScrollAxis) -> Self {
         self.inner.axis = axis;
         self
@@ -1311,7 +1310,7 @@ impl<H, F> UiBuilder<crate::ui::ScrollAreaBox<H, F>> {
     }
 }
 
-impl<H, B> UiBuilder<crate::ui::ScrollAreaBoxBuild<H, B>> {
+impl<B> UiBuilder<crate::ui::ScrollAreaBoxBuild<B>> {
     pub fn axis(mut self, axis: ScrollAxis) -> Self {
         self.inner.axis = axis;
         self
@@ -1343,21 +1342,18 @@ impl<H, B> UiBuilder<crate::ui::ScrollAreaBoxBuild<H, B>> {
 }
 
 #[track_caller]
-fn render_ui_builder_target_into_element<H: UiHost, T>(
-    value: T,
-    cx: &mut ElementContext<'_, H>,
-) -> AnyElement
+fn render_ui_builder_target_into_element<T>(value: T, cx: &mut ElementContext<'_>) -> AnyElement
 where
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     IntoUiElement::into_element(value, cx)
 }
 
 #[track_caller]
-fn finalize_ui_builder_element<H: UiHost, T: UiPatchTarget>(
+fn finalize_ui_builder_element<T: UiPatchTarget>(
     builder: UiBuilder<T>,
-    cx: &mut ElementContext<'_, H>,
-    render: impl FnOnce(T, &mut ElementContext<'_, H>) -> AnyElement,
+    cx: &mut ElementContext<'_>,
+    render: impl FnOnce(T, &mut ElementContext<'_>) -> AnyElement,
 ) -> AnyElement {
     let UiBuilder {
         inner,
@@ -1382,12 +1378,12 @@ fn finalize_ui_builder_element<H: UiHost, T: UiPatchTarget>(
     }
 }
 
-impl<H: UiHost, T> IntoUiElement<H> for UiBuilder<T>
+impl<T> IntoUiElement for UiBuilder<T>
 where
-    T: UiPatchTarget + IntoUiElement<H>,
+    T: UiPatchTarget + IntoUiElement,
 {
     #[track_caller]
-    fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let loc = Location::caller();
         finalize_ui_builder_element(self, cx, move |built, cx| {
             cx.scope_at(loc, |cx| render_ui_builder_target_into_element(built, cx))
@@ -1397,9 +1393,9 @@ where
 
 impl<T: UiPatchTarget> UiBuilder<T> {
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement
     where
-        T: IntoUiElement<H>,
+        T: IntoUiElement,
     {
         let loc = Location::caller();
         finalize_ui_builder_element(self, cx, move |built, cx| {
@@ -1408,22 +1404,22 @@ impl<T: UiPatchTarget> UiBuilder<T> {
     }
 }
 
-impl<H: UiHost, B> IntoUiElement<H> for UiBuilder<crate::ui::ContainerPropsBoxBuild<H, B>>
+impl<B> IntoUiElement for UiBuilder<crate::ui::ContainerPropsBoxBuild<B>>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     #[track_caller]
-    fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
-        UiBuilder::<crate::ui::ContainerPropsBoxBuild<H, B>>::into_element(self, cx)
+    fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
+        UiBuilder::<crate::ui::ContainerPropsBoxBuild<B>>::into_element(self, cx)
     }
 }
 
-impl<H: UiHost, B> UiBuilder<crate::ui::ContainerPropsBoxBuild<H, B>>
+impl<B> UiBuilder<crate::ui::ContainerPropsBoxBuild<B>>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     #[track_caller]
-    pub fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let UiBuilder {
             inner,
             patch: _,
@@ -1442,26 +1438,26 @@ where
     }
 }
 
-impl<H: UiHost, F, I> IntoUiElement<H> for UiBuilder<crate::ui::ContainerPropsBox<H, F>>
+impl<F, I> IntoUiElement for UiBuilder<crate::ui::ContainerPropsBox<F>>
 where
-    F: FnOnce(&mut ElementContext<'_, H>) -> I,
+    F: FnOnce(&mut ElementContext<'_>) -> I,
     I: IntoIterator,
-    I::Item: crate::IntoUiElement<H>,
+    I::Item: crate::IntoUiElement,
 {
     #[track_caller]
-    fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
-        UiBuilder::<crate::ui::ContainerPropsBox<H, F>>::into_element(self, cx)
+    fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
+        UiBuilder::<crate::ui::ContainerPropsBox<F>>::into_element(self, cx)
     }
 }
 
-impl<H: UiHost, F, I> UiBuilder<crate::ui::ContainerPropsBox<H, F>>
+impl<F, I> UiBuilder<crate::ui::ContainerPropsBox<F>>
 where
-    F: FnOnce(&mut ElementContext<'_, H>) -> I,
+    F: FnOnce(&mut ElementContext<'_>) -> I,
     I: IntoIterator,
-    I::Item: crate::IntoUiElement<H>,
+    I::Item: crate::IntoUiElement,
 {
     #[track_caller]
-    pub fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let UiBuilder {
             inner,
             patch: _,
@@ -1881,7 +1877,7 @@ mod tests {
 
     #[test]
     fn ui_flex_box_builder_records_gap_and_alignment() {
-        let flex = crate::ui::FlexBox::<(), ()>::new(Axis::Horizontal, ())
+        let flex = crate::ui::FlexBox::<()>::new(Axis::Horizontal, ())
             .ui()
             .gap(Space::N2)
             .justify_between()

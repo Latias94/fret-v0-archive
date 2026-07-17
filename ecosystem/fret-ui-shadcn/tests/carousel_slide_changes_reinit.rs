@@ -1,5 +1,5 @@
-use fret_app::App;
 use fret_core::{AppWindowId, FrameId, Point, Px, Rect, Size as CoreSize};
+use fret_runtime::Application;
 use fret_runtime::Model;
 use fret_ui::tree::UiTree;
 use fret_ui_kit::{LayoutRefinement, MetricRef, OverlayController, Space};
@@ -17,8 +17,8 @@ fn window_bounds() -> Rect {
 }
 
 fn render_frame(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     window: AppWindowId,
     bounds: Rect,
@@ -69,8 +69,8 @@ fn carousel_reinit_generation_increments_on_slide_reorder() {
     let window = AppWindowId::default();
     let bounds = window_bounds();
 
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = StyleAwareServices::default();
 

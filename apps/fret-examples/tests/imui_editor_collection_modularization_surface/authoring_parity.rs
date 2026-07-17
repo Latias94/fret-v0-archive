@@ -31,13 +31,13 @@ pub(super) fn assert_authoring_parity_owner_split(
 
     for needle in [
         "pub(in super::super) struct AuthoringParityModels {",
-        "pub(in super::super) fn shared_models<H: UiHost>(",
+        "pub(in super::super) fn shared_models(",
         "name: name_model(cx),",
         "gradient_next_id: gradient_next_id_model(cx),",
         "pub(in super::super) fn drag_assets() -> Arc<[ProofDragAsset]> {",
         "super::super::collection::authoring_parity_collection_assets()",
         "pub(in super::super) fn outliner_items() -> Arc<[ProofOutlinerItem]> {",
-        "pub(in super::super) fn outliner_items_model<H: UiHost>(",
+        "pub(in super::super) fn outliner_items_model(",
     ] {
         assert!(
             authoring_parity_models_source.contains(needle),

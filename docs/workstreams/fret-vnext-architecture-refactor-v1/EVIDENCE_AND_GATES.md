@@ -2,7 +2,7 @@
 
 Status: Active evidence ledger
 
-Last updated: 2026-07-14
+Last updated: 2026-07-17
 
 ## Baseline
 
@@ -565,8 +565,174 @@ or U21's final Resource-native API, not preserve the bridge as a polished second
 - U7 may now remove legacy application-container generic propagation and merge the portable UI/runtime
   integration boundary while preserving the frozen mechanism behavior.
 
+## U7 evidence (complete 2026-07-17)
+
+### Concrete UI/runtime boundary gates
+
+| Command | Result | Evidence |
+| --- | --- | --- |
+| `cargo nextest run --workspace --no-fail-fast` | Pass three times: 11,963/11,963 tests; 4 tests skipped by declared nextest policy; latest run 230.789 seconds with 6 slow tests | Full workspace behavior and consumer graph |
+| `cargo clippy --workspace --all-targets -- -D warnings` | Pass three times; latest compile finished in 25.69 seconds and includes the post-review target-cfg cleanup | Full workspace |
+| `cargo fmt --all -- --check` | Pass | Workspace |
+| `git diff --check` and `git diff --cached --check` | Pass | Unstaged and staged working tree |
+| `python3 tools/check_consumption_profiles.py` | Pass: default portable and facade profiles | `tools/check_consumption_profiles.py` |
+| `python3 tools/check_consumption_profiles.py --ci-profile native` | Pass | Native application profile |
+| `python3 tools/check_consumption_profiles.py --ci-profile web` | Pass: warning-free target compile | Real `wasm32-unknown-unknown` application profile |
+| `python3 tools/check_consumption_profiles.py --ci-profile mobile` | Pass | Mobile host-common application profile |
+| `cargo nextest run -p fretboard --lib -E 'test(default_onboarding_templates_generate_projects_that_compile) | test(key_scaffold_variants_generate_projects_that_compile)'` | Pass: 2/2 scaffold compile matrices; ten generated applications checked | `crates/fretboard/src/scaffold/mod.rs`, `crates/fretboard/src/scaffold/templates.rs` |
+| `cargo nextest run -p fret-examples --test custom_effect_overlay_text_surface` | Pass: 15/15 source-policy tests | `apps/fret-examples/tests/custom_effect_overlay_text_surface.rs` |
+| `cargo nextest run -p fret-platform-native` | Pass: 6/6 tests | Unsupported-target clipboard cfg cleanup preserves native behavior |
+| `cargo nextest run -p fret-ui-gallery --test ui_authoring_surface_import_policies gallery_curated_shadcn_surfaces_stay_explicit` | Pass: 1/1 curated facade surface test | `apps/fret-ui-gallery/tests/ui_authoring_surface_import_policies.rs` |
+| `python3 -m unittest tools.test_check_consumption_profiles -v` | Pass: 11 tests | `tools/test_check_consumption_profiles.py` |
+| `python3 -m unittest tools.test_check_vnext_ui_boundary -v` | Pass: 49 tests | `tools/test_check_vnext_ui_boundary.py` |
+| `python3 -m unittest tools.test_vnext_ui_boundary_downstream -v` | Pass: 1 test; the real downstream package compiles and both retired Host imports fail with `E0432` | `tools/fixtures/vnext-ui-boundary/`, `tools/test_vnext_ui_boundary_downstream.py` |
+| `python3 tools/test_vnext_topology_references.py` | Pass: 12 tests | Full-paragraph current-document references fail closed |
+| `python3 -m unittest tools.test_legacy_surface_policy -v` | Pass: 72 tests | v3 scanner/checkpoint contract, full-history sticky activation, conservative shallow-history handling, compare-ledger replay plus transition-ledger monotonicity, Rust masking boundaries, exact-root materialization, lineage rejection, and bounded directional rewrites |
+| `python3 -m unittest tools.test_check_surface_policy -v` | Pass: 131 tests | `tools/test_check_surface_policy.py` |
+| `python3 -m unittest tools.test_check_layering -v` | Pass: 25 tests | `tools/test_check_layering.py` |
+| `python3 -m unittest tools.test_vnext_ci_wiring -v` | Pass: 15 tests | `.github/workflows/consistency-checks.yml`, `tools/pre_release.py` |
+| `python3 tools/check_vnext_ui_boundary.py` | Pass: concrete UI/runtime source and dependency boundary | `tools/vnext/ui_boundary.py` |
+| `python3 tools/check_vnext_mechanism_baseline.py --compare-ref 357e06e29e --verify-compiled-inventory` | Pass: 998 protected mechanism tests; compiled digest `ee9b12e3535bd9000bf63955bae6e15d241b08ff3d0977db152f55aa45b1e15f` | `tools/vnext/mechanism_baseline.toml` |
+| `python3 tools/check_layering.py` | Pass: 101 workspace package roles and declared dependency edges checked | `docs/dependency-policy.md` |
+| `python3 tools/check_vnext_topology.py` | Pass: package dispositions and CI profiles coherent | `tools/vnext/package_disposition.toml` |
+| `python3 tools/check_adr_supersession.py` | Pass: replacement, amendment, active-domain, and alignment graph coherent | ADR graph and `docs/adr/IMPLEMENTATION_ALIGNMENT.md` |
+| `python3 tools/check_vnext_async_lifecycle.py` | Pass: U6 owner/quiescence contract preserved through UI migration | `tools/vnext_async_lifecycle/` |
+| `python3 .agents/skills/fret_skills.py validate --strict --check-anchors --check-symbols` | Pass | `.agents/skills/` |
+| `python3 tools/check_workstream_catalog.py` | Pass | `docs/workstreams/README.md` |
+
+The old-surface comparison against
+`357e06e29eed6ad78967e2c0973145e0e807ab7f` reaches the expected U7 transition state. The CLI
+comparison continues to prove ordinary v2 monotonicity, while active v3 always replays the pinned
+`611b19dac79a00bed677a7220e29140a1aa89387` transition base. Schema or digest failure now reports an
+explicit skipped scan; a valid pending contract performs the real transition scan before appending
+`legacy-surface-active-checkpoint-required`. With scanner contract digest
+`12ed0d821631ba809e6a7b1c7753aeb884a4cb1b28e909d9dac306ca81bacf8f`, every undeclared
+growth/underflow is closed and checkpoint-required is the only remaining pre-checkpoint diagnostic.
+The checkpoint is deliberately generated after the immutable implementation commit and lands in a
+separate commit; it is not used to hide implementation changes inside a rewritten baseline.
+
+After the implementation commit exists, the exact closeout sequence is:
+
+```bash
+tools/vnext/generate_legacy_surface_checkpoint.py --checkpoint-commit <U7_SHA>
+python3 tools/check_surface_policy.py --compare-ref 357e06e29eed6ad78967e2c0973145e0e807ab7f
+```
+
+The release-closure check remains an intentional red gate until the later migration, deletion, and
+coherent release units. It reports exactly 11 internal edges outside the 51-crate release scope.
+Seven are the carried U2 edges: `fret` to `fret-docking`, `fret-imui`, `fret-mutation`,
+`fret-ui-editor`, and `fret-workspace`, plus the `fret-ui` and `fret-ui-shadcn` dev dependencies on
+`fret-mechanism-harness`. Four are honest U7 transition edges created by making legacy containers
+unpublishable rather than pretending they are vNext release products: `fret` to `fret-framework`
+and `fret-app`, `fret-ui-kit` to `fret-app`, and `fret-bootstrap` to `fret-app`. U15/U21/U23/U17
+own their removal; U7 must not make `fret-app` or `fret-framework` publishable to turn this gate
+green early.
+
+### Red/green and migration closure
+
+- The concrete-boundary source gate first exposed the four wasm-only custom-effect reset callbacks
+  that still requested `host.models_mut()`. The green implementation introduces the sealed
+  `CustomEffectV2WebVariantReset` capability and `reset_controls_from_action`; action callbacks can
+  update only typed `Model<T>` values through `ActionCx::update_model`, while setup/internal paths
+  may use `ModelStore`. The source-policy suite now rejects raw host-store access in all four demos.
+- The first full consumer run exposed stale source-contract assertions, generated scaffold
+  templates still naming `App`, gallery construction that had lost the old default-service install,
+  and a workbench quick-action path that had regressed from `LocalState` and omitted notification.
+  The green migration updates the contracts, installs defaults at the explicit gallery bootstrap,
+  compiles all ten scaffold cases with direct `fret-runtime` ownership, and restores redraw plus
+  `notify()` after the capability-scoped local-state update.
+- The surface-policy fixtures initially encoded host-generic `UiTree`, `ElementContext`, docking,
+  and plot-driver shapes. They now exercise the concrete `Application` boundary and explicit narrow
+  exceptions. The scanner continues to inspect production template strings while masking Rust
+  comments, literals including raw C strings, and pure `#[cfg(test)]` items. Comma-terminated fields,
+  variants, match arms, and parameters cannot hide a following production callsite. Exact policy
+  fixtures and test harnesses are
+  classified outside production callsite accounting. This lane's own `EVIDENCE_AND_GATES.md` and
+  `TODO.md` are a separate, digest-bound self-reference exclusion because they describe retired
+  vocabulary; current ADRs, architecture docs, user guides, and other active workstream docs remain
+  scanned.
+- The original pending-v3 check short-circuited the active scan when the caller compared against the
+  earlier immutable v2 binding commit. The corrected gate makes activation sticky once the active
+  contract exists in the working tree or has ever appeared in the full `HEAD` ancestry, so linear or
+  merged committed deletion fails closed instead of restoring v2-only behavior. A shallow history
+  that cannot disprove activation is conservatively treated as active, while an unmerged side ref
+  does not activate the current lineage. The gate validates even when the caller predates the v2
+  ledger and separates caller comparison from the pinned transition base. The comparison v2 ledger
+  is replayed exactly against its commit; the transition v2 ledger remains a structurally validated
+  monotonic cap because authorized v3 destinations cannot be encoded as frozen v2 fingerprints.
+  The v3 compare-to-transition scan then validates directional rewrites, and the v3 checkpoint
+  freezes their exact destination fingerprints. Source and destination budgets stay distinct,
+  rewrite credit is computed per source cell, and unrelated lineage or undeclared cell growth is
+  rejected. A redundant `PlatformCapabilities` installation in the textarea lifecycle test was
+  removed after its focused behavior test passed, leaving no U7 transition growth to bless into the
+  checkpoint.
+
+### Scenario closure
+
+1. `UiTree` and `ElementContext<'_>` instantiate with `fret_runtime::Application` and no host type
+   parameter. Portable dependency profiles contain no winit, wgpu, web SDK, recipes, diagnostics,
+   or Subsecond dependency.
+2. Event, command, effect, timer, drag, observation, focus, layout, semantics, transform,
+   paint-cache, and view-cache tests retain their existing expected outcomes across the 11,963-test
+   workspace run.
+3. Accessibility action routing is owned by `fret-ui` and preserves focus, value, invoke, scroll,
+   selection, query, and stale-node fail-closed behavior. No forwarding accessibility owner remains.
+4. The source/type checker rejects `UiHost`, host-generic UI types, replacement catch-all service
+   traits, raw `Application`/`ModelStore` access from `ActionCx`, and production dependencies on the
+   removed bridge. The runtime `UiHost` module and public bundle are physically deleted; no facade
+   forwards them as an advanced escape hatch.
+5. `fret-ui-app` has zero reverse dependencies, is absent from workspace metadata and the source
+   tree, and its accessibility behavior has moved to the canonical owner rather than an adapter.
+6. All in-tree consumers, non-default app profiles, generated scaffolds, and current teaching
+   surfaces compile on the concrete boundary without restoring the old public `App`/host surface.
+
+### Contract boundary and residual risk
+
+- ADR 0338 remains `Not implemented`. Deleting the former integrated UI bridge package and
+  integrating `fret-ui` directly with `Application` proves only the integrated UI boundary;
+  U12-U13/U19 and the release units still
+  own backend-neutral render ports, native/web target lifetimes, composition, and final topology.
+- ADR 0341 remains `Not implemented`. Concrete action contexts and typed model capabilities are
+  substrate, not proof of `ViewCx::listener`, complete current-head membership, code-free retained
+  bindings, semantic request commit, or typed-payload deletion.
+- ADR 0344 remains `Not implemented`. `UiTree::publish_window_runtime_snapshots` is deliberately
+  preserved as a local runtime-service snapshot commit after tree mutation; it is not mounted View
+  placement identity, a detached complete candidate, an atomic runtime Window publication head,
+  publication-scoped handler/dependency membership, or deferred publication retirement.
+- `ActionCx` intentionally exposes neither `Application` nor raw `ModelStore`. More capability
+  methods should be added only for repeated, policy-neutral operations; a new host facade would
+  recreate the generic propagation U7 removes.
+- `AppUi`, `RenderContextAccess`, and direct `ElementContext` integration remain an explicit
+  pre-U8 transition and can still recover concrete `Application` authority. U7 does not claim the
+  final ordinary-authoring capability matrix; U8 must remove raw application recovery from taught
+  `ViewCx`/`ComponentCx` paths while retaining concrete authority only at tree/frame integration
+  entry points.
+- Accessibility convergence currently performs one full-snapshot capability/binding pass before
+  publication and rebuilds the publication node index. Review established the additional
+  `O(snapshot_nodes)` work but no user-visible regression; an a11y-active large-tree before/after
+  gate and separate binding/publication timing remain required when U9 changes retained
+  publication mechanics.
+- Physical bridge deletion is a stronger U7 outcome than the plan's temporary-isolation fallback
+  because the reverse-dependency ledger reached zero. It does not authorize early deletion of any
+  other U20/U23 package.
+- U8, U9, U25, and U10 remain the unfinished M2 units. No U7 evidence is used to claim their
+  authoring, retention, manifest, safe-point, or patch-coordinator contracts.
+
+### U7 closeout
+
+U7 closes one concrete portable integration boundary across the whole workspace. The migration
+removes host-generic multiplication and one obsolete package without replacing either with a broad
+catch-all trait or exposing raw runtime authority from `ActionCx`. Full workspace behavior, target
+consumption, scaffold, topology, layering, source-policy, mechanism, formatting, and lint gates
+pass. The only post-commit administrative step is the separately reviewable legacy-surface
+checkpoint v3 described above; U8 must begin from that immutable checkpoint rather than from an
+unbound working tree.
+
 ## Review tail
 
-Before final closeout, run simplification and independent code review over the full diff, apply
-eligible findings, remove abandoned experiments, then re-open the plan and audit every unit,
-Verification Contract row, and Definition of Done clause against current evidence.
+Full-diff simplification and independent correctness, reliability, API, testing, performance,
+standards, maintainability, adversarial, agent-native, and learnings review ran before closeout.
+The disabled-command final guard, alias/supertrait/macro scanner bypasses, wrapped-document scan,
+stale current documentation, agent skill drift, and checkpoint bootstrap contract were fixed and
+regression-gated. The deliberate U8 context-authority transition and the accessibility performance
+risk remain recorded above rather than being misrepresented as completed U7 contracts.

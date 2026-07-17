@@ -2,8 +2,8 @@ use super::*;
 
 use std::sync::Arc;
 
-use fret_app::App;
 use fret_core::{AppWindowId, Corners, ImageId, PathCommand, Size, UvRect};
+use fret_runtime::Application;
 use fret_ui::SvgSource;
 use fret_ui::element::ElementKind;
 

@@ -114,14 +114,12 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
         let selected = selected.clone();
         let query = query.clone();
         let open = open.clone();
-        Arc::new(move |host, action_cx, _reason| {
-            let _ = host
-                .models_mut()
-                .update(&selected, |v| *v = Arc::<str>::from(value));
-            let _ = host.models_mut().update(&query, |v| v.clear());
-            let _ = host.models_mut().update(&open, |v| *v = false);
-            host.notify(action_cx);
-            host.request_redraw(action_cx.window);
+        Arc::new(move |host, _reason| {
+            let _ = host.update_model(&selected, |v| *v = Arc::<str>::from(value));
+            let _ = host.update_model(&query, |v| v.clear());
+            let _ = host.update_model(&open, |v| *v = false);
+            host.notify();
+            host.request_redraw();
         })
     };
 

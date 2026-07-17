@@ -23,6 +23,7 @@ EXPECTED_DISPOSITIONS = (
 EXPECTED_BOUNDARY_ROLES = (
     "code-free-core",
     "portable-support",
+    "portable-instrumentation",
     "portable-platform",
     "portable-runtime",
     "ui-support",

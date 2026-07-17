@@ -18,18 +18,18 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
         .test_id("ui-gallery-ai-prompt-input-referenced-sources-add")
         .on_activate(cx.actions().listen({
             let sources = sources.clone();
-            move |host, action_cx| {
+            move |host| {
                 let src = ui_ai::AttachmentSourceDocumentData::new("src-0")
                     .title("ADR 0066: Runtime Contract Surface")
                     .filename("docs/adr/0066-fret-ui-runtime-contract-surface.md")
                     .url("https://example.com/adr/0066");
-                let _ = host.models_mut().update(&sources, |v| {
+                let _ = host.update_model(&sources, |v| {
                     if v.iter().any(|x| x.id.as_ref() == "src-0") {
                         return;
                     }
                     v.push(src);
                 });
-                host.notify(action_cx);
+                host.notify();
             }
         }))
         .into_element(cx);

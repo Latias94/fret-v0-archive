@@ -320,14 +320,14 @@ fn record_scroll_motion_check(
 
 pub(super) fn handle_scroll_into_view_step(
     svc: &mut UiDiagnosticsService,
-    _app: &App,
+    _app: &Application,
     window: AppWindowId,
     window_bounds: Rect,
     step_index: usize,
     step: UiActionStepV2,
     element_runtime: Option<&ElementRuntime>,
     semantics_snapshot: Option<&fret_core::SemanticsSnapshot>,
-    ui: Option<&mut UiTree<App>>,
+    ui: Option<&mut UiTree>,
     _text_font_stack_key_stable_frames: u32,
     _font_catalog_populated: bool,
     _system_font_rescan_idle: bool,

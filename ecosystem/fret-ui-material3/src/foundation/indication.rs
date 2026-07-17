@@ -2,10 +2,10 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use fret_core::{Color, Corners, DrawOrder, Point, Px, Rect};
+use fret_ui::Theme;
 use fret_ui::element::{AnyElement, CanvasProps};
 use fret_ui::elements::ElementContext;
 use fret_ui::theme::CubicBezier;
-use fret_ui::{Theme, UiHost};
 
 use crate::foundation::context::{MaterialRippleConfiguration, inherited_ripple_configuration};
 use crate::foundation::token_resolver::{MaterialStateLayerInteraction, MaterialTokenResolver};
@@ -103,8 +103,8 @@ pub(crate) fn material_disabled_state_layer_opacity(theme: &Theme) -> f32 {
     MaterialTokenResolver::new(theme).disabled_state_layer_opacity()
 }
 
-pub fn material_pressable_indication_config_in_scope<H: UiHost>(
-    cx: &ElementContext<'_, H>,
+pub fn material_pressable_indication_config_in_scope(
+    cx: &ElementContext<'_>,
     ripple_radius: Option<Px>,
 ) -> IndicationConfig {
     let theme = fret_ui::Theme::global(&*cx.app);
@@ -283,8 +283,8 @@ impl IndicationRuntime {
     }
 }
 
-fn resolve_ripple_policy<H: UiHost>(
-    cx: &ElementContext<'_, H>,
+fn resolve_ripple_policy(
+    cx: &ElementContext<'_>,
     default_base_opacity: f32,
 ) -> ResolvedRipplePolicy {
     let mut policy = ResolvedRipplePolicy {
@@ -317,8 +317,8 @@ fn local_bounds_for(bounds: Rect) -> Rect {
     Rect::new(Point::new(Px(0.0), Px(0.0)), bounds.size)
 }
 
-fn indication_runtime_for<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn indication_runtime_for(
+    cx: &mut ElementContext<'_>,
     pressable_id: fret_ui::elements::GlobalElementId,
 ) -> SharedIndicationRuntime {
     cx.state_for(
@@ -329,8 +329,8 @@ fn indication_runtime_for<H: UiHost>(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn prepare_indication_for_pressable_with_ripple_bounds<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn prepare_indication_for_pressable_with_ripple_bounds(
+    cx: &mut ElementContext<'_>,
     pressable_id: fret_ui::elements::GlobalElementId,
     now_frame: u64,
     bounds: Rect,
@@ -365,8 +365,8 @@ fn prepare_indication_for_pressable_with_ripple_bounds<H: UiHost>(
     (runtime, ripple)
 }
 
-pub fn material_ink_layer_for_pressable<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn material_ink_layer_for_pressable(
+    cx: &mut ElementContext<'_>,
     pressable_id: fret_ui::elements::GlobalElementId,
     now_frame: u64,
     corner_radii: Corners,
@@ -395,8 +395,8 @@ pub fn material_ink_layer_for_pressable<H: UiHost>(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub fn material_ink_layer_for_pressable_with_last_down<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn material_ink_layer_for_pressable_with_last_down(
+    cx: &mut ElementContext<'_>,
     pressable_id: fret_ui::elements::GlobalElementId,
     now_frame: u64,
     last_down_override: Option<fret_ui::action::PointerDownCx>,
@@ -443,8 +443,8 @@ pub fn material_ink_layer_for_pressable_with_last_down<H: UiHost>(
     )
 }
 
-pub fn material_ink_layer_for_pressable_with_ripple_bounds<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn material_ink_layer_for_pressable_with_ripple_bounds(
+    cx: &mut ElementContext<'_>,
     pressable_id: fret_ui::elements::GlobalElementId,
     now_frame: u64,
     paint_bounds: Rect,
@@ -491,8 +491,8 @@ pub fn material_ink_layer_for_pressable_with_ripple_bounds<H: UiHost>(
     )
 }
 
-fn material_ink_layer_driven<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn material_ink_layer_driven(
+    cx: &mut ElementContext<'_>,
     corner_radii: Corners,
     ripple_clip: RippleClip,
     color: Color,
@@ -528,8 +528,8 @@ fn material_ink_layer_driven<H: UiHost>(
     })
 }
 
-fn material_ink_layer_with_bounds_driven<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn material_ink_layer_with_bounds_driven(
+    cx: &mut ElementContext<'_>,
     paint_bounds: Rect,
     corner_radii: Corners,
     ripple_clip: RippleClip,
@@ -621,8 +621,8 @@ fn paint_ink_frame(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use fret_app::App;
     use fret_core::Size;
+    use fret_runtime::Application;
     use fret_ui::{Theme, theme::ThemeConfig};
 
     fn test_color() -> Color {
@@ -646,8 +646,8 @@ mod tests {
         Rect::new(Point::new(Px(0.0), Px(0.0)), Size::new(Px(100.0), Px(40.0)))
     }
 
-    fn theme_with_patch(patch: ThemeConfig) -> (App, Theme) {
-        let mut app = App::new();
+    fn theme_with_patch(patch: ThemeConfig) -> (Application, Theme) {
+        let mut app = Application::new();
         Theme::with_global_mut(&mut app, |theme| theme.apply_config_patch(&patch));
         let theme = Theme::global(&app).clone();
         (app, theme)

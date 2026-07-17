@@ -11,7 +11,7 @@ fn collapsing_header_activate_shortcut_is_scoped_to_focused_trigger() {
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
 
@@ -28,7 +28,7 @@ fn collapsing_header_activate_shortcut_is_scoped_to_focused_trigger() {
     let target_state = Rc::new(Cell::new(false));
     let other_state = Rc::new(Cell::new(false));
 
-    let render = |cx: &mut ElementContext<'_, TestHost>,
+    let render = |cx: &mut ElementContext<'_>,
                   target_state_out: &Rc<Cell<bool>>,
                   other_state_out: &Rc<Cell<bool>>| {
         crate::imui_raw(cx, |ui| {
@@ -98,7 +98,7 @@ fn collapsing_header_activate_shortcut_is_scoped_to_focused_trigger() {
         },
     );
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let target_state_out = target_state.clone();
     let other_state_out = other_state.clone();
     let _root = run_frame(
@@ -124,7 +124,7 @@ fn collapsing_header_activate_shortcut_is_scoped_to_focused_trigger() {
     );
     click_at(&mut ui, &mut app, &mut services, other);
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let target_state_out = target_state.clone();
     let other_state_out = other_state.clone();
     let _root = run_frame(
@@ -150,7 +150,7 @@ fn collapsing_header_activate_shortcut_is_scoped_to_focused_trigger() {
         },
     );
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let target_state_out = target_state.clone();
     let other_state_out = other_state.clone();
     let _root = run_frame(
@@ -176,7 +176,7 @@ fn collapsing_header_activate_shortcut_is_scoped_to_focused_trigger() {
     );
     click_at(&mut ui, &mut app, &mut services, target);
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let target_state_out = target_state.clone();
     let other_state_out = other_state.clone();
     let _root = run_frame(
@@ -202,7 +202,7 @@ fn collapsing_header_activate_shortcut_is_scoped_to_focused_trigger() {
         },
     );
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let target_state_out = target_state.clone();
     let other_state_out = other_state.clone();
     let _root = run_frame(

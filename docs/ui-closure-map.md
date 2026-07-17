@@ -5,8 +5,8 @@ title: UI Subsystem Closure Map (fret-ui)
 # UI Subsystem Closure Map (fret-ui)
 
 This document is the **closure-oriented index** for Fret’s UI substrate and its immediate neighbors.
-ADRs 0334-0338 define the accepted vNext target; current paths are 0.1 characterization evidence
-until their migration unit lands.
+ADRs 0334-0344 define the accepted vNext target; current paths are characterization or explicitly
+named migration evidence until their owning unit lands.
 
 - `crates/fret-ui` (mechanism-only runtime substrate)
 - target `ecosystem/fret-ui-headless` and `ecosystem/fret-ui-primitives` (state and neutral policy)
@@ -134,6 +134,20 @@ Must-be-true outcomes for the next convergence pass:
   coverage gates pass; image, viewport-surface, text, path, mask, material, clip, and effect streams
   stay on full upload until their closure metadata, fallback reasons, and per-stream write
   count/byte budgets are complete.
+
+Current U7 closure state:
+
+- `fret-ui` consumes one concrete portable `fret_runtime::Application`; the core tree, element,
+  and action paths no longer propagate `UiHost` or a replacement catch-all host generic.
+- `fret-runtime` owns Entity revisions, scoped Resources, an Entity-keyed Resource dependency graph,
+  typed handlers, and Task/Subscription lifecycle mechanisms. These are substrate, not mounted View
+  placement or Window publication semantics.
+- `UiTree::publish_window_runtime_snapshots` is the current local boundary for coordinated runtime
+  service snapshots; tree topology, callbacks, Resource dependencies, accessibility, virtual
+  membership, and cache/state products do not share one publication head.
+- Placement identity, detached complete candidates, runtime head ownership, atomic commit, deferred
+  retirement, and production host wiring are absent. ADRs 0341 and 0344 therefore both remain
+  `Not implemented`.
 
 High-risk compatibility paths that need either deletion or an explicit retention gate:
 
@@ -374,17 +388,24 @@ Validation anchors:
 **Contract**
 
 - Semantics tree + AccessKit bridge: `docs/adr/0033-semantics-tree-and-accessibility-bridge.md`
+- Host-neutral action ingress: `docs/adr/0340-host-neutral-accessibility-action-ingress.md`
 - Active descendant for composite widgets: `docs/adr/0073-active-descendant-and-composite-widget-semantics.md`
 - Acceptance checklist: `docs/a11y-acceptance-checklist.md`
 
 **Code entry points**
 
-- Snapshot production: `crates/fret-ui/src/tree/mod.rs` (semantics snapshot)
+- Snapshot production and exact action dispatch:
+  `crates/fret-ui/src/tree/ui_tree_accessibility.rs`
+- UI-owned binding state: `crates/fret-ui/src/accessibility/`
 - Platform bridge: `crates/fret-runner-winit/src/accessibility.rs` (winit glue) + `crates/fret-a11y-accesskit/src/lib.rs` (AccessKit mapping)
 
 **Closure requirement**
 
 - Multi-root overlays and modal barriers must restrict **semantics reachability** exactly as they restrict input (ADR 0033 / ADR 0011).
+- The semantics snapshot, advertised action binding, and dispatch target must eventually share the
+  same reachable runtime `WindowPublicationId`. Current tests prove local tree/revision validity and
+  `UiTree::publish_window_runtime_snapshots` refreshes related runtime services, but no runtime
+  Window publication head or production publication wiring exists yet.
 
 ### 9) Docking + Multi-Viewport + Multi-Window (Policy Outside Runtime)
 

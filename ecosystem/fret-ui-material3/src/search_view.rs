@@ -14,7 +14,7 @@ use fret_ui::element::{
     AnyElement, ContainerProps, CrossAlign, FlexProps, Length, MainAlign, Overflow, SemanticsProps,
 };
 use fret_ui::elements::ElementContext;
-use fret_ui::{GlobalElementId, Theme, UiHost};
+use fret_ui::{GlobalElementId, Theme};
 use fret_ui_kit::declarative::controllable_state;
 use fret_ui_kit::overlay_controller;
 use fret_ui_kit::primitives::focus_scope as focus_scope_prim;
@@ -189,8 +189,8 @@ impl SearchView {
     ///
     /// When `open` or `query` is `None`, the corresponding model is stored at the root call site
     /// and initialized from the provided default.
-    pub fn new_controllable<H: UiHost>(
-        cx: &mut ElementContext<'_, H>,
+    pub fn new_controllable(
+        cx: &mut ElementContext<'_>,
         open: Option<Model<bool>>,
         default_open: bool,
         query: Option<Model<String>>,
@@ -203,7 +203,7 @@ impl SearchView {
     }
 
     /// Default teaching-surface constructor for a search view that owns its open and query models.
-    pub fn uncontrolled<H: UiHost>(cx: &mut ElementContext<'_, H>) -> Self {
+    pub fn uncontrolled(cx: &mut ElementContext<'_>) -> Self {
         Self::new_controllable(cx, None, false, None, String::new())
     }
 
@@ -283,10 +283,10 @@ impl SearchView {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(
+    pub fn into_element(
         self,
-        cx: &mut ElementContext<'_, H>,
-        content: impl FnOnce(&mut ElementContext<'_, H>) -> Vec<AnyElement>,
+        cx: &mut ElementContext<'_>,
+        content: impl FnOnce(&mut ElementContext<'_>) -> Vec<AnyElement>,
     ) -> AnyElement {
         cx.scope(|cx| {
             let root_test_id = self.test_id.clone();
@@ -562,7 +562,7 @@ impl SearchView {
                 request.close_on_window_focus_lost = true;
                 request.close_on_window_resize = true;
                 request.initial_focus = initial_focus;
-                request.on_close_auto_focus = Some(Arc::new(|_host, _cx, request| {
+                request.on_close_auto_focus = Some(Arc::new(|_action_cx, request| {
                     request.prevent_default();
                 }));
 
@@ -748,8 +748,8 @@ impl SearchView {
 
 #[cfg(test)]
 mod tests {
-    use fret_app::App;
     use fret_core::{AppWindowId, Point, Rect, Size};
+    use fret_runtime::Application;
     use fret_ui::elements::with_element_cx;
     use fret_ui_kit::declarative::model_watch::ModelWatchExt as _;
 
@@ -765,7 +765,7 @@ mod tests {
     #[test]
     fn search_view_new_controllable_uses_controlled_models_when_provided() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let controlled_open = app.models_mut().insert(true);
         let controlled_query = app.models_mut().insert(String::from("alpha"));
 
@@ -791,7 +791,7 @@ mod tests {
     #[test]
     fn search_view_new_controllable_applies_default_open_and_query() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         with_element_cx(
             &mut app,
@@ -820,7 +820,7 @@ mod tests {
     #[test]
     fn search_view_uncontrolled_multiple_instances_do_not_share_open_or_query_models() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         with_element_cx(
             &mut app,

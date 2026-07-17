@@ -147,14 +147,14 @@ fn command_is_focus_bound_text_edit(command: &CommandId) -> bool {
     name.starts_with("text.") || name.starts_with("edit.")
 }
 
-impl<H: UiHost> UiTree<H> {
+impl UiTree {
     pub(crate) fn layout_active(&self) -> bool {
         self.layout_call_depth > 0
     }
 
     fn populate_subtree_command_availability_interest_cache(
         &mut self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         root: NodeId,
         publication_cache: &mut CommandAvailabilityPublicationCache,
     ) {
@@ -228,7 +228,7 @@ impl<H: UiHost> UiTree<H> {
 
     pub(in crate::tree) fn revalidate_pending_shortcut_for_current_routing_context(
         &mut self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         barrier_root: Option<NodeId>,
     ) {
         if self.replaying_pending_shortcut || self.pending_shortcut.keystrokes.is_empty() {
@@ -250,7 +250,7 @@ impl<H: UiHost> UiTree<H> {
 
     pub(in crate::tree) fn current_window_input_context(
         &self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         ui_has_modal: bool,
         focus_is_text_input: bool,
     ) -> InputContext {
@@ -299,7 +299,7 @@ impl<H: UiHost> UiTree<H> {
 
     pub(in crate::tree) fn publish_window_input_context_snapshot(
         &self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         input_ctx: &InputContext,
     ) {
         let Some(window) = self.window else {
@@ -321,7 +321,7 @@ impl<H: UiHost> UiTree<H> {
 
     pub(in crate::tree) fn publish_window_input_context_snapshot_untracked(
         &self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         input_ctx: &InputContext,
         only_if_changed: bool,
     ) {
@@ -347,7 +347,7 @@ impl<H: UiHost> UiTree<H> {
 
     pub(in crate::tree) fn publish_window_key_context_stack_snapshot(
         &self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         key_contexts: Vec<Arc<str>>,
     ) {
         let Some(window) = self.window else {
@@ -369,7 +369,7 @@ impl<H: UiHost> UiTree<H> {
 
     pub(in crate::tree) fn publish_post_dispatch_runtime_snapshots_for_event(
         &mut self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         event: &Event,
     ) {
         let trace_runtime_snapshot = tracing::enabled!(tracing::Level::TRACE);
@@ -449,7 +449,7 @@ impl<H: UiHost> UiTree<H> {
     ///
     /// Call this after imperative tree mutations when later same-frame consumers must observe the
     /// new authoritative window state immediately.
-    pub fn publish_window_runtime_snapshots(&mut self, app: &mut H) {
+    pub fn publish_window_runtime_snapshots(&mut self, app: &mut fret_runtime::Application) {
         let trace_runtime_snapshot = tracing::enabled!(tracing::Level::TRACE);
         let time_enabled = self.debug_enabled;
         let window = self.window;
@@ -582,7 +582,7 @@ impl<H: UiHost> UiTree<H> {
 
     fn publish_window_command_action_availability_snapshot_for_current_demand(
         &mut self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         input_ctx: &InputContext,
     ) {
         let demand = self.window.and_then(|window| {
@@ -643,7 +643,7 @@ impl<H: UiHost> UiTree<H> {
     /// can finish its pending commit once attachment is complete.
     pub fn commit_pending_declarative_window_runtime_snapshots(
         &mut self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         root: NodeId,
     ) -> bool {
         self.pending_declarative_window_snapshot_roots
@@ -665,7 +665,10 @@ impl<H: UiHost> UiTree<H> {
         true
     }
 
-    fn focus_menu_bar_command_availability(&self, app: &mut H) -> CommandAvailability {
+    fn focus_menu_bar_command_availability(
+        &self,
+        app: &mut fret_runtime::Application,
+    ) -> CommandAvailability {
         let Some(window) = self.window else {
             return CommandAvailability::NotHandled;
         };
@@ -680,7 +683,11 @@ impl<H: UiHost> UiTree<H> {
     }
 
     #[stacksafe::stacksafe]
-    pub fn is_command_available(&mut self, app: &mut H, command: &CommandId) -> bool {
+    pub fn is_command_available(
+        &mut self,
+        app: &mut fret_runtime::Application,
+        command: &CommandId,
+    ) -> bool {
         self.command_availability(app, command) == CommandAvailability::Available
     }
 
@@ -688,20 +695,28 @@ impl<H: UiHost> UiTree<H> {
     ///
     /// Note: Fret models "actions" as `CommandId` today (especially for widget-scoped commands).
     #[stacksafe::stacksafe]
-    pub fn is_action_available(&mut self, app: &mut H, command: &CommandId) -> bool {
+    pub fn is_action_available(
+        &mut self,
+        app: &mut fret_runtime::Application,
+        command: &CommandId,
+    ) -> bool {
         self.is_command_available(app, command)
     }
 
     /// GPUI naming parity for availability queries.
     #[stacksafe::stacksafe]
-    pub fn action_availability(&mut self, app: &mut H, command: &CommandId) -> CommandAvailability {
+    pub fn action_availability(
+        &mut self,
+        app: &mut fret_runtime::Application,
+        command: &CommandId,
+    ) -> CommandAvailability {
         self.command_availability(app, command)
     }
 
     #[stacksafe::stacksafe]
     pub fn command_availability(
         &mut self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         command: &CommandId,
     ) -> CommandAvailability {
         if command.as_str() == "focus.menu_bar" {
@@ -818,7 +833,7 @@ impl<H: UiHost> UiTree<H> {
 
     fn focus_traversal_command_availability(
         &mut self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         frame_id: fret_runtime::FrameId,
         dispatch_snapshot: &UiDispatchSnapshot,
         barrier_root: Option<NodeId>,
@@ -834,7 +849,7 @@ impl<H: UiHost> UiTree<H> {
 
     fn focus_traversal_command_availability_for_snapshot(
         &mut self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         frame_id: fret_runtime::FrameId,
         dispatch_snapshot: &UiDispatchSnapshot,
         scope_root: Option<NodeId>,
@@ -858,7 +873,7 @@ impl<H: UiHost> UiTree<H> {
 
     fn timed_focus_traversal_command_availability_for_snapshot(
         &mut self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         frame_id: fret_runtime::FrameId,
         dispatch_snapshot: &UiDispatchSnapshot,
         scope_root: Option<NodeId>,
@@ -933,7 +948,7 @@ impl<H: UiHost> UiTree<H> {
 
     fn cached_timed_focus_traversal_command_availability_for_snapshot(
         &mut self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         frame_id: fret_runtime::FrameId,
         dispatch_snapshot: &UiDispatchSnapshot,
         scope_root: Option<NodeId>,
@@ -973,7 +988,7 @@ impl<H: UiHost> UiTree<H> {
 
     fn focus_traversal_candidates_for_snapshot(
         &mut self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         frame_id: fret_runtime::FrameId,
         dispatch_snapshot: &UiDispatchSnapshot,
         scope_root: Option<NodeId>,
@@ -1009,7 +1024,7 @@ impl<H: UiHost> UiTree<H> {
 
     fn focus_traversal_has_candidate_for_snapshot(
         &self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         frame_id: fret_runtime::FrameId,
         dispatch_snapshot: &UiDispatchSnapshot,
         scope_root: Option<NodeId>,
@@ -1046,7 +1061,7 @@ impl<H: UiHost> UiTree<H> {
 
     fn collect_focusables_structural(
         &self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         node: NodeId,
         dispatch_snapshot: &UiDispatchSnapshot,
         out: &mut Vec<NodeId>,
@@ -1074,7 +1089,7 @@ impl<H: UiHost> UiTree<H> {
 
     fn has_focusable_structural(
         &self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         node: NodeId,
         dispatch_snapshot: &UiDispatchSnapshot,
     ) -> bool {
@@ -1098,7 +1113,11 @@ impl<H: UiHost> UiTree<H> {
                 .any(|&child| self.has_focusable_structural(app, child, dispatch_snapshot))
     }
 
-    fn structural_focus_traversal_state_for_node(&self, app: &mut H, node: NodeId) -> (bool, bool) {
+    fn structural_focus_traversal_state_for_node(
+        &self,
+        app: &mut fret_runtime::Application,
+        node: NodeId,
+    ) -> (bool, bool) {
         if let Some(window) = self.window
             && let Some((is_focusable, traverse_children)) =
                 crate::declarative::frame::with_element_record_for_node(
@@ -1161,7 +1180,7 @@ impl<H: UiHost> UiTree<H> {
     #[stacksafe::stacksafe]
     fn command_availability_from_node(
         &mut self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         input_ctx: &InputContext,
         dispatch_snapshot: &UiDispatchSnapshot,
         start: NodeId,
@@ -1225,7 +1244,7 @@ impl<H: UiHost> UiTree<H> {
 
     fn command_availability_at_node(
         &mut self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         input_ctx: &InputContext,
         node_id: NodeId,
         command: &CommandId,
@@ -1243,7 +1262,7 @@ impl<H: UiHost> UiTree<H> {
 
     fn command_availability_at_node_with_interest_route(
         &mut self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         input_ctx: &InputContext,
         node_id: NodeId,
         command: &CommandId,
@@ -1287,7 +1306,7 @@ impl<H: UiHost> UiTree<H> {
 
     fn declarative_node_may_handle_command_availability(
         &mut self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         node: NodeId,
         command: &CommandId,
         route: CommandAvailabilityInterestRoute,
@@ -1312,7 +1331,7 @@ impl<H: UiHost> UiTree<H> {
 
     fn declarative_node_command_availability_interest_cached(
         &mut self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         frame_id: FrameId,
         node: NodeId,
     ) -> DeclarativeCommandAvailabilityInterest {
@@ -1356,7 +1375,7 @@ impl<H: UiHost> UiTree<H> {
 
     fn declarative_node_command_availability_interest(
         &self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         node: NodeId,
     ) -> DeclarativeCommandAvailabilityInterest {
         #[cfg(test)]
@@ -1429,7 +1448,7 @@ impl<H: UiHost> UiTree<H> {
 
     fn timed_command_availability_from_node(
         &mut self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         input_ctx: &InputContext,
         dispatch_snapshot: &UiDispatchSnapshot,
         start: NodeId,
@@ -1468,7 +1487,7 @@ impl<H: UiHost> UiTree<H> {
 
     fn command_availability_in_subtree(
         &mut self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         input_ctx: &InputContext,
         root: NodeId,
         command: &CommandId,
@@ -1486,7 +1505,7 @@ impl<H: UiHost> UiTree<H> {
 
     fn command_availability_in_subtree_with_interest_route(
         &mut self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         input_ctx: &InputContext,
         root: NodeId,
         command: &CommandId,
@@ -1551,7 +1570,7 @@ impl<H: UiHost> UiTree<H> {
 
     fn timed_no_focus_command_availability_in_subtree(
         &mut self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         input_ctx: &InputContext,
         root: NodeId,
         command: &CommandId,
@@ -1589,7 +1608,7 @@ impl<H: UiHost> UiTree<H> {
 
     fn command_availability_in_action_route_fallback_roots(
         &mut self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         input_ctx: &InputContext,
         dispatch_snapshot: &UiDispatchSnapshot,
         command: &CommandId,
@@ -1614,7 +1633,7 @@ impl<H: UiHost> UiTree<H> {
 
     fn command_availability_in_action_route_fallback_root_elements(
         &mut self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         input_ctx: &InputContext,
         dispatch_snapshot: &UiDispatchSnapshot,
         command: &CommandId,
@@ -1656,7 +1675,7 @@ impl<H: UiHost> UiTree<H> {
 
     fn timed_command_availability_in_action_route_fallback_roots(
         &mut self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         input_ctx: &InputContext,
         command: &CommandId,
         route: &'static str,
@@ -1720,7 +1739,7 @@ impl<H: UiHost> UiTree<H> {
     ///   are registered on retained action roots before a focus target exists.
     pub fn publish_window_command_action_availability_snapshot(
         &mut self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         input_ctx: &InputContext,
     ) {
         self.publish_window_command_action_availability_snapshot_for_command_set(
@@ -1738,7 +1757,7 @@ impl<H: UiHost> UiTree<H> {
     /// consumer owns the filtered set.
     pub fn publish_window_command_action_availability_snapshot_filtered(
         &mut self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         input_ctx: &InputContext,
         commands: impl IntoIterator<Item = CommandId>,
     ) {
@@ -1754,7 +1773,7 @@ impl<H: UiHost> UiTree<H> {
 
     fn publish_window_command_action_availability_snapshot_for_command_set(
         &mut self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         input_ctx: &InputContext,
         command_set: WindowCommandActionAvailabilityCommandSetSignature,
     ) {
@@ -2024,7 +2043,7 @@ impl<H: UiHost> UiTree<H> {
 
     pub(in crate::tree) fn refine_pending_window_runtime_snapshots_after_layout(
         &mut self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
     ) {
         self.pending_declarative_window_snapshot_roots
             .retain(|pending| self.nodes.contains_key(*pending));
@@ -2054,7 +2073,7 @@ impl<H: UiHost> UiTree<H> {
     #[stacksafe::stacksafe]
     pub fn dispatch_command(
         &mut self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         services: &mut dyn UiServices,
         command: &CommandId,
     ) -> bool {
@@ -2464,7 +2483,7 @@ impl<H: UiHost> UiTree<H> {
 
     fn dispatch_focus_traversal(
         &mut self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         command: &CommandId,
         active_focus_layers: &[NodeId],
         scope_root: Option<NodeId>,
@@ -2489,7 +2508,7 @@ impl<H: UiHost> UiTree<H> {
     /// - This is intentionally conservative until we formalize a scroll-into-view contract (ADR 0068).
     pub fn focus_traverse_in_roots(
         &mut self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         roots: &[NodeId],
         forward: bool,
         scope_root: Option<NodeId>,
@@ -2537,7 +2556,11 @@ impl<H: UiHost> UiTree<H> {
         self.request_redraw_coalesced(app);
         true
     }
-    pub fn scroll_node_into_view(&mut self, app: &mut H, target: NodeId) -> bool {
+    pub fn scroll_node_into_view(
+        &mut self,
+        app: &mut fret_runtime::Application,
+        target: NodeId,
+    ) -> bool {
         let Some(target_bounds) = self.nodes.get(target).map(|n| n.bounds) else {
             return false;
         };
@@ -2604,7 +2627,12 @@ impl<H: UiHost> UiTree<H> {
         any_scrolled
     }
 
-    pub fn scroll_by(&mut self, app: &mut H, target: NodeId, delta: Point) -> bool {
+    pub fn scroll_by(
+        &mut self,
+        app: &mut fret_runtime::Application,
+        target: NodeId,
+        delta: Point,
+    ) -> bool {
         let Some(bounds) = self.nodes.get(target).map(|n| n.bounds) else {
             return false;
         };

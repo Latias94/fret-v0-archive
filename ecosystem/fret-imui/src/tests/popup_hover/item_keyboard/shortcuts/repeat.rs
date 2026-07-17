@@ -11,7 +11,7 @@ fn menu_item_activate_shortcut_repeat_is_opt_in() {
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
 
@@ -21,7 +21,7 @@ fn menu_item_activate_shortcut_repeat_is_opt_in() {
     let default_shortcut = ctrl_shortcut(KeyCode::KeyJ);
     let repeat_shortcut = ctrl_shortcut(KeyCode::KeyK);
 
-    let render = |cx: &mut ElementContext<'_, TestHost>,
+    let render = |cx: &mut ElementContext<'_>,
                   open_out: &Rc<Cell<bool>>,
                   default_clicks_out: &Rc<Cell<u32>>,
                   repeat_clicks_out: &Rc<Cell<u32>>| {

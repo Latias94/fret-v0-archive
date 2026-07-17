@@ -4,9 +4,9 @@ use std::sync::Arc;
 use fret_core::SemanticsRole;
 use fret_icons::IconId;
 use fret_runtime::ActionId;
+use fret_ui::ElementContext;
 use fret_ui::action::OnActivate;
 use fret_ui::element::{AnyElement, SemanticsProps};
-use fret_ui::{ElementContext, UiHost};
 use fret_ui_kit::ui;
 use fret_ui_kit::{Items, Justify, LayoutRefinement, Space};
 use fret_ui_shadcn::facade::{
@@ -61,7 +61,7 @@ impl MessageActions {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let layout = self.layout;
         let justify = self.justify;
         let children = self.children;
@@ -174,9 +174,9 @@ impl MessageActionTemplate {
             .unwrap_or(true)
     }
 
-    pub fn into_action<H: UiHost>(
+    pub fn into_action(
         &self,
-        _cx: &mut ElementContext<'_, H>,
+        _cx: &mut ElementContext<'_>,
         message_test_id_prefix: Option<&str>,
     ) -> MessageAction {
         let mut action = MessageAction::new(self.label.clone())
@@ -335,7 +335,7 @@ impl MessageAction {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let tooltip_text = self.tooltip.clone();
 
         let mut btn = if !self.children.is_empty() {

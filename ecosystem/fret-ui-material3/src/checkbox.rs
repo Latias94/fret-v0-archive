@@ -9,13 +9,13 @@ use std::sync::Arc;
 use fret_core::{Axis, Color, Corners, Edges, KeyCode, Px, SvgFit};
 use fret_icons::IconId;
 use fret_runtime::{ActionId, Model};
-use fret_ui::action::{OnActivate, UiActionHostExt as _};
+use fret_ui::action::OnActivate;
 use fret_ui::element::{
     AnyElement, ContainerProps, CrossAlign, FlexProps, Length, MainAlign, Overflow,
     PointerRegionProps, PressableProps, SvgIconProps,
 };
 use fret_ui::elements::ElementContext;
-use fret_ui::{Invalidation, Theme, UiHost};
+use fret_ui::{Invalidation, Theme};
 use fret_ui_headless::boolean_control::{
     checkbox_checked_state_from_optional_bool, checkbox_toggle_optional_bool,
 };
@@ -132,8 +132,8 @@ impl Checkbox {
         }
     }
 
-    pub fn new_controllable<H: UiHost>(
-        cx: &mut ElementContext<'_, H>,
+    pub fn new_controllable(
+        cx: &mut ElementContext<'_>,
         checked: Option<Model<bool>>,
         default_checked: bool,
     ) -> Self {
@@ -142,7 +142,7 @@ impl Checkbox {
         Self::new(checked)
     }
 
-    pub fn uncontrolled<H: UiHost>(cx: &mut ElementContext<'_, H>, default_checked: bool) -> Self {
+    pub fn uncontrolled(cx: &mut ElementContext<'_>, default_checked: bool) -> Self {
         Self::new_controllable(cx, None, default_checked)
     }
 
@@ -171,8 +171,8 @@ impl Checkbox {
         }
     }
 
-    pub fn new_optional_controllable<H: UiHost>(
-        cx: &mut ElementContext<'_, H>,
+    pub fn new_optional_controllable(
+        cx: &mut ElementContext<'_>,
         checked: Option<Model<Option<bool>>>,
         default_checked: Option<bool>,
     ) -> Self {
@@ -181,8 +181,8 @@ impl Checkbox {
         Self::new_optional(checked)
     }
 
-    pub fn uncontrolled_optional<H: UiHost>(
-        cx: &mut ElementContext<'_, H>,
+    pub fn uncontrolled_optional(
+        cx: &mut ElementContext<'_>,
         default_checked: Option<bool>,
     ) -> Self {
         Self::new_optional_controllable(cx, None, default_checked)
@@ -232,7 +232,7 @@ impl Checkbox {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         cx.scope(|cx| {
             let size = {
                 let theme = Theme::global(&*cx.app);
@@ -252,28 +252,28 @@ impl Checkbox {
                     .as_ref()
                     .is_none_or(|action| cx.command_is_enabled(action));
                 let user_activate = self.on_activate.clone();
-                cx.pressable_add_on_activate(Arc::new(move |host, action_cx, reason| {
+                cx.pressable_add_on_activate(Arc::new(move |action_cx, reason| {
                     if enabled_for_toggle {
                         match &model_for_toggle {
                             CheckboxModel::Bool(model) => {
-                                let _ = host.update_model(model, |v| *v = !*v);
+                                let _ = action_cx.update_model(model, |v| *v = !*v);
                             }
                             CheckboxModel::OptionalBool(model) => {
-                                let _ = host.update_model(model, |v| {
+                                let _ = action_cx.update_model(model, |v| {
                                     *v = checkbox_toggle_optional_bool(*v)
                                 });
                             }
                         }
-                        host.request_redraw(action_cx.window);
+                        action_cx.request_redraw();
                     }
                     if enabled_for_toggle
                         && action_enabled
                         && let Some(action) = action.as_ref()
                     {
-                        crate::foundation::action::dispatch_action(host, action_cx, reason, action);
+                        crate::foundation::action::dispatch_action(action_cx, reason, action);
                     }
                     if let Some(h) = user_activate.as_ref() {
-                        h(host, action_cx, reason);
+                        h(action_cx, reason);
                     }
                 }));
 
@@ -324,7 +324,7 @@ impl Checkbox {
                     props.layout.size.width = Length::Fill;
                     props.layout.size.height = Length::Fill;
                     cx.pointer_region(props, |cx| {
-                        cx.pointer_region_on_pointer_down(Arc::new(|_host, _cx, _down| false));
+                        cx.pointer_region_on_pointer_down(Arc::new(|_action_cx, _down| false));
 
                         let now_frame = cx.frame_id.0;
                         let focus_visible =
@@ -520,8 +520,8 @@ fn interaction_state(
 type CheckboxChrome = checkbox_tokens::CheckboxChrome;
 type CheckboxSizeTokens = checkbox_tokens::CheckboxSizeTokens;
 
-fn material_checkbox_chrome<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn material_checkbox_chrome(
+    cx: &mut ElementContext<'_>,
     size: CheckboxSizeTokens,
     children: Vec<AnyElement>,
 ) -> AnyElement {
@@ -533,8 +533,8 @@ fn material_checkbox_chrome<H: UiHost>(
     cx.container(props, move |_cx| children)
 }
 
-fn checkbox_content<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn checkbox_content(
+    cx: &mut ElementContext<'_>,
     size: CheckboxSizeTokens,
     visual_mark_state: CheckedState,
     mark_opacity: f32,
@@ -571,8 +571,8 @@ fn checkbox_content<H: UiHost>(
     )
 }
 
-fn checkbox_box<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn checkbox_box(
+    cx: &mut ElementContext<'_>,
     size: CheckboxSizeTokens,
     visual_mark_state: CheckedState,
     mark_opacity: f32,
@@ -636,12 +636,7 @@ fn checkbox_box<H: UiHost>(
     }
 }
 
-fn material_icon<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-    icon: &IconId,
-    size: Px,
-    color: Color,
-) -> AnyElement {
+fn material_icon(cx: &mut ElementContext<'_>, icon: &IconId, size: Px, color: Color) -> AnyElement {
     let svg = svg_source_for_icon(cx, icon);
 
     let mut props = SvgIconProps::new(svg);
@@ -653,14 +648,14 @@ fn material_icon<H: UiHost>(
 }
 
 fn consume_enter_key_handler() -> fret_ui::action::OnKeyDown {
-    Arc::new(|_host, _cx, down| matches!(down.key, KeyCode::Enter | KeyCode::NumpadEnter))
+    Arc::new(|_action_cx, down| matches!(down.key, KeyCode::Enter | KeyCode::NumpadEnter))
 }
 
 #[cfg(test)]
 mod controllable_state_tests {
     use super::*;
-    use fret_app::App;
     use fret_core::{AppWindowId, Point, Rect, Size};
+    use fret_runtime::Application;
     use fret_ui::elements::with_element_cx;
     use fret_ui_kit::declarative::model_watch::ModelWatchExt as _;
 
@@ -674,7 +669,7 @@ mod controllable_state_tests {
     #[test]
     fn checkbox_new_controllable_uses_controlled_checked_when_provided() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let controlled = app.models_mut().insert(true);
 
         with_element_cx(&mut app, window, bounds(), "m3-checkbox-controlled", |cx| {
@@ -686,7 +681,7 @@ mod controllable_state_tests {
     #[test]
     fn checkbox_new_controllable_applies_default_checked() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         with_element_cx(&mut app, window, bounds(), "m3-checkbox-default", |cx| {
             let checkbox = Checkbox::new_controllable(cx, None, true);
@@ -702,7 +697,7 @@ mod controllable_state_tests {
     #[test]
     fn checkbox_uncontrolled_multiple_instances_do_not_share_checked_models() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         with_element_cx(
             &mut app,
@@ -720,7 +715,7 @@ mod controllable_state_tests {
     #[test]
     fn checkbox_new_optional_controllable_applies_default_checked() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         with_element_cx(
             &mut app,

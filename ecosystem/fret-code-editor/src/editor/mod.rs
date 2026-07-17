@@ -28,18 +28,18 @@ use fret_core::{
     TextFontFeatureSetting, TextOverflow, TextPaintStyle, TextShapingStyle, TextSpan, TextStyle,
     TextWrap, UnderlineStyle,
 };
-use fret_runtime::{ClipboardToken, Effect, TextBoundaryMode, TimerToken};
 #[cfg(feature = "syntax")]
 use fret_runtime::{DispatcherHandle, ExecBackgroundWork, ExecWake};
+use fret_runtime::{TextBoundaryMode, TimerToken};
+use fret_ui::ElementContext;
 use fret_ui::Invalidation;
-use fret_ui::action::{ActionCx, KeyDownCx, OnTimer, UiActionHost, UiPointerActionHost};
+use fret_ui::action::{ActionCx, KeyDownCx, OnTimer};
 use fret_ui::canvas::CanvasTextConstraints;
 use fret_ui::element::AnyElement;
 use fret_ui::element::{
     CanvasCachePolicy, CanvasCacheTuning, Length, Overflow, PointerRegionProps,
     SemanticsDecoration, TextInputRegionProps,
 };
-use fret_ui::{ElementContext, UiHost};
 use fret_ui_kit::declarative::windowed_rows_surface::{
     OnWindowedRowsPaintFrame, OnWindowedRowsPointerCancel, OnWindowedRowsPointerDown,
     OnWindowedRowsPointerMove, OnWindowedRowsPointerUp, OnWindowedRowsPrepaintFrame,
@@ -875,7 +875,7 @@ impl CodeEditor {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let scroll_handle = cx.slot_state(fret_ui::scroll::ScrollHandle::default, |h| h.clone());
         let cell_w = cx.slot_state(|| Cell::new(Px(0.0)), |c| c.clone());
         let scroll_dir = cx.slot_state(|| Cell::new(1i32), |c| c.clone());
@@ -1399,13 +1399,9 @@ impl CodeEditor {
                 let platform_query_scroll = scroll_handle.clone();
                 let platform_query_cell_w = cell_w.clone();
                 cx.text_input_region_on_platform_text_input_query(std::sync::Arc::new(
-                    move |_host,
-                          _action_cx,
-                          _services,
-                          bounds,
-                          _scale_factor,
-                          props,
-                          query| {
+                    move |query_cx, query| {
+                        let bounds = query_cx.bounds();
+                        let props = query_cx.props();
                         let Some(value) = props.a11y_value.as_deref() else {
                             return None;
                         };
@@ -1481,35 +1477,27 @@ impl CodeEditor {
                 let platform_replace_scroll = scroll_handle.clone();
                 cx.text_input_region_on_platform_text_input_replace_text_in_range_utf16(
                     std::sync::Arc::new(
-                        move |host,
-                              action_cx,
-                              _services,
-                              _bounds,
-                              _scale_factor,
-                              props,
-                              range,
-                              text| {
+                        move |action_cx, range, text| {
                             let mut st = platform_replace_state.borrow_mut();
                             if !st.interaction.enabled || !st.interaction.editable {
                                 st.set_preedit(None);
                                 st.undo_group = None;
-                                host.notify(action_cx);
-                                host.request_redraw(action_cx.window);
+                                action_cx.notify();
+                                action_cx.request_redraw();
                                 return false;
                             }
 
-                            let Some(value) = props.a11y_value.as_deref() else {
+                            let Some(value) = action_cx.props().a11y_value.clone() else {
                                 return false;
                             };
 
                             let range = range.normalized();
                             let (start, end) = fret_core::utf::utf16_range_to_utf8_byte_range(
-                                value,
+                                &value,
                                 usize::try_from(range.start).unwrap_or(usize::MAX),
                                 usize::try_from(range.end).unwrap_or(usize::MAX),
                             );
-                            let start =
-                                u32::try_from(start.min(value.len())).unwrap_or(u32::MAX);
+                            let start = u32::try_from(start.min(value.len())).unwrap_or(u32::MAX);
                             let end = u32::try_from(end.min(value.len())).unwrap_or(u32::MAX);
 
                             let start = a11y::map_a11y_offset_to_buffer_in_current_window(
@@ -1534,8 +1522,8 @@ impl CodeEditor {
                                     .is_some();
                             if did {
                                 input::scroll_caret_into_view(&st, row_h, &platform_replace_scroll);
-                                host.notify(action_cx);
-                                host.request_redraw(action_cx.window);
+                                action_cx.notify();
+                                action_cx.request_redraw();
                             }
                             did
                         },
@@ -1546,25 +1534,16 @@ impl CodeEditor {
                 let platform_mark_scroll = scroll_handle.clone();
                 cx.text_input_region_on_platform_text_input_replace_and_mark_text_in_range_utf16(
                     std::sync::Arc::new(
-                        move |host,
-                              action_cx,
-                              _services,
-                              _bounds,
-                              _scale_factor,
-                              props,
-                              range,
-                              text,
-                              marked,
-                              selected| {
+                        move |action_cx, range, text, marked, selected| {
                             let mut st = platform_mark_state.borrow_mut();
-                            let Some(value) = props.a11y_value.as_deref() else {
+                            let Some(value) = action_cx.props().a11y_value.clone() else {
                                 return false;
                             };
 
                             let did = platform_replace_and_mark_text_in_range_utf16(
                                 &mut st,
                                 text_cache_max_entries,
-                                value,
+                                &value,
                                 range,
                                 text,
                                 marked,
@@ -1573,8 +1552,8 @@ impl CodeEditor {
 
                             if did {
                                 input::scroll_caret_into_view(&st, row_h, &platform_mark_scroll);
-                                host.notify(action_cx);
-                                host.request_redraw(action_cx.window);
+                                action_cx.notify();
+                                action_cx.request_redraw();
                             }
                             did
                         },
@@ -1586,61 +1565,59 @@ impl CodeEditor {
                 let key_cell_w = cell_w.clone();
                 cx.key_on_key_down_for(
                     region_id,
-                    Arc::new(
-                        move |host: &mut dyn fret_ui::action::UiFocusActionHost,
-                              action_cx: ActionCx,
-                              down: KeyDownCx| {
-                            input::handle_key_down(
-                                host,
-                                action_cx,
-                                &key_state,
-                                row_h,
-                                &key_scroll,
-                                &key_cell_w,
-                                down.key,
-                                down.modifiers,
-                            )
-                        },
-                    ),
+                    Arc::new(move |action_cx, down: KeyDownCx| {
+                        input::handle_key_down(
+                            action_cx.as_action(),
+                            &key_state,
+                            row_h,
+                            &key_scroll,
+                            &key_cell_w,
+                            down.key,
+                            down.modifiers,
+                        )
+                    }),
                 );
 
                 let cmd_state = editor_state.clone();
                 let cmd_scroll = scroll_handle.clone();
                 cx.command_on_command_for(
                     region_id,
-                    Arc::new(
-                        move |host: &mut dyn fret_ui::action::UiFocusActionHost,
-                              action_cx: ActionCx,
-                              command| {
-                            let mut st = cmd_state.borrow_mut();
-                            let result =
-                                input::handle_command(host, action_cx, &mut st, command.as_str());
-                            if !result.handled {
-                                return false;
-                            }
+                    Arc::new(move |action_cx, command| {
+                        let mut st = cmd_state.borrow_mut();
+                        let result = input::handle_command(
+                            action_cx.as_action(),
+                            &mut st,
+                            command.as_str(),
+                        );
+                        if !result.handled {
+                            return false;
+                        }
 
-                            if result.did {
-                                input::scroll_caret_into_view(&st, row_h, &cmd_scroll);
-                                // IME cursor positioning is driven by `TextInputRegionProps.ime_cursor_area`
-                                // and the per-frame `WindowTextInputSnapshot` published by the UI tree.
-                                host.notify(action_cx);
-                                host.request_redraw(action_cx.window);
-                            }
-                            true
-                        },
-                    ),
+                        if result.did {
+                            input::scroll_caret_into_view(&st, row_h, &cmd_scroll);
+                            // IME cursor positioning is driven by `TextInputRegionProps.ime_cursor_area`
+                            // and the per-frame `WindowTextInputSnapshot` published by the UI tree.
+                            action_cx.notify();
+                            action_cx.request_redraw();
+                        }
+                        true
+                    }),
                 );
 
                 let avail_state = editor_state.clone();
                 cx.command_on_command_availability_for(
                     region_id,
-                    Arc::new(move |_host, acx, command| {
-                        if !acx.focus_in_subtree {
+                    Arc::new(move |action_cx, command| {
+                        if !action_cx.focus_in_subtree() {
                             return fret_ui::CommandAvailability::NotHandled;
                         }
 
                         let st = avail_state.borrow();
-                        input::command_availability(&st, &acx.input_ctx, command.as_str())
+                        input::command_availability(
+                            &st,
+                            action_cx.input_context(),
+                            command.as_str(),
+                        )
                     }),
                 );
 
@@ -1648,7 +1625,7 @@ impl CodeEditor {
                 let on_pointer_down_cell_w = cell_w.clone();
                 let on_pointer_down_scroll = scroll_handle.clone();
                 let on_pointer_down: OnWindowedRowsPointerDown = Arc::new(
-                    move |host: &mut dyn UiPointerActionHost, action_cx: ActionCx, row, down| {
+                    move |action_cx, row, down| {
                         let mut st = on_pointer_down_state.borrow_mut();
                         if !st.interaction.enabled || !st.interaction.selectable {
                             return false;
@@ -1658,13 +1635,13 @@ impl CodeEditor {
                         }
 
                         if down.pointer_type != PointerType::Touch {
-                            host.set_cursor_icon(CursorIcon::Text);
+                            action_cx.set_cursor_icon(CursorIcon::Text);
                         }
                         if st.interaction.focusable {
-                            host.request_focus(region_id);
+                            action_cx.request_focus(region_id);
                         }
 
-                        let bounds = host.bounds();
+                        let bounds = action_cx.bounds();
                         let cell_w = on_pointer_down_cell_w.get();
                         let cell_w = if cell_w.0 > 0.0 { cell_w } else { Px(8.0) };
 
@@ -1685,7 +1662,7 @@ impl CodeEditor {
                             st.drag_pointer = None;
                             st.drag_autoscroll_viewport_pos = None;
                         } else {
-                            host.capture_pointer();
+                            action_cx.capture_pointer();
                             st.dragging = true;
                             st.drag_pointer = Some(down.pointer_id);
                             st.drag_autoscroll_viewport_pos = Some(viewport_pos_for_pointer(
@@ -1695,8 +1672,8 @@ impl CodeEditor {
                             ));
                         }
 
-                        host.notify(action_cx);
-                        host.request_redraw(action_cx.window);
+                        action_cx.notify();
+                        action_cx.request_redraw();
                         true
                     },
                 );
@@ -1705,10 +1682,10 @@ impl CodeEditor {
                 let on_pointer_move_cell_w = cell_w.clone();
                 let on_pointer_move_scroll = scroll_handle.clone();
                 let on_pointer_move: OnWindowedRowsPointerMove = Arc::new(
-                    move |host: &mut dyn UiPointerActionHost, action_cx: ActionCx, _row, mv| {
+                    move |action_cx, _row, mv| {
                         // Show an I-beam cursor while hovering the editor surface, even when not dragging.
                         if mv.pointer_type != PointerType::Touch {
-                            host.set_cursor_icon(CursorIcon::Text);
+                            action_cx.set_cursor_icon(CursorIcon::Text);
                         }
                         if mv.pointer_type == PointerType::Touch {
                             return false;
@@ -1725,7 +1702,7 @@ impl CodeEditor {
                         }
                         st.undo_group = None;
 
-                        let bounds = host.bounds();
+                        let bounds = action_cx.bounds();
                         st.last_bounds = Some(bounds);
 
                         let mut changed = false;
@@ -1744,18 +1721,13 @@ impl CodeEditor {
                             changed = true;
 
                             if st.drag_autoscroll_timer.is_none() {
-                                let token = host.next_timer_token();
+                                let token = action_cx
+                                    .set_timer(DRAG_AUTOSCROLL_TICK, Some(DRAG_AUTOSCROLL_TICK));
                                 st.drag_autoscroll_timer = Some(token);
-                                host.push_effect(Effect::SetTimer {
-                                    window: Some(action_cx.window),
-                                    token,
-                                    after: DRAG_AUTOSCROLL_TICK,
-                                    repeat: Some(DRAG_AUTOSCROLL_TICK),
-                                });
                             }
                         } else if let Some(token) = st.drag_autoscroll_timer.take() {
                             st.drag_autoscroll_viewport_pos = None;
-                            host.push_effect(Effect::CancelTimer { token });
+                            action_cx.cancel_timer(token);
                         }
 
                         let cell_w = on_pointer_move_cell_w.get();
@@ -1787,8 +1759,8 @@ impl CodeEditor {
                         }
 
                         if changed {
-                            host.notify(action_cx);
-                            host.request_redraw(action_cx.window);
+                            action_cx.notify();
+                            action_cx.request_redraw();
                         }
 
                         true
@@ -1797,7 +1769,7 @@ impl CodeEditor {
 
                 let on_pointer_up_state = editor_state.clone();
                 let on_pointer_up: OnWindowedRowsPointerUp = Arc::new(
-                    move |host: &mut dyn UiPointerActionHost, action_cx: ActionCx, _row, up| {
+                    move |action_cx, _row, up| {
                         if up.button != MouseButton::Left {
                             return false;
                         }
@@ -1810,18 +1782,18 @@ impl CodeEditor {
                         st.undo_group = None;
                         st.drag_autoscroll_viewport_pos = None;
                         if let Some(token) = st.drag_autoscroll_timer.take() {
-                            host.push_effect(Effect::CancelTimer { token });
+                            action_cx.cancel_timer(token);
                         }
-                        host.release_pointer_capture();
-                        host.notify(action_cx);
-                        host.request_redraw(action_cx.window);
+                        action_cx.release_pointer_capture();
+                        action_cx.notify();
+                        action_cx.request_redraw();
                         false
                     },
                 );
 
                 let on_pointer_cancel_state = editor_state.clone();
                 let on_pointer_cancel: OnWindowedRowsPointerCancel = Arc::new(
-                    move |host: &mut dyn UiPointerActionHost, action_cx: ActionCx, cancel| {
+                    move |action_cx, cancel| {
                         let mut st = on_pointer_cancel_state.borrow_mut();
                         if !st.interaction.enabled || !st.interaction.selectable {
                             return false;
@@ -1833,11 +1805,11 @@ impl CodeEditor {
                         st.undo_group = None;
                         st.drag_autoscroll_viewport_pos = None;
                         if let Some(token) = st.drag_autoscroll_timer.take() {
-                            host.push_effect(Effect::CancelTimer { token });
+                            action_cx.cancel_timer(token);
                         }
-                        host.release_pointer_capture();
-                        host.notify(action_cx);
-                        host.request_redraw(action_cx.window);
+                        action_cx.release_pointer_capture();
+                        action_cx.notify();
+                        action_cx.request_redraw();
                         false
                     },
                 );
@@ -1845,7 +1817,7 @@ impl CodeEditor {
                 let on_timer_state = editor_state.clone();
                 let on_timer_scroll = scroll_handle.clone();
                 let on_timer_cell_w = cell_w.clone();
-                let on_timer: OnTimer = Arc::new(move |host, action_cx, token| {
+                let on_timer: OnTimer = Arc::new(move |action_cx, token| {
                     let mut st = on_timer_state.borrow_mut();
                     if st.drag_autoscroll_timer != Some(token) {
                         return false;
@@ -1854,20 +1826,20 @@ impl CodeEditor {
                     if !st.dragging {
                         st.drag_autoscroll_timer = None;
                         st.drag_autoscroll_viewport_pos = None;
-                        host.push_effect(Effect::CancelTimer { token });
+                        action_cx.cancel_timer(token);
                         return true;
                     }
 
                     let Some(bounds) = st.last_bounds else {
                         st.drag_autoscroll_timer = None;
                         st.drag_autoscroll_viewport_pos = None;
-                        host.push_effect(Effect::CancelTimer { token });
+                        action_cx.cancel_timer(token);
                         return true;
                     };
 
                     let Some(viewport_pos) = st.drag_autoscroll_viewport_pos else {
                         st.drag_autoscroll_timer = None;
-                        host.push_effect(Effect::CancelTimer { token });
+                        action_cx.cancel_timer(token);
                         return true;
                     };
 
@@ -1876,7 +1848,7 @@ impl CodeEditor {
                     if scroll_delta_y.0 == 0.0 {
                         st.drag_autoscroll_timer = None;
                         st.drag_autoscroll_viewport_pos = None;
-                        host.push_effect(Effect::CancelTimer { token });
+                        action_cx.cancel_timer(token);
                         return true;
                     }
 
@@ -1913,8 +1885,8 @@ impl CodeEditor {
                         st.caret_preferred_x = None;
                     }
 
-                    host.notify(action_cx);
-                    host.request_redraw(action_cx.window);
+                    action_cx.notify();
+                    action_cx.request_redraw();
                     true
                 });
 
@@ -1929,20 +1901,20 @@ impl CodeEditor {
                 let text_state = editor_state.clone();
                 let text_scroll = scroll_handle.clone();
                 cx.text_input_region_on_text_input(Arc::new(
-                    move |host: &mut dyn UiActionHost, action_cx: ActionCx, text: &str| {
+                    move |action_cx, text: &str| {
                         let mut st = text_state.borrow_mut();
                         if !st.interaction.enabled || !st.interaction.editable {
                             st.set_preedit(None);
                             st.undo_group = None;
-                            host.notify(action_cx);
-                            host.request_redraw(action_cx.window);
+                            action_cx.notify();
+                            action_cx.request_redraw();
                             return true;
                         }
                         st.set_preedit(None);
                         if input::insert_text(&mut st, text).is_some() {
                             input::scroll_caret_into_view(&st, row_h, &text_scroll);
-                            host.notify(action_cx);
-                            host.request_redraw(action_cx.window);
+                            action_cx.notify();
+                            action_cx.request_redraw();
                             return true;
                         }
                         false
@@ -1952,9 +1924,7 @@ impl CodeEditor {
                 let ime_state = editor_state.clone();
                 let ime_scroll = scroll_handle.clone();
                 cx.text_input_region_on_ime(Arc::new(
-                    move |host: &mut dyn UiActionHost,
-                          action_cx: ActionCx,
-                          ime: &fret_core::ImeEvent| {
+                    move |action_cx, ime: &fret_core::ImeEvent| {
                         let mut st = ime_state.borrow_mut();
                         if !st.interaction.enabled || !st.interaction.editable {
                             match ime {
@@ -1967,8 +1937,8 @@ impl CodeEditor {
                                     st.undo_group = None;
                                 }
                             }
-                            host.notify(action_cx);
-                            host.request_redraw(action_cx.window);
+                            action_cx.notify();
+                            action_cx.request_redraw();
                             return true;
                         }
                         match ime {
@@ -2005,8 +1975,8 @@ impl CodeEditor {
                         }
 
                         input::scroll_caret_into_view(&st, row_h, &ime_scroll);
-                        host.notify(action_cx);
-                        host.request_redraw(action_cx.window);
+                        action_cx.notify();
+                        action_cx.request_redraw();
                         true
                     },
                 ));
@@ -2014,7 +1984,7 @@ impl CodeEditor {
                 let sel_state = editor_state.clone();
                 let sel_scroll = scroll_handle.clone();
                 cx.text_input_region_on_set_selection(Arc::new(
-                    move |host: &mut dyn UiActionHost, action_cx: ActionCx, anchor, focus| {
+                    move |action_cx, anchor, focus| {
                         let mut st = sel_state.borrow_mut();
 
                         let (new_anchor, new_focus) = if st.compose_inline_preedit {
@@ -2048,8 +2018,8 @@ impl CodeEditor {
                         st.undo_group = None;
 
                         input::scroll_caret_into_view(&st, row_h, &sel_scroll);
-                        host.notify(action_cx);
-                        host.request_redraw(action_cx.window);
+                        action_cx.notify();
+                        action_cx.request_redraw();
                         true
                     },
                 ));
@@ -2057,22 +2027,19 @@ impl CodeEditor {
                 let clipboard_state = editor_state.clone();
                 let clipboard_scroll = scroll_handle.clone();
                 cx.text_input_region_on_clipboard_read_text(Arc::new(
-                    move |host: &mut dyn UiActionHost,
-                          action_cx: ActionCx,
-                          _token: ClipboardToken,
-                          text: &str| {
+                    move |action_cx, _token, text: &str| {
                         let mut st = clipboard_state.borrow_mut();
                         if !st.interaction.enabled || !st.interaction.editable {
                             st.set_preedit(None);
                             st.undo_group = None;
-                            host.notify(action_cx);
-                            host.request_redraw(action_cx.window);
+                            action_cx.notify();
+                            action_cx.request_redraw();
                             return true;
                         }
                         let _ = input::insert_text_with_kind(&mut st, text, UndoGroupKind::Paste);
                         input::scroll_caret_into_view(&st, row_h, &clipboard_scroll);
-                        host.notify(action_cx);
-                        host.request_redraw(action_cx.window);
+                        action_cx.notify();
+                        action_cx.request_redraw();
                         true
                     },
                 ));

@@ -1,5 +1,3 @@
-use fret_ui::UiHost;
-
 use super::super::super::super::{InputTextPickerOptions, UiWriterImUiFacadeExt};
 
 pub(super) struct TextPickerSessionState {
@@ -15,7 +13,6 @@ pub(super) fn read_text_picker_session_state<H, W>(
     options: &InputTextPickerOptions,
 ) -> TextPickerSessionState
 where
-    H: UiHost,
     W: UiWriterImUiFacadeExt<H> + ?Sized,
 {
     let current = ui.with_cx_mut(|cx| {

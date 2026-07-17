@@ -15,6 +15,7 @@ use fret_core::{
 };
 use fret_icons::{IconId, ids};
 use fret_runtime::Model;
+use fret_ui::Theme;
 use fret_ui::action::OnActivate;
 use fret_ui::element::{
     AnyElement, ContainerProps, CrossAlign, FlexProps, Length, MainAlign, Overflow,
@@ -23,7 +24,6 @@ use fret_ui::element::{
 };
 use fret_ui::elements::ElementContext;
 use fret_ui::elements::GlobalElementId;
-use fret_ui::{Theme, UiHost};
 use fret_ui_kit::declarative::model_watch::ModelWatchExt as _;
 use fret_ui_kit::primitives::menu as menu_primitive;
 use fret_ui_kit::{
@@ -390,7 +390,7 @@ impl MenuItemKind {
         !matches!(self, Self::Plain)
     }
 
-    fn checked<H: UiHost>(&self, cx: &mut ElementContext<'_, H>) -> Option<bool> {
+    fn checked(&self, cx: &mut ElementContext<'_>) -> Option<bool> {
         match self {
             Self::Plain => None,
             Self::Checkbox { checked } => Some(cx.watch_model(checked).layout().copied_or(false)),
@@ -405,34 +405,29 @@ impl MenuItemKind {
         }
     }
 
-    fn activate(
-        &self,
-        host: &mut dyn fret_ui::action::UiActionHost,
-        window: fret_core::AppWindowId,
-    ) {
+    fn activate(&self, action_cx: &mut fret_ui::action::ActionCx<'_>) {
         match self {
             Self::Plain => {}
             Self::Checkbox { checked } => {
-                let next = !host.models_mut().get_copied(checked).unwrap_or(false);
-                let _ = host.models_mut().update(checked, |value| *value = next);
-                host.request_redraw(window);
+                let next = !action_cx
+                    .update_model(checked, |value| *value)
+                    .unwrap_or(false);
+                let _ = action_cx.update_model(checked, |value| *value = next);
+                action_cx.request_redraw();
             }
             Self::Radio { selected, value } => {
-                let already_selected = host
-                    .models_mut()
-                    .read(selected, |current| {
+                let already_selected = action_cx
+                    .update_model(selected, |current| {
                         current
                             .as_ref()
                             .is_some_and(|selected| selected.as_ref() == value.as_ref())
                     })
-                    .ok()
                     .unwrap_or(false);
                 if !already_selected {
                     let next = value.clone();
-                    let _ = host
-                        .models_mut()
-                        .update(selected, |current| *current = Some(next.clone()));
-                    host.request_redraw(window);
+                    let _ =
+                        action_cx.update_model(selected, |current| *current = Some(next.clone()));
+                    action_cx.request_redraw();
                 }
             }
         }
@@ -566,11 +561,11 @@ impl MenuItem {
 
     pub(crate) fn append_on_select(&mut self, next: OnActivate) {
         let prev = self.on_select.clone();
-        self.on_select = Some(Arc::new(move |host, cx, reason| {
+        self.on_select = Some(Arc::new(move |action_cx, reason| {
             if let Some(prev) = prev.as_ref() {
-                prev(host, cx, reason);
+                prev(action_cx, reason);
             }
-            next(host, cx, reason);
+            next(action_cx, reason);
         }));
     }
 
@@ -591,9 +586,11 @@ pub(crate) struct MaterialMenuSubmenuContext {
     pub(crate) outer: Rect,
     pub(crate) submenu_min_width: Px,
     pub(crate) submenu_max_height: Px,
-    pub(crate) overlay_root_name: Arc<str>,
     pub(crate) test_id_prefix: Option<Arc<str>>,
+    controls_elements: MaterialMenuControlElements,
 }
+
+type MaterialMenuControlElements = Rc<RefCell<Vec<(Arc<str>, GlobalElementId)>>>;
 
 impl MaterialMenuSubmenuContext {
     pub(crate) fn root(
@@ -602,7 +599,6 @@ impl MaterialMenuSubmenuContext {
         outer: Rect,
         submenu_min_width: Px,
         submenu_max_height: Px,
-        overlay_root_name: Arc<str>,
         test_id_prefix: Option<Arc<str>>,
     ) -> Self {
         Self {
@@ -612,8 +608,8 @@ impl MaterialMenuSubmenuContext {
             outer,
             submenu_min_width,
             submenu_max_height,
-            overlay_root_name,
             test_id_prefix,
+            controls_elements: Rc::new(RefCell::new(Vec::new())),
         }
     }
 
@@ -629,9 +625,25 @@ impl MaterialMenuSubmenuContext {
             outer: self.outer,
             submenu_min_width: self.submenu_min_width,
             submenu_max_height: self.submenu_max_height,
-            overlay_root_name: self.overlay_root_name.clone(),
             test_id_prefix: self.test_id_prefix.clone(),
+            controls_elements: self.controls_elements.clone(),
         }
+    }
+
+    pub(crate) fn record_controls_element(&self, value: Arc<str>, element: GlobalElementId) {
+        let mut controls = self.controls_elements.borrow_mut();
+        if let Some((_, current)) = controls.iter_mut().find(|(key, _)| key == &value) {
+            *current = element;
+        } else {
+            controls.push((value, element));
+        }
+    }
+
+    fn controls_element(&self, value: &str) -> Option<GlobalElementId> {
+        self.controls_elements
+            .borrow()
+            .iter()
+            .find_map(|(key, element)| (key.as_ref() == value).then_some(*element))
     }
 }
 
@@ -680,21 +692,21 @@ impl Menu {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         self.into_element_with_initial_focus_id(cx, Rc::new(std::cell::Cell::new(None)))
     }
 
-    pub(crate) fn into_element_with_initial_focus_id<H: UiHost>(
+    pub(crate) fn into_element_with_initial_focus_id(
         self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         initial_focus_id_out: Rc<std::cell::Cell<Option<GlobalElementId>>>,
     ) -> AnyElement {
         self.into_element_with_submenu_context(cx, initial_focus_id_out, None)
     }
 
-    pub(crate) fn into_element_with_submenu_context<H: UiHost>(
+    pub(crate) fn into_element_with_submenu_context(
         self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         initial_focus_id_out: Rc<std::cell::Cell<Option<GlobalElementId>>>,
         submenu_ctx: Option<MaterialMenuSubmenuContext>,
     ) -> AnyElement {
@@ -736,8 +748,8 @@ impl Menu {
     }
 }
 
-fn resolve_material_menu_panel<H: UiHost>(
-    cx: &ElementContext<'_, H>,
+fn resolve_material_menu_panel(
+    cx: &ElementContext<'_>,
     style: &MenuStyle,
 ) -> (MenuItemLayout, Px, Color, Option<ShadowStyle>, Corners) {
     let theme = Theme::global(&*cx.app);
@@ -803,8 +815,8 @@ fn resolve_material_menu_panel<H: UiHost>(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn material_menu_panel_body<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn material_menu_panel_body(
+    cx: &mut ElementContext<'_>,
     items: Vec<MenuEntry>,
     item_layout: MenuItemLayout,
     vertical_padding: Px,
@@ -866,7 +878,7 @@ fn material_menu_panel_body<H: UiHost>(
                 children.push(absolute_fill_test_id_marker(cx, test_id));
             }
             children.push(cx.roving_flex(roving, move |cx| {
-                cx.roving_on_navigate(Arc::new(|_host, _cx, it| {
+                cx.roving_on_navigate(Arc::new(|_action_cx, it| {
                     use fret_ui::action::RovingNavigateResult;
 
                     let is_disabled =
@@ -1007,8 +1019,8 @@ fn material_menu_test_id_slug(value: &str) -> String {
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn material_menu_submenu_panel_tree<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(crate) fn material_menu_submenu_panel_tree(
+    cx: &mut ElementContext<'_>,
     entries: Vec<MenuEntry>,
     open_value: Arc<str>,
     geometry: menu_primitive::sub::MenuSubmenuGeometry,
@@ -1193,8 +1205,8 @@ fn collect_menu_roving_metadata(
     }
 }
 
-fn render_menu_entries<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn render_menu_entries(
+    cx: &mut ElementContext<'_>,
     entries: &[MenuEntry],
     item_layout: MenuItemLayout,
     style: Arc<MenuStyle>,
@@ -1249,10 +1261,7 @@ fn render_menu_entries<H: UiHost>(
     out
 }
 
-fn absolute_fill_test_id_marker<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-    test_id: Arc<str>,
-) -> AnyElement {
+fn absolute_fill_test_id_marker(cx: &mut ElementContext<'_>, test_id: Arc<str>) -> AnyElement {
     let mut layout = fret_ui::element::LayoutStyle::default();
     layout.position = fret_ui::element::PositionStyle::Absolute;
     layout.size.width = Length::Fill;
@@ -1275,7 +1284,7 @@ fn absolute_fill_test_id_marker<H: UiHost>(
     )
 }
 
-fn menu_separator<H: UiHost>(cx: &mut ElementContext<'_, H>) -> AnyElement {
+fn menu_separator(cx: &mut ElementContext<'_>) -> AnyElement {
     let (h, c) = {
         let theme = Theme::global(&*cx.app);
         (
@@ -1293,8 +1302,8 @@ fn menu_separator<H: UiHost>(cx: &mut ElementContext<'_, H>) -> AnyElement {
     cx.container(props, |_cx| vec![])
 }
 
-fn material_menu_group<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn material_menu_group(
+    cx: &mut ElementContext<'_>,
     group: MenuGroup,
     layout: MenuItemLayout,
     style: Arc<MenuStyle>,
@@ -1331,8 +1340,8 @@ fn material_menu_group<H: UiHost>(
     )
 }
 
-fn material_menu_label<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn material_menu_label(
+    cx: &mut ElementContext<'_>,
     label: MenuLabel,
     layout: MenuItemLayout,
     style: Arc<MenuStyle>,
@@ -1397,8 +1406,8 @@ fn material_menu_label<H: UiHost>(
     )
 }
 
-fn material_menu_item<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn material_menu_item(
+    cx: &mut ElementContext<'_>,
     item: MenuItem,
     layout: MenuItemLayout,
     style: Arc<MenuStyle>,
@@ -1470,17 +1479,13 @@ fn material_menu_item<H: UiHost>(
             .unwrap_or(false);
         }
 
-        let controls_element = if has_submenu {
-            submenu_ctx.as_ref().map(|submenu_ctx| {
-                menu_primitive::sub_content::submenu_content_semantics_id(
-                    cx,
-                    submenu_ctx.overlay_root_name.as_ref(),
-                    &item.value,
-                )
+        let controls_element = has_submenu
+            .then(|| {
+                submenu_ctx
+                    .as_ref()
+                    .and_then(|submenu_ctx| submenu_ctx.controls_element(item.value.as_ref()))
             })
-        } else {
-            None
-        };
+            .flatten();
 
         let a11y = PressableA11y {
             role: Some(if has_submenu {
@@ -1508,8 +1513,8 @@ fn material_menu_item<H: UiHost>(
         if enabled && !has_submenu {
             if item.kind.is_checkable() {
                 let kind = item.kind.clone();
-                cx.pressable_add_on_activate(Arc::new(move |host, action_cx, _reason| {
-                    kind.activate(host, action_cx.window);
+                cx.pressable_add_on_activate(Arc::new(move |action_cx, _reason| {
+                    kind.activate(action_cx);
                 }));
             }
             if let Some(handler) = item.on_select.clone() {
@@ -1552,7 +1557,7 @@ fn material_menu_item<H: UiHost>(
             props.layout.size.min_width = Some(Length::Px(layout.min_width));
             props.layout.size.max_width = Some(Length::Px(layout.max_width));
             cx.pointer_region(props, |cx| {
-                cx.pointer_region_on_pointer_down(Arc::new(|_host, _cx, _down| false));
+                cx.pointer_region_on_pointer_down(Arc::new(|_action_cx, _down| false));
 
                 let now_frame = cx.frame_id.0;
                 let focus_visible =
@@ -1788,8 +1793,8 @@ fn material_menu_item<H: UiHost>(
     element
 }
 
-fn menu_item_label<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn menu_item_label(
+    cx: &mut ElementContext<'_>,
     text: &Arc<str>,
     style: TextStyle,
     color: Color,
@@ -1816,8 +1821,8 @@ fn menu_item_label<H: UiHost>(
     text
 }
 
-fn menu_item_text_body<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn menu_item_text_body(
+    cx: &mut ElementContext<'_>,
     label: AnyElement,
     supporting: Option<AnyElement>,
 ) -> AnyElement {
@@ -1839,8 +1844,8 @@ fn menu_item_text_body<H: UiHost>(
     })
 }
 
-fn menu_item_icon_slot<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn menu_item_icon_slot(
+    cx: &mut ElementContext<'_>,
     icon: Option<IconId>,
     size: Px,
     color: Color,
@@ -1862,8 +1867,8 @@ fn menu_item_icon_slot<H: UiHost>(
     slot
 }
 
-fn menu_item_icon<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn menu_item_icon(
+    cx: &mut ElementContext<'_>,
     icon: &IconId,
     size: Px,
     color: Color,
@@ -1878,12 +1883,12 @@ fn menu_item_icon<H: UiHost>(
     cx.svg_icon_props(props)
 }
 
-fn roving_typeahead_prefix_arc_str_always_wrap<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn roving_typeahead_prefix_arc_str_always_wrap(
+    cx: &mut ElementContext<'_>,
     labels: Arc<[Arc<str>]>,
     timeout_ticks: u64,
 ) {
-    use fret_ui::action::{ActionCx, OnRovingTypeahead, RovingTypeaheadCx, UiActionHost};
+    use fret_ui::action::{ActionCx, OnRovingTypeahead, RovingTypeaheadCx};
 
     #[derive(Debug, Default)]
     struct TypeaheadBuffer {
@@ -1935,7 +1940,7 @@ fn roving_typeahead_prefix_arc_str_always_wrap<H: UiHost>(
     let buffer: Rc<RefCell<TypeaheadBuffer>> =
         Rc::new(RefCell::new(TypeaheadBuffer::new(timeout_ticks)));
     let handler: OnRovingTypeahead = Arc::new(
-        move |_host: &mut dyn UiActionHost, _cx: ActionCx, it: RovingTypeaheadCx| {
+        move |_action_cx: &mut ActionCx<'_>, it: RovingTypeaheadCx| {
             let tick = it.tick;
             let ch = it.input;
 
@@ -1980,8 +1985,8 @@ fn roving_typeahead_prefix_arc_str_always_wrap<H: UiHost>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use fret_app::App;
     use fret_core::{Point, Rect, Size};
+    use fret_runtime::Application;
     use fret_ui::element::{ElementKind, TextProps};
 
     fn bounds() -> Rect {
@@ -2004,7 +2009,7 @@ mod tests {
     #[test]
     fn menu_item_labels_can_shrink_within_menu_rows() {
         let window = fret_core::AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let label =
             Arc::<str>::from("A very long menu item label that should shrink within the menu row");
 

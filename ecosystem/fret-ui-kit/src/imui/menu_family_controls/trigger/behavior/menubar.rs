@@ -2,14 +2,14 @@ use std::sync::Arc;
 
 use fret_core::KeyCode;
 use fret_ui::element::PressableState;
-use fret_ui::{ElementContext, GlobalElementId, UiHost};
+use fret_ui::{ElementContext, GlobalElementId};
 
 use crate::primitives::menubar::trigger_row as menubar_trigger_row;
 
 use super::MenuTriggerBehaviorInput;
 
-pub(super) fn install_menubar_trigger_behavior<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn install_menubar_trigger_behavior(
+    cx: &mut ElementContext<'_>,
     id: GlobalElementId,
     state: PressableState,
     input: &MenuTriggerBehaviorInput,
@@ -52,15 +52,13 @@ pub(super) fn install_menubar_trigger_behavior<H: UiHost>(
     let open_model_for_arrows = input.open_model.clone();
     cx.key_add_on_key_down_for(
         id,
-        Arc::new(move |host, _acx, down| {
+        Arc::new(move |host, down| {
             if down.repeat {
                 return false;
             }
             match down.key {
                 KeyCode::ArrowDown | KeyCode::ArrowUp => {
-                    let _ = host
-                        .models_mut()
-                        .update(&open_model_for_arrows, |value| *value = true);
+                    let _ = host.update_model(&open_model_for_arrows, |value| *value = true);
                     true
                 }
                 _ => false,

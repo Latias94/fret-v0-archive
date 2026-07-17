@@ -3,9 +3,9 @@
 use std::sync::Arc;
 
 use fret_runtime::Model;
-use fret_ui::action::{ActionCx, UiActionHost};
+use fret_ui::ElementContext;
+use fret_ui::action::ActionCx;
 use fret_ui::element::AnyElement;
-use fret_ui::{ElementContext, UiHost};
 
 use crate::controls::{
     NumericFormatFn, NumericParseFn, NumericValidateFn, OnTransformEditAxisOutcome,
@@ -33,7 +33,7 @@ pub(super) struct TransformEditSectionControls {
 }
 
 impl TransformEditSectionControl {
-    pub(super) fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub(super) fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         Vec3Edit::from_presentation(
             self.models.0,
             self.models.1,
@@ -147,10 +147,9 @@ fn map_section_outcome(
 ) -> Option<OnVecEditAxisOutcome> {
     on_axis_outcome.map(|on_axis_outcome| {
         let handler: OnVecEditAxisOutcome = Arc::new(
-            move |host: &mut dyn UiActionHost, action_cx: ActionCx, outcome: VecEditAxisOutcome| {
+            move |host: &mut ActionCx<'_>, outcome: VecEditAxisOutcome| {
                 on_axis_outcome(
                     host,
-                    action_cx,
                     TransformEditAxisOutcome::new(section, outcome.axis(), outcome.outcome()),
                 );
             },

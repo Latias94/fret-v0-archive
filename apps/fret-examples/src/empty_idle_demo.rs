@@ -1,18 +1,24 @@
 use fret::app::prelude::*;
+use fret_runtime::Application;
 
 struct EmptyIdleView;
+
+fn install_demo_i18n(app: &mut Application) {
+    fret_bootstrap::install_default_i18n_backend(app)
+        .expect("empty idle demo must install the default i18n backend");
+}
 
 pub fn run() -> anyhow::Result<()> {
     FretApp::new("empty-idle-demo")
         .window("empty_idle_demo", (520.0, 240.0))
-        .setup(fret_bootstrap::install_default_i18n_backend)
+        .setup(install_demo_i18n)
         .view::<EmptyIdleView>()?
         .run()
         .map_err(anyhow::Error::from)
 }
 
 impl View for EmptyIdleView {
-    fn init(_app: &mut App, _window: WindowId) -> Self {
+    fn init(_app: &mut Application, _window: WindowId) -> Self {
         Self
     }
 

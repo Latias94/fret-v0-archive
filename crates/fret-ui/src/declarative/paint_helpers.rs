@@ -1,9 +1,9 @@
 use super::prelude::*;
 
-pub(super) fn with_scoped_foreground<H: UiHost, R>(
-    cx: &mut PaintCx<'_, H>,
+pub(super) fn with_scoped_foreground<R>(
+    cx: &mut PaintCx<'_>,
     foreground: Option<Color>,
-    f: impl FnOnce(&mut PaintCx<'_, H>) -> R,
+    f: impl FnOnce(&mut PaintCx<'_>) -> R,
 ) -> R {
     let Some(foreground) = foreground else {
         return f(cx);
@@ -93,8 +93,8 @@ pub(super) fn scrollbar_thumb_rect_horizontal(
     ))
 }
 
-pub(super) fn paint_children_clipped_if<H: UiHost>(
-    cx: &mut PaintCx<'_, H>,
+pub(super) fn paint_children_clipped_if(
+    cx: &mut PaintCx<'_>,
     clip: bool,
     corner_radii: Option<fret_core::Corners>,
 ) {

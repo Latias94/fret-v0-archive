@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn active_input_barrier_only_reports_visible_blocking_layers() {
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let base = ui.create_node(TestStack);
     let overlay = ui.create_node(TestStack);
     ui.set_root(base);
@@ -19,7 +19,7 @@ fn active_input_barrier_only_reports_visible_blocking_layers() {
 fn active_input_barrier_scope_accepts_modal_and_higher_layer_elements_only() {
     let mut app = crate::test_host::TestHost::new();
     let window = AppWindowId::default();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let underlay_element = crate::elements::GlobalElementId(0xA11);
@@ -48,7 +48,7 @@ fn active_input_barrier_scope_accepts_modal_and_higher_layer_elements_only() {
 
 #[test]
 fn dispatch_snapshot_cache_reuses_forest_across_frames_until_structure_changes() {
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_debug_enabled(true);
     let root = ui.create_node(TestStack);
     let child_a = ui.create_node(TestStack);

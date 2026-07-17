@@ -178,11 +178,11 @@ const FILE_TREE_ITEMS: &[TreeItem] = &[
     },
 ];
 
-fn rotated_lucide<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn rotated_lucide(
+    cx: &mut ElementContext<'_>,
     id: &'static str,
     rotation_deg: f32,
-) -> impl IntoUiElement<H> + use<H> {
+) -> impl IntoUiElement + use<> {
     let size = Px(16.0);
     let center = Point::new(Px(8.0), Px(8.0));
     let transform = Transform2D::rotation_about_degrees(rotation_deg, center);
@@ -212,11 +212,11 @@ fn rotated_lucide<H: UiHost>(
     )
 }
 
-fn file_leaf<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn file_leaf(
+    cx: &mut ElementContext<'_>,
     key: &'static str,
     label: &'static str,
-) -> impl IntoUiElement<H> + use<H> {
+) -> impl IntoUiElement + use<> {
     let theme = Theme::global(&*cx.app).snapshot();
     let foreground = ColorRef::Color(theme.color_token("foreground"));
     let row = ui::h_flex(|cx| {
@@ -250,12 +250,12 @@ fn file_leaf<H: UiHost>(
         .test_id(format!("ui-gallery-collapsible-tree-leaf-{key}"))
 }
 
-fn folder<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn folder(
+    cx: &mut ElementContext<'_>,
     key: &'static str,
     label: &'static str,
     children: &'static [TreeItem],
-) -> impl IntoUiElement<H> + use<H> {
+) -> impl IntoUiElement + use<> {
     shadcn::Collapsible::uncontrolled(false)
         .refine_layout(LayoutRefinement::default().w_full().min_w_0())
         .into_element_with_open_model(
@@ -308,7 +308,7 @@ fn folder<H: UiHost>(
         )
 }
 
-fn render_item<H: UiHost>(cx: &mut ElementContext<'_, H>, item: &TreeItem) -> AnyElement {
+fn render_item(cx: &mut ElementContext<'_>, item: &TreeItem) -> AnyElement {
     match item {
         TreeItem::File { key, label } => file_leaf(cx, key, label).into_element(cx),
         TreeItem::Folder {
@@ -319,10 +319,7 @@ fn render_item<H: UiHost>(cx: &mut ElementContext<'_, H>, item: &TreeItem) -> An
     }
 }
 
-fn render_items<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-    items: &'static [TreeItem],
-) -> Vec<AnyElement> {
+fn render_items(cx: &mut ElementContext<'_>, items: &'static [TreeItem]) -> Vec<AnyElement> {
     items.iter().map(|item| render_item(cx, item)).collect()
 }
 

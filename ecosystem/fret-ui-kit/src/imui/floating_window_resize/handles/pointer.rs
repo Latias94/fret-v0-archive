@@ -1,6 +1,5 @@
 use std::sync::Arc;
 
-use fret_ui::UiHost;
 use fret_ui::element::{AnyElement, PointerRegionProps};
 use fret_ui::{ElementContext, GlobalElementId};
 
@@ -14,8 +13,8 @@ use events::{ResizeHandlePointerInput, install_resize_handle_pointer_events};
 
 mod events;
 
-pub(super) fn resize_handle_element<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn resize_handle_element(
+    cx: &mut ElementContext<'_>,
     window_id: GlobalElementId,
     handle: FloatWindowResizeHandle,
     test_id: Arc<str>,

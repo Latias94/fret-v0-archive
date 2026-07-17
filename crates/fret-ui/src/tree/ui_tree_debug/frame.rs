@@ -1,6 +1,6 @@
 use super::super::*;
 
-impl<H: UiHost> UiTree<H> {
+impl UiTree {
     #[cfg(debug_assertions)]
     pub(crate) fn debug_note_declarative_render_root_called(&mut self, frame_id: FrameId) {
         self.debug_last_declarative_render_root_frame_id = Some(frame_id);

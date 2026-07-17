@@ -1,8 +1,5 @@
-use std::sync::Arc;
-
-use fret_app::App;
 use fret_core::AppWindowId;
-use fret_runtime::FrameId;
+use fret_runtime::{Application, FrameId};
 use winit::window::Window;
 
 #[derive(Debug, Default)]
@@ -17,11 +14,11 @@ const WEBVIEW_STALE_SURFACE_GRACE_FRAMES: u64 = 2;
 impl RunnerWebViewState {
     pub(super) fn sync_window(
         &mut self,
-        app: &mut App,
+        app: &mut Application,
         frame_id: FrameId,
         window: AppWindowId,
         native_window: &dyn Window,
-        snapshot: Option<&Arc<fret_core::SemanticsSnapshot>>,
+        snapshot: Option<&fret_core::SemanticsSnapshot>,
     ) {
         #[cfg(feature = "webview-wry")]
         {
@@ -45,7 +42,7 @@ impl RunnerWebViewState {
             let mut requests = webview_drain_requests(app);
             requests.extend(build_placement_requests(
                 window,
-                snapshot.map(|value| value.as_ref()),
+                snapshot,
                 webview_surfaces_for_window(app, window),
             ));
 
@@ -68,7 +65,7 @@ impl RunnerWebViewState {
         }
     }
 
-    pub(super) fn close_window(&mut self, app: &mut App, window: AppWindowId) {
+    pub(super) fn close_window(&mut self, app: &mut Application, window: AppWindowId) {
         #[cfg(feature = "webview-wry")]
         {
             use fret_webview::{

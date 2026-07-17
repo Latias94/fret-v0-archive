@@ -1,11 +1,11 @@
 use std::sync::Arc;
 
-use fret_app::App;
 use fret_core::{AppWindowId, Point, Px, Rect, Size};
 use fret_genui_core::render::{GenUiRuntime, render_spec};
 use fret_genui_core::validate::ValidationMode;
 use fret_genui_shadcn::catalog::shadcn_catalog_v1;
 use fret_genui_shadcn::resolver::ShadcnResolver;
+use fret_runtime::Application;
 use fret_runtime::Model;
 use fret_ui::element::{AnyElement, ElementKind, InteractivityGateProps, TextProps};
 use fret_ui_shadcn::facade::themes as shadcn_themes;
@@ -27,7 +27,7 @@ fn collect_visible_text_nodes(el: &AnyElement, out: &mut Vec<Arc<str>>) {
 }
 
 fn render_root(
-    app: &mut App,
+    app: &mut Application,
     state: &Model<Value>,
     spec: &fret_genui_core::spec::SpecV1,
 ) -> AnyElement {
@@ -69,7 +69,7 @@ fn render_root(
 
 #[test]
 fn genui_validation_issue_presentation_smoke_repeat_and_visible_filtering() {
-    let mut app = App::new();
+    let mut app = Application::new();
 
     shadcn_themes::apply_shadcn_new_york(
         &mut app,

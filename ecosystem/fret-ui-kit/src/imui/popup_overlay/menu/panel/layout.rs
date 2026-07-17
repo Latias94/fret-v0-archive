@@ -1,10 +1,10 @@
 use std::sync::Arc;
 
 use fret_core::{Color, Corners, Edges, Point, Px, Rect, SemanticsRole, Size};
+use fret_ui::ElementContext;
 use fret_ui::element::{
     ContainerProps, InsetStyle, LayoutStyle, Length, Overflow, PositionStyle, SemanticsProps,
 };
-use fret_ui::{ElementContext, UiHost};
 
 use crate::primitives::popper::{self, PopperContentPlacement};
 
@@ -14,8 +14,8 @@ pub(super) struct PopupMenuPanelPalette {
     pub(super) border: Color,
 }
 
-pub(super) fn popup_menu_panel_layout<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn popup_menu_panel_layout(
+    cx: &mut ElementContext<'_>,
     anchor: Rect,
     desired: Size,
     placement: PopperContentPlacement,

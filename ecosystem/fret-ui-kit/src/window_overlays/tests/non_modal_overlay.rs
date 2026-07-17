@@ -3,8 +3,8 @@ use super::*;
 #[test]
 fn non_modal_overlay_open_auto_focus_handler_can_prevent_default_focus() {
     let window = AppWindowId::default();
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let open = app.models_mut().insert(true);
@@ -49,7 +49,7 @@ fn non_modal_overlay_open_auto_focus_handler_can_prevent_default_focus() {
         });
 
     let on_open_auto_focus: crate::primitives::focus_scope::OnOpenAutoFocus =
-        Arc::new(|_host, _cx, req| req.prevent_default());
+        Arc::new(|_action_cx, req| req.prevent_default());
 
     // Second frame: mount a non-modal overlay and suppress default initial focus.
     begin_frame(&mut app, window);
@@ -92,8 +92,8 @@ fn non_modal_overlay_open_auto_focus_handler_can_prevent_default_focus() {
 #[test]
 fn non_modal_overlay_can_remain_present_while_pointer_transparent_during_close_animation() {
     let window = AppWindowId::default();
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let open = app.models_mut().insert(false);
@@ -220,8 +220,8 @@ fn non_modal_overlay_can_remain_present_while_pointer_transparent_during_close_a
 #[test]
 fn non_modal_overlay_disable_outside_pointer_events_does_not_block_underlay_while_closing() {
     let window = AppWindowId::default();
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let open = app.models_mut().insert(false);
@@ -346,8 +346,8 @@ fn non_modal_overlay_disable_outside_pointer_events_does_not_block_underlay_whil
 #[test]
 fn non_modal_overlay_does_not_request_outside_press_observer_while_closing() {
     let window = AppWindowId::default();
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let open = app.models_mut().insert(false);
@@ -430,8 +430,8 @@ fn non_modal_overlay_does_not_request_outside_press_observer_while_closing() {
 #[test]
 fn non_modal_overlay_does_not_request_pointer_move_observer_while_closing() {
     let window = AppWindowId::default();
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let open = app.models_mut().insert(false);
@@ -457,7 +457,7 @@ fn non_modal_overlay_does_not_request_pointer_move_observer_while_closing() {
 
     let trigger = GlobalElementId(0xdead);
     let on_pointer_move: crate::primitives::dismissable_layer::OnDismissiblePointerMove =
-        Arc::new(|_host, _cx, _move| false);
+        Arc::new(|_action_cx, _move| false);
 
     // First frame: open the overlay so we know it would normally request pointer-move observers.
     let _ = app.models_mut().update(&open, |v| *v = true);
@@ -549,8 +549,8 @@ fn non_modal_overlay_does_not_request_pointer_move_observer_while_closing() {
 #[test]
 fn non_modal_overlay_restores_focus_when_focus_is_missing_on_unmount() {
     let window = AppWindowId::default();
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let open = app.models_mut().insert(true);
@@ -637,8 +637,8 @@ fn non_modal_overlay_restores_focus_when_focus_is_missing_on_unmount() {
 #[test]
 fn non_modal_overlay_does_not_restore_focus_when_focus_moves_to_underlay_on_unmount() {
     let window = AppWindowId::default();
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let open = app.models_mut().insert(false);
@@ -809,8 +809,8 @@ fn non_modal_overlay_does_not_restore_focus_when_focus_moves_to_underlay_on_unmo
 #[test]
 fn non_modal_overlay_can_consume_outside_press_to_block_underlay_activation() {
     let window = AppWindowId::default();
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let open = app.models_mut().insert(false);
@@ -978,8 +978,8 @@ fn non_modal_overlay_can_consume_outside_press_to_block_underlay_activation() {
 #[test]
 fn non_modal_overlay_dismiss_handler_can_prevent_default_close() {
     let window = AppWindowId::default();
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let open = app.models_mut().insert(true);
@@ -1023,10 +1023,8 @@ fn non_modal_overlay_dismiss_handler_can_prevent_default_close() {
             initial_focus: None,
             on_open_auto_focus: None,
             on_close_auto_focus: None,
-            on_dismiss_request: Some(Arc::new(move |host, _cx, req| {
-                let _ = host
-                    .models_mut()
-                    .update(&dismiss_called_for_handler, |v| *v = true);
+            on_dismiss_request: Some(Arc::new(move |host, req| {
+                let _ = host.update_model(&dismiss_called_for_handler, |v| *v = true);
                 req.prevent_default();
             })),
             on_pointer_move: None,
@@ -1072,8 +1070,8 @@ fn non_modal_overlay_dismiss_handler_can_prevent_default_close() {
 #[test]
 fn non_modal_overlay_can_disable_outside_pointer_events_while_open() {
     let window = AppWindowId::default();
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let open = app.models_mut().insert(false);
@@ -1189,8 +1187,8 @@ fn non_modal_overlay_can_disable_outside_pointer_events_while_open() {
 #[test]
 fn non_modal_menu_trigger_press_closes_without_reopening_under_occlusion() {
     let window = AppWindowId::default();
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let open = app.models_mut().insert(false);
@@ -1310,8 +1308,8 @@ fn non_modal_menu_trigger_press_closes_without_reopening_under_occlusion() {
 #[test]
 fn non_modal_menu_blocks_underlay_click_but_allows_wheel() {
     let window = AppWindowId::default();
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let open = app.models_mut().insert(false);

@@ -1,4 +1,3 @@
-use crate::UiHost;
 use crate::declarative::frame::{
     ElementInstance, element_record_for_node, inherited_text_style_for_node,
     layout_direction_for_node, layout_style_for_node, ordered_flex_children,
@@ -9,6 +8,7 @@ use crate::layout_engine::TaffyLayoutEngine;
 use crate::tree::UiTree;
 use crate::widget::LayoutCx;
 use fret_core::{AppWindowId, NodeId, Px, Rect, Size};
+use fret_runtime::Application;
 use taffy::geometry::{
     Line as TaffyLine, Point as TaffyPoint, Rect as TaffyRect, Size as TaffySize,
 };
@@ -136,9 +136,7 @@ fn size_style_is_definite_or_fill(length: crate::element::Length) -> bool {
     !matches!(length, crate::element::Length::Auto)
 }
 
-pub(crate) fn layout_children_from_engine_if_solved<H: UiHost>(
-    cx: &mut LayoutCx<'_, H>,
-) -> Option<Size> {
+pub(crate) fn layout_children_from_engine_if_solved(cx: &mut LayoutCx<'_>) -> Option<Size> {
     let mut child_bounds: Vec<(NodeId, Rect)> = Vec::with_capacity(cx.children.len());
     for &child in cx.children {
         let bounds = cx.layout_engine_child_bounds(child)?;
@@ -189,10 +187,10 @@ fn apply_container_insets(style: &mut Style, props: &crate::element::ContainerPr
     // subtraction keeps shadcn-style `w-full max-w-*` overlays aligned with web snapshots.
 }
 
-pub(crate) fn build_flow_subtree<H: UiHost>(
+pub(crate) fn build_flow_subtree(
     engine: &mut TaffyLayoutEngine,
-    app: &mut H,
-    tree: &UiTree<H>,
+    app: &mut Application,
+    tree: &UiTree,
     window: AppWindowId,
     scale_factor: f32,
     parent_kind: ParentLayoutKind,
@@ -210,10 +208,10 @@ pub(crate) fn build_flow_subtree<H: UiHost>(
     );
 }
 
-pub(crate) fn build_viewport_flow_subtree<H: UiHost>(
+pub(crate) fn build_viewport_flow_subtree(
     engine: &mut TaffyLayoutEngine,
-    app: &mut H,
-    tree: &UiTree<H>,
+    app: &mut Application,
+    tree: &UiTree,
     window: AppWindowId,
     scale_factor: f32,
     viewport_root: NodeId,
@@ -231,10 +229,10 @@ pub(crate) fn build_viewport_flow_subtree<H: UiHost>(
     );
 }
 
-pub(crate) fn build_viewport_flow_subtree_for_available<H: UiHost>(
+pub(crate) fn build_viewport_flow_subtree_for_available(
     engine: &mut TaffyLayoutEngine,
-    app: &mut H,
-    tree: &UiTree<H>,
+    app: &mut Application,
+    tree: &UiTree,
     window: AppWindowId,
     scale_factor: f32,
     viewport_root: NodeId,
@@ -253,7 +251,7 @@ pub(crate) fn build_viewport_flow_subtree_for_available<H: UiHost>(
     );
 }
 
-fn mark_seen_ui_subtree<H: UiHost>(engine: &mut TaffyLayoutEngine, tree: &UiTree<H>, root: NodeId) {
+fn mark_seen_ui_subtree(engine: &mut TaffyLayoutEngine, tree: &UiTree, root: NodeId) {
     engine.mark_seen_stack_scratch.clear();
     engine.mark_seen_stack_scratch.push(root);
     while let Some(node) = engine.mark_seen_stack_scratch.pop() {
@@ -264,9 +262,9 @@ fn mark_seen_ui_subtree<H: UiHost>(engine: &mut TaffyLayoutEngine, tree: &UiTree
     }
 }
 
-fn set_measured_and_dirty_if_layout_invalidated<H: UiHost>(
+fn set_measured_and_dirty_if_layout_invalidated(
     engine: &mut TaffyLayoutEngine,
-    tree: &UiTree<H>,
+    tree: &UiTree,
     node: NodeId,
     measured: bool,
 ) {
@@ -278,10 +276,10 @@ fn set_measured_and_dirty_if_layout_invalidated<H: UiHost>(
 
 #[allow(clippy::too_many_arguments)]
 #[stacksafe::stacksafe]
-fn build_flow_subtree_impl<H: UiHost>(
+fn build_flow_subtree_impl(
     engine: &mut TaffyLayoutEngine,
-    app: &mut H,
-    tree: &UiTree<H>,
+    app: &mut Application,
+    tree: &UiTree,
     window: AppWindowId,
     scale_factor: f32,
     parent_kind: ParentLayoutKind,
@@ -1196,9 +1194,9 @@ fn build_flow_subtree_impl<H: UiHost>(
     }
 }
 
-fn hover_region_has_absolute_child<H: UiHost>(
-    app: &mut H,
-    tree: &UiTree<H>,
+fn hover_region_has_absolute_child(
+    app: &mut Application,
+    tree: &UiTree,
     window: AppWindowId,
     node: NodeId,
 ) -> bool {
@@ -1208,8 +1206,8 @@ fn hover_region_has_absolute_child<H: UiHost>(
     })
 }
 
-fn style_for_item_in_parent<H: UiHost>(
-    app: &mut H,
+fn style_for_item_in_parent(
+    app: &mut Application,
     window: AppWindowId,
     scale_factor: f32,
     parent_kind: ParentLayoutKind,
@@ -1377,9 +1375,9 @@ fn container_is_layout_transparent(props: &crate::element::ContainerProps) -> bo
         && props.focus_border_color.is_none()
 }
 
-fn passthrough_wrapper_child<H: UiHost>(
-    app: &mut H,
-    tree: &UiTree<H>,
+fn passthrough_wrapper_child(
+    app: &mut Application,
+    tree: &UiTree,
     window: AppWindowId,
     node: NodeId,
 ) -> Option<(NodeId, ParentLayoutKind)> {

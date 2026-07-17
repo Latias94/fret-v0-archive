@@ -1,8 +1,6 @@
 use std::hash::Hash;
 use std::sync::Arc;
 
-use fret_ui::UiHost;
-
 use super::super::UiWriterImUiFacadeExt;
 use super::{
     DebugDrawCommand, DebugDrawOptions, DebugDrawResponse, ImUiDebugDrawList,
@@ -16,7 +14,6 @@ pub(in crate::imui) fn debug_draw_with_options<H, W, K, F>(
     draw: F,
 ) -> DebugDrawResponse
 where
-    H: UiHost,
     W: UiWriterImUiFacadeExt<H> + ?Sized,
     K: Hash,
     F: FnOnce(&mut ImUiDebugDrawList),

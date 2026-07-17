@@ -39,12 +39,12 @@ pub(super) fn assert_keyboard_owner_split(keyboard_source: &str, keyboard_action
         "pub(super) fn proof_collection_keyboard_apply_duplicate(",
         "pub(super) fn proof_collection_keyboard_apply_navigation(",
         "use super::super::model_owner::ProofCollectionModelOwner;",
-        "ProofCollectionModelOwner::new(host.models_mut()).apply_delete(",
-        "ProofCollectionModelOwner::new(host.models_mut()).begin_inline_rename(",
-        "ProofCollectionModelOwner::new(host.models_mut()).apply_select_all(",
-        "ProofCollectionModelOwner::new(host.models_mut()).apply_duplicate(",
-        "ProofCollectionModelOwner::new(host.models_mut()).apply_navigation(",
-        "host.notify(acx);",
+        "ProofCollectionModelOwner::new(action_cx.as_action()).apply_delete(",
+        "ProofCollectionModelOwner::new(action_cx.as_action()).begin_inline_rename(",
+        "ProofCollectionModelOwner::new(action_cx.as_action()).apply_select_all(",
+        "ProofCollectionModelOwner::new(action_cx.as_action()).apply_duplicate(",
+        "ProofCollectionModelOwner::new(action_cx.as_action()).apply_navigation(",
+        "action_cx.notify();",
     ] {
         assert!(
             keyboard_actions_source.contains(needle),

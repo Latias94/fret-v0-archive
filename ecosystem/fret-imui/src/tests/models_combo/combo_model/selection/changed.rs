@@ -11,7 +11,7 @@ fn combo_model_reports_changed_once_after_option_pick() {
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
 
@@ -56,7 +56,7 @@ fn combo_model_reports_changed_once_after_option_pick() {
     let trigger = point_for_test_id(&mut ui, &mut app, &mut services, bounds, "imui-select");
     click_at(&mut ui, &mut app, &mut services, trigger);
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let changed_out = changed.clone();
     let selected_out = selected.clone();
     let _root = run_frame(
@@ -105,7 +105,7 @@ fn combo_model_reports_changed_once_after_option_pick() {
     );
     click_at(&mut ui, &mut app, &mut services, first_option);
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let changed_out = changed.clone();
     let selected_out = selected.clone();
     let _root = run_frame(
@@ -137,7 +137,7 @@ fn combo_model_reports_changed_once_after_option_pick() {
     );
     assert!(changed.get());
     assert_eq!(selected.borrow().as_deref(), Some("Alpha"));
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let changed_out = changed.clone();
     let selected_out = selected.clone();
     let _root = run_frame(

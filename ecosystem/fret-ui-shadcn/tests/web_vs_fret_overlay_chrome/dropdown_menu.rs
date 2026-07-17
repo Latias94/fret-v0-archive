@@ -3,10 +3,7 @@ use super::*;
 #[path = "dropdown_menu/fixtures.rs"]
 mod fixtures;
 
-fn build_shadcn_dropdown_menu_demo(
-    cx: &mut ElementContext<'_, App>,
-    open: &Model<bool>,
-) -> AnyElement {
+fn build_shadcn_dropdown_menu_demo(cx: &mut ElementContext<'_>, open: &Model<bool>) -> AnyElement {
     use fret_ui_shadcn::facade::{
         Button, ButtonVariant, DropdownMenu, DropdownMenuEntry, DropdownMenuItem,
         DropdownMenuLabel, DropdownMenuShortcut,
@@ -68,8 +65,8 @@ fn build_shadcn_dropdown_menu_demo(
 }
 
 fn render_dropdown_menu_demo_settled(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     window: AppWindowId,
     bounds: Rect,
@@ -109,10 +106,10 @@ fn assert_dropdown_menu_highlighted_item_chrome_matches_web(
     });
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme_scheme(&mut app, scheme);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = StyleAwareServices::default();
 
@@ -205,10 +202,10 @@ fn assert_dropdown_menu_focused_item_chrome_matches_web(
     });
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme_scheme(&mut app, scheme);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = StyleAwareServices::default();
 

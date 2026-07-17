@@ -3,19 +3,19 @@ use std::sync::Arc;
 use fret_core::{Axis, Color, Edges, Px};
 use fret_icons::IconId;
 use fret_runtime::Model;
-use fret_ui::action::{ActionCx, ActivateReason, OnActivate, UiActionHost};
+use fret_ui::ElementContext;
+use fret_ui::action::{ActionCx, ActivateReason, OnActivate};
 use fret_ui::element::{
     AnyElement, CrossAlign, FlexItemStyle, FlexProps, LayoutStyle, Length, MainAlign, SizeStyle,
     SpacingLength,
 };
-use fret_ui::{ElementContext, UiHost};
 
 use crate::controls::{
     AxisDragValue, AxisDragValueOptions, AxisDragValueOutcome, AxisDragValueResetAction,
     NumericFormatFn, NumericParseFn, NumericValidateFn, OnAxisDragValueOutcome,
 };
 
-pub type OnAxisReset = Arc<dyn Fn(&mut dyn UiActionHost, ActionCx) + 'static>;
+pub type OnAxisReset = Arc<dyn for<'a> Fn(&mut ActionCx<'a>) + 'static>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum VecEditAxis {
@@ -46,7 +46,7 @@ impl VecEditAxisOutcome {
 }
 
 pub type OnVecEditAxisOutcome =
-    Arc<dyn Fn(&mut dyn UiActionHost, ActionCx, VecEditAxisOutcome) + 'static>;
+    Arc<dyn for<'a> Fn(&mut ActionCx<'a>, VecEditAxisOutcome) + 'static>;
 
 #[derive(Debug, Clone)]
 pub struct AxisResetOptions {
@@ -87,8 +87,8 @@ impl AxisReset {
     }
 }
 
-pub(super) fn axis_group<H: UiHost, T>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn axis_group<T>(
+    cx: &mut ElementContext<'_>,
     axis: VecEditAxis,
     axis_gap: Px,
     reset: Option<AxisReset>,
@@ -114,8 +114,8 @@ where
         }
 
         let on_reset = reset.on_reset.clone();
-        let on_activate: OnActivate = Arc::new(move |host, action_cx, _reason: ActivateReason| {
-            on_reset(host, action_cx);
+        let on_activate: OnActivate = Arc::new(move |host, _reason: ActivateReason| {
+            on_reset(host);
         });
 
         Some(AxisDragValueResetAction {
@@ -127,10 +127,8 @@ where
     });
     let axis_outcome: Option<OnAxisDragValueOutcome> = on_axis_outcome.map(|on_axis_outcome| {
         let handler: OnAxisDragValueOutcome = Arc::new(
-            move |host: &mut dyn UiActionHost,
-                  action_cx: ActionCx,
-                  outcome: AxisDragValueOutcome| {
-                on_axis_outcome(host, action_cx, VecEditAxisOutcome::new(axis, outcome));
+            move |host: &mut ActionCx<'_>, outcome: AxisDragValueOutcome| {
+                on_axis_outcome(host, VecEditAxisOutcome::new(axis, outcome));
             },
         );
         handler

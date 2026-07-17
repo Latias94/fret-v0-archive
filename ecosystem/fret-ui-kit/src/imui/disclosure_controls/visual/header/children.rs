@@ -1,11 +1,11 @@
 use std::sync::Arc;
 
 use fret_core::{Axis, Color, Px};
+use fret_ui::ElementContext;
 use fret_ui::element::{
     AnyElement, CrossAlign, FlexProps, LayoutStyle, Length, MainAlign, SizeStyle, SpacerProps,
     SpacingLength,
 };
-use fret_ui::{ElementContext, UiHost};
 
 mod indicator;
 
@@ -17,8 +17,8 @@ pub(super) struct HeaderChildrenRequest {
     pub(super) foreground: Color,
 }
 
-pub(super) fn header_children<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn header_children(
+    cx: &mut ElementContext<'_>,
     request: HeaderChildrenRequest,
 ) -> Vec<AnyElement> {
     let HeaderChildrenRequest {
@@ -54,8 +54,8 @@ pub(super) fn header_children<H: UiHost>(
     )]
 }
 
-fn disclosure_label_text<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn disclosure_label_text(
+    cx: &mut ElementContext<'_>,
     label: Arc<str>,
     foreground: Color,
 ) -> AnyElement {

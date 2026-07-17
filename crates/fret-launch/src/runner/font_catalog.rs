@@ -1,7 +1,6 @@
-use fret_assets::{AssetBundleId, AssetLoadError, AssetRequest, StaticAssetEntry};
+use fret_assets::{AssetBundleId, AssetRequest, StaticAssetEntry};
 use fret_core::TextFontFamilyConfig;
-use fret_runtime::fret_i18n::I18nService;
-use fret_runtime::{FontCatalogEntry, FontCatalogUpdate, FontFamilyDefaultsPolicy, GlobalsHost};
+use fret_runtime::{Application, FontCatalogEntry, FontCatalogUpdate, FontFamilyDefaultsPolicy};
 use std::collections::{HashSet, hash_map::DefaultHasher};
 use std::hash::Hasher as _;
 
@@ -82,7 +81,20 @@ impl FontBlobInjectionHost for fret_render::Renderer {
 #[doc(hidden)]
 pub struct FontAssetResolveFailure {
     pub request: AssetRequest,
-    pub error: AssetLoadError,
+    pub error: fret_runtime::ResolveAssetError,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[doc(hidden)]
+pub enum FontStartupError {
+    #[error(transparent)]
+    Resource(#[from] fret_runtime::resource::ResourceError),
+    #[error("bundled startup font asset {request:?} failed: {source}")]
+    Asset {
+        request: AssetRequest,
+        #[source]
+        source: Box<fret_runtime::ResolveAssetError>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -101,13 +113,13 @@ pub struct ResolvedFontAssetBatch {
 
 #[doc(hidden)]
 pub fn resolve_font_asset_requests(
-    app: &impl GlobalsHost,
+    app: &Application,
     requests: impl IntoIterator<Item = AssetRequest>,
 ) -> ResolvedFontAssetBatch {
     let mut batch = ResolvedFontAssetBatch::default();
 
     for request in requests {
-        match fret_runtime::resolve_asset_bytes(app, &request) {
+        match crate::assets::resolve_bytes(app, &request) {
             Ok(resolved) => batch.successes.push(ResolvedFontAssetSuccess {
                 request,
                 font_blob: resolved.bytes.as_ref().to_vec(),
@@ -121,10 +133,15 @@ pub fn resolve_font_asset_requests(
     batch
 }
 
-fn preferred_text_locale(app: &impl GlobalsHost) -> Option<String> {
-    app.global::<I18nService>()
-        .and_then(|service| service.preferred_locales().first())
-        .map(|locale| locale.to_string())
+fn preferred_text_locale(app: &Application) -> Option<String> {
+    app.read_optional_resource(
+        app.app_scope(),
+        fret_runtime::ui_resources::I18N,
+        |service| service.preferred_locales().first().map(ToString::to_string),
+    )
+    .ok()
+    .flatten()
+    .flatten()
 }
 
 fn bundled_font_role_name(role: fret_fonts::BundledFontRole) -> &'static str {
@@ -170,18 +187,20 @@ pub fn default_bundled_font_baseline_snapshot() -> fret_runtime::BundledFontBase
 }
 
 fn ensure_bundled_font_assets_registered(
-    app: &mut impl GlobalsHost,
+    app: &mut Application,
     bundle: AssetBundleId,
     entries: impl IntoIterator<Item = StaticAssetEntry>,
-) -> bool {
+) -> Result<bool, fret_runtime::resource::ResourceError> {
     app.with_global_mut(
         BundledFontAssetBundlesRegistered::default,
         |registered, app| {
-            if !registered.0.insert(bundle.as_str().to_string()) {
-                return false;
+            let bundle_key = bundle.as_str().to_string();
+            if registered.0.contains(&bundle_key) {
+                return Ok(false);
             }
-            fret_runtime::register_bundle_asset_entries(app, bundle, entries);
-            true
+            crate::assets::register_bundle_entries(app, bundle, entries)?;
+            registered.0.insert(bundle_key);
+            Ok(true)
         },
     )
 }
@@ -226,7 +245,7 @@ impl PendingFontInjectionSource {
 }
 
 fn publish_renderer_font_environment_sources(
-    app: &mut impl GlobalsHost,
+    app: &mut Application,
     sources: impl IntoIterator<Item = fret_runtime::RendererFontSourceRecord>,
 ) -> bool {
     app.with_global_mut(
@@ -278,7 +297,7 @@ fn runtime_svg_text_bridge_diagnostics_snapshot_from_renderer(
 
 #[doc(hidden)]
 pub fn publish_renderer_svg_text_bridge_diagnostics(
-    app: &mut impl GlobalsHost,
+    app: &mut Application,
     renderer: &fret_render::Renderer,
 ) {
     let snapshot = renderer.svg_text_bridge_diagnostics_snapshot();
@@ -293,30 +312,30 @@ pub fn publish_renderer_svg_text_bridge_diagnostics(
 }
 
 fn bundled_profile_font_assets_from_runtime_assets(
-    app: &impl GlobalsHost,
+    app: &Application,
     profile: &fret_fonts::BundledFontProfile,
-) -> Vec<ResolvedFontAssetSuccess> {
-    let batch =
+) -> Result<Vec<ResolvedFontAssetSuccess>, FontStartupError> {
+    let mut batch =
         resolve_font_asset_requests(app, profile.faces.iter().map(|face| face.asset_request()));
 
-    if let Some(failure) = batch.failures.first() {
-        panic!(
-            "bundled startup font asset '{:?}' failed to resolve after registration: {:?}",
-            failure.request.locator, failure.error
-        );
+    if let Some(failure) = batch.failures.pop() {
+        return Err(FontStartupError::Asset {
+            request: failure.request,
+            source: Box::new(failure.error),
+        });
     }
 
-    batch.successes
+    Ok(batch.successes)
 }
 
 fn install_startup_bundled_profile(
-    app: &mut impl GlobalsHost,
+    app: &mut Application,
     renderer: &mut (impl RendererFontEnvironmentHost + FontBlobInjectionHost),
     bundle: AssetBundleId,
     profile: &fret_fonts::BundledFontProfile,
-) -> usize {
-    let _ = ensure_bundled_font_assets_registered(app, bundle, profile.asset_entries());
-    let assets = bundled_profile_font_assets_from_runtime_assets(app, profile);
+) -> Result<usize, FontStartupError> {
+    ensure_bundled_font_assets_registered(app, bundle, profile.asset_entries())?;
+    let assets = bundled_profile_font_assets_from_runtime_assets(app, profile)?;
     let (added, accepted_sources) = inject_font_sources(
         renderer,
         assets.into_iter().map(|success| {
@@ -328,7 +347,40 @@ fn install_startup_bundled_profile(
         }),
     );
     let _ = publish_renderer_font_environment_sources(app, accepted_sources);
-    added
+    Ok(added)
+}
+
+fn prepare_bundled_font_profile(
+    app: &mut Application,
+    bundle: AssetBundleId,
+    profile: &fret_fonts::BundledFontProfile,
+) -> Result<(), FontStartupError> {
+    ensure_bundled_font_assets_registered(app, bundle, profile.asset_entries())?;
+    bundled_profile_font_assets_from_runtime_assets(app, profile)?;
+    Ok(())
+}
+
+pub(crate) fn prepare_bundled_font_assets(app: &mut Application) -> Result<(), FontStartupError> {
+    prepare_bundled_font_profile(
+        app,
+        fret_fonts::bundled_asset_bundle(),
+        fret_fonts::default_profile(),
+    )?;
+
+    #[cfg(feature = "wasm-cjk-lite-fonts")]
+    prepare_bundled_font_profile(
+        app,
+        fret_fonts_cjk::bundled_asset_bundle(),
+        fret_fonts_cjk::default_profile(),
+    )?;
+    #[cfg(feature = "wasm-emoji-fonts")]
+    prepare_bundled_font_profile(
+        app,
+        fret_fonts_emoji::bundled_asset_bundle(),
+        fret_fonts_emoji::default_profile(),
+    )?;
+
+    Ok(())
 }
 
 #[cfg(any(feature = "wasm-cjk-lite-fonts", feature = "wasm-emoji-fonts"))]
@@ -381,9 +433,9 @@ fn web_startup_font_config(config: TextFontFamilyConfig) -> TextFontFamilyConfig
 
 #[cfg(any(feature = "wasm-cjk-lite-fonts", feature = "wasm-emoji-fonts"))]
 fn install_optional_web_startup_font_extensions(
-    app: &mut impl GlobalsHost,
+    app: &mut Application,
     renderer: &mut (impl RendererFontEnvironmentHost + FontBlobInjectionHost),
-) -> usize {
+) -> Result<usize, FontStartupError> {
     let mut added = 0usize;
     #[cfg(feature = "wasm-cjk-lite-fonts")]
     {
@@ -392,7 +444,7 @@ fn install_optional_web_startup_font_extensions(
             renderer,
             fret_fonts_cjk::bundled_asset_bundle(),
             fret_fonts_cjk::default_profile(),
-        ));
+        )?);
     }
     #[cfg(feature = "wasm-emoji-fonts")]
     {
@@ -401,17 +453,17 @@ fn install_optional_web_startup_font_extensions(
             renderer,
             fret_fonts_emoji::bundled_asset_bundle(),
             fret_fonts_emoji::default_profile(),
-        ));
+        )?);
     }
-    added
+    Ok(added)
 }
 
 #[cfg(not(any(feature = "wasm-cjk-lite-fonts", feature = "wasm-emoji-fonts")))]
 fn install_optional_web_startup_font_extensions(
-    _app: &mut impl GlobalsHost,
+    _app: &mut Application,
     _renderer: &mut (impl RendererFontEnvironmentHost + FontBlobInjectionHost),
-) -> usize {
-    0
+) -> Result<usize, FontStartupError> {
+    Ok(0)
 }
 
 fn inject_font_sources(
@@ -440,7 +492,7 @@ fn inject_font_sources(
 }
 
 fn inject_font_sources_and_refresh_catalog(
-    app: &mut impl GlobalsHost,
+    app: &mut Application,
     renderer: &mut (impl RendererFontEnvironmentHost + FontBlobInjectionHost),
     sources: impl IntoIterator<Item = PendingFontInjectionSource>,
     policy: FontFamilyDefaultsPolicy,
@@ -455,7 +507,7 @@ fn inject_font_sources_and_refresh_catalog(
 
 #[doc(hidden)]
 pub fn inject_font_asset_batch_and_refresh_catalog(
-    app: &mut impl GlobalsHost,
+    app: &mut Application,
     renderer: &mut (impl RendererFontEnvironmentHost + FontBlobInjectionHost),
     batch: ResolvedFontAssetBatch,
     source_lane: fret_runtime::RendererFontSourceLane,
@@ -469,7 +521,7 @@ pub fn inject_font_asset_batch_and_refresh_catalog(
 
 #[doc(hidden)]
 pub fn inject_font_asset_requests_and_refresh_catalog(
-    app: &mut impl GlobalsHost,
+    app: &mut Application,
     renderer: &mut (impl RendererFontEnvironmentHost + FontBlobInjectionHost),
     requests: impl IntoIterator<Item = AssetRequest>,
     source_lane: fret_runtime::RendererFontSourceLane,
@@ -489,46 +541,46 @@ pub fn inject_font_asset_requests_and_refresh_catalog(
 
 #[doc(hidden)]
 pub fn install_default_bundled_font_baseline(
-    app: &mut impl GlobalsHost,
+    app: &mut Application,
     renderer: &mut (impl RendererFontEnvironmentHost + FontBlobInjectionHost),
-) -> usize {
+) -> Result<usize, FontStartupError> {
     let added = install_startup_bundled_profile(
         app,
         renderer,
         fret_fonts::bundled_asset_bundle(),
         fret_fonts::default_profile(),
-    );
+    )?;
     let _ = publish_bundled_font_baseline_snapshot(app, default_bundled_font_baseline_snapshot());
-    added
+    Ok(added)
 }
 
 #[doc(hidden)]
 #[cfg_attr(not(any(test, target_arch = "wasm32")), allow(dead_code))]
 pub fn initialize_web_startup_font_environment(
-    app: &mut impl GlobalsHost,
+    app: &mut Application,
     renderer: &mut (impl RendererFontEnvironmentHost + FontBlobInjectionHost),
     config: TextFontFamilyConfig,
-) -> FontCatalogUpdate {
-    let _ = install_default_bundled_font_baseline(app, renderer);
-    let _ = install_optional_web_startup_font_extensions(app, renderer);
-    initialize_startup_font_environment(
+) -> Result<FontCatalogUpdate, FontStartupError> {
+    install_default_bundled_font_baseline(app, renderer)?;
+    install_optional_web_startup_font_extensions(app, renderer)?;
+    Ok(initialize_startup_font_environment(
         app,
         renderer,
         web_startup_font_config(config),
         StartupFontEnvironmentMode::WebBundledSync,
-    )
+    ))
 }
 
 #[doc(hidden)]
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 pub fn initialize_desktop_startup_font_environment(
-    app: &mut impl GlobalsHost,
+    app: &mut Application,
     renderer: &mut (impl RendererFontEnvironmentHost + FontBlobInjectionHost),
     config: TextFontFamilyConfig,
     startup_async: bool,
-) -> FontCatalogUpdate {
-    let _ = install_default_bundled_font_baseline(app, renderer);
-    initialize_startup_font_environment(
+) -> Result<FontCatalogUpdate, FontStartupError> {
+    install_default_bundled_font_baseline(app, renderer)?;
+    Ok(initialize_startup_font_environment(
         app,
         renderer,
         config,
@@ -537,7 +589,7 @@ pub fn initialize_desktop_startup_font_environment(
         } else {
             StartupFontEnvironmentMode::DesktopSync
         },
-    )
+    ))
 }
 
 #[cfg_attr(not(any(test, target_arch = "wasm32")), allow(dead_code))]
@@ -563,7 +615,7 @@ pub enum StartupFontEnvironmentMode {
 
 #[doc(hidden)]
 pub fn publish_renderer_text_stack_key_if_changed(
-    app: &mut impl GlobalsHost,
+    app: &mut Application,
     renderer: &impl RendererFontEnvironmentHost,
 ) -> bool {
     let new_key = renderer.text_font_stack_key();
@@ -585,7 +637,7 @@ pub fn publish_renderer_text_stack_key_if_changed(
 #[doc(hidden)]
 #[cfg(any(test, not(target_arch = "wasm32")))]
 pub fn publish_system_font_rescan_state(
-    app: &mut impl GlobalsHost,
+    app: &mut Application,
     in_flight: bool,
     pending: bool,
 ) -> bool {
@@ -601,7 +653,7 @@ pub fn publish_system_font_rescan_state(
 
 #[doc(hidden)]
 pub fn publish_bundled_font_baseline_snapshot(
-    app: &mut impl GlobalsHost,
+    app: &mut Application,
     snapshot: fret_runtime::BundledFontBaselineSnapshot,
 ) -> bool {
     let old = app
@@ -618,7 +670,7 @@ pub fn publish_bundled_font_baseline_snapshot(
 #[doc(hidden)]
 #[cfg(any(test, not(target_arch = "wasm32")))]
 pub fn sync_renderer_font_families_from_globals(
-    app: &mut impl GlobalsHost,
+    app: &mut Application,
     renderer: &mut impl RendererFontEnvironmentHost,
 ) -> bool {
     let Some(config) = app.global::<TextFontFamilyConfig>().cloned() else {
@@ -633,8 +685,8 @@ pub fn sync_renderer_font_families_from_globals(
 }
 
 #[doc(hidden)]
-pub fn sync_renderer_locale_from_globals(
-    app: &mut impl GlobalsHost,
+pub fn sync_renderer_locale_from_resource(
+    app: &mut Application,
     renderer: &mut impl RendererFontEnvironmentHost,
 ) -> bool {
     let locale = preferred_text_locale(app);
@@ -648,7 +700,7 @@ pub fn sync_renderer_locale_from_globals(
 
 #[doc(hidden)]
 pub fn publish_renderer_font_environment(
-    app: &mut impl GlobalsHost,
+    app: &mut Application,
     renderer: &mut impl RendererFontEnvironmentHost,
     entries: Vec<FontCatalogEntry>,
     policy: FontFamilyDefaultsPolicy,
@@ -664,7 +716,7 @@ pub fn publish_renderer_font_environment(
 #[doc(hidden)]
 #[cfg(any(test, not(target_arch = "wasm32")))]
 pub fn publish_renderer_font_environment_from_catalog_entries(
-    app: &mut impl GlobalsHost,
+    app: &mut Application,
     renderer: &mut impl RendererFontEnvironmentHost,
     entries: Vec<fret_render::FontCatalogEntryMetadata>,
     policy: FontFamilyDefaultsPolicy,
@@ -682,7 +734,7 @@ pub fn publish_renderer_font_environment_from_catalog_entries(
 
 #[doc(hidden)]
 pub fn apply_renderer_font_catalog_update(
-    app: &mut impl GlobalsHost,
+    app: &mut Application,
     renderer: &mut impl RendererFontEnvironmentHost,
     policy: FontFamilyDefaultsPolicy,
 ) -> FontCatalogUpdate {
@@ -692,7 +744,7 @@ pub fn apply_renderer_font_catalog_update(
 
 #[doc(hidden)]
 pub fn initialize_startup_font_environment(
-    app: &mut impl GlobalsHost,
+    app: &mut Application,
     renderer: &mut impl RendererFontEnvironmentHost,
     config: TextFontFamilyConfig,
     mode: StartupFontEnvironmentMode,
@@ -711,41 +763,10 @@ mod tests {
     use super::*;
     use fret_assets::{AssetKindHint, AssetLocator};
     use fret_runtime::fret_i18n::{I18nService, LocaleId};
-    use std::any::{Any, TypeId};
-    use std::collections::HashMap;
 
-    #[derive(Default)]
-    struct TestApp {
-        globals: HashMap<TypeId, Box<dyn Any>>,
-    }
-
-    impl GlobalsHost for TestApp {
-        fn global<T: Any>(&self) -> Option<&T> {
-            self.globals
-                .get(&TypeId::of::<T>())
-                .and_then(|v| v.downcast_ref::<T>())
-        }
-
-        fn set_global<T: Any>(&mut self, value: T) {
-            self.globals.insert(TypeId::of::<T>(), Box::new(value));
-        }
-
-        fn with_global_mut<T: Any, R>(
-            &mut self,
-            init: impl FnOnce() -> T,
-            f: impl FnOnce(&mut T, &mut Self) -> R,
-        ) -> R {
-            let type_id = TypeId::of::<T>();
-            let mut value: T = self
-                .globals
-                .remove(&type_id)
-                .and_then(|v| v.downcast::<T>().ok())
-                .map(|v| *v)
-                .unwrap_or_else(init);
-            let out = f(&mut value, self);
-            self.globals.insert(type_id, Box::new(value));
-            out
-        }
+    fn provide_i18n(app: &mut Application, service: I18nService) {
+        app.provide_resource(app.app_scope(), fret_runtime::ui_resources::I18N, service)
+            .unwrap();
     }
 
     #[derive(Default)]
@@ -815,7 +836,7 @@ mod tests {
 
     #[test]
     fn publish_renderer_font_environment_sets_key_after_locale_application() {
-        let mut app = TestApp::default();
+        let mut app = Application::default();
         let mut renderer = TestRenderer {
             entries: vec![FontCatalogEntry {
                 family: "Inter".to_string(),
@@ -824,7 +845,7 @@ mod tests {
             ..Default::default()
         };
         let locale = LocaleId::parse("zh-CN").expect("locale must parse");
-        app.set_global::<I18nService>(I18nService::new(vec![locale]));
+        provide_i18n(&mut app, I18nService::new(vec![locale]));
 
         let _ = apply_renderer_font_catalog_update(
             &mut app,
@@ -898,7 +919,7 @@ mod tests {
 
     #[test]
     fn web_startup_font_environment_sets_key_after_locale_application() {
-        let mut app = TestApp::default();
+        let mut app = Application::default();
         let mut renderer = TestRenderer {
             entries: vec![FontCatalogEntry {
                 family: "Inter".to_string(),
@@ -907,7 +928,7 @@ mod tests {
             ..Default::default()
         };
         let locale = LocaleId::parse("zh-CN").expect("locale must parse");
-        app.set_global::<I18nService>(I18nService::new(vec![locale]));
+        provide_i18n(&mut app, I18nService::new(vec![locale]));
 
         let _ = initialize_startup_font_environment(
             &mut app,
@@ -929,7 +950,7 @@ mod tests {
 
     #[test]
     fn web_startup_font_environment_preserves_existing_fields_while_seeding_missing_ones() {
-        let mut app = TestApp::default();
+        let mut app = Application::default();
         let mut renderer = TestRenderer::default();
         let config = TextFontFamilyConfig {
             ui_sans: vec!["Custom Sans".to_string()],
@@ -951,7 +972,7 @@ mod tests {
 
     #[test]
     fn publish_renderer_font_environment_with_empty_entries_preserves_existing_config() {
-        let mut app = TestApp::default();
+        let mut app = Application::default();
         let mut renderer = TestRenderer::default();
         let existing = TextFontFamilyConfig {
             ui_sans: vec!["Inter".to_string()],
@@ -959,7 +980,7 @@ mod tests {
         };
         let locale = LocaleId::parse("en-US").expect("locale must parse");
         app.set_global::<TextFontFamilyConfig>(existing.clone());
-        app.set_global::<I18nService>(I18nService::new(vec![locale]));
+        provide_i18n(&mut app, I18nService::new(vec![locale]));
 
         let update = publish_renderer_font_environment(
             &mut app,
@@ -981,7 +1002,7 @@ mod tests {
 
     #[test]
     fn desktop_async_startup_font_environment_preserves_config_and_key_order() {
-        let mut app = TestApp::default();
+        let mut app = Application::default();
         let mut renderer = TestRenderer::default();
         let existing = TextFontFamilyConfig {
             ui_sans: vec!["Inter".to_string()],
@@ -989,7 +1010,7 @@ mod tests {
             ..Default::default()
         };
         let locale = LocaleId::parse("en-US").expect("locale must parse");
-        app.set_global::<I18nService>(I18nService::new(vec![locale]));
+        provide_i18n(&mut app, I18nService::new(vec![locale]));
 
         let update = initialize_startup_font_environment(
             &mut app,
@@ -1013,7 +1034,7 @@ mod tests {
 
     #[test]
     fn desktop_async_noop_rescan_entries_populate_runtime_catalog() {
-        let mut app = TestApp::default();
+        let mut app = Application::default();
         let mut renderer = TestRenderer::default();
         let existing = TextFontFamilyConfig {
             ui_sans: vec!["Inter".to_string()],
@@ -1072,7 +1093,7 @@ mod tests {
 
     #[test]
     fn sync_renderer_font_families_from_globals_updates_key() {
-        let mut app = TestApp::default();
+        let mut app = Application::default();
         let mut renderer = TestRenderer::default();
         let config = TextFontFamilyConfig {
             ui_sans: vec!["Inter".to_string()],
@@ -1095,13 +1116,13 @@ mod tests {
     }
 
     #[test]
-    fn sync_renderer_locale_from_globals_updates_key() {
-        let mut app = TestApp::default();
+    fn sync_renderer_locale_from_resource_updates_key() {
+        let mut app = Application::default();
         let mut renderer = TestRenderer::default();
         let locale = LocaleId::parse("ja-JP").expect("locale must parse");
-        app.set_global::<I18nService>(I18nService::new(vec![locale]));
+        provide_i18n(&mut app, I18nService::new(vec![locale]));
 
-        let changed = sync_renderer_locale_from_globals(&mut app, &mut renderer);
+        let changed = sync_renderer_locale_from_resource(&mut app, &mut renderer);
 
         assert!(changed);
         assert_eq!(renderer.steps, vec!["locale"]);
@@ -1117,7 +1138,7 @@ mod tests {
 
     #[test]
     fn publish_system_font_rescan_state_updates_runtime_global() {
-        let mut app = TestApp::default();
+        let mut app = Application::default();
 
         let changed = publish_system_font_rescan_state(&mut app, true, false);
 
@@ -1135,7 +1156,7 @@ mod tests {
 
     #[test]
     fn publish_system_font_rescan_state_is_noop_when_unchanged() {
-        let mut app = TestApp::default();
+        let mut app = Application::default();
         app.set_global::<fret_runtime::SystemFontRescanState>(
             fret_runtime::SystemFontRescanState {
                 in_flight: false,
@@ -1159,7 +1180,7 @@ mod tests {
 
     #[test]
     fn publish_bundled_font_baseline_snapshot_updates_runtime_global() {
-        let mut app = TestApp::default();
+        let mut app = Application::default();
         let snapshot = fret_runtime::BundledFontBaselineSnapshot::bundled_profile(
             "default-subset",
             "pkg:fret-fonts",
@@ -1181,7 +1202,7 @@ mod tests {
 
     #[test]
     fn publish_bundled_font_baseline_snapshot_is_noop_when_unchanged() {
-        let mut app = TestApp::default();
+        let mut app = Application::default();
         let snapshot = fret_runtime::BundledFontBaselineSnapshot::none();
         app.set_global::<fret_runtime::BundledFontBaselineSnapshot>(snapshot.clone());
 
@@ -1227,11 +1248,12 @@ mod tests {
 
     #[test]
     fn install_default_bundled_font_baseline_adds_fonts_and_publishes_snapshot() {
-        let mut app = TestApp::default();
+        let mut app = Application::default();
         let mut renderer = TestRenderer::default();
         let profile = fret_fonts::default_profile();
 
-        let added = install_default_bundled_font_baseline(&mut app, &mut renderer);
+        let added = install_default_bundled_font_baseline(&mut app, &mut renderer)
+            .expect("bundled font startup should succeed");
 
         let expected_fonts =
             fret_fonts::test_support::face_blobs(profile.faces.iter()).collect::<Vec<_>>();
@@ -1269,7 +1291,7 @@ mod tests {
 
     #[test]
     fn install_default_bundled_font_baseline_registers_profile_assets_in_runtime_resolver() {
-        let mut app = TestApp::default();
+        let mut app = Application::default();
         let mut renderer = TestRenderer::default();
         let face = fret_fonts::default_profile()
             .faces
@@ -1277,9 +1299,10 @@ mod tests {
             .copied()
             .expect("default bundled profile should expose at least one face");
 
-        let _ = install_default_bundled_font_baseline(&mut app, &mut renderer);
+        install_default_bundled_font_baseline(&mut app, &mut renderer)
+            .expect("bundled font startup should succeed");
 
-        let resolved = fret_runtime::resolve_asset_bytes(&app, &face.asset_request())
+        let resolved = crate::assets::resolve_bytes(&app, &face.asset_request())
             .expect("default bundled font face should resolve through the runtime asset resolver");
 
         assert_eq!(resolved.locator, face.asset_locator());
@@ -1296,17 +1319,27 @@ mod tests {
 
     #[test]
     fn install_default_bundled_font_baseline_registers_assets_only_once_per_app() {
-        let mut app = TestApp::default();
+        let mut app = Application::default();
         let mut renderer = TestRenderer::default();
 
-        let _ = install_default_bundled_font_baseline(&mut app, &mut renderer);
-        let first_layer_count = fret_runtime::asset_resolver(&app)
-            .map(|service| service.layered_resolvers().len())
+        install_default_bundled_font_baseline(&mut app, &mut renderer)
+            .expect("first bundled font startup should succeed");
+        let first_layer_count = app
+            .read_resource(
+                app.app_scope(),
+                fret_runtime::ui_resources::ASSET_RESOLVER,
+                |service| service.layered_resolvers().len(),
+            )
             .expect("asset resolver should exist after baseline install");
 
-        let _ = install_default_bundled_font_baseline(&mut app, &mut renderer);
-        let second_layer_count = fret_runtime::asset_resolver(&app)
-            .map(|service| service.layered_resolvers().len())
+        install_default_bundled_font_baseline(&mut app, &mut renderer)
+            .expect("repeated bundled font startup should succeed");
+        let second_layer_count = app
+            .read_resource(
+                app.app_scope(),
+                fret_runtime::ui_resources::ASSET_RESOLVER,
+                |service| service.layered_resolvers().len(),
+            )
             .expect("asset resolver should remain available after repeated baseline install");
 
         assert_eq!(first_layer_count, 1);
@@ -1315,18 +1348,19 @@ mod tests {
 
     #[test]
     fn resolve_font_asset_requests_collects_successes_and_failures() {
-        let mut app = TestApp::default();
+        let mut app = Application::default();
         let face = fret_fonts::default_profile()
             .faces
             .first()
             .copied()
             .expect("default bundled profile should expose at least one face");
 
-        fret_runtime::register_bundle_asset_entries(
+        crate::assets::register_bundle_entries(
             &mut app,
             fret_fonts::bundled_asset_bundle(),
             fret_fonts::default_profile().asset_entries(),
-        );
+        )
+        .expect("font bundle Resource should install");
 
         let missing_request = AssetRequest::new(fret_assets::AssetLocator::bundle(
             fret_fonts::bundled_asset_bundle(),
@@ -1348,14 +1382,14 @@ mod tests {
             batch.failures,
             vec![FontAssetResolveFailure {
                 request: missing_request,
-                error: AssetLoadError::NotFound,
+                error: fret_runtime::ResolveAssetError::Load(fret_assets::AssetLoadError::NotFound),
             }]
         );
     }
 
     #[test]
     fn install_default_bundled_font_baseline_resolves_runtime_asset_bytes_for_startup_injection() {
-        let mut app = TestApp::default();
+        let mut app = Application::default();
         let mut first_renderer = TestRenderer::default();
         let profile = fret_fonts::default_profile();
         let first_face = profile
@@ -1365,9 +1399,10 @@ mod tests {
             .expect("default bundled profile should expose at least one face");
         let override_bytes = b"override-startup-font-bytes";
 
-        let _ = install_default_bundled_font_baseline(&mut app, &mut first_renderer);
+        install_default_bundled_font_baseline(&mut app, &mut first_renderer)
+            .expect("initial bundled font startup should succeed");
 
-        fret_runtime::register_bundle_asset_entries(
+        crate::assets::register_bundle_entries(
             &mut app,
             fret_fonts::bundled_asset_bundle(),
             [fret_assets::StaticAssetEntry::new(
@@ -1376,10 +1411,12 @@ mod tests {
                 override_bytes,
             )
             .with_media_type(first_face.media_type)],
-        );
+        )
+        .expect("override font bundle Resource should install");
 
         let mut second_renderer = TestRenderer::default();
-        let added = install_default_bundled_font_baseline(&mut app, &mut second_renderer);
+        let added = install_default_bundled_font_baseline(&mut app, &mut second_renderer)
+            .expect("second bundled font startup should succeed");
 
         let mut expected_fonts =
             fret_fonts::test_support::face_blobs(profile.faces.iter()).collect::<Vec<_>>();
@@ -1391,7 +1428,7 @@ mod tests {
 
     #[test]
     fn inject_font_asset_batch_and_refresh_catalog_records_asset_sources() {
-        let mut app = TestApp::default();
+        let mut app = Application::default();
         let mut renderer = TestRenderer {
             entries: vec![FontCatalogEntry {
                 family: "Inter".to_string(),
@@ -1405,11 +1442,12 @@ mod tests {
             .copied()
             .expect("default bundled profile should expose at least one face");
 
-        fret_runtime::register_bundle_asset_entries(
+        crate::assets::register_bundle_entries(
             &mut app,
             fret_fonts::bundled_asset_bundle(),
             fret_fonts::default_profile().asset_entries(),
-        );
+        )
+        .expect("font bundle Resource should install");
 
         let batch = resolve_font_asset_requests(&app, [face.asset_request()]);
         let added = inject_font_asset_batch_and_refresh_catalog(
@@ -1441,7 +1479,7 @@ mod tests {
 
     #[test]
     fn inject_font_asset_requests_and_refresh_catalog_keeps_successes_when_some_requests_fail() {
-        let mut app = TestApp::default();
+        let mut app = Application::default();
         let mut renderer = TestRenderer {
             entries: vec![FontCatalogEntry {
                 family: "Inter".to_string(),
@@ -1455,11 +1493,12 @@ mod tests {
             .copied()
             .expect("default bundled profile should expose at least one face");
 
-        fret_runtime::register_bundle_asset_entries(
+        crate::assets::register_bundle_entries(
             &mut app,
             fret_fonts::bundled_asset_bundle(),
             fret_fonts::default_profile().asset_entries(),
-        );
+        )
+        .expect("font bundle Resource should install");
 
         let missing_request = AssetRequest::new(AssetLocator::bundle(
             fret_fonts::bundled_asset_bundle(),
@@ -1495,14 +1534,15 @@ mod tests {
 
     #[test]
     fn initialize_web_startup_font_environment_installs_baseline_and_seeds_missing_families() {
-        let mut app = TestApp::default();
+        let mut app = Application::default();
         let mut renderer = TestRenderer::default();
 
         let update = initialize_web_startup_font_environment(
             &mut app,
             &mut renderer,
             TextFontFamilyConfig::default(),
-        );
+        )
+        .expect("web font startup should succeed");
 
         assert_eq!(renderer.font_blobs.len(), expected_web_startup_face_count());
         assert_eq!(
@@ -1520,8 +1560,8 @@ mod tests {
 
     #[test]
     fn initialize_desktop_startup_font_environment_installs_baseline_for_sync_and_async_modes() {
-        let mut sync_app = TestApp::default();
-        let mut async_app = TestApp::default();
+        let mut sync_app = Application::default();
+        let mut async_app = Application::default();
         let mut sync_renderer = TestRenderer::default();
         let mut async_renderer = TestRenderer::default();
         let sync_update = initialize_desktop_startup_font_environment(
@@ -1529,13 +1569,15 @@ mod tests {
             &mut sync_renderer,
             TextFontFamilyConfig::default(),
             false,
-        );
+        )
+        .expect("desktop sync font startup should succeed");
         let async_update = initialize_desktop_startup_font_environment(
             &mut async_app,
             &mut async_renderer,
             TextFontFamilyConfig::default(),
             true,
-        );
+        )
+        .expect("desktop async font startup should succeed");
 
         assert_eq!(
             sync_renderer.font_blobs.len(),
@@ -1569,8 +1611,8 @@ mod tests {
 
     #[test]
     fn platform_startup_helpers_share_bundled_baseline_but_keep_distinct_defaults_policy() {
-        let mut web_app = TestApp::default();
-        let mut desktop_app = TestApp::default();
+        let mut web_app = Application::default();
+        let mut desktop_app = Application::default();
         let mut web_renderer = TestRenderer::default();
         let mut desktop_renderer = TestRenderer::default();
 
@@ -1578,13 +1620,15 @@ mod tests {
             &mut web_app,
             &mut web_renderer,
             TextFontFamilyConfig::default(),
-        );
+        )
+        .expect("web font startup should succeed");
         let desktop_update = initialize_desktop_startup_font_environment(
             &mut desktop_app,
             &mut desktop_renderer,
             TextFontFamilyConfig::default(),
             false,
-        );
+        )
+        .expect("desktop font startup should succeed");
 
         assert_eq!(
             web_app
@@ -1615,14 +1659,15 @@ mod tests {
     #[cfg(feature = "wasm-cjk-lite-fonts")]
     #[test]
     fn web_startup_cjk_extension_seeds_common_fallback_and_injects_bundle() {
-        let mut app = TestApp::default();
+        let mut app = Application::default();
         let mut renderer = TestRenderer::default();
 
         let update = initialize_web_startup_font_environment(
             &mut app,
             &mut renderer,
             TextFontFamilyConfig::default(),
-        );
+        )
+        .expect("web CJK font startup should succeed");
 
         assert!(
             update
@@ -1642,14 +1687,15 @@ mod tests {
     #[cfg(feature = "wasm-emoji-fonts")]
     #[test]
     fn web_startup_emoji_extension_seeds_common_fallback_and_injects_bundle() {
-        let mut app = TestApp::default();
+        let mut app = Application::default();
         let mut renderer = TestRenderer::default();
 
         let update = initialize_web_startup_font_environment(
             &mut app,
             &mut renderer,
             TextFontFamilyConfig::default(),
-        );
+        )
+        .expect("web emoji font startup should succeed");
 
         assert!(
             update
@@ -1668,7 +1714,7 @@ mod tests {
 
     #[test]
     fn desktop_system_font_refresh_augments_catalog_without_redefining_baseline() {
-        let mut app = TestApp::default();
+        let mut app = Application::default();
         let mut renderer = TestRenderer::default();
 
         let startup_update = initialize_desktop_startup_font_environment(
@@ -1676,7 +1722,8 @@ mod tests {
             &mut renderer,
             TextFontFamilyConfig::default(),
             false,
-        );
+        )
+        .expect("desktop font startup should succeed");
         let baseline_snapshot = app
             .global::<fret_runtime::BundledFontBaselineSnapshot>()
             .cloned()

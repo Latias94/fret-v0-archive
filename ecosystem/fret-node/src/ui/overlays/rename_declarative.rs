@@ -6,7 +6,7 @@ use fret_ui::element::{
     AnyElement, ContainerProps, InsetEdge, Length, PositionStyle, SemanticsDecoration,
     SpacingEdges, SpacingLength, TextInputProps,
 };
-use fret_ui::{ElementContext, GlobalElementId, Invalidation, TextInputStyle, UiHost};
+use fret_ui::{ElementContext, GlobalElementId, Invalidation, TextInputStyle};
 
 use crate::ui::{NodeGraphStyle, NodeGraphSurfaceBinding};
 
@@ -47,8 +47,8 @@ struct RenameManagedHostState {
     last_opened_session: Option<RenameOverlaySessionKey>,
 }
 
-pub(super) fn node_graph_rename_overlay_element<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn node_graph_rename_overlay_element(
+    cx: &mut ElementContext<'_>,
     props: NodeGraphRenameOverlayElementProps,
 ) -> Option<AnyElement> {
     let session = active_rename_session(&props.overlay_state)?;
@@ -95,8 +95,8 @@ pub(super) fn node_graph_rename_overlay_element<H: UiHost>(
     )
 }
 
-pub(super) fn node_graph_rename_overlay_host_element<H: UiHost + 'static>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn node_graph_rename_overlay_host_element(
+    cx: &mut ElementContext<'_>,
     props: NodeGraphRenameOverlayHostProps,
 ) -> AnyElement {
     let NodeGraphRenameOverlayHostProps {
@@ -355,8 +355,8 @@ fn rename_container(bounds: Rect, rect: Rect, style: &NodeGraphStyle) -> Contain
     props
 }
 
-fn rename_text_input<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn rename_text_input(
+    cx: &mut ElementContext<'_>,
     model: Model<String>,
     style: &NodeGraphStyle,
     label: &'static str,
@@ -429,8 +429,6 @@ fn rename_session_input_test_id(session: RenameOverlaySessionKey) -> Arc<str> {
 
 #[cfg(test)]
 mod tests {
-    use std::any::{Any, TypeId};
-    use std::collections::HashMap;
     use std::sync::Arc;
 
     use fret_core::{
@@ -439,11 +437,7 @@ mod tests {
         Point, PointerEvent, PointerId, PointerType, Px, Rect, SemanticsRole, Size, SvgId,
         SvgService, TextConstraints, TextMetrics, TextService,
     };
-    use fret_runtime::{
-        ClipboardToken, CommandId, CommandRegistry, CommandsHost, DragHost, DragKindId,
-        DragSession, Effect, EffectSink, FrameId, GlobalsHost, ImageUploadToken, ModelHost,
-        ModelId, ModelStore, ModelsHost, ShareSheetToken, TickId, TimeHost, TimerToken,
-    };
+    use fret_runtime::{CommandId, Effect};
     use fret_ui::element::{
         ElementKind, InsetEdge, Length, PointerRegionProps, PositionStyle, SemanticsProps,
         StackProps,
@@ -467,162 +461,7 @@ mod tests {
     use crate::ui::overlays::rename_policy::{RenameOverlaySessionKey, active_rename_session};
     use crate::ui::{NodeGraphStyle, NodeGraphSurfaceBinding};
 
-    #[derive(Default)]
-    struct TestUiHost {
-        globals: HashMap<TypeId, Box<dyn Any>>,
-        models: ModelStore,
-        commands: CommandRegistry,
-        effects: Vec<Effect>,
-        tick_id: TickId,
-        frame_id: FrameId,
-        next_timer_token: u64,
-        next_clipboard_token: u64,
-        next_share_sheet_token: u64,
-        next_image_upload_token: u64,
-    }
-
-    impl GlobalsHost for TestUiHost {
-        fn set_global<T: Any>(&mut self, value: T) {
-            self.globals.insert(TypeId::of::<T>(), Box::new(value));
-        }
-
-        fn global<T: Any>(&self) -> Option<&T> {
-            self.globals
-                .get(&TypeId::of::<T>())
-                .and_then(|v| v.downcast_ref::<T>())
-        }
-
-        fn with_global_mut<T: Any, R>(
-            &mut self,
-            init: impl FnOnce() -> T,
-            f: impl FnOnce(&mut T, &mut Self) -> R,
-        ) -> R {
-            let type_id = TypeId::of::<T>();
-            let existing = self.globals.remove(&type_id);
-            let mut value = existing
-                .and_then(|v| v.downcast::<T>().ok().map(|v| *v))
-                .unwrap_or_else(init);
-            let out = f(&mut value, self);
-            self.globals.insert(type_id, Box::new(value));
-            out
-        }
-    }
-
-    impl ModelHost for TestUiHost {
-        fn models(&self) -> &ModelStore {
-            &self.models
-        }
-
-        fn models_mut(&mut self) -> &mut ModelStore {
-            &mut self.models
-        }
-    }
-
-    impl ModelsHost for TestUiHost {
-        fn take_changed_models(&mut self) -> Vec<ModelId> {
-            Vec::new()
-        }
-    }
-
-    impl CommandsHost for TestUiHost {
-        fn commands(&self) -> &CommandRegistry {
-            &self.commands
-        }
-    }
-
-    impl EffectSink for TestUiHost {
-        fn request_redraw(&mut self, window: AppWindowId) {
-            self.effects.push(Effect::Redraw(window));
-        }
-
-        fn push_effect(&mut self, effect: Effect) {
-            self.effects.push(effect);
-        }
-    }
-
-    impl TimeHost for TestUiHost {
-        fn tick_id(&self) -> TickId {
-            self.tick_id
-        }
-
-        fn frame_id(&self) -> FrameId {
-            self.frame_id
-        }
-
-        fn next_timer_token(&mut self) -> TimerToken {
-            let out = TimerToken(self.next_timer_token);
-            self.next_timer_token = self.next_timer_token.saturating_add(1);
-            out
-        }
-
-        fn next_clipboard_token(&mut self) -> ClipboardToken {
-            let out = ClipboardToken(self.next_clipboard_token);
-            self.next_clipboard_token = self.next_clipboard_token.saturating_add(1);
-            out
-        }
-
-        fn next_share_sheet_token(&mut self) -> ShareSheetToken {
-            let out = ShareSheetToken(self.next_share_sheet_token);
-            self.next_share_sheet_token = self.next_share_sheet_token.saturating_add(1);
-            out
-        }
-
-        fn next_image_upload_token(&mut self) -> ImageUploadToken {
-            let out = ImageUploadToken(self.next_image_upload_token);
-            self.next_image_upload_token = self.next_image_upload_token.saturating_add(1);
-            out
-        }
-    }
-
-    impl DragHost for TestUiHost {
-        fn drag(&self, _pointer_id: PointerId) -> Option<&DragSession> {
-            None
-        }
-
-        fn drag_mut(&mut self, _pointer_id: PointerId) -> Option<&mut DragSession> {
-            None
-        }
-
-        fn cancel_drag(&mut self, _pointer_id: PointerId) {}
-
-        fn any_drag_session(&self, _predicate: impl FnMut(&DragSession) -> bool) -> bool {
-            false
-        }
-
-        fn find_drag_pointer_id(
-            &self,
-            _predicate: impl FnMut(&DragSession) -> bool,
-        ) -> Option<PointerId> {
-            None
-        }
-
-        fn cancel_drag_sessions(
-            &mut self,
-            _predicate: impl FnMut(&DragSession) -> bool,
-        ) -> Vec<PointerId> {
-            Vec::new()
-        }
-
-        fn begin_drag_with_kind<T: Any>(
-            &mut self,
-            _pointer_id: PointerId,
-            _kind: DragKindId,
-            _source_window: AppWindowId,
-            _start: Point,
-            _payload: T,
-        ) {
-        }
-
-        fn begin_cross_window_drag_with_kind<T: Any>(
-            &mut self,
-            _pointer_id: PointerId,
-            _kind: DragKindId,
-            _source_window: AppWindowId,
-            _start: Point,
-            _payload: T,
-        ) {
-        }
-    }
+    type TestApp = fret_runtime::Application;
 
     #[derive(Default)]
     struct FakeUiServices;
@@ -689,7 +528,7 @@ mod tests {
     }
 
     fn render_rename(
-        host: &mut TestUiHost,
+        host: &mut TestApp,
         overlay_state: NodeGraphOverlayState,
         text_model: fret_runtime::Model<String>,
     ) -> Option<fret_ui::element::AnyElement> {
@@ -748,7 +587,7 @@ mod tests {
 
     #[allow(clippy::type_complexity)]
     fn binding_and_group_overlay(
-        host: &mut TestUiHost,
+        host: &mut TestApp,
     ) -> (
         NodeGraphSurfaceBinding,
         fret_runtime::Model<NodeGraphOverlayState>,
@@ -776,8 +615,8 @@ mod tests {
 
     #[allow(clippy::too_many_arguments)]
     fn render_rename_host_with_surface(
-        ui: &mut fret_ui::UiTree<TestUiHost>,
-        host: &mut TestUiHost,
+        ui: &mut fret_ui::UiTree,
+        host: &mut TestApp,
         services: &mut FakeUiServices,
         window: AppWindowId,
         root_name: &str,
@@ -803,17 +642,15 @@ mod tests {
                     pointer.layout.size.height = Length::Fill;
                     let underlay_downs = underlay_downs.clone();
                     let surface_pointer = cx.pointer_region(pointer, move |cx| {
-                        cx.pointer_region_on_pointer_down(Arc::new(
-                            move |host, _action_cx, down| {
-                                if down.button != MouseButton::Left {
-                                    return false;
-                                }
-                                let _ = host.models_mut().update(&underlay_downs, |count| {
-                                    *count = count.saturating_add(1);
-                                });
-                                true
-                            },
-                        ));
+                        cx.pointer_region_on_pointer_down(Arc::new(move |action_cx, down| {
+                            if down.button != MouseButton::Left {
+                                return false;
+                            }
+                            let _ = action_cx.update_model(&underlay_downs, |count| {
+                                *count = count.saturating_add(1);
+                            });
+                            true
+                        }));
                         Vec::new()
                     });
 
@@ -848,7 +685,7 @@ mod tests {
     }
 
     fn rename_host_nodes(
-        ui: &fret_ui::UiTree<TestUiHost>,
+        ui: &fret_ui::UiTree,
         root: fret_core::NodeId,
     ) -> (
         fret_core::NodeId,
@@ -865,8 +702,8 @@ mod tests {
     }
 
     fn dispatch_key_down(
-        ui: &mut fret_ui::UiTree<TestUiHost>,
-        host: &mut TestUiHost,
+        ui: &mut fret_ui::UiTree,
+        host: &mut TestApp,
         services: &mut FakeUiServices,
         key: KeyCode,
     ) {
@@ -882,8 +719,8 @@ mod tests {
     }
 
     fn dispatch_pointer_down_at(
-        ui: &mut fret_ui::UiTree<TestUiHost>,
-        host: &mut TestUiHost,
+        ui: &mut fret_ui::UiTree,
+        host: &mut TestApp,
         services: &mut FakeUiServices,
         position: Point,
     ) {
@@ -901,16 +738,19 @@ mod tests {
         );
     }
 
-    fn take_last_command(host: &mut TestUiHost) -> Option<CommandId> {
-        host.effects.iter().rev().find_map(|effect| match effect {
-            Effect::Command { command, .. } => Some(command.clone()),
-            _ => None,
-        })
+    fn take_last_command(host: &mut TestApp) -> Option<CommandId> {
+        host.flush_effects()
+            .into_iter()
+            .rev()
+            .find_map(|effect| match effect {
+                Effect::Command { command, .. } => Some(command),
+                _ => None,
+            })
     }
 
     fn dispatch_rename_text_command(
-        ui: &mut fret_ui::UiTree<TestUiHost>,
-        host: &mut TestUiHost,
+        ui: &mut fret_ui::UiTree,
+        host: &mut TestApp,
         services: &mut FakeUiServices,
         command: CommandId,
     ) {
@@ -921,8 +761,8 @@ mod tests {
     }
 
     fn rerender_rename_host(
-        ui: &mut fret_ui::UiTree<TestUiHost>,
-        host: &mut TestUiHost,
+        ui: &mut fret_ui::UiTree,
+        host: &mut TestApp,
         services: &mut FakeUiServices,
         window: AppWindowId,
         root_name: &str,
@@ -946,8 +786,8 @@ mod tests {
 
     #[test]
     fn rename_managed_host_seeds_focuses_and_masks_hit_testing_without_retained_host() {
-        let mut host = TestUiHost::default();
-        let mut ui = fret_ui::UiTree::<TestUiHost>::new();
+        let mut host = TestApp::default();
+        let mut ui = fret_ui::UiTree::new();
         let mut services = FakeUiServices;
         let window = AppWindowId::default();
         ui.set_window(window);
@@ -1038,8 +878,8 @@ mod tests {
 
     #[test]
     fn rename_managed_host_submit_commits_through_surface_binding_and_restores_focus() {
-        let mut host = TestUiHost::default();
-        let mut ui = fret_ui::UiTree::<TestUiHost>::new();
+        let mut host = TestApp::default();
+        let mut ui = fret_ui::UiTree::new();
         let mut services = FakeUiServices;
         let window = AppWindowId::default();
         ui.set_window(window);
@@ -1101,8 +941,8 @@ mod tests {
 
     #[test]
     fn rename_managed_host_escape_closes_without_transaction_and_restores_focus() {
-        let mut host = TestUiHost::default();
-        let mut ui = fret_ui::UiTree::<TestUiHost>::new();
+        let mut host = TestApp::default();
+        let mut ui = fret_ui::UiTree::new();
         let mut services = FakeUiServices;
         let window = AppWindowId::default();
         ui.set_window(window);
@@ -1161,8 +1001,8 @@ mod tests {
 
     #[test]
     fn rename_managed_host_focus_loss_closes_without_transaction_or_focus_steal() {
-        let mut host = TestUiHost::default();
-        let mut ui = fret_ui::UiTree::<TestUiHost>::new();
+        let mut host = TestApp::default();
+        let mut ui = fret_ui::UiTree::new();
         let mut services = FakeUiServices;
         let window = AppWindowId::default();
         ui.set_window(window);
@@ -1249,7 +1089,7 @@ mod tests {
 
     #[test]
     fn rename_declarative_returns_none_without_active_session() {
-        let mut host = TestUiHost::default();
+        let mut host = TestApp::default();
         let text = host.models_mut().insert(String::new());
 
         let root = render_rename(&mut host, NodeGraphOverlayState::default(), text);
@@ -1259,7 +1099,7 @@ mod tests {
 
     #[test]
     fn rename_declarative_builds_group_text_input_and_preserves_bound_text_model() {
-        let mut host = TestUiHost::default();
+        let mut host = TestApp::default();
         let group = GroupId::from_u128(0x11111111111111111111111111111111);
         let text = host.models_mut().insert(String::from("Group A"));
         let overlay_state = NodeGraphOverlayState {
@@ -1333,7 +1173,7 @@ mod tests {
 
     #[test]
     fn rename_declarative_builds_symbol_text_input() {
-        let mut host = TestUiHost::default();
+        let mut host = TestApp::default();
         let symbol = SymbolId::from_u128(0x22222222222222222222222222222222);
         let text = host.models_mut().insert(String::from("Symbol A"));
 

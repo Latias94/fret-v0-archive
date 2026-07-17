@@ -5,7 +5,7 @@ use fret_ui::element::{
     AnyElement, Length, PointerRegionProps, SelectableTextProps, SemanticsProps, SizeStyle,
     TextInkOverflow, TextProps,
 };
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 
 use super::control_registry::{ControlAction, ControlId, LabelEntry, control_registry_model};
 use crate::declarative::text::label_text_refinement;
@@ -55,7 +55,7 @@ impl Label {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let wrapped_root = self.wrapped_root;
         let Some(for_control) = self.for_control else {
             let mut el = wrapped_root.unwrap_or_else(|| label(cx, self.text));
@@ -70,7 +70,7 @@ impl Label {
 }
 
 #[track_caller]
-pub fn label<H: UiHost>(cx: &mut ElementContext<'_, H>, text: impl Into<Arc<str>>) -> AnyElement {
+pub fn label(cx: &mut ElementContext<'_>, text: impl Into<Arc<str>>) -> AnyElement {
     let text = text.into();
     let (fg, refinement, line_height) = {
         let theme = Theme::global(&*cx.app);
@@ -106,8 +106,8 @@ pub fn label<H: UiHost>(cx: &mut ElementContext<'_, H>, text: impl Into<Arc<str>
 }
 
 #[track_caller]
-fn label_for_control<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn label_for_control(
+    cx: &mut ElementContext<'_>,
     text: Arc<str>,
     for_control: ControlId,
     test_id: Option<Arc<str>>,
@@ -158,13 +158,13 @@ fn label_for_control<H: UiHost>(
             let control_registry_on_down = control_registry_inner.clone();
             let for_control_on_down = for_control_inner.clone();
             let control_snapshot_on_down = control_snapshot_inner.clone();
-            cx.pointer_region_add_on_pointer_down(Arc::new(move |host, acx, _down| {
+            cx.pointer_region_add_on_pointer_down(Arc::new(move |host, _down| {
                 // Plain `Label` only owns a text child, so pressables elsewhere in the
                 // hit-test chain are ambient shells rather than embedded interactive content.
+                let window = host.window();
                 let target = host
-                    .models_mut()
-                    .read(&control_registry_on_down, |reg| {
-                        reg.control_for(acx.window, &for_control_on_down).map(|c| {
+                    .read_model(&control_registry_on_down, |reg| {
+                        reg.control_for(window, &for_control_on_down).map(|c| {
                             (
                                 c.enabled,
                                 c.element,
@@ -172,7 +172,6 @@ fn label_for_control<H: UiHost>(
                             )
                         })
                     })
-                    .ok()
                     .flatten()
                     .or_else(|| {
                         control_snapshot_on_down.as_ref().map(|c| {
@@ -185,7 +184,7 @@ fn label_for_control<H: UiHost>(
                     });
                 if let Some((true, element, focus_on_pointer_down)) = target {
                     if focus_on_pointer_down {
-                        host.prevent_default(fret_runtime::DefaultAction::FocusOnPointerDown);
+                        host.prevent_focus_on_pointer_down();
                         host.request_focus(element);
                         host.capture_pointer();
                         return true;
@@ -198,18 +197,17 @@ fn label_for_control<H: UiHost>(
             let control_registry_on_up = control_registry_inner.clone();
             let for_control_on_up = for_control_inner.clone();
             let control_snapshot_on_up = control_snapshot_inner.clone();
-            cx.pointer_region_add_on_pointer_up(Arc::new(move |host, acx, up| {
+            cx.pointer_region_add_on_pointer_up(Arc::new(move |host, up| {
                 host.release_pointer_capture();
                 if !up.is_click {
                     return true;
                 }
 
+                let window = host.window();
                 let control = host
-                    .models_mut()
-                    .read(&control_registry_on_up, |reg| {
-                        reg.control_for(acx.window, &for_control_on_up).cloned()
+                    .read_model(&control_registry_on_up, |reg| {
+                        reg.control_for(window, &for_control_on_up).cloned()
                     })
-                    .ok()
                     .flatten();
                 let Some(control) = control.or_else(|| control_snapshot_on_up.clone()) else {
                     return true;
@@ -222,8 +220,8 @@ fn label_for_control<H: UiHost>(
                 }
 
                 host.request_focus(control.element);
-                control.action.invoke(host, acx);
-                host.request_redraw(acx.window);
+                control.action.invoke(host.as_action());
+                host.request_redraw();
                 true
             }));
 
@@ -252,7 +250,7 @@ impl SelectableLabel {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         selectable_label(cx, self.text)
     }
 }
@@ -264,10 +262,7 @@ impl SelectableLabel {
 /// - Avoid using it inside pressable/clickable rows because it intentionally captures left-drag
 ///   selection gestures and stops propagation (use a dedicated copy button instead).
 #[track_caller]
-pub fn selectable_label<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-    text: impl Into<Arc<str>>,
-) -> AnyElement {
+pub fn selectable_label(cx: &mut ElementContext<'_>, text: impl Into<Arc<str>>) -> AnyElement {
     let text: Arc<str> = text.into();
     let (fg, refinement, line_height) = {
         let theme = Theme::global(&*cx.app);
@@ -310,12 +305,12 @@ pub fn selectable_label<H: UiHost>(
 mod tests {
     use super::*;
 
-    use fret_app::App;
     use fret_core::{
         AppWindowId, Axis, Edges, MouseButton, PathCommand, PathConstraints, PathId, PathMetrics,
         PathStyle, Point, Px, Rect, SemanticsRole, Size, SvgId, TextBlobId, TextConstraints,
         TextInput, TextMetrics,
     };
+    use fret_runtime::Application;
     use fret_ui::GlobalElementId;
     use fret_ui::UiTree;
     use fret_ui::element::{
@@ -395,8 +390,8 @@ mod tests {
             .any(|child| contains_opacity(child, opacity))
     }
 
-    fn test_app() -> App {
-        let mut app = App::new();
+    fn test_app() -> Application {
+        let mut app = Application::new();
         Theme::with_global_mut(&mut app, |theme| {
             theme.apply_config(&ThemeConfig {
                 name: "Label Test".to_string(),
@@ -570,7 +565,7 @@ mod tests {
     fn label_for_control_click_invokes_registered_control_action() {
         let window = AppWindowId::default();
         let mut app = test_app();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let bounds = Rect::new(Point::new(Px(0.0), Px(0.0)), Size::new(Px(240.0), Px(80.0)));
@@ -709,7 +704,7 @@ mod tests {
     fn label_for_control_click_invokes_registered_control_action_inside_ancestor_pressable() {
         let window = AppWindowId::default();
         let mut app = test_app();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let bounds = Rect::new(Point::new(Px(0.0), Px(0.0)), Size::new(Px(240.0), Px(80.0)));
@@ -852,7 +847,7 @@ mod tests {
     fn label_for_control_wrapped_root_focus_only_consumes_ancestor_pressable_focus() {
         let window = AppWindowId::default();
         let mut app = test_app();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let bounds = Rect::new(Point::new(Px(0.0), Px(0.0)), Size::new(Px(320.0), Px(96.0)));

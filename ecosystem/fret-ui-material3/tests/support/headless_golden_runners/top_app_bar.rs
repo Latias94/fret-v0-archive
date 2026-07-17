@@ -10,7 +10,7 @@ use crate::support::{
         Material3HeadlessGoldenV1, Material3HeadlessSuiteV1, settle_material3_scene_snapshot_v1,
         write_or_assert_material3_suite_for_test_v1,
     },
-    host::{FakeUiServices, TestHost},
+    host::{Application, FakeUiServices},
     theme::apply_material_theme,
 };
 
@@ -26,13 +26,13 @@ pub(crate) fn run_material3_headless_top_app_bar_suite_goldens_v1() {
             let mode = scheme.mode;
             let variant = scheme.variant;
             let label = scheme.label;
-            let mut app = TestHost::default();
+            let mut app = Application::default();
             app.set_global(PlatformCapabilities::default());
             apply_material_theme(&mut app, mode, variant);
 
             let window = AppWindowId::default();
             let mut services = FakeUiServices;
-            let mut ui: UiTree<TestHost> = UiTree::new();
+            let mut ui: UiTree = UiTree::new();
             ui.set_window(window);
 
             let bounds = Rect::new(
@@ -71,8 +71,8 @@ pub(crate) fn run_material3_headless_top_app_bar_suite_goldens_v1() {
                  variant: TopAppBarVariant,
                  scrolled: bool,
                  actions: Vec<TopAppBarAction>| {
-                    let render = |ui: &mut UiTree<TestHost>,
-                                  app: &mut TestHost,
+                    let render = |ui: &mut UiTree,
+                                  app: &mut Application,
                                   services: &mut dyn UiServices| {
                         let actions = actions.clone();
                         fret_ui::declarative::render_root(

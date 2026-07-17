@@ -1,5 +1,5 @@
-use fret_app::App;
 use fret_core::{AppWindowId, FrameId, KeyCode, Point, Px, Rect, SemanticsRole, Size as CoreSize};
+use fret_runtime::Application;
 use fret_runtime::CommandId;
 use fret_runtime::Model;
 use fret_ui::ElementContext;
@@ -24,13 +24,13 @@ mod timers;
 use timers::TimerQueue;
 
 fn render_frame(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     window: AppWindowId,
     bounds: Rect,
     request_semantics: bool,
-    root: impl FnOnce(&mut ElementContext<'_, App>) -> Vec<AnyElement>,
+    root: impl FnOnce(&mut ElementContext<'_>) -> Vec<AnyElement>,
 ) {
     let next_frame = FrameId(app.frame_id().0.saturating_add(1));
     app.set_frame_id(next_frame);
@@ -71,7 +71,7 @@ fn context_menu_arrow_down_keeps_focus_on_menu_roving_path() {
         CoreSize::new(Px(640.0), Px(480.0)),
     );
 
-    let mut app = App::new();
+    let mut app = Application::new();
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
         &mut app,
         fret_ui_shadcn::facade::themes::ShadcnBaseColor::Neutral,
@@ -80,13 +80,13 @@ fn context_menu_arrow_down_keeps_focus_on_menu_roving_path() {
 
     let open: Model<bool> = app.models_mut().insert(false);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
     let mut timers = TimerQueue::default();
 
     let build = move |open: Model<bool>| {
-        move |cx: &mut ElementContext<'_, App>| {
+        move |cx: &mut ElementContext<'_>| {
             vec![shadcn::ContextMenu::from_open(open).into_element(
                 cx,
                 |cx| {

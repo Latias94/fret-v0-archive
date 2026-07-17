@@ -341,6 +341,67 @@ class AdrSupersessionTests(unittest.TestCase):
 
             self.assertIn("amended-is-superseded", {item.rule for item in violations})
 
+    def test_frozen_replacement_may_amend_an_active_domain_owner(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_valid_fixture(root)
+
+            public_authoring = replacement_metadata(
+                ["public-authoring"],
+                supersedes=["0001", "0002"],
+                amends=["0003"],
+            )
+            public_authoring["amended_by"] = ["0006"]
+            write_adr(root, "0004", metadata=public_authoring)
+            write_adr(
+                root,
+                "0006",
+                metadata=replacement_metadata(
+                    ["ui-handler-contexts"],
+                    supersedes=[],
+                    amends=["0004"],
+                ),
+            )
+
+            domain_owners = dict(EXPECTED_DOMAINS)
+            domain_owners["ui-handler-contexts"] = "0006"
+            supersessions = dict(EXPECTED_SUPERSESSIONS)
+            supersessions["0006"] = ()
+            amendments = dict(EXPECTED_AMENDMENTS)
+            amendments["0006"] = ("0004",)
+
+            self.assertEqual(
+                [],
+                CHECKER.check_adr_supersession(
+                    root,
+                    expected_domain_owners=domain_owners,
+                    expected_supersession_edges=supersessions,
+                    expected_amendment_edges=amendments,
+                ),
+            )
+
+    def test_non_replacement_amendment_cannot_claim_an_active_domain(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_valid_fixture(root)
+            write_adr(
+                root,
+                "0003",
+                metadata={
+                    "schema_version": 1,
+                    "status": "accepted-vnext-contract-freeze",
+                    "vnext_contract_domains": ["unowned-domain"],
+                    "amended_by": ["0004"],
+                },
+            )
+
+            violations = check_fixture(root)
+
+            self.assertIn(
+                "amended-active-domain",
+                {item.rule for item in violations},
+            )
+
     def test_unsorted_and_duplicate_arrays_are_rejected(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

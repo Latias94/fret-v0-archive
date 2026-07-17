@@ -2,7 +2,6 @@ use std::sync::Arc;
 
 use fret::app::prelude::*;
 use fret::app::{AppRenderContext, LocalState, text};
-use fret_app::Effect;
 use fret_ui::element::AnyElement;
 use fret_ui_kit::IntoUiElementInExt as _;
 use fret_ui_shadcn::facade as shadcn;
@@ -20,14 +19,14 @@ pub(super) fn initial_workbench_copy_status() -> String {
 pub(super) fn render_workbench_quick_action_copy_buttons(
     cx: &mut AppUi<'_, '_>,
     active_spec: WorkbenchQuickActionSpec,
-    copy_status_state: LocalState<String>,
+    copy_status: LocalState<String>,
 ) -> [AnyElement; 2] {
     let copy_selected = shadcn::Button::new("Copy command")
         .variant(shadcn::ButtonVariant::Secondary)
         .size(shadcn::ButtonSize::Sm)
         .on_activate(workbench_copy_text_on_activate(
             active_spec.command.to_string(),
-            copy_status_state.clone(),
+            copy_status.clone(),
             format!("Copied {} command.", active_spec.label),
         ))
         .test_id(TEST_ID_ACTION_COPY_SELECTED)
@@ -39,7 +38,7 @@ pub(super) fn render_workbench_quick_action_copy_buttons(
         .size(shadcn::ButtonSize::Sm)
         .on_activate(workbench_copy_text_on_activate(
             workbench_quick_action_command_bundle_text(),
-            copy_status_state,
+            copy_status,
             "Copied Demo/Metrics/Debug command bundle.".to_string(),
         ))
         .test_id(TEST_ID_ACTION_COPY_BUNDLE)
@@ -64,16 +63,14 @@ fn workbench_copy_text_on_activate(
     copy_status: LocalState<String>,
     next_status: String,
 ) -> fret_ui::action::OnActivate {
-    Arc::new(move |host, action_cx, _reason| {
-        let token = host.next_clipboard_token();
-        host.push_effect(Effect::ClipboardWriteText {
-            window: action_cx.window,
-            token,
-            text: text.clone(),
+    Arc::new(move |action_cx, _reason| {
+        action_cx.write_clipboard_text(text.clone());
+        let status_updated = copy_status.update_from_action(action_cx, |status| {
+            status.clone_from(&next_status);
         });
-        host.local_state_txn(|tx| {
-            tx.set(&copy_status, next_status.clone());
-        });
-        host.request_redraw(action_cx.window);
+        if status_updated.is_some() {
+            action_cx.request_redraw();
+            action_cx.notify();
+        }
     })
 }

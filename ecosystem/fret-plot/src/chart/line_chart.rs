@@ -1,7 +1,6 @@
-use fret_runtime::Model;
-use fret_runtime::ModelHost;
+use fret_runtime::{Application, Model};
+use fret_ui::ElementContextAccess;
 use fret_ui::element::AnyElement;
-use fret_ui::{ElementContextAccess, UiHost};
 
 use crate::cartesian::{DataPoint, DataRect};
 use crate::declarative::{LinePlotPanelProps, line_plot_panel_in};
@@ -109,14 +108,13 @@ impl<T> LineChart<T> {
         )
     }
 
-    pub fn install(self, host: &mut impl ModelHost) -> Model<LinePlotModel> {
-        host.models_mut().insert(self.build_model())
+    pub fn install(self, app: &mut Application) -> Model<LinePlotModel> {
+        app.models_mut().insert(self.build_model())
     }
 
-    pub fn into_element<'a, H, Cx>(self, cx: &mut Cx) -> AnyElement
+    pub fn into_element<'a, Cx>(self, cx: &mut Cx) -> AnyElement
     where
-        H: UiHost + 'a + 'static,
-        Cx: ElementContextAccess<'a, H>,
+        Cx: ElementContextAccess<'a>,
     {
         let model = self.install(cx.elements().app);
         line_plot_panel_in(cx, LinePlotPanelProps::new(model))

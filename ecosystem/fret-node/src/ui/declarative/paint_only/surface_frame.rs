@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use fret_canvas::view::PanZoom2D;
-use fret_ui::{ElementContext, Invalidation, Theme, ThemeSnapshot, UiHost};
+use fret_ui::{ElementContext, Invalidation, Theme, ThemeSnapshot};
 
 use crate::core::{EdgeId, NodeId, PortId};
 use crate::ui::geometry_overrides::NodeGraphGeometryOverridesRef;
@@ -221,8 +221,8 @@ pub(super) struct PrepareSurfaceFrameParams<'a> {
     pub(super) test_id: Option<Arc<str>>,
 }
 
-pub(super) fn prepare_surface_frame<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn prepare_surface_frame(
+    cx: &mut ElementContext<'_>,
     params: PrepareSurfaceFrameParams<'_>,
 ) -> PreparedPaintOnlySurfaceFrame {
     let PrepareSurfaceFrameParams {

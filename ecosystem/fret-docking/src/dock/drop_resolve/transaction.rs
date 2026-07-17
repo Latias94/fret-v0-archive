@@ -8,7 +8,6 @@ use super::super::types::{
     DockDropIntent, DockDropPolicyDecision, DockDropTargetResolution, HoverTarget,
 };
 use fret_core::AppWindowId;
-use fret_ui::UiHost;
 
 #[derive(Debug, Clone, PartialEq)]
 pub(in crate::dock) struct ResolvedDockDropTransaction {
@@ -343,8 +342,8 @@ fn dock_node_contains(graph: &DockGraph, node: DockNodeId, target: DockNodeId) -
     }
 }
 
-pub(in crate::dock) fn apply_resolved_dock_drop_transaction<H: UiHost>(
-    app: &mut H,
+pub(in crate::dock) fn apply_resolved_dock_drop_transaction(
+    app: &mut fret_runtime::Application,
     transaction: &ResolvedDockDropTransaction,
     pending_effects: &mut Vec<Effect>,
 ) -> bool {

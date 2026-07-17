@@ -3503,6 +3503,7 @@ mod predicate_tests {
             increment: true,
             scroll_by: false,
             set_text_selection: false,
+            replace_selected_text: false,
         };
 
         let snapshot = SemanticsSnapshot {

@@ -2,12 +2,11 @@ use std::sync::Arc;
 
 use fret_authoring::UiWriter as _;
 use fret_core::{Point, Size};
-use fret_ui::UiHost;
 
 mod assembly;
 mod state;
 
-pub(super) fn render_floating_window_in_area<H: UiHost, Build>(
+pub(super) fn render_floating_window_in_area<H, Build>(
     ui: &mut super::ImUiFacade<'_, '_, H>,
     area: super::FloatingAreaContext,
     id: &str,

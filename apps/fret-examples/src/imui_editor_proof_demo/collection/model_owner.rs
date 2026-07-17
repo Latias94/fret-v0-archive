@@ -5,6 +5,7 @@ use fret::imui::kit::ImUiMultiSelectState;
 use fret_core::{Point, Px};
 use fret_runtime::{Model, ModelStore};
 use fret_ui::GlobalElementId;
+use fret_ui::action::ActionCx;
 
 use super::ProofCollectionAsset;
 use super::readouts::{
@@ -18,17 +19,48 @@ use super::selection::{
     ProofCollectionDeleteResult, ProofCollectionDuplicateResult, ProofCollectionKeyboardState,
 };
 
-pub(super) struct ProofCollectionModelOwner<'a> {
-    models: &'a mut ModelStore,
+pub(super) trait ProofCollectionModelAccess {
+    fn update<T: Any, R>(
+        &mut self,
+        model: &Model<T>,
+        update: impl FnOnce(&mut T) -> R,
+    ) -> Option<R>;
 }
 
-impl<'a> ProofCollectionModelOwner<'a> {
-    pub(super) fn new(models: &'a mut ModelStore) -> Self {
+impl ProofCollectionModelAccess for ModelStore {
+    fn update<T: Any, R>(
+        &mut self,
+        model: &Model<T>,
+        update: impl FnOnce(&mut T) -> R,
+    ) -> Option<R> {
+        ModelStore::update(self, model, update).ok()
+    }
+}
+
+impl ProofCollectionModelAccess for ActionCx<'_> {
+    fn update<T: Any, R>(
+        &mut self,
+        model: &Model<T>,
+        update: impl FnOnce(&mut T) -> R,
+    ) -> Option<R> {
+        self.update_model(model, update)
+    }
+}
+
+pub(super) struct ProofCollectionModelOwner<'a, M> {
+    models: &'a mut M,
+}
+
+impl<'a, M> ProofCollectionModelOwner<'a, M>
+where
+    M: ProofCollectionModelAccess,
+{
+    pub(super) fn new(models: &'a mut M) -> Self {
         Self { models }
     }
 
     fn update<T: Any, R>(&mut self, model: &Model<T>, f: impl FnOnce(&mut T) -> R) -> Option<R> {
-        self.models.update(model, f).ok()
+        self.models.update(model, f)
     }
 
     fn set<T: Any>(&mut self, model: &Model<T>, value: T) -> bool {

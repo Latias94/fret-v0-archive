@@ -1,11 +1,11 @@
 use anyhow::Context as _;
-use fret_app::{App, Effect, WindowRequest};
 use fret_core::{AppWindowId, Event, KeyCode};
 use fret_launch::{
     FnDriver, WindowCreateSpec, WinitEventContext, WinitHotReloadContext, WinitRenderContext,
     WinitRunnerConfig, WinitWindowContext,
 };
 use fret_runtime::PlatformCapabilities;
+use fret_runtime::{Application, Effect, WindowRequest};
 use fret_ui::UiTree;
 
 use delinea::data::{Column, DataTable};
@@ -45,7 +45,7 @@ fn parse_env_tri_bool(key: &str) -> Option<bool> {
 }
 
 pub struct ChartStressWindowState {
-    ui: UiTree<App>,
+    ui: UiTree,
     root: Option<fret_core::NodeId>,
     chart: ChartCanvasPanelBinding,
     frame: u64,
@@ -466,10 +466,10 @@ impl ChartStressDriver {
 
 fn create_window_state(
     driver: &mut ChartStressDriver,
-    app: &mut App,
+    app: &mut Application,
     window: AppWindowId,
 ) -> ChartStressWindowState {
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let (engine, spec) = ChartStressDriver::build_chart(driver.points, driver.scatter_lod);
@@ -646,7 +646,7 @@ fn render(driver: &mut ChartStressDriver, context: WinitRenderContext<'_, ChartS
 
 fn window_create_spec(
     _driver: &mut ChartStressDriver,
-    _app: &mut App,
+    _app: &mut Application,
     _request: &fret_app::CreateWindowRequest,
 ) -> Option<WindowCreateSpec> {
     None
@@ -654,7 +654,7 @@ fn window_create_spec(
 
 fn window_created(
     _driver: &mut ChartStressDriver,
-    _app: &mut App,
+    _app: &mut Application,
     _request: &fret_app::CreateWindowRequest,
     _new_window: AppWindowId,
 ) {
@@ -691,8 +691,8 @@ fn build_driver_state() -> ChartStressDriver {
     }
 }
 
-pub fn build_app() -> App {
-    let mut app = App::new();
+pub fn build_app() -> Application {
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     app
 }

@@ -8,8 +8,8 @@ use fret_core::{Color, FontWeight, Px};
 use fret_ui_kit::declarative::ElementContextThemeExt;
 use fret_ui_shadcn::{facade as shadcn, prelude::*};
 
-fn weight_item<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn weight_item(
+    cx: &mut ElementContext<'_>,
     value: &'static str,
     label: &'static str,
     weight: FontWeight,

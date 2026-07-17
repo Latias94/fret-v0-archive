@@ -19,7 +19,7 @@ struct DropdownMenuRadioGroupCase {
 
 #[track_caller]
 fn build_dropdown_menu_radio_group_demo_overlay(
-    cx: &mut ElementContext<'_, App>,
+    cx: &mut ElementContext<'_>,
     open: &Model<bool>,
 ) -> AnyElement {
     let position = cx.local_model_keyed("position", || Some(Arc::from("bottom")));
@@ -37,10 +37,10 @@ fn assert_dropdown_menu_radio_group_menu_content_insets_match(web_name: &str) {
         .h;
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme(&mut app);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = StyleAwareServices::default();
 
@@ -103,10 +103,10 @@ fn assert_dropdown_menu_radio_group_menu_item_height_matches(web_name: &str) {
         });
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme(&mut app);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = StyleAwareServices::default();
 

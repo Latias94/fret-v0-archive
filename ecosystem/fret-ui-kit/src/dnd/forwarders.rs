@@ -1,17 +1,22 @@
 use std::sync::Arc;
 
 use fret_core::{MouseButton, Point, PointerType, Rect};
+use fret_dnd::SensorEvent;
 use fret_runtime::{DragKindId, FrameId, Model};
 use fret_ui::action::{
-    ActionCx, OnPointerCancel, OnPointerDown, OnPointerMove, OnPointerUp, PointerCancelCx,
-    PointerDownCx, PointerMoveCx, PointerUpCx, UiPointerActionHost,
+    OnPointerCancel, OnPointerDown, OnPointerMove, OnPointerUp, PointerActionCx, PointerCancelCx,
+    PointerDownCx, PointerMoveCx, PointerUpCx,
 };
 
+use super::controller::handle_sensor_event_in_scope_action;
 use super::{
     ActivationConstraint, AutoScrollConfig, CollisionStrategy, DndScopeId, DndServiceModel,
-    DndUpdate, handle_pointer_cancel_in_scope, handle_pointer_down_in_scope,
-    handle_pointer_move_in_scope, handle_pointer_up_in_scope,
+    DndUpdate,
 };
+
+pub type DndPreventActivation =
+    Arc<dyn for<'a> Fn(&PointerActionCx<'a>, PointerDownCx) -> bool + 'static>;
+pub type DndOnUpdate = Arc<dyn for<'a> Fn(&mut PointerActionCx<'a>, &DndUpdate) + 'static>;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct DndPointerActivationConstraints {
@@ -77,12 +82,11 @@ pub struct DndPointerForwardersConfig {
     pub autoscroll: Option<(Rect, AutoScrollConfig)>,
     pub prevent_activation_on_text_input: bool,
     pub prevent_activation_on_pressable_descendant: bool,
-    pub prevent_activation: Option<Arc<dyn Fn(ActionCx, PointerDownCx) -> bool + 'static>>,
+    pub prevent_activation: Option<DndPreventActivation>,
     pub capture_pointer_on_down: bool,
     pub consume_events: bool,
     pub update_model: Option<Model<DndUpdate>>,
-    pub on_update:
-        Option<Arc<dyn Fn(&mut dyn UiPointerActionHost, ActionCx, &DndUpdate) + 'static>>,
+    pub on_update: Option<DndOnUpdate>,
 }
 
 impl DndPointerForwardersConfig {
@@ -163,10 +167,7 @@ impl DndPointerForwardersConfig {
         self
     }
 
-    pub fn prevent_activation(
-        mut self,
-        f: Arc<dyn Fn(ActionCx, PointerDownCx) -> bool + 'static>,
-    ) -> Self {
+    pub fn prevent_activation(mut self, f: DndPreventActivation) -> Self {
         self.prevent_activation = Some(f);
         self
     }
@@ -186,10 +187,7 @@ impl DndPointerForwardersConfig {
         self
     }
 
-    pub fn on_update(
-        mut self,
-        f: Arc<dyn Fn(&mut dyn UiPointerActionHost, ActionCx, &DndUpdate) + 'static>,
-    ) -> Self {
+    pub fn on_update(mut self, f: DndOnUpdate) -> Self {
         self.on_update = Some(f);
         self
     }
@@ -207,15 +205,17 @@ impl DndPointerForwardersConfig {
             .unwrap_or(self.activation_constraint)
     }
 
-    fn should_prevent_activation(&self, action_cx: ActionCx, down: PointerDownCx) -> bool {
+    fn should_prevent_activation(
+        &self,
+        action_cx: &PointerActionCx<'_>,
+        down: PointerDownCx,
+    ) -> bool {
         if self.prevent_activation_on_text_input && down.hit_is_text_input {
             return true;
         }
 
         if self.prevent_activation_on_pressable_descendant
-            && down
-                .hit_pressable_target
-                .is_some_and(|target| target != action_cx.target)
+            && down.hit_pressable_target_in_descendant_subtree
         {
             return true;
         }
@@ -223,6 +223,17 @@ impl DndPointerForwardersConfig {
         self.prevent_activation
             .as_ref()
             .is_some_and(|prevent| prevent(action_cx, down))
+    }
+
+    fn publish_update(&self, action_cx: &mut PointerActionCx<'_>, update: &DndUpdate) {
+        if let Some(model) = self.update_model.as_ref() {
+            let update = update.clone();
+            let _ = action_cx.update_model(model, |value| *value = update);
+        }
+
+        if let Some(on_update) = self.on_update.as_ref() {
+            on_update(action_cx, update);
+        }
     }
 }
 
@@ -243,7 +254,7 @@ impl DndPointerForwarders {
         let frame_id = self.frame_id;
         let cfg = self.cfg.clone();
         Arc::new(
-            move |host: &mut dyn UiPointerActionHost, action_cx: ActionCx, down: PointerDownCx| {
+            move |action_cx: &mut PointerActionCx<'_>, down: PointerDownCx| {
                 if down.button != MouseButton::Left {
                     return false;
                 }
@@ -253,32 +264,26 @@ impl DndPointerForwarders {
                 }
 
                 if cfg.capture_pointer_on_down {
-                    host.capture_pointer();
+                    action_cx.capture_pointer();
                 }
 
-                let update = handle_pointer_down_in_scope(
-                    host.models_mut(),
+                let update = handle_sensor_event_in_scope_action(
+                    action_cx.as_action(),
                     &svc,
-                    action_cx.window,
                     frame_id,
                     cfg.kind,
                     cfg.scope,
-                    down.pointer_id,
-                    down.position,
-                    down.tick_id,
+                    SensorEvent::Down {
+                        pointer_id: down.pointer_id,
+                        position: down.position,
+                        tick: down.tick_id.0,
+                    },
                     cfg.resolved_activation_constraint(down.pointer_type),
                     cfg.collision_strategy,
                     cfg.autoscroll,
                 );
 
-                if let Some(model) = cfg.update_model.as_ref() {
-                    let update = update.clone();
-                    let _ = host.models_mut().update(model, |v| *v = update);
-                }
-
-                if let Some(cb) = cfg.on_update.as_ref() {
-                    cb(host, action_cx, &update);
-                }
+                cfg.publish_update(action_cx, &update);
 
                 cfg.consume_events
             },
@@ -290,30 +295,24 @@ impl DndPointerForwarders {
         let frame_id = self.frame_id;
         let cfg = self.cfg.clone();
         Arc::new(
-            move |host: &mut dyn UiPointerActionHost, action_cx: ActionCx, mv: PointerMoveCx| {
-                let update = handle_pointer_move_in_scope(
-                    host.models_mut(),
+            move |action_cx: &mut PointerActionCx<'_>, mv: PointerMoveCx| {
+                let update = handle_sensor_event_in_scope_action(
+                    action_cx.as_action(),
                     &svc,
-                    action_cx.window,
                     frame_id,
                     cfg.kind,
                     cfg.scope,
-                    mv.pointer_id,
-                    mv.position,
-                    mv.tick_id,
+                    SensorEvent::Move {
+                        pointer_id: mv.pointer_id,
+                        position: mv.position,
+                        tick: mv.tick_id.0,
+                    },
                     cfg.resolved_activation_constraint(mv.pointer_type),
                     cfg.collision_strategy,
                     cfg.autoscroll,
                 );
 
-                if let Some(model) = cfg.update_model.as_ref() {
-                    let update = update.clone();
-                    let _ = host.models_mut().update(model, |v| *v = update);
-                }
-
-                if let Some(cb) = cfg.on_update.as_ref() {
-                    cb(host, action_cx, &update);
-                }
+                cfg.publish_update(action_cx, &update);
 
                 cfg.consume_events
             },
@@ -325,34 +324,28 @@ impl DndPointerForwarders {
         let frame_id = self.frame_id;
         let cfg = self.cfg.clone();
         Arc::new(
-            move |host: &mut dyn UiPointerActionHost, action_cx: ActionCx, up: PointerUpCx| {
-                let update = handle_pointer_up_in_scope(
-                    host.models_mut(),
+            move |action_cx: &mut PointerActionCx<'_>, up: PointerUpCx| {
+                let update = handle_sensor_event_in_scope_action(
+                    action_cx.as_action(),
                     &svc,
-                    action_cx.window,
                     frame_id,
                     cfg.kind,
                     cfg.scope,
-                    up.pointer_id,
-                    up.position,
-                    up.tick_id,
+                    SensorEvent::Up {
+                        pointer_id: up.pointer_id,
+                        position: up.position,
+                        tick: up.tick_id.0,
+                    },
                     cfg.resolved_activation_constraint(up.pointer_type),
                     cfg.collision_strategy,
                     cfg.autoscroll,
                 );
 
                 if cfg.capture_pointer_on_down {
-                    host.release_pointer_capture();
+                    action_cx.release_pointer_capture();
                 }
 
-                if let Some(model) = cfg.update_model.as_ref() {
-                    let update = update.clone();
-                    let _ = host.models_mut().update(model, |v| *v = update);
-                }
-
-                if let Some(cb) = cfg.on_update.as_ref() {
-                    cb(host, action_cx, &update);
-                }
+                cfg.publish_update(action_cx, &update);
 
                 cfg.consume_events
             },
@@ -364,37 +357,29 @@ impl DndPointerForwarders {
         let frame_id = self.frame_id;
         let cfg = self.cfg.clone();
         Arc::new(
-            move |host: &mut dyn UiPointerActionHost,
-                  action_cx: ActionCx,
-                  cancel: PointerCancelCx| {
-                let position: Point = cancel.position.unwrap_or_else(|| host.bounds().origin);
-                let update = handle_pointer_cancel_in_scope(
-                    host.models_mut(),
+            move |action_cx: &mut PointerActionCx<'_>, cancel: PointerCancelCx| {
+                let position: Point = cancel.position.unwrap_or_else(|| action_cx.bounds().origin);
+                let update = handle_sensor_event_in_scope_action(
+                    action_cx.as_action(),
                     &svc,
-                    action_cx.window,
                     frame_id,
                     cfg.kind,
                     cfg.scope,
-                    cancel.pointer_id,
-                    position,
-                    cancel.tick_id,
+                    SensorEvent::Cancel {
+                        pointer_id: cancel.pointer_id,
+                        position,
+                        tick: cancel.tick_id.0,
+                    },
                     cfg.resolved_activation_constraint(cancel.pointer_type),
                     cfg.collision_strategy,
                     cfg.autoscroll,
                 );
 
                 if cfg.capture_pointer_on_down {
-                    host.release_pointer_capture();
+                    action_cx.release_pointer_capture();
                 }
 
-                if let Some(model) = cfg.update_model.as_ref() {
-                    let update = update.clone();
-                    let _ = host.models_mut().update(model, |v| *v = update);
-                }
-
-                if let Some(cb) = cfg.on_update.as_ref() {
-                    cb(host, action_cx, &update);
-                }
+                cfg.publish_update(action_cx, &update);
 
                 cfg.consume_events
             },

@@ -6,7 +6,7 @@ use fret_runtime::Model;
 use fret_ui::element::{
     AnyElement, ContainerProps, PressableA11y, PressableProps, SemanticsDecoration, TextProps,
 };
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 use fret_ui_kit::declarative::ModelWatchExt;
 use fret_ui_kit::declarative::action_hooks::ActionHooksExt as _;
 use fret_ui_kit::declarative::icon as decl_icon;
@@ -29,9 +29,7 @@ pub struct ReasoningController {
     pub duration_secs: Option<u32>,
 }
 
-pub fn use_reasoning_controller<H: UiHost>(
-    cx: &ElementContext<'_, H>,
-) -> Option<ReasoningController> {
+pub fn use_reasoning_controller(cx: &ElementContext<'_>) -> Option<ReasoningController> {
     cx.provided::<ReasoningController>().cloned()
 }
 
@@ -153,21 +151,21 @@ impl Reasoning {
         self
     }
 
-    pub fn into_element<H: UiHost>(
+    pub fn into_element(
         self,
-        cx: &mut ElementContext<'_, H>,
-        trigger: impl FnOnce(&mut ElementContext<'_, H>) -> AnyElement,
-        content: impl FnOnce(&mut ElementContext<'_, H>) -> AnyElement,
+        cx: &mut ElementContext<'_>,
+        trigger: impl FnOnce(&mut ElementContext<'_>) -> AnyElement,
+        content: impl FnOnce(&mut ElementContext<'_>) -> AnyElement,
     ) -> AnyElement {
         self.into_element_with_content_test_id(cx, None, trigger, content)
     }
 
-    fn into_element_with_content_test_id<H: UiHost>(
+    fn into_element_with_content_test_id(
         self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         content_test_id: Option<Arc<str>>,
-        trigger: impl FnOnce(&mut ElementContext<'_, H>) -> AnyElement,
-        content: impl FnOnce(&mut ElementContext<'_, H>) -> AnyElement,
+        trigger: impl FnOnce(&mut ElementContext<'_>) -> AnyElement,
+        content: impl FnOnce(&mut ElementContext<'_>) -> AnyElement,
     ) -> AnyElement {
         use fret_ui_kit::primitives::collapsible::CollapsibleRoot;
         use fret_ui_shadcn::facade::Collapsible;
@@ -332,7 +330,7 @@ impl ReasoningWithChildren {
         self.children([ReasoningChild::Content(content)])
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let Self { root, children } = self;
 
         let mut trigger: Option<ReasoningTrigger> = None;
@@ -431,7 +429,7 @@ impl ReasoningTrigger {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let Some(controller) = use_reasoning_controller(cx) else {
             debug_assert!(
                 false,
@@ -590,8 +588,8 @@ fn reasoning_message_scope(element: AnyElement, theme: &Theme, fg: fret_core::Co
     )
 }
 
-fn default_thinking_message<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn default_thinking_message(
+    cx: &mut ElementContext<'_>,
     theme: &Theme,
     fg: fret_core::Color,
     is_streaming: bool,
@@ -667,11 +665,11 @@ impl ReasoningContent {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
         let muted_fg = theme.color_token("muted-foreground");
 
-        let mut components = fret_markdown::MarkdownComponents::<H>::default();
+        let mut components = fret_markdown::MarkdownComponents::default();
         // Reasoning content is usually non-interactive; keep links inert by default.
         components.on_link_activate = None;
 
@@ -702,8 +700,8 @@ impl ReasoningContent {
 mod tests {
     use super::*;
 
-    use fret_app::App;
     use fret_core::{AppWindowId, Point, Rect, Size};
+    use fret_runtime::Application;
     use fret_ui::element::{AnyElement, ElementKind};
 
     fn bounds() -> Rect {
@@ -788,7 +786,7 @@ mod tests {
     #[test]
     fn reasoning_trigger_default_streaming_message_scopes_inherited_typography_for_shimmer() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let open = app.models_mut().insert(true);
 
         let element =
@@ -832,7 +830,7 @@ mod tests {
     #[test]
     fn reasoning_trigger_default_settled_message_scopes_inherited_typography() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let open = app.models_mut().insert(true);
 
         let element =
@@ -876,7 +874,7 @@ mod tests {
     #[test]
     fn reasoning_trigger_children_overrides_default_thinking_copy() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let open = app.models_mut().insert(true);
 
         let element =
@@ -903,7 +901,7 @@ mod tests {
     #[test]
     fn reasoning_trigger_thinking_children_overrides_default_thinking_copy() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let open = app.models_mut().insert(true);
 
         let element =
@@ -936,7 +934,7 @@ mod tests {
     #[test]
     fn reasoning_children_composition_renders_content_by_default_when_streaming() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let element =
             fret_ui::elements::with_element_cx(&mut app, window, bounds(), "test", |cx| {
@@ -952,7 +950,7 @@ mod tests {
     #[test]
     fn reasoning_content_test_id_marks_collapsible_controls_target() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let element =
             fret_ui::elements::with_element_cx(&mut app, window, bounds(), "test", |cx| {
@@ -976,7 +974,7 @@ mod tests {
     #[test]
     fn reasoning_controller_is_available_inside_custom_parts() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let element =
             fret_ui::elements::with_element_cx(&mut app, window, bounds(), "test", |cx| {

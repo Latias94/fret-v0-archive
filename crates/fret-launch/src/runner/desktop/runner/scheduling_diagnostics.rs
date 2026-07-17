@@ -3,7 +3,7 @@ use crate::runner::common::scheduling;
 use super::*;
 
 pub(super) fn commit_presented_frame_for_window(
-    app: &mut App,
+    app: &mut Application,
     frame_id: &mut FrameId,
     window: fret_core::AppWindowId,
 ) -> FrameId {
@@ -19,7 +19,7 @@ pub(super) fn commit_presented_frame_for_window(
 }
 
 pub(super) fn commit_present_outcome_for_window(
-    app: &mut App,
+    app: &mut Application,
     frame_id: &mut FrameId,
     window: fret_core::AppWindowId,
     outcome: super::window_redraw_present_submit::PresentSubmitOutcome,
@@ -104,7 +104,7 @@ mod tests {
 
     #[test]
     fn offscreen_fallback_does_not_commit_a_presented_frame() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let mut frame_id = FrameId::default();
         let window = fret_core::AppWindowId::from(KeyData::from_ffi(17));
 
@@ -126,7 +126,7 @@ mod tests {
 
     #[test]
     fn presented_outcome_updates_the_store_before_returning_commit_data() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let mut frame_id = FrameId::default();
         let window = fret_core::AppWindowId::from(KeyData::from_ffi(23));
 

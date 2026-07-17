@@ -6,7 +6,7 @@ use fret_ui::element::{
     AnyElement, ContainerProps, LayoutStyle, Length, PressableA11y, PressableProps, SizeStyle,
 };
 use fret_ui::elements::GlobalElementId;
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 use fret_ui_kit::declarative::action_hooks::ActionHooksExt as _;
 use fret_ui_kit::declarative::chrome::control_chrome_pressable_with_id_props;
 use fret_ui_kit::declarative::icon as decl_icon;
@@ -47,8 +47,8 @@ fn native_select_text_refinement(style: &TextStyle) -> fret_core::TextStyleRefin
     refinement
 }
 
-fn native_select_trigger_text<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn native_select_trigger_text(
+    cx: &mut ElementContext<'_>,
     label: Arc<str>,
     style: &TextStyle,
     foreground: Color,
@@ -58,8 +58,8 @@ fn native_select_trigger_text<H: UiHost>(
         .inherit_foreground(foreground)
 }
 
-fn native_select_item_text<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn native_select_item_text(
+    cx: &mut ElementContext<'_>,
     label: Arc<str>,
     style: &TextStyle,
     foreground: Color,
@@ -189,8 +189,8 @@ impl NativeSelect {
     /// Creates a NativeSelect with controlled/uncontrolled `value` + `open` models.
     ///
     /// This mirrors the Radix-style controlled/uncontrolled pattern used across this crate.
-    pub fn new_controllable<H: UiHost>(
-        cx: &mut ElementContext<'_, H>,
+    pub fn new_controllable(
+        cx: &mut ElementContext<'_>,
         value: Option<Model<Option<Arc<str>>>>,
         default_value: Option<Arc<str>>,
         open: Option<Model<bool>>,
@@ -284,7 +284,7 @@ impl NativeSelect {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         render_native_select(
             cx,
             self.model,
@@ -315,8 +315,8 @@ pub fn native_select(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn render_native_select<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn render_native_select(
+    cx: &mut ElementContext<'_>,
     model: Model<Option<Arc<str>>>,
     open: Model<bool>,
     placeholder: Arc<str>,
@@ -590,7 +590,7 @@ fn render_native_select<H: UiHost>(
             (
                 pressable_props,
                 chrome_props,
-                move |cx: &mut ElementContext<'_, H>| {
+                move |cx: &mut ElementContext<'_>| {
                     let dir = crate::direction::use_direction(cx, None);
                     let surface = {
                         let surface_props = ContainerProps {
@@ -663,7 +663,7 @@ fn render_native_select<H: UiHost>(
 
         let close_auto_focus: OnCloseAutoFocus = Arc::new({
             let focus_restore_target = focus_restore_target.clone();
-            move |host, _action_cx, req| {
+            move |host, req| {
                 req.prevent_default();
                 let target = *focus_restore_target
                     .lock()
@@ -711,17 +711,17 @@ fn render_native_select<H: UiHost>(
                         let on_select: fret_ui::action::OnActivate = Arc::new({
                             let model_for_select = model_for_select.clone();
                             let open_for_select = open_for_select.clone();
-                            move |host, action_cx, _reason| {
+                            move |action_cx, _reason| {
                                 let next_value = if value_for_select.as_ref().is_empty() {
                                     None
                                 } else {
                                     Some(value_for_select.clone())
                                 };
-                                let _ = host.models_mut().update(&model_for_select, |v| {
+                                let _ = action_cx.update_model(&model_for_select, |v| {
                                     *v = next_value;
                                 });
-                                let _ = host.models_mut().update(&open_for_select, |v| *v = false);
-                                host.request_redraw(action_cx.window);
+                                let _ = action_cx.update_model(&open_for_select, |v| *v = false);
+                                action_cx.request_redraw();
                             }
                         });
 
@@ -828,13 +828,13 @@ fn render_native_select<H: UiHost>(
 mod tests {
     use super::*;
 
-    use fret_app::App;
     use fret_core::{
         AppWindowId, FrameId, MaterialId, MaterialRegistrationError, MaterialService, PathCommand,
         PathConstraints, PathId, PathMetrics, PathService, PathStyle, Point, Px, Rect,
         Size as CoreSize, SvgId, SvgService, TextBlobId, TextConstraints, TextInput, TextMetrics,
         TextService,
     };
+    use fret_runtime::Application;
     use fret_ui::element::{ElementKind, Length, PressableProps};
     use fret_ui::tree::UiTree;
     use fret_ui_kit::OverlayController;
@@ -955,7 +955,7 @@ mod tests {
     #[test]
     fn native_select_trigger_and_item_text_use_shared_resize_roles() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = bounds();
 
         let mut trigger_style = typography::fixed_line_box_style(FontId::ui(), Px(14.0), Px(20.0));
@@ -1012,7 +1012,7 @@ mod tests {
     #[test]
     fn native_select_trigger_stamps_combobox_role_and_expanded_state() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let value = app.models_mut().insert(None::<Arc<str>>);
         let open = app.models_mut().insert(false);
@@ -1050,7 +1050,7 @@ mod tests {
     #[test]
     fn native_select_size_matches_upstream_default_and_sm_heights() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let value = app.models_mut().insert(None::<Arc<str>>);
         let open = app.models_mut().insert(false);
@@ -1093,8 +1093,8 @@ mod tests {
     #[test]
     fn native_select_required_exposes_required_semantics() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let value = app.models_mut().insert(None::<Arc<str>>);
@@ -1142,8 +1142,8 @@ mod tests {
     #[test]
     fn native_select_aria_invalid_exposes_invalid_semantics() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let value = app.models_mut().insert(None::<Arc<str>>);
@@ -1198,8 +1198,8 @@ mod tests {
         use fret_ui_kit::declarative::transition::ticks_60hz_for_duration;
 
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         crate::shadcn_themes::apply_shadcn_new_york(
@@ -1221,8 +1221,8 @@ mod tests {
         let always_paint_out: Rc<Cell<Option<bool>>> = Rc::new(Cell::new(None));
 
         fn render_frame(
-            ui: &mut UiTree<App>,
-            app: &mut App,
+            ui: &mut UiTree,
+            app: &mut Application,
             services: &mut dyn fret_core::UiServices,
             window: AppWindowId,
             bounds: Rect,
@@ -1389,9 +1389,9 @@ mod tests {
     #[test]
     fn native_select_test_id_prefix_stamps_listbox_items_and_icon_when_open() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         crate::shadcn_themes::apply_shadcn_new_york(

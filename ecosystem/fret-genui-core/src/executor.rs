@@ -20,9 +20,8 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use fret_runtime::CommandId;
-use fret_runtime::Effect;
 use fret_runtime::Model;
-use fret_ui::action::UiActionHost;
+use fret_ui::action::{ActionCx, ActivateReason};
 use serde_json::Value;
 
 use crate::props::PropResolutionContext;
@@ -65,8 +64,8 @@ pub enum GenUiExecError {
 }
 
 pub type GenUiActionHandlerV1 = Arc<
-    dyn Fn(
-            &mut dyn UiActionHost,
+    dyn for<'a> Fn(
+            &mut ActionCx<'a>,
             &Model<Value>,
             &GenUiActionInvocation,
         ) -> Result<(), GenUiExecError>
@@ -74,7 +73,7 @@ pub type GenUiActionHandlerV1 = Arc<
 >;
 
 pub type GenUiConfirmPolicyV1 =
-    Box<dyn Fn(&mut dyn UiActionHost, &GenUiActionInvocation, &Value) -> bool + 'static>;
+    Box<dyn for<'a> Fn(&mut ActionCx<'a>, &GenUiActionInvocation, &Value) -> bool + 'static>;
 
 pub struct GenUiActionExecutorV1 {
     state: Model<Value>,
@@ -102,8 +101,8 @@ impl GenUiActionExecutorV1 {
         let command: CommandId = command.into();
         let handler: GenUiActionHandlerV1 = Arc::new({
             let command = command.clone();
-            move |host, _state, inv| {
-                host.dispatch_command(Some(inv.window), command.clone());
+            move |cx, _state, _inv| {
+                cx.dispatch_command(command.clone(), ActivateReason::Pointer);
                 Ok(())
             }
         });
@@ -143,16 +142,14 @@ impl GenUiActionExecutorV1 {
 
     pub fn with_standard_actions(mut self) -> Self {
         fn handler(
-            host: &mut dyn UiActionHost,
+            cx: &mut ActionCx<'_>,
             state: &Model<Value>,
             inv: &GenUiActionInvocation,
         ) -> Result<(), GenUiExecError> {
-            let ok = host
-                .models_mut()
-                .update(state, |st| {
+            let ok = cx
+                .update_model(state, |st| {
                     crate::actions::apply_standard_action(st, inv.action.as_ref(), &inv.params)
                 })
-                .ok()
                 .unwrap_or(false);
             if ok {
                 Ok(())
@@ -173,7 +170,7 @@ impl GenUiActionExecutorV1 {
 
     pub fn with_portable_effect_actions(mut self) -> Self {
         fn open_url(
-            host: &mut dyn UiActionHost,
+            cx: &mut ActionCx<'_>,
             _state: &Model<Value>,
             inv: &GenUiActionInvocation,
         ) -> Result<(), GenUiExecError> {
@@ -196,16 +193,12 @@ impl GenUiActionExecutorV1 {
                 .and_then(|v| v.as_str())
                 .map(|s| s.to_string());
 
-            host.push_effect(Effect::OpenUrl {
-                url: url.to_string(),
-                target,
-                rel,
-            });
+            cx.open_url(url, target, rel);
             Ok(())
         }
 
         fn clipboard_set_text(
-            host: &mut dyn UiActionHost,
+            cx: &mut ActionCx<'_>,
             _state: &Model<Value>,
             inv: &GenUiActionInvocation,
         ) -> Result<(), GenUiExecError> {
@@ -219,12 +212,7 @@ impl GenUiActionExecutorV1 {
                     message: "clipboardSetText requires params.text".to_string(),
                 });
             };
-            let token = host.next_clipboard_token();
-            host.push_effect(Effect::ClipboardWriteText {
-                window: inv.window,
-                token,
-                text: text.to_string(),
-            });
+            cx.write_clipboard_text(text);
             Ok(())
         }
 
@@ -237,16 +225,16 @@ impl GenUiActionExecutorV1 {
 
     pub fn execute_invocation(
         &mut self,
-        host: &mut dyn UiActionHost,
+        cx: &mut ActionCx<'_>,
         inv: &GenUiActionInvocation,
     ) -> GenUiActionOutcome {
         let mut budget = self.limits.max_total_actions;
-        self.execute_invocation_inner(host, inv, 0, &mut budget)
+        self.execute_invocation_inner(cx, inv, 0, &mut budget)
     }
 
     fn execute_invocation_inner(
         &mut self,
-        host: &mut dyn UiActionHost,
+        cx: &mut ActionCx<'_>,
         inv: &GenUiActionInvocation,
         depth: usize,
         budget: &mut usize,
@@ -268,7 +256,7 @@ impl GenUiActionExecutorV1 {
                 return GenUiActionOutcome::Skipped;
             }
             if let Some(policy) = self.confirm.as_ref()
-                && !policy(host, inv, confirm)
+                && !policy(cx, inv, confirm)
             {
                 return GenUiActionOutcome::Skipped;
             }
@@ -278,15 +266,15 @@ impl GenUiActionExecutorV1 {
             let err = GenUiExecError::UnknownAction {
                 action: inv.action.clone(),
             };
-            let _ = self.execute_chain_value(host, inv, inv.on_error.as_ref(), depth + 1, budget);
+            let _ = self.execute_chain_value(cx, inv, inv.on_error.as_ref(), depth + 1, budget);
             return GenUiActionOutcome::Error(err);
         };
 
-        let result = handler(host, &self.state, inv);
+        let result = handler(cx, &self.state, inv);
         match result {
             Ok(()) => {
                 let chain_res =
-                    self.execute_chain_value(host, inv, inv.on_success.as_ref(), depth + 1, budget);
+                    self.execute_chain_value(cx, inv, inv.on_success.as_ref(), depth + 1, budget);
                 if let GenUiActionOutcome::Error(err) = chain_res {
                     GenUiActionOutcome::Error(err)
                 } else {
@@ -295,7 +283,7 @@ impl GenUiActionExecutorV1 {
             }
             Err(err) => {
                 let chain_res =
-                    self.execute_chain_value(host, inv, inv.on_error.as_ref(), depth + 1, budget);
+                    self.execute_chain_value(cx, inv, inv.on_error.as_ref(), depth + 1, budget);
                 match chain_res {
                     GenUiActionOutcome::Applied | GenUiActionOutcome::Skipped => {
                         GenUiActionOutcome::Error(err)
@@ -308,7 +296,7 @@ impl GenUiActionExecutorV1 {
 
     fn execute_chain_value(
         &mut self,
-        host: &mut dyn UiActionHost,
+        cx: &mut ActionCx<'_>,
         inv: &GenUiActionInvocation,
         chain: Option<&Value>,
         depth: usize,
@@ -325,11 +313,11 @@ impl GenUiActionExecutorV1 {
         };
 
         for b in bindings {
-            let nested = match self.binding_to_invocation(host, inv, &b) {
+            let nested = match self.binding_to_invocation(cx, inv, &b) {
                 Ok(v) => v,
                 Err(err) => return GenUiActionOutcome::Error(err),
             };
-            let out = self.execute_invocation_inner(host, &nested, depth, budget);
+            let out = self.execute_invocation_inner(cx, &nested, depth, budget);
             if let GenUiActionOutcome::Error(err) = out {
                 return GenUiActionOutcome::Error(err);
             }
@@ -339,13 +327,12 @@ impl GenUiActionExecutorV1 {
 
     fn binding_to_invocation(
         &self,
-        host: &mut dyn UiActionHost,
+        cx: &mut ActionCx<'_>,
         parent: &GenUiActionInvocation,
         binding: &ActionBindingV1,
     ) -> Result<GenUiActionInvocation, GenUiExecError> {
-        let state_snapshot: Value = host
-            .models_mut()
-            .read(&self.state, Clone::clone)
+        let state_snapshot: Value = cx
+            .read_model(&self.state, Clone::clone)
             .unwrap_or(Value::Null);
 
         let repeat_scope = invocation_repeat_scope(&state_snapshot, parent);

@@ -5,7 +5,7 @@ use crate::rtl;
 use crate::test_id::{attach_test_id, attach_test_id_suffix, test_id_slug};
 use fret_core::{Color, Corners, Edges, FontId, FontWeight, Point, Px, SemanticsRole, TextStyle};
 use fret_icons::{IconId, ids};
-use fret_runtime::{Effect, Model, TimerToken};
+use fret_runtime::{Model, TimerToken};
 use fret_ui::action::ActionCx;
 use fret_ui::element::{
     AnyElement, ContainerProps, CrossAlign, FlexProps, InsetStyle, LayoutStyle, Length, MainAlign,
@@ -14,7 +14,7 @@ use fret_ui::element::{
 };
 use fret_ui::elements::GlobalElementId;
 use fret_ui::overlay_placement::{Align, Side};
-use fret_ui::{ElementContext, Theme, ThemeSnapshot, UiHost};
+use fret_ui::{ElementContext, Theme, ThemeSnapshot};
 use fret_ui_kit::declarative::action_hooks::ActionHooksExt;
 use fret_ui_kit::declarative::chrome as decl_chrome;
 use fret_ui_kit::declarative::collection_semantics::CollectionSemanticsExt as _;
@@ -82,8 +82,8 @@ fn select_overlay_background(theme: &ThemeSnapshot) -> Color {
 
 type OnOpenChange = Arc<dyn Fn(bool) + Send + Sync + 'static>;
 
-fn select_scroll_with_buttons<H: UiHost, C, I>(
-    cx: &mut ElementContext<'_, H>,
+fn select_scroll_with_buttons<C, I>(
+    cx: &mut ElementContext<'_>,
     theme: ThemeSnapshot,
     item_step: Px,
     predicted_has_scroll: bool,
@@ -103,13 +103,11 @@ fn select_scroll_with_buttons<H: UiHost, C, I>(
     set_scroll_up_visible: impl Fn(bool) + Clone + 'static,
     should_focus_selected_item: impl Fn() -> bool + Clone + 'static,
     on_focused_selected_item: impl Fn() + Clone + 'static,
-    clear_active_row_on_scroll_arrow_hover: impl Fn(&mut dyn fret_ui::action::UiActionHost, ActionCx)
-    + Clone
-    + 'static,
+    clear_active_row_on_scroll_arrow_hover: impl for<'a> Fn(&mut ActionCx<'a>) + Clone + 'static,
     content: C,
 ) -> AnyElement
 where
-    C: FnOnce(&mut ElementContext<'_, H>, &Cell<Option<GlobalElementId>>) -> I,
+    C: FnOnce(&mut ElementContext<'_>, &Cell<Option<GlobalElementId>>) -> I,
     I: IntoIterator<Item = AnyElement>,
 {
     cx.flex(
@@ -168,7 +166,7 @@ where
             // follow-up scroll after the button mounts.
             set_scroll_up_visible(has_scroll && allow_hover_scroll_arrows && show_up);
 
-            let scroll_button = |cx: &mut ElementContext<'_, H>,
+            let scroll_button = |cx: &mut ElementContext<'_>,
                                  icon: fret_icons::IconId,
                                  test_id: &'static str,
                                  dir: f32,
@@ -206,12 +204,11 @@ where
                             );
 
                         let handle = handle_for_pressable.clone();
-                        let on_scroll = Arc::new(move |host: &mut dyn fret_ui::action::UiActionHost,
-                                                  action_cx: ActionCx| {
+                        let on_scroll = Arc::new(move |action_cx: &mut ActionCx<'_>| {
                             let prev = handle.offset();
                             let next = Point::new(prev.x, Px(prev.y.0 + item_step.0 * dir));
                             handle.scroll_to_offset(next);
-                            host.request_redraw(action_cx.window);
+                            action_cx.request_redraw();
                         });
 
                         let auto_scroll_state_for_timer = auto_scroll_state.clone();
@@ -219,7 +216,7 @@ where
                         let clear_active_for_timer = clear_active_for_hover.clone();
                         cx.timer_on_timer_for(
                             id,
-                            Arc::new(move |host, action_cx, token| {
+                            Arc::new(move |host, token| {
                                 let mut st = auto_scroll_state_for_timer
                                     .lock()
                                     .unwrap_or_else(|e| e.into_inner());
@@ -241,37 +238,31 @@ where
                                 }
 
                                 handle_for_timer.scroll_to_offset(Point::new(prev.x, Px(next_y)));
-                                clear_active_for_timer(host, action_cx);
-                                host.request_redraw(action_cx.window);
-
-                                host.push_effect(Effect::SetTimer {
-                                    window: Some(action_cx.window),
-                                    token,
-                                    after: Duration::from_millis(40),
-                                    repeat: None,
-                                });
+                                clear_active_for_timer(host.as_action());
+                                host.request_redraw();
+                                st.token = Some(host.set_timer(Duration::from_millis(40), None));
                                 true
                             }),
                         );
 
                         let on_scroll_for_activate = on_scroll.clone();
-                        cx.pressable_add_on_activate(Arc::new(move |host, action_cx, _reason| {
-                            on_scroll_for_activate(host, action_cx);
+                        cx.pressable_add_on_activate(Arc::new(move |action_cx, _reason| {
+                            on_scroll_for_activate(action_cx);
                         }));
 
-                        cx.pressable_add_on_pointer_down(Arc::new(move |host, action_cx, down| {
+                        cx.pressable_add_on_pointer_down(Arc::new(move |host, down| {
                             if down.button != fret_core::MouseButton::Left {
                                 return fret_ui::action::PressablePointerDownResult::Continue;
                             }
-                            on_scroll(host, action_cx);
-                            host.prevent_default(fret_runtime::DefaultAction::FocusOnPointerDown);
+                            on_scroll(host.as_action());
+                            host.prevent_focus_on_pointer_down();
                             fret_ui::action::PressablePointerDownResult::SkipDefaultAndStopPropagation
                         }));
 
                         let clear_active_for_move = clear_active_for_hover.clone();
                         let auto_scroll_state_for_move = auto_scroll_state.clone();
-                        cx.pressable_add_on_pointer_move(Arc::new(move |host, action_cx, mv| {
-                            let token = {
+                        cx.pressable_add_on_pointer_move(Arc::new(move |host, mv| {
+                            let should_arm = {
                                 let mut st = auto_scroll_state_for_move
                                     .lock()
                                     .unwrap_or_else(|e| e.into_inner());
@@ -282,28 +273,26 @@ where
                                 if !did_move || st.token.is_some() {
                                     return false;
                                 }
-
-                                // Base UI scroll arrows start a 40ms scroll timer on mouse move rather
-                                // than scrolling immediately on hover.
-                                let token = host.next_timer_token();
-                                st.token = Some(token);
-                                token
+                                true
                             };
 
                             // Base UI clears the active index on pointer move over scroll arrows.
-                            clear_active_for_move(host, action_cx);
+                            clear_active_for_move(host.as_action());
 
-                            host.push_effect(Effect::SetTimer {
-                                window: Some(action_cx.window),
-                                token,
-                                after: Duration::from_millis(40),
-                                repeat: None,
-                            });
+                            if should_arm {
+                                // Base UI scroll arrows start a 40ms scroll timer on mouse move rather
+                                // than scrolling immediately on hover.
+                                let token = host.set_timer(Duration::from_millis(40), None);
+                                let mut st = auto_scroll_state_for_move
+                                    .lock()
+                                    .unwrap_or_else(|e| e.into_inner());
+                                st.token = Some(token);
+                            }
                             false
                         }));
 
                         let auto_scroll_state_for_hover = auto_scroll_state.clone();
-                        cx.pressable_add_on_hover_change(Arc::new(move |host, action_cx, hovered| {
+                        cx.pressable_add_on_hover_change(Arc::new(move |host, hovered| {
                             let mut st = auto_scroll_state_for_hover
                                 .lock()
                                 .unwrap_or_else(|e| e.into_inner());
@@ -311,7 +300,7 @@ where
                             if !hovered {
                                 st.last_pos = None;
                                 if let Some(token) = st.token.take() {
-                                    host.push_effect(Effect::CancelTimer { token });
+                                    host.cancel_timer(token);
                                 }
                                 return;
                             }
@@ -319,7 +308,7 @@ where
                             // Base UI clears the active index when the pointer moves over scroll
                             // arrows. Mirror the outcome so item highlights don't "stick" while the
                             // pointer is on the arrow strip.
-                            clear_active_for_hover(host, action_cx);
+                            clear_active_for_hover(host);
                         }));
 
                         vec![cx.container(
@@ -462,7 +451,7 @@ where
             };
 
             if let Some(active_element) = active_element_ref.get() {
-                let scroll_active_nearest = |cx: &mut ElementContext<'_, H>| -> Option<bool> {
+                let scroll_active_nearest = |cx: &mut ElementContext<'_>| -> Option<bool> {
                     let (Some(viewport), Some(child)) = (
                         cx.last_bounds_for_element(scroll.id),
                         cx.last_bounds_for_element(active_element),
@@ -1210,8 +1199,7 @@ impl SelectContentParts {
 pub struct Select {
     model: Model<Option<Arc<str>>>,
     open: Model<bool>,
-    on_value_change:
-        Option<Arc<dyn Fn(&mut dyn fret_ui::action::UiActionHost, ActionCx, Arc<str>) + 'static>>,
+    on_value_change: Option<Arc<dyn for<'a> Fn(&mut ActionCx<'a>, Arc<str>) + 'static>>,
     entries: Vec<SelectEntry>,
     placeholder: Arc<str>,
     disabled: bool,
@@ -1309,8 +1297,8 @@ impl Select {
     ///   at the call site.
     /// - Call this from a stable subtree (key the parent node if you need state to survive
     ///   reordering).
-    pub fn new_controllable<H: UiHost, T: Into<Arc<str>>>(
-        cx: &mut ElementContext<'_, H>,
+    pub fn new_controllable<T: Into<Arc<str>>>(
+        cx: &mut ElementContext<'_>,
         value: Option<Model<Option<Arc<str>>>>,
         default_value: Option<T>,
         open: Option<Model<bool>>,
@@ -1334,7 +1322,7 @@ impl Select {
     /// trigger typeahead selection). Programmatic model updates do not trigger this callback.
     pub fn on_value_change(
         mut self,
-        f: impl Fn(&mut dyn fret_ui::action::UiActionHost, ActionCx, Arc<str>) + 'static,
+        f: impl for<'a> Fn(&mut ActionCx<'a>, Arc<str>) + 'static,
     ) -> Self {
         self.on_value_change = Some(Arc::new(f));
         self
@@ -1422,12 +1410,12 @@ impl Select {
     /// - `SelectValue` is the single source of truth for placeholder text.
     /// - `SelectContent` owns the option tree (`SelectGroup`/`SelectItem`/`SelectLabel`/`SelectSeparator`).
     #[track_caller]
-    pub fn into_element_parts<H: UiHost>(
+    pub fn into_element_parts(
         self,
-        cx: &mut ElementContext<'_, H>,
-        trigger: impl FnOnce(&mut ElementContext<'_, H>) -> SelectTrigger,
-        value: impl FnOnce(&mut ElementContext<'_, H>) -> SelectValue,
-        content: impl FnOnce(&mut ElementContext<'_, H>) -> SelectContentParts,
+        cx: &mut ElementContext<'_>,
+        trigger: impl FnOnce(&mut ElementContext<'_>) -> SelectTrigger,
+        value: impl FnOnce(&mut ElementContext<'_>) -> SelectValue,
+        content: impl FnOnce(&mut ElementContext<'_>) -> SelectContentParts,
     ) -> AnyElement {
         let parts = content(cx);
         self.trigger(trigger(cx))
@@ -1664,7 +1652,7 @@ impl Select {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         select_impl(
             cx,
             self.model,
@@ -1713,13 +1701,11 @@ impl Select {
     }
 }
 
-fn select_impl<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn select_impl(
+    cx: &mut ElementContext<'_>,
     model: Model<Option<Arc<str>>>,
     open: Model<bool>,
-    on_value_change: Option<
-        Arc<dyn Fn(&mut dyn fret_ui::action::UiActionHost, ActionCx, Arc<str>) + 'static>,
-    >,
+    on_value_change: Option<Arc<dyn for<'a> Fn(&mut ActionCx<'a>, Arc<str>) + 'static>>,
     entries: &[SelectEntry],
     placeholder: Arc<str>,
     disabled: bool,
@@ -2015,7 +2001,7 @@ fn select_impl<H: UiHost>(
             let mouse_up_selection_gate_for_timer = mouse_up_selection_gate.clone();
             cx.timer_on_timer_for(
                 trigger_id,
-                Arc::new(move |_host, _action_cx, token| {
+                Arc::new(move |_host, token| {
                     let mut state = state_for_timer
                         .lock()
                         .unwrap_or_else(|e| e.into_inner());
@@ -2037,13 +2023,11 @@ fn select_impl<H: UiHost>(
             let on_value_change_for_key = on_value_change.clone();
             cx.key_on_key_down_for(
                 trigger_id,
-                Arc::new(move |host, action_cx, it| {
+                Arc::new(move |host, it| {
                     let before = host
-                        .models_mut()
-                        .read(&model_for_key, |v| v.clone())
-                        .ok()
+                        .read_model(&model_for_key, |v| v.clone())
                         .flatten();
-                    let was_open = host.models_mut().get_copied(&open_for_key).unwrap_or(false);
+                    let was_open = host.read_model(&open_for_key, |v| *v).unwrap_or(false);
                     let mut state = state_for_key
                         .lock()
                         .unwrap_or_else(|e| e.into_inner());
@@ -2052,11 +2036,10 @@ fn select_impl<H: UiHost>(
                         let mut gate = mouse_up_selection_gate_for_key
                             .lock()
                             .unwrap_or_else(|e| e.into_inner());
-                        gate.clear_and_cancel(host);
+                        gate.clear_and_cancel(host.as_action());
                     }
                     let handled = state.trigger.handle_key_down_when_closed(
-                        host,
-                        action_cx.window,
+                        host.as_action(),
                         &open_for_key,
                         &model_for_key,
                         values_for_key.as_ref(),
@@ -2066,23 +2049,21 @@ fn select_impl<H: UiHost>(
                         it.modifiers,
                         it.repeat,
                     );
-                    let now_open = host.models_mut().get_copied(&open_for_key).unwrap_or(false);
-                if !was_open && now_open {
-                    state.opened_by_pointer = false;
-                    state.opened_by_touch = false;
-                    state.last_item_pointer_move_pos_window = None;
-                    state.keyboard_hover_suppressed = false;
-                }
+                    let now_open = host.read_model(&open_for_key, |v| *v).unwrap_or(false);
+                    if !was_open && now_open {
+                        state.opened_by_pointer = false;
+                        state.opened_by_touch = false;
+                        state.last_item_pointer_move_pos_window = None;
+                        state.keyboard_hover_suppressed = false;
+                    }
                     let after = host
-                        .models_mut()
-                        .read(&model_for_key, |v| v.clone())
-                        .ok()
+                        .read_model(&model_for_key, |v| v.clone())
                         .flatten();
                     if handled && before != after
                         && let Some(chosen) = after
                         && let Some(on_value_change) = on_value_change_for_key.as_ref()
                     {
-                        on_value_change(host, action_cx, chosen);
+                        on_value_change(host.as_action(), chosen);
                     }
                     handled
                 }),
@@ -2097,10 +2078,9 @@ fn select_impl<H: UiHost>(
             let typeahead_values_for_pointer_down = typeahead_values.clone();
             let typeahead_disabled_for_pointer_down = typeahead_disabled.clone();
             let enabled_for_pointer_down = enabled;
-            cx.pressable_add_on_pointer_down(Arc::new(move |host, action_cx, down| {
+            cx.pressable_add_on_pointer_down(Arc::new(move |host, down| {
                 let was_open = host
-                    .models_mut()
-                    .get_copied(&open_for_pointer_down)
+                    .read_model(&open_for_pointer_down, |v| *v)
                     .unwrap_or(false);
 
                 let mut state = state_for_pointer_down
@@ -2109,7 +2089,6 @@ fn select_impl<H: UiHost>(
 
                 let handled = state.pointer.handle_pointer_down(
                     host,
-                    action_cx,
                     down,
                     &open_for_pointer_down,
                     enabled_for_pointer_down,
@@ -2119,15 +2098,13 @@ fn select_impl<H: UiHost>(
                 }
 
                 let now_open = host
-                    .models_mut()
-                    .get_copied(&open_for_pointer_down)
+                    .read_model(&open_for_pointer_down, |v| *v)
                     .unwrap_or(false);
 
                 if !was_open && now_open {
                     radix_select::select_mouse_open_guard_clear(&mouse_open_guard_for_pointer_down);
                     let has_selected_item_in_list = host
-                        .models_mut()
-                        .read(&model_for_pointer_down, |selected| {
+                        .read_model(&model_for_pointer_down, |selected| {
                             selected.as_ref().is_some_and(|selected_value| {
                                 typeahead_values_for_pointer_down
                                     .iter()
@@ -2139,20 +2116,18 @@ fn select_impl<H: UiHost>(
                                 )
                             })
                         })
-                        .ok()
                         .unwrap_or(false);
                     let mut gate = mouse_up_selection_gate_for_pointer_down
                         .lock()
                         .unwrap_or_else(|e| e.into_inner());
                     if let Some(policy) = mouse_policies_for_pointer_down.mouse_up_selection_gate {
                         gate.arm_on_open_with_policy(
-                            host,
-                            action_cx.window,
+                            host.as_action(),
                             has_selected_item_in_list,
                             policy,
                         );
                     } else {
-                        gate.clear_and_cancel(host);
+                        gate.clear_and_cancel(host.as_action());
                     }
                 }
 
@@ -2174,7 +2149,7 @@ fn select_impl<H: UiHost>(
                         Some(down.position_window.unwrap_or(down.position));
                     state.keyboard_hover_suppressed = false;
                 }
-                state.trigger.clear_typeahead(host);
+                state.trigger.clear_typeahead(host.as_action());
 
                 if matches!(
                     down.pointer_type,
@@ -2187,7 +2162,7 @@ fn select_impl<H: UiHost>(
             }));
 
             let state_for_pointer_move = trigger_state.clone();
-            cx.pressable_add_on_pointer_move(Arc::new(move |host, action_cx, mv| {
+            cx.pressable_add_on_pointer_move(Arc::new(move |host, mv| {
                 if !matches!(
                     mv.pointer_type,
                     fret_core::PointerType::Touch | fret_core::PointerType::Pen
@@ -2198,7 +2173,7 @@ fn select_impl<H: UiHost>(
                 let mut state = state_for_pointer_move
                     .lock()
                     .unwrap_or_else(|e| e.into_inner());
-                state.pointer.handle_pointer_move(host, action_cx, mv)
+                state.pointer.handle_pointer_move(host, mv)
             }));
 
             // Radix opens on mouse `pointerdown` and installs a one-shot pointer-up guard so the
@@ -2216,29 +2191,26 @@ fn select_impl<H: UiHost>(
             let typeahead_values_for_pointer_up = typeahead_values.clone();
             let typeahead_disabled_for_pointer_up = typeahead_disabled.clone();
             let enabled_for_pointer_up = enabled;
-            cx.pressable_add_on_pointer_up(Arc::new(move |host, action_cx, up| {
+            cx.pressable_add_on_pointer_up(Arc::new(move |host, up| {
                 if matches!(
                     up.pointer_type,
                     fret_core::PointerType::Touch | fret_core::PointerType::Pen
                 ) {
                     let was_open = host
-                        .models_mut()
-                        .get_copied(&open_for_pointer_up)
+                        .read_model(&open_for_pointer_up, |v| *v)
                         .unwrap_or(false);
                     let mut state = state_for_pointer_up
                         .lock()
                         .unwrap_or_else(|e| e.into_inner());
                     let handled = state.pointer.handle_pointer_up(
                         host,
-                        action_cx,
                         up,
                         &open_for_pointer_up,
                         enabled_for_pointer_up,
                     );
                     if handled {
                         let now_open = host
-                            .models_mut()
-                            .get_copied(&open_for_pointer_up)
+                            .read_model(&open_for_pointer_up, |v| *v)
                             .unwrap_or(false);
                         if !was_open && now_open {
                             radix_select::select_mouse_open_guard_clear(&mouse_open_guard_for_pointer_up);
@@ -2248,8 +2220,7 @@ fn select_impl<H: UiHost>(
                                 Some(up.position_window.unwrap_or(up.position));
                             state.keyboard_hover_suppressed = false;
                             let has_selected_item_in_list = host
-                                .models_mut()
-                                .read(&model_for_pointer_up, |selected| {
+                                .read_model(&model_for_pointer_up, |selected| {
                                     selected.as_ref().is_some_and(|selected_value| {
                                         typeahead_values_for_pointer_up
                                             .iter()
@@ -2262,20 +2233,18 @@ fn select_impl<H: UiHost>(
                                         )
                                     })
                                 })
-                                .ok()
                                 .unwrap_or(false);
                             let mut gate = mouse_up_selection_gate_for_pointer_up
                                 .lock()
                                 .unwrap_or_else(|e| e.into_inner());
-                            gate.arm_on_open(host, action_cx.window, has_selected_item_in_list);
+                            gate.arm_on_open(host.as_action(), has_selected_item_in_list);
                         }
                     }
                     return fret_ui::action::PressablePointerUpResult::SkipActivate;
                 }
 
                 let is_open = host
-                    .models_mut()
-                    .get_copied(&open_for_pointer_up)
+                    .read_model(&open_for_pointer_up, |v| *v)
                     .unwrap_or(false);
                 let overlay_mounted = {
                     let state = state_for_pointer_up
@@ -2314,7 +2283,7 @@ fn select_impl<H: UiHost>(
             let state_for_activate = trigger_state.clone();
             let mouse_open_guard_for_activate = mouse_open_guard.clone();
             let mouse_up_selection_gate_for_activate = mouse_up_selection_gate.clone();
-            cx.pressable_add_on_activate(Arc::new(move |host, action_cx, _reason| {
+            cx.pressable_add_on_activate(Arc::new(move |host, _reason| {
                 let mut state = state_for_activate
                     .lock()
                     .unwrap_or_else(|e| e.into_inner());
@@ -2332,12 +2301,12 @@ fn select_impl<H: UiHost>(
                 }
                 state.trigger.clear_typeahead(host);
 
-                let _ = host.models_mut().update(&open_for_activate, |v| *v = true);
+                let _ = host.update_model(&open_for_activate, |v| *v = true);
                 state.opened_by_pointer = false;
                 state.opened_by_touch = false;
                 state.last_item_pointer_move_pos_window = None;
                 state.keyboard_hover_suppressed = false;
-                host.request_redraw(action_cx.window);
+                host.request_redraw();
             }));
 
             let mut states = WidgetStates::from_pressable(cx, st, enabled);
@@ -3189,14 +3158,13 @@ fn select_impl<H: UiHost>(
 
                                         cx.key_on_key_down_for(
                                             listbox_id,
-                                            Arc::new(move |host, action_cx, it| {
+                                            Arc::new(move |host, it| {
                                                 let mut state = state_for_key
                                                     .lock()
                                                     .unwrap_or_else(|e| e.into_inner());
                                                 let before_active = state.content.active_row();
                                                 let handled = state.content.handle_key_down_when_open(
-                                                    host,
-                                                    action_cx,
+                                                    host.as_action(),
                                                     &open_for_key,
                                                     &model_for_key,
                                                     values_by_row.as_ref(),
@@ -3335,15 +3303,14 @@ fn select_impl<H: UiHost>(
                                             {
                                                 let state_for_arrow_hover =
                                                     trigger_state_for_overlay_in_content.clone();
-                                                move |host: &mut dyn fret_ui::action::UiActionHost,
-                                                      action_cx: ActionCx| {
+                                                move |action_cx: &mut ActionCx<'_>| {
                                                     let mut state = state_for_arrow_hover
                                                         .lock()
                                                         .unwrap_or_else(|e| e.into_inner());
                                                     if state.content.active_row().is_some() {
                                                         state.content.set_active_row(None);
-                                                        host.notify(action_cx);
-                                                        host.request_redraw(action_cx.window);
+                                                        action_cx.notify();
+                                                        action_cx.request_redraw();
                                                     }
                                                 }
                                             },
@@ -3358,7 +3325,7 @@ fn select_impl<H: UiHost>(
                                                                 let mut first_valid_alignment_item_found = false;
 
                                                                 let test_id_prefix_for_items = test_id_prefix.clone();
-                                                                let mut render_row = |cx: &mut ElementContext<'_, H>,
+                                                                let mut render_row = |cx: &mut ElementContext<'_>,
                                                                                       row_idx: usize,
                                                                                       row: SelectRow,
                                                                                       out: &mut Vec<AnyElement>| {
@@ -3560,10 +3527,9 @@ fn select_impl<H: UiHost>(
                                                                                         let item_value_for_activate =
                                                                                             item_value.clone();
                                                                                         cx.pressable_add_on_activate(
-                                                                                            Arc::new(move |host, action_cx, _reason| {
+                                                                                            Arc::new(move |host, _reason| {
                                                                                                 on_value_change(
                                                                                                     host,
-                                                                                                    action_cx,
                                                                                                     item_value_for_activate.clone(),
                                                                                                 );
                                                                                             }),
@@ -3592,7 +3558,7 @@ fn select_impl<H: UiHost>(
                                                                                         cx.timer_on_timer_for(
                                                                                             id,
                                                                                             Arc::new(
-                                                                                                move |host, action_cx, token| {
+                                                                                                move |host, token| {
                                                                                                     let mut hover_token = hover_clear_token_for_timer
                                                                                                         .lock()
                                                                                                         .unwrap_or_else(|e| e.into_inner());
@@ -3610,8 +3576,8 @@ fn select_impl<H: UiHost>(
                                                                                                         == Some(row_idx_for_timer)
                                                                                                     {
                                                                                                         state.content.set_active_row(None);
-                                                                                                        host.notify(action_cx);
-                                                                                                        host.request_redraw(action_cx.window);
+                                                                                                        host.notify();
+                                                                                                        host.request_redraw();
                                                                                                     }
                                                                                                     true
                                                                                                 },
@@ -3623,12 +3589,12 @@ fn select_impl<H: UiHost>(
                                                                                         let state_for_hover_change =
                                                                                             state_for_hover.clone();
                                                                                         cx.pressable_add_on_hover_change(Arc::new(
-                                                                                            move |host, action_cx, hovered| {
+                                                                                            move |host, hovered| {
                                                                                                 let mut hover_token = hover_clear_token_for_hover
                                                                                                     .lock()
                                                                                                     .unwrap_or_else(|e| e.into_inner());
                                                                                                 if let Some(token) = hover_token.take() {
-                                                                                                    host.push_effect(Effect::CancelTimer { token });
+                                                                                                    host.cancel_timer(token);
                                                                                                 }
 
                                                                                                 let state = state_for_hover_change
@@ -3642,14 +3608,11 @@ fn select_impl<H: UiHost>(
                                                                                                 {
                                                                                                     // Base UI clears the active index on pointer leave via `setTimeout(0)`
                                                                                                     // to avoid flicker when moving between adjacent rows.
-                                                                                                    let token = host.next_timer_token();
+                                                                                                    let token = host.set_timer(
+                                                                                                        Duration::from_millis(0),
+                                                                                                        None,
+                                                                                                    );
                                                                                                     *hover_token = Some(token);
-                                                                                                    host.push_effect(Effect::SetTimer {
-                                                                                                        window: Some(action_cx.window),
-                                                                                                        token,
-                                                                                                        after: Duration::from_millis(0),
-                                                                                                        repeat: None,
-                                                                                                    });
                                                                                                 }
                                                                                             },
                                                                                         ));
@@ -3659,7 +3622,7 @@ fn select_impl<H: UiHost>(
                                                                                         let row_idx_for_pointer_move =
                                                                                             row_idx_for_hover;
                                                                                         cx.pressable_add_on_pointer_move(Arc::new(
-                                                                                            move |host, action_cx, mv| {
+                                                                                            move |host, mv| {
                                                                                                 if !matches!(
                                                                                                     mv.pointer_type,
                                                                                                     fret_core::PointerType::Mouse
@@ -3696,8 +3659,8 @@ fn select_impl<H: UiHost>(
                                                                                                 {
                                                                                                     state.content
                                                                                                         .set_active_row(Some(row_idx_for_pointer_move));
-                                                                                                    host.notify(action_cx);
-                                                                                                    host.request_redraw(action_cx.window);
+                                                                                                    host.notify();
+                                                                                                    host.request_redraw();
                                                                                                 }
                                                                                                 false
                                                                                             },
@@ -4326,7 +4289,7 @@ fn select_impl<H: UiHost>(
                 .unwrap_or(0.5)
                 .clamp(0.0, 1.0);
 
-            let content = move |cx: &mut ElementContext<'_, H>| {
+            let content = move |cx: &mut ElementContext<'_>| {
                 let dir = crate::direction::use_direction(cx, None);
                 vec![cx.flex(
                     FlexProps {
@@ -4495,7 +4458,6 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::Duration;
 
-    use fret_app::App;
     use fret_core::UiServices;
     use fret_core::{
         AppWindowId, Event, KeyCode, Modifiers, MouseButton, PathCommand, PathConstraints, PathId,
@@ -4503,6 +4465,7 @@ mod tests {
     };
     use fret_core::{PathService, PathStyle, Point, Px, Rect, SemanticsRole, Size};
     use fret_core::{SvgId, SvgService, TextBlobId, TextConstraints, TextMetrics, TextService};
+    use fret_runtime::Application;
     use fret_runtime::{Effect, FrameId, TimerToken};
     use fret_ui::element::{ElementKind, SpacingLength};
     use fret_ui::elements::GlobalElementId;
@@ -4530,7 +4493,7 @@ mod tests {
     #[test]
     fn select_trigger_uses_shadow_xs_and_gap_2_like_shadcn() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         crate::shadcn_themes::apply_shadcn_new_york(
             &mut app,
             crate::shadcn_themes::ShadcnBaseColor::Slate,
@@ -4622,7 +4585,7 @@ mod tests {
     #[test]
     fn select_trigger_defaults_to_w_fit_self_start_under_stretch_parity_lane() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         crate::shadcn_themes::apply_shadcn_new_york(
             &mut app,
             crate::shadcn_themes::ShadcnBaseColor::Slate,
@@ -4683,8 +4646,8 @@ mod tests {
             trigger_value_as_label: bool,
         ) -> (Option<String>, Option<String>) {
             let window = AppWindowId::default();
-            let mut app = App::new();
-            let mut ui: UiTree<App> = UiTree::new();
+            let mut app = Application::new();
+            let mut ui: UiTree = UiTree::new();
             ui.set_window(window);
 
             let value = app.models_mut().insert(model_value);
@@ -4768,7 +4731,7 @@ mod tests {
     #[test]
     fn select_scroll_buttons_attach_foreground_to_icon_without_wrapper() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         crate::shadcn_themes::apply_shadcn_new_york(
             &mut app,
             crate::shadcn_themes::ShadcnBaseColor::Slate,
@@ -4810,7 +4773,7 @@ mod tests {
                 |_visible| {},
                 || false,
                 || {},
-                |_host, _cx| {},
+                |_action_cx| {},
                 |_cx, _viewport_id_out| Vec::<AnyElement>::new(),
             );
 
@@ -4852,8 +4815,8 @@ mod tests {
         }
 
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         crate::shadcn_themes::apply_shadcn_new_york(
@@ -4875,8 +4838,8 @@ mod tests {
         let always_paint_out: Rc<Cell<Option<bool>>> = Rc::new(Cell::new(None));
 
         fn render_frame(
-            ui: &mut UiTree<App>,
-            app: &mut App,
+            ui: &mut UiTree,
+            app: &mut Application,
             services: &mut dyn UiServices,
             window: AppWindowId,
             bounds: Rect,
@@ -5047,7 +5010,7 @@ mod tests {
     #[test]
     fn select_new_controllable_uses_controlled_models_when_provided() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             fret_core::Size::new(Px(400.0), Px(240.0)),
@@ -5072,7 +5035,7 @@ mod tests {
     #[test]
     fn select_new_controllable_applies_default_value_and_default_open() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             fret_core::Size::new(Px(400.0), Px(240.0)),
@@ -5095,7 +5058,7 @@ mod tests {
     #[test]
     fn select_content_position_popper_sets_select_position() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             fret_core::Size::new(Px(400.0), Px(240.0)),
@@ -5116,8 +5079,8 @@ mod tests {
     #[test]
     fn select_into_element_parts_allows_nesting_entries_under_content() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         crate::shadcn_themes::apply_shadcn_new_york(
@@ -5136,8 +5099,8 @@ mod tests {
         let mut services = FakeServices;
 
         fn render_frame(
-            ui: &mut UiTree<App>,
-            app: &mut App,
+            ui: &mut UiTree,
+            app: &mut Application,
             services: &mut dyn UiServices,
             window: AppWindowId,
             bounds: Rect,
@@ -5222,8 +5185,8 @@ mod tests {
     #[test]
     fn select_test_id_prefix_stamps_listbox_items_and_scroll_viewport() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         crate::shadcn_themes::apply_shadcn_new_york(
@@ -5292,8 +5255,8 @@ mod tests {
     #[test]
     fn select_content_test_id_stamps_listbox_without_renaming_viewport() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         crate::shadcn_themes::apply_shadcn_new_york(
@@ -5358,8 +5321,8 @@ mod tests {
     #[test]
     fn select_test_id_prefix_stamps_scroll_buttons_when_overflowing() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         crate::shadcn_themes::apply_shadcn_new_york(
@@ -5380,8 +5343,8 @@ mod tests {
             .map(|i| SelectItem::new(format!("v{i}"), format!("Item {i}")))
             .collect();
 
-        let render_frame = |ui: &mut UiTree<App>,
-                            app: &mut App,
+        let render_frame = |ui: &mut UiTree,
+                            app: &mut Application,
                             services: &mut FakeServices,
                             window,
                             bounds,
@@ -5617,8 +5580,8 @@ mod tests {
     }
 
     fn render_frame(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn UiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -5630,8 +5593,8 @@ mod tests {
     }
 
     fn render_frame_with_disabled(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn UiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -5661,8 +5624,8 @@ mod tests {
     }
 
     fn render_frame_with_entries(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn UiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -5686,8 +5649,8 @@ mod tests {
     }
 
     fn dispatch_key(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn UiServices,
         key: KeyCode,
     ) {
@@ -5710,11 +5673,9 @@ mod tests {
         );
     }
 
-    fn render_frame_with_on_value_change<
-        F: Fn(&mut dyn fret_ui::action::UiActionHost, ActionCx, Arc<str>) + 'static,
-    >(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+    fn render_frame_with_on_value_change<F: for<'a> Fn(&mut ActionCx<'a>, Arc<str>) + 'static>(
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn UiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -5744,8 +5705,8 @@ mod tests {
     }
 
     fn render_frame_with_underlay(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn UiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -5804,8 +5765,8 @@ mod tests {
     }
 
     fn render_frame_with_dismiss_handler(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn UiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -5835,8 +5796,8 @@ mod tests {
     }
 
     fn render_frame_with_arrow(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn UiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -5866,8 +5827,8 @@ mod tests {
     }
 
     fn render_frame_entries(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn UiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -5890,7 +5851,7 @@ mod tests {
         root
     }
 
-    fn assert_select_active_descendant_label(ui: &UiTree<App>, expected: &str) {
+    fn assert_select_active_descendant_label(ui: &UiTree, expected: &str) {
         let snap = ui.semantics_snapshot().expect("semantics snapshot");
         let listbox = snap
             .nodes
@@ -5907,8 +5868,8 @@ mod tests {
     #[test]
     fn select_trigger_respects_explicit_width_refinement() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let model = app.models_mut().insert(None::<Arc<str>>);
@@ -5970,8 +5931,8 @@ mod tests {
     #[test]
     fn select_required_exposes_required_semantics() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let model = app.models_mut().insert(None::<Arc<str>>);
@@ -6029,8 +5990,8 @@ mod tests {
     #[test]
     fn select_aria_invalid_exposes_invalid_semantics() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let model = app.models_mut().insert(None::<Arc<str>>);
@@ -6091,8 +6052,8 @@ mod tests {
     #[test]
     fn select_popover_items_have_collection_position_metadata() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let model = app.models_mut().insert(None::<Arc<str>>);
@@ -6149,8 +6110,8 @@ mod tests {
     #[test]
     fn select_trigger_enter_opens_on_key_down_and_does_not_toggle_closed_on_key_up() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let model = app.models_mut().insert(None::<Arc<str>>);
@@ -6208,8 +6169,8 @@ mod tests {
     #[test]
     fn select_pointer_open_focuses_listbox_container() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let model = app.models_mut().insert(Some(Arc::from("beta")));
@@ -6310,8 +6271,8 @@ mod tests {
     #[test]
     fn select_pointer_open_arrow_down_moves_active_descendant() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let model = app.models_mut().insert(None::<Arc<str>>);
@@ -6470,8 +6431,8 @@ mod tests {
     #[test]
     fn select_grouped_pointer_open_arrow_down_moves_active_descendant() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let model = app.models_mut().insert(None::<Arc<str>>);
@@ -6701,8 +6662,8 @@ mod tests {
     #[test]
     fn select_pointer_open_first_click_commits_with_item_pointer_down() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let model = app
@@ -6842,8 +6803,8 @@ mod tests {
     #[test]
     fn select_pointer_open_click_commits_and_fires_on_value_change_once() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let model = app
@@ -6874,10 +6835,9 @@ mod tests {
             model.clone(),
             open.clone(),
             items.clone(),
-            move |host, _action_cx, _value| {
-                let _ = host
-                    .models_mut()
-                    .update(&on_value_change_count_for_cb, |v| *v = v.saturating_add(1));
+            move |action_cx, _value| {
+                let _ = action_cx
+                    .update_model(&on_value_change_count_for_cb, |v| *v = v.saturating_add(1));
             },
         );
 
@@ -6929,10 +6889,9 @@ mod tests {
             model.clone(),
             open.clone(),
             items.clone(),
-            move |host, _action_cx, _value| {
-                let _ = host
-                    .models_mut()
-                    .update(&on_value_change_count_for_cb, |v| *v = v.saturating_add(1));
+            move |action_cx, _value| {
+                let _ = action_cx
+                    .update_model(&on_value_change_count_for_cb, |v| *v = v.saturating_add(1));
             },
         );
 
@@ -6988,8 +6947,8 @@ mod tests {
     #[test]
     fn select_clicking_selected_item_does_not_fire_on_value_change() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let model = app
@@ -7069,10 +7028,9 @@ mod tests {
             model.clone(),
             open.clone(),
             items.clone(),
-            move |host, _action_cx, _value| {
-                let _ = host
-                    .models_mut()
-                    .update(&on_value_change_count_for_cb, |v| *v = v.saturating_add(1));
+            move |action_cx, _value| {
+                let _ = action_cx
+                    .update_model(&on_value_change_count_for_cb, |v| *v = v.saturating_add(1));
             },
         );
 
@@ -7126,8 +7084,8 @@ mod tests {
     #[test]
     fn select_mouse_hover_leave_clears_active_descendant() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let model = app
@@ -7330,8 +7288,8 @@ mod tests {
     #[test]
     fn select_keyboard_open_focuses_selected_entry() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let model = app.models_mut().insert(Some(Arc::from("beta")));
@@ -7406,8 +7364,8 @@ mod tests {
     #[test]
     fn select_trigger_typeahead_updates_selection_without_opening() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let model = app.models_mut().insert(None::<Arc<str>>);
@@ -7439,7 +7397,7 @@ mod tests {
             model.clone(),
             open.clone(),
             items,
-            move |_host, _action_cx, value| {
+            move |_action_cx, value| {
                 calls_for_handler.fetch_add(1, Ordering::SeqCst);
                 *last_for_handler.lock().unwrap_or_else(|e| e.into_inner()) = Some(value);
             },
@@ -7512,8 +7470,8 @@ mod tests {
     #[test]
     fn select_label_and_separator_do_not_affect_positions_or_initial_focus() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let model = app.models_mut().insert(Some(Arc::from("beta")));
@@ -7609,8 +7567,8 @@ mod tests {
     #[test]
     fn select_group_renders_group_semantics_node() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let model = app.models_mut().insert(None::<Arc<str>>);
@@ -7677,8 +7635,8 @@ mod tests {
     #[test]
     fn select_open_installs_modal_barrier_root_for_a11y_isolation() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let model = app.models_mut().insert(None::<Arc<str>>);
@@ -7757,8 +7715,8 @@ mod tests {
     #[test]
     fn select_open_before_first_layout_installs_modal_barrier_and_blocks_underlay() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let model = app.models_mut().insert(None::<Arc<str>>);
@@ -7863,8 +7821,8 @@ mod tests {
     #[test]
     fn select_close_transition_keeps_modal_barrier_blocking_underlay() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let model = app.models_mut().insert(None::<Arc<str>>);
@@ -8030,8 +7988,8 @@ mod tests {
     #[test]
     fn select_mouse_drag_release_selects_item_after_mouse_up_gate_delay() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let model = app.models_mut().insert(Some(Arc::from("beta")));
@@ -8164,8 +8122,8 @@ mod tests {
     #[test]
     fn select_item_pointer_up_commits_even_when_not_click() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let model = app.models_mut().insert(Some(Arc::from("apple")));
@@ -8291,8 +8249,8 @@ mod tests {
     #[test]
     fn select_touch_pointer_down_and_up_opens_overlay() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let model = app.models_mut().insert(Some(Arc::from("apple")));
@@ -8373,8 +8331,8 @@ mod tests {
     #[test]
     fn select_touch_open_hides_scroll_arrows() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let model = app.models_mut().insert(None::<Arc<str>>);
@@ -8485,8 +8443,8 @@ mod tests {
     #[test]
     fn select_touch_drag_does_not_open_overlay() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let model = app.models_mut().insert(Some(Arc::from("apple")));
@@ -8579,8 +8537,8 @@ mod tests {
     #[test]
     fn select_wheel_scroll_then_click_selects_correct_item() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         ui.set_view_cache_enabled(true);
 
@@ -8833,8 +8791,8 @@ mod tests {
     #[test]
     fn select_item_aligned_close_does_not_jump_when_committing_value() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let model = app.models_mut().insert(Some(Arc::from("apple")));
@@ -9034,8 +8992,8 @@ mod tests {
     #[test]
     fn select_open_pointer_down_does_not_immediately_close_on_pointer_up() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let model = app.models_mut().insert(Some(Arc::from("apple")));
@@ -9142,8 +9100,8 @@ mod tests {
     #[test]
     fn select_mouse_drag_release_outside_closes_when_moved_beyond_slop() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let model = app.models_mut().insert(Some(Arc::from("beta")));
@@ -9239,8 +9197,8 @@ mod tests {
     #[test]
     fn select_mouse_release_is_guarded_even_before_overlay_mount() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let model = app.models_mut().insert(Some(Arc::from("beta")));
@@ -9319,8 +9277,8 @@ mod tests {
     #[test]
     fn select_mouse_release_is_guarded_after_overlay_mount() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let model = app.models_mut().insert(Some(Arc::from("beta")));
@@ -9411,8 +9369,8 @@ mod tests {
     #[test]
     fn select_roving_navigation_does_not_commit_value_until_activation() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let model = app.models_mut().insert(Some(Arc::from("beta")));
@@ -9488,8 +9446,8 @@ mod tests {
     #[test]
     fn select_disabled_hides_content_even_when_open_model_true() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let model = app.models_mut().insert(None::<Arc<str>>);
@@ -9544,8 +9502,8 @@ mod tests {
     #[test]
     fn select_arrow_is_hit_testable_and_does_not_dismiss_on_click() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let model = app.models_mut().insert(None::<Arc<str>>);
@@ -9633,8 +9591,8 @@ mod tests {
     #[test]
     fn select_modal_barrier_dismiss_can_be_prevented_via_dismiss_handler() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let model = app.models_mut().insert(None::<Arc<str>>);
@@ -9667,7 +9625,7 @@ mod tests {
 
         let dismiss_calls = Arc::new(AtomicUsize::new(0));
         let dismiss_calls_for_handler = dismiss_calls.clone();
-        let handler: OnDismissRequest = Arc::new(move |_host, _action_cx, req| {
+        let handler: OnDismissRequest = Arc::new(move |_action_cx, req| {
             dismiss_calls_for_handler.fetch_add(1, Ordering::SeqCst);
             req.prevent_default();
         });
@@ -9718,8 +9676,8 @@ mod tests {
     #[test]
     fn select_scroll_buttons_scroll_without_dismissing() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let model = app.models_mut().insert(None::<Arc<str>>);
@@ -9888,8 +9846,8 @@ mod tests {
     #[test]
     fn select_scroll_buttons_wheel_scroll_without_dismissing() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let model = app.models_mut().insert(None::<Arc<str>>);
@@ -10036,8 +9994,8 @@ mod tests {
     #[test]
     fn select_scroll_buttons_hover_autoscroll_without_dismissing() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let model = app.models_mut().insert(None::<Arc<str>>);
@@ -10208,8 +10166,8 @@ mod tests {
     #[test]
     fn select_scroll_viewport_height_stable_when_scroll_buttons_toggle() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let model = app.models_mut().insert(None::<Arc<str>>);
@@ -10326,8 +10284,8 @@ mod tests {
     #[test]
     fn select_wheel_scroll_clamps_to_last_item_without_blank_space() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let model = app.models_mut().insert(None::<Arc<str>>);
@@ -10453,8 +10411,8 @@ mod tests {
     #[test]
     fn select_item_aligned_overlay_does_not_drift_after_wheel_scroll() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let model = app.models_mut().insert(None::<Arc<str>>);
@@ -10591,8 +10549,8 @@ mod tests {
     #[test]
     fn select_item_aligned_overlay_does_not_shrink_across_open_close_cycles() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let model = app.models_mut().insert(None::<Arc<str>>);

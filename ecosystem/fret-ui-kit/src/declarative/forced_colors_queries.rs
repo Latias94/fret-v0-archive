@@ -1,12 +1,12 @@
 use fret_core::ForcedColorsMode;
-use fret_ui::{ElementContext, Invalidation, UiHost};
+use fret_ui::{ElementContext, Invalidation};
 
 /// Returns a policy-friendly forced-colors mode.
 ///
 /// When the environment value is unknown/unavailable, `default_when_unknown` is returned.
 #[track_caller]
-pub fn forced_colors_mode<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn forced_colors_mode(
+    cx: &mut ElementContext<'_>,
     invalidation: Invalidation,
     default_when_unknown: ForcedColorsMode,
 ) -> ForcedColorsMode {
@@ -18,8 +18,8 @@ pub fn forced_colors_mode<H: UiHost>(
 ///
 /// When the environment value is unknown/unavailable, `default_when_unknown` is returned.
 #[track_caller]
-pub fn forced_colors_active<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn forced_colors_active(
+    cx: &mut ElementContext<'_>,
     invalidation: Invalidation,
     default_when_unknown: bool,
 ) -> bool {

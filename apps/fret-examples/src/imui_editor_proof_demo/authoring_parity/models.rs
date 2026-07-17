@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use fret_core::Color;
 use fret_runtime::Model;
-use fret_ui::{ElementContext, UiHost};
+use fret_ui::ElementContext;
 
 use super::super::proof_helpers::{ProofDragAsset, ProofOutlinerItem};
 
@@ -19,9 +19,7 @@ pub(in super::super) struct AuthoringParityModels {
     pub(in super::super) gradient_next_id: Model<u64>,
 }
 
-pub(in super::super) fn shared_models<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-) -> AuthoringParityModels {
+pub(in super::super) fn shared_models(cx: &mut ElementContext<'_>) -> AuthoringParityModels {
     AuthoringParityModels {
         name: name_model(cx),
         drag_value: drag_value_model(cx),
@@ -35,7 +33,7 @@ pub(in super::super) fn shared_models<H: UiHost>(
     }
 }
 
-pub(in super::super) fn name_model<H: UiHost>(cx: &mut ElementContext<'_, H>) -> Model<String> {
+pub(in super::super) fn name_model(cx: &mut ElementContext<'_>) -> Model<String> {
     super::super::named_demo_state(
         cx,
         "imui_editor_proof_demo.model.authoring_parity.name",
@@ -43,7 +41,7 @@ pub(in super::super) fn name_model<H: UiHost>(cx: &mut ElementContext<'_, H>) ->
     )
 }
 
-pub(in super::super) fn drag_value_model<H: UiHost>(cx: &mut ElementContext<'_, H>) -> Model<f64> {
+pub(in super::super) fn drag_value_model(cx: &mut ElementContext<'_>) -> Model<f64> {
     super::super::named_demo_state(
         cx,
         "imui_editor_proof_demo.model.authoring_parity.drag_value",
@@ -51,9 +49,7 @@ pub(in super::super) fn drag_value_model<H: UiHost>(cx: &mut ElementContext<'_, 
     )
 }
 
-pub(in super::super) fn numeric_input_model<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-) -> Model<f64> {
+pub(in super::super) fn numeric_input_model(cx: &mut ElementContext<'_>) -> Model<f64> {
     super::super::named_demo_state(
         cx,
         "imui_editor_proof_demo.model.authoring_parity.numeric_input",
@@ -61,7 +57,7 @@ pub(in super::super) fn numeric_input_model<H: UiHost>(
     )
 }
 
-pub(in super::super) fn slider_model<H: UiHost>(cx: &mut ElementContext<'_, H>) -> Model<f64> {
+pub(in super::super) fn slider_model(cx: &mut ElementContext<'_>) -> Model<f64> {
     super::super::named_demo_state(
         cx,
         "imui_editor_proof_demo.model.authoring_parity.slider",
@@ -69,7 +65,7 @@ pub(in super::super) fn slider_model<H: UiHost>(cx: &mut ElementContext<'_, H>) 
     )
 }
 
-pub(in super::super) fn enabled_model<H: UiHost>(cx: &mut ElementContext<'_, H>) -> Model<bool> {
+pub(in super::super) fn enabled_model(cx: &mut ElementContext<'_>) -> Model<bool> {
     super::super::named_demo_state(
         cx,
         "imui_editor_proof_demo.model.authoring_parity.enabled",
@@ -77,9 +73,7 @@ pub(in super::super) fn enabled_model<H: UiHost>(cx: &mut ElementContext<'_, H>)
     )
 }
 
-pub(in super::super) fn shading_model<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-) -> Model<Option<Arc<str>>> {
+pub(in super::super) fn shading_model(cx: &mut ElementContext<'_>) -> Model<Option<Arc<str>>> {
     super::super::named_demo_state(
         cx,
         "imui_editor_proof_demo.model.authoring_parity.shading",
@@ -91,9 +85,7 @@ pub(in super::super) fn shading_model<H: UiHost>(
     )
 }
 
-pub(in super::super) fn gradient_angle_model<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-) -> Model<f64> {
+pub(in super::super) fn gradient_angle_model(cx: &mut ElementContext<'_>) -> Model<f64> {
     super::super::named_demo_state(
         cx,
         "imui_editor_proof_demo.model.authoring_parity.gradient_angle",
@@ -101,8 +93,8 @@ pub(in super::super) fn gradient_angle_model<H: UiHost>(
     )
 }
 
-pub(in super::super) fn gradient_stops_model<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(in super::super) fn gradient_stops_model(
+    cx: &mut ElementContext<'_>,
 ) -> Model<Vec<super::super::GradientDemoStop>> {
     super::super::named_demo_state(
         cx,
@@ -135,9 +127,7 @@ pub(in super::super) fn gradient_stops_model<H: UiHost>(
     )
 }
 
-pub(in super::super) fn gradient_next_id_model<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-) -> Model<u64> {
+pub(in super::super) fn gradient_next_id_model(cx: &mut ElementContext<'_>) -> Model<u64> {
     super::super::named_demo_state(
         cx,
         "imui_editor_proof_demo.model.authoring_parity.gradient_next_id",
@@ -145,9 +135,7 @@ pub(in super::super) fn gradient_next_id_model<H: UiHost>(
     )
 }
 
-pub(in super::super) fn asset_slot_model<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-) -> Model<String> {
+pub(in super::super) fn asset_slot_model(cx: &mut ElementContext<'_>) -> Model<String> {
     super::super::named_demo_state(
         cx,
         "imui_editor_proof_demo.model.authoring_parity.asset_slot",
@@ -193,8 +181,8 @@ pub(in super::super) fn outliner_items() -> Arc<[ProofOutlinerItem]> {
     .into()
 }
 
-pub(in super::super) fn outliner_items_model<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(in super::super) fn outliner_items_model(
+    cx: &mut ElementContext<'_>,
 ) -> Model<Vec<ProofOutlinerItem>> {
     super::super::named_demo_state(
         cx,
@@ -207,9 +195,7 @@ pub(in super::super) fn outliner_items_model<H: UiHost>(
     )
 }
 
-pub(in super::super) fn outliner_status_model<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-) -> Model<String> {
+pub(in super::super) fn outliner_status_model(cx: &mut ElementContext<'_>) -> Model<String> {
     super::super::named_demo_state(
         cx,
         "imui_editor_proof_demo.model.authoring_parity.outliner_status",

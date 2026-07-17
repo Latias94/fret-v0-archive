@@ -5,12 +5,11 @@ use fret_core::{
     ClipboardToken, ClipboardWriteOutcome, Edges, FontId, FontWeight, Px, SemanticsRole,
     TextOverflow, TextStyle, TextWrap, TimerToken,
 };
-use fret_runtime::Effect;
 use fret_ui::element::{
     AnyElement, ContainerProps, LayoutStyle, Length, PositionStyle, PressableProps,
     TextInkOverflow, TextProps,
 };
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 use fret_ui_kit::declarative::chrome::control_chrome_pressable_with_id_props;
 use fret_ui_kit::typography;
 use fret_ui_kit::{MetricRef, Space};
@@ -35,8 +34,8 @@ impl CopyFeedbackRef {
     }
 }
 
-pub(crate) fn render_copy_button_overlay<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(crate) fn render_copy_button_overlay(
+    cx: &mut ElementContext<'_>,
     theme: &Theme,
     feedback: CopyFeedbackRef,
     code: Arc<str>,
@@ -54,8 +53,8 @@ pub(crate) fn render_copy_button_overlay<H: UiHost>(
     })
 }
 
-pub(crate) fn render_copy_button<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(crate) fn render_copy_button(
+    cx: &mut ElementContext<'_>,
     theme: &Theme,
     feedback: CopyFeedbackRef,
     code: Arc<str>,
@@ -73,14 +72,15 @@ pub(crate) fn render_copy_button<H: UiHost>(
             id,
             Arc::new({
                 let feedback = feedback.clone();
-                move |host, action_cx, token| {
+                move |action_cx, token| {
                     let mut feedback = feedback.lock();
                     if feedback.reset_token != Some(token) {
                         return false;
                     }
                     feedback.reset_token = None;
                     feedback.copied = false;
-                    host.notify(action_cx);
+                    action_cx.notify();
+                    action_cx.request_redraw();
                     true
                 }
             }),
@@ -88,46 +88,28 @@ pub(crate) fn render_copy_button<H: UiHost>(
 
         cx.pressable_on_clipboard_write_completed({
             let feedback = feedback.clone();
-            Arc::new(move |host, action_cx, token, outcome| {
-                let prev_reset = {
-                    let mut feedback = feedback.lock();
-                    if feedback.pending_clipboard_token != Some(token) {
-                        return false;
-                    }
-                    feedback.pending_clipboard_token = None;
-                    match outcome {
-                        ClipboardWriteOutcome::Succeeded => {
-                            let prev_reset = feedback.reset_token.take();
-                            let reset_token = host.next_timer_token();
-                            feedback.copied = true;
-                            feedback.reset_token = Some(reset_token);
-                            Some((prev_reset, Some(reset_token)))
-                        }
-                        ClipboardWriteOutcome::Failed { .. } => {
-                            let prev_reset = feedback.reset_token.take();
-                            feedback.copied = false;
-                            Some((prev_reset, None))
-                        }
-                    }
-                };
-
-                let Some((prev_reset, next_reset)) = prev_reset else {
+            Arc::new(move |action_cx, token, outcome| {
+                let mut feedback = feedback.lock();
+                if feedback.pending_clipboard_token != Some(token) {
                     return false;
-                };
-
-                if let Some(prev_reset) = prev_reset {
-                    host.push_effect(Effect::CancelTimer { token: prev_reset });
                 }
-                if let Some(reset_token) = next_reset {
-                    host.push_effect(Effect::SetTimer {
-                        window: Some(action_cx.window),
-                        token: reset_token,
-                        after: Duration::from_secs(2),
-                        repeat: None,
-                    });
+                feedback.pending_clipboard_token = None;
+                if let Some(prev_reset) = feedback.reset_token.take() {
+                    action_cx.cancel_timer(prev_reset);
                 }
-                host.notify(action_cx);
-                host.request_redraw(action_cx.window);
+                match outcome {
+                    ClipboardWriteOutcome::Succeeded => {
+                        feedback.copied = true;
+                        feedback.reset_token =
+                            Some(action_cx.set_timer(Duration::from_secs(2), None));
+                    }
+                    ClipboardWriteOutcome::Failed { .. } => {
+                        feedback.copied = false;
+                    }
+                }
+                drop(feedback);
+                action_cx.notify();
+                action_cx.request_redraw();
                 true
             })
         });
@@ -135,26 +117,16 @@ pub(crate) fn render_copy_button<H: UiHost>(
         cx.pressable_on_activate({
             let code = code.clone();
             let feedback = feedback.clone();
-            Arc::new(move |host, action_cx, _reason| {
-                let (prev_reset, clipboard_token) = {
-                    let mut feedback = feedback.lock();
-                    if feedback.copied || feedback.pending_clipboard_token.is_some() {
-                        return;
-                    }
-                    let prev_reset = feedback.reset_token.take();
-                    let clipboard_token = host.next_clipboard_token();
-                    feedback.pending_clipboard_token = Some(clipboard_token);
-                    (prev_reset, clipboard_token)
-                };
-
-                if let Some(prev_reset) = prev_reset {
-                    host.push_effect(Effect::CancelTimer { token: prev_reset });
+            Arc::new(move |action_cx, _reason| {
+                let mut feedback = feedback.lock();
+                if feedback.copied || feedback.pending_clipboard_token.is_some() {
+                    return;
                 }
-                host.push_effect(Effect::ClipboardWriteText {
-                    window: action_cx.window,
-                    token: clipboard_token,
-                    text: code.to_string(),
-                });
+                if let Some(prev_reset) = feedback.reset_token.take() {
+                    action_cx.cancel_timer(prev_reset);
+                }
+                let clipboard_token = action_cx.write_clipboard_text(code.to_string());
+                feedback.pending_clipboard_token = Some(clipboard_token);
             })
         });
 

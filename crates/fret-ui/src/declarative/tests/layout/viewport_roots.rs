@@ -3,7 +3,7 @@ use super::*;
 #[test]
 fn viewport_rects_do_not_couple_fill_semantics_across_subtrees() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -13,7 +13,7 @@ fn viewport_rects_do_not_couple_fill_semantics_across_subtrees() {
     );
     let mut text = FakeTextService::default();
 
-    fn build_viewport(cx: &mut ElementContext<'_, TestHost>) -> Vec<AnyElement> {
+    fn build_viewport(cx: &mut ElementContext<'_>) -> Vec<AnyElement> {
         let mut props = crate::element::FlexProps::default();
         props.layout.size.width = crate::element::Length::Fill;
         props.layout.size.height = crate::element::Length::Fill;
@@ -77,7 +77,7 @@ fn viewport_rects_do_not_couple_fill_semantics_across_subtrees() {
 #[test]
 fn viewport_root_registration_is_recorded_in_layout_all() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -126,7 +126,7 @@ fn viewport_root_registration_is_recorded_in_layout_all() {
 #[test]
 fn resizable_panel_group_does_not_register_viewport_roots_during_probe_layout() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -176,15 +176,15 @@ fn viewport_root_flush_only_lays_out_invalidated_roots() {
         count: Arc<AtomicUsize>,
     }
 
-    impl<H: UiHost> Widget<H> for CountsLayout {
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+    impl Widget for CountsLayout {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             self.count.fetch_add(1, Ordering::Relaxed);
             cx.available
         }
     }
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -235,7 +235,7 @@ fn viewport_root_flush_only_lays_out_invalidated_roots() {
 #[test]
 fn viewport_root_request_build_keeps_engine_nodes_alive_when_skipped() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -245,7 +245,7 @@ fn viewport_root_request_build_keeps_engine_nodes_alive_when_skipped() {
     );
     let mut text = FakeTextService::default();
 
-    fn build_viewport(cx: &mut ElementContext<'_, TestHost>) -> Vec<AnyElement> {
+    fn build_viewport(cx: &mut ElementContext<'_>) -> Vec<AnyElement> {
         vec![cx.container(Default::default(), |cx| vec![cx.text("hello")])]
     }
 
@@ -300,7 +300,7 @@ fn viewport_root_request_build_keeps_engine_nodes_alive_when_skipped() {
 #[test]
 fn resizable_panel_group_viewport_roots_match_panel_bounds() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -353,7 +353,7 @@ fn viewport_root_bounds_for_descendant_elements_track_the_panel_bounds() {
     use crate::GlobalElementId;
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -413,8 +413,8 @@ fn element_root_bounds_cache_survives_fast_path_frames() {
         child: NodeId,
     }
 
-    impl<H: UiHost> Widget<H> for RegistersViewportRoot {
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+    impl Widget for RegistersViewportRoot {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let _ = cx.layout_viewport_root(self.child, self.viewport);
             cx.available
         }
@@ -422,14 +422,14 @@ fn element_root_bounds_cache_survives_fast_path_frames() {
 
     struct FillAvailable;
 
-    impl<H: UiHost> Widget<H> for FillAvailable {
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+    impl Widget for FillAvailable {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             cx.available
         }
     }
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -506,8 +506,8 @@ fn element_root_bounds_cache_survives_overlay_only_layout_frames() {
         child: NodeId,
     }
 
-    impl<H: UiHost> Widget<H> for RegistersViewportRoot {
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+    impl Widget for RegistersViewportRoot {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let _ = cx.layout_viewport_root(self.child, self.viewport);
             cx.available
         }
@@ -515,14 +515,14 @@ fn element_root_bounds_cache_survives_overlay_only_layout_frames() {
 
     struct FillAvailable;
 
-    impl<H: UiHost> Widget<H> for FillAvailable {
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+    impl Widget for FillAvailable {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             cx.available
         }
     }
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -597,8 +597,8 @@ fn element_root_bounds_cache_survives_overlay_layer_frames_with_retained_parent_
         child: NodeId,
     }
 
-    impl<H: UiHost> Widget<H> for RegistersViewportRoot {
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+    impl Widget for RegistersViewportRoot {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let _ = cx.layout_viewport_root(self.child, self.viewport);
             cx.available
         }
@@ -606,14 +606,14 @@ fn element_root_bounds_cache_survives_overlay_layer_frames_with_retained_parent_
 
     struct FillAvailable;
 
-    impl<H: UiHost> Widget<H> for FillAvailable {
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+    impl Widget for FillAvailable {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             cx.available
         }
     }
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -694,8 +694,8 @@ fn element_root_bounds_cache_survives_ancestor_layout_when_viewport_owner_is_sta
         sibling: NodeId,
     }
 
-    impl<H: UiHost> Widget<H> for AncestorMaybeLayoutsViewportOwner {
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+    impl Widget for AncestorMaybeLayoutsViewportOwner {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             if self.layout_viewport_owner.load(Ordering::Relaxed) {
                 let _ = cx.layout(self.viewport_owner, cx.available);
             }
@@ -709,8 +709,8 @@ fn element_root_bounds_cache_survives_ancestor_layout_when_viewport_owner_is_sta
         child: NodeId,
     }
 
-    impl<H: UiHost> Widget<H> for RegistersViewportRoot {
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+    impl Widget for RegistersViewportRoot {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let _ = cx.layout_viewport_root(self.child, self.viewport);
             cx.available
         }
@@ -718,14 +718,14 @@ fn element_root_bounds_cache_survives_ancestor_layout_when_viewport_owner_is_sta
 
     struct FillAvailable;
 
-    impl<H: UiHost> Widget<H> for FillAvailable {
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+    impl Widget for FillAvailable {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             cx.available
         }
     }
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -832,8 +832,8 @@ fn element_root_bounds_cache_prunes_when_owner_relayouts_without_viewport_root()
         enabled: Arc<AtomicBool>,
     }
 
-    impl<H: UiHost> Widget<H> for MaybeRegistersViewportRoot {
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+    impl Widget for MaybeRegistersViewportRoot {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             if self.enabled.load(Ordering::Relaxed) {
                 let _ = cx.layout_viewport_root(self.child, self.viewport);
             } else {
@@ -845,14 +845,14 @@ fn element_root_bounds_cache_prunes_when_owner_relayouts_without_viewport_root()
 
     struct FillAvailable;
 
-    impl<H: UiHost> Widget<H> for FillAvailable {
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+    impl Widget for FillAvailable {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             cx.available
         }
     }
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -928,8 +928,8 @@ fn element_root_bounds_cache_uses_nearest_viewport_when_owner_root_differs() {
         child: NodeId,
     }
 
-    impl<H: UiHost> Widget<H> for RegistersViewportRoot {
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+    impl Widget for RegistersViewportRoot {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let _ = cx.layout_viewport_root(self.child, self.viewport);
             cx.available
         }
@@ -937,14 +937,14 @@ fn element_root_bounds_cache_uses_nearest_viewport_when_owner_root_differs() {
 
     struct FillAvailable;
 
-    impl<H: UiHost> Widget<H> for FillAvailable {
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+    impl Widget for FillAvailable {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             cx.available
         }
     }
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -1018,8 +1018,8 @@ fn element_root_bounds_cache_uses_nearest_nested_viewport_root() {
         child: NodeId,
     }
 
-    impl<H: UiHost> Widget<H> for RegistersViewportRoot {
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+    impl Widget for RegistersViewportRoot {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let _ = cx.layout_viewport_root(self.child, self.viewport);
             cx.available
         }
@@ -1027,14 +1027,14 @@ fn element_root_bounds_cache_uses_nearest_nested_viewport_root() {
 
     struct FillAvailable;
 
-    impl<H: UiHost> Widget<H> for FillAvailable {
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+    impl Widget for FillAvailable {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             cx.available
         }
     }
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -1113,8 +1113,8 @@ fn element_root_bounds_cache_uses_child_edges_under_stale_parent_pointers() {
         child: NodeId,
     }
 
-    impl<H: UiHost> Widget<H> for RegistersViewportRoot {
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+    impl Widget for RegistersViewportRoot {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let _ = cx.layout_viewport_root(self.child, self.viewport);
             cx.available
         }
@@ -1122,14 +1122,14 @@ fn element_root_bounds_cache_uses_child_edges_under_stale_parent_pointers() {
 
     struct FillAvailable;
 
-    impl<H: UiHost> Widget<H> for FillAvailable {
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+    impl Widget for FillAvailable {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             cx.available
         }
     }
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -1162,8 +1162,8 @@ fn element_root_bounds_cache_uses_child_edges_under_stale_parent_pointers() {
     });
     struct Stack;
 
-    impl<H: UiHost> Widget<H> for Stack {
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+    impl Widget for Stack {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             for &child in cx.children {
                 let _ = cx.layout_in(child, cx.bounds);
             }
@@ -1223,8 +1223,8 @@ fn element_root_bounds_cache_rebuilds_when_element_moves_between_viewport_roots(
         right_viewport: Rect,
     }
 
-    impl<H: UiHost> Widget<H> for RegistersTwoViewportRoots {
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+    impl Widget for RegistersTwoViewportRoots {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             if let Some(&left) = cx.children.first() {
                 let _ = cx.layout_viewport_root(left, self.left_viewport);
             }
@@ -1237,14 +1237,14 @@ fn element_root_bounds_cache_rebuilds_when_element_moves_between_viewport_roots(
 
     struct FillAvailable;
 
-    impl<H: UiHost> Widget<H> for FillAvailable {
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+    impl Widget for FillAvailable {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             cx.available
         }
     }
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -1338,8 +1338,8 @@ fn element_root_bounds_cache_rebuilds_on_view_cache_hit_after_viewport_move() {
         right_viewport: Rect,
     }
 
-    impl<H: UiHost> Widget<H> for RegistersTwoViewportRoots {
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+    impl Widget for RegistersTwoViewportRoots {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             if let Some(&left) = cx.children.first() {
                 let _ = cx.layout_viewport_root(left, self.left_viewport);
             }
@@ -1353,8 +1353,8 @@ fn element_root_bounds_cache_rebuilds_on_view_cache_hit_after_viewport_move() {
     #[derive(Default)]
     struct LayoutChildrenFill;
 
-    impl<H: UiHost> Widget<H> for LayoutChildrenFill {
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+    impl Widget for LayoutChildrenFill {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             for &child in cx.children {
                 let _ = cx.layout(child, cx.available);
             }
@@ -1363,7 +1363,7 @@ fn element_root_bounds_cache_rebuilds_on_view_cache_hit_after_viewport_move() {
     }
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_view_cache_enabled(true);
@@ -1396,7 +1396,7 @@ fn element_root_bounds_cache_rebuilds_on_view_cache_hit_after_viewport_move() {
     ui.set_children(parent, vec![left_node, right_node]);
 
     let build_cached =
-        |ui: &mut UiTree<TestHost>,
+        |ui: &mut UiTree,
          app: &mut TestHost,
          services: &mut FakeTextService,
          renders: Arc<AtomicUsize>,
@@ -1481,8 +1481,8 @@ fn viewport_root_registration_is_flushed_when_registered_from_another_viewport_r
         child: NodeId,
     }
 
-    impl<H: UiHost> Widget<H> for RegistersViewport {
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+    impl Widget for RegistersViewport {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let _ = cx.layout_viewport_root(self.child, self.viewport);
             cx.available
         }
@@ -1492,15 +1492,15 @@ fn viewport_root_registration_is_flushed_when_registered_from_another_viewport_r
         did_layout: Arc<AtomicBool>,
     }
 
-    impl<H: UiHost> Widget<H> for MarksLayout {
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+    impl Widget for MarksLayout {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             self.did_layout.store(true, Ordering::Relaxed);
             cx.available
         }
     }
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -1569,8 +1569,8 @@ fn viewport_root_layout_is_applied_before_overlay_root_layout() {
         saw_default_bounds: Arc<AtomicBool>,
     }
 
-    impl<H: UiHost> Widget<H> for BaseRegistersViewportRoot {
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+    impl Widget for BaseRegistersViewportRoot {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let _ = cx.layout_viewport_root(self.child, self.viewport);
             let bounds = cx
                 .tree
@@ -1588,8 +1588,8 @@ fn viewport_root_layout_is_applied_before_overlay_root_layout() {
         saw_expected_bounds: Arc<AtomicBool>,
     }
 
-    impl<H: UiHost> Widget<H> for OverlayReadsViewportBounds {
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+    impl Widget for OverlayReadsViewportBounds {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let bounds = cx
                 .tree
                 .debug_node_bounds(self.child)
@@ -1604,7 +1604,7 @@ fn viewport_root_layout_is_applied_before_overlay_root_layout() {
     }
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -1660,7 +1660,7 @@ fn viewport_root_layout_is_applied_before_overlay_root_layout() {
 #[test]
 fn viewport_roots_do_not_couple_fill_layout() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -1757,15 +1757,15 @@ fn viewport_root_nested_flow_is_solved_once() {
         child: NodeId,
     }
 
-    impl<H: UiHost> Widget<H> for BaseRegistersViewportRoot {
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+    impl Widget for BaseRegistersViewportRoot {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let _ = cx.layout_viewport_root(self.child, self.viewport);
             cx.available
         }
     }
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -1775,7 +1775,7 @@ fn viewport_root_nested_flow_is_solved_once() {
     );
     let mut text = FakeTextService::default();
 
-    fn build_root(cx: &mut ElementContext<'_, TestHost>) -> Vec<AnyElement> {
+    fn build_root(cx: &mut ElementContext<'_>) -> Vec<AnyElement> {
         let outer = crate::element::FlexProps {
             layout: crate::element::LayoutStyle {
                 size: crate::element::SizeStyle {
@@ -1847,15 +1847,15 @@ fn viewport_root_hover_region_wraps_flow_in_engine_tree() {
         child: NodeId,
     }
 
-    impl<H: UiHost> Widget<H> for BaseRegistersViewportRoot {
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+    impl Widget for BaseRegistersViewportRoot {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let _ = cx.layout_viewport_root(self.child, self.viewport);
             cx.available
         }
     }
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -1865,7 +1865,7 @@ fn viewport_root_hover_region_wraps_flow_in_engine_tree() {
     );
     let mut text = FakeTextService::default();
 
-    fn build_root(cx: &mut ElementContext<'_, TestHost>) -> Vec<AnyElement> {
+    fn build_root(cx: &mut ElementContext<'_>) -> Vec<AnyElement> {
         let outer = crate::element::FlexProps {
             layout: crate::element::LayoutStyle {
                 size: crate::element::SizeStyle {
@@ -1966,15 +1966,15 @@ fn viewport_root_pointer_region_wraps_flow_in_engine_tree() {
         child: NodeId,
     }
 
-    impl<H: UiHost> Widget<H> for BaseRegistersViewportRoot {
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+    impl Widget for BaseRegistersViewportRoot {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let _ = cx.layout_viewport_root(self.child, self.viewport);
             cx.available
         }
     }
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -1984,7 +1984,7 @@ fn viewport_root_pointer_region_wraps_flow_in_engine_tree() {
     );
     let mut text = FakeTextService::default();
 
-    fn build_root(cx: &mut ElementContext<'_, TestHost>) -> Vec<AnyElement> {
+    fn build_root(cx: &mut ElementContext<'_>) -> Vec<AnyElement> {
         let outer = crate::element::FlexProps {
             layout: crate::element::LayoutStyle {
                 size: crate::element::SizeStyle {
@@ -2063,15 +2063,15 @@ fn viewport_root_pointer_region_wraps_multiple_children_in_engine_tree() {
         child: NodeId,
     }
 
-    impl<H: UiHost> Widget<H> for BaseRegistersViewportRoot {
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+    impl Widget for BaseRegistersViewportRoot {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let _ = cx.layout_viewport_root(self.child, self.viewport);
             cx.available
         }
     }
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -2081,7 +2081,7 @@ fn viewport_root_pointer_region_wraps_multiple_children_in_engine_tree() {
     );
     let mut text = FakeTextService::default();
 
-    fn build_root(cx: &mut ElementContext<'_, TestHost>) -> Vec<AnyElement> {
+    fn build_root(cx: &mut ElementContext<'_>) -> Vec<AnyElement> {
         let outer = crate::element::FlexProps {
             layout: crate::element::LayoutStyle {
                 size: crate::element::SizeStyle {
@@ -2179,15 +2179,15 @@ fn viewport_root_pointer_region_absolute_child_fills_region() {
         child: NodeId,
     }
 
-    impl<H: UiHost> Widget<H> for BaseRegistersViewportRoot {
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+    impl Widget for BaseRegistersViewportRoot {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let _ = cx.layout_viewport_root(self.child, self.viewport);
             cx.available
         }
     }
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -2197,7 +2197,7 @@ fn viewport_root_pointer_region_absolute_child_fills_region() {
     );
     let mut text = FakeTextService::default();
 
-    fn build_root(cx: &mut ElementContext<'_, TestHost>) -> Vec<AnyElement> {
+    fn build_root(cx: &mut ElementContext<'_>) -> Vec<AnyElement> {
         let outer = crate::element::FlexProps {
             layout: crate::element::LayoutStyle {
                 size: crate::element::SizeStyle {
@@ -2270,15 +2270,15 @@ fn viewport_root_pressable_wraps_multiple_children_in_engine_tree() {
         child: NodeId,
     }
 
-    impl<H: UiHost> Widget<H> for BaseRegistersViewportRoot {
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+    impl Widget for BaseRegistersViewportRoot {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let _ = cx.layout_viewport_root(self.child, self.viewport);
             cx.available
         }
     }
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -2288,7 +2288,7 @@ fn viewport_root_pressable_wraps_multiple_children_in_engine_tree() {
     );
     let mut text = FakeTextService::default();
 
-    fn build_root(cx: &mut ElementContext<'_, TestHost>) -> Vec<AnyElement> {
+    fn build_root(cx: &mut ElementContext<'_>) -> Vec<AnyElement> {
         let outer = crate::element::FlexProps {
             layout: crate::element::LayoutStyle {
                 size: crate::element::SizeStyle {
@@ -2353,15 +2353,15 @@ fn viewport_root_semantics_wraps_multiple_children_in_engine_tree() {
         child: NodeId,
     }
 
-    impl<H: UiHost> Widget<H> for BaseRegistersViewportRoot {
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+    impl Widget for BaseRegistersViewportRoot {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let _ = cx.layout_viewport_root(self.child, self.viewport);
             cx.available
         }
     }
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -2371,7 +2371,7 @@ fn viewport_root_semantics_wraps_multiple_children_in_engine_tree() {
     );
     let mut text = FakeTextService::default();
 
-    fn build_root(cx: &mut ElementContext<'_, TestHost>) -> Vec<AnyElement> {
+    fn build_root(cx: &mut ElementContext<'_>) -> Vec<AnyElement> {
         let outer = crate::element::FlexProps {
             layout: crate::element::LayoutStyle {
                 size: crate::element::SizeStyle {
@@ -2436,15 +2436,15 @@ fn viewport_root_focus_scope_wraps_multiple_children_in_engine_tree() {
         child: NodeId,
     }
 
-    impl<H: UiHost> Widget<H> for BaseRegistersViewportRoot {
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+    impl Widget for BaseRegistersViewportRoot {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let _ = cx.layout_viewport_root(self.child, self.viewport);
             cx.available
         }
     }
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -2454,7 +2454,7 @@ fn viewport_root_focus_scope_wraps_multiple_children_in_engine_tree() {
     );
     let mut text = FakeTextService::default();
 
-    fn build_root(cx: &mut ElementContext<'_, TestHost>) -> Vec<AnyElement> {
+    fn build_root(cx: &mut ElementContext<'_>) -> Vec<AnyElement> {
         let outer = crate::element::FlexProps {
             layout: crate::element::LayoutStyle {
                 size: crate::element::SizeStyle {
@@ -2519,15 +2519,15 @@ fn viewport_root_opacity_wraps_multiple_children_in_engine_tree() {
         child: NodeId,
     }
 
-    impl<H: UiHost> Widget<H> for BaseRegistersViewportRoot {
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+    impl Widget for BaseRegistersViewportRoot {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let _ = cx.layout_viewport_root(self.child, self.viewport);
             cx.available
         }
     }
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -2537,7 +2537,7 @@ fn viewport_root_opacity_wraps_multiple_children_in_engine_tree() {
     );
     let mut text = FakeTextService::default();
 
-    fn build_root(cx: &mut ElementContext<'_, TestHost>) -> Vec<AnyElement> {
+    fn build_root(cx: &mut ElementContext<'_>) -> Vec<AnyElement> {
         let outer = crate::element::FlexProps {
             layout: crate::element::LayoutStyle {
                 size: crate::element::SizeStyle {
@@ -2598,15 +2598,15 @@ fn viewport_root_visual_transform_wraps_multiple_children_in_engine_tree() {
         child: NodeId,
     }
 
-    impl<H: UiHost> Widget<H> for BaseRegistersViewportRoot {
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+    impl Widget for BaseRegistersViewportRoot {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let _ = cx.layout_viewport_root(self.child, self.viewport);
             cx.available
         }
     }
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -2616,7 +2616,7 @@ fn viewport_root_visual_transform_wraps_multiple_children_in_engine_tree() {
     );
     let mut text = FakeTextService::default();
 
-    fn build_root(cx: &mut ElementContext<'_, TestHost>) -> Vec<AnyElement> {
+    fn build_root(cx: &mut ElementContext<'_>) -> Vec<AnyElement> {
         let outer = crate::element::FlexProps {
             layout: crate::element::LayoutStyle {
                 size: crate::element::SizeStyle {
@@ -2679,15 +2679,15 @@ fn viewport_root_interactivity_gate_wraps_multiple_children_in_engine_tree() {
         child: NodeId,
     }
 
-    impl<H: UiHost> Widget<H> for BaseRegistersViewportRoot {
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+    impl Widget for BaseRegistersViewportRoot {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let _ = cx.layout_viewport_root(self.child, self.viewport);
             cx.available
         }
     }
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -2697,7 +2697,7 @@ fn viewport_root_interactivity_gate_wraps_multiple_children_in_engine_tree() {
     );
     let mut text = FakeTextService::default();
 
-    fn build_root(cx: &mut ElementContext<'_, TestHost>) -> Vec<AnyElement> {
+    fn build_root(cx: &mut ElementContext<'_>) -> Vec<AnyElement> {
         let outer = crate::element::FlexProps {
             layout: crate::element::LayoutStyle {
                 size: crate::element::SizeStyle {
@@ -2758,15 +2758,15 @@ fn viewport_root_container_wraps_multiple_children_in_engine_tree() {
         child: NodeId,
     }
 
-    impl<H: UiHost> Widget<H> for BaseRegistersViewportRoot {
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+    impl Widget for BaseRegistersViewportRoot {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let _ = cx.layout_viewport_root(self.child, self.viewport);
             cx.available
         }
     }
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -2776,7 +2776,7 @@ fn viewport_root_container_wraps_multiple_children_in_engine_tree() {
     );
     let mut text = FakeTextService::default();
 
-    fn build_root(cx: &mut ElementContext<'_, TestHost>) -> Vec<AnyElement> {
+    fn build_root(cx: &mut ElementContext<'_>) -> Vec<AnyElement> {
         let outer = crate::element::FlexProps {
             layout: crate::element::LayoutStyle {
                 size: crate::element::SizeStyle {
@@ -2841,15 +2841,15 @@ fn viewport_root_stack_wraps_multiple_children_in_engine_tree() {
         child: NodeId,
     }
 
-    impl<H: UiHost> Widget<H> for BaseRegistersViewportRoot {
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+    impl Widget for BaseRegistersViewportRoot {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let _ = cx.layout_viewport_root(self.child, self.viewport);
             cx.available
         }
     }
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -2859,7 +2859,7 @@ fn viewport_root_stack_wraps_multiple_children_in_engine_tree() {
     );
     let mut text = FakeTextService::default();
 
-    fn build_root(cx: &mut ElementContext<'_, TestHost>) -> Vec<AnyElement> {
+    fn build_root(cx: &mut ElementContext<'_>) -> Vec<AnyElement> {
         let outer = crate::element::FlexProps {
             layout: crate::element::LayoutStyle {
                 size: crate::element::SizeStyle {
@@ -2924,15 +2924,15 @@ fn viewport_root_render_transform_passthrough_fill_does_not_collapse() {
         child: NodeId,
     }
 
-    impl<H: UiHost> Widget<H> for BaseRegistersViewportRoot {
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+    impl Widget for BaseRegistersViewportRoot {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let _ = cx.layout_viewport_root(self.child, self.viewport);
             cx.available
         }
     }
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -2942,7 +2942,7 @@ fn viewport_root_render_transform_passthrough_fill_does_not_collapse() {
     );
     let mut text = FakeTextService::default();
 
-    fn build_root(cx: &mut ElementContext<'_, TestHost>) -> Vec<AnyElement> {
+    fn build_root(cx: &mut ElementContext<'_>) -> Vec<AnyElement> {
         let outer = crate::element::FlexProps {
             layout: crate::element::LayoutStyle {
                 size: crate::element::SizeStyle {
@@ -3008,15 +3008,15 @@ fn viewport_root_wheel_region_wraps_flow_in_engine_tree() {
         child: NodeId,
     }
 
-    impl<H: UiHost> Widget<H> for BaseRegistersViewportRoot {
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+    impl Widget for BaseRegistersViewportRoot {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let _ = cx.layout_viewport_root(self.child, self.viewport);
             cx.available
         }
     }
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -3026,7 +3026,7 @@ fn viewport_root_wheel_region_wraps_flow_in_engine_tree() {
     );
     let mut text = FakeTextService::default();
 
-    fn build_root(cx: &mut ElementContext<'_, TestHost>) -> Vec<AnyElement> {
+    fn build_root(cx: &mut ElementContext<'_>) -> Vec<AnyElement> {
         let outer = crate::element::FlexProps {
             layout: crate::element::LayoutStyle {
                 size: crate::element::SizeStyle {
@@ -3105,15 +3105,15 @@ fn viewport_root_auto_wrapper_promotes_fill_when_flow_child_requests_fill() {
         child: NodeId,
     }
 
-    impl<H: UiHost> Widget<H> for BaseRegistersViewportRoot {
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+    impl Widget for BaseRegistersViewportRoot {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let _ = cx.layout_viewport_root(self.child, self.viewport);
             cx.available
         }
     }
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -3123,7 +3123,7 @@ fn viewport_root_auto_wrapper_promotes_fill_when_flow_child_requests_fill() {
     );
     let mut text = FakeTextService::default();
 
-    fn build_root(cx: &mut ElementContext<'_, TestHost>) -> Vec<AnyElement> {
+    fn build_root(cx: &mut ElementContext<'_>) -> Vec<AnyElement> {
         let outer = crate::element::FlexProps {
             layout: crate::element::LayoutStyle {
                 size: crate::element::SizeStyle {
@@ -3203,15 +3203,15 @@ fn viewport_root_wheel_region_wraps_multiple_children_in_engine_tree() {
         child: NodeId,
     }
 
-    impl<H: UiHost> Widget<H> for BaseRegistersViewportRoot {
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+    impl Widget for BaseRegistersViewportRoot {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let _ = cx.layout_viewport_root(self.child, self.viewport);
             cx.available
         }
     }
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -3221,7 +3221,7 @@ fn viewport_root_wheel_region_wraps_multiple_children_in_engine_tree() {
     );
     let mut text = FakeTextService::default();
 
-    fn build_root(cx: &mut ElementContext<'_, TestHost>) -> Vec<AnyElement> {
+    fn build_root(cx: &mut ElementContext<'_>) -> Vec<AnyElement> {
         let outer = crate::element::FlexProps {
             layout: crate::element::LayoutStyle {
                 size: crate::element::SizeStyle {
@@ -3319,15 +3319,15 @@ fn viewport_root_wheel_region_absolute_child_fills_region() {
         child: NodeId,
     }
 
-    impl<H: UiHost> Widget<H> for BaseRegistersViewportRoot {
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+    impl Widget for BaseRegistersViewportRoot {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let _ = cx.layout_viewport_root(self.child, self.viewport);
             cx.available
         }
     }
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -3337,7 +3337,7 @@ fn viewport_root_wheel_region_absolute_child_fills_region() {
     );
     let mut text = FakeTextService::default();
 
-    fn build_root(cx: &mut ElementContext<'_, TestHost>) -> Vec<AnyElement> {
+    fn build_root(cx: &mut ElementContext<'_>) -> Vec<AnyElement> {
         let outer = crate::element::FlexProps {
             layout: crate::element::LayoutStyle {
                 size: crate::element::SizeStyle {
@@ -3410,15 +3410,15 @@ fn viewport_root_roving_flex_is_in_engine_tree() {
         child: NodeId,
     }
 
-    impl<H: UiHost> Widget<H> for BaseRegistersViewportRoot {
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+    impl Widget for BaseRegistersViewportRoot {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let _ = cx.layout_viewport_root(self.child, self.viewport);
             cx.available
         }
     }
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -3428,7 +3428,7 @@ fn viewport_root_roving_flex_is_in_engine_tree() {
     );
     let mut text = FakeTextService::default();
 
-    fn build_root(cx: &mut ElementContext<'_, TestHost>) -> Vec<AnyElement> {
+    fn build_root(cx: &mut ElementContext<'_>) -> Vec<AnyElement> {
         let outer = crate::element::FlexProps {
             layout: crate::element::LayoutStyle {
                 size: crate::element::SizeStyle {
@@ -3493,15 +3493,15 @@ fn viewport_root_anchored_wraps_flow_in_engine_tree() {
         child: NodeId,
     }
 
-    impl<H: UiHost> Widget<H> for BaseRegistersViewportRoot {
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+    impl Widget for BaseRegistersViewportRoot {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let _ = cx.layout_viewport_root(self.child, self.viewport);
             cx.available
         }
     }
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -3511,7 +3511,7 @@ fn viewport_root_anchored_wraps_flow_in_engine_tree() {
     );
     let mut text = FakeTextService::default();
 
-    fn build_root(cx: &mut ElementContext<'_, TestHost>) -> Vec<AnyElement> {
+    fn build_root(cx: &mut ElementContext<'_>) -> Vec<AnyElement> {
         let outer = crate::element::FlexProps {
             layout: crate::element::LayoutStyle {
                 size: crate::element::SizeStyle {
@@ -3593,7 +3593,7 @@ fn viewport_root_anchored_wraps_flow_in_engine_tree() {
 fn overlay_root_layer_interaction_root_precomputes_child_flow_islands() {
     let window = AppWindowId::default();
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let mut services = FakeTextService::default();
@@ -3674,7 +3674,7 @@ fn overlay_root_layer_interaction_root_precomputes_child_flow_islands() {
 fn overlay_root_scroll_precomputes_child_flow_islands() {
     let window = AppWindowId::default();
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let mut services = FakeTextService::default();
@@ -3758,7 +3758,7 @@ fn overlay_root_scroll_precomputes_child_flow_islands() {
 #[test]
 fn fixed_split_registers_viewport_roots_to_avoid_widget_fallback_solves() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);

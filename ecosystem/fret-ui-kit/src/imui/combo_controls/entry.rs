@@ -1,12 +1,10 @@
 use std::sync::Arc;
 
-use fret_ui::UiHost;
-
 use super::super::label_identity::parse_label_identity;
 use super::super::{ComboOptions, ComboResponse, ImUiFacade, UiWriterImUiFacadeExt};
 use super::{state, trigger};
 
-pub(super) fn combo_with_options<H: UiHost, W: UiWriterImUiFacadeExt<H> + ?Sized>(
+pub(super) fn combo_with_options<H, W: UiWriterImUiFacadeExt<H> + ?Sized>(
     ui: &mut W,
     id: &str,
     label: Arc<str>,

@@ -6,7 +6,7 @@ use fret::{AppComponentCx, UiChild};
 use fret_core::Px;
 use fret_runtime::Model;
 use fret_ui::Invalidation;
-use fret_ui::action::{ActionCx, UiActionHost};
+use fret_ui::action::ActionCx;
 use fret_ui::element::{AnyElement, Length, SemanticsDecoration, SpacerProps};
 use fret_ui_ai as ui_ai;
 use fret_ui_kit::ui;
@@ -39,12 +39,10 @@ fn status_marker(cx: &mut AppComponentCx<'_>, status_text: Arc<str>) -> AnyEleme
 fn status_action(
     status: Model<Arc<str>>,
     message: &'static str,
-) -> impl Fn(&mut dyn UiActionHost, ActionCx) + Clone {
-    move |host, action_cx| {
-        let _ = host
-            .models_mut()
-            .update(&status, |text| *text = Arc::<str>::from(message));
-        host.notify(action_cx);
+) -> impl for<'a> Fn(&mut ActionCx<'a>) + Clone {
+    move |host| {
+        let _ = host.update_model(&status, |text| *text = Arc::<str>::from(message));
+        host.notify();
     }
 }
 

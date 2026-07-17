@@ -1,4 +1,4 @@
-use fret_ui::{ElementContext, UiHost};
+use fret_ui::ElementContext;
 
 use crate::declarative::scheduling;
 use crate::declarative::transition;
@@ -14,8 +14,8 @@ struct HoverIntentDriverState {
 /// Drive [`HoverIntentState`] using the UI runtime's frame clock, and request continuous frames
 /// while the intent is in a delayed-transition state.
 #[track_caller]
-pub fn hover_intent<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn hover_intent(
+    cx: &mut ElementContext<'_>,
     hovered: bool,
     cfg: HoverIntentConfig,
 ) -> HoverIntentUpdate {

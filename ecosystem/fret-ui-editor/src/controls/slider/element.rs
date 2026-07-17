@@ -6,7 +6,7 @@ use crate::primitives::numeric_format::suppress_duplicate_chrome_affixes;
 use crate::primitives::numeric_text_entry::NumericTextEntryFocusHandoffState;
 use crate::primitives::style::EditorStyle;
 use fret_ui::element::{AnyElement, PressableA11y, PressableProps};
-use fret_ui::{ElementContext, Invalidation, Theme, UiHost};
+use fret_ui::{ElementContext, Invalidation, Theme};
 
 use super::Slider;
 use super::chrome::{resolve_slider_geometry, resolve_slider_paint};
@@ -21,13 +21,12 @@ mod typing_input;
 use interaction::{SliderInteractionHandlersArgs, install_slider_interaction_handlers};
 use typing_input::{SliderTypingInputArgs, slider_typing_input};
 
-pub(super) fn slider_into_element_keyed<T, H>(
+pub(super) fn slider_into_element_keyed<T>(
     slider: Slider<T>,
-    cx: &mut ElementContext<'_, H>,
+    cx: &mut ElementContext<'_>,
 ) -> AnyElement
 where
     T: DragValueScalar + Default,
-    H: UiHost,
 {
     let Slider {
         model,

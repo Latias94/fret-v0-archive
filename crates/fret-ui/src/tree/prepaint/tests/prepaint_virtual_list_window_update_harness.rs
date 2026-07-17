@@ -97,7 +97,7 @@ fn observe_virtual_list_prepaint_case(
 ) -> Result<ObservedTree, ScenarioObserveError> {
     let window = AppWindowId::default();
     let mut app = crate::test_host::TestHost::new();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     ui.set_view_cache_enabled(true);
     ui.set_debug_enabled(true);
@@ -275,7 +275,7 @@ fn set_prepaint_window_metrics(
 
 fn set_cache_root_dirty_reason_metrics(
     observed: &mut ObservedTree,
-    ui: &UiTree<crate::test_host::TestHost>,
+    ui: &UiTree,
     cache_root: NodeId,
 ) {
     if let Some((_source, detail)) = ui.boundary_layout_dirty_reason(cache_root)

@@ -21,9 +21,7 @@ pub(super) struct PaintOnlySurfaceModels {
     pub(super) authoritative_surface_boundary: Model<Option<AuthoritativeSurfaceBoundarySnapshot>>,
 }
 
-pub(super) fn use_paint_only_surface_models<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-) -> PaintOnlySurfaceModels {
+pub(super) fn use_paint_only_surface_models(cx: &mut ElementContext<'_>) -> PaintOnlySurfaceModels {
     PaintOnlySurfaceModels {
         drag: use_uncontrolled_model(cx, || None),
         marquee_drag: use_uncontrolled_model(cx, || None),

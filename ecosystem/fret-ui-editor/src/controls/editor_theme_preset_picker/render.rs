@@ -2,8 +2,8 @@ use std::sync::Arc;
 
 use fret_core::{Color, Px};
 use fret_runtime::Model;
+use fret_ui::ElementContext;
 use fret_ui::element::AnyElement;
-use fret_ui::{ElementContext, UiHost};
 
 mod listbox;
 mod row;
@@ -28,8 +28,8 @@ pub(super) struct EditorThemePresetPickerRenderInput {
     pub(super) text_px: Px,
 }
 
-pub(super) fn build_editor_theme_preset_picker_element<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn build_editor_theme_preset_picker_element(
+    cx: &mut ElementContext<'_>,
     input: EditorThemePresetPickerRenderInput,
 ) -> AnyElement {
     listbox::theme_preset_picker_listbox(cx, input)

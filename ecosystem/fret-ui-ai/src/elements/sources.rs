@@ -8,7 +8,7 @@ use fret_ui::element::{
     AnyElement, ContainerProps, PressableA11y, PressableKeyActivation, PressableProps,
     SemanticsDecoration, SemanticsProps, TextProps,
 };
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 use fret_ui_kit::declarative::icon as decl_icon;
 use fret_ui_kit::declarative::style as decl_style;
 use fret_ui_kit::typography;
@@ -67,11 +67,11 @@ impl Sources {
         self
     }
 
-    pub fn into_element_parts<H: UiHost>(
+    pub fn into_element_parts(
         self,
         trigger: SourcesTrigger,
         content: SourcesContent,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
     ) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
         let root_layout = decl_style::layout_style(&theme, self.layout);
@@ -176,9 +176,9 @@ impl SourcesTrigger {
         self
     }
 
-    fn into_element<H: UiHost>(
+    fn into_element(
         self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         open_model: Model<bool>,
         is_open: bool,
         fallback_test_id: Option<Arc<str>>,
@@ -300,9 +300,9 @@ impl SourcesContent {
         self
     }
 
-    fn into_element<H: UiHost>(
+    fn into_element(
         self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         fallback_test_id: Option<Arc<str>>,
     ) -> AnyElement {
         let list = ui::v_stack(move |_cx| self.children)
@@ -395,7 +395,7 @@ impl Source {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
         let layout = decl_style::layout_style(&theme, self.layout);
         let title = self.title.clone();
@@ -446,8 +446,8 @@ impl Source {
                     href,
                     text: title.clone(),
                 };
-                let on_activate: OnActivate = Arc::new(move |host, cx, reason| {
-                    handler(host, cx, reason, link.clone());
+                let on_activate: OnActivate = Arc::new(move |host, reason| {
+                    handler(host, reason, link.clone());
                 });
 
                 cx.pressable(
@@ -501,8 +501,8 @@ impl Source {
 mod tests {
     use super::*;
 
-    use fret_app::App;
     use fret_core::{AppWindowId, Point, Rect, Size};
+    use fret_runtime::Application;
     use fret_ui::element::{ElementKind, Length, PressableProps};
 
     fn bounds() -> Rect {
@@ -537,7 +537,7 @@ mod tests {
     #[test]
     fn sources_trigger_label_can_truncate_within_row() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let title =
             "Used {count} sources with a very long trigger title that should truncate cleanly";
         let resolved = "Used 1 sources with a very long trigger title that should truncate cleanly";
@@ -562,7 +562,7 @@ mod tests {
     #[test]
     fn sources_trigger_custom_children_render_inside_button() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let el = fret_ui::elements::with_element_cx(&mut app, window, bounds(), "sources", |cx| {
             Sources::new().into_element_parts(
@@ -583,8 +583,8 @@ mod tests {
     #[test]
     fn source_link_uses_custom_children_and_link_semantics() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let on_open_url: fret_markdown::OnLinkActivate = Arc::new(|_, _, _, _| {});
+        let mut app = Application::new();
+        let on_open_url: fret_markdown::OnLinkActivate = Arc::new(|_, _, _| {});
 
         let el = fret_ui::elements::with_element_cx(&mut app, window, bounds(), "source", |cx| {
             Source::new("Example title")

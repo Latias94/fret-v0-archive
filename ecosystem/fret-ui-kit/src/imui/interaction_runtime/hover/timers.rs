@@ -1,33 +1,69 @@
-use fret_ui::GlobalElementId;
+use fret_runtime::TimerToken;
 
-const HOVER_TIMER_KIND_STATIONARY: u64 =
-    crate::imui::fnv1a64(b"fret-ui-kit.imui.hover.timer.stationary.v1");
-const HOVER_TIMER_KIND_DELAY_SHORT: u64 =
-    crate::imui::fnv1a64(b"fret-ui-kit.imui.hover.timer.delay_short.v1");
-const HOVER_TIMER_KIND_DELAY_NORMAL: u64 =
-    crate::imui::fnv1a64(b"fret-ui-kit.imui.hover.timer.delay_normal.v1");
-
-pub(super) fn stationary_token_for(element: GlobalElementId) -> fret_runtime::TimerToken {
-    hover_timer_token_for(HOVER_TIMER_KIND_STATIONARY, element)
+#[derive(Debug, Clone, Copy, Default)]
+pub(super) struct HoverTimerTokens {
+    pub(super) stationary: Option<TimerToken>,
+    pub(super) delay_short: Option<TimerToken>,
+    pub(super) delay_normal: Option<TimerToken>,
 }
 
-pub(super) fn delay_short_token_for(element: GlobalElementId) -> fret_runtime::TimerToken {
-    hover_timer_token_for(HOVER_TIMER_KIND_DELAY_SHORT, element)
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum HoverTimerKind {
+    Stationary,
+    DelayShort,
+    DelayNormal,
 }
 
-pub(super) fn delay_normal_token_for(element: GlobalElementId) -> fret_runtime::TimerToken {
-    hover_timer_token_for(HOVER_TIMER_KIND_DELAY_NORMAL, element)
-}
-
-fn hover_timer_token_for(kind: u64, element: GlobalElementId) -> fret_runtime::TimerToken {
-    let mut hash = 0xcbf2_9ce4_8422_2325u64;
-    for b in kind.to_le_bytes() {
-        hash ^= b as u64;
-        hash = hash.wrapping_mul(0x0000_0100_0000_01b3u64);
+impl HoverTimerTokens {
+    pub(super) fn take_matching(&mut self, token: TimerToken) -> Option<HoverTimerKind> {
+        let (slot, kind) = if self.stationary == Some(token) {
+            (&mut self.stationary, HoverTimerKind::Stationary)
+        } else if self.delay_short == Some(token) {
+            (&mut self.delay_short, HoverTimerKind::DelayShort)
+        } else if self.delay_normal == Some(token) {
+            (&mut self.delay_normal, HoverTimerKind::DelayNormal)
+        } else {
+            return None;
+        };
+        *slot = None;
+        Some(kind)
     }
-    for b in element.0.to_le_bytes() {
-        hash ^= b as u64;
-        hash = hash.wrapping_mul(0x0000_0100_0000_01b3u64);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn matching_token_is_consumed_once() {
+        let token = TimerToken(1);
+        let mut tokens = HoverTimerTokens {
+            stationary: Some(token),
+            delay_short: Some(TimerToken(2)),
+            delay_normal: Some(TimerToken(3)),
+        };
+
+        assert_eq!(
+            tokens.take_matching(token),
+            Some(HoverTimerKind::Stationary)
+        );
+        assert_eq!(tokens.take_matching(token), None);
+        assert_eq!(tokens.delay_short, Some(TimerToken(2)));
+        assert_eq!(tokens.delay_normal, Some(TimerToken(3)));
     }
-    fret_runtime::TimerToken(hash)
+
+    #[test]
+    fn stale_token_does_not_change_current_tokens() {
+        let expected = HoverTimerTokens {
+            stationary: Some(TimerToken(1)),
+            delay_short: Some(TimerToken(2)),
+            delay_normal: Some(TimerToken(3)),
+        };
+        let mut tokens = expected;
+
+        assert_eq!(tokens.take_matching(TimerToken(99)), None);
+        assert_eq!(tokens.stationary, expected.stationary);
+        assert_eq!(tokens.delay_short, expected.delay_short);
+        assert_eq!(tokens.delay_normal, expected.delay_normal);
+    }
 }

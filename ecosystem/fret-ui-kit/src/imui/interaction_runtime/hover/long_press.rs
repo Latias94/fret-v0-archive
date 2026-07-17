@@ -1,12 +1,9 @@
-use fret_ui::action::UiActionHostExt as _;
-
 pub(super) fn emit_if_matching(
-    host: &mut dyn fret_ui::action::UiActionHost,
-    action_cx: fret_ui::action::ActionCx,
+    action_cx: &mut fret_ui::action::FocusActionCx<'_>,
     model: &fret_runtime::Model<super::super::LongPressSignalState>,
     token: fret_runtime::TimerToken,
 ) -> bool {
-    let fired = host
+    let fired = action_cx
         .update_model(model, |state| {
             if state.timer != Some(token) {
                 return false;
@@ -17,8 +14,8 @@ pub(super) fn emit_if_matching(
         })
         .unwrap_or(false);
     if fired {
-        host.record_transient_event(action_cx, crate::imui::KEY_LONG_PRESSED);
-        host.notify(action_cx);
+        action_cx.record_transient_event(crate::imui::KEY_LONG_PRESSED);
+        action_cx.notify();
     }
     fired
 }

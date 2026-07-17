@@ -8,7 +8,7 @@ use fret_docking::{
     DockHostOptions, DockPanel, DockPanelElementRegistry, DockSurface, DockSurfacePanelPlacement,
     DockSurfacePanelSnapshot, DockingPolicy,
 };
-use fret_runtime::CommandId;
+use fret_runtime::{Application, CommandId};
 use fret_ui::ElementContext;
 use fret_ui::element::{AnyElement, SemanticsDecoration, SemanticsProps};
 use fret_ui_kit::prelude::{CachedSubtreeExt, CachedSubtreeProps};
@@ -32,7 +32,7 @@ const CMD_ACTIVATE_EDITOR: &str = "cookbook.docking.activate_editor";
 const CMD_ACTIVATE_CONSOLE: &str = "cookbook.docking.activate_console";
 const PANEL_DESCRIPTION: &str = "Dock content is app-owned, while reusable panel contributions aggregate through fret_docking::DockPanelElementRegistry over the fret-docking ecosystem layer.";
 
-fn install_commands(app: &mut KernelApp) {
+fn install_commands(app: &mut Application) {
     let scope = CommandScope::Widget;
 
     app.commands_mut().register(
@@ -79,7 +79,7 @@ fn install_commands(app: &mut KernelApp) {
 struct DockingBasicsBundle;
 
 impl InstallIntoApp for DockingBasicsBundle {
-    fn install_into_app(self, app: &mut fret::app::App) {
+    fn install_into_app(self, app: &mut Application) {
         install_commands(app);
         install_docking_services(app);
         shadcn::app::install(app);
@@ -103,7 +103,7 @@ fn panel_console() -> PanelKey {
     PanelKey::new("core.console")
 }
 
-fn ensure_dock_panels(app: &mut KernelApp, surface: DockSurface) {
+fn ensure_dock_panels(app: &mut Application, surface: DockSurface) {
     surface.ensure_panel(app, &panel_hierarchy(), || DockPanel {
         title: "Hierarchy".to_string(),
         color: Color::from_srgb_hex_rgb(0x3B82F6),
@@ -155,7 +155,7 @@ fn default_dock_layout() -> DockLayout {
     )
 }
 
-fn reset_dock_layout(app: &mut KernelApp, window: AppWindowId) {
+fn reset_dock_layout(app: &mut Application, window: AppWindowId) {
     let surface = DockSurface::new(window);
     ensure_dock_panels(app, surface);
     let layout = default_dock_layout();
@@ -192,10 +192,10 @@ impl DockingBasicsPanelRegistry {
     }
 }
 
-impl DockPanelElementRegistry<KernelApp> for DockingBasicsPanelRegistry {
+impl DockPanelElementRegistry for DockingBasicsPanelRegistry {
     fn render_panel(
         &self,
-        cx: &mut ElementContext<'_, KernelApp>,
+        cx: &mut ElementContext<'_>,
         _window: AppWindowId,
         panel: &PanelKey,
     ) -> Option<AnyElement> {
@@ -232,13 +232,13 @@ struct DockingBasicsWindowState {
     window: AppWindowId,
 }
 
-fn install_docking_services(app: &mut KernelApp) {
+fn install_docking_services(app: &mut Application) {
     let surface = DockSurface::new(AppWindowId::default());
     surface.install_panel_registry(app, Arc::new(DockingBasicsPanelRegistry));
     surface.install_policy(app, Arc::new(DockingBasicsPolicy));
 }
 
-fn init_window(app: &mut KernelApp, window: AppWindowId) -> DockingBasicsWindowState {
+fn init_window(app: &mut Application, window: AppWindowId) -> DockingBasicsWindowState {
     reset_dock_layout(app, window);
     DockingBasicsWindowState { window }
 }
@@ -251,7 +251,7 @@ struct ActiveGroupStatus {
 }
 
 fn active_group_status(
-    app: &KernelApp,
+    app: &Application,
     window: AppWindowId,
     panels: &[PanelKey],
 ) -> ActiveGroupStatus {
@@ -293,7 +293,7 @@ fn status_from_snapshot(snapshot: &DockSurfacePanelSnapshot) -> ActiveGroupStatu
     }
 }
 
-fn view(cx: &mut ElementContext<'_, KernelApp>, st: &mut DockingBasicsWindowState) -> ViewElements {
+fn view(cx: &mut ElementContext<'_>, st: &mut DockingBasicsWindowState) -> ViewElements {
     let active_left =
         active_group_status(cx.app, st.window, &[panel_hierarchy(), panel_inspector()]);
     let active_right = active_group_status(cx.app, st.window, &[panel_editor(), panel_console()]);
@@ -409,10 +409,10 @@ fn view(cx: &mut ElementContext<'_, KernelApp>, st: &mut DockingBasicsWindowStat
 }
 
 fn on_command(
-    app: &mut KernelApp,
+    app: &mut Application,
     _services: &mut dyn fret_core::UiServices,
     window: AppWindowId,
-    _ui: &mut UiTree<KernelApp>,
+    _ui: &mut UiTree,
     _st: &mut DockingBasicsWindowState,
     command: &CommandId,
 ) {
@@ -439,7 +439,7 @@ fn on_command(
     let _ = surface.select_panel(app, &panel);
 }
 
-fn on_dock_op(app: &mut KernelApp, op: DockOp) {
+fn on_dock_op(app: &mut Application, op: DockOp) {
     // DockSpace emits Effect::Dock(op); the runner routes it here.
     let surface = DockSurface::new(AppWindowId::default());
     let _ = surface.host_lifecycle().on_dock_op(app, op);

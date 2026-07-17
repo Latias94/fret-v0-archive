@@ -1,7 +1,7 @@
 use std::{collections::BTreeMap, sync::Arc};
 
 use fret_core::{AppWindowId, Axis, KeyCode, Px, UiServices};
-use fret_runtime::{Model, ModelHost, PlatformCapabilities};
+use fret_runtime::{Model, PlatformCapabilities};
 use fret_ui::{
     UiTree,
     element::{AnyElement, CrossAlign, FlexProps, Length, MainAlign},
@@ -22,7 +22,7 @@ use crate::support::{
         Material3TabsGoldenCaseKindV1, Material3TabsGoldenLayoutDirectionV1,
         load_material3_tabs_golden_suite_v1,
     },
-    host::{FakeUiServices, TestHost},
+    host::{Application, FakeUiServices},
     layout::with_padding,
     theme::{apply_material_theme, apply_material_theme_rtl},
 };
@@ -44,7 +44,7 @@ pub(crate) fn run_material3_headless_tabs_suite_goldens_v1() {
                 let case_name = case.id();
                 let context = format!("{label}, {scale}, {case_name}");
 
-                let mut app = TestHost::default();
+                let mut app = Application::default();
                 app.set_global(PlatformCapabilities::default());
                 match case.layout_direction() {
                     Material3TabsGoldenLayoutDirectionV1::Ltr => {
@@ -57,7 +57,7 @@ pub(crate) fn run_material3_headless_tabs_suite_goldens_v1() {
 
                 let window = AppWindowId::default();
                 let mut services = FakeUiServices;
-                let mut ui: UiTree<TestHost> = UiTree::new();
+                let mut ui: UiTree = UiTree::new();
                 ui.set_window(window);
 
                 let primary_fixed = app.models_mut().insert(Arc::<str>::from("overview"));
@@ -65,28 +65,27 @@ pub(crate) fn run_material3_headless_tabs_suite_goldens_v1() {
                 let primary_scrollable = app.models_mut().insert(Arc::<str>::from("workspace"));
                 let secondary_scrollable = app.models_mut().insert(Arc::<str>::from("analytics"));
 
-                let render = |ui: &mut UiTree<TestHost>,
-                              app: &mut TestHost,
-                              services: &mut dyn UiServices| {
-                    fret_ui::declarative::render_root(
-                        ui,
-                        app,
-                        services,
-                        window,
-                        bounds,
-                        "tabs_root",
-                        |cx| {
-                            let content = tabs_matrix(
-                                cx,
-                                primary_fixed.clone(),
-                                secondary_fixed.clone(),
-                                primary_scrollable.clone(),
-                                secondary_scrollable.clone(),
-                            );
-                            vec![with_padding(cx, Px(24.0), content)]
-                        },
-                    )
-                };
+                let render =
+                    |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
+                        fret_ui::declarative::render_root(
+                            ui,
+                            app,
+                            services,
+                            window,
+                            bounds,
+                            "tabs_root",
+                            |cx| {
+                                let content = tabs_matrix(
+                                    cx,
+                                    primary_fixed.clone(),
+                                    secondary_fixed.clone(),
+                                    primary_scrollable.clone(),
+                                    secondary_scrollable.clone(),
+                                );
+                                vec![with_padding(cx, Px(24.0), content)]
+                            },
+                        )
+                    };
 
                 let root = render(&mut ui, &mut app, &mut services);
                 ui.set_root(root);
@@ -143,7 +142,7 @@ pub(crate) fn run_material3_headless_tabs_suite_goldens_v1() {
 }
 
 fn tabs_matrix(
-    cx: &mut ElementContext<'_, TestHost>,
+    cx: &mut ElementContext<'_>,
     primary_fixed: Model<Arc<str>>,
     secondary_fixed: Model<Arc<str>>,
     primary_scrollable: Model<Arc<str>>,
@@ -167,10 +166,7 @@ fn tabs_matrix(
     })
 }
 
-fn primary_fixed_tabs(
-    cx: &mut ElementContext<'_, TestHost>,
-    selected: Model<Arc<str>>,
-) -> AnyElement {
+fn primary_fixed_tabs(cx: &mut ElementContext<'_>, selected: Model<Arc<str>>) -> AnyElement {
     Tabs::new(selected)
         .a11y_label("Primary fixed tabs")
         .test_id("tabs-primary-fixed")

@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use fret_core::Corners;
 use fret_ui::element::{AnyElement, ContainerProps, LayoutStyle, Length, Overflow, SizeStyle};
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 
 use super::super::spec::{DisclosureKind, DisclosureSpec};
 use super::resolve_disclosure_palette;
@@ -13,8 +13,8 @@ mod metrics;
 use children::{HeaderChildrenRequest, header_children};
 use metrics::{header_border_edges, header_indicator, header_row_padding};
 
-pub(in crate::imui::disclosure_controls) fn header_row<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(in crate::imui::disclosure_controls) fn header_row(
+    cx: &mut ElementContext<'_>,
     spec: &DisclosureSpec,
     label: Arc<str>,
     open_now: bool,

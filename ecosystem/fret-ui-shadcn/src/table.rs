@@ -1,4 +1,4 @@
-use std::{marker::PhantomData, sync::Arc};
+use std::sync::Arc;
 
 use fret_core::geometry::Edges;
 use fret_core::{
@@ -8,7 +8,7 @@ use fret_ui::action::OnActivate;
 use fret_ui::element::{
     AnyElement, CrossAlign, ElementKind, FlexProps, MainAlign, Overflow, PressableProps, ScrollAxis,
 };
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 use fret_ui_kit::command::ElementCommandGatingExt as _;
 use fret_ui_kit::declarative::action_hooks::ActionHooksExt as _;
 use fret_ui_kit::declarative::current_color;
@@ -318,22 +318,22 @@ fn main_align_for_text_align(text_align: TextAlign) -> MainAlign {
     }
 }
 
-fn collect_built_table_children<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-    build: impl FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+fn collect_built_table_children(
+    cx: &mut ElementContext<'_>,
+    build: impl FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 ) -> Vec<AnyElement> {
     let mut out = Vec::new();
     build(cx, &mut out);
     out
 }
 
-fn extend_landed_table_children<H: UiHost, I, T>(
-    cx: &mut ElementContext<'_, H>,
+fn extend_landed_table_children<I, T>(
+    cx: &mut ElementContext<'_>,
     out: &mut Vec<AnyElement>,
     children: I,
 ) where
     I: IntoIterator<Item = T>,
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     for child in children {
         out.push(child.into_element(cx));
@@ -362,15 +362,14 @@ impl Table {
     }
 
     /// Builder-first variant that collects children at `into_element(cx)` time.
-    pub fn build<H: UiHost, B>(build: B) -> TableBuild<H, B>
+    pub fn build<B>(build: B) -> TableBuild<B>
     where
-        B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+        B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
     {
         TableBuild {
             build: Some(build),
             chrome: ChromeRefinement::default(),
             layout: LayoutRefinement::default(),
-            _phantom: PhantomData,
         }
     }
 
@@ -385,7 +384,7 @@ impl Table {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app);
         let text_style = table_text_style(theme);
 
@@ -414,16 +413,15 @@ impl Table {
     }
 }
 
-pub struct TableBuild<H, B> {
+pub struct TableBuild<B> {
     build: Option<B>,
     chrome: ChromeRefinement,
     layout: LayoutRefinement,
-    _phantom: PhantomData<fn() -> H>,
 }
 
-impl<H: UiHost, B> TableBuild<H, B>
+impl<B> TableBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     pub fn refine_style(mut self, style: ChromeRefinement) -> Self {
         self.chrome = self.chrome.merge(style);
@@ -436,7 +434,7 @@ where
     }
 
     #[track_caller]
-    pub fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let children =
             collect_built_table_children(cx, self.build.expect("expected table build closure"));
         Table::new(children)
@@ -446,31 +444,31 @@ where
     }
 }
 
-impl<H: UiHost, B> UiPatchTarget for TableBuild<H, B>
+impl<B> UiPatchTarget for TableBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     fn apply_ui_patch(self, patch: UiPatch) -> Self {
         self.refine_style(patch.chrome).refine_layout(patch.layout)
     }
 }
 
-impl<H: UiHost, B> UiSupportsChrome for TableBuild<H, B> where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>)
+impl<B> UiSupportsChrome for TableBuild<B> where
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>)
 {
 }
 
-impl<H: UiHost, B> UiSupportsLayout for TableBuild<H, B> where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>)
+impl<B> UiSupportsLayout for TableBuild<B> where
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>)
 {
 }
 
-impl<H: UiHost, B> IntoUiElement<H> for TableBuild<H, B>
+impl<B> IntoUiElement for TableBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     #[track_caller]
-    fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         TableBuild::into_element(self, cx)
     }
 }
@@ -488,18 +486,15 @@ impl TableHeader {
     }
 
     /// Builder-first variant that collects children at `into_element(cx)` time.
-    pub fn build<H: UiHost, B>(build: B) -> TableHeaderBuild<H, B>
+    pub fn build<B>(build: B) -> TableHeaderBuild<B>
     where
-        B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+        B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
     {
-        TableHeaderBuild {
-            build: Some(build),
-            _phantom: PhantomData,
-        }
+        TableHeaderBuild { build: Some(build) }
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app);
         let props = decl_style::container_props(
             theme,
@@ -517,17 +512,16 @@ impl TableHeader {
     }
 }
 
-pub struct TableHeaderBuild<H, B> {
+pub struct TableHeaderBuild<B> {
     build: Option<B>,
-    _phantom: PhantomData<fn() -> H>,
 }
 
-impl<H: UiHost, B> TableHeaderBuild<H, B>
+impl<B> TableHeaderBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     #[track_caller]
-    pub fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let children = collect_built_table_children(
             cx,
             self.build.expect("expected table header build closure"),
@@ -536,21 +530,21 @@ where
     }
 }
 
-impl<H: UiHost, B> UiPatchTarget for TableHeaderBuild<H, B>
+impl<B> UiPatchTarget for TableHeaderBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     fn apply_ui_patch(self, _patch: UiPatch) -> Self {
         self
     }
 }
 
-impl<H: UiHost, B> IntoUiElement<H> for TableHeaderBuild<H, B>
+impl<B> IntoUiElement for TableHeaderBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     #[track_caller]
-    fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         TableHeaderBuild::into_element(self, cx)
     }
 }
@@ -568,18 +562,15 @@ impl TableBody {
     }
 
     /// Builder-first variant that collects children at `into_element(cx)` time.
-    pub fn build<H: UiHost, B>(build: B) -> TableBodyBuild<H, B>
+    pub fn build<B>(build: B) -> TableBodyBuild<B>
     where
-        B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+        B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
     {
-        TableBodyBuild {
-            build: Some(build),
-            _phantom: PhantomData,
-        }
+        TableBodyBuild { build: Some(build) }
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app);
         let props = decl_style::container_props(
             theme,
@@ -600,17 +591,16 @@ impl TableBody {
     }
 }
 
-pub struct TableBodyBuild<H, B> {
+pub struct TableBodyBuild<B> {
     build: Option<B>,
-    _phantom: PhantomData<fn() -> H>,
 }
 
-impl<H: UiHost, B> TableBodyBuild<H, B>
+impl<B> TableBodyBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     #[track_caller]
-    pub fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let children = collect_built_table_children(
             cx,
             self.build.expect("expected table body build closure"),
@@ -619,21 +609,21 @@ where
     }
 }
 
-impl<H: UiHost, B> UiPatchTarget for TableBodyBuild<H, B>
+impl<B> UiPatchTarget for TableBodyBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     fn apply_ui_patch(self, _patch: UiPatch) -> Self {
         self
     }
 }
 
-impl<H: UiHost, B> IntoUiElement<H> for TableBodyBuild<H, B>
+impl<B> IntoUiElement for TableBodyBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     #[track_caller]
-    fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         TableBodyBuild::into_element(self, cx)
     }
 }
@@ -651,18 +641,15 @@ impl TableFooter {
     }
 
     /// Builder-first variant that collects children at `into_element(cx)` time.
-    pub fn build<H: UiHost, B>(build: B) -> TableFooterBuild<H, B>
+    pub fn build<B>(build: B) -> TableFooterBuild<B>
     where
-        B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+        B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
     {
-        TableFooterBuild {
-            build: Some(build),
-            _phantom: PhantomData,
-        }
+        TableFooterBuild { build: Some(build) }
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app);
 
         let footer_text_style = TextStyle {
@@ -705,17 +692,16 @@ impl TableFooter {
     }
 }
 
-pub struct TableFooterBuild<H, B> {
+pub struct TableFooterBuild<B> {
     build: Option<B>,
-    _phantom: PhantomData<fn() -> H>,
 }
 
-impl<H: UiHost, B> TableFooterBuild<H, B>
+impl<B> TableFooterBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     #[track_caller]
-    pub fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let children = collect_built_table_children(
             cx,
             self.build.expect("expected table footer build closure"),
@@ -724,21 +710,21 @@ where
     }
 }
 
-impl<H: UiHost, B> UiPatchTarget for TableFooterBuild<H, B>
+impl<B> UiPatchTarget for TableFooterBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     fn apply_ui_patch(self, _patch: UiPatch) -> Self {
         self
     }
 }
 
-impl<H: UiHost, B> IntoUiElement<H> for TableFooterBuild<H, B>
+impl<B> IntoUiElement for TableFooterBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     #[track_caller]
-    fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         TableFooterBuild::into_element(self, cx)
     }
 }
@@ -802,9 +788,9 @@ impl TableRow {
     }
 
     /// Builder-first variant that collects children at `into_element(cx)` time.
-    pub fn build<H: UiHost, B>(cols: u16, build: B) -> TableRowBuild<H, B>
+    pub fn build<B>(cols: u16, build: B) -> TableRowBuild<B>
     where
-        B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+        B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
     {
         TableRowBuild {
             build: Some(build),
@@ -814,7 +800,6 @@ impl TableRow {
             on_click: None,
             on_activate: None,
             border_bottom: true,
-            _phantom: PhantomData,
         }
     }
 
@@ -853,7 +838,7 @@ impl TableRow {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let cols = self.cols;
         let selected = self.selected;
         let mut enabled = self.enabled;
@@ -955,7 +940,7 @@ impl TableRow {
     }
 }
 
-pub struct TableRowBuild<H, B> {
+pub struct TableRowBuild<B> {
     build: Option<B>,
     cols: u16,
     selected: bool,
@@ -963,12 +948,11 @@ pub struct TableRowBuild<H, B> {
     on_click: Option<fret_runtime::CommandId>,
     on_activate: Option<OnActivate>,
     border_bottom: bool,
-    _phantom: PhantomData<fn() -> H>,
 }
 
-impl<H: UiHost, B> TableRowBuild<H, B>
+impl<B> TableRowBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     pub fn selected(mut self, selected: bool) -> Self {
         self.selected = selected;
@@ -1005,7 +989,7 @@ where
     }
 
     #[track_caller]
-    pub fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let mut row = TableRow::new(
             self.cols,
             collect_built_table_children(cx, self.build.expect("expected table row build closure")),
@@ -1023,21 +1007,21 @@ where
     }
 }
 
-impl<H: UiHost, B> UiPatchTarget for TableRowBuild<H, B>
+impl<B> UiPatchTarget for TableRowBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     fn apply_ui_patch(self, _patch: UiPatch) -> Self {
         self
     }
 }
 
-impl<H: UiHost, B> IntoUiElement<H> for TableRowBuild<H, B>
+impl<B> IntoUiElement for TableRowBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     #[track_caller]
-    fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         TableRowBuild::into_element(self, cx)
     }
 }
@@ -1077,16 +1061,15 @@ impl TableHead {
     }
 
     /// Builder-first variant that collects children at `into_element(cx)` time.
-    pub fn build<H: UiHost, B>(build: B) -> TableHeadBuild<H, B>
+    pub fn build<B>(build: B) -> TableHeadBuild<B>
     where
-        B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+        B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
     {
         TableHeadBuild {
             build: Some(build),
             chrome: ChromeRefinement::default(),
             layout: LayoutRefinement::default(),
             text_align: TextAlign::Start,
-            _phantom: PhantomData,
         }
     }
 
@@ -1110,7 +1093,7 @@ impl TableHead {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app);
         let px = Space::N2;
         let py = Space::N0;
@@ -1207,17 +1190,16 @@ enum TableHeadRenderedContent {
     Children(Vec<AnyElement>),
 }
 
-pub struct TableHeadBuild<H, B> {
+pub struct TableHeadBuild<B> {
     build: Option<B>,
     chrome: ChromeRefinement,
     layout: LayoutRefinement,
     text_align: TextAlign,
-    _phantom: PhantomData<fn() -> H>,
 }
 
-impl<H: UiHost, B> TableHeadBuild<H, B>
+impl<B> TableHeadBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     pub fn text_align(mut self, align: TextAlign) -> Self {
         self.text_align = align;
@@ -1239,7 +1221,7 @@ where
     }
 
     #[track_caller]
-    pub fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let children = collect_built_table_children(
             cx,
             self.build.expect("expected table head build closure"),
@@ -1252,31 +1234,31 @@ where
     }
 }
 
-impl<H: UiHost, B> UiPatchTarget for TableHeadBuild<H, B>
+impl<B> UiPatchTarget for TableHeadBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     fn apply_ui_patch(self, patch: UiPatch) -> Self {
         self.refine_style(patch.chrome).refine_layout(patch.layout)
     }
 }
 
-impl<H: UiHost, B> UiSupportsChrome for TableHeadBuild<H, B> where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>)
+impl<B> UiSupportsChrome for TableHeadBuild<B> where
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>)
 {
 }
 
-impl<H: UiHost, B> UiSupportsLayout for TableHeadBuild<H, B> where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>)
+impl<B> UiSupportsLayout for TableHeadBuild<B> where
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>)
 {
 }
 
-impl<H: UiHost, B> IntoUiElement<H> for TableHeadBuild<H, B>
+impl<B> IntoUiElement for TableHeadBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     #[track_caller]
-    fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         TableHeadBuild::into_element(self, cx)
     }
 }
@@ -1303,9 +1285,9 @@ impl TableCell {
     }
 
     /// Builder-first variant that late-lands a single child at `into_element(cx)` time.
-    pub fn build<H: UiHost, T>(child: T) -> TableCellBuild<H, T>
+    pub fn build<T>(child: T) -> TableCellBuild<T>
     where
-        T: IntoUiElement<H>,
+        T: IntoUiElement,
     {
         TableCellBuild {
             child,
@@ -1313,7 +1295,6 @@ impl TableCell {
             chrome: ChromeRefinement::default(),
             layout: LayoutRefinement::default(),
             text_align: None,
-            _phantom: PhantomData,
         }
     }
 
@@ -1346,7 +1327,7 @@ impl TableCell {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app);
         let px = Space::N2;
         let py = Space::N2;
@@ -1430,18 +1411,17 @@ impl TableCell {
     }
 }
 
-pub struct TableCellBuild<H, T> {
+pub struct TableCellBuild<T> {
     child: T,
     col_span: Option<u16>,
     chrome: ChromeRefinement,
     layout: LayoutRefinement,
     text_align: Option<TextAlign>,
-    _phantom: PhantomData<fn() -> H>,
 }
 
-impl<H: UiHost, T> TableCellBuild<H, T>
+impl<T> TableCellBuild<T>
 where
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     pub fn col_span(mut self, span: u16) -> Self {
         self.col_span = Some(span.max(1));
@@ -1468,8 +1448,8 @@ where
     }
 
     #[track_caller]
-    pub fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
-        let child = IntoUiElement::into_element(self.child, cx);
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
+        let child = <T as IntoUiElement>::into_element(self.child, cx);
         let mut cell = TableCell::new(child)
             .refine_style(self.chrome)
             .refine_layout(self.layout);
@@ -1483,24 +1463,24 @@ where
     }
 }
 
-impl<H: UiHost, T> UiPatchTarget for TableCellBuild<H, T>
+impl<T> UiPatchTarget for TableCellBuild<T>
 where
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     fn apply_ui_patch(self, patch: UiPatch) -> Self {
         self.refine_style(patch.chrome).refine_layout(patch.layout)
     }
 }
 
-impl<H: UiHost, T> UiSupportsChrome for TableCellBuild<H, T> where T: IntoUiElement<H> {}
-impl<H: UiHost, T> UiSupportsLayout for TableCellBuild<H, T> where T: IntoUiElement<H> {}
+impl<T> UiSupportsChrome for TableCellBuild<T> where T: IntoUiElement {}
+impl<T> UiSupportsLayout for TableCellBuild<T> where T: IntoUiElement {}
 
-impl<H: UiHost, T> IntoUiElement<H> for TableCellBuild<H, T>
+impl<T> IntoUiElement for TableCellBuild<T>
 where
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     #[track_caller]
-    fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         TableCellBuild::into_element(self, cx)
     }
 }
@@ -1531,18 +1511,15 @@ impl TableCaption {
     }
 
     /// Builder-first variant that collects children at `into_element(cx)` time.
-    pub fn build<H: UiHost, B>(build: B) -> TableCaptionBuild<H, B>
+    pub fn build<B>(build: B) -> TableCaptionBuild<B>
     where
-        B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+        B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
     {
-        TableCaptionBuild {
-            build: Some(build),
-            _phantom: PhantomData,
-        }
+        TableCaptionBuild { build: Some(build) }
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app);
 
         let props = decl_style::container_props(
@@ -1599,17 +1576,16 @@ enum TableCaptionRenderedContent {
     Children(Vec<AnyElement>),
 }
 
-pub struct TableCaptionBuild<H, B> {
+pub struct TableCaptionBuild<B> {
     build: Option<B>,
-    _phantom: PhantomData<fn() -> H>,
 }
 
-impl<H: UiHost, B> TableCaptionBuild<H, B>
+impl<B> TableCaptionBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     #[track_caller]
-    pub fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let children = collect_built_table_children(
             cx,
             self.build.expect("expected table caption build closure"),
@@ -1618,32 +1594,32 @@ where
     }
 }
 
-impl<H: UiHost, B> UiPatchTarget for TableCaptionBuild<H, B>
+impl<B> UiPatchTarget for TableCaptionBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     fn apply_ui_patch(self, _patch: UiPatch) -> Self {
         self
     }
 }
 
-impl<H: UiHost, B> IntoUiElement<H> for TableCaptionBuild<H, B>
+impl<B> IntoUiElement for TableCaptionBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     #[track_caller]
-    fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         TableCaptionBuild::into_element(self, cx)
     }
 }
 
-pub fn table<H: UiHost, I, F, T>(
+pub fn table<I, F, T>(
     f: F,
-) -> TableBuild<H, impl FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>)>
+) -> TableBuild<impl FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>)>
 where
-    F: FnOnce(&mut ElementContext<'_, H>) -> I,
+    F: FnOnce(&mut ElementContext<'_>) -> I,
     I: IntoIterator<Item = T>,
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     Table::build(move |cx, out| {
         let children = f(cx);
@@ -1651,13 +1627,13 @@ where
     })
 }
 
-pub fn table_header<H: UiHost, I, F, T>(
+pub fn table_header<I, F, T>(
     f: F,
-) -> TableHeaderBuild<H, impl FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>)>
+) -> TableHeaderBuild<impl FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>)>
 where
-    F: FnOnce(&mut ElementContext<'_, H>) -> I,
+    F: FnOnce(&mut ElementContext<'_>) -> I,
     I: IntoIterator<Item = T>,
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     TableHeader::build(move |cx, out| {
         let children = f(cx);
@@ -1665,13 +1641,13 @@ where
     })
 }
 
-pub fn table_body<H: UiHost, I, F, T>(
+pub fn table_body<I, F, T>(
     f: F,
-) -> TableBodyBuild<H, impl FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>)>
+) -> TableBodyBuild<impl FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>)>
 where
-    F: FnOnce(&mut ElementContext<'_, H>) -> I,
+    F: FnOnce(&mut ElementContext<'_>) -> I,
     I: IntoIterator<Item = T>,
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     TableBody::build(move |cx, out| {
         let children = f(cx);
@@ -1679,13 +1655,13 @@ where
     })
 }
 
-pub fn table_footer<H: UiHost, I, F, T>(
+pub fn table_footer<I, F, T>(
     f: F,
-) -> TableFooterBuild<H, impl FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>)>
+) -> TableFooterBuild<impl FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>)>
 where
-    F: FnOnce(&mut ElementContext<'_, H>) -> I,
+    F: FnOnce(&mut ElementContext<'_>) -> I,
     I: IntoIterator<Item = T>,
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     TableFooter::build(move |cx, out| {
         let children = f(cx);
@@ -1693,14 +1669,14 @@ where
     })
 }
 
-pub fn table_row<H: UiHost, I, F, T>(
+pub fn table_row<I, F, T>(
     cols: u16,
     f: F,
-) -> TableRowBuild<H, impl FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>)>
+) -> TableRowBuild<impl FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>)>
 where
-    F: FnOnce(&mut ElementContext<'_, H>) -> I,
+    F: FnOnce(&mut ElementContext<'_>) -> I,
     I: IntoIterator<Item = T>,
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     TableRow::build(cols, move |cx, out| {
         let children = f(cx);
@@ -1715,13 +1691,13 @@ where
     TableHead::new(text)
 }
 
-pub fn table_head_children<H: UiHost, I, F, T>(
+pub fn table_head_children<I, F, T>(
     f: F,
-) -> TableHeadBuild<H, impl FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>)>
+) -> TableHeadBuild<impl FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>)>
 where
-    F: FnOnce(&mut ElementContext<'_, H>) -> I,
+    F: FnOnce(&mut ElementContext<'_>) -> I,
     I: IntoIterator<Item = T>,
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     TableHead::build(move |cx, out| {
         let children = f(cx);
@@ -1729,9 +1705,9 @@ where
     })
 }
 
-pub fn table_cell<H: UiHost, T>(child: T) -> TableCellBuild<H, T>
+pub fn table_cell<T>(child: T) -> TableCellBuild<T>
 where
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     TableCell::build(child)
 }
@@ -1743,13 +1719,13 @@ where
     TableCaption::new(text)
 }
 
-pub fn table_caption_children<H: UiHost, I, F, T>(
+pub fn table_caption_children<I, F, T>(
     f: F,
-) -> TableCaptionBuild<H, impl FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>)>
+) -> TableCaptionBuild<impl FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>)>
 where
-    F: FnOnce(&mut ElementContext<'_, H>) -> I,
+    F: FnOnce(&mut ElementContext<'_>) -> I,
     I: IntoIterator<Item = T>,
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     TableCaption::build(move |cx, out| {
         let children = f(cx);
@@ -1762,8 +1738,8 @@ mod tests {
     use super::*;
 
     use crate::checkbox::Checkbox;
-    use fret_app::App;
     use fret_core::{AppWindowId, Color, Point, Px, Rect, Size};
+    use fret_runtime::Application;
     use fret_ui::element::{
         ContainerProps, ElementKind, Length, MarginEdge, Overflow, SpacingLength, TextProps,
     };
@@ -1882,7 +1858,7 @@ mod tests {
     #[test]
     fn table_root_defaults_to_w_full_but_allows_overrides() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(400.0), Px(300.0)),
@@ -1917,7 +1893,7 @@ mod tests {
     #[test]
     fn table_build_children_macro_accepts_host_bound_builders() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(400.0), Px(300.0)),
@@ -1947,7 +1923,7 @@ mod tests {
     #[test]
     fn table_build_push_ui_accepts_host_bound_builders() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(400.0), Px(300.0)),
@@ -1976,7 +1952,7 @@ mod tests {
     #[test]
     fn table_cell_build_push_ui_accepts_host_bound_child() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(400.0), Px(300.0)),
@@ -1997,7 +1973,7 @@ mod tests {
     #[test]
     fn table_cell_build_ui_builder_path_late_lands_child() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(400.0), Px(300.0)),
@@ -2020,7 +1996,7 @@ mod tests {
     #[test]
     fn table_build_ui_builder_path_applies_layout_patches() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(400.0), Px(300.0)),
@@ -2048,7 +2024,7 @@ mod tests {
     #[test]
     fn table_body_clears_last_row_border_bottom() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(400.0), Px(300.0)),
@@ -2120,7 +2096,7 @@ mod tests {
     #[test]
     fn table_applies_text_sm_defaults_to_unstyled_text_cells() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(400.0), Px(300.0)),
@@ -2167,7 +2143,7 @@ mod tests {
     #[test]
     fn table_cell_preserves_shared_text_role_contracts() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(400.0), Px(300.0)),
@@ -2198,7 +2174,7 @@ mod tests {
     #[test]
     fn table_head_children_apply_header_typography_to_plain_text() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(400.0), Px(300.0)),
@@ -2230,7 +2206,7 @@ mod tests {
     #[test]
     fn table_head_children_preserve_shared_text_role_contracts() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(400.0), Px(300.0)),
@@ -2256,7 +2232,7 @@ mod tests {
     #[test]
     fn table_head_children_helper_accepts_late_landed_children() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(400.0), Px(300.0)),
@@ -2281,7 +2257,7 @@ mod tests {
     #[test]
     fn table_caption_scopes_inherited_text_style_without_leaf_overrides() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(400.0), Px(300.0)),
@@ -2324,7 +2300,7 @@ mod tests {
     #[test]
     fn table_caption_children_scope_inherited_text_style_without_leaf_overrides() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(400.0), Px(300.0)),
@@ -2357,7 +2333,7 @@ mod tests {
     #[test]
     fn table_head_checkbox_children_drop_right_padding_without_dom_baseline_transform() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(400.0), Px(300.0)),
@@ -2386,7 +2362,7 @@ mod tests {
     #[test]
     fn table_head_checkbox_descendant_drops_right_padding() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(400.0), Px(300.0)),
@@ -2413,7 +2389,7 @@ mod tests {
     #[test]
     fn table_cell_checkbox_child_drops_right_padding_without_dom_baseline_transform() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(400.0), Px(300.0)),
@@ -2444,7 +2420,7 @@ mod tests {
     #[test]
     fn table_cell_checkbox_child_uses_auto_vertical_margins_for_mixed_height_rows() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(400.0), Px(300.0)),
@@ -2469,7 +2445,7 @@ mod tests {
     #[test]
     fn table_cell_text_align_end_aligns_non_text_child_roots_without_fill_width_wrapper() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(400.0), Px(300.0)),
@@ -2511,7 +2487,7 @@ mod tests {
     #[test]
     fn table_footer_defaults_to_font_medium_for_plain_text() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(400.0), Px(300.0)),
@@ -2586,8 +2562,8 @@ mod tests {
         }
 
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         crate::shadcn_themes::apply_shadcn_new_york(
@@ -2606,8 +2582,8 @@ mod tests {
         let bg_out: Rc<Cell<Option<Color>>> = Rc::new(Cell::new(None));
 
         fn render_frame(
-            ui: &mut UiTree<App>,
-            app: &mut App,
+            ui: &mut UiTree,
+            app: &mut Application,
             services: &mut dyn fret_core::UiServices,
             window: AppWindowId,
             bounds: Rect,

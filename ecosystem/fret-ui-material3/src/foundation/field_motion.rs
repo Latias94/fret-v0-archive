@@ -2,7 +2,6 @@
 
 use fret_core::{Color, Edges, Px};
 use fret_ui::Theme;
-use fret_ui::UiHost;
 use fret_ui::elements::ElementContext;
 
 use crate::foundation::motion_roles::{MaterialMotionRole, material_motion_spring_in_scope};
@@ -34,8 +33,8 @@ pub(crate) struct FieldMotionSprings {
     pub slow_effects: SpringSpec,
 }
 
-pub(crate) fn field_motion_springs_in_scope<H: UiHost>(
-    cx: &ElementContext<'_, H>,
+pub(crate) fn field_motion_springs_in_scope(
+    cx: &ElementContext<'_>,
     theme: &Theme,
 ) -> FieldMotionSprings {
     FieldMotionSprings {
@@ -129,8 +128,8 @@ impl AnimatedColor {
     }
 }
 
-pub(crate) fn field_motion_frame<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(crate) fn field_motion_frame(
+    cx: &mut ElementContext<'_>,
     targets: FieldMotionTargets,
 ) -> FieldMotionFrame {
     let now_frame = cx.frame_id.0;

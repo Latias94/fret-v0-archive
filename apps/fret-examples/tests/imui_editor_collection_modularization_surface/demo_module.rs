@@ -26,9 +26,9 @@ pub(super) fn assert_demo_module_routing(demo_source: &str) {
 
     for needle in [
         "fn editor_material_shading_items() -> Arc<[EnumSelectItem]> {",
-        "fn named_demo_state<H: UiHost, S: Clone + 'static>(",
-        "fn editor_demo_value_model<H: UiHost>(",
-        "fn editor_demo_transform_outcome_model<H: UiHost>(",
+        "fn named_demo_state<S: Clone + 'static>(",
+        "fn editor_demo_value_model(",
+        "fn editor_demo_transform_outcome_model(",
         "struct GradientDemoStop",
         "fn editor_demo_name_assist_items(",
         "fn editor_demo_search_assist_items(",

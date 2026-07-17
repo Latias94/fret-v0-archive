@@ -1,5 +1,5 @@
 use fret_core::AppWindowId;
-use fret_runtime::{CreateWindowKind, CreateWindowRequest, UiHost};
+use fret_runtime::{CreateWindowKind, CreateWindowRequest};
 
 use crate::dock::DockManager;
 
@@ -9,8 +9,8 @@ use super::tear_off::{
     DockFloatingOsWindowRegistry, DockTearOffCompletion, DockTearOffKind, DockTearOffMachine,
 };
 
-pub(super) fn handle_dock_window_created<H: UiHost>(
-    app: &mut H,
+pub(super) fn handle_dock_window_created(
+    app: &mut fret_runtime::Application,
     request: &CreateWindowRequest,
     new_window: AppWindowId,
 ) -> bool {
@@ -22,8 +22,8 @@ pub(super) fn handle_dock_window_created<H: UiHost>(
     )
 }
 
-pub(super) fn queue_dock_window_created<H: UiHost>(
-    app: &mut H,
+pub(super) fn queue_dock_window_created(
+    app: &mut fret_runtime::Application,
     request: &CreateWindowRequest,
     new_window: AppWindowId,
 ) -> bool {
@@ -35,8 +35,8 @@ pub(super) fn queue_dock_window_created<H: UiHost>(
     )
 }
 
-fn handle_dock_window_created_with_close_dispatch<H: UiHost>(
-    app: &mut H,
+fn handle_dock_window_created_with_close_dispatch(
+    app: &mut fret_runtime::Application,
     request: &CreateWindowRequest,
     new_window: AppWindowId,
     close_dispatch: CloseWindowDispatch,

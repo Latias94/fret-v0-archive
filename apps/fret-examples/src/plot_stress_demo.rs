@@ -1,5 +1,4 @@
 use anyhow::Context as _;
-use fret_app::{App, Effect, WindowRequest};
 use fret_core::{AppWindowId, Event};
 use fret_launch::{
     FnDriver, WindowCreateSpec, WinitEventContext, WinitHotReloadContext, WinitRenderContext,
@@ -12,6 +11,7 @@ use fret_plot::models::{LinePlotModel, LineSeries};
 use fret_plot::series::Series;
 use fret_plot::style::LinePlotStyle;
 use fret_render::{Renderer, WgpuContext};
+use fret_runtime::{Application, Effect, WindowRequest};
 use fret_runtime::{Model, PlatformCapabilities};
 use fret_ui::{UiTree, declarative};
 use std::sync::Arc;
@@ -34,7 +34,7 @@ const DEFAULT_POINTS: usize = 200_000;
 const DEFAULT_SERIES: usize = 3;
 
 pub struct PlotStressWindowState {
-    ui: UiTree<App>,
+    ui: UiTree,
     root: Option<fret_core::NodeId>,
     models: PlotStressModelOwner,
     max_frames: Option<u64>,
@@ -51,7 +51,7 @@ struct PlotStressModelOwner {
 }
 
 impl PlotStressModelOwner {
-    fn new(app: &mut App, points: usize, series: usize) -> Self {
+    fn new(app: &mut Application, points: usize, series: usize) -> Self {
         Self {
             plot: LinePlotPanelBinding::new(
                 app,
@@ -65,15 +65,15 @@ impl PlotStressModelOwner {
         self.plot.clone()
     }
 
-    fn animate_enabled(&self, app: &App) -> bool {
+    fn animate_enabled(&self, app: &Application) -> bool {
         self.animate.read_ref(app, |value| *value).unwrap_or(false)
     }
 
-    fn toggle_animate(&self, app: &mut App) {
+    fn toggle_animate(&self, app: &mut Application) {
         let _ = self.animate.update(app, |value, _cx| *value = !*value);
     }
 
-    fn shift_plot_bounds_for_animation(&self, app: &mut App, frame: u64) {
+    fn shift_plot_bounds_for_animation(&self, app: &mut Application, frame: u64) {
         let _ = self.plot.update_model(app, |model, _cx| {
             let span = (model.data_bounds.x_max - model.data_bounds.x_min).max(1e-6);
             let shift = span * 0.05;
@@ -171,7 +171,7 @@ impl PlotStressDriver {
         LinePlotModel::from_series_with_bounds(out, bounds)
     }
 
-    fn maybe_animate_bounds(state: &mut PlotStressWindowState, app: &mut App) {
+    fn maybe_animate_bounds(state: &mut PlotStressWindowState, app: &mut Application) {
         if !state.models.animate_enabled(app) {
             return;
         }
@@ -189,7 +189,7 @@ impl PlotStressDriver {
 
 fn gpu_ready(
     _driver: &mut PlotStressDriver,
-    _app: &mut App,
+    _app: &mut Application,
     _context: &WgpuContext,
     renderer: &mut Renderer,
 ) {
@@ -198,12 +198,12 @@ fn gpu_ready(
 
 fn create_window_state(
     driver: &mut PlotStressDriver,
-    app: &mut App,
+    app: &mut Application,
     window: AppWindowId,
 ) -> PlotStressWindowState {
     let models = PlotStressModelOwner::new(app, driver.points, driver.series);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     PlotStressWindowState {
@@ -235,7 +235,7 @@ fn hot_reload_window(
 
 fn gpu_frame_prepare(
     driver: &mut PlotStressDriver,
-    app: &mut App,
+    app: &mut Application,
     window: fret_core::AppWindowId,
     state: &mut PlotStressWindowState,
     context: &WgpuContext,
@@ -436,7 +436,7 @@ fn render(driver: &mut PlotStressDriver, context: WinitRenderContext<'_, PlotStr
 
 fn window_create_spec(
     _driver: &mut PlotStressDriver,
-    app: &mut App,
+    app: &mut Application,
     request: &fret_app::CreateWindowRequest,
 ) -> Option<WindowCreateSpec> {
     None
@@ -444,7 +444,7 @@ fn window_create_spec(
 
 fn window_created(
     _driver: &mut PlotStressDriver,
-    app: &mut App,
+    app: &mut Application,
     request: &fret_app::CreateWindowRequest,
     new_window: AppWindowId,
 ) {
@@ -526,7 +526,7 @@ pub fn run() -> anyhow::Result<()> {
         }
     }
 
-    let mut app = App::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
 
     let config = WinitRunnerConfig {

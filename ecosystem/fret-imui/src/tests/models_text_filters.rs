@@ -14,14 +14,14 @@ fn input_text_named_filters_transform_and_reject_text_input() {
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
 
     let model = app.models_mut().insert(String::new());
     let changed = Rc::new(Cell::new(false));
 
-    let render = |cx: &mut ElementContext<'_, TestHost>, changed_out: &Rc<Cell<bool>>| {
+    let render = |cx: &mut ElementContext<'_>, changed_out: &Rc<Cell<bool>>| {
         crate::imui_raw(cx, |ui| {
             changed_out.set(
                 ui.input_text_model_with_options(
@@ -54,7 +54,7 @@ fn input_text_named_filters_transform_and_reject_text_input() {
     text_input_event(&mut ui, &mut app, &mut services, "ab c\tD1");
     assert_eq!(app.models().get_cloned(&model).as_deref(), Some("ABCD1"));
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let changed_out = changed.clone();
     let _root = run_frame(
         &mut ui,
@@ -79,7 +79,7 @@ fn input_text_numeric_filters_match_imgui_named_sets() {
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
 
@@ -87,7 +87,7 @@ fn input_text_numeric_filters_match_imgui_named_sets() {
     let scientific = app.models_mut().insert(String::new());
     let hexadecimal = app.models_mut().insert(String::new());
 
-    let render = |cx: &mut ElementContext<'_, TestHost>| {
+    let render = |cx: &mut ElementContext<'_>| {
         crate::imui_raw(cx, |ui| {
             ui.vertical(|ui| {
                 let _ = ui.input_text_model_with_options(
@@ -182,7 +182,7 @@ fn input_text_custom_filter_runs_after_named_filters() {
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
 

@@ -1,9 +1,9 @@
 use super::*;
 
-impl<H: UiHost> UiTree<H> {
+impl UiTree {
     pub(in crate::tree) fn prepaint_after_layout(
         &mut self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         inputs: PrepaintAfterLayoutInputs<'_>,
     ) {
         if self.inspection_active {
@@ -81,7 +81,10 @@ impl<H: UiHost> UiTree<H> {
         }
     }
 
-    pub(in crate::tree) fn prepaint_after_layout_stable_frame(&mut self, app: &mut H) {
+    pub(in crate::tree) fn prepaint_after_layout_stable_frame(
+        &mut self,
+        app: &mut fret_runtime::Application,
+    ) {
         if self.inspection_active {
             self.interaction_cache.invalidate_recording();
             self.clear_hit_test_bounds_frame_products();

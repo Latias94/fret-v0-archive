@@ -1,6 +1,6 @@
 use fret_core::CursorIcon;
 use fret_runtime::DragKindId;
-use fret_ui::{ElementContext, GlobalElementId, UiHost};
+use fret_ui::{ElementContext, GlobalElementId};
 
 mod down;
 mod move_phase;
@@ -13,8 +13,8 @@ pub(super) struct ResizeHandlePointerInput {
     pub(super) enable_activation: bool,
 }
 
-pub(super) fn install_resize_handle_pointer_events<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn install_resize_handle_pointer_events(
+    cx: &mut ElementContext<'_>,
     input: ResizeHandlePointerInput,
 ) {
     let ResizeHandlePointerInput {

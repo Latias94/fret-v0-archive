@@ -127,6 +127,7 @@ fn assert_custom_effect_v2_web_shared_control_binding_helper(source: &str) {
     for needle in [
         "usefret_core::scene::EffectParamsV1;",
         "usefret_runtime::{Model,ModelStore};",
+        "usefret_ui::action::ActionCx;",
         "pub(crate)structCustomEffectV2ParamSlot{",
         "pub(crate)constfnnew(vec4:usize,lane:usize)->Self",
         "pub(crate)structCustomEffectV2ParamPack{",
@@ -149,14 +150,21 @@ fn assert_custom_effect_v2_web_shared_control_binding_helper(source: &str) {
         "pub(crate)fnuv_span(&self)->&CustomEffectV2ScalarControl",
         "pub(crate)fntoggle_surface_in(&self,models:&mutModelStore)->bool",
         "pub(crate)fnreset_controls_in<C:CustomEffectV2WebVariantControls>(",
+        "pub(crate)fnreset_controls_from_action<C:CustomEffectV2WebVariantControls>(",
+        "CustomEffectV2WebVariantReset::from_action(action)",
         "structCustomEffectV2WebCommonControls{",
         "uv_span:CustomEffectV2ScalarControl,",
         "CustomEffectV2ScalarSpec::new(defaults.uv_span,0.05,1.0,0.01)",
-        "pub(crate)structCustomEffectV2WebVariantReset<'a,'models>{",
+        "enumCustomEffectV2WebResetAccess<'a,'action>{",
+        "Models(CustomEffectV2WebModelOwner<'a>),",
+        "Action(&'amutActionCx<'action>),",
+        "CustomEffectV2WebVariantReset::from_model_owner(owner)",
+        "pub(crate)structCustomEffectV2WebVariantReset<'a,'action>{",
         "pub(crate)traitCustomEffectV2WebVariantControls{",
         "fnreset_variant_controls(&self,reset:&mutCustomEffectV2WebVariantReset<'_,'_>)->bool;",
-        "controls.reset_variant_controls(&mutreset)",
+        "controls.reset_variant_controls(reset)",
         "self.models.update(",
+        "action.update_model(",
     ] {
         assert!(
             compact_source.contains(needle),
@@ -220,7 +228,7 @@ fn assert_custom_effect_v2_web_common_controls_use_binding(
         "binding.debug_input()".to_string(),
         ".toggle_surface_in(app.models_mut())".to_string(),
         ".reset_controls_in(app.models_mut(),&state.controls)".to_string(),
-        "binding_for_reset.reset_controls_in(host.models_mut(),&controls_for_reset);".to_string(),
+        "binding_for_reset.reset_controls_from_action(host,&controls_for_reset);".to_string(),
     ] {
         assert!(
             compact_source.contains(&needle),
@@ -279,6 +287,7 @@ fn assert_custom_effect_v2_web_common_controls_use_binding(
         "self.models.update::<",
         "self.models.update_any(",
         "self.models.update_any::<",
+        "host.models_mut()",
     ] {
         assert!(
             !compact_source.contains(needle),
@@ -297,6 +306,40 @@ fn assert_custom_effect_v2_web_common_controls_use_binding(
         "{} should not reintroduce raw reset helpers on DemoControls",
         contract.label
     );
+}
+
+#[test]
+fn custom_effect_v2_web_action_resets_stay_capability_scoped() {
+    for (label, source) in [
+        (
+            "custom_effect_v2_web_demo",
+            include_str!("../src/custom_effect_v2_web_demo.rs"),
+        ),
+        (
+            "custom_effect_v2_identity_web_demo",
+            include_str!("../src/custom_effect_v2_identity_web_demo.rs"),
+        ),
+        (
+            "custom_effect_v2_lut_web_demo",
+            include_str!("../src/custom_effect_v2_lut_web_demo.rs"),
+        ),
+        (
+            "custom_effect_v2_glass_chrome_web_demo",
+            include_str!("../src/custom_effect_v2_glass_chrome_web_demo.rs"),
+        ),
+    ] {
+        let compact_source = compact(source);
+        assert!(
+            compact_source.contains(
+                "binding_for_reset.reset_controls_from_action(host,&controls_for_reset);"
+            ),
+            "{label} should reset through the action-scoped binding capability"
+        );
+        assert!(
+            !compact_source.contains("host.models_mut()"),
+            "{label} should not expose the raw model store from an action callback"
+        );
+    }
 }
 
 fn assert_custom_effect_v2_glass_chrome_text_roles(source: &str) {
@@ -409,8 +452,8 @@ fn assert_liquid_glass_overlay_text_roles(source: &str) {
         "fnliquid_glass_card_title_text<'a,Cx>(",
         "Cx:AppRenderContext<'a>,",
         "text::section_chrome_label(cx,text).inherit_foreground(srgb(255,255,255,0.92))",
-        "fnlens_panel(cx:&mutElementContext<'_,App>,",
-        "implIntoUiElement<App>+use<>",
+        "fnlens_panel(cx:&mutElementContext<'_>,",
+        "implIntoUiElement+use<>",
         "lettitle=liquid_glass_overlay_text(cx,label.clone());",
         "lettitle=liquid_glass_card_title_text(cx,title);",
     ] {
@@ -462,11 +505,11 @@ fn custom_effect_v1_demo_uses_app_view_imports_with_explicit_effect_hook() {
         "usefret_ui_kit::{IntoUiElement,Space,UiSupportsLayoutas_,ui};",
         ".view::<CustomEffectV1View>()?",
         ".install_custom_effects(install_custom_effect)",
-        "fninstall_demo_theme(app:&mutApp)",
-        "fninstall_custom_effect(app:&mutApp,effects:&mutdynfret_core::CustomEffectService)",
-        "fninit(_app:&mutApp,_window:WindowId)->Self",
-        "fnview(cx:&mutElementContext<'_,App>,st:&mutCustomEffectV1State)->Ui",
-        "implIntoUiElement<App>",
+        "fninstall_demo_theme(app:&mutApplication)",
+        "fninstall_custom_effect(app:&mutApplication,effects:&mutdynfret_core::CustomEffectService)",
+        "fninit(_app:&mutApplication,_window:WindowId)->Self",
+        "fnview(cx:&mutElementContext<'_>,st:&mutCustomEffectV1State)->Ui",
+        "implIntoUiElement",
     ] {
         assert!(
             compact.contains(needle),
@@ -506,12 +549,12 @@ fn custom_effect_v2_demo_uses_app_view_imports_with_explicit_effect_hooks() {
         "fninstall_into<S:'static>(builder:UiAppBuilder<S>)->UiAppBuilder<S>",
         ".install_custom_effects(register_custom_effect)",
         ".on_gpu_ready(upload_input_image)",
-        "fninstall_app_globals(app:&mutApp)",
-        "fnregister_custom_effect(app:&mutApp,effects:&mutdynfret_core::CustomEffectService)",
-        "fnupload_input_image(app:&mutApp,context:&WgpuContext,renderer:&mutRenderer)",
-        "fninit(_app:&mutApp,_window:WindowId)->Self",
-        "fnview(cx:&mutElementContext<'_,App>,st:&mutCustomEffectV2State)->Ui",
-        "implIntoUiElement<App>",
+        "fninstall_app_globals(app:&mutApplication)",
+        "fnregister_custom_effect(app:&mutApplication,effects:&mutdynfret_core::CustomEffectService)",
+        "fnupload_input_image(app:&mutApplication,context:&WgpuContext,renderer:&mutRenderer)",
+        "fninit(_app:&mutApplication,_window:WindowId)->Self",
+        "fnview(cx:&mutElementContext<'_>,st:&mutCustomEffectV2State)->Ui",
+        "implIntoUiElement",
     ] {
         assert!(
             compact.contains(needle),
@@ -552,12 +595,12 @@ fn custom_effect_v3_demo_uses_app_view_imports_with_explicit_effect_hooks() {
         "fninstall_into<S:'static>(builder:UiAppBuilder<S>)->UiAppBuilder<S>",
         ".install_custom_effects(register_custom_effect_v3)",
         ".on_gpu_ready(upload_user0_images)",
-        "fninstall_app_globals(app:&mutApp)",
-        "fnregister_custom_effect_v3(app:&mutApp,effects:&mutdynfret_core::CustomEffectService)",
-        "fnupload_user0_images(app:&mutApp,context:&WgpuContext,renderer:&mutRenderer)",
-        "fninit(_app:&mutApp,_window:WindowId)->Self",
-        "fnview(cx:&mutElementContext<'_,App>,st:&mutState)->Ui",
-        "implIntoUiElement<App>",
+        "fninstall_app_globals(app:&mutApplication)",
+        "fnregister_custom_effect_v3(app:&mutApplication,effects:&mutdynfret_core::CustomEffectService,)",
+        "fnupload_user0_images(app:&mutApplication,context:&WgpuContext,renderer:&mutRenderer)",
+        "fninit(_app:&mutApplication,_window:WindowId)->Self",
+        "fnview(cx:&mutElementContext<'_>,st:&mutState)->Ui",
+        "implIntoUiElement",
     ] {
         assert!(
             compact.contains(needle),
@@ -597,10 +640,10 @@ fn postprocess_theme_demo_uses_app_view_imports_with_explicit_effect_hook() {
         "usefret_ui_shadcn::facadeasshadcn;",
         ".view::<ThemePostprocessView>()?",
         ".install_custom_effects(install_custom_effect)",
-        "fninstall_demo_theme(app:&mutApp)",
-        "fninstall_custom_effect(app:&mutApp,effects:&mutdynfret_core::CustomEffectService)",
-        "fninit(_app:&mutApp,_window:WindowId)->Self",
-        "implIntoUiElement<App>",
+        "fninstall_demo_theme(app:&mutApplication)",
+        "fninstall_custom_effect(app:&mutApplication,effects:&mutdynfret_core::CustomEffectService)",
+        "fninit(_app:&mutApplication,_window:WindowId)->Self",
+        "implIntoUiElement",
     ] {
         assert!(
             compact.contains(needle),
@@ -640,11 +683,11 @@ fn liquid_glass_demo_uses_app_view_imports_with_explicit_effect_hooks() {
         "usefret_ui_shadcn::facadeasshadcn;",
         ".view::<LiquidGlassView>()?",
         ".install_custom_effects(install_custom_effects)",
-        "fninstall_demo_theme(app:&mutApp)",
-        "fninstall_custom_effects(app:&mutApp,effects:&mutdynfret_core::CustomEffectService)",
-        "fninit(app:&mutApp,_window:WindowId)->Self",
-        "fnview(cx:&mutElementContext<'_,App>,st:&mutLiquidGlassState)->Ui",
-        "implIntoUiElement<App>",
+        "fninstall_demo_theme(app:&mutApplication)",
+        "fninstall_custom_effects(app:&mutApplication,effects:&mutdynfret_core::CustomEffectService)",
+        "fninit(app:&mutApplication,_window:WindowId)->Self",
+        "fnview(cx:&mutElementContext<'_>,st:&mutLiquidGlassState)->Ui",
+        "implIntoUiElement",
     ] {
         assert!(
             compact.contains(needle),

@@ -9,11 +9,11 @@ use std::sync::Arc;
 
 use fret_core::{Axis, Color, Edges, Px, SemanticsRole};
 use fret_runtime::Model;
-use fret_ui::action::{ActionCx, ActivateReason, OnActivate};
+use fret_ui::action::{ActivateReason, OnActivate};
 use fret_ui::element::{
     AnyElement, CrossAlign, FlexProps, LayoutStyle, Length, MainAlign, SizeStyle, SpacingLength,
 };
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 
 use crate::primitives::EditorDensity;
 use crate::primitives::input_group::derived_test_id;
@@ -23,8 +23,8 @@ use picker::picker_options_row;
 
 use super::super::{ColorEditPopupOptions, ColorEditPopupPicker, ColorEditPopupRuntimeOptions};
 
-pub(super) fn color_picker_options<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn color_picker_options(
+    cx: &mut ElementContext<'_>,
     current: Color,
     popup_options: ColorEditPopupOptions,
     runtime_options: ColorEditPopupRuntimeOptions,
@@ -99,8 +99,8 @@ pub(super) fn color_picker_options<H: UiHost>(
     options
 }
 
-fn alpha_bar_option<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn alpha_bar_option(
+    cx: &mut ElementContext<'_>,
     runtime_options: ColorEditPopupRuntimeOptions,
     runtime_model: Model<ColorEditPopupRuntimeOptions>,
     enabled: bool,
@@ -108,13 +108,12 @@ fn alpha_bar_option<H: UiHost>(
     test_id: Option<Arc<str>>,
 ) -> AnyElement {
     let selected = runtime_options.alpha_bar;
-    let on_activate: OnActivate =
-        Arc::new(move |host, action_cx: ActionCx, _reason: ActivateReason| {
-            let _ = host.models_mut().update(&runtime_model, |runtime| {
-                runtime.alpha_bar = !runtime.alpha_bar
-            });
-            host.request_redraw(action_cx.window);
+    let on_activate: OnActivate = Arc::new(move |action_cx, _reason: ActivateReason| {
+        let _ = action_cx.update_model(&runtime_model, |runtime| {
+            runtime.alpha_bar = !runtime.alpha_bar
         });
+        action_cx.request_redraw();
+    });
 
     option_button(
         cx,

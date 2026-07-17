@@ -3,8 +3,8 @@ use super::{
     resolve_editor_text_field_style,
 };
 use crate::primitives::EditorTokenKeys;
-use fret_app::App;
 use fret_core::{Color, Edges, Px, TextLineHeightPolicy, TextVerticalPlacement};
+use fret_runtime::Application as App;
 use fret_ui::{TextInputStyle, Theme, ThemeConfig};
 use fret_ui_kit::{ChromeRefinement, Size};
 

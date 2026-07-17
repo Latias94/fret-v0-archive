@@ -1,7 +1,7 @@
 use std::ops::{BitOr, BitOrAssign};
 
+use fret_ui::ElementContext;
 use fret_ui::element::PressableState;
-use fret_ui::{ElementContext, UiHost};
 use smallvec::SmallVec;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -56,11 +56,7 @@ impl WidgetStates {
         }
     }
 
-    pub fn from_pressable<H: UiHost>(
-        cx: &mut ElementContext<'_, H>,
-        st: PressableState,
-        enabled: bool,
-    ) -> Self {
+    pub fn from_pressable(cx: &mut ElementContext<'_>, st: PressableState, enabled: bool) -> Self {
         let mut states = Self::empty();
         states.set(WidgetState::Disabled, !enabled);
         states.set(WidgetState::Hovered, enabled && st.hovered);

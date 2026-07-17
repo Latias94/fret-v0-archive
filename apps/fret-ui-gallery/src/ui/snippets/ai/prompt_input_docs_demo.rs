@@ -64,12 +64,12 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
         .unwrap_or(false);
     let screenshot_preview = shared_preview_image_id(cx);
 
-    cx.actions().models::<act::ToggleSearch>({
+    cx.actions().handle::<act::ToggleSearch>({
         let use_web_search = use_web_search.clone();
-        move |models| {
-            models
-                .update(&use_web_search, |value| *value = !*value)
-                .is_ok()
+        move |action_cx| {
+            action_cx
+                .update_model(&use_web_search, |value| *value = !*value)
+                .is_some()
         }
     });
 
@@ -78,23 +78,19 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
         let next_message_id = next_message_id.clone();
         let model_value = model_value.clone();
         let use_web_search = use_web_search.clone();
-        move |host, action_cx, message, _reason| {
+        move |host, message, _reason| {
             let trimmed = message.text.trim();
             if trimmed.is_empty() && message.files.is_empty() {
                 return;
             }
 
             let selected_model = host
-                .models_mut()
-                .read(&model_value, Clone::clone)
-                .ok()
+                .read_model(&model_value, Clone::clone)
                 .flatten()
                 .unwrap_or_else(|| Arc::<str>::from(MODELS[0].id));
             let selected_model_name = model_name(selected_model.as_ref());
             let web_search = host
-                .models_mut()
-                .read(&use_web_search, |value| *value)
-                .ok()
+                .read_model(&use_web_search, |value| *value)
                 .unwrap_or(false);
 
             let user_text = if trimmed.is_empty() {
@@ -117,12 +113,10 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
             };
 
             let user_id = host
-                .models_mut()
-                .read(&next_message_id, |value| *value)
-                .ok()
+                .read_model(&next_message_id, |value| *value)
                 .unwrap_or(1);
             let assistant_id = user_id.saturating_add(1);
-            let _ = host.models_mut().update(&next_message_id, |value| {
+            let _ = host.update_model(&next_message_id, |value| {
                 *value = assistant_id.saturating_add(1);
             });
 
@@ -131,7 +125,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                 if web_search { "enabled" } else { "disabled" }
             ));
 
-            let _ = host.models_mut().update(&messages, |items| {
+            let _ = host.update_model(&messages, |items| {
                 items.push(ui_ai::AiMessage::new(
                     user_id,
                     ui_ai::MessageRole::User,
@@ -144,20 +138,20 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                 ));
             });
 
-            host.notify(action_cx);
-            host.request_redraw(action_cx.window);
+            host.notify();
+            host.request_redraw();
         }
     });
 
     let on_add_attachments: fret_ui::action::OnActivate = Arc::new({
         let attachments = attachments.clone();
-        move |host, action_cx, _reason| {
+        move |host, _reason| {
             let file = ui_ai::AttachmentFileData::new("docs-attachment")
                 .filename("design-brief.pdf")
                 .media_type("application/pdf")
                 .size_bytes(42_000);
             let item = ui_ai::AttachmentData::File(file);
-            let _ = host.models_mut().update(&attachments, |items| {
+            let _ = host.update_model(&attachments, |items| {
                 if items
                     .iter()
                     .any(|existing| existing.id().as_ref() == "docs-attachment")
@@ -166,14 +160,14 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                 }
                 items.push(item.clone());
             });
-            host.notify(action_cx);
-            host.request_redraw(action_cx.window);
+            host.notify();
+            host.request_redraw();
         }
     });
 
     let on_add_screenshot: fret_ui::action::OnActivate = Arc::new({
         let attachments = attachments.clone();
-        move |host, action_cx, _reason| {
+        move |host, _reason| {
             let mut file = ui_ai::AttachmentFileData::new("docs-screenshot")
                 .filename("screenshot-2026-03-22.png")
                 .media_type("image/png")
@@ -182,7 +176,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                 file = file.preview_image(preview);
             }
             let item = ui_ai::AttachmentData::File(file);
-            let _ = host.models_mut().update(&attachments, |items| {
+            let _ = host.update_model(&attachments, |items| {
                 if items
                     .iter()
                     .any(|existing| existing.id().as_ref() == "docs-screenshot")
@@ -191,8 +185,8 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                 }
                 items.push(item.clone());
             });
-            host.notify(action_cx);
-            host.request_redraw(action_cx.window);
+            host.notify();
+            host.request_redraw();
         }
     });
 
@@ -292,10 +286,9 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                     .trigger_test_id("ui-gallery-ai-prompt-input-docs-model-trigger")
                     .on_value_change({
                         let model_value = model_value.clone();
-                        move |host, _action_cx, value| {
-                            let _ = host
-                                .models_mut()
-                                .update(&model_value, |current| *current = Some(value));
+                        move |host, value| {
+                            let _ =
+                                host.update_model(&model_value, |current| *current = Some(value));
                         }
                     })
                     .trigger(ui_ai::PromptInputSelectTrigger::new())

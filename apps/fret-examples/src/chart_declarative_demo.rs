@@ -7,6 +7,7 @@ use delinea::{
 };
 use fret::app::prelude::*;
 use fret_chart::{ChartCanvasPanelBinding, chart_canvas_panel_in};
+use fret_runtime::Application;
 
 struct ChartDeclarativeView {
     chart: ChartCanvasPanelBinding,
@@ -21,7 +22,7 @@ pub fn run() -> anyhow::Result<()> {
 }
 
 impl View for ChartDeclarativeView {
-    fn init(app: &mut App, _window: WindowId) -> Self {
+    fn init(app: &mut Application, _window: WindowId) -> Self {
         let dataset_id = delinea::ids::DatasetId::new(1);
         let grid_id = delinea::ids::GridId::new(1);
         let x_axis = AxisId::new(1);

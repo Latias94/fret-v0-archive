@@ -2,15 +2,15 @@ use std::any::Any;
 use std::rc::Rc;
 
 use fret_runtime::{DragKindId, Model};
-use fret_ui::{ElementContext, GlobalElementId, UiHost};
+use fret_ui::{ElementContext, GlobalElementId};
 
 use super::super::super::store::ImUiDragDropStore;
 
 mod move_hook;
 mod up_delivery;
 
-pub(super) fn install_payload_lifecycle_hooks<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn install_payload_lifecycle_hooks(
+    cx: &mut ElementContext<'_>,
     trigger_id: GlobalElementId,
     kind: DragKindId,
     store: Model<ImUiDragDropStore>,

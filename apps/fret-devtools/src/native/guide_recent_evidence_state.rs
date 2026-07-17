@@ -1,4 +1,4 @@
-use fret_app::App;
+use fret_runtime::Application;
 
 use super::recent_evidence::{
     RecentEvidenceTarget, devtools_recent_evidence_lines_with_workflow_commands,
@@ -15,7 +15,7 @@ pub(super) struct GuideRecentEvidenceState {
 }
 
 pub(super) fn collect_guide_recent_evidence_state(
-    app: &App,
+    app: &Application,
     st: &State,
 ) -> GuideRecentEvidenceState {
     let gate_run_result_history = app

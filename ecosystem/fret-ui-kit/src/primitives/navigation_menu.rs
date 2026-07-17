@@ -12,15 +12,17 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 use crate::primitives::dismissable_layer::OnDismissiblePointerMove;
-use fret_core::{Modifiers, MouseButton, Point, PointerType, Px, Rect, Size, Transform2D};
-use fret_runtime::{CommandId, Effect, FrameId, Model, TimerToken};
-use fret_ui::action::{ActionCx, UiActionHost};
-use fret_ui::element::{AnyElement, LayoutStyle};
+use fret_core::{
+    AppWindowId, Modifiers, MouseButton, Point, PointerType, Px, Rect, Size, Transform2D,
+};
+use fret_runtime::{Application, CommandId, Effect, FrameId, Model, TimerToken};
+use fret_ui::ElementContext;
+use fret_ui::action::{ActionCx, ActivateReason};
+use fret_ui::element::AnyElement;
 use fret_ui::elements::ContinuousFrames;
 use fret_ui::elements::GlobalElementId;
 use fret_ui::overlay_placement::Side;
 use fret_ui::theme::CubicBezier;
-use fret_ui::{ElementContext, UiHost};
 
 use crate::declarative::model_watch::ModelWatchExt;
 use crate::headless::transition::TransitionTimeline;
@@ -72,8 +74,8 @@ impl NavigationMenuConfig {
 ///
 /// Radix uses an empty string to represent "closed". In Fret we use `Option<Arc<str>>` (`None`
 /// means closed).
-pub fn navigation_menu_use_value_model<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn navigation_menu_use_value_model(
+    cx: &mut ElementContext<'_>,
     controlled: Option<Model<Option<Arc<str>>>>,
     default_value: impl FnOnce() -> Option<Arc<str>>,
 ) -> crate::primitives::controllable_state::ControllableModel<Option<Arc<str>>> {
@@ -96,8 +98,8 @@ struct EntryFocusRegistry {
     first_link_ids: HashMap<Arc<str>, GlobalElementId>,
 }
 
-fn navigation_menu_entry_focus_registry<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn navigation_menu_entry_focus_registry(
+    cx: &mut ElementContext<'_>,
     root_id: GlobalElementId,
 ) -> Arc<Mutex<EntryFocusRegistry>> {
     cx.state_for(
@@ -129,8 +131,8 @@ fn find_first_focus_target(elements: &[AnyElement]) -> Option<GlobalElementId> {
 /// Registers a rendered trigger element id for the given value.
 ///
 /// Recipes can use this to position an indicator or viewport relative to the active trigger.
-pub fn navigation_menu_register_trigger_id<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn navigation_menu_register_trigger_id(
+    cx: &mut ElementContext<'_>,
     root_id: GlobalElementId,
     value: Arc<str>,
     trigger_id: GlobalElementId,
@@ -141,8 +143,8 @@ pub fn navigation_menu_register_trigger_id<H: UiHost>(
 }
 
 /// Returns the last registered trigger element id for a value.
-pub fn navigation_menu_trigger_id<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn navigation_menu_trigger_id(
+    cx: &mut ElementContext<'_>,
     root_id: GlobalElementId,
     value: &str,
 ) -> Option<GlobalElementId> {
@@ -175,8 +177,8 @@ struct IndicatorDiamondIdRegistry {
 /// This mirrors Radix's internal "viewport content map" concept: each content instance is keyed by
 /// `value` so other parts (viewport sizing, indicator, focus proxies) can look up the last known
 /// element id without reaching into recipe-local state.
-pub fn navigation_menu_register_viewport_content_id<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn navigation_menu_register_viewport_content_id(
+    cx: &mut ElementContext<'_>,
     root_id: GlobalElementId,
     value: Arc<str>,
     content_id: GlobalElementId,
@@ -187,8 +189,8 @@ pub fn navigation_menu_register_viewport_content_id<H: UiHost>(
 }
 
 /// Returns the last registered viewport content element id for a value.
-pub fn navigation_menu_viewport_content_id<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn navigation_menu_viewport_content_id(
+    cx: &mut ElementContext<'_>,
     root_id: GlobalElementId,
     value: &str,
 ) -> Option<GlobalElementId> {
@@ -201,8 +203,8 @@ pub fn navigation_menu_viewport_content_id<H: UiHost>(
 ///
 /// This mirrors the Radix `NavigationMenuViewport` element: a single panel that hosts the active
 /// content and animates its size while opening/closing.
-pub fn navigation_menu_register_viewport_panel_id<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn navigation_menu_register_viewport_panel_id(
+    cx: &mut ElementContext<'_>,
     root_id: GlobalElementId,
     viewport_panel_id: GlobalElementId,
 ) {
@@ -212,8 +214,8 @@ pub fn navigation_menu_register_viewport_panel_id<H: UiHost>(
 }
 
 /// Returns the last registered viewport panel element id for the root.
-pub fn navigation_menu_viewport_panel_id<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn navigation_menu_viewport_panel_id(
+    cx: &mut ElementContext<'_>,
     root_id: GlobalElementId,
 ) -> Option<GlobalElementId> {
     cx.state_for(root_id, ViewportPanelIdRegistry::default, |st| st.id)
@@ -222,8 +224,8 @@ pub fn navigation_menu_viewport_panel_id<H: UiHost>(
 /// Registers the indicator track element id for the root.
 ///
 /// Recipes can use this to associate diagnostics / golden assertions with the rendered indicator.
-pub fn navigation_menu_register_indicator_track_id<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn navigation_menu_register_indicator_track_id(
+    cx: &mut ElementContext<'_>,
     root_id: GlobalElementId,
     indicator_track_id: GlobalElementId,
 ) {
@@ -233,16 +235,16 @@ pub fn navigation_menu_register_indicator_track_id<H: UiHost>(
 }
 
 /// Returns the last registered indicator track element id for the root.
-pub fn navigation_menu_indicator_track_id<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn navigation_menu_indicator_track_id(
+    cx: &mut ElementContext<'_>,
     root_id: GlobalElementId,
 ) -> Option<GlobalElementId> {
     cx.state_for(root_id, IndicatorTrackIdRegistry::default, |st| st.id)
 }
 
 /// Registers the indicator diamond element id for the root.
-pub fn navigation_menu_register_indicator_diamond_id<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn navigation_menu_register_indicator_diamond_id(
+    cx: &mut ElementContext<'_>,
     root_id: GlobalElementId,
     indicator_diamond_id: GlobalElementId,
 ) {
@@ -252,35 +254,25 @@ pub fn navigation_menu_register_indicator_diamond_id<H: UiHost>(
 }
 
 /// Returns the last registered indicator diamond element id for the root.
-pub fn navigation_menu_indicator_diamond_id<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn navigation_menu_indicator_diamond_id(
+    cx: &mut ElementContext<'_>,
     root_id: GlobalElementId,
 ) -> Option<GlobalElementId> {
     cx.state_for(root_id, IndicatorDiamondIdRegistry::default, |st| st.id)
 }
 
-fn navigation_menu_viewport_content_semantics_id_in_scope<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+const NAVIGATION_MENU_VIEWPORT_CONTENT_IDENTITY_NAMESPACE: &str =
+    "fret-ui-kit.navigation-menu.viewport-content";
+
+fn navigation_menu_viewport_content_identity_key(
     root_id: GlobalElementId,
     value: &str,
-) -> GlobalElementId {
-    navigation_menu_viewport_content_pressable_with_id_props::<H>(
-        cx,
-        root_id,
-        value,
-        |_cx, _st, _id| {
-            (
-                fret_ui::element::PressableProps {
-                    layout: LayoutStyle::default(),
-                    enabled: true,
-                    focusable: false,
-                    ..Default::default()
-                },
-                Vec::new(),
-            )
-        },
+) -> (&'static str, u64, Arc<str>) {
+    (
+        NAVIGATION_MENU_VIEWPORT_CONTENT_IDENTITY_NAMESPACE,
+        root_id.0,
+        Arc::from(value),
     )
-    .id
 }
 
 /// Returns the stable semantics element id for a navigation-menu viewport content.
@@ -292,15 +284,16 @@ fn navigation_menu_viewport_content_semantics_id_in_scope<H: UiHost>(
 /// Callers should use this root-name-scoped helper rather than trying to capture the mounted
 /// content id from the overlay subtree: triggers need stable ids even while the viewport is not
 /// mounted yet.
-pub fn navigation_menu_viewport_content_semantics_id<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn navigation_menu_viewport_content_semantics_id(
+    cx: &mut ElementContext<'_>,
     root_id: GlobalElementId,
     overlay_root_name: &str,
     value: &str,
 ) -> GlobalElementId {
     let inherited = portal_inherited::PortalInherited::capture(cx);
     portal_inherited::with_root_name_inheriting(cx, overlay_root_name, inherited, |cx| {
-        navigation_menu_viewport_content_semantics_id_in_scope::<H>(cx, root_id, value)
+        let key = navigation_menu_viewport_content_identity_key(root_id, value);
+        cx.explicit_keyed_element_id(&key)
     })
 }
 
@@ -308,32 +301,31 @@ pub fn navigation_menu_viewport_content_semantics_id<H: UiHost>(
 ///
 /// Use this instead of calling `ElementContext::pressable_with_id_props` directly when you need a
 /// deterministic content element id (e.g. for trigger `aria-controls` relationships).
-pub fn navigation_menu_viewport_content_pressable_with_id_props<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn navigation_menu_viewport_content_pressable_with_id_props(
+    cx: &mut ElementContext<'_>,
     root_id: GlobalElementId,
     value: &str,
     f: impl FnOnce(
-        &mut ElementContext<'_, H>,
+        &mut ElementContext<'_>,
         fret_ui::element::PressableState,
         GlobalElementId,
     ) -> (fret_ui::element::PressableProps, Vec<AnyElement>),
 ) -> AnyElement {
     let value: Arc<str> = Arc::from(value);
-    cx.keyed(value.as_ref(), |cx| {
+    let key = navigation_menu_viewport_content_identity_key(root_id, value.as_ref());
+    cx.pressable_with_explicit_key_props(key, move |cx, st, id| {
         let value_for_registry = value.clone();
-        cx.pressable_with_id_props(move |cx, st, id| {
-            let (props, children) = f(cx, st, id);
+        let (props, children) = f(cx, st, id);
 
-            if let Some(target) = find_first_focus_target(&children) {
-                let registry = navigation_menu_entry_focus_registry(cx, root_id);
-                let mut st = registry.lock().unwrap_or_else(|e| e.into_inner());
-                st.first_link_ids
-                    .entry(value_for_registry.clone())
-                    .or_insert(target);
-            }
+        if let Some(target) = find_first_focus_target(&children) {
+            let registry = navigation_menu_entry_focus_registry(cx, root_id);
+            let mut st = registry.lock().unwrap_or_else(|e| e.into_inner());
+            st.first_link_ids
+                .entry(value_for_registry)
+                .or_insert(target);
+        }
 
-            (props, children)
-        })
+        (props, children)
     })
 }
 
@@ -347,8 +339,8 @@ struct ViewportPresentSelectionState {
 /// Radix keeps the last selected content mounted while closing so that the viewport can animate
 /// out without "snapping" to empty. Recipes pass `present=true` while the viewport overlay remains
 /// mounted (e.g. during close presence animations).
-pub fn navigation_menu_viewport_selected_value<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn navigation_menu_viewport_selected_value(
+    cx: &mut ElementContext<'_>,
     root_id: GlobalElementId,
     selected: Option<Arc<str>>,
     present: bool,
@@ -378,8 +370,8 @@ struct ViewportSizeRegistry {
 /// This is a portable replacement for Radix's viewport CSS vars
 /// `--radix-navigation-menu-viewport-{width,height}`: recipes can read these values and animate
 /// their own overlay/layout policies accordingly.
-pub fn navigation_menu_register_viewport_size<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn navigation_menu_register_viewport_size(
+    cx: &mut ElementContext<'_>,
     root_id: GlobalElementId,
     value: Arc<str>,
     size: Size,
@@ -425,8 +417,8 @@ impl Default for NavigationMenuViewportSizeOutput {
 ///
 /// This models Radix's viewport sizing behavior (CSS vars + CSS transitions) in a recipe-friendly
 /// way: it exposes a single `Size` that can be fed into layout solvers or animated wrapper panels.
-pub fn navigation_menu_viewport_size_for_transition<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn navigation_menu_viewport_size_for_transition(
+    cx: &mut ElementContext<'_>,
     root_id: GlobalElementId,
     selected: Option<Arc<str>>,
     values: &[Arc<str>],
@@ -595,8 +587,8 @@ pub struct NavigationMenuViewportOverlayRenderOutput {
 /// This is a policy helper: it computes popper placement from the active trigger id, builds an
 /// overlay root name, and submits a `dismissible_popover` request. The caller provides the visual
 /// children and animation parameters (opacity/transform) so skins can remain in recipe layers.
-pub fn navigation_menu_request_viewport_overlay<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn navigation_menu_request_viewport_overlay(
+    cx: &mut ElementContext<'_>,
     root_id: GlobalElementId,
     cfg: NavigationMenuConfig,
     value_model: Model<Option<Arc<str>>>,
@@ -606,7 +598,7 @@ pub fn navigation_menu_request_viewport_overlay<H: UiHost>(
     args: NavigationMenuViewportOverlayRequestArgs,
     on_pointer_move: Option<OnDismissiblePointerMove>,
     render: impl FnOnce(
-        &mut ElementContext<'_, H>,
+        &mut ElementContext<'_>,
         NavigationMenuViewportOverlayLayout,
     ) -> NavigationMenuViewportOverlayRenderOutput,
 ) -> Option<NavigationMenuViewportOverlayLayout> {
@@ -749,19 +741,14 @@ pub fn navigation_menu_request_viewport_overlay<H: UiHost>(
         let value_model = value_model.clone();
         let root_state = root_state.clone();
         let trigger_states = trigger_states.clone();
-        move |host: &mut dyn fret_ui::action::UiActionHost,
-              action_cx: fret_ui::action::ActionCx,
+        move |action_cx: &mut fret_ui::action::ActionCx<'_>,
               req: &mut crate::primitives::dismissable_layer::DismissRequestCx| {
             if req.default_prevented() {
                 return;
             }
 
             if req.reason == crate::primitives::dismissable_layer::DismissReason::Escape {
-                let selected = host
-                    .models_mut()
-                    .read(&value_model, |v| v.clone())
-                    .ok()
-                    .flatten();
+                let selected = action_cx.read_model(&value_model, |v| v.clone()).flatten();
                 if let Some(value) = selected {
                     let mut states = trigger_states.lock().unwrap_or_else(|e| e.into_inner());
                     let entry = states.states.entry(value).or_default();
@@ -773,7 +760,7 @@ pub fn navigation_menu_request_viewport_overlay<H: UiHost>(
             }
 
             let mut st = root_state.lock().unwrap_or_else(|e| e.into_inner());
-            st.on_item_dismiss(host, action_cx, &value_model, cfg);
+            st.on_item_dismiss(action_cx, &value_model, cfg);
         }
     });
     let policy = crate::primitives::popover::PopoverCloseAutoFocusGuardPolicy::for_variant(
@@ -793,8 +780,7 @@ pub fn navigation_menu_request_viewport_overlay<H: UiHost>(
     // auto-focus the content like a modal/menu). Prevent the default overlay autofocus outcome so
     // click-open does not focus-through into the first link.
     request.on_open_auto_focus = Some(Arc::new(
-        |_host: &mut dyn fret_ui::action::UiFocusActionHost,
-         _action_cx: fret_ui::action::ActionCx,
+        |_action_cx: &mut fret_ui::action::FocusActionCx<'_>,
          req: &mut crate::primitives::focus_scope::AutoFocusRequestCx| {
             req.prevent_default();
         },
@@ -827,8 +813,8 @@ impl NavigationMenuRoot {
 
     /// Creates a root with a controlled/uncontrolled selection model (Radix `value` /
     /// `defaultValue`).
-    pub fn new_controllable<H: UiHost>(
-        cx: &mut ElementContext<'_, H>,
+    pub fn new_controllable(
+        cx: &mut ElementContext<'_>,
         controlled: Option<Model<Option<Arc<str>>>>,
         default_value: impl FnOnce() -> Option<Arc<str>>,
     ) -> Self {
@@ -850,9 +836,9 @@ impl NavigationMenuRoot {
         self
     }
 
-    pub fn context<H: UiHost>(
+    pub fn context(
         &self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         root_id: GlobalElementId,
     ) -> NavigationMenuContext {
         let root_state: Arc<Mutex<NavigationMenuRootState>> = cx.state_for(
@@ -876,11 +862,11 @@ impl NavigationMenuRoot {
         let cfg = self.config;
         cx.timer_on_timer_for(
             root_id,
-            Arc::new(move |host, action_cx, token| {
+            Arc::new(move |action_cx, token| {
                 let mut st = root_state_for_timer
                     .lock()
                     .unwrap_or_else(|e| e.into_inner());
-                st.on_timer(host, action_cx, token, &value_model_for_timer, cfg)
+                st.on_timer(action_cx.as_action(), token, &value_model_for_timer, cfg)
             }),
         );
 
@@ -916,7 +902,7 @@ pub struct NavigationMenuContext {
 }
 
 impl NavigationMenuContext {
-    pub fn selected<H: UiHost>(&self, cx: &mut ElementContext<'_, H>) -> Option<Arc<str>> {
+    pub fn selected(&self, cx: &mut ElementContext<'_>) -> Option<Arc<str>> {
         cx.watch_model(&self.model).layout().cloned().flatten()
     }
 }
@@ -951,14 +937,14 @@ impl NavigationMenuTrigger {
     ///
     /// This helper is skin-free: pass `PressableProps` and render children in `f`.
     #[track_caller]
-    pub fn into_element<H: UiHost>(
+    pub fn into_element(
         self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         ctx: &NavigationMenuContext,
         mut pressable: fret_ui::element::PressableProps,
         pointer_region: fret_ui::element::PointerRegionProps,
         f: impl FnOnce(
-            &mut ElementContext<'_, H>,
+            &mut ElementContext<'_>,
             fret_ui::element::PressableState,
             bool,
         ) -> Vec<fret_ui::element::AnyElement>,
@@ -996,7 +982,7 @@ impl NavigationMenuTrigger {
         pressable.a11y.expanded = Some(is_open);
         if pressable.a11y.controls_element.is_none() {
             let overlay_root_name = OverlayController::popover_root_name(root_id);
-            let content_id = navigation_menu_viewport_content_semantics_id::<H>(
+            let content_id = navigation_menu_viewport_content_semantics_id(
                 cx,
                 root_id,
                 overlay_root_name.as_str(),
@@ -1011,7 +997,7 @@ impl NavigationMenuTrigger {
                 let root_state_for_pointer_move = root_state.clone();
                 let value_for_pointer_move = value_model.clone();
                 let item_value_for_pointer_move = item_value.clone();
-                cx.pointer_region_on_pointer_move(Arc::new(move |host, action_cx, mv| {
+                cx.pointer_region_on_pointer_move(Arc::new(move |action_cx, mv| {
                     let mut states = trigger_states_for_pointer_move
                         .lock()
                         .unwrap_or_else(|e| e.into_inner());
@@ -1023,10 +1009,8 @@ impl NavigationMenuTrigger {
                     {
                         NavigationMenuTriggerPointerMoveAction::Ignore => false,
                         NavigationMenuTriggerPointerMoveAction::Open => {
-                            let was_open_before = host
-                                .models_mut()
-                                .read(&value_for_pointer_move, |v| v.clone())
-                                .ok()
+                            let was_open_before = action_cx
+                                .read_model(&value_for_pointer_move, |v| v.clone())
                                 .flatten()
                                 .is_some_and(|v| {
                                     v.as_ref() == item_value_for_pointer_move.as_ref()
@@ -1035,16 +1019,13 @@ impl NavigationMenuTrigger {
                                 .lock()
                                 .unwrap_or_else(|e| e.into_inner());
                             root.on_trigger_enter(
-                                host,
-                                action_cx,
+                                action_cx.as_action(),
                                 &value_for_pointer_move,
                                 item_value_for_pointer_move.clone(),
                                 cfg,
                             );
-                            let opened_by_pointer_move = host
-                                .models_mut()
-                                .read(&value_for_pointer_move, |v| v.clone())
-                                .ok()
+                            let opened_by_pointer_move = action_cx
+                                .read_model(&value_for_pointer_move, |v| v.clone())
                                 .flatten()
                                 .is_some_and(|v| {
                                     v.as_ref() == item_value_for_pointer_move.as_ref()
@@ -1083,15 +1064,13 @@ impl NavigationMenuTrigger {
                     let trigger_states_for_escape = trigger_states.clone();
                     cx.key_on_key_down_for(
                         element,
-                        Arc::new(move |host, action_cx, it| {
+                        Arc::new(move |action_cx, it| {
                             if it.repeat || it.key != KeyCode::Escape {
                                 return false;
                             }
 
-                            let selected = host
-                                .models_mut()
-                                .read(&value_for_escape, |v| v.clone())
-                                .ok()
+                            let selected = action_cx
+                                .read_model(&value_for_escape, |v| v.clone())
                                 .flatten();
                             let Some(selected) = selected else {
                                 return false;
@@ -1100,7 +1079,7 @@ impl NavigationMenuTrigger {
                             let mut root = root_state_for_escape
                                 .lock()
                                 .unwrap_or_else(|e| e.into_inner());
-                            root.on_item_dismiss(host, action_cx, &value_for_escape, cfg);
+                            root.on_item_dismiss(action_cx.as_action(), &value_for_escape, cfg);
 
                             let mut states = trigger_states_for_escape
                                 .lock()
@@ -1120,7 +1099,7 @@ impl NavigationMenuTrigger {
                     let entry_focus_registry_for_entry_key = entry_focus_registry.clone();
                     cx.key_add_on_key_down_for(
                         element,
-                        Arc::new(move |host, action_cx, it| {
+                        Arc::new(move |action_cx, it| {
                             if it.repeat {
                                 return false;
                             }
@@ -1129,10 +1108,8 @@ impl NavigationMenuTrigger {
                                 return false;
                             }
 
-                            let selected = host
-                                .models_mut()
-                                .read(&value_for_entry_key, |v| v.clone())
-                                .ok()
+                            let selected = action_cx
+                                .read_model(&value_for_entry_key, |v| v.clone())
                                 .flatten();
                             let open = selected
                                 .as_ref()
@@ -1148,14 +1125,14 @@ impl NavigationMenuTrigger {
                                 .get(item_value_for_entry_key.as_ref())
                                 .copied();
                             if let Some(target) = target {
-                                host.request_focus(target);
+                                action_cx.request_focus(target);
                             } else {
-                                host.dispatch_command(
-                                    Some(action_cx.window),
+                                action_cx.dispatch_command(
                                     CommandId::from("focus.next"),
+                                    ActivateReason::Keyboard,
                                 );
                             }
-                            host.request_redraw(action_cx.window);
+                            action_cx.request_redraw();
                             true
                         }),
                     );
@@ -1165,15 +1142,13 @@ impl NavigationMenuTrigger {
                     let entry_focus_registry_for_focus_next = entry_focus_registry.clone();
                     cx.command_add_on_command_for(
                         element,
-                        Arc::new(move |host, action_cx, command| {
+                        Arc::new(move |action_cx, command| {
                             if command.as_str() != "focus.next" {
                                 return false;
                             }
 
-                            let selected = host
-                                .models_mut()
-                                .read(&value_for_focus_next, |v| v.clone())
-                                .ok()
+                            let selected = action_cx
+                                .read_model(&value_for_focus_next, |v| v.clone())
                                 .flatten();
                             let open = selected
                                 .as_ref()
@@ -1191,8 +1166,8 @@ impl NavigationMenuTrigger {
                             let Some(target) = target else {
                                 return false;
                             };
-                            host.request_focus(target);
-                            host.request_redraw(action_cx.window);
+                            action_cx.request_focus(target);
+                            action_cx.request_redraw();
                             true
                         }),
                     );
@@ -1201,18 +1176,16 @@ impl NavigationMenuTrigger {
                     let value_for_pointer_activate = value_model.clone();
                     let trigger_states_for_pointer_activate = trigger_states.clone();
                     let item_value_for_pointer_activate = item_value.clone();
-                    cx.pressable_add_on_pointer_up(Arc::new(move |host, action_cx, up| {
+                    cx.pressable_add_on_pointer_up(Arc::new(move |action_cx, up| {
                         if up.button != MouseButton::Left || !up.is_click {
                             return fret_ui::action::PressablePointerUpResult::Continue;
                         }
-                        if up.down_hit_pressable_target != Some(action_cx.target) {
+                        if up.down_hit_pressable_target != Some(action_cx.target()) {
                             return fret_ui::action::PressablePointerUpResult::Continue;
                         }
 
-                        let current = host
-                            .models_mut()
-                            .read(&value_for_pointer_activate, |v| v.clone())
-                            .ok()
+                        let current = action_cx
+                            .read_model(&value_for_pointer_activate, |v| v.clone())
                             .flatten();
                         let current_matches = current.as_ref().is_some_and(|v| {
                             v.as_ref() == item_value_for_pointer_activate.as_ref()
@@ -1245,17 +1218,14 @@ impl NavigationMenuTrigger {
                             .lock()
                             .unwrap_or_else(|e| e.into_inner());
                         root.on_item_select(
-                            host,
-                            action_cx,
+                            action_cx.as_action(),
                             &value_for_pointer_activate,
                             item_value_for_pointer_activate.clone(),
                             cfg,
                         );
 
-                        let now_open = host
-                            .models_mut()
-                            .read(&value_for_pointer_activate, |v| v.clone())
-                            .ok()
+                        let now_open = action_cx
+                            .read_model(&value_for_pointer_activate, |v| v.clone())
                             .flatten()
                             .is_some_and(|v| {
                                 v.as_ref() == item_value_for_pointer_activate.as_ref()
@@ -1282,47 +1252,42 @@ impl NavigationMenuTrigger {
                     let value_for_activate = value_model.clone();
                     let trigger_states_for_activate = trigger_states.clone();
                     let item_value_for_activate = item_value.clone();
-                    cx.pressable_add_on_activate(crate::on_activate(
-                        move |host, action_cx, _reason| {
-                            let mut root = root_state_for_activate
-                                .lock()
-                                .unwrap_or_else(|e| e.into_inner());
-                            root.on_item_select(
-                                host,
-                                action_cx,
-                                &value_for_activate,
-                                item_value_for_activate.clone(),
-                                cfg,
-                            );
+                    cx.pressable_add_on_activate(crate::on_activate(move |action_cx, _reason| {
+                        let mut root = root_state_for_activate
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner());
+                        root.on_item_select(
+                            action_cx,
+                            &value_for_activate,
+                            item_value_for_activate.clone(),
+                            cfg,
+                        );
 
-                            let now_open = host
-                                .models_mut()
-                                .read(&value_for_activate, |v| v.clone())
-                                .ok()
-                                .flatten()
-                                .is_some_and(|v| v.as_ref() == item_value_for_activate.as_ref());
+                        let now_open = action_cx
+                            .read_model(&value_for_activate, |v| v.clone())
+                            .flatten()
+                            .is_some_and(|v| v.as_ref() == item_value_for_activate.as_ref());
 
-                            let mut states = trigger_states_for_activate
-                                .lock()
-                                .unwrap_or_else(|e| e.into_inner());
-                            let entry = states
-                                .states
-                                .entry(item_value_for_activate.clone())
-                                .or_default();
-                            entry.was_click_close = !now_open;
-                            entry.opened_by_pointer_move = false;
-                            if now_open {
-                                entry.was_escape_close = false;
-                            }
-                            entry.has_pointer_move_opened = false;
-                        },
-                    ));
+                        let mut states = trigger_states_for_activate
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner());
+                        let entry = states
+                            .states
+                            .entry(item_value_for_activate.clone())
+                            .or_default();
+                        entry.was_click_close = !now_open;
+                        entry.opened_by_pointer_move = false;
+                        if now_open {
+                            entry.was_escape_close = false;
+                        }
+                        entry.has_pointer_move_opened = false;
+                    }));
 
                     let trigger_states_for_hover = trigger_states.clone();
                     let root_state_for_hover = root_state.clone();
                     let value_for_trigger = value_model.clone();
                     let item_value_for_hover = item_value.clone();
-                    cx.pressable_on_hover_change(Arc::new(move |host, action_cx, hovered| {
+                    cx.pressable_on_hover_change(Arc::new(move |action_cx, hovered| {
                         if hovered {
                             // Radix clears the escape/click close gates on pointer enter so a
                             // subsequent pointer move can reopen the menu. Mirror that behavior
@@ -1344,7 +1309,7 @@ impl NavigationMenuTrigger {
                         let mut root = root_state_for_hover
                             .lock()
                             .unwrap_or_else(|e| e.into_inner());
-                        root.on_trigger_leave(host, action_cx, &value_for_trigger, cfg);
+                        root.on_trigger_leave(action_cx, &value_for_trigger, cfg);
                         let mut states = trigger_states_for_hover
                             .lock()
                             .unwrap_or_else(|e| e.into_inner());
@@ -1378,11 +1343,11 @@ impl NavigationMenuContent {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(
+    pub fn into_element(
         self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         ctx: &NavigationMenuContext,
-        f: impl FnOnce(&mut ElementContext<'_, H>) -> Vec<fret_ui::element::AnyElement>,
+        f: impl FnOnce(&mut ElementContext<'_>) -> Vec<fret_ui::element::AnyElement>,
     ) -> Option<fret_ui::element::AnyElement> {
         let selected = ctx.selected(cx);
         let active = selected.as_deref() == Some(self.value.as_ref());
@@ -1456,13 +1421,13 @@ impl NavigationMenuLink {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(
+    pub fn into_element(
         self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         ctx: &NavigationMenuContext,
         mut pressable: fret_ui::element::PressableProps,
         f: impl FnOnce(
-            &mut ElementContext<'_, H>,
+            &mut ElementContext<'_>,
             fret_ui::element::PressableState,
         ) -> Vec<fret_ui::element::AnyElement>,
     ) -> fret_ui::element::AnyElement {
@@ -1488,7 +1453,7 @@ impl NavigationMenuLink {
                     |s| s.clone(),
                 );
                 let modifier_state_for_pointer = modifier_state.clone();
-                cx.pressable_add_on_pointer_down(Arc::new(move |_host, _cx, down| {
+                cx.pressable_add_on_pointer_down(Arc::new(move |_action_cx, down| {
                     use fret_ui::action::PressablePointerDownResult as R;
 
                     let suppress = navigation_menu_link_suppresses_dismiss(
@@ -1504,21 +1469,19 @@ impl NavigationMenuLink {
 
                 let root_state_for_dismiss = root_state.clone();
                 let value_for_dismiss = value_model.clone();
-                cx.pressable_add_on_activate(crate::on_activate(
-                    move |host, action_cx, _reason| {
-                        let mut st = modifier_state.lock().unwrap_or_else(|e| e.into_inner());
-                        let suppress = st.suppress_dismiss_for_next_activate;
-                        st.suppress_dismiss_for_next_activate = false;
-                        if suppress {
-                            return;
-                        }
+                cx.pressable_add_on_activate(crate::on_activate(move |action_cx, _reason| {
+                    let mut st = modifier_state.lock().unwrap_or_else(|e| e.into_inner());
+                    let suppress = st.suppress_dismiss_for_next_activate;
+                    st.suppress_dismiss_for_next_activate = false;
+                    if suppress {
+                        return;
+                    }
 
-                        let mut root = root_state_for_dismiss
-                            .lock()
-                            .unwrap_or_else(|e| e.into_inner());
-                        root.on_item_dismiss(host, action_cx, &value_for_dismiss, cfg);
-                    },
-                ));
+                    let mut root = root_state_for_dismiss
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner());
+                    root.on_item_dismiss(action_cx, &value_for_dismiss, cfg);
+                }));
             }
             f(cx, st)
         })
@@ -1532,26 +1495,19 @@ fn navigation_menu_link_suppresses_dismiss(
     (modifiers.ctrl || modifiers.meta) && !dismiss_on_ctrl_or_meta
 }
 
-fn cancel_timer(host: &mut dyn UiActionHost, token: &mut Option<TimerToken>) {
+fn cancel_timer(action_cx: &mut ActionCx<'_>, token: &mut Option<TimerToken>) {
     if let Some(token) = token.take() {
-        host.push_effect(Effect::CancelTimer { token });
+        action_cx.cancel_timer(token);
     }
 }
 
 fn arm_timer(
-    host: &mut dyn UiActionHost,
-    window: fret_core::AppWindowId,
+    action_cx: &mut ActionCx<'_>,
     after: Duration,
     token_out: &mut Option<TimerToken>,
 ) -> TimerToken {
-    cancel_timer(host, token_out);
-    let token = host.next_timer_token();
-    host.push_effect(Effect::SetTimer {
-        window: Some(window),
-        token,
-        after,
-        repeat: None,
-    });
+    cancel_timer(action_cx, token_out);
+    let token = action_cx.set_timer(after, None);
     *token_out = Some(token);
     token
 }
@@ -1563,6 +1519,12 @@ pub struct NavigationMenuRootState {
     skip_delay_timer: Option<TimerToken>,
     pending_open_value: Option<Arc<str>>,
     is_open_delayed: bool,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct NavigationMenuClosedPlan {
+    cancel_skip_delay: Option<TimerToken>,
+    arm_skip_delay_after: Option<Duration>,
 }
 
 impl Default for NavigationMenuRootState {
@@ -1582,66 +1544,61 @@ impl NavigationMenuRootState {
         self.is_open_delayed
     }
 
-    pub fn clear_timers(&mut self, host: &mut dyn UiActionHost) {
-        cancel_timer(host, &mut self.open_timer);
-        cancel_timer(host, &mut self.close_timer);
-        cancel_timer(host, &mut self.skip_delay_timer);
+    pub fn clear_timers(&mut self, action_cx: &mut ActionCx<'_>) {
+        cancel_timer(action_cx, &mut self.open_timer);
+        cancel_timer(action_cx, &mut self.close_timer);
+        cancel_timer(action_cx, &mut self.skip_delay_timer);
         self.pending_open_value = None;
     }
 
-    fn note_opened(&mut self, host: &mut dyn UiActionHost, cfg: NavigationMenuConfig) {
-        cancel_timer(host, &mut self.skip_delay_timer);
+    fn note_opened(&mut self, action_cx: &mut ActionCx<'_>, cfg: NavigationMenuConfig) {
+        cancel_timer(action_cx, &mut self.skip_delay_timer);
         // Radix only skips open delays when `skipDelayDuration > 0`.
         self.is_open_delayed = cfg.skip_delay_duration.is_zero();
     }
 
-    fn note_closed(
-        &mut self,
-        host: &mut dyn UiActionHost,
-        window: fret_core::AppWindowId,
-        cfg: NavigationMenuConfig,
-    ) {
-        cancel_timer(host, &mut self.skip_delay_timer);
+    fn prepare_closed(&mut self, cfg: NavigationMenuConfig) -> NavigationMenuClosedPlan {
+        let cancel_skip_delay = self.skip_delay_timer.take();
         self.is_open_delayed = true;
-        if cfg.skip_delay_duration.is_zero() {
-            return;
+        let arm_skip_delay_after = (!cfg.skip_delay_duration.is_zero()).then_some({
+            // While armed, match Radix's immediate-open window.
+            self.is_open_delayed = false;
+            cfg.skip_delay_duration
+        });
+        NavigationMenuClosedPlan {
+            cancel_skip_delay,
+            arm_skip_delay_after,
         }
-        // Mirror Radix: after `skipDelayDuration`, re-enable delayed opening.
-        arm_timer(
-            host,
-            window,
-            cfg.skip_delay_duration,
-            &mut self.skip_delay_timer,
-        );
-        // While the timer is armed we keep `is_open_delayed=false` (immediate-open window).
-        self.is_open_delayed = false;
+    }
+
+    fn note_closed(&mut self, action_cx: &mut ActionCx<'_>, cfg: NavigationMenuConfig) {
+        let plan = self.prepare_closed(cfg);
+        if let Some(token) = plan.cancel_skip_delay {
+            action_cx.cancel_timer(token);
+        }
+        if let Some(after) = plan.arm_skip_delay_after {
+            self.skip_delay_timer = Some(action_cx.set_timer(after, None));
+        }
     }
 
     pub fn on_trigger_enter(
         &mut self,
-        host: &mut dyn UiActionHost,
-        acx: ActionCx,
+        action_cx: &mut ActionCx<'_>,
         value_model: &Model<Option<Arc<str>>>,
         item_value: Arc<str>,
         cfg: NavigationMenuConfig,
     ) {
-        cancel_timer(host, &mut self.open_timer);
+        cancel_timer(action_cx, &mut self.open_timer);
 
-        let current = host
-            .models_mut()
-            .read(value_model, |v| v.clone())
-            .ok()
-            .flatten();
+        let current = action_cx.read_model(value_model, |v| v.clone()).flatten();
 
         // Always cancel close when entering a trigger.
-        cancel_timer(host, &mut self.close_timer);
+        cancel_timer(action_cx, &mut self.close_timer);
 
         if !self.is_open_delayed {
-            let _ = host
-                .models_mut()
-                .update(value_model, |v| *v = Some(item_value.clone()));
-            self.note_opened(host, cfg);
-            host.request_redraw(acx.window);
+            let _ = action_cx.update_model(value_model, |v| *v = Some(item_value.clone()));
+            self.note_opened(action_cx, cfg);
+            action_cx.request_redraw();
             return;
         }
 
@@ -1651,102 +1608,136 @@ impl NavigationMenuRootState {
         }
 
         self.pending_open_value = Some(item_value);
-        arm_timer(host, acx.window, cfg.delay_duration, &mut self.open_timer);
-        host.request_redraw(acx.window);
+        arm_timer(action_cx, cfg.delay_duration, &mut self.open_timer);
+        action_cx.request_redraw();
     }
 
     pub fn on_trigger_leave(
         &mut self,
-        host: &mut dyn UiActionHost,
-        acx: ActionCx,
+        action_cx: &mut ActionCx<'_>,
         value_model: &Model<Option<Arc<str>>>,
         cfg: NavigationMenuConfig,
     ) {
-        cancel_timer(host, &mut self.open_timer);
+        cancel_timer(action_cx, &mut self.open_timer);
         self.pending_open_value = None;
-        self.start_close_timer(host, acx, value_model, cfg);
+        self.start_close_timer(action_cx, value_model, cfg);
     }
 
-    pub fn on_content_enter(&mut self, host: &mut dyn UiActionHost) {
-        cancel_timer(host, &mut self.close_timer);
+    pub fn on_content_enter(&mut self, action_cx: &mut ActionCx<'_>) {
+        cancel_timer(action_cx, &mut self.close_timer);
     }
 
     pub fn on_content_leave(
         &mut self,
-        host: &mut dyn UiActionHost,
-        acx: ActionCx,
+        action_cx: &mut ActionCx<'_>,
         value_model: &Model<Option<Arc<str>>>,
         cfg: NavigationMenuConfig,
     ) {
-        self.start_close_timer(host, acx, value_model, cfg);
+        self.start_close_timer(action_cx, value_model, cfg);
     }
 
     fn start_close_timer(
         &mut self,
-        host: &mut dyn UiActionHost,
-        acx: ActionCx,
+        action_cx: &mut ActionCx<'_>,
         value_model: &Model<Option<Arc<str>>>,
         cfg: NavigationMenuConfig,
     ) {
         if cfg.close_delay_duration.is_zero() {
-            let _ = host.models_mut().update(value_model, |v| *v = None);
-            self.note_closed(host, acx.window, cfg);
-            host.request_redraw(acx.window);
+            let _ = action_cx.update_model(value_model, |v| *v = None);
+            self.note_closed(action_cx, cfg);
+            action_cx.request_redraw();
             return;
         }
-        arm_timer(
-            host,
-            acx.window,
-            cfg.close_delay_duration,
-            &mut self.close_timer,
-        );
-        host.request_redraw(acx.window);
+        arm_timer(action_cx, cfg.close_delay_duration, &mut self.close_timer);
+        action_cx.request_redraw();
     }
 
     pub fn on_item_select(
         &mut self,
-        host: &mut dyn UiActionHost,
-        acx: ActionCx,
+        action_cx: &mut ActionCx<'_>,
         value_model: &Model<Option<Arc<str>>>,
         item_value: Arc<str>,
         cfg: NavigationMenuConfig,
     ) {
-        cancel_timer(host, &mut self.open_timer);
-        cancel_timer(host, &mut self.close_timer);
+        cancel_timer(action_cx, &mut self.open_timer);
+        cancel_timer(action_cx, &mut self.close_timer);
         self.pending_open_value = None;
 
-        let current = host
-            .models_mut()
-            .read(value_model, |v| v.clone())
-            .ok()
-            .flatten();
+        let current = action_cx.read_model(value_model, |v| v.clone()).flatten();
         if current.as_deref() == Some(item_value.as_ref()) {
-            let _ = host.models_mut().update(value_model, |v| *v = None);
-            self.note_closed(host, acx.window, cfg);
+            let _ = action_cx.update_model(value_model, |v| *v = None);
+            self.note_closed(action_cx, cfg);
         } else {
-            let _ = host
-                .models_mut()
-                .update(value_model, |v| *v = Some(item_value.clone()));
-            self.note_opened(host, cfg);
+            let _ = action_cx.update_model(value_model, |v| *v = Some(item_value.clone()));
+            self.note_opened(action_cx, cfg);
         }
 
-        host.request_redraw(acx.window);
+        action_cx.request_redraw();
     }
 
     pub fn on_item_dismiss(
         &mut self,
-        host: &mut dyn UiActionHost,
-        acx: ActionCx,
+        action_cx: &mut ActionCx<'_>,
         value_model: &Model<Option<Arc<str>>>,
         cfg: NavigationMenuConfig,
     ) {
-        cancel_timer(host, &mut self.open_timer);
-        cancel_timer(host, &mut self.close_timer);
+        cancel_timer(action_cx, &mut self.open_timer);
+        cancel_timer(action_cx, &mut self.close_timer);
         self.pending_open_value = None;
 
-        let _ = host.models_mut().update(value_model, |v| *v = None);
-        self.note_closed(host, acx.window, cfg);
-        host.request_redraw(acx.window);
+        if action_cx
+            .read_model(value_model, |value| value.is_some())
+            .unwrap_or(false)
+        {
+            let _ = action_cx.update_model(value_model, |value| *value = None);
+        }
+        self.note_closed(action_cx, cfg);
+        action_cx.request_redraw();
+    }
+
+    /// Converges the root to its closed state after an exit transition completes outside an event
+    /// callback.
+    ///
+    /// This is the concrete application counterpart to [`Self::on_item_dismiss`]. It keeps timer
+    /// ownership in the runtime without constructing an action context during rendering.
+    pub fn reconcile_closed(
+        &mut self,
+        app: &mut Application,
+        window: AppWindowId,
+        value_model: &Model<Option<Arc<str>>>,
+        cfg: NavigationMenuConfig,
+    ) {
+        for token in [self.open_timer.take(), self.close_timer.take()]
+            .into_iter()
+            .flatten()
+        {
+            app.push_effect(Effect::CancelTimer { token });
+        }
+        self.pending_open_value = None;
+
+        if app
+            .models()
+            .read(value_model, |value| value.is_some())
+            .unwrap_or(false)
+        {
+            let _ = app.models_mut().update(value_model, |value| *value = None);
+        }
+
+        let plan = self.prepare_closed(cfg);
+        if let Some(token) = plan.cancel_skip_delay {
+            app.push_effect(Effect::CancelTimer { token });
+        }
+        if let Some(after) = plan.arm_skip_delay_after {
+            let token = app.next_timer_token();
+            self.skip_delay_timer = Some(token);
+            app.push_effect(Effect::SetTimer {
+                window: Some(window),
+                token,
+                after,
+                repeat: None,
+            });
+        }
+        app.request_redraw(window);
     }
 
     /// Handle a timer callback (open/close/skip-delay).
@@ -1754,8 +1745,7 @@ impl NavigationMenuRootState {
     /// Returns `true` when it updates state and a redraw should be requested by the caller.
     pub fn on_timer(
         &mut self,
-        host: &mut dyn UiActionHost,
-        acx: ActionCx,
+        action_cx: &mut ActionCx<'_>,
         token: TimerToken,
         value_model: &Model<Option<Arc<str>>>,
         cfg: NavigationMenuConfig,
@@ -1765,25 +1755,25 @@ impl NavigationMenuRootState {
             let Some(value) = self.pending_open_value.take() else {
                 return false;
             };
-            cancel_timer(host, &mut self.close_timer);
-            let _ = host.models_mut().update(value_model, |v| *v = Some(value));
-            self.note_opened(host, cfg);
-            host.request_redraw(acx.window);
+            cancel_timer(action_cx, &mut self.close_timer);
+            let _ = action_cx.update_model(value_model, |v| *v = Some(value));
+            self.note_opened(action_cx, cfg);
+            action_cx.request_redraw();
             return true;
         }
 
         if self.close_timer == Some(token) {
             self.close_timer = None;
-            let _ = host.models_mut().update(value_model, |v| *v = None);
-            self.note_closed(host, acx.window, cfg);
-            host.request_redraw(acx.window);
+            let _ = action_cx.update_model(value_model, |v| *v = None);
+            self.note_closed(action_cx, cfg);
+            action_cx.request_redraw();
             return true;
         }
 
         if self.skip_delay_timer == Some(token) {
             self.skip_delay_timer = None;
             self.is_open_delayed = true;
-            host.request_redraw(acx.window);
+            action_cx.request_redraw();
             return true;
         }
 
@@ -1975,8 +1965,8 @@ struct ContentTransitionMotionState {
 ///   provide.
 /// - It keeps the transition mounted while animating; callers decide how to keep rendering the
 ///   "from" content while `animating=true`.
-pub fn navigation_menu_content_transition_with_durations_and_easing<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn navigation_menu_content_transition_with_durations_and_easing(
+    cx: &mut ElementContext<'_>,
     id: fret_ui::elements::GlobalElementId,
     open: bool,
     selected: Option<Arc<str>>,
@@ -2110,8 +2100,8 @@ pub fn navigation_menu_content_transition_with_durations_and_easing<H: UiHost>(
     }
 }
 
-pub fn navigation_menu_content_transition_with_durations_and_cubic_bezier<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn navigation_menu_content_transition_with_durations_and_cubic_bezier(
+    cx: &mut ElementContext<'_>,
     id: fret_ui::elements::GlobalElementId,
     open: bool,
     selected: Option<Arc<str>>,
@@ -2247,8 +2237,8 @@ pub fn navigation_menu_content_transition_with_durations_and_cubic_bezier<H: UiH
     }
 }
 
-pub fn navigation_menu_content_transition_with_durations_and_cubic_bezier_duration<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn navigation_menu_content_transition_with_durations_and_cubic_bezier_duration(
+    cx: &mut ElementContext<'_>,
     id: fret_ui::elements::GlobalElementId,
     open: bool,
     selected: Option<Arc<str>>,
@@ -2272,8 +2262,8 @@ pub fn navigation_menu_content_transition_with_durations_and_cubic_bezier_durati
 }
 
 /// Convenience wrapper that uses shadcn-style defaults.
-pub fn navigation_menu_content_transition<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn navigation_menu_content_transition(
+    cx: &mut ElementContext<'_>,
     id: fret_ui::elements::GlobalElementId,
     open: bool,
     selected: Option<Arc<str>>,
@@ -2295,36 +2285,40 @@ pub fn navigation_menu_content_transition<H: UiHost>(
 mod tests {
     use super::*;
 
-    use fret_app::App;
     use fret_core::{AppWindowId, Point, Px, Rect, Size};
-    use fret_ui::GlobalElementId;
-    use fret_ui::action::UiActionHostAdapter;
-    use fret_ui::element::{AnyElement, ElementKind, PressableProps};
+    use fret_runtime::{Application, Effect};
+    use fret_ui::element::{AnyElement, ElementKind, LayoutStyle, PressableProps};
+    use fret_ui::{GlobalElementId, UiTree};
 
-    fn acx(window: AppWindowId) -> ActionCx {
-        ActionCx {
-            window,
-            target: GlobalElementId(0x1),
-        }
+    fn invoke_action<R>(
+        ui: &mut UiTree,
+        app: &mut Application,
+        window: AppWindowId,
+        invoke: impl FnOnce(&mut ActionCx<'_>) -> R,
+    ) -> R {
+        ui.invoke_action(app, window, GlobalElementId(0x1), invoke)
     }
 
     #[test]
     fn trigger_enter_is_delayed_by_default_and_opens_after_timer() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let value = app.models_mut().insert(None::<Arc<str>>);
-        let mut host = UiActionHostAdapter { app: &mut app };
+        let mut ui = UiTree::new();
+        ui.set_window(window);
 
         let mut st = NavigationMenuRootState::default();
         let cfg = NavigationMenuConfig::default();
 
-        st.on_trigger_enter(&mut host, acx(window), &value, Arc::from("a"), cfg);
+        invoke_action(&mut ui, &mut app, window, |action_cx| {
+            st.on_trigger_enter(action_cx, &value, Arc::from("a"), cfg);
+        });
         assert_eq!(
-            host.models_mut().read(&value, |v| v.clone()).ok().flatten(),
+            app.models().read(&value, |v| v.clone()).ok().flatten(),
             None
         );
 
-        let effects = host.app.flush_effects();
+        let effects = app.flush_effects();
         let token = effects
             .iter()
             .find_map(|e| match e {
@@ -2335,9 +2329,10 @@ mod tests {
             })
             .expect("expected open timer");
 
-        assert!(st.on_timer(&mut host, acx(window), token, &value, cfg));
+        assert!(invoke_action(&mut ui, &mut app, window, |action_cx| st
+            .on_timer(action_cx, token, &value, cfg)));
         assert_eq!(
-            host.models_mut()
+            app.models()
                 .read(&value, |v| v.clone())
                 .ok()
                 .flatten()
@@ -2353,39 +2348,46 @@ mod tests {
     #[test]
     fn closing_enables_immediate_open_within_skip_delay_window() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let value = app.models_mut().insert(Some(Arc::from("a")));
-        let mut host = UiActionHostAdapter { app: &mut app };
+        let mut ui = UiTree::new();
+        ui.set_window(window);
 
         let mut st = NavigationMenuRootState::default();
         let cfg = NavigationMenuConfig::default();
 
         // Mark as opened (Radix sets isOpenDelayed=false while open).
-        st.note_opened(&mut host, cfg);
+        invoke_action(&mut ui, &mut app, window, |action_cx| {
+            st.note_opened(action_cx, cfg);
+        });
         assert!(!st.is_open_delayed());
 
         // Dismiss closes and arms the skip-delay timer, while keeping `is_open_delayed=false`
         // until it fires.
-        st.on_item_dismiss(&mut host, acx(window), &value, cfg);
+        invoke_action(&mut ui, &mut app, window, |action_cx| {
+            st.on_item_dismiss(action_cx, &value, cfg);
+        });
         assert_eq!(
-            host.models_mut().read(&value, |v| v.clone()).ok().flatten(),
+            app.models().read(&value, |v| v.clone()).ok().flatten(),
             None
         );
         assert!(!st.is_open_delayed());
 
-        host.app.flush_effects();
+        app.flush_effects();
 
         // Within the skip window: entering a trigger opens immediately (no open timer).
-        st.on_trigger_enter(&mut host, acx(window), &value, Arc::from("b"), cfg);
+        invoke_action(&mut ui, &mut app, window, |action_cx| {
+            st.on_trigger_enter(action_cx, &value, Arc::from("b"), cfg);
+        });
         assert_eq!(
-            host.models_mut()
+            app.models()
                 .read(&value, |v| v.clone())
                 .ok()
                 .flatten()
                 .as_deref(),
             Some("b")
         );
-        let effects = host.app.flush_effects();
+        let effects = app.flush_effects();
         assert!(
             effects.iter().all(
                 |e| !matches!(e, Effect::SetTimer { after, .. } if *after == cfg.delay_duration)
@@ -2395,17 +2397,65 @@ mod tests {
     }
 
     #[test]
+    fn render_time_closed_reconciliation_uses_the_concrete_application() {
+        let window = AppWindowId::default();
+        let mut app = Application::new();
+        let value = app.models_mut().insert(Some(Arc::from("a")));
+        let cfg = NavigationMenuConfig::default();
+        let mut st = NavigationMenuRootState {
+            open_timer: Some(TimerToken(0x901)),
+            close_timer: Some(TimerToken(0x902)),
+            skip_delay_timer: Some(TimerToken(0x903)),
+            pending_open_value: Some(Arc::from("pending")),
+            is_open_delayed: true,
+        };
+
+        st.reconcile_closed(&mut app, window, &value, cfg);
+
+        assert_eq!(app.models().read(&value, Clone::clone), Ok(None));
+        assert_eq!(st.open_timer, None);
+        assert_eq!(st.close_timer, None);
+        assert_eq!(st.pending_open_value, None);
+        assert!(!st.is_open_delayed());
+
+        let effects = app.flush_effects();
+        for token in [TimerToken(0x901), TimerToken(0x902), TimerToken(0x903)] {
+            assert!(
+                effects.contains(&Effect::CancelTimer { token }),
+                "expected stale timer {token:?} to be canceled"
+            );
+        }
+        let skip_delay_token = effects
+            .iter()
+            .find_map(|effect| match effect {
+                Effect::SetTimer {
+                    window: Some(effect_window),
+                    token,
+                    after,
+                    repeat: None,
+                } if *effect_window == window && *after == cfg.skip_delay_duration => Some(*token),
+                _ => None,
+            })
+            .expect("closed reconciliation should arm the skip-delay timer");
+        assert_eq!(st.skip_delay_timer, Some(skip_delay_token));
+        assert!(effects.contains(&Effect::Redraw(window)));
+    }
+
+    #[test]
     fn trigger_leave_starts_close_timer_and_content_enter_cancels_it() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let value = app.models_mut().insert(Some(Arc::from("a")));
-        let mut host = UiActionHostAdapter { app: &mut app };
+        let mut ui = UiTree::new();
+        ui.set_window(window);
 
         let mut st = NavigationMenuRootState::default();
         let cfg = NavigationMenuConfig::default();
 
-        st.on_trigger_leave(&mut host, acx(window), &value, cfg);
-        let effects = host.app.flush_effects();
+        invoke_action(&mut ui, &mut app, window, |action_cx| {
+            st.on_trigger_leave(action_cx, &value, cfg);
+        });
+        let effects = app.flush_effects();
         let close_token = effects
             .iter()
             .find_map(|e| match e {
@@ -2417,8 +2467,10 @@ mod tests {
             .expect("expected close timer");
 
         // Content enter cancels the close timer.
-        st.on_content_enter(&mut host);
-        let effects = host.app.flush_effects();
+        invoke_action(&mut ui, &mut app, window, |action_cx| {
+            st.on_content_enter(action_cx);
+        });
+        let effects = app.flush_effects();
         assert!(
             effects
                 .iter()
@@ -2490,7 +2542,7 @@ mod tests {
     #[test]
     fn viewport_size_interpolates_between_registered_sizes() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         fret_ui::elements::with_element_cx(&mut app, window, bounds(), "test", |cx| {
             let root_id = cx.root_id();
@@ -2536,7 +2588,7 @@ mod tests {
     #[test]
     fn viewport_selected_value_is_stable_while_present() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         fret_ui::elements::with_element_cx(&mut app, window, bounds(), "test", |cx| {
             let root_id = cx.root_id();
@@ -2622,20 +2674,20 @@ mod tests {
     #[test]
     fn viewport_content_semantics_id_matches_mounted_content_id() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         fret_ui::elements::with_element_cx(&mut app, window, bounds(), "test", |cx| {
             let root_id = cx.root_id();
             let overlay_root_name = "nav-menu-overlay";
             let value = "alpha";
-            let expected = navigation_menu_viewport_content_semantics_id::<App>(
+            let expected = navigation_menu_viewport_content_semantics_id(
                 cx,
                 root_id,
                 overlay_root_name,
                 value,
             );
             let actual = cx.with_root_name(overlay_root_name, |cx| {
-                navigation_menu_viewport_content_pressable_with_id_props::<App>(
+                navigation_menu_viewport_content_pressable_with_id_props(
                     cx,
                     root_id,
                     value,

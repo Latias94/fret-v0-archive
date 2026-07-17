@@ -3,7 +3,7 @@ use std::sync::Arc;
 use fret_core::{Point, SemanticsRole};
 use fret_runtime::Model;
 use fret_ui::element::{AnyElement, SemanticsDecoration};
-use fret_ui::{ElementContext, GlobalElementId, UiHost};
+use fret_ui::{ElementContext, GlobalElementId};
 
 use super::layout::{tooltip_panel_column_props, tooltip_panel_props};
 use crate::imui::ImUiFacade;
@@ -14,8 +14,8 @@ pub(super) struct TooltipPanelElementInput {
     pub(super) panel_test_id: Option<Arc<str>>,
 }
 
-pub(super) fn tooltip_panel_element<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn tooltip_panel_element<H>(
+    cx: &mut ElementContext<'_>,
     input: TooltipPanelElementInput,
     f: impl for<'cx2, 'a2> FnOnce(&mut ImUiFacade<'cx2, 'a2, H>),
 ) -> AnyElement {
@@ -30,11 +30,7 @@ pub(super) fn tooltip_panel_element<H: UiHost>(
         let mut panel = cx.container(panel_props, move |cx| {
             vec![cx.column(tooltip_panel_column_props(), move |cx| {
                 let mut out = Vec::new();
-                let mut ui = ImUiFacade {
-                    cx,
-                    out: &mut out,
-                    build_focus: None,
-                };
+                let mut ui = ImUiFacade::<H>::new(cx, &mut out, None);
                 if let Some(build) = build.take() {
                     build(&mut ui);
                 }

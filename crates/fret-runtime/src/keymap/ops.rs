@@ -13,6 +13,18 @@ impl Keymap {
         self.bindings.push(binding);
     }
 
+    /// Appends a binding unless an identical entry is already present.
+    ///
+    /// This preserves last-wins ordering for distinct overrides while making repeated installation
+    /// of the same declarative contribution structurally idempotent.
+    pub fn push_binding_if_absent(&mut self, binding: Binding) -> bool {
+        if self.bindings.contains(&binding) {
+            return false;
+        }
+        self.bindings.push(binding);
+        true
+    }
+
     /// Last-wins resolution. If a later binding matches and its `command` is `None`, the key is
     /// explicitly unbound and resolution stops.
     pub fn resolve(&self, ctx: &InputContext, chord: KeyChord) -> Option<CommandId> {

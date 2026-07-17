@@ -15,7 +15,7 @@ fn body_row(
     method: &'static str,
     amount: &'static str,
     test_id: &'static str,
-) -> impl IntoUiElement<fret_app::App> + use<> {
+) -> impl IntoUiElement + use<> {
     let invoice_slug = invoice.to_ascii_lowercase();
     let row_test_id = Arc::<str>::from(format!("{test_id}-row-{invoice_slug}"));
 
@@ -36,7 +36,7 @@ fn make_invoice_table(
     rows: &[(&'static str, &'static str, &'static str, &'static str)],
     include_footer: bool,
     test_id: &'static str,
-) -> impl IntoUiElement<fret_app::App> + use<> {
+) -> impl IntoUiElement + use<> {
     // shadcn docs: only the first column is fixed-width (`w-[100px]`).
     let invoice_w = Px(100.0);
     let rows = rows.to_vec();

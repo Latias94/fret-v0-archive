@@ -1,11 +1,10 @@
 use fret_core::{AppWindowId, NodeId};
 use fret_runtime::{DRAG_KIND_DOCK_PANEL, DRAG_KIND_DOCK_TABS, DragKindId};
-use fret_ui::UiHost;
 
 use super::super::manager::DockManager;
 
-pub(super) fn keep_internal_drag_route_alive<H: UiHost>(
-    app: &mut H,
+pub(super) fn keep_internal_drag_route_alive(
+    app: &mut fret_runtime::Application,
     window: AppWindowId,
     host_node: NodeId,
 ) {
@@ -18,7 +17,10 @@ pub(super) fn keep_internal_drag_route_alive<H: UiHost>(
     }
 }
 
-pub(super) fn dock_dragging_affects_window<H: UiHost>(app: &H, window: AppWindowId) -> bool {
+pub(super) fn dock_dragging_affects_window(
+    app: &fret_runtime::Application,
+    window: AppWindowId,
+) -> bool {
     app.any_drag_session(|drag| {
         is_dock_drag_kind(drag.kind)
             && (drag.source_window == window || drag.current_window == window)

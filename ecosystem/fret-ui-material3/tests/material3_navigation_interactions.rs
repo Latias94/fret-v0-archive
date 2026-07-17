@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use fret_core::{AppWindowId, KeyCode, NodeId, Point, Px, Rect, Size, UiServices};
-use fret_runtime::{Model, ModelHost, PlatformCapabilities};
+use fret_runtime::{Model, PlatformCapabilities};
 use fret_ui::UiTree;
 use fret_ui_material3::tokens::v30::{DynamicVariant, SchemeMode};
 
@@ -9,17 +9,17 @@ mod support;
 
 use support::events::{key_down, key_up};
 use support::goldens::run_overlay_frame;
-use support::host::{FakeUiServices, TestHost};
+use support::host::{Application, FakeUiServices};
 use support::layout::{semantics_node_id_by_test_id, with_padding};
 use support::theme::apply_material_theme;
 
 // NavigationBar, NavigationRail, and NavigationDrawer interaction regressions.
 
-fn semantics_node_exists(ui: &UiTree<TestHost>, test_id: &str) -> bool {
+fn semantics_node_exists(ui: &UiTree, test_id: &str) -> bool {
     semantics_node_id_by_test_id(ui, test_id).is_some()
 }
 
-fn semantics_node_selected(ui: &UiTree<TestHost>, test_id: &str) -> bool {
+fn semantics_node_selected(ui: &UiTree, test_id: &str) -> bool {
     ui.semantics_snapshot()
         .and_then(|snapshot| {
             snapshot
@@ -32,7 +32,7 @@ fn semantics_node_selected(ui: &UiTree<TestHost>, test_id: &str) -> bool {
 }
 
 fn assert_route_panel_for(
-    ui: &UiTree<TestHost>,
+    ui: &UiTree,
     root_test_id: &str,
     item_prefix: &str,
     active: &str,
@@ -54,7 +54,7 @@ fn assert_route_panel_for(
     }
 }
 
-fn assert_route_panel(ui: &UiTree<TestHost>, active: &str, inactive: &[&str]) {
+fn assert_route_panel(ui: &UiTree, active: &str, inactive: &[&str]) {
     assert_route_panel_for(ui, "nav-routes-panel", "nav-routes-panel", active, inactive);
 }
 
@@ -63,13 +63,13 @@ fn navigation_bar_roving_skips_disabled_and_updates_model() {
     use fret_icons::ids;
     use fret_ui_material3::{NavigationBar, NavigationBarItem};
 
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let bounds = Rect::new(
@@ -80,32 +80,31 @@ fn navigation_bar_roving_skips_disabled_and_updates_model() {
     let value: Model<Arc<str>> = app.models_mut().insert(Arc::<str>::from("search"));
     let value_for_render = value.clone();
 
-    let render =
-        move |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
-            let value = value_for_render.clone();
-            fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
-                let bar = NavigationBar::new(value)
-                    .a11y_label("Material 3 Navigation Bar")
-                    .test_id("nav-bar")
-                    .items(vec![
-                        NavigationBarItem::new("search", "Search", ids::ui::SEARCH)
-                            .a11y_label("Destination Search")
-                            .test_id("nav-bar-search"),
-                        NavigationBarItem::new("disabled", "Disabled", ids::ui::SLASH)
-                            .disabled(true)
-                            .a11y_label("Destination Disabled")
-                            .test_id("nav-bar-disabled"),
-                        NavigationBarItem::new("settings", "Settings", ids::ui::SETTINGS)
-                            .a11y_label("Destination Settings")
-                            .test_id("nav-bar-settings"),
-                        NavigationBarItem::new("more", "More", ids::ui::MORE_HORIZONTAL)
-                            .a11y_label("Destination More")
-                            .test_id("nav-bar-more"),
-                    ])
-                    .into_element(cx);
-                vec![with_padding(cx, Px(24.0), bar)]
-            })
-        };
+    let render = move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
+        let value = value_for_render.clone();
+        fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
+            let bar = NavigationBar::new(value)
+                .a11y_label("Material 3 Navigation Bar")
+                .test_id("nav-bar")
+                .items(vec![
+                    NavigationBarItem::new("search", "Search", ids::ui::SEARCH)
+                        .a11y_label("Destination Search")
+                        .test_id("nav-bar-search"),
+                    NavigationBarItem::new("disabled", "Disabled", ids::ui::SLASH)
+                        .disabled(true)
+                        .a11y_label("Destination Disabled")
+                        .test_id("nav-bar-disabled"),
+                    NavigationBarItem::new("settings", "Settings", ids::ui::SETTINGS)
+                        .a11y_label("Destination Settings")
+                        .test_id("nav-bar-settings"),
+                    NavigationBarItem::new("more", "More", ids::ui::MORE_HORIZONTAL)
+                        .a11y_label("Destination More")
+                        .test_id("nav-bar-more"),
+                ])
+                .into_element(cx);
+            vec![with_padding(cx, Px(24.0), bar)]
+        })
+    };
 
     let root = render(&mut ui, &mut app, &mut services);
     ui.set_root(root);
@@ -203,13 +202,13 @@ fn navigation_bar_roving_wraps_and_skips_disabled_on_reverse() {
     use fret_icons::ids;
     use fret_ui_material3::{NavigationBar, NavigationBarItem};
 
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let bounds = Rect::new(
@@ -220,32 +219,31 @@ fn navigation_bar_roving_wraps_and_skips_disabled_on_reverse() {
     let value: Model<Arc<str>> = app.models_mut().insert(Arc::<str>::from("search"));
     let value_for_render = value.clone();
 
-    let render =
-        move |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
-            let value = value_for_render.clone();
-            fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
-                let bar = NavigationBar::new(value)
-                    .a11y_label("Material 3 Navigation Bar")
-                    .test_id("nav-bar")
-                    .items(vec![
-                        NavigationBarItem::new("search", "Search", ids::ui::SEARCH)
-                            .a11y_label("Destination Search")
-                            .test_id("nav-bar-search"),
-                        NavigationBarItem::new("disabled", "Disabled", ids::ui::SLASH)
-                            .disabled(true)
-                            .a11y_label("Destination Disabled")
-                            .test_id("nav-bar-disabled"),
-                        NavigationBarItem::new("settings", "Settings", ids::ui::SETTINGS)
-                            .a11y_label("Destination Settings")
-                            .test_id("nav-bar-settings"),
-                        NavigationBarItem::new("more", "More", ids::ui::MORE_HORIZONTAL)
-                            .a11y_label("Destination More")
-                            .test_id("nav-bar-more"),
-                    ])
-                    .into_element(cx);
-                vec![with_padding(cx, Px(24.0), bar)]
-            })
-        };
+    let render = move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
+        let value = value_for_render.clone();
+        fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
+            let bar = NavigationBar::new(value)
+                .a11y_label("Material 3 Navigation Bar")
+                .test_id("nav-bar")
+                .items(vec![
+                    NavigationBarItem::new("search", "Search", ids::ui::SEARCH)
+                        .a11y_label("Destination Search")
+                        .test_id("nav-bar-search"),
+                    NavigationBarItem::new("disabled", "Disabled", ids::ui::SLASH)
+                        .disabled(true)
+                        .a11y_label("Destination Disabled")
+                        .test_id("nav-bar-disabled"),
+                    NavigationBarItem::new("settings", "Settings", ids::ui::SETTINGS)
+                        .a11y_label("Destination Settings")
+                        .test_id("nav-bar-settings"),
+                    NavigationBarItem::new("more", "More", ids::ui::MORE_HORIZONTAL)
+                        .a11y_label("Destination More")
+                        .test_id("nav-bar-more"),
+                ])
+                .into_element(cx);
+            vec![with_padding(cx, Px(24.0), bar)]
+        })
+    };
 
     let root = render(&mut ui, &mut app, &mut services);
     ui.set_root(root);
@@ -327,7 +325,7 @@ fn navigation_bar_roving_wraps_and_skips_disabled_on_reverse() {
     let value2: Model<Arc<str>> = app.models_mut().insert(Arc::<str>::from("search"));
     let value2_for_render = value2.clone();
     let render_no_loop =
-        move |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
+        move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
             let value2 = value2_for_render.clone();
             fret_ui::declarative::render_root(ui, app, services, window, bounds, "root2", |cx| {
                 let bar = NavigationBar::new(value2)
@@ -381,13 +379,13 @@ fn navigation_rail_roving_skips_disabled_and_updates_model() {
     use fret_icons::ids;
     use fret_ui_material3::{NavigationRail, NavigationRailItem};
 
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let bounds = Rect::new(
@@ -398,32 +396,31 @@ fn navigation_rail_roving_skips_disabled_and_updates_model() {
     let value: Model<Arc<str>> = app.models_mut().insert(Arc::<str>::from("search"));
     let value_for_render = value.clone();
 
-    let render =
-        move |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
-            let value = value_for_render.clone();
-            fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
-                let rail = NavigationRail::new(value)
-                    .a11y_label("Material 3 Navigation Rail")
-                    .test_id("nav-rail")
-                    .items(vec![
-                        NavigationRailItem::new("search", "Search", ids::ui::SEARCH)
-                            .a11y_label("Destination Search")
-                            .test_id("nav-rail-search"),
-                        NavigationRailItem::new("disabled", "Disabled", ids::ui::SLASH)
-                            .disabled(true)
-                            .a11y_label("Destination Disabled")
-                            .test_id("nav-rail-disabled"),
-                        NavigationRailItem::new("settings", "Settings", ids::ui::SETTINGS)
-                            .a11y_label("Destination Settings")
-                            .test_id("nav-rail-settings"),
-                        NavigationRailItem::new("play", "Play", ids::ui::PLAY)
-                            .a11y_label("Destination Play")
-                            .test_id("nav-rail-play"),
-                    ])
-                    .into_element(cx);
-                vec![with_padding(cx, Px(24.0), rail)]
-            })
-        };
+    let render = move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
+        let value = value_for_render.clone();
+        fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
+            let rail = NavigationRail::new(value)
+                .a11y_label("Material 3 Navigation Rail")
+                .test_id("nav-rail")
+                .items(vec![
+                    NavigationRailItem::new("search", "Search", ids::ui::SEARCH)
+                        .a11y_label("Destination Search")
+                        .test_id("nav-rail-search"),
+                    NavigationRailItem::new("disabled", "Disabled", ids::ui::SLASH)
+                        .disabled(true)
+                        .a11y_label("Destination Disabled")
+                        .test_id("nav-rail-disabled"),
+                    NavigationRailItem::new("settings", "Settings", ids::ui::SETTINGS)
+                        .a11y_label("Destination Settings")
+                        .test_id("nav-rail-settings"),
+                    NavigationRailItem::new("play", "Play", ids::ui::PLAY)
+                        .a11y_label("Destination Play")
+                        .test_id("nav-rail-play"),
+                ])
+                .into_element(cx);
+            vec![with_padding(cx, Px(24.0), rail)]
+        })
+    };
 
     let root = render(&mut ui, &mut app, &mut services);
     ui.set_root(root);
@@ -521,13 +518,13 @@ fn navigation_rail_roving_wraps_and_skips_disabled_on_reverse() {
     use fret_icons::ids;
     use fret_ui_material3::{NavigationRail, NavigationRailItem};
 
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let bounds = Rect::new(
@@ -538,32 +535,31 @@ fn navigation_rail_roving_wraps_and_skips_disabled_on_reverse() {
     let value: Model<Arc<str>> = app.models_mut().insert(Arc::<str>::from("search"));
     let value_for_render = value.clone();
 
-    let render =
-        move |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
-            let value = value_for_render.clone();
-            fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
-                let rail = NavigationRail::new(value)
-                    .a11y_label("Material 3 Navigation Rail")
-                    .test_id("nav-rail")
-                    .items(vec![
-                        NavigationRailItem::new("search", "Search", ids::ui::SEARCH)
-                            .a11y_label("Destination Search")
-                            .test_id("nav-rail-search"),
-                        NavigationRailItem::new("disabled", "Disabled", ids::ui::SLASH)
-                            .disabled(true)
-                            .a11y_label("Destination Disabled")
-                            .test_id("nav-rail-disabled"),
-                        NavigationRailItem::new("settings", "Settings", ids::ui::SETTINGS)
-                            .a11y_label("Destination Settings")
-                            .test_id("nav-rail-settings"),
-                        NavigationRailItem::new("play", "Play", ids::ui::PLAY)
-                            .a11y_label("Destination Play")
-                            .test_id("nav-rail-play"),
-                    ])
-                    .into_element(cx);
-                vec![with_padding(cx, Px(24.0), rail)]
-            })
-        };
+    let render = move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
+        let value = value_for_render.clone();
+        fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
+            let rail = NavigationRail::new(value)
+                .a11y_label("Material 3 Navigation Rail")
+                .test_id("nav-rail")
+                .items(vec![
+                    NavigationRailItem::new("search", "Search", ids::ui::SEARCH)
+                        .a11y_label("Destination Search")
+                        .test_id("nav-rail-search"),
+                    NavigationRailItem::new("disabled", "Disabled", ids::ui::SLASH)
+                        .disabled(true)
+                        .a11y_label("Destination Disabled")
+                        .test_id("nav-rail-disabled"),
+                    NavigationRailItem::new("settings", "Settings", ids::ui::SETTINGS)
+                        .a11y_label("Destination Settings")
+                        .test_id("nav-rail-settings"),
+                    NavigationRailItem::new("play", "Play", ids::ui::PLAY)
+                        .a11y_label("Destination Play")
+                        .test_id("nav-rail-play"),
+                ])
+                .into_element(cx);
+            vec![with_padding(cx, Px(24.0), rail)]
+        })
+    };
 
     let root = render(&mut ui, &mut app, &mut services);
     ui.set_root(root);
@@ -647,13 +643,13 @@ fn navigation_rail_roving_does_not_wrap_when_loop_navigation_false() {
     use fret_icons::ids;
     use fret_ui_material3::{NavigationRail, NavigationRailItem};
 
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let bounds = Rect::new(
@@ -664,26 +660,25 @@ fn navigation_rail_roving_does_not_wrap_when_loop_navigation_false() {
     let value: Model<Arc<str>> = app.models_mut().insert(Arc::<str>::from("search"));
     let value_for_render = value.clone();
 
-    let render =
-        move |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
-            let value = value_for_render.clone();
-            fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
-                let rail = NavigationRail::new(value)
-                    .loop_navigation(false)
-                    .a11y_label("Material 3 Navigation Rail (no loop)")
-                    .test_id("nav-rail-no-loop")
-                    .items(vec![
-                        NavigationRailItem::new("search", "Search", ids::ui::SEARCH)
-                            .a11y_label("Destination Search")
-                            .test_id("nav-rail-no-loop-search"),
-                        NavigationRailItem::new("play", "Play", ids::ui::PLAY)
-                            .a11y_label("Destination Play")
-                            .test_id("nav-rail-no-loop-play"),
-                    ])
-                    .into_element(cx);
-                vec![with_padding(cx, Px(24.0), rail)]
-            })
-        };
+    let render = move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
+        let value = value_for_render.clone();
+        fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
+            let rail = NavigationRail::new(value)
+                .loop_navigation(false)
+                .a11y_label("Material 3 Navigation Rail (no loop)")
+                .test_id("nav-rail-no-loop")
+                .items(vec![
+                    NavigationRailItem::new("search", "Search", ids::ui::SEARCH)
+                        .a11y_label("Destination Search")
+                        .test_id("nav-rail-no-loop-search"),
+                    NavigationRailItem::new("play", "Play", ids::ui::PLAY)
+                        .a11y_label("Destination Play")
+                        .test_id("nav-rail-no-loop-play"),
+                ])
+                .into_element(cx);
+            vec![with_padding(cx, Px(24.0), rail)]
+        })
+    };
 
     let root = render(&mut ui, &mut app, &mut services);
     ui.set_root(root);
@@ -741,13 +736,13 @@ fn navigation_rail_roving_single_enabled_item_does_not_move_under_no_loop() {
     use fret_icons::ids;
     use fret_ui_material3::{NavigationRail, NavigationRailItem};
 
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let bounds = Rect::new(
@@ -758,31 +753,30 @@ fn navigation_rail_roving_single_enabled_item_does_not_move_under_no_loop() {
     let value: Model<Arc<str>> = app.models_mut().insert(Arc::<str>::from("settings"));
     let value_for_render = value.clone();
 
-    let render =
-        move |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
-            let value = value_for_render.clone();
-            fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
-                let rail = NavigationRail::new(value)
-                    .loop_navigation(false)
-                    .a11y_label("Material 3 Navigation Rail (single enabled, no loop)")
-                    .test_id("nav-rail-single-enabled")
-                    .items(vec![
-                        NavigationRailItem::new("search", "Search", ids::ui::SEARCH)
-                            .disabled(true)
-                            .a11y_label("Destination Search (disabled)")
-                            .test_id("nav-rail-single-enabled-search-disabled"),
-                        NavigationRailItem::new("settings", "Settings", ids::ui::SETTINGS)
-                            .a11y_label("Destination Settings")
-                            .test_id("nav-rail-single-enabled-settings"),
-                        NavigationRailItem::new("play", "Play", ids::ui::PLAY)
-                            .disabled(true)
-                            .a11y_label("Destination Play (disabled)")
-                            .test_id("nav-rail-single-enabled-play-disabled"),
-                    ])
-                    .into_element(cx);
-                vec![with_padding(cx, Px(24.0), rail)]
-            })
-        };
+    let render = move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
+        let value = value_for_render.clone();
+        fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
+            let rail = NavigationRail::new(value)
+                .loop_navigation(false)
+                .a11y_label("Material 3 Navigation Rail (single enabled, no loop)")
+                .test_id("nav-rail-single-enabled")
+                .items(vec![
+                    NavigationRailItem::new("search", "Search", ids::ui::SEARCH)
+                        .disabled(true)
+                        .a11y_label("Destination Search (disabled)")
+                        .test_id("nav-rail-single-enabled-search-disabled"),
+                    NavigationRailItem::new("settings", "Settings", ids::ui::SETTINGS)
+                        .a11y_label("Destination Settings")
+                        .test_id("nav-rail-single-enabled-settings"),
+                    NavigationRailItem::new("play", "Play", ids::ui::PLAY)
+                        .disabled(true)
+                        .a11y_label("Destination Play (disabled)")
+                        .test_id("nav-rail-single-enabled-play-disabled"),
+                ])
+                .into_element(cx);
+            vec![with_padding(cx, Px(24.0), rail)]
+        })
+    };
 
     let root = render(&mut ui, &mut app, &mut services);
     ui.set_root(root);
@@ -845,13 +839,13 @@ fn navigation_drawer_roving_skips_disabled_and_updates_model() {
     use fret_icons::ids;
     use fret_ui_material3::{NavigationDrawer, NavigationDrawerItem};
 
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let bounds = Rect::new(
@@ -862,34 +856,33 @@ fn navigation_drawer_roving_skips_disabled_and_updates_model() {
     let value: Model<Arc<str>> = app.models_mut().insert(Arc::<str>::from("search"));
     let value_for_render = value.clone();
 
-    let render =
-        move |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
-            let value = value_for_render.clone();
-            fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
-                let drawer = NavigationDrawer::new(value)
-                    .a11y_label("Material 3 Navigation Drawer")
-                    .test_id("nav-drawer")
-                    .items(vec![
-                        NavigationDrawerItem::new("search", "Search", ids::ui::SEARCH)
-                            .a11y_label("Destination Search")
-                            .test_id("nav-drawer-search"),
-                        NavigationDrawerItem::new("disabled", "Disabled", ids::ui::SLASH)
-                            .disabled(true)
-                            .a11y_label("Destination Disabled")
-                            .test_id("nav-drawer-disabled"),
-                        NavigationDrawerItem::new("settings", "Settings", ids::ui::SETTINGS)
-                            .badge_label("2")
-                            .a11y_label("Destination Settings")
-                            .test_id("nav-drawer-settings"),
-                        NavigationDrawerItem::new("play", "Play", ids::ui::PLAY)
-                            .badge_label("99+")
-                            .a11y_label("Destination Play")
-                            .test_id("nav-drawer-play"),
-                    ])
-                    .into_element(cx);
-                vec![with_padding(cx, Px(24.0), drawer)]
-            })
-        };
+    let render = move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
+        let value = value_for_render.clone();
+        fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
+            let drawer = NavigationDrawer::new(value)
+                .a11y_label("Material 3 Navigation Drawer")
+                .test_id("nav-drawer")
+                .items(vec![
+                    NavigationDrawerItem::new("search", "Search", ids::ui::SEARCH)
+                        .a11y_label("Destination Search")
+                        .test_id("nav-drawer-search"),
+                    NavigationDrawerItem::new("disabled", "Disabled", ids::ui::SLASH)
+                        .disabled(true)
+                        .a11y_label("Destination Disabled")
+                        .test_id("nav-drawer-disabled"),
+                    NavigationDrawerItem::new("settings", "Settings", ids::ui::SETTINGS)
+                        .badge_label("2")
+                        .a11y_label("Destination Settings")
+                        .test_id("nav-drawer-settings"),
+                    NavigationDrawerItem::new("play", "Play", ids::ui::PLAY)
+                        .badge_label("99+")
+                        .a11y_label("Destination Play")
+                        .test_id("nav-drawer-play"),
+                ])
+                .into_element(cx);
+            vec![with_padding(cx, Px(24.0), drawer)]
+        })
+    };
 
     let root = render(&mut ui, &mut app, &mut services);
     ui.set_root(root);
@@ -987,13 +980,13 @@ fn navigation_drawer_roving_wraps_and_skips_disabled_on_reverse() {
     use fret_icons::ids;
     use fret_ui_material3::{NavigationDrawer, NavigationDrawerItem};
 
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let bounds = Rect::new(
@@ -1004,34 +997,33 @@ fn navigation_drawer_roving_wraps_and_skips_disabled_on_reverse() {
     let value: Model<Arc<str>> = app.models_mut().insert(Arc::<str>::from("search"));
     let value_for_render = value.clone();
 
-    let render =
-        move |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
-            let value = value_for_render.clone();
-            fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
-                let drawer = NavigationDrawer::new(value)
-                    .a11y_label("Material 3 Navigation Drawer")
-                    .test_id("nav-drawer")
-                    .items(vec![
-                        NavigationDrawerItem::new("search", "Search", ids::ui::SEARCH)
-                            .a11y_label("Destination Search")
-                            .test_id("nav-drawer-search"),
-                        NavigationDrawerItem::new("disabled", "Disabled", ids::ui::SLASH)
-                            .disabled(true)
-                            .a11y_label("Destination Disabled")
-                            .test_id("nav-drawer-disabled"),
-                        NavigationDrawerItem::new("settings", "Settings", ids::ui::SETTINGS)
-                            .badge_label("2")
-                            .a11y_label("Destination Settings")
-                            .test_id("nav-drawer-settings"),
-                        NavigationDrawerItem::new("play", "Play", ids::ui::PLAY)
-                            .badge_label("99+")
-                            .a11y_label("Destination Play")
-                            .test_id("nav-drawer-play"),
-                    ])
-                    .into_element(cx);
-                vec![with_padding(cx, Px(24.0), drawer)]
-            })
-        };
+    let render = move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
+        let value = value_for_render.clone();
+        fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
+            let drawer = NavigationDrawer::new(value)
+                .a11y_label("Material 3 Navigation Drawer")
+                .test_id("nav-drawer")
+                .items(vec![
+                    NavigationDrawerItem::new("search", "Search", ids::ui::SEARCH)
+                        .a11y_label("Destination Search")
+                        .test_id("nav-drawer-search"),
+                    NavigationDrawerItem::new("disabled", "Disabled", ids::ui::SLASH)
+                        .disabled(true)
+                        .a11y_label("Destination Disabled")
+                        .test_id("nav-drawer-disabled"),
+                    NavigationDrawerItem::new("settings", "Settings", ids::ui::SETTINGS)
+                        .badge_label("2")
+                        .a11y_label("Destination Settings")
+                        .test_id("nav-drawer-settings"),
+                    NavigationDrawerItem::new("play", "Play", ids::ui::PLAY)
+                        .badge_label("99+")
+                        .a11y_label("Destination Play")
+                        .test_id("nav-drawer-play"),
+                ])
+                .into_element(cx);
+            vec![with_padding(cx, Px(24.0), drawer)]
+        })
+    };
 
     let root = render(&mut ui, &mut app, &mut services);
     ui.set_root(root);
@@ -1115,13 +1107,13 @@ fn navigation_drawer_roving_does_not_wrap_when_loop_navigation_false() {
     use fret_icons::ids;
     use fret_ui_material3::{NavigationDrawer, NavigationDrawerItem};
 
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let bounds = Rect::new(
@@ -1132,26 +1124,25 @@ fn navigation_drawer_roving_does_not_wrap_when_loop_navigation_false() {
     let value: Model<Arc<str>> = app.models_mut().insert(Arc::<str>::from("search"));
     let value_for_render = value.clone();
 
-    let render =
-        move |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
-            let value = value_for_render.clone();
-            fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
-                let drawer = NavigationDrawer::new(value)
-                    .loop_navigation(false)
-                    .a11y_label("Material 3 Navigation Drawer (no loop)")
-                    .test_id("nav-drawer-no-loop")
-                    .items(vec![
-                        NavigationDrawerItem::new("search", "Search", ids::ui::SEARCH)
-                            .a11y_label("Destination Search")
-                            .test_id("nav-drawer-no-loop-search"),
-                        NavigationDrawerItem::new("play", "Play", ids::ui::PLAY)
-                            .a11y_label("Destination Play")
-                            .test_id("nav-drawer-no-loop-play"),
-                    ])
-                    .into_element(cx);
-                vec![with_padding(cx, Px(24.0), drawer)]
-            })
-        };
+    let render = move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
+        let value = value_for_render.clone();
+        fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
+            let drawer = NavigationDrawer::new(value)
+                .loop_navigation(false)
+                .a11y_label("Material 3 Navigation Drawer (no loop)")
+                .test_id("nav-drawer-no-loop")
+                .items(vec![
+                    NavigationDrawerItem::new("search", "Search", ids::ui::SEARCH)
+                        .a11y_label("Destination Search")
+                        .test_id("nav-drawer-no-loop-search"),
+                    NavigationDrawerItem::new("play", "Play", ids::ui::PLAY)
+                        .a11y_label("Destination Play")
+                        .test_id("nav-drawer-no-loop-play"),
+                ])
+                .into_element(cx);
+            vec![with_padding(cx, Px(24.0), drawer)]
+        })
+    };
 
     let root = render(&mut ui, &mut app, &mut services);
     ui.set_root(root);
@@ -1209,13 +1200,13 @@ fn navigation_drawer_roving_single_enabled_item_does_not_move_under_no_loop() {
     use fret_icons::ids;
     use fret_ui_material3::{NavigationDrawer, NavigationDrawerItem};
 
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let bounds = Rect::new(
@@ -1226,31 +1217,30 @@ fn navigation_drawer_roving_single_enabled_item_does_not_move_under_no_loop() {
     let value: Model<Arc<str>> = app.models_mut().insert(Arc::<str>::from("settings"));
     let value_for_render = value.clone();
 
-    let render =
-        move |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
-            let value = value_for_render.clone();
-            fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
-                let drawer = NavigationDrawer::new(value)
-                    .loop_navigation(false)
-                    .a11y_label("Material 3 Navigation Drawer (single enabled, no loop)")
-                    .test_id("nav-drawer-single-enabled")
-                    .items(vec![
-                        NavigationDrawerItem::new("search", "Search", ids::ui::SEARCH)
-                            .disabled(true)
-                            .a11y_label("Destination Search (disabled)")
-                            .test_id("nav-drawer-single-enabled-search-disabled"),
-                        NavigationDrawerItem::new("settings", "Settings", ids::ui::SETTINGS)
-                            .a11y_label("Destination Settings")
-                            .test_id("nav-drawer-single-enabled-settings"),
-                        NavigationDrawerItem::new("play", "Play", ids::ui::PLAY)
-                            .disabled(true)
-                            .a11y_label("Destination Play (disabled)")
-                            .test_id("nav-drawer-single-enabled-play-disabled"),
-                    ])
-                    .into_element(cx);
-                vec![with_padding(cx, Px(24.0), drawer)]
-            })
-        };
+    let render = move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
+        let value = value_for_render.clone();
+        fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
+            let drawer = NavigationDrawer::new(value)
+                .loop_navigation(false)
+                .a11y_label("Material 3 Navigation Drawer (single enabled, no loop)")
+                .test_id("nav-drawer-single-enabled")
+                .items(vec![
+                    NavigationDrawerItem::new("search", "Search", ids::ui::SEARCH)
+                        .disabled(true)
+                        .a11y_label("Destination Search (disabled)")
+                        .test_id("nav-drawer-single-enabled-search-disabled"),
+                    NavigationDrawerItem::new("settings", "Settings", ids::ui::SETTINGS)
+                        .a11y_label("Destination Settings")
+                        .test_id("nav-drawer-single-enabled-settings"),
+                    NavigationDrawerItem::new("play", "Play", ids::ui::PLAY)
+                        .disabled(true)
+                        .a11y_label("Destination Play (disabled)")
+                        .test_id("nav-drawer-single-enabled-play-disabled"),
+                ])
+                .into_element(cx);
+            vec![with_padding(cx, Px(24.0), drawer)]
+        })
+    };
 
     let root = render(&mut ui, &mut app, &mut services);
     ui.set_root(root);
@@ -1319,13 +1309,13 @@ fn navigation_surfaces_drive_routed_panel_content() {
         NavigationRailItem,
     };
 
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let bounds = Rect::new(
@@ -1336,111 +1326,109 @@ fn navigation_surfaces_drive_routed_panel_content() {
     let route: Model<Arc<str>> = app.models_mut().insert(Arc::<str>::from("search"));
     let route_for_render = route.clone();
 
-    let render =
-        move |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
-            let route = route_for_render.clone();
-            fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
-                let selected_route = cx
-                    .get_model_cloned(&route, Invalidation::Layout)
-                    .unwrap_or_else(|| Arc::<str>::from("search"));
+    let render = move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
+        let route = route_for_render.clone();
+        fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
+            let selected_route = cx
+                .get_model_cloned(&route, Invalidation::Layout)
+                .unwrap_or_else(|| Arc::<str>::from("search"));
 
-                let bar = NavigationBar::new(route.clone())
-                    .a11y_label("Material routed navigation bar")
-                    .test_id("nav-routes-bar")
-                    .items(vec![
-                        NavigationBarItem::new("search", "Search", ids::ui::SEARCH)
-                            .test_id("nav-routes-bar-search"),
-                        NavigationBarItem::new("settings", "Settings", ids::ui::SETTINGS)
-                            .test_id("nav-routes-bar-settings"),
-                        NavigationBarItem::new("play", "Play", ids::ui::PLAY)
-                            .test_id("nav-routes-bar-play"),
-                    ])
-                    .into_element(cx);
+            let bar = NavigationBar::new(route.clone())
+                .a11y_label("Material routed navigation bar")
+                .test_id("nav-routes-bar")
+                .items(vec![
+                    NavigationBarItem::new("search", "Search", ids::ui::SEARCH)
+                        .test_id("nav-routes-bar-search"),
+                    NavigationBarItem::new("settings", "Settings", ids::ui::SETTINGS)
+                        .test_id("nav-routes-bar-settings"),
+                    NavigationBarItem::new("play", "Play", ids::ui::PLAY)
+                        .test_id("nav-routes-bar-play"),
+                ])
+                .into_element(cx);
 
-                let rail = NavigationRail::new(route.clone())
-                    .a11y_label("Material routed navigation rail")
-                    .test_id("nav-routes-rail")
-                    .items(vec![
-                        NavigationRailItem::new("search", "Search", ids::ui::SEARCH)
-                            .test_id("nav-routes-rail-search"),
-                        NavigationRailItem::new("settings", "Settings", ids::ui::SETTINGS)
-                            .test_id("nav-routes-rail-settings"),
-                        NavigationRailItem::new("play", "Play", ids::ui::PLAY)
-                            .test_id("nav-routes-rail-play"),
-                    ])
-                    .into_element(cx);
+            let rail = NavigationRail::new(route.clone())
+                .a11y_label("Material routed navigation rail")
+                .test_id("nav-routes-rail")
+                .items(vec![
+                    NavigationRailItem::new("search", "Search", ids::ui::SEARCH)
+                        .test_id("nav-routes-rail-search"),
+                    NavigationRailItem::new("settings", "Settings", ids::ui::SETTINGS)
+                        .test_id("nav-routes-rail-settings"),
+                    NavigationRailItem::new("play", "Play", ids::ui::PLAY)
+                        .test_id("nav-routes-rail-play"),
+                ])
+                .into_element(cx);
 
-                let drawer = NavigationDrawer::new(route.clone())
-                    .a11y_label("Material routed navigation drawer")
-                    .test_id("nav-routes-drawer")
-                    .items(vec![
-                        NavigationDrawerItem::new("search", "Search", ids::ui::SEARCH)
-                            .test_id("nav-routes-drawer-search"),
-                        NavigationDrawerItem::new("settings", "Settings", ids::ui::SETTINGS)
-                            .badge_label("2")
-                            .test_id("nav-routes-drawer-settings"),
-                        NavigationDrawerItem::new("play", "Play", ids::ui::PLAY)
-                            .badge_label("99+")
-                            .test_id("nav-routes-drawer-play"),
-                    ])
-                    .into_element(cx);
+            let drawer = NavigationDrawer::new(route.clone())
+                .a11y_label("Material routed navigation drawer")
+                .test_id("nav-routes-drawer")
+                .items(vec![
+                    NavigationDrawerItem::new("search", "Search", ids::ui::SEARCH)
+                        .test_id("nav-routes-drawer-search"),
+                    NavigationDrawerItem::new("settings", "Settings", ids::ui::SETTINGS)
+                        .badge_label("2")
+                        .test_id("nav-routes-drawer-settings"),
+                    NavigationDrawerItem::new("play", "Play", ids::ui::PLAY)
+                        .badge_label("99+")
+                        .test_id("nav-routes-drawer-play"),
+                ])
+                .into_element(cx);
 
-                let route_id = match selected_route.as_ref() {
-                    "settings" => "settings",
-                    "play" => "play",
-                    _ => "search",
-                };
-                let route_text = match route_id {
-                    "settings" => "Settings route content",
-                    "play" => "Play route content",
-                    _ => "Search route content",
-                };
-                let route_leaf = cx
-                    .text(route_text)
-                    .test_id(format!("nav-routes-panel-{route_id}"));
-                let panel = cx
-                    .container(
-                        ContainerProps {
-                            layout: {
-                                let mut layout = fret_ui::element::LayoutStyle::default();
-                                layout.size.width = Length::Px(Px(260.0));
-                                layout.size.height = Length::Px(Px(180.0));
-                                layout
-                            },
-                            ..Default::default()
+            let route_id = match selected_route.as_ref() {
+                "settings" => "settings",
+                "play" => "play",
+                _ => "search",
+            };
+            let route_text = match route_id {
+                "settings" => "Settings route content",
+                "play" => "Play route content",
+                _ => "Search route content",
+            };
+            let route_leaf = cx
+                .text(route_text)
+                .test_id(format!("nav-routes-panel-{route_id}"));
+            let panel = cx
+                .container(
+                    ContainerProps {
+                        layout: {
+                            let mut layout = fret_ui::element::LayoutStyle::default();
+                            layout.size.width = Length::Px(Px(260.0));
+                            layout.size.height = Length::Px(Px(180.0));
+                            layout
                         },
-                        move |_cx| vec![route_leaf],
-                    )
-                    .test_id("nav-routes-panel");
+                        ..Default::default()
+                    },
+                    move |_cx| vec![route_leaf],
+                )
+                .test_id("nav-routes-panel");
 
-                let row = {
-                    let mut props = FlexProps::default();
-                    props.direction = Axis::Horizontal;
-                    props.gap = SpacingLength::Px(Px(16.0));
-                    props.layout.size.width = Length::Fill;
-                    props.layout.size.height = Length::Px(Px(280.0));
-                    cx.flex(props, move |_cx| vec![rail, drawer, panel])
-                };
+            let row = {
+                let mut props = FlexProps::default();
+                props.direction = Axis::Horizontal;
+                props.gap = SpacingLength::Px(Px(16.0));
+                props.layout.size.width = Length::Fill;
+                props.layout.size.height = Length::Px(Px(280.0));
+                cx.flex(props, move |_cx| vec![rail, drawer, panel])
+            };
 
-                let stack = {
-                    let mut props = FlexProps::default();
-                    props.direction = Axis::Vertical;
-                    props.gap = SpacingLength::Px(Px(16.0));
-                    props.layout.size.width = Length::Fill;
-                    cx.flex(props, move |_cx| vec![bar, row])
-                };
+            let stack = {
+                let mut props = FlexProps::default();
+                props.direction = Axis::Vertical;
+                props.gap = SpacingLength::Px(Px(16.0));
+                props.layout.size.width = Length::Fill;
+                cx.flex(props, move |_cx| vec![bar, row])
+            };
 
-                vec![with_padding(cx, Px(24.0), stack)]
-            })
-        };
+            vec![with_padding(cx, Px(24.0), stack)]
+        })
+    };
 
-    let render_frame =
-        |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
-            let root = render(ui, app, services);
-            ui.set_root(root);
-            ui.request_semantics_snapshot();
-            ui.layout_all(app, services, bounds, 1.0);
-        };
+    let render_frame = |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
+        let root = render(ui, app, services);
+        ui.set_root(root);
+        ui.request_semantics_snapshot();
+        ui.layout_all(app, services, bounds, 1.0);
+    };
 
     render_frame(&mut ui, &mut app, &mut services);
 
@@ -1528,13 +1516,13 @@ fn modal_navigation_drawer_drives_routed_content_and_closes_on_destination_activ
         NavigationDrawerVariant,
     };
 
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let bounds = Rect::new(
@@ -1545,7 +1533,7 @@ fn modal_navigation_drawer_drives_routed_content_and_closes_on_destination_activ
     let open = app.models_mut().insert(false);
     let route = app.models_mut().insert(Arc::<str>::from("search"));
 
-    let render = |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
+    let render = |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
         fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
             let selected_route = cx
                 .get_model_cloned(&route, Invalidation::Layout)
@@ -1580,9 +1568,9 @@ fn modal_navigation_drawer_drives_routed_content_and_closes_on_destination_activ
 
             let close_on_select: OnActivate = {
                 let open = open.clone();
-                Arc::new(move |host, action_cx, _reason| {
-                    let _ = host.models_mut().update(&open, |v| *v = false);
-                    host.request_redraw(action_cx.window);
+                Arc::new(move |action_cx, _reason| {
+                    let _ = action_cx.update_model(&open, |v| *v = false);
+                    action_cx.request_redraw();
                 })
             };
 
@@ -1623,9 +1611,9 @@ fn modal_navigation_drawer_drives_routed_content_and_closes_on_destination_activ
                         move |cx| {
                             let open_drawer: OnActivate = {
                                 let open = open.clone();
-                                Arc::new(move |host, action_cx, _reason| {
-                                    let _ = host.models_mut().update(&open, |v| *v = true);
-                                    host.request_redraw(action_cx.window);
+                                Arc::new(move |action_cx, _reason| {
+                                    let _ = action_cx.update_model(&open, |v| *v = true);
+                                    action_cx.request_redraw();
                                 })
                             };
                             let trigger = Button::new("Open drawer")
@@ -1796,13 +1784,13 @@ fn modal_navigation_drawer_focus_is_contained_and_restored_across_schemes() {
     ];
 
     for (mode, variant, label) in cases {
-        let mut app = TestHost::default();
+        let mut app = Application::default();
         app.set_global(PlatformCapabilities::default());
         apply_material_theme(&mut app, mode, variant);
 
         let window = AppWindowId::default();
         let mut services = FakeUiServices;
-        let mut ui: UiTree<TestHost> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let bounds = Rect::new(
@@ -1812,28 +1800,27 @@ fn modal_navigation_drawer_focus_is_contained_and_restored_across_schemes() {
 
         let open = app.models_mut().insert(false);
 
-        let render =
-            |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
-                fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
-                    let drawer = ModalNavigationDrawer::new(open.clone())
-                        .test_id("drawer")
-                        .into_element(
-                            cx,
-                            |cx| {
-                                Button::new("Drawer item")
-                                    .test_id("drawer-item")
-                                    .into_element(cx)
-                            },
-                            |cx| {
-                                let trigger = Button::new("Open drawer")
-                                    .test_id("drawer-trigger")
-                                    .into_element(cx);
-                                with_padding(cx, Px(24.0), trigger)
-                            },
-                        );
-                    vec![drawer]
-                })
-            };
+        let render = |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
+            fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
+                let drawer = ModalNavigationDrawer::new(open.clone())
+                    .test_id("drawer")
+                    .into_element(
+                        cx,
+                        |cx| {
+                            Button::new("Drawer item")
+                                .test_id("drawer-item")
+                                .into_element(cx)
+                        },
+                        |cx| {
+                            let trigger = Button::new("Open drawer")
+                                .test_id("drawer-trigger")
+                                .into_element(cx);
+                            with_padding(cx, Px(24.0), trigger)
+                        },
+                    );
+                vec![drawer]
+            })
+        };
 
         run_overlay_frame(
             &mut ui,

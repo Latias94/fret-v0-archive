@@ -1,8 +1,7 @@
 //! Declarative line-plot interaction and event routing owner.
 
 use fret_core::{Event, MouseButton, Point, Rect};
-use fret_runtime::Model;
-use fret_ui::UiHost;
+use fret_runtime::{Application, Model};
 
 use crate::cartesian::{AxisScale, DataRect};
 use crate::series::SeriesId;
@@ -42,8 +41,8 @@ pub(in crate::declarative) struct LinePlotSelectionOverlay {
     pub(in crate::declarative) kind: LinePlotSelectionKind,
 }
 
-pub(super) fn handle_line_plot_legend_pointer_event<H: UiHost>(
-    app: &mut H,
+pub(super) fn handle_line_plot_legend_pointer_event(
+    app: &mut Application,
     state: &Model<PlotState>,
     event: &Event,
     bounds: Rect,

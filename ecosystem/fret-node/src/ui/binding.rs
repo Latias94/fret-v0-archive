@@ -2,8 +2,8 @@ use std::sync::Arc;
 
 use fret_core::{Point, Rect};
 use fret_runtime::{Model, ModelStore};
-use fret_ui::action::UiActionHost;
-use fret_ui::{ElementContext, ElementContextAccess, Invalidation, UiHost};
+use fret_ui::action::ActionCx;
+use fret_ui::{ElementContext, ElementContextAccess, Invalidation};
 
 use crate::core::{CanvasPoint, EdgeId, Graph, GroupId, NodeId};
 use crate::io::{NodeGraphEditorConfig, NodeGraphViewState};
@@ -156,14 +156,14 @@ impl NodeGraphSurfaceBinding {
     }
 
     /// Observes the store-derived projection models that the declarative surface keeps in sync.
-    pub fn observe<H: UiHost>(&self, cx: &mut ElementContext<'_, H>) {
+    pub fn observe(&self, cx: &mut ElementContext<'_>) {
         self.observe_in(cx);
     }
 
     /// Observes the store-derived projection models through a capability-first render lane.
-    pub fn observe_in<'a, H: UiHost + 'a, Cx>(&self, cx: &mut Cx)
+    pub fn observe_in<'a, Cx>(&self, cx: &mut Cx)
     where
-        Cx: ElementContextAccess<'a, H>,
+        Cx: ElementContextAccess<'a>,
     {
         let cx = cx.elements();
         cx.observe_model(&self.projections.graph, Invalidation::Paint);
@@ -174,9 +174,6 @@ impl NodeGraphSurfaceBinding {
 
 #[cfg(test)]
 mod tests {
-    use std::any::{Any, TypeId};
-    use std::collections::HashMap;
-
     use super::NodeGraphSurfaceBinding;
     use crate::core::{
         CanvasPoint, CanvasRect, CanvasSize, Graph, GraphId, Node, NodeId, NodeKindKey, StickyNote,
@@ -190,233 +187,20 @@ mod tests {
     };
     use crate::runtime::store::NodeGraphStore;
     use crate::ui::NodeGraphFitViewOptions;
-    use fret_core::AppWindowId;
     use fret_core::{Point, Px, Rect, Size};
-    use fret_runtime::{
-        ClipboardToken, CommandRegistry, DragKindId, DragSession, DragSessionId, Effect, FrameId,
-        ModelHost, ModelStore, ShareSheetToken, TickId, TimerToken,
-    };
+    use fret_runtime::ModelStore;
     use serde_json::Value;
 
-    #[derive(Default)]
-    struct TestActionHost {
-        globals: HashMap<TypeId, Box<dyn Any>>,
-        models: ModelStore,
-        commands: CommandRegistry,
-        effects: Vec<Effect>,
-        drag: Option<DragSession>,
-        tick_id: TickId,
-        frame_id: FrameId,
-        next_timer_token: u64,
-        next_clipboard_token: u64,
-        next_share_sheet_token: u64,
-        next_image_upload_token: u64,
-    }
+    type TestApp = fret_runtime::Application;
 
-    impl fret_runtime::GlobalsHost for TestActionHost {
-        fn set_global<T: Any>(&mut self, value: T) {
-            self.globals.insert(TypeId::of::<T>(), Box::new(value));
-        }
-
-        fn global<T: Any>(&self) -> Option<&T> {
-            self.globals
-                .get(&TypeId::of::<T>())
-                .and_then(|value| value.downcast_ref::<T>())
-        }
-
-        fn with_global_mut<T: Any, R>(
-            &mut self,
-            init: impl FnOnce() -> T,
-            f: impl FnOnce(&mut T, &mut Self) -> R,
-        ) -> R {
-            let type_id = TypeId::of::<T>();
-            if !self.globals.contains_key(&type_id) {
-                self.globals.insert(type_id, Box::new(init()));
-            }
-            let boxed = self
-                .globals
-                .remove(&type_id)
-                .expect("global must exist")
-                .downcast::<T>()
-                .ok()
-                .expect("global has wrong type");
-            let mut value = *boxed;
-            let out = f(&mut value, self);
-            self.globals.insert(type_id, Box::new(value));
-            out
-        }
-    }
-
-    impl ModelHost for TestActionHost {
-        fn models(&self) -> &ModelStore {
-            &self.models
-        }
-
-        fn models_mut(&mut self) -> &mut ModelStore {
-            &mut self.models
-        }
-    }
-
-    impl fret_runtime::ModelsHost for TestActionHost {
-        fn take_changed_models(&mut self) -> Vec<fret_runtime::ModelId> {
-            self.models.take_changed_models()
-        }
-    }
-
-    impl fret_runtime::CommandsHost for TestActionHost {
-        fn commands(&self) -> &CommandRegistry {
-            &self.commands
-        }
-    }
-
-    impl fret_ui::action::UiActionHost for TestActionHost {
-        fn models_mut(&mut self) -> &mut ModelStore {
-            &mut self.models
-        }
-
-        fn push_effect(&mut self, effect: Effect) {
-            self.effects.push(effect);
-        }
-
-        fn request_redraw(&mut self, _window: AppWindowId) {}
-
-        fn next_timer_token(&mut self) -> TimerToken {
-            self.next_timer_token = self.next_timer_token.saturating_add(1);
-            TimerToken(self.next_timer_token)
-        }
-
-        fn next_clipboard_token(&mut self) -> ClipboardToken {
-            self.next_clipboard_token = self.next_clipboard_token.saturating_add(1);
-            ClipboardToken(self.next_clipboard_token)
-        }
-
-        fn next_share_sheet_token(&mut self) -> ShareSheetToken {
-            self.next_share_sheet_token = self.next_share_sheet_token.saturating_add(1);
-            ShareSheetToken(self.next_share_sheet_token)
-        }
-    }
-
-    impl fret_runtime::EffectSink for TestActionHost {
-        fn request_redraw(&mut self, _window: AppWindowId) {}
-
-        fn push_effect(&mut self, effect: Effect) {
-            self.effects.push(effect);
-        }
-    }
-
-    impl fret_runtime::TimeHost for TestActionHost {
-        fn tick_id(&self) -> TickId {
-            self.tick_id
-        }
-
-        fn frame_id(&self) -> FrameId {
-            self.frame_id
-        }
-
-        fn next_timer_token(&mut self) -> TimerToken {
-            self.next_timer_token = self.next_timer_token.saturating_add(1);
-            TimerToken(self.next_timer_token)
-        }
-
-        fn next_clipboard_token(&mut self) -> ClipboardToken {
-            self.next_clipboard_token = self.next_clipboard_token.saturating_add(1);
-            ClipboardToken(self.next_clipboard_token)
-        }
-
-        fn next_share_sheet_token(&mut self) -> ShareSheetToken {
-            self.next_share_sheet_token = self.next_share_sheet_token.saturating_add(1);
-            ShareSheetToken(self.next_share_sheet_token)
-        }
-
-        fn next_image_upload_token(&mut self) -> fret_runtime::ImageUploadToken {
-            self.next_image_upload_token = self.next_image_upload_token.saturating_add(1);
-            fret_runtime::ImageUploadToken(self.next_image_upload_token)
-        }
-    }
-
-    impl fret_runtime::DragHost for TestActionHost {
-        fn drag(&self, pointer_id: fret_core::PointerId) -> Option<&DragSession> {
-            self.drag
-                .as_ref()
-                .filter(|drag| drag.pointer_id == pointer_id)
-        }
-
-        fn drag_mut(&mut self, pointer_id: fret_core::PointerId) -> Option<&mut DragSession> {
-            self.drag
-                .as_mut()
-                .filter(|drag| drag.pointer_id == pointer_id)
-        }
-
-        fn cancel_drag(&mut self, pointer_id: fret_core::PointerId) {
-            if self.drag(pointer_id).is_some() {
-                self.drag = None;
-            }
-        }
-
-        fn any_drag_session(&self, mut predicate: impl FnMut(&DragSession) -> bool) -> bool {
-            self.drag.as_ref().is_some_and(|drag| predicate(drag))
-        }
-
-        fn find_drag_pointer_id(
-            &self,
-            mut predicate: impl FnMut(&DragSession) -> bool,
-        ) -> Option<fret_core::PointerId> {
-            self.drag
-                .as_ref()
-                .filter(|drag| predicate(drag))
-                .map(|drag| drag.pointer_id)
-        }
-
-        fn cancel_drag_sessions(
-            &mut self,
-            mut predicate: impl FnMut(&DragSession) -> bool,
-        ) -> Vec<fret_core::PointerId> {
-            let Some(drag) = self.drag.as_ref() else {
-                return Vec::new();
-            };
-            if !predicate(drag) {
-                return Vec::new();
-            }
-            let pointer_id = drag.pointer_id;
-            self.drag = None;
-            vec![pointer_id]
-        }
-
-        fn begin_drag_with_kind<T: Any>(
-            &mut self,
-            pointer_id: fret_core::PointerId,
-            kind: DragKindId,
-            source_window: AppWindowId,
-            start: Point,
-            payload: T,
-        ) {
-            self.drag = Some(DragSession::new(
-                DragSessionId(1),
-                pointer_id,
-                source_window,
-                kind,
-                start,
-                payload,
-            ));
-        }
-
-        fn begin_cross_window_drag_with_kind<T: Any>(
-            &mut self,
-            pointer_id: fret_core::PointerId,
-            kind: DragKindId,
-            source_window: AppWindowId,
-            start: Point,
-            payload: T,
-        ) {
-            self.drag = Some(DragSession::new_cross_window(
-                DragSessionId(1),
-                pointer_id,
-                source_window,
-                kind,
-                start,
-                payload,
-            ));
-        }
+    fn invoke_action<R>(
+        app: &mut TestApp,
+        invoke: impl FnOnce(&mut fret_ui::action::ActionCx<'_>) -> R,
+    ) -> R {
+        let window = fret_core::AppWindowId::default();
+        let mut ui = fret_ui::UiTree::new();
+        ui.set_window(window);
+        ui.invoke_action(app, window, fret_ui::GlobalElementId(1), invoke)
     }
 
     fn test_node(pos: CanvasPoint) -> Node {
@@ -510,10 +294,10 @@ mod tests {
     }
 
     #[test]
-    fn dispatch_transaction_action_host_and_history_sync_bound_models() {
-        let mut host = TestActionHost::default();
+    fn dispatch_transaction_action_cx_and_history_sync_bound_models() {
+        let mut host = TestApp::default();
         let binding = NodeGraphSurfaceBinding::new(
-            &mut host.models,
+            host.models_mut(),
             Graph::new(GraphId::from_u128(0x9003)),
             NodeGraphViewState::default(),
             NodeGraphEditorConfig::default(),
@@ -537,9 +321,10 @@ mod tests {
             note: note.clone(),
         });
 
-        let outcome = binding
-            .dispatch_transaction_action_host(&mut host, &tx)
-            .expect("dispatch succeeds");
+        let outcome = invoke_action(&mut host, |action_cx| {
+            binding.dispatch_transaction_action_cx(action_cx, &tx)
+        })
+        .expect("dispatch succeeds");
         assert_eq!(outcome.patch.ops().len(), 1);
         assert!(matches!(
             outcome.patch.ops().first(),
@@ -548,28 +333,30 @@ mod tests {
         assert!(outcome.node_edge_changes.nodes.is_empty());
         assert!(outcome.node_edge_changes.edges.is_empty());
         assert!(
-            host.models
+            host.models()
                 .read(&binding.graph_model(), |graph| graph
                     .sticky_notes
                     .contains_key(&note_id))
                 .expect("graph model readable")
         );
 
-        let undo = binding.undo_action_host(&mut host).expect("undo succeeds");
+        let undo = invoke_action(&mut host, |action_cx| binding.undo_action_cx(action_cx))
+            .expect("undo succeeds");
         assert!(undo.is_some());
         assert!(
             !host
-                .models
+                .models()
                 .read(&binding.graph_model(), |graph| graph
                     .sticky_notes
                     .contains_key(&note_id))
                 .expect("graph model readable")
         );
 
-        let redo = binding.redo_action_host(&mut host).expect("redo succeeds");
+        let redo = invoke_action(&mut host, |action_cx| binding.redo_action_cx(action_cx))
+            .expect("redo succeeds");
         assert!(redo.is_some());
         assert!(
-            host.models
+            host.models()
                 .read(&binding.graph_model(), |graph| graph
                     .sticky_notes
                     .contains_key(&note_id))
@@ -578,10 +365,10 @@ mod tests {
     }
 
     #[test]
-    fn replace_graph_and_selection_action_host_sync_bound_models() {
-        let mut host = TestActionHost::default();
+    fn replace_graph_and_selection_action_cx_sync_bound_models() {
+        let mut host = TestApp::default();
         let binding = NodeGraphSurfaceBinding::new(
-            &mut host.models,
+            host.models_mut(),
             Graph::new(GraphId::from_u128(0x9005)),
             NodeGraphViewState::default(),
             NodeGraphEditorConfig::default(),
@@ -593,22 +380,24 @@ mod tests {
             .nodes
             .insert(node_id, test_node(CanvasPoint { x: 64.0, y: 96.0 }));
 
-        binding
-            .replace_graph_action_host(&mut host, graph)
-            .expect("replace graph succeeds");
+        invoke_action(&mut host, |action_cx| {
+            binding.replace_graph_action_cx(action_cx, graph)
+        })
+        .expect("replace graph succeeds");
         assert!(
-            host.models
+            host.models()
                 .read(&binding.graph_model(), |value| value
                     .nodes
                     .contains_key(&node_id))
                 .expect("graph model readable")
         );
 
-        binding
-            .set_selection_action_host(&mut host, vec![node_id], Vec::new(), Vec::new())
-            .expect("set selection succeeds");
+        invoke_action(&mut host, |action_cx| {
+            binding.set_selection_action_cx(action_cx, vec![node_id], Vec::new(), Vec::new())
+        })
+        .expect("set selection succeeds");
         assert_eq!(
-            host.models
+            host.models()
                 .read(&binding.view_state_model(), |state| state
                     .selected_nodes
                     .clone())
@@ -618,10 +407,10 @@ mod tests {
     }
 
     #[test]
-    fn replace_view_state_action_host_syncs_view_projection_model() {
-        let mut host = TestActionHost::default();
+    fn replace_view_state_action_cx_syncs_view_projection_model() {
+        let mut host = TestApp::default();
         let binding = NodeGraphSurfaceBinding::new(
-            &mut host.models,
+            host.models_mut(),
             Graph::new(GraphId::from_u128(0x9007)),
             NodeGraphViewState::default(),
             NodeGraphEditorConfig::default(),
@@ -633,12 +422,13 @@ mod tests {
             ..NodeGraphViewState::default()
         };
 
-        binding
-            .replace_view_state_action_host(&mut host, next.clone())
-            .expect("replace view state succeeds");
+        invoke_action(&mut host, |action_cx| {
+            binding.replace_view_state_action_cx(action_cx, next.clone())
+        })
+        .expect("replace view state succeeds");
 
         let (pan, zoom) = host
-            .models
+            .models()
             .read(&binding.view_state_model(), |state| (state.pan, state.zoom))
             .expect("view model readable");
         assert_eq!(pan, next.pan);
@@ -646,13 +436,13 @@ mod tests {
     }
 
     #[test]
-    fn replace_document_action_host_preserves_explicit_editor_config_projection() {
-        let mut host = TestActionHost::default();
+    fn replace_document_action_cx_preserves_explicit_editor_config_projection() {
+        let mut host = TestApp::default();
         let mut editor_config = NodeGraphEditorConfig::default();
         editor_config.interaction.selection_on_drag = true;
         editor_config.runtime_tuning.only_render_visible_elements = false;
         let binding = NodeGraphSurfaceBinding::new(
-            &mut host.models,
+            host.models_mut(),
             Graph::new(GraphId::from_u128(0x9008)),
             NodeGraphViewState::default(),
             editor_config.clone(),
@@ -664,24 +454,29 @@ mod tests {
             ..NodeGraphViewState::default()
         };
 
-        binding
-            .replace_document_action_host(&mut host, next_graph.clone(), next_view_state.clone())
-            .expect("replace document succeeds");
+        invoke_action(&mut host, |action_cx| {
+            binding.replace_document_action_cx(
+                action_cx,
+                next_graph.clone(),
+                next_view_state.clone(),
+            )
+        })
+        .expect("replace document succeeds");
 
         let store_editor_config = host
-            .models
+            .models()
             .read(&binding.store_model(), |store| store.editor_config())
             .expect("store editor config readable");
         let bound_editor_config = host
-            .models
+            .models()
             .read(&binding.editor_config_model(), |config| config.clone())
             .expect("binding editor config readable");
         let graph_id = host
-            .models
+            .models()
             .read(&binding.graph_model(), |graph| graph.graph_id)
             .expect("graph model readable");
         let (pan, zoom) = host
-            .models
+            .models()
             .read(&binding.view_state_model(), |state| (state.pan, state.zoom))
             .expect("view model readable");
 
@@ -694,17 +489,17 @@ mod tests {
 
     #[test]
     fn graph_projection_model_is_not_the_authoritative_store_graph() {
-        let mut host = TestActionHost::default();
+        let mut host = TestApp::default();
         let authoritative_graph_id = GraphId::from_u128(0x9011);
         let stale_projection_graph_id = GraphId::from_u128(0x9012);
         let binding = NodeGraphSurfaceBinding::new(
-            &mut host.models,
+            host.models_mut(),
             Graph::new(authoritative_graph_id),
             NodeGraphViewState::default(),
             NodeGraphEditorConfig::default(),
         );
 
-        host.models
+        host.models_mut()
             .update(&binding.graph_model(), |graph| {
                 graph.graph_id = stale_projection_graph_id;
             })
@@ -715,15 +510,17 @@ mod tests {
             .expect("authoritative store graph snapshot");
         assert_eq!(store_snapshot.graph_id, authoritative_graph_id);
         assert_eq!(
-            host.models
+            host.models()
                 .read(&binding.graph_model(), |graph| graph.graph_id)
                 .expect("projection graph model readable"),
             stale_projection_graph_id
         );
 
-        assert!(binding.sync_from_store_action_host(&mut host));
+        assert!(invoke_action(&mut host, |action_cx| {
+            binding.sync_from_store_action_cx(action_cx)
+        }));
         assert_eq!(
-            host.models
+            host.models()
                 .read(&binding.graph_model(), |graph| graph.graph_id)
                 .expect("projection graph model readable"),
             authoritative_graph_id
@@ -732,19 +529,19 @@ mod tests {
 
     #[test]
     fn viewport_queries_use_authoritative_store_viewport() {
-        let mut host = TestActionHost::default();
+        let mut host = TestApp::default();
         let view_state = NodeGraphViewState {
             pan: CanvasPoint { x: 10.0, y: 20.0 },
             zoom: 2.0,
             ..NodeGraphViewState::default()
         };
         let binding = NodeGraphSurfaceBinding::new(
-            &mut host.models,
+            host.models_mut(),
             Graph::new(GraphId::from_u128(0x900a)),
             view_state,
             NodeGraphEditorConfig::default(),
         );
-        host.models
+        host.models_mut()
             .update(&binding.view_state_model(), |state| {
                 state.pan = CanvasPoint {
                     x: -999.0,
@@ -777,23 +574,21 @@ mod tests {
     }
 
     #[test]
-    fn set_viewport_action_host_syncs_view_projection_model() {
-        let mut host = TestActionHost::default();
+    fn set_viewport_action_cx_syncs_view_projection_model() {
+        let mut host = TestApp::default();
         let binding = NodeGraphSurfaceBinding::new(
-            &mut host.models,
+            host.models_mut(),
             Graph::new(GraphId::from_u128(0x900b)),
             NodeGraphViewState::default(),
             NodeGraphEditorConfig::default(),
         );
 
-        assert!(binding.set_viewport_action_host(
-            &mut host,
-            CanvasPoint { x: -12.0, y: 8.0 },
-            1.75,
-        ));
+        assert!(invoke_action(&mut host, |action_cx| {
+            binding.set_viewport_action_cx(action_cx, CanvasPoint { x: -12.0, y: 8.0 }, 1.75)
+        }));
 
         let (pan, zoom) = host
-            .models
+            .models()
             .read(&binding.view_state_model(), |state| (state.pan, state.zoom))
             .expect("view model readable");
         assert_eq!(pan, CanvasPoint { x: -12.0, y: 8.0 });
@@ -801,10 +596,10 @@ mod tests {
     }
 
     #[test]
-    fn set_center_in_bounds_action_host_syncs_view_projection_model() {
-        let mut host = TestActionHost::default();
+    fn set_center_in_bounds_action_cx_syncs_view_projection_model() {
+        let mut host = TestApp::default();
         let binding = NodeGraphSurfaceBinding::new(
-            &mut host.models,
+            host.models_mut(),
             Graph::new(GraphId::from_u128(0x900c)),
             NodeGraphViewState::default(),
             NodeGraphEditorConfig::default(),
@@ -814,14 +609,16 @@ mod tests {
             Size::new(Px(800.0), Px(600.0)),
         );
 
-        assert!(binding.set_center_in_bounds_action_host(
-            &mut host,
-            bounds,
-            CanvasPoint { x: 10.0, y: 20.0 },
-        ));
+        assert!(invoke_action(&mut host, |action_cx| {
+            binding.set_center_in_bounds_action_cx(
+                action_cx,
+                bounds,
+                CanvasPoint { x: 10.0, y: 20.0 },
+            )
+        }));
 
         let (pan, zoom) = host
-            .models
+            .models()
             .read(&binding.view_state_model(), |state| (state.pan, state.zoom))
             .expect("view model readable");
         assert_eq!(pan, CanvasPoint { x: 390.0, y: 280.0 });
@@ -829,8 +626,8 @@ mod tests {
     }
 
     #[test]
-    fn fit_view_nodes_in_bounds_action_host_syncs_view_projection_model() {
-        let mut host = TestActionHost::default();
+    fn fit_view_nodes_in_bounds_action_cx_syncs_view_projection_model() {
+        let mut host = TestApp::default();
         let mut graph = Graph::new(GraphId::from_u128(0x900d));
         let node_a = NodeId::from_u128(0x900e);
         let node_b = NodeId::from_u128(0x900f);
@@ -855,7 +652,7 @@ mod tests {
             ),
         );
         let binding = NodeGraphSurfaceBinding::new(
-            &mut host.models,
+            host.models_mut(),
             graph,
             NodeGraphViewState::default(),
             NodeGraphEditorConfig::default(),
@@ -869,12 +666,14 @@ mod tests {
             ..NodeGraphFitViewOptions::default()
         };
 
-        assert!(binding.fit_view_nodes_in_bounds_with_options_action_host(
-            &mut host,
-            bounds,
-            vec![node_a, node_b],
-            options,
-        ));
+        assert!(invoke_action(&mut host, |action_cx| {
+            binding.fit_view_nodes_in_bounds_with_options_action_cx(
+                action_cx,
+                bounds,
+                vec![node_a, node_b],
+                options,
+            )
+        }));
 
         let expected = compute_fit_view_target(
             &[
@@ -899,7 +698,7 @@ mod tests {
         )
         .expect("fit-view target");
         let (pan, zoom) = host
-            .models
+            .models()
             .read(&binding.view_state_model(), |state| (state.pan, state.zoom))
             .expect("view model readable");
         assert!((pan.x - expected.0.x).abs() <= 1.0e-6);
@@ -908,10 +707,10 @@ mod tests {
     }
 
     #[test]
-    fn fit_canvas_rect_in_bounds_action_host_syncs_view_projection_model() {
-        let mut host = TestActionHost::default();
+    fn fit_canvas_rect_in_bounds_action_cx_syncs_view_projection_model() {
+        let mut host = TestApp::default();
         let binding = NodeGraphSurfaceBinding::new(
-            &mut host.models,
+            host.models_mut(),
             Graph::new(GraphId::from_u128(0x9010)),
             NodeGraphViewState::default(),
             NodeGraphEditorConfig::default(),
@@ -929,12 +728,14 @@ mod tests {
             ..NodeGraphFitViewOptions::default()
         };
 
-        assert!(binding.fit_canvas_rect_in_bounds_with_options_action_host(
-            &mut host,
-            bounds,
-            target_canvas,
-            options,
-        ));
+        assert!(invoke_action(&mut host, |action_cx| {
+            binding.fit_canvas_rect_in_bounds_with_options_action_cx(
+                action_cx,
+                bounds,
+                target_canvas,
+                options,
+            )
+        }));
 
         let expected = compute_fit_view_target_for_canvas_rect(
             target_canvas,
@@ -950,7 +751,7 @@ mod tests {
         )
         .expect("fit-rect target");
         let (pan, zoom) = host
-            .models
+            .models()
             .read(&binding.view_state_model(), |state| (state.pan, state.zoom))
             .expect("view model readable");
         assert!((pan.x - expected.0.x).abs() <= 1.0e-6);

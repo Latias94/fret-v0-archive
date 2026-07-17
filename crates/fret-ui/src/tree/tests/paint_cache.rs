@@ -230,8 +230,8 @@ fn window_paint_replay_preserves_text_blob_side_index() {
         text_blob: fret_core::TextBlobId,
     }
 
-    impl<H: UiHost> Widget<H> for TextPaintWidget {
-        fn paint(&mut self, cx: &mut PaintCx<'_, H>) {
+    impl Widget for TextPaintWidget {
+        fn paint(&mut self, cx: &mut PaintCx<'_>) {
             self.paints.fetch_add(1, Ordering::SeqCst);
             cx.scene.push(SceneOp::Text {
                 order: DrawOrder(0),
@@ -293,8 +293,8 @@ fn paint_cache_key_tracks_child_geometry_changes_when_parent_size_is_stable() {
         paints: Arc<AtomicUsize>,
     }
 
-    impl<H: UiHost> Widget<H> for ParentWidget {
-        fn paint(&mut self, cx: &mut PaintCx<'_, H>) {
+    impl Widget for ParentWidget {
+        fn paint(&mut self, cx: &mut PaintCx<'_>) {
             self.paints.fetch_add(1, Ordering::SeqCst);
             cx.scene.push(SceneOp::Quad {
                 order: DrawOrder(0),
@@ -316,8 +316,8 @@ fn paint_cache_key_tracks_child_geometry_changes_when_parent_size_is_stable() {
         paints: Arc<AtomicUsize>,
     }
 
-    impl<H: UiHost> Widget<H> for ChildWidget {
-        fn paint(&mut self, cx: &mut PaintCx<'_, H>) {
+    impl Widget for ChildWidget {
+        fn paint(&mut self, cx: &mut PaintCx<'_>) {
             self.paints.fetch_add(1, Ordering::SeqCst);
             cx.scene.push(SceneOp::Quad {
                 order: DrawOrder(0),
@@ -422,8 +422,8 @@ fn paint_cache_replay_translates_descendant_bounds_for_descendants() {
         paints: Arc<AtomicUsize>,
     }
 
-    impl<H: UiHost> Widget<H> for ParentWidget {
-        fn paint(&mut self, cx: &mut PaintCx<'_, H>) {
+    impl Widget for ParentWidget {
+        fn paint(&mut self, cx: &mut PaintCx<'_>) {
             self.paints.fetch_add(1, Ordering::SeqCst);
             cx.scene.push(SceneOp::Quad {
                 order: DrawOrder(0),
@@ -452,8 +452,8 @@ fn paint_cache_replay_translates_descendant_bounds_for_descendants() {
         paints: Arc<AtomicUsize>,
     }
 
-    impl<H: UiHost> Widget<H> for ChildWidget {
-        fn paint(&mut self, cx: &mut PaintCx<'_, H>) {
+    impl Widget for ChildWidget {
+        fn paint(&mut self, cx: &mut PaintCx<'_>) {
             self.paints.fetch_add(1, Ordering::SeqCst);
             cx.scene.push(SceneOp::Quad {
                 order: DrawOrder(0),
@@ -528,8 +528,8 @@ fn paint_cache_replay_touches_selectable_text_span_state_for_replayed_subtrees()
         paints: Arc<AtomicUsize>,
     }
 
-    impl<H: UiHost> Widget<H> for SpanStateWidget {
-        fn paint(&mut self, cx: &mut PaintCx<'_, H>) {
+    impl Widget for SpanStateWidget {
+        fn paint(&mut self, cx: &mut PaintCx<'_>) {
             self.paints.fetch_add(1, Ordering::SeqCst);
             let Some(window) = cx.window else {
                 return;
@@ -773,8 +773,8 @@ fn paint_cache_does_not_replay_ops_when_widget_requests_animation_frame() {
         paints: Arc<AtomicUsize>,
     }
 
-    impl<H: UiHost> Widget<H> for RafWidget {
-        fn paint(&mut self, cx: &mut PaintCx<'_, H>) {
+    impl Widget for RafWidget {
+        fn paint(&mut self, cx: &mut PaintCx<'_>) {
             self.paints.fetch_add(1, Ordering::SeqCst);
             cx.request_animation_frame();
             cx.scene.push(SceneOp::Quad {
@@ -1068,14 +1068,14 @@ struct ToggleTransformPaintWidget {
     use_transform: Arc<AtomicBool>,
 }
 
-impl<H: UiHost> Widget<H> for ToggleTransformPaintWidget {
+impl Widget for ToggleTransformPaintWidget {
     fn render_transform(&self, _bounds: Rect) -> Option<Transform2D> {
         self.use_transform
             .load(Ordering::SeqCst)
             .then_some(Transform2D::IDENTITY)
     }
 
-    fn paint(&mut self, cx: &mut PaintCx<'_, H>) {
+    fn paint(&mut self, cx: &mut PaintCx<'_>) {
         self.paints.fetch_add(1, Ordering::SeqCst);
         cx.scene.push(SceneOp::Quad {
             order: DrawOrder(0),

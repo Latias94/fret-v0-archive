@@ -42,7 +42,7 @@ struct HoverCardOverlayChromeCase {
     theme: Option<WebThemeName>,
 }
 
-fn build_hover_card(cx: &mut ElementContext<'_, App>, open: &Model<bool>) -> AnyElement {
+fn build_hover_card(cx: &mut ElementContext<'_>, open: &Model<bool>) -> AnyElement {
     let trigger_el = shadcn::Button::new("@nextjs")
         .variant(shadcn::ButtonVariant::Link)
         .into_element(cx);
@@ -77,10 +77,10 @@ fn assert_hover_card_demo_panel_size_matches_theme(
     });
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme_scheme(&mut app, scheme);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
 

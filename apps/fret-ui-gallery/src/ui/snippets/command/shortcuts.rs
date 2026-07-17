@@ -8,12 +8,12 @@ use std::sync::Arc;
 pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
     let open = cx.local_model_keyed("open", || false);
     let query = cx.local_model_keyed("query", String::new);
-    let noop: fret_ui::action::OnActivate = Arc::new(|_host, _action_cx, _reason| {});
+    let noop: fret_ui::action::OnActivate = Arc::new(|_host, _reason| {});
     let open_dialog: fret_ui::action::OnActivate = {
         let open = open.clone();
-        Arc::new(move |host, action_cx, _reason| {
-            let _ = host.models_mut().update(&open, |value| *value = true);
-            host.request_redraw(action_cx.window);
+        Arc::new(move |host, _reason| {
+            let _ = host.update_model(&open, |value| *value = true);
+            host.request_redraw();
         })
     };
     let icon_id = fret_icons::IconId::new_static;

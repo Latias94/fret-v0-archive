@@ -3,7 +3,7 @@ use std::panic::Location;
 use fret_core::Px;
 use fret_runtime::Model;
 use fret_ui::element::AnyElement;
-use fret_ui::{ElementContext, Invalidation, Theme, UiHost};
+use fret_ui::{ElementContext, Invalidation, Theme};
 
 use super::{OnTextFieldOutcome, TextField, TextFieldOptions, buffered};
 use crate::primitives::input_group::editor_joined_input_frame;
@@ -40,7 +40,7 @@ impl TextField {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let model_id = self.model.id();
         let loc = Location::caller();
         let callsite = (loc.file(), loc.line(), loc.column());
@@ -57,7 +57,7 @@ impl TextField {
         }
     }
 
-    fn into_element_keyed<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn into_element_keyed(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let TextField {
             model,
             on_outcome,

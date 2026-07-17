@@ -2,13 +2,13 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use fret_ui::element::AnyElement;
-use fret_ui::{ElementContext, GlobalElementId, UiHost};
+use fret_ui::{ElementContext, GlobalElementId};
 
 use super::super::{ImUiFacade, ScrollOptions};
 use super::children::build_imui_children_with_focus;
 
-pub(in crate::imui) fn scroll_container_element<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(in crate::imui) fn scroll_container_element<H>(
+    cx: &mut ElementContext<'_>,
     build_focus: Option<Rc<Cell<Option<GlobalElementId>>>>,
     options: ScrollOptions,
     f: impl for<'cx2, 'a2> FnOnce(&mut ImUiFacade<'cx2, 'a2, H>),

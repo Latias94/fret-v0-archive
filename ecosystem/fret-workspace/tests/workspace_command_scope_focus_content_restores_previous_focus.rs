@@ -1,11 +1,11 @@
 #![allow(clippy::default_constructed_unit_structs)]
 
-use fret_app::App;
 use fret_core::{
     AppWindowId, Event, FrameId, Modifiers, PathCommand, PathConstraints, PathId, PathMetrics,
     PathService, PathStyle, Point, Px, Rect, SemanticsRole, Size as CoreSize, SvgId, SvgService,
     TextBlobId, TextConstraints, TextMetrics, TextService,
 };
+use fret_runtime::Application;
 use fret_runtime::CommandId;
 use fret_ui::element::{FlexProps, LayoutStyle, Length, MainAlign, PressableA11y, PressableProps};
 use fret_ui::tree::UiTree;
@@ -83,8 +83,8 @@ fn fill_layout() -> LayoutStyle {
 }
 
 fn render_frame(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     window: AppWindowId,
     bounds: Rect,
@@ -124,7 +124,7 @@ fn render_frame(
                 |_cx, _st| vec![],
             );
 
-            let mut render_pane = |cx: &mut fret_ui::ElementContext<'_, App>,
+            let mut render_pane = |cx: &mut fret_ui::ElementContext<'_>,
                                    pane: &fret_workspace::layout::WorkspacePaneLayout,
                                    _is_active: bool,
                                    tab_drag| {
@@ -164,7 +164,7 @@ fn render_frame(
     ui.layout_all(app, services, bounds, 1.0);
 }
 
-fn find_node_by_test_id(ui: &UiTree<App>, test_id: &str) -> fret_core::NodeId {
+fn find_node_by_test_id(ui: &UiTree, test_id: &str) -> fret_core::NodeId {
     let snap = ui.semantics_snapshot().expect("semantics snapshot").clone();
     snap.nodes
         .iter()
@@ -173,7 +173,11 @@ fn find_node_by_test_id(ui: &UiTree<App>, test_id: &str) -> fret_core::NodeId {
         .unwrap_or_else(|| panic!("expected semantics node with test_id={test_id}"))
 }
 
-fn dispatch_escape(ui: &mut UiTree<App>, app: &mut App, services: &mut dyn fret_core::UiServices) {
+fn dispatch_escape(
+    ui: &mut UiTree,
+    app: &mut Application,
+    services: &mut dyn fret_core::UiServices,
+) {
     ui.dispatch_event(
         app,
         services,
@@ -185,7 +189,7 @@ fn dispatch_escape(ui: &mut UiTree<App>, app: &mut App, services: &mut dyn fret_
     );
 }
 
-fn drain_dispatched_commands(app: &mut App) -> Vec<CommandId> {
+fn drain_dispatched_commands(app: &mut Application) -> Vec<CommandId> {
     app.flush_effects()
         .into_iter()
         .filter_map(|e| match e {
@@ -201,8 +205,8 @@ fn drain_dispatched_commands(app: &mut App) -> Vec<CommandId> {
 #[test]
 fn focus_content_restores_pre_focus_target_after_focus_tab_strip() {
     let window = AppWindowId::default();
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices::default();
 

@@ -44,6 +44,3 @@ pub mod advanced {
         DockRuntimeCommand, recenter_in_window_floatings, request_dock_invalidation,
     };
 }
-
-#[cfg(test)]
-mod test_host;

@@ -35,19 +35,16 @@ fn goal_adjust_button(
         .icon(IconId::new_static(icon))
         .a11y_label(a11y_label)
         .disabled(disabled)
-        .on_activate(cx.actions().listen(move |host, action_cx| {
-            let _ = host.models_mut().update(&goal, |value| {
+        .on_activate(cx.actions().listen(move |host| {
+            let _ = host.update_model(&goal, |value| {
                 *value = (*value + adjustment).clamp(GOAL_MIN, GOAL_MAX);
             });
-            host.request_redraw(action_cx.window);
+            host.request_redraw();
         }))
         .test_id(test_id)
 }
 
-fn goal_chart<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-    goal: i32,
-) -> impl IntoUiElement<H> + use<H> {
+fn goal_chart(cx: &mut ElementContext<'_>, goal: i32) -> impl IntoUiElement + use<> {
     let theme = Theme::global(&*cx.app).snapshot();
     let active = theme.color_token("foreground");
     let mut inactive = active;

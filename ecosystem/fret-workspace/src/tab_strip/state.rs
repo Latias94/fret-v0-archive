@@ -2,9 +2,9 @@ use std::sync::Arc;
 
 use fret_core::Rect;
 use fret_runtime::{Model, TimerToken};
+use fret_ui::ElementContext;
 use fret_ui::action::ActivateReason;
 use fret_ui::scroll::ScrollHandle;
-use fret_ui::{ElementContext, UiHost};
 
 use crate::tab_drag::WorkspaceTabHitRect;
 
@@ -36,8 +36,8 @@ pub(super) struct WorkspaceTabStripPendingFocusRestore {
 }
 
 #[track_caller]
-pub(super) fn get_focus_restore_model<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn get_focus_restore_model(
+    cx: &mut ElementContext<'_>,
 ) -> Model<WorkspaceTabStripPendingFocusRestore> {
     cx.local_model(WorkspaceTabStripPendingFocusRestore::default)
 }
@@ -45,8 +45,8 @@ pub(super) fn get_focus_restore_model<H: UiHost>(
 #[cfg(feature = "shadcn-context-menu")]
 #[cfg(feature = "shadcn-context-menu")]
 #[track_caller]
-pub(super) fn get_context_menu_open_model<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn get_context_menu_open_model(
+    cx: &mut ElementContext<'_>,
     tab_id: &Arc<str>,
 ) -> Model<bool> {
     cx.local_model_keyed(tab_id.clone(), || false)
@@ -54,15 +54,13 @@ pub(super) fn get_context_menu_open_model<H: UiHost>(
 
 #[cfg(feature = "shadcn-context-menu")]
 #[track_caller]
-pub(super) fn get_overflow_menu_open_model<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-) -> Model<bool> {
+pub(super) fn get_overflow_menu_open_model(cx: &mut ElementContext<'_>) -> Model<bool> {
     cx.local_model(|| false)
 }
 
 #[track_caller]
-pub(super) fn get_reveal_hint_model<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn get_reveal_hint_model(
+    cx: &mut ElementContext<'_>,
     pane_id: Option<&Arc<str>>,
 ) -> Model<WorkspaceTabStripRevealHint> {
     let key: Arc<str> = pane_id

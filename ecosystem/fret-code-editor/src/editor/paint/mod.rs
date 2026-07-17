@@ -2394,7 +2394,8 @@ mod tests {
     #[derive(Default)]
     struct NoopDispatcher;
 
-    impl fret_runtime::Dispatcher for NoopDispatcher {
+    // SAFETY: The test dispatcher runs every task synchronously and retains no runtime callbacks.
+    unsafe impl fret_runtime::Dispatcher for NoopDispatcher {
         fn dispatch_on_main_thread(&self, task: fret_runtime::execution::Runnable) {
             task();
         }

@@ -1,5 +1,7 @@
 use fret::app::prelude::*;
+use fret::children::UiElementSinkExt as _;
 use fret::style::Space;
+use fret_runtime::Application;
 
 mod act {
     fret::actions!([
@@ -20,7 +22,7 @@ const EFFECT_DISMISS_ALL: u64 = 0x7057_0003;
 struct ToastBasicsView;
 
 impl View for ToastBasicsView {
-    fn init(_app: &mut App, _window: WindowId) -> Self {
+    fn init(_app: &mut Application, _window: WindowId) -> Self {
         Self
     }
 
@@ -90,7 +92,7 @@ impl View for ToastBasicsView {
         let mut root = fret_cookbook::scaffold::centered_page_muted(cx, TEST_ID_ROOT, card);
 
         // `Toaster` is layout-neutral but must be in the tree so toast layer + store are installed.
-        root.push(shadcn::Toaster::new().into_element_in(cx));
+        root.push_ui(cx, shadcn::Toaster::new());
         root.into()
     }
 }

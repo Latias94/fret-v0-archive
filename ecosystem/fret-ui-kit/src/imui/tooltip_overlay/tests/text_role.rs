@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn tooltip_body_text_uses_compact_paragraph_role() {
-    let mut app = App::new();
+    let mut app = Application::new();
     elements::with_element_cx(
         &mut app,
         AppWindowId::default(),

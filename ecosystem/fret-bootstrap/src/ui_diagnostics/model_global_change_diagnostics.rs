@@ -76,7 +76,7 @@ pub struct UiGlobalChangeHotspotV1 {
 }
 
 impl UiGlobalChangeHotspotV1 {
-    fn from_hotspot(app: &App, hotspot: &fret_ui::tree::UiDebugGlobalChangeHotspot) -> Self {
+    fn from_hotspot(app: &Application, hotspot: &fret_ui::tree::UiDebugGlobalChangeHotspot) -> Self {
         let type_name = app
             .global_type_name(hotspot.global)
             .map(|s| s.to_string())
@@ -105,7 +105,7 @@ pub struct UiGlobalChangeUnobservedV1 {
 
 impl UiGlobalChangeUnobservedV1 {
     fn from_unobserved(
-        app: &App,
+        app: &Application,
         unobserved: &fret_ui::tree::UiDebugGlobalChangeUnobserved,
     ) -> Self {
         let type_name = app

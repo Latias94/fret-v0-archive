@@ -1,10 +1,10 @@
-use fret_app::App;
 use fret_core::{
     AppWindowId, Event, FrameId, KeyCode, Modifiers, MouseButton, Point, PointerEvent, PointerType,
     Px, Rect, Size as CoreSize,
 };
 use fret_core::{PathCommand, PathConstraints, PathId, PathMetrics, PathService, PathStyle};
 use fret_core::{SvgId, SvgService, TextBlobId, TextConstraints, TextMetrics, TextService};
+use fret_runtime::Application;
 use fret_runtime::Model;
 use fret_ui::ElementContext;
 use fret_ui::element::AnyElement;
@@ -18,15 +18,15 @@ fn window_bounds() -> Rect {
 }
 
 fn render_frame<I, F>(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     window: AppWindowId,
     bounds: Rect,
     frame_id: FrameId,
     render: F,
 ) where
-    F: FnOnce(&mut ElementContext<'_, App>) -> I,
+    F: FnOnce(&mut ElementContext<'_>) -> I,
     I: IntoIterator<Item = AnyElement>,
 {
     app.set_frame_id(frame_id);
@@ -38,8 +38,8 @@ fn render_frame<I, F>(
 }
 
 fn dispatch_key_down(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     key: KeyCode,
 ) {
@@ -55,8 +55,8 @@ fn dispatch_key_down(
 }
 
 fn dispatch_key_up(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     key: KeyCode,
 ) {
@@ -71,8 +71,8 @@ fn dispatch_key_up(
 }
 
 fn dispatch_key_press(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     key: KeyCode,
 ) {
@@ -88,8 +88,8 @@ fn bounds_center(r: Rect) -> Point {
 }
 
 fn click_center(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     center: Point,
 ) {
@@ -188,7 +188,7 @@ impl fret_core::MaterialService for FakeServices {
     }
 }
 
-fn get_rating(app: &mut App, model: &Model<u8>) -> u8 {
+fn get_rating(app: &mut Application, model: &Model<u8>) -> u8 {
     app.models_mut().get_cloned(model).unwrap_or(0)
 }
 
@@ -197,13 +197,13 @@ fn rating_arrow_keys_update_value() {
     let window = AppWindowId::default();
     let bounds = window_bounds();
 
-    let mut app = App::new();
+    let mut app = Application::new();
     let rating = app.models_mut().insert(0u8);
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices::default();
 
-    let render = |cx: &mut ElementContext<'_, App>| {
+    let render = |cx: &mut ElementContext<'_>| {
         vec![
             fret_ui_shadcn::raw::extras::Rating::new(rating.clone())
                 .count(5)

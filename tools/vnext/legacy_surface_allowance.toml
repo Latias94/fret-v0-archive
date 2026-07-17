@@ -221,7 +221,7 @@ state = "coexisting"
 
 [[roots]]
 path = "crates/fret-ui-app"
-state = "coexisting"
+state = "migrated"
 
 [[roots]]
 path = "crates/fret-webview"
@@ -54320,13 +54320,11 @@ root = "crates/fret-app"
 path = "crates/fret-app/src/ui_host.rs"
 rule = "state.model-store"
 baseline = 1
-allowance = 1
+allowance = 0
 baseline_fingerprints = [
   "74b9ad7c9d7856f3516b73c553029f62e89d3e6b8b5b56e9318fd320204ed7e1",
 ]
-allowance_fingerprints = [
-  "74b9ad7c9d7856f3516b73c553029f62e89d3e6b8b5b56e9318fd320204ed7e1",
-]
+allowance_fingerprints = []
 
 [[allowances]]
 root = "crates/fret-core"
@@ -58420,30 +58418,24 @@ root = "crates/fret-runtime"
 path = "crates/fret-runtime/src/ui_host.rs"
 rule = "compat.fret-app"
 baseline = 1
-allowance = 1
+allowance = 0
 baseline_fingerprints = [
   "147d286cafaab814c208dea3ce7dce12a1e9bfa2d9b336d075528fae822e7909",
 ]
-allowance_fingerprints = [
-  "147d286cafaab814c208dea3ce7dce12a1e9bfa2d9b336d075528fae822e7909",
-]
+allowance_fingerprints = []
 
 [[allowances]]
 root = "crates/fret-runtime"
 path = "crates/fret-runtime/src/ui_host.rs"
 rule = "host.ui-host"
 baseline = 3
-allowance = 3
+allowance = 0
 baseline_fingerprints = [
   "4eda727f91c50472b9b3bd6c57505a224b4644c4e75920eb4d21a61e898371a3",
   "d0e77ae470708b06ce6dfa8ab4ec676d25966bd4b97677c0631cc727daf7a0ed",
   "ea1e0c125976063d735689ce71c1185144b9d412f434c1f8745dde55fcd3f63b",
 ]
-allowance_fingerprints = [
-  "4eda727f91c50472b9b3bd6c57505a224b4644c4e75920eb4d21a61e898371a3",
-  "d0e77ae470708b06ce6dfa8ab4ec676d25966bd4b97677c0631cc727daf7a0ed",
-  "ea1e0c125976063d735689ce71c1185144b9d412f434c1f8745dde55fcd3f63b",
-]
+allowance_fingerprints = []
 
 [[allowances]]
 root = "crates/fret-ui"
@@ -70285,127 +70277,104 @@ root = "crates/fret-ui-app"
 path = "crates/fret-ui-app/Cargo.toml"
 rule = "compat.fret-app"
 baseline = 2
-allowance = 2
+allowance = 0
 baseline_fingerprints = [
   "34055c5b8ee4fb9a9c40f8dad480b5825d81417c2435fe0323684c9863864d7f",
   "34055c5b8ee4fb9a9c40f8dad480b5825d81417c2435fe0323684c9863864d7f",
 ]
-allowance_fingerprints = [
-  "34055c5b8ee4fb9a9c40f8dad480b5825d81417c2435fe0323684c9863864d7f",
-  "34055c5b8ee4fb9a9c40f8dad480b5825d81417c2435fe0323684c9863864d7f",
-]
+allowance_fingerprints = []
 
 [[allowances]]
 root = "crates/fret-ui-app"
 path = "crates/fret-ui-app/Cargo.toml"
 rule = "compat.fret-ui-app"
 baseline = 1
-allowance = 1
+allowance = 0
 baseline_fingerprints = [
   "0c926198c5f7fedce58c924d4aa51d2547f9ddb6e24fb0895d563d7235e033ea",
 ]
-allowance_fingerprints = [
-  "0c926198c5f7fedce58c924d4aa51d2547f9ddb6e24fb0895d563d7235e033ea",
-]
+allowance_fingerprints = []
 
 [[allowances]]
 root = "crates/fret-ui-app"
 path = "crates/fret-ui-app/README.md"
 rule = "compat.fret-app"
 baseline = 3
-allowance = 3
+allowance = 0
 baseline_fingerprints = [
   "78deb6817638d0c79bc3ffa0f35f7eea37a046564be6071a4fdbbabfda93df9a",
   "abf1fd692a961b5a44aa1f581d811eb2c9b3550119cea653cac536c8cb2acda8",
   "cc7db12efa23a97d4e04d434a82c559f32c82f6c1cc9e4e5847df74219d5fd3a",
 ]
-allowance_fingerprints = [
-  "78deb6817638d0c79bc3ffa0f35f7eea37a046564be6071a4fdbbabfda93df9a",
-  "abf1fd692a961b5a44aa1f581d811eb2c9b3550119cea653cac536c8cb2acda8",
-  "cc7db12efa23a97d4e04d434a82c559f32c82f6c1cc9e4e5847df74219d5fd3a",
-]
+allowance_fingerprints = []
 
 [[allowances]]
 root = "crates/fret-ui-app"
 path = "crates/fret-ui-app/README.md"
 rule = "compat.fret-ui-app"
 baseline = 1
-allowance = 1
+allowance = 0
 baseline_fingerprints = [
   "58d42aeb5ac338c3f5b9949a230dde245d5047c4075eff004570df60ee0777c5",
 ]
-allowance_fingerprints = [
-  "58d42aeb5ac338c3f5b9949a230dde245d5047c4075eff004570df60ee0777c5",
-]
+allowance_fingerprints = []
 
 [[allowances]]
 root = "crates/fret-ui-app"
 path = "crates/fret-ui-app/README.md"
 rule = "host.ui-tree-generic"
 baseline = 1
-allowance = 1
+allowance = 0
 baseline_fingerprints = [
   "21d01a0866cc29d427b16a9ea3a02eef67c513bf0c1802617d60cc552b5ca902",
 ]
-allowance_fingerprints = [
-  "21d01a0866cc29d427b16a9ea3a02eef67c513bf0c1802617d60cc552b5ca902",
-]
+allowance_fingerprints = []
 
 [[allowances]]
 root = "crates/fret-ui-app"
 path = "crates/fret-ui-app/src/accessibility_actions.rs"
 rule = "compat.fret-app"
 baseline = 1
-allowance = 1
+allowance = 0
 baseline_fingerprints = [
   "584369bb7211ed391b47fc1a47517e21e1f2ad56607ae25b5c3e3a7b8fe07582",
 ]
-allowance_fingerprints = [
-  "584369bb7211ed391b47fc1a47517e21e1f2ad56607ae25b5c3e3a7b8fe07582",
-]
+allowance_fingerprints = []
 
 [[allowances]]
 root = "crates/fret-ui-app"
 path = "crates/fret-ui-app/src/lib.rs"
 rule = "compat.fret-app"
 baseline = 3
-allowance = 3
+allowance = 0
 baseline_fingerprints = [
   "a1af99f9e5d990414aef1e24418aa3b6f8a666d3e79f2d3a1730e5dc1bdfe1b9",
   "c5860b79fecedd704ecc4bd977f40aaa51827cac0287e2f1d9e3eecbebab7f83",
   "e54407a2f1f061ae4dae25db8e89da76e30312e5f728bc79854b654e22a23086",
 ]
-allowance_fingerprints = [
-  "a1af99f9e5d990414aef1e24418aa3b6f8a666d3e79f2d3a1730e5dc1bdfe1b9",
-  "c5860b79fecedd704ecc4bd977f40aaa51827cac0287e2f1d9e3eecbebab7f83",
-  "e54407a2f1f061ae4dae25db8e89da76e30312e5f728bc79854b654e22a23086",
-]
+allowance_fingerprints = []
 
 [[allowances]]
 root = "crates/fret-ui-app"
 path = "crates/fret-ui-app/src/lib.rs"
 rule = "host.ui-host"
 baseline = 1
-allowance = 1
+allowance = 0
 baseline_fingerprints = [
   "7c626d9ed7baa3fe7c87027d693f349da16ca4389b9ea78c99369fb764e62980",
 ]
-allowance_fingerprints = [
-  "7c626d9ed7baa3fe7c87027d693f349da16ca4389b9ea78c99369fb764e62980",
-]
+allowance_fingerprints = []
 
 [[allowances]]
 root = "crates/fret-ui-app"
 path = "crates/fret-ui-app/src/lib.rs"
 rule = "host.ui-tree-generic"
 baseline = 1
-allowance = 1
+allowance = 0
 baseline_fingerprints = [
   "2aba060eaf14afb9c3f8ca62d63b1a33c8d4ad48e6b4a7ec1b6ac4d57adb4db9",
 ]
-allowance_fingerprints = [
-  "2aba060eaf14afb9c3f8ca62d63b1a33c8d4ad48e6b4a7ec1b6ac4d57adb4db9",
-]
+allowance_fingerprints = []
 
 [[allowances]]
 root = "crates/fretboard"

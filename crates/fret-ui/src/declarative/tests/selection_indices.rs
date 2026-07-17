@@ -14,7 +14,7 @@ fn attributed_plain(text: &str) -> fret_core::AttributedText {
 #[test]
 fn selectable_text_paints_span_background_quads() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -111,7 +111,7 @@ fn selectable_text_paints_span_background_quads() {
 #[test]
 fn styled_text_paints_span_background_quads() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -285,7 +285,7 @@ fn selectable_text_pointer_hit_test_uses_text_local_coordinates() {
     }
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -349,7 +349,7 @@ fn selectable_text_pointer_hit_test_uses_text_local_coordinates() {
 #[test]
 fn selectable_text_clamps_selection_indices_on_paint() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -418,7 +418,7 @@ fn selectable_text_clamps_selection_indices_on_paint() {
 #[test]
 fn selectable_text_clamps_selection_indices_before_copy_shortcut() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);

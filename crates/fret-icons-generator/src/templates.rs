@@ -12,10 +12,10 @@ pub(crate) fn render_cargo_toml(request: &GeneratePackRequest, has_aliases: bool
     let feature_lines = if has_aliases {
         r#"default = ["semantic-ui"]
 semantic-ui = []
-app-integration = ["dep:fret-app", "dep:fret-core"]"#
+app-integration = ["dep:fret-runtime", "dep:fret-core"]"#
     } else {
         r#"default = []
-app-integration = ["dep:fret-app", "dep:fret-core"]"#
+app-integration = ["dep:fret-runtime", "dep:fret-core"]"#
     };
 
     format!(
@@ -223,10 +223,10 @@ pub(crate) fn render_app_rs(crate_module_name: &str) -> String {
     panic_on_icon_registry_freeze_failure,
 }};
 
-/// Install this icon pack into a `fret-app` application.
+/// Install this icon pack into a Fret application.
 ///
 /// This registers the pack's icons into the global `IconRegistry`.
-pub fn install(app: &mut fret_app::App) {{
+pub fn install(app: &mut fret_runtime::Application) {{
     app.with_global_mut(IconRegistry::default, |icons, app| {{
         crate::PACK.register_into_registry(icons);
         let frozen = icons.freeze().unwrap_or_else(|errors| {{
@@ -255,7 +255,10 @@ pub(crate) fn render_advanced_rs() -> &'static str {
 ///
 /// Icon packs are data-only; UI services are not required. This signature exists to fit the
 /// ecosystem installer shape used by `fret-bootstrap`.
-pub fn install_with_ui_services(app: &mut fret_app::App, _services: &mut dyn UiServices) {
+pub fn install_with_ui_services(
+    app: &mut fret_runtime::Application,
+    _services: &mut dyn UiServices,
+) {
     let _ = _services;
     crate::app::install(app);
 }
@@ -486,8 +489,8 @@ fn dependency_lines(spec: &DependencySpec) -> String {
             rust_embed_version,
         } => format!(
             r#"fret-icons = {{ version = "{fret_version}" }}
-fret-app = {{ version = "{fret_version}", optional = true }}
 fret-core = {{ version = "{fret_version}", optional = true }}
+fret-runtime = {{ version = "{fret_version}", optional = true }}
 rust-embed = {{ version = "{rust_embed_version}", features = ["include-exclude"] }}"#
         ),
         DependencySpec::WorkspacePath {
@@ -495,12 +498,12 @@ rust-embed = {{ version = "{rust_embed_version}", features = ["include-exclude"]
             rust_embed_version,
         } => {
             let fret_icons_path = join_workspace_path(workspace_prefix, "ecosystem/fret-icons");
-            let fret_app_path = join_workspace_path(workspace_prefix, "crates/fret-app");
             let fret_core_path = join_workspace_path(workspace_prefix, "crates/fret-core");
+            let fret_runtime_path = join_workspace_path(workspace_prefix, "crates/fret-runtime");
             format!(
                 r#"fret-icons = {{ path = "{fret_icons_path}" }}
-fret-app = {{ path = "{fret_app_path}", optional = true }}
 fret-core = {{ path = "{fret_core_path}", optional = true }}
+fret-runtime = {{ path = "{fret_runtime_path}", optional = true }}
 rust-embed = {{ version = "{rust_embed_version}", features = ["include-exclude"] }}"#
             )
         }

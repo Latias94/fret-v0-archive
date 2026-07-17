@@ -8,17 +8,13 @@ use super::{
 };
 use fret::app::AppRenderActionsExt as _;
 use fret::{AppComponentCx, UiChild};
-use fret_ui::UiHost;
 use fret_ui::element::{AnyElement, SemanticsDecoration};
 use fret_ui_kit::IntoUiElement;
 use fret_ui_shadcn::{facade as shadcn, prelude::*};
 use std::sync::Arc;
 
-fn wrap_controls_row<H: UiHost>(
-    gap: Space,
-    children: Vec<AnyElement>,
-) -> impl IntoUiElement<H> + use<H> {
-    preview_controls_row::<H>(gap, children)
+fn wrap_controls_row(gap: Space, children: Vec<AnyElement>) -> impl IntoUiElement + use<> {
+    preview_controls_row(gap, children)
 }
 
 fn toast_position_key(position: shadcn::ToastPosition) -> &'static str {
@@ -51,20 +47,19 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
 
         shadcn::Button::new(label)
             .variant(shadcn::ButtonVariant::Outline)
-            .on_activate(cx.actions().listen(move |host, action_cx| {
-                let _ = host.models_mut().update(&position_model, |v| *v = target);
-                sonner.toast(
+            .on_activate(cx.actions().listen(move |host| {
+                let _ = host.update_model(&position_model, |v| *v = target);
+                sonner.toast_action(
                     host,
-                    action_cx.window,
                     request("Event has been created")
                         .position(target)
                         .description(format!("position: {}", toast_position_key(target))),
                 );
-                let _ = host.models_mut().update(&last_action_model, |v| {
+                let _ = host.update_model(&last_action_model, |v| {
                     *v =
                         Arc::<str>::from(format!("sonner.position.{}", toast_position_key(target)));
                 });
-                host.request_redraw(action_cx.window);
+                host.request_redraw();
             }))
             .test_id(test_id)
             .into_element(cx)
@@ -90,7 +85,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
             shadcn::ToastPosition::TopRight,
         ),
     ];
-    let top_row = wrap_controls_row::<fret_app::App>(Space::N2, top_children).into_element(cx);
+    let top_row = wrap_controls_row(Space::N2, top_children).into_element(cx);
 
     let bottom_children = vec![
         action_button(
@@ -112,10 +107,9 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
             shadcn::ToastPosition::BottomRight,
         ),
     ];
-    let bottom_row =
-        wrap_controls_row::<fret_app::App>(Space::N2, bottom_children).into_element(cx);
+    let bottom_row = wrap_controls_row(Space::N2, bottom_children).into_element(cx);
 
-    preview_stack::<fret_app::App>(
+    preview_stack(
         Space::N3,
         vec![
             top_row,

@@ -214,7 +214,7 @@ fn dropping_application_invalidates_all_entity_handles() {
         weak = strong.downgrade();
     }
 
-    assert!(weak.upgrade(&Application::new()).unwrap().is_none());
+    assert!(weak.upgrade().is_none());
     drop(strong);
 }
 

@@ -455,14 +455,14 @@ impl ChartStyle {
 
 #[cfg(test)]
 mod tests {
-    use fret_app::App;
+    use fret_runtime::Application;
     use fret_ui::{Theme, ThemeConfig};
 
     use super::ChartStyle;
 
     #[test]
     fn series_palette_prefers_chart_palette_tokens_over_shadcn_aliases() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let mut cfg = ThemeConfig::default();
         cfg.colors
             .insert("chart.palette.0".to_string(), "#FF0000".to_string());

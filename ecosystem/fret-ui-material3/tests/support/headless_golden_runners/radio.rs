@@ -1,7 +1,7 @@
 use std::{collections::BTreeMap, sync::Arc};
 
 use fret_core::{AppWindowId, KeyCode, Point, PointerId, Px, Rect, Size, UiServices};
-use fret_runtime::{Model, ModelHost, PlatformCapabilities};
+use fret_runtime::{Model, PlatformCapabilities};
 use fret_ui::{UiTree, element::AnyElement, elements::ElementContext};
 use fret_ui_material3::{Radio, RadioGroup, RadioGroupItem, RadioGroupOrientation};
 
@@ -14,7 +14,7 @@ use crate::support::{
     },
     headless_interactions::{dispatch_key_tap, focus_test_id, hover_test_id},
     headless_radio_cases::{Material3RadioGoldenCaseKindV1, load_material3_radio_golden_suite_v1},
-    host::{FakeUiServices, TestHost},
+    host::{Application, FakeUiServices},
     layout::with_padding,
     theme::apply_material_theme,
 };
@@ -40,13 +40,13 @@ pub(crate) fn run_material3_headless_radio_suite_goldens_v1() {
                 let case_name = case.id();
                 let context = format!("{label}, {scale}, {case_name}");
 
-                let mut app = TestHost::default();
+                let mut app = Application::default();
                 app.set_global(PlatformCapabilities::default());
                 apply_material_theme(&mut app, mode, variant);
 
                 let window = AppWindowId::default();
                 let mut services = FakeUiServices;
-                let mut ui: UiTree<TestHost> = UiTree::new();
+                let mut ui: UiTree = UiTree::new();
                 ui.set_window(window);
 
                 let selected = app.models_mut().insert(true);
@@ -56,30 +56,29 @@ pub(crate) fn run_material3_headless_radio_suite_goldens_v1() {
                 let horizontal_value = app.models_mut().insert(Some(Arc::<str>::from("alpha")));
                 let vertical_value = app.models_mut().insert(Some(Arc::<str>::from("epsilon")));
 
-                let render = |ui: &mut UiTree<TestHost>,
-                              app: &mut TestHost,
-                              services: &mut dyn UiServices| {
-                    fret_ui::declarative::render_root(
-                        ui,
-                        app,
-                        services,
-                        window,
-                        bounds,
-                        "radio_root",
-                        |cx| {
-                            let content = radio_matrix(
-                                cx,
-                                selected.clone(),
-                                unselected.clone(),
-                                disabled_selected.clone(),
-                                disabled_unselected.clone(),
-                                horizontal_value.clone(),
-                                vertical_value.clone(),
-                            );
-                            vec![with_padding(cx, Px(24.0), content)]
-                        },
-                    )
-                };
+                let render =
+                    |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
+                        fret_ui::declarative::render_root(
+                            ui,
+                            app,
+                            services,
+                            window,
+                            bounds,
+                            "radio_root",
+                            |cx| {
+                                let content = radio_matrix(
+                                    cx,
+                                    selected.clone(),
+                                    unselected.clone(),
+                                    disabled_selected.clone(),
+                                    disabled_unselected.clone(),
+                                    horizontal_value.clone(),
+                                    vertical_value.clone(),
+                                );
+                                vec![with_padding(cx, Px(24.0), content)]
+                            },
+                        )
+                    };
 
                 let root = render(&mut ui, &mut app, &mut services);
                 ui.set_root(root);
@@ -140,7 +139,7 @@ pub(crate) fn run_material3_headless_radio_suite_goldens_v1() {
 }
 
 fn radio_matrix(
-    cx: &mut ElementContext<'_, TestHost>,
+    cx: &mut ElementContext<'_>,
     selected: Model<bool>,
     unselected: Model<bool>,
     disabled_selected: Model<bool>,
@@ -167,7 +166,7 @@ fn radio_matrix(
 }
 
 fn standalone_radio_row(
-    cx: &mut ElementContext<'_, TestHost>,
+    cx: &mut ElementContext<'_>,
     selected: Model<bool>,
     unselected: Model<bool>,
     disabled_selected: Model<bool>,
@@ -202,7 +201,7 @@ fn standalone_radio_row(
 }
 
 fn radio_group_row(
-    cx: &mut ElementContext<'_, TestHost>,
+    cx: &mut ElementContext<'_>,
     horizontal_value: Model<Option<Arc<str>>>,
     vertical_value: Model<Option<Arc<str>>>,
 ) -> AnyElement {

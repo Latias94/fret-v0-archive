@@ -8,6 +8,7 @@ use fret_plot::plot::axis::{AxisLabelFormatter, AxisNumberFormat};
 use fret_plot::series::Series;
 use fret_plot::state::{PlotImage, PlotImageLayer};
 use fret_plot::style::{LinePlotStyle, SeriesTooltipMode};
+use fret_runtime::Application;
 
 mod driver;
 
@@ -46,7 +47,7 @@ impl PlotImageDemoView {
 }
 
 impl View for PlotImageDemoView {
-    fn init(app: &mut App, _window: WindowId) -> Self {
+    fn init(app: &mut Application, _window: WindowId) -> Self {
         let n = 4096usize;
         let mut points = Vec::with_capacity(n);
         for i in 0..n {
@@ -76,13 +77,15 @@ impl View for PlotImageDemoView {
     }
 
     fn render(&mut self, cx: &mut AppUi<'_, '_>) -> Ui {
-        let (_key, image, _status) = ui_assets::rgba8_image_state(
+        let image = ui_assets::rgba8_image_state(
             cx,
             self.image_size.0,
             self.image_size.1,
             self.image_bytes.as_slice(),
             ui_assets::ImageColorSpace::Srgb,
-        );
+        )
+        .ok()
+        .and_then(|(_key, image, _status)| image);
         if image != self.image {
             self.image = image;
             let _ = self.plot.update_state(cx.app_mut(), |state| {

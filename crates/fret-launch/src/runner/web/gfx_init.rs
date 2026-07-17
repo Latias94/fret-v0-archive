@@ -5,13 +5,15 @@ use winit::window::Window;
 use super::{WinitAppDriver, WinitRunner};
 
 impl<D: WinitAppDriver> WinitRunner<D> {
-    pub(super) fn adopt_gfx_if_ready(&mut self) {
+    pub(super) fn adopt_gfx_if_ready(
+        &mut self,
+    ) -> Result<(), super::super::font_catalog::FontStartupError> {
         if self.gfx.is_some() {
-            return;
+            return Ok(());
         }
         let pending = self.pending_gfx.borrow_mut().take();
         let Some(mut gfx) = pending else {
-            return;
+            return Ok(());
         };
 
         let renderer_caps = fret_render::RendererCapabilities::from_adapter_device(
@@ -24,13 +26,14 @@ impl<D: WinitAppDriver> WinitRunner<D> {
 
         // Web/WASM cannot access system fonts. Install the framework-owned bundled baseline as
         // soon as the renderer becomes available, then let startup policy fill missing UI lanes.
-        let _ = super::super::font_catalog::initialize_web_startup_font_environment(
+        super::super::font_catalog::initialize_web_startup_font_environment(
             &mut self.app,
             &mut gfx.renderer,
             self.config.text_font_families.clone(),
-        );
+        )?;
 
         self.gfx = Some(gfx);
+        Ok(())
     }
 
     pub(super) fn ensure_gpu_ready_hook(&mut self) {

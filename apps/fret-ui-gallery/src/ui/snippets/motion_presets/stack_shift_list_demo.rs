@@ -80,17 +80,16 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
     let add = {
         let list = stack_shift_list.clone();
         let next_id = stack_shift_next_id.clone();
-        let on_activate: fret_ui::action::OnActivate = Arc::new(move |host, action_cx, _reason| {
+        let on_activate: fret_ui::action::OnActivate = Arc::new(move |host, _reason| {
             let id = host
-                .models_mut()
-                .update(&next_id, |v| {
+                .update_model(&next_id, |v| {
                     let id = *v;
                     *v = id.saturating_add(1);
                     id
                 })
                 .unwrap_or(0);
 
-            let _ = host.models_mut().update(&list, |items| {
+            let _ = host.update_model(&list, |items| {
                 items.insert(
                     0,
                     StackShiftListItem {
@@ -100,10 +99,8 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                     },
                 );
             });
-            host.request_redraw(action_cx.window);
-            host.push_effect(fret_runtime::Effect::RequestAnimationFrame(
-                action_cx.window,
-            ));
+            host.request_redraw();
+            host.request_animation_frame();
         });
 
         shadcn::Button::new("Insert at top")
@@ -115,8 +112,8 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
 
     let remove = {
         let list = stack_shift_list.clone();
-        let on_activate: fret_ui::action::OnActivate = Arc::new(move |host, action_cx, _reason| {
-            let _ = host.models_mut().update(&list, |items| {
+        let on_activate: fret_ui::action::OnActivate = Arc::new(move |host, _reason| {
+            let _ = host.update_model(&list, |items| {
                 let Some(pos) = items.iter().position(|i| !i.exiting) else {
                     return;
                 };
@@ -125,10 +122,8 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                 item.exit_slot = 0;
                 items.push(item);
             });
-            host.request_redraw(action_cx.window);
-            host.push_effect(fret_runtime::Effect::RequestAnimationFrame(
-                action_cx.window,
-            ));
+            host.request_redraw();
+            host.request_animation_frame();
         });
 
         shadcn::Button::new("Remove from top")

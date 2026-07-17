@@ -1,14 +1,10 @@
 use std::sync::Arc;
 
 use fret_runtime::Model;
-use fret_ui::UiHost;
 
 use crate::imui::UiWriterImUiFacadeExt;
 
-pub(super) fn read_combo_model_response_selected<
-    H: UiHost,
-    W: UiWriterImUiFacadeExt<H> + ?Sized,
->(
+pub(super) fn read_combo_model_response_selected<H, W: UiWriterImUiFacadeExt<H> + ?Sized>(
     ui: &mut W,
     model: &Model<Option<Arc<str>>>,
 ) -> Option<Arc<str>> {

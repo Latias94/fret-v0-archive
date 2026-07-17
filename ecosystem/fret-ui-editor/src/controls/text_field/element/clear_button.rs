@@ -3,7 +3,7 @@ use std::sync::{Arc, Mutex};
 use fret_runtime::Model;
 use fret_ui::action::OnActivate;
 use fret_ui::element::AnyElement;
-use fret_ui::{ElementContext, Invalidation, UiHost};
+use fret_ui::{ElementContext, Invalidation};
 
 use crate::primitives::EditorDensity;
 use crate::primitives::chrome::ResolvedEditorFrameChrome;
@@ -25,8 +25,8 @@ pub(super) struct TextFieldClearButtonArgs {
     pub(super) buffered_state: Option<Arc<Mutex<BufferedTextFieldState>>>,
 }
 
-pub(super) fn text_field_clear_button_segments<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn text_field_clear_button_segments(
+    cx: &mut ElementContext<'_>,
     args: TextFieldClearButtonArgs,
 ) -> Vec<AnyElement> {
     let TextFieldClearButtonArgs {
@@ -59,17 +59,17 @@ pub(super) fn text_field_clear_button_segments<H: UiHost>(
     let model_for_clear = model.clone();
     let on_activate: OnActivate =
         if let (Some(draft), Some(buffered_state)) = (draft.clone(), buffered_state.clone()) {
-            Arc::new(move |host, action_cx, _reason| {
-                let _ = host.models_mut().update(&draft, |s| s.clear());
-                let _ = host.models_mut().update(&model_for_clear, |s| s.clear());
+            Arc::new(move |host, _reason| {
+                let _ = host.update_model(&draft, |s| s.clear());
+                let _ = host.update_model(&model_for_clear, |s| s.clear());
                 let mut state = buffered_state.lock().unwrap_or_else(|e| e.into_inner());
                 buffered::clear_buffered_text_field_state(&mut state);
-                host.request_redraw(action_cx.window);
+                host.request_redraw();
             })
         } else {
-            Arc::new(move |host, action_cx, _reason| {
-                let _ = host.models_mut().update(&model_for_clear, |s| s.clear());
-                host.request_redraw(action_cx.window);
+            Arc::new(move |host, _reason| {
+                let _ = host.update_model(&model_for_clear, |s| s.clear());
+                host.request_redraw();
             })
         };
 

@@ -1,14 +1,14 @@
+use fret_ui::ElementContext;
 use fret_ui::element::AnyElement;
 use fret_ui::scroll::ScrollHandle;
-use fret_ui::{ElementContext, UiHost};
 
 use super::super::{BuiltTableRow, TableColumn, TableOptions, body};
 use cells::{BodyRowCellsInput, prepare_body_row_cells};
 
 mod cells;
 
-pub(super) fn render_table_body_rows<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn render_table_body_rows(
+    cx: &mut ElementContext<'_>,
     columns: &[TableColumn],
     rows: Vec<BuiltTableRow>,
     column_test_id_suffixes: &[String],

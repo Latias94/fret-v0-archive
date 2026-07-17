@@ -1,12 +1,11 @@
 use std::sync::Arc;
 
-use fret_ui::UiHost;
 use fret_ui::element::AnyElement;
 
 use super::super::super::super::control_chrome::{self, ImUiControlPalette};
 
-pub(in crate::imui::boolean_controls) fn checkbox_indicator<H: UiHost>(
-    cx: &mut fret_ui::ElementContext<'_, H>,
+pub(in crate::imui::boolean_controls) fn checkbox_indicator(
+    cx: &mut fret_ui::ElementContext<'_>,
     palette: ImUiControlPalette,
     value: bool,
 ) -> AnyElement {

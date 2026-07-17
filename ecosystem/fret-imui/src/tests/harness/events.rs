@@ -1,8 +1,8 @@
 use super::*;
 
 pub(crate) fn click_at(
-    ui: &mut UiTree<TestHost>,
-    app: &mut TestHost,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut FakeTextService,
     at: Point,
 ) {
@@ -10,8 +10,8 @@ pub(crate) fn click_at(
 }
 
 pub(crate) fn click_at_with_modifiers(
-    ui: &mut UiTree<TestHost>,
-    app: &mut TestHost,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut FakeTextService,
     at: Point,
     modifiers: Modifiers,
@@ -44,8 +44,8 @@ pub(crate) fn click_at_with_modifiers(
 }
 
 pub(crate) fn double_click_at(
-    ui: &mut UiTree<TestHost>,
-    app: &mut TestHost,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut FakeTextService,
     at: Point,
 ) {
@@ -77,8 +77,8 @@ pub(crate) fn double_click_at(
 }
 
 pub(crate) fn right_click_at(
-    ui: &mut UiTree<TestHost>,
-    app: &mut TestHost,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut FakeTextService,
     at: Point,
 ) {
@@ -110,8 +110,8 @@ pub(crate) fn right_click_at(
 }
 
 pub(crate) fn pointer_move_at(
-    ui: &mut UiTree<TestHost>,
-    app: &mut TestHost,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut FakeTextService,
     at: Point,
     buttons: MouseButtons,
@@ -130,8 +130,8 @@ pub(crate) fn pointer_move_at(
 }
 
 pub(crate) fn key_down(
-    ui: &mut UiTree<TestHost>,
-    app: &mut TestHost,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut FakeTextService,
     key: KeyCode,
     modifiers: Modifiers,
@@ -140,8 +140,8 @@ pub(crate) fn key_down(
 }
 
 pub(crate) fn key_down_with_repeat(
-    ui: &mut UiTree<TestHost>,
-    app: &mut TestHost,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut FakeTextService,
     key: KeyCode,
     modifiers: Modifiers,
@@ -169,9 +169,28 @@ pub(crate) fn ctrl_shortcut(key: KeyCode) -> KeyChord {
     KeyChord::new(key, ctrl_modifiers())
 }
 
+pub(crate) fn drain_effects(app: &mut Application) -> Vec<Effect> {
+    app.flush_effects()
+        .into_iter()
+        .filter(|effect| !matches!(effect, Effect::Redraw(_)))
+        .collect()
+}
+
+pub(crate) fn peek_effects(app: &mut Application) -> Vec<Effect> {
+    let effects = drain_effects(app);
+    for effect in effects.iter().cloned() {
+        app.push_effect(effect);
+    }
+    effects
+}
+
+pub(crate) fn clear_effects(app: &mut Application) {
+    drop(drain_effects(app));
+}
+
 pub(crate) fn key_down_ctrl(
-    ui: &mut UiTree<TestHost>,
-    app: &mut TestHost,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut FakeTextService,
     key: KeyCode,
 ) {
@@ -179,8 +198,8 @@ pub(crate) fn key_down_ctrl(
 }
 
 pub(crate) fn key_down_ctrl_repeat(
-    ui: &mut UiTree<TestHost>,
-    app: &mut TestHost,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut FakeTextService,
     key: KeyCode,
 ) {
@@ -188,8 +207,8 @@ pub(crate) fn key_down_ctrl_repeat(
 }
 
 pub(crate) fn text_input_event(
-    ui: &mut UiTree<TestHost>,
-    app: &mut TestHost,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut FakeTextService,
     text: &str,
 ) {
@@ -197,8 +216,8 @@ pub(crate) fn text_input_event(
 }
 
 pub(crate) fn pointer_down_at(
-    ui: &mut UiTree<TestHost>,
-    app: &mut TestHost,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut FakeTextService,
     at: Point,
 ) {
@@ -217,8 +236,8 @@ pub(crate) fn pointer_down_at(
 }
 
 pub(crate) fn pointer_up_at(
-    ui: &mut UiTree<TestHost>,
-    app: &mut TestHost,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut FakeTextService,
     at: Point,
 ) {
@@ -226,8 +245,8 @@ pub(crate) fn pointer_up_at(
 }
 
 pub(crate) fn pointer_up_at_with_is_click(
-    ui: &mut UiTree<TestHost>,
-    app: &mut TestHost,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut FakeTextService,
     at: Point,
     is_click: bool,
@@ -248,20 +267,22 @@ pub(crate) fn pointer_up_at_with_is_click(
 }
 
 pub(crate) fn dispatch_all_timers(
-    ui: &mut UiTree<TestHost>,
-    app: &mut TestHost,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut FakeTextService,
 ) -> usize {
-    let mut pending: Vec<TimerToken> = Vec::new();
-    for effect in &app.effects {
-        if let Effect::SetTimer { token, repeat, .. } = effect
-            && repeat.is_none()
-        {
-            pending.push(*token);
+    let effects = drain_effects(app);
+    let mut pending = Vec::new();
+    for effect in effects {
+        match effect {
+            Effect::SetTimer {
+                token,
+                repeat: None,
+                ..
+            } => pending.push(token),
+            effect => app.push_effect(effect),
         }
     }
-    app.effects
-        .retain(|effect| !matches!(effect, Effect::SetTimer { repeat, .. } if repeat.is_none()));
 
     let dispatched = pending.len();
     for token in pending {
@@ -270,42 +291,57 @@ pub(crate) fn dispatch_all_timers(
     dispatched
 }
 
-pub(crate) fn pending_nonrepeating_timer_tokens(app: &TestHost) -> Vec<TimerToken> {
-    let mut pending: Vec<TimerToken> = Vec::new();
-    for effect in &app.effects {
+pub(crate) fn pending_nonrepeating_timer_tokens(app: &mut Application) -> Vec<TimerToken> {
+    let mut pending = Vec::new();
+    for effect in peek_effects(app) {
         if let Effect::SetTimer { token, repeat, .. } = effect
             && repeat.is_none()
         {
-            pending.push(*token);
+            pending.push(token);
         }
     }
     pending
 }
 
+pub(crate) fn pending_nonrepeating_timer_tokens_with_delay(
+    app: &mut Application,
+    delay: std::time::Duration,
+) -> Vec<TimerToken> {
+    peek_effects(app)
+        .iter()
+        .filter_map(|effect| match effect {
+            Effect::SetTimer {
+                token,
+                after,
+                repeat: None,
+                ..
+            } if *after == delay => Some(*token),
+            _ => None,
+        })
+        .collect()
+}
+
 pub(crate) fn dispatch_timer_tokens(
-    ui: &mut UiTree<TestHost>,
-    app: &mut TestHost,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut FakeTextService,
     tokens: &[TimerToken],
 ) -> usize {
-    let mut dispatched = 0usize;
-    for token in tokens {
-        let token = *token;
-        let mut removed = false;
-        app.effects.retain(|effect| {
-            let is_match = matches!(
-                effect,
-                Effect::SetTimer { token: t, repeat, .. } if *t == token && repeat.is_none()
-            );
-            if is_match {
-                removed = true;
-            }
-            !is_match
-        });
-        if removed {
-            dispatched += 1;
-            ui.dispatch_event(app, services, &Event::Timer { token });
+    let effects = drain_effects(app);
+    let mut pending = Vec::new();
+    for effect in effects {
+        match effect {
+            Effect::SetTimer {
+                token,
+                repeat: None,
+                ..
+            } if tokens.contains(&token) => pending.push(token),
+            effect => app.push_effect(effect),
         }
     }
-    dispatched
+
+    for token in pending.iter().copied() {
+        ui.dispatch_event(app, services, &Event::Timer { token });
+    }
+    pending.len()
 }

@@ -2,8 +2,8 @@ use fret::advanced::view::AppRenderDataExt as _;
 use fret::app::{AppRenderContext, text};
 use fret::imui::{UiWriterImUiFacadeExt as _, imui_build, kit};
 use fret::{shadcn, shadcn::themes::ShadcnColorScheme};
-use fret_app::{App, CommandId, Model};
 use fret_core::{AppWindowId, Axis, Edges, Px, SemanticsRole};
+use fret_runtime::{Application, CommandId, Model};
 use fret_ui::element::{
     ContainerProps, CrossAlign, FlexProps, LayoutStyle, Length, MainAlign, Overflow, PressableA11y,
     PressableProps, SemanticsProps, ViewCacheProps,
@@ -62,7 +62,7 @@ fn selected_workspace_shell_editor_theme_preset() -> Option<fret_ui_editor::them
     crate::editor_theme_preset_from_env(ENV_WORKSPACE_SHELL_EDITOR_PRESET)
 }
 
-fn install_workspace_shell_theme(app: &mut App) {
+fn install_workspace_shell_theme(app: &mut Application) {
     if let Some(preset) = selected_workspace_shell_editor_theme_preset() {
         shadcn::themes::apply_shadcn_new_york(
             app,
@@ -120,7 +120,7 @@ struct WorkspaceShellModelBundle {
 
 impl WorkspaceShellModelBundle {
     fn new(
-        app: &mut App,
+        app: &mut Application,
         window_layout: WorkspaceWindowLayout,
         file_tree_items: Vec<TreeItem>,
         file_tree_state: TreeState,
@@ -144,7 +144,7 @@ fn apply_dirty_close_overlay_focus_policy(
     initial_focus: GlobalElementId,
 ) {
     request.initial_focus = Some(initial_focus);
-    request.on_close_auto_focus = Some(Arc::new(|_host, _cx, request| {
+    request.on_close_auto_focus = Some(Arc::new(|_action_cx, request| {
         request.prevent_default();
     }));
 }
@@ -158,7 +158,7 @@ fn workspace_shell_command_button<'a, Cx>(
     padding: Px,
 ) -> fret_ui::element::AnyElement
 where
-    Cx: fret::app::ElementContextAccess<'a, App>,
+    Cx: fret::app::ElementContextAccess<'a>,
 {
     workspace_shell_command_button_with_focus_policy(
         cx, test_id, label, cmd, height, padding, false,
@@ -176,7 +176,7 @@ fn workspace_shell_command_button_with_focus_policy<'a, Cx>(
     focusable: bool,
 ) -> (fret_ui::element::AnyElement, GlobalElementId)
 where
-    Cx: fret::app::ElementContextAccess<'a, App>,
+    Cx: fret::app::ElementContextAccess<'a>,
 {
     let cx = cx.elements();
     let test_id: Arc<str> = Arc::from(test_id);
@@ -203,9 +203,8 @@ where
         |cx, _state, id| {
             button_id = Some(id);
             let cmd = cmd.clone();
-            cx.pressable_add_on_activate(Arc::new(move |host, acx, reason| {
-                host.record_pending_command_dispatch_source(acx, &cmd, reason);
-                host.dispatch_command(Some(acx.window), cmd.clone());
+            cx.pressable_add_on_activate(Arc::new(move |action_cx, reason| {
+                action_cx.dispatch_command(cmd.clone(), reason);
             }));
             vec![cx.container(
                 ContainerProps {
@@ -258,7 +257,7 @@ fn workspace_shell_editor_rail<'a, Cx>(
     state: WorkspaceShellEditorRailState,
 ) -> fret_ui::element::AnyElement
 where
-    Cx: fret::app::ElementContextAccess<'a, App>,
+    Cx: fret::app::ElementContextAccess<'a>,
 {
     let cx = cx.elements();
     let background = cx.theme_snapshot().color_token("background");
@@ -431,7 +430,7 @@ fn workspace_shell_pane_proof<'a, Cx>(
     state: WorkspaceShellPaneProofState,
 ) -> fret_ui::element::AnyElement
 where
-    Cx: fret::app::ElementContextAccess<'a, App>,
+    Cx: fret::app::ElementContextAccess<'a>,
 {
     let cx = cx.elements();
     fret_ui_kit::ui::v_flex_build(move |cx, out| {
@@ -595,7 +594,7 @@ where
     .into_element(cx)
 }
 
-fn create_window_state(app: &mut App, _window: AppWindowId) -> WorkspaceShellWindowState {
+fn create_window_state(app: &mut Application, _window: AppWindowId) -> WorkspaceShellWindowState {
     let view_cache_shell = env_bool("FRET_EXAMPLES_VIEW_CACHE_SHELL", false);
 
     let mut window_layout = WorkspaceWindowLayout::new("window-1", "pane-a");
@@ -853,7 +852,7 @@ fn render_workspace_shell(
             .expect("dirty-close Cancel button should expose its element id");
 
         let dismiss_handler: fret_ui_kit::primitives::dismissable_layer::OnDismissRequest =
-            Arc::new(move |host, acx, req| {
+            Arc::new(move |action_cx, req| {
                 let reason = match req.reason {
                     fret_ui_kit::primitives::dismissable_layer::DismissReason::OutsidePress {
                         ..
@@ -861,8 +860,7 @@ fn render_workspace_shell(
                     _ => fret_ui::action::ActivateReason::Keyboard,
                 };
                 let command = typed_command_id::<act::WorkspaceDirtyCloseCancel>();
-                host.record_pending_command_dispatch_source(acx, &command, reason);
-                host.dispatch_command(Some(acx.window), command);
+                action_cx.dispatch_command(command, reason);
             });
 
         let mut req = OverlayRequest::modal(
@@ -949,7 +947,7 @@ fn render_workspace_shell(
     let window_layout_for_center = window_layout.clone();
     let center = cx.keyed("workspace_shell.center", move |cx| {
                         let mut render_pane =
-                            move |cx: &mut fret_ui::ElementContext<'_, App>,
+                            move |cx: &mut fret_ui::ElementContext<'_>,
                                   pane: &fret_workspace::layout::WorkspacePaneLayout,
                                   is_active: bool,
                                   tab_drag| {
@@ -1334,7 +1332,7 @@ impl fret::workspace::WorkspaceWindowState for WorkspaceShellWindowState {
 
     fn save_workspace_dirty_close(
         &mut self,
-        _app: &mut App,
+        _app: &mut Application,
         _window: AppWindowId,
         _request: &fret_workspace::close_policy::WorkspaceDirtyCloseRequest,
     ) -> bool {
@@ -1345,7 +1343,7 @@ impl fret::workspace::WorkspaceWindowState for WorkspaceShellWindowState {
 
     fn handle_workspace_command(
         &mut self,
-        app: &mut App,
+        app: &mut Application,
         window: AppWindowId,
         command: &CommandId,
         _source: &fret_runtime::CommandDispatchSourceV1,
@@ -1422,7 +1420,7 @@ impl fret::workspace::WorkspaceWindowState for WorkspaceShellWindowState {
 
     fn handle_workspace_global_changes(
         &mut self,
-        app: &mut App,
+        app: &mut Application,
         window: AppWindowId,
         changed: &[std::any::TypeId],
     ) {
@@ -1464,7 +1462,7 @@ mod tests {
 
     #[test]
     fn workspace_shell_frame_stage_sink_publishes_only_ended_frames() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let mut state = create_window_state(&mut app, AppWindowId::default());
         let observation = |frame_id, stage| fret::app::UiAppFrameObservation {
             stage,
@@ -1509,7 +1507,7 @@ mod tests {
 
     #[test]
     fn dirty_close_buttons_opt_into_keyboard_focus() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let window = AppWindowId::default();
         let (button, button_id) = fret_ui::elements::with_element_cx(
             &mut app,
@@ -1539,7 +1537,7 @@ mod tests {
 
     #[test]
     fn dirty_close_overlay_leaves_restore_ownership_to_the_workbench() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let open = app.models_mut().insert(true);
         let cancel = GlobalElementId(0xcafe);
         let mut request = OverlayRequest::modal(

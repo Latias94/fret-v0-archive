@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use fret_ui::Invalidation;
-use fret_ui::action::{ActionCx, OnActivate, UiActionHost};
+use fret_ui::action::{ActionCx, OnActivate};
 use fret_ui_editor::controls::{
     EditorThemePresetPicker, TextField, TextFieldDraftController, TextFieldDraftSnapshot,
     TextFieldOptions, TextFieldOutcome,
@@ -10,7 +10,7 @@ use fret_ui_editor::theme::EditorThemePreset;
 
 use super::{
     AppLocalStateExt as _, LocalState, LocalStateRawModelExt as _, RenderContextAccess,
-    UiActionHostLocalStateTxnExt as _, activation::action_listener,
+    activation::action_listener,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -82,7 +82,7 @@ pub struct InspectorTextFieldBinding {
 
 impl InspectorTextFieldBinding {
     pub fn new(
-        app: &mut crate::app::App,
+        app: &mut fret_runtime::Application,
         value: impl Into<String>,
         initial_status: impl Into<String>,
     ) -> Self {
@@ -128,7 +128,7 @@ impl InspectorTextFieldBinding {
 
     pub fn paint_snapshot<'a, Cx>(&self, cx: &mut Cx) -> InspectorTextFieldSnapshot
     where
-        Cx: RenderContextAccess<'a, crate::app::App>,
+        Cx: RenderContextAccess<'a>,
     {
         let outcome = self.outcome.paint_value(cx);
         let status = self.status.paint_value(cx);
@@ -148,9 +148,9 @@ impl InspectorTextFieldBinding {
     /// Commit the bound draft while preserving the activating button as the focus owner.
     pub fn commit_activate(&self) -> OnActivate {
         let binding = self.clone();
-        action_listener(move |host, action_cx| {
-            if binding.draft_controller.commit_if_dirty(host, action_cx) {
-                binding.apply_outcome(host, action_cx, InspectorTextFieldOutcome::Committed);
+        action_listener(move |action_cx| {
+            if binding.draft_controller.commit_if_dirty(action_cx) {
+                binding.apply_outcome(action_cx, InspectorTextFieldOutcome::Committed);
             }
         })
     }
@@ -158,9 +158,9 @@ impl InspectorTextFieldBinding {
     /// Discard the bound draft while preserving the activating button as the focus owner.
     pub fn discard_activate(&self) -> OnActivate {
         let binding = self.clone();
-        action_listener(move |host, action_cx| {
-            if binding.draft_controller.discard_if_dirty(host, action_cx) {
-                binding.apply_outcome(host, action_cx, InspectorTextFieldOutcome::Canceled);
+        action_listener(move |action_cx| {
+            if binding.draft_controller.discard_if_dirty(action_cx) {
+                binding.apply_outcome(action_cx, InspectorTextFieldOutcome::Canceled);
             }
         })
     }
@@ -168,44 +168,43 @@ impl InspectorTextFieldBinding {
     pub fn status_activate(&self, status: impl Into<String>) -> OnActivate {
         let binding = self.clone();
         let status = status.into();
-        action_listener(move |host, action_cx| {
-            let changed = host.local_state_txn(|tx| tx.set(&binding.status, status.clone()));
+        action_listener(move |action_cx| {
+            let changed = action_cx
+                .update_model(&binding.status.model, |slot| *slot = status.clone())
+                .is_some();
             if changed {
-                host.request_redraw(action_cx.window);
-                host.notify(action_cx);
+                action_cx.request_redraw();
+                action_cx.notify();
             }
         })
     }
 
     fn outcome_handler(&self) -> fret_ui_editor::controls::OnTextFieldOutcome {
         let binding = self.clone();
-        Arc::new(move |host, action_cx, outcome| {
+        Arc::new(move |action_cx, outcome| {
             let outcome = match outcome {
                 TextFieldOutcome::Committed => InspectorTextFieldOutcome::Committed,
                 TextFieldOutcome::Canceled => InspectorTextFieldOutcome::Canceled,
             };
-            binding.apply_outcome(host, action_cx, outcome);
+            binding.apply_outcome(action_cx.as_action(), outcome);
         })
     }
 
-    fn apply_outcome(
-        &self,
-        host: &mut dyn UiActionHost,
-        action_cx: ActionCx,
-        outcome: InspectorTextFieldOutcome,
-    ) {
+    fn apply_outcome(&self, action_cx: &mut ActionCx<'_>, outcome: InspectorTextFieldOutcome) {
         let status = match outcome {
             InspectorTextFieldOutcome::Idle => return,
             InspectorTextFieldOutcome::Committed => self.committed_status.as_ref(),
             InspectorTextFieldOutcome::Canceled => self.canceled_status.as_ref(),
         };
-        let changed = host.local_state_txn(|tx| {
-            let outcome_changed = tx.set(&self.outcome, outcome);
-            let status_changed = tx.set(&self.status, status.to_string());
-            outcome_changed || status_changed
-        });
+        let outcome_changed = action_cx
+            .update_model(&self.outcome.model, |slot| *slot = outcome)
+            .is_some();
+        let status_changed = action_cx
+            .update_model(&self.status.model, |slot| *slot = status.to_string())
+            .is_some();
+        let changed = outcome_changed || status_changed;
         if changed {
-            host.notify(action_cx);
+            action_cx.notify();
         }
     }
 }
@@ -236,27 +235,23 @@ mod tests {
     use crate::view::AppLocalStateTxnExt as _;
     use fret_core::{AppWindowId, Point, Px, Rect, Size};
     use fret_ui::GlobalElementId;
-    use fret_ui::action::{ActionCx, ActivateReason, UiActionHostAdapter};
+    use fret_ui::UiTree;
+    use fret_ui::action::ActivateReason;
     use fret_ui::elements::with_element_cx;
-
-    fn action_cx() -> ActionCx {
-        ActionCx {
-            window: AppWindowId::default(),
-            target: GlobalElementId(7),
-        }
-    }
 
     #[test]
     fn inspector_binding_updates_outcome_and_status_without_model_store_at_callsite() {
-        let mut app = crate::app::App::new();
+        let mut app = fret_runtime::Application::new();
         let binding = InspectorTextFieldBinding::new(&mut app, "before", "Ready")
             .outcome_statuses("Committed status", "Canceled status");
-        let cx = action_cx();
+        let window = AppWindowId::default();
+        let target = GlobalElementId(7);
+        let mut ui = UiTree::new();
+        ui.set_window(window);
 
-        {
-            let mut host = UiActionHostAdapter { app: &mut app };
-            binding.apply_outcome(&mut host, cx, InspectorTextFieldOutcome::Committed);
-        }
+        ui.invoke_action(&mut app, window, target, |cx| {
+            binding.apply_outcome(cx, InspectorTextFieldOutcome::Committed);
+        });
         app.local_state_txn(|tx| {
             assert_eq!(
                 tx.value(binding.outcome_state()),
@@ -265,10 +260,9 @@ mod tests {
             assert_eq!(tx.value(binding.status_state()), "Committed status");
         });
 
-        {
-            let mut host = UiActionHostAdapter { app: &mut app };
-            binding.apply_outcome(&mut host, cx, InspectorTextFieldOutcome::Canceled);
-        }
+        ui.invoke_action(&mut app, window, target, |cx| {
+            binding.apply_outcome(cx, InspectorTextFieldOutcome::Canceled);
+        });
         app.local_state_txn(|tx| {
             assert_eq!(
                 tx.value(binding.outcome_state()),
@@ -280,7 +274,7 @@ mod tests {
 
     #[test]
     fn inspector_binding_first_snapshot_is_clean_before_text_field_binds() {
-        let mut app = crate::app::App::new();
+        let mut app = fret_runtime::Application::new();
         let binding = InspectorTextFieldBinding::new(&mut app, "before", "Ready");
         let bounds = Rect::new(Point::new(Px(0.0), Px(0.0)), Size::new(Px(120.0), Px(48.0)));
 
@@ -304,13 +298,16 @@ mod tests {
 
     #[test]
     fn inspector_binding_status_action_keeps_summary_feedback_local() {
-        let mut app = crate::app::App::new();
+        let mut app = fret_runtime::Application::new();
         let binding = InspectorTextFieldBinding::new(&mut app, "before", "Ready");
         let activate = binding.status_activate("Copied summary");
-        let cx = action_cx();
-        let mut host = UiActionHostAdapter { app: &mut app };
+        let window = AppWindowId::default();
+        let mut ui = UiTree::new();
+        ui.set_window(window);
 
-        activate(&mut host, cx, ActivateReason::Keyboard);
+        ui.invoke_action(&mut app, window, GlobalElementId(7), |cx| {
+            activate(cx, ActivateReason::Keyboard);
+        });
         app.local_state_txn(|tx| {
             assert_eq!(tx.value(binding.status_state()), "Copied summary");
         });

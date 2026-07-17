@@ -29,30 +29,30 @@ pub fn render(
     });
 
     fn on_select(id: &'static str, last_action: Model<Arc<str>>) -> OnActivate {
-        Arc::new(move |host, action_cx, _reason| {
-            let _ = host.models_mut().update(&last_action, |v| {
+        Arc::new(move |host, _reason| {
+            let _ = host.update_model(&last_action, |v| {
                 *v = Arc::<str>::from(id);
             });
-            host.request_redraw(action_cx.window);
+            host.request_redraw();
         })
     }
 
     let toggle_open: OnActivate = {
         let open = open.clone();
         let override_open = override_open.clone();
-        Arc::new(move |host, action_cx, _reason| {
-            let _ = host.models_mut().update(&open, |v| *v = !*v);
-            let _ = host.models_mut().update(&override_open, |v| *v = false);
-            host.request_redraw(action_cx.window);
+        Arc::new(move |host, _reason| {
+            let _ = host.update_model(&open, |v| *v = !*v);
+            let _ = host.update_model(&override_open, |v| *v = false);
+            host.request_redraw();
         })
     };
     let toggle_open_override: OnActivate = {
         let open = open.clone();
         let override_open = override_open.clone();
-        Arc::new(move |host, action_cx, _reason| {
-            let _ = host.models_mut().update(&open, |v| *v = false);
-            let _ = host.models_mut().update(&override_open, |v| *v = !*v);
-            host.request_redraw(action_cx.window);
+        Arc::new(move |host, _reason| {
+            let _ = host.update_model(&open, |v| *v = false);
+            let _ = host.update_model(&override_open, |v| *v = !*v);
+            host.request_redraw();
         })
     };
 
@@ -69,12 +69,12 @@ pub fn render(
         let override_open = override_open.clone();
         let search_menu_open = search_menu_open.clone();
         let search_full_screen_menu_open = search_full_screen_menu_open.clone();
-        Arc::new(move |host, action_cx, _reason| {
-            let _ = host.models_mut().update(&open, |v| *v = false);
-            let _ = host.models_mut().update(&override_open, |v| *v = false);
-            let _ = host.models_mut().update(&search_full_screen_menu_open, |v| *v = false);
-            let _ = host.models_mut().update(&search_menu_open, |v| *v = !*v);
-            host.request_redraw(action_cx.window);
+        Arc::new(move |host, _reason| {
+            let _ = host.update_model(&open, |v| *v = false);
+            let _ = host.update_model(&override_open, |v| *v = false);
+            let _ = host.update_model(&search_full_screen_menu_open, |v| *v = false);
+            let _ = host.update_model(&search_menu_open, |v| *v = !*v);
+            host.request_redraw();
         })
     };
     let toggle_open_search_full_screen_menu: OnActivate = {
@@ -82,12 +82,12 @@ pub fn render(
         let override_open = override_open.clone();
         let search_menu_open = search_menu_open.clone();
         let search_full_screen_menu_open = search_full_screen_menu_open.clone();
-        Arc::new(move |host, action_cx, _reason| {
-            let _ = host.models_mut().update(&open, |v| *v = false);
-            let _ = host.models_mut().update(&override_open, |v| *v = false);
-            let _ = host.models_mut().update(&search_menu_open, |v| *v = false);
-            let _ = host.models_mut().update(&search_full_screen_menu_open, |v| *v = !*v);
-            host.request_redraw(action_cx.window);
+        Arc::new(move |host, _reason| {
+            let _ = host.update_model(&open, |v| *v = false);
+            let _ = host.update_model(&override_open, |v| *v = false);
+            let _ = host.update_model(&search_menu_open, |v| *v = false);
+            let _ = host.update_model(&search_full_screen_menu_open, |v| *v = !*v);
+            host.request_redraw();
         })
     };
 

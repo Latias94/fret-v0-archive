@@ -112,11 +112,7 @@ impl fret_core::MaterialService for VariableWidthTextService {
     }
 }
 
-fn flex_1_item(
-    cx: &mut ElementContext<'_, TestHost>,
-    label: &'static str,
-    min_w_0: bool,
-) -> AnyElement {
+fn flex_1_item(cx: &mut ElementContext<'_>, label: &'static str, min_w_0: bool) -> AnyElement {
     let mut container = crate::element::ContainerProps::default();
     container.layout.flex.grow = 1.0;
     container.layout.flex.shrink = 1.0;
@@ -142,7 +138,7 @@ fn flex_1_item(
 }
 
 fn flex_1_pressable_row_item(
-    cx: &mut ElementContext<'_, TestHost>,
+    cx: &mut ElementContext<'_>,
     label: &'static str,
     min_w_0: bool,
 ) -> AnyElement {
@@ -179,7 +175,7 @@ fn flex_1_pressable_row_item(
 #[test]
 fn flex_wrap_keeps_flex_1_items_above_intrinsic_min_content_width() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -239,7 +235,7 @@ fn flex_wrap_keeps_flex_1_items_above_intrinsic_min_content_width() {
 #[test]
 fn flex_wrap_keeps_nested_flex_items_above_intrinsic_min_content_width() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -299,7 +295,7 @@ fn flex_wrap_keeps_nested_flex_items_above_intrinsic_min_content_width() {
 #[test]
 fn flex_wrap_allows_opt_out_with_min_w_0() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -359,7 +355,7 @@ fn flex_wrap_allows_opt_out_with_min_w_0() {
 #[test]
 fn flex_wrap_allows_opt_out_with_min_w_0_for_nested_flex_items() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 

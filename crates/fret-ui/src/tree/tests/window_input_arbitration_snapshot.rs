@@ -4,18 +4,18 @@ use super::*;
 fn dispatch_event_publishes_post_dispatch_input_arbitration_snapshot() {
     struct CaptureOnDown;
 
-    impl<H: UiHost> Widget<H> for CaptureOnDown {
+    impl Widget for CaptureOnDown {
         fn hit_test(&self, _bounds: Rect, _position: Point) -> bool {
             true
         }
 
-        fn event(&mut self, cx: &mut EventCx<'_, H>, event: &Event) {
+        fn event(&mut self, cx: &mut EventCx<'_>, event: &Event) {
             if matches!(event, Event::Pointer(PointerEvent::Down { .. })) {
                 cx.capture_pointer(cx.node);
             }
         }
 
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             cx.available
         }
     }
@@ -24,7 +24,7 @@ fn dispatch_event_publishes_post_dispatch_input_arbitration_snapshot() {
     app.set_global(PlatformCapabilities::default());
 
     let window = AppWindowId::default();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let root = ui.create_node(TestStack);
@@ -75,19 +75,19 @@ fn dispatch_event_publishes_post_dispatch_input_arbitration_snapshot() {
 fn escape_cancels_dock_drag_and_publishes_post_dispatch_input_arbitration_snapshot() {
     struct CaptureOnDown;
 
-    impl<H: UiHost> Widget<H> for CaptureOnDown {
+    impl Widget for CaptureOnDown {
         fn hit_test(&self, _bounds: Rect, _position: Point) -> bool {
             true
         }
 
-        fn event(&mut self, cx: &mut EventCx<'_, H>, event: &Event) {
+        fn event(&mut self, cx: &mut EventCx<'_>, event: &Event) {
             if matches!(event, Event::Pointer(PointerEvent::Down { .. })) {
                 cx.capture_pointer(cx.node);
                 cx.stop_propagation();
             }
         }
 
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             cx.available
         }
     }
@@ -104,7 +104,7 @@ fn escape_cancels_dock_drag_and_publishes_post_dispatch_input_arbitration_snapsh
         (),
     );
 
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let anchor = ui.create_node(CaptureOnDown);
@@ -173,12 +173,12 @@ fn dispatch_command_publishes_post_dispatch_input_arbitration_snapshot() {
         overlay_root: NodeId,
     }
 
-    impl<H: UiHost> Widget<H> for OpenModal {
+    impl Widget for OpenModal {
         fn is_focusable(&self) -> bool {
             true
         }
 
-        fn command(&mut self, cx: &mut CommandCx<'_, H>, command: &CommandId) -> bool {
+        fn command(&mut self, cx: &mut CommandCx<'_>, command: &CommandId) -> bool {
             if command.as_str() != "test.open_modal" {
                 return false;
             }
@@ -187,7 +187,7 @@ fn dispatch_command_publishes_post_dispatch_input_arbitration_snapshot() {
             true
         }
 
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             cx.available
         }
     }
@@ -196,7 +196,7 @@ fn dispatch_command_publishes_post_dispatch_input_arbitration_snapshot() {
     app.set_global(PlatformCapabilities::default());
 
     let window = AppWindowId::default();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let root = ui.create_node(TestStack);
@@ -236,7 +236,7 @@ fn imperative_focus_barrier_mutation_requires_explicit_window_snapshot_commit() 
     app.set_global(PlatformCapabilities::default());
 
     let window = AppWindowId::default();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let base_root = ui.create_node(TestStack);
@@ -307,8 +307,8 @@ fn layout_all_focus_barrier_mutation_publishes_post_layout_input_arbitration_sna
         overlay_layer: UiLayerId,
     }
 
-    impl<H: UiHost> Widget<H> for EnableBarrierDuringLayout {
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+    impl Widget for EnableBarrierDuringLayout {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             cx.tree
                 .set_layer_blocks_underlay_focus(self.overlay_layer, true);
             cx.available
@@ -319,7 +319,7 @@ fn layout_all_focus_barrier_mutation_publishes_post_layout_input_arbitration_sna
     app.set_global(PlatformCapabilities::default());
 
     let window = AppWindowId::default();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let overlay_root = ui.create_node(TestStack);
@@ -361,7 +361,7 @@ fn modal_barrier_hides_pointer_occlusion_layers_below_barrier_in_arbitration_sna
     app.set_global(PlatformCapabilities::default());
 
     let window = AppWindowId::default();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let base_root = ui.create_node(TestStack);
@@ -423,7 +423,7 @@ fn pointer_occlusion_above_modal_barrier_is_reported_in_arbitration_snapshot() {
     app.set_global(PlatformCapabilities::default());
 
     let window = AppWindowId::default();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let base_root = ui.create_node(TestStack);
@@ -482,18 +482,18 @@ fn pointer_occlusion_above_modal_barrier_is_reported_in_arbitration_snapshot() {
 fn modal_barrier_scopes_pointer_capture_to_active_roots() {
     struct CaptureOnDown;
 
-    impl<H: UiHost> Widget<H> for CaptureOnDown {
+    impl Widget for CaptureOnDown {
         fn hit_test(&self, _bounds: Rect, _position: Point) -> bool {
             true
         }
 
-        fn event(&mut self, cx: &mut EventCx<'_, H>, event: &Event) {
+        fn event(&mut self, cx: &mut EventCx<'_>, event: &Event) {
             if matches!(event, Event::Pointer(PointerEvent::Down { .. })) {
                 cx.capture_pointer(cx.node);
             }
         }
 
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             cx.available
         }
     }
@@ -502,7 +502,7 @@ fn modal_barrier_scopes_pointer_capture_to_active_roots() {
     app.set_global(PlatformCapabilities::default());
 
     let window = AppWindowId::default();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let base_root = ui.create_node(TestStack);

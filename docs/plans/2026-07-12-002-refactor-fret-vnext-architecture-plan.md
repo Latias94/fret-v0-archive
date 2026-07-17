@@ -590,10 +590,10 @@ They integrate through Resource/Extension and must satisfy the target dependency
 
 ### U7. Remove UiHost generic propagation and merge the integrated UI boundary
 
-- **Goal:** Make `fret-ui` depend on one concrete portable runtime with narrow platform/render ports, and isolate the old bridge crate until all consumers can be deleted in U23.
+- **Goal:** Make `fret-ui` depend on one concrete portable runtime with narrow platform/render ports, and delete the old bridge package as soon as its complete reverse-dependency ledger reaches zero.
 - **Requirements:** R1-R2, R14-R16, R23-R25; F1, F8; AE10-AE11.
 - **Dependencies:** U3-U6.
-- **Files:** Remove `UiHost` from the vNext path after migrating its remaining capabilities into concrete runtime services. Modify `crates/fret-ui/Cargo.toml`, `crates/fret-ui/src/lib.rs`, `crates/fret-ui/src/tree/mod.rs`, `crates/fret-ui/src/elements/mod.rs`, `crates/fret-ui/src/elements/cx.rs`, `crates/fret-ui/src/element.rs`, and host-generic retained/declarative modules. Move the vNext accessibility action owner from `crates/fret-ui-app/src/accessibility_actions.rs` into `crates/fret-ui/src/accessibility/actions.rs` without forwarding it back. Create `crates/fret-ui/tests/runtime_integration.rs`, `crates/fret-ui/tests/portable_boundary.rs`, and `crates/fret-ui/tests/accessibility_action_convergence.rs`; retain the isolated old `fret-ui-app` until U23.
+- **Files:** Remove `UiHost` from the vNext path after migrating its remaining capabilities into concrete runtime services. Modify `crates/fret-ui/Cargo.toml`, `crates/fret-ui/src/lib.rs`, `crates/fret-ui/src/tree/mod.rs`, `crates/fret-ui/src/elements/mod.rs`, `crates/fret-ui/src/elements/cx.rs`, `crates/fret-ui/src/element.rs`, and host-generic retained/declarative modules. Move the vNext accessibility action behavior from `crates/fret-ui-app/src/accessibility_actions.rs` into `crates/fret-ui/src/accessibility/actions.rs` without forwarding it back. Create `crates/fret-ui/tests/runtime_integration.rs`, `crates/fret-ui/tests/portable_boundary.rs`, and `crates/fret-ui/tests/accessibility_action_convergence.rs`; remove `fret-ui-app` once the complete reverse-dependency ledger reaches zero rather than preserving an empty bridge for U23.
 - **Approach:** Remove `UiTree<H>`, `ElementContext<H>`, and service-trait propagation from UI types. `fret-runtime` owns application/services; `fret-platform` and `fret-render` expose narrow ports consumed at explicit integration points. This chooses a coherent runtime instead of asking every embedder to reimplement globals, models, commands, effects, time, and drag. Preserve embedding through host/renderer ports and explicit event/frame entry points, not a replaceable application container.
 - **Execution note:** Change ownership and generic shape under characterization coverage; do not combine this unit with new interaction policy or layout behavior.
 - **Patterns to follow:** Portable value boundaries already in `fret-runtime`; mechanism/policy rule in ADR 0066; accessibility convergence behavior from `crates/fret-ui-app/src/accessibility_actions.rs`.
@@ -602,9 +602,9 @@ They integrate through Resource/Extension and must satisfy the target dependency
   2. Event, command, effect, timer, drag, and observation paths preserve their existing output while using concrete runtime services.
   3. Accessibility actions converge through the moved owner with the same focus, value, invoke, and stale-node outcomes as before.
   4. A source/type gate finds no `UiHost`, `UiTree<H>`, `ElementContext<H>`, `Widget<H>`, or replacement catch-all host trait in `fret-ui`.
-  5. The vNext graph has zero `fret-ui-app` dependencies and the old crate gains no new consumers; no accessibility action behavior or semantics path disappears.
+  5. The vNext graph has zero `fret-ui-app` dependencies, the removed package has no workspace path or consumer, and no accessibility action behavior or semantics path disappears.
   6. Existing layout, focus, dispatch, semantics, transform, paint-cache, and view-cache suites pass without expected-output changes.
-- **Verification:** vNext UI/runtime compilation no longer multiplies over a host generic; portable profiles remain backend-free; the old bridge is isolated for unmigrated consumers until U23; behavior oracles are unchanged.
+- **Verification:** vNext UI/runtime compilation no longer multiplies over a host generic; portable profiles remain backend-free; the bridge package is absent after zero-consumer proof; behavior oracles are unchanged.
 
 ### U8. Land the sole Entity/View, RenderOnce, and IntoElement authoring path
 

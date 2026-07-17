@@ -35,11 +35,11 @@ pub(crate) fn max_height(theme: &Theme) -> Px {
 mod tests {
     use super::*;
 
-    use fret_app::App;
+    use fret_runtime::Application;
     use fret_ui::{Theme, theme::ThemeConfig};
 
-    fn theme_with_patch(patch: ThemeConfig) -> (App, Theme) {
-        let mut app = App::new();
+    fn theme_with_patch(patch: ThemeConfig) -> (Application, Theme) {
+        let mut app = Application::new();
         Theme::with_global_mut(&mut app, |theme| theme.apply_config_patch(&patch));
         let theme = Theme::global(&app).clone();
         (app, theme)
@@ -47,7 +47,7 @@ mod tests {
 
     #[test]
     fn dropdown_menu_max_height_defaults_to_material_matrix() {
-        let app = App::new();
+        let app = Application::new();
         let theme = Theme::global(&app);
 
         assert_eq!(max_height(theme), Px(320.0));

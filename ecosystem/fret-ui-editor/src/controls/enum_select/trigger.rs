@@ -2,12 +2,12 @@ use std::sync::Arc;
 
 use fret_core::{Axis, Color, Corners, Edges, Px};
 use fret_runtime::Model;
-use fret_ui::action::{ActionCx, ActivateReason, OnActivate};
+use fret_ui::ElementContext;
+use fret_ui::action::{ActivateReason, OnActivate};
 use fret_ui::element::{
     AnyElement, CrossAlign, FlexProps, LayoutStyle, Length, MainAlign, PressableA11y,
     PressableProps, RingPlacement, RingStyle, SizeStyle, SpacingLength,
 };
-use fret_ui::{ElementContext, UiHost};
 use fret_ui_kit::primitives::combobox as kit_combobox;
 
 use crate::primitives::EditorDensity;
@@ -36,8 +36,8 @@ pub(super) struct EnumSelectTriggerArgs {
     pub(super) open_change_reason: Model<Option<kit_combobox::ComboboxOpenChangeReason>>,
 }
 
-pub(super) fn enum_select_trigger<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn enum_select_trigger(
+    cx: &mut ElementContext<'_>,
     args: EnumSelectTriggerArgs,
 ) -> AnyElement {
     let EnumSelectTriggerArgs {
@@ -86,12 +86,11 @@ pub(super) fn enum_select_trigger<H: UiHost>(
             ));
 
             let open = open.clone();
-            let on_activate: OnActivate =
-                Arc::new(move |host, action_cx: ActionCx, _reason: ActivateReason| {
-                    let prev = host.models_mut().get_copied(&open).unwrap_or(false);
-                    let _ = host.models_mut().update(&open, |v| *v = !prev);
-                    host.request_redraw(action_cx.window);
-                });
+            let on_activate: OnActivate = Arc::new(move |host, _reason: ActivateReason| {
+                let prev = host.read_model(&open, |value| *value).unwrap_or(false);
+                let _ = host.update_model(&open, |v| *v = !prev);
+                host.request_redraw();
+            });
             cx.pressable_add_on_activate(on_activate);
 
             let caret_icon = if is_open {
@@ -149,8 +148,8 @@ pub(super) fn enum_select_trigger<H: UiHost>(
     )
 }
 
-fn enum_select_trigger_caret<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn enum_select_trigger_caret(
+    cx: &mut ElementContext<'_>,
     density: EditorDensity,
     caret_icon: fret_icons::IconId,
     caret_color: fret_ui_kit::ColorRef,

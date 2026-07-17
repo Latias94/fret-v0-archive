@@ -95,7 +95,7 @@ fn read_screenshot_result_entry(
 
 #[cfg(feature = "diagnostics-ws")]
 fn build_hit_test_explain_ack_v1(
-    ui: Option<&mut UiTree<App>>,
+    ui: Option<&mut UiTree>,
     redact_text: bool,
     max_string_bytes: usize,
     window_ffi: u64,

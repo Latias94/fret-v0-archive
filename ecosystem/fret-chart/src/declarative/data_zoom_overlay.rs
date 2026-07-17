@@ -523,144 +523,140 @@ pub(crate) fn data_zoom_overlay_tool(
     style: ChartStyle,
 ) -> CanvasToolEntry {
     let down_state = state.clone();
-    let on_pointer_down: OnCanvasToolPointerDown =
-        Arc::new(move |host, action_cx, _tool_cx, down| {
-            let Ok(mut state) = down_state.lock() else {
-                return CanvasToolDownResult::unhandled();
-            };
-            if state.drag.is_some() {
-                return CanvasToolDownResult::unhandled();
-            }
-            if down.pointer_type != fret_core::PointerType::Mouse {
-                return CanvasToolDownResult::unhandled();
-            }
+    let on_pointer_down: OnCanvasToolPointerDown = Arc::new(move |host, _tool_cx, down| {
+        let Ok(mut state) = down_state.lock() else {
+            return CanvasToolDownResult::unhandled();
+        };
+        if state.drag.is_some() {
+            return CanvasToolDownResult::unhandled();
+        }
+        if down.pointer_type != fret_core::PointerType::Mouse {
+            return CanvasToolDownResult::unhandled();
+        }
 
-            let Some(track) = state.track_at(down.position) else {
-                return CanvasToolDownResult::unhandled();
-            };
+        let Some(track) = state.track_at(down.position) else {
+            return CanvasToolDownResult::unhandled();
+        };
 
-            if !track.interactive {
-                return CanvasToolDownResult::unhandled();
-            }
+        if !track.interactive {
+            return CanvasToolDownResult::unhandled();
+        }
 
-            let drag_start = match track.axis_kind {
-                DataZoomAxisKind::X => slider_drag_start_at_x(
-                    track.track,
-                    track.extent,
-                    track.current_window,
-                    down.position.x.0,
-                    7.0,
-                    track.permissions,
-                ),
-                DataZoomAxisKind::Y => slider_drag_start_at_y(
-                    track.track,
-                    track.extent,
-                    track.current_window,
-                    down.position.y.0,
-                    7.0,
-                    track.permissions,
-                ),
-            };
-            let Some(start) = drag_start else {
-                return CanvasToolDownResult::unhandled();
-            };
+        let drag_start = match track.axis_kind {
+            DataZoomAxisKind::X => slider_drag_start_at_x(
+                track.track,
+                track.extent,
+                track.current_window,
+                down.position.x.0,
+                7.0,
+                track.permissions,
+            ),
+            DataZoomAxisKind::Y => slider_drag_start_at_y(
+                track.track,
+                track.extent,
+                track.current_window,
+                down.position.y.0,
+                7.0,
+                track.permissions,
+            ),
+        };
+        let Some(start) = drag_start else {
+            return CanvasToolDownResult::unhandled();
+        };
 
-            state.drag = Some(DataZoomSliderDrag {
-                axis_kind: track.axis_kind,
-                axis: track.axis,
-                kind: start.kind,
-                track: track.track,
-                extent: track.extent,
-                start_pos: down.position,
-                start_window: start.start_window,
-            });
-            host.request_redraw(action_cx.window);
-            CanvasToolDownResult {
-                handled: true,
-                activate: false,
-                capture: true,
-            }
+        state.drag = Some(DataZoomSliderDrag {
+            axis_kind: track.axis_kind,
+            axis: track.axis,
+            kind: start.kind,
+            track: track.track,
+            extent: track.extent,
+            start_pos: down.position,
+            start_window: start.start_window,
         });
+        host.request_redraw();
+        CanvasToolDownResult {
+            handled: true,
+            activate: false,
+            capture: true,
+        }
+    });
 
     let move_state = state.clone();
     let engine_move = engine.clone();
-    let on_pointer_move: OnCanvasToolPointerMove =
-        Arc::new(move |host, action_cx, _tool_cx, mv| {
-            let Ok(mut state) = move_state.lock() else {
-                return false;
-            };
-            let Some(drag) = state.drag else {
-                return false;
-            };
-            if !state.tracks.iter().any(|track| track.axis == drag.axis) {
-                state.drag = None;
-                return false;
-            }
-            if !is_button_held(MouseButton::Left, mv.buttons) {
-                return false;
-            }
+    let on_pointer_move: OnCanvasToolPointerMove = Arc::new(move |host, _tool_cx, mv| {
+        let Ok(mut state) = move_state.lock() else {
+            return false;
+        };
+        let Some(drag) = state.drag else {
+            return false;
+        };
+        if !state.tracks.iter().any(|track| track.axis == drag.axis) {
+            state.drag = None;
+            return false;
+        }
+        if !is_button_held(MouseButton::Left, mv.buttons) {
+            return false;
+        }
 
-            let update = match drag.axis_kind {
-                DataZoomAxisKind::X => slider_drag_update_at_x(
-                    drag.track,
-                    drag.extent,
-                    drag.start_window,
-                    drag.start_pos.x.0,
-                    mv.position.x.0,
-                    drag.kind,
-                ),
-                DataZoomAxisKind::Y => slider_drag_update_at_y(
-                    drag.track,
-                    drag.extent,
-                    drag.start_window,
-                    drag.start_pos.y.0,
-                    mv.position.y.0,
-                    drag.kind,
-                ),
-            };
-            let Some(update) = update else {
-                return false;
-            };
+        let update = match drag.axis_kind {
+            DataZoomAxisKind::X => slider_drag_update_at_x(
+                drag.track,
+                drag.extent,
+                drag.start_window,
+                drag.start_pos.x.0,
+                mv.position.x.0,
+                drag.kind,
+            ),
+            DataZoomAxisKind::Y => slider_drag_update_at_y(
+                drag.track,
+                drag.extent,
+                drag.start_window,
+                drag.start_pos.y.0,
+                mv.position.y.0,
+                drag.kind,
+            ),
+        };
+        let Some(update) = update else {
+            return false;
+        };
 
-            let _ = host
-                .models_mut()
-                .update(&engine_move, |engine| match drag.axis_kind {
-                    DataZoomAxisKind::X => {
-                        engine.apply_action(Action::SetDataWindowXFromZoom {
-                            axis: drag.axis,
-                            base: drag.start_window,
-                            window: update.window,
-                            anchor: update.anchor,
-                        });
-                    }
-                    DataZoomAxisKind::Y => {
-                        engine.apply_action(Action::SetDataWindowYFromZoom {
-                            axis: drag.axis,
-                            base: drag.start_window,
-                            window: update.window,
-                            anchor: update.anchor,
-                        });
-                    }
+        let _ = host.update_model(&engine_move, |engine| match drag.axis_kind {
+            DataZoomAxisKind::X => {
+                engine.apply_action(Action::SetDataWindowXFromZoom {
+                    axis: drag.axis,
+                    base: drag.start_window,
+                    window: update.window,
+                    anchor: update.anchor,
                 });
-
-            if let Some(track_state) = state
-                .tracks
-                .iter_mut()
-                .find(|track| track.axis == drag.axis)
-            {
-                track_state.current_window = update.window;
             }
-            state.drag = Some(DataZoomSliderDrag {
-                start_pos: mv.position,
-                start_window: update.window,
-                ..drag
-            });
-            host.request_redraw(action_cx.window);
-            true
+            DataZoomAxisKind::Y => {
+                engine.apply_action(Action::SetDataWindowYFromZoom {
+                    axis: drag.axis,
+                    base: drag.start_window,
+                    window: update.window,
+                    anchor: update.anchor,
+                });
+            }
         });
 
+        if let Some(track_state) = state
+            .tracks
+            .iter_mut()
+            .find(|track| track.axis == drag.axis)
+        {
+            track_state.current_window = update.window;
+        }
+        state.drag = Some(DataZoomSliderDrag {
+            start_pos: mv.position,
+            start_window: update.window,
+            ..drag
+        });
+        host.request_redraw();
+        true
+    });
+
     let up_state = state.clone();
-    let on_pointer_up: OnCanvasToolPointerUp = Arc::new(move |host, action_cx, _tool_cx, up| {
+    let on_pointer_up: OnCanvasToolPointerUp = Arc::new(move |host, _tool_cx, up| {
         let Ok(mut state) = up_state.lock() else {
             return false;
         };
@@ -673,7 +669,7 @@ pub(crate) fn data_zoom_overlay_tool(
 
         state.drag = None;
         host.release_pointer_capture();
-        host.request_redraw(action_cx.window);
+        host.request_redraw();
         true
     });
 

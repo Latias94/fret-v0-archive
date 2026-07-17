@@ -6,7 +6,7 @@ use fret_core::{Color, Px};
 use fret_runtime::Model;
 use fret_ui::action::ActionCx;
 use fret_ui::element::{AnyElement, SemanticsDecoration};
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 use fret_ui_headless::calendar::CalendarMonth;
 use fret_ui_kit::declarative::controllable_state;
 use fret_ui_kit::declarative::current_color;
@@ -191,7 +191,7 @@ impl DatePickerWithPresets {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         cx.scope(|cx| {
             let theme = Theme::global(&*cx.app).snapshot();
             let open = self.open.clone();
@@ -329,7 +329,7 @@ impl DatePickerWithPresets {
                         )
                         .model();
 
-                        let select = Select::new_controllable::<H, Arc<str>>(
+                        let select = Select::new_controllable::<Arc<str>>(
                             cx,
                             Some(preset_value.clone()),
                             None,
@@ -342,19 +342,19 @@ impl DatePickerWithPresets {
                         .on_value_change({
                             let selected = selected.clone();
                             let month = month.clone();
-                            move |host, action_cx: ActionCx, raw: Arc<str>| {
+                            move |action_cx: &mut ActionCx<'_>, raw: Arc<str>| {
                                 let Ok(days) = raw.parse::<i64>() else {
                                     return;
                                 };
 
                                 let next_date = today + Duration::days(days);
-                                let _ = host.models_mut().update(&selected, |v| {
+                                let _ = action_cx.update_model(&selected, |v| {
                                     *v = Some(next_date);
                                 });
-                                let _ = host.models_mut().update(&month, |m| {
+                                let _ = action_cx.update_model(&month, |m| {
                                     *m = CalendarMonth::from_date(next_date);
                                 });
-                                host.request_redraw(action_cx.window);
+                                action_cx.request_redraw();
                             }
                         })
                         .items([
@@ -464,8 +464,8 @@ fn format_selected_ppp_en(date: Date) -> Arc<str> {
 mod tests {
     use super::*;
 
-    use fret_app::App;
     use fret_core::{AppWindowId, Point, Px, Rect, Size as CoreSize};
+    use fret_runtime::Application;
     use fret_ui::UiTree;
     use fret_ui_kit::OverlayController;
     use fret_ui_kit::primitives::control_registry::ControlId;
@@ -535,8 +535,8 @@ mod tests {
     }
 
     fn render_frame(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn fret_core::UiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -578,7 +578,7 @@ mod tests {
 
     #[test]
     fn date_picker_with_presets_trigger_width_is_intrinsic_unless_caller_overrides_it() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let window = AppWindowId::default();
 
         crate::shadcn_themes::apply_shadcn_new_york(
@@ -646,7 +646,7 @@ mod tests {
 
     #[test]
     fn date_picker_with_presets_control_id_uses_registry_labelled_by_and_described_by_elements() {
-        let mut app = App::new();
+        let mut app = Application::new();
         crate::shadcn_themes::apply_shadcn_new_york(
             &mut app,
             crate::shadcn_themes::ShadcnBaseColor::Slate,
@@ -701,8 +701,8 @@ mod tests {
     #[test]
     fn date_picker_with_presets_test_id_prefix_stamps_trigger_content_select_and_calendar() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let mut services = FakeServices;
@@ -756,8 +756,8 @@ mod tests {
     #[test]
     fn date_picker_with_presets_required_exposes_required_semantics() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let mut services = FakeServices;
@@ -813,8 +813,8 @@ mod tests {
     #[test]
     fn date_picker_with_presets_aria_invalid_exposes_invalid_semantics() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let mut services = FakeServices;

@@ -373,7 +373,7 @@ mod tests {}
         self.assert_policy_checker_rejects_mutation(
             POLICY.check_owner_split_source_policies,
             path,
-            "fn selected_theme_preset(&self, app: &App) -> Option<Arc<str>> {",
+            "fn selected_theme_preset(&self, app: &Application) -> Option<Arc<str>> {",
             **kwargs,
         )
         self.assert_policy_checker_rejects_mutation(
@@ -391,6 +391,19 @@ mod tests {}
             POLICY.check_advanced_helper_context_source_policies,
             path,
             "fn assets_page<C>(cx: &mut AppComponentCx<'_>, theme: &ThemeSnapshot, card: C) -> Ui",
+            **kwargs,
+        )
+        self.assert_policy_checker_rejects_mutation(
+            POLICY.check_advanced_helper_context_source_policies,
+            path,
+            "C: IntoUiElement,",
+            **kwargs,
+        )
+        self.assert_policy_checker_rejects_mutation(
+            POLICY.check_advanced_helper_context_source_policies,
+            path,
+            "IntoUiElement<",
+            forbidden=True,
             **kwargs,
         )
         self.assert_policy_checker_rejects_mutation(
@@ -512,7 +525,6 @@ mod tests {}
             ".run_view::<",
             forbidden=True,
         )
-
 
 if __name__ == "__main__":
     unittest.main()

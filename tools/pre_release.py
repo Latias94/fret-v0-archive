@@ -152,6 +152,14 @@ def main(argv: list[str]) -> int:
         [py, str(repo_root / "tools/test_check_vnext_async_lifecycle.py")],
     )
     _run_checked(
+        "vNext UI boundary checker tests",
+        [py, str(repo_root / "tools/test_check_vnext_ui_boundary.py")],
+    )
+    _run_checked(
+        "vNext UI downstream boundary tests",
+        [py, str(repo_root / "tools/test_vnext_ui_boundary_downstream.py")],
+    )
+    _run_checked(
         "vNext mechanism manifest contract tests",
         [
             py,
@@ -257,6 +265,10 @@ def main(argv: list[str]) -> int:
     _run_checked(
         "vNext asynchronous lifecycle policy",
         [py, str(repo_root / "tools/check_vnext_async_lifecycle.py")],
+    )
+    _run_checked(
+        "vNext UI boundary policy",
+        [py, str(repo_root / "tools/check_vnext_ui_boundary.py")],
     )
     _run_checked(
         "Stringly command parsing policy",

@@ -3,8 +3,8 @@
 use std::panic::Location;
 
 use fret_runtime::Model;
+use fret_ui::ElementContext;
 use fret_ui::element::AnyElement;
-use fret_ui::{ElementContext, UiHost};
 
 use crate::controls::{NumericFormatFn, NumericParseFn, NumericValidateFn};
 use crate::primitives::NumericPresentation;
@@ -140,7 +140,7 @@ impl TransformEdit {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let loc = Location::caller();
         let callsite = (loc.file(), loc.line(), loc.column());
         let id_source = self.options.id_source.clone();
@@ -175,7 +175,7 @@ impl TransformEdit {
 mod tests {
     use super::{TransformEdit, TransformEditPresentations};
     use crate::primitives::NumericPresentation;
-    use fret_app::App;
+    use fret_runtime::Application as App;
     use std::sync::Arc;
 
     #[test]

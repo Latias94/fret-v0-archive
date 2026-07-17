@@ -1,7 +1,7 @@
-use fret_app::App;
 use fret_core::time::Duration;
 use fret_core::{AppWindowId, Scene, SceneChunkManifest};
 use fret_render::{ClearColor, RenderError, Renderer, SurfaceState, WgpuContext};
+use fret_runtime::Application;
 use fret_runtime::{FrameId, TickId};
 
 use super::diag_bundle_screenshots::DiagBundleScreenshotCapture;
@@ -12,7 +12,7 @@ use super::window_redraw_text_diagnostics::WindowRedrawTextDiagnosticsMode;
 use super::{EngineFrameKeepalive, WinitAppDriver};
 
 pub(super) struct WindowRedrawPresentInput<'a, 'window, D: WinitAppDriver> {
-    pub(super) app: &'a mut App,
+    pub(super) app: &'a mut Application,
     pub(super) driver: &'a mut D,
     pub(super) renderer: &'a mut Renderer,
     pub(super) context: &'a WgpuContext,

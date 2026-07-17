@@ -191,11 +191,9 @@ pub fn set_open_change_reason_on_activate(
     reason: ComboboxOpenChangeReason,
 ) -> OnActivate {
     #[allow(clippy::arc_with_non_send_sync)]
-    Arc::new(move |host, action_cx, _activate_reason| {
-        let _ = host
-            .models_mut()
-            .update(&open_change_reason, |v| *v = Some(reason));
-        host.request_redraw(action_cx.window);
+    Arc::new(move |action_cx, _activate_reason| {
+        let _ = action_cx.update_model(&open_change_reason, |v| *v = Some(reason));
+        action_cx.request_redraw();
     })
 }
 
@@ -203,12 +201,10 @@ pub fn set_open_change_reason_on_dismiss_request(
     open_change_reason: Model<Option<ComboboxOpenChangeReason>>,
 ) -> OnDismissRequest {
     #[allow(clippy::arc_with_non_send_sync)]
-    Arc::new(move |host, action_cx, req| {
+    Arc::new(move |action_cx, req| {
         let reason = open_change_reason_from_dismiss_reason(req.reason);
-        let _ = host
-            .models_mut()
-            .update(&open_change_reason, |v| *v = Some(reason));
-        host.request_redraw(action_cx.window);
+        let _ = action_cx.update_model(&open_change_reason, |v| *v = Some(reason));
+        action_cx.request_redraw();
     })
 }
 
@@ -221,8 +217,8 @@ pub fn commit_selection_on_activate<T: Clone + PartialEq + 'static>(
     selected_value: T,
 ) -> OnActivate {
     #[allow(clippy::arc_with_non_send_sync)]
-    Arc::new(move |host, action_cx, _activate_reason| {
-        let _ = host.models_mut().update(&value, |v| {
+    Arc::new(move |action_cx, _activate_reason| {
+        let _ = action_cx.update_model(&value, |v| {
             if policy.toggle_selected_to_none
                 && v.as_ref().is_some_and(|cur| cur == &selected_value)
             {
@@ -231,16 +227,16 @@ pub fn commit_selection_on_activate<T: Clone + PartialEq + 'static>(
                 *v = Some(selected_value.clone());
             }
         });
-        let _ = host.models_mut().update(&open_change_reason, |v| {
+        let _ = action_cx.update_model(&open_change_reason, |v| {
             *v = Some(ComboboxOpenChangeReason::ItemPress);
         });
         if policy.close_on_commit {
-            let _ = host.models_mut().update(&open, |v| *v = false);
+            let _ = action_cx.update_model(&open, |v| *v = false);
         }
         if policy.clear_query_on_commit {
-            let _ = host.models_mut().update(&query, |v| v.clear());
+            let _ = action_cx.update_model(&query, |v| v.clear());
         }
-        host.request_redraw(action_cx.window);
+        action_cx.request_redraw();
     })
 }
 
@@ -258,24 +254,24 @@ pub fn commit_multi_selection_on_activate<T: Clone + PartialEq + 'static>(
     clear_query_on_commit: bool,
 ) -> OnActivate {
     #[allow(clippy::arc_with_non_send_sync)]
-    Arc::new(move |host, action_cx, _activate_reason| {
-        let _ = host.models_mut().update(&value, |values| {
+    Arc::new(move |action_cx, _activate_reason| {
+        let _ = action_cx.update_model(&value, |values| {
             if let Some(idx) = values.iter().position(|v| v == &selected_value) {
                 values.remove(idx);
             } else {
                 values.push(selected_value.clone());
             }
         });
-        let _ = host.models_mut().update(&open_change_reason, |v| {
+        let _ = action_cx.update_model(&open_change_reason, |v| {
             *v = Some(ComboboxOpenChangeReason::ItemPress);
         });
         if close_on_commit {
-            let _ = host.models_mut().update(&open, |v| *v = false);
+            let _ = action_cx.update_model(&open, |v| *v = false);
         }
         if clear_query_on_commit {
-            let _ = host.models_mut().update(&query, |v| v.clear());
+            let _ = action_cx.update_model(&query, |v| v.clear());
         }
-        host.request_redraw(action_cx.window);
+        action_cx.request_redraw();
     })
 }
 
@@ -285,14 +281,13 @@ pub fn on_close_auto_focus_with_reason(
     policy: ComboboxCloseAutoFocusPolicy,
 ) -> OnCloseAutoFocus {
     #[allow(clippy::arc_with_non_send_sync)]
-    Arc::new(move |host, _action_cx, req| {
-        let reason = host
-            .models_mut()
-            .get_copied(&open_change_reason)
-            .unwrap_or(None)
+    Arc::new(move |action_cx, req| {
+        let reason = action_cx
+            .read_model(&open_change_reason, |reason| *reason)
+            .flatten()
             .unwrap_or(ComboboxOpenChangeReason::None);
         // Avoid leaking a stale reason across programmatic open/close.
-        let _ = host.models_mut().update(&open_change_reason, |v| *v = None);
+        let _ = action_cx.update_model(&open_change_reason, |v| *v = None);
 
         match close_auto_focus_decision_for_reason(policy, reason) {
             ComboboxCloseAutoFocusDecision::Default => {}
@@ -303,7 +298,7 @@ pub fn on_close_auto_focus_with_reason(
                 req.prevent_default();
                 let target = *trigger_id.lock().unwrap_or_else(|e| e.into_inner());
                 if let Some(target) = target {
-                    host.request_focus(target);
+                    action_cx.request_focus(target);
                 }
             }
         }

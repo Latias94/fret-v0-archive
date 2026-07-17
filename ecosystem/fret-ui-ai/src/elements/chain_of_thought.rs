@@ -6,12 +6,12 @@ use std::sync::Arc;
 
 use fret_core::{Color, FontWeight, Point, Px, SemanticsRole, TextOverflow, TextWrap, Transform2D};
 use fret_runtime::Model;
-use fret_ui::action::{ActionCx, UiActionHost};
+use fret_ui::action::ActionCx;
 use fret_ui::element::{
     AnyElement, ContainerProps, FlexProps, InteractivityGateProps, LayoutStyle, Length,
     PressableA11y, PressableProps, SemanticsDecoration, TextProps, VisualTransformProps,
 };
-use fret_ui::{ElementContext, Invalidation, Theme, UiHost};
+use fret_ui::{ElementContext, Invalidation, Theme};
 use fret_ui_kit::declarative::controllable_state;
 use fret_ui_kit::declarative::icon as decl_icon;
 use fret_ui_kit::declarative::style as decl_style;
@@ -22,7 +22,7 @@ use fret_ui_kit::{
 };
 use fret_ui_shadcn::facade::{Badge, BadgeVariant, Collapsible};
 
-pub type OnChainOfThoughtOpenChange = Arc<dyn Fn(&mut dyn UiActionHost, ActionCx, bool) + 'static>;
+pub type OnChainOfThoughtOpenChange = Arc<dyn for<'a> Fn(&mut ActionCx<'a>, bool) + 'static>;
 
 fn alpha(color: Color, a: f32) -> Color {
     Color {
@@ -31,7 +31,7 @@ fn alpha(color: Color, a: f32) -> Color {
     }
 }
 
-fn hidden<H: UiHost>(cx: &mut ElementContext<'_, H>) -> AnyElement {
+fn hidden(cx: &mut ElementContext<'_>) -> AnyElement {
     cx.interactivity_gate_props(
         InteractivityGateProps {
             layout: LayoutStyle::default(),
@@ -59,8 +59,8 @@ impl std::fmt::Debug for ChainOfThoughtController {
     }
 }
 
-pub fn use_chain_of_thought_controller<H: UiHost>(
-    cx: &ElementContext<'_, H>,
+pub fn use_chain_of_thought_controller(
+    cx: &ElementContext<'_>,
 ) -> Option<ChainOfThoughtController> {
     cx.provided::<ChainOfThoughtController>().cloned()
 }
@@ -161,10 +161,10 @@ impl ChainOfThought {
         self.children([ChainOfThoughtChild::Content(content)])
     }
 
-    pub fn into_element_with_children<H: UiHost>(
+    pub fn into_element_with_children(
         self,
-        cx: &mut ElementContext<'_, H>,
-        children: impl FnOnce(&mut ElementContext<'_, H>) -> Vec<AnyElement>,
+        cx: &mut ElementContext<'_>,
+        children: impl FnOnce(&mut ElementContext<'_>) -> Vec<AnyElement>,
     ) -> AnyElement {
         let controlled_open = self.open;
         let default_open = self.default_open;
@@ -242,7 +242,7 @@ impl From<ChainOfThoughtContent> for ChainOfThoughtChild {
 }
 
 impl ChainOfThoughtChild {
-    fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         match self {
             Self::Header(header) => header.into_element(cx),
             Self::Content(content) => content.into_element(cx),
@@ -274,7 +274,7 @@ impl ChainOfThoughtWithChildren {
         self.children([ChainOfThoughtChild::Content(content)])
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let Self { root, children } = self;
         root.into_element_with_children(cx, move |cx| {
             children
@@ -339,7 +339,7 @@ impl ChainOfThoughtHeader {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let Some(controller) = use_chain_of_thought_controller(cx) else {
             debug_assert!(
                 false,
@@ -376,14 +376,14 @@ impl ChainOfThoughtHeader {
             move |cx, st| {
                 let fg = if st.hovered { fg_hover } else { muted_fg };
 
-                cx.pressable_on_activate(Arc::new(move |host, action_cx, _reason| {
-                    let current = host.models_mut().get_cloned(&open).unwrap_or(false);
+                cx.pressable_on_activate(Arc::new(move |host, _reason| {
+                    let current = host.read_model(&open, Clone::clone).unwrap_or(false);
                     let next = !current;
-                    let _ = host.models_mut().update(&open, |v| *v = next);
+                    let _ = host.update_model(&open, |v| *v = next);
                     if let Some(cb) = on_open_change.clone() {
-                        cb(host, action_cx, next);
+                        cb(host, next);
                     }
-                    host.request_redraw(action_cx.window);
+                    host.request_redraw();
                 }));
 
                 let icon_size = Px(16.0);
@@ -497,7 +497,7 @@ impl ChainOfThoughtContent {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let Some(controller) = use_chain_of_thought_controller(cx) else {
             debug_assert!(
                 false,
@@ -639,7 +639,7 @@ impl ChainOfThoughtStep {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
 
         let base_fg = theme.color_token("muted-foreground");
@@ -834,7 +834,7 @@ impl ChainOfThoughtSearchResults {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
         let gap_px = decl_style::space(&theme, self.gap);
 
@@ -893,7 +893,7 @@ impl ChainOfThoughtSearchResult {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let mut el = Badge::new(self.label)
             .variant(BadgeVariant::Secondary)
             .label_weight(FontWeight::NORMAL)
@@ -950,7 +950,7 @@ impl ChainOfThoughtImage {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
         let muted = theme
             .color_by_key("muted")
@@ -1014,22 +1014,17 @@ impl ChainOfThoughtImage {
     }
 }
 
-pub fn set_chain_of_thought_open(
-    host: &mut dyn UiActionHost,
-    action_cx: ActionCx,
-    open: &Model<bool>,
-    value: bool,
-) {
-    let _ = host.models_mut().update(open, |v| *v = value);
-    host.request_redraw(action_cx.window);
+pub fn set_chain_of_thought_open(host: &mut ActionCx<'_>, open: &Model<bool>, value: bool) {
+    let _ = host.update_model(open, |v| *v = value);
+    host.request_redraw();
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    use fret_app::App;
     use fret_core::{AppWindowId, Point, Rect, Size};
+    use fret_runtime::Application;
     use fret_ui::element::{AnyElement, ElementKind};
 
     fn bounds() -> Rect {
@@ -1094,7 +1089,7 @@ mod tests {
     #[test]
     fn chain_of_thought_search_results_wraps() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         fret_ui::elements::with_element_cx(&mut app, window, bounds(), "test", |cx| {
             let el =
@@ -1115,7 +1110,7 @@ mod tests {
     #[test]
     fn chain_of_thought_step_description_scopes_inherited_typography_for_text_and_children() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let expected_theme = fret_ui::Theme::global(&app).snapshot();
         let expected_refinement = typography::composable_preset_text_refinement(
             &expected_theme,
@@ -1161,7 +1156,7 @@ mod tests {
     #[test]
     fn chain_of_thought_step_supports_label_children_slot() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         fret_ui::elements::with_element_cx(&mut app, window, bounds(), "test", |cx| {
             let step = ChainOfThoughtStep::new("label")
@@ -1187,7 +1182,7 @@ mod tests {
     #[test]
     fn chain_of_thought_step_supports_description_children_slot() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         fret_ui::elements::with_element_cx(&mut app, window, bounds(), "test", |cx| {
             let step = ChainOfThoughtStep::new("label")
@@ -1210,7 +1205,7 @@ mod tests {
     #[test]
     fn chain_of_thought_children_api_renders_header_and_content_in_scope() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let element =
             fret_ui::elements::with_element_cx(&mut app, window, bounds(), "test", |cx| {
@@ -1232,7 +1227,7 @@ mod tests {
     #[test]
     fn chain_of_thought_surfaces_use_shared_typography_presets() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let element =
             fret_ui::elements::with_element_cx(&mut app, window, bounds(), "test", |cx| {

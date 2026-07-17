@@ -80,17 +80,17 @@ pub(in crate::ui) fn preview_text_outline_stroke(
 
     let toolbar = {
         let state_outline = state.clone();
-        let on_outline: fret_ui::action::OnActivate = Arc::new(move |host, action_cx, _reason| {
+        let on_outline: fret_ui::action::OnActivate = Arc::new(move |host, _reason| {
             let mut st = state_outline.borrow_mut();
             st.outline_enabled = !st.outline_enabled;
-            host.request_redraw(action_cx.window);
+            host.request_redraw();
         });
 
         let state_width = state.clone();
-        let on_width: fret_ui::action::OnActivate = Arc::new(move |host, action_cx, _reason| {
+        let on_width: fret_ui::action::OnActivate = Arc::new(move |host, _reason| {
             let mut st = state_width.borrow_mut();
             st.outline_width_idx = (st.outline_width_idx + 1) % OUTLINE_WIDTHS.len();
-            host.request_redraw(action_cx.window);
+            host.request_redraw();
         });
 
         let st = state.borrow();

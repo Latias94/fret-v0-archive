@@ -11,7 +11,7 @@ fn popup_closes_after_one_frame_without_keep_alive() {
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
 
@@ -33,7 +33,7 @@ fn popup_closes_after_one_frame_without_keep_alive() {
         },
     );
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let open_state = Rc::new(Cell::new(false));
     let open_state_out = open_state.clone();
     let _root = run_frame(
@@ -53,7 +53,7 @@ fn popup_closes_after_one_frame_without_keep_alive() {
 
     assert!(open_state.get());
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let opened = Rc::new(Cell::new(false));
     let open_state = Rc::new(Cell::new(false));
     let opened_out = opened.clone();

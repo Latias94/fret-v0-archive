@@ -4,7 +4,7 @@
 //! MotionScheme `{FastSpatial, FastEffects}` springs and scales from `0.8 -> 1.0` while fading
 //! from `0.0 -> 1.0`.
 
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 
 use crate::foundation::motion_roles::{MaterialMotionRole, material_motion_spring_in_scope};
 use crate::motion::SpringAnimator;
@@ -22,8 +22,8 @@ pub struct OverlayOpenCloseMotion {
 }
 
 #[track_caller]
-pub fn drive_overlay_open_close_motion<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn drive_overlay_open_close_motion(
+    cx: &mut ElementContext<'_>,
     open: bool,
     close_grace_frames: Option<u64>,
 ) -> OverlayOpenCloseMotion {

@@ -132,6 +132,16 @@ class VnextCiWiringTests(unittest.TestCase):
         self.assertIn("python3 tools/test_vnext_topology_references.py", workflow)
         self.assertIn("python3 tools/test_check_vnext_async_lifecycle.py", workflow)
         self.assertIn("python3 tools/check_vnext_async_lifecycle.py", workflow)
+        self.assertIn("python3 tools/test_check_vnext_ui_boundary.py", workflow)
+        self.assertIn("python3 tools/check_vnext_ui_boundary.py", workflow)
+        self.assertIn(
+            "cargo fetch --locked --manifest-path "
+            "tools/fixtures/vnext-ui-boundary/Cargo.toml",
+            workflow,
+        )
+        self.assertIn(
+            "python3 tools/test_vnext_ui_boundary_downstream.py", workflow
+        )
         self.assertIn(
             "python3 tools/test_vnext_mechanism_manifest_contract.py", workflow
         )
@@ -389,8 +399,20 @@ class VnextCiWiringTests(unittest.TestCase):
             by_name["vNext async lifecycle checker tests"],
         )
         self.assertEqual(
+            [py, str(ROOT / "tools/test_check_vnext_ui_boundary.py")],
+            by_name["vNext UI boundary checker tests"],
+        )
+        self.assertEqual(
+            [py, str(ROOT / "tools/test_vnext_ui_boundary_downstream.py")],
+            by_name["vNext UI downstream boundary tests"],
+        )
+        self.assertEqual(
             [py, str(ROOT / "tools/check_vnext_async_lifecycle.py")],
             by_name["vNext asynchronous lifecycle policy"],
+        )
+        self.assertEqual(
+            [py, str(ROOT / "tools/check_vnext_ui_boundary.py")],
+            by_name["vNext UI boundary policy"],
         )
         self.assertEqual(
             [

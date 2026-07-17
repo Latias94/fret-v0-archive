@@ -36,7 +36,7 @@ fn fret_first_toast_bounds(snap: &fret_core::SemanticsSnapshot) -> Rect {
 fn run_sonner_open_scene(
     theme: &WebGoldenTheme,
     scheme: shadcn::themes::ShadcnColorScheme,
-    dispatch_toast: impl FnOnce(&shadcn::Sonner, &mut dyn fret_ui::action::UiActionHost, AppWindowId),
+    dispatch_toast: impl FnOnce(&shadcn::Sonner, &mut fret_ui::action::ActionCx<'_>),
 ) -> (fret_core::SemanticsSnapshot, Scene) {
     let bounds = bounds_for_theme_viewport(theme).unwrap_or_else(|| {
         bounds_for_viewport(WebViewport {
@@ -46,10 +46,10 @@ fn run_sonner_open_scene(
     });
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme_scheme(&mut app, scheme);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
 
@@ -65,10 +65,9 @@ fn run_sonner_open_scene(
     );
 
     let sonner = shadcn::Sonner::global(&mut app);
-    {
-        let mut host = fret_ui::action::UiActionHostAdapter { app: &mut app };
-        dispatch_toast(&sonner, &mut host, window);
-    }
+    ui.invoke_action(&mut app, window, fret_ui::GlobalElementId(0), |action_cx| {
+        dispatch_toast(&sonner, action_cx)
+    });
 
     for frame_id in 2..=24 {
         render_frame(
@@ -96,11 +95,11 @@ fn assert_sonner_demo_shadow_matches(
     let web_toast = web_first_sonner_toast(theme);
     let expected = web_drop_shadow_insets(web_toast);
 
-    let (snap, scene) = run_sonner_open_scene(theme, scheme, |sonner, host, window| {
+    let (snap, scene) = run_sonner_open_scene(theme, scheme, |sonner, action_cx| {
         let opts = shadcn::ToastMessageOptions::new()
             .description("Sunday, December 03, 2023 at 9:00 AM")
             .action("Undo", fret_runtime::CommandId::new("sonner.toast.undo"));
-        let _ = sonner.toast_message(host, window, "Event has been created", opts);
+        let _ = sonner.toast_message_action(action_cx, "Event has been created", opts);
     });
 
     let toast_bounds = fret_first_toast_bounds(&snap);

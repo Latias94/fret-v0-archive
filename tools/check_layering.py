@@ -56,6 +56,7 @@ ALL_ROLES = frozenset(
     {
         "code-free-core",
         "portable-support",
+        "portable-instrumentation",
         "portable-platform",
         "portable-runtime",
         "ui-support",
@@ -87,7 +88,9 @@ ALL_ROLES = frozenset(
     }
 )
 
-PORTABLE_BASE = frozenset({"code-free-core", "portable-support"})
+PORTABLE_BASE = frozenset(
+    {"code-free-core", "portable-support", "portable-instrumentation"}
+)
 RUNTIME_BASE = PORTABLE_BASE | {"portable-platform", "portable-runtime"}
 UI_BASE = RUNTIME_BASE | {"ui-support", "ui-kernel"}
 POLICY_BASE = UI_BASE | {"headless", "primitives", "recipe", "domain"}
@@ -95,6 +98,7 @@ POLICY_BASE = UI_BASE | {"headless", "primitives", "recipe", "domain"}
 ALLOWED_WORKSPACE_TARGET_ROLES: dict[str, frozenset[str]] = {
     "code-free-core": frozenset(),
     "portable-support": PORTABLE_BASE,
+    "portable-instrumentation": frozenset({"code-free-core"}),
     "portable-platform": PORTABLE_BASE,
     "portable-runtime": RUNTIME_BASE,
     "ui-support": RUNTIME_BASE | {"ui-support"},
@@ -120,7 +124,9 @@ ALLOWED_WORKSPACE_TARGET_ROLES: dict[str, frozenset[str]] = {
     "legacy-policy-aggregate": frozenset(),
     "composition": ALL_ROLES - {"app", "tooling"},
     "legacy-composition": frozenset(),
-    "legacy-host-composition": frozenset(),
+    # Migration hosts may consume pure conversion/decoding support. Every other legacy host edge
+    # stays explicit temporary debt until the focused native/web hosts replace the aggregate.
+    "legacy-host-composition": frozenset({"portable-support"}),
     "legacy-aggregate": frozenset(),
     "target-adapter": PORTABLE_BASE | {"domain", "target-adapter"},
     "tooling": PORTABLE_BASE | {"diagnostics", "tooling"},

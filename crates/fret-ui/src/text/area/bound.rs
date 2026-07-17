@@ -1,12 +1,15 @@
 use fret_core::{Event, Point, Px, Rect, Size, TextStyle};
-use fret_runtime::Model;
+use fret_runtime::{Application, Model};
 use std::sync::Arc;
 
+use crate::Invalidation;
+use crate::accessibility::{
+    AccessibilityActionCapabilities, AccessibilityActionCx, AccessibilityActionQueryCx,
+};
 use crate::widget::{
     CommandAvailability, CommandAvailabilityCx, CommandCx, EventCx, LayoutCx, PaintCx,
     PlatformTextInputCx, Widget,
 };
-use crate::{Invalidation, UiHost};
 
 use super::{TextArea, TextAreaStyle};
 
@@ -119,7 +122,7 @@ impl BoundTextArea {
         self.dirty_since_sync = false;
     }
 
-    fn sync_from_model<H: UiHost>(&mut self, app: &H, force: bool) {
+    fn sync_from_model(&mut self, app: &Application, force: bool) {
         let revision = app.models().revision(&self.model);
         if revision == self.last_revision {
             return;
@@ -146,7 +149,7 @@ impl BoundTextArea {
         }
     }
 
-    fn maybe_update_model<H: UiHost>(&mut self, app: &mut H) {
+    fn maybe_update_model(&mut self, app: &mut Application) {
         let text = self.area.text.clone();
         if app
             .models_mut()
@@ -159,7 +162,7 @@ impl BoundTextArea {
     }
 }
 
-impl<H: UiHost> Widget<H> for BoundTextArea {
+impl Widget for BoundTextArea {
     fn is_focusable(&self) -> bool {
         self.enabled && self.focusable
     }
@@ -168,43 +171,66 @@ impl<H: UiHost> Widget<H> for BoundTextArea {
         true
     }
 
+    fn accessibility_action_capabilities(
+        &self,
+        cx: &mut AccessibilityActionQueryCx<'_>,
+    ) -> AccessibilityActionCapabilities {
+        <TextArea as Widget>::accessibility_action_capabilities(&self.area, cx)
+    }
+
+    fn validate_accessibility_action(
+        &self,
+        action: &fret_core::SemanticsAction,
+    ) -> Result<(), fret_core::SemanticsActionRejectReason> {
+        <TextArea as Widget>::validate_accessibility_action(&self.area, action)
+    }
+
+    fn accessibility_action(
+        &mut self,
+        cx: &mut AccessibilityActionCx<'_>,
+        action: &fret_core::SemanticsAction,
+    ) {
+        let before = self.area.text.clone();
+        <TextArea as Widget>::accessibility_action(&mut self.area, cx, action);
+        if self.area.text != before {
+            self.dirty_since_sync = true;
+            self.maybe_update_model(cx.app);
+        }
+    }
+
     fn platform_text_input_snapshot(&self) -> Option<fret_runtime::WindowTextInputSnapshot> {
-        <TextArea as Widget<H>>::platform_text_input_snapshot(&self.area)
+        <TextArea as Widget>::platform_text_input_snapshot(&self.area)
     }
 
     fn platform_text_input_selected_range_utf16(&self) -> Option<fret_runtime::Utf16Range> {
-        <TextArea as Widget<H>>::platform_text_input_selected_range_utf16(&self.area)
+        <TextArea as Widget>::platform_text_input_selected_range_utf16(&self.area)
     }
 
     fn platform_text_input_marked_range_utf16(&self) -> Option<fret_runtime::Utf16Range> {
-        <TextArea as Widget<H>>::platform_text_input_marked_range_utf16(&self.area)
+        <TextArea as Widget>::platform_text_input_marked_range_utf16(&self.area)
     }
 
     fn platform_text_input_text_for_range_utf16(
         &self,
         range: fret_runtime::Utf16Range,
     ) -> Option<String> {
-        <TextArea as Widget<H>>::platform_text_input_text_for_range_utf16(&self.area, range)
+        <TextArea as Widget>::platform_text_input_text_for_range_utf16(&self.area, range)
     }
 
     fn platform_text_input_bounds_for_range_utf16(
         &mut self,
-        cx: &mut PlatformTextInputCx<'_, H>,
+        cx: &mut PlatformTextInputCx<'_>,
         range: fret_runtime::Utf16Range,
     ) -> Option<Rect> {
-        <TextArea as Widget<H>>::platform_text_input_bounds_for_range_utf16(
-            &mut self.area,
-            cx,
-            range,
-        )
+        <TextArea as Widget>::platform_text_input_bounds_for_range_utf16(&mut self.area, cx, range)
     }
 
     fn platform_text_input_character_index_for_point_utf16(
         &mut self,
-        cx: &mut PlatformTextInputCx<'_, H>,
+        cx: &mut PlatformTextInputCx<'_>,
         point: Point,
     ) -> Option<u32> {
-        <TextArea as Widget<H>>::platform_text_input_character_index_for_point_utf16(
+        <TextArea as Widget>::platform_text_input_character_index_for_point_utf16(
             &mut self.area,
             cx,
             point,
@@ -213,7 +239,7 @@ impl<H: UiHost> Widget<H> for BoundTextArea {
 
     fn platform_text_input_replace_text_in_range_utf16(
         &mut self,
-        cx: &mut PlatformTextInputCx<'_, H>,
+        cx: &mut PlatformTextInputCx<'_>,
         range: fret_runtime::Utf16Range,
         text: &str,
     ) -> bool {
@@ -221,7 +247,7 @@ impl<H: UiHost> Widget<H> for BoundTextArea {
             return false;
         }
         let before = self.area.text.clone();
-        let changed = <TextArea as Widget<H>>::platform_text_input_replace_text_in_range_utf16(
+        let changed = <TextArea as Widget>::platform_text_input_replace_text_in_range_utf16(
             &mut self.area,
             cx,
             range,
@@ -236,7 +262,7 @@ impl<H: UiHost> Widget<H> for BoundTextArea {
 
     fn platform_text_input_replace_and_mark_text_in_range_utf16(
         &mut self,
-        cx: &mut PlatformTextInputCx<'_, H>,
+        cx: &mut PlatformTextInputCx<'_>,
         range: fret_runtime::Utf16Range,
         text: &str,
         marked: Option<fret_runtime::Utf16Range>,
@@ -247,7 +273,7 @@ impl<H: UiHost> Widget<H> for BoundTextArea {
         }
         let before = self.area.text.clone();
         let changed =
-            <TextArea as Widget<H>>::platform_text_input_replace_and_mark_text_in_range_utf16(
+            <TextArea as Widget>::platform_text_input_replace_and_mark_text_in_range_utf16(
                 &mut self.area,
                 cx,
                 range,
@@ -262,12 +288,12 @@ impl<H: UiHost> Widget<H> for BoundTextArea {
         changed
     }
 
-    fn command(&mut self, cx: &mut CommandCx<'_, H>, command: &fret_runtime::CommandId) -> bool {
+    fn command(&mut self, cx: &mut CommandCx<'_>, command: &fret_runtime::CommandId) -> bool {
         if !self.enabled {
             return false;
         }
         let before = self.area.text.clone();
-        let handled = <TextArea as Widget<H>>::command(&mut self.area, cx, command);
+        let handled = <TextArea as Widget>::command(&mut self.area, cx, command);
         if handled && self.area.text != before {
             self.dirty_since_sync = true;
             self.maybe_update_model(cx.app);
@@ -280,7 +306,7 @@ impl<H: UiHost> Widget<H> for BoundTextArea {
 
     fn command_availability(
         &self,
-        cx: &mut CommandAvailabilityCx<'_, H>,
+        cx: &mut CommandAvailabilityCx<'_>,
         command: &fret_runtime::CommandId,
     ) -> CommandAvailability {
         if !self.enabled {
@@ -341,16 +367,16 @@ impl<H: UiHost> Widget<H> for BoundTextArea {
         }
     }
     fn cleanup_resources(&mut self, services: &mut dyn fret_core::UiServices) {
-        <TextArea as Widget<H>>::cleanup_resources(&mut self.area, services);
+        <TextArea as Widget>::cleanup_resources(&mut self.area, services);
     }
 
-    fn semantics(&mut self, cx: &mut crate::widget::SemanticsCx<'_, H>) {
+    fn semantics(&mut self, cx: &mut crate::widget::SemanticsCx<'_>) {
         let force = cx.focus != Some(cx.node) || !self.dirty_since_sync;
         self.sync_from_model(cx.app, force);
         self.area.semantics(cx);
     }
 
-    fn event(&mut self, cx: &mut EventCx<'_, H>, event: &Event) {
+    fn event(&mut self, cx: &mut EventCx<'_>, event: &Event) {
         if cx.focus != Some(cx.node) {
             self.sync_from_model(cx.app, true);
         }
@@ -370,7 +396,7 @@ impl<H: UiHost> Widget<H> for BoundTextArea {
         }
     }
 
-    fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+    fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
         cx.observe_model(&self.model, Invalidation::Layout);
         cx.observe_model(&self.model, Invalidation::Paint);
         let force = cx.focus != Some(cx.node) || !self.dirty_since_sync;
@@ -378,7 +404,7 @@ impl<H: UiHost> Widget<H> for BoundTextArea {
         self.area.layout(cx)
     }
 
-    fn paint(&mut self, cx: &mut PaintCx<'_, H>) {
+    fn paint(&mut self, cx: &mut PaintCx<'_>) {
         self.area.paint(cx);
     }
 }
@@ -387,11 +413,9 @@ impl<H: UiHost> Widget<H> for BoundTextArea {
 mod tests {
     use super::*;
 
-    use crate::test_host::TestHost;
-
     #[test]
     fn deferred_dirty_sync_does_not_consume_model_revision() {
-        let mut host = TestHost::new();
+        let mut host = Application::new();
         let model = host.models_mut().insert(String::from("initial"));
         let mut area = BoundTextArea::new(model.clone());
 
@@ -415,7 +439,7 @@ mod tests {
 
     #[test]
     fn forced_sync_applies_model_revision_even_when_dirty() {
-        let mut host = TestHost::new();
+        let mut host = Application::new();
         let model = host.models_mut().insert(String::from("initial"));
         let mut area = BoundTextArea::new(model.clone());
 

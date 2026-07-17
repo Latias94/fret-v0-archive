@@ -16,8 +16,8 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
             .test_id_prefix("ui-gallery-slider-on-value-commit")
             .a11y_label("Slider")
             .refine_layout(max_width_sm.clone())
-            .on_value_commit(move |host, _cx, values| {
-                let _ = host.models_mut().update(&last_commit_for_cb, |v| {
+            .on_value_commit(move |host, values| {
+                let _ = host.update_model(&last_commit_for_cb, |v| {
                     *v = values;
                 });
             })

@@ -1,9 +1,9 @@
-use fret_app::App;
 use fret_core::{
     AppWindowId, FrameId, PathCommand, PathConstraints, PathId, PathMetrics, PathService,
     PathStyle, Point, Px, Rect, SemanticsRole, Size as CoreSize, SvgId, SvgService, TextBlobId,
     TextConstraints, TextMetrics, TextService,
 };
+use fret_runtime::Application;
 use fret_runtime::CommandId;
 use fret_ui::element::{FlexProps, LayoutStyle, Length, MainAlign, PressableA11y, PressableProps};
 use fret_ui::tree::UiTree;
@@ -83,8 +83,8 @@ fn fill_layout() -> LayoutStyle {
 }
 
 fn render_frame(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     window: AppWindowId,
     bounds: Rect,
@@ -104,7 +104,7 @@ fn render_frame(
             cx.observe_model(&window_layout, fret_ui::Invalidation::Layout);
 
             let mut render_pane =
-                |cx: &mut fret_ui::ElementContext<'_, App>,
+                |cx: &mut fret_ui::ElementContext<'_>,
                  pane: &fret_workspace::layout::WorkspacePaneLayout,
                  _is_active: bool,
                  tab_drag| {
@@ -217,8 +217,8 @@ fn render_frame(
 #[test]
 fn workbench_recognizes_a_nested_editor_as_active_pane_content() {
     let window = AppWindowId::default();
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
     let bounds = Rect::new(
@@ -306,8 +306,8 @@ fn workbench_recognizes_a_nested_editor_as_active_pane_content() {
 #[test]
 fn command_scope_leaves_model_commands_for_the_workbench_driver() {
     let window = AppWindowId::default();
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
     let bounds = Rect::new(
@@ -360,8 +360,8 @@ fn command_scope_leaves_model_commands_for_the_workbench_driver() {
 #[test]
 fn cross_pane_move_rebuilds_the_active_tab_focus_target() {
     let window = AppWindowId::default();
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
     let bounds = Rect::new(
@@ -455,7 +455,7 @@ fn cross_pane_move_rebuilds_the_active_tab_focus_target() {
     assert_eq!(ui.focus(), Some(moved_tab));
 }
 
-fn find_node_by_test_id(ui: &UiTree<App>, test_id: &str) -> fret_core::NodeId {
+fn find_node_by_test_id(ui: &UiTree, test_id: &str) -> fret_core::NodeId {
     let snap = ui.semantics_snapshot().expect("semantics snapshot").clone();
     snap.nodes
         .iter()
@@ -467,8 +467,8 @@ fn find_node_by_test_id(ui: &UiTree<App>, test_id: &str) -> fret_core::NodeId {
 #[test]
 fn focus_content_falls_back_to_registered_pane_content_when_no_return_target_recorded() {
     let window = AppWindowId::default();
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
 
@@ -521,8 +521,8 @@ fn focus_content_falls_back_to_registered_pane_content_when_no_return_target_rec
 #[test]
 fn toggle_focus_exits_to_registered_pane_content_when_no_return_target_recorded() {
     let window = AppWindowId::default();
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
 
@@ -572,8 +572,8 @@ fn toggle_focus_exits_to_registered_pane_content_when_no_return_target_recorded(
 #[test]
 fn focus_content_discards_a_return_target_from_the_previous_active_tab() {
     let window = AppWindowId::default();
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
     let bounds = Rect::new(

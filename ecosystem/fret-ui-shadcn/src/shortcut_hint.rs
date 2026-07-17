@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use fret_core::{FontWeight, Px};
 use fret_ui::element::{AnyElement, CrossAlign, FlexProps, MainAlign};
-use fret_ui::{ElementContext, Theme, ThemeSnapshot, UiHost};
+use fret_ui::{ElementContext, Theme, ThemeSnapshot};
 use fret_ui_kit::declarative::style as decl_style;
 use fret_ui_kit::declarative::text as decl_text;
 use fret_ui_kit::typography;
@@ -35,13 +35,13 @@ impl ShortcutHint {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         shortcut_hint_with_patch(cx, self.keys, self.label, self.layout)
     }
 }
 
-fn shortcut_hint_with_patch<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn shortcut_hint_with_patch(
+    cx: &mut ElementContext<'_>,
     keys: Arc<str>,
     label: Arc<str>,
     layout_override: LayoutRefinement,
@@ -75,8 +75,8 @@ fn shortcut_hint_with_patch<H: UiHost>(
     )
 }
 
-fn shortcut_hint_label<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn shortcut_hint_label(
+    cx: &mut ElementContext<'_>,
     theme: &ThemeSnapshot,
     label: Arc<str>,
 ) -> AnyElement {
@@ -122,8 +122,8 @@ fn shortcut_hint_label<H: UiHost>(
 mod tests {
     use super::*;
 
-    use fret_app::App;
     use fret_core::{AppWindowId, Point, Rect, Size, TextOverflow, TextWrap};
+    use fret_runtime::Application;
     use fret_ui::element::{ElementKind, Length};
 
     fn find_text<'a>(node: &'a AnyElement, needle: &str) -> Option<&'a AnyElement> {
@@ -141,7 +141,7 @@ mod tests {
     #[test]
     fn shortcut_hint_label_uses_shared_keycap_role() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         crate::shadcn_themes::apply_shadcn_new_york(
             &mut app,
             crate::shadcn_themes::ShadcnBaseColor::Neutral,

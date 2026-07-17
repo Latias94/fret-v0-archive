@@ -11,7 +11,7 @@ fn state_row(
     cx: &mut AppComponentCx<'_>,
     text: Arc<str>,
     test_id: Arc<str>,
-) -> impl IntoUiElement<fret_app::App> + use<> {
+) -> impl IntoUiElement + use<> {
     let props = cx.with_theme(|theme| {
         decl_style::container_props(
             theme,
@@ -32,7 +32,7 @@ fn state_rows(
     value: &Model<Option<Arc<str>>>,
     query: &Model<String>,
     test_id_prefix: &'static str,
-) -> impl IntoUiElement<fret_app::App> + use<> {
+) -> impl IntoUiElement + use<> {
     let selected: Arc<str> = cx
         .get_model_cloned(value, Invalidation::Paint)
         .unwrap_or_default()

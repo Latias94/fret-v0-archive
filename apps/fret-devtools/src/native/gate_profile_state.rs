@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use fret_app::App;
+use fret_runtime::Application;
 use fret_diag::{devtools_gate_profile_lines, devtools_gate_profiles_v1, devtools_gate_script_target_profile_ids_v1};
 
 use super::gate_run;
@@ -21,7 +21,7 @@ pub(super) struct GateProfilePanelState {
 }
 
 pub(super) fn collect_gate_profile_panel_state(
-    app: &App,
+    app: &Application,
     st: &State,
 ) -> GateProfilePanelState {
     let selected_profile_id = app

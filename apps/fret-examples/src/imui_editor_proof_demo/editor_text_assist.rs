@@ -1,9 +1,8 @@
 use std::sync::Arc;
 
-use fret::advanced::KernelApp;
 use fret_runtime::Model;
 use fret_ui::ElementContext;
-use fret_ui::action::{ActionCx, UiActionHost};
+use fret_ui::action::{ActionCx, FocusActionCx};
 use fret_ui_editor::controls::{
     EditorTextSelectionBehavior, TextAssistField, TextAssistFieldOptions, TextAssistFieldSurface,
     TextFieldOptions, TextFieldOutcome,
@@ -14,9 +13,7 @@ use fret_ui_kit::headless::text_assist::{TextAssistItem, TextAssistMatch};
 use super::editor_model_owner::EditorProofModelOwner;
 use super::editor_state::named_demo_state;
 
-pub(super) fn editor_demo_name_assist_items(
-    cx: &mut ElementContext<'_, KernelApp>,
-) -> Arc<[TextAssistItem]> {
+pub(super) fn editor_demo_name_assist_items(cx: &mut ElementContext<'_>) -> Arc<[TextAssistItem]> {
     named_demo_state(
         cx,
         "imui_editor_proof_demo.state.name_assist_items",
@@ -36,7 +33,7 @@ pub(super) fn editor_demo_name_assist_items(
 }
 
 pub(super) fn editor_demo_search_assist_items(
-    cx: &mut ElementContext<'_, KernelApp>,
+    cx: &mut ElementContext<'_>,
 ) -> Arc<[TextAssistItem]> {
     named_demo_state(
         cx,
@@ -57,31 +54,31 @@ pub(super) fn editor_demo_search_assist_items(
 }
 
 fn record_editor_text_assist_accept(
-    host: &mut dyn UiActionHost,
+    action_cx: &mut ActionCx<'_>,
     accepted_label_model: &Model<String>,
     active: TextAssistMatch,
 ) {
-    EditorProofModelOwner::new(host.models_mut())
+    EditorProofModelOwner::new(action_cx)
         .record_text_assist_accept(accepted_label_model, active.label.as_ref());
 }
 
 pub(super) fn record_text_field_outcome(
-    host: &mut dyn UiActionHost,
-    action_cx: ActionCx,
+    action_cx: &mut FocusActionCx<'_>,
     outcome_model: &Model<String>,
     outcome: TextFieldOutcome,
 ) {
-    EditorProofModelOwner::new(host.models_mut()).record_text_field_outcome(outcome_model, outcome);
-    host.request_redraw(action_cx.window);
+    EditorProofModelOwner::new(action_cx.as_action())
+        .record_text_field_outcome(outcome_model, outcome);
+    action_cx.request_redraw();
 }
 
 pub(super) fn render_editor_name_assist_surface(
-    cx: &mut ElementContext<'_, KernelApp>,
+    cx: &mut ElementContext<'_>,
     query_model: Model<String>,
     dismissed_query_model: Model<String>,
     active_item_id_model: Model<Option<Arc<str>>>,
     accepted_label_model: Model<String>,
-) -> impl IntoUiElement<KernelApp> + use<> {
+) -> impl IntoUiElement + use<> {
     let items = editor_demo_name_assist_items(cx);
     TextAssistField::new(
         query_model,
@@ -112,8 +109,8 @@ pub(super) fn render_editor_name_assist_surface(
         )),
         ..Default::default()
     })
-    .on_accept(Some(Arc::new(move |host, _action_cx, active| {
-        record_editor_text_assist_accept(host, &accepted_label_model, active);
+    .on_accept(Some(Arc::new(move |action_cx, active| {
+        record_editor_text_assist_accept(action_cx, &accepted_label_model, active);
     })))
     .into_element(cx)
 }

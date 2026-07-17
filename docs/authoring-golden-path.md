@@ -31,16 +31,16 @@ iteration as an explicit static-list exception rather than a peer onboarding sto
 | Multi-slot LocalState transaction | `cx.actions().locals_with((...)).on::<A>(|tx, (...)| ...)` | Hides `ModelStore` for LocalState-only coordination while keeping the real local handles explicit. Keep one or two trivial locals inline; once a view owns several related slots or keeps threading them through helpers, prefer a small `*Locals` bundle with `new(cx)` and optional `bind_actions(&self, cx)`. Inside the closure prefer `tx.value(&local)` for ordinary initialized locals. |
 | Widget action binding | `.action(...)` / `.action_payload(...)` | Prefer this whenever the widget already exposes a stable action slot. |
 | Widget-local action dispatch | `.action(act::Save)` / `.action_payload(act::Remove, payload)` | Activation-only bridge; add `use fret::app::AppActivateExt as _;` explicitly when a widget only exposes `on_activate(...)`. |
-| Widget-local imperative glue | `.listen(|host, acx| { ... })` | Prefer this over hand-written `Arc<dyn Fn...>` for simple local callbacks on activation-only surfaces; import `use fret::app::AppActivateExt as _;` explicitly. |
+| Widget-local imperative glue | `.listen(|cx| { ... })` | Prefer this over hand-written `Arc<dyn Fn...>` for simple local callbacks on activation-only surfaces; import `use fret::app::AppActivateExt as _;` explicitly. |
 | Single typed child landing | `ui::single(cx, child)` | Prefer this when `render()` or a wrapper closure only needs to return one already-typed child. |
-| Extracted helper context | `Cx: fret::app::AppRenderContext<'a>` | Prefer this on new default-path named helpers. `RenderContextAccess<'a, App>` remains the underlying generic capability. |
+| Extracted helper context | `Cx: fret::app::AppRenderContext<'a>` | Prefer this on new default-path named helpers. `RenderContextAccess<'a>` remains the underlying capability. |
 | Concrete closure helper context | `&mut fret::app::AppRenderCx<'_>` | Prefer this when closure-local or inline helper families materially benefit from a concrete context carrier. Prefer `AppComponentCx` for app-hosted component/snippet helpers. |
 | Keyed row interactions | `payload_actions!` + `ui::for_each_keyed(...)` | Bind payload via `.action_payload(id)` inside the row helper, then prefer `cx.actions().local(&rows_state).payload_update_if::<A>(...)` for the common row-write path. |
 | Derived values | `cx.data().selector_layout(inputs, compute)` | Default LocalState-first selector path. Keep raw `cx.data().selector(deps, compute)` plus `fret::selector::ui::DepsBuilder` for explicit shared `Model<T>` / global signatures. |
 | Async resources | `cx.data().query(key, policy, fetch)` + `handle.read_layout(cx)` | Keep create-side semantics explicit, then use `read_layout(cx)` for the default app-path read when `QueryState::<T>::default()` is the fallback. For common semantic projections, prefer `state.status.as_str()`, `state.is_refreshing()`, and `state.has_error()` over rebuilding the same checks manually. |
 | Query invalidation on app lane | `cx.data().invalidate_query(...)` / `cx.data().invalidate_query_namespace(...)` | Prefer this when invalidation happens inside `AppUi` / extracted `AppRenderContext<'a>` helpers; keep raw `with_query_client(...)` for pure app/driver code. |
 | Query maintenance / diagnostics on app lane | `cx.data().cancel_query(...)` / `cx.data().query_snapshot_entry(...)` | Use this when app-facing controls or status chrome need explicit cancellation or stale/inflight metadata without reopening raw query-client shell code. |
-| App-only effects | `cx.actions().transient::<A>(...)` + `cx.effects().take_transient(...)` | Consume transients in `render()` when `&mut App` is required. |
+| App-only effects | `cx.actions().transient::<A>(...)` + `cx.effects().take_transient(...)` | Consume transients in `render()` when `&mut fret_runtime::Application` is required. |
 | Explicit raw `Model<T>` hook (advanced) | `use fret::advanced::raw::AppUiRawModelExt;` + `cx.raw_model::<T>()` | Only when you intentionally want the raw model handle instead of `LocalState<T>`. |
 
 ## When to drop down to explicit `Model<T>` graphs
@@ -94,7 +94,7 @@ impl fret::workspace::WorkspaceWindowState for WorkspaceState {
 
     fn save_workspace_dirty_close(
         &mut self,
-        _app: &mut fret::app::App,
+        _app: &mut fret_runtime::Application,
         _window: fret::WindowId,
         request: &fret_workspace::close_policy::WorkspaceDirtyCloseRequest,
     ) -> bool {
@@ -209,9 +209,9 @@ widget_that_only_exposes_on_activate()
     .action_payload(act::RemoveTodo, todo.id);
 
 shadcn::Button::new("Close")
-    .listen(|host, acx| {
-        host.request_redraw(acx.window);
-        host.notify(acx);
+    .listen(|cx| {
+        cx.request_redraw();
+        cx.notify();
     });
 ```
 

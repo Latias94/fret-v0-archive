@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
-use fret_app::App;
 use fret_core::{AppWindowId, Point, Px, Rect, Size, TextOverflow, TextWrap};
+use fret_runtime::Application;
 use fret_ui::Theme;
 use fret_ui::element::{AnyElement, ElementKind, Length};
 use fret_ui::elements;

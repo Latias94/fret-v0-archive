@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use fret_runtime::Model;
 use fret_ui::element::AnyElement;
-use fret_ui::{ElementContext, GlobalElementId, UiHost};
+use fret_ui::{ElementContext, GlobalElementId};
 
 use super::super::BuiltTabItem;
 use crate::imui::TabTriggerResponse;
@@ -14,8 +14,8 @@ pub(super) struct BuiltTabTriggers {
     pub(super) trigger_responses: Vec<TabTriggerResponse>,
 }
 
-pub(super) fn build_tab_triggers<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn build_tab_triggers(
+    cx: &mut ElementContext<'_>,
     selected_model: &Model<Option<Arc<str>>>,
     selected: Option<&str>,
     items: &[BuiltTabItem],

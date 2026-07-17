@@ -10,7 +10,7 @@ fn bounds_tree_supports_overflow_visible_ancestors() {
     let mut layer = super::super::bounds_tree::BoundaryHitTestBoundsState::default();
     trees.begin_frame(FrameId(1));
 
-    let mut nodes: SlotMap<NodeId, Node<crate::test_host::TestHost>> = SlotMap::with_key();
+    let mut nodes: SlotMap<NodeId, Node> = SlotMap::with_key();
     let layer_root = nodes.insert(Node::new(EmptyWidget));
 
     let mut child_nodes: Vec<NodeId> = Vec::with_capacity(255);
@@ -94,7 +94,7 @@ fn bounds_tree_clip_stack_uses_recorded_parent_under_stale_parent_pointers() {
     let mut layer = super::super::bounds_tree::BoundaryHitTestBoundsState::default();
     trees.begin_frame(FrameId(1));
 
-    let mut nodes: SlotMap<NodeId, Node<crate::test_host::TestHost>> = SlotMap::with_key();
+    let mut nodes: SlotMap<NodeId, Node> = SlotMap::with_key();
     let layer_root = nodes.insert(Node::new(EmptyWidget));
 
     let mut child_nodes: Vec<NodeId> = Vec::with_capacity(255);
@@ -220,7 +220,7 @@ fn large_bounds_tree_fixture() -> (
 ) {
     let trees = super::super::bounds_tree::HitTestBoundsTrees::default();
     let layer = super::super::bounds_tree::BoundaryHitTestBoundsState::default();
-    let mut nodes: SlotMap<NodeId, Node<crate::test_host::TestHost>> = SlotMap::with_key();
+    let mut nodes: SlotMap<NodeId, Node> = SlotMap::with_key();
     let layer_root = nodes.insert(Node::new(EmptyWidget));
 
     let mut child_nodes: Vec<NodeId> = Vec::with_capacity(255);
@@ -292,4 +292,4 @@ fn large_bounds_tree_fixture() -> (
 #[derive(Debug, Default, Clone, Copy)]
 struct EmptyWidget;
 
-impl<H: UiHost> Widget<H> for EmptyWidget {}
+impl Widget for EmptyWidget {}

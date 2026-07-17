@@ -1,7 +1,16 @@
 use std::collections::HashMap;
 
 use fret_core::{AlphaMode, AppWindowId, Event, ImageColorSpace, ImageId, ImageUploadToken};
-use fret_runtime::{Effect, EffectSink, GlobalsHost, TimeHost};
+use fret_runtime::resource::{Resource, ResourceError, ResourceId, ResourceScopes};
+use fret_runtime::{Application, Effect};
+
+use crate::resources::{AppResourceCell, app_resource_cell};
+
+const IMAGE_UPLOAD_SERVICE: Resource<AppResourceCell<ImageUploadService>> = Resource::transient(
+    ResourceId::from_u128(0x3a0e_f5d4_b44e_4f4c_a173_bf40_7a36_9d81),
+    "fret.ui-assets.image-upload-service",
+    ResourceScopes::APP,
+);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ImageMeta {
@@ -18,16 +27,16 @@ pub struct ImageUploadService {
 }
 
 impl ImageUploadService {
-    pub fn request_rgba8<H: TimeHost + EffectSink>(
+    pub fn request_rgba8(
         &mut self,
-        host: &mut H,
+        app: &mut Application,
         window: AppWindowId,
         width: u32,
         height: u32,
         bytes: Vec<u8>,
         color_space: ImageColorSpace,
     ) -> ImageUploadToken {
-        let token = host.next_image_upload_token();
+        let token = app.next_image_upload_token();
         let meta = ImageMeta { width, height };
 
         match expected_rgba8_len(width, height) {
@@ -35,7 +44,7 @@ impl ImageUploadService {
                 self.pending.insert(token, meta);
                 self.failed.remove(&token);
 
-                host.push_effect(Effect::ImageRegisterRgba8 {
+                app.push_effect(Effect::ImageRegisterRgba8 {
                     window,
                     token,
                     width,
@@ -44,7 +53,7 @@ impl ImageUploadService {
                     color_info: color_space.to_color_info(),
                     alpha_mode: AlphaMode::Straight,
                 });
-                host.request_redraw(window);
+                app.request_redraw(window);
             }
             Some(expected) => {
                 self.failed.insert(
@@ -107,16 +116,16 @@ impl ImageUploadService {
         self.pending.contains_key(&token)
     }
 
-    pub fn release_image<H: EffectSink>(&mut self, host: &mut H, image: ImageId) -> bool {
+    pub fn release_image(&mut self, app: &mut Application, image: ImageId) -> bool {
         let Some((token, _meta)) = self.by_image.remove(&image) else {
             return false;
         };
         self.ready.remove(&token);
-        host.push_effect(Effect::ImageUnregister { image });
+        app.push_effect(Effect::ImageUnregister { image });
         true
     }
 
-    pub fn release_token<H: EffectSink>(&mut self, host: &mut H, token: ImageUploadToken) -> bool {
+    pub fn release_token(&mut self, app: &mut Application, token: ImageUploadToken) -> bool {
         if self.pending.remove(&token).is_some() || self.failed.remove(&token).is_some() {
             return true;
         }
@@ -124,21 +133,19 @@ impl ImageUploadService {
             return false;
         };
         self.by_image.remove(&image);
-        host.push_effect(Effect::ImageUnregister { image });
+        app.push_effect(Effect::ImageUnregister { image });
         true
     }
 }
 
-pub trait ImageUploadServiceHostExt: GlobalsHost {
-    fn with_image_upload_service<R>(
-        &mut self,
-        f: impl FnOnce(&mut ImageUploadService, &mut Self) -> R,
-    ) -> R {
-        self.with_global_mut(ImageUploadService::default, f)
-    }
+pub(crate) fn with_image_upload_service<R>(
+    app: &mut Application,
+    f: impl FnOnce(&mut ImageUploadService, &mut Application) -> R,
+) -> Result<R, ResourceError> {
+    let cell = app_resource_cell(app, IMAGE_UPLOAD_SERVICE)?;
+    let mut service = cell.borrow_mut();
+    Ok(f(&mut service, app))
 }
-
-impl<H: GlobalsHost> ImageUploadServiceHostExt for H {}
 
 fn expected_rgba8_len(width: u32, height: u32) -> Option<usize> {
     let pixels = (width as u64).checked_mul(height as u64)?;

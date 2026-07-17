@@ -8,12 +8,12 @@ use fret_core::{
     SemanticsRole, TextOverflow, TextSpan, TextStyle, TextStyleRefinement, TextWrap,
 };
 use fret_icons::ids;
-use fret_runtime::{Effect, Model};
+use fret_runtime::Model;
 use fret_ui::element::{
     AnyElement, ContainerProps, InteractivityGateProps, LayoutStyle, Length, PressableProps,
     SelectableTextProps, SemanticsDecoration,
 };
-use fret_ui::{ElementContext, Invalidation, Theme, UiHost};
+use fret_ui::{ElementContext, Invalidation, Theme};
 use fret_ui_kit::declarative::chrome::centered_fixed_chrome_pressable_with_id_props;
 use fret_ui_kit::declarative::controllable_state;
 use fret_ui_kit::declarative::icon as decl_icon;
@@ -31,7 +31,7 @@ use super::clipboard_copy::{
     ClipboardCopyFeedbackRef, begin_request, finish_request, handle_reset_timer,
 };
 pub type OnShowValuesChange =
-    Arc<dyn Fn(&mut dyn fret_ui::action::UiActionHost, fret_ui::action::ActionCx, bool) + 'static>;
+    Arc<dyn for<'a> Fn(&mut fret_ui::action::ActionCx<'a>, bool) + 'static>;
 
 #[derive(Clone)]
 pub struct EnvironmentVariablesController {
@@ -51,8 +51,8 @@ impl std::fmt::Debug for EnvironmentVariablesController {
     }
 }
 
-pub fn use_environment_variables_controller<H: UiHost>(
-    cx: &ElementContext<'_, H>,
+pub fn use_environment_variables_controller(
+    cx: &ElementContext<'_>,
 ) -> Option<EnvironmentVariablesController> {
     cx.provided::<EnvironmentVariablesController>().cloned()
 }
@@ -78,7 +78,7 @@ fn monospace_style(theme: &Theme, size: Px, weight: FontWeight) -> TextStyle {
     })
 }
 
-fn hidden<H: UiHost>(cx: &mut ElementContext<'_, H>) -> AnyElement {
+fn hidden(cx: &mut ElementContext<'_>) -> AnyElement {
     cx.interactivity_gate_props(
         InteractivityGateProps {
             layout: LayoutStyle::default(),
@@ -89,10 +89,7 @@ fn hidden<H: UiHost>(cx: &mut ElementContext<'_, H>) -> AnyElement {
     )
 }
 
-fn inline_children<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-    children: Vec<AnyElement>,
-) -> AnyElement {
+fn inline_children(cx: &mut ElementContext<'_>, children: Vec<AnyElement>) -> AnyElement {
     let mut iter = children.into_iter();
     match (iter.next(), iter.next()) {
         (None, _) => crate::elements::empty_placeholder(cx),
@@ -199,11 +196,11 @@ impl EnvironmentVariables {
         self
     }
 
-    pub fn into_element_with_children<H: UiHost>(
+    pub fn into_element_with_children(
         self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         children: impl FnOnce(
-            &mut ElementContext<'_, H>,
+            &mut ElementContext<'_>,
             EnvironmentVariablesController,
         ) -> Vec<AnyElement>,
     ) -> AnyElement {
@@ -300,7 +297,7 @@ impl EnvironmentVariablesHeader {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
         let chrome = self.chrome.border_color(ColorRef::Token {
             key: "border",
@@ -374,7 +371,7 @@ impl EnvironmentVariablesTitle {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
         let fg = theme.color_token("foreground");
         let refinement = environment_variables_title_refinement(&theme);
@@ -457,7 +454,7 @@ impl EnvironmentVariablesToggle {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let Some(controller) = use_environment_variables_controller(cx) else {
             return hidden(cx);
         };
@@ -494,8 +491,8 @@ impl EnvironmentVariablesToggle {
         if let Some(on_change) = controller.on_show_values_change.clone() {
             cx.pressable_add_on_activate_for(
                 switch.id,
-                Arc::new(move |host, action_cx, _reason| {
-                    on_change(host, action_cx, !show_values);
+                Arc::new(move |host, _reason| {
+                    on_change(host, !show_values);
                 }),
             );
         }
@@ -537,9 +534,7 @@ struct EnvironmentVariableState {
     data: Option<EnvironmentVariableData>,
 }
 
-fn use_environment_variable_data<H: UiHost>(
-    cx: &ElementContext<'_, H>,
-) -> Option<EnvironmentVariableData> {
+fn use_environment_variable_data(cx: &ElementContext<'_>) -> Option<EnvironmentVariableData> {
     cx.inherited_state::<EnvironmentVariableState>()
         .and_then(|st| st.data.clone())
 }
@@ -580,7 +575,7 @@ impl EnvironmentVariable {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         self.into_element_with_children(cx, |cx| {
             vec![
                 EnvironmentVariableGroup::new([EnvironmentVariableName::new().into_element(cx)])
@@ -590,10 +585,10 @@ impl EnvironmentVariable {
         })
     }
 
-    pub fn into_element_with_children<H: UiHost>(
+    pub fn into_element_with_children(
         self,
-        cx: &mut ElementContext<'_, H>,
-        children: impl FnOnce(&mut ElementContext<'_, H>) -> Vec<AnyElement>,
+        cx: &mut ElementContext<'_>,
+        children: impl FnOnce(&mut ElementContext<'_>) -> Vec<AnyElement>,
     ) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
 
@@ -648,7 +643,7 @@ impl EnvironmentVariableGroup {
         }
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         ui::h_row(move |_cx| self.children)
             .gap(Space::N2)
             .items(Items::Center)
@@ -693,7 +688,7 @@ impl EnvironmentVariableName {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
         let fg = theme.color_token("foreground");
         let px = theme.metric_token("font.size");
@@ -761,7 +756,7 @@ impl EnvironmentVariableValue {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
         let show_values = use_environment_variables_controller(cx)
             .and_then(|c| cx.get_model_copied(&c.show_values, Invalidation::Paint))
@@ -821,11 +816,9 @@ pub enum EnvironmentVariableCopyFormat {
 }
 
 pub type OnEnvironmentVariableCopy =
-    Arc<dyn Fn(&mut dyn fret_ui::action::UiActionHost, fret_ui::action::ActionCx) + 'static>;
-pub type OnEnvironmentVariableCopyError = Arc<
-    dyn Fn(&mut dyn fret_ui::action::UiActionHost, fret_ui::action::ActionCx, ClipboardAccessError)
-        + 'static,
->;
+    Arc<dyn for<'a> Fn(&mut fret_ui::action::ActionCx<'a>) + 'static>;
+pub type OnEnvironmentVariableCopyError =
+    Arc<dyn for<'a> Fn(&mut fret_ui::action::ActionCx<'a>, ClipboardAccessError) + 'static>;
 
 /// Copy button aligned with AI Elements `EnvironmentVariableCopyButton`.
 pub struct EnvironmentVariableCopyButton {
@@ -907,7 +900,7 @@ impl EnvironmentVariableCopyButton {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let Some(data) = use_environment_variable_data(cx) else {
             return hidden(cx);
         };
@@ -937,12 +930,12 @@ impl EnvironmentVariableCopyButton {
                 id,
                 Arc::new({
                     let feedback = feedback.clone();
-                    move |host, action_cx, token| {
+                    move |host, token| {
                         if !handle_reset_timer(&feedback, token) {
                             return false;
                         }
-                        host.notify(action_cx);
-                        host.request_redraw(action_cx.window);
+                        host.notify();
+                        host.request_redraw();
                         true
                     }
                 }),
@@ -952,33 +945,26 @@ impl EnvironmentVariableCopyButton {
                 let feedback = feedback.clone();
                 let on_copy = on_copy.clone();
                 let on_error = on_error.clone();
-                Arc::new(move |host, action_cx, token, outcome| {
+                Arc::new(move |host, token, outcome| {
                     let Some(result) =
-                        finish_request(&feedback, token, outcome, || host.next_timer_token())
+                        finish_request(&feedback, token, outcome, |prev_reset, succeeded| {
+                            if let Some(prev_reset) = prev_reset {
+                                host.cancel_timer(prev_reset);
+                            }
+                            succeeded.then(|| host.set_timer(timeout, None))
+                        })
                     else {
                         return false;
                     };
-
-                    if let Some(prev_reset) = result.prev_reset {
-                        host.push_effect(Effect::CancelTimer { token: prev_reset });
-                    }
-                    if let Some(reset_token) = result.next_reset {
-                        host.push_effect(Effect::SetTimer {
-                            window: Some(action_cx.window),
-                            token: reset_token,
-                            after: timeout,
-                            repeat: None,
-                        });
-                    }
                     if let Some(error) = result.error {
                         if let Some(on_error) = on_error.as_ref() {
-                            on_error(host, action_cx, error);
+                            on_error(host, error);
                         }
                     } else if let Some(on_copy) = on_copy.as_ref() {
-                        on_copy(host, action_cx);
+                        on_copy(host);
                     }
-                    host.notify(action_cx);
-                    host.request_redraw(action_cx.window);
+                    host.notify();
+                    host.request_redraw();
                     true
                 })
             });
@@ -987,7 +973,7 @@ impl EnvironmentVariableCopyButton {
                 let name = name.clone();
                 let value = value.clone();
                 let feedback = feedback.clone();
-                Arc::new(move |host, action_cx, _reason| {
+                Arc::new(move |host, _reason| {
                     let text = match copy_format {
                         EnvironmentVariableCopyFormat::Name => name.to_string(),
                         EnvironmentVariableCopyFormat::Value => value.to_string(),
@@ -996,18 +982,11 @@ impl EnvironmentVariableCopyButton {
                         }
                     };
 
-                    let Some(request) = begin_request(&feedback, || host.next_clipboard_token())
-                    else {
-                        return;
-                    };
-
-                    if let Some(prev_reset) = request.prev_reset {
-                        host.push_effect(Effect::CancelTimer { token: prev_reset });
-                    }
-                    host.push_effect(Effect::ClipboardWriteText {
-                        window: action_cx.window,
-                        token: request.clipboard_token,
-                        text,
+                    let _ = begin_request(&feedback, |prev_reset| {
+                        if let Some(prev_reset) = prev_reset {
+                            host.cancel_timer(prev_reset);
+                        }
+                        host.write_clipboard_text(text)
                     });
                 })
             });
@@ -1126,7 +1105,7 @@ impl EnvironmentVariableRequired {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let badge = match self.content {
             EnvironmentVariableRequiredContent::Default => Badge::new("Required"),
             EnvironmentVariableRequiredContent::Text(text) => Badge::new(text),
@@ -1167,7 +1146,7 @@ impl EnvironmentVariablesContent {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
         let mut divided = Vec::new();
         for (idx, child) in self.children.into_iter().enumerate() {
@@ -1198,10 +1177,7 @@ impl EnvironmentVariablesContent {
     }
 }
 
-fn environment_variable_divider<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-    theme: &Theme,
-) -> AnyElement {
+fn environment_variable_divider(cx: &mut ElementContext<'_>, theme: &Theme) -> AnyElement {
     let border = theme.color_token("border");
     cx.container(
         decl_style::container_props(
@@ -1217,8 +1193,8 @@ fn environment_variable_divider<H: UiHost>(
 mod tests {
     use super::*;
 
-    use fret_app::App;
     use fret_core::{AppWindowId, Point, Rect, Size};
+    use fret_runtime::Application;
     use fret_ui::element::{AnyElement, ElementKind};
 
     fn bounds() -> Rect {
@@ -1294,7 +1270,7 @@ mod tests {
     #[test]
     fn environment_variables_root_provides_controller_to_toggle() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let element =
             fret_ui::elements::with_element_cx(&mut app, window, bounds(), "test", |cx| {
@@ -1317,7 +1293,7 @@ mod tests {
     #[test]
     fn environment_variables_title_children_scope_inherited_typography() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let element =
             fret_ui::elements::with_element_cx(&mut app, window, bounds(), "test", |cx| {
@@ -1361,7 +1337,7 @@ mod tests {
     #[test]
     fn environment_variables_title_text_uses_chrome_title_text_role() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let element =
             fret_ui::elements::with_element_cx(&mut app, window, bounds(), "test", |cx| {
@@ -1414,7 +1390,7 @@ mod tests {
     #[test]
     fn environment_variable_value_is_selectable_only_when_shown() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let shown_model = app.models_mut().insert(true);
         let shown = fret_ui::elements::with_element_cx(&mut app, window, bounds(), "test", |cx| {
@@ -1483,7 +1459,7 @@ mod tests {
     #[test]
     fn environment_variable_name_and_masked_value_use_code_label_text_role() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let hidden_model = app.models_mut().insert(false);
         let element =
@@ -1527,7 +1503,7 @@ mod tests {
     #[test]
     fn environment_variable_children_overrides_bypass_default_masking_and_labels() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let hidden_model = app.models_mut().insert(false);
         let element =
@@ -1549,7 +1525,7 @@ mod tests {
                                     .into_element(cx),
                                     EnvironmentVariableGroup::new([EnvironmentVariableValue::new(
                                     )
-                                    .children([cx.text("App-owned masked preview")])
+                                    .children([cx.text("Application-owned masked preview")])
                                     .into_element(cx)])
                                     .into_element(cx),
                                 ]
@@ -1561,7 +1537,7 @@ mod tests {
 
         assert!(find_text_element(&element, "Primary Key").is_some());
         assert!(find_text_element(&element, "Secret").is_some());
-        assert!(find_text_element(&element, "App-owned masked preview").is_some());
+        assert!(find_text_element(&element, "Application-owned masked preview").is_some());
         assert!(find_text_element(&element, "secret-value").is_none());
         assert!(find_text_element(&element, "••••••••••••").is_none());
     }
@@ -1569,7 +1545,7 @@ mod tests {
     #[test]
     fn environment_variable_copy_button_supports_custom_children() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let element =
             fret_ui::elements::with_element_cx(&mut app, window, bounds(), "test", |cx| {

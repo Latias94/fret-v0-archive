@@ -1,4 +1,3 @@
-use fret_app::{App, Effect, WindowRequest};
 use fret_bootstrap::BootstrapBuilder;
 use fret_core::{
     AlphaMode, AppWindowId, ChromaSiting, Color, ColorPrimaries, ColorRange, Corners, DrawOrder,
@@ -6,6 +5,7 @@ use fret_core::{
     TransferFunction, YuvMatrix,
 };
 use fret_launch::{FnDriver, WinitEventContext, WinitRenderContext};
+use fret_runtime::{Application, Effect, WindowRequest};
 
 struct StreamingI420DemoState {
     image: Option<ImageId>,
@@ -84,7 +84,7 @@ fn fill_i420_frame(size: (u32, u32), frame: u64) -> (Vec<u8>, Vec<u8>, Vec<u8>) 
 
 fn create_window_state(
     _driver: &mut (),
-    app: &mut App,
+    app: &mut Application,
     window: AppWindowId,
 ) -> StreamingI420DemoState {
     let image_size = (256, 144);
@@ -260,7 +260,7 @@ fn render(_driver: &mut (), context: WinitRenderContext<'_, StreamingI420DemoSta
 pub fn run() -> anyhow::Result<()> {
     let driver = FnDriver::new((), create_window_state, handle_event, render);
 
-    let builder = BootstrapBuilder::new(App::new(), driver).configure(|config| {
+    let builder = BootstrapBuilder::new(Application::new(), driver).configure(|config| {
         config.main_window_title = "streaming_i420_demo".to_string();
         config.main_window_size = fret_launch::WindowLogicalSize::new(720.0, 480.0);
         config.streaming_nv12_gpu_convert_enabled = true;

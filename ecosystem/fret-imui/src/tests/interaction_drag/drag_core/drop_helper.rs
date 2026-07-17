@@ -11,7 +11,7 @@ fn drag_drop_helper_previews_and_delivers_payload() {
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
 
@@ -99,7 +99,7 @@ fn drag_drop_helper_previews_and_delivers_payload() {
         },
     );
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let source_active_out = source_active.clone();
     let target_over_out = target_over.clone();
     let delivered_out = delivered.clone();
@@ -163,7 +163,7 @@ fn drag_drop_helper_previews_and_delivers_payload() {
 
     pointer_up_at_with_is_click(&mut ui, &mut app, &mut services, target_point, false);
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let source_active_out = source_active.clone();
     let target_over_out = target_over.clone();
     let delivered_out = delivered.clone();

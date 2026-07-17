@@ -34,9 +34,6 @@ mathjax_svg = { workspace = true, optional = true }
 tracing.workspace = true
 merman = { workspace = true, optional = true, features = ["render"] }
 
-[dev-dependencies]
-fret-app = { path = "../../crates/fret-app" }
-
 [lints.rust]
 unused_mut = "allow"
 

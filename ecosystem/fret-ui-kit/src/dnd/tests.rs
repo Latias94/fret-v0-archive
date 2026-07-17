@@ -1,177 +1,261 @@
 use super::*;
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
-use fret_app::App;
-use fret_core::{AppWindowId, MouseButtons, Point, PointerId, PointerType, Px, Rect, Size};
+use fret_core::{
+    AppWindowId, Event, MaterialDescriptor, MaterialId, MaterialRegistrationError, MaterialService,
+    Modifiers, MouseButton, MouseButtons, PathCommand, PathConstraints, PathId, PathMetrics,
+    PathService, PathStyle, Point, PointerCancelEvent, PointerCancelReason, PointerEvent,
+    PointerId, PointerType, Px, Rect, Size, SvgId, SvgService, TextBlobId, TextConstraints,
+    TextInput, TextMetrics, TextService,
+};
 use fret_dnd::{Droppable, RegistrySnapshot, compute_dnd_frame};
-use fret_runtime::{DragKindId, Effect, FrameId, ModelStore, TickId, TimerToken};
-use fret_ui::action::{
-    ActionCx, PointerDownCx, PointerMoveCx, UiActionHost, UiDragActionHost, UiFocusActionHost,
-    UiPointerActionHost,
+use fret_runtime::{Application, DragKindId, FrameId, TickId};
+use fret_ui::UiTree;
+use fret_ui::element::{
+    AnyElement, Length, PointerRegionProps, PressableProps, TextInputRegionProps,
 };
 
 fn rect(x: f32, y: f32, w: f32, h: f32) -> Rect {
     Rect::new(Point::new(Px(x), Px(y)), Size::new(Px(w), Px(h)))
 }
 
-fn mk_service(app: &mut App) -> DndServiceModel {
+fn mk_service(app: &mut Application) -> DndServiceModel {
     DndServiceModel {
         model: app.models_mut().insert(service::DndService::default()),
     }
 }
 
-struct PointerHost {
-    app: App,
-    capture_count: usize,
-    release_count: usize,
-}
+#[derive(Default)]
+struct FakeUiServices;
 
-impl Default for PointerHost {
-    fn default() -> Self {
-        Self {
-            app: App::new(),
-            capture_count: 0,
-            release_count: 0,
-        }
-    }
-}
-
-impl UiActionHost for PointerHost {
-    fn models_mut(&mut self) -> &mut ModelStore {
-        self.app.models_mut()
-    }
-
-    fn push_effect(&mut self, effect: Effect) {
-        self.app.push_effect(effect);
-    }
-
-    fn request_redraw(&mut self, window: AppWindowId) {
-        self.app.request_redraw(window);
-    }
-
-    fn next_timer_token(&mut self) -> TimerToken {
-        self.app.next_timer_token()
-    }
-
-    fn next_clipboard_token(&mut self) -> fret_runtime::ClipboardToken {
-        self.app.next_clipboard_token()
-    }
-
-    fn next_share_sheet_token(&mut self) -> fret_runtime::ShareSheetToken {
-        self.app.next_share_sheet_token()
-    }
-}
-
-impl UiFocusActionHost for PointerHost {
-    fn request_focus(&mut self, _target: fret_ui::elements::GlobalElementId) {}
-}
-
-impl UiDragActionHost for PointerHost {
-    fn begin_drag_with_kind(
+impl TextService for FakeUiServices {
+    fn prepare(
         &mut self,
-        _pointer_id: PointerId,
-        _kind: DragKindId,
-        _source_window: AppWindowId,
-        _start: Point,
-    ) {
+        _input: &TextInput,
+        _constraints: TextConstraints,
+    ) -> (TextBlobId, TextMetrics) {
+        (
+            TextBlobId::default(),
+            TextMetrics {
+                size: Size::new(Px(10.0), Px(10.0)),
+                baseline: Px(8.0),
+            },
+        )
     }
 
-    fn begin_cross_window_drag_with_kind(
+    fn release(&mut self, _blob: TextBlobId) {}
+}
+
+impl PathService for FakeUiServices {
+    fn prepare(
         &mut self,
-        _pointer_id: PointerId,
-        _kind: DragKindId,
-        _source_window: AppWindowId,
-        _start: Point,
-    ) {
+        _commands: &[PathCommand],
+        _style: PathStyle,
+        _constraints: PathConstraints,
+    ) -> (PathId, PathMetrics) {
+        (PathId::default(), PathMetrics::default())
     }
 
-    fn drag(&self, _pointer_id: PointerId) -> Option<&fret_runtime::DragSession> {
-        None
-    }
-
-    fn drag_mut(&mut self, _pointer_id: PointerId) -> Option<&mut fret_runtime::DragSession> {
-        None
-    }
-
-    fn cancel_drag(&mut self, _pointer_id: PointerId) {}
+    fn release(&mut self, _path: PathId) {}
 }
 
-impl UiPointerActionHost for PointerHost {
-    fn bounds(&self) -> Rect {
-        rect(0.0, 0.0, 800.0, 600.0)
+impl SvgService for FakeUiServices {
+    fn register_svg(&mut self, _bytes: &[u8]) -> SvgId {
+        SvgId::default()
     }
 
-    fn capture_pointer(&mut self) {
-        self.capture_count += 1;
-    }
-
-    fn release_pointer_capture(&mut self) {
-        self.release_count += 1;
-    }
-
-    fn set_cursor_icon(&mut self, _icon: fret_core::CursorIcon) {}
-
-    fn prevent_default(&mut self, _action: fret_runtime::DefaultAction) {}
-}
-
-fn action_cx(target: u64) -> ActionCx {
-    ActionCx {
-        window: AppWindowId::default(),
-        target: fret_ui::elements::GlobalElementId(target),
+    fn unregister_svg(&mut self, _svg: SvgId) -> bool {
+        true
     }
 }
 
-fn pointer_down(
-    pointer_id: PointerId,
-    position: Point,
-    tick_id: TickId,
-    pointer_type: PointerType,
-) -> PointerDownCx {
-    PointerDownCx {
-        pointer_id,
-        position,
-        position_local: position,
-        position_window: Some(position),
-        tick_id,
-        pixels_per_point: 1.0,
-        button: fret_core::MouseButton::Left,
-        modifiers: fret_core::Modifiers::default(),
-        click_count: 1,
-        pointer_type,
-        hit_is_text_input: false,
-        hit_is_pressable: false,
-        hit_pressable_target: None,
-        hit_pressable_target_in_descendant_subtree: false,
+impl MaterialService for FakeUiServices {
+    fn register_material(
+        &mut self,
+        _desc: MaterialDescriptor,
+    ) -> Result<MaterialId, MaterialRegistrationError> {
+        Err(MaterialRegistrationError::Unsupported)
+    }
+
+    fn unregister_material(&mut self, _id: MaterialId) -> bool {
+        true
     }
 }
 
-fn pointer_move(
-    pointer_id: PointerId,
-    position: Point,
-    tick_id: TickId,
-    pointer_type: PointerType,
-) -> PointerMoveCx {
-    PointerMoveCx {
-        pointer_id,
-        position,
-        position_local: position,
-        position_window: Some(position),
-        tick_id,
-        pixels_per_point: 1.0,
-        velocity_window: None,
-        buttons: MouseButtons {
-            left: true,
-            ..MouseButtons::default()
+#[derive(Debug, Clone, Copy)]
+enum ForwarderChild {
+    None,
+    TextInput,
+    Pressable,
+}
+
+fn render_forwarder_harness(
+    app: &mut Application,
+    ui: &mut UiTree,
+    services: &mut FakeUiServices,
+    svc: DndServiceModel,
+    frame_id: FrameId,
+    cfg: DndPointerForwardersConfig,
+    child: ForwarderChild,
+) -> (fret_core::NodeId, Point) {
+    let window = AppWindowId::default();
+    let bounds = rect(0.0, 0.0, 120.0, 80.0);
+    let forwarders = DndPointerForwarders::new(svc, frame_id, cfg);
+    ui.set_window(window);
+
+    let root = fret_ui::declarative::render_root(
+        ui,
+        app,
+        services,
+        window,
+        bounds,
+        "dnd-forwarder-test",
+        |cx| {
+            let mut region_props = PointerRegionProps::default();
+            region_props.layout.size.width = Length::Fill;
+            region_props.layout.size.height = Length::Fill;
+
+            vec![cx.pointer_region(region_props, move |cx| {
+                cx.pointer_region_on_pointer_down(forwarders.on_pointer_down());
+                cx.pointer_region_on_pointer_move(forwarders.on_pointer_move());
+                cx.pointer_region_on_pointer_up(forwarders.on_pointer_up());
+                cx.pointer_region_on_pointer_cancel(forwarders.on_pointer_cancel());
+
+                match child {
+                    ForwarderChild::None => Vec::new(),
+                    ForwarderChild::TextInput => {
+                        let mut props = TextInputRegionProps::default();
+                        props.layout.size.width = Length::Fill;
+                        props.layout.size.height = Length::Fill;
+                        vec![cx.text_input_region(props, |_cx| Vec::<AnyElement>::new())]
+                    }
+                    ForwarderChild::Pressable => {
+                        let mut props = PressableProps::default();
+                        props.layout.size.width = Length::Fill;
+                        props.layout.size.height = Length::Fill;
+                        vec![cx.pressable(props, |_cx, _state| Vec::<AnyElement>::new())]
+                    }
+                }
+            })]
         },
-        modifiers: fret_core::Modifiers::default(),
-        pointer_type,
-    }
+    );
+    ui.set_root(root);
+    ui.layout_all(app, services, bounds, 1.0);
+
+    let region = ui.children(root)[0];
+    let region_bounds = ui
+        .debug_node_bounds(region)
+        .expect("pointer region should have bounds");
+    let inside = Point::new(
+        Px(region_bounds.origin.x.0 + 5.0),
+        Px(region_bounds.origin.y.0 + 5.0),
+    );
+    (region, inside)
+}
+
+fn dispatch_pointer_down(
+    ui: &mut UiTree,
+    app: &mut Application,
+    services: &mut FakeUiServices,
+    pointer_id: PointerId,
+    pointer_type: PointerType,
+    tick_id: TickId,
+    position: Point,
+) {
+    app.set_tick_id(tick_id);
+    ui.dispatch_event(
+        app,
+        services,
+        &Event::Pointer(PointerEvent::Down {
+            position,
+            button: MouseButton::Left,
+            modifiers: Modifiers::default(),
+            click_count: 1,
+            pointer_id,
+            pointer_type,
+        }),
+    );
+}
+
+fn dispatch_pointer_move(
+    ui: &mut UiTree,
+    app: &mut Application,
+    services: &mut FakeUiServices,
+    pointer_id: PointerId,
+    pointer_type: PointerType,
+    tick_id: TickId,
+    position: Point,
+) {
+    app.set_tick_id(tick_id);
+    ui.dispatch_event(
+        app,
+        services,
+        &Event::Pointer(PointerEvent::Move {
+            position,
+            buttons: MouseButtons {
+                left: true,
+                ..MouseButtons::default()
+            },
+            modifiers: Modifiers::default(),
+            pointer_id,
+            pointer_type,
+        }),
+    );
+}
+
+fn dispatch_pointer_up(
+    ui: &mut UiTree,
+    app: &mut Application,
+    services: &mut FakeUiServices,
+    pointer_id: PointerId,
+    pointer_type: PointerType,
+    tick_id: TickId,
+    position: Point,
+) {
+    app.set_tick_id(tick_id);
+    ui.dispatch_event(
+        app,
+        services,
+        &Event::Pointer(PointerEvent::Up {
+            position,
+            button: MouseButton::Left,
+            modifiers: Modifiers::default(),
+            is_click: false,
+            click_count: 1,
+            pointer_id,
+            pointer_type,
+        }),
+    );
+}
+
+fn dispatch_pointer_cancel(
+    ui: &mut UiTree,
+    app: &mut Application,
+    services: &mut FakeUiServices,
+    pointer_id: PointerId,
+    pointer_type: PointerType,
+    tick_id: TickId,
+    position: Point,
+) {
+    app.set_tick_id(tick_id);
+    ui.dispatch_event(
+        app,
+        services,
+        &Event::PointerCancel(PointerCancelEvent {
+            pointer_id,
+            position: Some(position),
+            buttons: MouseButtons::default(),
+            modifiers: Modifiers::default(),
+            pointer_type,
+            reason: PointerCancelReason::LeftWindow,
+        }),
+    );
 }
 
 #[test]
 fn activation_probe_starts_on_threshold_and_clears_tracking() {
-    let mut app = App::new();
+    let mut app = Application::new();
     let svc = mk_service(&mut app);
     let window = fret_core::AppWindowId::default();
     let pointer = PointerId(0);
@@ -224,8 +308,84 @@ fn activation_probe_starts_on_threshold_and_clears_tracking() {
 }
 
 #[test]
+fn activation_probe_action_context_starts_on_threshold_and_clears_tracking() {
+    let mut app = Application::new();
+    let svc = mk_service(&mut app);
+    let window = AppWindowId::default();
+    let pointer = PointerId(17);
+    let probe = DndActivationProbe::new(
+        svc.clone(),
+        DndActivationProbeConfig::for_kind(DragKindId(79))
+            .scope(DndScopeId(7))
+            .activation_constraint(ActivationConstraint::Distance { px: 6.0 }),
+    );
+    let start = Point::new(Px(0.0), Px(0.0));
+    let mut ui = UiTree::new();
+    ui.set_window(window);
+
+    let pending = ui.invoke_action(
+        &mut app,
+        window,
+        fret_ui::elements::GlobalElementId(1),
+        |action_cx| {
+            probe.move_or_init_action(
+                action_cx,
+                pointer,
+                TickId(0),
+                start,
+                Point::new(Px(5.0), Px(0.0)),
+                TickId(1),
+            )
+        },
+    );
+    assert!(matches!(pending, SensorOutput::Pending));
+
+    let tracking = ui.invoke_action(
+        &mut app,
+        window,
+        fret_ui::elements::GlobalElementId(1),
+        |action_cx| pointer_is_tracking_any_sensor_action(action_cx, &svc, pointer),
+    );
+    assert!(tracking);
+
+    let activated = ui.invoke_action(
+        &mut app,
+        window,
+        fret_ui::elements::GlobalElementId(1),
+        |action_cx| {
+            probe.move_or_init_action(
+                action_cx,
+                pointer,
+                TickId(0),
+                start,
+                Point::new(Px(6.0), Px(0.0)),
+                TickId(2),
+            )
+        },
+    );
+    assert!(matches!(
+        activated,
+        SensorOutput::DragStart { .. } | SensorOutput::DragMove { .. }
+    ));
+
+    ui.invoke_action(
+        &mut app,
+        window,
+        fret_ui::elements::GlobalElementId(1),
+        |action_cx| probe.clear_action(action_cx, pointer),
+    );
+    let tracking = ui.invoke_action(
+        &mut app,
+        window,
+        fret_ui::elements::GlobalElementId(1),
+        |action_cx| pointer_is_tracking_any_sensor_action(action_cx, &svc, pointer),
+    );
+    assert!(!tracking);
+}
+
+#[test]
 fn activation_handoff_starts_runtime_drag_and_clears_probe_tracking() {
-    let mut app = App::new();
+    let mut app = Application::new();
     let svc = mk_service(&mut app);
     let window = fret_core::AppWindowId::default();
     let pointer = PointerId(0);
@@ -248,14 +408,7 @@ fn activation_handoff_starts_runtime_drag_and_clears_probe_tracking() {
         Point::new(Px(5.0), Px(0.0)),
         TickId(1),
         |app| {
-            fret_runtime::DragHost::begin_cross_window_drag_with_kind(
-                app,
-                pointer,
-                kind,
-                window,
-                start,
-                (),
-            );
+            app.begin_cross_window_drag_with_kind(pointer, kind, window, start, ());
         },
     );
     assert!(matches!(pending, SensorOutput::Pending));
@@ -277,14 +430,7 @@ fn activation_handoff_starts_runtime_drag_and_clears_probe_tracking() {
         Point::new(Px(6.0), Px(0.0)),
         TickId(2),
         |app| {
-            fret_runtime::DragHost::begin_cross_window_drag_with_kind(
-                app,
-                pointer,
-                kind,
-                window,
-                start,
-                (),
-            );
+            app.begin_cross_window_drag_with_kind(pointer, kind, window, start, ());
         },
     );
     assert!(matches!(activated, SensorOutput::DragStart { .. }));
@@ -302,7 +448,7 @@ fn activation_handoff_starts_runtime_drag_and_clears_probe_tracking() {
 
 #[test]
 fn pointer_is_tracking_any_sensor_reflects_sensor_lifecycle() {
-    let mut app = App::new();
+    let mut app = Application::new();
     let svc = mk_service(&mut app);
     let window = fret_core::AppWindowId::default();
     let frame = FrameId(1);
@@ -365,7 +511,7 @@ fn pointer_is_tracking_any_sensor_reflects_sensor_lifecycle() {
 
 #[test]
 fn registry_isolated_by_scope() {
-    let mut app = App::new();
+    let mut app = Application::new();
     let svc = mk_service(&mut app);
     let window = fret_core::AppWindowId::default();
     let frame = FrameId(1);
@@ -427,8 +573,41 @@ fn registry_isolated_by_scope() {
 }
 
 #[test]
+fn action_context_reads_droppable_rect_in_current_window_scope() {
+    let mut app = Application::new();
+    let svc = mk_service(&mut app);
+    let window = AppWindowId::default();
+    let frame = FrameId(7);
+    let scope = DndScopeId(9);
+    let item = DndItemId(11);
+    let expected = rect(12.0, 18.0, 24.0, 30.0);
+    register_droppable_rect_in_scope(
+        app.models_mut(),
+        &svc,
+        window,
+        frame,
+        scope,
+        item,
+        expected,
+        0,
+        false,
+    );
+
+    let mut ui = UiTree::new();
+    ui.set_window(window);
+    let found = ui.invoke_action(
+        &mut app,
+        window,
+        fret_ui::elements::GlobalElementId(1),
+        |action_cx| droppable_rect_in_scope_action(action_cx, &svc, frame, scope, item),
+    );
+
+    assert_eq!(found, Some(expected));
+}
+
+#[test]
 fn sensors_are_scoped_to_avoid_constraint_cross_talk() {
-    let mut app = App::new();
+    let mut app = Application::new();
     let svc = mk_service(&mut app);
     let window = fret_core::AppWindowId::default();
     let frame = FrameId(1);
@@ -521,7 +700,7 @@ fn sensors_are_scoped_to_avoid_constraint_cross_talk() {
 
 #[test]
 fn controller_reports_collisions_in_deterministic_order() {
-    let mut app = App::new();
+    let mut app = Application::new();
     let svc = mk_service(&mut app);
     let window = fret_core::AppWindowId::default();
     let frame = FrameId(1);
@@ -573,7 +752,7 @@ fn controller_reports_collisions_in_deterministic_order() {
 
 #[test]
 fn controller_update_matches_headless_frame_output() {
-    let mut app = App::new();
+    let mut app = Application::new();
     let svc = mk_service(&mut app);
     let window = fret_core::AppWindowId::default();
     let frame = FrameId(1);
@@ -673,120 +852,273 @@ fn controller_update_matches_headless_frame_output() {
 
 #[test]
 fn forwarders_can_prevent_activation_for_text_inputs_and_nested_pressables() {
-    let mut host = PointerHost::default();
-    let svc = mk_service(&mut host.app);
-    let frame = FrameId(1);
-    let pointer = PointerId(41);
-    let start = Point::new(Px(0.0), Px(0.0));
+    for (pointer, child) in [
+        (PointerId(41), ForwarderChild::TextInput),
+        (PointerId(42), ForwarderChild::Pressable),
+    ] {
+        let mut app = Application::new();
+        let svc = mk_service(&mut app);
+        let mut ui = UiTree::new();
+        let mut services = FakeUiServices;
+        let (region, inside) = render_forwarder_harness(
+            &mut app,
+            &mut ui,
+            &mut services,
+            svc.clone(),
+            FrameId(1),
+            DndPointerForwardersConfig::for_kind(DragKindId(21))
+                .prevent_activation_on_text_input(true)
+                .prevent_activation_on_pressable_descendant(true),
+            child,
+        );
 
-    let forwarders = DndPointerForwarders::new(
+        let child_node = ui
+            .children(region)
+            .into_iter()
+            .next()
+            .expect("text-input and pressable fixtures should mount one child node");
+        let hit = ui
+            .debug_hit_test(inside)
+            .hit
+            .expect("fixture point should hit the mounted child subtree");
+        assert!(
+            ui.debug_node_path(hit).contains(&child_node),
+            "fixture point should route through the declared {child:?} child; region={region:?} child_node={child_node:?} hit={hit:?} path={:?}",
+            ui.debug_node_path(hit)
+        );
+
+        dispatch_pointer_down(
+            &mut ui,
+            &mut app,
+            &mut services,
+            pointer,
+            PointerType::Mouse,
+            TickId(1),
+            inside,
+        );
+        let hit_path = ui.debug_node_path(hit);
+        let hit_elements = hit_path
+            .iter()
+            .map(|node| (*node, ui.debug_node_element(*node)))
+            .collect::<Vec<_>>();
+
+        let captured = ui.captured_for(pointer);
+        match child {
+            ForwarderChild::TextInput => assert_eq!(
+                captured, None,
+                "text-input descendants should prevent DnD pointer capture; region={region:?} child_node={child_node:?} hit={hit:?} path={hit_path:?} elements={hit_elements:?}"
+            ),
+            ForwarderChild::Pressable => assert_eq!(
+                captured,
+                Some(child_node),
+                "pressable descendants should retain their own click-lifecycle capture without giving capture to the DnD region; region={region:?} child_node={child_node:?} hit={hit:?} path={hit_path:?} elements={hit_elements:?}"
+            ),
+            ForwarderChild::None => unreachable!("this loop only exercises interactive children"),
+        }
+        assert_ne!(
+            captured,
+            Some(region),
+            "prevented DnD activation must not capture the pointer on the forwarder region"
+        );
+        assert!(!pointer_is_tracking_any_sensor(
+            app.models(),
+            &svc,
+            AppWindowId::default(),
+            pointer
+        ));
+    }
+
+    let mut app = Application::new();
+    let svc = mk_service(&mut app);
+    let updates = Arc::new(Mutex::new(Vec::new()));
+    let updates_for_handler = updates.clone();
+    let mut ui = UiTree::new();
+    let mut services = FakeUiServices;
+    let (region, inside) = render_forwarder_harness(
+        &mut app,
+        &mut ui,
+        &mut services,
         svc.clone(),
-        frame,
+        FrameId(1),
         DndPointerForwardersConfig::for_kind(DragKindId(21))
             .prevent_activation_on_text_input(true)
-            .prevent_activation_on_pressable_descendant(true),
+            .prevent_activation_on_pressable_descendant(true)
+            .on_update(Arc::new(move |action_cx, update| {
+                updates_for_handler
+                    .lock()
+                    .unwrap_or_else(|error| error.into_inner())
+                    .push((action_cx.window(), update.sensor));
+            })),
+        ForwarderChild::None,
     );
-    let on_down = forwarders.on_pointer_down();
 
-    let mut text_input_down = pointer_down(pointer, start, TickId(0), PointerType::Mouse);
-    text_input_down.hit_is_text_input = true;
-    assert!(!on_down(&mut host, action_cx(10), text_input_down));
-    assert_eq!(host.capture_count, 0);
-    assert!(!pointer_is_tracking_any_sensor(
-        host.app.models(),
-        &svc,
-        AppWindowId::default(),
-        pointer
-    ));
-
-    let mut nested_pressable_down = pointer_down(pointer, start, TickId(1), PointerType::Mouse);
-    nested_pressable_down.hit_is_pressable = true;
-    nested_pressable_down.hit_pressable_target = Some(fret_ui::elements::GlobalElementId(11));
-    assert!(!on_down(&mut host, action_cx(10), nested_pressable_down));
-    assert_eq!(host.capture_count, 0);
-    assert!(!pointer_is_tracking_any_sensor(
-        host.app.models(),
-        &svc,
-        AppWindowId::default(),
-        pointer
-    ));
-
-    let mut handle_down = pointer_down(pointer, start, TickId(2), PointerType::Mouse);
-    handle_down.hit_is_pressable = true;
-    handle_down.hit_pressable_target = Some(fret_ui::elements::GlobalElementId(10));
-    assert!(on_down(&mut host, action_cx(10), handle_down));
-    assert_eq!(host.capture_count, 1);
+    let pointer_up = PointerId(43);
+    dispatch_pointer_down(
+        &mut ui,
+        &mut app,
+        &mut services,
+        pointer_up,
+        PointerType::Mouse,
+        TickId(2),
+        inside,
+    );
+    assert_eq!(ui.captured_for(pointer_up), Some(region));
     assert!(pointer_is_tracking_any_sensor(
-        host.app.models(),
+        app.models(),
         &svc,
         AppWindowId::default(),
-        pointer
+        pointer_up
     ));
+
+    dispatch_pointer_up(
+        &mut ui,
+        &mut app,
+        &mut services,
+        pointer_up,
+        PointerType::Mouse,
+        TickId(3),
+        inside,
+    );
+    assert_eq!(ui.captured_for(pointer_up), None);
+    assert!(!pointer_is_tracking_any_sensor(
+        app.models(),
+        &svc,
+        AppWindowId::default(),
+        pointer_up
+    ));
+
+    let pointer_cancel = PointerId(44);
+    dispatch_pointer_down(
+        &mut ui,
+        &mut app,
+        &mut services,
+        pointer_cancel,
+        PointerType::Mouse,
+        TickId(4),
+        inside,
+    );
+    assert_eq!(ui.captured_for(pointer_cancel), Some(region));
+    dispatch_pointer_cancel(
+        &mut ui,
+        &mut app,
+        &mut services,
+        pointer_cancel,
+        PointerType::Mouse,
+        TickId(5),
+        inside,
+    );
+    assert_eq!(ui.captured_for(pointer_cancel), None);
+    assert!(!pointer_is_tracking_any_sensor(
+        app.models(),
+        &svc,
+        AppWindowId::default(),
+        pointer_cancel
+    ));
+
+    let updates = updates.lock().unwrap_or_else(|error| error.into_inner());
+    assert!(!updates.is_empty());
+    assert!(
+        updates
+            .iter()
+            .all(|(window, _)| *window == AppWindowId::default())
+    );
 }
 
 #[test]
 fn forwarders_support_custom_prevent_activation_hooks() {
-    let mut host = PointerHost::default();
-    let svc = mk_service(&mut host.app);
-    let frame = FrameId(1);
+    let mut app = Application::new();
+    let svc = mk_service(&mut app);
     let pointer = PointerId(52);
-    let start = Point::new(Px(0.0), Px(0.0));
-
-    let forwarders = DndPointerForwarders::new(
+    let seen_context = Arc::new(Mutex::new(None));
+    let seen_context_for_handler = seen_context.clone();
+    let mut ui = UiTree::new();
+    let mut services = FakeUiServices;
+    let (region, inside) = render_forwarder_harness(
+        &mut app,
+        &mut ui,
+        &mut services,
         svc.clone(),
-        frame,
+        FrameId(1),
         DndPointerForwardersConfig::for_kind(DragKindId(22)).prevent_activation(Arc::new(
-            |_action_cx, down| down.pointer_type == PointerType::Pen,
+            move |action_cx, down| {
+                *seen_context_for_handler
+                    .lock()
+                    .unwrap_or_else(|error| error.into_inner()) =
+                    Some((action_cx.window(), action_cx.bounds()));
+                down.pointer_type == PointerType::Pen
+            },
         )),
+        ForwarderChild::None,
     );
-    let on_down = forwarders.on_pointer_down();
 
-    assert!(!on_down(
-        &mut host,
-        action_cx(20),
-        pointer_down(pointer, start, TickId(0), PointerType::Pen),
-    ));
-    assert_eq!(host.capture_count, 0);
+    dispatch_pointer_down(
+        &mut ui,
+        &mut app,
+        &mut services,
+        pointer,
+        PointerType::Pen,
+        TickId(1),
+        inside,
+    );
+
+    assert_eq!(ui.captured_for(pointer), None);
     assert!(!pointer_is_tracking_any_sensor(
-        host.app.models(),
+        app.models(),
         &svc,
         AppWindowId::default(),
         pointer
     ));
+    let region_bounds = ui
+        .debug_node_bounds(region)
+        .expect("pointer region should have bounds");
+    assert_eq!(
+        *seen_context
+            .lock()
+            .unwrap_or_else(|error| error.into_inner()),
+        Some((AppWindowId::default(), region_bounds))
+    );
 }
 
 #[test]
 fn forwarders_resolve_pointer_specific_activation_constraints() {
-    let mut host = PointerHost::default();
-    let svc = mk_service(&mut host.app);
-    let frame = FrameId(1);
-    let update_model = host.app.models_mut().insert(DndUpdate::pending());
-    let forwarders = DndPointerForwarders::new(
+    let mut app = Application::new();
+    let svc = mk_service(&mut app);
+    let update_model = app.models_mut().insert(DndUpdate::pending());
+    let mut ui = UiTree::new();
+    let mut services = FakeUiServices;
+    let (_region, inside) = render_forwarder_harness(
+        &mut app,
+        &mut ui,
+        &mut services,
         svc,
-        frame,
+        FrameId(1),
         DndPointerForwardersConfig::for_kind(DragKindId(23))
             .activation_constraint(ActivationConstraint::None)
             .touch_activation_constraint(ActivationConstraint::DelayTicks { ticks: 3 })
             .update_model(update_model.clone()),
+        ForwarderChild::None,
     );
-    let on_down = forwarders.on_pointer_down();
-    let on_move = forwarders.on_pointer_move();
-    let cx = action_cx(30);
-    let start = Point::new(Px(0.0), Px(0.0));
 
     let mouse_pointer = PointerId(61);
-    assert!(on_down(
-        &mut host,
-        cx,
-        pointer_down(mouse_pointer, start, TickId(0), PointerType::Mouse),
-    ));
-    assert!(on_move(
-        &mut host,
-        cx,
-        pointer_move(mouse_pointer, start, TickId(1), PointerType::Mouse),
-    ));
-    let mouse_update = host
-        .app
+    dispatch_pointer_down(
+        &mut ui,
+        &mut app,
+        &mut services,
+        mouse_pointer,
+        PointerType::Mouse,
+        TickId(10),
+        inside,
+    );
+    dispatch_pointer_move(
+        &mut ui,
+        &mut app,
+        &mut services,
+        mouse_pointer,
+        PointerType::Mouse,
+        TickId(11),
+        inside,
+    );
+    let mouse_update = app
         .models()
         .read(&update_model, |value| value.clone())
         .expect("mouse update should be recorded");
@@ -794,32 +1126,52 @@ fn forwarders_resolve_pointer_specific_activation_constraints() {
         mouse_update.sensor,
         SensorOutput::DragStart { .. } | SensorOutput::DragMove { .. }
     ));
+    dispatch_pointer_up(
+        &mut ui,
+        &mut app,
+        &mut services,
+        mouse_pointer,
+        PointerType::Mouse,
+        TickId(12),
+        inside,
+    );
+    assert_eq!(ui.captured_for(mouse_pointer), None);
 
     let touch_pointer = PointerId(62);
-    assert!(on_down(
-        &mut host,
-        cx,
-        pointer_down(touch_pointer, start, TickId(0), PointerType::Touch),
-    ));
-    assert!(on_move(
-        &mut host,
-        cx,
-        pointer_move(touch_pointer, start, TickId(1), PointerType::Touch),
-    ));
-    let pending_touch_update = host
-        .app
+    dispatch_pointer_down(
+        &mut ui,
+        &mut app,
+        &mut services,
+        touch_pointer,
+        PointerType::Touch,
+        TickId(20),
+        inside,
+    );
+    dispatch_pointer_move(
+        &mut ui,
+        &mut app,
+        &mut services,
+        touch_pointer,
+        PointerType::Touch,
+        TickId(21),
+        inside,
+    );
+    let pending_touch_update = app
         .models()
         .read(&update_model, |value| value.clone())
         .expect("touch update should be recorded");
     assert!(matches!(pending_touch_update.sensor, SensorOutput::Pending));
 
-    assert!(on_move(
-        &mut host,
-        cx,
-        pointer_move(touch_pointer, start, TickId(3), PointerType::Touch),
-    ));
-    let activated_touch_update = host
-        .app
+    dispatch_pointer_move(
+        &mut ui,
+        &mut app,
+        &mut services,
+        touch_pointer,
+        PointerType::Touch,
+        TickId(23),
+        inside,
+    );
+    let activated_touch_update = app
         .models()
         .read(&update_model, |value| value.clone())
         .expect("touch activation update should be recorded");
@@ -827,4 +1179,14 @@ fn forwarders_resolve_pointer_specific_activation_constraints() {
         activated_touch_update.sensor,
         SensorOutput::DragStart { .. } | SensorOutput::DragMove { .. }
     ));
+    dispatch_pointer_cancel(
+        &mut ui,
+        &mut app,
+        &mut services,
+        touch_pointer,
+        PointerType::Touch,
+        TickId(24),
+        inside,
+    );
+    assert_eq!(ui.captured_for(touch_pointer), None);
 }

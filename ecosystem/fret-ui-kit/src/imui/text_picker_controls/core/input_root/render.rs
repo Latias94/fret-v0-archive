@@ -1,7 +1,6 @@
 use std::sync::Arc;
 
 use fret_runtime::Model;
-use fret_ui::UiHost;
 
 use super::super::super::super::{InputTextOptions, UiWriterImUiFacadeExt};
 use super::super::super::input::{
@@ -26,10 +25,7 @@ pub(super) struct CoreTextPickerInputRootRenderInput<'a> {
     pub(super) item_test_id_base: Option<Arc<str>>,
 }
 
-pub(super) fn render_core_text_picker_input_root<
-    H: UiHost,
-    W: UiWriterImUiFacadeExt<H> + ?Sized,
->(
+pub(super) fn render_core_text_picker_input_root<H, W: UiWriterImUiFacadeExt<H> + ?Sized>(
     ui: &mut W,
     input: CoreTextPickerInputRootRenderInput<'_>,
 ) -> TextPickerInputRootResult {

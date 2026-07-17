@@ -3,8 +3,8 @@ use std::sync::Arc;
 use super::AxisDragValue;
 use crate::primitives::NumericPresentation;
 use crate::primitives::style::EditorStyle;
-use fret_app::App;
 use fret_core::{AppWindowId, Color, Px, Rect};
+use fret_runtime::Application as App;
 use fret_ui::Theme;
 use fret_ui::element::{AnyElement, ElementKind, Length};
 

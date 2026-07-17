@@ -31,7 +31,7 @@ pub struct UiDiagnosticsService {
     next_clipboard_write_completion_seq: u64,
     script_keepalive_timer_token: Option<fret_core::TimerToken>,
     app_snapshot_provider:
-        Option<Arc<dyn Fn(&App, AppWindowId) -> Option<serde_json::Value> + 'static>>,
+        Option<Arc<dyn Fn(&Application, AppWindowId) -> Option<serde_json::Value> + 'static>>,
     host_monitor_topology: Option<fret_runtime::RunnerMonitorTopologySnapshotV1>,
     published_host_monitor_topology: Option<fret_runtime::RunnerMonitorTopologySnapshotV1>,
     platform_capabilities: Option<fret_runtime::PlatformCapabilities>,
@@ -212,7 +212,7 @@ impl UiDiagnosticsService {
     pub(super) fn allocate_clipboard_token(&mut self) -> fret_core::ClipboardToken {
         let next = self.next_clipboard_token.max(1);
         self.next_clipboard_token = next.saturating_add(1);
-        // Diagnostics script steps allocate clipboard tokens outside `App::next_clipboard_token`.
+        // Diagnostics script steps allocate clipboard tokens outside `Application::next_clipboard_token`.
         // Keep them in a reserved high-bit namespace so they do not collide with app-owned copy
         // flows that may be emitting clipboard completions during the same run.
         fret_core::ClipboardToken(DIAG_CLIPBOARD_TOKEN_NAMESPACE | next)
@@ -628,7 +628,7 @@ impl UiDiagnosticsService {
         self.eval_predicate_from_cached_test_id_bounds(predicate_window, predicate)
     }
 
-    pub(super) fn open_window_count_for_predicates(app: &App) -> u32 {
+    pub(super) fn open_window_count_for_predicates(app: &Application) -> u32 {
         let from_runner = app
             .global::<fret_runtime::RunnerWindowLifecycleDiagnosticsStore>()
             .map(|store| store.snapshot().open_window_count);
@@ -1005,7 +1005,7 @@ impl UiDiagnosticsService {
         self.cfg.enabled
     }
 
-    fn update_text_font_stack_key_stability(&mut self, app: &App, window: AppWindowId) -> u32 {
+    fn update_text_font_stack_key_stability(&mut self, app: &Application, window: AppWindowId) -> u32 {
         let key = app.global::<fret_runtime::TextFontStackKey>().map(|k| k.0);
         let state = self
             .text_font_stack_key_stability
@@ -1041,12 +1041,12 @@ impl UiDiagnosticsService {
 
     pub fn set_app_snapshot_provider(
         &mut self,
-        provider: Option<Arc<dyn Fn(&App, AppWindowId) -> Option<serde_json::Value> + 'static>>,
+        provider: Option<Arc<dyn Fn(&Application, AppWindowId) -> Option<serde_json::Value> + 'static>>,
     ) {
         self.app_snapshot_provider = provider;
     }
 
-    pub(super) fn sync_runner_monitor_topology_from_app(&mut self, app: &App) {
+    pub(super) fn sync_runner_monitor_topology_from_app(&mut self, app: &Application) {
         self.host_monitor_topology = app
             .global::<fret_runtime::RunnerMonitorTopologyDiagnosticsStore>()
             .and_then(|store| store.snapshot());
@@ -1055,7 +1055,7 @@ impl UiDiagnosticsService {
 
     pub(super) fn app_snapshot_for_window(
         &self,
-        app: &App,
+        app: &Application,
         window: AppWindowId,
     ) -> Option<serde_json::Value> {
         self.app_snapshot_provider
@@ -1197,7 +1197,7 @@ impl UiDiagnosticsService {
 
     pub fn record_global_changes(
         &mut self,
-        app: &App,
+        app: &Application,
         window: AppWindowId,
         changed: &[std::any::TypeId],
     ) {
@@ -1215,7 +1215,7 @@ impl UiDiagnosticsService {
             .collect();
     }
 
-    pub fn record_event(&mut self, app: &App, window: AppWindowId, event: &Event) {
+    pub fn record_event(&mut self, app: &Application, window: AppWindowId, event: &Event) {
         if !self.is_enabled() {
             return;
         }
@@ -1300,11 +1300,11 @@ impl UiDiagnosticsService {
 
     pub fn record_snapshot(
         &mut self,
-        app: &App,
+        app: &Application,
         window: AppWindowId,
         bounds: Rect,
         scale_factor: f32,
-        ui: &mut UiTree<App>,
+        ui: &mut UiTree,
         element_runtime: Option<&ElementRuntime>,
         real_perf_span_start_us: Option<u64>,
         scene: &Scene,
@@ -1630,7 +1630,7 @@ impl UiDiagnosticsService {
         }
     }
 
-    fn record_shortcut_routing_trace_for_window(&mut self, app: &App, window: AppWindowId) {
+    fn record_shortcut_routing_trace_for_window(&mut self, app: &Application, window: AppWindowId) {
         let Some(active) = self.active_scripts.get_mut(&window) else {
             return;
         };
@@ -1669,6 +1669,9 @@ impl UiDiagnosticsService {
                 fret_runtime::ShortcutRoutingOutcome::SequenceReplay => "sequence_replay",
                 fret_runtime::ShortcutRoutingOutcome::NoMatch => "no_match",
                 fret_runtime::ShortcutRoutingOutcome::NoKeymap => "no_keymap",
+                fret_runtime::ShortcutRoutingOutcome::KeymapResourceError => {
+                    "keymap_resource_error"
+                }
             };
 
             push_shortcut_routing_trace(
@@ -1700,7 +1703,7 @@ impl UiDiagnosticsService {
 
     fn record_command_dispatch_trace_for_window(
         &mut self,
-        app: &App,
+        app: &Application,
         window: AppWindowId,
         semantics_snapshot: Option<&fret_core::SemanticsSnapshot>,
         element_runtime: Option<&ElementRuntime>,
@@ -2303,8 +2306,8 @@ mod service_tests {
     #[test]
     fn record_snapshot_includes_recorded_real_perf_spans_extension() {
         let window = app_window(1);
-        let app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let scene = Scene::default();
         let mut svc = UiDiagnosticsService::default();
@@ -2356,8 +2359,8 @@ mod service_tests {
     #[test]
     fn record_snapshot_includes_diagnostics_snapshot_span_at_frame_relative_start() {
         let window = app_window(1);
-        let app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let scene = Scene::default();
         let mut svc = UiDiagnosticsService::default();
@@ -2417,7 +2420,7 @@ mod service_tests {
     #[test]
     fn step_start_retains_semantics_scroll_idle_stable_trace_for_passed_evidence() {
         let svc = UiDiagnosticsService::default();
-        let app = App::new();
+        let app = Application::new();
         let window = app_window(1);
         let mut active = active_script_for_step(UiActionStepV2::CaptureBundle {
             label: None,

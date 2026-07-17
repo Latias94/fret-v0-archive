@@ -16,14 +16,14 @@ use fret_core::{
 };
 use fret_icons::IconId;
 use fret_runtime::{ActionId, Model};
-use fret_ui::action::{OnActivate, UiActionHostExt as _};
+use fret_ui::action::OnActivate;
 use fret_ui::element::{
     AnyElement, ContainerProps, CrossAlign, FlexProps, Length, MainAlign, Overflow,
     PointerRegionProps, PositionStyle, PressableA11y, PressableProps, SpacerProps, SvgIconProps,
     TextProps,
 };
 use fret_ui::elements::ElementContext;
-use fret_ui::{Invalidation, Theme, UiHost};
+use fret_ui::{Invalidation, Theme};
 use fret_ui_kit::command::ElementCommandGatingExt as _;
 use fret_ui_kit::declarative::action_hooks::ActionHooksExt as _;
 use fret_ui_kit::{
@@ -241,7 +241,7 @@ impl InputChip {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         cx.scope(|cx| {
             cx.pressable_with_id_props(|cx, st, pressable_id| {
                 let enabled = !self.disabled;
@@ -258,19 +258,19 @@ impl InputChip {
                     .as_ref()
                     .is_none_or(|action| cx.command_is_enabled(action));
                 let user_activate = self.on_activate.clone();
-                cx.pressable_add_on_activate(Arc::new(move |host, action_cx, reason| {
+                cx.pressable_add_on_activate(Arc::new(move |action_cx, reason| {
                     if enabled_for_toggle {
-                        let _ = host.update_model(&selected_model_for_toggle, |v| *v = !*v);
-                        host.request_redraw(action_cx.window);
+                        let _ = action_cx.update_model(&selected_model_for_toggle, |v| *v = !*v);
+                        action_cx.request_redraw();
                     }
                     if enabled_for_toggle
                         && action_enabled
                         && let Some(action) = action.as_ref()
                     {
-                        crate::foundation::action::dispatch_action(host, action_cx, reason, action);
+                        crate::foundation::action::dispatch_action(action_cx, reason, action);
                     }
                     if let Some(h) = user_activate.as_ref() {
-                        h(host, action_cx, reason);
+                        h(action_cx, reason);
                     }
                 }));
 
@@ -344,7 +344,7 @@ impl InputChip {
                     props.layout.size.width = Length::Fill;
                     props.layout.size.height = Length::Fill;
                     cx.pointer_region(props, |cx| {
-                        cx.pointer_region_on_pointer_down(Arc::new(|_host, _cx, _down| false));
+                        cx.pointer_region_on_pointer_down(Arc::new(|_action_cx, _down| false));
 
                         let focus_visible =
                             fret_ui::focus_visible::is_focus_visible(&mut *cx.app, Some(cx.window));
@@ -555,8 +555,8 @@ impl InputChip {
     }
 }
 
-fn chip_content<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn chip_content(
+    cx: &mut ElementContext<'_>,
     label_style: TextStyle,
     label: &Arc<str>,
     label_color: Color,
@@ -673,7 +673,7 @@ fn chip_content<H: UiHost>(
     })
 }
 
-fn fixed_space<H: UiHost>(cx: &mut ElementContext<'_, H>, width: Px) -> AnyElement {
+fn fixed_space(cx: &mut ElementContext<'_>, width: Px) -> AnyElement {
     let mut props = SpacerProps::default();
     props.layout.flex.grow = 0.0;
     props.layout.flex.shrink = 0.0;
@@ -681,8 +681,8 @@ fn fixed_space<H: UiHost>(cx: &mut ElementContext<'_, H>, width: Px) -> AnyEleme
     cx.spacer(props)
 }
 
-fn trailing_icon_touch_target_overlay<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn trailing_icon_touch_target_overlay(
+    cx: &mut ElementContext<'_>,
     enabled: bool,
     selected: bool,
     chip_test_id: Option<Arc<str>>,
@@ -718,7 +718,7 @@ fn trailing_icon_touch_target_overlay<H: UiHost>(
 
             cx.key_on_key_down_focused_for(
                 primary_id,
-                Arc::new(move |host, _acx, key_cx| {
+                Arc::new(move |host, key_cx| {
                     if key_cx.repeat {
                         return false;
                     }
@@ -740,7 +740,7 @@ fn trailing_icon_touch_target_overlay<H: UiHost>(
 
             cx.key_on_key_down_for(
                 trailing_pressable_id,
-                Arc::new(move |host, _acx, key_cx| {
+                Arc::new(move |host, key_cx| {
                     if key_cx.repeat {
                         return false;
                     }
@@ -834,7 +834,7 @@ fn trailing_icon_touch_target_overlay<H: UiHost>(
                 props.layout.size.width = Length::Fill;
                 props.layout.size.height = Length::Fill;
                 cx.pointer_region(props, |cx| {
-                    cx.pointer_region_on_pointer_down(Arc::new(|_host, _cx, _down| false));
+                    cx.pointer_region_on_pointer_down(Arc::new(|_action_cx, _down| false));
 
                     let focus_visible =
                         fret_ui::focus_visible::is_focus_visible(&mut *cx.app, Some(cx.window));
@@ -911,12 +911,7 @@ fn trailing_icon_touch_target_overlay<H: UiHost>(
     })
 }
 
-fn material_icon<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-    icon: &IconId,
-    size: Px,
-    color: Color,
-) -> AnyElement {
+fn material_icon(cx: &mut ElementContext<'_>, icon: &IconId, size: Px, color: Color) -> AnyElement {
     let svg = svg_source_for_icon(cx, icon);
 
     let mut props = SvgIconProps::new(svg);
@@ -930,9 +925,9 @@ fn material_icon<H: UiHost>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use fret_app::App;
     use fret_core::{Point, Rect, Size};
     use fret_icons::ids;
+    use fret_runtime::Application;
     use fret_ui::element::{ElementKind, Length, TextProps};
 
     fn bounds() -> Rect {
@@ -955,7 +950,7 @@ mod tests {
     #[test]
     fn input_chip_labels_can_shrink_between_icon_slots() {
         let window = fret_core::AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let label = Arc::<str>::from(
             "A very long input chip label that should shrink between the leading and trailing icons",
         );

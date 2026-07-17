@@ -13,7 +13,7 @@ pub use vec4::Vec4Edit;
 mod tests {
     use super::Vec3Edit;
     use crate::primitives::NumericPresentation;
-    use fret_app::App;
+    use fret_runtime::Application as App;
     use std::sync::Arc;
 
     #[test]

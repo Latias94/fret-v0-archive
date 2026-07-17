@@ -1,6 +1,7 @@
 use std::time::Duration;
 
-use fret_ui::{Theme, UiHost};
+use fret_runtime::Application;
+use fret_ui::Theme;
 use fret_ui_headless::motion::spring::SpringDescription;
 
 const THEME_DURATION_SHADCN_SPRING_DRAWER_SETTLE: &str =
@@ -28,7 +29,7 @@ const THEME_DURATION_MOTION_SPRING_SHARED_INDICATOR: &str =
 const THEME_NUMBER_MOTION_SPRING_SHARED_INDICATOR_BOUNCE: &str =
     "number.motion.spring.shared_indicator.bounce";
 
-fn duration_from_theme_ms<H: UiHost>(app: &H, key: &str) -> Option<Duration> {
+fn duration_from_theme_ms(app: &Application, key: &str) -> Option<Duration> {
     let theme = Theme::global(app);
     let ms = theme.duration_ms_by_key(key)?;
     if ms == 0 {
@@ -37,7 +38,7 @@ fn duration_from_theme_ms<H: UiHost>(app: &H, key: &str) -> Option<Duration> {
     Some(Duration::from_millis(ms as u64))
 }
 
-fn bounce_from_theme_number<H: UiHost>(app: &H, key: &str) -> Option<f64> {
+fn bounce_from_theme_number(app: &Application, key: &str) -> Option<f64> {
     let theme = Theme::global(app);
     let v = theme.number_by_key(key)? as f64;
     if !v.is_finite() {
@@ -58,7 +59,7 @@ fn spring_from_duration_and_bounce(duration: Duration, bounce: f64) -> SpringDes
     SpringDescription::with_duration_and_bounce(duration, bounce)
 }
 
-pub fn shadcn_drawer_settle_spring_description<H: UiHost>(app: &H) -> SpringDescription {
+pub fn shadcn_drawer_settle_spring_description(app: &Application) -> SpringDescription {
     let default_duration = Duration::from_millis(240);
     let default_bounce = 0.0;
 
@@ -74,7 +75,7 @@ pub fn shadcn_drawer_settle_spring_description<H: UiHost>(app: &H) -> SpringDesc
     spring_from_duration_and_bounce(duration, bounce)
 }
 
-pub fn shadcn_drawer_inertia_bounce_spring_description<H: UiHost>(app: &H) -> SpringDescription {
+pub fn shadcn_drawer_inertia_bounce_spring_description(app: &Application) -> SpringDescription {
     let default_duration = Duration::from_millis(240);
     let default_bounce = 0.25;
 
@@ -91,7 +92,7 @@ pub fn shadcn_drawer_inertia_bounce_spring_description<H: UiHost>(app: &H) -> Sp
     spring_from_duration_and_bounce(duration, bounce)
 }
 
-pub fn shared_indicator_spring_description<H: UiHost>(app: &H) -> SpringDescription {
+pub fn shared_indicator_spring_description(app: &Application) -> SpringDescription {
     let default_duration = Duration::from_millis(220);
     let default_bounce = 0.0;
 

@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use fret_core::{Px, TextStyle};
-use fret_ui::action::{ActionCx, OnActivate, UiActionHost};
+use fret_ui::action::{ActionCx, OnActivate};
 use fret_ui::element::{FlexItemStyle, LayoutStyle, Length, SizeStyle};
 use fret_ui_kit::Size;
 use fret_ui_kit::typography;
@@ -101,4 +101,4 @@ impl Default for AxisDragValueOptions {
 
 pub type AxisDragValueOutcome = EditSessionOutcome;
 pub type OnAxisDragValueOutcome =
-    Arc<dyn Fn(&mut dyn UiActionHost, ActionCx, AxisDragValueOutcome) + 'static>;
+    Arc<dyn for<'a> Fn(&mut ActionCx<'a>, AxisDragValueOutcome) + 'static>;

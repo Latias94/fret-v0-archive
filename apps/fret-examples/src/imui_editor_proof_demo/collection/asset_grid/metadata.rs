@@ -1,10 +1,10 @@
 use fret::imui::ImUiFacade;
 
-use super::super::super::KernelApp;
+use super::super::super::Application;
 use super::super::{ProofCollectionAsset, proof_collection_readout_text};
 
 pub(super) fn render_collection_asset_metadata_readouts(
-    ui: &mut ImUiFacade<'_, '_, KernelApp>,
+    ui: &mut ImUiFacade<'_, '_, Application>,
     asset: &ProofCollectionAsset,
 ) {
     proof_collection_readout_text(

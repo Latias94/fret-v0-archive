@@ -841,6 +841,15 @@ mod tests {
                     ui_assets: false,
                 },
             },
+            ScaffoldCompileCase {
+                template: NewTemplate::MutationWorkbench,
+                package_name: "mutation-workbench-app",
+                opts: ScaffoldOptions {
+                    icon_pack: IconPack::Lucide,
+                    command_palette: true,
+                    ui_assets: false,
+                },
+            },
         ];
 
         for case in cases {
@@ -887,6 +896,15 @@ mod tests {
             ScaffoldCompileCase {
                 template: NewTemplate::WorkbenchLite,
                 package_name: "workbench-lite-radix",
+                opts: ScaffoldOptions {
+                    icon_pack: IconPack::Radix,
+                    command_palette: true,
+                    ui_assets: false,
+                },
+            },
+            ScaffoldCompileCase {
+                template: NewTemplate::MutationWorkbench,
+                package_name: "mutation-workbench-radix",
                 opts: ScaffoldOptions {
                     icon_pack: IconPack::Radix,
                     command_palette: true,

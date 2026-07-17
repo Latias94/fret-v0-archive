@@ -1,18 +1,17 @@
 use fret_core::{AppWindowId, DockOp};
-use fret_runtime::UiHost;
 
 use crate::dock::DockManager;
 use crate::invalidation::DockInvalidationService;
 
-pub(super) fn invalidate_windows<H: UiHost>(
-    app: &mut H,
+pub(super) fn invalidate_windows(
+    app: &mut fret_runtime::Application,
     windows: impl IntoIterator<Item = AppWindowId>,
 ) {
     DockInvalidationService::bump_windows(app, windows);
 }
 
-pub(super) fn invalidate_after_dock_op<H: UiHost>(
-    app: &mut H,
+pub(super) fn invalidate_after_dock_op(
+    app: &mut fret_runtime::Application,
     dock: &mut DockManager,
     op: &DockOp,
 ) {

@@ -1,14 +1,45 @@
 use super::*;
 use crate::dock::{DockManager, DockPanel, DockViewportLayout};
 use crate::runtime::DockRuntimeCommand;
-use crate::test_host::TestHost;
 use fret_core::{
     AppWindowId, DockFloatingWindow, DockLayout, DockLayoutNode, DockLayoutWindow, DockNode,
     DockOp, DockWindowPlacement, DropZone, PanelKey, Point, Px, Rect, RenderTargetId, Size,
     ViewportFit, ViewportMapping,
 };
-use fret_runtime::{CreateWindowKind, Effect, PlatformCapabilities, WindowRequest};
+use fret_runtime::{Application, CreateWindowKind, Effect, PlatformCapabilities, WindowRequest};
 use slotmap::KeyData;
+
+fn take_redraws(app: &mut Application) -> std::collections::HashSet<AppWindowId> {
+    let mut redraws = std::collections::HashSet::new();
+    let mut retained = Vec::new();
+    for effect in Application::flush_effects(app) {
+        match effect {
+            Effect::Redraw(window) => {
+                redraws.insert(window);
+            }
+            effect => retained.push(effect),
+        }
+    }
+    for effect in retained {
+        app.push_effect(effect);
+    }
+    redraws
+}
+
+fn take_effects(app: &mut Application) -> Vec<Effect> {
+    let mut effects = Vec::new();
+    let mut redraws = Vec::new();
+    for effect in Application::flush_effects(app) {
+        match effect {
+            Effect::Redraw(window) => redraws.push(window),
+            effect => effects.push(effect),
+        }
+    }
+    for window in redraws {
+        app.request_redraw(window);
+    }
+    effects
+}
 
 fn test_panel(title: &str) -> DockPanel {
     DockPanel {
@@ -82,7 +113,7 @@ fn dock_surface_register_panel_reports_duplicate_keys() {
     let panel = PanelKey::new("test.duplicate");
     let surface = DockSurface::new(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(DockManager::default());
     surface
         .register_panel(&mut app, panel.clone(), test_panel("First"))
@@ -102,7 +133,7 @@ fn dock_surface_panel_commands_return_typed_outcomes() {
     let panel_b = PanelKey::new("test.b");
     let surface = DockSurface::new(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     app.set_global(DockManager::default());
     surface
@@ -168,7 +199,7 @@ fn dock_surface_panel_commands_report_unchanged_for_noops() {
     let panel = PanelKey::new("test.panel");
     let surface = DockSurface::new(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     app.set_global(DockManager::default());
     surface
@@ -205,7 +236,7 @@ fn dock_surface_panel_commands_select_existing_panel_across_windows() {
     let other_panel = PanelKey::new("test.other");
     let surface = DockSurface::new(main_window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     app.set_global(DockManager::default());
     surface
@@ -257,7 +288,7 @@ fn dock_surface_preferred_open_invalidates_actual_owner_window() {
     let panel_b = PanelKey::new("test.b");
     let surface = DockSurface::new(main_window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     app.set_global(DockManager::default());
     surface
@@ -286,7 +317,7 @@ fn dock_surface_preferred_open_invalidates_actual_owner_window() {
             viewport_layout(rect(10.0, 10.0, 320.0, 240.0)),
         );
     });
-    app.take_redraws();
+    take_redraws(&mut app);
 
     let outcome = surface
         .open_panel_with_preferred_window(&mut app, main_window, &panel_a)
@@ -297,7 +328,7 @@ fn dock_surface_preferred_open_invalidates_actual_owner_window() {
         outcome.location.as_ref().map(|location| location.window),
         Some(other_window)
     );
-    let redraws = app.take_redraws();
+    let redraws = take_redraws(&mut app);
     assert!(
         redraws.contains(&other_window),
         "selecting an existing panel must invalidate its actual owner window"
@@ -319,7 +350,7 @@ fn dock_surface_panel_commands_report_typed_errors() {
     let missing = PanelKey::new("test.missing");
     let surface = DockSurface::new(window);
 
-    let mut no_manager = TestHost::new();
+    let mut no_manager = Application::new();
     assert_eq!(
         surface.try_registered_panels(&no_manager),
         Err(DockSurfacePanelError::DockManagerUnavailable)
@@ -349,7 +380,7 @@ fn dock_surface_panel_commands_report_typed_errors() {
         Err(DockSurfacePanelError::DockManagerUnavailable)
     );
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     app.set_global(DockManager::default());
     surface
@@ -385,7 +416,7 @@ fn dock_surface_registered_panels_include_locations_and_descriptor_flags() {
     let panel_b = PanelKey::new("test.b");
     let surface = DockSurface::new(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     app.set_global(DockManager::default());
     surface
@@ -421,7 +452,7 @@ fn dock_surface_snapshot_exports_layout_and_panel_facts() {
     let panel = PanelKey::new("test.panel");
     let surface = DockSurface::new(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     app.set_global(DockManager::default());
     surface
@@ -456,7 +487,7 @@ fn dock_surface_snapshot_reports_descriptor_only_imported_panels() {
     let restored = PanelKey::new("test.restored");
     let surface = DockSurface::new(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     app.set_global(DockManager::default());
     surface
@@ -511,7 +542,7 @@ fn dock_surface_import_layout_invalidates_imported_windows() {
     let panel = PanelKey::new("test.imported");
     let surface = DockSurface::new(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(DockManager::default());
 
     let layout = DockLayout::new(
@@ -539,7 +570,7 @@ fn dock_surface_import_layout_invalidates_imported_windows() {
         "importing a layout should bump dock host invalidation models"
     );
     assert!(
-        app.take_redraws().contains(&window),
+        take_redraws(&mut app).contains(&window),
         "importing a layout should request redraw for imported windows"
     );
 }
@@ -550,14 +581,14 @@ fn dock_surface_viewport_session_queues_create_with_typed_outcome() {
     let panel = PanelKey::new("test.panel");
     let surface = DockSurface::new(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     app.set_global(DockManager::default());
     surface
         .register_panel(&mut app, panel.clone(), test_panel("Panel"))
         .expect("panel registers");
     surface.open_panel(&mut app, &panel).expect("open panel");
-    app.take_effects();
+    take_effects(&mut app);
 
     let outcome = surface
         .viewports()
@@ -572,7 +603,7 @@ fn dock_surface_viewport_session_queues_create_with_typed_outcome() {
     assert_eq!(outcome.change, DockSurfaceChange::Unchanged);
     assert_eq!(outcome.window_requests, 1);
     assert_eq!(
-        app.take_effects()
+        take_effects(&mut app)
             .iter()
             .filter(|effect| matches!(effect, Effect::Window(WindowRequest::Create(_))))
             .count(),
@@ -587,7 +618,7 @@ fn dock_surface_viewport_session_uses_panel_owner_as_source_window() {
     let panel = PanelKey::new("test.panel");
     let surface = DockSurface::new(main_window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     app.set_global(DockManager::default());
     surface
@@ -596,7 +627,7 @@ fn dock_surface_viewport_session_uses_panel_owner_as_source_window() {
     surface
         .open_panel_with_preferred_window(&mut app, other_window, &panel)
         .expect("open panel in other window");
-    app.take_effects();
+    take_effects(&mut app);
 
     let outcome = surface
         .viewports()
@@ -605,7 +636,7 @@ fn dock_surface_viewport_session_uses_panel_owner_as_source_window() {
 
     assert_eq!(outcome.source_window, other_window);
     assert_eq!(outcome.window_requests, 1);
-    let effects = app.take_effects();
+    let effects = take_effects(&mut app);
     let create = effects
         .iter()
         .find_map(|effect| match effect {
@@ -628,14 +659,14 @@ fn dock_surface_viewport_session_reports_already_pending() {
     let panel = PanelKey::new("test.panel");
     let surface = DockSurface::new(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     app.set_global(DockManager::default());
     surface
         .register_panel(&mut app, panel.clone(), test_panel("Panel"))
         .expect("panel registers");
     surface.open_panel(&mut app, &panel).expect("open panel");
-    app.take_effects();
+    take_effects(&mut app);
 
     let first = surface
         .viewports()
@@ -646,7 +677,7 @@ fn dock_surface_viewport_session_reports_already_pending() {
         DockSurfaceViewportOpenStatus::WindowCreateQueued
     );
     assert_eq!(first.window_requests, 1);
-    app.take_effects();
+    take_effects(&mut app);
 
     let second = surface
         .viewports()
@@ -657,7 +688,7 @@ fn dock_surface_viewport_session_reports_already_pending() {
     assert_eq!(second.change, DockSurfaceChange::Unchanged);
     assert_eq!(second.window_requests, 0);
     assert!(
-        app.take_effects()
+        take_effects(&mut app)
             .iter()
             .all(|effect| !matches!(effect, Effect::Window(WindowRequest::Create(_))))
     );
@@ -669,14 +700,14 @@ fn dock_surface_viewport_readiness_reports_openable_without_effects() {
     let panel = PanelKey::new("test.panel");
     let surface = DockSurface::new(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     app.set_global(DockManager::default());
     surface
         .register_panel(&mut app, panel.clone(), test_panel("Panel"))
         .expect("panel registers");
     surface.open_panel(&mut app, &panel).expect("open panel");
-    app.take_effects();
+    take_effects(&mut app);
 
     let readiness = surface.viewports().readiness(&app, &panel);
 
@@ -694,7 +725,7 @@ fn dock_surface_viewport_readiness_reports_openable_without_effects() {
         fret_runtime::WindowHoverDetectionQuality::Reliable
     );
     assert!(
-        app.take_effects().is_empty(),
+        take_effects(&mut app).is_empty(),
         "readiness checks must not emit host effects"
     );
 }
@@ -709,14 +740,14 @@ fn dock_surface_viewport_readiness_reports_fallback_reasons() {
     caps.ui.multi_window = false;
     caps.ui.window_tear_off = true;
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(caps);
     app.set_global(DockManager::default());
     surface
         .register_panel(&mut app, panel.clone(), test_panel("Panel"))
         .expect("panel registers");
     surface.open_panel(&mut app, &panel).expect("open panel");
-    app.take_effects();
+    take_effects(&mut app);
 
     let readiness = surface.viewports().readiness(&app, &panel);
 
@@ -732,7 +763,7 @@ fn dock_surface_viewport_readiness_reports_fallback_reasons() {
         DockSurfaceViewportUnsupportedReason::MultiWindowDisabled
     ));
     assert!(
-        app.take_effects().is_empty(),
+        take_effects(&mut app).is_empty(),
         "readiness checks must not emit host effects"
     );
 }
@@ -744,14 +775,14 @@ fn dock_surface_viewport_readiness_reports_panel_not_open() {
     let panel = PanelKey::new("test.panel");
     let surface = DockSurface::new(main_window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     app.set_global(DockManager::default());
     surface
         .register_panel(&mut app, panel.clone(), test_panel("Panel"))
         .expect("panel registers");
     surface.open_panel(&mut app, &panel).expect("open panel");
-    app.take_effects();
+    take_effects(&mut app);
 
     let readiness = surface
         .viewports()
@@ -763,7 +794,7 @@ fn dock_surface_viewport_readiness_reports_panel_not_open() {
     );
     assert_eq!(readiness.source_window, other_window);
     assert!(
-        app.take_effects().is_empty(),
+        take_effects(&mut app).is_empty(),
         "readiness checks must not emit host effects"
     );
 }
@@ -774,7 +805,7 @@ fn dock_surface_viewport_readiness_reports_missing_manager_and_capabilities() {
     let panel = PanelKey::new("test.panel");
     let surface = DockSurface::new(window);
 
-    let app = TestHost::new();
+    let app = Application::new();
 
     let readiness = surface.viewports().readiness(&app, &panel);
 
@@ -798,14 +829,14 @@ fn dock_surface_viewport_readiness_reports_tearoff_and_hover_degradation() {
     caps.ui.window_tear_off = false;
     caps.ui.window_hover_detection = fret_runtime::WindowHoverDetectionQuality::None;
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(caps);
     app.set_global(DockManager::default());
     surface
         .register_panel(&mut app, panel.clone(), test_panel("Panel"))
         .expect("panel registers");
     surface.open_panel(&mut app, &panel).expect("open panel");
-    app.take_effects();
+    take_effects(&mut app);
 
     let readiness = surface.viewports().readiness(&app, &panel);
 
@@ -820,7 +851,7 @@ fn dock_surface_viewport_readiness_reports_tearoff_and_hover_degradation() {
         DockSurfaceViewportUnsupportedReason::WindowHoverDetectionUnavailable
     ));
     assert!(
-        app.take_effects().is_empty(),
+        take_effects(&mut app).is_empty(),
         "readiness checks must not emit host effects"
     );
 }
@@ -834,14 +865,14 @@ fn dock_surface_viewport_session_reports_in_window_fallback() {
     let mut caps = PlatformCapabilities::default();
     caps.ui.multi_window = false;
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(caps);
     app.set_global(DockManager::default());
     surface
         .register_panel(&mut app, panel.clone(), test_panel("Panel"))
         .expect("panel registers");
     surface.open_panel(&mut app, &panel).expect("open panel");
-    app.take_effects();
+    take_effects(&mut app);
 
     let outcome = surface
         .viewports()
@@ -861,7 +892,7 @@ fn dock_surface_viewport_session_reports_in_window_fallback() {
         Some(DockSurfacePanelPlacement::Floating)
     );
     assert!(
-        app.take_effects()
+        take_effects(&mut app)
             .iter()
             .all(|effect| !matches!(effect, Effect::Window(WindowRequest::Create(_))))
     );
@@ -874,7 +905,7 @@ fn dock_surface_viewport_session_reports_panel_not_open() {
     let panel = PanelKey::new("test.panel");
     let surface = DockSurface::new(main_window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     app.set_global(DockManager::default());
     surface
@@ -899,7 +930,7 @@ fn dock_surface_viewport_session_reports_no_manager_without_effects() {
     let panel = PanelKey::new("test.panel");
     let surface = DockSurface::new(main_window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
 
     assert_eq!(
@@ -913,7 +944,7 @@ fn dock_surface_viewport_session_reports_no_manager_without_effects() {
         Err(DockSurfaceViewportError::DockManagerUnavailable)
     );
     assert!(
-        app.take_effects().is_empty(),
+        take_effects(&mut app).is_empty(),
         "viewport errors must not emit host effects"
     );
 }
@@ -926,7 +957,7 @@ fn dock_surface_viewport_session_before_close_merges_panels() {
     let floating_panel = PanelKey::new("test.floating");
     let surface = DockSurface::new(main_window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     app.set_global(DockManager::default());
     surface
@@ -967,7 +998,7 @@ fn dock_surface_viewport_before_close_can_merge_into_explicit_target() {
     let closing_panel = PanelKey::new("test.closing");
     let surface = DockSurface::new(main_window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     app.set_global(DockManager::default());
     surface
@@ -1011,7 +1042,7 @@ fn dock_surface_viewport_session_before_close_reports_noop_for_main_or_empty_win
     let panel = PanelKey::new("test.panel");
     let surface = DockSurface::new(main_window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     app.set_global(DockManager::default());
     surface
@@ -1041,7 +1072,7 @@ fn dock_surface_open_panel_invalidates_layout_and_cancels_pending_tearoff() {
     let panel = PanelKey::new("test.panel");
     let surface = DockSurface::new(window_a);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     app.set_global(DockManager::default());
     surface
@@ -1095,7 +1126,7 @@ fn dock_surface_semantic_open_does_not_flush_existing_runtime_commands() {
     let queued_panel = PanelKey::new("test.queued");
     let surface = DockSurface::new(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     app.set_global(DockManager::default());
     surface
@@ -1119,7 +1150,7 @@ fn dock_surface_semantic_open_does_not_flush_existing_runtime_commands() {
             None
         )
     );
-    app.take_effects();
+    take_effects(&mut app);
 
     let outcome = surface
         .open_panel(&mut app, &panel)
@@ -1127,7 +1158,7 @@ fn dock_surface_semantic_open_does_not_flush_existing_runtime_commands() {
 
     assert_eq!(outcome.change, DockSurfaceChange::Unchanged);
     assert!(
-        app.take_effects()
+        take_effects(&mut app)
             .iter()
             .all(|effect| !matches!(effect, Effect::Window(WindowRequest::Create(_)))),
         "semantic panel commands must not flush pre-existing docking runtime commands"
@@ -1148,7 +1179,7 @@ fn dock_surface_semantic_open_removes_canceled_create_for_same_panel_only() {
     let other_panel = PanelKey::new("test.other");
     let surface = DockSurface::new(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     app.set_global(DockManager::default());
     surface
@@ -1177,12 +1208,12 @@ fn dock_surface_semantic_open_removes_canceled_create_for_same_panel_only() {
             None
         )
     );
-    app.take_effects();
+    take_effects(&mut app);
 
     surface.open_panel(&mut app, &panel).expect("reopen panel");
 
     assert!(
-        app.take_effects()
+        take_effects(&mut app)
             .iter()
             .all(|effect| !matches!(effect, Effect::Window(WindowRequest::Create(_)))),
         "semantic panel commands must not emit a canceled create-window request"
@@ -1204,7 +1235,7 @@ fn dock_surface_semantic_open_removes_canceled_create_for_matching_source_window
     let panel_b = PanelKey::new("test.b");
     let surface = DockSurface::new(window_a);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     app.set_global(DockManager::default());
     surface
@@ -1235,14 +1266,14 @@ fn dock_surface_semantic_open_removes_canceled_create_for_matching_source_window
             None
         )
     );
-    app.take_effects();
+    take_effects(&mut app);
 
     surface
         .open_panel_with_preferred_window(&mut app, window_a, &panel_a)
         .expect("reopen panel a");
 
     assert!(
-        app.take_effects()
+        take_effects(&mut app)
             .iter()
             .all(|effect| !matches!(effect, Effect::Window(WindowRequest::Create(_)))),
         "semantic panel commands must not emit a canceled cross-window create request"
@@ -1266,7 +1297,7 @@ fn dock_surface_canceled_window_created_keeps_unrelated_pending_completion_alive
     let panel_b = PanelKey::new("test.b");
     let surface = DockSurface::new(window_a);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     app.set_global(DockManager::default());
     surface
@@ -1343,7 +1374,7 @@ fn dock_surface_close_flushes_auto_close_after_canceled_create_removal() {
     let panel = PanelKey::new("test.panel");
     let surface = DockSurface::new(window_a);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     app.set_global(DockManager::default());
     surface
@@ -1383,7 +1414,7 @@ fn dock_surface_close_flushes_auto_close_after_canceled_create_removal() {
             None
         )
     );
-    app.take_effects();
+    take_effects(&mut app);
 
     let outcome = surface.close_panel(&mut app, &panel).expect("close panel");
 
@@ -1394,7 +1425,7 @@ fn dock_surface_close_flushes_auto_close_after_canceled_create_removal() {
             .is_empty(),
         "canceled create and operation-local auto-close should both be drained"
     );
-    let effects = app.take_effects();
+    let effects = take_effects(&mut app);
     assert_eq!(effects.len(), 1);
     assert!(
         matches!(&effects[0], Effect::Window(WindowRequest::Close(window)) if *window == window_b),
@@ -1409,7 +1440,7 @@ fn dock_surface_viewport_open_flushes_only_new_runtime_commands() {
     let new_panel = PanelKey::new("test.new");
     let surface = DockSurface::new(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     app.set_global(DockManager::default());
     surface
@@ -1428,7 +1459,7 @@ fn dock_surface_viewport_open_flushes_only_new_runtime_commands() {
             None
         )
     );
-    app.take_effects();
+    take_effects(&mut app);
 
     let outcome = surface
         .viewports()
@@ -1436,7 +1467,7 @@ fn dock_surface_viewport_open_flushes_only_new_runtime_commands() {
         .expect("open viewport for new panel");
 
     assert_eq!(outcome.window_requests, 1);
-    let effects = app.take_effects();
+    let effects = take_effects(&mut app);
     assert_eq!(effects.len(), 1);
     let Effect::Window(WindowRequest::Create(create)) = &effects[0] else {
         panic!("expected only the newly queued create command to be flushed");
@@ -1459,7 +1490,7 @@ fn dock_surface_viewport_before_close_does_not_flush_existing_runtime_commands()
     let panel = PanelKey::new("test.panel");
     let surface = DockSurface::new(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     app.set_global(DockManager::default());
     surface
@@ -1474,7 +1505,7 @@ fn dock_surface_viewport_before_close_does_not_flush_existing_runtime_commands()
             None
         )
     );
-    app.take_effects();
+    take_effects(&mut app);
 
     let outcome = surface
         .viewports()
@@ -1484,7 +1515,7 @@ fn dock_surface_viewport_before_close_does_not_flush_existing_runtime_commands()
     assert_eq!(outcome.change, DockSurfaceChange::Unchanged);
     assert_eq!(outcome.window_requests, 0);
     assert!(
-        app.take_effects()
+        take_effects(&mut app)
             .iter()
             .all(|effect| !matches!(effect, Effect::Window(WindowRequest::Create(_)))),
         "viewport close lifecycle must not flush pre-existing docking runtime commands"
@@ -1505,7 +1536,7 @@ fn dock_surface_request_float_panel_uses_runtime_command_queue() {
     let panel = PanelKey::new("test.panel");
     let surface = DockSurface::new(window_a);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     app.set_global(DockManager::default());
     surface
@@ -1529,7 +1560,7 @@ fn dock_surface_request_float_panel_uses_runtime_command_queue() {
     );
 
     assert!(
-        app.take_effects().is_empty(),
+        take_effects(&mut app).is_empty(),
         "DockSurface command path should not emit Effect::Dock or WindowRequest::Create"
     );
     let commands = DockSurfaceDriver::new(surface).take_runtime_commands(&mut app);
@@ -1570,7 +1601,7 @@ fn dock_surface_runtime_command_queue_deduplicates_until_window_created() {
     let panel = PanelKey::new("test.panel");
     let surface = DockSurface::new(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     app.set_global(DockManager::default());
     surface
@@ -1607,7 +1638,7 @@ fn dock_surface_runtime_command_queue_deduplicates_until_window_created() {
         "DockSurface command queue should preserve runtime request idempotency"
     );
     assert!(
-        app.take_effects().iter().all(|effect| !matches!(
+        take_effects(&mut app).iter().all(|effect| !matches!(
             effect,
             Effect::Dock(_) | Effect::Window(WindowRequest::Create(_))
         )),
@@ -1621,7 +1652,7 @@ fn dock_surface_request_float_panel_does_not_emit_host_effects_before_flush() {
     let panel = PanelKey::new("test.panel");
     let surface = DockSurface::new(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     app.set_global(DockManager::default());
     surface
@@ -1645,7 +1676,7 @@ fn dock_surface_request_float_panel_does_not_emit_host_effects_before_flush() {
     );
 
     assert!(
-        app.take_effects().iter().all(|effect| !matches!(
+        take_effects(&mut app).iter().all(|effect| !matches!(
             effect,
             Effect::Dock(_) | Effect::Window(WindowRequest::Create(_))
         )),
@@ -1669,7 +1700,7 @@ fn dock_surface_set_panel_placements_builds_main_window_layout() {
     let inspector = PanelKey::new("test.inspector");
     let surface = DockSurface::new(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     app.set_global(DockManager::default());
     surface
@@ -1717,7 +1748,7 @@ fn dock_surface_set_panel_placements_builds_main_window_layout() {
             .any(|snapshot| snapshot.key == inspector && snapshot.descriptor_only)
     );
     assert!(
-        app.take_redraws().contains(&window),
+        take_redraws(&mut app).contains(&window),
         "setting panel placements should request redraw for the host window"
     );
 }
@@ -1729,7 +1760,7 @@ fn dock_surface_set_panel_placements_descriptor_panels_can_be_promoted() {
     let ensured = PanelKey::new("test.promote.ensure");
     let surface = DockSurface::new(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     app.set_global(DockManager::default());
 
@@ -1777,7 +1808,7 @@ fn dock_surface_set_panel_placements_invalidates_replaced_windows() {
     let scene = PanelKey::new("test.scene");
     let surface = DockSurface::new(main_window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     app.set_global(DockManager::default());
     surface
@@ -1803,7 +1834,7 @@ fn dock_surface_set_panel_placements_invalidates_replaced_windows() {
             viewport_layout(rect(10.0, 10.0, 320.0, 240.0)),
         );
     });
-    app.take_redraws();
+    take_redraws(&mut app);
 
     let change =
         surface.set_panel_placements(&mut app, [DockPanelPlacement::center(scene.clone())]);
@@ -1816,7 +1847,7 @@ fn dock_surface_set_panel_placements_invalidates_replaced_windows() {
             .map(|location| location.window),
         Some(main_window)
     );
-    let redraws = app.take_redraws();
+    let redraws = take_redraws(&mut app);
     assert!(
         redraws.contains(&main_window),
         "new placement layout should redraw the main window"
@@ -1838,7 +1869,7 @@ fn dock_surface_set_panel_placements_resets_rootless_floating_windows() {
     let floating_panel = PanelKey::new("test.floating");
     let surface = DockSurface::new(main_window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     app.set_global(DockManager::default());
     surface
@@ -1875,14 +1906,14 @@ fn dock_surface_set_panel_placements_resets_rootless_floating_windows() {
             viewport_layout(rect(10.0, 10.0, 300.0, 200.0)),
         );
     });
-    app.take_redraws();
+    take_redraws(&mut app);
 
     let change =
         surface.set_panel_placements(&mut app, [DockPanelPlacement::center(scene.clone())]);
 
     assert_eq!(change, DockSurfaceChange::Changed);
     assert_eq!(surface.panel_location(&app, &floating_panel), None);
-    let redraws = app.take_redraws();
+    let redraws = take_redraws(&mut app);
     assert!(redraws.contains(&main_window));
     assert!(redraws.contains(&floating_window));
     let dock = app.global::<DockManager>().expect("dock manager exists");
@@ -1902,7 +1933,7 @@ fn dock_surface_set_panel_placements_reports_unchanged_for_same_layout() {
     let scene = PanelKey::new("test.scene");
     let surface = DockSurface::new(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     app.set_global(DockManager::default());
 
@@ -1914,7 +1945,7 @@ fn dock_surface_set_panel_placements_reports_unchanged_for_same_layout() {
         ],
     );
     assert_eq!(first_change, DockSurfaceChange::Changed);
-    app.take_redraws();
+    take_redraws(&mut app);
 
     let second_change = surface.set_panel_placements(
         &mut app,
@@ -1926,7 +1957,7 @@ fn dock_surface_set_panel_placements_reports_unchanged_for_same_layout() {
 
     assert_eq!(second_change, DockSurfaceChange::Unchanged);
     assert!(
-        app.take_redraws().is_empty(),
+        take_redraws(&mut app).is_empty(),
         "same placement layout should not request redundant redraws"
     );
 }
@@ -1937,7 +1968,7 @@ fn dock_surface_flushes_runtime_commands_to_host_effects() {
     let panel = PanelKey::new("test.panel");
     let surface = DockSurface::new(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     app.set_global(DockManager::default());
     surface
@@ -1970,7 +2001,7 @@ fn dock_surface_flushes_runtime_commands_to_host_effects() {
             .is_empty(),
         "flushed commands should be drained from the docking runtime queue"
     );
-    let effects = app.take_effects();
+    let effects = take_effects(&mut app);
     assert_eq!(
         effects
             .iter()
@@ -2004,7 +2035,7 @@ fn dock_surface_flushes_close_runtime_commands_to_host_effects() {
     let panel = PanelKey::new("test.panel");
     let surface = DockSurface::new(window_a);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     app.set_global(DockManager::default());
     surface
@@ -2050,7 +2081,7 @@ fn dock_surface_flushes_close_runtime_commands_to_host_effects() {
             .is_empty(),
         "flushed close command should be drained from the docking runtime queue"
     );
-    let effects = app.take_effects();
+    let effects = take_effects(&mut app);
     assert_eq!(effects.len(), 1);
     assert!(
         matches!(&effects[0], Effect::Window(WindowRequest::Close(window)) if *window == window_b),
@@ -2066,7 +2097,7 @@ fn dock_surface_window_created_for_stale_source_queues_close_command() {
     let panel = PanelKey::new("test.panel");
     let surface = DockSurface::new(window_a);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     app.set_global(DockManager::default());
     surface
@@ -2107,7 +2138,7 @@ fn dock_surface_window_created_for_stale_source_queues_close_command() {
         vec![DockRuntimeCommand::CloseWindow(window_b)]
     );
     assert!(
-        app.take_effects()
+        take_effects(&mut app)
             .iter()
             .all(|effect| !matches!(effect, Effect::Window(WindowRequest::Close(_)))),
         "DockSurface stale create cleanup should stay on the docking command queue"
@@ -2129,7 +2160,7 @@ fn dock_surface_window_created_graph_commit_failure_queues_close_command() {
     let panel = PanelKey::new("test.panel");
     let surface = DockSurface::new(window_a);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     app.set_global(DockManager::default());
     surface
@@ -2168,7 +2199,7 @@ fn dock_surface_window_created_graph_commit_failure_queues_close_command() {
         vec![DockRuntimeCommand::CloseWindow(window_b)]
     );
     assert!(
-        app.take_effects()
+        take_effects(&mut app)
             .iter()
             .all(|effect| !matches!(effect, Effect::Window(WindowRequest::Close(_)))),
         "DockSurface graph commit failure cleanup should stay on the docking command queue"
@@ -2191,7 +2222,7 @@ fn dock_surface_redock_auto_close_uses_runtime_command_queue() {
     let placeholder = PanelKey::new("test.placeholder");
     let surface = DockSurface::new(window_a);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     app.set_global(DockManager::default());
     surface
@@ -2253,7 +2284,7 @@ fn dock_surface_redock_auto_close_uses_runtime_command_queue() {
         vec![DockRuntimeCommand::CloseWindow(window_b)]
     );
     assert!(
-        app.take_effects()
+        take_effects(&mut app)
             .iter()
             .all(|effect| !matches!(effect, Effect::Window(WindowRequest::Close(_)))),
         "DockSurface auto-close should stay on the docking command queue"

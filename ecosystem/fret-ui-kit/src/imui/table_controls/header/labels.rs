@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
+use fret_ui::ElementContext;
 use fret_ui::element::{AnyElement, ContainerProps, Length};
-use fret_ui::{ElementContext, UiHost};
 
 use crate::imui::TableColumn;
 use crate::imui::label_identity::parse_label_identity;
@@ -22,8 +22,8 @@ pub(in crate::imui::table_controls) fn visible_header_label(
     })
 }
 
-pub(super) fn table_header_content_box<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn table_header_content_box(
+    cx: &mut ElementContext<'_>,
     content: AnyElement,
 ) -> AnyElement {
     let mut props = ContainerProps::default();
@@ -35,8 +35,8 @@ pub(super) fn table_header_content_box<H: UiHost>(
     cx.container(props, move |_cx| vec![content])
 }
 
-pub(in crate::imui::table_controls) fn table_header_label_text<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(in crate::imui::table_controls) fn table_header_label_text(
+    cx: &mut ElementContext<'_>,
     label: Arc<str>,
 ) -> AnyElement {
     crate::declarative::text::text_table_header_label(cx, label)

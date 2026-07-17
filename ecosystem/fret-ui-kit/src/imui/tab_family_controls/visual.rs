@@ -2,10 +2,10 @@ use std::sync::Arc;
 
 use fret_core::{Edges, Px};
 use fret_ui::element::{AnyElement, ContainerProps, Length};
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 
-pub(super) fn tab_trigger_visual<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn tab_trigger_visual(
+    cx: &mut ElementContext<'_>,
     label: Arc<str>,
     selected: bool,
     enabled: bool,

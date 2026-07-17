@@ -36,11 +36,11 @@ fret-selector = { path = "../fret-selector", optional = true }
 fret-undo = { path = "../fret-undo", optional = true }
 
 [dev-dependencies]
-fret-app = { path = "../../crates/fret-app" }
 fret-ui-shadcn = { path = "../fret-ui-shadcn", features = ["app-integration"] }
 slotmap.workspace = true
 
 [lints.clippy]
+arc_with_non_send_sync = "allow"
 field_reassign_with_default = "allow"
 manual_clamp = "allow"
 too_many_arguments = "allow"

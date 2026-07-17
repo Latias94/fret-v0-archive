@@ -12,7 +12,7 @@ fn zero_motion_toast_style() -> ToastLayerStyle {
 
 #[test]
 fn cached_modal_request_is_synthesized_when_open_without_rerender() {
-    let mut app = App::new();
+    let mut app = Application::new();
     let mut ui = UiTree::new();
     let mut services = FakeServices::default();
     let window = AppWindowId::default();
@@ -70,7 +70,7 @@ fn cached_modal_request_is_synthesized_when_open_without_rerender() {
 
 #[test]
 fn cached_popover_request_is_synthesized_when_open_without_rerender() {
-    let mut app = App::new();
+    let mut app = Application::new();
     let mut ui = UiTree::new();
     let mut services = FakeServices::default();
     let window = AppWindowId::default();
@@ -132,7 +132,7 @@ fn cached_popover_request_is_synthesized_when_open_without_rerender() {
 
 #[test]
 fn hidden_popover_finalizer_does_not_restore_focus_over_same_frame_overlay_handoff() {
-    let mut app = App::new();
+    let mut app = Application::new();
     let mut ui = UiTree::new();
     let mut services = FakeServices::default();
     let window = AppWindowId::default();
@@ -374,7 +374,7 @@ fn hidden_popover_finalizer_does_not_restore_focus_over_same_frame_overlay_hando
 
 #[test]
 fn cached_hover_overlay_request_is_synthesized_for_short_ttl_when_open_without_rerender() {
-    let mut app = App::new();
+    let mut app = Application::new();
     let mut ui = UiTree::new();
     ui.set_window(AppWindowId::default());
     let mut services = FakeServices::default();
@@ -435,7 +435,7 @@ fn cached_hover_overlay_request_is_synthesized_for_short_ttl_when_open_without_r
 
 #[test]
 fn cached_tooltip_request_is_synthesized_for_short_ttl_when_open_without_rerender() {
-    let mut app = App::new();
+    let mut app = Application::new();
     let mut ui = UiTree::new();
     ui.set_window(AppWindowId::default());
     let mut services = FakeServices::default();
@@ -498,7 +498,7 @@ fn cached_tooltip_request_is_synthesized_for_short_ttl_when_open_without_rerende
 
 #[test]
 fn owned_cached_modal_request_is_pruned_when_request_owner_is_removed() {
-    let mut app = App::new();
+    let mut app = Application::new();
     let mut ui = UiTree::new();
     let mut services = FakeServices::default();
     let window = AppWindowId::default();
@@ -591,7 +591,7 @@ fn owned_cached_modal_request_is_pruned_when_request_owner_is_removed() {
 
 #[test]
 fn owned_cached_modal_prune_runs_close_auto_focus_before_teardown() {
-    let mut app = App::new();
+    let mut app = Application::new();
     let mut ui = UiTree::new();
     let mut services = FakeServices::default();
     let window = AppWindowId::default();
@@ -612,7 +612,7 @@ fn owned_cached_modal_prune_runs_close_auto_focus_before_teardown() {
     let mut focusable_id: Option<GlobalElementId> = None;
 
     let on_close_auto_focus: crate::primitives::focus_scope::OnCloseAutoFocus =
-        Arc::new(move |host, _cx, req| {
+        Arc::new(move |host, req| {
             calls_for_handler.fetch_add(1, Ordering::SeqCst);
             let target = *underlay_for_handler
                 .lock()
@@ -765,7 +765,7 @@ fn owned_cached_modal_prune_runs_close_auto_focus_before_teardown() {
 
 #[test]
 fn owned_cached_hover_request_is_pruned_immediately_when_request_owner_is_removed() {
-    let mut app = App::new();
+    let mut app = Application::new();
     let mut ui = UiTree::new();
     let mut services = FakeServices::default();
     let window = AppWindowId::default();
@@ -873,7 +873,7 @@ fn owned_cached_hover_request_is_pruned_immediately_when_request_owner_is_remove
 
 #[test]
 fn owned_cached_modal_request_stays_visible_during_view_cache_reuse() {
-    let mut app = App::new();
+    let mut app = Application::new();
     let mut ui = UiTree::new();
     let mut services = FakeServices::default();
     let window = AppWindowId::default();
@@ -949,7 +949,7 @@ fn owned_cached_modal_request_stays_visible_during_view_cache_reuse() {
 
 #[test]
 fn owned_cached_popover_request_is_pruned_when_request_owner_is_removed() {
-    let mut app = App::new();
+    let mut app = Application::new();
     let mut ui = UiTree::new();
     let mut services = FakeServices::default();
     let window = AppWindowId::default();
@@ -1051,7 +1051,7 @@ fn owned_cached_popover_request_is_pruned_when_request_owner_is_removed() {
 
 #[test]
 fn owned_cached_popover_request_stays_visible_during_view_cache_reuse() {
-    let mut app = App::new();
+    let mut app = Application::new();
     let mut ui = UiTree::new();
     let mut services = FakeServices::default();
     let window = AppWindowId::default();
@@ -1145,7 +1145,7 @@ fn owned_cached_popover_request_stays_visible_during_view_cache_reuse() {
 
 #[test]
 fn owned_cached_tooltip_request_is_pruned_immediately_when_request_owner_is_removed() {
-    let mut app = App::new();
+    let mut app = Application::new();
     let mut ui = UiTree::new();
     let mut services = FakeServices::default();
     let window = AppWindowId::default();
@@ -1245,7 +1245,7 @@ fn owned_cached_tooltip_request_is_pruned_immediately_when_request_owner_is_remo
 
 #[test]
 fn owned_cached_tooltip_request_stays_visible_during_view_cache_reuse() {
-    let mut app = App::new();
+    let mut app = Application::new();
     let mut ui = UiTree::new();
     let mut services = FakeServices::default();
     let window = AppWindowId::default();
@@ -1337,15 +1337,15 @@ fn owned_cached_tooltip_request_stays_visible_during_view_cache_reuse() {
 
 #[test]
 fn owned_cached_toast_layer_request_is_pruned_when_request_owner_is_removed() {
-    let mut app = App::new();
+    let mut app = Application::new();
     let mut ui = UiTree::new();
     let mut services = FakeServices::default();
     let window = AppWindowId::default();
     ui.set_window(window);
 
     let store = crate::OverlayController::toast_store(&mut app);
-    let _ = crate::OverlayController::toast_action(
-        &mut UiActionHostAdapter { app: &mut app },
+    let _ = crate::OverlayController::show_toast(
+        &mut app,
         store.clone(),
         window,
         ToastRequest::new("Hello"),
@@ -1425,7 +1425,7 @@ fn owned_cached_toast_layer_request_is_pruned_when_request_owner_is_removed() {
 
 #[test]
 fn owned_cached_toast_layer_request_stays_visible_during_view_cache_reuse() {
-    let mut app = App::new();
+    let mut app = Application::new();
     let mut ui = UiTree::new();
     let mut services = FakeServices::default();
     let window = AppWindowId::default();
@@ -1433,8 +1433,8 @@ fn owned_cached_toast_layer_request_stays_visible_during_view_cache_reuse() {
     ui.set_view_cache_enabled(true);
 
     let store = crate::OverlayController::toast_store(&mut app);
-    let _ = crate::OverlayController::toast_action(
-        &mut UiActionHostAdapter { app: &mut app },
+    let _ = crate::OverlayController::show_toast(
+        &mut app,
         store.clone(),
         window,
         ToastRequest::new("Hello"),

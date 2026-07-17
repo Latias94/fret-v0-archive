@@ -1,14 +1,14 @@
 use fret_core::{Point, Px, Rect};
 use fret_runtime::Model;
-use fret_ui::{ElementContext, UiHost};
+use fret_ui::ElementContext;
 
 use crate::declarative::ModelWatchExt;
 use crate::declarative::scheduling;
 use crate::imui::TooltipOptions;
 use crate::primitives::tooltip as radix_tooltip;
 
-pub(super) fn update_tooltip_runtime_interaction<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn update_tooltip_runtime_interaction(
+    cx: &mut ElementContext<'_>,
     trigger_hovered_raw: bool,
     trigger_focused: bool,
     anchor_bounds: Option<Rect>,

@@ -1,13 +1,11 @@
 use fret_runtime::ActionId;
-use fret_ui::action::{ActionCx, ActivateReason, UiActionHost};
+use fret_ui::action::{ActionCx, ActivateReason};
 
 /// Dispatch a unit action through the existing runtime command pipeline.
 pub(crate) fn dispatch_action(
-    host: &mut dyn UiActionHost,
-    action_cx: ActionCx,
+    action_cx: &mut ActionCx<'_>,
     reason: ActivateReason,
     action: &ActionId,
 ) {
-    host.record_pending_command_dispatch_source(action_cx, action, reason);
-    host.dispatch_command(Some(action_cx.window), action.clone());
+    let _ = action_cx.dispatch_command(action.clone(), reason);
 }

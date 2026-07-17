@@ -1,5 +1,3 @@
-use fret_ui::UiHost;
-
 use crate::imui::{ImUiFacade, ResponseExt, TooltipOptions, UiWriterImUiFacadeExt};
 use crate::primitives::tooltip as radix_tooltip;
 
@@ -13,7 +11,7 @@ use interaction::update_tooltip_runtime_interaction;
 use layout::resolve_tooltip_runtime_layout;
 use models::prepare_tooltip_runtime_models;
 
-pub(in crate::imui) fn tooltip_with_options<H: UiHost, W: UiWriterImUiFacadeExt<H> + ?Sized>(
+pub(in crate::imui) fn tooltip_with_options<H, W: UiWriterImUiFacadeExt<H> + ?Sized>(
     ui: &mut W,
     id: &str,
     trigger: ResponseExt,

@@ -8,12 +8,12 @@ use fret_ui_kit::declarative::style as decl_style;
 use fret_ui_kit::declarative::text as decl_text;
 use fret_ui_shadcn::{facade as shadcn, prelude::*};
 
-fn detail_card<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn detail_card(
+    cx: &mut ElementContext<'_>,
     test_id: &'static str,
     title: &'static str,
     detail: &'static str,
-) -> impl IntoUiElement<H> + use<H> {
+) -> impl IntoUiElement + use<> {
     let theme = Theme::global(&*cx.app).snapshot();
     let props = decl_style::container_props(
         &theme,

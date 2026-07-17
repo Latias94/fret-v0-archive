@@ -1,5 +1,5 @@
-use fret_app::App;
 use fret_core::FrameId;
+use fret_runtime::Application;
 
 #[derive(Clone, Copy)]
 pub(super) struct WindowRedrawTextDiagnosticsMode {
@@ -37,7 +37,7 @@ pub(super) fn begin_window_redraw_text_diagnostics_frame(
 }
 
 pub(super) fn publish_window_redraw_text_diagnostics(
-    app: &mut App,
+    app: &mut Application,
     renderer: &fret_render::Renderer,
     frame_id: FrameId,
     mode: WindowRedrawTextDiagnosticsMode,

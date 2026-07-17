@@ -8,7 +8,7 @@ use fret_ui::element::{
     AnyElement, ContainerProps, LayoutStyle, PressableA11y, PressableKeyActivation, PressableProps,
     SemanticsDecoration, SemanticsProps, TextProps,
 };
-use fret_ui::{ElementContext, Invalidation, Theme, UiHost};
+use fret_ui::{ElementContext, Invalidation, Theme};
 use fret_ui_kit::declarative::icon as decl_icon;
 use fret_ui_kit::declarative::style as decl_style;
 use fret_ui_kit::typography;
@@ -131,7 +131,7 @@ impl SourcesBlock {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
         let root_layout = decl_style::layout_style(&theme, self.layout);
         let excerpt_color = theme
@@ -240,8 +240,8 @@ impl SourcesBlock {
                             text: item.title.clone(),
                         };
 
-                        let on_activate: OnActivate = Arc::new(move |host, cx, reason| {
-                            handler(host, cx, reason, link.clone());
+                        let on_activate: OnActivate = Arc::new(move |host, reason| {
+                            handler(host, reason, link.clone());
                         });
 
                         let link_test_id = row_test_id
@@ -486,8 +486,8 @@ impl SourcesBlock {
 mod tests {
     use super::*;
 
-    use fret_app::App;
     use fret_core::{AppWindowId, Point, Rect, Size};
+    use fret_runtime::Application;
     use fret_ui::element::{ElementKind, Length, PressableProps};
 
     fn bounds() -> Rect {
@@ -522,10 +522,10 @@ mod tests {
     #[test]
     fn sources_block_item_title_can_shrink_within_row() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let title =
             "A very long cited source title that should truncate instead of overflowing the row";
-        let on_open_url: fret_markdown::OnLinkActivate = Arc::new(|_, _, _, _| {});
+        let on_open_url: fret_markdown::OnLinkActivate = Arc::new(|_, _, _| {});
 
         let el = fret_ui::elements::with_element_cx(&mut app, window, bounds(), "sources", |cx| {
             SourcesBlock::new([SourceItem::new("source-1", title)
@@ -556,7 +556,7 @@ mod tests {
     #[test]
     fn sources_block_trigger_label_can_shrink_within_row() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let title =
             "Used {count} sources with a very long trigger title that should truncate cleanly";
         let resolved = "Used 1 sources with a very long trigger title that should truncate cleanly";
@@ -585,7 +585,7 @@ mod tests {
     #[test]
     fn sources_block_uses_shared_xs_typography_preset() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let title = "Alpha";
         let excerpt = "Supporting excerpt text.";
         let trigger = "Used 1 sources";

@@ -6,7 +6,7 @@ use fret_ui::element::{
     AnyElement, ContainerProps, CrossAlign, ElementKind, FlexProps, LayoutStyle, Length, MainAlign,
     SizeStyle, SpacingLength,
 };
-use fret_ui::{ElementContext, Invalidation, Theme, UiHost};
+use fret_ui::{ElementContext, Invalidation, Theme};
 
 use crate::primitives::EditorTokenKeys;
 use crate::primitives::colors::{
@@ -68,17 +68,16 @@ fn can_inline_single_content_child(
     content_test_id.is_none() || element_root_test_id(element).is_none()
 }
 
-pub(super) fn inspector_panel_element<H, Toolbar, Contents>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn inspector_panel_element<Toolbar, Contents>(
+    cx: &mut ElementContext<'_>,
     search: Option<Model<String>>,
     options: InspectorPanelOptions,
     toolbar: Toolbar,
     contents: Contents,
 ) -> AnyElement
 where
-    H: UiHost,
-    Toolbar: FnOnce(&mut ElementContext<'_, H>, &InspectorPanelCx) -> Vec<AnyElement>,
-    Contents: FnOnce(&mut ElementContext<'_, H>, &InspectorPanelCx) -> Vec<AnyElement>,
+    Toolbar: FnOnce(&mut ElementContext<'_>, &InspectorPanelCx) -> Vec<AnyElement>,
+    Contents: FnOnce(&mut ElementContext<'_>, &InspectorPanelCx) -> Vec<AnyElement>,
 {
     cx.scope(|cx| {
         let (

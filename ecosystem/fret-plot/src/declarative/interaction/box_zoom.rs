@@ -4,8 +4,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use fret_core::{Event, MouseButton, Point, Px, Rect, Size};
-use fret_runtime::Model;
-use fret_ui::UiHost;
+use fret_runtime::{Application, Model};
 
 use crate::cartesian::AxisScale;
 use crate::input_map::{ModifierKey, ModifiersMask, PlotInputMap};
@@ -31,8 +30,8 @@ pub(in crate::declarative) struct LinePlotBoxZoomSession {
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(in crate::declarative) fn handle_line_plot_box_zoom_event<H: UiHost>(
-    app: &mut H,
+pub(in crate::declarative) fn handle_line_plot_box_zoom_event(
+    app: &mut Application,
     state: &Model<PlotState>,
     box_zoom_session: &Rc<RefCell<Option<LinePlotBoxZoomSession>>>,
     active_selection: &Rc<Cell<Option<LinePlotSelectionOverlay>>>,

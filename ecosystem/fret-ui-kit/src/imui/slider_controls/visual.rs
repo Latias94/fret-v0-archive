@@ -1,11 +1,11 @@
 use std::sync::Arc;
 
 use fret_core::{Corners, Px};
+use fret_ui::ElementContext;
 use fret_ui::element::{AnyElement, ContainerProps, Length, MainAlign};
-use fret_ui::{ElementContext, UiHost};
 
-pub(super) fn slider_children<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn slider_children(
+    cx: &mut ElementContext<'_>,
     label: Arc<str>,
     current: f32,
     progress: f32,

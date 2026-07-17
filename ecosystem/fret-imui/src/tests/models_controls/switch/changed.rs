@@ -11,7 +11,7 @@ fn switch_model_reports_changed_once_after_click() {
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
 
@@ -58,7 +58,7 @@ fn switch_model_reports_changed_once_after_click() {
     let at = first_child_point(&ui, root);
     click_at(&mut ui, &mut app, &mut services, at);
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let changed_out = changed.clone();
     let value_out = value.clone();
     let _root = run_frame(
@@ -94,7 +94,7 @@ fn switch_model_reports_changed_once_after_click() {
     assert!(changed.get());
     assert!(value.get());
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let changed_out = changed.clone();
     let value_out = value.clone();
     let _root = run_frame(

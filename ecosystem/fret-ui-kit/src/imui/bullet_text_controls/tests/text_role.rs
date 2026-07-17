@@ -3,7 +3,7 @@ use super::*;
 #[test]
 fn bullet_text_uses_shared_compact_paragraph_role() {
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
 
     let el = elements::with_element_cx(&mut app, window, test_bounds(), "test", |cx| {
         bullet_text_element(

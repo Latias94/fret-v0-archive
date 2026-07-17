@@ -28,9 +28,6 @@ slotmap.workspace = true
 serde = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }
 
-[dev-dependencies]
-fret-app = { version = "0.1.0", path = "../../crates/fret-app" }
-
 [lints.clippy]
 arc_with_non_send_sync = "allow"
 field_reassign_with_default = "allow"

@@ -11,7 +11,7 @@ fn tree_node_activate_shortcut_preserves_shift_f10_context_menu_request() {
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
 
@@ -57,7 +57,7 @@ fn tree_node_activate_shortcut_preserves_shift_f10_context_menu_request() {
     let at = first_child_point(&ui, root);
     click_at(&mut ui, &mut app, &mut services, at);
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let requested_out = requested.clone();
     let _root = run_frame(
         &mut ui,
@@ -99,7 +99,7 @@ fn tree_node_activate_shortcut_preserves_shift_f10_context_menu_request() {
         },
     );
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let requested_out = requested.clone();
     let _root = run_frame(
         &mut ui,
@@ -130,7 +130,7 @@ fn tree_node_activate_shortcut_preserves_shift_f10_context_menu_request() {
     );
     assert!(requested.get());
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let requested_out = requested.clone();
     let _root = run_frame(
         &mut ui,

@@ -33,19 +33,19 @@ fn web_vs_fret_layout_accordion_demo_geometry_light() {
     );
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
         &mut app,
         fret_ui_shadcn::facade::themes::ShadcnBaseColor::Neutral,
         fret_ui_shadcn::facade::themes::ShadcnColorScheme::Light,
     );
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = StyleAwareServices::default();
 
     let default_value = Some(Arc::from("item-1"));
-    let render = |cx: &mut fret_ui::ElementContext<'_, App>| {
+    let render = |cx: &mut fret_ui::ElementContext<'_>| {
         use fret_ui_shadcn::prelude::Space;
         use shadcn::{Accordion, AccordionContent, AccordionItem, AccordionTrigger};
 
@@ -251,19 +251,19 @@ fn web_vs_fret_layout_accordion_demo_geometry_dark() {
     );
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
         &mut app,
         fret_ui_shadcn::facade::themes::ShadcnBaseColor::Neutral,
         fret_ui_shadcn::facade::themes::ShadcnColorScheme::Dark,
     );
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = StyleAwareServices::default();
 
     let default_value = Some(Arc::from("item-1"));
-    let render = |cx: &mut fret_ui::ElementContext<'_, App>| {
+    let render = |cx: &mut fret_ui::ElementContext<'_>| {
         use fret_ui_shadcn::prelude::Space;
         use shadcn::{Accordion, AccordionContent, AccordionItem, AccordionTrigger};
 

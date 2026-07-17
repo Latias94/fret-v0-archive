@@ -1,6 +1,6 @@
 use fret_core::{Edges, Px};
+use fret_ui::ElementContext;
 use fret_ui::element::{AnyElement, ContainerProps, LayoutStyle, Length, Overflow};
-use fret_ui::{ElementContext, UiHost};
 
 use crate::imui::TableColumnWidth;
 
@@ -13,8 +13,8 @@ pub(super) fn table_cell_padding() -> Edges {
     }
 }
 
-pub(super) fn pack_cell_children<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn pack_cell_children(
+    cx: &mut ElementContext<'_>,
     children: Vec<AnyElement>,
 ) -> AnyElement {
     match children.len() {
@@ -29,7 +29,7 @@ pub(super) fn pack_cell_children<H: UiHost>(
     }
 }
 
-pub(super) fn empty_cell<H: UiHost>(cx: &mut ElementContext<'_, H>) -> AnyElement {
+pub(super) fn empty_cell(cx: &mut ElementContext<'_>) -> AnyElement {
     cx.container(ContainerProps::default(), |_cx| Vec::new())
 }
 

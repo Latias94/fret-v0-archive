@@ -33,7 +33,7 @@ fn speech_input_builder_surface_table(cx: &mut AppComponentCx<'_>) -> impl UiChi
             [
                 "SpeechInput",
                 "on_listening_change",
-                "Arc<Fn(&mut UiActionHost, ActionCx, bool)>",
+                "Arc<Fn(&mut ActionCx<'_>, bool)>",
                 "None",
                 "Intent seam fired when the button toggles. App code starts/stops capture and kicks off transcription work here.",
             ],

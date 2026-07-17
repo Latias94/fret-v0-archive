@@ -8,8 +8,8 @@ use fret_ui_kit::imui::{
 };
 
 fn current_focus_test_id(
-    ui: &mut UiTree<TestHost>,
-    app: &mut TestHost,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut FakeTextService,
     bounds: Rect,
 ) -> Option<String> {

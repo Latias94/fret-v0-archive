@@ -10,13 +10,13 @@ use std::sync::Arc;
 
 use fret_core::SemanticsRole;
 use fret_runtime::Model;
+use fret_ui::ElementContext;
 use fret_ui::element::{
     AnyElement, ElementKind, LayoutStyle, PressableA11y, PressableKeyActivation, PressableProps,
     PressableState, RovingFlexProps, RovingFocusProps, SemanticsDecoration, SemanticsProps,
     StackProps,
 };
 use fret_ui::elements::GlobalElementId;
-use fret_ui::{ElementContext, UiHost};
 
 use crate::declarative::ModelWatchExt;
 use crate::declarative::action_hooks::ActionHooksExt as _;
@@ -132,8 +132,8 @@ pub fn tab_stop_index_multiple(
 
 /// Returns a single-select open item model that behaves like Radix `useControllableState` (`value` /
 /// `defaultValue`).
-pub fn accordion_use_single_model<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn accordion_use_single_model(
+    cx: &mut ElementContext<'_>,
     controlled: Option<Model<Option<Arc<str>>>>,
     default_value: impl FnOnce() -> Option<Arc<str>>,
 ) -> crate::primitives::controllable_state::ControllableModel<Option<Arc<str>>> {
@@ -142,8 +142,8 @@ pub fn accordion_use_single_model<H: UiHost>(
 
 /// Returns a multi-select open items model that behaves like Radix `useControllableState` (`value` /
 /// `defaultValue`).
-pub fn accordion_use_multiple_model<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn accordion_use_multiple_model(
+    cx: &mut ElementContext<'_>,
     controlled: Option<Model<Vec<Arc<str>>>>,
     default_value: impl FnOnce() -> Vec<Arc<str>>,
 ) -> crate::primitives::controllable_state::ControllableModel<Vec<Arc<str>>> {
@@ -187,8 +187,8 @@ impl AccordionRoot {
     /// Notes:
     /// - The internal model (uncontrolled mode) is stored in element state at the call site.
     /// - Call this from a stable subtree (key the root node if you need state to survive reordering).
-    pub fn single_controllable<H: UiHost>(
-        cx: &mut ElementContext<'_, H>,
+    pub fn single_controllable(
+        cx: &mut ElementContext<'_>,
         controlled: Option<Model<Option<Arc<str>>>>,
         default_value: impl FnOnce() -> Option<Arc<str>>,
     ) -> Self {
@@ -215,8 +215,8 @@ impl AccordionRoot {
     /// Notes:
     /// - The internal model (uncontrolled mode) is stored in element state at the call site.
     /// - Call this from a stable subtree (key the root node if you need state to survive reordering).
-    pub fn multiple_controllable<H: UiHost>(
-        cx: &mut ElementContext<'_, H>,
+    pub fn multiple_controllable(
+        cx: &mut ElementContext<'_>,
         controlled: Option<Model<Vec<Arc<str>>>>,
         default_value: impl FnOnce() -> Vec<Arc<str>>,
     ) -> Self {
@@ -276,7 +276,7 @@ impl AccordionRoot {
         AccordionContent::new(value)
     }
 
-    pub fn is_item_open<H: UiHost>(&self, cx: &mut ElementContext<'_, H>, value: &str) -> bool {
+    pub fn is_item_open(&self, cx: &mut ElementContext<'_>, value: &str) -> bool {
         match self.kind {
             AccordionKind::Single => cx
                 .watch_model(
@@ -310,8 +310,8 @@ mod tests {
 
     use std::cell::Cell;
 
-    use fret_app::App;
     use fret_core::{AppWindowId, Point, Px, Rect, Size};
+    use fret_runtime::Application;
     use fret_ui::element::{ElementKind, PressableKeyActivation, PressableProps};
 
     fn bounds() -> Rect {
@@ -324,7 +324,7 @@ mod tests {
     #[test]
     fn accordion_use_single_model_prefers_controlled_and_does_not_call_default() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let b = bounds();
 
         let controlled = app.models_mut().insert(Some(Arc::from("a")));
@@ -345,7 +345,7 @@ mod tests {
     #[test]
     fn accordion_use_multiple_model_prefers_controlled_and_does_not_call_default() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let b = bounds();
 
         let controlled = app.models_mut().insert(vec![Arc::from("a")]);
@@ -366,7 +366,7 @@ mod tests {
     #[test]
     fn apply_accordion_trigger_controls_sets_controls_on_pressable() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let b = bounds();
 
         fret_ui::elements::with_element_cx(&mut app, window, b, "test", |cx| {
@@ -391,7 +391,7 @@ mod tests {
     #[test]
     fn apply_accordion_trigger_aria_disabled_suppresses_keyboard_activation_on_pressable() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let b = bounds();
 
         fret_ui::elements::with_element_cx(&mut app, window, b, "test", |cx| {
@@ -431,7 +431,7 @@ mod tests {
     #[test]
     fn accordion_list_orientation_vertical_sets_roving_axis_vertical() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let b = bounds();
 
         let open: Model<Option<Arc<str>>> = app.models_mut().insert(None);
@@ -441,7 +441,7 @@ mod tests {
             let values: Arc<[Arc<str>]> = Arc::from(vec![Arc::from("a")].into_boxed_slice());
             let disabled: Arc<[bool]> = Arc::from(vec![false].into_boxed_slice());
             let list = root.list(values, disabled);
-            let el = list.into_element(cx, RovingFlexProps::default(), |_cx| {
+            let el = list.into_element::<_, _>(cx, RovingFlexProps::default(), |_cx| {
                 Vec::<AnyElement>::new()
             });
 
@@ -459,7 +459,7 @@ mod tests {
     #[test]
     fn accordion_list_orientation_horizontal_sets_roving_axis_horizontal() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let b = bounds();
 
         let open: Model<Option<Arc<str>>> = app.models_mut().insert(None);
@@ -469,7 +469,7 @@ mod tests {
             let values: Arc<[Arc<str>]> = Arc::from(vec![Arc::from("a")].into_boxed_slice());
             let disabled: Arc<[bool]> = Arc::from(vec![false].into_boxed_slice());
             let list = root.list(values, disabled);
-            let el = list.into_element(cx, RovingFlexProps::default(), |_cx| {
+            let el = list.into_element::<_, _>(cx, RovingFlexProps::default(), |_cx| {
                 Vec::<AnyElement>::new()
             });
 
@@ -508,7 +508,7 @@ impl AccordionList {
         self
     }
 
-    pub fn tab_stop_index<H: UiHost>(&self, cx: &mut ElementContext<'_, H>) -> Option<usize> {
+    pub fn tab_stop_index(&self, cx: &mut ElementContext<'_>) -> Option<usize> {
         let disabled: Vec<bool> = self.disabled.iter().copied().collect();
         match self.root.kind {
             AccordionKind::Single => {
@@ -546,15 +546,15 @@ impl AccordionList {
     /// - This does not apply any visual skin. Pass `flex` / `layout` via `RovingFlexProps`.
     /// - Accordion selection is activation-driven: focus movement does not toggle open state.
     #[track_caller]
-    pub fn into_element<H: UiHost, I, T>(
+    pub fn into_element<I, T>(
         self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         mut props: RovingFlexProps,
-        f: impl FnOnce(&mut ElementContext<'_, H>) -> I,
+        f: impl FnOnce(&mut ElementContext<'_>) -> I,
     ) -> AnyElement
     where
         I: IntoIterator<Item = T>,
-        T: IntoUiElement<H>,
+        T: IntoUiElement,
     {
         props.flex.direction = match self.root.orientation {
             AccordionOrientation::Vertical => fret_core::Axis::Vertical,
@@ -656,16 +656,16 @@ impl AccordionTrigger {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost, I, T>(
+    pub fn into_element<I, T>(
         self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         root: &AccordionRoot,
         props: PressableProps,
-        f: impl FnOnce(&mut ElementContext<'_, H>, bool) -> I,
+        f: impl FnOnce(&mut ElementContext<'_>, bool) -> I,
     ) -> AnyElement
     where
         I: IntoIterator<Item = T>,
-        T: IntoUiElement<H>,
+        T: IntoUiElement,
     {
         self.into_element_with_id_props(cx, root, props, move |cx, open, _st, _id, props| {
             (props, f(cx, open))
@@ -673,13 +673,13 @@ impl AccordionTrigger {
     }
 
     #[track_caller]
-    pub fn into_element_with_id_props<H: UiHost, I, T>(
+    pub fn into_element_with_id_props<I, T>(
         self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         root: &AccordionRoot,
         mut props: PressableProps,
         f: impl FnOnce(
-            &mut ElementContext<'_, H>,
+            &mut ElementContext<'_>,
             bool,
             PressableState,
             GlobalElementId,
@@ -688,7 +688,7 @@ impl AccordionTrigger {
     ) -> AnyElement
     where
         I: IntoIterator<Item = T>,
-        T: IntoUiElement<H>,
+        T: IntoUiElement,
     {
         let value = self.value.clone();
         let label = self.label.clone().unwrap_or_else(|| value.clone());
@@ -705,9 +705,9 @@ impl AccordionTrigger {
                         .clone();
                     let value = value.clone();
                     let collapsible = root.collapsible;
-                    cx.pressable_add_on_activate(Arc::new(move |host, _cx, _reason| {
+                    cx.pressable_add_on_activate(Arc::new(move |host, _reason| {
                         let value = value.clone();
-                        let _ = host.models_mut().update(&model, |open| {
+                        host.update_model(&model, |open| {
                             let is_same = open.as_deref().is_some_and(|cur| cur == value.as_ref());
                             if is_same {
                                 if collapsible {
@@ -761,15 +761,15 @@ impl AccordionContent {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost, I, T>(
+    pub fn into_element<I, T>(
         self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         root: &AccordionRoot,
-        f: impl FnOnce(&mut ElementContext<'_, H>, bool) -> I,
+        f: impl FnOnce(&mut ElementContext<'_>, bool) -> I,
     ) -> Option<AnyElement>
     where
         I: IntoIterator<Item = T>,
-        T: IntoUiElement<H>,
+        T: IntoUiElement,
     {
         let open = root.is_item_open(cx, self.value.as_ref());
         if !open && !self.force_mount {

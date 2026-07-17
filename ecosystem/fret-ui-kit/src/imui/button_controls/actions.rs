@@ -1,15 +1,11 @@
 use std::{any::Any, sync::Arc};
 
 use fret_runtime::ActionId;
-use fret_ui::UiHost;
 
 use super::super::{ButtonOptions, ResponseExt, UiWriterImUiFacadeExt};
 use super::{behavior, entry};
 
-pub(in crate::imui) fn action_button_with_options<
-    H: UiHost,
-    W: UiWriterImUiFacadeExt<H> + ?Sized,
->(
+pub(in crate::imui) fn action_button_with_options<H, W: UiWriterImUiFacadeExt<H> + ?Sized>(
     ui: &mut W,
     label: Arc<str>,
     action: ActionId,
@@ -27,7 +23,7 @@ pub(in crate::imui) fn action_button_with_options<
 }
 
 pub(in crate::imui) fn action_payload_button_with_options<
-    H: UiHost,
+    H,
     W: UiWriterImUiFacadeExt<H> + ?Sized,
     T,
 >(

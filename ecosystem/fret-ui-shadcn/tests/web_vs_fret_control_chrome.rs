@@ -1,9 +1,9 @@
-use fret_app::App;
 use fret_core::{
     AppWindowId, Color, Corners, Event, FrameId, KeyCode, Modifiers, Paint, Point, Px, Rect, Scene,
     SceneOp, SemanticsRole, Size as CoreSize,
 };
 use fret_icons::ids;
+use fret_runtime::Application;
 use fret_ui::element::{CrossAlign, LayoutStyle, Length, RowProps, SizeStyle};
 use fret_ui::tree::UiTree;
 use fret_ui_kit::ChromeRefinement;
@@ -277,7 +277,7 @@ impl fret_core::MaterialService for FakeServices {
     }
 }
 
-fn setup_app_with_shadcn_theme(app: &mut App) {
+fn setup_app_with_shadcn_theme(app: &mut Application) {
     setup_app_with_shadcn_theme_scheme(
         app,
         fret_ui_shadcn::facade::themes::ShadcnColorScheme::Light,
@@ -285,7 +285,7 @@ fn setup_app_with_shadcn_theme(app: &mut App) {
 }
 
 fn setup_app_with_shadcn_theme_scheme(
-    app: &mut App,
+    app: &mut Application,
     scheme: fret_ui_shadcn::facade::themes::ShadcnColorScheme,
 ) {
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
@@ -296,14 +296,14 @@ fn setup_app_with_shadcn_theme_scheme(
 }
 
 fn render_and_paint(
-    render: impl Fn(&mut fret_ui::ElementContext<'_, App>) -> Vec<fret_ui::element::AnyElement>,
+    render: impl Fn(&mut fret_ui::ElementContext<'_>) -> Vec<fret_ui::element::AnyElement>,
 ) -> (fret_core::SemanticsSnapshot, Scene) {
     render_and_paint_in_bounds(CoreSize::new(Px(1024.0), Px(768.0)), render)
 }
 
 fn render_and_paint_with_theme_scheme(
     scheme: fret_ui_shadcn::facade::themes::ShadcnColorScheme,
-    render: impl Fn(&mut fret_ui::ElementContext<'_, App>) -> Vec<fret_ui::element::AnyElement>,
+    render: impl Fn(&mut fret_ui::ElementContext<'_>) -> Vec<fret_ui::element::AnyElement>,
 ) -> (fret_core::SemanticsSnapshot, Scene) {
     render_and_paint_in_bounds_with_theme_scheme(
         CoreSize::new(Px(1024.0), Px(768.0)),
@@ -314,7 +314,7 @@ fn render_and_paint_with_theme_scheme(
 
 fn render_and_paint_in_bounds(
     size: CoreSize,
-    render: impl Fn(&mut fret_ui::ElementContext<'_, App>) -> Vec<fret_ui::element::AnyElement>,
+    render: impl Fn(&mut fret_ui::ElementContext<'_>) -> Vec<fret_ui::element::AnyElement>,
 ) -> (fret_core::SemanticsSnapshot, Scene) {
     render_and_paint_in_bounds_with_theme_scheme(
         size,
@@ -326,14 +326,14 @@ fn render_and_paint_in_bounds(
 fn render_and_paint_in_bounds_with_theme_scheme(
     size: CoreSize,
     scheme: fret_ui_shadcn::facade::themes::ShadcnColorScheme,
-    render: impl Fn(&mut fret_ui::ElementContext<'_, App>) -> Vec<fret_ui::element::AnyElement>,
+    render: impl Fn(&mut fret_ui::ElementContext<'_>) -> Vec<fret_ui::element::AnyElement>,
 ) -> (fret_core::SemanticsSnapshot, Scene) {
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme_scheme(&mut app, scheme);
     app.set_frame_id(FrameId(1));
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
 
@@ -362,15 +362,15 @@ fn render_and_paint_in_bounds_with_theme_scheme(
 
 fn render_and_paint_with_focus_in_bounds(
     size: CoreSize,
-    render: impl Fn(&mut fret_ui::ElementContext<'_, App>) -> Vec<fret_ui::element::AnyElement>,
+    render: impl Fn(&mut fret_ui::ElementContext<'_>) -> Vec<fret_ui::element::AnyElement>,
     focus: impl FnOnce(&fret_core::SemanticsSnapshot) -> fret_core::NodeId,
 ) -> (fret_core::SemanticsSnapshot, Scene) {
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme(&mut app);
     app.set_frame_id(FrameId(1));
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
 

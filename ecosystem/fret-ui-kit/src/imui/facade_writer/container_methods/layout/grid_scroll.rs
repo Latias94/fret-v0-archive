@@ -1,6 +1,6 @@
 use super::super::*;
 
-pub(in crate::imui::facade_writer) fn grid<H: UiHost, W>(
+pub(in crate::imui::facade_writer) fn grid<H, W>(
     ui: &mut W,
     build_focus: BuildFocus,
     f: impl for<'cx2, 'a2> FnOnce(&mut ImUiFacade<'cx2, 'a2, H>),
@@ -10,7 +10,7 @@ pub(in crate::imui::facade_writer) fn grid<H: UiHost, W>(
     grid_with_options(ui, build_focus, GridOptions::default(), f);
 }
 
-pub(in crate::imui::facade_writer) fn grid_with_options<H: UiHost, W>(
+pub(in crate::imui::facade_writer) fn grid_with_options<H, W>(
     ui: &mut W,
     build_focus: BuildFocus,
     options: GridOptions,
@@ -22,7 +22,7 @@ pub(in crate::imui::facade_writer) fn grid_with_options<H: UiHost, W>(
     ui.add(element);
 }
 
-pub(in crate::imui::facade_writer) fn scroll<H: UiHost, W>(
+pub(in crate::imui::facade_writer) fn scroll<H, W>(
     ui: &mut W,
     build_focus: BuildFocus,
     f: impl for<'cx2, 'a2> FnOnce(&mut ImUiFacade<'cx2, 'a2, H>),
@@ -32,7 +32,7 @@ pub(in crate::imui::facade_writer) fn scroll<H: UiHost, W>(
     scroll_with_options(ui, build_focus, ScrollOptions::default(), f);
 }
 
-pub(in crate::imui::facade_writer) fn scroll_with_options<H: UiHost, W>(
+pub(in crate::imui::facade_writer) fn scroll_with_options<H, W>(
     ui: &mut W,
     build_focus: BuildFocus,
     options: ScrollOptions,

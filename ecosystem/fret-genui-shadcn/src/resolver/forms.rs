@@ -2,18 +2,18 @@ use std::sync::Arc;
 
 use fret_genui_core::props::ResolvedProps;
 use fret_genui_core::spec::ElementKey;
+use fret_ui::ElementContext;
 use fret_ui::action::{ActivateReason, OnActivate, OnKeyDown};
 use fret_ui::element::AnyElement;
-use fret_ui::{ElementContext, UiHost};
 use fret_ui_shadcn::facade as shadcn;
 use serde_json::Value;
 
 use super::ShadcnResolver;
 
 impl ShadcnResolver {
-    pub(super) fn render_label<H: UiHost>(
+    pub(super) fn render_label(
         &mut self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         resolved_props: &serde_json::Map<String, serde_json::Value>,
         children: Vec<AnyElement>,
     ) -> AnyElement {
@@ -34,9 +34,9 @@ impl ShadcnResolver {
         }
     }
 
-    pub(super) fn render_input<H: UiHost>(
+    pub(super) fn render_input(
         &mut self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         key: &ElementKey,
         props: &ResolvedProps,
         children: Vec<AnyElement>,
@@ -155,9 +155,9 @@ impl ShadcnResolver {
         .into_element(cx)
     }
 
-    pub(super) fn render_textarea<H: UiHost>(
+    pub(super) fn render_textarea(
         &mut self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         key: &ElementKey,
         props: &ResolvedProps,
         children: Vec<AnyElement>,
@@ -272,9 +272,9 @@ impl ShadcnResolver {
         .into_element(cx)
     }
 
-    pub(super) fn render_form<H: UiHost>(
+    pub(super) fn render_form(
         &mut self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         _key: &ElementKey,
         children: Vec<AnyElement>,
         on_event: &dyn Fn(&str) -> Option<OnActivate>,
@@ -288,7 +288,7 @@ impl ShadcnResolver {
             .into_element(cx);
 
         if let Some(on_submit) = on_submit {
-            let handler: OnKeyDown = Arc::new(move |host, acx, down| {
+            let handler: OnKeyDown = Arc::new(move |acx, down| {
                 let enter = matches!(
                     down.key,
                     fret_core::KeyCode::Enter | fret_core::KeyCode::NumpadEnter
@@ -296,7 +296,7 @@ impl ShadcnResolver {
                 if !enter || down.repeat || down.modifiers != fret_core::Modifiers::default() {
                     return false;
                 }
-                on_submit(host, acx, ActivateReason::Keyboard);
+                on_submit(acx.as_action(), ActivateReason::Keyboard);
                 true
             });
             cx.key_on_key_down_for(out.id, handler);
@@ -305,9 +305,9 @@ impl ShadcnResolver {
         out
     }
 
-    pub(super) fn render_switch<H: UiHost>(
+    pub(super) fn render_switch(
         &mut self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         key: &ElementKey,
         props: &ResolvedProps,
         children: Vec<AnyElement>,

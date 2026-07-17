@@ -1,12 +1,12 @@
 use std::sync::Arc;
 
 use fret_core::Point;
-use fret_ui::{ElementContext, GlobalElementId, UiHost};
+use fret_ui::{ElementContext, GlobalElementId};
 
 use super::super::super::FloatingAreaState;
 
-pub(super) fn sync_floating_area_position_after_resize<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn sync_floating_area_position_after_resize(
+    cx: &mut ElementContext<'_>,
     window_id: GlobalElementId,
     id: &str,
     initial_position: Point,

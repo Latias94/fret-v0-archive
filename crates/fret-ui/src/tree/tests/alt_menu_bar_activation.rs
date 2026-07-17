@@ -19,7 +19,7 @@ fn alt_key_up_emits_focus_menu_bar_when_present() {
     focus_svc.set_present(window, true);
     app.set_global(focus_svc);
 
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let root = ui.create_node(TestStack);
@@ -75,7 +75,7 @@ fn alt_key_up_does_not_emit_when_canceled_by_other_key() {
     focus_svc.set_present(window, true);
     app.set_global(focus_svc);
 
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let root = ui.create_node(TestStack);

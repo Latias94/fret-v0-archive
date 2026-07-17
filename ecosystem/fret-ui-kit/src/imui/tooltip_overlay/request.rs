@@ -3,7 +3,7 @@ use std::sync::Arc;
 use crate::primitives::dismissable_layer::DismissReason;
 use fret_core::{Point, Rect, Size};
 use fret_runtime::Model;
-use fret_ui::{ElementContext, GlobalElementId, UiHost};
+use fret_ui::{ElementContext, GlobalElementId};
 
 use crate::OverlayPresence;
 use crate::imui::{ImUiFacade, TooltipOptions};
@@ -18,8 +18,8 @@ pub(super) struct TooltipOverlayRequestModels {
     pub(super) last_pointer: Model<Option<Point>>,
 }
 
-pub(super) fn request_tooltip_overlay<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn request_tooltip_overlay<H>(
+    cx: &mut ElementContext<'_>,
     tooltip_id: GlobalElementId,
     trigger_id: GlobalElementId,
     trigger_rect: Option<Rect>,
@@ -54,12 +54,10 @@ pub(super) fn request_tooltip_overlay<H: UiHost>(
     request.trigger = Some(trigger_id);
     request.dismissible_on_dismiss_request = Some(Arc::new({
         let close_requested = models.event_models.close_requested.clone();
-        move |host, action_cx, req| match req.reason {
+        move |host, req| match req.reason {
             DismissReason::Escape | DismissReason::OutsidePress { .. } => {
-                let _ = host
-                    .models_mut()
-                    .update(&close_requested, |value| *value = true);
-                host.request_redraw(action_cx.window);
+                let _ = host.update_model(&close_requested, |value| *value = true);
+                host.request_redraw();
             }
             _ => req.prevent_default(),
         }

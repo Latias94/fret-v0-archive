@@ -16,11 +16,11 @@ fn cross_window_drag_preview_ghost_transfers_between_windows() {
     let mut ui_b = UiTree::new();
     ui_b.set_window(window_b);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
 
-    let render_scene = |cx: &mut ElementContext<'_, TestHost>| {
+    let render_scene = |cx: &mut ElementContext<'_>| {
         crate::imui_raw(cx, |ui| {
             let source = ui.button_with_options(
                 "Asset",
@@ -54,7 +54,7 @@ fn cross_window_drag_preview_ghost_transfers_between_windows() {
                 },
             );
 
-            let _ = render_cross_window_drag_preview_ghosts(ui.cx_mut());
+            let _ = render_cross_window_drag_preview_ghosts::<Application>(ui.cx_mut());
         })
     };
 
@@ -112,7 +112,7 @@ fn cross_window_drag_preview_ghost_transfers_between_windows() {
         },
     );
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let _ = run_frame(
         &mut ui_a,
         &mut app,
@@ -150,7 +150,7 @@ fn cross_window_drag_preview_ghost_transfers_between_windows() {
     drag.cross_window_hover = true;
     drag.position = Point::new(Px(120.0), Px(72.0));
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let _ = run_frame(
         &mut ui_a,
         &mut app,
@@ -179,7 +179,7 @@ fn cross_window_drag_preview_ghost_transfers_between_windows() {
 
     app.cancel_drag(PointerId(0));
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let _ = run_frame(
         &mut ui_a,
         &mut app,

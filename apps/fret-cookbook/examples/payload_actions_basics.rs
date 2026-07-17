@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use fret::app::prelude::*;
 use fret::style::Space;
+use fret_runtime::Application;
 
 mod act {
     fret::payload_actions!([Remove(u64) = "cookbook.payload_actions.remove.v2"]);
@@ -27,7 +28,7 @@ struct Row {
 struct PayloadActionsView;
 
 impl View for PayloadActionsView {
-    fn init(_app: &mut App, _window: WindowId) -> Self {
+    fn init(_app: &mut Application, _window: WindowId) -> Self {
         Self
     }
 

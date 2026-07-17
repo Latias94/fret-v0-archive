@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use fret_core::{AppWindowId, Point, Px, Rect, Size, UiServices};
-use fret_runtime::{ModelHost, PlatformCapabilities};
+use fret_runtime::PlatformCapabilities;
 use fret_ui::UiTree;
 
 use super::{MATERIAL3_HEADLESS_SCALE_FACTORS_V1, MATERIAL3_HEADLESS_SCHEMES_V1, scale_segment};
@@ -11,7 +11,7 @@ use crate::support::{
         settle_material3_overlay_scene_snapshot_v1, settle_material3_scene_snapshot_v1,
         write_or_assert_material3_suite_for_test_v1,
     },
-    host::{FakeUiServices, TestHost},
+    host::{Application, FakeUiServices},
     layout::with_padding,
     theme::apply_material_theme,
 };
@@ -37,13 +37,13 @@ pub(crate) fn run_material3_headless_date_picker_suite_goldens_v1() {
 
             // Docked picker: non-overlay surface.
             {
-                let mut app = TestHost::default();
+                let mut app = Application::default();
                 app.set_global(PlatformCapabilities::default());
                 apply_material_theme(&mut app, mode, variant);
 
                 let window = AppWindowId::default();
                 let mut services = FakeUiServices;
-                let mut ui: UiTree<TestHost> = UiTree::new();
+                let mut ui: UiTree = UiTree::new();
                 ui.set_window(window);
 
                 let bounds = Rect::new(
@@ -56,26 +56,25 @@ pub(crate) fn run_material3_headless_date_picker_suite_goldens_v1() {
                     .insert(CalendarMonth::new(2026, Month::January));
                 let selected = app.models_mut().insert(Some(selected_date));
 
-                let render = move |ui: &mut UiTree<TestHost>,
-                                   app: &mut TestHost,
-                                   services: &mut dyn UiServices| {
-                    fret_ui::declarative::render_root(
-                        ui,
-                        app,
-                        services,
-                        window,
-                        bounds,
-                        "root",
-                        |cx| {
-                            let picker = DockedDatePicker::new(month.clone(), selected.clone())
-                                .variant(DatePickerVariant::Docked)
-                                .today(Some(today))
-                                .test_id("date-picker-docked")
-                                .into_element(cx);
-                            vec![with_padding(cx, Px(24.0), picker)]
-                        },
-                    )
-                };
+                let render =
+                    move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
+                        fret_ui::declarative::render_root(
+                            ui,
+                            app,
+                            services,
+                            window,
+                            bounds,
+                            "root",
+                            |cx| {
+                                let picker = DockedDatePicker::new(month.clone(), selected.clone())
+                                    .variant(DatePickerVariant::Docked)
+                                    .today(Some(today))
+                                    .test_id("date-picker-docked")
+                                    .into_element(cx);
+                                vec![with_padding(cx, Px(24.0), picker)]
+                            },
+                        )
+                    };
 
                 let message = format!(
                     "expected the Material3 docked date picker scene to be stable ({label}, {scale})"
@@ -98,13 +97,13 @@ pub(crate) fn run_material3_headless_date_picker_suite_goldens_v1() {
 
             // Modal picker: overlay + scrim + focus trap.
             {
-                let mut app = TestHost::default();
+                let mut app = Application::default();
                 app.set_global(PlatformCapabilities::default());
                 apply_material_theme(&mut app, mode, variant);
 
                 let window = AppWindowId::default();
                 let mut services = FakeUiServices;
-                let mut ui: UiTree<TestHost> = UiTree::new();
+                let mut ui: UiTree = UiTree::new();
                 ui.set_window(window);
 
                 let bounds = Rect::new(
@@ -118,36 +117,35 @@ pub(crate) fn run_material3_headless_date_picker_suite_goldens_v1() {
                     .insert(CalendarMonth::new(2026, Month::January));
                 let selected = app.models_mut().insert(Some(selected_date));
 
-                let render = move |ui: &mut UiTree<TestHost>,
-                                   app: &mut TestHost,
-                                   services: &mut dyn UiServices| {
-                    fret_ui::declarative::render_root(
-                        ui,
-                        app,
-                        services,
-                        window,
-                        bounds,
-                        "root",
-                        |cx| {
-                            let dialog = DatePickerDialog::new(
-                                open.clone(),
-                                month.clone(),
-                                selected.clone(),
-                            )
-                            .today(Some(today))
-                            .open_duration_ms(Some(1))
-                            .close_duration_ms(Some(1))
-                            .test_id("date-picker-modal")
-                            .into_element(cx, |cx| {
-                                Button::new("Underlay probe")
-                                    .variant(ButtonVariant::Outlined)
-                                    .test_id("date-picker-underlay-probe")
-                                    .into_element(cx)
-                            });
-                            vec![with_padding(cx, Px(24.0), dialog)]
-                        },
-                    )
-                };
+                let render =
+                    move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
+                        fret_ui::declarative::render_root(
+                            ui,
+                            app,
+                            services,
+                            window,
+                            bounds,
+                            "root",
+                            |cx| {
+                                let dialog = DatePickerDialog::new(
+                                    open.clone(),
+                                    month.clone(),
+                                    selected.clone(),
+                                )
+                                .today(Some(today))
+                                .open_duration_ms(Some(1))
+                                .close_duration_ms(Some(1))
+                                .test_id("date-picker-modal")
+                                .into_element(cx, |cx| {
+                                    Button::new("Underlay probe")
+                                        .variant(ButtonVariant::Outlined)
+                                        .test_id("date-picker-underlay-probe")
+                                        .into_element(cx)
+                                });
+                                vec![with_padding(cx, Px(24.0), dialog)]
+                            },
+                        )
+                    };
 
                 let message = format!(
                     "expected the Material3 date picker modal overlay scene to be stable ({label}, {scale})"

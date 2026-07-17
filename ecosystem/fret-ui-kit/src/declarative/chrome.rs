@@ -1,6 +1,5 @@
 use fret_core::Axis;
 use fret_ui::ElementContext;
-use fret_ui::UiHost;
 use fret_ui::element::{
     AnyElement, ContainerProps, CrossAlign, FlexProps, Length, MainAlign, Overflow, PressableProps,
     PressableState, SpacingLength,
@@ -76,20 +75,19 @@ fn normalize_control_chrome_sizing(
 /// This matches the common shadcn/Radix mental model of:
 /// `Pressable (focus ring) -> SurfaceChrome (overflow-hidden) -> content`.
 #[track_caller]
-pub fn control_chrome_pressable_with_id_props<'a, H, F, C, I, T>(
-    cx: &mut ElementContext<'a, H>,
+pub fn control_chrome_pressable_with_id_props<'a, F, C, I, T>(
+    cx: &mut ElementContext<'a>,
     f: F,
 ) -> AnyElement
 where
-    H: UiHost + 'a,
     F: FnOnce(
-        &mut ElementContext<'a, H>,
+        &mut ElementContext<'a>,
         PressableState,
         GlobalElementId,
     ) -> (PressableProps, ContainerProps, C),
-    C: for<'b> FnOnce(&'b mut ElementContext<'a, H>) -> I,
+    C: for<'b> FnOnce(&'b mut ElementContext<'a>) -> I,
     I: IntoIterator<Item = T>,
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     cx.pressable_with_id_props(|cx, st, id| {
         let (mut pressable_props, mut chrome_props, children) = f(cx, st, id);
@@ -124,20 +122,19 @@ where
 /// This is useful when the interactive hit box may stretch (flex/grid/min touch target), but the
 /// visual chrome should remain token-sized and centered (Material-style).
 #[track_caller]
-pub fn centered_fixed_chrome_pressable_with_id_props<'a, H, F, C, I, T>(
-    cx: &mut ElementContext<'a, H>,
+pub fn centered_fixed_chrome_pressable_with_id_props<'a, F, C, I, T>(
+    cx: &mut ElementContext<'a>,
     f: F,
 ) -> AnyElement
 where
-    H: UiHost + 'a,
     F: FnOnce(
-        &mut ElementContext<'a, H>,
+        &mut ElementContext<'a>,
         PressableState,
         GlobalElementId,
     ) -> (PressableProps, ContainerProps, C),
-    C: for<'b> FnOnce(&'b mut ElementContext<'a, H>) -> I,
+    C: for<'b> FnOnce(&'b mut ElementContext<'a>) -> I,
     I: IntoIterator<Item = T>,
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     cx.pressable_with_id_props(|cx, st, id| {
         let (mut pressable_props, mut chrome_props, children) = f(cx, st, id);
@@ -280,7 +277,7 @@ mod tests {
     fn centered_fixed_chrome_enforces_overflow_and_center_wrapper_fill() {
         use fret_ui::element::SizeStyle;
 
-        let mut app = fret_app::App::new();
+        let mut app = fret_runtime::Application::new();
         let window = fret_core::AppWindowId::default();
         let bounds = fret_core::Rect::new(
             fret_core::Point::new(fret_core::Px(0.0), fret_core::Px(0.0)),
@@ -288,22 +285,23 @@ mod tests {
         );
 
         fret_ui::elements::with_element_cx(&mut app, window, bounds, "test", |cx| {
-            let el = centered_fixed_chrome_pressable_with_id_props(cx, |_cx, _st, _id| {
-                let mut pressable = PressableProps::default();
-                pressable.enabled = true;
-                pressable.focusable = true;
-                pressable.layout.size.width = Length::Fill;
-                pressable.layout.size.height = Length::Fill;
+            let el =
+                centered_fixed_chrome_pressable_with_id_props::<_, _, _, _>(cx, |_cx, _st, _id| {
+                    let mut pressable = PressableProps::default();
+                    pressable.enabled = true;
+                    pressable.focusable = true;
+                    pressable.layout.size.width = Length::Fill;
+                    pressable.layout.size.height = Length::Fill;
 
-                let mut chrome = ContainerProps::default();
-                chrome.layout.size = SizeStyle {
-                    width: Length::Px(fret_core::Px(28.0)),
-                    height: Length::Px(fret_core::Px(28.0)),
-                    ..Default::default()
-                };
+                    let mut chrome = ContainerProps::default();
+                    chrome.layout.size = SizeStyle {
+                        width: Length::Px(fret_core::Px(28.0)),
+                        height: Length::Px(fret_core::Px(28.0)),
+                        ..Default::default()
+                    };
 
-                (pressable, chrome, |_cx| Vec::<AnyElement>::new())
-            });
+                    (pressable, chrome, |_cx| Vec::<AnyElement>::new())
+                });
 
             let ElementKind::Pressable(PressableProps { layout, .. }) = &el.kind else {
                 panic!("expected pressable root");
@@ -413,8 +411,8 @@ mod tests {
         use std::cell::Cell;
 
         let window = fret_core::AppWindowId::default();
-        let mut app = fret_app::App::new();
-        let mut ui: fret_ui::UiTree<fret_app::App> = fret_ui::UiTree::new();
+        let mut app = fret_runtime::Application::new();
+        let mut ui: fret_ui::UiTree = fret_ui::UiTree::new();
         ui.set_window(window);
 
         Theme::with_global_mut(&mut app, |theme| {
@@ -452,20 +450,23 @@ mod tests {
                         ..Default::default()
                     },
                     |cx| {
-                        let el = control_chrome_pressable_with_id_props(cx, |_cx, _st, _id| {
-                            let mut pressable = PressableProps::default();
-                            pressable.enabled = true;
-                            pressable.focusable = true;
-                            pressable.layout.flex.grow = 1.0;
-                            pressable.layout.size.height = Length::Fill;
+                        let el = control_chrome_pressable_with_id_props::<_, _, _, _>(
+                            cx,
+                            |_cx, _st, _id| {
+                                let mut pressable = PressableProps::default();
+                                pressable.enabled = true;
+                                pressable.focusable = true;
+                                pressable.layout.flex.grow = 1.0;
+                                pressable.layout.size.height = Length::Fill;
 
-                            let mut chrome = ContainerProps::default();
-                            chrome.padding = fret_core::Edges::all(fret_core::Px(6.0)).into();
-                            chrome.corner_radii = fret_core::Corners::all(fret_core::Px(8.0));
-                            chrome.background = Some(fret_core::Color::TRANSPARENT);
+                                let mut chrome = ContainerProps::default();
+                                chrome.padding = fret_core::Edges::all(fret_core::Px(6.0)).into();
+                                chrome.corner_radii = fret_core::Corners::all(fret_core::Px(8.0));
+                                chrome.background = Some(fret_core::Color::TRANSPARENT);
 
-                            (pressable, chrome, |_cx| Vec::<AnyElement>::new())
-                        });
+                                (pressable, chrome, |_cx| Vec::<AnyElement>::new())
+                            },
+                        );
 
                         pressable_id.set(Some(el.id));
                         chrome_id.set(el.children.first().map(|c| c.id));
@@ -495,8 +496,8 @@ mod tests {
         use std::cell::Cell;
 
         let window = fret_core::AppWindowId::default();
-        let mut app = fret_app::App::new();
-        let mut ui: fret_ui::UiTree<fret_app::App> = fret_ui::UiTree::new();
+        let mut app = fret_runtime::Application::new();
+        let mut ui: fret_ui::UiTree = fret_ui::UiTree::new();
         ui.set_window(window);
 
         Theme::with_global_mut(&mut app, |theme| {
@@ -534,8 +535,9 @@ mod tests {
                         ..Default::default()
                     },
                     |cx| {
-                        let el =
-                            centered_fixed_chrome_pressable_with_id_props(cx, |_cx, _st, _id| {
+                        let el = centered_fixed_chrome_pressable_with_id_props::<_, _, _, _>(
+                            cx,
+                            |_cx, _st, _id| {
                                 let mut pressable = PressableProps::default();
                                 pressable.enabled = true;
                                 pressable.focusable = true;
@@ -549,7 +551,8 @@ mod tests {
                                 chrome.background = Some(fret_core::Color::TRANSPARENT);
 
                                 (pressable, chrome, |_cx| Vec::<AnyElement>::new())
-                            });
+                            },
+                        );
 
                         pressable_id.set(Some(el.id));
                         chrome_id.set(

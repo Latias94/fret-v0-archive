@@ -1,12 +1,12 @@
 use fret_core::Px;
+use fret_ui::ElementContext;
 use fret_ui::element::{AnyElement, LayoutStyle, Length, RowProps, SpacingLength};
-use fret_ui::{ElementContext, UiHost};
 
 use crate::imui::TabBarOptions;
 use crate::primitives::tabs;
 
-pub(super) fn tab_list_element<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn tab_list_element(
+    cx: &mut ElementContext<'_>,
     triggers: Vec<AnyElement>,
     options: &TabBarOptions,
 ) -> AnyElement {

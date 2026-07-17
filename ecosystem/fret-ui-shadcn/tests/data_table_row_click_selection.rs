@@ -1,5 +1,5 @@
-use fret_app::App;
 use fret_core::{AppWindowId, FrameId, Point, Px, Rect, Size as CoreSize};
+use fret_runtime::Application;
 use fret_runtime::Model;
 use fret_ui::tree::UiTree;
 use fret_ui_headless::table::{ColumnDef, RowKey, TableState};
@@ -22,8 +22,8 @@ struct RowData {
 }
 
 fn render_frame(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     window: AppWindowId,
     bounds: Rect,
@@ -110,7 +110,7 @@ fn data_table_row_click_selection_toggles_single_row_by_default() {
         CoreSize::new(Px(640.0), Px(360.0)),
     );
 
-    let mut app = App::new();
+    let mut app = Application::new();
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
         &mut app,
         fret_ui_shadcn::facade::themes::ShadcnBaseColor::Neutral,
@@ -134,7 +134,7 @@ fn data_table_row_click_selection_toggles_single_row_by_default() {
         Arc::from(vec![ColumnDef::new("id"), ColumnDef::new("email")].into_boxed_slice());
     let state: Model<TableState> = app.models_mut().insert(TableState::default());
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     ui.set_debug_enabled(true);
     let mut services = FakeServices;
@@ -247,7 +247,7 @@ fn data_table_row_click_selection_can_be_disabled() {
         CoreSize::new(Px(640.0), Px(360.0)),
     );
 
-    let mut app = App::new();
+    let mut app = Application::new();
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
         &mut app,
         fret_ui_shadcn::facade::themes::ShadcnBaseColor::Neutral,
@@ -271,7 +271,7 @@ fn data_table_row_click_selection_can_be_disabled() {
         Arc::from(vec![ColumnDef::new("id"), ColumnDef::new("email")].into_boxed_slice());
     let state: Model<TableState> = app.models_mut().insert(TableState::default());
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
 

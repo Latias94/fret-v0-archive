@@ -10,11 +10,11 @@ use fret_ui_kit::{
 };
 use fret_ui_shadcn::{facade as shadcn, prelude::*};
 
-fn section<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn section(
+    cx: &mut ElementContext<'_>,
     title: &'static str,
     description: &'static str,
-) -> impl IntoUiElement<H> + use<H> {
+) -> impl IntoUiElement + use<> {
     ui::v_stack(move |cx| {
         vec![
             decl_text::text_section_chrome_label(cx, title),

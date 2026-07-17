@@ -3,24 +3,24 @@ use std::sync::Arc;
 
 use fret_core::NodeId;
 
+use crate::ItemKey;
 use crate::element::AnyElement;
 use crate::elements::ElementContext;
 use crate::virtual_list::VirtualRange;
-use crate::{ItemKey, UiHost};
 
 pub(crate) type RetainedVirtualListKeyAtFn = Arc<dyn Fn(usize) -> ItemKey>;
 
-pub(crate) type RetainedVirtualListRowFn<H> =
-    Arc<dyn for<'a> Fn(&mut ElementContext<'a, H>, usize) -> AnyElement>;
+pub(crate) type RetainedVirtualListRowFn =
+    Arc<dyn for<'a> Fn(&mut ElementContext<'a>, usize) -> AnyElement>;
 
 pub(crate) type RetainedVirtualListRangeExtractor = fn(VirtualRange) -> Vec<usize>;
 
 #[derive(Default)]
 pub(crate) struct RetainedVirtualListHostMarker;
 
-pub(crate) struct RetainedVirtualListHostCallbacks<H: UiHost> {
+pub(crate) struct RetainedVirtualListHostCallbacks {
     pub key_at: RetainedVirtualListKeyAtFn,
-    pub row: RetainedVirtualListRowFn<H>,
+    pub row: RetainedVirtualListRowFn,
     pub range_extractor: RetainedVirtualListRangeExtractor,
 }
 

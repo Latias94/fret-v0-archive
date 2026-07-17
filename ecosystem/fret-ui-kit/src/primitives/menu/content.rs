@@ -10,8 +10,8 @@
 
 use std::sync::Arc;
 
+use fret_ui::ElementContext;
 use fret_ui::element::AnyElement;
-use fret_ui::{ElementContext, UiHost};
 
 use crate::IntoUiElement;
 use crate::primitives::roving_focus_group;
@@ -22,31 +22,31 @@ pub use crate::primitives::roving_focus_group::{
 
 /// Render a menu "content" list with APG-aligned roving focus and an explicit typeahead policy.
 #[track_caller]
-pub fn menu_roving_group_apg<H: UiHost, I, T>(
-    cx: &mut ElementContext<'_, H>,
+pub fn menu_roving_group_apg<I, T>(
+    cx: &mut ElementContext<'_>,
     props: RovingFlexProps,
     typeahead: TypeaheadPolicy,
-    f: impl FnOnce(&mut ElementContext<'_, H>) -> I,
+    f: impl FnOnce(&mut ElementContext<'_>) -> I,
 ) -> AnyElement
 where
     I: IntoIterator<Item = T>,
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     roving_focus_group::roving_focus_group_apg_entry_fallback(cx, props, typeahead, f)
 }
 
 /// Convenience helper for the most common menu behavior: prefix-buffer typeahead.
 #[track_caller]
-pub fn menu_roving_group_apg_prefix_typeahead<H: UiHost, I, T>(
-    cx: &mut ElementContext<'_, H>,
+pub fn menu_roving_group_apg_prefix_typeahead<I, T>(
+    cx: &mut ElementContext<'_>,
     props: RovingFlexProps,
     labels: Arc<[Arc<str>]>,
     timeout_ticks: u64,
-    f: impl FnOnce(&mut ElementContext<'_, H>) -> I,
+    f: impl FnOnce(&mut ElementContext<'_>) -> I,
 ) -> AnyElement
 where
     I: IntoIterator<Item = T>,
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     menu_roving_group_apg(
         cx,

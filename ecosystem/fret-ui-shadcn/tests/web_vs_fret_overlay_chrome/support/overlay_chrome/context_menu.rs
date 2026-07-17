@@ -6,7 +6,7 @@ pub(crate) fn assert_context_menu_chrome_matches(
     web_portal_role: &str,
     fret_role: SemanticsRole,
     trigger_label: &str,
-    build: impl Fn(&mut ElementContext<'_, App>, &Model<bool>) -> AnyElement + Clone,
+    build: impl Fn(&mut ElementContext<'_>, &Model<bool>) -> AnyElement + Clone,
 ) {
     let web = read_web_golden_open(web_name);
     let theme = web_theme(&web);
@@ -16,10 +16,10 @@ pub(crate) fn assert_context_menu_chrome_matches(
     let web_radius = web_corner_radii_effective_px(web_portal).expect("web radius px");
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme(&mut app);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
 
@@ -102,7 +102,7 @@ pub(crate) fn assert_context_menu_shadow_insets_match(
     scheme: shadcn::themes::ShadcnColorScheme,
     fret_role: SemanticsRole,
     trigger_label: &str,
-    build: impl Fn(&mut ElementContext<'_, App>, &Model<bool>) -> AnyElement + Clone,
+    build: impl Fn(&mut ElementContext<'_>, &Model<bool>) -> AnyElement + Clone,
 ) {
     let web = read_web_golden_open(web_name);
     let theme = web_theme_named(&web, web_theme_name);
@@ -112,10 +112,10 @@ pub(crate) fn assert_context_menu_shadow_insets_match(
     let expected = web_drop_shadow_insets(web_portal);
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme_scheme(&mut app, scheme);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
 
@@ -184,7 +184,7 @@ pub(crate) fn assert_context_menu_panel_size_matches_by_portal_slot_theme(
     fret_role: SemanticsRole,
     trigger_label: &str,
     settle_frames: u64,
-    build: impl Fn(&mut ElementContext<'_, App>, &Model<bool>) -> AnyElement + Clone,
+    build: impl Fn(&mut ElementContext<'_>, &Model<bool>) -> AnyElement + Clone,
 ) {
     let web = read_web_golden_open(web_name);
     let theme = web_theme_named(&web, web_theme_name);
@@ -203,10 +203,10 @@ pub(crate) fn assert_context_menu_panel_size_matches_by_portal_slot_theme(
     });
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme_scheme(&mut app, scheme);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
 

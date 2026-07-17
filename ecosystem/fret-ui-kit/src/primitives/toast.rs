@@ -13,10 +13,9 @@
 //! The shadcn `Sonner` wrapper builds on top of this substrate.
 
 use fret_core::{AppWindowId, Px};
-use fret_runtime::Model;
-use fret_ui::action::UiActionHost;
+use fret_runtime::{Application, Model};
+use fret_ui::ElementContext;
 use fret_ui::element::AnyElement;
-use fret_ui::{ElementContext, UiHost};
 
 use crate::window_overlays;
 use crate::{OverlayController, OverlayRequest};
@@ -128,7 +127,7 @@ impl ToastViewport {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         cx.scope(|cx| {
             let id = cx.root_id();
             let store = OverlayController::toast_store(&mut *cx.app);
@@ -206,7 +205,7 @@ impl std::fmt::Debug for ToastController {
 }
 
 impl ToastController {
-    pub fn global<H: UiHost>(app: &mut H) -> Self {
+    pub fn global(app: &mut Application) -> Self {
         Self {
             store: OverlayController::toast_store(app),
         }
@@ -218,18 +217,18 @@ impl ToastController {
     /// existing toast is updated.
     pub fn toast(
         &self,
-        host: &mut dyn UiActionHost,
+        app: &mut Application,
         window: AppWindowId,
         request: ToastRequest,
     ) -> ToastId {
-        OverlayController::toast_action(host, self.store.clone(), window, request)
+        OverlayController::show_toast(app, self.store.clone(), window, request)
     }
 
-    pub fn dismiss(&self, host: &mut dyn UiActionHost, window: AppWindowId, id: ToastId) -> bool {
-        OverlayController::dismiss_toast_action(host, self.store.clone(), window, id)
+    pub fn dismiss(&self, app: &mut Application, window: AppWindowId, id: ToastId) -> bool {
+        OverlayController::dismiss_toast(app, self.store.clone(), window, id)
     }
 
-    pub fn dismiss_all(&self, host: &mut dyn UiActionHost, window: AppWindowId) -> usize {
-        OverlayController::dismiss_all_toasts_action(host, self.store.clone(), window)
+    pub fn dismiss_all(&self, app: &mut Application, window: AppWindowId) -> usize {
+        OverlayController::dismiss_all_toasts(app, self.store.clone(), window)
     }
 }

@@ -49,10 +49,9 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                 )
                 .on_checked_change({
                     let appearance = appearance.clone();
-                    move |host, _action_cx, checked| {
-                        let _ = host
-                            .models_mut()
-                            .update(&appearance, |state| state.show_status_bar = checked);
+                    move |host, checked| {
+                        let _ =
+                            host.update_model(&appearance, |state| state.show_status_bar = checked);
                     }
                 })
                 .test_id("ui-gallery-dropdown-menu-checkboxes-status-bar")
@@ -63,10 +62,9 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                 )
                 .on_checked_change({
                     let appearance = appearance.clone();
-                    move |host, _action_cx, checked| {
+                    move |host, checked| {
                         let _ = host
-                            .models_mut()
-                            .update(&appearance, |state| state.show_activity_bar = checked);
+                            .update_model(&appearance, |state| state.show_activity_bar = checked);
                     }
                 })
                 .disabled(true)
@@ -75,10 +73,9 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                 shadcn::DropdownMenuCheckboxItem::from_checked(appearance_now.show_panel, "Panel")
                     .on_checked_change({
                         let appearance = appearance.clone();
-                        move |host, _action_cx, checked| {
-                            let _ = host
-                                .models_mut()
-                                .update(&appearance, |state| state.show_panel = checked);
+                        move |host, checked| {
+                            let _ =
+                                host.update_model(&appearance, |state| state.show_panel = checked);
                         }
                     })
                     .into(),

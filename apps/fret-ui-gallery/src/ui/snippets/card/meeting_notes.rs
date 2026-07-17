@@ -24,10 +24,7 @@ fn demo_avatar_image(cx: &mut AppComponentCx<'_>) -> Option<ui_assets::ImageId> 
     ui_assets::image_source_state(cx, &source).image
 }
 
-fn marker(
-    cx: &mut AppComponentCx<'_>,
-    text: &'static str,
-) -> impl IntoUiElement<fret_app::App> + use<> {
+fn marker(cx: &mut AppComponentCx<'_>, text: &'static str) -> impl IntoUiElement + use<> {
     ui::text(text)
         .text_sm()
         .w_space(Space::N4)
@@ -40,7 +37,7 @@ fn item(
     n: &'static str,
     content: &'static str,
     test_id: Option<&'static str>,
-) -> impl IntoUiElement<fret_app::App> + use<> {
+) -> impl IntoUiElement + use<> {
     let row = ui::h_flex(|cx| {
         vec![
             marker(cx, n).into_element(cx),

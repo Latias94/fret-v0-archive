@@ -11,8 +11,8 @@
 //! helpers. This module is a thin, Radix-named facade over those naming conventions so component
 //! authors can depend on `primitives::*` without reaching into the overlay controller directly.
 
+use fret_ui::ElementContext;
 use fret_ui::elements::GlobalElementId;
-use fret_ui::{ElementContext, UiHost};
 
 use crate::OverlayController;
 use crate::primitives::portal_inherited;
@@ -40,11 +40,11 @@ pub fn portal_root_name(kind: PortalKind, id: GlobalElementId) -> String {
 ///
 /// This is a convenience wrapper over `ElementContext::with_root_name(...)`.
 #[track_caller]
-pub fn with_portal_root_name<H: UiHost, R>(
-    cx: &mut ElementContext<'_, H>,
+pub fn with_portal_root_name<R>(
+    cx: &mut ElementContext<'_>,
     kind: PortalKind,
     id: GlobalElementId,
-    f: impl FnOnce(&mut ElementContext<'_, H>) -> R,
+    f: impl FnOnce(&mut ElementContext<'_>) -> R,
 ) -> R {
     let inherited = portal_inherited::PortalInherited::capture(cx);
     let root_name = portal_root_name(kind, id);

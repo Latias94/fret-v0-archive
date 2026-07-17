@@ -1,8 +1,8 @@
-use fret_app::App;
 use fret_core::{
     AppWindowId, Event, FrameId, Modifiers, MouseButton, Point, PointerEvent, PointerId,
     PointerType, Px, Rect, Size as CoreSize,
 };
+use fret_runtime::Application;
 use fret_runtime::Model;
 use fret_ui::tree::UiTree;
 use fret_ui_headless::table::{ColumnDef, RowKey, TableState};
@@ -16,8 +16,8 @@ mod fake_services;
 use fake_services::FakeServices;
 
 fn render_frame(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     window: AppWindowId,
     bounds: Rect,
@@ -95,8 +95,8 @@ fn find_by_test_id<'a>(
 }
 
 fn click_at_with_modifiers(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     position: Point,
     modifiers: Modifiers,
@@ -136,7 +136,7 @@ fn data_table_row_click_selection_list_like_shift_click_selects_range() {
         CoreSize::new(Px(640.0), Px(360.0)),
     );
 
-    let mut app = App::new();
+    let mut app = Application::new();
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
         &mut app,
         fret_ui_shadcn::facade::themes::ShadcnBaseColor::Neutral,
@@ -147,7 +147,7 @@ fn data_table_row_click_selection_list_like_shift_click_selects_range() {
     let columns: Arc<[ColumnDef<usize>]> = Arc::from(vec![ColumnDef::new("id")].into_boxed_slice());
     let state: Model<TableState> = app.models_mut().insert(TableState::default());
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     ui.set_debug_enabled(true);
     let mut services = FakeServices;

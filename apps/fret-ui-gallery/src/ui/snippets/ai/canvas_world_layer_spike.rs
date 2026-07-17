@@ -288,10 +288,9 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
 
     let bounds_store_for_marquee = bounds_store.clone();
     let selected_count_for_marquee = selected_count.clone();
-    let on_marquee_commit: OnCanvasMarqueeCommit = Arc::new(move |host, action_cx, commit| {
+    let on_marquee_commit: OnCanvasMarqueeCommit = Arc::new(move |host, commit| {
         let count = host
-            .models_mut()
-            .read(&bounds_store_for_marquee, |st| {
+            .read_model(&bounds_store_for_marquee, |st| {
                 let mut count = 0u64;
                 for item in st.items.values() {
                     let (ax0, ay0, ax1, ay1) = (
@@ -313,13 +312,10 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                 }
                 count
             })
-            .ok()
             .unwrap_or(0);
 
-        let _ = host
-            .models_mut()
-            .update(&selected_count_for_marquee, |v| *v = count);
-        host.request_redraw(action_cx.window);
+        let _ = host.update_model(&selected_count_for_marquee, |v| *v = count);
+        host.request_redraw();
     });
 
     let view_for_marquee_start_filter = view.clone();
@@ -327,17 +323,13 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
     let node_a_screen_bounds_for_marquee_start_filter = node_a_screen_bounds.clone();
     let node_b_screen_bounds_for_marquee_start_filter = node_b_screen_bounds.clone();
     let blocked_for_marquee_start_filter = marquee_blocked_count.clone();
-    let marquee_start_filter: OnCanvasMarqueeStart = Arc::new(move |host, action_cx, down| {
+    let marquee_start_filter: OnCanvasMarqueeStart = Arc::new(move |host, down| {
         let hit_node = {
             let a = host
-                .models_mut()
-                .read(&node_a_screen_bounds_for_marquee_start_filter, |st| *st)
-                .ok()
+                .read_model(&node_a_screen_bounds_for_marquee_start_filter, |st| *st)
                 .flatten();
             let b = host
-                .models_mut()
-                .read(&node_b_screen_bounds_for_marquee_start_filter, |st| *st)
-                .ok()
+                .read_model(&node_b_screen_bounds_for_marquee_start_filter, |st| *st)
                 .flatten();
 
             let hit_rect = |r: Rect, p: Point| {
@@ -357,36 +349,30 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
         } else {
             let bounds = host.bounds();
             let view = host
-                .models_mut()
-                .read(&view_for_marquee_start_filter, |v| *v)
-                .ok()
+                .read_model(&view_for_marquee_start_filter, |v| *v)
                 .unwrap_or_default();
             let p_canvas = view.screen_to_canvas(bounds, down.position);
 
-            host.models_mut()
-                .read(&bounds_store_for_marquee_start_filter, |st| {
-                    st.items.values().any(|item| {
-                        let x0 = item.canvas_bounds.origin.x.0;
-                        let y0 = item.canvas_bounds.origin.y.0;
-                        let x1 = x0 + item.canvas_bounds.size.width.0;
-                        let y1 = y0 + item.canvas_bounds.size.height.0;
-                        p_canvas.x.0 >= x0
-                            && p_canvas.x.0 <= x1
-                            && p_canvas.y.0 >= y0
-                            && p_canvas.y.0 <= y1
-                    })
+            host.read_model(&bounds_store_for_marquee_start_filter, |st| {
+                st.items.values().any(|item| {
+                    let x0 = item.canvas_bounds.origin.x.0;
+                    let y0 = item.canvas_bounds.origin.y.0;
+                    let x1 = x0 + item.canvas_bounds.size.width.0;
+                    let y1 = y0 + item.canvas_bounds.size.height.0;
+                    p_canvas.x.0 >= x0
+                        && p_canvas.x.0 <= x1
+                        && p_canvas.y.0 >= y0
+                        && p_canvas.y.0 <= y1
                 })
-                .ok()
-                .unwrap_or(false)
+            })
+            .unwrap_or(false)
         };
 
         if hit_node {
-            let _ = host
-                .models_mut()
-                .update(&blocked_for_marquee_start_filter, |v| {
-                    *v = v.saturating_add(1)
-                });
-            host.request_redraw(action_cx.window);
+            let _ = host.update_model(&blocked_for_marquee_start_filter, |v| {
+                *v = v.saturating_add(1)
+            });
+            host.request_redraw();
             return false;
         }
 
@@ -437,11 +423,9 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
             let connect_drag_state: fret_runtime::Model<Option<ConnectDragState>> =
                 use_controllable_model(cx, None, || None).model();
 
-            let on_node_activate: OnActivate = Arc::new(move |host, action_cx, _reason| {
-                let _ = host
-                    .models_mut()
-                    .update(&node_clicks_c, |v| *v = v.saturating_add(1));
-                host.request_redraw(action_cx.window);
+            let on_node_activate: OnActivate = Arc::new(move |host, _reason| {
+                let _ = host.update_model(&node_clicks_c, |v| *v = v.saturating_add(1));
+                host.request_redraw();
             });
 
             let a_canvas = cx
@@ -636,18 +620,15 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                     let on_down_state = drag_state.clone();
                     let node_a_canvas_pos_for_down = node_a_canvas_pos_for_world.clone();
                     let on_down: fret_ui::action::OnPointerDown =
-                        Arc::new(move |host, action_cx, down| {
+                        Arc::new(move |host, down| {
                             if down.button != fret_core::MouseButton::Left {
                                 return false;
                             }
 
                             host.capture_pointer();
-                            let start_canvas = host
-                                .models_mut()
-                                .read(&node_a_canvas_pos_for_down, |p| *p)
-                                .ok()
+                            let start_canvas = host.read_model(&node_a_canvas_pos_for_down, |p| *p)
                                 .unwrap_or(Point::new(Px(0.0), Px(0.0)));
-                            let _ = host.models_mut().update(&on_down_state, |st| {
+                            let _ = host.update_model(&on_down_state, |st| {
                                 *st = Some(NodeDragState {
                                     pointer_id: down.pointer_id,
                                     start_screen: down.position,
@@ -658,18 +639,15 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                                     active: false,
                                 });
                             });
-                            host.request_redraw(action_cx.window);
+                            host.request_redraw();
                             true
                         });
 
                     let on_move_state = drag_state.clone();
                     let node_a_canvas_pos_for_move = node_a_canvas_pos_for_world.clone();
                     let on_move: fret_ui::action::OnPointerMove =
-                        Arc::new(move |host, action_cx, mv| {
-                            let mut drag = host
-                                .models_mut()
-                                .read(&on_move_state, |st| *st)
-                                .ok()
+                        Arc::new(move |host, mv| {
+                            let mut drag = host.read_model(&on_move_state, |st| *st)
                                 .flatten();
                             let Some(mut drag) = drag.take() else {
                                 return false;
@@ -679,8 +657,8 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                             }
                             if !mv.buttons.left {
                                 host.release_pointer_capture();
-                                let _ = host.models_mut().update(&on_move_state, |st| *st = None);
-                                host.request_redraw(action_cx.window);
+                                let _ = host.update_model(&on_move_state, |st| *st = None);
+                                host.request_redraw();
                                 return true;
                             }
 
@@ -706,26 +684,19 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                                     Px(drag.start_canvas.x.0 + delta.x.0),
                                     Px(drag.start_canvas.y.0 + delta.y.0),
                                 );
-                                let _ = host
-                                    .models_mut()
-                                    .update(&node_a_canvas_pos_for_move, |p| *p = next);
+                                let _ = host.update_model(&node_a_canvas_pos_for_move, |p| *p = next);
                             }
 
-                            let _ = host
-                                .models_mut()
-                                .update(&on_move_state, |st| *st = Some(drag));
-                            host.request_redraw(action_cx.window);
+                            let _ = host.update_model(&on_move_state, |st| *st = Some(drag));
+                            host.request_redraw();
                             true
                         });
 
                     let on_up_state = drag_state.clone();
                     let node_dragged_count = node_dragged_count_a.clone();
                     let on_up: fret_ui::action::OnPointerUp =
-                        Arc::new(move |host, action_cx, up| {
-                            let drag = host
-                                .models_mut()
-                                .read(&on_up_state, |st| *st)
-                                .ok()
+                        Arc::new(move |host, up| {
+                            let drag = host.read_model(&on_up_state, |st| *st)
                                 .flatten();
                             let Some(drag) = drag else {
                                 return false;
@@ -738,13 +709,11 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                             }
 
                             host.release_pointer_capture();
-                            let _ = host.models_mut().update(&on_up_state, |st| *st = None);
+                            let _ = host.update_model(&on_up_state, |st| *st = None);
                             if drag.active {
-                                let _ = host
-                                    .models_mut()
-                                    .update(&node_dragged_count, |v| *v = v.saturating_add(1));
+                                let _ = host.update_model(&node_dragged_count, |v| *v = v.saturating_add(1));
                             }
-                            host.request_redraw(action_cx.window);
+                            host.request_redraw();
                             true
                         });
 
@@ -786,27 +755,22 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                     let connect_scale_mode_at_start = world_cx.scale_mode;
 
                     let on_connect_down: fret_ui::action::OnPointerDown =
-                        Arc::new(move |host, action_cx, down| {
+                        Arc::new(move |host, down| {
                             if down.button != fret_core::MouseButton::Left {
                                 return false;
                             }
 
                             host.capture_pointer();
 
-                            let from_canvas = host
-                                .models_mut()
-                                .read(&connect_bounds_store_for_down, |st| {
+                            let from_canvas = host.read_model(&connect_bounds_store_for_down, |st| {
                                     st.items
                                         .get(&1u64)
                                         .map(|i| anchor_right_center(i.canvas_bounds))
                                 })
-                                .ok()
                                 .flatten()
                                 .unwrap_or(Point::new(Px(0.0), Px(0.0)));
 
-                            let _ = host
-                                .models_mut()
-                                .update(&connect_started_count, |v| *v = v.saturating_add(1));
+                            let _ = host.update_model(&connect_started_count, |v| *v = v.saturating_add(1));
 
                             let from_local = match connect_scale_mode_at_start {
                                 CanvasWorldScaleMode::ScaleWithZoom => from_canvas,
@@ -829,7 +793,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                                 ),
                             };
 
-                            let _ = host.models_mut().update(&connect_down_state, |st| {
+                            let _ = host.update_model(&connect_down_state, |st| {
                                 *st = Some(ConnectDragState {
                                     pointer_id: down.pointer_id,
                                     from_key: 1,
@@ -843,16 +807,13 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                                     active: true,
                                 });
                             });
-                            host.request_redraw(action_cx.window);
+                            host.request_redraw();
                             true
                         });
 
                     let on_connect_move: fret_ui::action::OnPointerMove =
-                        Arc::new(move |host, action_cx, mv| {
-                            let mut drag = host
-                                .models_mut()
-                                .read(&connect_move_state, |st| *st)
-                                .ok()
+                        Arc::new(move |host, mv| {
+                            let mut drag = host.read_model(&connect_move_state, |st| *st)
                                 .flatten();
                             let Some(mut drag) = drag.take() else {
                                 return false;
@@ -862,10 +823,8 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                             }
                             if !mv.buttons.left {
                                 host.release_pointer_capture();
-                                let _ = host
-                                    .models_mut()
-                                    .update(&connect_move_state, |st| *st = None);
-                                host.request_redraw(action_cx.window);
+                                let _ = host.update_model(&connect_move_state, |st| *st = None);
+                                host.request_redraw();
                                 return true;
                             }
 
@@ -880,23 +839,18 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                                     Px(drag.current_screen.y.0 - surface_bounds.origin.y.0),
                                 ),
                             };
-                            let _ = host
-                                .models_mut()
-                                .update(&connect_move_state, |st| *st = Some(drag));
-                            host.request_redraw(action_cx.window);
+                            let _ = host.update_model(&connect_move_state, |st| *st = Some(drag));
+                            host.request_redraw();
                             true
                         });
 
                     let on_connect_up: fret_ui::action::OnPointerUp =
-                        Arc::new(move |host, action_cx, up| {
+                        Arc::new(move |host, up| {
                             if up.button != fret_core::MouseButton::Left {
                                 return false;
                             }
 
-                            let drag = host
-                                .models_mut()
-                                .read(&connect_up_state, |st| *st)
-                                .ok()
+                            let drag = host.read_model(&connect_up_state, |st| *st)
                                 .flatten();
                             let Some(drag) = drag else {
                                 return false;
@@ -905,17 +859,12 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                                 return false;
                             }
 
-                            let _ = host
-                                .models_mut()
-                                .update(&connect_up_count, |v| *v = v.saturating_add(1));
+                            let _ = host.update_model(&connect_up_count, |v| *v = v.saturating_add(1));
 
                             if drag.active {
-                                let target = host
-                                    .models_mut()
-                                    .read(&connect_bounds_store_for_drop, |st| {
+                                let target = host.read_model(&connect_bounds_store_for_drop, |st| {
                                         st.items.get(&2u64).map(|i| i.canvas_bounds)
                                     })
-                                    .ok()
                                     .flatten();
 
                                 if let Some(target_canvas) = target {
@@ -940,12 +889,8 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                                     let hit_target = px >= x0 && px <= x1 && py >= y0 && py <= y1;
 
                                     if hit_target {
-                                        let _ = host
-                                            .models_mut()
-                                            .update(&connect_hit_count, |v| *v = v.saturating_add(1));
-                                        let _ = host
-                                            .models_mut()
-                                            .update(&connect_connections_for_drop, |v| {
+                                        let _ = host.update_model(&connect_hit_count, |v| *v = v.saturating_add(1));
+                                        let _ = host.update_model(&connect_connections_for_drop, |v| {
                                                 let key = (drag.from_key, 2u64);
                                                 if !v.contains(&key) {
                                                     v.push(key);
@@ -956,10 +901,8 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                             }
 
                             host.release_pointer_capture();
-                            let _ = host
-                                .models_mut()
-                                .update(&connect_up_state, |st| *st = None);
-                            host.request_redraw(action_cx.window);
+                            let _ = host.update_model(&connect_up_state, |st| *st = None);
+                            host.request_redraw();
                             true
                         });
 
@@ -1033,18 +976,15 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                     let on_down_state = drag_state.clone();
                     let node_b_canvas_pos_for_down = node_b_canvas_pos_for_world.clone();
                     let on_down: fret_ui::action::OnPointerDown =
-                        Arc::new(move |host, action_cx, down| {
+                        Arc::new(move |host, down| {
                             if down.button != fret_core::MouseButton::Left {
                                 return false;
                             }
 
                             host.capture_pointer();
-                            let start_canvas = host
-                                .models_mut()
-                                .read(&node_b_canvas_pos_for_down, |p| *p)
-                                .ok()
+                            let start_canvas = host.read_model(&node_b_canvas_pos_for_down, |p| *p)
                                 .unwrap_or(Point::new(Px(0.0), Px(0.0)));
-                            let _ = host.models_mut().update(&on_down_state, |st| {
+                            let _ = host.update_model(&on_down_state, |st| {
                                 *st = Some(NodeDragState {
                                     pointer_id: down.pointer_id,
                                     start_screen: down.position,
@@ -1055,18 +995,15 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                                     active: false,
                                 });
                             });
-                            host.request_redraw(action_cx.window);
+                            host.request_redraw();
                             true
                         });
 
                     let on_move_state = drag_state.clone();
                     let node_b_canvas_pos_for_move = node_b_canvas_pos_for_world.clone();
                     let on_move: fret_ui::action::OnPointerMove =
-                        Arc::new(move |host, action_cx, mv| {
-                            let mut drag = host
-                                .models_mut()
-                                .read(&on_move_state, |st| *st)
-                                .ok()
+                        Arc::new(move |host, mv| {
+                            let mut drag = host.read_model(&on_move_state, |st| *st)
                                 .flatten();
                             let Some(mut drag) = drag.take() else {
                                 return false;
@@ -1076,8 +1013,8 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                             }
                             if !mv.buttons.left {
                                 host.release_pointer_capture();
-                                let _ = host.models_mut().update(&on_move_state, |st| *st = None);
-                                host.request_redraw(action_cx.window);
+                                let _ = host.update_model(&on_move_state, |st| *st = None);
+                                host.request_redraw();
                                 return true;
                             }
 
@@ -1103,26 +1040,19 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                                     Px(drag.start_canvas.x.0 + delta.x.0),
                                     Px(drag.start_canvas.y.0 + delta.y.0),
                                 );
-                                let _ = host
-                                    .models_mut()
-                                    .update(&node_b_canvas_pos_for_move, |p| *p = next);
+                                let _ = host.update_model(&node_b_canvas_pos_for_move, |p| *p = next);
                             }
 
-                            let _ = host
-                                .models_mut()
-                                .update(&on_move_state, |st| *st = Some(drag));
-                            host.request_redraw(action_cx.window);
+                            let _ = host.update_model(&on_move_state, |st| *st = Some(drag));
+                            host.request_redraw();
                             true
                         });
 
                     let on_up_state = drag_state.clone();
                     let node_dragged_count = node_dragged_count_b.clone();
                     let on_up: fret_ui::action::OnPointerUp =
-                        Arc::new(move |host, action_cx, up| {
-                            let drag = host
-                                .models_mut()
-                                .read(&on_up_state, |st| *st)
-                                .ok()
+                        Arc::new(move |host, up| {
+                            let drag = host.read_model(&on_up_state, |st| *st)
                                 .flatten();
                             let Some(drag) = drag else {
                                 return false;
@@ -1135,13 +1065,11 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                             }
 
                             host.release_pointer_capture();
-                            let _ = host.models_mut().update(&on_up_state, |st| *st = None);
+                            let _ = host.update_model(&on_up_state, |st| *st = None);
                             if drag.active {
-                                let _ = host
-                                    .models_mut()
-                                    .update(&node_dragged_count, |v| *v = v.saturating_add(1));
+                                let _ = host.update_model(&node_dragged_count, |v| *v = v.saturating_add(1));
                             }
-                            host.request_redraw(action_cx.window);
+                            host.request_redraw();
                             true
                         });
 
@@ -1290,16 +1218,14 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
             connect_region_props.enabled = connect_enabled;
 
             let on_connect_down_overlay: fret_ui::action::OnPointerDown =
-                Arc::new(move |host, action_cx, down| {
+                Arc::new(move |host, down| {
                     if down.button != fret_core::MouseButton::Left {
                         return false;
                     }
 
                     host.capture_pointer();
-                    let _ = host
-                        .models_mut()
-                        .update(&connect_started_count_for_overlay, |v| *v = v.saturating_add(1));
-                    let _ = host.models_mut().update(&connect_drag_state_for_overlay_down, |st| {
+                    let _ = host.update_model(&connect_started_count_for_overlay, |v| *v = v.saturating_add(1));
+                    let _ = host.update_model(&connect_drag_state_for_overlay_down, |st| {
                         *st = Some(ConnectOverlayDragState {
                             pointer_id: down.pointer_id,
                             view_at_start: overlay_view,
@@ -1307,16 +1233,13 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                             scale_mode_at_start: overlay_scale_mode,
                         });
                     });
-                    host.request_redraw(action_cx.window);
+                    host.request_redraw();
                     true
                 });
 
             let on_connect_move_overlay: fret_ui::action::OnPointerMove =
-                Arc::new(move |host, action_cx, mv| {
-                    let drag = host
-                        .models_mut()
-                        .read(&connect_drag_state_for_overlay_move, |st| *st)
-                        .ok()
+                Arc::new(move |host, mv| {
+                    let drag = host.read_model(&connect_drag_state_for_overlay_move, |st| *st)
                         .flatten();
                     let Some(drag) = drag else {
                         return false;
@@ -1326,26 +1249,21 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                     }
                     if !mv.buttons.left {
                         host.release_pointer_capture();
-                        let _ = host
-                            .models_mut()
-                            .update(&connect_drag_state_for_overlay_move, |st| *st = None);
-                        host.request_redraw(action_cx.window);
+                        let _ = host.update_model(&connect_drag_state_for_overlay_move, |st| *st = None);
+                        host.request_redraw();
                         return true;
                     }
-                    host.request_redraw(action_cx.window);
+                    host.request_redraw();
                     true
                 });
 
             let on_connect_up_overlay: fret_ui::action::OnPointerUp =
-                Arc::new(move |host, action_cx, up| {
+                Arc::new(move |host, up| {
                     if up.button != fret_core::MouseButton::Left {
                         return false;
                     }
 
-                    let drag = host
-                        .models_mut()
-                        .read(&connect_drag_state_for_overlay_up, |st| *st)
-                        .ok()
+                    let drag = host.read_model(&connect_drag_state_for_overlay_up, |st| *st)
                         .flatten();
                     let Some(drag) = drag else {
                         return false;
@@ -1354,14 +1272,9 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                         return false;
                     }
 
-                    let _ = host
-                        .models_mut()
-                        .update(&connect_up_count_for_overlay, |v| *v = v.saturating_add(1));
+                    let _ = host.update_model(&connect_up_count_for_overlay, |v| *v = v.saturating_add(1));
 
-                    let node_b_screen = host
-                        .models_mut()
-                        .read(&node_b_screen_bounds_for_connect, |st| *st)
-                        .ok()
+                    let node_b_screen = host.read_model(&node_b_screen_bounds_for_connect, |st| *st)
                         .flatten();
 
                     if let Some(node_b_screen) = node_b_screen {
@@ -1383,10 +1296,10 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                         let hit_target = px >= x0 && px <= x1 && py >= y0 && py <= y1;
 
                         if hit_target {
-                            let _ = host.models_mut().update(&connect_hit_count_for_overlay, |v| {
+                            let _ = host.update_model(&connect_hit_count_for_overlay, |v| {
                                 *v = v.saturating_add(1)
                             });
-                            let _ = host.models_mut().update(&connections_for_overlay, |v| {
+                            let _ = host.update_model(&connections_for_overlay, |v| {
                                 let key = (1u64, 2u64);
                                 if !v.contains(&key) {
                                     v.push(key);
@@ -1396,10 +1309,8 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                     }
 
                     host.release_pointer_capture();
-                    let _ = host
-                        .models_mut()
-                        .update(&connect_drag_state_for_overlay_up, |st| *st = None);
-                    host.request_redraw(action_cx.window);
+                    let _ = host.update_model(&connect_drag_state_for_overlay_up, |st| *st = None);
+                    host.request_redraw();
                     true
                 });
 
@@ -1424,27 +1335,25 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                 ..Default::default()
             };
 
-            let on_overlay_activate: OnActivate = Arc::new(move |host, action_cx, _reason| {
-                let _ = host
-                    .models_mut()
-                    .update(&overlay_clicks_c, |v| *v = v.saturating_add(1));
-                host.request_redraw(action_cx.window);
+            let on_overlay_activate: OnActivate = Arc::new(move |host, _reason| {
+                let _ = host.update_model(&overlay_clicks_c, |v| *v = v.saturating_add(1));
+                host.request_redraw();
             });
 
             let scale_mode_scale = scale_mode.clone();
-            let on_mode_scale: OnActivate = Arc::new(move |host, action_cx, _reason| {
-                let _ = host.models_mut().update(&scale_mode_scale, |m| {
+            let on_mode_scale: OnActivate = Arc::new(move |host, _reason| {
+                let _ = host.update_model(&scale_mode_scale, |m| {
                     *m = CanvasWorldScaleMode::ScaleWithZoom
                 });
-                host.request_redraw(action_cx.window);
+                host.request_redraw();
             });
 
             let scale_mode_semantic = scale_mode.clone();
-            let on_mode_semantic: OnActivate = Arc::new(move |host, action_cx, _reason| {
-                let _ = host.models_mut().update(&scale_mode_semantic, |m| {
+            let on_mode_semantic: OnActivate = Arc::new(move |host, _reason| {
+                let _ = host.update_model(&scale_mode_semantic, |m| {
                     *m = CanvasWorldScaleMode::SemanticZoom
                 });
-                host.request_redraw(action_cx.window);
+                host.request_redraw();
             });
 
             let mode_scale = shadcn::Button::new("Mode: Scale-with-zoom")
@@ -1460,14 +1369,14 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                 .into_element(cx);
 
             let commit_connections = connections.clone();
-            let on_commit_connection: OnActivate = Arc::new(move |host, action_cx, _reason| {
-                let _ = host.models_mut().update(&commit_connections, |v| {
+            let on_commit_connection: OnActivate = Arc::new(move |host, _reason| {
+                let _ = host.update_model(&commit_connections, |v| {
                     let key = (1u64, 2u64);
                     if !v.contains(&key) {
                         v.push(key);
                     }
                 });
-                host.request_redraw(action_cx.window);
+                host.request_redraw();
             });
             let commit_connection = shadcn::Button::new("Commit connection")
                 .test_id("ui-ai-cwl-commit-connection")
@@ -1600,29 +1509,21 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
             let reset_dragged = node_dragged_count.clone();
             let reset_connections = connections.clone();
             let reset_epoch = reset_epoch.clone();
-            let on_reset: OnActivate = Arc::new(move |host, action_cx, _reason| {
-                let _ = host
-                    .models_mut()
-                    .update(&reset_view, |v| *v = PanZoom2D::default());
-                let _ = host.models_mut().update(&reset_scale_mode, |m| {
+            let on_reset: OnActivate = Arc::new(move |host, _reason| {
+                let _ = host.update_model(&reset_view, |v| *v = PanZoom2D::default());
+                let _ = host.update_model(&reset_scale_mode, |m| {
                     *m = CanvasWorldScaleMode::ScaleWithZoom
                 });
-                let _ = host
-                    .models_mut()
-                    .update(&reset_node_a, |p| *p = Point::new(Px(420.0), Px(80.0)));
-                let _ = host
-                    .models_mut()
-                    .update(&reset_node_b, |p| *p = Point::new(Px(760.0), Px(260.0)));
-                let _ = host.models_mut().update(&reset_overlay_clicks, |v| *v = 0);
-                let _ = host.models_mut().update(&reset_node_clicks, |v| *v = 0);
-                let _ = host.models_mut().update(&reset_selected, |v| *v = 0);
-                let _ = host.models_mut().update(&reset_blocked, |v| *v = 0);
-                let _ = host.models_mut().update(&reset_dragged, |v| *v = 0);
-                let _ = host.models_mut().update(&reset_connections, |v| v.clear());
-                let _ = host
-                    .models_mut()
-                    .update(&reset_epoch, |v| *v = v.saturating_add(1));
-                host.request_redraw(action_cx.window);
+                let _ = host.update_model(&reset_node_a, |p| *p = Point::new(Px(420.0), Px(80.0)));
+                let _ = host.update_model(&reset_node_b, |p| *p = Point::new(Px(760.0), Px(260.0)));
+                let _ = host.update_model(&reset_overlay_clicks, |v| *v = 0);
+                let _ = host.update_model(&reset_node_clicks, |v| *v = 0);
+                let _ = host.update_model(&reset_selected, |v| *v = 0);
+                let _ = host.update_model(&reset_blocked, |v| *v = 0);
+                let _ = host.update_model(&reset_dragged, |v| *v = 0);
+                let _ = host.update_model(&reset_connections, |v| v.clear());
+                let _ = host.update_model(&reset_epoch, |v| *v = v.saturating_add(1));
+                host.request_redraw();
             });
 
             let reset = shadcn::Button::new("Reset")
@@ -1634,10 +1535,8 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
             let fit_view_view = view.clone();
             let fit_view_store = bounds_store.clone();
             let fit_view_bounds = world_cx.bounds;
-            let on_fit_view: OnActivate = Arc::new(move |host, action_cx, _reason| {
-                let next: Option<PanZoom2D> = host
-                    .models_mut()
-                    .read(&fit_view_store, |st| {
+            let on_fit_view: OnActivate = Arc::new(move |host, _reason| {
+                let next: Option<PanZoom2D> = host.read_model(&fit_view_store, |st| {
                         canvas_world_fit_view_to_keys(
                             fit_view_bounds,
                             st,
@@ -1645,14 +1544,13 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                             FitViewOptions2D::default(),
                         )
                     })
-                    .ok()
                     .flatten();
 
                 let Some(next) = next else {
                     return;
                 };
-                let _ = host.models_mut().update(&fit_view_view, |v| *v = next);
-                host.request_redraw(action_cx.window);
+                let _ = host.update_model(&fit_view_view, |v| *v = next);
+                host.request_redraw();
             });
 
             let fit_view = shadcn::Button::new("Fit view")

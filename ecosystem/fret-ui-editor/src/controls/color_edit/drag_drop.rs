@@ -3,7 +3,7 @@ mod source;
 mod store;
 
 use fret_runtime::Model;
-use fret_ui::{ElementContext, GlobalElementId, Invalidation, UiHost};
+use fret_ui::{ElementContext, GlobalElementId, Invalidation};
 
 #[cfg(test)]
 pub(super) use delivery::apply_color_drop_payload;
@@ -18,8 +18,8 @@ pub(in crate::controls::color_edit) use store::{
 };
 pub(super) use store::{color_drag_drop_store_for, prune_color_drag_drop_store};
 
-pub(in crate::controls::color_edit) fn update_color_drop_target<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(in crate::controls::color_edit) fn update_color_drop_target(
+    cx: &mut ElementContext<'_>,
     store: &Model<ColorDragDropStore>,
     target_id: GlobalElementId,
     hovered: bool,

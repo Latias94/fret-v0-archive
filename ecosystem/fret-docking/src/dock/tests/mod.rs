@@ -13,13 +13,11 @@ use super::{
     DockPanelElementRegistryService, DockSpaceElementOptions, DockingPolicy, DockingPolicyService,
     dock_panel_element, dock_space_element, dock_space_element_from_registry,
 };
-use crate::test_host::TestHost;
 use fret_core::{
     AppWindowId, Event, InternalDragEvent, InternalDragKind, Modifiers, Point, Px, Scene, SceneOp,
     Size, TextBlobId, TextConstraints, TextInput, TextMetrics, TextService,
 };
-use fret_runtime::PlatformCapabilities;
-use fret_runtime::{DRAG_KIND_DOCK_PANEL, DRAG_KIND_DOCK_TABS};
+use fret_runtime::{Application, DRAG_KIND_DOCK_PANEL, DRAG_KIND_DOCK_TABS, PlatformCapabilities};
 use fret_ui::UiTree;
 use fret_ui::element::{
     AnchoredProps, ContainerProps, InsetEdge, LayoutStyle, PositionStyle, SemanticsProps, SizeStyle,
@@ -32,6 +30,21 @@ use slotmap::KeyData;
 
 mod dock_space;
 mod split;
+
+fn take_effects(app: &mut Application) -> Vec<fret_runtime::Effect> {
+    let mut effects = Vec::new();
+    let mut redraws = Vec::new();
+    for effect in Application::flush_effects(app) {
+        match effect {
+            fret_runtime::Effect::Redraw(window) => redraws.push(window),
+            effect => effects.push(effect),
+        }
+    }
+    for window in redraws {
+        app.request_redraw(window);
+    }
+    effects
+}
 
 #[derive(Default)]
 struct FakeTextService;

@@ -1,11 +1,12 @@
-use fret_app::{App, Effect, WindowRequest};
 use fret_core::{
     AppWindowId, Color, Corners, DrawOrder, Edges, Event, ImageColorSpace, Px, Rect, SceneOp, Size,
 };
 use fret_launch::{FnDriver, WinitEventContext, WinitRenderContext, WinitRunnerConfig};
-use fret_ui_assets::image_asset_cache::{ImageAssetCacheHostExt, ImageAssetKey};
+use fret_runtime::{Application, Effect, WindowRequest};
+use fret_ui_assets::image_asset_cache::{ImageAssetCache, ImageAssetKey};
 
 struct ImageUploadDemoWindowState {
+    image_cache: ImageAssetCache,
     image_bytes: Vec<u8>,
     image_key: ImageAssetKey,
     image: Option<fret_core::ImageId>,
@@ -34,35 +35,37 @@ fn generate_rgba8_checkerboard(width: u32, height: u32) -> Vec<u8> {
 }
 
 fn use_image_asset(
-    app: &mut App,
+    cache: &mut ImageAssetCache,
+    app: &mut Application,
     window: AppWindowId,
     key: ImageAssetKey,
     size: (u32, u32),
     bytes: &[u8],
-) -> Option<fret_core::ImageId> {
-    app.with_image_asset_cache(|cache, app| {
-        cache.use_rgba8_keyed(
-            app,
-            window,
-            key,
-            size.0,
-            size.1,
-            bytes,
-            ImageColorSpace::Srgb,
-        )
-    })
+) -> Result<Option<fret_core::ImageId>, fret_runtime::resource::ResourceError> {
+    cache.use_rgba8_keyed(
+        app,
+        window,
+        key,
+        size.0,
+        size.1,
+        bytes,
+        ImageColorSpace::Srgb,
+    )
 }
 
 fn create_window_state(
     _driver: &mut (),
-    app: &mut App,
+    app: &mut Application,
     window: AppWindowId,
 ) -> ImageUploadDemoWindowState {
     let size = (256, 256);
     let bytes = generate_rgba8_checkerboard(size.0, size.1);
     let key = ImageAssetKey::from_rgba8(size.0, size.1, ImageColorSpace::Srgb, &bytes);
-    let image = use_image_asset(app, window, key, size, &bytes);
+    let mut image_cache = ImageAssetCache::default();
+    let image = use_image_asset(&mut image_cache, app, window, key, size, &bytes)
+        .expect("image upload resources should be available while creating the window");
     ImageUploadDemoWindowState {
+        image_cache,
         image_bytes: bytes,
         image_key: key,
         image,
@@ -80,9 +83,10 @@ fn handle_event(
         app, window, state, ..
     } = context;
 
-    app.with_image_asset_cache(|cache, app| {
-        cache.handle_event(app, window, event);
-    });
+    state
+        .image_cache
+        .handle_event(app, window, event)
+        .expect("image upload resources should be available while handling events");
 
     match event {
         Event::KeyDown {
@@ -98,9 +102,7 @@ fn handle_event(
             key: fret_core::KeyCode::Space,
             ..
         } => {
-            app.with_image_asset_cache(|cache, app| {
-                let _ = cache.evict(app, state.image_key);
-            });
+            let _ = state.image_cache.evict(app, state.image_key);
             state.image = None;
         }
         _ => {}
@@ -146,12 +148,14 @@ fn render(_driver: &mut (), context: WinitRenderContext<'_, ImageUploadDemoWindo
     );
 
     state.image = use_image_asset(
+        &mut state.image_cache,
         app,
         window,
         state.image_key,
         state.image_size,
         &state.image_bytes,
-    );
+    )
+    .expect("image upload resources should be available while rendering");
 
     if let Some(image) = state.image {
         scene.push(SceneOp::Image {
@@ -196,7 +200,7 @@ pub fn run() -> anyhow::Result<()> {
             main_window_size: fret_launch::WindowLogicalSize::new(520.0, 380.0),
             ..Default::default()
         },
-        App::new(),
+        Application::new(),
         driver,
     )
     .map_err(anyhow::Error::from)

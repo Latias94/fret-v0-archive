@@ -1,10 +1,9 @@
 #![cfg(feature = "imui")]
 
-use fret_ui::UiHost;
 use fret_ui_kit::imui::{BulletTextOptions, UiWriterImUiFacadeExt};
 
 #[allow(dead_code)]
-fn bullet_text_api_compiles<H: UiHost>(ui: &mut impl UiWriterImUiFacadeExt<H>) {
+fn bullet_text_api_compiles<H>(ui: &mut impl UiWriterImUiFacadeExt<H>) {
     ui.bullet_text("Default bullet");
     ui.bullet_text_with_options(
         "Configured bullet",

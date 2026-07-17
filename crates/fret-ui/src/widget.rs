@@ -1,8 +1,12 @@
-use crate::{Theme, UiHost};
+use crate::Theme;
+use crate::accessibility::{
+    AccessibilityActionCapabilities, AccessibilityActionCx, AccessibilityActionQueryCx,
+};
 use fret_core::{
-    AppWindowId, Corners, Event, NodeId, Point, Rect, Scene, SemanticsCheckedState, SemanticsFlags,
-    SemanticsInvalid, SemanticsLive, SemanticsOrientation, SemanticsPressedState, SemanticsRole,
-    Size, Transform2D, UiServices,
+    AppWindowId, Corners, Event, NodeId, Point, Rect, Scene, SemanticsAction,
+    SemanticsActionRejectReason, SemanticsCheckedState, SemanticsFlags, SemanticsInvalid,
+    SemanticsLive, SemanticsOrientation, SemanticsPressedState, SemanticsRole, Size, Transform2D,
+    UiServices,
 };
 use fret_runtime::{
     CommandId, DefaultAction, DefaultActionSet, Effect, InputContext, Model, ModelId,
@@ -32,8 +36,8 @@ pub struct UiSourceLocation {
     pub column: u32,
 }
 
-pub struct EventCx<'a, H: UiHost> {
-    pub app: &'a mut H,
+pub struct EventCx<'a> {
+    pub app: &'a mut fret_runtime::Application,
     pub services: &'a mut dyn UiServices,
     pub node: NodeId,
     pub layer_root: Option<NodeId>,
@@ -98,10 +102,10 @@ pub struct EventCx<'a, H: UiHost> {
     pub stop_propagation: bool,
 }
 
-impl<'a, H: UiHost> EventCx<'a, H> {
+impl<'a> EventCx<'a> {
     #[allow(clippy::too_many_arguments)]
     pub fn new(
-        app: &'a mut H,
+        app: &'a mut fret_runtime::Application,
         services: &'a mut dyn UiServices,
         node: NodeId,
         layer_root: Option<NodeId>,
@@ -377,8 +381,8 @@ pub(crate) struct ScrollHandleInvalidationRequest {
 ///
 /// This pass exists to support "click-through outside-press" policies (ADR 0069) without allowing
 /// widgets to mutate input routing state (focus / capture / propagation / default actions).
-pub struct ObserverCx<'a, H: UiHost> {
-    pub app: &'a mut H,
+pub struct ObserverCx<'a> {
+    pub app: &'a mut fret_runtime::Application,
     pub services: &'a mut dyn UiServices,
     pub node: NodeId,
     pub window: Option<AppWindowId>,
@@ -393,7 +397,7 @@ pub struct ObserverCx<'a, H: UiHost> {
     pub notify_requested_location: Option<UiSourceLocation>,
 }
 
-impl<'a, H: UiHost> ObserverCx<'a, H> {
+impl<'a> ObserverCx<'a> {
     pub fn theme(&self) -> &Theme {
         Theme::global(&*self.app)
     }
@@ -439,10 +443,10 @@ impl<'a, H: UiHost> ObserverCx<'a, H> {
     }
 }
 
-pub struct CommandCx<'a, H: UiHost> {
-    pub app: &'a mut H,
+pub struct CommandCx<'a> {
+    pub app: &'a mut fret_runtime::Application,
     pub services: &'a mut dyn UiServices,
-    pub tree: &'a mut crate::tree::UiTree<H>,
+    pub tree: &'a mut crate::tree::UiTree,
     pub node: NodeId,
     pub window: Option<AppWindowId>,
     pub input_ctx: InputContext,
@@ -454,7 +458,7 @@ pub struct CommandCx<'a, H: UiHost> {
     pub stop_propagation: bool,
 }
 
-impl<'a, H: UiHost> CommandCx<'a, H> {
+impl<'a> CommandCx<'a> {
     pub fn theme(&self) -> &Theme {
         Theme::global(&*self.app)
     }
@@ -522,18 +526,18 @@ pub enum CommandAvailability {
 ///
 /// This is intentionally read-only (no `UiServices`, no invalidations) to keep availability a pure
 /// query.
-pub struct CommandAvailabilityCx<'a, H: UiHost> {
-    pub app: &'a mut H,
-    pub tree: &'a crate::tree::UiTree<H>,
+pub struct CommandAvailabilityCx<'a> {
+    pub app: &'a mut fret_runtime::Application,
+    pub tree: &'a crate::tree::UiTree,
     pub node: NodeId,
     pub window: Option<AppWindowId>,
     pub input_ctx: InputContext,
     pub focus: Option<NodeId>,
 }
 
-pub struct LayoutCx<'a, H: UiHost> {
-    pub app: &'a mut H,
-    pub tree: &'a mut crate::tree::UiTree<H>,
+pub struct LayoutCx<'a> {
+    pub app: &'a mut fret_runtime::Application,
+    pub tree: &'a mut crate::tree::UiTree,
     pub node: NodeId,
     pub window: Option<AppWindowId>,
     pub focus: Option<NodeId>,
@@ -548,7 +552,7 @@ pub struct LayoutCx<'a, H: UiHost> {
     pub observe_global: &'a mut dyn FnMut(TypeId, Invalidation),
 }
 
-impl<'a, H: UiHost> LayoutCx<'a, H> {
+impl<'a> LayoutCx<'a> {
     pub fn probe_constraints_for_size(&self, size: Size) -> LayoutConstraints {
         self.overflow_ctx.probe_constraints_for_size(size)
     }
@@ -855,9 +859,9 @@ impl<'a, H: UiHost> LayoutCx<'a, H> {
     }
 }
 
-pub struct MeasureCx<'a, H: UiHost> {
-    pub app: &'a mut H,
-    pub tree: &'a mut crate::tree::UiTree<H>,
+pub struct MeasureCx<'a> {
+    pub app: &'a mut fret_runtime::Application,
+    pub tree: &'a mut crate::tree::UiTree,
     pub node: NodeId,
     pub window: Option<AppWindowId>,
     pub focus: Option<NodeId>,
@@ -869,7 +873,7 @@ pub struct MeasureCx<'a, H: UiHost> {
     pub observe_global: &'a mut dyn FnMut(TypeId, Invalidation),
 }
 
-impl<'a, H: UiHost> MeasureCx<'a, H> {
+impl<'a> MeasureCx<'a> {
     pub fn theme(&mut self) -> &Theme {
         self.observe_global::<Theme>(Invalidation::Layout);
         Theme::global(&*self.app)
@@ -1010,17 +1014,17 @@ impl<'a, H: UiHost> MeasureCx<'a, H> {
 /// Notes:
 /// - Prepaint runs after layout bounds are known.
 /// - Prepaint may request redraw/animation frames, but should avoid structural tree mutations.
-pub struct PrepaintCx<'a, H: UiHost> {
-    pub app: &'a mut H,
+pub struct PrepaintCx<'a> {
+    pub app: &'a mut fret_runtime::Application,
     pub services: &'a mut dyn fret_core::UiServices,
-    pub tree: &'a mut crate::tree::UiTree<H>,
+    pub tree: &'a mut crate::tree::UiTree,
     pub node: NodeId,
     pub window: Option<AppWindowId>,
     pub bounds: Rect,
     pub scale_factor: f32,
 }
 
-impl<'a, H: UiHost> PrepaintCx<'a, H> {
+impl<'a> PrepaintCx<'a> {
     pub fn theme(&self) -> &Theme {
         Theme::global(&*self.app)
     }
@@ -1182,9 +1186,9 @@ impl<'a, H: UiHost> PrepaintCx<'a, H> {
     }
 }
 
-pub struct PaintCx<'a, H: UiHost> {
-    pub app: &'a mut H,
-    pub tree: &'a mut crate::tree::UiTree<H>,
+pub struct PaintCx<'a> {
+    pub app: &'a mut fret_runtime::Application,
+    pub tree: &'a mut crate::tree::UiTree,
     pub node: NodeId,
     pub window: Option<AppWindowId>,
     pub focus: Option<NodeId>,
@@ -1201,11 +1205,11 @@ pub struct PaintCx<'a, H: UiHost> {
     pub(crate) deferred_text_blob_releases: Vec<fret_core::TextBlobId>,
 }
 
-impl<'a, H: UiHost> PaintCx<'a, H> {
+impl<'a> PaintCx<'a> {
     #[allow(clippy::too_many_arguments)]
     pub fn new(
-        app: &'a mut H,
-        tree: &'a mut crate::tree::UiTree<H>,
+        app: &'a mut fret_runtime::Application,
+        tree: &'a mut crate::tree::UiTree,
         node: NodeId,
         window: Option<AppWindowId>,
         focus: Option<NodeId>,
@@ -1474,8 +1478,8 @@ impl<'a, H: UiHost> PaintCx<'a, H> {
     }
 }
 
-pub struct SemanticsCx<'a, H: UiHost> {
-    pub app: &'a mut H,
+pub struct SemanticsCx<'a> {
+    pub app: &'a mut fret_runtime::Application,
     pub node: NodeId,
     pub window: Option<AppWindowId>,
     pub element_id_map: Option<&'a HashMap<u64, NodeId>>,
@@ -1501,7 +1505,7 @@ pub struct SemanticsCx<'a, H: UiHost> {
     pub(crate) inline_spans: &'a mut Vec<fret_core::SemanticsInlineSpan>,
 }
 
-impl<'a, H: UiHost> SemanticsCx<'a, H> {
+impl<'a> SemanticsCx<'a> {
     pub fn resolve_declarative_element(&mut self, element: u64) -> Option<NodeId> {
         if let Some(map) = self.element_id_map {
             return map.get(&element).copied();
@@ -1625,21 +1629,7 @@ impl<'a, H: UiHost> SemanticsCx<'a, H> {
     }
 
     pub fn set_value_editable(&mut self, editable: bool) {
-        match *self.role {
-            // Text controls use AccessKit's `SetValue` / `ReplaceSelectedText` action surfaces.
-            SemanticsRole::TextField => {
-                self.actions.set_value = editable;
-            }
-            // Range controls generally surface as stepper semantics on platforms. Prefer
-            // Increment/Decrement for sliders, spin buttons, and splitters.
-            SemanticsRole::Slider | SemanticsRole::SpinButton | SemanticsRole::Splitter => {
-                self.actions.increment = editable;
-                self.actions.decrement = editable;
-            }
-            _ => {
-                self.actions.set_value = editable;
-            }
-        }
+        self.actions.set_value = editable;
     }
 
     pub fn set_increment_supported(&mut self, supported: bool) {
@@ -1656,6 +1646,10 @@ impl<'a, H: UiHost> SemanticsCx<'a, H> {
 
     pub fn set_text_selection_supported(&mut self, supported: bool) {
         self.actions.set_text_selection = supported;
+    }
+
+    pub fn set_replace_selected_text_supported(&mut self, supported: bool) {
+        self.actions.replace_selected_text = supported;
     }
 
     pub fn set_disabled(&mut self, disabled: bool) {
@@ -1804,36 +1798,70 @@ impl<'a, H: UiHost> SemanticsCx<'a, H> {
     }
 }
 
-pub trait Widget<H: UiHost> {
+pub trait Widget {
     /// Capture-phase event dispatch (root → target).
     ///
     /// Default is no-op so existing widgets keep their current bubble-only behavior.
-    fn event_capture(&mut self, _cx: &mut EventCx<'_, H>, _event: &Event) {}
+    fn event_capture(&mut self, _cx: &mut EventCx<'_>, _event: &Event) {}
 
     /// Observer-phase event dispatch (`InputDispatchPhase::Preview`).
     ///
     /// This pass must not mutate input routing state (focus / capture / propagation / default
     /// actions). It exists to support outside-press dismissal and click-through overlay policies
     /// (ADR 0069).
-    fn event_observer(&mut self, _cx: &mut ObserverCx<'_, H>, _event: &Event) {}
+    fn event_observer(&mut self, _cx: &mut ObserverCx<'_>, _event: &Event) {}
 
     fn debug_type_name(&self) -> &'static str {
         std::any::type_name::<Self>()
     }
 
-    fn event(&mut self, _cx: &mut EventCx<'_, H>, _event: &Event) {}
-    fn command(&mut self, _cx: &mut CommandCx<'_, H>, _command: &CommandId) -> bool {
+    fn event(&mut self, _cx: &mut EventCx<'_>, _event: &Event) {}
+    fn command(&mut self, _cx: &mut CommandCx<'_>, _command: &CommandId) -> bool {
         false
     }
 
     /// Pure query: does this node participate in availability for `command`?
     fn command_availability(
         &self,
-        _cx: &mut CommandAvailabilityCx<'_, H>,
+        _cx: &mut CommandAvailabilityCx<'_>,
         _command: &CommandId,
     ) -> CommandAvailability {
         CommandAvailability::NotHandled
     }
+
+    /// Exact direct accessibility operations implemented by this widget.
+    ///
+    /// Semantics publication intersects these capabilities with the operations declared through
+    /// `SemanticsCx`. Advertising a capability therefore promises a target-local implementation
+    /// in `accessibility_action`; role and metadata never imply an operation.
+    fn accessibility_action_capabilities(
+        &self,
+        _cx: &mut AccessibilityActionQueryCx<'_>,
+    ) -> AccessibilityActionCapabilities {
+        AccessibilityActionCapabilities {
+            focus: self.is_focusable(),
+            scroll_by: self.can_scroll_by(),
+            ..AccessibilityActionCapabilities::default()
+        }
+    }
+
+    /// Pure, target-local payload validation performed before any action mutation.
+    fn validate_accessibility_action(
+        &self,
+        _action: &SemanticsAction,
+    ) -> Result<(), SemanticsActionRejectReason> {
+        Ok(())
+    }
+
+    /// Perform one already-validated target-local accessibility operation.
+    fn accessibility_action(
+        &mut self,
+        cx: &mut AccessibilityActionCx<'_>,
+        action: &SemanticsAction,
+    ) {
+        cx.perform_default_widget_action(self, action);
+    }
+
     fn cleanup_resources(&mut self, _services: &mut dyn UiServices) {}
     /// Optional affine transform applied to both paint and input for the subtree rooted at this node.
     ///
@@ -1999,7 +2027,7 @@ pub trait Widget<H: UiHost> {
 
     fn platform_text_input_bounds_for_range_utf16(
         &mut self,
-        _cx: &mut PlatformTextInputCx<'_, H>,
+        _cx: &mut PlatformTextInputCx<'_>,
         _range: fret_runtime::Utf16Range,
     ) -> Option<Rect> {
         None
@@ -2007,7 +2035,7 @@ pub trait Widget<H: UiHost> {
 
     fn platform_text_input_character_index_for_point_utf16(
         &mut self,
-        _cx: &mut PlatformTextInputCx<'_, H>,
+        _cx: &mut PlatformTextInputCx<'_>,
         _point: Point,
     ) -> Option<u32> {
         None
@@ -2015,7 +2043,7 @@ pub trait Widget<H: UiHost> {
 
     fn platform_text_input_replace_text_in_range_utf16(
         &mut self,
-        _cx: &mut PlatformTextInputCx<'_, H>,
+        _cx: &mut PlatformTextInputCx<'_>,
         _range: fret_runtime::Utf16Range,
         _text: &str,
     ) -> bool {
@@ -2024,7 +2052,7 @@ pub trait Widget<H: UiHost> {
 
     fn platform_text_input_replace_and_mark_text_in_range_utf16(
         &mut self,
-        _cx: &mut PlatformTextInputCx<'_, H>,
+        _cx: &mut PlatformTextInputCx<'_>,
         _range: fret_runtime::Utf16Range,
         _text: &str,
         _marked: Option<fret_runtime::Utf16Range>,
@@ -2036,7 +2064,7 @@ pub trait Widget<H: UiHost> {
     fn can_scroll_by(&self) -> bool {
         false
     }
-    fn scroll_by(&mut self, _cx: &mut ScrollByCx<'_, H>, _delta: Point) -> ScrollByResult {
+    fn scroll_by(&mut self, _cx: &mut ScrollByCx<'_>, _delta: Point) -> ScrollByResult {
         ScrollByResult::NotHandled
     }
     /// Whether this node can scroll a focused descendant into view.
@@ -2049,25 +2077,25 @@ pub trait Widget<H: UiHost> {
     }
     fn scroll_descendant_into_view(
         &mut self,
-        _cx: &mut ScrollIntoViewCx<'_, H>,
+        _cx: &mut ScrollIntoViewCx<'_>,
         _descendant_bounds: Rect,
     ) -> ScrollIntoViewResult {
         ScrollIntoViewResult::NotHandled
     }
-    fn measure(&mut self, _cx: &mut MeasureCx<'_, H>) -> Size {
+    fn measure(&mut self, _cx: &mut MeasureCx<'_>) -> Size {
         Size::default()
     }
-    fn layout(&mut self, _cx: &mut LayoutCx<'_, H>) -> Size {
+    fn layout(&mut self, _cx: &mut LayoutCx<'_>) -> Size {
         Size::default()
     }
     /// Prepaint hook invoked after layout, before paint.
     ///
     /// Default is no-op so existing widgets keep their current behavior.
-    fn prepaint(&mut self, _cx: &mut PrepaintCx<'_, H>) {}
-    fn paint(&mut self, cx: &mut PaintCx<'_, H>) {
+    fn prepaint(&mut self, _cx: &mut PrepaintCx<'_>) {}
+    fn paint(&mut self, cx: &mut PaintCx<'_>) {
         cx.paint_children();
     }
-    fn semantics(&mut self, _cx: &mut SemanticsCx<'_, H>) {}
+    fn semantics(&mut self, _cx: &mut SemanticsCx<'_>) {}
 }
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -2079,8 +2107,8 @@ pub enum ScrollByResult {
     },
 }
 
-pub struct ScrollByCx<'a, H: UiHost> {
-    pub app: &'a mut H,
+pub struct ScrollByCx<'a> {
+    pub app: &'a mut fret_runtime::Application,
     pub node: NodeId,
     pub window: Option<AppWindowId>,
     pub bounds: Rect,
@@ -2099,15 +2127,15 @@ pub enum ScrollIntoViewResult {
     },
 }
 
-pub struct ScrollIntoViewCx<'a, H: UiHost> {
-    pub app: &'a mut H,
+pub struct ScrollIntoViewCx<'a> {
+    pub app: &'a mut fret_runtime::Application,
     pub node: NodeId,
     pub window: Option<AppWindowId>,
     pub bounds: Rect,
 }
 
-pub struct PlatformTextInputCx<'a, H: UiHost> {
-    pub app: &'a mut H,
+pub struct PlatformTextInputCx<'a> {
+    pub app: &'a mut fret_runtime::Application,
     pub services: &'a mut dyn UiServices,
     pub window: Option<AppWindowId>,
     pub node: NodeId,
@@ -2115,7 +2143,7 @@ pub struct PlatformTextInputCx<'a, H: UiHost> {
     pub scale_factor: f32,
 }
 
-impl<'a, H: UiHost> PlatformTextInputCx<'a, H> {
+impl<'a> PlatformTextInputCx<'a> {
     pub fn theme(&self) -> &Theme {
         Theme::global(&*self.app)
     }

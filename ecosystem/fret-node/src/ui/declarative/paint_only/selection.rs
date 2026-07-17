@@ -1,7 +1,7 @@
 use super::*;
 
-fn update_selection_action_host(
-    host: &mut dyn fret_ui::action::UiActionHost,
+fn update_selection_action_cx(
+    host: &mut fret_ui::action::ActionCx<'_>,
     binding: &NodeGraphSurfaceBinding,
     f: impl FnOnce(
         &mut Vec<crate::core::NodeId>,
@@ -11,8 +11,7 @@ fn update_selection_action_host(
 ) -> bool {
     let store = binding.store_model();
     if host
-        .models_mut()
-        .update(&store, move |store| {
+        .update_model(&store, move |store| {
             store.update_view_state(|state| {
                 f(
                     &mut state.selected_nodes,
@@ -21,11 +20,11 @@ fn update_selection_action_host(
                 );
             });
         })
-        .is_err()
+        .is_none()
     {
         return false;
     }
-    let _ = binding.sync_from_store_action_host(host);
+    let _ = binding.sync_from_store_action_cx(host);
     true
 }
 
@@ -137,15 +136,15 @@ pub(super) fn build_click_selection_preview_edges(
     Arc::from(selected_edges.into_boxed_slice())
 }
 
-pub(super) fn commit_pending_selection_action_host(
-    host: &mut dyn fret_ui::action::UiActionHost,
+pub(super) fn commit_pending_selection_action_cx(
+    host: &mut fret_ui::action::ActionCx<'_>,
     binding: &NodeGraphSurfaceBinding,
     pending: &PendingSelectionState,
 ) -> bool {
     let nodes = pending.nodes.clone();
     let clear_edges = pending.clear_edges;
     let clear_groups = pending.clear_groups;
-    update_selection_action_host(
+    update_selection_action_cx(
         host,
         binding,
         move |selected_nodes, selected_edges, selected_groups| {
@@ -161,13 +160,13 @@ pub(super) fn commit_pending_selection_action_host(
     )
 }
 
-pub(super) fn commit_edge_click_selection_action_host(
-    host: &mut dyn fret_ui::action::UiActionHost,
+pub(super) fn commit_edge_click_selection_action_cx(
+    host: &mut fret_ui::action::ActionCx<'_>,
     binding: &NodeGraphSurfaceBinding,
     edge: crate::core::EdgeId,
     multi: bool,
 ) -> bool {
-    update_selection_action_host(
+    update_selection_action_cx(
         host,
         binding,
         move |selected_nodes, selected_edges, selected_groups| {
@@ -182,8 +181,8 @@ pub(super) fn commit_edge_click_selection_action_host(
     )
 }
 
-pub(super) fn commit_marquee_selection_action_host(
-    host: &mut dyn fret_ui::action::UiActionHost,
+pub(super) fn commit_marquee_selection_action_cx(
+    host: &mut fret_ui::action::ActionCx<'_>,
     binding: &NodeGraphSurfaceBinding,
     marquee: &MarqueeDragState,
 ) -> bool {
@@ -192,5 +191,5 @@ pub(super) fn commit_marquee_selection_action_host(
         clear_edges: !marquee.toggle,
         clear_groups: !marquee.toggle,
     };
-    commit_pending_selection_action_host(host, binding, &pending)
+    commit_pending_selection_action_cx(host, binding, &pending)
 }

@@ -1,4 +1,3 @@
-use std::any::TypeId;
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -7,7 +6,6 @@ use fret_core::{
     WindowMetricsService,
 };
 use fret_render::{RenderSceneParams, RenderSceneSourcePolicy, select_render_scene_source};
-use fret_runtime::apply_window_metrics_event;
 use web_sys::wasm_bindgen::JsCast;
 use web_sys::wasm_bindgen::closure::Closure;
 use winit::dpi::LogicalSize;
@@ -388,10 +386,7 @@ impl<D: WinitAppDriver> WinitRunner<D> {
     }
 
     pub(super) fn drain_inboxes(&mut self, window: Option<AppWindowId>) -> bool {
-        let did_work = self.app.with_global_mut_untracked(
-            fret_runtime::InboxDrainRegistry::default,
-            |registry, app| registry.drain_all(app, window),
-        );
+        let did_work = crate::runner::common::drain_application_inboxes(&mut self.app, window);
         tracing::trace!(?window, did_work, "driver: drain_inboxes");
         did_work
     }
@@ -400,7 +395,7 @@ impl<D: WinitAppDriver> WinitRunner<D> {
         let events = std::mem::take(&mut self.pending_events);
         let mut did_work = !events.is_empty();
         for event in events {
-            apply_window_metrics_event(&mut self.app, self.app_window, &event);
+            fret_runtime::apply_window_metrics_event(&mut self.app, self.app_window, &event);
             self.driver.handle_event(
                 WinitEventContext {
                     app: &mut self.app,
@@ -426,16 +421,30 @@ impl<D: WinitAppDriver> WinitRunner<D> {
         }
 
         let changed_globals = self.app.take_changed_globals();
-        if !changed_globals.is_empty() {
+        let changed_resources = self.app.take_resource_changes();
+        if !changed_resources.is_empty() {
             did_work = true;
-            if changed_globals.contains(&TypeId::of::<fret_runtime::fret_i18n::I18nService>()) {
-                if crate::runner::font_catalog::sync_renderer_locale_from_globals(
+            if changed_resources
+                .iter()
+                .any(|change| change.resource_id() == fret_runtime::ui_resources::I18N.id())
+                && crate::runner::font_catalog::sync_renderer_locale_from_resource(
                     &mut self.app,
                     &mut gfx.renderer,
-                ) {
-                    self.app.request_redraw(self.app_window);
-                }
+                )
+            {
+                self.app.request_redraw(self.app_window);
             }
+            self.driver.handle_resource_changes(
+                WinitWindowContext {
+                    app: &mut self.app,
+                    window: self.app_window,
+                    state,
+                },
+                &changed_resources,
+            );
+        }
+        if !changed_globals.is_empty() {
+            did_work = true;
             self.driver.handle_global_changes(
                 WinitWindowContext {
                     app: &mut self.app,
@@ -830,7 +839,12 @@ impl<D: WinitAppDriver> WinitRunner<D> {
         if self.exiting {
             return;
         }
-        self.adopt_gfx_if_ready();
+        if let Err(error) = self.adopt_gfx_if_ready() {
+            tracing::error!(?error, "renderer font bootstrap failed");
+            self.exit_requested.set(true);
+            self.maybe_exit(event_loop);
+            return;
+        }
         self.ensure_gpu_ready_hook();
         if self
             .with_runner_frame_state(|runner, gfx, state| {

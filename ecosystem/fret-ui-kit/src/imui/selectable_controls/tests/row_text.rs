@@ -3,7 +3,7 @@ use super::*;
 #[test]
 fn selectable_row_label_uses_shared_list_row_text_role() {
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
 
     let el = elements::with_element_cx(&mut app, window, test_bounds(), "test", |cx| {
         selectable_row_element(

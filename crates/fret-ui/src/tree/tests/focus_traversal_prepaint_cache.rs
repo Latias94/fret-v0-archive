@@ -31,7 +31,7 @@ impl CountingFocusWidget {
     }
 }
 
-impl<H: UiHost> Widget<H> for CountingFocusWidget {
+impl Widget for CountingFocusWidget {
     fn is_focusable(&self) -> bool {
         self.is_focusable_calls.fetch_add(1, Ordering::SeqCst);
         self.is_focusable
@@ -49,7 +49,7 @@ impl<H: UiHost> Widget<H> for CountingFocusWidget {
         self.can_scroll_descendant_into_view
     }
 
-    fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+    fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
         let bounds = cx.bounds;
         for &child in cx.children {
             let child_bounds = if let Some(offset) = self.offset_child_by {
@@ -79,7 +79,7 @@ fn focus_traversal_uses_prepaint_cache_for_clean_nodes() {
     let can_scroll_descendant_into_view_calls = Arc::new(AtomicUsize::new(0));
 
     let window = AppWindowId::default();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let root = ui.create_node(TestStack);
@@ -153,7 +153,7 @@ fn focus_traversal_availability_short_circuits_after_first_candidate() {
     let can_scroll_descendant_into_view_calls = Arc::new(AtomicUsize::new(0));
 
     let window = AppWindowId::default();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let root = ui.create_node(TestStack);

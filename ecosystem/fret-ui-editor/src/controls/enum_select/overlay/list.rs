@@ -4,12 +4,12 @@ use std::sync::{Arc, Mutex};
 
 use fret_core::{Axis, Edges, Px};
 use fret_runtime::Model;
+use fret_ui::ElementContext;
 use fret_ui::element::{
     AnyElement, ContainerProps, CrossAlign, FlexProps, LayoutStyle, Length, MainAlign, Overflow,
     ScrollAxis, ScrollProps, SizeStyle,
 };
 use fret_ui::scroll::ScrollHandle;
-use fret_ui::{ElementContext, UiHost};
 use fret_ui_kit::primitives::combobox as kit_combobox;
 
 use super::super::{EnumSelectItem, row};
@@ -34,8 +34,8 @@ pub(in crate::controls::enum_select::overlay) struct EnumSelectListViewportInput
     pub(in crate::controls::enum_select::overlay) should_reveal_selected: bool,
 }
 
-pub(in crate::controls::enum_select::overlay) fn enum_select_list_viewport<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(in crate::controls::enum_select::overlay) fn enum_select_list_viewport(
+    cx: &mut ElementContext<'_>,
     input: EnumSelectListViewportInput,
 ) -> AnyElement {
     let EnumSelectListViewportInput {

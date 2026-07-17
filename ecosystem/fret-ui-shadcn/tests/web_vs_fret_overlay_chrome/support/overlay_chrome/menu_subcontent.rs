@@ -10,14 +10,14 @@ pub(crate) fn assert_menu_subcontent_surface_colors_match_by_portal_slot_theme(
     root_settle_frames: u64,
     submenu_settle_frames: u64,
     open_action: impl FnOnce(
-        &mut UiTree<App>,
-        &mut App,
+        &mut UiTree,
+        &mut Application,
         &mut dyn fret_core::UiServices,
         Rect,
         &Model<bool>,
     ),
     submenu_trigger_label: &str,
-    build: impl Fn(&mut ElementContext<'_, App>, &Model<bool>) -> AnyElement + Clone,
+    build: impl Fn(&mut ElementContext<'_>, &Model<bool>) -> AnyElement + Clone,
 ) {
     let web = read_web_golden_open(web_name);
     let theme = web_theme_named(&web, web_theme_name);
@@ -38,10 +38,10 @@ pub(crate) fn assert_menu_subcontent_surface_colors_match_by_portal_slot_theme(
     let web_h = web_portal.rect.h;
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme_scheme(&mut app, scheme);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
 
@@ -185,14 +185,14 @@ pub(crate) fn assert_menu_subcontent_surface_colors_match_by_portal_slot_theme_k
     root_settle_frames: u64,
     submenu_settle_frames: u64,
     open_action: impl FnOnce(
-        &mut UiTree<App>,
-        &mut App,
+        &mut UiTree,
+        &mut Application,
         &mut dyn fret_core::UiServices,
         Rect,
         &Model<bool>,
     ),
     submenu_trigger_label: &str,
-    build: impl Fn(&mut ElementContext<'_, App>, &Model<bool>) -> AnyElement + Clone,
+    build: impl Fn(&mut ElementContext<'_>, &Model<bool>) -> AnyElement + Clone,
 ) {
     let web = read_web_golden_open(web_name);
     let theme = web_theme_named(&web, web_theme_name);
@@ -213,10 +213,10 @@ pub(crate) fn assert_menu_subcontent_surface_colors_match_by_portal_slot_theme_k
     let web_h = web_portal.rect.h;
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme_scheme(&mut app, scheme);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
 
@@ -356,14 +356,14 @@ pub(crate) fn assert_menu_subcontent_shadow_insets_match_by_portal_slot_theme_ke
     root_settle_frames: u64,
     submenu_settle_frames: u64,
     open_action: impl FnOnce(
-        &mut UiTree<App>,
-        &mut App,
+        &mut UiTree,
+        &mut Application,
         &mut dyn fret_core::UiServices,
         Rect,
         &Model<bool>,
     ),
     submenu_trigger_label: &str,
-    build: impl Fn(&mut ElementContext<'_, App>, &Model<bool>) -> AnyElement + Clone,
+    build: impl Fn(&mut ElementContext<'_>, &Model<bool>) -> AnyElement + Clone,
 ) {
     let web = read_web_golden_open(web_name);
     let theme = web_theme_named(&web, web_theme_name);
@@ -377,10 +377,10 @@ pub(crate) fn assert_menu_subcontent_shadow_insets_match_by_portal_slot_theme_ke
     let web_h = web_portal.rect.h;
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme_scheme(&mut app, scheme);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
 
@@ -462,14 +462,14 @@ pub(crate) fn assert_menu_subcontent_panel_size_matches_by_portal_slot_theme_key
     root_settle_frames: u64,
     submenu_settle_frames: u64,
     open_action: impl FnOnce(
-        &mut UiTree<App>,
-        &mut App,
+        &mut UiTree,
+        &mut Application,
         &mut dyn fret_core::UiServices,
         Rect,
         &Model<bool>,
     ),
     submenu_trigger_label: &str,
-    build: impl Fn(&mut ElementContext<'_, App>, &Model<bool>) -> AnyElement + Clone,
+    build: impl Fn(&mut ElementContext<'_>, &Model<bool>) -> AnyElement + Clone,
 ) {
     let web = read_web_golden_open(web_name);
     let theme = web_theme_named(&web, web_theme_name);
@@ -482,10 +482,10 @@ pub(crate) fn assert_menu_subcontent_panel_size_matches_by_portal_slot_theme_key
     let web_h = web_portal.rect.h;
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme_scheme(&mut app, scheme);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
 
@@ -577,14 +577,14 @@ pub(crate) fn assert_menu_subtrigger_open_chrome_matches_web_by_portal_slot_them
     root_settle_frames: u64,
     submenu_settle_frames: u64,
     open_action: impl FnOnce(
-        &mut UiTree<App>,
-        &mut App,
+        &mut UiTree,
+        &mut Application,
         &mut dyn fret_core::UiServices,
         Rect,
         &Model<bool>,
     ),
     submenu_trigger_label: &str,
-    build: impl Fn(&mut ElementContext<'_, App>, &Model<bool>) -> AnyElement + Clone,
+    build: impl Fn(&mut ElementContext<'_>, &Model<bool>) -> AnyElement + Clone,
 ) {
     let web = read_web_golden_open(web_name);
     let theme = web_theme_named(&web, web_theme_name);
@@ -592,10 +592,10 @@ pub(crate) fn assert_menu_subtrigger_open_chrome_matches_web_by_portal_slot_them
         web_find_open_menu_subtrigger_chrome(theme, web_subtrigger_slot, submenu_trigger_label);
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme_scheme(&mut app, scheme);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = StyleAwareServices::default();
 

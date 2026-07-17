@@ -8,7 +8,7 @@ use fret_runtime::Model;
 use fret_ui::action::OnActivate;
 use fret_ui::element::{AnyElement, LayoutQueryRegionProps, LayoutStyle, Length};
 use fret_ui::elements::GlobalElementId;
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 use fret_ui_headless::table::{
     ColumnDef, ColumnId, ColumnPinPosition, RowKey, TableState, pin_column,
 };
@@ -105,7 +105,7 @@ fn apply_global_filter_change(state: &mut TableState, value: &str) -> bool {
     true
 }
 
-fn sync_global_filter<H: UiHost>(app: &mut H, state: &Model<TableState>, value: &str) {
+fn sync_global_filter(app: &mut fret_runtime::Application, state: &Model<TableState>, value: &str) {
     let next = normalized_global_filter(value);
     let should_update = app
         .models()
@@ -162,7 +162,7 @@ fn apply_column_pinning_change(
 }
 
 fn sync_column_pinning(
-    app: &mut impl UiHost,
+    app: &mut fret_runtime::Application,
     state: &Model<TableState>,
     desired: &HashMap<ColumnId, Option<ColumnPinPosition>>,
 ) {
@@ -298,36 +298,36 @@ fn data_table_toolbar_test_id(prefix: Option<&Arc<str>>, suffix: &str, fallback:
     }
 }
 
-fn data_table_toolbar_button_label<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn data_table_toolbar_button_label(
+    cx: &mut ElementContext<'_>,
     text: impl Into<Arc<str>>,
 ) -> AnyElement {
     decl_text::text_button_label(cx, text)
 }
 
-fn data_table_toolbar_option_label<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn data_table_toolbar_option_label(
+    cx: &mut ElementContext<'_>,
     text: impl Into<Arc<str>>,
 ) -> AnyElement {
     decl_text::text_list_row_label(cx, text)
 }
 
-fn data_table_toolbar_readout<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn data_table_toolbar_readout(
+    cx: &mut ElementContext<'_>,
     text: impl Into<Arc<str>>,
 ) -> AnyElement {
     decl_text::text_control_readout(cx, text)
 }
 
-fn data_table_pagination_readout<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn data_table_pagination_readout(
+    cx: &mut ElementContext<'_>,
     text: impl Into<Arc<str>>,
 ) -> AnyElement {
     decl_text::text_control_readout_tabular(cx, text)
 }
 
-fn data_table_pagination_summary<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn data_table_pagination_summary(
+    cx: &mut ElementContext<'_>,
     text: impl Into<Arc<str>>,
 ) -> AnyElement {
     decl_text::text_control_readout_tabular_emphasis(cx, text)
@@ -550,7 +550,7 @@ impl<TData> DataTableToolbar<TData> {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement
     where
         TData: 'static,
     {
@@ -1270,12 +1270,11 @@ impl<TData> DataTableToolbar<TData> {
                                         .unwrap_or(false);
                                     let model_for_toggle = it.model.clone();
                                     let on_select_action: OnActivate =
-                                        Arc::new(move |host, acx, _reason| {
-                                            let _ =
-                                                host.models_mut().update(&model_for_toggle, |v| {
+                                        Arc::new(move |action_cx, _reason| {
+                                            let _ = action_cx.update_model(&model_for_toggle, |v| {
                                                     *v = !*v;
                                                 });
-                                            host.notify(acx);
+                                            action_cx.notify();
                                         });
 
                                     let maybe_icon = it.icon.as_ref().map(|icon_id| {
@@ -1391,13 +1390,13 @@ impl<TData> DataTableToolbar<TData> {
                                     .map(|it| it.model.clone())
                                     .collect();
                                 let query_for_clear = query.clone();
-                                let on_clear: OnActivate = Arc::new(move |host, acx, _reason| {
+                                let on_clear: OnActivate = Arc::new(move |action_cx, _reason| {
                                     for model in models_for_clear.iter() {
-                                        let _ = host.models_mut().update(model, |v| *v = false);
+                                        let _ = action_cx.update_model(model, |v| *v = false);
                                     }
-                                    let _ =
-                                        host.models_mut().update(&query_for_clear, |s| s.clear());
-                                    host.notify(acx);
+                                    let _ = action_cx
+                                        .update_model(&query_for_clear, |s| s.clear());
+                                    action_cx.notify();
                                 });
 
                                 entries.push(CommandSeparator::new().into());
@@ -1505,33 +1504,33 @@ impl<TData> DataTableToolbar<TData> {
                     let faceted_models: Vec<Model<bool>> =
                         faceted_items.iter().map(|it| it.model.clone()).collect();
 
-                    let on_activate: OnActivate = Arc::new(move |host, acx, _reason| {
-                        let _ = host.models_mut().update(&state, |st| {
+                    let on_activate: OnActivate = Arc::new(move |action_cx, _reason| {
+                        let _ = action_cx.update_model(&state, |st| {
                             st.global_filter = None;
                             st.column_filters.clear();
                             st.pagination.page_index = 0;
                         });
 
                         if let Some(filter_model) = filter_model.as_ref() {
-                            let _ = host.models_mut().update(filter_model, |s| s.clear());
+                            let _ = action_cx.update_model(filter_model, |s| s.clear());
                         }
                         if let Some(model) = column_filter_model.as_ref() {
-                            let _ = host.models_mut().update(model, |s| s.clear());
+                            let _ = action_cx.update_model(model, |s| s.clear());
                         }
                         for model in faceted_models.iter() {
-                            let _ = host.models_mut().update(model, |v| *v = false);
+                            let _ = action_cx.update_model(model, |v| *v = false);
                         }
                         if let Some(model) = faceted_query.as_ref() {
-                            let _ = host.models_mut().update(model, |s| s.clear());
+                            let _ = action_cx.update_model(model, |s| s.clear());
                         }
 
-                        let _ = host.models_mut().update(&columns_open, |v| *v = false);
-                        let _ = host.models_mut().update(&pinning_open, |v| *v = false);
+                        let _ = action_cx.update_model(&columns_open, |v| *v = false);
+                        let _ = action_cx.update_model(&pinning_open, |v| *v = false);
                         if let Some(open) = faceted_open.as_ref() {
-                            let _ = host.models_mut().update(open, |v| *v = false);
+                            let _ = action_cx.update_model(open, |v| *v = false);
                         }
 
-                        host.notify(acx);
+                        action_cx.notify();
                     });
 
                     Button::new("Reset")
@@ -1640,7 +1639,7 @@ impl DataTableRecipeElements {
     }
 }
 
-/// App-facing shadcn `DataTable` assembly recipe.
+/// Application-facing shadcn `DataTable` assembly recipe.
 ///
 /// The recipe owns composition only. Callers still pass and can inspect the `TableState`,
 /// output model, columns, row-key function, labels, pagination sizes, and debug ids.
@@ -1750,12 +1749,12 @@ impl<TData> DataTableRecipe<TData> {
     }
 
     #[track_caller]
-    pub fn into_elements<H: UiHost + 'static>(
+    pub fn into_elements(
         self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         data: Arc<[TData]>,
         data_revision: u64,
-        cell_at: impl Fn(&mut ElementContext<'_, H>, &ColumnDef<TData>, &TData) -> AnyElement + 'static,
+        cell_at: impl Fn(&mut ElementContext<'_>, &ColumnDef<TData>, &TData) -> AnyElement + 'static,
     ) -> DataTableRecipeElements
     where
         TData: 'static,
@@ -1843,7 +1842,7 @@ impl DataTablePagination {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let state_value = cx
             .watch_model(&self.state)
             .layout()
@@ -1934,24 +1933,24 @@ impl DataTablePagination {
 
         let first_on_activate: OnActivate = {
             let state = self.state.clone();
-            Arc::new(move |host, _acx, _reason| {
-                let _ = host.models_mut().update(&state, |st| {
+            Arc::new(move |action_cx, _reason| {
+                let _ = action_cx.update_model(&state, |st| {
                     st.pagination.page_index = 0;
                 });
             })
         };
         let prev_on_activate: OnActivate = {
             let state = self.state.clone();
-            Arc::new(move |host, _acx, _reason| {
-                let _ = host.models_mut().update(&state, |st| {
+            Arc::new(move |action_cx, _reason| {
+                let _ = action_cx.update_model(&state, |st| {
                     st.pagination.page_index = st.pagination.page_index.saturating_sub(1);
                 });
             })
         };
         let next_on_activate: OnActivate = {
             let state = self.state.clone();
-            Arc::new(move |host, _acx, _reason| {
-                let _ = host.models_mut().update(&state, |st| {
+            Arc::new(move |action_cx, _reason| {
+                let _ = action_cx.update_model(&state, |st| {
                     st.pagination.page_index = st.pagination.page_index.saturating_add(1);
                 });
             })
@@ -1959,8 +1958,8 @@ impl DataTablePagination {
         let last_on_activate: OnActivate = {
             let state = self.state.clone();
             let page_count = output_value.pagination.page_count;
-            Arc::new(move |host, _acx, _reason| {
-                let _ = host.models_mut().update(&state, |st| {
+            Arc::new(move |action_cx, _reason| {
+                let _ = action_cx.update_model(&state, |st| {
                     st.pagination.page_index = page_count.saturating_sub(1);
                 });
             })
@@ -2088,8 +2087,8 @@ impl DataTablePagination {
 mod tests {
     use super::*;
     use crate::data_table_controls::apply_column_visibility_change;
-    use fret_app::App;
     use fret_core::{Point, Rect, TextOverflow, TextWrap};
+    use fret_runtime::Application;
     use fret_ui::element::ElementKind;
     const SOURCE: &str = include_str!("data_table_recipes.rs");
 
@@ -2170,7 +2169,7 @@ mod tests {
     #[test]
     fn data_table_toolbar_fixed_text_uses_shared_roles() {
         let window = fret_core::AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         fret_ui::elements::with_element_cx(&mut app, window, bounds(), "test", |cx| {
             let button = data_table_toolbar_button_label(cx, "Clear filters");
@@ -2317,7 +2316,7 @@ mod tests {
 
     #[test]
     fn data_table_recipe_keeps_state_output_and_identity_inspectable() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let state = app.models_mut().insert(TableState::default());
         let output = app.models_mut().insert(TableViewOutput::default());
         let columns = recipe_columns();

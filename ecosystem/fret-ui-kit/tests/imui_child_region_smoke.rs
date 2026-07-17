@@ -1,6 +1,5 @@
 #![cfg(feature = "imui")]
 
-use fret_ui::UiHost;
 use fret_ui_kit::LayoutRefinement;
 use fret_ui_kit::imui::{
     ChildRegionOptions, ChildRegionResizeXOptions, ChildRegionResizeYOptions, ChildRegionResponse,
@@ -8,7 +7,7 @@ use fret_ui_kit::imui::{
 };
 
 #[allow(dead_code)]
-fn child_region_api_compiles<H: UiHost>(ui: &mut impl UiWriterImUiFacadeExt<H>) {
+fn child_region_api_compiles<H>(ui: &mut impl UiWriterImUiFacadeExt<H>) {
     let _: ChildRegionResponse = ui.child_region("child-region", |_ui| {});
     let _: ChildRegionResponse = ui.child_region_with_options(
         "child-region.with-options",

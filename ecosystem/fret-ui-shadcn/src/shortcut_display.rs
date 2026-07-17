@@ -4,16 +4,16 @@ use fret_core::{
     AttributedText, Color, FontId, TextAlign, TextOverflow, TextSpan, TextStyle, TextWrap,
 };
 use fret_runtime::{
-    CommandId, InputContext, InputDispatchPhase, KeymapService, Platform, PlatformCapabilities,
+    CommandId, InputContext, InputDispatchPhase, Platform, PlatformCapabilities,
     WindowKeyContextStackService, format_sequence,
 };
 use fret_ui::element::{AnyElement, StyledTextProps};
-use fret_ui::{ElementContext, ThemeSnapshot, UiHost};
+use fret_ui::{ElementContext, ThemeSnapshot};
 use fret_ui_kit::declarative::style as decl_style;
 use fret_ui_kit::{ColorRef, LayoutRefinement, ui};
 
-pub(crate) fn command_shortcut_label<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(crate) fn command_shortcut_label(
+    cx: &mut ElementContext<'_>,
     command: &CommandId,
     platform: Platform,
 ) -> Option<Arc<str>> {
@@ -28,15 +28,22 @@ pub(crate) fn command_shortcut_label<H: UiHost>(
 
     let seq = cx
         .app
-        .global::<KeymapService>()
-        .and_then(|svc| {
-            svc.keymap
-                .display_shortcut_for_command_sequence_with_key_contexts(
-                    &base_ctx,
-                    &key_contexts,
-                    command,
-                )
-        })
+        .read_optional_resource(
+            cx.app.app_scope(),
+            fret_runtime::ui_resources::KEYMAP,
+            |service| {
+                service
+                    .keymap
+                    .display_shortcut_for_command_sequence_with_key_contexts(
+                        &base_ctx,
+                        &key_contexts,
+                        command,
+                    )
+            },
+        )
+        .ok()
+        .flatten()
+        .flatten()
         .or_else(|| {
             cx.app.commands().get(command.clone()).and_then(|meta| {
                 meta.default_keybindings
@@ -49,8 +56,8 @@ pub(crate) fn command_shortcut_label<H: UiHost>(
     Some(Arc::from(format_sequence(platform, &seq)))
 }
 
-fn shortcut_display_input_context<H: UiHost>(
-    app: &H,
+fn shortcut_display_input_context(
+    app: &fret_runtime::Application,
     window: fret_core::AppWindowId,
     platform: Platform,
 ) -> InputContext {
@@ -79,8 +86,8 @@ fn shortcut_display_input_context<H: UiHost>(
     base_ctx
 }
 
-pub(crate) fn shortcut_text_element<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(crate) fn shortcut_text_element(
+    cx: &mut ElementContext<'_>,
     theme: &ThemeSnapshot,
     text: Arc<str>,
     style: TextStyle,
@@ -189,8 +196,8 @@ fn shortcut_attributed_text_with_symbol_fallback(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use fret_app::App;
     use fret_core::{AppWindowId, KeyCode, Modifiers};
+    use fret_runtime::Application;
     use fret_runtime::keymap::Binding;
     use fret_runtime::{
         InputContext, KeyChord, Keymap, KeymapService, PlatformFilter, WhenExpr,
@@ -228,7 +235,7 @@ mod tests {
 
     #[test]
     fn shortcut_display_input_context_prefers_authoritative_command_availability() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let window = AppWindowId::default();
         let command = CommandId::from("test.router.back");
         let chord = KeyChord::new(
@@ -259,7 +266,12 @@ mod tests {
             when: Some(WhenExpr::parse("router.can_back").unwrap()),
             command: Some(command.clone()),
         });
-        app.set_global(KeymapService { keymap });
+        app.provide_resource(
+            app.app_scope(),
+            fret_runtime::ui_resources::KEYMAP,
+            KeymapService { keymap },
+        )
+        .unwrap();
 
         let base_ctx = shortcut_display_input_context(&app, window, Platform::Windows);
         assert!(
@@ -268,15 +280,20 @@ mod tests {
         );
 
         let seq = app
-            .global::<KeymapService>()
-            .and_then(|svc| {
-                svc.keymap
-                    .display_shortcut_for_command_sequence_with_key_contexts(
-                        &base_ctx,
-                        &[],
-                        &command,
-                    )
-            })
+            .read_resource(
+                app.app_scope(),
+                fret_runtime::ui_resources::KEYMAP,
+                |service| {
+                    service
+                        .keymap
+                        .display_shortcut_for_command_sequence_with_key_contexts(
+                            &base_ctx,
+                            &[],
+                            &command,
+                        )
+                },
+            )
+            .unwrap()
             .expect("shortcut should resolve once authoritative router availability is merged");
         assert_eq!(seq, vec![chord]);
     }

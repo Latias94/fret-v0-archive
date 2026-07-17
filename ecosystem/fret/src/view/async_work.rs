@@ -121,7 +121,7 @@ pub trait AppAsyncWorkExt {
         D: InboxDrain;
 }
 
-impl AppAsyncWorkExt for crate::app::App {
+impl AppAsyncWorkExt for fret_runtime::Application {
     fn dispatcher(&self) -> Option<fret_runtime::DispatcherHandle> {
         self.global::<fret_runtime::DispatcherHandle>().cloned()
     }

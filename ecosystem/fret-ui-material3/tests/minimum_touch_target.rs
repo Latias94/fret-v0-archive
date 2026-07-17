@@ -5,7 +5,7 @@
 use std::sync::Arc;
 
 use fret_core::{AppWindowId, Point, Px, Rect, Size, UiServices};
-use fret_runtime::{ModelHost, PlatformCapabilities};
+use fret_runtime::PlatformCapabilities;
 use fret_ui::UiTree;
 use fret_ui::element::AnyElement;
 use fret_ui::elements::ElementContext;
@@ -18,7 +18,7 @@ use serde::Deserialize;
 
 mod support;
 
-use support::host::{FakeUiServices, TestHost};
+use support::host::{Application, FakeUiServices};
 use support::layout::{semantics_node_id_by_test_id, with_padding};
 use support::theme::apply_material_theme;
 
@@ -65,24 +65,24 @@ fn bounds() -> Rect {
     )
 }
 
-fn harness() -> (TestHost, AppWindowId, FakeUiServices, UiTree<TestHost>) {
-    let mut app = TestHost::default();
+fn harness() -> (Application, AppWindowId, FakeUiServices, UiTree) {
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     (app, window, services, ui)
 }
 
 fn render_one(
-    ui: &mut UiTree<TestHost>,
-    app: &mut TestHost,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn UiServices,
     window: AppWindowId,
-    render: impl FnOnce(&mut ElementContext<'_, TestHost>) -> AnyElement,
+    render: impl FnOnce(&mut ElementContext<'_>) -> AnyElement,
 ) {
     let root =
         fret_ui::declarative::render_root(ui, app, services, window, bounds(), "root", |cx| {
@@ -95,7 +95,7 @@ fn render_one(
 }
 
 fn assert_semantic_touch_target(
-    ui: &UiTree<TestHost>,
+    ui: &UiTree,
     case_id: &str,
     test_id: &str,
     min_width: f32,

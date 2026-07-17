@@ -44,7 +44,7 @@ fn web_dropdown_menu_item_height(web_name: &str, theme: &WebGoldenTheme) -> f32 
 }
 
 fn build_item_dropdown_overlay(
-    cx: &mut ElementContext<'_, App>,
+    cx: &mut ElementContext<'_>,
     open: &Model<bool>,
     trigger_rect: WebRect,
     item_h: f32,

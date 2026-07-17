@@ -54,7 +54,7 @@ fn center_of_rect(rect: Rect) -> Point {
 
 fn interaction_bounds_for_ui_node(
     element_runtime: Option<&ElementRuntime>,
-    ui: &UiTree<App>,
+    ui: &UiTree,
     window: AppWindowId,
     node: fret_core::NodeId,
 ) -> Option<Rect> {
@@ -122,7 +122,7 @@ fn interaction_bounds_for_ui_node(
 
 fn interaction_bounds_for_semantics_node(
     element_runtime: Option<&ElementRuntime>,
-    ui: Option<&UiTree<App>>,
+    ui: Option<&UiTree>,
     window: AppWindowId,
     node: &fret_core::SemanticsNode,
 ) -> Rect {
@@ -166,9 +166,9 @@ fn live_test_id_instance_priority(kind: &str) -> u8 {
 }
 
 fn interaction_bounds_for_live_test_id(
-    app: &App,
+    app: &Application,
     element_runtime: Option<&ElementRuntime>,
-    ui: Option<&UiTree<App>>,
+    ui: Option<&UiTree>,
     window: AppWindowId,
     test_id: &str,
 ) -> Option<ResolvedInteractionBounds> {
@@ -355,7 +355,7 @@ where
 
 fn ui_hit_matches_intended(
     index: &SemanticsIndex<'_>,
-    ui: &mut UiTree<App>,
+    ui: &mut UiTree,
     position: Point,
     intended: &fret_core::SemanticsNode,
 ) -> bool {
@@ -383,7 +383,7 @@ fn ui_hit_matches_intended(
 fn semantics_point_matches_intended(
     snapshot: &fret_core::SemanticsSnapshot,
     index: &SemanticsIndex<'_>,
-    ui: &UiTree<App>,
+    ui: &UiTree,
     position: Point,
     intended: &fret_core::SemanticsNode,
 ) -> bool {
@@ -392,10 +392,10 @@ fn semantics_point_matches_intended(
 }
 
 fn pointer_target_resolution_prefer_intended_hit(
-    app: &App,
+    app: &Application,
     snapshot: &fret_core::SemanticsSnapshot,
     element_runtime: Option<&ElementRuntime>,
-    ui: &UiTree<App>,
+    ui: &UiTree,
     window: AppWindowId,
     intended: &fret_core::SemanticsNode,
     window_bounds: Rect,
@@ -522,10 +522,10 @@ fn pointer_target_resolution_prefer_intended_hit(
 }
 
 fn pointer_target_resolution_prefer_intended_hit_routing(
-    app: &App,
+    app: &Application,
     snapshot: &fret_core::SemanticsSnapshot,
     element_runtime: Option<&ElementRuntime>,
-    ui: &mut UiTree<App>,
+    ui: &mut UiTree,
     window: AppWindowId,
     intended: &fret_core::SemanticsNode,
     window_bounds: Rect,
@@ -675,10 +675,10 @@ fn pointer_target_resolution_prefer_intended_hit_routing(
 }
 
 fn pointer_position_prefer_intended_hit(
-    app: &App,
+    app: &Application,
     snapshot: &fret_core::SemanticsSnapshot,
     element_runtime: Option<&ElementRuntime>,
-    ui: &UiTree<App>,
+    ui: &UiTree,
     window: AppWindowId,
     intended: &fret_core::SemanticsNode,
     window_bounds: Rect,
@@ -696,10 +696,10 @@ fn pointer_position_prefer_intended_hit(
 }
 
 fn pointer_position_prefer_intended_hit_routing(
-    app: &App,
+    app: &Application,
     snapshot: &fret_core::SemanticsSnapshot,
     element_runtime: Option<&ElementRuntime>,
-    ui: &mut UiTree<App>,
+    ui: &mut UiTree,
     window: AppWindowId,
     intended: &fret_core::SemanticsNode,
     window_bounds: Rect,
@@ -735,7 +735,7 @@ fn pointer_target_resolution_trace_note(
 fn wheel_position_prefer_intended_hit(
     snapshot: &fret_core::SemanticsSnapshot,
     _element_runtime: Option<&ElementRuntime>,
-    ui: &UiTree<App>,
+    ui: &UiTree,
     _window: AppWindowId,
     intended: &fret_core::SemanticsNode,
     container_bounds: Rect,

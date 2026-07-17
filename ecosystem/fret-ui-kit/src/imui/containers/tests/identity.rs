@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
-use fret_app::App;
 use fret_core::AppWindowId;
+use fret_runtime::Application;
 use fret_ui::element::ElementKind;
 
 use crate::imui::{

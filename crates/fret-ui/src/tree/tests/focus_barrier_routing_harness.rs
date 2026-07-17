@@ -84,12 +84,12 @@ impl FocusTarget {
 #[derive(Default)]
 struct HarnessFocusable;
 
-impl<H: UiHost> Widget<H> for HarnessFocusable {
+impl Widget for HarnessFocusable {
     fn is_focusable(&self) -> bool {
         true
     }
 
-    fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+    fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
         cx.available
     }
 }
@@ -137,7 +137,7 @@ fn observe_focus_barrier_routing_case(
     let mut app = crate::test_host::TestHost::new();
     app.set_global(PlatformCapabilities::default());
 
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let harness = build_focus_harness(&mut ui, overlay_blocks_underlay_input, overlay_hit_testable);
@@ -163,7 +163,7 @@ fn observe_focus_barrier_routing_case(
 }
 
 fn build_focus_harness(
-    ui: &mut UiTree<crate::test_host::TestHost>,
+    ui: &mut UiTree,
     overlay_blocks_underlay_input: bool,
     overlay_hit_testable: bool,
 ) -> FocusHarnessNodes {
@@ -200,7 +200,7 @@ fn build_focus_harness(
 
 fn apply_focus_step(
     app: &mut crate::test_host::TestHost,
-    ui: &mut UiTree<crate::test_host::TestHost>,
+    ui: &mut UiTree,
     services: &mut dyn UiServices,
     harness: &FocusHarnessNodes,
     step: &FocusStep,
@@ -245,7 +245,7 @@ fn apply_focus_step(
 }
 
 fn append_focus_metrics(
-    ui: &UiTree<crate::test_host::TestHost>,
+    ui: &UiTree,
     harness: &FocusHarnessNodes,
     observed: &mut ObservedTree,
     prefix: Option<&str>,

@@ -1,7 +1,7 @@
 #![allow(clippy::manual_contains)]
 
-use fret_app::App;
 use fret_core::{AppWindowId, Modifiers, MouseButton, Point, Px, Rect, Size as CoreSize};
+use fret_runtime::Application;
 use fret_runtime::Model;
 use fret_ui::ElementContext;
 use fret_ui::element::AnyElement;
@@ -29,17 +29,17 @@ fn center_of(bounds: fret_core::Rect) -> Point {
 
 fn render_root(
     root_id: &'static str,
-    build: impl FnOnce(&mut ElementContext<'_, App>) -> Vec<AnyElement>,
-) -> (App, UiTree<App>, FakeServices) {
+    build: impl FnOnce(&mut ElementContext<'_>) -> Vec<AnyElement>,
+) -> (Application, UiTree, FakeServices) {
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
         &mut app,
         fret_ui_shadcn::facade::themes::ShadcnBaseColor::Neutral,
         fret_ui_shadcn::facade::themes::ShadcnColorScheme::Light,
     );
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
 

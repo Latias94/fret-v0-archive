@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
-use fret_app::App;
 use fret_core::{AppWindowId, Axis, Edges, Point, Px, Rect, Size};
+use fret_runtime::Application as App;
 use fret_ui::element::{
     AnyElement, CrossAlign, ElementKind, FlexProps, LayoutStyle, Length, MainAlign, SizeStyle,
     SpacingLength,
@@ -143,7 +143,7 @@ fn anchored_overlay_surface_without_panel_or_empty_label_returns_the_field_root(
 #[test]
 fn anchored_overlay_opens_after_the_input_receives_focus() {
     let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     let mut services = WrappingTextServices;
@@ -250,7 +250,7 @@ fn anchored_overlay_opens_after_the_input_receives_focus() {
 #[test]
 fn anchored_overlay_text_assist_field_keeps_the_same_outer_height_as_numeric_input() {
     let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     let mut services = WrappingTextServices;

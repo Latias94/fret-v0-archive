@@ -19,14 +19,14 @@ impl StackSafetyProbe {
     }
 }
 
-impl<H: UiHost> Widget<H> for StackSafetyProbe {
-    fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+impl Widget for StackSafetyProbe {
+    fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
         self.layout_is_protected
             .store(stacksafe::internal::is_protected(), Ordering::SeqCst);
         cx.available
     }
 
-    fn paint(&mut self, cx: &mut PaintCx<'_, H>) {
+    fn paint(&mut self, cx: &mut PaintCx<'_>) {
         self.paint_is_protected
             .store(stacksafe::internal::is_protected(), Ordering::SeqCst);
         let _ = cx.scene;
@@ -84,7 +84,7 @@ fn hit_test_handles_deep_trees_on_small_stacks() {
             let window = AppWindowId::default();
 
             let _app = crate::test_host::TestHost::new();
-            let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+            let mut ui: UiTree = UiTree::new();
             ui.set_window(window);
 
             let root = ui.create_node(TestStack);
@@ -122,7 +122,7 @@ fn remove_and_cleanup_handle_deep_trees_on_small_stacks() {
         .spawn(|| {
             let window = AppWindowId::default();
 
-            let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+            let mut ui: UiTree = UiTree::new();
             ui.set_window(window);
 
             let root = ui.create_node(TestStack);

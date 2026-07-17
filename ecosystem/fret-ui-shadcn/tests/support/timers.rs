@@ -1,5 +1,5 @@
-use fret_app::{App, Effect};
 use fret_core::{Event, TimerToken};
+use fret_runtime::{Application, Effect};
 use fret_ui::tree::UiTree;
 use std::time::Duration;
 
@@ -9,7 +9,7 @@ pub(crate) struct TimerQueue {
 }
 
 impl TimerQueue {
-    pub(crate) fn ingest_effects(&mut self, app: &mut App) {
+    pub(crate) fn ingest_effects(&mut self, app: &mut Application) {
         let effects = app.flush_effects();
         for effect in effects {
             match effect {
@@ -22,8 +22,8 @@ impl TimerQueue {
 
     pub(crate) fn fire_all(
         &mut self,
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn fret_core::UiServices,
     ) {
         let fire: Vec<TimerToken> = self.pending.drain(..).map(|(t, _)| t).collect();

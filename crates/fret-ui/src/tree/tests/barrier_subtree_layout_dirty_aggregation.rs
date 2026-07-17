@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn set_children_barrier_updates_subtree_layout_dirty_counts_for_dirty_children() {
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(AppWindowId::default());
 
     let root = ui.create_node(TestStack);
@@ -27,7 +27,7 @@ fn set_children_barrier_updates_subtree_layout_dirty_counts_for_dirty_children()
 
 #[test]
 fn schedule_barrier_relayout_updates_subtree_layout_dirty_counts() {
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(AppWindowId::default());
 
     let root = ui.create_node(TestStack);
@@ -56,7 +56,7 @@ fn schedule_barrier_relayout_updates_subtree_layout_dirty_counts() {
 #[test]
 fn set_children_barrier_same_children_with_dirty_descendant_schedules_barrier_relayout() {
     let mut app = crate::test_host::TestHost::new();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(AppWindowId::default());
 
     let root = ui.create_node(TestStack);
@@ -98,7 +98,7 @@ fn set_children_barrier_same_children_with_dirty_descendant_schedules_barrier_re
 #[test]
 fn set_children_barrier_same_children_clean_subtree_stays_noop() {
     let mut app = crate::test_host::TestHost::new();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(AppWindowId::default());
 
     let root = ui.create_node(TestStack);
@@ -131,7 +131,7 @@ fn set_children_barrier_same_children_clean_subtree_stays_noop() {
 #[test]
 fn set_children_barrier_same_children_with_dirty_descendant_reaches_authoritative_relayout() {
     let mut app = crate::test_host::TestHost::new();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(AppWindowId::default());
     ui.set_debug_enabled(true);
 
@@ -180,7 +180,7 @@ fn set_children_barrier_same_children_with_dirty_descendant_reaches_authoritativ
 #[test]
 fn detached_pending_barrier_relayout_is_pruned_before_layout() {
     let mut app = crate::test_host::TestHost::new();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(AppWindowId::default());
     ui.set_debug_enabled(true);
 
@@ -222,7 +222,7 @@ fn detached_pending_barrier_relayout_is_pruned_before_layout() {
 
 #[test]
 fn layout_dirty_suppression_uses_child_edges_under_stale_parent_pointers() {
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(AppWindowId::default());
 
     let root = ui.create_node(TestStack);

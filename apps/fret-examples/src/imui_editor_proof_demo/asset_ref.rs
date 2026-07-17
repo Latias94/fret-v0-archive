@@ -3,8 +3,8 @@ use std::sync::Arc;
 use fret::AppComponentCx;
 use fret_runtime::Model;
 use fret_ui::ElementContext;
+use fret_ui::action::ActionCx;
 use fret_ui::element::AnyElement;
-use fret_ui::{UiHost, action};
 use fret_ui_editor::composites::PropertyGridRowCx;
 use fret_ui_editor::controls::{
     AssetRefField, AssetRefFieldOptions, AssetRefFieldValue, FieldStatus, OnAssetRefFieldAction,
@@ -16,13 +16,13 @@ use super::editor_model_owner::EditorProofModelOwner;
 pub(super) const DEFAULT_ASSET: &str = "textures/default/basecolor.ktx2";
 const CHOSEN_ASSET: &str = "textures/props/brushed-metal-albedo.ktx2";
 
-pub(super) fn asset_slot_model<H: UiHost>(cx: &mut ElementContext<'_, H>) -> Model<String> {
+pub(super) fn asset_slot_model(cx: &mut ElementContext<'_>) -> Model<String> {
     super::named_demo_state(cx, "imui_editor_proof_demo.model.asset_slot", |cx| {
         cx.app.models_mut().insert(DEFAULT_ASSET.to_string())
     })
 }
 
-pub(super) fn asset_action_model<H: UiHost>(cx: &mut ElementContext<'_, H>) -> Model<String> {
+pub(super) fn asset_action_model(cx: &mut ElementContext<'_>) -> Model<String> {
     super::named_demo_state(cx, "imui_editor_proof_demo.model.asset_action", |cx| {
         cx.app.models_mut().insert(String::new())
     })
@@ -44,9 +44,8 @@ pub(super) fn push_material_rows(
     let clear_slot_model = asset_slot_model.clone();
     let clear_action_model = asset_action_model.clone();
 
-    let on_choose: OnAssetRefFieldAction = Arc::new(move |host, action_cx| {
+    let on_choose: OnAssetRefFieldAction = Arc::new(move |action_cx| {
         record_action(
-            host,
             action_cx,
             &choose_slot_model,
             &choose_action_model,
@@ -54,9 +53,8 @@ pub(super) fn push_material_rows(
             Some(CHOSEN_ASSET),
         );
     });
-    let on_reveal: OnAssetRefFieldAction = Arc::new(move |host, action_cx| {
+    let on_reveal: OnAssetRefFieldAction = Arc::new(move |action_cx| {
         record_action(
-            host,
             action_cx,
             &reveal_slot_model,
             &reveal_action_model,
@@ -64,9 +62,8 @@ pub(super) fn push_material_rows(
             None,
         );
     });
-    let on_clear: OnAssetRefFieldAction = Arc::new(move |host, action_cx| {
+    let on_clear: OnAssetRefFieldAction = Arc::new(move |action_cx| {
         record_action(
-            host,
             action_cx,
             &clear_slot_model,
             &clear_action_model,
@@ -144,14 +141,13 @@ fn asset_ref_value(path: &str) -> Option<AssetRefFieldValue> {
 }
 
 fn record_action(
-    host: &mut dyn action::UiActionHost,
-    _action_cx: action::ActionCx,
+    action_cx: &mut ActionCx<'_>,
     asset_slot_model: &Model<String>,
     action_model: &Model<String>,
     action_label: &'static str,
     next_asset: Option<&'static str>,
 ) {
-    EditorProofModelOwner::new(host.models_mut()).record_asset_ref_action(
+    EditorProofModelOwner::new(action_cx).record_asset_ref_action(
         asset_slot_model,
         action_model,
         action_label,

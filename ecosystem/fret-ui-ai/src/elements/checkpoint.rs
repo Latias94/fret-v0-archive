@@ -7,7 +7,7 @@ use fret_core::{Px, SemanticsRole};
 use fret_runtime::ActionId;
 use fret_ui::action::OnActivate;
 use fret_ui::element::{AnyElement, SemanticsDecoration};
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 use fret_ui_kit::declarative::icon as decl_icon;
 use fret_ui_kit::declarative::style as decl_style;
 use fret_ui_kit::ui;
@@ -58,7 +58,7 @@ impl Checkpoint {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let Self {
             children,
             test_id,
@@ -74,10 +74,10 @@ impl Checkpoint {
         .into_element_with_children(cx, move |_cx| children)
     }
 
-    pub fn into_element_with_children<H: UiHost>(
+    pub fn into_element_with_children(
         self,
-        cx: &mut ElementContext<'_, H>,
-        children: impl FnOnce(&mut ElementContext<'_, H>) -> Vec<AnyElement>,
+        cx: &mut ElementContext<'_>,
+        children: impl FnOnce(&mut ElementContext<'_>) -> Vec<AnyElement>,
     ) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
         let muted_fg = theme.color_token("muted-foreground");
@@ -164,7 +164,7 @@ impl CheckpointIcon {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
         let children = if self.children.is_empty() {
             let fg = theme.color_token("muted-foreground");
@@ -188,10 +188,10 @@ impl CheckpointIcon {
         )
     }
 
-    pub fn into_element_with_children<H: UiHost>(
+    pub fn into_element_with_children(
         self,
-        cx: &mut ElementContext<'_, H>,
-        children: impl FnOnce(&mut ElementContext<'_, H>) -> Vec<AnyElement>,
+        cx: &mut ElementContext<'_>,
+        children: impl FnOnce(&mut ElementContext<'_>) -> Vec<AnyElement>,
     ) -> AnyElement {
         self.children_many(children(cx)).into_element(cx)
     }
@@ -318,7 +318,7 @@ impl CheckpointTrigger {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let button = {
             let a11y_label = self.a11y_label;
             let children = self.children;
@@ -368,7 +368,7 @@ impl CheckpointTrigger {
                 .map(|id| Arc::<str>::from(format!("{id}-tooltip-panel")))
         });
 
-        let content = TooltipContent::build(cx, |_cx| [TooltipContent::text::<H, _>(tooltip)]);
+        let content = TooltipContent::build(cx, |_cx| [TooltipContent::text(tooltip)]);
         let mut tooltip = Tooltip::new(cx, button, content)
             .align(TooltipAlign::Start)
             .side(TooltipSide::Bottom);
@@ -378,10 +378,10 @@ impl CheckpointTrigger {
         tooltip.into_element(cx)
     }
 
-    pub fn into_element_with_children<H: UiHost>(
+    pub fn into_element_with_children(
         self,
-        cx: &mut ElementContext<'_, H>,
-        children: impl FnOnce(&mut ElementContext<'_, H>) -> Vec<AnyElement>,
+        cx: &mut ElementContext<'_>,
+        children: impl FnOnce(&mut ElementContext<'_>) -> Vec<AnyElement>,
     ) -> AnyElement {
         self.children_many(children(cx)).into_element(cx)
     }
@@ -394,12 +394,12 @@ mod tests {
     use std::time::Duration;
 
     use crate::{Conversation, ConversationContent, Message, MessageContent, MessageRole};
-    use fret_app::App;
     use fret_core::{
         AppWindowId, Event, FrameId, Modifiers, MouseButtons, PathCommand, PathConstraints, PathId,
         PathMetrics, PathService, PathStyle, Point, PointerEvent, PointerId, PointerType, Px, Rect,
         Size, SvgId, SvgService, TextBlobId, TextConstraints, TextMetrics, TextService,
     };
+    use fret_runtime::Application;
     use fret_ui::element::{AnyElement, ElementKind};
     use fret_ui::tree::UiTree;
     use fret_ui_kit::OverlayController;
@@ -480,13 +480,13 @@ mod tests {
     }
 
     fn render_frame(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn fret_core::UiServices,
         window: AppWindowId,
         bounds: Rect,
         request_semantics: bool,
-        root: impl FnOnce(&mut ElementContext<'_, App>) -> Vec<AnyElement>,
+        root: impl FnOnce(&mut ElementContext<'_>) -> Vec<AnyElement>,
     ) {
         let next_frame = FrameId(app.frame_id().0.saturating_add(1));
         app.set_frame_id(next_frame);
@@ -526,8 +526,8 @@ mod tests {
     }
 
     fn pointer_move_at(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn fret_core::UiServices,
         position: Point,
     ) {
@@ -544,7 +544,7 @@ mod tests {
         );
     }
 
-    fn build_checkpoint_tooltip(cx: &mut ElementContext<'_, App>) -> Vec<AnyElement> {
+    fn build_checkpoint_tooltip(cx: &mut ElementContext<'_>) -> Vec<AnyElement> {
         vec![
             CheckpointTrigger::new([cx.text("Restore checkpoint")])
                 .tooltip("Restore workspace and chat to this point")
@@ -555,7 +555,7 @@ mod tests {
     }
 
     fn build_scrolled_checkpoint_tooltip(
-        cx: &mut ElementContext<'_, App>,
+        cx: &mut ElementContext<'_>,
         scroll_handle: fret_ui::scroll::ScrollHandle,
     ) -> Vec<AnyElement> {
         let mut layout = fret_ui::element::LayoutStyle::default();
@@ -600,7 +600,7 @@ mod tests {
     }
 
     fn build_conversation_checkpoint_tooltip(
-        cx: &mut ElementContext<'_, App>,
+        cx: &mut ElementContext<'_>,
         scroll_handle: fret_ui::scroll::ScrollHandle,
     ) -> Vec<AnyElement> {
         let conversation = Conversation::new([])
@@ -670,7 +670,7 @@ mod tests {
     #[test]
     fn checkpoint_keeps_group_role_when_stamping_test_id() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let element =
             fret_ui::elements::with_element_cx(&mut app, window, bounds(), "test", |cx| {
@@ -695,7 +695,7 @@ mod tests {
     #[test]
     fn checkpoint_icon_accepts_custom_child_content() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let element =
             fret_ui::elements::with_element_cx(&mut app, window, bounds(), "test", |cx| {
@@ -712,7 +712,7 @@ mod tests {
     #[test]
     fn checkpoint_icon_accepts_multiple_custom_children() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let element =
             fret_ui::elements::with_element_cx(&mut app, window, bounds(), "test", |cx| {
@@ -730,7 +730,7 @@ mod tests {
     #[test]
     fn checkpoint_root_inherits_muted_foreground_for_custom_children_without_wrapper() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         fret_ui::elements::with_element_cx(&mut app, window, bounds(), "test", |cx| {
             let theme = Theme::global(&*cx.app).clone();
@@ -758,7 +758,7 @@ mod tests {
     #[test]
     fn checkpoint_into_element_with_children_preserves_defaults() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let element =
             fret_ui::elements::with_element_cx(&mut app, window, bounds(), "test", |cx| {
@@ -800,7 +800,7 @@ mod tests {
     #[test]
     fn checkpoint_trigger_into_element_with_children_keeps_custom_content() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let element =
             fret_ui::elements::with_element_cx(&mut app, window, bounds(), "test", |cx| {
@@ -824,14 +824,14 @@ mod tests {
             Size::new(Px(640.0), Px(480.0)),
         );
 
-        let mut app = App::new();
+        let mut app = Application::new();
         fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
             &mut app,
             fret_ui_shadcn::facade::themes::ShadcnBaseColor::Neutral,
             fret_ui_shadcn::facade::themes::ShadcnColorScheme::Light,
         );
 
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
 
@@ -893,14 +893,14 @@ mod tests {
             Size::new(Px(640.0), Px(480.0)),
         );
 
-        let mut app = App::new();
+        let mut app = Application::new();
         fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
             &mut app,
             fret_ui_shadcn::facade::themes::ShadcnBaseColor::Neutral,
             fret_ui_shadcn::facade::themes::ShadcnColorScheme::Light,
         );
 
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
         let scroll_handle = fret_ui::scroll::ScrollHandle::default();
@@ -975,14 +975,14 @@ mod tests {
             Size::new(Px(640.0), Px(480.0)),
         );
 
-        let mut app = App::new();
+        let mut app = Application::new();
         fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
             &mut app,
             fret_ui_shadcn::facade::themes::ShadcnBaseColor::Neutral,
             fret_ui_shadcn::facade::themes::ShadcnColorScheme::Light,
         );
 
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
         let scroll_handle = fret_ui::scroll::ScrollHandle::default();

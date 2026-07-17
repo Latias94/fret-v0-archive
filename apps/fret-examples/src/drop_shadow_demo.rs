@@ -12,10 +12,11 @@ use std::sync::Arc;
 use fret::app::prelude::*;
 use fret_core::scene::{Color, DropShadowV1, EffectChain, EffectMode, EffectQuality, EffectStep};
 use fret_core::{Corners, Edges, Point, Px};
+use fret_runtime::Application;
+use fret_ui::ElementContext;
 use fret_ui::element::{
     AnyElement, ContainerProps, LayoutStyle, Length, Overflow, SizeStyle, SpacerProps,
 };
-use fret_ui::{ElementContext, UiHost};
 use fret_ui_kit::{IntoUiElement, LayoutRefinement, Space, ui};
 use fret_ui_shadcn::facade as shadcn;
 
@@ -37,7 +38,7 @@ fn shadow_chain() -> EffectChain {
     .sanitize()
 }
 
-fn install_demo_theme(app: &mut App) {
+fn install_demo_theme(app: &mut Application) {
     shadcn::themes::apply_shadcn_new_york(
         app,
         shadcn::themes::ShadcnBaseColor::Slate,
@@ -45,12 +46,12 @@ fn install_demo_theme(app: &mut App) {
     );
 }
 
-fn card<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn card(
+    cx: &mut ElementContext<'_>,
     title: Arc<str>,
     subtitle: Arc<str>,
     enabled: bool,
-) -> impl IntoUiElement<H> + use<H> {
+) -> impl IntoUiElement + use<> {
     let radius = Px(16.0);
 
     let mut outer_layout = LayoutStyle::default();
@@ -62,7 +63,7 @@ fn card<H: UiHost>(
     inner_layout.size.width = Length::Fill;
     inner_layout.size.height = Length::Fill;
 
-    let content = move |cx: &mut ElementContext<'_, H>| {
+    let content = move |cx: &mut ElementContext<'_>| {
         let card = cx.container(
             ContainerProps {
                 layout: inner_layout,
@@ -129,7 +130,7 @@ fn card<H: UiHost>(
 struct DropShadowDemoView;
 
 impl View for DropShadowDemoView {
-    fn init(_app: &mut App, _window: WindowId) -> Self {
+    fn init(_app: &mut Application, _window: WindowId) -> Self {
         Self
     }
 

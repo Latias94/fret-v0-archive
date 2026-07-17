@@ -1,4 +1,4 @@
-use fret_ui::{ElementContext, GlobalElementId, UiHost};
+use fret_ui::{ElementContext, GlobalElementId};
 
 use super::super::interaction_runtime::ImUiActiveItemState;
 
@@ -12,8 +12,8 @@ pub(super) struct SliderInteractionRange {
     pub(super) step: f32,
 }
 
-pub(super) fn install_slider_handlers<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn install_slider_handlers(
+    cx: &mut ElementContext<'_>,
     id: GlobalElementId,
     enabled: bool,
     model: fret_runtime::Model<f32>,

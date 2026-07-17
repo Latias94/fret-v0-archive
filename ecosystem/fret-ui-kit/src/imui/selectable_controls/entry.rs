@@ -1,11 +1,9 @@
 use std::sync::Arc;
 
-use fret_ui::UiHost;
-
 use super::super::{ResponseExt, SelectableOptions, UiWriterImUiFacadeExt};
 
 pub(in crate::imui::selectable_controls) fn selectable_with_visible_label<
-    H: UiHost,
+    H,
     W: UiWriterImUiFacadeExt<H> + ?Sized,
 >(
     ui: &mut W,

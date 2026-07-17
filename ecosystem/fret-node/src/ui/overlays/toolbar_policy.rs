@@ -1,5 +1,5 @@
 use fret_core::{Point, Rect, Size};
-use fret_runtime::{Model, ModelHost};
+use fret_runtime::Model;
 
 use crate::core::{EdgeId, NodeId};
 use crate::io::NodeGraphViewState;
@@ -65,10 +65,10 @@ pub(super) fn toolbar_position_to_adjacent(position: NodeGraphToolbarPosition) -
     }
 }
 
-pub(super) fn resolve_node_toolbar_target<H: ModelHost>(
+pub(super) fn resolve_node_toolbar_target(
     view_state: &Model<NodeGraphViewState>,
     requested_node: Option<NodeId>,
-    host: &H,
+    host: &fret_runtime::Application,
 ) -> Option<(NodeId, bool)> {
     view_state
         .read_ref(host, |state| {
@@ -82,10 +82,10 @@ pub(super) fn resolve_node_toolbar_target<H: ModelHost>(
         .flatten()
 }
 
-pub(super) fn resolve_edge_toolbar_target<H: ModelHost>(
+pub(super) fn resolve_edge_toolbar_target(
     view_state: &Model<NodeGraphViewState>,
     requested_edge: Option<EdgeId>,
-    host: &H,
+    host: &fret_runtime::Application,
 ) -> Option<(EdgeId, bool)> {
     view_state
         .read_ref(host, |state| {
@@ -99,11 +99,11 @@ pub(super) fn resolve_edge_toolbar_target<H: ModelHost>(
         .flatten()
 }
 
-pub(super) fn resolve_node_toolbar_window_target<H: ModelHost>(
+pub(super) fn resolve_node_toolbar_window_target(
     view_state: &Model<NodeGraphViewState>,
     requested_node: Option<NodeId>,
     internals: &NodeGraphInternalsStore,
-    host: &H,
+    host: &fret_runtime::Application,
 ) -> Option<(Rect, bool)> {
     let (node_id, selected) = resolve_node_toolbar_target(view_state, requested_node, host)?;
     internals
@@ -114,11 +114,11 @@ pub(super) fn resolve_node_toolbar_window_target<H: ModelHost>(
         .map(|rect| (rect, selected))
 }
 
-pub(super) fn resolve_edge_toolbar_window_target<H: ModelHost>(
+pub(super) fn resolve_edge_toolbar_window_target(
     view_state: &Model<NodeGraphViewState>,
     requested_edge: Option<EdgeId>,
     internals: &NodeGraphInternalsStore,
-    host: &H,
+    host: &fret_runtime::Application,
 ) -> Option<(Point, bool)> {
     let (edge_id, selected) = resolve_edge_toolbar_target(view_state, requested_edge, host)?;
     internals
@@ -131,11 +131,7 @@ pub(super) fn resolve_edge_toolbar_window_target<H: ModelHost>(
 
 #[cfg(test)]
 mod tests {
-    use std::any::{Any, TypeId};
-    use std::collections::HashMap;
-
     use fret_core::{Point, Px, Rect, Size};
-    use fret_runtime::{ModelHost, ModelStore};
 
     use super::{
         NodeGraphToolbarAlign, NodeGraphToolbarPosition, NodeGraphToolbarVisibility,
@@ -147,48 +143,7 @@ mod tests {
     use crate::ui::internals::{NodeGraphInternalsSnapshot, NodeGraphInternalsStore};
     use crate::ui::screen_space_placement::{AdjacentPosition, AxisAlign};
 
-    #[derive(Default)]
-    struct TestModelHost {
-        globals: HashMap<TypeId, Box<dyn Any>>,
-        models: ModelStore,
-    }
-
-    impl fret_runtime::GlobalsHost for TestModelHost {
-        fn set_global<T: Any>(&mut self, value: T) {
-            self.globals.insert(TypeId::of::<T>(), Box::new(value));
-        }
-
-        fn global<T: Any>(&self) -> Option<&T> {
-            self.globals
-                .get(&TypeId::of::<T>())
-                .and_then(|v| v.downcast_ref::<T>())
-        }
-
-        fn with_global_mut<T: Any, R>(
-            &mut self,
-            init: impl FnOnce() -> T,
-            f: impl FnOnce(&mut T, &mut Self) -> R,
-        ) -> R {
-            let type_id = TypeId::of::<T>();
-            let existing = self.globals.remove(&type_id);
-            let mut value = existing
-                .and_then(|v| v.downcast::<T>().ok().map(|v| *v))
-                .unwrap_or_else(init);
-            let out = f(&mut value, self);
-            self.globals.insert(type_id, Box::new(value));
-            out
-        }
-    }
-
-    impl ModelHost for TestModelHost {
-        fn models(&self) -> &ModelStore {
-            &self.models
-        }
-
-        fn models_mut(&mut self) -> &mut ModelStore {
-            &mut self.models
-        }
-    }
+    type TestModelHost = fret_runtime::Application;
 
     #[test]
     fn visibility_default_is_when_selected() {

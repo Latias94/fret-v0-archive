@@ -1,6 +1,5 @@
 #![cfg(feature = "imui")]
 
-use fret_ui::UiHost;
 use fret_ui_kit::imui::{
     DragSourceOptions, DragSourceResponse, DropTargetOptions, DropTargetResponse, ResponseExt,
     UiWriterImUiFacadeExt,
@@ -13,7 +12,7 @@ struct DemoPayload {
 }
 
 #[allow(dead_code)]
-fn drag_drop_api_compiles<H: UiHost>(ui: &mut impl UiWriterImUiFacadeExt<H>) {
+fn drag_drop_api_compiles<H>(ui: &mut impl UiWriterImUiFacadeExt<H>) {
     let trigger = ResponseExt::default();
 
     let source: DragSourceResponse = ui.drag_source(trigger, DemoPayload { label: "Cube" });

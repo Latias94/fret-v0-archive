@@ -3,7 +3,7 @@ use super::*;
 #[test]
 fn fixed_virtual_list_rows_clip_content_to_row_height() {
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
 
     let row = fret_ui::elements::with_element_cx(
         &mut app,
@@ -27,7 +27,7 @@ fn fixed_virtual_list_rows_clip_content_to_row_height() {
 #[test]
 fn known_virtual_list_rows_clip_content_to_known_row_height() {
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     let height_at: Arc<dyn Fn(usize) -> Px + Send + Sync> =
         Arc::new(|index| if index == 1 { Px(36.0) } else { Px(20.0) });
     let fixed_height =

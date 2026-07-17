@@ -1,9 +1,9 @@
 use super::*;
 
-impl<H: UiHost> UiTree<H> {
+impl UiTree {
     pub fn platform_text_input_query(
         &mut self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         services: &mut dyn UiServices,
         scale_factor: f32,
         query: &fret_runtime::PlatformTextInputQuery,
@@ -55,13 +55,12 @@ impl<H: UiHost> UiTree<H> {
                 let ctx = TextInputRegionPlatformCtx {
                     window,
                     element,
+                    node: focus,
                     bounds,
                     scale_factor,
                     props: &props,
                 };
-                return text_input_region_platform_text_input_query_with_hooks(
-                    app, services, ctx, query,
-                );
+                return text_input_region_platform_text_input_query_with_hooks(app, ctx, query);
             }
         }
 
@@ -123,7 +122,7 @@ impl<H: UiHost> UiTree<H> {
 
     pub fn platform_text_input_replace_text_in_range_utf16(
         &mut self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         services: &mut dyn UiServices,
         scale_factor: f32,
         range: fret_runtime::Utf16Range,
@@ -151,19 +150,16 @@ impl<H: UiHost> UiTree<H> {
                 let ctx = TextInputRegionPlatformCtx {
                     window,
                     element,
+                    node: focus,
                     bounds,
                     scale_factor,
                     props: &props,
                 };
-                let changed =
+                let (changed, requests) =
                     text_input_region_platform_text_input_replace_text_in_range_utf16_with_hooks(
-                        app, services, ctx, range, text,
+                        app, ctx, range, text,
                     );
-                if changed {
-                    self.invalidate(focus, Invalidation::Layout);
-                    self.request_redraw_coalesced(app);
-                }
-                return changed;
+                return self.finish_text_input_region_edit(app, focus, changed, requests);
             }
         }
 
@@ -187,7 +183,7 @@ impl<H: UiHost> UiTree<H> {
 
     pub fn platform_text_input_replace_and_mark_text_in_range_utf16(
         &mut self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         services: &mut dyn UiServices,
         scale_factor: f32,
         range: fret_runtime::Utf16Range,
@@ -217,19 +213,16 @@ impl<H: UiHost> UiTree<H> {
                 let ctx = TextInputRegionPlatformCtx {
                     window,
                     element,
+                    node: focus,
                     bounds,
                     scale_factor,
                     props: &props,
                 };
-                let changed =
+                let (changed, requests) =
                     text_input_region_platform_text_input_replace_and_mark_text_in_range_utf16_with_hooks(
-                        app, services, ctx, range, text, marked, selected,
+                        app, ctx, range, text, marked, selected,
                     );
-                if changed {
-                    self.invalidate(focus, Invalidation::Layout);
-                    self.request_redraw_coalesced(app);
-                }
-                return changed;
+                return self.finish_text_input_region_edit(app, focus, changed, requests);
             }
         }
 
@@ -253,7 +246,39 @@ impl<H: UiHost> UiTree<H> {
         changed
     }
 
-    pub(in crate::tree) fn set_ime_allowed(&mut self, app: &mut H, enabled: bool) {
+    fn finish_text_input_region_edit(
+        &mut self,
+        app: &mut fret_runtime::Application,
+        target: NodeId,
+        changed: bool,
+        requests: crate::action::TextInputEditRequests,
+    ) -> bool {
+        if requests.notify_requested {
+            self.debug_record_notify_request(
+                app.frame_id(),
+                target,
+                requests.notify_requested_location,
+            );
+            self.mark_invalidation_with_source(
+                target,
+                Invalidation::Paint,
+                UiDebugInvalidationSource::Notify,
+            );
+        }
+        if changed {
+            self.invalidate(target, Invalidation::Layout);
+        }
+        if changed || requests.notify_requested || requests.redraw_requested {
+            self.request_redraw_coalesced(app);
+        }
+        changed
+    }
+
+    pub(in crate::tree) fn set_ime_allowed(
+        &mut self,
+        app: &mut fret_runtime::Application,
+        enabled: bool,
+    ) {
         if self.ime_allowed == enabled {
             return;
         }
@@ -394,14 +419,14 @@ fn text_input_region_platform_text_input_query(
 pub(in crate::tree) struct TextInputRegionPlatformCtx<'a> {
     window: fret_core::AppWindowId,
     element: crate::GlobalElementId,
+    node: fret_core::NodeId,
     bounds: Rect,
     scale_factor: f32,
     props: &'a crate::element::TextInputRegionProps,
 }
 
-pub(in crate::tree) fn text_input_region_platform_text_input_query_with_hooks<H: UiHost>(
-    app: &mut H,
-    services: &mut dyn UiServices,
+pub(in crate::tree) fn text_input_region_platform_text_input_query_with_hooks(
+    app: &mut fret_runtime::Application,
     ctx: TextInputRegionPlatformCtx<'_>,
     query: &fret_runtime::PlatformTextInputQuery,
 ) -> fret_runtime::PlatformTextInputQueryResult {
@@ -417,52 +442,16 @@ pub(in crate::tree) fn text_input_region_platform_text_input_query_with_hooks<H:
             );
 
             if let Some(hook) = hook {
-                struct TextInputRegionPlatformQueryHost<'a, H: UiHost> {
-                    app: &'a mut H,
-                }
-
-                impl<H: UiHost> crate::action::UiActionHost for TextInputRegionPlatformQueryHost<'_, H> {
-                    fn models_mut(&mut self) -> &mut fret_runtime::ModelStore {
-                        self.app.models_mut()
-                    }
-
-                    fn push_effect(&mut self, effect: fret_runtime::Effect) {
-                        self.app.push_effect(effect);
-                    }
-
-                    fn request_redraw(&mut self, window: fret_core::AppWindowId) {
-                        self.app.request_redraw(window);
-                    }
-
-                    fn next_timer_token(&mut self) -> fret_runtime::TimerToken {
-                        self.app.next_timer_token()
-                    }
-
-                    fn next_clipboard_token(&mut self) -> fret_runtime::ClipboardToken {
-                        self.app.next_clipboard_token()
-                    }
-
-                    fn next_share_sheet_token(&mut self) -> fret_runtime::ShareSheetToken {
-                        self.app.next_share_sheet_token()
-                    }
-
-                    fn notify(&mut self, _cx: crate::action::ActionCx) {}
-                }
-
-                let mut host = TextInputRegionPlatformQueryHost { app };
-                let action_cx = crate::action::ActionCx {
-                    window: ctx.window,
-                    target: ctx.element,
-                };
-                if let Some(out) = hook(
-                    &mut host,
-                    action_cx,
-                    services,
+                let query_cx = crate::action::TextInputQueryCx::new(
+                    app,
+                    ctx.window,
+                    ctx.element,
+                    ctx.node,
                     ctx.bounds,
                     ctx.scale_factor,
                     ctx.props,
-                    query,
-                ) {
+                );
+                if let Some(out) = hook(&query_cx, query) {
                     return out;
                 }
             }
@@ -481,15 +470,12 @@ pub(in crate::tree) fn text_input_region_platform_text_input_query_with_hooks<H:
     }
 }
 
-pub(in crate::tree) fn text_input_region_platform_text_input_replace_text_in_range_utf16_with_hooks<
-    H: UiHost,
->(
-    app: &mut H,
-    services: &mut dyn UiServices,
+pub(in crate::tree) fn text_input_region_platform_text_input_replace_text_in_range_utf16_with_hooks(
+    app: &mut fret_runtime::Application,
     ctx: TextInputRegionPlatformCtx<'_>,
     range: fret_runtime::Utf16Range,
     text: &str,
-) -> bool {
+) -> (bool, crate::action::TextInputEditRequests) {
     let hook = crate::elements::with_element_state(
         app,
         ctx.window,
@@ -503,69 +489,29 @@ pub(in crate::tree) fn text_input_region_platform_text_input_replace_text_in_ran
     );
 
     let Some(hook) = hook else {
-        return false;
+        return (false, crate::action::TextInputEditRequests::default());
     };
 
-    struct TextInputRegionPlatformReplaceHost<'a, H: UiHost> {
-        app: &'a mut H,
-    }
-
-    impl<H: UiHost> crate::action::UiActionHost for TextInputRegionPlatformReplaceHost<'_, H> {
-        fn models_mut(&mut self) -> &mut fret_runtime::ModelStore {
-            self.app.models_mut()
-        }
-
-        fn push_effect(&mut self, effect: fret_runtime::Effect) {
-            self.app.push_effect(effect);
-        }
-
-        fn request_redraw(&mut self, window: fret_core::AppWindowId) {
-            self.app.request_redraw(window);
-        }
-
-        fn next_timer_token(&mut self) -> fret_runtime::TimerToken {
-            self.app.next_timer_token()
-        }
-
-        fn next_clipboard_token(&mut self) -> fret_runtime::ClipboardToken {
-            self.app.next_clipboard_token()
-        }
-
-        fn next_share_sheet_token(&mut self) -> fret_runtime::ShareSheetToken {
-            self.app.next_share_sheet_token()
-        }
-
-        fn notify(&mut self, _cx: crate::action::ActionCx) {}
-    }
-
-    let mut host = TextInputRegionPlatformReplaceHost { app };
-    let action_cx = crate::action::ActionCx {
-        window: ctx.window,
-        target: ctx.element,
-    };
-    hook(
-        &mut host,
-        action_cx,
-        services,
+    let mut edit_cx = crate::action::TextInputEditCx::new(
+        app,
+        ctx.window,
+        ctx.element,
         ctx.bounds,
         ctx.scale_factor,
         ctx.props,
-        range,
-        text,
-    )
+    );
+    let changed = hook(&mut edit_cx, range, text);
+    (changed, edit_cx.finish())
 }
 
-pub(in crate::tree) fn text_input_region_platform_text_input_replace_and_mark_text_in_range_utf16_with_hooks<
-    H: UiHost,
->(
-    app: &mut H,
-    services: &mut dyn UiServices,
+pub(in crate::tree) fn text_input_region_platform_text_input_replace_and_mark_text_in_range_utf16_with_hooks(
+    app: &mut fret_runtime::Application,
     ctx: TextInputRegionPlatformCtx<'_>,
     range: fret_runtime::Utf16Range,
     text: &str,
     marked: Option<fret_runtime::Utf16Range>,
     selected: Option<fret_runtime::Utf16Range>,
-) -> bool {
+) -> (bool, crate::action::TextInputEditRequests) {
     let hook = crate::elements::with_element_state(
         app,
         ctx.window,
@@ -579,56 +525,17 @@ pub(in crate::tree) fn text_input_region_platform_text_input_replace_and_mark_te
     );
 
     let Some(hook) = hook else {
-        return false;
+        return (false, crate::action::TextInputEditRequests::default());
     };
 
-    struct TextInputRegionPlatformReplaceHost<'a, H: UiHost> {
-        app: &'a mut H,
-    }
-
-    impl<H: UiHost> crate::action::UiActionHost for TextInputRegionPlatformReplaceHost<'_, H> {
-        fn models_mut(&mut self) -> &mut fret_runtime::ModelStore {
-            self.app.models_mut()
-        }
-
-        fn push_effect(&mut self, effect: fret_runtime::Effect) {
-            self.app.push_effect(effect);
-        }
-
-        fn request_redraw(&mut self, window: fret_core::AppWindowId) {
-            self.app.request_redraw(window);
-        }
-
-        fn next_timer_token(&mut self) -> fret_runtime::TimerToken {
-            self.app.next_timer_token()
-        }
-
-        fn next_clipboard_token(&mut self) -> fret_runtime::ClipboardToken {
-            self.app.next_clipboard_token()
-        }
-
-        fn next_share_sheet_token(&mut self) -> fret_runtime::ShareSheetToken {
-            self.app.next_share_sheet_token()
-        }
-
-        fn notify(&mut self, _cx: crate::action::ActionCx) {}
-    }
-
-    let mut host = TextInputRegionPlatformReplaceHost { app };
-    let action_cx = crate::action::ActionCx {
-        window: ctx.window,
-        target: ctx.element,
-    };
-    hook(
-        &mut host,
-        action_cx,
-        services,
+    let mut edit_cx = crate::action::TextInputEditCx::new(
+        app,
+        ctx.window,
+        ctx.element,
         ctx.bounds,
         ctx.scale_factor,
         ctx.props,
-        range,
-        text,
-        marked,
-        selected,
-    )
+    );
+    let changed = hook(&mut edit_cx, range, text, marked, selected);
+    (changed, edit_cx.finish())
 }

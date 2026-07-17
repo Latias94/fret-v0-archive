@@ -15,6 +15,7 @@ use fret::{
         VirtualListScrollHandle,
     },
 };
+use fret_runtime::Application;
 
 mod act {
     fret::actions!([
@@ -87,7 +88,7 @@ struct VirtualListBasicsView {
 }
 
 impl View for VirtualListBasicsView {
-    fn init(app: &mut App, _window: WindowId) -> Self {
+    fn init(app: &mut Application, _window: WindowId) -> Self {
         Self {
             items: app.local_state(make_items(LIST_LEN)),
             scroll: VirtualListScrollHandle::new(),
@@ -303,16 +304,13 @@ impl View for VirtualListBasicsView {
 
         let mode_toggle = shadcn::ToggleGroup::single(&mode_state)
             .items([
-                shadcn::ToggleGroupItem::new(
-                    MODE_MEASURED,
-                    [ui::text("Measured").into_element_in(cx)],
-                )
-                .a11y_label("Measured virtualization")
-                .test_id(TEST_ID_MODE_MEASURED),
-                shadcn::ToggleGroupItem::new(MODE_FIXED, [ui::text("Fixed").into_element_in(cx)])
+                shadcn::ToggleGroupItem::new(MODE_MEASURED, [text::control_label(cx, "Measured")])
+                    .a11y_label("Measured virtualization")
+                    .test_id(TEST_ID_MODE_MEASURED),
+                shadcn::ToggleGroupItem::new(MODE_FIXED, [text::control_label(cx, "Fixed")])
                     .a11y_label("Fixed row height virtualization")
                     .test_id(TEST_ID_MODE_FIXED),
-                shadcn::ToggleGroupItem::new(MODE_KNOWN, [ui::text("Known").into_element_in(cx)])
+                shadcn::ToggleGroupItem::new(MODE_KNOWN, [text::control_label(cx, "Known")])
                     .a11y_label("Known variable row heights virtualization")
                     .test_id(TEST_ID_MODE_KNOWN),
             ])
@@ -422,12 +420,11 @@ impl View for VirtualListBasicsView {
                 ..Default::default()
             },
             |_cx| [list],
-        )
-        .into_element_in(cx);
+        );
 
         let body = ui::h_flex_build(|cx, out| {
             out.push_ui(cx, left);
-            out.push(list_slot);
+            out.push_ui(cx, list_slot);
         })
         .gap(Space::N6)
         .w_full();

@@ -12,12 +12,15 @@
 //! ## Getting started (desktop)
 //!
 //! ```no_run
+//! # #[cfg(all(feature = "desktop", feature = "shadcn"))]
+//! # mod desktop_example {
 //! use fret::app::prelude::*;
+//! use fret_runtime::Application;
 //!
 //! struct HelloView;
 //!
 //! impl View for HelloView {
-//!     fn init(_app: &mut App, _window: WindowId) -> Self {
+//!     fn init(_app: &mut Application, _window: WindowId) -> Self {
 //!         Self
 //!     }
 //!
@@ -32,6 +35,8 @@
 //!         .view::<HelloView>()?
 //!         .run()
 //! }
+//! # }
+//! # fn main() {}
 //! ```
 //!
 //! For user-facing demos, add `.window_min_size((...))` when the layout should stay above a
@@ -225,8 +230,8 @@ pub mod pointer {
     #[doc(hidden)]
     pub use crate::view::AppPointerRegion;
     pub use crate::view::{
-        CursorIcon, MouseButton, Point, PointerActionCx, PointerCancel, PointerDown, PointerId,
-        PointerMove, PointerRegion, PointerUp, Wheel,
+        CursorIcon, MouseButton, Point, PointerCancel, PointerDown, PointerId, PointerMove,
+        PointerRegion, PointerUp, Wheel,
     };
 }
 
@@ -328,7 +333,7 @@ pub mod imui {
     ///
     /// These keep cookbook/default IMUI examples on `LocalState<String>` without exposing the raw
     /// `Model<String>` bridge at the call site.
-    pub trait AppImUiLocalTextExt<H: fret_ui::UiHost>: UiWriterImUiFacadeExt<H> {
+    pub trait AppImUiLocalTextExt: UiWriterImUiFacadeExt<fret_runtime::Application> {
         fn input_text_local(&mut self, local: &crate::view::LocalState<String>) -> ResponseExt {
             self.input_text_local_with_options(
                 local,
@@ -341,7 +346,7 @@ pub mod imui {
             local: &crate::view::LocalState<String>,
             options: fret_ui_kit::imui::InputTextOptions,
         ) -> ResponseExt {
-            <Self as UiWriterImUiFacadeExt<H>>::input_text_model_with_options(
+            <Self as UiWriterImUiFacadeExt<fret_runtime::Application>>::input_text_model_with_options(
                 self,
                 crate::view::LocalStateRawModelExt::model(local),
                 options,
@@ -349,12 +354,7 @@ pub mod imui {
         }
     }
 
-    impl<H, W> AppImUiLocalTextExt<H> for W
-    where
-        H: fret_ui::UiHost,
-        W: UiWriterImUiFacadeExt<H> + ?Sized,
-    {
-    }
+    impl<W> AppImUiLocalTextExt for W where W: UiWriterImUiFacadeExt<fret_runtime::Application> + ?Sized {}
 
     /// Policy-heavy immediate-mode widgets, responses, and option types from `fret-ui-kit`.
     pub mod kit {
@@ -645,7 +645,7 @@ mod app_entry;
 pub use app_entry::FretApp;
 
 /// Canonical app-facing UI context alias for the default authoring surface.
-pub type AppUi<'cx, 'a, H = crate::app::App> = view::AppUi<'cx, 'a, H>;
+pub type AppUi<'cx, 'a> = view::AppUi<'cx, 'a>;
 
 /// Canonical app-facing render return alias for the default authoring surface.
 pub type Ui = fret_ui::element::Elements;
@@ -661,24 +661,24 @@ pub type AppElement = fret_ui::element::AnyElement;
 ///
 /// Prefer `fret::app::AppRenderContext<'a>` for named helper signatures on the default lane.
 /// Reach for `AppRenderCx<'a>` when closure-local or inline helper families materially benefit
-/// from a concrete context carrier without reopening the raw `ElementContext<App>` spelling. Use
+/// from a concrete context carrier without reopening the raw `ElementContext` spelling. Use
 /// `AppComponentCx<'a>` instead when the helper is component-shaped but intentionally app-hosted.
-pub type AppRenderCx<'a> = fret_ui::ElementContext<'a, crate::app::App>;
+pub type AppRenderCx<'a> = fret_ui::ElementContext<'a>;
 
 /// Canonical component-facing context alias for reusable component authoring.
-pub type ComponentCx<'a, H> = fret_ui::ElementContext<'a, H>;
+pub type ComponentCx<'a> = fret_ui::ElementContext<'a>;
 
 /// Canonical app-hosted component/snippet context alias.
 ///
 /// Use this for first-party examples, gallery snippets, and app-local components that deliberately
-/// target the default `fret::app::App` host. Use `ComponentCx<'a, H>` when the component should
-/// stay host-generic, and `AppRenderCx<'a>` / `AppRenderContext<'a>` for app render helpers.
-pub type AppComponentCx<'a> = ComponentCx<'a, crate::app::App>;
+/// target the concrete runtime application. Use `ComponentCx<'a>` for reusable components and
+/// `AppRenderCx<'a>` / `AppRenderContext<'a>` for app render helpers.
+pub type AppComponentCx<'a> = ComponentCx<'a>;
 
 /// App-facing child return alias for extracted helper functions on the default surface.
-pub trait UiChild: fret_ui_kit::IntoUiElement<crate::app::App> {}
+pub trait UiChild: fret_ui_kit::IntoUiElement {}
 
-impl<T> UiChild for T where T: fret_ui_kit::IntoUiElement<crate::app::App> {}
+impl<T> UiChild for T where T: fret_ui_kit::IntoUiElement {}
 
 /// Runtime defaults applied by the `fret` facade (within the enabled crate features).
 ///
@@ -898,7 +898,7 @@ pub mod router {
     where
         Cx: crate::app::AppRenderContext<'a>,
         R: Clone + 'static,
-        T: fret_ui_kit::IntoUiElement<crate::app::App>,
+        T: fret_ui_kit::IntoUiElement,
     {
         fret_router_ui::router_outlet(cx.elements(), snapshot, render)
     }
@@ -912,7 +912,7 @@ pub mod router {
     where
         Cx: crate::app::AppRenderContext<'a>,
         R: Clone + 'static,
-        T: fret_ui_kit::IntoUiElement<crate::app::App>,
+        T: fret_ui_kit::IntoUiElement,
     {
         fret_router_ui::router_outlet_with_test_id(cx.elements(), snapshot, test_id, render)
     }
@@ -927,8 +927,8 @@ pub mod router {
     where
         Cx: crate::app::AppRenderContext<'a>,
         R: Clone + 'static,
-        T: fret_ui_kit::IntoUiElement<crate::app::App>,
-        N: fret_ui_kit::IntoUiElement<crate::app::App>,
+        T: fret_ui_kit::IntoUiElement,
+        N: fret_ui_kit::IntoUiElement,
     {
         fret_router_ui::RouterOutlet::new(snapshot.clone())
             .test_id(test_id)
@@ -946,7 +946,7 @@ pub mod router {
         R: Clone + Eq + std::hash::Hash + 'static,
         H: fret_router::HistoryAdapter + 'static,
         I: IntoIterator<Item = T>,
-        T: fret_ui_kit::IntoUiElement<crate::app::App>,
+        T: fret_ui_kit::IntoUiElement,
     {
         fret_router_ui::router_link(cx.elements(), store, link, children)
     }
@@ -967,7 +967,7 @@ pub mod router {
         R: Clone + Eq + std::hash::Hash + 'static,
         H: fret_router::HistoryAdapter + 'static,
         I: IntoIterator<Item = T>,
-        T: fret_ui_kit::IntoUiElement<crate::app::App>,
+        T: fret_ui_kit::IntoUiElement,
     {
         fret_router_ui::router_link_to(
             cx.elements(),
@@ -995,7 +995,7 @@ pub mod router {
         H: fret_router::HistoryAdapter + 'static,
         C: RouteCodec,
         I: IntoIterator<Item = T>,
-        T: fret_ui_kit::IntoUiElement<crate::app::App>,
+        T: fret_ui_kit::IntoUiElement,
     {
         fret_router_ui::router_link_to_typed_route(
             cx.elements(),
@@ -1022,7 +1022,7 @@ pub mod router {
         H: fret_router::HistoryAdapter + 'static,
         C: RouteCodec,
         I: IntoIterator<Item = T>,
-        T: fret_ui_kit::IntoUiElement<crate::app::App>,
+        T: fret_ui_kit::IntoUiElement,
     {
         fret_router_ui::router_link_to_typed_route_with_test_id(
             cx.elements(),
@@ -1052,7 +1052,7 @@ pub mod router {
         R: Clone + Eq + std::hash::Hash + 'static,
         H: fret_router::HistoryAdapter + 'static,
         I: IntoIterator<Item = T>,
-        T: fret_ui_kit::IntoUiElement<crate::app::App>,
+        T: fret_ui_kit::IntoUiElement,
     {
         fret_router_ui::router_link_to_with_test_id(
             cx.elements(),
@@ -1079,7 +1079,7 @@ pub mod router {
         R: Clone + Eq + std::hash::Hash + 'static,
         H: fret_router::HistoryAdapter + 'static,
         I: IntoIterator<Item = T>,
-        T: fret_ui_kit::IntoUiElement<crate::app::App>,
+        T: fret_ui_kit::IntoUiElement,
     {
         fret_router_ui::router_link_with_test_id(cx.elements(), store, link, test_id, children)
     }
@@ -1111,7 +1111,7 @@ pub mod router {
         ///
         /// Use this from `FretApp::setup(...)` so default command keybindings/config layering can
         /// see the router commands before the bootstrap installs baseline keymaps.
-        pub fn install(app: &mut crate::app::App) {
+        pub fn install(app: &mut fret_runtime::Application) {
             fret_router_ui::app::install(app);
         }
     }
@@ -1149,9 +1149,19 @@ pub struct BootstrapError(#[from] fret_bootstrap::BootstrapError);
 pub struct AssetManifestError(#[from] fret_assets::AssetManifestLoadError);
 
 #[cfg(all(not(target_arch = "wasm32"), feature = "desktop"))]
+use fret_launch::RunnerError as LaunchRunnerError;
+
+#[cfg(all(not(target_arch = "wasm32"), feature = "desktop"))]
 #[derive(Debug, thiserror::Error)]
 #[error(transparent)]
-pub struct RunnerError(#[from] fret_launch::RunnerError);
+pub struct RunnerError(Box<LaunchRunnerError>);
+
+#[cfg(all(not(target_arch = "wasm32"), feature = "desktop"))]
+impl From<LaunchRunnerError> for RunnerError {
+    fn from(error: LaunchRunnerError) -> Self {
+        Self(Box::new(error))
+    }
+}
 
 #[cfg(all(not(target_arch = "wasm32"), feature = "desktop"))]
 impl Error {

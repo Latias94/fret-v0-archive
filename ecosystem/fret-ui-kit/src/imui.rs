@@ -18,7 +18,7 @@ use fret_authoring::UiWriter;
 use fret_core::{Point, Size};
 use fret_runtime::{ActionId, CommandId};
 use fret_ui::element::{AnyElement, PointerRegionProps};
-use fret_ui::{ElementContext, GlobalElementId, UiHost};
+use fret_ui::{ElementContext, GlobalElementId};
 
 mod active_trigger_behavior;
 pub mod adapters;

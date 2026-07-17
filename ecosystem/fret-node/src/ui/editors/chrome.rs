@@ -7,7 +7,7 @@ use fret_ui::element::{
     SizeStyle, TextInputProps, TextProps,
 };
 use fret_ui::elements::ElementContext;
-use fret_ui::{TextInputStyle, ThemeSnapshot, UiHost};
+use fret_ui::{TextInputStyle, ThemeSnapshot};
 
 pub(super) const PORTAL_BUTTON_STACK_GAP: Px = Px(2.0);
 
@@ -173,8 +173,8 @@ fn portal_text_input_height(chrome: &TextInputStyle, line_height: Px) -> Px {
     Px((line_height.0.max(0.0) + pad_h + border_h).ceil())
 }
 
-pub fn render_small_button<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn render_small_button(
+    cx: &mut ElementContext<'_>,
     ui: &PortalSmallButtonUi,
     hovered: bool,
     pressed: bool,
@@ -210,8 +210,8 @@ pub fn render_small_button<H: UiHost>(
     })
 }
 
-pub fn render_pressable_small_button<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn render_pressable_small_button(
+    cx: &mut ElementContext<'_>,
     ui: &PortalSmallButtonUi,
     state: PressableState,
     label: &'static str,

@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn tooltip_returns_false_without_trigger_id() {
-    let mut app = App::new();
+    let mut app = Application::new();
     fret_ui::elements::with_element_cx(
         &mut app,
         Default::default(),

@@ -1,23 +1,17 @@
 use std::any::Any;
 use std::cell::Cell;
-use std::collections::HashSet;
 use std::sync::Arc;
 
-use fret_core::{
-    Color, CursorIcon, Edges, KeyCode, Modifiers, Point, Px, SemanticsRole, Transform2D,
-};
+use fret_core::{Color, CursorIcon, Edges, KeyCode, Point, Px, SemanticsRole, Transform2D};
 use fret_icons::IconId;
-use fret_runtime::keymap::Binding;
-use fret_runtime::{
-    CommandId, Effect, KeyChord, Keymap, KeymapService, Model, ModelStore, PlatformFilter,
-};
+use fret_runtime::{CommandId, Model};
 use fret_ui::action::{OnActivate, OnCommand, OnCommandAvailability, OnKeyDown};
 use fret_ui::element::{
     AnyElement, ContainerProps, CrossAlign, Elements, FlexProps, HoverRegionProps, LayoutStyle,
     Length, MainAlign, OpacityProps, Overflow, PressableProps, RingStyle, SemanticsDecoration,
     SizeStyle, SpacerProps, VisualTransformProps,
 };
-use fret_ui::{CommandAvailability, ElementContext, ElementContextAccess, Theme, UiHost};
+use fret_ui::{CommandAvailability, ElementContext, ElementContextAccess, Theme};
 use fret_ui_kit::adaptive::{DeviceShellMode, DeviceShellSwitchPolicy};
 use fret_ui_kit::command::ElementCommandGatingExt as _;
 use fret_ui_kit::declarative::action_hooks::ActionHooksExt as _;
@@ -239,18 +233,18 @@ fn sidebar_open_url_on_activate(
     target: Option<Arc<str>>,
     rel: Option<Arc<str>>,
 ) -> OnActivate {
-    Arc::new(move |host, _acx, _reason| {
-        host.push_effect(Effect::OpenUrl {
-            url: url.to_string(),
-            target: target.as_ref().map(|v| v.to_string()),
-            rel: rel.as_ref().map(|v| v.to_string()),
-        });
+    Arc::new(move |action_cx, _reason| {
+        action_cx.open_url(
+            url.to_string(),
+            target.as_ref().map(|v| v.to_string()),
+            rel.as_ref().map(|v| v.to_string()),
+        );
     })
 }
 
 #[track_caller]
-fn sidebar_collapse_motion<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn sidebar_collapse_motion(
+    cx: &mut ElementContext<'_>,
     collapsed: bool,
 ) -> transition_prim::TransitionOutput {
     let motion = transition_prim::drive_transition_with_durations_and_cubic_bezier_duration_with_mount_behavior(
@@ -369,8 +363,8 @@ fn sidebar_rail_cursor_icon(side: SidebarSide, collapsed: bool) -> CursorIcon {
     }
 }
 
-fn sidebar_button_label_text<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn sidebar_button_label_text(
+    cx: &mut ElementContext<'_>,
     label: Arc<str>,
     compact: bool,
     fg: Color,
@@ -441,27 +435,35 @@ impl SidebarContext {
         self.state.collapsed()
     }
 
-    pub fn set_open_with<H: UiHost>(&self, host: &mut H, update: impl Fn(bool) -> bool) {
+    pub fn set_open_with(
+        &self,
+        host: &mut fret_runtime::Application,
+        update: impl Fn(bool) -> bool,
+    ) {
         let _ = host.models_mut().update(&self.open, |v| {
             *v = update(*v);
         });
     }
 
-    pub fn set_open<H: UiHost>(&self, host: &mut H, open: bool) {
+    pub fn set_open(&self, host: &mut fret_runtime::Application, open: bool) {
         self.set_open_with(host, |_| open);
     }
 
-    pub fn set_open_mobile_with<H: UiHost>(&self, host: &mut H, update: impl Fn(bool) -> bool) {
+    pub fn set_open_mobile_with(
+        &self,
+        host: &mut fret_runtime::Application,
+        update: impl Fn(bool) -> bool,
+    ) {
         let _ = host.models_mut().update(&self.open_mobile, |v| {
             *v = update(*v);
         });
     }
 
-    pub fn set_open_mobile<H: UiHost>(&self, host: &mut H, open_mobile: bool) {
+    pub fn set_open_mobile(&self, host: &mut fret_runtime::Application, open_mobile: bool) {
         self.set_open_mobile_with(host, |_| open_mobile);
     }
 
-    pub fn toggle_sidebar<H: UiHost>(&self, cx: &mut ElementContext<'_, H>) {
+    pub fn toggle_sidebar(&self, cx: &mut ElementContext<'_>) {
         if self.device_shell_mode.is_mobile() {
             let _ = cx.app.models_mut().update(&self.open_mobile, |v| *v = !*v);
             return;
@@ -470,33 +472,33 @@ impl SidebarContext {
     }
 }
 
-pub fn use_sidebar<H: UiHost>(cx: &ElementContext<'_, H>) -> Option<SidebarContext> {
+pub fn use_sidebar(cx: &ElementContext<'_>) -> Option<SidebarContext> {
     cx.provided::<SidebarContext>().cloned()
 }
 
-fn use_sidebar_surface<H: UiHost>(cx: &ElementContext<'_, H>) -> Option<SidebarSurfaceContext> {
+fn use_sidebar_surface(cx: &ElementContext<'_>) -> Option<SidebarSurfaceContext> {
     cx.provided::<SidebarSurfaceContext>().copied()
 }
 
 #[track_caller]
-fn with_sidebar_provider_state<H: UiHost, R>(
-    cx: &mut ElementContext<'_, H>,
+fn with_sidebar_provider_state<R>(
+    cx: &mut ElementContext<'_>,
     context: SidebarContext,
-    f: impl FnOnce(&mut ElementContext<'_, H>) -> R,
+    f: impl FnOnce(&mut ElementContext<'_>) -> R,
 ) -> R {
     cx.provide(context, f)
 }
 
 #[track_caller]
-fn with_sidebar_surface_provider<H: UiHost, R>(
-    cx: &mut ElementContext<'_, H>,
+fn with_sidebar_surface_provider<R>(
+    cx: &mut ElementContext<'_>,
     context: SidebarSurfaceContext,
-    f: impl FnOnce(&mut ElementContext<'_, H>) -> R,
+    f: impl FnOnce(&mut ElementContext<'_>) -> R,
 ) -> R {
     cx.provide(context, f)
 }
 
-fn sidebar_collapsed_in_scope<H: UiHost>(cx: &ElementContext<'_, H>) -> bool {
+fn sidebar_collapsed_in_scope(cx: &ElementContext<'_>) -> bool {
     if matches!(
         use_sidebar_surface(cx)
             .map(|ctx| ctx.collapsible)
@@ -518,8 +520,8 @@ fn sidebar_sheet_side(side: SidebarSide) -> SheetSide {
     }
 }
 
-fn sidebar_fill_height_stack<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn sidebar_fill_height_stack(
+    cx: &mut ElementContext<'_>,
     props: ContainerProps,
     children: Vec<AnyElement>,
 ) -> AnyElement {
@@ -537,76 +539,12 @@ fn sidebar_toggle_command_id() -> CommandId {
     CommandId::from(SIDEBAR_TOGGLE_COMMAND_ID)
 }
 
-fn sidebar_toggle_shortcut_bindings() -> [Binding; 2] {
-    [
-        Binding {
-            platform: PlatformFilter::Macos,
-            sequence: vec![KeyChord::new(
-                SIDEBAR_TOGGLE_SHORTCUT_KEY,
-                Modifiers {
-                    meta: true,
-                    ..Modifiers::default()
-                },
-            )],
-            when: None,
-            command: Some(sidebar_toggle_command_id()),
-        },
-        Binding {
-            platform: PlatformFilter::All,
-            sequence: vec![KeyChord::new(
-                SIDEBAR_TOGGLE_SHORTCUT_KEY,
-                Modifiers {
-                    ctrl: true,
-                    ..Modifiers::default()
-                },
-            )],
-            when: None,
-            command: Some(sidebar_toggle_command_id()),
-        },
-    ]
-}
-
-#[derive(Debug, Default, Clone)]
-struct SidebarShortcutInstallGlobal {
-    installed_windows: HashSet<fret_core::AppWindowId>,
-}
-
-fn ensure_sidebar_shortcut_binding<H: UiHost>(cx: &mut ElementContext<'_, H>) {
-    let window = cx.window;
-    let needs_install =
-        cx.app
-            .with_global_mut(SidebarShortcutInstallGlobal::default, |st, _app| {
-                if st.installed_windows.contains(&window) {
-                    false
-                } else {
-                    st.installed_windows.insert(window);
-                    true
-                }
-            });
-
-    if !needs_install {
-        return;
-    }
-
-    cx.app.with_global_mut(KeymapService::default, |svc, _app| {
-        let mut patch = Keymap::empty();
-        for binding in sidebar_toggle_shortcut_bindings() {
-            patch.push_binding(binding);
-        }
-        svc.keymap.extend(patch);
-    });
-}
-
-fn sidebar_toggle_model(
-    models: &mut ModelStore,
-    open: &Model<bool>,
-    open_mobile: &Model<bool>,
+fn sidebar_toggle_target<'a>(
+    open: &'a Model<bool>,
+    open_mobile: &'a Model<bool>,
     is_mobile: bool,
-) {
-    let target = if is_mobile { open_mobile } else { open };
-    let _ = models.update(target, |v| {
-        *v = !*v;
-    });
+) -> &'a Model<bool> {
+    if is_mobile { open_mobile } else { open }
 }
 
 fn sidebar_toggle_key_down_handler(
@@ -614,7 +552,7 @@ fn sidebar_toggle_key_down_handler(
     open_mobile: Model<bool>,
     is_mobile: bool,
 ) -> OnKeyDown {
-    Arc::new(move |host, acx, down| {
+    Arc::new(move |focus_cx, down| {
         if down.ime_composing {
             return false;
         }
@@ -627,8 +565,9 @@ fn sidebar_toggle_key_down_handler(
             return false;
         }
 
-        sidebar_toggle_model(host.models_mut(), &open, &open_mobile, is_mobile);
-        host.request_redraw(acx.window);
+        let target = sidebar_toggle_target(&open, &open_mobile, is_mobile);
+        let _ = focus_cx.update_model(target, |v| *v = !*v);
+        focus_cx.request_redraw();
         true
     })
 }
@@ -638,20 +577,21 @@ fn sidebar_toggle_command_handlers(
     open_mobile: Model<bool>,
     is_mobile: bool,
 ) -> (OnCommand, OnCommandAvailability) {
-    let on_command: OnCommand = Arc::new(move |host, acx, command| {
+    let on_command: OnCommand = Arc::new(move |focus_cx, command| {
         if command.as_str() != SIDEBAR_TOGGLE_COMMAND_ID {
             return false;
         }
-        sidebar_toggle_model(host.models_mut(), &open, &open_mobile, is_mobile);
-        host.request_redraw(acx.window);
+        let target = sidebar_toggle_target(&open, &open_mobile, is_mobile);
+        let _ = focus_cx.update_model(target, |v| *v = !*v);
+        focus_cx.request_redraw();
         true
     });
 
-    let on_command_availability: OnCommandAvailability = Arc::new(move |_host, acx, command| {
+    let on_command_availability: OnCommandAvailability = Arc::new(move |action_cx, command| {
         if command.as_str() != SIDEBAR_TOGGLE_COMMAND_ID {
             return CommandAvailability::NotHandled;
         }
-        if !acx.focus_in_subtree {
+        if !action_cx.focus_in_subtree() {
             return CommandAvailability::NotHandled;
         }
         CommandAvailability::Available
@@ -794,10 +734,10 @@ impl SidebarProvider {
         self
     }
 
-    pub fn with<H: UiHost, I>(
+    pub fn with<I>(
         self,
-        cx: &mut ElementContext<'_, H>,
-        f: impl FnOnce(&mut ElementContext<'_, H>) -> I,
+        cx: &mut ElementContext<'_>,
+        f: impl FnOnce(&mut ElementContext<'_>) -> I,
     ) -> Vec<AnyElement>
     where
         I: IntoIterator<Item = AnyElement>,
@@ -805,28 +745,26 @@ impl SidebarProvider {
         self.with_elements(cx, f).into_vec()
     }
 
-    pub fn with_in<'a, H: UiHost + 'a, Cx, I>(
+    pub fn with_in<'a, Cx, I>(
         self,
         cx: &mut Cx,
-        f: impl FnOnce(&mut ElementContext<'_, H>) -> I,
+        f: impl FnOnce(&mut ElementContext<'_>) -> I,
     ) -> Vec<AnyElement>
     where
-        Cx: ElementContextAccess<'a, H>,
+        Cx: ElementContextAccess<'a>,
         I: IntoIterator<Item = AnyElement>,
     {
         self.with_elements_in(cx, f).into_vec()
     }
 
-    pub fn with_elements<H: UiHost, I>(
+    pub fn with_elements<I>(
         self,
-        cx: &mut ElementContext<'_, H>,
-        f: impl FnOnce(&mut ElementContext<'_, H>) -> I,
+        cx: &mut ElementContext<'_>,
+        f: impl FnOnce(&mut ElementContext<'_>) -> I,
     ) -> Elements
     where
         I: IntoIterator<Item = AnyElement>,
     {
-        ensure_sidebar_shortcut_binding(cx);
-
         let open = controllable_state::use_controllable_model(cx, self.open, || {
             read_sidebar_open_cookie().unwrap_or(self.default_open)
         })
@@ -922,13 +860,13 @@ impl SidebarProvider {
         })
     }
 
-    pub fn with_elements_in<'a, H: UiHost + 'a, Cx, I>(
+    pub fn with_elements_in<'a, Cx, I>(
         self,
         cx: &mut Cx,
-        f: impl FnOnce(&mut ElementContext<'_, H>) -> I,
+        f: impl FnOnce(&mut ElementContext<'_>) -> I,
     ) -> Elements
     where
-        Cx: ElementContextAccess<'a, H>,
+        Cx: ElementContextAccess<'a>,
         I: IntoIterator<Item = AnyElement>,
     {
         self.with_elements(cx.elements(), f)
@@ -995,10 +933,10 @@ impl Sidebar {
     }
 
     #[track_caller]
-    pub fn into_element_with_children<H: UiHost, I>(
+    pub fn into_element_with_children<I>(
         self,
-        cx: &mut ElementContext<'_, H>,
-        render_children: impl FnOnce(&mut ElementContext<'_, H>) -> I,
+        cx: &mut ElementContext<'_>,
+        render_children: impl FnOnce(&mut ElementContext<'_>) -> I,
     ) -> AnyElement
     where
         I: IntoIterator<Item = AnyElement>,
@@ -1241,7 +1179,7 @@ impl Sidebar {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let sidebar_ctx = use_sidebar(cx);
         let is_mobile = sidebar_ctx
             .as_ref()
@@ -1503,26 +1441,26 @@ impl SidebarTrigger {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let sidebar_ctx = use_sidebar(cx);
         let user_on_activate = self.on_activate.clone();
         let toggle_on_activate: Option<OnActivate> =
             if user_on_activate.is_none() && sidebar_ctx.is_none() {
                 None
             } else {
-                Some(Arc::new(move |host, action_cx, reason| {
+                Some(Arc::new(move |action_cx, reason| {
                     if let Some(on_activate) = user_on_activate.as_ref() {
-                        on_activate(host, action_cx, reason);
+                        on_activate(action_cx, reason);
                     }
 
                     if let Some(ctx) = sidebar_ctx.as_ref() {
-                        sidebar_toggle_model(
-                            host.models_mut(),
+                        let target = sidebar_toggle_target(
                             &ctx.open,
                             &ctx.open_mobile,
                             ctx.device_shell_mode.is_mobile(),
                         );
-                        host.request_redraw(action_cx.window);
+                        let _ = action_cx.update_model(target, |v| *v = !*v);
+                        action_cx.request_redraw();
                     }
                 }))
             };
@@ -1556,7 +1494,7 @@ impl SidebarTrigger {
     }
 }
 
-fn sidebar_trigger_icon<H: UiHost>(cx: &mut ElementContext<'_, H>) -> AnyElement {
+fn sidebar_trigger_icon(cx: &mut ElementContext<'_>) -> AnyElement {
     let icon_px = Px(16.0);
     let icon = decl_icon::icon_with(
         cx,
@@ -1667,7 +1605,7 @@ impl SidebarRail {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let sidebar_ctx = use_sidebar(cx);
         let surface_ctx = use_sidebar_surface(cx);
         let side = surface_ctx.map(|ctx| ctx.side).unwrap_or_default();
@@ -1684,19 +1622,19 @@ impl SidebarRail {
             if user_on_activate.is_none() && sidebar_ctx.is_none() {
                 None
             } else {
-                Some(Arc::new(move |host, action_cx, reason| {
+                Some(Arc::new(move |action_cx, reason| {
                     if let Some(on_activate) = user_on_activate.as_ref() {
-                        on_activate(host, action_cx, reason);
+                        on_activate(action_cx, reason);
                     }
 
                     if let Some(ctx) = sidebar_ctx.as_ref() {
-                        sidebar_toggle_model(
-                            host.models_mut(),
+                        let target = sidebar_toggle_target(
                             &ctx.open,
                             &ctx.open_mobile,
                             ctx.device_shell_mode.is_mobile(),
                         );
-                        host.request_redraw(action_cx.window);
+                        let _ = action_cx.update_model(target, |v| *v = !*v);
+                        action_cx.request_redraw();
                     }
                 }))
             };
@@ -1713,13 +1651,9 @@ impl SidebarRail {
             if let Some(on_activate) = toggle_on_activate.clone() {
                 cx.pressable_on_activate(on_activate);
             }
-            cx.pressable_on_hover_change(Arc::new(move |host, acx, hovered| {
-                if hovered {
-                    host.push_effect(Effect::CursorSetIcon {
-                        window: acx.window,
-                        icon: cursor_icon,
-                    });
-                }
+            cx.pressable_add_on_pointer_move(Arc::new(move |pointer_cx, _mv| {
+                pointer_cx.set_cursor_icon(cursor_icon);
+                false
             }));
 
             let target_surface_bg = sidebar_rail_surface_bg(
@@ -1848,7 +1782,7 @@ impl SidebarInset {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let sidebar_ctx = use_sidebar(cx);
         let surface_ctx = use_sidebar_surface(cx);
         let inset_variant = surface_ctx
@@ -1960,7 +1894,7 @@ impl SidebarInput {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let background = Theme::global(&*cx.app).color_token("background");
 
         let mut input = Input::new(self.model)
@@ -2022,7 +1956,7 @@ impl SidebarSeparator {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let (thickness, mut layout, background) = {
             let theme = Theme::global(&*cx.app);
             let thickness = theme
@@ -2083,7 +2017,7 @@ impl SidebarHeader {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let props = {
             let theme = Theme::global(&*cx.app);
             decl_style::container_props(
@@ -2116,7 +2050,7 @@ impl SidebarFooter {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let props = {
             let theme = Theme::global(&*cx.app);
             decl_style::container_props(
@@ -2158,7 +2092,7 @@ impl SidebarContent {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let collapsed = sidebar_collapsed_in_scope(cx);
         let collapsed = if self.collapsed { true } else { collapsed };
         let gap = {
@@ -2205,7 +2139,7 @@ impl SidebarGroup {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let chrome = ChromeRefinement::default().p(Space::N2);
         let props = {
             let theme = Theme::global(&*cx.app);
@@ -2271,7 +2205,7 @@ impl SidebarGroupLabel {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let collapsed = sidebar_collapsed_in_scope(cx);
         let collapsed = if self.collapsed { true } else { collapsed };
         let motion = sidebar_collapse_motion(cx, collapsed);
@@ -2455,7 +2389,7 @@ impl SidebarGroupAction {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let collapsed = sidebar_collapsed_in_scope(cx);
         let collapsed = if self.collapsed { true } else { collapsed };
         if collapsed {
@@ -2613,7 +2547,7 @@ impl SidebarGroupContent {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let (props, text_refinement) = {
             let theme = Theme::global(&*cx.app);
             (
@@ -2648,7 +2582,7 @@ impl SidebarMenu {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let props = FlexProps {
             direction: fret_core::Axis::Vertical,
             gap: Px(4.0).into(),
@@ -2699,63 +2633,55 @@ impl SidebarMenuItemContext {
     }
 }
 
-fn use_sidebar_menu_item_context<'a, H: UiHost>(
-    cx: &'a ElementContext<'_, H>,
+fn use_sidebar_menu_item_context<'a>(
+    cx: &'a ElementContext<'_>,
 ) -> Option<&'a SidebarMenuItemContext> {
     cx.provided::<SidebarMenuItemContext>()
 }
 
 #[track_caller]
-fn with_sidebar_menu_item_state<H: UiHost, R>(
-    cx: &mut ElementContext<'_, H>,
+fn with_sidebar_menu_item_state<R>(
+    cx: &mut ElementContext<'_>,
     context: SidebarMenuItemContext,
-    f: impl FnOnce(&mut ElementContext<'_, H>) -> R,
+    f: impl FnOnce(&mut ElementContext<'_>) -> R,
 ) -> R {
     cx.provide(context, f)
 }
 
-fn sidebar_menu_item_hovered_in_scope<H: UiHost>(cx: &ElementContext<'_, H>) -> Option<bool> {
+fn sidebar_menu_item_hovered_in_scope(cx: &ElementContext<'_>) -> Option<bool> {
     use_sidebar_menu_item_context(cx).map(|ctx| ctx.hovered)
 }
 
-fn sidebar_menu_item_open_in_scope<H: UiHost>(cx: &ElementContext<'_, H>) -> Option<bool> {
+fn sidebar_menu_item_open_in_scope(cx: &ElementContext<'_>) -> Option<bool> {
     use_sidebar_menu_item_context(cx).map(|ctx| ctx.open)
 }
 
-fn sidebar_menu_item_focus_within_in_scope<H: UiHost>(cx: &ElementContext<'_, H>) -> Option<bool> {
+fn sidebar_menu_item_focus_within_in_scope(cx: &ElementContext<'_>) -> Option<bool> {
     use_sidebar_menu_item_context(cx).map(|ctx| ctx.focus_within)
 }
 
-fn record_sidebar_menu_button_size_in_scope<H: UiHost>(
-    cx: &ElementContext<'_, H>,
-    size: SidebarMenuButtonSize,
-) {
+fn record_sidebar_menu_button_size_in_scope(cx: &ElementContext<'_>, size: SidebarMenuButtonSize) {
     if let Some(ctx) = use_sidebar_menu_item_context(cx) {
         ctx.menu_button_size.set(Some(size));
     }
 }
 
-fn sidebar_menu_button_size_in_scope<H: UiHost>(
-    cx: &ElementContext<'_, H>,
-) -> Option<SidebarMenuButtonSize> {
+fn sidebar_menu_button_size_in_scope(cx: &ElementContext<'_>) -> Option<SidebarMenuButtonSize> {
     use_sidebar_menu_item_context(cx).and_then(|ctx| ctx.menu_button_size.get())
 }
 
-fn record_sidebar_menu_button_active_in_scope<H: UiHost>(cx: &ElementContext<'_, H>, active: bool) {
+fn record_sidebar_menu_button_active_in_scope(cx: &ElementContext<'_>, active: bool) {
     if let Some(ctx) = use_sidebar_menu_item_context(cx) {
         ctx.menu_button_active
             .set(ctx.menu_button_active.get() || active);
     }
 }
 
-fn sidebar_menu_button_active_in_scope<H: UiHost>(cx: &ElementContext<'_, H>) -> bool {
+fn sidebar_menu_button_active_in_scope(cx: &ElementContext<'_>) -> bool {
     use_sidebar_menu_item_context(cx).is_some_and(|ctx| ctx.menu_button_active.get())
 }
 
-fn any_element_subtree_has_focus<H: UiHost>(
-    cx: &ElementContext<'_, H>,
-    element: &AnyElement,
-) -> bool {
+fn any_element_subtree_has_focus(cx: &ElementContext<'_>, element: &AnyElement) -> bool {
     cx.is_focused_element(element.id)
         || element
             .children
@@ -2799,13 +2725,13 @@ impl SidebarMenuItem {
     }
 
     #[track_caller]
-    pub fn into_element_with_children<H: UiHost, F>(
+    pub fn into_element_with_children<F>(
         self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         render_children: F,
     ) -> AnyElement
     where
-        F: Fn(&mut ElementContext<'_, H>) -> Vec<AnyElement> + Clone,
+        F: Fn(&mut ElementContext<'_>) -> Vec<AnyElement> + Clone,
     {
         let open = self.open;
         let props = {
@@ -2848,7 +2774,7 @@ impl SidebarMenuItem {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let open = self.open;
         let props = {
             let theme = Theme::global(&*cx.app);
@@ -3009,7 +2935,7 @@ impl SidebarMenuAction {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let collapsed = sidebar_collapsed_in_scope(cx);
         let collapsed = if self.collapsed { true } else { collapsed };
         if collapsed {
@@ -3203,7 +3129,7 @@ impl SidebarMenuBadge {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let collapsed = sidebar_collapsed_in_scope(cx);
         let collapsed = if self.collapsed { true } else { collapsed };
         if collapsed {
@@ -3349,7 +3275,7 @@ impl SidebarMenuSkeleton {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let collapsed = sidebar_collapsed_in_scope(cx);
         let collapsed = if self.collapsed { true } else { collapsed };
         if collapsed {
@@ -3447,7 +3373,7 @@ impl SidebarMenuSub {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let collapsed = sidebar_collapsed_in_scope(cx);
         let collapsed = if self.collapsed { true } else { collapsed };
         if collapsed {
@@ -3527,7 +3453,7 @@ impl SidebarMenuSubItem {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let props = {
             let theme = Theme::global(&*cx.app);
             decl_style::container_props(
@@ -3693,7 +3619,7 @@ impl SidebarMenuSubButton {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let collapsed = sidebar_collapsed_in_scope(cx);
         let collapsed = if self.collapsed { true } else { collapsed };
         if collapsed {
@@ -4068,9 +3994,9 @@ impl SidebarMenuButton {
         self
     }
 
-    fn build_button<H: UiHost>(
+    fn build_button(
         &self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         expanded_progress: f32,
         slot_children: Option<Vec<AnyElement>>,
     ) -> AnyElement {
@@ -4320,7 +4246,7 @@ impl SidebarMenuButton {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let collapsed = sidebar_collapsed_in_scope(cx);
         let collapsed = if self.collapsed { true } else { collapsed };
         let mut this = self;
@@ -4367,7 +4293,7 @@ impl SidebarMenuButton {
         )
         .into_element(cx);
 
-        Tooltip::new(cx, button, content)
+        Tooltip::new_raw(button, content)
             .side(TooltipSide::Right)
             .align(TooltipAlign::Center)
             .side_offset(Px(8.0))
@@ -4381,13 +4307,13 @@ mod tests {
     use std::sync::Mutex;
 
     use crate::shadcn_themes::{ShadcnBaseColor, ShadcnColorScheme, apply_shadcn_new_york};
-    use fret_app::App;
     use fret_core::{
         AppWindowId, FontWeight, NodeId, PathCommand, PathConstraints, PathId, PathMetrics,
         PathService, Point, Px, Rect, SemanticsNode, SemanticsRole, SemanticsSnapshot,
         Size as CoreSize, SvgId, SvgService, TextBlobId, TextConstraints, TextMetrics,
         TextOverflow, TextService, TextWrap,
     };
+    use fret_runtime::Application;
     use fret_runtime::{Effect, FrameId, TickId};
     use fret_ui::element::{
         AnyElement, ContainerProps, ElementKind, Length, SvgIconProps, TextProps,
@@ -4563,8 +4489,8 @@ mod tests {
     }
 
     fn render_sidebar_frame(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut FakeServices,
         window: AppWindowId,
         bounds: Rect,
@@ -4598,8 +4524,8 @@ mod tests {
     }
 
     fn render_sidebar_variant_frame(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut FakeServices,
         window: AppWindowId,
         bounds: Rect,
@@ -4634,8 +4560,8 @@ mod tests {
     }
 
     fn render_sidebar_inset_frame_with_surface(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut FakeServices,
         window: AppWindowId,
         bounds: Rect,
@@ -4688,9 +4614,9 @@ mod tests {
     #[test]
     fn sidebar_collapse_animates_width_between_expanded_and_icon() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
 
@@ -4754,9 +4680,9 @@ mod tests {
     #[test]
     fn sidebar_collapse_settles_to_icon_width() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
 
@@ -4805,9 +4731,9 @@ mod tests {
     #[test]
     fn sidebar_variant_floating_and_inset_expand_outer_width_on_desktop() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
 
@@ -4868,9 +4794,9 @@ mod tests {
     #[test]
     fn sidebar_inset_variant_collapsed_adds_left_margin_step() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
 
@@ -4915,9 +4841,9 @@ mod tests {
     #[test]
     fn sidebar_provider_collapsed_drives_sidebar_width_without_manual_prop() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
 
@@ -4961,9 +4887,9 @@ mod tests {
     #[test]
     fn sidebar_provider_width_overrides_drive_desktop_sidebar_geometry() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
 
@@ -5041,9 +4967,9 @@ mod tests {
     #[test]
     fn sidebar_provider_mobile_width_overrides_sheet_width() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
 
@@ -5105,9 +5031,9 @@ mod tests {
     #[test]
     fn sidebar_mobile_branch_uses_sheet_dialog_semantics_and_renders_content() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
 
@@ -5167,9 +5093,9 @@ mod tests {
     #[test]
     fn sidebar_mobile_branch_keeps_content_viewport_height_nonzero() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
 
@@ -5240,9 +5166,9 @@ mod tests {
         }
 
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
 
@@ -5254,8 +5180,8 @@ mod tests {
         let open_model = app.models_mut().insert(true);
 
         fn render_frame(
-            ui: &mut UiTree<App>,
-            app: &mut App,
+            ui: &mut UiTree,
+            app: &mut Application,
             services: &mut FakeServices,
             window: AppWindowId,
             bounds: Rect,
@@ -5361,9 +5287,9 @@ mod tests {
     #[test]
     fn sidebar_provider_infers_mobile_from_viewport_width_when_unset() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
 
@@ -5422,9 +5348,9 @@ mod tests {
     #[test]
     fn sidebar_provider_custom_device_shell_policy_can_force_mobile_sheet_branch() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
 
@@ -5487,9 +5413,9 @@ mod tests {
     #[test]
     fn sidebar_mobile_provider_open_false_does_not_hide_collapsed_sensitive_children() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
 
@@ -5539,9 +5465,9 @@ mod tests {
     #[test]
     fn sidebar_menu_button_collapsed_uses_tooltip_semantics_not_hover_card() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
 
@@ -5551,7 +5477,7 @@ mod tests {
         );
 
         let render_frame =
-            |ui: &mut UiTree<App>, app: &mut App, services: &mut FakeServices, frame: u64| {
+            |ui: &mut UiTree, app: &mut Application, services: &mut FakeServices, frame: u64| {
                 app.set_frame_id(FrameId(frame));
                 app.set_tick_id(TickId(frame));
                 OverlayController::begin_frame(app, window);
@@ -5647,9 +5573,9 @@ mod tests {
     #[test]
     fn sidebar_input_and_separator_match_shadcn_base_metrics() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
 
@@ -5711,9 +5637,9 @@ mod tests {
     #[test]
     fn sidebar_trigger_toggles_provider_open_model_on_activate() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
 
@@ -5800,9 +5726,9 @@ mod tests {
     #[test]
     fn sidebar_menu_and_item_expose_list_semantics() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
 
@@ -5857,9 +5783,9 @@ mod tests {
     #[test]
     fn sidebar_content_and_menu_stretch_button_width_to_sidebar_lane() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
 
@@ -5910,9 +5836,9 @@ mod tests {
     #[test]
     fn sidebar_content_menu_button_keeps_nonzero_viewport_height_in_desktop_shell() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
 
@@ -5966,9 +5892,9 @@ mod tests {
     #[test]
     fn sidebar_header_and_footer_apply_gap_two_spacing_contract() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
 
@@ -6059,9 +5985,9 @@ mod tests {
     #[test]
     fn sidebar_group_wrapper_is_relative_and_stretches_width() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
 
@@ -6113,9 +6039,9 @@ mod tests {
     #[test]
     fn sidebar_group_action_mobile_hit_area_expands_vs_desktop() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
 
@@ -6125,8 +6051,8 @@ mod tests {
         );
 
         let render_case = |is_mobile: bool,
-                           ui: &mut UiTree<App>,
-                           app: &mut App,
+                           ui: &mut UiTree,
+                           app: &mut Application,
                            services: &mut FakeServices,
                            test_id: &'static str|
          -> Rect {
@@ -6200,9 +6126,9 @@ mod tests {
     #[test]
     fn sidebar_content_uses_collapse_only_for_overflow_not_padding() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
 
@@ -6214,8 +6140,8 @@ mod tests {
         let open_model = app.models_mut().insert(true);
 
         let render_with_open = |open: bool,
-                                ui: &mut UiTree<App>,
-                                app: &mut App,
+                                ui: &mut UiTree,
+                                app: &mut Application,
                                 services: &mut FakeServices|
          -> Rect {
             let _ = app.models_mut().update(&open_model, |value| {
@@ -6270,9 +6196,9 @@ mod tests {
     #[test]
     fn sidebar_menu_action_top_offset_tracks_menu_button_size() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
 
@@ -6342,9 +6268,9 @@ mod tests {
     #[test]
     fn sidebar_menu_action_inherits_menu_button_size_from_peer_context() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
 
@@ -6408,9 +6334,9 @@ mod tests {
     #[test]
     fn sidebar_menu_action_explicit_size_overrides_peer_context() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
 
@@ -6475,9 +6401,9 @@ mod tests {
     #[test]
     fn sidebar_menu_badge_inherits_menu_button_size_from_peer_context() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
 
@@ -6541,9 +6467,9 @@ mod tests {
     #[test]
     fn sidebar_menu_badge_explicit_size_overrides_peer_context() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
 
@@ -6608,9 +6534,9 @@ mod tests {
     #[test]
     fn sidebar_menu_action_mobile_hit_area_expands_vs_desktop() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
 
@@ -6620,8 +6546,8 @@ mod tests {
         );
 
         let render_case = |is_mobile: bool,
-                           ui: &mut UiTree<App>,
-                           app: &mut App,
+                           ui: &mut UiTree,
+                           app: &mut Application,
                            services: &mut FakeServices,
                            test_id: &'static str|
          -> Rect {
@@ -6700,9 +6626,9 @@ mod tests {
     #[test]
     fn sidebar_collapsed_hides_group_and_menu_affordances() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
 
@@ -6788,9 +6714,9 @@ mod tests {
     #[test]
     fn sidebar_rail_toggles_provider_open_model_on_activate() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
 
@@ -6899,9 +6825,9 @@ mod tests {
     #[test]
     fn sidebar_rail_hover_sets_directional_resize_cursor_icon() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
 
@@ -6974,9 +6900,9 @@ mod tests {
     #[test]
     fn sidebar_rail_hover_cursor_reads_provider_collapsed_state() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
 
@@ -7054,7 +6980,7 @@ mod tests {
 
     #[test]
     fn sidebar_rail_hover_surface_matches_default_and_offcanvas_recipe() {
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
         let theme = Theme::global(&app);
 
@@ -7094,9 +7020,9 @@ mod tests {
     #[test]
     fn sidebar_rail_tracks_side_and_offcanvas_position_matrix() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
 
@@ -7105,8 +7031,8 @@ mod tests {
             CoreSize::new(Px(1200.0), Px(720.0)),
         );
 
-        let render_case = |ui: &mut UiTree<App>,
-                           app: &mut App,
+        let render_case = |ui: &mut UiTree,
+                           app: &mut Application,
                            services: &mut FakeServices,
                            side: SidebarSide,
                            collapsible: SidebarCollapsible,
@@ -7212,9 +7138,9 @@ mod tests {
     #[test]
     fn sidebar_menu_action_show_on_hover_hides_until_item_hovered_on_desktop() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
 
@@ -7223,7 +7149,7 @@ mod tests {
             CoreSize::new(Px(1024.0), Px(640.0)),
         );
 
-        let render_frame = |ui: &mut UiTree<App>, app: &mut App, services: &mut FakeServices| {
+        let render_frame = |ui: &mut UiTree, app: &mut Application, services: &mut FakeServices| {
             let root = fret_ui::declarative::render_root(
                 ui,
                 app,
@@ -7311,9 +7237,9 @@ mod tests {
     #[test]
     fn sidebar_menu_action_show_on_hover_visible_when_item_open_without_hover() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
 
@@ -7366,9 +7292,9 @@ mod tests {
     #[test]
     fn sidebar_menu_action_show_on_hover_visible_when_menu_item_focus_within() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
 
@@ -7379,8 +7305,8 @@ mod tests {
 
         let button_element_id: Arc<std::sync::Mutex<Option<fret_ui::GlobalElementId>>> =
             Arc::new(std::sync::Mutex::new(None));
-        let render_frame = |ui: &mut UiTree<App>,
-                            app: &mut App,
+        let render_frame = |ui: &mut UiTree,
+                            app: &mut Application,
                             services: &mut FakeServices,
                             capture_button_id: Option<
             Arc<std::sync::Mutex<Option<fret_ui::GlobalElementId>>>,
@@ -7483,9 +7409,9 @@ mod tests {
         use std::rc::Rc;
 
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
 
@@ -7540,9 +7466,9 @@ mod tests {
     #[test]
     fn sidebar_menu_action_as_child_keeps_button_semantics_and_dispatches_activate() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
 
@@ -7565,10 +7491,8 @@ mod tests {
                 let button = SidebarMenuButton::new("Projects")
                     .test_id("sidebar-menu-button")
                     .into_element(cx);
-                let on_activate: OnActivate = Arc::new(move |host, _acx, _reason| {
-                    let _ = host
-                        .models_mut()
-                        .update(&triggered_for_handler, |v| *v = true);
+                let on_activate: OnActivate = Arc::new(move |action_cx, _reason| {
+                    let _ = action_cx.update_model(&triggered_for_handler, |v| *v = true);
                 });
                 let action = SidebarMenuAction::new([ui::text("...").into_element(cx)])
                     .as_child(true)
@@ -7644,9 +7568,9 @@ mod tests {
     #[test]
     fn sidebar_menu_sub_button_href_path_uses_link_semantics_and_dispatches_navigation() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
 
@@ -7665,10 +7589,8 @@ mod tests {
             bounds,
             "shadcn-sidebar-menu-sub-button-href",
             |cx| {
-                let on_navigate: OnActivate = Arc::new(move |host, _acx, _reason| {
-                    let _ = host
-                        .models_mut()
-                        .update(&navigated_for_handler, |v| *v = true);
+                let on_navigate: OnActivate = Arc::new(move |action_cx, _reason| {
+                    let _ = action_cx.update_model(&navigated_for_handler, |v| *v = true);
                 });
                 let button = SidebarMenuSubButton::new("Docs")
                     .href("/docs")
@@ -7745,9 +7667,9 @@ mod tests {
     #[test]
     fn sidebar_menu_button_href_path_uses_link_semantics_and_dispatches_navigation() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
 
@@ -7766,10 +7688,8 @@ mod tests {
             bounds,
             "shadcn-sidebar-menu-button-href",
             |cx| {
-                let on_navigate: OnActivate = Arc::new(move |host, _acx, _reason| {
-                    let _ = host
-                        .models_mut()
-                        .update(&navigated_for_handler, |v| *v = true);
+                let on_navigate: OnActivate = Arc::new(move |action_cx, _reason| {
+                    let _ = action_cx.update_model(&navigated_for_handler, |v| *v = true);
                 });
                 let button = SidebarMenuButton::new("Docs")
                     .href("/docs")
@@ -7846,9 +7766,9 @@ mod tests {
     #[test]
     fn sidebar_menu_sub_button_href_without_on_navigate_emits_open_url_effect() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
 
@@ -7950,9 +7870,9 @@ mod tests {
     #[test]
     fn sidebar_menu_button_href_without_on_navigate_emits_open_url_effect() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
 
@@ -8054,9 +7974,9 @@ mod tests {
     #[test]
     fn sidebar_menu_button_outline_variant_adds_chrome_while_default_remains_plain() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
 
@@ -8065,8 +7985,8 @@ mod tests {
             CoreSize::new(Px(1024.0), Px(640.0)),
         );
 
-        let render_case = |ui: &mut UiTree<App>,
-                           app: &mut App,
+        let render_case = |ui: &mut UiTree,
+                           app: &mut Application,
                            services: &mut FakeServices,
                            variant: SidebarMenuButtonVariant,
                            test_id: &'static str|
@@ -8125,9 +8045,9 @@ mod tests {
     #[test]
     fn sidebar_menu_skeleton_hides_in_collapsed_state() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
 
@@ -8177,9 +8097,9 @@ mod tests {
     #[test]
     fn sidebar_menu_sub_surfaces_expose_list_semantics() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
 
@@ -8234,9 +8154,9 @@ mod tests {
     #[test]
     fn sidebar_menu_sub_button_sizes_match_shadcn_row_height() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
 
@@ -8286,9 +8206,9 @@ mod tests {
     #[test]
     fn sidebar_menu_sub_button_as_child_renders_custom_children() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
 
@@ -8346,9 +8266,9 @@ mod tests {
     #[test]
     fn sidebar_menu_button_as_child_renders_custom_children() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
 
@@ -8406,7 +8326,7 @@ mod tests {
     #[test]
     fn sidebar_menu_button_children_render_without_as_child_and_replace_default_label() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
 
         let bounds = Rect::new(
@@ -8445,7 +8365,7 @@ mod tests {
     #[test]
     fn sidebar_menu_button_default_content_reorders_in_rtl() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
 
         let bounds = Rect::new(
@@ -8495,7 +8415,7 @@ mod tests {
     #[test]
     fn sidebar_menu_sub_button_default_content_reorders_in_rtl() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
 
         let bounds = Rect::new(
@@ -8555,7 +8475,7 @@ mod tests {
     #[test]
     fn sidebar_trigger_flips_icon_in_rtl() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
 
         let bounds = Rect::new(
@@ -8600,7 +8520,7 @@ mod tests {
     #[test]
     fn sidebar_group_action_anchors_to_inline_end_in_rtl() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
 
         let bounds = Rect::new(
@@ -8645,7 +8565,7 @@ mod tests {
     #[test]
     fn sidebar_group_action_scopes_child_foreground() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
 
         let bounds = Rect::new(
@@ -8673,7 +8593,7 @@ mod tests {
     #[test]
     fn sidebar_menu_action_and_badge_anchor_to_inline_end_in_rtl() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
 
         let bounds = Rect::new(
@@ -8749,7 +8669,7 @@ mod tests {
     #[test]
     fn sidebar_menu_sub_keeps_border_on_inline_start_in_rtl() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
 
         let bounds = Rect::new(
@@ -8781,7 +8701,7 @@ mod tests {
     #[test]
     fn sidebar_pressable_surfaces_keep_focus_visible_ring() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
 
         let bounds = Rect::new(
@@ -8839,7 +8759,7 @@ mod tests {
     #[test]
     fn sidebar_group_content_scopes_text_sm_typography() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
 
         let bounds = Rect::new(
@@ -8873,7 +8793,7 @@ mod tests {
     #[test]
     fn sidebar_group_label_uses_shared_menu_group_text_role() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
 
         let bounds = Rect::new(
@@ -8920,7 +8840,7 @@ mod tests {
     #[test]
     fn sidebar_menu_button_label_uses_shared_fill_button_role() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
 
         let bounds = Rect::new(
@@ -8976,7 +8896,7 @@ mod tests {
     #[test]
     fn sidebar_menu_sub_button_label_uses_shared_fill_button_role() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
 
         let bounds = Rect::new(
@@ -9032,7 +8952,7 @@ mod tests {
     #[test]
     fn sidebar_menu_badge_uses_shared_compact_tabular_readout_role() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
 
         let bounds = Rect::new(
@@ -9078,7 +8998,7 @@ mod tests {
     #[test]
     fn sidebar_menu_badge_is_hit_test_transparent_like_shadcn_pointer_events_none() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
 
         let bounds = Rect::new(
@@ -9116,7 +9036,7 @@ mod tests {
     #[test]
     fn sidebar_menu_action_inherits_active_peer_foreground() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
 
         let bounds = Rect::new(
@@ -9157,7 +9077,7 @@ mod tests {
     #[test]
     fn sidebar_menu_badge_inherits_active_peer_foreground() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
 
         let bounds = Rect::new(
@@ -9197,9 +9117,9 @@ mod tests {
     #[test]
     fn sidebar_group_label_as_child_renders_custom_child_and_keeps_child_semantics() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
 
@@ -9258,9 +9178,9 @@ mod tests {
     #[test]
     fn sidebar_menu_sub_button_as_child_with_href_keeps_link_semantics_and_navigation() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
 
@@ -9366,9 +9286,9 @@ mod tests {
     #[test]
     fn sidebar_menu_button_as_child_with_href_keeps_link_semantics_and_navigation() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
 
@@ -9551,9 +9471,9 @@ mod tests {
     #[test]
     fn sidebar_provider_open_change_callbacks_follow_model_changes() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
 
@@ -9568,7 +9488,7 @@ mod tests {
         let open_events: Arc<Mutex<Vec<bool>>> = Arc::new(Mutex::new(Vec::new()));
         let open_mobile_events: Arc<Mutex<Vec<bool>>> = Arc::new(Mutex::new(Vec::new()));
 
-        let render_frame = |ui: &mut UiTree<App>, app: &mut App, services: &mut FakeServices| {
+        let render_frame = |ui: &mut UiTree, app: &mut Application, services: &mut FakeServices| {
             let root = fret_ui::declarative::render_root(
                 ui,
                 app,
@@ -9674,9 +9594,9 @@ mod tests {
     #[test]
     fn sidebar_context_set_open_and_set_open_mobile_update_models() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
 
@@ -9732,9 +9652,9 @@ mod tests {
     #[test]
     fn sidebar_context_function_style_setters_update_from_previous_value() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
 
@@ -9793,9 +9713,9 @@ mod tests {
     #[test]
     fn sidebar_provider_handles_sidebar_toggle_command_in_focus_subtree() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
 
@@ -9862,9 +9782,9 @@ mod tests {
     #[test]
     fn sidebar_provider_ctrl_b_keydown_toggles_open_model_in_nested_focus_subtree() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
 
@@ -9912,9 +9832,9 @@ mod tests {
             &mut services,
             &fret_core::Event::KeyDown {
                 key: KeyCode::KeyB,
-                modifiers: Modifiers {
+                modifiers: fret_core::Modifiers {
                     ctrl: true,
-                    ..Modifiers::default()
+                    ..fret_core::Modifiers::default()
                 },
                 repeat: false,
             },
@@ -9933,9 +9853,9 @@ mod tests {
     #[test]
     fn sidebar_provider_ctrl_b_keydown_toggles_open_model_from_button_like_focus_target() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
 
@@ -9986,9 +9906,9 @@ mod tests {
             &mut services,
             &fret_core::Event::KeyDown {
                 key: KeyCode::KeyB,
-                modifiers: Modifiers {
+                modifiers: fret_core::Modifiers {
                     ctrl: true,
-                    ..Modifiers::default()
+                    ..fret_core::Modifiers::default()
                 },
                 repeat: false,
             },
@@ -10001,77 +9921,6 @@ mod tests {
         assert!(
             !open_now,
             "expected ctrl+b keydown on a button-like provider child to flip open model to false"
-        );
-    }
-
-    #[test]
-    fn sidebar_provider_registers_ctrl_or_meta_b_shortcut_binding() {
-        let window = AppWindowId::default();
-        let mut app = App::new();
-        apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
-        let mut ui: UiTree<App> = UiTree::new();
-        ui.set_window(window);
-        let mut services = FakeServices;
-
-        let bounds = Rect::new(
-            Point::new(Px(0.0), Px(0.0)),
-            CoreSize::new(Px(1024.0), Px(640.0)),
-        );
-
-        let root = fret_ui::declarative::render_root(
-            &mut ui,
-            &mut app,
-            &mut services,
-            window,
-            bounds,
-            "shadcn-sidebar-shortcut-binding",
-            |cx| SidebarProvider::new().with(cx, |_cx| Vec::<AnyElement>::new()),
-        );
-        ui.set_root(root);
-        ui.layout_all(&mut app, &mut services, bounds, 1.0);
-
-        let keymap_service = app
-            .global::<KeymapService>()
-            .expect("expected keymap service after sidebar provider install");
-
-        let ctrl_binding = keymap_service.keymap.resolve(
-            &fret_runtime::InputContext::default(),
-            KeyChord::new(
-                SIDEBAR_TOGGLE_SHORTCUT_KEY,
-                Modifiers {
-                    ctrl: true,
-                    ..Modifiers::default()
-                },
-            ),
-        );
-        let mac_binding = keymap_service.keymap.resolve(
-            &fret_runtime::InputContext {
-                platform: fret_runtime::Platform::Macos,
-                ..Default::default()
-            },
-            KeyChord::new(
-                SIDEBAR_TOGGLE_SHORTCUT_KEY,
-                Modifiers {
-                    meta: true,
-                    ..Modifiers::default()
-                },
-            ),
-        );
-        let command_registered = app.commands().get(sidebar_toggle_command_id()).is_some();
-
-        assert_eq!(
-            ctrl_binding,
-            Some(sidebar_toggle_command_id()),
-            "expected ctrl+b to resolve sidebar.toggle"
-        );
-        assert_eq!(
-            mac_binding,
-            Some(sidebar_toggle_command_id()),
-            "expected cmd+b to resolve sidebar.toggle on mac platform"
-        );
-        assert!(
-            !command_registered,
-            "expected sidebar provider to avoid mutating global command registry"
         );
     }
 }

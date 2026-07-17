@@ -8,7 +8,7 @@ use fret_ui::element::{
     AnyElement, ContainerProps, CrossAlign, FlexProps, LayoutStyle, Length, MainAlign, SizeStyle,
     SpacingLength,
 };
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 
 use crate::controls::{Checkbox, CheckboxOptions};
 use crate::primitives::EditorDensity;
@@ -17,14 +17,14 @@ use crate::primitives::readout::{
     editor_inline_control_label_text_props, editor_section_badge_text_props,
 };
 
-pub(in crate::controls::transform_edit) fn section_row<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(in crate::controls::transform_edit) fn section_row(
+    cx: &mut ElementContext<'_>,
     density: EditorDensity,
     short: &'static str,
     a11y: &'static str,
     show_link: bool,
     link: Option<(Model<bool>, Option<Arc<str>>)>,
-    content: impl FnOnce(&mut ElementContext<'_, H>) -> AnyElement,
+    content: impl FnOnce(&mut ElementContext<'_>) -> AnyElement,
 ) -> AnyElement {
     let theme = Theme::global(&*cx.app);
     let label_fg = editor_muted_foreground(theme);

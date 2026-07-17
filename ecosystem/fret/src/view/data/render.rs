@@ -25,7 +25,7 @@ use super::{LocalStateTxn, take_mutation_completion_state_in, take_mutation_succ
 #[doc(hidden)]
 pub struct AppRenderData<'cx, 'a> {
     #[allow(dead_code)]
-    pub(super) cx: &'cx mut ElementContext<'a, crate::app::App>,
+    pub(super) cx: &'cx mut ElementContext<'a>,
 }
 
 impl<'cx, 'a> AppRenderData<'cx, 'a> {
@@ -39,7 +39,7 @@ impl<'cx, 'a> AppRenderData<'cx, 'a> {
         compute: impl FnOnce(Inputs::Values) -> TValue,
     ) -> TValue
     where
-        Inputs: LocalSelectorLayoutInputs<'a, crate::app::App>,
+        Inputs: LocalSelectorLayoutInputs<'a>,
         TValue: Any + Clone,
     {
         fret_selector::ui::SelectorElementContextExt::use_selector(
@@ -59,7 +59,7 @@ impl<'cx, 'a> AppRenderData<'cx, 'a> {
         compute: impl FnOnce(Inputs::Values) -> TValue,
     ) -> TValue
     where
-        Inputs: ModelSelectorInputs<'a, crate::app::App>,
+        Inputs: ModelSelectorInputs<'a>,
         TValue: Any + Clone,
     {
         fret_selector::ui::SelectorElementContextExt::use_selector(
@@ -79,7 +79,7 @@ impl<'cx, 'a> AppRenderData<'cx, 'a> {
         compute: impl FnOnce(Inputs::Values) -> TValue,
     ) -> TValue
     where
-        Inputs: ModelSelectorInputs<'a, crate::app::App>,
+        Inputs: ModelSelectorInputs<'a>,
         TValue: Any + Clone,
     {
         fret_selector::ui::SelectorElementContextExt::use_selector(
@@ -93,8 +93,8 @@ impl<'cx, 'a> AppRenderData<'cx, 'a> {
     #[cfg(feature = "state-selector")]
     pub fn selector<Deps, TValue>(
         self,
-        deps: impl FnOnce(&mut ElementContext<'a, crate::app::App>) -> Deps,
-        compute: impl FnOnce(&mut ElementContext<'a, crate::app::App>) -> TValue,
+        deps: impl FnOnce(&mut ElementContext<'a>) -> Deps,
+        compute: impl FnOnce(&mut ElementContext<'a>) -> TValue,
     ) -> TValue
     where
         Deps: Any + PartialEq,
@@ -254,9 +254,7 @@ impl<'cx, 'a> AppRenderData<'cx, 'a> {
         let Some(state) = take_mutation_completion_state_in(self.cx, effect_key, handle) else {
             return false;
         };
-        let mut tx = LocalStateTxn {
-            models: self.cx.app.models_mut(),
-        };
+        let mut tx = LocalStateTxn::from_model_store(self.cx.app.models_mut());
         let changed = apply(&mut tx, state);
         if changed {
             self.cx.app.request_redraw(self.cx.window);
@@ -347,7 +345,7 @@ pub trait AppRenderDataExt<'a> {
 
 impl<'a, Cx> AppRenderDataExt<'a> for Cx
 where
-    Cx: RenderContextAccess<'a, crate::app::App>,
+    Cx: RenderContextAccess<'a>,
 {
     fn data(&mut self) -> AppRenderData<'_, 'a> {
         AppRenderData {

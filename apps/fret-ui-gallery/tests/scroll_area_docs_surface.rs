@@ -70,7 +70,7 @@ fn scroll_area_docs_surface_covers_last_action_plumbing_and_click_stability_gate
     for needle in [
         "PAGE_SCROLL_AREA => pages::preview_scroll_area(cx, Some(last_action.clone()))",
         "pub(super) fn preview_scroll_area(",
-        "last_action: Option<fret_app::Model<std::sync::Arc<str>>>",
+        "last_action: Option<fret_runtime::Model<std::sync::Arc<str>>>",
         "scroll_area::preview_scroll_area(cx, last_action)",
         "pages::preview_scroll_area(cx, None)",
     ] {

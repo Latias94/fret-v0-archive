@@ -138,8 +138,8 @@ pub(in crate::ui) fn preview_tree_torture(
                     .size(shadcn::ButtonSize::Sm)
                     .on_activate(cx.actions().listen({
                         let items_for_toggle = items_for_toggle.clone();
-                        move |host, _action_cx| {
-                            let _ = host.models_mut().update(&items_for_toggle, |items| {
+                        move |host| {
+                            let _ = host.update_model(&items_for_toggle, |items| {
                                 set_tree_item_disabled(
                                     items,
                                     DYNAMIC_DISABLED_TREE_ROW_ID,

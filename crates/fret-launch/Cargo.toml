@@ -27,7 +27,7 @@ macos-hit-test-regions = ["dep:block2", "objc2-app-kit/block2"]
 webview-wry = ["dep:fret-webview", "dep:fret-webview-wry"]
 
 [dependencies]
-fret-app = { version = "0.1.0", path = "../fret-app" }
+fret-a11y-accesskit = { version = "0.1.0", path = "../fret-a11y-accesskit" }
 fret-assets = { version = "0.1.0", path = "../fret-assets" }
 fret-core = { version = "0.1.0", path = "../fret-core" }
 fret-fonts = { version = "0.1.0", path = "../fret-fonts" }
@@ -106,4 +106,5 @@ wasm-bindgen-futures = "0.4"
 web-sys = { version = "0.3", features = ["CssStyleDeclaration", "Document", "Element", "EventTarget", "File", "FilePropertyBag", "HtmlCanvasElement", "HtmlElement", "Location", "MediaQueryList", "MediaQueryListEvent", "Node", "UrlSearchParams", "VisualViewport", "Window", "console"] }
 
 [dev-dependencies]
+accesskit.workspace = true
 fret-fonts = { version = "0.1.0", path = "../fret-fonts", features = ["test-support"] }

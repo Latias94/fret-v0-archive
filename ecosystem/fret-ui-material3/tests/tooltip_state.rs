@@ -4,9 +4,9 @@ use fret_core::{
     AppWindowId, Color, Edges, NodeId, Paint, Point, PointerId, Px, Rect, Scene, SceneOp,
     SemanticsLive, SemanticsNode, SemanticsRole, Size, UiServices,
 };
-use fret_runtime::{ModelHost, PlatformCapabilities};
+use fret_runtime::PlatformCapabilities;
 use fret_ui::element::{AnyElement, ContainerProps, LayoutStyle, Length};
-use fret_ui::{ElementContext, UiHost, UiTree};
+use fret_ui::{ElementContext, UiTree};
 use fret_ui_kit::{ColorRef, OverlayController, OverlayStackEntryKind, WidgetStateProperty};
 use fret_ui_material3::tokens::v30::{DynamicVariant, SchemeMode};
 use fret_ui_material3::{
@@ -17,11 +17,11 @@ mod support;
 
 use support::events::{pointer_down, pointer_move, pointer_up};
 use support::goldens::run_overlay_frame_with_scene_scaled;
-use support::host::{FakeUiServices, TestHost};
+use support::host::{Application, FakeUiServices};
 use support::layout::{semantics_node_id_by_test_id, with_padding};
 use support::theme::apply_material_theme;
 
-fn oversized_content_probe<H: UiHost>(cx: &mut ElementContext<'_, H>) -> AnyElement {
+fn oversized_content_probe(cx: &mut ElementContext<'_>) -> AnyElement {
     let mut layout = LayoutStyle::default();
     layout.size.width = Length::Px(Px(480.0));
     layout.size.height = Length::Px(Px(8.0));
@@ -34,7 +34,7 @@ fn oversized_content_probe<H: UiHost>(cx: &mut ElementContext<'_, H>) -> AnyElem
     )
 }
 
-fn semantics_node_by_test_id(ui: &UiTree<TestHost>, test_id: &str) -> SemanticsNode {
+fn semantics_node_by_test_id(ui: &UiTree, test_id: &str) -> SemanticsNode {
     ui.semantics_snapshot()
         .and_then(|snapshot| {
             snapshot
@@ -47,8 +47,8 @@ fn semantics_node_by_test_id(ui: &UiTree<TestHost>, test_id: &str) -> SemanticsN
 }
 
 fn live_test_id_layout_bounds(
-    ui: &UiTree<TestHost>,
-    app: &TestHost,
+    ui: &UiTree,
+    app: &Application,
     window: AppWindowId,
     id: &str,
 ) -> Rect {
@@ -61,13 +61,13 @@ fn live_test_id_layout_bounds(
         .unwrap_or_else(|| panic!("expected live layout bounds for test_id {id}"))
 }
 
-fn center_for_test_id(ui: &UiTree<TestHost>, test_id: &str) -> Point {
+fn center_for_test_id(ui: &UiTree, test_id: &str) -> Point {
     let node = semantics_node_id_by_test_id(ui, test_id)
         .unwrap_or_else(|| panic!("expected semantics node for test_id {test_id}"));
     center_for_node(ui, node)
 }
 
-fn center_for_node(ui: &UiTree<TestHost>, node: NodeId) -> Point {
+fn center_for_node(ui: &UiTree, node: NodeId) -> Point {
     let bounds = ui
         .debug_node_visual_bounds(node)
         .or_else(|| ui.debug_node_bounds(node))
@@ -128,12 +128,12 @@ fn scene_has_solid_text_color(scene: &Scene, expected: Color) -> bool {
 }
 
 fn run_until_tooltip_visible(
-    ui: &mut UiTree<TestHost>,
-    app: &mut TestHost,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn UiServices,
     window: AppWindowId,
     bounds: Rect,
-    mut render: impl FnMut(&mut UiTree<TestHost>, &mut TestHost, &mut dyn UiServices) -> NodeId,
+    mut render: impl FnMut(&mut UiTree, &mut Application, &mut dyn UiServices) -> NodeId,
 ) -> Scene {
     for _ in 0..8 {
         let scene = run_overlay_frame_with_scene_scaled(
@@ -160,11 +160,7 @@ fn run_until_tooltip_visible(
     panic!("expected tooltip overlay to become visible");
 }
 
-fn assert_material_tooltip_semantics(
-    ui: &UiTree<TestHost>,
-    trigger_test_id: &str,
-    tooltip_test_id: &str,
-) {
+fn assert_material_tooltip_semantics(ui: &UiTree, trigger_test_id: &str, tooltip_test_id: &str) {
     let trigger = semantics_node_by_test_id(ui, trigger_test_id);
     let tooltip = semantics_node_by_test_id(ui, tooltip_test_id);
 
@@ -178,41 +174,40 @@ fn assert_material_tooltip_semantics(
 
 #[test]
 fn plain_tooltip_matches_material_layout_a11y_and_motion() {
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let bounds = Rect::new(
         Point::new(Px(0.0), Px(0.0)),
         Size::new(Px(720.0), Px(420.0)),
     );
-    let render =
-        move |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
-            fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
-                TooltipProvider::new()
-                    .delay_duration_frames(0)
-                    .skip_delay_duration_frames(0)
-                    .with_elements(cx, |cx| {
-                        let trigger = Button::new("Trigger")
-                            .variant(ButtonVariant::Outlined)
-                            .test_id("m3-tooltip-trigger")
-                            .into_element(cx);
-                        let probe = oversized_content_probe(cx);
-                        let tooltip = PlainTooltip::new(trigger, "Plain tooltip")
-                            .content_element(probe)
-                            .open_delay_frames(Some(0))
-                            .close_delay_frames(Some(0))
-                            .test_id("m3-tooltip")
-                            .into_element(cx);
-                        vec![with_padding(cx, Px(48.0), tooltip)]
-                    })
-            })
-        };
+    let render = move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
+        fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
+            TooltipProvider::new()
+                .delay_duration_frames(0)
+                .skip_delay_duration_frames(0)
+                .with_elements(cx, |cx| {
+                    let trigger = Button::new("Trigger")
+                        .variant(ButtonVariant::Outlined)
+                        .test_id("m3-tooltip-trigger")
+                        .into_element(cx);
+                    let probe = oversized_content_probe(cx);
+                    let tooltip = PlainTooltip::new(trigger, "Plain tooltip")
+                        .content_element(probe)
+                        .open_delay_frames(Some(0))
+                        .close_delay_frames(Some(0))
+                        .test_id("m3-tooltip")
+                        .into_element(cx);
+                    vec![with_padding(cx, Px(48.0), tooltip)]
+                })
+        })
+    };
 
     run_overlay_frame_with_scene_scaled(
         &mut ui,
@@ -280,41 +275,40 @@ fn plain_tooltip_matches_material_layout_a11y_and_motion() {
 
 #[test]
 fn rich_tooltip_matches_material_layout_and_a11y() {
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let bounds = Rect::new(
         Point::new(Px(0.0), Px(0.0)),
         Size::new(Px(760.0), Px(460.0)),
     );
-    let render =
-        move |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
-            fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
-                TooltipProvider::new()
-                    .delay_duration_frames(0)
-                    .skip_delay_duration_frames(0)
-                    .with_elements(cx, |cx| {
-                        let trigger = Button::new("Rich trigger")
-                            .variant(ButtonVariant::Outlined)
-                            .test_id("m3-rich-tooltip-trigger")
-                            .into_element(cx);
-                        let probe = oversized_content_probe(cx);
-                        let tooltip = RichTooltip::new(trigger, "Rich tooltip")
-                            .content_element(probe)
-                            .open_delay_frames(Some(0))
-                            .close_delay_frames(Some(0))
-                            .test_id("m3-rich-tooltip")
-                            .into_element(cx);
-                        vec![with_padding(cx, Px(48.0), tooltip)]
-                    })
-            })
-        };
+    let render = move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
+        fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
+            TooltipProvider::new()
+                .delay_duration_frames(0)
+                .skip_delay_duration_frames(0)
+                .with_elements(cx, |cx| {
+                    let trigger = Button::new("Rich trigger")
+                        .variant(ButtonVariant::Outlined)
+                        .test_id("m3-rich-tooltip-trigger")
+                        .into_element(cx);
+                    let probe = oversized_content_probe(cx);
+                    let tooltip = RichTooltip::new(trigger, "Rich tooltip")
+                        .content_element(probe)
+                        .open_delay_frames(Some(0))
+                        .close_delay_frames(Some(0))
+                        .test_id("m3-rich-tooltip")
+                        .into_element(cx);
+                    vec![with_padding(cx, Px(48.0), tooltip)]
+                })
+        })
+    };
 
     run_overlay_frame_with_scene_scaled(
         &mut ui,
@@ -362,13 +356,13 @@ fn rich_tooltip_matches_material_layout_and_a11y() {
 
 #[test]
 fn rich_tooltip_action_slot_is_hit_testable_and_stable() {
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let action_activated = app.models_mut().insert(false);
@@ -378,41 +372,39 @@ fn rich_tooltip_action_slot_is_hit_testable_and_stable() {
         Point::new(Px(0.0), Px(0.0)),
         Size::new(Px(760.0), Px(460.0)),
     );
-    let render =
-        move |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
-            let action_activated = action_activated_for_render.clone();
-            fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
-                TooltipProvider::new()
-                    .delay_duration_frames(0)
-                    .skip_delay_duration_frames(0)
-                    .with_elements(cx, |cx| {
-                        let trigger = Button::new("Rich action")
-                            .variant(ButtonVariant::Outlined)
-                            .test_id("m3-rich-action-tooltip-trigger")
-                            .into_element(cx);
-                        let action = Button::new("Learn more")
-                            .variant(ButtonVariant::Text)
-                            .on_activate(fret_ui_kit::on_activate_request_redraw({
-                                let action_activated = action_activated.clone();
-                                move |host| {
-                                    let _ = host
-                                        .models_mut()
-                                        .update(&action_activated, |activated| *activated = true);
-                                }
-                            }))
-                            .test_id("m3-rich-action-button")
-                            .into_element(cx);
-                        let tooltip = RichTooltip::new(trigger, "Rich tooltip with an action.")
-                            .title("Rich action")
-                            .action_element(action)
-                            .open_delay_frames(Some(0))
-                            .close_delay_frames(Some(0))
-                            .test_id("m3-rich-action-tooltip")
-                            .into_element(cx);
-                        vec![with_padding(cx, Px(48.0), tooltip)]
-                    })
-            })
-        };
+    let render = move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
+        let action_activated = action_activated_for_render.clone();
+        fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
+            TooltipProvider::new()
+                .delay_duration_frames(0)
+                .skip_delay_duration_frames(0)
+                .with_elements(cx, |cx| {
+                    let trigger = Button::new("Rich action")
+                        .variant(ButtonVariant::Outlined)
+                        .test_id("m3-rich-action-tooltip-trigger")
+                        .into_element(cx);
+                    let action = Button::new("Learn more")
+                        .variant(ButtonVariant::Text)
+                        .on_activate(fret_ui_kit::on_activate_request_redraw({
+                            let action_activated = action_activated.clone();
+                            move |host| {
+                                let _ = host
+                                    .update_model(&action_activated, |activated| *activated = true);
+                            }
+                        }))
+                        .test_id("m3-rich-action-button")
+                        .into_element(cx);
+                    let tooltip = RichTooltip::new(trigger, "Rich tooltip with an action.")
+                        .title("Rich action")
+                        .action_element(action)
+                        .open_delay_frames(Some(0))
+                        .close_delay_frames(Some(0))
+                        .test_id("m3-rich-action-tooltip")
+                        .into_element(cx);
+                    vec![with_padding(cx, Px(48.0), tooltip)]
+                })
+        })
+    };
 
     run_overlay_frame_with_scene_scaled(
         &mut ui,
@@ -489,13 +481,13 @@ fn rich_tooltip_action_slot_is_hit_testable_and_stable() {
 
 #[test]
 fn plain_tooltip_style_overrides_paint_and_layout_contract() {
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let background = Color {
@@ -527,31 +519,30 @@ fn plain_tooltip_style_overrides_paint_and_layout_contract() {
         Point::new(Px(0.0), Px(0.0)),
         Size::new(Px(720.0), Px(420.0)),
     );
-    let render =
-        move |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
-            let style = style.clone();
-            fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
-                TooltipProvider::new()
-                    .delay_duration_frames(0)
-                    .skip_delay_duration_frames(0)
-                    .with_elements(cx, |cx| {
-                        let trigger = Button::new("Styled plain")
-                            .variant(ButtonVariant::Outlined)
-                            .test_id("m3-plain-style-trigger")
-                            .into_element(cx);
-                        let tooltip = PlainTooltip::new(
-                            trigger,
-                            "Styled plain tooltip copy wraps inside a custom max width.",
-                        )
-                        .style(style)
-                        .open_delay_frames(Some(0))
-                        .close_delay_frames(Some(0))
-                        .test_id("m3-plain-style")
+    let render = move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
+        let style = style.clone();
+        fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
+            TooltipProvider::new()
+                .delay_duration_frames(0)
+                .skip_delay_duration_frames(0)
+                .with_elements(cx, |cx| {
+                    let trigger = Button::new("Styled plain")
+                        .variant(ButtonVariant::Outlined)
+                        .test_id("m3-plain-style-trigger")
                         .into_element(cx);
-                        vec![with_padding(cx, Px(64.0), tooltip)]
-                    })
-            })
-        };
+                    let tooltip = PlainTooltip::new(
+                        trigger,
+                        "Styled plain tooltip copy wraps inside a custom max width.",
+                    )
+                    .style(style)
+                    .open_delay_frames(Some(0))
+                    .close_delay_frames(Some(0))
+                    .test_id("m3-plain-style")
+                    .into_element(cx);
+                    vec![with_padding(cx, Px(64.0), tooltip)]
+                })
+        })
+    };
 
     run_overlay_frame_with_scene_scaled(
         &mut ui,
@@ -601,13 +592,13 @@ fn plain_tooltip_style_overrides_paint_and_layout_contract() {
 
 #[test]
 fn rich_tooltip_style_overrides_paint_parts_and_layout_contract() {
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let background = Color {
@@ -647,32 +638,31 @@ fn rich_tooltip_style_overrides_paint_parts_and_layout_contract() {
         Point::new(Px(0.0), Px(0.0)),
         Size::new(Px(760.0), Px(460.0)),
     );
-    let render =
-        move |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
-            let style = style.clone();
-            fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
-                TooltipProvider::new()
-                    .delay_duration_frames(0)
-                    .skip_delay_duration_frames(0)
-                    .with_elements(cx, |cx| {
-                        let trigger = Button::new("Styled rich")
-                            .variant(ButtonVariant::Outlined)
-                            .test_id("m3-rich-style-trigger")
-                            .into_element(cx);
-                        let tooltip = RichTooltip::new(
-                            trigger,
-                            "Rich tooltip supporting text wraps inside the styled container.",
-                        )
-                        .title("Rich style")
-                        .style(style)
-                        .open_delay_frames(Some(0))
-                        .close_delay_frames(Some(0))
-                        .test_id("m3-rich-style")
+    let render = move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
+        let style = style.clone();
+        fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
+            TooltipProvider::new()
+                .delay_duration_frames(0)
+                .skip_delay_duration_frames(0)
+                .with_elements(cx, |cx| {
+                    let trigger = Button::new("Styled rich")
+                        .variant(ButtonVariant::Outlined)
+                        .test_id("m3-rich-style-trigger")
                         .into_element(cx);
-                        vec![with_padding(cx, Px(64.0), tooltip)]
-                    })
-            })
-        };
+                    let tooltip = RichTooltip::new(
+                        trigger,
+                        "Rich tooltip supporting text wraps inside the styled container.",
+                    )
+                    .title("Rich style")
+                    .style(style)
+                    .open_delay_frames(Some(0))
+                    .close_delay_frames(Some(0))
+                    .test_id("m3-rich-style")
+                    .into_element(cx);
+                    vec![with_padding(cx, Px(64.0), tooltip)]
+                })
+        })
+    };
 
     run_overlay_frame_with_scene_scaled(
         &mut ui,

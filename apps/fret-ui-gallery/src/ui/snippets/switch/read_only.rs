@@ -46,11 +46,9 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
     })
     .variant(shadcn::ButtonVariant::Outline)
     .size(shadcn::ButtonSize::Sm)
-    .on_activate(cx.actions().listen(move |host, action_cx| {
-        let _ = host
-            .models_mut()
-            .update(&read_only_for_toggle, |value| *value = !*value);
-        host.request_redraw(action_cx.window);
+    .on_activate(cx.actions().listen(move |host| {
+        let _ = host.update_model(&read_only_for_toggle, |value| *value = !*value);
+        host.request_redraw();
     }))
     .test_id("ui-gallery-switch-read-only-policy-toggle")
     .into_element(cx);

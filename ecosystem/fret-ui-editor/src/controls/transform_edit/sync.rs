@@ -1,18 +1,13 @@
 use fret_runtime::Model;
-use fret_ui::{ElementContext, Invalidation, UiHost};
+use fret_ui::{ElementContext, Invalidation};
 
 #[track_caller]
-pub(super) fn linked_scale_model<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-    default: bool,
-) -> Model<bool> {
+pub(super) fn linked_scale_model(cx: &mut ElementContext<'_>, default: bool) -> Model<bool> {
     cx.local_model(move || default)
 }
 
 #[track_caller]
-pub(super) fn uniform_scale_sync_slot<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-) -> fret_ui::GlobalElementId {
+pub(super) fn uniform_scale_sync_slot(cx: &mut ElementContext<'_>) -> fret_ui::GlobalElementId {
     cx.slot_id()
 }
 
@@ -47,8 +42,8 @@ fn next_uniform_scale(
     }
 }
 
-pub(super) fn uniform_scale_sync<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn uniform_scale_sync(
+    cx: &mut ElementContext<'_>,
     sync_slot: fret_ui::GlobalElementId,
     _linked: &Model<bool>,
     scale: (&Model<f64>, &Model<f64>, &Model<f64>),

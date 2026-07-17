@@ -1,13 +1,12 @@
 use fret_core::{AppWindowId, DockOp};
-use fret_runtime::UiHost;
 
 use crate::dock::DockManager;
 
 use super::commands::{self, CloseWindowDispatch};
 use super::tear_off::DockFloatingOsWindowRegistry;
 
-pub(super) fn collect_empty_dock_floating_windows<H: UiHost>(
-    app: &H,
+pub(super) fn collect_empty_dock_floating_windows(
+    app: &fret_runtime::Application,
     dock: &DockManager,
     log: bool,
 ) -> Vec<AppWindowId> {
@@ -43,8 +42,8 @@ pub(super) fn collect_empty_dock_floating_windows<H: UiHost>(
     windows
 }
 
-pub(super) fn close_empty_dock_floating_windows<H: UiHost>(
-    app: &mut H,
+pub(super) fn close_empty_dock_floating_windows(
+    app: &mut fret_runtime::Application,
     op: &DockOp,
     windows: Vec<AppWindowId>,
     dispatch: CloseWindowDispatch,

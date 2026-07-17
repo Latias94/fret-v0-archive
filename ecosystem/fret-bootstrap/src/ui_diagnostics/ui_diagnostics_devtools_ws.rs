@@ -202,10 +202,10 @@ fn overlay_summary_v1(
 impl UiDiagnosticsService {
     pub(super) fn drive_devtools_requests_for_window(
         &mut self,
-        app: &App,
+        app: &Application,
         window: AppWindowId,
         scale_factor: f32,
-        ui: Option<&mut UiTree<App>>,
+        ui: Option<&mut UiTree>,
     ) -> bool {
         #[cfg(feature = "diagnostics-ws")]
         {
@@ -414,10 +414,10 @@ impl UiDiagnosticsService {
     #[cfg(feature = "diagnostics-ws")]
     pub(super) fn drive_devtools_ws_requests_for_window(
         &mut self,
-        app: &App,
+        app: &Application,
         window: AppWindowId,
         scale_factor: f32,
-        ui: Option<&mut UiTree<App>>,
+        ui: Option<&mut UiTree>,
     ) -> bool {
         let mut request_redraw = false;
         request_redraw |= self.drive_devtools_ws_semantics_node_get(window, ui.as_deref());
@@ -430,7 +430,7 @@ impl UiDiagnosticsService {
     fn drive_devtools_ws_semantics_node_get(
         &mut self,
         window: AppWindowId,
-        ui: Option<&UiTree<App>>,
+        ui: Option<&UiTree>,
     ) -> bool {
         let Some(pending) = self.pending_devtools_semantics_node_get.clone() else {
             return false;
@@ -460,7 +460,7 @@ impl UiDiagnosticsService {
     fn drive_devtools_ws_hit_test_explain(
         &mut self,
         window: AppWindowId,
-        ui: Option<&mut UiTree<App>>,
+        ui: Option<&mut UiTree>,
     ) -> bool {
         let Some(pending) = self.pending_devtools_hit_test_explain.clone() else {
             return false;
@@ -488,7 +488,7 @@ impl UiDiagnosticsService {
     #[cfg(feature = "diagnostics-ws")]
     fn drive_devtools_ws_screenshot_request(
         &mut self,
-        app: &App,
+        app: &Application,
         window: AppWindowId,
         scale_factor: f32,
     ) -> bool {

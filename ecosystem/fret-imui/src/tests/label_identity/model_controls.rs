@@ -11,7 +11,7 @@ fn label_identity_model_controls_hide_suffixes_and_preserve_focus_across_reorder
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
 
@@ -21,7 +21,7 @@ fn label_identity_model_controls_hide_suffixes_and_preserve_focus_across_reorder
     let switch = app.models_mut().insert(false);
     let slider = app.models_mut().insert(0.25f32);
 
-    let render = |cx: &mut ElementContext<'_, TestHost>| {
+    let render = |cx: &mut ElementContext<'_>| {
         crate::imui_raw(cx, |ui| {
             ui.vertical(|ui| {
                 let row_a = (

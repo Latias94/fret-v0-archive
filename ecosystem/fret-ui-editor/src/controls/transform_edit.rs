@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use fret_core::Px;
 use fret_runtime::Model;
-use fret_ui::action::{ActionCx, UiActionHost};
+use fret_ui::action::ActionCx;
 use fret_ui::element::{LayoutStyle, Length, SizeStyle};
 
 use crate::controls::{AxisDragValueOutcome, VecEditAxis};
@@ -69,7 +69,7 @@ impl TransformEditAxisOutcome {
 }
 
 pub type OnTransformEditAxisOutcome =
-    Arc<dyn Fn(&mut dyn UiActionHost, ActionCx, TransformEditAxisOutcome) + 'static>;
+    Arc<dyn for<'a> Fn(&mut ActionCx<'a>, TransformEditAxisOutcome) + 'static>;
 
 #[derive(Debug, Clone)]
 pub struct TransformEditOptions {

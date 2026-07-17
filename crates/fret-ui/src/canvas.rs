@@ -16,7 +16,7 @@ use smallvec::SmallVec;
 use crate::Theme;
 use crate::element::CanvasCachePolicy;
 use crate::widget::Invalidation;
-use crate::{SvgSource, UiHost, widget::PaintCx};
+use crate::{SvgSource, widget::PaintCx};
 
 pub type OnCanvasPaint = Arc<dyn for<'a> Fn(&mut CanvasPainter<'a>) + 'static>;
 pub type OnCanvasPrepaint = Arc<dyn for<'a> Fn(&mut CanvasPrepaintCx<'a>) + 'static>;
@@ -250,17 +250,17 @@ pub(crate) trait UiCanvasPrepaintHost {
     fn record_scene_fragment_rejected_entries(&mut self, count: usize, reason: &'static str);
 }
 
-pub(crate) struct UiCanvasPrepaintHostAdapter<'a, 'b, H: UiHost> {
-    cx: &'a mut crate::widget::PrepaintCx<'b, H>,
+pub(crate) struct UiCanvasPrepaintHostAdapter<'a, 'b> {
+    cx: &'a mut crate::widget::PrepaintCx<'b>,
 }
 
-impl<'a, 'b, H: UiHost> UiCanvasPrepaintHostAdapter<'a, 'b, H> {
-    pub(crate) fn new(cx: &'a mut crate::widget::PrepaintCx<'b, H>) -> Self {
+impl<'a, 'b> UiCanvasPrepaintHostAdapter<'a, 'b> {
+    pub(crate) fn new(cx: &'a mut crate::widget::PrepaintCx<'b>) -> Self {
         Self { cx }
     }
 }
 
-impl<'a, 'b, H: UiHost> UiCanvasPrepaintHost for UiCanvasPrepaintHostAdapter<'a, 'b, H> {
+impl UiCanvasPrepaintHost for UiCanvasPrepaintHostAdapter<'_, '_> {
     fn bounds(&self) -> Rect {
         self.cx.bounds
     }
@@ -646,8 +646,8 @@ impl<'a> CanvasPrepaintPainter<'a> {
 
 /// Object-safe paint surface for declarative canvas paint handlers.
 ///
-/// This mirrors the "action hook host" pattern (ADR 0074): we cannot store closures that depend on
-/// `H: UiHost` because `UiHost` is not object-safe.
+/// This mirrors the object-safe action-hook surface from ADR 0074, keeping stored paint closures
+/// independent from the concrete application owner.
 pub(crate) trait UiCanvasHost {
     fn bounds(&self) -> Rect;
     fn scale_factor(&self) -> f32;
@@ -674,17 +674,17 @@ pub(crate) trait UiCanvasHost {
     fn record_scene_fragment_rejected_entries(&mut self, count: usize, reason: &'static str);
 }
 
-pub(crate) struct UiCanvasHostAdapter<'a, 'b, H: UiHost> {
-    cx: &'a mut PaintCx<'b, H>,
+pub(crate) struct UiCanvasHostAdapter<'a, 'b> {
+    cx: &'a mut PaintCx<'b>,
 }
 
-impl<'a, 'b, H: UiHost> UiCanvasHostAdapter<'a, 'b, H> {
-    pub(crate) fn new(cx: &'a mut PaintCx<'b, H>) -> Self {
+impl<'a, 'b> UiCanvasHostAdapter<'a, 'b> {
+    pub(crate) fn new(cx: &'a mut PaintCx<'b>) -> Self {
         Self { cx }
     }
 }
 
-impl<'a, 'b, H: UiHost> UiCanvasHost for UiCanvasHostAdapter<'a, 'b, H> {
+impl UiCanvasHost for UiCanvasHostAdapter<'_, '_> {
     fn bounds(&self) -> Rect {
         self.cx.bounds
     }

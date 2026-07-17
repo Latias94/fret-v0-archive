@@ -3,7 +3,6 @@
 use std::sync::Arc;
 
 use fret_core::{Axis, Color, Px, SemanticsRole};
-use fret_ui::UiHost;
 use fret_ui::element::{AnyElement, ContainerProps, Length, SemanticsProps};
 use fret_ui::elements::ElementContext;
 use fret_ui_kit::declarative::ElementContextThemeExt as _;
@@ -53,7 +52,7 @@ impl Divider {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let (thickness, color) = cx.with_theme(|theme| {
             let thickness = self
                 .thickness

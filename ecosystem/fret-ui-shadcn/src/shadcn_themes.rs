@@ -8,7 +8,7 @@ use std::collections::HashMap;
 
 use fret_core::window::ColorScheme;
 use fret_ui::theme::CubicBezier;
-use fret_ui::{Theme, ThemeConfig, UiHost};
+use fret_ui::{Theme, ThemeConfig};
 use fret_ui_kit::theme_tokens;
 use serde::Deserialize;
 
@@ -258,7 +258,7 @@ struct ShadcnCssVars {
 ///
 /// Theme source:
 /// - Base palette: `repo-ref/ui/apps/v4/public/r/styles/new-york-v4/theme-*.json` (vendored).
-/// - App default overrides: `repo-ref/ui/apps/v4/styles/globals.css` (the web golden harness uses
+/// - Application default overrides: `repo-ref/ui/apps/v4/styles/globals.css` (the web golden harness uses
 ///   these as the effective runtime values).
 pub fn shadcn_new_york_config(base: ShadcnBaseColor, scheme: ShadcnColorScheme) -> ThemeConfig {
     let raw = match base {
@@ -1076,8 +1076,8 @@ fn seed_workspace_shell_colors(colors: &mut HashMap<String, String>) {
 }
 
 /// Apply a shadcn preset into the global `Theme`.
-pub fn apply_shadcn_new_york<H: UiHost>(
-    app: &mut H,
+pub fn apply_shadcn_new_york(
+    app: &mut fret_runtime::Application,
     base: ShadcnBaseColor,
     scheme: ShadcnColorScheme,
 ) {
@@ -1170,7 +1170,7 @@ mod tests {
             Some(16.0)
         );
 
-        let mut app = fret_app::App::new();
+        let mut app = fret_runtime::Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
         let theme = Theme::global(&app);
         assert_eq!(
@@ -1217,7 +1217,7 @@ mod tests {
             Some(40.0)
         );
 
-        let mut app = fret_app::App::new();
+        let mut app = fret_runtime::Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
 
         let theme = Theme::global(&app);
@@ -1239,7 +1239,7 @@ mod tests {
         let cfg = shadcn_new_york_config(ShadcnBaseColor::Neutral, ShadcnColorScheme::Dark);
         assert_eq!(cfg.color_scheme, Some(ColorScheme::Dark));
 
-        let mut app = fret_app::App::new();
+        let mut app = fret_runtime::Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Dark);
         let theme = Theme::global(&app);
         assert_eq!(theme.color_scheme, Some(ColorScheme::Dark));
@@ -1801,7 +1801,7 @@ mod tests {
                     );
                 }
 
-                let mut app = fret_app::App::new();
+                let mut app = fret_runtime::Application::new();
                 apply_shadcn_new_york(&mut app, base, scheme);
                 let theme = Theme::global(&app);
                 assert_eq!(
@@ -1844,7 +1844,7 @@ mod tests {
             Some(6.0)
         );
 
-        let mut app = fret_app::App::new();
+        let mut app = fret_runtime::Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
         let theme = Theme::global(&app);
         assert_eq!(
@@ -1880,7 +1880,7 @@ mod tests {
             Some(72.0)
         );
 
-        let mut app = fret_app::App::new();
+        let mut app = fret_runtime::Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
         let theme = Theme::global(&app);
         assert_eq!(
@@ -1956,7 +1956,7 @@ mod tests {
                     "expected workspace.tabstrip.scroll_fg to alias muted-foreground for {base:?}/{scheme:?}"
                 );
 
-                let mut app = fret_app::App::new();
+                let mut app = fret_runtime::Application::new();
                 apply_shadcn_new_york(&mut app, base, scheme);
                 let theme = Theme::global(&app);
                 assert_eq!(

@@ -1,24 +1,32 @@
-use fret_ui::action::UiActionHostExt as _;
+use fret_runtime::Model;
+use fret_ui::action::ActionCx;
 
-pub(in crate::imui) fn mark_lifecycle_edit<H: fret_ui::action::UiActionHost + ?Sized>(
-    host: &mut H,
-    acx: fret_ui::action::ActionCx,
-    lifecycle_model: &fret_runtime::Model<super::super::ImUiLifecycleSessionState>,
+use super::super::ImUiLifecycleSessionState;
+
+fn mark_edit(state: &mut ImUiLifecycleSessionState) -> bool {
+    if state.active {
+        state.edited_during_active = true;
+        true
+    } else {
+        false
+    }
+}
+
+pub(in crate::imui) fn mark_lifecycle_edit(
+    action_cx: &mut ActionCx<'_>,
+    lifecycle_model: &Model<ImUiLifecycleSessionState>,
 ) {
-    let active = host
-        .models_mut()
-        .read(lifecycle_model, |st| st.active)
-        .ok()
-        .unwrap_or(false);
-
-    if active {
-        let _ = host.update_model(lifecycle_model, |st| {
-            st.edited_during_active = true;
-        });
+    if action_cx
+        .update_model(lifecycle_model, mark_edit)
+        .unwrap_or(false)
+    {
         return;
     }
+    record_instant_edit_action(action_cx);
+}
 
-    host.record_transient_event(acx, crate::imui::KEY_ACTIVATED);
-    host.record_transient_event(acx, crate::imui::KEY_DEACTIVATED);
-    host.record_transient_event(acx, crate::imui::KEY_DEACTIVATED_AFTER_EDIT);
+fn record_instant_edit_action(action_cx: &mut ActionCx<'_>) {
+    action_cx.record_transient_event(crate::imui::KEY_ACTIVATED);
+    action_cx.record_transient_event(crate::imui::KEY_DEACTIVATED);
+    action_cx.record_transient_event(crate::imui::KEY_DEACTIVATED_AFTER_EDIT);
 }

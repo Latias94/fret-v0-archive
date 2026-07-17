@@ -1,5 +1,5 @@
-use fret_app::App;
 use fret_core::AppWindowId;
+use fret_runtime::Application;
 use fret_ui::UiTree;
 
 pub(crate) fn hotpatch_drop_old_state() -> bool {
@@ -14,8 +14,8 @@ pub(crate) fn hotpatch_drop_old_state() -> bool {
     }
 }
 
-pub(crate) fn reset_ui_tree(app: &mut App, window: AppWindowId, ui: &mut UiTree<App>) {
-    let mut new_ui: UiTree<App> = UiTree::new();
+pub(crate) fn reset_ui_tree(app: &mut Application, window: AppWindowId, ui: &mut UiTree) {
+    let mut new_ui: UiTree = UiTree::new();
     new_ui.set_window(window);
 
     let old = std::mem::replace(ui, new_ui);

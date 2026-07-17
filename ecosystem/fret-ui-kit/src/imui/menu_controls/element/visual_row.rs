@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
 use fret_core::SemanticsRole;
+use fret_ui::ElementContext;
 use fret_ui::element::AnyElement;
-use fret_ui::{ElementContext, UiHost};
 
 use crate::imui::MenuItemOptions;
 
@@ -44,8 +44,8 @@ impl MenuItemVisualRow {
     }
 }
 
-pub(super) fn render_menu_item_visual_row<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn render_menu_item_visual_row(
+    cx: &mut ElementContext<'_>,
     visual_row: MenuItemVisualRow,
 ) -> AnyElement {
     cx.container(layout::menu_item_panel_props(), move |cx| {

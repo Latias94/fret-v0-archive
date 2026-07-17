@@ -8,6 +8,7 @@ use fret_runtime::Model;
 use fret_ui::element::AnyElement;
 use fret_ui::{ElementContext, GlobalElementId};
 
+use super::super::ProofCollectionAsset;
 use super::super::asset_grid::{
     ProofCollectionAssetGridModels, ProofCollectionAssetGridState, render_collection_asset_grid,
 };
@@ -15,7 +16,6 @@ use super::super::box_select::ProofCollectionRenderedItem;
 use super::super::geometry::ProofCollectionLayoutMetrics;
 use super::super::rename::ProofCollectionRenameSession;
 use super::super::selection::ProofCollectionKeyboardState;
-use super::super::{KernelApp, ProofCollectionAsset};
 
 pub(super) struct ProofCollectionBrowserScopeAssetGridModels {
     pub(super) assets: Model<Vec<ProofCollectionAsset>>,
@@ -42,7 +42,7 @@ pub(super) struct ProofCollectionBrowserScopeAssetGridState<'a> {
 }
 
 pub(super) fn render_collection_browser_scope_asset_grid(
-    cx: &mut ElementContext<'_, KernelApp>,
+    cx: &mut ElementContext<'_>,
     models: ProofCollectionBrowserScopeAssetGridModels,
     state: ProofCollectionBrowserScopeAssetGridState<'_>,
 ) -> AnyElement {

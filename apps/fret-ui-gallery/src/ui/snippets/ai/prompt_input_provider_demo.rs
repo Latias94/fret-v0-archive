@@ -44,27 +44,27 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
 
     let on_send: fret_ui::action::OnActivate = Arc::new({
         let sent_count = sent_count.clone();
-        move |host, action_cx, _reason| {
-            let _ = host.models_mut().update(&sent_count, |v| *v += 1);
-            host.notify(action_cx);
+        move |host, _reason| {
+            let _ = host.update_model(&sent_count, |v| *v += 1);
+            host.notify();
         }
     });
 
     let add_external_activate: fret_ui::action::OnActivate = Arc::new({
         let attachments = attachments.clone();
-        move |host, action_cx, _reason| {
+        move |host, _reason| {
             let file = ui_ai::AttachmentFileData::new("ext-att-0")
                 .filename("spec.md")
                 .media_type("text/markdown")
                 .size_bytes(12_345);
             let item = ui_ai::AttachmentData::File(file);
-            let _ = host.models_mut().update(&attachments, |v| {
+            let _ = host.update_model(&attachments, |v| {
                 if v.iter().any(|x| x.id().as_ref() == "ext-att-0") {
                     return;
                 }
                 v.push(item);
             });
-            host.notify(action_cx);
+            host.notify();
         }
     });
 

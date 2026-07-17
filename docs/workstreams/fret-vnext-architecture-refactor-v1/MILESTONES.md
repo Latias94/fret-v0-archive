@@ -2,7 +2,7 @@
 
 Status: Active
 
-Last updated: 2026-07-14
+Last updated: 2026-07-17
 
 ## M0 - Contract freeze (complete 2026-07-12)
 
@@ -42,6 +42,20 @@ Units: U7-U9, U25, U10.
 Exit when one concrete UI boundary and one authoring/lowering language are live, retained products
 are code-free and scan-free, public tooling produces trustworthy patch candidates, and a fake
 engine proves the runtime coordinator state machine.
+
+U7 checkpoint (complete 2026-07-17): `fret-ui` now integrates directly with concrete
+`fret_runtime::Application`; `UiHost` and equivalent catch-all host traits no longer propagate
+through the UI graph; `UiTree`, `ElementContext`, widgets, retained/declarative paths, actions, and
+accessibility convergence use the concrete boundary or narrower capabilities. All in-tree
+consumers and scaffolds compile on that generation, portable profiles remain backend-free, and the
+former integrated UI bridge package has no workspace path or consumer. The final U7 evidence is
+11,963/11,963 workspace tests, 49 UI-boundary unit cases, one real downstream Cargo boundary
+fixture, 72 legacy-surface transition/checkpoint cases, 998 protected mechanism tests, and 101
+checked workspace package roles. The transition scanner replays the fixed U7 base and accepts only
+bounded directional rewrites; its immutable callsite checkpoint is bound in a separate commit.
+This is intentionally only the first M2 checkpoint: U8 still owns the sole authoring/lowering
+language, U9 owns complete code-free retention, U25 owns patch manifests, and U10 owns safe-point
+and patch coordination.
 
 ## M3 - Renderers, hosts, and live adapter
 

@@ -1,7 +1,6 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use fret_app::{App, Effect};
 use fret_core::Px;
 use fret_diag::regression_summary::{
     regression_bundle_followup_command_lines, regression_bundle_followup_commands,
@@ -32,7 +31,7 @@ use super::{
     selected_followup_history_filter_dirs_from_bundle_dirs,
 };
 
-pub(super) fn regression_panel(cx: &mut ElementContext<'_, App>, st: &State) -> AnyElement {
+pub(super) fn regression_panel(cx: &mut ElementContext<'_>, st: &State) -> AnyElement {
     let theme = cx.theme_snapshot();
     let loaded_dir = cx
         .app
@@ -322,29 +321,28 @@ pub(super) fn regression_panel(cx: &mut ElementContext<'_, App>, st: &State) -> 
             let copy_path = resolved_summary_path_str.clone();
             let select_path = resolved_summary_path_str.clone();
             let on_select: fret_ui::action::OnActivate =
-                Arc::new(move |host, action_cx, _reason| {
+                Arc::new(move |action_cx, _reason| {
                     let path = PathBuf::from(&select_path);
                     match load_regression_summary_drilldown(&path) {
                         Ok(data) => {
-                            let _ = host.models_mut().update(&selected_summary_path_model, |v| {
+                            let _ = action_cx.update_model(&selected_summary_path_model, |v| {
                                 *v = Some(Arc::<str>::from(select_path.clone()));
                             });
-                            let _ = host.models_mut().update(&selected_summary_json_model, |v| {
+                            let _ = action_cx.update_model(&selected_summary_json_model, |v| {
                                 *v = data.summary_json;
                             });
-                            let _ = host.models_mut().update(&selected_bundle_dirs_model, |v| {
+                            let _ = action_cx.update_model(&selected_bundle_dirs_model, |v| {
                                 *v = data.bundle_dirs.into_iter().map(Arc::<str>::from).collect();
                             });
                             let _ =
-                                host.models_mut()
-                                    .update(&selected_capability_sources_model, |v| {
+                                action_cx.update_model(&selected_capability_sources_model, |v| {
                                         *v = data
                                             .capability_sources
                                             .into_iter()
                                             .map(Arc::<str>::from)
                                             .collect();
                                     });
-                            let _ = host.models_mut().update(
+                            let _ = action_cx.update_model(
                                 &selected_capabilities_checks_model,
                                 |v| {
                                     *v = data
@@ -354,14 +352,14 @@ pub(super) fn regression_panel(cx: &mut ElementContext<'_, App>, st: &State) -> 
                                         .collect();
                                 },
                             );
-                            let _ = host.models_mut().update(&selected_perf_evidence_model, |v| {
+                            let _ = action_cx.update_model(&selected_perf_evidence_model, |v| {
                                 *v = data
                                     .perf_evidence_lines
                                     .into_iter()
                                     .map(Arc::<str>::from)
                                     .collect();
                             });
-                            let _ = host.models_mut().update(
+                            let _ = action_cx.update_model(
                                 &selected_first_open_evidence_model,
                                 |v| {
                                     *v = data
@@ -372,50 +370,33 @@ pub(super) fn regression_panel(cx: &mut ElementContext<'_, App>, st: &State) -> 
                                 },
                             );
                             let _ =
-                                host.models_mut()
-                                    .update(&selected_share_artifacts_model, |v| {
+                                action_cx.update_model(&selected_share_artifacts_model, |v| {
                                         *v = data
                                             .share_artifacts
                                             .into_iter()
                                             .map(Arc::<str>::from)
                                             .collect();
                                     });
-                            let _ = host
-                                .models_mut()
-                                .update(&selected_error_model, |v| *v = None);
+                            let _ = action_cx.update_model(&selected_error_model, |v| *v = None);
                         }
                         Err(err) => {
-                            let _ = host.models_mut().update(&selected_summary_path_model, |v| {
+                            let _ = action_cx.update_model(&selected_summary_path_model, |v| {
                                 *v = Some(Arc::<str>::from(select_path.clone()));
                             });
-                            let _ = host
-                                .models_mut()
-                                .update(&selected_summary_json_model, |v| v.clear());
-                            let _ = host
-                                .models_mut()
-                                .update(&selected_bundle_dirs_model, |v| v.clear());
-                            let _ = host
-                                .models_mut()
-                                .update(&selected_capability_sources_model, |v| v.clear());
-                            let _ = host
-                                .models_mut()
-                                .update(&selected_capabilities_checks_model, |v| v.clear());
-                            let _ = host
-                                .models_mut()
-                                .update(&selected_perf_evidence_model, |v| v.clear());
-                            let _ = host
-                                .models_mut()
-                                .update(&selected_first_open_evidence_model, |v| v.clear());
-                            let _ = host
-                                .models_mut()
-                                .update(&selected_share_artifacts_model, |v| v.clear());
-                            let _ = host.models_mut().update(&selected_error_model, |v| {
+                            let _ = action_cx.update_model(&selected_summary_json_model, |v| v.clear());
+                            let _ = action_cx.update_model(&selected_bundle_dirs_model, |v| v.clear());
+                            let _ = action_cx.update_model(&selected_capability_sources_model, |v| v.clear());
+                            let _ = action_cx.update_model(&selected_capabilities_checks_model, |v| v.clear());
+                            let _ = action_cx.update_model(&selected_perf_evidence_model, |v| v.clear());
+                            let _ = action_cx.update_model(&selected_first_open_evidence_model, |v| v.clear());
+                            let _ = action_cx.update_model(&selected_share_artifacts_model, |v| v.clear());
+                            let _ = action_cx.update_model(&selected_error_model, |v| {
                                 *v = Some(Arc::<str>::from(format!(
                                     "failed to load selected regression summary {}: {err}",
                                     path.display()
                                 )))
                             });
-                            let _ = host.models_mut().update(&log_lines_model, |v| {
+                            let _ = action_cx.update_model(&log_lines_model, |v| {
                                 v.push(Arc::<str>::from(format!(
                                     "regression summary drill-down load failed: {}",
                                     path.display()
@@ -427,16 +408,11 @@ pub(super) fn regression_panel(cx: &mut ElementContext<'_, App>, st: &State) -> 
                             });
                         }
                     }
-                    host.request_redraw(action_cx.window);
+                    action_cx.request_redraw();
                 });
-            let on_copy: fret_ui::action::OnActivate = Arc::new(move |host, action_cx, _reason| {
-                let token = host.next_clipboard_token();
-                host.push_effect(Effect::ClipboardWriteText {
-                    window: action_cx.window,
-                    token,
-                    text: copy_path.clone(),
-                });
-                host.request_redraw(action_cx.window);
+            let on_copy: fret_ui::action::OnActivate = Arc::new(move |action_cx, _reason| {
+                action_cx.write_clipboard_text(copy_path.clone());
+                action_cx.request_redraw();
             });
             let title_text = cx.text(title);
             let resolved_path_text = cx.text(resolved_path_label);
@@ -688,14 +664,9 @@ pub(super) fn regression_panel(cx: &mut ElementContext<'_, App>, st: &State) -> 
     let selected_actions = ui::h_row(|cx| {
         let mut out: Vec<AnyElement> = Vec::new();
         if let Some(path) = selected_summary_path.as_ref().map(|v| v.to_string()) {
-            let on_copy: fret_ui::action::OnActivate = Arc::new(move |host, action_cx, _reason| {
-                let token = host.next_clipboard_token();
-                host.push_effect(Effect::ClipboardWriteText {
-                    window: action_cx.window,
-                    token,
-                    text: path.clone(),
-                });
-                host.request_redraw(action_cx.window);
+            let on_copy: fret_ui::action::OnActivate = Arc::new(move |action_cx, _reason| {
+                action_cx.write_clipboard_text(path.clone());
+                action_cx.request_redraw();
             });
             out.push(
                 shadcn::Button::new("Copy selected path")
@@ -708,14 +679,9 @@ pub(super) fn regression_panel(cx: &mut ElementContext<'_, App>, st: &State) -> 
         if !selected_followup_commands_text.trim().is_empty() {
             let followup_commands = selected_followup_commands_text.clone();
             let on_copy: fret_ui::action::OnActivate =
-                Arc::new(move |host, action_cx, _reason| {
-                    let token = host.next_clipboard_token();
-                    host.push_effect(Effect::ClipboardWriteText {
-                        window: action_cx.window,
-                        token,
-                        text: followup_commands.clone(),
-                    });
-                    host.request_redraw(action_cx.window);
+                Arc::new(move |action_cx, _reason| {
+                    action_cx.write_clipboard_text(followup_commands.clone());
+                    action_cx.request_redraw();
                 });
             out.push(
                 shadcn::Button::new("Copy follow-up commands")
@@ -855,14 +821,9 @@ pub(super) fn regression_panel(cx: &mut ElementContext<'_, App>, st: &State) -> 
         }
         if let Some(first_bundle_dir) = selected_bundle_dirs.first().map(|v| v.to_string()) {
             let on_copy_first: fret_ui::action::OnActivate =
-                Arc::new(move |host, action_cx, _reason| {
-                    let token = host.next_clipboard_token();
-                    host.push_effect(Effect::ClipboardWriteText {
-                        window: action_cx.window,
-                        token,
-                        text: first_bundle_dir.clone(),
-                    });
-                    host.request_redraw(action_cx.window);
+                Arc::new(move |action_cx, _reason| {
+                    action_cx.write_clipboard_text(first_bundle_dir.clone());
+                    action_cx.request_redraw();
                 });
             out.push(
                 shadcn::Button::new("Copy first bundle dir")
@@ -876,14 +837,9 @@ pub(super) fn regression_panel(cx: &mut ElementContext<'_, App>, st: &State) -> 
             selected_capabilities_checks.first().map(|v| v.to_string())
         {
             let on_copy_first: fret_ui::action::OnActivate =
-                Arc::new(move |host, action_cx, _reason| {
-                    let token = host.next_clipboard_token();
-                    host.push_effect(Effect::ClipboardWriteText {
-                        window: action_cx.window,
-                        token,
-                        text: first_capability_check.clone(),
-                    });
-                    host.request_redraw(action_cx.window);
+                Arc::new(move |action_cx, _reason| {
+                    action_cx.write_clipboard_text(first_capability_check.clone());
+                    action_cx.request_redraw();
                 });
             out.push(
                 shadcn::Button::new("Copy first capability check")
@@ -897,14 +853,9 @@ pub(super) fn regression_panel(cx: &mut ElementContext<'_, App>, st: &State) -> 
             selected_capability_sources.first().map(|v| v.to_string())
         {
             let on_copy_first: fret_ui::action::OnActivate =
-                Arc::new(move |host, action_cx, _reason| {
-                    let token = host.next_clipboard_token();
-                    host.push_effect(Effect::ClipboardWriteText {
-                        window: action_cx.window,
-                        token,
-                        text: first_capability_source.clone(),
-                    });
-                    host.request_redraw(action_cx.window);
+                Arc::new(move |action_cx, _reason| {
+                    action_cx.write_clipboard_text(first_capability_source.clone());
+                    action_cx.request_redraw();
                 });
             out.push(
                 shadcn::Button::new("Copy first capability source")
@@ -924,14 +875,9 @@ pub(super) fn regression_panel(cx: &mut ElementContext<'_, App>, st: &State) -> 
         );
         if !selected_bundle_dirs_text.trim().is_empty() {
             let bundle_dirs = selected_bundle_dirs_text.clone();
-            let on_copy: fret_ui::action::OnActivate = Arc::new(move |host, action_cx, _reason| {
-                let token = host.next_clipboard_token();
-                host.push_effect(Effect::ClipboardWriteText {
-                    window: action_cx.window,
-                    token,
-                    text: bundle_dirs.clone(),
-                });
-                host.request_redraw(action_cx.window);
+            let on_copy: fret_ui::action::OnActivate = Arc::new(move |action_cx, _reason| {
+                action_cx.write_clipboard_text(bundle_dirs.clone());
+                action_cx.request_redraw();
             });
             out.push(
                 shadcn::Button::new("Copy bundle dirs")
@@ -943,14 +889,9 @@ pub(super) fn regression_panel(cx: &mut ElementContext<'_, App>, st: &State) -> 
         }
         if !selected_capabilities_checks_text.trim().is_empty() {
             let capability_checks = selected_capabilities_checks_text.clone();
-            let on_copy: fret_ui::action::OnActivate = Arc::new(move |host, action_cx, _reason| {
-                let token = host.next_clipboard_token();
-                host.push_effect(Effect::ClipboardWriteText {
-                    window: action_cx.window,
-                    token,
-                    text: capability_checks.clone(),
-                });
-                host.request_redraw(action_cx.window);
+            let on_copy: fret_ui::action::OnActivate = Arc::new(move |action_cx, _reason| {
+                action_cx.write_clipboard_text(capability_checks.clone());
+                action_cx.request_redraw();
             });
             out.push(
                 shadcn::Button::new("Copy capability checks")
@@ -962,14 +903,9 @@ pub(super) fn regression_panel(cx: &mut ElementContext<'_, App>, st: &State) -> 
         }
         if !selected_capability_sources_text.trim().is_empty() {
             let capability_sources = selected_capability_sources_text.clone();
-            let on_copy: fret_ui::action::OnActivate = Arc::new(move |host, action_cx, _reason| {
-                let token = host.next_clipboard_token();
-                host.push_effect(Effect::ClipboardWriteText {
-                    window: action_cx.window,
-                    token,
-                    text: capability_sources.clone(),
-                });
-                host.request_redraw(action_cx.window);
+            let on_copy: fret_ui::action::OnActivate = Arc::new(move |action_cx, _reason| {
+                action_cx.write_clipboard_text(capability_sources.clone());
+                action_cx.request_redraw();
             });
             out.push(
                 shadcn::Button::new("Copy capability sources")
@@ -981,14 +917,9 @@ pub(super) fn regression_panel(cx: &mut ElementContext<'_, App>, st: &State) -> 
         }
         if !selected_perf_evidence_text.trim().is_empty() {
             let perf_evidence = selected_perf_evidence_text.clone();
-            let on_copy: fret_ui::action::OnActivate = Arc::new(move |host, action_cx, _reason| {
-                let token = host.next_clipboard_token();
-                host.push_effect(Effect::ClipboardWriteText {
-                    window: action_cx.window,
-                    token,
-                    text: perf_evidence.clone(),
-                });
-                host.request_redraw(action_cx.window);
+            let on_copy: fret_ui::action::OnActivate = Arc::new(move |action_cx, _reason| {
+                action_cx.write_clipboard_text(perf_evidence.clone());
+                action_cx.request_redraw();
             });
             out.push(
                 shadcn::Button::new("Copy perf evidence")
@@ -1000,14 +931,9 @@ pub(super) fn regression_panel(cx: &mut ElementContext<'_, App>, st: &State) -> 
         }
         if !selected_first_open_evidence_text.trim().is_empty() {
             let first_open_evidence = selected_first_open_evidence_text.clone();
-            let on_copy: fret_ui::action::OnActivate = Arc::new(move |host, action_cx, _reason| {
-                let token = host.next_clipboard_token();
-                host.push_effect(Effect::ClipboardWriteText {
-                    window: action_cx.window,
-                    token,
-                    text: first_open_evidence.clone(),
-                });
-                host.request_redraw(action_cx.window);
+            let on_copy: fret_ui::action::OnActivate = Arc::new(move |action_cx, _reason| {
+                action_cx.write_clipboard_text(first_open_evidence.clone());
+                action_cx.request_redraw();
             });
             out.push(
                 shadcn::Button::new("Copy first-open evidence")
@@ -1019,14 +945,9 @@ pub(super) fn regression_panel(cx: &mut ElementContext<'_, App>, st: &State) -> 
         }
         if !selected_share_artifacts_text.trim().is_empty() {
             let share_artifacts = selected_share_artifacts_text.clone();
-            let on_copy: fret_ui::action::OnActivate = Arc::new(move |host, action_cx, _reason| {
-                let token = host.next_clipboard_token();
-                host.push_effect(Effect::ClipboardWriteText {
-                    window: action_cx.window,
-                    token,
-                    text: share_artifacts.clone(),
-                });
-                host.request_redraw(action_cx.window);
+            let on_copy: fret_ui::action::OnActivate = Arc::new(move |action_cx, _reason| {
+                action_cx.write_clipboard_text(share_artifacts.clone());
+                action_cx.request_redraw();
             });
             out.push(
                 shadcn::Button::new("Copy share artifacts")

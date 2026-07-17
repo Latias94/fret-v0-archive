@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use fret_core::AppWindowId;
-use fret_runtime::{Model, UiHost};
+use fret_runtime::Model;
 
 #[derive(Default)]
 pub(crate) struct DockInvalidationService {
@@ -9,8 +9,8 @@ pub(crate) struct DockInvalidationService {
 }
 
 impl DockInvalidationService {
-    pub(crate) fn bump_windows<H: UiHost>(
-        app: &mut H,
+    pub(crate) fn bump_windows(
+        app: &mut fret_runtime::Application,
         windows: impl IntoIterator<Item = AppWindowId>,
     ) {
         app.with_global_mut(DockInvalidationService::default, |svc, app| {

@@ -1,12 +1,12 @@
 use super::*;
 
-pub(crate) fn first_child_point(ui: &UiTree<TestHost>, root: fret_core::NodeId) -> Point {
+pub(crate) fn first_child_point(ui: &UiTree, root: fret_core::NodeId) -> Point {
     let child = ui.children(root)[0];
     let bounds = ui.debug_node_bounds(child).expect("child bounds");
     Point::new(Px(bounds.origin.x.0 + 1.0), Px(bounds.origin.y.0 + 1.0))
 }
 
-pub(crate) fn bounds_for_test_id(ui: &UiTree<TestHost>, test_id: &str) -> Rect {
+pub(crate) fn bounds_for_test_id(ui: &UiTree, test_id: &str) -> Rect {
     let snap = ui.semantics_snapshot().expect("semantics snapshot");
     let node = snap
         .nodes
@@ -16,9 +16,7 @@ pub(crate) fn bounds_for_test_id(ui: &UiTree<TestHost>, test_id: &str) -> Rect {
     node.bounds
 }
 
-pub(crate) fn ui_writer_imui_facade_ext_smoke<H: fret_ui::UiHost>(
-    ui: &mut impl fret_authoring::UiWriter<H>,
-) {
+pub(crate) fn ui_writer_imui_facade_ext_smoke(ui: &mut impl fret_authoring::UiWriter<Application>) {
     use fret_ui_kit::imui::UiWriterImUiFacadeExt as _;
 
     ui.text("Hello");
@@ -27,7 +25,7 @@ pub(crate) fn ui_writer_imui_facade_ext_smoke<H: fret_ui::UiHost>(
 }
 
 pub(crate) fn floating_window_nodes(
-    ui: &UiTree<TestHost>,
+    ui: &UiTree,
     root: fret_core::NodeId,
 ) -> (fret_core::NodeId, fret_core::NodeId) {
     let window = ui.children(root)[0];
@@ -38,8 +36,8 @@ pub(crate) fn floating_window_nodes(
 }
 
 pub(crate) fn point_for_test_id(
-    ui: &mut UiTree<TestHost>,
-    app: &mut TestHost,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut FakeTextService,
     bounds: Rect,
     test_id: &str,
@@ -50,8 +48,8 @@ pub(crate) fn point_for_test_id(
 }
 
 pub(crate) fn node_for_test_id(
-    ui: &mut UiTree<TestHost>,
-    app: &mut TestHost,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut FakeTextService,
     bounds: Rect,
     test_id: &str,
@@ -67,8 +65,8 @@ pub(crate) fn node_for_test_id(
 }
 
 pub(crate) fn focus_test_id(
-    ui: &mut UiTree<TestHost>,
-    app: &mut TestHost,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut FakeTextService,
     bounds: Rect,
     test_id: &str,
@@ -80,8 +78,8 @@ pub(crate) fn focus_test_id(
 }
 
 pub(crate) fn has_test_id(
-    ui: &mut UiTree<TestHost>,
-    app: &mut TestHost,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut FakeTextService,
     bounds: Rect,
     test_id: &str,

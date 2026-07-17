@@ -11,9 +11,10 @@
 use std::sync::Arc;
 
 use fret::{
-    FretApp, advanced::prelude::*, app::UiActionHostLocalStateTxnExt as _, imui::prelude::*,
+    FretApp, advanced::prelude::*, advanced::raw::LocalStateRawModelExt as _, imui::prelude::*,
 };
 use fret_core::{Point, Px, Rect, SemanticsRole, Size};
+use fret_runtime::Application;
 use fret_ui_kit::on_activate_notify;
 
 struct ImUiFloatingWindowsView;
@@ -27,7 +28,7 @@ pub fn run() -> anyhow::Result<()> {
 }
 
 impl View for ImUiFloatingWindowsView {
-    fn init(_app: &mut KernelApp, _window: AppWindowId) -> Self {
+    fn init(_app: &mut Application, _window: AppWindowId) -> Self {
         Self
     }
 
@@ -120,9 +121,14 @@ impl View for ImUiFloatingWindowsView {
                                         props
                                     },
                                     move |cx, _state| {
-                                        cx.pressable_on_activate(on_activate_notify(move |host| {
-                                            host.local_state_txn(|tx| tx.set(&clicked_state, true));
-                                        }));
+                                        cx.pressable_on_activate(on_activate_notify(
+                                            move |action_cx| {
+                                                let _ = action_cx
+                                                    .update_model(clicked_state.model(), |value| {
+                                                        *value = true
+                                                    });
+                                            },
+                                        ));
                                         vec![cx.text("Overlap target (A)")]
                                     },
                                 );

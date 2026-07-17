@@ -35,7 +35,8 @@ rewrites. When in doubt, prefer contract evidence over local intuition.
 - Canonical overview: `docs/README.md` and `docs/repo-structure.md`.
 - `crates/`: Core framework crates (stable boundaries; framework + backends + runner glue).
   - Contracts / portable core: `crates/fret-core`, `crates/fret-runtime`.
-  - Default integrated runtime: `crates/fret-app`, `crates/fret-ui`, `crates/fret-ui-app`.
+  - Default integrated runtime: `crates/fret-app` and `crates/fret-ui`; `fret-ui` integrates
+    directly with `fret_runtime::Application`.
   - Backends: `crates/fret-platform`, `crates/fret-platform-native`, `crates/fret-platform-web`, `crates/fret-runner-winit`, `crates/fret-runner-web`, `crates/fret-render`.
   - Integration / wiring: `crates/fret-launch`.
   - Kernel facade: `crates/fret-framework` (published as `fret-framework`).

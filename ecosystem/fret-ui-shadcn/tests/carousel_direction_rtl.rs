@@ -1,8 +1,8 @@
-use fret_app::App;
 use fret_core::{
     AppWindowId, Event, FrameId, LayoutDirection, Modifiers, MouseButton, Point, PointerEvent,
     PointerId, PointerType, Px, Rect, Size as CoreSize,
 };
+use fret_runtime::Application;
 use fret_ui::tree::UiTree;
 use fret_ui_kit::{LayoutRefinement, MetricRef, OverlayController, Space};
 use fret_ui_shadcn::facade as shadcn;
@@ -19,8 +19,8 @@ fn window_bounds() -> Rect {
 }
 
 fn render_frame(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     window: AppWindowId,
     bounds: Rect,
@@ -66,8 +66,8 @@ fn carousel_drag_right_advances_in_rtl() {
     let window = AppWindowId::default();
     let bounds = window_bounds();
 
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = StyleAwareServices::default();
 

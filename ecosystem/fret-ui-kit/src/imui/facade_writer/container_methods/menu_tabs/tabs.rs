@@ -1,6 +1,6 @@
 use super::super::*;
 
-pub(in crate::imui::facade_writer) fn tab_bar<H: UiHost, W>(
+pub(in crate::imui::facade_writer) fn tab_bar<H, W>(
     ui: &mut W,
     build_focus: BuildFocus,
     id: &str,
@@ -12,7 +12,7 @@ where
     tab_bar_with_options(ui, build_focus, id, TabBarOptions::default(), f)
 }
 
-pub(in crate::imui::facade_writer) fn tab_bar_with_options<H: UiHost, W>(
+pub(in crate::imui::facade_writer) fn tab_bar_with_options<H, W>(
     ui: &mut W,
     build_focus: BuildFocus,
     id: &str,

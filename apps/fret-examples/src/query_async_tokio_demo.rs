@@ -9,6 +9,7 @@ use fret::query::{
 use fret::style::{Color, ColorRef, Space, ThemeSnapshot};
 use fret::time::{Duration, Instant};
 use fret_executor::TokioSpawner;
+use fret_runtime::Application;
 
 mod act {
     fret::actions!([
@@ -73,7 +74,7 @@ struct TokioRuntimeGlobal {
     _rt: Arc<tokio::runtime::Runtime>,
 }
 
-fn install_tokio_spawner(app: &mut App) {
+fn install_tokio_spawner(app: &mut Application) {
     let rt = tokio::runtime::Builder::new_multi_thread()
         .enable_time()
         .build()
@@ -88,7 +89,7 @@ fn install_tokio_spawner(app: &mut App) {
 struct QueryAsyncTokioDemoView;
 
 impl View for QueryAsyncTokioDemoView {
-    fn init(_app: &mut App, _window: WindowId) -> Self {
+    fn init(_app: &mut Application, _window: WindowId) -> Self {
         Self
     }
 
@@ -245,7 +246,7 @@ fn query_page(theme: ThemeSnapshot, content: impl UiChild) -> impl UiChild {
         .items_center()
 }
 
-fn install_dark_theme(app: &mut App) {
+fn install_dark_theme(app: &mut Application) {
     shadcn::themes::apply_shadcn_new_york(
         app,
         shadcn::themes::ShadcnBaseColor::Zinc,

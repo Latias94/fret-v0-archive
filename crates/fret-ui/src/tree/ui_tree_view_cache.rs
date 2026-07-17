@@ -1,6 +1,6 @@
 use super::*;
 
-impl<H: UiHost> UiTree<H> {
+impl UiTree {
     pub fn set_paint_cache_policy(&mut self, policy: PaintCachePolicy) {
         self.paint_cache_policy = policy;
     }

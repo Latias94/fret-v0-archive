@@ -3,14 +3,14 @@
 //! Focused Material 3 SearchBar accessibility semantics tests.
 
 use fret_core::{AppWindowId, Point, Px, Rect, SemanticsNode, SemanticsRole, Size, UiServices};
-use fret_runtime::{Model, ModelHost, PlatformCapabilities};
+use fret_runtime::{Model, PlatformCapabilities};
 use fret_ui::UiTree;
 use fret_ui_material3::SearchBar;
 use fret_ui_material3::tokens::v30::{DynamicVariant, SchemeMode};
 
 mod support;
 
-use support::host::{FakeUiServices, TestHost};
+use support::host::{Application, FakeUiServices};
 use support::layout::with_padding;
 use support::theme::apply_material_theme;
 
@@ -22,8 +22,8 @@ fn bounds() -> Rect {
 }
 
 fn render_search_bar(
-    ui: &mut UiTree<TestHost>,
-    app: &mut TestHost,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn UiServices,
     window: AppWindowId,
     query: Model<String>,
@@ -49,7 +49,7 @@ fn render_search_bar(
     ui.layout_all(app, services, bounds, 1.0);
 }
 
-fn search_bar_node(ui: &UiTree<TestHost>) -> &SemanticsNode {
+fn search_bar_node(ui: &UiTree) -> &SemanticsNode {
     ui.semantics_snapshot()
         .and_then(|snapshot| {
             snapshot
@@ -60,14 +60,14 @@ fn search_bar_node(ui: &UiTree<TestHost>) -> &SemanticsNode {
         .expect("expected SearchBar input semantics node")
 }
 
-fn harness() -> (TestHost, AppWindowId, FakeUiServices, UiTree<TestHost>) {
-    let mut app = TestHost::default();
+fn harness() -> (Application, AppWindowId, FakeUiServices, UiTree) {
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     (app, window, services, ui)

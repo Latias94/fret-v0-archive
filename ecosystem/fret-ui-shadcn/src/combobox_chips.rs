@@ -12,7 +12,7 @@ use fret_ui::element::{
     PressableA11y, PressableProps,
 };
 use fret_ui::elements::GlobalElementId;
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 use fret_ui_kit::declarative::action_hooks::ActionHooksExt as _;
 use fret_ui_kit::declarative::chrome::control_chrome_pressable_with_id_props;
 use fret_ui_kit::declarative::icon as decl_icon;
@@ -80,8 +80,8 @@ fn combobox_chips_text_refinement(style: &TextStyle) -> fret_core::TextStyleRefi
     refinement
 }
 
-fn combobox_chips_placeholder_text<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn combobox_chips_placeholder_text(
+    cx: &mut ElementContext<'_>,
     label: Arc<str>,
     style: &TextStyle,
     foreground: Color,
@@ -91,8 +91,8 @@ fn combobox_chips_placeholder_text<H: UiHost>(
         .inherit_foreground(foreground)
 }
 
-fn combobox_chip_label_text<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn combobox_chip_label_text(
+    cx: &mut ElementContext<'_>,
     label: Arc<str>,
     style: &TextStyle,
     foreground: Color,
@@ -292,10 +292,10 @@ impl ComboboxChips {
     /// recipe. The adapter focuses on copy/paste parity for docs examples and does not attempt to
     /// emulate Base UI's DOM-first `ComboboxChipsInput` behavior.
     #[track_caller]
-    pub fn into_element_parts<H: UiHost>(
+    pub fn into_element_parts(
         mut self,
-        cx: &mut ElementContext<'_, H>,
-        parts: impl FnOnce(&mut ElementContext<'_, H>) -> Vec<ComboboxChipsPart>,
+        cx: &mut ElementContext<'_>,
+        parts: impl FnOnce(&mut ElementContext<'_>) -> Vec<ComboboxChipsPart>,
     ) -> AnyElement {
         self = self.apply_parts_patch(parts(cx));
         self.into_element(cx)
@@ -323,7 +323,7 @@ impl ComboboxChips {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         combobox_chips_with_patch(
             cx,
             self.values,
@@ -412,8 +412,8 @@ fn apply_content_patch_to_chips(chips: &mut ComboboxChips, content: ComboboxCont
 }
 
 #[allow(clippy::too_many_arguments)]
-fn combobox_chips_with_patch<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn combobox_chips_with_patch(
+    cx: &mut ElementContext<'_>,
     values: Model<Vec<Arc<str>>>,
     open: Model<bool>,
     query: Option<Model<String>>,
@@ -794,12 +794,10 @@ fn combobox_chips_with_patch<H: UiHost>(
                                                                     move |cx, _st, _id| {
                                                                         cx.pressable_add_on_activate(
                                                                             Arc::new(
-                                                                                move |host,
-                                                                                      action_cx,
+                                                                                move |action_cx,
                                                                                       _reason| {
-                                                                                    let _ = host
-                                                                                        .models_mut()
-                                                                                        .update(
+                                                                                    let _ = action_cx
+                                                                                        .update_model(
                                                                                             &values_for_remove,
                                                                                             |values| {
                                                                                                 values.retain(
@@ -810,7 +808,7 @@ fn combobox_chips_with_patch<H: UiHost>(
                                                                                                 );
                                                                                             },
                                                                                         );
-                                                                                    host.request_redraw(action_cx.window);
+                                                                                    action_cx.request_redraw();
                                                                                 },
                                                                             ),
                                                                         );
@@ -852,7 +850,6 @@ fn combobox_chips_with_patch<H: UiHost>(
                                                                         let children =
                                                                             move |cx: &mut ElementContext<
                                                                                 '_,
-                                                                                H,
                                                                             >| {
                                                                                 let icon =
                                                                                     decl_icon::icon_with(
@@ -1103,8 +1100,8 @@ fn combobox_chips_with_patch<H: UiHost>(
 mod tests {
     use super::*;
 
-    use fret_app::App;
     use fret_core::{AppWindowId, Point, Rect};
+    use fret_runtime::Application;
     use fret_ui::element::ElementKind;
 
     fn assert_combobox_chips_control_text(element: &AnyElement, expected_fg: Color) {
@@ -1146,7 +1143,7 @@ mod tests {
     #[test]
     fn combobox_chips_placeholder_and_chip_text_use_shared_resize_roles() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             fret_core::Size::new(Px(320.0), Px(120.0)),
@@ -1225,7 +1222,7 @@ mod tests {
 
     #[test]
     fn combobox_chips_parts_patch_maps_search_placeholder_and_chip_remove() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let values = app.models_mut().insert(Vec::<Arc<str>>::new());
         let open = app.models_mut().insert(false);
         let mut chips = ComboboxChips::new(values, open);
@@ -1276,7 +1273,7 @@ mod tests {
 
     #[test]
     fn combobox_chips_parts_patch_maps_trigger_width() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let values = app.models_mut().insert(Vec::<Arc<str>>::new());
         let open = app.models_mut().insert(false);
         let mut chips = ComboboxChips::new(values, open);
@@ -1291,7 +1288,7 @@ mod tests {
 
     #[test]
     fn combobox_chips_builder_steps_apply_the_same_patch_surface() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let values = app.models_mut().insert(Vec::<Arc<str>>::new());
         let open = app.models_mut().insert(false);
 
@@ -1338,7 +1335,7 @@ mod tests {
     #[test]
     fn combobox_chips_test_id_prefix_derives_trigger_test_id() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             fret_core::Size::new(Px(320.0), Px(200.0)),

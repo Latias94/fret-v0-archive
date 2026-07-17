@@ -18,11 +18,12 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use fret_core::{AppWindowId, Edges, KeyCode, Modifiers, Point, PointerType, Px, Rect, Size};
-use fret_runtime::{Effect, Model, TimerToken};
+use fret_runtime::{Model, TimerToken};
+use fret_ui::ElementContext;
 use fret_ui::action::{
-    ActionCx, OnPointerUp, OnPressablePointerDown, OnPressablePointerUp, PointerDownCx,
-    PointerMoveCx, PointerUpCx, PressablePointerDownResult, PressablePointerUpResult, UiActionHost,
-    UiPointerActionHost,
+    ActionCx, OnPointerUp, OnPressablePointerDown, OnPressablePointerUp, PointerActionCx,
+    PointerDownCx, PointerMoveCx, PointerUpCx, PressablePointerDownResult,
+    PressablePointerUpResult,
 };
 use fret_ui::element::{
     AnyElement, Elements, LayoutStyle, PointerRegionProps, PressableA11y, PressableProps,
@@ -30,7 +31,6 @@ use fret_ui::element::{
 };
 use fret_ui::elements::GlobalElementId;
 use fret_ui::overlay_placement::Side;
-use fret_ui::{ElementContext, UiHost};
 use fret_ui_headless::entry_focus::{EntryFocusOpenModality, EntryFocusTargets};
 
 use crate::declarative::ModelWatchExt;
@@ -59,8 +59,8 @@ pub fn select_root_name(id: GlobalElementId) -> String {
 /// This is a convenience helper for authoring Radix-shaped select roots:
 /// - if `controlled_open` is provided, it is used directly
 /// - otherwise an internal model is created (once) using `default_open` (Radix `defaultOpen`)
-pub fn select_use_open_model<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn select_use_open_model(
+    cx: &mut ElementContext<'_>,
     controlled_open: Option<Model<bool>>,
     default_open: impl FnOnce() -> bool,
 ) -> crate::primitives::controllable_state::ControllableModel<bool> {
@@ -70,8 +70,8 @@ pub fn select_use_open_model<H: UiHost>(
 /// Returns a `Model<Option<Arc<str>>>` that behaves like Radix `useControllableState` for `value`.
 ///
 /// Radix models Select values as strings. Fret uses `Arc<str>` for stable, cheap-to-clone keys.
-pub fn select_use_value_model<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn select_use_value_model(
+    cx: &mut ElementContext<'_>,
     controlled_value: Option<Model<Option<Arc<str>>>>,
     default_value: impl FnOnce() -> Option<Arc<str>>,
 ) -> crate::primitives::controllable_state::ControllableModel<Option<Arc<str>>> {
@@ -111,18 +111,18 @@ impl SelectRoot {
     }
 
     /// Returns a `Model<bool>` that behaves like Radix `useControllableState` for `open`.
-    pub fn use_open_model<H: UiHost>(
+    pub fn use_open_model(
         &self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
     ) -> crate::primitives::controllable_state::ControllableModel<bool> {
         select_use_open_model(cx, self.open.clone(), || self.default_open)
     }
 
-    pub fn open_model<H: UiHost>(&self, cx: &mut ElementContext<'_, H>) -> Model<bool> {
+    pub fn open_model(&self, cx: &mut ElementContext<'_>) -> Model<bool> {
         self.use_open_model(cx).model()
     }
 
-    pub fn is_open<H: UiHost>(&self, cx: &mut ElementContext<'_, H>) -> bool {
+    pub fn is_open(&self, cx: &mut ElementContext<'_>) -> bool {
         let open_model = self.open_model(cx);
         cx.watch_model(&open_model)
             .layout()
@@ -130,9 +130,9 @@ impl SelectRoot {
             .unwrap_or(false)
     }
 
-    pub fn modal_request<H: UiHost, I, T>(
+    pub fn modal_request<I, T>(
         &self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         id: GlobalElementId,
         trigger: GlobalElementId,
         presence: OverlayPresence,
@@ -140,7 +140,7 @@ impl SelectRoot {
     ) -> OverlayRequest
     where
         I: IntoIterator<Item = T>,
-        T: IntoUiElement<H>,
+        T: IntoUiElement,
     {
         modal_select_request(
             id,
@@ -186,10 +186,8 @@ pub fn select_trigger_a11y(
     }
 }
 
-fn select_listbox_semantics_id_in_scope<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-) -> GlobalElementId {
-    select_listbox_pressable_with_id_props::<H, _, _>(cx, |_cx, _st, _id| {
+fn select_listbox_semantics_id_in_scope(cx: &mut ElementContext<'_>) -> GlobalElementId {
+    select_listbox_pressable_with_id_props(cx, |_cx, _st, _id| {
         (
             PressableProps {
                 layout: LayoutStyle::default(),
@@ -211,13 +209,13 @@ fn select_listbox_semantics_id_in_scope<H: UiHost>(
 /// Callers should use this root-name-scoped helper rather than trying to capture the listbox id
 /// from the mounted overlay subtree: the trigger needs a stable content id even when the listbox
 /// is not mounted yet.
-pub fn select_listbox_semantics_id<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn select_listbox_semantics_id(
+    cx: &mut ElementContext<'_>,
     overlay_root_name: &str,
 ) -> GlobalElementId {
     let inherited = portal_inherited::PortalInherited::capture(cx);
     portal_inherited::with_root_name_inheriting(cx, overlay_root_name, inherited, |cx| {
-        select_listbox_semantics_id_in_scope::<H>(cx)
+        select_listbox_semantics_id_in_scope(cx)
     })
 }
 
@@ -227,8 +225,8 @@ pub fn select_listbox_semantics_id<H: UiHost>(
 /// adapter because the current input modality is provided by `fret-ui`.
 pub type SelectInitialFocusTargets = EntryFocusTargets<GlobalElementId>;
 
-pub fn select_resolve_initial_focus<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn select_resolve_initial_focus(
+    cx: &mut ElementContext<'_>,
     window: AppWindowId,
     targets: SelectInitialFocusTargets,
 ) -> Option<GlobalElementId> {
@@ -243,13 +241,13 @@ pub fn select_resolve_initial_focus<H: UiHost>(
 ///
 /// Use this instead of calling `ElementContext::pressable_with_id_props` directly when you need to
 /// derive a stable listbox element id (e.g. for trigger `aria-controls` relationships).
-pub fn select_listbox_pressable_with_id_props<H: UiHost, I, T>(
-    cx: &mut ElementContext<'_, H>,
-    f: impl FnOnce(&mut ElementContext<'_, H>, PressableState, GlobalElementId) -> (PressableProps, I),
+pub fn select_listbox_pressable_with_id_props<I, T>(
+    cx: &mut ElementContext<'_>,
+    f: impl FnOnce(&mut ElementContext<'_>, PressableState, GlobalElementId) -> (PressableProps, I),
 ) -> AnyElement
 where
     I: IntoIterator<Item = T>,
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     cx.pressable_with_id_props(move |cx, st, id| {
         let (props, items) = f(cx, st, id);
@@ -348,38 +346,21 @@ pub struct SelectMouseUpSelectionGateState {
 }
 
 impl SelectMouseUpSelectionGateState {
-    fn cancel_timer(host: &mut dyn UiActionHost, token: &mut Option<TimerToken>) {
+    fn cancel_timer(host: &mut ActionCx<'_>, token: &mut Option<TimerToken>) {
         if let Some(token) = token.take() {
-            host.push_effect(Effect::CancelTimer { token });
+            host.cancel_timer(token);
         }
     }
 
-    fn arm_timer(
-        host: &mut dyn UiActionHost,
-        window: AppWindowId,
-        after: Duration,
-        slot: &mut Option<TimerToken>,
-    ) {
+    fn arm_timer(host: &mut ActionCx<'_>, after: Duration, slot: &mut Option<TimerToken>) {
         Self::cancel_timer(host, slot);
-        let token = host.next_timer_token();
-        host.push_effect(Effect::SetTimer {
-            window: Some(window),
-            token,
-            after,
-            repeat: None,
-        });
+        let token = host.set_timer(after, None);
         *slot = Some(token);
     }
 
-    pub fn arm_on_open(
-        &mut self,
-        host: &mut dyn UiActionHost,
-        window: AppWindowId,
-        has_selected_item_in_list: bool,
-    ) {
+    pub fn arm_on_open(&mut self, host: &mut ActionCx<'_>, has_selected_item_in_list: bool) {
         self.arm_on_open_with_policy(
             host,
-            window,
             has_selected_item_in_list,
             SelectMouseUpSelectionGatePolicy::default(),
         );
@@ -387,8 +368,7 @@ impl SelectMouseUpSelectionGateState {
 
     pub fn arm_on_open_with_policy(
         &mut self,
-        host: &mut dyn UiActionHost,
-        window: AppWindowId,
+        host: &mut ActionCx<'_>,
         has_selected_item_in_list: bool,
         policy: SelectMouseUpSelectionGatePolicy,
     ) {
@@ -401,18 +381,8 @@ impl SelectMouseUpSelectionGateState {
             policy.unselected_delay_when_no_selected
         };
 
-        Self::arm_timer(
-            host,
-            window,
-            unselected_delay,
-            &mut self.unselected_delay_token,
-        );
-        Self::arm_timer(
-            host,
-            window,
-            policy.selected_delay,
-            &mut self.selected_delay_token,
-        );
+        Self::arm_timer(host, unselected_delay, &mut self.unselected_delay_token);
+        Self::arm_timer(host, policy.selected_delay, &mut self.selected_delay_token);
     }
 
     pub fn reset_without_cancel(&mut self) {
@@ -422,7 +392,7 @@ impl SelectMouseUpSelectionGateState {
         self.unselected_delay_token = None;
     }
 
-    pub fn clear_and_cancel(&mut self, host: &mut dyn UiActionHost) {
+    pub fn clear_and_cancel(&mut self, host: &mut ActionCx<'_>) {
         Self::cancel_timer(host, &mut self.selected_delay_token);
         Self::cancel_timer(host, &mut self.unselected_delay_token);
         self.allow_selected_mouse_up = false;
@@ -675,8 +645,8 @@ pub struct SelectItemAlignedElementInputs {
     pub selected_item_text: GlobalElementId,
 }
 
-pub fn select_item_aligned_layout_from_elements<H: UiHost>(
-    cx: &ElementContext<'_, H>,
+pub fn select_item_aligned_layout_from_elements(
+    cx: &ElementContext<'_>,
     inputs: SelectItemAlignedElementInputs,
 ) -> Option<SelectItemAlignedLayout> {
     let value_node = overlay::anchor_bounds_for_element(cx, inputs.value_node)?;
@@ -813,8 +783,8 @@ pub fn select_resolve_content_placement(
     }
 }
 
-pub fn select_resolve_content_placement_from_elements<H: UiHost>(
-    cx: &ElementContext<'_, H>,
+pub fn select_resolve_content_placement_from_elements(
+    cx: &ElementContext<'_>,
     anchor: Rect,
     outer: Rect,
     desired: Size,
@@ -958,9 +928,9 @@ impl TimedTypeaheadState {
         self.query.as_str()
     }
 
-    pub fn clear_and_cancel(&mut self, host: &mut dyn UiActionHost) {
+    pub fn clear_and_cancel(&mut self, host: &mut ActionCx<'_>) {
         if let Some(token) = self.clear_token.take() {
-            host.push_effect(Effect::CancelTimer { token });
+            host.cancel_timer(token);
         }
         self.query.clear();
     }
@@ -976,24 +946,17 @@ impl TimedTypeaheadState {
 
     pub fn push_key_and_arm_timer(
         &mut self,
-        host: &mut dyn UiActionHost,
-        window: AppWindowId,
+        host: &mut ActionCx<'_>,
         key: KeyCode,
         timeout: Duration,
     ) -> Option<char> {
         let ch = fret_core::keycode_to_ascii_lowercase(key)?;
         self.query.push(ch);
         if let Some(token) = self.clear_token.take() {
-            host.push_effect(Effect::CancelTimer { token });
+            host.cancel_timer(token);
         }
-        let token = host.next_timer_token();
+        let token = host.set_timer(timeout, None);
         self.clear_token = Some(token);
-        host.push_effect(Effect::SetTimer {
-            window: Some(window),
-            token,
-            after: timeout,
-            repeat: None,
-        });
         Some(ch)
     }
 }
@@ -1016,7 +979,7 @@ impl SelectTriggerKeyState {
         v
     }
 
-    pub fn clear_typeahead(&mut self, host: &mut dyn UiActionHost) {
+    pub fn clear_typeahead(&mut self, host: &mut ActionCx<'_>) {
         self.typeahead.clear_and_cancel(host);
     }
 
@@ -1031,13 +994,11 @@ impl SelectTriggerKeyState {
 
     pub fn push_typeahead_key_and_arm_timer(
         &mut self,
-        host: &mut dyn UiActionHost,
-        window: AppWindowId,
+        host: &mut ActionCx<'_>,
         key: KeyCode,
     ) -> Option<char> {
         let timeout = Duration::from_millis(SELECT_TYPEAHEAD_CLEAR_TIMEOUT_MS);
-        self.typeahead
-            .push_key_and_arm_timer(host, window, key, timeout)
+        self.typeahead.push_key_and_arm_timer(host, key, timeout)
     }
 
     pub fn on_timer(&mut self, token: TimerToken) -> bool {
@@ -1046,8 +1007,7 @@ impl SelectTriggerKeyState {
 
     pub fn handle_key_down_when_closed(
         &mut self,
-        host: &mut dyn UiActionHost,
-        window: AppWindowId,
+        host: &mut ActionCx<'_>,
         open: &Model<bool>,
         value: &Model<Option<Arc<str>>>,
         values: &[Arc<str>],
@@ -1061,7 +1021,7 @@ impl SelectTriggerKeyState {
             return false;
         }
 
-        let is_open = host.models_mut().get_copied(open).unwrap_or(false);
+        let is_open = host.read_model(open, |value| *value).unwrap_or(false);
         if is_open {
             return false;
         }
@@ -1080,20 +1040,17 @@ impl SelectTriggerKeyState {
                 self.suppress_next_activate = true;
             }
             self.typeahead.clear_and_cancel(host);
-            let _ = host.models_mut().update(open, |v| *v = true);
-            host.request_redraw(window);
+            let _ = host.update_model(open, |value| *value = true);
+            host.request_redraw();
             return true;
         }
 
         let timeout = Duration::from_millis(SELECT_TYPEAHEAD_CLEAR_TIMEOUT_MS);
-        let Some(_ch) = self
-            .typeahead
-            .push_key_and_arm_timer(host, window, key, timeout)
-        else {
+        let Some(_ch) = self.typeahead.push_key_and_arm_timer(host, key, timeout) else {
             return false;
         };
 
-        let current = host.models_mut().read(value, |v| v.clone()).ok().flatten();
+        let current = host.read_model(value, |value| value.clone()).flatten();
         let current_idx = current
             .as_ref()
             .and_then(|v| values.iter().position(|it| it.as_ref() == v.as_ref()));
@@ -1106,8 +1063,8 @@ impl SelectTriggerKeyState {
             true,
         ) && let Some(next_value) = values.get(next).cloned()
         {
-            let _ = host.models_mut().update(value, |v| *v = Some(next_value));
-            host.request_redraw(window);
+            let _ = host.update_model(value, |value| *value = Some(next_value));
+            host.request_redraw();
         }
 
         true
@@ -1178,8 +1135,7 @@ impl SelectTriggerPointerState {
 
     pub fn handle_pointer_down(
         &mut self,
-        host: &mut dyn UiPointerActionHost,
-        action_cx: ActionCx,
+        host: &mut PointerActionCx<'_>,
         down: PointerDownCx,
         open: &Model<bool>,
         enabled: bool,
@@ -1200,17 +1156,18 @@ impl SelectTriggerPointerState {
 
         match down.pointer_type {
             PointerType::Mouse | PointerType::Unknown => {
-                let was_open = host.models_mut().get_copied(open).unwrap_or(false);
+                let was_open = host.read_model(open, |value| *value).unwrap_or(false);
                 if was_open {
-                    let _ = host.models_mut().update(open, |v| *v = false);
-                    host.request_focus(action_cx.target);
-                    host.request_redraw(action_cx.window);
+                    let _ = host.update_model(open, |value| *value = false);
+                    let target = host.target();
+                    host.request_focus(target);
+                    host.request_redraw();
                     return true;
                 }
 
-                let _ = host.models_mut().update(open, |v| *v = true);
-                host.request_redraw(action_cx.window);
-                host.prevent_default(fret_runtime::DefaultAction::FocusOnPointerDown);
+                let _ = host.update_model(open, |value| *value = true);
+                host.request_redraw();
+                host.prevent_focus_on_pointer_down();
                 true
             }
             PointerType::Touch | PointerType::Pen => {
@@ -1225,8 +1182,7 @@ impl SelectTriggerPointerState {
 
     pub fn handle_pointer_move(
         &mut self,
-        _host: &mut dyn UiPointerActionHost,
-        _action_cx: ActionCx,
+        _host: &mut PointerActionCx<'_>,
         mv: PointerMoveCx,
     ) -> bool {
         if !self.captured {
@@ -1240,8 +1196,7 @@ impl SelectTriggerPointerState {
 
     pub fn handle_pointer_up(
         &mut self,
-        host: &mut dyn UiPointerActionHost,
-        action_cx: ActionCx,
+        host: &mut PointerActionCx<'_>,
         up: PointerUpCx,
         open: &Model<bool>,
         enabled: bool,
@@ -1270,12 +1225,15 @@ impl SelectTriggerPointerState {
         self.reset();
 
         if should_open {
-            let _ = host.models_mut().update(open, |v| *v = true);
-            host.request_redraw(action_cx.window);
+            let _ = host.update_model(open, |value| *value = true);
+            host.request_redraw();
         }
         true
     }
 }
+
+/// Called after select commits a value that differs from the current model value.
+pub type SelectOnValueChange = Arc<dyn for<'a> Fn(&mut ActionCx<'a>, Arc<str>) + 'static>;
 
 /// Open-state listbox policy for Radix-style select content.
 ///
@@ -1306,7 +1264,7 @@ impl SelectContentKeyState {
         self.typeahead.clear_token = None;
     }
 
-    pub fn clear_typeahead(&mut self, host: &mut dyn UiActionHost) {
+    pub fn clear_typeahead(&mut self, host: &mut ActionCx<'_>) {
         self.typeahead.clear_and_cancel(host);
     }
 
@@ -1316,14 +1274,13 @@ impl SelectContentKeyState {
 
     pub fn handle_key_down_when_open(
         &mut self,
-        host: &mut dyn UiActionHost,
-        action_cx: ActionCx,
+        host: &mut ActionCx<'_>,
         open: &Model<bool>,
         value: &Model<Option<Arc<str>>>,
         values_by_row: &[Option<Arc<str>>],
         labels_by_row: &[Arc<str>],
         disabled_by_row: &[bool],
-        on_value_change: Option<&Arc<dyn Fn(&mut dyn UiActionHost, ActionCx, Arc<str>) + 'static>>,
+        on_value_change: Option<&SelectOnValueChange>,
         key: KeyCode,
         repeat: bool,
         loop_navigation: bool,
@@ -1332,8 +1289,7 @@ impl SelectContentKeyState {
             return false;
         }
 
-        let window = action_cx.window;
-        let is_open = host.models_mut().get_copied(open).unwrap_or(false);
+        let is_open = host.read_model(open, |value| *value).unwrap_or(false);
         if !is_open {
             return false;
         }
@@ -1349,26 +1305,24 @@ impl SelectContentKeyState {
         match key {
             KeyCode::Tab => true,
             KeyCode::Escape => {
-                let _ = host.models_mut().update(open, |v| *v = false);
-                host.request_redraw(window);
+                let _ = host.update_model(open, |value| *value = false);
+                host.request_redraw();
                 true
             }
             KeyCode::Home => {
                 let before = self.active_row;
                 self.active_row = roving_focus::first_enabled(disabled_by_row);
                 if self.active_row != before {
-                    host.notify(action_cx);
+                    host.notify();
                 }
-                host.request_redraw(window);
                 true
             }
             KeyCode::End => {
                 let before = self.active_row;
                 self.active_row = roving_focus::last_enabled(disabled_by_row);
                 if self.active_row != before {
-                    host.notify(action_cx);
+                    host.notify();
                 }
-                host.request_redraw(window);
                 true
             }
             KeyCode::ArrowDown | KeyCode::ArrowUp => {
@@ -1383,9 +1337,8 @@ impl SelectContentKeyState {
                     roving_focus::last_enabled(disabled_by_row)
                 };
                 if self.active_row != before {
-                    host.notify(action_cx);
+                    host.notify();
                 }
-                host.request_redraw(window);
                 true
             }
             KeyCode::Enter | KeyCode::Space => {
@@ -1397,27 +1350,24 @@ impl SelectContentKeyState {
                     return true;
                 }
                 if let Some(chosen_value) = values_by_row.get(active_row).cloned().flatten() {
-                    let before = host.models_mut().read(value, |v| v.clone()).ok().flatten();
+                    let before = host.read_model(value, |value| value.clone()).flatten();
                     let did_change = before.as_deref() != Some(chosen_value.as_ref());
                     if did_change {
-                        let _ = host
-                            .models_mut()
-                            .update(value, |v| *v = Some(chosen_value.clone()));
+                        let _ = host.update_model(value, |value| {
+                            *value = Some(chosen_value.clone());
+                        });
                         if let Some(on_value_change) = on_value_change {
-                            on_value_change(host, action_cx, chosen_value.clone());
+                            on_value_change(host, chosen_value.clone());
                         }
                     }
-                    let _ = host.models_mut().update(open, |v| *v = false);
-                    host.request_redraw(window);
+                    let _ = host.update_model(open, |value| *value = false);
+                    host.request_redraw();
                 }
                 true
             }
             _ => {
                 let timeout = Duration::from_millis(SELECT_TYPEAHEAD_CLEAR_TIMEOUT_MS);
-                let Some(_ch) = self
-                    .typeahead
-                    .push_key_and_arm_timer(host, window, key, timeout)
-                else {
+                let Some(_ch) = self.typeahead.push_key_and_arm_timer(host, key, timeout) else {
                     return false;
                 };
 
@@ -1430,8 +1380,7 @@ impl SelectContentKeyState {
                 );
                 if next != self.active_row {
                     self.active_row = next;
-                    host.notify(action_cx);
-                    host.request_redraw(window);
+                    host.notify();
                 }
                 true
             }
@@ -1450,15 +1399,15 @@ pub fn select_modal_barrier_layout() -> LayoutStyle {
 ///
 /// This is a thin wrapper over `primitives::dialog::modal_barrier` so non-shadcn users can reuse
 /// the same "disable outside pointer events" outcome without depending on dialog primitives.
-pub fn select_modal_barrier<H: UiHost, I, T>(
-    cx: &mut ElementContext<'_, H>,
+pub fn select_modal_barrier<I, T>(
+    cx: &mut ElementContext<'_>,
     open: Model<bool>,
     dismiss_on_press: bool,
     children: I,
 ) -> AnyElement
 where
     I: IntoIterator<Item = T>,
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     select_modal_barrier_with_dismiss_handler(cx, open, dismiss_on_press, None, children)
 }
@@ -1468,8 +1417,8 @@ where
 ///
 /// When `on_dismiss_request` is provided and `dismiss_on_press` is enabled, barrier presses invoke
 /// the handler with `DismissReason::OutsidePress` and do not close `open` automatically.
-pub fn select_modal_barrier_with_dismiss_handler<H: UiHost, I, T>(
-    cx: &mut ElementContext<'_, H>,
+pub fn select_modal_barrier_with_dismiss_handler<I, T>(
+    cx: &mut ElementContext<'_>,
     open: Model<bool>,
     dismiss_on_press: bool,
     on_dismiss_request: Option<OnDismissRequest>,
@@ -1477,7 +1426,7 @@ pub fn select_modal_barrier_with_dismiss_handler<H: UiHost, I, T>(
 ) -> AnyElement
 where
     I: IntoIterator<Item = T>,
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     dialog::modal_barrier_with_dismiss_handler(
         cx,
@@ -1490,8 +1439,8 @@ where
 
 /// Convenience helper to assemble select modal overlay children in a Radix-like order: barrier then
 /// content.
-pub fn select_modal_layer_elements<H: UiHost, I, T>(
-    cx: &mut ElementContext<'_, H>,
+pub fn select_modal_layer_elements<I, T>(
+    cx: &mut ElementContext<'_>,
     open: Model<bool>,
     dismiss_on_press: bool,
     barrier_children: I,
@@ -1499,7 +1448,7 @@ pub fn select_modal_layer_elements<H: UiHost, I, T>(
 ) -> Elements
 where
     I: IntoIterator<Item = T>,
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     Elements::from([
         select_modal_barrier(cx, open, dismiss_on_press, barrier_children),
@@ -1509,8 +1458,8 @@ where
 
 /// Convenience helper to assemble select modal overlay children in a Radix-like order (barrier then
 /// content), while routing barrier presses through an optional dismiss handler.
-pub fn select_modal_layer_elements_with_dismiss_handler<H: UiHost, I, T>(
-    cx: &mut ElementContext<'_, H>,
+pub fn select_modal_layer_elements_with_dismiss_handler<I, T>(
+    cx: &mut ElementContext<'_>,
     open: Model<bool>,
     dismiss_on_press: bool,
     on_dismiss_request: Option<OnDismissRequest>,
@@ -1519,7 +1468,7 @@ pub fn select_modal_layer_elements_with_dismiss_handler<H: UiHost, I, T>(
 ) -> Elements
 where
     I: IntoIterator<Item = T>,
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     Elements::from([
         select_modal_barrier_with_dismiss_handler(
@@ -1538,8 +1487,8 @@ where
 /// This element should be installed as a top-most sibling in the overlay (i.e. after the content)
 /// so it can swallow the click-release that opened the select, matching Radix's one-shot
 /// pointer-up guard even when the release lands over the content.
-pub fn select_modal_barrier_pointer_up_guard<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn select_modal_barrier_pointer_up_guard(
+    cx: &mut ElementContext<'_>,
     _open: Model<bool>,
     guard: SelectMouseOpenGuard,
 ) -> AnyElement {
@@ -1578,7 +1527,7 @@ pub fn select_modal_barrier_pointer_up_guard<H: UiHost>(
         },
         move |cx| {
             let guard_for_pointer_up = guard.clone();
-            cx.pointer_region_on_pointer_up(Arc::new(move |_host, _action_cx, up: PointerUpCx| {
+            cx.pointer_region_on_pointer_up(Arc::new(move |_action_cx, up: PointerUpCx| {
                 match select_mouse_open_guard_pointer_up_decision_shared(&guard_for_pointer_up, up)
                 {
                     SelectMouseOpenGuardPointerUpDecision::NoGuard => false,
@@ -1595,8 +1544,8 @@ pub fn select_modal_barrier_pointer_up_guard<H: UiHost>(
 
 /// Convenience helper to assemble select modal overlay children with a pointer-up guard installed
 /// inside the barrier (Radix-like behavior when opening on mouse `pointerdown`).
-pub fn select_modal_layer_elements_with_pointer_up_guard<H: UiHost, I, T>(
-    cx: &mut ElementContext<'_, H>,
+pub fn select_modal_layer_elements_with_pointer_up_guard<I, T>(
+    cx: &mut ElementContext<'_>,
     open: Model<bool>,
     dismiss_on_press: bool,
     guard: SelectMouseOpenGuard,
@@ -1605,7 +1554,7 @@ pub fn select_modal_layer_elements_with_pointer_up_guard<H: UiHost, I, T>(
 ) -> Elements
 where
     I: IntoIterator<Item = T>,
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     let guard_el = select_modal_barrier_pointer_up_guard(cx, open.clone(), guard);
     Elements::from([
@@ -1618,8 +1567,8 @@ where
 /// Convenience helper to assemble select modal overlay children with a pointer-up guard installed
 /// inside the barrier (Radix behavior when opening on mouse `pointerdown`), while routing barrier
 /// presses through an optional dismiss handler.
-pub fn select_modal_layer_elements_with_pointer_up_guard_and_dismiss_handler<H: UiHost, I, T>(
-    cx: &mut ElementContext<'_, H>,
+pub fn select_modal_layer_elements_with_pointer_up_guard_and_dismiss_handler<I, T>(
+    cx: &mut ElementContext<'_>,
     open: Model<bool>,
     dismiss_on_press: bool,
     on_dismiss_request: Option<OnDismissRequest>,
@@ -1629,7 +1578,7 @@ pub fn select_modal_layer_elements_with_pointer_up_guard_and_dismiss_handler<H: 
 ) -> Elements
 where
     I: IntoIterator<Item = T>,
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     let guard_el = select_modal_barrier_pointer_up_guard(cx, open.clone(), guard.clone());
     let barrier_children = collect_children(cx, barrier_children);
@@ -1652,13 +1601,13 @@ where
                 let open_for_pointer_up = open_for_pressable.clone();
                 let guard_for_pointer_up = guard_for_pressable.clone();
                 let on_dismiss_request_for_pointer_up = on_dismiss_request_for_pressable.clone();
-                cx.pressable_on_pointer_up(Arc::new(move |host, action_cx, up| {
+                cx.pressable_on_pointer_up(Arc::new(move |host, up| {
                     match select_mouse_open_guard_pointer_up_decision_shared(
                         &guard_for_pointer_up,
                         up,
                     ) {
                         SelectMouseOpenGuardPointerUpDecision::Suppress => {
-                            host.request_redraw(action_cx.window);
+                            host.request_redraw();
                             return PressablePointerUpResult::SkipActivate;
                         }
                         SelectMouseOpenGuardPointerUpDecision::Allow
@@ -1675,16 +1624,12 @@ where
                                 click_count: up.click_count,
                             }),
                         });
-                        on_dismiss_request(host, action_cx, &mut req);
+                        on_dismiss_request(host.as_action(), &mut req);
                         if !req.default_prevented() {
-                            let _ = host
-                                .models_mut()
-                                .update(&open_for_pointer_up, |v| *v = false);
+                            let _ = host.update_model(&open_for_pointer_up, |value| *value = false);
                         }
                     } else {
-                        let _ = host
-                            .models_mut()
-                            .update(&open_for_pointer_up, |v| *v = false);
+                        let _ = host.update_model(&open_for_pointer_up, |value| *value = false);
                     }
 
                     PressablePointerUpResult::SkipActivate
@@ -1742,7 +1687,7 @@ pub fn select_item_pointer_up_handler_with_mouse_up_gate(
     item_is_selected: bool,
     mouse_up_gate: Option<Arc<Mutex<SelectMouseUpSelectionGateState>>>,
 ) -> OnPointerUp {
-    Arc::new(move |host, action_cx, up: PointerUpCx| {
+    Arc::new(move |host, up: PointerUpCx| {
         if up.button != fret_core::MouseButton::Left {
             return false;
         }
@@ -1762,11 +1707,9 @@ pub fn select_item_pointer_up_handler_with_mouse_up_gate(
             }
         }
 
-        let _ = host
-            .models_mut()
-            .update(&value, |v| *v = Some(item_value.clone()));
-        let _ = host.models_mut().update(&open, |v| *v = false);
-        host.request_redraw(action_cx.window);
+        let _ = host.update_model(&value, |value| *value = Some(item_value.clone()));
+        let _ = host.update_model(&open, |value| *value = false);
+        host.request_redraw();
         true
     })
 }
@@ -1801,13 +1744,13 @@ pub fn select_item_pressable_pointer_handlers_with_mouse_up_gate(
     mouse_open_guard: SelectMouseOpenGuard,
     item_is_selected: bool,
     mouse_up_gate: Option<Arc<Mutex<SelectMouseUpSelectionGateState>>>,
-    on_value_change: Option<Arc<dyn Fn(&mut dyn UiActionHost, ActionCx, Arc<str>) + 'static>>,
+    on_value_change: Option<SelectOnValueChange>,
 ) -> SelectItemPressablePointerHandlers {
     let did_pointer_down = Arc::new(Mutex::new(false));
 
     let did_pointer_down_for_down = did_pointer_down.clone();
     let mouse_open_guard_for_down = mouse_open_guard.clone();
-    let on_pointer_down: OnPressablePointerDown = Arc::new(move |_host, _action_cx, down| {
+    let on_pointer_down: OnPressablePointerDown = Arc::new(move |_action_cx, down| {
         if matches!(down.pointer_type, PointerType::Mouse | PointerType::Unknown) {
             select_mouse_open_guard_clear(&mouse_open_guard_for_down);
             let mut pressed = did_pointer_down_for_down
@@ -1824,7 +1767,7 @@ pub fn select_item_pressable_pointer_handlers_with_mouse_up_gate(
     let item_value_for_up = item_value.clone();
     let mouse_open_guard_for_up = mouse_open_guard.clone();
     let on_value_change_for_up = on_value_change.clone();
-    let on_pointer_up: OnPressablePointerUp = Arc::new(move |host, action_cx, up| {
+    let on_pointer_up: OnPressablePointerUp = Arc::new(move |host, up| {
         if up.button != fret_core::MouseButton::Left {
             return PressablePointerUpResult::Continue;
         }
@@ -1864,19 +1807,17 @@ pub fn select_item_pressable_pointer_handlers_with_mouse_up_gate(
         }
 
         let before = host
-            .models_mut()
-            .read(&value_for_up, |v| v.clone())
-            .ok()
+            .read_model(&value_for_up, |value| value.clone())
             .flatten();
         let did_change = before.as_deref() != Some(item_value_for_up.as_ref());
-        let _ = host
-            .models_mut()
-            .update(&value_for_up, |v| *v = Some(item_value_for_up.clone()));
-        let _ = host.models_mut().update(&open_for_up, |v| *v = false);
+        let _ = host.update_model(&value_for_up, |value| {
+            *value = Some(item_value_for_up.clone());
+        });
+        let _ = host.update_model(&open_for_up, |value| *value = false);
         if did_change && let Some(on_value_change) = on_value_change_for_up.as_ref() {
-            on_value_change(host, action_cx, item_value_for_up.clone());
+            on_value_change(host.as_action(), item_value_for_up.clone());
         }
-        host.request_redraw(action_cx.window);
+        host.request_redraw();
         PressablePointerUpResult::SkipActivate
     });
 
@@ -1920,7 +1861,7 @@ pub fn modal_select_request_with_dismiss_handler(
 }
 
 /// Requests a select overlay for the current window.
-pub fn request_select<H: UiHost>(cx: &mut ElementContext<'_, H>, request: OverlayRequest) {
+pub fn request_select(cx: &mut ElementContext<'_>, request: OverlayRequest) {
     OverlayController::request(cx, request);
 }
 
@@ -1930,7 +1871,6 @@ mod tests {
 
     use std::cell::Cell;
 
-    use fret_app::App;
     use fret_core::{
         AppWindowId, Event, Modifiers, MouseButtons, Point, PointerEvent, PointerId, PointerType,
         Px, Rect, Size,
@@ -1940,9 +1880,7 @@ mod tests {
     use fret_core::{PathConstraints, PathId, PathMetrics, PathService, PathStyle};
     use fret_core::{Scene, Transform2D};
     use fret_core::{TextBlobId, TextConstraints, TextInput, TextMetrics, TextService};
-    use fret_ui::action::{
-        UiActionHost, UiActionHostAdapter, UiFocusActionHost, UiPointerActionHost,
-    };
+    use fret_runtime::{Application, Effect};
     use fret_ui::element::{ContainerProps, ElementKind, LayoutStyle, Length, PressableProps};
     use std::time::Duration;
 
@@ -1950,41 +1888,6 @@ mod tests {
 
     #[derive(Default)]
     struct FakeServices;
-
-    struct RecordingActionHost<'a> {
-        app: &'a mut App,
-        notified: Vec<GlobalElementId>,
-    }
-
-    impl UiActionHost for RecordingActionHost<'_> {
-        fn models_mut(&mut self) -> &mut fret_runtime::ModelStore {
-            self.app.models_mut()
-        }
-
-        fn push_effect(&mut self, effect: Effect) {
-            self.app.push_effect(effect);
-        }
-
-        fn request_redraw(&mut self, window: AppWindowId) {
-            self.app.request_redraw(window);
-        }
-
-        fn next_timer_token(&mut self) -> TimerToken {
-            self.app.next_timer_token()
-        }
-
-        fn next_clipboard_token(&mut self) -> fret_runtime::ClipboardToken {
-            self.app.next_clipboard_token()
-        }
-
-        fn next_share_sheet_token(&mut self) -> fret_runtime::ShareSheetToken {
-            self.app.next_share_sheet_token()
-        }
-
-        fn notify(&mut self, cx: ActionCx) {
-            self.notified.push(cx.target);
-        }
-    }
 
     impl TextService for FakeServices {
         fn prepare(
@@ -2047,10 +1950,110 @@ mod tests {
         )
     }
 
+    fn invoke_action<R>(
+        app: &mut Application,
+        window: AppWindowId,
+        target: GlobalElementId,
+        invoke: impl FnOnce(&mut ActionCx<'_>) -> R,
+    ) -> R {
+        let mut ui = UiTree::new();
+        ui.set_window(window);
+        ui.invoke_action(app, window, target, invoke)
+    }
+
+    fn select_pointer_harness() -> (Application, UiTree, FakeServices, Model<bool>) {
+        let window = AppWindowId::default();
+        let mut app = Application::new();
+        let open = app.models_mut().insert(false);
+        let mut ui = UiTree::new();
+        ui.set_window(window);
+        let mut services = FakeServices;
+        let state = Arc::new(Mutex::new(SelectTriggerPointerState::default()));
+        let b = bounds();
+
+        let root = fret_ui::declarative::render_root(
+            &mut ui,
+            &mut app,
+            &mut services,
+            window,
+            b,
+            "select-pointer-test",
+            |cx| {
+                let mut layout = LayoutStyle::default();
+                layout.size.width = Length::Px(b.size.width);
+                layout.size.height = Length::Px(b.size.height);
+
+                let state_for_down = state.clone();
+                let open_for_down = open.clone();
+                let state_for_move = state.clone();
+                let state_for_up = state.clone();
+                let open_for_up = open.clone();
+                let trigger = cx.pressable(
+                    PressableProps {
+                        layout,
+                        enabled: true,
+                        focusable: true,
+                        ..Default::default()
+                    },
+                    move |cx, _state| {
+                        cx.pressable_on_pointer_down(Arc::new(move |host, down| {
+                            let handled = state_for_down
+                                .lock()
+                                .unwrap_or_else(|error| error.into_inner())
+                                .handle_pointer_down(host, down, &open_for_down, true);
+                            if handled
+                                && matches!(
+                                    down.pointer_type,
+                                    PointerType::Mouse | PointerType::Unknown
+                                )
+                            {
+                                PressablePointerDownResult::SkipDefaultAndStopPropagation
+                            } else {
+                                PressablePointerDownResult::Continue
+                            }
+                        }));
+                        cx.pressable_on_pointer_move(Arc::new(move |host, mv| {
+                            state_for_move
+                                .lock()
+                                .unwrap_or_else(|error| error.into_inner())
+                                .handle_pointer_move(host, mv)
+                        }));
+                        cx.pressable_on_pointer_up(Arc::new(move |host, up| {
+                            let handled = state_for_up
+                                .lock()
+                                .unwrap_or_else(|error| error.into_inner())
+                                .handle_pointer_up(host, up, &open_for_up, true);
+                            if handled {
+                                PressablePointerUpResult::SkipActivate
+                            } else {
+                                PressablePointerUpResult::Continue
+                            }
+                        }));
+                        Vec::<AnyElement>::new()
+                    },
+                );
+                vec![trigger]
+            },
+        );
+        ui.set_root(root);
+        ui.layout_all(&mut app, &mut services, b, 1.0);
+
+        (app, ui, services, open)
+    }
+
+    fn dispatch_pointer_event(
+        ui: &mut UiTree,
+        app: &mut Application,
+        services: &mut FakeServices,
+        event: PointerEvent,
+    ) {
+        ui.dispatch_event(app, services, &Event::Pointer(event));
+    }
+
     #[test]
     fn select_root_open_model_uses_controlled_model() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let b = bounds();
 
         let controlled = app.models_mut().insert(true);
@@ -2066,7 +2069,7 @@ mod tests {
     #[test]
     fn select_initial_focus_targets_gate_by_input_modality() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let b = bounds();
 
         fret_ui::elements::with_element_cx(&mut app, window, b, "test", |cx| {
@@ -2122,7 +2125,7 @@ mod tests {
     #[test]
     fn select_use_value_model_prefers_controlled_and_does_not_call_default() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let b = bounds();
 
         let controlled = app.models_mut().insert(Some(Arc::from("a")));
@@ -2143,13 +2146,13 @@ mod tests {
     #[test]
     fn select_item_aligned_layout_from_elements_ignores_visual_bounds_for_viewport() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let mut services = FakeServices::default();
 
-        let prepare_frame = |app: &mut App, window: AppWindowId| {
+        let prepare_frame = |app: &mut Application, window: AppWindowId| {
             let frame_id = app.frame_id();
             app.with_global_mut_untracked(
                 fret_ui::elements::ElementRuntime::default,
@@ -2195,8 +2198,8 @@ mod tests {
         );
 
         fn render_frame(
-            ui: &mut UiTree<App>,
-            app: &mut App,
+            ui: &mut UiTree,
+            app: &mut Application,
             services: &mut FakeServices,
             window: AppWindowId,
             b: Rect,
@@ -2402,97 +2405,10 @@ mod tests {
         );
     }
 
-    struct PointerHost<'a> {
-        app: &'a mut App,
-        bounds: Rect,
-        prevented_focus_on_pointer_down: bool,
-    }
-
-    impl fret_ui::action::UiActionHost for PointerHost<'_> {
-        fn models_mut(&mut self) -> &mut fret_runtime::ModelStore {
-            self.app.models_mut()
-        }
-
-        fn push_effect(&mut self, effect: Effect) {
-            self.app.push_effect(effect);
-        }
-
-        fn request_redraw(&mut self, window: AppWindowId) {
-            self.app.request_redraw(window);
-        }
-
-        fn next_timer_token(&mut self) -> TimerToken {
-            self.app.next_timer_token()
-        }
-
-        fn next_clipboard_token(&mut self) -> fret_runtime::ClipboardToken {
-            self.app.next_clipboard_token()
-        }
-
-        fn next_share_sheet_token(&mut self) -> fret_runtime::ShareSheetToken {
-            self.app.next_share_sheet_token()
-        }
-    }
-
-    impl UiFocusActionHost for PointerHost<'_> {
-        fn request_focus(&mut self, _target: GlobalElementId) {}
-    }
-
-    impl fret_ui::action::UiDragActionHost for PointerHost<'_> {
-        fn begin_drag_with_kind(
-            &mut self,
-            _pointer_id: fret_core::PointerId,
-            _kind: fret_runtime::DragKindId,
-            _source_window: fret_core::AppWindowId,
-            _start: fret_core::Point,
-        ) {
-        }
-
-        fn begin_cross_window_drag_with_kind(
-            &mut self,
-            _pointer_id: fret_core::PointerId,
-            _kind: fret_runtime::DragKindId,
-            _source_window: fret_core::AppWindowId,
-            _start: fret_core::Point,
-        ) {
-        }
-
-        fn drag(&self, _pointer_id: fret_core::PointerId) -> Option<&fret_runtime::DragSession> {
-            None
-        }
-
-        fn drag_mut(
-            &mut self,
-            _pointer_id: fret_core::PointerId,
-        ) -> Option<&mut fret_runtime::DragSession> {
-            None
-        }
-
-        fn cancel_drag(&mut self, _pointer_id: fret_core::PointerId) {}
-    }
-
-    impl UiPointerActionHost for PointerHost<'_> {
-        fn bounds(&self) -> Rect {
-            self.bounds
-        }
-
-        fn capture_pointer(&mut self) {}
-
-        fn release_pointer_capture(&mut self) {}
-
-        fn prevent_default(&mut self, action: fret_runtime::DefaultAction) {
-            if action == fret_runtime::DefaultAction::FocusOnPointerDown {
-                self.prevented_focus_on_pointer_down = true;
-            }
-        }
-
-        fn set_cursor_icon(&mut self, _icon: fret_core::CursorIcon) {}
-    }
-
     #[test]
     fn apply_select_trigger_a11y_sets_role_expanded_and_controls() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let b = bounds();
 
         fret_ui::elements::with_element_cx(&mut app, window, b, "test", |cx| {
@@ -2523,19 +2439,19 @@ mod tests {
     #[test]
     fn select_listbox_semantics_id_matches_mounted_listbox_id() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let b = bounds();
 
         fret_ui::elements::with_element_cx(&mut app, window, b, "test", |cx| {
             let overlay_root_name = "select-overlay";
-            let expected = select_listbox_semantics_id::<App>(cx, overlay_root_name);
+            let expected = select_listbox_semantics_id(cx, overlay_root_name);
             let inherited = portal_inherited::PortalInherited::capture(cx);
             let actual = portal_inherited::with_root_name_inheriting(
                 cx,
                 overlay_root_name,
                 inherited,
                 |cx| {
-                    select_listbox_pressable_with_id_props::<App, _, _>(cx, |_cx, _st, _id| {
+                    select_listbox_pressable_with_id_props::<_, _>(cx, |_cx, _st, _id| {
                         (
                             PressableProps {
                                 layout: LayoutStyle::default(),
@@ -2556,14 +2472,14 @@ mod tests {
     #[test]
     fn select_pointer_up_guard_barrier_is_hidden_from_accessibility_tree() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let b = bounds();
         let open = app.models_mut().insert(true);
         let guard = SelectMouseOpenGuard::default();
 
         let elements = fret_ui::elements::with_element_cx(&mut app, window, b, "test", |cx| {
             let content = cx.container(ContainerProps::default(), |_cx| Vec::new());
-            select_modal_layer_elements_with_pointer_up_guard_and_dismiss_handler(
+            select_modal_layer_elements_with_pointer_up_guard_and_dismiss_handler::<_, _>(
                 cx,
                 open,
                 true,
@@ -2595,7 +2511,7 @@ mod tests {
 
     #[test]
     fn modal_select_request_sets_default_root_name() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let open = app.models_mut().insert(false);
         let id = GlobalElementId(0x123);
         let trigger = GlobalElementId(0x456);
@@ -2836,7 +2752,7 @@ mod tests {
     #[test]
     fn trigger_typeahead_updates_value_without_opening() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let open = app.models_mut().insert(false);
         let value = app.models_mut().insert(None::<Arc<str>>);
 
@@ -2845,19 +2761,20 @@ mod tests {
         let disabled = vec![false, false];
 
         let mut state = SelectTriggerKeyState::default();
-        let mut host = UiActionHostAdapter { app: &mut app };
-        assert!(state.handle_key_down_when_closed(
-            &mut host,
-            window,
-            &open,
-            &value,
-            &values,
-            &labels,
-            &disabled,
-            KeyCode::KeyB,
-            Modifiers::default(),
-            false,
-        ));
+        let handled = invoke_action(&mut app, window, GlobalElementId(1), |host| {
+            state.handle_key_down_when_closed(
+                host,
+                &open,
+                &value,
+                &values,
+                &labels,
+                &disabled,
+                KeyCode::KeyB,
+                Modifiers::default(),
+                false,
+            )
+        });
+        assert!(handled);
 
         assert!(!app.models().get_copied(&open).unwrap_or(false));
         assert_eq!(
@@ -2879,7 +2796,7 @@ mod tests {
     #[test]
     fn trigger_open_key_opens_and_suppresses_activate() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let open = app.models_mut().insert(false);
         let value = app.models_mut().insert(None::<Arc<str>>);
 
@@ -2888,19 +2805,20 @@ mod tests {
         let disabled = vec![false];
 
         let mut state = SelectTriggerKeyState::default();
-        let mut host = UiActionHostAdapter { app: &mut app };
-        assert!(state.handle_key_down_when_closed(
-            &mut host,
-            window,
-            &open,
-            &value,
-            &values,
-            &labels,
-            &disabled,
-            KeyCode::Enter,
-            Modifiers::default(),
-            false,
-        ));
+        let handled = invoke_action(&mut app, window, GlobalElementId(1), |host| {
+            state.handle_key_down_when_closed(
+                host,
+                &open,
+                &value,
+                &values,
+                &labels,
+                &disabled,
+                KeyCode::Enter,
+                Modifiers::default(),
+                false,
+            )
+        });
+        assert!(handled);
 
         assert!(app.models().get_copied(&open).unwrap_or(false));
         assert!(state.take_suppress_next_activate());
@@ -2909,7 +2827,7 @@ mod tests {
     #[test]
     fn content_arrow_navigation_updates_active_row() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let open = app.models_mut().insert(true);
         let value = app.models_mut().insert(None::<Arc<str>>);
 
@@ -2923,42 +2841,38 @@ mod tests {
         let disabled_by_row = vec![false, true, false];
 
         let mut state = SelectContentKeyState::default();
-        let mut host = UiActionHostAdapter { app: &mut app };
-
-        assert!(state.handle_key_down_when_open(
-            &mut host,
-            ActionCx {
-                window,
-                target: GlobalElementId(1),
-            },
-            &open,
-            &value,
-            &values_by_row,
-            &labels_by_row,
-            &disabled_by_row,
-            None,
-            KeyCode::ArrowDown,
-            false,
-            true,
-        ));
+        let handled = invoke_action(&mut app, window, GlobalElementId(1), |host| {
+            state.handle_key_down_when_open(
+                host,
+                &open,
+                &value,
+                &values_by_row,
+                &labels_by_row,
+                &disabled_by_row,
+                None,
+                KeyCode::ArrowDown,
+                false,
+                true,
+            )
+        });
+        assert!(handled);
         assert_eq!(state.active_row(), Some(0));
 
-        assert!(state.handle_key_down_when_open(
-            &mut host,
-            ActionCx {
-                window,
-                target: GlobalElementId(1),
-            },
-            &open,
-            &value,
-            &values_by_row,
-            &labels_by_row,
-            &disabled_by_row,
-            None,
-            KeyCode::ArrowDown,
-            false,
-            true,
-        ));
+        let handled = invoke_action(&mut app, window, GlobalElementId(1), |host| {
+            state.handle_key_down_when_open(
+                host,
+                &open,
+                &value,
+                &values_by_row,
+                &labels_by_row,
+                &disabled_by_row,
+                None,
+                KeyCode::ArrowDown,
+                false,
+                true,
+            )
+        });
+        assert!(handled);
         // The second ArrowDown skips disabled row 1, so we land on row 2.
         assert_eq!(state.active_row(), Some(2));
     }
@@ -2966,7 +2880,7 @@ mod tests {
     #[test]
     fn content_arrow_up_from_no_active_starts_at_last_enabled() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let open = app.models_mut().insert(true);
         let value = app.models_mut().insert(None::<Arc<str>>);
 
@@ -2980,24 +2894,21 @@ mod tests {
         let disabled_by_row = vec![false, true, false];
 
         let mut state = SelectContentKeyState::default();
-        let mut host = UiActionHostAdapter { app: &mut app };
-
-        assert!(state.handle_key_down_when_open(
-            &mut host,
-            ActionCx {
-                window,
-                target: GlobalElementId(1),
-            },
-            &open,
-            &value,
-            &values_by_row,
-            &labels_by_row,
-            &disabled_by_row,
-            None,
-            KeyCode::ArrowUp,
-            false,
-            true,
-        ));
+        let handled = invoke_action(&mut app, window, GlobalElementId(1), |host| {
+            state.handle_key_down_when_open(
+                host,
+                &open,
+                &value,
+                &values_by_row,
+                &labels_by_row,
+                &disabled_by_row,
+                None,
+                KeyCode::ArrowUp,
+                false,
+                true,
+            )
+        });
+        assert!(handled);
         assert_eq!(state.active_row(), Some(2));
     }
 
@@ -3005,7 +2916,7 @@ mod tests {
     fn content_arrow_navigation_notifies_when_active_row_changes() {
         let window = AppWindowId::default();
         let target = GlobalElementId(42);
-        let mut app = App::new();
+        let mut app = Application::new();
         let open = app.models_mut().insert(true);
         let value = app.models_mut().insert(None::<Arc<str>>);
 
@@ -3019,64 +2930,40 @@ mod tests {
         let disabled_by_row = vec![false, true, false];
 
         let mut state = SelectContentKeyState::default();
-        let mut host = RecordingActionHost {
-            app: &mut app,
-            notified: Vec::new(),
+        let invoke_arrow_down = |app: &mut Application, state: &mut SelectContentKeyState| {
+            invoke_action(app, window, target, |host| {
+                state.handle_key_down_when_open(
+                    host,
+                    &open,
+                    &value,
+                    &values_by_row,
+                    &labels_by_row,
+                    &disabled_by_row,
+                    None,
+                    KeyCode::ArrowDown,
+                    false,
+                    false,
+                )
+            })
         };
 
-        assert!(state.handle_key_down_when_open(
-            &mut host,
-            ActionCx { window, target },
-            &open,
-            &value,
-            &values_by_row,
-            &labels_by_row,
-            &disabled_by_row,
-            None,
-            KeyCode::ArrowDown,
-            false,
-            false,
-        ));
+        assert!(invoke_arrow_down(&mut app, &mut state));
         assert_eq!(state.active_row(), Some(0));
-        assert_eq!(host.notified.as_slice(), &[target]);
+        assert_eq!(app.flush_effects(), vec![Effect::Redraw(window)]);
 
-        assert!(state.handle_key_down_when_open(
-            &mut host,
-            ActionCx { window, target },
-            &open,
-            &value,
-            &values_by_row,
-            &labels_by_row,
-            &disabled_by_row,
-            None,
-            KeyCode::ArrowDown,
-            false,
-            false,
-        ));
+        assert!(invoke_arrow_down(&mut app, &mut state));
         assert_eq!(state.active_row(), Some(2));
-        assert_eq!(host.notified.as_slice(), &[target, target]);
+        assert_eq!(app.flush_effects(), vec![Effect::Redraw(window)]);
 
-        assert!(state.handle_key_down_when_open(
-            &mut host,
-            ActionCx { window, target },
-            &open,
-            &value,
-            &values_by_row,
-            &labels_by_row,
-            &disabled_by_row,
-            None,
-            KeyCode::ArrowDown,
-            false,
-            false,
-        ));
+        assert!(invoke_arrow_down(&mut app, &mut state));
         assert_eq!(state.active_row(), Some(2));
-        assert_eq!(host.notified.as_slice(), &[target, target]);
+        assert!(app.flush_effects().is_empty());
     }
 
     #[test]
     fn content_tab_is_suppressed() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let open = app.models_mut().insert(true);
         let value = app.models_mut().insert(None::<Arc<str>>);
 
@@ -3085,23 +2972,21 @@ mod tests {
         let disabled_by_row = vec![false];
 
         let mut state = SelectContentKeyState::default();
-        let mut host = UiActionHostAdapter { app: &mut app };
-        assert!(state.handle_key_down_when_open(
-            &mut host,
-            ActionCx {
-                window,
-                target: GlobalElementId(1),
-            },
-            &open,
-            &value,
-            &values_by_row,
-            &labels_by_row,
-            &disabled_by_row,
-            None,
-            KeyCode::Tab,
-            false,
-            true,
-        ));
+        let handled = invoke_action(&mut app, window, GlobalElementId(1), |host| {
+            state.handle_key_down_when_open(
+                host,
+                &open,
+                &value,
+                &values_by_row,
+                &labels_by_row,
+                &disabled_by_row,
+                None,
+                KeyCode::Tab,
+                false,
+                true,
+            )
+        });
+        assert!(handled);
 
         assert!(app.models().get_copied(&open).unwrap_or(false));
         assert_eq!(state.active_row(), None);
@@ -3111,7 +2996,7 @@ mod tests {
     #[test]
     fn content_enter_commits_value_and_closes() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let open = app.models_mut().insert(true);
         let value = app.models_mut().insert(None::<Arc<str>>);
 
@@ -3122,23 +3007,21 @@ mod tests {
         let mut state = SelectContentKeyState::default();
         state.set_active_row(Some(0));
 
-        let mut host = UiActionHostAdapter { app: &mut app };
-        assert!(state.handle_key_down_when_open(
-            &mut host,
-            ActionCx {
-                window,
-                target: GlobalElementId(1),
-            },
-            &open,
-            &value,
-            &values_by_row,
-            &labels_by_row,
-            &disabled_by_row,
-            None,
-            KeyCode::Enter,
-            false,
-            true,
-        ));
+        let handled = invoke_action(&mut app, window, GlobalElementId(1), |host| {
+            state.handle_key_down_when_open(
+                host,
+                &open,
+                &value,
+                &values_by_row,
+                &labels_by_row,
+                &disabled_by_row,
+                None,
+                KeyCode::Enter,
+                false,
+                true,
+            )
+        });
+        assert!(handled);
 
         assert!(!app.models().get_copied(&open).unwrap_or(false));
         assert_eq!(
@@ -3149,44 +3032,23 @@ mod tests {
 
     #[test]
     fn trigger_pointer_mouse_down_opens() {
-        let window = AppWindowId::default();
-        let mut app = App::new();
-        let open = app.models_mut().insert(false);
-
-        let mut state = SelectTriggerPointerState::default();
-        let mut host = PointerHost {
-            app: &mut app,
-            bounds: bounds(),
-            prevented_focus_on_pointer_down: false,
+        let (mut app, mut ui, mut services, open) = select_pointer_harness();
+        let down = PointerEvent::Down {
+            position: Point::new(Px(10.0), Px(12.0)),
+            button: fret_core::MouseButton::Left,
+            modifiers: Modifiers::default(),
+            click_count: 1,
+            pointer_id: PointerId(0),
+            pointer_type: PointerType::Mouse,
         };
 
-        assert!(state.handle_pointer_down(
-            &mut host,
-            ActionCx {
-                window,
-                target: GlobalElementId(1),
-            },
-            PointerDownCx {
-                pointer_id: fret_core::PointerId(0),
-                position: Point::new(Px(10.0), Px(12.0)),
-                position_local: Point::new(Px(10.0), Px(12.0)),
-                position_window: Some(Point::new(Px(10.0), Px(12.0))),
-                tick_id: fret_runtime::TickId(0),
-                pixels_per_point: 1.0,
-                button: fret_core::MouseButton::Left,
-                modifiers: Modifiers::default(),
-                click_count: 1,
-                pointer_type: PointerType::Mouse,
-                hit_is_text_input: false,
-                hit_is_pressable: false,
-                hit_pressable_target: None,
-                hit_pressable_target_in_descendant_subtree: false,
-            },
-            &open,
-            true,
-        ));
-        assert!(host.models_mut().get_copied(&open).unwrap_or(false));
-        assert!(host.prevented_focus_on_pointer_down);
+        dispatch_pointer_event(&mut ui, &mut app, &mut services, down.clone());
+        assert!(app.models().get_copied(&open).unwrap_or(false));
+        assert_eq!(ui.focus(), None);
+
+        dispatch_pointer_event(&mut ui, &mut app, &mut services, down);
+        assert!(!app.models().get_copied(&open).unwrap_or(false));
+        assert!(ui.focus().is_some());
     }
 
     #[test]
@@ -3259,162 +3121,87 @@ mod tests {
 
     #[test]
     fn trigger_pointer_touch_opens_on_click_like_up() {
-        let window = AppWindowId::default();
-        let mut app = App::new();
-        let open = app.models_mut().insert(false);
+        let (mut app, mut ui, mut services, open) = select_pointer_harness();
 
-        let mut state = SelectTriggerPointerState::default();
-        let mut host = PointerHost {
-            app: &mut app,
-            bounds: bounds(),
-            prevented_focus_on_pointer_down: false,
-        };
-
-        assert!(state.handle_pointer_down(
-            &mut host,
-            ActionCx {
-                window,
-                target: GlobalElementId(1),
-            },
-            PointerDownCx {
-                pointer_id: fret_core::PointerId(0),
+        dispatch_pointer_event(
+            &mut ui,
+            &mut app,
+            &mut services,
+            PointerEvent::Down {
                 position: Point::new(Px(10.0), Px(12.0)),
-                position_local: Point::new(Px(10.0), Px(12.0)),
-                position_window: Some(Point::new(Px(10.0), Px(12.0))),
-                tick_id: fret_runtime::TickId(0),
-                pixels_per_point: 1.0,
                 button: fret_core::MouseButton::Left,
                 modifiers: Modifiers::default(),
                 click_count: 1,
+                pointer_id: PointerId(0),
                 pointer_type: PointerType::Touch,
-                hit_is_text_input: false,
-                hit_is_pressable: false,
-                hit_pressable_target: None,
-                hit_pressable_target_in_descendant_subtree: false,
             },
-            &open,
-            true,
-        ));
-        assert!(!host.models_mut().get_copied(&open).unwrap_or(false));
+        );
+        assert!(!app.models().get_copied(&open).unwrap_or(false));
 
-        assert!(state.handle_pointer_up(
-            &mut host,
-            ActionCx {
-                window,
-                target: GlobalElementId(1),
-            },
-            PointerUpCx {
-                pointer_id: fret_core::PointerId(0),
+        dispatch_pointer_event(
+            &mut ui,
+            &mut app,
+            &mut services,
+            PointerEvent::Up {
                 position: Point::new(Px(13.0), Px(15.0)),
-                position_local: Point::new(Px(13.0), Px(15.0)),
-                position_window: Some(Point::new(Px(13.0), Px(15.0))),
-                tick_id: fret_runtime::TickId(0),
-                pixels_per_point: 1.0,
-                velocity_window: None,
                 button: fret_core::MouseButton::Left,
                 modifiers: Modifiers::default(),
                 is_click: true,
                 click_count: 1,
+                pointer_id: PointerId(0),
                 pointer_type: PointerType::Touch,
-                down_hit_pressable_target: None,
-                down_hit_pressable_target_in_descendant_subtree: false,
-                down_hit_is_text_input: false,
-                down_hit_is_pressable: false,
             },
-            &open,
-            true,
-        ));
-        assert!(host.models_mut().get_copied(&open).unwrap_or(false));
+        );
+        assert!(app.models().get_copied(&open).unwrap_or(false));
     }
 
     #[test]
     fn trigger_pointer_touch_drag_does_not_open() {
-        let window = AppWindowId::default();
-        let mut app = App::new();
-        let open = app.models_mut().insert(false);
+        let (mut app, mut ui, mut services, open) = select_pointer_harness();
 
-        let mut state = SelectTriggerPointerState::default();
-        let mut host = PointerHost {
-            app: &mut app,
-            bounds: bounds(),
-            prevented_focus_on_pointer_down: false,
-        };
-
-        assert!(state.handle_pointer_down(
-            &mut host,
-            ActionCx {
-                window,
-                target: GlobalElementId(1),
-            },
-            PointerDownCx {
-                pointer_id: fret_core::PointerId(0),
+        dispatch_pointer_event(
+            &mut ui,
+            &mut app,
+            &mut services,
+            PointerEvent::Down {
                 position: Point::new(Px(10.0), Px(12.0)),
-                position_local: Point::new(Px(10.0), Px(12.0)),
-                position_window: Some(Point::new(Px(10.0), Px(12.0))),
-                tick_id: fret_runtime::TickId(0),
-                pixels_per_point: 1.0,
                 button: fret_core::MouseButton::Left,
                 modifiers: Modifiers::default(),
                 click_count: 1,
+                pointer_id: PointerId(0),
                 pointer_type: PointerType::Touch,
-                hit_is_text_input: false,
-                hit_is_pressable: false,
-                hit_pressable_target: None,
-                hit_pressable_target_in_descendant_subtree: false,
             },
-            &open,
-            true,
-        ));
-        assert!(state.handle_pointer_move(
-            &mut host,
-            ActionCx {
-                window,
-                target: GlobalElementId(1),
-            },
-            PointerMoveCx {
-                pointer_id: fret_core::PointerId(0),
+        );
+        dispatch_pointer_event(
+            &mut ui,
+            &mut app,
+            &mut services,
+            PointerEvent::Move {
                 position: Point::new(Px(40.0), Px(12.0)),
-                position_local: Point::new(Px(40.0), Px(12.0)),
-                position_window: Some(Point::new(Px(40.0), Px(12.0))),
-                tick_id: fret_runtime::TickId(0),
-                pixels_per_point: 1.0,
-                velocity_window: None,
-                buttons: fret_core::MouseButtons {
+                buttons: MouseButtons {
                     left: true,
                     right: false,
                     middle: false,
                 },
                 modifiers: Modifiers::default(),
+                pointer_id: PointerId(0),
                 pointer_type: PointerType::Touch,
             },
-        ));
-        assert!(state.handle_pointer_up(
-            &mut host,
-            ActionCx {
-                window,
-                target: GlobalElementId(1),
-            },
-            PointerUpCx {
-                pointer_id: fret_core::PointerId(0),
+        );
+        dispatch_pointer_event(
+            &mut ui,
+            &mut app,
+            &mut services,
+            PointerEvent::Up {
                 position: Point::new(Px(40.0), Px(12.0)),
-                position_local: Point::new(Px(40.0), Px(12.0)),
-                position_window: Some(Point::new(Px(40.0), Px(12.0))),
-                tick_id: fret_runtime::TickId(0),
-                pixels_per_point: 1.0,
-                velocity_window: None,
                 button: fret_core::MouseButton::Left,
                 modifiers: Modifiers::default(),
                 is_click: false,
                 click_count: 1,
+                pointer_id: PointerId(0),
                 pointer_type: PointerType::Touch,
-                down_hit_pressable_target: None,
-                down_hit_pressable_target_in_descendant_subtree: false,
-                down_hit_is_text_input: false,
-                down_hit_is_pressable: false,
             },
-            &open,
-            true,
-        ));
-        assert!(!host.models_mut().get_copied(&open).unwrap_or(false));
+        );
+        assert!(!app.models().get_copied(&open).unwrap_or(false));
     }
 }

@@ -24,6 +24,7 @@ use fret_core::{AlphaMode, Color, Corners, Edges, EffectId, ImageId, Px};
 use fret_render::{
     ImageColorSpace, ImageDescriptor, Renderer, WgpuContext, write_rgba8_texture_region,
 };
+use fret_runtime::Application;
 use fret_ui::ElementContext;
 use fret_ui::element::{
     AnyElement, ContainerProps, EffectLayerProps, LayoutStyle, Length, Overflow, PositionStyle,
@@ -102,7 +103,7 @@ struct CustomEffectV2State {
 
 struct CustomEffectV2View;
 
-fn install_demo_theme(app: &mut App) {
+fn install_demo_theme(app: &mut Application) {
     shadcn::themes::apply_shadcn_new_york(
         app,
         shadcn::themes::ShadcnBaseColor::Slate,
@@ -132,11 +133,11 @@ fn install_into<S: 'static>(builder: UiAppBuilder<S>) -> UiAppBuilder<S> {
         .on_gpu_ready(upload_input_image)
 }
 
-fn install_app_globals(app: &mut App) {
+fn install_app_globals(app: &mut Application) {
     app.set_global(DemoEffectPack::new());
 }
 
-fn register_custom_effect(app: &mut App, effects: &mut dyn fret_core::CustomEffectService) {
+fn register_custom_effect(app: &mut Application, effects: &mut dyn fret_core::CustomEffectService) {
     app.with_global_mut(DemoEffectPack::new, |pack, _app| {
         pack.program
             .ensure_registered(effects)
@@ -144,7 +145,7 @@ fn register_custom_effect(app: &mut App, effects: &mut dyn fret_core::CustomEffe
     });
 }
 
-fn upload_input_image(app: &mut App, context: &WgpuContext, renderer: &mut Renderer) {
+fn upload_input_image(app: &mut Application, context: &WgpuContext, renderer: &mut Renderer) {
     let size = (64u32, 64u32);
     let filterable_texture = context.device.create_texture(&wgpu::TextureDescriptor {
         label: Some("custom_effect_v2_demo input texture"),
@@ -243,7 +244,7 @@ impl CustomEffectV2State {
 }
 
 impl View for CustomEffectV2View {
-    fn init(_app: &mut App, _window: WindowId) -> Self {
+    fn init(_app: &mut Application, _window: WindowId) -> Self {
         Self
     }
 
@@ -311,7 +312,7 @@ fn sampling_hint(value: &str) -> ImageSamplingHint {
     }
 }
 
-fn view(cx: &mut ElementContext<'_, App>, st: &mut CustomEffectV2State) -> Ui {
+fn view(cx: &mut ElementContext<'_>, st: &mut CustomEffectV2State) -> Ui {
     let (effect, filterable_input_image, non_filterable_input_image) = {
         let pack = cx.app.global::<DemoEffectPack>();
         (
@@ -392,7 +393,7 @@ fn stage(
     rim_strength: f32,
     blur_radius_px: f32,
     debug_input: bool,
-) -> impl IntoUiElement<App> + use<> {
+) -> impl IntoUiElement + use<> {
     let lenses = lens_row(
         cx,
         enabled,
@@ -532,7 +533,7 @@ fn lens_row(
     rim_strength: f32,
     blur_radius_px: f32,
     debug_input: bool,
-) -> impl IntoUiElement<App> + use<> {
+) -> impl IntoUiElement + use<> {
     let radius = Px(24.0);
     ui::h_flex(move |cx| {
         let effect_lens = if enabled {
@@ -565,9 +566,9 @@ fn lens_shell<B>(
     label: Arc<str>,
     radius: Px,
     body: B,
-) -> impl IntoUiElement<App> + use<B>
+) -> impl IntoUiElement + use<B>
 where
-    B: IntoUiElement<App>,
+    B: IntoUiElement,
 {
     let mut outer_layout = LayoutStyle::default();
     outer_layout.size.width = Length::Px(Px(380.0));
@@ -614,11 +615,7 @@ where
     )
 }
 
-fn plain_lens<L>(
-    cx: &mut AppComponentCx<'_>,
-    label: L,
-    radius: Px,
-) -> impl IntoUiElement<App> + use<L>
+fn plain_lens<L>(cx: &mut AppComponentCx<'_>, label: L, radius: Px) -> impl IntoUiElement + use<L>
 where
     L: Into<Arc<str>>,
 {
@@ -649,7 +646,7 @@ fn custom_effect_lens<L>(
     rim_strength: f32,
     blur_radius_px: f32,
     debug_input: bool,
-) -> impl IntoUiElement<App> + use<L>
+) -> impl IntoUiElement + use<L>
 where
     L: Into<Arc<str>>,
 {
@@ -719,7 +716,7 @@ fn inspector(
     input_strength: f32,
     rim_strength: f32,
     blur_radius_px: f32,
-) -> impl IntoUiElement<App> + use<> {
+) -> impl IntoUiElement + use<> {
     let theme = cx.theme_snapshot();
 
     let enabled_state = st.enabled.clone();

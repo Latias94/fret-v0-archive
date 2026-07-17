@@ -11,7 +11,7 @@ fn tab_bar_helper_reports_selected_change_and_trigger_edges() {
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
 
@@ -23,7 +23,7 @@ fn tab_bar_helper_reports_selected_change_and_trigger_edges() {
     let scene_deactivated = Rc::new(Cell::new(false));
     let scene_selected = Rc::new(Cell::new(false));
 
-    let render = |cx: &mut ElementContext<'_, TestHost>| {
+    let render = |cx: &mut ElementContext<'_>| {
         let selected_id = selected_id.clone();
         let selected_changed = selected_changed.clone();
         let scene_clicked = scene_clicked.clone();

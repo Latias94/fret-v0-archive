@@ -6,7 +6,7 @@ use fret_core::{
 };
 use fret_ui::canvas::CanvasTextConstraints;
 use fret_ui::element::{AnyElement, CanvasProps, SemanticsProps, TextProps};
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 use fret_ui_kit::LayoutRefinement;
 use fret_ui_kit::declarative::style as decl_style;
 use fret_ui_kit::typography;
@@ -146,7 +146,7 @@ impl Shimmer {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
         let layout = decl_style::layout_style(&theme, self.layout);
         let role = self.role;
@@ -339,13 +339,13 @@ impl Shimmer {
 mod tests {
     use super::*;
 
-    use fret_app::App;
     use fret_core::{
         AppWindowId, Color, FontWeight, MaterialDescriptor, MaterialId, MaterialRegistrationError,
         MaterialService, PathCommand, PathConstraints, PathId, PathMetrics, PathService, PathStyle,
         Point, Rect, Scene, SceneOp, Size, SvgId, SvgService, TextBlobId, TextLineHeightPolicy,
         TextService, TextStyleRefinement,
     };
+    use fret_runtime::Application;
     use fret_ui::UiTree;
     use fret_ui::declarative::render_root;
 
@@ -529,8 +529,8 @@ mod tests {
     #[test]
     fn shimmer_resolved_mode_keeps_wrap_overflow_and_baseline_aligned() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let text: Arc<str> = Arc::<str>::from("wrapped shimmer parity gate");

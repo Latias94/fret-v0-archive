@@ -5,7 +5,7 @@ use fret_icons::IconId;
 use fret_ui::action::OnActivate;
 use fret_ui::element::{AnyElement, ContainerProps};
 use fret_ui::scroll::{ScrollHandle, VirtualListScrollHandle};
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 use fret_ui_kit::declarative::style as decl_style;
 use fret_ui_kit::ui;
 use fret_ui_kit::{Items, Justify, LayoutRefinement, Space};
@@ -93,10 +93,10 @@ impl ConversationScrollButton {
     ///
     /// Callers should compose this inside a `relative()` root (e.g. a `Stack`) so the absolute
     /// positioning resolves correctly.
-    pub fn into_element_with_children<H: UiHost>(
+    pub fn into_element_with_children(
         self,
-        cx: &mut ElementContext<'_, H>,
-        children: impl FnOnce(&mut ElementContext<'_, H>) -> Vec<AnyElement>,
+        cx: &mut ElementContext<'_>,
+        children: impl FnOnce(&mut ElementContext<'_>) -> Vec<AnyElement>,
     ) -> AnyElement {
         self.children(children(cx)).into_element(cx)
     }
@@ -105,7 +105,7 @@ impl ConversationScrollButton {
     ///
     /// Callers should compose this inside a `relative()` root (e.g. a `Stack`) so the absolute
     /// positioning resolves correctly.
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
         let context_handle = use_conversation_context(cx).map(|context| context.scroll_handle());
         let Some(handle) = self.handle.or(context_handle) else {
@@ -163,11 +163,11 @@ impl ConversationScrollButton {
         }
 
         let handle_for_button = handle.clone();
-        let on_activate: OnActivate = std::sync::Arc::new(move |host, action_cx, _reason| {
+        let on_activate: OnActivate = std::sync::Arc::new(move |host, _reason| {
             let max = handle_for_button.max_offset();
             let cur = handle_for_button.offset();
             handle_for_button.scroll_to_offset(fret_core::Point::new(cur.x, max.y));
-            host.request_redraw(action_cx.window);
+            host.request_redraw();
         });
 
         let mut button = if let Some(children) = self.children {
@@ -232,8 +232,8 @@ mod tests {
     use super::*;
 
     use crate::{Conversation, ConversationContent};
-    use fret_app::App;
     use fret_core::{AppWindowId, Point, Rect, Size};
+    use fret_runtime::Application;
     use fret_ui::element::{ElementKind, TextProps};
 
     fn bounds() -> Rect {
@@ -279,7 +279,7 @@ mod tests {
     #[test]
     fn custom_children_render_inside_conversation_overlay_slot() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let handle = ScrollHandle::default();
         handle.set_viewport_size(Size::new(Px(320.0), Px(160.0)));
         handle.set_content_size(Size::new(Px(320.0), Px(640.0)));

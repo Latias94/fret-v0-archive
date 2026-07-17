@@ -4,9 +4,9 @@ use std::sync::Arc;
 use fret_core::{Color, Px};
 use fret_icons::IconId;
 use fret_runtime::{ActionId, Model};
-use fret_ui::action::{ActivateReason, OnActivate, UiActionHost};
+use fret_ui::action::{ActionCx, ActivateReason, OnActivate};
 use fret_ui::element::{AnyElement, LayoutStyle, Length, SizeStyle, SpacerProps};
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 use fret_ui_kit::command::ElementCommandGatingExt as _;
 use fret_ui_kit::declarative::controllable_state::use_controllable_model;
 use fret_ui_kit::declarative::icon as decl_icon;
@@ -27,7 +27,7 @@ fn alpha_mul(mut c: Color, mul: f32) -> Color {
     c
 }
 
-fn hidden_element<H: UiHost>(cx: &mut ElementContext<'_, H>) -> AnyElement {
+fn hidden_element(cx: &mut ElementContext<'_>) -> AnyElement {
     let layout = LayoutStyle {
         size: SizeStyle {
             width: Length::Px(Px(0.0)),
@@ -49,17 +49,16 @@ fn hidden_element<H: UiHost>(cx: &mut ElementContext<'_, H>) -> AnyElement {
 }
 
 fn dispatch_action_after_close(
-    host: &mut dyn UiActionHost,
-    action_cx: fret_ui::action::ActionCx,
+    action_cx: &mut ActionCx<'_>,
     reason: ActivateReason,
     action: &ActionId,
     payload: Option<&ActionPayloadFactory>,
 ) {
-    host.record_pending_command_dispatch_source(action_cx, action, reason);
+    action_cx.record_pending_command_dispatch_source(action, reason);
     if let Some(payload) = payload {
-        host.record_pending_action_payload(action_cx, action, payload());
+        action_cx.record_pending_action_payload(action, payload());
     }
-    host.dispatch_command(Some(action_cx.window), action.clone());
+    action_cx.dispatch_command(action.clone(), reason);
 }
 
 fn banner_close_on_activate(
@@ -69,20 +68,20 @@ fn banner_close_on_activate(
     action_payload: Option<ActionPayloadFactory>,
     on_activate_user: Option<OnActivate>,
 ) -> OnActivate {
-    Arc::new(move |host, action_cx, reason| {
+    Arc::new(move |action_cx, reason| {
         if let Some(visible) = visible.as_ref() {
-            let _ = host.models_mut().update(visible, |v| *v = false);
-            host.notify(action_cx);
+            let _ = action_cx.update_model(visible, |v| *v = false);
+            action_cx.notify();
         }
 
         if let Some(on_close) = on_close.as_ref() {
-            on_close(host, action_cx, reason);
+            on_close(action_cx, reason);
         }
         if let Some(action) = action.as_ref() {
-            dispatch_action_after_close(host, action_cx, reason, action, action_payload.as_ref());
+            dispatch_action_after_close(action_cx, reason, action, action_payload.as_ref());
         }
         if let Some(user) = on_activate_user.as_ref() {
-            user(host, action_cx, reason);
+            user(action_cx, reason);
         }
     })
 }
@@ -93,15 +92,15 @@ struct BannerScope {
     on_close: Option<OnActivate>,
 }
 
-fn banner_scope_inherited<H: UiHost>(cx: &ElementContext<'_, H>) -> Option<BannerScope> {
+fn banner_scope_inherited(cx: &ElementContext<'_>) -> Option<BannerScope> {
     cx.provided::<BannerScope>().cloned()
 }
 
 #[track_caller]
-fn with_banner_scope_provider<H: UiHost, R>(
-    cx: &mut ElementContext<'_, H>,
+fn with_banner_scope_provider<R>(
+    cx: &mut ElementContext<'_>,
     scope: BannerScope,
-    f: impl FnOnce(&mut ElementContext<'_, H>) -> R,
+    f: impl FnOnce(&mut ElementContext<'_>) -> R,
 ) -> R {
     cx.provide(scope, f)
 }
@@ -187,7 +186,7 @@ impl Banner {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         cx.scope(|cx| {
             let theme = Theme::global(&*cx.app).snapshot();
 
@@ -265,7 +264,7 @@ impl BannerIcon {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).snapshot();
         let base = theme.color_token("background");
         let border = alpha_mul(base, 0.20);
@@ -310,7 +309,7 @@ impl BannerTitle {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let el = ui::text(self.text)
             .text_sm()
             .flex_1()
@@ -397,7 +396,7 @@ impl BannerAction {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).snapshot();
         let fg = theme.color_token("primary-foreground");
         let mut hover_bg = theme.color_token("background");
@@ -501,7 +500,7 @@ impl BannerClose {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).snapshot();
         let fg = theme.color_token("primary-foreground");
         let mut hover_bg = theme.color_token("background");
@@ -559,119 +558,61 @@ impl Default for BannerClose {
 
 #[cfg(test)]
 mod tests {
-    use super::{banner_close_on_activate, dispatch_action_after_close};
+    use super::{ActionPayloadFactory, banner_close_on_activate, dispatch_action_after_close};
 
     use fret_core::AppWindowId;
-    use fret_runtime::{ActionId, CommandId, Effect, ModelStore, TimerToken};
-    use fret_ui::GlobalElementId;
-    use fret_ui::action::{ActionCx, ActivateReason, OnActivate, UiActionHost};
+    use fret_runtime::{ActionId, Application, CommandId, Effect};
+    use fret_ui::action::{ActionCx, ActivateReason, OnActivate};
+    use fret_ui::{GlobalElementId, UiTree};
     use std::any::Any;
     use std::cell::RefCell;
     use std::rc::Rc;
     use std::sync::Arc;
 
-    struct FakeHost {
-        models: ModelStore,
-        notifies: Vec<ActionCx>,
-        effects: Vec<Effect>,
-        dispatch_sources: Vec<(ActionCx, CommandId, ActivateReason)>,
-        payloads: Vec<(ActionCx, ActionId, Box<dyn Any + Send + Sync>)>,
-        trace: Rc<RefCell<Vec<&'static str>>>,
-    }
-
-    impl Default for FakeHost {
-        fn default() -> Self {
-            Self {
-                models: ModelStore::default(),
-                notifies: Vec::new(),
-                effects: Vec::new(),
-                dispatch_sources: Vec::new(),
-                payloads: Vec::new(),
-                trace: Rc::new(RefCell::new(Vec::new())),
-            }
-        }
-    }
-
-    impl UiActionHost for FakeHost {
-        fn models_mut(&mut self) -> &mut ModelStore {
-            &mut self.models
-        }
-
-        fn push_effect(&mut self, effect: Effect) {
-            self.effects.push(effect);
-        }
-
-        fn request_redraw(&mut self, _window: AppWindowId) {}
-
-        fn next_timer_token(&mut self) -> TimerToken {
-            TimerToken(0)
-        }
-
-        fn next_clipboard_token(&mut self) -> fret_runtime::ClipboardToken {
-            fret_runtime::ClipboardToken::default()
-        }
-
-        fn next_share_sheet_token(&mut self) -> fret_runtime::ShareSheetToken {
-            fret_runtime::ShareSheetToken::default()
-        }
-
-        fn notify(&mut self, cx: ActionCx) {
-            self.notifies.push(cx);
-        }
-
-        fn record_pending_command_dispatch_source(
-            &mut self,
-            cx: ActionCx,
-            command: &CommandId,
-            reason: ActivateReason,
-        ) {
-            self.trace.borrow_mut().push("action");
-            self.dispatch_sources.push((cx, command.clone(), reason));
-        }
-
-        fn record_pending_action_payload(
-            &mut self,
-            cx: ActionCx,
-            action: &ActionId,
-            payload: Box<dyn Any + Send + Sync>,
-        ) {
-            self.payloads.push((cx, action.clone(), payload));
-        }
+    fn invoke_action<R>(app: &mut Application, invoke: impl FnOnce(&mut ActionCx<'_>) -> R) -> R {
+        let window = AppWindowId::default();
+        let mut ui = UiTree::new();
+        ui.set_window(window);
+        ui.invoke_action(app, window, GlobalElementId(0), invoke)
     }
 
     #[test]
     fn dispatch_action_after_close_records_dispatch_source_and_payload() {
-        let mut host = FakeHost::default();
-        let cx = ActionCx {
-            window: AppWindowId::default(),
-            target: GlobalElementId(0),
-        };
+        let mut app = Application::new();
+        let window = AppWindowId::default();
         let action = ActionId::from("test.banner.close.v1");
         let payload: super::ActionPayloadFactory =
             Arc::new(|| Box::new(41_u32) as Box<dyn Any + Send + Sync>);
 
-        dispatch_action_after_close(
-            &mut host,
-            cx,
-            ActivateReason::Pointer,
-            &action,
-            Some(&payload),
-        );
+        let payload_value = invoke_action(&mut app, |action_cx| {
+            dispatch_action_after_close(
+                action_cx,
+                ActivateReason::Pointer,
+                &action,
+                Some(&payload),
+            );
+            action_cx.consume_pending_action_payload(&action)
+        })
+        .expect("action payload should be recorded");
 
-        assert_eq!(host.dispatch_sources.len(), 1);
-        assert_eq!(host.dispatch_sources[0].0, cx);
-        assert_eq!(host.dispatch_sources[0].1, action.clone());
-        assert_eq!(host.dispatch_sources[0].2, ActivateReason::Pointer);
-        assert_eq!(host.effects.len(), 1);
+        let source = app.with_global_mut(
+            fret_runtime::WindowPendingCommandDispatchSourceService::default,
+            |service, app| service.consume(window, app.tick_id(), &action),
+        );
+        let source = source.expect("dispatch source should be recorded");
+        assert_eq!(source.element, Some(0));
         assert_eq!(
-            host.effects[0],
+            source.kind,
+            fret_runtime::CommandDispatchSourceKindV1::Pointer
+        );
+        let effects = app.flush_effects();
+        assert_eq!(
+            effects[0],
             Effect::Command {
-                window: Some(cx.window),
+                window: Some(window),
                 command: action.clone(),
             }
         );
-        assert_eq!(host.payloads.len(), 1);
-        let payload_value = host.payloads.remove(0).2;
         let payload_value = payload_value
             .downcast::<u32>()
             .expect("payload should keep the typed value");
@@ -681,42 +622,43 @@ mod tests {
     #[test]
     fn banner_close_runs_close_then_action_then_user_hook() {
         let trace = Rc::new(RefCell::new(Vec::new()));
-        let mut host = FakeHost {
-            trace: trace.clone(),
-            ..Default::default()
-        };
-        let visible = host.models.insert(true);
+        let mut app = Application::new();
+        let visible = app.models_mut().insert(true);
         let close_trace = trace.clone();
-        let on_close: OnActivate = Arc::new(move |_host, _cx, _reason| {
+        let on_close: OnActivate = Arc::new(move |_action_cx, _reason| {
             close_trace.borrow_mut().push("close");
         });
         let user_trace = trace.clone();
-        let user: OnActivate = Arc::new(move |_host, _cx, _reason| {
+        let user: OnActivate = Arc::new(move |_action_cx, _reason| {
             user_trace.borrow_mut().push("user");
+        });
+        let action_trace = trace.clone();
+        let action_payload: ActionPayloadFactory = Arc::new(move || {
+            action_trace.borrow_mut().push("action");
+            Box::new(())
         });
         let handler = banner_close_on_activate(
             Some(visible.clone()),
             Some(on_close),
             Some(ActionId::from("test.banner.close.v1")),
-            None,
+            Some(action_payload),
             Some(user),
         );
-        let cx = ActionCx {
-            window: AppWindowId::default(),
-            target: GlobalElementId(0),
-        };
+        invoke_action(&mut app, |action_cx| {
+            handler(action_cx, ActivateReason::Pointer)
+        });
 
-        handler(&mut host, cx, ActivateReason::Pointer);
-
-        assert_eq!(host.models.get_copied(&visible), Some(false));
-        assert_eq!(host.notifies, vec![cx]);
+        assert_eq!(app.models().get_copied(&visible), Some(false));
         assert_eq!(*trace.borrow(), vec!["close", "action", "user"]);
         assert_eq!(
-            host.effects,
-            vec![Effect::Command {
-                window: Some(cx.window),
-                command: CommandId::from("test.banner.close.v1"),
-            }]
+            app.flush_effects(),
+            vec![
+                Effect::Command {
+                    window: Some(AppWindowId::default()),
+                    command: CommandId::from("test.banner.close.v1"),
+                },
+                Effect::Redraw(AppWindowId::default()),
+            ]
         );
     }
 }

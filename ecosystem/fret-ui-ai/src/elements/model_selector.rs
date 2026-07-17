@@ -13,9 +13,9 @@ use std::sync::Arc;
 
 use fret_core::{Color, Px, SemanticsRole};
 use fret_runtime::Model;
-use fret_ui::action::{ActionCx, UiActionHost};
+use fret_ui::action::ActionCx;
 use fret_ui::element::{AnyElement, SemanticsDecoration};
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 use fret_ui_kit::declarative::style as decl_style;
 use fret_ui_kit::declarative::visually_hidden::visually_hidden;
 use fret_ui_kit::ui;
@@ -44,9 +44,7 @@ impl std::fmt::Debug for ModelSelectorController {
     }
 }
 
-pub fn use_model_selector_controller<H: UiHost>(
-    cx: &ElementContext<'_, H>,
-) -> Option<ModelSelectorController> {
+pub fn use_model_selector_controller(cx: &ElementContext<'_>) -> Option<ModelSelectorController> {
     cx.provided::<ModelSelectorController>().cloned()
 }
 
@@ -112,7 +110,7 @@ impl ModelSelector {
         self.children([ModelSelectorChild::Content(content)])
     }
 
-    fn resolved_open_model<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> Model<bool> {
+    fn resolved_open_model(self, cx: &mut ElementContext<'_>) -> Model<bool> {
         fret_ui_kit::primitives::dialog::DialogRoot::new()
             .open(self.open)
             .default_open(self.default_open)
@@ -120,15 +118,13 @@ impl ModelSelector {
     }
 
     /// Rust-friendly compound entrypoint for composing trigger + content in one closure.
-    pub fn into_element_with_children<H, F>(
+    pub fn into_element_with_children<F>(
         self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         children: F,
     ) -> AnyElement
     where
-        H: UiHost,
-        F: Fn(&mut ElementContext<'_, H>, ModelSelectorChildSlot, Model<bool>) -> AnyElement
-            + Clone,
+        F: Fn(&mut ElementContext<'_>, ModelSelectorChildSlot, Model<bool>) -> AnyElement + Clone,
     {
         let open = self.resolved_open_model(cx);
         let controller = ModelSelectorController { open: open.clone() };
@@ -158,11 +154,11 @@ impl ModelSelector {
         })
     }
 
-    pub fn into_element<H: UiHost>(
+    pub fn into_element(
         self,
-        cx: &mut ElementContext<'_, H>,
-        trigger: impl FnOnce(&mut ElementContext<'_, H>, Model<bool>) -> AnyElement,
-        content: impl FnOnce(&mut ElementContext<'_, H>, Model<bool>) -> AnyElement,
+        cx: &mut ElementContext<'_>,
+        trigger: impl FnOnce(&mut ElementContext<'_>, Model<bool>) -> AnyElement,
+        content: impl FnOnce(&mut ElementContext<'_>, Model<bool>) -> AnyElement,
     ) -> AnyElement {
         let open = self.resolved_open_model(cx);
         let controller = ModelSelectorController { open: open.clone() };
@@ -203,7 +199,7 @@ impl ModelSelectorWithChildren {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let open = self.root.resolved_open_model(cx);
         let controller = ModelSelectorController { open: open.clone() };
 
@@ -309,9 +305,9 @@ impl ModelSelectorTrigger {
         self
     }
 
-    pub fn into_element_with_open<H: UiHost>(
+    pub fn into_element_with_open(
         self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         open: Model<bool>,
     ) -> AnyElement {
         let disabled = self.disabled;
@@ -330,10 +326,10 @@ impl ModelSelectorTrigger {
         if !disabled {
             cx.pressable_add_on_activate_for(
                 element.id,
-                Arc::new(move |host, action_cx, _reason| {
-                    let _ = host.models_mut().update(&open, |v| *v = true);
-                    host.notify(action_cx);
-                    host.request_redraw(action_cx.window);
+                Arc::new(move |host, _reason| {
+                    let _ = host.update_model(&open, |v| *v = true);
+                    host.notify();
+                    host.request_redraw();
                 }),
             );
         }
@@ -341,7 +337,7 @@ impl ModelSelectorTrigger {
         element
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let Some(controller) = use_model_selector_controller(cx) else {
             return visually_hidden(cx, |_| Vec::<AnyElement>::new());
         };
@@ -436,7 +432,7 @@ impl ModelSelectorContent {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let title = self.title;
         let hidden_title =
             visually_hidden(cx, move |cx| vec![DialogTitle::new(title).into_element(cx)]);
@@ -516,7 +512,7 @@ impl ModelSelectorLogo {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
 
         let bg = theme
@@ -601,7 +597,7 @@ impl std::fmt::Debug for ModelSelectorLogoGroupChild {
 }
 
 impl ModelSelectorLogoGroupChild {
-    fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         match self {
             Self::Logo(value) => value.into_element(cx),
             Self::Custom(value) => value,
@@ -679,7 +675,7 @@ impl ModelSelectorLogoGroup {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let overlap_x = self.overlap_x;
         let mut children: Vec<AnyElement> = Vec::new();
         for (idx, child) in self.children.into_iter().enumerate() {
@@ -745,7 +741,7 @@ impl ModelSelectorName {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let mut element = fret_ui_kit::ui::text(self.text)
             .layout(self.layout)
             .truncate()
@@ -759,13 +755,9 @@ impl ModelSelectorName {
 }
 
 /// Convenience action: close a `ModelSelector` dialog.
-pub fn close_model_selector_dialog(
-    host: &mut dyn UiActionHost,
-    action_cx: ActionCx,
-    open: &Model<bool>,
-) {
-    let _ = host.models_mut().update(open, |v| *v = false);
-    host.request_redraw(action_cx.window);
+pub fn close_model_selector_dialog(host: &mut ActionCx<'_>, open: &Model<bool>) {
+    let _ = host.update_model(open, |v| *v = false);
+    host.request_redraw();
 }
 
 /// AI Elements-aligned `ModelSelectorInput`.
@@ -824,7 +816,7 @@ impl ModelSelectorInput {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         self.inner.into_element(cx)
     }
 }
@@ -850,7 +842,7 @@ impl std::fmt::Debug for ModelSelectorItemChild {
 }
 
 impl ModelSelectorItemChild {
-    fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         match self {
             Self::Logo(value) => value.into_element(cx),
             Self::LogoGroup(value) => value.into_element(cx),
@@ -983,7 +975,7 @@ impl ModelSelectorItem {
         self
     }
 
-    fn into_command_item<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> CommandItem {
+    fn into_command_item(self, cx: &mut ElementContext<'_>) -> CommandItem {
         let mut item = CommandItem::new(self.label)
             .value(self.value)
             .keywords(self.keywords)
@@ -1054,7 +1046,7 @@ impl ModelSelectorGroup {
         self
     }
 
-    fn into_command_group<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> CommandGroup {
+    fn into_command_group(self, cx: &mut ElementContext<'_>) -> CommandGroup {
         let mut group = CommandGroup::new(
             self.items
                 .into_iter()
@@ -1089,7 +1081,7 @@ impl std::fmt::Debug for ModelSelectorListEntry {
 }
 
 impl ModelSelectorListEntry {
-    fn into_command_entry<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> CommandEntry {
+    fn into_command_entry(self, cx: &mut ElementContext<'_>) -> CommandEntry {
         match self {
             Self::Item(value) => value.into_command_item(cx).into(),
             Self::Group(value) => value.into_command_group(cx).into(),
@@ -1225,7 +1217,7 @@ impl ModelSelectorList {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let entries = self
             .entries
             .into_iter()
@@ -1256,8 +1248,8 @@ pub type ModelSelectorSeparator = CommandSeparator;
 mod tests {
     use super::*;
 
-    use fret_app::App;
     use fret_core::{AppWindowId, Point, Rect, Size};
+    use fret_runtime::Application;
     use fret_ui::element::{ElementKind, TextProps};
 
     fn find_text_by_content<'a>(element: &'a AnyElement, needle: &str) -> Option<&'a TextProps> {
@@ -1285,7 +1277,7 @@ mod tests {
     #[test]
     fn model_selector_compound_children_surface_builds() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let query = app.models_mut().insert(String::new());
 
         let built = fret_ui::elements::with_element_cx(
@@ -1319,7 +1311,7 @@ mod tests {
     #[test]
     fn model_selector_list_renders_typed_group_and_item_rows() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let query = app.models_mut().insert(String::new());
 
         let built = fret_ui::elements::with_element_cx(
@@ -1361,7 +1353,7 @@ mod tests {
     #[test]
     fn model_selector_logo_group_accepts_typed_logo_children() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let built = fret_ui::elements::with_element_cx(
             &mut app,

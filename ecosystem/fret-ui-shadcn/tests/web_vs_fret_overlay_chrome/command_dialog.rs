@@ -5,10 +5,7 @@ use fret_ui_shadcn::facade as shadcn;
 mod fixtures;
 
 #[track_caller]
-fn build_shadcn_command_dialog_page(
-    cx: &mut ElementContext<'_, App>,
-    open: &Model<bool>,
-) -> AnyElement {
+fn build_shadcn_command_dialog_page(cx: &mut ElementContext<'_>, open: &Model<bool>) -> AnyElement {
     use shadcn::{Button, CommandDialog, CommandItem};
 
     let query = cx.local_model_keyed("query", String::new);
@@ -46,7 +43,7 @@ fn assert_command_dialog_focused_item_chrome_matches_web_named(
     });
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     let scheme = match web_theme_name {
         "dark" => shadcn::themes::ShadcnColorScheme::Dark,
         _ => shadcn::themes::ShadcnColorScheme::Light,
@@ -59,7 +56,7 @@ fn assert_command_dialog_focused_item_chrome_matches_web_named(
         rt.set_window_prefers_reduced_motion(window, Some(true));
     });
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = StyleAwareServices::default();
 

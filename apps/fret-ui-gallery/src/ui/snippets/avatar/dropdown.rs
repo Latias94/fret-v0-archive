@@ -7,9 +7,9 @@ use fret_core::{Corners, Px};
 use fret_ui_kit::IntoUiElement;
 use fret_ui_shadcn::{facade as shadcn, prelude::*};
 
-fn wrap_row<H: UiHost, F>(children: F) -> impl IntoUiElement<H> + use<H, F>
+fn wrap_row<F>(children: F) -> impl IntoUiElement + use<F>
 where
-    F: FnOnce(&mut ElementContext<'_, H>) -> Vec<AnyElement>,
+    F: FnOnce(&mut ElementContext<'_>) -> Vec<AnyElement>,
 {
     fret_ui_kit::ui::h_flex(children)
         .gap(Space::N4)

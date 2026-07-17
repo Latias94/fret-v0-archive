@@ -16,7 +16,7 @@ use fret_ui::element::{
     PressableA11y, PressableProps,
 };
 use fret_ui::elements::GlobalElementId;
-use fret_ui::{ElementContext, Invalidation, Theme, UiHost};
+use fret_ui::{ElementContext, Invalidation, Theme};
 use fret_ui_kit::declarative::action_hooks::ActionHooksExt as _;
 use fret_ui_kit::declarative::chrome::control_chrome_pressable_with_id_props;
 use fret_ui_kit::declarative::icon as decl_icon;
@@ -59,8 +59,8 @@ fn combobox_text_refinement(style: &TextStyle) -> fret_core::TextStyleRefinement
     refinement
 }
 
-fn combobox_trigger_text<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn combobox_trigger_text(
+    cx: &mut ElementContext<'_>,
     label: Arc<str>,
     style: &TextStyle,
     foreground: Color,
@@ -75,8 +75,8 @@ fn combobox_trigger_text<H: UiHost>(
     element
 }
 
-fn combobox_item_text<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn combobox_item_text(
+    cx: &mut ElementContext<'_>,
     label: Arc<str>,
     style: &TextStyle,
     foreground: Color,
@@ -118,8 +118,8 @@ fn combobox_input_addon_slots(
     slots
 }
 
-fn combobox_input_inline_addon<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn combobox_input_inline_addon(
+    cx: &mut ElementContext<'_>,
     dir: LayoutDirection,
     children: Vec<AnyElement>,
     is_start: bool,
@@ -347,7 +347,7 @@ fn combobox_command_item_frame(
         .value(item.value.clone())
         .keywords(combobox_command_keywords(item))
         .disabled(item_disabled)
-        .on_select_value_action(move |host, action_cx, reason, value| {
+        .on_select_value_action(move |action_cx, reason, value| {
             let on_select = kit_combobox::commit_selection_on_activate(
                 selection_commit_policy,
                 model_for_select.clone(),
@@ -356,7 +356,7 @@ fn combobox_command_item_frame(
                 open_change_reason_model_for_select.clone(),
                 value,
             );
-            on_select(host, action_cx, reason);
+            on_select(action_cx, reason);
         });
 
     if let Some(test_id) = combobox_command_item_test_id(test_id_prefix, item.value.as_ref()) {
@@ -437,8 +437,8 @@ fn combobox_open_change_complete_handler(
     })
 }
 
-fn combobox_clear_query_after_close_complete<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn combobox_clear_query_after_close_complete(
+    cx: &mut ElementContext<'_>,
     query_model: &Model<String>,
     close_complete_query_clear: &AtomicBool,
 ) {
@@ -1298,10 +1298,10 @@ impl Combobox {
     /// `ComboboxContent` / `ComboboxEmpty` / `ComboboxList` parts onto Fret's Popover + Command
     /// recipe.
     #[track_caller]
-    pub fn into_element_parts<H: UiHost>(
+    pub fn into_element_parts(
         mut self,
-        cx: &mut ElementContext<'_, H>,
-        parts: impl FnOnce(&mut ElementContext<'_, H>) -> Vec<ComboboxPart>,
+        cx: &mut ElementContext<'_>,
+        parts: impl FnOnce(&mut ElementContext<'_>) -> Vec<ComboboxPart>,
     ) -> AnyElement {
         self = self.apply_parts_patch(combobox_parts_patch(parts(cx)));
         self.into_element(cx)
@@ -1313,8 +1313,8 @@ impl Combobox {
     ///
     /// This matches the Radix-style controlled vs uncontrolled contract (but note that upstream
     /// shadcn Combobox is a recipe, not a dedicated Radix primitive).
-    pub fn new_controllable<H: UiHost>(
-        cx: &mut ElementContext<'_, H>,
+    pub fn new_controllable(
+        cx: &mut ElementContext<'_>,
         value: Option<Model<Option<Arc<str>>>>,
         default_value: Option<Arc<str>>,
         open: Option<Model<bool>>,
@@ -1521,7 +1521,7 @@ impl Combobox {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         combobox_with_patch(
             cx,
             self.model,
@@ -1572,8 +1572,8 @@ impl Combobox {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn combobox_with_patch<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn combobox_with_patch(
+    cx: &mut ElementContext<'_>,
     model: Model<Option<Arc<str>>>,
     open: Model<bool>,
     query: Option<Model<String>>,
@@ -2149,20 +2149,17 @@ fn combobox_with_patch<H: UiHost>(
                                                             move |cx, st, _id| {
                                                                 cx.pressable_add_on_activate(
                                                                     Arc::new(
-                                                                        move |host,
-                                                                              _acx,
+                                                                        move |action_cx,
                                                                               _reason| {
-                                                                            let _ = host
-                                                                                .models_mut()
-                                                                                .update(
+                                                                            let _ = action_cx
+                                                                                .update_model(
                                                                                     &model_for_clear,
                                                                                     |v| {
                                                                                         *v = None;
                                                                                     },
                                                                                 );
-                                                                            let _ = host
-                                                                                .models_mut()
-                                                                                .update(
+                                                                            let _ = action_cx
+                                                                                .update_model(
                                                                                     &query_for_clear,
                                                                                     |v| {
                                                                                         v.clear();
@@ -2222,7 +2219,6 @@ fn combobox_with_patch<H: UiHost>(
                                                                 let children =
                                                                     move |cx: &mut ElementContext<
                                                                         '_,
-                                                                        H,
                                                                     >| {
                                                                         let icon =
                                                                             decl_icon::icon_with(
@@ -2782,14 +2778,14 @@ fn combobox_with_patch<H: UiHost>(
                                                 cx,
                                                 move |cx, st, _id| {
                                                     cx.pressable_add_on_activate(Arc::new(
-                                                        move |host, _acx, _reason| {
-                                                            let _ = host.models_mut().update(
+                                                        move |action_cx, _reason| {
+                                                            let _ = action_cx.update_model(
                                                                 &model_for_clear,
                                                                 |v| {
                                                                     *v = None;
                                                                 },
                                                             );
-                                                            let _ = host.models_mut().update(
+                                                            let _ = action_cx.update_model(
                                                                 &query_for_clear,
                                                                 |v| {
                                                                     v.clear();
@@ -2837,7 +2833,7 @@ fn combobox_with_patch<H: UiHost>(
                                                     };
 
                                                     let children =
-                                                        move |cx: &mut ElementContext<'_, H>| {
+                                                        move |cx: &mut ElementContext<'_>| {
                                                             let icon = decl_icon::icon_with(
                                                                 cx,
                                                                 ids::ui::CLOSE,
@@ -3176,12 +3172,12 @@ mod tests {
 
     use std::cell::{Cell, RefCell};
 
-    use fret_app::App;
     use fret_core::{
         AppWindowId, Point, Px, Rect, SemanticsRole, Size, SvgId, SvgService, TextBlobId,
         TextConstraints, TextMetrics, TextService, UiServices, WindowFrameClockService,
     };
     use fret_core::{PathCommand, PathConstraints, PathId, PathMetrics, PathService, PathStyle};
+    use fret_runtime::Application;
     use fret_runtime::{FrameId, TickId};
     use fret_ui::element::ElementKind;
     use fret_ui::tree::UiTree;
@@ -3208,7 +3204,7 @@ mod tests {
     #[test]
     fn combobox_trigger_and_item_text_use_shared_resize_roles() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             fret_core::Size::new(Px(320.0), Px(120.0)),
@@ -3349,8 +3345,8 @@ mod tests {
         }
 
         fn render_frame_with_content_config(
-            ui: &mut UiTree<App>,
-            app: &mut App,
+            ui: &mut UiTree,
+            app: &mut Application,
             services: &mut dyn UiServices,
             window: AppWindowId,
             bounds: Rect,
@@ -3467,8 +3463,8 @@ mod tests {
             side_offset: Px,
             align_offset: Px,
         ) -> (Rect, Rect, Rect, Vec<fret_runtime::Effect>) {
-            let mut app = App::new();
-            let mut ui: UiTree<App> = UiTree::new();
+            let mut app = Application::new();
+            let mut ui: UiTree = UiTree::new();
             ui.set_window(window);
             let mut services = FakeServices;
 
@@ -3823,7 +3819,7 @@ mod tests {
 
     #[test]
     fn combobox_command_item_frame_derives_command_row_metadata() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let model = app.models_mut().insert(Some(Arc::<str>::from("react")));
         let open = app.models_mut().insert(true);
         let query = app.models_mut().insert(String::from("react"));
@@ -3926,7 +3922,7 @@ mod tests {
 
     #[test]
     fn combobox_builder_steps_apply_the_same_patch_surface() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let model = app.models_mut().insert(None::<Arc<str>>);
         let open = app.models_mut().insert(false);
 
@@ -3998,7 +3994,7 @@ mod tests {
 
     #[test]
     fn combobox_defaults_auto_highlight_to_opt_in_false() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let model = app.models_mut().insert(None::<Arc<str>>);
         let open = app.models_mut().insert(false);
 
@@ -4013,7 +4009,7 @@ mod tests {
     #[test]
     fn combobox_test_id_prefix_derives_trigger_test_id() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             fret_core::Size::new(Px(320.0), Px(200.0)),
@@ -4054,8 +4050,8 @@ mod tests {
     #[test]
     fn combobox_show_clear_renders_only_when_selected() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let bounds = Rect::new(
@@ -4068,7 +4064,7 @@ mod tests {
         let open = app.models_mut().insert(false);
 
         let mut render_frame =
-            |ui: &mut UiTree<App>, app: &mut App, model: Model<Option<Arc<str>>>| {
+            |ui: &mut UiTree, app: &mut Application, model: Model<Option<Arc<str>>>| {
                 let next_frame = FrameId(app.frame_id().0.saturating_add(1));
                 app.set_frame_id(next_frame);
 
@@ -4129,8 +4125,8 @@ mod tests {
     #[test]
     fn combobox_show_trigger_hides_chevron_icon() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let bounds = Rect::new(
@@ -4142,7 +4138,7 @@ mod tests {
         let model = app.models_mut().insert(None::<Arc<str>>);
         let open = app.models_mut().insert(false);
 
-        let mut render_frame = |ui: &mut UiTree<App>, app: &mut App, show_trigger: bool| {
+        let mut render_frame = |ui: &mut UiTree, app: &mut Application, show_trigger: bool| {
             let next_frame = FrameId(app.frame_id().0.saturating_add(1));
             app.set_frame_id(next_frame);
 
@@ -4202,8 +4198,8 @@ mod tests {
     #[test]
     fn button_trigger_hides_icon_unless_explicit() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let bounds = Rect::new(
@@ -4215,44 +4211,45 @@ mod tests {
         let model = app.models_mut().insert(None::<Arc<str>>);
         let open = app.models_mut().insert(false);
 
-        let mut render_frame = |ui: &mut UiTree<App>, app: &mut App, show_trigger: Option<bool>| {
-            let next_frame = FrameId(app.frame_id().0.saturating_add(1));
-            app.set_frame_id(next_frame);
+        let mut render_frame =
+            |ui: &mut UiTree, app: &mut Application, show_trigger: Option<bool>| {
+                let next_frame = FrameId(app.frame_id().0.saturating_add(1));
+                app.set_frame_id(next_frame);
 
-            fret_ui_kit::OverlayController::begin_frame(app, window);
-            let root = fret_ui::declarative::render_root(
-                ui,
-                app,
-                &mut services,
-                window,
-                bounds,
-                "combobox-responsive-button-trigger",
-                |cx| {
-                    let mut input = ComboboxInput::new().placeholder("+ Set status");
-                    if let Some(show_trigger) = show_trigger {
-                        input = input.show_trigger(show_trigger);
-                    }
+                fret_ui_kit::OverlayController::begin_frame(app, window);
+                let root = fret_ui::declarative::render_root(
+                    ui,
+                    app,
+                    &mut services,
+                    window,
+                    bounds,
+                    "combobox-responsive-button-trigger",
+                    |cx| {
+                        let mut input = ComboboxInput::new().placeholder("+ Set status");
+                        if let Some(show_trigger) = show_trigger {
+                            input = input.show_trigger(show_trigger);
+                        }
 
-                    vec![
-                        Combobox::new(model.clone(), open.clone())
-                            .a11y_label("Status")
-                            .test_id_prefix("combobox-responsive-button-trigger")
-                            .items([ComboboxItem::new("todo", "Todo")])
-                            .trigger(
-                                ComboboxTrigger::new()
-                                    .variant(ComboboxTriggerVariant::Button)
-                                    .width_px(Px(150.0)),
-                            )
-                            .input(input)
-                            .into_element(cx),
-                    ]
-                },
-            );
-            ui.set_root(root);
-            fret_ui_kit::OverlayController::render(ui, app, &mut services, window, bounds);
-            ui.request_semantics_snapshot();
-            ui.layout_all(app, &mut services, bounds, 1.0);
-        };
+                        vec![
+                            Combobox::new(model.clone(), open.clone())
+                                .a11y_label("Status")
+                                .test_id_prefix("combobox-responsive-button-trigger")
+                                .items([ComboboxItem::new("todo", "Todo")])
+                                .trigger(
+                                    ComboboxTrigger::new()
+                                        .variant(ComboboxTriggerVariant::Button)
+                                        .width_px(Px(150.0)),
+                                )
+                                .input(input)
+                                .into_element(cx),
+                        ]
+                    },
+                );
+                ui.set_root(root);
+                fret_ui_kit::OverlayController::render(ui, app, &mut services, window, bounds);
+                ui.request_semantics_snapshot();
+                ui.layout_all(app, &mut services, bounds, 1.0);
+            };
 
         render_frame(&mut ui, &mut app, None);
         let snap = ui.semantics_snapshot().expect("semantics snapshot");
@@ -4280,8 +4277,8 @@ mod tests {
     #[test]
     fn combobox_trigger_places_chevron_at_inline_end() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let bounds = Rect::new(
@@ -4342,8 +4339,8 @@ mod tests {
     #[test]
     fn combobox_trigger_long_label_stays_before_chevron() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let bounds = Rect::new(
@@ -4488,8 +4485,8 @@ mod tests {
     }
 
     fn render_frame(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn UiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -4552,7 +4549,7 @@ mod tests {
         use fret_ui_kit::declarative::transition::ticks_60hz_for_duration;
 
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         crate::shadcn_themes::apply_shadcn_new_york(
             &mut app,
             crate::shadcn_themes::ShadcnBaseColor::Neutral,
@@ -4564,7 +4561,7 @@ mod tests {
             fret_core::Size::new(Px(420.0), Px(240.0)),
         );
 
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let mut services = FakeServices;
@@ -4583,8 +4580,8 @@ mod tests {
         }
 
         fn render_frame_for_motion(
-            ui: &mut UiTree<App>,
-            app: &mut App,
+            ui: &mut UiTree,
+            app: &mut Application,
             services: &mut dyn UiServices,
             window: AppWindowId,
             bounds: Rect,
@@ -4752,8 +4749,8 @@ mod tests {
     }
 
     fn render_frame_with_underlay(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn UiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -4813,8 +4810,8 @@ mod tests {
     #[test]
     fn combobox_new_controllable_creates_internal_models_and_applies_defaults() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let bounds = Rect::new(
@@ -4828,8 +4825,8 @@ mod tests {
         let model_out: RefCell<Option<Model<Option<Arc<str>>>>> = RefCell::new(None);
         let open_out: RefCell<Option<Model<bool>>> = RefCell::new(None);
 
-        let render = |ui: &mut UiTree<App>,
-                      app: &mut App,
+        let render = |ui: &mut UiTree,
+                      app: &mut Application,
                       services: &mut FakeServices,
                       model_id_out: &Cell<Option<fret_runtime::ModelId>>,
                       open_id_out: &Cell<Option<fret_runtime::ModelId>>,
@@ -4917,8 +4914,8 @@ mod tests {
     #[test]
     fn combobox_new_controllable_prefers_controlled_models() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let value = app.models_mut().insert(Some(Arc::from("alpha")));
@@ -4963,7 +4960,7 @@ mod tests {
 
     #[test]
     fn combobox_open_change_builder_sets_handler() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let value = app.models_mut().insert(None::<Arc<str>>);
         let open = app.models_mut().insert(false);
         let combobox = Combobox::new(value, open).on_open_change(Some(Arc::new(|_open| {})));
@@ -4973,7 +4970,7 @@ mod tests {
 
     #[test]
     fn combobox_open_change_with_reason_builder_sets_handler() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let value = app.models_mut().insert(None::<Arc<str>>);
         let open = app.models_mut().insert(false);
         let combobox = Combobox::new(value, open)
@@ -4984,7 +4981,7 @@ mod tests {
 
     #[test]
     fn combobox_open_change_complete_builder_sets_handler() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let value = app.models_mut().insert(None::<Arc<str>>);
         let open = app.models_mut().insert(false);
         let combobox =
@@ -4995,7 +4992,7 @@ mod tests {
 
     #[test]
     fn combobox_on_value_change_builder_sets_handler() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let value = app.models_mut().insert(None::<Arc<str>>);
         let open = app.models_mut().insert(false);
         let combobox = Combobox::new(value, open).on_value_change(Some(Arc::new(|_value| {})));
@@ -5008,8 +5005,8 @@ mod tests {
         use fret_core::{Event, KeyCode, Modifiers};
 
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let model = app.models_mut().insert(None::<Arc<str>>);
@@ -5193,8 +5190,8 @@ mod tests {
     #[test]
     fn combobox_required_exposes_required_semantics() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let model = app.models_mut().insert(None::<Arc<str>>);
@@ -5214,7 +5211,7 @@ mod tests {
         };
 
         let render_required =
-            |ui: &mut UiTree<App>, app: &mut App, services: &mut dyn fret_core::UiServices| {
+            |ui: &mut UiTree, app: &mut Application, services: &mut dyn fret_core::UiServices| {
                 let next_frame = FrameId(app.frame_id().0.saturating_add(1));
                 app.set_frame_id(next_frame);
 
@@ -5271,8 +5268,8 @@ mod tests {
     #[test]
     fn combobox_aria_invalid_exposes_invalid_semantics() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let model = app.models_mut().insert(None::<Arc<str>>);
@@ -5292,7 +5289,7 @@ mod tests {
         };
 
         let render_invalid =
-            |ui: &mut UiTree<App>, app: &mut App, services: &mut dyn fret_core::UiServices| {
+            |ui: &mut UiTree, app: &mut Application, services: &mut dyn fret_core::UiServices| {
                 let next_frame = FrameId(app.frame_id().0.saturating_add(1));
                 app.set_frame_id(next_frame);
 
@@ -5341,8 +5338,8 @@ mod tests {
         use fret_core::{Event, Modifiers, MouseButton};
 
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let model = app.models_mut().insert(Some(Arc::from("beta")));
@@ -5458,8 +5455,8 @@ mod tests {
         use fret_core::{Event, KeyCode, Modifiers};
 
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let model = app.models_mut().insert(Some(Arc::from("beta")));
@@ -5556,8 +5553,8 @@ mod tests {
         use fret_core::{Event, KeyCode, Modifiers};
 
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let model = app.models_mut().insert(None::<Arc<str>>);
@@ -5683,8 +5680,8 @@ mod tests {
         use fret_core::{Event, Modifiers, MouseButton, MouseButtons};
 
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let model = app.models_mut().insert(None::<Arc<str>>);
@@ -5834,8 +5831,8 @@ mod tests {
     #[test]
     fn combobox_list_respects_theme_max_height_in_tight_viewports() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let model = app.models_mut().insert(None::<Arc<str>>);

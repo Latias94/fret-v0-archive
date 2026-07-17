@@ -4,7 +4,7 @@ use fret_ui::element::{
     ScrollAxis, ScrollProps, ScrollbarAxis, ScrollbarProps, ScrollbarStyle, SizeStyle, StackProps,
 };
 use fret_ui::scroll::ScrollHandle;
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 
 use crate::IntoUiElement;
 use crate::LayoutRefinement;
@@ -16,15 +16,15 @@ use crate::declarative::style;
 /// Fret treats scrolling as an explicit element (not a boolean overflow flag). This wrapper exists
 /// to match gpui/tailwind ergonomics while keeping the runtime contract explicit.
 #[track_caller]
-pub fn overflow_scroll<H: UiHost, I, T>(
-    cx: &mut ElementContext<'_, H>,
+pub fn overflow_scroll<I, T>(
+    cx: &mut ElementContext<'_>,
     layout: LayoutRefinement,
     show_scrollbar: bool,
-    f: impl FnOnce(&mut ElementContext<'_, H>) -> I,
+    f: impl FnOnce(&mut ElementContext<'_>) -> I,
 ) -> AnyElement
 where
     I: IntoIterator<Item = T>,
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     let (layout, scrollbar_w, thumb, thumb_hover) = {
         let theme = Theme::global(&*cx.app);
@@ -92,16 +92,16 @@ where
     })
 }
 
-pub fn overflow_scroll_with_handle<H: UiHost, I, T>(
-    cx: &mut ElementContext<'_, H>,
+pub fn overflow_scroll_with_handle<I, T>(
+    cx: &mut ElementContext<'_>,
     layout: LayoutRefinement,
     show_scrollbar: bool,
     handle: ScrollHandle,
-    f: impl FnOnce(&mut ElementContext<'_, H>) -> I,
+    f: impl FnOnce(&mut ElementContext<'_>) -> I,
 ) -> AnyElement
 where
     I: IntoIterator<Item = T>,
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     let (layout, scrollbar_w, thumb, thumb_hover) = {
         let theme = Theme::global(&*cx.app);
@@ -168,17 +168,17 @@ where
     })
 }
 
-pub fn overflow_scroll_with_handle_xy<H: UiHost, I, T>(
-    cx: &mut ElementContext<'_, H>,
+pub fn overflow_scroll_with_handle_xy<I, T>(
+    cx: &mut ElementContext<'_>,
     layout: LayoutRefinement,
     show_scrollbar_x: bool,
     show_scrollbar_y: bool,
     handle: ScrollHandle,
-    f: impl FnOnce(&mut ElementContext<'_, H>) -> I,
+    f: impl FnOnce(&mut ElementContext<'_>) -> I,
 ) -> AnyElement
 where
     I: IntoIterator<Item = T>,
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     let (layout, scrollbar_w, thumb, thumb_hover, corner_bg) = {
         let theme = Theme::global(&*cx.app);
@@ -318,14 +318,14 @@ where
 }
 
 #[track_caller]
-pub fn overflow_scrollbar<H: UiHost, I, T>(
-    cx: &mut ElementContext<'_, H>,
+pub fn overflow_scrollbar<I, T>(
+    cx: &mut ElementContext<'_>,
     layout: LayoutRefinement,
-    f: impl FnOnce(&mut ElementContext<'_, H>) -> I,
+    f: impl FnOnce(&mut ElementContext<'_>) -> I,
 ) -> AnyElement
 where
     I: IntoIterator<Item = T>,
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     overflow_scroll(cx, layout, true, f)
 }
@@ -335,14 +335,14 @@ where
 /// Note: `Scroll` does not lay out multiple children; if you pass a `Vec` of siblings they will
 /// overlap. Prefer this helper (or `*_vstack`) to make the intended structure explicit.
 #[track_caller]
-pub fn overflow_scroll_content<H: UiHost, T>(
-    cx: &mut ElementContext<'_, H>,
+pub fn overflow_scroll_content<T>(
+    cx: &mut ElementContext<'_>,
     layout: LayoutRefinement,
     show_scrollbar: bool,
-    content: impl FnOnce(&mut ElementContext<'_, H>) -> T,
+    content: impl FnOnce(&mut ElementContext<'_>) -> T,
 ) -> AnyElement
 where
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     overflow_scroll(cx, layout, show_scrollbar, |cx| {
         std::iter::once(content(cx))
@@ -351,14 +351,14 @@ where
 
 /// Horizontal scrolling with a single content root.
 #[track_caller]
-pub fn overflow_scroll_x_content<H: UiHost, T>(
-    cx: &mut ElementContext<'_, H>,
+pub fn overflow_scroll_x_content<T>(
+    cx: &mut ElementContext<'_>,
     layout: LayoutRefinement,
     show_scrollbar_x: bool,
-    content: impl FnOnce(&mut ElementContext<'_, H>) -> T,
+    content: impl FnOnce(&mut ElementContext<'_>) -> T,
 ) -> AnyElement
 where
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     let (layout, scrollbar_w, thumb, thumb_hover) = {
         let theme = Theme::global(&*cx.app);
@@ -437,16 +437,16 @@ where
 // with an explicit content root (e.g. `ui::v_flex(|cx| ...)`).
 
 /// Like `overflow_scroll_with_handle_xy`, but enforces a single content root.
-pub fn overflow_scroll_with_handle_xy_content<H: UiHost, T>(
-    cx: &mut ElementContext<'_, H>,
+pub fn overflow_scroll_with_handle_xy_content<T>(
+    cx: &mut ElementContext<'_>,
     layout: LayoutRefinement,
     show_scrollbar_x: bool,
     show_scrollbar_y: bool,
     handle: ScrollHandle,
-    content: impl FnOnce(&mut ElementContext<'_, H>) -> T,
+    content: impl FnOnce(&mut ElementContext<'_>) -> T,
 ) -> AnyElement
 where
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     overflow_scroll_with_handle_xy(
         cx,

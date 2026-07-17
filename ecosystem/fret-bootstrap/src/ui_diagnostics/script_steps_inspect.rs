@@ -87,7 +87,7 @@ fn find_inspect_help_matches(
 
 pub(super) fn handle_inspect_help_lock_best_match_and_copy_selector_step(
     svc: &mut UiDiagnosticsService,
-    app: &App,
+    app: &Application,
     window: AppWindowId,
     anchor_window: AppWindowId,
     step_index: usize,
@@ -292,7 +292,7 @@ pub(super) fn handle_inspect_help_lock_best_match_and_copy_selector_step(
 
 pub(super) fn handle_inspect_help_tree_lock_best_match_and_copy_selector_step(
     svc: &mut UiDiagnosticsService,
-    app: &App,
+    app: &Application,
     window: AppWindowId,
     anchor_window: AppWindowId,
     step_index: usize,

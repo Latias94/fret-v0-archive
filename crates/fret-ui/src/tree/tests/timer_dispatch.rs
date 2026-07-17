@@ -2,8 +2,8 @@ use super::*;
 
 struct Noop;
 
-impl<H: UiHost> Widget<H> for Noop {
-    fn layout(&mut self, _cx: &mut LayoutCx<'_, H>) -> Size {
+impl Widget for Noop {
+    fn layout(&mut self, _cx: &mut LayoutCx<'_>) -> Size {
         Size::new(Px(0.0), Px(0.0))
     }
 }
@@ -12,15 +12,15 @@ struct TimerCounter {
     hits: Arc<AtomicUsize>,
 }
 
-impl<H: UiHost> Widget<H> for TimerCounter {
-    fn event(&mut self, cx: &mut EventCx<'_, H>, event: &Event) {
+impl Widget for TimerCounter {
+    fn event(&mut self, cx: &mut EventCx<'_>, event: &Event) {
         if matches!(event, Event::Timer { .. }) {
             self.hits.fetch_add(1, Ordering::SeqCst);
             cx.stop_propagation();
         }
     }
 
-    fn layout(&mut self, _cx: &mut LayoutCx<'_, H>) -> Size {
+    fn layout(&mut self, _cx: &mut LayoutCx<'_>) -> Size {
         Size::new(Px(10.0), Px(10.0))
     }
 }
@@ -204,7 +204,7 @@ fn final_layout_frame_syncs_hovered_pressable_node_to_live_attached_element() {
 
     let window = AppWindowId::default();
     let mut app = crate::test_host::TestHost::new();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let element = crate::elements::GlobalElementId(4343);

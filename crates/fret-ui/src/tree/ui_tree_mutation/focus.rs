@@ -1,6 +1,6 @@
 use super::super::*;
 
-impl<H: UiHost> UiTree<H> {
+impl UiTree {
     pub fn children(&self, parent: NodeId) -> Vec<NodeId> {
         self.nodes
             .get(parent)
@@ -65,7 +65,7 @@ impl<H: UiHost> UiTree<H> {
     /// the node is driven by the declarative renderer).
     pub fn debug_declarative_instance_kind(
         &self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         window: AppWindowId,
         node: NodeId,
     ) -> Option<&'static str> {
@@ -75,7 +75,7 @@ impl<H: UiHost> UiTree<H> {
 
     pub fn first_focusable_ancestor_including_declarative(
         &self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         window: AppWindowId,
         start: NodeId,
     ) -> Option<NodeId> {
@@ -144,7 +144,7 @@ impl<H: UiHost> UiTree<H> {
     /// after installing an overlay root, before layout runs.
     pub fn first_focusable_descendant_including_declarative(
         &self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         window: AppWindowId,
         root: NodeId,
     ) -> Option<NodeId> {
@@ -207,7 +207,7 @@ impl<H: UiHost> UiTree<H> {
     /// non-interactive (e.g. during motion) but still present and should be eligible for focus.
     pub fn first_focusable_descendant_including_declarative_present_only(
         &self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         window: AppWindowId,
         root: NodeId,
     ) -> Option<NodeId> {

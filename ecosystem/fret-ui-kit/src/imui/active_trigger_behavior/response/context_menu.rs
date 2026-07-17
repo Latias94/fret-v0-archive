@@ -1,12 +1,12 @@
-use fret_ui::{ElementContext, GlobalElementId, UiHost};
+use fret_ui::{ElementContext, GlobalElementId};
 
 use crate::imui::{
     KEY_CONTEXT_MENU_REQUESTED, KEY_SECONDARY_CLICKED, ResponseExt,
     active_trigger_behavior::ActiveTriggerBehavior,
 };
 
-pub(super) fn populate_active_trigger_context_menu_response<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn populate_active_trigger_context_menu_response(
+    cx: &mut ElementContext<'_>,
     id: GlobalElementId,
     behavior: &ActiveTriggerBehavior,
     response: &mut ResponseExt,

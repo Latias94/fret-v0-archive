@@ -4,7 +4,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use fret_ui::element::AnyElement;
-use fret_ui::{ElementContext, GlobalElementId, UiHost};
+use fret_ui::{ElementContext, GlobalElementId};
 
 use super::{ChildRegionOptions, ChildRegionResponse, ImUiFacade};
 
@@ -13,8 +13,8 @@ mod resize;
 mod resize_stack;
 mod scroll;
 
-pub(super) fn child_region_element<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn child_region_element<H>(
+    cx: &mut ElementContext<'_>,
     id: &str,
     build_focus: Option<Rc<Cell<Option<GlobalElementId>>>>,
     options: ChildRegionOptions,

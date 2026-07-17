@@ -6,9 +6,8 @@ use fret::imui::kit::ImUiMultiSelectState;
 use fret_core::MouseButton;
 use fret_runtime::{Model, ModelStore};
 use fret_ui::ElementContext;
-use fret_ui::action::{ActionCx, PointerCancelCx, PointerMoveCx, PointerUpCx, UiPointerActionHost};
+use fret_ui::action::{ActionCx, PointerActionCx, PointerCancelCx, PointerMoveCx, PointerUpCx};
 
-use super::super::super::KernelApp;
 use super::super::super::box_select::{
     ProofCollectionBoxSelectSession, ProofCollectionBoxSelectState, ProofCollectionRenderedItem,
     proof_collection_box_select_selection,
@@ -27,7 +26,7 @@ use session::{
 };
 
 type BeforeCollectionBrowserScopeBoxSelectPointerUp =
-    Arc<dyn Fn(&mut dyn UiPointerActionHost, ActionCx, &PointerUpCx) -> bool + 'static>;
+    Arc<dyn for<'a> Fn(&mut PointerActionCx<'a>, &PointerUpCx) -> bool + 'static>;
 
 pub(super) struct ProofCollectionBrowserScopeBoxSelectRuntimeModels {
     pub(super) selection: Model<ImUiMultiSelectState<Arc<str>>>,
@@ -40,12 +39,43 @@ pub(super) struct ProofCollectionBrowserScopeBoxSelectRuntimeState {
     pub(super) rendered_items: Rc<RefCell<Vec<ProofCollectionRenderedItem>>>,
 }
 
-struct ProofCollectionBrowserScopeBoxSelectModelOwner<'a> {
-    models: &'a mut ModelStore,
+trait ProofCollectionBrowserScopeBoxSelectModelAccess {
+    fn update<R>(
+        &mut self,
+        model: &Model<ProofCollectionBoxSelectState>,
+        update: impl FnOnce(&mut ProofCollectionBoxSelectState) -> R,
+    ) -> Option<R>;
 }
 
-impl<'a> ProofCollectionBrowserScopeBoxSelectModelOwner<'a> {
-    fn new(models: &'a mut ModelStore) -> Self {
+impl ProofCollectionBrowserScopeBoxSelectModelAccess for ModelStore {
+    fn update<R>(
+        &mut self,
+        model: &Model<ProofCollectionBoxSelectState>,
+        update: impl FnOnce(&mut ProofCollectionBoxSelectState) -> R,
+    ) -> Option<R> {
+        ModelStore::update(self, model, update).ok()
+    }
+}
+
+impl ProofCollectionBrowserScopeBoxSelectModelAccess for ActionCx<'_> {
+    fn update<R>(
+        &mut self,
+        model: &Model<ProofCollectionBoxSelectState>,
+        update: impl FnOnce(&mut ProofCollectionBoxSelectState) -> R,
+    ) -> Option<R> {
+        self.update_model(model, update)
+    }
+}
+
+struct ProofCollectionBrowserScopeBoxSelectModelOwner<'a, M> {
+    models: &'a mut M,
+}
+
+impl<'a, M> ProofCollectionBrowserScopeBoxSelectModelOwner<'a, M>
+where
+    M: ProofCollectionBrowserScopeBoxSelectModelAccess,
+{
+    fn new(models: &'a mut M) -> Self {
         Self { models }
     }
 
@@ -54,7 +84,7 @@ impl<'a> ProofCollectionBrowserScopeBoxSelectModelOwner<'a> {
         model: &Model<ProofCollectionBoxSelectState>,
         f: impl FnOnce(&mut ProofCollectionBoxSelectState) -> R,
     ) -> Option<R> {
-        self.models.update(model, f).ok()
+        self.models.update(model, f)
     }
 
     fn begin_session(
@@ -102,7 +132,7 @@ impl<'a> ProofCollectionBrowserScopeBoxSelectModelOwner<'a> {
 }
 
 pub(super) fn install_collection_browser_scope_box_select_runtime(
-    cx: &mut ElementContext<'_, KernelApp>,
+    cx: &mut ElementContext<'_>,
     models: ProofCollectionBrowserScopeBoxSelectRuntimeModels,
     state: ProofCollectionBrowserScopeBoxSelectRuntimeState,
     before_box_select_pointer_up: BeforeCollectionBrowserScopeBoxSelectPointerUp,
@@ -122,31 +152,30 @@ pub(super) fn install_collection_browser_scope_box_select_runtime(
     let collection_keys_for_move = state.collection_keys.clone();
     let collection_keys_for_up = state.collection_keys;
 
-    cx.pointer_region_on_pointer_down(Arc::new(move |host, acx, down| {
+    cx.pointer_region_on_pointer_down(Arc::new(move |action_cx, down| {
         if down.button != MouseButton::Left {
             return false;
         }
 
-        host.request_focus(acx.target);
+        action_cx.request_focus_self();
         if !proof_collection_browser_scope_box_select_can_start_from_down(&down) {
             return false;
         }
 
-        let baseline_selected = host
-            .models_mut()
-            .read(&selection_model_for_down, |state| state.selected().to_vec())
+        let baseline_selected = action_cx
+            .read_model(&selection_model_for_down, |state| state.selected().to_vec())
             .unwrap_or_default();
         let session =
             proof_collection_browser_scope_box_select_session_from_down(&down, baseline_selected);
-        ProofCollectionBrowserScopeBoxSelectModelOwner::new(host.models_mut())
+        ProofCollectionBrowserScopeBoxSelectModelOwner::new(action_cx.as_action())
             .begin_session(&box_select_model_for_down, session);
-        host.capture_pointer();
-        host.notify(acx);
+        action_cx.capture_pointer();
+        action_cx.notify();
         true
     }));
 
-    cx.pointer_region_on_pointer_move(Arc::new(move |host, acx, mv| {
-        let session = ProofCollectionBrowserScopeBoxSelectModelOwner::new(host.models_mut())
+    cx.pointer_region_on_pointer_move(Arc::new(move |action_cx, mv| {
+        let session = ProofCollectionBrowserScopeBoxSelectModelOwner::new(action_cx.as_action())
             .session_for_move(&box_select_model_for_move, &mv);
 
         let Some(session) = session else {
@@ -154,7 +183,7 @@ pub(super) fn install_collection_browser_scope_box_select_runtime(
         };
 
         publish_collection_browser_scope_box_select_threshold_selection(
-            host,
+            action_cx,
             &selection_model_for_move,
             &keyboard_model_for_move,
             &collection_keys_for_move,
@@ -162,26 +191,26 @@ pub(super) fn install_collection_browser_scope_box_select_runtime(
             &session,
         );
 
-        host.notify(acx);
+        action_cx.notify();
         true
     }));
 
-    cx.pointer_region_on_pointer_up(Arc::new(move |host, acx, up| {
-        if before_box_select_pointer_up(host, acx, &up) {
+    cx.pointer_region_on_pointer_up(Arc::new(move |action_cx, up| {
+        if before_box_select_pointer_up(action_cx, &up) {
             return true;
         }
 
-        let session = ProofCollectionBrowserScopeBoxSelectModelOwner::new(host.models_mut())
+        let session = ProofCollectionBrowserScopeBoxSelectModelOwner::new(action_cx.as_action())
             .session_for_up(&box_select_model_for_up, &up);
 
         let Some(session) = session else {
             return false;
         };
 
-        host.release_pointer_capture();
+        action_cx.release_pointer_capture();
         if session.threshold_met {
             publish_collection_browser_scope_box_select_threshold_selection(
-                host,
+                action_cx,
                 &selection_model_for_up,
                 &keyboard_model_for_up,
                 &collection_keys_for_up,
@@ -189,7 +218,7 @@ pub(super) fn install_collection_browser_scope_box_select_runtime(
                 &session,
             );
         } else if !session.append_mode {
-            ProofCollectionModelOwner::new(host.models_mut()).apply_navigation(
+            ProofCollectionModelOwner::new(action_cx.as_action()).apply_navigation(
                 &selection_model_for_up,
                 &keyboard_model_for_clear,
                 ImUiMultiSelectState::default(),
@@ -197,22 +226,22 @@ pub(super) fn install_collection_browser_scope_box_select_runtime(
             );
         }
 
-        host.notify(acx);
+        action_cx.notify();
         true
     }));
 
-    cx.pointer_region_on_pointer_cancel(Arc::new(move |host, _acx, cancel| {
-        let cleared = ProofCollectionBrowserScopeBoxSelectModelOwner::new(host.models_mut())
+    cx.pointer_region_on_pointer_cancel(Arc::new(move |action_cx, cancel| {
+        let cleared = ProofCollectionBrowserScopeBoxSelectModelOwner::new(action_cx.as_action())
             .cancel_pointer(&box_select_model_for_cancel, &cancel);
         if cleared {
-            host.release_pointer_capture();
+            action_cx.release_pointer_capture();
         }
         cleared
     }));
 }
 
 fn publish_collection_browser_scope_box_select_threshold_selection(
-    host: &mut dyn UiPointerActionHost,
+    action_cx: &mut PointerActionCx<'_>,
     selection_model: &Model<ImUiMultiSelectState<Arc<str>>>,
     keyboard_model: &Model<ProofCollectionKeyboardState>,
     collection_keys: &[Arc<str>],
@@ -228,7 +257,7 @@ fn publish_collection_browser_scope_box_select_threshold_selection(
     let next_keyboard = ProofCollectionKeyboardState {
         active_id: next_selection.first_selected().cloned(),
     };
-    ProofCollectionModelOwner::new(host.models_mut()).apply_navigation(
+    ProofCollectionModelOwner::new(action_cx.as_action()).apply_navigation(
         selection_model,
         keyboard_model,
         next_selection,

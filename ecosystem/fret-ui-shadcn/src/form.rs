@@ -9,8 +9,8 @@
 //!   multi-child inputs keep a small compatibility fallback without `FieldContent`'s fill defaults.
 //! - `FormMessage` maps to `FieldError` (destructive text).
 
+use fret_ui::ElementContext;
 use fret_ui::element::{AnyElement, ColumnProps, CrossAlign};
-use fret_ui::{ElementContext, UiHost};
 
 #[path = "form_field.rs"]
 mod form_field;
@@ -36,7 +36,7 @@ impl FormControl {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let mut children = self.children;
         if children.len() == 1 {
             return children.pop().expect("single-child form control");
@@ -58,8 +58,8 @@ mod tests {
 
     use std::mem::discriminant;
 
-    use fret_app::App;
     use fret_core::{AppWindowId, Point, Px, Rect, Size};
+    use fret_runtime::Application;
     use fret_runtime::Model;
     use fret_ui::element::{ElementKind, LayoutStyle, Length, SpacingLength};
     use fret_ui_kit::LayoutRefinement;
@@ -90,7 +90,7 @@ mod tests {
     #[test]
     fn form_control_is_slot_like_for_single_child() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
 
         let model: Model<String> = app.models_mut().insert(String::new());
@@ -140,7 +140,7 @@ mod tests {
     #[test]
     fn form_control_multi_child_fallback_drops_field_content_fill_defaults() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let wrapped = fret_ui::elements::with_element_cx(
             &mut app,

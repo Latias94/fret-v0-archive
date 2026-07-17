@@ -6,9 +6,9 @@ use crate::declarative::prelude::*;
 
 const SCROLL_CONSUMED_EPS: f32 = 0.001;
 
-pub(super) fn handle_scrollbar<H: UiHost>(
+pub(super) fn handle_scrollbar(
     this: &mut ElementHostWidget,
-    cx: &mut EventCx<'_, H>,
+    cx: &mut EventCx<'_>,
     window: AppWindowId,
     props: crate::element::ScrollbarProps,
     event: &Event,
@@ -21,7 +21,7 @@ pub(super) fn handle_scrollbar<H: UiHost>(
     let handle_key = handle.binding_key();
     let scroll_target = props.scroll_target;
 
-    let invalidate_scroll_target = |cx: &mut EventCx<'_, H>| {
+    let invalidate_scroll_target = |cx: &mut EventCx<'_>| {
         if let Some(target) = scroll_target {
             cx.invalidate_scroll_target(target);
         }

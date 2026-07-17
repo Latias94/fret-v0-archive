@@ -8,13 +8,13 @@ use std::sync::Arc;
 
 use fret_core::{Edges, Px, SemanticsRole};
 use fret_runtime::ActionId;
+use fret_ui::Theme;
 use fret_ui::action::OnActivate;
 use fret_ui::element::{
     AnyElement, ContainerProps, Overflow, PointerRegionProps, PressableA11y, PressableProps,
     SemanticsDecoration,
 };
 use fret_ui::elements::ElementContext;
-use fret_ui::{Theme, UiHost};
 use fret_ui_kit::command::ElementCommandGatingExt as _;
 use fret_ui_kit::declarative::action_hooks::ActionHooksExt as _;
 use fret_ui_kit::declarative::chrome::control_chrome_pressable_with_id_props;
@@ -159,10 +159,10 @@ impl Card {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost, I>(
+    pub fn into_element<I>(
         self,
-        cx: &mut ElementContext<'_, H>,
-        content: impl FnOnce(&mut ElementContext<'_, H>) -> I,
+        cx: &mut ElementContext<'_>,
+        content: impl FnOnce(&mut ElementContext<'_>) -> I,
     ) -> AnyElement
     where
         I: IntoIterator<Item = AnyElement>,
@@ -342,7 +342,7 @@ impl Card {
                     props.layout.size.width = fret_ui::element::Length::Fill;
                     props.layout.size.height = fret_ui::element::Length::Fill;
                     cx.pointer_region(props, move |cx| {
-                        cx.pointer_region_on_pointer_down(Arc::new(|_host, _cx, _down| false));
+                        cx.pointer_region_on_pointer_down(Arc::new(|_action_cx, _down| false));
 
                         let overlay = material_ink_layer_for_pressable(
                             cx,

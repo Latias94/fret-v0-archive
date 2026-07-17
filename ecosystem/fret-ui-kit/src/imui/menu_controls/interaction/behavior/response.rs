@@ -1,11 +1,11 @@
+use fret_ui::ElementContext;
 use fret_ui::element::PressableState;
 use fret_ui::elements::GlobalElementId;
-use fret_ui::{ElementContext, UiHost};
 
 use crate::imui::{KEY_CLICKED, ResponseExt, active_trigger_behavior};
 
-pub(in crate::imui::menu_controls::interaction) fn populate_menu_item_response<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(in crate::imui::menu_controls::interaction) fn populate_menu_item_response(
+    cx: &mut ElementContext<'_>,
     id: GlobalElementId,
     state: PressableState,
     behavior: &active_trigger_behavior::ActiveTriggerBehavior,

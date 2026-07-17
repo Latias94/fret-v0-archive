@@ -1,6 +1,6 @@
 use super::super::*;
 
-impl<H: UiHost> UiTree<H> {
+impl UiTree {
     pub fn debug_cache_root_stats(&self) -> Vec<UiDebugCacheRootStats> {
         if !self.debug_enabled {
             return Vec::new();

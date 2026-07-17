@@ -3,9 +3,9 @@ use crate::declarative::prelude::*;
 
 const SCROLL_CONSUMED_EPS: f32 = 0.001;
 
-pub(super) fn handle_wheel_region<H: UiHost>(
+pub(super) fn handle_wheel_region(
     _this: &mut ElementHostWidget,
-    cx: &mut EventCx<'_, H>,
+    cx: &mut EventCx<'_>,
     window: AppWindowId,
     props: crate::element::WheelRegionProps,
     event: &Event,

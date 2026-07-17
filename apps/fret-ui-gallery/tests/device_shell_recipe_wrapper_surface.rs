@@ -130,11 +130,11 @@ fn shadcn_private_adaptive_shell_seam_stays_internal_and_narrow() {
     }
 
     assert!(
-        helper.contains("pub(crate) fn resolve_device_shell_mode<H: UiHost>("),
+        helper.contains("pub(crate) fn resolve_device_shell_mode("),
         "adaptive shell helper should keep a crate-private mode resolver seam",
     );
     assert!(
-        helper.contains("pub(crate) fn is_desktop_shell<H: UiHost>("),
+        helper.contains("pub(crate) fn is_desktop_shell("),
         "adaptive shell helper should stay on a crate-private callable seam",
     );
     for forbidden in [

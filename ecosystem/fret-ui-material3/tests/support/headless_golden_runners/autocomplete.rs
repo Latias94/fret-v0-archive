@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use fret_core::{AppWindowId, KeyCode, NodeId, Point, Px, Rect, Size, UiServices};
-use fret_runtime::{ModelHost, PlatformCapabilities};
+use fret_runtime::PlatformCapabilities;
 use fret_ui::{UiTree, element::ContainerProps};
 
 use super::{MATERIAL3_HEADLESS_SCALE_FACTORS_V1, MATERIAL3_HEADLESS_SCHEMES_V1, scale_segment};
@@ -12,7 +12,7 @@ use crate::support::{
         settle_material3_overlay_scene_snapshot_v1, write_or_assert_material3_suite_for_test_v1,
     },
     headless_autocomplete_cases::load_material3_autocomplete_golden_suite_v1,
-    host::{FakeUiServices, TestHost},
+    host::{Application, FakeUiServices},
     layout::with_padding,
     theme::apply_material_theme,
 };
@@ -42,72 +42,71 @@ pub(crate) fn run_material3_headless_autocomplete_suite_goldens_v1() {
 
             // Closed scene: show both variants so token drift is visible.
             {
-                let mut app = TestHost::default();
+                let mut app = Application::default();
                 app.set_global(PlatformCapabilities::default());
                 apply_material_theme(&mut app, mode, variant);
 
                 let window = AppWindowId::default();
                 let mut services = FakeUiServices;
-                let mut ui: UiTree<TestHost> = UiTree::new();
+                let mut ui: UiTree = UiTree::new();
                 ui.set_window(window);
 
                 let outlined_model = app.models_mut().insert(String::new());
                 let filled_model = app.models_mut().insert(String::new());
                 let items = autocomplete_items.clone();
 
-                let render = move |ui: &mut UiTree<TestHost>,
-                                   app: &mut TestHost,
-                                   services: &mut dyn UiServices| {
-                    fret_ui::declarative::render_root(
-                        ui,
-                        app,
-                        services,
-                        window,
-                        bounds,
-                        "root",
-                        |cx| {
-                            let mut column = FlexProps::default();
-                            column.direction = fret_core::Axis::Vertical;
-                            column.gap = fret_ui::element::SpacingLength::Px(Px(16.0));
-                            let outlined = Autocomplete::new(outlined_model.clone())
-                                .variant(AutocompleteVariant::Outlined)
-                                .label("Outlined")
-                                .placeholder("Type to search")
-                                .items(items.clone())
-                                .a11y_label("outlined autocomplete")
-                                .test_id("material3-ac-outlined")
-                                .into_element(cx);
-                            let outlined = cx.container(
-                                {
-                                    let mut props = ContainerProps::default();
-                                    props.layout.size.width = Length::Px(Px(360.0));
-                                    props
-                                },
-                                move |_cx| vec![outlined],
-                            );
+                let render =
+                    move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
+                        fret_ui::declarative::render_root(
+                            ui,
+                            app,
+                            services,
+                            window,
+                            bounds,
+                            "root",
+                            |cx| {
+                                let mut column = FlexProps::default();
+                                column.direction = fret_core::Axis::Vertical;
+                                column.gap = fret_ui::element::SpacingLength::Px(Px(16.0));
+                                let outlined = Autocomplete::new(outlined_model.clone())
+                                    .variant(AutocompleteVariant::Outlined)
+                                    .label("Outlined")
+                                    .placeholder("Type to search")
+                                    .items(items.clone())
+                                    .a11y_label("outlined autocomplete")
+                                    .test_id("material3-ac-outlined")
+                                    .into_element(cx);
+                                let outlined = cx.container(
+                                    {
+                                        let mut props = ContainerProps::default();
+                                        props.layout.size.width = Length::Px(Px(360.0));
+                                        props
+                                    },
+                                    move |_cx| vec![outlined],
+                                );
 
-                            let filled = Autocomplete::new(filled_model.clone())
-                                .variant(AutocompleteVariant::Filled)
-                                .label("Filled")
-                                .placeholder("Type to search")
-                                .items(items.clone())
-                                .a11y_label("filled autocomplete")
-                                .test_id("material3-ac-filled")
-                                .into_element(cx);
-                            let filled = cx.container(
-                                {
-                                    let mut props = ContainerProps::default();
-                                    props.layout.size.width = Length::Px(Px(360.0));
-                                    props
-                                },
-                                move |_cx| vec![filled],
-                            );
+                                let filled = Autocomplete::new(filled_model.clone())
+                                    .variant(AutocompleteVariant::Filled)
+                                    .label("Filled")
+                                    .placeholder("Type to search")
+                                    .items(items.clone())
+                                    .a11y_label("filled autocomplete")
+                                    .test_id("material3-ac-filled")
+                                    .into_element(cx);
+                                let filled = cx.container(
+                                    {
+                                        let mut props = ContainerProps::default();
+                                        props.layout.size.width = Length::Px(Px(360.0));
+                                        props
+                                    },
+                                    move |_cx| vec![filled],
+                                );
 
-                            let content = cx.flex(column, |_cx| vec![outlined, filled]);
-                            vec![with_padding(cx, Px(24.0), content)]
-                        },
-                    )
-                };
+                                let content = cx.flex(column, |_cx| vec![outlined, filled]);
+                                vec![with_padding(cx, Px(24.0), content)]
+                            },
+                        )
+                    };
 
                 let message = format!(
                     "expected the Material3 autocomplete closed scene to be stable after animations settle ({label}, {scale})"
@@ -133,72 +132,71 @@ pub(crate) fn run_material3_headless_autocomplete_suite_goldens_v1() {
                 let case_name = case.id();
                 let focus_test_id = case.focus_test_id();
 
-                let mut app = TestHost::default();
+                let mut app = Application::default();
                 app.set_global(PlatformCapabilities::default());
                 apply_material_theme(&mut app, mode, variant);
 
                 let window = AppWindowId::default();
                 let mut services = FakeUiServices;
-                let mut ui: UiTree<TestHost> = UiTree::new();
+                let mut ui: UiTree = UiTree::new();
                 ui.set_window(window);
 
                 let outlined_model = app.models_mut().insert(String::new());
                 let filled_model = app.models_mut().insert(String::new());
                 let items = autocomplete_items.clone();
 
-                let render = move |ui: &mut UiTree<TestHost>,
-                                   app: &mut TestHost,
-                                   services: &mut dyn UiServices| {
-                    fret_ui::declarative::render_root(
-                        ui,
-                        app,
-                        services,
-                        window,
-                        bounds,
-                        "root",
-                        |cx| {
-                            let mut column = FlexProps::default();
-                            column.direction = fret_core::Axis::Vertical;
-                            column.gap = fret_ui::element::SpacingLength::Px(Px(16.0));
-                            let outlined = Autocomplete::new(outlined_model.clone())
-                                .variant(AutocompleteVariant::Outlined)
-                                .label("Outlined")
-                                .placeholder("Type to search")
-                                .items(items.clone())
-                                .a11y_label("outlined autocomplete")
-                                .test_id("material3-ac-outlined")
-                                .into_element(cx);
-                            let outlined = cx.container(
-                                {
-                                    let mut props = ContainerProps::default();
-                                    props.layout.size.width = Length::Px(Px(360.0));
-                                    props
-                                },
-                                move |_cx| vec![outlined],
-                            );
+                let render =
+                    move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
+                        fret_ui::declarative::render_root(
+                            ui,
+                            app,
+                            services,
+                            window,
+                            bounds,
+                            "root",
+                            |cx| {
+                                let mut column = FlexProps::default();
+                                column.direction = fret_core::Axis::Vertical;
+                                column.gap = fret_ui::element::SpacingLength::Px(Px(16.0));
+                                let outlined = Autocomplete::new(outlined_model.clone())
+                                    .variant(AutocompleteVariant::Outlined)
+                                    .label("Outlined")
+                                    .placeholder("Type to search")
+                                    .items(items.clone())
+                                    .a11y_label("outlined autocomplete")
+                                    .test_id("material3-ac-outlined")
+                                    .into_element(cx);
+                                let outlined = cx.container(
+                                    {
+                                        let mut props = ContainerProps::default();
+                                        props.layout.size.width = Length::Px(Px(360.0));
+                                        props
+                                    },
+                                    move |_cx| vec![outlined],
+                                );
 
-                            let filled = Autocomplete::new(filled_model.clone())
-                                .variant(AutocompleteVariant::Filled)
-                                .label("Filled")
-                                .placeholder("Type to search")
-                                .items(items.clone())
-                                .a11y_label("filled autocomplete")
-                                .test_id("material3-ac-filled")
-                                .into_element(cx);
-                            let filled = cx.container(
-                                {
-                                    let mut props = ContainerProps::default();
-                                    props.layout.size.width = Length::Px(Px(360.0));
-                                    props
-                                },
-                                move |_cx| vec![filled],
-                            );
+                                let filled = Autocomplete::new(filled_model.clone())
+                                    .variant(AutocompleteVariant::Filled)
+                                    .label("Filled")
+                                    .placeholder("Type to search")
+                                    .items(items.clone())
+                                    .a11y_label("filled autocomplete")
+                                    .test_id("material3-ac-filled")
+                                    .into_element(cx);
+                                let filled = cx.container(
+                                    {
+                                        let mut props = ContainerProps::default();
+                                        props.layout.size.width = Length::Px(Px(360.0));
+                                        props
+                                    },
+                                    move |_cx| vec![filled],
+                                );
 
-                            let content = cx.flex(column, |_cx| vec![outlined, filled]);
-                            vec![with_padding(cx, Px(24.0), content)]
-                        },
-                    )
-                };
+                                let content = cx.flex(column, |_cx| vec![outlined, filled]);
+                                vec![with_padding(cx, Px(24.0), content)]
+                            },
+                        )
+                    };
 
                 run_overlay_frame_scaled(
                     &mut ui,

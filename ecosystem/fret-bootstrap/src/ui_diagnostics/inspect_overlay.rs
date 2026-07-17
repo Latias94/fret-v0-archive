@@ -1,6 +1,6 @@
-use fret_app::App;
-use fret_app::Effect;
 use fret_core::AppWindowId;
+use fret_runtime::Application;
+use fret_runtime::Effect;
 
 use super::UiDiagnosticsService;
 use super::inspect_explain::build_inspect_explainability_lines;
@@ -10,7 +10,7 @@ use super::selector::SemanticsIndex;
 
 #[cfg(feature = "diagnostics")]
 fn apply_diag_inspect_overlay_layer_policy(
-    ui: &mut fret_ui::UiTree<App>,
+    ui: &mut fret_ui::UiTree,
     root_node: fret_core::NodeId,
     visible: bool,
 ) {
@@ -35,8 +35,8 @@ fn apply_diag_inspect_overlay_layer_policy(
 
 #[cfg(feature = "diagnostics")]
 pub(crate) fn render_diag_inspect_overlay(
-    ui: &mut fret_ui::UiTree<App>,
-    app: &mut App,
+    ui: &mut fret_ui::UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     window: AppWindowId,
     bounds: fret_core::Rect,

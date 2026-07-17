@@ -1,10 +1,10 @@
-use fret_app::App;
 use fret_core::{
     AppWindowId, Event, FrameId, Modifiers, MouseButton, PathCommand, PathConstraints, PathId,
     PathMetrics, PathService, PathStyle, Point, PointerEvent, PointerType, Px, Rect, SemanticsRole,
     Size as CoreSize, SvgId, SvgService, TextBlobId, TextConstraints, TextMetrics, TextService,
     UiServices,
 };
+use fret_runtime::Application;
 use fret_runtime::{Effect, Model};
 use fret_ui::Theme;
 use fret_ui::element::{LayoutStyle, Length, PressableA11y, PressableProps};
@@ -72,8 +72,8 @@ impl fret_core::MaterialService for FakeServices {
 }
 
 fn deliver_all_timers_from_effects(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn UiServices,
 ) {
     let effects = app.flush_effects();
@@ -89,7 +89,12 @@ fn deliver_all_timers_from_effects(
     }
 }
 
-fn right_click_at(ui: &mut UiTree<App>, app: &mut App, services: &mut dyn UiServices, pos: Point) {
+fn right_click_at(
+    ui: &mut UiTree,
+    app: &mut Application,
+    services: &mut dyn UiServices,
+    pos: Point,
+) {
     ui.dispatch_event(
         app,
         services,
@@ -118,8 +123,8 @@ fn right_click_at(ui: &mut UiTree<App>, app: &mut App, services: &mut dyn UiServ
 }
 
 fn render_frame(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     window: AppWindowId,
     bounds: Rect,
@@ -184,8 +189,8 @@ fn render_frame(
 #[test]
 fn context_menu_content_height_clamps_to_available_height() {
     let window = AppWindowId::default();
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
 

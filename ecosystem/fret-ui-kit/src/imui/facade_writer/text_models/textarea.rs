@@ -1,6 +1,6 @@
 use super::super::*;
 
-impl<'cx, 'a, H: UiHost> ImUiFacade<'cx, 'a, H> {
+impl<'cx, 'a, H> ImUiFacade<'cx, 'a, H> {
     pub fn textarea_model(&mut self, model: &fret_runtime::Model<String>) -> ResponseExt {
         self.textarea_model_with_options(model, TextAreaOptions::default())
     }

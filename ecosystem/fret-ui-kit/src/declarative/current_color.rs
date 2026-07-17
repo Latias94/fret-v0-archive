@@ -10,13 +10,13 @@
 //! can inherit the resolved foreground color without each callsite manually threading tokens.
 
 use crate::ColorRef;
+use fret_ui::ElementContext;
 use fret_ui::Theme;
-use fret_ui::{ElementContext, UiHost};
 
 /// Returns the nearest inherited `currentColor` for the current element scope stack.
 ///
 /// When unset, callers should apply their own fallback (typically a theme token).
-pub fn inherited_current_color<H: UiHost>(cx: &ElementContext<'_, H>) -> Option<ColorRef> {
+pub fn inherited_current_color(cx: &ElementContext<'_>) -> Option<ColorRef> {
     cx.provided::<ColorRef>().cloned()
 }
 
@@ -24,10 +24,10 @@ pub fn inherited_current_color<H: UiHost>(cx: &ElementContext<'_, H>) -> Option<
 ///
 /// Nested calls restore the previous value on exit.
 #[track_caller]
-pub fn with_current_color_provider<H: UiHost, R>(
-    cx: &mut ElementContext<'_, H>,
+pub fn with_current_color_provider<R>(
+    cx: &mut ElementContext<'_>,
     color: ColorRef,
-    f: impl FnOnce(&mut ElementContext<'_, H>) -> R,
+    f: impl FnOnce(&mut ElementContext<'_>) -> R,
 ) -> R {
     cx.provide(color, f)
 }
@@ -38,8 +38,8 @@ pub fn with_current_color_provider<H: UiHost, R>(
 /// This stamps the returned subtree root directly, so fill/shrink/sibling flow semantics remain
 /// owned by the original element.
 #[track_caller]
-pub fn scope_element<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn scope_element(
+    cx: &mut ElementContext<'_>,
     color: ColorRef,
     child: fret_ui::element::AnyElement,
 ) -> fret_ui::element::AnyElement {
@@ -54,10 +54,10 @@ pub fn scope_element<H: UiHost>(
 /// extra wrapper node. The closure also runs with `color` installed as the authoring-time
 /// `currentColor` provider so nested builders can read it via [`inherited_current_color`].
 #[track_caller]
-pub fn scope_children<H: UiHost, I>(
-    cx: &mut ElementContext<'_, H>,
+pub fn scope_children<I>(
+    cx: &mut ElementContext<'_>,
     color: ColorRef,
-    f: impl FnOnce(&mut ElementContext<'_, H>) -> I,
+    f: impl FnOnce(&mut ElementContext<'_>) -> I,
 ) -> Vec<fret_ui::element::AnyElement>
 where
     I: IntoIterator<Item = fret_ui::element::AnyElement>,
@@ -76,8 +76,8 @@ where
 mod tests {
     use super::*;
 
-    use fret_app::App;
     use fret_core::{AppWindowId, Point, Px, Rect, Size};
+    use fret_runtime::Application;
 
     fn bounds() -> Rect {
         Rect::new(Point::new(Px(0.0), Px(0.0)), Size::new(Px(10.0), Px(10.0)))
@@ -86,7 +86,7 @@ mod tests {
     #[test]
     fn current_color_provider_inherits_and_restores() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         fret_ui::elements::with_element_cx(&mut app, window, bounds(), "test", |cx| {
             assert!(inherited_current_color(cx).is_none());
@@ -126,7 +126,7 @@ mod tests {
     #[test]
     fn scope_element_stamps_inherited_foreground_without_wrapper() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         fret_ui::elements::with_element_cx(&mut app, window, bounds(), "test", |cx| {
             let expected = fret_core::Color {
@@ -151,7 +151,7 @@ mod tests {
     #[test]
     fn scope_children_stamps_each_root_and_installs_provider() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         fret_ui::elements::with_element_cx(&mut app, window, bounds(), "test", |cx| {
             let expected = fret_core::Color {

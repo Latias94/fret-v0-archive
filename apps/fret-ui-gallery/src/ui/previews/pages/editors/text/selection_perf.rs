@@ -51,7 +51,7 @@ pub(in crate::ui) fn preview_text_selection_perf(
     let source_len = source.len();
 
     let on_wheel_state = state.clone();
-    let on_wheel: fret_ui::action::OnWheel = Arc::new(move |host, action_cx, wheel| {
+    let on_wheel: fret_ui::action::OnWheel = Arc::new(move |host, wheel| {
         let mut st = on_wheel_state.borrow_mut();
 
         let max_scroll = (st.content_height.0 - st.viewport_height.0).max(0.0);
@@ -62,7 +62,7 @@ pub(in crate::ui) fn preview_text_selection_perf(
         }
 
         host.invalidate(fret_ui::Invalidation::Paint);
-        host.request_redraw(action_cx.window);
+        host.request_redraw();
         true
     });
 

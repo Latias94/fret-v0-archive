@@ -13,19 +13,19 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
 
     let on_add_attachments: fret_ui::action::OnActivate = Arc::new({
         let attachments = attachments.clone();
-        move |host, action_cx, _reason| {
+        move |host, _reason| {
             let file = ui_ai::AttachmentFileData::new("att-0")
                 .filename("design.png")
                 .media_type("image/png")
                 .size_bytes(42_000);
             let item = ui_ai::AttachmentData::File(file);
-            let _ = host.models_mut().update(&attachments, |v| {
+            let _ = host.update_model(&attachments, |v| {
                 if v.iter().any(|x| x.id().as_ref() == "att-0") {
                     return;
                 }
                 v.push(item);
             });
-            host.notify(action_cx);
+            host.notify();
         }
     });
 

@@ -7,10 +7,10 @@ mod fixtures;
 #[test]
 fn fret_select_tracks_trigger_when_underlay_scrolls() {
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme(&mut app);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let mut services = StyleAwareServices::default();
@@ -29,7 +29,7 @@ fn fret_select_tracks_trigger_when_underlay_scrolls() {
 
     let trigger_test_id = "scroll-underlay-select-trigger";
 
-    let render = |cx: &mut ElementContext<'_, App>, open: &Model<bool>| {
+    let render = |cx: &mut ElementContext<'_>, open: &Model<bool>| {
         let value = value.clone();
         let open = open.clone();
         let scroll_handle = scroll_handle.clone();

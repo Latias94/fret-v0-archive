@@ -1,10 +1,10 @@
-use fret_app::App;
 use fret_core::{
     AppWindowId, Event, FrameId, Modifiers, MouseButton, Point, PointerEvent, PointerId,
     PointerType, Px, Rect, SemanticsRole, Size as CoreSize,
 };
 use fret_core::{PathCommand, PathConstraints, PathId, PathMetrics, PathService, PathStyle, SvgId};
 use fret_core::{SvgService, TextBlobId, TextConstraints, TextMetrics, TextService};
+use fret_runtime::Application;
 use fret_runtime::Model;
 use fret_ui::element::{LayoutStyle, Length, PressableA11y, PressableProps};
 use fret_ui::tree::UiTree;
@@ -69,8 +69,8 @@ impl fret_core::MaterialService for FakeServices {
 }
 
 fn render_frame(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     window: AppWindowId,
     bounds: Rect,
@@ -90,10 +90,10 @@ fn render_frame(
         "default-action-focus-on-pointer-down",
         move |cx| {
             let handler: fret_ui::action::OnPressablePointerDown =
-                Arc::new(move |host, _action_cx, _down| {
-                    let _ = host.models_mut().update(&clicked, |v| *v = true);
+                Arc::new(move |pointer_cx, _down| {
+                    let _ = pointer_cx.update_model(&clicked, |v| *v = true);
                     if prevent_default_focus {
-                        host.prevent_default(fret_runtime::DefaultAction::FocusOnPointerDown);
+                        pointer_cx.prevent_focus_on_pointer_down();
                     }
                     fret_ui::action::PressablePointerDownResult::SkipDefault
                 });
@@ -130,8 +130,8 @@ fn render_frame(
 }
 
 fn dispatch_left_mouse_down(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
 ) {
     ui.dispatch_event(
@@ -151,8 +151,8 @@ fn dispatch_left_mouse_down(
 #[test]
 fn pressable_skip_default_still_triggers_default_focus_on_pointer_down() {
     let window = AppWindowId::default();
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices::default();
 
@@ -188,8 +188,8 @@ fn pressable_skip_default_still_triggers_default_focus_on_pointer_down() {
 #[test]
 fn pressable_skip_default_can_prevent_default_focus_on_pointer_down() {
     let window = AppWindowId::default();
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices::default();
 

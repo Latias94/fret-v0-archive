@@ -1,9 +1,9 @@
 use fret_core::Px;
 use fret_ui::element::{AnyElement, ContainerProps, InsetStyle, Length, Overflow, PositionStyle};
-use fret_ui::{ElementContext, GlobalElementId, UiHost};
+use fret_ui::{ElementContext, GlobalElementId};
 
-pub(super) fn floating_layer_shell<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn floating_layer_shell(
+    cx: &mut ElementContext<'_>,
     layer_id: GlobalElementId,
     windows_sorted: Vec<AnyElement>,
 ) -> AnyElement {

@@ -14,19 +14,16 @@ mod act {
     fret::actions!([ToggleAllRows = "ui-gallery.checkbox.table.toggle_all_rows.v1"]);
 }
 
-fn table_cell_text<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-    text: impl Into<Arc<str>>,
-) -> AnyElement {
+fn table_cell_text(cx: &mut ElementContext<'_>, text: impl Into<Arc<str>>) -> AnyElement {
     fret_ui_kit::declarative::text::text_table_cell(cx, text)
 }
 
-fn table_row<H: UiHost>(
+fn table_row(
     id: &'static str,
     role: &'static str,
     checked: Model<bool>,
     test_id: &'static str,
-) -> impl IntoUiElement<H> + use<H> {
+) -> impl IntoUiElement + use<> {
     shadcn::table_row(3, move |cx| {
         ui::children![
             cx;
@@ -67,17 +64,17 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
     };
 
     ui::v_stack(|cx| {
-        cx.actions().models::<act::ToggleAllRows>({
+        cx.actions().handle::<act::ToggleAllRows>({
             let rows = rows.clone();
-            move |models| {
+            move |action_cx| {
                 let should_select_all = rows
                     .iter()
-                    .any(|row| models.read(row, |value| !*value).ok().unwrap_or(true));
+                    .any(|row| action_cx.read_model(row, |value| !*value).unwrap_or(true));
 
                 rows.iter().fold(false, |updated, row| {
-                    models
-                        .update(row, |value| *value = should_select_all)
-                        .is_ok()
+                    action_cx
+                        .update_model(row, |value| *value = should_select_all)
+                        .is_some()
                         || updated
                 })
             }

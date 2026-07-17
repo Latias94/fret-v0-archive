@@ -88,8 +88,8 @@ fn text_prepare_depends_on_width(
         || !matches!(align, fret_core::TextAlign::Start)
 }
 
-fn maybe_repair_text_layout_after_paint_prepare<H: UiHost>(
-    cx: &mut PaintCx<'_, H>,
+fn maybe_repair_text_layout_after_paint_prepare(
+    cx: &mut PaintCx<'_>,
     window: AppWindowId,
     layout: &crate::element::LayoutStyle,
     metrics: fret_core::TextMetrics,
@@ -122,7 +122,7 @@ fn pop_text_clip(scene: &mut fret_core::Scene) {
 }
 
 impl ElementHostWidget {
-    pub(super) fn paint_impl<H: UiHost + 'static>(&mut self, cx: &mut PaintCx<'_, H>) {
+    pub(super) fn paint_impl(&mut self, cx: &mut PaintCx<'_>) {
         let _element_id = self.element;
         let Some(window) = cx.window else {
             return;
@@ -1921,7 +1921,7 @@ impl ElementHostWidget {
                     cx.app,
                     window,
                     self.element,
-                    crate::managed_surface::ManagedSurfaceHooks::<H>::default,
+                    crate::managed_surface::ManagedSurfaceHooks::default,
                     |hooks| hooks.on_paint.clone(),
                 );
                 if let Some(on_paint) = on_paint {

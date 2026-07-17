@@ -5,7 +5,7 @@ use fret::{AppComponentCx, UiChild};
 use fret_ui_kit::declarative::text as decl_text;
 use fret_ui_shadcn::{facade as shadcn, prelude::*};
 
-fn stack<H: UiHost>(cx: &mut ElementContext<'_, H>, test_id: &'static str) -> AnyElement {
+fn stack(cx: &mut ElementContext<'_>, test_id: &'static str) -> AnyElement {
     let a = shadcn::Avatar::new([shadcn::AvatarFallback::new("A").into_element(cx)]);
     let b = shadcn::Avatar::new([shadcn::AvatarFallback::new("B").into_element(cx)]);
     let c = shadcn::Avatar::new([shadcn::AvatarFallback::new("C").into_element(cx)]);

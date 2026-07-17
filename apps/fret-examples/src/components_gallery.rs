@@ -2,7 +2,6 @@
 use anyhow::Context as _;
 use fret::advanced::view::{AppUiRenderRootState, render_root_with_app_ui};
 use fret::app::{TrackedStateExt as _, text};
-use fret_app::{App, CommandId, CommandMeta, Effect, Model, WhenExpr, WindowRequest};
 use fret_bootstrap::ui_diagnostics::UiDiagnosticsService;
 use fret_core::{
     AppWindowId, Corners, Edges, Event, FileDialogFilter, FileDialogOptions, FileDialogToken,
@@ -13,6 +12,7 @@ use fret_launch::{
     WinitHotReloadContext, WinitRenderContext, WinitRunnerConfig, WinitWindowContext,
 };
 use fret_markdown as markdown;
+use fret_runtime::{Application, CommandId, CommandMeta, Effect, Model, WhenExpr, WindowRequest};
 use fret_runtime::{ModelStore, PlatformCapabilities};
 use fret_ui::declarative;
 use fret_ui::element::{
@@ -33,7 +33,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 struct ComponentsGalleryWindowState {
-    ui: UiTree<App>,
+    ui: UiTree,
     app_ui_root: AppUiRenderRootState,
     root: Option<fret_core::NodeId>,
     items: Model<Vec<TreeItem>>,
@@ -122,11 +122,11 @@ impl ComponentsGalleryModelBundle {
 }
 
 impl ComponentsGalleryWindowState {
-    fn selected_theme_preset(&self, app: &App) -> Option<Arc<str>> {
+    fn selected_theme_preset(&self, app: &Application) -> Option<Arc<str>> {
         app.models().get_cloned(&self.theme_preset).flatten()
     }
 
-    fn overlays_open(&self, app: &App) -> bool {
+    fn overlays_open(&self, app: &Application) -> bool {
         app.models().get_copied(&self.select_open).unwrap_or(false)
             || app
                 .models()
@@ -201,19 +201,22 @@ impl<'a> ComponentsGalleryModelOwner<'a> {
 }
 
 fn components_gallery_set_last_action(
-    app: &mut App,
+    app: &mut Application,
     state: &ComponentsGalleryWindowState,
     action: impl Into<Arc<str>>,
 ) {
     let _ = ComponentsGalleryModelOwner::new(app.models_mut()).set_last_action(state, action);
 }
 
-fn components_gallery_open_command_palette(app: &mut App, state: &ComponentsGalleryWindowState) {
+fn components_gallery_open_command_palette(
+    app: &mut Application,
+    state: &ComponentsGalleryWindowState,
+) {
     ComponentsGalleryModelOwner::new(app.models_mut()).open_command_palette(state);
 }
 
 fn components_gallery_close_transient_surfaces(
-    app: &mut App,
+    app: &mut Application,
     state: &ComponentsGalleryWindowState,
 ) {
     ComponentsGalleryModelOwner::new(app.models_mut()).close_transient_surfaces(state);
@@ -226,7 +229,7 @@ struct ComponentsGalleryImportedFontAssetLayer {
 }
 
 fn ensure_components_gallery_imported_font_asset_resolver(
-    app: &mut App,
+    app: &mut Application,
 ) -> Arc<fret_fonts::ImportedFontAssetResolver> {
     let mut resolver = None;
     app.with_global_mut(
@@ -243,7 +246,7 @@ fn ensure_components_gallery_imported_font_asset_resolver(
 }
 
 fn components_gallery_install_imported_font_assets(
-    app: &mut App,
+    app: &mut Application,
     files: &[fret_core::file_dialog::FileDialogFileData],
 ) -> fret_fonts::ImportedFontAssetBatch {
     let batch = fret_fonts::build_imported_font_asset_batch(
@@ -258,7 +261,7 @@ fn components_gallery_install_imported_font_assets(
 }
 
 fn components_gallery_table_cell(
-    cx: &mut dyn fret_ui::ElementContextAccess<'_, App>,
+    cx: &mut dyn fret_ui::ElementContextAccess<'_>,
     col: &ColumnDef<u64>,
     row: &u64,
 ) -> fret_ui::element::AnyElement {
@@ -340,12 +343,12 @@ impl ComponentsGalleryDriver {
         (Self::sample_tree_items(), initial_state)
     }
 
-    fn build_ui(app: &mut App, window: AppWindowId) -> ComponentsGalleryWindowState {
+    fn build_ui(app: &mut Application, window: AppWindowId) -> ComponentsGalleryWindowState {
         let (items_value, initial_state) = Self::tree_items_for_demo();
         let models =
             ComponentsGalleryModelBundle::new(app.models_mut(), items_value, initial_state);
 
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         ui.set_view_cache_enabled(std::env::var_os("FRET_EXAMPLES_VIEW_CACHE").is_some());
         ui.set_debug_enabled(std::env::var_os("FRET_DIAG").is_some_and(|v| !v.is_empty()));
@@ -384,7 +387,7 @@ impl ComponentsGalleryDriver {
         }
     }
 
-    fn sync_gallery_shadcn_theme(app: &mut App, state: &mut ComponentsGalleryWindowState) {
+    fn sync_gallery_shadcn_theme(app: &mut Application, state: &mut ComponentsGalleryWindowState) {
         let preset = state.selected_theme_preset(app);
         if preset.as_deref() == state.applied_theme_preset.as_deref() {
             return;
@@ -418,7 +421,7 @@ impl ComponentsGalleryDriver {
     }
 
     fn render_gallery(
-        app: &mut App,
+        app: &mut Application,
         services: &mut dyn UiServices,
         window: AppWindowId,
         state: &mut ComponentsGalleryWindowState,
@@ -636,7 +639,7 @@ impl ComponentsGalleryDriver {
                 let padding = theme.metric_token("metric.padding.md");
                 let bg = theme.color_token("background");
 
-                vec![ui::v_flex(|cx: &mut ElementContext<'_, App>| {
+                vec![ui::v_flex(|cx: &mut ElementContext<'_>| {
                                  vec![
                                      text::chrome_title(cx, title),
                                      text::control_readout(cx, subtitle),
@@ -1551,7 +1554,7 @@ impl ComponentsGalleryDriver {
     }
 
     fn handle_tree_key_event(
-        app: &mut App,
+        app: &mut Application,
         items: Model<Vec<TreeItem>>,
         state: Model<TreeState>,
         event: &Event,
@@ -1657,11 +1660,11 @@ impl ComponentsGalleryDriver {
     }
 }
 
-fn init(_driver: &mut ComponentsGalleryDriver, _app: &mut App, _main_window: AppWindowId) {}
+fn init(_driver: &mut ComponentsGalleryDriver, _app: &mut Application, _main_window: AppWindowId) {}
 
 fn gpu_ready(
     _driver: &mut ComponentsGalleryDriver,
-    _app: &mut App,
+    _app: &mut Application,
     _context: &fret_render::WgpuContext,
     _renderer: &mut fret_render::Renderer,
 ) {
@@ -1669,7 +1672,7 @@ fn gpu_ready(
 
 fn create_window_state(
     _driver: &mut ComponentsGalleryDriver,
-    app: &mut App,
+    app: &mut Application,
     window: AppWindowId,
 ) -> ComponentsGalleryWindowState {
     ComponentsGalleryDriver::build_ui(app, window)
@@ -2097,7 +2100,7 @@ fn render(
 
 fn window_create_spec(
     _driver: &mut ComponentsGalleryDriver,
-    _app: &mut App,
+    _app: &mut Application,
     _request: &fret_app::CreateWindowRequest,
 ) -> Option<WindowCreateSpec> {
     None
@@ -2105,108 +2108,29 @@ fn window_create_spec(
 
 fn window_created(
     _driver: &mut ComponentsGalleryDriver,
-    _app: &mut App,
+    _app: &mut Application,
     _request: &fret_app::CreateWindowRequest,
     _new_window: AppWindowId,
 ) {
 }
 
-fn semantics_snapshot(
+fn published_semantics_snapshot(
     _driver: &mut ComponentsGalleryDriver,
-    _app: &mut App,
+    _app: &mut Application,
     _window: AppWindowId,
     state: &mut ComponentsGalleryWindowState,
-) -> Option<Arc<fret_core::SemanticsSnapshot>> {
-    state.ui.semantics_snapshot_arc()
+) -> Option<fret_core::PublishedSemanticsSnapshot> {
+    state.ui.request_semantics_snapshot_if_dirty();
+    state.ui.published_semantics_snapshot().cloned()
 }
 
-fn accessibility_focus(
+fn accessibility_action(
     _driver: &mut ComponentsGalleryDriver,
-    app: &mut App,
-    _window: AppWindowId,
+    app: &mut Application,
     state: &mut ComponentsGalleryWindowState,
-    target: fret_core::NodeId,
-) {
-    fret_ui_app::accessibility_actions::focus(&mut state.ui, app, target);
-}
-
-fn accessibility_invoke(
-    _driver: &mut ComponentsGalleryDriver,
-    app: &mut App,
-    services: &mut dyn UiServices,
-    _window: AppWindowId,
-    state: &mut ComponentsGalleryWindowState,
-    target: fret_core::NodeId,
-) {
-    fret_ui_app::accessibility_actions::invoke(&mut state.ui, app, services, target);
-}
-
-fn accessibility_set_value_text(
-    _driver: &mut ComponentsGalleryDriver,
-    app: &mut App,
-    services: &mut dyn UiServices,
-    _window: AppWindowId,
-    state: &mut ComponentsGalleryWindowState,
-    target: fret_core::NodeId,
-    value: &str,
-) {
-    fret_ui_app::accessibility_actions::set_value_text(&mut state.ui, app, services, target, value);
-}
-
-fn accessibility_set_value_numeric(
-    _driver: &mut ComponentsGalleryDriver,
-    app: &mut App,
-    services: &mut dyn UiServices,
-    _window: AppWindowId,
-    state: &mut ComponentsGalleryWindowState,
-    target: fret_core::NodeId,
-    value: f64,
-) {
-    fret_ui_app::accessibility_actions::set_value_numeric(
-        &mut state.ui,
-        app,
-        services,
-        target,
-        value,
-    );
-}
-
-fn accessibility_set_text_selection(
-    _driver: &mut ComponentsGalleryDriver,
-    app: &mut App,
-    services: &mut dyn UiServices,
-    _window: AppWindowId,
-    state: &mut ComponentsGalleryWindowState,
-    target: fret_core::NodeId,
-    anchor: u32,
-    focus: u32,
-) {
-    fret_ui_app::accessibility_actions::set_text_selection(
-        &mut state.ui,
-        app,
-        services,
-        target,
-        anchor,
-        focus,
-    );
-}
-
-fn accessibility_replace_selected_text(
-    _driver: &mut ComponentsGalleryDriver,
-    app: &mut App,
-    services: &mut dyn UiServices,
-    _window: AppWindowId,
-    state: &mut ComponentsGalleryWindowState,
-    target: fret_core::NodeId,
-    value: &str,
-) {
-    fret_ui_app::accessibility_actions::replace_selected_text(
-        &mut state.ui,
-        app,
-        services,
-        target,
-        value,
-    );
+    request: fret_core::SemanticsActionRequest,
+) -> fret_core::SemanticsActionOutcome {
+    state.ui.dispatch_accessibility_action(app, request)
 }
 
 fn configure_fn_driver_hooks(
@@ -2220,17 +2144,12 @@ fn configure_fn_driver_hooks(
     hooks.handle_command = Some(handle_command);
     hooks.window_create_spec = Some(window_create_spec);
     hooks.window_created = Some(window_created);
-    hooks.semantics_snapshot = Some(semantics_snapshot);
-    hooks.accessibility_focus = Some(accessibility_focus);
-    hooks.accessibility_invoke = Some(accessibility_invoke);
-    hooks.accessibility_set_value_text = Some(accessibility_set_value_text);
-    hooks.accessibility_set_value_numeric = Some(accessibility_set_value_numeric);
-    hooks.accessibility_set_text_selection = Some(accessibility_set_text_selection);
-    hooks.accessibility_replace_selected_text = Some(accessibility_replace_selected_text);
+    hooks.published_semantics_snapshot = Some(published_semantics_snapshot);
+    hooks.accessibility_action = Some(accessibility_action);
 }
 
-pub fn build_app() -> App {
-    let mut app = App::new();
+pub fn build_app() -> Application {
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     shadcn::themes::apply_shadcn_new_york(
         &mut app,
@@ -2315,7 +2234,7 @@ mod tests {
 
     #[test]
     fn components_gallery_local_font_import_installs_memory_asset_requests() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let files = vec![
             fret_core::file_dialog::FileDialogFileData {
                 name: "Acme Sans.ttf".to_string(),

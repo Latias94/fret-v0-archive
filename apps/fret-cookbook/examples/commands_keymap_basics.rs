@@ -8,6 +8,7 @@ use fret::commands::{
 };
 use fret::semantics::SemanticsRole;
 use fret::style::Space;
+use fret_runtime::Application;
 
 mod act {
     fret::actions!([
@@ -25,7 +26,7 @@ const TEST_ID_PANEL_STATE: &str = "cookbook.commands_keymap_basics.panel_state";
 const TEST_ID_PANEL_OPEN: &str = "cookbook.commands_keymap_basics.panel_open";
 const TEST_ID_PANEL: &str = "cookbook.commands_keymap_basics.panel";
 
-fn install_commands(app: &mut App) {
+fn install_commands(app: &mut Application) {
     let cmd: CommandId = act::TogglePanel.into();
     let meta = CommandMeta::new("Toggle panel")
         .with_description("Toggles a panel via a registered action ID + default keybinding.")
@@ -60,13 +61,14 @@ fn install_commands(app: &mut App) {
 
     // Ensure keybindings are installed after registering the command (the app may have already
     // installed defaults for previously-known commands during bootstrap).
-    install_command_default_keybindings_into_keymap(app);
+    install_command_default_keybindings_into_keymap(app)
+        .expect("command defaults require the application keymap Resource");
 }
 
 struct CommandsKeymapBasicsView;
 
 impl View for CommandsKeymapBasicsView {
-    fn init(_app: &mut App, _window: WindowId) -> Self {
+    fn init(_app: &mut Application, _window: WindowId) -> Self {
         Self
     }
 
@@ -148,7 +150,6 @@ impl View for CommandsKeymapBasicsView {
             "Panel: {}",
             if panel_open { "Open" } else { "Closed" }
         ))
-        .into_element_in(cx)
         .test_id(TEST_ID_PANEL_STATE);
         let panel_open_indicator = shadcn::Switch::from_checked(panel_open)
             .disabled(true)
@@ -228,7 +229,7 @@ impl View for CommandsKeymapBasicsView {
 
         cx.actions().availability::<act::TogglePanel>({
             let allow_command_available = allow_command;
-            move |_host, _acx| {
+            move |_action_cx| {
                 if allow_command_available {
                     CommandAvailability::Available
                 } else {

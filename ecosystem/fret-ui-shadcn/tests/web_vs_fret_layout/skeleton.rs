@@ -3,7 +3,7 @@ use fret_ui_shadcn::facade as shadcn;
 
 fn assert_skeleton_rects_match_web(
     web_name: &str,
-    layout: impl FnOnce(&mut fret_ui::ElementContext<'_, App>) -> Vec<AnyElement>,
+    layout: impl FnOnce(&mut fret_ui::ElementContext<'_>) -> Vec<AnyElement>,
 ) {
     let web = read_web_golden(web_name);
     let theme = web_theme(&web);

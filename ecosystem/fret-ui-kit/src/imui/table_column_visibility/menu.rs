@@ -1,5 +1,4 @@
 use fret_runtime::Model;
-use fret_ui::UiHost;
 
 use super::{
     ImUiTableColumnVisibilityState, TableColumnVisibilityHeaderContextMenuOptions,
@@ -15,10 +14,7 @@ pub(super) use identity::{menu_column_id, menu_test_id_suffix, visible_menu_labe
 pub use item::table_column_visibility_menu_item;
 pub use items::table_column_visibility_menu_items;
 
-pub fn table_column_visibility_header_context_menu<
-    H: UiHost,
-    W: UiWriterImUiFacadeExt<H> + ?Sized,
->(
+pub fn table_column_visibility_header_context_menu<H, W: UiWriterImUiFacadeExt<H> + ?Sized>(
     ui: &mut W,
     id: &str,
     table: &TableResponse,

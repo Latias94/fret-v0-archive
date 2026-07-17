@@ -22,7 +22,7 @@ impl crate::tree::BoundarySceneFragmentDebug for TestFragmentPlan {
 #[test]
 fn canvas_resolves_passive_text_style_and_foreground_from_current_scope() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -92,7 +92,7 @@ fn canvas_resolves_passive_text_style_and_foreground_from_current_scope() {
 fn canvas_paint_observation_replays_without_runtime_empty_deps_lookup_for_empty_siblings() {
     let mut app = TestHost::new();
     let model: Model<u32> = app.models_mut().insert(0);
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -149,7 +149,7 @@ fn canvas_paint_observation_replays_without_runtime_empty_deps_lookup_for_empty_
     assert_eq!(stats.paint_host_widget_observed_models_non_empty_calls, 1);
 
     ui.test_clear_node_invalidations(root);
-    let _ = model.update(&mut app, |value, _cx| *value += 1);
+    let _ = model.update(&mut *app, |value, _cx| *value += 1);
     let changed = app.take_changed_models();
     assert!(ui.propagate_model_changes(&mut app, &changed));
 }
@@ -157,7 +157,7 @@ fn canvas_paint_observation_replays_without_runtime_empty_deps_lookup_for_empty_
 #[test]
 fn canvas_resolved_passive_text_style_prefers_explicit_over_inherited() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -223,7 +223,7 @@ fn canvas_resolved_passive_text_style_prefers_explicit_over_inherited() {
 #[test]
 fn canvas_prepaint_hook_runs_before_paint_without_view_cache_root() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -273,7 +273,7 @@ fn canvas_prepaint_hook_runs_before_paint_without_view_cache_root() {
 #[test]
 fn canvas_prepaint_output_is_visible_to_canvas_paint() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -349,7 +349,7 @@ fn canvas_prepaint_output_is_visible_to_canvas_paint() {
 #[test]
 fn canvas_scene_fragment_is_boundary_owned_and_keyed_by_prepaint_key() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -476,7 +476,7 @@ fn canvas_scene_fragment_is_boundary_owned_and_keyed_by_prepaint_key() {
 #[test]
 fn canvas_prepaint_can_prepare_text_scene_fragment_before_paint() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -595,7 +595,7 @@ fn canvas_prepaint_can_prepare_text_scene_fragment_before_paint() {
 #[test]
 fn canvas_scene_chunk_manifest_is_frame_local_and_clears_when_no_chunk_is_painted() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -668,7 +668,7 @@ fn canvas_scene_chunk_manifest_is_frame_local_and_clears_when_no_chunk_is_painte
 #[test]
 fn canvas_hosts_text_and_releases_on_cleanup() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -742,7 +742,7 @@ fn canvas_hosts_text_and_releases_on_cleanup() {
 #[test]
 fn canvas_can_prepare_text_before_emitting_scene_text() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -824,7 +824,7 @@ fn canvas_can_prepare_text_before_emitting_scene_text() {
 #[test]
 fn canvas_hosts_path_and_releases_on_cleanup() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -900,7 +900,7 @@ fn canvas_hosts_path_and_releases_on_cleanup() {
 #[test]
 fn canvas_hosts_svg_and_releases_on_cleanup() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -972,7 +972,7 @@ fn canvas_hosts_svg_and_releases_on_cleanup() {
 #[test]
 fn canvas_scoped_ops_keep_scene_stacks_balanced() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -1035,7 +1035,7 @@ fn canvas_scoped_ops_keep_scene_stacks_balanced() {
 #[test]
 fn canvas_paint_only_animation_frame_keeps_view_cache_root_reusable() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_view_cache_enabled(true);

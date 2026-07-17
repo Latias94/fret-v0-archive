@@ -2,12 +2,12 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use fret::advanced::KernelApp;
 use fret::advanced::driver::UiAppBuilderAdvancedExt as _;
 use fret::app::prelude::*;
 use fret::style::{Color, ColorRef, Radius, Space, TextAlign};
 use fret_core::AppWindowId;
 use fret_render::{Renderer, RendererPerfFrameStore, WgpuContext};
+use fret_runtime::Application;
 use fret_runtime::{
     RunnerFrameDriveDiagnosticsStore, RunnerPresentDiagnosticsStore,
     RunnerSurfaceConfigDiagnosticsStore, WindowGlobalChangeDiagnosticsStore,
@@ -230,7 +230,7 @@ fn current_since_launch_ms() -> u64 {
 }
 
 fn capture_element_runtime_frame_sample(
-    app: &mut KernelApp,
+    app: &mut Application,
     window: AppWindowId,
 ) -> Option<ElementRuntimeFrameSample> {
     let snapshot = app
@@ -743,7 +743,7 @@ fn write_internal_report(path: &Path, payload: &serde_json::Value) {
     }
 }
 
-fn on_gpu_ready(app: &mut KernelApp, context: &WgpuContext, _renderer: &mut Renderer) {
+fn on_gpu_ready(app: &mut Application, context: &WgpuContext, _renderer: &mut Renderer) {
     let Some(config) = internal_gpu_sampling_config() else {
         return;
     };
@@ -1011,7 +1011,7 @@ struct HelloWorldCompareView {
 }
 
 impl View for HelloWorldCompareView {
-    fn init(_app: &mut KernelApp, window: AppWindowId) -> Self {
+    fn init(_app: &mut Application, window: AppWindowId) -> Self {
         remember_compare_window(window);
         Self {
             flags: CompareFlags::from_env(),
@@ -1102,7 +1102,7 @@ impl View for HelloWorldCompareView {
 
 fn hello_world_compare_root<'a, Cx>(cx: &mut Cx, panel_bg: Color, children: Vec<AnyElement>) -> Ui
 where
-    Cx: fret::app::ElementContextAccess<'a, KernelApp>,
+    Cx: fret::app::ElementContextAccess<'a>,
 {
     ui::v_flex(move |_cx| children)
         .w_full()

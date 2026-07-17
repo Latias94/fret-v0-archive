@@ -372,33 +372,28 @@ pub(in crate::ui) fn preview_virtual_list_torture(
         doc_layout::wrap_controls_row(cx, theme, Space::N2, |cx| {
             let jump_model = virtual_list_torture_jump.clone();
             let scroll_for_jump = virtual_list_torture_scroll.clone();
-            let on_jump: fret_ui::action::OnActivate = Arc::new(move |host, action_cx, _reason| {
+            let on_jump: fret_ui::action::OnActivate = Arc::new(move |host, _reason| {
                 let raw = host
-                    .models_mut()
-                    .get_cloned(&jump_model)
+                    .read_model(&jump_model, Clone::clone)
                     .unwrap_or_default();
                 let index = raw.trim().parse::<usize>().unwrap_or(0);
                 scroll_for_jump.scroll_to_item(index, fret_ui::scroll::ScrollStrategy::Start);
-                host.request_redraw(action_cx.window);
+                host.request_redraw();
             });
 
             let scroll_for_bottom = virtual_list_torture_scroll.clone();
-            let on_bottom: fret_ui::action::OnActivate =
-                Arc::new(move |host, action_cx, _reason| {
-                    scroll_for_bottom.scroll_to_bottom();
-                    host.request_redraw(action_cx.window);
-                });
+            let on_bottom: fret_ui::action::OnActivate = Arc::new(move |host, _reason| {
+                scroll_for_bottom.scroll_to_bottom();
+                host.request_redraw();
+            });
 
             let edit_row_for_clear = virtual_list_torture_edit_row.clone();
             let edit_text_for_clear = virtual_list_torture_edit_text.clone();
-            let on_clear_edit: fret_ui::action::OnActivate =
-                Arc::new(move |host, action_cx, _reason| {
-                    let _ = host.models_mut().update(&edit_row_for_clear, |v| *v = None);
-                    let _ = host
-                        .models_mut()
-                        .update(&edit_text_for_clear, |v| v.clear());
-                    host.request_redraw(action_cx.window);
-                });
+            let on_clear_edit: fret_ui::action::OnActivate = Arc::new(move |host, _reason| {
+                let _ = host.update_model(&edit_row_for_clear, |v| *v = None);
+                let _ = host.update_model(&edit_text_for_clear, |v| v.clear());
+                host.request_redraw();
+            });
 
             vec![
                 jump_input,
@@ -630,14 +625,13 @@ pub(in crate::ui) fn preview_virtual_list_torture(
                         let edit_row_for_activate = edit_row.clone();
                         let edit_text_for_activate = edit_text.clone();
                         let on_select_row: fret_ui::action::OnActivate =
-                            Arc::new(move |host, action_cx, _reason| {
+                            Arc::new(move |host, _reason| {
                                 let _ = host
-                                    .models_mut()
-                                    .update(&edit_row_for_activate, |v| *v = Some(index_u64));
-                                let _ = host.models_mut().update(&edit_text_for_activate, |v| {
+                                    .update_model(&edit_row_for_activate, |v| *v = Some(index_u64));
+                                let _ = host.update_model(&edit_text_for_activate, |v| {
                                     *v = format!("Row {index_u64}");
                                 });
-                                host.request_redraw(action_cx.window);
+                                host.request_redraw();
                             });
 
                         let (row_label, right, row_uses_content_flex) = if is_editing {
@@ -778,15 +772,14 @@ pub(in crate::ui) fn preview_virtual_list_torture(
                             let edit_row_for_activate = virtual_list_torture_edit_row.clone();
                             let edit_text_for_activate = virtual_list_torture_edit_text.clone();
                             let on_select_row: fret_ui::action::OnActivate =
-                                Arc::new(move |host, action_cx, _reason| {
-                                    let _ = host
-                                        .models_mut()
-                                        .update(&edit_row_for_activate, |v| *v = Some(index_u64));
-                                    let _ =
-                                        host.models_mut().update(&edit_text_for_activate, |v| {
-                                            *v = format!("Row {index_u64}");
-                                        });
-                                    host.request_redraw(action_cx.window);
+                                Arc::new(move |host, _reason| {
+                                    let _ = host.update_model(&edit_row_for_activate, |v| {
+                                        *v = Some(index_u64)
+                                    });
+                                    let _ = host.update_model(&edit_text_for_activate, |v| {
+                                        *v = format!("Row {index_u64}");
+                                    });
+                                    host.request_redraw();
                                 });
                             let (row_label, right, row_uses_content_flex) = if is_editing {
                                 (

@@ -93,19 +93,17 @@ fn build_torture_overlay_feature_hook(cx: &mut AppComponentCx<'_>) -> AnyElement
     let open_query = query.clone();
     let open_dismissed_query = dismissed_query.clone();
     let open_active_item_id = active_item_id.clone();
-    let open_assist: fret_ui::action::OnActivate = Arc::new(move |host, action_cx, _reason| {
-        let _ = host.models_mut().update(&open_query, |value| {
+    let open_assist: fret_ui::action::OnActivate = Arc::new(move |host, _reason| {
+        let _ = host.update_model(&open_query, |value| {
             value.clear();
             value.push('f');
         });
-        let _ = host
-            .models_mut()
-            .update(&open_dismissed_query, |value| value.clear());
-        let _ = host.models_mut().update(&open_active_item_id, |value| {
+        let _ = host.update_model(&open_dismissed_query, |value| value.clear());
+        let _ = host.update_model(&open_active_item_id, |value| {
             *value = Some(Arc::<str>::from("feature-overlay-hook"));
         });
-        host.notify(action_cx);
-        host.request_redraw(action_cx.window);
+        host.notify();
+        host.request_redraw();
     });
 
     let field_options = TextFieldOptions {
@@ -188,44 +186,42 @@ pub(in crate::ui) fn preview_code_editor_torture(
         .unwrap_or(false);
 
     let soft_wrap_set_on = soft_wrap.clone();
-    let set_soft_wrap_on: fret_ui::action::OnActivate =
-        Arc::new(move |host, action_cx, _reason| {
-            let _ = host.models_mut().update(&soft_wrap_set_on, |v| *v = true);
-            host.notify(action_cx);
-            host.request_redraw(action_cx.window);
-        });
+    let set_soft_wrap_on: fret_ui::action::OnActivate = Arc::new(move |host, _reason| {
+        let _ = host.update_model(&soft_wrap_set_on, |v| *v = true);
+        host.notify();
+        host.request_redraw();
+    });
     let soft_wrap_set_off = soft_wrap.clone();
-    let set_soft_wrap_off: fret_ui::action::OnActivate =
-        Arc::new(move |host, action_cx, _reason| {
-            let _ = host.models_mut().update(&soft_wrap_set_off, |v| *v = false);
-            host.notify(action_cx);
-            host.request_redraw(action_cx.window);
-        });
+    let set_soft_wrap_off: fret_ui::action::OnActivate = Arc::new(move |host, _reason| {
+        let _ = host.update_model(&soft_wrap_set_off, |v| *v = false);
+        host.notify();
+        host.request_redraw();
+    });
 
     let folds_set_on = folds.clone();
-    let set_folds_on: fret_ui::action::OnActivate = Arc::new(move |host, action_cx, _reason| {
-        let _ = host.models_mut().update(&folds_set_on, |v| *v = true);
-        host.notify(action_cx);
-        host.request_redraw(action_cx.window);
+    let set_folds_on: fret_ui::action::OnActivate = Arc::new(move |host, _reason| {
+        let _ = host.update_model(&folds_set_on, |v| *v = true);
+        host.notify();
+        host.request_redraw();
     });
     let folds_set_off = folds.clone();
-    let set_folds_off: fret_ui::action::OnActivate = Arc::new(move |host, action_cx, _reason| {
-        let _ = host.models_mut().update(&folds_set_off, |v| *v = false);
-        host.notify(action_cx);
-        host.request_redraw(action_cx.window);
+    let set_folds_off: fret_ui::action::OnActivate = Arc::new(move |host, _reason| {
+        let _ = host.update_model(&folds_set_off, |v| *v = false);
+        host.notify();
+        host.request_redraw();
     });
 
     let inlays_set_on = inlays.clone();
-    let set_inlays_on: fret_ui::action::OnActivate = Arc::new(move |host, action_cx, _reason| {
-        let _ = host.models_mut().update(&inlays_set_on, |v| *v = true);
-        host.notify(action_cx);
-        host.request_redraw(action_cx.window);
+    let set_inlays_on: fret_ui::action::OnActivate = Arc::new(move |host, _reason| {
+        let _ = host.update_model(&inlays_set_on, |v| *v = true);
+        host.notify();
+        host.request_redraw();
     });
     let inlays_set_off = inlays.clone();
-    let set_inlays_off: fret_ui::action::OnActivate = Arc::new(move |host, action_cx, _reason| {
-        let _ = host.models_mut().update(&inlays_set_off, |v| *v = false);
-        host.notify(action_cx);
-        host.request_redraw(action_cx.window);
+    let set_inlays_off: fret_ui::action::OnActivate = Arc::new(move |host, _reason| {
+        let _ = host.update_model(&inlays_set_off, |v| *v = false);
+        host.notify();
+        host.request_redraw();
     });
 
     let handle = cx.slot_state(
@@ -373,10 +369,10 @@ pub(in crate::ui) fn preview_code_editor_torture(
                                 .variant(shadcn::ButtonVariant::Outline)
                                 .size(shadcn::ButtonSize::Sm)
                                 .test_id("ui-gallery-code-editor-torture-reset-stats")
-                                .on_activate(Arc::new(move |host, action_cx, _reason| {
+                                .on_activate(Arc::new(move |host, _reason| {
                                     reset_handle.reset_cache_stats();
-                                    host.notify(action_cx);
-                                    host.request_redraw(action_cx.window);
+                                    host.notify();
+                                    host.request_redraw();
                                 }))
                                 .into_element(cx),
                             shadcn::Switch::new(soft_wrap.clone())
@@ -404,20 +400,20 @@ pub(in crate::ui) fn preview_code_editor_torture(
                                 .variant(shadcn::ButtonVariant::Outline)
                                 .size(shadcn::ButtonSize::Sm)
                                 .test_id("ui-gallery-code-editor-torture-inject-preedit")
-                                .on_activate(Arc::new(move |host, action_cx, _reason| {
+                                .on_activate(Arc::new(move |host, _reason| {
                                     preedit_handle.set_preedit_debug("ab", None);
-                                    host.notify(action_cx);
-                                    host.request_redraw(action_cx.window);
+                                    host.notify();
+                                    host.request_redraw();
                                 }))
                                 .into_element(cx),
                             shadcn::Button::new("Preedit: clear")
                                 .variant(shadcn::ButtonVariant::Outline)
                                 .size(shadcn::ButtonSize::Sm)
                                 .test_id("ui-gallery-code-editor-torture-clear-preedit")
-                                .on_activate(Arc::new(move |host, action_cx, _reason| {
+                                .on_activate(Arc::new(move |host, _reason| {
                                     clear_preedit_handle.set_preedit_debug("", None);
-                                    host.notify(action_cx);
-                                    host.request_redraw(action_cx.window);
+                                    host.notify();
+                                    host.request_redraw();
                                 }))
                                 .into_element(cx),
                             shadcn::Button::new("Preedit decorations: off")
@@ -426,12 +422,12 @@ pub(in crate::ui) fn preview_code_editor_torture(
                                 .test_id(
                                     "ui-gallery-code-editor-torture-preedit-decorations-set-off",
                                 )
-                                .on_activate(Arc::new(move |host, action_cx, _reason| {
+                                .on_activate(Arc::new(move |host, _reason| {
                                     allow_decorations_under_preedit_off.set(false);
                                     header_handle_controls_off
                                         .debug_set_allow_decorations_under_inline_preedit(false);
-                                    host.notify(action_cx);
-                                    host.request_redraw(action_cx.window);
+                                    host.notify();
+                                    host.request_redraw();
                                 }))
                                 .into_element(cx),
                             shadcn::Button::new("Preedit decorations: on")
@@ -440,12 +436,12 @@ pub(in crate::ui) fn preview_code_editor_torture(
                                 .test_id(
                                     "ui-gallery-code-editor-torture-preedit-decorations-set-on",
                                 )
-                                .on_activate(Arc::new(move |host, action_cx, _reason| {
+                                .on_activate(Arc::new(move |host, _reason| {
                                     allow_decorations_under_preedit_on.set(true);
                                     header_handle_controls_on
                                         .debug_set_allow_decorations_under_inline_preedit(true);
-                                    host.notify(action_cx);
-                                    host.request_redraw(action_cx.window);
+                                    host.notify();
+                                    host.request_redraw();
                                 }))
                                 .into_element(cx),
                             doc_layout::control_readout_text(cx, if allow_decorations_under_preedit_enabled {
@@ -460,11 +456,11 @@ pub(in crate::ui) fn preview_code_editor_torture(
                                 .on_activate({
                                     let compose_inline_preedit = compose_inline_preedit.clone();
                                     let header_handle_controls = header_handle_controls.clone();
-                                    Arc::new(move |host, action_cx, _reason| {
+                                    Arc::new(move |host, _reason| {
                                         compose_inline_preedit.set(false);
                                         header_handle_controls.debug_set_compose_inline_preedit(false);
-                                        host.notify(action_cx);
-                                        host.request_redraw(action_cx.window);
+                                        host.notify();
+                                        host.request_redraw();
                                     })
                                 })
                                 .into_element(cx),
@@ -475,11 +471,11 @@ pub(in crate::ui) fn preview_code_editor_torture(
                                 .on_activate({
                                     let compose_inline_preedit = compose_inline_preedit.clone();
                                     let header_handle_controls = header_handle_controls.clone();
-                                    Arc::new(move |host, action_cx, _reason| {
+                                    Arc::new(move |host, _reason| {
                                         compose_inline_preedit.set(true);
                                         header_handle_controls.debug_set_compose_inline_preedit(true);
-                                        host.notify(action_cx);
-                                        host.request_redraw(action_cx.window);
+                                        host.notify();
+                                        host.request_redraw();
                                     })
                                 })
                                 .into_element(cx),
@@ -553,32 +549,32 @@ pub(in crate::ui) fn preview_code_editor_torture(
                                 .variant(shadcn::ButtonVariant::Outline)
                                 .size(shadcn::ButtonSize::Sm)
                                 .test_id("ui-gallery-code-editor-torture-mode-edit")
-                                .on_activate(Arc::new(move |host, action_cx, _reason| {
+                                .on_activate(Arc::new(move |host, _reason| {
                                     edit_handle.set_interaction(code_editor::CodeEditorInteractionOptions::editor());
-                                    host.notify(action_cx);
-                                    host.request_redraw(action_cx.window);
+                                    host.notify();
+                                    host.request_redraw();
                                 }))
                                 .into_element(cx),
                             shadcn::Button::new("Mode: read-only")
                                 .variant(shadcn::ButtonVariant::Outline)
                                 .size(shadcn::ButtonSize::Sm)
                                 .test_id("ui-gallery-code-editor-torture-mode-read-only")
-                                .on_activate(Arc::new(move |host, action_cx, _reason| {
+                                .on_activate(Arc::new(move |host, _reason| {
                                     read_only_handle
                                         .set_interaction(code_editor::CodeEditorInteractionOptions::read_only());
-                                    host.notify(action_cx);
-                                    host.request_redraw(action_cx.window);
+                                    host.notify();
+                                    host.request_redraw();
                                 }))
                                 .into_element(cx),
                             shadcn::Button::new("Mode: disabled")
                                 .variant(shadcn::ButtonVariant::Outline)
                                 .size(shadcn::ButtonSize::Sm)
                                 .test_id("ui-gallery-code-editor-torture-mode-disabled")
-                                .on_activate(Arc::new(move |host, action_cx, _reason| {
+                                .on_activate(Arc::new(move |host, _reason| {
                                     disabled_handle
                                         .set_interaction(code_editor::CodeEditorInteractionOptions::disabled());
-                                    host.notify(action_cx);
-                                    host.request_redraw(action_cx.window);
+                                    host.notify();
+                                    host.request_redraw();
                                 }))
                                 .into_element(cx),
                             doc_layout::control_readout_text(cx, format!("Interaction: {mode_label}")),

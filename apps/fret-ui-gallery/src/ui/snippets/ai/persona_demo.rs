@@ -142,15 +142,15 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
     let reset = shadcn::Button::new("Reset")
         .variant(shadcn::ButtonVariant::Ghost)
         .size(shadcn::ButtonSize::Sm)
-        .on_activate(cx.actions().listen(move |host, action_cx| {
-            let _ = host.models_mut().update(&reset_state, |value| {
+        .on_activate(cx.actions().listen(move |host| {
+            let _ = host.update_model(&reset_state, |value| {
                 *value = Some(Arc::<str>::from(ui_ai::PersonaState::Idle.as_str()));
             });
-            let _ = host.models_mut().update(&reset_variant, |value| {
+            let _ = host.update_model(&reset_variant, |value| {
                 *value = Some(Arc::<str>::from(ui_ai::PersonaVariant::Obsidian.as_str()));
             });
-            host.notify(action_cx);
-            host.request_redraw(action_cx.window);
+            host.notify();
+            host.request_redraw();
         }))
         .test_id("ui-ai-persona-demo-reset")
         .into_element(cx);

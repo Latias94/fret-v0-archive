@@ -6,7 +6,6 @@ pub(in crate::imui::facade_writer) fn button_command_with_options<H, W>(
     options: ButtonOptions,
 ) -> ResponseExt
 where
-    H: UiHost,
     W: UiWriterImUiFacadeExt<H> + ?Sized,
 {
     let presentation =

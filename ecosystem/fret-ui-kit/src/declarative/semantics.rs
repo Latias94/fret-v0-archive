@@ -75,12 +75,12 @@ impl<T> UiElementWithTestId<T> {
     }
 }
 
-impl<H: fret_ui::UiHost, T> IntoUiElement<H> for UiElementWithTestId<T>
+impl<T> IntoUiElement for UiElementWithTestId<T>
 where
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     #[track_caller]
-    fn into_element(self, cx: &mut fret_ui::ElementContext<'_, H>) -> fret_ui::element::AnyElement {
+    fn into_element(self, cx: &mut fret_ui::ElementContext<'_>) -> fret_ui::element::AnyElement {
         self.inner.into_element(cx).test_id(self.test_id)
     }
 }
@@ -105,12 +105,12 @@ impl<T> UiElementWithA11y<T> {
     }
 }
 
-impl<H: fret_ui::UiHost, T> IntoUiElement<H> for UiElementWithA11y<T>
+impl<T> IntoUiElement for UiElementWithA11y<T>
 where
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     #[track_caller]
-    fn into_element(self, cx: &mut fret_ui::ElementContext<'_, H>) -> fret_ui::element::AnyElement {
+    fn into_element(self, cx: &mut fret_ui::ElementContext<'_>) -> fret_ui::element::AnyElement {
         self.inner.into_element(cx).a11y(self.decoration)
     }
 }
@@ -166,12 +166,12 @@ impl<T> UiElementWithKeyContext<T> {
     }
 }
 
-impl<H: fret_ui::UiHost, T> IntoUiElement<H> for UiElementWithKeyContext<T>
+impl<T> IntoUiElement for UiElementWithKeyContext<T>
 where
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     #[track_caller]
-    fn into_element(self, cx: &mut fret_ui::ElementContext<'_, H>) -> fret_ui::element::AnyElement {
+    fn into_element(self, cx: &mut fret_ui::ElementContext<'_>) -> fret_ui::element::AnyElement {
         self.inner.into_element(cx).key_context(self.key_context)
     }
 }
@@ -186,200 +186,43 @@ impl<T> UiElementKeyContextExt for T {}
 
 #[cfg(test)]
 mod tests {
-    use std::any::{Any, TypeId};
-    use std::collections::HashMap;
-
-    use fret_core::{AppWindowId, Point, PointerId, Px, Rect, Size};
-    use fret_runtime::{
-        ClipboardToken, CommandRegistry, CommandsHost, DragHost, DragKindId, DragSession, Effect,
-        EffectSink, FrameId, GlobalsHost, ImageUploadToken, ModelHost, ModelId, ModelStore,
-        ModelsHost, ShareSheetToken, TickId, TimeHost, TimerToken,
-    };
+    use fret_core::{AppWindowId, Point, Px, Rect, Size};
+    use fret_runtime::Application;
 
     use super::*;
-
-    #[derive(Default)]
-    struct TestUiHost {
-        globals: HashMap<TypeId, Box<dyn Any>>,
-        models: ModelStore,
-        commands: CommandRegistry,
-        tick_id: TickId,
-        frame_id: FrameId,
-        next_timer_token: u64,
-        next_clipboard_token: u64,
-        next_share_sheet_token: u64,
-        next_image_upload_token: u64,
-    }
-
-    impl GlobalsHost for TestUiHost {
-        fn set_global<T: Any>(&mut self, value: T) {
-            self.globals.insert(TypeId::of::<T>(), Box::new(value));
-        }
-
-        fn global<T: Any>(&self) -> Option<&T> {
-            self.globals
-                .get(&TypeId::of::<T>())
-                .and_then(|v| v.downcast_ref::<T>())
-        }
-
-        fn with_global_mut<T: Any, R>(
-            &mut self,
-            init: impl FnOnce() -> T,
-            f: impl FnOnce(&mut T, &mut Self) -> R,
-        ) -> R {
-            let type_id = TypeId::of::<T>();
-            let existing = self.globals.remove(&type_id);
-            let mut value = existing
-                .and_then(|v| v.downcast::<T>().ok().map(|v| *v))
-                .unwrap_or_else(init);
-            let out = f(&mut value, self);
-            self.globals.insert(type_id, Box::new(value));
-            out
-        }
-    }
-
-    impl ModelHost for TestUiHost {
-        fn models(&self) -> &ModelStore {
-            &self.models
-        }
-
-        fn models_mut(&mut self) -> &mut ModelStore {
-            &mut self.models
-        }
-    }
-
-    impl ModelsHost for TestUiHost {
-        fn take_changed_models(&mut self) -> Vec<ModelId> {
-            Vec::new()
-        }
-    }
-
-    impl CommandsHost for TestUiHost {
-        fn commands(&self) -> &CommandRegistry {
-            &self.commands
-        }
-    }
-
-    impl EffectSink for TestUiHost {
-        fn request_redraw(&mut self, _window: AppWindowId) {}
-
-        fn push_effect(&mut self, _effect: Effect) {}
-    }
-
-    impl TimeHost for TestUiHost {
-        fn tick_id(&self) -> TickId {
-            self.tick_id
-        }
-
-        fn frame_id(&self) -> FrameId {
-            self.frame_id
-        }
-
-        fn next_timer_token(&mut self) -> TimerToken {
-            let out = TimerToken(self.next_timer_token);
-            self.next_timer_token = self.next_timer_token.saturating_add(1);
-            out
-        }
-
-        fn next_clipboard_token(&mut self) -> ClipboardToken {
-            let out = ClipboardToken(self.next_clipboard_token);
-            self.next_clipboard_token = self.next_clipboard_token.saturating_add(1);
-            out
-        }
-
-        fn next_share_sheet_token(&mut self) -> ShareSheetToken {
-            let out = ShareSheetToken(self.next_share_sheet_token);
-            self.next_share_sheet_token = self.next_share_sheet_token.saturating_add(1);
-            out
-        }
-
-        fn next_image_upload_token(&mut self) -> ImageUploadToken {
-            let out = ImageUploadToken(self.next_image_upload_token);
-            self.next_image_upload_token = self.next_image_upload_token.saturating_add(1);
-            out
-        }
-    }
-
-    impl DragHost for TestUiHost {
-        fn drag(&self, _pointer_id: PointerId) -> Option<&DragSession> {
-            None
-        }
-
-        fn drag_mut(&mut self, _pointer_id: PointerId) -> Option<&mut DragSession> {
-            None
-        }
-
-        fn cancel_drag(&mut self, _pointer_id: PointerId) {}
-
-        fn any_drag_session(&self, _predicate: impl FnMut(&DragSession) -> bool) -> bool {
-            false
-        }
-
-        fn find_drag_pointer_id(
-            &self,
-            _predicate: impl FnMut(&DragSession) -> bool,
-        ) -> Option<PointerId> {
-            None
-        }
-
-        fn cancel_drag_sessions(
-            &mut self,
-            _predicate: impl FnMut(&DragSession) -> bool,
-        ) -> Vec<PointerId> {
-            Vec::new()
-        }
-
-        fn begin_drag_with_kind<T: Any>(
-            &mut self,
-            _pointer_id: PointerId,
-            _kind: DragKindId,
-            _source_window: AppWindowId,
-            _start: Point,
-            _payload: T,
-        ) {
-        }
-
-        fn begin_cross_window_drag_with_kind<T: Any>(
-            &mut self,
-            _pointer_id: PointerId,
-            _kind: DragKindId,
-            _source_window: AppWindowId,
-            _start: Point,
-            _payload: T,
-        ) {
-        }
-    }
 
     #[test]
     fn semantics_exts_allow_semantics_and_key_context_without_early_into_element() {
         struct Dummy;
-        impl<H: fret_ui::UiHost> IntoUiElement<H> for Dummy {
+        impl IntoUiElement for Dummy {
             #[track_caller]
             fn into_element(
                 self,
-                cx: &mut fret_ui::ElementContext<'_, H>,
+                cx: &mut fret_ui::ElementContext<'_>,
             ) -> fret_ui::element::AnyElement {
                 cx.text("dummy")
             }
         }
 
-        let mut host = TestUiHost::default();
+        let mut app = Application::new();
         let mut runtime = fret_ui::ElementRuntime::new();
         let window = AppWindowId::default();
         let bounds = Rect::new(Point::new(Px(0.0), Px(0.0)), Size::new(Px(10.0), Px(10.0)));
         let mut cx = fret_ui::ElementContext::new_for_root_name(
-            &mut host,
+            &mut app,
             &mut runtime,
             window,
             bounds,
             "root",
         );
 
-        let el = Dummy
-            .a11y_role(SemanticsRole::Button)
-            .test_id("dummy.btn")
-            .key_context("dummy.ctx")
-            .into_element(&mut cx);
+        let el = IntoUiElement::into_element(
+            Dummy
+                .a11y_role(SemanticsRole::Button)
+                .test_id("dummy.btn")
+                .key_context("dummy.ctx"),
+            &mut cx,
+        );
 
         assert_eq!(el.key_context.as_deref(), Some("dummy.ctx"));
         let deco = el

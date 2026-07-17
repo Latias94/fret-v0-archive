@@ -16,10 +16,10 @@ fn web_vs_fret_date_picker_with_presets_select_open_vp375x160_listbox_paints_abo
     });
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme_scheme(&mut app, shadcn::themes::ShadcnColorScheme::Light);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
 
@@ -32,7 +32,7 @@ fn web_vs_fret_date_picker_with_presets_select_open_vp375x160_listbox_paints_abo
         let select_open = select_open.clone();
         let value = value.clone();
 
-        move |cx: &mut ElementContext<'_, App>| {
+        move |cx: &mut ElementContext<'_>| {
             let popover_open = popover_open.clone();
             let select_open = select_open.clone();
             let value = value.clone();

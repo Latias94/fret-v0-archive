@@ -99,7 +99,7 @@ fn observe_responsive_drawer_bottom_sheet_caps_visible_lane()
         CoreSize::new(Px(375.0), Px(240.0)),
     );
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
 
     shadcn::themes::apply_shadcn_new_york(
         &mut app,
@@ -107,7 +107,7 @@ fn observe_responsive_drawer_bottom_sheet_caps_visible_lane()
         shadcn::themes::ShadcnColorScheme::Light,
     );
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices::default();
     let open = app.models_mut().insert(true);
@@ -179,7 +179,7 @@ fn observe_popover_command_shell_wraps_hover_region_max_height()
         CoreSize::new(Px(640.0), Px(480.0)),
     );
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
 
     shadcn::themes::apply_shadcn_new_york(
         &mut app,
@@ -187,7 +187,7 @@ fn observe_popover_command_shell_wraps_hover_region_max_height()
         shadcn::themes::ShadcnColorScheme::Light,
     );
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices::default();
     let open = app.models_mut().insert(false);
@@ -226,8 +226,8 @@ fn observe_popover_command_shell_wraps_hover_region_max_height()
 }
 
 fn render_popover_command_shell_frame(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     window: AppWindowId,
     bounds: Rect,
@@ -313,7 +313,7 @@ fn render_popover_command_shell_frame(
 }
 
 fn observed_tree_from_ui(
-    ui: &UiTree<App>,
+    ui: &UiTree,
     snapshot: &fret_core::SemanticsSnapshot,
     bounds: Rect,
 ) -> ObservedTree {

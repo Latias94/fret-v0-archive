@@ -16,8 +16,8 @@ mod text;
 mod text_input_region;
 mod wheel_region;
 
-pub(super) fn invalidate_scroll_handle_bindings<H: UiHost>(
-    cx: &mut EventCx<'_, H>,
+pub(super) fn invalidate_scroll_handle_bindings(
+    cx: &mut EventCx<'_>,
     _window: AppWindowId,
     handle_key: usize,
     inv: Invalidation,
@@ -26,7 +26,7 @@ pub(super) fn invalidate_scroll_handle_bindings<H: UiHost>(
 }
 
 impl ElementHostWidget {
-    pub(super) fn event_capture_impl<H: UiHost>(&mut self, cx: &mut EventCx<'_, H>, event: &Event) {
+    pub(super) fn event_capture_impl(&mut self, cx: &mut EventCx<'_>, event: &Event) {
         let Some(window) = cx.window else {
             return;
         };
@@ -94,11 +94,7 @@ impl ElementHostWidget {
         }
     }
 
-    pub(super) fn event_impl<H: UiHost + 'static>(
-        &mut self,
-        cx: &mut EventCx<'_, H>,
-        event: &Event,
-    ) {
+    pub(super) fn event_impl(&mut self, cx: &mut EventCx<'_>, event: &Event) {
         let Some(window) = cx.window else {
             return;
         };
@@ -172,7 +168,7 @@ impl ElementHostWidget {
                     &mut *cx.app,
                     window,
                     self.element,
-                    crate::managed_surface::ManagedSurfaceHooks::<H>::default,
+                    crate::managed_surface::ManagedSurfaceHooks::default,
                     |hooks| hooks.on_event.clone(),
                 );
                 if let Some(on_event) = on_event {
@@ -184,9 +180,9 @@ impl ElementHostWidget {
         }
     }
 
-    pub(super) fn event_observer_impl<H: UiHost>(
+    pub(super) fn event_observer_impl(
         &mut self,
-        cx: &mut crate::widget::ObserverCx<'_, H>,
+        cx: &mut crate::widget::ObserverCx<'_>,
         event: &Event,
     ) {
         let Some(window) = cx.window else {

@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use fret_core::{Axis, Color, Px};
-use fret_ui::{ElementContext, Invalidation, Theme, UiHost};
+use fret_ui::{ElementContext, Invalidation, Theme};
 
 use super::{VecEditLayoutVariant, VecEditOptions};
 use crate::primitives::EditorTokenKeys;
@@ -29,8 +29,8 @@ pub(super) fn derived_id_source(base: Option<&Arc<str>>, suffix: &str) -> Option
     base.map(|id| Arc::<str>::from(format!("{}.{}", id.as_ref(), suffix)))
 }
 
-pub(super) fn resolve_vec_edit_layout_plan<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn resolve_vec_edit_layout_plan(
+    cx: &mut ElementContext<'_>,
     options: &VecEditOptions,
     axis_count: usize,
 ) -> VecEditLayoutPlan {

@@ -13,7 +13,7 @@ use fret_ui::element::{
     AnyElement, ElementKind, HoverRegionProps, LayoutStyle, Length, SemanticsDecoration, TextProps,
     VisualTransformProps,
 };
-use fret_ui::{ElementContext, Invalidation, Theme, UiHost};
+use fret_ui::{ElementContext, Invalidation, Theme};
 use fret_ui_kit::declarative::icon as decl_icon;
 use fret_ui_kit::declarative::style as decl_style;
 use fret_ui_kit::typography;
@@ -37,11 +37,7 @@ fn border_muted(theme: &Theme) -> Color {
         .unwrap_or_else(|| theme.color_token("border"))
 }
 
-fn chevron_down_icon_rotated<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-    progress: f32,
-    size: Px,
-) -> AnyElement {
+fn chevron_down_icon_rotated(cx: &mut ElementContext<'_>, progress: f32, size: Px) -> AnyElement {
     let degrees = 180.0 * progress.clamp(0.0, 1.0);
 
     let mut layout = LayoutStyle::default();
@@ -106,7 +102,7 @@ impl std::fmt::Debug for TaskController {
     }
 }
 
-pub fn use_task_controller<H: UiHost>(cx: &ElementContext<'_, H>) -> Option<TaskController> {
+pub fn use_task_controller(cx: &ElementContext<'_>) -> Option<TaskController> {
     cx.provided::<TaskController>().cloned()
 }
 
@@ -208,7 +204,7 @@ impl Task {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let Some(trigger) = self.trigger else {
             debug_assert!(false, "Task requires a TaskTrigger");
             return cx.container(Default::default(), |_| Vec::new());
@@ -339,9 +335,9 @@ impl TaskTrigger {
         self
     }
 
-    fn into_element_with_open<H: UiHost>(
+    fn into_element_with_open(
         self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         open: Model<bool>,
         is_open: bool,
     ) -> AnyElement {
@@ -475,7 +471,7 @@ impl TaskContent {
         self
     }
 
-    fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
 
         let body = ui::v_stack(move |_cx| self.children)
@@ -548,7 +544,7 @@ impl TaskItem {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
 
         let text_style = typography::preset_text_style_with_overrides(
@@ -616,7 +612,7 @@ impl TaskItemFile {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
 
         let text_style = typography::preset_text_style_with_overrides(
@@ -664,8 +660,8 @@ impl TaskItemFile {
 mod tests {
     use super::*;
 
-    use fret_app::App;
     use fret_core::{AppWindowId, Point, Px, Rect, Size};
+    use fret_runtime::Application;
 
     fn contains_foreground_scope(el: &AnyElement) -> bool {
         matches!(el.kind, ElementKind::ForegroundScope(_))
@@ -716,7 +712,7 @@ mod tests {
     #[test]
     fn task_trigger_default_row_attaches_foreground_without_wrapper() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(320.0), Px(160.0)),
@@ -742,7 +738,7 @@ mod tests {
     #[test]
     fn task_surfaces_use_shared_typography_presets() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(320.0), Px(160.0)),
@@ -798,7 +794,7 @@ mod tests {
     #[test]
     fn task_compound_children_surface_resolves_trigger_and_content() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(360.0), Px(220.0)),
@@ -830,7 +826,7 @@ mod tests {
     #[test]
     fn task_trigger_and_content_test_ids_mark_collapsible_relation_endpoints() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(360.0), Px(220.0)),

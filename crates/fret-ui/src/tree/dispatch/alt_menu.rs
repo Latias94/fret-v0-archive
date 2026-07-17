@@ -1,6 +1,6 @@
 use super::*;
 
-impl<H: UiHost> UiTree<H> {
+impl UiTree {
     pub(super) fn event_is_scroll_like(event: &Event) -> bool {
         // Wheel-only for now (trackpad pan / inertial scrolling can be added later as explicit
         // inputs without changing the meaning of "Wheel" today).
@@ -9,7 +9,7 @@ impl<H: UiHost> UiTree<H> {
 
     pub(super) fn handle_alt_menu_bar_activation(
         &mut self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         window: AppWindowId,
         focus_is_text_input: bool,
         event: &Event,

@@ -1,5 +1,4 @@
 use std::hash::Hash;
-use std::marker::PhantomData;
 use std::panic::Location;
 use std::sync::Arc;
 
@@ -18,7 +17,7 @@ use fret_ui::element::{
     StyledTextProps, TextProps,
 };
 use fret_ui::scroll::ScrollHandle;
-use fret_ui::{ElementContext, ElementContextAccess, Theme, UiHost};
+use fret_ui::{ElementContext, ElementContextAccess, Theme};
 
 use crate::declarative::style as decl_style;
 use crate::declarative::text as decl_text;
@@ -27,11 +26,11 @@ use crate::{
     Space, UiBuilder, UiPatch, UiPatchTarget, UiSupportsChrome, UiSupportsLayout,
 };
 
-fn collect_ui_children<'a, H: UiHost + 'a, Cx, I>(cx: &mut Cx, iter: I) -> SmallVec<[AnyElement; 8]>
+fn collect_ui_children<'a, Cx, I>(cx: &mut Cx, iter: I) -> SmallVec<[AnyElement; 8]>
 where
-    Cx: ElementContextAccess<'a, H>,
+    Cx: ElementContextAccess<'a>,
     I: IntoIterator,
-    I::Item: IntoUiElement<H>,
+    I::Item: IntoUiElement,
 {
     let mut out: SmallVec<[AnyElement; 8]> = SmallVec::new();
     for child in iter {
@@ -144,10 +143,10 @@ fn apply_inner_flex_root_width_constraints(
 /// This is the narrow default-path helper for render roots or wrapper closures that only need to
 /// return one already-typed child without spelling `ui::children![cx; child].into()`.
 #[track_caller]
-pub fn single<'a, H: UiHost + 'a, Cx, T>(cx: &mut Cx, child: T) -> Elements
+pub fn single<'a, Cx, T>(cx: &mut Cx, child: T) -> Elements
 where
-    Cx: ElementContextAccess<'a, H>,
-    T: IntoUiElement<H>,
+    Cx: ElementContextAccess<'a>,
+    T: IntoUiElement,
 {
     Elements::from(crate::land_child(cx, child))
 }
@@ -157,32 +156,32 @@ where
 /// These helpers make builder-first layout code read more like direct composition without falling
 /// back to `ui::children!` only to convert a heterogeneous list into `AnyElement` values.
 pub trait UiElementSinkExt {
-    fn push_ui<'a, H: UiHost + 'a, Cx, T>(&mut self, cx: &mut Cx, child: T)
+    fn push_ui<'a, Cx, T>(&mut self, cx: &mut Cx, child: T)
     where
-        Cx: ElementContextAccess<'a, H>,
-        T: IntoUiElement<H>;
+        Cx: ElementContextAccess<'a>,
+        T: IntoUiElement;
 
-    fn extend_ui<'a, H: UiHost + 'a, Cx, I>(&mut self, cx: &mut Cx, children: I)
+    fn extend_ui<'a, Cx, I>(&mut self, cx: &mut Cx, children: I)
     where
-        Cx: ElementContextAccess<'a, H>,
+        Cx: ElementContextAccess<'a>,
         I: IntoIterator,
-        I::Item: IntoUiElement<H>;
+        I::Item: IntoUiElement;
 }
 
 impl UiElementSinkExt for Vec<AnyElement> {
-    fn push_ui<'a, H: UiHost + 'a, Cx, T>(&mut self, cx: &mut Cx, child: T)
+    fn push_ui<'a, Cx, T>(&mut self, cx: &mut Cx, child: T)
     where
-        Cx: ElementContextAccess<'a, H>,
-        T: IntoUiElement<H>,
+        Cx: ElementContextAccess<'a>,
+        T: IntoUiElement,
     {
         self.push(crate::land_child(cx, child));
     }
 
-    fn extend_ui<'a, H: UiHost + 'a, Cx, I>(&mut self, cx: &mut Cx, children: I)
+    fn extend_ui<'a, Cx, I>(&mut self, cx: &mut Cx, children: I)
     where
-        Cx: ElementContextAccess<'a, H>,
+        Cx: ElementContextAccess<'a>,
         I: IntoIterator,
-        I::Item: IntoUiElement<H>,
+        I::Item: IntoUiElement,
     {
         for child in children {
             self.push_ui(cx, child);
@@ -208,7 +207,7 @@ fn resolve_text_align_for_direction(
 /// This is an ecosystem-only helper intended to reduce runtime-props boilerplate in layout-only
 /// code while keeping layering rules intact (no policy in `crates/fret-ui`).
 #[derive(Debug, Clone)]
-pub struct FlexBox<H, F> {
+pub struct FlexBox<F> {
     pub(crate) chrome: ChromeRefinement,
     pub(crate) layout: LayoutRefinement,
     pub(crate) direction: Axis,
@@ -219,12 +218,11 @@ pub struct FlexBox<H, F> {
     pub(crate) items: Items,
     pub(crate) wrap: bool,
     pub(crate) children: Option<F>,
-    pub(crate) _phantom: PhantomData<fn() -> H>,
 }
 
 /// Variant of [`FlexBox`] that collects children into a sink to avoid iterator borrow pitfalls.
 #[derive(Debug)]
-pub struct FlexBoxBuild<H, B> {
+pub struct FlexBoxBuild<B> {
     pub(crate) chrome: ChromeRefinement,
     pub(crate) layout: LayoutRefinement,
     pub(crate) direction: Axis,
@@ -235,10 +233,9 @@ pub struct FlexBoxBuild<H, B> {
     pub(crate) items: Items,
     pub(crate) wrap: bool,
     pub(crate) build: Option<B>,
-    pub(crate) _phantom: PhantomData<fn() -> H>,
 }
 
-impl<H, F> FlexBox<H, F> {
+impl<F> FlexBox<F> {
     pub fn new(direction: Axis, children: F) -> Self {
         let items = match direction {
             Axis::Horizontal => Items::Center,
@@ -255,12 +252,11 @@ impl<H, F> FlexBox<H, F> {
             items,
             wrap: false,
             children: Some(children),
-            _phantom: PhantomData,
         }
     }
 }
 
-impl<H, B> FlexBoxBuild<H, B> {
+impl<B> FlexBoxBuild<B> {
     pub fn new(direction: Axis, build: B) -> Self {
         let items = match direction {
             Axis::Horizontal => Items::Center,
@@ -277,12 +273,11 @@ impl<H, B> FlexBoxBuild<H, B> {
             items,
             wrap: false,
             build: Some(build),
-            _phantom: PhantomData,
         }
     }
 }
 
-impl<H, F> UiPatchTarget for FlexBox<H, F> {
+impl<F> UiPatchTarget for FlexBox<F> {
     fn apply_ui_patch(mut self, patch: UiPatch) -> Self {
         self.chrome = self.chrome.merge(patch.chrome);
         self.layout = self.layout.merge(patch.layout);
@@ -290,10 +285,10 @@ impl<H, F> UiPatchTarget for FlexBox<H, F> {
     }
 }
 
-impl<H, F> UiSupportsChrome for FlexBox<H, F> {}
-impl<H, F> UiSupportsLayout for FlexBox<H, F> {}
+impl<F> UiSupportsChrome for FlexBox<F> {}
+impl<F> UiSupportsLayout for FlexBox<F> {}
 
-impl<H, B> UiPatchTarget for FlexBoxBuild<H, B> {
+impl<B> UiPatchTarget for FlexBoxBuild<B> {
     fn apply_ui_patch(mut self, patch: UiPatch) -> Self {
         self.chrome = self.chrome.merge(patch.chrome);
         self.layout = self.layout.merge(patch.layout);
@@ -301,17 +296,17 @@ impl<H, B> UiPatchTarget for FlexBoxBuild<H, B> {
     }
 }
 
-impl<H, B> UiSupportsChrome for FlexBoxBuild<H, B> {}
-impl<H, B> UiSupportsLayout for FlexBoxBuild<H, B> {}
+impl<B> UiSupportsChrome for FlexBoxBuild<B> {}
+impl<B> UiSupportsLayout for FlexBoxBuild<B> {}
 
-impl<H: UiHost, F, I> FlexBox<H, F>
+impl<F, I> FlexBox<F>
 where
-    F: FnOnce(&mut ElementContext<'_, H>) -> I,
+    F: FnOnce(&mut ElementContext<'_>) -> I,
     I: IntoIterator,
-    I::Item: IntoUiElement<H>,
+    I::Item: IntoUiElement,
 {
     #[track_caller]
-    pub fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app);
         let needs_fill_height = flex_root_needs_fill_height(self.direction, &self.layout);
         let layout = self.layout;
@@ -354,12 +349,12 @@ where
     }
 }
 
-impl<H: UiHost, B> FlexBoxBuild<H, B>
+impl<B> FlexBoxBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     #[track_caller]
-    pub fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app);
         let needs_fill_height = flex_root_needs_fill_height(self.direction, &self.layout);
         let layout = self.layout;
@@ -403,25 +398,25 @@ where
     }
 }
 
-impl<H: UiHost, F, I> IntoUiElement<H> for FlexBox<H, F>
+impl<F, I> IntoUiElement for FlexBox<F>
 where
-    F: FnOnce(&mut ElementContext<'_, H>) -> I,
+    F: FnOnce(&mut ElementContext<'_>) -> I,
     I: IntoIterator,
-    I::Item: IntoUiElement<H>,
+    I::Item: IntoUiElement,
 {
     #[track_caller]
-    fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
-        FlexBox::<H, F>::into_element(self, cx)
+    fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
+        FlexBox::<F>::into_element(self, cx)
     }
 }
 
-impl<H: UiHost, B> IntoUiElement<H> for FlexBoxBuild<H, B>
+impl<B> IntoUiElement for FlexBoxBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     #[track_caller]
-    fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
-        FlexBoxBuild::<H, B>::into_element(self, cx)
+    fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
+        FlexBoxBuild::<B>::into_element(self, cx)
     }
 }
 
@@ -429,11 +424,11 @@ where
 ///
 /// Usage:
 /// - `ui::h_flex(|cx| vec![...]).gap(Space::N2).px_2().into_element(cx)`
-pub fn h_flex<H: UiHost, F, I>(children: F) -> UiBuilder<FlexBox<H, F>>
+pub fn h_flex<F, I>(children: F) -> UiBuilder<FlexBox<F>>
 where
-    F: FnOnce(&mut ElementContext<'_, H>) -> I,
+    F: FnOnce(&mut ElementContext<'_>) -> I,
     I: IntoIterator,
-    I::Item: IntoUiElement<H>,
+    I::Item: IntoUiElement,
 {
     UiBuilder::new(FlexBox::new(Axis::Horizontal, children))
 }
@@ -442,11 +437,11 @@ where
 ///
 /// Use this when you want the row to shrink-wrap its contents (or to avoid inflating child hit
 /// boxes due to a fill-width flex root).
-pub fn h_row<H: UiHost, F, I>(children: F) -> UiBuilder<FlexBox<H, F>>
+pub fn h_row<F, I>(children: F) -> UiBuilder<FlexBox<F>>
 where
-    F: FnOnce(&mut ElementContext<'_, H>) -> I,
+    F: FnOnce(&mut ElementContext<'_>) -> I,
     I: IntoIterator,
-    I::Item: IntoUiElement<H>,
+    I::Item: IntoUiElement,
 {
     let mut flex = FlexBox::new(Axis::Horizontal, children);
     flex.force_width_fill = false;
@@ -457,17 +452,17 @@ where
 ///
 /// Use this when the natural authoring form is an iterator that captures `&mut cx` (e.g.
 /// `items.iter().map(|it| cx.keyed(...))`), which cannot be returned directly.
-pub fn h_flex_build<H: UiHost, B>(build: B) -> UiBuilder<FlexBoxBuild<H, B>>
+pub fn h_flex_build<B>(build: B) -> UiBuilder<FlexBoxBuild<B>>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     UiBuilder::new(FlexBoxBuild::new(Axis::Horizontal, build))
 }
 
 /// Variant of [`h_row`] that avoids iterator borrow pitfalls by collecting into a sink.
-pub fn h_row_build<H: UiHost, B>(build: B) -> UiBuilder<FlexBoxBuild<H, B>>
+pub fn h_row_build<B>(build: B) -> UiBuilder<FlexBoxBuild<B>>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     let mut flex = FlexBoxBuild::new(Axis::Horizontal, build);
     flex.force_width_fill = false;
@@ -475,11 +470,11 @@ where
 }
 
 /// Returns a patchable vertical flex layout builder.
-pub fn v_flex<H: UiHost, F, I>(children: F) -> UiBuilder<FlexBox<H, F>>
+pub fn v_flex<F, I>(children: F) -> UiBuilder<FlexBox<F>>
 where
-    F: FnOnce(&mut ElementContext<'_, H>) -> I,
+    F: FnOnce(&mut ElementContext<'_>) -> I,
     I: IntoIterator,
-    I::Item: IntoUiElement<H>,
+    I::Item: IntoUiElement,
 {
     UiBuilder::new(FlexBox::new(Axis::Vertical, children))
 }
@@ -488,11 +483,11 @@ where
 ///
 /// Use this when you want the column to shrink-wrap its contents (or to avoid inflating child hit
 /// boxes due to a fill-width flex root).
-pub fn v_stack<H: UiHost, F, I>(children: F) -> UiBuilder<FlexBox<H, F>>
+pub fn v_stack<F, I>(children: F) -> UiBuilder<FlexBox<F>>
 where
-    F: FnOnce(&mut ElementContext<'_, H>) -> I,
+    F: FnOnce(&mut ElementContext<'_>) -> I,
     I: IntoIterator,
-    I::Item: IntoUiElement<H>,
+    I::Item: IntoUiElement,
 {
     let mut flex = FlexBox::new(Axis::Vertical, children);
     flex.force_width_fill = false;
@@ -503,17 +498,17 @@ where
 ///
 /// Use this when the natural authoring form is an iterator that captures `&mut cx` (e.g.
 /// `items.iter().map(|it| cx.keyed(...))`), which cannot be returned directly.
-pub fn v_flex_build<H: UiHost, B>(build: B) -> UiBuilder<FlexBoxBuild<H, B>>
+pub fn v_flex_build<B>(build: B) -> UiBuilder<FlexBoxBuild<B>>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     UiBuilder::new(FlexBoxBuild::new(Axis::Vertical, build))
 }
 
 /// Variant of [`v_stack`] that avoids iterator borrow pitfalls by collecting into a sink.
-pub fn v_stack_build<H: UiHost, B>(build: B) -> UiBuilder<FlexBoxBuild<H, B>>
+pub fn v_stack_build<B>(build: B) -> UiBuilder<FlexBoxBuild<B>>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     let mut flex = FlexBoxBuild::new(Axis::Vertical, build);
     flex.force_width_fill = false;
@@ -524,82 +519,74 @@ where
 ///
 /// This is intended to be the default “box” layout node in the fluent authoring surface.
 #[derive(Debug, Clone)]
-pub struct ContainerBox<H, F> {
+pub struct ContainerBox<F> {
     pub(crate) chrome: ChromeRefinement,
     pub(crate) layout: LayoutRefinement,
     pub(crate) children: Option<F>,
-    pub(crate) _phantom: PhantomData<fn() -> H>,
 }
 
 /// Variant of [`ContainerBox`] that collects children into a sink to avoid iterator borrow pitfalls.
 #[derive(Debug)]
-pub struct ContainerBoxBuild<H, B> {
+pub struct ContainerBoxBuild<B> {
     pub(crate) chrome: ChromeRefinement,
     pub(crate) layout: LayoutRefinement,
     pub(crate) build: Option<B>,
-    pub(crate) _phantom: PhantomData<fn() -> H>,
 }
 
 /// A raw-container variant that preserves caller-provided [`ContainerProps`] while still allowing
 /// builder-first child authoring to land at the last possible moment.
 #[derive(Debug, Clone)]
-pub struct ContainerPropsBox<H, F> {
+pub struct ContainerPropsBox<F> {
     pub(crate) props: ContainerProps,
     pub(crate) children: Option<F>,
-    pub(crate) _phantom: PhantomData<fn() -> H>,
 }
 
 /// Sink-based variant of [`ContainerPropsBox`] for iterator-heavy or borrow-sensitive child flows.
 #[derive(Debug)]
-pub struct ContainerPropsBoxBuild<H, B> {
+pub struct ContainerPropsBoxBuild<B> {
     pub(crate) props: ContainerProps,
     pub(crate) build: Option<B>,
-    pub(crate) _phantom: PhantomData<fn() -> H>,
 }
 
-impl<H, F> ContainerBox<H, F> {
+impl<F> ContainerBox<F> {
     pub fn new(children: F) -> Self {
         Self {
             chrome: ChromeRefinement::default(),
             layout: LayoutRefinement::default(),
             children: Some(children),
-            _phantom: PhantomData,
         }
     }
 }
 
-impl<H, B> ContainerBoxBuild<H, B> {
+impl<B> ContainerBoxBuild<B> {
     pub fn new(build: B) -> Self {
         Self {
             chrome: ChromeRefinement::default(),
             layout: LayoutRefinement::default(),
             build: Some(build),
-            _phantom: PhantomData,
         }
     }
 }
 
-impl<H, F> ContainerPropsBox<H, F> {
+impl<F> ContainerPropsBox<F> {
     pub fn new(props: ContainerProps, children: F) -> Self {
         Self {
             props,
             children: Some(children),
-            _phantom: PhantomData,
         }
     }
 }
 
-impl<H, B> ContainerPropsBoxBuild<H, B> {
+impl<B> ContainerPropsBoxBuild<B> {
     pub fn new(props: ContainerProps, build: B) -> Self {
         Self {
             props,
             build: Some(build),
-            _phantom: PhantomData,
         }
     }
 }
 
-impl<H, F> UiPatchTarget for ContainerBox<H, F> {
+impl<F> UiPatchTarget for ContainerBox<F> {
     fn apply_ui_patch(mut self, patch: UiPatch) -> Self {
         self.chrome = self.chrome.merge(patch.chrome);
         self.layout = self.layout.merge(patch.layout);
@@ -607,10 +594,10 @@ impl<H, F> UiPatchTarget for ContainerBox<H, F> {
     }
 }
 
-impl<H, F> UiSupportsChrome for ContainerBox<H, F> {}
-impl<H, F> UiSupportsLayout for ContainerBox<H, F> {}
+impl<F> UiSupportsChrome for ContainerBox<F> {}
+impl<F> UiSupportsLayout for ContainerBox<F> {}
 
-impl<H, B> UiPatchTarget for ContainerBoxBuild<H, B> {
+impl<B> UiPatchTarget for ContainerBoxBuild<B> {
     fn apply_ui_patch(mut self, patch: UiPatch) -> Self {
         self.chrome = self.chrome.merge(patch.chrome);
         self.layout = self.layout.merge(patch.layout);
@@ -618,17 +605,17 @@ impl<H, B> UiPatchTarget for ContainerBoxBuild<H, B> {
     }
 }
 
-impl<H, B> UiSupportsChrome for ContainerBoxBuild<H, B> {}
-impl<H, B> UiSupportsLayout for ContainerBoxBuild<H, B> {}
+impl<B> UiSupportsChrome for ContainerBoxBuild<B> {}
+impl<B> UiSupportsLayout for ContainerBoxBuild<B> {}
 
-impl<H: UiHost, F, I> ContainerBox<H, F>
+impl<F, I> ContainerBox<F>
 where
-    F: FnOnce(&mut ElementContext<'_, H>) -> I,
+    F: FnOnce(&mut ElementContext<'_>) -> I,
     I: IntoIterator,
-    I::Item: IntoUiElement<H>,
+    I::Item: IntoUiElement,
 {
     #[track_caller]
-    pub fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app);
         let container = decl_style::container_props(theme, self.chrome, self.layout);
         let children = self.children.expect("expected container children closure");
@@ -639,12 +626,12 @@ where
     }
 }
 
-impl<H: UiHost, B> ContainerBoxBuild<H, B>
+impl<B> ContainerBoxBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     #[track_caller]
-    pub fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app);
         let container = decl_style::container_props(theme, self.chrome, self.layout);
         let build = self.build.expect("expected container build closure");
@@ -656,14 +643,14 @@ where
     }
 }
 
-impl<H: UiHost, F, I> ContainerPropsBox<H, F>
+impl<F, I> ContainerPropsBox<F>
 where
-    F: FnOnce(&mut ElementContext<'_, H>) -> I,
+    F: FnOnce(&mut ElementContext<'_>) -> I,
     I: IntoIterator,
-    I::Item: IntoUiElement<H>,
+    I::Item: IntoUiElement,
 {
     #[track_caller]
-    pub fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let props = self.props;
         let children = self
             .children
@@ -675,12 +662,12 @@ where
     }
 }
 
-impl<H: UiHost, B> ContainerPropsBoxBuild<H, B>
+impl<B> ContainerPropsBoxBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     #[track_caller]
-    pub fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let props = self.props;
         let build = self.build.expect("expected container-props build closure");
         cx.container(props, move |cx| {
@@ -691,47 +678,47 @@ where
     }
 }
 
-impl<H: UiHost, F, I> IntoUiElement<H> for ContainerBox<H, F>
+impl<F, I> IntoUiElement for ContainerBox<F>
 where
-    F: FnOnce(&mut ElementContext<'_, H>) -> I,
+    F: FnOnce(&mut ElementContext<'_>) -> I,
     I: IntoIterator,
-    I::Item: IntoUiElement<H>,
+    I::Item: IntoUiElement,
 {
     #[track_caller]
-    fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
-        ContainerBox::<H, F>::into_element(self, cx)
+    fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
+        ContainerBox::<F>::into_element(self, cx)
     }
 }
 
-impl<H: UiHost, B> IntoUiElement<H> for ContainerBoxBuild<H, B>
+impl<B> IntoUiElement for ContainerBoxBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     #[track_caller]
-    fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
-        ContainerBoxBuild::<H, B>::into_element(self, cx)
+    fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
+        ContainerBoxBuild::<B>::into_element(self, cx)
     }
 }
 
-impl<H: UiHost, F, I> IntoUiElement<H> for ContainerPropsBox<H, F>
+impl<F, I> IntoUiElement for ContainerPropsBox<F>
 where
-    F: FnOnce(&mut ElementContext<'_, H>) -> I,
+    F: FnOnce(&mut ElementContext<'_>) -> I,
     I: IntoIterator,
-    I::Item: IntoUiElement<H>,
+    I::Item: IntoUiElement,
 {
     #[track_caller]
-    fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
-        ContainerPropsBox::<H, F>::into_element(self, cx)
+    fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
+        ContainerPropsBox::<F>::into_element(self, cx)
     }
 }
 
-impl<H: UiHost, B> IntoUiElement<H> for ContainerPropsBoxBuild<H, B>
+impl<B> IntoUiElement for ContainerPropsBoxBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     #[track_caller]
-    fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
-        ContainerPropsBoxBuild::<H, B>::into_element(self, cx)
+    fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
+        ContainerPropsBoxBuild::<B>::into_element(self, cx)
     }
 }
 
@@ -743,43 +730,40 @@ where
 ///
 /// Usage:
 /// - `ui::container(|cx| vec![...]).px_2().into_element(cx)`
-pub fn container<H: UiHost, F, I>(children: F) -> UiBuilder<ContainerBox<H, F>>
+pub fn container<F, I>(children: F) -> UiBuilder<ContainerBox<F>>
 where
-    F: FnOnce(&mut ElementContext<'_, H>) -> I,
+    F: FnOnce(&mut ElementContext<'_>) -> I,
     I: IntoIterator,
-    I::Item: IntoUiElement<H>,
+    I::Item: IntoUiElement,
 {
     UiBuilder::new(ContainerBox::new(children))
 }
 
 /// Variant of [`container`] that avoids iterator borrow pitfalls by collecting into a sink.
-pub fn container_build<H: UiHost, B>(build: B) -> UiBuilder<ContainerBoxBuild<H, B>>
+pub fn container_build<B>(build: B) -> UiBuilder<ContainerBoxBuild<B>>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     UiBuilder::new(ContainerBoxBuild::new(build))
 }
 
 /// Returns a raw `ContainerProps` root that still keeps child authoring on the late-landing path.
-pub fn container_props<H: UiHost, F, I>(
-    props: ContainerProps,
-    children: F,
-) -> UiBuilder<ContainerPropsBox<H, F>>
+pub fn container_props<F, I>(props: ContainerProps, children: F) -> UiBuilder<ContainerPropsBox<F>>
 where
-    F: FnOnce(&mut ElementContext<'_, H>) -> I,
+    F: FnOnce(&mut ElementContext<'_>) -> I,
     I: IntoIterator,
-    I::Item: IntoUiElement<H>,
+    I::Item: IntoUiElement,
 {
     UiBuilder::new(ContainerPropsBox::new(props, children))
 }
 
 /// Sink-based variant of [`container_props`] for iterator-heavy or borrow-sensitive child flows.
-pub fn container_props_build<H: UiHost, B>(
+pub fn container_props_build<B>(
     props: ContainerProps,
     build: B,
-) -> UiBuilder<ContainerPropsBoxBuild<H, B>>
+) -> UiBuilder<ContainerPropsBoxBuild<B>>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     UiBuilder::new(ContainerPropsBoxBuild::new(props, build))
 }
@@ -788,7 +772,7 @@ where
 ///
 /// This is a thin wrapper over the runtime `Scroll` + `Scrollbar` elements with sensible defaults.
 #[derive(Debug, Clone)]
-pub struct ScrollAreaBox<H, F> {
+pub struct ScrollAreaBox<F> {
     pub(crate) chrome: ChromeRefinement,
     pub(crate) layout: LayoutRefinement,
     pub(crate) axis: ScrollAxis,
@@ -797,12 +781,11 @@ pub struct ScrollAreaBox<H, F> {
     pub(crate) handle: Option<ScrollHandle>,
     pub(crate) viewport_test_id: Option<Arc<str>>,
     pub(crate) children: Option<F>,
-    pub(crate) _phantom: PhantomData<fn() -> H>,
 }
 
 /// Variant of [`ScrollAreaBox`] that collects children into a sink to avoid iterator borrow pitfalls.
 #[derive(Debug)]
-pub struct ScrollAreaBoxBuild<H, B> {
+pub struct ScrollAreaBoxBuild<B> {
     pub(crate) chrome: ChromeRefinement,
     pub(crate) layout: LayoutRefinement,
     pub(crate) axis: ScrollAxis,
@@ -811,10 +794,9 @@ pub struct ScrollAreaBoxBuild<H, B> {
     pub(crate) handle: Option<ScrollHandle>,
     pub(crate) viewport_test_id: Option<Arc<str>>,
     pub(crate) build: Option<B>,
-    pub(crate) _phantom: PhantomData<fn() -> H>,
 }
 
-impl<H, F> ScrollAreaBox<H, F> {
+impl<F> ScrollAreaBox<F> {
     pub fn new(children: F) -> Self {
         Self {
             chrome: ChromeRefinement::default(),
@@ -825,12 +807,11 @@ impl<H, F> ScrollAreaBox<H, F> {
             handle: None,
             viewport_test_id: None,
             children: Some(children),
-            _phantom: PhantomData,
         }
     }
 }
 
-impl<H, B> ScrollAreaBoxBuild<H, B> {
+impl<B> ScrollAreaBoxBuild<B> {
     pub fn new(build: B) -> Self {
         Self {
             chrome: ChromeRefinement::default(),
@@ -841,12 +822,11 @@ impl<H, B> ScrollAreaBoxBuild<H, B> {
             handle: None,
             viewport_test_id: None,
             build: Some(build),
-            _phantom: PhantomData,
         }
     }
 }
 
-impl<H, F> UiPatchTarget for ScrollAreaBox<H, F> {
+impl<F> UiPatchTarget for ScrollAreaBox<F> {
     fn apply_ui_patch(mut self, patch: UiPatch) -> Self {
         self.chrome = self.chrome.merge(patch.chrome);
         self.layout = self.layout.merge(patch.layout);
@@ -854,10 +834,10 @@ impl<H, F> UiPatchTarget for ScrollAreaBox<H, F> {
     }
 }
 
-impl<H, F> UiSupportsChrome for ScrollAreaBox<H, F> {}
-impl<H, F> UiSupportsLayout for ScrollAreaBox<H, F> {}
+impl<F> UiSupportsChrome for ScrollAreaBox<F> {}
+impl<F> UiSupportsLayout for ScrollAreaBox<F> {}
 
-impl<H, B> UiPatchTarget for ScrollAreaBoxBuild<H, B> {
+impl<B> UiPatchTarget for ScrollAreaBoxBuild<B> {
     fn apply_ui_patch(mut self, patch: UiPatch) -> Self {
         self.chrome = self.chrome.merge(patch.chrome);
         self.layout = self.layout.merge(patch.layout);
@@ -865,17 +845,17 @@ impl<H, B> UiPatchTarget for ScrollAreaBoxBuild<H, B> {
     }
 }
 
-impl<H, B> UiSupportsChrome for ScrollAreaBoxBuild<H, B> {}
-impl<H, B> UiSupportsLayout for ScrollAreaBoxBuild<H, B> {}
+impl<B> UiSupportsChrome for ScrollAreaBoxBuild<B> {}
+impl<B> UiSupportsLayout for ScrollAreaBoxBuild<B> {}
 
-impl<H: UiHost, F, I> ScrollAreaBox<H, F>
+impl<F, I> ScrollAreaBox<F>
 where
-    F: FnOnce(&mut ElementContext<'_, H>) -> I,
+    F: FnOnce(&mut ElementContext<'_>) -> I,
     I: IntoIterator,
-    I::Item: IntoUiElement<H>,
+    I::Item: IntoUiElement,
 {
     #[track_caller]
-    pub fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let layout = self.layout;
         let (container, scrollbar_w, thumb, thumb_hover, corner_bg) = {
             let theme = Theme::global(&*cx.app);
@@ -1039,12 +1019,12 @@ where
     }
 }
 
-impl<H: UiHost, B> ScrollAreaBoxBuild<H, B>
+impl<B> ScrollAreaBoxBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     #[track_caller]
-    pub fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let layout = self.layout;
         let (container, scrollbar_w, thumb, thumb_hover, corner_bg) = {
             let theme = Theme::global(&*cx.app);
@@ -1205,25 +1185,25 @@ where
     }
 }
 
-impl<H: UiHost, F, I> IntoUiElement<H> for ScrollAreaBox<H, F>
+impl<F, I> IntoUiElement for ScrollAreaBox<F>
 where
-    F: FnOnce(&mut ElementContext<'_, H>) -> I,
+    F: FnOnce(&mut ElementContext<'_>) -> I,
     I: IntoIterator,
-    I::Item: IntoUiElement<H>,
+    I::Item: IntoUiElement,
 {
     #[track_caller]
-    fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
-        ScrollAreaBox::<H, F>::into_element(self, cx)
+    fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
+        ScrollAreaBox::<F>::into_element(self, cx)
     }
 }
 
-impl<H: UiHost, B> IntoUiElement<H> for ScrollAreaBoxBuild<H, B>
+impl<B> IntoUiElement for ScrollAreaBoxBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     #[track_caller]
-    fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
-        ScrollAreaBoxBuild::<H, B>::into_element(self, cx)
+    fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
+        ScrollAreaBoxBuild::<B>::into_element(self, cx)
     }
 }
 
@@ -1232,19 +1212,19 @@ where
 /// Defaults:
 /// - axis: vertical
 /// - scrollbar: Y on, X off
-pub fn scroll_area<H: UiHost, F, I>(children: F) -> UiBuilder<ScrollAreaBox<H, F>>
+pub fn scroll_area<F, I>(children: F) -> UiBuilder<ScrollAreaBox<F>>
 where
-    F: FnOnce(&mut ElementContext<'_, H>) -> I,
+    F: FnOnce(&mut ElementContext<'_>) -> I,
     I: IntoIterator,
-    I::Item: IntoUiElement<H>,
+    I::Item: IntoUiElement,
 {
     UiBuilder::new(ScrollAreaBox::new(children))
 }
 
 /// Variant of [`scroll_area`] that avoids iterator borrow pitfalls by collecting into a sink.
-pub fn scroll_area_build<H: UiHost, B>(build: B) -> UiBuilder<ScrollAreaBoxBuild<H, B>>
+pub fn scroll_area_build<B>(build: B) -> UiBuilder<ScrollAreaBoxBuild<B>>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     UiBuilder::new(ScrollAreaBoxBuild::new(build))
 }
@@ -1254,25 +1234,23 @@ where
 /// The runtime `Stack` element is a positioned-container style layout: children can be absolutely
 /// positioned, and non-absolute children are laid out against the same bounds.
 #[derive(Debug, Clone)]
-pub struct StackBox<H, F> {
+pub struct StackBox<F> {
     pub(crate) chrome: ChromeRefinement,
     pub(crate) layout: LayoutRefinement,
     pub(crate) children: Option<F>,
-    pub(crate) _phantom: PhantomData<fn() -> H>,
 }
 
-impl<H, F> StackBox<H, F> {
+impl<F> StackBox<F> {
     pub fn new(children: F) -> Self {
         Self {
             chrome: ChromeRefinement::default(),
             layout: LayoutRefinement::default(),
             children: Some(children),
-            _phantom: PhantomData,
         }
     }
 }
 
-impl<H, F> UiPatchTarget for StackBox<H, F> {
+impl<F> UiPatchTarget for StackBox<F> {
     fn apply_ui_patch(mut self, patch: UiPatch) -> Self {
         self.chrome = self.chrome.merge(patch.chrome);
         self.layout = self.layout.merge(patch.layout);
@@ -1280,17 +1258,17 @@ impl<H, F> UiPatchTarget for StackBox<H, F> {
     }
 }
 
-impl<H, F> UiSupportsChrome for StackBox<H, F> {}
-impl<H, F> UiSupportsLayout for StackBox<H, F> {}
+impl<F> UiSupportsChrome for StackBox<F> {}
+impl<F> UiSupportsLayout for StackBox<F> {}
 
-impl<H: UiHost, F, I> StackBox<H, F>
+impl<F, I> StackBox<F>
 where
-    F: FnOnce(&mut ElementContext<'_, H>) -> I,
+    F: FnOnce(&mut ElementContext<'_>) -> I,
     I: IntoIterator,
-    I::Item: IntoUiElement<H>,
+    I::Item: IntoUiElement,
 {
     #[track_caller]
-    pub fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app);
         let container = decl_style::container_props(theme, self.chrome, self.layout);
         let children = self.children.expect("expected stack children closure");
@@ -1304,15 +1282,15 @@ where
     }
 }
 
-impl<H: UiHost, F, I> IntoUiElement<H> for StackBox<H, F>
+impl<F, I> IntoUiElement for StackBox<F>
 where
-    F: FnOnce(&mut ElementContext<'_, H>) -> I,
+    F: FnOnce(&mut ElementContext<'_>) -> I,
     I: IntoIterator,
-    I::Item: IntoUiElement<H>,
+    I::Item: IntoUiElement,
 {
     #[track_caller]
-    fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
-        StackBox::<H, F>::into_element(self, cx)
+    fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
+        StackBox::<F>::into_element(self, cx)
     }
 }
 
@@ -1320,11 +1298,11 @@ where
 ///
 /// Usage:
 /// - `ui::stack(|cx| vec![...]).inset(Space::N2).into_element(cx)`
-pub fn stack<H: UiHost, F, I>(children: F) -> UiBuilder<StackBox<H, F>>
+pub fn stack<F, I>(children: F) -> UiBuilder<StackBox<F>>
 where
-    F: FnOnce(&mut ElementContext<'_, H>) -> I,
+    F: FnOnce(&mut ElementContext<'_>) -> I,
     I: IntoIterator,
-    I::Item: IntoUiElement<H>,
+    I::Item: IntoUiElement,
 {
     UiBuilder::new(StackBox::new(children))
 }
@@ -1332,42 +1310,39 @@ where
 /// A keyed identity wrapper that keeps the original `cx.keyed(...)` callsite stable across
 /// builder-first / late-landing authoring paths.
 #[derive(Debug, Clone)]
-pub struct KeyedBox<H, K, F> {
+pub struct KeyedBox<K, F> {
     pub(crate) callsite: &'static Location<'static>,
     pub(crate) key: Option<K>,
     pub(crate) child: Option<F>,
-    pub(crate) _phantom: PhantomData<fn() -> H>,
 }
 
-impl<H, K, F> KeyedBox<H, K, F> {
+impl<K, F> KeyedBox<K, F> {
     fn new(callsite: &'static Location<'static>, key: K, child: F) -> Self {
         Self {
             callsite,
             key: Some(key),
             child: Some(child),
-            _phantom: PhantomData,
         }
     }
 }
 
-impl<H, K, F> UiPatchTarget for KeyedBox<H, K, F> {
+impl<K, F> UiPatchTarget for KeyedBox<K, F> {
     fn apply_ui_patch(self, _patch: UiPatch) -> Self {
         self
     }
 }
 
-impl<H: UiHost, K: Hash, F, T> KeyedBox<H, K, F>
+impl<K: Hash, F, T> KeyedBox<K, F>
 where
-    F: FnOnce(&mut ElementContext<'_, H>) -> T,
-    T: IntoUiElement<H>,
+    F: FnOnce(&mut ElementContext<'_>) -> T,
+    T: IntoUiElement,
 {
     #[track_caller]
-    pub fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let Self {
             callsite,
             key,
             child,
-            _phantom: _,
         } = self;
         let key = key.expect("keyed box key already taken");
         let child = child.expect("keyed box child already taken");
@@ -1375,14 +1350,14 @@ where
     }
 }
 
-impl<H: UiHost, K: Hash, F, T> IntoUiElement<H> for KeyedBox<H, K, F>
+impl<K: Hash, F, T> IntoUiElement for KeyedBox<K, F>
 where
-    F: FnOnce(&mut ElementContext<'_, H>) -> T,
-    T: IntoUiElement<H>,
+    F: FnOnce(&mut ElementContext<'_>) -> T,
+    T: IntoUiElement,
 {
     #[track_caller]
-    fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
-        KeyedBox::<H, K, F>::into_element(self, cx)
+    fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
+        KeyedBox::<K, F>::into_element(self, cx)
     }
 }
 
@@ -1391,10 +1366,10 @@ where
 /// Prefer this over raw `cx.keyed(...)` inside `*_build(|cx, out| ...)` sinks when you want to
 /// stay on the builder-first path and avoid materializing `AnyElement` early.
 #[track_caller]
-pub fn keyed<H: UiHost, K: Hash, F, T>(key: K, child: F) -> UiBuilder<KeyedBox<H, K, F>>
+pub fn keyed<K: Hash, F, T>(key: K, child: F) -> UiBuilder<KeyedBox<K, F>>
 where
-    F: FnOnce(&mut ElementContext<'_, H>) -> T,
-    T: IntoUiElement<H>,
+    F: FnOnce(&mut ElementContext<'_>) -> T,
+    T: IntoUiElement,
 {
     UiBuilder::new(KeyedBox::new(Location::caller(), key, child))
 }
@@ -1408,8 +1383,8 @@ where
 ///
 /// Use [`for_each_keyed_with_cx`] when the per-row builder itself needs the keyed child scope.
 #[track_caller]
-pub fn for_each_keyed<H: UiHost, I, KF, BF, K, T>(
-    cx: &mut ElementContext<'_, H>,
+pub fn for_each_keyed<I, KF, BF, K, T>(
+    cx: &mut ElementContext<'_>,
     items: I,
     key_of: KF,
     mut build: BF,
@@ -1419,7 +1394,7 @@ where
     KF: FnMut(&I::Item) -> K,
     BF: FnMut(I::Item) -> T,
     K: Hash,
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     for_each_keyed_with_cx(cx, items, key_of, |_cx, item| build(item))
 }
@@ -1429,8 +1404,8 @@ where
 /// Prefer this when each row needs its own keyed `cx` for row-local state, `cx.text(...)`,
 /// nested local models, or other child-scope work that should happen inside the keyed boundary.
 #[track_caller]
-pub fn for_each_keyed_with_cx<H: UiHost, I, KF, BF, K, T>(
-    cx: &mut ElementContext<'_, H>,
+pub fn for_each_keyed_with_cx<I, KF, BF, K, T>(
+    cx: &mut ElementContext<'_>,
     items: I,
     mut key_of: KF,
     mut build: BF,
@@ -1438,9 +1413,9 @@ pub fn for_each_keyed_with_cx<H: UiHost, I, KF, BF, K, T>(
 where
     I: IntoIterator,
     KF: FnMut(&I::Item) -> K,
-    BF: FnMut(&mut ElementContext<'_, H>, I::Item) -> T,
+    BF: FnMut(&mut ElementContext<'_>, I::Item) -> T,
     K: Hash,
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     let callsite = Location::caller();
     let mut out = Vec::new();
@@ -1455,28 +1430,25 @@ where
 }
 
 #[derive(Debug, Clone)]
-pub struct EffectLayerBox<H, F> {
+pub struct EffectLayerBox<F> {
     pub(crate) props: EffectLayerProps,
     pub(crate) layout: LayoutRefinement,
     pub(crate) children: Option<F>,
-    pub(crate) _phantom: PhantomData<fn() -> H>,
 }
 
 #[derive(Debug)]
-pub struct EffectLayerBoxBuild<H, B> {
+pub struct EffectLayerBoxBuild<B> {
     pub(crate) props: EffectLayerProps,
     pub(crate) layout: LayoutRefinement,
     pub(crate) build: Option<B>,
-    pub(crate) _phantom: PhantomData<fn() -> H>,
 }
 
-impl<H, F> EffectLayerBox<H, F> {
+impl<F> EffectLayerBox<F> {
     pub fn new(props: EffectLayerProps, children: F) -> Self {
         Self {
             props,
             layout: LayoutRefinement::default(),
             children: Some(children),
-            _phantom: PhantomData,
         }
     }
 
@@ -1486,13 +1458,12 @@ impl<H, F> EffectLayerBox<H, F> {
     }
 }
 
-impl<H, B> EffectLayerBoxBuild<H, B> {
+impl<B> EffectLayerBoxBuild<B> {
     pub fn new(props: EffectLayerProps, build: B) -> Self {
         Self {
             props,
             layout: LayoutRefinement::default(),
             build: Some(build),
-            _phantom: PhantomData,
         }
     }
 
@@ -1502,29 +1473,29 @@ impl<H, B> EffectLayerBoxBuild<H, B> {
     }
 }
 
-impl<H, F> UiPatchTarget for EffectLayerBox<H, F> {
+impl<F> UiPatchTarget for EffectLayerBox<F> {
     fn apply_ui_patch(self, patch: UiPatch) -> Self {
         self.refine_layout(patch.layout)
     }
 }
 
-impl<H, B> UiPatchTarget for EffectLayerBoxBuild<H, B> {
+impl<B> UiPatchTarget for EffectLayerBoxBuild<B> {
     fn apply_ui_patch(self, patch: UiPatch) -> Self {
         self.refine_layout(patch.layout)
     }
 }
 
-impl<H, F> UiSupportsLayout for EffectLayerBox<H, F> {}
-impl<H, B> UiSupportsLayout for EffectLayerBoxBuild<H, B> {}
+impl<F> UiSupportsLayout for EffectLayerBox<F> {}
+impl<B> UiSupportsLayout for EffectLayerBoxBuild<B> {}
 
-impl<H: UiHost, F, I> EffectLayerBox<H, F>
+impl<F, I> EffectLayerBox<F>
 where
-    F: FnOnce(&mut ElementContext<'_, H>) -> I,
+    F: FnOnce(&mut ElementContext<'_>) -> I,
     I: IntoIterator,
-    I::Item: IntoUiElement<H>,
+    I::Item: IntoUiElement,
 {
     #[track_caller]
-    pub fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app);
         let mut props = self.props;
         decl_style::apply_layout_refinement(theme, self.layout, &mut props.layout);
@@ -1538,12 +1509,12 @@ where
     }
 }
 
-impl<H: UiHost, B> EffectLayerBoxBuild<H, B>
+impl<B> EffectLayerBoxBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     #[track_caller]
-    pub fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app);
         let mut props = self.props;
         decl_style::apply_layout_refinement(theme, self.layout, &mut props.layout);
@@ -1556,25 +1527,25 @@ where
     }
 }
 
-impl<H: UiHost, F, I> IntoUiElement<H> for EffectLayerBox<H, F>
+impl<F, I> IntoUiElement for EffectLayerBox<F>
 where
-    F: FnOnce(&mut ElementContext<'_, H>) -> I,
+    F: FnOnce(&mut ElementContext<'_>) -> I,
     I: IntoIterator,
-    I::Item: IntoUiElement<H>,
+    I::Item: IntoUiElement,
 {
     #[track_caller]
-    fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
-        EffectLayerBox::<H, F>::into_element(self, cx)
+    fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
+        EffectLayerBox::<F>::into_element(self, cx)
     }
 }
 
-impl<H: UiHost, B> IntoUiElement<H> for EffectLayerBoxBuild<H, B>
+impl<B> IntoUiElement for EffectLayerBoxBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     #[track_caller]
-    fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
-        EffectLayerBoxBuild::<H, B>::into_element(self, cx)
+    fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
+        EffectLayerBoxBuild::<B>::into_element(self, cx)
     }
 }
 
@@ -1582,15 +1553,15 @@ where
 ///
 /// Usage:
 /// - `ui::effect_layer(EffectMode::FilterContent, chain, |_cx| [child]).w_full().into_element(cx)`
-pub fn effect_layer<H: UiHost, F, I>(
+pub fn effect_layer<F, I>(
     mode: EffectMode,
     chain: EffectChain,
     children: F,
-) -> UiBuilder<EffectLayerBox<H, F>>
+) -> UiBuilder<EffectLayerBox<F>>
 where
-    F: FnOnce(&mut ElementContext<'_, H>) -> I,
+    F: FnOnce(&mut ElementContext<'_>) -> I,
     I: IntoIterator,
-    I::Item: IntoUiElement<H>,
+    I::Item: IntoUiElement,
 {
     effect_layer_props(
         EffectLayerProps {
@@ -1603,26 +1574,26 @@ where
 }
 
 /// Returns a patchable effect-layer builder with explicit props.
-pub fn effect_layer_props<H: UiHost, F, I>(
+pub fn effect_layer_props<F, I>(
     props: EffectLayerProps,
     children: F,
-) -> UiBuilder<EffectLayerBox<H, F>>
+) -> UiBuilder<EffectLayerBox<F>>
 where
-    F: FnOnce(&mut ElementContext<'_, H>) -> I,
+    F: FnOnce(&mut ElementContext<'_>) -> I,
     I: IntoIterator,
-    I::Item: IntoUiElement<H>,
+    I::Item: IntoUiElement,
 {
     UiBuilder::new(EffectLayerBox::new(props, children))
 }
 
 /// Variant of [`effect_layer`] that avoids iterator borrow pitfalls by collecting into a sink.
-pub fn effect_layer_build<H: UiHost, B>(
+pub fn effect_layer_build<B>(
     mode: EffectMode,
     chain: EffectChain,
     build: B,
-) -> UiBuilder<EffectLayerBoxBuild<H, B>>
+) -> UiBuilder<EffectLayerBoxBuild<B>>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     effect_layer_props_build(
         EffectLayerProps {
@@ -1635,12 +1606,12 @@ where
 }
 
 /// Variant of [`effect_layer_props`] that collects children into a sink.
-pub fn effect_layer_props_build<H: UiHost, B>(
+pub fn effect_layer_props_build<B>(
     props: EffectLayerProps,
     build: B,
-) -> UiBuilder<EffectLayerBoxBuild<H, B>>
+) -> UiBuilder<EffectLayerBoxBuild<B>>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     UiBuilder::new(EffectLayerBoxBuild::new(props, build))
 }
@@ -1742,8 +1713,8 @@ impl UiPatchTarget for TextBox {
 
 impl UiSupportsLayout for TextBox {}
 
-impl<H: UiHost> IntoUiElement<H> for TextBox {
-    fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+impl IntoUiElement for TextBox {
+    fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let TextBox {
             layout: layout_refinement,
             text,
@@ -1961,8 +1932,8 @@ impl UiPatchTarget for RichTextBox {
 
 impl UiSupportsLayout for RichTextBox {}
 
-impl<H: UiHost> IntoUiElement<H> for RichTextBox {
-    fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+impl IntoUiElement for RichTextBox {
+    fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let RichTextBox {
             layout: layout_refinement,
             rich,
@@ -2004,38 +1975,36 @@ pub fn rich_text(rich: AttributedText) -> UiBuilder<RichTextBox> {
 
 /// A patchable hover-region builder for app-facing interaction shells.
 #[derive(Debug)]
-pub struct HoverRegionBox<H, F> {
+pub struct HoverRegionBox<F> {
     pub(crate) layout: LayoutRefinement,
     pub(crate) children: Option<F>,
-    pub(crate) _phantom: PhantomData<fn() -> H>,
 }
 
-impl<H, F> HoverRegionBox<H, F> {
+impl<F> HoverRegionBox<F> {
     pub fn new(children: F) -> Self {
         Self {
             layout: LayoutRefinement::default(),
             children: Some(children),
-            _phantom: PhantomData,
         }
     }
 }
 
-impl<H, F> UiPatchTarget for HoverRegionBox<H, F> {
+impl<F> UiPatchTarget for HoverRegionBox<F> {
     fn apply_ui_patch(mut self, patch: UiPatch) -> Self {
         self.layout = self.layout.merge(patch.layout);
         self
     }
 }
 
-impl<H, F> UiSupportsLayout for HoverRegionBox<H, F> {}
+impl<F> UiSupportsLayout for HoverRegionBox<F> {}
 
-impl<H: UiHost, F, I> IntoUiElement<H> for HoverRegionBox<H, F>
+impl<F, I> IntoUiElement for HoverRegionBox<F>
 where
-    F: FnOnce(&mut ElementContext<'_, H>, bool) -> I,
+    F: FnOnce(&mut ElementContext<'_>, bool) -> I,
     I: IntoIterator,
-    I::Item: IntoUiElement<H>,
+    I::Item: IntoUiElement,
 {
-    fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let layout = {
             let theme = Theme::global(&*cx.app);
             decl_style::layout_style(theme, self.layout)
@@ -2056,11 +2025,11 @@ where
 }
 
 /// Returns a patchable hover-region builder.
-pub fn hover_region<H: UiHost, F, I>(children: F) -> UiBuilder<HoverRegionBox<H, F>>
+pub fn hover_region<F, I>(children: F) -> UiBuilder<HoverRegionBox<F>>
 where
-    F: FnOnce(&mut ElementContext<'_, H>, bool) -> I,
+    F: FnOnce(&mut ElementContext<'_>, bool) -> I,
     I: IntoIterator,
-    I::Item: IntoUiElement<H>,
+    I::Item: IntoUiElement,
 {
     UiBuilder::new(HoverRegionBox::new(children))
 }
@@ -2074,8 +2043,8 @@ impl UiPatchTarget for RawTextBox {
 
 impl UiSupportsLayout for RawTextBox {}
 
-impl<H: UiHost> IntoUiElement<H> for RawTextBox {
-    fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+impl IntoUiElement for RawTextBox {
+    fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let RawTextBox {
             layout: layout_refinement,
             text,
@@ -2119,9 +2088,9 @@ mod tests {
     use super::*;
     use crate::UiExt;
     use crate::{LengthRefinement, MetricRef};
-    use fret_app::App;
     use fret_core::SemanticsRole;
     use fret_core::{AppWindowId, Point, Rect, Size};
+    use fret_runtime::Application;
     use fret_ui::element::{ElementKind, Length};
 
     #[test]
@@ -2146,27 +2115,25 @@ mod tests {
         );
     }
 
-    // Compile-only: ensure `ui::*` layout constructors accept `IntoUiElement<H>` children
+    // Compile-only: ensure `ui::*` layout constructors accept canonical UI children
     // (e.g. `UiBuilder<TextBox>`) without requiring call-site `.into_element(cx)`.
     #[allow(dead_code)]
-    fn h_flex_accepts_ui_builder_children<H: UiHost>(cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn h_flex_accepts_ui_builder_children(cx: &mut ElementContext<'_>) -> AnyElement {
         h_flex(|_cx| [text("a"), text("b")])
             .gap(Space::N2)
             .into_element(cx)
     }
 
     #[allow(dead_code)]
-    fn hover_region_accepts_ui_builder_children<H: UiHost>(
-        cx: &mut ElementContext<'_, H>,
-    ) -> AnyElement {
+    fn hover_region_accepts_ui_builder_children(cx: &mut ElementContext<'_>) -> AnyElement {
         hover_region(|_cx, hovered| [text(if hovered { "hovered" } else { "idle" }).truncate()])
             .w_full()
             .into_element(cx)
     }
 
     #[allow(dead_code)]
-    fn rich_text_builder_lands_without_raw_styled_text_props<H: UiHost>(
-        cx: &mut ElementContext<'_, H>,
+    fn rich_text_builder_lands_without_raw_styled_text_props(
+        cx: &mut ElementContext<'_>,
         rich: AttributedText,
     ) -> AnyElement {
         rich_text(rich).truncate().w_full().into_element(cx)
@@ -2175,13 +2142,11 @@ mod tests {
     // Compile-only: ensure `ui::children!` accepts nested layout builders without requiring an
     // explicit `.into_element(cx)` cliff at heterogeneous child boundaries.
     #[allow(dead_code)]
-    fn children_macro_accepts_nested_layout_builders<H: UiHost>(
-        cx: &mut ElementContext<'_, H>,
-    ) -> AnyElement {
+    fn children_macro_accepts_nested_layout_builders(cx: &mut ElementContext<'_>) -> AnyElement {
         h_flex(|cx| {
             children![cx;
-                v_flex(|cx| children![cx; text("a"), text("b")]).gap(Space::N1),
-                container(|cx| children![cx; text("c")]).p_1(),
+                v_flex::<_, _>(|cx| [cx.text("a"), cx.text("b")]).gap(Space::N1),
+                container::<_, _>(|cx| [cx.text("c")]).p_1(),
             ]
         })
         .gap(Space::N2)
@@ -2191,9 +2156,7 @@ mod tests {
     // Compile-only: ensure effect-layer roots accept late builder children without forcing the
     // child subtree to materialize before the effect boundary.
     #[allow(dead_code)]
-    fn effect_layer_accepts_ui_builder_children<H: UiHost>(
-        cx: &mut ElementContext<'_, H>,
-    ) -> AnyElement {
+    fn effect_layer_accepts_ui_builder_children(cx: &mut ElementContext<'_>) -> AnyElement {
         effect_layer(EffectMode::FilterContent, EffectChain::EMPTY, |_cx| {
             [container(|_cx| [text("effect child")]).w_full().h_full()]
         })
@@ -2204,9 +2167,12 @@ mod tests {
     // Compile-only: ensure keyed late-landing helpers preserve builder-first child authoring
     // without falling back to raw `cx.keyed(...)` + eager `AnyElement` materialization.
     #[allow(dead_code)]
-    fn keyed_accepts_ui_builder_children<H: UiHost>(cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn keyed_accepts_ui_builder_children(cx: &mut ElementContext<'_>) -> AnyElement {
         v_flex_build(|cx, out| {
-            out.push_ui(cx, keyed("row-1", |_cx| text("row").test_id("row")));
+            out.push_ui(
+                cx,
+                keyed::<_, _, _>("row-1", |_cx| text("row").test_id("row")),
+            );
         })
         .test_id("rows")
         .into_element(cx)
@@ -2215,30 +2181,33 @@ mod tests {
     // Compile-only: ensure keyed list helpers can stay on the ordinary `v_flex(|cx| ..)` lane
     // without falling back to sink-based `v_flex_build(...)` authoring.
     #[allow(dead_code)]
-    fn for_each_keyed_accepts_ui_builder_children<H: UiHost>(
-        cx: &mut ElementContext<'_, H>,
-    ) -> AnyElement {
+    fn for_each_keyed_accepts_ui_builder_children(cx: &mut ElementContext<'_>) -> AnyElement {
         let rows = [("row-1", "Alpha"), ("row-2", "Beta")];
 
-        v_flex(|cx| for_each_keyed(cx, rows, |(id, _label)| *id, |(_id, label)| text(label)))
-            .test_id("rows")
-            .into_element(cx)
+        v_flex(|cx| {
+            for_each_keyed::<_, _, _, _, _>(
+                cx,
+                rows,
+                |(id, _label)| *id,
+                |(_id, label)| text(label),
+            )
+        })
+        .test_id("rows")
+        .into_element(cx)
     }
 
     // Compile-only: ensure keyed list helpers can also hand row builders the inner keyed scope
     // when the row content needs to be assembled inside that boundary.
     #[allow(dead_code)]
-    fn for_each_keyed_with_cx_accepts_row_local_scope<H: UiHost>(
-        cx: &mut ElementContext<'_, H>,
-    ) -> AnyElement {
+    fn for_each_keyed_with_cx_accepts_row_local_scope(cx: &mut ElementContext<'_>) -> AnyElement {
         let rows = [("row-1", "Alpha"), ("row-2", "Beta")];
 
         v_flex(|cx| {
-            for_each_keyed_with_cx(
+            for_each_keyed_with_cx::<_, _, _, _, _>(
                 cx,
                 rows,
                 |(id, _label)| *id,
-                |_cx, (_id, label)| container(move |cx| [cx.text(label)]).test_id(label),
+                |_cx, (_id, label)| container::<_, _>(move |cx| [cx.text(label)]).test_id(label),
             )
         })
         .test_id("rows")
@@ -2248,10 +2217,8 @@ mod tests {
     // Compile-only: ensure a single typed child can be late-landed into `Ui` / `Elements`
     // without spelling `ui::children![cx; child].into()` at the call site.
     #[allow(dead_code)]
-    fn single_accepts_typed_child_roots<H: UiHost>(
-        cx: &mut ElementContext<'_, H>,
-    ) -> fret_ui::element::Elements {
-        single(
+    fn single_accepts_typed_child_roots(cx: &mut ElementContext<'_>) -> fret_ui::element::Elements {
+        single::<_, _>(
             cx,
             container(|_cx| [text("root child")])
                 .w_full()
@@ -2262,12 +2229,10 @@ mod tests {
     // Compile-only: ensure low-level raw `ContainerProps` roots can still keep children on the
     // builder-first path without forcing eager landing before the host container boundary.
     #[allow(dead_code)]
-    fn container_props_accepts_ui_builder_children<H: UiHost>(
-        cx: &mut ElementContext<'_, H>,
-    ) -> AnyElement {
+    fn container_props_accepts_ui_builder_children(cx: &mut ElementContext<'_>) -> AnyElement {
         let mut layout = LayoutStyle::default();
         layout.size.width = Length::Fill;
-        container_props(
+        container_props::<_, _>(
             ContainerProps {
                 layout,
                 ..Default::default()
@@ -2284,12 +2249,12 @@ mod tests {
 
     // Compile-only: ensure the sink-based raw-container variant stays on the same child pipeline.
     #[allow(dead_code)]
-    fn container_props_build_accepts_ui_builder_children<H: UiHost>(
-        cx: &mut ElementContext<'_, H>,
+    fn container_props_build_accepts_ui_builder_children(
+        cx: &mut ElementContext<'_>,
     ) -> AnyElement {
         let mut layout = LayoutStyle::default();
         layout.size.width = Length::Fill;
-        container_props_build(
+        container_props_build::<_>(
             ContainerProps {
                 layout,
                 ..Default::default()
@@ -2305,9 +2270,7 @@ mod tests {
     // Compile-only: ensure layout constructor roots can be decorated on the builder path without
     // early landing, mirroring common cookbook usage (`test_id`, role).
     #[allow(dead_code)]
-    fn h_flex_root_accepts_semantics_decorators<H: UiHost>(
-        cx: &mut ElementContext<'_, H>,
-    ) -> AnyElement {
+    fn h_flex_root_accepts_semantics_decorators(cx: &mut ElementContext<'_>) -> AnyElement {
         h_flex(|_cx| [text("a"), text("b")])
             .test_id("root")
             .a11y_role(SemanticsRole::Group)
@@ -2317,7 +2280,7 @@ mod tests {
     // Compile-only: ensure public-trait semantics decorators can be applied before
     // `into_element(cx)` (so callsites can avoid "decorate-only" early landing).
     #[allow(dead_code)]
-    fn h_flex_accepts_decorated_children<H: UiHost>(cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn h_flex_accepts_decorated_children(cx: &mut ElementContext<'_>) -> AnyElement {
         h_flex(|_cx| [text("a").test_id("a"), text("b").test_id("b")])
             .gap(Space::N2)
             .into_element(cx)
@@ -2325,7 +2288,7 @@ mod tests {
 
     #[test]
     fn container_box_accepts_ui_patches() {
-        let container = ContainerBox::<(), ()>::new(())
+        let container = ContainerBox::<()>::new(())
             .ui()
             .p_1()
             .w(LengthRefinement::Fill)
@@ -2353,7 +2316,7 @@ mod tests {
 
     #[test]
     fn stack_box_accepts_ui_patches() {
-        let stack = StackBox::<(), ()>::new(())
+        let stack = StackBox::<()>::new(())
             .ui()
             .p_1()
             .w(LengthRefinement::Fill)
@@ -2367,7 +2330,7 @@ mod tests {
     #[test]
     fn text_box_selectable_renders_selectable_text_element() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(400.0), Px(300.0)),
@@ -2385,7 +2348,7 @@ mod tests {
     #[test]
     fn text_inherits_current_color_when_available() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(400.0), Px(300.0)),
@@ -2424,7 +2387,7 @@ mod tests {
     #[test]
     fn rich_text_builder_renders_styled_text_element() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(400.0), Px(300.0)),
@@ -2452,7 +2415,7 @@ mod tests {
     #[test]
     fn hover_region_builder_renders_hover_region_element() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(400.0), Px(300.0)),
@@ -2477,7 +2440,7 @@ mod tests {
     #[test]
     fn flex_box_height_constraints_propagate_fill_height_to_inner_flex_root() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(400.0), Px(300.0)),
@@ -2515,7 +2478,7 @@ mod tests {
     #[test]
     fn stack_box_min_h_0_keeps_inner_flex_root_auto_height() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(400.0), Px(300.0)),
@@ -2550,7 +2513,7 @@ mod tests {
     #[test]
     fn h_row_width_constraints_propagate_to_inner_flex_root() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(400.0), Px(300.0)),
@@ -2601,7 +2564,7 @@ mod tests {
     #[test]
     fn h_flex_explicit_width_overrides_default_fill_on_inner_flex_root() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(400.0), Px(300.0)),
@@ -2644,7 +2607,7 @@ mod tests {
     #[test]
     fn scroll_area_explicit_height_propagates_fill_height_to_inner_scroll_root() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(400.0), Px(300.0)),
@@ -2681,15 +2644,17 @@ mod tests {
     #[test]
     fn scroll_area_build_without_height_constraints_keeps_inner_scroll_root_auto_height() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(400.0), Px(300.0)),
         );
 
         fret_ui::elements::with_element_cx(&mut app, window, bounds, "test", |cx| {
-            let el = scroll_area_build(|cx, out| out.push(text("hello").into_element(cx)))
-                .into_element(cx);
+            let el = scroll_area_build::<_>(|cx, out| {
+                out.push(text("hello").into_element(cx));
+            })
+            .into_element(cx);
 
             let inner = match &el.kind {
                 ElementKind::Container(props) => {
@@ -2717,7 +2682,7 @@ mod tests {
     #[test]
     fn scroll_area_viewport_test_id_lands_on_inner_scroll_root() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(400.0), Px(300.0)),

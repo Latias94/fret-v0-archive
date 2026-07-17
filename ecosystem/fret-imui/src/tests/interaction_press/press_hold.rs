@@ -12,7 +12,7 @@ fn holding_press_does_not_repeat_clicked() {
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
 
@@ -36,7 +36,7 @@ fn holding_press_does_not_repeat_clicked() {
     let at = first_child_point(&ui, root);
     pointer_down_at(&mut ui, &mut app, &mut services, at);
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let clicked_out = clicked.clone();
     let _root = run_frame(
         &mut ui,
@@ -55,7 +55,7 @@ fn holding_press_does_not_repeat_clicked() {
 
     pointer_up_at(&mut ui, &mut app, &mut services, at);
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let clicked_out = clicked.clone();
     let _root = run_frame(
         &mut ui,
@@ -72,7 +72,7 @@ fn holding_press_does_not_repeat_clicked() {
     );
     assert!(clicked.get());
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let clicked_out = clicked.clone();
     let _root = run_frame(
         &mut ui,
@@ -100,7 +100,7 @@ fn long_press_sets_long_pressed_true_once_and_reports_holding() {
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
 
@@ -132,7 +132,7 @@ fn long_press_sets_long_pressed_true_once_and_reports_holding() {
     let dispatched = dispatch_all_timers(&mut ui, &mut app, &mut services);
     assert!(dispatched > 0);
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let long_pressed_out = long_pressed.clone();
     let holding_out = holding.clone();
     let _root = run_frame(
@@ -154,7 +154,7 @@ fn long_press_sets_long_pressed_true_once_and_reports_holding() {
     assert!(long_pressed.get());
     assert!(holding.get());
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let long_pressed_out = long_pressed.clone();
     let holding_out = holding.clone();
     let _root = run_frame(
@@ -177,7 +177,7 @@ fn long_press_sets_long_pressed_true_once_and_reports_holding() {
 
     pointer_up_at(&mut ui, &mut app, &mut services, at);
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let long_pressed_out = long_pressed.clone();
     let holding_out = holding.clone();
     let _root = run_frame(

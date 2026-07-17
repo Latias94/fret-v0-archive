@@ -4,14 +4,14 @@ use std::sync::Arc;
 
 use fret_core::SemanticsRole;
 use fret_ui::element::AnyElement;
-use fret_ui::{ElementContext, GlobalElementId, UiHost};
+use fret_ui::{ElementContext, GlobalElementId};
 
 use super::super::{ImUiFacade, MenuBarOptions};
 use super::ImUiMenubarPolicyState;
 use crate::primitives::menubar::trigger_row as menubar_trigger_row;
 
-pub(in crate::imui) fn menu_bar_element<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(in crate::imui) fn menu_bar_element<H>(
+    cx: &mut ElementContext<'_>,
     build_focus: Option<Rc<Cell<Option<GlobalElementId>>>>,
     options: MenuBarOptions,
     f: impl for<'cx2, 'a2> FnOnce(&mut ImUiFacade<'cx2, 'a2, H>),
@@ -32,7 +32,7 @@ pub(in crate::imui) fn menu_bar_element<H: UiHost>(
             suppress_close_auto_focus_once,
         };
 
-        let mut builder = crate::ui::h_flex_build(move |cx: &mut ElementContext<'_, H>, out| {
+        let mut builder = crate::ui::h_flex_build(move |cx: &mut ElementContext<'_>, out| {
             let _ = cx.app.models_mut().update(
                 &policy.registry,
                 |entries: &mut Vec<menubar_trigger_row::MenubarTriggerRowEntry>| entries.clear(),

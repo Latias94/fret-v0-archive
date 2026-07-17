@@ -7,7 +7,7 @@ use fret_ui::element::{
     TextAreaProps,
 };
 use fret_ui::elements::GlobalElementId;
-use fret_ui::{ElementContext, TextAreaStyle, Theme, UiHost, action};
+use fret_ui::{ElementContext, TextAreaStyle, Theme, action};
 use fret_ui_kit::declarative::motion::{
     drive_tween_color_for_element, drive_tween_f32_for_element,
 };
@@ -60,8 +60,8 @@ struct TextareaResizeDrag {
     start_height: Px,
 }
 
-fn textarea_resize_models<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn textarea_resize_models(
+    cx: &mut ElementContext<'_>,
 ) -> (Model<Option<Px>>, Model<Option<TextareaResizeDrag>>) {
     (
         cx.local_model_keyed("height_override", || None::<Px>),
@@ -217,7 +217,7 @@ impl Textarea {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         textarea_element(
             cx,
             self.model,
@@ -245,8 +245,8 @@ pub fn textarea(model: impl IntoTextValueModel) -> Textarea {
     Textarea::new(model)
 }
 
-fn textarea_element<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn textarea_element(
+    cx: &mut ElementContext<'_>,
     model: impl IntoTextValueModel,
     a11y_label: Option<Arc<str>>,
     labelled_by_element: Option<GlobalElementId>,
@@ -598,24 +598,22 @@ fn textarea_element<H: UiHost>(
                 let drag_down = drag.clone();
                 cx.pressable_on_pointer_down_for(
                     id,
-                    Arc::new(move |host, _action_cx, down| {
+                    Arc::new(move |pointer_cx, down| {
                         if down.button != MouseButton::Left {
                             return action::PressablePointerDownResult::SkipDefault;
                         }
 
-                        host.prevent_default(fret_runtime::DefaultAction::FocusOnPointerDown);
-                        host.capture_pointer();
-                        host.set_cursor_icon(CursorIcon::NwseResize);
+                        pointer_cx.prevent_focus_on_pointer_down();
+                        pointer_cx.capture_pointer();
+                        pointer_cx.set_cursor_icon(CursorIcon::NwseResize);
 
                         let start = down.position_window.unwrap_or(down.position);
-                        let start_height = host
-                            .models_mut()
-                            .read(&height_override_down, |v| *v)
-                            .ok()
+                        let start_height = pointer_cx
+                            .read_model(&height_override_down, |v| *v)
                             .flatten()
                             .unwrap_or(min_height);
 
-                        let _ = host.models_mut().update(&drag_down, |v| {
+                        let _ = pointer_cx.update_model(&drag_down, |v| {
                             *v = Some(TextareaResizeDrag {
                                 start,
                                 start_height,
@@ -630,11 +628,10 @@ fn textarea_element<H: UiHost>(
                 let drag_move = drag.clone();
                 cx.pressable_on_pointer_move_for(
                     id,
-                    Arc::new(move |host, action_cx, mv| {
-                        host.set_cursor_icon(CursorIcon::NwseResize);
+                    Arc::new(move |pointer_cx, mv| {
+                        pointer_cx.set_cursor_icon(CursorIcon::NwseResize);
 
-                        let Some(drag) = host.models_mut().read(&drag_move, |v| *v).ok().flatten()
-                        else {
+                        let Some(drag) = pointer_cx.read_model(&drag_move, |v| *v).flatten() else {
                             return false;
                         };
 
@@ -642,11 +639,10 @@ fn textarea_element<H: UiHost>(
                         let delta = current.y.0 - drag.start.y.0;
                         let next_height = Px((drag.start_height.0 + delta).max(min_height.0));
 
-                        let _ = host
-                            .models_mut()
-                            .update(&height_override_move, |v| *v = Some(next_height));
+                        let _ = pointer_cx
+                            .update_model(&height_override_move, |v| *v = Some(next_height));
 
-                        host.request_redraw(action_cx.window);
+                        pointer_cx.request_redraw();
                         true
                     }),
                 );
@@ -654,9 +650,9 @@ fn textarea_element<H: UiHost>(
                 let drag_up = drag.clone();
                 cx.pressable_on_pointer_up_for(
                     id,
-                    Arc::new(move |host, _action_cx, _up| {
-                        host.release_pointer_capture();
-                        let _ = host.models_mut().update(&drag_up, |v| *v = None);
+                    Arc::new(move |pointer_cx, _up| {
+                        pointer_cx.release_pointer_capture();
+                        let _ = pointer_cx.update_model(&drag_up, |v| *v = None);
                         action::PressablePointerUpResult::SkipActivate
                     }),
                 );
@@ -669,7 +665,7 @@ fn textarea_element<H: UiHost>(
                 let dot_size = Px(2.0);
                 let dot_radius = Px(1.0);
 
-                let dot = |cx: &mut ElementContext<'_, H>, right: Px, bottom: Px| {
+                let dot = |cx: &mut ElementContext<'_>, right: Px, bottom: Px| {
                     cx.container(
                         ContainerProps {
                             layout: decl_style::layout_style(
@@ -731,7 +727,6 @@ fn textarea_element<H: UiHost>(
 mod tests {
     use super::*;
 
-    use fret_app::App;
     use fret_core::SemanticsInvalid;
     use fret_core::{
         AppWindowId, Modifiers, MouseButton, MouseButtons, Point, PointerId, PointerType, Px, Rect,
@@ -742,6 +737,7 @@ mod tests {
         TextService,
     };
     use fret_core::{PathConstraints, PathId, PathMetrics, PathService, PathStyle};
+    use fret_runtime::Application;
     use fret_runtime::FrameId;
     use fret_ui::element::{ElementKind, Length, TextAreaProps};
     use fret_ui::elements;
@@ -807,7 +803,7 @@ mod tests {
 
     #[test]
     fn textarea_wraps_in_shadow_container_like_shadcn() {
-        let mut app = App::new();
+        let mut app = Application::new();
         crate::shadcn_themes::apply_shadcn_new_york(
             &mut app,
             crate::shadcn_themes::ShadcnBaseColor::Slate,
@@ -860,8 +856,8 @@ mod tests {
         use fret_core::{Rect, Size};
 
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         crate::shadcn_themes::apply_shadcn_new_york(
@@ -881,8 +877,8 @@ mod tests {
         let always_paint_out: Rc<Cell<Option<bool>>> = Rc::new(Cell::new(None));
 
         fn render_frame(
-            ui: &mut UiTree<App>,
-            app: &mut App,
+            ui: &mut UiTree,
+            app: &mut Application,
             services: &mut dyn fret_core::UiServices,
             window: AppWindowId,
             bounds: Rect,
@@ -1052,7 +1048,7 @@ mod tests {
 
     #[test]
     fn textarea_can_reference_a_label_element_for_a11y_association() {
-        let mut app = App::new();
+        let mut app = Application::new();
         crate::shadcn_themes::apply_shadcn_new_york(
             &mut app,
             crate::shadcn_themes::ShadcnBaseColor::Slate,
@@ -1099,7 +1095,7 @@ mod tests {
 
     #[test]
     fn textarea_resize_handle_stays_out_of_visible_accessibility_tree() {
-        let mut app = App::new();
+        let mut app = Application::new();
         crate::shadcn_themes::apply_shadcn_new_york(
             &mut app,
             crate::shadcn_themes::ShadcnBaseColor::Slate,
@@ -1107,7 +1103,7 @@ mod tests {
         );
 
         let window = AppWindowId::default();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
@@ -1188,7 +1184,7 @@ mod tests {
     }
 
     fn textarea_control_and_resize_handle_nodes(
-        ui: &UiTree<App>,
+        ui: &UiTree,
         root: fret_core::NodeId,
     ) -> (fret_core::NodeId, fret_core::NodeId) {
         let host = ui
@@ -1206,7 +1202,7 @@ mod tests {
 
     #[test]
     fn textarea_required_builder_sets_textarea_required_semantics() {
-        let mut app = App::new();
+        let mut app = Application::new();
         crate::shadcn_themes::apply_shadcn_new_york(
             &mut app,
             crate::shadcn_themes::ShadcnBaseColor::Slate,
@@ -1234,7 +1230,7 @@ mod tests {
 
     #[test]
     fn textarea_aria_invalid_builder_sets_textarea_invalid_semantics() {
-        let mut app = App::new();
+        let mut app = Application::new();
         crate::shadcn_themes::apply_shadcn_new_york(
             &mut app,
             crate::shadcn_themes::ShadcnBaseColor::Slate,
@@ -1263,8 +1259,8 @@ mod tests {
     #[test]
     fn textarea_resize_handle_drags_height_and_keeps_min_height_floor() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
 
@@ -1281,8 +1277,8 @@ mod tests {
         let model = app.models_mut().insert(String::new());
 
         fn render_frame(
-            ui: &mut UiTree<App>,
-            app: &mut App,
+            ui: &mut UiTree,
+            app: &mut Application,
             services: &mut dyn fret_core::UiServices,
             window: AppWindowId,
             bounds: Rect,

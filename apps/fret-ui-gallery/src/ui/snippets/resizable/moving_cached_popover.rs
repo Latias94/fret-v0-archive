@@ -13,13 +13,13 @@ use std::sync::Arc;
 
 const TEST_ID_PREFIX: &str = "ui-gallery-resizable-view-cache-moving-popover";
 
-fn frame<H: UiHost, B>(
-    cx: &mut ElementContext<'_, H>,
+fn frame<B>(
+    cx: &mut ElementContext<'_>,
     layout: LayoutRefinement,
     body: B,
-) -> impl IntoUiElement<H> + use<H, B>
+) -> impl IntoUiElement + use<B>
 where
-    B: IntoUiElement<H>,
+    B: IntoUiElement,
 {
     let props = decl_style::container_props(
         cx.theme(),
@@ -35,8 +35,8 @@ fn state_value(value: &str, test_id: impl Into<Arc<str>>) -> SemanticsDecoration
         .value(Arc::<str>::from(value))
 }
 
-fn controls<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn controls(
+    cx: &mut ElementContext<'_>,
     place_right: Model<bool>,
     place_right_now: bool,
 ) -> AnyElement {
@@ -69,10 +69,7 @@ fn controls<H: UiHost>(
         .test_id(format!("{TEST_ID_PREFIX}-controls"))
 }
 
-fn cached_popover_source<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-    open: Model<bool>,
-) -> AnyElement {
+fn cached_popover_source(cx: &mut ElementContext<'_>, open: Model<bool>) -> AnyElement {
     let cache_layout = decl_style::layout_style(
         cx.theme(),
         LayoutRefinement::default().w_full().h_full().min_w_0(),
@@ -158,11 +155,7 @@ fn cached_popover_source<H: UiHost>(
     .test_id(format!("{TEST_ID_PREFIX}-cache-root"))
 }
 
-fn source_panel<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-    side: &'static str,
-    source: AnyElement,
-) -> AnyElement {
+fn source_panel(cx: &mut ElementContext<'_>, side: &'static str, source: AnyElement) -> AnyElement {
     frame(
         cx,
         LayoutRefinement::default().w_full().h_full().min_w_0(),
@@ -172,8 +165,8 @@ fn source_panel<H: UiHost>(
     .test_id(format!("{TEST_ID_PREFIX}-{side}-panel"))
 }
 
-fn parking_panel<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn parking_panel(
+    cx: &mut ElementContext<'_>,
     side: &'static str,
     underlay_activated: Model<bool>,
     underlay_activated_now: bool,

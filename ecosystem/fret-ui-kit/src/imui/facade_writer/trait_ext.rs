@@ -7,7 +7,7 @@ use super::*;
 /// This is intentionally a small convenience layer. It aims to feel closer to egui/imgui while
 /// still compiling down to Fret's declarative element tree and delegating complex policy to
 /// higher-level components.
-pub trait UiWriterImUiFacadeExt<H: UiHost>: UiWriter<H> {
+pub trait UiWriterImUiFacadeExt<H>: UiWriter<H> {
     scope_surface::scope_surface_methods!();
 
     basic_surface::basic_text_surface_methods!();
@@ -79,4 +79,4 @@ pub trait UiWriterImUiFacadeExt<H: UiHost>: UiWriter<H> {
     floating_surface::window_surface_methods!();
 }
 
-impl<H: UiHost, W: UiWriter<H> + ?Sized> UiWriterImUiFacadeExt<H> for W {}
+impl<H, W: UiWriter<H> + ?Sized> UiWriterImUiFacadeExt<H> for W {}

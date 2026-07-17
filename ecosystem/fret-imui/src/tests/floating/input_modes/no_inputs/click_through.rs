@@ -11,7 +11,7 @@ fn no_inputs_is_click_through_and_skips_focus_traversal() {
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
 
@@ -127,7 +127,7 @@ fn no_inputs_is_click_through_and_skips_focus_traversal() {
         assert_ne!(ui.focus(), Some(overlay_node));
     }
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     ui.request_semantics_snapshot();
     let _ = run_frame(
         &mut ui,

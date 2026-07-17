@@ -36,12 +36,11 @@ pub(in crate::ui) fn preview_hit_test_only_paint_cache_probe(
                 ..Default::default()
             },
             move |cx, _id| {
-                let on_move: fret_ui::action::OnPointerMove =
-                    Arc::new(move |host, action_cx, _mv| {
-                        host.invalidate(fret_ui::Invalidation::HitTestOnly);
-                        host.request_redraw(action_cx.window);
-                        true
-                    });
+                let on_move: fret_ui::action::OnPointerMove = Arc::new(move |host, _mv| {
+                    host.invalidate(fret_ui::Invalidation::HitTestOnly);
+                    host.request_redraw();
+                    true
+                });
 
                 let mut pointer = fret_ui::element::PointerRegionProps::default();
                 pointer.layout.size.width = fret_ui::element::Length::Fill;
@@ -158,13 +157,11 @@ pub(in crate::ui) fn preview_hit_test_only_paint_cache_probe(
     let reset = shadcn::Button::new("Reset stale-path probe")
         .variant(shadcn::ButtonVariant::Outline)
         .size(shadcn::ButtonSize::Sm)
-        .on_activate(cx.actions().listen(move |host, action_cx| {
-            let _ = host.models_mut().update(&reset_cover, |v| *v = false);
-            let _ = host
-                .models_mut()
-                .update(&reset_hit, |v| *v = Arc::<str>::from("none"));
-            host.notify(action_cx);
-            host.request_redraw(action_cx.window);
+        .on_activate(cx.actions().listen(move |host| {
+            let _ = host.update_model(&reset_cover, |v| *v = false);
+            let _ = host.update_model(&reset_hit, |v| *v = Arc::<str>::from("none"));
+            host.notify();
+            host.request_redraw();
         }))
         .test_id("ui-gallery-hit-test-only-stale-path-reset")
         .into_element(cx);
@@ -180,27 +177,21 @@ pub(in crate::ui) fn preview_hit_test_only_paint_cache_probe(
                 .get_model_copied(&cached_cover, fret_ui::Invalidation::Layout)
                 .unwrap_or(false);
 
-            let on_target_move: fret_ui::action::OnPointerMove =
-                Arc::new(move |host, action_cx, _mv| {
-                    let _ = host
-                        .models_mut()
-                        .update(&target_hit, |v| *v = Arc::<str>::from("target"));
-                    let _ = host.models_mut().update(&target_cover, |v| *v = true);
-                    host.invalidate(fret_ui::Invalidation::HitTestOnly);
-                    host.notify(action_cx);
-                    host.request_redraw(action_cx.window);
-                    true
-                });
+            let on_target_move: fret_ui::action::OnPointerMove = Arc::new(move |host, _mv| {
+                let _ = host.update_model(&target_hit, |v| *v = Arc::<str>::from("target"));
+                let _ = host.update_model(&target_cover, |v| *v = true);
+                host.invalidate(fret_ui::Invalidation::HitTestOnly);
+                host.notify();
+                host.request_redraw();
+                true
+            });
 
-            let on_cover_move: fret_ui::action::OnPointerMove =
-                Arc::new(move |host, action_cx, _mv| {
-                    let _ = host
-                        .models_mut()
-                        .update(&cover_hit, |v| *v = Arc::<str>::from("cover"));
-                    host.invalidate(fret_ui::Invalidation::HitTestOnly);
-                    host.request_redraw(action_cx.window);
-                    true
-                });
+            let on_cover_move: fret_ui::action::OnPointerMove = Arc::new(move |host, _mv| {
+                let _ = host.update_model(&cover_hit, |v| *v = Arc::<str>::from("cover"));
+                host.invalidate(fret_ui::Invalidation::HitTestOnly);
+                host.request_redraw();
+                true
+            });
 
             let mut stack_layout = LayoutStyle::default();
             stack_layout.size.width = Length::Fill;

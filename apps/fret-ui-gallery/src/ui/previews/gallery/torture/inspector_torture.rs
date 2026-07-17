@@ -125,13 +125,10 @@ pub(in crate::ui) fn preview_inspector_torture(
 
         let is_selected = selected_row_value == Some(index);
         let selected_row_for_activate = selected_row.clone();
-        let on_select_row: fret_ui::action::OnActivate =
-            Arc::new(move |host, action_cx, _reason| {
-                let _ = host
-                    .models_mut()
-                    .update(&selected_row_for_activate, |value| *value = Some(index));
-                host.request_redraw(action_cx.window);
-            });
+        let on_select_row: fret_ui::action::OnActivate = Arc::new(move |host, _reason| {
+            let _ = host.update_model(&selected_row_for_activate, |value| *value = Some(index));
+            host.request_redraw();
+        });
 
         let row_padding_left = Px(indent_px.0 + row_gap_px.0 * 2.0);
         let row_background = if is_selected {
@@ -176,7 +173,7 @@ pub(in crate::ui) fn preview_inspector_torture(
             },
             move |cx, st| {
                 cx.pressable_add_on_activate(on_select_row.clone());
-                cx.pressable_add_on_activate_focus(Arc::new(move |host, _action_cx, _reason| {
+                cx.pressable_add_on_activate_focus(Arc::new(move |host, _reason| {
                     if let Some(root_id) = row_focus_id.get() {
                         host.request_focus(root_id);
                     }

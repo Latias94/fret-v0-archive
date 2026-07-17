@@ -1138,7 +1138,7 @@ fn devtools_recent_failed_evidence_target_carries_result_json_payload() {
 
 #[test]
 fn guide_recent_evidence_state_projects_target_and_report() {
-    let mut app = App::new();
+    let mut app = Application::new();
     app.set_global(DevtoolsConfig {
         transport: DiagTransportKind::WebSocket,
         ws_url: Arc::<str>::from("ws://127.0.0.1:7331/diag"),
@@ -1593,7 +1593,7 @@ fn devtools_workflow_commands_include_selected_session_for_suite_ws() {
 
 #[test]
 fn workflow_panel_state_marks_suite_ws_missing_without_session() {
-    let mut app = App::new();
+    let mut app = Application::new();
     app.set_global(DevtoolsConfig {
         transport: DiagTransportKind::WebSocket,
         ws_url: Arc::<str>::from("ws://127.0.0.1:7331/diag"),
@@ -1804,7 +1804,7 @@ fn devtools_gate_command_lines_surface_first_class_gates() {
 
 #[test]
 fn gate_profile_panel_state_defaults_to_stale_paint_scene() {
-    let mut app = App::new();
+    let mut app = Application::new();
     app.set_global(DevtoolsConfig {
         transport: DiagTransportKind::WebSocket,
         ws_url: Arc::<str>::from("ws://127.0.0.1:7331/diag"),

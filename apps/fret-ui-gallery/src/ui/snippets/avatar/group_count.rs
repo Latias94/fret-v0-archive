@@ -7,12 +7,12 @@ use fret::{AppComponentCx, UiChild};
 use fret_ui_kit::IntoUiElement;
 use fret_ui_shadcn::{facade as shadcn, prelude::*};
 
-fn avatar_with_image<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn avatar_with_image(
+    cx: &mut ElementContext<'_>,
     avatar_image: Option<ImageId>,
     size: shadcn::AvatarSize,
     fallback_text: &'static str,
-) -> impl IntoUiElement<H> + use<H> {
+) -> impl IntoUiElement + use<> {
     let image = shadcn::AvatarImage::maybe(avatar_image).into_element(cx);
     let fallback = shadcn::AvatarFallback::new(fallback_text)
         .when_image_missing(avatar_image)
@@ -23,12 +23,12 @@ fn avatar_with_image<H: UiHost>(
         .into_element(cx)
 }
 
-fn group_with_count<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn group_with_count(
+    cx: &mut ElementContext<'_>,
     avatar_image: Option<ImageId>,
     size: shadcn::AvatarSize,
     test_id: &'static str,
-) -> impl IntoUiElement<H> + use<H> {
+) -> impl IntoUiElement + use<> {
     let avatars = (0..3)
         .map(|idx| {
             avatar_with_image(cx, avatar_image, size, ["CN", "ML", "ER"][idx]).into_element(cx)

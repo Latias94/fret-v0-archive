@@ -15,7 +15,7 @@ use fret_ui_material3::{Fab, FabSize, FabVariant};
 mod support;
 
 use support::events::pointer_move;
-use support::host::{FakeUiServices, TestHost};
+use support::host::{Application, FakeUiServices};
 use support::layout::{semantics_node_id_by_test_id, with_padding};
 use support::theme::apply_material_theme;
 
@@ -27,8 +27,8 @@ fn bounds() -> Rect {
 }
 
 fn render_fab(
-    ui: &mut UiTree<TestHost>,
-    app: &mut TestHost,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn UiServices,
     window: AppWindowId,
     fab: Fab,
@@ -43,18 +43,13 @@ fn render_fab(
     ui.layout_all(app, services, bounds, 1.0);
 }
 
-fn paint(ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices) -> Scene {
+fn paint(ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices) -> Scene {
     let mut scene = Scene::default();
     ui.paint_all(app, services, bounds(), &mut scene, 1.0);
     scene
 }
 
-fn live_test_id_bounds(
-    ui: &UiTree<TestHost>,
-    app: &TestHost,
-    window: AppWindowId,
-    id: &str,
-) -> Rect {
+fn live_test_id_bounds(ui: &UiTree, app: &Application, window: AppWindowId, id: &str) -> Rect {
     fret_ui::declarative::live_test_id_matches_for_window(app, window, id)
         .into_iter()
         .find_map(|m| {
@@ -64,7 +59,7 @@ fn live_test_id_bounds(
         .unwrap_or_else(|| panic!("expected live bounds for test_id {id}"))
 }
 
-fn semantics_bounds(ui: &UiTree<TestHost>, test_id: &str) -> Rect {
+fn semantics_bounds(ui: &UiTree, test_id: &str) -> Rect {
     let node = semantics_node_id_by_test_id(ui, test_id)
         .unwrap_or_else(|| panic!("expected semantics node for test_id {test_id}"));
     ui.debug_node_visual_bounds(node)
@@ -91,7 +86,7 @@ fn assert_at_least_size(bounds: Rect, width: f32, height: f32, context: &str) {
     );
 }
 
-fn center_of(ui: &UiTree<TestHost>, node: NodeId) -> Point {
+fn center_of(ui: &UiTree, node: NodeId) -> Point {
     let rect = ui
         .debug_node_visual_bounds(node)
         .expect("expected FAB visual bounds");
@@ -120,13 +115,13 @@ fn shadow_signature(scene: &Scene) -> Vec<(f32, f32, f32, f32)> {
 
 #[test]
 fn fab_semantics_expose_role_label_and_disabled_state() {
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     render_fab(
@@ -183,13 +178,13 @@ fn icon_fab_sizes_use_material_chrome_inside_interactive_target() {
     ];
 
     for (test_id, fab, root_size, chrome_size) in cases {
-        let mut app = TestHost::default();
+        let mut app = Application::default();
         app.set_global(PlatformCapabilities::default());
         apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
         let window = AppWindowId::default();
         let mut services = FakeUiServices;
-        let mut ui: UiTree<TestHost> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         render_fab(
@@ -245,13 +240,13 @@ fn extended_fab_sizes_use_material_height_and_min_width() {
     ];
 
     for (test_id, fab, min_width, height) in cases {
-        let mut app = TestHost::default();
+        let mut app = Application::default();
         app.set_global(PlatformCapabilities::default());
         apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
         let window = AppWindowId::default();
         let mut services = FakeUiServices;
-        let mut ui: UiTree<TestHost> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         render_fab(
@@ -273,16 +268,16 @@ fn extended_fab_sizes_use_material_height_and_min_width() {
 
 #[test]
 fn primary_fab_hover_elevation_animates_without_first_frame_jump() {
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
-    let render = |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
+    let render = |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
         render_fab(
             ui,
             app,
@@ -338,13 +333,13 @@ fn primary_fab_hover_elevation_animates_without_first_frame_jump() {
 #[test]
 fn lowered_primary_fab_uses_lowered_material_elevation() {
     let signature_for = |fab: Fab, test_id: &'static str| {
-        let mut app = TestHost::default();
+        let mut app = Application::default();
         app.set_global(PlatformCapabilities::default());
         apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
         let window = AppWindowId::default();
         let mut services = FakeUiServices;
-        let mut ui: UiTree<TestHost> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         render_fab(

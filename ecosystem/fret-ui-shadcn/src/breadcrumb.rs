@@ -1,15 +1,16 @@
-use std::marker::PhantomData;
 use std::sync::Arc;
 
 use fret_core::{Color, FontId, FontWeight, Px, SemanticsRole, TextOverflow, TextStyle, TextWrap};
 use fret_icons::{IconId, ids};
-use fret_runtime::{CommandId, Effect, WindowCommandGatingSnapshot};
+#[cfg(test)]
+use fret_runtime::Effect;
+use fret_runtime::{CommandId, WindowCommandGatingSnapshot};
 use fret_ui::action::OnActivate;
 use fret_ui::element::{
     AnyElement, CrossAlign, FlexProps, MainAlign, PressableKeyActivation, PressableProps,
     SemanticsDecoration,
 };
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 use fret_ui_kit::declarative::action_hooks::ActionHooksExt as _;
 use fret_ui_kit::declarative::current_color;
 use fret_ui_kit::declarative::icon as decl_icon;
@@ -34,12 +35,12 @@ fn open_url_on_activate(
     target: Option<Arc<str>>,
     rel: Option<Arc<str>>,
 ) -> OnActivate {
-    Arc::new(move |host, _acx, _reason| {
-        host.push_effect(Effect::OpenUrl {
-            url: url.to_string(),
-            target: target.as_ref().map(|v| v.to_string()),
-            rel: rel.as_ref().map(|v| v.to_string()),
-        });
+    Arc::new(move |action_cx, _reason| {
+        action_cx.open_url(
+            url.to_string(),
+            target.as_ref().map(|v| v.to_string()),
+            rel.as_ref().map(|v| v.to_string()),
+        );
     })
 }
 
@@ -115,13 +116,13 @@ impl Breadcrumb {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         breadcrumb_with_patch(cx, self.items, self.separator, self.chrome, self.layout)
     }
 }
 
-fn breadcrumb_with_patch<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn breadcrumb_with_patch(
+    cx: &mut ElementContext<'_>,
     items: Vec<BreadcrumbItem>,
     separator: BreadcrumbSeparator,
     chrome: ChromeRefinement,
@@ -308,9 +309,9 @@ impl BreadcrumbItem {
         self
     }
 
-    fn render<H: UiHost>(
+    fn render(
         self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         gating: &WindowCommandGatingSnapshot,
         base_style: &TextStyle,
         muted: Color,
@@ -400,8 +401,8 @@ impl BreadcrumbItem {
     }
 }
 
-fn breadcrumb_text<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn breadcrumb_text(
+    cx: &mut ElementContext<'_>,
     text: Arc<str>,
     base_style: &TextStyle,
     color: Color,
@@ -432,8 +433,8 @@ fn breadcrumb_text<H: UiHost>(
     el.into_element(cx)
 }
 
-fn breadcrumb_link_text<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn breadcrumb_link_text(
+    cx: &mut ElementContext<'_>,
     text: Arc<str>,
     base_style: &TextStyle,
     muted: Color,
@@ -446,8 +447,8 @@ fn breadcrumb_link_text<H: UiHost>(
     breadcrumb_text(cx, text, base_style, color, truncate, layout)
 }
 
-fn breadcrumb_separator<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn breadcrumb_separator(
+    cx: &mut ElementContext<'_>,
     base_style: &TextStyle,
     muted: Color,
     separator: &BreadcrumbSeparator,
@@ -483,7 +484,7 @@ fn breadcrumb_separator<H: UiHost>(
     separator_el.attach_semantics(SemanticsDecoration::default().hidden(true))
 }
 
-fn breadcrumb_ellipsis<H: UiHost>(cx: &mut ElementContext<'_, H>, muted: Color) -> AnyElement {
+fn breadcrumb_ellipsis(cx: &mut ElementContext<'_>, muted: Color) -> AnyElement {
     // shadcn uses a 36x36 box with a `MoreHorizontal` icon.
     // We keep the same footprint with a centered icon.
     let size = Theme::global(&*cx.app)
@@ -522,13 +523,10 @@ pub mod primitives {
 
     use fret_ui::element::{ContainerProps, LayoutStyle, SizeStyle};
 
-    fn collect_landed_children<H: UiHost, I, T>(
-        cx: &mut ElementContext<'_, H>,
-        children: I,
-    ) -> Vec<AnyElement>
+    fn collect_landed_children<I, T>(cx: &mut ElementContext<'_>, children: I) -> Vec<AnyElement>
     where
         I: IntoIterator<Item = T>,
-        T: IntoUiElement<H>,
+        T: IntoUiElement,
     {
         children
             .into_iter()
@@ -602,14 +600,14 @@ pub mod primitives {
         }
 
         #[track_caller]
-        pub fn into_element<H: UiHost, I, TChild>(
+        pub fn into_element<I, TChild>(
             self,
-            cx: &mut ElementContext<'_, H>,
-            children: impl FnOnce(&mut ElementContext<'_, H>) -> I,
+            cx: &mut ElementContext<'_>,
+            children: impl FnOnce(&mut ElementContext<'_>) -> I,
         ) -> AnyElement
         where
             I: IntoIterator<Item = TChild>,
-            TChild: IntoUiElement<H>,
+            TChild: IntoUiElement,
         {
             let props = {
                 let theme = Theme::global(&*cx.app);
@@ -649,14 +647,14 @@ pub mod primitives {
         }
 
         #[track_caller]
-        pub fn into_element<H: UiHost, I, TChild>(
+        pub fn into_element<I, TChild>(
             self,
-            cx: &mut ElementContext<'_, H>,
-            children: impl FnOnce(&mut ElementContext<'_, H>) -> I,
+            cx: &mut ElementContext<'_>,
+            children: impl FnOnce(&mut ElementContext<'_>) -> I,
         ) -> AnyElement
         where
             I: IntoIterator<Item = TChild>,
-            TChild: IntoUiElement<H>,
+            TChild: IntoUiElement,
         {
             let (muted, style, gap, props) = {
                 let theme = Theme::global(&*cx.app);
@@ -724,14 +722,14 @@ pub mod primitives {
         }
 
         #[track_caller]
-        pub fn into_element<H: UiHost, I, TChild>(
+        pub fn into_element<I, TChild>(
             self,
-            cx: &mut ElementContext<'_, H>,
-            children: impl FnOnce(&mut ElementContext<'_, H>) -> I,
+            cx: &mut ElementContext<'_>,
+            children: impl FnOnce(&mut ElementContext<'_>) -> I,
         ) -> AnyElement
         where
             I: IntoIterator<Item = TChild>,
-            TChild: IntoUiElement<H>,
+            TChild: IntoUiElement,
         {
             let (item_gap, props) = {
                 let theme = Theme::global(&*cx.app);
@@ -793,19 +791,14 @@ pub mod primitives {
         }
     }
 
-    pub struct BreadcrumbLinkBuild<H, Children> {
+    pub struct BreadcrumbLinkBuild<Children> {
         link: BreadcrumbLink,
         children: Children,
-        _marker: PhantomData<fn() -> H>,
     }
 
-    impl<H, Children> BreadcrumbLinkBuild<H, Children> {
+    impl<Children> BreadcrumbLinkBuild<Children> {
         fn new(link: BreadcrumbLink, children: Children) -> Self {
-            Self {
-                link,
-                children,
-                _marker: PhantomData,
-            }
+            Self { link, children }
         }
 
         /// Bind a stable action ID to this breadcrumb link (action-first authoring).
@@ -858,14 +851,14 @@ pub mod primitives {
         }
     }
 
-    impl<H: UiHost, Children, I, TChild> BreadcrumbLinkBuild<H, Children>
+    impl<Children, I, TChild> BreadcrumbLinkBuild<Children>
     where
-        Children: FnOnce(&mut ElementContext<'_, H>) -> I,
+        Children: FnOnce(&mut ElementContext<'_>) -> I,
         I: IntoIterator<Item = TChild>,
-        TChild: IntoUiElement<H>,
+        TChild: IntoUiElement,
     {
         #[track_caller]
-        pub fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+        pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
             let built_children = (self.children)(cx);
             let children = collect_landed_children(cx, built_children);
             self.link.children_raw(children).into_element(cx)
@@ -888,14 +881,14 @@ pub mod primitives {
             }
         }
 
-        pub fn children<H: UiHost, I, TChild, Children>(
+        pub fn children<I, TChild, Children>(
             self,
             children: Children,
-        ) -> BreadcrumbLinkBuild<H, Children>
+        ) -> BreadcrumbLinkBuild<Children>
         where
-            Children: FnOnce(&mut ElementContext<'_, H>) -> I,
+            Children: FnOnce(&mut ElementContext<'_>) -> I,
             I: IntoIterator<Item = TChild>,
-            TChild: IntoUiElement<H>,
+            TChild: IntoUiElement,
         {
             BreadcrumbLinkBuild::new(self, children)
         }
@@ -957,7 +950,7 @@ pub mod primitives {
         }
 
         #[track_caller]
-        pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+        pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
             let (style, fg, muted) = {
                 let theme = Theme::global(&*cx.app);
                 let style = text_style(theme);
@@ -1119,19 +1112,14 @@ pub mod primitives {
         layout: LayoutRefinement,
     }
 
-    pub struct BreadcrumbPageBuild<H, Children> {
+    pub struct BreadcrumbPageBuild<Children> {
         page: BreadcrumbPage,
         children: Children,
-        _marker: PhantomData<fn() -> H>,
     }
 
-    impl<H, Children> BreadcrumbPageBuild<H, Children> {
+    impl<Children> BreadcrumbPageBuild<Children> {
         fn new(page: BreadcrumbPage, children: Children) -> Self {
-            Self {
-                page,
-                children,
-                _marker: PhantomData,
-            }
+            Self { page, children }
         }
 
         pub fn truncate(mut self, truncate: bool) -> Self {
@@ -1150,14 +1138,14 @@ pub mod primitives {
         }
     }
 
-    impl<H: UiHost, Children, I, TChild> BreadcrumbPageBuild<H, Children>
+    impl<Children, I, TChild> BreadcrumbPageBuild<Children>
     where
-        Children: FnOnce(&mut ElementContext<'_, H>) -> I,
+        Children: FnOnce(&mut ElementContext<'_>) -> I,
         I: IntoIterator<Item = TChild>,
-        TChild: IntoUiElement<H>,
+        TChild: IntoUiElement,
     {
         #[track_caller]
-        pub fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+        pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
             let built_children = (self.children)(cx);
             let children = collect_landed_children(cx, built_children);
             self.page.children_raw(children).into_element(cx)
@@ -1175,14 +1163,14 @@ pub mod primitives {
             }
         }
 
-        pub fn children<H: UiHost, I, TChild, Children>(
+        pub fn children<I, TChild, Children>(
             self,
             children: Children,
-        ) -> BreadcrumbPageBuild<H, Children>
+        ) -> BreadcrumbPageBuild<Children>
         where
-            Children: FnOnce(&mut ElementContext<'_, H>) -> I,
+            Children: FnOnce(&mut ElementContext<'_>) -> I,
             I: IntoIterator<Item = TChild>,
-            TChild: IntoUiElement<H>,
+            TChild: IntoUiElement,
         {
             BreadcrumbPageBuild::new(self, children)
         }
@@ -1210,7 +1198,7 @@ pub mod primitives {
         }
 
         #[track_caller]
-        pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+        pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
             let (style, fg, props) = {
                 let theme = Theme::global(&*cx.app);
                 let style = text_style(theme);
@@ -1286,18 +1274,16 @@ pub mod primitives {
         layout: LayoutRefinement,
     }
 
-    pub struct BreadcrumbSeparatorBuild<H, Children> {
+    pub struct BreadcrumbSeparatorBuild<Children> {
         separator: BreadcrumbSeparator,
         children: Children,
-        _marker: PhantomData<fn() -> H>,
     }
 
-    impl<H, Children> BreadcrumbSeparatorBuild<H, Children> {
+    impl<Children> BreadcrumbSeparatorBuild<Children> {
         fn new(separator: BreadcrumbSeparator, children: Children) -> Self {
             Self {
                 separator,
                 children,
-                _marker: PhantomData,
             }
         }
 
@@ -1317,14 +1303,14 @@ pub mod primitives {
         }
     }
 
-    impl<H: UiHost, Children, I, TChild> BreadcrumbSeparatorBuild<H, Children>
+    impl<Children, I, TChild> BreadcrumbSeparatorBuild<Children>
     where
-        Children: FnOnce(&mut ElementContext<'_, H>) -> I,
+        Children: FnOnce(&mut ElementContext<'_>) -> I,
         I: IntoIterator<Item = TChild>,
-        TChild: IntoUiElement<H>,
+        TChild: IntoUiElement,
     {
         #[track_caller]
-        pub fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+        pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
             let built_children = (self.children)(cx);
             let children = collect_landed_children(cx, built_children);
             self.separator.children_raw(children).into_element(cx)
@@ -1341,14 +1327,14 @@ pub mod primitives {
             self
         }
 
-        pub fn children<H: UiHost, I, TChild, Children>(
+        pub fn children<I, TChild, Children>(
             self,
             children: Children,
-        ) -> BreadcrumbSeparatorBuild<H, Children>
+        ) -> BreadcrumbSeparatorBuild<Children>
         where
-            Children: FnOnce(&mut ElementContext<'_, H>) -> I,
+            Children: FnOnce(&mut ElementContext<'_>) -> I,
             I: IntoIterator<Item = TChild>,
-            TChild: IntoUiElement<H>,
+            TChild: IntoUiElement,
         {
             BreadcrumbSeparatorBuild::new(self, children)
         }
@@ -1370,7 +1356,7 @@ pub mod primitives {
         }
 
         #[track_caller]
-        pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+        pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
             let (muted, base_props) = {
                 let theme = Theme::global(&*cx.app);
                 let (_fg, muted) = colors(theme);
@@ -1454,7 +1440,7 @@ pub mod primitives {
         }
 
         #[track_caller]
-        pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+        pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
             let (muted, size, wrapper_props) = {
                 let theme = Theme::global(&*cx.app);
                 let (_fg, muted) = colors(theme);
@@ -1498,8 +1484,8 @@ pub mod primitives {
 mod tests {
     use super::*;
 
-    use fret_app::App;
     use fret_core::{AppWindowId, Modifiers, MouseButtons, Point, Px, Rect, Size};
+    use fret_runtime::Application;
     use fret_ui::UiTree;
     use fret_ui::elements::GlobalElementId;
     use fret_ui_kit::declarative::text as decl_text;
@@ -1573,9 +1559,9 @@ mod tests {
     #[test]
     fn breadcrumb_item_href_attaches_link_value_semantics() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
 
@@ -1598,7 +1584,7 @@ mod tests {
                         .items([
                             BreadcrumbItem::new("Home")
                                 .href(href.clone())
-                                .on_activate(Arc::new(|_host, _acx, _reason| {})),
+                                .on_activate(Arc::new(|_action_cx, _reason| {})),
                             BreadcrumbItem::new("Breadcrumb"),
                         ])
                         .into_element(cx),
@@ -1624,9 +1610,9 @@ mod tests {
     #[test]
     fn breadcrumb_builder_root_and_current_page_emit_expected_semantics() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
 
@@ -1686,14 +1672,14 @@ mod tests {
     #[test]
     fn breadcrumb_primitives_emit_list_item_and_hidden_affordance_semantics() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(640.0), Px(120.0)),
         );
 
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
 
@@ -1769,9 +1755,9 @@ mod tests {
     #[test]
     fn breadcrumb_link_children_with_command_keep_link_semantics_without_open_url_fallback() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
 
@@ -1891,7 +1877,7 @@ mod tests {
     #[test]
     fn breadcrumb_list_applies_default_style_to_bare_text() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
@@ -1917,7 +1903,7 @@ mod tests {
     #[test]
     fn breadcrumb_list_preserves_shared_button_label_role_contracts() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
@@ -1956,9 +1942,9 @@ mod tests {
         use fret_runtime::FrameId;
 
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
 
@@ -1975,8 +1961,8 @@ mod tests {
         let color_out: Rc<Cell<Option<Color>>> = Rc::new(Cell::new(None));
 
         fn render_frame(
-            ui: &mut UiTree<App>,
-            app: &mut App,
+            ui: &mut UiTree,
+            app: &mut Application,
             services: &mut dyn fret_core::UiServices,
             window: AppWindowId,
             bounds: Rect,
@@ -1993,7 +1979,7 @@ mod tests {
                 move |cx| {
                     let el = primitives::BreadcrumbLink::new("Home")
                         .href("https://example.com")
-                        .on_activate(Arc::new(|_host, _acx, _reason| {}))
+                        .on_activate(Arc::new(|_action_cx, _reason| {}))
                         .into_element(cx);
                     link_id_out.set(Some(el.id));
                     color_out.set(find_first_text_color(&el));
@@ -2084,9 +2070,9 @@ mod tests {
     #[test]
     fn breadcrumb_separator_children_land_custom_content_and_stay_hidden() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
 

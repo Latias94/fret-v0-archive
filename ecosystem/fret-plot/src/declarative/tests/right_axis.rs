@@ -2,8 +2,8 @@ use super::*;
 
 #[test]
 fn line_plot_panel_paints_right_axis_tick_labels_with_custom_formatters_on_declarative_path() {
-    let mut app = TestHost::default();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_debug_enabled(true);
     let window = AppWindowId::default();
     ui.set_window(window);
@@ -113,8 +113,8 @@ fn line_plot_panel_paints_right_axis_tick_labels_with_custom_formatters_on_decla
 
 #[test]
 fn line_plot_panel_paints_right_axis_series_with_right_axis_bounds_on_declarative_path() {
-    let mut app = TestHost::default();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_debug_enabled(true);
     let window = AppWindowId::default();
     ui.set_window(window);
@@ -181,8 +181,8 @@ fn line_plot_panel_paints_right_axis_series_with_right_axis_bounds_on_declarativ
 
 #[test]
 fn line_plot_panel_paints_right2_and_right3_axis_series_with_axis_bounds_on_declarative_path() {
-    let mut app = TestHost::default();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_debug_enabled(true);
     let window = AppWindowId::default();
     ui.set_window(window);

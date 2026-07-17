@@ -8,7 +8,7 @@ use fret_core::{
     AppWindowId, Paint, Point, PointerId, Px, Rect, Scene, SceneOp, SemanticsNode,
     SemanticsOrientation, SemanticsRole, Size, UiServices,
 };
-use fret_runtime::{Model, ModelHost, PlatformCapabilities};
+use fret_runtime::{Model, PlatformCapabilities};
 use fret_ui::UiTree;
 use fret_ui_material3::tokens::v30::{DynamicVariant, SchemeMode};
 use fret_ui_material3::{
@@ -19,7 +19,7 @@ mod support;
 
 use support::events::{pointer_down, pointer_move};
 use support::goldens::run_overlay_frame_with_scene_scaled;
-use support::host::{FakeUiServices, TestHost};
+use support::host::{Application, FakeUiServices};
 use support::theme::apply_material_theme;
 
 fn bounds() -> Rect {
@@ -29,14 +29,14 @@ fn bounds() -> Rect {
     )
 }
 
-fn harness() -> (TestHost, AppWindowId, FakeUiServices, UiTree<TestHost>) {
-    let mut app = TestHost::default();
+fn harness() -> (Application, AppWindowId, FakeUiServices, UiTree) {
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     (app, window, services, ui)
 }
@@ -55,8 +55,8 @@ fn drawer_items(prefix: &str) -> Vec<NavigationDrawerItem> {
 }
 
 fn render_navigation_drawer(
-    ui: &mut UiTree<TestHost>,
-    app: &mut TestHost,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn UiServices,
     window: AppWindowId,
     selected: Model<Arc<str>>,
@@ -75,7 +75,7 @@ fn render_navigation_drawer(
     ui.layout_all(app, services, bounds(), 1.0);
 }
 
-fn semantics_node<'a>(ui: &'a UiTree<TestHost>, test_id: &str) -> &'a SemanticsNode {
+fn semantics_node<'a>(ui: &'a UiTree, test_id: &str) -> &'a SemanticsNode {
     ui.semantics_snapshot()
         .and_then(|snapshot| {
             snapshot
@@ -87,8 +87,8 @@ fn semantics_node<'a>(ui: &'a UiTree<TestHost>, test_id: &str) -> &'a SemanticsN
 }
 
 fn visual_bounds_by_test_id(
-    ui: &UiTree<TestHost>,
-    app: &TestHost,
+    ui: &UiTree,
+    app: &Application,
     window: AppWindowId,
     test_id: &str,
 ) -> Rect {
@@ -114,8 +114,8 @@ fn rect_right(rect: Rect) -> f32 {
 }
 
 fn paint(
-    ui: &mut UiTree<TestHost>,
-    app: &mut TestHost,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn UiServices,
     bounds: Rect,
 ) -> Scene {
@@ -300,14 +300,12 @@ fn modal_navigation_drawer_exposes_panel_semantics_and_settled_geometry() {
 
     let open_model = open.clone();
     let selected_model = selected.clone();
-    let render = move |ui: &mut UiTree<TestHost>,
-                       app: &mut TestHost,
-                       services: &mut dyn UiServices| {
+    let render = move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
         let open = open_model.clone();
         let selected = selected_model.clone();
         fret_ui::declarative::render_root(ui, app, services, window, bounds(), "root", |cx| {
             let drawer_selected = selected.clone();
-            let panel = move |cx: &mut fret_ui::elements::ElementContext<'_, TestHost>| {
+            let panel = move |cx: &mut fret_ui::elements::ElementContext<'_>| {
                 NavigationDrawer::new(drawer_selected.clone())
                     .variant(NavigationDrawerVariant::Modal)
                     .a11y_label("Material modal navigation drawer")
@@ -317,7 +315,7 @@ fn modal_navigation_drawer_exposes_panel_semantics_and_settled_geometry() {
             };
 
             let underlay =
-                move |cx: &mut fret_ui::elements::ElementContext<'_, TestHost>| cx.text("Underlay");
+                move |cx: &mut fret_ui::elements::ElementContext<'_>| cx.text("Underlay");
 
             let drawer = ModalNavigationDrawer::new(open)
                 .open_duration_ms(Some(1))
@@ -384,14 +382,12 @@ fn modal_navigation_drawer_slides_from_negative_drawer_width_without_panel_fade(
 
     let open_model = open.clone();
     let selected_model = selected.clone();
-    let render = move |ui: &mut UiTree<TestHost>,
-                       app: &mut TestHost,
-                       services: &mut dyn UiServices| {
+    let render = move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
         let open = open_model.clone();
         let selected = selected_model.clone();
         fret_ui::declarative::render_root(ui, app, services, window, bounds(), "root", |cx| {
             let drawer_selected = selected.clone();
-            let panel = move |cx: &mut fret_ui::elements::ElementContext<'_, TestHost>| {
+            let panel = move |cx: &mut fret_ui::elements::ElementContext<'_>| {
                 NavigationDrawer::new(drawer_selected.clone())
                     .variant(NavigationDrawerVariant::Modal)
                     .test_id("m3-motion-drawer-content")
@@ -400,7 +396,7 @@ fn modal_navigation_drawer_slides_from_negative_drawer_width_without_panel_fade(
             };
 
             let underlay =
-                move |cx: &mut fret_ui::elements::ElementContext<'_, TestHost>| cx.text("Underlay");
+                move |cx: &mut fret_ui::elements::ElementContext<'_>| cx.text("Underlay");
 
             let drawer = ModalNavigationDrawer::new(open)
                 .test_id("m3-motion-modal-navigation-drawer")

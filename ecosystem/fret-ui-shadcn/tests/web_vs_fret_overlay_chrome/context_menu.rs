@@ -4,7 +4,7 @@ use super::*;
 mod fixtures;
 
 fn build_shadcn_context_menu_demo(
-    cx: &mut ElementContext<'_, App>,
+    cx: &mut ElementContext<'_>,
     open: &Model<bool>,
     checked_bookmarks: Model<bool>,
     checked_full_urls: Model<bool>,
@@ -82,7 +82,7 @@ fn build_shadcn_context_menu_demo(
 
 #[track_caller]
 fn build_shadcn_context_menu_demo_stateful(
-    cx: &mut ElementContext<'_, App>,
+    cx: &mut ElementContext<'_>,
     open: &Model<bool>,
 ) -> AnyElement {
     let checked_bookmarks = cx.local_model_keyed("checked_bookmarks", || false);
@@ -93,8 +93,8 @@ fn build_shadcn_context_menu_demo_stateful(
 }
 
 fn render_context_menu_demo_settled(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     window: AppWindowId,
     bounds: Rect,
@@ -145,10 +145,10 @@ fn assert_context_menu_highlighted_item_chrome_matches_web(
     });
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme_scheme(&mut app, scheme);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = StyleAwareServices::default();
 
@@ -278,10 +278,10 @@ fn assert_context_menu_focused_item_chrome_matches_web(
     });
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme_scheme(&mut app, scheme);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = StyleAwareServices::default();
 
@@ -417,10 +417,10 @@ fn assert_context_menu_submenu_highlighted_item_chrome_matches_web(
     });
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme_scheme(&mut app, scheme);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = StyleAwareServices::default();
 
@@ -569,10 +569,10 @@ fn assert_context_menu_submenu_destructive_focused_item_chrome_matches_web(
     });
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme_scheme(&mut app, scheme);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = StyleAwareServices::default();
 
@@ -760,10 +760,10 @@ fn assert_context_menu_submenu_destructive_item_idle_fg_matches_web(
     });
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme_scheme(&mut app, scheme);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = StyleAwareServices::default();
 

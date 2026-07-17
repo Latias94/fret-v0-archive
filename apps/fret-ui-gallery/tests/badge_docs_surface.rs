@@ -4,7 +4,7 @@ fn badge_link_render_keeps_runtime_action_state_anchors() {
 
     for needle in [
         ".render(shadcn::BadgeRender::Link",
-        ".on_activate(Arc::new(|_host, _acx, _reason| {}))",
+        ".on_activate(Arc::new(|_host, _reason| {}))",
         ".test_id(\"ui-gallery-badge-link\")",
         ".test_id(\"ui-gallery-badge-link-row\")",
     ] {

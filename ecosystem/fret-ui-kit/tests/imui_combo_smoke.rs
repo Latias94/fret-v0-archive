@@ -1,10 +1,9 @@
 #![cfg(feature = "imui")]
 
-use fret_ui::UiHost;
 use fret_ui_kit::imui::{ComboModelOptions, ComboOptions, UiWriterImUiFacadeExt};
 
 #[allow(dead_code)]
-fn combo_api_compiles<H: UiHost>(
+fn combo_api_compiles<H>(
     ui: &mut impl UiWriterImUiFacadeExt<H>,
     model: &fret_runtime::Model<Option<std::sync::Arc<str>>>,
 ) {

@@ -1,4 +1,6 @@
 const LIB_RS: &str = include_str!("../src/lib.rs");
+const QUERY_RS: &str = include_str!("../src/query.rs");
+const SELECTOR_RS: &str = include_str!("../src/selector.rs");
 
 fn normalize_ws(source: &str) -> String {
     source.split_whitespace().collect()
@@ -48,12 +50,12 @@ fn shared_response_contract_stays_small_and_ecosystem_friendly() {
 fn ui_writer_contract_stays_minimal_and_frontend_generic() {
     let normalized = normalize_ws(LIB_RS);
     let required_markers = [
-        "pub trait UiWriter<H: UiHost> {",
-        "fn with_cx_mut<R>(&mut self, f: impl FnOnce(&mut ElementContext<'_, H>) -> R) -> R;",
+        "pub trait UiWriter<H> {",
+        "fn with_cx_mut<R>(&mut self, f: impl FnOnce(&mut ElementContext<'_>) -> R) -> R;",
         "fn add(&mut self, element: AnyElement);",
         "fn extend<I>(&mut self, elements: I)",
-        "fn mount<I>(&mut self, f: impl FnOnce(&mut ElementContext<'_, H>) -> I)",
-        "fn keyed<K: Hash, R>(&mut self, key: K, f: impl FnOnce(&mut ElementContext<'_, H>) -> R) -> R {",
+        "fn mount<I>(&mut self, f: impl FnOnce(&mut ElementContext<'_>) -> I)",
+        "fn keyed<K: Hash, R>(&mut self, key: K, f: impl FnOnce(&mut ElementContext<'_>) -> R) -> R {",
     ];
     let forbidden_markers = [
         "ImUi",
@@ -75,6 +77,20 @@ fn ui_writer_contract_stays_minimal_and_frontend_generic() {
         assert!(
             !LIB_RS.contains(marker),
             "UiWriter should not couple fret-authoring to a concrete frontend or richer facade vocabulary"
+        );
+    }
+}
+
+#[test]
+fn authoring_contract_does_not_propagate_the_low_level_host_type() {
+    for source in [LIB_RS, QUERY_RS, SELECTOR_RS] {
+        assert!(
+            !source.contains("UiHost"),
+            "authoring contracts should not depend on the retired low-level UiHost abstraction"
+        );
+        assert!(
+            !source.contains("ElementContext<'_, H>"),
+            "the compatibility-only UiWriter type parameter must not enter concrete fret-ui types"
         );
     }
 }

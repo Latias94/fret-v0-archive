@@ -8,7 +8,7 @@ fn interactivity_gate_can_make_subtree_inert_without_unmounting() {
     app.set_global(PlatformCapabilities::default());
 
     let window = AppWindowId::default();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let mut before: Option<GlobalElementId> = None;
@@ -139,7 +139,7 @@ fn absent_interactivity_gate_suppresses_hidden_layout_dirty_for_resize_reuse() {
     app.set_global(PlatformCapabilities::default());
 
     let window = AppWindowId::default();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     ui.set_debug_enabled(true);
 
@@ -155,7 +155,7 @@ fn absent_interactivity_gate_suppresses_hidden_layout_dirty_for_resize_reuse() {
     let present = std::rc::Rc::new(std::cell::Cell::new(false));
 
     fn render(
-        ui: &mut UiTree<crate::test_host::TestHost>,
+        ui: &mut UiTree,
         app: &mut crate::test_host::TestHost,
         services: &mut FakeUiServices,
         window: AppWindowId,

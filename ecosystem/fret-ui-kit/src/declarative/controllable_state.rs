@@ -13,7 +13,7 @@
 use std::marker::PhantomData;
 
 use fret_runtime::Model;
-use fret_ui::{ElementContext, UiHost};
+use fret_ui::ElementContext;
 
 #[derive(Debug, Clone)]
 pub struct ControllableModel<T> {
@@ -40,8 +40,8 @@ impl<T> ControllableModel<T> {
 /// - This helper intentionally does not provide an `on_change` callback. In Fret, consumers can
 ///   observe models via `ModelWatchExt` / `observe_model` and react to updates.
 #[track_caller]
-pub fn use_controllable_model<T: Clone + 'static, H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn use_controllable_model<T: Clone + 'static>(
+    cx: &mut ElementContext<'_>,
     controlled: Option<Model<T>>,
     default_value: impl FnOnce() -> T,
 ) -> ControllableModel<T> {
@@ -89,12 +89,12 @@ mod tests {
 
     use std::cell::Cell;
 
-    use fret_app::App;
     use fret_core::{
         AppWindowId, PathCommand, PathConstraints, PathId, PathMetrics, PathService, PathStyle,
         Point, Px, Rect, Size, SvgId, SvgService, TextBlobId, TextConstraints, TextInput,
         TextMetrics, TextService,
     };
+    use fret_runtime::Application;
     use fret_runtime::{FrameId, TickId};
     use fret_ui::UiTree;
 
@@ -105,7 +105,7 @@ mod tests {
         )
     }
 
-    fn bump_frame(app: &mut App) {
+    fn bump_frame(app: &mut Application) {
         app.set_tick_id(TickId(app.tick_id().0.saturating_add(1)));
         app.set_frame_id(FrameId(app.frame_id().0.saturating_add(1)));
     }
@@ -170,8 +170,8 @@ mod tests {
     #[test]
     fn use_controllable_model_prefers_controlled_and_does_not_call_default() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let controlled = app.models_mut().insert(123u32);
@@ -190,7 +190,7 @@ mod tests {
     }
 
     #[track_caller]
-    fn bump_root_scoped_counter<H: UiHost>(cx: &mut ElementContext<'_, H>) -> u32 {
+    fn bump_root_scoped_counter(cx: &mut ElementContext<'_>) -> u32 {
         cx.root_state(u32::default, |value| {
             *value = value.saturating_add(1);
             *value
@@ -198,20 +198,20 @@ mod tests {
     }
 
     #[track_caller]
-    fn bump_callsite_scoped_counter<H: UiHost>(cx: &mut ElementContext<'_, H>) -> u32 {
+    fn bump_callsite_scoped_counter(cx: &mut ElementContext<'_>) -> u32 {
         cx.slot_state(u32::default, |value| {
             *value = value.saturating_add(1);
             *value
         })
     }
 
-    fn two_root_scoped_counters<H: UiHost>(cx: &mut ElementContext<'_, H>) -> (u32, u32) {
+    fn two_root_scoped_counters(cx: &mut ElementContext<'_>) -> (u32, u32) {
         let a = bump_root_scoped_counter(cx);
         let b = bump_root_scoped_counter(cx);
         (a, b)
     }
 
-    fn two_callsite_scoped_counters<H: UiHost>(cx: &mut ElementContext<'_, H>) -> (u32, u32) {
+    fn two_callsite_scoped_counters(cx: &mut ElementContext<'_>) -> (u32, u32) {
         let a = bump_callsite_scoped_counter(cx);
         let b = bump_callsite_scoped_counter(cx);
         (a, b)
@@ -220,7 +220,7 @@ mod tests {
     #[test]
     fn root_state_is_root_scoped_shared_slot_per_type() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let first =
             fret_ui::elements::with_element_cx(&mut app, window, bounds(), "root-state", |cx| {
@@ -238,7 +238,7 @@ mod tests {
     #[test]
     fn slot_state_is_independent_per_callsite() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let first =
             fret_ui::elements::with_element_cx(&mut app, window, bounds(), "slot-state", |cx| {
@@ -256,8 +256,8 @@ mod tests {
     #[test]
     fn use_controllable_model_creates_one_internal_model_and_reuses_it() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let b = bounds();
 
@@ -265,7 +265,7 @@ mod tests {
         let model_id_out = Cell::new(None);
         let mut services = FakeServices;
 
-        let render = |ui: &mut UiTree<App>, app: &mut App, services: &mut FakeServices| {
+        let render = |ui: &mut UiTree, app: &mut Application, services: &mut FakeServices| {
             bump_frame(app);
             let called = &called;
             let model_id_out = &model_id_out;
@@ -305,8 +305,8 @@ mod tests {
     #[test]
     fn use_controllable_model_uncontrolled_multiple_instances_do_not_collide() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let b = bounds();
 
@@ -315,7 +315,7 @@ mod tests {
         let model_b_id_out = Cell::new(None);
         let mut services = FakeServices;
 
-        let render = |ui: &mut UiTree<App>, app: &mut App, services: &mut FakeServices| {
+        let render = |ui: &mut UiTree, app: &mut Application, services: &mut FakeServices| {
             bump_frame(app);
             let called = &called;
             let model_a_id_out = &model_a_id_out;

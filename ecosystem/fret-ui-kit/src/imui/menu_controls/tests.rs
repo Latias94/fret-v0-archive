@@ -3,11 +3,11 @@ use std::sync::Arc;
 use super::element::menu_item_element_with_pressable_hook_inner;
 use super::visual::{menu_item_indicator_text, menu_item_label_text, menu_item_shortcut_text};
 
-use fret_app::App;
 use fret_core::{AppWindowId, Point, Px, Rect, SemanticsRole, Size, TextOverflow, TextWrap};
+use fret_runtime::Application;
+use fret_ui::ElementContext;
 use fret_ui::element::{ElementKind, Length};
 use fret_ui::elements::{self, GlobalElementId};
-use fret_ui::{ElementContext, UiHost};
 
 use crate::imui::{MenuItemOptions, ResponseExt};
 
@@ -18,8 +18,8 @@ fn test_bounds() -> Rect {
     )
 }
 
-fn noop_test_menu_item_pressable_hook<H: UiHost>(
-    _cx: &mut ElementContext<'_, H>,
+fn noop_test_menu_item_pressable_hook(
+    _cx: &mut ElementContext<'_>,
     _state: fret_ui::element::PressableState,
     _item_id: GlobalElementId,
     _enabled: bool,

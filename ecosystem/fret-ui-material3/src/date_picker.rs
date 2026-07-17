@@ -15,7 +15,7 @@ use fret_ui::element::{
     AnyElement, ContainerProps, CrossAlign, FlexProps, InsetEdge, LayoutStyle, Length, MainAlign,
     Overflow, PressableA11y, PressableProps, SemanticsDecoration, TextProps,
 };
-use fret_ui::{ElementContext, Invalidation, Theme, UiHost};
+use fret_ui::{ElementContext, Invalidation, Theme};
 use fret_ui_kit::declarative::controllable_state;
 use fret_ui_kit::headless::calendar::{CalendarMonth, month_grid};
 use fret_ui_kit::overlay_controller;
@@ -170,7 +170,7 @@ impl DockedDatePicker {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         cx.scope(|cx| {
             let month = cx
                 .get_model_cloned(&self.month, Invalidation::Layout)
@@ -319,8 +319,8 @@ impl DatePickerDialog {
     ///
     /// When a model is `None`, it is stored at the root call site and initialized from the
     /// corresponding default value.
-    pub fn new_controllable<H: UiHost>(
-        cx: &mut ElementContext<'_, H>,
+    pub fn new_controllable(
+        cx: &mut ElementContext<'_>,
         open: Option<Model<bool>>,
         default_open: bool,
         month: Option<Model<CalendarMonth>>,
@@ -336,7 +336,7 @@ impl DatePickerDialog {
     }
 
     /// Default teaching-surface constructor for a date picker dialog that owns its root models.
-    pub fn uncontrolled<H: UiHost>(cx: &mut ElementContext<'_, H>) -> Self {
+    pub fn uncontrolled(cx: &mut ElementContext<'_>) -> Self {
         let today = OffsetDateTime::now_utc().date();
         Self::new_controllable(
             cx,
@@ -406,10 +406,10 @@ impl DatePickerDialog {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(
+    pub fn into_element(
         self,
-        cx: &mut ElementContext<'_, H>,
-        underlay: impl FnOnce(&mut ElementContext<'_, H>) -> AnyElement,
+        cx: &mut ElementContext<'_>,
+        underlay: impl FnOnce(&mut ElementContext<'_>) -> AnyElement,
     ) -> AnyElement {
         cx.scope(|cx| {
             let open_now = cx
@@ -489,9 +489,9 @@ impl DatePickerDialog {
                 let dismiss_handler: OnDismissRequest =
                     self.on_dismiss_request.clone().unwrap_or_else(|| {
                         let open = self.open.clone();
-                        Arc::new(move |host, action_cx, _cx: &mut DismissRequestCx| {
-                            let _ = host.models_mut().update(&open, |v| *v = false);
-                            host.request_redraw(action_cx.window);
+                        Arc::new(move |action_cx, _cx: &mut DismissRequestCx| {
+                            let _ = action_cx.update_model(&open, |v| *v = false);
+                            action_cx.request_redraw();
                         })
                     });
                 let dismiss_handler_for_request = dismiss_handler.clone();
@@ -505,9 +505,9 @@ impl DatePickerDialog {
 
                 let cancel: OnActivate = {
                     let open = self.open.clone();
-                    Arc::new(move |host, action_cx, _reason| {
-                        let _ = host.models_mut().update(&open, |v| *v = false);
-                        host.request_redraw(action_cx.window);
+                    Arc::new(move |action_cx, _reason| {
+                        let _ = action_cx.update_model(&open, |v| *v = false);
+                        action_cx.request_redraw();
                     })
                 };
                 let confirm: OnActivate = {
@@ -517,23 +517,20 @@ impl DatePickerDialog {
                     let draft_selected = models.draft_selected.clone();
                     let draft_month = models.draft_month.clone();
 
-                    Arc::new(move |host, action_cx, _reason| {
-                        let draft_selected_value = host
-                            .models_mut()
-                            .read(&draft_selected, |v| *v)
-                            .ok()
+                    Arc::new(move |action_cx, _reason| {
+                        let draft_selected_value = action_cx
+                            .update_model(&draft_selected, |v| *v)
                             .flatten();
-                        let draft_month_value =
-                            host.models_mut().read(&draft_month, |v| *v).ok();
+                        let draft_month_value = action_cx.update_model(&draft_month, |v| *v);
 
                         if let Some(v) = draft_selected_value {
-                            let _ = host.models_mut().update(&selected, |s| *s = Some(v));
+                            let _ = action_cx.update_model(&selected, |s| *s = Some(v));
                         }
                         if let Some(m) = draft_month_value {
-                            let _ = host.models_mut().update(&month, |mm| *mm = m);
+                            let _ = action_cx.update_model(&month, |mm| *mm = m);
                         }
-                        let _ = host.models_mut().update(&open, |v| *v = false);
-                        host.request_redraw(action_cx.window);
+                        let _ = action_cx.update_model(&open, |v| *v = false);
+                        action_cx.request_redraw();
                     })
                 };
 
@@ -571,17 +568,13 @@ impl DatePickerDialog {
                                         if open_now {
                                             let on_activate: OnActivate = {
                                                 let dismiss_handler = dismiss_handler.clone();
-                                                Arc::new(move |host, action_cx, _reason| {
+                                                Arc::new(move |action_cx, _reason| {
                                                     let mut dismiss_cx = DismissRequestCx::new(
                                                         DismissReason::OutsidePress {
                                                             pointer: None,
                                                         },
                                                     );
-                                                    dismiss_handler(
-                                                        host,
-                                                        action_cx,
-                                                        &mut dismiss_cx,
-                                                    );
+                                                    dismiss_handler(action_cx, &mut dismiss_cx);
                                                 })
                                             };
                                             cx.pressable_on_activate(on_activate);
@@ -673,8 +666,8 @@ impl DatePickerDialog {
     }
 }
 
-fn date_picker_modal_panel<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn date_picker_modal_panel(
+    cx: &mut ElementContext<'_>,
     month: Model<CalendarMonth>,
     selected: Model<Option<Date>>,
     test_id: Option<Arc<str>>,
@@ -817,19 +810,15 @@ fn date_picker_modal_panel<H: UiHost>(
     )
 }
 
-fn padded_element<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-    padding: Edges,
-    child: AnyElement,
-) -> AnyElement {
+fn padded_element(cx: &mut ElementContext<'_>, padding: Edges, child: AnyElement) -> AnyElement {
     let mut props = ContainerProps::default();
     props.layout.size.width = Length::Fill;
     props.padding = padding.into();
     cx.container(props, move |_cx| vec![child])
 }
 
-fn date_picker_actions<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn date_picker_actions(
+    cx: &mut ElementContext<'_>,
     test_id: Option<Arc<str>>,
     on_cancel: OnActivate,
     on_confirm: OnActivate,
@@ -866,8 +855,8 @@ fn date_picker_actions<H: UiHost>(
     })
 }
 
-fn date_picker_body<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn date_picker_body(
+    cx: &mut ElementContext<'_>,
     token_variant: DatePickerTokenVariant,
     month: CalendarMonth,
     month_model: Model<CalendarMonth>,
@@ -925,8 +914,8 @@ fn date_picker_body<H: UiHost>(
 }
 
 #[track_caller]
-fn month_nav_header<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn month_nav_header(
+    cx: &mut ElementContext<'_>,
     token_variant: DatePickerTokenVariant,
     month: CalendarMonth,
     month_model: Model<CalendarMonth>,
@@ -977,20 +966,16 @@ fn month_nav_header<H: UiHost>(
 
     let prev: OnActivate = {
         let month_model = month_model.clone();
-        Arc::new(move |host, action_cx, _reason| {
-            let _ = host
-                .models_mut()
-                .update(&month_model, |m| *m = m.prev_month());
-            host.request_redraw(action_cx.window);
+        Arc::new(move |action_cx, _reason| {
+            let _ = action_cx.update_model(&month_model, |m| *m = m.prev_month());
+            action_cx.request_redraw();
         })
     };
     let next: OnActivate = {
         let month_model = month_model.clone();
-        Arc::new(move |host, action_cx, _reason| {
-            let _ = host
-                .models_mut()
-                .update(&month_model, |m| *m = m.next_month());
-            host.request_redraw(action_cx.window);
+        Arc::new(move |action_cx, _reason| {
+            let _ = action_cx.update_model(&month_model, |m| *m = m.next_month());
+            action_cx.request_redraw();
         })
     };
 
@@ -1013,8 +998,8 @@ fn month_nav_header<H: UiHost>(
     cx.flex(row, move |_cx| vec![prev, title_el, next])
 }
 
-fn weekdays_row<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn weekdays_row(
+    cx: &mut ElementContext<'_>,
     token_variant: DatePickerTokenVariant,
     week_start: Weekday,
     test_id: Option<Arc<str>>,
@@ -1072,8 +1057,8 @@ fn weekdays_row<H: UiHost>(
 }
 
 #[track_caller]
-fn dates_grid<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn dates_grid(
+    cx: &mut ElementContext<'_>,
     token_variant: DatePickerTokenVariant,
     month: CalendarMonth,
     month_model: Model<CalendarMonth>,
@@ -1215,15 +1200,14 @@ fn dates_grid<H: UiHost>(
                         let on_activate: OnActivate = {
                             let selected_model = selected_model.clone();
                             let month_model = month_model.clone();
-                            Arc::new(move |host, action_cx, _reason| {
-                                let _ = host
-                                    .models_mut()
-                                    .update(&selected_model, |v| *v = Some(date));
+                            Arc::new(move |action_cx, _reason| {
+                                let _ =
+                                    action_cx.update_model(&selected_model, |v| *v = Some(date));
                                 if !in_month {
                                     let target = CalendarMonth::from_date(date);
-                                    let _ = host.models_mut().update(&month_model, |m| *m = target);
+                                    let _ = action_cx.update_model(&month_model, |m| *m = target);
                                 }
-                                host.request_redraw(action_cx.window);
+                                action_cx.request_redraw();
                             })
                         };
 
@@ -1305,8 +1289,8 @@ fn absolute_fill_layout() -> LayoutStyle {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use fret_app::App;
     use fret_core::{AppWindowId, Point, Rect, Size};
+    use fret_runtime::Application;
     use fret_ui::element::{ElementKind, Length, TextProps};
     use fret_ui_kit::declarative::model_watch::ModelWatchExt as _;
     use time::Month;
@@ -1331,7 +1315,7 @@ mod tests {
     #[test]
     fn date_picker_month_titles_can_truncate_between_nav_buttons() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let month = Date::from_calendar_date(2026, Month::September, 1).expect("date");
         let month_model = app.models_mut().insert(CalendarMonth::from_date(month));
         let selected_model = app.models_mut().insert(None::<Date>);
@@ -1362,11 +1346,11 @@ mod tests {
     #[test]
     fn date_picker_modal_titles_can_truncate_within_dialog_width() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let month = Date::from_calendar_date(2026, Month::September, 1).expect("date");
         let month_model = app.models_mut().insert(CalendarMonth::from_date(month));
         let selected_model = app.models_mut().insert(None::<Date>);
-        let noop: OnActivate = Arc::new(|_host, _cx, _reason| {});
+        let noop: OnActivate = Arc::new(|_action_cx, _reason| {});
 
         let el = fret_ui::elements::with_element_cx(
             &mut app,
@@ -1398,7 +1382,7 @@ mod tests {
     #[test]
     fn date_picker_dialog_new_controllable_uses_controlled_models_when_provided() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let controlled_open = app.models_mut().insert(true);
         let month = Date::from_calendar_date(2026, Month::September, 1).expect("date");
         let controlled_month = app.models_mut().insert(CalendarMonth::from_date(month));
@@ -1429,7 +1413,7 @@ mod tests {
     #[test]
     fn date_picker_dialog_new_controllable_applies_defaults() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let default_month_date = Date::from_calendar_date(2026, Month::December, 1).expect("date");
         let default_month = CalendarMonth::from_date(default_month_date);
         let default_selected = Date::from_calendar_date(2026, Month::December, 24).expect("date");
@@ -1474,7 +1458,7 @@ mod tests {
     #[test]
     fn date_picker_dialog_uncontrolled_multiple_instances_do_not_share_models() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         fret_ui::elements::with_element_cx(
             &mut app,

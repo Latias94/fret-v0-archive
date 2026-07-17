@@ -1,14 +1,14 @@
 use std::sync::Arc;
 
 use fret::AppComponentCx;
-use fret::advanced::KernelApp;
 use fret::advanced::text;
 use fret::app::AppRenderDataExt as _;
 use fret::imui::UiWriterImUiFacadeExt;
 use fret_core::{Color, Corners, Edges, Px};
+use fret_runtime::Application;
 use fret_runtime::Model;
+use fret_ui::ElementContext;
 use fret_ui::element::{AnyElement, Length};
-use fret_ui::{ElementContext, UiHost};
 use fret_ui_editor::controls::{
     DragValueOptions, NumericInputOptions, NumericPresentation, SliderOptions,
     TransformEditAxisOutcome, TransformEditPresentations, TransformEditSection, VecEditAxis,
@@ -144,8 +144,8 @@ pub(super) fn transform_edit_axis_outcome_label(outcome: TransformEditAxisOutcom
     )
 }
 
-pub(super) fn proof_optional_outcome_readout<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn proof_optional_outcome_readout(
+    cx: &mut ElementContext<'_>,
     outcome: String,
     test_id: Arc<str>,
 ) -> Option<AnyElement> {
@@ -157,8 +157,8 @@ pub(super) fn proof_optional_outcome_readout<H: UiHost>(
     Some(proof_compact_readout(cx, outcome, Some(test_id)))
 }
 
-pub(super) fn proof_compact_readout<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn proof_compact_readout(
+    cx: &mut ElementContext<'_>,
     readout: String,
     test_id: Option<Arc<str>>,
 ) -> fret_ui::element::AnyElement {
@@ -170,8 +170,8 @@ pub(super) fn proof_compact_readout<H: UiHost>(
     el.a11y_label(readout)
 }
 
-pub(super) fn proof_compact_readout_element<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn proof_compact_readout_element(
+    cx: &mut ElementContext<'_>,
     readout: impl Into<Arc<str>>,
     test_id: impl Into<Arc<str>>,
 ) -> AnyElement {
@@ -181,16 +181,16 @@ pub(super) fn proof_compact_readout_element<H: UiHost>(
     el
 }
 
-pub(super) fn proof_empty_state_text<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn proof_empty_state_text(
+    cx: &mut ElementContext<'_>,
     text: &'static str,
     test_id: &'static str,
 ) -> AnyElement {
     proof_compact_readout_element(cx, Arc::<str>::from(text), Arc::<str>::from(test_id))
 }
 
-pub(super) fn proof_section_chrome_label<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn proof_section_chrome_label(
+    cx: &mut ElementContext<'_>,
     text: &'static str,
     test_id: &'static str,
 ) -> AnyElement {
@@ -198,7 +198,7 @@ pub(super) fn proof_section_chrome_label<H: UiHost>(
 }
 
 pub(super) fn proof_imui_section_text(
-    ui: &mut (impl UiWriterImUiFacadeExt<KernelApp> + ?Sized),
+    ui: &mut (impl UiWriterImUiFacadeExt<Application> + ?Sized),
     text: impl Into<Arc<str>>,
 ) {
     let text = text.into();
@@ -207,7 +207,7 @@ pub(super) fn proof_imui_section_text(
 }
 
 pub(super) fn proof_imui_readout_text(
-    ui: &mut (impl UiWriterImUiFacadeExt<KernelApp> + ?Sized),
+    ui: &mut (impl UiWriterImUiFacadeExt<Application> + ?Sized),
     text: impl Into<Arc<str>>,
 ) {
     let text = text.into();
@@ -216,7 +216,7 @@ pub(super) fn proof_imui_readout_text(
 }
 
 pub(super) fn proof_imui_compact_paragraph_text(
-    ui: &mut (impl UiWriterImUiFacadeExt<KernelApp> + ?Sized),
+    ui: &mut (impl UiWriterImUiFacadeExt<Application> + ?Sized),
     text: impl Into<Arc<str>>,
 ) {
     let text = text.into();
@@ -339,7 +339,7 @@ pub(super) fn proof_outliner_order_line(items: &[ProofOutlinerItem]) -> String {
 }
 
 pub(super) fn proof_outliner_items_snapshot(
-    app: &KernelApp,
+    app: &Application,
     model: &Model<Vec<ProofOutlinerItem>>,
 ) -> Vec<ProofOutlinerItem> {
     app.models()
@@ -348,7 +348,7 @@ pub(super) fn proof_outliner_items_snapshot(
 }
 
 pub(super) fn proof_outliner_order_line_for_model(
-    app: &KernelApp,
+    app: &Application,
     model: &Model<Vec<ProofOutlinerItem>>,
 ) -> String {
     app.models()
@@ -356,10 +356,10 @@ pub(super) fn proof_outliner_order_line_for_model(
         .unwrap_or_else(|_| "Order: unavailable".to_string())
 }
 
-pub(super) fn proof_drag_preview_card<H: UiHost>(
+pub(super) fn proof_drag_preview_card(
     title: Arc<str>,
     subtitle: Option<Arc<str>>,
-) -> impl IntoUiElement<H> + use<H> {
+) -> impl IntoUiElement + use<> {
     fret_ui_kit::ui::container_build(move |cx, out| {
         let theme = fret_ui::Theme::global(&*cx.app);
         let mut props = fret_ui::element::ContainerProps::default();

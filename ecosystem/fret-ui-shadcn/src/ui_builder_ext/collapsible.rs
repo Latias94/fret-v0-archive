@@ -1,42 +1,42 @@
 use fret_runtime::Model;
+use fret_ui::ElementContext;
 use fret_ui::element::AnyElement;
-use fret_ui::{ElementContext, UiHost};
 use fret_ui_kit::{IntoUiElement, UiBuilder};
 
 use crate::collapsible::Collapsible;
 
 pub trait CollapsibleUiBuilderExt {
-    fn into_element<H: UiHost, TTrigger, TContent>(
+    fn into_element<TTrigger, TContent>(
         self,
-        cx: &mut ElementContext<'_, H>,
-        trigger: impl FnOnce(&mut ElementContext<'_, H>, bool) -> TTrigger,
-        content: impl FnOnce(&mut ElementContext<'_, H>) -> TContent,
+        cx: &mut ElementContext<'_>,
+        trigger: impl FnOnce(&mut ElementContext<'_>, bool) -> TTrigger,
+        content: impl FnOnce(&mut ElementContext<'_>) -> TContent,
     ) -> AnyElement
     where
-        TTrigger: IntoUiElement<H>,
-        TContent: IntoUiElement<H>;
+        TTrigger: IntoUiElement,
+        TContent: IntoUiElement;
 
-    fn into_element_with_open_model<H: UiHost, TTrigger, TContent>(
+    fn into_element_with_open_model<TTrigger, TContent>(
         self,
-        cx: &mut ElementContext<'_, H>,
-        trigger: impl FnOnce(&mut ElementContext<'_, H>, Model<bool>, bool) -> TTrigger,
-        content: impl FnOnce(&mut ElementContext<'_, H>) -> TContent,
+        cx: &mut ElementContext<'_>,
+        trigger: impl FnOnce(&mut ElementContext<'_>, Model<bool>, bool) -> TTrigger,
+        content: impl FnOnce(&mut ElementContext<'_>) -> TContent,
     ) -> AnyElement
     where
-        TTrigger: IntoUiElement<H>,
-        TContent: IntoUiElement<H>;
+        TTrigger: IntoUiElement,
+        TContent: IntoUiElement;
 }
 
 impl CollapsibleUiBuilderExt for UiBuilder<Collapsible> {
-    fn into_element<H: UiHost, TTrigger, TContent>(
+    fn into_element<TTrigger, TContent>(
         self,
-        cx: &mut ElementContext<'_, H>,
-        trigger: impl FnOnce(&mut ElementContext<'_, H>, bool) -> TTrigger,
-        content: impl FnOnce(&mut ElementContext<'_, H>) -> TContent,
+        cx: &mut ElementContext<'_>,
+        trigger: impl FnOnce(&mut ElementContext<'_>, bool) -> TTrigger,
+        content: impl FnOnce(&mut ElementContext<'_>) -> TContent,
     ) -> AnyElement
     where
-        TTrigger: IntoUiElement<H>,
-        TContent: IntoUiElement<H>,
+        TTrigger: IntoUiElement,
+        TContent: IntoUiElement,
     {
         self.build().into_element(
             cx,
@@ -45,15 +45,15 @@ impl CollapsibleUiBuilderExt for UiBuilder<Collapsible> {
         )
     }
 
-    fn into_element_with_open_model<H: UiHost, TTrigger, TContent>(
+    fn into_element_with_open_model<TTrigger, TContent>(
         self,
-        cx: &mut ElementContext<'_, H>,
-        trigger: impl FnOnce(&mut ElementContext<'_, H>, Model<bool>, bool) -> TTrigger,
-        content: impl FnOnce(&mut ElementContext<'_, H>) -> TContent,
+        cx: &mut ElementContext<'_>,
+        trigger: impl FnOnce(&mut ElementContext<'_>, Model<bool>, bool) -> TTrigger,
+        content: impl FnOnce(&mut ElementContext<'_>) -> TContent,
     ) -> AnyElement
     where
-        TTrigger: IntoUiElement<H>,
-        TContent: IntoUiElement<H>,
+        TTrigger: IntoUiElement,
+        TContent: IntoUiElement,
     {
         self.build().into_element_with_open_model(
             cx,

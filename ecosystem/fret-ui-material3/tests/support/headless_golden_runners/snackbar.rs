@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use fret_core::{AppWindowId, Point, Px, Rect, Size, UiServices};
-use fret_runtime::{ModelHost, PlatformCapabilities};
+use fret_runtime::PlatformCapabilities;
 use fret_ui::UiTree;
 
 use super::{MATERIAL3_HEADLESS_SCALE_FACTORS_V1, MATERIAL3_HEADLESS_SCHEMES_V1, scale_segment};
@@ -12,7 +12,7 @@ use crate::support::{
         settle_material3_overlay_scene_snapshot_v1, write_or_assert_material3_suite_for_test_v1,
     },
     headless_snackbar_cases::load_material3_snackbar_golden_suite_v1,
-    host::{FakeUiServices, TestHost},
+    host::{Application, FakeUiServices},
     layout::with_padding,
     theme::apply_material_theme,
 };
@@ -34,13 +34,13 @@ pub(crate) fn run_material3_headless_snackbar_suite_goldens_v1() {
 
             let snapshot_case =
                 |case: &support::headless_snackbar_cases::Material3SnackbarGoldenCaseV1| {
-                    let mut app = TestHost::default();
+                    let mut app = Application::default();
                     app.set_global(PlatformCapabilities::default());
                     apply_material_theme(&mut app, mode, variant);
 
                     let window = AppWindowId::default();
                     let mut services = FakeUiServices;
-                    let mut ui: UiTree<TestHost> = UiTree::new();
+                    let mut ui: UiTree = UiTree::new();
                     ui.set_window(window);
 
                     let bounds = Rect::new(
@@ -50,15 +50,11 @@ pub(crate) fn run_material3_headless_snackbar_suite_goldens_v1() {
 
                     let store = app.models_mut().insert(ToastStore::default());
                     let controller = SnackbarController::new(store.clone());
-                    {
-                        let mut action_host =
-                            fret_ui::action::UiActionHostAdapter { app: &mut app };
-                        let _id = controller.show(&mut action_host, window, case.to_snackbar());
-                    }
+                    let _id = controller.show(&mut app, window, case.to_snackbar());
 
                     let render =
-                        move |ui: &mut UiTree<TestHost>,
-                              app: &mut TestHost,
+                        move |ui: &mut UiTree,
+                              app: &mut Application,
                               services: &mut dyn UiServices| {
                             fret_ui::declarative::render_root(
                                 ui,

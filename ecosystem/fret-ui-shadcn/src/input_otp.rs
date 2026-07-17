@@ -6,7 +6,7 @@ use fret_ui::element::{
     PositionStyle, SemanticsDecoration, ShadowLayerStyle, ShadowStyle, SizeStyle, TextInputProps,
 };
 use fret_ui::elements::GlobalElementId;
-use fret_ui::{ElementContext, TextInputStyle, Theme, ThemeSnapshot, UiHost};
+use fret_ui::{ElementContext, TextInputStyle, Theme, ThemeSnapshot};
 use fret_ui_kit::declarative::icon as decl_icon;
 use fret_ui_kit::declarative::model_watch::ModelWatchExt as _;
 use fret_ui_kit::declarative::motion;
@@ -341,10 +341,10 @@ impl InputOtp {
     /// - The inferred length becomes `max(self.length, max_slot_index + 1)` to reduce copy/paste
     ///   friction when porting examples.
     #[track_caller]
-    pub fn into_element_parts<H: UiHost>(
+    pub fn into_element_parts(
         mut self,
-        cx: &mut ElementContext<'_, H>,
-        parts: impl FnOnce(&mut ElementContext<'_, H>) -> Vec<InputOtpPart>,
+        cx: &mut ElementContext<'_>,
+        parts: impl FnOnce(&mut ElementContext<'_>) -> Vec<InputOtpPart>,
     ) -> AnyElement {
         let parsed = parse_input_otp_parts(parts(cx));
         if let Some(inferred_length) = parsed.inferred_length {
@@ -361,7 +361,7 @@ impl InputOtp {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).snapshot();
 
         let length = self.length;
@@ -1154,7 +1154,7 @@ impl InputOtpPart {
     }
 }
 
-pub fn input_otp<H: UiHost>(otp: InputOtp) -> impl IntoUiElement<H> + use<H> {
+pub fn input_otp(otp: InputOtp) -> impl IntoUiElement {
     otp
 }
 
@@ -1176,7 +1176,6 @@ pub type InputOTPSeparator = InputOtpSeparator;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use fret_app::App;
     use fret_core::window::ColorScheme;
     use fret_core::{
         AppWindowId, NodeId, Point, Rect, TextBlobId, TextConstraints, TextMetrics, TextService,
@@ -1184,6 +1183,7 @@ mod tests {
     };
     use fret_core::{PathCommand, SvgId, SvgService};
     use fret_core::{PathConstraints, PathId, PathMetrics, PathService, PathStyle};
+    use fret_runtime::Application;
     use fret_runtime::{FrameId, TickId};
     use fret_ui::ThemeConfig;
     use fret_ui::elements::ElementRuntime;
@@ -1236,7 +1236,7 @@ mod tests {
 
     #[test]
     fn otp_invalid_ring_color_tracks_theme_color_scheme() {
-        let mut app = fret_app::App::new();
+        let mut app = fret_runtime::Application::new();
         Theme::with_global_mut(&mut app, |theme| {
             theme.apply_config(&ThemeConfig {
                 name: "Test".to_string(),
@@ -1282,8 +1282,8 @@ mod tests {
     }
 
     fn render(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn fret_core::UiServices,
         model: Model<String>,
     ) {
@@ -1316,7 +1316,7 @@ mod tests {
             .id
     }
 
-    fn slot_descendant_has_caret_like_1px_bar(ui: &UiTree<App>, slot: NodeId) -> bool {
+    fn slot_descendant_has_caret_like_1px_bar(ui: &UiTree, slot: NodeId) -> bool {
         let mut stack = ui.children(slot);
         while let Some(node) = stack.pop() {
             if let Some(bounds) = ui.debug_node_bounds(node)
@@ -1332,8 +1332,8 @@ mod tests {
 
     #[test]
     fn input_otp_sanitizes_and_clamps_value() {
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         let mut services = FakeServices;
 
         let model = app.models_mut().insert("12a 34-5678".to_string());
@@ -1344,8 +1344,8 @@ mod tests {
 
     #[test]
     fn input_otp_pattern_digits_and_chars_filters_punctuation() {
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         let mut services = FakeServices;
 
         let model = app.models_mut().insert("12a 34-5678".to_string());
@@ -1381,8 +1381,8 @@ mod tests {
     #[test]
     fn input_otp_fake_caret_blinks_on_a_1000ms_cycle_under_fixed_delta() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
 
@@ -1501,8 +1501,8 @@ mod tests {
         }
 
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
 
@@ -1538,8 +1538,8 @@ mod tests {
         );
 
         fn render_capture(
-            ui: &mut UiTree<App>,
-            app: &mut App,
+            ui: &mut UiTree,
+            app: &mut Application,
             services: &mut dyn fret_core::UiServices,
             model: Model<String>,
             slot_border_out: &mut Option<Color>,
@@ -1681,7 +1681,7 @@ mod tests {
 
     #[test]
     fn input_otp_aria_invalid_uses_destructive_border_color() {
-        let app = App::new();
+        let app = Application::new();
         let theme_full = Theme::global(&app);
         let theme = theme_full.snapshot();
         let resolved = resolve_input_chrome(
@@ -1704,8 +1704,8 @@ mod tests {
 
     #[test]
     fn input_otp_aria_invalid_sets_semantics_invalid() {
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         let mut services = FakeServices;
 
         let model = app.models_mut().insert("000000".to_string());
@@ -1749,8 +1749,8 @@ mod tests {
 
     #[test]
     fn input_otp_slot_part_aria_invalid_sets_hidden_input_semantics_invalid() {
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         let mut services = FakeServices;
 
         let model = app.models_mut().insert("000000".to_string());
@@ -1805,8 +1805,8 @@ mod tests {
 
     #[test]
     fn input_otp_required_builder_exposes_required_semantics() {
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         let mut services = FakeServices;
 
         let model = app.models_mut().insert("000000".to_string());
@@ -1850,14 +1850,14 @@ mod tests {
 
     #[test]
     fn input_otp_group_part_slot_size_override_affects_only_that_group() {
-        let mut app = App::new();
+        let mut app = Application::new();
         crate::shadcn_themes::apply_shadcn_new_york(
             &mut app,
             crate::shadcn_themes::ShadcnBaseColor::Slate,
             crate::shadcn_themes::ShadcnColorScheme::Light,
         );
 
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         let mut services = FakeServices;
         let model = app.models_mut().insert(String::new());
 
@@ -1925,7 +1925,7 @@ mod tests {
 
     #[test]
     fn input_otp_control_id_uses_registry_labelled_by_and_described_by_elements() {
-        let mut app = App::new();
+        let mut app = Application::new();
         crate::shadcn_themes::apply_shadcn_new_york(
             &mut app,
             crate::shadcn_themes::ShadcnBaseColor::Slate,
@@ -2023,7 +2023,7 @@ mod tests {
         use fret_core::{AppWindowId, Point, Px, Rect, Size};
 
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
         let model = app.models_mut().insert("12a 34-5678".to_string());
 
@@ -2068,7 +2068,7 @@ mod tests {
         use fret_core::{AppWindowId, Point, Px, Rect, Size};
 
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
         let model = app.models_mut().insert("123456".to_string());
 
@@ -2098,7 +2098,7 @@ mod tests {
     fn input_otp_disabled_wraps_in_opacity() {
         use fret_ui::element::ElementKind;
 
-        let mut app = App::new();
+        let mut app = Application::new();
         let window = AppWindowId::default();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),

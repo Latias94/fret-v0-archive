@@ -1,7 +1,7 @@
-use fret_app::App;
 use fret_core::{AppWindowId, FrameId, Point, Px, Rect, SemanticsRole, Size as CoreSize};
 use fret_core::{PathCommand, PathConstraints, PathId, PathMetrics, PathService, PathStyle, SvgId};
 use fret_core::{SvgService, TextBlobId, TextConstraints, TextMetrics, TextService};
+use fret_runtime::Application;
 use fret_runtime::CommandId;
 use fret_ui::element::{ColumnProps, LayoutStyle, Length, PressableA11y, PressableProps};
 use fret_ui::tree::UiTree;
@@ -66,8 +66,8 @@ impl SvgService for FakeServices {
 }
 
 fn render_frame(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     window: AppWindowId,
     bounds: Rect,
@@ -141,8 +141,8 @@ fn render_frame(
 #[test]
 fn tab_strip_pinned_boundary_has_deterministic_test_id() {
     let window = AppWindowId::default();
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
 

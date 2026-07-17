@@ -1,7 +1,7 @@
 use std::any::Any;
 
 use fret_runtime::Model;
-use fret_ui::UiHost;
+use fret_ui::action::FocusActionCx;
 
 use super::AppUi;
 
@@ -23,7 +23,7 @@ pub trait AppUiRawModelExt {
         T: Any + Default;
 }
 
-impl<'cx, 'a, H: UiHost> AppUiRawModelExt for AppUi<'cx, 'a, H> {
+impl<'cx, 'a> AppUiRawModelExt for AppUi<'cx, 'a> {
     #[track_caller]
     fn raw_model<T>(&mut self) -> Model<T>
     where
@@ -50,33 +50,26 @@ pub trait AppUiRawActionNotifyExt {
     /// `request_redraw(window)` and `notify(action_cx)` to participate in the view-cache closure.
     fn on_action_notify<A: crate::TypedAction>(
         &mut self,
-        f: impl Fn(&mut dyn fret_ui::action::UiFocusActionHost, fret_ui::action::ActionCx) -> bool
-        + 'static,
+        f: impl for<'action> Fn(&mut FocusActionCx<'action>) -> bool + 'static,
     );
 
     /// Register a typed payload action handler that requests redraw + notifies on `handled=true`.
     fn on_payload_action_notify<A: crate::actions::TypedPayloadAction>(
         &mut self,
-        f: impl Fn(
-            &mut dyn fret_ui::action::UiFocusActionHost,
-            fret_ui::action::ActionCx,
-            A::Payload,
-        ) -> bool
-        + 'static,
+        f: impl for<'action> Fn(&mut FocusActionCx<'action>, A::Payload) -> bool + 'static,
     );
 }
 
-impl<'cx, 'a, H: UiHost> AppUiRawActionNotifyExt for AppUi<'cx, 'a, H> {
+impl<'cx, 'a> AppUiRawActionNotifyExt for AppUi<'cx, 'a> {
     fn on_action_notify<A: crate::TypedAction>(
         &mut self,
-        f: impl Fn(&mut dyn fret_ui::action::UiFocusActionHost, fret_ui::action::ActionCx) -> bool
-        + 'static,
+        f: impl for<'action> Fn(&mut FocusActionCx<'action>) -> bool + 'static,
     ) {
-        self.register_action_handler::<A>(move |host, action_cx| {
-            let handled = f(host, action_cx);
+        self.register_action_handler::<A>(move |action_cx| {
+            let handled = f(action_cx);
             if handled {
-                host.request_redraw(action_cx.window);
-                host.notify(action_cx);
+                action_cx.request_redraw();
+                action_cx.notify();
             }
             handled
         });
@@ -84,18 +77,13 @@ impl<'cx, 'a, H: UiHost> AppUiRawActionNotifyExt for AppUi<'cx, 'a, H> {
 
     fn on_payload_action_notify<A: crate::actions::TypedPayloadAction>(
         &mut self,
-        f: impl Fn(
-            &mut dyn fret_ui::action::UiFocusActionHost,
-            fret_ui::action::ActionCx,
-            A::Payload,
-        ) -> bool
-        + 'static,
+        f: impl for<'action> Fn(&mut FocusActionCx<'action>, A::Payload) -> bool + 'static,
     ) {
-        self.register_payload_action_handler::<A>(move |host, action_cx, payload| {
-            let handled = f(host, action_cx, payload);
+        self.register_payload_action_handler::<A>(move |action_cx, payload| {
+            let handled = f(action_cx, payload);
             if handled {
-                host.request_redraw(action_cx.window);
-                host.notify(action_cx);
+                action_cx.request_redraw();
+                action_cx.notify();
             }
             handled
         });

@@ -79,11 +79,11 @@ pub(crate) fn text_style_with_weight_fallback(
 mod tests {
     use super::*;
 
-    use fret_app::App;
+    use fret_runtime::Application;
     use fret_ui::{Theme, theme::ThemeConfig};
 
-    fn theme_with_patch(patch: ThemeConfig) -> (App, Theme) {
-        let mut app = App::new();
+    fn theme_with_patch(patch: ThemeConfig) -> (Application, Theme) {
+        let mut app = Application::new();
         Theme::with_global_mut(&mut app, |theme| theme.apply_config_patch(&patch));
         let theme = Theme::global(&app).clone();
         (app, theme)
@@ -110,7 +110,7 @@ mod tests {
 
     #[test]
     fn text_style_with_weight_fallback_uses_fallback_when_token_is_missing() {
-        let app = App::new();
+        let app = Application::new();
         let theme = Theme::global(&app);
 
         let style = text_style_with_weight_fallback(

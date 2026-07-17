@@ -1,8 +1,8 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
+use fret_ui::ElementContext;
 use fret_ui::element::Elements;
-use fret_ui::{ElementContext, UiHost};
 
 pub type TreeItemId = u64;
 
@@ -15,17 +15,17 @@ pub struct TreeRowState {
     pub has_children: bool,
 }
 
-pub trait TreeRowRenderer<H: UiHost> {
+pub trait TreeRowRenderer {
     fn render_row(
         &mut self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         entry: &TreeEntry,
         state: TreeRowState,
     ) -> Elements;
 
     fn render_trailing(
         &mut self,
-        _cx: &mut ElementContext<'_, H>,
+        _cx: &mut ElementContext<'_>,
         _entry: &TreeEntry,
         _state: TreeRowState,
     ) -> Elements {
@@ -33,14 +33,14 @@ pub trait TreeRowRenderer<H: UiHost> {
     }
 }
 
-impl<H: UiHost, F, R> TreeRowRenderer<H> for F
+impl<F, R> TreeRowRenderer for F
 where
-    F: FnMut(&mut ElementContext<'_, H>, &TreeEntry, TreeRowState) -> R,
+    F: FnMut(&mut ElementContext<'_>, &TreeEntry, TreeRowState) -> R,
     R: Into<Elements>,
 {
     fn render_row(
         &mut self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         entry: &TreeEntry,
         state: TreeRowState,
     ) -> Elements {

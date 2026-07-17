@@ -7,7 +7,7 @@ use fret_ui::element::{
     AnyElement, CrossAlign, ElementKind, FlexProps, MainAlign, PressableProps, RovingFlexProps,
     RovingFocusProps, SemanticsDecoration, SpinnerProps, SvgIconProps,
 };
-use fret_ui::{ElementContext, Theme, ThemeSnapshot, UiHost};
+use fret_ui::{ElementContext, Theme, ThemeSnapshot};
 use fret_ui_kit::declarative::action_hooks::ActionHooksExt;
 use fret_ui_kit::declarative::chrome::control_chrome_pressable_with_id_props;
 use fret_ui_kit::declarative::current_color;
@@ -566,7 +566,7 @@ impl ToggleGroup {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let model = self.model;
         let items = self.items;
         let group_disabled = self.disabled;
@@ -749,7 +749,7 @@ impl ToggleGroup {
 
             let inner_gap = MetricRef::space(Space::N1).resolve(&theme);
 
-            let render_items = move |cx: &mut ElementContext<'_, H>| {
+            let render_items = move |cx: &mut ElementContext<'_>| {
                 if roving_focus {
                     cx.roving_nav_apg();
                 }
@@ -914,9 +914,9 @@ impl ToggleGroup {
                                 let model = m.clone();
                                 let value = value.clone();
                                 cx.pressable_add_on_activate(Arc::new(
-                                    move |host, _action_cx, _reason| {
+                                    move |action_cx, _reason| {
                                         let current =
-                                            host.models_mut().get_cloned(&model).flatten();
+                                            action_cx.read_model(&model, |v| v.clone()).flatten();
                                         let next = if current
                                             .as_ref()
                                             .is_some_and(|cur| cur.as_ref() == value.as_ref())
@@ -926,7 +926,7 @@ impl ToggleGroup {
                                         } else {
                                             Some(value.clone())
                                         };
-                                        let _ = host.models_mut().update(&model, |v| *v = next);
+                                        let _ = action_cx.update_model(&model, |v| *v = next);
                                     },
                                 ));
                             }
@@ -971,7 +971,7 @@ impl ToggleGroup {
                                 apply_item_inherited_style(child, fg, default_icon_color, false)
                             }));
 
-                            let content = move |cx: &mut ElementContext<'_, H>| {
+                            let content = move |cx: &mut ElementContext<'_>| {
                                 current_color::scope_children(cx, fg_ref.clone(), |cx| {
                                     let mut content_children: Vec<AnyElement> =
                                         Vec::with_capacity(styled_children.len() + 2);
@@ -1048,10 +1048,10 @@ impl ToggleGroup {
 }
 
 /// Builder-preserving controlled helper for the common single-select toggle-group path.
-pub fn toggle_group_single<H: UiHost, I>(
-    cx: &mut ElementContext<'_, H>,
+pub fn toggle_group_single<I>(
+    cx: &mut ElementContext<'_>,
     model: impl IntoOptionalTextValueModel,
-    f: impl FnOnce(&mut ElementContext<'_, H>) -> I,
+    f: impl FnOnce(&mut ElementContext<'_>) -> I,
 ) -> ToggleGroup
 where
     I: IntoIterator<Item = ToggleGroupItem>,
@@ -1060,10 +1060,10 @@ where
 }
 
 /// Builder-preserving uncontrolled helper for the common single-select `defaultValue` path.
-pub fn toggle_group_single_uncontrolled<H: UiHost, T: Into<Arc<str>>, I>(
-    cx: &mut ElementContext<'_, H>,
+pub fn toggle_group_single_uncontrolled<T: Into<Arc<str>>, I>(
+    cx: &mut ElementContext<'_>,
     default_value: Option<T>,
-    f: impl FnOnce(&mut ElementContext<'_, H>) -> I,
+    f: impl FnOnce(&mut ElementContext<'_>) -> I,
 ) -> ToggleGroup
 where
     I: IntoIterator<Item = ToggleGroupItem>,
@@ -1072,10 +1072,10 @@ where
 }
 
 /// Builder-preserving controlled helper for the common multi-select toggle-group path.
-pub fn toggle_group_multiple<H: UiHost, I>(
-    cx: &mut ElementContext<'_, H>,
+pub fn toggle_group_multiple<I>(
+    cx: &mut ElementContext<'_>,
     model: impl IntoTextVecModel,
-    f: impl FnOnce(&mut ElementContext<'_, H>) -> I,
+    f: impl FnOnce(&mut ElementContext<'_>) -> I,
 ) -> ToggleGroup
 where
     I: IntoIterator<Item = ToggleGroupItem>,
@@ -1084,10 +1084,10 @@ where
 }
 
 /// Builder-preserving uncontrolled helper for the common multi-select `defaultValue` path.
-pub fn toggle_group_multiple_uncontrolled<H: UiHost, V, I>(
-    cx: &mut ElementContext<'_, H>,
+pub fn toggle_group_multiple_uncontrolled<V, I>(
+    cx: &mut ElementContext<'_>,
     default_value: V,
-    f: impl FnOnce(&mut ElementContext<'_, H>) -> I,
+    f: impl FnOnce(&mut ElementContext<'_>) -> I,
 ) -> ToggleGroup
 where
     V: IntoIterator,
@@ -1100,12 +1100,12 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use fret_app::App;
     use fret_core::{
         AppWindowId, Modifiers, Point, Px, Rect, SemanticsRole, Size, SvgId, SvgService,
     };
     use fret_core::{PathCommand, PathConstraints, PathId, PathMetrics, PathService, PathStyle};
     use fret_core::{TextBlobId, TextConstraints, TextMetrics, TextService};
+    use fret_runtime::Application;
     use fret_ui::element::{
         AnyElement, CrossAlign, ElementKind, Length, PressableProps, SpacingLength,
     };
@@ -1171,8 +1171,8 @@ mod tests {
     }
 
     fn render_single(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn fret_core::UiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -1182,8 +1182,8 @@ mod tests {
     }
 
     fn render_single_with_deselectable(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn fret_core::UiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -1218,8 +1218,8 @@ mod tests {
     }
 
     fn render_single_without_roving_focus(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn fret_core::UiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -1253,8 +1253,8 @@ mod tests {
     }
 
     fn render_single_labelled_disabled(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn fret_core::UiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -1289,8 +1289,8 @@ mod tests {
     }
 
     fn render_single_uncontrolled(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn fret_core::UiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -1323,8 +1323,8 @@ mod tests {
     }
 
     fn render_multiple_uncontrolled(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn fret_core::UiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -1359,8 +1359,8 @@ mod tests {
     #[test]
     fn toggle_group_single_deactivates_when_activating_selected_item() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let model = app.models_mut().insert(Some(Arc::from("alpha")));
@@ -1419,8 +1419,8 @@ mod tests {
     #[test]
     fn toggle_group_single_deselectable_false_keeps_selected_item_active() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let model = app.models_mut().insert(Some(Arc::from("alpha")));
@@ -1481,8 +1481,8 @@ mod tests {
     #[test]
     fn toggle_group_single_arrow_moves_focus_without_changing_value() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let model = app.models_mut().insert(Some(Arc::from("alpha")));
@@ -1543,8 +1543,8 @@ mod tests {
     #[test]
     fn toggle_group_single_arrow_skips_disabled_and_exports_checked_state() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let model = app.models_mut().insert(Some(Arc::from("alpha")));
@@ -1639,8 +1639,8 @@ mod tests {
     #[test]
     fn toggle_group_single_without_roving_focus_does_not_move_focus_on_arrow() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let model = app.models_mut().insert(Some(Arc::from("alpha")));
@@ -1699,7 +1699,7 @@ mod tests {
 
     #[test]
     fn toggle_group_single_uncontrolled_applies_default_value_once_and_allows_deactivate() {
-        fn checked(ui: &UiTree<App>, label: &str) -> Option<bool> {
+        fn checked(ui: &UiTree, label: &str) -> Option<bool> {
             ui.semantics_snapshot()
                 .expect("semantics snapshot")
                 .nodes
@@ -1709,8 +1709,8 @@ mod tests {
         }
 
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let bounds = Rect::new(
@@ -1776,7 +1776,7 @@ mod tests {
 
     #[test]
     fn toggle_group_multiple_uncontrolled_applies_default_value_once_and_allows_toggle() {
-        fn pressed(ui: &UiTree<App>, label: &str) -> bool {
+        fn pressed(ui: &UiTree, label: &str) -> bool {
             ui.semantics_snapshot()
                 .expect("semantics snapshot")
                 .nodes
@@ -1788,8 +1788,8 @@ mod tests {
         }
 
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let bounds = Rect::new(
@@ -1857,7 +1857,7 @@ mod tests {
         assert!(pressed(&ui, "gamma"));
     }
 
-    fn apply_theme(app: &mut App) {
+    fn apply_theme(app: &mut Application) {
         crate::shadcn_themes::apply_shadcn_new_york(
             app,
             crate::shadcn_themes::ShadcnBaseColor::Neutral,
@@ -1872,7 +1872,11 @@ mod tests {
         )
     }
 
-    fn render_group_props(app: &mut App, window: AppWindowId, group: ToggleGroup) -> AnyElement {
+    fn render_group_props(
+        app: &mut Application,
+        window: AppWindowId,
+        group: ToggleGroup,
+    ) -> AnyElement {
         fret_ui::elements::with_element_cx(app, window, bounds_320x240(), "test", |cx| {
             group.into_element(cx)
         })
@@ -1939,7 +1943,7 @@ mod tests {
     #[test]
     fn toggle_group_root_defaults_to_w_fit_and_zero_gap() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_theme(&mut app);
 
         let model = app.models_mut().insert(None::<Arc<str>>);
@@ -1970,7 +1974,7 @@ mod tests {
     #[test]
     fn toggle_group_vertical_orientation_stretches_items_like_shadcn() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_theme(&mut app);
 
         let model = app.models_mut().insert(None::<Arc<str>>);
@@ -1995,7 +1999,7 @@ mod tests {
     #[test]
     fn toggle_group_test_id_prefix_derives_item_test_ids() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_theme(&mut app);
 
         let model = app.models_mut().insert(None::<Arc<str>>);
@@ -2014,7 +2018,7 @@ mod tests {
     #[test]
     fn toggle_group_item_refinements_override_root_geometry_for_custom_cards() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_theme(&mut app);
 
         let model = app.models_mut().insert(Some(Arc::from("normal")));
@@ -2053,7 +2057,7 @@ mod tests {
     #[test]
     fn toggle_group_item_children_apply_foreground_to_bare_text() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_theme(&mut app);
 
         let model = app.models_mut().insert(Some(Arc::from("normal")));
@@ -2082,7 +2086,7 @@ mod tests {
     #[test]
     fn toggle_group_item_children_preserve_shared_button_label_role_contracts() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_theme(&mut app);
 
         let model = app.models_mut().insert(Some(Arc::from("normal")));

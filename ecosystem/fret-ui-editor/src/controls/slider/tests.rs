@@ -5,8 +5,8 @@ use super::chrome::{resolve_slider_geometry, resolve_slider_paint};
 use super::frame::{SliderFrameArgs, slider_frame};
 use crate::primitives::NumericPresentation;
 use crate::primitives::style::EditorStyle;
-use fret_app::App;
 use fret_core::{AppWindowId, Px, Rect};
+use fret_runtime::Application as App;
 use fret_ui::Theme;
 use fret_ui::element::{AnyElement, ElementKind, Length};
 

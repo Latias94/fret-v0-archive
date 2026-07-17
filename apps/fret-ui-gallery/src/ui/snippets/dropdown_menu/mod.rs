@@ -27,9 +27,9 @@ pub mod submenu;
 pub mod usage;
 
 /// Match shadcn docs preview behavior locally without changing the global docs shell.
-fn preview_frame<H: UiHost, B>(body: B) -> impl IntoUiElement<H> + use<H, B>
+fn preview_frame<B>(body: B) -> impl IntoUiElement + use<B>
 where
-    B: IntoUiElement<H>,
+    B: IntoUiElement,
 {
     ui::h_flex(move |cx| [body.into_element(cx)])
         .layout(
@@ -43,13 +43,10 @@ where
         .justify_center()
 }
 
-fn preview_frame_with<H: UiHost, F, B>(
-    cx: &mut ElementContext<'_, H>,
-    build: F,
-) -> impl IntoUiElement<H> + use<H, F, B>
+fn preview_frame_with<F, B>(cx: &mut ElementContext<'_>, build: F) -> impl IntoUiElement + use<F, B>
 where
-    F: FnOnce(&mut ElementContext<'_, H>) -> B,
-    B: IntoUiElement<H>,
+    F: FnOnce(&mut ElementContext<'_>) -> B,
+    B: IntoUiElement,
 {
     let body = build(cx);
     preview_frame(body)

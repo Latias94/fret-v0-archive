@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use fret_core::{FontWeight, SemanticsRole, TextOverflow, TextStyle, TextWrap};
 use fret_ui::element::{AnyElement, LayoutStyle, SemanticsProps, TextProps};
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 use fret_ui_kit::typography;
 use fret_ui_kit::ui;
 use fret_ui_kit::{Items, Justify, LayoutRefinement, Space};
@@ -82,7 +82,7 @@ impl ConversationEmptyState {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
 
         let title_style = typography::as_control_text(TextStyle {
@@ -196,10 +196,10 @@ impl ConversationEmptyState {
 mod tests {
     use super::*;
 
-    use fret_app::App;
     use fret_core::{
         AppWindowId, Point, Px, Rect, Size, TextAlign, TextLineHeightPolicy, TextWrap,
     };
+    use fret_runtime::Application;
     use fret_ui::ThemeConfig;
     use fret_ui::element::ElementKind;
 
@@ -233,7 +233,7 @@ mod tests {
     #[test]
     fn empty_state_default_copy_matches_docs() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let element =
             fret_ui::elements::with_element_cx(&mut app, window, bounds(), "test", |cx| {
@@ -250,7 +250,7 @@ mod tests {
     #[test]
     fn empty_state_custom_children_replace_default_copy() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let element =
             fret_ui::elements::with_element_cx(&mut app, window, bounds(), "test", |cx| {
@@ -265,7 +265,7 @@ mod tests {
     #[test]
     fn empty_state_description_scopes_inherited_description_typography() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         Theme::with_global_mut(&mut app, |theme| {
             theme.apply_config(&ThemeConfig {
                 name: "ConversationEmptyState Test".to_string(),

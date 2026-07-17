@@ -21,13 +21,13 @@ fn status_items() -> Vec<shadcn::SelectItem> {
     ]
 }
 
-fn frame<H: UiHost, B>(
-    cx: &mut ElementContext<'_, H>,
+fn frame<B>(
+    cx: &mut ElementContext<'_>,
     layout: LayoutRefinement,
     body: B,
-) -> impl IntoUiElement<H> + use<H, B>
+) -> impl IntoUiElement + use<B>
 where
-    B: IntoUiElement<H>,
+    B: IntoUiElement,
 {
     let props = decl_style::container_props(
         cx.theme(),
@@ -37,7 +37,7 @@ where
     ui::container_props(props, move |cx| [body.into_element(cx)])
 }
 
-fn overview_panel<H: UiHost>(cx: &mut ElementContext<'_, H>) -> AnyElement {
+fn overview_panel(cx: &mut ElementContext<'_>) -> AnyElement {
     let body = ui::v_flex(|cx| {
         vec![
             shadcn::typography::small("Primary viewport").into_element(cx),
@@ -59,7 +59,7 @@ fn overview_panel<H: UiHost>(cx: &mut ElementContext<'_, H>) -> AnyElement {
     .test_id(format!("{TEST_ID_PREFIX}-left-panel"))
 }
 
-fn select_panel<H: UiHost>(cx: &mut ElementContext<'_, H>) -> AnyElement {
+fn select_panel(cx: &mut ElementContext<'_>) -> AnyElement {
     let body = ui::v_flex(|cx| {
         let top_gap = ui::container(|_cx| Vec::<AnyElement>::new())
             .layout(LayoutRefinement::default().w_full().h_px(Px(288.0)))

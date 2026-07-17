@@ -2,9 +2,9 @@ use std::sync::Arc;
 
 use fret_core::KeyCode;
 use fret_runtime::Model;
+use fret_ui::ElementContext;
 use fret_ui::GlobalElementId;
-use fret_ui::action::{KeyDownCx, UiActionHostExt as _};
-use fret_ui::{ElementContext, UiHost};
+use fret_ui::action::KeyDownCx;
 
 use super::super::interaction_runtime::ImUiLifecycleSessionState;
 
@@ -13,8 +13,8 @@ mod popup_nav;
 
 pub(super) use options::SelectableKeyboardOptions;
 
-pub(super) fn install_selectable_keyboard<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn install_selectable_keyboard(
+    cx: &mut ElementContext<'_>,
     id: GlobalElementId,
     focusable: bool,
     lifecycle_model: Model<ImUiLifecycleSessionState>,
@@ -25,7 +25,7 @@ pub(super) fn install_selectable_keyboard<H: UiHost>(
     let lifecycle_model_for_shortcut = lifecycle_model;
     cx.key_on_key_down_for(
         id,
-        Arc::new(move |host, acx, down| {
+        Arc::new(move |host, down| {
             if let Some(shortcut) = options.activate_shortcut {
                 let matches_shortcut = down.key == shortcut.key && down.modifiers == shortcut.mods;
                 if matches_shortcut
@@ -33,35 +33,33 @@ pub(super) fn install_selectable_keyboard<H: UiHost>(
                     && !down.ime_composing
                 {
                     super::super::mark_lifecycle_instant_if_inactive(
-                        host,
-                        acx,
+                        host.as_action(),
                         &lifecycle_model_for_shortcut,
                         false,
                     );
                     if let Some(open) = close_popup_for_key.as_ref() {
                         let _ = host.update_model(open, |v| *v = false);
                     }
-                    host.record_transient_event(acx, super::super::KEY_CLICKED);
-                    host.notify(acx);
+                    host.record_transient_event(super::super::KEY_CLICKED);
+                    host.notify();
                     return true;
                 }
             }
 
-            if record_context_menu_request(host, acx, &down) {
+            if record_context_menu_request(host, &down) {
                 return true;
             }
 
             let Some(nav_items) = nav_items.as_ref() else {
                 return false;
             };
-            popup_nav::move_popup_menu_focus(host, acx, &down, nav_items, id)
+            popup_nav::move_popup_menu_focus(host, &down, nav_items, id)
         }),
     );
 }
 
 fn record_context_menu_request(
-    host: &mut dyn fret_ui::action::UiFocusActionHost,
-    acx: fret_ui::action::ActionCx,
+    host: &mut fret_ui::action::FocusActionCx<'_>,
     down: &KeyDownCx,
 ) -> bool {
     let is_menu_key = down.key == KeyCode::ContextMenu;
@@ -70,7 +68,7 @@ fn record_context_menu_request(
         return false;
     }
 
-    host.record_transient_event(acx, super::super::KEY_CONTEXT_MENU_REQUESTED);
-    host.notify(acx);
+    host.record_transient_event(super::super::KEY_CONTEXT_MENU_REQUESTED);
+    host.notify();
     true
 }

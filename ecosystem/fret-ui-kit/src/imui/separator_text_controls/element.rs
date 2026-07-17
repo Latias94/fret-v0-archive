@@ -2,12 +2,12 @@ use std::sync::Arc;
 
 use fret_core::Px;
 use fret_ui::element::{AnyElement, ContainerProps, Length, SemanticsDecoration};
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 
 use super::SeparatorTextOptions;
 
-pub(super) fn separator_text_element<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn separator_text_element(
+    cx: &mut ElementContext<'_>,
     label: Arc<str>,
     options: SeparatorTextOptions,
 ) -> AnyElement {

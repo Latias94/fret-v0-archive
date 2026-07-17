@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use fret_core::{AppWindowId, Point, Px, Rect, Size, UiServices};
-use fret_runtime::{ModelHost, PlatformCapabilities};
+use fret_runtime::PlatformCapabilities;
 use fret_ui::UiTree;
 
 use super::{MATERIAL3_HEADLESS_SCALE_FACTORS_V1, MATERIAL3_HEADLESS_SCHEMES_V1, scale_segment};
@@ -14,7 +14,7 @@ use crate::support::{
     headless_menu_dialog_style_cases::{
         Material3MenuDialogStyleGoldenCaseKindV1, load_material3_menu_dialog_style_golden_suite_v1,
     },
-    host::{FakeUiServices, TestHost},
+    host::{Application, FakeUiServices},
     layout::with_padding,
     theme::apply_material_theme,
 };
@@ -44,64 +44,63 @@ pub(crate) fn run_material3_headless_menu_dialog_style_suite_goldens_v1() {
             {
                 let menu_case = style_suite
                     .case(Material3MenuDialogStyleGoldenCaseKindV1::MenuDefaultVsOverride);
-                let mut app = TestHost::default();
+                let mut app = Application::default();
                 app.set_global(PlatformCapabilities::default());
                 apply_material_theme(&mut app, mode, variant);
 
                 let window = AppWindowId::default();
                 let mut services = FakeUiServices;
-                let mut ui: UiTree<TestHost> = UiTree::new();
+                let mut ui: UiTree = UiTree::new();
                 ui.set_window(window);
 
                 let style = menu_case.menu_style();
                 let entries = style_suite.menu_entries();
 
-                let render = move |ui: &mut UiTree<TestHost>,
-                                   app: &mut TestHost,
-                                   services: &mut dyn UiServices| {
-                    fret_ui::declarative::render_root(
-                        ui,
-                        app,
-                        services,
-                        window,
-                        bounds,
-                        "root",
-                        |cx| {
-                            let default_menu = Menu::new()
-                                .entries(entries.clone())
-                                .a11y_label("default menu")
-                                .test_id("menu-default")
-                                .into_element(cx);
+                let render =
+                    move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
+                        fret_ui::declarative::render_root(
+                            ui,
+                            app,
+                            services,
+                            window,
+                            bounds,
+                            "root",
+                            |cx| {
+                                let default_menu = Menu::new()
+                                    .entries(entries.clone())
+                                    .a11y_label("default menu")
+                                    .test_id("menu-default")
+                                    .into_element(cx);
 
-                            let override_menu = Menu::new()
-                                .entries(entries.clone())
-                                .a11y_label("override menu")
-                                .test_id("menu-override")
-                                .style(style.clone())
-                                .into_element(cx);
+                                let override_menu = Menu::new()
+                                    .entries(entries.clone())
+                                    .a11y_label("override menu")
+                                    .test_id("menu-override")
+                                    .style(style.clone())
+                                    .into_element(cx);
 
-                            let mut props = FlexProps::default();
-                            props.direction = fret_core::Axis::Horizontal;
-                            props.gap = fret_ui::element::SpacingLength::Px(Px(32.0));
-                            props.align = CrossAlign::Start;
-                            props.justify = MainAlign::Center;
+                                let mut props = FlexProps::default();
+                                props.direction = fret_core::Axis::Horizontal;
+                                props.gap = fret_ui::element::SpacingLength::Px(Px(32.0));
+                                props.align = CrossAlign::Start;
+                                props.justify = MainAlign::Center;
 
-                            let content = cx.flex(props, |cx| {
-                                let mut left = ContainerProps::default();
-                                left.layout.size.width = Length::Px(Px(360.0));
-                                let left = cx.container(left, |_cx| vec![default_menu]);
+                                let content = cx.flex(props, |cx| {
+                                    let mut left = ContainerProps::default();
+                                    left.layout.size.width = Length::Px(Px(360.0));
+                                    let left = cx.container(left, |_cx| vec![default_menu]);
 
-                                let mut right = ContainerProps::default();
-                                right.layout.size.width = Length::Px(Px(360.0));
-                                let right = cx.container(right, |_cx| vec![override_menu]);
+                                    let mut right = ContainerProps::default();
+                                    right.layout.size.width = Length::Px(Px(360.0));
+                                    let right = cx.container(right, |_cx| vec![override_menu]);
 
-                                vec![left, right]
-                            });
+                                    vec![left, right]
+                                });
 
-                            vec![with_padding(cx, Px(24.0), content)]
-                        },
-                    )
-                };
+                                vec![with_padding(cx, Px(24.0), content)]
+                            },
+                        )
+                    };
 
                 let message = format!(
                     "expected the Material3 menu style scene to be stable ({label}, {scale}, {})",
@@ -127,13 +126,13 @@ pub(crate) fn run_material3_headless_menu_dialog_style_suite_goldens_v1() {
             {
                 let dialog_case =
                     style_suite.case(Material3MenuDialogStyleGoldenCaseKindV1::DialogDefault);
-                let mut app = TestHost::default();
+                let mut app = Application::default();
                 app.set_global(PlatformCapabilities::default());
                 apply_material_theme(&mut app, mode, variant);
 
                 let window = AppWindowId::default();
                 let mut services = FakeUiServices;
-                let mut ui: UiTree<TestHost> = UiTree::new();
+                let mut ui: UiTree = UiTree::new();
                 ui.set_window(window);
 
                 let open = app.models_mut().insert(true);
@@ -141,37 +140,36 @@ pub(crate) fn run_material3_headless_menu_dialog_style_suite_goldens_v1() {
                 let supporting_text = dialog_case.supporting_text().to_string();
                 let actions = dialog_case.dialog_actions();
 
-                let render = move |ui: &mut UiTree<TestHost>,
-                                   app: &mut TestHost,
-                                   services: &mut dyn UiServices| {
-                    fret_ui::declarative::render_root(
-                        ui,
-                        app,
-                        services,
-                        window,
-                        bounds,
-                        "root",
-                        |cx| {
-                            let dialog = Dialog::new(open.clone())
-                                .headline(headline.clone())
-                                .supporting_text(supporting_text.clone())
-                                .actions(actions.clone())
-                                .test_id("dialog-default")
-                                .into_element(
-                                    cx,
-                                    |cx| {
-                                        let trigger = Button::new("Underlay")
-                                            .test_id("dialog-underlay")
-                                            .into_element(cx);
-                                        with_padding(cx, Px(24.0), trigger)
-                                    },
-                                    |_cx| Vec::new(),
-                                );
+                let render =
+                    move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
+                        fret_ui::declarative::render_root(
+                            ui,
+                            app,
+                            services,
+                            window,
+                            bounds,
+                            "root",
+                            |cx| {
+                                let dialog = Dialog::new(open.clone())
+                                    .headline(headline.clone())
+                                    .supporting_text(supporting_text.clone())
+                                    .actions(actions.clone())
+                                    .test_id("dialog-default")
+                                    .into_element(
+                                        cx,
+                                        |cx| {
+                                            let trigger = Button::new("Underlay")
+                                                .test_id("dialog-underlay")
+                                                .into_element(cx);
+                                            with_padding(cx, Px(24.0), trigger)
+                                        },
+                                        |_cx| Vec::new(),
+                                    );
 
-                            vec![dialog]
-                        },
-                    )
-                };
+                                vec![dialog]
+                            },
+                        )
+                    };
 
                 let message = format!(
                     "expected the Material3 dialog default scene to be stable after animations settle ({label}, {scale}, {})",
@@ -198,13 +196,13 @@ pub(crate) fn run_material3_headless_menu_dialog_style_suite_goldens_v1() {
             {
                 let dialog_case =
                     style_suite.case(Material3MenuDialogStyleGoldenCaseKindV1::DialogOverride);
-                let mut app = TestHost::default();
+                let mut app = Application::default();
                 app.set_global(PlatformCapabilities::default());
                 apply_material_theme(&mut app, mode, variant);
 
                 let window = AppWindowId::default();
                 let mut services = FakeUiServices;
-                let mut ui: UiTree<TestHost> = UiTree::new();
+                let mut ui: UiTree = UiTree::new();
                 ui.set_window(window);
 
                 let open = app.models_mut().insert(true);
@@ -213,38 +211,37 @@ pub(crate) fn run_material3_headless_menu_dialog_style_suite_goldens_v1() {
                 let actions = dialog_case.dialog_actions();
                 let style = dialog_case.dialog_style();
 
-                let render = move |ui: &mut UiTree<TestHost>,
-                                   app: &mut TestHost,
-                                   services: &mut dyn UiServices| {
-                    fret_ui::declarative::render_root(
-                        ui,
-                        app,
-                        services,
-                        window,
-                        bounds,
-                        "root",
-                        |cx| {
-                            let dialog = Dialog::new(open.clone())
-                                .headline(headline.clone())
-                                .supporting_text(supporting_text.clone())
-                                .actions(actions.clone())
-                                .style(style.clone())
-                                .test_id("dialog-override")
-                                .into_element(
-                                    cx,
-                                    |cx| {
-                                        let trigger = Button::new("Underlay")
-                                            .test_id("dialog-underlay")
-                                            .into_element(cx);
-                                        with_padding(cx, Px(24.0), trigger)
-                                    },
-                                    |_cx| Vec::new(),
-                                );
+                let render =
+                    move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
+                        fret_ui::declarative::render_root(
+                            ui,
+                            app,
+                            services,
+                            window,
+                            bounds,
+                            "root",
+                            |cx| {
+                                let dialog = Dialog::new(open.clone())
+                                    .headline(headline.clone())
+                                    .supporting_text(supporting_text.clone())
+                                    .actions(actions.clone())
+                                    .style(style.clone())
+                                    .test_id("dialog-override")
+                                    .into_element(
+                                        cx,
+                                        |cx| {
+                                            let trigger = Button::new("Underlay")
+                                                .test_id("dialog-underlay")
+                                                .into_element(cx);
+                                            with_padding(cx, Px(24.0), trigger)
+                                        },
+                                        |_cx| Vec::new(),
+                                    );
 
-                            vec![dialog]
-                        },
-                    )
-                };
+                                vec![dialog]
+                            },
+                        )
+                    };
 
                 let message = format!(
                     "expected the Material3 dialog override scene to be stable after animations settle ({label}, {scale}, {})",

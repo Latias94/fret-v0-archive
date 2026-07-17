@@ -1,14 +1,14 @@
 use std::sync::Arc;
 
 use fret_ui::element::{AnyElement, ContainerProps, Length, PressableState};
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 
 use super::super::{table_header_label_text, table_sort_indicator_text};
 use crate::imui::TableSortDirection;
 use crate::imui::table_controls::cell::table_cell_padding;
 
-pub(in crate::imui::table_controls::header) fn sortable_header_visual<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(in crate::imui::table_controls::header) fn sortable_header_visual(
+    cx: &mut ElementContext<'_>,
     visible_label: Option<Arc<str>>,
     sort_direction: Option<TableSortDirection>,
     enabled: bool,

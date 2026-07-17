@@ -1,6 +1,6 @@
 use fret_runtime::Model;
 use fret_ui::GlobalElementId;
-use fret_ui::action::{ActionCx, UiFocusActionHost};
+use fret_ui::action::FocusActionCx;
 use fret_ui_editor::controls::TextFieldOutcome;
 use fret_ui_editor::primitives::EditSessionOutcome;
 
@@ -21,15 +21,12 @@ pub(super) struct ProofCollectionInlineRenameOutcomeModels {
 }
 
 pub(super) fn proof_collection_inline_rename_apply_outcome(
-    host: &mut dyn UiFocusActionHost,
-    action_cx: ActionCx,
+    action_cx: &mut FocusActionCx<'_>,
     models: &ProofCollectionInlineRenameOutcomeModels,
     outcome: TextFieldOutcome,
 ) {
-    let session = host
-        .models_mut()
-        .read(&models.rename_session, |state| state.clone())
-        .ok()
+    let session = action_cx
+        .read_model(&models.rename_session, Clone::clone)
         .flatten();
     let Some(session) = session else {
         return;
@@ -37,66 +34,54 @@ pub(super) fn proof_collection_inline_rename_apply_outcome(
 
     match outcome {
         EditSessionOutcome::Committed => {
-            proof_collection_inline_rename_apply_commit(host, action_cx, models, session);
+            proof_collection_inline_rename_apply_commit(action_cx, models, session);
         }
         EditSessionOutcome::Canceled => {
-            proof_collection_inline_rename_apply_cancel(host, action_cx, models, session);
+            proof_collection_inline_rename_apply_cancel(action_cx, models, session);
         }
     }
 }
 
 fn proof_collection_inline_rename_apply_commit(
-    host: &mut dyn UiFocusActionHost,
-    action_cx: ActionCx,
+    action_cx: &mut FocusActionCx<'_>,
     models: &ProofCollectionInlineRenameOutcomeModels,
     session: ProofCollectionRenameSession,
 ) {
-    let draft = host
-        .models_mut()
-        .read(&models.rename_draft, |state| state.clone())
+    let draft = action_cx
+        .read_model(&models.rename_draft, Clone::clone)
         .unwrap_or_default();
-    let stored_assets = host
-        .models_mut()
-        .read(&models.assets, |state| state.clone())
+    let stored_assets = action_cx
+        .read_model(&models.assets, Clone::clone)
         .unwrap_or_default();
     if let Some(commit) = proof_collection_commit_rename(&stored_assets, &session, &draft) {
-        ProofCollectionModelOwner::new(host.models_mut()).apply_inline_rename_commit(
+        ProofCollectionModelOwner::new(action_cx.as_action()).apply_inline_rename_commit(
             &models.assets,
             &models.rename_session,
             &models.rename_focus_pending,
             &models.rename_status,
             commit,
         );
-        proof_collection_restore_focus_after_inline_rename(
-            host,
-            action_cx,
-            &models.active_focus_target,
-        );
+        proof_collection_restore_focus_after_inline_rename(action_cx, &models.active_focus_target);
     } else {
-        ProofCollectionModelOwner::new(host.models_mut()).reject_inline_rename(
+        ProofCollectionModelOwner::new(action_cx.as_action()).reject_inline_rename(
             &models.rename_focus_pending,
             &models.rename_status,
             &session,
         );
-        host.request_redraw(action_cx.window);
+        action_cx.request_redraw();
     }
 }
 
 fn proof_collection_inline_rename_apply_cancel(
-    host: &mut dyn UiFocusActionHost,
-    action_cx: ActionCx,
+    action_cx: &mut FocusActionCx<'_>,
     models: &ProofCollectionInlineRenameOutcomeModels,
     session: ProofCollectionRenameSession,
 ) {
-    ProofCollectionModelOwner::new(host.models_mut()).cancel_inline_rename(
+    ProofCollectionModelOwner::new(action_cx.as_action()).cancel_inline_rename(
         &models.rename_session,
         &models.rename_focus_pending,
         &models.rename_status,
         &session,
     );
-    proof_collection_restore_focus_after_inline_rename(
-        host,
-        action_cx,
-        &models.active_focus_target,
-    );
+    proof_collection_restore_focus_after_inline_rename(action_cx, &models.active_focus_target);
 }

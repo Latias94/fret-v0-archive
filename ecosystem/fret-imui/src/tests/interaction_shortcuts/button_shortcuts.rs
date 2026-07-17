@@ -11,7 +11,7 @@ fn button_activate_shortcut_is_scoped_to_focused_button() {
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
 
@@ -21,7 +21,7 @@ fn button_activate_shortcut_is_scoped_to_focused_button() {
 
     let shortcut = ctrl_shortcut(KeyCode::KeyK);
 
-    let render = |cx: &mut ElementContext<'_, TestHost>| {
+    let render = |cx: &mut ElementContext<'_>| {
         crate::imui_raw(cx, |ui| {
             ui.vertical(|ui| {
                 ui.button_command_with_options(
@@ -55,7 +55,7 @@ fn button_activate_shortcut_is_scoped_to_focused_button() {
 
     key_down_ctrl(&mut ui, &mut app, &mut services, KeyCode::KeyK);
     assert!(
-        app.effects.is_empty(),
+        peek_effects(&mut app).is_empty(),
         "expected unfocused shortcut to stay local to the button"
     );
 
@@ -67,7 +67,7 @@ fn button_activate_shortcut_is_scoped_to_focused_button() {
         "imui-button-shortcut.other",
     );
     click_at(&mut ui, &mut app, &mut services, other);
-    app.effects.clear();
+    clear_effects(&mut app);
 
     let _root = advance_and_run_frame(
         &mut ui,
@@ -80,7 +80,7 @@ fn button_activate_shortcut_is_scoped_to_focused_button() {
     );
     key_down_ctrl(&mut ui, &mut app, &mut services, KeyCode::KeyK);
     assert!(
-        app.effects.is_empty(),
+        peek_effects(&mut app).is_empty(),
         "expected shortcut on another focused button to do nothing"
     );
 
@@ -92,7 +92,7 @@ fn button_activate_shortcut_is_scoped_to_focused_button() {
         "imui-button-shortcut.target",
     );
     click_at(&mut ui, &mut app, &mut services, target);
-    app.effects.clear();
+    clear_effects(&mut app);
 
     let _root = advance_and_run_frame(
         &mut ui,
@@ -104,7 +104,7 @@ fn button_activate_shortcut_is_scoped_to_focused_button() {
         &render,
     );
     key_down_ctrl(&mut ui, &mut app, &mut services, KeyCode::KeyK);
-    assert!(app.effects.iter().any(|effect| {
+    assert!(peek_effects(&mut app).iter().any(|effect| {
         matches!(
             effect,
             Effect::Command { window: Some(target_window), command: target_command }
@@ -123,7 +123,7 @@ fn button_activate_shortcut_repeat_is_opt_in() {
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
 
@@ -137,7 +137,7 @@ fn button_activate_shortcut_repeat_is_opt_in() {
     let default_shortcut = ctrl_shortcut(KeyCode::KeyJ);
     let repeat_shortcut = ctrl_shortcut(KeyCode::KeyK);
 
-    let render = |cx: &mut ElementContext<'_, TestHost>| {
+    let render = |cx: &mut ElementContext<'_>| {
         crate::imui_raw(cx, |ui| {
             ui.vertical(|ui| {
                 ui.button_command_with_options(
@@ -182,7 +182,7 @@ fn button_activate_shortcut_repeat_is_opt_in() {
     key_down_ctrl(&mut ui, &mut app, &mut services, KeyCode::KeyJ);
     key_down_ctrl_repeat(&mut ui, &mut app, &mut services, KeyCode::KeyJ);
     assert_eq!(
-        app.effects
+        peek_effects(&mut app)
             .iter()
             .filter(|effect| {
                 matches!(
@@ -196,7 +196,7 @@ fn button_activate_shortcut_repeat_is_opt_in() {
         "expected repeat keydown to be ignored unless shortcut_repeat is enabled"
     );
 
-    app.effects.clear();
+    clear_effects(&mut app);
     let _repeat_node = focus_test_id(
         &mut ui,
         &mut app,
@@ -208,7 +208,7 @@ fn button_activate_shortcut_repeat_is_opt_in() {
     key_down_ctrl(&mut ui, &mut app, &mut services, KeyCode::KeyK);
     key_down_ctrl_repeat(&mut ui, &mut app, &mut services, KeyCode::KeyK);
     assert_eq!(
-        app.effects
+        peek_effects(&mut app)
             .iter()
             .filter(|effect| {
                 matches!(

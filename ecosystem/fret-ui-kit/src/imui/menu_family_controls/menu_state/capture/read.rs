@@ -1,14 +1,13 @@
 use std::sync::Arc;
 
 use fret_runtime::Model;
-use fret_ui::UiHost;
 
 use crate::imui::UiWriterImUiFacadeExt;
 
 use super::super::super::ImUiMenubarPolicyState;
 
 pub(in crate::imui::menu_family_controls) fn read_bool_model<
-    H: UiHost,
+    H,
     W: UiWriterImUiFacadeExt<H> + ?Sized,
 >(
     ui: &mut W,
@@ -21,7 +20,7 @@ pub(in crate::imui::menu_family_controls) fn read_bool_model<
 }
 
 pub(in crate::imui::menu_family_controls) fn read_open_menu_model<
-    H: UiHost,
+    H,
     W: UiWriterImUiFacadeExt<H> + ?Sized,
 >(
     ui: &mut W,

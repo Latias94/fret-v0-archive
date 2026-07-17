@@ -1,8 +1,7 @@
 //! Declarative line-plot output and view snapshot owner.
 
 use fret_core::{Point, Rect};
-use fret_runtime::Model;
-use fret_ui::UiHost;
+use fret_runtime::{Application, Model};
 
 use crate::cartesian::{AxisScale, DataPoint, DataRect, PlotTransform};
 use crate::plot::view::sanitize_data_rect_scaled;
@@ -12,8 +11,8 @@ use crate::style::LinePlotStyle;
 use super::geometry::line_plot_inner_rect;
 use super::model::PlotPanelModel;
 
-pub(super) fn publish_line_plot_panel_output<H: UiHost>(
-    app: &mut H,
+pub(super) fn publish_line_plot_panel_output(
+    app: &mut Application,
     output: Option<&Model<PlotOutput>>,
     snapshot: PlotOutputSnapshot,
 ) -> bool {
@@ -36,8 +35,8 @@ pub(super) fn publish_line_plot_panel_output<H: UiHost>(
         .unwrap_or(false)
 }
 
-pub(super) fn line_plot_query_from_state<H: UiHost>(
-    app: &H,
+pub(super) fn line_plot_query_from_state(
+    app: &Application,
     state: Option<&Model<PlotState>>,
 ) -> Option<DataRect> {
     state.and_then(|state| state.read_ref(app, |state| state.query).ok().flatten())
@@ -105,8 +104,8 @@ pub(super) fn line_plot_view_bounds_from_state(
     }
 }
 
-pub(super) fn line_plot_current_view_bounds_for_event<H: UiHost>(
-    app: &H,
+pub(super) fn line_plot_current_view_bounds_for_event(
+    app: &Application,
     state: Option<&Model<PlotState>>,
     model: &PlotPanelModel,
     style: LinePlotStyle,

@@ -27,8 +27,8 @@ fn run_tooltip_observer_fixture(name: &str) {
         .unwrap_or_else(|| panic!("missing tooltip observer fixture: {name}"));
 
     let window = AppWindowId::default();
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let base_open = app.models_mut().insert(false);
@@ -48,10 +48,10 @@ fn run_tooltip_observer_fixture(name: &str) {
 
     let on_dismiss_request: Option<crate::primitives::dismissable_layer::OnDismissRequest> = fx
         .has_dismiss_request
-        .then_some(Arc::new(|_host, _cx, _req| {}));
+        .then_some(Arc::new(|_action_cx, _req| {}));
     let on_pointer_move: Option<crate::primitives::dismissable_layer::OnDismissiblePointerMove> =
         fx.has_pointer_move
-            .then_some(Arc::new(|_host, _cx, _move| false));
+            .then_some(Arc::new(|_action_cx, _move| false));
 
     // Install a tooltip layer (possibly closing: present=true, open=false).
     let tooltip_id = GlobalElementId(0x44);

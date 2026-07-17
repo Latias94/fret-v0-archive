@@ -1,6 +1,5 @@
 #[cfg(not(target_arch = "wasm32"))]
 use anyhow::Context as _;
-use fret_app::{App, Effect, WindowRequest};
 use fret_core::{AppWindowId, Event};
 use fret_launch::{
     FnDriver, WindowCreateSpec, WinitEventContext, WinitHotReloadContext, WinitRenderContext,
@@ -14,10 +13,11 @@ use fret_plot::plot::axis::{AxisLabelFormatter, TimeAxisFormat, TimeAxisPresenta
 use fret_plot::series::Series;
 use fret_plot::style::LinePlotStyle;
 use fret_runtime::PlatformCapabilities;
+use fret_runtime::{Application, CreateWindowRequest, Effect, WindowRequest};
 use fret_ui::{UiTree, declarative};
 
 pub struct ShadedDemoWindowState {
-    ui: UiTree<App>,
+    ui: UiTree,
     root: Option<fret_core::NodeId>,
     plot: ShadedPlotPanelBinding,
     last_logged_output_revision: u64,
@@ -27,7 +27,7 @@ pub struct ShadedDemoWindowState {
 pub struct ShadedDemoDriver;
 
 impl ShadedDemoDriver {
-    fn build_ui(app: &mut App, window: AppWindowId) -> ShadedDemoWindowState {
+    fn build_ui(app: &mut Application, window: AppWindowId) -> ShadedDemoWindowState {
         let n = 4096usize;
 
         let mut upper0: Vec<DataPoint> = Vec::with_capacity(n);
@@ -66,7 +66,7 @@ impl ShadedDemoDriver {
             ]),
         );
 
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         ShadedDemoWindowState {
@@ -80,7 +80,7 @@ impl ShadedDemoDriver {
 
 fn create_window_state(
     _driver: &mut ShadedDemoDriver,
-    app: &mut App,
+    app: &mut Application,
     window: AppWindowId,
 ) -> ShadedDemoWindowState {
     ShadedDemoDriver::build_ui(app, window)
@@ -192,16 +192,16 @@ fn render(_driver: &mut ShadedDemoDriver, context: WinitRenderContext<'_, Shaded
 
 fn window_create_spec(
     _driver: &mut ShadedDemoDriver,
-    _app: &mut App,
-    _request: &fret_app::CreateWindowRequest,
+    _app: &mut Application,
+    _request: &CreateWindowRequest,
 ) -> Option<WindowCreateSpec> {
     None
 }
 
 fn window_created(
     _driver: &mut ShadedDemoDriver,
-    _app: &mut App,
-    _request: &fret_app::CreateWindowRequest,
+    _app: &mut Application,
+    _request: &CreateWindowRequest,
     _new_window: AppWindowId,
 ) {
 }
@@ -214,8 +214,8 @@ fn configure_fn_driver_hooks(
     hooks.window_created = Some(window_created);
 }
 
-pub fn build_app() -> App {
-    let mut app = App::new();
+pub fn build_app() -> Application {
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     app
 }

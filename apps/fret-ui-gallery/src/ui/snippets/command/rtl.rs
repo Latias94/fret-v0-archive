@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
     let query = cx.local_model(String::new);
-    let noop: fret_ui::action::OnActivate = Arc::new(|_host, _action_cx, _reason| {});
+    let noop: fret_ui::action::OnActivate = Arc::new(|_host, _reason| {});
     let icon_id = fret_icons::IconId::new_static;
 
     let entries = vec![

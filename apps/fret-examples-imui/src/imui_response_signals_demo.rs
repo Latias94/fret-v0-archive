@@ -13,6 +13,7 @@ use std::sync::Arc;
 
 use fret::{FretApp, advanced::prelude::*, app::AppLocalStateTxnExt as _, imui::prelude::*};
 use fret_core::{Point, Px, Rect};
+use fret_runtime::Application;
 
 struct ImUiResponseSignalsView;
 
@@ -25,7 +26,7 @@ pub fn run() -> anyhow::Result<()> {
 }
 
 impl View for ImUiResponseSignalsView {
-    fn init(_app: &mut KernelApp, _window: AppWindowId) -> Self {
+    fn init(_app: &mut Application, _window: AppWindowId) -> Self {
         Self
     }
 

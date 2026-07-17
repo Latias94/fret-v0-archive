@@ -1,6 +1,6 @@
 use fret_core::{Px, Size};
 use fret_ui::element::AnyElement;
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 
 use super::super::super::containers::horizontal_container_element;
 use super::super::super::{
@@ -9,8 +9,8 @@ use super::super::super::{
 use super::super::spacers::dummy_element;
 use super::flow::items_element;
 
-pub(in crate::imui) fn indent_element<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(in crate::imui) fn indent_element<H>(
+    cx: &mut ElementContext<'_>,
     build_focus: Option<std::rc::Rc<std::cell::Cell<Option<fret_ui::GlobalElementId>>>>,
     options: IndentOptions,
     f: impl for<'cx2, 'a2> FnOnce(&mut ImUiFacade<'cx2, 'a2, H>),
@@ -32,7 +32,7 @@ pub(in crate::imui) fn indent_element<H: UiHost>(
         f,
     );
 
-    horizontal_container_element(
+    horizontal_container_element::<H>(
         cx,
         None,
         HorizontalOptions {

@@ -3,8 +3,8 @@
 use std::sync::Arc;
 
 use fret_runtime::Model;
-use fret_ui::action::UiFocusActionHost;
-use fret_ui::{ElementContext, GlobalElementId, UiHost};
+use fret_ui::action::FocusActionCx;
+use fret_ui::{ElementContext, GlobalElementId};
 use fret_ui_kit::headless::text_assist::{
     InputOwnedTextAssistKeyOptions, TextAssistItem, input_owned_text_assist_key_handler,
 };
@@ -21,8 +21,8 @@ pub(super) struct TextAssistFieldKeyboardInput {
     pub(super) on_accept: Option<OnTextAssistFieldAccept>,
 }
 
-pub(super) fn install_text_assist_field_key_handler<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn install_text_assist_field_key_handler(
+    cx: &mut ElementContext<'_>,
     root_id: GlobalElementId,
     input: TextAssistFieldKeyboardInput,
 ) {
@@ -47,10 +47,9 @@ pub(super) fn install_text_assist_field_key_handler<H: UiHost>(
             dismissed_query_model,
             active_item_id_model,
             key_options,
-            Arc::new(move |host: &mut dyn UiFocusActionHost, action_cx, active| {
+            Arc::new(move |host: &mut FocusActionCx<'_>, active| {
                 accept_text_assist_match(
-                    host,
-                    action_cx,
+                    host.as_action(),
                     &query_model_for_accept,
                     &dismissed_query_model_for_accept,
                     &active_item_id_model_for_accept,

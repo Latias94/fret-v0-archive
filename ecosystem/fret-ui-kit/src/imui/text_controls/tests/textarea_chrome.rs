@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn textarea_model_uses_compact_imui_chrome_without_focus_ring() {
-    let mut app = App::new();
+    let mut app = Application::new();
     let model = app.models_mut().insert(String::new());
 
     fret_ui::elements::with_element_cx(

@@ -1,7 +1,5 @@
 use fret::imui::ImUi;
 
-use super::KernelApp;
-
 mod asset_grid;
 mod assets;
 mod box_select;
@@ -42,7 +40,7 @@ use render_states::proof_collection_render_states;
 use runtime_state::proof_collection_runtime_state;
 use status_readouts::render_collection_status_readouts;
 
-pub(super) fn render_collection_first_asset_browser_proof(ui: &mut ImUi<'_, '_, KernelApp>) {
+pub(super) fn render_collection_first_asset_browser_proof(ui: &mut ImUi<'_, '_>) {
     render_collection_header(ui);
 
     let collection_runtime = proof_collection_runtime_state(ui);

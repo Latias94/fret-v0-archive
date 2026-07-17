@@ -9,9 +9,9 @@ use crate::declarative::prelude::*;
 use crate::layout_constraints::AvailableSpace;
 
 impl ElementHostWidget {
-    pub(super) fn layout_positioned_container_impl<H: UiHost>(
+    pub(super) fn layout_positioned_container_impl(
         &mut self,
-        cx: &mut LayoutCx<'_, H>,
+        cx: &mut LayoutCx<'_>,
         window: AppWindowId,
         layout: LayoutStyle,
     ) -> Size {
@@ -141,9 +141,9 @@ impl ElementHostWidget {
         desired
     }
 
-    pub(super) fn layout_hover_region_impl<H: UiHost>(
+    pub(super) fn layout_hover_region_impl(
         &mut self,
-        cx: &mut LayoutCx<'_, H>,
+        cx: &mut LayoutCx<'_>,
         window: AppWindowId,
         layout: LayoutStyle,
     ) -> Size {

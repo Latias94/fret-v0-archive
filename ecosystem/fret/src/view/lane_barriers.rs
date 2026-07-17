@@ -1,11 +1,9 @@
 use std::any::Any;
 use std::hash::Hash;
 
-use fret_ui::UiHost;
-
 use super::{AppUi, AppUiComponentLaneRequiresExplicitElementsEscapeHatch};
 
-impl<'cx, 'a, H: UiHost> AppUi<'cx, 'a, H> {
+impl<'cx, 'a> AppUi<'cx, 'a> {
     // Lane-sealing barriers for the default app surface.
     //
     // Keep these helpers callable-but-unusable on `AppUi` itself so method resolution stops here

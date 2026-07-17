@@ -1,12 +1,11 @@
 use std::sync::Arc;
 
-use fret_runtime::Effect;
-use fret_ui::action::{ActionCx, ActivateReason, UiActionHost};
+use fret_ui::action::{ActionCx, ActivateReason};
 
 use crate::LinkInfo;
 
 pub type OnLinkActivate =
-    Arc<dyn Fn(&mut dyn UiActionHost, ActionCx, ActivateReason, LinkInfo) + 'static>;
+    Arc<dyn for<'a> Fn(&mut ActionCx<'a>, ActivateReason, LinkInfo) + 'static>;
 
 /// A conservative allowlist for `Effect::OpenUrl` to avoid surprising/suspicious schemes in UI.
 ///
@@ -36,14 +35,10 @@ pub fn is_safe_open_url(url: &str) -> bool {
 /// Usage:
 /// - `components.on_link_activate = Some(fret_markdown::on_link_activate_open_url());`
 pub fn on_link_activate_open_url() -> OnLinkActivate {
-    Arc::new(|host, _cx, _reason, link| {
+    Arc::new(|action_cx, _reason, link| {
         if !is_safe_open_url(&link.href) {
             return;
         }
-        host.push_effect(Effect::OpenUrl {
-            url: link.href.to_string(),
-            target: None,
-            rel: None,
-        });
+        action_cx.open_url(link.href.to_string(), None, None);
     })
 }

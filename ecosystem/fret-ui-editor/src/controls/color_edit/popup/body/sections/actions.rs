@@ -2,8 +2,8 @@ use std::sync::Arc;
 
 use fret_core::{Color, Px, TextStyle};
 use fret_runtime::Model;
+use fret_ui::ElementContext;
 use fret_ui::element::AnyElement;
-use fret_ui::{ElementContext, UiHost};
 
 use crate::primitives::input_group::derived_test_id;
 
@@ -15,8 +15,8 @@ use super::super::super::eyedropper::color_eyedropper_action;
 use super::super::super::numeric::color_numeric_inputs;
 use super::super::super::options::color_picker_options;
 
-pub(super) fn color_popup_picker_options_section<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn color_popup_picker_options_section(
+    cx: &mut ElementContext<'_>,
     current: Color,
     popup_options: ColorEditPopupOptions,
     runtime_options: ColorEditPopupRuntimeOptions,
@@ -39,8 +39,8 @@ pub(super) fn color_popup_picker_options_section<H: UiHost>(
     })
 }
 
-pub(super) fn color_popup_eyedropper_section<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn color_popup_eyedropper_section(
+    cx: &mut ElementContext<'_>,
     current: Color,
     model: Model<Color>,
     draft: Model<String>,
@@ -65,8 +65,8 @@ pub(super) fn color_popup_eyedropper_section<H: UiHost>(
     })
 }
 
-pub(super) fn color_popup_numeric_section<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn color_popup_numeric_section(
+    cx: &mut ElementContext<'_>,
     current: Color,
     model: Model<Color>,
     draft: Model<String>,

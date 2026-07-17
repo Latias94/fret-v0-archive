@@ -4,10 +4,7 @@ use fret_ui_shadcn::facade as shadcn;
 #[path = "popover/fixtures.rs"]
 mod fixtures;
 
-fn build_shadcn_popover_demo_page(
-    cx: &mut ElementContext<'_, App>,
-    open: &Model<bool>,
-) -> AnyElement {
+fn build_shadcn_popover_demo_page(cx: &mut ElementContext<'_>, open: &Model<bool>) -> AnyElement {
     use fret_core::Px;
     use fret_ui::Theme;
     use fret_ui_kit::{ColorRef, LayoutRefinement, Space, ui};
@@ -43,8 +40,8 @@ fn build_shadcn_popover_demo_page(
                 .gap(Space::N2)
                 .into_element(cx);
 
-            fn labeled_input_row<H: fret_ui::UiHost>(
-                cx: &mut ElementContext<'_, H>,
+            fn labeled_input_row(
+                cx: &mut ElementContext<'_>,
                 label: &str,
                 value: &str,
             ) -> AnyElement {

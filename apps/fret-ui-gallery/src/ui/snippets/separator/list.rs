@@ -6,11 +6,11 @@ use fret_core::Px;
 use fret_ui_kit::IntoUiElement;
 use fret_ui_shadcn::{facade as shadcn, prelude::*};
 
-fn row<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn row(
+    cx: &mut ElementContext<'_>,
     label: &'static str,
     value: &'static str,
-) -> impl IntoUiElement<H> + use<H> {
+) -> impl IntoUiElement + use<> {
     let _ = cx;
     ui::h_flex(move |cx| {
         vec![

@@ -6,7 +6,6 @@ use fret_core::{
     Color, Corners, DrawOrder, Edges, LayoutDirection, Point, Px, Rect, Size, TextOverflow,
     TextStyle, TextWrap,
 };
-use fret_ui::UiHost;
 use fret_ui::element::{
     AnyElement, CanvasProps, ContainerProps, PointerRegionProps, PositionStyle, TextProps,
 };
@@ -46,8 +45,8 @@ pub(crate) struct MaterialFieldSupportingTextProps {
     pub layout_direction: LayoutDirection,
 }
 
-pub(crate) fn material_field_active_indicator_layer<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(crate) fn material_field_active_indicator_layer(
+    cx: &mut ElementContext<'_>,
     height: Px,
     color: Color,
     test_id: Option<Arc<str>>,
@@ -127,8 +126,8 @@ pub(crate) fn material_field_icon_adjusted_padding(
     padding
 }
 
-pub(crate) fn material_field_floating_label<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(crate) fn material_field_floating_label(
+    cx: &mut ElementContext<'_>,
     props: MaterialFieldFloatingLabelProps,
 ) -> AnyElement {
     let MaterialFieldFloatingLabelProps {
@@ -183,8 +182,8 @@ pub(crate) fn material_field_floating_label<H: UiHost>(
                 ..Default::default()
             },
             move |cx| {
-                cx.pointer_region_on_pointer_down(Arc::new(move |host, _cx, _down| {
-                    host.request_focus(target);
+                cx.pointer_region_on_pointer_down(Arc::new(move |action_cx, _down| {
+                    action_cx.request_focus(target);
                     true
                 }));
                 vec![cx.container(patch, move |cx| {
@@ -224,8 +223,8 @@ pub(crate) fn material_field_floating_label<H: UiHost>(
     label
 }
 
-pub(crate) fn material_field_supporting_text<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(crate) fn material_field_supporting_text(
+    cx: &mut ElementContext<'_>,
     props: MaterialFieldSupportingTextProps,
 ) -> AnyElement {
     let MaterialFieldSupportingTextProps {

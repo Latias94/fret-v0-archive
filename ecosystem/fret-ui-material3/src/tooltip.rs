@@ -16,7 +16,7 @@ use fret_ui::element::{
     Length, PointerRegionProps, SemanticsProps, SpinnerProps, SvgIconProps, TextProps,
 };
 use fret_ui::overlay_placement::{Align, Side};
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 use fret_ui_kit::declarative::ModelWatchExt;
 use fret_ui_kit::declarative::scheduling;
 use fret_ui_kit::primitives::dismissable_layer as dismissable_layer_prim;
@@ -99,8 +99,8 @@ fn tooltip_text_style_override(
     resolve_override_slot_with(slot.as_ref(), states, |style| style.clone(), fallback)
 }
 
-fn tooltip_content_root<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn tooltip_content_root(
+    cx: &mut ElementContext<'_>,
     test_id: Option<Arc<str>>,
     chrome: AnyElement,
 ) -> AnyElement {
@@ -162,8 +162,8 @@ fn apply_tooltip_inherited_defaults(
 }
 
 #[track_caller]
-fn stabilize_popper_desired_size<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn stabilize_popper_desired_size(
+    cx: &mut ElementContext<'_>,
     desired: Size,
     scale_factor: f32,
 ) -> Size {
@@ -256,10 +256,10 @@ impl TooltipProvider {
         self
     }
 
-    pub fn with_elements<H: UiHost, I>(
+    pub fn with_elements<I>(
         self,
-        cx: &mut ElementContext<'_, H>,
-        f: impl FnOnce(&mut ElementContext<'_, H>) -> I,
+        cx: &mut ElementContext<'_>,
+        f: impl FnOnce(&mut ElementContext<'_>) -> I,
     ) -> Elements
     where
         I: IntoIterator<Item = AnyElement>,
@@ -495,9 +495,7 @@ struct TooltipTriggerEventModels {
 }
 
 #[track_caller]
-fn tooltip_trigger_event_models<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-) -> TooltipTriggerEventModels {
+fn tooltip_trigger_event_models(cx: &mut ElementContext<'_>) -> TooltipTriggerEventModels {
     TooltipTriggerEventModels {
         has_pointer_move_opened: cx.local_model(|| false),
         pointer_transit_geometry: tooltip_provider::pointer_transit_geometry_model(cx),
@@ -513,8 +511,8 @@ struct TooltipTriggerHoverEdgeState {
     was_hovered: bool,
 }
 
-fn tooltip_policy_root<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn tooltip_policy_root(
+    cx: &mut ElementContext<'_>,
     base_trigger: AnyElement,
     trigger_id: fret_ui::elements::GlobalElementId,
     anchor_id: fret_ui::elements::GlobalElementId,
@@ -683,24 +681,19 @@ fn tooltip_policy_root<H: UiHost>(
                 let suppress_focus_open = event_models.suppress_focus_open.clone();
                 let has_pointer_move_opened = event_models.has_pointer_move_opened.clone();
                 let suppress_hover_open = event_models.suppress_hover_open.clone();
-                move |host, acx, down| {
+                move |action_cx, down| {
                     if down.pointer_type != PointerType::Touch {
-                        let _ = host.models_mut().update(&close_requested, |v| *v = true);
+                        let _ = action_cx.update_model(&close_requested, |v| *v = true);
                     }
-                    let _ = host
-                        .models_mut()
-                        .update(&suppress_focus_open, |v| *v = true);
-                    let gate = host
-                        .models_mut()
-                        .read(&has_pointer_move_opened, |v| *v)
-                        .ok()
+                    let _ = action_cx.update_model(&suppress_focus_open, |v| *v = true);
+                    let gate = action_cx
+                        .update_model(&has_pointer_move_opened, |v| *v)
                         .unwrap_or(false);
                     if gate {
-                        let _ = host
-                            .models_mut()
-                            .update(&suppress_hover_open, |v| *v = true);
+                        let _ = action_cx
+                            .update_model(&suppress_hover_open, |v| *v = true);
                     }
-                    host.request_redraw(acx.window);
+                    action_cx.request_redraw();
                     fret_ui::action::PressablePointerDownResult::Continue
                 }
             }),
@@ -711,12 +704,11 @@ fn tooltip_policy_root<H: UiHost>(
             Arc::new({
                 let close_requested = event_models.close_requested.clone();
                 let suppress_focus_open = event_models.suppress_focus_open.clone();
-                move |host, acx, _reason| {
-                    let _ = host.models_mut().update(&close_requested, |v| *v = true);
-                    let _ = host
-                        .models_mut()
-                        .update(&suppress_focus_open, |v| *v = true);
-                    host.request_redraw(acx.window);
+                move |action_cx, _reason| {
+                    let _ = action_cx.update_model(&close_requested, |v| *v = true);
+                    let _ = action_cx
+                        .update_model(&suppress_focus_open, |v| *v = true);
+                    action_cx.request_redraw();
                 }
             }),
         );
@@ -726,15 +718,14 @@ fn tooltip_policy_root<H: UiHost>(
             Arc::new({
                 let close_requested = event_models.close_requested.clone();
                 let suppress_focus_open = event_models.suppress_focus_open.clone();
-                move |host, acx, down| {
+                move |action_cx, down| {
                     if down.repeat || down.key != KeyCode::Escape {
                         return false;
                     }
-                    let _ = host.models_mut().update(&close_requested, |v| *v = true);
-                    let _ = host
-                        .models_mut()
-                        .update(&suppress_focus_open, |v| *v = true);
-                    host.request_redraw(acx.window);
+                    let _ = action_cx.update_model(&close_requested, |v| *v = true);
+                    let _ = action_cx
+                        .update_model(&suppress_focus_open, |v| *v = true);
+                    action_cx.request_redraw();
                     true
                 }
             }),
@@ -744,15 +735,13 @@ fn tooltip_policy_root<H: UiHost>(
             cx.pointer_region_on_pointer_move(Arc::new({
                 let has_pointer_move_opened = event_models.has_pointer_move_opened.clone();
                 let pointer_transit_geometry = event_models.pointer_transit_geometry.clone();
-                move |host, acx, mv| {
+                move |action_cx, mv| {
                     if mv.pointer_type == PointerType::Touch {
                         return false;
                     }
 
-                    let geometry = host
-                        .models_mut()
-                        .read(&pointer_transit_geometry, |v| *v)
-                        .ok()
+                    let geometry = action_cx
+                        .update_model(&pointer_transit_geometry, |v| *v)
                         .flatten();
                     if let Some((anchor, floating)) = geometry
                         && tooltip_prim::tooltip_pointer_in_transit(
@@ -765,16 +754,14 @@ fn tooltip_policy_root<H: UiHost>(
                         return false;
                     }
 
-                    let already = host
-                        .models_mut()
-                        .read(&has_pointer_move_opened, |v| *v)
-                        .ok()
+                    let already = action_cx
+                        .update_model(&has_pointer_move_opened, |v| *v)
                         .unwrap_or(false);
                     if !already {
-                        let _ = host.models_mut().update(&has_pointer_move_opened, |v| {
+                        let _ = action_cx.update_model(&has_pointer_move_opened, |v| {
                             *v = true;
                         });
-                        host.request_redraw(acx.window);
+                        action_cx.request_redraw();
                     }
 
                     false
@@ -886,9 +873,9 @@ fn tooltip_policy_root<H: UiHost>(
         request.trigger = Some(trigger_id);
         request.dismissible_on_dismiss_request = Some(dismissable_layer_prim::handler({
             let close_requested = event_models.close_requested.clone();
-            move |host, acx, _reason| {
-                let _ = host.models_mut().update(&close_requested, |v| *v = true);
-                host.request_redraw(acx.window);
+            move |action_cx, _reason| {
+                let _ = action_cx.update_model(&close_requested, |v| *v = true);
+                action_cx.request_redraw();
             }
         }));
         if !disable_hoverable_content {
@@ -1027,7 +1014,7 @@ impl PlainTooltip {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let align = self.align;
         let side = self.side;
         let side_offset = self.side_offset;
@@ -1330,7 +1317,7 @@ impl RichTooltip {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let align = self.align;
         let side = self.side;
         let side_offset = self.side_offset;

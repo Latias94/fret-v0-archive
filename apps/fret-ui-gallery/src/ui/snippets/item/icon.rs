@@ -5,10 +5,7 @@ use fret::{AppComponentCx, UiChild};
 use fret_ui_kit::IntoUiElement;
 use fret_ui_shadcn::{facade as shadcn, prelude::*};
 
-fn icon(
-    cx: &mut AppComponentCx<'_>,
-    id: &'static str,
-) -> impl IntoUiElement<fret_app::App> + use<> {
+fn icon(cx: &mut AppComponentCx<'_>, id: &'static str) -> impl IntoUiElement + use<> {
     icon::icon(cx, fret_icons::IconId::new_static(id))
 }
 
@@ -18,7 +15,7 @@ fn item_icon(
     title: &'static str,
     description: &'static str,
     test_id: &'static str,
-) -> impl IntoUiElement<fret_app::App> + use<> {
+) -> impl IntoUiElement + use<> {
     let media = shadcn::ItemMedia::new([icon(cx, icon_id).into_element(cx)])
         .variant(shadcn::ItemMediaVariant::Icon)
         .into_element(cx);

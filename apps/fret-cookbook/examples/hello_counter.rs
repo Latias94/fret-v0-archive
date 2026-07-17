@@ -7,6 +7,7 @@ use fret::{
     semantics::SemanticsRole,
     style::{ChromeRefinement, ColorRef, Corners, Radius, Space, TextAlign},
 };
+use fret_runtime::Application;
 
 mod act {
     fret::actions!([
@@ -52,7 +53,7 @@ fn parse_step(step_text: &str) -> (i64, bool) {
 }
 
 impl View for HelloCounterView {
-    fn init(_app: &mut App, _window: WindowId) -> Self {
+    fn init(_app: &mut Application, _window: WindowId) -> Self {
         Self
     }
 

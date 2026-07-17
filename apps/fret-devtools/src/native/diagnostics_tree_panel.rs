@@ -1,7 +1,6 @@
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
-use fret_app::App;
 use fret_core::Px;
 use fret_ui::element::{AnyElement, LayoutStyle, Length, VirtualListOptions};
 use fret_ui::scroll::ScrollStrategy;
@@ -75,20 +74,20 @@ impl InspectTreeMode {
     }
 }
 
-pub(super) fn semantics_panel(cx: &mut ElementContext<'_, App>, st: &State) -> AnyElement {
+pub(super) fn semantics_panel(cx: &mut ElementContext<'_>, st: &State) -> AnyElement {
     diagnostics_tree_panel(cx, st, InspectTreeMode::Semantics)
 }
 
-pub(super) fn layout_tree_panel(cx: &mut ElementContext<'_, App>, st: &State) -> AnyElement {
+pub(super) fn layout_tree_panel(cx: &mut ElementContext<'_>, st: &State) -> AnyElement {
     diagnostics_tree_panel(cx, st, InspectTreeMode::Layout)
 }
 
-pub(super) fn element_tree_panel(cx: &mut ElementContext<'_, App>, st: &State) -> AnyElement {
+pub(super) fn element_tree_panel(cx: &mut ElementContext<'_>, st: &State) -> AnyElement {
     diagnostics_tree_panel(cx, st, InspectTreeMode::Elements)
 }
 
 fn diagnostics_tree_panel(
-    cx: &mut ElementContext<'_, App>,
+    cx: &mut ElementContext<'_>,
     st: &State,
     mode: InspectTreeMode,
 ) -> AnyElement {
@@ -239,15 +238,15 @@ fn diagnostics_tree_panel(
                         } else {
                             let expanded_model = st.semantics_expanded.clone();
                             let on_toggle: fret_ui::action::OnActivate =
-                                Arc::new(move |host, action_cx, _reason| {
-                                    let _ = host.models_mut().update(&expanded_model, |set| {
+                                Arc::new(move |action_cx, _reason| {
+                                    let _ = action_cx.update_model(&expanded_model, |set| {
                                         if set.contains(&id) {
                                             set.remove(&id);
                                         } else {
                                             set.insert(id);
                                         }
                                     });
-                                    host.request_redraw(action_cx.window);
+                                    action_cx.request_redraw();
                                 });
                             shadcn::Button::new(glyph)
                                 .variant(shadcn::ButtonVariant::Ghost)
@@ -286,44 +285,35 @@ fn diagnostics_tree_panel(
                         st.semantics_selected_hit_test_explain_updated_unix_ms.clone();
                     let index_for_select = Arc::clone(&index_for_list);
                     let on_select: fret_ui::action::OnActivate =
-                        Arc::new(move |host, action_cx, _reason| {
-                            let _ = host.models_mut().update(&selected_id_model, |v| {
+                        Arc::new(move |action_cx, _reason| {
+                            let _ = action_cx.update_model(&selected_id_model, |v| {
                                 *v = Some(id);
                             });
                             let text =
                                 semantics::selected_node_json(index_for_select.as_ref(), Some(id));
-                            let _ = host.models_mut().update(&selected_json_model, |v| {
+                            let _ = action_cx.update_model(&selected_json_model, |v| {
                                 *v = text;
                             });
-                            let _ = host
-                                .models_mut()
-                                .update(&selected_live_json_model, |v| v.clear());
-                            let _ = host.models_mut().update(&selected_live_status_model, |v| {
+                            let _ = action_cx.update_model(&selected_live_json_model, |v| v.clear());
+                            let _ = action_cx.update_model(&selected_live_status_model, |v| {
                                 *v = None;
                             });
-                            let _ = host.models_mut().update(&selected_live_updated_model, |v| {
+                            let _ = action_cx.update_model(&selected_live_updated_model, |v| {
                                 *v = None;
                             });
-                            let _ = host
-                                .models_mut()
-                                .update(&selected_live_children_model, |v| v.clear());
-                            let _ = host
-                                .models_mut()
-                                .update(&selected_hit_test_explain_json_model, |v| v.clear());
-                            let _ = host
-                                .models_mut()
-                                .update(&selected_hit_test_explain_summary_model, |v| v.clear());
+                            let _ = action_cx.update_model(&selected_live_children_model, |v| v.clear());
+                            let _ = action_cx.update_model(&selected_hit_test_explain_json_model, |v| v.clear());
+                            let _ = action_cx.update_model(&selected_hit_test_explain_summary_model, |v| v.clear());
                             let _ =
-                                host.models_mut()
-                                    .update(&selected_hit_test_explain_status_model, |v| {
+                                action_cx.update_model(&selected_hit_test_explain_status_model, |v| {
                                         *v = None;
                                     });
                             let _ =
-                                host.models_mut().update(
+                                action_cx.update_model(
                                     &selected_hit_test_explain_updated_model,
                                     |v| *v = None,
                                 );
-                            host.request_redraw(action_cx.window);
+                            action_cx.request_redraw();
                         });
 
                     let row_button = shadcn::Button::new(label)

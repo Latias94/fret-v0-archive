@@ -2,8 +2,8 @@ use super::*;
 
 #[test]
 fn line_plot_panel_updates_output_cursor_on_pointer_move() {
-    let mut app = TestHost::default();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_debug_enabled(true);
     let window = AppWindowId::default();
     ui.set_window(window);
@@ -109,8 +109,8 @@ fn line_plot_panel_updates_output_cursor_on_pointer_move() {
 
 #[test]
 fn line_plot_panel_paints_cursor_readout_without_output_model_on_declarative_path() {
-    let mut app = TestHost::default();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_debug_enabled(true);
     let window = AppWindowId::default();
     ui.set_window(window);
@@ -228,8 +228,8 @@ fn line_plot_panel_paints_cursor_readout_without_output_model_on_declarative_pat
 
 #[test]
 fn line_plot_panel_paints_series_readout_rows_on_declarative_cursor_overlay() {
-    let mut app = TestHost::default();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_debug_enabled(true);
     let window = AppWindowId::default();
     ui.set_window(window);
@@ -290,8 +290,8 @@ fn line_plot_panel_paints_series_readout_rows_on_declarative_cursor_overlay() {
 #[test]
 fn line_plot_panel_paints_right_axis_series_readout_with_right_axis_formatter_on_declarative_path()
 {
-    let mut app = TestHost::default();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_debug_enabled(true);
     let window = AppWindowId::default();
     ui.set_window(window);
@@ -360,8 +360,8 @@ fn line_plot_panel_paints_right_axis_series_readout_with_right_axis_formatter_on
 
 #[test]
 fn line_plot_panel_paints_linked_cursor_readout_from_state_on_declarative_path() {
-    let mut app = TestHost::default();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_debug_enabled(true);
     let window = AppWindowId::default();
     ui.set_window(window);

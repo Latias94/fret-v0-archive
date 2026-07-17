@@ -41,7 +41,7 @@ Run the always-on guardrails:
 - Module size drift (keep god files visible):
   - `python3 tools/report_largest_files.py --top 30 --min-lines 800`
 - If public authoring surfaces moved:
-  - `cargo nextest run -p fret-ui-gallery --lib gallery_curated_shadcn_surfaces_stay_explicit`
+  - `cargo nextest run -p fret-ui-gallery --test ui_authoring_surface_import_policies gallery_curated_shadcn_surfaces_stay_explicit`
 
 ## Workflow
 

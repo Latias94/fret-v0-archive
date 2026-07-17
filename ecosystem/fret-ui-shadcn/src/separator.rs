@@ -3,8 +3,8 @@
 //! Upstream reference: `repo-ref/ui/apps/v4/registry/bases/radix/ui/separator.tsx`
 
 use fret_core::Px;
+use fret_ui::ElementContext;
 use fret_ui::element::{AnyElement, CrossAlign, ElementKind};
-use fret_ui::{ElementContext, UiHost};
 use fret_ui_kit::{IntoUiElement, LayoutRefinement};
 
 use fret_ui_kit::primitives::separator as prim;
@@ -83,7 +83,7 @@ impl Separator {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let mut element = self.inner.into_element(cx);
 
         if self.orientation == SeparatorOrientation::Vertical
@@ -97,7 +97,7 @@ impl Separator {
     }
 }
 
-pub fn separator<H: UiHost>() -> impl IntoUiElement<H> + use<H> {
+pub fn separator() -> impl IntoUiElement {
     Separator::new()
 }
 
@@ -105,14 +105,14 @@ pub fn separator<H: UiHost>() -> impl IntoUiElement<H> + use<H> {
 mod tests {
     use super::*;
 
-    use fret_app::App;
     use fret_core::{AppWindowId, Point, Rect, SemanticsOrientation, SemanticsRole, Size};
+    use fret_runtime::Application;
     use fret_ui::element::{ElementKind, Length};
 
     #[test]
     fn separator_defaults_match_shadcn_constraints() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
@@ -152,7 +152,7 @@ mod tests {
     #[test]
     fn vertical_separator_matches_shadcn_self_stretch() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
@@ -189,7 +189,7 @@ mod tests {
     #[test]
     fn vertical_separator_fill_height_lane_is_explicit_opt_out() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
@@ -218,7 +218,7 @@ mod tests {
     #[test]
     fn semantic_vertical_separator_is_opt_in() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),

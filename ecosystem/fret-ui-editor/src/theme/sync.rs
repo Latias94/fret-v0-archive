@@ -1,7 +1,8 @@
 use std::any::TypeId;
 
 use fret_core::WindowMetricsService;
-use fret_ui::{Theme, UiHost};
+use fret_runtime::Application;
+use fret_ui::Theme;
 
 use super::presets::EditorThemePreset;
 use super::reapply_installed_editor_theme_preset;
@@ -12,12 +13,10 @@ use super::reapply_installed_editor_theme_preset;
 /// This is the common "host changed first, editor patch second" ordering used by apps that keep a
 /// host-owned theme in sync with environment light/dark preferences. If the host sync turns out to
 /// be a no-op, the installed editor preset is not replayed again.
-pub fn sync_host_theme_then_reapply_installed_editor_theme_preset_on_window_metrics_change<
-    H: UiHost,
->(
-    app: &mut H,
+pub fn sync_host_theme_then_reapply_installed_editor_theme_preset_on_window_metrics_change(
+    app: &mut Application,
     changed: &[TypeId],
-    sync_host_theme: impl FnOnce(&mut H),
+    sync_host_theme: impl FnOnce(&mut Application),
 ) -> Option<EditorThemePreset> {
     if !changed.contains(&TypeId::of::<WindowMetricsService>()) {
         return None;
@@ -33,8 +32,8 @@ pub fn sync_host_theme_then_reapply_installed_editor_theme_preset_on_window_metr
 
 /// Reapply the installed editor preset when `WindowMetricsService` changes and no host theme sync
 /// callback is needed.
-pub fn reapply_installed_editor_theme_preset_on_window_metrics_change<H: UiHost>(
-    app: &mut H,
+pub fn reapply_installed_editor_theme_preset_on_window_metrics_change(
+    app: &mut Application,
     changed: &[TypeId],
 ) -> Option<EditorThemePreset> {
     sync_host_theme_then_reapply_installed_editor_theme_preset_on_window_metrics_change(

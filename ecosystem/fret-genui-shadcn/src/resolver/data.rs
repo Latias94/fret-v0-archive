@@ -4,9 +4,9 @@ use fret_genui_core::props::{PropResolutionContext, resolve_action_param};
 use fret_genui_core::render::GenUiActionQueue;
 use fret_genui_core::{actions, json_pointer};
 use fret_runtime::Model;
-use fret_ui::action::{ActionCx, OnActivate, UiActionHost, UiActionHostExt};
+use fret_ui::ElementContext;
+use fret_ui::action::{ActionCx, OnActivate};
 use fret_ui::element::AnyElement;
-use fret_ui::{ElementContext, UiHost};
 use fret_ui_kit::IntoUiElement;
 use fret_ui_kit::ui::UiElementSinkExt as _;
 use fret_ui_shadcn::facade as shadcn;
@@ -115,8 +115,7 @@ fn cell_text_for_value(v: Option<&Value>) -> Arc<str> {
 }
 
 fn emit_row_action(
-    host: &mut dyn UiActionHost,
-    cx: ActionCx,
+    cx: &mut ActionCx<'_>,
     element_key: Arc<str>,
     event: Arc<str>,
     action: Arc<str>,
@@ -127,9 +126,8 @@ fn emit_row_action(
     data_path: Option<Arc<str>>,
     row_index: usize,
 ) {
-    let state_snapshot: Value = host
-        .models_mut()
-        .read(&state_model, Clone::clone)
+    let state_snapshot: Value = cx
+        .read_model(&state_model, Clone::clone)
         .unwrap_or(Value::Null);
 
     let repeat_item_value: Option<Value> = data_path.as_ref().and_then(|p| {
@@ -160,8 +158,8 @@ fn emit_row_action(
     );
 
     let inv = fret_genui_core::render::GenUiActionInvocation {
-        window: cx.window,
-        source: cx.target,
+        window: cx.window(),
+        source: cx.target(),
         element_key,
         event,
         action: action.clone(),
@@ -174,22 +172,22 @@ fn emit_row_action(
     };
 
     if let Some(queue) = queue.as_ref() {
-        let _ = host.update_model(queue, |q| q.invocations.push(inv));
+        let _ = cx.update_model(queue, |q| q.invocations.push(inv));
     }
 
     if auto_apply_standard_actions {
-        let _ = host.update_model(&state_model, |st| {
+        let _ = cx.update_model(&state_model, |st| {
             actions::apply_standard_action(st, action.as_ref(), &params)
         });
     }
 
-    host.request_redraw(cx.window);
+    cx.request_redraw();
 }
 
 impl ShadcnResolver {
-    pub(super) fn render_table<H: UiHost>(
+    pub(super) fn render_table(
         &mut self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         key: &fret_genui_core::spec::ElementKey,
         props: &fret_genui_core::props::ResolvedProps,
     ) -> AnyElement {
@@ -330,9 +328,8 @@ impl ShadcnResolver {
                                                         let queue = queue.clone();
                                                         let auto_apply = auto_apply;
                                                         let on_activate: OnActivate =
-                                                            Arc::new(move |host, acx, _reason| {
+                                                            Arc::new(move |acx, _reason| {
                                                                 emit_row_action(
-                                                                    host,
                                                                     acx,
                                                                     element_key.clone(),
                                                                     event.clone(),

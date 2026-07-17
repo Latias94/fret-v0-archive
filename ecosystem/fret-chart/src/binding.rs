@@ -5,8 +5,8 @@ use std::{collections::BTreeMap, sync::Arc};
 use delinea::engine::window::DataWindow;
 use delinea::ids::GridId;
 use delinea::{ChartEngine, ChartSpec};
-use fret_runtime::{Model, ModelCx, ModelHost, ModelUpdateError};
-use fret_ui::{ElementContextAccess, Invalidation, UiHost};
+use fret_runtime::{Application, Model, ModelCx, ModelUpdateError};
+use fret_ui::{ElementContextAccess, Invalidation};
 
 use crate::linking::{
     AxisPointerLinkAnchor, BrushSelectionLink2D, ChartLinkPolicy, ChartLinkRouter, LinkAxisKey,
@@ -27,13 +27,13 @@ pub struct ChartCanvasPanelBinding {
 }
 
 impl ChartCanvasPanelBinding {
-    /// Insert a chart engine and output channel into a model host and keep the matching panel spec.
+    /// Insert a chart engine and output channel into the application and keep the matching panel spec.
     #[track_caller]
-    pub fn new(host: &mut impl ModelHost, spec: ChartSpec, engine: ChartEngine) -> Self {
+    pub fn new(app: &mut Application, spec: ChartSpec, engine: ChartEngine) -> Self {
         Self {
             spec,
-            engine: host.models_mut().insert(engine),
-            output: Some(host.models_mut().insert(ChartCanvasOutput::default())),
+            engine: app.models_mut().insert(engine),
+            output: Some(app.models_mut().insert(ChartCanvasOutput::default())),
         }
     }
 
@@ -48,20 +48,18 @@ impl ChartCanvasPanelBinding {
     }
 
     /// Observe the chart engine as a paint dependency from an app view render pass.
-    pub fn observe_engine_paint<'a, H, Cx>(&self, cx: &mut Cx)
+    pub fn observe_engine_paint<'a, Cx>(&self, cx: &mut Cx)
     where
-        H: UiHost + 'a,
-        Cx: ElementContextAccess<'a, H>,
+        Cx: ElementContextAccess<'a>,
     {
         cx.elements()
             .observe_model(&self.engine, Invalidation::Paint);
     }
 
     /// Read the latest chart output through a layout invalidation tracked read.
-    pub fn output_layout<'a, H, Cx>(&self, cx: &mut Cx) -> ChartCanvasOutput
+    pub fn output_layout<'a, Cx>(&self, cx: &mut Cx) -> ChartCanvasOutput
     where
-        H: UiHost + 'a,
-        Cx: ElementContextAccess<'a, H>,
+        Cx: ElementContextAccess<'a>,
     {
         self.output
             .as_ref()
@@ -70,10 +68,9 @@ impl ChartCanvasPanelBinding {
     }
 
     /// Read the latest chart output through a paint invalidation tracked read.
-    pub fn output_paint<'a, H, Cx>(&self, cx: &mut Cx) -> ChartCanvasOutput
+    pub fn output_paint<'a, Cx>(&self, cx: &mut Cx) -> ChartCanvasOutput
     where
-        H: UiHost + 'a,
-        Cx: ElementContextAccess<'a, H>,
+        Cx: ElementContextAccess<'a>,
     {
         self.output
             .as_ref()
@@ -85,30 +82,30 @@ impl ChartCanvasPanelBinding {
     ///
     /// This is intended for event handlers, diagnostics, and logging code that needs to observe
     /// chart output outside a render/layout context.
-    pub fn output_untracked(&self, host: &impl ModelHost) -> ChartCanvasOutput {
+    pub fn output_untracked(&self, app: &Application) -> ChartCanvasOutput {
         self.output
             .as_ref()
-            .and_then(|output| output.read_ref(host, Clone::clone).ok())
+            .and_then(|output| output.read_ref(app, Clone::clone).ok())
             .unwrap_or_default()
     }
 
-    /// Read the controlled chart engine through the host's normal model read path.
-    pub fn read_engine<H: ModelHost, R>(
+    /// Read the controlled chart engine through the application's normal model read path.
+    pub fn read_engine<R>(
         &self,
-        host: &mut H,
-        f: impl FnOnce(&mut H, &ChartEngine) -> R,
+        app: &mut Application,
+        f: impl FnOnce(&mut Application, &ChartEngine) -> R,
     ) -> Result<R, ModelUpdateError> {
-        self.engine.read(host, f)
+        self.engine.read(app, f)
     }
 
-    /// Mutate the controlled chart engine through the host's normal model update path.
+    /// Mutate the controlled chart engine through the application's normal model update path.
     #[track_caller]
-    pub fn update_engine<H: ModelHost, R>(
+    pub fn update_engine<R>(
         &self,
-        host: &mut H,
-        f: impl FnOnce(&mut ChartEngine, &mut ModelCx<'_, H>) -> R,
+        app: &mut Application,
+        f: impl FnOnce(&mut ChartEngine, &mut ModelCx<'_, Application>) -> R,
     ) -> Result<R, ModelUpdateError> {
-        self.engine.update(host, f)
+        self.engine.update(app, f)
     }
 
     /// Advanced bridge for component authors that already own a controlled engine model.
@@ -153,17 +150,17 @@ pub struct ChartCanvasMultiGridBinding {
 }
 
 impl ChartCanvasMultiGridBinding {
-    /// Insert a shared chart engine into a model host and keep the grid order for panel rendering.
+    /// Insert a shared chart engine into the application and keep the grid order for panel rendering.
     #[track_caller]
     pub fn new(
-        host: &mut impl ModelHost,
+        app: &mut Application,
         spec: ChartSpec,
         engine: ChartEngine,
         grids: impl IntoIterator<Item = GridId>,
     ) -> Self {
         Self {
             spec,
-            engine: host.models_mut().insert(engine),
+            engine: app.models_mut().insert(engine),
             grids: grids.into_iter().collect(),
         }
     }
@@ -188,10 +185,9 @@ impl ChartCanvasMultiGridBinding {
     }
 
     /// Observe the shared chart engine as a paint dependency from an app view render pass.
-    pub fn observe_engine_paint<'a, H, Cx>(&self, cx: &mut Cx)
+    pub fn observe_engine_paint<'a, Cx>(&self, cx: &mut Cx)
     where
-        H: UiHost + 'a,
-        Cx: ElementContextAccess<'a, H>,
+        Cx: ElementContextAccess<'a>,
     {
         cx.elements()
             .observe_model(&self.engine, Invalidation::Paint);
@@ -211,10 +207,10 @@ impl ChartCanvasLinkedStateBinding {
     /// Read linked domain windows without registering a UI invalidation dependency.
     pub fn domain_windows_untracked(
         &self,
-        host: &impl ModelHost,
+        app: &Application,
     ) -> BTreeMap<LinkAxisKey, Option<DataWindow>> {
         self.domain_windows
-            .read_ref(host, Clone::clone)
+            .read_ref(app, Clone::clone)
             .unwrap_or_default()
     }
 }
@@ -232,12 +228,12 @@ pub struct ChartCanvasLinkedGroupBinding {
 }
 
 impl ChartCanvasLinkedGroupBinding {
-    /// Insert linked-chart shared state into a model host.
+    /// Insert linked-chart shared state into the application.
     #[track_caller]
-    pub fn new(host: &mut impl ModelHost, policy: ChartLinkPolicy) -> Self {
-        let shared_brush = host.models_mut().insert(None::<BrushSelectionLink2D>);
-        let shared_axis_pointer = host.models_mut().insert(None::<AxisPointerLinkAnchor>);
-        let shared_domain_windows = host
+    pub fn new(app: &mut Application, policy: ChartLinkPolicy) -> Self {
+        let shared_brush = app.models_mut().insert(None::<BrushSelectionLink2D>);
+        let shared_axis_pointer = app.models_mut().insert(None::<AxisPointerLinkAnchor>);
+        let shared_domain_windows = app
             .models_mut()
             .insert(BTreeMap::<LinkAxisKey, Option<DataWindow>>::default());
         let linked = LinkedChartGroup::new(
@@ -259,13 +255,13 @@ impl ChartCanvasLinkedGroupBinding {
     #[track_caller]
     pub fn push_panel(
         &mut self,
-        host: &mut impl ModelHost,
+        app: &mut Application,
         spec: ChartSpec,
         engine: ChartEngine,
         router: ChartLinkRouter,
     ) -> ChartCanvasLinkedPanelBinding {
-        let engine = host.models_mut().insert(engine);
-        let output = host.models_mut().insert(ChartCanvasOutput::default());
+        let engine = app.models_mut().insert(engine);
+        let output = app.models_mut().insert(ChartCanvasOutput::default());
         self.linked.push(LinkedChartMember {
             router,
             output: output.clone(),
@@ -282,8 +278,8 @@ impl ChartCanvasLinkedGroupBinding {
     }
 
     /// Tick the linked group and propagate pending link output into shared state.
-    pub fn tick<H: UiHost>(&mut self, host: &mut H) -> bool {
-        self.linked.tick(host)
+    pub fn tick(&mut self, app: &mut Application) -> bool {
+        self.linked.tick(app)
     }
 
     /// Clone a read-only diagnostics handle for the shared linked state.
@@ -296,9 +292,9 @@ impl ChartCanvasLinkedGroupBinding {
     /// Read linked domain windows without registering a UI invalidation dependency.
     pub fn domain_windows_untracked(
         &self,
-        host: &impl ModelHost,
+        app: &Application,
     ) -> BTreeMap<LinkAxisKey, Option<DataWindow>> {
-        self.shared_state().domain_windows_untracked(host)
+        self.shared_state().domain_windows_untracked(app)
     }
 }
 
@@ -331,37 +327,36 @@ impl ChartCanvasLinkedPanelBinding {
     }
 
     /// Observe the chart engine as a paint dependency from an app view render pass.
-    pub fn observe_engine_paint<'a, H, Cx>(&self, cx: &mut Cx)
+    pub fn observe_engine_paint<'a, Cx>(&self, cx: &mut Cx)
     where
-        H: UiHost + 'a,
-        Cx: ElementContextAccess<'a, H>,
+        Cx: ElementContextAccess<'a>,
     {
         cx.elements()
             .observe_model(&self.engine, Invalidation::Paint);
     }
 
     /// Read the latest chart output without registering a UI invalidation dependency.
-    pub fn output_untracked(&self, host: &impl ModelHost) -> ChartCanvasOutput {
-        self.output.read_ref(host, Clone::clone).unwrap_or_default()
+    pub fn output_untracked(&self, app: &Application) -> ChartCanvasOutput {
+        self.output.read_ref(app, Clone::clone).unwrap_or_default()
     }
 
-    /// Read the controlled chart engine through the host's normal model read path.
-    pub fn read_engine<H: ModelHost, R>(
+    /// Read the controlled chart engine through the application's normal model read path.
+    pub fn read_engine<R>(
         &self,
-        host: &mut H,
-        f: impl FnOnce(&mut H, &ChartEngine) -> R,
+        app: &mut Application,
+        f: impl FnOnce(&mut Application, &ChartEngine) -> R,
     ) -> Result<R, ModelUpdateError> {
-        self.engine.read(host, f)
+        self.engine.read(app, f)
     }
 
-    /// Mutate the controlled chart engine through the host's normal model update path.
+    /// Mutate the controlled chart engine through the application's normal model update path.
     #[track_caller]
-    pub fn update_engine<H: ModelHost, R>(
+    pub fn update_engine<R>(
         &self,
-        host: &mut H,
-        f: impl FnOnce(&mut ChartEngine, &mut ModelCx<'_, H>) -> R,
+        app: &mut Application,
+        f: impl FnOnce(&mut ChartEngine, &mut ModelCx<'_, Application>) -> R,
     ) -> Result<R, ModelUpdateError> {
-        self.engine.update(host, f)
+        self.engine.update(app, f)
     }
 }
 
@@ -372,7 +367,7 @@ mod tests {
         AxisKind, ChartEngine, ChartSpec, DatasetSpec, FieldSpec, GridSpec, SeriesEncode,
         SeriesKind, SeriesSpec,
     };
-    use fret_runtime::{ModelHost, ModelStore};
+    use fret_runtime::Application;
 
     use crate::ChartCanvasPanelMode;
 
@@ -380,21 +375,6 @@ mod tests {
         ChartCanvasLinkedGroupBinding, ChartCanvasMultiGridBinding, ChartCanvasPanelBinding,
     };
     use crate::ChartCanvasOutput;
-
-    #[derive(Default)]
-    struct TestHost {
-        models: ModelStore,
-    }
-
-    impl ModelHost for TestHost {
-        fn models(&self) -> &ModelStore {
-            &self.models
-        }
-
-        fn models_mut(&mut self) -> &mut ModelStore {
-            &mut self.models
-        }
-    }
 
     fn sample_spec() -> ChartSpec {
         let dataset_id = DatasetId::new(1);
@@ -471,11 +451,11 @@ mod tests {
 
     #[test]
     fn chart_canvas_binding_creates_props_with_engine_and_output_without_public_raw_handle() {
-        let mut host = TestHost::default();
+        let mut app = Application::new();
         let spec = sample_spec();
         let engine = ChartEngine::new(spec.clone()).expect("sample spec should be valid");
 
-        let binding = ChartCanvasPanelBinding::new(&mut host, spec.clone(), engine);
+        let binding = ChartCanvasPanelBinding::new(&mut app, spec.clone(), engine);
         let props = binding.panel_props();
         let engine = props
             .engine
@@ -486,20 +466,20 @@ mod tests {
 
         assert_eq!(props.spec.id, spec.id);
         assert_eq!(
-            host.models()
+            app.models()
                 .read(&engine, |engine| engine.id())
                 .expect("engine model should be readable"),
             spec.id
         );
         assert_eq!(
-            host.models()
+            app.models()
                 .read(&output, |output| output.clone())
                 .expect("output model should be readable"),
-            binding.output_untracked(&host)
+            binding.output_untracked(&app)
         );
         assert_eq!(
             binding
-                .read_engine(&mut host, |_host, engine| engine.id())
+                .read_engine(&mut app, |_app, engine| engine.id())
                 .expect("binding engine should be readable"),
             spec.id
         );
@@ -507,7 +487,7 @@ mod tests {
 
     #[test]
     fn chart_canvas_multi_grid_binding_creates_grid_and_overlay_props_without_output_model() {
-        let mut host = TestHost::default();
+        let mut app = Application::new();
         let mut spec = sample_spec();
         let grid_1 = GridId::new(1);
         let grid_2 = GridId::new(2);
@@ -515,7 +495,7 @@ mod tests {
         let engine = ChartEngine::new(spec.clone()).expect("sample spec should be valid");
 
         let binding =
-            ChartCanvasMultiGridBinding::new(&mut host, spec.clone(), engine, [grid_1, grid_2]);
+            ChartCanvasMultiGridBinding::new(&mut app, spec.clone(), engine, [grid_1, grid_2]);
         let grid_props = binding.grid_panel_props(grid_2);
         let overlay_props = binding.overlay_panel_props();
 
@@ -531,11 +511,11 @@ mod tests {
 
     #[test]
     fn chart_canvas_linked_group_binding_creates_panel_props_without_public_raw_handles() {
-        let mut host = TestHost::default();
+        let mut app = Application::new();
         let spec = sample_spec();
         let engine = ChartEngine::new(spec.clone()).expect("sample spec should be valid");
         let mut linked = ChartCanvasLinkedGroupBinding::new(
-            &mut host,
+            &mut app,
             crate::ChartLinkPolicy {
                 brush: true,
                 axis_pointer: true,
@@ -544,7 +524,7 @@ mod tests {
         );
 
         let panel = linked.push_panel(
-            &mut host,
+            &mut app,
             spec.clone(),
             engine,
             crate::ChartLinkRouter::from_spec(&spec),
@@ -558,12 +538,12 @@ mod tests {
         assert!(props.linked_brush_model.is_some());
         assert!(props.linked_axis_pointer_model.is_some());
         assert!(props.linked_domain_windows_model.is_some());
-        assert_eq!(panel.output_untracked(&host), ChartCanvasOutput::default());
-        assert!(linked.domain_windows_untracked(&host).is_empty());
+        assert_eq!(panel.output_untracked(&app), ChartCanvasOutput::default());
+        assert!(linked.domain_windows_untracked(&app).is_empty());
         assert!(
             linked
                 .shared_state()
-                .domain_windows_untracked(&host)
+                .domain_windows_untracked(&app)
                 .is_empty()
         );
     }

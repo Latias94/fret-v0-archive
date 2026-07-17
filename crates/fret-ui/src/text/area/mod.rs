@@ -8,14 +8,14 @@ use fret_core::{
 use fret_runtime::Effect;
 
 use crate::widget::{CommandCx, EventCx};
-use crate::{Invalidation, Theme, ThemeColorKey, ThemeMetricKey, UiHost};
+use crate::{Invalidation, Theme, ThemeColorKey, ThemeMetricKey};
 
 trait TextAreaUiCx {
     fn invalidate_self(&mut self, kind: Invalidation);
     fn request_redraw(&mut self);
 }
 
-impl<'a, H: UiHost> TextAreaUiCx for EventCx<'a, H> {
+impl TextAreaUiCx for EventCx<'_> {
     fn invalidate_self(&mut self, kind: Invalidation) {
         EventCx::invalidate_self(self, kind);
     }
@@ -25,7 +25,7 @@ impl<'a, H: UiHost> TextAreaUiCx for EventCx<'a, H> {
     }
 }
 
-impl<'a, H: UiHost> TextAreaUiCx for CommandCx<'a, H> {
+impl TextAreaUiCx for CommandCx<'_> {
     fn invalidate_self(&mut self, kind: Invalidation) {
         CommandCx::invalidate_self(self, kind);
     }
@@ -565,7 +565,7 @@ impl TextArea {
         }
     }
 
-    fn request_clipboard_paste<H: UiHost>(&mut self, cx: &mut CommandCx<'_, H>) -> bool {
+    fn request_clipboard_paste(&mut self, cx: &mut CommandCx<'_>) -> bool {
         let Some(window) = cx.window else {
             return true;
         };
@@ -576,7 +576,7 @@ impl TextArea {
         true
     }
 
-    fn request_primary_selection_paste<H: UiHost>(&mut self, cx: &mut CommandCx<'_, H>) -> bool {
+    fn request_primary_selection_paste(&mut self, cx: &mut CommandCx<'_>) -> bool {
         let Some(window) = cx.window else {
             return true;
         };
@@ -739,11 +739,7 @@ impl TextArea {
         )
     }
 
-    fn set_caret_from_point<H: UiHost>(
-        &mut self,
-        cx: &mut EventCx<'_, H>,
-        point: fret_core::Point,
-    ) {
+    fn set_caret_from_point(&mut self, cx: &mut EventCx<'_>, point: fret_core::Point) {
         let Some(blob) = self.blob else {
             return;
         };

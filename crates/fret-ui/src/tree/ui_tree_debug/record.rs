@@ -1,6 +1,6 @@
 use super::super::*;
 
-impl<H: UiHost> UiTree<H> {
+impl UiTree {
     pub(in crate::tree) fn debug_note_layout_dirty_source(
         &mut self,
         node: NodeId,
@@ -30,7 +30,7 @@ impl<H: UiHost> UiTree<H> {
 
     pub(crate) fn debug_resolve_layout_solve_root_label(
         &self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         window: AppWindowId,
         solve_root: NodeId,
     ) -> (
@@ -80,7 +80,7 @@ impl<H: UiHost> UiTree<H> {
 
     pub(crate) fn debug_record_command_availability_hotspot(
         &mut self,
-        _app: &mut H,
+        _app: &mut fret_runtime::Application,
         _window: AppWindowId,
         command: &CommandId,
         route: &'static str,

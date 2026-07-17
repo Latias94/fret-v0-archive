@@ -2,8 +2,8 @@
 //!
 //! This module is feature-gated to avoid forcing a single state stack on all users.
 
+use fret_ui::ElementContext;
 use fret_ui::element::AnyElement;
-use fret_ui::{ElementContext, UiHost};
 
 use crate::controls::{FieldStatus, FieldStatusBadge};
 
@@ -22,13 +22,12 @@ use std::any::Any;
 /// opt-in helper so core controls remain state-stack agnostic.
 #[cfg(feature = "state-selector")]
 #[track_caller]
-pub fn use_selector_field_status_badge<H, Deps>(
-    cx: &mut ElementContext<'_, H>,
-    deps: impl FnOnce(&mut ElementContext<'_, H>) -> Deps,
-    compute: impl FnOnce(&mut ElementContext<'_, H>) -> Option<FieldStatus>,
+pub fn use_selector_field_status_badge<Deps>(
+    cx: &mut ElementContext<'_>,
+    deps: impl FnOnce(&mut ElementContext<'_>) -> Deps,
+    compute: impl FnOnce(&mut ElementContext<'_>) -> Option<FieldStatus>,
 ) -> Option<AnyElement>
 where
-    H: UiHost,
     Deps: Any + PartialEq,
 {
     let status = cx.use_selector(deps, compute);
@@ -56,8 +55,8 @@ pub fn query_field_status<T>(state: &QueryState<T>) -> Option<FieldStatus> {
 
 /// Render a `FieldStatusBadge` for a query-derived status (if any).
 #[cfg(feature = "state-query")]
-pub fn query_field_status_badge<H: UiHost, T>(
-    cx: &mut ElementContext<'_, H>,
+pub fn query_field_status_badge<T>(
+    cx: &mut ElementContext<'_>,
     state: &QueryState<T>,
 ) -> Option<AnyElement> {
     query_field_status(state).map(|s| FieldStatusBadge::new(s).into_element(cx))

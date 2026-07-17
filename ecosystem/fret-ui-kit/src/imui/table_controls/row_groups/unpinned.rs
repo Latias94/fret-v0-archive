@@ -1,13 +1,13 @@
+use fret_ui::ElementContext;
 use fret_ui::element::AnyElement;
 use fret_ui::scroll::ScrollHandle;
-use fret_ui::{ElementContext, UiHost};
 
 use super::super::body::PreparedTableCell;
 use super::{layout, scroll};
 use crate::imui::TableOptions;
 
-pub(super) fn wrap_unpinned_table_row_group<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn wrap_unpinned_table_row_group(
+    cx: &mut ElementContext<'_>,
     cells: Vec<PreparedTableCell>,
     options: &TableOptions,
     scroll_x: Option<ScrollHandle>,

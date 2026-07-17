@@ -1,7 +1,6 @@
 use std::collections::HashMap;
 
 use fret_core::{AppWindowId, PanelKey, Rect, Size};
-use fret_ui::UiHost;
 
 use super::super::manager::DockManager;
 use super::super::services::DockingPolicyService;
@@ -45,8 +44,8 @@ pub(super) fn declarative_default_floating_rect_for_panel(
     )
 }
 
-pub(super) fn declarative_allow_tear_off_for_panel<H: UiHost>(
-    app: &H,
+pub(super) fn declarative_allow_tear_off_for_panel(
+    app: &fret_runtime::Application,
     allow_tear_off: bool,
     allow_multi_window_tear_off: bool,
     source_window: AppWindowId,
@@ -123,8 +122,8 @@ pub(super) struct DeclarativeTearOffHoverResult {
     pub(super) requested_tear_off: bool,
 }
 
-pub(super) fn declarative_resolve_tear_off_hover<H: UiHost>(
-    app: &mut H,
+pub(super) fn declarative_resolve_tear_off_hover(
+    app: &mut fret_runtime::Application,
     window: AppWindowId,
     pointer_id: fret_core::PointerId,
     bounds: Rect,

@@ -10,13 +10,13 @@ use std::time::Duration;
 use fret_core::{Axis, Color, Corners, Edges, KeyCode, Point, Px, Rect, Size, SvgFit, Transform2D};
 use fret_icons::IconId;
 use fret_runtime::{ActionId, Model};
-use fret_ui::action::{OnActivate, UiActionHostExt as _};
+use fret_ui::action::OnActivate;
 use fret_ui::element::{
     AnyElement, ContainerProps, CrossAlign, FlexProps, LayoutStyle, Length, MainAlign, Overflow,
     PointerRegionProps, PressableProps, SvgIconProps,
 };
 use fret_ui::elements::ElementContext;
-use fret_ui::{Invalidation, Theme, UiHost};
+use fret_ui::{Invalidation, Theme};
 use fret_ui_kit::command::ElementCommandGatingExt as _;
 use fret_ui_kit::declarative::controllable_state;
 use fret_ui_kit::primitives::switch::switch_a11y;
@@ -180,8 +180,8 @@ impl Switch {
         }
     }
 
-    pub fn new_controllable<H: UiHost>(
-        cx: &mut ElementContext<'_, H>,
+    pub fn new_controllable(
+        cx: &mut ElementContext<'_>,
         selected: Option<Model<bool>>,
         default_selected: bool,
     ) -> Self {
@@ -190,7 +190,7 @@ impl Switch {
         Self::new(selected)
     }
 
-    pub fn uncontrolled<H: UiHost>(cx: &mut ElementContext<'_, H>, default_selected: bool) -> Self {
+    pub fn uncontrolled(cx: &mut ElementContext<'_>, default_selected: bool) -> Self {
         Self::new_controllable(cx, None, default_selected)
     }
 
@@ -259,7 +259,7 @@ impl Switch {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         cx.scope(|cx| {
             let size = {
                 let theme = Theme::global(&*cx.app);
@@ -282,19 +282,19 @@ impl Switch {
                     .as_ref()
                     .is_none_or(|action| cx.command_is_enabled(action));
                 let user_activate = self.on_activate.clone();
-                cx.pressable_add_on_activate(Arc::new(move |host, action_cx, reason| {
+                cx.pressable_add_on_activate(Arc::new(move |action_cx, reason| {
                     if enabled_for_toggle {
-                        let _ = host.update_model(&selected_model_for_toggle, |v| *v = !*v);
-                        host.request_redraw(action_cx.window);
+                        let _ = action_cx.update_model(&selected_model_for_toggle, |v| *v = !*v);
+                        action_cx.request_redraw();
                     }
                     if enabled_for_toggle
                         && action_enabled
                         && let Some(action) = action.as_ref()
                     {
-                        crate::foundation::action::dispatch_action(host, action_cx, reason, action);
+                        crate::foundation::action::dispatch_action(action_cx, reason, action);
                     }
                     if let Some(h) = user_activate.as_ref() {
-                        h(host, action_cx, reason);
+                        h(action_cx, reason);
                     }
                 }));
 
@@ -334,7 +334,7 @@ impl Switch {
                     props.layout.size.width = Length::Fill;
                     props.layout.size.height = Length::Fill;
                     cx.pointer_region(props, |cx| {
-                        cx.pointer_region_on_pointer_down(Arc::new(|_host, _cx, _down| false));
+                        cx.pointer_region_on_pointer_down(Arc::new(|_action_cx, _down| false));
 
                         let now_frame = cx.frame_id.0;
                         let focus_visible =
@@ -849,8 +849,8 @@ fn switch_geometry(
     }
 }
 
-fn switch_track<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn switch_track(
+    cx: &mut ElementContext<'_>,
     part_test_ids: Option<SwitchPartTestIds>,
     size: SwitchSizeTokens,
     geom: SwitchGeometry,
@@ -955,11 +955,11 @@ fn mix_switch_chrome(
 }
 
 fn consume_enter_key_handler() -> fret_ui::action::OnKeyDown {
-    Arc::new(|_host, _cx, down| matches!(down.key, KeyCode::Enter | KeyCode::NumpadEnter))
+    Arc::new(|_action_cx, down| matches!(down.key, KeyCode::Enter | KeyCode::NumpadEnter))
 }
 
-fn material_switch_handle_icon<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn material_switch_handle_icon(
+    cx: &mut ElementContext<'_>,
     part_test_ids: Option<SwitchPartTestIds>,
     icon_on_opacity_t: f32,
     icon_off_opacity_t: f32,
@@ -1052,8 +1052,8 @@ fn material_switch_handle_icon<H: UiHost>(
     Some(material_switch_icon_overlay(cx, vec![on_layer, off_layer]))
 }
 
-fn material_switch_icon_overlay<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn material_switch_icon_overlay(
+    cx: &mut ElementContext<'_>,
     layers: Vec<AnyElement>,
 ) -> AnyElement {
     let mut wrapper = ContainerProps::default();
@@ -1064,8 +1064,8 @@ fn material_switch_icon_overlay<H: UiHost>(
     cx.container(wrapper, move |_cx| layers)
 }
 
-fn material_switch_icon_layer<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn material_switch_icon_layer(
+    cx: &mut ElementContext<'_>,
     icon: &IconId,
     size: Px,
     color: Color,
@@ -1120,8 +1120,8 @@ fn material_switch_icon_layer<H: UiHost>(
 #[cfg(test)]
 mod controllable_state_tests {
     use super::*;
-    use fret_app::App;
     use fret_core::{AppWindowId, Point, Rect, Size};
+    use fret_runtime::Application;
     use fret_ui::elements::with_element_cx;
     use fret_ui_kit::declarative::model_watch::ModelWatchExt as _;
 
@@ -1135,7 +1135,7 @@ mod controllable_state_tests {
     #[test]
     fn switch_new_controllable_uses_controlled_selected_when_provided() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let controlled = app.models_mut().insert(true);
 
         with_element_cx(&mut app, window, bounds(), "m3-switch-controlled", |cx| {
@@ -1147,7 +1147,7 @@ mod controllable_state_tests {
     #[test]
     fn switch_new_controllable_applies_default_selected() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         with_element_cx(&mut app, window, bounds(), "m3-switch-default", |cx| {
             let switch = Switch::new_controllable(cx, None, true);
@@ -1163,7 +1163,7 @@ mod controllable_state_tests {
     #[test]
     fn switch_uncontrolled_multiple_instances_do_not_share_selected_models() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         with_element_cx(&mut app, window, bounds(), "m3-switch-uncontrolled", |cx| {
             let a = Switch::uncontrolled(cx, false);

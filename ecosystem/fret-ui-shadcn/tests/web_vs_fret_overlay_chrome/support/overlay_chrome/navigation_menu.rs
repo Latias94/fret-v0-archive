@@ -8,7 +8,7 @@ pub(crate) fn assert_navigation_menu_content_chrome_matches(
     open_value: &str,
     trigger_label: &str,
     build: impl Fn(
-        &mut ElementContext<'_, App>,
+        &mut ElementContext<'_>,
         &Model<Option<Arc<str>>>,
         &Rc<Cell<Option<GlobalElementId>>>,
     ) -> AnyElement
@@ -23,10 +23,10 @@ pub(crate) fn assert_navigation_menu_content_chrome_matches(
     let web_radius = web_corner_radii_effective_px(web_content).expect("web radius px");
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme(&mut app);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
 
@@ -128,7 +128,7 @@ pub(crate) fn assert_navigation_menu_content_surface_colors_match(
     web_theme_name: &str,
     scheme: shadcn::themes::ShadcnColorScheme,
     build: impl Fn(
-        &mut ElementContext<'_, App>,
+        &mut ElementContext<'_>,
         &Model<Option<Arc<str>>>,
         &Rc<Cell<Option<GlobalElementId>>>,
     ) -> AnyElement
@@ -157,10 +157,10 @@ pub(crate) fn assert_navigation_menu_content_surface_colors_match(
     });
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme_scheme(&mut app, scheme);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
 
@@ -301,7 +301,7 @@ pub(crate) fn assert_navigation_menu_content_shadow_insets_match(
     web_theme_name: &str,
     scheme: shadcn::themes::ShadcnColorScheme,
     build: impl Fn(
-        &mut ElementContext<'_, App>,
+        &mut ElementContext<'_>,
         &Model<Option<Arc<str>>>,
         &Rc<Cell<Option<GlobalElementId>>>,
     ) -> AnyElement
@@ -322,10 +322,10 @@ pub(crate) fn assert_navigation_menu_content_shadow_insets_match(
     });
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme_scheme(&mut app, scheme);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
 
@@ -413,7 +413,7 @@ pub(crate) fn assert_navigation_menu_viewport_shadow_insets_match(
     web_theme_name: &str,
     scheme: shadcn::themes::ShadcnColorScheme,
     build: impl Fn(
-        &mut ElementContext<'_, App>,
+        &mut ElementContext<'_>,
         &Model<Option<Arc<str>>>,
         &Rc<Cell<Option<GlobalElementId>>>,
     ) -> AnyElement
@@ -434,10 +434,10 @@ pub(crate) fn assert_navigation_menu_viewport_shadow_insets_match(
     });
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme_scheme(&mut app, scheme);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
 
@@ -523,7 +523,7 @@ pub(crate) fn assert_navigation_menu_viewport_surface_colors_match(
     web_theme_name: &str,
     scheme: shadcn::themes::ShadcnColorScheme,
     build: impl Fn(
-        &mut ElementContext<'_, App>,
+        &mut ElementContext<'_>,
         &Model<Option<Arc<str>>>,
         &Rc<Cell<Option<GlobalElementId>>>,
     ) -> AnyElement
@@ -552,10 +552,10 @@ pub(crate) fn assert_navigation_menu_viewport_surface_colors_match(
     });
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme_scheme(&mut app, scheme);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
 
@@ -693,7 +693,7 @@ pub(crate) fn assert_navigation_menu_indicator_shadow_insets_match(
     web_theme_name: &str,
     scheme: shadcn::themes::ShadcnColorScheme,
     build: impl Fn(
-        &mut ElementContext<'_, App>,
+        &mut ElementContext<'_>,
         &Model<Option<Arc<str>>>,
         &Rc<Cell<Option<GlobalElementId>>>,
     ) -> AnyElement
@@ -724,10 +724,10 @@ pub(crate) fn assert_navigation_menu_indicator_shadow_insets_match(
     });
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme_scheme(&mut app, scheme);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
 

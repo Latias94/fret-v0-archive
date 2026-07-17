@@ -17,26 +17,30 @@ mod service;
 mod types;
 
 pub use activation_handoff::{
-    complete_cross_window_drag_activation, complete_cross_window_drag_activation_for_action_host,
+    complete_cross_window_drag_activation,
+    complete_cross_window_drag_activation_for_pointer_action,
     try_begin_cross_window_drag_on_activation,
 };
 pub use activation_probe::{DndActivationProbe, DndActivationProbeConfig};
 pub use controller::{
-    clear_pointer, clear_pointer_default_scope, clear_pointer_in_scope, handle_pointer_cancel,
-    handle_pointer_cancel_default_scope, handle_pointer_cancel_in_scope, handle_pointer_down,
-    handle_pointer_down_default_scope, handle_pointer_down_in_scope, handle_pointer_move,
-    handle_pointer_move_default_scope, handle_pointer_move_in_scope,
-    handle_pointer_move_or_init_in_scope, handle_pointer_up, handle_pointer_up_default_scope,
-    handle_pointer_up_in_scope, handle_sensor_move_or_init_in_scope,
-    pointer_is_tracking_any_sensor,
+    clear_pointer, clear_pointer_default_scope, clear_pointer_in_scope,
+    clear_pointer_in_scope_action, handle_pointer_cancel, handle_pointer_cancel_default_scope,
+    handle_pointer_cancel_in_scope, handle_pointer_down, handle_pointer_down_default_scope,
+    handle_pointer_down_in_scope, handle_pointer_move, handle_pointer_move_default_scope,
+    handle_pointer_move_in_scope, handle_pointer_move_or_init_in_scope, handle_pointer_up,
+    handle_pointer_up_default_scope, handle_pointer_up_in_scope,
+    handle_sensor_move_or_init_in_scope, pointer_is_tracking_any_sensor,
+    pointer_is_tracking_any_sensor_action,
 };
 pub use forwarders::{
-    DndPointerActivationConstraints, DndPointerForwarders, DndPointerForwardersConfig,
+    DndOnUpdate, DndPointerActivationConstraints, DndPointerForwarders, DndPointerForwardersConfig,
+    DndPreventActivation,
 };
 pub use registry::{
-    droppable_rect_in_scope, register_draggable_rect, register_draggable_rect_default_scope,
-    register_draggable_rect_in_scope, register_droppable_rect,
-    register_droppable_rect_default_scope, register_droppable_rect_in_scope,
+    droppable_rect_in_scope, droppable_rect_in_scope_action, register_draggable_rect,
+    register_draggable_rect_default_scope, register_draggable_rect_in_scope,
+    register_droppable_rect, register_droppable_rect_default_scope,
+    register_droppable_rect_in_scope,
 };
 pub use service::{DndServiceModel, dnd_service_model, dnd_service_model_global};
 pub use types::{DND_SCOPE_DEFAULT, DndScopeId, DndUpdate};

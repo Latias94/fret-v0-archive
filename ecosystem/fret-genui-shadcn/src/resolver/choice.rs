@@ -2,17 +2,17 @@ use std::sync::Arc;
 
 use fret_genui_core::props::ResolvedProps;
 use fret_genui_core::spec::ElementKey;
+use fret_ui::ElementContext;
 use fret_ui::element::AnyElement;
-use fret_ui::{ElementContext, UiHost};
 use fret_ui_shadcn::facade as shadcn;
 use serde_json::Value;
 
 use super::ShadcnResolver;
 
 impl ShadcnResolver {
-    pub(super) fn render_checkbox<H: UiHost>(
+    pub(super) fn render_checkbox(
         &mut self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         key: &ElementKey,
         props: &ResolvedProps,
         children: Vec<AnyElement>,
@@ -105,9 +105,9 @@ impl ShadcnResolver {
         }
     }
 
-    pub(super) fn render_select<H: UiHost>(
+    pub(super) fn render_select(
         &mut self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         key: &ElementKey,
         props: &ResolvedProps,
         children: Vec<AnyElement>,
@@ -243,9 +243,9 @@ impl ShadcnResolver {
         }
     }
 
-    pub(super) fn render_radio_group<H: UiHost>(
+    pub(super) fn render_radio_group(
         &mut self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         key: &ElementKey,
         props: &ResolvedProps,
         children: Vec<AnyElement>,

@@ -13,7 +13,7 @@ use fret_ui::element::{
     SemanticsDecoration,
 };
 use fret_ui::elements::GlobalElementId;
-use fret_ui::{ElementContext, Invalidation, Theme, UiHost};
+use fret_ui::{ElementContext, Invalidation, Theme};
 use fret_ui_kit::declarative::controllable_state;
 use fret_ui_kit::declarative::icon as decl_icon;
 use fret_ui_kit::declarative::overlay_motion;
@@ -37,11 +37,11 @@ pub struct PlanController {
     pub content_id: GlobalElementId,
 }
 
-pub fn use_plan_controller<H: UiHost>(cx: &ElementContext<'_, H>) -> Option<PlanController> {
+pub fn use_plan_controller(cx: &ElementContext<'_>) -> Option<PlanController> {
     cx.provided::<PlanController>().cloned()
 }
 
-fn hidden<H: UiHost>(cx: &mut ElementContext<'_, H>) -> AnyElement {
+fn hidden(cx: &mut ElementContext<'_>) -> AnyElement {
     cx.interactivity_gate_props(
         InteractivityGateProps {
             layout: LayoutStyle::default(),
@@ -101,10 +101,10 @@ impl Plan {
 
     /// Composable children surface aligned with upstream `Plan` usage:
     /// callers compose `PlanHeader`/`PlanTrigger`/`PlanContent`/`PlanFooter` as direct children.
-    pub fn into_element<H: UiHost>(
+    pub fn into_element(
         self,
-        cx: &mut ElementContext<'_, H>,
-        children: impl FnOnce(&mut ElementContext<'_, H>) -> Vec<AnyElement>,
+        cx: &mut ElementContext<'_>,
+        children: impl FnOnce(&mut ElementContext<'_>) -> Vec<AnyElement>,
     ) -> AnyElement {
         self.into_element_with_children(cx, |cx, _controller| children(cx))
     }
@@ -146,10 +146,10 @@ impl Plan {
         self
     }
 
-    pub fn into_element_with_children<H: UiHost>(
+    pub fn into_element_with_children(
         self,
-        cx: &mut ElementContext<'_, H>,
-        children: impl FnOnce(&mut ElementContext<'_, H>, PlanController) -> Vec<AnyElement>,
+        cx: &mut ElementContext<'_>,
+        children: impl FnOnce(&mut ElementContext<'_>, PlanController) -> Vec<AnyElement>,
     ) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
 
@@ -243,7 +243,7 @@ impl PlanHeader {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let mut children = self.children;
         let has_action_marker = children.iter().any(|child| {
             child
@@ -295,7 +295,7 @@ impl PlanTitle {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let is_streaming = use_plan_controller(cx)
             .map(|c| c.is_streaming)
             .unwrap_or(false);
@@ -347,7 +347,7 @@ impl PlanDescription {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let is_streaming = use_plan_controller(cx)
             .map(|c| c.is_streaming)
             .unwrap_or(false);
@@ -413,7 +413,7 @@ impl PlanAction {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let el = CardAction::new(self.children)
             .refine_style(self.chrome)
             .refine_layout(self.layout)
@@ -463,7 +463,7 @@ impl PlanTrigger {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let Some(controller) = use_plan_controller(cx) else {
             return hidden(cx);
         };
@@ -536,7 +536,7 @@ impl PlanContent {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let Some(controller) = use_plan_controller(cx) else {
             return hidden(cx);
         };
@@ -682,7 +682,7 @@ impl PlanFooter {
         self.justify(Justify::Between)
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let el = CardFooter::new(self.children)
             .refine_style(self.chrome)
             .refine_layout(self.layout)
@@ -703,8 +703,8 @@ impl PlanFooter {
 mod tests {
     use super::*;
 
-    use fret_app::App;
     use fret_core::{AppWindowId, Point, Rect, Size};
+    use fret_runtime::Application;
     use fret_ui::element::{AnyElement, ElementKind};
     use fret_ui::elements::GlobalElementId;
 
@@ -751,7 +751,7 @@ mod tests {
     #[test]
     fn plan_title_streaming_scopes_inherited_title_typography_for_shimmer() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let open = app.models_mut().insert(false);
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
@@ -796,7 +796,7 @@ mod tests {
     #[test]
     fn plan_description_streaming_scopes_inherited_description_typography_for_shimmer() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let open = app.models_mut().insert(false);
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
@@ -841,7 +841,7 @@ mod tests {
     #[test]
     fn plan_trigger_stamps_controls_and_expanded_for_collapsible_semantics() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let open = app.models_mut().insert(false);
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
@@ -873,7 +873,7 @@ mod tests {
     #[test]
     fn plan_content_uses_controller_content_id_as_root_element_id() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let open = app.models_mut().insert(true);
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),

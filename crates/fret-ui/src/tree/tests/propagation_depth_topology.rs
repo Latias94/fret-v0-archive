@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn propagation_depth_uses_child_edges_under_stale_parent_pointers() {
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
 
     let root = ui.create_node(TestStack);
     let actual_parent = ui.create_node(TestStack);

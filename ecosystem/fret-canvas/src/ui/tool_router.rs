@@ -5,10 +5,10 @@ use fret_core::{Modifiers, Point, Rect};
 use fret_runtime::Model;
 use fret_ui::action::{
     OnPinchGesture, OnPointerDown, OnPointerMove, OnPointerUp, OnWheel, PinchGestureCx,
-    PointerDownCx, PointerMoveCx, PointerUpCx, WheelCx,
+    PointerActionCx, PointerDownCx, PointerMoveCx, PointerUpCx, WheelCx,
 };
 use fret_ui::canvas::CanvasPainter;
-use fret_ui::{ElementContext, Invalidation, UiHost};
+use fret_ui::{ElementContext, Invalidation};
 
 use crate::ui::pan_zoom::{
     PanZoomCanvasPaintCx, PanZoomCanvasSurfacePanelProps, pan_zoom_canvas_surface_panel,
@@ -71,9 +71,8 @@ impl CanvasToolDownResult {
 }
 
 pub type OnCanvasToolPointerDown = Arc<
-    dyn Fn(
-            &mut dyn fret_ui::action::UiPointerActionHost,
-            fret_ui::action::ActionCx,
+    dyn for<'a> Fn(
+            &mut PointerActionCx<'a>,
             CanvasToolEventCx,
             PointerDownCx,
         ) -> CanvasToolDownResult
@@ -81,43 +80,17 @@ pub type OnCanvasToolPointerDown = Arc<
 >;
 
 pub type OnCanvasToolPointerMove = Arc<
-    dyn Fn(
-            &mut dyn fret_ui::action::UiPointerActionHost,
-            fret_ui::action::ActionCx,
-            CanvasToolEventCx,
-            PointerMoveCx,
-        ) -> bool
-        + 'static,
+    dyn for<'a> Fn(&mut PointerActionCx<'a>, CanvasToolEventCx, PointerMoveCx) -> bool + 'static,
 >;
 
-pub type OnCanvasToolPointerUp = Arc<
-    dyn Fn(
-            &mut dyn fret_ui::action::UiPointerActionHost,
-            fret_ui::action::ActionCx,
-            CanvasToolEventCx,
-            PointerUpCx,
-        ) -> bool
-        + 'static,
->;
+pub type OnCanvasToolPointerUp =
+    Arc<dyn for<'a> Fn(&mut PointerActionCx<'a>, CanvasToolEventCx, PointerUpCx) -> bool + 'static>;
 
-pub type OnCanvasToolWheel = Arc<
-    dyn Fn(
-            &mut dyn fret_ui::action::UiPointerActionHost,
-            fret_ui::action::ActionCx,
-            CanvasToolEventCx,
-            WheelCx,
-        ) -> bool
-        + 'static,
->;
+pub type OnCanvasToolWheel =
+    Arc<dyn for<'a> Fn(&mut PointerActionCx<'a>, CanvasToolEventCx, WheelCx) -> bool + 'static>;
 
 pub type OnCanvasToolPinch = Arc<
-    dyn Fn(
-            &mut dyn fret_ui::action::UiPointerActionHost,
-            fret_ui::action::ActionCx,
-            CanvasToolEventCx,
-            PinchGestureCx,
-        ) -> bool
-        + 'static,
+    dyn for<'a> Fn(&mut PointerActionCx<'a>, CanvasToolEventCx, PinchGestureCx) -> bool + 'static,
 >;
 
 pub type OnCanvasToolPaint =
@@ -174,8 +147,8 @@ fn tool_by_id(tools: &[CanvasToolEntry], id: CanvasToolId) -> Option<&CanvasTool
 }
 
 #[track_caller]
-pub fn canvas_tool_router_panel<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn canvas_tool_router_panel(
+    cx: &mut ElementContext<'_>,
     mut props: CanvasToolRouterProps,
     mut tools: Vec<CanvasToolEntry>,
     paint: impl for<'p> Fn(&mut CanvasPainter<'p>, PanZoomCanvasPaintCx) + 'static,
@@ -202,14 +175,10 @@ pub fn canvas_tool_router_panel<H: UiHost>(
     let tools_down = tools.clone();
     let view_model_c = view_model.clone();
     let active_tool_model_c = active_tool_model.clone();
-    let on_tool_pointer_down: OnPointerDown = Arc::new(
-        move |host: &mut dyn fret_ui::action::UiPointerActionHost, action_cx, down| {
-            let view = host
-                .models_mut()
-                .read(&view_model_c, |v| *v)
-                .ok()
-                .unwrap_or_default();
-            let bounds = host.bounds();
+    let on_tool_pointer_down: OnPointerDown =
+        Arc::new(move |cx: &mut PointerActionCx<'_>, down| {
+            let view = cx.read_model(&view_model_c, |v| *v).unwrap_or_default();
+            let bounds = cx.bounds();
             let cx2 = compute_tool_cx(
                 view,
                 bounds,
@@ -222,209 +191,166 @@ pub fn canvas_tool_router_panel<H: UiHost>(
                 let Some(handler) = tool.handlers.on_pointer_down.as_ref() else {
                     continue;
                 };
-                let res = handler(host, action_cx, cx2, down);
+                let res = handler(cx, cx2, down);
                 if !res.handled {
                     continue;
                 }
 
                 if res.activate {
-                    let _ = host
-                        .models_mut()
-                        .update(&active_tool_model_c, |t| *t = Some(tool.id));
+                    let _ = cx.update_model(&active_tool_model_c, |t| *t = Some(tool.id));
                 }
                 if res.capture {
-                    host.capture_pointer();
+                    cx.capture_pointer();
                 }
-                host.request_redraw(action_cx.window);
+                cx.request_redraw();
                 return true;
             }
             false
-        },
-    );
+        });
 
     let tools_move = tools.clone();
     let view_model_c = view_model.clone();
     let active_tool_model_c = active_tool_model.clone();
-    let on_tool_pointer_move: OnPointerMove = Arc::new(
-        move |host: &mut dyn fret_ui::action::UiPointerActionHost, action_cx, mv| {
-            let view = host
-                .models_mut()
-                .read(&view_model_c, |v| *v)
-                .ok()
-                .unwrap_or_default();
-            let bounds = host.bounds();
-            let cx2 = compute_tool_cx(view, bounds, mv.position, mv.pixels_per_point, mv.modifiers);
+    let on_tool_pointer_move: OnPointerMove = Arc::new(move |cx: &mut PointerActionCx<'_>, mv| {
+        let view = cx.read_model(&view_model_c, |v| *v).unwrap_or_default();
+        let bounds = cx.bounds();
+        let cx2 = compute_tool_cx(view, bounds, mv.position, mv.pixels_per_point, mv.modifiers);
 
-            let active = host
-                .models_mut()
-                .read(&active_tool_model_c, |t| *t)
-                .ok()
-                .flatten();
-            if let Some(active) = active
-                && let Some(tool) = tool_by_id(&tools_move, active)
-                && let Some(handler) = tool.handlers.on_pointer_move.as_ref()
-            {
-                let handled = handler(host, action_cx, cx2, mv);
-                if handled {
-                    host.request_redraw(action_cx.window);
-                }
-                return handled;
+        let active = cx.read_model(&active_tool_model_c, |t| *t).flatten();
+        if let Some(active) = active
+            && let Some(tool) = tool_by_id(&tools_move, active)
+            && let Some(handler) = tool.handlers.on_pointer_move.as_ref()
+        {
+            let handled = handler(cx, cx2, mv);
+            if handled {
+                cx.request_redraw();
             }
+            return handled;
+        }
 
-            for tool in tools_move.iter() {
-                let Some(handler) = tool.handlers.on_pointer_move.as_ref() else {
-                    continue;
-                };
-                let handled = handler(host, action_cx, cx2, mv);
-                if handled {
-                    host.request_redraw(action_cx.window);
-                    return true;
-                }
+        for tool in tools_move.iter() {
+            let Some(handler) = tool.handlers.on_pointer_move.as_ref() else {
+                continue;
+            };
+            let handled = handler(cx, cx2, mv);
+            if handled {
+                cx.request_redraw();
+                return true;
             }
-            false
-        },
-    );
+        }
+        false
+    });
 
     let tools_up = tools.clone();
     let view_model_c = view_model.clone();
     let active_tool_model_c = active_tool_model.clone();
-    let on_tool_pointer_up: OnPointerUp = Arc::new(
-        move |host: &mut dyn fret_ui::action::UiPointerActionHost, action_cx, up| {
-            let view = host
-                .models_mut()
-                .read(&view_model_c, |v| *v)
-                .ok()
-                .unwrap_or_default();
-            let bounds = host.bounds();
-            let cx2 = compute_tool_cx(view, bounds, up.position, up.pixels_per_point, up.modifiers);
+    let on_tool_pointer_up: OnPointerUp = Arc::new(move |cx: &mut PointerActionCx<'_>, up| {
+        let view = cx.read_model(&view_model_c, |v| *v).unwrap_or_default();
+        let bounds = cx.bounds();
+        let cx2 = compute_tool_cx(view, bounds, up.position, up.pixels_per_point, up.modifiers);
 
-            let active = host
-                .models_mut()
-                .read(&active_tool_model_c, |t| *t)
-                .ok()
-                .flatten();
-            if let Some(active) = active
-                && let Some(tool) = tool_by_id(&tools_up, active)
-                && let Some(handler) = tool.handlers.on_pointer_up.as_ref()
-            {
-                let handled = handler(host, action_cx, cx2, up);
-                if handled {
-                    host.request_redraw(action_cx.window);
-                }
-                return handled;
+        let active = cx.read_model(&active_tool_model_c, |t| *t).flatten();
+        if let Some(active) = active
+            && let Some(tool) = tool_by_id(&tools_up, active)
+            && let Some(handler) = tool.handlers.on_pointer_up.as_ref()
+        {
+            let handled = handler(cx, cx2, up);
+            if handled {
+                cx.request_redraw();
             }
+            return handled;
+        }
 
-            for tool in tools_up.iter() {
-                let Some(handler) = tool.handlers.on_pointer_up.as_ref() else {
-                    continue;
-                };
-                let handled = handler(host, action_cx, cx2, up);
-                if handled {
-                    host.request_redraw(action_cx.window);
-                    return true;
-                }
+        for tool in tools_up.iter() {
+            let Some(handler) = tool.handlers.on_pointer_up.as_ref() else {
+                continue;
+            };
+            let handled = handler(cx, cx2, up);
+            if handled {
+                cx.request_redraw();
+                return true;
             }
-            false
-        },
-    );
+        }
+        false
+    });
 
     let tools_wheel = tools.clone();
     let view_model_c = view_model.clone();
     let active_tool_model_c = active_tool_model.clone();
-    let on_tool_wheel: OnWheel = Arc::new(
-        move |host: &mut dyn fret_ui::action::UiPointerActionHost, action_cx, wheel| {
-            let view = host
-                .models_mut()
-                .read(&view_model_c, |v| *v)
-                .ok()
-                .unwrap_or_default();
-            let bounds = host.bounds();
-            let cx2 = compute_tool_cx(
-                view,
-                bounds,
-                wheel.position,
-                wheel.pixels_per_point,
-                wheel.modifiers,
-            );
+    let on_tool_wheel: OnWheel = Arc::new(move |cx: &mut PointerActionCx<'_>, wheel| {
+        let view = cx.read_model(&view_model_c, |v| *v).unwrap_or_default();
+        let bounds = cx.bounds();
+        let cx2 = compute_tool_cx(
+            view,
+            bounds,
+            wheel.position,
+            wheel.pixels_per_point,
+            wheel.modifiers,
+        );
 
-            let active = host
-                .models_mut()
-                .read(&active_tool_model_c, |t| *t)
-                .ok()
-                .flatten();
-            if let Some(active) = active
-                && let Some(tool) = tool_by_id(&tools_wheel, active)
-                && let Some(handler) = tool.handlers.on_wheel.as_ref()
-            {
-                let handled = handler(host, action_cx, cx2, wheel);
-                if handled {
-                    host.request_redraw(action_cx.window);
-                }
-                return handled;
+        let active = cx.read_model(&active_tool_model_c, |t| *t).flatten();
+        if let Some(active) = active
+            && let Some(tool) = tool_by_id(&tools_wheel, active)
+            && let Some(handler) = tool.handlers.on_wheel.as_ref()
+        {
+            let handled = handler(cx, cx2, wheel);
+            if handled {
+                cx.request_redraw();
             }
+            return handled;
+        }
 
-            for tool in tools_wheel.iter() {
-                let Some(handler) = tool.handlers.on_wheel.as_ref() else {
-                    continue;
-                };
-                let handled = handler(host, action_cx, cx2, wheel);
-                if handled {
-                    host.request_redraw(action_cx.window);
-                    return true;
-                }
+        for tool in tools_wheel.iter() {
+            let Some(handler) = tool.handlers.on_wheel.as_ref() else {
+                continue;
+            };
+            let handled = handler(cx, cx2, wheel);
+            if handled {
+                cx.request_redraw();
+                return true;
             }
-            false
-        },
-    );
+        }
+        false
+    });
 
     let tools_pinch = tools.clone();
     let view_model_c = view_model.clone();
     let active_tool_model_c = active_tool_model.clone();
-    let on_tool_pinch: OnPinchGesture = Arc::new(
-        move |host: &mut dyn fret_ui::action::UiPointerActionHost, action_cx, pinch| {
-            let view = host
-                .models_mut()
-                .read(&view_model_c, |v| *v)
-                .ok()
-                .unwrap_or_default();
-            let bounds = host.bounds();
-            let cx2 = compute_tool_cx(
-                view,
-                bounds,
-                pinch.position,
-                pinch.pixels_per_point,
-                pinch.modifiers,
-            );
+    let on_tool_pinch: OnPinchGesture = Arc::new(move |cx: &mut PointerActionCx<'_>, pinch| {
+        let view = cx.read_model(&view_model_c, |v| *v).unwrap_or_default();
+        let bounds = cx.bounds();
+        let cx2 = compute_tool_cx(
+            view,
+            bounds,
+            pinch.position,
+            pinch.pixels_per_point,
+            pinch.modifiers,
+        );
 
-            let active = host
-                .models_mut()
-                .read(&active_tool_model_c, |t| *t)
-                .ok()
-                .flatten();
-            if let Some(active) = active
-                && let Some(tool) = tool_by_id(&tools_pinch, active)
-                && let Some(handler) = tool.handlers.on_pinch.as_ref()
-            {
-                let handled = handler(host, action_cx, cx2, pinch);
-                if handled {
-                    host.request_redraw(action_cx.window);
-                }
-                return handled;
+        let active = cx.read_model(&active_tool_model_c, |t| *t).flatten();
+        if let Some(active) = active
+            && let Some(tool) = tool_by_id(&tools_pinch, active)
+            && let Some(handler) = tool.handlers.on_pinch.as_ref()
+        {
+            let handled = handler(cx, cx2, pinch);
+            if handled {
+                cx.request_redraw();
             }
+            return handled;
+        }
 
-            for tool in tools_pinch.iter() {
-                let Some(handler) = tool.handlers.on_pinch.as_ref() else {
-                    continue;
-                };
-                let handled = handler(host, action_cx, cx2, pinch);
-                if handled {
-                    host.request_redraw(action_cx.window);
-                    return true;
-                }
+        for tool in tools_pinch.iter() {
+            let Some(handler) = tool.handlers.on_pinch.as_ref() else {
+                continue;
+            };
+            let handled = handler(cx, cx2, pinch);
+            if handled {
+                cx.request_redraw();
+                return true;
             }
-            false
-        },
-    );
+        }
+        false
+    });
 
     let tools_paint = tools.clone();
     let paint_view = view_value;

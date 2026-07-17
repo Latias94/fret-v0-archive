@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
+use fret_ui::ElementContext;
 use fret_ui::element::AnyElement;
 use fret_ui::scroll::ScrollHandle;
-use fret_ui::{ElementContext, UiHost};
 
 use super::body;
 use crate::imui::{TableColumn, TableHeaderResponse, TableOptions};
@@ -10,8 +10,8 @@ use cells::build_header_cells;
 
 mod cells;
 
-pub(super) fn render_table_header<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn render_table_header(
+    cx: &mut ElementContext<'_>,
     id: &str,
     columns: &[TableColumn],
     column_test_id_suffixes: &[String],

@@ -77,8 +77,8 @@ fn render_demo_audio_player(
         .volume_model(volume.clone())
         .on_seek_to(Arc::new({
             let time = time.clone();
-            move |host, _action_cx, next| {
-                let _ = host.models_mut().update(&time, |values| {
+            move |host, next| {
+                let _ = host.update_model(&time, |values| {
                     if let Some(first) = values.first_mut() {
                         *first = next.max(0.0);
                     }

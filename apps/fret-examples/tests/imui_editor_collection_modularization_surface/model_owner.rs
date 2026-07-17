@@ -25,8 +25,8 @@ pub(super) fn assert_model_owner_boundary(
     }
 
     for needle in [
-        "pub(super) struct ProofCollectionModelOwner<'a>",
-        "models: &'a mut ModelStore",
+        "pub(super) struct ProofCollectionModelOwner<'a, M>",
+        "models: &'a mut M",
         "fn update<T: Any, R>(",
         "pub(super) fn apply_duplicate(",
         "pub(super) fn apply_delete(",

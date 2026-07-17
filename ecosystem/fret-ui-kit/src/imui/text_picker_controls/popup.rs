@@ -1,5 +1,3 @@
-use fret_ui::UiHost;
-
 use super::super::UiWriterImUiFacadeExt;
 
 mod item;
@@ -13,7 +11,7 @@ use keyboard::install_popup_keyboard_handler_if_needed;
 use result::PreparedTextPickerPopupResult;
 pub(super) use types::{InputTextPickerPopupInput, InputTextPickerPopupResult};
 
-pub(super) fn render_text_picker_popup<H: UiHost, W: UiWriterImUiFacadeExt<H> + ?Sized>(
+pub(super) fn render_text_picker_popup<H, W: UiWriterImUiFacadeExt<H> + ?Sized>(
     ui: &mut W,
     input: InputTextPickerPopupInput<'_>,
 ) -> InputTextPickerPopupResult {

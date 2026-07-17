@@ -11,6 +11,12 @@ pub enum RunnerError {
     #[error(transparent)]
     AssetStartup(#[from] crate::assets::AssetStartupPlanError),
 
+    #[error(transparent)]
+    Resource(#[from] fret_runtime::resource::ResourceError),
+
+    #[error(transparent)]
+    FontStartup(#[from] crate::runner::font_catalog::FontStartupError),
+
     #[error("wgpu context is not initialized")]
     WgpuNotInitialized,
 

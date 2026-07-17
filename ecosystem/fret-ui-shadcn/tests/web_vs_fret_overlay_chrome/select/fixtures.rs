@@ -46,10 +46,7 @@ struct SelectOverlayChromeCase {
     theme: Option<WebThemeName>,
 }
 
-fn build_select_simple_scrollable(
-    cx: &mut ElementContext<'_, App>,
-    open: &Model<bool>,
-) -> AnyElement {
+fn build_select_simple_scrollable(cx: &mut ElementContext<'_>, open: &Model<bool>) -> AnyElement {
     let value: Model<Option<Arc<str>>> = cx.app.models_mut().insert(None);
     shadcn::Select::new(value, open.clone())
         .a11y_label("Select")

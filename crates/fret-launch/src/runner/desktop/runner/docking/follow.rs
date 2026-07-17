@@ -34,8 +34,13 @@ impl<D: WinitAppDriver> WinitRunner<D> {
 
         let settings = self
             .app
-            .global::<fret_runtime::DockingInteractionSettings>()
-            .copied()
+            .read_optional_resource(
+                self.app.app_scope(),
+                fret_runtime::ui_resources::DOCKING_INTERACTION_SETTINGS,
+                |settings| *settings,
+            )
+            .ok()
+            .flatten()
             .unwrap_or_default();
         let want_transparent_payload = settings.transparent_payload_during_follow
             || env_flag_is_true("FRET_DOCK_TEAROFF_TRANSPARENT_PAYLOAD");
@@ -141,8 +146,8 @@ impl<D: WinitAppDriver> WinitRunner<D> {
             } else {
                 fret_runtime::WindowOpacity(255)
             };
-            self.app.push_effect(fret_app::Effect::Window(
-                fret_app::WindowRequest::SetStyle {
+            self.app.push_effect(fret_runtime::Effect::Window(
+                fret_runtime::WindowRequest::SetStyle {
                     window,
                     style: fret_runtime::WindowStyleRequest {
                         hit_test: Some(if want_transparent_payload {
@@ -239,8 +244,8 @@ impl<D: WinitAppDriver> WinitRunner<D> {
             .unwrap_or_default();
 
         if follow.transparent_payload_applied {
-            self.app.push_effect(fret_app::Effect::Window(
-                fret_app::WindowRequest::SetStyle {
+            self.app.push_effect(fret_runtime::Effect::Window(
+                fret_runtime::WindowRequest::SetStyle {
                     window: follow.window,
                     style: fret_runtime::WindowStyleRequest {
                         hit_test: Some(fret_runtime::WindowHitTestRequestV1::Normal),
@@ -261,8 +266,8 @@ impl<D: WinitAppDriver> WinitRunner<D> {
             if caps.ui.window_z_level != fret_runtime::WindowZLevelQuality::None
                 && follow.always_on_top_applied
             {
-                self.app.push_effect(fret_app::Effect::Window(
-                    fret_app::WindowRequest::SetStyle {
+                self.app.push_effect(fret_runtime::Effect::Window(
+                    fret_runtime::WindowRequest::SetStyle {
                         window: follow.window,
                         style: fret_runtime::WindowStyleRequest {
                             z_level: Some(fret_runtime::WindowZLevel::Normal),

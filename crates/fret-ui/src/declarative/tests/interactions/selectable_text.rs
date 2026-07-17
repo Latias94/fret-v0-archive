@@ -3,7 +3,7 @@ use super::*;
 #[test]
 fn selectable_text_drag_autoscrolls_scroll_container() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -118,7 +118,7 @@ fn selectable_text_drag_autoscrolls_scroll_container() {
 #[test]
 fn selectable_text_drag_autoscrolls_horizontal_scroll_container() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -249,7 +249,7 @@ fn selectable_text_drag_autoscrolls_horizontal_scroll_container() {
 #[test]
 fn selectable_text_double_and_triple_click_select() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -436,7 +436,7 @@ fn selectable_text_records_interactive_span_bounds_after_paint() {
     }
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -507,7 +507,7 @@ fn selectable_text_double_click_respects_window_text_boundary_mode_under_render_
             },
         );
 
-        let mut ui: UiTree<TestHost> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         let window = AppWindowId::default();
         ui.set_window(window);
         ui.set_debug_enabled(true);
@@ -593,7 +593,7 @@ fn selectable_text_double_click_respects_window_text_boundary_mode_under_scroll_
         },
     );
 
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -721,7 +721,7 @@ fn selectable_text_ctrl_arrow_word_navigation_respects_window_text_boundary_mode
             },
         );
 
-        let mut ui: UiTree<TestHost> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         let window = AppWindowId::default();
         ui.set_window(window);
         ui.set_debug_enabled(true);
@@ -836,7 +836,7 @@ fn selectable_text_ctrl_arrow_word_navigation_respects_window_text_boundary_mode
 #[test]
 fn selectable_text_pointer_down_requests_focus() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -897,7 +897,7 @@ fn selectable_text_double_click_sets_primary_selection_when_enabled() {
     caps.clipboard.primary_text = true;
     app.set_global(caps);
 
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -1130,7 +1130,7 @@ fn selectable_text_arrow_up_down_uses_preferred_x_across_lines() {
     }
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -1315,7 +1315,7 @@ fn selectable_text_interactive_span_activates_on_click() {
     }
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -1341,13 +1341,8 @@ fn selectable_text_interactive_span_activates_on_click() {
             vec![cx.selectable_text_with_id_props(|cx, id| {
                 cx.selectable_text_on_activate_span_for(
                     id,
-                    Arc::new(|host, action_cx, _reason, activation| {
-                        let token = host.next_clipboard_token();
-                        host.push_effect(Effect::ClipboardWriteText {
-                            window: action_cx.window,
-                            token,
-                            text: activation.tag.to_string(),
-                        });
+                    Arc::new(|action_cx, _reason, activation| {
+                        action_cx.write_clipboard_text(activation.tag.to_string());
                     }),
                 );
 
@@ -1489,7 +1484,7 @@ fn selectable_text_interactive_span_does_not_activate_on_drag_selection() {
     }
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -1515,13 +1510,8 @@ fn selectable_text_interactive_span_does_not_activate_on_drag_selection() {
             vec![cx.selectable_text_with_id_props(|cx, id| {
                 cx.selectable_text_on_activate_span_for(
                     id,
-                    Arc::new(|host, action_cx, _reason, activation| {
-                        let token = host.next_clipboard_token();
-                        host.push_effect(Effect::ClipboardWriteText {
-                            window: action_cx.window,
-                            token,
-                            text: activation.tag.to_string(),
-                        });
+                    Arc::new(|action_cx, _reason, activation| {
+                        action_cx.write_clipboard_text(activation.tag.to_string());
                     }),
                 );
 
@@ -1678,7 +1668,7 @@ fn selectable_text_interactive_span_activates_on_enter() {
     }
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -1704,13 +1694,8 @@ fn selectable_text_interactive_span_activates_on_enter() {
             vec![cx.selectable_text_with_id_props(|cx, id| {
                 cx.selectable_text_on_activate_span_for(
                     id,
-                    Arc::new(|host, action_cx, _reason, activation| {
-                        let token = host.next_clipboard_token();
-                        host.push_effect(Effect::ClipboardWriteText {
-                            window: action_cx.window,
-                            token,
-                            text: activation.tag.to_string(),
-                        });
+                    Arc::new(|action_cx, _reason, activation| {
+                        action_cx.write_clipboard_text(activation.tag.to_string());
                     }),
                 );
 
@@ -1775,7 +1760,7 @@ fn selectable_text_interactive_span_activates_on_enter() {
 #[test]
 fn selectable_text_sets_active_text_selection() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -1852,14 +1837,14 @@ fn selectable_text_set_text_selection_ignores_stale_detached_node_entry() {
 
     struct DetachedDummy;
 
-    impl<H: UiHost> Widget<H> for DetachedDummy {
-        fn layout(&mut self, _cx: &mut LayoutCx<'_, H>) -> Size {
+    impl Widget for DetachedDummy {
+        fn layout(&mut self, _cx: &mut LayoutCx<'_>) -> Size {
             Size::new(Px(0.0), Px(0.0))
         }
     }
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -1952,7 +1937,7 @@ fn selectable_text_set_text_selection_ignores_stale_detached_node_entry() {
 #[test]
 fn selectable_text_copy_availability_requires_selection() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -2014,7 +1999,7 @@ fn selectable_text_copy_availability_respects_clipboard_capabilities() {
         },
         ..fret_runtime::PlatformCapabilities::default()
     });
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);

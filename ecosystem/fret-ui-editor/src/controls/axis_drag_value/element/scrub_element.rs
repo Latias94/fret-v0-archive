@@ -4,9 +4,9 @@ use std::sync::{Arc, Mutex};
 
 use fret_core::Color;
 use fret_runtime::Model;
-use fret_ui::action::{ActionCx, PointerDownCx, PressablePointerDownResult, UiActionHost};
+use fret_ui::ElementContext;
+use fret_ui::action::{ActionCx, PointerDownCx, PressablePointerDownResult};
 use fret_ui::element::{AnyElement, LayoutStyle};
-use fret_ui::{ElementContext, UiHost};
 
 use crate::primitives::chrome::ResolvedEditorFrameChrome;
 use crate::primitives::drag_value_core::DragValueScalar;
@@ -50,13 +50,12 @@ pub(super) struct AxisDragValueScrubElementArgs<T> {
     pub(super) scrub_reset_test_id: Option<Arc<str>>,
 }
 
-pub(super) fn axis_drag_value_scrub_element<T, H>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn axis_drag_value_scrub_element<T>(
+    cx: &mut ElementContext<'_>,
     args: AxisDragValueScrubElementArgs<T>,
 ) -> AnyElement
 where
     T: DragValueScalar + Default,
-    H: UiHost,
 {
     let AxisDragValueScrubElementArgs {
         state,
@@ -91,10 +90,10 @@ where
     scrub_opts.constraints = constraints;
 
     let model_for_change = model.clone();
-    let on_change_live: Arc<dyn Fn(&mut dyn UiActionHost, ActionCx, T) + 'static> =
-        Arc::new(move |host, action_cx, next| {
-            let _ = host.models_mut().update(&model_for_change, |v| *v = next);
-            host.request_redraw(action_cx.window);
+    let on_change_live: Arc<dyn for<'a> Fn(&mut ActionCx<'a>, T) + 'static> =
+        Arc::new(move |host, next| {
+            let _ = host.update_model(&model_for_change, |v| *v = next);
+            host.request_redraw();
         });
 
     let state_for_scrub_record = state.clone();
@@ -105,18 +104,16 @@ where
     let on_outcome_for_scrub_cancel = on_outcome.clone();
     let value_text_for_scrub = value_text.clone();
     DragValueCore::new(value, on_change_live)
-        .on_commit(Some(Arc::new(move |host, action_cx| {
+        .on_commit(Some(Arc::new(move |host| {
             emit_axis_drag_value_outcome(
                 host,
-                action_cx,
                 on_outcome_for_scrub_commit.as_ref(),
                 AxisDragValueOutcome::Committed,
             );
         })))
-        .on_cancel(Some(Arc::new(move |host, action_cx| {
+        .on_cancel(Some(Arc::new(move |host| {
             emit_axis_drag_value_outcome(
                 host,
-                action_cx,
                 on_outcome_for_scrub_cancel.as_ref(),
                 AxisDragValueOutcome::Canceled,
             );
@@ -132,26 +129,24 @@ where
 
             let state_for_double_click = state_for_scrub_record.clone();
             let focus_handoff_for_double_click = focus_handoff_for_double_click.clone();
-            cx.pressable_add_on_pointer_down(Arc::new(
-                move |host, action_cx, down: PointerDownCx| {
-                    if down.click_count < 2 {
-                        return PressablePointerDownResult::Continue;
-                    }
-                    let mut st = state_for_double_click
+            cx.pressable_add_on_pointer_down(Arc::new(move |host, down: PointerDownCx| {
+                if down.click_count < 2 {
+                    return PressablePointerDownResult::Continue;
+                }
+                let mut st = state_for_double_click
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner());
+                st.mode = AxisDragValueMode::Typing;
+                st.seen_input_focus = false;
+                {
+                    let mut handoff = focus_handoff_for_double_click
                         .lock()
                         .unwrap_or_else(|e| e.into_inner());
-                    st.mode = AxisDragValueMode::Typing;
-                    st.seen_input_focus = false;
-                    {
-                        let mut handoff = focus_handoff_for_double_click
-                            .lock()
-                            .unwrap_or_else(|e| e.into_inner());
-                        arm_numeric_text_entry_focus_handoff(&mut handoff);
-                    }
-                    host.request_redraw(action_cx.window);
-                    PressablePointerDownResult::SkipDefaultAndStopPropagation
-                },
-            ));
+                    arm_numeric_text_entry_focus_handoff(&mut handoff);
+                }
+                host.request_redraw();
+                PressablePointerDownResult::SkipDefaultAndStopPropagation
+            }));
 
             let scrub_frame = axis_drag_value_scrub_frame(
                 cx,

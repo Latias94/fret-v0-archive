@@ -9,7 +9,7 @@ use fret_core::{
     semantics::SemanticsNode,
 };
 use fret_icons::ids;
-use fret_runtime::{Model, ModelHost, PlatformCapabilities};
+use fret_runtime::{Model, PlatformCapabilities};
 use fret_ui::{UiTree, declarative};
 use fret_ui_material3::tokens::v30::{DynamicVariant, SchemeMode};
 use fret_ui_material3::{List, ListItem};
@@ -17,7 +17,7 @@ use fret_ui_material3::{List, ListItem};
 mod support;
 
 use support::events::{key_down, key_up};
-use support::host::{FakeUiServices, TestHost};
+use support::host::{Application, FakeUiServices};
 use support::layout::{semantics_node_id_by_test_id, with_padding};
 use support::theme::apply_material_theme;
 
@@ -29,8 +29,8 @@ fn bounds() -> Rect {
 }
 
 fn render_list(
-    ui: &mut UiTree<TestHost>,
-    app: &mut TestHost,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn UiServices,
     window: AppWindowId,
     selected: &'static str,
@@ -52,8 +52,8 @@ fn render_list(
 }
 
 fn render_list_with_model(
-    ui: &mut UiTree<TestHost>,
-    app: &mut TestHost,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn UiServices,
     window: AppWindowId,
     model: Model<Arc<str>>,
@@ -76,8 +76,8 @@ fn render_list_with_model(
 }
 
 fn dispatch_key_pair(
-    ui: &mut UiTree<TestHost>,
-    app: &mut TestHost,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn UiServices,
     key: KeyCode,
 ) {
@@ -85,12 +85,7 @@ fn dispatch_key_pair(
     ui.dispatch_event(app, services, &key_up(key));
 }
 
-fn live_test_id_bounds(
-    ui: &UiTree<TestHost>,
-    app: &TestHost,
-    window: AppWindowId,
-    id: &str,
-) -> Rect {
+fn live_test_id_bounds(ui: &UiTree, app: &Application, window: AppWindowId, id: &str) -> Rect {
     fret_ui::declarative::live_test_id_matches_for_window(app, window, id)
         .into_iter()
         .find_map(|m| {
@@ -101,8 +96,8 @@ fn live_test_id_bounds(
 }
 
 fn live_test_id_visual_bounds(
-    ui: &UiTree<TestHost>,
-    app: &TestHost,
+    ui: &UiTree,
+    app: &Application,
     window: AppWindowId,
     id: &str,
 ) -> Rect {
@@ -112,12 +107,7 @@ fn live_test_id_visual_bounds(
         .unwrap_or_else(|| panic!("expected live visual bounds for test_id {id}"))
 }
 
-fn live_test_id_exists(
-    ui: &UiTree<TestHost>,
-    app: &TestHost,
-    window: AppWindowId,
-    id: &str,
-) -> bool {
+fn live_test_id_exists(ui: &UiTree, app: &Application, window: AppWindowId, id: &str) -> bool {
     fret_ui::declarative::live_test_id_matches_for_window(app, window, id)
         .into_iter()
         .any(|m| {
@@ -125,7 +115,7 @@ fn live_test_id_exists(
         })
 }
 
-fn semantics_node<'a>(ui: &'a UiTree<TestHost>, test_id: &str) -> &'a SemanticsNode {
+fn semantics_node<'a>(ui: &'a UiTree, test_id: &str) -> &'a SemanticsNode {
     ui.semantics_snapshot()
         .and_then(|snapshot| {
             snapshot
@@ -136,7 +126,7 @@ fn semantics_node<'a>(ui: &'a UiTree<TestHost>, test_id: &str) -> &'a SemanticsN
         .unwrap_or_else(|| panic!("expected semantics node for test_id {test_id}"))
 }
 
-fn focused_test_id(ui: &UiTree<TestHost>) -> Option<String> {
+fn focused_test_id(ui: &UiTree) -> Option<String> {
     let focus = ui.focus()?;
     ui.semantics_snapshot().and_then(|snapshot| {
         snapshot
@@ -147,7 +137,7 @@ fn focused_test_id(ui: &UiTree<TestHost>) -> Option<String> {
     })
 }
 
-fn selected_value(app: &TestHost, model: &Model<Arc<str>>) -> String {
+fn selected_value(app: &Application, model: &Model<Arc<str>>) -> String {
     app.models()
         .get_cloned(model)
         .expect("selected value model exists")
@@ -187,13 +177,13 @@ fn assert_bounds_close(actual: Rect, expected: Rect, context: &str) {
 
 #[test]
 fn list_semantics_expose_collection_selection_and_disabled_state() {
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     render_list(
@@ -240,13 +230,13 @@ fn list_semantics_expose_collection_selection_and_disabled_state() {
 
 #[test]
 fn list_two_line_item_uses_material_height_and_slot_part_ids() {
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     render_list(
@@ -300,13 +290,13 @@ fn list_two_line_item_uses_material_height_and_slot_part_ids() {
 
 #[test]
 fn list_overline_and_supporting_item_uses_material_three_line_height() {
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     render_list(
@@ -344,13 +334,13 @@ fn list_overline_and_supporting_item_uses_material_three_line_height() {
 
 #[test]
 fn list_roving_focus_skips_disabled_items_and_updates_selection() {
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let selected = app.models_mut().insert(Arc::<str>::from("alpha"));
@@ -420,13 +410,13 @@ fn list_roving_focus_skips_disabled_items_and_updates_selection() {
 
 #[test]
 fn list_roving_respects_loop_navigation_false() {
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let selected = app.models_mut().insert(Arc::<str>::from("alpha"));
@@ -505,13 +495,13 @@ fn list_roving_respects_loop_navigation_false() {
 
 #[test]
 fn list_disabled_selected_value_falls_back_to_first_enabled_tab_stop() {
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     render_list(

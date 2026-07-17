@@ -3,21 +3,20 @@ use super::*;
 use std::sync::Arc;
 
 use super::super::{CollapsingHeaderOptions, TreeNodeOptions, UiWriterImUiFacadeExt};
-use fret_app::App;
 use fret_authoring::UiWriter;
 use fret_core::{AppWindowId, Color, Point, Px, Rect, SemanticsRole, Size, TextOverflow, TextWrap};
-use fret_ui::UiHost;
+use fret_runtime::Application;
 use fret_ui::element::{AnyElement, ElementKind, Length, PressableProps, PressableState};
 use fret_ui::elements;
 use fret_ui::{ElementContext, Theme, ThemeConfig};
 
-struct TestWriter<'cx, 'a, H: UiHost> {
-    cx: &'cx mut ElementContext<'a, H>,
+struct TestWriter<'cx, 'a> {
+    cx: &'cx mut ElementContext<'a>,
     out: &'cx mut Vec<AnyElement>,
 }
 
-impl<'cx, 'a, H: UiHost> UiWriter<H> for TestWriter<'cx, 'a, H> {
-    fn with_cx_mut<R>(&mut self, f: impl FnOnce(&mut ElementContext<'_, H>) -> R) -> R {
+impl<'cx, 'a> UiWriter<Application> for TestWriter<'cx, 'a> {
+    fn with_cx_mut<R>(&mut self, f: impl FnOnce(&mut ElementContext<'_>) -> R) -> R {
         f(self.cx)
     }
 

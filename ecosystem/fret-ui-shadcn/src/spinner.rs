@@ -6,7 +6,7 @@ use fret_icons::{IconId, ids};
 use fret_ui::element::{
     AnyElement, LayoutStyle, Length, SemanticsDecoration, SvgIconProps, VisualTransformProps,
 };
-use fret_ui::{ElementContext, SvgSource, Theme, UiHost};
+use fret_ui::{ElementContext, SvgSource, Theme};
 use fret_ui_kit::declarative::icon as icon_runtime;
 use fret_ui_kit::declarative::motion;
 use fret_ui_kit::declarative::style as decl_style;
@@ -69,7 +69,7 @@ impl Spinner {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).snapshot();
 
         let base_layout = LayoutRefinement::default()
@@ -144,8 +144,8 @@ impl Spinner {
 mod tests {
     use super::*;
 
-    use fret_app::App;
     use fret_core::{AppWindowId, Point, Px, Rect, Size, Transform2D, WindowFrameClockService};
+    use fret_runtime::Application;
     use fret_runtime::{FrameId, TickId};
     use fret_ui::element::{ElementKind, Length};
     use fret_ui::elements;
@@ -164,7 +164,7 @@ mod tests {
     #[test]
     fn spinner_defaults_to_size_4_and_has_loading_semantics() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         crate::shadcn_themes::apply_shadcn_new_york(
             &mut app,
             crate::shadcn_themes::ShadcnBaseColor::Slate,
@@ -202,7 +202,7 @@ mod tests {
     #[test]
     fn spinner_rotation_advances_with_fixed_delta_and_respects_reduced_motion() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         app.with_global_mut(WindowFrameClockService::default, |svc, _app| {
             svc.set_fixed_delta(window, Some(Duration::from_millis(16)));

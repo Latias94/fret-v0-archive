@@ -5,7 +5,7 @@ use fret_runtime::Model;
 use fret_ui::element::{
     AnyElement, CrossAlign, FlexProps, LayoutStyle, Length, MainAlign, MarginEdge, SpacingLength,
 };
-use fret_ui::{ElementContext, Invalidation, Theme, UiHost};
+use fret_ui::{ElementContext, Invalidation, Theme};
 
 use crate::primitives::colors::editor_invalid_foreground;
 use crate::primitives::readout::editor_status_badge_text_props;
@@ -20,8 +20,8 @@ pub(super) struct ColorEditRootLayoutArgs {
     pub(super) control_height: Px,
 }
 
-pub(super) fn color_edit_root_layout<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn color_edit_root_layout(
+    cx: &mut ElementContext<'_>,
     args: ColorEditRootLayoutArgs,
 ) -> AnyElement {
     let ColorEditRootLayoutArgs {

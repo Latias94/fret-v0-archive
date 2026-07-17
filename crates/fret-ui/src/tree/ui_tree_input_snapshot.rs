@@ -1,6 +1,6 @@
 use super::*;
 
-impl<H: UiHost> UiTree<H> {
+impl UiTree {
     pub fn captured_for(&self, pointer_id: PointerId) -> Option<NodeId> {
         self.captured.get(&pointer_id).copied()
     }

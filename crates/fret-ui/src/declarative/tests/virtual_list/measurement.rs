@@ -3,7 +3,7 @@ use super::*;
 #[test]
 fn virtual_list_skips_redundant_measures_for_clean_measured_rows() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     let scroll_handle = crate::scroll::VirtualListScrollHandle::new();
@@ -14,7 +14,7 @@ fn virtual_list_skips_redundant_measures_for_clean_measured_rows() {
     );
     let mut text = FakeTextService::default();
 
-    fn row<H: UiHost>(cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn row(cx: &mut ElementContext<'_>) -> AnyElement {
         let mut style = crate::element::LayoutStyle::default();
         style.size.height = crate::element::Length::Px(Px(10.0));
         cx.container(
@@ -26,8 +26,8 @@ fn virtual_list_skips_redundant_measures_for_clean_measured_rows() {
         )
     }
 
-    fn build_list<H: UiHost>(
-        cx: &mut ElementContext<'_, H>,
+    fn build_list(
+        cx: &mut ElementContext<'_>,
         scroll_handle: &crate::scroll::VirtualListScrollHandle,
     ) -> AnyElement {
         let options = crate::element::VirtualListOptions::new(Px(10.0), 0);
@@ -120,7 +120,7 @@ fn virtual_list_skips_redundant_measures_for_clean_measured_rows() {
 #[test]
 fn virtual_list_measurement_updates_preserve_scroll_anchor_under_overscan() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     let scroll_handle = crate::scroll::VirtualListScrollHandle::new();
@@ -132,7 +132,7 @@ fn virtual_list_measurement_updates_preserve_scroll_anchor_under_overscan() {
     );
     let mut text = FakeTextService::default();
 
-    fn row_with_height<H: UiHost>(cx: &mut ElementContext<'_, H>, height: Px) -> AnyElement {
+    fn row_with_height(cx: &mut ElementContext<'_>, height: Px) -> AnyElement {
         let mut style = crate::element::LayoutStyle::default();
         style.size.height = crate::element::Length::Px(height);
         cx.container(
@@ -247,7 +247,7 @@ fn virtual_list_measurement_updates_preserve_scroll_anchor_under_overscan() {
 #[test]
 fn auto_height_virtual_list_len_growth_reflows_following_siblings() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     let scroll_handle = crate::scroll::VirtualListScrollHandle::new();
@@ -259,7 +259,7 @@ fn auto_height_virtual_list_len_growth_reflows_following_siblings() {
     let mut text = FakeTextService::default();
     let mut len = 3;
 
-    fn fixed_row<H: UiHost>(cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn fixed_row(cx: &mut ElementContext<'_>) -> AnyElement {
         let mut style = crate::element::LayoutStyle::default();
         style.size.width = crate::element::Length::Fill;
         style.size.height = crate::element::Length::Px(Px(10.0));
@@ -272,7 +272,7 @@ fn auto_height_virtual_list_len_growth_reflows_following_siblings() {
         )
     }
 
-    fn following_sibling<H: UiHost>(cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn following_sibling(cx: &mut ElementContext<'_>) -> AnyElement {
         let mut style = crate::element::LayoutStyle::default();
         style.size.width = crate::element::Length::Fill;
         style.size.height = crate::element::Length::Px(Px(20.0));
@@ -285,7 +285,7 @@ fn auto_height_virtual_list_len_growth_reflows_following_siblings() {
         )
     }
 
-    let mut render = |ui: &mut UiTree<TestHost>, app: &mut TestHost, len: usize| {
+    let mut render = |ui: &mut UiTree, app: &mut TestHost, len: usize| {
         let root = render_root(
             ui,
             app,

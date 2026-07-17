@@ -13,7 +13,6 @@ default-run = "fret-minimal"
 
 [dependencies]
 anyhow.workspace = true
-fret-app = { path = "../../crates/fret-app" }
 fret-bootstrap = { path = "../../ecosystem/fret-bootstrap", features = ["ui-app-driver"] }
 fret-core = { path = "../../crates/fret-core" }
 fret-runtime = { path = "../../crates/fret-runtime" }

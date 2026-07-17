@@ -32,8 +32,8 @@ impl PhaseLogWidget {
     }
 }
 
-impl<H: UiHost> Widget<H> for PhaseLogWidget {
-    fn event_capture(&mut self, cx: &mut EventCx<'_, H>, event: &Event) {
+impl Widget for PhaseLogWidget {
+    fn event_capture(&mut self, cx: &mut EventCx<'_>, event: &Event) {
         match event {
             Event::Pointer(
                 PointerEvent::Down { .. }
@@ -54,7 +54,7 @@ impl<H: UiHost> Widget<H> for PhaseLogWidget {
         }
     }
 
-    fn event(&mut self, cx: &mut EventCx<'_, H>, event: &Event) {
+    fn event(&mut self, cx: &mut EventCx<'_>, event: &Event) {
         match event {
             Event::Pointer(
                 PointerEvent::Down { .. }
@@ -71,14 +71,14 @@ impl<H: UiHost> Widget<H> for PhaseLogWidget {
         self.log.push(cx.input_ctx.dispatch_phase, self.name);
     }
 
-    fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+    fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
         for &child in cx.children {
             let _ = cx.layout_in(child, cx.bounds);
         }
         cx.available
     }
 
-    fn paint(&mut self, cx: &mut PaintCx<'_, H>) {
+    fn paint(&mut self, cx: &mut PaintCx<'_>) {
         for &child in cx.children {
             cx.paint(child, cx.bounds);
         }
@@ -91,7 +91,7 @@ fn setup_ui(
     root_stop_in_capture: bool,
 ) -> (
     crate::test_host::TestHost,
-    UiTree<crate::test_host::TestHost>,
+    UiTree,
     FakeUiServices,
     NodeId,
     NodeId,

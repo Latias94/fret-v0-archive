@@ -4,7 +4,7 @@ use fret::router::{
     Router, RouterUpdate, RouterUpdateWithPrefetchIntents, SearchValidationMode,
     collect_invalidated_namespaces, prefetch_intent_query_key,
 };
-use fret_app::{App, CommandId};
+use fret_runtime::{Application, CommandId};
 use fret_core::AppWindowId;
 use fret_query::{QueryPolicy, with_query_client};
 use fret_runtime::WindowCommandEnabledService;
@@ -82,7 +82,7 @@ pub(super) fn build_ui_gallery_page_router() -> Router<UiGalleryRouteId, UiGalle
 }
 
 pub(super) fn apply_page_route_side_effects_via_router(
-    app: &mut App,
+    app: &mut Application,
     window: AppWindowId,
     action: NavigationAction,
     current_page: Arc<str>,
@@ -95,7 +95,7 @@ pub(super) fn apply_page_route_side_effects_via_router(
 
 #[cfg(not(target_arch = "wasm32"))]
 fn sync_gallery_page_history_command_enabled(
-    app: &mut App,
+    app: &mut Application,
     window: AppWindowId,
     history: &UiGalleryHistory,
 ) {
@@ -122,7 +122,7 @@ fn sync_gallery_page_history_command_enabled(
 
 #[cfg(target_arch = "wasm32")]
 fn sync_gallery_page_history_command_enabled(
-    app: &mut App,
+    app: &mut Application,
     window: AppWindowId,
     _history: &UiGalleryHistory,
 ) {
@@ -136,7 +136,7 @@ fn sync_gallery_page_history_command_enabled(
 }
 
 pub(super) fn apply_page_router_update_side_effects(
-    app: &mut App,
+    app: &mut Application,
     window: AppWindowId,
     current_page: Arc<str>,
     router: &mut Router<UiGalleryRouteId, UiGalleryHistory>,

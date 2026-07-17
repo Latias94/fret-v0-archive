@@ -1,5 +1,3 @@
-use fret_ui::UiHost;
-
 use super::item::{InputTextPickerPopupItemInput, render_text_picker_popup_item};
 use super::result::PreparedTextPickerPopupResult;
 use super::types::InputTextPickerPopupInput;
@@ -10,7 +8,7 @@ pub(super) struct TextPickerPopupItemsInput<'a, 'b> {
     pub(super) result: &'b mut PreparedTextPickerPopupResult,
 }
 
-pub(super) fn render_text_picker_popup_items<H: UiHost>(
+pub(super) fn render_text_picker_popup_items<H>(
     ui: &mut ImUiFacade<'_, '_, H>,
     input: TextPickerPopupItemsInput<'_, '_>,
 ) {

@@ -22,12 +22,12 @@ impl Default for InstallConfig {
 }
 
 /// Install the default shadcn app integration into an app.
-pub fn install(app: &mut fret_app::App) {
+pub fn install(app: &mut fret_runtime::Application) {
     install_with(app, InstallConfig::default());
 }
 
 /// Installs the default shadcn theme into the app and stores the configuration in app globals.
-pub fn install_with(app: &mut fret_app::App, config: InstallConfig) {
+pub fn install_with(app: &mut fret_runtime::Application, config: InstallConfig) {
     crate::shadcn_themes::apply_shadcn_new_york(app, config.base_color, config.scheme);
     app.with_global_mut_untracked(InstallConfig::default, |stored, _app| {
         *stored = config;
@@ -36,7 +36,7 @@ pub fn install_with(app: &mut fret_app::App, config: InstallConfig) {
 
 /// Convenience wrapper around [`install_with`].
 pub fn install_with_theme(
-    app: &mut fret_app::App,
+    app: &mut fret_runtime::Application,
     base_color: ShadcnBaseColor,
     scheme: ShadcnColorScheme,
 ) {

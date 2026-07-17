@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
-use fret_app::App;
 use fret_core::{AppWindowId, Color, Rect};
+use fret_runtime::Application;
 use fret_ui::Theme;
 use fret_ui::element::ElementKind;
 use fret_ui::elements::with_element_cx;
@@ -15,7 +15,7 @@ fn mount_numeric_inputs(
     error: Option<Arc<str>>,
     test_id: Option<Arc<str>>,
 ) -> fret_ui::element::AnyElement {
-    let mut app = App::new();
+    let mut app = Application::new();
     let window = AppWindowId::default();
     let current = Color::from_srgb_hex_rgb(0x33_66_99);
     let theme = Theme::global(&app);
@@ -130,7 +130,7 @@ fn single_numeric_input_with_error_keeps_the_flex_shell() {
 
 #[test]
 fn numeric_inputs_do_not_resync_unchanged_unfocused_drafts() {
-    let mut app = App::new();
+    let mut app = Application::new();
     let window = AppWindowId::default();
     let current = Color::from_srgb_hex_rgb(0x33_66_99);
     let theme = Theme::global(&app);

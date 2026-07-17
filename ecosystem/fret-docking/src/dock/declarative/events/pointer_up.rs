@@ -1,7 +1,7 @@
 use super::*;
 
-pub(super) fn handle_pointer_up_event<H: UiHost + 'static>(
-    cx: &mut fret_ui::managed_surface::ManagedSurfaceEventCx<'_, '_, H>,
+pub(super) fn handle_pointer_up_event(
+    cx: &mut fret_ui::managed_surface::ManagedSurfaceEventCx<'_, '_>,
     event: &fret_core::PointerEvent,
     window: AppWindowId,
 ) {
@@ -43,10 +43,15 @@ pub(super) fn handle_pointer_up_event<H: UiHost + 'static>(
             );
             return;
         }
-        let suppress_context_menu = cx
-            .app()
-            .global::<fret_runtime::DockingInteractionSettings>()
-            .copied()
+        let app = cx.app();
+        let suppress_context_menu = app
+            .read_optional_resource(
+                app.app_scope(),
+                fret_runtime::ui_resources::DOCKING_INTERACTION_SETTINGS,
+                |settings| *settings,
+            )
+            .ok()
+            .flatten()
             .unwrap_or_default()
             .suppress_context_menu_during_viewport_capture
             && capture.button == fret_core::MouseButton::Right

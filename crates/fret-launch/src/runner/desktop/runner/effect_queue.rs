@@ -1,9 +1,9 @@
 use std::collections::HashSet;
 
 use crate::runner::streaming_upload::StreamingUploadStats;
-use fret_app::Effect;
 use fret_core::AppWindowId;
 use fret_core::time::Instant;
+use fret_runtime::Effect;
 use winit::event_loop::ActiveEventLoop;
 
 use super::{WinitAppDriver, WinitRunner};

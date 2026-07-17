@@ -82,12 +82,9 @@ const LANG_AR: Lang = Lang {
     next: "التالي",
 };
 
-fn align_inline_start<B>(
-    cx: &mut AppComponentCx<'_>,
-    child: B,
-) -> impl IntoUiElement<fret_app::App> + use<B>
+fn align_inline_start<B>(cx: &mut AppComponentCx<'_>, child: B) -> impl IntoUiElement + use<B>
 where
-    B: IntoUiElement<fret_app::App>,
+    B: IntoUiElement,
 {
     let dir = shadcn::use_direction(cx, None);
     let row =
@@ -104,7 +101,7 @@ fn bottom_controls(
     state: Model<TableState>,
     output: Model<TableViewOutput>,
     lang: Lang,
-) -> impl IntoUiElement<fret_app::App> + use<> {
+) -> impl IntoUiElement + use<> {
     let state_value = cx.watch_model(&state).layout().cloned().unwrap_or_default();
     let output_value = cx
         .watch_model(&output)
@@ -140,8 +137,8 @@ fn bottom_controls(
                 .disabled(!prev_enabled)
                 .on_activate(cx.actions().listen({
                     let state = state.clone();
-                    move |host, _action_cx| {
-                        let _ = host.models_mut().update(&state, |st| {
+                    move |host| {
+                        let _ = host.update_model(&state, |st| {
                             st.pagination.page_index = st.pagination.page_index.saturating_sub(1);
                         });
                     }
@@ -153,8 +150,8 @@ fn bottom_controls(
                 .disabled(!next_enabled)
                 .on_activate(cx.actions().listen({
                     let state = state.clone();
-                    move |host, _action_cx| {
-                        let _ = host.models_mut().update(&state, |st| {
+                    move |host| {
+                        let _ = host.update_model(&state, |st| {
                             st.pagination.page_index = st.pagination.page_index.saturating_add(1);
                         });
                     }

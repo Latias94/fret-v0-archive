@@ -1,7 +1,7 @@
 use std::any::Any;
 
-use fret_runtime::{Model, ModelUpdateError};
-use fret_ui::{ElementContext, Invalidation, UiHost};
+use fret_runtime::{Application, Model, ModelUpdateError};
+use fret_ui::{ElementContext, Invalidation};
 
 /// Ergonomic helpers for observing-and-reading models during declarative rendering.
 ///
@@ -18,9 +18,9 @@ pub trait ModelWatchExt {
     ) -> Self::WatchedModel<'cx, 'm, T>;
 }
 
-impl<'a, H: UiHost> ModelWatchExt for ElementContext<'a, H> {
+impl<'a> ModelWatchExt for ElementContext<'a> {
     type WatchedModel<'cx, 'm, T: Any>
-        = WatchedModel<'cx, 'm, 'a, H, T>
+        = WatchedModel<'cx, 'm, 'a, T>
     where
         Self: 'cx;
 
@@ -42,38 +42,26 @@ impl<'a, H: UiHost> ModelWatchExt for ElementContext<'a, H> {
 /// sugar over the explicit `observe_model(..., Invalidation)` contract, not a new runtime
 /// mechanism.
 pub trait TrackedModelExt<T: Any> {
-    fn watch_in<'cx, 'a, H: UiHost>(
-        &self,
-        cx: &'cx mut ElementContext<'a, H>,
-    ) -> WatchedModel<'cx, '_, 'a, H, T>;
+    fn watch_in<'cx, 'a>(&self, cx: &'cx mut ElementContext<'a>) -> WatchedModel<'cx, '_, 'a, T>;
 
-    fn paint_in<'cx, 'a, H: UiHost>(
-        &self,
-        cx: &'cx mut ElementContext<'a, H>,
-    ) -> WatchedModel<'cx, '_, 'a, H, T> {
+    fn paint_in<'cx, 'a>(&self, cx: &'cx mut ElementContext<'a>) -> WatchedModel<'cx, '_, 'a, T> {
         self.watch_in(cx).paint()
     }
 
-    fn layout_in<'cx, 'a, H: UiHost>(
-        &self,
-        cx: &'cx mut ElementContext<'a, H>,
-    ) -> WatchedModel<'cx, '_, 'a, H, T> {
+    fn layout_in<'cx, 'a>(&self, cx: &'cx mut ElementContext<'a>) -> WatchedModel<'cx, '_, 'a, T> {
         self.watch_in(cx).layout()
     }
 
-    fn hit_test_in<'cx, 'a, H: UiHost>(
+    fn hit_test_in<'cx, 'a>(
         &self,
-        cx: &'cx mut ElementContext<'a, H>,
-    ) -> WatchedModel<'cx, '_, 'a, H, T> {
+        cx: &'cx mut ElementContext<'a>,
+    ) -> WatchedModel<'cx, '_, 'a, T> {
         self.watch_in(cx).hit_test()
     }
 }
 
 impl<T: Any> TrackedModelExt<T> for Model<T> {
-    fn watch_in<'cx, 'a, H: UiHost>(
-        &self,
-        cx: &'cx mut ElementContext<'a, H>,
-    ) -> WatchedModel<'cx, '_, 'a, H, T> {
+    fn watch_in<'cx, 'a>(&self, cx: &'cx mut ElementContext<'a>) -> WatchedModel<'cx, '_, 'a, T> {
         WatchedModel {
             cx,
             model: self,
@@ -83,16 +71,16 @@ impl<T: Any> TrackedModelExt<T> for Model<T> {
 }
 
 #[must_use]
-pub struct WatchedModel<'cx, 'm, 'a, H: UiHost, T: Any> {
-    cx: &'cx mut ElementContext<'a, H>,
+pub struct WatchedModel<'cx, 'm, 'a, T: Any> {
+    cx: &'cx mut ElementContext<'a>,
     model: &'m Model<T>,
     invalidation: Invalidation,
 }
 
-impl<'cx, 'm, 'a, H: UiHost, T: Any> WatchedModel<'cx, 'm, 'a, H, T> {
+impl<'cx, 'm, 'a, T: Any> WatchedModel<'cx, 'm, 'a, T> {
     #[cfg(feature = "state-query")]
     pub(crate) fn new(
-        cx: &'cx mut ElementContext<'a, H>,
+        cx: &'cx mut ElementContext<'a>,
         model: &'m Model<T>,
         invalidation: Invalidation,
     ) -> Self {
@@ -212,7 +200,7 @@ impl<'cx, 'm, 'a, H: UiHost, T: Any> WatchedModel<'cx, 'm, 'a, H, T> {
         self.cx.read_model_ref(self.model, self.invalidation, f)
     }
 
-    pub fn read<R>(self, f: impl FnOnce(&mut H, &T) -> R) -> Result<R, ModelUpdateError> {
+    pub fn read<R>(self, f: impl FnOnce(&mut Application, &T) -> R) -> Result<R, ModelUpdateError> {
         self.cx.read_model(self.model, self.invalidation, f)
     }
 }

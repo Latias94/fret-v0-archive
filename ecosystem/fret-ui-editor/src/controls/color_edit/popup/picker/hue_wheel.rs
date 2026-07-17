@@ -3,9 +3,9 @@ mod path;
 mod ring;
 mod triangle;
 
+use fret_ui::ElementContext;
 use fret_ui::canvas::CanvasPainter;
 use fret_ui::element::{AnyElement, CanvasProps};
-use fret_ui::{ElementContext, UiHost};
 
 use super::super::super::model::{HsvColor, hue_wheel_geometry};
 use super::super::preview::fill_preview_layout;
@@ -14,8 +14,8 @@ use cursor::paint_hue_wheel_cursors;
 use ring::paint_hue_wheel_ring;
 use triangle::paint_hue_wheel_triangle;
 
-pub(in crate::controls::color_edit::popup) fn hue_wheel_canvas<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(in crate::controls::color_edit::popup) fn hue_wheel_canvas(
+    cx: &mut ElementContext<'_>,
     hsv: HsvColor,
 ) -> AnyElement {
     cx.canvas(

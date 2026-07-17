@@ -67,7 +67,7 @@ impl WebDispatcher {
         }
     }
 
-    #[cfg(any(feature = "hotpatch-subsecond", test))]
+    #[cfg(feature = "hotpatch-subsecond")]
     pub(super) fn hot_reload_boundary(&self) {
         if !self.inner.alive.load(Ordering::SeqCst) {
             return;

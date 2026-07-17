@@ -21,10 +21,10 @@ struct BrowserMenuState {
     person: Option<Arc<str>>,
 }
 
-fn trigger_surface<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn trigger_surface(
+    cx: &mut ElementContext<'_>,
     test_id: &'static str,
-) -> impl IntoUiElement<H> + use<H> {
+) -> impl IntoUiElement + use<> {
     let theme = Theme::global(&*cx.app);
     let border = theme.color_token("border");
     let bg = theme.color_token("background");
@@ -150,8 +150,8 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                 )
                 .on_checked_change({
                     let menu_state = menu_state.clone();
-                    move |host, _action_cx, checked| {
-                        let _ = host.models_mut().update(&menu_state, |state| {
+                    move |host, checked| {
+                        let _ = host.update_model(&menu_state, |state| {
                             state.show_bookmarks = checked;
                         });
                     }
@@ -167,8 +167,8 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                 )
                 .on_checked_change({
                     let menu_state = menu_state.clone();
-                    move |host, _action_cx, checked| {
-                        let _ = host.models_mut().update(&menu_state, |state| {
+                    move |host, checked| {
+                        let _ = host.update_model(&menu_state, |state| {
                             state.show_full_urls = checked;
                         });
                     }
@@ -183,10 +183,9 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                 shadcn::ContextMenuRadioGroup::from_value(menu_state_now.person.clone())
                     .on_value_change({
                         let menu_state = menu_state.clone();
-                        move |host, _action_cx, value| {
-                            let _ = host
-                                .models_mut()
-                                .update(&menu_state, |state| state.person = Some(value));
+                        move |host, value| {
+                            let _ =
+                                host.update_model(&menu_state, |state| state.person = Some(value));
                         }
                     })
                     .item(

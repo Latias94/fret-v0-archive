@@ -1,11 +1,10 @@
 use fret_core::{Corners, Edges, Px};
-use fret_ui::UiHost;
 use fret_ui::element::{AnyElement, ContainerProps, CrossAlign, FlexProps, Length, MainAlign};
 
 use super::super::super::super::control_chrome::{self, ImUiControlPalette};
 
-pub(in crate::imui::boolean_controls) fn radio_indicator<H: UiHost>(
-    cx: &mut fret_ui::ElementContext<'_, H>,
+pub(in crate::imui::boolean_controls) fn radio_indicator(
+    cx: &mut fret_ui::ElementContext<'_>,
     palette: ImUiControlPalette,
     selected: bool,
 ) -> AnyElement {

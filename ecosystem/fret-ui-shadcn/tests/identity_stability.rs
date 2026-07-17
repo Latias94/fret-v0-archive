@@ -1,12 +1,12 @@
-use fret_app::App;
 use fret_core::{AppWindowId, Point, Px, Rect, Size};
+use fret_runtime::Application;
 use fret_ui::{ElementContext, ElementRuntime, GlobalElementId};
 use fret_ui_kit::UiExt as _;
 use fret_ui_shadcn::facade as shadcn;
 use shadcn::Button;
 
 fn frame_button_ids(
-    app: &mut App,
+    app: &mut Application,
     runtime: &mut ElementRuntime,
     insert_prefix: bool,
 ) -> Vec<GlobalElementId> {
@@ -14,7 +14,7 @@ fn frame_button_ids(
 }
 
 fn frame_button_ids_for_root(
-    app: &mut App,
+    app: &mut Application,
     runtime: &mut ElementRuntime,
     insert_prefix: bool,
     root_name: &str,
@@ -44,7 +44,7 @@ fn frame_button_ids_for_root(
 }
 
 fn frame_button_ids_via_ui_builder_terminal(
-    app: &mut App,
+    app: &mut Application,
     runtime: &mut ElementRuntime,
     insert_prefix: bool,
 ) -> Vec<GlobalElementId> {
@@ -79,7 +79,7 @@ fn sibling_insertion_does_not_shift_button_ids() {
     //
     // In practice, this avoids "hover/focus/state sticks to the wrong control" bugs when a toolbar
     // or form conditionally inserts controls.
-    let mut app = App::new();
+    let mut app = Application::new();
     let mut runtime = ElementRuntime::new();
 
     let ids_frame_1 = frame_button_ids(&mut app, &mut runtime, false);
@@ -107,7 +107,7 @@ fn sibling_insertion_does_not_shift_button_ids() {
 
 #[test]
 fn sibling_insertion_does_not_shift_button_ids_via_ui_builder_terminal() {
-    let mut app = App::new();
+    let mut app = Application::new();
     let mut runtime = ElementRuntime::new();
 
     let ids_frame_1 = frame_button_ids_via_ui_builder_terminal(&mut app, &mut runtime, false);

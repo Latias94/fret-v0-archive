@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use fret_core::{AppWindowId, Point, Px, Rect, Size, UiServices};
-use fret_runtime::{ModelHost, PlatformCapabilities};
+use fret_runtime::PlatformCapabilities;
 use fret_ui::UiTree;
 
 use super::{MATERIAL3_HEADLESS_SCALE_FACTORS_V1, MATERIAL3_HEADLESS_SCHEMES_V1, scale_segment};
@@ -10,7 +10,7 @@ use crate::support::{
         Material3HeadlessGoldenV1, Material3HeadlessSuiteV1, settle_material3_scene_snapshot_v1,
         snapshot_material3_scene_at_frame_v1, write_or_assert_material3_suite_for_test_v1,
     },
-    host::{FakeUiServices, TestHost},
+    host::{Application, FakeUiServices},
     layout::with_padding,
     theme::apply_material_theme,
 };
@@ -26,13 +26,13 @@ pub(crate) fn run_material3_headless_progress_indicator_suite_goldens_v1() {
             let mode = scheme.mode;
             let variant = scheme.variant;
             let label = scheme.label;
-            let mut app = TestHost::default();
+            let mut app = Application::default();
             app.set_global(PlatformCapabilities::default());
             apply_material_theme(&mut app, mode, variant);
 
             let window = AppWindowId::default();
             let mut services = FakeUiServices;
-            let mut ui: UiTree<TestHost> = UiTree::new();
+            let mut ui: UiTree = UiTree::new();
             ui.set_window(window);
 
             let bounds = Rect::new(
@@ -45,7 +45,7 @@ pub(crate) fn run_material3_headless_progress_indicator_suite_goldens_v1() {
             let progress_100 = app.models_mut().insert(1.0f32);
 
             let render_determinate =
-                |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
+                |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
                     fret_ui::declarative::render_root(
                         ui,
                         app,
@@ -97,7 +97,7 @@ pub(crate) fn run_material3_headless_progress_indicator_suite_goldens_v1() {
                 };
 
             let render_indeterminate =
-                |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
+                |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
                     fret_ui::declarative::render_root(
                         ui,
                         app,
@@ -126,7 +126,7 @@ pub(crate) fn run_material3_headless_progress_indicator_suite_goldens_v1() {
                 };
 
             let render_indeterminate_four_color =
-                |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
+                |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
                     fret_ui::declarative::render_root(
                         ui,
                         app,

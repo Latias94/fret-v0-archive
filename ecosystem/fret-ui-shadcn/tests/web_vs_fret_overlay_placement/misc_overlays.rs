@@ -4,10 +4,10 @@ use fret_ui_shadcn::facade as shadcn;
 #[test]
 fn fret_tooltip_tracks_trigger_when_underlay_scrolls() {
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme(&mut app);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let mut services = StyleAwareServices::default();
@@ -23,7 +23,7 @@ fn fret_tooltip_tracks_trigger_when_underlay_scrolls() {
     let scroll_handle = ScrollHandle::default();
     let trigger_test_id = "scroll-underlay-tooltip-trigger";
 
-    let render = |cx: &mut ElementContext<'_, App>| {
+    let render = |cx: &mut ElementContext<'_>| {
         use shadcn::{Tooltip, TooltipContent, TooltipProvider};
 
         let scroll_handle = scroll_handle.clone();
@@ -250,10 +250,10 @@ fn fret_tooltip_tracks_trigger_when_underlay_scrolls() {
 #[test]
 fn fret_popover_tracks_trigger_when_underlay_scrolls() {
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme(&mut app);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let mut services = StyleAwareServices::default();
@@ -271,7 +271,7 @@ fn fret_popover_tracks_trigger_when_underlay_scrolls() {
 
     let trigger_test_id = "scroll-underlay-popover-trigger";
 
-    let render = |cx: &mut ElementContext<'_, App>, open: &Model<bool>| {
+    let render = |cx: &mut ElementContext<'_>, open: &Model<bool>| {
         use fret_ui_shadcn::facade::{Popover, PopoverContent};
 
         let open = open.clone();
@@ -505,10 +505,10 @@ fn fret_popover_tracks_trigger_when_underlay_scrolls() {
 #[test]
 fn fret_hover_card_tracks_trigger_when_underlay_scrolls() {
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme(&mut app);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let mut services = StyleAwareServices::default();
@@ -525,7 +525,7 @@ fn fret_hover_card_tracks_trigger_when_underlay_scrolls() {
     let trigger_test_id = "scroll-underlay-hover-card-trigger";
     let content_test_id = "scroll-underlay-hover-card-content";
 
-    let render = |cx: &mut ElementContext<'_, App>| {
+    let render = |cx: &mut ElementContext<'_>| {
         use shadcn::{HoverCard, HoverCardContent, HoverCardSide};
 
         let scroll_handle = scroll_handle.clone();

@@ -6,7 +6,7 @@ use fret_core::{
     AppWindowId, Axis, Point, PointerId, Px, Rect, Scene, SceneOp, SemanticsCheckedState,
     SemanticsNode, SemanticsRole, Size, UiServices,
 };
-use fret_runtime::{Model, ModelHost, PlatformCapabilities};
+use fret_runtime::{Model, PlatformCapabilities};
 use fret_ui::UiTree;
 use fret_ui::element::FlexProps;
 use fret_ui_material3::Checkbox;
@@ -15,7 +15,7 @@ use fret_ui_material3::tokens::v30::{DynamicVariant, SchemeMode};
 mod support;
 
 use support::events::{pointer_down, pointer_up};
-use support::host::{FakeUiServices, TestHost};
+use support::host::{Application, FakeUiServices};
 use support::layout::with_padding;
 use support::theme::apply_material_theme;
 
@@ -27,8 +27,8 @@ fn bounds() -> Rect {
 }
 
 fn render_checkbox(
-    ui: &mut UiTree<TestHost>,
-    app: &mut TestHost,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn UiServices,
     window: AppWindowId,
     checked: Model<bool>,
@@ -47,8 +47,8 @@ fn render_checkbox(
 }
 
 fn render_checkbox_matrix(
-    ui: &mut UiTree<TestHost>,
-    app: &mut TestHost,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn UiServices,
     window: AppWindowId,
     checked: Model<bool>,
@@ -85,13 +85,13 @@ fn render_checkbox_matrix(
     ui.layout_all(app, services, bounds, 1.0);
 }
 
-fn paint(ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices) -> Scene {
+fn paint(ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices) -> Scene {
     let mut scene = Scene::default();
     ui.paint_all(app, services, bounds(), &mut scene, 1.0);
     scene
 }
 
-fn semantics_node<'a>(ui: &'a UiTree<TestHost>, test_id: &str) -> &'a SemanticsNode {
+fn semantics_node<'a>(ui: &'a UiTree, test_id: &str) -> &'a SemanticsNode {
     ui.semantics_snapshot()
         .and_then(|snapshot| {
             snapshot
@@ -103,8 +103,8 @@ fn semantics_node<'a>(ui: &'a UiTree<TestHost>, test_id: &str) -> &'a SemanticsN
 }
 
 fn visual_bounds_by_test_id(
-    ui: &UiTree<TestHost>,
-    app: &TestHost,
+    ui: &UiTree,
+    app: &Application,
     window: AppWindowId,
     test_id: &str,
 ) -> Rect {
@@ -127,7 +127,7 @@ fn assert_size(rect: Rect, width: f32, height: f32, label: &str) {
     );
 }
 
-fn checkbox_center(ui: &UiTree<TestHost>, test_id: &str) -> Point {
+fn checkbox_center(ui: &UiTree, test_id: &str) -> Point {
     let node = semantics_node(ui, test_id);
     let bounds = ui
         .debug_node_visual_bounds(node.id)
@@ -158,13 +158,13 @@ fn checkbox_mark_opacity(scene: &Scene) -> f32 {
 
 #[test]
 fn checkbox_semantics_expose_binary_and_mixed_checked_state() {
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let checked = app.models_mut().insert(true);
@@ -207,13 +207,13 @@ fn checkbox_semantics_expose_binary_and_mixed_checked_state() {
 
 #[test]
 fn checkbox_exposes_touch_state_layer_box_and_mark_geometry() {
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let checked = app.models_mut().insert(true);
@@ -246,13 +246,13 @@ fn checkbox_exposes_touch_state_layer_box_and_mark_geometry() {
 
 #[test]
 fn checkbox_checked_mark_animates_after_toggle() {
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let checked = app.models_mut().insert(false);

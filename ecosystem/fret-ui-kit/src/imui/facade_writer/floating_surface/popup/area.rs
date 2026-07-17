@@ -52,7 +52,7 @@ macro_rules! floating_area_surface_methods {
             &mut self,
             area: FloatingAreaContext,
             props: PointerRegionProps,
-            setup: impl FnOnce(&mut ElementContext<'_, H>, GlobalElementId),
+            setup: impl FnOnce(&mut ElementContext<'_>, GlobalElementId),
             f: impl for<'cx2, 'a2> FnOnce(&mut ImUiFacade<'cx2, 'a2, H>),
         ) -> AnyElement {
             floating_popup::floating_area_drag_surface(self, area, props, setup, f)

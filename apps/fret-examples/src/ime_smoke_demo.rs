@@ -2,12 +2,12 @@ use anyhow::Context as _;
 use fret::advanced::view::{AppUiRenderRootState, render_root_with_app_ui};
 use fret::app::RenderContextAccess as _;
 use fret::app::{AppLocalStateTxnExt as _, LocalState};
-use fret_app::{App, CommandId, Effect};
 use fret_core::{AppWindowId, Event, Px, Rect, UiServices};
 use fret_launch::{
     FnDriver, WindowCreateSpec, WinitCommandContext, WinitEventContext, WinitHotReloadContext,
     WinitRenderContext, WinitRunnerConfig, WinitWindowContext,
 };
+use fret_runtime::{Application, CommandId, Effect};
 use fret_runtime::{
     BindingV1, KeySpecV1, Keymap, KeymapFileV1, KeymapService, PlatformCapabilities,
 };
@@ -17,7 +17,7 @@ use fret_ui::element::{ContainerProps, CrossAlign, FlexProps, LayoutStyle, Lengt
 use fret_ui_shadcn::facade as shadcn;
 use std::sync::Arc;
 pub struct ImeSmokeWindowState {
-    ui: UiTree<App>,
+    ui: UiTree,
     app_ui_root: AppUiRenderRootState,
     locals: Option<ImeSmokeLocals>,
 }
@@ -43,7 +43,7 @@ impl ImeSmokeLocals {
 pub struct ImeSmokeDriver;
 
 impl ImeSmokeDriver {
-    fn build_ui(_app: &mut App, window: AppWindowId) -> ImeSmokeWindowState {
+    fn build_ui(_app: &mut Application, window: AppWindowId) -> ImeSmokeWindowState {
         let mut ui = UiTree::new();
         ui.set_window(window);
 
@@ -55,8 +55,8 @@ impl ImeSmokeDriver {
     }
 
     fn render(
-        app: &mut App,
-        ui: &mut UiTree<App>,
+        app: &mut Application,
+        ui: &mut UiTree,
         services: &mut dyn UiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -136,7 +136,7 @@ impl ImeSmokeDriver {
 
 fn create_window_state(
     _driver: &mut ImeSmokeDriver,
-    app: &mut App,
+    app: &mut Application,
     window: AppWindowId,
 ) -> ImeSmokeWindowState {
     ImeSmokeDriver::build_ui(app, window)
@@ -266,7 +266,7 @@ fn render(_driver: &mut ImeSmokeDriver, context: WinitRenderContext<'_, ImeSmoke
 
 fn window_create_spec(
     _driver: &mut ImeSmokeDriver,
-    _app: &mut App,
+    _app: &mut Application,
     _request: &fret_app::CreateWindowRequest,
 ) -> Option<WindowCreateSpec> {
     None
@@ -274,7 +274,7 @@ fn window_create_spec(
 
 fn window_created(
     _driver: &mut ImeSmokeDriver,
-    _app: &mut App,
+    _app: &mut Application,
     _request: &fret_app::CreateWindowRequest,
     _new_window: AppWindowId,
 ) {
@@ -311,7 +311,7 @@ pub fn run() -> anyhow::Result<()> {
         )
         .try_init();
 
-    let mut app = App::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
 
     app.set_global(KeymapService {

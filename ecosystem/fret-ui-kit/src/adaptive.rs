@@ -1,5 +1,5 @@
 use fret_core::{Edges, Px};
-use fret_ui::{ElementContextAccess, GlobalElementId, Invalidation, UiHost};
+use fret_ui::{ElementContextAccess, GlobalElementId, Invalidation};
 
 use crate::declarative::{
     ContainerQueryHysteresis, ViewportQueryHysteresis, container_queries, occlusion_queries,
@@ -175,13 +175,13 @@ pub struct DeviceAdaptiveSnapshot {
 
 /// Resolves whether the current window should use a desktop or mobile shell branch.
 #[track_caller]
-pub fn device_shell_mode<'a, H: UiHost + 'a, Cx>(
+pub fn device_shell_mode<'a, Cx>(
     cx: &mut Cx,
     invalidation: Invalidation,
     policy: DeviceShellSwitchPolicy,
 ) -> DeviceShellMode
 where
-    Cx: ElementContextAccess<'a, H>,
+    Cx: ElementContextAccess<'a>,
 {
     if viewport_queries::viewport_width_at_least(
         cx,
@@ -197,7 +197,7 @@ where
 
 /// Lands exactly one explicit desktop/mobile shell branch without widening generic children APIs.
 #[track_caller]
-pub fn device_shell_switch<'a, H, Cx, DesktopBranch, MobileBranch, DesktopChild, MobileChild>(
+pub fn device_shell_switch<'a, Cx, DesktopBranch, MobileBranch, DesktopChild, MobileChild>(
     cx: &mut Cx,
     invalidation: Invalidation,
     policy: DeviceShellSwitchPolicy,
@@ -205,12 +205,11 @@ pub fn device_shell_switch<'a, H, Cx, DesktopBranch, MobileBranch, DesktopChild,
     mobile: MobileBranch,
 ) -> fret_ui::element::AnyElement
 where
-    H: UiHost + 'a,
-    Cx: ElementContextAccess<'a, H>,
+    Cx: ElementContextAccess<'a>,
     DesktopBranch: FnOnce(&mut Cx) -> DesktopChild,
     MobileBranch: FnOnce(&mut Cx) -> MobileChild,
-    DesktopChild: crate::ui_builder::IntoUiElement<H>,
-    MobileChild: crate::ui_builder::IntoUiElement<H>,
+    DesktopChild: crate::ui_builder::IntoUiElement,
+    MobileChild: crate::ui_builder::IntoUiElement,
 {
     match device_shell_mode(cx, invalidation, policy) {
         DeviceShellMode::Desktop => {
@@ -244,13 +243,13 @@ fn normalize_panel_thresholds(policy: PanelAdaptivePolicy) -> (Px, Px) {
 ///
 /// This is intended for device-shell decisions such as mobile/desktop branch coordination.
 #[track_caller]
-pub fn device_adaptive_class<'a, H: UiHost + 'a, Cx>(
+pub fn device_adaptive_class<'a, Cx>(
     cx: &mut Cx,
     invalidation: Invalidation,
     policy: DeviceAdaptivePolicy,
 ) -> DeviceAdaptiveClass
 where
-    Cx: ElementContextAccess<'a, H>,
+    Cx: ElementContextAccess<'a>,
 {
     let (regular_min_width, expanded_min_width) = normalize_device_thresholds(policy);
     viewport_queries::viewport_breakpoints(
@@ -267,7 +266,7 @@ where
 
 /// Resolves a coarse panel/container class from a container-query region using explicit policy.
 #[track_caller]
-pub fn panel_adaptive_class<'a, H: UiHost + 'a, Cx>(
+pub fn panel_adaptive_class<'a, Cx>(
     cx: &mut Cx,
     region: GlobalElementId,
     invalidation: Invalidation,
@@ -275,7 +274,7 @@ pub fn panel_adaptive_class<'a, H: UiHost + 'a, Cx>(
     policy: PanelAdaptivePolicy,
 ) -> PanelAdaptiveClass
 where
-    Cx: ElementContextAccess<'a, H>,
+    Cx: ElementContextAccess<'a>,
 {
     let (medium_min_width, wide_min_width) = normalize_panel_thresholds(policy);
     container_queries::container_breakpoints(
@@ -293,13 +292,13 @@ where
 
 /// Returns a bundle of common device-shell adaptive signals for the current window.
 #[track_caller]
-pub fn device_adaptive_snapshot<'a, H: UiHost + 'a, Cx>(
+pub fn device_adaptive_snapshot<'a, Cx>(
     cx: &mut Cx,
     invalidation: Invalidation,
     policy: DeviceAdaptivePolicy,
 ) -> DeviceAdaptiveSnapshot
 where
-    Cx: ElementContextAccess<'a, H>,
+    Cx: ElementContextAccess<'a>,
 {
     let class = device_adaptive_class(cx, invalidation, policy);
     let cx = cx.elements();

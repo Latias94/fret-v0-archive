@@ -1,6 +1,6 @@
 use fret_core::Point;
+use fret_ui::ElementContext;
 use fret_ui::element::AnyElement;
-use fret_ui::{ElementContext, UiHost};
 
 use super::super::{FloatingAreaContext, FloatingAreaOptions, FloatingAreaResponse, ImUiFacade};
 use super::kinds::float_window_drag_kind_for_element;
@@ -10,8 +10,8 @@ mod layout;
 
 use drag_state::{final_floating_area_state, prepare_floating_area_state};
 
-pub(in crate::imui) fn floating_area_element<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(in crate::imui) fn floating_area_element<H>(
+    cx: &mut ElementContext<'_>,
     id: &str,
     initial_position: Point,
     options: FloatingAreaOptions,
@@ -33,11 +33,7 @@ pub(in crate::imui) fn floating_area_element<H: UiHost>(
 
         let mut out: Vec<AnyElement> = Vec::new();
         {
-            let mut ui = ImUiFacade {
-                cx,
-                out: &mut out,
-                build_focus: None,
-            };
+            let mut ui = ImUiFacade::<H>::new(cx, &mut out, None);
             f(&mut ui, ctx);
         }
 

@@ -1,13 +1,13 @@
 use std::sync::Arc;
 
 use fret_core::{Point, Px, Rect, SemanticsRole, Size};
-use fret_runtime::{Model, ModelHost};
+use fret_runtime::Model;
+use fret_ui::ElementContext;
 use fret_ui::element::{
     AnyElement, ContainerProps, InsetEdge, Length, PositionStyle, SemanticsDecoration,
     SpacingEdges, SpacingLength,
 };
 use fret_ui::layout_constraints::{AvailableSpace, LayoutConstraints, LayoutSize};
-use fret_ui::{ElementContext, UiHost};
 
 use crate::core::{EdgeId, NodeId};
 use crate::io::NodeGraphViewState;
@@ -90,10 +90,10 @@ pub(super) struct NodeGraphEdgeToolbarHostElementProps {
     pub(super) focus_fallback: Option<fret_ui::GlobalElementId>,
 }
 
-pub(super) fn node_graph_node_toolbar_element<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn node_graph_node_toolbar_element(
+    cx: &mut ElementContext<'_>,
     props: NodeGraphNodeToolbarElementProps,
-    children: impl FnOnce(&mut ElementContext<'_, H>) -> Vec<AnyElement>,
+    children: impl FnOnce(&mut ElementContext<'_>) -> Vec<AnyElement>,
 ) -> Option<AnyElement> {
     let rect = plan_node_toolbar_rect(
         props.bounds,
@@ -115,10 +115,10 @@ pub(super) fn node_graph_node_toolbar_element<H: UiHost>(
     ))
 }
 
-pub(super) fn node_graph_node_toolbar_host_element<H: UiHost + 'static>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn node_graph_node_toolbar_host_element(
+    cx: &mut ElementContext<'_>,
     props: NodeGraphNodeToolbarHostElementProps,
-    children: impl FnOnce(&mut ElementContext<'_, H>) -> Vec<AnyElement>,
+    children: impl FnOnce(&mut ElementContext<'_>) -> Vec<AnyElement>,
 ) -> AnyElement {
     let layout_props = props.clone();
     toolbar_host_element(
@@ -144,10 +144,10 @@ pub(super) fn node_graph_node_toolbar_host_element<H: UiHost + 'static>(
     )
 }
 
-pub(super) fn node_graph_edge_toolbar_element<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn node_graph_edge_toolbar_element(
+    cx: &mut ElementContext<'_>,
     props: NodeGraphEdgeToolbarElementProps,
-    children: impl FnOnce(&mut ElementContext<'_, H>) -> Vec<AnyElement>,
+    children: impl FnOnce(&mut ElementContext<'_>) -> Vec<AnyElement>,
 ) -> Option<AnyElement> {
     let rect = plan_edge_toolbar_rect(
         props.bounds,
@@ -168,10 +168,10 @@ pub(super) fn node_graph_edge_toolbar_element<H: UiHost>(
     ))
 }
 
-pub(super) fn node_graph_edge_toolbar_host_element<H: UiHost + 'static>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn node_graph_edge_toolbar_host_element(
+    cx: &mut ElementContext<'_>,
     props: NodeGraphEdgeToolbarHostElementProps,
-    children: impl FnOnce(&mut ElementContext<'_, H>) -> Vec<AnyElement>,
+    children: impl FnOnce(&mut ElementContext<'_>) -> Vec<AnyElement>,
 ) -> AnyElement {
     let layout_props = props.clone();
     toolbar_host_element(
@@ -196,18 +196,18 @@ pub(super) fn node_graph_edge_toolbar_host_element<H: UiHost + 'static>(
     )
 }
 
-fn toolbar_host_element<H: UiHost + 'static>(
-    cx: &mut ElementContext<'_, H>,
+fn toolbar_host_element(
+    cx: &mut ElementContext<'_>,
     bounds: Rect,
     label: Arc<str>,
     test_id: Arc<str>,
     focus_fallback: Option<fret_ui::GlobalElementId>,
     layout_child_rect: impl for<'p, 'q> Fn(
-        &mut fret_ui::managed_surface::ManagedSurfaceLayoutCx<'p, 'q, H>,
+        &mut fret_ui::managed_surface::ManagedSurfaceLayoutCx<'p, 'q>,
         fret_core::NodeId,
     ) -> Option<Rect>
     + 'static,
-    children: impl FnOnce(&mut ElementContext<'_, H>) -> Vec<AnyElement>,
+    children: impl FnOnce(&mut ElementContext<'_>) -> Vec<AnyElement>,
 ) -> AnyElement {
     let mut surface = fret_ui::element::ManagedSurfaceProps::default();
     surface.layout.position = PositionStyle::Absolute;
@@ -251,13 +251,13 @@ fn toolbar_host_element<H: UiHost + 'static>(
     )
 }
 
-fn toolbar_element<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn toolbar_element(
+    cx: &mut ElementContext<'_>,
     bounds: Rect,
     rect: Rect,
     label: Arc<str>,
     test_id: Arc<str>,
-    children: impl FnOnce(&mut ElementContext<'_, H>) -> Vec<AnyElement>,
+    children: impl FnOnce(&mut ElementContext<'_>) -> Vec<AnyElement>,
 ) -> AnyElement {
     cx.container(toolbar_container(bounds, rect), children)
         .attach_semantics(
@@ -301,21 +301,21 @@ pub(super) fn plan_edge_toolbar_rect(
     plan_edge_toolbar_child_layout(bounds, target, size, align_x, align_y, offset).rect()
 }
 
-pub(super) fn resolve_node_toolbar_declarative_target<H: ModelHost>(
+pub(super) fn resolve_node_toolbar_declarative_target(
     view_state: &Model<NodeGraphViewState>,
     requested_node: Option<NodeId>,
     internals: &NodeGraphInternalsStore,
-    host: &H,
+    host: &fret_runtime::Application,
 ) -> Option<NodeGraphNodeToolbarTarget> {
     resolve_node_toolbar_window_target(view_state, requested_node, internals, host)
         .map(|(rect, selected)| NodeGraphNodeToolbarTarget { rect, selected })
 }
 
-pub(super) fn resolve_edge_toolbar_declarative_target<H: ModelHost>(
+pub(super) fn resolve_edge_toolbar_declarative_target(
     view_state: &Model<NodeGraphViewState>,
     requested_edge: Option<EdgeId>,
     internals: &NodeGraphInternalsStore,
-    host: &H,
+    host: &fret_runtime::Application,
 ) -> Option<NodeGraphEdgeToolbarTarget> {
     resolve_edge_toolbar_window_target(view_state, requested_edge, internals, host)
         .map(|(center, selected)| NodeGraphEdgeToolbarTarget { center, selected })
@@ -333,8 +333,8 @@ fn toolbar_container(bounds: Rect, rect: Rect) -> ContainerProps {
     props
 }
 
-fn resolve_declarative_toolbar_child_size<H: UiHost>(
-    cx: &mut fret_ui::managed_surface::ManagedSurfaceLayoutCx<'_, '_, H>,
+fn resolve_declarative_toolbar_child_size(
+    cx: &mut fret_ui::managed_surface::ManagedSurfaceLayoutCx<'_, '_>,
     size: NodeGraphToolbarSize,
     child: fret_core::NodeId,
 ) -> Size {
@@ -361,8 +361,8 @@ fn hidden_toolbar_child_rect(bounds: Rect) -> Rect {
 }
 
 #[cfg(test)]
-fn pointer_region_child<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn pointer_region_child(
+    cx: &mut ElementContext<'_>,
     size: Size,
     test_id: &'static str,
     on_down: Option<Arc<std::sync::atomic::AtomicUsize>>,
@@ -372,7 +372,7 @@ fn pointer_region_child<H: UiHost>(
     props.layout.size.height = Length::Px(size.height);
     cx.pointer_region(props, move |cx| {
         if let Some(on_down) = on_down {
-            cx.pointer_region_on_pointer_down(Arc::new(move |_host, _cx, down| {
+            cx.pointer_region_on_pointer_down(Arc::new(move |_action_cx, down| {
                 if down.button == fret_core::MouseButton::Left {
                     on_down.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                     return true;
@@ -387,8 +387,6 @@ fn pointer_region_child<H: UiHost>(
 
 #[cfg(test)]
 mod tests {
-    use std::any::{Any, TypeId};
-    use std::collections::HashMap;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -400,11 +398,6 @@ mod tests {
         MaterialDescriptor, MaterialId, MaterialRegistrationError, PathCommand, PathConstraints,
         PathId, PathMetrics, PathService, PathStyle, SvgId, SvgService, TextConstraints,
         TextMetrics, TextService,
-    };
-    use fret_runtime::{
-        ClipboardToken, CommandRegistry, CommandsHost, DragHost, DragKindId, DragSession, Effect,
-        EffectSink, FrameId, GlobalsHost, ImageUploadToken, ModelHost, ModelId, ModelStore,
-        ModelsHost, ShareSheetToken, TickId, TimeHost, TimerToken,
     };
     use fret_ui::element::{
         ContainerProps, ElementKind, InsetEdge, Length, PositionStyle, StackProps,
@@ -427,107 +420,7 @@ mod tests {
         resolve_edge_toolbar_declarative_target, resolve_node_toolbar_declarative_target,
     };
 
-    #[derive(Default)]
-    struct TestUiHost {
-        globals: HashMap<TypeId, Box<dyn Any>>,
-        models: ModelStore,
-        commands: CommandRegistry,
-        tick_id: TickId,
-        frame_id: FrameId,
-        next_timer_token: u64,
-        next_clipboard_token: u64,
-        next_share_sheet_token: u64,
-        next_image_upload_token: u64,
-    }
-
-    impl GlobalsHost for TestUiHost {
-        fn set_global<T: Any>(&mut self, value: T) {
-            self.globals.insert(TypeId::of::<T>(), Box::new(value));
-        }
-
-        fn global<T: Any>(&self) -> Option<&T> {
-            self.globals
-                .get(&TypeId::of::<T>())
-                .and_then(|v| v.downcast_ref::<T>())
-        }
-
-        fn with_global_mut<T: Any, R>(
-            &mut self,
-            init: impl FnOnce() -> T,
-            f: impl FnOnce(&mut T, &mut Self) -> R,
-        ) -> R {
-            let type_id = TypeId::of::<T>();
-            let existing = self.globals.remove(&type_id);
-            let mut value = existing
-                .and_then(|v| v.downcast::<T>().ok().map(|v| *v))
-                .unwrap_or_else(init);
-            let out = f(&mut value, self);
-            self.globals.insert(type_id, Box::new(value));
-            out
-        }
-    }
-
-    impl ModelHost for TestUiHost {
-        fn models(&self) -> &ModelStore {
-            &self.models
-        }
-
-        fn models_mut(&mut self) -> &mut ModelStore {
-            &mut self.models
-        }
-    }
-
-    impl ModelsHost for TestUiHost {
-        fn take_changed_models(&mut self) -> Vec<ModelId> {
-            Vec::new()
-        }
-    }
-
-    impl CommandsHost for TestUiHost {
-        fn commands(&self) -> &CommandRegistry {
-            &self.commands
-        }
-    }
-
-    impl EffectSink for TestUiHost {
-        fn request_redraw(&mut self, _window: AppWindowId) {}
-
-        fn push_effect(&mut self, _effect: Effect) {}
-    }
-
-    impl TimeHost for TestUiHost {
-        fn tick_id(&self) -> TickId {
-            self.tick_id
-        }
-
-        fn frame_id(&self) -> FrameId {
-            self.frame_id
-        }
-
-        fn next_timer_token(&mut self) -> TimerToken {
-            let out = TimerToken(self.next_timer_token);
-            self.next_timer_token = self.next_timer_token.saturating_add(1);
-            out
-        }
-
-        fn next_clipboard_token(&mut self) -> ClipboardToken {
-            let out = ClipboardToken(self.next_clipboard_token);
-            self.next_clipboard_token = self.next_clipboard_token.saturating_add(1);
-            out
-        }
-
-        fn next_share_sheet_token(&mut self) -> ShareSheetToken {
-            let out = ShareSheetToken(self.next_share_sheet_token);
-            self.next_share_sheet_token = self.next_share_sheet_token.saturating_add(1);
-            out
-        }
-
-        fn next_image_upload_token(&mut self) -> ImageUploadToken {
-            let out = ImageUploadToken(self.next_image_upload_token);
-            self.next_image_upload_token = self.next_image_upload_token.saturating_add(1);
-            out
-        }
-    }
+    type TestApp = fret_runtime::Application;
 
     #[derive(Default)]
     struct FakeUiServices;
@@ -586,56 +479,6 @@ mod tests {
         }
     }
 
-    impl DragHost for TestUiHost {
-        fn drag(&self, _pointer_id: PointerId) -> Option<&DragSession> {
-            None
-        }
-
-        fn drag_mut(&mut self, _pointer_id: PointerId) -> Option<&mut DragSession> {
-            None
-        }
-
-        fn cancel_drag(&mut self, _pointer_id: PointerId) {}
-
-        fn any_drag_session(&self, _predicate: impl FnMut(&DragSession) -> bool) -> bool {
-            false
-        }
-
-        fn find_drag_pointer_id(
-            &self,
-            _predicate: impl FnMut(&DragSession) -> bool,
-        ) -> Option<PointerId> {
-            None
-        }
-
-        fn cancel_drag_sessions(
-            &mut self,
-            _predicate: impl FnMut(&DragSession) -> bool,
-        ) -> Vec<PointerId> {
-            Vec::new()
-        }
-
-        fn begin_drag_with_kind<T: Any>(
-            &mut self,
-            _pointer_id: PointerId,
-            _kind: DragKindId,
-            _source_window: AppWindowId,
-            _start: Point,
-            _payload: T,
-        ) {
-        }
-
-        fn begin_cross_window_drag_with_kind<T: Any>(
-            &mut self,
-            _pointer_id: PointerId,
-            _kind: DragKindId,
-            _source_window: AppWindowId,
-            _start: Point,
-            _payload: T,
-        ) {
-        }
-    }
-
     fn bounds() -> Rect {
         Rect::new(
             Point::new(Px(10.0), Px(20.0)),
@@ -644,7 +487,7 @@ mod tests {
     }
 
     fn render_node_toolbar() -> fret_ui::element::AnyElement {
-        let mut host = TestUiHost::default();
+        let mut host = TestApp::default();
         let mut runtime = fret_ui::ElementRuntime::new();
         let window = AppWindowId::default();
         let root_bounds = bounds();
@@ -773,7 +616,7 @@ mod tests {
 
     #[test]
     fn edge_toolbar_declarative_composition_builds_absolute_toolbar_without_retained_widget() {
-        let mut host = TestUiHost::default();
+        let mut host = TestApp::default();
         let mut runtime = fret_ui::ElementRuntime::new();
         let window = AppWindowId::default();
         let root_bounds = bounds();
@@ -821,7 +664,7 @@ mod tests {
 
     #[test]
     fn node_toolbar_declarative_target_resolution_uses_view_state_and_internals() {
-        let mut host = TestUiHost::default();
+        let mut host = TestApp::default();
         let node_a = NodeId::from_u128(1201);
         let node_b = NodeId::from_u128(1202);
         let missing = NodeId::from_u128(1203);
@@ -873,7 +716,7 @@ mod tests {
 
     #[test]
     fn edge_toolbar_declarative_target_resolution_uses_view_state_and_internals() {
-        let mut host = TestUiHost::default();
+        let mut host = TestApp::default();
         let edge_a = EdgeId::from_u128(2201);
         let edge_b = EdgeId::from_u128(2202);
         let missing = EdgeId::from_u128(2203);
@@ -919,8 +762,8 @@ mod tests {
 
     #[test]
     fn node_toolbar_declarative_host_auto_measures_and_places_child_without_retained_widget() {
-        let mut host = TestUiHost::default();
-        let mut ui = fret_ui::UiTree::<TestUiHost>::new();
+        let mut host = TestApp::default();
+        let mut ui = fret_ui::UiTree::new();
         let mut services = FakeUiServices::default();
         let window = AppWindowId::default();
         let root_bounds = bounds();
@@ -1000,8 +843,8 @@ mod tests {
 
     #[test]
     fn edge_toolbar_declarative_host_auto_measures_and_hides_child_without_retained_widget() {
-        let mut host = TestUiHost::default();
-        let mut ui = fret_ui::UiTree::<TestUiHost>::new();
+        let mut host = TestApp::default();
+        let mut ui = fret_ui::UiTree::new();
         let mut services = FakeUiServices::default();
         let window = AppWindowId::default();
         let root_bounds = bounds();
@@ -1105,8 +948,8 @@ mod tests {
 
     #[test]
     fn node_toolbar_declarative_host_falls_through_outside_child_and_intercepts_inside() {
-        let mut host = TestUiHost::default();
-        let mut ui = fret_ui::UiTree::<TestUiHost>::new();
+        let mut host = TestApp::default();
+        let mut ui = fret_ui::UiTree::new();
         let mut services = FakeUiServices::default();
         let window = AppWindowId::default();
         let root_bounds = bounds();
@@ -1227,8 +1070,8 @@ mod tests {
 
     #[test]
     fn edge_toolbar_declarative_host_falls_through_outside_child_and_intercepts_inside() {
-        let mut host = TestUiHost::default();
-        let mut ui = fret_ui::UiTree::<TestUiHost>::new();
+        let mut host = TestApp::default();
+        let mut ui = fret_ui::UiTree::new();
         let mut services = FakeUiServices::default();
         let window = AppWindowId::default();
         let root_bounds = bounds();
@@ -1342,8 +1185,8 @@ mod tests {
     #[test]
     fn toolbar_declarative_host_hides_child_and_releases_focus_to_canvas() {
         fn render_focus_release_root(
-            ui: &mut fret_ui::UiTree<TestUiHost>,
-            host: &mut TestUiHost,
+            ui: &mut fret_ui::UiTree,
+            host: &mut TestApp,
             services: &mut FakeUiServices,
             window: AppWindowId,
             root_bounds: Rect,
@@ -1400,8 +1243,8 @@ mod tests {
             )
         }
 
-        let mut host = TestUiHost::default();
-        let mut ui = fret_ui::UiTree::<TestUiHost>::new();
+        let mut host = TestApp::default();
+        let mut ui = fret_ui::UiTree::new();
         let mut services = FakeUiServices::default();
         let window = AppWindowId::default();
         let root_bounds = bounds();
@@ -1449,8 +1292,8 @@ mod tests {
     }
 
     fn dispatch_pointer_down_at(
-        ui: &mut fret_ui::UiTree<TestUiHost>,
-        host: &mut TestUiHost,
+        ui: &mut fret_ui::UiTree,
+        host: &mut TestApp,
         services: &mut FakeUiServices,
         position: Point,
     ) {

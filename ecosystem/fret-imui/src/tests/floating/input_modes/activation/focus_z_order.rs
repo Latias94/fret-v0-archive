@@ -11,7 +11,7 @@ fn floating_window_focus_on_click_can_be_independent_from_z_order_activation() {
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
 
@@ -131,7 +131,7 @@ fn floating_window_focus_on_click_can_be_independent_from_z_order_activation() {
     );
     pointer_up_at(&mut ui, &mut app, &mut services, click);
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let root2 = run_frame(
         &mut ui,
         &mut app,

@@ -11,7 +11,7 @@ fn popup_modal_default_outside_press_does_not_close_and_escape_closes() {
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
 
@@ -70,7 +70,7 @@ fn popup_modal_default_outside_press_does_not_close_and_escape_closes() {
         Point::new(Px(8.0), Px(8.0)),
     );
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let opened_out = opened.clone();
     let open_state_out = open_state.clone();
     let _root = run_frame(
@@ -117,7 +117,7 @@ fn popup_modal_default_outside_press_does_not_close_and_escape_closes() {
         Modifiers::default(),
     );
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let opened_out = opened.clone();
     let open_state_out = open_state.clone();
     let _root = run_frame(
@@ -146,7 +146,7 @@ fn popup_modal_default_outside_press_does_not_close_and_escape_closes() {
         },
     );
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let opened_out = opened.clone();
     let open_state_out = open_state.clone();
     let _root = run_frame(
@@ -197,7 +197,7 @@ fn popup_modal_can_close_on_outside_press_when_enabled() {
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
 
@@ -256,7 +256,7 @@ fn popup_modal_can_close_on_outside_press_when_enabled() {
         Point::new(Px(8.0), Px(8.0)),
     );
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let opened_out = opened.clone();
     let open_state_out = open_state.clone();
     let _root = run_frame(

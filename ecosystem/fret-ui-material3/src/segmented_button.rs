@@ -14,13 +14,13 @@ use fret_core::{
 };
 use fret_icons::IconId;
 use fret_runtime::Model;
+use fret_ui::Theme;
 use fret_ui::action::{OnActivate, RovingNavigateResult};
 use fret_ui::element::{
     AnyElement, ContainerProps, CrossAlign, FlexProps, Length, MainAlign, Overflow,
     PointerRegionProps, PressableA11y, PressableProps, RovingFlexProps, SvgIconProps, TextProps,
 };
 use fret_ui::elements::ElementContext;
-use fret_ui::{Theme, UiHost};
 use fret_ui_kit::primitives::direction as direction_prim;
 
 use crate::foundation::arc_str::empty_arc_str;
@@ -145,7 +145,7 @@ impl SegmentedButtonSet {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let SegmentedButtonSet {
             selection,
             items,
@@ -217,7 +217,7 @@ impl SegmentedButtonSet {
             let selection = selection;
 
             vec![cx.roving_flex(props, move |cx| {
-                cx.roving_on_navigate(Arc::new(move |_host, _cx, it| {
+                cx.roving_on_navigate(Arc::new(move |_action_cx, it| {
                     if it.repeat || it.modifiers != Modifiers::default() {
                         return RovingNavigateResult::NotHandled;
                     }
@@ -340,18 +340,18 @@ fn on_activate_for_item(
     match selection {
         SegmentedSelection::Single(model) => {
             let model = model.clone();
-            Some(Arc::new(move |host, _acx, _reason| {
+            Some(Arc::new(move |action_cx, _reason| {
                 let value_for_update = value.clone();
-                let _ = host.models_mut().update(&model, |v| {
+                let _ = action_cx.update_model(&model, |v| {
                     *v = value_for_update;
                 });
             }))
         }
         SegmentedSelection::Multi(model) => {
             let model = model.clone();
-            Some(Arc::new(move |host, _acx, _reason| {
+            Some(Arc::new(move |action_cx, _reason| {
                 let value_for_update = value.clone();
-                let _ = host.models_mut().update(&model, |set| {
+                let _ = action_cx.update_model(&model, |set| {
                     if selected {
                         set.remove(value_for_update.as_ref());
                     } else {
@@ -376,7 +376,7 @@ struct SegmentedButtonSegment {
 }
 
 impl SegmentedButtonSegment {
-    fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         cx.scope(|cx| {
             cx.pressable_with_id_props(|cx, st, pressable_id| {
                 let enabled = self.enabled;
@@ -465,7 +465,7 @@ impl SegmentedButtonSegment {
                     props.layout.size.width = Length::Fill;
                     props.layout.size.height = Length::Fill;
                     cx.pointer_region(props, |cx| {
-                        cx.pointer_region_on_pointer_down(Arc::new(|_host, _cx, _down| false));
+                        cx.pointer_region_on_pointer_down(Arc::new(|_action_cx, _down| false));
 
                         let (
                             container_height,
@@ -627,8 +627,8 @@ fn segment_corner_radii(radius: Px, idx: usize, len: usize) -> Corners {
     Corners::all(Px(0.0))
 }
 
-fn material_segment_chrome<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn material_segment_chrome(
+    cx: &mut ElementContext<'_>,
     idx: usize,
     height: Px,
     outline_width: Px,
@@ -655,8 +655,8 @@ fn material_segment_chrome<H: UiHost>(
     cx.container(props, move |_cx| vec![overlay, content])
 }
 
-fn material_segment_content<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn material_segment_content(
+    cx: &mut ElementContext<'_>,
     label_style: fret_core::TextStyle,
     label: Arc<str>,
     leading: Option<AnyElement>,
@@ -712,12 +712,7 @@ fn material_segment_content<H: UiHost>(
     cx.flex(props, move |_cx| vec![icon_slot, label])
 }
 
-fn material_icon<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-    icon: &IconId,
-    size: Px,
-    color: Color,
-) -> AnyElement {
+fn material_icon(cx: &mut ElementContext<'_>, icon: &IconId, size: Px, color: Color) -> AnyElement {
     let svg = svg_source_for_icon(cx, icon);
     let mut props = SvgIconProps::new(svg);
     props.fit = SvgFit::Contain;
@@ -730,8 +725,8 @@ fn material_icon<H: UiHost>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use fret_app::App;
     use fret_core::{Point, Rect, Size};
+    use fret_runtime::Application;
     use fret_ui::element::{ElementKind, Length, TextProps};
 
     fn bounds() -> Rect {
@@ -754,7 +749,7 @@ mod tests {
     #[test]
     fn segmented_button_labels_can_shrink_within_equal_width_segments() {
         let window = fret_core::AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let selected = Arc::<str>::from("overview");
         let label = Arc::<str>::from(
             "A very long segmented button label that should shrink inside the segment slot",

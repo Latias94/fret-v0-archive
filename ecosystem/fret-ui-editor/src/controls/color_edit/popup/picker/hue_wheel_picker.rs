@@ -6,7 +6,7 @@ use fret_ui::element::{
     AnyElement, ContainerProps, LayoutStyle, Length, Overflow, PressableA11y, PressableProps,
     SizeStyle,
 };
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 
 use super::super::super::model::hsv_from_color;
 use super::super::preview::fill_preview_layout;
@@ -16,8 +16,8 @@ mod pointer;
 
 use pointer::install_hue_wheel_pointer_handlers;
 
-pub(super) fn hue_wheel_picker<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn hue_wheel_picker(
+    cx: &mut ElementContext<'_>,
     current: Color,
     model: Model<Color>,
     draft: Model<String>,

@@ -2,7 +2,7 @@ pub const SOURCE: &str = include_str!("drag_baseline.rs");
 
 // region: example
 use fret_core::{Point, Px, SemanticsRole, TimerToken};
-use fret_runtime::{Effect, Model};
+use fret_runtime::Model;
 use fret_ui::Invalidation;
 use fret_ui::element::SemanticsDecoration;
 use fret_ui::element::SemanticsProps;
@@ -14,10 +14,7 @@ use std::time::Duration;
 // Intentional diagnostics raw boundary: this harness owns timers, scroll handles, and explicit
 // scrollbar semantics as one landed root, while the page registers that landed root through
 // `DocSection::build(cx, ...)`.
-pub fn render<H: UiHost + 'static>(
-    cx: &mut ElementContext<'_, H>,
-    last_action: Option<Model<Arc<str>>>,
-) -> AnyElement {
+pub fn render(cx: &mut ElementContext<'_>, last_action: Option<Model<Arc<str>>>) -> AnyElement {
     cx.named("ui-gallery.scroll_area.drag_baseline", |cx| {
         let scroll_handle = cx.slot_state(ScrollHandle::default, |h| h.clone());
         let arm_grow = cx.local_model_keyed("arm_grow", || false);
@@ -37,24 +34,17 @@ pub fn render<H: UiHost + 'static>(
             move |cx, id| {
                 cx.timer_on_timer_for(
                     id,
-                    Arc::new(move |host, action_cx, token| {
-                        let expected = host
-                            .models_mut()
-                            .read(&timer_token_for_timer, Clone::clone)
-                            .ok()
+                    Arc::new(move |host, token| {
+                        let expected = host.read_model(&timer_token_for_timer, Clone::clone)
                             .flatten();
                         if expected != Some(token) {
                             return false;
                         }
-                        let _ = host
-                            .models_mut()
-                            .update(&timer_token_for_timer, |v| *v = None);
-                        let _ = host
-                            .models_mut()
-                            .update(&arm_grow_for_timer, |v| *v = false);
-                        let _ = host.models_mut().update(&grew_for_timer, |v| *v = true);
-                        host.notify(action_cx);
-                        host.request_redraw(action_cx.window);
+                        let _ = host.update_model(&timer_token_for_timer, |v| *v = None);
+                        let _ = host.update_model(&arm_grow_for_timer, |v| *v = false);
+                        let _ = host.update_model(&grew_for_timer, |v| *v = true);
+                        host.notify();
+                        host.request_redraw();
                         true
                     }),
                 );
@@ -74,20 +64,20 @@ pub fn render<H: UiHost + 'static>(
                     let scroll_handle = scroll_handle.clone();
                     shadcn::Button::new("Reset")
                         .variant(shadcn::ButtonVariant::Secondary)
-                        .on_activate(Arc::new(move |host, action_cx, _reason| {
-                            let _ = host.models_mut().update(&arm_grow, |v| *v = false);
-                            let _ = host.models_mut().update(&grew, |v| *v = false);
-                            let _ = host.models_mut().update(&timer_token, |v| *v = None);
+                        .on_activate(Arc::new(move |host, _reason| {
+                            let _ = host.update_model(&arm_grow, |v| *v = false);
+                            let _ = host.update_model(&grew, |v| *v = false);
+                            let _ = host.update_model(&timer_token, |v| *v = None);
                             if let Some(last_action) = last_action.as_ref() {
-                                let _ = host.models_mut().update(last_action, |v| {
+                                let _ = host.update_model(last_action, |v| {
                                     *v = Arc::<str>::from(
                                         "ui_gallery.scroll_area.drag_baseline.reset",
                                     );
                                 });
                             }
                             scroll_handle.scroll_to_offset(Point::new(Px(0.0), Px(0.0)));
-                            host.notify(action_cx);
-                            host.request_redraw(action_cx.window);
+                            host.notify();
+                            host.request_redraw();
                         }))
                         .test_id("ui-gallery-scroll-area-drag-baseline-reset")
                         .into_element(cx)
@@ -99,26 +89,20 @@ pub fn render<H: UiHost + 'static>(
                     let last_action = last_action.clone();
                     let timer_token = timer_token.clone();
                     shadcn::Button::new("Arm content growth")
-                        .on_activate(Arc::new(move |host, action_cx, _reason| {
-                            let token = host.next_timer_token();
-                            let _ = host.models_mut().update(&arm_grow, |v| *v = true);
-                            let _ = host.models_mut().update(&grew, |v| *v = false);
-                            let _ = host.models_mut().update(&timer_token, |v| *v = Some(token));
+                        .on_activate(Arc::new(move |host, _reason| {
+                            let token = host.set_timer(Duration::from_millis(360), None);
+                            let _ = host.update_model(&arm_grow, |v| *v = true);
+                            let _ = host.update_model(&grew, |v| *v = false);
+                            let _ = host.update_model(&timer_token, |v| *v = Some(token));
                             if let Some(last_action) = last_action.as_ref() {
-                                let _ = host.models_mut().update(last_action, |v| {
+                                let _ = host.update_model(last_action, |v| {
                                     *v = Arc::<str>::from(
                                         "ui_gallery.scroll_area.drag_baseline.arm_growth",
                                     );
                                 });
                             }
-                            host.push_effect(Effect::SetTimer {
-                                window: Some(action_cx.window),
-                                token,
-                                after: Duration::from_millis(360),
-                                repeat: None,
-                            });
-                            host.notify(action_cx);
-                            host.request_redraw(action_cx.window);
+                            host.notify();
+                            host.request_redraw();
                         }))
                         .test_id("ui-gallery-scroll-area-drag-baseline-arm-grow")
                         .into_element(cx)

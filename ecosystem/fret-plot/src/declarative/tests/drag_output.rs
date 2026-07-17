@@ -2,8 +2,8 @@ use super::*;
 
 #[test]
 fn line_plot_panel_drags_right_axis_y_line_output_on_declarative_path() {
-    let mut app = TestHost::default();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_debug_enabled(true);
     let window = AppWindowId::default();
     ui.set_window(window);
@@ -152,8 +152,8 @@ fn line_plot_panel_drags_right_axis_y_line_output_on_declarative_path() {
 
 #[test]
 fn line_plot_panel_drags_x_line_output_on_declarative_path() {
-    let mut app = TestHost::default();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_debug_enabled(true);
     let window = AppWindowId::default();
     ui.set_window(window);
@@ -291,8 +291,8 @@ fn line_plot_panel_drags_x_line_output_on_declarative_path() {
 
 #[test]
 fn line_plot_panel_drags_right_axis_point_output_on_declarative_path() {
-    let mut app = TestHost::default();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_debug_enabled(true);
     let window = AppWindowId::default();
     ui.set_window(window);
@@ -456,8 +456,8 @@ fn line_plot_panel_drags_right_axis_point_output_on_declarative_path() {
 
 #[test]
 fn line_plot_panel_drags_right_axis_rect_output_on_declarative_path() {
-    let mut app = TestHost::default();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_debug_enabled(true);
     let window = AppWindowId::default();
     ui.set_window(window);

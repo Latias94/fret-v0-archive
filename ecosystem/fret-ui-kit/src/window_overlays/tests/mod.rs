@@ -9,7 +9,6 @@ use super::*;
 use crate::declarative::action_hooks::ActionHooksExt;
 use std::sync::Arc;
 
-use fret_app::App;
 use fret_core::AppWindowId;
 use fret_core::Event;
 use fret_core::PointerId;
@@ -18,9 +17,9 @@ use fret_core::{PathConstraints, PathId, PathMetrics, PathService, PathStyle};
 use fret_core::{
     Point, Px, Rect, TextBlobId, TextConstraints, TextInput, TextMetrics, TextService,
 };
+use fret_runtime::Application;
 use fret_runtime::{FrameId, Model};
 use fret_ui::UiTree;
-use fret_ui::action::UiActionHostAdapter;
 use fret_ui::element::{
     ContainerProps, InsetStyle, LayoutStyle, Length, PointerRegionProps, PositionStyle,
     PressableProps, ScrollAxis, SizeStyle, WheelRegionProps,
@@ -45,10 +44,16 @@ mod toast;
 #[derive(Default)]
 struct FakeServices;
 
-fn begin_frame(app: &mut App, window: AppWindowId) {
+fn begin_frame(app: &mut Application, window: AppWindowId) {
     let next = FrameId(app.frame_id().0.saturating_add(1));
     app.set_frame_id(next);
     super::begin_frame(app, window);
+}
+
+fn set_window_focus(app: &mut Application, window: AppWindowId, focused: bool) {
+    app.with_global_mut(fret_core::WindowMetricsService::default, |metrics, _app| {
+        metrics.set_focused(window, focused);
+    });
 }
 
 impl TextService for FakeServices {
@@ -106,8 +111,8 @@ impl fret_core::MaterialService for FakeServices {
 }
 
 fn render_base_with_trigger(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     window: AppWindowId,
     bounds: Rect,
@@ -139,8 +144,8 @@ fn render_base_with_trigger(
 }
 
 fn render_base_with_trigger_and_underlay(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     window: AppWindowId,
     bounds: Rect,
@@ -234,8 +239,8 @@ fn render_base_with_trigger_and_underlay(
 }
 
 fn render_base_with_compound_trigger(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     window: AppWindowId,
     bounds: Rect,
@@ -349,8 +354,8 @@ fn render_base_with_compound_trigger(
 }
 
 fn render_base_with_trigger_and_underlay_pointer_move(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     window: AppWindowId,
     bounds: Rect,
@@ -440,14 +445,10 @@ fn render_base_with_trigger_and_underlay_pointer_move(
                             },
                             |cx| {
                                 let underlay_moved = underlay_moved.clone();
-                                cx.pointer_region_on_pointer_move(Arc::new(
-                                    move |host, _cx, _mv| {
-                                        let _ = host
-                                            .models_mut()
-                                            .update(&underlay_moved, |v| *v = true);
-                                        false
-                                    },
-                                ));
+                                cx.pointer_region_on_pointer_move(Arc::new(move |host, _mv| {
+                                    let _ = host.update_model(&underlay_moved, |v| *v = true);
+                                    false
+                                }));
                                 Vec::new()
                             },
                         );
@@ -469,8 +470,8 @@ fn render_base_with_trigger_and_underlay_pointer_move(
 }
 
 fn render_base_with_trigger_and_underlay_pressable_wheel(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     window: AppWindowId,
     bounds: Rect,
@@ -582,8 +583,8 @@ fn render_base_with_trigger_and_underlay_pressable_wheel(
 }
 
 fn render_base_with_trigger_and_capture_underlay(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     window: AppWindowId,
     bounds: Rect,
@@ -657,7 +658,7 @@ fn render_base_with_trigger_and_capture_underlay(
                         ..Default::default()
                     },
                     |cx| {
-                        cx.pointer_region_on_pointer_down(Arc::new(move |host, _cx, _down| {
+                        cx.pointer_region_on_pointer_down(Arc::new(move |host, _down| {
                             host.capture_pointer();
                             true
                         }));

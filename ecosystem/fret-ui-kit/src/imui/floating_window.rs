@@ -1,7 +1,6 @@
 use std::sync::Arc;
 
 use fret_core::Point;
-use fret_ui::UiHost;
 
 use super::{FloatingWindowResponse, ImUiFacade, UiWriterImUiFacadeExt, WindowOptions};
 
@@ -9,7 +8,7 @@ mod closed;
 mod entry;
 mod state;
 
-pub(super) fn floating_window_show<H: UiHost, W: UiWriterImUiFacadeExt<H> + ?Sized>(
+pub(super) fn floating_window_show<H, W: UiWriterImUiFacadeExt<H> + ?Sized>(
     ui: &mut W,
     id: &str,
     title: impl Into<Arc<str>>,
@@ -19,7 +18,7 @@ pub(super) fn floating_window_show<H: UiHost, W: UiWriterImUiFacadeExt<H> + ?Siz
     floating_window_show_with_options(ui, id, title, initial_position, WindowOptions::default(), f)
 }
 
-pub(super) fn floating_window_show_with_options<H: UiHost, W: UiWriterImUiFacadeExt<H> + ?Sized>(
+pub(super) fn floating_window_show_with_options<H, W: UiWriterImUiFacadeExt<H> + ?Sized>(
     ui: &mut W,
     id: &str,
     title: impl Into<Arc<str>>,

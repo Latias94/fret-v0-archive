@@ -6,6 +6,7 @@ use fret_plot::cartesian::{AxisScale, DataPoint};
 use fret_plot::models::{LinePlotModel, LineSeries};
 use fret_plot::series::Series;
 use fret_plot::style::{LinePlotStyle, SeriesTooltipMode};
+use fret_runtime::Application;
 
 const TEST_ID_ROOT: &str = "cookbook.imui_plot_basics.root";
 const TEST_ID_PANEL: &str = "cookbook.imui_plot_basics.panel";
@@ -18,7 +19,7 @@ struct ImUiPlotBasicsView {
 }
 
 impl View for ImUiPlotBasicsView {
-    fn init(app: &mut App, _window: WindowId) -> Self {
+    fn init(app: &mut Application, _window: WindowId) -> Self {
         let n = 1024usize;
         let mut temperature = Vec::with_capacity(n);
         let mut pressure = Vec::with_capacity(n);
@@ -62,7 +63,7 @@ impl View for ImUiPlotBasicsView {
             .map(|cursor| format!("Cursor: x={:.2}, y={:.3}", cursor.x, cursor.y))
             .unwrap_or_else(|| String::from("Cursor: outside plot"));
 
-        ui::v_flex(|cx| {
+        let root = ui::v_flex(|cx| {
             let plot_panel = ui::v_flex(|cx| {
                 imui_in(cx, |ui| {
                     ui.text("Plot adapter");
@@ -95,9 +96,9 @@ impl View for ImUiPlotBasicsView {
         })
         .size_full()
         .gap(Space::N4)
-        .test_id(TEST_ID_ROOT)
-        .into_element_in(cx)
-        .into()
+        .test_id(TEST_ID_ROOT);
+
+        ui::single(cx, root)
     }
 }
 

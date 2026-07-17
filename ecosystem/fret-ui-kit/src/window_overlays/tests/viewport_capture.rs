@@ -3,8 +3,8 @@ use super::*;
 #[test]
 fn viewport_capture_hides_hover_overlays_and_restores_after_release() {
     let window = AppWindowId::default();
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let open = app.models_mut().insert(false);
@@ -152,8 +152,8 @@ fn viewport_capture_hides_hover_overlays_and_restores_after_release() {
 #[test]
 fn viewport_capture_cancel_restores_hover_overlays() {
     let window = AppWindowId::default();
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let open = app.models_mut().insert(false);
@@ -300,8 +300,8 @@ fn viewport_capture_cancel_restores_hover_overlays() {
 #[test]
 fn viewport_capture_hides_tooltips_and_restores_after_release() {
     let window = AppWindowId::default();
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let open = app.models_mut().insert(false);
@@ -449,8 +449,8 @@ fn viewport_capture_hides_tooltips_and_restores_after_release() {
 #[test]
 fn viewport_capture_cancel_restores_tooltips() {
     let window = AppWindowId::default();
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let open = app.models_mut().insert(false);

@@ -6,7 +6,7 @@ use fret_icons::IconId;
 use fret_runtime::CommandId;
 use fret_ui::action::OnActivate;
 use fret_ui::element::{AnyElement, SemanticsProps};
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 use fret_ui_kit::declarative::icon as decl_icon;
 use fret_ui_kit::declarative::style as decl_style;
 use fret_ui_kit::{
@@ -66,7 +66,7 @@ impl WorkflowControls {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
         let base_chrome = ChromeRefinement::default()
             .rounded(Radius::Md)
@@ -187,7 +187,7 @@ impl WorkflowControlsButton {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let icon = decl_icon::icon(cx, self.icon);
 
         let mut btn = Button::new(self.label)

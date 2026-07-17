@@ -1,12 +1,11 @@
 use super::paint;
 use super::*;
-use fret_app::App;
 use fret_core::{
     AppWindowId, Event, FrameId, MaterialRegistrationError, MaterialService, Modifiers,
     PathCommand, PathConstraints, PathId, PathMetrics, PathService, PathStyle, Point, Px, Rect,
     Size, SvgId, SvgService, TextBlobId, TextConstraints, TextMetrics, TextService,
 };
-use fret_runtime::TickId;
+use fret_runtime::{Application, TickId};
 use fret_ui::tree::UiTree;
 use fret_ui_kit::declarative::windowed_rows_surface::{
     WindowedRowsSurfaceDiagnosticsStore, WindowedRowsSurfaceWindowTelemetry,
@@ -40,41 +39,14 @@ mod word_navigation;
 
 use support::*;
 
-#[derive(Default)]
-struct TestHost {
-    models: fret_runtime::ModelStore,
-    next_timer: u64,
-    next_clipboard: u64,
-    next_share_sheet: u64,
-}
-
-impl fret_ui::action::UiActionHost for TestHost {
-    fn models_mut(&mut self) -> &mut fret_runtime::ModelStore {
-        &mut self.models
-    }
-
-    fn push_effect(&mut self, _effect: fret_runtime::Effect) {}
-
-    fn request_redraw(&mut self, _window: fret_core::AppWindowId) {}
-
-    fn next_timer_token(&mut self) -> fret_runtime::TimerToken {
-        self.next_timer = self.next_timer.saturating_add(1);
-        fret_runtime::TimerToken(self.next_timer)
-    }
-
-    fn next_clipboard_token(&mut self) -> fret_runtime::ClipboardToken {
-        self.next_clipboard = self.next_clipboard.saturating_add(1);
-        fret_runtime::ClipboardToken(self.next_clipboard)
-    }
-
-    fn next_share_sheet_token(&mut self) -> fret_runtime::ShareSheetToken {
-        self.next_share_sheet = self.next_share_sheet.saturating_add(1);
-        fret_runtime::ShareSheetToken(self.next_share_sheet)
-    }
-}
-
-impl fret_ui::action::UiFocusActionHost for TestHost {
-    fn request_focus(&mut self, _target: fret_ui::GlobalElementId) {}
+fn invoke_action<R>(
+    app: &mut Application,
+    invoke: impl FnOnce(&mut fret_ui::action::ActionCx<'_>) -> R,
+) -> R {
+    let window = AppWindowId::default();
+    let mut ui = UiTree::new();
+    ui.set_window(window);
+    ui.invoke_action(app, window, fret_ui::GlobalElementId(1), invoke)
 }
 
 #[derive(Default)]

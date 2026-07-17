@@ -1,6 +1,5 @@
 #[cfg(not(target_arch = "wasm32"))]
 use anyhow::Context as _;
-use fret_app::{App, Effect, WindowRequest};
 use fret_core::{AppWindowId, Event};
 use fret_launch::{
     FnDriver, WindowCreateSpec, WinitEventContext, WinitHotReloadContext, WinitRenderContext,
@@ -16,10 +15,11 @@ use fret_plot::state::{
 };
 use fret_plot::style::{LinePlotStyle, SeriesTooltipMode};
 use fret_runtime::PlatformCapabilities;
+use fret_runtime::{Application, Effect, WindowRequest};
 use fret_ui::{UiTree, declarative};
 
 pub struct DragDemoWindowState {
-    ui: UiTree<App>,
+    ui: UiTree,
     root: Option<fret_core::NodeId>,
     plot: LinePlotPanelBinding,
     last_applied_output_revision: u64,
@@ -54,7 +54,7 @@ impl DragDemoDriver {
         }
     }
 
-    fn build_ui(app: &mut App, window: AppWindowId) -> DragDemoWindowState {
+    fn build_ui(app: &mut Application, window: AppWindowId) -> DragDemoWindowState {
         let n = 2048usize;
         let mut series0 = Vec::with_capacity(n);
         for i in 0..n {
@@ -116,7 +116,7 @@ impl DragDemoDriver {
 
         let plot = LinePlotPanelBinding::new_with_state(app, model, state);
 
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         DragDemoWindowState {
@@ -130,7 +130,7 @@ impl DragDemoDriver {
 
 fn create_window_state(
     _driver: &mut DragDemoDriver,
-    app: &mut App,
+    app: &mut Application,
     window: AppWindowId,
 ) -> DragDemoWindowState {
     DragDemoDriver::build_ui(app, window)
@@ -230,7 +230,7 @@ fn render(_driver: &mut DragDemoDriver, context: WinitRenderContext<'_, DragDemo
 
 fn window_create_spec(
     _driver: &mut DragDemoDriver,
-    _app: &mut App,
+    _app: &mut Application,
     _request: &fret_app::CreateWindowRequest,
 ) -> Option<WindowCreateSpec> {
     None
@@ -238,7 +238,7 @@ fn window_create_spec(
 
 fn window_created(
     _driver: &mut DragDemoDriver,
-    _app: &mut App,
+    _app: &mut Application,
     _request: &fret_app::CreateWindowRequest,
     _new_window: AppWindowId,
 ) {
@@ -252,8 +252,8 @@ fn configure_fn_driver_hooks(
     hooks.window_created = Some(window_created);
 }
 
-pub fn build_app() -> App {
-    let mut app = App::new();
+pub fn build_app() -> Application {
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     app
 }

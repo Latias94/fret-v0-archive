@@ -44,9 +44,9 @@ is:
 Target guidance:
 
 - app-facing helpers teach `Ui` / `UiChild`,
-- reusable generic helpers converge on the unified component conversion trait,
-- advanced/manual-assembly reusable helpers converge on `IntoUiElement<H>` instead of
-  `UiChildIntoElement<H>`,
+- current reusable generic and advanced/manual-assembly helpers use the host-free `IntoUiElement`
+  bridge instead of any `IntoUiElement<H>` or `UiChildIntoElement<H>` shape,
+- U8 owns convergence on the sole public `IntoElement` path; do not present it as current API,
 - raw `AnyElement` remains explicit for justified raw seams only.
 
 ## Preferred adaptation patterns

@@ -1,11 +1,11 @@
 use std::sync::{Arc, Mutex};
 
 use fret_core::{MouseButton, Px};
-use fret_ui::action::{ActionCx, OnPointerCancel, OnPointerDown, OnPointerUp};
+use fret_ui::action::{OnPointerCancel, OnPointerDown, OnPointerUp};
 use fret_ui::element::{
     AnyElement, HoverRegionProps, LayoutStyle, Length, PointerRegionProps, SizeStyle,
 };
-use fret_ui::{ElementContext, Invalidation, UiHost};
+use fret_ui::{ElementContext, Invalidation};
 
 use crate::primitives::EditorDensity;
 use crate::primitives::chrome::ResolvedEditorFrameChrome;
@@ -48,16 +48,16 @@ struct EditorJoinedInputContents {
     pub(crate) focus_id: fret_ui::GlobalElementId,
 }
 
-pub(crate) fn editor_joined_input_frame<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(crate) fn editor_joined_input_frame(
+    cx: &mut ElementContext<'_>,
     layout: LayoutStyle,
     density: EditorDensity,
     chrome: ResolvedEditorFrameChrome,
     enabled_for_paint: bool,
     open: bool,
     frame_test_id: Option<std::sync::Arc<str>>,
-    build_input: impl FnOnce(&mut ElementContext<'_, H>) -> AnyElement,
-    build_trailing_segments: impl FnOnce(&mut ElementContext<'_, H>) -> Vec<AnyElement>,
+    build_input: impl FnOnce(&mut ElementContext<'_>) -> AnyElement,
+    build_trailing_segments: impl FnOnce(&mut ElementContext<'_>) -> Vec<AnyElement>,
 ) -> AnyElement {
     editor_joined_input_frame_segments_with_overrides(
         cx,
@@ -80,18 +80,18 @@ pub(crate) fn editor_joined_input_frame<H: UiHost>(
     )
 }
 
-pub(crate) fn editor_joined_input_frame_segments_with_overrides<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(crate) fn editor_joined_input_frame_segments_with_overrides(
+    cx: &mut ElementContext<'_>,
     layout: LayoutStyle,
     density: EditorDensity,
     chrome: ResolvedEditorFrameChrome,
     enabled_for_paint: bool,
     open: bool,
     frame_test_id: Option<std::sync::Arc<str>>,
-    frame_overrides: impl FnOnce(&mut ElementContext<'_, H>, bool) -> EditorInputGroupFrameOverrides,
-    build_leading_segments: impl FnOnce(&mut ElementContext<'_, H>) -> Vec<AnyElement>,
-    build_input: impl FnOnce(&mut ElementContext<'_, H>) -> AnyElement,
-    build_trailing_segments: impl FnOnce(&mut ElementContext<'_, H>) -> Vec<AnyElement>,
+    frame_overrides: impl FnOnce(&mut ElementContext<'_>, bool) -> EditorInputGroupFrameOverrides,
+    build_leading_segments: impl FnOnce(&mut ElementContext<'_>) -> Vec<AnyElement>,
+    build_input: impl FnOnce(&mut ElementContext<'_>) -> AnyElement,
+    build_trailing_segments: impl FnOnce(&mut ElementContext<'_>) -> Vec<AnyElement>,
 ) -> AnyElement {
     editor_joined_input_frame_with_overrides(
         cx,
@@ -131,16 +131,16 @@ pub(crate) fn editor_joined_input_frame_segments_with_overrides<H: UiHost>(
     )
 }
 
-fn editor_joined_input_frame_with_overrides<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn editor_joined_input_frame_with_overrides(
+    cx: &mut ElementContext<'_>,
     layout: LayoutStyle,
     density: EditorDensity,
     chrome: ResolvedEditorFrameChrome,
     enabled_for_paint: bool,
     open: bool,
     frame_test_id: Option<std::sync::Arc<str>>,
-    frame_overrides: impl FnOnce(&mut ElementContext<'_, H>, bool) -> EditorInputGroupFrameOverrides,
-    build_contents: impl FnOnce(&mut ElementContext<'_, H>) -> EditorJoinedInputContents,
+    frame_overrides: impl FnOnce(&mut ElementContext<'_>, bool) -> EditorInputGroupFrameOverrides,
+    build_contents: impl FnOnce(&mut ElementContext<'_>) -> EditorJoinedInputContents,
 ) -> AnyElement {
     cx.hover_region(HoverRegionProps { layout }, move |cx, hovered| {
         let pointer_state: Arc<Mutex<JoinedInputPointerState>> = cx.slot_state(
@@ -161,7 +161,7 @@ fn editor_joined_input_frame_with_overrides<H: UiHost>(
         }
 
         let pointer_state_down = pointer_state.clone();
-        let on_down: OnPointerDown = Arc::new(move |host, action_cx: ActionCx, down| {
+        let on_down: OnPointerDown = Arc::new(move |host, down| {
             // Only show the frame "pressed" state when the pointer-down hits the text input
             // surface, not when interacting with trailing segments (e.g. clear button).
             if !down.hit_is_text_input {
@@ -179,33 +179,33 @@ fn editor_joined_input_frame_with_overrides<H: UiHost>(
                 .unwrap_or(false);
             if changed {
                 host.invalidate(Invalidation::Paint);
-                host.request_redraw(action_cx.window);
+                host.request_redraw();
             }
             false
         });
 
         let pointer_state_up = pointer_state.clone();
-        let on_up: OnPointerUp = Arc::new(move |host, action_cx: ActionCx, _up| {
+        let on_up: OnPointerUp = Arc::new(move |host, _up| {
             let changed = pointer_state_up
                 .lock()
                 .map(|mut st| st.release(_up.pointer_type))
                 .unwrap_or(false);
             if changed {
                 host.invalidate(Invalidation::Paint);
-                host.request_redraw(action_cx.window);
+                host.request_redraw();
             }
             false
         });
 
         let pointer_state_cancel = pointer_state.clone();
-        let on_cancel: OnPointerCancel = Arc::new(move |host, action_cx: ActionCx, _cancel| {
+        let on_cancel: OnPointerCancel = Arc::new(move |host, _cancel| {
             let changed = pointer_state_cancel
                 .lock()
                 .map(|mut st| st.release(_cancel.pointer_type))
                 .unwrap_or(false);
             if changed {
                 host.invalidate(Invalidation::Paint);
-                host.request_redraw(action_cx.window);
+                host.request_redraw();
             }
             false
         });

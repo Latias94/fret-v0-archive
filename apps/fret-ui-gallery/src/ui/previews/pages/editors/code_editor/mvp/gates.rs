@@ -6,7 +6,7 @@ use fret_ui_kit::IntoUiElement;
 
 fn gate_panel<B>(cx: &mut AppComponentCx<'_>, theme: &Theme, child: B) -> impl UiChild + use<B>
 where
-    B: IntoUiElement<fret_app::App>,
+    B: IntoUiElement,
 {
     cx.container(
         decl_style::container_props(
@@ -85,32 +85,30 @@ pub(super) fn a11y_composition_gate(
 
     let inject_handle = handle.clone();
     let inject = Arc::new(
-        move |host: &mut dyn fret_ui::action::UiPointerActionHost,
-              action_cx: fret_ui::action::ActionCx,
+        move |host: &mut fret_ui::action::PointerActionCx<'_>,
               _up: fret_ui::action::PointerUpCx| {
             inject_handle.set_caret(COMPOSITION_CARET);
             inject_handle.set_preedit_debug("ab", None);
             if let Some(region_id) = inject_handle.region_id() {
                 host.request_focus(region_id);
             }
-            host.notify(action_cx);
-            host.request_redraw(action_cx.window);
+            host.notify();
+            host.request_redraw();
             true
         },
     );
 
     let clear_handle = handle.clone();
     let clear = Arc::new(
-        move |host: &mut dyn fret_ui::action::UiPointerActionHost,
-              action_cx: fret_ui::action::ActionCx,
+        move |host: &mut fret_ui::action::PointerActionCx<'_>,
               _up: fret_ui::action::PointerUpCx| {
             clear_handle.set_caret(COMPOSITION_CARET);
             clear_handle.set_preedit_debug("", None);
             if let Some(region_id) = clear_handle.region_id() {
                 host.request_focus(region_id);
             }
-            host.notify(action_cx);
-            host.request_redraw(action_cx.window);
+            host.notify();
+            host.request_redraw();
             true
         },
     );
@@ -119,8 +117,7 @@ pub(super) fn a11y_composition_gate(
     // This exercises the same editor path as the `TextInputRegion` replace-and-mark handlers.
     let ime_start_handle = handle.clone();
     let ime_start = Arc::new(
-        move |host: &mut dyn fret_ui::action::UiPointerActionHost,
-              action_cx: fret_ui::action::ActionCx,
+        move |host: &mut fret_ui::action::PointerActionCx<'_>,
               _up: fret_ui::action::PointerUpCx| {
             // Replace the selection "hello" (0..5) with a composing string.
             ime_start_handle.set_selection(code_editor::Selection {
@@ -131,31 +128,30 @@ pub(super) fn a11y_composition_gate(
             if let Some(region_id) = ime_start_handle.region_id() {
                 host.request_focus(region_id);
             }
-            host.notify(action_cx);
-            host.request_redraw(action_cx.window);
+            host.notify();
+            host.request_redraw();
             true
         },
     );
 
     let ime_cancel_handle = handle.clone();
     let ime_cancel = Arc::new(
-        move |host: &mut dyn fret_ui::action::UiPointerActionHost,
-              action_cx: fret_ui::action::ActionCx,
+        move |host: &mut fret_ui::action::PointerActionCx<'_>,
               _up: fret_ui::action::PointerUpCx| {
             ime_cancel_handle.debug_platform_cancel_marked_text();
             if let Some(region_id) = ime_cancel_handle.region_id() {
                 host.request_focus(region_id);
             }
-            host.notify(action_cx);
-            host.request_redraw(action_cx.window);
+            host.notify();
+            host.request_redraw();
             true
         },
     );
 
     let inject = cx
         .pointer_region(fret_ui::element::PointerRegionProps::default(), move |cx| {
-            cx.pointer_region_on_pointer_down(Arc::new(|host, _cx, _down| {
-                host.prevent_default(fret_runtime::DefaultAction::FocusOnPointerDown);
+            cx.pointer_region_on_pointer_down(Arc::new(|host, _down| {
+                host.prevent_focus_on_pointer_down();
                 true
             }));
             cx.pointer_region_on_pointer_up(inject.clone());
@@ -170,8 +166,8 @@ pub(super) fn a11y_composition_gate(
 
     let clear = cx
         .pointer_region(fret_ui::element::PointerRegionProps::default(), move |cx| {
-            cx.pointer_region_on_pointer_down(Arc::new(|host, _cx, _down| {
-                host.prevent_default(fret_runtime::DefaultAction::FocusOnPointerDown);
+            cx.pointer_region_on_pointer_down(Arc::new(|host, _down| {
+                host.prevent_focus_on_pointer_down();
                 true
             }));
             cx.pointer_region_on_pointer_up(clear.clone());
@@ -192,8 +188,8 @@ pub(super) fn a11y_composition_gate(
     let platform_controls = {
         let start = cx
             .pointer_region(fret_ui::element::PointerRegionProps::default(), move |cx| {
-                cx.pointer_region_on_pointer_down(Arc::new(|host, _cx, _down| {
-                    host.prevent_default(fret_runtime::DefaultAction::FocusOnPointerDown);
+                cx.pointer_region_on_pointer_down(Arc::new(|host, _down| {
+                    host.prevent_focus_on_pointer_down();
                     true
                 }));
                 cx.pointer_region_on_pointer_up(ime_start.clone());
@@ -211,8 +207,8 @@ pub(super) fn a11y_composition_gate(
 
         let cancel = cx
             .pointer_region(fret_ui::element::PointerRegionProps::default(), move |cx| {
-                cx.pointer_region_on_pointer_down(Arc::new(|host, _cx, _down| {
-                    host.prevent_default(fret_runtime::DefaultAction::FocusOnPointerDown);
+                cx.pointer_region_on_pointer_down(Arc::new(|host, _down| {
+                    host.prevent_focus_on_pointer_down();
                     true
                 }));
                 cx.pointer_region_on_pointer_up(ime_cancel.clone());
@@ -273,40 +269,38 @@ pub(super) fn a11y_composition_wrap_gate(
 
     let inject_handle = handle.clone();
     let inject = Arc::new(
-        move |host: &mut dyn fret_ui::action::UiPointerActionHost,
-              action_cx: fret_ui::action::ActionCx,
+        move |host: &mut fret_ui::action::PointerActionCx<'_>,
               _up: fret_ui::action::PointerUpCx| {
             inject_handle.set_caret(WRAP_CARET);
             inject_handle.set_preedit_debug("ab", None);
             if let Some(region_id) = inject_handle.region_id() {
                 host.request_focus(region_id);
             }
-            host.notify(action_cx);
-            host.request_redraw(action_cx.window);
+            host.notify();
+            host.request_redraw();
             true
         },
     );
 
     let clear_handle = handle.clone();
     let clear = Arc::new(
-        move |host: &mut dyn fret_ui::action::UiPointerActionHost,
-              action_cx: fret_ui::action::ActionCx,
+        move |host: &mut fret_ui::action::PointerActionCx<'_>,
               _up: fret_ui::action::PointerUpCx| {
             clear_handle.set_caret(WRAP_CARET);
             clear_handle.set_preedit_debug("", None);
             if let Some(region_id) = clear_handle.region_id() {
                 host.request_focus(region_id);
             }
-            host.notify(action_cx);
-            host.request_redraw(action_cx.window);
+            host.notify();
+            host.request_redraw();
             true
         },
     );
 
     let inject = cx
         .pointer_region(fret_ui::element::PointerRegionProps::default(), move |cx| {
-            cx.pointer_region_on_pointer_down(Arc::new(|host, _cx, _down| {
-                host.prevent_default(fret_runtime::DefaultAction::FocusOnPointerDown);
+            cx.pointer_region_on_pointer_down(Arc::new(|host, _down| {
+                host.prevent_focus_on_pointer_down();
                 true
             }));
             cx.pointer_region_on_pointer_up(inject.clone());
@@ -321,8 +315,8 @@ pub(super) fn a11y_composition_wrap_gate(
 
     let clear = cx
         .pointer_region(fret_ui::element::PointerRegionProps::default(), move |cx| {
-            cx.pointer_region_on_pointer_down(Arc::new(|host, _cx, _down| {
-                host.prevent_default(fret_runtime::DefaultAction::FocusOnPointerDown);
+            cx.pointer_region_on_pointer_down(Arc::new(|host, _down| {
+                host.prevent_focus_on_pointer_down();
                 true
             }));
             cx.pointer_region_on_pointer_up(clear.clone());
@@ -364,40 +358,38 @@ pub(super) fn a11y_composition_drag_gate(
 
     let inject_handle = handle.clone();
     let inject = Arc::new(
-        move |host: &mut dyn fret_ui::action::UiPointerActionHost,
-              action_cx: fret_ui::action::ActionCx,
+        move |host: &mut fret_ui::action::PointerActionCx<'_>,
               _up: fret_ui::action::PointerUpCx| {
             inject_handle.set_caret(WRAP_CARET);
             inject_handle.set_preedit_debug("ab", None);
             if let Some(region_id) = inject_handle.region_id() {
                 host.request_focus(region_id);
             }
-            host.notify(action_cx);
-            host.request_redraw(action_cx.window);
+            host.notify();
+            host.request_redraw();
             true
         },
     );
 
     let clear_handle = handle.clone();
     let clear = Arc::new(
-        move |host: &mut dyn fret_ui::action::UiPointerActionHost,
-              action_cx: fret_ui::action::ActionCx,
+        move |host: &mut fret_ui::action::PointerActionCx<'_>,
               _up: fret_ui::action::PointerUpCx| {
             clear_handle.set_caret(WRAP_CARET);
             clear_handle.set_preedit_debug("", None);
             if let Some(region_id) = clear_handle.region_id() {
                 host.request_focus(region_id);
             }
-            host.notify(action_cx);
-            host.request_redraw(action_cx.window);
+            host.notify();
+            host.request_redraw();
             true
         },
     );
 
     let inject = cx
         .pointer_region(fret_ui::element::PointerRegionProps::default(), move |cx| {
-            cx.pointer_region_on_pointer_down(Arc::new(|host, _cx, _down| {
-                host.prevent_default(fret_runtime::DefaultAction::FocusOnPointerDown);
+            cx.pointer_region_on_pointer_down(Arc::new(|host, _down| {
+                host.prevent_focus_on_pointer_down();
                 true
             }));
             cx.pointer_region_on_pointer_up(inject.clone());
@@ -412,8 +404,8 @@ pub(super) fn a11y_composition_drag_gate(
 
     let clear = cx
         .pointer_region(fret_ui::element::PointerRegionProps::default(), move |cx| {
-            cx.pointer_region_on_pointer_down(Arc::new(|host, _cx, _down| {
-                host.prevent_default(fret_runtime::DefaultAction::FocusOnPointerDown);
+            cx.pointer_region_on_pointer_down(Arc::new(|host, _down| {
+                host.prevent_focus_on_pointer_down();
                 true
             }));
             cx.pointer_region_on_pointer_up(clear.clone());

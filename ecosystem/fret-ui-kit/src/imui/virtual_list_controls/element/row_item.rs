@@ -5,7 +5,7 @@ use std::sync::Arc;
 use fret_core::Px;
 use fret_ui::element::AnyElement;
 use fret_ui::element::VirtualListMeasureMode;
-use fret_ui::{ElementContext, GlobalElementId, UiHost};
+use fret_ui::{ElementContext, GlobalElementId};
 
 use super::super::super::ImUiFacade;
 use super::super::super::containers::build_imui_children_with_focus;
@@ -22,8 +22,8 @@ pub(super) struct VirtualListRowItemInput<'a> {
     pub(super) row_height_fn: Option<&'a Arc<dyn Fn(usize) -> Px + Send + Sync>>,
 }
 
-pub(super) fn build_virtual_list_row_item<H: UiHost, R>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn build_virtual_list_row_item<H, R>(
+    cx: &mut ElementContext<'_>,
     input: VirtualListRowItemInput<'_>,
     row: &mut R,
 ) -> AnyElement

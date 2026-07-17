@@ -1,5 +1,5 @@
 use fret_core::{AppWindowId, DockNodeId, DockOp, PanelKey, WindowAnchor};
-use fret_runtime::{PlatformCapabilities, UiHost};
+use fret_runtime::PlatformCapabilities;
 
 use crate::dock::DockManager;
 use crate::dock::{DockPanelDragPayload, DockTabsDragPayload};
@@ -10,8 +10,8 @@ use super::tear_off::{
     queue_dock_floating_window_create,
 };
 
-pub(super) fn handle_request_float_panel_to_new_window<H: UiHost>(
-    app: &mut H,
+pub(super) fn handle_request_float_panel_to_new_window(
+    app: &mut fret_runtime::Application,
     source_window: AppWindowId,
     panel: PanelKey,
     anchor: Option<WindowAnchor>,
@@ -25,8 +25,8 @@ pub(super) fn handle_request_float_panel_to_new_window<H: UiHost>(
     )
 }
 
-pub(super) fn queue_request_float_panel_to_new_window<H: UiHost>(
-    app: &mut H,
+pub(super) fn queue_request_float_panel_to_new_window(
+    app: &mut fret_runtime::Application,
     source_window: AppWindowId,
     panel: PanelKey,
     anchor: Option<WindowAnchor>,
@@ -40,8 +40,8 @@ pub(super) fn queue_request_float_panel_to_new_window<H: UiHost>(
     )
 }
 
-pub(super) fn handle_request_float_tabs_to_new_window<H: UiHost>(
-    app: &mut H,
+pub(super) fn handle_request_float_tabs_to_new_window(
+    app: &mut fret_runtime::Application,
     source_window: AppWindowId,
     source_tabs: DockNodeId,
     panel: PanelKey,
@@ -57,8 +57,8 @@ pub(super) fn handle_request_float_tabs_to_new_window<H: UiHost>(
     )
 }
 
-pub(super) fn queue_request_float_tabs_to_new_window<H: UiHost>(
-    app: &mut H,
+pub(super) fn queue_request_float_tabs_to_new_window(
+    app: &mut fret_runtime::Application,
     source_window: AppWindowId,
     source_tabs: DockNodeId,
     panel: PanelKey,
@@ -80,8 +80,8 @@ enum CreateWindowDispatch {
     CommandQueue,
 }
 
-fn handle_request_float_panel_to_new_window_with_dispatch<H: UiHost>(
-    app: &mut H,
+fn handle_request_float_panel_to_new_window_with_dispatch(
+    app: &mut fret_runtime::Application,
     source_window: AppWindowId,
     panel: PanelKey,
     anchor: Option<WindowAnchor>,
@@ -133,8 +133,8 @@ fn handle_request_float_panel_to_new_window_with_dispatch<H: UiHost>(
     true
 }
 
-fn handle_request_float_tabs_to_new_window_with_dispatch<H: UiHost>(
-    app: &mut H,
+fn handle_request_float_tabs_to_new_window_with_dispatch(
+    app: &mut fret_runtime::Application,
     source_window: AppWindowId,
     source_tabs: DockNodeId,
     panel: PanelKey,
@@ -187,8 +187,8 @@ fn handle_request_float_tabs_to_new_window_with_dispatch<H: UiHost>(
     true
 }
 
-fn dispatch_dock_floating_window_create<H: UiHost>(
-    app: &mut H,
+fn dispatch_dock_floating_window_create(
+    app: &mut fret_runtime::Application,
     dispatch: CreateWindowDispatch,
     source_window: AppWindowId,
     panel: PanelKey,

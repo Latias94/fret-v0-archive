@@ -324,9 +324,10 @@ fn root_readme_and_golden_path_prefer_builder_then_run() {
 
     assert!(TODO_APP_GOLDEN_PATH.contains(".view::<TodoView>()?"));
     assert!(TODO_APP_GOLDEN_PATH.contains(".run()"));
-    assert!(TODO_APP_GOLDEN_PATH.contains("fn install_todo_app(app: &mut App) {"));
+    assert!(TODO_APP_GOLDEN_PATH.contains("use fret_runtime::Application;"));
+    assert!(TODO_APP_GOLDEN_PATH.contains("fn install_todo_app(app: &mut Application) {"));
     assert!(TODO_APP_GOLDEN_PATH.contains(".setup(install_todo_app)"));
-    assert!(!TODO_APP_GOLDEN_PATH.contains("fn install_app(app: &mut App) {"));
+    assert!(!TODO_APP_GOLDEN_PATH.contains("fn install_todo_app(app: &mut App) {"));
     assert!(!TODO_APP_GOLDEN_PATH.contains(".run_view::<"));
 }
 
@@ -422,9 +423,9 @@ fn readme_and_rustdoc_expose_router_as_explicit_optional_surface() {
     assert!(public_surface.contains("fret_router_ui::RouterOutlet::new(snapshot.clone())"));
     assert!(public_surface.contains("pub fn bind_history_actions<Back, Forward, R, H>("));
     assert!(public_surface.contains("pub mod app {"));
-    assert!(public_surface.contains("pub fn install(app: &mut crate::app::App) {"));
+    assert!(public_surface.contains("pub fn install(app: &mut fret_runtime::Application) {"));
     assert!(!public_surface.contains("register_router_commands"));
-    assert!(!public_surface.contains("pub fn install_app(app: &mut crate::app::App) {"));
+    assert!(!public_surface.contains("pub fn install_app(app: &mut fret_runtime::Application) {"));
     assert!(!public_surface.contains("pub use fret_router_ui::*;"));
 }
 
@@ -493,8 +494,12 @@ fn readme_and_rustdoc_expose_selector_and_query_as_explicit_optional_surfaces() 
     assert!(query_surface.contains("pub mod core {"));
     assert!(!query_surface.contains("pub mod ui {"));
     assert!(query_surface.contains("pub use fret_query::{"));
-    assert!(query_surface.contains("QueryKey, QueryPolicy"));
-    assert!(query_surface.contains("QueryState,"));
+    for symbol in ["QueryKey", "QueryPolicy", "QueryState"] {
+        assert!(
+            query_surface.contains(symbol),
+            "query facade should expose `{symbol}`"
+        );
+    }
     assert!(!app_prelude_exports_symbol("DepsBuilder"));
     assert!(!app_prelude_exports_symbol("DepsSignature"));
     assert!(!app_prelude_exports_symbol("LocalSelectorDepsBuilderExt"));
@@ -616,7 +621,7 @@ fn crate_docs_only_teach_view_entry() {
     assert!(rustdoc.contains("//! - Advanced/manual assembly:"));
     assert!(rustdoc.contains("use fret::app::prelude::*;"));
     assert!(rustdoc.contains("FretApp::new(\"hello\")"));
-    assert!(rustdoc.contains("&mut App"));
+    assert!(rustdoc.contains("&mut Application"));
     assert!(rustdoc.contains("WindowId"));
     assert!(!rustdoc.contains("AppWindowId"));
     assert!(!rustdoc.contains("KernelApp"));
@@ -747,7 +752,8 @@ fn usage_docs_prefer_grouped_app_ui_actions() {
     assert!(CRATE_USAGE_GUIDE.contains(
         "`fret::pointer::{PointerRegion, PointerDown, PointerMove, PointerUp, MouseButton, ...}`"
     ));
-    assert!(CRATE_USAGE_GUIDE.contains("`UiPointerActionHost`, `PointerRegionProps`,"));
+    assert!(CRATE_USAGE_GUIDE.contains("`fret_ui::action::PointerActionCx`"));
+    assert!(!CRATE_USAGE_GUIDE.contains("UiPointerActionHost"));
     assert!(CRATE_USAGE_GUIDE.contains("`prevent_focus_on_pointer_down()`"));
     assert!(CRATE_USAGE_GUIDE.contains("`fret::style::{...}`"));
     assert!(CRATE_USAGE_GUIDE.contains("`fret::style::ThemeSnapshot`"));
@@ -793,7 +799,8 @@ fn usage_docs_prefer_grouped_app_ui_actions() {
     );
     assert!(CRATE_USAGE_GUIDE.contains("`widget.action(act::Save)`"));
     assert!(CRATE_USAGE_GUIDE.contains("`widget.action_payload(act::Remove, payload)`"));
-    assert!(CRATE_USAGE_GUIDE.contains("`widget.listen(|host, acx| { ... })`"));
+    assert!(CRATE_USAGE_GUIDE.contains("`widget.listen(|cx| { ... })`"));
+    assert!(!CRATE_USAGE_GUIDE.contains("UiActionHost"));
     assert!(CRATE_USAGE_GUIDE.contains("`use fret::app::AppActivateExt as _;`"));
     assert!(CRATE_USAGE_GUIDE.contains("`cx.actions().listen(...)`"));
     assert!(!CRATE_USAGE_GUIDE.contains("`cx.actions().action(act::Save)`"));
@@ -896,7 +903,7 @@ fn authoring_docs_prefer_grouped_app_ui_data_helpers() {
     assert!(AUTHORING_GOLDEN_PATH.contains("`ui::single(cx, child)`"));
     assert!(AUTHORING_GOLDEN_PATH.contains("`.action(act::Save)`"));
     assert!(AUTHORING_GOLDEN_PATH.contains(".action_payload(act::RemoveTodo, todo.id);"));
-    assert!(AUTHORING_GOLDEN_PATH.contains("`.listen(|host, acx| { ... })`"));
+    assert!(AUTHORING_GOLDEN_PATH.contains("`.listen(|cx| { ... })`"));
     assert!(AUTHORING_GOLDEN_PATH.contains("`use fret::app::AppActivateExt as _;`"));
     assert!(!AUTHORING_GOLDEN_PATH.contains("`cx.actions().action(act::Save)`"));
     assert!(!AUTHORING_GOLDEN_PATH.contains("`cx.actions().action_payload("));
@@ -936,6 +943,14 @@ fn docs_lock_query_reads_vs_mutation_submit_story() {
         .split("## 3) Advanced/manual surfaces")
         .next()
         .expect("SQLite guide should keep an explicit advanced/manual boundary");
+    assert!(
+        sqlite_default_lane
+            .contains("fn install_db_pool(app: &mut fret_runtime::Application, pool: SqlitePool)")
+    );
+    let sqlite_default_lane = sqlite_default_lane.replace(
+        "&mut fret_runtime::Application",
+        "&mut concrete Application",
+    );
     for raw_crate in [
         "fret_app::",
         "fret_runtime::",
@@ -1010,7 +1025,8 @@ fn usage_docs_link_ecosystem_trait_budget_and_anti_plugin_posture() {
     assert!(CRATE_USAGE_GUIDE.contains("one installer/bundle surface"));
     assert!(CRATE_USAGE_GUIDE.contains("`RouteCodec`"));
     assert!(CRATE_USAGE_GUIDE.contains("`DockPanelElementRegistry`"));
-    assert!(CRATE_USAGE_GUIDE.contains("`fret-app::Plugin`"));
+    assert!(CRATE_USAGE_GUIDE.contains("transactional `fret-runtime::Extension` contributions"));
+    assert!(!CRATE_USAGE_GUIDE.contains("`fret-app::Plugin`"));
     assert!(
         CRATE_USAGE_GUIDE.contains("`docs/workstreams/ecosystem-integration-traits-v1/DESIGN.md`")
     );
@@ -1204,7 +1220,7 @@ fn todo_golden_path_keeps_icon_pack_setup_on_app_install_surface() {
 fn usage_docs_expose_curated_component_surface() {
     assert!(CRATE_USAGE_GUIDE.contains("`use fret::component::prelude::*;`"));
     assert!(CRATE_USAGE_GUIDE.contains("`ComponentCx`"));
-    assert!(CRATE_USAGE_GUIDE.contains("`UiBuilder`/`UiPatchTarget`/`IntoUiElement<H>`"));
+    assert!(CRATE_USAGE_GUIDE.contains("`UiBuilder`/`UiPatchTarget`/`IntoUiElement`"));
     assert!(CRATE_USAGE_GUIDE.contains("`fret::commands::{CommandId, CommandMeta, ...}`"));
     assert!(CRATE_USAGE_GUIDE.contains("`fret::env::{...}`"));
     assert!(CRATE_USAGE_GUIDE.contains("`fret::adaptive::{...}`"));
@@ -1315,11 +1331,11 @@ fn app_prelude_stays_explicit_instead_of_reexporting_legacy_surface() {
         "pub use crate::view::{AppActivateExt, AppActivateSurface};"
     ));
     assert!(app_prelude.contains("pub use crate::{"));
-    assert!(app_prelude.contains("pub use crate::app::App;"));
+    assert!(!app_prelude.contains("pub use fret_runtime::Application;"));
     assert!(app_prelude.contains("pub use crate::app::AppRenderCx;"));
     assert!(app_prelude.contains("pub use crate::app::text;"));
     assert!(app_prelude.contains("pub use crate::app::ui_assets;"));
-    assert!(app_prelude_exports_symbol("App"));
+    assert!(!app_prelude_exports_symbol("App"));
     assert!(app_prelude_exports_symbol("AppRenderCx"));
     assert!(app_prelude_exports_symbol("text"));
     assert!(app_prelude_exports_symbol("ui_assets"));
@@ -1344,7 +1360,7 @@ fn app_prelude_stays_explicit_instead_of_reexporting_legacy_surface() {
     assert!(!app_prelude.contains("pub use crate::view::AppActivateExt as _;"));
     assert!(app_prelude.contains("pub use crate::view::QueryHandleReadLayoutExt as _;"));
     assert!(app_prelude.contains("pub use crate::view::TrackedStateExt as _;"));
-    assert!(app_prelude.contains("pub use crate::view::UiActionHostLocalStateTxnExt as _;"));
+    assert!(!app_prelude.contains("UiActionHostLocalStateTxnExt"));
     assert!(app_prelude.contains("pub use crate::view::AppLocalStateExt as _;"));
     assert!(app_prelude.contains("pub use crate::view::AppLocalStateTxnExt as _;"));
     assert!(app_prelude.contains("pub use crate::view::AppRenderActionsExt as _;"));
@@ -1439,7 +1455,6 @@ fn app_prelude_pub_use_budget_is_curated_and_closed() {
     let actual_lines = pub_use_lines(app_prelude);
     let expected_lines = [
         "pub use crate::FretApp;",
-        "pub use crate::app::App;",
         "pub use crate::app::AppRenderContext;",
         "pub use crate::app::AppRenderCx;",
         "pub use crate::app::text;",
@@ -1452,7 +1467,6 @@ fn app_prelude_pub_use_budget_is_curated_and_closed() {
         "pub use crate::view::MutationHandleReadLayoutExt as _;",
         "pub use crate::view::QueryHandleReadLayoutExt as _;",
         "pub use crate::view::TrackedStateExt as _;",
-        "pub use crate::view::UiActionHostLocalStateTxnExt as _;",
         "pub use crate::view::View;",
         "pub use crate::{AppUi, Ui, UiChild, WindowId};",
         "pub use fret_core::Px;",
@@ -1477,7 +1491,6 @@ fn app_prelude_pub_use_budget_is_curated_and_closed() {
 
     let actual_symbols = exported_symbol_names(app_prelude);
     let expected_symbols = [
-        "App",
         "AppRenderContext",
         "AppRenderCx",
         "AppUi",
@@ -1593,14 +1606,14 @@ fn advanced_text_facade_keeps_manual_text_off_raw_kit_imports() {
     let advanced_common_prelude = advanced_common_prelude_source();
 
     assert!(advanced_surface.contains("pub mod text {"));
-    assert!(advanced_surface.contains("pub fn control_readout<'a, H, Cx, T>("));
-    assert!(advanced_surface.contains("pub fn compact_paragraph<'a, H, Cx, T>("));
-    assert!(advanced_surface.contains("pub fn section_chrome_label<'a, H, Cx, T>("));
-    assert!(advanced_surface.contains("pub fn chrome_glyph<'a, H, Cx, T>("));
-    assert!(advanced_surface.contains("pub fn code_label<'a, H, Cx, T>("));
-    assert!(advanced_surface.contains("pub fn code_block<'a, H, Cx, T>("));
-    assert!(advanced_surface.contains("H: fret_ui::UiHost + 'a"));
-    assert!(advanced_surface.contains("Cx: fret_ui::ElementContextAccess<'a, H>"));
+    assert!(advanced_surface.contains("pub fn control_readout<'a, Cx, T>("));
+    assert!(advanced_surface.contains("pub fn compact_paragraph<'a, Cx, T>("));
+    assert!(advanced_surface.contains("pub fn section_chrome_label<'a, Cx, T>("));
+    assert!(advanced_surface.contains("pub fn chrome_glyph<'a, Cx, T>("));
+    assert!(advanced_surface.contains("pub fn code_label<'a, Cx, T>("));
+    assert!(advanced_surface.contains("pub fn code_block<'a, Cx, T>("));
+    assert!(advanced_surface.contains("Cx: fret_ui::ElementContextAccess<'a>"));
+    assert!(!advanced_surface.contains("UiHost"));
     assert!(
         advanced_surface
             .contains("fret_ui_kit::declarative::text::text_control_readout(cx.elements(), text)")
@@ -1629,7 +1642,6 @@ fn advanced_text_facade_keeps_manual_text_off_raw_kit_imports() {
         !advanced_common_prelude.contains("pub use crate::advanced::text"),
         "advanced text helpers should stay on the explicit module, not prelude imports"
     );
-    assert!(CRATE_USAGE_GUIDE.contains("manual `KernelApp` or custom-host helpers"));
     assert!(CRATE_USAGE_GUIDE.contains("`fret::advanced::text::{control_readout"));
     assert!(
         CRATE_USAGE_GUIDE
@@ -1639,6 +1651,9 @@ fn advanced_text_facade_keeps_manual_text_off_raw_kit_imports() {
 
 #[test]
 fn app_ui_assets_facade_keeps_asset_state_off_raw_element_context() {
+    let ui_assets_source =
+        module_block_source(APP_RS, "#[cfg(feature = \"ui-assets\")]\npub mod ui_assets");
+
     assert!(app_contains("pub mod ui_assets {"));
     assert!(app_contains(
         "pub use fret_core::{ImageColorSpace, ImageId};"
@@ -1671,6 +1686,14 @@ fn app_ui_assets_facade_keeps_asset_state_off_raw_element_context() {
     ));
     assert!(app_contains("fret_ui_assets::ui::image_stats_in(cx)"));
     assert!(app_contains("fret_ui_assets::ui::svg_stats_in(cx)"));
+    assert_eq!(
+        ui_assets_source
+            .matches("fret_runtime::resource::ResourceError")
+            .count(),
+        3,
+        "fallible app UI asset helpers must propagate Resource errors"
+    );
+    assert!(!ui_assets_source.contains(".expect("));
     assert!(app_prelude_exports_symbol("ui_assets"));
     assert!(!app_prelude_exports_symbol("ImageSource"));
     assert!(!app_prelude_exports_symbol("ImageSourceState"));
@@ -1679,29 +1702,37 @@ fn app_ui_assets_facade_keeps_asset_state_off_raw_element_context() {
 
 #[test]
 fn component_ui_assets_facade_keeps_snippet_assets_off_raw_extension_traits() {
+    let ui_assets_source = module_block_source(
+        COMPONENT_RS,
+        "#[cfg(feature = \"ui-assets\")]\npub mod ui_assets",
+    );
+
     assert!(root_contains("pub mod component;"));
     assert!(component_contains("pub mod ui_assets {"));
     assert!(component_contains(
         "pub use fret_core::{ImageColorSpace, ImageId};"
     ));
+    assert!(component_contains("pub fn image_source_state("));
     assert!(component_contains(
-        "pub fn image_source_state<H: fret_ui::UiHost>("
+        "pub fn image_source_state_from_asset_request("
     ));
-    assert!(component_contains(
-        "pub fn image_source_state_from_asset_request<H: fret_ui::UiHost>("
-    ));
-    assert!(component_contains(
-        "pub fn rgba8_image_state<H: fret_ui::UiHost>("
-    ));
-    assert!(component_contains(
-        "cx: &mut fret_ui::ElementContext<'_, H>"
-    ));
+    assert!(component_contains("pub fn rgba8_image_state("));
+    assert!(component_contains("cx: &mut fret_ui::ElementContext<'_>"));
+    assert!(!COMPONENT_RS.contains("UiHost"));
     assert!(component_contains(
         "fret_ui_assets::ui::use_image_source_state_in(cx, source)"
     ));
     assert!(component_contains(
         "fret_ui_assets::ui::use_image_source_state_from_asset_request_in(cx, request)"
     ));
+    assert_eq!(
+        ui_assets_source
+            .matches("fret_runtime::resource::ResourceError")
+            .count(),
+        3,
+        "fallible component UI asset helpers must propagate Resource errors"
+    );
+    assert!(!ui_assets_source.contains(".expect("));
     assert!(CRATE_README.contains("`fret::component::ui_assets::*`"));
     assert!(CRATE_USAGE_GUIDE.contains("`fret::component::ui_assets::*`"));
 }
@@ -1745,12 +1776,12 @@ fn app_and_style_modules_expose_explicit_secondary_app_nouns() {
         "LocalStateTxn",
         "RenderContextAccess",
         "TrackedStateExt",
-        "UiActionHostLocalStateTxnExt",
         "view_child",
         "view_child_with",
     ] {
         assert!(app_contains(symbol), "app facade should expose `{symbol}`");
     }
+    assert!(!app_contains("UiActionHostLocalStateTxnExt"));
     assert!(!app_prelude_exports_symbol("view_child"));
     assert!(!app_prelude_exports_symbol("view_child_with"));
     assert!(!public_surface.contains("pub use crate::view::{UiCxActionsExt, UiCxDataExt};"));
@@ -1764,12 +1795,11 @@ fn app_and_style_modules_expose_explicit_secondary_app_nouns() {
 fn ui_child_alias_uses_unified_component_conversion_trait() {
     let public_surface = ROOT_RS;
     assert!(public_surface.contains("pub type AppElement = fret_ui::element::AnyElement;"));
+    assert!(public_surface.contains("pub trait UiChild: fret_ui_kit::IntoUiElement"));
     assert!(
-        public_surface.contains("pub trait UiChild: fret_ui_kit::IntoUiElement<crate::app::App>")
-    );
-    assert!(
-        !public_surface
-            .contains("pub trait UiChild: fret_ui_kit::UiChildIntoElement<crate::app::App>")
+        !public_surface.contains(
+            "pub trait UiChild: fret_ui_kit::UiChildIntoElement<fret_runtime::Application>"
+        )
     );
 }
 
@@ -1780,7 +1810,7 @@ fn advanced_prelude_reexports_app_facing_view_aliases_without_raw_hooks() {
     assert!(advanced_prelude.contains("pub use crate::AppComponentCx;"));
     assert!(advanced_prelude.contains("pub use crate::{AppUi, Ui};"));
     assert!(advanced_prelude.contains("pub use crate::AppRenderCx;"));
-    assert!(advanced_common_prelude_exports_symbol("KernelApp"));
+    assert!(!advanced_common_prelude_exports_symbol("KernelApp"));
     assert!(!advanced_common_prelude_exports_symbol(
         "AppUiRawActionNotifyExt"
     ));
@@ -1858,23 +1888,24 @@ fn retained_advanced_aliases_live_only_on_explicit_advanced_surface() {
     assert!(!root_header.contains("pub use fret_app::App as KernelApp;"));
     assert!(!root_header.contains("pub use fret_bootstrap::ui_app_driver::ViewElements;"));
     assert!(!root_header.contains("pub use fret_framework as kernel;"));
-    assert!(advanced_prelude.contains("pub use fret_app::App as KernelApp;"));
+    assert!(!advanced_prelude.contains("KernelApp"));
     assert!(advanced_driver_contains(
         "pub use fret_bootstrap::ui_app_driver::ViewElements;"
     ));
     assert!(advanced_prelude.contains("pub use fret_framework as kernel;"));
     assert!(root_contains(
-        "pub type AppUi<'cx, 'a, H = crate::app::App>"
+        "pub type AppUi<'cx, 'a> = view::AppUi<'cx, 'a>;"
     ));
     assert!(root_contains(
-        "pub type AppRenderCx<'a> = fret_ui::ElementContext<'a, crate::app::App>;"
+        "pub type AppRenderCx<'a> = fret_ui::ElementContext<'a>;"
     ));
     assert!(root_contains(
-        "pub type ComponentCx<'a, H> = fret_ui::ElementContext<'a, H>;"
+        "pub type ComponentCx<'a> = fret_ui::ElementContext<'a>;"
     ));
     assert!(root_contains(
-        "pub type AppComponentCx<'a> = ComponentCx<'a, crate::app::App>;"
+        "pub type AppComponentCx<'a> = ComponentCx<'a>;"
     ));
+    assert!(!root_header.contains("UiHost"));
     assert!(!public_surface.contains("pub type UiCx<'a>"));
 }
 
@@ -2062,8 +2093,9 @@ fn root_surface_exposes_explicit_style_and_icon_modules() {
     assert!(root_header.contains("install_command_default_keybindings_into_keymap,"));
     assert!(root_header.contains("pub use fret_core::{KeyCode, Modifiers};"));
     assert!(root_header.contains("pub use fret_ui::CommandAvailability;"));
-    assert!(root_header.contains("PointerActionCx, PointerCancel, PointerDown, PointerId,"));
-    assert!(root_header.contains("PointerMove, PointerRegion, PointerUp, Wheel,"));
+    assert!(root_header.contains("Point, PointerCancel, PointerDown, PointerId, PointerMove,"));
+    assert!(!root_header.contains("Point, PointerActionCx,"));
+    assert!(root_header.contains("PointerRegion, PointerUp, Wheel,"));
     assert!(root_header.contains("pub use fret_core::SemanticsRole;"));
     assert!(root_header.contains("pub use fret_ui::element::SemanticsDecoration;"));
     assert!(root_header.contains("pub mod time {"));
@@ -2276,12 +2308,25 @@ fn public_surface_exposes_explicit_state_modules() {
         public_surface
             .contains("CancellationToken, LegacyFutureSpawner, LegacyFutureSpawnerHandle")
     );
-    assert!(
-        public_surface.contains("QueryError, QueryErrorKind, QueryHandle, QueryKey, QueryPolicy")
-    );
-    assert!(public_surface.contains("QueryRetryOn, QueryRetryPolicy, QueryRetryState"));
-    assert!(public_surface.contains("QuerySnapshotEntry, QueryState,"));
-    assert!(public_surface.contains("QueryStatus, with_query_client,"));
+    for symbol in [
+        "QueryError",
+        "QueryErrorKind",
+        "QueryHandle",
+        "QueryKey",
+        "QueryPolicy",
+        "QueryRetryOn",
+        "QueryRetryPolicy",
+        "QueryRetryState",
+        "QuerySnapshotEntry",
+        "QueryState",
+        "QueryStatus",
+        "with_query_client",
+    ] {
+        assert!(
+            public_surface.contains(symbol),
+            "query facade should expose `{symbol}`"
+        );
+    }
     assert!(!public_surface.contains("pub use fret_query::ui::*;"));
     assert!(!public_surface.contains("pub use fret_router_ui::*;"));
 }
@@ -2478,7 +2523,7 @@ fn component_prelude_is_curated_for_reusable_component_authors() {
     assert!(component_prelude_exports_symbol("IntoUiElement"));
     assert!(component_prelude_exports_symbol("UiExt"));
     assert!(component_prelude_exports_symbol("AnyElement"));
-    assert!(component_prelude_exports_symbol("UiHost"));
+    assert!(!component_prelude_exports_symbol("UiHost"));
     assert!(component_prelude_exports_symbol("Invalidation"));
     assert!(component_prelude_exports_symbol("Theme"));
     assert!(component_prelude_exports_symbol("Model"));

@@ -43,7 +43,7 @@ struct PopoverOverlayChromeCase {
 }
 
 fn build_popover_surface_colors_demo(
-    cx: &mut ElementContext<'_, App>,
+    cx: &mut ElementContext<'_>,
     open: &Model<bool>,
 ) -> AnyElement {
     use shadcn::{Button, ButtonVariant, Popover, PopoverContent};
@@ -67,7 +67,7 @@ fn build_popover_surface_colors_demo(
     )
 }
 
-fn build_popover_simple(cx: &mut ElementContext<'_, App>, open: &Model<bool>) -> AnyElement {
+fn build_popover_simple(cx: &mut ElementContext<'_>, open: &Model<bool>) -> AnyElement {
     shadcn::Popover::from_open(open.clone()).into_element_with(
         cx,
         |cx| shadcn::Button::new("Open").into_element(cx),

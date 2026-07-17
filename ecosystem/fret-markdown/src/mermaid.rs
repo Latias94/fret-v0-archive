@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use fret_core::{FontId, FontWeight, TextOverflow, TextStyle, TextWrap};
 use fret_ui::element::{AnyElement, TextProps};
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 use fret_ui_kit::typography;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -148,8 +148,8 @@ pub(super) fn detect_mermaid_diagram_type(source: &str) -> MermaidDiagramType {
     }
 }
 
-pub(super) fn render_mermaid_header_label<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn render_mermaid_header_label(
+    cx: &mut ElementContext<'_>,
     theme: &Theme,
     diagram_type: MermaidDiagramType,
 ) -> AnyElement {

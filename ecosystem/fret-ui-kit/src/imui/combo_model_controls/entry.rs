@@ -1,14 +1,12 @@
 use std::sync::Arc;
 
-use fret_ui::UiHost;
-
 use super::super::{ComboModelOptions, ResponseExt, UiWriterImUiFacadeExt};
 use super::{popup_items, response};
 
 mod options;
 mod state;
 
-pub(in crate::imui) fn combo_model_with_options<H: UiHost, W: UiWriterImUiFacadeExt<H> + ?Sized>(
+pub(in crate::imui) fn combo_model_with_options<H, W: UiWriterImUiFacadeExt<H> + ?Sized>(
     ui: &mut W,
     id: &str,
     label: Arc<str>,

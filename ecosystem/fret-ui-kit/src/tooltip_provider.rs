@@ -3,15 +3,15 @@ use std::collections::HashMap;
 use fret_core::{Rect, WindowFrameClockService, WindowMetricsService, time::Duration};
 use fret_runtime::FrameId;
 use fret_runtime::Model;
+use fret_ui::ElementContext;
 use fret_ui::elements::GlobalElementId;
-use fret_ui::{ElementContext, UiHost};
 
 use crate::headless::tooltip_delay_group::{TooltipDelayGroupConfig, TooltipDelayGroupState};
 
 const REFERENCE_FRAME_DELTA_60HZ: Duration = Duration::from_nanos(1_000_000_000 / 60);
 const MAX_DURATION_TICKS: u64 = 10_000;
 
-fn effective_frame_delta_for_cx<H: UiHost>(cx: &ElementContext<'_, H>) -> Duration {
+fn effective_frame_delta_for_cx(cx: &ElementContext<'_>) -> Duration {
     let Some(svc) = cx.app.global::<WindowFrameClockService>() else {
         return REFERENCE_FRAME_DELTA_60HZ;
     };
@@ -59,7 +59,7 @@ fn duration_to_ticks_ceil(duration: Duration, frame_delta: Duration) -> u64 {
 ///
 /// This is intended for overlay interaction policies that express delays in milliseconds upstream
 /// (Radix / Base UI), while Fret's internal state machines remain tick-based.
-pub fn ticks_for_duration_for_cx<H: UiHost>(cx: &ElementContext<'_, H>, duration: Duration) -> u64 {
+pub fn ticks_for_duration_for_cx(cx: &ElementContext<'_>, duration: Duration) -> u64 {
     duration_to_ticks_ceil(duration, effective_frame_delta_for_cx(cx))
 }
 
@@ -139,10 +139,10 @@ impl TooltipProviderService {
     }
 }
 
-pub fn with_tooltip_provider<H: UiHost, R>(
-    cx: &mut ElementContext<'_, H>,
+pub fn with_tooltip_provider<R>(
+    cx: &mut ElementContext<'_>,
     config: TooltipProviderConfig,
-    f: impl FnOnce(&mut ElementContext<'_, H>) -> R,
+    f: impl FnOnce(&mut ElementContext<'_>) -> R,
 ) -> R {
     cx.scope(|cx| {
         let provider_id = cx.root_id();
@@ -167,7 +167,7 @@ pub fn with_tooltip_provider<H: UiHost, R>(
     })
 }
 
-pub fn current_config<H: UiHost>(cx: &mut ElementContext<'_, H>) -> TooltipProviderConfig {
+pub fn current_config(cx: &mut ElementContext<'_>) -> TooltipProviderConfig {
     cx.app
         .with_global_mut_untracked(TooltipProviderService::default, |svc, app| {
             svc.begin_frame(app.frame_id());
@@ -175,7 +175,7 @@ pub fn current_config<H: UiHost>(cx: &mut ElementContext<'_, H>) -> TooltipProvi
         })
 }
 
-pub fn open_delay_ticks<H: UiHost>(cx: &mut ElementContext<'_, H>, now: u64) -> u64 {
+pub fn open_delay_ticks(cx: &mut ElementContext<'_>, now: u64) -> u64 {
     cx.app
         .with_global_mut_untracked(TooltipProviderService::default, |svc, app| {
             svc.begin_frame(app.frame_id());
@@ -190,8 +190,8 @@ pub fn open_delay_ticks<H: UiHost>(cx: &mut ElementContext<'_, H>, now: u64) -> 
         })
 }
 
-pub fn open_delay_ticks_with_base<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn open_delay_ticks_with_base(
+    cx: &mut ElementContext<'_>,
     now: u64,
     base_delay_ticks: u64,
 ) -> u64 {
@@ -206,7 +206,7 @@ pub fn open_delay_ticks_with_base<H: UiHost>(
         })
 }
 
-pub fn note_closed<H: UiHost>(cx: &mut ElementContext<'_, H>, now: u64) {
+pub fn note_closed(cx: &mut ElementContext<'_>, now: u64) {
     cx.app
         .with_global_mut_untracked(TooltipProviderService::default, |svc, app| {
             svc.begin_frame(app.frame_id());
@@ -214,9 +214,7 @@ pub fn note_closed<H: UiHost>(cx: &mut ElementContext<'_, H>, now: u64) {
         });
 }
 
-pub fn last_opened_tooltip<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-) -> Option<(GlobalElementId, u64)> {
+pub fn last_opened_tooltip(cx: &mut ElementContext<'_>) -> Option<(GlobalElementId, u64)> {
     cx.app
         .with_global_mut_untracked(TooltipProviderService::default, |svc, app| {
             svc.begin_frame(app.frame_id());
@@ -225,10 +223,7 @@ pub fn last_opened_tooltip<H: UiHost>(
         })
 }
 
-pub fn note_opened_tooltip<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-    tooltip: GlobalElementId,
-) -> u64 {
+pub fn note_opened_tooltip(cx: &mut ElementContext<'_>, tooltip: GlobalElementId) -> u64 {
     cx.app
         .with_global_mut_untracked(TooltipProviderService::default, |svc, app| {
             svc.begin_frame(app.frame_id());
@@ -249,7 +244,7 @@ pub fn note_opened_tooltip<H: UiHost>(
         })
 }
 
-pub fn pointer_in_transit_model<H: UiHost>(cx: &mut ElementContext<'_, H>) -> Model<bool> {
+pub fn pointer_in_transit_model(cx: &mut ElementContext<'_>) -> Model<bool> {
     cx.app
         .with_global_mut_untracked(TooltipProviderService::default, |svc, app| {
             svc.begin_frame(app.frame_id());
@@ -265,9 +260,7 @@ pub fn pointer_in_transit_model<H: UiHost>(cx: &mut ElementContext<'_, H>) -> Mo
         })
 }
 
-pub fn pointer_transit_geometry_model<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-) -> Model<Option<(Rect, Rect)>> {
+pub fn pointer_transit_geometry_model(cx: &mut ElementContext<'_>) -> Model<Option<(Rect, Rect)>> {
     cx.app
         .with_global_mut_untracked(TooltipProviderService::default, |svc, app| {
             svc.begin_frame(app.frame_id());
@@ -283,10 +276,7 @@ pub fn pointer_transit_geometry_model<H: UiHost>(
         })
 }
 
-pub fn set_pointer_transit_geometry<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-    geometry: Option<(Rect, Rect)>,
-) {
+pub fn set_pointer_transit_geometry(cx: &mut ElementContext<'_>, geometry: Option<(Rect, Rect)>) {
     cx.app
         .with_global_mut_untracked(TooltipProviderService::default, |svc, app| {
             svc.begin_frame(app.frame_id());
@@ -304,7 +294,7 @@ pub fn set_pointer_transit_geometry<H: UiHost>(
         });
 }
 
-pub fn is_pointer_in_transit<H: UiHost>(cx: &mut ElementContext<'_, H>) -> bool {
+pub fn is_pointer_in_transit(cx: &mut ElementContext<'_>) -> bool {
     cx.app
         .with_global_mut_untracked(TooltipProviderService::default, |svc, app| {
             svc.begin_frame(app.frame_id());
@@ -312,7 +302,7 @@ pub fn is_pointer_in_transit<H: UiHost>(cx: &mut ElementContext<'_, H>) -> bool 
         })
 }
 
-pub fn set_pointer_in_transit<H: UiHost>(cx: &mut ElementContext<'_, H>, in_transit: bool) {
+pub fn set_pointer_in_transit(cx: &mut ElementContext<'_>, in_transit: bool) {
     cx.app
         .with_global_mut_untracked(TooltipProviderService::default, |svc, app| {
             svc.begin_frame(app.frame_id());
@@ -335,8 +325,8 @@ pub fn set_pointer_in_transit<H: UiHost>(cx: &mut ElementContext<'_, H>, in_tran
 #[cfg(test)]
 mod tests {
     use super::*;
-    use fret_app::App;
     use fret_core::{AppWindowId, Point, Px, Rect, Size};
+    use fret_runtime::Application;
     use fret_runtime::{FrameId, TickId};
 
     fn bounds() -> Rect {
@@ -349,7 +339,7 @@ mod tests {
     #[test]
     fn provider_stack_overrides_and_restores_config() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         app.set_frame_id(FrameId(1));
         app.set_tick_id(TickId(1));
 
@@ -374,7 +364,7 @@ mod tests {
     #[test]
     fn delay_group_is_scoped_to_provider() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         app.set_frame_id(FrameId(1));
         app.set_tick_id(TickId(1));
 
@@ -404,7 +394,7 @@ mod tests {
     #[test]
     fn provider_close_delay_ticks_are_exposed_in_config() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         app.set_frame_id(FrameId(1));
         app.set_tick_id(TickId(1));
 
@@ -423,7 +413,7 @@ mod tests {
     #[test]
     fn provider_stack_is_cleared_each_frame() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         app.set_frame_id(FrameId(1));
         app.set_tick_id(TickId(1));
 
@@ -442,7 +432,7 @@ mod tests {
     #[test]
     fn note_opened_tracks_last_opened_tooltip() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         app.set_frame_id(FrameId(1));
         app.set_tick_id(TickId(1));
 
@@ -466,7 +456,7 @@ mod tests {
     #[test]
     fn pointer_in_transit_model_tracks_state_changes() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         app.set_frame_id(FrameId(1));
         app.set_tick_id(TickId(1));
 

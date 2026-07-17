@@ -12,8 +12,8 @@ use std::sync::Arc;
 
 use fret_core::SemanticsRole;
 use fret_runtime::Model;
+use fret_ui::ElementContext;
 use fret_ui::element::{AnyElement, PressableA11y, PressableProps, PressableState};
-use fret_ui::{ElementContext, UiHost};
 
 use crate::declarative::ModelWatchExt;
 use crate::declarative::action_hooks::ActionHooksExt as _;
@@ -38,8 +38,8 @@ pub fn toggle_a11y(label: Option<Arc<str>>, pressed: bool) -> PressableA11y {
 
 /// Returns a pressed-state model that behaves like Radix `useControllableState` (`pressed` /
 /// `defaultPressed`).
-pub fn toggle_use_model<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn toggle_use_model(
+    cx: &mut ElementContext<'_>,
     controlled: Option<Model<bool>>,
     default_pressed: impl FnOnce() -> bool,
 ) -> crate::primitives::controllable_state::ControllableModel<bool> {
@@ -93,8 +93,8 @@ impl ToggleRoot {
     /// Notes:
     /// - The internal model (uncontrolled mode) is stored in element state at the call site.
     /// - Call this from a stable subtree (key the node if you need state to survive reordering).
-    pub fn new_controllable<H: UiHost>(
-        cx: &mut ElementContext<'_, H>,
+    pub fn new_controllable(
+        cx: &mut ElementContext<'_>,
         pressed: Option<Model<bool>>,
         default_pressed: impl FnOnce() -> bool,
     ) -> Self {
@@ -103,19 +103,19 @@ impl ToggleRoot {
     }
 
     /// Returns a `Model<bool>` that behaves like Radix `useControllableState` for `pressed`.
-    pub fn use_pressed_model<H: UiHost>(
+    pub fn use_pressed_model(
         &self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
     ) -> crate::primitives::controllable_state::ControllableModel<bool> {
         toggle_use_model(cx, self.pressed.clone(), || self.default_pressed)
     }
 
-    pub fn pressed_model<H: UiHost>(&self, cx: &mut ElementContext<'_, H>) -> Model<bool> {
+    pub fn pressed_model(&self, cx: &mut ElementContext<'_>) -> Model<bool> {
         self.use_pressed_model(cx).model()
     }
 
     /// Reads the current pressed value from the derived pressed model.
-    pub fn is_pressed<H: UiHost>(&self, cx: &mut ElementContext<'_, H>) -> bool {
+    pub fn is_pressed(&self, cx: &mut ElementContext<'_>) -> bool {
         let model = self.pressed_model(cx);
         cx.watch_model(&model).copied_or_default()
     }
@@ -126,15 +126,15 @@ impl ToggleRoot {
     /// - Activation toggles the boolean model (disabled guards apply).
     /// - This does not apply any visual skin. Pass the desired `PressableProps`.
     #[track_caller]
-    pub fn into_element<H: UiHost, I, T>(
+    pub fn into_element<I, T>(
         self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         mut props: PressableProps,
-        f: impl FnOnce(&mut ElementContext<'_, H>, PressableState, bool) -> I,
+        f: impl FnOnce(&mut ElementContext<'_>, PressableState, bool) -> I,
     ) -> AnyElement
     where
         I: IntoIterator<Item = T>,
-        T: IntoUiElement<H>,
+        T: IntoUiElement,
     {
         let model = self.pressed_model(cx);
         let disabled = self.disabled;
@@ -161,8 +161,8 @@ mod tests {
 
     use std::cell::Cell;
 
-    use fret_app::App;
     use fret_core::{AppWindowId, Px, Rect};
+    use fret_runtime::Application;
 
     fn bounds() -> Rect {
         Rect::new(
@@ -174,7 +174,7 @@ mod tests {
     #[test]
     fn toggle_root_prefers_controlled_model_and_does_not_call_default() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let b = bounds();
 
         let controlled = app.models_mut().insert(true);

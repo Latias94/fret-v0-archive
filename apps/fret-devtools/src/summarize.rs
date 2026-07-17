@@ -2,7 +2,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc;
 
-use fret_app::App;
+use fret_runtime::Application;
 
 use crate::{
     State, is_abs_path, push_log, refresh_regression_artifacts, repo_root_from_script_paths,
@@ -14,7 +14,7 @@ pub(crate) struct SummarizeJobResult {
     pub result: Result<(), String>,
 }
 
-pub(crate) fn poll_summarize_jobs(app: &mut App, st: &mut State) {
+pub(crate) fn poll_summarize_jobs(app: &mut Application, st: &mut State) {
     while let Ok(msg) = st.summarize_rx.try_recv() {
         let _ = app
             .models_mut()
@@ -46,7 +46,7 @@ pub(crate) fn poll_summarize_jobs(app: &mut App, st: &mut State) {
     }
 }
 
-pub(crate) fn start_regression_summarize(app: &mut App, st: &mut State) -> Result<(), String> {
+pub(crate) fn start_regression_summarize(app: &mut Application, st: &mut State) -> Result<(), String> {
     let in_flight = app
         .models()
         .read(&st.summarize_in_flight, |v| *v)

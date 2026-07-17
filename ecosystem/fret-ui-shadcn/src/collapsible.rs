@@ -1,16 +1,15 @@
 //! shadcn/ui `Collapsible` (headless).
 
-use std::marker::PhantomData;
 use std::sync::Arc;
 use std::time::Duration;
 
 use fret_core::SemanticsRole;
 use fret_runtime::Model;
+use fret_ui::ElementContext;
 use fret_ui::element::{
     AnyElement, ColumnProps, ContainerProps, ElementKind, InteractivityGateProps, LayoutStyle,
     OpacityProps, PressableProps, SemanticsDecoration,
 };
-use fret_ui::{ElementContext, UiHost};
 use fret_ui_kit::declarative::action_hooks::ActionHooksExt as _;
 use fret_ui_kit::declarative::model_watch::ModelWatchExt as _;
 use fret_ui_kit::declarative::style as decl_style;
@@ -138,21 +137,21 @@ impl Collapsible {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(
+    pub fn into_element(
         self,
-        cx: &mut ElementContext<'_, H>,
-        trigger: impl FnOnce(&mut ElementContext<'_, H>, bool) -> AnyElement,
-        content: impl FnOnce(&mut ElementContext<'_, H>) -> AnyElement,
+        cx: &mut ElementContext<'_>,
+        trigger: impl FnOnce(&mut ElementContext<'_>, bool) -> AnyElement,
+        content: impl FnOnce(&mut ElementContext<'_>) -> AnyElement,
     ) -> AnyElement {
         self.into_element_with_open_model(cx, |cx, _open, is_open| trigger(cx, is_open), content)
     }
 
     #[track_caller]
-    pub fn into_element_with_open_model<H: UiHost>(
+    pub fn into_element_with_open_model(
         self,
-        cx: &mut ElementContext<'_, H>,
-        trigger: impl FnOnce(&mut ElementContext<'_, H>, Model<bool>, bool) -> AnyElement,
-        content: impl FnOnce(&mut ElementContext<'_, H>) -> AnyElement,
+        cx: &mut ElementContext<'_>,
+        trigger: impl FnOnce(&mut ElementContext<'_>, Model<bool>, bool) -> AnyElement,
+        content: impl FnOnce(&mut ElementContext<'_>) -> AnyElement,
     ) -> AnyElement {
         let open_root = radix_collapsible::CollapsibleRoot::new()
             .open(self.open)
@@ -341,11 +340,7 @@ impl CollapsibleTrigger {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(
-        self,
-        cx: &mut ElementContext<'_, H>,
-        is_open: bool,
-    ) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>, is_open: bool) -> AnyElement {
         let open = self.open;
         let disabled = self.disabled;
         let children = self.children;
@@ -401,7 +396,7 @@ impl CollapsibleContent {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = fret_ui::Theme::global(&*cx.app).snapshot();
         let wrapper = decl_style::container_props(&theme, self.chrome, self.layout);
         let children = self.children;
@@ -421,14 +416,13 @@ impl CollapsibleContent {
     }
 }
 
-pub struct CollapsibleBuild<H, Trigger, Content> {
+pub struct CollapsibleBuild<Trigger, Content> {
     root: Collapsible,
     trigger: Option<Trigger>,
     content: Option<Content>,
-    _phantom: PhantomData<fn() -> H>,
 }
 
-impl<H, Trigger, Content> CollapsibleBuild<H, Trigger, Content> {
+impl<Trigger, Content> CollapsibleBuild<Trigger, Content> {
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.root = self.root.disabled(disabled);
         self
@@ -450,16 +444,15 @@ impl<H, Trigger, Content> CollapsibleBuild<H, Trigger, Content> {
     }
 }
 
-impl<H, Trigger, Content, TriggerEl, ContentEl> CollapsibleBuild<H, Trigger, Content>
+impl<Trigger, Content, TriggerEl, ContentEl> CollapsibleBuild<Trigger, Content>
 where
-    H: UiHost,
-    Trigger: FnOnce(&mut ElementContext<'_, H>, bool) -> TriggerEl,
-    Content: FnOnce(&mut ElementContext<'_, H>) -> ContentEl,
-    TriggerEl: IntoUiElement<H>,
-    ContentEl: IntoUiElement<H>,
+    Trigger: FnOnce(&mut ElementContext<'_>, bool) -> TriggerEl,
+    Content: FnOnce(&mut ElementContext<'_>) -> ContentEl,
+    TriggerEl: IntoUiElement,
+    ContentEl: IntoUiElement,
 {
     #[track_caller]
-    pub fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let trigger = self
             .trigger
             .expect("expected collapsible trigger builder closure");
@@ -475,39 +468,36 @@ where
     }
 }
 
-impl<H, Trigger, Content> UiPatchTarget for CollapsibleBuild<H, Trigger, Content> {
+impl<Trigger, Content> UiPatchTarget for CollapsibleBuild<Trigger, Content> {
     fn apply_ui_patch(self, patch: UiPatch) -> Self {
         self.refine_style(patch.chrome).refine_layout(patch.layout)
     }
 }
 
-impl<H, Trigger, Content> UiSupportsChrome for CollapsibleBuild<H, Trigger, Content> {}
+impl<Trigger, Content> UiSupportsChrome for CollapsibleBuild<Trigger, Content> {}
 
-impl<H, Trigger, Content> UiSupportsLayout for CollapsibleBuild<H, Trigger, Content> {}
+impl<Trigger, Content> UiSupportsLayout for CollapsibleBuild<Trigger, Content> {}
 
-impl<H, Trigger, Content, TriggerEl, ContentEl> IntoUiElement<H>
-    for CollapsibleBuild<H, Trigger, Content>
+impl<Trigger, Content, TriggerEl, ContentEl> IntoUiElement for CollapsibleBuild<Trigger, Content>
 where
-    H: UiHost,
-    Trigger: FnOnce(&mut ElementContext<'_, H>, bool) -> TriggerEl,
-    Content: FnOnce(&mut ElementContext<'_, H>) -> ContentEl,
-    TriggerEl: IntoUiElement<H>,
-    ContentEl: IntoUiElement<H>,
+    Trigger: FnOnce(&mut ElementContext<'_>, bool) -> TriggerEl,
+    Content: FnOnce(&mut ElementContext<'_>) -> ContentEl,
+    TriggerEl: IntoUiElement,
+    ContentEl: IntoUiElement,
 {
     #[track_caller]
-    fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         CollapsibleBuild::into_element(self, cx)
     }
 }
 
-pub struct CollapsibleUncontrolledBuild<H, Trigger, Content> {
+pub struct CollapsibleUncontrolledBuild<Trigger, Content> {
     root: Collapsible,
     trigger: Option<Trigger>,
     content: Option<Content>,
-    _phantom: PhantomData<fn() -> H>,
 }
 
-impl<H, Trigger, Content> CollapsibleUncontrolledBuild<H, Trigger, Content> {
+impl<Trigger, Content> CollapsibleUncontrolledBuild<Trigger, Content> {
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.root = self.root.disabled(disabled);
         self
@@ -529,16 +519,15 @@ impl<H, Trigger, Content> CollapsibleUncontrolledBuild<H, Trigger, Content> {
     }
 }
 
-impl<H, Trigger, Content, TriggerEl, ContentEl> CollapsibleUncontrolledBuild<H, Trigger, Content>
+impl<Trigger, Content, TriggerEl, ContentEl> CollapsibleUncontrolledBuild<Trigger, Content>
 where
-    H: UiHost,
-    Trigger: FnOnce(&mut ElementContext<'_, H>, Model<bool>, bool) -> TriggerEl,
-    Content: FnOnce(&mut ElementContext<'_, H>) -> ContentEl,
-    TriggerEl: IntoUiElement<H>,
-    ContentEl: IntoUiElement<H>,
+    Trigger: FnOnce(&mut ElementContext<'_>, Model<bool>, bool) -> TriggerEl,
+    Content: FnOnce(&mut ElementContext<'_>) -> ContentEl,
+    TriggerEl: IntoUiElement,
+    ContentEl: IntoUiElement,
 {
     #[track_caller]
-    pub fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let trigger = self
             .trigger
             .expect("expected uncontrolled collapsible trigger builder closure");
@@ -554,66 +543,63 @@ where
     }
 }
 
-impl<H, Trigger, Content> UiPatchTarget for CollapsibleUncontrolledBuild<H, Trigger, Content> {
+impl<Trigger, Content> UiPatchTarget for CollapsibleUncontrolledBuild<Trigger, Content> {
     fn apply_ui_patch(self, patch: UiPatch) -> Self {
         self.refine_style(patch.chrome).refine_layout(patch.layout)
     }
 }
 
-impl<H, Trigger, Content> UiSupportsChrome for CollapsibleUncontrolledBuild<H, Trigger, Content> {}
+impl<Trigger, Content> UiSupportsChrome for CollapsibleUncontrolledBuild<Trigger, Content> {}
 
-impl<H, Trigger, Content> UiSupportsLayout for CollapsibleUncontrolledBuild<H, Trigger, Content> {}
+impl<Trigger, Content> UiSupportsLayout for CollapsibleUncontrolledBuild<Trigger, Content> {}
 
-impl<H, Trigger, Content, TriggerEl, ContentEl> IntoUiElement<H>
-    for CollapsibleUncontrolledBuild<H, Trigger, Content>
+impl<Trigger, Content, TriggerEl, ContentEl> IntoUiElement
+    for CollapsibleUncontrolledBuild<Trigger, Content>
 where
-    H: UiHost,
-    Trigger: FnOnce(&mut ElementContext<'_, H>, Model<bool>, bool) -> TriggerEl,
-    Content: FnOnce(&mut ElementContext<'_, H>) -> ContentEl,
-    TriggerEl: IntoUiElement<H>,
-    ContentEl: IntoUiElement<H>,
+    Trigger: FnOnce(&mut ElementContext<'_>, Model<bool>, bool) -> TriggerEl,
+    Content: FnOnce(&mut ElementContext<'_>) -> ContentEl,
+    TriggerEl: IntoUiElement,
+    ContentEl: IntoUiElement,
 {
     #[track_caller]
-    fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         CollapsibleUncontrolledBuild::into_element(self, cx)
     }
 }
 
-pub fn collapsible<H: UiHost, Trigger, Content, TriggerEl, ContentEl>(
+pub fn collapsible<Trigger, Content, TriggerEl, ContentEl>(
     open: Model<bool>,
     trigger: Trigger,
     content: Content,
-) -> CollapsibleBuild<H, Trigger, Content>
+) -> CollapsibleBuild<Trigger, Content>
 where
-    Trigger: FnOnce(&mut ElementContext<'_, H>, bool) -> TriggerEl,
-    Content: FnOnce(&mut ElementContext<'_, H>) -> ContentEl,
-    TriggerEl: IntoUiElement<H>,
-    ContentEl: IntoUiElement<H>,
+    Trigger: FnOnce(&mut ElementContext<'_>, bool) -> TriggerEl,
+    Content: FnOnce(&mut ElementContext<'_>) -> ContentEl,
+    TriggerEl: IntoUiElement,
+    ContentEl: IntoUiElement,
 {
     CollapsibleBuild {
         root: Collapsible::new(open),
         trigger: Some(trigger),
         content: Some(content),
-        _phantom: PhantomData,
     }
 }
 
-pub fn collapsible_uncontrolled<H: UiHost, Trigger, Content, TriggerEl, ContentEl>(
+pub fn collapsible_uncontrolled<Trigger, Content, TriggerEl, ContentEl>(
     default_open: bool,
     trigger: Trigger,
     content: Content,
-) -> CollapsibleUncontrolledBuild<H, Trigger, Content>
+) -> CollapsibleUncontrolledBuild<Trigger, Content>
 where
-    Trigger: FnOnce(&mut ElementContext<'_, H>, Model<bool>, bool) -> TriggerEl,
-    Content: FnOnce(&mut ElementContext<'_, H>) -> ContentEl,
-    TriggerEl: IntoUiElement<H>,
-    ContentEl: IntoUiElement<H>,
+    Trigger: FnOnce(&mut ElementContext<'_>, Model<bool>, bool) -> TriggerEl,
+    Content: FnOnce(&mut ElementContext<'_>) -> ContentEl,
+    TriggerEl: IntoUiElement,
+    ContentEl: IntoUiElement,
 {
     CollapsibleUncontrolledBuild {
         root: Collapsible::uncontrolled(default_open),
         trigger: Some(trigger),
         content: Some(content),
-        _phantom: PhantomData,
     }
 }
 
@@ -629,10 +615,10 @@ pub mod primitives {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use fret_app::App;
     use fret_core::{AppWindowId, Modifiers, Point, Px, Rect, Size, SvgId, SvgService};
     use fret_core::{PathCommand, PathConstraints, PathId, PathMetrics, PathService, PathStyle};
     use fret_core::{TextBlobId, TextConstraints, TextMetrics, TextService};
+    use fret_runtime::Application;
     use fret_runtime::{FrameId, TickId};
     use fret_ui::tree::UiTree;
 
@@ -694,8 +680,8 @@ mod tests {
     }
 
     fn render(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn fret_core::UiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -742,8 +728,8 @@ mod tests {
     #[test]
     fn collapsible_trigger_toggles_open_model_on_space() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(false);
@@ -805,7 +791,7 @@ mod tests {
 
     #[test]
     fn collapsible_content_remains_mounted_for_close_animation_when_measured() {
-        fn snapshot_has_label(ui: &UiTree<App>, label: &str) -> bool {
+        fn snapshot_has_label(ui: &UiTree, label: &str) -> bool {
             ui.semantics_snapshot()
                 .expect("semantics snapshot")
                 .nodes
@@ -814,8 +800,8 @@ mod tests {
         }
 
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(false);
@@ -888,7 +874,7 @@ mod tests {
 
     #[test]
     fn collapsible_uncontrolled_applies_default_open_once_and_allows_toggle() {
-        fn snapshot_has_label(ui: &UiTree<App>, label: &str) -> bool {
+        fn snapshot_has_label(ui: &UiTree, label: &str) -> bool {
             ui.semantics_snapshot()
                 .expect("semantics snapshot")
                 .nodes
@@ -897,8 +883,8 @@ mod tests {
         }
 
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let bounds = Rect::new(
@@ -963,8 +949,8 @@ mod tests {
     #[test]
     fn collapsible_trigger_controls_resolves_to_content_when_open() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(true);
@@ -1005,8 +991,8 @@ mod tests {
     #[test]
     fn collapsible_content_test_id_stamps_controls_target_wrapper() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(true);
@@ -1072,8 +1058,8 @@ mod tests {
     #[test]
     fn collapsible_root_disabled_marks_trigger_disabled_and_prevents_space_toggle() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(false);
@@ -1151,8 +1137,8 @@ mod tests {
     #[test]
     fn collapsible_custom_trigger_receives_expanded_semantics() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(false);
@@ -1164,7 +1150,7 @@ mod tests {
         let mut services = FakeServices;
 
         let render_custom =
-            |ui: &mut UiTree<App>, app: &mut App, services: &mut dyn fret_core::UiServices| {
+            |ui: &mut UiTree, app: &mut Application, services: &mut dyn fret_core::UiServices| {
                 app.set_tick_id(TickId(app.tick_id().0.saturating_add(1)));
                 app.set_frame_id(FrameId(app.frame_id().0.saturating_add(1)));
                 let root = fret_ui::declarative::render_root(
@@ -1255,7 +1241,7 @@ mod tests {
     #[test]
     fn collapsible_helper_accepts_typed_trigger_and_content() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let open = app.models_mut().insert(true);
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
@@ -1281,7 +1267,7 @@ mod tests {
     #[test]
     fn collapsible_uncontrolled_helper_accepts_typed_trigger_and_content() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             fret_core::Size::new(Px(240.0), Px(160.0)),

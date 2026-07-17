@@ -9,9 +9,9 @@
 
 use fret_core::{Px, Rect};
 use fret_runtime::Model;
+use fret_ui::ElementContext;
 use fret_ui::element::AnyElement;
 use fret_ui::elements::GlobalElementId;
-use fret_ui::{ElementContext, UiHost};
 use std::panic::Location;
 
 use crate::declarative::ModelWatchExt;
@@ -53,19 +53,19 @@ impl HoverCardRoot {
     }
 
     /// Returns a `Model<bool>` that behaves like Radix `useControllableState` for `open`.
-    pub fn use_open_model<H: UiHost>(
+    pub fn use_open_model(
         &self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
     ) -> crate::primitives::controllable_state::ControllableModel<bool> {
         hover_card_use_open_model(cx, self.open.clone(), || self.default_open)
     }
 
-    pub fn open_model<H: UiHost>(&self, cx: &mut ElementContext<'_, H>) -> Model<bool> {
+    pub fn open_model(&self, cx: &mut ElementContext<'_>) -> Model<bool> {
         self.use_open_model(cx).model()
     }
 
     /// Reads the current open value from the derived open model.
-    pub fn is_open<H: UiHost>(&self, cx: &mut ElementContext<'_, H>) -> bool {
+    pub fn is_open(&self, cx: &mut ElementContext<'_>) -> bool {
         let open_model = self.open_model(cx);
         cx.watch_model(&open_model)
             .layout()
@@ -79,8 +79,8 @@ impl HoverCardRoot {
 /// This is a convenience helper for authoring Radix-shaped hover-card roots:
 /// - if `controlled_open` is provided, it is used directly
 /// - otherwise an internal model is created (once) using `default_open` (Radix `defaultOpen`)
-pub fn hover_card_use_open_model<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn hover_card_use_open_model(
+    cx: &mut ElementContext<'_>,
     controlled_open: Option<Model<bool>>,
     default_open: impl FnOnce() -> bool,
 ) -> crate::primitives::controllable_state::ControllableModel<bool> {
@@ -112,7 +112,7 @@ pub fn hover_card_request_with_presence(
 }
 
 /// Requests a hover-card overlay for the current window.
-pub fn request_hover_card<H: UiHost>(cx: &mut ElementContext<'_, H>, request: OverlayRequest) {
+pub fn request_hover_card(cx: &mut ElementContext<'_>, request: OverlayRequest) {
     OverlayController::request(cx, request);
 }
 
@@ -152,8 +152,8 @@ struct HoverCardIntentDriverState {
 /// - `defaultOpen=true` behaves like Radix: the card stays open until an "active" period is
 ///   observed and then a leave edge occurs,
 /// - active text selection keeps the hover card open while selecting.
-pub fn hover_card_update_interaction<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn hover_card_update_interaction(
+    cx: &mut ElementContext<'_>,
     open_now: bool,
     signal_active: bool,
     pointer_down_on_content: bool,
@@ -285,13 +285,13 @@ pub fn hover_card_popper_vars(
 mod tests {
     use super::*;
 
-    use fret_app::App;
     use fret_core::{Point, Size};
+    use fret_runtime::Application;
 
     #[test]
     fn hover_card_root_open_model_uses_controlled_model() {
         let window = Default::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let controlled = app.models_mut().insert(true);
         fret_ui::elements::with_element_cx(&mut app, window, Default::default(), "test", |cx| {
@@ -304,7 +304,7 @@ mod tests {
 
     #[test]
     fn hover_card_request_sets_default_root_name() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let open = app.models_mut().insert(true);
         fret_ui::elements::with_element_cx(
             &mut app,
@@ -359,7 +359,7 @@ mod tests {
     #[test]
     fn hover_card_close_is_suppressed_after_pointer_down_leave_until_reenter() {
         let window = Default::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         fret_ui::elements::with_element_cx(&mut app, window, Default::default(), "test", |cx| {
             let cfg = HoverIntentConfig::new(0, 0);
@@ -389,7 +389,7 @@ mod tests {
     #[test]
     fn hover_card_default_open_does_not_close_until_active_then_leave() {
         let window = Default::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         fret_ui::elements::with_element_cx(&mut app, window, Default::default(), "test", |cx| {
             let cfg = HoverIntentConfig::new(0, 0);
@@ -410,7 +410,7 @@ mod tests {
     #[test]
     fn hover_card_text_selection_release_clears_without_reenter() {
         let window = Default::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         fret_ui::elements::with_element_cx(&mut app, window, Default::default(), "test", |cx| {
             let cfg = HoverIntentConfig::new(0, 0);
@@ -437,7 +437,7 @@ mod tests {
     #[test]
     fn hover_card_text_selection_cleared_after_stale_pointer_down_closes() {
         let window = Default::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         fret_ui::elements::with_element_cx(&mut app, window, Default::default(), "test", |cx| {
             let cfg = HoverIntentConfig::new(0, 0);

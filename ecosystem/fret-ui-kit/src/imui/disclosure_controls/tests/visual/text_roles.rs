@@ -3,7 +3,7 @@ use super::*;
 #[test]
 fn tree_row_label_uses_shared_list_row_text_role() {
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
 
     let el = elements::with_element_cx(&mut app, window, test_bounds(), "test", |cx| {
         let spec = DisclosureSpec::tree_node(
@@ -52,7 +52,7 @@ fn tree_row_label_uses_shared_list_row_text_role() {
 #[test]
 fn disclosure_indicator_uses_shared_chrome_glyph_text_role() {
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
 
     let el = elements::with_element_cx(&mut app, window, test_bounds(), "test", |cx| {
         let spec = DisclosureSpec::tree_node(

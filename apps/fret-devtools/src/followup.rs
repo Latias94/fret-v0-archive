@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc;
 
-use fret_app::App;
+use fret_runtime::Application;
 use fret_diag::regression_summary::RegressionBundleFollowupCommandV1;
 use serde::{Deserialize, Serialize};
 
@@ -256,7 +256,7 @@ pub(crate) fn followup_result_history_entry_detail_lines(
     lines
 }
 
-pub(crate) fn poll_followup_jobs(app: &mut App, st: &mut State) {
+pub(crate) fn poll_followup_jobs(app: &mut Application, st: &mut State) {
     while let Ok(msg) = st.followup_rx.try_recv() {
         let result_path_text = msg.result_path.to_string_lossy().to_string();
         let _ = app
@@ -768,7 +768,7 @@ fn followup_history_entry_matches_selected_bundle(
 }
 
 pub(crate) fn start_regression_followup_command(
-    app: &mut App,
+    app: &mut Application,
     st: &mut State,
     command: RegressionBundleFollowupCommandV1,
 ) -> Result<(), String> {

@@ -19,6 +19,7 @@ use fret_core::scene::{
     DitherMode, EffectChain, EffectMode, EffectParamsV1, EffectQuality, EffectStep,
 };
 use fret_core::{Color, Corners, Edges, EffectId, Px};
+use fret_runtime::Application;
 use fret_ui::Theme;
 use fret_ui::element::{
     ContainerProps, EffectLayerProps, LayoutStyle, Length, Overflow, PositionStyle, SpacerProps,
@@ -49,7 +50,7 @@ where
     text::control_readout(cx, text).inherit_foreground(srgb(255, 255, 255, 0.68))
 }
 
-fn install_demo_theme(app: &mut App) {
+fn install_demo_theme(app: &mut Application) {
     shadcn::themes::apply_shadcn_new_york(
         app,
         shadcn::themes::ShadcnBaseColor::Slate,
@@ -190,7 +191,7 @@ pub fn run() -> anyhow::Result<()> {
         .map_err(anyhow::Error::from)
 }
 
-fn install_custom_effect(app: &mut App, effects: &mut dyn fret_core::CustomEffectService) {
+fn install_custom_effect(app: &mut Application, effects: &mut dyn fret_core::CustomEffectService) {
     let mut program = CustomEffectProgramV1::wgsl_utf8(WGSL);
     let id = program
         .ensure_registered(effects)
@@ -220,7 +221,7 @@ impl ThemePostprocessState {
 }
 
 impl View for ThemePostprocessView {
-    fn init(_app: &mut App, _window: WindowId) -> Self {
+    fn init(_app: &mut Application, _window: WindowId) -> Self {
         Self
     }
 
@@ -345,7 +346,7 @@ fn inspector(
     grain_scale: f32,
     retro_pixel_scale: f32,
     retro_dither: bool,
-) -> impl IntoUiElement<App> + use<> {
+) -> impl IntoUiElement + use<> {
     let theme_snapshot = Theme::global(&*cx.app).snapshot();
 
     let enabled_state = st.enabled.clone();
@@ -555,7 +556,7 @@ fn stage(
     grain_scale: f32,
     retro_pixel_scale: f32,
     retro_dither: bool,
-) -> impl IntoUiElement<App> + use<> {
+) -> impl IntoUiElement + use<> {
     let mut layout = LayoutStyle::default();
     layout.size.width = Length::Fill;
     layout.size.height = Length::Fill;
@@ -678,7 +679,7 @@ fn stage_body(
     cx: &mut AppComponentCx<'_>,
     postprocess_applied: bool,
     label: &str,
-) -> impl IntoUiElement<App> + use<> {
+) -> impl IntoUiElement + use<> {
     let mut layout = LayoutStyle::default();
     layout.size.width = Length::Fill;
     layout.size.height = Length::Fill;
@@ -747,7 +748,7 @@ fn stage_body(
     )
 }
 
-fn stage_cards(cx: &mut AppComponentCx<'_>) -> impl IntoUiElement<App> + use<> {
+fn stage_cards(cx: &mut AppComponentCx<'_>) -> impl IntoUiElement + use<> {
     let theme_snapshot = Theme::global(&*cx.app).snapshot();
 
     let card = |cx: &mut AppComponentCx<'_>, title: &str, subtitle: &str| {

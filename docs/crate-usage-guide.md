@@ -6,7 +6,7 @@ This document is a **practical map** of the crates in this repository:
 - when you should depend on it,
 - and how to keep dependencies portable as your ecosystem grows.
 
-## vNext Target Surface (Accepted, Not Yet Implemented)
+## vNext Target Surface (Accepted, Partially Implemented)
 
 Ordinary applications depend on `fret`. The taught control-plane vocabulary is `Entity`, `View`,
 `ViewCx`, `UpdateCx`, `RenderOnce`, `ComponentCx`, `IntoElement`, `Resource`, `Extension`,
@@ -18,15 +18,16 @@ by `fret` composition. `fret-ui-shadcn` remains an official recipe surface and p
 owns scaffolds, diagnostics tooling, patch-manifest production, and restart supervision.
 
 The target does not include `fret-framework`, `fret-bootstrap`, `fret-ui-kit`, `fret-launch`,
-`fret-app`, `fret-ui-app`, `UiHost` generics, Plugin/install helpers, `AppUi`, `LocalState`, raw
-Model/Global, `IntoUiElement`, or app-driver assembly. They receive no vNext compatibility facade.
+`fret-app`, the former integrated UI bridge package, catch-all host generics, Plugin/install helpers,
+`AppUi`, `LocalState`, raw Model/Global, `IntoUiElement`, or app-driver assembly. They receive no
+vNext compatibility facade.
 
 ## Current 0.1 Operational Guide (Migration Evidence)
 
 Everything below this heading documents the runnable 0.1 checkout until its owning migration unit
 lands. Commands and dependency paths remain useful for characterization and migration, but words
 such as "Golden Path", "stable", and "recommended" apply only to the current 0.1 generation and do
-not override ADRs 0334-0338.
+not override ADRs 0334-0344.
 
 If you are a component author, start with:
 
@@ -52,9 +53,10 @@ surface, lock these decisions before adding public API:
   command identity; reach for `CommandCatalog` only when a discovery surface needs grouped or
   enriched catalog entries beyond flat registered metadata
 - keep selector/query integration optional for reusable kits; do not add a universal `Component`
-  trait or widen `fret-app::Plugin` into the default ecosystem model
-- keep `fret-app::Plugin` app-owned; domain-local plugin traits such as `GizmoPlugin` are fine,
-  but they are not precedent for a repo-wide ecosystem extension template
+  trait or a second imperative plugin registrar beside `fret-runtime::Extension`
+- use transactional `fret-runtime::Extension` contributions for framework-wide extension points;
+  domain-local plugin traits such as `GizmoPlugin` are fine, but they are not precedent for a
+  repo-wide extension template
 - treat `QueryAdapter` as deferred in v1 unless a second real reusable consumer appears with a
   materially shared adapter contract
 - keep reusable docs/examples aligned with the current conversion-surface target:
@@ -62,7 +64,7 @@ surface, lock these decisions before adding public API:
   carrying runtime context unless they really need it, default-path helper signatures should
   prefer `fret::app::AppRenderContext<'a>` for named helpers and
   `&mut fret::app::AppRenderCx<'_>` for concrete closure-local helpers over `AppComponentCx`, with
-  `RenderContextAccess<'a, App>` kept as the underlying generic capability; reusable generic
+  `RenderContextAccess<'a>` kept as the underlying capability; reusable generic
   helpers should move toward the unified component
   conversion trait tracked in
   `docs/workstreams/into-element-surface-fearless-refactor-v1/TARGET_INTERFACE_STATE.md`, and raw
@@ -88,7 +90,8 @@ surface, lock these decisions before adding public API:
 
 Rust note:
 
-- `InstallIntoApp` stays broad in implementation because a trait-bound-only `fn(&mut App)` impl
+- `InstallIntoApp` stays broad in implementation because a trait-bound-only
+  `fn(&mut fret_runtime::Application)` impl
   would force explicit casts for plain function items at call sites.
 - That implementation detail should not change the teaching surface: first-party docs/examples
   should still avoid `.setup(|app| ...)`.
@@ -151,7 +154,8 @@ Web/wasm quick start:
 
 ### Background work (portable)
 
-Keep the UI/runtime deterministic by treating `App`/`ModelStore` as main-thread only (ADR 0008).
+Keep the UI/runtime deterministic by treating `Application`/`ModelStore` as main-thread only
+(ADR 0008).
 
 Recommended patterns:
 
@@ -223,9 +227,9 @@ instead of importing the activation bridge just to attach a no-op or side effect
 `use fret::app::AppActivateExt as _;` for activation-only surfaces that do not yet offer a narrower
 widget-owned app-facing helper, and keep the same action-first vocabulary there via
 `widget.action(act::Save)`, `widget.action_payload(act::Remove, payload)`, and
-`widget.listen(|host, acx| { ... })`. When an ecosystem or widget callback receives
-`&mut dyn UiActionHost` and only needs app-local state, use `host.local_state_txn(|tx| ...)` rather
-than importing the raw `LocalStateModelStoreExt` bridge. Drop down to
+`widget.listen(|cx| { ... })`. The listener receives capability-scoped `ActionCx`; use its typed
+model update, redraw, notification, and dispatch methods instead of reopening a raw application
+container or model store. Drop down to
 `cx.actions().models::<A>(...)` for shared `Model<T>` graphs and
 `cx.actions().payload_models::<A>(...)` when the same graph needs typed payload actions without
 reopening the deleted payload-carrier namespace; if that mixed handler also updates view-local
@@ -259,7 +263,7 @@ only import it for truly activation-only custom/third-party widgets that have no
 their own app-facing action surface.
 
 `fret::app::prelude::*` is a closed Golden Path budget, not a staging area. Named exports are
-limited to first-contact app authoring nouns: `FretApp`, `App`, `AppRenderContext`,
+limited to first-contact app authoring nouns: `FretApp`, `AppRenderContext`,
 `AppRenderCx`, `AppUi`, `Ui`, `UiChild`, `WindowId`, `View`, `Px`, `ui`, `text`, and optional
 `shadcn` / `ui_assets` modules. Anonymous extension traits are also part of the budget: grouped app action/data helpers,
 `LocalState` construction and observation,
@@ -298,7 +302,7 @@ When extracted app helpers need common text roles, prefer `fret::app::text::{con
 control_label, button_label, list_row_label, table_cell, table_cell_emphasis,
 section_chrome_label, chrome_glyph, code_label, code_block, paragraph, compact_paragraph}` instead
 of importing `fret_ui_kit::declarative::text` or spelling `cx.elements()` directly.
-When manual `KernelApp` or custom-host helpers need the same text-role vocabulary, use
+When manual runtime or custom-host helpers need the same text-role vocabulary, use
 `fret::advanced::text::{control_readout, section_chrome_label, chrome_glyph, code_label,
 code_block, compact_paragraph}` instead of importing `fret_ui_kit::declarative::text` in the app
 example.
@@ -310,11 +314,11 @@ When app code needs explicit theme snapshot value types in extracted helper sign
 When app code needs explicit local state-handle or transaction types in validators or helper
 signatures, import `fret::app::{LocalState, LocalStateTxn}` instead of expecting them from
 `fret::app::prelude::*`.
-When app-owned callbacks or function-driver hooks have `&mut App` and need to read/write
+When app-owned callbacks or function-driver hooks have `&mut fret_runtime::Application` and need to read/write
 `LocalState`, use `app.local_state_txn(|tx| ...)` rather than importing raw `ModelStore` bridge
 helpers.
-When widget-owned activation callbacks have `&mut dyn UiActionHost`, use
-`host.local_state_txn(|tx| ...)` for the same reason.
+When widget-owned activation callbacks receive `&mut fret_ui::action::ActionCx<'_>`, capture the
+specific state handle they need and update it through the context's typed capability methods.
 On the explicit `fret::imui` lane, boolean model controls accept app-local state directly:
 `ui.checkbox_model("Enabled", &enabled_state)` / `ui.switch_model("Enabled", &enabled_state)`.
 Text and value controls follow the same rule:
@@ -324,17 +328,18 @@ For IMUI tab state, prefer `kit::TabBarOptions::default().selected_model(&tab_st
 reopening a raw `Model<Option<Arc<str>>>` handle.
 For IMUI floating windows, prefer `kit::WindowOptions::default().with_open(&open_state)` over
 reopening a raw `Model<bool>` handle.
-For adjacent IMUI button or callback writes that receive `&mut App`, use
+For adjacent IMUI button or callback writes that receive `&mut fret_runtime::Application`, use
 `app.local_state_txn(|tx| ...)` instead of importing the raw LocalState model bridge.
 When app code needs explicit command identity, metadata, availability, keybinding, keymap, or
 shortcut-display nouns, import them from `fret::commands::{...}` instead of importing `fret_app`,
 `fret_runtime`, `fret_core`, or `fret_ui` from default app/tutorial code.
 When app code needs low-level pointer streams, import the explicit pointer lane from
 `fret::pointer::{PointerRegion, PointerDown, PointerMove, PointerUp, MouseButton, ...}`. Keep
-`UiPointerActionHost`, `PointerRegionProps`, `DefaultAction`, and direct `fret_ui::action::*`
-hooks out of default tutorials; use `PointerActionCx` helpers such as
+`PointerRegionProps`, `DefaultAction`, and raw pointer hooks out of default tutorials; closure type
+inference is normally sufficient. Named advanced helpers may import
+`fret_ui::action::PointerActionCx` from its owning crate and use methods such as
 `prevent_focus_on_pointer_down()`, `capture_pointer()`, `set_cursor_icon(...)`,
-`update_local(...)`, and `invalidate_layout()` instead.
+`update_model(...)`, and `invalidate_layout()` instead.
 When app code needs explicit semantics nouns, import them intentionally from
 `fret::semantics::{SemanticsDecoration, SemanticsRole}` instead of expecting them from
 `fret::app::prelude::*`.
@@ -387,7 +392,7 @@ or `fret::app::ui_assets::svg_source_state_from_asset_request(cx, ...)`
 consume the resolver's bundle/reference bridge instead of introducing direct raw file-path widget
 loading in app code. For in-memory RGBA8 sources, use
 `fret::app::ui_assets::rgba8_image_state(cx, ...)` instead of importing `fret_ui_assets::ui`.
-For reusable generic component snippets that receive `ElementContext<H>`, use
+For reusable component snippets that receive the concrete `ElementContext<'_>`, use
 `fret::component::ui_assets::*` instead of the raw `fret_ui_assets::ui` extension traits.
 Keep `resolve_image_source_from_host_locator(...)` /
 `resolve_svg_source_from_host_locator(...)` as the lower-level UI-ready source seams, and use
@@ -414,7 +419,7 @@ locator.
 
 **Reusable component surface:** if you intentionally use the `fret` facade for reusable
 component/scaffold code, keep that code on `use fret::component::prelude::*;`. That surface now
-provides `ComponentCx`, `UiBuilder`/`UiPatchTarget`/`IntoUiElement<H>`, layout/style refinements,
+provides `ComponentCx`, `UiBuilder`/`UiPatchTarget`/`IntoUiElement`, layout/style refinements,
 and semantics/overlay helpers without pulling in `FretApp`, `AppUi`, or runner-facing seams.
 Overlap-heavy helper traits remain anonymous `as _` imports on this lane so method ergonomics stay
 intact without widening autocomplete pressure. The conversion surface is intentionally being
@@ -550,9 +555,10 @@ Notes:
 
 ### `fret-framework`
 
-**What it is:** the public facade (re-exports + convenience feature bundles).
+**What it is:** an unpublished legacy aggregate retained only for unmigrated in-tree assembly.
 
-**Use it when:** you want an advanced/manual assembly surface for “core + app + ui” (and optional bundles like `native-wgpu` / `web`), without pulling ecosystem defaults into `crates/*`.
+**Use it when:** maintaining an existing in-tree migration consumer. New code depends on the owning
+crate directly; this aggregate is deleted by U20 and is not a vNext public entry point.
 
 ### `fret-core`
 
@@ -562,13 +568,15 @@ Notes:
 
 ### `fret-runtime`
 
-**What it is:** portable runtime-facing types (effects, commands, menus, keymap parsing, when-expressions, host traits).
+**What it is:** the concrete portable application runtime plus runtime-facing value contracts
+(effects, commands, menus, keymap parsing, and when-expressions).
 
 **Use it when:** you need `Effect`, `CommandId`, keymap parsing, or other runtime-value contracts without pulling in UI/app.
 
 ### `fret-ui`
 
-**What it is:** the UI runtime (declarative elements, layout, hit-testing, focus routing, overlays substrate, theme).
+**What it is:** the UI runtime (declarative elements, layout, hit-testing, focus routing, overlays
+substrate, theme) integrated directly with `fret_runtime::Application`.
 
 **Use it when:** you are rendering UI (apps or portable component libraries).
 
@@ -582,11 +590,13 @@ Notes:
 
 **Component author tip:** gate app integration behind a feature (e.g. `app-integration`) so UI-only crates can stay `fret-ui`-only.
 
-### `fret-ui-app`
+### Integrated UI/runtime boundary
 
-**What it is:** first-party glue binding `fret-ui` to `fret-app::App` (used by demos and the bootstrap driver).
+**What it is:** `fret-ui` consumes the concrete `fret_runtime::Application` owner directly.
 
-**Use it when:** you are implementing an app driver or first-party harness code that wants “App + UiTree” integration.
+**Use it when:** app drivers and first-party harnesses need `Application + UiTree` integration; no
+bridge dependency or compatibility adapter is required. The former integrated UI bridge package has
+been deleted.
 
 ### `fret-launch`
 
@@ -1000,7 +1010,7 @@ grouped app data helpers (`cx.data().query*`). When app code needs explicit quer
 them from `fret::query::{QueryKey, QueryPolicy, QueryState, ...}` rather than expecting them from
 `fret::app::prelude::*`. Extracted helpers on the default lane should usually be generic over
 `fret::app::AppRenderContext<'a>`; the underlying capability remains
-`RenderContextAccess<'a, App>`, and those helpers keep the same grouped surface through
+`RenderContextAccess<'a>`, and those helpers keep the same grouped surface through
 `AppRenderActionsExt` / `AppRenderDataExt` (or explicit imports from `fret::app::{AppRenderActionsExt,
 AppRenderDataExt}` when you are intentionally not using the prelude). When a closure-local or inline
 helper materially benefits from a concrete context carrier, prefer `&mut fret::app::AppRenderCx<'_>`.

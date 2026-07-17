@@ -1,4 +1,4 @@
-use fret_ui::action::{ActionCx, UiActionHost};
+use fret_ui::action::ActionCx;
 
 use super::{DragValueOutcome, OnDragValueOutcome};
 use crate::controls::numeric_input::NumericInputOutcome;
@@ -13,12 +13,11 @@ pub(super) fn drag_value_outcome_from_numeric_input(
 }
 
 pub(super) fn emit_drag_value_outcome(
-    host: &mut dyn UiActionHost,
-    action_cx: ActionCx,
+    host: &mut ActionCx<'_>,
     on_outcome: Option<&OnDragValueOutcome>,
     outcome: DragValueOutcome,
 ) {
     if let Some(cb) = on_outcome {
-        cb(host, action_cx, outcome);
+        cb(host, outcome);
     }
 }

@@ -4,7 +4,7 @@ use std::any::TypeId;
 
 #[test]
 fn view_cache_invalidation_stops_at_boundary_for_paint() {
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(AppWindowId::default());
     ui.set_view_cache_enabled(true);
     ui.set_debug_enabled(true);
@@ -38,7 +38,7 @@ fn view_cache_invalidation_stops_at_boundary_for_paint() {
 
 #[test]
 fn view_cache_invalidation_walk_uses_child_edges_under_stale_parent_pointers() {
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(AppWindowId::default());
     ui.set_view_cache_enabled(true);
     ui.set_debug_enabled(true);
@@ -77,7 +77,7 @@ fn view_cache_disables_paint_cache_for_non_boundary_nodes() {
     let mut app = crate::test_host::TestHost::new();
 
     let paints = Arc::new(AtomicUsize::new(0));
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(AppWindowId::default());
     ui.set_view_cache_enabled(true);
     ui.set_paint_cache_enabled(true);
@@ -117,7 +117,7 @@ fn view_cache_allows_paint_cache_for_boundary_nodes() {
     let mut app = crate::test_host::TestHost::new();
 
     let paints = Arc::new(AtomicUsize::new(0));
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(AppWindowId::default());
     ui.set_view_cache_enabled(true);
     ui.set_paint_cache_enabled(true);
@@ -156,7 +156,7 @@ fn view_cache_allows_paint_cache_for_boundary_nodes() {
 #[test]
 fn view_cache_runs_contained_relayout_for_invalidated_boundaries() {
     let mut app = crate::test_host::TestHost::new();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(AppWindowId::default());
     ui.set_view_cache_enabled(true);
     ui.set_debug_enabled(true);
@@ -198,7 +198,7 @@ fn view_cache_runs_contained_relayout_for_invalidated_boundaries() {
 #[test]
 fn descendant_layout_invalidation_marks_contained_view_cache_root_dirty() {
     let mut app = crate::test_host::TestHost::new();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(AppWindowId::default());
     ui.set_view_cache_enabled(true);
     ui.set_debug_enabled(true);
@@ -282,7 +282,7 @@ fn descendant_layout_invalidation_marks_contained_view_cache_root_dirty() {
 #[test]
 fn view_cache_contained_relayout_does_not_force_next_frame_rerender() {
     let mut app = crate::test_host::TestHost::new();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(AppWindowId::default());
     ui.set_view_cache_enabled(true);
     ui.set_debug_enabled(true);
@@ -344,7 +344,7 @@ fn view_cache_contained_relayout_does_not_force_next_frame_rerender() {
 #[test]
 fn layout_in_skips_clean_root_even_when_another_node_is_layout_dirty() {
     let mut app = crate::test_host::TestHost::new();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(AppWindowId::default());
     ui.set_debug_enabled(true);
 
@@ -407,7 +407,7 @@ fn layout_in_skips_clean_root_even_when_another_node_is_layout_dirty() {
 #[test]
 fn layout_in_skips_hit_test_only_root_when_geometry_is_clean() {
     let mut app = crate::test_host::TestHost::new();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(AppWindowId::default());
     ui.set_debug_enabled(true);
 
@@ -447,7 +447,7 @@ fn layout_in_skips_hit_test_only_root_when_geometry_is_clean() {
 
 #[test]
 fn view_cache_layout_dirty_expansion_reaches_clean_nested_cache_root_descendants() {
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(AppWindowId::default());
     ui.set_view_cache_enabled(true);
     ui.set_debug_enabled(true);
@@ -490,7 +490,7 @@ fn view_cache_layout_dirty_expansion_reaches_clean_nested_cache_root_descendants
 
 #[test]
 fn view_cache_layout_dirty_expansion_keeps_dirty_nested_cache_root() {
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(AppWindowId::default());
     ui.set_view_cache_enabled(true);
     ui.set_debug_enabled(true);
@@ -534,7 +534,7 @@ fn view_cache_layout_dirty_expansion_keeps_dirty_nested_cache_root() {
 
 #[test]
 fn view_cache_layout_dirty_expansion_does_not_prune_non_contained_nested_cache_root() {
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(AppWindowId::default());
     ui.set_view_cache_enabled(true);
 
@@ -570,7 +570,7 @@ fn view_cache_layout_dirty_expansion_does_not_prune_non_contained_nested_cache_r
 #[test]
 fn detached_dirty_view_cache_root_is_pruned_before_layout_followups() {
     let mut app = crate::test_host::TestHost::new();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(AppWindowId::default());
     ui.set_view_cache_enabled(true);
     ui.set_debug_enabled(true);
@@ -632,7 +632,7 @@ fn detached_dirty_view_cache_root_is_pruned_before_layout_followups() {
 #[test]
 fn view_cache_mark_nearest_root_needs_rerender_propagates_to_ancestor_roots() {
     let mut app = crate::test_host::TestHost::new();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(AppWindowId::default());
     ui.set_view_cache_enabled(true);
     ui.set_debug_enabled(true);
@@ -705,7 +705,7 @@ fn view_cache_mark_nearest_root_needs_rerender_propagates_to_ancestor_roots() {
 
 #[test]
 fn view_cache_nearest_root_uses_child_edges_under_stale_parent_pointers() {
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(AppWindowId::default());
     ui.set_view_cache_enabled(true);
 
@@ -749,7 +749,7 @@ fn view_cache_nearest_root_uses_child_edges_under_stale_parent_pointers() {
 
 #[test]
 fn view_cache_snapshot_invalidation_ignores_stale_snapshot_topology_epoch() {
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(AppWindowId::default());
     ui.set_view_cache_enabled(true);
 
@@ -812,7 +812,7 @@ fn view_cache_test_product_key() -> PaintCacheKey {
     )
 }
 
-fn seed_boundary_frame_products(ui: &mut UiTree<crate::test_host::TestHost>, boundary: NodeId) {
+fn seed_boundary_frame_products(ui: &mut UiTree, boundary: NodeId) {
     let product_key = view_cache_test_product_key();
     ui.begin_prepaint_outputs_for_node(boundary, product_key);
     ui.set_prepaint_output(boundary, 7u32);
@@ -842,10 +842,7 @@ fn seed_boundary_frame_products(ui: &mut UiTree<crate::test_host::TestHost>, bou
     );
 }
 
-fn assert_boundary_frame_products_present(
-    ui: &UiTree<crate::test_host::TestHost>,
-    boundary: NodeId,
-) {
+fn assert_boundary_frame_products_present(ui: &UiTree, boundary: NodeId) {
     assert_eq!(
         ui.test_view_boundary_prepaint_output::<u32>(boundary),
         Some(&7)
@@ -855,10 +852,7 @@ fn assert_boundary_frame_products_present(
     assert!(ui.test_view_boundary_paint_cache_has_entry(boundary));
 }
 
-fn assert_boundary_frame_products_cleared(
-    ui: &UiTree<crate::test_host::TestHost>,
-    boundary: NodeId,
-) {
+fn assert_boundary_frame_products_cleared(ui: &UiTree, boundary: NodeId) {
     assert_eq!(ui.test_view_boundary_prepaint_output::<u32>(boundary), None);
     assert!(ui.scene_fragment::<u32>(boundary).is_none());
     assert!(!ui.test_view_boundary_interaction_cache_has_entry(boundary));
@@ -867,7 +861,7 @@ fn assert_boundary_frame_products_cleared(
 
 #[test]
 fn view_boundary_reparent_clears_topology_dependent_frame_products_and_updates_epoch() {
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(AppWindowId::default());
     ui.set_debug_enabled(true);
     ui.set_view_cache_enabled(true);
@@ -917,7 +911,7 @@ fn view_boundary_reparent_clears_topology_dependent_frame_products_and_updates_e
 
 #[test]
 fn view_boundary_products_survive_unrelated_topology_epoch_bump() {
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(AppWindowId::default());
     ui.set_view_cache_enabled(true);
 
@@ -953,7 +947,7 @@ fn view_boundary_products_survive_unrelated_topology_epoch_bump() {
 
 #[test]
 fn contained_view_cache_dirty_coverage_uses_child_edges_under_stale_parent_pointers() {
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(AppWindowId::default());
     ui.set_view_cache_enabled(true);
 
@@ -993,12 +987,12 @@ fn contained_view_cache_relayout_uses_child_edges_for_candidate_pruning_and_scro
         layout_count: Arc<AtomicUsize>,
     }
 
-    impl<H: UiHost> Widget<H> for SpyScroll {
+    impl Widget for SpyScroll {
         fn can_scroll_descendant_into_view(&self) -> bool {
             true
         }
 
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             self.layout_count.fetch_add(1, Ordering::SeqCst);
             for &child in cx.children {
                 let _ = cx.layout_in(child, cx.bounds);
@@ -1006,11 +1000,11 @@ fn contained_view_cache_relayout_uses_child_edges_for_candidate_pruning_and_scro
             cx.available
         }
 
-        fn paint(&mut self, _cx: &mut PaintCx<'_, H>) {}
+        fn paint(&mut self, _cx: &mut PaintCx<'_>) {}
     }
 
     let mut app = crate::test_host::TestHost::new();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(AppWindowId::default());
     ui.set_view_cache_enabled(true);
     ui.set_debug_enabled(true);
@@ -1081,7 +1075,7 @@ fn contained_view_cache_relayout_uses_child_edges_for_candidate_pruning_and_scro
 
 #[test]
 fn view_cache_auto_sized_repair_does_not_promote_hit_test_when_bounds_are_known() {
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(AppWindowId::default());
     ui.set_view_cache_enabled(true);
 
@@ -1119,7 +1113,7 @@ fn view_cache_auto_sized_repair_does_not_promote_hit_test_when_bounds_are_known(
 
 #[test]
 fn view_cache_nested_boundaries_invalidate_ancestor_cache_roots() {
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(AppWindowId::default());
     ui.set_view_cache_enabled(true);
 
@@ -1158,7 +1152,7 @@ fn view_cache_nested_boundaries_invalidate_ancestor_cache_roots() {
 
 #[test]
 fn view_cache_nested_boundary_ancestors_use_child_edges_under_stale_parent_pointers() {
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(AppWindowId::default());
     ui.set_view_cache_enabled(true);
 
@@ -1202,7 +1196,7 @@ fn view_cache_nested_boundary_ancestors_use_child_edges_under_stale_parent_point
 
 #[test]
 fn view_cache_notify_marks_cache_root_needs_rerender() {
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(AppWindowId::default());
     ui.set_view_cache_enabled(true);
 
@@ -1233,7 +1227,7 @@ fn view_cache_notify_marks_cache_root_needs_rerender() {
 
 #[test]
 fn view_cache_notify_propagates_to_ancestor_cache_roots() {
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(AppWindowId::default());
     ui.set_view_cache_enabled(true);
 
@@ -1273,7 +1267,7 @@ fn view_cache_notify_propagates_to_ancestor_cache_roots() {
 
 #[test]
 fn view_cache_scroll_handle_hit_test_only_invalidations_do_not_mark_cache_root_needs_rerender() {
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(AppWindowId::default());
     ui.set_view_cache_enabled(true);
 
@@ -1318,7 +1312,7 @@ fn view_cache_scroll_handle_hit_test_only_invalidations_do_not_mark_cache_root_n
 
 #[test]
 fn view_cache_layout_invalidations_allow_reuse_for_definite_contained_roots() {
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(AppWindowId::default());
     ui.set_view_cache_enabled(true);
 
@@ -1351,7 +1345,7 @@ fn view_cache_layout_invalidations_allow_reuse_for_definite_contained_roots() {
 
 #[test]
 fn view_cache_scroll_handle_layout_invalidations_mark_cache_root_needs_rerender() {
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(AppWindowId::default());
     ui.set_view_cache_enabled(true);
 
@@ -1391,7 +1385,7 @@ fn view_cache_scroll_handle_layout_invalidations_mark_cache_root_needs_rerender(
 fn view_cache_scroll_handle_window_update_marks_cache_root_needs_rerender() {
     let mut app = crate::test_host::TestHost::new();
 
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_view_cache_enabled(true);
@@ -1521,7 +1515,7 @@ fn view_cache_scroll_handle_window_update_marks_cache_root_needs_rerender() {
 fn view_cache_scroll_windowed_paint_marks_cache_root_paint_dirty_without_rerender() {
     let mut app = crate::test_host::TestHost::new();
 
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_view_cache_enabled(true);
@@ -1626,7 +1620,7 @@ fn view_cache_scroll_windowed_paint_revision_only_bump_after_internal_offset_upd
  {
     let mut app = crate::test_host::TestHost::new();
 
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_view_cache_enabled(true);
@@ -1771,7 +1765,7 @@ fn view_cache_scroll_windowed_paint_revision_only_bump_after_internal_offset_upd
 fn view_cache_virtual_list_revision_only_bump_after_internal_offset_update_marks_window_update() {
     let mut app = crate::test_host::TestHost::new();
 
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_view_cache_enabled(true);
@@ -1945,7 +1939,7 @@ fn view_cache_virtual_list_revision_only_bump_after_internal_offset_update_marks
 fn view_cache_scroll_handle_ignores_detached_same_frame_stale_bindings() {
     let mut app = crate::test_host::TestHost::new();
 
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_view_cache_enabled(true);
@@ -2075,14 +2069,14 @@ fn view_cache_scroll_handle_ignores_detached_same_frame_stale_bindings() {
 fn widget_request_animation_frame_marks_nearest_view_cache_root_dirty() {
     let mut app = crate::test_host::TestHost::new();
 
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(AppWindowId::default());
     ui.set_view_cache_enabled(true);
 
     struct RafWidget;
 
-    impl<H: UiHost> Widget<H> for RafWidget {
-        fn paint(&mut self, cx: &mut PaintCx<'_, H>) {
+    impl Widget for RafWidget {
+        fn paint(&mut self, cx: &mut PaintCx<'_>) {
             cx.request_animation_frame();
         }
     }
@@ -2127,7 +2121,7 @@ fn view_cache_observation_records_root_observations_as_boundary_subscribers() {
     let model = app.models_mut().insert(0u32);
     let global = TypeId::of::<usize>();
 
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(AppWindowId::default());
     ui.set_view_cache_enabled(true);
 
@@ -2152,7 +2146,7 @@ fn view_cache_observation_records_root_observations_as_boundary_subscribers() {
     assert!(observed.by_subscriber.contains_key(&boundary_subscriber));
     assert_eq!(observed.by_subscriber.len(), 1);
     let by_model = observed
-        .by_model
+        .by_id
         .get(&model.id())
         .expect("expected model observation");
     let mask = by_model
@@ -2179,7 +2173,7 @@ fn view_cache_observation_records_root_observations_as_boundary_subscribers() {
     );
     assert_eq!(observed_globals.by_subscriber.len(), 1);
     let by_global = observed_globals
-        .by_global
+        .by_id
         .get(&global)
         .expect("expected global observation");
     let mask = by_global
@@ -2197,7 +2191,7 @@ fn view_cache_observation_records_descendant_observations_as_boundary_subscriber
     let model = app.models_mut().insert(0u32);
     let global = TypeId::of::<usize>();
 
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(AppWindowId::default());
     ui.set_view_cache_enabled(true);
 
@@ -2225,7 +2219,7 @@ fn view_cache_observation_records_descendant_observations_as_boundary_subscriber
     assert!(observed.by_subscriber.contains_key(&boundary_subscriber));
     assert!(!observed.by_subscriber.contains_key(&leaf_subscriber));
     let by_model = observed
-        .by_model
+        .by_id
         .get(&model.id())
         .expect("expected model observation");
     assert!(by_model.contains_key(&boundary_subscriber));
@@ -2258,7 +2252,7 @@ fn view_cache_observation_records_descendant_observations_as_boundary_subscriber
             .contains_key(&leaf_subscriber)
     );
     let by_global = observed_globals
-        .by_global
+        .by_id
         .get(&global)
         .expect("expected global observation");
     assert!(by_global.contains_key(&boundary_subscriber));
@@ -2278,7 +2272,7 @@ fn view_cache_boundary_subscriber_observations_merge_root_and_descendant_masks()
     let model = app.models_mut().insert(0u32);
     let global = TypeId::of::<usize>();
 
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(AppWindowId::default());
     ui.set_view_cache_enabled(true);
 
@@ -2312,7 +2306,7 @@ fn view_cache_boundary_subscriber_observations_merge_root_and_descendant_masks()
 
     assert!(!observed.by_subscriber.contains_key(&leaf_subscriber));
     let by_model = observed
-        .by_model
+        .by_id
         .get(&model.id())
         .expect("expected model observation");
     assert_eq!(by_model.len(), 1);
@@ -2353,7 +2347,7 @@ fn view_cache_boundary_subscriber_observations_merge_root_and_descendant_masks()
             .contains_key(&leaf_subscriber)
     );
     let by_global = observed_globals
-        .by_global
+        .by_id
         .get(&global)
         .expect("expected global observation");
     assert_eq!(by_global.len(), 1);
@@ -2378,7 +2372,7 @@ fn view_cache_uplifts_observations_to_nearest_root_and_invalidates_ancestor_root
     let mut app = crate::test_host::TestHost::new();
     let model = app.models_mut().insert(0u32);
 
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(AppWindowId::default());
     ui.set_view_cache_enabled(true);
 
@@ -2418,7 +2412,7 @@ fn view_cache_uplifts_observations_to_nearest_root_and_invalidates_ancestor_root
 
     let observed = ui
         .observed_in_paint
-        .by_model
+        .by_id
         .get(&model.id())
         .expect("expected paint observation for model");
     let inner_subscriber = ui
@@ -2441,7 +2435,7 @@ fn view_cache_uplifts_observations_to_nearest_root_and_invalidates_ancestor_root
         "observation should not be attributed to ancestor cache roots"
     );
 
-    let _ = model.update(&mut app, |v, _cx| *v += 1);
+    let _ = model.update(&mut *app, |v, _cx| *v += 1);
     let changed = app.take_changed_models();
     ui.propagate_model_changes(&mut app, &changed);
 

@@ -1,5 +1,5 @@
-use fret_app::App;
 use fret_core::{AppWindowId, Point, Px, Rect, SemanticsRole, Size as CoreSize, TextWrap};
+use fret_runtime::Application;
 use fret_ui::element::AnyElement;
 use fret_ui::tree::UiTree;
 use fret_ui_shadcn::facade::{self as shadcn, themes as shadcn_themes};
@@ -108,10 +108,10 @@ impl fret_core::MaterialService for FakeServices {
 
 fn run_fret_root(
     bounds: Rect,
-    f: impl FnOnce(&mut fret_ui::ElementContext<'_, App>) -> Vec<AnyElement>,
+    f: impl FnOnce(&mut fret_ui::ElementContext<'_>) -> Vec<AnyElement>,
 ) -> fret_core::SemanticsSnapshot {
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
 
     shadcn_themes::apply_shadcn_new_york(
         &mut app,
@@ -119,7 +119,7 @@ fn run_fret_root(
         shadcn_themes::ShadcnColorScheme::Light,
     );
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
 

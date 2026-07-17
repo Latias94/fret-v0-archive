@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use fret_runtime::{KeyChord, Model};
 use fret_ui::element::PressableState;
-use fret_ui::{ElementContext, GlobalElementId, UiHost};
+use fret_ui::{ElementContext, GlobalElementId};
 
 use crate::imui::{ResponseExt, active_trigger_behavior};
 
@@ -18,8 +18,8 @@ pub(super) struct TabTriggerBehaviorInput {
     pub(super) shortcut_repeat: bool,
 }
 
-pub(super) fn install_tab_trigger_behavior<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn install_tab_trigger_behavior(
+    cx: &mut ElementContext<'_>,
     id: GlobalElementId,
     state: PressableState,
     input: TabTriggerBehaviorInput,

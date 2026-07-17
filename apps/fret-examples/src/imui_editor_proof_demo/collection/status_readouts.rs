@@ -11,7 +11,7 @@ use super::readouts::{
     proof_collection_selection_line, proof_collection_visible_order_line,
 };
 use super::selection::ProofCollectionKeyboardState;
-use super::{KernelApp, ProofCollectionAsset, proof_collection_readout_text};
+use super::{ProofCollectionAsset, proof_collection_readout_text};
 
 pub(super) struct ProofCollectionStatusReadoutState<'a> {
     pub(super) assets: &'a [ProofCollectionAsset],
@@ -23,7 +23,7 @@ pub(super) struct ProofCollectionStatusReadoutState<'a> {
 }
 
 pub(super) fn render_collection_status_readouts(
-    ui: &mut ImUi<'_, '_, KernelApp>,
+    ui: &mut ImUi<'_, '_>,
     state: ProofCollectionStatusReadoutState<'_>,
 ) {
     proof_collection_readout_text(

@@ -1,5 +1,4 @@
 use anyhow::Context as _;
-use fret_app::{App, Effect, WindowRequest};
 use fret_core::{AppWindowId, Event, RenderTargetId};
 use fret_launch::{
     EngineFrameUpdate, FnDriver, ViewportRenderTarget, WinitEventContext, WinitHotReloadContext,
@@ -8,10 +7,11 @@ use fret_launch::{
 use fret_plot3d::{Plot3dPanelBinding, Plot3dStyle, Plot3dViewport, plot3d_panel};
 use fret_render::{RenderTargetColorSpace, Renderer, WgpuContext};
 use fret_runtime::PlatformCapabilities;
+use fret_runtime::{Application, Effect, WindowRequest};
 use fret_ui::{UiTree, declarative};
 
 struct Plot3dDemoWindowState {
-    ui: UiTree<App>,
+    ui: UiTree,
     root: Option<fret_core::NodeId>,
     plot: Plot3dPanelBinding,
     target: ViewportRenderTarget,
@@ -21,7 +21,7 @@ struct Plot3dDemoWindowState {
 struct Plot3dDemoDriver;
 
 impl Plot3dDemoDriver {
-    fn build_ui(app: &mut App, window: AppWindowId) -> Plot3dDemoWindowState {
+    fn build_ui(app: &mut Application, window: AppWindowId) -> Plot3dDemoWindowState {
         let plot = Plot3dPanelBinding::new(
             app,
             Plot3dViewport {
@@ -32,7 +32,7 @@ impl Plot3dDemoDriver {
             },
         );
 
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         Plot3dDemoWindowState {
@@ -47,7 +47,7 @@ impl Plot3dDemoDriver {
     }
 
     fn ensure_target(
-        app: &mut App,
+        app: &mut Application,
         window: AppWindowId,
         state: &mut Plot3dDemoWindowState,
         context: &WgpuContext,
@@ -79,7 +79,7 @@ impl Plot3dDemoDriver {
 
 fn create_window_state(
     _driver: &mut Plot3dDemoDriver,
-    app: &mut App,
+    app: &mut Application,
     window: AppWindowId,
 ) -> Plot3dDemoWindowState {
     Plot3dDemoDriver::build_ui(app, window)
@@ -126,7 +126,7 @@ fn handle_event(
 
 fn record_engine_frame(
     _driver: &mut Plot3dDemoDriver,
-    app: &mut App,
+    app: &mut Application,
     window: AppWindowId,
     state: &mut Plot3dDemoWindowState,
     context: &WgpuContext,
@@ -205,8 +205,8 @@ fn render(_driver: &mut Plot3dDemoDriver, context: WinitRenderContext<'_, Plot3d
     frame.paint_all(scene);
 }
 
-pub fn build_app() -> App {
-    let mut app = App::new();
+pub fn build_app() -> Application {
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     app
 }

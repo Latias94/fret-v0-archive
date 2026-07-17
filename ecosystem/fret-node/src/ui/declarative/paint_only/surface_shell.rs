@@ -1,5 +1,5 @@
+use fret_ui::ElementContext;
 use fret_ui::element::{AnyElement, PointerRegionProps};
-use fret_ui::{ElementContext, UiHost};
 
 use crate::ui::NodeGraphSurfaceBinding;
 
@@ -12,7 +12,7 @@ use super::{
     build_surface_region_children, build_wheel_handler,
 };
 
-pub(super) struct SurfaceShellParams<'a, H: UiHost> {
+pub(super) struct SurfaceShellParams<'a> {
     pub(super) binding: NodeGraphSurfaceBinding,
     pub(super) pointer_region: PointerRegionProps,
     pub(super) canvas: crate::ui::declarative::paint_only::CanvasProps,
@@ -25,19 +25,19 @@ pub(super) struct SurfaceShellParams<'a, H: UiHost> {
     pub(super) wheel_zoom: super::NodeGraphWheelZoomConfig,
     pub(super) pinch_zoom_speed: f32,
     pub(super) interaction_hook: Option<super::NodeGraphDeclarativeInteractionHookRef>,
-    pub(super) portal_renderer: Option<&'a mut dyn super::NodeGraphDeclarativePortalRenderer<H>>,
+    pub(super) portal_renderer: Option<&'a mut dyn super::NodeGraphDeclarativePortalRenderer>,
     pub(super) edge_label_renderer:
-        Option<&'a mut dyn super::NodeGraphDeclarativeEdgeLabelRenderer<H>>,
+        Option<&'a mut dyn super::NodeGraphDeclarativeEdgeLabelRenderer>,
     pub(super) insert_node_picker:
         Option<super::NodeGraphDeclarativeInsertNodePickerOverlayBinding>,
     pub(super) surface_models: PaintOnlySurfaceModels,
     pub(super) prepared_frame: PreparedPaintOnlySurfaceFrame,
 }
 
-pub(super) fn build_surface_shell<'a, H: UiHost + 'static>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn build_surface_shell<'a>(
+    cx: &mut ElementContext<'_>,
     element: fret_ui::GlobalElementId,
-    params: SurfaceShellParams<'a, H>,
+    params: SurfaceShellParams<'a>,
 ) -> Vec<AnyElement> {
     let SurfaceShellParams {
         binding,

@@ -10,12 +10,12 @@
 //! small renderer-agnostic element builder for the common "diamond" arrow shape.
 
 use fret_core::{Color, Corners, Edges, Point, Px, Transform2D};
+use fret_ui::ElementContext;
 use fret_ui::element::{
     AnyElement, ContainerProps, InsetStyle, LayoutStyle, Length, Overflow, PositionStyle,
     SizeStyle, VisualTransformProps,
 };
 use fret_ui::overlay_placement::{AnchoredPanelLayout, Side};
-use fret_ui::{ElementContext, UiHost};
 use std::sync::Arc;
 
 use crate::primitives::popper;
@@ -46,8 +46,8 @@ pub fn wrapper_insets(layout: &AnchoredPanelLayout, protrusion: Px) -> Edges {
 ///
 /// Returns `None` when the placement layout does not include arrow geometry.
 #[track_caller]
-pub fn diamond_arrow_element<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn diamond_arrow_element(
+    cx: &mut ElementContext<'_>,
     layout: &AnchoredPanelLayout,
     wrapper_insets: Edges,
     arrow_size: Px,
@@ -65,8 +65,8 @@ pub fn diamond_arrow_element<H: UiHost>(
     )
 }
 
-pub fn diamond_arrow_element_refined<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn diamond_arrow_element_refined(
+    cx: &mut ElementContext<'_>,
     layout: &AnchoredPanelLayout,
     wrapper_insets: Edges,
     arrow_size: Px,
@@ -171,13 +171,13 @@ pub fn diamond_arrow_element_refined<H: UiHost>(
 mod tests {
     use super::*;
 
-    use fret_app::App;
     use fret_core::{Point, Rect, Size};
+    use fret_runtime::Application;
     use fret_ui::overlay_placement::{Align, ArrowLayout, Side};
 
     #[test]
     fn diamond_arrow_element_returns_none_without_arrow_geometry() {
-        let mut app = App::new();
+        let mut app = Application::new();
         fret_ui::elements::with_element_cx(
             &mut app,
             Default::default(),
@@ -209,7 +209,7 @@ mod tests {
 
     #[test]
     fn diamond_arrow_element_renders_when_layout_has_arrow() {
-        let mut app = App::new();
+        let mut app = Application::new();
         fret_ui::elements::with_element_cx(
             &mut app,
             Default::default(),
@@ -246,7 +246,7 @@ mod tests {
 
     #[test]
     fn diamond_arrow_element_hides_when_arrow_cannot_center() {
-        let mut app = App::new();
+        let mut app = Application::new();
         fret_ui::elements::with_element_cx(
             &mut app,
             Default::default(),

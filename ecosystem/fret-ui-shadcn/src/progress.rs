@@ -9,7 +9,7 @@ use fret_runtime::Model;
 use fret_ui::element::{
     AnyElement, FractionalRenderTransformProps, LayoutStyle, Length, SemanticsDecoration,
 };
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 use fret_ui_kit::IntoUiElement;
 use fret_ui_kit::declarative::model_watch::ModelWatchExt as _;
 use fret_ui_kit::declarative::motion as decl_motion;
@@ -141,7 +141,7 @@ impl Progress {
         self
     }
 
-    fn value<H: UiHost>(&self, cx: &mut ElementContext<'_, H>) -> Option<f32> {
+    fn value(&self, cx: &mut ElementContext<'_>) -> Option<f32> {
         match &self.model {
             ProgressModel::Determinate(model) => {
                 Some(cx.watch_model(model).copied().unwrap_or(self.min))
@@ -158,7 +158,7 @@ impl Progress {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let motion_key = match &self.model {
             ProgressModel::Determinate(model) => Some(("determinate", model.id())),
             ProgressModel::Optional(model) => Some(("optional", model.id())),
@@ -174,7 +174,7 @@ impl Progress {
         }
     }
 
-    fn into_element_scoped<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn into_element_scoped(self, cx: &mut ElementContext<'_>) -> AnyElement {
         cx.scope(|cx| {
             let mirror_in_rtl = self.mirror_in_rtl;
             let a11y_label = self.a11y_label.clone();
@@ -310,7 +310,7 @@ fn default_progress_value_label(value: f32, min: f32, max: f32) -> Option<Arc<st
     Some(Arc::from(format!("{percent}%")))
 }
 
-pub fn progress<H: UiHost, M: IntoFloatValueModel>(model: M) -> impl IntoUiElement<H> + use<H, M> {
+pub fn progress<M: IntoFloatValueModel>(model: M) -> impl IntoUiElement + use<M> {
     Progress::new(model)
 }
 
@@ -319,8 +319,8 @@ mod tests {
     use super::*;
 
     use crate::direction::LayoutDirection;
-    use fret_app::App;
     use fret_core::{AppWindowId, Point, Px, Rect, Size, WindowFrameClockService};
+    use fret_runtime::Application;
     use fret_runtime::{FrameId, TickId};
     use fret_ui::element::ElementKind;
     use fret_ui_kit::UiExt as _;
@@ -342,7 +342,7 @@ mod tests {
     #[test]
     fn progress_opt_none_matches_shadcn_value_or_zero_and_stamps_semantics() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         fret_ui::elements::with_element_cx(&mut app, window, bounds(), "test", |cx| {
             let model = cx.app.models_mut().insert(None::<f32>);
@@ -379,7 +379,7 @@ mod tests {
     #[test]
     fn progress_from_value_stamps_numeric_value_and_default_value_text() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         fret_ui::elements::with_element_cx(&mut app, window, bounds(), "test", |cx| {
             let el = Progress::from_value(42.0).into_element(cx);
@@ -397,7 +397,7 @@ mod tests {
     #[test]
     fn progress_supports_ui_patch_builder_lane() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         fret_ui::elements::with_element_cx(&mut app, window, bounds(), "test", |cx| {
             let _ = Progress::from_value(42.0)
@@ -413,7 +413,7 @@ mod tests {
     #[test]
     fn progress_values_first_reads_first_entry() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         fret_ui::elements::with_element_cx(&mut app, window, bounds(), "test", |cx| {
             let values = cx.app.models_mut().insert(vec![42.0]);
@@ -430,7 +430,7 @@ mod tests {
     #[test]
     fn progress_mirror_in_rtl_flips_translate_fraction() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         fret_ui::elements::with_element_cx(&mut app, window, bounds(), "test", |cx| {
             let model = cx.app.models_mut().insert(25.0f32);
@@ -453,7 +453,7 @@ mod tests {
     #[test]
     fn progress_translate_animates_on_value_change() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let model = app.models_mut().insert(0.0f32);
 
         app.with_global_mut(WindowFrameClockService::default, |svc, _app| {
@@ -466,7 +466,11 @@ mod tests {
             });
         }
 
-        fn render_progress(app: &mut App, window: AppWindowId, model: Model<f32>) -> AnyElement {
+        fn render_progress(
+            app: &mut Application,
+            window: AppWindowId,
+            model: Model<f32>,
+        ) -> AnyElement {
             fret_ui::elements::with_element_cx(app, window, bounds(), "p_anim", |cx| {
                 Progress::new(model).into_element(cx)
             })

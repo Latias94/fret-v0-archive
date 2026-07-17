@@ -1,7 +1,7 @@
 use std::collections::{HashMap, VecDeque};
 use std::fmt;
 use std::sync::Arc;
-use std::sync::{Mutex, RwLock};
+use std::sync::Mutex;
 
 use fret_assets::{
     AssetBundleId, AssetCapabilities, AssetLoadError, AssetLocator, AssetLocatorKind, AssetRequest,
@@ -9,8 +9,10 @@ use fret_assets::{
     ResolvedAssetReference, StaticAssetEntry,
 };
 
-use crate::GlobalsHost;
+use crate::Application;
 use crate::asset_reload::asset_reload_support;
+use crate::resource::ResourceError;
+use crate::ui_resources::ASSET_RESOLVER;
 
 const MAX_ASSET_LOAD_RECENT_EVENTS: usize = 16;
 
@@ -38,6 +40,17 @@ pub enum AssetRevisionTransitionKind {
     Initial,
     Stable,
     Changed,
+}
+
+/// A logical asset resolution failure that preserves runtime Resource failures separately from
+/// resolver/load failures.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[non_exhaustive]
+pub enum ResolveAssetError {
+    #[error(transparent)]
+    Resource(#[from] ResourceError),
+    #[error(transparent)]
+    Load(#[from] AssetLoadError),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -291,12 +304,6 @@ fn debug_asset_locator(locator: &AssetLocator) -> String {
     }
 }
 
-#[derive(Default)]
-struct AssetResolverServiceState {
-    layers: RwLock<Vec<AssetResolverLayer>>,
-    diagnostics: AssetLoadDiagnosticsStore,
-}
-
 #[derive(Clone)]
 enum AssetResolverLayer {
     Primary(Arc<dyn AssetResolver>),
@@ -311,35 +318,28 @@ impl AssetResolverLayer {
     }
 }
 
-#[derive(Clone)]
+#[derive(Default)]
 pub struct AssetResolverService {
-    state: Arc<AssetResolverServiceState>,
+    layers: Vec<AssetResolverLayer>,
+    diagnostics: AssetLoadDiagnosticsStore,
 }
 
 impl AssetResolverService {
     pub fn new(resolver: Arc<dyn AssetResolver>) -> Self {
-        let service = Self::default();
+        let mut service = Self::default();
         service.set_primary_resolver(resolver);
         service
     }
 
     pub fn primary_resolver(&self) -> Option<Arc<dyn AssetResolver>> {
-        self.state
-            .layers
-            .read()
-            .expect("poisoned AssetResolverService layers lock")
-            .iter()
-            .find_map(|layer| match layer {
-                AssetResolverLayer::Primary(resolver) => Some(resolver.clone()),
-                AssetResolverLayer::Registered(_) => None,
-            })
+        self.layers.iter().find_map(|layer| match layer {
+            AssetResolverLayer::Primary(resolver) => Some(resolver.clone()),
+            AssetResolverLayer::Registered(_) => None,
+        })
     }
 
     pub fn layered_resolvers(&self) -> Vec<Arc<dyn AssetResolver>> {
-        self.state
-            .layers
-            .read()
-            .expect("poisoned AssetResolverService layers lock")
+        self.layers
             .iter()
             .filter_map(|layer| match layer {
                 AssetResolverLayer::Primary(_) => None,
@@ -348,32 +348,24 @@ impl AssetResolverService {
             .collect()
     }
 
-    pub fn set_primary_resolver(&self, resolver: Arc<dyn AssetResolver>) {
-        let mut layers = self
-            .state
+    pub fn set_primary_resolver(&mut self, resolver: Arc<dyn AssetResolver>) {
+        if let Some(layer) = self
             .layers
-            .write()
-            .expect("poisoned AssetResolverService layers lock");
-        if let Some(layer) = layers
             .iter_mut()
             .find(|layer| matches!(layer, AssetResolverLayer::Primary(_)))
         {
             *layer = AssetResolverLayer::Primary(resolver);
         } else {
-            layers.push(AssetResolverLayer::Primary(resolver));
+            self.layers.push(AssetResolverLayer::Primary(resolver));
         }
     }
 
-    pub fn register_resolver(&self, resolver: Arc<dyn AssetResolver>) {
-        self.state
-            .layers
-            .write()
-            .expect("poisoned AssetResolverService layers lock")
-            .push(AssetResolverLayer::Registered(resolver));
+    pub fn register_resolver(&mut self, resolver: Arc<dyn AssetResolver>) {
+        self.layers.push(AssetResolverLayer::Registered(resolver));
     }
 
     pub fn register_bundle_entries(
-        &self,
+        &mut self,
         bundle: impl Into<AssetBundleId>,
         entries: impl IntoIterator<Item = StaticAssetEntry>,
     ) {
@@ -383,7 +375,7 @@ impl AssetResolverService {
     }
 
     pub fn register_embedded_entries(
-        &self,
+        &mut self,
         owner: impl Into<AssetBundleId>,
         entries: impl IntoIterator<Item = StaticAssetEntry>,
     ) {
@@ -392,18 +384,10 @@ impl AssetResolverService {
         self.register_resolver(Arc::new(resolver));
     }
 
-    fn resolver_layers(&self) -> Vec<AssetResolverLayer> {
-        self.state
-            .layers
-            .read()
-            .expect("poisoned AssetResolverService layers lock")
-            .clone()
-    }
-
     pub fn capabilities(&self) -> AssetCapabilities {
         let mut caps = AssetCapabilities::default();
 
-        for layer in self.resolver_layers() {
+        for layer in &self.layers {
             union_capabilities(&mut caps, layer.resolver().capabilities());
         }
         caps
@@ -414,7 +398,7 @@ impl AssetResolverService {
     }
 
     pub fn diagnostics_snapshot(&self) -> AssetLoadDiagnosticsSnapshot {
-        self.state.diagnostics.snapshot()
+        self.diagnostics.snapshot()
     }
 
     pub fn resolve_bytes(
@@ -423,18 +407,18 @@ impl AssetResolverService {
     ) -> Result<ResolvedAssetBytes, AssetLoadError> {
         let mut saw_supported = false;
 
-        for layer in self.resolver_layers().into_iter().rev() {
+        for layer in self.layers.iter().rev() {
             let resolver = layer.resolver();
             match try_resolver_layer(resolver.as_ref(), request) {
                 Ok(Some(resolved)) => {
                     let result = Ok(resolved);
-                    self.state.diagnostics.record_bytes_result(request, &result);
+                    self.diagnostics.record_bytes_result(request, &result);
                     return result;
                 }
                 Ok(None) => saw_supported |= resolver.supports(&request.locator),
                 Err(err) => {
                     let result = Err(err);
-                    self.state.diagnostics.record_bytes_result(request, &result);
+                    self.diagnostics.record_bytes_result(request, &result);
                     return result;
                 }
             }
@@ -447,7 +431,7 @@ impl AssetResolverService {
                 kind: request.locator.kind(),
             })
         };
-        self.state.diagnostics.record_bytes_result(request, &result);
+        self.diagnostics.record_bytes_result(request, &result);
         result
     }
 
@@ -464,22 +448,18 @@ impl AssetResolverService {
     ) -> Result<ResolvedAssetReference, AssetLoadError> {
         let mut saw_supported = false;
 
-        for layer in self.resolver_layers().into_iter().rev() {
+        for layer in self.layers.iter().rev() {
             let resolver = layer.resolver();
             match try_resolver_reference_layer(resolver.as_ref(), request) {
                 Ok(Some(resolved)) => {
                     let result = Ok(resolved);
-                    self.state
-                        .diagnostics
-                        .record_reference_result(request, &result);
+                    self.diagnostics.record_reference_result(request, &result);
                     return result;
                 }
                 Ok(None) => saw_supported |= resolver.supports(&request.locator),
                 Err(err) => {
                     let result = Err(err);
-                    self.state
-                        .diagnostics
-                        .record_reference_result(request, &result);
+                    self.diagnostics.record_reference_result(request, &result);
                     return result;
                 }
             }
@@ -492,9 +472,7 @@ impl AssetResolverService {
                 kind: request.locator.kind(),
             })
         };
-        self.state
-            .diagnostics
-            .record_reference_result(request, &result);
+        self.diagnostics.record_reference_result(request, &result);
         result
     }
 
@@ -516,104 +494,128 @@ impl fmt::Debug for AssetResolverService {
     }
 }
 
-impl Default for AssetResolverService {
-    fn default() -> Self {
-        Self {
-            state: Arc::new(AssetResolverServiceState::default()),
-        }
-    }
-}
-
 impl From<Arc<dyn AssetResolver>> for AssetResolverService {
     fn from(resolver: Arc<dyn AssetResolver>) -> Self {
         Self::new(resolver)
     }
 }
 
-pub fn set_asset_resolver(host: &mut impl GlobalsHost, resolver: Arc<dyn AssetResolver>) {
-    host.with_global_mut(AssetResolverService::default, |service, _host| {
-        service.set_primary_resolver(resolver);
-    });
+fn update_asset_resolver(
+    app: &mut Application,
+    update: impl FnOnce(&mut AssetResolverService),
+) -> Result<(), ResourceError> {
+    let scope = app.app_scope();
+    if app
+        .read_optional_resource(scope, ASSET_RESOLVER, |_| ())?
+        .is_some()
+    {
+        app.update_resource(scope, ASSET_RESOLVER, |service, _cx| update(service))
+    } else {
+        let mut service = AssetResolverService::default();
+        update(&mut service);
+        app.provide_resource(scope, ASSET_RESOLVER, service)
+            .map(|_slot| ())
+            .map_err(|rejected| rejected.into_parts().0)
+    }
 }
 
-pub fn register_asset_resolver(host: &mut impl GlobalsHost, resolver: Arc<dyn AssetResolver>) {
-    host.with_global_mut(AssetResolverService::default, |service, _host| {
-        service.register_resolver(resolver);
-    });
+pub fn set_asset_resolver(
+    app: &mut Application,
+    resolver: Arc<dyn AssetResolver>,
+) -> Result<(), ResourceError> {
+    update_asset_resolver(app, |service| service.set_primary_resolver(resolver))
+}
+
+pub fn register_asset_resolver(
+    app: &mut Application,
+    resolver: Arc<dyn AssetResolver>,
+) -> Result<(), ResourceError> {
+    update_asset_resolver(app, |service| service.register_resolver(resolver))
 }
 
 pub fn register_bundle_asset_entries(
-    host: &mut impl GlobalsHost,
+    app: &mut Application,
     bundle: impl Into<AssetBundleId>,
     entries: impl IntoIterator<Item = StaticAssetEntry>,
-) {
+) -> Result<(), ResourceError> {
     let bundle = bundle.into();
     let entries = entries.into_iter().collect::<Vec<_>>();
-    host.with_global_mut(AssetResolverService::default, move |service, _host| {
-        service.register_bundle_entries(bundle, entries);
-    });
+    update_asset_resolver(app, move |service| {
+        service.register_bundle_entries(bundle, entries)
+    })
 }
 
 pub fn register_embedded_asset_entries(
-    host: &mut impl GlobalsHost,
+    app: &mut Application,
     owner: impl Into<AssetBundleId>,
     entries: impl IntoIterator<Item = StaticAssetEntry>,
-) {
+) -> Result<(), ResourceError> {
     let owner = owner.into();
     let entries = entries.into_iter().collect::<Vec<_>>();
-    host.with_global_mut(AssetResolverService::default, move |service, _host| {
-        service.register_embedded_entries(owner, entries);
-    });
+    update_asset_resolver(app, move |service| {
+        service.register_embedded_entries(owner, entries)
+    })
 }
 
-pub fn asset_resolver(host: &impl GlobalsHost) -> Option<&AssetResolverService> {
-    host.global::<AssetResolverService>()
+pub fn asset_load_diagnostics(
+    app: &Application,
+) -> Result<Option<AssetLoadDiagnosticsSnapshot>, ResourceError> {
+    app.read_optional_resource(app.app_scope(), ASSET_RESOLVER, |service| {
+        service.diagnostics_snapshot()
+    })
 }
 
-pub fn asset_capabilities(host: &impl GlobalsHost) -> Option<AssetCapabilities> {
-    let mut caps = asset_resolver(host)
-        .map(AssetResolverService::capabilities)
-        .unwrap_or_default();
-    let mut has_any = asset_resolver(host).is_some();
+pub fn asset_capabilities(app: &Application) -> Result<Option<AssetCapabilities>, ResourceError> {
+    let resolver_caps = app.read_optional_resource(app.app_scope(), ASSET_RESOLVER, |service| {
+        service.capabilities()
+    })?;
+    let mut caps = resolver_caps.unwrap_or_default();
+    let mut has_any = resolver_caps.is_some();
 
-    if let Some(reload_support) = asset_reload_support(host) {
+    if let Some(reload_support) = asset_reload_support(app)? {
         caps.file_watch |= reload_support.file_watch;
         has_any |= reload_support.file_watch;
     }
 
-    has_any.then_some(caps)
+    Ok(has_any.then_some(caps))
 }
 
 pub fn resolve_asset_bytes(
-    host: &impl GlobalsHost,
+    app: &Application,
     request: &AssetRequest,
-) -> Result<ResolvedAssetBytes, AssetLoadError> {
-    asset_resolver(host)
-        .ok_or(AssetLoadError::ResolverUnavailable)?
-        .resolve_bytes(request)
+) -> Result<ResolvedAssetBytes, ResolveAssetError> {
+    let resolved = app.read_optional_resource(app.app_scope(), ASSET_RESOLVER, |service| {
+        service.resolve_bytes(request)
+    })?;
+    resolved
+        .unwrap_or(Err(AssetLoadError::ResolverUnavailable))
+        .map_err(ResolveAssetError::from)
 }
 
 pub fn resolve_asset_locator_bytes(
-    host: &impl GlobalsHost,
+    app: &Application,
     locator: AssetLocator,
-) -> Result<ResolvedAssetBytes, AssetLoadError> {
-    resolve_asset_bytes(host, &AssetRequest::new(locator))
+) -> Result<ResolvedAssetBytes, ResolveAssetError> {
+    resolve_asset_bytes(app, &AssetRequest::new(locator))
 }
 
 pub fn resolve_asset_reference(
-    host: &impl GlobalsHost,
+    app: &Application,
     request: &AssetRequest,
-) -> Result<ResolvedAssetReference, AssetLoadError> {
-    asset_resolver(host)
-        .ok_or(AssetLoadError::ResolverUnavailable)?
-        .resolve_reference(request)
+) -> Result<ResolvedAssetReference, ResolveAssetError> {
+    let resolved = app.read_optional_resource(app.app_scope(), ASSET_RESOLVER, |service| {
+        service.resolve_reference(request)
+    })?;
+    resolved
+        .unwrap_or(Err(AssetLoadError::ResolverUnavailable))
+        .map_err(ResolveAssetError::from)
 }
 
 pub fn resolve_asset_locator_reference(
-    host: &impl GlobalsHost,
+    app: &Application,
     locator: AssetLocator,
-) -> Result<ResolvedAssetReference, AssetLoadError> {
-    resolve_asset_reference(host, &AssetRequest::new(locator))
+) -> Result<ResolvedAssetReference, ResolveAssetError> {
+    resolve_asset_reference(app, &AssetRequest::new(locator))
 }
 
 fn union_capabilities(dst: &mut AssetCapabilities, src: AssetCapabilities) {
@@ -660,42 +662,39 @@ fn try_resolver_reference_layer(
 
 #[cfg(test)]
 mod tests {
-    use std::any::{Any, TypeId};
-    use std::collections::HashMap;
-
     use fret_assets::UrlPassthroughAssetResolver;
     use fret_assets::{AssetLocator, AssetRevision, InMemoryAssetResolver};
 
     use super::*;
 
-    #[derive(Default)]
-    struct TestHost {
-        globals: HashMap<TypeId, Box<dyn Any>>,
+    type TestHost = Application;
+
+    macro_rules! set_asset_resolver {
+        ($($args:tt)*) => {
+            super::set_asset_resolver($($args)*)
+                .expect("asset resolver Resource mutation should succeed")
+        };
     }
 
-    impl GlobalsHost for TestHost {
-        fn set_global<T: Any>(&mut self, value: T) {
-            self.globals.insert(TypeId::of::<T>(), Box::new(value));
-        }
+    macro_rules! register_asset_resolver {
+        ($($args:tt)*) => {
+            super::register_asset_resolver($($args)*)
+                .expect("asset resolver Resource mutation should succeed")
+        };
+    }
 
-        fn global<T: Any>(&self) -> Option<&T> {
-            self.globals.get(&TypeId::of::<T>())?.downcast_ref::<T>()
-        }
+    macro_rules! register_bundle_asset_entries {
+        ($($args:tt)*) => {
+            super::register_bundle_asset_entries($($args)*)
+                .expect("bundle asset Resource mutation should succeed")
+        };
+    }
 
-        fn with_global_mut<T: Any, R>(
-            &mut self,
-            init: impl FnOnce() -> T,
-            f: impl FnOnce(&mut T, &mut Self) -> R,
-        ) -> R {
-            let type_id = TypeId::of::<T>();
-            let mut value = match self.globals.remove(&type_id) {
-                None => init(),
-                Some(value) => *value.downcast::<T>().expect("global type id must match"),
-            };
-            let out = f(&mut value, self);
-            self.globals.insert(type_id, Box::new(value));
-            out
-        }
+    macro_rules! register_embedded_asset_entries {
+        ($($args:tt)*) => {
+            super::register_embedded_asset_entries($($args)*)
+                .expect("embedded asset Resource mutation should succeed")
+        };
     }
 
     #[test]
@@ -705,7 +704,31 @@ mod tests {
             resolve_asset_locator_bytes(&host, AssetLocator::bundle("app", "images/logo.png"))
                 .expect_err("missing service should fail");
 
-        assert_eq!(err, AssetLoadError::ResolverUnavailable);
+        assert_eq!(
+            err,
+            ResolveAssetError::Load(AssetLoadError::ResolverUnavailable)
+        );
+    }
+
+    #[test]
+    fn resolve_asset_bytes_preserves_resource_failures() {
+        let mut app = Application::new();
+        let conflicting = crate::resource::Resource::<u32>::transient(
+            ASSET_RESOLVER.id(),
+            ASSET_RESOLVER.diagnostic_name(),
+            crate::resource::ResourceScopes::APP,
+        );
+        app.provide_resource(app.app_scope(), conflicting, 7)
+            .expect("conflicting test Resource should install first");
+
+        let err = resolve_asset_locator_bytes(&app, AssetLocator::bundle("app", "images/logo.png"))
+            .expect_err("typed Resource collision must fail before resolver lookup");
+
+        assert!(matches!(
+            err,
+            ResolveAssetError::Resource(ResourceError::TypeMismatch { resource })
+                if resource == ASSET_RESOLVER.id()
+        ));
     }
 
     #[test]
@@ -713,9 +736,11 @@ mod tests {
         let mut host = TestHost::default();
         let mut resolver = InMemoryAssetResolver::new();
         resolver.insert_bundle("app", "images/logo.png", AssetRevision(7), [1u8, 2, 3]);
-        set_asset_resolver(&mut host, Arc::new(resolver));
+        set_asset_resolver!(&mut host, Arc::new(resolver));
 
-        let caps = asset_capabilities(&host).expect("resolver caps should exist");
+        let caps = asset_capabilities(&host)
+            .expect("Resource read should succeed")
+            .expect("resolver caps should exist");
         let resolved =
             resolve_asset_locator_bytes(&host, AssetLocator::bundle("app", "images/logo.png"))
                 .expect("bundle asset should resolve");
@@ -728,7 +753,7 @@ mod tests {
     #[test]
     fn diagnostics_snapshot_records_initial_stable_and_changed_revisions() {
         let mut host = TestHost::default();
-        register_bundle_asset_entries(
+        register_bundle_asset_entries!(
             &mut host,
             "app",
             [StaticAssetEntry::new(
@@ -742,7 +767,7 @@ mod tests {
             .expect("first bundle resolution should succeed");
         let _ = resolve_asset_locator_bytes(&host, AssetLocator::bundle("app", "images/logo.png"))
             .expect("second bundle resolution should succeed");
-        register_bundle_asset_entries(
+        register_bundle_asset_entries!(
             &mut host,
             "app",
             [StaticAssetEntry::new(
@@ -754,9 +779,9 @@ mod tests {
         let _ = resolve_asset_locator_bytes(&host, AssetLocator::bundle("app", "images/logo.png"))
             .expect("updated bundle resolution should succeed");
 
-        let snapshot = asset_resolver(&host)
-            .expect("resolver service")
-            .diagnostics_snapshot();
+        let snapshot = asset_load_diagnostics(&host)
+            .expect("Resource read should succeed")
+            .expect("resolver diagnostics should exist");
 
         assert_eq!(snapshot.total_requests, 3);
         assert_eq!(snapshot.bytes_requests, 3);
@@ -790,16 +815,16 @@ mod tests {
             file_watch: false,
             system_font_scan: false,
         });
-        set_asset_resolver(&mut host, Arc::new(resolver));
+        set_asset_resolver!(&mut host, Arc::new(resolver));
 
         let err =
             resolve_asset_locator_bytes(&host, AssetLocator::bundle("app", "images/missing.png"))
                 .expect_err("missing bundle asset should fail");
 
-        assert_eq!(err, AssetLoadError::NotFound);
-        let snapshot = asset_resolver(&host)
-            .expect("resolver service")
-            .diagnostics_snapshot();
+        assert_eq!(err, ResolveAssetError::Load(AssetLoadError::NotFound));
+        let snapshot = asset_load_diagnostics(&host)
+            .expect("Resource read should succeed")
+            .expect("resolver diagnostics should exist");
         assert_eq!(snapshot.missing_bundle_asset_requests, 1);
         assert_eq!(snapshot.recent.len(), 1);
         assert_eq!(
@@ -815,7 +840,7 @@ mod tests {
     #[test]
     fn diagnostics_snapshot_counts_unsupported_file_capability_requests() {
         let mut host = TestHost::default();
-        register_bundle_asset_entries(
+        register_bundle_asset_entries!(
             &mut host,
             "app",
             [StaticAssetEntry::new(
@@ -830,13 +855,13 @@ mod tests {
 
         assert_eq!(
             err,
-            AssetLoadError::UnsupportedLocatorKind {
+            ResolveAssetError::Load(AssetLoadError::UnsupportedLocatorKind {
                 kind: AssetLocatorKind::File,
-            }
+            })
         );
-        let snapshot = asset_resolver(&host)
-            .expect("resolver service")
-            .diagnostics_snapshot();
+        let snapshot = asset_load_diagnostics(&host)
+            .expect("Resource read should succeed")
+            .expect("resolver diagnostics should exist");
         assert_eq!(snapshot.unsupported_file_requests, 1);
         assert_eq!(
             snapshot.recent[0].outcome_kind,
@@ -848,7 +873,7 @@ mod tests {
     #[test]
     fn diagnostics_snapshot_counts_external_reference_unavailable_requests() {
         let mut host = TestHost::default();
-        register_bundle_asset_entries(
+        register_bundle_asset_entries!(
             &mut host,
             "app",
             [StaticAssetEntry::new(
@@ -864,13 +889,13 @@ mod tests {
 
         assert_eq!(
             err,
-            AssetLoadError::ExternalReferenceUnavailable {
+            ResolveAssetError::Load(AssetLoadError::ExternalReferenceUnavailable {
                 kind: AssetLocatorKind::BundleAsset,
-            }
+            })
         );
-        let snapshot = asset_resolver(&host)
-            .expect("resolver service")
-            .diagnostics_snapshot();
+        let snapshot = asset_load_diagnostics(&host)
+            .expect("Resource read should succeed")
+            .expect("resolver diagnostics should exist");
         assert_eq!(snapshot.reference_requests, 1);
         assert_eq!(snapshot.external_reference_unavailable_requests, 1);
         assert_eq!(
@@ -886,7 +911,7 @@ mod tests {
     #[test]
     fn diagnostics_snapshot_records_reference_only_locator_requests() {
         let mut host = TestHost::default();
-        set_asset_resolver(&mut host, Arc::new(UrlPassthroughAssetResolver::new()));
+        set_asset_resolver!(&mut host, Arc::new(UrlPassthroughAssetResolver::new()));
 
         let err =
             resolve_asset_locator_bytes(&host, AssetLocator::url("https://example.com/logo.png"))
@@ -896,13 +921,13 @@ mod tests {
 
         assert_eq!(
             err,
-            AssetLoadError::ReferenceOnlyLocator {
+            ResolveAssetError::Load(AssetLoadError::ReferenceOnlyLocator {
                 kind: AssetLocatorKind::Url,
-            }
+            })
         );
-        let snapshot = asset_resolver(&host)
-            .expect("resolver service")
-            .diagnostics_snapshot();
+        let snapshot = asset_load_diagnostics(&host)
+            .expect("Resource read should succeed")
+            .expect("resolver diagnostics should exist");
         assert_eq!(snapshot.bytes_requests, 1);
         assert_eq!(
             snapshot.recent[0].outcome_kind,
@@ -949,7 +974,7 @@ mod tests {
             }
         }
 
-        set_asset_resolver(&mut host, Arc::new(IoResolver));
+        set_asset_resolver!(&mut host, Arc::new(IoResolver));
 
         let err =
             resolve_asset_locator_bytes(&host, AssetLocator::bundle("app", "images/logo.png"))
@@ -957,15 +982,15 @@ mod tests {
 
         assert_eq!(
             err,
-            AssetLoadError::Io {
+            ResolveAssetError::Load(AssetLoadError::Io {
                 operation: fret_assets::AssetIoOperation::Read,
                 path: "/tmp/dev-assets/bundle:app:images/logo.png".into(),
                 message: "device reset".into(),
-            }
+            })
         );
-        let snapshot = asset_resolver(&host)
-            .expect("resolver service")
-            .diagnostics_snapshot();
+        let snapshot = asset_load_diagnostics(&host)
+            .expect("Resource read should succeed")
+            .expect("resolver diagnostics should exist");
         assert_eq!(snapshot.io_requests, 1);
         assert_eq!(snapshot.bytes_requests, 1);
         assert_eq!(snapshot.recent[0].outcome_kind, AssetLoadOutcomeKind::Io);
@@ -997,11 +1022,13 @@ mod tests {
             system_font_scan: true,
         });
 
-        set_asset_resolver(&mut host, Arc::new(primary));
-        register_asset_resolver(&mut host, Arc::new(secondary));
+        set_asset_resolver!(&mut host, Arc::new(primary));
+        register_asset_resolver!(&mut host, Arc::new(secondary));
 
         assert_eq!(
-            asset_capabilities(&host).expect("resolver caps should exist"),
+            asset_capabilities(&host)
+                .expect("Resource read should succeed")
+                .expect("resolver caps should exist"),
             AssetCapabilities {
                 memory: false,
                 embedded: false,
@@ -1017,7 +1044,7 @@ mod tests {
     #[test]
     fn unsupported_file_locator_kind_stays_unsupported_even_when_other_locators_exist() {
         let mut host = TestHost::default();
-        register_bundle_asset_entries(
+        register_bundle_asset_entries!(
             &mut host,
             "app",
             [StaticAssetEntry::new(
@@ -1032,9 +1059,9 @@ mod tests {
 
         assert_eq!(
             err,
-            AssetLoadError::UnsupportedLocatorKind {
+            ResolveAssetError::Load(AssetLoadError::UnsupportedLocatorKind {
                 kind: fret_assets::AssetLocatorKind::File,
-            }
+            })
         );
     }
 
@@ -1050,18 +1077,18 @@ mod tests {
             file_watch: true,
             system_font_scan: false,
         });
-        set_asset_resolver(&mut host, Arc::new(resolver));
+        set_asset_resolver!(&mut host, Arc::new(resolver));
 
         let err = resolve_asset_locator_bytes(&host, AssetLocator::file("assets/missing.png"))
             .expect_err("supported but missing file locator should report not-found");
 
-        assert_eq!(err, AssetLoadError::NotFound);
+        assert_eq!(err, ResolveAssetError::Load(AssetLoadError::NotFound));
     }
 
     #[test]
     fn register_bundle_asset_entries_adds_composable_static_assets() {
         let mut host = TestHost::default();
-        register_bundle_asset_entries(
+        register_bundle_asset_entries!(
             &mut host,
             "app",
             [
@@ -1084,7 +1111,7 @@ mod tests {
     #[test]
     fn register_embedded_asset_entries_adds_namespaced_assets() {
         let mut host = TestHost::default();
-        register_embedded_asset_entries(
+        register_embedded_asset_entries!(
             &mut host,
             "fret-ui-shadcn",
             [StaticAssetEntry::new(
@@ -1114,13 +1141,16 @@ mod tests {
         let err = resolve_asset_locator_reference(&host, AssetLocator::bundle("app", "logo.png"))
             .expect_err("missing service should fail");
 
-        assert_eq!(err, AssetLoadError::ResolverUnavailable);
+        assert_eq!(
+            err,
+            ResolveAssetError::Load(AssetLoadError::ResolverUnavailable)
+        );
     }
 
     #[test]
     fn layered_resolvers_preserve_existing_sources() {
         let mut host = TestHost::default();
-        register_bundle_asset_entries(
+        register_bundle_asset_entries!(
             &mut host,
             "app",
             [StaticAssetEntry::new(
@@ -1137,7 +1167,7 @@ mod tests {
             AssetRevision(4),
             [9u8, 8, 7],
         );
-        register_asset_resolver(&mut host, Arc::new(embedded));
+        register_asset_resolver!(&mut host, Arc::new(embedded));
 
         let bundle =
             resolve_asset_locator_bytes(&host, AssetLocator::bundle("app", "images/logo.png"))
@@ -1158,7 +1188,7 @@ mod tests {
 
         let mut earlier = InMemoryAssetResolver::new();
         earlier.insert_bundle("app", "images/logo.png", AssetRevision(1), [1u8, 2, 3]);
-        register_asset_resolver(&mut host, Arc::new(earlier));
+        register_asset_resolver!(&mut host, Arc::new(earlier));
 
         let later = InMemoryAssetResolver::new().with_capabilities(AssetCapabilities {
             memory: false,
@@ -1169,7 +1199,7 @@ mod tests {
             file_watch: false,
             system_font_scan: false,
         });
-        register_asset_resolver(&mut host, Arc::new(later));
+        register_asset_resolver!(&mut host, Arc::new(later));
 
         let resolved =
             resolve_asset_locator_bytes(&host, AssetLocator::bundle("app", "images/logo.png"))
@@ -1221,8 +1251,8 @@ mod tests {
             }
         }
 
-        register_asset_resolver(&mut host, Arc::new(FileReferenceResolver));
-        register_asset_resolver(
+        register_asset_resolver!(&mut host, Arc::new(FileReferenceResolver));
+        register_asset_resolver!(
             &mut host,
             Arc::new(
                 InMemoryAssetResolver::new().with_capabilities(AssetCapabilities {
@@ -1254,7 +1284,7 @@ mod tests {
 
         let mut earlier = InMemoryAssetResolver::new();
         earlier.insert_bundle("app", "images/logo.png", AssetRevision(1), [1u8, 2, 3]);
-        register_asset_resolver(&mut host, Arc::new(earlier));
+        register_asset_resolver!(&mut host, Arc::new(earlier));
 
         struct StaleManifestResolver;
 
@@ -1281,16 +1311,19 @@ mod tests {
             }
         }
 
-        register_asset_resolver(&mut host, Arc::new(StaleManifestResolver));
+        register_asset_resolver!(&mut host, Arc::new(StaleManifestResolver));
 
         let err =
             resolve_asset_locator_bytes(&host, AssetLocator::bundle("app", "images/logo.png"))
                 .expect_err("stale manifest layer should block fallback");
 
-        assert!(matches!(err, AssetLoadError::StaleManifestMapping { .. }));
-        let snapshot = asset_resolver(&host)
-            .expect("resolver service")
-            .diagnostics_snapshot();
+        assert!(matches!(
+            err,
+            ResolveAssetError::Load(AssetLoadError::StaleManifestMapping { .. })
+        ));
+        let snapshot = asset_load_diagnostics(&host)
+            .expect("Resource read should succeed")
+            .expect("resolver diagnostics should exist");
         assert_eq!(snapshot.stale_manifest_requests, 1);
         assert_eq!(snapshot.missing_bundle_asset_requests, 0);
         assert_eq!(
@@ -1341,8 +1374,8 @@ mod tests {
             }
         }
 
-        register_asset_resolver(&mut host, Arc::new(FileReferenceResolver));
-        register_bundle_asset_entries(
+        register_asset_resolver!(&mut host, Arc::new(FileReferenceResolver));
+        register_bundle_asset_entries!(
             &mut host,
             "app",
             [StaticAssetEntry::new(
@@ -1358,9 +1391,9 @@ mod tests {
 
         assert_eq!(
             err,
-            AssetLoadError::ExternalReferenceUnavailable {
+            ResolveAssetError::Load(AssetLoadError::ExternalReferenceUnavailable {
                 kind: fret_assets::AssetLocatorKind::BundleAsset,
-            }
+            })
         );
     }
 
@@ -1370,11 +1403,11 @@ mod tests {
 
         let mut earlier = InMemoryAssetResolver::new();
         earlier.insert_bundle("app", "images/logo.png", AssetRevision(1), [1u8, 2, 3]);
-        register_asset_resolver(&mut host, Arc::new(earlier));
+        register_asset_resolver!(&mut host, Arc::new(earlier));
 
         let mut later = InMemoryAssetResolver::new();
         later.insert_bundle("app", "images/logo.png", AssetRevision(9), [9u8, 8, 7]);
-        register_asset_resolver(&mut host, Arc::new(later));
+        register_asset_resolver!(&mut host, Arc::new(later));
 
         let resolved =
             resolve_asset_locator_bytes(&host, AssetLocator::bundle("app", "images/logo.png"))
@@ -1390,9 +1423,9 @@ mod tests {
 
         let mut earlier = InMemoryAssetResolver::new();
         earlier.insert_bundle("app", "images/logo.png", AssetRevision(1), [1u8, 2, 3]);
-        register_asset_resolver(&mut host, Arc::new(earlier));
+        register_asset_resolver!(&mut host, Arc::new(earlier));
 
-        register_bundle_asset_entries(
+        register_bundle_asset_entries!(
             &mut host,
             "app",
             [StaticAssetEntry::new(
@@ -1414,7 +1447,7 @@ mod tests {
     fn later_resolver_layers_override_earlier_static_entry_layers_for_the_same_locator() {
         let mut host = TestHost::default();
 
-        register_bundle_asset_entries(
+        register_bundle_asset_entries!(
             &mut host,
             "app",
             [StaticAssetEntry::new(
@@ -1426,7 +1459,7 @@ mod tests {
 
         let mut later = InMemoryAssetResolver::new();
         later.insert_bundle("app", "images/logo.png", AssetRevision(9), [9u8, 8, 7]);
-        register_asset_resolver(&mut host, Arc::new(later));
+        register_asset_resolver!(&mut host, Arc::new(later));
 
         let resolved =
             resolve_asset_locator_bytes(&host, AssetLocator::bundle("app", "images/logo.png"))
@@ -1442,11 +1475,11 @@ mod tests {
 
         let mut earlier = InMemoryAssetResolver::new();
         earlier.insert_bundle("app", "images/logo.png", AssetRevision(1), [1u8, 2, 3]);
-        register_asset_resolver(&mut host, Arc::new(earlier));
+        register_asset_resolver!(&mut host, Arc::new(earlier));
 
         let mut first_primary = InMemoryAssetResolver::new();
         first_primary.insert_bundle("app", "images/logo.png", AssetRevision(4), [4u8, 4, 4]);
-        set_asset_resolver(&mut host, Arc::new(first_primary));
+        set_asset_resolver!(&mut host, Arc::new(first_primary));
 
         let resolved =
             resolve_asset_locator_bytes(&host, AssetLocator::bundle("app", "images/logo.png"))
@@ -1455,7 +1488,7 @@ mod tests {
 
         let mut later = InMemoryAssetResolver::new();
         later.insert_bundle("app", "images/logo.png", AssetRevision(9), [9u8, 8, 7]);
-        register_asset_resolver(&mut host, Arc::new(later));
+        register_asset_resolver!(&mut host, Arc::new(later));
 
         let resolved =
             resolve_asset_locator_bytes(&host, AssetLocator::bundle("app", "images/logo.png"))
@@ -1464,7 +1497,7 @@ mod tests {
 
         let mut replacement_primary = InMemoryAssetResolver::new();
         replacement_primary.insert_bundle("app", "images/logo.png", AssetRevision(7), [7u8, 7, 7]);
-        set_asset_resolver(&mut host, Arc::new(replacement_primary));
+        set_asset_resolver!(&mut host, Arc::new(replacement_primary));
 
         let resolved =
             resolve_asset_locator_bytes(&host, AssetLocator::bundle("app", "images/logo.png"))

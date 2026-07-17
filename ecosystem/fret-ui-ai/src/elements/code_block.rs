@@ -5,11 +5,10 @@ use fret_core::{
     ClipboardAccessError, Color, Edges, FontId, FontWeight, Px, SemanticsRole, TextOverflow,
     TextStyle, TextWrap,
 };
-use fret_runtime::Effect;
 use fret_ui::element::{
     AnyElement, ContainerProps, LayoutStyle, Length, Overflow, PressableProps, TextProps,
 };
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 use fret_ui_kit::declarative::chrome::centered_fixed_chrome_pressable_with_id_props;
 use fret_ui_kit::declarative::icon as decl_icon;
 use fret_ui_kit::declarative::style as decl_style;
@@ -42,7 +41,7 @@ struct CodeBlockLocalState {
     context: Option<CodeBlockContext>,
 }
 
-pub fn use_code_block_context<H: UiHost>(cx: &ElementContext<'_, H>) -> Option<CodeBlockContext> {
+pub fn use_code_block_context(cx: &ElementContext<'_>) -> Option<CodeBlockContext> {
     cx.inherited_state::<CodeBlockLocalState>()
         .and_then(|st| st.context.clone())
 }
@@ -174,10 +173,10 @@ impl CodeBlock {
         self
     }
 
-    pub fn into_element_with_children<H: UiHost>(
+    pub fn into_element_with_children(
         self,
-        cx: &mut ElementContext<'_, H>,
-        children: impl FnOnce(&mut ElementContext<'_, H>) -> Vec<AnyElement>,
+        cx: &mut ElementContext<'_>,
+        children: impl FnOnce(&mut ElementContext<'_>) -> Vec<AnyElement>,
     ) -> AnyElement {
         let context = CodeBlockContext {
             code: self.code.clone(),
@@ -190,10 +189,10 @@ impl CodeBlock {
         self.children(children(cx)).into_element(cx)
     }
 
-    pub fn into_element_with_children_windowed<H: UiHost + 'static>(
+    pub fn into_element_with_children_windowed(
         self,
-        cx: &mut ElementContext<'_, H>,
-        children: impl FnOnce(&mut ElementContext<'_, H>) -> Vec<AnyElement>,
+        cx: &mut ElementContext<'_>,
+        children: impl FnOnce(&mut ElementContext<'_>) -> Vec<AnyElement>,
     ) -> AnyElement {
         let context = CodeBlockContext {
             code: self.code.clone(),
@@ -206,10 +205,10 @@ impl CodeBlock {
         self.children(children(cx)).into_element_windowed(cx)
     }
 
-    pub fn into_element_with_children_non_windowed<H: UiHost>(
+    pub fn into_element_with_children_non_windowed(
         self,
-        cx: &mut ElementContext<'_, H>,
-        children: impl FnOnce(&mut ElementContext<'_, H>) -> Vec<AnyElement>,
+        cx: &mut ElementContext<'_>,
+        children: impl FnOnce(&mut ElementContext<'_>) -> Vec<AnyElement>,
     ) -> AnyElement {
         let context = CodeBlockContext {
             code: self.code.clone(),
@@ -222,7 +221,7 @@ impl CodeBlock {
         self.children(children(cx)).into_element_non_windowed(cx)
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         debug_assert!(
             self.windowed.is_none(),
             "CodeBlock::windowed(...) requires CodeBlock::into_element_windowed(...)"
@@ -297,10 +296,7 @@ impl CodeBlock {
         )
     }
 
-    pub fn into_element_windowed<H: UiHost + 'static>(
-        self,
-        cx: &mut ElementContext<'_, H>,
-    ) -> AnyElement {
+    pub fn into_element_windowed(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let windowed = self.windowed.unwrap_or_default();
         if !self.children.is_empty() {
             let theme = Theme::global(&*cx.app).clone();
@@ -428,18 +424,12 @@ impl CodeBlock {
         }
     }
 
-    pub fn into_element_non_windowed<H: UiHost>(
-        mut self,
-        cx: &mut ElementContext<'_, H>,
-    ) -> AnyElement {
+    pub fn into_element_non_windowed(mut self, cx: &mut ElementContext<'_>) -> AnyElement {
         self.windowed = None;
         self.into_element(cx)
     }
 
-    fn into_element_composable_non_windowed<H: UiHost>(
-        self,
-        cx: &mut ElementContext<'_, H>,
-    ) -> AnyElement {
+    fn into_element_composable_non_windowed(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
         let mut chrome = ChromeRefinement::default().rounded(Radius::Md);
         chrome = chrome
@@ -521,7 +511,7 @@ impl CodeBlockHeader {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
         let pad_x = fret_ui_kit::MetricRef::space(Space::N3).resolve(&theme);
         let pad_y = fret_ui_kit::MetricRef::space(Space::N2).resolve(&theme);
@@ -592,7 +582,7 @@ impl CodeBlockTitle {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let children = self.children;
         let el = ui::h_row(move |_cx| children)
             .gap(Space::N2)
@@ -632,7 +622,7 @@ impl CodeBlockActions {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let children = self.children;
         let el = ui::h_row(move |_cx| children)
             .gap(Space::N2)
@@ -664,18 +654,9 @@ fn alpha(color: Color, a: f32) -> Color {
 #[derive(Clone)]
 pub struct CodeBlockCopyButton {
     code: Option<Arc<str>>,
-    on_copy: Option<
-        Arc<dyn Fn(&mut dyn fret_ui::action::UiActionHost, fret_ui::action::ActionCx) + 'static>,
-    >,
-    on_error: Option<
-        Arc<
-            dyn Fn(
-                    &mut dyn fret_ui::action::UiActionHost,
-                    fret_ui::action::ActionCx,
-                    ClipboardAccessError,
-                ) + 'static,
-        >,
-    >,
+    on_copy: Option<Arc<dyn for<'a> Fn(&mut fret_ui::action::ActionCx<'a>) + 'static>>,
+    on_error:
+        Option<Arc<dyn Fn(&mut fret_ui::action::ActionCx<'_>, ClipboardAccessError) + 'static>>,
     timeout: Duration,
     test_id: Option<Arc<str>>,
     copied_marker_test_id: Option<Arc<str>>,
@@ -721,9 +702,7 @@ impl CodeBlockCopyButton {
     /// Called after clipboard write completion succeeds.
     pub fn on_copy(
         mut self,
-        on_copy: Arc<
-            dyn Fn(&mut dyn fret_ui::action::UiActionHost, fret_ui::action::ActionCx) + 'static,
-        >,
+        on_copy: Arc<dyn for<'a> Fn(&mut fret_ui::action::ActionCx<'a>) + 'static>,
     ) -> Self {
         self.on_copy = Some(on_copy);
         self
@@ -732,13 +711,7 @@ impl CodeBlockCopyButton {
     /// Called after clipboard write completion fails.
     pub fn on_error(
         mut self,
-        on_error: Arc<
-            dyn Fn(
-                    &mut dyn fret_ui::action::UiActionHost,
-                    fret_ui::action::ActionCx,
-                    ClipboardAccessError,
-                ) + 'static,
-        >,
+        on_error: Arc<dyn Fn(&mut fret_ui::action::ActionCx<'_>, ClipboardAccessError) + 'static>,
     ) -> Self {
         self.on_error = Some(on_error);
         self
@@ -762,7 +735,7 @@ impl CodeBlockCopyButton {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
         let feedback = cx.slot_state(ClipboardCopyFeedbackRef::default, |st| st.clone());
 
@@ -784,12 +757,12 @@ impl CodeBlockCopyButton {
                 id,
                 Arc::new({
                     let feedback = feedback.clone();
-                    move |host, action_cx, token| {
+                    move |host, token| {
                         if !handle_reset_timer(&feedback, token) {
                             return false;
                         }
-                        host.notify(action_cx);
-                        host.request_redraw(action_cx.window);
+                        host.notify();
+                        host.request_redraw();
                         true
                     }
                 }),
@@ -799,33 +772,26 @@ impl CodeBlockCopyButton {
                 let feedback = feedback.clone();
                 let on_copy = on_copy.clone();
                 let on_error = on_error.clone();
-                Arc::new(move |host, action_cx, token, outcome| {
+                Arc::new(move |host, token, outcome| {
                     let Some(result) =
-                        finish_request(&feedback, token, outcome, || host.next_timer_token())
+                        finish_request(&feedback, token, outcome, |prev_reset, succeeded| {
+                            if let Some(prev_reset) = prev_reset {
+                                host.cancel_timer(prev_reset);
+                            }
+                            succeeded.then(|| host.set_timer(timeout, None))
+                        })
                     else {
                         return false;
                     };
-
-                    if let Some(prev_reset) = result.prev_reset {
-                        host.push_effect(Effect::CancelTimer { token: prev_reset });
-                    }
-                    if let Some(reset_token) = result.next_reset {
-                        host.push_effect(Effect::SetTimer {
-                            window: Some(action_cx.window),
-                            token: reset_token,
-                            after: timeout,
-                            repeat: None,
-                        });
-                    }
                     if let Some(error) = result.error {
                         if let Some(on_error) = on_error.as_ref() {
-                            on_error(host, action_cx, error);
+                            on_error(host, error);
                         }
                     } else if let Some(on_copy) = on_copy.as_ref() {
-                        on_copy(host, action_cx);
+                        on_copy(host);
                     }
-                    host.notify(action_cx);
-                    host.request_redraw(action_cx.window);
+                    host.notify();
+                    host.request_redraw();
                     true
                 })
             });
@@ -833,19 +799,12 @@ impl CodeBlockCopyButton {
             cx.pressable_on_activate({
                 let code = code.clone();
                 let feedback = feedback.clone();
-                Arc::new(move |host, action_cx, _reason| {
-                    let Some(request) = begin_request(&feedback, || host.next_clipboard_token())
-                    else {
-                        return;
-                    };
-
-                    if let Some(prev_reset) = request.prev_reset {
-                        host.push_effect(Effect::CancelTimer { token: prev_reset });
-                    }
-                    host.push_effect(Effect::ClipboardWriteText {
-                        window: action_cx.window,
-                        token: request.clipboard_token,
-                        text: code.to_string(),
+                Arc::new(move |host, _reason| {
+                    let _ = begin_request(&feedback, |prev_reset| {
+                        if let Some(prev_reset) = prev_reset {
+                            host.cancel_timer(prev_reset);
+                        }
+                        host.write_clipboard_text(code.to_string())
                     });
                 })
             });
@@ -946,7 +905,7 @@ impl CodeBlockFilename {
         Self { text: text.into() }
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
         cx.text_props(TextProps {
             layout: Default::default(),
@@ -991,8 +950,7 @@ impl CodeBlockLanguageSelector {
 
     pub fn on_value_change(
         mut self,
-        f: impl Fn(&mut dyn fret_ui::action::UiActionHost, fret_ui::action::ActionCx, Arc<str>)
-        + 'static,
+        f: impl Fn(&mut fret_ui::action::ActionCx<'_>, Arc<str>) + 'static,
     ) -> Self {
         self.inner = self.inner.on_value_change(f);
         self
@@ -1059,7 +1017,7 @@ impl CodeBlockLanguageSelector {
         self.inner
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         self.inner.into_element(cx)
     }
 }
@@ -1308,8 +1266,8 @@ impl From<CodeBlockLanguageSelectorTrigger> for ShadcnSelectTrigger {
 mod tests {
     use super::*;
 
-    use fret_app::App;
     use fret_core::{AppWindowId, Point, Rect, Size};
+    use fret_runtime::Application;
     use fret_runtime::Model;
 
     fn bounds() -> Rect {
@@ -1338,7 +1296,7 @@ mod tests {
     #[test]
     fn code_block_keeps_group_role_when_stamping_test_id() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let element =
             fret_ui::elements::with_element_cx(&mut app, window, bounds(), "test", |cx| {
@@ -1363,7 +1321,7 @@ mod tests {
     #[test]
     fn code_block_children_can_consume_inherited_context() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let element =
             fret_ui::elements::with_element_cx(&mut app, window, bounds(), "test", |cx| {
@@ -1403,7 +1361,7 @@ mod tests {
     #[test]
     fn code_block_language_selector_wrappers_integrate_with_header_children() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let language: Model<Option<Arc<str>>> = app
             .models_mut()
             .insert(Some(Arc::<str>::from("typescript")));

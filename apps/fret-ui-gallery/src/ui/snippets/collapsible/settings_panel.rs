@@ -6,12 +6,12 @@ use fret_ui_kit::IntoUiElement;
 use fret_ui_kit::declarative::model_watch::ModelWatchExt as _;
 use fret_ui_shadcn::{facade as shadcn, prelude::*};
 
-fn radius_input<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn radius_input(
+    cx: &mut ElementContext<'_>,
     test_id: &'static str,
     a11y: &'static str,
     value: Model<String>,
-) -> impl IntoUiElement<H> + use<H> {
+) -> impl IntoUiElement + use<> {
     shadcn::Input::new(value)
         .a11y_label(a11y)
         .placeholder("0")

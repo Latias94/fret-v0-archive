@@ -1,7 +1,5 @@
 use std::sync::Arc;
 
-use fret_ui::UiHost;
-
 use crate::imui::{ResponseExt, UiWriterImUiFacadeExt};
 
 pub(super) struct ComboModelResponseLifecycleInput {
@@ -10,10 +8,7 @@ pub(super) struct ComboModelResponseLifecycleInput {
     pub(super) open: bool,
 }
 
-pub(super) fn populate_combo_model_response_lifecycle<
-    H: UiHost,
-    W: UiWriterImUiFacadeExt<H> + ?Sized,
->(
+pub(super) fn populate_combo_model_response_lifecycle<H, W: UiWriterImUiFacadeExt<H> + ?Sized>(
     ui: &mut W,
     response: &mut ResponseExt,
     selected_now: Option<Arc<str>>,
@@ -25,7 +20,7 @@ pub(super) fn populate_combo_model_response_lifecycle<
     response.merge_deactivated_after_edit(changed && input.toggled && !input.open);
 }
 
-fn combo_model_response_changed<H: UiHost, W: UiWriterImUiFacadeExt<H> + ?Sized>(
+fn combo_model_response_changed<H, W: UiWriterImUiFacadeExt<H> + ?Sized>(
     ui: &mut W,
     response: &ResponseExt,
     selected_now: Option<Arc<str>>,

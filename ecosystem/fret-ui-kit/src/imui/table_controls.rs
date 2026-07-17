@@ -2,7 +2,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use fret_ui::element::AnyElement;
-use fret_ui::{ElementContext, GlobalElementId, UiHost};
+use fret_ui::{ElementContext, GlobalElementId};
 
 use super::{TableColumn, TableOptions, TableResponse};
 
@@ -19,8 +19,8 @@ mod test_ids;
 use builder::{BuiltTableCell, BuiltTableRow};
 pub use builder::{ImUiTable, ImUiTableRow};
 
-pub(super) fn table_element<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn table_element<H>(
+    cx: &mut ElementContext<'_>,
     id: &str,
     columns: &[TableColumn],
     build_focus: Option<Rc<Cell<Option<GlobalElementId>>>>,

@@ -51,8 +51,8 @@ pub fn assert_no_raw_app_surface(path: &Path, source: &str) {
         path.display()
     );
     assert!(
-        !source.contains("ElementContext<'_, App>") && !source.contains("ElementContext<'a, App>"),
-        "{} reintroduced the raw ElementContext app surface",
+        !source.contains("ElementContext<'_,") && !source.contains("ElementContext<'a,"),
+        "{} reintroduced a host-bound ElementContext surface",
         path.display()
     );
 }
@@ -91,6 +91,10 @@ pub fn source_contains_equivalent_marker(source: &str, normalized: &str, pattern
     let normalized_pattern = pattern.split_whitespace().collect::<String>();
     if normalized.contains(&normalized_pattern) {
         return true;
+    }
+
+    if normalized_pattern == "usefret_ui::ElementContext;" {
+        return normalized.contains("usefret_ui::{ElementContext};");
     }
 
     let is_default_app_component_import = matches!(

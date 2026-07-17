@@ -1,13 +1,13 @@
+use fret_ui::ElementContext;
 use fret_ui::element::AnyElement;
-use fret_ui::{ElementContext, UiHost};
 
 use super::super::super::containers::{horizontal_container_element, vertical_container_element};
 use super::super::super::{
     HorizontalOptions, ImUiFacade, ItemFlowOptions, SameLineOptions, VerticalOptions,
 };
 
-pub(in crate::imui) fn items_element<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(in crate::imui) fn items_element<H>(
+    cx: &mut ElementContext<'_>,
     build_focus: Option<std::rc::Rc<std::cell::Cell<Option<fret_ui::GlobalElementId>>>>,
     options: ItemFlowOptions,
     f: impl for<'cx2, 'a2> FnOnce(&mut ImUiFacade<'cx2, 'a2, H>),
@@ -27,8 +27,8 @@ pub(in crate::imui) fn items_element<H: UiHost>(
     )
 }
 
-pub(in crate::imui) fn same_line_element<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(in crate::imui) fn same_line_element<H>(
+    cx: &mut ElementContext<'_>,
     build_focus: Option<std::rc::Rc<std::cell::Cell<Option<fret_ui::GlobalElementId>>>>,
     options: SameLineOptions,
     f: impl for<'cx2, 'a2> FnOnce(&mut ImUiFacade<'cx2, 'a2, H>),

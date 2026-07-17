@@ -1,11 +1,11 @@
 use std::sync::Arc;
 
 use fret_core::{Color, Px};
+use fret_ui::ElementContext;
 use fret_ui::element::{AnyElement, ContainerProps, LayoutStyle, Length, SizeStyle};
-use fret_ui::{ElementContext, UiHost};
 
-pub(super) fn indicator_slot<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn indicator_slot(
+    cx: &mut ElementContext<'_>,
     indicator: Option<Arc<str>>,
     foreground: Color,
 ) -> AnyElement {

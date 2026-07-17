@@ -72,7 +72,8 @@ Keep the default authoring model intentionally small:
 - use `cx.actions().local(&local).set::<A>(...)` / `.update::<A>(...)` / `.toggle_bool::<A>()` for single-local writes,
 - for view-owned keyed rows, bind payloads with `.action_payload(...)`, prefer
   `cx.actions().local(&rows_state).payload_update_if::<A>(...)` as the default row-write path,
-- use `cx.actions().transient::<A>(...)` when the real effect must happen with `&mut App` in
+- use `cx.actions().transient::<A>(...)` when the real effect must happen with
+  `&mut fret_runtime::Application` in
   `render()`,
 - drop to `cx.actions().models::<A>(...)` only when coordinating shared `Model<T>` graphs,
 - if you intentionally need the raw model handle itself, treat that as the advanced lane via
@@ -237,7 +238,7 @@ or `fret::app::ui_assets::svg_source_state_from_asset_request(cx, ...)`
 consume the resolver's bundle/reference bridge instead of introducing direct raw file-path widget
 loading. For in-memory RGBA8 sources, use
 `fret::app::ui_assets::rgba8_image_state(cx, ...)` instead of importing `fret_ui_assets::ui`.
-For reusable generic component snippets that receive `ElementContext<H>`, use
+For reusable component snippets that receive the concrete `ElementContext<'_>`, use
 `fret::component::ui_assets::*` instead of the raw `fret_ui_assets::ui` extension traits.
 Keep `resolve_image_source_from_host_locator(...)` /
 `resolve_svg_source_from_host_locator(...)` as the lower-level UI-ready source seams, and use
@@ -369,7 +370,8 @@ through `fret::shadcn::raw::advanced::*`; if you depend on the recipe crate dire
 `fret::integration::InstallIntoApp`; ordinary app docs/examples should still teach plain installer
 functions first. For small app-local composition, it is also acceptable to write
 `.setup((install_a, install_b))`; prefer a named bundle type once that composition becomes
-reusable or crate-facing API. Because Rust does not let a trait-bound-only `fn(&mut App)`
+reusable or crate-facing API. Because Rust does not let a trait-bound-only
+`fn(&mut fret_runtime::Application)`
 implementation accept plain function items without explicit casts, `InstallIntoApp` stays broad in
 implementation. Treat that as an internal accommodation: keep `.setup(...)` on named installer
 functions, tuples, or named bundles, and reserve `.setup_with(...)` for one-off inline closures or

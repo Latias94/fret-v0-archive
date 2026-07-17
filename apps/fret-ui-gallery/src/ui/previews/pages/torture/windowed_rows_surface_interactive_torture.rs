@@ -59,7 +59,7 @@ pub(in crate::ui) fn preview_windowed_rows_surface_interactive_torture(
 
                     let on_move_state = state.clone();
                     let on_pointer_move: fret_ui_kit::declarative::windowed_rows_surface::OnWindowedRowsPointerMove =
-                        Arc::new(move |host, action_cx: ActionCx, idx, _mv: PointerMoveCx| {
+                        Arc::new(move |host, idx, _mv: PointerMoveCx| {
                             host.set_cursor_icon(CursorIcon::Pointer);
                             let mut st = on_move_state.borrow_mut();
                             if st.hovered == idx {
@@ -67,13 +67,13 @@ pub(in crate::ui) fn preview_windowed_rows_surface_interactive_torture(
                             }
                             st.hovered = idx;
                             host.invalidate(Invalidation::Paint);
-                            host.request_redraw(action_cx.window);
+                            host.request_redraw();
                             true
                         });
 
                     let on_down_state = state.clone();
                     let on_pointer_down: fret_ui_kit::declarative::windowed_rows_surface::OnWindowedRowsPointerDown =
-                        Arc::new(move |host, action_cx: ActionCx, idx, down: PointerDownCx| {
+                        Arc::new(move |host, idx, down: PointerDownCx| {
                             if down.button != fret_core::MouseButton::Left {
                                 return false;
                             }
@@ -81,7 +81,7 @@ pub(in crate::ui) fn preview_windowed_rows_surface_interactive_torture(
                             st.selected = Some(idx);
                             st.hovered = Some(idx);
                             host.invalidate(Invalidation::Paint);
-                            host.request_redraw(action_cx.window);
+                            host.request_redraw();
                             true
                         });
 

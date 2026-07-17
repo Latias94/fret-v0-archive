@@ -11,12 +11,12 @@ fn child_region_helper_stacks_content_and_forwards_scroll_options() {
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
     let handle = ScrollHandle::default();
 
-    let render = |cx: &mut ElementContext<'_, TestHost>| {
+    let render = |cx: &mut ElementContext<'_>| {
         crate::imui_raw(cx, |ui| {
             ui.child_region_with_options(
                 "imui-child-region",
@@ -95,7 +95,7 @@ fn child_region_helper_stacks_content_and_forwards_scroll_options() {
     );
 
     handle.set_offset(Point::new(Px(0.0), Px(80.0)));
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let _root = run_frame(
         &mut ui,
         &mut app,

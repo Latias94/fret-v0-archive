@@ -4,7 +4,7 @@ use fret_core::{
     AppWindowId, Color, Corners, Edges, KeyCode, NodeId, Paint, Px, Rect, Scene, SceneOp,
     SemanticsRole, Size, UiServices,
 };
-use fret_runtime::{ModelHost, PlatformCapabilities};
+use fret_runtime::PlatformCapabilities;
 use fret_ui::{Theme, UiTree, theme::ThemeConfig};
 use fret_ui_kit::{ColorRef, OverlayController, OverlayStackEntryKind, WidgetStateProperty};
 use fret_ui_material3::tokens::v30::{DynamicVariant, SchemeMode};
@@ -14,11 +14,11 @@ mod support;
 
 use support::events::{key_down, key_up};
 use support::goldens::{run_overlay_frame, run_overlay_frame_with_scene_scaled};
-use support::host::{FakeUiServices, TestHost};
+use support::host::{Application, FakeUiServices};
 use support::layout::with_padding;
 use support::theme::apply_material_theme;
 
-fn semantics_test_id_layout_bounds(ui: &UiTree<TestHost>, id: &str) -> Rect {
+fn semantics_test_id_layout_bounds(ui: &UiTree, id: &str) -> Rect {
     ui.semantics_snapshot()
         .and_then(|snapshot| {
             snapshot
@@ -75,13 +75,13 @@ fn scene_has_full_screen_search_expand_transform(scene: &Scene) -> bool {
 
 #[test]
 fn search_view_full_screen_uses_modal_overlay_and_closes_on_escape() {
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::Expressive);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let bounds = Rect::new(
@@ -94,9 +94,7 @@ fn search_view_full_screen_uses_modal_overlay_and_closes_on_escape() {
     let open_model = open.clone();
     let query_model = query.clone();
 
-    let render = move |ui: &mut UiTree<TestHost>,
-                       app: &mut TestHost,
-                       services: &mut dyn UiServices| {
+    let render = move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
         let open = open_model.clone();
         let query = query_model.clone();
         fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", move |cx| {
@@ -196,13 +194,13 @@ fn search_view_full_screen_uses_modal_overlay_and_closes_on_escape() {
 
 #[test]
 fn search_view_docked_overlay_fades_and_expands_on_open_close_frames() {
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let bounds = Rect::new(
@@ -215,9 +213,7 @@ fn search_view_docked_overlay_fades_and_expands_on_open_close_frames() {
     let open_model = open.clone();
     let query_model = query.clone();
 
-    let render = move |ui: &mut UiTree<TestHost>,
-                       app: &mut TestHost,
-                       services: &mut dyn UiServices| {
+    let render = move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
         let open = open_model.clone();
         let query = query_model.clone();
         fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", move |cx| {
@@ -313,13 +309,13 @@ fn search_view_docked_overlay_fades_and_expands_on_open_close_frames() {
 fn search_view_docked_overlay_flips_and_clamps_near_viewport_bottom() {
     use fret_ui::element::{ContainerProps, FlexProps, Length, Overflow, SpacingLength};
 
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let bounds = Rect::new(
@@ -332,9 +328,7 @@ fn search_view_docked_overlay_flips_and_clamps_near_viewport_bottom() {
     let open_model = open.clone();
     let query_model = query.clone();
 
-    let render = move |ui: &mut UiTree<TestHost>,
-                       app: &mut TestHost,
-                       services: &mut dyn UiServices| {
+    let render = move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
         let open = open_model.clone();
         let query = query_model.clone();
         fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", move |cx| {
@@ -417,13 +411,13 @@ fn search_view_docked_overlay_flips_and_clamps_near_viewport_bottom() {
 
 #[test]
 fn search_view_style_overrides_docked_overlay_paint_contract() {
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let bounds = Rect::new(
@@ -453,9 +447,7 @@ fn search_view_style_overrides_docked_overlay_paint_contract() {
         .docked_container_corner_radii(WidgetStateProperty::new(Some(Corners::all(Px(16.0)))))
         .body_padding(WidgetStateProperty::new(Some(Edges::all(Px(20.0)))));
 
-    let render = move |ui: &mut UiTree<TestHost>,
-                       app: &mut TestHost,
-                       services: &mut dyn UiServices| {
+    let render = move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
         let open = open_model.clone();
         let query = query_model.clone();
         let style = style.clone();
@@ -497,7 +489,7 @@ fn search_view_style_overrides_docked_overlay_paint_contract() {
 
 #[test]
 fn search_view_docked_header_uses_search_view_header_height_token() {
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
@@ -513,7 +505,7 @@ fn search_view_docked_header_uses_search_view_header_height_token() {
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let bounds = Rect::new(
@@ -552,13 +544,13 @@ fn search_view_docked_header_uses_search_view_header_height_token() {
 
 #[test]
 fn search_view_style_overrides_full_screen_header_layout_contract() {
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::Expressive);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let bounds = Rect::new(
@@ -576,9 +568,7 @@ fn search_view_style_overrides_full_screen_header_layout_contract() {
             SearchBarStyle::default().container_height(WidgetStateProperty::new(Some(Px(64.0)))),
         );
 
-    let render = move |ui: &mut UiTree<TestHost>,
-                       app: &mut TestHost,
-                       services: &mut dyn UiServices| {
+    let render = move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
         let open = open_model.clone();
         let query = query_model.clone();
         let style = style.clone();
@@ -622,13 +612,13 @@ fn search_view_style_overrides_full_screen_header_layout_contract() {
 
 #[test]
 fn search_view_full_screen_overlay_expands_from_input_geometry() {
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::Expressive);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let bounds = Rect::new(
@@ -641,9 +631,7 @@ fn search_view_full_screen_overlay_expands_from_input_geometry() {
     let open_model = open.clone();
     let query_model = query.clone();
 
-    let render = move |ui: &mut UiTree<TestHost>,
-                       app: &mut TestHost,
-                       services: &mut dyn UiServices| {
+    let render = move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
         let open = open_model.clone();
         let query = query_model.clone();
         fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", move |cx| {
@@ -725,13 +713,13 @@ fn search_view_full_screen_overlay_expands_from_input_geometry() {
 #[test]
 fn search_view_inputs_control_overlay_semantics() {
     {
-        let mut app = TestHost::default();
+        let mut app = Application::default();
         app.set_global(PlatformCapabilities::default());
         apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
         let window = AppWindowId::default();
         let mut services = FakeUiServices;
-        let mut ui: UiTree<TestHost> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let bounds = Rect::new(
@@ -745,7 +733,7 @@ fn search_view_inputs_control_overlay_semantics() {
         let query_model = query.clone();
 
         let render =
-            move |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
+            move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
                 let open = open_model.clone();
                 let query = query_model.clone();
                 fret_ui::declarative::render_root(
@@ -806,13 +794,13 @@ fn search_view_inputs_control_overlay_semantics() {
     }
 
     {
-        let mut app = TestHost::default();
+        let mut app = Application::default();
         app.set_global(PlatformCapabilities::default());
         apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
         let window = AppWindowId::default();
         let mut services = FakeUiServices;
-        let mut ui: UiTree<TestHost> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let bounds = Rect::new(
@@ -826,7 +814,7 @@ fn search_view_inputs_control_overlay_semantics() {
         let query_model = query.clone();
 
         let render =
-            move |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
+            move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
                 let open = open_model.clone();
                 let query = query_model.clone();
                 fret_ui::declarative::render_root(

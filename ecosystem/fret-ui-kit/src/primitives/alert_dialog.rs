@@ -16,9 +16,9 @@ use std::collections::HashMap;
 
 use fret_runtime::Model;
 use fret_runtime::ModelId;
+use fret_ui::ElementContext;
 use fret_ui::element::{AnyElement, Elements, LayoutStyle};
 use fret_ui::elements::GlobalElementId;
-use fret_ui::{ElementContext, UiHost};
 
 use crate::declarative::ModelWatchExt;
 use crate::primitives::dialog as dialog_prim;
@@ -37,8 +37,8 @@ pub fn alert_dialog_root_name(id: GlobalElementId) -> String {
 /// AlertDialog itself is a constrained Dialog variant. This helper exists to standardize how
 /// recipes derive the open model (`open` / `defaultOpen`) before applying alert-dialog-specific
 /// focus preferences.
-pub fn alert_dialog_use_open_model<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn alert_dialog_use_open_model(
+    cx: &mut ElementContext<'_>,
     controlled_open: Option<Model<bool>>,
     default_open: impl FnOnce() -> bool,
 ) -> crate::primitives::controllable_state::ControllableModel<bool> {
@@ -85,22 +85,22 @@ impl AlertDialogRoot {
     }
 
     /// Returns a `Model<bool>` that behaves like Radix `useControllableState` for `open`.
-    pub fn use_open_model<H: UiHost>(
+    pub fn use_open_model(
         &self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
     ) -> crate::primitives::controllable_state::ControllableModel<bool> {
         alert_dialog_use_open_model(cx, self.open.clone(), || self.default_open)
     }
 
-    pub fn open_model<H: UiHost>(&self, cx: &mut ElementContext<'_, H>) -> Model<bool> {
+    pub fn open_model(&self, cx: &mut ElementContext<'_>) -> Model<bool> {
         self.use_open_model(cx).model()
     }
 
-    pub fn open_id<H: UiHost>(&self, cx: &mut ElementContext<'_, H>) -> ModelId {
+    pub fn open_id(&self, cx: &mut ElementContext<'_>) -> ModelId {
         self.open_model(cx).id()
     }
 
-    pub fn is_open<H: UiHost>(&self, cx: &mut ElementContext<'_, H>) -> bool {
+    pub fn is_open(&self, cx: &mut ElementContext<'_>) -> bool {
         let open_model = self.open_model(cx);
         cx.watch_model(&open_model)
             .layout()
@@ -108,14 +108,14 @@ impl AlertDialogRoot {
             .unwrap_or(false)
     }
 
-    pub fn dialog_options<H: UiHost>(&self, cx: &mut ElementContext<'_, H>) -> DialogOptions {
+    pub fn dialog_options(&self, cx: &mut ElementContext<'_>) -> DialogOptions {
         let open_id = self.open_id(cx);
         dialog_options_for_alert_dialog(cx, open_id, self.options.clone())
     }
 
-    pub fn modal_request<H: UiHost, I, T>(
+    pub fn modal_request<I, T>(
         &self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         id: GlobalElementId,
         trigger: GlobalElementId,
         presence: OverlayPresence,
@@ -123,7 +123,7 @@ impl AlertDialogRoot {
     ) -> OverlayRequest
     where
         I: IntoIterator<Item = T>,
-        T: IntoUiElement<H>,
+        T: IntoUiElement,
     {
         let open = self.open_model(cx);
         let options = self.dialog_options(cx);
@@ -148,8 +148,8 @@ struct AlertDialogCancelRegistry {
 ///
 /// This is a best-effort mechanism: callers should re-register on each frame while the alert
 /// dialog is open so stale entries are naturally overwritten.
-pub fn register_cancel_for_open_model<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn register_cancel_for_open_model(
+    cx: &mut ElementContext<'_>,
     open_id: ModelId,
     element: GlobalElementId,
 ) {
@@ -160,7 +160,7 @@ pub fn register_cancel_for_open_model<H: UiHost>(
 }
 
 /// Clears the stored cancel element for the given open model id.
-pub fn clear_cancel_for_open_model<H: UiHost>(cx: &mut ElementContext<'_, H>, open_id: ModelId) {
+pub fn clear_cancel_for_open_model(cx: &mut ElementContext<'_>, open_id: ModelId) {
     cx.app
         .with_global_mut_untracked(AlertDialogCancelRegistry::default, |reg, _app| {
             reg.by_open.remove(&open_id);
@@ -169,8 +169,8 @@ pub fn clear_cancel_for_open_model<H: UiHost>(cx: &mut ElementContext<'_, H>, op
 
 /// Returns the preferred initial focus element for this alert dialog (the registered cancel
 /// action), if any.
-pub fn cancel_element_for_open_model<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn cancel_element_for_open_model(
+    cx: &mut ElementContext<'_>,
     open_id: ModelId,
 ) -> Option<GlobalElementId> {
     cx.app
@@ -222,8 +222,8 @@ impl AlertDialogOptions {
 }
 
 /// Converts alert-dialog options into dialog options (modal, non-dismissable by outside press).
-pub fn dialog_options_for_alert_dialog<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn dialog_options_for_alert_dialog(
+    cx: &mut ElementContext<'_>,
     open_id: ModelId,
     options: AlertDialogOptions,
 ) -> DialogOptions {
@@ -248,29 +248,29 @@ pub fn alert_dialog_modal_barrier_layout() -> LayoutStyle {
 }
 
 /// Builds a Radix-style alert-dialog modal barrier (non-dismissable by outside press).
-pub fn alert_dialog_modal_barrier<H: UiHost, I, T>(
-    cx: &mut ElementContext<'_, H>,
+pub fn alert_dialog_modal_barrier<I, T>(
+    cx: &mut ElementContext<'_>,
     open: Model<bool>,
     children: I,
 ) -> AnyElement
 where
     I: IntoIterator<Item = T>,
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     dialog_prim::modal_barrier(cx, open, false, children)
 }
 
 /// Convenience helper to assemble alert dialog overlay children in a Radix-like order: barrier then
 /// content.
-pub fn alert_dialog_modal_layer_elements<H: UiHost, I, T>(
-    cx: &mut ElementContext<'_, H>,
+pub fn alert_dialog_modal_layer_elements<I, T>(
+    cx: &mut ElementContext<'_>,
     open: Model<bool>,
     barrier_children: I,
     content: AnyElement,
 ) -> Elements
 where
     I: IntoIterator<Item = T>,
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     Elements::from([
         alert_dialog_modal_barrier(cx, open, barrier_children),
@@ -302,7 +302,7 @@ pub fn alert_dialog_modal_request_with_options(
 }
 
 /// Requests a Radix-style modal alert dialog overlay for the current window.
-pub fn request_alert_dialog<H: UiHost>(cx: &mut ElementContext<'_, H>, request: OverlayRequest) {
+pub fn request_alert_dialog(cx: &mut ElementContext<'_>, request: OverlayRequest) {
     dialog_prim::request_modal_dialog(cx, request);
 }
 
@@ -310,8 +310,8 @@ pub fn request_alert_dialog<H: UiHost>(cx: &mut ElementContext<'_, H>, request: 
 mod tests {
     use super::*;
 
-    use fret_app::App;
     use fret_core::{AppWindowId, Point, Px, Rect, Size};
+    use fret_runtime::Application;
 
     fn bounds() -> Rect {
         Rect::new(
@@ -323,7 +323,7 @@ mod tests {
     #[test]
     fn alert_dialog_root_open_model_uses_controlled_model() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let b = bounds();
 
         let controlled = app.models_mut().insert(true);
@@ -349,7 +349,7 @@ mod tests {
     #[test]
     fn registry_prefers_first_cancel_and_can_be_cleared() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let b = bounds();
 
         let open = app.models_mut().insert(false);
@@ -369,7 +369,7 @@ mod tests {
     #[test]
     fn dialog_options_for_alert_dialog_prefers_cancel() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let b = bounds();
 
         let open = app.models_mut().insert(false);

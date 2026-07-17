@@ -11,7 +11,7 @@ fn menu_item_activate_shortcut_is_scoped_to_focused_popup_item_and_preserves_arr
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
 
@@ -19,39 +19,38 @@ fn menu_item_activate_shortcut_is_scoped_to_focused_popup_item_and_preserves_arr
     let clicked = Rc::new(Cell::new(false));
     let shortcut = ctrl_shortcut(KeyCode::KeyK);
 
-    let render = |cx: &mut ElementContext<'_, TestHost>,
-                  open_out: &Rc<Cell<bool>>,
-                  clicked_out: &Rc<Cell<bool>>| {
-        crate::imui_raw(cx, |ui| {
-            let resp = ui.button("OK");
-            open_out.set(ui.begin_popup_context_menu_with_options(
-                "ctx",
-                resp,
-                PopupMenuOptions {
-                    estimated_size: Size::new(Px(160.0), Px(90.0)),
-                    ..Default::default()
-                },
-                |ui| {
-                    let _a = ui.menu_item_with_options(
-                        "Item A",
-                        MenuItemOptions {
-                            test_id: Some(Arc::from("imui-popup-shortcut-item-a")),
-                            ..Default::default()
-                        },
-                    );
-                    let b = ui.menu_item_with_options(
-                        "Item B",
-                        MenuItemOptions {
-                            test_id: Some(Arc::from("imui-popup-shortcut-item-b")),
-                            activate_shortcut: Some(shortcut),
-                            ..Default::default()
-                        },
-                    );
-                    clicked_out.set(b.clicked());
-                },
-            ));
-        })
-    };
+    let render =
+        |cx: &mut ElementContext<'_>, open_out: &Rc<Cell<bool>>, clicked_out: &Rc<Cell<bool>>| {
+            crate::imui_raw(cx, |ui| {
+                let resp = ui.button("OK");
+                open_out.set(ui.begin_popup_context_menu_with_options(
+                    "ctx",
+                    resp,
+                    PopupMenuOptions {
+                        estimated_size: Size::new(Px(160.0), Px(90.0)),
+                        ..Default::default()
+                    },
+                    |ui| {
+                        let _a = ui.menu_item_with_options(
+                            "Item A",
+                            MenuItemOptions {
+                                test_id: Some(Arc::from("imui-popup-shortcut-item-a")),
+                                ..Default::default()
+                            },
+                        );
+                        let b = ui.menu_item_with_options(
+                            "Item B",
+                            MenuItemOptions {
+                                test_id: Some(Arc::from("imui-popup-shortcut-item-b")),
+                                activate_shortcut: Some(shortcut),
+                                ..Default::default()
+                            },
+                        );
+                        clicked_out.set(b.clicked());
+                    },
+                ));
+            })
+        };
 
     let open_out = open.clone();
     let clicked_out = clicked.clone();

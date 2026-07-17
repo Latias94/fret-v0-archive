@@ -1,6 +1,4 @@
 #[cfg(not(target_arch = "wasm32"))]
-use fret_app::{App, Effect, WindowRequest};
-#[cfg(not(target_arch = "wasm32"))]
 use fret_bootstrap::BootstrapBuilder;
 #[cfg(not(target_arch = "wasm32"))]
 use fret_core::{
@@ -8,9 +6,11 @@ use fret_core::{
 };
 #[cfg(not(target_arch = "wasm32"))]
 use fret_launch::{WindowLogicalSize, WinitEventContext, WinitRenderContext};
+#[cfg(not(target_arch = "wasm32"))]
+use fret_runtime::{Application, Effect, WindowRequest};
 
 #[cfg(not(target_arch = "wasm32"))]
-fn create_window_state(_driver: &mut (), _app: &mut App, _window: AppWindowId) {}
+fn create_window_state(_driver: &mut (), _app: &mut Application, _window: AppWindowId) {}
 
 #[cfg(not(target_arch = "wasm32"))]
 fn handle_event(_driver: &mut (), context: WinitEventContext<'_, ()>, event: &Event) {
@@ -57,12 +57,17 @@ fn render(_driver: &mut (), context: WinitRenderContext<'_, ()>) {
 
 #[cfg(not(target_arch = "wasm32"))]
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let builder =
-        BootstrapBuilder::new_fn(App::new(), (), create_window_state, handle_event, render)
-            .configure(|config| {
-                config.main_window_title = "fn_driver_escape_hatch".to_string();
-                config.main_window_size = WindowLogicalSize::new(640.0, 400.0);
-            });
+    let builder = BootstrapBuilder::new_fn(
+        Application::new(),
+        (),
+        create_window_state,
+        handle_event,
+        render,
+    )
+    .configure(|config| {
+        config.main_window_title = "fn_driver_escape_hatch".to_string();
+        config.main_window_size = WindowLogicalSize::new(640.0, 400.0);
+    });
 
     builder.run()?;
     Ok(())

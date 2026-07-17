@@ -8,7 +8,7 @@
 //! `fret-ui-kit::primitives::direction`.
 
 use fret_ui::element::{AnyElement, Elements};
-use fret_ui::{ElementContext, ElementContextAccess, UiHost};
+use fret_ui::{ElementContext, ElementContextAccess};
 use fret_ui_kit::primitives::direction as direction_prim;
 
 pub use direction_prim::LayoutDirection;
@@ -40,33 +40,33 @@ impl DirectionProvider {
 
     /// Runs `children` with `dir` installed as the inherited direction for the subtree.
     #[track_caller]
-    pub fn into_element<H: UiHost>(
+    pub fn into_element(
         self,
-        cx: &mut ElementContext<'_, H>,
-        children: impl FnOnce(&mut ElementContext<'_, H>) -> fret_ui::element::AnyElement,
+        cx: &mut ElementContext<'_>,
+        children: impl FnOnce(&mut ElementContext<'_>) -> fret_ui::element::AnyElement,
     ) -> fret_ui::element::AnyElement {
         direction_prim::with_direction_provider(cx, self.dir, children)
     }
 
     /// Explicit late-landing variant for surfaces that only expose `ElementContextAccess`.
     #[track_caller]
-    pub fn into_element_in<'a, H: UiHost + 'a, Cx>(
+    pub fn into_element_in<'a, Cx>(
         self,
         cx: &mut Cx,
-        children: impl FnOnce(&mut ElementContext<'_, H>) -> fret_ui::element::AnyElement,
+        children: impl FnOnce(&mut ElementContext<'_>) -> fret_ui::element::AnyElement,
     ) -> fret_ui::element::AnyElement
     where
-        Cx: ElementContextAccess<'a, H>,
+        Cx: ElementContextAccess<'a>,
     {
         self.into_element(cx.elements(), children)
     }
 
     /// Runs `children` with `dir` installed and collects multiple siblings like other provider
     /// surfaces in `fret-ui-shadcn`.
-    pub fn with<H: UiHost, I>(
+    pub fn with<I>(
         self,
-        cx: &mut ElementContext<'_, H>,
-        children: impl FnOnce(&mut ElementContext<'_, H>) -> I,
+        cx: &mut ElementContext<'_>,
+        children: impl FnOnce(&mut ElementContext<'_>) -> I,
     ) -> Vec<AnyElement>
     where
         I: IntoIterator<Item = AnyElement>,
@@ -75,23 +75,23 @@ impl DirectionProvider {
     }
 
     /// Explicit late-landing variant for surfaces that only expose `ElementContextAccess`.
-    pub fn with_in<'a, H: UiHost + 'a, Cx, I>(
+    pub fn with_in<'a, Cx, I>(
         self,
         cx: &mut Cx,
-        children: impl FnOnce(&mut ElementContext<'_, H>) -> I,
+        children: impl FnOnce(&mut ElementContext<'_>) -> I,
     ) -> Vec<AnyElement>
     where
-        Cx: ElementContextAccess<'a, H>,
+        Cx: ElementContextAccess<'a>,
         I: IntoIterator<Item = AnyElement>,
     {
         self.with_elements_in(cx, children).into_vec()
     }
 
     /// Multi-child provider surface for copyable docs/snippets.
-    pub fn with_elements<H: UiHost, I>(
+    pub fn with_elements<I>(
         self,
-        cx: &mut ElementContext<'_, H>,
-        children: impl FnOnce(&mut ElementContext<'_, H>) -> I,
+        cx: &mut ElementContext<'_>,
+        children: impl FnOnce(&mut ElementContext<'_>) -> I,
     ) -> Elements
     where
         I: IntoIterator<Item = AnyElement>,
@@ -102,13 +102,13 @@ impl DirectionProvider {
     }
 
     /// Explicit late-landing variant for surfaces that only expose `ElementContextAccess`.
-    pub fn with_elements_in<'a, H: UiHost + 'a, Cx, I>(
+    pub fn with_elements_in<'a, Cx, I>(
         self,
         cx: &mut Cx,
-        children: impl FnOnce(&mut ElementContext<'_, H>) -> I,
+        children: impl FnOnce(&mut ElementContext<'_>) -> I,
     ) -> Elements
     where
-        Cx: ElementContextAccess<'a, H>,
+        Cx: ElementContextAccess<'a>,
         I: IntoIterator<Item = AnyElement>,
     {
         self.with_elements(cx.elements(), children)
@@ -118,10 +118,7 @@ impl DirectionProvider {
 /// shadcn/ui `useDirection` (v4).
 ///
 /// Resolves the current direction using the Radix rule: `local || inherited || Ltr`.
-pub fn use_direction<H: UiHost>(
-    cx: &ElementContext<'_, H>,
-    local: Option<LayoutDirection>,
-) -> LayoutDirection {
+pub fn use_direction(cx: &ElementContext<'_>, local: Option<LayoutDirection>) -> LayoutDirection {
     direction_prim::use_direction_in_scope(cx, local)
 }
 
@@ -130,10 +127,10 @@ pub fn use_direction<H: UiHost>(
 /// This mirrors the `with_direction_provider(...)` helper in `fret-ui-kit` so gallery snippets and
 /// recipes don't need to reach into the primitives layer directly.
 #[track_caller]
-pub fn with_direction_provider<H: UiHost, R>(
-    cx: &mut ElementContext<'_, H>,
+pub fn with_direction_provider<R>(
+    cx: &mut ElementContext<'_>,
     dir: LayoutDirection,
-    f: impl FnOnce(&mut ElementContext<'_, H>) -> R,
+    f: impl FnOnce(&mut ElementContext<'_>) -> R,
 ) -> R {
     direction_prim::with_direction_provider(cx, dir, f)
 }
@@ -142,8 +139,8 @@ pub fn with_direction_provider<H: UiHost, R>(
 mod tests {
     use super::*;
 
-    use fret_app::App;
     use fret_core::{AppWindowId, Point, Px, Rect, Size};
+    use fret_runtime::Application;
 
     fn bounds() -> Rect {
         Rect::new(Point::new(Px(0.0), Px(0.0)), Size::new(Px(10.0), Px(10.0)))
@@ -152,7 +149,7 @@ mod tests {
     #[test]
     fn direction_provider_installs_inherited_direction_for_children() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         fret_ui::elements::with_element_cx(&mut app, window, bounds(), "dir_provider", |cx| {
             assert_eq!(use_direction(cx, None), LayoutDirection::Ltr);
@@ -169,7 +166,7 @@ mod tests {
     #[test]
     fn direction_provider_with_collects_multiple_children_and_applies_scope() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         fret_ui::elements::with_element_cx(&mut app, window, bounds(), "dir_provider", |cx| {
             let children = DirectionProvider::new(LayoutDirection::Rtl)

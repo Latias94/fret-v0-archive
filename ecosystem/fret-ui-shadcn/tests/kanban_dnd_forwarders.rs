@@ -1,8 +1,8 @@
-use fret_app::App;
 use fret_core::{
     AppWindowId, Event, FrameId, Modifiers, MouseButton, MouseButtons, Point, PointerCancelEvent,
     PointerCancelReason, PointerEvent, PointerId, PointerType, Px, Rect, Size as CoreSize,
 };
+use fret_runtime::Application;
 use fret_runtime::Model;
 use fret_ui::tree::UiTree;
 use fret_ui_kit::OverlayController;
@@ -18,7 +18,7 @@ fn window_bounds() -> Rect {
     )
 }
 
-fn seed_items(app: &mut App) -> Model<Vec<fret_ui_shadcn::raw::extras::KanbanItem>> {
+fn seed_items(app: &mut Application) -> Model<Vec<fret_ui_shadcn::raw::extras::KanbanItem>> {
     app.models_mut().insert(vec![
         fret_ui_shadcn::raw::extras::KanbanItem::new("card-1", "Write docs", "backlog"),
         fret_ui_shadcn::raw::extras::KanbanItem::new("card-2", "Port block", "backlog"),
@@ -29,8 +29,8 @@ fn seed_items(app: &mut App) -> Model<Vec<fret_ui_shadcn::raw::extras::KanbanIte
 }
 
 fn render_frame(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     window: AppWindowId,
     bounds: Rect,
@@ -67,7 +67,7 @@ fn render_frame(
     ui.layout_all(app, services, bounds, 1.0);
 }
 
-fn node_id_by_test_id(ui: &UiTree<App>, test_id: &str) -> fret_core::NodeId {
+fn node_id_by_test_id(ui: &UiTree, test_id: &str) -> fret_core::NodeId {
     ui.semantics_snapshot()
         .expect("semantics snapshot")
         .nodes
@@ -84,7 +84,10 @@ fn point_in_rect(rect: Rect, x_factor: f32, y_factor: f32) -> Point {
     )
 }
 
-fn item_ids(app: &App, items: &Model<Vec<fret_ui_shadcn::raw::extras::KanbanItem>>) -> Vec<String> {
+fn item_ids(
+    app: &Application,
+    items: &Model<Vec<fret_ui_shadcn::raw::extras::KanbanItem>>,
+) -> Vec<String> {
     app.models()
         .read(items, |items| {
             items
@@ -100,8 +103,8 @@ fn kanban_drag_reorders_cards_with_forwarders() {
     let window = AppWindowId::default();
     let bounds = window_bounds();
 
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = StyleAwareServices::default();
 
@@ -215,8 +218,8 @@ fn kanban_pointer_cancel_clears_tracking_after_activation() {
     let window = AppWindowId::default();
     let bounds = window_bounds();
 
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = StyleAwareServices::default();
 

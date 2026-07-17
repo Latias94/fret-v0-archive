@@ -3,10 +3,10 @@ use fret_icons::{
     panic_on_icon_registry_freeze_failure,
 };
 
-/// Install this icon pack into a `fret-app` application.
+/// Install this icon pack into a Fret application.
 ///
 /// This registers the pack's icons into the global `IconRegistry`.
-pub fn install(app: &mut fret_app::App) {
+pub fn install(app: &mut fret_runtime::Application) {
     app.with_global_mut(IconRegistry::default, |icons, app| {
         crate::PACK.register_into_registry(icons);
         let frozen = icons.freeze().unwrap_or_else(|errors| {

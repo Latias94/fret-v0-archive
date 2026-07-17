@@ -3,7 +3,7 @@ use fret_core::scene::{EffectMode, EffectQuality};
 use fret_ui::element::{
     AnyElement, ContainerProps, EffectLayerProps, LayoutStyle, Length, Overflow,
 };
-use fret_ui::{ElementContext, Invalidation, Theme, UiHost};
+use fret_ui::{ElementContext, Invalidation, Theme};
 
 use crate::declarative::reduced_transparency_queries;
 use crate::recipes::glass::{
@@ -40,14 +40,14 @@ impl Default for GlassPanelProps {
     }
 }
 
-pub fn glass_panel<H: UiHost, I, T>(
-    cx: &mut ElementContext<'_, H>,
+pub fn glass_panel<I, T>(
+    cx: &mut ElementContext<'_>,
     props: GlassPanelProps,
-    children: impl FnOnce(&mut ElementContext<'_, H>) -> I,
+    children: impl FnOnce(&mut ElementContext<'_>) -> I,
 ) -> AnyElement
 where
     I: IntoIterator<Item = T>,
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     let prefers_reduced_transparency =
         reduced_transparency_queries::prefers_reduced_transparency(cx, Invalidation::Paint, false);

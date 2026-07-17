@@ -1,13 +1,12 @@
 #![cfg(feature = "imui")]
 
 use fret_core::Px;
-use fret_ui::UiHost;
 use fret_ui_kit::imui::{
     UiWriterImUiFacadeExt, VirtualListKeyCacheMode, VirtualListMeasureMode, VirtualListOptions,
 };
 
 #[allow(dead_code)]
-fn virtual_list_api_compiles<H: UiHost>(ui: &mut impl UiWriterImUiFacadeExt<H>) {
+fn virtual_list_api_compiles<H>(ui: &mut impl UiWriterImUiFacadeExt<H>) {
     let _ = ui.virtual_list(
         "virtual.basic",
         128,

@@ -4,7 +4,6 @@ use fret_core::{
     AppWindowId, DockLayout, DockLayoutValidationError, DockOp, DockPanelPlacement,
     DockWindowPlacement, PanelKey,
 };
-use fret_runtime::UiHost;
 use fret_ui::ElementContext;
 use fret_ui::element::AnyElement;
 
@@ -38,8 +37,8 @@ pub use viewport::DockSurfaceViewportSession;
 
 use query::{panel_location, panel_snapshot, registered_panel_snapshots, selected_panel_in_window};
 
-fn invalidate_imported_layout_windows<H: UiHost>(
-    app: &mut H,
+fn invalidate_imported_layout_windows(
+    app: &mut fret_runtime::Application,
     windows: impl IntoIterator<Item = AppWindowId>,
 ) {
     let windows: Vec<AppWindowId> = windows.into_iter().collect();
@@ -67,9 +66,9 @@ impl DockSurface {
         self.main_window
     }
 
-    pub fn register_panel<H: UiHost>(
+    pub fn register_panel(
         &self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         key: PanelKey,
         panel: DockPanel,
     ) -> Result<(), DockSurfacePanelError> {
@@ -83,9 +82,9 @@ impl DockSurface {
         })
     }
 
-    pub fn ensure_panel<H: UiHost>(
+    pub fn ensure_panel(
         &self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         key: &PanelKey,
         make: impl FnOnce() -> DockPanel,
     ) {
@@ -94,14 +93,14 @@ impl DockSurface {
         });
     }
 
-    pub fn has_window_root<H: UiHost>(&self, app: &H, window: AppWindowId) -> bool {
+    pub fn has_window_root(&self, app: &fret_runtime::Application, window: AppWindowId) -> bool {
         app.global::<DockManager>()
             .is_some_and(|dock| dock.workspace.graph.window_root(window).is_some())
     }
 
-    pub fn try_import_layout_for_windows<H: UiHost>(
+    pub fn try_import_layout_for_windows(
         &self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         layout: &DockLayout,
         windows: &[(AppWindowId, String)],
     ) -> Result<bool, DockLayoutValidationError> {
@@ -115,9 +114,9 @@ impl DockSurface {
         Ok(changed)
     }
 
-    pub fn try_import_layout_for_windows_with_fallback_floatings<H: UiHost>(
+    pub fn try_import_layout_for_windows_with_fallback_floatings(
         &self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         layout: &DockLayout,
         windows: &[(AppWindowId, String)],
         fallback_window: AppWindowId,
@@ -142,9 +141,9 @@ impl DockSurface {
         Ok(changed)
     }
 
-    pub fn set_panel_placements<H: UiHost>(
+    pub fn set_panel_placements(
         &self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         placements: impl IntoIterator<Item = DockPanelPlacement>,
     ) -> DockSurfaceChange {
         let invalidated_windows = app.with_global_mut(DockManager::default, |dock, _app| {
@@ -158,18 +157,18 @@ impl DockSurface {
         }
     }
 
-    pub fn export_layout<H: UiHost>(
+    pub fn export_layout(
         &self,
-        app: &H,
+        app: &fret_runtime::Application,
         windows: &[(AppWindowId, String)],
     ) -> Option<DockLayout> {
         app.global::<DockManager>()
             .map(|dock| dock.workspace.graph.export_layout(windows))
     }
 
-    pub fn export_layout_with_placement<H: UiHost>(
+    pub fn export_layout_with_placement(
         &self,
-        app: &H,
+        app: &fret_runtime::Application,
         windows: &[(AppWindowId, String)],
         placement: impl Fn(AppWindowId) -> Option<DockWindowPlacement>,
     ) -> Option<DockLayout> {
@@ -180,17 +179,17 @@ impl DockSurface {
         })
     }
 
-    pub fn snapshot<H: UiHost>(
+    pub fn snapshot(
         &self,
-        app: &H,
+        app: &fret_runtime::Application,
         windows: &[(AppWindowId, String)],
     ) -> Option<DockSurfaceSnapshot> {
         self.snapshot_with_placement(app, windows, |_| None)
     }
 
-    pub fn snapshot_with_placement<H: UiHost>(
+    pub fn snapshot_with_placement(
         &self,
-        app: &H,
+        app: &fret_runtime::Application,
         windows: &[(AppWindowId, String)],
         placement: impl FnMut(AppWindowId) -> Option<DockWindowPlacement>,
     ) -> Option<DockSurfaceSnapshot> {
@@ -203,30 +202,33 @@ impl DockSurface {
         })
     }
 
-    pub fn registered_panels<H: UiHost>(&self, app: &H) -> Vec<DockSurfacePanelSnapshot> {
+    pub fn registered_panels(
+        &self,
+        app: &fret_runtime::Application,
+    ) -> Vec<DockSurfacePanelSnapshot> {
         self.try_registered_panels(app).unwrap_or_default()
     }
 
-    pub fn try_registered_panels<H: UiHost>(
+    pub fn try_registered_panels(
         &self,
-        app: &H,
+        app: &fret_runtime::Application,
     ) -> Result<Vec<DockSurfacePanelSnapshot>, DockSurfacePanelError> {
         app.global::<DockManager>()
             .map(registered_panel_snapshots)
             .ok_or(DockSurfacePanelError::DockManagerUnavailable)
     }
 
-    pub fn panels_in_window<H: UiHost>(
+    pub fn panels_in_window(
         &self,
-        app: &H,
+        app: &fret_runtime::Application,
         window: AppWindowId,
     ) -> Vec<DockSurfacePanelSnapshot> {
         self.try_panels_in_window(app, window).unwrap_or_default()
     }
 
-    pub fn try_panels_in_window<H: UiHost>(
+    pub fn try_panels_in_window(
         &self,
-        app: &H,
+        app: &fret_runtime::Application,
         window: AppWindowId,
     ) -> Result<Vec<DockSurfacePanelSnapshot>, DockSurfacePanelError> {
         let Some(dock) = app.global::<DockManager>() else {
@@ -241,9 +243,9 @@ impl DockSurface {
             .collect())
     }
 
-    pub fn selected_panel_in_window<H: UiHost>(
+    pub fn selected_panel_in_window(
         &self,
-        app: &H,
+        app: &fret_runtime::Application,
         window: AppWindowId,
     ) -> Option<PanelKey> {
         self.try_selected_panel_in_window(app, window)
@@ -251,9 +253,9 @@ impl DockSurface {
             .flatten()
     }
 
-    pub fn try_selected_panel_in_window<H: UiHost>(
+    pub fn try_selected_panel_in_window(
         &self,
-        app: &H,
+        app: &fret_runtime::Application,
         window: AppWindowId,
     ) -> Result<Option<PanelKey>, DockSurfacePanelError> {
         let Some(dock) = app.global::<DockManager>() else {
@@ -262,17 +264,17 @@ impl DockSurface {
         Ok(selected_panel_in_window(&dock.workspace.graph, window))
     }
 
-    pub fn panel_location<H: UiHost>(
+    pub fn panel_location(
         &self,
-        app: &H,
+        app: &fret_runtime::Application,
         panel: &PanelKey,
     ) -> Option<DockSurfacePanelLocation> {
         self.try_panel_location(app, panel).ok().flatten()
     }
 
-    pub fn try_panel_location<H: UiHost>(
+    pub fn try_panel_location(
         &self,
-        app: &H,
+        app: &fret_runtime::Application,
         panel: &PanelKey,
     ) -> Result<Option<DockSurfacePanelLocation>, DockSurfacePanelError> {
         let Some(dock) = app.global::<DockManager>() else {
@@ -281,17 +283,17 @@ impl DockSurface {
         Ok(panel_location(dock, panel))
     }
 
-    pub fn open_panel<H: UiHost>(
+    pub fn open_panel(
         &self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         panel: &PanelKey,
     ) -> Result<DockSurfacePanelOutcome, DockSurfacePanelError> {
         self.open_panel_with_preferred_window(app, self.main_window, panel)
     }
 
-    pub fn open_panel_with_preferred_window<H: UiHost>(
+    pub fn open_panel_with_preferred_window(
         &self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         preferred_window: AppWindowId,
         panel: &PanelKey,
     ) -> Result<DockSurfacePanelOutcome, DockSurfacePanelError> {
@@ -318,9 +320,9 @@ impl DockSurface {
         Ok(self.panel_outcome_from_before(app, panel.clone(), before))
     }
 
-    pub fn select_panel<H: UiHost>(
+    pub fn select_panel(
         &self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         panel: &PanelKey,
     ) -> Result<DockSurfacePanelOutcome, DockSurfacePanelError> {
         let Some((_, op)) = app
@@ -343,9 +345,9 @@ impl DockSurface {
         Ok(self.panel_outcome_from_before(app, panel.clone(), before))
     }
 
-    pub fn close_panel<H: UiHost>(
+    pub fn close_panel(
         &self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         panel: &PanelKey,
     ) -> Result<DockSurfacePanelOutcome, DockSurfacePanelError> {
         let Some(location) = self.panel_location(app, panel) else {
@@ -372,28 +374,29 @@ impl DockSurface {
         Ok(self.panel_outcome_from_before(app, panel.clone(), before))
     }
 
-    pub fn install_panel_registry<H: UiHost + 'static>(
+    pub fn install_panel_registry(
         &self,
-        app: &mut H,
-        registry: Arc<dyn DockPanelElementRegistry<H>>,
+        app: &mut fret_runtime::Application,
+        registry: Arc<dyn DockPanelElementRegistry>,
     ) {
-        app.with_global_mut(
-            DockPanelElementRegistryService::<H>::default,
-            |service, _app| {
-                service.set(registry);
-            },
-        );
+        app.with_global_mut(DockPanelElementRegistryService::default, |service, _app| {
+            service.set(registry);
+        });
     }
 
-    pub fn install_policy<H: UiHost>(&self, app: &mut H, policy: Arc<dyn DockingPolicy>) {
+    pub fn install_policy(
+        &self,
+        app: &mut fret_runtime::Application,
+        policy: Arc<dyn DockingPolicy>,
+    ) {
         app.with_global_mut(DockingPolicyService::default, |service, _app| {
             service.set(policy);
         });
     }
 
-    pub fn install_viewport_overlay_hooks<H: UiHost>(
+    pub fn install_viewport_overlay_hooks(
         &self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         hooks: Arc<dyn DockViewportOverlayHooks>,
     ) {
         app.with_global_mut(DockViewportOverlayHooksService::default, |service, _app| {
@@ -401,15 +404,12 @@ impl DockSurface {
         });
     }
 
-    pub fn host<H>(
+    pub fn host(
         &self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         window: AppWindowId,
         options: DockHostOptions,
-    ) -> AnyElement
-    where
-        H: UiHost + 'static,
-    {
+    ) -> AnyElement {
         dock_space_element_from_registry(cx, window, options)
     }
 
@@ -421,9 +421,9 @@ impl DockSurface {
         DockSurfaceViewportSession { surface: *self }
     }
 
-    fn panel_outcome_from_before<H: UiHost>(
+    fn panel_outcome_from_before(
         &self,
-        app: &H,
+        app: &fret_runtime::Application,
         panel: PanelKey,
         before: Option<DockSurfacePanelLocation>,
     ) -> DockSurfacePanelOutcome {

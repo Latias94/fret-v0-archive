@@ -8,7 +8,7 @@ use fret_core::{
     AppWindowId, Axis, Edges, Point, PointerId, Px, Rect, Scene, SceneOp, SemanticsCheckedState,
     SemanticsNode, SemanticsRole, Size, UiServices,
 };
-use fret_runtime::{Model, ModelHost, PlatformCapabilities};
+use fret_runtime::{Model, PlatformCapabilities};
 use fret_ui::UiTree;
 use fret_ui::element::FlexProps;
 use fret_ui_material3::tokens::v30::{DynamicVariant, SchemeMode};
@@ -17,7 +17,7 @@ use fret_ui_material3::{Radio, RadioGroup, RadioGroupItem, RadioGroupOrientation
 mod support;
 
 use support::events::{pointer_down, pointer_up};
-use support::host::{FakeUiServices, TestHost};
+use support::host::{Application, FakeUiServices};
 use support::layout::{paint_alpha, with_padding};
 use support::theme::apply_material_theme;
 
@@ -29,8 +29,8 @@ fn bounds() -> Rect {
 }
 
 fn render_radio(
-    ui: &mut UiTree<TestHost>,
-    app: &mut TestHost,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn UiServices,
     window: AppWindowId,
     selected: Model<bool>,
@@ -49,8 +49,8 @@ fn render_radio(
 }
 
 fn render_radio_group(
-    ui: &mut UiTree<TestHost>,
-    app: &mut TestHost,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn UiServices,
     window: AppWindowId,
     selected: Model<Option<Arc<str>>>,
@@ -87,13 +87,13 @@ fn render_radio_group(
     ui.layout_all(app, services, bounds, 1.0);
 }
 
-fn paint(ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices) -> Scene {
+fn paint(ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices) -> Scene {
     let mut scene = Scene::default();
     ui.paint_all(app, services, bounds(), &mut scene, 1.0);
     scene
 }
 
-fn semantics_node<'a>(ui: &'a UiTree<TestHost>, test_id: &str) -> &'a SemanticsNode {
+fn semantics_node<'a>(ui: &'a UiTree, test_id: &str) -> &'a SemanticsNode {
     ui.semantics_snapshot()
         .and_then(|snapshot| {
             snapshot
@@ -105,8 +105,8 @@ fn semantics_node<'a>(ui: &'a UiTree<TestHost>, test_id: &str) -> &'a SemanticsN
 }
 
 fn visual_bounds_by_test_id(
-    ui: &UiTree<TestHost>,
-    app: &TestHost,
+    ui: &UiTree,
+    app: &Application,
     window: AppWindowId,
     test_id: &str,
 ) -> Rect {
@@ -129,7 +129,7 @@ fn assert_size(rect: Rect, width: f32, height: f32, label: &str) {
     );
 }
 
-fn radio_center(ui: &UiTree<TestHost>, test_id: &str) -> Point {
+fn radio_center(ui: &UiTree, test_id: &str) -> Point {
     let node = semantics_node(ui, test_id);
     let bounds = ui
         .debug_node_visual_bounds(node.id)
@@ -165,13 +165,13 @@ fn largest_radio_dot_diameter(scene: &Scene) -> Option<f32> {
 
 #[test]
 fn radio_group_items_expose_checked_state_and_collection_metadata() {
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let selected = app.models_mut().insert(Some(Arc::<str>::from("alpha")));
@@ -197,13 +197,13 @@ fn radio_group_items_expose_checked_state_and_collection_metadata() {
 
 #[test]
 fn radio_exposes_touch_state_layer_icon_and_dot_geometry() {
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let selected = app.models_mut().insert(true);
@@ -237,13 +237,13 @@ fn radio_exposes_touch_state_layer_icon_and_dot_geometry() {
 #[test]
 fn radio_initial_selected_dot_starts_settled_and_toggle_animates() {
     {
-        let mut app = TestHost::default();
+        let mut app = Application::default();
         app.set_global(PlatformCapabilities::default());
         apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
         let window = AppWindowId::default();
         let mut services = FakeUiServices;
-        let mut ui: UiTree<TestHost> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let selected = app.models_mut().insert(true);
@@ -257,13 +257,13 @@ fn radio_initial_selected_dot_starts_settled_and_toggle_animates() {
     }
 
     {
-        let mut app = TestHost::default();
+        let mut app = Application::default();
         app.set_global(PlatformCapabilities::default());
         apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
         let window = AppWindowId::default();
         let mut services = FakeUiServices;
-        let mut ui: UiTree<TestHost> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let selected = app.models_mut().insert(false);

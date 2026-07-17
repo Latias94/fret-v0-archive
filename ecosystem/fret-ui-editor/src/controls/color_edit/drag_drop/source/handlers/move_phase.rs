@@ -1,7 +1,6 @@
 use fret_core::Px;
 use fret_runtime::{DragKindId, DragPhase, DragSessionId, Model};
-use fret_ui::action::UiActionHostExt as _;
-use fret_ui::{ElementContext, GlobalElementId, UiHost};
+use fret_ui::{ElementContext, GlobalElementId};
 
 use super::super::super::{ActiveColorDrag, ColorDragDropStore};
 use super::color_drag_threshold_exceeded;
@@ -13,24 +12,25 @@ enum MoveResult {
     Canceled(DragSessionId),
 }
 
-pub(super) fn install_color_drag_pointer_move<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn install_color_drag_pointer_move(
+    cx: &mut ElementContext<'_>,
     source_id: GlobalElementId,
     store: Model<ColorDragDropStore>,
     payload: ColorEditDragDropPayload,
     threshold: Px,
     kind: DragKindId,
 ) {
-    cx.pressable_add_on_pointer_move(std::sync::Arc::new(move |host, action_cx, mv| {
+    cx.pressable_add_on_pointer_move(std::sync::Arc::new(move |action_cx, mv| {
+        let window = action_cx.window();
         let result = {
-            let Some(drag) = host.drag_mut(mv.pointer_id) else {
+            let Some(drag) = action_cx.drag_mut(mv.pointer_id) else {
                 return false;
             };
-            if drag.kind != kind || drag.source_window != action_cx.window {
+            if drag.kind != kind || drag.source_window != window {
                 return false;
             }
 
-            drag.current_window = action_cx.window;
+            drag.current_window = window;
             drag.position = mv.position;
 
             if !mv.buttons.left {
@@ -51,7 +51,7 @@ pub(super) fn install_color_drag_pointer_move<H: UiHost>(
         match result {
             MoveResult::Pending => false,
             MoveResult::Active(session_id) => {
-                let _ = host.update_model(&store, |st| {
+                let _ = action_cx.update_model(&store, |st| {
                     let hovered_target = st
                         .active
                         .get(&session_id)
@@ -67,15 +67,15 @@ pub(super) fn install_color_drag_pointer_move<H: UiHost>(
                         },
                     );
                 });
-                host.request_redraw(action_cx.window);
+                action_cx.request_redraw();
                 false
             }
             MoveResult::Canceled(session_id) => {
-                let _ = host.update_model(&store, |st| {
+                let _ = action_cx.update_model(&store, |st| {
                     st.active.remove(&session_id);
                 });
-                host.cancel_drag(mv.pointer_id);
-                host.request_redraw(action_cx.window);
+                action_cx.cancel_drag(mv.pointer_id);
+                action_cx.request_redraw();
                 false
             }
         }

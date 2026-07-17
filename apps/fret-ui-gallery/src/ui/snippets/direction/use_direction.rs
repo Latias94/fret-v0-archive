@@ -4,8 +4,8 @@ pub const SOURCE: &str = include_str!("use_direction.rs");
 use fret::{AppComponentCx, UiChild};
 use fret_ui_shadcn::{facade as shadcn, prelude::*};
 
-fn direction_row<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn direction_row(
+    cx: &mut ElementContext<'_>,
     label: &'static str,
     local: Option<shadcn::LayoutDirection>,
     test_id: &'static str,

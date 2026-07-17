@@ -3,7 +3,7 @@ use std::sync::Arc;
 use fret_core::Px;
 use fret_ui::action::OnActivate;
 use fret_ui::element::{AnyElement, ContainerProps};
-use fret_ui::{ElementContext, Invalidation, UiHost};
+use fret_ui::{ElementContext, Invalidation};
 use fret_ui_kit::declarative::style as decl_style;
 use fret_ui_kit::ui;
 use fret_ui_kit::{Items, LayoutRefinement, Space};
@@ -109,10 +109,10 @@ impl MessageResponse {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = fret_ui::Theme::global(&*cx.app).clone();
 
-        let mut components = fret_markdown::MarkdownComponents::<H>::default();
+        let mut components = fret_markdown::MarkdownComponents::default();
         components.on_link_activate = self.on_link_activate;
         // AI Elements places copy affordances in the header actions area. Avoid showing the
         // default `fret-code-view` copy button so we don't render duplicates.
@@ -200,8 +200,8 @@ impl MessageResponse {
                 let on_activate: OnActivate = Arc::new({
                     let expanded = expanded.clone();
                     let id = info.id;
-                    move |host, _cx, _reason| {
-                        let _ = host.models_mut().update(&expanded, |set| {
+                    move |host, _reason| {
+                        let _ = host.update_model(&expanded, |set| {
                             if set.contains(&id) {
                                 set.remove(&id);
                             } else {
@@ -289,13 +289,13 @@ impl MessageResponse {
 mod tests {
     use super::*;
 
-    use fret_app::App;
     use fret_core::{AppWindowId, Point, Px, Rect, Size};
+    use fret_runtime::Application;
 
     #[test]
     fn message_response_defaults_to_max_width_without_forcing_fill() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(320.0), Px(160.0)),

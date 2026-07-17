@@ -2,9 +2,8 @@ use std::sync::Arc;
 
 use fret_core::{Color, KeyCode, Px};
 use fret_runtime::Model;
-use fret_ui::action::ActionCx;
+use fret_ui::ElementContext;
 use fret_ui::element::{AnyElement, LayoutStyle, Length, SizeStyle, TextInputProps};
-use fret_ui::{ElementContext, UiHost};
 
 use super::model::{format_hex, parse_hex};
 
@@ -22,10 +21,7 @@ pub(super) struct ColorEditInputArgs {
     pub(super) text_input_text_style: fret_core::TextStyle,
 }
 
-pub(super) fn color_hex_input<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-    args: ColorEditInputArgs,
-) -> AnyElement {
+pub(super) fn color_hex_input(cx: &mut ElementContext<'_>, args: ColorEditInputArgs) -> AnyElement {
     // Keep the draft synced while not focused so external updates (undo, scripts) show up.
     let mut props = TextInputProps::new(args.draft.clone());
     props.layout = LayoutStyle {
@@ -77,38 +73,33 @@ pub(super) fn color_hex_input<H: UiHost>(
     let show_alpha = args.show_alpha;
     cx.key_add_on_key_down_capture_for(
         input_id,
-        Arc::new(move |host, action_cx: ActionCx, down| match down.key {
+        Arc::new(move |action_cx, down| match down.key {
             KeyCode::Enter | KeyCode::NumpadEnter => {
-                let text = host
-                    .models_mut()
-                    .read(&draft_for_key, |s| s.clone())
+                let text = action_cx
+                    .read_model(&draft_for_key, |s| s.clone())
                     .unwrap_or_default();
-                let current = host
-                    .models_mut()
-                    .get_copied(&model_for_key)
+                let current = action_cx
+                    .read_model(&model_for_key, |color| *color)
                     .unwrap_or(Color::TRANSPARENT);
                 if let Some(next) = parse_hex(&text, show_alpha, current) {
-                    let _ = host.models_mut().update(&model_for_key, |c| *c = next);
-                    let _ = host.models_mut().update(&error_for_key, |e| *e = None);
+                    let _ = action_cx.update_model(&model_for_key, |c| *c = next);
+                    let _ = action_cx.update_model(&error_for_key, |e| *e = None);
                 } else {
-                    let _ = host
-                        .models_mut()
-                        .update(&error_for_key, |e| *e = Some(Arc::from("Invalid color")));
+                    let _ = action_cx
+                        .update_model(&error_for_key, |e| *e = Some(Arc::from("Invalid color")));
                 }
-                host.request_redraw(action_cx.window);
+                action_cx.request_redraw();
                 true
             }
             KeyCode::Escape => {
-                let current = host
-                    .models_mut()
-                    .get_copied(&model_for_key)
+                let current = action_cx
+                    .read_model(&model_for_key, |color| *color)
                     .unwrap_or_else(|| Color::from_srgb_hex_rgb(0x00_00_00));
                 let formatted = format_hex(current, show_alpha);
-                let _ = host
-                    .models_mut()
-                    .update(&draft_for_key, |s| *s = formatted.as_ref().to_string());
-                let _ = host.models_mut().update(&error_for_key, |e| *e = None);
-                host.request_redraw(action_cx.window);
+                let _ =
+                    action_cx.update_model(&draft_for_key, |s| *s = formatted.as_ref().to_string());
+                let _ = action_cx.update_model(&error_for_key, |e| *e = None);
+                action_cx.request_redraw();
                 true
             }
             _ => false,

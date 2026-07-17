@@ -47,11 +47,9 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
     let on_click: ui_ai::OnSuggestionClick = Arc::new({
         let clicked = clicked.clone();
         let prompt = prompt.clone();
-        move |host, _action_cx, suggestion| {
-            let _ = host.models_mut().update(&clicked, |v| *v = true);
-            let _ = host
-                .models_mut()
-                .update(&prompt, |v| *v = suggestion.as_ref().to_string());
+        move |host, suggestion| {
+            let _ = host.update_model(&clicked, |v| *v = true);
+            let _ = host.update_model(&prompt, |v| *v = suggestion.as_ref().to_string());
         }
     });
 

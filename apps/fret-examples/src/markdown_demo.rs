@@ -9,7 +9,6 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::Context as _;
-use fret::advanced::kernel::app::Effect;
 use fret::app::prelude::*;
 use fret::app::{
     AppComponentCx, AppElement, AppRenderContext, LocalState, RenderContextAccess as _, text,
@@ -20,6 +19,7 @@ use fret::scroll::ScrollHandle;
 use fret::style::{Color, ColorRef, LayoutRefinement, Space, ThemeSnapshot};
 use fret_core::{Point, Px, SvgFit};
 use fret_markdown as markdown;
+use fret_runtime::Application;
 use fret_ui::element::{
     ImageProps, LayoutQueryRegionProps, LayoutStyle, Length, PressableProps, SvgIconProps,
 };
@@ -31,7 +31,8 @@ use fret_ui_kit::declarative::QueryHandleWatchExt as _;
 mod act {
     fret::actions!([RefreshRemoteImages = "markdown_demo.refresh_remote_images.v1"]);
     fret::payload_actions!([
-        ToggleCodeBlockExpand(fret_markdown::BlockId) = "markdown_demo.toggle_code_block_expand.v2"
+        ToggleCodeBlockExpand(fret_markdown::BlockId) = "markdown_demo.toggle_code_block_expand.v2",
+        NavigateAnchor(std::sync::Arc<str>) = "markdown_demo.navigate_anchor.v1"
     ]);
 }
 
@@ -183,8 +184,8 @@ struct MarkdownDemoView {
 }
 
 impl MarkdownDemoView {
-    fn on_link_activate(pending_anchor: LocalState<Option<Arc<str>>>) -> markdown::OnLinkActivate {
-        Arc::new(move |host, cx, _reason, link| {
+    fn on_link_activate() -> markdown::OnLinkActivate {
+        Arc::new(move |action_cx, reason, link| {
             let href = link.href.trim();
             if let Some(fragment) = href.strip_prefix('#') {
                 let fragment = fragment.trim();
@@ -192,10 +193,9 @@ impl MarkdownDemoView {
                     return;
                 }
                 let fragment: Arc<str> = Arc::from(fragment.to_string());
-                host.local_state_txn(|tx| {
-                    tx.set(&pending_anchor, Some(fragment.clone()));
-                });
-                host.request_redraw(cx.window);
+                let action = fret::CommandId::from(act::NavigateAnchor);
+                action_cx.record_pending_action_payload(&action, Box::new(fragment));
+                action_cx.dispatch_command(action, reason);
                 return;
             }
 
@@ -203,11 +203,7 @@ impl MarkdownDemoView {
                 return;
             }
 
-            host.push_effect(Effect::OpenUrl {
-                url: href.to_string(),
-                target: None,
-                rel: None,
-            });
+            action_cx.open_url(href.to_string(), None, None);
         })
     }
 
@@ -262,7 +258,7 @@ impl MarkdownDemoView {
 }
 
 impl View for MarkdownDemoView {
-    fn init(_app: &mut App, _window: WindowId) -> Self {
+    fn init(_app: &mut Application, _window: WindowId) -> Self {
         let markdown: Arc<str> = Arc::from(
             r##"# Markdown Demo
 
@@ -397,6 +393,12 @@ $$
                 }
                 true
             });
+        cx.actions()
+            .local(&pending_anchor_state)
+            .payload_update_if::<act::NavigateAnchor>(|pending, anchor| {
+                *pending = Some(anchor);
+                true
+            });
 
         self.st.anchor_regions.borrow_mut().clear();
 
@@ -406,8 +408,8 @@ $$
         let wrap_enabled = wrap_code_state.layout_value(cx);
         let cap_enabled = cap_code_height_state.layout_value(cx);
 
-        let mut components = markdown::MarkdownComponents::<App>::default();
-        components.on_link_activate = Some(Self::on_link_activate(pending_anchor_state.clone()));
+        let mut components = markdown::MarkdownComponents::default();
+        components.on_link_activate = Some(Self::on_link_activate());
         components.code_block_ui.wrap = if wrap_enabled {
             fret_code_view::CodeBlockWrap::Word
         } else {
@@ -549,13 +551,15 @@ $$
                                 height,
                                 rgba,
                             } => {
-                                let (_key, image, _status) = ui_assets::rgba8_image_state(
+                                let image = ui_assets::rgba8_image_state(
                                     cx,
                                     *width,
                                     *height,
                                     rgba.as_ref(),
                                     ui_assets::ImageColorSpace::Srgb,
-                                );
+                                )
+                                .ok()
+                                .and_then(|(_key, image, _status)| image);
 
                                 if let Some(image) = image {
                                     let mut props = ImageProps::new(image);
@@ -571,13 +575,15 @@ $$
 
             let inner = match info.src.as_ref() {
                 "fret-demo://checkerboard" => {
-                    let (_key, image, _status) = ui_assets::rgba8_image_state(
+                    let image = ui_assets::rgba8_image_state(
                         cx,
                         96,
                         96,
                         checker_rgba.as_ref(),
                         ui_assets::ImageColorSpace::Srgb,
-                    );
+                    )
+                    .ok()
+                    .and_then(|(_key, image, _status)| image);
 
                     if let Some(image) = image {
                         let mut props = ImageProps::new(image);
@@ -737,8 +743,8 @@ fn render_image_placeholder(
         return cx.pressable(props, |cx, _state| {
             let on_link_activate = on_link_activate.clone();
             let link = link.clone();
-            cx.pressable_on_activate(Arc::new(move |host, cx, reason| {
-                on_link_activate(host, cx, reason, link.clone());
+            cx.pressable_on_activate(Arc::new(move |action_cx, reason| {
+                on_link_activate(action_cx, reason, link.clone());
             }));
 
             vec![markdown_demo_image_placeholder_text(
@@ -752,7 +758,7 @@ fn render_image_placeholder(
     markdown_demo_image_placeholder_text(cx, text, foreground)
 }
 
-fn apply_markdown_demo_theme_tokens(app: &mut App) {
+fn apply_markdown_demo_theme_tokens(app: &mut Application) {
     Theme::with_global_mut(app, |theme| {
         // Demo-only: inject explicit markdown math tokens so theme tuning is discoverable.
         let font_size = theme.metric_token("metric.font.size").0;

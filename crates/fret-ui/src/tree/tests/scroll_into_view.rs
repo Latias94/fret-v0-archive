@@ -7,7 +7,7 @@ fn focus_traversal_scrolls_focused_descendant_into_view() {
     app.set_global(PlatformCapabilities::default());
 
     let window = AppWindowId::default();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let scroll_handle = crate::scroll::ScrollHandle::default();
@@ -153,7 +153,7 @@ fn focus_traversal_scrolls_focused_descendant_into_view() {
         .expect("second visual bounds");
 
     assert!(
-        UiTree::<crate::test_host::TestHost>::rects_intersect(scroll_bounds, second_bounds),
+        UiTree::rects_intersect(scroll_bounds, second_bounds),
         "expected focused node to be in view after scroll-into-view"
     );
 }
@@ -164,7 +164,7 @@ fn scroll_node_into_view_does_not_scroll_scrollable_target_via_itself() {
     app.set_global(PlatformCapabilities::default());
 
     let window = AppWindowId::default();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let scroll_handle = crate::scroll::VirtualListScrollHandle::new();
@@ -175,8 +175,8 @@ fn scroll_node_into_view_does_not_scroll_scrollable_target_via_itself() {
         Size::new(Px(300.0), Px(120.0)),
     );
 
-    fn build_list<H: UiHost>(
-        cx: &mut crate::ElementContext<'_, H>,
+    fn build_list(
+        cx: &mut crate::ElementContext<'_>,
         scroll_handle: &crate::scroll::VirtualListScrollHandle,
     ) -> crate::element::AnyElement {
         let mut layout = crate::element::LayoutStyle::default();
@@ -257,14 +257,14 @@ fn scroll_node_into_view_uses_child_edges_under_stale_parent_pointers() {
         calls: Arc<AtomicUsize>,
     }
 
-    impl<H: UiHost> Widget<H> for SpyScroll {
+    impl Widget for SpyScroll {
         fn can_scroll_descendant_into_view(&self) -> bool {
             true
         }
 
         fn scroll_descendant_into_view(
             &mut self,
-            _cx: &mut ScrollIntoViewCx<'_, H>,
+            _cx: &mut ScrollIntoViewCx<'_>,
             _descendant_bounds: Rect,
         ) -> ScrollIntoViewResult {
             self.calls.fetch_add(1, Ordering::SeqCst);
@@ -274,7 +274,7 @@ fn scroll_node_into_view_uses_child_edges_under_stale_parent_pointers() {
             }
         }
 
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             for &child in cx.children {
                 let _ = cx.layout_in(child, cx.bounds);
             }
@@ -283,7 +283,7 @@ fn scroll_node_into_view_uses_child_edges_under_stale_parent_pointers() {
     }
 
     let mut app = crate::test_host::TestHost::new();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(AppWindowId::default());
 
     let actual_calls = Arc::new(AtomicUsize::new(0));
@@ -329,7 +329,7 @@ fn scroll_into_view_does_not_drift_virtual_list_when_descendant_is_already_visib
     app.set_global(PlatformCapabilities::default());
 
     let window = AppWindowId::default();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let scroll_handle = crate::scroll::VirtualListScrollHandle::new();
@@ -471,7 +471,7 @@ fn scroll_into_view_does_not_drift_scroll_when_descendant_is_already_visible() {
     app.set_global(PlatformCapabilities::default());
 
     let window = AppWindowId::default();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let scroll_handle = crate::scroll::ScrollHandle::default();
@@ -587,7 +587,7 @@ fn scroll_into_view_continues_past_nested_scroll_when_inner_target_is_already_vi
     app.set_global(PlatformCapabilities::default());
 
     let window = AppWindowId::default();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let outer_handle = crate::scroll::ScrollHandle::default();
@@ -799,7 +799,7 @@ fn scroll_into_view_scrolls_inner_and_outer_nested_scroll_ancestors() {
     app.set_global(PlatformCapabilities::default());
 
     let window = AppWindowId::default();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let outer_handle = crate::scroll::ScrollHandle::default();
@@ -988,7 +988,7 @@ fn scroll_into_view_scrolls_horizontal_scroll_container_when_descendant_is_offsc
     app.set_global(PlatformCapabilities::default());
 
     let window = AppWindowId::default();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let scroll_handle = crate::scroll::ScrollHandle::default();

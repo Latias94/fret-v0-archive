@@ -1,8 +1,8 @@
+use fret_ui::ElementContext;
 use fret_ui::element::{AnyElement, ContainerProps};
-use fret_ui::{ElementContext, UiHost};
 
-pub(in crate::imui::virtual_list_controls) fn pack_row_children<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(in crate::imui::virtual_list_controls) fn pack_row_children(
+    cx: &mut ElementContext<'_>,
     children: Vec<AnyElement>,
 ) -> AnyElement {
     match children.len() {
@@ -17,6 +17,6 @@ pub(in crate::imui::virtual_list_controls) fn pack_row_children<H: UiHost>(
     }
 }
 
-fn empty_row<H: UiHost>(cx: &mut ElementContext<'_, H>) -> AnyElement {
+fn empty_row(cx: &mut ElementContext<'_>) -> AnyElement {
     cx.container(ContainerProps::default(), |_cx| Vec::new())
 }

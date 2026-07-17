@@ -3,9 +3,13 @@ use fret_ui_material3::tokens::v30::{
     ColorSchemeOptions, DynamicVariant, SchemeMode, TypographyOptions, theme_config_with_colors,
 };
 
-use super::host::TestHost;
+use super::host::Application;
 
-pub(crate) fn apply_material_theme(app: &mut TestHost, mode: SchemeMode, variant: DynamicVariant) {
+pub(crate) fn apply_material_theme(
+    app: &mut Application,
+    mode: SchemeMode,
+    variant: DynamicVariant,
+) {
     let mut colors = ColorSchemeOptions::default();
     colors.mode = mode;
     colors.variant = variant;
@@ -15,7 +19,7 @@ pub(crate) fn apply_material_theme(app: &mut TestHost, mode: SchemeMode, variant
 }
 
 pub(crate) fn apply_material_theme_rtl(
-    app: &mut TestHost,
+    app: &mut Application,
     mode: SchemeMode,
     variant: DynamicVariant,
 ) {

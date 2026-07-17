@@ -14,10 +14,10 @@ fn web_vs_fret_date_picker_with_presets_select_listbox_scroll_matches_web_scroll
     .expect("web first visible select option label");
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme(&mut app);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = StyleAwareServices::from_web_theme(theme);
 
@@ -32,7 +32,7 @@ fn web_vs_fret_date_picker_with_presets_select_listbox_scroll_matches_web_scroll
         let select_open = select_open.clone();
         let value = value.clone();
 
-        move |cx: &mut ElementContext<'_, App>| {
+        move |cx: &mut ElementContext<'_>| {
             use fret_ui_kit::ui;
             use fret_ui_kit::{ChromeRefinement, LengthRefinement, MetricRef, Space};
             use fret_ui_shadcn::raw::select::SelectPosition;

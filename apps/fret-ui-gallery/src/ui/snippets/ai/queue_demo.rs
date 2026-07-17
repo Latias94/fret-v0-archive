@@ -197,14 +197,12 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                 let messages = messages.clone();
                 let action_revision = action_revision.clone();
                 let msg_id = msg.id.clone();
-                move |host, action_cx| {
-                    let _ = host.models_mut().update(&messages, |v| {
+                move |host| {
+                    let _ = host.update_model(&messages, |v| {
                         v.retain(|m| m.id != msg_id);
                     });
-                    let _ = host
-                        .models_mut()
-                        .update(&action_revision, |v| *v = v.saturating_add(1));
-                    host.notify(action_cx);
+                    let _ = host.update_model(&action_revision, |v| *v = v.saturating_add(1));
+                    host.notify();
                 }
             });
 
@@ -212,14 +210,12 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                 let messages = messages.clone();
                 let action_revision = action_revision.clone();
                 let msg_id = msg.id.clone();
-                move |host, action_cx| {
-                    let _ = host.models_mut().update(&messages, |v| {
+                move |host| {
+                    let _ = host.update_model(&messages, |v| {
                         v.retain(|m| m.id != msg_id);
                     });
-                    let _ = host
-                        .models_mut()
-                        .update(&action_revision, |v| *v = v.saturating_add(1));
-                    host.notify(action_cx);
+                    let _ = host.update_model(&action_revision, |v| *v = v.saturating_add(1));
+                    host.notify();
                 }
             });
 
@@ -332,14 +328,12 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                 let todos = todos.clone();
                 let action_revision = action_revision.clone();
                 let todo_id = todo.id.clone();
-                move |host, action_cx| {
-                    let _ = host.models_mut().update(&todos, |v| {
+                move |host| {
+                    let _ = host.update_model(&todos, |v| {
                         v.retain(|t| t.id != todo_id);
                     });
-                    let _ = host
-                        .models_mut()
-                        .update(&action_revision, |v| *v = v.saturating_add(1));
-                    host.notify(action_cx);
+                    let _ = host.update_model(&action_revision, |v| *v = v.saturating_add(1));
+                    host.notify();
                 }
             });
 

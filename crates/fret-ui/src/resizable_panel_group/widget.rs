@@ -1,7 +1,7 @@
 use fret_core::{
     Axis, Color, Corners, DrawOrder, Event, KeyCode, MouseButton, Point, Px, Rect, Size,
 };
-use fret_runtime::{Model, ModelId};
+use fret_runtime::{Application, Model, ModelId};
 
 use super::{
     ResizablePanelGroupStyle, apply_handle_delta, compute_resizable_panel_group_layout,
@@ -10,7 +10,7 @@ use super::{
 use crate::element::{RingPlacement, RingStyle};
 use crate::resize_handle::ResizeHandle;
 use crate::widget::{EventCx, LayoutCx, PaintCx, SemanticsCx, Widget};
-use crate::{Invalidation, Theme, UiHost};
+use crate::{Invalidation, Theme};
 
 type LayoutResult = (usize, bool, Vec<Rect>, Vec<Rect>, Vec<f32>, Vec<f32>, f32);
 
@@ -98,9 +98,9 @@ impl BoundResizablePanelGroup {
         layout::effective_min_px_static(count, avail, &self.min_px)
     }
 
-    fn compute_layout<H: UiHost>(
+    fn compute_layout(
         &mut self,
-        app: &H,
+        app: &Application,
         bounds: Rect,
         children_len: usize,
     ) -> LayoutResult {
@@ -163,18 +163,18 @@ impl BoundResizablePanelGroup {
         )
     }
 
-    fn update_model_sizes<H: UiHost>(&self, app: &mut H, sizes: &[f32], avail: f32) {
+    fn update_model_sizes(&self, app: &mut Application, sizes: &[f32], avail: f32) {
         let next = fractions_from_sizes(sizes, avail);
         let _ = app.models_mut().update(&self.model, |v| *v = next);
     }
 }
 
-impl<H: UiHost> Widget<H> for BoundResizablePanelGroup {
-    fn semantics(&mut self, cx: &mut SemanticsCx<'_, H>) {
+impl Widget for BoundResizablePanelGroup {
+    fn semantics(&mut self, cx: &mut SemanticsCx<'_>) {
         cx.set_disabled(!self.enabled);
     }
 
-    fn event(&mut self, cx: &mut EventCx<'_, H>, event: &Event) {
+    fn event(&mut self, cx: &mut EventCx<'_>, event: &Event) {
         match event {
             Event::KeyDown { key, modifiers, .. } => {
                 if !self.enabled {
@@ -408,7 +408,7 @@ impl<H: UiHost> Widget<H> for BoundResizablePanelGroup {
         }
     }
 
-    fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+    fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
         cx.observe_model(&self.model, Invalidation::Layout);
 
         self.last_bounds = cx.bounds;
@@ -484,7 +484,7 @@ impl<H: UiHost> Widget<H> for BoundResizablePanelGroup {
         cx.available
     }
 
-    fn paint(&mut self, cx: &mut PaintCx<'_, H>) {
+    fn paint(&mut self, cx: &mut PaintCx<'_>) {
         if self.last_has_handle_children {
             for panel_ix in 0..self.last_panel_count {
                 let child_ix = panel_ix.saturating_mul(2);

@@ -3,9 +3,9 @@ use std::sync::Arc;
 
 use fret_core::AppWindowId;
 use fret_runtime::Model;
+use fret_ui::ElementContext;
 use fret_ui::element::AnyElement;
 use fret_ui::elements::GlobalElementId;
-use fret_ui::{ElementContext, UiHost};
 use fret_ui_kit::IntoUiElement;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -72,8 +72,8 @@ struct WorkspacePaneContentElementRegistryGlobal {
     model: Option<Model<WorkspacePaneContentElementRegistry>>,
 }
 
-pub(crate) fn workspace_pane_content_element_registry_model<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(crate) fn workspace_pane_content_element_registry_model(
+    cx: &mut ElementContext<'_>,
 ) -> Model<WorkspacePaneContentElementRegistry> {
     cx.app.with_global_mut_untracked(
         WorkspacePaneContentElementRegistryGlobal::default,
@@ -111,9 +111,9 @@ impl<T> WorkspacePaneContentFocusTarget<T> {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement
     where
-        T: IntoUiElement<H>,
+        T: IntoUiElement,
     {
         let registry = workspace_pane_content_element_registry_model(cx);
         let child = self.child.into_element(cx);
@@ -144,14 +144,13 @@ impl<T> WorkspacePaneContentFocusTarget<T> {
 #[cfg(test)]
 mod tests {
     use super::WorkspacePaneContentFocusTarget;
-    use fret_app::App;
     use fret_ui::ElementContext;
     use fret_ui::element::AnyElement;
     use fret_ui_kit::ui;
 
     #[allow(dead_code)]
     fn workspace_pane_content_focus_target_accepts_typed_children(
-        cx: &mut ElementContext<'_, App>,
+        cx: &mut ElementContext<'_>,
     ) -> AnyElement {
         WorkspacePaneContentFocusTarget::new("pane", ui::text("content")).into_element(cx)
     }

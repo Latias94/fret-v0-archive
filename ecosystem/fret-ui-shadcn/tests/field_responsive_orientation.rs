@@ -1,9 +1,9 @@
-use fret_app::App;
 use fret_core::{
     AppWindowId, FrameId, PathCommand, PathConstraints, PathId, PathMetrics, PathService,
     PathStyle, Point, Px, Rect, Size as CoreSize, SvgId, SvgService, TextBlobId, TextConstraints,
     TextMetrics, TextService,
 };
+use fret_runtime::Application;
 use fret_ui::element::{ContainerProps, LayoutStyle, Length};
 use fret_ui::tree::UiTree;
 use fret_ui_kit::OverlayController;
@@ -85,8 +85,8 @@ fn render_field_and_measure(
     settle_frames: usize,
 ) -> (fret_core::Rect, fret_core::Rect) {
     let window = AppWindowId::default();
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
 
@@ -119,7 +119,7 @@ fn render_field_and_measure(
             bounds,
             "field-responsive-orientation",
             |cx| {
-                let fixed = |cx: &mut fret_ui::ElementContext<'_, App>, w: Px, h: Px| {
+                let fixed = |cx: &mut fret_ui::ElementContext<'_>, w: Px, h: Px| {
                     let inner = cx.container(
                         ContainerProps {
                             layout: {

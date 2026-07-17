@@ -11,14 +11,14 @@ fn label_identity_button_suffixes_hide_from_text_and_preserve_focus_across_reord
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
 
     let flipped = Rc::new(Cell::new(false));
     let progress = Rc::new(Cell::new(41));
 
-    let render = |cx: &mut ElementContext<'_, TestHost>| {
+    let render = |cx: &mut ElementContext<'_>| {
         crate::imui_raw(cx, |ui| {
             ui.vertical(|ui| {
                 let task_a = (
@@ -121,12 +121,12 @@ fn label_identity_selectable_and_menu_item_suffixes_hide_from_text() {
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
 
     let flipped = Rc::new(Cell::new(false));
-    let render = |cx: &mut ElementContext<'_, TestHost>| {
+    let render = |cx: &mut ElementContext<'_>| {
         crate::imui_raw(cx, |ui| {
             ui.vertical(|ui| {
                 let row_a = (

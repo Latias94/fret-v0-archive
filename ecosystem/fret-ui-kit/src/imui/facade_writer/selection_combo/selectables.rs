@@ -1,6 +1,6 @@
 use super::super::*;
 
-impl<'cx, 'a, H: UiHost> ImUiFacade<'cx, 'a, H> {
+impl<'cx, 'a, H> ImUiFacade<'cx, 'a, H> {
     pub fn selectable(&mut self, label: impl Into<Arc<str>>, selected: bool) -> ResponseExt {
         self.selectable_with_options(
             label,

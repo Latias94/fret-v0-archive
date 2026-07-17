@@ -1,8 +1,8 @@
-use fret_ui::{GlobalElementId, UiHost};
+use fret_ui::GlobalElementId;
 
 use crate::imui::{ImUiFacade, PopupMenuOptions, UiWriterImUiFacadeExt, popup_overlay};
 
-pub(super) fn begin_submenu_popup<H: UiHost, W: UiWriterImUiFacadeExt<H> + ?Sized>(
+pub(super) fn begin_submenu_popup<H, W: UiWriterImUiFacadeExt<H> + ?Sized>(
     ui: &mut W,
     id: &str,
     trigger: Option<GlobalElementId>,

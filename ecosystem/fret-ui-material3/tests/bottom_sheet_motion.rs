@@ -1,7 +1,7 @@
 //! Fixed-frame motion and semantics regression tests for Material 3 bottom sheets.
 
 use fret_core::{AppWindowId, Point, Px, Rect, Scene, SceneOp, Size, UiServices};
-use fret_runtime::{ModelHost, PlatformCapabilities};
+use fret_runtime::PlatformCapabilities;
 use fret_ui::UiTree;
 use fret_ui_kit::{OverlayController, OverlayStackEntryKind};
 use fret_ui_material3::tokens::v30::{DynamicVariant, SchemeMode};
@@ -10,7 +10,7 @@ use fret_ui_material3::{Button, ButtonVariant, ModalBottomSheet};
 mod support;
 
 use support::goldens::run_overlay_frame_with_scene_scaled;
-use support::host::{FakeUiServices, TestHost};
+use support::host::{Application, FakeUiServices};
 use support::theme::apply_material_theme;
 
 fn largest_vertical_slide_ty(scene: &Scene) -> Option<f32> {
@@ -42,7 +42,7 @@ fn scene_has_intermediate_opacity(scene: &Scene) -> bool {
     })
 }
 
-fn assert_modal_open(ui: &UiTree<TestHost>, app: &mut TestHost, window: AppWindowId) {
+fn assert_modal_open(ui: &UiTree, app: &mut Application, window: AppWindowId) {
     let stack = OverlayController::stack_snapshot_for_window(ui, app, window);
     assert!(
         stack
@@ -55,13 +55,13 @@ fn assert_modal_open(ui: &UiTree<TestHost>, app: &mut TestHost, window: AppWindo
 
 #[test]
 fn modal_bottom_sheet_slides_from_own_height_without_panel_fade() {
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let bounds = Rect::new(
@@ -71,26 +71,25 @@ fn modal_bottom_sheet_slides_from_own_height_without_panel_fade() {
     let open = app.models_mut().insert(false);
 
     let open_model = open.clone();
-    let render =
-        move |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
-            let open = open_model.clone();
-            fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
-                let sheet = ModalBottomSheet::new(open).test_id("m3-bottom-sheet-motion");
-                vec![sheet.into_element(
-                    cx,
-                    |cx| cx.text("Underlay"),
-                    |cx| {
-                        vec![
-                            cx.text("Modal bottom sheet"),
-                            Button::new("Close")
-                                .variant(ButtonVariant::Filled)
-                                .test_id("m3-bottom-sheet-motion-close")
-                                .into_element(cx),
-                        ]
-                    },
-                )]
-            })
-        };
+    let render = move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
+        let open = open_model.clone();
+        fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
+            let sheet = ModalBottomSheet::new(open).test_id("m3-bottom-sheet-motion");
+            vec![sheet.into_element(
+                cx,
+                |cx| cx.text("Underlay"),
+                |cx| {
+                    vec![
+                        cx.text("Modal bottom sheet"),
+                        Button::new("Close")
+                            .variant(ButtonVariant::Filled)
+                            .test_id("m3-bottom-sheet-motion-close")
+                            .into_element(cx),
+                    ]
+                },
+            )]
+        })
+    };
 
     run_overlay_frame_with_scene_scaled(
         &mut ui,
@@ -171,13 +170,13 @@ fn modal_bottom_sheet_slides_from_own_height_without_panel_fade() {
 
 #[test]
 fn modal_bottom_sheet_exposes_dialog_scrim_and_drag_handle_semantics() {
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let bounds = Rect::new(
@@ -187,29 +186,28 @@ fn modal_bottom_sheet_exposes_dialog_scrim_and_drag_handle_semantics() {
     let open = app.models_mut().insert(true);
 
     let open_model = open.clone();
-    let render =
-        move |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
-            let open = open_model.clone();
-            fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
-                let sheet = ModalBottomSheet::new(open)
-                    .open_duration_ms(Some(1))
-                    .close_duration_ms(Some(1))
-                    .test_id("m3-bottom-sheet-semantics");
-                vec![sheet.into_element(
-                    cx,
-                    |cx| cx.text("Underlay"),
-                    |cx| {
-                        vec![
-                            cx.text("Modal bottom sheet"),
-                            Button::new("Action")
-                                .variant(ButtonVariant::Filled)
-                                .test_id("m3-bottom-sheet-semantics-action")
-                                .into_element(cx),
-                        ]
-                    },
-                )]
-            })
-        };
+    let render = move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
+        let open = open_model.clone();
+        fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
+            let sheet = ModalBottomSheet::new(open)
+                .open_duration_ms(Some(1))
+                .close_duration_ms(Some(1))
+                .test_id("m3-bottom-sheet-semantics");
+            vec![sheet.into_element(
+                cx,
+                |cx| cx.text("Underlay"),
+                |cx| {
+                    vec![
+                        cx.text("Modal bottom sheet"),
+                        Button::new("Action")
+                            .variant(ButtonVariant::Filled)
+                            .test_id("m3-bottom-sheet-semantics-action")
+                            .into_element(cx),
+                    ]
+                },
+            )]
+        })
+    };
 
     for _ in 0..8 {
         run_overlay_frame_with_scene_scaled(

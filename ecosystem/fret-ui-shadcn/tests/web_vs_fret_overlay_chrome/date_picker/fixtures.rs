@@ -40,7 +40,7 @@ struct DatePickerOverlayChromeCase {
 }
 
 fn build_date_picker_with_presets_select_open(
-    cx: &mut ElementContext<'_, App>,
+    cx: &mut ElementContext<'_>,
     open: &Model<bool>,
 ) -> AnyElement {
     use fret_ui_kit::ui;

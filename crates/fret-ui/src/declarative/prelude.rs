@@ -1,6 +1,5 @@
 #![allow(unused_imports)]
 
-pub(super) use crate::UiHost;
 pub(super) use crate::action;
 pub(super) use crate::action::{ActivateReason, KeyDownCx, LayerInteractionReason};
 pub(super) use crate::element::{
@@ -19,7 +18,7 @@ pub(super) use fret_core::{
     Point, Px, Rect, SceneOp, SemanticsRole, Size, TextConstraints, TextMetrics, TextOverflow,
     TextStyle, Transform2D,
 };
-pub(super) use fret_runtime::{Effect, FrameId};
+pub(super) use fret_runtime::{Application, Effect, FrameId};
 pub(super) use std::collections::HashMap;
 pub(super) use taffy::{
     TaffyTree,

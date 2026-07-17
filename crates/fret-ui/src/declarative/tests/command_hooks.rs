@@ -3,7 +3,7 @@ use super::*;
 #[test]
 fn command_hooks_can_request_focus_on_other_elements() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -55,12 +55,12 @@ fn command_hooks_can_request_focus_on_other_elements() {
             let target = target_el.get().expect("target element id");
             cx.command_add_on_command_for(
                 root.id,
-                Arc::new(move |host, acx, command| {
+                Arc::new(move |acx, command| {
                     if command.as_str() != "test.focus_target" {
                         return false;
                     }
-                    host.request_focus(target);
-                    host.request_redraw(acx.window);
+                    acx.request_focus(target);
+                    acx.request_redraw();
                     true
                 }),
             );
@@ -98,14 +98,14 @@ fn command_hooks_focus_request_ignores_stale_detached_node_entry() {
     #[derive(Default)]
     struct DetachedDummy;
 
-    impl<H: UiHost> Widget<H> for DetachedDummy {
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+    impl Widget for DetachedDummy {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             cx.available
         }
     }
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -157,12 +157,12 @@ fn command_hooks_focus_request_ignores_stale_detached_node_entry() {
             let target = target_el.get().expect("target element id");
             cx.command_add_on_command_for(
                 root.id,
-                Arc::new(move |host, acx, command| {
+                Arc::new(move |acx, command| {
                     if command.as_str() != "test.focus_target" {
                         return false;
                     }
-                    host.request_focus(target);
-                    host.request_redraw(acx.window);
+                    acx.request_focus(target);
+                    acx.request_redraw();
                     true
                 }),
             );
@@ -212,7 +212,7 @@ fn owner_scoped_action_hooks_coexist_with_legacy_command_hooks() {
     struct ActionOwnerB;
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -242,20 +242,20 @@ fn owner_scoped_action_hooks_coexist_with_legacy_command_hooks() {
 
                     cx.action_on_command_for_owner::<ActionOwnerA>(
                         id,
-                        Arc::new(move |host, acx, command| {
+                        Arc::new(move |acx, command| {
                             if command.as_str() != "test.shared" {
                                 return false;
                             }
-                            let _ = host
-                                .models_mut()
-                                .update(&events_for_owner_a, |events| events.push("action-a"));
-                            host.request_redraw(acx.window);
+                            let _ = acx.update_model(&events_for_owner_a, |events| {
+                                events.push("action-a")
+                            });
+                            acx.request_redraw();
                             true
                         }),
                     );
                     cx.action_on_command_availability_for_owner::<ActionOwnerA>(
                         id,
-                        Arc::new(|_host, _acx, command| {
+                        Arc::new(|_acx, command| {
                             if command.as_str() == "test.shared" {
                                 return crate::widget::CommandAvailability::Available;
                             }
@@ -265,20 +265,20 @@ fn owner_scoped_action_hooks_coexist_with_legacy_command_hooks() {
 
                     cx.action_on_command_for_owner::<ActionOwnerB>(
                         id,
-                        Arc::new(move |host, acx, command| {
+                        Arc::new(move |acx, command| {
                             if command.as_str() != "test.other" {
                                 return false;
                             }
-                            let _ = host
-                                .models_mut()
-                                .update(&events_for_owner_b, |events| events.push("action-b"));
-                            host.request_redraw(acx.window);
+                            let _ = acx.update_model(&events_for_owner_b, |events| {
+                                events.push("action-b")
+                            });
+                            acx.request_redraw();
                             true
                         }),
                     );
                     cx.action_on_command_availability_for_owner::<ActionOwnerB>(
                         id,
-                        Arc::new(|_host, _acx, command| {
+                        Arc::new(|_acx, command| {
                             if command.as_str() == "test.other" {
                                 return crate::widget::CommandAvailability::Available;
                             }
@@ -288,20 +288,19 @@ fn owner_scoped_action_hooks_coexist_with_legacy_command_hooks() {
 
                     cx.command_on_command_for(
                         id,
-                        Arc::new(move |host, acx, command| {
+                        Arc::new(move |acx, command| {
                             if !matches!(command.as_str(), "test.shared" | "test.legacy") {
                                 return false;
                             }
-                            let _ = host
-                                .models_mut()
-                                .update(&events_for_legacy, |events| events.push("legacy"));
-                            host.request_redraw(acx.window);
+                            let _ = acx
+                                .update_model(&events_for_legacy, |events| events.push("legacy"));
+                            acx.request_redraw();
                             true
                         }),
                     );
                     cx.command_on_command_availability_for(
                         id,
-                        Arc::new(|_host, _acx, command| match command.as_str() {
+                        Arc::new(|_acx, command| match command.as_str() {
                             "test.shared" => crate::widget::CommandAvailability::Blocked,
                             "test.legacy" => crate::widget::CommandAvailability::Available,
                             _ => crate::widget::CommandAvailability::NotHandled,
@@ -362,7 +361,7 @@ fn owner_scoped_action_availability_for_command_skips_unrelated_commands() {
 
     let mut app = TestHost::new();
     let window = AppWindowId::default();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let bounds = Rect::new(
         fret_core::Point::new(Px(0.0), Px(0.0)),
@@ -386,7 +385,7 @@ fn owner_scoped_action_availability_for_command_skips_unrelated_commands() {
                     cx.action_on_command_availability_for_command_for_owner::<ActionOwner>(
                         id,
                         CommandId::from("test.target"),
-                        Arc::new(move |_host, _acx, command| {
+                        Arc::new(move |_acx, command| {
                             calls.fetch_add(1, Ordering::Relaxed);
                             if command.as_str() == "test.target" {
                                 crate::widget::CommandAvailability::Available
@@ -431,7 +430,7 @@ fn owner_scoped_action_availability_for_command_filters_entries_within_same_owne
 
     let mut app = TestHost::new();
     let window = AppWindowId::default();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let bounds = Rect::new(
         fret_core::Point::new(Px(0.0), Px(0.0)),
@@ -457,7 +456,7 @@ fn owner_scoped_action_availability_for_command_filters_entries_within_same_owne
                     cx.action_add_on_command_availability_for_command_for_owner::<ActionOwner>(
                         id,
                         CommandId::from("test.first"),
-                        Arc::new(move |_host, _acx, command| {
+                        Arc::new(move |_acx, command| {
                             first_calls.fetch_add(1, Ordering::Relaxed);
                             if command.as_str() == "test.first" {
                                 crate::widget::CommandAvailability::Available
@@ -469,7 +468,7 @@ fn owner_scoped_action_availability_for_command_filters_entries_within_same_owne
                     cx.action_add_on_command_availability_for_command_for_owner::<ActionOwner>(
                         id,
                         CommandId::from("test.second"),
-                        Arc::new(move |_host, _acx, command| {
+                        Arc::new(move |_acx, command| {
                             second_calls.fetch_add(1, Ordering::Relaxed);
                             if command.as_str() == "test.second" {
                                 crate::widget::CommandAvailability::Blocked
@@ -513,7 +512,7 @@ fn owner_scoped_action_availability_for_command_coexists_with_text_input_interes
 
     let mut app = TestHost::new();
     let window = AppWindowId::default();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let bounds = Rect::new(
         fret_core::Point::new(Px(0.0), Px(0.0)),
@@ -536,7 +535,7 @@ fn owner_scoped_action_availability_for_command_coexists_with_text_input_interes
                 cx.action_on_command_availability_for_command_for_owner::<ActionOwner>(
                     id,
                     CommandId::from("test.target"),
-                    Arc::new(move |_host, _acx, command| {
+                    Arc::new(move |_acx, command| {
                         calls.fetch_add(1, Ordering::Relaxed);
                         if command.as_str() == "test.target" {
                             crate::widget::CommandAvailability::Available

@@ -8,7 +8,7 @@ use fret_render::{
     RenderTargetColorSpace, RenderTargetIngestStrategy, RenderTargetMetadata, Renderer,
     WgpuContext, write_rgba8_texture_region,
 };
-use fret_runtime::{FrameId, Model, TickId};
+use fret_runtime::{Application, FrameId, Model, TickId};
 use fret_ui::element::{LayoutStyle, Length, SemanticsDecoration};
 
 const ROOT_NAME: &str = "cookbook.external_texture_import_basics";
@@ -86,11 +86,11 @@ struct ExternalTextureImportBasicsState {
 }
 
 struct ExternalTextureImportBasicsModelOwner<'a> {
-    app: &'a mut KernelApp,
+    app: &'a mut Application,
 }
 
 impl<'a> ExternalTextureImportBasicsModelOwner<'a> {
-    fn new(app: &'a mut KernelApp) -> Self {
+    fn new(app: &'a mut Application) -> Self {
         Self { app }
     }
 
@@ -130,7 +130,7 @@ impl<'a> ExternalTextureImportBasicsModelOwner<'a> {
     }
 }
 
-fn init_window(app: &mut KernelApp, _window: AppWindowId) -> ExternalTextureImportBasicsState {
+fn init_window(app: &mut Application, _window: AppWindowId) -> ExternalTextureImportBasicsState {
     ExternalTextureImportBasicsState {
         preset: app
             .models_mut()
@@ -150,10 +150,7 @@ fn init_window(app: &mut KernelApp, _window: AppWindowId) -> ExternalTextureImpo
     }
 }
 
-fn view(
-    cx: &mut ElementContext<'_, KernelApp>,
-    st: &mut ExternalTextureImportBasicsState,
-) -> ViewElements {
+fn view(cx: &mut ElementContext<'_>, st: &mut ExternalTextureImportBasicsState) -> ViewElements {
     let theme = cx.theme().snapshot();
 
     let preset = st.preset.paint_in(cx).value_or_default();
@@ -316,9 +313,9 @@ fn view(
 }
 
 fn record_engine_frame(
-    app: &mut KernelApp,
+    app: &mut Application,
     _window: AppWindowId,
-    _ui: &mut UiTree<KernelApp>,
+    _ui: &mut UiTree,
     st: &mut ExternalTextureImportBasicsState,
     context: &WgpuContext,
     renderer: &mut Renderer,

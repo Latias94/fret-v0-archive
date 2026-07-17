@@ -7,7 +7,7 @@ use std::sync::Arc;
 use fret_core::{Color, ColorScheme, Edges, Px, SemanticsRole};
 use fret_icons::IconId;
 use fret_ui::element::{AnyElement, SemanticsDecoration};
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 use fret_ui_kit::declarative::icon as decl_icon;
 use fret_ui_kit::declarative::style as decl_style;
 use fret_ui_kit::declarative::text as decl_text;
@@ -66,9 +66,7 @@ impl std::fmt::Debug for PackageInfoController {
     }
 }
 
-pub fn use_package_info_controller<H: UiHost>(
-    cx: &ElementContext<'_, H>,
-) -> Option<PackageInfoController> {
+pub fn use_package_info_controller(cx: &ElementContext<'_>) -> Option<PackageInfoController> {
     cx.provided::<PackageInfoController>().cloned()
 }
 
@@ -79,10 +77,7 @@ fn muted_fg(theme: &Theme) -> Color {
         .unwrap_or_else(|| theme.color_token("foreground"))
 }
 
-fn inline_children<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-    children: Vec<AnyElement>,
-) -> AnyElement {
+fn inline_children(cx: &mut ElementContext<'_>, children: Vec<AnyElement>) -> AnyElement {
     let mut iter = children.into_iter();
     match (iter.next(), iter.next()) {
         (None, _) => cx.text(""),
@@ -347,10 +342,10 @@ impl PackageInfo {
         self.children([PackageInfoChild::Content(content)])
     }
 
-    pub fn into_element_with_children<H: UiHost>(
+    pub fn into_element_with_children(
         self,
-        cx: &mut ElementContext<'_, H>,
-        children: impl FnOnce(&mut ElementContext<'_, H>, PackageInfoController) -> Vec<AnyElement>,
+        cx: &mut ElementContext<'_>,
+        children: impl FnOnce(&mut ElementContext<'_>, PackageInfoController) -> Vec<AnyElement>,
     ) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
 
@@ -392,7 +387,7 @@ impl PackageInfo {
         )
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         self.into_element_with_children(cx, move |cx, controller| {
             let mut header_children = vec![PackageInfoName::new().into_element(cx)];
             if controller.change_type.is_some() {
@@ -493,7 +488,7 @@ impl PackageInfoWithChildren {
         self.children([PackageInfoChild::Content(content)])
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let Self { root, children } = self;
         root.into_element_with_children(cx, move |cx, _controller| {
             children
@@ -579,7 +574,7 @@ impl PackageInfoHeader {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let row = ui::h_row(move |cx| {
             self.children
                 .into_iter()
@@ -653,7 +648,7 @@ impl PackageInfoName {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
         let fg = muted_fg(&theme);
 
@@ -720,7 +715,7 @@ impl PackageInfoChangeType {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let Some(controller) = use_package_info_controller(cx) else {
             return crate::elements::empty_placeholder(cx);
         };
@@ -800,7 +795,7 @@ impl PackageInfoVersion {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let Some(controller) = use_package_info_controller(cx) else {
             return crate::elements::empty_placeholder(cx);
         };
@@ -906,7 +901,7 @@ impl PackageInfoDescription {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
         let content = match self.children {
             Some(children) => inline_children(cx, children),
@@ -997,7 +992,7 @@ impl PackageInfoContent {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
         let chrome = ChromeRefinement::default().pt(Space::N3).merge(self.chrome);
         let layout = LayoutRefinement::default()
@@ -1092,7 +1087,7 @@ impl PackageInfoDependencies {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
         let label = decl_text::text_section_chrome_label(cx, "DEPENDENCIES")
             .inherit_foreground(muted_fg(&theme));
@@ -1163,7 +1158,7 @@ impl PackageInfoDependency {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
 
         let row_content = if let Some(children) = self.children {
@@ -1199,8 +1194,8 @@ impl PackageInfoDependency {
 mod tests {
     use super::*;
 
-    use fret_app::App;
     use fret_core::{AppWindowId, FontId, Point, Px, Rect, Size, TextOverflow, TextWrap};
+    use fret_runtime::Application;
     use fret_ui::element::{AnyElement, ElementKind};
     use fret_ui::{Theme, ThemeConfig};
 
@@ -1255,7 +1250,7 @@ mod tests {
     #[test]
     fn package_info_root_provides_controller_to_default_parts() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let element =
             fret_ui::elements::with_element_cx(&mut app, window, bounds(), "test", |cx| {
@@ -1275,7 +1270,7 @@ mod tests {
     #[test]
     fn package_info_default_identifier_text_uses_code_label_role() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let element =
             fret_ui::elements::with_element_cx(&mut app, window, bounds(), "test", |cx| {
@@ -1311,7 +1306,7 @@ mod tests {
     #[test]
     fn package_info_description_scopes_inherited_description_typography() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         Theme::with_global_mut(&mut app, |theme| {
             theme.apply_config(&ThemeConfig {
                 name: "PackageInfo Test".to_string(),
@@ -1370,7 +1365,7 @@ mod tests {
     #[test]
     fn package_info_root_children_support_docs_shaped_compound_parts() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let element =
             fret_ui::elements::with_element_cx(&mut app, window, bounds(), "test", |cx| {
@@ -1408,7 +1403,7 @@ mod tests {
     #[test]
     fn package_info_part_children_override_default_inner_content() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let element =
             fret_ui::elements::with_element_cx(&mut app, window, bounds(), "test", |cx| {

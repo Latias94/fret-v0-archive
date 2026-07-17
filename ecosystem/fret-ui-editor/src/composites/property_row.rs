@@ -7,7 +7,7 @@ mod reset;
 use std::sync::Arc;
 
 use fret_ui::element::AnyElement;
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 
 use crate::primitives::colors::editor_muted_foreground;
 use crate::primitives::inspector_layout::InspectorLayoutMetrics;
@@ -21,8 +21,8 @@ pub use reset::{OnPropertyRowReset, PropertyRowReset, PropertyRowResetOptions};
 #[cfg(test)]
 pub(crate) use element::PROPERTY_ROW_VALUE_SLOT;
 
-pub(crate) fn property_row_label_text<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(crate) fn property_row_label_text(
+    cx: &mut ElementContext<'_>,
     text: impl Into<Arc<str>>,
 ) -> AnyElement {
     let (fg, row_height) = {
@@ -60,12 +60,12 @@ impl PropertyRow {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(
+    pub fn into_element(
         self,
-        cx: &mut ElementContext<'_, H>,
-        label: impl FnOnce(&mut ElementContext<'_, H>) -> AnyElement,
-        value: impl FnOnce(&mut ElementContext<'_, H>) -> AnyElement,
-        actions: impl FnOnce(&mut ElementContext<'_, H>) -> Option<AnyElement>,
+        cx: &mut ElementContext<'_>,
+        label: impl FnOnce(&mut ElementContext<'_>) -> AnyElement,
+        value: impl FnOnce(&mut ElementContext<'_>) -> AnyElement,
+        actions: impl FnOnce(&mut ElementContext<'_>) -> Option<AnyElement>,
     ) -> AnyElement {
         let options = self.options;
         let reset = self.reset;

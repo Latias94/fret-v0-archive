@@ -1,9 +1,9 @@
 use fret_genui_core::props::ResolvedProps;
 use fret_genui_core::render::{ComponentResolver, RenderedChildV1};
 use fret_genui_core::spec::{ElementKey, ElementV1};
+use fret_ui::ElementContext;
 use fret_ui::action::OnActivate;
 use fret_ui::element::AnyElement;
-use fret_ui::{ElementContext, UiHost};
 
 mod basic;
 mod choice;
@@ -33,12 +33,12 @@ impl ShadcnResolver {
     }
 }
 
-impl<H: UiHost> ComponentResolver<H> for ShadcnResolver {
+impl ComponentResolver for ShadcnResolver {
     type Error = ShadcnResolverError;
 
     fn render_element(
         &mut self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         key: &ElementKey,
         element: &ElementV1,
         props: &ResolvedProps,

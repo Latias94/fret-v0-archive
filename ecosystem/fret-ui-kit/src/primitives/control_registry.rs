@@ -5,8 +5,8 @@ use std::sync::Arc;
 
 use fret_core::AppWindowId;
 use fret_runtime::{CommandId, FrameId, Model};
-use fret_ui::action::{ActionCx, ActivateReason, UiActionHost};
-use fret_ui::{ElementContext, GlobalElementId, UiHost};
+use fret_ui::action::{ActionCx, ActivateReason};
+use fret_ui::{ElementContext, GlobalElementId};
 
 use fret_ui_headless::checked_state::CheckedState;
 
@@ -86,13 +86,13 @@ impl fmt::Debug for ControlAction {
 }
 
 impl ControlAction {
-    pub fn invoke(&self, host: &mut dyn UiActionHost, cx: ActionCx) {
+    pub fn invoke(&self, host: &mut ActionCx<'_>) {
         match self {
             ControlAction::ToggleBool(model) => {
-                let _ = host.models_mut().update(model, |v: &mut bool| *v = !*v);
+                host.update_model(model, |v: &mut bool| *v = !*v);
             }
             ControlAction::ToggleOptionalBool(model) => {
-                let _ = host.models_mut().update(model, |v: &mut Option<bool>| {
+                host.update_model(model, |v: &mut Option<bool>| {
                     *v = match *v {
                         None => Some(true),
                         Some(true) => Some(false),
@@ -101,26 +101,22 @@ impl ControlAction {
                 });
             }
             ControlAction::ToggleCheckedState(model) => {
-                let _ = host
-                    .models_mut()
-                    .update(model, |v: &mut CheckedState| *v = v.toggle());
+                host.update_model(model, |v: &mut CheckedState| *v = v.toggle());
             }
             ControlAction::SetOptionalArcStr(model, value) => {
                 let value = value.clone();
-                let _ = host
-                    .models_mut()
-                    .update(model, |v: &mut Option<Arc<str>>| *v = Some(value.clone()));
+                host.update_model(model, |v: &mut Option<Arc<str>>| *v = Some(value.clone()));
             }
             ControlAction::DispatchCommand { command, payload } => {
-                host.record_pending_command_dispatch_source(cx, command, ActivateReason::Pointer);
+                host.record_pending_command_dispatch_source(command, ActivateReason::Pointer);
                 if let Some(payload) = payload {
-                    host.record_pending_action_payload(cx, command, payload());
+                    host.record_pending_action_payload(command, payload());
                 }
-                host.dispatch_command(Some(cx.window), command.clone());
+                host.dispatch_command(command.clone(), ActivateReason::Pointer);
             }
             ControlAction::Sequence(actions) => {
                 for action in actions.iter() {
-                    action.invoke(host, cx);
+                    action.invoke(host);
                 }
             }
             ControlAction::Noop => {}
@@ -265,7 +261,7 @@ struct ControlRegistryService {
     model: Option<Model<ControlRegistry>>,
 }
 
-pub fn control_registry_model<H: UiHost>(cx: &mut ElementContext<'_, H>) -> Model<ControlRegistry> {
+pub fn control_registry_model(cx: &mut ElementContext<'_>) -> Model<ControlRegistry> {
     cx.app
         .with_global_mut(ControlRegistryService::default, |svc, app| {
             svc.model

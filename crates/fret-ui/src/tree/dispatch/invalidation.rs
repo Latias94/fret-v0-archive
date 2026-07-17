@@ -8,7 +8,7 @@ pub(super) struct PendingInvalidation {
     pub(super) detail: UiDebugInvalidationDetail,
 }
 
-impl<H: UiHost> UiTree<H> {
+impl UiTree {
     fn invalidation_rank(inv: Invalidation) -> u8 {
         match inv {
             Invalidation::Paint => 1,

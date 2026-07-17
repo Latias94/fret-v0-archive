@@ -6,10 +6,10 @@ mod fixtures;
 #[test]
 fn fret_menubar_menu_tracks_trigger_when_underlay_scrolls() {
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme(&mut app);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let mut services = StyleAwareServices::default();
@@ -25,7 +25,7 @@ fn fret_menubar_menu_tracks_trigger_when_underlay_scrolls() {
     let scroll_handle = ScrollHandle::default();
     let file_test_id = "scroll-underlay-menubar-file";
 
-    let render = |cx: &mut ElementContext<'_, App>| {
+    let render = |cx: &mut ElementContext<'_>| {
         use fret_ui_shadcn::facade::{Menubar, MenubarEntry, MenubarItem, MenubarMenu};
 
         let scroll_handle = scroll_handle.clone();
@@ -312,13 +312,13 @@ fn web_vs_fret_menubar_demo_overlay_placement_matches() {
     let expected_cross = rect_cross_delta(web_side, web_align, web_trigger.rect, web_portal.rect);
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme(&mut app);
     let view_bookmarks_bar: Model<bool> = app.models_mut().insert(false);
     let view_full_urls: Model<bool> = app.models_mut().insert(true);
     let profile_value: Model<Option<Arc<str>>> = app.models_mut().insert(Some(Arc::from("benoit")));
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = StyleAwareServices::default();
 

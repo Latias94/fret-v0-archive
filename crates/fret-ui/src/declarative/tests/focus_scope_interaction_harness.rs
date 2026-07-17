@@ -134,7 +134,7 @@ fn observe_focus_scope(scenario: &FocusScopeCase) -> Result<ObservedTree, Scenar
     app.set_global(fret_runtime::PlatformCapabilities::default());
 
     let window = AppWindowId::default();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     ui.set_debug_enabled(true);
 
@@ -216,7 +216,7 @@ fn observe_nested_focus_scope(
     app.set_global(fret_runtime::PlatformCapabilities::default());
 
     let window = AppWindowId::default();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     ui.set_debug_enabled(true);
 
@@ -299,7 +299,7 @@ fn observe_nested_focus_scope(
 }
 
 fn build_nested_focus_scope(
-    cx: &mut ElementContext<'_, TestHost>,
+    cx: &mut ElementContext<'_>,
     outer_trap_focus: bool,
     inner_trap_focus: bool,
     outer_after_activated: fret_runtime::Model<bool>,
@@ -379,7 +379,7 @@ fn build_nested_focus_scope(
 }
 
 fn build_focus_scope(
-    cx: &mut ElementContext<'_, TestHost>,
+    cx: &mut ElementContext<'_>,
     trap_focus: bool,
     after_activated: fret_runtime::Model<bool>,
     ids: &mut FocusScopeElementIds,
@@ -433,7 +433,7 @@ fn build_focus_scope(
 }
 
 fn build_focus_button(
-    cx: &mut ElementContext<'_, TestHost>,
+    cx: &mut ElementContext<'_>,
     label: &'static str,
     test_id: &'static str,
     out: &mut Option<crate::elements::GlobalElementId>,
@@ -458,8 +458,8 @@ fn build_focus_button(
         |cx, _state, id| {
             *out = Some(id);
             if let Some(model) = on_activate_model {
-                cx.pressable_on_activate(Arc::new(move |host, _cx, _reason| {
-                    let _ = host.models_mut().update(&model, |activated| {
+                cx.pressable_on_activate(Arc::new(move |action_cx, _reason| {
+                    let _ = action_cx.update_model(&model, |activated| {
                         *activated = true;
                     });
                 }));
@@ -470,7 +470,7 @@ fn build_focus_button(
 }
 
 fn dispatch_pointer_click(
-    ui: &mut UiTree<TestHost>,
+    ui: &mut UiTree,
     app: &mut TestHost,
     services: &mut FakeTextService,
     target: NodeId,

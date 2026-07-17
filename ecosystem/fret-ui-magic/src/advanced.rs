@@ -7,15 +7,15 @@
 //! These helpers are not part of the default app-author path: they belong in runner or driver
 //! hooks that can reach `MaterialService`.
 
-use fret_app::App;
 use fret_core::{MaterialDescriptor, MaterialKind, MaterialService};
+use fret_runtime::Application;
 use fret_ui_kit::recipes::catalog::VisualCatalog;
 
 /// Ensure the baseline `fret-ui-magic` materials exist in the app-owned `VisualCatalog`.
 ///
 /// Call this from an explicit runner/driver hook that has access to the renderer-backed
 /// `MaterialService` (for example `WinitAppDriver::gpu_ready`).
-pub fn ensure_materials(app: &mut App, material_service: &mut dyn MaterialService) {
+pub fn ensure_materials(app: &mut Application, material_service: &mut dyn MaterialService) {
     app.with_global_mut_untracked(VisualCatalog::default, |cat, _app| {
         // Patterns (Phase 0).
         let _ = cat.materials.get_or_register(

@@ -1,18 +1,16 @@
 use fret_runtime::Model;
-use fret_ui::{ElementContext, UiHost};
+use fret_ui::ElementContext;
 
-pub(super) fn install_disclosure_trigger_activation<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn install_disclosure_trigger_activation(
+    cx: &mut ElementContext<'_>,
     open_model: Model<bool>,
     has_children: bool,
 ) {
-    cx.pressable_on_activate(crate::on_activate(move |host, action_cx, _reason| {
-        host.record_transient_event(action_cx, crate::imui::KEY_CLICKED);
+    cx.pressable_on_activate(crate::on_activate(move |host, _reason| {
+        host.record_transient_event(crate::imui::KEY_CLICKED);
         if has_children {
-            let _ = host
-                .models_mut()
-                .update(&open_model, |value| *value = !*value);
+            let _ = host.update_model(&open_model, |value| *value = !*value);
         }
-        host.notify(action_cx);
+        host.notify();
     }));
 }

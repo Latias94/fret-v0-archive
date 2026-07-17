@@ -1,5 +1,5 @@
 use fret_core::{AppWindowId, PanelKey, WindowAnchor};
-use fret_runtime::{PlatformCapabilities, UiHost};
+use fret_runtime::PlatformCapabilities;
 
 use crate::dock::DockManager;
 
@@ -17,9 +17,9 @@ pub struct DockSurfaceViewportSession {
 }
 
 impl DockSurfaceViewportSession {
-    pub fn check_open_readiness<H: UiHost>(
+    pub fn check_open_readiness(
         &self,
-        app: &H,
+        app: &fret_runtime::Application,
         panel: &PanelKey,
     ) -> DockSurfaceViewportReadiness {
         let source_window = self
@@ -30,13 +30,17 @@ impl DockSurfaceViewportSession {
         self.check_open_readiness_from_window(app, source_window, panel)
     }
 
-    pub fn readiness<H: UiHost>(&self, app: &H, panel: &PanelKey) -> DockSurfaceViewportReadiness {
+    pub fn readiness(
+        &self,
+        app: &fret_runtime::Application,
+        panel: &PanelKey,
+    ) -> DockSurfaceViewportReadiness {
         self.check_open_readiness(app, panel)
     }
 
-    pub fn check_open_readiness_from_window<H: UiHost>(
+    pub fn check_open_readiness_from_window(
         &self,
-        app: &H,
+        app: &fret_runtime::Application,
         source_window: AppWindowId,
         panel: &PanelKey,
     ) -> DockSurfaceViewportReadiness {
@@ -66,18 +70,18 @@ impl DockSurfaceViewportSession {
         }
     }
 
-    pub fn readiness_from_window<H: UiHost>(
+    pub fn readiness_from_window(
         &self,
-        app: &H,
+        app: &fret_runtime::Application,
         source_window: AppWindowId,
         panel: &PanelKey,
     ) -> DockSurfaceViewportReadiness {
         self.check_open_readiness_from_window(app, source_window, panel)
     }
 
-    pub fn open_panel<H: UiHost>(
+    pub fn open_panel(
         &self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         panel: &PanelKey,
         anchor: Option<WindowAnchor>,
     ) -> Result<DockSurfaceViewportOpenOutcome, DockSurfaceViewportError> {
@@ -89,9 +93,9 @@ impl DockSurfaceViewportSession {
         self.open_panel_from_window(app, source_window, panel, anchor)
     }
 
-    pub fn open_panel_from_window<H: UiHost>(
+    pub fn open_panel_from_window(
         &self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         source_window: AppWindowId,
         panel: &PanelKey,
         anchor: Option<WindowAnchor>,
@@ -142,17 +146,17 @@ impl DockSurfaceViewportSession {
         })
     }
 
-    pub fn before_close_window<H: UiHost>(
+    pub fn before_close_window(
         &self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         window: AppWindowId,
     ) -> Result<DockSurfaceViewportCloseOutcome, DockSurfaceViewportError> {
         self.before_close_window_into(app, window, self.surface.main_window)
     }
 
-    pub fn before_close_window_into<H: UiHost>(
+    pub fn before_close_window_into(
         &self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         window: AppWindowId,
         target_window: AppWindowId,
     ) -> Result<DockSurfaceViewportCloseOutcome, DockSurfaceViewportError> {

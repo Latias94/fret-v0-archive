@@ -11,7 +11,7 @@ fn hovered_allow_when_blocked_by_active_item_allows_hover_while_other_item_is_ac
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
 
@@ -76,7 +76,7 @@ fn hovered_allow_when_blocked_by_active_item_allows_hover_while_other_item_is_ac
         a_center,
         MouseButtons::default(),
     );
-    app.advance_frame();
+    advance_app_frame(&mut app);
     ui.request_semantics_snapshot();
     let _root = run_frame(
         &mut ui,
@@ -99,7 +99,7 @@ fn hovered_allow_when_blocked_by_active_item_allows_hover_while_other_item_is_ac
     );
 
     pointer_down_at(&mut ui, &mut app, &mut services, a_center);
-    app.advance_frame();
+    advance_app_frame(&mut app);
     ui.request_semantics_snapshot();
     let _root = run_frame(
         &mut ui,
@@ -136,7 +136,7 @@ fn hovered_allow_when_blocked_by_active_item_allows_hover_while_other_item_is_ac
             ..Default::default()
         },
     );
-    app.advance_frame();
+    advance_app_frame(&mut app);
     ui.request_semantics_snapshot();
     let _root = run_frame(
         &mut ui,

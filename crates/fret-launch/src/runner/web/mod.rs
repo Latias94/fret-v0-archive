@@ -25,9 +25,9 @@ mod render_loop;
 mod scheduling_diagnostics;
 mod streaming_images;
 
-use fret_app::App;
 use fret_core::{AppWindowId, Event, Scene};
 use fret_render::{Renderer, SurfaceState, WgpuContext};
+use fret_runtime::Application;
 use fret_runtime::{FrameId, PlatformCapabilities, TickId};
 use js_sys::{Function, Reflect};
 use wasm_bindgen::closure::Closure;
@@ -66,7 +66,7 @@ struct DiagWindowPreferenceOverride {
 
 pub struct WinitRunner<D: WinitAppDriver> {
     pub config: WinitRunnerConfig,
-    pub app: App,
+    pub app: Application,
     pub driver: D,
 
     exit_requested: Rc<Cell<bool>>,
@@ -131,7 +131,7 @@ impl WebRunnerHandle {
 
 pub fn run_app<D: WinitAppDriver + 'static>(
     config: WinitRunnerConfig,
-    app: App,
+    app: Application,
     driver: D,
 ) -> Result<(), RunnerError> {
     run_app_with_event_loop(EventLoop::new()?, config, app, driver)
@@ -139,7 +139,7 @@ pub fn run_app<D: WinitAppDriver + 'static>(
 
 pub fn run_app_with_handle<D: WinitAppDriver + 'static>(
     config: WinitRunnerConfig,
-    app: App,
+    app: Application,
     driver: D,
 ) -> Result<WebRunnerHandle, RunnerError> {
     run_app_with_event_loop_and_handle(EventLoop::new()?, config, app, driver)
@@ -148,9 +148,11 @@ pub fn run_app_with_handle<D: WinitAppDriver + 'static>(
 pub fn run_app_with_event_loop<D: WinitAppDriver + 'static>(
     event_loop: EventLoop,
     config: WinitRunnerConfig,
-    app: App,
+    mut app: Application,
     driver: D,
 ) -> Result<(), RunnerError> {
+    crate::assets::ensure_default_url_passthrough_resolver(&mut app)?;
+    crate::runner::font_catalog::prepare_bundled_font_assets(&mut app)?;
     let mut runner = WinitRunner::new_app(config, app, driver);
     runner.set_event_loop_proxy(event_loop.create_proxy());
     event_loop.run_app(runner)?;
@@ -160,9 +162,11 @@ pub fn run_app_with_event_loop<D: WinitAppDriver + 'static>(
 pub fn run_app_with_event_loop_and_handle<D: WinitAppDriver + 'static>(
     event_loop: EventLoop,
     config: WinitRunnerConfig,
-    app: App,
+    mut app: Application,
     driver: D,
 ) -> Result<WebRunnerHandle, RunnerError> {
+    crate::assets::ensure_default_url_passthrough_resolver(&mut app)?;
+    crate::runner::font_catalog::prepare_bundled_font_assets(&mut app)?;
     let mut runner = WinitRunner::new_app(config, app, driver);
     let proxy = event_loop.create_proxy();
     runner.set_event_loop_proxy(proxy.clone());
@@ -172,7 +176,7 @@ pub fn run_app_with_event_loop_and_handle<D: WinitAppDriver + 'static>(
 }
 
 impl<D: WinitAppDriver> WinitRunner<D> {
-    pub fn new_app(config: WinitRunnerConfig, app: App, driver: D) -> Self {
+    pub fn new_app(config: WinitRunnerConfig, app: Application, driver: D) -> Self {
         let mut app = app;
         let requested = app
             .global::<PlatformCapabilities>()
@@ -189,8 +193,6 @@ impl<D: WinitAppDriver> WinitRunner<D> {
 
         let dispatcher = WebDispatcher::new(caps.exec);
         app.set_global::<fret_runtime::DispatcherHandle>(dispatcher.handle());
-        crate::assets::ensure_default_url_passthrough_resolver(&mut app);
-
         Self {
             config,
             app,

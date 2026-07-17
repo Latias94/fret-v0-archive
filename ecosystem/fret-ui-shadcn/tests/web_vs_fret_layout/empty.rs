@@ -360,7 +360,7 @@ fn web_vs_fret_layout_empty_icon_geometry_matches_web() {
         let theme = Theme::global(&*cx.app).clone();
 
         fn mk_card(
-            cx: &mut fret_ui::ElementContext<'_, App>,
+            cx: &mut fret_ui::ElementContext<'_>,
             label: &'static str,
             title: &'static str,
             desc: &'static str,

@@ -1,12 +1,12 @@
 use fret_runtime::Model;
-use fret_ui::{Invalidation, UiHost};
+use fret_ui::Invalidation;
 
 use super::super::{
     FloatingAreaResponse, FloatingWindowChromeResponse, FloatingWindowResponse,
     UiWriterImUiFacadeExt,
 };
 
-pub(super) fn floating_window_is_open<H: UiHost, W: UiWriterImUiFacadeExt<H> + ?Sized>(
+pub(super) fn floating_window_is_open<H, W: UiWriterImUiFacadeExt<H> + ?Sized>(
     ui: &mut W,
     open: Option<&Model<bool>>,
 ) -> bool {

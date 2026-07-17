@@ -80,9 +80,9 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
             .trigger_test_id("ui-ai-code-block-language-trigger")
             .on_value_change({
                 let language = language.clone();
-                move |host, action_cx, value| {
-                    let _ = host.models_mut().update(&language, |v| *v = Some(value));
-                    host.notify(action_cx);
+                move |host, value| {
+                    let _ = host.update_model(&language, |v| *v = Some(value));
+                    host.notify();
                 }
             })
             .trigger(ui_ai::CodeBlockLanguageSelectorTrigger::new())

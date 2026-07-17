@@ -7,7 +7,7 @@ mod state;
 use std::sync::Arc;
 
 use fret_runtime::Model;
-use fret_ui::{ElementContext, Invalidation, UiHost};
+use fret_ui::{ElementContext, Invalidation};
 
 use super::{ResponseExt, SelectableOptions, UiWriterImUiFacadeExt};
 
@@ -15,8 +15,8 @@ pub(in crate::imui::multi_select) use interaction::apply_click;
 pub use state::ImUiMultiSelectState;
 
 /// Returns a controllable selection model for an immediate multi-select collection.
-pub fn multi_select_use_model<H: UiHost, K: Clone + 'static>(
-    cx: &mut ElementContext<'_, H>,
+pub fn multi_select_use_model<K: Clone + 'static>(
+    cx: &mut ElementContext<'_>,
     controlled: Option<Model<ImUiMultiSelectState<K>>>,
     default_value: impl FnOnce() -> ImUiMultiSelectState<K>,
 ) -> crate::primitives::controllable_state::ControllableModel<ImUiMultiSelectState<K>> {
@@ -24,7 +24,7 @@ pub fn multi_select_use_model<H: UiHost, K: Clone + 'static>(
 }
 
 pub(super) fn multi_selectable_with_options<
-    H: UiHost,
+    H,
     W: UiWriterImUiFacadeExt<H> + ?Sized,
     K: Clone + PartialEq + 'static,
 >(

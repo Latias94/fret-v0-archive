@@ -10,13 +10,13 @@ use fret_core::{
 };
 use fret_icons::IconId;
 use fret_runtime::{CommandId, Model};
-use fret_ui::action::{OnKeyDown, UiPointerActionHost};
+use fret_ui::action::{OnKeyDown, PointerActionCx};
 use fret_ui::element::{
     AnyElement, ContainerProps, ElementKind, FlexProps, LayoutStyle, Length, Overflow,
     PointerRegionProps, PressableA11y, PressableProps, SemanticsDecoration, TextAreaProps,
     TextInputProps, TextProps,
 };
-use fret_ui::{ElementContext, TextAreaStyle, TextInputStyle, Theme, UiHost};
+use fret_ui::{ElementContext, TextAreaStyle, TextInputStyle, Theme};
 use fret_ui_kit::command::ElementCommandGatingExt as _;
 use fret_ui_kit::declarative::action_hooks::ActionHooksExt as _;
 use fret_ui_kit::declarative::chrome::control_chrome_pressable_with_id_props;
@@ -395,7 +395,7 @@ impl InputGroup {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         // Treat textarea-driven groups as block layouts by default, matching the upstream shadcn
         // contract (`has-[>textarea]:h-auto`) and avoiding an "inline textarea" configuration that
         // would ignore block addon alignment.
@@ -563,7 +563,7 @@ impl InputGroup {
             let has_a11y_label = a11y_label.is_some();
             let control_registry = control_id.as_ref().map(|_| control_registry_model(cx));
             let dir = crate::direction::use_direction(cx, None);
-            let build_inline_addon = |cx: &mut ElementContext<'_, H>,
+            let build_inline_addon = |cx: &mut ElementContext<'_>,
                                       children: Vec<AnyElement>,
                                       is_start: bool,
                                       has_button: bool,
@@ -633,8 +633,7 @@ impl InputGroup {
                     let control_focus_target = control_focus_target.expect("control_focus_target");
 
                     Arc::new(
-                        move |host: &mut dyn UiPointerActionHost,
-                              _cx: fret_ui::action::ActionCx,
+                        move |host: &mut PointerActionCx<'_>,
                               down: fret_ui::action::PointerDownCx| {
                             if down.button == MouseButton::Left
                                 && down.hit_pressable_target.is_none()
@@ -647,9 +646,7 @@ impl InputGroup {
                 });
 
                 let on_move = Arc::new(
-                    move |host: &mut dyn UiPointerActionHost,
-                          _cx: fret_ui::action::ActionCx,
-                          _mv: fret_ui::action::PointerMoveCx| {
+                    move |host: &mut PointerActionCx<'_>, _mv: fret_ui::action::PointerMoveCx| {
                         // Upstream uses `cursor-text` for addons, even though they can be
                         // clickable for "focus the underlying input" behavior.
                         host.set_cursor_icon(CursorIcon::Text);
@@ -1344,7 +1341,7 @@ impl InputGroup {
     }
 }
 
-pub fn input_group<H: UiHost>(group: InputGroup) -> impl IntoUiElement<H> + use<H> {
+pub fn input_group(group: InputGroup) -> impl IntoUiElement {
     group
 }
 
@@ -1659,10 +1656,10 @@ impl InputGroup {
     /// down, skipping requests when the pointer-down hit-test target is (or is inside) a
     /// pressable subtree (e.g. an embedded button inside the addon).
     #[track_caller]
-    pub fn into_element_parts<H: UiHost>(
+    pub fn into_element_parts(
         self,
-        cx: &mut ElementContext<'_, H>,
-        parts: impl FnOnce(&mut ElementContext<'_, H>) -> Vec<InputGroupPart>,
+        cx: &mut ElementContext<'_>,
+        parts: impl FnOnce(&mut ElementContext<'_>) -> Vec<InputGroupPart>,
     ) -> AnyElement {
         let mut group = self;
         let parts = parts(cx);
@@ -1828,7 +1825,7 @@ impl InputGroupText {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app);
         let color = theme.color_token("muted-foreground");
 
@@ -1998,7 +1995,7 @@ impl InputGroupButton {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         cx.scope(|cx| {
             let (
                 bg,
@@ -2173,7 +2170,7 @@ impl InputGroupButton {
                     ..Default::default()
                 };
 
-                let content = move |cx: &mut ElementContext<'_, H>| {
+                let content = move |cx: &mut ElementContext<'_>| {
                     let icon_px = Px(16.0);
 
                     let mut row = Vec::new();
@@ -2270,12 +2267,12 @@ impl InputGroupButton {
 mod tests {
     use super::*;
 
-    use fret_app::App;
     use fret_core::{
         AppWindowId, MaterialService, Modifiers, MouseButton, PathCommand, PathConstraints, PathId,
         PathMetrics, PathService, PathStyle, Point, Px, Rect, Size as CoreSize, SvgId, SvgService,
         TextBlobId, TextConstraints, TextInput, TextMetrics, TextService,
     };
+    use fret_runtime::Application;
     use fret_runtime::Model;
     use fret_ui::element::{ElementKind, TextAreaProps, TextInputProps, TextProps};
     use fret_ui::tree::UiTree;
@@ -2463,7 +2460,7 @@ mod tests {
     #[test]
     fn input_group_parts_apply_placeholder_to_control() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
 
         fret_ui::elements::with_element_cx(&mut app, window, bounds(), "input_group_parts", |cx| {
@@ -2486,10 +2483,10 @@ mod tests {
     #[test]
     fn input_group_required_exposes_required_semantics_for_builtin_input() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
 
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
         let model: Model<String> = app.models_mut().insert(String::new());
@@ -2528,10 +2525,10 @@ mod tests {
     #[test]
     fn input_group_aria_invalid_exposes_invalid_semantics_for_builtin_input() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
 
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
         let model: Model<String> = app.models_mut().insert(String::new());
@@ -2570,7 +2567,7 @@ mod tests {
     #[test]
     fn input_group_block_layout_applies_invalid_to_builtin_input_control() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
 
         fret_ui::elements::with_element_cx(
@@ -2594,7 +2591,7 @@ mod tests {
     #[test]
     fn input_group_block_addon_rows_fill_width_for_auto_margins() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
 
         fret_ui::elements::with_element_cx(
@@ -2623,7 +2620,7 @@ mod tests {
     #[test]
     fn input_group_parts_apply_required_to_textarea_control() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
 
         fret_ui::elements::with_element_cx(
@@ -2648,7 +2645,7 @@ mod tests {
     #[test]
     fn input_group_parts_apply_invalid_to_textarea_control() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
 
         fret_ui::elements::with_element_cx(
@@ -2675,7 +2672,7 @@ mod tests {
     #[test]
     fn input_group_custom_control_stamps_group_control_test_id_and_a11y_label() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
 
         fret_ui::elements::with_element_cx(
@@ -2747,10 +2744,10 @@ mod tests {
     #[test]
     fn input_group_custom_control_exposes_invalid_semantics() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
 
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
         let bounds = bounds();
@@ -2793,7 +2790,7 @@ mod tests {
     #[test]
     fn input_group_parts_route_inline_addons_by_align_order() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
 
         fret_ui::elements::with_element_cx(
@@ -2832,7 +2829,7 @@ mod tests {
     #[test]
     fn input_group_stamps_group_role_even_without_test_id() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
 
         fret_ui::elements::with_element_cx(
@@ -2854,7 +2851,7 @@ mod tests {
     #[test]
     fn input_group_root_keeps_recipe_width_default_but_allows_caller_override() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
 
         fret_ui::elements::with_element_cx(
@@ -2888,10 +2885,10 @@ mod tests {
     #[test]
     fn input_group_inline_addon_click_to_focus_requests_focus_for_control() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
 
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let mut services = FakeServices;
@@ -2949,10 +2946,10 @@ mod tests {
     #[test]
     fn input_group_chrome_overlay_does_not_intercept_hit_test_for_control() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
 
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let mut services = FakeServices;
@@ -2998,7 +2995,7 @@ mod tests {
     #[test]
     fn input_group_disabled_addons_render_at_half_opacity_like_shadcn() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
 
         fret_ui::elements::with_element_cx(
@@ -3025,7 +3022,7 @@ mod tests {
     #[test]
     fn input_group_addons_scope_muted_foreground_for_current_color_parity() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
 
         fret_ui::elements::with_element_cx(
@@ -3053,7 +3050,7 @@ mod tests {
     #[test]
     fn input_group_button_content_attaches_foreground_without_wrapper() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
 
         fret_ui::elements::with_element_cx(
@@ -3084,7 +3081,7 @@ mod tests {
     #[test]
     fn input_group_button_derives_internal_test_ids() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
 
         fret_ui::elements::with_element_cx(
@@ -3126,7 +3123,7 @@ mod tests {
     #[test]
     fn input_group_text_stamps_test_id() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
 
         fret_ui::elements::with_element_cx(
@@ -3146,10 +3143,10 @@ mod tests {
     #[test]
     fn input_group_inline_addon_click_to_focus_skips_pressable_descendants() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
 
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let mut services = FakeServices;
@@ -3167,10 +3164,9 @@ mod tests {
             |cx| {
                 let seen = seen_pressable.clone();
                 let on_down = Arc::new(
-                    move |host: &mut dyn fret_ui::action::UiPointerActionHost,
-                          _cx: fret_ui::action::ActionCx,
+                    move |host: &mut fret_ui::action::PointerActionCx<'_>,
                           down: fret_ui::action::PointerDownCx| {
-                        let _ = host.models_mut().update(&seen, |v: &mut bool| {
+                        let _ = host.update_model(&seen, |v: &mut bool| {
                             *v = down.hit_pressable_target.is_some()
                         });
                         false
@@ -3336,10 +3332,10 @@ mod tests {
         use fret_ui_kit::declarative::transition::ticks_60hz_for_duration;
 
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
 
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let bounds = Rect::new(
@@ -3353,8 +3349,8 @@ mod tests {
         let always_paint_out: Rc<Cell<Option<bool>>> = Rc::new(Cell::new(None));
 
         fn render_frame(
-            ui: &mut UiTree<App>,
-            app: &mut App,
+            ui: &mut UiTree,
+            app: &mut Application,
             services: &mut dyn fret_core::UiServices,
             window: AppWindowId,
             bounds: Rect,

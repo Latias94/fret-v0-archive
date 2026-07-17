@@ -3,7 +3,6 @@ use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use fret::advanced::KernelApp;
 use fret::advanced::driver::{UiAppDriver, ViewElements};
 use fret::advanced::interop::embedded_viewport::{
     self as embedded, EmbeddedViewportUiAppDriverExt as _,
@@ -20,11 +19,11 @@ use fret_core::{
 };
 use fret_docking::{DockHostOptions, advanced as dock_advanced};
 use fret_render::{RenderTargetColorSpace, Renderer, WgpuContext};
+use fret_runtime::Application;
 use fret_runtime::{
     FrameId, Model, PlatformCapabilities, TickId, TimerToken, WindowHoverDetectionQuality,
 };
 use fret_ui::GlobalElementId;
-use fret_ui::action::{UiActionHostExt as _, UiFocusActionHost};
 use fret_ui::scroll::ScrollHandle;
 use fret_ui_editor::imui as editor_imui;
 use fret_ui_editor::theme::EditorThemePreset;
@@ -131,7 +130,7 @@ impl embedded::EmbeddedViewportView for ImUiEditorProofView {
 
     fn record_embedded_viewport(
         &mut self,
-        _app: &mut KernelApp,
+        _app: &mut Application,
         _window: AppWindowId,
         _context: &WgpuContext,
         _renderer: &mut Renderer,
@@ -170,7 +169,7 @@ pub fn run() -> anyhow::Result<()> {
     Ok(())
 }
 
-fn install_imui_editor_proof_theme(app: &mut KernelApp) {
+fn install_imui_editor_proof_theme(app: &mut Application) {
     // This proof owns a fixed editor-grade baseline. Do not route it through the generic shadcn
     // environment-sync lifecycle or the host can flip back to the OS light theme mid-run.
     shadcn::themes::apply_shadcn_new_york(app, EDITOR_HOST_BASE_COLOR, EDITOR_HOST_DEFAULT_SCHEME);
@@ -181,7 +180,7 @@ fn single_window_mode_enabled() -> bool {
     std::env::var_os(ENV_SINGLE_WINDOW).is_some_and(|v| !v.is_empty() && v != "0")
 }
 
-fn configure_single_window_caps_if_requested(app: &mut KernelApp) {
+fn configure_single_window_caps_if_requested(app: &mut Application) {
     if !single_window_mode_enabled() {
         return;
     }
@@ -197,7 +196,7 @@ fn configure_single_window_caps_if_requested(app: &mut KernelApp) {
 }
 
 impl View for ImUiEditorProofView {
-    fn init(app: &mut KernelApp, window: AppWindowId) -> Self {
+    fn init(app: &mut Application, window: AppWindowId) -> Self {
         embedded::ensure_models(app, window);
         if !single_window_mode_enabled() {
             workbench_shell::ensure_aux_window_requested(app, window);
@@ -219,7 +218,7 @@ impl View for ImUiEditorProofView {
 
 fn render_view<'a, Cx>(cx: &mut Cx) -> ViewElements
 where
-    Cx: ElementContextAccess<'a, KernelApp>,
+    Cx: ElementContextAccess<'a>,
 {
     let cx = cx.elements();
     let window = cx.window;
@@ -373,7 +372,7 @@ where
                     .min_h_0(),
             );
         }
-        let _ = render_cross_window_drag_preview_ghosts(ui.cx_mut());
+        let _ = render_cross_window_drag_preview_ghosts::<Application>(ui.cx_mut());
     })
 }
 
@@ -381,8 +380,8 @@ where
 mod tests {
     use super::*;
 
-    use fret_app::App;
     use fret_core::{AppWindowId, TextOverflow, TextWrap};
+    use fret_runtime::Application;
     use fret_ui::element::ElementKind;
     use fret_ui::elements;
     use fret_ui_editor::primitives::EditSessionOutcome;
@@ -570,7 +569,7 @@ mod tests {
     #[test]
     fn proof_drag_preview_card_uses_single_line_text_roles() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let card = elements::with_element_cx(&mut app, window, test_bounds(), "test", |cx| {
             proof_drag_preview_card(
                 Arc::from("Material asset"),

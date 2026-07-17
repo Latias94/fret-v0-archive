@@ -1,5 +1,5 @@
 use fret_ui::element::AnyElement;
-use fret_ui::{ElementContext, ElementContextAccess, UiHost};
+use fret_ui::{ElementContext, ElementContextAccess};
 use fret_ui_kit::{IntoUiElement, UiBuilder};
 
 use crate::alert_dialog::AlertDialog;
@@ -9,27 +9,27 @@ use crate::popover::Popover;
 use crate::sheet::Sheet;
 
 pub trait PopoverUiBuilderExt {
-    fn into_element<H: UiHost, TTrigger, TContent>(
+    fn into_element<TTrigger, TContent>(
         self,
-        cx: &mut ElementContext<'_, H>,
-        trigger: impl FnOnce(&mut ElementContext<'_, H>) -> TTrigger,
-        content: impl FnOnce(&mut ElementContext<'_, H>) -> TContent,
+        cx: &mut ElementContext<'_>,
+        trigger: impl FnOnce(&mut ElementContext<'_>) -> TTrigger,
+        content: impl FnOnce(&mut ElementContext<'_>) -> TContent,
     ) -> AnyElement
     where
-        TTrigger: IntoUiElement<H>,
-        TContent: IntoUiElement<H>;
+        TTrigger: IntoUiElement,
+        TContent: IntoUiElement;
 }
 
 impl PopoverUiBuilderExt for UiBuilder<Popover> {
-    fn into_element<H: UiHost, TTrigger, TContent>(
+    fn into_element<TTrigger, TContent>(
         self,
-        cx: &mut ElementContext<'_, H>,
-        trigger: impl FnOnce(&mut ElementContext<'_, H>) -> TTrigger,
-        content: impl FnOnce(&mut ElementContext<'_, H>) -> TContent,
+        cx: &mut ElementContext<'_>,
+        trigger: impl FnOnce(&mut ElementContext<'_>) -> TTrigger,
+        content: impl FnOnce(&mut ElementContext<'_>) -> TContent,
     ) -> AnyElement
     where
-        TTrigger: IntoUiElement<H>,
-        TContent: IntoUiElement<H>,
+        TTrigger: IntoUiElement,
+        TContent: IntoUiElement,
     {
         self.build().into_element_with(
             cx,
@@ -40,38 +40,38 @@ impl PopoverUiBuilderExt for UiBuilder<Popover> {
 }
 
 pub trait DialogUiBuilderExt {
-    fn into_element<H: UiHost, TTrigger, TContent>(
+    fn into_element<TTrigger, TContent>(
         self,
-        cx: &mut ElementContext<'_, H>,
-        trigger: impl FnOnce(&mut ElementContext<'_, H>) -> TTrigger,
-        content: impl FnOnce(&mut ElementContext<'_, H>) -> TContent,
+        cx: &mut ElementContext<'_>,
+        trigger: impl FnOnce(&mut ElementContext<'_>) -> TTrigger,
+        content: impl FnOnce(&mut ElementContext<'_>) -> TContent,
     ) -> AnyElement
     where
-        TTrigger: IntoUiElement<H>,
-        TContent: IntoUiElement<H>;
+        TTrigger: IntoUiElement,
+        TContent: IntoUiElement;
 
-    fn into_element_in<'a, H: UiHost + 'a, Cx, TTrigger, TContent>(
+    fn into_element_in<'a, Cx, TTrigger, TContent>(
         self,
         cx: &mut Cx,
-        trigger: impl FnOnce(&mut ElementContext<'_, H>) -> TTrigger,
-        content: impl FnOnce(&mut ElementContext<'_, H>) -> TContent,
+        trigger: impl FnOnce(&mut ElementContext<'_>) -> TTrigger,
+        content: impl FnOnce(&mut ElementContext<'_>) -> TContent,
     ) -> AnyElement
     where
-        Cx: ElementContextAccess<'a, H>,
-        TTrigger: IntoUiElement<H>,
-        TContent: IntoUiElement<H>;
+        Cx: ElementContextAccess<'a>,
+        TTrigger: IntoUiElement,
+        TContent: IntoUiElement;
 }
 
 impl DialogUiBuilderExt for UiBuilder<Dialog> {
-    fn into_element<H: UiHost, TTrigger, TContent>(
+    fn into_element<TTrigger, TContent>(
         self,
-        cx: &mut ElementContext<'_, H>,
-        trigger: impl FnOnce(&mut ElementContext<'_, H>) -> TTrigger,
-        content: impl FnOnce(&mut ElementContext<'_, H>) -> TContent,
+        cx: &mut ElementContext<'_>,
+        trigger: impl FnOnce(&mut ElementContext<'_>) -> TTrigger,
+        content: impl FnOnce(&mut ElementContext<'_>) -> TContent,
     ) -> AnyElement
     where
-        TTrigger: IntoUiElement<H>,
-        TContent: IntoUiElement<H>,
+        TTrigger: IntoUiElement,
+        TContent: IntoUiElement,
     {
         self.build().into_element(
             cx,
@@ -80,16 +80,16 @@ impl DialogUiBuilderExt for UiBuilder<Dialog> {
         )
     }
 
-    fn into_element_in<'a, H: UiHost + 'a, Cx, TTrigger, TContent>(
+    fn into_element_in<'a, Cx, TTrigger, TContent>(
         self,
         cx: &mut Cx,
-        trigger: impl FnOnce(&mut ElementContext<'_, H>) -> TTrigger,
-        content: impl FnOnce(&mut ElementContext<'_, H>) -> TContent,
+        trigger: impl FnOnce(&mut ElementContext<'_>) -> TTrigger,
+        content: impl FnOnce(&mut ElementContext<'_>) -> TContent,
     ) -> AnyElement
     where
-        Cx: ElementContextAccess<'a, H>,
-        TTrigger: IntoUiElement<H>,
-        TContent: IntoUiElement<H>,
+        Cx: ElementContextAccess<'a>,
+        TTrigger: IntoUiElement,
+        TContent: IntoUiElement,
     {
         self.build().into_element_in(
             cx,
@@ -100,38 +100,38 @@ impl DialogUiBuilderExt for UiBuilder<Dialog> {
 }
 
 pub trait AlertDialogUiBuilderExt {
-    fn into_element<H: UiHost, TTrigger, TContent>(
+    fn into_element<TTrigger, TContent>(
         self,
-        cx: &mut ElementContext<'_, H>,
-        trigger: impl FnOnce(&mut ElementContext<'_, H>) -> TTrigger,
-        content: impl FnOnce(&mut ElementContext<'_, H>) -> TContent,
+        cx: &mut ElementContext<'_>,
+        trigger: impl FnOnce(&mut ElementContext<'_>) -> TTrigger,
+        content: impl FnOnce(&mut ElementContext<'_>) -> TContent,
     ) -> AnyElement
     where
-        TTrigger: IntoUiElement<H>,
-        TContent: IntoUiElement<H>;
+        TTrigger: IntoUiElement,
+        TContent: IntoUiElement;
 
-    fn into_element_in<'a, H: UiHost + 'a, Cx, TTrigger, TContent>(
+    fn into_element_in<'a, Cx, TTrigger, TContent>(
         self,
         cx: &mut Cx,
-        trigger: impl FnOnce(&mut ElementContext<'_, H>) -> TTrigger,
-        content: impl FnOnce(&mut ElementContext<'_, H>) -> TContent,
+        trigger: impl FnOnce(&mut ElementContext<'_>) -> TTrigger,
+        content: impl FnOnce(&mut ElementContext<'_>) -> TContent,
     ) -> AnyElement
     where
-        Cx: ElementContextAccess<'a, H>,
-        TTrigger: IntoUiElement<H>,
-        TContent: IntoUiElement<H>;
+        Cx: ElementContextAccess<'a>,
+        TTrigger: IntoUiElement,
+        TContent: IntoUiElement;
 }
 
 impl AlertDialogUiBuilderExt for UiBuilder<AlertDialog> {
-    fn into_element<H: UiHost, TTrigger, TContent>(
+    fn into_element<TTrigger, TContent>(
         self,
-        cx: &mut ElementContext<'_, H>,
-        trigger: impl FnOnce(&mut ElementContext<'_, H>) -> TTrigger,
-        content: impl FnOnce(&mut ElementContext<'_, H>) -> TContent,
+        cx: &mut ElementContext<'_>,
+        trigger: impl FnOnce(&mut ElementContext<'_>) -> TTrigger,
+        content: impl FnOnce(&mut ElementContext<'_>) -> TContent,
     ) -> AnyElement
     where
-        TTrigger: IntoUiElement<H>,
-        TContent: IntoUiElement<H>,
+        TTrigger: IntoUiElement,
+        TContent: IntoUiElement,
     {
         self.build().into_element(
             cx,
@@ -140,16 +140,16 @@ impl AlertDialogUiBuilderExt for UiBuilder<AlertDialog> {
         )
     }
 
-    fn into_element_in<'a, H: UiHost + 'a, Cx, TTrigger, TContent>(
+    fn into_element_in<'a, Cx, TTrigger, TContent>(
         self,
         cx: &mut Cx,
-        trigger: impl FnOnce(&mut ElementContext<'_, H>) -> TTrigger,
-        content: impl FnOnce(&mut ElementContext<'_, H>) -> TContent,
+        trigger: impl FnOnce(&mut ElementContext<'_>) -> TTrigger,
+        content: impl FnOnce(&mut ElementContext<'_>) -> TContent,
     ) -> AnyElement
     where
-        Cx: ElementContextAccess<'a, H>,
-        TTrigger: IntoUiElement<H>,
-        TContent: IntoUiElement<H>,
+        Cx: ElementContextAccess<'a>,
+        TTrigger: IntoUiElement,
+        TContent: IntoUiElement,
     {
         self.build().into_element_in(
             cx,
@@ -160,38 +160,38 @@ impl AlertDialogUiBuilderExt for UiBuilder<AlertDialog> {
 }
 
 pub trait SheetUiBuilderExt {
-    fn into_element<H: UiHost, TTrigger, TContent>(
+    fn into_element<TTrigger, TContent>(
         self,
-        cx: &mut ElementContext<'_, H>,
-        trigger: impl FnOnce(&mut ElementContext<'_, H>) -> TTrigger,
-        content: impl FnOnce(&mut ElementContext<'_, H>) -> TContent,
+        cx: &mut ElementContext<'_>,
+        trigger: impl FnOnce(&mut ElementContext<'_>) -> TTrigger,
+        content: impl FnOnce(&mut ElementContext<'_>) -> TContent,
     ) -> AnyElement
     where
-        TTrigger: IntoUiElement<H>,
-        TContent: IntoUiElement<H>;
+        TTrigger: IntoUiElement,
+        TContent: IntoUiElement;
 
-    fn into_element_in<'a, H: UiHost + 'a, Cx, TTrigger, TContent>(
+    fn into_element_in<'a, Cx, TTrigger, TContent>(
         self,
         cx: &mut Cx,
-        trigger: impl FnOnce(&mut ElementContext<'_, H>) -> TTrigger,
-        content: impl FnOnce(&mut ElementContext<'_, H>) -> TContent,
+        trigger: impl FnOnce(&mut ElementContext<'_>) -> TTrigger,
+        content: impl FnOnce(&mut ElementContext<'_>) -> TContent,
     ) -> AnyElement
     where
-        Cx: ElementContextAccess<'a, H>,
-        TTrigger: IntoUiElement<H>,
-        TContent: IntoUiElement<H>;
+        Cx: ElementContextAccess<'a>,
+        TTrigger: IntoUiElement,
+        TContent: IntoUiElement;
 }
 
 impl SheetUiBuilderExt for UiBuilder<Sheet> {
-    fn into_element<H: UiHost, TTrigger, TContent>(
+    fn into_element<TTrigger, TContent>(
         self,
-        cx: &mut ElementContext<'_, H>,
-        trigger: impl FnOnce(&mut ElementContext<'_, H>) -> TTrigger,
-        content: impl FnOnce(&mut ElementContext<'_, H>) -> TContent,
+        cx: &mut ElementContext<'_>,
+        trigger: impl FnOnce(&mut ElementContext<'_>) -> TTrigger,
+        content: impl FnOnce(&mut ElementContext<'_>) -> TContent,
     ) -> AnyElement
     where
-        TTrigger: IntoUiElement<H>,
-        TContent: IntoUiElement<H>,
+        TTrigger: IntoUiElement,
+        TContent: IntoUiElement,
     {
         self.build().into_element(
             cx,
@@ -200,16 +200,16 @@ impl SheetUiBuilderExt for UiBuilder<Sheet> {
         )
     }
 
-    fn into_element_in<'a, H: UiHost + 'a, Cx, TTrigger, TContent>(
+    fn into_element_in<'a, Cx, TTrigger, TContent>(
         self,
         cx: &mut Cx,
-        trigger: impl FnOnce(&mut ElementContext<'_, H>) -> TTrigger,
-        content: impl FnOnce(&mut ElementContext<'_, H>) -> TContent,
+        trigger: impl FnOnce(&mut ElementContext<'_>) -> TTrigger,
+        content: impl FnOnce(&mut ElementContext<'_>) -> TContent,
     ) -> AnyElement
     where
-        Cx: ElementContextAccess<'a, H>,
-        TTrigger: IntoUiElement<H>,
-        TContent: IntoUiElement<H>,
+        Cx: ElementContextAccess<'a>,
+        TTrigger: IntoUiElement,
+        TContent: IntoUiElement,
     {
         self.build().into_element_in(
             cx,
@@ -220,38 +220,38 @@ impl SheetUiBuilderExt for UiBuilder<Sheet> {
 }
 
 pub trait DrawerUiBuilderExt {
-    fn into_element<H: UiHost, TTrigger, TContent>(
+    fn into_element<TTrigger, TContent>(
         self,
-        cx: &mut ElementContext<'_, H>,
-        trigger: impl FnOnce(&mut ElementContext<'_, H>) -> TTrigger,
-        content: impl FnOnce(&mut ElementContext<'_, H>) -> TContent,
+        cx: &mut ElementContext<'_>,
+        trigger: impl FnOnce(&mut ElementContext<'_>) -> TTrigger,
+        content: impl FnOnce(&mut ElementContext<'_>) -> TContent,
     ) -> AnyElement
     where
-        TTrigger: IntoUiElement<H>,
-        TContent: IntoUiElement<H>;
+        TTrigger: IntoUiElement,
+        TContent: IntoUiElement;
 
-    fn into_element_in<'a, H: UiHost + 'a, Cx, TTrigger, TContent>(
+    fn into_element_in<'a, Cx, TTrigger, TContent>(
         self,
         cx: &mut Cx,
-        trigger: impl FnOnce(&mut ElementContext<'_, H>) -> TTrigger,
-        content: impl FnOnce(&mut ElementContext<'_, H>) -> TContent,
+        trigger: impl FnOnce(&mut ElementContext<'_>) -> TTrigger,
+        content: impl FnOnce(&mut ElementContext<'_>) -> TContent,
     ) -> AnyElement
     where
-        Cx: ElementContextAccess<'a, H>,
-        TTrigger: IntoUiElement<H>,
-        TContent: IntoUiElement<H>;
+        Cx: ElementContextAccess<'a>,
+        TTrigger: IntoUiElement,
+        TContent: IntoUiElement;
 }
 
 impl DrawerUiBuilderExt for UiBuilder<Drawer> {
-    fn into_element<H: UiHost, TTrigger, TContent>(
+    fn into_element<TTrigger, TContent>(
         self,
-        cx: &mut ElementContext<'_, H>,
-        trigger: impl FnOnce(&mut ElementContext<'_, H>) -> TTrigger,
-        content: impl FnOnce(&mut ElementContext<'_, H>) -> TContent,
+        cx: &mut ElementContext<'_>,
+        trigger: impl FnOnce(&mut ElementContext<'_>) -> TTrigger,
+        content: impl FnOnce(&mut ElementContext<'_>) -> TContent,
     ) -> AnyElement
     where
-        TTrigger: IntoUiElement<H>,
-        TContent: IntoUiElement<H>,
+        TTrigger: IntoUiElement,
+        TContent: IntoUiElement,
     {
         self.build().into_element(
             cx,
@@ -260,16 +260,16 @@ impl DrawerUiBuilderExt for UiBuilder<Drawer> {
         )
     }
 
-    fn into_element_in<'a, H: UiHost + 'a, Cx, TTrigger, TContent>(
+    fn into_element_in<'a, Cx, TTrigger, TContent>(
         self,
         cx: &mut Cx,
-        trigger: impl FnOnce(&mut ElementContext<'_, H>) -> TTrigger,
-        content: impl FnOnce(&mut ElementContext<'_, H>) -> TContent,
+        trigger: impl FnOnce(&mut ElementContext<'_>) -> TTrigger,
+        content: impl FnOnce(&mut ElementContext<'_>) -> TContent,
     ) -> AnyElement
     where
-        Cx: ElementContextAccess<'a, H>,
-        TTrigger: IntoUiElement<H>,
-        TContent: IntoUiElement<H>,
+        Cx: ElementContextAccess<'a>,
+        TTrigger: IntoUiElement,
+        TContent: IntoUiElement,
     {
         self.build().into_element_in(
             cx,

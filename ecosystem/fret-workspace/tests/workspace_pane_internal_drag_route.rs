@@ -1,12 +1,12 @@
 use std::sync::Arc;
 
-use fret_app::App;
 use fret_core::{
     AppWindowId, Event, FrameId, InternalDragEvent, InternalDragKind, Modifiers, MouseButton,
     MouseButtons, PathCommand, PathConstraints, PathId, PathMetrics, PathService, PathStyle, Point,
     PointerEvent, PointerId, PointerType, Px, Rect, Scene, Size as CoreSize, SvgId, SvgService,
     TextBlobId, TextConstraints, TextMetrics, TextService,
 };
+use fret_runtime::Application;
 use fret_runtime::{CommandId, Effect, TickId};
 use fret_ui::element::{ContainerProps, FlexProps, LayoutStyle, Length, MainAlign};
 use fret_ui::tree::UiTree;
@@ -83,8 +83,8 @@ fn fill_layout() -> LayoutStyle {
 }
 
 fn render_frame(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     window: AppWindowId,
     bounds: Rect,
@@ -103,7 +103,7 @@ fn render_frame(
         move |cx| {
             cx.observe_model(&window_layout, fret_ui::Invalidation::Layout);
 
-            let mut render_pane = |cx: &mut fret_ui::ElementContext<'_, App>,
+            let mut render_pane = |cx: &mut fret_ui::ElementContext<'_>,
                                    _pane: &WorkspacePaneLayout,
                                    _is_active: bool,
                                    _tab_drag| {
@@ -131,8 +131,8 @@ fn render_frame(
 }
 
 fn render_frame_with_tabs(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     window: AppWindowId,
     bounds: Rect,
@@ -152,7 +152,7 @@ fn render_frame_with_tabs(
             cx.observe_model(&window_layout, fret_ui::Invalidation::Layout);
 
             let mut render_pane =
-                |cx: &mut fret_ui::ElementContext<'_, App>,
+                |cx: &mut fret_ui::ElementContext<'_>,
                  pane: &WorkspacePaneLayout,
                  _is_active: bool,
                  tab_drag| {
@@ -202,7 +202,7 @@ fn render_frame_with_tabs(
     ui.paint_all(app, services, bounds, &mut scene, 1.0);
 }
 
-fn find_bounds_by_test_id(ui: &UiTree<App>, test_id: &str) -> Rect {
+fn find_bounds_by_test_id(ui: &UiTree, test_id: &str) -> Rect {
     let snap = ui.semantics_snapshot().expect("semantics snapshot").clone();
     snap.nodes
         .iter()
@@ -218,7 +218,7 @@ fn center(bounds: Rect) -> Point {
     )
 }
 
-fn take_dispatched_commands(app: &mut App) -> Vec<CommandId> {
+fn take_dispatched_commands(app: &mut Application) -> Vec<CommandId> {
     app.flush_effects()
         .into_iter()
         .filter_map(|e| match e {
@@ -234,8 +234,8 @@ fn take_dispatched_commands(app: &mut App) -> Vec<CommandId> {
 #[test]
 fn workspace_pane_tree_installs_workspace_tab_drag_route_anchor() {
     let window = AppWindowId::default();
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
 
@@ -267,8 +267,8 @@ fn workspace_pane_tree_installs_workspace_tab_drag_route_anchor() {
 #[test]
 fn workspace_root_drop_after_tab_pointer_up_dispatches_split_and_move() {
     let window = AppWindowId::default();
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
 

@@ -8,12 +8,12 @@
 //! internal `Model<bool>` stored in element state and initialized once.
 
 use fret_runtime::Model;
-use fret_ui::{ElementContext, UiHost};
+use fret_ui::ElementContext;
 
 /// Returns an open-state model that behaves like Radix `useControllableState` (`open` /
 /// `defaultOpen`).
-pub fn open_use_model<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn open_use_model(
+    cx: &mut ElementContext<'_>,
     controlled: Option<Model<bool>>,
     default_open: impl FnOnce() -> bool,
 ) -> crate::primitives::controllable_state::ControllableModel<bool> {
@@ -26,12 +26,12 @@ mod tests {
 
     use std::cell::Cell;
 
-    use fret_app::App;
     use fret_core::{
         AppWindowId, PathCommand, PathConstraints, PathId, PathMetrics, PathService, PathStyle,
         Point, Px, Rect, Size, SvgId, SvgService, TextBlobId, TextConstraints, TextInput,
         TextMetrics, TextService,
     };
+    use fret_runtime::Application;
     use fret_runtime::{FrameId, TickId};
     use fret_ui::UiTree;
 
@@ -42,7 +42,7 @@ mod tests {
         )
     }
 
-    fn bump_frame(app: &mut App) {
+    fn bump_frame(app: &mut Application) {
         app.set_tick_id(TickId(app.tick_id().0.saturating_add(1)));
         app.set_frame_id(FrameId(app.frame_id().0.saturating_add(1)));
     }
@@ -107,8 +107,8 @@ mod tests {
     #[test]
     fn open_use_model_creates_one_internal_model_and_reuses_it() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let b = bounds();
 
@@ -116,7 +116,7 @@ mod tests {
         let model_id_out = Cell::new(None);
         let mut services = FakeServices::default();
 
-        let render = |ui: &mut UiTree<App>, app: &mut App, services: &mut FakeServices| {
+        let render = |ui: &mut UiTree, app: &mut Application, services: &mut FakeServices| {
             bump_frame(app);
             let called = &called;
             let model_id_out = &model_id_out;

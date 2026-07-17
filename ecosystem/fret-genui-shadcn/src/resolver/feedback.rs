@@ -1,7 +1,7 @@
 use fret_genui_core::props::ResolvedProps;
 use fret_genui_core::spec::ElementKey;
+use fret_ui::ElementContext;
 use fret_ui::element::AnyElement;
-use fret_ui::{ElementContext, UiHost};
 use fret_ui_shadcn::facade as shadcn;
 
 use super::ShadcnResolver;
@@ -24,9 +24,9 @@ fn parse_f32(v: Option<&serde_json::Value>) -> Option<f32> {
 }
 
 impl ShadcnResolver {
-    pub(super) fn render_alert<H: UiHost>(
+    pub(super) fn render_alert(
         &mut self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         _key: &ElementKey,
         props: &ResolvedProps,
         children: Vec<AnyElement>,
@@ -61,9 +61,9 @@ impl ShadcnResolver {
         shadcn::Alert::new(out).variant(variant).into_element(cx)
     }
 
-    pub(super) fn render_spinner<H: UiHost>(
+    pub(super) fn render_spinner(
         &mut self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         props: &ResolvedProps,
         children: Vec<AnyElement>,
     ) -> AnyElement {
@@ -98,9 +98,9 @@ impl ShadcnResolver {
         }
     }
 
-    pub(super) fn render_skeleton<H: UiHost>(
+    pub(super) fn render_skeleton(
         &mut self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         props: &ResolvedProps,
         children: Vec<AnyElement>,
     ) -> AnyElement {
@@ -150,9 +150,9 @@ impl ShadcnResolver {
         }
     }
 
-    pub(super) fn render_progress<H: UiHost>(
+    pub(super) fn render_progress(
         &mut self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         key: &ElementKey,
         props: &ResolvedProps,
         children: Vec<AnyElement>,

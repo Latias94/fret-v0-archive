@@ -7,9 +7,9 @@
 use std::sync::Arc;
 
 use fret_core::MouseButton;
+use fret_ui::ElementContext;
 use fret_ui::action::{OnPinchGesture, OnPointerDown, OnWheel};
 use fret_ui::element::{AnyElement, PointerRegionProps};
-use fret_ui::{ElementContext, UiHost};
 
 #[derive(Debug, Clone)]
 pub struct CanvasInputExemptRegionProps {
@@ -53,10 +53,10 @@ impl CanvasInputExemptRegionProps {
 /// - set `block_wheel` to prevent wheel-driven pan/zoom while hovering the region,
 /// - set `block_pan_button` to prevent middle-drag pan capture within the region.
 #[track_caller]
-pub fn canvas_input_exempt_region<H: UiHost, I>(
-    cx: &mut ElementContext<'_, H>,
+pub fn canvas_input_exempt_region<I>(
+    cx: &mut ElementContext<'_>,
     props: CanvasInputExemptRegionProps,
-    f: impl FnOnce(&mut ElementContext<'_, H>) -> I,
+    f: impl FnOnce(&mut ElementContext<'_>) -> I,
 ) -> AnyElement
 where
     I: IntoIterator<Item = AnyElement>,
@@ -67,17 +67,17 @@ where
 
     cx.pointer_region(props.pointer_region, move |cx| {
         if block_wheel {
-            let on_wheel: OnWheel = Arc::new(move |_host, _cx, _wheel| true);
+            let on_wheel: OnWheel = Arc::new(move |_cx, _wheel| true);
             cx.pointer_region_on_wheel(on_wheel);
         }
 
         if block_pinch {
-            let on_pinch: OnPinchGesture = Arc::new(move |_host, _cx, _pinch| true);
+            let on_pinch: OnPinchGesture = Arc::new(move |_cx, _pinch| true);
             cx.pointer_region_on_pinch_gesture(on_pinch);
         }
 
         if let Some(btn) = block_pan_button {
-            let on_down: OnPointerDown = Arc::new(move |_host, _cx, down| down.button == btn);
+            let on_down: OnPointerDown = Arc::new(move |_cx, down| down.button == btn);
             cx.pointer_region_add_on_pointer_down(on_down);
         }
 

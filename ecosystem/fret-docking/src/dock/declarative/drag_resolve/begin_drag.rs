@@ -1,5 +1,4 @@
 use fret_core::{AppWindowId, Modifiers, Point, PointerId};
-use fret_ui::UiHost;
 
 use super::super::super::host_frame::begin_cross_window_dock_drag;
 use super::super::super::manager::DockManager;
@@ -8,8 +7,8 @@ use super::super::interaction::{DeclarativePendingDockDrag, DeclarativePendingDo
 
 // This file owns declarative docking cross-window drag-session payload startup.
 
-pub(in crate::dock::declarative) fn begin_declarative_panel_drag<H: UiHost>(
-    app: &mut H,
+pub(in crate::dock::declarative) fn begin_declarative_panel_drag(
+    app: &mut fret_runtime::Application,
     window: AppWindowId,
     pointer_id: PointerId,
     pending: DeclarativePendingDockDrag,
@@ -17,8 +16,13 @@ pub(in crate::dock::declarative) fn begin_declarative_panel_drag<H: UiHost>(
     modifiers: Modifiers,
 ) {
     let settings = app
-        .global::<fret_runtime::DockingInteractionSettings>()
-        .copied()
+        .read_optional_resource(
+            app.app_scope(),
+            fret_runtime::ui_resources::DOCKING_INTERACTION_SETTINGS,
+            |settings| *settings,
+        )
+        .ok()
+        .flatten()
         .unwrap_or_default();
     let wants_dock_previews = settings.drag_inversion.wants_dock_previews(modifiers);
     let grab_offset = pending.grab_offset;
@@ -42,8 +46,8 @@ pub(in crate::dock::declarative) fn begin_declarative_panel_drag<H: UiHost>(
     );
 }
 
-pub(in crate::dock::declarative) fn begin_declarative_tabs_group_drag<H: UiHost>(
-    app: &mut H,
+pub(in crate::dock::declarative) fn begin_declarative_tabs_group_drag(
+    app: &mut fret_runtime::Application,
     window: AppWindowId,
     pointer_id: PointerId,
     pending: DeclarativePendingDockTabsDrag,
@@ -51,8 +55,13 @@ pub(in crate::dock::declarative) fn begin_declarative_tabs_group_drag<H: UiHost>
     modifiers: Modifiers,
 ) {
     let settings = app
-        .global::<fret_runtime::DockingInteractionSettings>()
-        .copied()
+        .read_optional_resource(
+            app.app_scope(),
+            fret_runtime::ui_resources::DOCKING_INTERACTION_SETTINGS,
+            |settings| *settings,
+        )
+        .ok()
+        .flatten()
         .unwrap_or_default();
     let wants_dock_previews = settings.drag_inversion.wants_dock_previews(modifiers);
     let (tabs, active) = app

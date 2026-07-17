@@ -1,5 +1,6 @@
-use fret_runtime::{Model, ModelStore};
-use fret_ui::{ElementContext, UiHost};
+use fret_runtime::{Application, Model, ModelStore};
+use fret_ui::ElementContext;
+use fret_ui::action::ActionCx;
 
 use super::{controller::DndControllerService, registry::DndRegistryService};
 
@@ -19,7 +20,7 @@ struct DndServiceModelGlobal {
     model: Option<DndServiceModel>,
 }
 
-pub fn dnd_service_model_global<H: UiHost>(app: &mut H) -> DndServiceModel {
+pub fn dnd_service_model_global(app: &mut Application) -> DndServiceModel {
     app.with_global_mut_untracked(DndServiceModelGlobal::default, |st, app| {
         if let Some(model) = st.model.clone() {
             return model;
@@ -33,7 +34,7 @@ pub fn dnd_service_model_global<H: UiHost>(app: &mut H) -> DndServiceModel {
     })
 }
 
-pub fn dnd_service_model<H: UiHost>(cx: &mut ElementContext<'_, H>) -> DndServiceModel {
+pub fn dnd_service_model(cx: &mut ElementContext<'_>) -> DndServiceModel {
     dnd_service_model_global(cx.app)
 }
 
@@ -51,4 +52,20 @@ pub(crate) fn read_dnd<R>(
     f: impl FnOnce(&DndService) -> R,
 ) -> Option<R> {
     models.read(&svc.model, f).ok()
+}
+
+pub(crate) fn read_dnd_action<R>(
+    action_cx: &ActionCx<'_>,
+    svc: &DndServiceModel,
+    f: impl FnOnce(&DndService) -> R,
+) -> Option<R> {
+    action_cx.read_model(&svc.model, f)
+}
+
+pub(crate) fn update_dnd_action<R>(
+    action_cx: &mut ActionCx<'_>,
+    svc: &DndServiceModel,
+    f: impl FnOnce(&mut DndService) -> R,
+) -> Option<R> {
+    action_cx.update_model(&svc.model, f)
 }

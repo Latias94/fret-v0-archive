@@ -33,7 +33,7 @@ fn hit_test_respects_rounded_overflow_clip_under_render_transform() {
         delta: Point,
     }
 
-    impl<H: UiHost> Widget<H> for RoundedClipTranslatedWidget {
+    impl Widget for RoundedClipTranslatedWidget {
         fn render_transform(&self, _bounds: Rect) -> Option<Transform2D> {
             Some(Transform2D::translation(self.delta))
         }
@@ -125,7 +125,7 @@ fn paint_cache_replays_subtree_ops_when_clean() {
 
 struct TransparentOverlay;
 
-impl<H: UiHost> Widget<H> for TransparentOverlay {
+impl Widget for TransparentOverlay {
     fn hit_test(&self, _bounds: Rect, _position: Point) -> bool {
         false
     }
@@ -226,7 +226,7 @@ fn overlay_render_transform_affects_hit_testing_and_event_coordinates() {
         delta: Point,
     }
 
-    impl<H: UiHost> Widget<H> for TransformOverlayRoot {
+    impl Widget for TransformOverlayRoot {
         fn render_transform(&self, _bounds: Rect) -> Option<Transform2D> {
             Some(Transform2D::translation(self.delta))
         }
@@ -235,7 +235,7 @@ fn overlay_render_transform_affects_hit_testing_and_event_coordinates() {
             false
         }
 
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let Some(&child) = cx.children.first() else {
                 return cx.available;
             };
@@ -244,7 +244,7 @@ fn overlay_render_transform_affects_hit_testing_and_event_coordinates() {
             cx.available
         }
 
-        fn paint(&mut self, cx: &mut PaintCx<'_, H>) {
+        fn paint(&mut self, cx: &mut PaintCx<'_>) {
             let Some(&child) = cx.children.first() else {
                 return;
             };
@@ -258,8 +258,8 @@ fn overlay_render_transform_affects_hit_testing_and_event_coordinates() {
         last_pos: Model<Point>,
     }
 
-    impl<H: UiHost> Widget<H> for RecordOverlayClicks {
-        fn event(&mut self, cx: &mut EventCx<'_, H>, event: &Event) {
+    impl Widget for RecordOverlayClicks {
+        fn event(&mut self, cx: &mut EventCx<'_>, event: &Event) {
             match event {
                 Event::Pointer(PointerEvent::Down { position, .. }) => {
                     let _ = cx
@@ -385,8 +385,8 @@ fn modal_barrier_blocks_underlay_pointer_events_even_when_modal_root_is_pointer_
         down: Model<u32>,
     }
 
-    impl<H: UiHost> Widget<H> for CountDown {
-        fn event(&mut self, cx: &mut EventCx<'_, H>, event: &Event) {
+    impl Widget for CountDown {
+        fn event(&mut self, cx: &mut EventCx<'_>, event: &Event) {
             if matches!(event, Event::Pointer(PointerEvent::Down { .. })) {
                 let _ = cx
                     .app
@@ -396,7 +396,7 @@ fn modal_barrier_blocks_underlay_pointer_events_even_when_modal_root_is_pointer_
             }
         }
 
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             cx.available
         }
     }
@@ -405,12 +405,12 @@ fn modal_barrier_blocks_underlay_pointer_events_even_when_modal_root_is_pointer_
         down: Model<u32>,
     }
 
-    impl<H: UiHost> Widget<H> for PointerTransparentModalRoot {
+    impl Widget for PointerTransparentModalRoot {
         fn hit_test(&self, _bounds: Rect, _position: Point) -> bool {
             false
         }
 
-        fn event(&mut self, cx: &mut EventCx<'_, H>, event: &Event) {
+        fn event(&mut self, cx: &mut EventCx<'_>, event: &Event) {
             if matches!(event, Event::Pointer(PointerEvent::Down { .. })) {
                 let _ = cx
                     .app
@@ -419,7 +419,7 @@ fn modal_barrier_blocks_underlay_pointer_events_even_when_modal_root_is_pointer_
             }
         }
 
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             cx.available
         }
     }
@@ -479,12 +479,12 @@ fn modal_barrier_blocks_underlay_pointer_events_even_when_modal_root_is_pointer_
 fn hit_test_respects_nested_rounded_overflow_clips_under_rotation() {
     struct RootLayout;
 
-    impl<H: UiHost> Widget<H> for RootLayout {
+    impl Widget for RootLayout {
         fn hit_test(&self, _bounds: Rect, _position: Point) -> bool {
             false
         }
 
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let Some(&child) = cx.children.first() else {
                 return cx.available;
             };
@@ -500,7 +500,7 @@ fn hit_test_respects_nested_rounded_overflow_clips_under_rotation() {
         transform: Transform2D,
     }
 
-    impl<H: UiHost> Widget<H> for OuterClip {
+    impl Widget for OuterClip {
         fn render_transform(&self, _bounds: Rect) -> Option<Transform2D> {
             Some(self.transform)
         }
@@ -517,7 +517,7 @@ fn hit_test_respects_nested_rounded_overflow_clips_under_rotation() {
             Some(Corners::all(Px(18.0)))
         }
 
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let Some(&child) = cx.children.first() else {
                 return cx.available;
             };
@@ -532,7 +532,7 @@ fn hit_test_respects_nested_rounded_overflow_clips_under_rotation() {
 
     struct InnerClip;
 
-    impl<H: UiHost> Widget<H> for InnerClip {
+    impl Widget for InnerClip {
         fn clips_hit_test(&self, _bounds: Rect) -> bool {
             true
         }
@@ -541,7 +541,7 @@ fn hit_test_respects_nested_rounded_overflow_clips_under_rotation() {
             Some(Corners::all(Px(10.0)))
         }
 
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             for &child in cx.children {
                 let _ = cx.layout_in(child, cx.bounds);
             }
@@ -601,7 +601,7 @@ fn modal_barrier_fallback_delivers_transformed_event_coordinates() {
         delta: Point,
     }
 
-    impl<H: UiHost> Widget<H> for RecordDownPos {
+    impl Widget for RecordDownPos {
         fn hit_test(&self, _bounds: Rect, _position: Point) -> bool {
             false
         }
@@ -610,7 +610,7 @@ fn modal_barrier_fallback_delivers_transformed_event_coordinates() {
             Some(Transform2D::translation(self.delta))
         }
 
-        fn event(&mut self, cx: &mut EventCx<'_, H>, event: &Event) {
+        fn event(&mut self, cx: &mut EventCx<'_>, event: &Event) {
             if matches!(event, Event::Pointer(PointerEvent::Down { .. })) {
                 let _ = cx
                     .app
@@ -626,7 +626,7 @@ fn modal_barrier_fallback_delivers_transformed_event_coordinates() {
             }
         }
 
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             cx.available
         }
     }
@@ -635,8 +635,8 @@ fn modal_barrier_fallback_delivers_transformed_event_coordinates() {
         down: Model<u32>,
     }
 
-    impl<H: UiHost> Widget<H> for CountDown {
-        fn event(&mut self, cx: &mut EventCx<'_, H>, event: &Event) {
+    impl Widget for CountDown {
+        fn event(&mut self, cx: &mut EventCx<'_>, event: &Event) {
             if matches!(event, Event::Pointer(PointerEvent::Down { .. })) {
                 let _ = cx
                     .app
@@ -646,7 +646,7 @@ fn modal_barrier_fallback_delivers_transformed_event_coordinates() {
             }
         }
 
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             cx.available
         }
     }
@@ -704,7 +704,7 @@ fn modal_barrier_fallback_delivers_transformed_event_coordinates() {
 
 #[test]
 fn hit_test_layers_cached_reuses_path_and_respects_layer_order() {
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
 
     let base_root = ui.create_node(TestStack);
     let base_leaf = ui.create_node(TestStack);
@@ -751,7 +751,7 @@ fn hit_test_layers_cached_reuses_path_and_respects_layer_order() {
 
 #[test]
 fn hit_test_path_cache_uses_child_edges_under_stale_parent_pointers() {
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_debug_enabled(true);
 
     let root = ui.create_node(TestStack);
@@ -803,7 +803,7 @@ fn hit_test_path_cache_uses_child_edges_under_stale_parent_pointers() {
 
 #[test]
 fn hit_test_path_routing_cache_clear_api_drops_entry() {
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
 
     let root = ui.create_node(TestStack);
     let leaf = ui.create_node(TestStack);
@@ -829,7 +829,7 @@ fn hit_test_path_routing_cache_clear_api_drops_entry() {
 
 #[test]
 fn suspended_hit_test_path_routing_cache_query_does_not_replace_primary_entry() {
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
 
     let base_root = ui.create_node(TestStack);
     let base_leaf = ui.create_node(TestStack);
@@ -874,7 +874,7 @@ fn suspended_hit_test_path_routing_cache_query_does_not_replace_primary_entry() 
 
 #[test]
 fn hit_test_layers_cached_rejects_stale_path_when_higher_z_sibling_moves_under_pointer() {
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_debug_enabled(true);
 
     let root = ui.create_node(TestStack);
@@ -929,13 +929,13 @@ fn hit_test_layers_cached_rejects_stale_path_when_higher_z_sibling_moves_under_p
 fn hit_test_layers_cached_ignores_non_hit_testable_overlapping_higher_z_siblings() {
     struct NonHitTestableOverlay;
 
-    impl<H: UiHost> Widget<H> for NonHitTestableOverlay {
+    impl Widget for NonHitTestableOverlay {
         fn hit_test(&self, _bounds: Rect, _position: Point) -> bool {
             false
         }
     }
 
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_debug_enabled(true);
 
     let root = ui.create_node(TestStack);
@@ -978,13 +978,13 @@ fn hit_test_layers_cached_checks_transformed_higher_z_siblings_before_reuse() {
         delta: Point,
     }
 
-    impl<H: UiHost> Widget<H> for TranslatedSibling {
+    impl Widget for TranslatedSibling {
         fn render_transform(&self, _bounds: Rect) -> Option<Transform2D> {
             Some(Transform2D::translation(self.delta))
         }
     }
 
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_debug_enabled(true);
 
     let root = ui.create_node(TestStack);
@@ -1036,15 +1036,15 @@ fn pointer_move_dispatch_rejects_stale_path_when_higher_z_sibling_moves_under_po
         moves: Arc<AtomicUsize>,
     }
 
-    impl<H: UiHost> Widget<H> for CountPointerMove {
-        fn event(&mut self, cx: &mut EventCx<'_, H>, event: &Event) {
+    impl Widget for CountPointerMove {
+        fn event(&mut self, cx: &mut EventCx<'_>, event: &Event) {
             if matches!(event, Event::Pointer(PointerEvent::Move { .. })) {
                 self.moves.fetch_add(1, Ordering::SeqCst);
                 cx.stop_propagation();
             }
         }
 
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             cx.available
         }
     }
@@ -1054,7 +1054,7 @@ fn pointer_move_dispatch_rejects_stale_path_when_higher_z_sibling_moves_under_po
     let lower_moves = Arc::new(AtomicUsize::new(0));
     let higher_moves = Arc::new(AtomicUsize::new(0));
 
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     ui.set_debug_enabled(true);
 
@@ -1128,7 +1128,7 @@ fn pointer_move_dispatch_rejects_stale_path_when_higher_z_sibling_moves_under_po
 fn hit_test_works_with_view_cache_root_and_prepaint_reuse_under_render_transform() {
     struct TransformedOverlayRoot;
 
-    impl<H: UiHost> Widget<H> for TransformedOverlayRoot {
+    impl Widget for TransformedOverlayRoot {
         fn hit_test(&self, _bounds: Rect, _position: Point) -> bool {
             false
         }
@@ -1140,7 +1140,7 @@ fn hit_test_works_with_view_cache_root_and_prepaint_reuse_under_render_transform
             Some(translate * rotate)
         }
 
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let Some(&child) = cx.children.first() else {
                 return cx.available;
             };
@@ -1149,7 +1149,7 @@ fn hit_test_works_with_view_cache_root_and_prepaint_reuse_under_render_transform
             cx.available
         }
 
-        fn paint(&mut self, cx: &mut PaintCx<'_, H>) {
+        fn paint(&mut self, cx: &mut PaintCx<'_>) {
             let Some(&child) = cx.children.first() else {
                 return;
             };
@@ -1162,8 +1162,8 @@ fn hit_test_works_with_view_cache_root_and_prepaint_reuse_under_render_transform
         normal: Model<u32>,
     }
 
-    impl<H: UiHost> Widget<H> for CountNormalDown {
-        fn event(&mut self, cx: &mut EventCx<'_, H>, event: &Event) {
+    impl Widget for CountNormalDown {
+        fn event(&mut self, cx: &mut EventCx<'_>, event: &Event) {
             if cx.input_ctx.dispatch_phase != fret_runtime::InputDispatchPhase::Bubble {
                 return;
             }
@@ -1176,7 +1176,7 @@ fn hit_test_works_with_view_cache_root_and_prepaint_reuse_under_render_transform
             }
         }
 
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             cx.available
         }
     }

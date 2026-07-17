@@ -10,7 +10,7 @@ use super::AuthoringParityModels;
 pub(in super::super) fn render_shared_state(
     cx: &mut AppComponentCx<'_>,
     models: AuthoringParityModels,
-) -> impl IntoUiElement<super::super::KernelApp> + use<> {
+) -> impl IntoUiElement + use<> {
     let shared = cx.data().selector_model_paint(
         (
             &models.name,

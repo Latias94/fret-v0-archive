@@ -13,6 +13,12 @@ vNext amendment note (2026-07-12): ADR 0336 constrains Canvas to a frame-local c
 requires retained paint products to contain only sealed data or stable IDs. This vNext amendment is
 not implemented yet.
 
+Advanced-element follow-on (2026-07-15): ADR 0342 is the normative detailed Canvas lifecycle. It
+resolves the prepaint question in favor of one frame-local `FnOnce prepaint -> T -> FnOnce paint`
+transfer, replaces retained `CanvasPaintHooks` and `Widget::cleanup_resources`, and releases
+committed resources through code-free kernel batches. This ADR's custom-draw, portability,
+composition, and resource-safety goals remain; its retained hook implementation shape does not.
+
 
 ## Upstream references (non-normative)
 

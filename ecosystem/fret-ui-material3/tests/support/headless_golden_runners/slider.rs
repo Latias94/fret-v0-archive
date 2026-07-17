@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use fret_core::{AppWindowId, KeyCode, Point, PointerId, Px, Rect, Size, UiServices};
-use fret_runtime::{ModelHost, PlatformCapabilities};
+use fret_runtime::PlatformCapabilities;
 use fret_ui::UiTree;
 
 use super::{MATERIAL3_HEADLESS_SCALE_FACTORS_V1, MATERIAL3_HEADLESS_SCHEMES_V1, scale_segment};
@@ -16,7 +16,7 @@ use crate::support::{
         Material3SliderKeyboardInteractionV1, Material3SliderPointerInteractionV1,
         load_material3_slider_golden_suite_v1,
     },
-    host::{FakeUiServices, TestHost},
+    host::{Application, FakeUiServices},
     layout::with_padding,
     theme::{apply_material_theme, apply_material_theme_rtl},
 };
@@ -43,7 +43,7 @@ pub(crate) fn run_material3_headless_slider_suite_goldens_v1() {
             for case in slider_suite.cases() {
                 let case_name = case.id();
                 let window = AppWindowId::default();
-                let mut app = TestHost::default();
+                let mut app = Application::default();
                 app.set_global(PlatformCapabilities::default());
                 if case.is_rtl() {
                     apply_material_theme_rtl(&mut app, mode, variant);
@@ -52,7 +52,7 @@ pub(crate) fn run_material3_headless_slider_suite_goldens_v1() {
                 }
 
                 let mut services = FakeUiServices;
-                let mut ui: UiTree<TestHost> = UiTree::new();
+                let mut ui: UiTree = UiTree::new();
                 ui.set_window(window);
 
                 let single_value_models = slider_suite
@@ -77,8 +77,8 @@ pub(crate) fn run_material3_headless_slider_suite_goldens_v1() {
                     .collect::<BTreeMap<_, _>>();
                 let render_config = slider_suite.render_config_for(case);
 
-                let render = |ui: &mut UiTree<TestHost>,
-                              app: &mut TestHost,
+                let render = |ui: &mut UiTree,
+                              app: &mut Application,
                               services: &mut dyn UiServices| {
                     fret_ui::declarative::render_root(
                         ui,

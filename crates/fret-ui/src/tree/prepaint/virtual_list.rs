@@ -1,9 +1,9 @@
 use super::*;
 
-impl<H: UiHost> UiTree<H> {
+impl UiTree {
     pub(super) fn prepaint_virtual_list_window_from_interaction_record(
         &mut self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         record: &InteractionRecord,
     ) {
         let Some(window) = self.window else {

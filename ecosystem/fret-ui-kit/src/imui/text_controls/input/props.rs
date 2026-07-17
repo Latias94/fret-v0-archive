@@ -1,7 +1,6 @@
 use std::sync::Arc;
 
 use fret_core::NodeId;
-use fret_ui::UiHost;
 use fret_ui::element::TextInputProps;
 
 use crate::imui::{InputTextMode, InputTextOptions};
@@ -14,8 +13,8 @@ pub(in crate::imui) struct InputTextAssistiveSemantics {
     pub expanded: Option<bool>,
 }
 
-pub(in crate::imui::text_controls) fn input_text_props<H: UiHost>(
-    cx: &fret_ui::ElementContext<'_, H>,
+pub(in crate::imui::text_controls) fn input_text_props(
+    cx: &fret_ui::ElementContext<'_>,
     model: fret_runtime::Model<String>,
     enabled: bool,
     options: &InputTextOptions,

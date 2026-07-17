@@ -1,11 +1,11 @@
 use fret_runtime::{DragKindId, Model};
-use fret_ui::{ElementContext, GlobalElementId, Invalidation, UiHost};
+use fret_ui::{ElementContext, GlobalElementId, Invalidation};
 
 use super::super::super::DragSourceResponse;
 use super::state::ImUiDragDropStore;
 
-pub(in crate::imui::drag_drop) fn source_response_for<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(in crate::imui::drag_drop) fn source_response_for(
+    cx: &mut ElementContext<'_>,
     store: &Model<ImUiDragDropStore>,
     trigger_id: GlobalElementId,
     kind: DragKindId,

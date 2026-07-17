@@ -8,7 +8,7 @@ use fret_ui::action::{
     PointerMoveCx, PointerUpCx,
 };
 use fret_ui::element::{AnyElement, ContainerProps, LayoutStyle, Length, PointerRegionProps};
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 
 use crate::declarative::model_watch::ModelWatchExt as _;
 use crate::dnd;
@@ -51,7 +51,7 @@ struct SortableDndState {
     pointers: HashMap<PointerId, SortablePointerState>,
 }
 
-fn get_state_model<H: UiHost>(cx: &mut ElementContext<'_, H>) -> Model<SortableDndState> {
+fn get_state_model(cx: &mut ElementContext<'_>) -> Model<SortableDndState> {
     cx.local_model(SortableDndState::default)
 }
 
@@ -65,15 +65,15 @@ fn get_state_model<H: UiHost>(cx: &mut ElementContext<'_, H>) -> Model<SortableD
 /// - Geometry is sourced from `last_bounds_for_element` (prev-bounds snapshot), so the first frame may not have
 ///   droppable rects yet. Most use-sites will naturally render continuously during interactions.
 #[allow(clippy::too_many_arguments)]
-pub fn sortable_reorder_list<H: UiHost, I, T>(
-    cx: &mut ElementContext<'_, H>,
+pub fn sortable_reorder_list<I, T>(
+    cx: &mut ElementContext<'_>,
     items: Model<Vec<DndItemId>>,
     props: SortableReorderListProps,
-    mut row_contents: impl FnMut(&mut ElementContext<'_, H>, DndItemId) -> I,
+    mut row_contents: impl FnMut(&mut ElementContext<'_>, DndItemId) -> I,
 ) -> AnyElement
 where
     I: IntoIterator<Item = T>,
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     let SortableReorderListProps {
         row_height,
@@ -119,10 +119,8 @@ where
         let items_on_up = items.clone();
         let dnd_on_up = dnd.clone();
         let on_update_state = state.clone();
-        let on_update = Arc::new(
-            move |host: &mut dyn fret_ui::action::UiPointerActionHost,
-                  action_cx: fret_ui::action::ActionCx,
-                  update: &DndUpdate| {
+        let on_update: dnd::DndOnUpdate = Arc::new(
+            move |host: &mut fret_ui::action::PointerActionCx<'_>, update: &DndUpdate| {
                 let (pointer_id, over) = match update.sensor {
                     SensorOutput::DragStart { pointer_id, .. }
                     | SensorOutput::DragMove { pointer_id, .. } => (pointer_id, update.over),
@@ -130,7 +128,7 @@ where
                 };
 
                 let mut changed = false;
-                let _ = host.models_mut().update(&on_update_state, |st| {
+                let _ = host.update_model(&on_update_state, |st| {
                     let Some(state) = st.pointers.get_mut(&pointer_id) else {
                         return;
                     };
@@ -142,7 +140,7 @@ where
                 });
 
                 if changed {
-                    host.request_redraw(action_cx.window);
+                    host.request_redraw();
                 }
             },
         );
@@ -168,7 +166,7 @@ where
             let cancel_forwarder = forwarders.on_pointer_cancel();
             let cancel_forwarder_on_move = cancel_forwarder.clone();
 
-            let on_down: OnPointerDown = Arc::new(move |host, action_cx, down: PointerDownCx| {
+            let on_down: OnPointerDown = Arc::new(move |host, down: PointerDownCx| {
                 if down.button != MouseButton::Left {
                     return false;
                 }
@@ -178,13 +176,11 @@ where
                     return false;
                 }
 
-                let window = action_cx.window;
                 let pointer_id = down.pointer_id;
-                let _ = down_forwarder(host, action_cx, down);
+                let _ = down_forwarder(host, down);
 
                 let inserted = host
-                    .models_mut()
-                    .update(&state_on_down, |st| {
+                    .update_model(&state_on_down, |st| {
                         st.pointers.insert(
                             pointer_id,
                             SortablePointerState {
@@ -194,19 +190,18 @@ where
                             },
                         );
                     })
-                    .is_ok();
+                    .is_some();
                 if inserted {
-                    host.request_redraw(window);
+                    host.request_redraw();
                 }
                 inserted
             });
 
-            let on_move: OnPointerMove = Arc::new(move |host, action_cx, mv: PointerMoveCx| {
-                let window = action_cx.window;
+            let on_move: OnPointerMove = Arc::new(move |host, mv: PointerMoveCx| {
                 let pointer_id = mv.pointer_id;
                 let mut tracked = false;
                 let mut canceled = false;
-                let _ = host.models_mut().update(&state_on_move, |st| {
+                let _ = host.update_model(&state_on_move, |st| {
                     if !st.pointers.contains_key(&pointer_id) {
                         return;
                     }
@@ -224,7 +219,6 @@ where
                 if canceled {
                     let _ = cancel_forwarder_on_move(
                         host,
-                        action_cx,
                         PointerCancelCx {
                             pointer_id,
                             position: Some(mv.position),
@@ -238,34 +232,32 @@ where
                             reason: fret_core::PointerCancelReason::LeftWindow,
                         },
                     );
-                    host.request_redraw(window);
+                    host.request_redraw();
                     return true;
                 }
 
-                let _ = move_forwarder(host, action_cx, mv);
+                let _ = move_forwarder(host, mv);
 
-                host.models_mut()
-                    .read(&state_on_move, |st| {
-                        st.pointers
-                            .get(&pointer_id)
-                            .is_some_and(|state| state.dragging)
-                    })
-                    .unwrap_or(false)
+                host.read_model(&state_on_move, |st| {
+                    st.pointers
+                        .get(&pointer_id)
+                        .is_some_and(|state| state.dragging)
+                })
+                .unwrap_or(false)
             });
 
-            let on_up: OnPointerUp = Arc::new(move |host, action_cx, up: PointerUpCx| {
+            let on_up: OnPointerUp = Arc::new(move |host, up: PointerUpCx| {
                 if up.button != MouseButton::Left {
                     return false;
                 }
 
-                let window = action_cx.window;
                 let pointer_id = up.pointer_id;
                 let up_position = up.position;
                 let mut moved = false;
                 let mut reorder: Option<(DndItemId, DndItemId)> = None;
                 let mut had_pointer = false;
 
-                let _ = host.models_mut().update(&state_on_up, |st| {
+                let _ = host.update_model(&state_on_up, |st| {
                     let Some(state) = st.pointers.remove(&pointer_id) else {
                         return;
                     };
@@ -279,13 +271,12 @@ where
                     return false;
                 }
 
-                let _ = up_forwarder(host, action_cx, up);
+                let _ = up_forwarder(host, up);
 
                 if let Some((active, over)) = reorder {
-                    let over_rect = dnd::droppable_rect_in_scope(
-                        host.models_mut(),
+                    let over_rect = dnd::droppable_rect_in_scope_action(
+                        host.as_action(),
                         &dnd_on_up,
-                        window,
                         frame_id,
                         scope,
                         over,
@@ -294,7 +285,7 @@ where
                         .map(|rect| insertion_side_for_pointer(up_position, rect, Axis::Y))
                         .unwrap_or(InsertionSide::Before);
 
-                    let _ = host.models_mut().update(&items_on_up, |ids| {
+                    let _ = host.update_model(&items_on_up, |ids| {
                         let Some(active_index) = ids.iter().position(|&v| v == active) else {
                             return;
                         };
@@ -316,26 +307,24 @@ where
                     });
                 }
 
-                host.request_redraw(window);
+                host.request_redraw();
                 moved
             });
 
-            let on_cancel: OnPointerCancel =
-                Arc::new(move |host, action_cx, cancel: PointerCancelCx| {
-                    let window = action_cx.window;
-                    let mut had_pointer = false;
-                    let _ = host.models_mut().update(&state_on_cancel, |st| {
-                        had_pointer = st.pointers.remove(&cancel.pointer_id).is_some();
-                    });
-
-                    if !had_pointer {
-                        return false;
-                    }
-
-                    let _ = cancel_forwarder(host, action_cx, cancel);
-                    host.request_redraw(window);
-                    true
+            let on_cancel: OnPointerCancel = Arc::new(move |host, cancel: PointerCancelCx| {
+                let mut had_pointer = false;
+                let _ = host.update_model(&state_on_cancel, |st| {
+                    had_pointer = st.pointers.remove(&cancel.pointer_id).is_some();
                 });
+
+                if !had_pointer {
+                    return false;
+                }
+
+                let _ = cancel_forwarder(host, cancel);
+                host.request_redraw();
+                true
+            });
 
             let bg = if active == Some(id) {
                 Some(row_active)

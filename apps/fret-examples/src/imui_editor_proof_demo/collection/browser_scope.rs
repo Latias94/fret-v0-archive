@@ -8,6 +8,7 @@ use fret_runtime::Model;
 use fret_ui::GlobalElementId;
 use fret_ui::scroll::ScrollHandle;
 
+use super::ProofCollectionAsset;
 use super::box_select::{
     ProofCollectionBoxSelectState, ProofCollectionRenderedItem,
     proof_collection_box_select_active_rect,
@@ -15,7 +16,6 @@ use super::box_select::{
 use super::geometry::ProofCollectionLayoutMetrics;
 use super::rename::ProofCollectionRenameSession;
 use super::selection::ProofCollectionKeyboardState;
-use super::{KernelApp, ProofCollectionAsset};
 
 mod asset_grid;
 mod chrome;
@@ -63,7 +63,7 @@ pub(super) struct ProofCollectionBrowserScopeState<'a> {
 }
 
 pub(super) fn render_collection_browser_scope(
-    ui: &mut ImUi<'_, '_, KernelApp>,
+    ui: &mut ImUi<'_, '_>,
     models: ProofCollectionBrowserScopeModels,
     state: ProofCollectionBrowserScopeState<'_>,
 ) {

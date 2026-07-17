@@ -2,7 +2,6 @@
 
 use delinea::engine::ChartEngine;
 use fret_chart::{ChartCanvasOutput, ChartCanvasPanelProps, ChartInputMap, chart_canvas_panel};
-use fret_ui::UiHost;
 use fret_ui::element::{AnyElement, ViewCacheProps};
 
 use super::{AppUi, LocalState, LocalStateRawModelExt as _};
@@ -56,10 +55,7 @@ impl ChartCanvas {
     }
 
     #[track_caller]
-    pub fn into_element<H>(self, cx: &mut AppUi<'_, '_, H>) -> AnyElement
-    where
-        H: UiHost + 'static,
-    {
+    pub fn into_element(self, cx: &mut AppUi<'_, '_>) -> AnyElement {
         let props = self.props;
         if self.contain_layout_when_bounds_known {
             return cx.elements().view_cache(

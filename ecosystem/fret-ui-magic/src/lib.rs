@@ -8,8 +8,8 @@
 //! - Ecosystem crates provide recipes and authoring helpers.
 //! - Components are built out of the stable primitives (paint/materials/masks/effects/compositing).
 
+use fret_ui::ElementContext;
 use fret_ui::element::AnyElement;
-use fret_ui::{ElementContext, UiHost};
 use fret_ui_kit::IntoUiElement;
 
 pub mod border_beam;
@@ -31,13 +31,10 @@ pub use patterns::{
 };
 pub use sparkles_text::{SparklesTextProps, sparkles_text};
 
-pub(crate) fn collect_children<H: UiHost, I, T>(
-    cx: &mut ElementContext<'_, H>,
-    children: I,
-) -> Vec<AnyElement>
+pub(crate) fn collect_children<I, T>(cx: &mut ElementContext<'_>, children: I) -> Vec<AnyElement>
 where
     I: IntoIterator<Item = T>,
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     children
         .into_iter()
@@ -59,8 +56,8 @@ mod conversion_surface_tests {
     #[test]
     fn public_magic_helpers_prefer_typed_child_inputs() {
         let lib_normalized = LIB_RS.split_whitespace().collect::<String>();
-        assert!(lib_normalized.contains("pub(crate)fncollect_children<H:UiHost,I,T>("));
-        assert!(lib_normalized.contains("T:IntoUiElement<H>"));
+        assert!(lib_normalized.contains("pub(crate)fncollect_children<I,T>("));
+        assert!(lib_normalized.contains("T:IntoUiElement"));
 
         for (label, src) in [
             ("border_beam", BORDER_BEAM_RS),

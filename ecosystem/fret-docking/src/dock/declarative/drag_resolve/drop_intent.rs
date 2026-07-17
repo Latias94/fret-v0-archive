@@ -1,7 +1,6 @@
 use std::collections::HashMap;
 
 use fret_core::{AppWindowId, PanelKey, Rect, Size};
-use fret_ui::UiHost;
 
 use super::super::super::drop_resolve::{
     DockPanelDropDrag, DockTabsDropDrag, resolve_dock_drop_intent_panel,
@@ -17,8 +16,8 @@ use super::super::tear_off::{
 // This file owns declarative docking drop-intent preparation for panel and tab drags.
 
 #[allow(clippy::too_many_arguments)]
-pub(super) fn resolve_declarative_drag_drop_intent<H: UiHost>(
-    app: &H,
+pub(super) fn resolve_declarative_drag_drop_intent(
+    app: &fret_runtime::Application,
     target: Option<&DockDropTarget>,
     panel_payload: Option<&DockPanelDragPayload>,
     tabs_payload: Option<&DockTabsDragPayload>,

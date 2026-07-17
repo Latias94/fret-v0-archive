@@ -4,8 +4,8 @@ use std::panic::Location;
 use std::sync::Arc;
 
 use fret_runtime::Model;
+use fret_ui::ElementContext;
 use fret_ui::element::AnyElement;
-use fret_ui::{ElementContext, UiHost};
 use fret_ui_kit::headless::text_assist::TextAssistItem;
 
 use super::model::{OnTextAssistFieldAccept, TextAssistFieldOptions};
@@ -51,7 +51,7 @@ impl TextAssistField {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let model_id = self.query_model.id();
         let loc = Location::caller();
         let callsite = (loc.file(), loc.line(), loc.column());

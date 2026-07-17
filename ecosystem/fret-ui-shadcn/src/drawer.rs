@@ -3,7 +3,6 @@
 //! Fret currently models drawers as a `Sheet` that defaults to the `Bottom` side.
 
 use std::collections::HashMap;
-use std::marker::PhantomData;
 use std::sync::Arc;
 
 use fret_core::{
@@ -14,7 +13,7 @@ use fret_ui::element::{
     AnyElement, ContainerProps, ElementKind, LayoutStyle, Length, MarginEdge, MarginEdges,
     PointerRegionProps, RenderTransformProps, SemanticsDecoration, SizeStyle,
 };
-use fret_ui::{ElementContext, ElementContextAccess, GlobalElementId, Theme, UiHost};
+use fret_ui::{ElementContext, ElementContextAccess, GlobalElementId, Theme};
 use fret_ui_headless::motion::inertia::{InertiaBounds, InertiaSimulation};
 use fret_ui_headless::motion::simulation::Simulation1D;
 use fret_ui_headless::motion::tolerance::Tolerance;
@@ -259,43 +258,41 @@ struct DrawerNestedProviderState {
     registry: Model<DrawerNestedRegistry>,
 }
 
-fn inherited_drawer_side<H: UiHost>(cx: &ElementContext<'_, H>) -> Option<DrawerSide> {
+fn inherited_drawer_side(cx: &ElementContext<'_>) -> Option<DrawerSide> {
     cx.provided::<DrawerSideProviderState>()
         .map(|st| st.current)
 }
 
-fn inherited_drawer_nested_registry<H: UiHost>(
-    cx: &ElementContext<'_, H>,
+fn inherited_drawer_nested_registry(
+    cx: &ElementContext<'_>,
 ) -> Option<Model<DrawerNestedRegistry>> {
     cx.provided::<DrawerNestedProviderState>()
         .map(|st| st.registry.clone())
 }
 
-fn drawer_side_in_scope<H: UiHost>(cx: &ElementContext<'_, H>) -> DrawerSide {
+fn drawer_side_in_scope(cx: &ElementContext<'_>) -> DrawerSide {
     inherited_drawer_side(cx).unwrap_or(DrawerSide::Bottom)
 }
 
 #[track_caller]
-fn with_drawer_side_provider<H: UiHost, R>(
-    cx: &mut ElementContext<'_, H>,
+fn with_drawer_side_provider<R>(
+    cx: &mut ElementContext<'_>,
     side: DrawerSide,
-    f: impl FnOnce(&mut ElementContext<'_, H>) -> R,
+    f: impl FnOnce(&mut ElementContext<'_>) -> R,
 ) -> R {
     cx.provide(DrawerSideProviderState { current: side }, f)
 }
 
 #[track_caller]
-fn with_drawer_nested_provider<H: UiHost, R>(
-    cx: &mut ElementContext<'_, H>,
+fn with_drawer_nested_provider<R>(
+    cx: &mut ElementContext<'_>,
     registry: Model<DrawerNestedRegistry>,
-    f: impl FnOnce(&mut ElementContext<'_, H>) -> R,
+    f: impl FnOnce(&mut ElementContext<'_>) -> R,
 ) -> R {
     cx.provide(DrawerNestedProviderState { registry }, f)
 }
 
-fn drawer_nested_registry_model<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-) -> Model<DrawerNestedRegistry> {
+fn drawer_nested_registry_model(cx: &mut ElementContext<'_>) -> Model<DrawerNestedRegistry> {
     cx.local_model_keyed("drawer_nested_registry", DrawerNestedRegistry::default)
 }
 
@@ -365,22 +362,22 @@ fn drawer_drag_snap_height(drawer_height: Px, window_height: Px, side: DrawerSid
     drawer_height
 }
 
-fn collect_built_drawer_children<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-    build: impl FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+fn collect_built_drawer_children(
+    cx: &mut ElementContext<'_>,
+    build: impl FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 ) -> Vec<AnyElement> {
     let mut out = Vec::new();
     build(cx, &mut out);
     out
 }
 
-fn collect_landed_drawer_children<H: UiHost, I, TChild>(
-    cx: &mut ElementContext<'_, H>,
+fn collect_landed_drawer_children<I, TChild>(
+    cx: &mut ElementContext<'_>,
     children: I,
 ) -> Vec<AnyElement>
 where
     I: IntoIterator<Item = TChild>,
-    TChild: IntoUiElement<H>,
+    TChild: IntoUiElement,
 {
     children
         .into_iter()
@@ -434,9 +431,9 @@ impl DrawerContent {
         }
     }
 
-    pub fn build<H: UiHost, B>(build: B) -> DrawerContentBuild<H, B>
+    pub fn build<B>(build: B) -> DrawerContentBuild<B>
     where
-        B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+        B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
     {
         DrawerContentBuild {
             build: Some(build),
@@ -444,7 +441,6 @@ impl DrawerContent {
             layout: LayoutRefinement::default(),
             drag_handle_test_id: None,
             test_id: None,
-            _phantom: PhantomData,
         }
     }
 
@@ -463,20 +459,19 @@ impl DrawerContent {
         self
     }
 
-    pub fn children<H: UiHost, I, TChild, Children>(
+    pub fn children<I, TChild, Children>(
         self,
         children: Children,
-    ) -> DrawerContentChildrenBuild<H, Children>
+    ) -> DrawerContentChildrenBuild<Children>
     where
-        Children: FnOnce(&mut ElementContext<'_, H>) -> I,
+        Children: FnOnce(&mut ElementContext<'_>) -> I,
         I: IntoIterator<Item = TChild>,
-        TChild: IntoUiElement<H>,
+        TChild: IntoUiElement,
     {
         DrawerContentChildrenBuild {
             content: self,
             children: Some(children),
             test_id: None,
-            _phantom: PhantomData,
         }
     }
 
@@ -487,16 +482,17 @@ impl DrawerContent {
     }
 
     #[track_caller]
-    pub fn with_children<H: UiHost>(
+    pub fn with_children(
         self,
-        cx: &mut ElementContext<'_, H>,
-        children: impl FnOnce(&mut ElementContext<'_, H>) -> Vec<AnyElement>,
+        cx: &mut ElementContext<'_>,
+        children: impl FnOnce(&mut ElementContext<'_>) -> Vec<AnyElement>,
     ) -> AnyElement {
-        self.children(children).into_element(cx)
+        let children = children(cx);
+        self.children_raw(children).into_element(cx)
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).snapshot();
         let side = drawer_side_in_scope(cx);
 
@@ -669,18 +665,17 @@ impl DrawerContent {
     }
 }
 
-pub struct DrawerContentChildrenBuild<H: UiHost, Children> {
+pub struct DrawerContentChildrenBuild<Children> {
     content: DrawerContent,
     children: Option<Children>,
     test_id: Option<Arc<str>>,
-    _phantom: PhantomData<fn() -> H>,
 }
 
-impl<H: UiHost, I, TChild, Children> DrawerContentChildrenBuild<H, Children>
+impl<I, TChild, Children> DrawerContentChildrenBuild<Children>
 where
-    Children: FnOnce(&mut ElementContext<'_, H>) -> I,
+    Children: FnOnce(&mut ElementContext<'_>) -> I,
     I: IntoIterator<Item = TChild>,
-    TChild: IntoUiElement<H>,
+    TChild: IntoUiElement,
 {
     pub fn refine_style(mut self, style: ChromeRefinement) -> Self {
         self.content = self.content.refine_style(style);
@@ -703,7 +698,7 @@ where
     }
 
     #[track_caller]
-    pub fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let built_children = (self
             .children
             .expect("expected drawer content children closure"))(cx);
@@ -719,57 +714,56 @@ where
     }
 }
 
-impl<H: UiHost, I, TChild, Children> UiPatchTarget for DrawerContentChildrenBuild<H, Children>
+impl<I, TChild, Children> UiPatchTarget for DrawerContentChildrenBuild<Children>
 where
-    Children: FnOnce(&mut ElementContext<'_, H>) -> I,
+    Children: FnOnce(&mut ElementContext<'_>) -> I,
     I: IntoIterator<Item = TChild>,
-    TChild: IntoUiElement<H>,
+    TChild: IntoUiElement,
 {
     fn apply_ui_patch(self, patch: UiPatch) -> Self {
         self.refine_style(patch.chrome).refine_layout(patch.layout)
     }
 }
 
-impl<H: UiHost, I, TChild, Children> UiSupportsChrome for DrawerContentChildrenBuild<H, Children>
+impl<I, TChild, Children> UiSupportsChrome for DrawerContentChildrenBuild<Children>
 where
-    Children: FnOnce(&mut ElementContext<'_, H>) -> I,
+    Children: FnOnce(&mut ElementContext<'_>) -> I,
     I: IntoIterator<Item = TChild>,
-    TChild: IntoUiElement<H>,
+    TChild: IntoUiElement,
 {
 }
 
-impl<H: UiHost, I, TChild, Children> UiSupportsLayout for DrawerContentChildrenBuild<H, Children>
+impl<I, TChild, Children> UiSupportsLayout for DrawerContentChildrenBuild<Children>
 where
-    Children: FnOnce(&mut ElementContext<'_, H>) -> I,
+    Children: FnOnce(&mut ElementContext<'_>) -> I,
     I: IntoIterator<Item = TChild>,
-    TChild: IntoUiElement<H>,
+    TChild: IntoUiElement,
 {
 }
 
-impl<H: UiHost, I, TChild, Children> IntoUiElement<H> for DrawerContentChildrenBuild<H, Children>
+impl<I, TChild, Children> IntoUiElement for DrawerContentChildrenBuild<Children>
 where
-    Children: FnOnce(&mut ElementContext<'_, H>) -> I,
+    Children: FnOnce(&mut ElementContext<'_>) -> I,
     I: IntoIterator<Item = TChild>,
-    TChild: IntoUiElement<H>,
+    TChild: IntoUiElement,
 {
     #[track_caller]
-    fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         DrawerContentChildrenBuild::into_element(self, cx)
     }
 }
 
-pub struct DrawerContentBuild<H, B> {
+pub struct DrawerContentBuild<B> {
     build: Option<B>,
     chrome: ChromeRefinement,
     layout: LayoutRefinement,
     drag_handle_test_id: Option<Arc<str>>,
     test_id: Option<Arc<str>>,
-    _phantom: PhantomData<fn() -> H>,
 }
 
-impl<H: UiHost, B> DrawerContentBuild<H, B>
+impl<B> DrawerContentBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     pub fn refine_style(mut self, style: ChromeRefinement) -> Self {
         self.chrome = self.chrome.merge(style);
@@ -792,7 +786,7 @@ where
     }
 
     #[track_caller]
-    pub fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let mut content = DrawerContent::new(collect_built_drawer_children(
             cx,
             self.build.expect("expected drawer content build closure"),
@@ -811,31 +805,31 @@ where
     }
 }
 
-impl<H: UiHost, B> UiPatchTarget for DrawerContentBuild<H, B>
+impl<B> UiPatchTarget for DrawerContentBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     fn apply_ui_patch(self, patch: UiPatch) -> Self {
         self.refine_style(patch.chrome).refine_layout(patch.layout)
     }
 }
 
-impl<H: UiHost, B> UiSupportsChrome for DrawerContentBuild<H, B> where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>)
+impl<B> UiSupportsChrome for DrawerContentBuild<B> where
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>)
 {
 }
 
-impl<H: UiHost, B> UiSupportsLayout for DrawerContentBuild<H, B> where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>)
+impl<B> UiSupportsLayout for DrawerContentBuild<B> where
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>)
 {
 }
 
-impl<H: UiHost, B> IntoUiElement<H> for DrawerContentBuild<H, B>
+impl<B> IntoUiElement for DrawerContentBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     #[track_caller]
-    fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         DrawerContentBuild::into_element(self, cx)
     }
 }
@@ -860,16 +854,15 @@ impl DrawerHeader {
         }
     }
 
-    pub fn build<H: UiHost, B>(build: B) -> DrawerHeaderBuild<H, B>
+    pub fn build<B>(build: B) -> DrawerHeaderBuild<B>
     where
-        B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+        B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
     {
         DrawerHeaderBuild {
             build: Some(build),
             chrome: ChromeRefinement::default(),
             layout: LayoutRefinement::default(),
             text_align: None,
-            _phantom: PhantomData,
         }
     }
 
@@ -888,19 +881,18 @@ impl DrawerHeader {
         self
     }
 
-    pub fn children<H: UiHost, I, TChild, Children>(
+    pub fn children<I, TChild, Children>(
         self,
         children: Children,
-    ) -> DrawerHeaderChildrenBuild<H, Children>
+    ) -> DrawerHeaderChildrenBuild<Children>
     where
-        Children: FnOnce(&mut ElementContext<'_, H>) -> I,
+        Children: FnOnce(&mut ElementContext<'_>) -> I,
         I: IntoIterator<Item = TChild>,
-        TChild: IntoUiElement<H>,
+        TChild: IntoUiElement,
     {
         DrawerHeaderChildrenBuild {
             header: self,
             children: Some(children),
-            _phantom: PhantomData,
         }
     }
 
@@ -911,16 +903,17 @@ impl DrawerHeader {
     }
 
     #[track_caller]
-    pub fn with_children<H: UiHost>(
+    pub fn with_children(
         self,
-        cx: &mut ElementContext<'_, H>,
-        children: impl FnOnce(&mut ElementContext<'_, H>) -> Vec<AnyElement>,
+        cx: &mut ElementContext<'_>,
+        children: impl FnOnce(&mut ElementContext<'_>) -> Vec<AnyElement>,
     ) -> AnyElement {
-        self.children(children).into_element(cx)
+        let children = children(cx);
+        self.children_raw(children).into_element(cx)
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let side = drawer_side_in_scope(cx);
         let md_breakpoint = crate::adaptive_shell::is_desktop_shell(
             cx,
@@ -964,17 +957,16 @@ impl DrawerHeader {
     }
 }
 
-pub struct DrawerHeaderChildrenBuild<H: UiHost, Children> {
+pub struct DrawerHeaderChildrenBuild<Children> {
     header: DrawerHeader,
     children: Option<Children>,
-    _phantom: PhantomData<fn() -> H>,
 }
 
-impl<H: UiHost, I, TChild, Children> DrawerHeaderChildrenBuild<H, Children>
+impl<I, TChild, Children> DrawerHeaderChildrenBuild<Children>
 where
-    Children: FnOnce(&mut ElementContext<'_, H>) -> I,
+    Children: FnOnce(&mut ElementContext<'_>) -> I,
     I: IntoIterator<Item = TChild>,
-    TChild: IntoUiElement<H>,
+    TChild: IntoUiElement,
 {
     pub fn refine_style(mut self, style: ChromeRefinement) -> Self {
         self.header = self.header.refine_style(style);
@@ -992,7 +984,7 @@ where
     }
 
     #[track_caller]
-    pub fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let built_children = (self
             .children
             .expect("expected drawer header children closure"))(cx);
@@ -1002,56 +994,55 @@ where
     }
 }
 
-impl<H: UiHost, I, TChild, Children> UiPatchTarget for DrawerHeaderChildrenBuild<H, Children>
+impl<I, TChild, Children> UiPatchTarget for DrawerHeaderChildrenBuild<Children>
 where
-    Children: FnOnce(&mut ElementContext<'_, H>) -> I,
+    Children: FnOnce(&mut ElementContext<'_>) -> I,
     I: IntoIterator<Item = TChild>,
-    TChild: IntoUiElement<H>,
+    TChild: IntoUiElement,
 {
     fn apply_ui_patch(self, patch: UiPatch) -> Self {
         self.refine_style(patch.chrome).refine_layout(patch.layout)
     }
 }
 
-impl<H: UiHost, I, TChild, Children> UiSupportsChrome for DrawerHeaderChildrenBuild<H, Children>
+impl<I, TChild, Children> UiSupportsChrome for DrawerHeaderChildrenBuild<Children>
 where
-    Children: FnOnce(&mut ElementContext<'_, H>) -> I,
+    Children: FnOnce(&mut ElementContext<'_>) -> I,
     I: IntoIterator<Item = TChild>,
-    TChild: IntoUiElement<H>,
+    TChild: IntoUiElement,
 {
 }
 
-impl<H: UiHost, I, TChild, Children> UiSupportsLayout for DrawerHeaderChildrenBuild<H, Children>
+impl<I, TChild, Children> UiSupportsLayout for DrawerHeaderChildrenBuild<Children>
 where
-    Children: FnOnce(&mut ElementContext<'_, H>) -> I,
+    Children: FnOnce(&mut ElementContext<'_>) -> I,
     I: IntoIterator<Item = TChild>,
-    TChild: IntoUiElement<H>,
+    TChild: IntoUiElement,
 {
 }
 
-impl<H: UiHost, I, TChild, Children> IntoUiElement<H> for DrawerHeaderChildrenBuild<H, Children>
+impl<I, TChild, Children> IntoUiElement for DrawerHeaderChildrenBuild<Children>
 where
-    Children: FnOnce(&mut ElementContext<'_, H>) -> I,
+    Children: FnOnce(&mut ElementContext<'_>) -> I,
     I: IntoIterator<Item = TChild>,
-    TChild: IntoUiElement<H>,
+    TChild: IntoUiElement,
 {
     #[track_caller]
-    fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         DrawerHeaderChildrenBuild::into_element(self, cx)
     }
 }
 
-pub struct DrawerHeaderBuild<H, B> {
+pub struct DrawerHeaderBuild<B> {
     build: Option<B>,
     chrome: ChromeRefinement,
     layout: LayoutRefinement,
     text_align: Option<TextAlign>,
-    _phantom: PhantomData<fn() -> H>,
 }
 
-impl<H: UiHost, B> DrawerHeaderBuild<H, B>
+impl<B> DrawerHeaderBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     pub fn refine_style(mut self, style: ChromeRefinement) -> Self {
         self.chrome = self.chrome.merge(style);
@@ -1069,7 +1060,7 @@ where
     }
 
     #[track_caller]
-    pub fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let mut header = DrawerHeader::new(collect_built_drawer_children(
             cx,
             self.build.expect("expected drawer header build closure"),
@@ -1083,31 +1074,31 @@ where
     }
 }
 
-impl<H: UiHost, B> UiPatchTarget for DrawerHeaderBuild<H, B>
+impl<B> UiPatchTarget for DrawerHeaderBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     fn apply_ui_patch(self, patch: UiPatch) -> Self {
         self.refine_style(patch.chrome).refine_layout(patch.layout)
     }
 }
 
-impl<H: UiHost, B> UiSupportsChrome for DrawerHeaderBuild<H, B> where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>)
+impl<B> UiSupportsChrome for DrawerHeaderBuild<B> where
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>)
 {
 }
 
-impl<H: UiHost, B> UiSupportsLayout for DrawerHeaderBuild<H, B> where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>)
+impl<B> UiSupportsLayout for DrawerHeaderBuild<B> where
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>)
 {
 }
 
-impl<H: UiHost, B> IntoUiElement<H> for DrawerHeaderBuild<H, B>
+impl<B> IntoUiElement for DrawerHeaderBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     #[track_caller]
-    fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         DrawerHeaderBuild::into_element(self, cx)
     }
 }
@@ -1130,15 +1121,14 @@ impl DrawerFooter {
         }
     }
 
-    pub fn build<H: UiHost, B>(build: B) -> DrawerFooterBuild<H, B>
+    pub fn build<B>(build: B) -> DrawerFooterBuild<B>
     where
-        B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+        B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
     {
         DrawerFooterBuild {
             build: Some(build),
             chrome: ChromeRefinement::default(),
             layout: LayoutRefinement::default(),
-            _phantom: PhantomData,
         }
     }
 
@@ -1152,19 +1142,18 @@ impl DrawerFooter {
         self
     }
 
-    pub fn children<H: UiHost, I, TChild, Children>(
+    pub fn children<I, TChild, Children>(
         self,
         children: Children,
-    ) -> DrawerFooterChildrenBuild<H, Children>
+    ) -> DrawerFooterChildrenBuild<Children>
     where
-        Children: FnOnce(&mut ElementContext<'_, H>) -> I,
+        Children: FnOnce(&mut ElementContext<'_>) -> I,
         I: IntoIterator<Item = TChild>,
-        TChild: IntoUiElement<H>,
+        TChild: IntoUiElement,
     {
         DrawerFooterChildrenBuild {
             footer: self,
             children: Some(children),
-            _phantom: PhantomData,
         }
     }
 
@@ -1175,16 +1164,17 @@ impl DrawerFooter {
     }
 
     #[track_caller]
-    pub fn with_children<H: UiHost>(
+    pub fn with_children(
         self,
-        cx: &mut ElementContext<'_, H>,
-        children: impl FnOnce(&mut ElementContext<'_, H>) -> Vec<AnyElement>,
+        cx: &mut ElementContext<'_>,
+        children: impl FnOnce(&mut ElementContext<'_>) -> Vec<AnyElement>,
     ) -> AnyElement {
-        self.children(children).into_element(cx)
+        let children = children(cx);
+        self.children_raw(children).into_element(cx)
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let props = decl_style::container_props(
             Theme::global(&*cx.app),
             ChromeRefinement::default().p(Space::N4).merge(self.chrome),
@@ -1207,17 +1197,16 @@ impl DrawerFooter {
     }
 }
 
-pub struct DrawerFooterChildrenBuild<H: UiHost, Children> {
+pub struct DrawerFooterChildrenBuild<Children> {
     footer: DrawerFooter,
     children: Option<Children>,
-    _phantom: PhantomData<fn() -> H>,
 }
 
-impl<H: UiHost, I, TChild, Children> DrawerFooterChildrenBuild<H, Children>
+impl<I, TChild, Children> DrawerFooterChildrenBuild<Children>
 where
-    Children: FnOnce(&mut ElementContext<'_, H>) -> I,
+    Children: FnOnce(&mut ElementContext<'_>) -> I,
     I: IntoIterator<Item = TChild>,
-    TChild: IntoUiElement<H>,
+    TChild: IntoUiElement,
 {
     pub fn refine_style(mut self, style: ChromeRefinement) -> Self {
         self.footer = self.footer.refine_style(style);
@@ -1230,7 +1219,7 @@ where
     }
 
     #[track_caller]
-    pub fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let built_children = (self
             .children
             .expect("expected drawer footer children closure"))(cx);
@@ -1240,55 +1229,54 @@ where
     }
 }
 
-impl<H: UiHost, I, TChild, Children> UiPatchTarget for DrawerFooterChildrenBuild<H, Children>
+impl<I, TChild, Children> UiPatchTarget for DrawerFooterChildrenBuild<Children>
 where
-    Children: FnOnce(&mut ElementContext<'_, H>) -> I,
+    Children: FnOnce(&mut ElementContext<'_>) -> I,
     I: IntoIterator<Item = TChild>,
-    TChild: IntoUiElement<H>,
+    TChild: IntoUiElement,
 {
     fn apply_ui_patch(self, patch: UiPatch) -> Self {
         self.refine_style(patch.chrome).refine_layout(patch.layout)
     }
 }
 
-impl<H: UiHost, I, TChild, Children> UiSupportsChrome for DrawerFooterChildrenBuild<H, Children>
+impl<I, TChild, Children> UiSupportsChrome for DrawerFooterChildrenBuild<Children>
 where
-    Children: FnOnce(&mut ElementContext<'_, H>) -> I,
+    Children: FnOnce(&mut ElementContext<'_>) -> I,
     I: IntoIterator<Item = TChild>,
-    TChild: IntoUiElement<H>,
+    TChild: IntoUiElement,
 {
 }
 
-impl<H: UiHost, I, TChild, Children> UiSupportsLayout for DrawerFooterChildrenBuild<H, Children>
+impl<I, TChild, Children> UiSupportsLayout for DrawerFooterChildrenBuild<Children>
 where
-    Children: FnOnce(&mut ElementContext<'_, H>) -> I,
+    Children: FnOnce(&mut ElementContext<'_>) -> I,
     I: IntoIterator<Item = TChild>,
-    TChild: IntoUiElement<H>,
+    TChild: IntoUiElement,
 {
 }
 
-impl<H: UiHost, I, TChild, Children> IntoUiElement<H> for DrawerFooterChildrenBuild<H, Children>
+impl<I, TChild, Children> IntoUiElement for DrawerFooterChildrenBuild<Children>
 where
-    Children: FnOnce(&mut ElementContext<'_, H>) -> I,
+    Children: FnOnce(&mut ElementContext<'_>) -> I,
     I: IntoIterator<Item = TChild>,
-    TChild: IntoUiElement<H>,
+    TChild: IntoUiElement,
 {
     #[track_caller]
-    fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         DrawerFooterChildrenBuild::into_element(self, cx)
     }
 }
 
-pub struct DrawerFooterBuild<H, B> {
+pub struct DrawerFooterBuild<B> {
     build: Option<B>,
     chrome: ChromeRefinement,
     layout: LayoutRefinement,
-    _phantom: PhantomData<fn() -> H>,
 }
 
-impl<H: UiHost, B> DrawerFooterBuild<H, B>
+impl<B> DrawerFooterBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     pub fn refine_style(mut self, style: ChromeRefinement) -> Self {
         self.chrome = self.chrome.merge(style);
@@ -1301,7 +1289,7 @@ where
     }
 
     #[track_caller]
-    pub fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         DrawerFooter::new(collect_built_drawer_children(
             cx,
             self.build.expect("expected drawer footer build closure"),
@@ -1312,31 +1300,31 @@ where
     }
 }
 
-impl<H: UiHost, B> UiPatchTarget for DrawerFooterBuild<H, B>
+impl<B> UiPatchTarget for DrawerFooterBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     fn apply_ui_patch(self, patch: UiPatch) -> Self {
         self.refine_style(patch.chrome).refine_layout(patch.layout)
     }
 }
 
-impl<H: UiHost, B> UiSupportsChrome for DrawerFooterBuild<H, B> where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>)
+impl<B> UiSupportsChrome for DrawerFooterBuild<B> where
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>)
 {
 }
 
-impl<H: UiHost, B> UiSupportsLayout for DrawerFooterBuild<H, B> where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>)
+impl<B> UiSupportsLayout for DrawerFooterBuild<B> where
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>)
 {
 }
 
-impl<H: UiHost, B> IntoUiElement<H> for DrawerFooterBuild<H, B>
+impl<B> IntoUiElement for DrawerFooterBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     #[track_caller]
-    fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         DrawerFooterBuild::into_element(self, cx)
     }
 }
@@ -1392,8 +1380,8 @@ impl Drawer {
     ///
     /// Note: If `open` is `None`, the internal model is stored in element state at the call site.
     /// Call this from a stable subtree (key the parent node if needed).
-    pub fn new_controllable<H: UiHost>(
-        cx: &mut ElementContext<'_, H>,
+    pub fn new_controllable(
+        cx: &mut ElementContext<'_>,
         open: Option<Model<bool>>,
         default_open: bool,
     ) -> Self {
@@ -1452,27 +1440,27 @@ impl Drawer {
     ///
     /// This bridges Fret's closure-root authoring model with the nested part mental model used by
     /// shadcn/Vaul while keeping the underlying mechanism surface unchanged.
-    pub fn compose<H: UiHost>(self) -> DrawerComposition<H> {
+    pub fn compose(self) -> DrawerComposition {
         DrawerComposition::new(self)
     }
 
     /// Returns a part-children builder for root-level authoring that is closer to upstream nested
     /// children composition while still lowering into the existing recipe-layer slots.
-    pub fn children<H: UiHost, I, P>(self, parts: I) -> DrawerChildren<H>
+    pub fn children<I, P>(self, parts: I) -> DrawerChildren
     where
         I: IntoIterator<Item = P>,
-        P: Into<DrawerPart<H>>,
+        P: Into<DrawerPart>,
     {
         DrawerChildren::new(self, parts)
     }
 
     /// Host-bound builder-first helper that late-lands the trigger/content at the root call site.
     #[track_caller]
-    pub fn build<H: UiHost>(
+    pub fn build(
         self,
-        cx: &mut ElementContext<'_, H>,
-        trigger: impl IntoUiElement<H>,
-        content: impl IntoUiElement<H>,
+        cx: &mut ElementContext<'_>,
+        trigger: impl IntoUiElement,
+        content: impl IntoUiElement,
     ) -> AnyElement {
         self.into_element(
             cx,
@@ -1482,14 +1470,14 @@ impl Drawer {
     }
 
     #[track_caller]
-    pub fn build_in<'a, H: UiHost + 'a, Cx>(
+    pub fn build_in<'a, Cx>(
         self,
         cx: &mut Cx,
-        trigger: impl IntoUiElement<H>,
-        content: impl IntoUiElement<H>,
+        trigger: impl IntoUiElement,
+        content: impl IntoUiElement,
     ) -> AnyElement
     where
-        Cx: ElementContextAccess<'a, H>,
+        Cx: ElementContextAccess<'a>,
     {
         self.build(cx.elements(), trigger, content)
     }
@@ -1509,13 +1497,13 @@ impl Drawer {
     /// It also installs a default "open on activate" behavior on the trigger element when the
     /// trigger is a `Pressable` (e.g. shadcn `Button`), matching the upstream trigger contract.
     #[track_caller]
-    pub fn into_element_parts<H: UiHost>(
+    pub fn into_element_parts(
         self,
-        cx: &mut ElementContext<'_, H>,
-        trigger: impl FnOnce(&mut ElementContext<'_, H>) -> DrawerTrigger,
+        cx: &mut ElementContext<'_>,
+        trigger: impl FnOnce(&mut ElementContext<'_>) -> DrawerTrigger,
         _portal: DrawerPortal,
         overlay: DrawerOverlay,
-        content: impl FnOnce(&mut ElementContext<'_, H>) -> AnyElement,
+        content: impl FnOnce(&mut ElementContext<'_>) -> AnyElement,
     ) -> AnyElement {
         let drawer = self.overlay_component(overlay);
         let open_for_trigger = drawer.open.clone();
@@ -1527,11 +1515,10 @@ impl Drawer {
                 cx.pressable_add_on_activate_for(
                     trigger_el.id,
                     Arc::new(
-                        move |host: &mut dyn fret_ui::action::UiActionHost,
-                              acx: fret_ui::action::ActionCx,
+                        move |action_cx: &mut fret_ui::action::ActionCx<'_>,
                               _reason: fret_ui::action::ActivateReason| {
-                            let _ = host.models_mut().update(&open, |v| *v = true);
-                            host.request_redraw(acx.window);
+                            let _ = action_cx.update_model(&open, |v| *v = true);
+                            action_cx.request_redraw();
                         },
                     ),
                 );
@@ -1656,11 +1643,11 @@ impl Drawer {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(
+    pub fn into_element(
         self,
-        cx: &mut ElementContext<'_, H>,
-        trigger: impl FnOnce(&mut ElementContext<'_, H>) -> AnyElement,
-        content: impl FnOnce(&mut ElementContext<'_, H>) -> AnyElement,
+        cx: &mut ElementContext<'_>,
+        trigger: impl FnOnce(&mut ElementContext<'_>) -> AnyElement,
+        content: impl FnOnce(&mut ElementContext<'_>) -> AnyElement,
     ) -> AnyElement {
         let open = self.open.clone();
         let side = self.side;
@@ -1931,31 +1918,27 @@ impl Drawer {
 
             let runtime_for_down = runtime.clone();
             let offset_for_down = offset_model.clone();
-            let on_down: fret_ui::action::OnPointerDown = Arc::new(move |host, _cx, down| {
+            let on_down: fret_ui::action::OnPointerDown = Arc::new(move |pointer_cx, down| {
                 if !is_open || down.button != MouseButton::Left {
                     return false;
                 }
-                let has_nested_open_drawer = host
-                    .models_mut()
-                    .read(&runtime_for_down, |st| st.has_nested_open_drawer)
-                    .ok()
+                let has_nested_open_drawer = pointer_cx
+                    .read_model(&runtime_for_down, |st| st.has_nested_open_drawer)
                     .unwrap_or(false);
                 if has_nested_open_drawer {
                     return false;
                 }
 
-                let bounds = host.bounds();
+                let bounds = pointer_cx.bounds();
                 if !drawer_drag_hit_test(bounds, down.position) {
                     return false;
                 }
 
-                host.capture_pointer();
-                let start_offset = host
-                    .models_mut()
-                    .read(&offset_for_down, |v| *v)
-                    .ok()
+                pointer_cx.capture_pointer();
+                let start_offset = pointer_cx
+                    .read_model(&offset_for_down, |v| *v)
                     .unwrap_or(Px(0.0));
-                let _ = host.models_mut().update(&runtime_for_down, |st| {
+                let _ = pointer_cx.update_model(&runtime_for_down, |st| {
                     st.dragging = true;
                     st.start = down.position;
                     st.start_offset = start_offset;
@@ -1964,15 +1947,15 @@ impl Drawer {
                     st.last_tick = down.tick_id;
                     st.velocity = 0.0;
                 });
-                host.request_redraw(_cx.window);
+                pointer_cx.request_redraw();
                 true
             });
 
             let runtime_for_move = runtime.clone();
             let offset_for_move = offset_model.clone();
-            let on_move: fret_ui::action::OnPointerMove = Arc::new(move |host, _cx, mv| {
-                let Ok((dragging, start, start_offset, last_tick, last_offset)) =
-                    host.models_mut().read(&runtime_for_move, |st| {
+            let on_move: fret_ui::action::OnPointerMove = Arc::new(move |pointer_cx, mv| {
+                let Some((dragging, start, start_offset, last_tick, last_offset)) = pointer_cx
+                    .read_model(&runtime_for_move, |st| {
                         (
                             st.dragging,
                             st.start,
@@ -1990,7 +1973,7 @@ impl Drawer {
 
                 let dy = mv.position.y.0 - start.y.0;
                 let next = Px((start_offset.0 + dy).max(0.0).min(window_height.0));
-                let _ = host.models_mut().update(&offset_for_move, |v| *v = next);
+                let _ = pointer_cx.update_model(&offset_for_move, |v| *v = next);
                 let velocity = mv.velocity_window.map(|v| v.y.0).unwrap_or_else(|| {
                     let dt_ticks = mv.tick_id.0.saturating_sub(last_tick.0);
                     if dt_ticks == 0 {
@@ -1999,12 +1982,12 @@ impl Drawer {
                     let dt_secs = dt_ticks as f32 / 60.0;
                     (next.0 - last_offset.0) / dt_secs
                 });
-                let _ = host.models_mut().update(&runtime_for_move, |st| {
+                let _ = pointer_cx.update_model(&runtime_for_move, |st| {
                     st.last_offset = next;
                     st.last_tick = mv.tick_id;
                     st.velocity = velocity.clamp(-5000.0, 5000.0);
                 });
-                host.request_redraw(_cx.window);
+                pointer_cx.request_redraw();
                 true
             });
 
@@ -2015,14 +1998,14 @@ impl Drawer {
             let snap_point_model_for_up = snap_point_model.clone();
             let on_snap_point_change_for_up = on_snap_point_change.clone();
             let inertia_bounce_spring = shadcn_drawer_inertia_bounce_spring_description(&*cx.app);
-            let on_up: fret_ui::action::OnPointerUp = Arc::new(move |host, _cx, up| {
-                let Ok((
+            let on_up: fret_ui::action::OnPointerUp = Arc::new(move |pointer_cx, up| {
+                let Some((
                     dragging,
                     stored_velocity,
                     stored_drawer_h,
                     stored_start_offset,
                     applied_snap_point_index,
-                )) = host.models_mut().read(&runtime_for_up, |st| {
+                )) = pointer_cx.read_model(&runtime_for_up, |st| {
                     (
                         st.dragging,
                         st.velocity,
@@ -2041,16 +2024,14 @@ impl Drawer {
                 let velocity_is_measured = velocity_window.is_some();
                 let velocity = velocity_window.unwrap_or(stored_velocity);
 
-                let bounds = host.bounds();
+                let bounds = pointer_cx.bounds();
                 let drawer_h = if stored_drawer_h.0 > 0.0 {
                     stored_drawer_h
                 } else {
                     drawer_drag_snap_height(bounds.size.height, window_height, side)
                 };
-                let offset = host
-                    .models_mut()
-                    .read(&offset_for_up, |v| *v)
-                    .ok()
+                let offset = pointer_cx
+                    .read_model(&offset_for_up, |v| *v)
                     .unwrap_or(Px(0.0));
 
                 let projected_offset = if velocity_is_measured
@@ -2098,8 +2079,8 @@ impl Drawer {
                     ));
 
                     if projected_offset.0 > close_threshold.0 {
-                        let _ = host.models_mut().update(&offset_for_up, |v| *v = Px(0.0));
-                        let _ = host.models_mut().update(&open_for_up, |v| *v = false);
+                        let _ = pointer_cx.update_model(&offset_for_up, |v| *v = Px(0.0));
+                        let _ = pointer_cx.update_model(&open_for_up, |v| *v = false);
                     } else {
                         let nearest = if snap_to_sequential_points {
                             let mut ordered_targets = targets.clone();
@@ -2164,13 +2145,13 @@ impl Drawer {
                                     }
                                 } else if drag_direction > 0 {
                                     let _ =
-                                        host.models_mut().update(&offset_for_up, |v| *v = Px(0.0));
-                                    let _ = host.models_mut().update(&open_for_up, |v| *v = false);
-                                    let _ = host.models_mut().update(&runtime_for_up, |st| {
+                                        pointer_cx.update_model(&offset_for_up, |v| *v = Px(0.0));
+                                    let _ = pointer_cx.update_model(&open_for_up, |v| *v = false);
+                                    let _ = pointer_cx.update_model(&runtime_for_up, |st| {
                                         st.dragging = false;
                                     });
-                                    host.release_pointer_capture();
-                                    host.request_redraw(_cx.window);
+                                    pointer_cx.release_pointer_capture();
+                                    pointer_cx.request_redraw();
                                     return true;
                                 }
                             }
@@ -2184,15 +2165,17 @@ impl Drawer {
                         };
 
                         if let Some(model) = snap_point_model_for_up.as_ref() {
-                            let _ = drawer_set_snap_point_with_callback(
-                                host.models_mut(),
-                                model,
-                                on_snap_point_change_for_up.as_ref(),
-                                Some(nearest.model_index),
-                            );
+                            let next = Some(nearest.model_index);
+                            let current = pointer_cx.read_model(model, |value| *value).flatten();
+                            if current != next {
+                                let _ = pointer_cx.update_model(model, |value| *value = next);
+                                if let Some(on_change) = on_snap_point_change_for_up.as_ref() {
+                                    on_change(next);
+                                }
+                            }
                         }
 
-                        let _ = host.models_mut().update(&runtime_for_up, |st| {
+                        let _ = pointer_cx.update_model(&runtime_for_up, |st| {
                             st.settling = true;
                             st.settle_to = nearest.offset;
                             st.settle_seq = st.settle_seq.saturating_add(1).max(1);
@@ -2200,17 +2183,17 @@ impl Drawer {
                             st.dragging = false;
                             st.applied_snap_point_index = Some(nearest.model_index);
                         });
-                        host.release_pointer_capture();
-                        host.request_redraw(_cx.window);
+                        pointer_cx.release_pointer_capture();
+                        pointer_cx.request_redraw();
                         return true;
                     }
                 } else {
                     let threshold = Px((drawer_h.0 * 0.25).max(DRAWER_DRAG_DISMISS_MIN_PX));
                     let should_close = projected_offset.0 >= threshold.0;
                     if should_close {
-                        let _ = host.models_mut().update(&open_for_up, |v| *v = false);
+                        let _ = pointer_cx.update_model(&open_for_up, |v| *v = false);
                     } else {
-                        let _ = host.models_mut().update(&runtime_for_up, |st| {
+                        let _ = pointer_cx.update_model(&runtime_for_up, |st| {
                             st.settling = true;
                             st.settle_to = Px(0.0);
                             st.settle_seq = st.settle_seq.saturating_add(1).max(1);
@@ -2219,11 +2202,11 @@ impl Drawer {
                     }
                 }
 
-                let _ = host.models_mut().update(&runtime_for_up, |st| {
+                let _ = pointer_cx.update_model(&runtime_for_up, |st| {
                     st.dragging = false;
                 });
-                host.release_pointer_capture();
-                host.request_redraw(_cx.window);
+                pointer_cx.release_pointer_capture();
+                pointer_cx.request_redraw();
                 true
             });
 
@@ -2252,36 +2235,35 @@ impl Drawer {
     }
 
     #[track_caller]
-    pub fn into_element_in<'a, H: UiHost + 'a, Cx>(
+    pub fn into_element_in<'a, Cx>(
         self,
         cx: &mut Cx,
-        trigger: impl FnOnce(&mut ElementContext<'_, H>) -> AnyElement,
-        content: impl FnOnce(&mut ElementContext<'_, H>) -> AnyElement,
+        trigger: impl FnOnce(&mut ElementContext<'_>) -> AnyElement,
+        content: impl FnOnce(&mut ElementContext<'_>) -> AnyElement,
     ) -> AnyElement
     where
-        Cx: ElementContextAccess<'a, H>,
+        Cx: ElementContextAccess<'a>,
     {
         self.into_element(cx.elements(), trigger, content)
     }
 }
 
 /// Recipe-level builder for composing a drawer from shadcn-style parts.
-type DrawerDeferredContent<H> = Box<dyn FnOnce(&mut ElementContext<'_, H>) -> AnyElement + 'static>;
-type DrawerDeferredTrigger<H> =
-    Box<dyn FnOnce(&mut ElementContext<'_, H>) -> DrawerTrigger + 'static>;
+type DrawerDeferredContent = Box<dyn FnOnce(&mut ElementContext<'_>) -> AnyElement + 'static>;
+type DrawerDeferredTrigger = Box<dyn FnOnce(&mut ElementContext<'_>) -> DrawerTrigger + 'static>;
 
 /// Root-level part adapter for shadcn-style `Drawer` children composition.
 ///
 /// This stays in the recipe layer. It does not widen the mechanism contract in `fret-ui`; it only
 /// collects authored parts and lowers them into the existing trigger/content slot surface.
-pub enum DrawerPart<H: UiHost> {
-    Trigger(DrawerDeferredTrigger<H>),
+pub enum DrawerPart {
+    Trigger(DrawerDeferredTrigger),
     Portal(DrawerPortal),
     Overlay(DrawerOverlay),
-    Content(DrawerDeferredContent<H>),
+    Content(DrawerDeferredContent),
 }
 
-impl<H: UiHost> std::fmt::Debug for DrawerPart<H> {
+impl std::fmt::Debug for DrawerPart {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Trigger(_) => f.write_str("DrawerPart::Trigger(<deferred>)"),
@@ -2292,10 +2274,10 @@ impl<H: UiHost> std::fmt::Debug for DrawerPart<H> {
     }
 }
 
-impl<H: UiHost> DrawerPart<H> {
+impl DrawerPart {
     pub fn trigger<T>(trigger: T) -> Self
     where
-        T: DrawerCompositionTriggerArg<H> + 'static,
+        T: DrawerCompositionTriggerArg + 'static,
     {
         Self::Trigger(Box::new(move |cx| trigger.into_drawer_trigger(cx)))
     }
@@ -2310,59 +2292,59 @@ impl<H: UiHost> DrawerPart<H> {
 
     pub fn content<T>(content: T) -> Self
     where
-        T: IntoUiElement<H> + 'static,
+        T: IntoUiElement + 'static,
     {
         Self::Content(Box::new(move |cx| content.into_element(cx)))
     }
 
     pub fn content_with<F, C>(content: F) -> Self
     where
-        F: FnOnce(&mut ElementContext<'_, H>) -> C + 'static,
-        C: IntoUiElement<H> + 'static,
+        F: FnOnce(&mut ElementContext<'_>) -> C + 'static,
+        C: IntoUiElement + 'static,
     {
         Self::Content(Box::new(move |cx| content(cx).into_element(cx)))
     }
 }
 
-impl<H: UiHost> From<DrawerTrigger> for DrawerPart<H> {
+impl From<DrawerTrigger> for DrawerPart {
     fn from(value: DrawerTrigger) -> Self {
         Self::trigger(value)
     }
 }
 
-impl<H: UiHost + 'static, T> From<DrawerTriggerBuild<H, T>> for DrawerPart<H>
+impl<T> From<DrawerTriggerBuild<T>> for DrawerPart
 where
-    T: IntoUiElement<H> + 'static,
+    T: IntoUiElement + 'static,
 {
-    fn from(value: DrawerTriggerBuild<H, T>) -> Self {
+    fn from(value: DrawerTriggerBuild<T>) -> Self {
         Self::trigger(value)
     }
 }
 
-impl<H: UiHost> From<DrawerPortal> for DrawerPart<H> {
+impl From<DrawerPortal> for DrawerPart {
     fn from(value: DrawerPortal) -> Self {
         Self::portal(value)
     }
 }
 
-impl<H: UiHost> From<DrawerOverlay> for DrawerPart<H> {
+impl From<DrawerOverlay> for DrawerPart {
     fn from(value: DrawerOverlay) -> Self {
         Self::overlay(value)
     }
 }
 
-impl<H: UiHost> From<DrawerContent> for DrawerPart<H> {
+impl From<DrawerContent> for DrawerPart {
     fn from(value: DrawerContent) -> Self {
-        Self::content(value)
+        Self::Content(Box::new(move |cx| value.into_element(cx)))
     }
 }
 
-impl<H: UiHost + 'static, B> From<DrawerContentBuild<H, B>> for DrawerPart<H>
+impl<B> From<DrawerContentBuild<B>> for DrawerPart
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>) + 'static,
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>) + 'static,
 {
-    fn from(value: DrawerContentBuild<H, B>) -> Self {
-        Self::content(value)
+    fn from(value: DrawerContentBuild<B>) -> Self {
+        Self::Content(Box::new(move |cx| value.into_element(cx)))
     }
 }
 
@@ -2370,12 +2352,12 @@ where
 ///
 /// This is the closest Fret recipe surface to upstream nested children today:
 /// collect `DrawerPart`s, then late-land them at the root call site.
-pub struct DrawerChildren<H: UiHost> {
+pub struct DrawerChildren {
     drawer: Drawer,
-    parts: Vec<DrawerPart<H>>,
+    parts: Vec<DrawerPart>,
 }
 
-impl<H: UiHost> std::fmt::Debug for DrawerChildren<H> {
+impl std::fmt::Debug for DrawerChildren {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let mut trigger = 0usize;
         let mut portal = 0usize;
@@ -2401,11 +2383,11 @@ impl<H: UiHost> std::fmt::Debug for DrawerChildren<H> {
     }
 }
 
-impl<H: UiHost> DrawerChildren<H> {
+impl DrawerChildren {
     pub fn new<I, P>(drawer: Drawer, parts: I) -> Self
     where
         I: IntoIterator<Item = P>,
-        P: Into<DrawerPart<H>>,
+        P: Into<DrawerPart>,
     {
         Self {
             drawer,
@@ -2414,11 +2396,11 @@ impl<H: UiHost> DrawerChildren<H> {
     }
 
     #[track_caller]
-    pub fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
-        let mut trigger: Option<DrawerDeferredTrigger<H>> = None;
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
+        let mut trigger: Option<DrawerDeferredTrigger> = None;
         let mut portal = DrawerPortal::new();
         let mut overlay = DrawerOverlay::new();
-        let mut content: Option<DrawerDeferredContent<H>> = None;
+        let mut content: Option<DrawerDeferredContent> = None;
 
         for part in self.parts {
             match part {
@@ -2458,27 +2440,27 @@ impl<H: UiHost> DrawerChildren<H> {
     }
 }
 
-impl<H: UiHost> IntoUiElement<H> for DrawerChildren<H> {
+impl IntoUiElement for DrawerChildren {
     #[track_caller]
-    fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         DrawerChildren::into_element(self, cx)
     }
 }
 
-enum DrawerCompositionContent<H: UiHost> {
+enum DrawerCompositionContent {
     Eager(AnyElement),
-    Deferred(DrawerDeferredContent<H>),
+    Deferred(DrawerDeferredContent),
 }
 
-pub struct DrawerComposition<H: UiHost, TTrigger = DrawerTrigger> {
+pub struct DrawerComposition<TTrigger = DrawerTrigger> {
     drawer: Drawer,
     trigger: Option<TTrigger>,
     portal: DrawerPortal,
     overlay: DrawerOverlay,
-    content: Option<DrawerCompositionContent<H>>,
+    content: Option<DrawerCompositionContent>,
 }
 
-impl<H: UiHost, TTrigger> std::fmt::Debug for DrawerComposition<H, TTrigger> {
+impl<TTrigger> std::fmt::Debug for DrawerComposition<TTrigger> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("DrawerComposition")
             .field("drawer", &self.drawer)
@@ -2490,7 +2472,7 @@ impl<H: UiHost, TTrigger> std::fmt::Debug for DrawerComposition<H, TTrigger> {
     }
 }
 
-impl<H: UiHost> DrawerComposition<H> {
+impl DrawerComposition {
     pub fn new(drawer: Drawer) -> Self {
         Self {
             drawer,
@@ -2502,11 +2484,8 @@ impl<H: UiHost> DrawerComposition<H> {
     }
 }
 
-impl<H: UiHost, TTrigger> DrawerComposition<H, TTrigger> {
-    pub fn trigger<TNextTrigger>(
-        self,
-        trigger: TNextTrigger,
-    ) -> DrawerComposition<H, TNextTrigger> {
+impl<TTrigger> DrawerComposition<TTrigger> {
+    pub fn trigger<TNextTrigger>(self, trigger: TNextTrigger) -> DrawerComposition<TNextTrigger> {
         DrawerComposition {
             drawer: self.drawer,
             trigger: Some(trigger),
@@ -2533,8 +2512,8 @@ impl<H: UiHost, TTrigger> DrawerComposition<H, TTrigger> {
 
     pub fn content_with<F, C>(mut self, content: F) -> Self
     where
-        F: FnOnce(&mut ElementContext<'_, H>) -> C + 'static,
-        C: IntoUiElement<H> + 'static,
+        F: FnOnce(&mut ElementContext<'_>) -> C + 'static,
+        C: IntoUiElement + 'static,
     {
         self.content = Some(DrawerCompositionContent::Deferred(Box::new(move |cx| {
             content(cx).into_element(cx)
@@ -2543,9 +2522,9 @@ impl<H: UiHost, TTrigger> DrawerComposition<H, TTrigger> {
     }
 
     #[track_caller]
-    pub fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement
     where
-        TTrigger: DrawerCompositionTriggerArg<H>,
+        TTrigger: DrawerCompositionTriggerArg,
     {
         let trigger = self
             .trigger
@@ -2577,12 +2556,12 @@ impl<H: UiHost, TTrigger> DrawerComposition<H, TTrigger> {
     }
 }
 
-impl<H: UiHost, TTrigger> IntoUiElement<H> for DrawerComposition<H, TTrigger>
+impl<TTrigger> IntoUiElement for DrawerComposition<TTrigger>
 where
-    TTrigger: DrawerCompositionTriggerArg<H>,
+    TTrigger: DrawerCompositionTriggerArg,
 {
     #[track_caller]
-    fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         DrawerComposition::into_element(self, cx)
     }
 }
@@ -2646,15 +2625,11 @@ impl Default for DrawerDragRuntime {
     }
 }
 
-fn drawer_drag_was_open_state_id<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-) -> fret_ui::GlobalElementId {
+fn drawer_drag_was_open_state_id(cx: &mut ElementContext<'_>) -> fret_ui::GlobalElementId {
     cx.keyed_slot_id("drawer_drag_was_open")
 }
 
-fn drawer_drag_models<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-) -> (Model<DrawerDragRuntime>, Model<Px>, bool) {
+fn drawer_drag_models(cx: &mut ElementContext<'_>) -> (Model<DrawerDragRuntime>, Model<Px>, bool) {
     let runtime = cx.local_model_keyed("drawer_drag_runtime", DrawerDragRuntime::default);
     let offset = cx.local_model_keyed("drawer_drag_offset", || Px(0.0));
     let was_open_state = drawer_drag_was_open_state_id(cx);
@@ -2662,7 +2637,7 @@ fn drawer_drag_models<H: UiHost>(
     (runtime, offset, was_open)
 }
 
-fn drawer_drag_set_was_open<H: UiHost>(cx: &mut ElementContext<'_, H>, was_open: bool) {
+fn drawer_drag_set_was_open(cx: &mut ElementContext<'_>, was_open: bool) {
     let was_open_state = drawer_drag_was_open_state_id(cx);
     cx.state_for(
         was_open_state,
@@ -2693,9 +2668,8 @@ pub struct DrawerTrigger {
     child: AnyElement,
 }
 
-pub struct DrawerTriggerBuild<H, T> {
+pub struct DrawerTriggerBuild<T> {
     child: Option<T>,
-    _phantom: PhantomData<fn() -> H>,
 }
 
 impl DrawerTrigger {
@@ -2704,28 +2678,25 @@ impl DrawerTrigger {
     }
 
     /// Builder-first variant that late-lands the trigger child at `into_element(cx)` time.
-    pub fn build<H: UiHost, T>(child: T) -> DrawerTriggerBuild<H, T>
+    pub fn build<T>(child: T) -> DrawerTriggerBuild<T>
     where
-        T: IntoUiElement<H>,
+        T: IntoUiElement,
     {
-        DrawerTriggerBuild {
-            child: Some(child),
-            _phantom: PhantomData,
-        }
+        DrawerTriggerBuild { child: Some(child) }
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, _cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, _cx: &mut ElementContext<'_>) -> AnyElement {
         self.child
     }
 }
 
-impl<H: UiHost, T> DrawerTriggerBuild<H, T>
+impl<T> DrawerTriggerBuild<T>
 where
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     #[track_caller]
-    pub fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         DrawerTrigger::new(
             self.child
                 .expect("expected drawer trigger child")
@@ -2735,32 +2706,32 @@ where
     }
 }
 
-impl<H: UiHost, T> IntoUiElement<H> for DrawerTriggerBuild<H, T>
+impl<T> IntoUiElement for DrawerTriggerBuild<T>
 where
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     #[track_caller]
-    fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         DrawerTriggerBuild::into_element(self, cx)
     }
 }
 
 #[doc(hidden)]
-pub trait DrawerCompositionTriggerArg<H: UiHost> {
-    fn into_drawer_trigger(self, cx: &mut ElementContext<'_, H>) -> DrawerTrigger;
+pub trait DrawerCompositionTriggerArg {
+    fn into_drawer_trigger(self, cx: &mut ElementContext<'_>) -> DrawerTrigger;
 }
 
-impl<H: UiHost> DrawerCompositionTriggerArg<H> for DrawerTrigger {
-    fn into_drawer_trigger(self, _cx: &mut ElementContext<'_, H>) -> DrawerTrigger {
+impl DrawerCompositionTriggerArg for DrawerTrigger {
+    fn into_drawer_trigger(self, _cx: &mut ElementContext<'_>) -> DrawerTrigger {
         self
     }
 }
 
-impl<H: UiHost, T> DrawerCompositionTriggerArg<H> for DrawerTriggerBuild<H, T>
+impl<T> DrawerCompositionTriggerArg for DrawerTriggerBuild<T>
 where
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
-    fn into_drawer_trigger(self, cx: &mut ElementContext<'_, H>) -> DrawerTrigger {
+    fn into_drawer_trigger(self, cx: &mut ElementContext<'_>) -> DrawerTrigger {
         DrawerTrigger::new(
             self.child
                 .expect("expected drawer trigger child")
@@ -2809,55 +2780,49 @@ impl DrawerClose {
     }
 
     /// Builder-first variant that keeps the close affordance on the composable children lane.
-    pub fn child<H: UiHost, T>(self, child: T) -> DrawerCloseChild<H, T>
+    pub fn child<T>(self, child: T) -> DrawerCloseChild<T>
     where
-        T: IntoUiElement<H>,
+        T: IntoUiElement,
     {
         DrawerCloseChild {
             close: self,
             child: Some(child),
-            _phantom: PhantomData,
         }
     }
 
     #[track_caller]
-    pub fn build<H: UiHost>(
-        self,
-        cx: &mut ElementContext<'_, H>,
-        child: impl IntoUiElement<H>,
-    ) -> AnyElement {
+    pub fn build(self, cx: &mut ElementContext<'_>, child: impl IntoUiElement) -> AnyElement {
         self.inner.build(cx, child)
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         self.inner.into_element(cx)
     }
 }
 
-pub struct DrawerCloseChild<H, T> {
+pub struct DrawerCloseChild<T> {
     close: DrawerClose,
     child: Option<T>,
-    _phantom: PhantomData<fn() -> H>,
 }
 
-impl<H: UiHost, T> DrawerCloseChild<H, T>
+impl<T> DrawerCloseChild<T>
 where
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     #[track_caller]
-    pub fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         self.close
             .build(cx, self.child.expect("expected drawer close child"))
     }
 }
 
-impl<H: UiHost, T> IntoUiElement<H> for DrawerCloseChild<H, T>
+impl<T> IntoUiElement for DrawerCloseChild<T>
 where
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     #[track_caller]
-    fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         DrawerCloseChild::into_element(self, cx)
     }
 }
@@ -2872,12 +2837,13 @@ mod tests {
     use std::sync::Mutex;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    use fret_app::App;
     use fret_core::{AppWindowId, Point, Px, Rect, Size, TextAlign};
     use fret_core::{PathCommand, SvgId, SvgService};
     use fret_core::{PathConstraints, PathId, PathMetrics, PathService, PathStyle};
     use fret_core::{TextBlobId, TextConstraints, TextMetrics, TextService};
-    use fret_runtime::{Effect, FrameId};
+    use fret_runtime::{
+        Application, BindingV1, Effect, FrameId, KeySpecV1, Keymap, KeymapFileV1, KeymapService,
+    };
     use fret_ui::UiTree;
     use fret_ui::element::{ContainerProps, LayoutStyle, Length, PressableProps, SizeStyle};
     use fret_ui::elements::{
@@ -2906,7 +2872,7 @@ mod tests {
     #[test]
     fn drawer_trigger_build_push_ui_accepts_late_landed_child() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         fret_ui::elements::with_element_cx(&mut app, window, bounds(), "test", |cx| {
             let mut out = Vec::new();
@@ -2927,7 +2893,7 @@ mod tests {
     #[test]
     fn drawer_content_build_accepts_builder_first_sections() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let element =
             fret_ui::elements::with_element_cx(&mut app, window, bounds(), "test", |cx| {
@@ -2960,7 +2926,7 @@ mod tests {
     #[test]
     fn drawer_content_with_children_accepts_composable_sections_surface() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let element =
             fret_ui::elements::with_element_cx(&mut app, window, bounds(), "test", |cx| {
@@ -2987,7 +2953,7 @@ mod tests {
     #[test]
     fn drawer_content_children_builder_accepts_composable_sections_surface() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let element =
             fret_ui::elements::with_element_cx(&mut app, window, bounds(), "test", |cx| {
@@ -3017,7 +2983,7 @@ mod tests {
     #[test]
     fn drawer_close_child_builder_accepts_late_landed_child() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let open = app.models_mut().insert(true);
 
         let element =
@@ -3037,7 +3003,7 @@ mod tests {
         )
     }
 
-    fn apply_command_effects(ui: &mut UiTree<App>, app: &mut App, services: &mut FakeServices) {
+    fn apply_command_effects(ui: &mut UiTree, app: &mut Application, services: &mut FakeServices) {
         let effects = app.flush_effects();
         for effect in effects {
             let Effect::Command { window: _, command } = effect else {
@@ -3045,6 +3011,29 @@ mod tests {
             };
             let _ = ui.dispatch_command(app, services, &command);
         }
+    }
+
+    fn provide_focus_traversal_keymap(app: &mut Application) {
+        app.provide_resource(
+            app.app_scope(),
+            fret_runtime::ui_resources::KEYMAP,
+            KeymapService {
+                keymap: Keymap::from_v1(KeymapFileV1 {
+                    keymap_version: 1,
+                    bindings: vec![BindingV1 {
+                        command: Some("focus.next".into()),
+                        platform: None,
+                        when: None,
+                        keys: KeySpecV1 {
+                            mods: vec![],
+                            key: "Tab".into(),
+                        },
+                    }],
+                })
+                .expect("valid focus traversal keymap"),
+            },
+        )
+        .expect("provide focus traversal keymap");
     }
 
     fn find_text_element<'a>(el: &'a AnyElement, needle: &str) -> Option<&'a AnyElement> {
@@ -3081,8 +3070,8 @@ mod tests {
     }
 
     fn render_snap_drawer_frame(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut FakeServices,
         window: AppWindowId,
         bounds: Rect,
@@ -3181,8 +3170,8 @@ mod tests {
     }
 
     fn render_nested_drawer_frame(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut FakeServices,
         window: AppWindowId,
         bounds: Rect,
@@ -3311,7 +3300,7 @@ mod tests {
     #[test]
     fn drawer_new_controllable_can_build_with_or_without_controlled_open_model() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let controlled = app.models_mut().insert(false);
 
         fret_ui::elements::with_element_cx(&mut app, window, bounds(), "test", |cx| {
@@ -3322,7 +3311,7 @@ mod tests {
 
     #[test]
     fn drawer_open_change_handlers_forward_to_sheet() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let open = app.models_mut().insert(false);
 
         let drawer = Drawer::new(open)
@@ -3337,7 +3326,7 @@ mod tests {
     #[test]
     fn drawer_header_root_fills_width() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(360.0), Px(200.0)),
@@ -3366,7 +3355,7 @@ mod tests {
     #[test]
     fn drawer_header_centers_text_below_md_breakpoint_for_bottom_drawer() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(360.0), Px(200.0)),
@@ -3393,7 +3382,7 @@ mod tests {
     #[test]
     fn drawer_header_left_aligns_text_for_side_drawers() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(360.0), Px(200.0)),
@@ -3420,7 +3409,7 @@ mod tests {
     #[test]
     fn drawer_header_text_align_override_applies_to_bottom_drawer() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(360.0), Px(200.0)),
@@ -3446,7 +3435,7 @@ mod tests {
     #[test]
     fn drawer_footer_layout_refinement_applies_to_root_container() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(360.0), Px(200.0)),
@@ -3470,8 +3459,8 @@ mod tests {
     #[test]
     fn drawer_content_max_height_clamps_tall_content_to_visible_vertical_lane() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let mut services = FakeServices;
@@ -3527,8 +3516,8 @@ mod tests {
     }
 
     fn render_drawer_frame_with_real_content(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn fret_core::UiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -3588,8 +3577,8 @@ mod tests {
     #[test]
     fn drawer_real_content_stays_within_panel_bounds_on_narrow_bottom_viewport() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let content_id = Rc::new(Cell::new(None));
@@ -3722,8 +3711,8 @@ mod tests {
     #[test]
     fn drawer_into_element_parts_trigger_opens_on_activate() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let bounds = Rect::new(
@@ -3795,8 +3784,8 @@ mod tests {
     #[test]
     fn drawer_compose_content_with_supports_from_scope_close() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let bounds = Rect::new(
@@ -3842,8 +3831,8 @@ mod tests {
     #[test]
     fn drawer_children_content_with_supports_from_scope_close() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let bounds = Rect::new(
@@ -3888,8 +3877,8 @@ mod tests {
     }
 
     fn render_drawer_frame_with_underlay(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn fret_core::UiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -3969,8 +3958,8 @@ mod tests {
     }
 
     fn render_drawer_frame_with_auto_focus_hooks(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn fret_core::UiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -4065,8 +4054,8 @@ mod tests {
     }
 
     fn render_drawer_frame_with_open_auto_focus_redirect_target(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn fret_core::UiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -4185,8 +4174,8 @@ mod tests {
     #[test]
     fn drawer_overlay_click_can_be_intercepted() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(true);
@@ -4194,7 +4183,7 @@ mod tests {
 
         let dismiss_reason: Rc<Cell<Option<DismissReason>>> = Rc::new(Cell::new(None));
         let dismiss_reason_cell = dismiss_reason.clone();
-        let handler: OnDismissRequest = Arc::new(move |_host, _cx, req| {
+        let handler: OnDismissRequest = Arc::new(move |_action_cx, req| {
             dismiss_reason_cell.set(Some(req.reason));
             req.prevent_default();
         });
@@ -4342,8 +4331,8 @@ mod tests {
     #[test]
     fn drawer_disable_pointer_dismissal_alias_maps_overlay_closable() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(true);
@@ -4473,8 +4462,9 @@ mod tests {
     #[test]
     fn drawer_modal_trap_focus_traps_tab_but_keeps_outside_click_through() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        provide_focus_traversal_keymap(&mut app);
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(false);
@@ -4498,7 +4488,7 @@ mod tests {
         );
 
         let render_frame =
-            |ui: &mut UiTree<App>, app: &mut App, services: &mut FakeServices, frame: u64| {
+            |ui: &mut UiTree, app: &mut Application, services: &mut FakeServices, frame: u64| {
                 app.set_frame_id(FrameId(frame));
                 OverlayController::begin_frame(app, window);
 
@@ -4759,8 +4749,8 @@ mod tests {
     #[test]
     fn drawer_drag_dismiss_closes_open_model_when_past_threshold() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(true);
@@ -4884,8 +4874,8 @@ mod tests {
     #[test]
     fn drawer_drag_dismiss_keeps_open_model_when_under_threshold() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(true);
@@ -5009,8 +4999,8 @@ mod tests {
     #[test]
     fn drawer_nested_open_blocks_parent_drag_start() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let parent_open = app.models_mut().insert(true);
@@ -5108,8 +5098,8 @@ mod tests {
     #[test]
     fn drawer_nested_close_restores_parent_drag_start() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let parent_open = app.models_mut().insert(true);
@@ -5223,8 +5213,8 @@ mod tests {
     #[test]
     fn drawer_nested_open_updates_parent_frontmost_height() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let parent_open = app.models_mut().insert(true);
@@ -5279,8 +5269,8 @@ mod tests {
     #[test]
     fn drawer_nested_non_modal_child_drag_routes_to_child_layer() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let parent_open = app.models_mut().insert(true);
@@ -5389,8 +5379,8 @@ mod tests {
     #[test]
     fn drawer_snap_points_settle_to_nearest_point_on_release() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(true);
@@ -5540,8 +5530,8 @@ mod tests {
     #[test]
     fn drawer_snap_point_model_initializes_to_controlled_index_on_open() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(true);
@@ -5607,8 +5597,8 @@ mod tests {
     #[test]
     fn drawer_close_resets_snap_point_model_to_default_index() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(true);
@@ -5682,8 +5672,8 @@ mod tests {
     #[test]
     fn drawer_snap_to_sequential_points_advances_one_step_per_drag() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(true);
@@ -5816,8 +5806,8 @@ mod tests {
     #[test]
     fn drawer_close_closes_open_model() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(true);
@@ -5957,8 +5947,8 @@ mod tests {
     #[test]
     fn drawer_close_build_with_child_closes_open_model() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(true);
@@ -6100,8 +6090,8 @@ mod tests {
     #[test]
     fn drawer_children_builder_exports_trigger_and_content_relations() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let bounds = Rect::new(
@@ -6279,8 +6269,8 @@ mod tests {
     #[test]
     fn drawer_close_transition_keeps_modal_barrier_blocking_underlay() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(false);
@@ -6441,8 +6431,8 @@ mod tests {
     #[test]
     fn drawer_open_auto_focus_can_be_prevented() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(false);
@@ -6451,7 +6441,7 @@ mod tests {
 
         let calls = Arc::new(AtomicUsize::new(0));
         let calls_for_handler = calls.clone();
-        let handler: OnOpenAutoFocus = Arc::new(move |_host, _action_cx, req| {
+        let handler: OnOpenAutoFocus = Arc::new(move |_focus_cx, req| {
             calls_for_handler.fetch_add(1, Ordering::SeqCst);
             req.prevent_default();
         });
@@ -6525,8 +6515,8 @@ mod tests {
     #[test]
     fn drawer_open_auto_focus_can_be_redirected() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(false);
@@ -6539,13 +6529,13 @@ mod tests {
 
         let calls = Arc::new(AtomicUsize::new(0));
         let calls_for_handler = calls.clone();
-        let handler: OnOpenAutoFocus = Arc::new(move |host, _action_cx, req| {
+        let handler: OnOpenAutoFocus = Arc::new(move |focus_cx, req| {
             calls_for_handler.fetch_add(1, Ordering::SeqCst);
             let id = *redirect_focus_id_for_handler
                 .lock()
                 .unwrap_or_else(|e| e.into_inner());
             if let Some(id) = id {
-                host.request_focus(id);
+                focus_cx.request_focus(id);
             }
             req.prevent_default();
         });
@@ -6624,8 +6614,8 @@ mod tests {
     #[test]
     fn drawer_open_auto_focus_redirect_to_underlay_is_clamped_to_modal_layer() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(false);
@@ -6639,13 +6629,13 @@ mod tests {
         let calls = Arc::new(AtomicUsize::new(0));
         let calls_for_handler = calls.clone();
         let underlay_id_for_handler = underlay_id_cell.clone();
-        let handler: OnOpenAutoFocus = Arc::new(move |host, _action_cx, req| {
+        let handler: OnOpenAutoFocus = Arc::new(move |focus_cx, req| {
             calls_for_handler.fetch_add(1, Ordering::SeqCst);
             let id = *underlay_id_for_handler
                 .lock()
                 .unwrap_or_else(|e| e.into_inner());
             if let Some(id) = id {
-                host.request_focus(id);
+                focus_cx.request_focus(id);
             }
             req.prevent_default();
         });
@@ -6724,8 +6714,8 @@ mod tests {
     #[test]
     fn drawer_close_auto_focus_can_be_prevented_and_redirected() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(true);
@@ -6737,13 +6727,13 @@ mod tests {
 
         let calls = Arc::new(AtomicUsize::new(0));
         let calls_for_handler = calls.clone();
-        let handler: OnCloseAutoFocus = Arc::new(move |host, _action_cx, req| {
+        let handler: OnCloseAutoFocus = Arc::new(move |focus_cx, req| {
             calls_for_handler.fetch_add(1, Ordering::SeqCst);
             let id = *underlay_id_for_handler
                 .lock()
                 .unwrap_or_else(|e| e.into_inner());
             if let Some(id) = id {
-                host.request_focus(id);
+                focus_cx.request_focus(id);
             }
             req.prevent_default();
         });

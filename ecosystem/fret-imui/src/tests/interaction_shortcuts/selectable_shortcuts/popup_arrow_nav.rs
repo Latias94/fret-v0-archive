@@ -11,7 +11,7 @@ fn selectable_activate_shortcut_preserves_popup_arrow_nav() {
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
 
@@ -24,7 +24,7 @@ fn selectable_activate_shortcut_preserves_popup_arrow_nav() {
     );
     let popup_id = "imui-selectable-shortcut-popup";
 
-    let render = |cx: &mut ElementContext<'_, TestHost>| {
+    let render = |cx: &mut ElementContext<'_>| {
         crate::imui_raw(cx, |ui| {
             let popup_open = ui.popup_open_model(popup_id);
             let is_open = ui
@@ -78,7 +78,7 @@ fn selectable_activate_shortcut_preserves_popup_arrow_nav() {
         render,
     );
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let _root = run_frame(
         &mut ui,
         &mut app,
@@ -98,7 +98,7 @@ fn selectable_activate_shortcut_preserves_popup_arrow_nav() {
     );
     click_at(&mut ui, &mut app, &mut services, alpha);
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let _root = run_frame(
         &mut ui,
         &mut app,
@@ -134,7 +134,7 @@ fn selectable_activate_shortcut_preserves_popup_arrow_nav() {
         Modifiers::default(),
     );
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let _root = run_frame(
         &mut ui,
         &mut app,

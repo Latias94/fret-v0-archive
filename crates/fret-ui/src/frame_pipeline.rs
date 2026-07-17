@@ -1,11 +1,11 @@
 use std::any::TypeId;
 
 use fret_core::{AppWindowId, NodeId, Rect, UiServices};
-use fret_runtime::ModelId;
+use fret_runtime::{Application, ModelId};
 
 use crate::element::AnyElement;
 use crate::elements::ElementContext;
-use crate::{UiHost, UiTree, declarative};
+use crate::{UiTree, declarative};
 
 /// Apply all "external" changes that affect the UI tree for the current frame.
 ///
@@ -16,9 +16,9 @@ use crate::{UiHost, UiTree, declarative};
 /// Rationale:
 /// - View-cache subtree reuse relies on correct invalidation flags being set before mount.
 /// - This helper makes call sites less error-prone by enforcing a single ordering point.
-pub fn propagate_changes<H: UiHost>(
-    ui: &mut UiTree<H>,
-    app: &mut H,
+pub fn propagate_changes(
+    ui: &mut UiTree,
+    app: &mut Application,
     changed_models: &[ModelId],
     changed_globals: &[TypeId],
 ) -> bool {
@@ -37,19 +37,18 @@ pub fn propagate_changes<H: UiHost>(
 /// This helper exists to make the "propagate changes before mount" ordering hard to get wrong in
 /// runner/driver code.
 #[allow(clippy::too_many_arguments)]
-pub fn render_root_with_changes<H, I>(
-    ui: &mut UiTree<H>,
-    app: &mut H,
+pub fn render_root_with_changes<I>(
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn UiServices,
     window: AppWindowId,
     bounds: Rect,
     root_name: &str,
     changed_models: &[ModelId],
     changed_globals: &[TypeId],
-    render: impl FnOnce(&mut ElementContext<'_, H>) -> I,
+    render: impl FnOnce(&mut ElementContext<'_>) -> I,
 ) -> NodeId
 where
-    H: UiHost + 'static,
     I: IntoIterator<Item = AnyElement>,
 {
     let _ = propagate_changes(ui, app, changed_models, changed_globals);
@@ -58,19 +57,18 @@ where
 
 /// Convenience wrapper around [`render_root_with_changes`] for base-layer roots.
 #[allow(clippy::too_many_arguments)]
-pub fn render_base_root_with_changes<H, I>(
-    ui: &mut UiTree<H>,
-    app: &mut H,
+pub fn render_base_root_with_changes<I>(
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn UiServices,
     window: AppWindowId,
     bounds: Rect,
     root_name: &str,
     changed_models: &[ModelId],
     changed_globals: &[TypeId],
-    render: impl FnOnce(&mut ElementContext<'_, H>) -> I,
+    render: impl FnOnce(&mut ElementContext<'_>) -> I,
 ) -> NodeId
 where
-    H: UiHost + 'static,
     I: IntoIterator<Item = AnyElement>,
 {
     let root = render_root_with_changes(

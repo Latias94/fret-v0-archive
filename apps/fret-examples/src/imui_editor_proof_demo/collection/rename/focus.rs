@@ -2,8 +2,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use fret_runtime::{Model, TimerToken};
-use fret_ui::action::UiFocusActionHost;
-use fret_ui::{ElementContext, GlobalElementId, UiHost};
+use fret_ui::action::FocusActionCx;
+use fret_ui::{ElementContext, GlobalElementId};
 
 use super::super::model_owner::ProofCollectionModelOwner;
 
@@ -13,8 +13,8 @@ pub(in super::super) struct ProofCollectionInlineRenameFocusState {
 }
 
 #[track_caller]
-pub(in super::super) fn proof_collection_inline_rename_focus_state<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(in super::super) fn proof_collection_inline_rename_focus_state(
+    cx: &mut ElementContext<'_>,
 ) -> Arc<Mutex<ProofCollectionInlineRenameFocusState>> {
     cx.slot_state(
         || Arc::new(Mutex::new(ProofCollectionInlineRenameFocusState::default())),
@@ -22,8 +22,8 @@ pub(in super::super) fn proof_collection_inline_rename_focus_state<H: UiHost>(
     )
 }
 
-pub(in super::super) fn proof_collection_sync_inline_rename_focus<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(in super::super) fn proof_collection_sync_inline_rename_focus(
+    cx: &mut ElementContext<'_>,
     input_id: GlobalElementId,
     pending_focus: bool,
     pending_focus_model: &Model<bool>,
@@ -56,7 +56,7 @@ pub(in super::super) fn proof_collection_sync_inline_rename_focus<H: UiHost>(
     let pending_focus_model_for_timer = pending_focus_model.clone();
     cx.timer_add_on_timer_for(
         input_id,
-        Arc::new(move |host, action_cx, token| {
+        Arc::new(move |action_cx, token| {
             {
                 let mut state = focus_state_for_timer
                     .lock()
@@ -67,31 +67,28 @@ pub(in super::super) fn proof_collection_sync_inline_rename_focus<H: UiHost>(
                 state.timer = None;
             }
 
-            let pending = ProofCollectionModelOwner::new(host.models_mut())
+            let pending = ProofCollectionModelOwner::new(action_cx.as_action())
                 .take_inline_rename_focus_pending(&pending_focus_model_for_timer);
             if !pending {
                 return false;
             }
 
-            host.request_focus(input_id);
-            host.request_redraw(action_cx.window);
+            action_cx.request_focus(input_id);
+            action_cx.request_redraw();
             false
         }),
     );
 }
 
 pub(in super::super) fn proof_collection_restore_focus_after_inline_rename(
-    host: &mut dyn UiFocusActionHost,
-    action_cx: fret_ui::action::ActionCx,
+    action_cx: &mut FocusActionCx<'_>,
     focus_target_model: &Model<Option<GlobalElementId>>,
 ) {
-    let target = host
-        .models_mut()
-        .read(focus_target_model, |state| *state)
-        .ok()
+    let target = action_cx
+        .read_model(focus_target_model, |state| *state)
         .flatten();
     if let Some(target) = target {
-        host.request_focus(target);
-        host.request_redraw(action_cx.window);
+        action_cx.request_focus(target);
+        action_cx.request_redraw();
     }
 }

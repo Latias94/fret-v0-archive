@@ -52,8 +52,8 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                     "Copy path",
                     Arc::new({
                         let copied = copied.clone();
-                        move |host, _action_cx: ActionCx, _path| {
-                            let _ = host.models_mut().update(&copied, |v| *v = true);
+                        move |host, _path| {
+                            let _ = host.update_model(&copied, |v| *v = true);
                         }
                     }),
                 )
@@ -92,8 +92,8 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
     .selected_path(selected_value.clone())
     .on_select(Arc::new({
         let selected = selected.clone();
-        move |host, _action_cx: ActionCx, path| {
-            let _ = host.models_mut().update(&selected, |v| *v = Some(path));
+        move |host, path| {
+            let _ = host.update_model(&selected, |v| *v = Some(path));
         }
     }))
     .test_id_root("ui-ai-file-tree-root")

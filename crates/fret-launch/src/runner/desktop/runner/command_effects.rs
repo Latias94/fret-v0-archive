@@ -4,7 +4,7 @@ impl<D: WinitAppDriver> WinitRunner<D> {
     pub(super) fn handle_command_effect(
         &mut self,
         window: Option<fret_core::AppWindowId>,
-        command: fret_app::CommandId,
+        command: fret_runtime::CommandId,
     ) {
         match window {
             Some(window) => {

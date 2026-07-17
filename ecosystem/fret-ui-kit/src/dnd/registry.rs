@@ -3,8 +3,9 @@ use std::collections::HashMap;
 use fret_core::{AppWindowId, Rect};
 use fret_dnd::{Draggable, Droppable, RegistrySnapshot};
 use fret_runtime::{FrameId, ModelStore};
+use fret_ui::action::ActionCx;
 
-use super::service::{DndServiceModel, read_dnd, update_dnd};
+use super::service::{DndService, DndServiceModel, read_dnd, read_dnd_action, update_dnd};
 use super::{DND_SCOPE_DEFAULT, DndItemId, DndScopeId};
 
 #[derive(Default)]
@@ -67,6 +68,23 @@ impl DndRegistryService {
     }
 }
 
+fn droppable_rect_in_service(
+    dnd: &DndService,
+    window: AppWindowId,
+    frame_id: FrameId,
+    scope: DndScopeId,
+    id: DndItemId,
+) -> Option<Rect> {
+    let window = dnd.registry.windows.get(&window)?;
+    if window.frame_id != frame_id {
+        return None;
+    }
+    window
+        .droppable_rects
+        .get(&scope)
+        .and_then(|rects| rects.get(&id).copied())
+}
+
 pub fn droppable_rect_in_scope(
     models: &ModelStore,
     svc: &DndServiceModel,
@@ -76,14 +94,21 @@ pub fn droppable_rect_in_scope(
     id: DndItemId,
 ) -> Option<Rect> {
     read_dnd(models, svc, |dnd| {
-        let window = dnd.registry.windows.get(&window)?;
-        if window.frame_id != frame_id {
-            return None;
-        }
-        window
-            .droppable_rects
-            .get(&scope)
-            .and_then(|m| m.get(&id).copied())
+        droppable_rect_in_service(dnd, window, frame_id, scope, id)
+    })
+    .flatten()
+}
+
+pub fn droppable_rect_in_scope_action(
+    action_cx: &ActionCx<'_>,
+    svc: &DndServiceModel,
+    frame_id: FrameId,
+    scope: DndScopeId,
+    id: DndItemId,
+) -> Option<Rect> {
+    let window = action_cx.window();
+    read_dnd_action(action_cx, svc, |dnd| {
+        droppable_rect_in_service(dnd, window, frame_id, scope, id)
     })
     .flatten()
 }

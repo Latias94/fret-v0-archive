@@ -153,7 +153,7 @@ impl<D: WinitAppDriver> WinitRunner<D> {
                     let Some(drag) = self.app.drag(pointer_id) else {
                         return;
                     };
-                    if drag.kind != fret_app::DRAG_KIND_DOCK_PANEL {
+                    if drag.kind != fret_runtime::DRAG_KIND_DOCK_PANEL {
                         return;
                     }
                     (drag.source_window, drag.current_window, drag.dragging)
@@ -182,7 +182,7 @@ impl<D: WinitAppDriver> WinitRunner<D> {
                 }
 
                 if let Some(d) = self.app.drag_mut(pointer_id)
-                    && d.kind == fret_app::DRAG_KIND_DOCK_PANEL
+                    && d.kind == fret_runtime::DRAG_KIND_DOCK_PANEL
                 {
                     d.dragging = true;
                 }

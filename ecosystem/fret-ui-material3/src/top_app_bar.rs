@@ -11,6 +11,7 @@ use std::{cell::RefCell, rc::Rc, sync::Arc};
 use fret_core::{Axis, Color, Edges, Px, SemanticsRole, TextOverflow, TextWrap};
 use fret_icons::IconId;
 use fret_runtime::ActionId;
+use fret_ui::Theme;
 use fret_ui::action::OnActivate;
 use fret_ui::element::{
     AnyElement, ContainerProps, CrossAlign, FlexProps, LayoutStyle, Length, MainAlign,
@@ -18,7 +19,6 @@ use fret_ui::element::{
 };
 use fret_ui::elements::ElementContext;
 use fret_ui::scroll::ScrollHandle;
-use fret_ui::{Theme, UiHost};
 use fret_ui_kit::{ColorRef, WidgetStateProperty};
 
 use crate::foundation::surface::material_surface_style;
@@ -510,7 +510,7 @@ impl TopAppBar {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         cx.scope(|cx| {
             let (expanded_height, collapsed_height) = {
                 let theme = Theme::global(&*cx.app);
@@ -659,8 +659,8 @@ impl TopAppBar {
     }
 }
 
-fn top_app_bar_icon_button<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn top_app_bar_icon_button(
+    cx: &mut ElementContext<'_>,
     action: &TopAppBarAction,
     icon_color: fret_core::Color,
 ) -> AnyElement {
@@ -700,8 +700,8 @@ fn top_app_bar_icon_button<H: UiHost>(
     btn.into_element(cx)
 }
 
-fn slot_container<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn slot_container(
+    cx: &mut ElementContext<'_>,
     min_width: Px,
     children: Vec<AnyElement>,
 ) -> AnyElement {
@@ -711,8 +711,8 @@ fn slot_container<H: UiHost>(
     cx.container(props, move |_cx| children)
 }
 
-fn top_app_bar_title_element_for_variant<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn top_app_bar_title_element_for_variant(
+    cx: &mut ElementContext<'_>,
     title: Arc<str>,
     style: fret_core::TextStyle,
     color: Color,
@@ -732,8 +732,8 @@ fn top_app_bar_title_element_for_variant<H: UiHost>(
     text
 }
 
-fn top_app_bar_single_row<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn top_app_bar_single_row(
+    cx: &mut ElementContext<'_>,
     bar: &TopAppBar,
     leading_color: Color,
     trailing_color: Color,
@@ -857,8 +857,8 @@ fn top_app_bar_single_row<H: UiHost>(
     }
 }
 
-fn top_app_bar_two_rows<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn top_app_bar_two_rows(
+    cx: &mut ElementContext<'_>,
     bar: &TopAppBar,
     leading_color: Color,
     trailing_color: Color,
@@ -989,9 +989,9 @@ fn top_title_alpha(collapsed_fraction: f32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use fret_app::App;
     use fret_core::{Point, Px, Size};
     use fret_icons::ids;
+    use fret_runtime::Application;
     use fret_ui::element::{ElementKind, Length, TextProps};
 
     fn bounds() -> fret_core::Rect {
@@ -1282,7 +1282,7 @@ mod tests {
     #[test]
     fn top_app_bar_titles_can_truncate_within_horizontal_slots() {
         let window = fret_core::AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let title = "A very long top app bar title that should truncate instead of overflowing the action row";
 
         let el = fret_ui::elements::with_element_cx(

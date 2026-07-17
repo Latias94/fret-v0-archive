@@ -103,13 +103,13 @@ fn max_content_constraints() -> LayoutConstraints {
 }
 
 fn render_root_for_frame_local<S>(
-    ui: &mut UiTree<TestHost>,
+    ui: &mut UiTree,
     app: &mut TestHost,
     services: &mut S,
     window: AppWindowId,
     bounds: Rect,
     name: &str,
-    build_root: impl FnOnce(&mut ElementContext<'_, TestHost>) -> Vec<AnyElement>,
+    build_root: impl FnOnce(&mut ElementContext<'_>) -> Vec<AnyElement>,
 ) -> NodeId
 where
     S: TextService + fret_core::PathService + fret_core::SvgService + fret_core::MaterialService,
@@ -156,7 +156,7 @@ fn fixed_style(size: f32, line_height: f32) -> fret_core::TextStyle {
     }
 }
 
-fn only_child(ui: &UiTree<TestHost>, node: NodeId) -> NodeId {
+fn only_child(ui: &UiTree, node: NodeId) -> NodeId {
     let children = ui.children(node);
     assert_eq!(
         children.len(),
@@ -169,7 +169,7 @@ fn only_child(ui: &UiTree<TestHost>, node: NodeId) -> NodeId {
 #[test]
 fn inherited_text_style_affects_passive_text_measurement() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     let mut services = StyleRecordingTextService::default();
@@ -207,7 +207,7 @@ fn inherited_text_style_affects_passive_text_measurement() {
 #[test]
 fn explicit_leaf_text_style_wins_over_inherited_refinement() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     let mut services = StyleRecordingTextService::default();
@@ -249,7 +249,7 @@ fn explicit_leaf_text_style_wins_over_inherited_refinement() {
 #[test]
 fn inherited_text_style_applies_to_styled_and_selectable_text_measurement() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     let mut services = StyleRecordingTextService::default();
@@ -309,7 +309,7 @@ fn inherited_text_style_applies_to_styled_and_selectable_text_measurement() {
 #[test]
 fn inherited_text_style_features_affect_passive_text_measurement() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     let mut services = StyleRecordingTextService::default();
@@ -352,7 +352,7 @@ fn inherited_text_style_features_affect_passive_text_measurement() {
 #[test]
 fn inherited_text_style_axes_affect_passive_text_measurement() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     let mut services = StyleRecordingTextService::default();
@@ -395,12 +395,12 @@ fn inherited_text_style_axes_affect_passive_text_measurement() {
 #[test]
 fn wrap_none_measure_cache_tracks_inherited_text_style_changes() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     let mut services = StyleRecordingTextService::default();
 
-    let render = |ui: &mut UiTree<TestHost>,
+    let render = |ui: &mut UiTree,
                   app: &mut TestHost,
                   services: &mut StyleRecordingTextService,
                   size: f32,
@@ -438,7 +438,7 @@ fn wrap_none_measure_cache_tracks_inherited_text_style_changes() {
 #[test]
 fn paint_cache_key_tracks_node_inherited_text_style_fingerprint() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -446,7 +446,7 @@ fn paint_cache_key_tracks_node_inherited_text_style_fingerprint() {
     let mut services = StyleRecordingTextService::default();
     let bounds = bounds();
 
-    let render = |ui: &mut UiTree<TestHost>,
+    let render = |ui: &mut UiTree,
                   app: &mut TestHost,
                   services: &mut StyleRecordingTextService,
                   style: TextStyleRefinement| {
@@ -509,7 +509,7 @@ fn paint_cache_key_tracks_node_inherited_text_style_fingerprint() {
 
 fn measure_text_input_size(with_inherited: bool) -> Size {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     let mut services = StyleRecordingTextService::default();
@@ -546,7 +546,7 @@ fn measure_text_input_size(with_inherited: bool) -> Size {
 
 fn measure_text_area_size(with_inherited: bool) -> Size {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     let mut services = StyleRecordingTextService::default();

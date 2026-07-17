@@ -7,7 +7,6 @@ use std::rc::{Rc, Weak};
 use fret_core::AppWindowId;
 use fret_core::time::{Duration, Instant};
 
-use crate::CommandId;
 use crate::census::{
     CarrierId, CarrierLedger, Census, CodeCarrierKind, CodeLease, EpochCensusError,
 };
@@ -18,7 +17,9 @@ use crate::effect::{Effect, OriginatedEffect};
 use crate::entity::{Entity, EntityError, EntityId, EntityStore, RejectedEntity, RemovedEntity};
 use crate::extension::{ExtensionLedger, ExtensionRestartReason};
 use crate::handler::{
-    HandlerCx, HandlerError, HandlerFn, HandlerId, HandlerRegistry, HandlerRoute, HandlerTarget,
+    HandlerCx, HandlerEntry, HandlerError, HandlerFn, HandlerId, HandlerInvocation,
+    HandlerMetadata, HandlerProtocolId, HandlerRegistry, HandlerRoute, HandlerTarget,
+    fallible_typed_handler_fn, typed_handler_fn,
 };
 use crate::origin_queue::{OriginDrain, RejectedOrigin};
 use crate::owner::{CodeOrigin, OwnerArena, OwnerError, OwnerId, OwnerKind, OwnerState, RuntimeId};
@@ -35,6 +36,9 @@ use crate::subscription::{
 };
 use crate::task::{Task, TaskError, TaskRegistry, TaskStatus, TaskTicket};
 use crate::task_group::{QuiescencePoll, QuiescenceProof, TaskGroups};
+use crate::{CommandId, CommandRegistry};
+
+mod ui_services;
 
 const DEFAULT_QUIESCENCE_TIMEOUT: Duration = Duration::from_secs(1);
 
@@ -46,7 +50,7 @@ struct ChangedEntities {
 
 #[derive(Default)]
 struct RemovedOwnerEntries {
-    handlers: Vec<CodeEntry<HandlerFn, HandlerRoute>>,
+    handlers: Vec<HandlerEntry>,
     resources: Vec<RemovedResource>,
 }
 
@@ -90,7 +94,62 @@ impl ChangedEntities {
 
 /// The sole vNext owner for portable application and runtime state.
 pub struct Application {
+    // Drop unowned typed payloads while the runtime census is still alive.
+    legacy_typed_state: ui_services::LegacyTypedState,
+    drag_registry: ui_services::DragRegistry,
+    commands: CommandRegistry,
+    ui_clock: ui_services::UiClock,
     inner: Rc<RuntimeInner>,
+}
+
+/// UI state that cannot safely cross a code epoch.
+///
+/// Legacy globals/models are migration blockers that U8/U23 remove. U7 conservatively treats any
+/// active drag payload as a blocker; U9 replaces that count with owner-attributed carrier
+/// registration once the complete handler/view owner is available. This is an internal migration
+/// proof surface, not a vNext state API.
+#[doc(hidden)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct UiEpochBlockerCensus {
+    legacy_global_value_count: usize,
+    legacy_model_count: usize,
+    active_drag_payload_count: usize,
+}
+
+impl UiEpochBlockerCensus {
+    pub(crate) const fn new(
+        legacy_global_value_count: usize,
+        legacy_model_count: usize,
+        active_drag_payload_count: usize,
+    ) -> Self {
+        Self {
+            legacy_global_value_count,
+            legacy_model_count,
+            active_drag_payload_count,
+        }
+    }
+
+    pub const fn legacy_global_value_count(self) -> usize {
+        self.legacy_global_value_count
+    }
+
+    pub const fn legacy_model_count(self) -> usize {
+        self.legacy_model_count
+    }
+
+    pub const fn active_drag_payload_count(self) -> usize {
+        self.active_drag_payload_count
+    }
+
+    pub const fn total(self) -> usize {
+        self.legacy_global_value_count
+            .saturating_add(self.legacy_model_count)
+            .saturating_add(self.active_drag_payload_count)
+    }
+
+    pub const fn is_empty(self) -> bool {
+        self.total() == 0
+    }
 }
 
 pub(crate) struct RuntimeInner {
@@ -103,7 +162,7 @@ pub(crate) struct RuntimeInner {
     pub(crate) resources: RefCell<ResourceStore>,
     pub(crate) resource_dependencies: RefCell<ResourceDependencyGraph>,
     pub(crate) extensions: RefCell<ExtensionLedger>,
-    handlers: RefCell<HandlerRegistry>,
+    pub(crate) handlers: RefCell<HandlerRegistry>,
     tasks: RefCell<TaskRegistry>,
     subscriptions: RefCell<SubscriptionRegistry>,
     task_groups: RefCell<TaskGroups>,
@@ -167,6 +226,10 @@ impl Application {
         let owners = OwnerArena::new(runtime, epoch);
         let root_owner = owners.root();
         Self {
+            legacy_typed_state: ui_services::LegacyTypedState::default(),
+            drag_registry: ui_services::DragRegistry::default(),
+            commands: CommandRegistry::default(),
+            ui_clock: ui_services::UiClock::default(),
             inner: Rc::new_cyclic(|self_weak| RuntimeInner {
                 self_weak: self_weak.clone(),
                 epoch: Cell::new(epoch),
@@ -357,7 +420,19 @@ impl Application {
     }
 
     pub fn check_epoch_empty(&self, epoch: CodeEpoch) -> Result<(), EpochCensusError> {
-        EpochCensusError::from_ledger(epoch, &self.inner.census.borrow()).map_or(Ok(()), Err)
+        if let Some(error) = EpochCensusError::from_ledger(epoch, &self.inner.census.borrow()) {
+            return Err(error);
+        }
+        let blockers = self.ui_epoch_blocker_census();
+        if !blockers.is_empty() {
+            return Err(EpochCensusError::ui_epoch_blockers_live(
+                epoch,
+                blockers.legacy_global_value_count(),
+                blockers.legacy_model_count(),
+                blockers.active_drag_payload_count(),
+            ));
+        }
+        Ok(())
     }
 
     // U10 will replace this proof seam with a single-use patch transaction capability.
@@ -433,19 +508,75 @@ impl Application {
         &mut self,
         origin: CodeOrigin,
         route: HandlerRoute,
-        handler: impl for<'a> FnMut(&mut HandlerCx<'a>) + 'static,
+        mut handler: impl for<'a> FnMut(&mut HandlerCx<'a>) + 'static,
+    ) -> Result<HandlerId, HandlerError> {
+        Self::require_handler_protocol(route, HandlerProtocolId::UNIT)?;
+        self.register_typed_handler::<(), ()>(origin, route, move |cx, ()| handler(cx))
+    }
+
+    pub fn register_typed_handler<P: 'static, R: 'static>(
+        &mut self,
+        origin: CodeOrigin,
+        route: HandlerRoute,
+        handler: impl for<'a> FnMut(&mut HandlerCx<'a>, P) -> R + 'static,
     ) -> Result<HandlerId, HandlerError> {
         if self.owner_kind(origin.owner())? == OwnerKind::Extension {
             return Err(HandlerError::ExtensionCapabilityRequired);
         }
-        self.register_handler_from(origin, route, handler)
+        self.register_typed_handler_from(origin, route, handler)
+    }
+
+    pub fn register_fallible_typed_handler<P: 'static, R: 'static>(
+        &mut self,
+        origin: CodeOrigin,
+        route: HandlerRoute,
+        handler: impl for<'a> FnMut(&mut HandlerCx<'a>, P) -> Result<R, HandlerError> + 'static,
+    ) -> Result<HandlerId, HandlerError> {
+        if self.owner_kind(origin.owner())? == OwnerKind::Extension {
+            return Err(HandlerError::ExtensionCapabilityRequired);
+        }
+        self.register_handler_value::<P, R>(origin, route, fallible_typed_handler_fn(handler))
+    }
+
+    pub fn register_entity_typed_handler<V: 'static, P: 'static, R: 'static>(
+        &mut self,
+        entity: EntityId,
+        route: HandlerRoute,
+        mut handler: impl for<'a> FnMut(&mut V, P, &mut crate::entity::UpdateCx<'a, V>) -> R + 'static,
+    ) -> Result<HandlerId, HandlerError> {
+        if route.target() != HandlerTarget::Entity(entity) {
+            return Err(HandlerError::TargetMismatch);
+        }
+        let origin = self.entity_origin(entity)?;
+        self.register_fallible_typed_handler(origin, route, move |cx, payload| {
+            cx.update_target(|view, update_cx| handler(view, payload, update_cx))
+        })
     }
 
     pub(crate) fn register_handler_from(
         &mut self,
         origin: CodeOrigin,
         route: HandlerRoute,
-        handler: impl for<'a> FnMut(&mut HandlerCx<'a>) + 'static,
+        mut handler: impl for<'a> FnMut(&mut HandlerCx<'a>) + 'static,
+    ) -> Result<HandlerId, HandlerError> {
+        Self::require_handler_protocol(route, HandlerProtocolId::UNIT)?;
+        self.register_typed_handler_from::<(), ()>(origin, route, move |cx, ()| handler(cx))
+    }
+
+    pub(crate) fn register_typed_handler_from<P: 'static, R: 'static>(
+        &mut self,
+        origin: CodeOrigin,
+        route: HandlerRoute,
+        handler: impl for<'a> FnMut(&mut HandlerCx<'a>, P) -> R + 'static,
+    ) -> Result<HandlerId, HandlerError> {
+        self.register_handler_value::<P, R>(origin, route, typed_handler_fn(handler))
+    }
+
+    fn register_handler_value<P: 'static, R: 'static>(
+        &mut self,
+        origin: CodeOrigin,
+        route: HandlerRoute,
+        handler: HandlerFn,
     ) -> Result<HandlerId, HandlerError> {
         self.require_user_dispatch_open()?;
         self.inner
@@ -457,12 +588,118 @@ impl Application {
         let carrier =
             self.inner
                 .register_static_carrier(origin, CodeCarrierKind::CodeRegistry, "handler");
-        let slot =
-            self.inner
-                .handlers
-                .borrow_mut()
-                .insert(Box::new(handler), origin, route, carrier);
+        let slot = self.inner.handlers.borrow_mut().insert(
+            handler,
+            origin,
+            HandlerMetadata::new::<P, R>(route),
+            carrier,
+        );
         Ok(HandlerId::new(origin, slot))
+    }
+
+    pub fn replace_typed_handler<P: 'static, R: 'static>(
+        &mut self,
+        old_handler: HandlerId,
+        origin: CodeOrigin,
+        route: HandlerRoute,
+        handler: impl for<'a> FnMut(&mut HandlerCx<'a>, P) -> R + 'static,
+    ) -> Result<HandlerId, HandlerError> {
+        self.require_user_dispatch_open()?;
+        self.inner.validate_handler_origin(old_handler)?;
+        if self.owner_kind(old_handler.origin().owner())? == OwnerKind::Extension
+            || self.owner_kind(origin.owner())? == OwnerKind::Extension
+        {
+            return Err(HandlerError::ExtensionCapabilityRequired);
+        }
+        self.inner
+            .owners
+            .borrow()
+            .validate_user_origin(origin, self.code_epoch())?;
+        self.inner.validate_handler_target(route.target())?;
+
+        let (old_origin, old_metadata) = self
+            .inner
+            .handlers
+            .borrow()
+            .resolve(old_handler.slot)
+            .map_err(|error| match error {
+                TakeCodeError::Stale => HandlerError::Stale {
+                    handler: old_handler,
+                },
+                TakeCodeError::Busy => HandlerError::Busy,
+            })?;
+        if old_origin != old_handler.origin() {
+            return Err(HandlerError::Stale {
+                handler: old_handler,
+            });
+        }
+        Self::validate_handler_route(old_metadata.route(), route)?;
+        old_metadata.validate_signature::<P, R>()?;
+
+        let carrier =
+            self.inner
+                .register_static_carrier(origin, CodeCarrierKind::CodeRegistry, "handler");
+        let replacement = typed_handler_fn(handler);
+        let removed = self.inner.handlers.borrow_mut().remove(old_handler.slot);
+        let old_entry = match removed {
+            Ok(old_entry) => old_entry,
+            Err(source_error) => {
+                let panic = self.inner.drop_carrier_value(origin, carrier, replacement);
+                resume_first_panic(panic);
+                return Err(match source_error {
+                    TakeCodeError::Stale => HandlerError::Stale {
+                        handler: old_handler,
+                    },
+                    TakeCodeError::Busy => HandlerError::Busy,
+                });
+            }
+        };
+
+        let old_drop_panic =
+            self.inner
+                .drop_carrier_value(old_entry.origin, old_entry.carrier, old_entry.value);
+        let reap_panic = if old_drop_panic.is_none() {
+            catch_unwind(AssertUnwindSafe(|| {
+                self.inner.reap_pending_owner_closures()
+            }))
+            .err()
+        } else {
+            None
+        };
+        if let Some(primary_panic) = old_drop_panic.or(reap_panic) {
+            if let Some(cleanup_panic) = self.inner.drop_carrier_value(origin, carrier, replacement)
+            {
+                std::mem::forget(cleanup_panic);
+            }
+            resume_unwind(primary_panic);
+        }
+
+        let commit_validation = (|| -> Result<(), HandlerError> {
+            self.require_user_dispatch_open()?;
+            if self.owner_kind(origin.owner())? == OwnerKind::Extension {
+                return Err(HandlerError::ExtensionCapabilityRequired);
+            }
+            self.inner
+                .owners
+                .borrow()
+                .validate_user_origin(origin, self.code_epoch())?;
+            self.inner.validate_handler_target(route.target())?;
+            Ok(())
+        })();
+        if let Err(error) = commit_validation {
+            let panic = self.inner.drop_carrier_value(origin, carrier, replacement);
+            resume_first_panic(panic);
+            return Err(error);
+        }
+
+        let slot = self.inner.handlers.borrow_mut().insert(
+            replacement,
+            origin,
+            HandlerMetadata::new::<P, R>(route),
+            carrier,
+        );
+        let new_handler = HandlerId::new(origin, slot);
+        Ok(new_handler)
     }
 
     pub fn invoke_handler(
@@ -470,6 +707,37 @@ impl Application {
         handler: HandlerId,
         route: HandlerRoute,
     ) -> Result<(), HandlerError> {
+        Self::require_handler_protocol(route, HandlerProtocolId::UNIT)?;
+        self.invoke_typed_handler::<(), ()>(handler, route, ())
+    }
+
+    pub fn invoke_typed_handler<P: 'static, R: 'static>(
+        &mut self,
+        handler: HandlerId,
+        route: HandlerRoute,
+        payload: P,
+    ) -> Result<R, HandlerError> {
+        let scope = self.app_scope();
+        self.invoke_typed_handler_in_scope(handler, route, scope, payload)
+    }
+
+    pub fn invoke_typed_handler_in_scope<P: 'static, R: 'static>(
+        &mut self,
+        handler: HandlerId,
+        route: HandlerRoute,
+        scope: ScopeId,
+        payload: P,
+    ) -> Result<R, HandlerError> {
+        self.invoke_typed_handler_in_scope_admitted(handler, route, scope, payload)
+    }
+
+    pub(crate) fn invoke_typed_handler_in_scope_admitted<P: 'static, R: 'static>(
+        &mut self,
+        handler: HandlerId,
+        route: HandlerRoute,
+        scope: ScopeId,
+        payload: P,
+    ) -> Result<R, HandlerError> {
         self.require_user_dispatch_open()?;
         let origin = handler.origin();
         self.inner.validate_handler_origin(handler)?;
@@ -487,19 +755,20 @@ impl Application {
             self.inner.restore_handler(handler, entry)?;
             return Err(HandlerError::Stale { handler });
         }
-        if entry.metadata.category() != route.category() {
+        if let Err(error) = Self::validate_handler_route(entry.metadata.route(), route) {
             self.inner.restore_handler(handler, entry)?;
-            return Err(HandlerError::CategoryMismatch);
+            return Err(error);
         }
-        if entry.metadata.target() != route.target() {
+        if let Err(error) = entry.metadata.validate_signature::<P, R>() {
             self.inner.restore_handler(handler, entry)?;
-            return Err(HandlerError::TargetMismatch);
+            return Err(error);
         }
         if let Err(error) = self.inner.validate_handler_target(route.target()) {
             self.inner.restore_handler(handler, entry)?;
             return Err(error);
         }
 
+        let mut invocation = HandlerInvocation::new::<P, R>(route.protocol(), payload);
         let active = self.inner.register_static_code(
             origin,
             CodeCarrierKind::ActiveExecution,
@@ -507,15 +776,18 @@ impl Application {
         );
         let result = catch_unwind(AssertUnwindSafe(|| {
             let _active = active;
-            let mut cx = HandlerCx::new(self);
-            (entry.value)(&mut cx);
+            let mut cx = HandlerCx::new(self, route, scope);
+            (entry.value)(&mut cx, &mut invocation)
         }));
         let restored = catch_unwind(AssertUnwindSafe(|| {
             self.inner.restore_handler(handler, entry)
         }));
         match (result, restored) {
-            (Ok(()), Ok(result)) => result,
-            (Ok(()), Err(panic)) => resume_unwind(panic),
+            (Ok(result), Ok(restored)) => {
+                restored?;
+                result?;
+            }
+            (Ok(_), Err(panic)) => resume_unwind(panic),
             (Err(panic), Ok(_)) => resume_unwind(panic),
             (Err(panic), Err(cleanup_panic)) => {
                 // Preserve the callback panic as the primary failure. Dropping an arbitrary
@@ -524,6 +796,38 @@ impl Application {
                 resume_unwind(panic)
             }
         }
+        invocation.take_response::<R>()
+    }
+
+    fn require_handler_protocol(
+        route: HandlerRoute,
+        expected: HandlerProtocolId,
+    ) -> Result<(), HandlerError> {
+        let actual = route.protocol();
+        if actual == expected {
+            Ok(())
+        } else {
+            Err(HandlerError::ProtocolMismatch { expected, actual })
+        }
+    }
+
+    fn validate_handler_route(
+        expected: HandlerRoute,
+        actual: HandlerRoute,
+    ) -> Result<(), HandlerError> {
+        if expected.category() != actual.category() {
+            return Err(HandlerError::CategoryMismatch);
+        }
+        if expected.target() != actual.target() {
+            return Err(HandlerError::TargetMismatch);
+        }
+        if expected.protocol() != actual.protocol() {
+            return Err(HandlerError::ProtocolMismatch {
+                expected: expected.protocol(),
+                actual: actual.protocol(),
+            });
+        }
+        Ok(())
     }
 
     pub fn unregister_handler(&mut self, handler: HandlerId) -> Result<(), HandlerError> {
@@ -1164,20 +1468,11 @@ impl RuntimeInner {
         self.changed_entities.borrow_mut().mark(entity);
     }
 
-    pub(crate) fn retain_entity(&self, entity: EntityId) -> Result<(), EntityError> {
-        self.require_user_dispatch_open()?;
-        let owners = self.owners.borrow();
-        let epoch = self.epoch.get();
-        self.entities
-            .borrow_mut()
-            .retain(entity, |origin| owners.validate_user_origin(origin, epoch))
-    }
-
     pub(crate) fn take_entity<T: 'static>(
         &self,
         entity: EntityId,
         label: &'static str,
-    ) -> Result<(Box<T>, CodeOrigin, CodeLease), EntityError> {
+    ) -> Result<(Box<T>, CodeOrigin, u64, CodeLease), EntityError> {
         self.require_user_dispatch_open()?;
         let taken = {
             let owners = self.owners.borrow();
@@ -1188,7 +1483,7 @@ impl RuntimeInner {
         };
         let active =
             self.register_static_code(taken.origin, CodeCarrierKind::ActiveExecution, label);
-        Ok((taken.value, taken.origin, active))
+        Ok((taken.value, taken.origin, taken.revision, active))
     }
 
     pub(crate) fn restore_entity<T: 'static>(
@@ -1234,7 +1529,7 @@ impl RuntimeInner {
         let removed = match self.entities.borrow_mut().release(entity) {
             Ok(removed) => removed,
             Err(EntityError::Stale { .. }) => return,
-            Err(error) => panic!("entity strong-count invariant failed: {error}"),
+            Err(error) => panic!("entity lease invariant failed: {error}"),
         };
         if let Some(removed) = removed {
             self.queue_entity_close(removed);
@@ -1408,11 +1703,7 @@ impl RuntimeInner {
         }
     }
 
-    fn restore_handler(
-        &self,
-        handler: HandlerId,
-        entry: CodeEntry<HandlerFn, HandlerRoute>,
-    ) -> Result<(), HandlerError> {
+    fn restore_handler(&self, handler: HandlerId, entry: HandlerEntry) -> Result<(), HandlerError> {
         let CodeEntry {
             value,
             origin,
@@ -1454,14 +1745,7 @@ impl RuntimeInner {
                 );
             }
         }
-        let restored = self.handlers.borrow_mut().restore(handler.slot, value);
-        if let Err(error) = restored {
-            self.owners.borrow_mut().poison(origin.owner());
-            let panic = self.drop_carrier_value(origin, carrier, error.into_value());
-            resume_first_panic(panic);
-            return Err(HandlerError::Stale { handler });
-        }
-        Ok(())
+        self.restore_taken_handler_value(handler, origin, value, carrier)
     }
 
     fn discard_taken_handler(
@@ -1472,13 +1756,7 @@ impl RuntimeInner {
         carrier: crate::census::CarrierId,
         error: HandlerError,
     ) -> Result<(), HandlerError> {
-        let restored = self.handlers.borrow_mut().restore(handler.slot, value);
-        if let Err(restore_error) = restored {
-            self.owners.borrow_mut().poison(origin.owner());
-            let panic = self.drop_carrier_value(origin, carrier, restore_error.into_value());
-            resume_first_panic(panic);
-            return Err(HandlerError::Stale { handler });
-        }
+        self.restore_taken_handler_value(handler, origin, value, carrier)?;
         let removed = self
             .handlers
             .borrow_mut()
@@ -1490,19 +1768,29 @@ impl RuntimeInner {
         Err(error)
     }
 
-    fn discard_unrestorable_handler(
+    fn restore_taken_handler_value(
         &self,
         handler: HandlerId,
-        entry: CodeEntry<HandlerFn, HandlerRoute>,
-    ) {
+        origin: CodeOrigin,
+        value: HandlerFn,
+        carrier: crate::census::CarrierId,
+    ) -> Result<(), HandlerError> {
+        let restored = self.handlers.borrow_mut().restore(handler.slot, value);
+        if let Err(error) = restored {
+            self.owners.borrow_mut().poison(origin.owner());
+            let panic = self.drop_carrier_value(origin, carrier, error.into_value());
+            resume_first_panic(panic);
+            return Err(HandlerError::Stale { handler });
+        }
+        Ok(())
+    }
+
+    fn discard_unrestorable_handler(&self, handler: HandlerId, entry: HandlerEntry) {
         self.owners.borrow_mut().poison(handler.origin().owner());
         self.drop_handler_entries(std::iter::once(entry));
     }
 
-    fn drop_handler_entries(
-        &self,
-        entries: impl IntoIterator<Item = CodeEntry<HandlerFn, HandlerRoute>>,
-    ) {
+    fn drop_handler_entries(&self, entries: impl IntoIterator<Item = HandlerEntry>) {
         let mut first_panic = None;
         self.collect_handler_panics(entries, &mut first_panic);
         resume_first_panic(first_panic);
@@ -1559,7 +1847,7 @@ impl RuntimeInner {
     fn drop_owner_entries_in_order(
         &self,
         owners: &[OwnerId],
-        handlers: Vec<CodeEntry<HandlerFn, HandlerRoute>>,
+        handlers: Vec<HandlerEntry>,
         resources: Vec<RemovedResource>,
     ) {
         let mut first_panic = None;
@@ -1571,7 +1859,7 @@ impl RuntimeInner {
         &self,
         owners: &[OwnerId],
         scope_owners: &HashMap<ScopeId, OwnerId>,
-        handlers: Vec<CodeEntry<HandlerFn, HandlerRoute>>,
+        handlers: Vec<HandlerEntry>,
         resources: Vec<RemovedResource>,
     ) {
         let mut first_panic = None;
@@ -1589,7 +1877,7 @@ impl RuntimeInner {
         &self,
         owners: &[OwnerId],
         scope_owners: Option<&HashMap<ScopeId, OwnerId>>,
-        handlers: Vec<CodeEntry<HandlerFn, HandlerRoute>>,
+        handlers: Vec<HandlerEntry>,
         resources: Vec<RemovedResource>,
         first_panic: &mut Option<PanicPayload>,
     ) {
@@ -1639,7 +1927,7 @@ impl RuntimeInner {
 
     fn collect_handler_panics(
         &self,
-        entries: impl IntoIterator<Item = CodeEntry<HandlerFn, HandlerRoute>>,
+        entries: impl IntoIterator<Item = HandlerEntry>,
         first_panic: &mut Option<PanicPayload>,
     ) {
         for entry in entries {

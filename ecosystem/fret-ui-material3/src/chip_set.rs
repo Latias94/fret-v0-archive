@@ -12,7 +12,6 @@
 use std::sync::Arc;
 
 use fret_core::{Axis, KeyCode, Modifiers, Px, SemanticsRole};
-use fret_ui::UiHost;
 use fret_ui::action::RovingNavigateResult;
 use fret_ui::element::{AnyElement, RovingFlexProps, SemanticsProps};
 use fret_ui::elements::ElementContext;
@@ -66,11 +65,7 @@ impl ChipSetItem {
         }
     }
 
-    fn into_element_with_tab_stop<H: UiHost>(
-        self,
-        cx: &mut ElementContext<'_, H>,
-        tab_stop: bool,
-    ) -> AnyElement {
+    fn into_element_with_tab_stop(self, cx: &mut ElementContext<'_>, tab_stop: bool) -> AnyElement {
         match self {
             ChipSetItem::Assist(chip) => chip.roving_tab_stop(tab_stop).into_element(cx),
             ChipSetItem::Suggestion(chip) => chip.roving_tab_stop(tab_stop).into_element(cx),
@@ -142,7 +137,7 @@ impl ChipSet {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let ChipSet {
             items,
             gap,
@@ -180,7 +175,7 @@ impl ChipSet {
         cx.semantics(sem, move |cx| {
             let items = items;
             vec![cx.roving_flex(props, move |cx| {
-                cx.roving_on_navigate(Arc::new(move |_host, _cx, it| {
+                cx.roving_on_navigate(Arc::new(move |_action_cx, it| {
                     if it.repeat || it.modifiers != Modifiers::default() {
                         return RovingNavigateResult::NotHandled;
                     }

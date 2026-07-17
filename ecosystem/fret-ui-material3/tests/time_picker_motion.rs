@@ -1,7 +1,7 @@
 //! Fixed-frame motion regression tests for Material 3 time picker surfaces.
 
 use fret_core::{AppWindowId, Point, PointerId, Px, Rect, Scene, SceneOp, Size, UiServices};
-use fret_runtime::{ModelHost, PlatformCapabilities};
+use fret_runtime::PlatformCapabilities;
 use fret_ui::UiTree;
 use fret_ui_kit::{OverlayController, OverlayStackEntryKind};
 use fret_ui_material3::tokens::v30::{DynamicVariant, SchemeMode};
@@ -12,7 +12,7 @@ mod support;
 
 use support::events::{pointer_down, pointer_up};
 use support::goldens::run_overlay_frame_with_scene_scaled;
-use support::host::{FakeUiServices, TestHost};
+use support::host::{Application, FakeUiServices};
 use support::layout::{semantics_node_id_by_test_id, with_padding};
 use support::theme::apply_material_theme;
 
@@ -55,7 +55,7 @@ fn scene_has_selector_translation(scene: &Scene) -> bool {
     })
 }
 
-fn assert_modal_open(ui: &UiTree<TestHost>, app: &mut TestHost, window: AppWindowId) {
+fn assert_modal_open(ui: &UiTree, app: &mut Application, window: AppWindowId) {
     let stack = OverlayController::stack_snapshot_for_window(ui, app, window);
     assert!(
         stack
@@ -67,13 +67,13 @@ fn assert_modal_open(ui: &UiTree<TestHost>, app: &mut TestHost, window: AppWindo
 }
 
 fn assert_modal_motion_for_mode(initial_mode: TimePickerDisplayMode, test_id: &'static str) {
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let bounds = Rect::new(
@@ -87,17 +87,16 @@ fn assert_modal_motion_for_mode(initial_mode: TimePickerDisplayMode, test_id: &'
 
     let open_model = open.clone();
     let selected_model = selected.clone();
-    let render =
-        move |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
-            let open = open_model.clone();
-            let selected = selected_model.clone();
-            fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
-                let dialog = TimePickerDialog::new(open, selected)
-                    .initial_display_mode(initial_mode)
-                    .test_id(test_id);
-                vec![dialog.into_element(cx, |cx| cx.text("Underlay"))]
-            })
-        };
+    let render = move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
+        let open = open_model.clone();
+        let selected = selected_model.clone();
+        fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
+            let dialog = TimePickerDialog::new(open, selected)
+                .initial_display_mode(initial_mode)
+                .test_id(test_id);
+            vec![dialog.into_element(cx, |cx| cx.text("Underlay"))]
+        })
+    };
 
     run_overlay_frame_with_scene_scaled(
         &mut ui,
@@ -193,13 +192,13 @@ fn time_picker_modal_scrim_and_panel_animate_on_open_close_frames() {
 
 #[test]
 fn docked_time_picker_clock_face_crossfades_and_moves_selector_on_selection_change() {
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let bounds = Rect::new(
@@ -211,16 +210,15 @@ fn docked_time_picker_clock_face_crossfades_and_moves_selector_on_selection_chan
         .insert(Time::from_hms(10, 30, 0).expect("time"));
 
     let time_model = time.clone();
-    let render =
-        move |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
-            fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
-                let picker = DockedTimePicker::new(time_model.clone())
-                    .display_mode(TimePickerDisplayMode::Dial)
-                    .test_id("time-picker-docked")
-                    .into_element(cx);
-                vec![with_padding(cx, Px(24.0), picker)]
-            })
-        };
+    let render = move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
+        fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
+            let picker = DockedTimePicker::new(time_model.clone())
+                .display_mode(TimePickerDisplayMode::Dial)
+                .test_id("time-picker-docked")
+                .into_element(cx);
+            vec![with_padding(cx, Px(24.0), picker)]
+        })
+    };
 
     let root = render(&mut ui, &mut app, &mut services);
     ui.set_root(root);

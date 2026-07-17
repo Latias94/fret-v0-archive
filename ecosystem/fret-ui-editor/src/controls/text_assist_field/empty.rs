@@ -3,14 +3,14 @@
 use std::sync::Arc;
 
 use fret_ui::element::AnyElement;
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 
 use crate::primitives::colors::editor_muted_foreground;
 use crate::primitives::readout::editor_popup_empty_text_props;
 use crate::primitives::style::EditorStyle;
 
-pub(super) fn render_text_assist_inline_empty_label<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn render_text_assist_inline_empty_label(
+    cx: &mut ElementContext<'_>,
     show: bool,
     label: Arc<str>,
     test_id: Option<Arc<str>>,

@@ -2,16 +2,16 @@ use std::sync::Arc;
 
 use fret_core::Color;
 use fret_runtime::Model;
+use fret_ui::ElementContext;
 use fret_ui::element::AnyElement;
-use fret_ui::{ElementContext, UiHost};
 
 use crate::primitives::input_group::derived_test_id;
 
 use super::super::super::super::{ColorEditPopupOptions, ColorEditPopupPicker};
 use super::super::super::picker::{alpha_bar, hsv_hue_wheel_picker, hsv_picker};
 
-pub(super) fn color_popup_picker_section<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn color_popup_picker_section(
+    cx: &mut ElementContext<'_>,
     current: Color,
     model: Model<Color>,
     draft: Model<String>,
@@ -48,8 +48,8 @@ pub(super) fn color_popup_picker_section<H: UiHost>(
     }
 }
 
-pub(super) fn color_popup_standalone_alpha_bar_section<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn color_popup_standalone_alpha_bar_section(
+    cx: &mut ElementContext<'_>,
     current: Color,
     model: Model<Color>,
     draft: Model<String>,

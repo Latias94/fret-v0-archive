@@ -33,7 +33,7 @@ impl DispatchCx {
     }
 }
 
-impl<H: UiHost> UiTree<H> {
+impl UiTree {
     pub(in crate::tree::dispatch) fn build_dispatch_cx(
         &mut self,
         frame_id: FrameId,

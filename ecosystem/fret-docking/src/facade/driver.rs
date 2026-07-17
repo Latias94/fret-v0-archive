@@ -1,5 +1,5 @@
 use fret_core::{AppWindowId, DockGraph, DockNodeId, DockOp, PanelKey, WindowAnchor};
-use fret_runtime::{CreateWindowRequest, Effect, UiHost, WindowRequest};
+use fret_runtime::{CreateWindowRequest, Effect, WindowRequest};
 
 use crate::dock::DockManager;
 use crate::runtime::DockRuntimeCommand;
@@ -25,9 +25,9 @@ impl DockSurfaceDriver {
         self.surface.main_window
     }
 
-    pub fn ensure_window_root<H: UiHost>(
+    pub fn ensure_window_root(
         &self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         window: AppWindowId,
         make_root: impl FnOnce(&mut DockGraph) -> DockNodeId,
     ) -> bool {
@@ -41,9 +41,9 @@ impl DockSurfaceDriver {
         })
     }
 
-    pub fn request_float_panel_to_new_window<H: UiHost>(
+    pub fn request_float_panel_to_new_window(
         &self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         source_window: AppWindowId,
         panel: PanelKey,
         anchor: Option<WindowAnchor>,
@@ -51,9 +51,9 @@ impl DockSurfaceDriver {
         crate::runtime::request_float_panel_to_new_window(app, source_window, panel, anchor)
     }
 
-    pub fn request_float_tabs_to_new_window<H: UiHost>(
+    pub fn request_float_tabs_to_new_window(
         &self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         source_window: AppWindowId,
         source_tabs: DockNodeId,
         panel: PanelKey,
@@ -68,31 +68,34 @@ impl DockSurfaceDriver {
         )
     }
 
-    pub fn take_runtime_commands<H: UiHost>(&self, app: &mut H) -> Vec<DockRuntimeCommand> {
+    pub fn take_runtime_commands(
+        &self,
+        app: &mut fret_runtime::Application,
+    ) -> Vec<DockRuntimeCommand> {
         crate::runtime::take_runtime_commands(app)
     }
 
-    pub fn flush_runtime_commands_to_effects<H: UiHost>(&self, app: &mut H) -> usize {
+    pub fn flush_runtime_commands_to_effects(&self, app: &mut fret_runtime::Application) -> usize {
         let commands = self.take_runtime_commands(app);
         self.push_runtime_commands_to_effects(app, commands)
     }
 
-    pub(super) fn runtime_command_cursor<H: UiHost>(&self, app: &mut H) -> u64 {
+    pub(super) fn runtime_command_cursor(&self, app: &mut fret_runtime::Application) -> u64 {
         crate::runtime::runtime_command_cursor(app)
     }
 
-    pub(super) fn flush_runtime_commands_since_to_effects<H: UiHost>(
+    pub(super) fn flush_runtime_commands_since_to_effects(
         &self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         cursor: u64,
     ) -> usize {
         let commands = crate::runtime::take_runtime_commands_since(app, cursor);
         self.push_runtime_commands_to_effects(app, commands)
     }
 
-    fn push_runtime_commands_to_effects<H: UiHost>(
+    fn push_runtime_commands_to_effects(
         &self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         commands: Vec<DockRuntimeCommand>,
     ) -> usize {
         let count = commands.len();
@@ -109,26 +112,30 @@ impl DockSurfaceDriver {
         count
     }
 
-    pub fn on_dock_op<H: UiHost>(&self, app: &mut H, op: DockOp) -> bool {
+    pub fn on_dock_op(&self, app: &mut fret_runtime::Application, op: DockOp) -> bool {
         crate::runtime::handle_dock_op_with_runtime_commands(app, op)
     }
 
-    pub fn on_window_created<H: UiHost>(
+    pub fn on_window_created(
         &self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         request: &CreateWindowRequest,
         new_window: AppWindowId,
     ) -> bool {
         crate::runtime::complete_queued_window_created(app, request, new_window)
     }
 
-    pub fn before_close_window<H: UiHost>(&self, app: &mut H, closing_window: AppWindowId) -> bool {
+    pub fn before_close_window(
+        &self,
+        app: &mut fret_runtime::Application,
+        closing_window: AppWindowId,
+    ) -> bool {
         self.before_close_window_into(app, closing_window, self.surface.main_window)
     }
 
-    pub fn before_close_window_into<H: UiHost>(
+    pub fn before_close_window_into(
         &self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         closing_window: AppWindowId,
         target_window: AppWindowId,
     ) -> bool {

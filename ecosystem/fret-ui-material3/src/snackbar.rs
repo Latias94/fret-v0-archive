@@ -12,10 +12,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use fret_core::{Corners, Edges, Px};
-use fret_runtime::{CommandId, Model};
-use fret_ui::action::UiActionHost;
+use fret_runtime::{Application, CommandId, Model};
+use fret_ui::action::ActionCx;
 use fret_ui::element::AnyElement;
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 use fret_ui_kit::declarative::ElementContextThemeExt as _;
 use fret_ui_kit::{
     ColorRef, OverlayController, OverlayRequest, OverrideSlot, ToastAction, ToastButtonStyle,
@@ -223,14 +223,22 @@ impl SnackbarController {
 
     pub fn show(
         &self,
-        host: &mut dyn UiActionHost,
+        app: &mut Application,
         window: fret_core::AppWindowId,
         snackbar: Snackbar,
     ) -> ToastId {
-        OverlayController::toast_action(
-            host,
+        OverlayController::show_toast(
+            app,
             self.store.clone(),
             window,
+            snackbar.into_toast_request(),
+        )
+    }
+
+    pub fn show_action(&self, action_cx: &mut ActionCx<'_>, snackbar: Snackbar) -> ToastId {
+        OverlayController::show_toast_action(
+            action_cx,
+            self.store.clone(),
             snackbar.into_toast_request(),
         )
     }
@@ -307,7 +315,7 @@ impl SnackbarHost {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         cx.scope(|cx| {
             let id = cx.root_id();
 

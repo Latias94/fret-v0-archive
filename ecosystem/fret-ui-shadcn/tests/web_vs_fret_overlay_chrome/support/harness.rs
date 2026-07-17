@@ -1,7 +1,7 @@
 use super::*;
 use fret_ui_shadcn::facade::themes as shadcn_themes;
 
-pub(crate) fn setup_app_with_shadcn_theme(app: &mut App) {
+pub(crate) fn setup_app_with_shadcn_theme(app: &mut Application) {
     shadcn_themes::apply_shadcn_new_york(
         app,
         shadcn_themes::ShadcnBaseColor::Neutral,
@@ -10,15 +10,15 @@ pub(crate) fn setup_app_with_shadcn_theme(app: &mut App) {
 }
 
 pub(crate) fn setup_app_with_shadcn_theme_scheme(
-    app: &mut App,
+    app: &mut Application,
     scheme: shadcn_themes::ShadcnColorScheme,
 ) {
     shadcn_themes::apply_shadcn_new_york(app, shadcn_themes::ShadcnBaseColor::Neutral, scheme);
 }
 
 pub(crate) fn render_frame<I, F>(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     window: AppWindowId,
     bounds: Rect,
@@ -26,7 +26,7 @@ pub(crate) fn render_frame<I, F>(
     request_semantics: bool,
     render: F,
 ) where
-    F: FnOnce(&mut ElementContext<'_, App>) -> I,
+    F: FnOnce(&mut ElementContext<'_>) -> I,
     I: IntoIterator<Item = AnyElement>,
 {
     app.set_frame_id(frame_id);
@@ -49,8 +49,8 @@ pub(crate) fn render_frame<I, F>(
 }
 
 pub(crate) fn paint_frame(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     bounds: Rect,
 ) -> (fret_core::SemanticsSnapshot, Scene) {

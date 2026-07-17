@@ -1,6 +1,5 @@
 use std::sync::Arc;
 
-use fret_ui::UiHost;
 use fret_ui::element::MainAlign;
 
 use super::super::super::super::{
@@ -10,7 +9,7 @@ use super::super::super::visual;
 use super::super::{behavior, props};
 use crate::declarative::chrome::control_chrome_pressable_with_id_props;
 
-pub(super) fn checkbox_model_with_options_inner<H: UiHost, W: UiWriterImUiFacadeExt<H> + ?Sized>(
+pub(super) fn checkbox_model_with_options_inner<H, W: UiWriterImUiFacadeExt<H> + ?Sized>(
     ui: &mut W,
     label: Arc<str>,
     model: &fret_runtime::Model<bool>,
@@ -33,7 +32,7 @@ pub(super) fn checkbox_model_with_options_inner<H: UiHost, W: UiWriterImUiFacade
             props::checkbox_pressable_props(label.clone(), value, &options, enabled, focusable);
 
         let label_for_visuals = label.clone();
-        control_chrome_pressable_with_id_props(cx, move |cx, state, id| {
+        control_chrome_pressable_with_id_props::<_, _, _, _>(cx, move |cx, state, id| {
             behavior::install_checkbox_behavior(
                 cx,
                 id,

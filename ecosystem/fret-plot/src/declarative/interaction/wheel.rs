@@ -1,8 +1,7 @@
 //! Declarative line-plot wheel zoom event owner.
 
 use fret_core::{Event, Point, Px, Rect, Size};
-use fret_runtime::Model;
-use fret_ui::UiHost;
+use fret_runtime::{Application, Model};
 
 use crate::cartesian::AxisScale;
 use crate::input_map::PlotInputMap;
@@ -25,8 +24,8 @@ enum LinePlotWheelRegion {
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(in crate::declarative) fn handle_line_plot_wheel_zoom_event<H: UiHost>(
-    app: &mut H,
+pub(in crate::declarative) fn handle_line_plot_wheel_zoom_event(
+    app: &mut Application,
     state: &Model<PlotState>,
     event: &Event,
     bounds: Rect,

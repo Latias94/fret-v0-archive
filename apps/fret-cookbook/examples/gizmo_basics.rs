@@ -1,5 +1,5 @@
 use fret::app::prelude::*;
-use fret::app::{LocalState, RenderContextAccess as _};
+use fret::app::{LocalState, LocalStateTxn, RenderContextAccess as _};
 use fret::canvas::{
     self, CanvasPaint, Color, Corners, DrawOrder, Edges, PathCommand, PathStyle, Point, Rect,
     StrokeCapV1, StrokeJoinV1, StrokeStyleV2,
@@ -9,6 +9,7 @@ use fret::semantics::{SemanticsDecoration, SemanticsRole};
 use fret::{shadcn, style::Space};
 use fret_gizmo::{Aabb3, DepthMode, Gizmo, GizmoConfig, GizmoInput, GizmoState, GizmoTarget3d};
 use fret_gizmo::{DepthRange, GizmoTargetId, Transform3d, ViewportRect, project_point};
+use fret_runtime::Application;
 
 use glam::{Mat4, Quat, Vec2, Vec3};
 
@@ -339,7 +340,7 @@ fn apply_gizmo_input(
 }
 
 impl View for GizmoBasicsView {
-    fn init(app: &mut App, _window: WindowId) -> Self {
+    fn init(app: &mut Application, _window: WindowId) -> Self {
         Self {
             model: app.local_state(GizmoBasicsModel::default()),
         }
@@ -430,8 +431,14 @@ impl View for GizmoBasicsView {
 
         let viewport = {
             let model_down = self.model.clone();
-            let on_pointer_down =
-                move |cx: &mut pointer::PointerActionCx<'_>, down: pointer::PointerDown| {
+            let model_move = self.model.clone();
+            let model_up = self.model.clone();
+            let model_wheel = self.model.clone();
+
+            let region = PointerRegion::new().size_full();
+            let paint_model = model.clone();
+            cx.pointer_region(region, |cx| {
+                cx.on_pointer_down(move |cx, down: pointer::PointerDown| {
                     if down.button != MouseButton::Left {
                         return false;
                     }
@@ -447,17 +454,16 @@ impl View for GizmoBasicsView {
                         down.position_local.y.0 * down.pixels_per_point,
                     );
 
-                    cx.update_local(&model_down, |m| {
-                        apply_gizmo_input(m, viewport, cursor_px, true, true);
-                        m.dragging = true;
+                    let _ = LocalStateTxn::with_action(cx.as_action(), |tx| {
+                        tx.update(&model_down, |m| {
+                            apply_gizmo_input(m, viewport, cursor_px, true, true);
+                            m.dragging = true;
+                        })
                     });
                     cx.invalidate_paint();
                     true
-                };
-
-            let model_move = self.model.clone();
-            let on_pointer_move =
-                move |cx: &mut pointer::PointerActionCx<'_>, mv: pointer::PointerMove| {
+                });
+                cx.on_pointer_move(move |cx, mv: pointer::PointerMove| {
                     let bounds = cx.bounds();
                     let viewport = viewport_rect_from_bounds(bounds, mv.pixels_per_point);
                     let cursor_px = Vec2::new(
@@ -466,67 +472,61 @@ impl View for GizmoBasicsView {
                     );
 
                     let mut cursor = CursorIcon::Default;
-                    cx.update_local(&model_move, |m| {
-                        let is_over = apply_gizmo_input(m, viewport, cursor_px, false, m.dragging);
-                        cursor = if is_over {
-                            CursorIcon::Pointer
-                        } else {
-                            CursorIcon::Default
-                        };
+                    let _ = LocalStateTxn::with_action(cx.as_action(), |tx| {
+                        tx.update(&model_move, |m| {
+                            let is_over =
+                                apply_gizmo_input(m, viewport, cursor_px, false, m.dragging);
+                            cursor = if is_over {
+                                CursorIcon::Pointer
+                            } else {
+                                CursorIcon::Default
+                            };
+                        })
                     });
                     cx.set_cursor_icon(cursor);
                     cx.invalidate_paint();
                     true
-                };
-
-            let model_up = self.model.clone();
-            let on_pointer_up = move |cx: &mut pointer::PointerActionCx<'_>,
-                                      up: pointer::PointerUp| {
-                if up.button != MouseButton::Left {
-                    return false;
-                }
-
-                cx.release_pointer_capture();
-                cx.set_cursor_icon(CursorIcon::Default);
-
-                let bounds = cx.bounds();
-                let viewport = viewport_rect_from_bounds(bounds, up.pixels_per_point);
-                let cursor_px = Vec2::new(
-                    up.position_local.x.0 * up.pixels_per_point,
-                    up.position_local.y.0 * up.pixels_per_point,
-                );
-
-                cx.update_local(&model_up, |m| {
-                    apply_gizmo_input(m, viewport, cursor_px, false, false);
-                    m.dragging = false;
                 });
-                cx.invalidate_paint();
-                true
-            };
+                cx.on_pointer_up(move |cx, up: pointer::PointerUp| {
+                    if up.button != MouseButton::Left {
+                        return false;
+                    }
 
-            let model_wheel = self.model.clone();
-            let on_wheel = move |cx: &mut pointer::PointerActionCx<'_>, wheel: pointer::Wheel| {
-                let dy = wheel.delta.y.0;
-                if !dy.is_finite() || dy.abs() < 1e-3 {
-                    return false;
-                }
+                    cx.release_pointer_capture();
+                    cx.set_cursor_icon(CursorIcon::Default);
 
-                cx.update_local(&model_wheel, |m| {
-                    let k = 1.0 + dy * 0.002;
-                    let k = k.clamp(0.1, 10.0);
-                    m.camera.distance = (m.camera.distance * k).clamp(1.5, 30.0);
+                    let bounds = cx.bounds();
+                    let viewport = viewport_rect_from_bounds(bounds, up.pixels_per_point);
+                    let cursor_px = Vec2::new(
+                        up.position_local.x.0 * up.pixels_per_point,
+                        up.position_local.y.0 * up.pixels_per_point,
+                    );
+
+                    let _ = LocalStateTxn::with_action(cx.as_action(), |tx| {
+                        tx.update(&model_up, |m| {
+                            apply_gizmo_input(m, viewport, cursor_px, false, false);
+                            m.dragging = false;
+                        })
+                    });
+                    cx.invalidate_paint();
+                    true
                 });
-                cx.invalidate_paint();
-                true
-            };
+                cx.on_wheel(move |cx, wheel: pointer::Wheel| {
+                    let dy = wheel.delta.y.0;
+                    if !dy.is_finite() || dy.abs() < 1e-3 {
+                        return false;
+                    }
 
-            let region = PointerRegion::new().size_full();
-            let paint_model = model.clone();
-            cx.pointer_region(region, |cx| {
-                cx.on_pointer_down(on_pointer_down);
-                cx.on_pointer_move(on_pointer_move);
-                cx.on_pointer_up(on_pointer_up);
-                cx.on_wheel(on_wheel);
+                    let _ = LocalStateTxn::with_action(cx.as_action(), |tx| {
+                        tx.update(&model_wheel, |m| {
+                            let k = 1.0 + dy * 0.002;
+                            let k = k.clamp(0.1, 10.0);
+                            m.camera.distance = (m.camera.distance * k).clamp(1.5, 30.0);
+                        })
+                    });
+                    cx.invalidate_paint();
+                    true
+                });
 
                 [canvas::Canvas::new()
                     .size_full()

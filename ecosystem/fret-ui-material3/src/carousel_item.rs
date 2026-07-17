@@ -7,13 +7,13 @@
 use std::sync::Arc;
 
 use fret_core::{Edges, Px, SemanticsRole};
+use fret_ui::Theme;
 use fret_ui::action::OnActivate;
 use fret_ui::element::{
     AnyElement, ContainerProps, Length, OpacityProps, Overflow, PointerRegionProps, PressableA11y,
     PressableProps, SemanticsDecoration,
 };
 use fret_ui::elements::ElementContext;
-use fret_ui::{Theme, UiHost};
 use fret_ui_kit::{
     ColorRef, OverrideSlot, WidgetStateProperty, WidgetStates, resolve_override_slot_opt_with,
     resolve_override_slot_with,
@@ -162,10 +162,10 @@ impl CarouselItem {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost, I>(
+    pub fn into_element<I>(
         self,
-        cx: &mut ElementContext<'_, H>,
-        content: impl FnOnce(&mut ElementContext<'_, H>) -> I,
+        cx: &mut ElementContext<'_>,
+        content: impl FnOnce(&mut ElementContext<'_>) -> I,
     ) -> AnyElement
     where
         I: IntoIterator<Item = AnyElement>,
@@ -225,7 +225,7 @@ impl CarouselItem {
                     props.layout.size.width = Length::Fill;
                     props.layout.size.height = Length::Fill;
                     cx.pointer_region(props, |cx| {
-                        cx.pointer_region_on_pointer_down(Arc::new(|_host, _cx, _down| false));
+                        cx.pointer_region_on_pointer_down(Arc::new(|_action_cx, _down| false));
 
                         let focus_visible =
                             fret_ui::focus_visible::is_focus_visible(&mut *cx.app, Some(cx.window));

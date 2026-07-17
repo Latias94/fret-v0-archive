@@ -22,10 +22,8 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
         .selected_path(selected_value)
         .on_select(Arc::new({
             let selected = selected.clone();
-            move |host, _action_cx: ActionCx, path| {
-                let _ = host
-                    .models_mut()
-                    .update(&selected, |value| *value = Some(path));
+            move |host, path| {
+                let _ = host.update_model(&selected, |value| *value = Some(path));
             }
         }))
         .test_id_root("ui-ai-file-tree-selection-root")

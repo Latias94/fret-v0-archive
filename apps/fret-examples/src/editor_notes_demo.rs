@@ -10,6 +10,7 @@ use fret::app::prelude::*;
 use fret::app::{AppRenderContext, LocalState, text};
 use fret::{CommandId, Defaults, FretApp, shadcn};
 use fret_core::Px;
+use fret_runtime::Application;
 use fret_ui::element::{AnyElement, LayoutStyle, Length, SizeStyle};
 use fret_ui_editor::composites::{
     InspectorPanel, InspectorPanelOptions, PropertyGrid, PropertyGroup, PropertyGroupOptions,
@@ -86,13 +87,13 @@ pub(crate) struct EditorNotesDemoView {
     theme: LocalState<EditorThemePreset>,
 }
 
-pub(crate) fn editor_theme_preset_state(app: &mut App) -> LocalState<EditorThemePreset> {
+pub(crate) fn editor_theme_preset_state(app: &mut Application) -> LocalState<EditorThemePreset> {
     let preset = fret_ui_editor::theme::installed_editor_theme_preset(app)
         .unwrap_or(EditorThemePreset::Default);
     app.local_state(preset)
 }
 
-pub(crate) fn install_editor_notes_demo_theme(app: &mut App) {
+pub(crate) fn install_editor_notes_demo_theme(app: &mut Application) {
     shadcn::themes::apply_shadcn_new_york(app, HOST_BASE_COLOR, HOST_DEFAULT_SCHEME);
     fret_ui_editor::theme::install_editor_theme_preset(
         app,
@@ -118,7 +119,7 @@ pub fn run() -> anyhow::Result<()> {
 }
 
 impl View for EditorNotesDemoView {
-    fn init(app: &mut App, _window: WindowId) -> Self {
+    fn init(app: &mut Application, _window: WindowId) -> Self {
         Self {
             assets: default_editor_assets(app),
             theme: editor_theme_preset_state(app),
@@ -188,7 +189,7 @@ impl EditorNotesDemoView {
     }
 }
 
-pub(crate) fn default_editor_assets(app: &mut App) -> Arc<[EditorAssetState]> {
+pub(crate) fn default_editor_assets(app: &mut Application) -> Arc<[EditorAssetState]> {
     vec![
         make_asset_state(
             app,
@@ -229,7 +230,7 @@ pub(crate) fn editor_asset_for_selection<'a>(
 }
 
 fn make_asset_state(
-    app: &mut App,
+    app: &mut Application,
     selection: EditorAssetSelection,
     title: &'static str,
     subtitle: &'static str,
@@ -308,7 +309,7 @@ fn selection_button<'a, Cx>(
     test_id: &'static str,
 ) -> AnyElement
 where
-    Cx: fret::app::ElementContextAccess<'a, App>,
+    Cx: fret::app::ElementContextAccess<'a>,
 {
     let variant = if selected {
         shadcn::ButtonVariant::Default
@@ -361,7 +362,7 @@ pub(crate) fn render_selection_panel<'a, Cx>(
     selected: EditorAssetSelection,
 ) -> AnyElement
 where
-    Cx: fret::app::ElementContextAccess<'a, App>,
+    Cx: fret::app::ElementContextAccess<'a>,
 {
     let header = shadcn::CardHeader::new([
         ui::v_flex(|cx| {
@@ -443,7 +444,7 @@ pub(crate) fn render_center_panel<'a, Cx>(
     committed_notes_intro: &'static str,
 ) -> AnyElement
 where
-    Cx: fret::app::ElementContextAccess<'a, App>,
+    Cx: fret::app::ElementContextAccess<'a>,
 {
     let preview_text = if committed_notes.trim().is_empty() {
         "No committed notes yet. Edit Notes in the inspector, then blur back to Name to keep the local draft alive.".to_string()
@@ -534,7 +535,7 @@ pub(crate) fn render_inspector_panel<'a, Cx>(
     notes_snapshot: InspectorTextFieldSnapshot,
 ) -> AnyElement
 where
-    Cx: fret::app::ElementContextAccess<'a, App>,
+    Cx: fret::app::ElementContextAccess<'a>,
 {
     let subtitle = asset.subtitle.clone();
     let title = asset.title.clone();

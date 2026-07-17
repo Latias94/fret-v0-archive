@@ -3,8 +3,8 @@ use super::{
     slider_track_flex_props, slider_track_segment_props,
 };
 use crate::primitives::EditorTokenKeys;
-use fret_app::App;
 use fret_core::{Axis, Color, Corners, Edges, Px};
+use fret_runtime::Application as App;
 use fret_ui::element::{CrossAlign, Length, MainAlign, SpacingLength};
 use fret_ui::{Theme, ThemeConfig};
 

@@ -1,6 +1,5 @@
 use std::sync::Arc;
 
-use fret_app::App;
 use fret_core::Px;
 use fret_runtime::Model;
 use fret_ui::ElementContext;
@@ -12,7 +11,7 @@ use super::ui_primitives::text_blob_sized;
 use super::{gate_run, short_artifact_result_path, workflow_run};
 
 pub(super) fn gate_run_history_list(
-    cx: &mut ElementContext<'_, App>,
+    cx: &mut ElementContext<'_>,
     selected_result_path_model: &Model<Option<Arc<str>>>,
     entries: &[gate_run::GateRunResultHistoryEntry],
     active_result_path: Option<&str>,
@@ -32,13 +31,11 @@ pub(super) fn gate_run_history_list(
             entry.id,
             short_artifact_result_path(&entry.result_path)
         );
-        let on_activate: fret_ui::action::OnActivate = Arc::new(move |host, action_cx, _reason| {
-            let _ = host
-                .models_mut()
-                .update(&selected_result_path_model, |value| {
+        let on_activate: fret_ui::action::OnActivate = Arc::new(move |action_cx, _reason| {
+            let _ = action_cx.update_model(&selected_result_path_model, |value| {
                     *value = Some(Arc::<str>::from(result_path.clone()))
                 });
-            host.request_redraw(action_cx.window);
+            action_cx.request_redraw();
         });
         rows.push(
             shadcn::Button::new(label)
@@ -66,7 +63,7 @@ pub(super) fn gate_run_history_list(
 }
 
 pub(super) fn workflow_run_history_list(
-    cx: &mut ElementContext<'_, App>,
+    cx: &mut ElementContext<'_>,
     selected_result_path_model: &Model<Option<Arc<str>>>,
     entries: &[workflow_run::WorkflowRunResultHistoryEntry],
     active_result_path: Option<&str>,
@@ -86,13 +83,11 @@ pub(super) fn workflow_run_history_list(
             entry.id,
             short_artifact_result_path(&entry.result_path)
         );
-        let on_activate: fret_ui::action::OnActivate = Arc::new(move |host, action_cx, _reason| {
-            let _ = host
-                .models_mut()
-                .update(&selected_result_path_model, |value| {
+        let on_activate: fret_ui::action::OnActivate = Arc::new(move |action_cx, _reason| {
+            let _ = action_cx.update_model(&selected_result_path_model, |value| {
                     *value = Some(Arc::<str>::from(result_path.clone()))
                 });
-            host.request_redraw(action_cx.window);
+            action_cx.request_redraw();
         });
         rows.push(
             shadcn::Button::new(label)

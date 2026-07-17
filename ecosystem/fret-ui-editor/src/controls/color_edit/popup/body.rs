@@ -3,7 +3,7 @@ use std::sync::Arc;
 use fret_core::{Color, Corners, Edges, Px};
 use fret_runtime::Model;
 use fret_ui::element::{AnyElement, ContainerProps, LayoutStyle, Length, SizeStyle};
-use fret_ui::{ElementContext, Invalidation, Theme, UiHost};
+use fret_ui::{ElementContext, Invalidation, Theme};
 
 use crate::primitives::popup_surface::resolve_editor_popup_surface_chrome;
 
@@ -49,8 +49,8 @@ pub(super) struct ColorPopupBodyArgs {
     pub(super) eyedropper_test_id: Option<Arc<str>>,
 }
 
-pub(super) fn color_popup_body<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn color_popup_body(
+    cx: &mut ElementContext<'_>,
     args: ColorPopupBodyArgs,
 ) -> AnyElement {
     let ColorPopupBodyArgs {

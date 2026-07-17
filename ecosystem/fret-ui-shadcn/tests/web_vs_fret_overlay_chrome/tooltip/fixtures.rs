@@ -46,7 +46,7 @@ struct TooltipOverlayChromeCase {
 }
 
 fn build_tooltip_demo(
-    cx: &mut ElementContext<'_, App>,
+    cx: &mut ElementContext<'_>,
     trigger: &Rc<Cell<Option<GlobalElementId>>>,
 ) -> AnyElement {
     let trigger_el = shadcn::Button::new("Hover")

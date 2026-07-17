@@ -4,12 +4,12 @@ use std::sync::Arc;
 
 use fret_core::{Axis, Color, Corners, CursorIcon, Edges, MouseButton, Px, SemanticsOrientation};
 use fret_runtime::Model;
-use fret_ui::action::{ActionCx, PointerDownCx, PointerMoveCx, PointerUpCx, UiPointerActionHost};
+use fret_ui::action::{ActionCx, PointerActionCx, PointerDownCx, PointerMoveCx, PointerUpCx};
 use fret_ui::element::{
     AnyElement, ColumnProps, ContainerProps, CrossAlign, LayoutStyle, Length, MainAlign,
     MarginEdge, MarginEdges, OpacityProps, Overflow, PointerRegionProps, PositionStyle, RowProps,
 };
-use fret_ui::{ElementContext, GlobalElementId, Theme, ThemeNamedColorKey, UiHost};
+use fret_ui::{ElementContext, GlobalElementId, Theme, ThemeNamedColorKey};
 use fret_ui_kit::declarative::model_watch::ModelWatchExt as _;
 use fret_ui_kit::declarative::motion::drive_tween_f32_for_element;
 use fret_ui_kit::declarative::style as decl_style;
@@ -27,8 +27,68 @@ use crate::float_vec_model::IntoFloatVecModel;
 use crate::overlay_motion;
 use crate::test_id::{attach_test_id_suffix, attach_test_id_suffix_dynamic};
 
-type OnValueCommit =
-    Arc<dyn Fn(&mut dyn fret_ui::action::UiActionHost, ActionCx, Vec<f32>) + 'static>;
+type OnValueCommit = Arc<dyn for<'a> Fn(&mut ActionCx<'a>, Vec<f32>) + 'static>;
+
+#[derive(Debug, Clone, Copy)]
+enum SliderAccessibilityUpdate {
+    Set(f64),
+    Step(f32),
+}
+
+#[allow(clippy::too_many_arguments)]
+fn apply_slider_accessibility_update(
+    action_cx: &mut ActionCx<'_>,
+    mut values: Vec<f32>,
+    thumb_index: usize,
+    update: SliderAccessibilityUpdate,
+    min: f32,
+    max: f32,
+    step: f32,
+    min_steps_between_thumbs: u32,
+    on_value_commit: Option<&OnValueCommit>,
+    publish: impl FnOnce(&mut ActionCx<'_>, Vec<f32>, usize, bool),
+) {
+    if values.is_empty() {
+        values.push(min);
+    }
+
+    let value_index = thumb_index.min(values.len().saturating_sub(1));
+    let current = values.get(value_index).copied().unwrap_or(min);
+    let step = if step.is_finite() && step > 0.0 {
+        step
+    } else {
+        1.0
+    };
+    let raw_value = match update {
+        SliderAccessibilityUpdate::Set(value) => value.clamp(min as f64, max as f64) as f32,
+        SliderAccessibilityUpdate::Step(direction) => current + step * direction,
+    };
+    let previous_values = values.clone();
+
+    if let Some(update) = radix_slider::update_multi_thumb_values(
+        &values,
+        raw_value,
+        value_index,
+        min,
+        max,
+        step,
+        min_steps_between_thumbs,
+    ) {
+        let changed = update.values != previous_values;
+        let next_values = update.values;
+        publish(
+            action_cx,
+            next_values.clone(),
+            update.value_index_to_change,
+            changed,
+        );
+        if changed && let Some(on_value_commit) = on_value_commit {
+            on_value_commit(action_cx, next_values);
+        }
+    }
+
+    action_cx.request_redraw();
+}
 
 fn alpha_mul(mut c: Color, mul: f32) -> Color {
     c.a = (c.a * mul).clamp(0.0, 1.0);
@@ -181,8 +241,8 @@ impl Slider {
     ///
     /// Note: If `value` is `None`, the internal model is stored in element state at the call site.
     /// Call this from a stable subtree (key the parent node if needed).
-    pub fn new_controllable<H: UiHost>(
-        cx: &mut ElementContext<'_, H>,
+    pub fn new_controllable(
+        cx: &mut ElementContext<'_>,
         value: Option<Model<Vec<f32>>>,
         default_value: impl FnOnce() -> Vec<f32>,
     ) -> Self {
@@ -267,7 +327,7 @@ impl Slider {
     /// model updates do not trigger this callback.
     pub fn on_value_commit(
         mut self,
-        f: impl Fn(&mut dyn fret_ui::action::UiActionHost, ActionCx, Vec<f32>) + 'static,
+        f: impl for<'a> Fn(&mut ActionCx<'a>, Vec<f32>) + 'static,
     ) -> Self {
         self.on_value_commit = Some(Arc::new(f));
         self
@@ -289,7 +349,7 @@ impl Slider {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         slider_element(
             cx,
             self.model,
@@ -317,8 +377,8 @@ pub fn slider(model: impl IntoFloatVecModel) -> Slider {
     Slider::new(model)
 }
 
-fn slider_element<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn slider_element(
+    cx: &mut ElementContext<'_>,
     model: Model<Vec<f32>>,
     orientation: radix_slider::SliderOrientation,
     dir: Option<radix_direction::LayoutDirection>,
@@ -567,205 +627,185 @@ fn slider_element<H: UiHost>(
 
             let percentages_on_down = percentages.clone();
             let thumb_r_on_down = thumb_r;
-            let on_down = Arc::new(
-                move |host: &mut dyn UiPointerActionHost, cx: ActionCx, down: PointerDownCx| {
-                    if down.button != MouseButton::Left {
-                        return false;
-                    }
+            let on_down = Arc::new(move |host: &mut PointerActionCx<'_>, down: PointerDownCx| {
+                if down.button != MouseButton::Left {
+                    return false;
+                }
 
-                    let before_values = host
-                        .models_mut()
-                        .get_cloned(&model_on_down)
-                        .unwrap_or_else(|| vec![min_value]);
-                    let _ = host.models_mut().update(&values_before_on_down, |v| {
-                        *v = before_values;
-                    });
+                let before_values = host
+                    .read_model(&model_on_down, |values| values.clone())
+                    .unwrap_or_else(|| vec![min_value]);
+                let _ = host.update_model(&values_before_on_down, |v| {
+                    *v = before_values;
+                });
 
-                    host.set_cursor_icon(CursorIcon::Pointer);
-                    host.capture_pointer();
-                    let _ = host.models_mut().update(&dragging_on_down, |v| *v = true);
-                    let _ = host.models_mut().update(&hovered_on_down, |v| *v = true);
+                host.set_cursor_icon(CursorIcon::Pointer);
+                host.capture_pointer();
+                let _ = host.update_model(&dragging_on_down, |v| *v = true);
+                let _ = host.update_model(&hovered_on_down, |v| *v = true);
 
-                    let bounds = host.bounds();
+                let bounds = host.bounds();
 
-                    // Radix only updates the slider value on pointer down when clicking the track,
-                    // not when starting a drag from a thumb. This avoids a visible jump when thumbs
-                    // are kept "in bounds" at the edges.
-                    let mut hit_thumb_idx: Option<usize> = None;
-                    let mut hit_thumb_axis_dist: f32 = f32::INFINITY;
-                    for (idx, t) in percentages_on_down.iter().copied().enumerate() {
-                        let t = t.clamp(0.0, 1.0);
-                        let pos_t = if min_at_axis_start_on_down {
-                            t
-                        } else {
-                            1.0 - t
+                // Radix only updates the slider value on pointer down when clicking the track,
+                // not when starting a drag from a thumb. This avoids a visible jump when thumbs
+                // are kept "in bounds" at the edges.
+                let mut hit_thumb_idx: Option<usize> = None;
+                let mut hit_thumb_axis_dist: f32 = f32::INFINITY;
+                for (idx, t) in percentages_on_down.iter().copied().enumerate() {
+                    let t = t.clamp(0.0, 1.0);
+                    let pos_t = if min_at_axis_start_on_down {
+                        t
+                    } else {
+                        1.0 - t
+                    };
+                    let thumb_in_bounds_offset = thumb_r_on_down.0 * (1.0 - 2.0 * pos_t);
+                    let (thumb_center_x, thumb_center_y) = match axis_on_down {
+                        Axis::Horizontal => (
+                            bounds.origin.x.0
+                                + bounds.size.width.0 * pos_t
+                                + thumb_in_bounds_offset,
+                            bounds.origin.y.0 + bounds.size.height.0.max(0.0) * 0.5,
+                        ),
+                        Axis::Vertical => (
+                            bounds.origin.x.0 + bounds.size.width.0.max(0.0) * 0.5,
+                            bounds.origin.y.0
+                                + bounds.size.height.0 * pos_t
+                                + thumb_in_bounds_offset,
+                        ),
+                    };
+                    let dx = (down.position.x.0 - thumb_center_x).abs();
+                    let dy = (down.position.y.0 - thumb_center_y).abs();
+                    if dx <= thumb_r_on_down.0 && dy <= thumb_r_on_down.0 {
+                        let dist = match axis_on_down {
+                            Axis::Horizontal => dx,
+                            Axis::Vertical => dy,
                         };
-                        let thumb_in_bounds_offset = thumb_r_on_down.0 * (1.0 - 2.0 * pos_t);
-                        let (thumb_center_x, thumb_center_y) = match axis_on_down {
-                            Axis::Horizontal => (
-                                bounds.origin.x.0
-                                    + bounds.size.width.0 * pos_t
-                                    + thumb_in_bounds_offset,
-                                bounds.origin.y.0 + bounds.size.height.0.max(0.0) * 0.5,
-                            ),
-                            Axis::Vertical => (
-                                bounds.origin.x.0 + bounds.size.width.0.max(0.0) * 0.5,
-                                bounds.origin.y.0
-                                    + bounds.size.height.0 * pos_t
-                                    + thumb_in_bounds_offset,
-                            ),
-                        };
-                        let dx = (down.position.x.0 - thumb_center_x).abs();
-                        let dy = (down.position.y.0 - thumb_center_y).abs();
-                        if dx <= thumb_r_on_down.0 && dy <= thumb_r_on_down.0 {
-                            let dist = match axis_on_down {
-                                Axis::Horizontal => dx,
-                                Axis::Vertical => dy,
-                            };
-                            if dist < hit_thumb_axis_dist {
-                                hit_thumb_axis_dist = dist;
-                                hit_thumb_idx = Some(idx);
-                            }
+                        if dist < hit_thumb_axis_dist {
+                            hit_thumb_axis_dist = dist;
+                            hit_thumb_idx = Some(idx);
                         }
                     }
+                }
 
-                    let next_index = if let Some(idx) = hit_thumb_idx {
-                        idx
-                    } else {
-                        let pointer = match axis_on_down {
-                            Axis::Horizontal => down.position.x,
-                            Axis::Vertical => down.position.y,
-                        };
-                        radix_slider::start_slider_drag_from_pointer_axis(
-                            host,
-                            &model_on_down,
-                            bounds,
-                            axis_on_down,
-                            pointer,
-                            min_value,
-                            max_value,
-                            step_value,
-                            thumb_size,
-                            min_steps_between_thumbs_value,
-                            min_at_axis_start_on_down,
-                        )
+                let next_index = if let Some(idx) = hit_thumb_idx {
+                    idx
+                } else {
+                    let pointer = match axis_on_down {
+                        Axis::Horizontal => down.position.x,
+                        Axis::Vertical => down.position.y,
                     };
-
-                    let _ = host
-                        .models_mut()
-                        .update(&drag_index_on_down, |idx| *idx = next_index);
-                    host.request_focus(
-                        thumb_focus_targets_on_down
-                            .get(next_index)
-                            .and_then(|id| id.get())
-                            .or_else(|| active_thumb_focus_target_on_down.get())
-                            .unwrap_or(semantics_id),
-                    );
-                    host.request_redraw(cx.window);
-                    true
-                },
-            );
-
-            let on_move = Arc::new(
-                move |host: &mut dyn UiPointerActionHost, cx: ActionCx, mv: PointerMoveCx| {
-                    host.set_cursor_icon(CursorIcon::Pointer);
-                    let hovered = host.bounds().contains(mv.position);
-                    let _ = host.models_mut().update(&hovered_on_move, |v| *v = hovered);
-                    if !mv.buttons.left {
-                        return false;
-                    }
-                    let _ = host.models_mut().update(&dragging_on_move, |v| *v = true);
-
-                    let bounds = host.bounds();
-                    let value_index_to_change = host
-                        .models_mut()
-                        .get_cloned(&drag_index_on_move)
-                        .unwrap_or(0);
-                    let pointer = match axis_on_move {
-                        Axis::Horizontal => mv.position.x,
-                        Axis::Vertical => mv.position.y,
-                    };
-                    let next_index = radix_slider::update_slider_model_from_pointer_axis(
+                    radix_slider::start_slider_drag_from_pointer_axis(
                         host,
-                        &model_on_move,
+                        &model_on_down,
                         bounds,
-                        axis_on_move,
+                        axis_on_down,
                         pointer,
                         min_value,
                         max_value,
                         step_value,
                         thumb_size,
-                        value_index_to_change,
                         min_steps_between_thumbs_value,
-                        min_at_axis_start_on_move,
-                    );
-                    let _ = host
-                        .models_mut()
-                        .update(&drag_index_on_move, |idx| *idx = next_index);
-                    host.request_redraw(cx.window);
-                    true
-                },
-            );
+                        min_at_axis_start_on_down,
+                    )
+                };
 
-            let on_up = Arc::new(
-                move |host: &mut dyn UiPointerActionHost, cx: ActionCx, up: PointerUpCx| {
-                    if up.button != MouseButton::Left {
-                        return false;
+                let _ = host.update_model(&drag_index_on_down, |idx| *idx = next_index);
+                host.request_focus(
+                    thumb_focus_targets_on_down
+                        .get(next_index)
+                        .and_then(|id| id.get())
+                        .or_else(|| active_thumb_focus_target_on_down.get())
+                        .unwrap_or(semantics_id),
+                );
+                host.request_redraw();
+                true
+            });
+
+            let on_move = Arc::new(move |host: &mut PointerActionCx<'_>, mv: PointerMoveCx| {
+                host.set_cursor_icon(CursorIcon::Pointer);
+                let hovered = host.bounds().contains(mv.position);
+                let _ = host.update_model(&hovered_on_move, |v| *v = hovered);
+                if !mv.buttons.left {
+                    return false;
+                }
+                let _ = host.update_model(&dragging_on_move, |v| *v = true);
+
+                let bounds = host.bounds();
+                let value_index_to_change = host
+                    .read_model(&drag_index_on_move, |index| *index)
+                    .unwrap_or(0);
+                let pointer = match axis_on_move {
+                    Axis::Horizontal => mv.position.x,
+                    Axis::Vertical => mv.position.y,
+                };
+                let next_index = radix_slider::update_slider_model_from_pointer_axis(
+                    host,
+                    &model_on_move,
+                    bounds,
+                    axis_on_move,
+                    pointer,
+                    min_value,
+                    max_value,
+                    step_value,
+                    thumb_size,
+                    value_index_to_change,
+                    min_steps_between_thumbs_value,
+                    min_at_axis_start_on_move,
+                );
+                let _ = host.update_model(&drag_index_on_move, |idx| *idx = next_index);
+                host.request_redraw();
+                true
+            });
+
+            let on_up = Arc::new(move |host: &mut PointerActionCx<'_>, up: PointerUpCx| {
+                if up.button != MouseButton::Left {
+                    return false;
+                }
+                host.release_pointer_capture();
+                let _ = host.update_model(&dragging_on_up, |v| *v = false);
+                let hovered = host.bounds().contains(up.position);
+                let _ = host.update_model(&hovered_on_up, |v| *v = hovered);
+
+                if let Some(on_value_commit) = on_value_commit_on_up.as_ref() {
+                    let before = host
+                        .read_model(&values_before_on_up, |values| values.clone())
+                        .unwrap_or_default();
+                    let mut after = host
+                        .read_model(&model_on_up, |values| values.clone())
+                        .unwrap_or_else(|| vec![min_value]);
+                    if after.is_empty() {
+                        after.push(min_value);
                     }
-                    host.release_pointer_capture();
-                    let _ = host.models_mut().update(&dragging_on_up, |v| *v = false);
-                    let hovered = host.bounds().contains(up.position);
-                    let _ = host.models_mut().update(&hovered_on_up, |v| *v = hovered);
-
-                    if let Some(on_value_commit) = on_value_commit_on_up.as_ref() {
-                        let before = host
-                            .models_mut()
-                            .get_cloned(&values_before_on_up)
-                            .unwrap_or_default();
-                        let mut after = host
-                            .models_mut()
-                            .get_cloned(&model_on_up)
-                            .unwrap_or_else(|| vec![min_value]);
-                        if after.is_empty() {
-                            after.push(min_value);
-                        }
-                        if !before.is_empty() && before != after {
-                            on_value_commit(host, cx, after);
-                        }
+                    if !before.is_empty() && before != after {
+                        on_value_commit(host.as_action(), after);
                     }
-                    host.request_redraw(cx.window);
-                    true
-                },
-            );
+                }
+                host.request_redraw();
+                true
+            });
 
-            let on_cancel = Arc::new(
-                move |host: &mut dyn UiPointerActionHost, cx: ActionCx, _cancel| {
-                    host.release_pointer_capture();
-                    let _ = host
-                        .models_mut()
-                        .update(&dragging_on_cancel, |v| *v = false);
-                    let _ = host.models_mut().update(&hovered_on_cancel, |v| *v = false);
+            let on_cancel = Arc::new(move |host: &mut PointerActionCx<'_>, _cancel| {
+                host.release_pointer_capture();
+                let _ = host.update_model(&dragging_on_cancel, |v| *v = false);
+                let _ = host.update_model(&hovered_on_cancel, |v| *v = false);
 
-                    if let Some(on_value_commit) = on_value_commit_on_cancel.as_ref() {
-                        let before = host
-                            .models_mut()
-                            .get_cloned(&values_before_on_cancel)
-                            .unwrap_or_default();
-                        let mut after = host
-                            .models_mut()
-                            .get_cloned(&model_on_cancel)
-                            .unwrap_or_else(|| vec![min_value]);
-                        if after.is_empty() {
-                            after.push(min_value);
-                        }
-                        if !before.is_empty() && before != after {
-                            on_value_commit(host, cx, after);
-                        }
+                if let Some(on_value_commit) = on_value_commit_on_cancel.as_ref() {
+                    let before = host
+                        .read_model(&values_before_on_cancel, |values| values.clone())
+                        .unwrap_or_default();
+                    let mut after = host
+                        .read_model(&model_on_cancel, |values| values.clone())
+                        .unwrap_or_else(|| vec![min_value]);
+                    if after.is_empty() {
+                        after.push(min_value);
                     }
-                    host.request_redraw(cx.window);
-                    true
-                },
-            );
+                    if !before.is_empty() && before != after {
+                        on_value_commit(host.as_action(), after);
+                    }
+                }
+                host.request_redraw();
+                true
+            });
 
             let mut root_container =
                 decl_style::container_props(&theme, chrome.clone(), LayoutRefinement::default());
@@ -1007,11 +1047,15 @@ fn slider_element<H: UiHost>(
                             }
                         };
 
-                        let thumb_children = |cx: &mut ElementContext<'_, H>| {
+                        let thumb_children = |cx: &mut ElementContext<'_>| {
                             let thumb_value = values_sorted
                                 .get(thumb_index)
                                 .copied()
                                 .unwrap_or(active_value);
+                            let can_mutate = enabled
+                                && min_value.is_finite()
+                                && max_value.is_finite()
+                                && min_value <= max_value;
                             let thumb_label = a11y_label.clone().or_else(|| {
                                 radix_slider::slider_thumb_default_label(
                                     thumb_index,
@@ -1044,7 +1088,9 @@ fn slider_element<H: UiHost>(
                                     Some((step_value * 10.0) as f64);
                             }
                             thumb_semantics.focusable = !disabled;
-                            thumb_semantics.value_editable = Some(!disabled);
+                            thumb_semantics.value_editable = Some(can_mutate);
+                            thumb_semantics.increment_supported = can_mutate;
+                            thumb_semantics.decrement_supported = can_mutate;
                             if let Some(test_id) = test_id_prefix.as_ref() {
                                 thumb_semantics.test_id = Some(Arc::<str>::from(format!(
                                     "{test_id}-thumb-{thumb_index}"
@@ -1059,9 +1105,134 @@ fn slider_element<H: UiHost>(
                                     let on_value_commit_for_key = on_value_commit.clone();
                                     let thumb_focus_targets_for_key = thumb_focus_targets.clone();
                                     let slide_direction_for_key = slide_direction;
+                                    cx.accessibility_clear_numeric_actions_for(thumb_semantics_id);
+                                    if can_mutate {
+                                        let model_on_set = model.clone();
+                                        let drag_index_on_set = drag_index_model.clone();
+                                        let on_value_commit_on_set = on_value_commit.clone();
+                                        cx.accessibility_on_set_numeric_value_for(
+                                            thumb_semantics_id,
+                                            Arc::new(
+                                                move |action_cx: &mut ActionCx<'_>,
+                                                      value: fret_core::SemanticsNumericValue| {
+                                                    let values = action_cx
+                                                        .read_model(&model_on_set, |values| {
+                                                            values.clone()
+                                                        })
+                                                        .unwrap_or_else(|| vec![min_value]);
+                                                    apply_slider_accessibility_update(
+                                                        action_cx,
+                                                        values,
+                                                        thumb_index,
+                                                        SliderAccessibilityUpdate::Set(value.get()),
+                                                        min_value,
+                                                        max_value,
+                                                        step_value,
+                                                        min_steps_between_thumbs,
+                                                        on_value_commit_on_set.as_ref(),
+                                                        |action_cx,
+                                                         next_values,
+                                                         next_index,
+                                                         changed| {
+                                                            if changed {
+                                                                let _ = action_cx.update_model(
+                                                                    &model_on_set,
+                                                                    |values| *values = next_values,
+                                                                );
+                                                            }
+                                                            let _ = action_cx.update_model(
+                                                                &drag_index_on_set,
+                                                                |index| *index = next_index,
+                                                            );
+                                                        },
+                                                    );
+                                                },
+                                            ),
+                                        );
+
+                                        let model_on_increment = model.clone();
+                                        let drag_index_on_increment = drag_index_model.clone();
+                                        let on_value_commit_on_increment = on_value_commit.clone();
+                                        cx.accessibility_on_increment_for(
+                                            thumb_semantics_id,
+                                            Arc::new(move |action_cx: &mut ActionCx<'_>| {
+                                                let values = action_cx
+                                                    .read_model(&model_on_increment, |values| {
+                                                        values.clone()
+                                                    })
+                                                    .unwrap_or_else(|| vec![min_value]);
+                                                apply_slider_accessibility_update(
+                                                        action_cx,
+                                                        values,
+                                                        thumb_index,
+                                                        SliderAccessibilityUpdate::Step(1.0),
+                                                        min_value,
+                                                        max_value,
+                                                        step_value,
+                                                        min_steps_between_thumbs,
+                                                        on_value_commit_on_increment.as_ref(),
+                                                        |action_cx,
+                                                         next_values,
+                                                         next_index,
+                                                         changed| {
+                                                            if changed {
+                                                                let _ = action_cx.update_model(
+                                                                    &model_on_increment,
+                                                                    |values| *values = next_values,
+                                                                );
+                                                            }
+                                                            let _ = action_cx.update_model(
+                                                                &drag_index_on_increment,
+                                                                |index| *index = next_index,
+                                                            );
+                                                        },
+                                                    );
+                                            }),
+                                        );
+
+                                        let model_on_decrement = model.clone();
+                                        let drag_index_on_decrement = drag_index_model.clone();
+                                        let on_value_commit_on_decrement = on_value_commit.clone();
+                                        cx.accessibility_on_decrement_for(
+                                            thumb_semantics_id,
+                                            Arc::new(move |action_cx: &mut ActionCx<'_>| {
+                                                let values = action_cx
+                                                    .read_model(&model_on_decrement, |values| {
+                                                        values.clone()
+                                                    })
+                                                    .unwrap_or_else(|| vec![min_value]);
+                                                apply_slider_accessibility_update(
+                                                        action_cx,
+                                                        values,
+                                                        thumb_index,
+                                                        SliderAccessibilityUpdate::Step(-1.0),
+                                                        min_value,
+                                                        max_value,
+                                                        step_value,
+                                                        min_steps_between_thumbs,
+                                                        on_value_commit_on_decrement.as_ref(),
+                                                        |action_cx,
+                                                         next_values,
+                                                         next_index,
+                                                         changed| {
+                                                            if changed {
+                                                                let _ = action_cx.update_model(
+                                                                    &model_on_decrement,
+                                                                    |values| *values = next_values,
+                                                                );
+                                                            }
+                                                            let _ = action_cx.update_model(
+                                                                &drag_index_on_decrement,
+                                                                |index| *index = next_index,
+                                                            );
+                                                        },
+                                                    );
+                                            }),
+                                        );
+                                    }
                                     cx.key_on_key_down_for(
                                         thumb_semantics_id,
-                                        Arc::new(move |host, cx, down| {
+                                        Arc::new(move |host, down| {
                                             if down.modifiers.alt
                                                 || down.modifiers.ctrl
                                                 || down.modifiers.meta
@@ -1093,8 +1264,7 @@ fn slider_element<H: UiHost>(
                                             };
 
                                             let mut values = host
-                                                .models_mut()
-                                                .get_cloned(&model_on_key)
+                                                .read_model(&model_on_key, |values| values.clone())
                                                 .unwrap_or_else(|| vec![min_value]);
                                             if values.is_empty() {
                                                 values.push(min_value);
@@ -1153,19 +1323,17 @@ fn slider_element<H: UiHost>(
                                                 let next_index = update.value_index_to_change;
 
                                                 if changed {
-                                                    let _ = host.models_mut().update(
+                                                    let _ = host.update_model(
                                                         &model_on_key,
                                                         |values| {
                                                             *values = next_values.clone();
                                                         },
                                                     );
                                                 }
-                                                let _ = host.models_mut().update(
-                                                    &drag_index_on_key,
-                                                    |idx| {
+                                                let _ =
+                                                    host.update_model(&drag_index_on_key, |idx| {
                                                         *idx = next_index;
-                                                    },
-                                                );
+                                                    });
                                                 if let Some(focus_target) =
                                                     thumb_focus_targets_for_key
                                                         .get(next_index)
@@ -1177,10 +1345,10 @@ fn slider_element<H: UiHost>(
                                                     && let Some(on_value_commit) =
                                                         on_value_commit_for_key.as_ref()
                                                 {
-                                                    on_value_commit(host, cx, next_values);
+                                                    on_value_commit(host.as_action(), next_values);
                                                 }
                                             }
-                                            host.request_redraw(cx.window);
+                                            host.request_redraw();
                                             true
                                         }),
                                     );
@@ -1399,12 +1567,13 @@ mod tests {
     use std::rc::Rc;
     use std::time::Duration;
 
-    use fret_app::App;
     use fret_core::{
         AppWindowId, PathCommand, PathConstraints, PathId, PathMetrics, PathService, PathStyle,
-        Point, Rect, Scene, Size as CoreSize, SvgId, SvgService, TextBlobId, TextConstraints,
-        TextMetrics, TextService,
+        Point, Rect, Scene, SemanticsAction, SemanticsActionOutcome, SemanticsActionRequest,
+        SemanticsActionValue, SemanticsNumericValue, Size as CoreSize, SvgId, SvgService,
+        TextBlobId, TextConstraints, TextMetrics, TextService,
     };
+    use fret_runtime::Application;
     use fret_runtime::FrameId;
     use fret_ui::element::{AnyElement, ElementKind};
     use fret_ui::elements;
@@ -1420,7 +1589,7 @@ mod tests {
         Px(left + thumb_r + usable_w * t)
     }
 
-    fn node_id_by_test_id(ui: &UiTree<App>, test_id: &str) -> fret_core::NodeId {
+    fn node_id_by_test_id(ui: &UiTree, test_id: &str) -> fret_core::NodeId {
         ui.semantics_snapshot()
             .expect("semantics snapshot")
             .nodes
@@ -1450,14 +1619,14 @@ mod tests {
 
     fn render_vertical_slider_root_height(requested_height: Px) -> Px {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         crate::shadcn_themes::apply_shadcn_new_york(
             &mut app,
             crate::shadcn_themes::ShadcnBaseColor::Neutral,
             crate::shadcn_themes::ShadcnColorScheme::Light,
         );
 
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let bounds = Rect::new(
@@ -1497,10 +1666,10 @@ mod tests {
     }
 
     #[test]
-    fn slider_set_value_numeric_updates_model_via_accessibility_driver() {
+    fn slider_set_value_numeric_updates_model_via_accessibility_ingress() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let bounds = Rect::new(
@@ -1531,26 +1700,35 @@ mod tests {
         ui.request_semantics_snapshot();
         ui.layout_all(&mut app, &mut services, bounds, 1.0);
 
-        let thumb = node_id_by_test_id(&ui, "slider-thumb-0");
-        let thumb_node = ui
-            .semantics_snapshot()
-            .expect("semantics snapshot")
+        let publication = ui
+            .published_semantics_snapshot()
+            .expect("published semantics snapshot")
+            .clone();
+        let thumb_node = publication
+            .snapshot()
             .nodes
             .iter()
-            .find(|n| n.id == thumb)
+            .find(|node| node.test_id.as_deref() == Some("slider-thumb-0"))
             .expect("thumb semantics node");
         assert!(
             thumb_node.actions.set_value,
             "expected slider thumb to support SetValue"
         );
+        let thumb = thumb_node.id;
 
-        fret_ui_app::accessibility_actions::set_value_numeric(
-            &mut ui,
+        let outcome = ui.dispatch_accessibility_action(
             &mut app,
-            &mut services,
-            thumb,
-            42.0,
+            SemanticsActionRequest {
+                window: publication.window(),
+                tree: publication.tree(),
+                revision: publication.revision(),
+                target: thumb,
+                action: SemanticsAction::SetValue(SemanticsActionValue::Numeric(
+                    SemanticsNumericValue::new(42.0).expect("finite value"),
+                )),
+            },
         );
+        assert_eq!(outcome, SemanticsActionOutcome::Handled);
 
         let v = app
             .models()
@@ -1619,8 +1797,8 @@ mod tests {
     #[test]
     fn slider_updates_model_on_pointer_down() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let bounds = Rect::new(
@@ -1683,8 +1861,8 @@ mod tests {
     #[test]
     fn slider_updates_closest_thumb_when_multi_value() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let bounds = Rect::new(
@@ -1749,8 +1927,8 @@ mod tests {
     #[test]
     fn slider_respects_min_steps_between_thumbs() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let bounds = Rect::new(
@@ -1823,8 +2001,8 @@ mod tests {
     #[test]
     fn slider_does_not_jump_when_pointer_down_on_thumb() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let bounds = Rect::new(
@@ -1883,8 +2061,8 @@ mod tests {
     #[test]
     fn slider_range_has_bounds_when_test_id_prefix_is_set_horizontal() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let bounds = Rect::new(
@@ -1933,7 +2111,7 @@ mod tests {
 
     #[test]
     fn multi_thumb_slider_derives_unique_thumb_test_ids() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let window = AppWindowId::default();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
@@ -1987,8 +2165,8 @@ mod tests {
     #[test]
     fn slider_range_has_bounds_when_test_id_prefix_is_set_vertical() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let bounds = Rect::new(
@@ -2038,7 +2216,7 @@ mod tests {
 
     #[test]
     fn slider_vertical_root_keeps_upstream_min_height_floor() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let window = AppWindowId::default();
 
         crate::shadcn_themes::apply_shadcn_new_york(
@@ -2079,7 +2257,7 @@ mod tests {
 
     #[test]
     fn slider_vertical_explicit_height_merges_with_upstream_floor_in_root_layout() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let window = AppWindowId::default();
 
         crate::shadcn_themes::apply_shadcn_new_york(
@@ -2144,8 +2322,8 @@ mod tests {
     #[test]
     fn slider_on_value_commit_fires_after_pointer_up_when_value_changed() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let bounds = Rect::new(
@@ -2172,7 +2350,7 @@ mod tests {
                     Slider::new(model_for_render.clone())
                         .range(0.0, 100.0)
                         .test_id("slider")
-                        .on_value_commit(move |_host, _cx, values| {
+                        .on_value_commit(move |_action_cx, values| {
                             commits_for_cb.borrow_mut().push(values);
                         })
                         .into_element(cx),
@@ -2237,8 +2415,8 @@ mod tests {
     #[test]
     fn slider_on_value_commit_fires_on_keyboard_step() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let bounds = Rect::new(
@@ -2265,7 +2443,7 @@ mod tests {
                     Slider::new(model_for_render.clone())
                         .range(0.0, 100.0)
                         .test_id("slider")
-                        .on_value_commit(move |_host, _cx, values| {
+                        .on_value_commit(move |_action_cx, values| {
                             commits_for_cb.borrow_mut().push(values);
                         })
                         .into_element(cx),
@@ -2303,8 +2481,8 @@ mod tests {
     #[test]
     fn slider_rtl_direction_flips_left_right_keys() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let bounds = Rect::new(
@@ -2332,7 +2510,7 @@ mod tests {
                         .range(0.0, 100.0)
                         .dir(radix_direction::LayoutDirection::Rtl)
                         .test_id("slider")
-                        .on_value_commit(move |_host, _cx, values| {
+                        .on_value_commit(move |_action_cx, values| {
                             commits_for_cb.borrow_mut().push(values);
                         })
                         .into_element(cx),
@@ -2370,8 +2548,8 @@ mod tests {
     #[test]
     fn inverted_horizontal_slider_pointer_and_keys_follow_radix_direction_rules() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let bounds = Rect::new(
@@ -2399,7 +2577,7 @@ mod tests {
                         .range(0.0, 100.0)
                         .inverted(true)
                         .test_id("slider")
-                        .on_value_commit(move |_host, _cx, values| {
+                        .on_value_commit(move |_action_cx, values| {
                             commits_for_cb.borrow_mut().push(values);
                         })
                         .into_element(cx),
@@ -2478,8 +2656,8 @@ mod tests {
     #[test]
     fn inverted_vertical_slider_pointer_and_keys_follow_radix_direction_rules() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let bounds = Rect::new(
@@ -2508,7 +2686,7 @@ mod tests {
                         .orientation(radix_slider::SliderOrientation::Vertical)
                         .inverted(true)
                         .test_id("slider")
-                        .on_value_commit(move |_host, _cx, values| {
+                        .on_value_commit(move |_action_cx, values| {
                             commits_for_cb.borrow_mut().push(values);
                         })
                         .into_element(cx),
@@ -2587,8 +2765,8 @@ mod tests {
     #[test]
     fn vertical_slider_pointer_and_keys_follow_radix_direction_rules() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let bounds = Rect::new(
@@ -2616,7 +2794,7 @@ mod tests {
                         .range(0.0, 100.0)
                         .orientation(radix_slider::SliderOrientation::Vertical)
                         .test_id("slider")
-                        .on_value_commit(move |_host, _cx, values| {
+                        .on_value_commit(move |_action_cx, values| {
                             commits_for_cb.borrow_mut().push(values);
                         })
                         .into_element(cx),
@@ -2712,8 +2890,8 @@ mod tests {
     #[test]
     fn slider_thumb_ring_tweens_in_and_out_like_a_transition() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         crate::shadcn_themes::apply_shadcn_new_york(
@@ -2733,8 +2911,8 @@ mod tests {
         let ring_present_out: Rc<Cell<Option<bool>>> = Rc::new(Cell::new(None));
 
         fn render_frame(
-            ui: &mut UiTree<App>,
-            app: &mut App,
+            ui: &mut UiTree,
+            app: &mut Application,
             services: &mut dyn fret_core::UiServices,
             window: AppWindowId,
             bounds: Rect,

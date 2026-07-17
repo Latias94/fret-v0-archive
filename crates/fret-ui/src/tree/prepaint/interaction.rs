@@ -1,6 +1,6 @@
 use super::*;
 
-impl<H: UiHost> UiTree<H> {
+impl UiTree {
     fn apply_interaction_record(&mut self, record: &InteractionRecord) {
         let (prev, next) = {
             let Some(n) = self.nodes.get_mut(record.node) else {
@@ -24,7 +24,7 @@ impl<H: UiHost> UiTree<H> {
 
     pub(super) fn prepaint_interaction_node(
         &mut self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         node: NodeId,
         parent: Option<NodeId>,
         inputs: &mut PrepaintInteractionInputs<'_>,

@@ -10,14 +10,13 @@ use fret_core::{
     Color, Corners, DrawOrder, Edges, PathCommand, PathMetrics, PathStyle, Point, Px, Rect,
     SceneOp, Transform2D,
 };
-use fret_ui::UiHost;
+use fret_ui::action::PointerActionCx;
 use fret_ui::canvas::CanvasKey;
 use fret_ui::element::{CanvasCachePolicy, CanvasProps, Length, SemanticsDecoration};
 use fret_ui_kit::IntoUiElement as _;
 
 use super::{
-    AppUi, LocalState, LocalStateRawModelExt as _, MouseButton, PointerActionCx, PointerDown,
-    PointerMove, PointerUp,
+    AppUi, LocalState, LocalStateRawModelExt as _, MouseButton, PointerDown, PointerMove, PointerUp,
 };
 
 /// App-facing painter for declarative canvas paint callbacks.
@@ -214,14 +213,11 @@ impl Canvas {
     }
 
     #[track_caller]
-    pub fn into_element<H>(
+    pub fn into_element(
         self,
-        cx: &mut AppUi<'_, '_, H>,
+        cx: &mut AppUi<'_, '_>,
         paint: impl for<'paint, 'raw> Fn(&mut AppCanvasPainter<'paint, 'raw>) + 'static,
-    ) -> fret_ui::element::AnyElement
-    where
-        H: UiHost,
-    {
+    ) -> fret_ui::element::AnyElement {
         self.paint(paint).into_element(cx.elements())
     }
 }
@@ -240,9 +236,9 @@ impl CanvasSurface {
     }
 }
 
-impl<H: UiHost> fret_ui_kit::IntoUiElement<H> for CanvasSurface {
+impl fret_ui_kit::IntoUiElement for CanvasSurface {
     #[track_caller]
-    fn into_element(self, cx: &mut fret_ui::ElementContext<'_, H>) -> fret_ui::element::AnyElement {
+    fn into_element(self, cx: &mut fret_ui::ElementContext<'_>) -> fret_ui::element::AnyElement {
         let paint = self.paint;
         let element = cx.canvas(self.props, move |raw| {
             let mut painter = AppCanvasPainter { raw };
@@ -258,8 +254,7 @@ impl<H: UiHost> fret_ui_kit::IntoUiElement<H> for CanvasSurface {
 /// App-facing pan/zoom canvas panel builder.
 ///
 /// The builder keeps `LocalState<PanZoom2D>` as the public state handle and adapts optional custom
-/// pointer handlers through `PointerActionCx`, leaving raw `Model<T>` and `UiPointerActionHost`
-/// plumbing inside the facade.
+/// pointer handlers through the capability-scoped `PointerActionCx`.
 pub struct PanZoomCanvas {
     props: fret_canvas::ui::PanZoomCanvasSurfacePanelProps,
 }
@@ -297,10 +292,8 @@ impl PanZoomCanvas {
         mut self,
         handler: impl Fn(&mut PointerActionCx<'_>, PointerDown) -> bool + 'static,
     ) -> Self {
-        self.props.on_pointer_down = Some(Arc::new(move |host, action_cx, down| {
-            let mut cx = PointerActionCx::new(host, action_cx);
-            handler(&mut cx, down)
-        }));
+        self.props.on_pointer_down =
+            Some(Arc::new(move |action_cx, down| handler(action_cx, down)));
         self
     }
 
@@ -308,10 +301,7 @@ impl PanZoomCanvas {
         mut self,
         handler: impl Fn(&mut PointerActionCx<'_>, PointerMove) -> bool + 'static,
     ) -> Self {
-        self.props.on_pointer_move = Some(Arc::new(move |host, action_cx, mv| {
-            let mut cx = PointerActionCx::new(host, action_cx);
-            handler(&mut cx, mv)
-        }));
+        self.props.on_pointer_move = Some(Arc::new(move |action_cx, mv| handler(action_cx, mv)));
         self
     }
 
@@ -319,23 +309,17 @@ impl PanZoomCanvas {
         mut self,
         handler: impl Fn(&mut PointerActionCx<'_>, PointerUp) -> bool + 'static,
     ) -> Self {
-        self.props.on_pointer_up = Some(Arc::new(move |host, action_cx, up| {
-            let mut cx = PointerActionCx::new(host, action_cx);
-            handler(&mut cx, up)
-        }));
+        self.props.on_pointer_up = Some(Arc::new(move |action_cx, up| handler(action_cx, up)));
         self
     }
 
     #[track_caller]
-    pub fn into_element<H>(
+    pub fn into_element(
         self,
-        cx: &mut AppUi<'_, '_, H>,
+        cx: &mut AppUi<'_, '_>,
         paint: impl for<'paint, 'raw> Fn(&mut AppCanvasPainter<'paint, 'raw>, PanZoomCanvasPaintCx)
         + 'static,
-    ) -> fret_ui::element::AnyElement
-    where
-        H: UiHost,
-    {
+    ) -> fret_ui::element::AnyElement {
         fret_canvas::ui::pan_zoom_canvas_surface_panel(cx.elements(), self.props, move |raw, cx| {
             let mut painter = AppCanvasPainter { raw };
             paint(&mut painter, cx);

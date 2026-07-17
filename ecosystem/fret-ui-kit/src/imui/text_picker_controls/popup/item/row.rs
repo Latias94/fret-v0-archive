@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use fret_runtime::Model;
-use fret_ui::{GlobalElementId, UiHost};
+use fret_ui::GlobalElementId;
 
 use super::super::super::keyboard::InputTextPickerKeyboardState;
 use crate::imui::{ImUiFacade, SelectableOptions};
@@ -21,7 +21,7 @@ pub(super) struct TextPickerPopupItemRow {
     pub(super) element: Option<GlobalElementId>,
 }
 
-pub(super) fn render_text_picker_popup_item_row<H: UiHost>(
+pub(super) fn render_text_picker_popup_item_row<H>(
     ui: &mut ImUiFacade<'_, '_, H>,
     input: TextPickerPopupItemRowInput<'_>,
 ) -> TextPickerPopupItemRow {

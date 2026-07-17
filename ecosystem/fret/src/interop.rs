@@ -15,7 +15,7 @@ pub mod embedded_viewport;
 #[cfg(all(not(target_arch = "wasm32"), feature = "desktop"))]
 pub fn run_native_with_driver<D: fret_launch::WinitAppDriver + 'static>(
     config: fret_launch::WinitRunnerConfig,
-    app: fret_app::App,
+    app: fret_runtime::Application,
     driver: D,
 ) -> crate::Result<()> {
     let builder = fret_bootstrap::BootstrapBuilder::new(app, driver);

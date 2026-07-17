@@ -1,23 +1,23 @@
 use fret_core::{AppWindowId, Rect, Scene, SceneChunkManifest, UiServices};
+use fret_runtime::Application;
 
-use crate::UiHost;
 use crate::tree::UiTree;
 
-pub struct UiFrameCx<'a, H: UiHost> {
-    pub ui: &'a mut UiTree<H>,
-    pub app: &'a mut H,
+pub struct UiFrameCx<'a> {
+    pub ui: &'a mut UiTree,
+    pub app: &'a mut Application,
     pub services: &'a mut dyn UiServices,
     pub window: AppWindowId,
     pub bounds: Rect,
     pub scale_factor: f32,
 }
 
-pub type UiFrameContext<'a, H> = UiFrameCx<'a, H>;
+pub type UiFrameContext<'a> = UiFrameCx<'a>;
 
-impl<'a, H: UiHost> UiFrameCx<'a, H> {
+impl<'a> UiFrameCx<'a> {
     pub fn new(
-        ui: &'a mut UiTree<H>,
-        app: &'a mut H,
+        ui: &'a mut UiTree,
+        app: &'a mut Application,
         services: &'a mut dyn UiServices,
         window: AppWindowId,
         bounds: Rect,

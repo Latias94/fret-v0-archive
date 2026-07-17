@@ -6,12 +6,12 @@ struct CountingSemantics {
     calls: Arc<AtomicUsize>,
 }
 
-impl<H: UiHost> Widget<H> for CountingSemantics {
-    fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+impl Widget for CountingSemantics {
+    fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
         cx.available
     }
 
-    fn semantics(&mut self, cx: &mut SemanticsCx<'_, H>) {
+    fn semantics(&mut self, cx: &mut SemanticsCx<'_>) {
         self.calls.fetch_add(1, Ordering::Relaxed);
         *cx.label = Some(self.label.to_string());
     }
@@ -22,8 +22,8 @@ struct OffsetChildrenTransform {
     offset_y_px: Arc<AtomicUsize>,
 }
 
-impl<H: UiHost> Widget<H> for OffsetChildrenTransform {
-    fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+impl Widget for OffsetChildrenTransform {
+    fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
         for &child in cx.children {
             let _ = cx.layout_in(child, cx.bounds);
         }
@@ -476,7 +476,7 @@ fn semantics_snapshot_dirty_gate_tracks_pointer_capture_owner() {
 fn modal_barrier_clears_focus_and_capture_in_underlay() {
     struct CaptureOnDown;
 
-    impl<H: UiHost> Widget<H> for CaptureOnDown {
+    impl Widget for CaptureOnDown {
         fn hit_test(&self, _bounds: Rect, _position: Point) -> bool {
             true
         }
@@ -485,14 +485,14 @@ fn modal_barrier_clears_focus_and_capture_in_underlay() {
             true
         }
 
-        fn event(&mut self, cx: &mut EventCx<'_, H>, event: &Event) {
+        fn event(&mut self, cx: &mut EventCx<'_>, event: &Event) {
             if matches!(event, Event::Pointer(PointerEvent::Down { .. })) {
                 cx.capture_pointer(cx.node);
                 cx.request_focus(cx.node);
             }
         }
 
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             cx.available
         }
     }
@@ -501,7 +501,7 @@ fn modal_barrier_clears_focus_and_capture_in_underlay() {
     app.set_global(PlatformCapabilities::default());
 
     let window = AppWindowId::default();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let root = ui.create_node(TestStack);
@@ -543,12 +543,12 @@ fn focus_traversal_includes_roots_above_modal_barrier() {
     #[derive(Default)]
     struct Focusable;
 
-    impl<H: UiHost> Widget<H> for Focusable {
+    impl Widget for Focusable {
         fn is_focusable(&self) -> bool {
             true
         }
 
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             cx.available
         }
     }
@@ -557,7 +557,7 @@ fn focus_traversal_includes_roots_above_modal_barrier() {
     app.set_global(PlatformCapabilities::default());
 
     let window = AppWindowId::default();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let base_root = ui.create_node(TestStack);
@@ -602,12 +602,12 @@ fn focus_traversal_prefers_topmost_overlay_root() {
     #[derive(Default)]
     struct Focusable;
 
-    impl<H: UiHost> Widget<H> for Focusable {
+    impl Widget for Focusable {
         fn is_focusable(&self) -> bool {
             true
         }
 
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             cx.available
         }
     }
@@ -616,7 +616,7 @@ fn focus_traversal_prefers_topmost_overlay_root() {
     app.set_global(PlatformCapabilities::default());
 
     let window = AppWindowId::default();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let base_root = ui.create_node(TestStack);
@@ -649,36 +649,39 @@ fn tab_focus_next_runs_when_text_input_not_composing() {
     #[derive(Default)]
     struct Focusable;
 
-    impl<H: UiHost> Widget<H> for Focusable {
+    impl Widget for Focusable {
         fn is_focusable(&self) -> bool {
             true
         }
 
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             cx.available
         }
     }
 
     let mut app = crate::test_host::TestHost::new();
     app.set_global(PlatformCapabilities::default());
-    app.set_global(KeymapService {
-        keymap: Keymap::from_v1(KeymapFileV1 {
-            keymap_version: 1,
-            bindings: vec![BindingV1 {
-                command: Some("focus.next".into()),
-                platform: None,
-                when: None,
-                keys: KeySpecV1 {
-                    mods: vec![],
-                    key: "Tab".into(),
-                },
-            }],
-        })
-        .expect("valid keymap"),
-    });
+    provide_keymap(
+        &mut app,
+        KeymapService {
+            keymap: Keymap::from_v1(KeymapFileV1 {
+                keymap_version: 1,
+                bindings: vec![BindingV1 {
+                    command: Some("focus.next".into()),
+                    platform: None,
+                    when: None,
+                    keys: KeySpecV1 {
+                        mods: vec![],
+                        key: "Tab".into(),
+                    },
+                }],
+            })
+            .expect("valid keymap"),
+        },
+    );
 
     let window = AppWindowId::default();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let root = ui.create_node(TestStack);
@@ -713,24 +716,27 @@ fn tab_focus_next_runs_when_text_input_not_composing() {
 fn tab_focus_next_is_suppressed_during_ime_composition() {
     let mut app = crate::test_host::TestHost::new();
     app.set_global(PlatformCapabilities::default());
-    app.set_global(KeymapService {
-        keymap: Keymap::from_v1(KeymapFileV1 {
-            keymap_version: 1,
-            bindings: vec![BindingV1 {
-                command: Some("focus.next".into()),
-                platform: None,
-                when: None,
-                keys: KeySpecV1 {
-                    mods: vec![],
-                    key: "Tab".into(),
-                },
-            }],
-        })
-        .expect("valid keymap"),
-    });
+    provide_keymap(
+        &mut app,
+        KeymapService {
+            keymap: Keymap::from_v1(KeymapFileV1 {
+                keymap_version: 1,
+                bindings: vec![BindingV1 {
+                    command: Some("focus.next".into()),
+                    platform: None,
+                    when: None,
+                    keys: KeySpecV1 {
+                        mods: vec![],
+                        key: "Tab".into(),
+                    },
+                }],
+            })
+            .expect("valid keymap"),
+        },
+    );
 
     let window = AppWindowId::default();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let root = ui.create_node(TestStack);
@@ -778,24 +784,27 @@ fn tab_focus_next_is_suppressed_during_ime_composition() {
 fn ime_reserved_tab_reports_reserved_for_ime_when_text_widget_consumes() {
     let mut app = crate::test_host::TestHost::new();
     app.set_global(PlatformCapabilities::default());
-    app.set_global(KeymapService {
-        keymap: Keymap::from_v1(KeymapFileV1 {
-            keymap_version: 1,
-            bindings: vec![BindingV1 {
-                command: Some("focus.next".into()),
-                platform: None,
-                when: None,
-                keys: KeySpecV1 {
-                    mods: vec![],
-                    key: "Tab".into(),
-                },
-            }],
-        })
-        .expect("valid keymap"),
-    });
+    provide_keymap(
+        &mut app,
+        KeymapService {
+            keymap: Keymap::from_v1(KeymapFileV1 {
+                keymap_version: 1,
+                bindings: vec![BindingV1 {
+                    command: Some("focus.next".into()),
+                    platform: None,
+                    when: None,
+                    keys: KeySpecV1 {
+                        mods: vec![],
+                        key: "Tab".into(),
+                    },
+                }],
+            })
+            .expect("valid keymap"),
+        },
+    );
 
     let window = AppWindowId::default();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let root = ui.create_node(TestStack);
@@ -850,24 +859,27 @@ fn ime_reserved_tab_reports_reserved_for_ime_when_text_widget_consumes() {
 fn tab_focus_next_is_suppressed_when_preedit_empty_but_cursor_present() {
     let mut app = crate::test_host::TestHost::new();
     app.set_global(PlatformCapabilities::default());
-    app.set_global(KeymapService {
-        keymap: Keymap::from_v1(KeymapFileV1 {
-            keymap_version: 1,
-            bindings: vec![BindingV1 {
-                command: Some("focus.next".into()),
-                platform: None,
-                when: None,
-                keys: KeySpecV1 {
-                    mods: vec![],
-                    key: "Tab".into(),
-                },
-            }],
-        })
-        .expect("valid keymap"),
-    });
+    provide_keymap(
+        &mut app,
+        KeymapService {
+            keymap: Keymap::from_v1(KeymapFileV1 {
+                keymap_version: 1,
+                bindings: vec![BindingV1 {
+                    command: Some("focus.next".into()),
+                    platform: None,
+                    when: None,
+                    keys: KeySpecV1 {
+                        mods: vec![],
+                        key: "Tab".into(),
+                    },
+                }],
+            })
+            .expect("valid keymap"),
+        },
+    );
 
     let window = AppWindowId::default();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let root = ui.create_node(TestStack);
@@ -915,36 +927,39 @@ fn tab_focus_next_runs_after_ime_commit_clears_composition() {
     #[derive(Default)]
     struct Focusable;
 
-    impl<H: UiHost> Widget<H> for Focusable {
+    impl Widget for Focusable {
         fn is_focusable(&self) -> bool {
             true
         }
 
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             cx.available
         }
     }
 
     let mut app = crate::test_host::TestHost::new();
     app.set_global(PlatformCapabilities::default());
-    app.set_global(KeymapService {
-        keymap: Keymap::from_v1(KeymapFileV1 {
-            keymap_version: 1,
-            bindings: vec![BindingV1 {
-                command: Some("focus.next".into()),
-                platform: None,
-                when: None,
-                keys: KeySpecV1 {
-                    mods: vec![],
-                    key: "Tab".into(),
-                },
-            }],
-        })
-        .expect("valid keymap"),
-    });
+    provide_keymap(
+        &mut app,
+        KeymapService {
+            keymap: Keymap::from_v1(KeymapFileV1 {
+                keymap_version: 1,
+                bindings: vec![BindingV1 {
+                    command: Some("focus.next".into()),
+                    platform: None,
+                    when: None,
+                    keys: KeySpecV1 {
+                        mods: vec![],
+                        key: "Tab".into(),
+                    },
+                }],
+            })
+            .expect("valid keymap"),
+        },
+    );
 
     let window = AppWindowId::default();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let root = ui.create_node(TestStack);
@@ -993,62 +1008,65 @@ fn tab_focus_next_runs_after_ime_commit_clears_composition() {
 fn reserved_shortcuts_are_suppressed_during_ime_composition() {
     let mut app = crate::test_host::TestHost::new();
     app.set_global(PlatformCapabilities::default());
-    app.set_global(KeymapService {
-        keymap: Keymap::from_v1(KeymapFileV1 {
-            keymap_version: 1,
-            bindings: vec![
-                BindingV1 {
-                    command: Some("test.tab".into()),
-                    platform: None,
-                    when: None,
-                    keys: KeySpecV1 {
-                        mods: vec![],
-                        key: "Tab".into(),
+    provide_keymap(
+        &mut app,
+        KeymapService {
+            keymap: Keymap::from_v1(KeymapFileV1 {
+                keymap_version: 1,
+                bindings: vec![
+                    BindingV1 {
+                        command: Some("test.tab".into()),
+                        platform: None,
+                        when: None,
+                        keys: KeySpecV1 {
+                            mods: vec![],
+                            key: "Tab".into(),
+                        },
                     },
-                },
-                BindingV1 {
-                    command: Some("test.enter".into()),
-                    platform: None,
-                    when: None,
-                    keys: KeySpecV1 {
-                        mods: vec![],
-                        key: "Enter".into(),
+                    BindingV1 {
+                        command: Some("test.enter".into()),
+                        platform: None,
+                        when: None,
+                        keys: KeySpecV1 {
+                            mods: vec![],
+                            key: "Enter".into(),
+                        },
                     },
-                },
-                BindingV1 {
-                    command: Some("test.numpad_enter".into()),
-                    platform: None,
-                    when: None,
-                    keys: KeySpecV1 {
-                        mods: vec![],
-                        key: "NumpadEnter".into(),
+                    BindingV1 {
+                        command: Some("test.numpad_enter".into()),
+                        platform: None,
+                        when: None,
+                        keys: KeySpecV1 {
+                            mods: vec![],
+                            key: "NumpadEnter".into(),
+                        },
                     },
-                },
-                BindingV1 {
-                    command: Some("test.space".into()),
-                    platform: None,
-                    when: None,
-                    keys: KeySpecV1 {
-                        mods: vec![],
-                        key: "Space".into(),
+                    BindingV1 {
+                        command: Some("test.space".into()),
+                        platform: None,
+                        when: None,
+                        keys: KeySpecV1 {
+                            mods: vec![],
+                            key: "Space".into(),
+                        },
                     },
-                },
-                BindingV1 {
-                    command: Some("test.escape".into()),
-                    platform: None,
-                    when: None,
-                    keys: KeySpecV1 {
-                        mods: vec![],
-                        key: "Escape".into(),
+                    BindingV1 {
+                        command: Some("test.escape".into()),
+                        platform: None,
+                        when: None,
+                        keys: KeySpecV1 {
+                            mods: vec![],
+                            key: "Escape".into(),
+                        },
                     },
-                },
-            ],
-        })
-        .expect("valid keymap"),
-    });
+                ],
+            })
+            .expect("valid keymap"),
+        },
+    );
 
     let window = AppWindowId::default();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let root = ui.create_node(TestStack);
@@ -1101,62 +1119,65 @@ fn reserved_shortcuts_are_suppressed_during_ime_composition() {
 fn reserved_shortcuts_are_suppressed_during_text_area_ime_composition() {
     let mut app = crate::test_host::TestHost::new();
     app.set_global(PlatformCapabilities::default());
-    app.set_global(KeymapService {
-        keymap: Keymap::from_v1(KeymapFileV1 {
-            keymap_version: 1,
-            bindings: vec![
-                BindingV1 {
-                    command: Some("test.tab".into()),
-                    platform: None,
-                    when: None,
-                    keys: KeySpecV1 {
-                        mods: vec![],
-                        key: "Tab".into(),
+    provide_keymap(
+        &mut app,
+        KeymapService {
+            keymap: Keymap::from_v1(KeymapFileV1 {
+                keymap_version: 1,
+                bindings: vec![
+                    BindingV1 {
+                        command: Some("test.tab".into()),
+                        platform: None,
+                        when: None,
+                        keys: KeySpecV1 {
+                            mods: vec![],
+                            key: "Tab".into(),
+                        },
                     },
-                },
-                BindingV1 {
-                    command: Some("test.enter".into()),
-                    platform: None,
-                    when: None,
-                    keys: KeySpecV1 {
-                        mods: vec![],
-                        key: "Enter".into(),
+                    BindingV1 {
+                        command: Some("test.enter".into()),
+                        platform: None,
+                        when: None,
+                        keys: KeySpecV1 {
+                            mods: vec![],
+                            key: "Enter".into(),
+                        },
                     },
-                },
-                BindingV1 {
-                    command: Some("test.numpad_enter".into()),
-                    platform: None,
-                    when: None,
-                    keys: KeySpecV1 {
-                        mods: vec![],
-                        key: "NumpadEnter".into(),
+                    BindingV1 {
+                        command: Some("test.numpad_enter".into()),
+                        platform: None,
+                        when: None,
+                        keys: KeySpecV1 {
+                            mods: vec![],
+                            key: "NumpadEnter".into(),
+                        },
                     },
-                },
-                BindingV1 {
-                    command: Some("test.space".into()),
-                    platform: None,
-                    when: None,
-                    keys: KeySpecV1 {
-                        mods: vec![],
-                        key: "Space".into(),
+                    BindingV1 {
+                        command: Some("test.space".into()),
+                        platform: None,
+                        when: None,
+                        keys: KeySpecV1 {
+                            mods: vec![],
+                            key: "Space".into(),
+                        },
                     },
-                },
-                BindingV1 {
-                    command: Some("test.escape".into()),
-                    platform: None,
-                    when: None,
-                    keys: KeySpecV1 {
-                        mods: vec![],
-                        key: "Escape".into(),
+                    BindingV1 {
+                        command: Some("test.escape".into()),
+                        platform: None,
+                        when: None,
+                        keys: KeySpecV1 {
+                            mods: vec![],
+                            key: "Escape".into(),
+                        },
                     },
-                },
-            ],
-        })
-        .expect("valid keymap"),
-    });
+                ],
+            })
+            .expect("valid keymap"),
+        },
+    );
 
     let window = AppWindowId::default();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let root = ui.create_node(TestStack);
@@ -1209,24 +1230,27 @@ fn reserved_shortcuts_are_suppressed_during_text_area_ime_composition() {
 fn tab_focus_next_is_suppressed_during_text_area_ime_composition() {
     let mut app = crate::test_host::TestHost::new();
     app.set_global(PlatformCapabilities::default());
-    app.set_global(KeymapService {
-        keymap: Keymap::from_v1(KeymapFileV1 {
-            keymap_version: 1,
-            bindings: vec![BindingV1 {
-                command: Some("focus.next".into()),
-                platform: None,
-                when: None,
-                keys: KeySpecV1 {
-                    mods: vec![],
-                    key: "Tab".into(),
-                },
-            }],
-        })
-        .expect("valid keymap"),
-    });
+    provide_keymap(
+        &mut app,
+        KeymapService {
+            keymap: Keymap::from_v1(KeymapFileV1 {
+                keymap_version: 1,
+                bindings: vec![BindingV1 {
+                    command: Some("focus.next".into()),
+                    platform: None,
+                    when: None,
+                    keys: KeySpecV1 {
+                        mods: vec![],
+                        key: "Tab".into(),
+                    },
+                }],
+            })
+            .expect("valid keymap"),
+        },
+    );
 
     let window = AppWindowId::default();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let root = ui.create_node(TestStack);
@@ -1275,7 +1299,7 @@ fn remove_layer_uninstalls_overlay_and_removes_subtree() {
     app.set_global(PlatformCapabilities::default());
 
     let window = AppWindowId::default();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let root = ui.create_node(TestStack);
@@ -1316,8 +1340,8 @@ fn event_cx_bounds_tracks_translated_nodes() {
         }
     }
 
-    impl<H: UiHost> Widget<H> for BoundsProbe {
-        fn event(&mut self, cx: &mut EventCx<'_, H>, event: &Event) {
+    impl Widget for BoundsProbe {
+        fn event(&mut self, cx: &mut EventCx<'_>, event: &Event) {
             if !matches!(event, Event::Pointer(PointerEvent::Move { .. })) {
                 return;
             }
@@ -1328,7 +1352,7 @@ fn event_cx_bounds_tracks_translated_nodes() {
                 .update(&self.out, |v: &mut Point| *v = origin);
         }
 
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             cx.available
         }
     }

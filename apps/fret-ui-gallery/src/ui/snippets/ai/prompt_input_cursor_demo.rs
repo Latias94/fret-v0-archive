@@ -83,7 +83,7 @@ fn path_item(
 }
 
 pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
-    let on_submit: ui_ai::OnPromptInputSubmit = Arc::new(|_host, _action_cx, _message, _reason| {});
+    let on_submit: ui_ai::OnPromptInputSubmit = Arc::new(|_host, _message, _reason| {});
     let muted = muted_foreground(cx);
 
     let files_menu = ui_ai::PromptInputCommand::new()

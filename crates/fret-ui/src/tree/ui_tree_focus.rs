@@ -1,7 +1,12 @@
 use super::*;
 
-impl<H: UiHost> UiTree<H> {
+impl UiTree {
     pub fn set_window(&mut self, window: AppWindowId) {
+        if self.window.is_some_and(|current| current != window) {
+            self.accessibility.reset_tree();
+            self.semantics = None;
+            self.mark_semantics_dirty();
+        }
         self.window = Some(window);
     }
 
@@ -15,7 +20,11 @@ impl<H: UiHost> UiTree<H> {
     /// target is being rebuilt and its node is not yet attached, the request is retained and
     /// retried at later authoritative same-frame boundaries (window snapshot publish / final
     /// layout), so policy code does not need to guess whether the node is "ready" yet.
-    pub fn request_focus_element(&mut self, app: &mut H, target: GlobalElementId) {
+    pub fn request_focus_element(
+        &mut self,
+        app: &mut fret_runtime::Application,
+        target: GlobalElementId,
+    ) {
         if let Some(node) = self.resolve_live_attached_node_for_element(app, self.window, target) {
             let before = self.focus;
             self.set_focus(Some(node));
@@ -29,7 +38,10 @@ impl<H: UiHost> UiTree<H> {
         }
     }
 
-    pub(in crate::tree) fn resolve_pending_focus_target_if_needed(&mut self, app: &mut H) -> bool {
+    pub(in crate::tree) fn resolve_pending_focus_target_if_needed(
+        &mut self,
+        app: &mut fret_runtime::Application,
+    ) -> bool {
         let Some(target) = self.pending_focus_target else {
             return false;
         };

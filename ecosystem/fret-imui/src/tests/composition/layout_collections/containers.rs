@@ -11,7 +11,7 @@ fn container_helpers_layout_horizontal_vertical_grid_and_scroll() {
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     fret_ui::Theme::with_global_mut(&mut app, |theme| {
         let mut cfg = fret_ui::theme::ThemeConfig {

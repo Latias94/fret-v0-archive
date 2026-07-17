@@ -1,16 +1,16 @@
 use fret_core::{Axis, Corners, Edges, Px};
+use fret_ui::ElementContext;
 use fret_ui::element::{
     AnyElement, ContainerProps, CrossAlign, FlexProps, LayoutStyle, Length, MainAlign, SizeStyle,
     SpacingLength,
 };
-use fret_ui::{ElementContext, UiHost};
 use fret_ui_headless::checked_state::CheckedState;
 use fret_ui_kit::ColorRef;
 
 use crate::primitives::visuals::EditorFrameVisuals;
 
-pub(super) fn checkbox_indicator_element<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn checkbox_indicator_element(
+    cx: &mut ElementContext<'_>,
     checked_state: CheckedState,
     visuals: EditorFrameVisuals,
     checkbox_size: Px,

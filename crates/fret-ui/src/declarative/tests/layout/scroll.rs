@@ -3,7 +3,7 @@ use super::*;
 #[test]
 fn text_input_region_preserves_fill_scroll_viewport_for_tall_canvas_child() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -64,7 +64,7 @@ fn text_input_region_preserves_fill_scroll_viewport_for_tall_canvas_child() {
 #[test]
 fn nested_page_scroll_preserves_inner_windowed_scroll_viewport_for_tall_canvas_child() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -168,7 +168,7 @@ fn scroll_intrinsic_viewport_mode_does_not_measure_children() {
     use crate::layout_constraints::{AvailableSpace, LayoutConstraints, LayoutSize};
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -216,7 +216,7 @@ fn scroll_intrinsic_content_mode_measures_children() {
     use crate::layout_constraints::{AvailableSpace, LayoutConstraints, LayoutSize};
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -271,22 +271,22 @@ fn scroll_known_content_size_skips_extent_probe_but_updates_handle_extent() {
         layout_count: Arc<AtomicUsize>,
     }
 
-    impl<H: UiHost> Widget<H> for MeasureCountingLayoutNode {
-        fn measure(&mut self, _cx: &mut crate::widget::MeasureCx<'_, H>) -> Size {
+    impl Widget for MeasureCountingLayoutNode {
+        fn measure(&mut self, _cx: &mut crate::widget::MeasureCx<'_>) -> Size {
             self.measure_count.fetch_add(1, Ordering::SeqCst);
             self.size
         }
 
-        fn layout(&mut self, _cx: &mut LayoutCx<'_, H>) -> Size {
+        fn layout(&mut self, _cx: &mut LayoutCx<'_>) -> Size {
             self.layout_count.fetch_add(1, Ordering::SeqCst);
             self.size
         }
 
-        fn paint(&mut self, _cx: &mut PaintCx<'_, H>) {}
+        fn paint(&mut self, _cx: &mut PaintCx<'_>) {}
     }
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -360,21 +360,21 @@ fn fixed_passthrough_stack_measure_skips_child_subtree() {
         measure_count: Arc<AtomicUsize>,
     }
 
-    impl<H: UiHost> Widget<H> for CountingMeasureLeaf {
-        fn measure(&mut self, _cx: &mut crate::widget::MeasureCx<'_, H>) -> Size {
+    impl Widget for CountingMeasureLeaf {
+        fn measure(&mut self, _cx: &mut crate::widget::MeasureCx<'_>) -> Size {
             self.measure_count.fetch_add(1, Ordering::SeqCst);
             Size::new(Px(640.0), Px(480.0))
         }
 
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             cx.available
         }
 
-        fn paint(&mut self, _cx: &mut PaintCx<'_, H>) {}
+        fn paint(&mut self, _cx: &mut PaintCx<'_>) {}
     }
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -431,7 +431,7 @@ fn fixed_passthrough_stack_measure_skips_child_subtree() {
 #[test]
 fn bounded_viewport_scroll_measure_stops_at_fixed_height_shell() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -482,7 +482,7 @@ fn bounded_viewport_scroll_measure_stops_at_fixed_height_shell() {
 #[test]
 fn scroll_known_content_size_keeps_cross_axis_viewport_for_single_axis_scroll() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -527,7 +527,7 @@ fn scroll_known_content_size_keeps_cross_axis_viewport_for_single_axis_scroll() 
 #[test]
 fn absolute_interactivity_gate_preserves_scrollbar_track_bounds() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -663,12 +663,12 @@ fn scroll_post_layout_reuses_known_extent_for_invalidated_definite_surface_witho
         size: Size,
     }
 
-    impl<H: UiHost> Widget<H> for FixedLeaf {
-        fn layout(&mut self, _cx: &mut LayoutCx<'_, H>) -> Size {
+    impl Widget for FixedLeaf {
+        fn layout(&mut self, _cx: &mut LayoutCx<'_>) -> Size {
             self.size
         }
 
-        fn paint(&mut self, _cx: &mut PaintCx<'_, H>) {}
+        fn paint(&mut self, _cx: &mut PaintCx<'_>) {}
     }
 
     struct MeasureCountingWrapper {
@@ -677,25 +677,25 @@ fn scroll_post_layout_reuses_known_extent_for_invalidated_definite_surface_witho
         measure_count: Arc<AtomicUsize>,
     }
 
-    impl<H: UiHost> Widget<H> for MeasureCountingWrapper {
-        fn measure(&mut self, _cx: &mut crate::widget::MeasureCx<'_, H>) -> Size {
+    impl Widget for MeasureCountingWrapper {
+        fn measure(&mut self, _cx: &mut crate::widget::MeasureCx<'_>) -> Size {
             self.measure_count.fetch_add(1, Ordering::SeqCst);
             self.child_size
         }
 
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let child_rect = Rect::new(cx.bounds.origin, self.child_size);
             let _ = cx.layout_in(self.child, child_rect);
             cx.available
         }
 
-        fn paint(&mut self, cx: &mut PaintCx<'_, H>) {
+        fn paint(&mut self, cx: &mut PaintCx<'_>) {
             cx.paint(self.child, Rect::new(cx.bounds.origin, self.child_size));
         }
     }
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -783,12 +783,12 @@ fn scroll_post_layout_reuses_known_extent_for_invalidated_definite_surface_witho
 fn scroll_x_unbounded_probe_does_not_grow_from_stretched_post_layout_bounds() {
     struct FixedLeaf;
 
-    impl<H: UiHost> Widget<H> for FixedLeaf {
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+    impl Widget for FixedLeaf {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             cx.available
         }
 
-        fn paint(&mut self, _cx: &mut PaintCx<'_, H>) {}
+        fn paint(&mut self, _cx: &mut PaintCx<'_>) {}
     }
 
     struct MeasureIntrinsicLayoutStretchedRow {
@@ -796,12 +796,12 @@ fn scroll_x_unbounded_probe_does_not_grow_from_stretched_post_layout_bounds() {
         children: Vec<NodeId>,
     }
 
-    impl<H: UiHost> Widget<H> for MeasureIntrinsicLayoutStretchedRow {
-        fn measure(&mut self, _cx: &mut crate::widget::MeasureCx<'_, H>) -> Size {
+    impl Widget for MeasureIntrinsicLayoutStretchedRow {
+        fn measure(&mut self, _cx: &mut crate::widget::MeasureCx<'_>) -> Size {
             self.measured
         }
 
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let child_size = Size::new(cx.available.width, cx.available.height);
             for (idx, &child) in self.children.iter().enumerate() {
                 let x = cx.bounds.origin.x.0 + (idx as f32 * cx.available.width.0);
@@ -811,7 +811,7 @@ fn scroll_x_unbounded_probe_does_not_grow_from_stretched_post_layout_bounds() {
             cx.available
         }
 
-        fn paint(&mut self, _cx: &mut PaintCx<'_, H>) {}
+        fn paint(&mut self, _cx: &mut PaintCx<'_>) {}
     }
 
     let mut cfg = crate::runtime_config::ui_runtime_config().clone();
@@ -820,7 +820,7 @@ fn scroll_x_unbounded_probe_does_not_grow_from_stretched_post_layout_bounds() {
     let _cfg_guard = crate::runtime_config::scoped_ui_runtime_config_test_override(cfg);
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -906,7 +906,7 @@ fn scroll_probe_unbounded_treats_zero_placeholder_cross_axis_width_as_unknown() 
     use crate::layout_constraints::{AvailableSpace, LayoutConstraints, LayoutSize};
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -965,7 +965,7 @@ fn scroll_probe_unbounded_treats_zero_placeholder_cross_axis_height_as_unknown()
     use crate::layout_constraints::{AvailableSpace, LayoutConstraints, LayoutSize};
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -1025,19 +1025,19 @@ fn scroll_probe_unbounded_cache_respects_cross_axis_width_in_same_frame() {
 
     struct WidthSensitiveMeasure;
 
-    impl<H: UiHost> Widget<H> for WidthSensitiveMeasure {
-        fn measure(&mut self, cx: &mut crate::widget::MeasureCx<'_, H>) -> Size {
+    impl Widget for WidthSensitiveMeasure {
+        fn measure(&mut self, cx: &mut crate::widget::MeasureCx<'_>) -> Size {
             match cx.constraints.available.width.definite() {
                 Some(width) if width.0 > 0.0 => Size::new(width, Px(24.0)),
                 _ => Size::new(Px(160.0), Px(96.0)),
             }
         }
 
-        fn paint(&mut self, _cx: &mut PaintCx<'_, H>) {}
+        fn paint(&mut self, _cx: &mut PaintCx<'_>) {}
     }
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -1103,19 +1103,19 @@ fn scroll_probe_unbounded_cache_respects_cross_axis_height_in_same_frame() {
 
     struct HeightSensitiveMeasure;
 
-    impl<H: UiHost> Widget<H> for HeightSensitiveMeasure {
-        fn measure(&mut self, cx: &mut crate::widget::MeasureCx<'_, H>) -> Size {
+    impl Widget for HeightSensitiveMeasure {
+        fn measure(&mut self, cx: &mut crate::widget::MeasureCx<'_>) -> Size {
             match cx.constraints.available.height.definite() {
                 Some(height) if height.0 > 0.0 => Size::new(Px(24.0), height),
                 _ => Size::new(Px(96.0), Px(160.0)),
             }
         }
 
-        fn paint(&mut self, _cx: &mut PaintCx<'_, H>) {}
+        fn paint(&mut self, _cx: &mut PaintCx<'_>) {}
     }
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -1183,16 +1183,16 @@ fn scroll_deferred_invalidation_uses_intrinsic_cache_seed_before_measure() {
         size: Size,
     }
 
-    impl<H: UiHost> Widget<H> for FixedMeasureLayoutNode {
-        fn measure(&mut self, _cx: &mut crate::widget::MeasureCx<'_, H>) -> Size {
+    impl Widget for FixedMeasureLayoutNode {
+        fn measure(&mut self, _cx: &mut crate::widget::MeasureCx<'_>) -> Size {
             self.size
         }
 
-        fn layout(&mut self, _cx: &mut LayoutCx<'_, H>) -> Size {
+        fn layout(&mut self, _cx: &mut LayoutCx<'_>) -> Size {
             self.size
         }
 
-        fn paint(&mut self, _cx: &mut PaintCx<'_, H>) {}
+        fn paint(&mut self, _cx: &mut PaintCx<'_>) {}
     }
 
     let mut cfg = crate::runtime_config::ui_runtime_config().clone();
@@ -1201,7 +1201,7 @@ fn scroll_deferred_invalidation_uses_intrinsic_cache_seed_before_measure() {
     let _cfg_guard = crate::runtime_config::scoped_ui_runtime_config_test_override(cfg);
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -1317,16 +1317,16 @@ fn scroll_authoritative_observation_same_extent_clears_deferred_invalidation_pen
         size: Size,
     }
 
-    impl<H: UiHost> Widget<H> for FixedMeasureLayoutNode {
-        fn measure(&mut self, _cx: &mut crate::widget::MeasureCx<'_, H>) -> Size {
+    impl Widget for FixedMeasureLayoutNode {
+        fn measure(&mut self, _cx: &mut crate::widget::MeasureCx<'_>) -> Size {
             self.size
         }
 
-        fn layout(&mut self, _cx: &mut LayoutCx<'_, H>) -> Size {
+        fn layout(&mut self, _cx: &mut LayoutCx<'_>) -> Size {
             self.size
         }
 
-        fn paint(&mut self, _cx: &mut PaintCx<'_, H>) {}
+        fn paint(&mut self, _cx: &mut PaintCx<'_>) {}
     }
 
     let mut cfg = crate::runtime_config::ui_runtime_config().clone();
@@ -1335,7 +1335,7 @@ fn scroll_authoritative_observation_same_extent_clears_deferred_invalidation_pen
     let _cfg_guard = crate::runtime_config::scoped_ui_runtime_config_test_override(cfg);
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -1455,16 +1455,16 @@ fn scroll_authoritative_observation_same_extent_clears_resize_deferred_state() {
         size: Size,
     }
 
-    impl<H: UiHost> Widget<H> for FixedMeasureLayoutNode {
-        fn measure(&mut self, _cx: &mut crate::widget::MeasureCx<'_, H>) -> Size {
+    impl Widget for FixedMeasureLayoutNode {
+        fn measure(&mut self, _cx: &mut crate::widget::MeasureCx<'_>) -> Size {
             self.size
         }
 
-        fn layout(&mut self, _cx: &mut LayoutCx<'_, H>) -> Size {
+        fn layout(&mut self, _cx: &mut LayoutCx<'_>) -> Size {
             self.size
         }
 
-        fn paint(&mut self, _cx: &mut PaintCx<'_, H>) {}
+        fn paint(&mut self, _cx: &mut PaintCx<'_>) {}
     }
 
     let mut cfg = crate::runtime_config::ui_runtime_config().clone();
@@ -1473,7 +1473,7 @@ fn scroll_authoritative_observation_same_extent_clears_resize_deferred_state() {
     let _cfg_guard = crate::runtime_config::scoped_ui_runtime_config_test_override(cfg);
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -1564,7 +1564,7 @@ fn scroll_authoritative_observation_same_extent_clears_resize_deferred_state() {
 #[test]
 fn scroll_wheel_updates_offset_and_shifts_child_bounds() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -1639,7 +1639,7 @@ fn scroll_wheel_updates_offset_and_shifts_child_bounds() {
 #[test]
 fn scroll_wheel_bubbles_to_ancestor_when_axis_mismatch() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -1799,7 +1799,7 @@ fn scroll_wheel_bubbles_to_ancestor_when_axis_mismatch() {
 #[test]
 fn scroll_touch_pan_bubbles_to_ancestor_when_axis_mismatch() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -1970,7 +1970,7 @@ fn scroll_touch_pan_bubbles_to_ancestor_when_axis_mismatch() {
 #[test]
 fn scroll_touch_pan_bubbles_past_pressable_capture_when_axis_mismatch() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -2157,7 +2157,7 @@ fn scroll_touch_pan_bubbles_past_pressable_capture_when_axis_mismatch() {
 #[test]
 fn scroll_translation_does_not_force_layout_engine_solves() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -2247,7 +2247,7 @@ fn scroll_translation_does_not_force_layout_engine_solves() {
 #[test]
 fn clean_parent_geometry_skip_still_runs_scroll_layout_side_effects() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -2413,7 +2413,7 @@ fn clean_parent_geometry_skip_still_runs_scroll_layout_side_effects() {
 #[test]
 fn scroll_axis_both_probe_unbounded_keeps_content_at_least_viewport_width() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -2474,7 +2474,7 @@ fn scroll_axis_both_probe_unbounded_keeps_content_at_least_viewport_width() {
 #[test]
 fn scroll_thumb_drag_updates_offset() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -2659,7 +2659,7 @@ fn scroll_thumb_drag_updates_offset() {
 #[test]
 fn scroll_thumb_drag_uses_baseline_metrics_when_content_grows_mid_drag() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -2852,7 +2852,7 @@ fn scroll_thumb_drag_uses_baseline_metrics_when_content_grows_mid_drag() {
 #[test]
 fn scroll_handle_set_offset_triggers_visual_scroll_without_manual_invalidate() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -2864,7 +2864,7 @@ fn scroll_handle_set_offset_triggers_visual_scroll_without_manual_invalidate() {
     let scroll_handle = crate::scroll::ScrollHandle::default();
 
     fn build_root(
-        cx: &mut ElementContext<'_, TestHost>,
+        cx: &mut ElementContext<'_>,
         scroll_handle: crate::scroll::ScrollHandle,
     ) -> Vec<AnyElement> {
         let mut scroll_layout = crate::element::LayoutStyle::default();
@@ -2968,7 +2968,7 @@ fn scroll_content_extent_updates_immediately_when_growing_at_scroll_end() {
     let mut app = TestHost::new();
     let show_more = app.models_mut().insert(false);
 
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -2980,7 +2980,7 @@ fn scroll_content_extent_updates_immediately_when_growing_at_scroll_end() {
     let scroll_handle = crate::scroll::ScrollHandle::default();
 
     fn build_root(
-        cx: &mut ElementContext<'_, TestHost>,
+        cx: &mut ElementContext<'_>,
         scroll_handle: crate::scroll::ScrollHandle,
         show_more: fret_runtime::Model<bool>,
     ) -> Vec<AnyElement> {
@@ -3096,7 +3096,7 @@ fn scroll_content_extent_updates_immediately_when_growing_at_scroll_end() {
 fn scroll_at_end_reuses_cached_extent_when_clean() {
     let mut app = TestHost::new();
 
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -3109,7 +3109,7 @@ fn scroll_at_end_reuses_cached_extent_when_clean() {
     let scroll_handle = crate::scroll::ScrollHandle::default();
 
     fn build_root(
-        cx: &mut ElementContext<'_, TestHost>,
+        cx: &mut ElementContext<'_>,
         scroll_handle: crate::scroll::ScrollHandle,
     ) -> Vec<AnyElement> {
         let mut scroll_layout = crate::element::LayoutStyle::default();
@@ -3187,7 +3187,7 @@ fn scroll_at_end_reuses_cached_extent_when_clean() {
 fn scroll_clamped_edge_wheel_does_not_probe_clean_docs_like_tree() {
     let mut app = TestHost::new();
 
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -3199,7 +3199,7 @@ fn scroll_clamped_edge_wheel_does_not_probe_clean_docs_like_tree() {
     let mut text = FakeTextService::default();
     let scroll_handle = crate::scroll::ScrollHandle::default();
 
-    fn paragraph(cx: &mut ElementContext<'_, TestHost>, text: impl Into<String>) -> AnyElement {
+    fn paragraph(cx: &mut ElementContext<'_>, text: impl Into<String>) -> AnyElement {
         let mut props = crate::element::ContainerProps::default();
         props.layout.size.width = Length::Fill;
         props.layout.size.min_width = Some(Length::Px(Px(0.0)));
@@ -3207,7 +3207,7 @@ fn scroll_clamped_edge_wheel_does_not_probe_clean_docs_like_tree() {
         cx.container(props, move |cx| vec![cx.text(text.clone())])
     }
 
-    fn section(cx: &mut ElementContext<'_, TestHost>, index: usize) -> AnyElement {
+    fn section(cx: &mut ElementContext<'_>, index: usize) -> AnyElement {
         let mut section_layout = crate::element::LayoutStyle::default();
         section_layout.size.width = Length::Fill;
         section_layout.size.min_width = Some(Length::Px(Px(0.0)));
@@ -3266,7 +3266,7 @@ fn scroll_clamped_edge_wheel_does_not_probe_clean_docs_like_tree() {
     }
 
     fn build_root(
-        cx: &mut ElementContext<'_, TestHost>,
+        cx: &mut ElementContext<'_>,
         scroll_handle: crate::scroll::ScrollHandle,
     ) -> Vec<AnyElement> {
         let mut scroll_layout = crate::element::LayoutStyle::default();
@@ -3416,7 +3416,7 @@ fn scroll_offset_clamps_when_content_shrinks_below_end() {
     let mut app = TestHost::new();
     let expanded = app.models_mut().insert(true);
 
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -3427,7 +3427,7 @@ fn scroll_offset_clamps_when_content_shrinks_below_end() {
     let mut text = FakeTextService::default();
     let scroll_handle = crate::scroll::ScrollHandle::default();
 
-    fn row(cx: &mut ElementContext<'_, TestHost>, i: usize) -> AnyElement {
+    fn row(cx: &mut ElementContext<'_>, i: usize) -> AnyElement {
         let mut props = crate::element::ContainerProps::default();
         props.layout.size.height = crate::element::Length::Px(Px(10.0));
         props.layout.size.width = crate::element::Length::Fill;
@@ -3435,7 +3435,7 @@ fn scroll_offset_clamps_when_content_shrinks_below_end() {
     }
 
     fn build_root(
-        cx: &mut ElementContext<'_, TestHost>,
+        cx: &mut ElementContext<'_>,
         scroll_handle: crate::scroll::ScrollHandle,
         expanded: fret_runtime::Model<bool>,
     ) -> Vec<AnyElement> {
@@ -3515,7 +3515,7 @@ fn scroll_axis_both_updates_extent_for_axis_growing_at_end() {
     let mut app = TestHost::new();
     let wide = app.models_mut().insert(false);
 
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -3527,7 +3527,7 @@ fn scroll_axis_both_updates_extent_for_axis_growing_at_end() {
     let scroll_handle = crate::scroll::ScrollHandle::default();
 
     fn build_root(
-        cx: &mut ElementContext<'_, TestHost>,
+        cx: &mut ElementContext<'_>,
         scroll_handle: crate::scroll::ScrollHandle,
         wide: fret_runtime::Model<bool>,
     ) -> Vec<AnyElement> {
@@ -3599,7 +3599,7 @@ fn scroll_axis_both_updates_extent_for_axis_growing_at_end() {
 #[test]
 fn scroll_observed_extent_does_not_double_count_scroll_offset() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -3611,7 +3611,7 @@ fn scroll_observed_extent_does_not_double_count_scroll_offset() {
     let scroll_handle = crate::scroll::ScrollHandle::default();
 
     fn build_root(
-        cx: &mut ElementContext<'_, TestHost>,
+        cx: &mut ElementContext<'_>,
         scroll_handle: crate::scroll::ScrollHandle,
     ) -> Vec<AnyElement> {
         let mut scroll_layout = crate::element::LayoutStyle::default();
@@ -3704,7 +3704,7 @@ fn scroll_extent_updates_under_view_cache_reconciliation_when_growing_at_end() {
     let mut app = TestHost::new();
     let show_more = app.models_mut().insert(false);
 
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_view_cache_enabled(true);
@@ -3718,7 +3718,7 @@ fn scroll_extent_updates_under_view_cache_reconciliation_when_growing_at_end() {
     let mut scene = Scene::default();
 
     fn build_root(
-        cx: &mut ElementContext<'_, TestHost>,
+        cx: &mut ElementContext<'_>,
         scroll_handle: crate::scroll::ScrollHandle,
         show_more: fret_runtime::Model<bool>,
     ) -> Vec<AnyElement> {
@@ -3776,7 +3776,7 @@ fn scroll_extent_updates_under_view_cache_reconciliation_when_growing_at_end() {
 
     let max0 = scroll_handle.max_offset().y;
     scroll_handle.set_offset(fret_core::Point::new(Px(0.0), max0));
-    let _ = show_more.update(&mut app, |v, _cx| *v = true);
+    let _ = show_more.update(&mut *app, |v, _cx| *v = true);
     app.advance_frame();
 
     // Frame 1: content grows while we're at the previous max offset.
@@ -3827,8 +3827,8 @@ fn scroll_contained_view_cache_dirty_does_not_force_direct_child_root_invalidati
         invalidated_layout_count: Arc<AtomicUsize>,
     }
 
-    impl<H: UiHost> Widget<H> for CountingWrapper {
-        fn measure(&mut self, cx: &mut crate::widget::MeasureCx<'_, H>) -> Size {
+    impl Widget for CountingWrapper {
+        fn measure(&mut self, cx: &mut crate::widget::MeasureCx<'_>) -> Size {
             Size::new(
                 cx.constraints
                     .available
@@ -3839,7 +3839,7 @@ fn scroll_contained_view_cache_dirty_does_not_force_direct_child_root_invalidati
             )
         }
 
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             self.layout_count.fetch_add(1, Ordering::SeqCst);
             if cx.tree.node_layout_invalidated(cx.node) {
                 self.invalidated_layout_count.fetch_add(1, Ordering::SeqCst);
@@ -3852,7 +3852,7 @@ fn scroll_contained_view_cache_dirty_does_not_force_direct_child_root_invalidati
             size
         }
 
-        fn paint(&mut self, _cx: &mut PaintCx<'_, H>) {}
+        fn paint(&mut self, _cx: &mut PaintCx<'_>) {}
     }
 
     struct ContainedCacheRoot {
@@ -3860,8 +3860,8 @@ fn scroll_contained_view_cache_dirty_does_not_force_direct_child_root_invalidati
         content_height: Arc<AtomicUsize>,
     }
 
-    impl<H: UiHost> Widget<H> for ContainedCacheRoot {
-        fn measure(&mut self, cx: &mut crate::widget::MeasureCx<'_, H>) -> Size {
+    impl Widget for ContainedCacheRoot {
+        fn measure(&mut self, cx: &mut crate::widget::MeasureCx<'_>) -> Size {
             Size::new(
                 cx.constraints
                     .available
@@ -3872,7 +3872,7 @@ fn scroll_contained_view_cache_dirty_does_not_force_direct_child_root_invalidati
             )
         }
 
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let size = Size::new(
                 cx.available.width,
                 Px(self.content_height.load(Ordering::SeqCst) as f32),
@@ -3881,15 +3881,15 @@ fn scroll_contained_view_cache_dirty_does_not_force_direct_child_root_invalidati
             size
         }
 
-        fn paint(&mut self, _cx: &mut PaintCx<'_, H>) {}
+        fn paint(&mut self, _cx: &mut PaintCx<'_>) {}
     }
 
     struct FixedLeaf {
         content_height: Arc<AtomicUsize>,
     }
 
-    impl<H: UiHost> Widget<H> for FixedLeaf {
-        fn measure(&mut self, cx: &mut crate::widget::MeasureCx<'_, H>) -> Size {
+    impl Widget for FixedLeaf {
+        fn measure(&mut self, cx: &mut crate::widget::MeasureCx<'_>) -> Size {
             Size::new(
                 cx.constraints
                     .available
@@ -3900,18 +3900,18 @@ fn scroll_contained_view_cache_dirty_does_not_force_direct_child_root_invalidati
             )
         }
 
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             Size::new(
                 cx.available.width,
                 Px(self.content_height.load(Ordering::SeqCst) as f32),
             )
         }
 
-        fn paint(&mut self, _cx: &mut PaintCx<'_, H>) {}
+        fn paint(&mut self, _cx: &mut PaintCx<'_>) {}
     }
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_view_cache_enabled(true);
@@ -4025,12 +4025,12 @@ fn scroll_probe_cache_shrinks_to_observed_bounds_when_probe_overmeasures() {
         size: Size,
     }
 
-    impl<H: UiHost> Widget<H> for FixedLeaf {
-        fn layout(&mut self, _cx: &mut LayoutCx<'_, H>) -> Size {
+    impl Widget for FixedLeaf {
+        fn layout(&mut self, _cx: &mut LayoutCx<'_>) -> Size {
             self.size
         }
 
-        fn paint(&mut self, _cx: &mut PaintCx<'_, H>) {}
+        fn paint(&mut self, _cx: &mut PaintCx<'_>) {}
     }
 
     struct MeasureLargeLayoutSmall {
@@ -4039,23 +4039,23 @@ fn scroll_probe_cache_shrinks_to_observed_bounds_when_probe_overmeasures() {
         child_rect: Rect,
     }
 
-    impl<H: UiHost> Widget<H> for MeasureLargeLayoutSmall {
-        fn measure(&mut self, _cx: &mut crate::widget::MeasureCx<'_, H>) -> Size {
+    impl Widget for MeasureLargeLayoutSmall {
+        fn measure(&mut self, _cx: &mut crate::widget::MeasureCx<'_>) -> Size {
             self.measured
         }
 
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let _ = cx.layout_in(self.child, self.child_rect);
             cx.available
         }
 
-        fn paint(&mut self, cx: &mut PaintCx<'_, H>) {
+        fn paint(&mut self, cx: &mut PaintCx<'_>) {
             cx.paint(self.child, self.child_rect);
         }
     }
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -4140,12 +4140,12 @@ fn scroll_post_layout_growth_relayouts_child_root_same_frame() {
         size: Size,
     }
 
-    impl<H: UiHost> Widget<H> for FixedLeaf {
-        fn layout(&mut self, _cx: &mut LayoutCx<'_, H>) -> Size {
+    impl Widget for FixedLeaf {
+        fn layout(&mut self, _cx: &mut LayoutCx<'_>) -> Size {
             self.size
         }
 
-        fn paint(&mut self, _cx: &mut PaintCx<'_, H>) {}
+        fn paint(&mut self, _cx: &mut PaintCx<'_>) {}
     }
 
     struct MeasureSmallLayoutLarge {
@@ -4154,17 +4154,17 @@ fn scroll_post_layout_growth_relayouts_child_root_same_frame() {
         child_rect: Rect,
     }
 
-    impl<H: UiHost> Widget<H> for MeasureSmallLayoutLarge {
-        fn measure(&mut self, _cx: &mut crate::widget::MeasureCx<'_, H>) -> Size {
+    impl Widget for MeasureSmallLayoutLarge {
+        fn measure(&mut self, _cx: &mut crate::widget::MeasureCx<'_>) -> Size {
             self.measured
         }
 
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let _ = cx.layout_in(self.child, self.child_rect);
             cx.available
         }
 
-        fn paint(&mut self, cx: &mut PaintCx<'_, H>) {
+        fn paint(&mut self, cx: &mut PaintCx<'_>) {
             cx.paint(self.child, self.child_rect);
         }
     }
@@ -4173,7 +4173,7 @@ fn scroll_post_layout_growth_relayouts_child_root_same_frame() {
     let _cfg_guard = crate::runtime_config::scoped_ui_runtime_config_test_override(cfg);
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -4247,12 +4247,12 @@ fn scroll_post_layout_does_not_grow_from_stale_nonleaf_wrapper_extent() {
         size: Size,
     }
 
-    impl<H: UiHost> Widget<H> for FixedLeaf {
-        fn layout(&mut self, _cx: &mut LayoutCx<'_, H>) -> Size {
+    impl Widget for FixedLeaf {
+        fn layout(&mut self, _cx: &mut LayoutCx<'_>) -> Size {
             self.size
         }
 
-        fn paint(&mut self, _cx: &mut PaintCx<'_, H>) {}
+        fn paint(&mut self, _cx: &mut PaintCx<'_>) {}
     }
 
     struct MeasureLayoutNode {
@@ -4262,17 +4262,17 @@ fn scroll_post_layout_does_not_grow_from_stale_nonleaf_wrapper_extent() {
         child_rect: Rect,
     }
 
-    impl<H: UiHost> Widget<H> for MeasureLayoutNode {
-        fn measure(&mut self, _cx: &mut crate::widget::MeasureCx<'_, H>) -> Size {
+    impl Widget for MeasureLayoutNode {
+        fn measure(&mut self, _cx: &mut crate::widget::MeasureCx<'_>) -> Size {
             self.measured
         }
 
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let _ = cx.layout_in(self.child, self.child_rect);
             self.layout_size
         }
 
-        fn paint(&mut self, cx: &mut PaintCx<'_, H>) {
+        fn paint(&mut self, cx: &mut PaintCx<'_>) {
             cx.paint(self.child, self.child_rect);
         }
     }
@@ -4281,7 +4281,7 @@ fn scroll_post_layout_does_not_grow_from_stale_nonleaf_wrapper_extent() {
     let _cfg_guard = crate::runtime_config::scoped_ui_runtime_config_test_override(cfg);
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -4357,12 +4357,12 @@ fn scroll_post_layout_edge_revalidation_reuses_previous_extent_for_deep_scan() {
         size: Size,
     }
 
-    impl<H: UiHost> Widget<H> for FixedLeaf {
-        fn layout(&mut self, _cx: &mut LayoutCx<'_, H>) -> Size {
+    impl Widget for FixedLeaf {
+        fn layout(&mut self, _cx: &mut LayoutCx<'_>) -> Size {
             self.size
         }
 
-        fn paint(&mut self, _cx: &mut PaintCx<'_, H>) {}
+        fn paint(&mut self, _cx: &mut PaintCx<'_>) {}
     }
 
     struct MeasureLayoutNode {
@@ -4372,17 +4372,17 @@ fn scroll_post_layout_edge_revalidation_reuses_previous_extent_for_deep_scan() {
         child_rect: Rect,
     }
 
-    impl<H: UiHost> Widget<H> for MeasureLayoutNode {
-        fn measure(&mut self, _cx: &mut crate::widget::MeasureCx<'_, H>) -> Size {
+    impl Widget for MeasureLayoutNode {
+        fn measure(&mut self, _cx: &mut crate::widget::MeasureCx<'_>) -> Size {
             self.measured
         }
 
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let _ = cx.layout_in(self.child, self.child_rect);
             self.layout_size
         }
 
-        fn paint(&mut self, cx: &mut PaintCx<'_, H>) {
+        fn paint(&mut self, cx: &mut PaintCx<'_>) {
             cx.paint(self.child, self.child_rect);
         }
     }
@@ -4391,7 +4391,7 @@ fn scroll_post_layout_edge_revalidation_reuses_previous_extent_for_deep_scan() {
     let _cfg_guard = crate::runtime_config::scoped_ui_runtime_config_test_override(cfg);
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -4496,12 +4496,12 @@ fn scroll_post_layout_shrink_revalidation_clamps_stale_extent_after_content_cont
         size: Size,
     }
 
-    impl<H: UiHost> Widget<H> for FixedLeaf {
-        fn layout(&mut self, _cx: &mut LayoutCx<'_, H>) -> Size {
+    impl Widget for FixedLeaf {
+        fn layout(&mut self, _cx: &mut LayoutCx<'_>) -> Size {
             self.size
         }
 
-        fn paint(&mut self, _cx: &mut PaintCx<'_, H>) {}
+        fn paint(&mut self, _cx: &mut PaintCx<'_>) {}
     }
 
     struct MeasureLayoutNode {
@@ -4511,17 +4511,17 @@ fn scroll_post_layout_shrink_revalidation_clamps_stale_extent_after_content_cont
         child_rect: Rect,
     }
 
-    impl<H: UiHost> Widget<H> for MeasureLayoutNode {
-        fn measure(&mut self, _cx: &mut crate::widget::MeasureCx<'_, H>) -> Size {
+    impl Widget for MeasureLayoutNode {
+        fn measure(&mut self, _cx: &mut crate::widget::MeasureCx<'_>) -> Size {
             self.measured
         }
 
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let _ = cx.layout_in(self.child, self.child_rect);
             self.layout_size
         }
 
-        fn paint(&mut self, cx: &mut PaintCx<'_, H>) {
+        fn paint(&mut self, cx: &mut PaintCx<'_>) {
             cx.paint(self.child, self.child_rect);
         }
     }
@@ -4530,7 +4530,7 @@ fn scroll_post_layout_shrink_revalidation_clamps_stale_extent_after_content_cont
     let _cfg_guard = crate::runtime_config::scoped_ui_runtime_config_test_override(cfg);
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -4661,12 +4661,12 @@ fn scroll_post_layout_shrink_revalidation_clamps_stale_extent_when_only_descenda
         size: Size,
     }
 
-    impl<H: UiHost> Widget<H> for FixedLeaf {
-        fn layout(&mut self, _cx: &mut LayoutCx<'_, H>) -> Size {
+    impl Widget for FixedLeaf {
+        fn layout(&mut self, _cx: &mut LayoutCx<'_>) -> Size {
             self.size
         }
 
-        fn paint(&mut self, _cx: &mut PaintCx<'_, H>) {}
+        fn paint(&mut self, _cx: &mut PaintCx<'_>) {}
     }
 
     struct MeasureLayoutNode {
@@ -4676,17 +4676,17 @@ fn scroll_post_layout_shrink_revalidation_clamps_stale_extent_when_only_descenda
         child_rect: Rect,
     }
 
-    impl<H: UiHost> Widget<H> for MeasureLayoutNode {
-        fn measure(&mut self, _cx: &mut crate::widget::MeasureCx<'_, H>) -> Size {
+    impl Widget for MeasureLayoutNode {
+        fn measure(&mut self, _cx: &mut crate::widget::MeasureCx<'_>) -> Size {
             self.measured
         }
 
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let _ = cx.layout_in(self.child, self.child_rect);
             self.layout_size
         }
 
-        fn paint(&mut self, cx: &mut PaintCx<'_, H>) {
+        fn paint(&mut self, cx: &mut PaintCx<'_>) {
             cx.paint(self.child, self.child_rect);
         }
     }
@@ -4695,7 +4695,7 @@ fn scroll_post_layout_shrink_revalidation_clamps_stale_extent_when_only_descenda
     let _cfg_guard = crate::runtime_config::scoped_ui_runtime_config_test_override(cfg);
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -4831,12 +4831,12 @@ fn scroll_post_layout_shrink_revalidation_clamps_stale_extent_for_multi_child_ro
         size: Size,
     }
 
-    impl<H: UiHost> Widget<H> for FixedLeaf {
-        fn layout(&mut self, _cx: &mut LayoutCx<'_, H>) -> Size {
+    impl Widget for FixedLeaf {
+        fn layout(&mut self, _cx: &mut LayoutCx<'_>) -> Size {
             self.size
         }
 
-        fn paint(&mut self, _cx: &mut PaintCx<'_, H>) {}
+        fn paint(&mut self, _cx: &mut PaintCx<'_>) {}
     }
 
     struct MeasureLayoutNode {
@@ -4846,17 +4846,17 @@ fn scroll_post_layout_shrink_revalidation_clamps_stale_extent_for_multi_child_ro
         child_rect: Rect,
     }
 
-    impl<H: UiHost> Widget<H> for MeasureLayoutNode {
-        fn measure(&mut self, _cx: &mut crate::widget::MeasureCx<'_, H>) -> Size {
+    impl Widget for MeasureLayoutNode {
+        fn measure(&mut self, _cx: &mut crate::widget::MeasureCx<'_>) -> Size {
             self.measured
         }
 
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let _ = cx.layout_in(self.child, self.child_rect);
             self.layout_size
         }
 
-        fn paint(&mut self, cx: &mut PaintCx<'_, H>) {
+        fn paint(&mut self, cx: &mut PaintCx<'_>) {
             cx.paint(self.child, self.child_rect);
         }
     }
@@ -4865,7 +4865,7 @@ fn scroll_post_layout_shrink_revalidation_clamps_stale_extent_for_multi_child_ro
     let _cfg_guard = crate::runtime_config::scoped_ui_runtime_config_test_override(cfg);
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -5020,7 +5020,7 @@ fn scroll_post_layout_grows_extent_when_only_descendant_dirty_off_edge() {
     let mut app = TestHost::new();
     let show_more = app.models_mut().insert(false);
 
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -5033,7 +5033,7 @@ fn scroll_post_layout_grows_extent_when_only_descendant_dirty_off_edge() {
     let mut scene = Scene::default();
 
     fn build_root(
-        cx: &mut ElementContext<'_, TestHost>,
+        cx: &mut ElementContext<'_>,
         scroll_handle: crate::scroll::ScrollHandle,
         show_more: fret_runtime::Model<bool>,
     ) -> Vec<AnyElement> {
@@ -5094,7 +5094,7 @@ fn scroll_post_layout_grows_extent_when_only_descendant_dirty_off_edge() {
     let max0 = scroll_handle.max_offset().y;
     assert!(max0.0 > 0.0, "expected initial non-zero scroll range");
     scroll_handle.set_offset(fret_core::Point::new(Px(0.0), Px(12.0)));
-    let _ = show_more.update(&mut app, |v, _cx| *v = true);
+    let _ = show_more.update(&mut *app, |v, _cx| *v = true);
     app.advance_frame();
 
     let root1 = render_root_for_frame(
@@ -5144,7 +5144,7 @@ fn scroll_extent_updates_when_descendant_invalidated_but_child_root_cleared() {
     let mut app = TestHost::new();
     let show_more = app.models_mut().insert(false);
 
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -5157,7 +5157,7 @@ fn scroll_extent_updates_when_descendant_invalidated_but_child_root_cleared() {
     let mut scene = Scene::default();
 
     fn build_root(
-        cx: &mut ElementContext<'_, TestHost>,
+        cx: &mut ElementContext<'_>,
         scroll_handle: crate::scroll::ScrollHandle,
         show_more: fret_runtime::Model<bool>,
     ) -> Vec<AnyElement> {
@@ -5219,7 +5219,7 @@ fn scroll_extent_updates_when_descendant_invalidated_but_child_root_cleared() {
     let max0 = scroll_handle.max_offset().y;
     assert!(max0.0 > 0.0, "expected a non-zero scroll range");
     scroll_handle.set_offset(fret_core::Point::new(Px(0.0), max0));
-    let _ = show_more.update(&mut app, |v, _cx| *v = true);
+    let _ = show_more.update(&mut *app, |v, _cx| *v = true);
     app.advance_frame();
 
     // Frame 1: content grows, but simulate a bug where the scroll's direct child root loses its
@@ -5271,12 +5271,12 @@ fn scroll_post_layout_shrink_revalidation_clamps_stale_extent_for_multi_child_ro
         size: Size,
     }
 
-    impl<H: UiHost> Widget<H> for FixedLeaf {
-        fn layout(&mut self, _cx: &mut LayoutCx<'_, H>) -> Size {
+    impl Widget for FixedLeaf {
+        fn layout(&mut self, _cx: &mut LayoutCx<'_>) -> Size {
             self.size
         }
 
-        fn paint(&mut self, _cx: &mut PaintCx<'_, H>) {}
+        fn paint(&mut self, _cx: &mut PaintCx<'_>) {}
     }
 
     struct MeasureLayoutNode {
@@ -5286,17 +5286,17 @@ fn scroll_post_layout_shrink_revalidation_clamps_stale_extent_for_multi_child_ro
         child_rect: Rect,
     }
 
-    impl<H: UiHost> Widget<H> for MeasureLayoutNode {
-        fn measure(&mut self, _cx: &mut crate::widget::MeasureCx<'_, H>) -> Size {
+    impl Widget for MeasureLayoutNode {
+        fn measure(&mut self, _cx: &mut crate::widget::MeasureCx<'_>) -> Size {
             self.measured
         }
 
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let _ = cx.layout_in(self.child, self.child_rect);
             self.layout_size
         }
 
-        fn paint(&mut self, cx: &mut PaintCx<'_, H>) {
+        fn paint(&mut self, cx: &mut PaintCx<'_>) {
             cx.paint(self.child, self.child_rect);
         }
     }
@@ -5305,7 +5305,7 @@ fn scroll_post_layout_shrink_revalidation_clamps_stale_extent_for_multi_child_ro
     let _cfg_guard = crate::runtime_config::scoped_ui_runtime_config_test_override(cfg);
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -5473,12 +5473,12 @@ fn scroll_post_layout_shrink_revalidation_clamps_multi_child_descendant_only_off
         size: Size,
     }
 
-    impl<H: UiHost> Widget<H> for FixedLeaf {
-        fn layout(&mut self, _cx: &mut LayoutCx<'_, H>) -> Size {
+    impl Widget for FixedLeaf {
+        fn layout(&mut self, _cx: &mut LayoutCx<'_>) -> Size {
             self.size
         }
 
-        fn paint(&mut self, _cx: &mut PaintCx<'_, H>) {}
+        fn paint(&mut self, _cx: &mut PaintCx<'_>) {}
     }
 
     struct MeasureLayoutNode {
@@ -5488,17 +5488,17 @@ fn scroll_post_layout_shrink_revalidation_clamps_multi_child_descendant_only_off
         child_rect: Rect,
     }
 
-    impl<H: UiHost> Widget<H> for MeasureLayoutNode {
-        fn measure(&mut self, _cx: &mut crate::widget::MeasureCx<'_, H>) -> Size {
+    impl Widget for MeasureLayoutNode {
+        fn measure(&mut self, _cx: &mut crate::widget::MeasureCx<'_>) -> Size {
             self.measured
         }
 
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let _ = cx.layout_in(self.child, self.child_rect);
             self.layout_size
         }
 
-        fn paint(&mut self, cx: &mut PaintCx<'_, H>) {
+        fn paint(&mut self, cx: &mut PaintCx<'_>) {
             cx.paint(self.child, self.child_rect);
         }
     }
@@ -5507,7 +5507,7 @@ fn scroll_post_layout_shrink_revalidation_clamps_multi_child_descendant_only_off
     let _cfg_guard = crate::runtime_config::scoped_ui_runtime_config_test_override(cfg);
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -5664,7 +5664,7 @@ fn scroll_post_layout_grows_multi_child_descendant_only_off_edge() {
     let mut app = TestHost::new();
     let show_more = app.models_mut().insert(false);
 
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -5677,7 +5677,7 @@ fn scroll_post_layout_grows_multi_child_descendant_only_off_edge() {
     let mut scene = Scene::default();
 
     fn build_root(
-        cx: &mut ElementContext<'_, TestHost>,
+        cx: &mut ElementContext<'_>,
         scroll_handle: crate::scroll::ScrollHandle,
         show_more: fret_runtime::Model<bool>,
     ) -> Vec<AnyElement> {
@@ -5750,7 +5750,7 @@ fn scroll_post_layout_grows_multi_child_descendant_only_off_edge() {
     let max0 = scroll_handle.max_offset().y;
     assert!(max0.0 > 0.0, "expected initial non-zero scroll range");
     scroll_handle.set_offset(fret_core::Point::new(Px(0.0), Px(12.0)));
-    let _ = show_more.update(&mut app, |v, _cx| *v = true);
+    let _ = show_more.update(&mut *app, |v, _cx| *v = true);
     app.advance_frame();
 
     let root1 = render_root_for_frame(
@@ -5797,7 +5797,7 @@ fn scroll_axis_both_grows_width_when_only_descendant_dirty_off_edge() {
     let mut app = TestHost::new();
     let wide = app.models_mut().insert(false);
 
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -5810,7 +5810,7 @@ fn scroll_axis_both_grows_width_when_only_descendant_dirty_off_edge() {
     let mut scene = Scene::default();
 
     fn build_root(
-        cx: &mut ElementContext<'_, TestHost>,
+        cx: &mut ElementContext<'_>,
         scroll_handle: crate::scroll::ScrollHandle,
         wide: fret_runtime::Model<bool>,
     ) -> Vec<AnyElement> {
@@ -5910,7 +5910,7 @@ fn scroll_axis_both_shrinks_width_when_only_descendant_dirty_off_edge() {
     let mut app = TestHost::new();
     let wide = app.models_mut().insert(true);
 
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -5923,7 +5923,7 @@ fn scroll_axis_both_shrinks_width_when_only_descendant_dirty_off_edge() {
     let mut scene = Scene::default();
 
     fn build_root(
-        cx: &mut ElementContext<'_, TestHost>,
+        cx: &mut ElementContext<'_>,
         scroll_handle: crate::scroll::ScrollHandle,
         wide: fret_runtime::Model<bool>,
     ) -> Vec<AnyElement> {
@@ -6028,7 +6028,7 @@ fn scroll_axis_both_grows_width_when_only_descendant_dirty_at_edge() {
     let mut app = TestHost::new();
     let wide = app.models_mut().insert(false);
 
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -6041,7 +6041,7 @@ fn scroll_axis_both_grows_width_when_only_descendant_dirty_at_edge() {
     let mut scene = Scene::default();
 
     fn build_root(
-        cx: &mut ElementContext<'_, TestHost>,
+        cx: &mut ElementContext<'_>,
         scroll_handle: crate::scroll::ScrollHandle,
         wide: fret_runtime::Model<bool>,
     ) -> Vec<AnyElement> {
@@ -6141,7 +6141,7 @@ fn scroll_axis_both_shrinks_width_when_only_descendant_dirty_at_edge() {
     let mut app = TestHost::new();
     let wide = app.models_mut().insert(true);
 
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -6154,7 +6154,7 @@ fn scroll_axis_both_shrinks_width_when_only_descendant_dirty_at_edge() {
     let mut scene = Scene::default();
 
     fn build_root(
-        cx: &mut ElementContext<'_, TestHost>,
+        cx: &mut ElementContext<'_>,
         scroll_handle: crate::scroll::ScrollHandle,
         wide: fret_runtime::Model<bool>,
     ) -> Vec<AnyElement> {
@@ -6257,7 +6257,7 @@ fn scroll_axis_both_shrinks_width_when_only_descendant_dirty_at_edge() {
 #[test]
 fn outer_y_scroll_does_not_count_nested_both_scroll_descendant_overflow() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -6427,7 +6427,7 @@ fn outer_y_scroll_does_not_count_nested_both_scroll_descendant_overflow() {
 #[test]
 fn outer_y_scroll_does_not_count_descendant_overflow_behind_clipped_wrapper() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -6565,12 +6565,12 @@ fn scroll_axis_both_mixed_child_invalidation_keeps_descendant_only_growth_author
         size: Size,
     }
 
-    impl<H: UiHost> Widget<H> for FixedLeaf {
-        fn layout(&mut self, _cx: &mut LayoutCx<'_, H>) -> Size {
+    impl Widget for FixedLeaf {
+        fn layout(&mut self, _cx: &mut LayoutCx<'_>) -> Size {
             self.size
         }
 
-        fn paint(&mut self, _cx: &mut PaintCx<'_, H>) {}
+        fn paint(&mut self, _cx: &mut PaintCx<'_>) {}
     }
 
     struct MeasureLayoutNode {
@@ -6580,17 +6580,17 @@ fn scroll_axis_both_mixed_child_invalidation_keeps_descendant_only_growth_author
         child_rect: Rect,
     }
 
-    impl<H: UiHost> Widget<H> for MeasureLayoutNode {
-        fn measure(&mut self, _cx: &mut crate::widget::MeasureCx<'_, H>) -> Size {
+    impl Widget for MeasureLayoutNode {
+        fn measure(&mut self, _cx: &mut crate::widget::MeasureCx<'_>) -> Size {
             self.measured
         }
 
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let _ = cx.layout_in(self.child, self.child_rect);
             self.layout_size
         }
 
-        fn paint(&mut self, cx: &mut PaintCx<'_, H>) {
+        fn paint(&mut self, cx: &mut PaintCx<'_>) {
             cx.paint(self.child, self.child_rect);
         }
     }
@@ -6599,7 +6599,7 @@ fn scroll_axis_both_mixed_child_invalidation_keeps_descendant_only_growth_author
     let _cfg_guard = crate::runtime_config::scoped_ui_runtime_config_test_override(cfg);
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -6751,12 +6751,12 @@ fn scroll_axis_both_mixed_child_invalidation_keeps_descendant_only_shrink_author
         size: Size,
     }
 
-    impl<H: UiHost> Widget<H> for FixedLeaf {
-        fn layout(&mut self, _cx: &mut LayoutCx<'_, H>) -> Size {
+    impl Widget for FixedLeaf {
+        fn layout(&mut self, _cx: &mut LayoutCx<'_>) -> Size {
             self.size
         }
 
-        fn paint(&mut self, _cx: &mut PaintCx<'_, H>) {}
+        fn paint(&mut self, _cx: &mut PaintCx<'_>) {}
     }
 
     struct MeasureLayoutNode {
@@ -6766,17 +6766,17 @@ fn scroll_axis_both_mixed_child_invalidation_keeps_descendant_only_shrink_author
         child_rect: Rect,
     }
 
-    impl<H: UiHost> Widget<H> for MeasureLayoutNode {
-        fn measure(&mut self, _cx: &mut crate::widget::MeasureCx<'_, H>) -> Size {
+    impl Widget for MeasureLayoutNode {
+        fn measure(&mut self, _cx: &mut crate::widget::MeasureCx<'_>) -> Size {
             self.measured
         }
 
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let _ = cx.layout_in(self.child, self.child_rect);
             self.layout_size
         }
 
-        fn paint(&mut self, cx: &mut PaintCx<'_, H>) {
+        fn paint(&mut self, cx: &mut PaintCx<'_>) {
             cx.paint(self.child, self.child_rect);
         }
     }
@@ -6785,7 +6785,7 @@ fn scroll_axis_both_mixed_child_invalidation_keeps_descendant_only_shrink_author
     let _cfg_guard = crate::runtime_config::scoped_ui_runtime_config_test_override(cfg);
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -6945,16 +6945,16 @@ fn scroll_post_layout_budget_hit_growth_converges_via_pending_probe_next_frame()
         size: Size,
     }
 
-    impl<H: UiHost> Widget<H> for FixedLeaf {
-        fn measure(&mut self, _cx: &mut crate::widget::MeasureCx<'_, H>) -> Size {
+    impl Widget for FixedLeaf {
+        fn measure(&mut self, _cx: &mut crate::widget::MeasureCx<'_>) -> Size {
             self.size
         }
 
-        fn layout(&mut self, _cx: &mut LayoutCx<'_, H>) -> Size {
+        fn layout(&mut self, _cx: &mut LayoutCx<'_>) -> Size {
             self.size
         }
 
-        fn paint(&mut self, _cx: &mut PaintCx<'_, H>) {}
+        fn paint(&mut self, _cx: &mut PaintCx<'_>) {}
     }
 
     struct PassThroughMeasureLayoutNode {
@@ -6963,17 +6963,17 @@ fn scroll_post_layout_budget_hit_growth_converges_via_pending_probe_next_frame()
         child_rect: Rect,
     }
 
-    impl<H: UiHost> Widget<H> for PassThroughMeasureLayoutNode {
-        fn measure(&mut self, cx: &mut crate::widget::MeasureCx<'_, H>) -> Size {
+    impl Widget for PassThroughMeasureLayoutNode {
+        fn measure(&mut self, cx: &mut crate::widget::MeasureCx<'_>) -> Size {
             cx.measure_in(self.child, cx.constraints)
         }
 
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let _ = cx.layout_in(self.child, self.child_rect);
             self.layout_size
         }
 
-        fn paint(&mut self, cx: &mut PaintCx<'_, H>) {
+        fn paint(&mut self, cx: &mut PaintCx<'_>) {
             cx.paint(self.child, self.child_rect);
         }
     }
@@ -6984,8 +6984,8 @@ fn scroll_post_layout_budget_hit_growth_converges_via_pending_probe_next_frame()
         child_rect: Rect,
     }
 
-    impl<H: UiHost> Widget<H> for FanoutMeasureLayoutNode {
-        fn measure(&mut self, cx: &mut crate::widget::MeasureCx<'_, H>) -> Size {
+    impl Widget for FanoutMeasureLayoutNode {
+        fn measure(&mut self, cx: &mut crate::widget::MeasureCx<'_>) -> Size {
             let mut size = Size::new(Px(0.0), Px(0.0));
             for &child in &self.children {
                 let child_size = cx.measure_in(child, cx.constraints);
@@ -6995,27 +6995,27 @@ fn scroll_post_layout_budget_hit_growth_converges_via_pending_probe_next_frame()
             size
         }
 
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             for &child in &self.children {
                 let _ = cx.layout_in(child, self.child_rect);
             }
             self.layout_size
         }
 
-        fn paint(&mut self, cx: &mut PaintCx<'_, H>) {
+        fn paint(&mut self, cx: &mut PaintCx<'_>) {
             for &child in &self.children {
                 cx.paint(child, self.child_rect);
             }
         }
     }
 
-    fn build_small_tree(ui: &mut UiTree<TestHost>, leaf_height: Px) -> NodeId {
+    fn build_small_tree(ui: &mut UiTree, leaf_height: Px) -> NodeId {
         ui.create_node(FixedLeaf {
             size: Size::new(Px(120.0), leaf_height),
         })
     }
 
-    fn build_budget_tree(ui: &mut UiTree<TestHost>, overflowing_leaf_height: Px) -> NodeId {
+    fn build_budget_tree(ui: &mut UiTree, overflowing_leaf_height: Px) -> NodeId {
         let viewport_size = Size::new(Px(120.0), Px(120.0));
         let same_bounds_rect = Rect::new(fret_core::Point::new(Px(0.0), Px(0.0)), viewport_size);
 
@@ -7062,7 +7062,7 @@ fn scroll_post_layout_budget_hit_growth_converges_via_pending_probe_next_frame()
     let _cfg_guard = crate::runtime_config::scoped_ui_runtime_config_test_override(cfg);
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -7198,16 +7198,16 @@ fn scroll_post_layout_budget_hit_shrink_converges_via_pending_probe_next_frame()
         size: Size,
     }
 
-    impl<H: UiHost> Widget<H> for FixedLeaf {
-        fn measure(&mut self, _cx: &mut crate::widget::MeasureCx<'_, H>) -> Size {
+    impl Widget for FixedLeaf {
+        fn measure(&mut self, _cx: &mut crate::widget::MeasureCx<'_>) -> Size {
             self.size
         }
 
-        fn layout(&mut self, _cx: &mut LayoutCx<'_, H>) -> Size {
+        fn layout(&mut self, _cx: &mut LayoutCx<'_>) -> Size {
             self.size
         }
 
-        fn paint(&mut self, _cx: &mut PaintCx<'_, H>) {}
+        fn paint(&mut self, _cx: &mut PaintCx<'_>) {}
     }
 
     struct PassThroughMeasureLayoutNode {
@@ -7216,17 +7216,17 @@ fn scroll_post_layout_budget_hit_shrink_converges_via_pending_probe_next_frame()
         child_rect: Rect,
     }
 
-    impl<H: UiHost> Widget<H> for PassThroughMeasureLayoutNode {
-        fn measure(&mut self, cx: &mut crate::widget::MeasureCx<'_, H>) -> Size {
+    impl Widget for PassThroughMeasureLayoutNode {
+        fn measure(&mut self, cx: &mut crate::widget::MeasureCx<'_>) -> Size {
             cx.measure_in(self.child, cx.constraints)
         }
 
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let _ = cx.layout_in(self.child, self.child_rect);
             self.layout_size
         }
 
-        fn paint(&mut self, cx: &mut PaintCx<'_, H>) {
+        fn paint(&mut self, cx: &mut PaintCx<'_>) {
             cx.paint(self.child, self.child_rect);
         }
     }
@@ -7237,8 +7237,8 @@ fn scroll_post_layout_budget_hit_shrink_converges_via_pending_probe_next_frame()
         child_rect: Rect,
     }
 
-    impl<H: UiHost> Widget<H> for FanoutMeasureLayoutNode {
-        fn measure(&mut self, cx: &mut crate::widget::MeasureCx<'_, H>) -> Size {
+    impl Widget for FanoutMeasureLayoutNode {
+        fn measure(&mut self, cx: &mut crate::widget::MeasureCx<'_>) -> Size {
             let mut size = Size::new(Px(0.0), Px(0.0));
             for &child in &self.children {
                 let child_size = cx.measure_in(child, cx.constraints);
@@ -7248,27 +7248,27 @@ fn scroll_post_layout_budget_hit_shrink_converges_via_pending_probe_next_frame()
             size
         }
 
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             for &child in &self.children {
                 let _ = cx.layout_in(child, self.child_rect);
             }
             self.layout_size
         }
 
-        fn paint(&mut self, cx: &mut PaintCx<'_, H>) {
+        fn paint(&mut self, cx: &mut PaintCx<'_>) {
             for &child in &self.children {
                 cx.paint(child, self.child_rect);
             }
         }
     }
 
-    fn build_small_tree(ui: &mut UiTree<TestHost>, leaf_height: Px) -> NodeId {
+    fn build_small_tree(ui: &mut UiTree, leaf_height: Px) -> NodeId {
         ui.create_node(FixedLeaf {
             size: Size::new(Px(120.0), leaf_height),
         })
     }
 
-    fn build_budget_tree(ui: &mut UiTree<TestHost>, overflowing_leaf_height: Px) -> NodeId {
+    fn build_budget_tree(ui: &mut UiTree, overflowing_leaf_height: Px) -> NodeId {
         let viewport_size = Size::new(Px(120.0), Px(120.0));
         let same_bounds_rect = Rect::new(fret_core::Point::new(Px(0.0), Px(0.0)), viewport_size);
 
@@ -7315,7 +7315,7 @@ fn scroll_post_layout_budget_hit_shrink_converges_via_pending_probe_next_frame()
     let _cfg_guard = crate::runtime_config::scoped_ui_runtime_config_test_override(cfg);
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -7458,12 +7458,12 @@ fn scroll_post_layout_mixed_child_invalidation_keeps_descendant_only_growth_auth
         size: Size,
     }
 
-    impl<H: UiHost> Widget<H> for FixedLeaf {
-        fn layout(&mut self, _cx: &mut LayoutCx<'_, H>) -> Size {
+    impl Widget for FixedLeaf {
+        fn layout(&mut self, _cx: &mut LayoutCx<'_>) -> Size {
             self.size
         }
 
-        fn paint(&mut self, _cx: &mut PaintCx<'_, H>) {}
+        fn paint(&mut self, _cx: &mut PaintCx<'_>) {}
     }
 
     struct MeasureLayoutNode {
@@ -7473,17 +7473,17 @@ fn scroll_post_layout_mixed_child_invalidation_keeps_descendant_only_growth_auth
         child_rect: Rect,
     }
 
-    impl<H: UiHost> Widget<H> for MeasureLayoutNode {
-        fn measure(&mut self, _cx: &mut crate::widget::MeasureCx<'_, H>) -> Size {
+    impl Widget for MeasureLayoutNode {
+        fn measure(&mut self, _cx: &mut crate::widget::MeasureCx<'_>) -> Size {
             self.measured
         }
 
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let _ = cx.layout_in(self.child, self.child_rect);
             self.layout_size
         }
 
-        fn paint(&mut self, cx: &mut PaintCx<'_, H>) {
+        fn paint(&mut self, cx: &mut PaintCx<'_>) {
             cx.paint(self.child, self.child_rect);
         }
     }
@@ -7492,7 +7492,7 @@ fn scroll_post_layout_mixed_child_invalidation_keeps_descendant_only_growth_auth
     let _cfg_guard = crate::runtime_config::scoped_ui_runtime_config_test_override(cfg);
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -7646,12 +7646,12 @@ fn scroll_post_layout_mixed_child_invalidation_keeps_descendant_only_shrink_auth
         size: Size,
     }
 
-    impl<H: UiHost> Widget<H> for FixedLeaf {
-        fn layout(&mut self, _cx: &mut LayoutCx<'_, H>) -> Size {
+    impl Widget for FixedLeaf {
+        fn layout(&mut self, _cx: &mut LayoutCx<'_>) -> Size {
             self.size
         }
 
-        fn paint(&mut self, _cx: &mut PaintCx<'_, H>) {}
+        fn paint(&mut self, _cx: &mut PaintCx<'_>) {}
     }
 
     struct MeasureLayoutNode {
@@ -7661,17 +7661,17 @@ fn scroll_post_layout_mixed_child_invalidation_keeps_descendant_only_shrink_auth
         child_rect: Rect,
     }
 
-    impl<H: UiHost> Widget<H> for MeasureLayoutNode {
-        fn measure(&mut self, _cx: &mut crate::widget::MeasureCx<'_, H>) -> Size {
+    impl Widget for MeasureLayoutNode {
+        fn measure(&mut self, _cx: &mut crate::widget::MeasureCx<'_>) -> Size {
             self.measured
         }
 
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let _ = cx.layout_in(self.child, self.child_rect);
             self.layout_size
         }
 
-        fn paint(&mut self, cx: &mut PaintCx<'_, H>) {
+        fn paint(&mut self, cx: &mut PaintCx<'_>) {
             cx.paint(self.child, self.child_rect);
         }
     }
@@ -7680,7 +7680,7 @@ fn scroll_post_layout_mixed_child_invalidation_keeps_descendant_only_shrink_auth
     let _cfg_guard = crate::runtime_config::scoped_ui_runtime_config_test_override(cfg);
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -7840,12 +7840,12 @@ fn scroll_post_layout_mixed_child_invalidation_keeps_descendant_only_growth_auth
         size: Size,
     }
 
-    impl<H: UiHost> Widget<H> for FixedLeaf {
-        fn layout(&mut self, _cx: &mut LayoutCx<'_, H>) -> Size {
+    impl Widget for FixedLeaf {
+        fn layout(&mut self, _cx: &mut LayoutCx<'_>) -> Size {
             self.size
         }
 
-        fn paint(&mut self, _cx: &mut PaintCx<'_, H>) {}
+        fn paint(&mut self, _cx: &mut PaintCx<'_>) {}
     }
 
     struct MeasureLayoutNode {
@@ -7855,17 +7855,17 @@ fn scroll_post_layout_mixed_child_invalidation_keeps_descendant_only_growth_auth
         child_rect: Rect,
     }
 
-    impl<H: UiHost> Widget<H> for MeasureLayoutNode {
-        fn measure(&mut self, _cx: &mut crate::widget::MeasureCx<'_, H>) -> Size {
+    impl Widget for MeasureLayoutNode {
+        fn measure(&mut self, _cx: &mut crate::widget::MeasureCx<'_>) -> Size {
             self.measured
         }
 
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let _ = cx.layout_in(self.child, self.child_rect);
             self.layout_size
         }
 
-        fn paint(&mut self, cx: &mut PaintCx<'_, H>) {
+        fn paint(&mut self, cx: &mut PaintCx<'_>) {
             cx.paint(self.child, self.child_rect);
         }
     }
@@ -7874,7 +7874,7 @@ fn scroll_post_layout_mixed_child_invalidation_keeps_descendant_only_growth_auth
     let _cfg_guard = crate::runtime_config::scoped_ui_runtime_config_test_override(cfg);
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -8037,12 +8037,12 @@ fn scroll_post_layout_mixed_child_invalidation_keeps_descendant_only_shrink_auth
         size: Size,
     }
 
-    impl<H: UiHost> Widget<H> for FixedLeaf {
-        fn layout(&mut self, _cx: &mut LayoutCx<'_, H>) -> Size {
+    impl Widget for FixedLeaf {
+        fn layout(&mut self, _cx: &mut LayoutCx<'_>) -> Size {
             self.size
         }
 
-        fn paint(&mut self, _cx: &mut PaintCx<'_, H>) {}
+        fn paint(&mut self, _cx: &mut PaintCx<'_>) {}
     }
 
     struct MeasureLayoutNode {
@@ -8052,17 +8052,17 @@ fn scroll_post_layout_mixed_child_invalidation_keeps_descendant_only_shrink_auth
         child_rect: Rect,
     }
 
-    impl<H: UiHost> Widget<H> for MeasureLayoutNode {
-        fn measure(&mut self, _cx: &mut crate::widget::MeasureCx<'_, H>) -> Size {
+    impl Widget for MeasureLayoutNode {
+        fn measure(&mut self, _cx: &mut crate::widget::MeasureCx<'_>) -> Size {
             self.measured
         }
 
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let _ = cx.layout_in(self.child, self.child_rect);
             self.layout_size
         }
 
-        fn paint(&mut self, cx: &mut PaintCx<'_, H>) {
+        fn paint(&mut self, cx: &mut PaintCx<'_>) {
             cx.paint(self.child, self.child_rect);
         }
     }
@@ -8071,7 +8071,7 @@ fn scroll_post_layout_mixed_child_invalidation_keeps_descendant_only_shrink_auth
     let _cfg_guard = crate::runtime_config::scoped_ui_runtime_config_test_override(cfg);
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -8235,7 +8235,7 @@ fn scroll_post_layout_mixed_child_invalidation_keeps_descendant_only_shrink_auth
 #[test]
 fn scroll_thumb_drag_updates_offset_horizontal() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -8413,7 +8413,7 @@ fn scroll_thumb_drag_updates_offset_horizontal() {
 #[test]
 fn scroll_rounds_scrollable_extent_up_to_next_pixel() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -8477,7 +8477,7 @@ fn scroll_rounds_scrollable_extent_up_to_next_pixel() {
 #[test]
 fn scroll_content_transform_moves_children_without_owning_scroll_extent() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -8583,7 +8583,7 @@ fn scroll_content_transform_moves_children_without_owning_scroll_extent() {
 #[test]
 fn scroll_content_transform_solves_flow_descendants_without_widget_fallback() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);

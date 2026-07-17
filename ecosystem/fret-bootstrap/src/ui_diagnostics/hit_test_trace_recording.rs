@@ -1,6 +1,6 @@
 fn record_hit_test_trace_for_selector(
     trace: &mut Vec<UiHitTestTraceEntryV1>,
-    ui: &mut UiTree<App>,
+    ui: &mut UiTree,
     element_runtime: Option<&ElementRuntime>,
     window: AppWindowId,
     semantics_snapshot: Option<&fret_core::SemanticsSnapshot>,
@@ -27,7 +27,7 @@ fn record_hit_test_trace_for_selector(
 }
 
 fn build_hit_test_trace_entry_for_selector(
-    ui: &mut UiTree<App>,
+    ui: &mut UiTree,
     element_runtime: Option<&ElementRuntime>,
     window: AppWindowId,
     semantics_snapshot: Option<&fret_core::SemanticsSnapshot>,

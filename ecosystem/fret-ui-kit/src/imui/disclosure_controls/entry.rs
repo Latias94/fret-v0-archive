@@ -1,7 +1,5 @@
 use std::sync::Arc;
 
-use fret_ui::UiHost;
-
 mod body;
 mod state;
 
@@ -11,10 +9,7 @@ use super::super::{
 };
 use super::{layout, spec::DisclosureSpec};
 
-pub(in crate::imui) fn collapsing_header_with_options<
-    H: UiHost,
-    W: UiWriterImUiFacadeExt<H> + ?Sized,
->(
+pub(in crate::imui) fn collapsing_header_with_options<H, W: UiWriterImUiFacadeExt<H> + ?Sized>(
     ui: &mut W,
     id: &str,
     label: Arc<str>,
@@ -26,7 +21,7 @@ pub(in crate::imui) fn collapsing_header_with_options<
     disclosure_with_options(ui, id, DisclosureSpec::collapsing_header(label, options), f)
 }
 
-pub(in crate::imui) fn tree_node_with_options<H: UiHost, W: UiWriterImUiFacadeExt<H> + ?Sized>(
+pub(in crate::imui) fn tree_node_with_options<H, W: UiWriterImUiFacadeExt<H> + ?Sized>(
     ui: &mut W,
     id: &str,
     label: Arc<str>,
@@ -38,7 +33,7 @@ pub(in crate::imui) fn tree_node_with_options<H: UiHost, W: UiWriterImUiFacadeEx
     disclosure_with_options(ui, id, DisclosureSpec::tree_node(label, options), f)
 }
 
-fn disclosure_with_options<H: UiHost, W: UiWriterImUiFacadeExt<H> + ?Sized>(
+fn disclosure_with_options<H, W: UiWriterImUiFacadeExt<H> + ?Sized>(
     ui: &mut W,
     id: &str,
     spec: DisclosureSpec,

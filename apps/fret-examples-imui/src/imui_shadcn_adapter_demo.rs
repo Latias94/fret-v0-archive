@@ -9,6 +9,7 @@ use std::sync::Arc;
 #[rustfmt::skip]
 use fret::{FretApp, advanced::prelude::*, app::AppLocalStateTxnExt as _, imui::prelude::*};
 use fret_core::Px;
+use fret_runtime::Application;
 use fret_ui::element::AnyElement;
 use fret_ui::{ElementContext, Invalidation};
 use fret_ui_kit::{ColorRef, Space, UiExt as _, ui};
@@ -109,7 +110,7 @@ pub fn run() -> anyhow::Result<()> {
 }
 
 impl View for ImUiShadcnAdapterView {
-    fn init(app: &mut KernelApp, _window: AppWindowId) -> Self {
+    fn init(app: &mut Application, _window: AppWindowId) -> Self {
         shadcn::themes::apply_shadcn_new_york(
             app,
             shadcn::themes::ShadcnBaseColor::Slate,
@@ -161,7 +162,7 @@ impl View for ImUiShadcnAdapterView {
         imui_in(cx, |ui| {
             let muted_bg = ColorRef::Color(ui.cx_mut().theme().color_token("muted"));
 
-            let root = ui::container(move |cx: &mut ElementContext<'_, KernelApp>| {
+            let root = ui::container(move |cx: &mut ElementContext<'_>| {
                 let header = {
                     let badges = ui::h_flex(move |cx| {
                         vec![
@@ -220,7 +221,7 @@ impl View for ImUiShadcnAdapterView {
                     let draft_state = draft_state.clone();
 
                     let control_surface =
-                        ui::container(move |cx: &mut ElementContext<'_, KernelApp>| {
+                        ui::container(move |cx: &mut ElementContext<'_>| {
                             imui(cx, move |ui| {
                                 let select_items = [
                                     Arc::<str>::from("Alpha"),
@@ -425,7 +426,7 @@ impl View for ImUiShadcnAdapterView {
                     let inspector_widths = inspector_widths;
 
                     let inspector_surface =
-                        ui::container(move |cx: &mut ElementContext<'_, KernelApp>| {
+                        ui::container(move |cx: &mut ElementContext<'_>| {
                             imui(cx, move |ui| {
                                 let mut inspector_rows = vec![
                                     InspectorRow {
@@ -724,7 +725,7 @@ impl View for ImUiShadcnAdapterView {
 }
 
 fn apply_inspector_width_delta(
-    ui: &mut ImUi<'_, '_, KernelApp>,
+    ui: &mut ImUi<'_, '_>,
     table_response: &kit::TableResponse,
     widths_state: &LocalState<InspectorColumnWidths>,
     column_id: &str,
@@ -754,7 +755,7 @@ fn clamped_width_delta(current: Px, delta_x: f32, min_width: Px, max_width: Px) 
 }
 
 fn summary_badge(
-    cx: &mut ElementContext<'_, KernelApp>,
+    cx: &mut ElementContext<'_>,
     label: Arc<str>,
     test_id: &'static str,
 ) -> AnyElement {

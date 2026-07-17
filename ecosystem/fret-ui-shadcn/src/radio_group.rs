@@ -14,7 +14,7 @@ use fret_ui::element::{
     AnyElement, ContainerProps, CrossAlign, FlexProps, LayoutStyle, Length, MainAlign,
     PressableProps, RovingFlexProps, RovingFocusProps, SemanticsDecoration, SizeStyle, TextProps,
 };
-use fret_ui::{ElementContext, Theme, ThemeSnapshot, UiHost};
+use fret_ui::{ElementContext, Theme, ThemeSnapshot};
 use fret_ui_kit::declarative::model_watch::ModelWatchExt as _;
 use fret_ui_kit::declarative::motion::{
     drive_tween_color_for_element, drive_tween_f32_for_element,
@@ -154,11 +154,7 @@ impl RadioGroupParts {
     /// Items must be rendered in the same order they were added to [`RadioGroup`], which keeps the
     /// roving-focus order aligned with the visual row order for docs-shaped compositions.
     #[track_caller]
-    pub fn control<H: UiHost>(
-        &self,
-        cx: &mut ElementContext<'_, H>,
-        value: impl Into<Arc<str>>,
-    ) -> AnyElement {
+    pub fn control(&self, cx: &mut ElementContext<'_>, value: impl Into<Arc<str>>) -> AnyElement {
         let value = value.into();
         let Some(idx) = self.by_value.get(&value).copied() else {
             panic!("unknown radio-group parts item value: {}", value.as_ref());
@@ -182,8 +178,8 @@ impl RadioGroupParts {
 }
 
 #[track_caller]
-fn build_radio_item_element<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn build_radio_item_element(
+    cx: &mut ElementContext<'_>,
     render: &RadioGroupRenderContext,
     item: &RadioGroupPartsItem,
     item_children: Option<Vec<AnyElement>>,
@@ -858,7 +854,7 @@ impl RadioGroup {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let Self {
             model,
             default_value,
@@ -1455,10 +1451,10 @@ impl RadioGroup {
     /// `FieldLabel::for_control(...)`, or `FieldDescription` layout around the radio control
     /// without widening `RadioGroup` to a generic root children API.
     #[track_caller]
-    pub fn into_element_parts<H: UiHost>(
+    pub fn into_element_parts(
         self,
-        cx: &mut ElementContext<'_, H>,
-        f: impl FnOnce(&mut ElementContext<'_, H>, &RadioGroupParts) -> Vec<AnyElement>,
+        cx: &mut ElementContext<'_>,
+        f: impl FnOnce(&mut ElementContext<'_>, &RadioGroupParts) -> Vec<AnyElement>,
     ) -> AnyElement {
         let Self {
             model,
@@ -1728,7 +1724,6 @@ mod tests {
     use std::rc::Rc;
     use std::time::Duration;
 
-    use fret_app::App;
     use fret_core::{
         AppWindowId, Modifiers, PathCommand, SemanticsRole, SvgId, SvgService, TextBlobId,
         TextConstraints, TextMetrics, TextService,
@@ -1736,6 +1731,7 @@ mod tests {
     use fret_core::{Event, KeyCode};
     use fret_core::{PathConstraints, PathId, PathMetrics, PathService, PathStyle};
     use fret_core::{Point, Px, Rect};
+    use fret_runtime::Application;
     use fret_runtime::FrameId;
     use fret_ui::element::{ElementKind, PressableProps};
     use fret_ui::{Theme, ThemeConfig, UiTree};
@@ -1801,8 +1797,8 @@ mod tests {
     #[test]
     fn radio_group_selected_indicator_is_centered_in_icon() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         Theme::with_global_mut(&mut app, |theme| {
@@ -1913,8 +1909,8 @@ mod tests {
     #[test]
     fn radio_group_item_aria_invalid_uses_destructive_border_color() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         Theme::with_global_mut(&mut app, |theme| {
@@ -2003,8 +1999,8 @@ mod tests {
     #[test]
     fn radio_group_item_aria_invalid_exposes_invalid_semantics() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         Theme::with_global_mut(&mut app, |theme| {
@@ -2065,8 +2061,8 @@ mod tests {
     #[test]
     fn radio_group_choice_card_applies_checked_background_and_border() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         Theme::with_global_mut(&mut app, |theme| {
@@ -2168,8 +2164,8 @@ mod tests {
     #[test]
     fn radio_group_choice_card_items_stretch_to_group_width() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         Theme::with_global_mut(&mut app, |theme| {
@@ -2262,8 +2258,8 @@ mod tests {
     #[test]
     fn radio_group_emits_radio_group_and_radio_button_semantics() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         Theme::with_global_mut(&mut app, |theme| {
@@ -2343,8 +2339,8 @@ mod tests {
     #[test]
     fn radio_group_required_exposes_required_semantics() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         Theme::with_global_mut(&mut app, |theme| {
@@ -2393,8 +2389,8 @@ mod tests {
     }
 
     fn render(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn fret_core::UiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -2422,8 +2418,8 @@ mod tests {
     }
 
     fn render_uncontrolled(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn fret_core::UiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -2452,7 +2448,7 @@ mod tests {
 
     #[test]
     fn radio_group_uncontrolled_applies_default_value_once_and_does_not_reset() {
-        fn checked(ui: &UiTree<App>, label: &str) -> Option<bool> {
+        fn checked(ui: &UiTree, label: &str) -> Option<bool> {
             ui.semantics_snapshot()
                 .expect("semantics snapshot")
                 .nodes
@@ -2462,8 +2458,8 @@ mod tests {
         }
 
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         Theme::with_global_mut(&mut app, |theme| {
@@ -2538,8 +2534,8 @@ mod tests {
     #[test]
     fn radio_group_horizontal_arrow_right_moves_and_selects() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         Theme::with_global_mut(&mut app, |theme| {
@@ -2611,8 +2607,8 @@ mod tests {
     #[test]
     fn radio_group_loop_false_does_not_wrap_at_end() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         Theme::with_global_mut(&mut app, |theme| {
@@ -2674,8 +2670,8 @@ mod tests {
     #[test]
     fn radio_group_does_not_select_on_enter_key() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         Theme::with_global_mut(&mut app, |theme| {
@@ -2759,8 +2755,8 @@ mod tests {
     #[test]
     fn radio_group_selects_on_space_key() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         Theme::with_global_mut(&mut app, |theme| {
@@ -2875,7 +2871,7 @@ mod tests {
     #[test]
     fn radio_group_word_wrapped_label_can_shrink_within_row() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         crate::shadcn_themes::apply_shadcn_new_york(
             &mut app,
@@ -2916,7 +2912,7 @@ mod tests {
     #[test]
     fn radio_group_item_control_id_allows_field_label_to_select_specific_item() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         crate::shadcn_themes::apply_shadcn_new_york(
             &mut app,
             crate::shadcn_themes::ShadcnBaseColor::Neutral,
@@ -2924,7 +2920,7 @@ mod tests {
         );
 
         let model = app.models_mut().insert(Some(Arc::from("yearly")));
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
@@ -3035,8 +3031,8 @@ mod tests {
     #[test]
     fn radio_group_item_focus_ring_tweens_in_and_out_like_a_transition() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         crate::shadcn_themes::apply_shadcn_new_york(
@@ -3057,8 +3053,8 @@ mod tests {
         let always_paint_out: Rc<Cell<Option<bool>>> = Rc::new(Cell::new(None));
 
         fn render_frame(
-            ui: &mut UiTree<App>,
-            app: &mut App,
+            ui: &mut UiTree,
+            app: &mut Application,
             services: &mut dyn fret_core::UiServices,
             window: AppWindowId,
             bounds: Rect,

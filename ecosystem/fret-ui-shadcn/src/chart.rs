@@ -1,5 +1,4 @@
 use std::collections::BTreeMap;
-use std::marker::PhantomData;
 use std::sync::Arc;
 
 use fret_chart::{ChartCanvasOutput, TooltipTextLine, TooltipTextLineKind};
@@ -10,7 +9,7 @@ use fret_ui::element::{
     AnyElement, ContainerProps, CrossAlign, FlexProps, LayoutStyle, Length, MainAlign,
     SemanticsDecoration, SizeStyle, SpacerProps,
 };
-use fret_ui::{ElementContext, Invalidation, Theme, UiHost};
+use fret_ui::{ElementContext, Invalidation, Theme};
 use fret_ui_kit::declarative::icon as decl_icon;
 use fret_ui_kit::declarative::style as decl_style;
 use fret_ui_kit::theme_tokens;
@@ -68,12 +67,12 @@ pub struct ChartContext {
     pub output_model: Option<Model<ChartCanvasOutput>>,
 }
 
-pub fn chart_context<H: UiHost>(cx: &ElementContext<'_, H>) -> Option<ChartContext> {
+pub fn chart_context(cx: &ElementContext<'_>) -> Option<ChartContext> {
     cx.provided::<ChartContext>().cloned()
 }
 
 #[track_caller]
-pub fn use_chart<H: UiHost>(cx: &ElementContext<'_, H>) -> ChartContext {
+pub fn use_chart(cx: &ElementContext<'_>) -> ChartContext {
     chart_context(cx).expect("use_chart must be used within a `ChartContainer`")
 }
 
@@ -93,48 +92,44 @@ impl ChartTooltip {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         self.content.into_element(cx)
     }
 
     #[track_caller]
-    pub fn into_element_parts<H: UiHost, F, T>(
-        self,
-        cx: &mut ElementContext<'_, H>,
-        item_parts: F,
-    ) -> AnyElement
+    pub fn into_element_parts<F, T>(self, cx: &mut ElementContext<'_>, item_parts: F) -> AnyElement
     where
-        F: Fn(&mut ElementContext<'_, H>, &ChartTooltipItemFormatContext) -> T,
-        T: IntoUiElement<H>,
+        F: Fn(&mut ElementContext<'_>, &ChartTooltipItemFormatContext) -> T,
+        T: IntoUiElement,
     {
         self.content.into_element_parts(cx, item_parts)
     }
 
     #[track_caller]
-    pub fn into_element_label_parts<H: UiHost, F, T>(
+    pub fn into_element_label_parts<F, T>(
         self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         label_parts: F,
     ) -> AnyElement
     where
-        F: Fn(&mut ElementContext<'_, H>, &ChartTooltipLabelContext) -> T,
-        T: IntoUiElement<H>,
+        F: Fn(&mut ElementContext<'_>, &ChartTooltipLabelContext) -> T,
+        T: IntoUiElement,
     {
         self.content.into_element_label_parts(cx, label_parts)
     }
 
     #[track_caller]
-    pub fn into_element_parts_with_label<H: UiHost, FL, TL, FI, TI>(
+    pub fn into_element_parts_with_label<FL, TL, FI, TI>(
         self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         label_parts: FL,
         item_parts: FI,
     ) -> AnyElement
     where
-        FL: Fn(&mut ElementContext<'_, H>, &ChartTooltipLabelContext) -> TL,
-        TL: IntoUiElement<H>,
-        FI: Fn(&mut ElementContext<'_, H>, &ChartTooltipItemFormatContext) -> TI,
-        TI: IntoUiElement<H>,
+        FL: Fn(&mut ElementContext<'_>, &ChartTooltipLabelContext) -> TL,
+        TL: IntoUiElement,
+        FI: Fn(&mut ElementContext<'_>, &ChartTooltipItemFormatContext) -> TI,
+        TI: IntoUiElement,
     {
         self.content
             .into_element_parts_with_label(cx, label_parts, item_parts)
@@ -157,7 +152,7 @@ impl ChartLegend {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         self.content.into_element(cx)
     }
 }
@@ -182,7 +177,7 @@ impl ChartStyle {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let _ = (self.id, self.config);
         cx.container(
             ContainerProps {
@@ -214,15 +209,14 @@ pub struct ChartContainer {
     test_id: Option<Arc<str>>,
 }
 
-pub struct ChartContainerBuild<H, B> {
+pub struct ChartContainerBuild<B> {
     container: ChartContainer,
     build: Option<B>,
-    _phantom: PhantomData<fn() -> H>,
 }
 
-impl<H: UiHost, B> ChartContainerBuild<H, B>
+impl<B> ChartContainerBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>) -> AnyElement,
+    B: FnOnce(&mut ElementContext<'_>) -> AnyElement,
 {
     pub fn id(mut self, id: impl Into<Arc<str>>) -> Self {
         self.container = self.container.id(id);
@@ -245,7 +239,7 @@ where
     }
 
     #[track_caller]
-    pub fn into_element(mut self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(mut self, cx: &mut ElementContext<'_>) -> AnyElement {
         let build = self
             .build
             .take()
@@ -254,14 +248,13 @@ where
     }
 }
 
-pub fn chart_container<H: UiHost, F>(config: ChartConfig, f: F) -> ChartContainerBuild<H, F>
+pub fn chart_container<F>(config: ChartConfig, f: F) -> ChartContainerBuild<F>
 where
-    F: FnOnce(&mut ElementContext<'_, H>) -> AnyElement,
+    F: FnOnce(&mut ElementContext<'_>) -> AnyElement,
 {
     ChartContainerBuild {
         container: ChartContainer::new(config),
         build: Some(f),
-        _phantom: PhantomData,
     }
 }
 
@@ -300,10 +293,10 @@ impl ChartContainer {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(
+    pub fn into_element(
         self,
-        cx: &mut ElementContext<'_, H>,
-        child: impl FnOnce(&mut ElementContext<'_, H>) -> AnyElement,
+        cx: &mut ElementContext<'_>,
+        child: impl FnOnce(&mut ElementContext<'_>) -> AnyElement,
     ) -> AnyElement {
         let theme = Theme::global(&*cx.app).snapshot();
         let layout = decl_style::layout_style(&theme, self.layout);
@@ -353,8 +346,8 @@ impl ChartContainer {
     }
 }
 
-fn wrap_panel_semantics<H: UiHost>(
-    _cx: &mut ElementContext<'_, H>,
+fn wrap_panel_semantics(
+    _cx: &mut ElementContext<'_>,
     label: Arc<str>,
     child: AnyElement,
 ) -> AnyElement {
@@ -377,8 +370,8 @@ pub enum ChartTooltipIndicator {
 mod tests {
     use super::*;
 
-    use fret_app::App;
     use fret_core::{AppWindowId, Point, Px, Rect, Size};
+    use fret_runtime::Application;
     use fret_ui::element::{ElementKind, Length, TextProps};
     use std::sync::Mutex;
 
@@ -419,7 +412,7 @@ mod tests {
     #[test]
     fn chart_panel_semantics_stamps_role_without_layout_wrapper() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
@@ -451,7 +444,7 @@ mod tests {
     #[test]
     fn chart_container_installs_context_for_use_chart() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
@@ -486,7 +479,7 @@ mod tests {
     #[test]
     fn chart_container_builder_installs_context_for_use_chart() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
@@ -521,7 +514,7 @@ mod tests {
     #[test]
     fn chart_legend_uses_chart_config_items_when_items_are_omitted() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
@@ -555,7 +548,7 @@ mod tests {
     #[test]
     fn chart_legend_name_key_resolves_config_labels() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
@@ -595,7 +588,7 @@ mod tests {
     #[test]
     fn chart_tooltip_uses_output_model_when_label_and_items_are_omitted() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
@@ -658,7 +651,7 @@ mod tests {
     #[test]
     fn chart_tooltip_label_formatter_transforms_auto_label_and_normalizes_auto_items() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
@@ -720,7 +713,7 @@ mod tests {
     #[test]
     fn chart_tooltip_formatter_customizes_item_suffix_and_row_width() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
@@ -777,7 +770,7 @@ mod tests {
     #[test]
     fn chart_tooltip_into_element_parts_renders_custom_row_children() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
@@ -833,7 +826,7 @@ mod tests {
     #[test]
     fn chart_tooltip_into_element_label_parts_renders_custom_header_children() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
@@ -877,7 +870,7 @@ mod tests {
     #[test]
     fn chart_tooltip_label_key_uses_chart_config_entry() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
@@ -913,7 +906,7 @@ mod tests {
     #[test]
     fn chart_tooltip_name_key_uses_item_metadata_to_resolve_config() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
@@ -1309,42 +1302,42 @@ impl ChartTooltipItemFormatter {
     }
 }
 
-trait ChartTooltipLabelPartsRenderer<H: UiHost> {
+trait ChartTooltipLabelPartsRenderer {
     fn render_label_parts(
         &self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         context: &ChartTooltipLabelContext,
     ) -> AnyElement;
 }
 
-impl<H: UiHost, F> ChartTooltipLabelPartsRenderer<H> for F
+impl<F> ChartTooltipLabelPartsRenderer for F
 where
-    F: Fn(&mut ElementContext<'_, H>, &ChartTooltipLabelContext) -> AnyElement,
+    F: Fn(&mut ElementContext<'_>, &ChartTooltipLabelContext) -> AnyElement,
 {
     fn render_label_parts(
         &self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         context: &ChartTooltipLabelContext,
     ) -> AnyElement {
         (self)(cx, context)
     }
 }
 
-trait ChartTooltipItemPartsRenderer<H: UiHost> {
+trait ChartTooltipItemPartsRenderer {
     fn render_item_parts(
         &self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         context: &ChartTooltipItemFormatContext,
     ) -> AnyElement;
 }
 
-impl<H: UiHost, F> ChartTooltipItemPartsRenderer<H> for F
+impl<F> ChartTooltipItemPartsRenderer for F
 where
-    F: Fn(&mut ElementContext<'_, H>, &ChartTooltipItemFormatContext) -> AnyElement,
+    F: Fn(&mut ElementContext<'_>, &ChartTooltipItemFormatContext) -> AnyElement,
 {
     fn render_item_parts(
         &self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         context: &ChartTooltipItemFormatContext,
     ) -> AnyElement {
         (self)(cx, context)
@@ -1484,73 +1477,69 @@ impl ChartTooltipContent {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         self.into_element_with_parts(cx, None, None)
     }
 
     #[track_caller]
-    pub fn into_element_parts<H: UiHost, F, T>(
-        self,
-        cx: &mut ElementContext<'_, H>,
-        item_parts: F,
-    ) -> AnyElement
+    pub fn into_element_parts<F, T>(self, cx: &mut ElementContext<'_>, item_parts: F) -> AnyElement
     where
-        F: Fn(&mut ElementContext<'_, H>, &ChartTooltipItemFormatContext) -> T,
-        T: IntoUiElement<H>,
+        F: Fn(&mut ElementContext<'_>, &ChartTooltipItemFormatContext) -> T,
+        T: IntoUiElement,
     {
         let render_item_parts =
-            move |cx: &mut ElementContext<'_, H>, context: &ChartTooltipItemFormatContext| {
+            move |cx: &mut ElementContext<'_>, context: &ChartTooltipItemFormatContext| {
                 item_parts(cx, context).into_element(cx)
             };
         self.into_element_with_parts(cx, None, Some(&render_item_parts))
     }
 
     #[track_caller]
-    pub fn into_element_label_parts<H: UiHost, F, T>(
+    pub fn into_element_label_parts<F, T>(
         self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         label_parts: F,
     ) -> AnyElement
     where
-        F: Fn(&mut ElementContext<'_, H>, &ChartTooltipLabelContext) -> T,
-        T: IntoUiElement<H>,
+        F: Fn(&mut ElementContext<'_>, &ChartTooltipLabelContext) -> T,
+        T: IntoUiElement,
     {
         let render_label_parts =
-            move |cx: &mut ElementContext<'_, H>, context: &ChartTooltipLabelContext| {
+            move |cx: &mut ElementContext<'_>, context: &ChartTooltipLabelContext| {
                 label_parts(cx, context).into_element(cx)
             };
         self.into_element_with_parts(cx, Some(&render_label_parts), None)
     }
 
     #[track_caller]
-    pub fn into_element_parts_with_label<H: UiHost, FL, TL, FI, TI>(
+    pub fn into_element_parts_with_label<FL, TL, FI, TI>(
         self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         label_parts: FL,
         item_parts: FI,
     ) -> AnyElement
     where
-        FL: Fn(&mut ElementContext<'_, H>, &ChartTooltipLabelContext) -> TL,
-        TL: IntoUiElement<H>,
-        FI: Fn(&mut ElementContext<'_, H>, &ChartTooltipItemFormatContext) -> TI,
-        TI: IntoUiElement<H>,
+        FL: Fn(&mut ElementContext<'_>, &ChartTooltipLabelContext) -> TL,
+        TL: IntoUiElement,
+        FI: Fn(&mut ElementContext<'_>, &ChartTooltipItemFormatContext) -> TI,
+        TI: IntoUiElement,
     {
         let render_label_parts =
-            move |cx: &mut ElementContext<'_, H>, context: &ChartTooltipLabelContext| {
+            move |cx: &mut ElementContext<'_>, context: &ChartTooltipLabelContext| {
                 label_parts(cx, context).into_element(cx)
             };
         let render_item_parts =
-            move |cx: &mut ElementContext<'_, H>, context: &ChartTooltipItemFormatContext| {
+            move |cx: &mut ElementContext<'_>, context: &ChartTooltipItemFormatContext| {
                 item_parts(cx, context).into_element(cx)
             };
         self.into_element_with_parts(cx, Some(&render_label_parts), Some(&render_item_parts))
     }
 
-    fn into_element_with_parts<H: UiHost>(
+    fn into_element_with_parts(
         self,
-        cx: &mut ElementContext<'_, H>,
-        label_parts: Option<&dyn ChartTooltipLabelPartsRenderer<H>>,
-        item_parts: Option<&dyn ChartTooltipItemPartsRenderer<H>>,
+        cx: &mut ElementContext<'_>,
+        label_parts: Option<&dyn ChartTooltipLabelPartsRenderer>,
+        item_parts: Option<&dyn ChartTooltipItemPartsRenderer>,
     ) -> AnyElement {
         let Self {
             label,
@@ -2265,7 +2254,7 @@ impl ChartLegendContent {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).snapshot();
         let text_xs_line_height = theme
             .metric_by_key(theme_tokens::metric::COMPONENT_TEXT_XS_LINE_HEIGHT)

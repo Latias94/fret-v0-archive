@@ -2043,18 +2043,18 @@ fn web_vs_fret_layout_calendar_14_hover_day_background_matches_web() {
     );
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
         &mut app,
         fret_ui_shadcn::facade::themes::ShadcnBaseColor::Neutral,
         fret_ui_shadcn::facade::themes::ShadcnColorScheme::Light,
     );
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices::default();
 
-    let render = |cx: &mut fret_ui::ElementContext<'_, App>| {
+    let render = |cx: &mut fret_ui::ElementContext<'_>| {
         use fret_ui_headless::calendar::CalendarMonth;
 
         let theme = Theme::global(&*cx.app).clone();
@@ -2292,18 +2292,18 @@ fn web_vs_fret_layout_calendar_14_vp375x320_hover_day_background_matches_web() {
     );
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
         &mut app,
         fret_ui_shadcn::facade::themes::ShadcnBaseColor::Neutral,
         fret_ui_shadcn::facade::themes::ShadcnColorScheme::Light,
     );
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices::default();
 
-    let render = |cx: &mut fret_ui::ElementContext<'_, App>| {
+    let render = |cx: &mut fret_ui::ElementContext<'_>| {
         use fret_ui_headless::calendar::CalendarMonth;
 
         let theme = Theme::global(&*cx.app).clone();
@@ -3050,7 +3050,7 @@ fn web_vs_fret_layout_calendar_22_open_background_matches_web() {
     );
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
 
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
         &mut app,
@@ -3066,7 +3066,7 @@ fn web_vs_fret_layout_calendar_22_open_background_matches_web() {
 
     let calendar_bg: Rc<Cell<Option<fret_core::Color>>> = Rc::new(Cell::new(None));
     let calendar_bg_for_render = calendar_bg.clone();
-    let render = move |cx: &mut fret_ui::ElementContext<'_, App>| {
+    let render = move |cx: &mut fret_ui::ElementContext<'_>| {
         use fret_ui_kit::{LengthRefinement, Space};
 
         let popover = shadcn::Popover::from_open(open.clone()).align(shadcn::PopoverAlign::Start);
@@ -3111,7 +3111,7 @@ fn web_vs_fret_layout_calendar_22_open_background_matches_web() {
         )]
     };
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices::default();
     for frame in 1..=2 {
@@ -3148,7 +3148,7 @@ fn web_vs_fret_layout_calendar_background_transparent_in_card_content_scope() {
     );
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
 
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
         &mut app,
@@ -3164,7 +3164,7 @@ fn web_vs_fret_layout_calendar_background_transparent_in_card_content_scope() {
 
     let calendar_bg: Rc<Cell<Option<fret_core::Color>>> = Rc::new(Cell::new(None));
     let calendar_bg_for_render = calendar_bg.clone();
-    let render = move |cx: &mut fret_ui::ElementContext<'_, App>| {
+    let render = move |cx: &mut fret_ui::ElementContext<'_>| {
         let calendar_bg = calendar_bg_for_render.clone();
         let month_model = month_model.clone();
         let selected = selected.clone();
@@ -3196,7 +3196,7 @@ fn web_vs_fret_layout_calendar_background_transparent_in_card_content_scope() {
         ]
     };
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices::default();
 

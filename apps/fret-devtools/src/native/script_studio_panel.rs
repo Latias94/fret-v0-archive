@@ -1,7 +1,6 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use fret_app::{App, Effect};
 use fret_core::Px;
 use fret_diag_protocol::{UiActionScriptV1, UiActionScriptV2};
 use fret_runtime::Model;
@@ -20,7 +19,7 @@ use super::script_studio;
 use super::ui_primitives::{diag_card, text_blob};
 
 pub(super) fn center_panel(
-    cx: &mut ElementContext<'_, App>,
+    cx: &mut ElementContext<'_>,
     theme: fret_ui::ThemeSnapshot,
     st: &State,
 ) -> AnyElement {
@@ -390,39 +389,37 @@ pub(super) fn center_panel(
         let loaded_path_for_activate = st.loaded_script_path.clone();
         let log_lines_for_activate = st.log_lines.clone();
 
-        let on_activate: fret_ui::action::OnActivate = Arc::new(move |host, action_cx, _reason| {
+        let on_activate: fret_ui::action::OnActivate = Arc::new(move |action_cx, _reason| {
             let text = match std::fs::read_to_string(&path_for_activate) {
                 Ok(text) => text,
                 Err(err) => {
                     let line = format!("script load failed: {err}");
-                    let _ = host.models_mut().update(&log_lines_for_activate, |v| {
+                    let _ = action_cx.update_model(&log_lines_for_activate, |v| {
                         v.push(Arc::<str>::from(line));
                         if v.len() > 2000 {
                             let drain = v.len().saturating_sub(2000);
                             v.drain(0..drain);
                         }
                     });
-                    host.request_redraw(action_cx.window);
+                    action_cx.request_redraw();
                     return;
                 }
             };
 
-            let _ = host.models_mut().update(&script_text_for_activate, |v| {
+            let _ = action_cx.update_model(&script_text_for_activate, |v| {
                 *v = text;
             });
-            let _ = host.models_mut().update(&loaded_origin_for_activate, |v| {
+            let _ = action_cx.update_model(&loaded_origin_for_activate, |v| {
                 *v = Some(origin_for_activate)
             });
-            let _ = host.models_mut().update(&loaded_path_for_activate, |v| {
+            let _ = action_cx.update_model(&loaded_path_for_activate, |v| {
                 *v = Some(Arc::<str>::from(
                     path_for_activate.to_string_lossy().to_string(),
                 ))
             });
 
-            host.request_redraw(action_cx.window);
-            host.push_effect(fret_runtime::Effect::RequestAnimationFrame(
-                action_cx.window,
-            ));
+            action_cx.request_redraw();
+            action_cx.request_animation_frame();
         });
 
         script_rows.push(
@@ -457,18 +454,12 @@ pub(super) fn center_panel(
         let step_value = t.step.clone();
         let label = t.label;
 
-        let on_activate: fret_ui::action::OnActivate = Arc::new(move |host, action_cx, _reason| {
-            let index_text = host
-                .models_mut()
-                .read(&insert_index_model, |v: &String| v.clone())
-                .ok()
+        let on_activate: fret_ui::action::OnActivate = Arc::new(move |action_cx, _reason| {
+            let index_text = action_cx.read_model(&insert_index_model, |v: &String| v.clone())
                 .unwrap_or_default();
             let index = index_text.trim().parse::<usize>().ok();
 
-            let current = host
-                .models_mut()
-                .read(&script_text_model, |v: &String| v.clone())
-                .ok()
+            let current = action_cx.read_model(&script_text_model, |v: &String| v.clone())
                 .unwrap_or_default();
 
             let len_before = script_steps_len(&current).unwrap_or(0);
@@ -482,14 +473,14 @@ pub(super) fn center_panel(
 
             match updated {
                 Ok(text) => {
-                    let _ = host.models_mut().update(&script_text_model, |v| *v = text);
+                    let _ = action_cx.update_model(&script_text_model, |v| *v = text);
                     if let Some(suffix) = primary_pointer_suffix_for_step_json(&step_value) {
                         let ptr = format!("/steps/{inserted_index}{suffix}");
-                        let _ = host.models_mut().update(&pointer_model, |v| *v = ptr);
+                        let _ = action_cx.update_model(&pointer_model, |v| *v = ptr);
                     }
                 }
                 Err(err) => {
-                    let _ = host.models_mut().update(&log_lines, |v| {
+                    let _ = action_cx.update_model(&log_lines, |v| {
                         v.push(Arc::<str>::from(format!(
                             "insert step failed ({label}): {err}"
                         )));
@@ -501,8 +492,8 @@ pub(super) fn center_panel(
                 }
             }
 
-            host.request_redraw(action_cx.window);
-            host.push_effect(Effect::RequestAnimationFrame(action_cx.window));
+            action_cx.request_redraw();
+            action_cx.request_animation_frame();
         });
 
         step_buttons.push(
@@ -527,12 +518,10 @@ pub(super) fn center_panel(
                 let p_value = p.clone();
                 let p_label = p.clone();
                 let on_activate: fret_ui::action::OnActivate =
-                    Arc::new(move |host, action_cx, _reason| {
-                        let _ = host
-                            .models_mut()
-                            .update(&pointer_model, |v| *v = p_value.clone());
-                        host.request_redraw(action_cx.window);
-                        host.push_effect(Effect::RequestAnimationFrame(action_cx.window));
+                    Arc::new(move |action_cx, _reason| {
+                        let _ = action_cx.update_model(&pointer_model, |v| *v = p_value.clone());
+                        action_cx.request_redraw();
+                        action_cx.request_animation_frame();
                     });
                 out.push(
                     shadcn::Button::new(p_label)
@@ -583,26 +572,20 @@ pub(super) fn center_panel(
         let pointer_model = st.script_apply_pointer.clone();
         let log_lines = st.log_lines.clone();
         let selector_value = selector_value.clone();
-        let on_activate: fret_ui::action::OnActivate = Arc::new(move |host, action_cx, _reason| {
-            let pointer = host
-                .models_mut()
-                .read(&pointer_model, |v: &String| v.clone())
-                .ok()
+        let on_activate: fret_ui::action::OnActivate = Arc::new(move |action_cx, _reason| {
+            let pointer = action_cx.read_model(&pointer_model, |v: &String| v.clone())
                 .unwrap_or_default();
             if pointer.trim().is_empty() {
-                let _ = host.models_mut().update(&log_lines, |v| {
+                let _ = action_cx.update_model(&log_lines, |v| {
                     v.push(Arc::<str>::from(
                         "apply selector refused (empty json pointer)",
                     ));
                 });
-                host.request_redraw(action_cx.window);
+                action_cx.request_redraw();
                 return;
             }
 
-            let current = host
-                .models_mut()
-                .read(&script_text_model, |v: &String| v.clone())
-                .ok()
+            let current = action_cx.read_model(&script_text_model, |v: &String| v.clone())
                 .unwrap_or_default();
             match script_studio::apply_json_value_to_json_pointer(
                 &current,
@@ -610,32 +593,25 @@ pub(super) fn center_panel(
                 selector_value.clone(),
             ) {
                 Ok(updated) => {
-                    let _ = host
-                        .models_mut()
-                        .update(&script_text_model, |v| *v = updated);
+                    let _ = action_cx.update_model(&script_text_model, |v| *v = updated);
                 }
                 Err(err) => {
-                    let _ = host.models_mut().update(&log_lines, |v| {
+                    let _ = action_cx.update_model(&log_lines, |v| {
                         v.push(Arc::<str>::from(format!("apply selector failed: {err}")));
                     });
                 }
             }
-            host.request_redraw(action_cx.window);
-            host.push_effect(Effect::RequestAnimationFrame(action_cx.window));
+            action_cx.request_redraw();
+            action_cx.request_animation_frame();
         });
         on_activate
     };
 
     let selector_copy = {
         let selector_json = selector_json.clone();
-        let on_activate: fret_ui::action::OnActivate = Arc::new(move |host, action_cx, _reason| {
-            let token = host.next_clipboard_token();
-            host.push_effect(Effect::ClipboardWriteText {
-                window: action_cx.window,
-                token,
-                text: selector_json.clone(),
-            });
-            host.request_redraw(action_cx.window);
+        let on_activate: fret_ui::action::OnActivate = Arc::new(move |action_cx, _reason| {
+            action_cx.write_clipboard_text(selector_json.clone());
+            action_cx.request_redraw();
         });
         on_activate
     };
@@ -716,26 +692,20 @@ pub(super) fn center_panel(
         let pointer_model = st.script_apply_pointer.clone();
         let log_lines = st.log_lines.clone();
         let predicate_value = predicate_value.clone();
-        let on_activate: fret_ui::action::OnActivate = Arc::new(move |host, action_cx, _reason| {
-            let pointer = host
-                .models_mut()
-                .read(&pointer_model, |v: &String| v.clone())
-                .ok()
+        let on_activate: fret_ui::action::OnActivate = Arc::new(move |action_cx, _reason| {
+            let pointer = action_cx.read_model(&pointer_model, |v: &String| v.clone())
                 .unwrap_or_default();
             if pointer.trim().is_empty() {
-                let _ = host.models_mut().update(&log_lines, |v| {
+                let _ = action_cx.update_model(&log_lines, |v| {
                     v.push(Arc::<str>::from(
                         "apply predicate refused (empty json pointer)",
                     ));
                 });
-                host.request_redraw(action_cx.window);
+                action_cx.request_redraw();
                 return;
             }
 
-            let current = host
-                .models_mut()
-                .read(&script_text_model, |v: &String| v.clone())
-                .ok()
+            let current = action_cx.read_model(&script_text_model, |v: &String| v.clone())
                 .unwrap_or_default();
             match script_studio::apply_json_value_to_json_pointer(
                 &current,
@@ -743,32 +713,25 @@ pub(super) fn center_panel(
                 predicate_value.clone(),
             ) {
                 Ok(updated) => {
-                    let _ = host
-                        .models_mut()
-                        .update(&script_text_model, |v| *v = updated);
+                    let _ = action_cx.update_model(&script_text_model, |v| *v = updated);
                 }
                 Err(err) => {
-                    let _ = host.models_mut().update(&log_lines, |v| {
+                    let _ = action_cx.update_model(&log_lines, |v| {
                         v.push(Arc::<str>::from(format!("apply predicate failed: {err}")));
                     });
                 }
             }
-            host.request_redraw(action_cx.window);
-            host.push_effect(Effect::RequestAnimationFrame(action_cx.window));
+            action_cx.request_redraw();
+            action_cx.request_animation_frame();
         });
         on_activate
     };
 
     let predicate_copy = {
         let predicate_json = predicate_json.clone();
-        let on_activate: fret_ui::action::OnActivate = Arc::new(move |host, action_cx, _reason| {
-            let token = host.next_clipboard_token();
-            host.push_effect(Effect::ClipboardWriteText {
-                window: action_cx.window,
-                token,
-                text: predicate_json.clone(),
-            });
-            host.request_redraw(action_cx.window);
+        let on_activate: fret_ui::action::OnActivate = Arc::new(move |action_cx, _reason| {
+            action_cx.write_clipboard_text(predicate_json.clone());
+            action_cx.request_redraw();
         });
         on_activate
     };
@@ -1426,7 +1389,7 @@ fn step_templates_for_schema(schema_version: u32) -> Vec<StepTemplate> {
     v2
 }
 
-fn selector_fields(cx: &mut ElementContext<'_, App>, st: &State, kind: &str) -> AnyElement {
+fn selector_fields(cx: &mut ElementContext<'_>, st: &State, kind: &str) -> AnyElement {
     let test_id = shadcn::Input::new(st.script_selector_test_id.clone())
         .a11y_label("test_id")
         .placeholder("button.ok")
@@ -1478,7 +1441,7 @@ fn selector_fields(cx: &mut ElementContext<'_, App>, st: &State, kind: &str) -> 
 }
 
 fn selector_value_from_models(
-    cx: &mut ElementContext<'_, App>,
+    cx: &mut ElementContext<'_>,
     st: &State,
     kind: &str,
 ) -> serde_json::Value {
@@ -1541,7 +1504,7 @@ fn selector_value_from_models(
     }
 }
 
-fn predicate_fields(cx: &mut ElementContext<'_, App>, st: &State, kind: &str) -> AnyElement {
+fn predicate_fields(cx: &mut ElementContext<'_>, st: &State, kind: &str) -> AnyElement {
     let role = shadcn::Input::new(st.script_predicate_role.clone())
         .a11y_label("role")
         .placeholder("button")
@@ -1661,7 +1624,7 @@ fn predicate_fields(cx: &mut ElementContext<'_, App>, st: &State, kind: &str) ->
 }
 
 fn predicate_value_from_models(
-    cx: &mut ElementContext<'_, App>,
+    cx: &mut ElementContext<'_>,
     st: &State,
     kind: &str,
     selector: serde_json::Value,
@@ -1826,7 +1789,7 @@ fn predicate_value_from_models(
     }
 }
 
-fn parse_f32_model(cx: &mut ElementContext<'_, App>, m: &Model<String>) -> f32 {
+fn parse_f32_model(cx: &mut ElementContext<'_>, m: &Model<String>) -> f32 {
     cx.app
         .models()
         .read(m, |v| v.trim().parse::<f32>().ok())
@@ -1835,7 +1798,7 @@ fn parse_f32_model(cx: &mut ElementContext<'_, App>, m: &Model<String>) -> f32 {
         .unwrap_or(0.0)
 }
 
-fn parse_u32_model(cx: &mut ElementContext<'_, App>, m: &Model<String>) -> u32 {
+fn parse_u32_model(cx: &mut ElementContext<'_>, m: &Model<String>) -> u32 {
     cx.app
         .models()
         .read(m, |v| v.trim().parse::<u32>().ok())

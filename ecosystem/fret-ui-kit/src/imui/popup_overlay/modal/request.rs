@@ -1,7 +1,7 @@
 use crate::primitives::dismissable_layer::OnDismissRequest;
 use fret_runtime::Model;
 use fret_ui::element::AnyElement;
-use fret_ui::{ElementContext, GlobalElementId, UiHost};
+use fret_ui::{ElementContext, GlobalElementId};
 
 use crate::{OverlayController, OverlayPresence, OverlayRequest};
 
@@ -19,8 +19,8 @@ pub(super) struct PopupModalOverlayRequestInput {
     pub(super) initial_focus: Option<GlobalElementId>,
 }
 
-pub(super) fn popup_modal_overlay_target<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn popup_modal_overlay_target(
+    cx: &mut ElementContext<'_>,
     id: &str,
 ) -> PopupModalOverlayTarget {
     let overlay_key = format!("fret-ui-kit.imui.popup_modal.overlay.{id}");
@@ -32,8 +32,8 @@ pub(super) fn popup_modal_overlay_target<H: UiHost>(
     }
 }
 
-pub(super) fn request_popup_modal_overlay<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn request_popup_modal_overlay(
+    cx: &mut ElementContext<'_>,
     input: PopupModalOverlayRequestInput,
 ) {
     let PopupModalOverlayRequestInput {

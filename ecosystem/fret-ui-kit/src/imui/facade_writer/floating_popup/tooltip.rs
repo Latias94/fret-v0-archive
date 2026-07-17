@@ -1,7 +1,7 @@
 use super::*;
 
 pub(in crate::imui::facade_writer) fn tooltip_text_with_options<
-    H: UiHost,
+    H,
     W: UiWriterImUiFacadeExt<H> + ?Sized,
 >(
     ui: &mut W,
@@ -14,7 +14,7 @@ pub(in crate::imui::facade_writer) fn tooltip_text_with_options<
 }
 
 pub(in crate::imui::facade_writer) fn tooltip_with_options<
-    H: UiHost,
+    H,
     W: UiWriterImUiFacadeExt<H> + ?Sized,
 >(
     ui: &mut W,

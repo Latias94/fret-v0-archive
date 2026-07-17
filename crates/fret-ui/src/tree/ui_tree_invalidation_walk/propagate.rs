@@ -1,19 +1,19 @@
 use super::super::*;
 
-impl<H: UiHost> UiTree<H> {
+impl UiTree {
     /// Convenience helper for single-window/single-tree setups.
     ///
     /// This drains pending model changes from the host and immediately propagates them into the
     /// tree. Multi-window runtimes should drain `take_changed_models()` once per frame and fan the
     /// resulting list out to each window's [`UiTree`] instead.
-    pub fn propagate_pending_model_changes(&mut self, app: &mut H) -> bool {
+    pub fn propagate_pending_model_changes(&mut self, app: &mut fret_runtime::Application) -> bool {
         let changed = app.take_changed_models();
         self.propagate_model_changes(app, &changed)
     }
 
     fn propagate_observation_masks(
         &mut self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         masks: impl IntoIterator<Item = (ObservationSubscriber, ObservationMask)>,
         source: UiDebugInvalidationSource,
     ) -> bool {
@@ -80,7 +80,11 @@ impl<H: UiHost> UiTree<H> {
         did_invalidate
     }
 
-    fn propagate_model_changes_from_elements(&mut self, app: &mut H, changed: &[ModelId]) -> bool {
+    fn propagate_model_changes_from_elements(
+        &mut self,
+        app: &mut fret_runtime::Application,
+        changed: &[ModelId],
+    ) -> bool {
         let Some(window) = self.window else {
             return false;
         };
@@ -128,7 +132,11 @@ impl<H: UiHost> UiTree<H> {
         self.propagate_observation_masks(app, combined, UiDebugInvalidationSource::ModelChange)
     }
 
-    fn propagate_global_changes_from_elements(&mut self, app: &mut H, changed: &[TypeId]) -> bool {
+    fn propagate_global_changes_from_elements(
+        &mut self,
+        app: &mut fret_runtime::Application,
+        changed: &[TypeId],
+    ) -> bool {
         let Some(window) = self.window else {
             return false;
         };
@@ -176,7 +184,11 @@ impl<H: UiHost> UiTree<H> {
         self.propagate_observation_masks(app, combined, UiDebugInvalidationSource::GlobalChange)
     }
 
-    pub fn propagate_model_changes(&mut self, app: &mut H, changed: &[ModelId]) -> bool {
+    pub fn propagate_model_changes(
+        &mut self,
+        app: &mut fret_runtime::Application,
+        changed: &[ModelId],
+    ) -> bool {
         if changed.is_empty() {
             return false;
         }
@@ -193,8 +205,8 @@ impl<H: UiHost> UiTree<H> {
 
         if changed.len() == 1 {
             let model = changed[0];
-            let layout_nodes = self.observed_in_layout.by_model.get(&model);
-            let paint_nodes = self.observed_in_paint.by_model.get(&model);
+            let layout_nodes = self.observed_in_layout.by_id.get(&model);
+            let paint_nodes = self.observed_in_paint.by_id.get(&model);
             if let (Some(nodes), None) | (None, Some(nodes)) = (layout_nodes, paint_nodes) {
                 // Copy out the observations so we don't hold a borrow across the invalidation walk.
                 let masks: Vec<(ObservationSubscriber, ObservationMask)> =
@@ -226,10 +238,10 @@ impl<H: UiHost> UiTree<H> {
         // thousands of observation edges.
         let mut combined_capacity = 0usize;
         for &model in changed {
-            if let Some(nodes) = self.observed_in_layout.by_model.get(&model) {
+            if let Some(nodes) = self.observed_in_layout.by_id.get(&model) {
                 combined_capacity = combined_capacity.saturating_add(nodes.len());
             }
-            if let Some(nodes) = self.observed_in_paint.by_model.get(&model) {
+            if let Some(nodes) = self.observed_in_paint.by_id.get(&model) {
                 combined_capacity = combined_capacity.saturating_add(nodes.len());
             }
         }
@@ -241,7 +253,7 @@ impl<H: UiHost> UiTree<H> {
         let mut unobserved_models = 0usize;
         for &model in changed {
             let mut edges = 0usize;
-            if let Some(nodes) = self.observed_in_layout.by_model.get(&model) {
+            if let Some(nodes) = self.observed_in_layout.by_id.get(&model) {
                 observation_edges_scanned = observation_edges_scanned.saturating_add(nodes.len());
                 edges = edges.saturating_add(nodes.len());
                 for (&subscriber, &mask) in nodes {
@@ -251,7 +263,7 @@ impl<H: UiHost> UiTree<H> {
                         .or_insert(mask);
                 }
             }
-            if let Some(nodes) = self.observed_in_paint.by_model.get(&model) {
+            if let Some(nodes) = self.observed_in_paint.by_id.get(&model) {
                 observation_edges_scanned = observation_edges_scanned.saturating_add(nodes.len());
                 edges = edges.saturating_add(nodes.len());
                 for (&subscriber, &mask) in nodes {
@@ -305,7 +317,11 @@ impl<H: UiHost> UiTree<H> {
         did_invalidate
     }
 
-    pub fn propagate_global_changes(&mut self, app: &mut H, changed: &[TypeId]) -> bool {
+    pub fn propagate_global_changes(
+        &mut self,
+        app: &mut fret_runtime::Application,
+        changed: &[TypeId],
+    ) -> bool {
         if changed.is_empty() {
             return false;
         }
@@ -322,8 +338,8 @@ impl<H: UiHost> UiTree<H> {
 
         if changed.len() == 1 {
             let global = changed[0];
-            let layout_nodes = self.observed_globals_in_layout.by_global.get(&global);
-            let paint_nodes = self.observed_globals_in_paint.by_global.get(&global);
+            let layout_nodes = self.observed_globals_in_layout.by_id.get(&global);
+            let paint_nodes = self.observed_globals_in_paint.by_id.get(&global);
             if let (Some(nodes), None) | (None, Some(nodes)) = (layout_nodes, paint_nodes) {
                 // Copy out the observations so we don't hold a borrow across the invalidation walk.
                 let masks: Vec<(ObservationSubscriber, ObservationMask)> =
@@ -350,10 +366,10 @@ impl<H: UiHost> UiTree<H> {
         // thousands of observation edges.
         let mut combined_capacity = 0usize;
         for &global in changed {
-            if let Some(nodes) = self.observed_globals_in_layout.by_global.get(&global) {
+            if let Some(nodes) = self.observed_globals_in_layout.by_id.get(&global) {
                 combined_capacity = combined_capacity.saturating_add(nodes.len());
             }
-            if let Some(nodes) = self.observed_globals_in_paint.by_global.get(&global) {
+            if let Some(nodes) = self.observed_globals_in_paint.by_id.get(&global) {
                 combined_capacity = combined_capacity.saturating_add(nodes.len());
             }
         }
@@ -365,7 +381,7 @@ impl<H: UiHost> UiTree<H> {
         let mut unobserved_globals = 0usize;
         for &global in changed {
             let mut edges = 0usize;
-            if let Some(nodes) = self.observed_globals_in_layout.by_global.get(&global) {
+            if let Some(nodes) = self.observed_globals_in_layout.by_id.get(&global) {
                 observation_edges_scanned = observation_edges_scanned.saturating_add(nodes.len());
                 edges = edges.saturating_add(nodes.len());
                 for (&subscriber, &mask) in nodes {
@@ -375,7 +391,7 @@ impl<H: UiHost> UiTree<H> {
                         .or_insert(mask);
                 }
             }
-            if let Some(nodes) = self.observed_globals_in_paint.by_global.get(&global) {
+            if let Some(nodes) = self.observed_globals_in_paint.by_id.get(&global) {
                 observation_edges_scanned = observation_edges_scanned.saturating_add(nodes.len());
                 edges = edges.saturating_add(nodes.len());
                 for (&subscriber, &mask) in nodes {

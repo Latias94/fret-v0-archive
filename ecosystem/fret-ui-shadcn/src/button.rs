@@ -6,10 +6,10 @@ use fret_core::{
     TextFontFeatureSetting, TextStyle,
 };
 use fret_icons::IconId;
-use fret_runtime::{CommandId, Effect};
+use fret_runtime::CommandId;
 use fret_ui::action::{OnActivate, OnHoverChange};
 use fret_ui::element::{AnyElement, PressableA11y, PressableKeyActivation, PressableProps};
-use fret_ui::{ElementContext, Theme, ThemeNamedColorKey, ThemeSnapshot, UiHost};
+use fret_ui::{ElementContext, Theme, ThemeNamedColorKey, ThemeSnapshot};
 use fret_ui_kit::command::ElementCommandGatingExt as _;
 use fret_ui_kit::declarative::action_hooks::ActionHooksExt as _;
 use fret_ui_kit::declarative::chrome::control_chrome_pressable_with_id_props;
@@ -107,12 +107,12 @@ fn open_url_on_activate(
     target: Option<Arc<str>>,
     rel: Option<Arc<str>>,
 ) -> OnActivate {
-    Arc::new(move |host, _acx, _reason| {
-        host.push_effect(Effect::OpenUrl {
-            url: url.to_string(),
-            target: target.as_ref().map(|v| v.to_string()),
-            rel: rel.as_ref().map(|v| v.to_string()),
-        });
+    Arc::new(move |action_cx, _reason| {
+        action_cx.open_url(
+            url.to_string(),
+            target.as_ref().map(|v| v.to_string()),
+            rel.as_ref().map(|v| v.to_string()),
+        );
     })
 }
 
@@ -443,8 +443,8 @@ pub(crate) fn button_text_style(theme: &Theme, size: ButtonSize) -> TextStyle {
     style
 }
 
-fn button_label_text<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn button_label_text(
+    cx: &mut ElementContext<'_>,
     label: Arc<str>,
     text_style: TextStyle,
     fg: ColorRef,
@@ -879,7 +879,7 @@ impl Button {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         cx.scope(|cx| {
             let theme = Theme::global(&*cx.app).snapshot();
             let dir = crate::direction::use_direction(cx, None);
@@ -1272,7 +1272,7 @@ impl Button {
                     ..Default::default()
                 };
 
-                let content_children = move |cx: &mut ElementContext<'_, H>| {
+                let content_children = move |cx: &mut ElementContext<'_>| {
                     current_color::scope_children(cx, fg.clone(), |cx| {
                         let gap = if is_icon {
                             Space::N0
@@ -1419,12 +1419,12 @@ mod tests {
     use super::*;
     use crate::spinner::Spinner;
 
-    use fret_app::App;
     use fret_core::{
         AppWindowId, MouseButton, MouseButtons, PathCommand, PathConstraints, PathId, PathMetrics,
         PathService, PathStyle, Point, Px, Rect, Scene, SceneOp, Size as CoreSize, SvgId,
         SvgService, TextBlobId, TextConstraints, TextMetrics, TextService,
     };
+    use fret_runtime::Application;
     use fret_runtime::{
         CommandMeta, CommandScope, WindowCommandActionAvailabilityService,
         WindowCommandEnabledService, WindowCommandGatingService, WindowCommandGatingSnapshot,
@@ -1532,8 +1532,8 @@ mod tests {
     #[test]
     fn outline_icon_button_shadow_and_ring_follow_rounded_full() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         crate::shadcn_themes::apply_shadcn_new_york(
@@ -1592,8 +1592,8 @@ mod tests {
     #[test]
     fn disabled_button_emits_opacity_stack_ops() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let bounds = Rect::new(
@@ -1627,7 +1627,7 @@ mod tests {
     #[test]
     fn disabled_button_is_not_focusable() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
@@ -1669,7 +1669,7 @@ mod tests {
 
     #[test]
     fn icon_button_sizes_apply_min_dimensions() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let window = AppWindowId::default();
 
         let (expected_sm, expected_md, expected_lg) = {
@@ -1686,7 +1686,7 @@ mod tests {
             CoreSize::new(Px(400.0), Px(200.0)),
         );
 
-        let icon_stub = |cx: &mut fret_ui::ElementContext<'_, App>| {
+        let icon_stub = |cx: &mut fret_ui::ElementContext<'_>| {
             cx.container(
                 ContainerProps {
                     layout: LayoutStyle {
@@ -1727,7 +1727,7 @@ mod tests {
 
     #[test]
     fn button_padding_x_compacts_when_icon_present() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let window = AppWindowId::default();
         let theme = Theme::global(&app).snapshot();
 
@@ -1783,7 +1783,7 @@ mod tests {
 
     #[test]
     fn default_size_icon_only_button_keeps_compact_inline_padding() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let window = AppWindowId::default();
         let theme = Theme::global(&app).snapshot();
 
@@ -1832,7 +1832,7 @@ mod tests {
 
     #[test]
     fn button_inline_slot_padding_compacts_only_the_occupied_inline_side() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let window = AppWindowId::default();
         let theme = Theme::global(&app).snapshot();
 
@@ -1895,7 +1895,7 @@ mod tests {
 
     #[test]
     fn button_default_layout_does_not_flex_shrink() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let window = AppWindowId::default();
 
         let bounds = Rect::new(
@@ -1997,7 +1997,7 @@ mod tests {
 
     #[test]
     fn button_inline_slots_preserve_label_and_flip_order_in_rtl() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let window = AppWindowId::default();
 
         let bounds = Rect::new(
@@ -2038,7 +2038,7 @@ mod tests {
 
     #[test]
     fn button_default_label_uses_shared_button_label_role() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let window = AppWindowId::default();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
@@ -2079,7 +2079,7 @@ mod tests {
 
     #[test]
     fn button_default_label_keeps_font_feature_and_axis_overrides_on_role() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let window = AppWindowId::default();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
@@ -2118,7 +2118,7 @@ mod tests {
 
     #[test]
     fn button_default_label_keeps_weight_override_on_role() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let window = AppWindowId::default();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
@@ -2147,7 +2147,7 @@ mod tests {
 
     #[test]
     fn button_single_child_helpers_append_without_replacing_existing_content() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let window = AppWindowId::default();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
@@ -2177,7 +2177,7 @@ mod tests {
 
     #[test]
     fn button_children_preserve_shared_button_label_role_contracts() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let window = AppWindowId::default();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
@@ -2216,7 +2216,7 @@ mod tests {
 
     #[test]
     fn button_inline_children_preserve_shared_button_label_role_contracts() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let window = AppWindowId::default();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
@@ -2257,7 +2257,7 @@ mod tests {
 
     #[test]
     fn button_content_row_fills_height_for_definite_controls() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let window = AppWindowId::default();
 
         crate::shadcn_themes::apply_shadcn_new_york(
@@ -2288,7 +2288,7 @@ mod tests {
 
     #[test]
     fn button_content_row_fills_width_when_button_fills() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let window = AppWindowId::default();
 
         crate::shadcn_themes::apply_shadcn_new_york(
@@ -2333,8 +2333,8 @@ mod tests {
         use fret_ui_kit::declarative::transition::ticks_60hz_for_duration;
 
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let bounds = Rect::new(
@@ -2353,8 +2353,8 @@ mod tests {
         let border_color_out: Rc<Cell<Option<Color>>> = Rc::new(Cell::new(None));
 
         fn render_outline_frame(
-            ui: &mut UiTree<App>,
-            app: &mut App,
+            ui: &mut UiTree,
+            app: &mut Application,
             services: &mut dyn fret_core::UiServices,
             window: AppWindowId,
             bounds: Rect,
@@ -2461,7 +2461,7 @@ mod tests {
     #[test]
     fn outline_button_invalid_style_overrides_border_and_focus_ring() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         crate::shadcn_themes::apply_shadcn_new_york(
             &mut app,
@@ -2522,8 +2522,8 @@ mod tests {
         use fret_ui_kit::declarative::transition::ticks_60hz_for_duration;
 
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         crate::shadcn_themes::apply_shadcn_new_york(
@@ -2548,8 +2548,8 @@ mod tests {
         let always_paint_out: Rc<Cell<Option<bool>>> = Rc::new(Cell::new(None));
 
         fn render_frame(
-            ui: &mut UiTree<App>,
-            app: &mut App,
+            ui: &mut UiTree,
+            app: &mut Application,
             services: &mut dyn fret_core::UiServices,
             window: AppWindowId,
             bounds: Rect,
@@ -2724,8 +2724,8 @@ mod tests {
     #[test]
     fn command_gating_button_is_disabled_by_window_command_enabled_service() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let cmd = CommandId::from("test.disabled-command");
@@ -2784,8 +2784,8 @@ mod tests {
         use fret_ui_kit::declarative::transition::ticks_60hz_for_duration;
 
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let bounds = Rect::new(
@@ -2798,8 +2798,8 @@ mod tests {
         let bg_out: Rc<Cell<Option<Color>>> = Rc::new(Cell::new(None));
 
         fn render_frame(
-            ui: &mut UiTree<App>,
-            app: &mut App,
+            ui: &mut UiTree,
+            app: &mut Application,
             services: &mut dyn fret_core::UiServices,
             window: AppWindowId,
             bounds: Rect,
@@ -2936,8 +2936,8 @@ mod tests {
     #[test]
     fn command_gating_button_ignores_derived_widget_action_availability_snapshot() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let cmd = CommandId::from("test.widget-action");
@@ -2997,8 +2997,8 @@ mod tests {
     #[test]
     fn command_gating_button_respects_window_command_gating_enabled_override_when_present() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let cmd = CommandId::from("test.widget-action");
@@ -3109,8 +3109,8 @@ mod tests {
         }
 
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         crate::shadcn_themes::apply_shadcn_new_york(
@@ -3253,7 +3253,7 @@ mod tests {
 
     #[test]
     fn destructive_button_text_contrast_is_reasonable_in_zinc_dark() {
-        let mut app = App::new();
+        let mut app = Application::new();
         crate::shadcn_themes::apply_shadcn_new_york(
             &mut app,
             crate::shadcn_themes::ShadcnBaseColor::Zinc,
@@ -3281,7 +3281,7 @@ mod tests {
 
     #[test]
     fn disabled_destructive_button_text_contrast_is_reasonable_in_zinc_dark() {
-        let mut app = App::new();
+        let mut app = Application::new();
         crate::shadcn_themes::apply_shadcn_new_york(
             &mut app,
             crate::shadcn_themes::ShadcnBaseColor::Zinc,

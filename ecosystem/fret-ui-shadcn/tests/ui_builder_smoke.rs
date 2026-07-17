@@ -35,8 +35,8 @@ use fret_ui_shadcn::raw::{
 use time::{Date, OffsetDateTime};
 
 #[allow(dead_code, unused_variables)]
-fn ui_builder_overlay_roots_compile<H: UiHost + 'static>(
-    cx: &mut ElementContext<'_, H>,
+fn ui_builder_overlay_roots_compile(
+    cx: &mut ElementContext<'_>,
     dialog_open: Model<bool>,
     popover_open: Model<bool>,
     sheet_open: Model<bool>,
@@ -182,8 +182,8 @@ fn ui_builder_overlay_roots_compile<H: UiHost + 'static>(
 }
 
 #[allow(dead_code, unused_variables)]
-fn ui_builder_nested_surfaces_compile<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn ui_builder_nested_surfaces_compile(
+    cx: &mut ElementContext<'_>,
     composable_accordion_value: Model<Option<Arc<str>>>,
 ) {
     // Composable accordion surface (`accordion::composable`).
@@ -251,7 +251,7 @@ fn ui_builder_nested_surfaces_compile<H: UiHost>(
 }
 
 #[allow(dead_code, unused_variables)]
-fn ui_builder_semantics_decorators_compile<H: UiHost>(cx: &mut ElementContext<'_, H>) {
+fn ui_builder_semantics_decorators_compile(cx: &mut ElementContext<'_>) {
     let _ = Button::new("Click")
         .ui()
         .test_id("smoke.button")
@@ -300,7 +300,7 @@ fn ui_builder_smoke_applies_supported_patches() {
 
     let _ = Button::new("OK").ui().px_3().w_full().build();
     let _ = Alert::new(Vec::new()).ui().p_4().border_1().build();
-    let _ = Alert::build::<fret_ui_app::App, _>(|cx, out| {
+    let _ = Alert::build(|cx, out| {
         out.push_ui(cx, AlertTitle::new("x"));
         out.push_ui(cx, AlertDescription::new("y"));
     })
@@ -308,13 +308,13 @@ fn ui_builder_smoke_applies_supported_patches() {
     .p_4()
     .border_1()
     .build();
-    let _ = ScrollArea::build::<fret_ui_app::App, _>(|cx, out: &mut Vec<AnyElement>| {
+    let _ = ScrollArea::build(|cx, out: &mut Vec<AnyElement>| {
         out.push_ui(cx, ui::text("row"));
     })
     .ui()
     .w_full()
     .build();
-    let _ = FieldSet::build::<fret_ui_app::App, _>(|cx, out: &mut Vec<AnyElement>| {
+    let _ = FieldSet::build(|cx, out: &mut Vec<AnyElement>| {
         out.push_ui(
             cx,
             FieldGroup::build(|cx, out| {
@@ -345,9 +345,7 @@ fn ui_builder_smoke_applies_supported_patches() {
     let _ = CardHeader::new(Vec::new()).ui().build();
     let _ = CardContent::new(Vec::new()).ui().build();
     let _ = CardFooter::new(Vec::new()).ui().build();
-    let _ = CardFooter::build::<fret_ui_app::App, _>(|_cx, _out| {})
-        .ui()
-        .build();
+    let _ = CardFooter::build(|_cx, _out| {}).ui().build();
     let _ = CardTitle::new("x").ui().build();
     let _ = CardDescription::new("x").ui().build();
 
@@ -462,8 +460,8 @@ fn ui_builder_smoke_applies_supported_patches() {
         .variant(shadcn::ButtonVariant::Ghost)
         .ui()
         .build();
-    let _ = shadcn::AlertDialogPart::<fret_ui_app::App>::portal(shadcn::AlertDialogPortal::new());
-    let _ = shadcn::DialogPart::<fret_ui_app::App>::portal(shadcn::DialogPortal::new());
+    let _ = shadcn::AlertDialogPart::portal(shadcn::AlertDialogPortal::new());
+    let _ = shadcn::DialogPart::portal(shadcn::DialogPortal::new());
     let _ = SheetContent::new(Vec::new()).ui().p_4().build();
     let _ = SheetHeader::new(Vec::new()).ui().build();
     let _ = SheetFooter::new(Vec::new()).ui().build();

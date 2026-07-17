@@ -5,7 +5,7 @@
 //! closure.
 
 use fret_runtime::Model;
-use fret_ui::{ElementContext, UiHost};
+use fret_ui::ElementContext;
 
 use crate::on_activate;
 
@@ -13,9 +13,9 @@ use crate::on_activate;
 ///
 /// Intended to be called inside a pressable closure for the checkbox item.
 #[track_caller]
-pub fn wire_toggle_on_activate<H: UiHost>(cx: &mut ElementContext<'_, H>, checked: Model<bool>) {
-    let handler = on_activate(move |host, _acx, _reason| {
-        let _ = host.models_mut().update(&checked, |v| *v = !*v);
+pub fn wire_toggle_on_activate(cx: &mut ElementContext<'_>, checked: Model<bool>) {
+    let handler = on_activate(move |host, _reason| {
+        host.update_model(&checked, |v| *v = !*v);
     });
     cx.pressable_add_on_activate(handler);
 }
@@ -24,12 +24,12 @@ pub fn wire_toggle_on_activate<H: UiHost>(cx: &mut ElementContext<'_, H>, checke
 mod tests {
     use super::*;
 
-    use fret_app::App;
     use fret_core::{AppWindowId, Modifiers, MouseButton, Point, Px, Rect, SemanticsRole, Size};
     use fret_core::{
         PathCommand, PathConstraints, PathId, PathMetrics, PathService, PathStyle, SvgId,
         SvgService, TextBlobId, TextConstraints, TextInput, TextMetrics, TextService, UiServices,
     };
+    use fret_runtime::Application;
     use fret_runtime::FrameId;
     use fret_ui::element::{
         ContainerProps, InsetStyle, LayoutStyle, Length, PositionStyle, PressableProps, SizeStyle,
@@ -98,8 +98,8 @@ mod tests {
     }
 
     fn render_frame(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn UiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -167,8 +167,8 @@ mod tests {
     #[test]
     fn checkbox_item_toggles_model_and_emits_checked_flag() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let mut services = FakeServices;

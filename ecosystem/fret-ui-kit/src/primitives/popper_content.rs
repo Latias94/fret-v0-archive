@@ -8,11 +8,11 @@
 //! avoid duplicating the same absolute-layout boilerplate.
 
 use fret_core::{Edges, Point, Px, Rect};
+use fret_ui::ElementContext;
 use fret_ui::element::{
     AnyElement, ContainerProps, HoverRegionProps, InsetStyle, LayoutStyle, Length, Overflow,
     PositionStyle, SizeStyle,
 };
-use fret_ui::{ElementContext, UiHost};
 
 use crate::{IntoUiElement, collect_children};
 
@@ -82,16 +82,16 @@ pub fn popper_panel_layout(placed: Rect, wrapper_insets: Edges, overflow: Overfl
 
 /// Render a popper inner panel container inside the wrapper.
 #[track_caller]
-pub fn popper_panel_at<H: UiHost, I, T>(
-    cx: &mut ElementContext<'_, H>,
+pub fn popper_panel_at<I, T>(
+    cx: &mut ElementContext<'_>,
     placed: Rect,
     wrapper_insets: Edges,
     overflow: Overflow,
-    f: impl FnOnce(&mut ElementContext<'_, H>) -> I,
+    f: impl FnOnce(&mut ElementContext<'_>) -> I,
 ) -> AnyElement
 where
     I: IntoIterator<Item = T>,
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     cx.container(
         ContainerProps {
@@ -109,15 +109,15 @@ where
 ///
 /// The wrapper uses `overflow: visible` so an arrow can protrude outside the panel rect while
 /// remaining hit-testable by overlay systems that rely on the overlay root bounds.
-pub fn popper_wrapper_at<H: UiHost, I, T>(
-    cx: &mut ElementContext<'_, H>,
+pub fn popper_wrapper_at<I, T>(
+    cx: &mut ElementContext<'_>,
     placed: Rect,
     wrapper_insets: Edges,
-    f: impl FnOnce(&mut ElementContext<'_, H>) -> I,
+    f: impl FnOnce(&mut ElementContext<'_>) -> I,
 ) -> AnyElement
 where
     I: IntoIterator<Item = T>,
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     cx.container(
         ContainerProps {
@@ -134,15 +134,15 @@ where
 /// Render an autosizing popper wrapper positioned at `origin`.
 ///
 /// This wrapper uses `overflow: visible` and relies on its children to determine its size.
-pub fn popper_wrapper_at_autosize<H: UiHost, I, T, F>(
-    cx: &mut ElementContext<'_, H>,
+pub fn popper_wrapper_at_autosize<I, T, F>(
+    cx: &mut ElementContext<'_>,
     origin: Point,
     f: F,
 ) -> AnyElement
 where
-    F: FnOnce(&mut ElementContext<'_, H>) -> I,
+    F: FnOnce(&mut ElementContext<'_>) -> I,
     I: IntoIterator<Item = T>,
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     cx.container(
         ContainerProps {
@@ -162,19 +162,19 @@ where
 /// This keeps the panel element *scoped under the wrapper* (correct identity), while still
 /// allowing the wrapper to render siblings like arrows.
 #[track_caller]
-pub fn popper_wrapper_at_with_panel<H: UiHost, PI, PT, WI, WT>(
-    cx: &mut ElementContext<'_, H>,
+pub fn popper_wrapper_at_with_panel<PI, PT, WI, WT>(
+    cx: &mut ElementContext<'_>,
     placed: Rect,
     wrapper_insets: Edges,
     overflow: Overflow,
-    panel: impl FnOnce(&mut ElementContext<'_, H>) -> PI,
-    wrapper_children: impl FnOnce(&mut ElementContext<'_, H>, AnyElement) -> WI,
+    panel: impl FnOnce(&mut ElementContext<'_>) -> PI,
+    wrapper_children: impl FnOnce(&mut ElementContext<'_>, AnyElement) -> WI,
 ) -> AnyElement
 where
     PI: IntoIterator<Item = PT>,
-    PT: IntoUiElement<H>,
+    PT: IntoUiElement,
     WI: IntoIterator<Item = WT>,
-    WT: IntoUiElement<H>,
+    WT: IntoUiElement,
 {
     popper_wrapper_at(cx, placed, wrapper_insets, |cx| {
         let panel = popper_panel_at(cx, placed, wrapper_insets, overflow, panel);
@@ -189,19 +189,19 @@ where
 /// wrapper node with expanded bounds (arrow protrusion) while still keeping the panel element
 /// scoped beneath it (correct identity).
 #[track_caller]
-pub fn popper_hover_region_at_with_panel<H: UiHost, PI, PT, WI, WT>(
-    cx: &mut ElementContext<'_, H>,
+pub fn popper_hover_region_at_with_panel<PI, PT, WI, WT>(
+    cx: &mut ElementContext<'_>,
     placed: Rect,
     wrapper_insets: Edges,
     overflow: Overflow,
-    panel: impl FnOnce(&mut ElementContext<'_, H>) -> PI,
-    wrapper_children: impl FnOnce(&mut ElementContext<'_, H>, bool, AnyElement) -> WI,
+    panel: impl FnOnce(&mut ElementContext<'_>) -> PI,
+    wrapper_children: impl FnOnce(&mut ElementContext<'_>, bool, AnyElement) -> WI,
 ) -> AnyElement
 where
     PI: IntoIterator<Item = PT>,
-    PT: IntoUiElement<H>,
+    PT: IntoUiElement,
     WI: IntoIterator<Item = WT>,
-    WT: IntoUiElement<H>,
+    WT: IntoUiElement,
 {
     cx.hover_region(
         HoverRegionProps {
@@ -221,16 +221,16 @@ where
 /// - wrapper absolute positioning + hit-test expansion (arrow insets),
 /// - panel absolute positioning inside the wrapper.
 #[track_caller]
-pub fn popper_wrapper_panel_at<H: UiHost, I, T>(
-    cx: &mut ElementContext<'_, H>,
+pub fn popper_wrapper_panel_at<I, T>(
+    cx: &mut ElementContext<'_>,
     placed: Rect,
     wrapper_insets: Edges,
     overflow: Overflow,
-    f: impl FnOnce(&mut ElementContext<'_, H>) -> I,
+    f: impl FnOnce(&mut ElementContext<'_>) -> I,
 ) -> AnyElement
 where
     I: IntoIterator<Item = T>,
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     popper_wrapper_at_with_panel(cx, placed, wrapper_insets, overflow, f, |_cx, panel| {
         vec![panel]
@@ -300,7 +300,7 @@ mod tests {
 
     #[test]
     fn wrapper_panel_helper_nests_panel_inside_wrapper() {
-        let mut app = fret_app::App::new();
+        let mut app = fret_runtime::Application::new();
         let window = fret_core::AppWindowId::default();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
@@ -314,7 +314,7 @@ mod tests {
         let insets = Edges::all(Px(5.0));
 
         let wrapper = fret_ui::elements::with_element_cx(&mut app, window, bounds, "test", |cx| {
-            popper_wrapper_panel_at(cx, placed, insets, Overflow::Clip, |_cx| {
+            popper_wrapper_panel_at::<_, _>(cx, placed, insets, Overflow::Clip, |_cx| {
                 Vec::<AnyElement>::new()
             })
         });

@@ -22,7 +22,7 @@ fn list_item(
     description: &'static str,
     test_id: &'static str,
     command: &'static str,
-) -> impl IntoUiElement<fret_app::App> + use<> {
+) -> impl IntoUiElement + use<> {
     let title_el = decl_text::text_button_label(cx, title);
     let description_el = decl_text::text_compact_paragraph_line_clamp(cx, description, 2)
         .inherit_foreground(muted_foreground);
@@ -45,7 +45,7 @@ fn icon_row(
     label: &'static str,
     test_id: &'static str,
     command: &'static str,
-) -> impl IntoUiElement<fret_app::App> + use<> {
+) -> impl IntoUiElement + use<> {
     let icon_el = icon::icon(cx, fret_icons::IconId::new_static(icon));
     let label_el = decl_text::text_button_label(cx, label);
     let row = ui::h_row(move |_cx| [icon_el, label_el])

@@ -1,24 +1,29 @@
 use std::any::Any;
 use std::sync::Arc;
 
-use fret_ui::action::{ActionCx, OnActivate, UiActionHost};
-use fret_ui::{ElementContext, UiHost};
+use fret_ui::ElementContext;
+use fret_ui::action::{
+    ActionCx, ActionModelCx, CommandAvailabilityActionCx, FocusActionCx, OnActivate,
+};
+
+#[cfg(feature = "state-mutation")]
+use fret_mutation::ui::MutationHandleActionExt as _;
 
 use super::activation::action_listener;
 use super::{
-    AppUi, AppUiRawActionNotifyExt, LocalActionCapture, LocalState, LocalStateTxn,
-    RenderContextAccess,
+    AppUi, AppUiRawActionNotifyExt, LocalActionCapture, LocalState, LocalStateReadTxn,
+    LocalStateTxn, RenderContextAccess,
 };
 
 /// Grouped action/effect registration helpers for the default app authoring surface.
 #[doc(hidden)]
-pub struct AppUiActions<'view, 'cx, 'a, H: UiHost> {
-    pub(super) cx: &'view mut AppUi<'cx, 'a, H>,
+pub struct AppUiActions<'view, 'cx, 'a> {
+    pub(super) cx: &'view mut AppUi<'cx, 'a>,
 }
 
 #[doc(hidden)]
-pub struct AppUiActionLocal<'view, 'cx, 'a, H: UiHost, T> {
-    cx: &'view mut AppUi<'cx, 'a, H>,
+pub struct AppUiActionLocal<'view, 'cx, 'a, T> {
+    cx: &'view mut AppUi<'cx, 'a>,
     local: LocalState<T>,
 }
 
@@ -26,28 +31,28 @@ pub struct AppUiActionLocal<'view, 'cx, 'a, H: UiHost, T> {
 /// surface.
 #[doc(hidden)]
 pub struct AppRenderActions<'cx, 'a> {
-    cx: &'cx mut ElementContext<'a, crate::app::App>,
+    cx: &'cx mut ElementContext<'a>,
 }
 
 #[doc(hidden)]
 pub struct AppRenderActionLocal<'cx, 'a, T> {
-    cx: &'cx mut ElementContext<'a, crate::app::App>,
+    cx: &'cx mut ElementContext<'a>,
     local: LocalState<T>,
 }
 
 #[doc(hidden)]
-pub struct AppUiLocalsWith<'view, 'cx, 'a, H: UiHost, C> {
-    cx: &'view mut AppUi<'cx, 'a, H>,
+pub struct AppUiLocalsWith<'view, 'cx, 'a, C> {
+    cx: &'view mut AppUi<'cx, 'a>,
     captures: C,
 }
 
 #[doc(hidden)]
 pub struct AppRenderLocalsWith<'cx, 'a, C> {
-    cx: &'cx mut ElementContext<'a, crate::app::App>,
+    cx: &'cx mut ElementContext<'a>,
     captures: C,
 }
 
-impl<'view, 'cx, 'a, H: UiHost, C> AppUiLocalsWith<'view, 'cx, 'a, H, C>
+impl<'view, 'cx, 'a, C> AppUiLocalsWith<'view, 'cx, 'a, C>
 where
     C: Clone + 'static,
 {
@@ -56,79 +61,23 @@ where
         A: crate::TypedAction,
     {
         let captures = self.captures;
-        self.cx.on_action_notify::<A>(move |host, _action_cx| {
-            let mut tx = LocalStateTxn {
-                models: host.models_mut(),
-            };
+        self.cx.on_action_notify::<A>(move |action_cx| {
+            let mut tx = LocalStateTxn::from_action(action_cx.model_context());
             f(&mut tx, captures.clone())
         });
     }
 
     pub fn availability<A>(
         self,
-        f: impl for<'m> Fn(&mut LocalStateTxn<'m>, C) -> fret_ui::CommandAvailability + 'static,
+        f: impl for<'m> Fn(&mut LocalStateReadTxn<'m>, C) -> fret_ui::CommandAvailability + 'static,
     ) where
         A: crate::TypedAction,
     {
         let captures = self.captures;
         self.cx
-            .register_action_availability_handler::<A>(move |host, _action_cx| {
-                let mut tx = LocalStateTxn {
-                    models: host.models_mut(),
-                };
+            .register_action_availability_handler::<A>(move |action_cx| {
+                let mut tx = LocalStateReadTxn::from_action(action_cx.model_read_context());
                 f(&mut tx, captures.clone())
-            });
-    }
-}
-
-impl<'view, 'cx, 'a, H: UiHost, T> AppUiActionLocal<'view, 'cx, 'a, H, T>
-where
-    T: Any,
-{
-    pub fn update<A>(self, update: impl Fn(&mut T) + 'static)
-    where
-        A: crate::TypedAction,
-    {
-        let local = self.local;
-        self.cx
-            .register_action_handler::<A>(move |host, action_cx| {
-                local.update_action(host, action_cx, |value| update(value))
-            });
-    }
-
-    pub fn set<A>(self, value: T)
-    where
-        A: crate::TypedAction,
-        T: Clone,
-    {
-        let local = self.local;
-        self.cx
-            .register_action_handler::<A>(move |host, action_cx| {
-                local.set_action(host, action_cx, value.clone())
-            });
-    }
-
-    pub fn payload_update_if<A>(self, update: impl Fn(&mut T, A::Payload) -> bool + 'static)
-    where
-        A: crate::actions::TypedPayloadAction,
-    {
-        let local = self.local;
-        self.cx
-            .register_payload_action_handler::<A>(move |host, action_cx, payload| {
-                local.update_action_if(host, action_cx, |value| update(value, payload))
-            });
-    }
-}
-
-impl<'view, 'cx, 'a, H: UiHost> AppUiActionLocal<'view, 'cx, 'a, H, bool> {
-    pub fn toggle_bool<A>(self)
-    where
-        A: crate::TypedAction,
-    {
-        let local = self.local;
-        self.cx
-            .register_action_handler::<A>(move |host, action_cx| {
-                local.update_action(host, action_cx, |value| *value = !*value)
             });
     }
 }
@@ -142,26 +91,71 @@ where
         A: crate::TypedAction,
     {
         let captures = self.captures;
-        app_render_on_action_notify::<A>(self.cx, move |host, _action_cx| {
-            let mut tx = LocalStateTxn {
-                models: host.models_mut(),
-            };
+        app_render_on_action_notify::<A>(self.cx, move |action_cx| {
+            let mut tx = LocalStateTxn::from_action(action_cx.model_context());
             f(&mut tx, captures.clone())
         });
     }
 
     pub fn availability<A>(
         self,
-        f: impl for<'m> Fn(&mut LocalStateTxn<'m>, C) -> fret_ui::CommandAvailability + 'static,
+        f: impl for<'m> Fn(&mut LocalStateReadTxn<'m>, C) -> fret_ui::CommandAvailability + 'static,
     ) where
         A: crate::TypedAction,
     {
         let captures = self.captures;
-        app_render_on_action_availability::<A>(self.cx, move |host, _action_cx| {
-            let mut tx = LocalStateTxn {
-                models: host.models_mut(),
-            };
+        app_render_on_action_availability::<A>(self.cx, move |action_cx| {
+            let mut tx = LocalStateReadTxn::from_action(action_cx.model_read_context());
             f(&mut tx, captures.clone())
+        });
+    }
+}
+
+impl<'view, 'cx, 'a, T> AppUiActionLocal<'view, 'cx, 'a, T>
+where
+    T: Any,
+{
+    pub fn update<A>(self, update: impl Fn(&mut T) + 'static)
+    where
+        A: crate::TypedAction,
+    {
+        let local = self.local;
+        self.cx.register_action_handler::<A>(move |action_cx| {
+            local.update_action(action_cx.as_action(), |value| update(value))
+        });
+    }
+
+    pub fn set<A>(self, value: T)
+    where
+        A: crate::TypedAction,
+        T: Clone,
+    {
+        let local = self.local;
+        self.cx.register_action_handler::<A>(move |action_cx| {
+            local.set_action(action_cx.as_action(), value.clone())
+        });
+    }
+
+    pub fn payload_update_if<A>(self, update: impl Fn(&mut T, A::Payload) -> bool + 'static)
+    where
+        A: crate::actions::TypedPayloadAction,
+    {
+        let local = self.local;
+        self.cx
+            .register_payload_action_handler::<A>(move |action_cx, payload| {
+                local.update_action_if(action_cx.as_action(), |value| update(value, payload))
+            });
+    }
+}
+
+impl<'view, 'cx, 'a> AppUiActionLocal<'view, 'cx, 'a, bool> {
+    pub fn toggle_bool<A>(self)
+    where
+        A: crate::TypedAction,
+    {
+        let local = self.local;
+        self.cx.register_action_handler::<A>(move |action_cx| {
+            local.update_action(action_cx.as_action(), |value| *value = !*value)
         });
     }
 }
@@ -175,8 +169,8 @@ where
         A: crate::TypedAction,
     {
         let local = self.local;
-        app_render_on_action::<A>(self.cx, move |host, action_cx| {
-            local.update_action(host, action_cx, |value| update(value))
+        app_render_on_action::<A>(self.cx, move |action_cx| {
+            local.update_action(action_cx.as_action(), |value| update(value))
         });
     }
 
@@ -186,8 +180,8 @@ where
         T: Clone,
     {
         let local = self.local;
-        app_render_on_action::<A>(self.cx, move |host, action_cx| {
-            local.set_action(host, action_cx, value.clone())
+        app_render_on_action::<A>(self.cx, move |action_cx| {
+            local.set_action(action_cx.as_action(), value.clone())
         });
     }
 
@@ -196,8 +190,8 @@ where
         A: crate::actions::TypedPayloadAction,
     {
         let local = self.local;
-        app_render_on_payload_action::<A>(self.cx, move |host, action_cx, payload| {
-            local.update_action_if(host, action_cx, |value| update(value, payload))
+        app_render_on_payload_action::<A>(self.cx, move |action_cx, payload| {
+            local.update_action_if(action_cx.as_action(), |value| update(value, payload))
         });
     }
 }
@@ -208,8 +202,8 @@ impl<'cx, 'a> AppRenderActionLocal<'cx, 'a, bool> {
         A: crate::TypedAction,
     {
         let local = self.local;
-        app_render_on_action::<A>(self.cx, move |host, action_cx| {
-            local.update_action(host, action_cx, |value| *value = !*value)
+        app_render_on_action::<A>(self.cx, move |action_cx| {
+            local.update_action(action_cx.as_action(), |value| *value = !*value)
         });
     }
 }
@@ -221,7 +215,7 @@ struct AppRenderActionHooksFrameSlot {
 
 struct AppRenderActionHooksOwner;
 
-fn prepare_app_render_action_hooks(cx: &mut ElementContext<'_, crate::app::App>) {
+fn prepare_app_render_action_hooks(cx: &mut ElementContext<'_>) {
     let frame_id = cx.frame_id;
     let action_root = cx.root_id();
     let needs_reset = cx.root_state(AppRenderActionHooksFrameSlot::default, |slot| {
@@ -238,8 +232,8 @@ fn prepare_app_render_action_hooks(cx: &mut ElementContext<'_, crate::app::App>)
 }
 
 fn app_render_on_action<A>(
-    cx: &mut ElementContext<'_, crate::app::App>,
-    f: impl Fn(&mut dyn fret_ui::action::UiFocusActionHost, ActionCx) -> bool + 'static,
+    cx: &mut ElementContext<'_>,
+    f: impl for<'action> Fn(&mut FocusActionCx<'action>) -> bool + 'static,
 ) where
     A: crate::TypedAction,
 {
@@ -248,34 +242,34 @@ fn app_render_on_action<A>(
     let action = A::action_id();
     cx.action_add_on_command_for_owner::<AppRenderActionHooksOwner>(
         action_root,
-        Arc::new(move |host, action_cx, command| {
+        Arc::new(move |action_cx, command| {
             if command != action {
                 return false;
             }
-            f(host, action_cx)
+            f(action_cx)
         }),
     );
 }
 
 fn app_render_on_action_notify<A>(
-    cx: &mut ElementContext<'_, crate::app::App>,
-    f: impl Fn(&mut dyn fret_ui::action::UiFocusActionHost, ActionCx) -> bool + 'static,
+    cx: &mut ElementContext<'_>,
+    f: impl for<'action> Fn(&mut FocusActionCx<'action>) -> bool + 'static,
 ) where
     A: crate::TypedAction,
 {
-    app_render_on_action::<A>(cx, move |host, action_cx| {
-        let handled = f(host, action_cx);
+    app_render_on_action::<A>(cx, move |action_cx| {
+        let handled = f(action_cx);
         if handled {
-            host.request_redraw(action_cx.window);
-            host.notify(action_cx);
+            action_cx.request_redraw();
+            action_cx.notify();
         }
         handled
     });
 }
 
 fn app_render_on_payload_action<A>(
-    cx: &mut ElementContext<'_, crate::app::App>,
-    f: impl Fn(&mut dyn fret_ui::action::UiFocusActionHost, ActionCx, A::Payload) -> bool + 'static,
+    cx: &mut ElementContext<'_>,
+    f: impl for<'action> Fn(&mut FocusActionCx<'action>, A::Payload) -> bool + 'static,
 ) where
     A: crate::actions::TypedPayloadAction,
 {
@@ -284,28 +278,24 @@ fn app_render_on_payload_action<A>(
     let action = A::action_id();
     cx.action_add_on_command_for_owner::<AppRenderActionHooksOwner>(
         action_root,
-        Arc::new(move |host, action_cx, command| {
+        Arc::new(move |action_cx, command| {
             if command != action {
                 return false;
             }
-            let Some(payload_any) = host.consume_pending_action_payload(action_cx.window, &action)
-            else {
+            let Some(payload_any) = action_cx.consume_pending_action_payload(&action) else {
                 return false;
             };
             let Ok(payload) = payload_any.downcast::<A::Payload>() else {
                 return false;
             };
-            f(host, action_cx, *payload)
+            f(action_cx, *payload)
         }),
     );
 }
 
 fn app_render_on_action_availability<A>(
-    cx: &mut ElementContext<'_, crate::app::App>,
-    f: impl Fn(
-        &mut dyn fret_ui::action::UiCommandAvailabilityActionHost,
-        fret_ui::action::CommandAvailabilityActionCx,
-    ) -> fret_ui::CommandAvailability
+    cx: &mut ElementContext<'_>,
+    f: impl for<'action> Fn(&CommandAvailabilityActionCx<'action>) -> fret_ui::CommandAvailability
     + 'static,
 ) where
     A: crate::TypedAction,
@@ -316,24 +306,24 @@ fn app_render_on_action_availability<A>(
     cx.action_add_on_command_availability_for_command_for_owner::<AppRenderActionHooksOwner>(
         action_root,
         action.clone(),
-        Arc::new(move |host, action_cx, command| {
+        Arc::new(move |action_cx, command| {
             if command != action {
                 return fret_ui::CommandAvailability::NotHandled;
             }
-            f(host, action_cx)
+            f(action_cx)
         }),
     );
 }
 
-impl<'view, 'cx, 'a, H: UiHost> AppUiActions<'view, 'cx, 'a, H> {
+impl<'view, 'cx, 'a> AppUiActions<'view, 'cx, 'a> {
     /// Build a widget-local activation listener without reopening the raw `Arc<dyn Fn...>` seam.
-    pub fn listen(self, f: impl Fn(&mut dyn UiActionHost, ActionCx) + 'static) -> OnActivate {
+    pub fn listen(self, f: impl for<'action> Fn(&mut ActionCx<'action>) + 'static) -> OnActivate {
         action_listener(f)
     }
 
     /// Bind a typed action handler against one `LocalState<T>` slot without repeating that handle
     /// on every helper family.
-    pub fn local<T>(self, local: &LocalState<T>) -> AppUiActionLocal<'view, 'cx, 'a, H, T>
+    pub fn local<T>(self, local: &LocalState<T>) -> AppUiActionLocal<'view, 'cx, 'a, T>
     where
         T: Any,
     {
@@ -343,18 +333,18 @@ impl<'view, 'cx, 'a, H: UiHost> AppUiActions<'view, 'cx, 'a, H> {
         }
     }
 
-    pub fn models<A>(self, f: impl Fn(&mut fret_runtime::ModelStore) -> bool + 'static)
+    /// Coordinate shared model handles through a typed action-scoped capability.
+    pub fn models<A>(self, f: impl for<'action> Fn(&mut ActionModelCx<'action>) -> bool + 'static)
     where
         A: crate::TypedAction,
     {
-        self.cx
-            .on_action_notify::<A>(move |host, _action_cx| f(host.models_mut()));
+        self.cx.on_action_notify::<A>(move |action_cx| {
+            let mut models = action_cx.model_context();
+            f(&mut models)
+        });
     }
 
     /// Register a typed action that builds a mutation input from app-local state and submits it.
-    ///
-    /// The closure receives a `LocalStateTxn` so public app code can read/write ordinary
-    /// `LocalState<T>` values without naming `ModelStore` or the lower-level mutation action host.
     #[cfg(feature = "state-mutation")]
     pub fn mutation_submit<A, TIn, TOut>(
         self,
@@ -366,30 +356,19 @@ impl<'view, 'cx, 'a, H: UiHost> AppUiActions<'view, 'cx, 'a, H> {
         TOut: Any + Send + Sync + 'static,
     {
         let handle = (*handle).clone();
-        self.cx
-            .register_action_handler::<A>(move |host, action_cx| {
-                let input = {
-                    let mut tx = LocalStateTxn {
-                        models: host.models_mut(),
-                    };
-                    input(&mut tx)
-                };
-                let Some(input) = input else {
-                    return false;
-                };
-                let changed = handle.submit(host.models_mut(), action_cx.window, input);
-                if changed {
-                    host.request_redraw(action_cx.window);
-                    host.notify(action_cx);
-                }
-                changed
-            });
+        self.cx.register_action_handler::<A>(move |action_cx| {
+            let input = {
+                let mut tx = LocalStateTxn::from_action(action_cx.model_context());
+                input(&mut tx)
+            };
+            let Some(input) = input else {
+                return false;
+            };
+            handle.submit_action(action_cx.as_action(), input)
+        });
     }
 
     /// Register a typed action that explicitly retries the last mutation input.
-    ///
-    /// `before_retry` is for small app-local projections such as setting a status note. Returning
-    /// `false` does not cancel the retry; it only reports whether that projection changed state.
     #[cfg(feature = "state-mutation")]
     pub fn mutation_retry_last<A, TIn, TOut>(
         self,
@@ -401,52 +380,36 @@ impl<'view, 'cx, 'a, H: UiHost> AppUiActions<'view, 'cx, 'a, H> {
         TOut: Any + Send + Sync + 'static,
     {
         let handle = (*handle).clone();
-        self.cx
-            .register_action_handler::<A>(move |host, action_cx| {
-                let projected = {
-                    let mut tx = LocalStateTxn {
-                        models: host.models_mut(),
-                    };
-                    before_retry(&mut tx)
-                };
-                let changed = handle.retry_last(host.models_mut(), action_cx.window) || projected;
-                if changed {
-                    host.request_redraw(action_cx.window);
-                    host.notify(action_cx);
-                }
-                changed
-            });
+        self.cx.register_action_handler::<A>(move |action_cx| {
+            let projected = {
+                let mut tx = LocalStateTxn::from_action(action_cx.model_context());
+                before_retry(&mut tx)
+            };
+            let retried = handle.retry_last_action(action_cx.as_action());
+            if projected && !retried {
+                action_cx.request_redraw();
+                action_cx.notify();
+            }
+            retried || projected
+        });
     }
 
-    /// Coordinate shared `Model<T>` graphs through a typed payload action without reopening the
-    /// raw payload-carrier namespace.
-    ///
-    /// Prefer `cx.actions().local(&local).payload_update_if::<A>(...)` when the write stays on
-    /// `LocalState<T>`. Use this when the payload targets shared `Model<T>` graphs or
-    /// view-external state that already lives in `ModelStore`.
+    /// Coordinate shared model handles through a typed payload action.
     pub fn payload_models<A>(
         self,
-        f: impl Fn(&mut fret_runtime::ModelStore, A::Payload) -> bool + 'static,
+        f: impl for<'action> Fn(&mut ActionModelCx<'action>, A::Payload) -> bool + 'static,
     ) where
         A: crate::actions::TypedPayloadAction,
     {
         self.cx
-            .on_payload_action_notify::<A>(move |host, _action_cx, payload| {
-                f(host.models_mut(), payload)
+            .on_payload_action_notify::<A>(move |action_cx, payload| {
+                let mut models = action_cx.model_context();
+                f(&mut models, payload)
             });
     }
 
-    /// Clone the provided `LocalState<T>` handles into a hidden builder so the call site can pass
-    /// `(&draft_state, &next_id_state, ...)` directly, then register the typed action via
-    /// `.on::<A>(...)` without repeating a `LocalState::clone(...)` prelude at every call site.
-    ///
-    /// Borrowed captures are often the right default in real render bodies because the same local
-    /// handles are still used later for reads, widget binding, or other action registration. Use
-    /// owned `LocalState<T>` values only when the handles are not needed again in the same scope.
-    ///
-    /// This keeps action identity and the `LocalStateTxn` boundary explicit while trimming the
-    /// common multi-slot capture ceremony on the default app lane.
-    pub fn locals_with<C>(self, captures: C) -> AppUiLocalsWith<'view, 'cx, 'a, H, C::Owned>
+    /// Capture one or more local-state handles for a coordinated typed action.
+    pub fn locals_with<C>(self, captures: C) -> AppUiLocalsWith<'view, 'cx, 'a, C::Owned>
     where
         C: LocalActionCapture,
     {
@@ -456,22 +419,57 @@ impl<'view, 'cx, 'a, H: UiHost> AppUiActions<'view, 'cx, 'a, H> {
         }
     }
 
+    /// Register a typed unit action against the capability-scoped action context.
+    ///
+    /// Capture only the typed `LocalState`, `Model`, `Entity`, or `Resource` handles the handler
+    /// needs. Returning `true` requests a redraw and notifies the owning view.
+    pub fn handle<A>(self, f: impl for<'action> Fn(&mut FocusActionCx<'action>) -> bool + 'static)
+    where
+        A: crate::TypedAction,
+    {
+        self.cx.on_action_notify::<A>(f);
+    }
+
+    /// Register an action whose callback owns its redraw and notification policy.
+    ///
+    /// This is reserved for composed operations, such as mutation helpers, that already notify
+    /// when they change state. Ordinary handlers should use [`Self::handle`].
+    #[doc(hidden)]
+    pub fn handle_managed<A>(
+        self,
+        f: impl for<'action> Fn(&mut ActionCx<'action>) -> bool + 'static,
+    ) where
+        A: crate::TypedAction,
+    {
+        self.cx
+            .register_action_handler::<A>(move |action_cx| f(action_cx.as_action()));
+    }
+
+    /// Register a typed payload action against the capability-scoped action context.
+    ///
+    /// Returning `true` requests a redraw and notifies the owning view.
+    pub fn handle_payload<A>(
+        self,
+        f: impl for<'action> Fn(&mut FocusActionCx<'action>, A::Payload) -> bool + 'static,
+    ) where
+        A: crate::actions::TypedPayloadAction,
+    {
+        self.cx.on_payload_action_notify::<A>(f);
+    }
+
     pub fn transient<A>(self, transient_key: u64)
     where
         A: crate::TypedAction,
     {
-        self.cx.on_action_notify::<A>(move |host, action_cx| {
-            host.record_transient_event(action_cx, transient_key);
+        self.cx.on_action_notify::<A>(move |action_cx| {
+            action_cx.record_transient_event(transient_key);
             true
         });
     }
 
     pub fn availability<A>(
         self,
-        f: impl Fn(
-            &mut dyn fret_ui::action::UiCommandAvailabilityActionHost,
-            fret_ui::action::CommandAvailabilityActionCx,
-        ) -> fret_ui::CommandAvailability
+        f: impl for<'action> Fn(&CommandAvailabilityActionCx<'action>) -> fret_ui::CommandAvailability
         + 'static,
     ) where
         A: crate::TypedAction,
@@ -482,7 +480,7 @@ impl<'view, 'cx, 'a, H: UiHost> AppUiActions<'view, 'cx, 'a, H> {
 
 impl<'cx, 'a> AppRenderActions<'cx, 'a> {
     /// Build a widget-local activation listener without reopening the raw `Arc<dyn Fn...>` seam.
-    pub fn listen(self, f: impl Fn(&mut dyn UiActionHost, ActionCx) + 'static) -> OnActivate {
+    pub fn listen(self, f: impl for<'action> Fn(&mut ActionCx<'action>) + 'static) -> OnActivate {
         action_listener(f)
     }
 
@@ -498,38 +496,38 @@ impl<'cx, 'a> AppRenderActions<'cx, 'a> {
         }
     }
 
-    pub fn models<A>(self, f: impl Fn(&mut fret_runtime::ModelStore) -> bool + 'static)
+    /// Coordinate shared model handles through a typed action-scoped capability.
+    pub fn models<A>(self, f: impl for<'action> Fn(&mut ActionModelCx<'action>) -> bool + 'static)
     where
         A: crate::TypedAction,
     {
-        app_render_on_action_notify::<A>(self.cx, move |host, _action_cx| f(host.models_mut()));
+        app_render_on_action_notify::<A>(self.cx, move |action_cx| {
+            let mut models = action_cx.model_context();
+            f(&mut models)
+        });
     }
 
-    /// Coordinate shared `Model<T>` graphs through a typed payload action without reopening the
-    /// raw payload-carrier namespace.
-    ///
-    /// Prefer `cx.actions().local(&local).payload_update_if::<A>(...)` when the write stays on
-    /// `LocalState<T>`. Use this when the payload targets shared `Model<T>` graphs or
-    /// view-external state that already lives in `ModelStore`.
+    /// Coordinate shared model handles through a typed payload action.
     pub fn payload_models<A>(
         self,
-        f: impl Fn(&mut fret_runtime::ModelStore, A::Payload) -> bool + 'static,
+        f: impl for<'action> Fn(&mut ActionModelCx<'action>, A::Payload) -> bool + 'static,
     ) where
         A: crate::actions::TypedPayloadAction,
     {
-        app_render_on_payload_action::<A>(self.cx, move |host, action_cx, payload| {
-            let handled = f(host.models_mut(), payload);
+        app_render_on_payload_action::<A>(self.cx, move |action_cx, payload| {
+            let handled = {
+                let mut models = action_cx.model_context();
+                f(&mut models, payload)
+            };
             if handled {
-                host.request_redraw(action_cx.window);
-                host.notify(action_cx);
+                action_cx.request_redraw();
+                action_cx.notify();
             }
             handled
         });
     }
 
-    /// Clone the provided `LocalState<T>` handles into a hidden builder so helper-heavy app-render
-    /// code can pass `(&draft_state, &next_id_state, ...)` directly, then register the typed
-    /// action via `.on::<A>(...)` without reopening a `LocalState::clone(...)` prelude.
+    /// Capture one or more local-state handles for a coordinated typed action.
     pub fn locals_with<C>(self, captures: C) -> AppRenderLocalsWith<'cx, 'a, C::Owned>
     where
         C: LocalActionCapture,
@@ -540,22 +538,49 @@ impl<'cx, 'a> AppRenderActions<'cx, 'a> {
         }
     }
 
+    /// Register a typed unit action against the capability-scoped action context.
+    ///
+    /// Capture only the typed `LocalState`, `Model`, `Entity`, or `Resource` handles the handler
+    /// needs. Returning `true` requests a redraw and notifies the owning view.
+    pub fn handle<A>(self, f: impl for<'action> Fn(&mut FocusActionCx<'action>) -> bool + 'static)
+    where
+        A: crate::TypedAction,
+    {
+        app_render_on_action_notify::<A>(self.cx, f);
+    }
+
+    /// Register a typed payload action against the capability-scoped action context.
+    ///
+    /// Returning `true` requests a redraw and notifies the owning view.
+    pub fn handle_payload<A>(
+        self,
+        f: impl for<'action> Fn(&mut FocusActionCx<'action>, A::Payload) -> bool + 'static,
+    ) where
+        A: crate::actions::TypedPayloadAction,
+    {
+        app_render_on_payload_action::<A>(self.cx, move |action_cx, payload| {
+            let handled = f(action_cx, payload);
+            if handled {
+                action_cx.request_redraw();
+                action_cx.notify();
+            }
+            handled
+        });
+    }
+
     pub fn transient<A>(self, transient_key: u64)
     where
         A: crate::TypedAction,
     {
-        app_render_on_action_notify::<A>(self.cx, move |host, action_cx| {
-            host.record_transient_event(action_cx, transient_key);
+        app_render_on_action_notify::<A>(self.cx, move |action_cx| {
+            action_cx.record_transient_event(transient_key);
             true
         });
     }
 
     pub fn availability<A>(
         self,
-        f: impl Fn(
-            &mut dyn fret_ui::action::UiCommandAvailabilityActionHost,
-            fret_ui::action::CommandAvailabilityActionCx,
-        ) -> fret_ui::CommandAvailability
+        f: impl for<'action> Fn(&CommandAvailabilityActionCx<'action>) -> fret_ui::CommandAvailability
         + 'static,
     ) where
         A: crate::TypedAction,
@@ -573,7 +598,7 @@ pub trait AppRenderActionsExt<'a> {
 
 impl<'a, Cx> AppRenderActionsExt<'a> for Cx
 where
-    Cx: RenderContextAccess<'a, crate::app::App>,
+    Cx: RenderContextAccess<'a>,
 {
     fn actions(&mut self) -> AppRenderActions<'_, 'a> {
         AppRenderActions {

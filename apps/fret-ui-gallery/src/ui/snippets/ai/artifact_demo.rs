@@ -17,10 +17,10 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
     let present_for_reset = present.clone();
     let reset = shadcn::Button::new("Reset artifact")
         .variant(shadcn::ButtonVariant::Secondary)
-        .on_activate(cx.actions().listen(move |host, action_cx| {
-            let _ = host.models_mut().update(&present_for_reset, |v| *v = true);
-            host.notify(action_cx);
-            host.request_redraw(action_cx.window);
+        .on_activate(cx.actions().listen(move |host| {
+            let _ = host.update_model(&present_for_reset, |v| *v = true);
+            host.notify();
+            host.request_redraw();
         }))
         .test_id("ui-ai-artifact-demo-reset")
         .into_element(cx);
@@ -30,10 +30,10 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
             .test_id("ui-ai-artifact-close")
             .on_activate(cx.actions().listen({
                 let present = present.clone();
-                move |host, action_cx| {
-                    let _ = host.models_mut().update(&present, |v| *v = false);
-                    host.notify(action_cx);
-                    host.request_redraw(action_cx.window);
+                move |host| {
+                    let _ = host.update_model(&present, |v| *v = false);
+                    host.notify();
+                    host.request_redraw();
                 }
             }))
             .into_element(cx);

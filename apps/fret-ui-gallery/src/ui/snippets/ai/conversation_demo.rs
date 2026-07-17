@@ -63,17 +63,19 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
         cx.local_model_keyed("next_id", || (diag_seed_message_count() as u64).max(3) + 1);
     let exported_md_len_model = cx.local_model_keyed("exported_md_len", || 0u64);
 
-    cx.actions().models::<act::DownloadConversation>({
+    cx.actions().handle::<act::DownloadConversation>({
         let messages_model = messages_model.clone();
         let exported_md_len_model = exported_md_len_model.clone();
-        move |models| {
-            let messages = models.get_cloned(&messages_model).unwrap_or_default();
+        move |action_cx| {
+            let Some(messages) = action_cx.read_model(&messages_model, Clone::clone) else {
+                return false;
+            };
             let md = ui_ai::messages_to_markdown(&messages);
-            models
-                .update(&exported_md_len_model, |value| {
+            action_cx
+                .update_model(&exported_md_len_model, |value| {
                     *value = md.len().min(u64::MAX as usize) as u64;
                 })
-                .is_ok()
+                .is_some()
         }
     });
 
@@ -87,24 +89,22 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
         let messages_model = messages_model.clone();
         let prompt_model = prompt_model.clone();
         let next_id_model = next_id_model.clone();
-        move |host, acx, _reason| {
+        move |host, _reason| {
             let prompt = host
-                .models_mut()
-                .get_cloned(&prompt_model)
+                .read_model(&prompt_model, Clone::clone)
                 .unwrap_or_default();
             let prompt_trimmed = prompt.trim();
             if prompt_trimmed.is_empty() {
                 return;
             }
 
-            let id = host.models_mut().get_copied(&next_id_model).unwrap_or(1);
-            let _ = host.models_mut().update(&next_id_model, |v| {
+            let id = host.read_model(&next_id_model, |value| *value).unwrap_or(1);
+            let _ = host.update_model(&next_id_model, |v| {
                 *v = v.saturating_add(1);
             });
 
             let existing = host
-                .models_mut()
-                .get_cloned(&messages_model)
+                .read_model(&messages_model, Clone::clone)
                 .unwrap_or_default();
             let mut out: Vec<ui_ai::AiMessage> = existing.iter().cloned().collect();
             out.push(ui_ai::AiMessage::new(
@@ -113,9 +113,9 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                 [ui_ai::MessagePart::Text(Arc::<str>::from(prompt_trimmed))],
             ));
             let out: Arc<[ui_ai::AiMessage]> = Arc::from(out.into_boxed_slice());
-            let _ = host.models_mut().update(&messages_model, |v| *v = out);
-            let _ = host.models_mut().update(&prompt_model, |v| v.clear());
-            host.request_redraw(acx.window);
+            let _ = host.update_model(&messages_model, |v| *v = out);
+            let _ = host.update_model(&prompt_model, |v| v.clear());
+            host.request_redraw();
         }
     });
 

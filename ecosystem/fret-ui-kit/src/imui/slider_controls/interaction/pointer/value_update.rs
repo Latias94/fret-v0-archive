@@ -1,11 +1,11 @@
 use fret_core::Point;
 use fret_runtime::Model;
-use fret_ui::action::{UiActionHostExt as _, UiPointerActionHost};
+use fret_ui::action::PointerActionCx;
 
 use super::super::SliderInteractionRange;
 
 pub(super) fn apply_slider_pointer_value_update(
-    host: &mut dyn UiPointerActionHost,
+    host: &mut PointerActionCx<'_>,
     model: &Model<f32>,
     range: SliderInteractionRange,
     pointer_position: Point,

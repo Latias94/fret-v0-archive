@@ -76,7 +76,7 @@ impl<D: WinitAppDriver> WinitRunner<D> {
             WindowRuntime {
                 window,
                 accessibility,
-                last_semantics_snapshot: None,
+                published_semantics_snapshot: None,
                 surface,
                 scene: Scene::default(),
                 scene_chunks: fret_core::SceneChunkManifest::default(),

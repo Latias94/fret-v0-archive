@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
 use fret_runtime::Model;
+use fret_ui::ElementContext;
 use fret_ui::element::{AnyElement, PressableA11y, PressableProps};
-use fret_ui::{ElementContext, UiHost};
 
 use super::{BuiltTabItem, visual};
 use crate::imui::ResponseExt;
@@ -15,8 +15,8 @@ pub(super) struct BuiltTabTrigger {
     pub(super) response: ResponseExt,
 }
 
-pub(super) fn render_tab_trigger<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn render_tab_trigger(
+    cx: &mut ElementContext<'_>,
     selected_model: &Model<Option<Arc<str>>>,
     item: &BuiltTabItem,
     selected: bool,

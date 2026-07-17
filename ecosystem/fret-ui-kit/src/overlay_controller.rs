@@ -1,10 +1,10 @@
 use std::time::Duration;
 
 use fret_core::{AppWindowId, Rect};
-use fret_runtime::Model;
+use fret_runtime::{Application, Model};
 use fret_ui::element::AnyElement;
 use fret_ui::elements::GlobalElementId;
-use fret_ui::{ElementContext, UiHost, UiTree};
+use fret_ui::{ElementContext, UiTree};
 
 use crate::headless::presence::PresenceOutput;
 use crate::headless::transition::TransitionOutput;
@@ -598,11 +598,11 @@ pub struct WindowOverlayStackSnapshot {
 }
 
 impl OverlayController {
-    pub fn begin_frame<H: UiHost>(app: &mut H, window: AppWindowId) {
+    pub fn begin_frame(app: &mut Application, window: AppWindowId) {
         window_overlays::begin_frame(app, window);
     }
 
-    pub fn last_known_window_bounds<H: UiHost>(app: &mut H, window: AppWindowId) -> Option<Rect> {
+    pub fn last_known_window_bounds(app: &mut Application, window: AppWindowId) -> Option<Rect> {
         window_overlays::last_known_window_bounds_for_window(app, window)
     }
 
@@ -626,20 +626,16 @@ impl OverlayController {
         window_overlays::toast_layer_root_name(id)
     }
 
-    pub fn request<H: UiHost>(cx: &mut ElementContext<'_, H>, request: OverlayRequest) {
+    pub fn request(cx: &mut ElementContext<'_>, request: OverlayRequest) {
         Self::request_for_window_with_owner(cx.app, cx.window, request, Some(cx.root_id()));
     }
 
-    pub fn request_for_window<H: UiHost>(
-        app: &mut H,
-        window: AppWindowId,
-        request: OverlayRequest,
-    ) {
+    pub fn request_for_window(app: &mut Application, window: AppWindowId, request: OverlayRequest) {
         Self::request_for_window_with_owner(app, window, request, None);
     }
 
-    fn request_for_window_with_owner<H: UiHost>(
-        app: &mut H,
+    fn request_for_window_with_owner(
+        app: &mut Application,
         window: AppWindowId,
         request: OverlayRequest,
         owner: Option<GlobalElementId>,
@@ -785,9 +781,9 @@ impl OverlayController {
         }
     }
 
-    pub fn render<H: UiHost + 'static>(
-        ui: &mut UiTree<H>,
-        app: &mut H,
+    pub fn render(
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn fret_core::UiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -801,7 +797,7 @@ impl OverlayController {
     /// Recommended usage:
     /// - call after `OverlayController::render(...)` (so the layer stack reflects current overlay state),
     /// - use the snapshot to drive cross-system policies (e.g. docking/viewport suppression, diagnostics).
-    pub fn arbitration_snapshot<H: UiHost>(ui: &UiTree<H>) -> OverlayArbitrationSnapshot {
+    pub fn arbitration_snapshot(ui: &UiTree) -> OverlayArbitrationSnapshot {
         use fret_ui::tree::PointerOcclusion;
 
         let runtime = ui.input_arbitration_snapshot();
@@ -831,9 +827,9 @@ impl OverlayController {
     /// The intent is to give ecosystem integration points a stable "what overlays are currently
     /// active, and in what order" view without requiring them to depend on `window_overlays`
     /// internals.
-    pub fn stack_snapshot_for_window<H: UiHost>(
-        ui: &UiTree<H>,
-        app: &mut H,
+    pub fn stack_snapshot_for_window(
+        ui: &UiTree,
+        app: &mut Application,
         window: AppWindowId,
     ) -> WindowOverlayStackSnapshot {
         use fret_ui::tree::PointerOcclusion;
@@ -912,16 +908,16 @@ impl OverlayController {
         }
     }
 
-    pub fn fade_presence<H: UiHost>(
-        cx: &mut ElementContext<'_, H>,
+    pub fn fade_presence(
+        cx: &mut ElementContext<'_>,
         open: bool,
         fade_ticks: u64,
     ) -> PresenceOutput {
         presence::fade_presence(cx, open, fade_ticks)
     }
 
-    pub fn fade_presence_with_durations<H: UiHost>(
-        cx: &mut ElementContext<'_, H>,
+    pub fn fade_presence_with_durations(
+        cx: &mut ElementContext<'_>,
         open: bool,
         open_ticks: u64,
         close_ticks: u64,
@@ -934,18 +930,14 @@ impl OverlayController {
     /// This is the generalized form of `fade_presence*` and is useful for driving multiple
     /// properties (opacity/scale/translation) with a shared open/close timeline.
     #[track_caller]
-    pub fn transition<H: UiHost>(
-        cx: &mut ElementContext<'_, H>,
-        open: bool,
-        ticks: u64,
-    ) -> TransitionOutput {
+    pub fn transition(cx: &mut ElementContext<'_>, open: bool, ticks: u64) -> TransitionOutput {
         crate::declarative::transition::drive_transition(cx, open, ticks)
     }
 
     /// Drive a general transition timeline with separate open/close durations.
     #[track_caller]
-    pub fn transition_with_durations<H: UiHost>(
-        cx: &mut ElementContext<'_, H>,
+    pub fn transition_with_durations(
+        cx: &mut ElementContext<'_>,
         open: bool,
         open_ticks: u64,
         close_ticks: u64,
@@ -960,8 +952,8 @@ impl OverlayController {
 
     /// Drive a general transition timeline with separate open/close wall-clock durations.
     #[track_caller]
-    pub fn transition_with_durations_duration<H: UiHost>(
-        cx: &mut ElementContext<'_, H>,
+    pub fn transition_with_durations_duration(
+        cx: &mut ElementContext<'_>,
         open: bool,
         open_duration: Duration,
         close_duration: Duration,
@@ -979,8 +971,8 @@ impl OverlayController {
     /// This enables CSS-style easing (e.g. cubic-bezier) while staying deterministic and
     /// renderer-agnostic.
     #[track_caller]
-    pub fn transition_with_durations_and_easing<H: UiHost>(
-        cx: &mut ElementContext<'_, H>,
+    pub fn transition_with_durations_and_easing(
+        cx: &mut ElementContext<'_>,
         open: bool,
         open_ticks: u64,
         close_ticks: u64,
@@ -997,8 +989,8 @@ impl OverlayController {
 
     /// Drive a transition timeline with an explicit easing function using wall-clock durations.
     #[track_caller]
-    pub fn transition_with_durations_and_easing_duration<H: UiHost>(
-        cx: &mut ElementContext<'_, H>,
+    pub fn transition_with_durations_and_easing_duration(
+        cx: &mut ElementContext<'_>,
         open: bool,
         open_duration: Duration,
         close_duration: Duration,
@@ -1014,8 +1006,8 @@ impl OverlayController {
     }
 
     #[track_caller]
-    pub fn transition_with_durations_and_cubic_bezier<H: UiHost>(
-        cx: &mut ElementContext<'_, H>,
+    pub fn transition_with_durations_and_cubic_bezier(
+        cx: &mut ElementContext<'_>,
         open: bool,
         open_ticks: u64,
         close_ticks: u64,
@@ -1031,8 +1023,8 @@ impl OverlayController {
     }
 
     #[track_caller]
-    pub fn transition_with_durations_and_cubic_bezier_duration<H: UiHost>(
-        cx: &mut ElementContext<'_, H>,
+    pub fn transition_with_durations_and_cubic_bezier_duration(
+        cx: &mut ElementContext<'_>,
         open: bool,
         open_duration: Duration,
         close_duration: Duration,
@@ -1047,47 +1039,70 @@ impl OverlayController {
         )
     }
 
-    pub fn toast_store<H: UiHost>(app: &mut H) -> Model<window_overlays::ToastStore> {
+    pub fn toast_store(app: &mut Application) -> Model<window_overlays::ToastStore> {
         window_overlays::toast_store(app)
     }
 
-    pub fn toast_action(
-        host: &mut dyn fret_ui::action::UiActionHost,
+    pub fn show_toast(
+        app: &mut Application,
         store: Model<window_overlays::ToastStore>,
         window: AppWindowId,
         request: window_overlays::ToastRequest,
     ) -> window_overlays::ToastId {
-        window_overlays::toast_action(host, store, window, request)
+        window_overlays::show_toast(app, store, window, request)
     }
 
-    pub fn dismiss_toast_action(
-        host: &mut dyn fret_ui::action::UiActionHost,
+    pub fn show_toast_action(
+        action_cx: &mut fret_ui::action::ActionCx<'_>,
+        store: Model<window_overlays::ToastStore>,
+        request: window_overlays::ToastRequest,
+    ) -> window_overlays::ToastId {
+        window_overlays::show_toast_action(action_cx, store, request)
+    }
+
+    pub fn dismiss_toast(
+        app: &mut Application,
         store: Model<window_overlays::ToastStore>,
         window: AppWindowId,
         id: window_overlays::ToastId,
     ) -> bool {
-        window_overlays::dismiss_toast_action(host, store, window, id)
+        window_overlays::dismiss_toast(app, store, window, id)
     }
 
-    pub fn dismiss_all_toasts_action(
-        host: &mut dyn fret_ui::action::UiActionHost,
+    pub fn dismiss_toast_action(
+        action_cx: &mut fret_ui::action::ActionCx<'_>,
+        store: Model<window_overlays::ToastStore>,
+        id: window_overlays::ToastId,
+    ) -> bool {
+        window_overlays::dismiss_toast_action(action_cx, store, id)
+    }
+
+    pub fn dismiss_all_toasts(
+        app: &mut Application,
         store: Model<window_overlays::ToastStore>,
         window: AppWindowId,
     ) -> usize {
-        window_overlays::dismiss_all_toasts_action(host, store, window)
+        window_overlays::dismiss_all_toasts(app, store, window)
+    }
+
+    pub fn dismiss_all_toasts_action(
+        action_cx: &mut fret_ui::action::ActionCx<'_>,
+        store: Model<window_overlays::ToastStore>,
+    ) -> usize {
+        window_overlays::dismiss_all_toasts_action(action_cx, store)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use fret_app::App;
     use fret_core::{
         Event, KeyCode, Modifiers, Point, Px, Rect, TextBlobId, TextConstraints, TextInput,
         TextMetrics, TextService,
     };
     use fret_core::{PathCommand, SvgId, SvgService};
     use fret_core::{PathConstraints, PathId, PathMetrics, PathService, PathStyle};
+    use fret_runtime::Application;
     use fret_runtime::CommandId;
     use fret_runtime::Effect;
     use fret_runtime::{FrameId, TickId};
@@ -1131,8 +1146,8 @@ mod tests {
     #[test]
     fn arbitration_snapshot_reports_modal_and_pointer_occlusion() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let mut services = FakeServices;
@@ -1217,8 +1232,8 @@ mod tests {
     #[test]
     fn arbitration_snapshot_reports_pointer_capture_active() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let mut services = FakeServices;
@@ -1248,7 +1263,7 @@ mod tests {
                         ..Default::default()
                     },
                     |cx| {
-                        cx.pointer_region_on_pointer_down(Arc::new(move |host, _cx, _down| {
+                        cx.pointer_region_on_pointer_down(Arc::new(move |host, _down| {
                             host.capture_pointer();
                             true
                         }));
@@ -1286,8 +1301,8 @@ mod tests {
     #[test]
     fn stack_snapshot_reports_topmost_popover_and_modal_in_paint_order() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let popover_open = app.models_mut().insert(true);
@@ -1427,8 +1442,8 @@ mod tests {
     }
 
     fn dispatch_keydown_and_apply_commands(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn fret_core::UiServices,
         key: KeyCode,
         modifiers: Modifiers,
@@ -1454,8 +1469,8 @@ mod tests {
     #[test]
     fn toast_layer_request_enables_timer_events_when_toasts_exist() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let mut services = FakeServices;
@@ -1479,8 +1494,8 @@ mod tests {
 
         // Add a toast entry.
         let store = OverlayController::toast_store(&mut app);
-        let _ = OverlayController::toast_action(
-            &mut fret_ui::action::UiActionHostAdapter { app: &mut app },
+        let _ = OverlayController::show_toast(
+            &mut app,
             store.clone(),
             window,
             window_overlays::ToastRequest::new("Hello"),
@@ -1507,8 +1522,8 @@ mod tests {
     #[test]
     fn modal_focus_traversal_is_scoped_to_modal_layer() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let mut services = FakeServices;
@@ -1658,8 +1673,9 @@ mod tests {
     #[test]
     fn modal_tab_keydown_cycles_focus_within_modal() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        fret_app::install_default_ui_services(&mut app).expect("install default UI services");
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let mut services = FakeServices;
@@ -1780,7 +1796,7 @@ mod tests {
     #[test]
     fn transition_wrapper_keeps_independent_state_per_call_site() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         app.set_tick_id(TickId(1));
         app.set_frame_id(FrameId(1));

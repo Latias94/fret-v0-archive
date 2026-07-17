@@ -1,8 +1,7 @@
 use std::sync::Arc;
 
 use fret_runtime::{KeyChord, Model};
-use fret_ui::action::UiActionHostExt as _;
-use fret_ui::{ElementContext, GlobalElementId, UiHost};
+use fret_ui::{ElementContext, GlobalElementId};
 
 use crate::imui::interaction_runtime::ImUiLifecycleSessionState;
 
@@ -14,8 +13,8 @@ pub(super) struct TabTriggerKeyboardInput {
     pub(super) lifecycle_model: Model<ImUiLifecycleSessionState>,
 }
 
-pub(super) fn install_tab_trigger_keyboard<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn install_tab_trigger_keyboard(
+    cx: &mut ElementContext<'_>,
     id: GlobalElementId,
     input: TabTriggerKeyboardInput,
 ) {
@@ -26,21 +25,20 @@ pub(super) fn install_tab_trigger_keyboard<H: UiHost>(
     let shortcut_repeat = input.shortcut_repeat;
     cx.key_on_key_down_for(
         id,
-        Arc::new(move |host, acx, down| {
+        Arc::new(move |host, down| {
             if let Some(shortcut) = activate_shortcut {
                 let matches_shortcut = down.key == shortcut.key && down.modifiers == shortcut.mods;
                 if matches_shortcut && (!down.repeat || shortcut_repeat) && !down.ime_composing {
                     crate::imui::mark_lifecycle_instant_if_inactive(
-                        host,
-                        acx,
+                        host.as_action(),
                         &lifecycle_model_for_shortcut,
                         false,
                     );
                     let _ = host.update_model(&selected_model_for_shortcut, |value| {
                         *value = Some(tab_id_for_shortcut.clone())
                     });
-                    host.record_transient_event(acx, crate::imui::KEY_CLICKED);
-                    host.notify(acx);
+                    host.record_transient_event(crate::imui::KEY_CLICKED);
+                    host.notify();
                     return true;
                 }
             }

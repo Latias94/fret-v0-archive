@@ -5,6 +5,7 @@ use fret::app::RenderContextAccess as _;
 use fret::app::prelude::*;
 use fret::semantics::SemanticsRole;
 use fret::style::{ColorRef, Space, ThemeSnapshot};
+use fret_runtime::Application;
 use fret_ui::element::SemanticsDecoration;
 
 mod act {
@@ -109,7 +110,7 @@ impl TodoLocals {
 struct SimpleTodoView;
 
 impl View for SimpleTodoView {
-    fn init(_app: &mut App, _window: WindowId) -> Self {
+    fn init(_app: &mut Application, _window: WindowId) -> Self {
         Self
     }
 

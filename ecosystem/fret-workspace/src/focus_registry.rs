@@ -3,8 +3,8 @@ use std::sync::Arc;
 
 use fret_core::AppWindowId;
 use fret_runtime::Model;
+use fret_ui::ElementContext;
 use fret_ui::elements::GlobalElementId;
-use fret_ui::{ElementContext, UiHost};
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(crate) struct WorkspaceTabElementKey {
@@ -83,8 +83,8 @@ struct WorkspaceTabElementRegistryGlobal {
     model: Option<Model<WorkspaceTabElementRegistry>>,
 }
 
-pub(crate) fn workspace_tab_element_registry_model<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(crate) fn workspace_tab_element_registry_model(
+    cx: &mut ElementContext<'_>,
 ) -> Model<WorkspaceTabElementRegistry> {
     cx.app
         .with_global_mut_untracked(WorkspaceTabElementRegistryGlobal::default, |global, app| {

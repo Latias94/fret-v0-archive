@@ -1,12 +1,12 @@
 use fret_runtime::Model;
-use fret_ui::{GlobalElementId, UiHost};
+use fret_ui::GlobalElementId;
 
 use crate::imui::UiWriterImUiFacadeExt;
 use crate::imui::menu_family_controls::ImUiMenubarPolicyState;
 use crate::primitives::menubar::trigger_row as menubar_trigger_row;
 
 pub(in crate::imui::menu_family_controls) fn activate_requested_trigger<
-    H: UiHost,
+    H,
     W: UiWriterImUiFacadeExt<H> + ?Sized,
 >(
     ui: &mut W,

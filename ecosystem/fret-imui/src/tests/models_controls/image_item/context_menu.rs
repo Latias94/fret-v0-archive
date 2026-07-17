@@ -12,13 +12,13 @@ fn image_button_shift_f10_sets_context_menu_requested_true_once() {
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
 
     let requested = Rc::new(Cell::new(false));
     let image = ImageId::default();
-    let render = |cx: &mut ElementContext<'_, TestHost>, requested_out: &Rc<Cell<bool>>| {
+    let render = |cx: &mut ElementContext<'_>, requested_out: &Rc<Cell<bool>>| {
         crate::imui_raw(cx, |ui| {
             let response = ui.image_button_with_options(
                 "image-button.context",
@@ -51,7 +51,7 @@ fn image_button_shift_f10_sets_context_menu_requested_true_once() {
     );
     click_at(&mut ui, &mut app, &mut services, button);
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let requested_out = requested.clone();
     let _root = run_frame(
         &mut ui,
@@ -75,7 +75,7 @@ fn image_button_shift_f10_sets_context_menu_requested_true_once() {
         },
     );
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let requested_out = requested.clone();
     let _root = run_frame(
         &mut ui,
@@ -88,7 +88,7 @@ fn image_button_shift_f10_sets_context_menu_requested_true_once() {
     );
     assert!(requested.get());
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let requested_out = requested.clone();
     let _root = run_frame(
         &mut ui,

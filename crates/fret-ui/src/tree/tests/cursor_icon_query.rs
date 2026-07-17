@@ -2,8 +2,8 @@ use super::*;
 
 struct CursorQueryWidget;
 
-impl<H: UiHost> Widget<H> for CursorQueryWidget {
-    fn layout(&mut self, _cx: &mut LayoutCx<'_, H>) -> Size {
+impl Widget for CursorQueryWidget {
+    fn layout(&mut self, _cx: &mut LayoutCx<'_>) -> Size {
         Size::new(Px(100.0), Px(100.0))
     }
 
@@ -62,8 +62,8 @@ fn cursor_icon_query_drives_cursor_set_icon_effect_on_pointer_move() {
 
 struct SimpleContainerWidget;
 
-impl<H: UiHost> Widget<H> for SimpleContainerWidget {
-    fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+impl Widget for SimpleContainerWidget {
+    fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
         let size = Size::new(Px(100.0), Px(100.0));
         if let Some(&child) = cx.children.first() {
             cx.layout_in(child, Rect::new(cx.bounds.origin, size));
@@ -76,8 +76,8 @@ struct TranslateChildrenWidget {
     delta: Point,
 }
 
-impl<H: UiHost> Widget<H> for TranslateChildrenWidget {
-    fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+impl Widget for TranslateChildrenWidget {
+    fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
         let size = Size::new(Px(100.0), Px(100.0));
         if let Some(&child) = cx.children.first() {
             cx.layout_in(child, Rect::new(cx.bounds.origin, size));
@@ -94,8 +94,8 @@ struct CursorQueryExpectX {
     expected_x: Px,
 }
 
-impl<H: UiHost> Widget<H> for CursorQueryExpectX {
-    fn layout(&mut self, _cx: &mut LayoutCx<'_, H>) -> Size {
+impl Widget for CursorQueryExpectX {
+    fn layout(&mut self, _cx: &mut LayoutCx<'_>) -> Size {
         Size::new(Px(100.0), Px(100.0))
     }
 

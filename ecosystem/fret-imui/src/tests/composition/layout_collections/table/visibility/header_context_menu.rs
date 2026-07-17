@@ -11,7 +11,7 @@ fn table_column_visibility_header_context_menu_opens_and_updates_state() {
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
 
@@ -28,7 +28,7 @@ fn table_column_visibility_header_context_menu_opens_and_updates_state() {
     let render = {
         let model = model.clone();
         let opened = opened.clone();
-        move |cx: &mut ElementContext<'_, TestHost>| {
+        move |cx: &mut ElementContext<'_>| {
             crate::imui_raw(cx, |ui| {
                 let applied = ui
                     .cx_mut()
@@ -100,7 +100,7 @@ fn table_column_visibility_header_context_menu_opens_and_updates_state() {
     );
     right_click_at(&mut ui, &mut app, &mut services, header);
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let _root = run_frame(
         &mut ui,
         &mut app,
@@ -135,7 +135,7 @@ fn table_column_visibility_header_context_menu_opens_and_updates_state() {
     );
     click_at(&mut ui, &mut app, &mut services, status_item);
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let _root = run_frame(
         &mut ui,
         &mut app,
@@ -152,7 +152,7 @@ fn table_column_visibility_header_context_menu_opens_and_updates_state() {
             .is_visible("status", true)
     );
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let _root = run_frame(
         &mut ui,
         &mut app,
@@ -189,7 +189,7 @@ fn table_column_visibility_header_context_menu_opens_from_plain_header() {
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
 
@@ -208,7 +208,7 @@ fn table_column_visibility_header_context_menu_opens_from_plain_header() {
         let model = model.clone();
         let opened = opened.clone();
         let plain_header_clicked = plain_header_clicked.clone();
-        move |cx: &mut ElementContext<'_, TestHost>| {
+        move |cx: &mut ElementContext<'_>| {
             crate::imui_raw(cx, |ui| {
                 let applied = ui
                     .cx_mut()
@@ -281,7 +281,7 @@ fn table_column_visibility_header_context_menu_opens_from_plain_header() {
     );
     right_click_at(&mut ui, &mut app, &mut services, header);
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let _root = run_frame(
         &mut ui,
         &mut app,

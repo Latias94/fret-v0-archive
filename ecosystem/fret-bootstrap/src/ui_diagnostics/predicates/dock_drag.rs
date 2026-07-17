@@ -14,7 +14,7 @@ struct DockDragRuntimeState {
 }
 
 fn dock_drag_pointer_id_best_effort(
-    app: &fret_app::App,
+    app: &fret_runtime::Application,
     known_windows: &[AppWindowId],
 ) -> Option<PointerId> {
     if let Some(pointer_id) = app.find_drag_pointer_id(|d| {
@@ -33,7 +33,7 @@ fn dock_drag_pointer_id_best_effort(
         {
             // `docking_latest_for_window` is intentionally stable across frames, which makes it
             // useful for debugging but also means it can be stale. Only treat it as authoritative
-            // when the drag session is still present in the live `App` drag registry.
+            // when the drag session is still present in the live `Application` drag registry.
             if app.drag(drag.pointer_id).is_some() {
                 return Some(drag.pointer_id);
             }
@@ -44,7 +44,7 @@ fn dock_drag_pointer_id_best_effort(
 }
 
 fn dock_drag_runtime_state(
-    app: &fret_app::App,
+    app: &fret_runtime::Application,
     known_windows: &[AppWindowId],
 ) -> Option<DockDragRuntimeState> {
     if let Some(pointer_id) = dock_drag_pointer_id_best_effort(app, known_windows)
@@ -66,7 +66,7 @@ fn dock_drag_runtime_state(
         });
     }
 
-    // If the drag session cannot be found in `App`, treat it as inactive. The per-window docking
+    // If the drag session cannot be found in `Application`, treat it as inactive. The per-window docking
     // diagnostics store may retain stale "latest" snapshots across frames (by design), which is
     // useful for debugging but unsuitable as a source of truth for scripted gates.
     None

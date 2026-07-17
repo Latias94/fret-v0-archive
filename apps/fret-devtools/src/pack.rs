@@ -2,7 +2,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc;
 
-use fret_app::App;
+use fret_runtime::Application;
 use fret_diag::artifacts;
 
 use crate::{State, is_abs_path, now_unix_ms, push_log, repo_root_from_script_paths};
@@ -13,7 +13,7 @@ pub(crate) struct PackJobResult {
     pub result: Result<(), String>,
 }
 
-pub(crate) fn poll_pack_jobs(app: &mut App, st: &mut State) {
+pub(crate) fn poll_pack_jobs(app: &mut Application, st: &mut State) {
     while let Ok(msg) = st.pack_rx.try_recv() {
         let _ = app.models_mut().update(&st.pack_in_flight, |v| *v = false);
 
@@ -39,7 +39,7 @@ pub(crate) fn poll_pack_jobs(app: &mut App, st: &mut State) {
     }
 }
 
-pub(crate) fn start_pack_last_bundle(app: &mut App, st: &mut State) -> Result<(), String> {
+pub(crate) fn start_pack_last_bundle(app: &mut Application, st: &mut State) -> Result<(), String> {
     let in_flight = app
         .models()
         .read(&st.pack_in_flight, |v| *v)
@@ -84,7 +84,7 @@ pub(crate) fn start_pack_last_bundle(app: &mut App, st: &mut State) -> Result<()
 }
 
 pub(crate) fn start_pack_bundle_dir(
-    app: &mut App,
+    app: &mut Application,
     st: &mut State,
     bundle_dir_raw: &str,
 ) -> Result<(), String> {
@@ -150,7 +150,7 @@ pub(crate) fn start_pack_bundle_dir(
 }
 
 fn ensure_bundle_dir_materialized(
-    app: &mut App,
+    app: &mut Application,
     st: &mut State,
     repo_root: &PathBuf,
 ) -> Result<(String, PathBuf), String> {

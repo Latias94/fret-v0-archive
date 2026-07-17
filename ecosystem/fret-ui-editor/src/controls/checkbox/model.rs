@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
 use fret_runtime::Model;
-use fret_ui::action::{ActionCx, OnActivate};
-use fret_ui::{ElementContext, Invalidation, UiHost};
+use fret_ui::action::OnActivate;
+use fret_ui::{ElementContext, Invalidation};
 use fret_ui_headless::boolean_control::{
     checkbox_checked_state_from_optional_bool, checkbox_toggle_optional_bool,
 };
@@ -14,8 +14,8 @@ pub(super) enum CheckboxModel {
     OptionalBool(Model<Option<bool>>),
 }
 
-pub(super) fn checkbox_checked_state<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn checkbox_checked_state(
+    cx: &mut ElementContext<'_>,
     model: &CheckboxModel,
 ) -> CheckedState {
     match model {
@@ -40,21 +40,19 @@ pub(super) fn checkbox_checked_state<H: UiHost>(
 
 #[allow(clippy::arc_with_non_send_sync)]
 pub(super) fn checkbox_on_activate(model: CheckboxModel, enabled: bool) -> OnActivate {
-    Arc::new(move |host, action_cx: ActionCx, _reason| {
+    Arc::new(move |host, _reason| {
         if !enabled {
             return;
         }
 
         match &model {
             CheckboxModel::Bool(model) => {
-                let _ = host.models_mut().update(model, |v| *v = !*v);
+                let _ = host.update_model(model, |v| *v = !*v);
             }
             CheckboxModel::OptionalBool(model) => {
-                let _ = host
-                    .models_mut()
-                    .update(model, |v| *v = checkbox_toggle_optional_bool(*v));
+                let _ = host.update_model(model, |v| *v = checkbox_toggle_optional_bool(*v));
             }
         }
-        host.request_redraw(action_cx.window);
+        host.request_redraw();
     })
 }

@@ -20,7 +20,7 @@ struct ShadcnAutoThemeState {
 ///
 /// Returns the scheme that was selected.
 pub fn sync_theme_from_environment(
-    app: &mut fret_app::App,
+    app: &mut fret_runtime::Application,
     window: AppWindowId,
     base_color: ShadcnBaseColor,
     default_scheme_when_unknown: ShadcnColorScheme,
@@ -54,7 +54,10 @@ pub fn sync_theme_from_environment(
 ///
 /// This mirrors `BootstrapBuilder::install(...)` which receives both the app and a `UiServices`
 /// handle, but remains outside the default app-facing surface.
-pub fn install_with_ui_services(app: &mut fret_app::App, services: &mut dyn UiServices) {
+pub fn install_with_ui_services(
+    app: &mut fret_runtime::Application,
+    services: &mut dyn UiServices,
+) {
     let _ = services;
     crate::app::install(app);
 }

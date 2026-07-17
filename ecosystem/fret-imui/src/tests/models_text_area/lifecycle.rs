@@ -11,8 +11,7 @@ fn textarea_lifecycle_tracks_focus_edit_and_blur_edges() {
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
-    app.set_global(PlatformCapabilities::default());
+    let mut app = Application::new();
     let mut services = FakeTextService::default();
 
     let model = app.models_mut().insert(String::new());
@@ -22,7 +21,7 @@ fn textarea_lifecycle_tracks_focus_edit_and_blur_edges() {
     let after_edit = Rc::new(Cell::new(false));
     let text = Rc::new(RefCell::new(String::new()));
 
-    let render = |cx: &mut ElementContext<'_, TestHost>,
+    let render = |cx: &mut ElementContext<'_>,
                   activated_out: &Rc<Cell<bool>>,
                   deactivated_out: &Rc<Cell<bool>>,
                   edited_out: &Rc<Cell<bool>>,
@@ -93,7 +92,7 @@ fn textarea_lifecycle_tracks_focus_edit_and_blur_edges() {
     let input = first_child_point(&ui, root);
     click_at(&mut ui, &mut app, &mut services, input);
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let activated_out = activated.clone();
     let deactivated_out = deactivated.clone();
     let edited_out = edited.clone();
@@ -125,7 +124,7 @@ fn textarea_lifecycle_tracks_focus_edit_and_blur_edges() {
 
     text_input_event(&mut ui, &mut app, &mut services, "hello\nworld");
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let activated_out = activated.clone();
     let deactivated_out = deactivated.clone();
     let edited_out = edited.clone();
@@ -164,7 +163,7 @@ fn textarea_lifecycle_tracks_focus_edit_and_blur_edges() {
     );
     click_at(&mut ui, &mut app, &mut services, blur_target);
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let activated_out = activated.clone();
     let deactivated_out = deactivated.clone();
     let edited_out = edited.clone();

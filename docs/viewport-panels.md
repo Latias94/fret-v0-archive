@@ -94,7 +94,7 @@ That helper:
 
 In your driver, implement:
 
-- `fn viewport_input(&mut self, app: &mut App, event: ViewportInputEvent)`
+- `fn viewport_input(&mut self, app: &mut Application, event: ViewportInputEvent)`
 
 and route events to the engine subsystem that owns `event.target`.
 

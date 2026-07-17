@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn tree_node_hover_palette_prefers_accent_chrome_over_popover_fill() {
-    let mut app = App::new();
+    let mut app = Application::new();
     Theme::with_global_mut(&mut app, |theme| {
         let mut cfg = ThemeConfig::default();
         cfg.colors

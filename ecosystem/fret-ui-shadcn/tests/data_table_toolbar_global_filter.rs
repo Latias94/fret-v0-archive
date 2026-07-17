@@ -1,5 +1,5 @@
-use fret_app::App;
 use fret_core::{AppWindowId, FrameId, Point, Px, Rect, SemanticsRole, Size as CoreSize};
+use fret_runtime::Application;
 use fret_ui::tree::UiTree;
 use fret_ui_kit::{LayoutRefinement, OverlayController};
 use fret_ui_shadcn::facade as shadcn;
@@ -16,8 +16,8 @@ mod input_events;
 use input_events::{click_at, dispatch_text_input};
 
 fn render_frame(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     window: AppWindowId,
     bounds: Rect,
@@ -90,8 +90,8 @@ struct RecipeRow {
 }
 
 fn render_recipe_frame(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     window: AppWindowId,
     bounds: Rect,
@@ -132,7 +132,7 @@ fn data_table_toolbar_global_filter_updates_table_state_and_resets_page_index() 
         CoreSize::new(Px(900.0), Px(240.0)),
     );
 
-    let mut app = App::new();
+    let mut app = Application::new();
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
         &mut app,
         fret_ui_shadcn::facade::themes::ShadcnBaseColor::Neutral,
@@ -145,7 +145,7 @@ fn data_table_toolbar_global_filter_updates_table_state_and_resets_page_index() 
     state_value.pagination.page_index = 2;
     let state = app.models_mut().insert(state_value);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
 
@@ -206,7 +206,7 @@ fn data_table_toolbar_test_id_prefix_scopes_owned_inputs() {
         CoreSize::new(Px(900.0), Px(240.0)),
     );
 
-    let mut app = App::new();
+    let mut app = Application::new();
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
         &mut app,
         fret_ui_shadcn::facade::themes::ShadcnBaseColor::Neutral,
@@ -217,43 +217,44 @@ fn data_table_toolbar_test_id_prefix_scopes_owned_inputs() {
         Arc::from(vec![ColumnDef::<()>::new("name")].into_boxed_slice());
     let state = app.models_mut().insert(TableState::default());
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
 
-    let render = |ui: &mut UiTree<App>, app: &mut App, services: &mut dyn fret_core::UiServices| {
-        let next_frame = FrameId(app.frame_id().0.saturating_add(1));
-        app.set_frame_id(next_frame);
+    let render =
+        |ui: &mut UiTree, app: &mut Application, services: &mut dyn fret_core::UiServices| {
+            let next_frame = FrameId(app.frame_id().0.saturating_add(1));
+            app.set_frame_id(next_frame);
 
-        OverlayController::begin_frame(app, window);
-        let root = fret_ui::declarative::render_root(
-            ui,
-            app,
-            services,
-            window,
-            bounds,
-            "data-table-toolbar-prefixed-ids",
-            |cx| {
-                let toolbar =
-                    shadcn::DataTableToolbar::new(state.clone(), columns.clone(), |col| {
-                        Arc::clone(&col.id)
-                    })
-                    .show_global_filter(true)
-                    .column_filter("name")
-                    .column_filter_a11y_label("Name filter")
-                    .show_columns_menu(false)
-                    .show_pinning_menu(false)
-                    .show_selected_text(false)
-                    .test_id_prefix("orders-toolbar")
-                    .into_element(cx);
-                vec![toolbar]
-            },
-        );
-        ui.set_root(root);
-        OverlayController::render(ui, app, services, window, bounds);
-        ui.request_semantics_snapshot();
-        ui.layout_all(app, services, bounds, 1.0);
-    };
+            OverlayController::begin_frame(app, window);
+            let root = fret_ui::declarative::render_root(
+                ui,
+                app,
+                services,
+                window,
+                bounds,
+                "data-table-toolbar-prefixed-ids",
+                |cx| {
+                    let toolbar =
+                        shadcn::DataTableToolbar::new(state.clone(), columns.clone(), |col| {
+                            Arc::clone(&col.id)
+                        })
+                        .show_global_filter(true)
+                        .column_filter("name")
+                        .column_filter_a11y_label("Name filter")
+                        .show_columns_menu(false)
+                        .show_pinning_menu(false)
+                        .show_selected_text(false)
+                        .test_id_prefix("orders-toolbar")
+                        .into_element(cx);
+                    vec![toolbar]
+                },
+            );
+            ui.set_root(root);
+            OverlayController::render(ui, app, services, window, bounds);
+            ui.request_semantics_snapshot();
+            ui.layout_all(app, services, bounds, 1.0);
+        };
 
     for _ in 0..2 {
         render(&mut ui, &mut app, &mut services);
@@ -287,7 +288,7 @@ fn data_table_recipe_wires_toolbar_and_table_debug_ids() {
         CoreSize::new(Px(900.0), Px(480.0)),
     );
 
-    let mut app = App::new();
+    let mut app = Application::new();
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
         &mut app,
         fret_ui_shadcn::facade::themes::ShadcnBaseColor::Neutral,
@@ -332,7 +333,7 @@ fn data_table_recipe_wires_toolbar_and_table_debug_ids() {
     )
     .toolbar_test_id_prefix("orders-table");
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
 
@@ -449,7 +450,7 @@ fn data_table_toolbar_external_column_visibility_update_does_not_get_overwritten
         CoreSize::new(Px(900.0), Px(240.0)),
     );
 
-    let mut app = App::new();
+    let mut app = Application::new();
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
         &mut app,
         fret_ui_shadcn::facade::themes::ShadcnBaseColor::Neutral,
@@ -468,7 +469,7 @@ fn data_table_toolbar_external_column_visibility_update_does_not_get_overwritten
     state_value.pagination.page_index = 2;
     let state = app.models_mut().insert(state_value);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
 

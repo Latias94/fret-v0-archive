@@ -1,6 +1,6 @@
 use fret_core::{Rect, Size};
 use fret_runtime::Model;
-use fret_ui::{ElementContext, GlobalElementId, UiHost};
+use fret_ui::{ElementContext, GlobalElementId};
 
 use crate::declarative::ModelWatchExt;
 use crate::imui::TooltipOptions;
@@ -12,8 +12,8 @@ pub(super) struct TooltipRuntimeLayout {
     pub(super) floating_bounds: Option<Rect>,
 }
 
-pub(super) fn resolve_tooltip_runtime_layout<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn resolve_tooltip_runtime_layout(
+    cx: &mut ElementContext<'_>,
     trigger_id: GlobalElementId,
     trigger_rect: Option<Rect>,
     panel_id: &Model<Option<GlobalElementId>>,

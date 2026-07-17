@@ -10,9 +10,9 @@
 use std::sync::Arc;
 
 use fret_core::{KeyCode, Rect, Size};
+use fret_ui::ElementContext;
 use fret_ui::element::PressableState;
 use fret_ui::elements::GlobalElementId;
-use fret_ui::{ElementContext, UiHost};
 
 use crate::declarative::model_watch::ModelWatchExt as _;
 use crate::on_activate;
@@ -29,8 +29,8 @@ pub struct MenuSubTriggerGeometryHint {
 ///
 /// Returns `Some(expanded)` when the item has a submenu, otherwise `None`.
 #[allow(clippy::too_many_arguments)]
-pub fn wire<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn wire(
+    cx: &mut ElementContext<'_>,
     st: PressableState,
     item_id: GlobalElementId,
     disabled: bool,
@@ -54,10 +54,9 @@ pub fn wire<H: UiHost>(
         let value_for_hover = value.clone();
         let cfg_for_hover = cfg;
         let trigger_id_for_hover = item_id;
-        cx.pressable_add_on_hover_change(Arc::new(move |host, acx, is_hovered| {
+        cx.pressable_add_on_hover_change(Arc::new(move |host, is_hovered| {
             sub::handle_sub_trigger_hover_change(
                 host,
-                acx,
                 &models_for_hover,
                 cfg_for_hover,
                 trigger_id_for_hover,
@@ -78,8 +77,8 @@ pub fn wire<H: UiHost>(
     if has_submenu {
         let models_for_activate = models.clone();
         let value_for_activate = value.clone();
-        cx.pressable_add_on_activate(on_activate(move |host, acx, _reason| {
-            sub::open_on_activate(host, acx, &models_for_activate, value_for_activate.clone());
+        cx.pressable_add_on_activate(on_activate(move |host, _reason| {
+            sub::open_on_activate(host, &models_for_activate, value_for_activate.clone());
         }));
     }
 
@@ -91,7 +90,7 @@ pub fn wire<H: UiHost>(
     let dir = direction_prim::use_direction_in_scope(cx, None);
     cx.key_add_on_key_down_for(
         item_id,
-        Arc::new(move |host, acx, down| {
+        Arc::new(move |host, down| {
             if down.repeat {
                 return false;
             }
@@ -105,8 +104,7 @@ pub fn wire<H: UiHost>(
                     return false;
                 }
                 sub::open_on_arrow_right(
-                    host,
-                    acx,
+                    host.as_action(),
                     &models_for_key,
                     trigger_id_for_key,
                     value_for_key.clone(),
@@ -122,15 +120,13 @@ pub fn wire<H: UiHost>(
             );
             if is_close_key {
                 let is_open = host
-                    .models_mut()
-                    .read(&models_for_key.open_value, |v| v.is_some())
-                    .ok()
+                    .read_model(&models_for_key.open_value, |v| v.is_some())
                     .unwrap_or(false);
                 if !is_open {
                     return false;
                 }
 
-                sub::close_on_arrow_left(host, acx, &models_for_key);
+                sub::close_on_arrow_left(host.as_action(), &models_for_key);
                 return true;
             }
 

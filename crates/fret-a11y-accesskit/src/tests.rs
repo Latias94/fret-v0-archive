@@ -1,20 +1,139 @@
+use std::sync::Arc;
+
 use accesskit::Role;
 use fret_core::{
-    AppWindowId, Px, Rect, SemanticsActions, SemanticsFlags, SemanticsNode, SemanticsNodeExtra,
-    SemanticsOrientation, SemanticsRole, SemanticsRoot, SemanticsSnapshot,
+    AppWindowId, PublishedSemanticsSnapshot, Px, Rect, SemanticsAction, SemanticsActionValue,
+    SemanticsActions, SemanticsFlags, SemanticsNode, SemanticsNodeExtra, SemanticsOrientation,
+    SemanticsRevision, SemanticsRole, SemanticsRoot, SemanticsSnapshot, SemanticsTreeId,
 };
 use slotmap::KeyData;
 
+use crate::decode_action_request;
 use crate::ids::{text_run_id_for, to_accesskit_id};
+use crate::mapping::tree_update_from_snapshot;
 use crate::roles::map_role;
-use crate::{
-    SetValueData, StepperAction, replace_selected_text_from_action, scroll_by_from_action,
-    set_text_selection_from_action, set_value_from_action, stepper_target_from_action,
-    tree_update_from_snapshot,
-};
+
+mod action_decode;
 
 fn node(id: u64) -> fret_core::NodeId {
     fret_core::NodeId::from(KeyData::from_ffi(id))
+}
+
+fn decode(
+    request: &accesskit::ActionRequest,
+    snapshot: &SemanticsSnapshot,
+) -> fret_core::SemanticsActionRequest {
+    let published = PublishedSemanticsSnapshot::new(
+        SemanticsTreeId::from_raw(1).expect("non-zero tree ID"),
+        SemanticsRevision::initial(),
+        Arc::new(snapshot.clone()),
+    );
+    decode_action_request(request, &published).expect("portable action request")
+}
+
+#[test]
+fn focus_barrier_keeps_underlay_visible_but_removes_its_focus_action() {
+    let window = AppWindowId::default();
+    let underlay_root = node(10);
+    let underlay_target = node(11);
+    let overlay_root = node(20);
+    let overlay_target = node(21);
+    let bounds = Rect::new(
+        fret_core::Point::new(Px(0.0), Px(0.0)),
+        fret_core::Size::new(Px(100.0), Px(100.0)),
+    );
+    let semantics_node = |id, parent, role, actions| SemanticsNode {
+        id,
+        parent,
+        role,
+        bounds,
+        flags: SemanticsFlags::default(),
+        test_id: None,
+        active_descendant: None,
+        pos_in_set: None,
+        set_size: None,
+        label: None,
+        value: None,
+        extra: SemanticsNodeExtra::default(),
+        text_selection: None,
+        text_composition: None,
+        actions,
+        labelled_by: Vec::new(),
+        described_by: Vec::new(),
+        controls: Vec::new(),
+        inline_spans: Vec::new(),
+    };
+    let focus_actions = SemanticsActions {
+        focus: true,
+        ..SemanticsActions::default()
+    };
+    let snapshot = SemanticsSnapshot {
+        window,
+        roots: vec![
+            fret_core::SemanticsRoot {
+                root: underlay_root,
+                visible: true,
+                blocks_underlay_input: false,
+                hit_testable: true,
+                z_index: 0,
+            },
+            fret_core::SemanticsRoot {
+                root: overlay_root,
+                visible: true,
+                blocks_underlay_input: false,
+                hit_testable: true,
+                z_index: 1,
+            },
+        ],
+        barrier_root: None,
+        focus_barrier_root: Some(overlay_root),
+        focus: None,
+        captured: None,
+        nodes: vec![
+            semantics_node(
+                underlay_root,
+                None,
+                SemanticsRole::Window,
+                SemanticsActions::default(),
+            ),
+            semantics_node(
+                underlay_target,
+                Some(underlay_root),
+                SemanticsRole::Button,
+                focus_actions,
+            ),
+            semantics_node(
+                overlay_root,
+                None,
+                SemanticsRole::Dialog,
+                SemanticsActions::default(),
+            ),
+            semantics_node(
+                overlay_target,
+                Some(overlay_root),
+                SemanticsRole::Button,
+                focus_actions,
+            ),
+        ],
+    };
+
+    let update = tree_update_from_snapshot(&snapshot, 1.0);
+    let mapped = |target| {
+        update
+            .nodes
+            .iter()
+            .find_map(|(id, node)| (*id == to_accesskit_id(target)).then_some(node))
+            .expect("focus target must remain in the exported tree")
+    };
+
+    assert!(
+        !mapped(underlay_target).supports_action(accesskit::Action::Focus),
+        "the platform must not advertise a focus request that the UI barrier will reject"
+    );
+    assert!(
+        mapped(overlay_target).supports_action(accesskit::Action::Focus),
+        "the active focus layer must retain its focus action"
+    );
 }
 
 #[test]
@@ -248,10 +367,13 @@ fn scroll_by_actions_are_exposed_and_decoded() {
             accesskit::ScrollUnit::Item,
         )),
     };
-    let (target, data) = scroll_by_from_action(&req, &snapshot).expect("decoded scroll down");
-    assert_eq!(target, scroll);
-    assert_eq!(data.dx, 0.0);
-    assert!(data.dy > 0.0);
+    let decoded = decode(&req, &snapshot);
+    assert_eq!(decoded.target, scroll);
+    let SemanticsAction::ScrollBy(delta) = decoded.action else {
+        panic!("expected portable scroll action");
+    };
+    assert_eq!(delta.x(), 0.0);
+    assert!(delta.y() > 0.0);
 
     let req = accesskit::ActionRequest {
         action: accesskit::Action::SetScrollOffset,
@@ -262,10 +384,12 @@ fn scroll_by_actions_are_exposed_and_decoded() {
             y: 7.0,
         })),
     };
-    let (target, data) = scroll_by_from_action(&req, &snapshot).expect("decoded set scroll offset");
-    assert_eq!(target, scroll);
-    assert_eq!(data.dx, 0.0);
-    assert_eq!(data.dy, 2.0);
+    let decoded = decode(&req, &snapshot);
+    assert_eq!(decoded.target, scroll);
+    let SemanticsAction::ScrollBy(delta) = decoded.action else {
+        panic!("expected portable scroll action");
+    };
+    assert_eq!((delta.x(), delta.y()), (0.0, 2.0));
 }
 
 #[test]
@@ -1121,10 +1245,9 @@ fn increment_and_decrement_actions_are_exposed_and_decoded() {
         target_node: slider_id,
         data: None,
     };
-    let (target, action) =
-        stepper_target_from_action(&increment_req).expect("decoded increment target");
-    assert_eq!(target, slider);
-    assert_eq!(action, StepperAction::Increment);
+    let decoded = decode(&increment_req, &snapshot);
+    assert_eq!(decoded.target, slider);
+    assert_eq!(decoded.action, SemanticsAction::Increment);
 
     let decrement_req = accesskit::ActionRequest {
         action: accesskit::Action::Decrement,
@@ -1132,10 +1255,9 @@ fn increment_and_decrement_actions_are_exposed_and_decoded() {
         target_node: slider_id,
         data: None,
     };
-    let (target, action) =
-        stepper_target_from_action(&decrement_req).expect("decoded decrement target");
-    assert_eq!(target, slider);
-    assert_eq!(action, StepperAction::Decrement);
+    let decoded = decode(&decrement_req, &snapshot);
+    assert_eq!(decoded.target, slider);
+    assert_eq!(decoded.action, SemanticsAction::Decrement);
 
     let req = accesskit::ActionRequest {
         action: accesskit::Action::SetValue,
@@ -1143,9 +1265,12 @@ fn increment_and_decrement_actions_are_exposed_and_decoded() {
         target_node: slider_id,
         data: Some(accesskit::ActionData::NumericValue(42.0)),
     };
-    let (target, data) = set_value_from_action(&req).expect("decoded set value");
-    assert_eq!(target, slider);
-    assert_eq!(data, SetValueData::Numeric(42.0));
+    let decoded = decode(&req, &snapshot);
+    assert_eq!(decoded.target, slider);
+    let SemanticsAction::SetValue(SemanticsActionValue::Numeric(value)) = decoded.action else {
+        panic!("expected portable numeric value action");
+    };
+    assert_eq!(value.get(), 42.0);
 }
 
 #[test]
@@ -2017,11 +2142,12 @@ fn set_text_selection_action_converts_character_indices_to_utf8_bytes() {
         )),
     };
 
-    let (target, data) =
-        set_text_selection_from_action(&req, &snapshot).expect("decoded selection");
-    assert_eq!(target, input);
-    assert_eq!(data.anchor, 1);
-    assert_eq!(data.focus, 5);
+    let decoded = decode(&req, &snapshot);
+    assert_eq!(decoded.target, input);
+    let SemanticsAction::SetTextSelection(selection) = decoded.action else {
+        panic!("expected portable text selection action");
+    };
+    assert_eq!((selection.anchor(), selection.focus()), (1, 5));
 }
 
 #[test]
@@ -2091,6 +2217,7 @@ fn replace_selected_text_action_is_decoded() {
                 actions: SemanticsActions {
                     focus: true,
                     set_value: true,
+                    replace_selected_text: true,
                     ..SemanticsActions::default()
                 },
                 labelled_by: Vec::new(),
@@ -2119,14 +2246,16 @@ fn replace_selected_text_action_is_decoded() {
         target_node: to_accesskit_id(input),
         data: Some(accesskit::ActionData::Value("x".into())),
     };
-    let (target, value) =
-        replace_selected_text_from_action(&req, &snapshot).expect("decoded replace selected text");
-    assert_eq!(target, input);
-    assert_eq!(value, "x");
+    let decoded = decode(&req, &snapshot);
+    assert_eq!(decoded.target, input);
+    assert_eq!(
+        decoded.action,
+        SemanticsAction::ReplaceSelectedText("x".to_owned())
+    );
 }
 
 #[test]
-fn replace_selected_text_is_rejected_during_composition() {
+fn replace_selected_text_composition_validation_is_ui_owned() {
     let window = AppWindowId::default();
     let root = node(1);
     let input = node(2);
@@ -2192,6 +2321,7 @@ fn replace_selected_text_is_rejected_during_composition() {
                 actions: SemanticsActions {
                     focus: true,
                     set_value: true,
+                    replace_selected_text: true,
                     ..SemanticsActions::default()
                 },
                 labelled_by: Vec::new(),
@@ -2208,8 +2338,9 @@ fn replace_selected_text_is_rejected_during_composition() {
         target_node: to_accesskit_id(input),
         data: Some(accesskit::ActionData::Value("x".into())),
     };
-    assert!(
-        replace_selected_text_from_action(&req, &snapshot).is_none(),
-        "should not mutate text while composing"
+    assert_eq!(
+        decode(&req, &snapshot).action,
+        SemanticsAction::ReplaceSelectedText("x".to_owned()),
+        "the adapter must preserve the target action for UI-owned composition validation"
     );
 }

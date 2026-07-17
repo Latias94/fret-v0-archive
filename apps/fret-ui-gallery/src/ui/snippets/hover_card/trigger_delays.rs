@@ -7,13 +7,13 @@ use fret_ui_shadcn::{facade as shadcn, prelude::*};
 use std::sync::Arc;
 use std::time::Duration;
 
-fn demo_content<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn demo_content(
+    cx: &mut ElementContext<'_>,
     title: &'static str,
     desc: &'static str,
     joined: &'static str,
     test_id: &'static str,
-) -> impl IntoUiElement<H> + use<H> {
+) -> impl IntoUiElement + use<> {
     let title_test_id: Arc<str> = Arc::from(format!("{test_id}-title"));
     let desc_test_id: Arc<str> = Arc::from(format!("{test_id}-desc"));
     let joined_test_id: Arc<str> = Arc::from(format!("{test_id}-joined"));

@@ -8,7 +8,7 @@ use fret::app::prelude::*;
 use fret::app::{AppComponentCx, AppRenderContext, text};
 use fret_core::{Px, ViewportFit};
 use fret_render::{RenderTargetColorSpace, Renderer, WgpuContext};
-use fret_runtime::{FrameId, ModelStore, TickId};
+use fret_runtime::{Application, FrameId, ModelStore, TickId};
 use fret_ui::ThemeSnapshot;
 use fret_ui_kit::declarative::ElementContextThemeExt as _;
 use fret_ui_kit::declarative::UiElementTestIdExt as _;
@@ -84,7 +84,7 @@ struct EmbeddedViewportDemoView {
 }
 
 impl View for EmbeddedViewportDemoView {
-    fn init(app: &mut App, window: WindowId) -> Self {
+    fn init(app: &mut Application, window: WindowId) -> Self {
         let models = embedded::ensure_models(app, window);
         let _ = EmbeddedViewportDemoModelOwner::new(app.models_mut()).set_last_input(
             &models,
@@ -209,8 +209,8 @@ fn embedded_viewport_page<'a, Cx, C>(
     diag: bool,
 ) -> Ui
 where
-    Cx: fret::app::ElementContextAccess<'a, App>,
-    C: IntoUiElement<App>,
+    Cx: fret::app::ElementContextAccess<'a>,
+    C: IntoUiElement,
 {
     let cx = cx.elements();
     let page = ui::container(move |cx| {
@@ -247,7 +247,7 @@ impl embedded::EmbeddedViewportView for EmbeddedViewportDemoView {
 
     fn record_embedded_viewport(
         &mut self,
-        app: &mut App,
+        app: &mut Application,
         window: WindowId,
         _context: &WgpuContext,
         _renderer: &mut Renderer,
@@ -282,7 +282,7 @@ pub fn run() -> anyhow::Result<()> {
     Ok(())
 }
 
-fn install_demo_theme(app: &mut App) {
+fn install_demo_theme(app: &mut Application) {
     shadcn::themes::apply_shadcn_new_york(
         app,
         shadcn::themes::ShadcnBaseColor::Slate,

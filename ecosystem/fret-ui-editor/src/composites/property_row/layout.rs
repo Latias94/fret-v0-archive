@@ -101,8 +101,8 @@ pub(super) fn apply_property_row_min_height(layout: &mut LayoutStyle, row_height
 
 #[cfg(test)]
 mod tests {
-    use fret_app::App;
     use fret_core::{Point, Px, Rect, Size};
+    use fret_runtime::Application as App;
     use fret_ui::Theme;
     use fret_ui::element::{LayoutStyle, Length};
 

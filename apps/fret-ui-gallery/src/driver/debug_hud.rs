@@ -1,4 +1,3 @@
-use fret_app::App;
 use fret_ui::element::AnyElement;
 use fret_ui::{ElementContext, Theme};
 use fret_ui_kit::ui;
@@ -8,7 +7,7 @@ use std::sync::Arc;
 use super::text_roles;
 
 pub(super) fn maybe_push_debug_hud(
-    cx: &mut ElementContext<'_, App>,
+    cx: &mut ElementContext<'_>,
     theme: Theme,
     show_debug_hud: bool,
     debug_hud_lines: Vec<Arc<str>>,

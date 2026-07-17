@@ -2,7 +2,7 @@ use std::f32::consts::TAU;
 use std::time::Duration;
 
 use fret_ui::element::AnyElement;
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 use fret_ui_kit::declarative::motion;
 use fret_ui_kit::declarative::style as decl_style;
 use fret_ui_kit::{ChromeRefinement, ColorRef, LayoutRefinement, MetricRef, Radius, Space};
@@ -77,7 +77,7 @@ impl Skeleton {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).snapshot();
 
         let mut bg = theme
@@ -116,8 +116,8 @@ impl Skeleton {
 mod tests {
     use super::*;
 
-    use fret_app::App;
     use fret_core::{AppWindowId, Point, Px, Rect, Size};
+    use fret_runtime::Application;
     use fret_runtime::FrameId;
     use fret_ui::element::{ElementKind, Length};
 
@@ -138,7 +138,7 @@ mod tests {
     #[test]
     fn skeleton_block_defaults_to_w_full_and_nonzero_height() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let el = fret_ui::elements::with_element_cx(&mut app, window, bounds(), "test", |cx| {
             Skeleton::block().into_element(cx)
@@ -157,7 +157,7 @@ mod tests {
     #[test]
     fn skeleton_new_stays_a_size_free_leaf_primitive() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let el = fret_ui::elements::with_element_cx(&mut app, window, bounds(), "test", |cx| {
             Skeleton::new().into_element(cx)
@@ -177,7 +177,7 @@ mod tests {
     #[test]
     fn skeleton_pulse_changes_background_alpha_across_frames() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         app.set_frame_id(FrameId(0));
         let a0 = fret_ui::elements::with_element_cx(&mut app, window, bounds(), "test", |cx| {
@@ -200,7 +200,7 @@ mod tests {
     #[test]
     fn skeleton_without_pulse_is_stable_across_frames() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         app.set_frame_id(FrameId(0));
         let a0 = fret_ui::elements::with_element_cx(&mut app, window, bounds(), "test", |cx| {

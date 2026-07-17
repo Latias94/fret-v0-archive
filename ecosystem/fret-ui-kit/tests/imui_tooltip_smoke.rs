@@ -1,10 +1,9 @@
 #![cfg(feature = "imui")]
 
-use fret_ui::UiHost;
 use fret_ui_kit::imui::{ResponseExt, TooltipOptions, UiWriterImUiFacadeExt};
 
 #[allow(dead_code)]
-fn tooltip_api_compiles<H: UiHost>(ui: &mut impl UiWriterImUiFacadeExt<H>) {
+fn tooltip_api_compiles<H>(ui: &mut impl UiWriterImUiFacadeExt<H>) {
     let trigger = ResponseExt::default();
 
     let _ = ui.tooltip_text("tooltip.text", trigger, "Tooltip text");

@@ -3,7 +3,7 @@ use std::sync::Arc;
 use fret_core::{Color, Px, SemanticsRole};
 use fret_icons::IconId;
 use fret_ui::element::{AnyElement, SemanticsProps};
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 use fret_ui_kit::declarative::icon as decl_icon;
 use fret_ui_kit::declarative::style as decl_style;
 use fret_ui_kit::declarative::text as decl_text;
@@ -96,7 +96,7 @@ impl Agent {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
 
         let props = decl_style::container_props(
@@ -188,7 +188,7 @@ impl AgentHeader {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
         let muted = muted_fg(&theme);
         let name = self.name.clone();
@@ -293,7 +293,7 @@ impl AgentContent {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
         let children = self.children;
         let body = ui::v_stack(move |_cx| children)
@@ -356,7 +356,7 @@ impl AgentInstructions {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
         let muted = muted_fg(&theme);
 
@@ -388,8 +388,8 @@ impl AgentInstructions {
 mod tests {
     use super::*;
 
-    use fret_app::App;
     use fret_core::{AppWindowId, FontWeight, Point, Px, Rect, Size, TextOverflow, TextWrap};
+    use fret_runtime::Application;
     use fret_ui::element::{ElementKind, Length, TextProps};
 
     fn bounds() -> Rect {
@@ -422,7 +422,7 @@ mod tests {
     #[test]
     fn agent_header_label_uses_chrome_title_text_role() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let label =
             "A very long agent name that should truncate instead of increasing the header row";
 
@@ -461,7 +461,7 @@ mod tests {
     #[test]
     fn agent_tools_multiple_uncontrolled_renders_label_and_item_text() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let tool = AgentToolDefinition {
             description: Some(Arc::from("Search the web for information")),
@@ -498,7 +498,7 @@ mod tests {
     #[test]
     fn agent_docs_shaped_children_surface_renders_sections() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let tool = AgentToolDefinition {
             description: Some(Arc::from("Search the web for information")),
@@ -553,7 +553,7 @@ mod tests {
     #[test]
     fn agent_default_text_uses_shared_resize_roles() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let header = "Alpha Agent";
         let instruction = "Follow the repository instructions carefully.";
 
@@ -683,7 +683,7 @@ impl AgentTools {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
         let muted = muted_fg(&theme);
 
@@ -766,7 +766,7 @@ impl AgentTool {
         self
     }
 
-    pub fn into_item<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AccordionItem {
+    pub fn into_item(self, cx: &mut ElementContext<'_>) -> AccordionItem {
         let theme = Theme::global(&*cx.app).clone();
         let value = self.value;
         let desc = self
@@ -846,7 +846,7 @@ impl AgentOutput {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
         let muted = muted_fg(&theme);
 

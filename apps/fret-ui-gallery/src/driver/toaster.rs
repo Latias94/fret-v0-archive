@@ -1,4 +1,3 @@
-use fret_app::App;
 use fret_ui::element::{AnyElement, SpacerProps};
 use fret_ui::{ElementContext, Invalidation};
 use fret_ui_shadcn::facade as shadcn;
@@ -6,7 +5,7 @@ use fret_ui_shadcn::facade as shadcn;
 use crate::ui;
 
 pub(super) fn toaster_view(
-    cx: &mut ElementContext<'_, App>,
+    cx: &mut ElementContext<'_>,
     models: &ui::UiGalleryModels,
     disabled: bool,
 ) -> AnyElement {

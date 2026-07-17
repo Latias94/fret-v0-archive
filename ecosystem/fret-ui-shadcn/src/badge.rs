@@ -7,14 +7,14 @@ use fret_core::{
     Transform2D, UnderlineStyle,
 };
 use fret_icons::IconId;
-use fret_runtime::{ActionId, Effect};
+use fret_runtime::ActionId;
 use fret_ui::ThemeNamedColorKey;
 use fret_ui::action::OnActivate;
 use fret_ui::element::{
     AnyElement, ElementKind, LayoutStyle, Length, PressableA11y, PressableKeyActivation,
     PressableProps, SemanticsDecoration, SpinnerProps, SvgIconProps,
 };
-use fret_ui::{ElementContext, Theme, ThemeSnapshot, UiHost};
+use fret_ui::{ElementContext, Theme, ThemeSnapshot};
 use fret_ui_kit::declarative::action_hooks::ActionHooksExt as _;
 use fret_ui_kit::declarative::chrome::control_chrome_pressable_with_id_props;
 use fret_ui_kit::declarative::current_color;
@@ -85,12 +85,12 @@ fn open_url_on_activate(
     target: Option<Arc<str>>,
     rel: Option<Arc<str>>,
 ) -> OnActivate {
-    Arc::new(move |host, _acx, _reason| {
-        host.push_effect(Effect::OpenUrl {
-            url: url.to_string(),
-            target: target.as_ref().map(|v| v.to_string()),
-            rel: rel.as_ref().map(|v| v.to_string()),
-        });
+    Arc::new(move |action_cx, _reason| {
+        action_cx.open_url(
+            url.to_string(),
+            target.as_ref().map(|v| v.to_string()),
+            rel.as_ref().map(|v| v.to_string()),
+        );
     })
 }
 
@@ -288,7 +288,7 @@ impl Badge {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         badge_with_patch(
             cx,
             self.label,
@@ -345,8 +345,8 @@ fn bg_for(theme: &ThemeSnapshot, variant: BadgeVariant) -> Option<Color> {
     }
 }
 
-fn badge_label_text<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn badge_label_text(
+    cx: &mut ElementContext<'_>,
     label: Arc<str>,
     text_style: fret_core::TextStyle,
     foreground: Color,
@@ -588,15 +588,15 @@ fn link_hover_fg_for(theme: &ThemeSnapshot, variant: BadgeVariant, base_fg: Colo
     }
 }
 
-pub fn badge<H: UiHost, T>(label: T, variant: BadgeVariant) -> impl IntoUiElement<H> + use<H, T>
+pub fn badge<T>(label: T, variant: BadgeVariant) -> impl IntoUiElement + use<T>
 where
     T: Into<Arc<str>>,
 {
     Badge::new(label).variant(variant)
 }
 
-fn badge_with_patch<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn badge_with_patch(
+    cx: &mut ElementContext<'_>,
     label: impl Into<Arc<str>>,
     variant: BadgeVariant,
     aria_invalid: bool,
@@ -658,7 +658,7 @@ fn badge_with_patch<H: UiHost>(
         .or_else(|| theme.metric_by_key("font.line_height"))
         .unwrap_or_else(|| theme.metric_token("font.line_height"));
 
-    let build_content_children = move |cx: &mut ElementContext<'_, H>,
+    let build_content_children = move |cx: &mut ElementContext<'_>,
                                        resolved_fg_ref: ColorRef,
                                        resolved_fg: Color,
                                        hover_underline: bool| {
@@ -878,7 +878,7 @@ fn badge_with_patch<H: UiHost>(
                 .then_some(bg_motion.value);
             let resolved_fg_ref = ColorRef::Color(fg_motion.value);
             let hover_underline = link_hovered && variant == BadgeVariant::Link;
-            let content_children = move |cx: &mut ElementContext<'_, H>| {
+            let content_children = move |cx: &mut ElementContext<'_>| {
                 build_content_children(cx, resolved_fg_ref, fg_motion.value, hover_underline)
             };
             (pressable_props, chrome_props, content_children)
@@ -901,8 +901,8 @@ fn badge_with_patch<H: UiHost>(
 mod tests {
     use super::*;
 
-    use fret_app::App;
     use fret_core::{AppWindowId, FontWeight, Point, Rect, Size};
+    use fret_runtime::Application;
     use fret_ui_kit::declarative::text as decl_text;
     fn blend_over(fg: Color, bg: Color) -> Color {
         let a = fg.a.clamp(0.0, 1.0);
@@ -972,7 +972,7 @@ mod tests {
     #[test]
     fn badge_leading_icon_and_label_follow_variant_fg() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         fret_ui::elements::with_element_cx(&mut app, window, bounds(), "test", |cx| {
             let theme = Theme::global(&*cx.app).snapshot();
@@ -1066,7 +1066,7 @@ mod tests {
     #[test]
     fn badge_default_label_uses_shared_chip_label_role() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         fret_ui::elements::with_element_cx(&mut app, window, bounds(), "test", |cx| {
             let el = Badge::new("Draft").into_element(cx);
@@ -1102,7 +1102,7 @@ mod tests {
     #[test]
     fn badge_default_label_keeps_font_and_feature_overrides_on_role() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         fret_ui::elements::with_element_cx(&mut app, window, bounds(), "test", |cx| {
             let el = Badge::new("128")
@@ -1125,7 +1125,7 @@ mod tests {
     #[test]
     fn badge_default_label_keeps_weight_override_on_role() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         fret_ui::elements::with_element_cx(&mut app, window, bounds(), "test", |cx| {
             let el = Badge::new("Plain")
@@ -1144,7 +1144,7 @@ mod tests {
     #[test]
     fn badge_hover_underline_preserves_default_label_role_metadata() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         fret_ui::elements::with_element_cx(&mut app, window, bounds(), "test", |cx| {
             let theme = Theme::global(&*cx.app).snapshot();
@@ -1190,7 +1190,7 @@ mod tests {
     #[test]
     fn badge_leading_and_trailing_children_preserve_inline_order() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         fret_ui::elements::with_element_cx(&mut app, window, bounds(), "test", |cx| {
             let el = Badge::new("Core")
@@ -1217,7 +1217,7 @@ mod tests {
     #[test]
     fn badge_children_apply_foreground_to_bare_text() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         fret_ui::elements::with_element_cx(&mut app, window, bounds(), "test", |cx| {
             let el = Badge::new("Core")
@@ -1235,7 +1235,7 @@ mod tests {
     #[test]
     fn badge_children_preserve_shared_button_label_role_contracts() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         fret_ui::elements::with_element_cx(&mut app, window, bounds(), "test", |cx| {
             let el = Badge::new("Core")
@@ -1262,7 +1262,7 @@ mod tests {
 
     #[test]
     fn destructive_badge_text_contrast_is_reasonable_in_zinc_dark() {
-        let mut app = App::new();
+        let mut app = Application::new();
         crate::shadcn_themes::apply_shadcn_new_york(
             &mut app,
             crate::shadcn_themes::ShadcnBaseColor::Zinc,
@@ -1447,7 +1447,7 @@ mod tests {
         use fret_ui_kit::declarative::transition::ticks_60hz_for_duration;
 
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         crate::shadcn_themes::apply_shadcn_new_york(
             &mut app,
             crate::shadcn_themes::ShadcnBaseColor::Neutral,
@@ -1458,7 +1458,7 @@ mod tests {
             Point::new(Px(0.0), Px(0.0)),
             fret_core::Size::new(Px(360.0), Px(160.0)),
         );
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let mut services = FakeServices;
@@ -1467,8 +1467,8 @@ mod tests {
         let always_paint_out: Rc<Cell<Option<bool>>> = Rc::new(Cell::new(None));
 
         fn render_frame(
-            ui: &mut UiTree<App>,
-            app: &mut App,
+            ui: &mut UiTree,
+            app: &mut Application,
             services: &mut dyn fret_core::UiServices,
             window: AppWindowId,
             bounds: Rect,
@@ -1634,7 +1634,7 @@ mod tests {
         use fret_ui_kit::declarative::transition::ticks_60hz_for_duration;
 
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         crate::shadcn_themes::apply_shadcn_new_york(
             &mut app,
             crate::shadcn_themes::ShadcnBaseColor::Neutral,
@@ -1645,7 +1645,7 @@ mod tests {
             Point::new(Px(0.0), Px(0.0)),
             fret_core::Size::new(Px(240.0), Px(120.0)),
         );
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
 
@@ -1653,8 +1653,8 @@ mod tests {
         let state_out: Rc<Cell<Option<BadgeVisualState>>> = Rc::new(Cell::new(None));
 
         fn render_frame(
-            ui: &mut UiTree<App>,
-            app: &mut App,
+            ui: &mut UiTree,
+            app: &mut Application,
             services: &mut dyn fret_core::UiServices,
             window: AppWindowId,
             bounds: Rect,
@@ -1795,7 +1795,7 @@ mod tests {
         use fret_ui_kit::declarative::transition::ticks_60hz_for_duration;
 
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         crate::shadcn_themes::apply_shadcn_new_york(
             &mut app,
             crate::shadcn_themes::ShadcnBaseColor::Neutral,
@@ -1806,7 +1806,7 @@ mod tests {
             Point::new(Px(0.0), Px(0.0)),
             fret_core::Size::new(Px(280.0), Px(120.0)),
         );
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
 
@@ -1814,8 +1814,8 @@ mod tests {
         let state_out: Rc<Cell<Option<BadgeVisualState>>> = Rc::new(Cell::new(None));
 
         fn render_frame(
-            ui: &mut UiTree<App>,
-            app: &mut App,
+            ui: &mut UiTree,
+            app: &mut Application,
             services: &mut dyn fret_core::UiServices,
             window: AppWindowId,
             bounds: Rect,

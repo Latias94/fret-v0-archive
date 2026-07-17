@@ -12,7 +12,6 @@ publish = false
 
 [dependencies]
 anyhow.workspace = true
-fret-app = { path = "../../crates/fret-app" }
 fret-core = { path = "../../crates/fret-core" }
 fret-runtime = { path = "../../crates/fret-runtime" }
 fret-render = { path = "../../crates/fret-render" }

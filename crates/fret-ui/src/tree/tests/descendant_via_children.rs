@@ -4,13 +4,13 @@ use super::*;
 fn descendant_via_children_ignores_stale_parent_pointers() {
     struct PassiveWidget;
 
-    impl<H: UiHost> Widget<H> for PassiveWidget {
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+    impl Widget for PassiveWidget {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             cx.available
         }
     }
 
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
 
     let root = ui.create_node(PassiveWidget);
     let child = ui.create_node(PassiveWidget);

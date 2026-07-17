@@ -71,15 +71,15 @@ struct TimerProbe {
     hits: TimerHits,
 }
 
-impl<H: UiHost> Widget<H> for TimerProbe {
-    fn event(&mut self, cx: &mut EventCx<'_, H>, event: &Event) {
+impl Widget for TimerProbe {
+    fn event(&mut self, cx: &mut EventCx<'_>, event: &Event) {
         if matches!(event, Event::Timer { .. }) {
             self.hits.hit();
             cx.stop_propagation();
         }
     }
 
-    fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+    fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
         cx.available
     }
 }
@@ -131,7 +131,7 @@ fn observe_timer_dispatch_case(
     let mut app = crate::test_host::TestHost::new();
     app.set_global(PlatformCapabilities::default());
 
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let mut services = FakeUiServices;
@@ -166,7 +166,7 @@ fn observe_timer_dispatch_case(
 }
 
 fn build_timer_harness(
-    ui: &mut UiTree<crate::test_host::TestHost>,
+    ui: &mut UiTree,
     services: &mut dyn UiServices,
     overlay_visible: bool,
     overlay_hit_testable: bool,
@@ -217,7 +217,7 @@ fn build_timer_harness(
 
 fn apply_timer_step(
     app: &mut crate::test_host::TestHost,
-    ui: &mut UiTree<crate::test_host::TestHost>,
+    ui: &mut UiTree,
     services: &mut dyn UiServices,
     window: AppWindowId,
     harness: &TimerHarnessNodes,

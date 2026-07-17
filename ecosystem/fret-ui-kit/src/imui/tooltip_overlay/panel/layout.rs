@@ -1,14 +1,11 @@
 use fret_core::{Corners, Edges, Point, Px};
+use fret_ui::ElementContext;
 use fret_ui::element::{
     ColumnProps, ContainerProps, InsetStyle, LayoutStyle, Length, Overflow, PositionStyle,
     SizeStyle, SpacingLength,
 };
-use fret_ui::{ElementContext, UiHost};
 
-pub(super) fn tooltip_panel_props<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-    origin: Point,
-) -> ContainerProps {
+pub(super) fn tooltip_panel_props(cx: &mut ElementContext<'_>, origin: Point) -> ContainerProps {
     let theme = fret_ui::Theme::global(&*cx.app);
     ContainerProps {
         layout: LayoutStyle {

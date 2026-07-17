@@ -1,13 +1,10 @@
 use fret_authoring::mark_immediate_render_frame;
-use fret_ui::{ElementContext, UiHost};
+use fret_ui::ElementContext;
 
 use super::lifecycle::prepare_popup_store_for_generation;
 use super::state::ImUiPopupStore;
 
-pub(in crate::imui) fn drop_popup_scope_for_id<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-    id: &str,
-) {
+pub(in crate::imui) fn drop_popup_scope_for_id(cx: &mut ElementContext<'_>, id: &str) {
     let render_generation = mark_immediate_render_frame(cx);
     cx.app
         .with_global_mut_untracked(ImUiPopupStore::default, |store, app| {

@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use fret_core::{AppWindowId, KeyCode, Point, PointerId, Px, Rect, Size, UiServices};
-use fret_runtime::{Model, ModelHost, PlatformCapabilities};
+use fret_runtime::{Model, PlatformCapabilities};
 use fret_ui::{UiTree, element::AnyElement, elements::ElementContext};
 use fret_ui_material3::{IconButton, IconButtonVariant, IconToggleButton};
 
@@ -16,7 +16,7 @@ use crate::support::{
         Material3IconButtonGoldenCaseKindV1, load_material3_icon_button_golden_suite_v1,
     },
     headless_interactions::{dispatch_key_tap, focus_test_id, hover_test_id},
-    host::{FakeUiServices, TestHost},
+    host::{Application, FakeUiServices},
     layout::with_padding,
     theme::apply_material_theme,
 };
@@ -42,13 +42,13 @@ pub(crate) fn run_material3_headless_icon_button_suite_goldens_v1() {
                 let case_name = case.id();
                 let context = format!("{label}, {scale}, {case_name}");
 
-                let mut app = TestHost::default();
+                let mut app = Application::default();
                 app.set_global(PlatformCapabilities::default());
                 apply_material_theme(&mut app, mode, variant);
 
                 let window = AppWindowId::default();
                 let mut services = FakeUiServices;
-                let mut ui: UiTree<TestHost> = UiTree::new();
+                let mut ui: UiTree = UiTree::new();
                 ui.set_window(window);
 
                 let standard_checked = app.models_mut().insert(true);
@@ -56,28 +56,27 @@ pub(crate) fn run_material3_headless_icon_button_suite_goldens_v1() {
                 let tonal_checked = app.models_mut().insert(true);
                 let outlined_checked = app.models_mut().insert(true);
 
-                let render = |ui: &mut UiTree<TestHost>,
-                              app: &mut TestHost,
-                              services: &mut dyn UiServices| {
-                    fret_ui::declarative::render_root(
-                        ui,
-                        app,
-                        services,
-                        window,
-                        bounds,
-                        "icon_button_root",
-                        |cx| {
-                            let content = icon_button_matrix(
-                                cx,
-                                standard_checked.clone(),
-                                filled_checked.clone(),
-                                tonal_checked.clone(),
-                                outlined_checked.clone(),
-                            );
-                            vec![with_padding(cx, Px(24.0), content)]
-                        },
-                    )
-                };
+                let render =
+                    |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
+                        fret_ui::declarative::render_root(
+                            ui,
+                            app,
+                            services,
+                            window,
+                            bounds,
+                            "icon_button_root",
+                            |cx| {
+                                let content = icon_button_matrix(
+                                    cx,
+                                    standard_checked.clone(),
+                                    filled_checked.clone(),
+                                    tonal_checked.clone(),
+                                    outlined_checked.clone(),
+                                );
+                                vec![with_padding(cx, Px(24.0), content)]
+                            },
+                        )
+                    };
 
                 let root = render(&mut ui, &mut app, &mut services);
                 ui.set_root(root);
@@ -138,7 +137,7 @@ pub(crate) fn run_material3_headless_icon_button_suite_goldens_v1() {
 }
 
 fn icon_button_matrix(
-    cx: &mut ElementContext<'_, TestHost>,
+    cx: &mut ElementContext<'_>,
     standard_checked: Model<bool>,
     filled_checked: Model<bool>,
     tonal_checked: Model<bool>,
@@ -169,7 +168,7 @@ fn icon_button_matrix(
 }
 
 fn icon_button_variant_row(
-    cx: &mut ElementContext<'_, TestHost>,
+    cx: &mut ElementContext<'_>,
     variant: IconButtonVariant,
     prefix: &'static str,
     checked: Model<bool>,

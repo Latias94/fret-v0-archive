@@ -5,7 +5,7 @@ use fret::{AppComponentCx, UiChild};
 use fret_core::Px;
 use fret_ui_shadcn::{facade as shadcn, prelude::*};
 
-fn handle<H: UiHost>(cx: &mut ElementContext<'_, H>) -> shadcn::DialogHandle {
+fn handle(cx: &mut ElementContext<'_>) -> shadcn::DialogHandle {
     let slot = cx.keyed_slot_id("handle");
     let current = cx.state_for(slot, || None::<shadcn::DialogHandle>, |st| st.clone());
     match current {

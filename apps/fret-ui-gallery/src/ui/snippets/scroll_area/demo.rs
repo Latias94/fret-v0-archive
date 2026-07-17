@@ -8,7 +8,7 @@ use fret_ui_kit::declarative::text as decl_text;
 use fret_ui_shadcn::{facade as shadcn, prelude::*};
 use std::sync::Arc;
 
-fn tag_row(tag: Arc<str>) -> impl IntoUiElement<fret_app::App> + use<> {
+fn tag_row(tag: Arc<str>) -> impl IntoUiElement + use<> {
     ui::v_flex(move |cx| {
         vec![
             decl_text::text_list_row_label(cx, tag.clone()),

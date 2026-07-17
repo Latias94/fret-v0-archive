@@ -3,7 +3,7 @@
 use std::sync::{Arc, Mutex};
 
 use fret_runtime::Model;
-use fret_ui::{ElementContext, GlobalElementId, Invalidation, UiHost};
+use fret_ui::{ElementContext, GlobalElementId, Invalidation};
 
 use crate::primitives::text_entry::{
     EditorTextEntryFocusState, EditorTextSelectionBehavior, sync_editor_text_entry_focus_selection,
@@ -18,8 +18,8 @@ pub(super) struct TextFieldFocusSelectionArgs<'a> {
     pub(super) selection_behavior: EditorTextSelectionBehavior,
 }
 
-pub(super) fn sync_text_field_focus_selection<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn sync_text_field_focus_selection(
+    cx: &mut ElementContext<'_>,
     args: TextFieldFocusSelectionArgs<'_>,
 ) {
     let TextFieldFocusSelectionArgs {

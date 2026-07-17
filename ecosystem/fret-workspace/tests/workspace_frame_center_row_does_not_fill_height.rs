@@ -1,5 +1,5 @@
-use fret_app::App;
 use fret_core::{AppWindowId, Axis, Point, Px, Rect, Size};
+use fret_runtime::Application;
 use fret_ui::element::{ElementKind, Length};
 use fret_ui::elements;
 use fret_workspace::WorkspaceFrame;
@@ -7,7 +7,7 @@ use fret_workspace::WorkspaceFrame;
 #[test]
 fn workspace_frame_center_row_does_not_fill_height() {
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     let bounds = Rect::new(
         Point::new(Px(0.0), Px(0.0)),
         Size::new(Px(800.0), Px(600.0)),

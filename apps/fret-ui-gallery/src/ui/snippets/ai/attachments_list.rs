@@ -80,8 +80,8 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
 
     let on_remove: ui_ai::OnAttachmentRemove = Arc::new({
         let removed_ids = removed_ids.clone();
-        move |host, _action_cx, id| {
-            let _ = host.models_mut().update(&removed_ids, |v| {
+        move |host, id| {
+            let _ = host.update_model(&removed_ids, |v| {
                 if !v.iter().any(|existing| existing.as_ref() == id.as_ref()) {
                     v.push(id.clone());
                 }

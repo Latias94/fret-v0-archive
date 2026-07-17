@@ -1,10 +1,10 @@
 #![allow(clippy::clone_on_copy)]
 
-use fret_app::App;
 use fret_core::{
     AppWindowId, Event, Modifiers, MouseButton, Paint, Point, PointerEvent, PointerType, Px, Rect,
     Scene, SceneOp, Size as CoreSize,
 };
+use fret_runtime::Application;
 use fret_runtime::FrameId;
 use fret_ui::tree::UiTree;
 use fret_ui_shadcn::facade as shadcn;
@@ -333,7 +333,7 @@ fn find_button_quad_style(
 
 fn extract_fret_button_style(variant: shadcn::ButtonVariant) -> FretButtonStyle {
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
 
     // Match the web golden baseline: shadcn v4 new-york-v4 base `neutral`, `light` scheme.
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
@@ -342,7 +342,7 @@ fn extract_fret_button_style(variant: shadcn::ButtonVariant) -> FretButtonStyle 
         fret_ui_shadcn::facade::themes::ShadcnColorScheme::Light,
     );
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
 
@@ -424,7 +424,7 @@ fn extract_fret_button_style(variant: shadcn::ButtonVariant) -> FretButtonStyle 
 
 fn extract_fret_button_style_pressed(variant: shadcn::ButtonVariant) -> FretButtonStyle {
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
 
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
         &mut app,
@@ -432,7 +432,7 @@ fn extract_fret_button_style_pressed(variant: shadcn::ButtonVariant) -> FretButt
         fret_ui_shadcn::facade::themes::ShadcnColorScheme::Light,
     );
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
 
@@ -441,7 +441,7 @@ fn extract_fret_button_style_pressed(variant: shadcn::ButtonVariant) -> FretButt
         CoreSize::new(Px(320.0), Px(180.0)),
     );
 
-    let render_frame = |ui: &mut UiTree<App>, app: &mut App, services: &mut FakeServices| {
+    let render_frame = |ui: &mut UiTree, app: &mut Application, services: &mut FakeServices| {
         let root = fret_ui::declarative::render_root(
             ui,
             app,
@@ -555,7 +555,7 @@ fn extract_fret_button_style_pressed(variant: shadcn::ButtonVariant) -> FretButt
 
 fn extract_fret_button_style_hovered(variant: shadcn::ButtonVariant) -> FretButtonStyle {
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
 
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
         &mut app,
@@ -563,7 +563,7 @@ fn extract_fret_button_style_hovered(variant: shadcn::ButtonVariant) -> FretButt
         fret_ui_shadcn::facade::themes::ShadcnColorScheme::Light,
     );
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
 
@@ -572,7 +572,7 @@ fn extract_fret_button_style_hovered(variant: shadcn::ButtonVariant) -> FretButt
         CoreSize::new(Px(320.0), Px(180.0)),
     );
 
-    let render_frame = |ui: &mut UiTree<App>, app: &mut App, services: &mut FakeServices| {
+    let render_frame = |ui: &mut UiTree, app: &mut Application, services: &mut FakeServices| {
         let root = fret_ui::declarative::render_root(
             ui,
             app,
@@ -674,7 +674,7 @@ fn extract_fret_button_style_hovered(variant: shadcn::ButtonVariant) -> FretButt
 
 fn extract_fret_button_style_disabled(variant: shadcn::ButtonVariant) -> FretButtonStyle {
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
 
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
         &mut app,
@@ -682,7 +682,7 @@ fn extract_fret_button_style_disabled(variant: shadcn::ButtonVariant) -> FretBut
         fret_ui_shadcn::facade::themes::ShadcnColorScheme::Light,
     );
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
 

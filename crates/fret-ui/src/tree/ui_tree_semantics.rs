@@ -1,6 +1,6 @@
 use super::*;
 
-impl<H: UiHost> UiTree<H> {
+impl UiTree {
     pub fn request_semantics_snapshot(&mut self) {
         self.semantics_requested = true;
     }
@@ -27,11 +27,13 @@ impl<H: UiHost> UiTree<H> {
     }
 
     pub(in crate::tree) fn mark_semantics_dirty(&mut self) {
+        self.accessibility.clear_dirty_action_admission();
         self.semantics_dirty = true;
         self.semantics_dirty_all = true;
     }
 
     pub(in crate::tree) fn mark_semantics_dirty_for_node(&mut self, node: NodeId) {
+        self.accessibility.clear_dirty_action_admission();
         if self.semantics_dirty_all {
             self.semantics_dirty = true;
             return;
@@ -99,9 +101,13 @@ impl<H: UiHost> UiTree<H> {
         Self::invalidation_may_affect_semantics(source, inv, detail)
     }
 
-    pub(in crate::tree) fn refresh_semantics_snapshot(&mut self, app: &mut H) {
+    pub(in crate::tree) fn refresh_semantics_snapshot(
+        &mut self,
+        app: &mut fret_runtime::Application,
+    ) {
         let Some(window) = self.window else {
             self.semantics = None;
+            self.accessibility.clear_publication();
             self.semantics_dirty = true;
             self.semantics_dirty_all = true;
             return;
@@ -118,10 +124,12 @@ impl<H: UiHost> UiTree<H> {
 
         let visible_layers: Vec<UiLayerId> = self.visible_layers_in_paint_order().collect();
         if visible_layers.is_empty() {
-            self.semantics = Some(Arc::new(SemanticsSnapshot {
+            let snapshot = Arc::new(SemanticsSnapshot {
                 window,
                 ..SemanticsSnapshot::default()
-            }));
+            });
+            self.publish_accessibility_snapshot(Arc::clone(&snapshot), HashMap::new());
+            self.semantics = Some(snapshot);
             self.semantics_dirty = false;
             self.clear_all_semantics_dirty_tracking();
             self.semantics_dirty_all = false;
@@ -468,13 +476,14 @@ impl<H: UiHost> UiTree<H> {
                         let mut controls: Vec<NodeId> = Vec::new();
                         let mut inline_spans: Vec<fret_core::SemanticsInlineSpan> = Vec::new();
                         let mut actions = fret_core::SemanticsActions {
-                            focus: is_focusable || is_text_input,
+                            focus: is_focusable,
                             invoke: false,
-                            set_value: is_text_input,
+                            set_value: false,
                             decrement: false,
                             increment: false,
                             scroll_by: false,
-                            set_text_selection: is_text_input,
+                            set_text_selection: false,
+                            replace_selected_text: false,
                         };
 
                         // Allow widgets to override semantics metadata.
@@ -508,28 +517,6 @@ impl<H: UiHost> UiTree<H> {
                                 inline_spans: &mut inline_spans,
                             };
                             widget.semantics(&mut cx);
-                        }
-
-                        // Derive a conservative slider `SetValue` surface.
-                        //
-                        // Rationale: many assistive technology stacks issue `SetValue(NumericValue)` for
-                        // sliders. However, this should only be exposed when we have enough structured
-                        // numeric metadata to act on it deterministically.
-                        if (role == SemanticsRole::Slider
-                            || role == SemanticsRole::SpinButton
-                            || role == SemanticsRole::Splitter)
-                            && (actions.increment || actions.decrement)
-                        {
-                            let numeric = extra.numeric;
-                            let has_range = numeric.min.is_some() && numeric.max.is_some();
-                            let has_value = numeric.value.is_some();
-                            let has_step = numeric.step.is_some_and(|v| v.is_finite() && v > 0.0);
-                            actions.set_value = has_range && has_value && has_step;
-                        } else if role == SemanticsRole::Slider
-                            || role == SemanticsRole::SpinButton
-                            || role == SemanticsRole::Splitter
-                        {
-                            actions.set_value = false;
                         }
 
                         if pos_in_set.is_some_and(|p| p == 0) {
@@ -658,6 +645,7 @@ impl<H: UiHost> UiTree<H> {
         );
         let t_relations = relations_elapsed;
 
+        let bindings = self.bind_accessibility_actions(app, window, &mut nodes);
         let nodes_len = nodes.len();
         let snapshot = Arc::new(SemanticsSnapshot {
             window,
@@ -672,6 +660,7 @@ impl<H: UiHost> UiTree<H> {
             Arc::clone(&snapshot),
             can_reuse_previous_snapshot,
         );
+        self.publish_accessibility_snapshot(Arc::clone(&snapshot), bindings);
         self.semantics = Some(snapshot);
         self.semantics_dirty = false;
         if self.semantics_dirty_all || !can_reuse_previous_snapshot {

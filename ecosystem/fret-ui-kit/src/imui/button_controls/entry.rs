@@ -1,12 +1,10 @@
 use std::sync::Arc;
 
-use fret_ui::UiHost;
-
 use super::super::label_identity::parse_label_identity;
 use super::behavior;
 use super::{ButtonOptions, ResponseExt, UiWriterImUiFacadeExt};
 
-pub(super) fn button_impl<H: UiHost, W: UiWriterImUiFacadeExt<H> + ?Sized>(
+pub(super) fn button_impl<H, W: UiWriterImUiFacadeExt<H> + ?Sized>(
     ui: &mut W,
     label: Arc<str>,
     options: ButtonOptions,

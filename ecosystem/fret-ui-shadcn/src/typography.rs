@@ -18,7 +18,7 @@ use fret_ui::element::{
     AnyElement, ContainerProps, CrossAlign, FlexProps, LayoutStyle, Length, MainAlign, MarginEdge,
     SelectableTextInteractiveSpan, SelectableTextProps, SemanticsDecoration, TextProps,
 };
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 use fret_ui_kit::declarative::style as decl_style;
 use fret_ui_kit::{ChromeRefinement, ColorRef, IntoUiElement, LayoutRefinement};
 
@@ -191,7 +191,7 @@ impl TypographyText {
     }
 
     #[track_caller]
-    fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         match self.kind {
             TypographyTextKind::H1 => {
                 let style = h1_style();
@@ -459,7 +459,7 @@ impl TypographyRichParagraph {
     }
 
     #[track_caller]
-    fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let handler = self.on_activate_link.clone();
         let props = {
             let theme = Theme::global(&*cx.app);
@@ -496,7 +496,7 @@ impl TypographyList {
     }
 
     #[track_caller]
-    fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let dir = crate::direction::use_direction(cx, None);
         let item_style = list_item_style();
         let mut layout = LayoutStyle::default();
@@ -562,35 +562,35 @@ impl TypographyList {
 
 fret_ui_kit::ui_component_passthrough!(TypographyList);
 
-pub fn h1<H: UiHost, T>(text: T) -> impl IntoUiElement<H> + use<H, T>
+pub fn h1<T>(text: T) -> impl IntoUiElement + use<T>
 where
     T: Into<Arc<str>>,
 {
     TypographyText::new(TypographyTextKind::H1, text)
 }
 
-pub fn h2<H: UiHost, T>(text: T) -> impl IntoUiElement<H> + use<H, T>
+pub fn h2<T>(text: T) -> impl IntoUiElement + use<T>
 where
     T: Into<Arc<str>>,
 {
     TypographyText::new(TypographyTextKind::H2, text)
 }
 
-pub fn h3<H: UiHost, T>(text: T) -> impl IntoUiElement<H> + use<H, T>
+pub fn h3<T>(text: T) -> impl IntoUiElement + use<T>
 where
     T: Into<Arc<str>>,
 {
     TypographyText::new(TypographyTextKind::H3, text)
 }
 
-pub fn h4<H: UiHost, T>(text: T) -> impl IntoUiElement<H> + use<H, T>
+pub fn h4<T>(text: T) -> impl IntoUiElement + use<T>
 where
     T: Into<Arc<str>>,
 {
     TypographyText::new(TypographyTextKind::H4, text)
 }
 
-pub fn p<H: UiHost, T>(text: T) -> impl IntoUiElement<H> + use<H, T>
+pub fn p<T>(text: T) -> impl IntoUiElement + use<T>
 where
     T: Into<Arc<str>>,
 {
@@ -615,49 +615,49 @@ where
     TypographyRichParagraph::new(segments)
 }
 
-pub fn lead<H: UiHost, T>(text: T) -> impl IntoUiElement<H> + use<H, T>
+pub fn lead<T>(text: T) -> impl IntoUiElement + use<T>
 where
     T: Into<Arc<str>>,
 {
     TypographyText::new(TypographyTextKind::Lead, text)
 }
 
-pub fn large<H: UiHost, T>(text: T) -> impl IntoUiElement<H> + use<H, T>
+pub fn large<T>(text: T) -> impl IntoUiElement + use<T>
 where
     T: Into<Arc<str>>,
 {
     TypographyText::new(TypographyTextKind::Large, text)
 }
 
-pub fn small<H: UiHost, T>(text: T) -> impl IntoUiElement<H> + use<H, T>
+pub fn small<T>(text: T) -> impl IntoUiElement + use<T>
 where
     T: Into<Arc<str>>,
 {
     TypographyText::new(TypographyTextKind::Small, text)
 }
 
-pub fn muted<H: UiHost, T>(text: T) -> impl IntoUiElement<H> + use<H, T>
+pub fn muted<T>(text: T) -> impl IntoUiElement + use<T>
 where
     T: Into<Arc<str>>,
 {
     TypographyText::new(TypographyTextKind::Muted, text)
 }
 
-pub fn inline_code<H: UiHost, T>(text: T) -> impl IntoUiElement<H> + use<H, T>
+pub fn inline_code<T>(text: T) -> impl IntoUiElement + use<T>
 where
     T: Into<Arc<str>>,
 {
     TypographyText::new(TypographyTextKind::InlineCode, text)
 }
 
-pub fn blockquote<H: UiHost, T>(text: T) -> impl IntoUiElement<H> + use<H, T>
+pub fn blockquote<T>(text: T) -> impl IntoUiElement + use<T>
 where
     T: Into<Arc<str>>,
 {
     TypographyText::new(TypographyTextKind::Blockquote, text)
 }
 
-pub fn list<H: UiHost, I, T>(items: I) -> impl IntoUiElement<H> + use<H, I, T>
+pub fn list<I, T>(items: I) -> impl IntoUiElement + use<I, T>
 where
     I: IntoIterator<Item = T>,
     T: Into<Arc<str>>,
@@ -669,18 +669,18 @@ where
 mod tests {
     use super::*;
 
-    use fret_app::App;
     use fret_core::{
         AppWindowId, Modifiers, MouseButton, PathCommand, PathConstraints, PathId, PathMetrics,
         PathService, PathStyle, Point, PointerId, PointerType, Rect, Scene, Size as CoreSize,
         SvgId, SvgService, TextBlobId, TextConstraints, TextMetrics, TextService,
     };
+    use fret_runtime::Application;
     use fret_ui::element::ElementKind;
     use fret_ui::elements;
     use fret_ui::tree::UiTree;
 
-    fn render(build: impl FnOnce(&mut ElementContext<'_, App>) -> AnyElement) -> AnyElement {
-        let mut app = App::new();
+    fn render(build: impl FnOnce(&mut ElementContext<'_>) -> AnyElement) -> AnyElement {
+        let mut app = Application::new();
         crate::shadcn_themes::apply_shadcn_new_york(
             &mut app,
             crate::shadcn_themes::ShadcnBaseColor::Neutral,
@@ -1035,8 +1035,8 @@ mod tests {
         }
 
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         ui.set_debug_enabled(true);
         crate::shadcn_themes::apply_shadcn_new_york(
@@ -1070,11 +1070,11 @@ mod tests {
                         inline_link("link", link_href),
                         inline_text(" world"),
                     ])
-                    .on_activate_link(Arc::new(move |host, action_cx, _reason, activation| {
-                        let _ = host
-                            .models_mut()
-                            .update(&activated, |value| *value = Some(activation.tag.clone()));
-                        host.notify(action_cx);
+                    .on_activate_link(Arc::new(move |action_cx, _reason, activation| {
+                        let _ = action_cx.update_model(&activated, |value| {
+                            *value = Some(activation.tag.clone());
+                        });
+                        action_cx.notify();
                     }))
                     .into_element(cx),
                 ]

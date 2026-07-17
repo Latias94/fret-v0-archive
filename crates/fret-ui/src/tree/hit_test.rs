@@ -78,7 +78,7 @@ impl HitTestPathRoutingCacheState {
     }
 }
 
-impl<H: UiHost> UiTree<H> {
+impl UiTree {
     pub(super) fn hit_test(&self, root: NodeId, position: Point) -> Option<NodeId> {
         self.hit_test_node(root, position)
     }

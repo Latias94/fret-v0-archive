@@ -79,7 +79,7 @@ fn popup_runtime_options_are_ignored_when_options_surface_is_disabled() {
 
 #[test]
 fn popup_runtime_sync_only_bumps_revision_when_defaults_change() {
-    let mut app = App::new();
+    let mut app = Application::new();
     let window = AppWindowId::default();
     let defaults = ColorEditPopupOptions::default().runtime_defaults();
     let runtime = app.models_mut().insert(defaults);

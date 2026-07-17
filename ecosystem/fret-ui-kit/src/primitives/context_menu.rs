@@ -11,11 +11,10 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use fret_core::{MouseButton, Point, PointerId, PointerType, Px, Rect};
-use fret_runtime::{Effect, Model, ModelId, TimerToken};
-use fret_ui::UiHost;
+use fret_runtime::{Application, Model, ModelId, TimerToken};
 use fret_ui::action::{
-    OnPointerCancel, OnPointerDown, OnPointerMove, OnPointerUp, PointerCancelCx, PointerDownCx,
-    PointerMoveCx, PointerUpCx, UiActionHost, UiPointerActionHost,
+    ActionCx, OnPointerCancel, OnPointerDown, OnPointerMove, OnPointerUp, PointerActionCx,
+    PointerCancelCx, PointerDownCx, PointerMoveCx, PointerUpCx,
 };
 
 use crate::primitives::popper;
@@ -56,8 +55,8 @@ struct ContextMenuTouchLongPressStore {
 ///
 /// The pending long-press interaction should survive render-root churn as long as the menu
 /// instance itself is still represented by the same `open` model.
-pub fn context_menu_touch_long_press_for_open_model<H: UiHost>(
-    app: &mut H,
+pub fn context_menu_touch_long_press_for_open_model(
+    app: &mut Application,
     open: &Model<bool>,
 ) -> ContextMenuTouchLongPress {
     let open_model_id = open.id();
@@ -78,7 +77,7 @@ struct ContextMenuAnchorStore {
 ///
 /// This is intended for context menus that need to anchor by cursor position even when the trigger
 /// is not a `PointerRegion` (e.g. viewport tools opened via `Effect::ViewportInput`).
-pub fn context_menu_anchor_store_model<H: UiHost>(app: &mut H) -> Model<HashMap<ModelId, Point>> {
+pub fn context_menu_anchor_store_model(app: &mut Application) -> Model<HashMap<ModelId, Point>> {
     app.with_global_mut_untracked(ContextMenuAnchorStore::default, |st, app| {
         if let Some(model) = st.by_open_model.clone() {
             return model;
@@ -90,8 +89,8 @@ pub fn context_menu_anchor_store_model<H: UiHost>(app: &mut H) -> Model<HashMap<
 }
 
 /// Updates the anchor point for the given open model.
-pub fn set_context_menu_anchor_for_open_model<H: UiHost>(
-    app: &mut H,
+pub fn set_context_menu_anchor_for_open_model(
+    app: &mut Application,
     open: &Model<bool>,
     position: Point,
 ) {
@@ -117,24 +116,19 @@ pub fn set_context_menu_anchor_for_open_model<H: UiHost>(
 /// across re-renders (or want to decouple it from element identity), copy `down.position` into an
 /// app-owned model (e.g. `Model<Option<Point>>`, or a map keyed by your `open` model id).
 pub fn context_menu_pointer_down_policy(open: Model<bool>) -> OnPointerDown {
-    Arc::new(
-        move |host: &mut dyn UiPointerActionHost,
-              cx: fret_ui::action::ActionCx,
-              down: PointerDownCx| {
-            let is_right_click = down.button == MouseButton::Right;
-            let is_macos_ctrl_click = cfg!(target_os = "macos")
-                && down.button == MouseButton::Left
-                && down.modifiers.ctrl;
+    Arc::new(move |host: &mut PointerActionCx<'_>, down: PointerDownCx| {
+        let is_right_click = down.button == MouseButton::Right;
+        let is_macos_ctrl_click =
+            cfg!(target_os = "macos") && down.button == MouseButton::Left && down.modifiers.ctrl;
 
-            if !is_right_click && !is_macos_ctrl_click {
-                return false;
-            }
+        if !is_right_click && !is_macos_ctrl_click {
+            return false;
+        }
 
-            let _ = host.models_mut().update(&open, |v| *v = true);
-            host.request_redraw(cx.window);
-            true
-        },
-    )
+        let _ = host.update_model(&open, |v| *v = true);
+        host.request_redraw();
+        true
+    })
 }
 
 fn touch_long_press_is_touch_left_down(down: PointerDownCx) -> bool {
@@ -150,11 +144,11 @@ fn touch_long_press_exceeds_move_threshold(origin: Point, position: Point) -> bo
 }
 
 fn clear_touch_long_press_inner(
-    host: &mut dyn UiActionHost,
+    host: &mut ActionCx<'_>,
     state: &mut ContextMenuTouchLongPressState,
 ) {
     if let Some(token) = state.timer.take() {
-        host.push_effect(Effect::CancelTimer { token });
+        host.cancel_timer(token);
     }
     state.pointer_id = None;
     state.origin = None;
@@ -162,7 +156,7 @@ fn clear_touch_long_press_inner(
 
 pub fn context_menu_touch_long_press_clear(
     long_press: &ContextMenuTouchLongPress,
-    host: &mut dyn UiActionHost,
+    host: &mut ActionCx<'_>,
 ) {
     let mut state = long_press.lock().unwrap_or_else(|e| e.into_inner());
     clear_touch_long_press_inner(host, &mut state);
@@ -170,36 +164,49 @@ pub fn context_menu_touch_long_press_clear(
 
 pub fn context_menu_touch_long_press_on_pointer_down(
     long_press: &ContextMenuTouchLongPress,
-    host: &mut dyn UiPointerActionHost,
-    cx: fret_ui::action::ActionCx,
+    host: &mut PointerActionCx<'_>,
+    down: PointerDownCx,
+) -> bool {
+    if !context_menu_touch_long_press_arm(long_press, host.as_action(), down) {
+        return false;
+    }
+
+    host.capture_pointer();
+    true
+}
+
+fn context_menu_touch_long_press_arm(
+    long_press: &ContextMenuTouchLongPress,
+    host: &mut ActionCx<'_>,
     down: PointerDownCx,
 ) -> bool {
     if !touch_long_press_is_touch_left_down(down) {
         return false;
     }
 
-    let token = host.next_timer_token();
     {
         let mut state = long_press.lock().unwrap_or_else(|e| e.into_inner());
         clear_touch_long_press_inner(host, &mut state);
+        let token = host.set_timer(CONTEXT_MENU_TOUCH_LONG_PRESS_DELAY, None);
         state.pointer_id = Some(down.pointer_id);
         state.origin = Some(down.position_window.unwrap_or(down.position));
         state.timer = Some(token);
     }
 
-    host.push_effect(Effect::SetTimer {
-        window: Some(cx.window),
-        token,
-        after: CONTEXT_MENU_TOUCH_LONG_PRESS_DELAY,
-        repeat: None,
-    });
-    host.capture_pointer();
     true
 }
 
 pub fn context_menu_touch_long_press_on_pointer_move(
     long_press: &ContextMenuTouchLongPress,
-    host: &mut dyn UiPointerActionHost,
+    host: &mut PointerActionCx<'_>,
+    mv: PointerMoveCx,
+) -> bool {
+    context_menu_touch_long_press_on_pointer_move_inner(long_press, host.as_action(), mv)
+}
+
+fn context_menu_touch_long_press_on_pointer_move_inner(
+    long_press: &ContextMenuTouchLongPress,
+    host: &mut ActionCx<'_>,
     mv: PointerMoveCx,
 ) -> bool {
     if mv.pointer_type != PointerType::Touch {
@@ -221,7 +228,15 @@ pub fn context_menu_touch_long_press_on_pointer_move(
 
 pub fn context_menu_touch_long_press_on_pointer_up(
     long_press: &ContextMenuTouchLongPress,
-    host: &mut dyn UiPointerActionHost,
+    host: &mut PointerActionCx<'_>,
+    up: PointerUpCx,
+) -> bool {
+    context_menu_touch_long_press_on_pointer_up_inner(long_press, host.as_action(), up)
+}
+
+fn context_menu_touch_long_press_on_pointer_up_inner(
+    long_press: &ContextMenuTouchLongPress,
+    host: &mut ActionCx<'_>,
     up: PointerUpCx,
 ) -> bool {
     let mut state = long_press.lock().unwrap_or_else(|e| e.into_inner());
@@ -234,7 +249,15 @@ pub fn context_menu_touch_long_press_on_pointer_up(
 
 pub fn context_menu_touch_long_press_on_pointer_cancel(
     long_press: &ContextMenuTouchLongPress,
-    host: &mut dyn UiPointerActionHost,
+    host: &mut PointerActionCx<'_>,
+    cancel: PointerCancelCx,
+) -> bool {
+    context_menu_touch_long_press_on_pointer_cancel_inner(long_press, host.as_action(), cancel)
+}
+
+fn context_menu_touch_long_press_on_pointer_cancel_inner(
+    long_press: &ContextMenuTouchLongPress,
+    host: &mut ActionCx<'_>,
     cancel: PointerCancelCx,
 ) -> bool {
     let mut state = long_press.lock().unwrap_or_else(|e| e.into_inner());
@@ -264,13 +287,13 @@ pub fn context_menu_touch_long_press_pointer_handlers(
 ) -> (OnPointerMove, OnPointerUp, OnPointerCancel) {
     let on_move: OnPointerMove = Arc::new({
         let long_press = long_press.clone();
-        move |host, _cx, mv| context_menu_touch_long_press_on_pointer_move(&long_press, host, mv)
+        move |host, mv| context_menu_touch_long_press_on_pointer_move(&long_press, host, mv)
     });
     let on_up: OnPointerUp = Arc::new({
         let long_press = long_press.clone();
-        move |host, _cx, up| context_menu_touch_long_press_on_pointer_up(&long_press, host, up)
+        move |host, up| context_menu_touch_long_press_on_pointer_up(&long_press, host, up)
     });
-    let on_cancel: OnPointerCancel = Arc::new(move |host, _cx, cancel| {
+    let on_cancel: OnPointerCancel = Arc::new(move |host, cancel| {
         context_menu_touch_long_press_on_pointer_cancel(&long_press, host, cancel)
     });
     (on_move, on_up, on_cancel)
@@ -318,97 +341,12 @@ pub fn context_menu_popper_vars(
 mod tests {
     use super::*;
 
-    use fret_app::App;
     use fret_core::{
         AppWindowId, Modifiers, MouseButtons, Point, PointerCancelReason, PointerId, PointerType,
         Size,
     };
-    use fret_runtime::{Effect, ModelStore};
-    use fret_ui::action::{
-        ActionCx, UiActionHost, UiDragActionHost, UiFocusActionHost, UiPointerActionHost,
-    };
-
-    #[derive(Default)]
-    struct PointerHost {
-        app: App,
-    }
-
-    impl UiActionHost for PointerHost {
-        fn models_mut(&mut self) -> &mut ModelStore {
-            self.app.models_mut()
-        }
-
-        fn push_effect(&mut self, effect: Effect) {
-            self.app.push_effect(effect);
-        }
-
-        fn request_redraw(&mut self, window: AppWindowId) {
-            self.app.request_redraw(window);
-        }
-
-        fn next_timer_token(&mut self) -> TimerToken {
-            self.app.next_timer_token()
-        }
-
-        fn next_clipboard_token(&mut self) -> fret_runtime::ClipboardToken {
-            self.app.next_clipboard_token()
-        }
-
-        fn next_share_sheet_token(&mut self) -> fret_runtime::ShareSheetToken {
-            self.app.next_share_sheet_token()
-        }
-    }
-
-    impl UiFocusActionHost for PointerHost {
-        fn request_focus(&mut self, _target: fret_ui::elements::GlobalElementId) {}
-    }
-
-    impl UiDragActionHost for PointerHost {
-        fn begin_drag_with_kind(
-            &mut self,
-            _pointer_id: PointerId,
-            _kind: fret_runtime::DragKindId,
-            _source_window: AppWindowId,
-            _start: Point,
-        ) {
-        }
-
-        fn begin_cross_window_drag_with_kind(
-            &mut self,
-            _pointer_id: PointerId,
-            _kind: fret_runtime::DragKindId,
-            _source_window: AppWindowId,
-            _start: Point,
-        ) {
-        }
-
-        fn drag(&self, _pointer_id: PointerId) -> Option<&fret_runtime::DragSession> {
-            None
-        }
-
-        fn drag_mut(&mut self, _pointer_id: PointerId) -> Option<&mut fret_runtime::DragSession> {
-            None
-        }
-
-        fn cancel_drag(&mut self, _pointer_id: PointerId) {}
-    }
-
-    impl UiPointerActionHost for PointerHost {
-        fn bounds(&self) -> Rect {
-            Rect::new(
-                Point::new(Px(0.0), Px(0.0)),
-                Size::new(Px(800.0), Px(600.0)),
-            )
-        }
-
-        fn capture_pointer(&mut self) {}
-
-        fn release_pointer_capture(&mut self) {}
-
-        fn set_cursor_icon(&mut self, _icon: fret_core::CursorIcon) {}
-
-        fn prevent_default(&mut self, _action: fret_runtime::DefaultAction) {}
-    }
+    use fret_runtime::{Application, Effect};
+    use fret_ui::{GlobalElementId, UiTree};
 
     #[test]
     fn context_menu_popper_vars_available_height_tracks_flipped_side_space() {
@@ -431,40 +369,40 @@ mod tests {
     #[test]
     fn touch_long_press_arms_timer_and_returns_anchor_on_fire() {
         let window = AppWindowId::default();
-        let action_cx = ActionCx {
-            window,
-            target: fret_ui::elements::GlobalElementId(1),
-        };
-        let mut host = PointerHost::default();
+        let target = GlobalElementId(1);
+        let mut app = Application::new();
+        let mut ui = UiTree::new();
+        ui.set_window(window);
         let long_press = context_menu_touch_long_press();
 
         let pointer_id = PointerId(7);
         let origin = Point::new(Px(120.0), Px(88.0));
-        let tick_id = host.app.tick_id();
-        let handled = context_menu_touch_long_press_on_pointer_down(
-            &long_press,
-            &mut host,
-            action_cx,
-            PointerDownCx {
-                pointer_id,
-                position: origin,
-                position_local: origin,
-                position_window: Some(origin),
-                tick_id,
-                pixels_per_point: 1.0,
-                button: MouseButton::Left,
-                modifiers: Modifiers::default(),
-                click_count: 1,
-                pointer_type: PointerType::Touch,
-                hit_is_text_input: false,
-                hit_is_pressable: false,
-                hit_pressable_target: None,
-                hit_pressable_target_in_descendant_subtree: false,
-            },
-        );
+        let tick_id = app.tick_id();
+        let handled = ui.invoke_action(&mut app, window, target, |host| {
+            context_menu_touch_long_press_arm(
+                &long_press,
+                host,
+                PointerDownCx {
+                    pointer_id,
+                    position: origin,
+                    position_local: origin,
+                    position_window: Some(origin),
+                    tick_id,
+                    pixels_per_point: 1.0,
+                    button: MouseButton::Left,
+                    modifiers: Modifiers::default(),
+                    click_count: 1,
+                    pointer_type: PointerType::Touch,
+                    hit_is_text_input: false,
+                    hit_is_pressable: false,
+                    hit_pressable_target: None,
+                    hit_pressable_target_in_descendant_subtree: false,
+                },
+            )
+        });
         assert!(handled);
 
-        let effects = host.app.flush_effects();
+        let effects = app.flush_effects();
         let token = effects.iter().find_map(|effect| match effect {
             Effect::SetTimer { token, after, .. }
                 if *after == CONTEXT_MENU_TOUCH_LONG_PRESS_DELAY =>
@@ -484,39 +422,39 @@ mod tests {
     #[test]
     fn touch_long_press_clears_when_pointer_moves_far() {
         let window = AppWindowId::default();
-        let action_cx = ActionCx {
-            window,
-            target: fret_ui::elements::GlobalElementId(1),
-        };
-        let mut host = PointerHost::default();
+        let target = GlobalElementId(1);
+        let mut app = Application::new();
+        let mut ui = UiTree::new();
+        ui.set_window(window);
         let long_press = context_menu_touch_long_press();
 
         let pointer_id = PointerId(9);
         let origin = Point::new(Px(10.0), Px(10.0));
-        let tick_id = host.app.tick_id();
-        let _ = context_menu_touch_long_press_on_pointer_down(
-            &long_press,
-            &mut host,
-            action_cx,
-            PointerDownCx {
-                pointer_id,
-                position: origin,
-                position_local: origin,
-                position_window: Some(origin),
-                tick_id,
-                pixels_per_point: 1.0,
-                button: MouseButton::Left,
-                modifiers: Modifiers::default(),
-                click_count: 1,
-                pointer_type: PointerType::Touch,
-                hit_is_text_input: false,
-                hit_is_pressable: false,
-                hit_pressable_target: None,
-                hit_pressable_target_in_descendant_subtree: false,
-            },
-        );
+        let tick_id = app.tick_id();
+        let _ = ui.invoke_action(&mut app, window, target, |host| {
+            context_menu_touch_long_press_arm(
+                &long_press,
+                host,
+                PointerDownCx {
+                    pointer_id,
+                    position: origin,
+                    position_local: origin,
+                    position_window: Some(origin),
+                    tick_id,
+                    pixels_per_point: 1.0,
+                    button: MouseButton::Left,
+                    modifiers: Modifiers::default(),
+                    click_count: 1,
+                    pointer_type: PointerType::Touch,
+                    hit_is_text_input: false,
+                    hit_is_pressable: false,
+                    hit_pressable_target: None,
+                    hit_pressable_target_in_descendant_subtree: false,
+                },
+            )
+        });
 
-        let effects = host.app.flush_effects();
+        let effects = app.flush_effects();
         let token = effects.iter().find_map(|effect| match effect {
             Effect::SetTimer { token, after, .. }
                 if *after == CONTEXT_MENU_TOUCH_LONG_PRESS_DELAY =>
@@ -529,27 +467,29 @@ mod tests {
             panic!("expected long-press timer effect; effects={effects:?}");
         };
 
-        let _ = context_menu_touch_long_press_on_pointer_move(
-            &long_press,
-            &mut host,
-            PointerMoveCx {
-                pointer_id,
-                position: Point::new(Px(40.0), Px(40.0)),
-                position_local: Point::new(Px(40.0), Px(40.0)),
-                position_window: Some(Point::new(Px(40.0), Px(40.0))),
-                tick_id,
-                pixels_per_point: 1.0,
-                velocity_window: None,
-                buttons: MouseButtons::default(),
-                modifiers: Modifiers::default(),
-                pointer_type: PointerType::Touch,
-            },
-        );
+        let _ = ui.invoke_action(&mut app, window, target, |host| {
+            context_menu_touch_long_press_on_pointer_move_inner(
+                &long_press,
+                host,
+                PointerMoveCx {
+                    pointer_id,
+                    position: Point::new(Px(40.0), Px(40.0)),
+                    position_local: Point::new(Px(40.0), Px(40.0)),
+                    position_window: Some(Point::new(Px(40.0), Px(40.0))),
+                    tick_id,
+                    pixels_per_point: 1.0,
+                    velocity_window: None,
+                    buttons: MouseButtons::default(),
+                    modifiers: Modifiers::default(),
+                    pointer_type: PointerType::Touch,
+                },
+            )
+        });
 
         let anchor = context_menu_touch_long_press_take_anchor_on_timer(&long_press, token);
         assert!(anchor.is_none(), "moved too far; long-press should cancel");
 
-        let cancel_effects = host.app.flush_effects();
+        let cancel_effects = app.flush_effects();
         assert!(
             cancel_effects
                 .iter()
@@ -561,55 +501,57 @@ mod tests {
     #[test]
     fn touch_long_press_clears_on_pointer_cancel() {
         let window = AppWindowId::default();
-        let action_cx = ActionCx {
-            window,
-            target: fret_ui::elements::GlobalElementId(1),
-        };
-        let mut host = PointerHost::default();
+        let target = GlobalElementId(1);
+        let mut app = Application::new();
+        let mut ui = UiTree::new();
+        ui.set_window(window);
         let long_press = context_menu_touch_long_press();
 
         let pointer_id = PointerId(5);
-        let tick_id = host.app.tick_id();
-        let _ = context_menu_touch_long_press_on_pointer_down(
-            &long_press,
-            &mut host,
-            action_cx,
-            PointerDownCx {
-                pointer_id,
-                position: Point::new(Px(50.0), Px(60.0)),
-                position_local: Point::new(Px(50.0), Px(60.0)),
-                position_window: Some(Point::new(Px(50.0), Px(60.0))),
-                tick_id,
-                pixels_per_point: 1.0,
-                button: MouseButton::Left,
-                modifiers: Modifiers::default(),
-                click_count: 1,
-                pointer_type: PointerType::Touch,
-                hit_is_text_input: false,
-                hit_is_pressable: false,
-                hit_pressable_target: None,
-                hit_pressable_target_in_descendant_subtree: false,
-            },
-        );
+        let tick_id = app.tick_id();
+        let _ = ui.invoke_action(&mut app, window, target, |host| {
+            context_menu_touch_long_press_arm(
+                &long_press,
+                host,
+                PointerDownCx {
+                    pointer_id,
+                    position: Point::new(Px(50.0), Px(60.0)),
+                    position_local: Point::new(Px(50.0), Px(60.0)),
+                    position_window: Some(Point::new(Px(50.0), Px(60.0))),
+                    tick_id,
+                    pixels_per_point: 1.0,
+                    button: MouseButton::Left,
+                    modifiers: Modifiers::default(),
+                    click_count: 1,
+                    pointer_type: PointerType::Touch,
+                    hit_is_text_input: false,
+                    hit_is_pressable: false,
+                    hit_pressable_target: None,
+                    hit_pressable_target_in_descendant_subtree: false,
+                },
+            )
+        });
 
-        let _ = host.app.flush_effects();
+        let _ = app.flush_effects();
 
-        let _ = context_menu_touch_long_press_on_pointer_cancel(
-            &long_press,
-            &mut host,
-            PointerCancelCx {
-                pointer_id,
-                position: None,
-                position_local: None,
-                position_window: None,
-                tick_id,
-                pixels_per_point: 1.0,
-                buttons: MouseButtons::default(),
-                modifiers: Modifiers::default(),
-                pointer_type: PointerType::Touch,
-                reason: PointerCancelReason::LeftWindow,
-            },
-        );
+        let _ = ui.invoke_action(&mut app, window, target, |host| {
+            context_menu_touch_long_press_on_pointer_cancel_inner(
+                &long_press,
+                host,
+                PointerCancelCx {
+                    pointer_id,
+                    position: None,
+                    position_local: None,
+                    position_window: None,
+                    tick_id,
+                    pixels_per_point: 1.0,
+                    buttons: MouseButtons::default(),
+                    modifiers: Modifiers::default(),
+                    pointer_type: PointerType::Touch,
+                    reason: PointerCancelReason::LeftWindow,
+                },
+            )
+        });
 
         let state = long_press.lock().unwrap_or_else(|e| e.into_inner());
         assert!(state.pointer_id.is_none());

@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use fret_core::{Px, SemanticsRole};
 use fret_ui::element::{AnyElement, FlexProps, MainAlign, SemanticsDecoration};
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 use fret_ui_kit::declarative::style as decl_style;
 use fret_ui_kit::{ChromeRefinement, ColorRef, LayoutRefinement, Radius, Space};
 
@@ -110,7 +110,7 @@ impl AvatarStack {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         cx.scope(|cx| {
             let theme = Theme::global(&*cx.app).snapshot();
             let dir = crate::direction::use_direction(cx, None);
@@ -206,8 +206,8 @@ impl AvatarStack {
 mod tests {
     use super::*;
 
-    use fret_app::App;
     use fret_core::{AppWindowId, Point, Rect, Size};
+    use fret_runtime::Application;
     use fret_ui::element::{ElementKind, MarginEdge};
 
     fn bounds_320x120() -> Rect {
@@ -218,7 +218,7 @@ mod tests {
     }
 
     fn render_stack(
-        app: &mut App,
+        app: &mut Application,
         window: AppWindowId,
         dir: crate::direction::LayoutDirection,
     ) -> AnyElement {
@@ -237,7 +237,7 @@ mod tests {
     #[test]
     fn avatar_stack_preserves_source_order_in_ltr() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let root = render_stack(&mut app, window, crate::direction::LayoutDirection::Ltr);
         let ElementKind::Flex(_) = &root.kind else {
@@ -270,7 +270,7 @@ mod tests {
     #[test]
     fn avatar_stack_uses_logical_visual_order_in_rtl() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let root = render_stack(&mut app, window, crate::direction::LayoutDirection::Rtl);
         let ElementKind::Flex(_) = &root.kind else {

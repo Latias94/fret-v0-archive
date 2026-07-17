@@ -4,7 +4,7 @@ use fret_core::{
     AppWindowId, Color, Corners, DrawOrder, Edges, NodeId, Paint, Point, PointerId, Px, Rect,
     Scene, SceneOp, Size,
 };
-use fret_runtime::{ModelHost, PlatformCapabilities};
+use fret_runtime::PlatformCapabilities;
 use fret_ui::UiTree;
 use fret_ui_kit::{ColorRef, WidgetStateProperty};
 use fret_ui_material3::tokens::v30::{DynamicVariant, SchemeMode};
@@ -13,14 +13,14 @@ use fret_ui_material3::{SearchBar, SearchBarStyle};
 mod support;
 
 use support::events::{pointer_down, pointer_move};
-use support::host::{FakeUiServices, TestHost};
+use support::host::{Application, FakeUiServices};
 use support::interaction_harness::{QuadSig, RectSig, scene_quad_signature};
 use support::layout::{semantics_node_id_by_test_id, with_padding};
 use support::theme::apply_material_theme;
 
 fn render_search_bar_frame(
-    ui: &mut UiTree<TestHost>,
-    app: &mut TestHost,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut FakeUiServices,
     window: AppWindowId,
     bounds: Rect,
@@ -44,11 +44,11 @@ fn render_search_bar_frame(
     scene
 }
 
-fn search_bar_node(ui: &UiTree<TestHost>) -> NodeId {
+fn search_bar_node(ui: &UiTree) -> NodeId {
     semantics_node_id_by_test_id(ui, "m3-search-bar").expect("expected m3-search-bar")
 }
 
-fn node_center(ui: &UiTree<TestHost>, node: NodeId) -> Point {
+fn node_center(ui: &UiTree, node: NodeId) -> Point {
     let bounds = ui
         .debug_node_visual_bounds(node)
         .expect("expected SearchBar visual bounds");
@@ -58,7 +58,7 @@ fn node_center(ui: &UiTree<TestHost>, node: NodeId) -> Point {
     )
 }
 
-fn chrome_rect(ui: &UiTree<TestHost>) -> RectSig {
+fn chrome_rect(ui: &UiTree) -> RectSig {
     let chrome = semantics_node_id_by_test_id(ui, "m3-search-bar.chrome")
         .expect("expected m3-search-bar.chrome");
     rect_sig(
@@ -122,20 +122,20 @@ fn ripple_quad(quads: &[QuadSig], chrome: RectSig) -> Option<QuadSig> {
 }
 
 fn search_bar_harness() -> (
-    TestHost,
+    Application,
     AppWindowId,
     FakeUiServices,
-    UiTree<TestHost>,
+    UiTree,
     Rect,
     fret_runtime::Model<String>,
 ) {
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let bounds = Rect::new(
@@ -261,13 +261,13 @@ fn search_bar_press_ripple_expands_on_fixed_frames() {
 
 #[test]
 fn search_bar_style_overrides_paint_and_layout_contract() {
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let bounds = Rect::new(

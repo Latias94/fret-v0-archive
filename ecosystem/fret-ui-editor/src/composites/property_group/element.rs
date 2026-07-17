@@ -8,7 +8,7 @@ use fret_ui::element::{
     AnyElement, ContainerProps, CrossAlign, ElementKind, FlexProps, LayoutStyle, Length, MainAlign,
     SizeStyle, SpacingEdges, SpacingLength,
 };
-use fret_ui::{ElementContext, Invalidation, Theme, UiHost};
+use fret_ui::{ElementContext, Invalidation, Theme};
 
 use crate::primitives::EditorTokenKeys;
 use crate::primitives::colors::{
@@ -67,8 +67,8 @@ fn try_inline_single_content_flex(
     true
 }
 
-pub(super) fn property_group_element<H, HeaderActions, Contents>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn property_group_element<HeaderActions, Contents>(
+    cx: &mut ElementContext<'_>,
     label: Arc<str>,
     options: PropertyGroupOptions,
     on_toggle: Option<OnPropertyGroupToggle>,
@@ -76,9 +76,8 @@ pub(super) fn property_group_element<H, HeaderActions, Contents>(
     contents: Contents,
 ) -> AnyElement
 where
-    H: UiHost,
-    HeaderActions: FnOnce(&mut ElementContext<'_, H>) -> Option<AnyElement>,
-    Contents: FnOnce(&mut ElementContext<'_, H>) -> Vec<AnyElement>,
+    HeaderActions: FnOnce(&mut ElementContext<'_>) -> Option<AnyElement>,
+    Contents: FnOnce(&mut ElementContext<'_>) -> Vec<AnyElement>,
 {
     cx.scope(|cx| {
         let (
@@ -247,6 +246,6 @@ where
 }
 
 #[track_caller]
-fn collapsed_model<H: UiHost>(cx: &mut ElementContext<'_, H>, default: bool) -> Model<bool> {
+fn collapsed_model(cx: &mut ElementContext<'_>, default: bool) -> Model<bool> {
     cx.local_model(move || default)
 }

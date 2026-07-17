@@ -1,9 +1,9 @@
-use fret_app::App;
 use fret_core::{
     AppWindowId, Axis, FrameId, PathCommand, PathConstraints, PathId, PathMetrics, PathService,
     PathStyle, Point, Px, Rect, SemanticsRole, Size as CoreSize, SvgId, SvgService, TextBlobId,
     TextConstraints, TextMetrics, TextService,
 };
+use fret_runtime::Application;
 use fret_runtime::CommandId;
 use fret_ui::element::{FlexProps, LayoutStyle, Length, MainAlign, PressableA11y, PressableProps};
 use fret_ui::tree::UiTree;
@@ -79,8 +79,8 @@ fn fill_layout() -> LayoutStyle {
 }
 
 fn render_frame(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     window: AppWindowId,
     bounds: Rect,
@@ -120,7 +120,7 @@ fn render_frame(
                 |_cx, _st| vec![],
             );
 
-            let mut render_pane = |cx: &mut fret_ui::ElementContext<'_, App>,
+            let mut render_pane = |cx: &mut fret_ui::ElementContext<'_>,
                                    pane: &fret_workspace::layout::WorkspacePaneLayout,
                                    _is_active: bool,
                                    tab_drag| {
@@ -160,7 +160,7 @@ fn render_frame(
     ui.layout_all(app, services, bounds, 1.0);
 }
 
-fn find_node_by_test_id(ui: &UiTree<App>, test_id: &str) -> fret_core::NodeId {
+fn find_node_by_test_id(ui: &UiTree, test_id: &str) -> fret_core::NodeId {
     let snap = ui.semantics_snapshot().expect("semantics snapshot").clone();
     snap.nodes
         .iter()
@@ -172,8 +172,8 @@ fn find_node_by_test_id(ui: &UiTree<App>, test_id: &str) -> fret_core::NodeId {
 #[test]
 fn toggle_focus_is_pane_scoped_and_returns_to_last_non_tabstrip_focus() {
     let window = AppWindowId::default();
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
 

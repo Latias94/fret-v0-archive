@@ -1,14 +1,12 @@
 use std::sync::Arc;
 
-use fret_ui::UiHost;
-
 use super::super::containers::build_imui_children_with_focus;
 use super::super::label_identity::parse_label_identity;
 use super::super::{ImUiFacade, TabItemOptions};
 use super::ImUiTabBar;
 use super::items::BuiltTabItem;
 
-impl<'cx, 'a, H: UiHost> ImUiTabBar<'cx, 'a, H> {
+impl<'cx, 'a, H> ImUiTabBar<'cx, 'a, H> {
     pub fn tab_item(
         &mut self,
         id: &str,

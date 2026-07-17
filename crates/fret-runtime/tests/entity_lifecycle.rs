@@ -9,14 +9,12 @@ use fret_runtime::handler::{HandlerCategory, HandlerError, HandlerRoute, Handler
 use fret_runtime::owner::OwnerState;
 
 #[test]
-fn entities_have_independent_identity_observation_and_targeted_updates() {
+fn entities_have_independent_identity_and_targeted_updates() {
     let mut app = Application::new();
     let first = app.new_entity(10_u32).unwrap();
     let second = app.new_entity(10_u32).unwrap();
 
     assert_ne!(first.id(), second.id());
-    let first_observation = first.observe(&app).unwrap();
-    let second_observation = second.observe(&app).unwrap();
 
     first
         .update(&mut app, |value, cx| {
@@ -27,8 +25,6 @@ fn entities_have_independent_identity_observation_and_targeted_updates() {
 
     assert_eq!(first.read(&app, |value| *value).unwrap(), 15);
     assert_eq!(second.read(&app, |value| *value).unwrap(), 10);
-    assert!(first_observation.is_stale(&app).unwrap());
-    assert!(!second_observation.is_stale(&app).unwrap());
     assert_eq!(app.take_changed_entities(), vec![first.id()]);
 }
 
@@ -37,7 +33,7 @@ fn entity_equality_uses_runtime_scoped_generational_identity() {
     let mut first_app = Application::new();
     let mut second_app = Application::new();
     let first = first_app.new_entity(1_u32).unwrap();
-    let clone = first.try_clone(&first_app).unwrap();
+    let clone = first.clone();
     let independent = first_app.new_entity(1_u32).unwrap();
     let foreign = second_app.new_entity(1_u32).unwrap();
 
@@ -59,15 +55,15 @@ fn strong_weak_and_last_strong_release_are_deterministic() {
     let drops = Rc::new(Cell::new(0));
     let mut app = Application::new();
     let entity = app.new_entity(DropProbe(drops.clone())).unwrap();
-    let clone = entity.try_clone(&app).unwrap();
+    let clone = entity.clone();
     let weak = entity.downgrade();
 
     drop(entity);
-    assert!(weak.upgrade(&app).unwrap().is_some());
+    assert!(weak.upgrade().is_some());
     assert_eq!(drops.get(), 0);
 
     drop(clone);
-    assert!(weak.upgrade(&app).unwrap().is_none());
+    assert!(weak.upgrade().is_none());
     assert_eq!(drops.get(), 1);
 }
 
@@ -81,7 +77,7 @@ fn stale_entity_generation_never_resolves_a_reused_slot() {
 
     let replacement = app.new_entity(2_u32).unwrap();
     assert_ne!(replacement.id(), first_id);
-    assert!(stale.upgrade(&app).unwrap().is_none());
+    assert!(stale.upgrade().is_none());
     assert_eq!(replacement.read(&app, |value| *value).unwrap(), 2);
 }
 
@@ -152,7 +148,7 @@ fn entity_value_drop_can_release_another_entity_without_store_reentry() {
     let outer = app.new_entity(OwnsEntity { _inner: inner }).unwrap();
 
     drop(outer);
-    assert!(weak.upgrade(&app).unwrap().is_none());
+    assert!(weak.upgrade().is_none());
 }
 
 #[test]

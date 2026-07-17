@@ -31,11 +31,10 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
     let toggle_demo_inner_clicked = {
         let demo_inner_clicked = demo_inner_clicked.clone();
         Arc::new(
-            move |host: &mut dyn fret_ui::action::UiActionHost,
-                  action_cx: fret_ui::action::ActionCx,
+            move |host: &mut fret_ui::action::ActionCx<'_>,
                   _reason: fret_ui::action::ActivateReason| {
-                let _ = host.models_mut().update(&demo_inner_clicked, |v| *v = !*v);
-                host.request_redraw(action_cx.window);
+                let _ = host.update_model(&demo_inner_clicked, |v| *v = !*v);
+                host.request_redraw();
             },
         ) as fret_ui::action::OnActivate
     };
@@ -89,17 +88,15 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                  activation_constraint: fret_ui_kit::dnd::ActivationConstraint| {
                     let on_update_dragging = demo_dnd_dragging.clone();
                     let on_update = Arc::new(
-                        move |host: &mut dyn fret_ui::action::UiPointerActionHost,
-                              action_cx: fret_ui::action::ActionCx,
+                        move |host: &mut fret_ui::action::PointerActionCx<'_>,
                               update: &fret_ui_kit::dnd::DndUpdate| {
                             if matches!(
                                 update.sensor,
                                 fret_ui_kit::dnd::SensorOutput::DragStart { .. }
                                     | fret_ui_kit::dnd::SensorOutput::DragMove { .. }
                             ) {
-                                let _ =
-                                    host.models_mut().update(&on_update_dragging, |v| *v = true);
-                                host.request_redraw(action_cx.window);
+                                let _ = host.update_model(&on_update_dragging, |v| *v = true);
+                                host.request_redraw();
                             }
                         },
                     );
@@ -122,64 +119,55 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                     let on_down_pointer = pointer_model.clone();
                     let on_down_dragging = demo_dnd_dragging.clone();
                     let on_down: fret_ui::action::OnPointerDown = Arc::new(
-                        move |host: &mut dyn fret_ui::action::UiPointerActionHost,
-                              action_cx: fret_ui::action::ActionCx,
+                        move |host: &mut fret_ui::action::PointerActionCx<'_>,
                               down: fret_ui::action::PointerDownCx| {
                             if down.button != fret_core::MouseButton::Left {
                                 return false;
                             }
 
-                            let window = action_cx.window;
-                            let _ = host.models_mut().update(&on_down_pointer, |v| {
+                            let _ = host.update_model(&on_down_pointer, |v| {
                                 *v = Some(down.pointer_id);
                             });
-                            let _ = host.models_mut().update(&on_down_dragging, |v| *v = false);
-                            let handled = down_forwarder(host, action_cx, down);
-                            host.request_redraw(window);
+                            let _ = host.update_model(&on_down_dragging, |v| *v = false);
+                            let handled = down_forwarder(host, down);
+                            host.request_redraw();
                             handled
                         },
                     );
 
                     let on_move_pointer = pointer_model.clone();
                     let on_move: fret_ui::action::OnPointerMove = Arc::new(
-                        move |host: &mut dyn fret_ui::action::UiPointerActionHost,
-                              action_cx: fret_ui::action::ActionCx,
+                        move |host: &mut fret_ui::action::PointerActionCx<'_>,
                               mv: fret_ui::action::PointerMoveCx| {
                             let tracked = host
-                                .models_mut()
-                                .read(&on_move_pointer, |v| *v)
-                                .ok()
+                                .read_model(&on_move_pointer, |v| *v)
                                 .flatten()
                                 .is_some_and(|id| id == mv.pointer_id);
                             if !tracked {
                                 return false;
                             }
 
-                            move_forwarder(host, action_cx, mv)
+                            move_forwarder(host, mv)
                         },
                     );
 
                     let on_up_pointer = pointer_model.clone();
                     let on_up_dragging = demo_dnd_dragging.clone();
                     let on_up: fret_ui::action::OnPointerUp = Arc::new(
-                        move |host: &mut dyn fret_ui::action::UiPointerActionHost,
-                              action_cx: fret_ui::action::ActionCx,
+                        move |host: &mut fret_ui::action::PointerActionCx<'_>,
                               up: fret_ui::action::PointerUpCx| {
                             let tracked = host
-                                .models_mut()
-                                .read(&on_up_pointer, |v| *v)
-                                .ok()
+                                .read_model(&on_up_pointer, |v| *v)
                                 .flatten()
                                 .is_some_and(|id| id == up.pointer_id);
                             if !tracked {
                                 return false;
                             }
 
-                            let window = action_cx.window;
-                            let handled = up_forwarder(host, action_cx, up);
-                            let _ = host.models_mut().update(&on_up_pointer, |v| *v = None);
-                            let _ = host.models_mut().update(&on_up_dragging, |v| *v = false);
-                            host.request_redraw(window);
+                            let handled = up_forwarder(host, up);
+                            let _ = host.update_model(&on_up_pointer, |v| *v = None);
+                            let _ = host.update_model(&on_up_dragging, |v| *v = false);
+                            host.request_redraw();
                             handled
                         },
                     );
@@ -187,26 +175,20 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                     let on_cancel_pointer = pointer_model.clone();
                     let on_cancel_dragging = demo_dnd_dragging.clone();
                     let on_cancel: fret_ui::action::OnPointerCancel = Arc::new(
-                        move |host: &mut dyn fret_ui::action::UiPointerActionHost,
-                              action_cx: fret_ui::action::ActionCx,
+                        move |host: &mut fret_ui::action::PointerActionCx<'_>,
                               cancel: fret_ui::action::PointerCancelCx| {
                             let tracked = host
-                                .models_mut()
-                                .read(&on_cancel_pointer, |v| *v)
-                                .ok()
+                                .read_model(&on_cancel_pointer, |v| *v)
                                 .flatten()
                                 .is_some_and(|id| id == cancel.pointer_id);
                             if !tracked {
                                 return false;
                             }
 
-                            let window = action_cx.window;
-                            let handled = cancel_forwarder(host, action_cx, cancel);
-                            let _ = host.models_mut().update(&on_cancel_pointer, |v| *v = None);
-                            let _ = host
-                                .models_mut()
-                                .update(&on_cancel_dragging, |v| *v = false);
-                            host.request_redraw(window);
+                            let handled = cancel_forwarder(host, cancel);
+                            let _ = host.update_model(&on_cancel_pointer, |v| *v = None);
+                            let _ = host.update_model(&on_cancel_dragging, |v| *v = false);
+                            host.request_redraw();
                             handled
                         },
                     );

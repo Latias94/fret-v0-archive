@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
-use fret_app::App;
 use fret_core::{AppWindowId, Color, Point, Px, Rect, Size, TextOverflow, TextWrap};
+use fret_runtime::Application as App;
 use fret_ui::element::{ElementKind, Length};
 use fret_ui::elements;
 
@@ -68,7 +68,7 @@ fn editor_icon_button_segment_has_no_inner_flex_shell() {
             fret_icons::ids::ui::CLOSE,
             Some(Px(11.0)),
             Some(Arc::from("test.clear")),
-            Arc::new(|_, _, _| {}),
+            Arc::new(|_, _| {}),
         )
     });
 
@@ -107,7 +107,7 @@ fn editor_clear_button_segment_multiline_remains_segment_wrapped() {
             true,
             Arc::from("Clear text"),
             Some(Arc::from("test.clear")),
-            Arc::new(|_, _, _| {}),
+            Arc::new(|_, _| {}),
         )
     });
 

@@ -11,6 +11,7 @@ use fret::children::UiElementSinkExt as _;
 use fret::commands::{CommandId, CommandMeta, CommandScope};
 use fret::semantics::{SemanticsDecoration, SemanticsRole};
 use fret::style::{ColorRef, Radius, Space};
+use fret_runtime::Application;
 
 const ROOT_NAME: &str = "cookbook-chart-interactions-basics";
 
@@ -116,7 +117,7 @@ fn zoom_window(base: DataWindow, current: DataWindow, factor: f64) -> DataWindow
     out
 }
 
-fn install_commands(app: &mut App) {
+fn install_commands(app: &mut Application) {
     let scope = CommandScope::Widget;
 
     let zoom_in: CommandId = act::ZoomIn.into();
@@ -177,7 +178,7 @@ struct ChartInteractionsView {
     selected: LocalState<Option<u32>>,
 }
 
-fn build_chart(app: &mut App) -> ChartInteractionsView {
+fn build_chart(app: &mut Application) -> ChartInteractionsView {
     let ids = chart_ids();
 
     let x: Vec<f64> = (0..12).map(|i| i as f64).collect();
@@ -360,7 +361,7 @@ impl ChartInteractionsView {
 }
 
 impl View for ChartInteractionsView {
-    fn init(app: &mut App, _window: WindowId) -> Self {
+    fn init(app: &mut Application, _window: WindowId) -> Self {
         build_chart(app)
     }
 

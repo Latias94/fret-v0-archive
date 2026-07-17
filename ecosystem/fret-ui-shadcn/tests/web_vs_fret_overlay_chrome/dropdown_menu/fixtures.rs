@@ -50,10 +50,7 @@ struct DropdownMenuOverlayChromeCase {
     theme: Option<WebThemeName>,
 }
 
-fn build_dropdown_menu_demo_minimal(
-    cx: &mut ElementContext<'_, App>,
-    open: &Model<bool>,
-) -> AnyElement {
+fn build_dropdown_menu_demo_minimal(cx: &mut ElementContext<'_>, open: &Model<bool>) -> AnyElement {
     use fret_ui_shadcn::facade::{
         Button, ButtonVariant, DropdownMenu, DropdownMenuEntry, DropdownMenuItem,
         DropdownMenuLabel, DropdownMenuShortcut,
@@ -81,7 +78,7 @@ fn build_dropdown_menu_demo_minimal(
 }
 
 fn build_dropdown_menu_invite_submenu(
-    cx: &mut ElementContext<'_, App>,
+    cx: &mut ElementContext<'_>,
     open: &Model<bool>,
 ) -> AnyElement {
     use shadcn::{Button, DropdownMenu, DropdownMenuEntry, DropdownMenuItem};

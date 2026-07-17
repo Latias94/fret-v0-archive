@@ -2,7 +2,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use fret_runtime::{Model, TimerToken};
-use fret_ui::{ElementContext, GlobalElementId, Invalidation, UiHost};
+use fret_ui::{ElementContext, GlobalElementId, Invalidation};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum NumericInputSelectionBehavior {
@@ -24,8 +24,8 @@ pub(crate) struct NumericTextEntryFocusHandoffState {
 }
 
 #[track_caller]
-pub(crate) fn numeric_text_entry_focus_state<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(crate) fn numeric_text_entry_focus_state(
+    cx: &mut ElementContext<'_>,
 ) -> Arc<Mutex<NumericTextEntryFocusState>> {
     cx.slot_state(
         || Arc::new(Mutex::new(NumericTextEntryFocusState::default())),
@@ -40,8 +40,8 @@ pub(crate) fn arm_numeric_text_entry_focus_handoff(
     handoff.timer = None;
 }
 
-pub(crate) fn sync_numeric_text_entry_focus_handoff<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(crate) fn sync_numeric_text_entry_focus_handoff(
+    cx: &mut ElementContext<'_>,
     timer_target: GlobalElementId,
     handoff: &Arc<Mutex<NumericTextEntryFocusHandoffState>>,
     typing: bool,
@@ -74,7 +74,7 @@ pub(crate) fn sync_numeric_text_entry_focus_handoff<H: UiHost>(
     // Shared numeric-entry helpers may be layered with control-owned timer hooks.
     cx.timer_add_on_timer_for(
         timer_target,
-        Arc::new(move |host, action_cx, token| {
+        Arc::new(move |host, token| {
             let mut state = handoff_for_timer.lock().unwrap_or_else(|e| e.into_inner());
             if state.timer != Some(token) {
                 return false;
@@ -87,14 +87,14 @@ pub(crate) fn sync_numeric_text_entry_focus_handoff<H: UiHost>(
 
             state.pending = false;
             host.request_focus(input_id);
-            host.request_redraw(action_cx.window);
+            host.request_redraw();
             false
         }),
     );
 }
 
-pub(crate) fn sync_numeric_text_entry_focus<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(crate) fn sync_numeric_text_entry_focus(
+    cx: &mut ElementContext<'_>,
     focus_state: &Arc<Mutex<NumericTextEntryFocusState>>,
     is_focused: bool,
     current_text: &Arc<str>,
@@ -121,8 +121,8 @@ pub(crate) fn sync_numeric_text_entry_focus<H: UiHost>(
     state.was_focused = is_focused;
 }
 
-fn sync_draft_from_current_text<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn sync_draft_from_current_text(
+    cx: &mut ElementContext<'_>,
     draft: &Model<String>,
     current_text: &str,
 ) -> bool {
@@ -138,10 +138,7 @@ fn sync_draft_from_current_text<H: UiHost>(
     needs_sync
 }
 
-fn clear_error_if_present<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-    error: &Model<Option<Arc<str>>>,
-) -> bool {
+fn clear_error_if_present(cx: &mut ElementContext<'_>, error: &Model<Option<Arc<str>>>) -> bool {
     let has_error = cx.app.models().get_cloned(error).flatten().is_some();
     if has_error {
         let _ = cx.app.models_mut().update(error, |value| *value = None);
@@ -149,8 +146,8 @@ fn clear_error_if_present<H: UiHost>(
     has_error
 }
 
-pub(crate) fn clear_numeric_error_when_draft_changes<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(crate) fn clear_numeric_error_when_draft_changes(
+    cx: &mut ElementContext<'_>,
     is_focused: bool,
     draft: &Model<String>,
     error: &Model<Option<Arc<str>>>,
@@ -182,8 +179,8 @@ pub(crate) fn clear_numeric_error_when_draft_changes<H: UiHost>(
 mod tests {
     use std::sync::{Arc, Mutex};
 
-    use fret_app::App;
     use fret_core::{AppWindowId, Point, Px, Rect, Size};
+    use fret_runtime::Application as App;
     use fret_ui::elements::with_element_cx;
 
     use super::clear_numeric_error_when_draft_changes;

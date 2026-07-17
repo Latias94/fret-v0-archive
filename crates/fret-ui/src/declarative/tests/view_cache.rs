@@ -8,7 +8,7 @@ struct ProviderCacheProbeDirection(u8);
 #[test]
 fn view_cache_boundary_hints_drive_boundary_layout_dependency() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_view_cache_enabled(true);
@@ -65,7 +65,7 @@ fn view_cache_boundary_hints_drive_boundary_layout_dependency() {
 #[test]
 fn view_cache_skips_child_render_when_clean_and_preserves_element_state() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_view_cache_enabled(true);
@@ -147,7 +147,7 @@ fn view_cache_skips_child_render_when_clean_and_preserves_element_state() {
 #[test]
 fn windowed_scroll_paint_update_keeps_view_cache_render_reusable() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_view_cache_enabled(true);
@@ -162,7 +162,7 @@ fn windowed_scroll_paint_update_keeps_view_cache_render_reusable() {
     let renders = Arc::new(AtomicUsize::new(0));
     let paints = Arc::new(AtomicUsize::new(0));
 
-    let render_frame = |ui: &mut UiTree<TestHost>,
+    let render_frame = |ui: &mut UiTree,
                         app: &mut TestHost,
                         services: &mut FakeTextService,
                         renders: Arc<AtomicUsize>,
@@ -257,7 +257,7 @@ fn windowed_scroll_paint_update_keeps_view_cache_render_reusable() {
 #[test]
 fn view_cache_reuse_preserves_scope_only_authoring_identity_liveness() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_view_cache_enabled(true);
@@ -330,7 +330,7 @@ fn view_cache_reuse_preserves_scope_only_authoring_identity_liveness() {
 #[test]
 fn view_cache_preserves_selectable_text_interactive_span_bounds() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_view_cache_enabled(true);
@@ -413,7 +413,7 @@ fn view_cache_preserves_selectable_text_interactive_span_bounds() {
 #[test]
 fn request_animation_frame_marks_view_cache_root_dirty() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_view_cache_enabled(true);
@@ -469,7 +469,7 @@ fn request_animation_frame_marks_view_cache_root_dirty() {
 #[test]
 fn view_cache_gates_reuse_on_explicit_cache_key() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_view_cache_enabled(true);
@@ -529,7 +529,7 @@ fn view_cache_gates_reuse_on_explicit_cache_key() {
 #[test]
 fn view_cache_explicit_cache_key_tracks_provider_state_changes() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_view_cache_enabled(true);
@@ -605,7 +605,7 @@ fn view_cache_explicit_cache_key_tracks_provider_state_changes() {
 #[test]
 fn view_cache_provider_state_changes_without_cache_key_keep_reusing_documented_contract() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_view_cache_enabled(true);
@@ -678,7 +678,7 @@ fn view_cache_inherits_model_observations_on_cache_hit_layout() {
     let mut app = TestHost::new();
     let model = app.models_mut().insert(0u32);
 
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_view_cache_enabled(true);
@@ -694,7 +694,7 @@ fn view_cache_inherits_model_observations_on_cache_hit_layout() {
     let mut root: Option<NodeId> = None;
 
     fn build_cached(
-        cx: &mut ElementContext<'_, TestHost>,
+        cx: &mut ElementContext<'_>,
         renders: &Arc<AtomicUsize>,
         model: &fret_runtime::Model<u32>,
     ) -> AnyElement {
@@ -749,7 +749,7 @@ fn view_cache_inherits_model_observations_on_cache_hit_layout() {
     // If cache-hit frames do not inherit per-frame model observations, the layout pass above would
     // clear the observation index for the view-cache subtree, and model changes would stop
     // invalidating the cache root.
-    let _ = model.update(&mut app, |v, _cx| *v += 1);
+    let _ = model.update(&mut *app, |v, _cx| *v += 1);
     let changed = app.take_changed_models();
     assert!(
         ui.propagate_model_changes(&mut app, &changed),
@@ -790,7 +790,7 @@ fn view_cache_does_not_rerender_for_unrelated_model_changes() {
     let observed = app.models_mut().insert(0u32);
     let unrelated = app.models_mut().insert(0u32);
 
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_view_cache_enabled(true);
@@ -805,7 +805,7 @@ fn view_cache_does_not_rerender_for_unrelated_model_changes() {
     let renders = Arc::new(AtomicUsize::new(0));
 
     fn build_cached(
-        cx: &mut ElementContext<'_, TestHost>,
+        cx: &mut ElementContext<'_>,
         renders: &Arc<AtomicUsize>,
         observed: &fret_runtime::Model<u32>,
     ) -> AnyElement {
@@ -833,7 +833,7 @@ fn view_cache_does_not_rerender_for_unrelated_model_changes() {
         app.advance_frame();
 
         if frame == 1 {
-            let _ = unrelated.update(&mut app, |v, _cx| *v += 1);
+            let _ = unrelated.update(&mut *app, |v, _cx| *v += 1);
         }
     }
 
@@ -847,7 +847,7 @@ fn view_cache_does_not_rerender_for_unrelated_model_changes() {
 #[test]
 fn view_cache_is_disabled_under_inspection() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_view_cache_enabled(true);
@@ -899,7 +899,7 @@ fn view_cache_is_disabled_under_inspection() {
 fn view_cache_matches_non_cached_output_for_stable_frames() {
     fn run(view_cache_enabled: bool) -> (Vec<u64>, Vec<Option<crate::elements::GlobalElementId>>) {
         let mut app = TestHost::new();
-        let mut ui: UiTree<TestHost> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         let window = AppWindowId::default();
         ui.set_window(window);
         ui.set_view_cache_enabled(view_cache_enabled);
@@ -996,7 +996,7 @@ fn view_cache_matches_non_cached_output_for_stable_frames() {
 #[test]
 fn view_cache_hit_moving_mixed_absolute_wrapper_updates_bounds_and_hit_test() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_view_cache_enabled(true);
@@ -1190,7 +1190,7 @@ fn view_cache_hit_moving_mixed_absolute_wrapper_updates_bounds_and_hit_test() {
 #[test]
 fn view_cache_hit_moving_relative_inset_wrapper_updates_bounds_and_hit_test() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_view_cache_enabled(true);
@@ -1360,7 +1360,7 @@ fn view_cache_hit_moving_relative_inset_wrapper_updates_bounds_and_hit_test() {
 #[test]
 fn view_cache_semantics_moving_relative_inset_updates_bounds_without_rerender() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_view_cache_enabled(true);
@@ -1463,7 +1463,7 @@ fn view_cache_keep_alive_revalidates_recorded_membership_before_touching_stale_d
     use crate::elements::NodeEntry;
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_view_cache_enabled(true);

@@ -4,7 +4,7 @@ pub const SOURCE: &str = include_str!("message_demo.rs");
 use fret::app::AppRenderActionsExt as _;
 use fret::{AppComponentCx, UiChild};
 use fret_ui::Invalidation;
-use fret_ui::action::{ActionCx, UiActionHost};
+use fret_ui::action::ActionCx;
 use fret_ui_ai as ui_ai;
 use fret_ui_kit::declarative::text as decl_text;
 use fret_ui_kit::ui;
@@ -24,11 +24,11 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
 
     let set_action = |label: &'static str| {
         let last_action_model = last_action_model.clone();
-        move |host: &mut dyn UiActionHost, acx: ActionCx| {
-            let _ = host.models_mut().update(&last_action_model, |v| {
+        move |host: &mut ActionCx<'_>| {
+            let _ = host.update_model(&last_action_model, |v| {
                 *v = Some(Arc::<str>::from(label));
             });
-            host.request_redraw(acx.window);
+            host.request_redraw();
         }
     };
 

@@ -5,12 +5,12 @@ use fret::{AppComponentCx, UiChild};
 use fret_ui_kit::IntoUiElement;
 use fret_ui_shadcn::{facade as shadcn, prelude::*};
 
-fn profile_fields<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn profile_fields(
+    cx: &mut ElementContext<'_>,
     name: Model<String>,
     username: Model<String>,
-) -> impl IntoUiElement<H> + use<H> {
-    let field = |cx: &mut ElementContext<'_, H>,
+) -> impl IntoUiElement + use<> {
+    let field = |cx: &mut ElementContext<'_>,
                  label: &'static str,
                  input_test_id: &'static str,
                  model: Model<String>| {

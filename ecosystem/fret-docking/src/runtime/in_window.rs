@@ -1,5 +1,4 @@
 use fret_core::{AppWindowId, Point, Px, Rect, Size, WindowAnchor, WindowMetricsService};
-use fret_runtime::UiHost;
 
 use crate::dock::DockManager;
 
@@ -7,7 +6,7 @@ use crate::dock::DockManager;
 ///
 /// This is intended as a "recovery" affordance for editor-grade layouts where floatings can end up
 /// fully off-screen (or stacked) due to persisted state, DPI changes, or window resizes.
-pub fn recenter_in_window_floatings<H: UiHost>(app: &mut H, window: AppWindowId) {
+pub fn recenter_in_window_floatings(app: &mut fret_runtime::Application, window: AppWindowId) {
     let bounds = visible_bounds(app, window);
 
     app.with_global_mut(DockManager::default, |dock, _app| {
@@ -27,8 +26,8 @@ pub fn recenter_in_window_floatings<H: UiHost>(app: &mut H, window: AppWindowId)
     super::request_dock_invalidation(app, [window]);
 }
 
-pub(super) fn default_in_window_float_rect<H: UiHost>(
-    app: &H,
+pub(super) fn default_in_window_float_rect(
+    app: &fret_runtime::Application,
     target_window: AppWindowId,
     anchor: Option<WindowAnchor>,
 ) -> Rect {
@@ -50,7 +49,7 @@ pub(super) fn default_in_window_float_rect<H: UiHost>(
     clamp_rect_to_bounds(Rect::new(origin, size), bounds)
 }
 
-fn visible_bounds<H: UiHost>(app: &H, target_window: AppWindowId) -> Rect {
+fn visible_bounds(app: &fret_runtime::Application, target_window: AppWindowId) -> Rect {
     app.global::<WindowMetricsService>()
         .and_then(|svc| svc.inner_bounds(target_window))
         .unwrap_or_else(|| {

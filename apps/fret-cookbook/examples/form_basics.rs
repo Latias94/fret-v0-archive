@@ -4,6 +4,7 @@ use fret::children::UiElementSinkExt as _;
 use fret::commands::CommandAvailability;
 use fret::semantics::{SemanticsDecoration, SemanticsRole};
 use fret::style::Space;
+use fret_runtime::Application;
 
 mod act {
     fret::actions!([
@@ -55,7 +56,7 @@ impl FormBasicsLocals {
             });
 
         cx.actions().availability::<act::Submit>({
-            move |_host, _acx| {
+            move |_action_cx| {
                 if can_submit {
                     CommandAvailability::Available
                 } else {
@@ -64,7 +65,7 @@ impl FormBasicsLocals {
             }
         });
         cx.actions()
-            .availability::<act::Reset>(|_host, _acx| CommandAvailability::Available);
+            .availability::<act::Reset>(|_action_cx| CommandAvailability::Available);
     }
 }
 
@@ -86,7 +87,7 @@ impl FormBasicsView {
 }
 
 impl View for FormBasicsView {
-    fn init(_app: &mut App, _window: WindowId) -> Self {
+    fn init(_app: &mut Application, _window: WindowId) -> Self {
         Self
     }
 

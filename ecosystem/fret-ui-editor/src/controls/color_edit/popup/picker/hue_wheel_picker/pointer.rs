@@ -2,10 +2,8 @@ use std::sync::{Arc, Mutex};
 
 use fret_core::{Color, MouseButton};
 use fret_runtime::Model;
-use fret_ui::action::{
-    ActionCx, PressablePointerDownResult, PressablePointerUpResult, UiPointerActionHost,
-};
-use fret_ui::{ElementContext, UiHost};
+use fret_ui::ElementContext;
+use fret_ui::action::{PointerActionCx, PressablePointerDownResult, PressablePointerUpResult};
 
 use super::super::super::super::model::{
     HueWheelDragTarget, hsv_from_color, hsv_with_hue_wheel_position,
@@ -13,8 +11,8 @@ use super::super::super::super::model::{
 };
 use super::super::apply_hsv_color;
 
-pub(super) fn install_hue_wheel_pointer_handlers<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn install_hue_wheel_pointer_handlers(
+    cx: &mut ElementContext<'_>,
     model: Model<Color>,
     draft: Model<String>,
     error: Model<Option<Arc<str>>>,
@@ -32,17 +30,16 @@ pub(super) fn install_hue_wheel_pointer_handlers<H: UiHost>(
     let draft_for_move = draft;
     let error_for_move = error;
 
-    cx.pressable_add_on_pointer_down(Arc::new(move |host, action_cx, down| {
+    cx.pressable_add_on_pointer_down(Arc::new(move |action_cx, down| {
         if down.button != MouseButton::Left {
             return PressablePointerDownResult::Continue;
         }
 
-        let current = host
-            .models_mut()
-            .get_copied(&model_for_down)
+        let current = action_cx
+            .read_model(&model_for_down, |color| *color)
             .unwrap_or(Color::TRANSPARENT);
         let hsv = hsv_from_color(current);
-        let bounds = host.bounds();
+        let bounds = action_cx.bounds();
         let target = hue_wheel_target_from_local_position(
             hsv,
             down.position_local.x.0,
@@ -58,7 +55,6 @@ pub(super) fn install_hue_wheel_pointer_handlers<H: UiHost>(
             *slot = Some(target);
         }
         apply_hue_wheel_position(
-            host,
             action_cx,
             &model_for_down,
             &draft_for_down,
@@ -68,16 +64,16 @@ pub(super) fn install_hue_wheel_pointer_handlers<H: UiHost>(
             down.position_local.x.0,
             down.position_local.y.0,
         );
-        host.capture_pointer();
+        action_cx.capture_pointer();
         PressablePointerDownResult::Continue
     }));
 
-    cx.pressable_add_on_pointer_move(Arc::new(move |host, action_cx, mv| {
+    cx.pressable_add_on_pointer_move(Arc::new(move |action_cx, mv| {
         if !mv.buttons.left {
             if let Ok(mut slot) = target_for_move.lock() {
                 *slot = None;
             }
-            host.release_pointer_capture();
+            action_cx.release_pointer_capture();
             return false;
         }
 
@@ -86,7 +82,6 @@ pub(super) fn install_hue_wheel_pointer_handlers<H: UiHost>(
             return false;
         };
         apply_hue_wheel_position(
-            host,
             action_cx,
             &model_for_move,
             &draft_for_move,
@@ -99,19 +94,18 @@ pub(super) fn install_hue_wheel_pointer_handlers<H: UiHost>(
         true
     }));
 
-    cx.pressable_add_on_pointer_up(Arc::new(move |host, _action_cx, _up| {
+    cx.pressable_add_on_pointer_up(Arc::new(move |action_cx, _up| {
         if let Ok(mut slot) = target_for_up.lock() {
             *slot = None;
         }
-        host.release_pointer_capture();
+        action_cx.release_pointer_capture();
         PressablePointerUpResult::Continue
     }));
 }
 
 #[allow(clippy::too_many_arguments)]
 fn apply_hue_wheel_position(
-    host: &mut dyn UiPointerActionHost,
-    action_cx: ActionCx,
+    action_cx: &mut PointerActionCx<'_>,
     model: &Model<Color>,
     draft: &Model<String>,
     error: &Model<Option<Arc<str>>>,
@@ -120,10 +114,9 @@ fn apply_hue_wheel_position(
     x: f32,
     y: f32,
 ) {
-    let bounds = host.bounds();
-    let current = host
-        .models_mut()
-        .get_copied(model)
+    let bounds = action_cx.bounds();
+    let current = action_cx
+        .read_model(model, |color| *color)
         .unwrap_or(Color::TRANSPARENT);
     let current_hsv = hsv_from_color(current);
     let next_hsv = hsv_with_hue_wheel_position(
@@ -135,6 +128,12 @@ fn apply_hue_wheel_position(
         target,
     );
     apply_hsv_color(
-        host, action_cx, model, draft, error, show_alpha, current, next_hsv,
+        action_cx.as_action(),
+        model,
+        draft,
+        error,
+        show_alpha,
+        current,
+        next_hsv,
     );
 }

@@ -40,7 +40,7 @@ struct MiscOverlaysCase {
     side: Option<SheetSideCase>,
 }
 
-fn build_dialog_demo_overlay(cx: &mut ElementContext<'_, App>, open: &Model<bool>) -> AnyElement {
+fn build_dialog_demo_overlay(cx: &mut ElementContext<'_>, open: &Model<bool>) -> AnyElement {
     use shadcn::{Button, ButtonVariant, Dialog, DialogContent};
 
     Dialog::new(open.clone()).into_element(
@@ -58,10 +58,7 @@ fn build_dialog_demo_overlay(cx: &mut ElementContext<'_, App>, open: &Model<bool
     )
 }
 
-fn build_sidebar_13_dialog_overlay(
-    cx: &mut ElementContext<'_, App>,
-    open: &Model<bool>,
-) -> AnyElement {
+fn build_sidebar_13_dialog_overlay(cx: &mut ElementContext<'_>, open: &Model<bool>) -> AnyElement {
     use shadcn::{Button, ButtonSize, Dialog, DialogContent};
 
     Dialog::new(open.clone()).into_element(
@@ -85,10 +82,7 @@ fn build_sidebar_13_dialog_overlay(
 }
 
 #[track_caller]
-fn build_command_dialog_overlay(
-    cx: &mut ElementContext<'_, App>,
-    open: &Model<bool>,
-) -> AnyElement {
+fn build_command_dialog_overlay(cx: &mut ElementContext<'_>, open: &Model<bool>) -> AnyElement {
     use shadcn::{Button, CommandDialog, CommandItem};
 
     let query = cx.local_model_keyed("query", String::new);
@@ -103,10 +97,7 @@ fn build_command_dialog_overlay(
         .into_element(cx, |cx| Button::new("Open").into_element(cx))
 }
 
-fn build_alert_dialog_demo_overlay(
-    cx: &mut ElementContext<'_, App>,
-    open: &Model<bool>,
-) -> AnyElement {
+fn build_alert_dialog_demo_overlay(cx: &mut ElementContext<'_>, open: &Model<bool>) -> AnyElement {
     use shadcn::{AlertDialog, AlertDialogContent, Button, ButtonVariant};
 
     AlertDialog::new(open.clone()).into_element(
@@ -120,7 +111,7 @@ fn build_alert_dialog_demo_overlay(
     )
 }
 
-fn build_sheet_demo_overlay(cx: &mut ElementContext<'_, App>, open: &Model<bool>) -> AnyElement {
+fn build_sheet_demo_overlay(cx: &mut ElementContext<'_>, open: &Model<bool>) -> AnyElement {
     use shadcn::{Button, ButtonVariant, Sheet, SheetContent};
 
     Sheet::new(open.clone()).into_element(
@@ -135,7 +126,7 @@ fn build_sheet_demo_overlay(cx: &mut ElementContext<'_, App>, open: &Model<bool>
 }
 
 fn build_sheet_side_overlay(
-    cx: &mut ElementContext<'_, App>,
+    cx: &mut ElementContext<'_>,
     open: &Model<bool>,
     side: shadcn::SheetSide,
 ) -> AnyElement {
@@ -159,7 +150,7 @@ fn build_sheet_side_overlay(
     )
 }
 
-fn build_drawer_demo_overlay(cx: &mut ElementContext<'_, App>, open: &Model<bool>) -> AnyElement {
+fn build_drawer_demo_overlay(cx: &mut ElementContext<'_>, open: &Model<bool>) -> AnyElement {
     use shadcn::{Button, ButtonVariant, Drawer, DrawerContent};
 
     Drawer::new(open.clone()).into_element(
@@ -174,7 +165,7 @@ fn build_drawer_demo_overlay(cx: &mut ElementContext<'_, App>, open: &Model<bool
 }
 
 fn build_drawer_dialog_desktop_overlay(
-    cx: &mut ElementContext<'_, App>,
+    cx: &mut ElementContext<'_>,
     open: &Model<bool>,
 ) -> AnyElement {
     use shadcn::{Button, ButtonVariant, Dialog, DialogContent};
@@ -198,7 +189,7 @@ fn build_drawer_dialog_desktop_overlay(
 }
 
 fn build_drawer_dialog_mobile_overlay(
-    cx: &mut ElementContext<'_, App>,
+    cx: &mut ElementContext<'_>,
     open: &Model<bool>,
 ) -> AnyElement {
     use fret_ui_shadcn::facade::{
@@ -382,7 +373,7 @@ fn assert_misc_overlay_case(case: MiscOverlaysCase) {
                 SheetSideCase::Bottom => shadcn::SheetSide::Bottom,
                 SheetSideCase::Left => shadcn::SheetSide::Left,
             };
-            let build = move |cx: &mut ElementContext<'_, App>, open: &Model<bool>| {
+            let build = move |cx: &mut ElementContext<'_>, open: &Model<bool>| {
                 build_sheet_side_overlay(cx, open, side)
             };
             assert_viewport_anchored_overlay_placement_matches(

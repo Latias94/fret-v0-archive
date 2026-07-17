@@ -1,5 +1,4 @@
 pub use crate::FretApp;
-pub use crate::app::App;
 pub use crate::app::AppRenderContext;
 pub use crate::app::AppRenderCx;
 pub use crate::app::text;
@@ -16,7 +15,6 @@ pub use crate::view::MutationHandleReadLayoutExt as _;
 #[cfg(feature = "state-query")]
 pub use crate::view::QueryHandleReadLayoutExt as _;
 pub use crate::view::TrackedStateExt as _;
-pub use crate::view::UiActionHostLocalStateTxnExt as _;
 pub use crate::view::View;
 pub use crate::{AppUi, Ui, UiChild, WindowId};
 pub use fret_core::Px;

@@ -9,10 +9,10 @@ fn launcher_utility_window_demo_keeps_fixed_text_on_roles() {
 
     for needle in [
         "usefret::advanced::text;",
-        "fnlauncher_utility_title_text<H:UiHost>(",
-        "fnlauncher_utility_readout_text<H:UiHost>(",
-        "fnlauncher_utility_code_label_text<H:UiHost>(",
-        "fnlauncher_utility_glyph_text<H:UiHost>(",
+        "fnlauncher_utility_title_text(",
+        "fnlauncher_utility_readout_text(",
+        "fnlauncher_utility_code_label_text(",
+        "fnlauncher_utility_glyph_text(",
         "text::section_chrome_label(cx,text)",
         "text::control_readout(cx,text)",
         "text::code_label(cx,text)",

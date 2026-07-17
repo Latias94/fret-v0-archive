@@ -106,7 +106,7 @@ Cross-cutting interaction policies (toggle models, close overlays, selection wri
 - The `fret` app-facing facade now keeps the lower-level activation glue under `cx.actions()`
   (`action`, `action_payload`, `listen`) and teaches the default
   app lane through `widget.action(act::Save)`, `widget.action_payload(act::Remove, payload)`, and
-  `widget.listen(|host, acx| { ... })` for activation-only surfaces via an explicit
+  `widget.listen(|cx| { ... })` for activation-only surfaces via an explicit
   `use fret::app::AppActivateExt as _;` import on
   `fret::app::AppActivateSurface` / `AppActivateExt`.
   Shadcn widgets that already expose native `.action(...)` / `.action_payload(...)` slots or a
@@ -286,15 +286,15 @@ This tracker follows the repo-wide authoring reset and the focused conversion-su
 - reusable generic helpers in `fret-ui-shadcn` / `fret-ui-kit` should converge on the unified
   component conversion trait tracked in
   `docs/workstreams/into-element-surface-fearless-refactor-v1/DESIGN.md`,
-- advanced/manual-assembly reusable helpers should prefer `IntoUiElement<H>` directly, including
+- advanced/manual-assembly reusable helpers should prefer `IntoUiElement` directly, including
   heterogeneous child-collection and single-child builder seams,
 - first-party UI Gallery page/document scaffolds are part of the shadcn teaching surface too, so
   they should prefer typed wrapper entry points such as `DocSection::build(...)` instead of
   eagerly landing previews into `AnyElement` before the scaffold layer,
 - shadcn opt-in authoring glue in `ecosystem/fret-ui-shadcn/src/ui_ext/` now also lands through
-  `IntoUiElement<H>` directly, so adapter macros do not re-teach `UiIntoElement`,
+  `IntoUiElement` directly, so adapter macros do not re-teach `UiIntoElement`,
 - shadcn `ui_builder_ext/*` helper closures now also accept values that implement
-  `IntoUiElement<H>`, so trigger/content/cell builders do not have to pre-land into `AnyElement`,
+  `IntoUiElement`, so trigger/content/cell builders do not have to pre-land into `AnyElement`,
 - `UiHostBoundIntoElement`, `UiBuilderHostBoundIntoElementExt`, and `UiChildIntoElement` are
   already deleted from code and should not be taught on first-party shadcn surfaces,
 - authoring-critical first-party family lanes should stay reachable from the hidden compatibility
@@ -313,7 +313,7 @@ This tracker follows the repo-wide authoring reset and the focused conversion-su
 - Combobox anchor overrides now reuse the generic overlay builder path
   `PopoverAnchor::build(...).into_anchor(cx)` instead of keeping a combobox-specific raw alias.
 - `tooltip.rs::TooltipContent::{build,text}(...)` now stay on the typed lane: `build(...)`
-  returns `TooltipContent`, `text(...)` returns `impl IntoUiElement<H>`, and first-party tooltip
+  returns `TooltipContent`, `text(...)` returns `impl IntoUiElement`, and first-party tooltip
   snippets/gallery previews now teach that builder path instead of eager `AnyElement` helpers.
 - `state.rs::{use_selector_badge,query_status_badge}` now return typed `Badge` values again, and
   `query_error_alert(...)` now returns `Option<Alert>` so the conditional alert helper no longer

@@ -38,8 +38,8 @@ pub(super) fn resolve_checkbox_chrome(theme: &Theme, fallback_bg: Color) -> Reso
 
 #[cfg(test)]
 mod tests {
-    use fret_app::App;
     use fret_core::Color;
+    use fret_runtime::Application as App;
     use fret_ui::{Theme, ThemeConfig};
 
     use super::resolve_checkbox_chrome;

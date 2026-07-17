@@ -3,8 +3,8 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use fret_core::{AppWindowId, Point, Px, TimerToken};
+use fret_runtime::Application;
 use fret_runtime::{CommandId, Effect, Model};
-use fret_ui::UiHost;
 use fret_ui::elements::GlobalElementId;
 
 use super::requests::ToastIconOverride;
@@ -452,7 +452,7 @@ pub struct ToastWindowCounts {
 pub(super) struct ToastUpsertOutcome {
     pub(super) id: ToastId,
     pub(super) cancel_auto: Option<TimerToken>,
-    pub(super) schedule_auto: Option<(TimerToken, Duration)>,
+    pub(super) schedule_auto_after: Option<Duration>,
     pub(super) evicted: Vec<ToastId>,
 }
 
@@ -487,7 +487,7 @@ impl ToastStore {
         true
     }
 
-    fn close_duration_for_window(&self, window: AppWindowId) -> Duration {
+    pub(super) fn close_duration_for_window(&self, window: AppWindowId) -> Duration {
         self.close_duration_by_window
             .get(&window)
             .copied()
@@ -712,7 +712,6 @@ impl ToastStore {
         &mut self,
         window: AppWindowId,
         request: ToastRequest,
-        auto_close_token: Option<TimerToken>,
     ) -> ToastUpsertOutcome {
         if let Some(id) = request.id
             && let Some(toasts) = self.by_window.get_mut(&window)
@@ -777,7 +776,7 @@ impl ToastStore {
             toast.drag_started_at = None;
 
             let mut cancel_auto: Option<TimerToken> = None;
-            let mut schedule_auto: Option<(TimerToken, Duration)> = None;
+            let mut schedule_auto_after: Option<Duration> = None;
 
             let duration_explicit = request.duration.is_explicit();
             let variant_changed = request.variant.is_some() && toast.variant != prev_variant;
@@ -812,21 +811,13 @@ impl ToastStore {
             } else {
                 match (toast.auto_close_remaining, toast.auto_close_token) {
                     (Some(after), Some(token)) if restart_needed => {
-                        schedule_auto = Some((token, auto_close_next_after(after)));
+                        toast.auto_close_token = None;
+                        self.by_token.remove(&token);
+                        cancel_auto = Some(token);
+                        schedule_auto_after = Some(auto_close_next_after(after));
                     }
                     (Some(after), None) if !was_paused => {
-                        if let Some(token) = auto_close_token {
-                            toast.auto_close_token = Some(token);
-                            self.by_token.insert(
-                                token,
-                                ToastTimerRef {
-                                    window,
-                                    toast: id,
-                                    kind: ToastTimerKind::AutoClose,
-                                },
-                            );
-                            schedule_auto = Some((token, auto_close_next_after(after)));
-                        }
+                        schedule_auto_after = Some(auto_close_next_after(after));
                     }
                     (None, Some(token)) => {
                         toast.auto_close_token = None;
@@ -840,28 +831,28 @@ impl ToastStore {
             return ToastUpsertOutcome {
                 id,
                 cancel_auto,
-                schedule_auto,
+                schedule_auto_after,
                 evicted: Vec::new(),
             };
         }
 
-        let id = self.add_toast(window, request, auto_close_token);
-        let schedule_auto = self
+        let id = self.add_toast(window, request, None);
+        let schedule_auto_after = self
             .by_window
             .get(&window)
             .and_then(|toasts| toasts.iter().find(|t| t.id == id))
-            .and_then(
-                |toast| match (toast.auto_close_remaining, toast.auto_close_token) {
-                    (Some(after), Some(token)) => Some((token, auto_close_next_after(after))),
-                    _ => None,
-                },
-            );
+            .and_then(|toast| {
+                (toast.variant != ToastVariant::Loading)
+                    .then_some(toast.auto_close_remaining)
+                    .flatten()
+                    .map(auto_close_next_after)
+            });
         let evicted = self.evict_excess_toasts(window, id);
 
         ToastUpsertOutcome {
             id,
             cancel_auto: None,
-            schedule_auto,
+            schedule_auto_after,
             evicted,
         }
     }
@@ -1010,6 +1001,34 @@ impl ToastStore {
             },
         );
         Some(auto_close_next_after(remaining))
+    }
+
+    pub(super) fn replace_auto_close_timer(
+        &mut self,
+        previous: TimerToken,
+        next: TimerToken,
+    ) -> bool {
+        let Some(timer) = self.by_token.get(&previous).copied() else {
+            return false;
+        };
+        if timer.kind != ToastTimerKind::AutoClose {
+            return false;
+        }
+        let Some(toast) = self
+            .by_window
+            .get_mut(&timer.window)
+            .and_then(|toasts| toasts.iter_mut().find(|toast| toast.id == timer.toast))
+        else {
+            return false;
+        };
+        if toast.auto_close_token != Some(previous) {
+            return false;
+        }
+
+        toast.auto_close_token = Some(next);
+        self.by_token.remove(&previous);
+        self.by_token.insert(next, timer);
+        true
     }
 
     pub(super) fn begin_drag(
@@ -1414,7 +1433,7 @@ struct ToastService {
     store: Option<Model<ToastStore>>,
 }
 
-pub fn toast_store<H: UiHost>(app: &mut H) -> Model<ToastStore> {
+pub fn toast_store(app: &mut Application) -> Model<ToastStore> {
     app.with_global_mut_untracked(ToastService::default, |svc, app| {
         svc.store
             .get_or_insert_with(|| app.models_mut().insert(ToastStore::default()))
@@ -1422,17 +1441,15 @@ pub fn toast_store<H: UiHost>(app: &mut H) -> Model<ToastStore> {
     })
 }
 
-pub fn toast_action(
-    host: &mut dyn fret_ui::action::UiActionHost,
+pub fn show_toast(
+    app: &mut Application,
     store: Model<ToastStore>,
     window: AppWindowId,
     request: ToastRequest,
 ) -> ToastId {
-    let token = Some(host.next_timer_token());
-
-    let outcome = host
+    let outcome = app
         .models_mut()
-        .update(&store, |st| st.upsert_toast(window, request, token))
+        .update(&store, |st| st.upsert_toast(window, request))
         .ok();
 
     let Some(outcome) = outcome else {
@@ -1440,21 +1457,29 @@ pub fn toast_action(
     };
 
     if let Some(token) = outcome.cancel_auto {
-        host.push_effect(Effect::CancelTimer { token });
+        app.push_effect(Effect::CancelTimer { token });
     }
 
-    if let Some((token, after)) = outcome.schedule_auto {
-        host.push_effect(Effect::SetTimer {
-            window: Some(window),
-            token,
-            after,
-            repeat: None,
-        });
+    if outcome.schedule_auto_after.is_some() {
+        let token = app.next_timer_token();
+        let after = app
+            .models_mut()
+            .update(&store, |st| st.resume_auto_close(window, outcome.id, token))
+            .ok()
+            .flatten();
+        if let Some(after) = after {
+            app.push_effect(Effect::SetTimer {
+                window: Some(window),
+                token,
+                after,
+                repeat: None,
+            });
+        }
     }
 
     for id in outcome.evicted {
-        let remove_token = host.next_timer_token();
-        let plan = host
+        let remove_token = app.next_timer_token();
+        let plan = app
             .models_mut()
             .update(&store, |st| st.begin_close(window, id, remove_token))
             .ok()
@@ -1465,11 +1490,11 @@ pub fn toast_action(
         };
 
         if let Some(token) = plan.cancel_auto {
-            host.push_effect(Effect::CancelTimer { token });
+            app.push_effect(Effect::CancelTimer { token });
         }
 
         if let Some((token, after)) = plan.schedule_remove {
-            host.push_effect(Effect::SetTimer {
+            app.push_effect(Effect::SetTimer {
                 window: Some(window),
                 token,
                 after,
@@ -1478,18 +1503,52 @@ pub fn toast_action(
         }
     }
 
-    host.request_redraw(window);
+    app.request_redraw(window);
     outcome.id
 }
 
-pub fn dismiss_toast_action(
-    host: &mut dyn fret_ui::action::UiActionHost,
+pub(crate) fn show_toast_action(
+    action_cx: &mut fret_ui::action::ActionCx<'_>,
+    store: Model<ToastStore>,
+    request: ToastRequest,
+) -> ToastId {
+    let window = action_cx.window();
+    let Some(outcome) = action_cx.update_model(&store, |st| st.upsert_toast(window, request))
+    else {
+        return ToastId(0);
+    };
+
+    if let Some(token) = outcome.cancel_auto {
+        action_cx.cancel_timer(token);
+    }
+
+    if let Some(after) = outcome.schedule_auto_after {
+        let token = action_cx.set_timer(after, None);
+        let attached = action_cx
+            .update_model(&store, |st| st.resume_auto_close(window, outcome.id, token))
+            .flatten()
+            .is_some();
+        if !attached {
+            action_cx.cancel_timer(token);
+        }
+    }
+
+    for id in outcome.evicted {
+        let _ = dismiss_toast_action(action_cx, store.clone(), id);
+    }
+
+    action_cx.request_redraw();
+    outcome.id
+}
+
+pub fn dismiss_toast(
+    app: &mut Application,
     store: Model<ToastStore>,
     window: AppWindowId,
     id: ToastId,
 ) -> bool {
-    let remove_token = host.next_timer_token();
-    let plan = host
+    let remove_token = app.next_timer_token();
+    let plan = app
         .models_mut()
         .update(&store, |st| st.begin_close(window, id, remove_token))
         .ok();
@@ -1498,11 +1557,11 @@ pub fn dismiss_toast_action(
     };
 
     if let Some(token) = plan.cancel_auto {
-        host.push_effect(Effect::CancelTimer { token });
+        app.push_effect(Effect::CancelTimer { token });
     }
 
     if let Some((token, after)) = plan.schedule_remove {
-        host.push_effect(Effect::SetTimer {
+        app.push_effect(Effect::SetTimer {
             window: Some(window),
             token,
             after,
@@ -1510,19 +1569,19 @@ pub fn dismiss_toast_action(
         });
     }
 
-    host.request_redraw(window);
+    app.request_redraw(window);
     true
 }
 
 /// Dismisses all active toasts for the given window (Sonner: `toast.dismiss()` with no id).
 ///
 /// Returns the number of toasts that were scheduled for removal.
-pub fn dismiss_all_toasts_action(
-    host: &mut dyn fret_ui::action::UiActionHost,
+pub fn dismiss_all_toasts(
+    app: &mut Application,
     store: Model<ToastStore>,
     window: AppWindowId,
 ) -> usize {
-    let ids: Vec<ToastId> = host
+    let ids: Vec<ToastId> = app
         .models_mut()
         .read(&store, |st| {
             st.toasts_for_window(window)
@@ -1535,16 +1594,68 @@ pub fn dismiss_all_toasts_action(
 
     let mut dismissed = 0;
     for id in ids {
-        if dismiss_toast_action(host, store.clone(), window, id) {
+        if dismiss_toast(app, store.clone(), window, id) {
             dismissed += 1;
         }
     }
     dismissed
 }
 
+pub(crate) fn dismiss_toast_action(
+    action_cx: &mut fret_ui::action::ActionCx<'_>,
+    store: Model<ToastStore>,
+    id: ToastId,
+) -> bool {
+    let window = action_cx.window();
+    let Some(remove_after) =
+        action_cx.read_model(&store, |st| st.close_duration_for_window(window))
+    else {
+        return false;
+    };
+    let remove_token = action_cx.set_timer(remove_after, None);
+    let plan = action_cx
+        .update_model(&store, |st| st.begin_close(window, id, remove_token))
+        .flatten();
+    let Some(plan) = plan else {
+        action_cx.cancel_timer(remove_token);
+        return false;
+    };
+
+    if let Some(token) = plan.cancel_auto {
+        action_cx.cancel_timer(token);
+    }
+    if plan.schedule_remove.is_none() {
+        action_cx.cancel_timer(remove_token);
+    }
+    action_cx.request_redraw();
+    true
+}
+
+pub(crate) fn dismiss_all_toasts_action(
+    action_cx: &mut fret_ui::action::ActionCx<'_>,
+    store: Model<ToastStore>,
+) -> usize {
+    let window = action_cx.window();
+    let ids = action_cx
+        .read_model(&store, |st| {
+            st.toasts_for_window(window)
+                .iter()
+                .filter(|toast| toast.open && toast.remove_token.is_none())
+                .map(|toast| toast.id)
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
+
+    ids.into_iter()
+        .filter(|id| dismiss_toast_action(action_cx, store.clone(), *id))
+        .count()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use fret_ui::UiTree;
+    use slotmap::KeyData;
 
     #[test]
     fn toast_pause_resume_and_removal_flow() {
@@ -1957,7 +2068,6 @@ mod tests {
             ToastRequest::new("Loading")
                 .variant(ToastVariant::Loading)
                 .duration(None),
-            None,
         );
         let id = out0.id;
 
@@ -1969,20 +2079,16 @@ mod tests {
                 .duration(Some(Duration::from_secs(2)))
                 .action(ToastAction::new("Undo", CommandId::from("toast.undo")))
                 .cancel(ToastAction::new("Cancel", CommandId::from("toast.cancel"))),
-            Some(TimerToken(10)),
         );
         assert_eq!(out1.id, id);
         assert_eq!(out1.cancel_auto, None);
-        assert_eq!(
-            out1.schedule_auto,
-            Some((TimerToken(10), TOAST_AUTO_CLOSE_TICK))
-        );
+        assert_eq!(out1.schedule_auto_after, Some(TOAST_AUTO_CLOSE_TICK));
 
         let toast = store.toasts_for_window(window)[0].clone();
         assert_eq!(toast.id, id);
         assert_eq!(toast.title.as_ref(), "Done");
         assert_eq!(toast.variant, ToastVariant::Success);
-        assert_eq!(toast.auto_close_token, Some(TimerToken(10)));
+        assert_eq!(toast.auto_close_token, None);
         assert_eq!(
             toast.action.as_ref().map(|a| a.label.as_ref()),
             Some("Undo")
@@ -1990,6 +2096,15 @@ mod tests {
         assert_eq!(
             toast.cancel.as_ref().map(|a| a.label.as_ref()),
             Some("Cancel")
+        );
+
+        assert_eq!(
+            store.resume_auto_close(window, id, TimerToken(10)),
+            Some(TOAST_AUTO_CLOSE_TICK)
+        );
+        assert_eq!(
+            store.toasts_for_window(window)[0].auto_close_token,
+            Some(TimerToken(10))
         );
     }
 
@@ -2027,7 +2142,6 @@ mod tests {
                 .duration(None)
                 .promise(true)
                 .no_icon(),
-            None,
         );
 
         let toast = store
@@ -2048,7 +2162,6 @@ mod tests {
         let out = store.upsert_toast(
             window,
             ToastRequest::new("A").icon(ToastIconOverride::glyph("!")),
-            None,
         );
 
         let _ = store.upsert_toast(
@@ -2056,7 +2169,6 @@ mod tests {
             ToastRequest::new("B")
                 .id(out.id)
                 .icon(ToastIconOverride::glyph("i")),
-            None,
         );
 
         let toast = store
@@ -2081,9 +2193,9 @@ mod tests {
         let mut store = ToastStore::default();
         store.set_window_max_toasts(window, Some(2));
 
-        let out0 = store.upsert_toast(window, ToastRequest::new("A").duration(None), None);
-        let out1 = store.upsert_toast(window, ToastRequest::new("B").duration(None), None);
-        let out2 = store.upsert_toast(window, ToastRequest::new("C").duration(None), None);
+        let out0 = store.upsert_toast(window, ToastRequest::new("A").duration(None));
+        let out1 = store.upsert_toast(window, ToastRequest::new("B").duration(None));
+        let out2 = store.upsert_toast(window, ToastRequest::new("C").duration(None));
 
         assert_eq!(out0.evicted, Vec::new());
         assert_eq!(out1.evicted, Vec::new());
@@ -2096,16 +2208,14 @@ mod tests {
         let mut store = ToastStore::default();
         store.set_window_max_toasts(window, Some(2));
 
-        let pinned = store.upsert_toast(window, ToastRequest::new("Pinned").duration(None), None);
+        let pinned = store.upsert_toast(window, ToastRequest::new("Pinned").duration(None));
         let auto0 = store.upsert_toast(
             window,
             ToastRequest::new("Auto0").duration(Some(Duration::from_secs(3))),
-            None,
         );
         let auto1 = store.upsert_toast(
             window,
             ToastRequest::new("Auto1").duration(Some(Duration::from_secs(3))),
-            None,
         );
 
         assert_eq!(pinned.evicted, Vec::new());
@@ -2119,10 +2229,177 @@ mod tests {
         let mut store = ToastStore::default();
         store.set_window_max_toasts(window, Some(1));
 
-        let a = store.upsert_toast(window, ToastRequest::new("A").duration(None), None);
-        let b = store.upsert_toast(window, ToastRequest::new("B").duration(None), None);
+        let a = store.upsert_toast(window, ToastRequest::new("A").duration(None));
+        let b = store.upsert_toast(window, ToastRequest::new("B").duration(None));
 
         assert_eq!(a.evicted, Vec::new());
         assert_eq!(b.evicted, vec![a.id]);
+    }
+
+    #[test]
+    fn show_toast_action_owns_timer_attachment_and_redraw() {
+        let window = AppWindowId::default();
+        let mut app = Application::new();
+        let store = app.models_mut().insert(ToastStore::default());
+        let mut ui = UiTree::new();
+        ui.set_window(window);
+
+        let id = ui.invoke_action(&mut app, window, GlobalElementId(0x701), |action_cx| {
+            show_toast_action(
+                action_cx,
+                store.clone(),
+                ToastRequest::new("Hello").duration(Some(Duration::from_millis(250))),
+            )
+        });
+
+        assert_ne!(id, ToastId(0));
+        let effects = app.flush_effects();
+        let timer = effects
+            .iter()
+            .find_map(|effect| match effect {
+                Effect::SetTimer {
+                    window: Some(effect_window),
+                    token,
+                    after,
+                    repeat: None,
+                } if *effect_window == window && *after == TOAST_AUTO_CLOSE_TICK => Some(*token),
+                _ => None,
+            })
+            .expect("toast action should schedule its auto-close timer");
+        assert!(effects.contains(&Effect::Redraw(window)));
+        assert_eq!(
+            app.models().read(&store, |state| {
+                let toast = state
+                    .toasts_for_window(window)
+                    .iter()
+                    .find(|toast| toast.id == id)
+                    .expect("toast should exist");
+                (toast.open, toast.auto_close_token)
+            }),
+            Ok((true, Some(timer)))
+        );
+    }
+
+    #[test]
+    fn dismiss_toast_action_closes_the_toast_and_replaces_its_timer() {
+        let window = AppWindowId::default();
+        let mut app = Application::new();
+        let store = app.models_mut().insert(ToastStore::default());
+        let mut ui = UiTree::new();
+        ui.set_window(window);
+
+        let id = ui.invoke_action(&mut app, window, GlobalElementId(0x702), |action_cx| {
+            show_toast_action(action_cx, store.clone(), ToastRequest::new("Dismiss me"))
+        });
+        let auto_close_token = app
+            .flush_effects()
+            .into_iter()
+            .find_map(|effect| match effect {
+                Effect::SetTimer { token, .. } => Some(token),
+                _ => None,
+            })
+            .expect("toast should have an auto-close timer");
+
+        assert!(
+            ui.invoke_action(&mut app, window, GlobalElementId(0x703), |action_cx| {
+                dismiss_toast_action(action_cx, store.clone(), id)
+            },)
+        );
+
+        let effects = app.flush_effects();
+        assert!(effects.iter().any(
+            |effect| matches!(effect, Effect::CancelTimer { token } if *token == auto_close_token)
+        ));
+        let remove_token = effects
+            .iter()
+            .find_map(|effect| match effect {
+                Effect::SetTimer {
+                    window: Some(effect_window),
+                    token,
+                    after,
+                    repeat: None,
+                } if *effect_window == window && *after == TOAST_CLOSE_DURATION => Some(*token),
+                _ => None,
+            })
+            .expect("dismiss action should schedule removal");
+        assert!(effects.contains(&Effect::Redraw(window)));
+        assert_eq!(
+            app.models().read(&store, |state| {
+                let toast = state
+                    .toasts_for_window(window)
+                    .iter()
+                    .find(|toast| toast.id == id)
+                    .expect("toast should remain mounted through its close transition");
+                (toast.open, toast.auto_close_token, toast.remove_token)
+            }),
+            Ok((false, None, Some(remove_token)))
+        );
+    }
+
+    #[test]
+    fn dismiss_all_toasts_action_closes_only_the_current_window() {
+        let window = AppWindowId::default();
+        let other_window = AppWindowId::from(KeyData::from_ffi(2));
+        let mut app = Application::new();
+        let store = app.models_mut().insert(ToastStore::default());
+        let mut ui = UiTree::new();
+        ui.set_window(window);
+
+        app.models_mut()
+            .update(&store, |state| {
+                state.add_toast(window, ToastRequest::new("A").duration(None), None);
+                state.add_toast(window, ToastRequest::new("B").duration(None), None);
+                state.add_toast(
+                    other_window,
+                    ToastRequest::new("Other").duration(None),
+                    None,
+                );
+            })
+            .expect("toast store should be live");
+
+        assert_eq!(
+            ui.invoke_action(&mut app, window, GlobalElementId(0x704), |action_cx| {
+                dismiss_all_toasts_action(action_cx, store.clone())
+            }),
+            2
+        );
+
+        let effects = app.flush_effects();
+        assert_eq!(
+            effects
+                .iter()
+                .filter(|effect| {
+                    matches!(
+                        effect,
+                        Effect::SetTimer {
+                            window: Some(effect_window),
+                            after,
+                            repeat: None,
+                            ..
+                        } if *effect_window == window && *after == TOAST_CLOSE_DURATION
+                    )
+                })
+                .count(),
+            2
+        );
+        assert!(effects.contains(&Effect::Redraw(window)));
+        assert_eq!(
+            app.models().read(&store, |state| (
+                state.window_counts(window),
+                state.window_counts(other_window),
+            )),
+            Ok((
+                ToastWindowCounts {
+                    total: 2,
+                    open: 0,
+                    removing: 2,
+                },
+                ToastWindowCounts {
+                    total: 1,
+                    open: 1,
+                    removing: 0,
+                },
+            ))
+        );
     }
 }

@@ -3,13 +3,12 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use fret_runtime::{DragKindId, Model};
-use fret_ui::action::UiActionHostExt as _;
-use fret_ui::{ElementContext, GlobalElementId, UiHost};
+use fret_ui::{ElementContext, GlobalElementId};
 
 use super::super::super::super::store::{ActiveDragPayload, ImUiDragDropStore};
 
-pub(super) fn install_payload_move_hook<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn install_payload_move_hook(
+    cx: &mut ElementContext<'_>,
     trigger_id: GlobalElementId,
     kind: DragKindId,
     store: Model<ImUiDragDropStore>,
@@ -17,9 +16,10 @@ pub(super) fn install_payload_move_hook<H: UiHost>(
 ) {
     cx.pressable_add_on_pointer_move_for(
         trigger_id,
-        Arc::new(move |host, acx, mv| {
+        Arc::new(move |host, mv| {
+            let window = host.window();
             let Some(session_id) = host.drag(mv.pointer_id).and_then(|drag| {
-                if drag.kind != kind || drag.source_window != acx.window || !drag.dragging {
+                if drag.kind != kind || drag.source_window != window || !drag.dragging {
                     return None;
                 }
                 Some(drag.session_id)

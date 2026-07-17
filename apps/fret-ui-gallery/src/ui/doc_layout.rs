@@ -63,7 +63,7 @@ impl DocSection {
         preview: P,
     ) -> Self
     where
-        P: IntoUiElement<fret_app::App>,
+        P: IntoUiElement,
     {
         Self::new(title, preview.into_element(cx))
     }
@@ -75,7 +75,7 @@ impl DocSection {
         preview: P,
     ) -> Self
     where
-        P: IntoUiElement<fret_app::App>,
+        P: IntoUiElement,
     {
         Self::build(cx, title, preview)
     }
@@ -550,7 +550,7 @@ where
     decl_text::text_paragraph(cx, text)
 }
 
-pub(in crate::ui) fn notes_block<I, T>(lines: I) -> impl IntoUiElement<fret_app::App> + use<I, T>
+pub(in crate::ui) fn notes_block<I, T>(lines: I) -> impl IntoUiElement + use<I, T>
 where
     I: IntoIterator<Item = T>,
     T: Into<Arc<str>>,
@@ -750,13 +750,9 @@ fn render_section(cx: &mut AppComponentCx<'_>, section: DocSection) -> impl UiCh
     }
 }
 
-fn demo_shell<B>(
-    cx: &mut AppComponentCx<'_>,
-    max_w: Px,
-    body: B,
-) -> impl IntoUiElement<fret_app::App> + use<B>
+fn demo_shell<B>(cx: &mut AppComponentCx<'_>, max_w: Px, body: B) -> impl IntoUiElement + use<B>
 where
-    B: IntoUiElement<fret_app::App>,
+    B: IntoUiElement,
 {
     let props = cx.with_theme(|theme| {
         decl_style::container_props(
@@ -873,7 +869,7 @@ mod tests {
     #[test]
     fn control_readout_text_is_single_line_and_can_shrink_in_dense_rows() {
         let window = AppWindowId::default();
-        let mut app = fret_app::App::new();
+        let mut app = fret_runtime::Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(320.0), Px(160.0)),
@@ -907,7 +903,7 @@ mod tests {
     #[test]
     fn doc_text_helpers_keep_fill_width_min_w_zero() {
         let window = AppWindowId::default();
-        let mut app = fret_app::App::new();
+        let mut app = fret_runtime::Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(400.0), Px(300.0)),
@@ -981,13 +977,8 @@ fn code_block_shell(
 
     let copy_on_activate: fret_ui::action::OnActivate = {
         let code = code.clone();
-        Arc::new(move |host, acx, _reason| {
-            let token = host.next_clipboard_token();
-            host.push_effect(fret_runtime::Effect::ClipboardWriteText {
-                window: acx.window,
-                token,
-                text: code.to_string(),
-            });
+        Arc::new(move |host, _reason| {
+            host.write_clipboard_text(code.to_string());
         })
     };
 

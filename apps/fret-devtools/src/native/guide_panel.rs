@@ -1,6 +1,5 @@
 use std::sync::Arc;
 
-use fret_app::{App, Effect};
 use fret_core::Px;
 use fret_diag::devtools_gate_profiles_v1;
 use fret_runtime::Model;
@@ -31,7 +30,7 @@ use super::ui_primitives::{diag_section, text_blob_sized};
 use super::workflow_panel_state::collect_workflow_panel_state;
 use super::{State, gate_run, workflow_run};
 
-pub(super) fn devtools_guide_panel(cx: &mut ElementContext<'_, App>, st: &State) -> AnyElement {
+pub(super) fn devtools_guide_panel(cx: &mut ElementContext<'_>, st: &State) -> AnyElement {
     let recent_evidence_panel = guide_recent_evidence_panel(cx, st);
     let first_open_panel = first_open_reference_panel(cx, st);
     let dogfood_workflow_panel = dogfood_reference_panel(cx, st);
@@ -80,7 +79,7 @@ pub(super) fn devtools_guide_panel(cx: &mut ElementContext<'_, App>, st: &State)
 }
 
 fn devtools_gate_profile_command_builder(
-    cx: &mut ElementContext<'_, App>,
+    cx: &mut ElementContext<'_>,
     st: &State,
 ) -> AnyElement {
     let panel = collect_gate_profile_panel_state(cx.app, st);
@@ -191,14 +190,9 @@ fn devtools_gate_profile_command_builder(
         gate_run_error.as_deref().unwrap_or("-")
     );
     let command_line_for_copy = panel.command_preview.clone();
-    let on_copy: fret_ui::action::OnActivate = Arc::new(move |host, action_cx, _reason| {
-        let token = host.next_clipboard_token();
-        host.push_effect(Effect::ClipboardWriteText {
-            window: action_cx.window,
-            token,
-            text: command_line_for_copy.clone(),
-        });
-        host.request_redraw(action_cx.window);
+    let on_copy: fret_ui::action::OnActivate = Arc::new(move |action_cx, _reason| {
+        action_cx.write_clipboard_text(command_line_for_copy.clone());
+        action_cx.request_redraw();
     });
     let copy_button = shadcn::Button::new("Copy generated command")
         .variant(shadcn::ButtonVariant::Secondary)
@@ -264,7 +258,7 @@ fn devtools_gate_profile_command_builder(
     .into_element(cx)
 }
 
-fn script_target_gate_inputs(cx: &mut ElementContext<'_, App>, st: &State) -> AnyElement {
+fn script_target_gate_inputs(cx: &mut ElementContext<'_>, st: &State) -> AnyElement {
     let script_input = shadcn::Input::new(st.gate_profile_script_json.clone())
         .placeholder("tools/diag-scripts/<script>.json")
         .a11y_label("Gate script JSON")
@@ -284,7 +278,7 @@ fn script_target_gate_inputs(cx: &mut ElementContext<'_, App>, st: &State) -> An
         .into_element(cx)
 }
 
-fn perf_threshold_gate_inputs(cx: &mut ElementContext<'_, App>, st: &State) -> AnyElement {
+fn perf_threshold_gate_inputs(cx: &mut ElementContext<'_>, st: &State) -> AnyElement {
     let target_input = gate_string_input(
         cx,
         st.gate_profile_perf_target.clone(),
@@ -490,7 +484,7 @@ fn perf_threshold_gate_inputs(cx: &mut ElementContext<'_, App>, st: &State) -> A
 }
 
 fn gate_string_input(
-    cx: &mut ElementContext<'_, App>,
+    cx: &mut ElementContext<'_>,
     model: Model<String>,
     placeholder: &'static str,
     a11y_label: &'static str,
@@ -506,7 +500,7 @@ fn gate_string_input(
 }
 
 fn resource_footprint_threshold_gate_inputs(
-    cx: &mut ElementContext<'_, App>,
+    cx: &mut ElementContext<'_>,
     st: &State,
 ) -> AnyElement {
     let target_input = shadcn::Input::new(st.gate_profile_resource_target.clone())
@@ -558,20 +552,15 @@ fn resource_footprint_threshold_gate_inputs(
         .into_element(cx)
 }
 
-fn devtools_gate_profile_action_rows(cx: &mut ElementContext<'_, App>) -> Vec<AnyElement> {
+fn devtools_gate_profile_action_rows(cx: &mut ElementContext<'_>) -> Vec<AnyElement> {
     devtools_gate_profiles_v1()
         .iter()
         .map(|profile| {
             let command_line = profile.command_line.to_string();
             let on_copy: fret_ui::action::OnActivate =
-                Arc::new(move |host, action_cx, _reason| {
-                    let token = host.next_clipboard_token();
-                    host.push_effect(Effect::ClipboardWriteText {
-                        window: action_cx.window,
-                        token,
-                        text: command_line.clone(),
-                    });
-                    host.request_redraw(action_cx.window);
+                Arc::new(move |action_cx, _reason| {
+                    action_cx.write_clipboard_text(command_line.clone());
+                    action_cx.request_redraw();
                 });
             ui::h_row(|cx| {
                 [
@@ -591,7 +580,7 @@ fn devtools_gate_profile_action_rows(cx: &mut ElementContext<'_, App>) -> Vec<An
         .collect()
 }
 
-fn devtools_workflow_run_panel(cx: &mut ElementContext<'_, App>, st: &State) -> AnyElement {
+fn devtools_workflow_run_panel(cx: &mut ElementContext<'_>, st: &State) -> AnyElement {
     let panel = collect_workflow_panel_state(cx.app, st);
     let workflow_items = panel
         .commands
@@ -780,14 +769,9 @@ fn devtools_workflow_run_panel(cx: &mut ElementContext<'_, App>, st: &State) -> 
         workflow_run_error.as_deref().unwrap_or("-")
     );
     let command_line_for_copy = panel.command_preview.clone();
-    let on_copy: fret_ui::action::OnActivate = Arc::new(move |host, action_cx, _reason| {
-        let token = host.next_clipboard_token();
-        host.push_effect(Effect::ClipboardWriteText {
-            window: action_cx.window,
-            token,
-            text: command_line_for_copy.clone(),
-        });
-        host.request_redraw(action_cx.window);
+    let on_copy: fret_ui::action::OnActivate = Arc::new(move |action_cx, _reason| {
+        action_cx.write_clipboard_text(command_line_for_copy.clone());
+        action_cx.request_redraw();
     });
     let copy_button = shadcn::Button::new("Copy workflow command")
         .variant(shadcn::ButtonVariant::Secondary)

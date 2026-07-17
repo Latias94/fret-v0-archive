@@ -1,5 +1,5 @@
 use fret_core::{Point, Size};
-use fret_ui::{ElementContext, GlobalElementId, UiHost};
+use fret_ui::{ElementContext, GlobalElementId};
 
 use super::FloatingWindowResizeSnapshot;
 use commit::{ResizeStateCommitInput, commit_resize_state};
@@ -10,8 +10,8 @@ mod drag_apply;
 mod initial;
 mod output;
 
-pub(in crate::imui) fn prepare_resize_state<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(in crate::imui) fn prepare_resize_state(
+    cx: &mut ElementContext<'_>,
     window_id: GlobalElementId,
     id: &str,
     area_position: Point,

@@ -1,10 +1,11 @@
 use fret_core::{Color, Corners, Edges, Px, SemanticsRole};
-use fret_runtime::{CommandId, Effect, Model, ModelStore};
+use fret_runtime::{CommandId, Model};
+use fret_ui::action::ActionCx;
 use fret_ui::element::{
     AnyElement, ContainerProps, LayoutStyle, PressableA11y, PressableProps, SpacerProps,
 };
 use fret_ui::scroll::{ScrollStrategy, VirtualListScrollHandle};
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 
 use crate::declarative::action_hooks::ActionHooksExt;
 use crate::declarative::collection_semantics::CollectionSemanticsExt as _;
@@ -14,7 +15,7 @@ use crate::{IntoUiElement, MetricRef, Size, Space, collect_children};
 
 use std::sync::Arc;
 
-type CopyTextAtFn = dyn Fn(&ModelStore, usize) -> Option<String> + Send + Sync;
+type CopyTextAtFn = dyn for<'a> Fn(&ActionCx<'a>, usize) -> Option<String> + Send + Sync;
 
 fn resolve_list_colors(theme: &Theme) -> (Color, Color, Color, Color) {
     let list_bg = theme
@@ -61,8 +62,8 @@ fn list_fill_width_layout() -> LayoutStyle {
     layout
 }
 
-fn list_from_strings_row_contents<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn list_from_strings_row_contents(
+    cx: &mut ElementContext<'_>,
     label: &str,
     leading: &str,
     trailing: Option<&str>,
@@ -85,8 +86,8 @@ fn list_from_strings_row_contents<H: UiHost>(
 /// This intentionally avoids a fixed row schema (`VirtualListRow { text/secondary/trailing... }`)
 /// so higher-level shadcn-like components can be built in the component layer via composition.
 #[allow(clippy::too_many_arguments)]
-pub fn list_virtualized<H: UiHost, I, T>(
-    cx: &mut ElementContext<'_, H>,
+pub fn list_virtualized<I, T>(
+    cx: &mut ElementContext<'_>,
     selection: Option<Model<Option<usize>>>,
     size: Size,
     row_height: Option<Px>,
@@ -96,11 +97,11 @@ pub fn list_virtualized<H: UiHost, I, T>(
     items_revision: u64,
     key_at: impl FnMut(usize) -> u64,
     on_select: impl Fn(usize) -> Option<CommandId>,
-    row_contents: impl FnMut(&mut ElementContext<'_, H>, usize) -> I,
+    row_contents: impl FnMut(&mut ElementContext<'_>, usize) -> I,
 ) -> AnyElement
 where
     I: IntoIterator<Item = T>,
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     list_virtualized_impl(
         cx,
@@ -121,10 +122,11 @@ where
 /// Virtualized list helper that participates in cross-surface clipboard commands (`edit.copy`).
 ///
 /// This is intended for non-text selection surfaces (lists, tables, node graphs) that want to share
-/// command IDs and OS/menu gating with text inputs.
+/// command IDs and OS/menu gating with text inputs. `copy_text_at` receives read-only action
+/// capabilities and the selected row index.
 #[allow(clippy::too_many_arguments)]
-pub fn list_virtualized_copyable<H: UiHost, I, T>(
-    cx: &mut ElementContext<'_, H>,
+pub fn list_virtualized_copyable<I, T>(
+    cx: &mut ElementContext<'_>,
     selection: Model<Option<usize>>,
     size: Size,
     row_height: Option<Px>,
@@ -135,11 +137,11 @@ pub fn list_virtualized_copyable<H: UiHost, I, T>(
     key_at: impl FnMut(usize) -> u64,
     copy_text_at: Arc<CopyTextAtFn>,
     on_select: impl Fn(usize) -> Option<CommandId>,
-    row_contents: impl FnMut(&mut ElementContext<'_, H>, usize) -> I,
+    row_contents: impl FnMut(&mut ElementContext<'_>, usize) -> I,
 ) -> AnyElement
 where
     I: IntoIterator<Item = T>,
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     list_virtualized_impl(
         cx,
@@ -163,8 +165,8 @@ where
 /// scroll stability matters. The retained-host path allows window shifts to attach/detach rows
 /// under cache-hit reuse (without rerendering the parent cache root).
 #[allow(clippy::too_many_arguments)]
-pub fn list_virtualized_retained_v0<H: UiHost + 'static, I, T>(
-    cx: &mut ElementContext<'_, H>,
+pub fn list_virtualized_retained_v0<I, T>(
+    cx: &mut ElementContext<'_>,
     selection: Option<Model<Option<usize>>>,
     size: Size,
     row_height: Option<Px>,
@@ -174,11 +176,11 @@ pub fn list_virtualized_retained_v0<H: UiHost + 'static, I, T>(
     items_revision: u64,
     key_at: impl Fn(usize) -> u64 + 'static,
     on_select: impl Fn(usize) -> Option<CommandId> + 'static,
-    row_contents: impl for<'b> Fn(&mut ElementContext<'b, H>, usize) -> I + 'static,
+    row_contents: impl for<'b> Fn(&mut ElementContext<'b>, usize) -> I + 'static,
 ) -> AnyElement
 where
     I: IntoIterator<Item = T>,
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     list_virtualized_retained_impl(
         cx,
@@ -201,8 +203,8 @@ where
 /// Retained-host virtualized list helper that participates in cross-surface clipboard commands
 /// (`edit.copy`).
 #[allow(clippy::too_many_arguments)]
-pub fn list_virtualized_copyable_retained_v0<H: UiHost + 'static, I, T>(
-    cx: &mut ElementContext<'_, H>,
+pub fn list_virtualized_copyable_retained_v0<I, T>(
+    cx: &mut ElementContext<'_>,
     selection: Model<Option<usize>>,
     size: Size,
     row_height: Option<Px>,
@@ -213,11 +215,11 @@ pub fn list_virtualized_copyable_retained_v0<H: UiHost + 'static, I, T>(
     key_at: impl Fn(usize) -> u64 + 'static,
     copy_text_at: Arc<CopyTextAtFn>,
     on_select: impl Fn(usize) -> Option<CommandId> + 'static,
-    row_contents: impl for<'b> Fn(&mut ElementContext<'b, H>, usize) -> I + 'static,
+    row_contents: impl for<'b> Fn(&mut ElementContext<'b>, usize) -> I + 'static,
 ) -> AnyElement
 where
     I: IntoIterator<Item = T>,
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     list_virtualized_retained_impl(
         cx,
@@ -243,12 +245,8 @@ where
 /// row pressable semantics node, not the visible label child, so diagnostics can assert row-level
 /// collection metadata, selected state, and action availability on the same node.
 #[allow(clippy::too_many_arguments)]
-pub fn list_virtualized_copyable_retained_v0_with_debug_row_test_id_prefix<
-    H: UiHost + 'static,
-    I,
-    T,
->(
-    cx: &mut ElementContext<'_, H>,
+pub fn list_virtualized_copyable_retained_v0_with_debug_row_test_id_prefix<I, T>(
+    cx: &mut ElementContext<'_>,
     selection: Model<Option<usize>>,
     size: Size,
     row_height: Option<Px>,
@@ -260,11 +258,11 @@ pub fn list_virtualized_copyable_retained_v0_with_debug_row_test_id_prefix<
     copy_text_at: Arc<CopyTextAtFn>,
     on_select: impl Fn(usize) -> Option<CommandId> + 'static,
     debug_row_test_id_prefix: Arc<str>,
-    row_contents: impl for<'b> Fn(&mut ElementContext<'b, H>, usize) -> I + 'static,
+    row_contents: impl for<'b> Fn(&mut ElementContext<'b>, usize) -> I + 'static,
 ) -> AnyElement
 where
     I: IntoIterator<Item = T>,
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     list_virtualized_retained_impl(
         cx,
@@ -307,8 +305,8 @@ impl RetainedListDebugOptions {
 /// This keeps the stable helper signatures small while letting UI Gallery and mechanism harnesses
 /// exercise row-root semantics and retained keep-alive reuse without component-specific wrappers.
 #[allow(clippy::too_many_arguments)]
-pub fn list_virtualized_copyable_retained_v0_with_debug_options<H: UiHost + 'static, I, T>(
-    cx: &mut ElementContext<'_, H>,
+pub fn list_virtualized_copyable_retained_v0_with_debug_options<I, T>(
+    cx: &mut ElementContext<'_>,
     selection: Model<Option<usize>>,
     size: Size,
     row_height: Option<Px>,
@@ -320,11 +318,11 @@ pub fn list_virtualized_copyable_retained_v0_with_debug_options<H: UiHost + 'sta
     copy_text_at: Arc<CopyTextAtFn>,
     on_select: impl Fn(usize) -> Option<CommandId> + 'static,
     debug_options: RetainedListDebugOptions,
-    row_contents: impl for<'b> Fn(&mut ElementContext<'b, H>, usize) -> I + 'static,
+    row_contents: impl for<'b> Fn(&mut ElementContext<'b>, usize) -> I + 'static,
 ) -> AnyElement
 where
     I: IntoIterator<Item = T>,
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     list_virtualized_retained_impl(
         cx,
@@ -345,8 +343,8 @@ where
 }
 
 #[allow(clippy::too_many_arguments)]
-fn list_virtualized_impl<H: UiHost, I, T>(
-    cx: &mut ElementContext<'_, H>,
+fn list_virtualized_impl<I, T>(
+    cx: &mut ElementContext<'_>,
     selection: Option<Model<Option<usize>>>,
     size: Size,
     row_height: Option<Px>,
@@ -357,11 +355,11 @@ fn list_virtualized_impl<H: UiHost, I, T>(
     key_at: impl FnMut(usize) -> u64,
     copy_text_at: Option<Arc<CopyTextAtFn>>,
     on_select: impl Fn(usize) -> Option<CommandId>,
-    mut row_contents: impl FnMut(&mut ElementContext<'_, H>, usize) -> I,
+    mut row_contents: impl FnMut(&mut ElementContext<'_>, usize) -> I,
 ) -> AnyElement
 where
     I: IntoIterator<Item = T>,
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     let selected = match &selection {
         Some(m) => cx.watch_model(m).copied_or(None),
@@ -402,41 +400,37 @@ where
                 let copy_text_for_command = copy_text_at.clone();
                 cx.command_on_command_for(
                     list_root,
-                    Arc::new(move |host, acx, command| {
+                    Arc::new(move |action_cx, command| {
                         if command.as_str() != "edit.copy" {
                             return false;
                         }
-                        let models = host.models_mut();
-                        let selected = models.get_copied(&selection_for_command).unwrap_or(None);
+                        let selected = action_cx
+                            .read_model(&selection_for_command, |selected| *selected)
+                            .flatten();
                         if let Some(selected) = selected
-                            && let Some(text) = (copy_text_for_command)(&*models, selected)
+                            && let Some(text) =
+                                (copy_text_for_command)(action_cx.as_action(), selected)
                         {
-                            let token = host.next_clipboard_token();
-                            host.push_effect(Effect::ClipboardWriteText {
-                                window: acx.window,
-                                token,
-                                text,
-                            });
+                            action_cx.write_clipboard_text(text);
                         }
                         true
                     }),
                 );
                 cx.command_on_command_availability_for(
                     list_root,
-                    Arc::new(move |host, acx, command| {
+                    Arc::new(move |action_cx, command| {
                         if command.as_str() != "edit.copy" {
                             return fret_ui::CommandAvailability::NotHandled;
                         }
-                        if !acx.focus_in_subtree {
+                        if !action_cx.focus_in_subtree() {
                             return fret_ui::CommandAvailability::NotHandled;
                         }
-                        if !acx.input_ctx.caps.clipboard.text.write {
+                        if !action_cx.input_context().caps.clipboard.text.write {
                             return fret_ui::CommandAvailability::Blocked;
                         }
-                        let models = host.models_mut();
-                        let selected = models
-                            .get_copied(&selection_for_availability)
-                            .unwrap_or(None);
+                        let selected = action_cx
+                            .read_model(&selection_for_availability, |selected| *selected)
+                            .flatten();
                         if selected.is_some_and(|selected| selected < len) {
                             fret_ui::CommandAvailability::Available
                         } else {
@@ -512,8 +506,8 @@ where
 }
 
 #[allow(clippy::too_many_arguments)]
-fn list_virtualized_retained_impl<H: UiHost + 'static, I, T>(
-    cx: &mut ElementContext<'_, H>,
+fn list_virtualized_retained_impl<I, T>(
+    cx: &mut ElementContext<'_>,
     selection: Option<Model<Option<usize>>>,
     size: Size,
     row_height: Option<Px>,
@@ -526,11 +520,11 @@ fn list_virtualized_retained_impl<H: UiHost + 'static, I, T>(
     debug_row_test_id_prefix: Option<Arc<str>>,
     keep_alive: usize,
     on_select: impl Fn(usize) -> Option<CommandId> + 'static,
-    row_contents: impl for<'b> Fn(&mut ElementContext<'b, H>, usize) -> I + 'static,
+    row_contents: impl for<'b> Fn(&mut ElementContext<'b>, usize) -> I + 'static,
 ) -> AnyElement
 where
     I: IntoIterator<Item = T>,
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     let selected = match &selection {
         Some(m) => cx.watch_model(m).copied_or(None),
@@ -572,41 +566,37 @@ where
                 let copy_text_for_command = copy_text_at.clone();
                 cx.command_on_command_for(
                     list_root,
-                    Arc::new(move |host, acx, command| {
+                    Arc::new(move |action_cx, command| {
                         if command.as_str() != "edit.copy" {
                             return false;
                         }
-                        let models = host.models_mut();
-                        let selected = models.get_copied(&selection_for_command).unwrap_or(None);
+                        let selected = action_cx
+                            .read_model(&selection_for_command, |selected| *selected)
+                            .flatten();
                         if let Some(selected) = selected
-                            && let Some(text) = (copy_text_for_command)(&*models, selected)
+                            && let Some(text) =
+                                (copy_text_for_command)(action_cx.as_action(), selected)
                         {
-                            let token = host.next_clipboard_token();
-                            host.push_effect(Effect::ClipboardWriteText {
-                                window: acx.window,
-                                token,
-                                text,
-                            });
+                            action_cx.write_clipboard_text(text);
                         }
                         true
                     }),
                 );
                 cx.command_on_command_availability_for(
                     list_root,
-                    Arc::new(move |host, acx, command| {
+                    Arc::new(move |action_cx, command| {
                         if command.as_str() != "edit.copy" {
                             return fret_ui::CommandAvailability::NotHandled;
                         }
-                        if !acx.focus_in_subtree {
+                        if !action_cx.focus_in_subtree() {
                             return fret_ui::CommandAvailability::NotHandled;
                         }
-                        if !acx.input_ctx.caps.clipboard.text.write {
+                        if !action_cx.input_context().caps.clipboard.text.write {
                             return fret_ui::CommandAvailability::Blocked;
                         }
-                        let models = host.models_mut();
-                        let selected = models
-                            .get_copied(&selection_for_availability)
-                            .unwrap_or(None);
+                        let selected = action_cx
+                            .read_model(&selection_for_availability, |selected| *selected)
+                            .flatten();
                         if selected.is_some_and(|selected| selected < len) {
                             fret_ui::CommandAvailability::Available
                         } else {
@@ -691,8 +681,8 @@ where
 
 /// Compatibility helper for simple string lists (used in demos).
 #[track_caller]
-pub fn list_from_strings<H: UiHost + 'static>(
-    cx: &mut ElementContext<'_, H>,
+pub fn list_from_strings(
+    cx: &mut ElementContext<'_>,
     items: Model<Vec<String>>,
     selection: Option<Model<Option<usize>>>,
     size: Size,
@@ -705,7 +695,7 @@ pub fn list_from_strings<H: UiHost + 'static>(
     let items_revision = cx.app.models().revision(&items).unwrap_or(0);
 
     match selection {
-        Some(selection) => list_virtualized_copyable_retained_v0(
+        Some(selection) => list_virtualized_copyable_retained_v0::<_, _>(
             cx,
             selection,
             size,
@@ -730,7 +720,7 @@ pub fn list_from_strings<H: UiHost + 'static>(
                 }
             },
         ),
-        None => list_virtualized_retained_v0(
+        None => list_virtualized_retained_v0::<_, _>(
             cx,
             None,
             size,
@@ -757,13 +747,13 @@ pub fn list_from_strings<H: UiHost + 'static>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use fret_app::App;
     use fret_core::{
         AppWindowId, PathCommand, SvgId, SvgService, TextBlobId, TextConstraints, TextInput,
         TextMetrics, TextOverflow, TextService, TextWrap,
     };
     use fret_core::{PathConstraints, PathId, PathMetrics, PathService, PathStyle};
     use fret_core::{Point, Px, Rect};
+    use fret_runtime::Application;
     use fret_runtime::CommandId;
     use fret_ui::ThemeConfig;
     use fret_ui::element::{ElementKind, Length};
@@ -847,7 +837,7 @@ mod tests {
     #[test]
     fn list_from_strings_uses_shared_single_line_text_roles() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             fret_core::Size::new(Px(120.0), Px(32.0)),
@@ -899,8 +889,8 @@ mod tests {
     #[test]
     fn list_virtualized_stamps_collection_semantics_on_rows() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         Theme::with_global_mut(&mut app, |theme| {
@@ -919,12 +909,12 @@ mod tests {
         );
         let mut services = FakeServices;
 
-        let render = |ui: &mut UiTree<App>,
-                      app: &mut App,
+        let render = |ui: &mut UiTree,
+                      app: &mut Application,
                       services: &mut FakeServices|
          -> fret_core::NodeId {
             fret_ui::declarative::render_root(ui, app, services, window, bounds, "test", |cx| {
-                vec![list_virtualized(
+                vec![list_virtualized::<_, _>(
                     cx,
                     Some(selection.clone()),
                     Size::Medium,
@@ -973,8 +963,8 @@ mod tests {
     #[test]
     fn list_virtualized_retained_stamps_collection_semantics_on_rows() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         Theme::with_global_mut(&mut app, |theme| {
@@ -993,12 +983,12 @@ mod tests {
         );
         let mut services = FakeServices;
 
-        let render = |ui: &mut UiTree<App>,
-                      app: &mut App,
+        let render = |ui: &mut UiTree,
+                      app: &mut Application,
                       services: &mut FakeServices|
          -> fret_core::NodeId {
             fret_ui::declarative::render_root(ui, app, services, window, bounds, "test", |cx| {
-                vec![list_virtualized_retained_v0(
+                vec![list_virtualized_retained_v0::<_, _>(
                     cx,
                     Some(selection.clone()),
                     Size::Medium,
@@ -1047,13 +1037,13 @@ mod tests {
     #[test]
     fn list_virtualized_copyable_reports_availability_and_emits_clipboard_text() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let mut caps = fret_runtime::PlatformCapabilities::default();
         caps.clipboard.text.read = true;
         caps.clipboard.text.write = true;
         app.set_global(caps);
 
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         Theme::with_global_mut(&mut app, |theme| {
@@ -1073,12 +1063,12 @@ mod tests {
         let mut services = FakeServices;
 
         let root = {
-            let render = |ui: &mut UiTree<App>,
-                          app: &mut App,
+            let render = |ui: &mut UiTree,
+                          app: &mut Application,
                           services: &mut FakeServices|
              -> fret_core::NodeId {
                 fret_ui::declarative::render_root(ui, app, services, window, bounds, "test", |cx| {
-                    vec![list_virtualized_copyable(
+                    vec![list_virtualized_copyable::<_, _>(
                         cx,
                         selection.clone(),
                         Size::Medium,
@@ -1152,13 +1142,13 @@ mod tests {
     #[test]
     fn list_virtualized_copyable_retained_reports_availability_and_emits_clipboard_text() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let mut caps = fret_runtime::PlatformCapabilities::default();
         caps.clipboard.text.read = true;
         caps.clipboard.text.write = true;
         app.set_global(caps);
 
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         Theme::with_global_mut(&mut app, |theme| {
@@ -1178,12 +1168,12 @@ mod tests {
         let mut services = FakeServices;
 
         let root = {
-            let render = |ui: &mut UiTree<App>,
-                          app: &mut App,
+            let render = |ui: &mut UiTree,
+                          app: &mut Application,
                           services: &mut FakeServices|
              -> fret_core::NodeId {
                 fret_ui::declarative::render_root(ui, app, services, window, bounds, "test", |cx| {
-                    vec![list_virtualized_copyable_retained_v0(
+                    vec![list_virtualized_copyable_retained_v0::<_, _>(
                         cx,
                         selection.clone(),
                         Size::Medium,
@@ -1257,8 +1247,8 @@ mod tests {
     #[test]
     fn list_virtualized_copyable_retained_debug_row_ids_target_row_semantics() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         Theme::with_global_mut(&mut app, |theme| {
@@ -1277,13 +1267,13 @@ mod tests {
         );
         let mut services = FakeServices;
 
-        let render = |ui: &mut UiTree<App>,
-                      app: &mut App,
+        let render = |ui: &mut UiTree,
+                      app: &mut Application,
                       services: &mut FakeServices|
          -> fret_core::NodeId {
             fret_ui::declarative::render_root(ui, app, services, window, bounds, "test", |cx| {
                 vec![
-                    list_virtualized_copyable_retained_v0_with_debug_row_test_id_prefix(
+                    list_virtualized_copyable_retained_v0_with_debug_row_test_id_prefix::<_, _>(
                         cx,
                         selection.clone(),
                         Size::Medium,

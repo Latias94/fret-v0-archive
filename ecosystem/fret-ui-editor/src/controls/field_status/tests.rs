@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
-use fret_app::App;
 use fret_core::Px;
+use fret_runtime::Application as App;
 use fret_ui::Theme;
 
 use super::{FieldStatus, FieldStatusBadgeOptions, status_badge_palette};

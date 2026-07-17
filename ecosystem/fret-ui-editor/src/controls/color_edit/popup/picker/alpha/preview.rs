@@ -1,5 +1,5 @@
+use fret_ui::ElementContext;
 use fret_ui::element::{AnyElement, StackProps};
-use fret_ui::{ElementContext, UiHost};
 
 use super::super::super::preview::{checkerboard_grid, fill_preview_layout};
 
@@ -9,8 +9,8 @@ mod thumb;
 use gradient::{alpha_gradient_overlay, vertical_alpha_gradient_overlay};
 use thumb::{horizontal_bar_thumb_overlay, vertical_bar_thumb_overlay};
 
-pub(super) fn vertical_alpha_bar_preview_stack<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn vertical_alpha_bar_preview_stack(
+    cx: &mut ElementContext<'_>,
     rgb: u32,
     alpha: f32,
 ) -> AnyElement {
@@ -28,8 +28,8 @@ pub(super) fn vertical_alpha_bar_preview_stack<H: UiHost>(
     )
 }
 
-pub(super) fn alpha_bar_preview_stack<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn alpha_bar_preview_stack(
+    cx: &mut ElementContext<'_>,
     rgb: u32,
     alpha: f32,
 ) -> AnyElement {

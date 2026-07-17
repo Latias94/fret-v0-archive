@@ -1,11 +1,9 @@
-use fret_ui::UiHost;
-
 use crate::imui::UiWriterImUiFacadeExt;
 
 use super::super::capture::BeginMenuState;
 
 pub(in crate::imui::menu_family_controls) fn close_disabled_popup_if_opened<
-    H: UiHost,
+    H,
     W: UiWriterImUiFacadeExt<H> + ?Sized,
 >(
     ui: &mut W,

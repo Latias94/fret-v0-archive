@@ -2,13 +2,13 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use fret_ui::element::AnyElement;
-use fret_ui::{ElementContext, GlobalElementId, UiHost};
+use fret_ui::{ElementContext, GlobalElementId};
 
 use super::super::{HorizontalOptions, ImUiFacade, VerticalOptions};
 use super::children::build_imui_children_with_focus;
 
-pub(in crate::imui) fn horizontal_container_element<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(in crate::imui) fn horizontal_container_element<H>(
+    cx: &mut ElementContext<'_>,
     build_focus: Option<Rc<Cell<Option<GlobalElementId>>>>,
     options: HorizontalOptions,
     f: impl for<'cx2, 'a2> FnOnce(&mut ImUiFacade<'cx2, 'a2, H>),
@@ -34,8 +34,8 @@ pub(in crate::imui) fn horizontal_container_element<H: UiHost>(
     builder.into_element(cx)
 }
 
-pub(in crate::imui) fn vertical_container_element<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(in crate::imui) fn vertical_container_element<H>(
+    cx: &mut ElementContext<'_>,
     build_focus: Option<Rc<Cell<Option<GlobalElementId>>>>,
     options: VerticalOptions,
     f: impl for<'cx2, 'a2> FnOnce(&mut ImUiFacade<'cx2, 'a2, H>),

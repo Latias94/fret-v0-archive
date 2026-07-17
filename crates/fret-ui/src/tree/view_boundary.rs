@@ -963,7 +963,7 @@ impl BoundaryTypedOutputs {
     }
 }
 
-impl<H: UiHost> UiTree<H> {
+impl UiTree {
     fn view_boundary_key_for_node(&self, node: NodeId) -> Option<ViewBoundaryKey> {
         let entry = self.nodes.get(node)?;
         Some(match entry.element {

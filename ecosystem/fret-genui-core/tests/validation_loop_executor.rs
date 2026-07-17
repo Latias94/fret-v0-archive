@@ -1,14 +1,13 @@
 use std::sync::Arc;
 
-use fret_app::App;
 use fret_genui_core::executor::{GenUiActionExecutorV1, GenUiExecError};
 use fret_genui_core::form_validation::{
     ValidationIssueV1, ValidationRegistryV1, ValidationStateV1, validate_all,
 };
 use fret_genui_core::json_pointer;
 use fret_genui_core::render::GenUiActionInvocation;
-use fret_ui::GlobalElementId;
-use fret_ui::action::UiActionHostAdapter;
+use fret_runtime::Application;
+use fret_ui::{GlobalElementId, UiTree};
 use serde_json::{Value, json};
 
 fn inv(action: &str, params: Value) -> GenUiActionInvocation {
@@ -27,9 +26,21 @@ fn inv(action: &str, params: Value) -> GenUiActionInvocation {
     }
 }
 
+fn execute(
+    app: &mut Application,
+    exec: &mut GenUiActionExecutorV1,
+    invocation: &GenUiActionInvocation,
+) -> fret_genui_core::executor::GenUiActionOutcome {
+    let mut ui = UiTree::new();
+    ui.set_window(invocation.window);
+    ui.invoke_action(app, invocation.window, invocation.source, |cx| {
+        exec.execute_invocation(cx, invocation)
+    })
+}
+
 #[test]
 fn executor_gates_submit_and_records_validation_issues() {
-    let mut app = App::new();
+    let mut app = Application::new();
     let state = app.models_mut().insert(json!({
         "form": { "email": "" },
         "validation": { "issues": [] },
@@ -56,14 +67,10 @@ fn executor_gates_submit_and_records_validation_issues() {
     let validation_model = validation.clone();
     #[allow(clippy::arc_with_non_send_sync)]
     let handler = Arc::new(
-        move |host: &mut dyn fret_ui::action::UiActionHost,
+        move |cx: &mut fret_ui::action::ActionCx<'_>,
               state: &fret_runtime::Model<Value>,
               _inv: &GenUiActionInvocation| {
-            let snapshot = host
-                .models_mut()
-                .read(state, Clone::clone)
-                .ok()
-                .unwrap_or(Value::Null);
+            let snapshot = cx.read_model(state, Clone::clone).unwrap_or(Value::Null);
             let out = validate_all(&snapshot, &registry);
             let ok = out.is_ok();
 
@@ -80,8 +87,8 @@ fn executor_gates_submit_and_records_validation_issues() {
                     .collect::<Vec<_>>(),
             );
 
-            let _ = host.models_mut().update(&validation_model, |v| *v = out);
-            let _ = host.models_mut().update(state, |v| {
+            let _ = cx.update_model(&validation_model, |v| *v = out);
+            let _ = cx.update_model(state, |v| {
                 let _ = json_pointer::set(v, "/validation/issues", issues_for_state.clone());
                 let _ = json_pointer::set(v, "/validation/hasErrors", Value::Bool(!ok));
             });
@@ -96,23 +103,19 @@ fn executor_gates_submit_and_records_validation_issues() {
     );
     exec.register_handler("formSubmit", handler);
 
-    let mut host = UiActionHostAdapter { app: &mut app };
     let mut i = inv("formSubmit", json!({ "formName": "Demo" }));
     i.on_error = Some(
         json!({ "action": "setState", "params": { "statePath": "/lastResult", "value": "error" } }),
     );
 
-    let out = exec.execute_invocation(&mut host, &i);
+    let out = execute(&mut app, &mut exec, &i);
     assert!(matches!(
         out,
         fret_genui_core::executor::GenUiActionOutcome::Error(_)
     ));
+    assert_eq!(app.models().get_cloned(&validation).unwrap().count(), 1);
     assert_eq!(
-        host.app.models().get_cloned(&validation).unwrap().count(),
-        1
-    );
-    assert_eq!(
-        host.app.models().get_cloned(&state),
+        app.models().get_cloned(&state),
         Some(json!({
             "form": { "email": "" },
             "validation": {
@@ -128,7 +131,7 @@ fn executor_gates_submit_and_records_validation_issues() {
 
 #[test]
 fn executor_allows_submit_when_valid_and_clears_issues() {
-    let mut app = App::new();
+    let mut app = Application::new();
     let state = app.models_mut().insert(json!({
         "form": { "email": "a@b.com" },
         "validation": {
@@ -160,14 +163,10 @@ fn executor_allows_submit_when_valid_and_clears_issues() {
     let validation_model = validation.clone();
     #[allow(clippy::arc_with_non_send_sync)]
     let handler = Arc::new(
-        move |host: &mut dyn fret_ui::action::UiActionHost,
+        move |cx: &mut fret_ui::action::ActionCx<'_>,
               state: &fret_runtime::Model<Value>,
               _inv: &GenUiActionInvocation| {
-            let snapshot = host
-                .models_mut()
-                .read(state, Clone::clone)
-                .ok()
-                .unwrap_or(Value::Null);
+            let snapshot = cx.read_model(state, Clone::clone).unwrap_or(Value::Null);
             let out = validate_all(&snapshot, &registry);
             let ok = out.is_ok();
 
@@ -184,8 +183,8 @@ fn executor_allows_submit_when_valid_and_clears_issues() {
                     .collect::<Vec<_>>(),
             );
 
-            let _ = host.models_mut().update(&validation_model, |v| *v = out);
-            let _ = host.models_mut().update(state, |v| {
+            let _ = cx.update_model(&validation_model, |v| *v = out);
+            let _ = cx.update_model(state, |v| {
                 let _ = json_pointer::set(v, "/validation/issues", issues_for_state.clone());
                 let _ = json_pointer::set(v, "/validation/hasErrors", Value::Bool(!ok));
             });
@@ -200,20 +199,16 @@ fn executor_allows_submit_when_valid_and_clears_issues() {
     );
     exec.register_handler("formSubmit", handler);
 
-    let mut host = UiActionHostAdapter { app: &mut app };
     let mut i = inv("formSubmit", json!({ "formName": "Demo" }));
     i.on_success = Some(
         json!({ "action": "setState", "params": { "statePath": "/lastResult", "value": "ok" } }),
     );
 
-    let out = exec.execute_invocation(&mut host, &i);
+    let out = execute(&mut app, &mut exec, &i);
     assert_eq!(out, fret_genui_core::executor::GenUiActionOutcome::Applied);
+    assert_eq!(app.models().get_cloned(&validation).unwrap().count(), 0);
     assert_eq!(
-        host.app.models().get_cloned(&validation).unwrap().count(),
-        0
-    );
-    assert_eq!(
-        host.app.models().get_cloned(&state),
+        app.models().get_cloned(&state),
         Some(json!({
             "form": { "email": "a@b.com" },
             "validation": { "issues": [], "hasErrors": false },

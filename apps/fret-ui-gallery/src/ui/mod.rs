@@ -20,8 +20,6 @@
 
 // Shared prelude for the `crate::ui` tree. Many preview/snippet modules intentionally import
 // these names from `super::*`, so local unused-import warnings here are expected.
-#[allow(unused_imports)]
-pub(in crate::ui) use fret_app::{App, CommandId, Model};
 #[cfg(feature = "gallery-dev")]
 use fret_code_editor as code_editor;
 #[cfg(feature = "gallery-dev")]
@@ -35,6 +33,8 @@ pub(in crate::ui) use fret_core::{
 };
 #[cfg(feature = "gallery-dev")]
 use fret_markdown as markdown;
+#[allow(unused_imports)]
+pub(in crate::ui) use fret_runtime::{Application, CommandId, Model};
 #[allow(unused_imports)]
 pub(in crate::ui) use fret_ui::Theme;
 #[allow(unused_imports)]

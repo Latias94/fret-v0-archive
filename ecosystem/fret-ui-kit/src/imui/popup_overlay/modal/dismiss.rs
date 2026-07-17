@@ -8,19 +8,17 @@ pub(super) fn modal_dismiss_request(
     open: Model<bool>,
     close_on_outside_press: bool,
 ) -> OnDismissRequest {
-    Arc::new(
-        move |host, acx, req: &mut DismissRequestCx| match req.reason {
-            DismissReason::Escape => {
-                let _ = host.models_mut().update(&open, |v| *v = false);
-                host.notify(acx);
-            }
-            DismissReason::OutsidePress { .. } if close_on_outside_press => {
-                let _ = host.models_mut().update(&open, |v| *v = false);
-                host.notify(acx);
-            }
-            _ => {
-                req.prevent_default();
-            }
-        },
-    )
+    Arc::new(move |host, req: &mut DismissRequestCx| match req.reason {
+        DismissReason::Escape => {
+            let _ = host.update_model(&open, |v| *v = false);
+            host.notify();
+        }
+        DismissReason::OutsidePress { .. } if close_on_outside_press => {
+            let _ = host.update_model(&open, |v| *v = false);
+            host.notify();
+        }
+        _ => {
+            req.prevent_default();
+        }
+    })
 }

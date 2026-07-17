@@ -7,16 +7,15 @@
 //! The runtime owns no policy for *which* drags should be routed: it only exposes an override
 //! table keyed by `(window, drag_kind)`.
 
-use crate::UiHost;
 use fret_core::{AppWindowId, NodeId};
-use fret_runtime::DragKindId;
+use fret_runtime::{Application, DragKindId};
 
-pub fn route<H: UiHost>(app: &H, window: AppWindowId, kind: DragKindId) -> Option<NodeId> {
+pub fn route(app: &Application, window: AppWindowId, kind: DragKindId) -> Option<NodeId> {
     let routes = app.global::<crate::drag_route::InternalDragRouteService>()?;
     routes.route(window, kind)
 }
 
-pub fn set_route<H: UiHost>(app: &mut H, window: AppWindowId, kind: DragKindId, node: NodeId) {
+pub fn set_route(app: &mut Application, window: AppWindowId, kind: DragKindId, node: NodeId) {
     app.with_global_mut(
         crate::drag_route::InternalDragRouteService::default,
         |routes, _app| {
@@ -25,7 +24,7 @@ pub fn set_route<H: UiHost>(app: &mut H, window: AppWindowId, kind: DragKindId, 
     );
 }
 
-pub fn remove_route<H: UiHost>(app: &mut H, window: AppWindowId, kind: DragKindId) {
+pub fn remove_route(app: &mut Application, window: AppWindowId, kind: DragKindId) {
     app.with_global_mut(
         crate::drag_route::InternalDragRouteService::default,
         |routes, _app| {
@@ -34,7 +33,7 @@ pub fn remove_route<H: UiHost>(app: &mut H, window: AppWindowId, kind: DragKindI
     );
 }
 
-pub fn clear_window<H: UiHost>(app: &mut H, window: AppWindowId) {
+pub fn clear_window(app: &mut Application, window: AppWindowId) {
     app.with_global_mut(
         crate::drag_route::InternalDragRouteService::default,
         |routes, _app| {

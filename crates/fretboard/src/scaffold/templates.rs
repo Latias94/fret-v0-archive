@@ -37,6 +37,16 @@ impl DependencySpec<'_> {
         }
     }
 
+    fn runtime_dependency_line(&self) -> String {
+        match self {
+            Self::Published { version } => format!("fret-runtime = \"{version}\"\n"),
+            Self::WorkspacePath { workspace_prefix } => {
+                let runtime_path = join_workspace_path(workspace_prefix, "crates/fret-runtime");
+                format!("fret-runtime = {{ path = \"{runtime_path}\" }}\n")
+            }
+        }
+    }
+
     fn executor_dependency_line(&self) -> String {
         match self {
             Self::Published { version } => {
@@ -157,6 +167,7 @@ fn todo_template_cargo_toml_with(
         String::new()
     };
     let fret_dep = deps.fret_dependency_line(&kit_features);
+    let runtime_dep = deps.runtime_dependency_line();
 
     format!(
         r#"[package]
@@ -167,6 +178,7 @@ edition = "2024"
 [dependencies]
 anyhow = "1"
 {fret_dep}
+{runtime_dep}
 {radix_dep}
 [workspace]
 "#
@@ -257,6 +269,7 @@ fn mutation_workbench_template_cargo_toml_with(
         String::new()
     };
     let fret_dep = deps.fret_dependency_line(&kit_features);
+    let runtime_dep = deps.runtime_dependency_line();
     let executor_dep = deps.executor_dependency_line();
 
     format!(
@@ -268,6 +281,7 @@ edition = "2024"
 [dependencies]
 anyhow = "1"
 {fret_dep}
+{runtime_dep}
 {radix_dep}
 {executor_dep}
 tokio = {{ version = "1", default-features = false, features = ["rt-multi-thread", "time"] }}
@@ -306,6 +320,7 @@ fn workbench_lite_template_cargo_toml_with(
         String::new()
     };
     let fret_dep = deps.fret_dependency_line(&kit_features);
+    let runtime_dep = deps.runtime_dependency_line();
 
     format!(
         r#"[package]
@@ -316,6 +331,7 @@ edition = "2024"
 [dependencies]
 anyhow = "1"
 {fret_dep}
+{runtime_dep}
 {radix_dep}
 
 [workspace]
@@ -378,6 +394,7 @@ fn simple_todo_template_cargo_toml_with(
         String::new()
     };
     let fret_dep = deps.fret_dependency_line(&kit_features);
+    let runtime_dep = deps.runtime_dependency_line();
 
     format!(
         r#"[package]
@@ -388,6 +405,7 @@ edition = "2024"
 [dependencies]
 anyhow = "1"
 {fret_dep}
+{runtime_dep}
 {radix_dep}
 
 [workspace]
@@ -462,6 +480,7 @@ fn hello_template_cargo_toml_with(
         String::new()
     };
     let fret_dep = deps.fret_dependency_line(&kit_features);
+    let runtime_dep = deps.runtime_dependency_line();
 
     format!(
         r#"[package]
@@ -472,6 +491,7 @@ edition = "2024"
 [dependencies]
 anyhow = "1"
 {fret_dep}
+{runtime_dep}
 {radix_dep}
 
 [workspace]
@@ -528,6 +548,7 @@ use fret::{
 __ICON_IMPORT__    query::{QueryKey, QueryPolicy},
     style::{ChromeRefinement, ColorRef, LayoutRefinement, Radius, Space, Theme, ThemeSnapshot},
 };
+use fret_runtime::Application;
 
 __GENERATED_ASSET_MODULE__
 mod act {
@@ -710,7 +731,7 @@ impl TodoLocals {
 struct TodoView;
 
 impl View for TodoView {
-    fn init(_app: &mut App, _window: WindowId) -> Self {
+    fn init(_app: &mut Application, _window: WindowId) -> Self {
         Self
     }
 
@@ -1058,7 +1079,7 @@ fn todo_row(theme: ThemeSnapshot, row: &TodoRowSnapshot) -> impl UiChild {
         .w_full()
 }
 
-fn install_app(__INSTALL_APP_BINDING__: &mut App) {
+fn install_app(__INSTALL_APP_BINDING__: &mut Application) {
 __INSTALL_ICONS__
     // Register app-owned globals, commands, services, etc.
 }
@@ -1103,6 +1124,7 @@ pub(super) fn workbench_lite_template_main_rs(package_name: &str, opts: Scaffold
 use fret::app::LocalState;
 use fret::app::prelude::*;
 use fret::style::{ColorRef, Radius, Space, Theme, ThemeSnapshot};
+use fret_runtime::Application;
 
 mod act {
     fret::actions!([
@@ -1257,7 +1279,7 @@ impl WorkbenchLocals {
 struct WorkbenchView;
 
 impl View for WorkbenchView {
-    fn init(_app: &mut App, _window: WindowId) -> Self {
+    fn init(_app: &mut Application, _window: WindowId) -> Self {
         Self
     }
 
@@ -1597,7 +1619,7 @@ fn settings_dialog(cx: &mut AppUi<'_, '_>, locals: &WorkbenchLocals) -> impl UiC
     )
 }
 
-fn install_app(__INSTALL_APP_BINDING__: &mut App) {
+fn install_app(__INSTALL_APP_BINDING__: &mut Application) {
 __INSTALL_ICONS__
     // Register app-owned globals, commands, services, etc.
 }
@@ -1651,6 +1673,7 @@ use fret::query::{QueryError, QueryKey, QueryPolicy, QueryState};
 use fret::style::{ColorRef, Radius, Space, Theme, ThemeSnapshot};
 use fret::{FretApp, shadcn};
 use fret_executor::TokioSpawner;
+use fret_runtime::Application;
 
 mod act {
     fret::actions!([
@@ -1686,7 +1709,7 @@ struct TokioRuntimeGlobal {
     _rt: Arc<tokio::runtime::Runtime>,
 }
 
-fn install_async_runtime(app: &mut App) {
+fn install_async_runtime(app: &mut Application) {
     let rt = tokio::runtime::Builder::new_multi_thread()
         .enable_time()
         .build()
@@ -1744,7 +1767,7 @@ impl MutationWorkbenchLocals {
 struct MutationWorkbenchView;
 
 impl View for MutationWorkbenchView {
-    fn init(_app: &mut App, _window: WindowId) -> Self {
+    fn init(_app: &mut Application, _window: WindowId) -> Self {
         Self
     }
 
@@ -2191,7 +2214,7 @@ async fn save_preset(
     Ok(saved)
 }
 
-fn install_app(__INSTALL_APP_BINDING__: &mut App) {
+fn install_app(__INSTALL_APP_BINDING__: &mut Application) {
 __INSTALL_ICONS__
     install_async_runtime(__INSTALL_APP_BINDING__);
     __INSTALL_APP_BINDING__.set_global::<PresetCatalog>(PresetCatalog::default());
@@ -2239,6 +2262,7 @@ pub(super) fn hello_template_main_rs(package_name: &str, opts: ScaffoldOptions) 
     format!(
         r#"use fret::app::prelude::*;
 use fret::style::Space;
+use fret_runtime::Application;
 
 mod act {{
     fret::actions!([Click = "{package_name}.hello.click.v1"]);
@@ -2247,7 +2271,7 @@ mod act {{
 struct HelloView;
 
 impl View for HelloView {{
-    fn init(_app: &mut App, _window: WindowId) -> Self {{
+    fn init(_app: &mut Application, _window: WindowId) -> Self {{
         Self
     }}
 
@@ -2277,7 +2301,7 @@ __PALETTE_BUTTON__
     }}
 }}
 
-fn install_app({install_app_binding}: &mut App) {{
+fn install_app({install_app_binding}: &mut Application) {{
 __INSTALL_ICONS__
     // Register app-owned globals, commands, services, etc.
 }}
@@ -2349,6 +2373,7 @@ pub(super) fn simple_todo_template_main_rs(package_name: &str, opts: ScaffoldOpt
 
 use fret::app::LocalState;
 use fret::app::prelude::*;
+use fret_runtime::Application;
 use fret::{
 __ICON_IMPORT__
     style::{ColorRef, Radius, Space, Theme, ThemeSnapshot},
@@ -2448,7 +2473,7 @@ impl TodoLocals {
 struct TodoView;
 
 impl View for TodoView {
-    fn init(_app: &mut App, _window: WindowId) -> Self {
+    fn init(_app: &mut Application, _window: WindowId) -> Self {
         Self
     }
 
@@ -2655,7 +2680,7 @@ fn todo_row(theme: ThemeSnapshot, row: &TodoRow) -> impl UiChild {
         .w_full()
 }
 
-fn install_app(__INSTALL_APP_BINDING__: &mut App) {
+fn install_app(__INSTALL_APP_BINDING__: &mut Application) {
 __INSTALL_ICONS__
     // Register app-owned globals, commands, services, etc.
 }
@@ -2704,6 +2729,7 @@ use fret::assets::{{
     self, AssetBundleId, AssetKey, AssetLocator, AssetStartupMode, AssetStartupPlan,
     StaticAssetEntry,
 }};
+use fret_runtime::Application;
 
 pub fn bundle_id() -> AssetBundleId {{
     AssetBundleId::app("{package_name}")
@@ -2729,19 +2755,20 @@ pub const fn preferred_startup_mode() -> AssetStartupMode {{
     AssetStartupMode::preferred()
 }}
 
-pub fn register(app: &mut fret::app::App) {{
-    assets::register_bundle_entries(app, bundle_id(), ENTRIES.iter().copied());
+pub fn register(app: &mut Application) {{
+    assets::register_bundle_entries(app, bundle_id(), ENTRIES.iter().copied())
+        .expect("generated asset bundle should register during application setup");
 }}
 
-pub fn install(app: &mut fret::app::App) {{
+pub fn install(app: &mut Application) {{
     register(app);
 }}
 
 pub struct Bundle;
 
 impl fret::integration::InstallIntoApp for Bundle {{
-    fn install_into_app(self, app: &mut fret::app::App) {{
-        register(app);
+    fn install_into_app(self, app: &mut Application) {{
+        install(app);
     }}
 }}
 
@@ -3149,7 +3176,8 @@ mod tests {
         assert!(src.contains(
             "style::{ChromeRefinement, ColorRef, LayoutRefinement, Radius, Space, Theme, ThemeSnapshot},"
         ));
-        assert!(src.contains("fn init(_app: &mut App, _window: WindowId) -> Self"));
+        assert!(src.contains("use fret_runtime::Application;"));
+        assert!(src.contains("fn init(_app: &mut Application, _window: WindowId) -> Self"));
         assert!(src.contains("fn render(&mut self, cx: &mut AppUi<'_, '_>) -> Ui"));
         assert!(!src.contains("cx: &mut UiCx<'_>,"));
         assert!(src.contains("impl UiChild"));
@@ -3457,7 +3485,8 @@ mod tests {
         let src = hello_template_main_rs("hello-app", opts());
         assert!(src.contains("use fret::app::prelude::*;"));
         assert!(src.contains("use fret::style::Space;"));
-        assert!(src.contains("fn init(_app: &mut App, _window: WindowId) -> Self"));
+        assert!(src.contains("use fret_runtime::Application;"));
+        assert!(src.contains("fn init(_app: &mut Application, _window: WindowId) -> Self"));
         assert!(src.contains("fn render(&mut self, cx: &mut AppUi<'_, '_>) -> Ui"));
         assert!(src.contains("ui::v_flex("));
         assert!(!src.contains("ui::v_flex( |"));
@@ -3481,7 +3510,8 @@ mod tests {
         assert!(src.contains("use fret::app::prelude::*;"));
         assert!(src.contains("icons::{icon, IconId},"));
         assert!(src.contains("style::{ColorRef, Radius, Space, Theme, ThemeSnapshot},"));
-        assert!(src.contains("fn init(_app: &mut App, _window: WindowId) -> Self"));
+        assert!(src.contains("use fret_runtime::Application;"));
+        assert!(src.contains("fn init(_app: &mut Application, _window: WindowId) -> Self"));
         assert!(src.contains("fn render(&mut self, cx: &mut AppUi<'_, '_>) -> Ui"));
         assert!(src.contains("let theme = Theme::global(cx.app()).snapshot();"));
         assert!(!src.contains("Theme::global(&*cx.app).snapshot()"));
@@ -3591,11 +3621,62 @@ mod tests {
     fn public_template_cargo_toml_uses_versioned_deps() {
         let hello = hello_template_cargo_toml_public("hello-app", opts(), "0.1.0");
         assert!(hello.contains("fret = { version = \"0.1.0\""));
+        assert!(hello.contains("fret-runtime = \"0.1.0\""));
         assert!(!hello.contains("path = "));
 
         let todo = todo_template_cargo_toml_public("todo-app", opts(), "0.1.0");
         assert!(todo.contains("fret = { version = \"0.1.0\""));
+        assert!(todo.contains("fret-runtime = \"0.1.0\""));
         assert!(!todo.contains("path = "));
+    }
+
+    #[test]
+    fn app_templates_name_the_concrete_application_and_depend_on_runtime() {
+        type MainTemplate = fn(&str, ScaffoldOptions) -> String;
+        type ManifestTemplate = fn(&str, ScaffoldOptions, &str) -> String;
+
+        for (label, render) in [
+            ("todo", todo_template_main_rs as MainTemplate),
+            ("simple_todo", simple_todo_template_main_rs),
+            ("hello", hello_template_main_rs),
+            ("workbench_lite", workbench_lite_template_main_rs),
+            ("mutation_workbench", mutation_workbench_template_main_rs),
+        ] {
+            let source = render(&format!("{label}-app"), opts());
+            assert!(
+                source.contains("use fret_runtime::Application;"),
+                "{label} should import the concrete Application type"
+            );
+            assert!(
+                source.contains("&mut Application"),
+                "{label} should use the concrete Application type in app hooks"
+            );
+            assert!(
+                !source
+                    .split(|ch: char| !ch.is_ascii_alphanumeric() && ch != '_')
+                    .any(|word| word == "App"),
+                "{label} should not restore the retired App type"
+            );
+            assert!(!source.contains("KernelApp"));
+            assert!(!source.contains("UiHost"));
+        }
+
+        for (label, render) in [
+            ("todo", todo_template_cargo_toml_repo as ManifestTemplate),
+            ("simple_todo", simple_todo_template_cargo_toml_repo),
+            ("hello", hello_template_cargo_toml_repo),
+            ("workbench_lite", workbench_lite_template_cargo_toml_repo),
+            (
+                "mutation_workbench",
+                mutation_workbench_template_cargo_toml_repo,
+            ),
+        ] {
+            let manifest = render(&format!("{label}-app"), opts(), ".");
+            assert!(
+                manifest.contains("fret-runtime = { path = \"crates/fret-runtime\" }"),
+                "{label} should declare the runtime crate that owns Application"
+            );
+        }
     }
 
     #[test]
@@ -3767,8 +3848,12 @@ mod tests {
             "packaged_startup_plan().development_bundle_dir_if_native(bundle_id(), DEVELOPMENT_SOURCE_DIR)"
         ));
         assert!(src.contains("AssetStartupMode::preferred()"));
-        assert!(src.contains("pub fn register(app: &mut fret::app::App)"));
-        assert!(src.contains("pub fn install(app: &mut fret::app::App)"));
+        assert!(src.contains("use fret_runtime::Application;"));
+        assert!(src.contains("pub fn register(app: &mut Application)"));
+        assert!(src.contains("pub fn install(app: &mut Application)"));
+        assert!(src.contains(
+            ".expect(\"generated asset bundle should register during application setup\");"
+        ));
         assert!(src.contains("pub struct Bundle;"));
         assert!(src.contains("impl fret::integration::InstallIntoApp for Bundle"));
         assert!(src.contains(
@@ -3777,7 +3862,7 @@ mod tests {
         assert!(src.contains(
             "builder.with_asset_startup(bundle_id(), preferred_startup_mode(), preferred_startup_plan())"
         ));
-        assert!(src.contains("register(app);"));
+        assert!(src.contains("install(app);"));
         assert!(src.contains(
             "fretboard assets rust write --dir assets --out src/generated_assets.rs --app-bundle todo-app --force"
         ));

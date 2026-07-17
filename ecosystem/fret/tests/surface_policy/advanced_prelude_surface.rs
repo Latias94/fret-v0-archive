@@ -65,7 +65,7 @@ fn advanced_prelude_keeps_manual_assembly_seams_explicit() {
     assert!(advanced_prelude_exports_symbol("AppRenderCx"));
     assert!(advanced_prelude.contains("pub use crate::AppComponentCx;"));
     assert!(advanced_prelude.contains("pub use crate::{AppUi, Ui};"));
-    assert!(advanced_prelude.contains("pub use crate::advanced::KernelApp;"));
+    assert!(!advanced_prelude.contains("KernelApp"));
     assert!(advanced_prelude.contains("pub use crate::advanced::driver::{"));
     assert!(advanced_prelude.contains("pub use crate::advanced::interop::embedded_viewport::{"));
     assert!(advanced_prelude.contains("pub use crate::advanced::kernel;"));
@@ -146,8 +146,8 @@ fn advanced_call_sites_import_component_prelude_explicitly_when_needed() {
     );
 
     assert!(
-        IMUI_EDITOR_PROOF_DEMO.contains("use fret::advanced::KernelApp;"),
-        "imui_editor_proof_demo should name the kernel app seam explicitly",
+        IMUI_EDITOR_PROOF_DEMO.contains("use fret_runtime::Application;"),
+        "imui_editor_proof_demo should name the concrete runtime application explicitly",
     );
     assert!(
         IMUI_EDITOR_PROOF_DEMO.contains("use fret::advanced::driver::{UiAppDriver, ViewElements};"),
@@ -172,8 +172,8 @@ fn advanced_call_sites_import_component_prelude_explicitly_when_needed() {
         "action_first_view should not teach raw model/store seams"
     );
     assert!(
-        ACTION_FIRST_VIEW.contains("fret::app::view_child_with(")
-            && ACTION_FIRST_VIEW.contains("move |view: &mut ActionFirstViewRuntimeDemo|"),
+        ACTION_FIRST_VIEW.contains("fret::app::view_child::<ActionFirstViewRuntimeDemo>(")
+            && !ACTION_FIRST_VIEW.contains("view_child_with("),
         "action_first_view should use the app-facing embedded View helper"
     );
 }

@@ -8,7 +8,7 @@ fn focus_scope_traps_focus_traversal_within_subtree() {
     app.set_global(PlatformCapabilities::default());
 
     let window = AppWindowId::default();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let mut before: Option<GlobalElementId> = None;
@@ -169,7 +169,7 @@ fn focus_scope_prevents_pointer_focus_from_leaving_subtree_when_trapped() {
     app.set_global(PlatformCapabilities::default());
 
     let window = AppWindowId::default();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let after_clicked = app.models_mut().insert(false);
@@ -280,10 +280,9 @@ fn focus_scope_prevents_pointer_focus_from_leaving_subtree_when_trapped() {
                                 |cx, _st, id| {
                                     after = Some(id);
                                     cx.pressable_on_activate(Arc::new(
-                                        move |host, _cx, _reason| {
-                                            let _ = host
-                                                .models_mut()
-                                                .update(&after_clicked, |v| *v = true);
+                                        move |action_cx, _reason| {
+                                            let _ = action_cx
+                                                .update_model(&after_clicked, |v| *v = true);
                                         },
                                     ));
                                     Vec::new()
@@ -365,7 +364,7 @@ fn focus_scope_pointer_trap_is_robust_under_stale_parent_pointers() {
     app.set_global(PlatformCapabilities::default());
 
     let window = AppWindowId::default();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let after_clicked = app.models_mut().insert(false);
@@ -461,10 +460,9 @@ fn focus_scope_pointer_trap_is_robust_under_stale_parent_pointers() {
                                 |cx, _st, id| {
                                     after = Some(id);
                                     cx.pressable_on_activate(Arc::new(
-                                        move |host, _cx, _reason| {
-                                            let _ = host
-                                                .models_mut()
-                                                .update(&after_clicked, |v| *v = true);
+                                        move |action_cx, _reason| {
+                                            let _ = action_cx
+                                                .update_model(&after_clicked, |v| *v = true);
                                         },
                                     ));
                                     Vec::new()

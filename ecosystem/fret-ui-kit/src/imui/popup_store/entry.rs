@@ -1,14 +1,13 @@
 use std::sync::Arc;
 
 use fret_authoring::mark_immediate_render_frame;
-use fret_ui::{ElementContext, UiHost};
+use fret_runtime::Application;
+use fret_ui::ElementContext;
 
 use super::lifecycle::prepare_popup_store_for_generation;
 use super::state::{ImUiPopupStore, PopupStoreState};
 
-pub(in crate::imui) fn popup_render_generation_for_window<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-) -> u64 {
+pub(in crate::imui) fn popup_render_generation_for_window(cx: &mut ElementContext<'_>) -> u64 {
     let window = cx.window;
     let render_generation = mark_immediate_render_frame(cx);
     cx.app
@@ -18,10 +17,10 @@ pub(in crate::imui) fn popup_render_generation_for_window<H: UiHost>(
         })
 }
 
-pub(in crate::imui) fn with_popup_store_for_id<H: UiHost, R>(
-    cx: &mut ElementContext<'_, H>,
+pub(in crate::imui) fn with_popup_store_for_id<R>(
+    cx: &mut ElementContext<'_>,
     id: &str,
-    f: impl FnOnce(&mut PopupStoreState, &mut H) -> R,
+    f: impl FnOnce(&mut PopupStoreState, &mut Application) -> R,
 ) -> R {
     let window = cx.window;
     let render_generation = mark_immediate_render_frame(cx);

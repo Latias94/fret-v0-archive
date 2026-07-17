@@ -1,4 +1,4 @@
-use fret_app::Model;
+use fret_runtime::Model;
 #[cfg(feature = "gallery-dev")]
 use fret_ui::scroll::VirtualListScrollHandle;
 use fret_ui_shadcn::facade as shadcn;

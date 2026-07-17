@@ -1,17 +1,17 @@
 use std::sync::Arc;
 
 use fret_ui::element::{AnyElement, PointerRegionProps};
-use fret_ui::{ElementContext, GlobalElementId, UiHost};
+use fret_ui::{ElementContext, GlobalElementId};
 
-pub(super) fn floating_window_content_surface<H: UiHost, BuildContent>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn floating_window_content_surface<BuildContent>(
+    cx: &mut ElementContext<'_>,
     window_id: GlobalElementId,
     resizable_layout: bool,
     options: super::super::FloatingWindowOptions,
     content_container: BuildContent,
 ) -> AnyElement
 where
-    BuildContent: FnOnce(&mut ElementContext<'_, H>) -> AnyElement,
+    BuildContent: FnOnce(&mut ElementContext<'_>) -> AnyElement,
 {
     if !installs_content_surface_behavior(&options) {
         return content_container(cx);
@@ -45,8 +45,8 @@ fn installs_content_surface_behavior(options: &super::super::FloatingWindowOptio
     options.inputs_enabled && (options.activate_on_click || options.focus_on_click)
 }
 
-fn install_content_surface_behavior<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn install_content_surface_behavior(
+    cx: &mut ElementContext<'_>,
     region_id: GlobalElementId,
     window_id: GlobalElementId,
     focus_on_click: bool,
@@ -55,23 +55,20 @@ fn install_content_surface_behavior<H: UiHost>(
     super::super::floating_surface::float_layer_bring_to_front_if_activated(cx, window_id);
     // Make the surface focusable so `request_focus(...)` is effective even when the click lands on
     // a non-focusable background area.
-    cx.key_on_key_down_for(region_id, Arc::new(|_host, _acx, _down| false));
+    cx.key_on_key_down_for(region_id, Arc::new(|_action_cx, _down| false));
 
     cx.pointer_region_clear_on_pointer_down();
-    cx.pointer_region_on_pointer_down(Arc::new(move |host, acx, _down| {
+    cx.pointer_region_on_pointer_down(Arc::new(move |host, _down| {
         if focus_on_click {
-            host.request_focus(acx.target);
+            host.request_focus_self();
         }
         if activate_on_click {
-            host.record_transient_event(
-                fret_ui::action::ActionCx {
-                    window: acx.window,
-                    target: window_id,
-                },
+            host.record_transient_event_for(
+                window_id,
                 super::super::floating_surface::KEY_FLOAT_WINDOW_ACTIVATE,
             );
         }
-        host.notify(acx);
+        host.notify();
         false
     }));
 }

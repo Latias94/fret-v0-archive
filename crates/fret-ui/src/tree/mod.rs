@@ -1,5 +1,5 @@
 use crate::{
-    Theme, UiHost, declarative,
+    Theme, declarative,
     elements::GlobalElementId,
     widget::{
         CommandAvailability, CommandCx, EventCx, Invalidation, LayoutCx, PaintCx,
@@ -13,8 +13,8 @@ use fret_core::{
     TextConstraints, Transform2D, UiServices, ViewId,
 };
 use fret_runtime::{
-    CommandId, Effect, FrameId, InputContext, InputDispatchPhase, KeyChord, KeymapService, ModelId,
-    Platform, PlatformCapabilities, TickId,
+    CommandId, Effect, FrameId, InputContext, InputDispatchPhase, KeyChord, ModelId, Platform,
+    PlatformCapabilities, TickId,
 };
 use slotmap::{Key, SecondaryMap, SlotMap};
 use std::any::TypeId;
@@ -31,6 +31,7 @@ mod dispatch_snapshot;
 mod frame_arena;
 mod hit_test;
 mod identity;
+pub(crate) use identity::StableNodeHandle;
 use identity::{LiveTopologyEpoch, LiveTopologyIndex};
 mod invalidation_dedup;
 mod layers;
@@ -48,7 +49,9 @@ mod propagation_depth;
 mod semantics;
 mod shortcuts;
 mod small_list;
+mod ui_tree_accessibility;
 mod ui_tree_accessors;
+mod ui_tree_actions;
 mod ui_tree_debug;
 mod ui_tree_default;
 mod ui_tree_focus;
@@ -387,9 +390,9 @@ impl CommandRoutingSnapshotState {
 /// - tracking focus/capture/hover and other interaction state across frames.
 ///
 /// Higher-level driver layers (e.g. `fret-bootstrap`) orchestrate when and how a `UiTree` is
-/// ticked and provide host services via the [`UiHost`] trait.
-pub struct UiTree<H: UiHost> {
-    nodes: SlotMap<NodeId, Node<H>>,
+/// ticked and provide portable services through [`fret_runtime::Application`].
+pub struct UiTree {
+    nodes: SlotMap<NodeId, Node>,
     element_node_index: ElementNodeIndex,
     live_topology: LiveTopologyIndex,
     layers: SlotMap<UiLayerId, UiLayer>,
@@ -539,13 +542,14 @@ pub struct UiTree<H: UiHost> {
     invalidated_hit_test_nodes: u32,
 
     semantics: Option<Arc<SemanticsSnapshot>>,
+    accessibility: crate::accessibility::AccessibilityState,
     semantics_dirty: bool,
     semantics_dirty_all: bool,
     semantics_requested: bool,
     layout_node_profile: Option<LayoutNodeProfileState>,
     measure_node_profile: Option<MeasureNodeProfileState>,
     scroll_layout_kind_profile_stack: Vec<ScrollLayoutKindProfileScope>,
-    deferred_cleanup: Vec<Box<dyn Widget<H>>>,
+    deferred_cleanup: Vec<Box<dyn Widget>>,
 }
 
 #[cfg(test)]

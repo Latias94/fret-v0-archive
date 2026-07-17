@@ -25,8 +25,8 @@ fn supporting_link(
 
     let pressable = cx
         .pressable(props, move |cx, _state| {
-            cx.pressable_on_activate(Arc::new(|host, action_cx, _reason| {
-                host.request_redraw(action_cx.window);
+            cx.pressable_on_activate(Arc::new(|host, _reason| {
+                host.request_redraw();
             }));
 
             vec![ui::text(label).text_sm().nowrap().into_element(cx)]
@@ -37,10 +37,7 @@ fn supporting_link(
         .test_id(test_id)
 }
 
-fn email_field(
-    cx: &mut AppComponentCx<'_>,
-    email: Model<String>,
-) -> impl IntoUiElement<fret_app::App> + use<> {
+fn email_field(cx: &mut AppComponentCx<'_>, email: Model<String>) -> impl IntoUiElement + use<> {
     let theme = Theme::global(&*cx.app).snapshot();
     let gap = MetricRef::space(Space::N2).resolve(&theme);
     let layout = decl_style::layout_style(&theme, LayoutRefinement::default().w_full().min_w_0());
@@ -69,7 +66,7 @@ fn email_field(
 fn password_field(
     cx: &mut AppComponentCx<'_>,
     password: Model<String>,
-) -> impl IntoUiElement<fret_app::App> + use<> {
+) -> impl IntoUiElement + use<> {
     let theme = Theme::global(&*cx.app).snapshot();
     let gap = MetricRef::space(Space::N2).resolve(&theme);
     let layout = decl_style::layout_style(&theme, LayoutRefinement::default().w_full().min_w_0());

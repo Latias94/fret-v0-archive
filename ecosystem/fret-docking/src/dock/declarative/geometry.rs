@@ -1,7 +1,6 @@
 use std::collections::HashMap;
 
 use fret_core::{AppWindowId, PanelKey, Rect, Size};
-use fret_ui::UiHost;
 
 use super::super::hit_test::{hit_test_split_handle, hit_test_tab};
 use super::super::host_frame::DockSpaceLayoutSnapshot;
@@ -16,8 +15,8 @@ use super::tab_metrics::{
     declarative_tab_widths_for_layout,
 };
 
-pub(super) fn declarative_hit_test_tab_close<H: UiHost>(
-    app: &H,
+pub(super) fn declarative_hit_test_tab_close(
+    app: &fret_runtime::Application,
     window: AppWindowId,
     bounds: Rect,
     theme: fret_ui::ThemeSnapshot,
@@ -25,8 +24,13 @@ pub(super) fn declarative_hit_test_tab_close<H: UiHost>(
 ) -> Option<(fret_core::DockNodeId, usize, PanelKey)> {
     let dock = app.global::<DockManager>()?;
     let settings = app
-        .global::<fret_runtime::DockingInteractionSettings>()
-        .copied()
+        .read_optional_resource(
+            app.app_scope(),
+            fret_runtime::ui_resources::DOCKING_INTERACTION_SETTINGS,
+            |settings| *settings,
+        )
+        .ok()
+        .flatten()
         .unwrap_or_default();
     let (_chrome, dock_bounds) = dock_space_regions(bounds);
     let snapshot = DockSpaceLayoutSnapshot::build(
@@ -58,8 +62,8 @@ pub(super) fn declarative_hit_test_tab_close<H: UiHost>(
     .and_then(|(tabs, index, panel, close)| close.then_some((tabs, index, panel)))
 }
 
-pub(super) fn declarative_hit_test_tab_content<H: UiHost>(
-    app: &H,
+pub(super) fn declarative_hit_test_tab_content(
+    app: &fret_runtime::Application,
     window: AppWindowId,
     bounds: Rect,
     theme: fret_ui::ThemeSnapshot,
@@ -67,8 +71,13 @@ pub(super) fn declarative_hit_test_tab_content<H: UiHost>(
 ) -> Option<(fret_core::DockNodeId, usize, PanelKey, fret_core::Point)> {
     let dock = app.global::<DockManager>()?;
     let settings = app
-        .global::<fret_runtime::DockingInteractionSettings>()
-        .copied()
+        .read_optional_resource(
+            app.app_scope(),
+            fret_runtime::ui_resources::DOCKING_INTERACTION_SETTINGS,
+            |settings| *settings,
+        )
+        .ok()
+        .flatten()
         .unwrap_or_default();
     let (_chrome, dock_bounds) = dock_space_regions(bounds);
     let snapshot = DockSpaceLayoutSnapshot::build(
@@ -117,8 +126,8 @@ pub(super) fn declarative_hit_test_tab_content<H: UiHost>(
     Some((tabs, index, panel, grab_offset))
 }
 
-pub(super) fn declarative_hit_test_tab_bar_empty_space<H: UiHost>(
-    app: &H,
+pub(super) fn declarative_hit_test_tab_bar_empty_space(
+    app: &fret_runtime::Application,
     window: AppWindowId,
     bounds: Rect,
     theme: fret_ui::ThemeSnapshot,
@@ -182,15 +191,20 @@ pub(super) fn declarative_hit_test_tab_bar_empty_space<H: UiHost>(
     })
 }
 
-pub(super) fn declarative_layout_snapshot_for_bounds<H: UiHost>(
-    app: &H,
+pub(super) fn declarative_layout_snapshot_for_bounds(
+    app: &fret_runtime::Application,
     window: AppWindowId,
     bounds: Rect,
 ) -> Option<DockSpaceLayoutSnapshot> {
     let dock = app.global::<DockManager>()?;
     let settings = app
-        .global::<fret_runtime::DockingInteractionSettings>()
-        .copied()
+        .read_optional_resource(
+            app.app_scope(),
+            fret_runtime::ui_resources::DOCKING_INTERACTION_SETTINGS,
+            |settings| *settings,
+        )
+        .ok()
+        .flatten()
         .unwrap_or_default();
     let (_chrome, dock_bounds) = dock_space_regions(bounds);
     DockSpaceLayoutSnapshot::build(
@@ -314,8 +328,8 @@ fn declarative_split_child_min_px(
         .collect()
 }
 
-pub(super) fn declarative_split_handle_hit_for_position<H: UiHost>(
-    app: &H,
+pub(super) fn declarative_split_handle_hit_for_position(
+    app: &fret_runtime::Application,
     snapshot: &DockSpaceLayoutSnapshot,
     position: fret_core::Point,
 ) -> Option<(DividerDragState, Vec<fret_core::Px>)> {
@@ -356,14 +370,17 @@ pub(super) fn declarative_split_handle_cursor(axis: fret_core::Axis) -> fret_cor
     }
 }
 
-pub(super) fn declarative_pixels_per_point<H: UiHost>(app: &H, window: AppWindowId) -> f32 {
+pub(super) fn declarative_pixels_per_point(
+    app: &fret_runtime::Application,
+    window: AppWindowId,
+) -> f32 {
     app.global::<fret_core::WindowMetricsService>()
         .and_then(|svc| svc.scale_factor(window))
         .unwrap_or(1.0)
 }
 
-pub(super) fn declarative_hit_test_active_viewport_panel<H: UiHost>(
-    app: &H,
+pub(super) fn declarative_hit_test_active_viewport_panel(
+    app: &fret_runtime::Application,
     window: AppWindowId,
     bounds: Rect,
     position: fret_core::Point,

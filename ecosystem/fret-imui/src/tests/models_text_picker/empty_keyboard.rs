@@ -11,7 +11,7 @@ fn input_text_picker_keyboard_navigation_does_not_consume_enter_without_candidat
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
 
@@ -19,7 +19,7 @@ fn input_text_picker_keyboard_navigation_does_not_consume_enter_without_candidat
     let candidates: Vec<Arc<str>> = Vec::new();
     let submit = fret_runtime::CommandId::from("imui.test.submit-empty-picker");
 
-    let render = |cx: &mut ElementContext<'_, TestHost>| {
+    let render = |cx: &mut ElementContext<'_>| {
         crate::imui_raw(cx, |ui| {
             let _ = ui.input_text_completion_model_with_options(
                 "imui-input-text-picker-empty-keyboard.popup",
@@ -63,7 +63,7 @@ fn input_text_picker_keyboard_navigation_does_not_consume_enter_without_candidat
         Modifiers::default(),
     );
 
-    assert!(app.effects.iter().any(|effect| matches!(
+    assert!(peek_effects(&mut app).iter().any(|effect| matches!(
         effect,
         Effect::Command {
             window: Some(target_window),

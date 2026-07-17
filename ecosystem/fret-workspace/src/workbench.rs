@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use fret_core::AppWindowId;
 use fret_runtime::{ActionId, CommandDispatchSourceV1, CommandId, Model, ModelStore};
-use fret_ui::UiHost;
+
 use fret_ui::elements::GlobalElementId;
 
 use crate::close_policy::{
@@ -218,9 +218,9 @@ impl WorkspaceWorkbench {
         models.get_cloned(&self.dirty_close_prompt).flatten()
     }
 
-    pub fn confirm_dirty_close_saved<H: UiHost>(
+    pub fn confirm_dirty_close_saved(
         &self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         source: &CommandDispatchSourceV1,
     ) -> WorkspaceWorkbenchCommandOutcome {
         self.resolve_dirty_close(
@@ -231,9 +231,9 @@ impl WorkspaceWorkbench {
         )
     }
 
-    pub fn apply_command<H: UiHost>(
+    pub fn apply_command(
         &self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         window: AppWindowId,
         command: &CommandId,
     ) -> WorkspaceWorkbenchCommandOutcome {
@@ -336,9 +336,9 @@ impl WorkspaceWorkbench {
         }
     }
 
-    pub fn apply_command_in_pane<H: UiHost>(
+    pub fn apply_command_in_pane(
         &self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         window: AppWindowId,
         pane_id: impl Into<Arc<str>>,
         command: &CommandId,
@@ -381,9 +381,9 @@ impl WorkspaceWorkbench {
         self.apply_command_with_focus(models, command, focus)
     }
 
-    pub fn request_window_close<H: UiHost>(
+    pub fn request_window_close(
         &self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         window: AppWindowId,
     ) -> WorkspaceWorkbenchCommandOutcome {
         let focus = workspace_command_scope_focus_snapshot(app, window);
@@ -810,8 +810,8 @@ mod tests {
     use crate::layout::WorkspacePaneTree;
     use fret_core::Axis;
 
-    fn workbench(block_dirty_close: bool) -> (fret_app::App, WorkspaceWorkbench) {
-        let mut app = fret_app::App::new();
+    fn workbench(block_dirty_close: bool) -> (fret_runtime::Application, WorkspaceWorkbench) {
+        let mut app = fret_runtime::Application::new();
         let mut layout = WorkspaceWindowLayout::new("window", "pane-a");
         layout.pane_tree = WorkspacePaneTree::leaf("pane-a");
         let pane = layout.pane_tree.find_pane_mut("pane-a").unwrap();
@@ -822,8 +822,8 @@ mod tests {
         (app, workbench)
     }
 
-    fn two_pane_workbench() -> (fret_app::App, WorkspaceWorkbench) {
-        let mut app = fret_app::App::new();
+    fn two_pane_workbench() -> (fret_runtime::Application, WorkspaceWorkbench) {
+        let mut app = fret_runtime::Application::new();
         let mut layout = WorkspaceWindowLayout::new("window", "pane-a");
         layout.pane_tree = WorkspacePaneTree::split(
             Axis::Horizontal,

@@ -975,6 +975,27 @@ mod tests {
         .unwrap();
     }
 
+    #[test]
+    fn releasing_an_entity_removes_absent_resource_dependencies_before_epoch_advance() {
+        let mut app = Application::new();
+        let old_epoch = app.code_epoch();
+        let entity = app.new_entity(()).unwrap();
+        let dependency = app
+            .observe_optional_resource(app.app_scope(), INDEXED_STATE)
+            .unwrap()
+            .dependency();
+        app.commit_resource_dependencies(entity.id(), [dependency])
+            .unwrap();
+
+        drop(entity);
+
+        app.check_epoch_empty(old_epoch).unwrap();
+        assert_eq!(
+            app.advance_code_epoch_after_zero().unwrap(),
+            old_epoch.checked_next().unwrap()
+        );
+    }
+
     struct OldWorkspaceState {
         value: u32,
         drops: Rc<Cell<u32>>,

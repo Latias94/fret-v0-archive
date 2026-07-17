@@ -129,7 +129,7 @@ fn observe_anchored_layout_invalidation_case(
 ) -> Result<ObservedTree, ScenarioObserveError> {
     let window = AppWindowId::default();
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let mut services = FakeTextService::default();
@@ -196,7 +196,7 @@ fn observe_anchored_layout_invalidation_case(
 }
 
 fn render_anchored_frame(
-    ui: &mut UiTree<TestHost>,
+    ui: &mut UiTree,
     app: &mut TestHost,
     services: &mut FakeTextService,
     window: AppWindowId,
@@ -265,7 +265,7 @@ fn render_anchored_frame(
     ui.set_root(root);
 }
 
-fn anchor_element_node(cx: &mut ElementContext<'_, TestHost>, bounds: Rect) -> AnyElement {
+fn anchor_element_node(cx: &mut ElementContext<'_>, bounds: Rect) -> AnyElement {
     let mut props = ContainerProps::default();
     props.layout.position = PositionStyle::Absolute;
     props.layout.inset.left = InsetEdge::Px(bounds.origin.x);

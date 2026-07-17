@@ -150,19 +150,21 @@ in curated examples, consult:
 Current target:
 
 - app-facing teaching prefers `Ui` / `UiChild`,
-- reusable generic helpers should converge on one public component conversion trait,
-- advanced/manual-assembly reusable helpers should use `IntoUiElement<H>` (for example
-  `IntoUiElement<KernelApp>`) rather than child-pipeline traits,
+- the current U7 implementation uses the host-free `IntoUiElement` bridge for reusable generic and
+  advanced/manual-assembly helpers; never add a host type parameter to that trait,
+- U8 owns replacing the remaining conversion vocabulary with the sole public `IntoElement` path;
+  do not teach that target as already implemented,
 - `AnyElement` stays explicit only for raw/advanced seams.
 
 Do not expand first-party shadcn teaching surfaces by reintroducing `UiIntoElement`,
-`UiChildIntoElement`, `UiHostBoundIntoElement`, or `UiBuilderHostBoundIntoElementExt` unless the
-task is explicitly about migrating them away.
+`UiChildIntoElement`, `UiHostBoundIntoElement`, `UiBuilderHostBoundIntoElementExt`, or a new
+`IntoUiElement<H>` shape.
 
 Current implementation status to remember while aligning examples:
 
-- `UiHostBoundIntoElement` and `UiBuilderHostBoundIntoElementExt` are already deleted from code.
-- `UiChildIntoElement` still exists only as the thin heterogeneous-child bridge.
+- `UiHostBoundIntoElement`, `UiBuilderHostBoundIntoElementExt`, `UiIntoElement`, and
+  `UiChildIntoElement` are already deleted from code.
+- `IntoUiElement` is currently the thin, host-free heterogeneous-child bridge.
 - If a first-party snippet/helper still teaches those names, the problem is authoring-surface drift,
   not shadcn parity success.
 

@@ -2,14 +2,14 @@ use std::sync::Arc;
 
 use fret_core::Color;
 use fret_runtime::Model;
-use fret_ui::{ElementContext, GlobalElementId, Invalidation, UiHost};
+use fret_ui::{ElementContext, GlobalElementId, Invalidation};
 
 use super::super::model::format_hex;
 use super::super::{ColorEditDragDropComponents, ColorEditDragDropPayload, ColorEditPaletteEntry};
 use super::ColorDragDropStore;
 
-pub(in crate::controls::color_edit) fn take_delivered_color_drop<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(in crate::controls::color_edit) fn take_delivered_color_drop(
+    cx: &mut ElementContext<'_>,
     store: &Model<ColorDragDropStore>,
     target_id: GlobalElementId,
 ) -> Option<ColorEditDragDropPayload> {
@@ -47,8 +47,8 @@ pub(in crate::controls::color_edit) struct ColorEditDeliveredDropArgs {
     pub(in crate::controls::color_edit) enabled: bool,
 }
 
-pub(in crate::controls::color_edit) fn apply_delivered_color_drop<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(in crate::controls::color_edit) fn apply_delivered_color_drop(
+    cx: &mut ElementContext<'_>,
     args: ColorEditDeliveredDropArgs,
 ) {
     if !args.enabled {

@@ -1,11 +1,11 @@
 use std::sync::Arc;
 
 use fret_core::{Axis, Color, Corners, Edges, Px, SemanticsRole};
+use fret_ui::ElementContext;
 use fret_ui::element::{
     AnyElement, ContainerProps, CrossAlign, FlexProps, LayoutStyle, Length, MainAlign,
     SemanticsProps, SizeStyle, SpacingLength,
 };
-use fret_ui::{ElementContext, UiHost};
 
 use super::{EditorThemePresetPickerRenderInput, row::preset_row};
 use crate::primitives::readout::editor_theme_preset_picker_header_text_props;
@@ -13,8 +13,8 @@ use crate::primitives::readout::editor_theme_preset_picker_header_text_props;
 // This file owns editor theme preset picker ListBox semantics, header text, preset iteration,
 // and container chrome.
 
-pub(super) fn theme_preset_picker_listbox<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn theme_preset_picker_listbox(
+    cx: &mut ElementContext<'_>,
     input: EditorThemePresetPickerRenderInput,
 ) -> AnyElement {
     let EditorThemePresetPickerRenderInput {
@@ -117,8 +117,8 @@ pub(super) fn theme_preset_picker_listbox<H: UiHost>(
     )
 }
 
-fn header_text<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn header_text(
+    cx: &mut ElementContext<'_>,
     label: Arc<str>,
     color: Color,
     text_px: Px,

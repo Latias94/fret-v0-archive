@@ -2,14 +2,14 @@ use std::sync::Arc;
 
 use fret_core::{Corners, Edges, Px};
 use fret_ui::element::{AnyElement, ContainerProps, Length};
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 
 mod palette;
 
 pub(super) use palette::resolve_selectable_palette;
 
-pub(super) fn selectable_row_element<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn selectable_row_element(
+    cx: &mut ElementContext<'_>,
     label: Arc<str>,
     enabled: bool,
     selected: bool,

@@ -1,8 +1,7 @@
 use std::sync::Arc;
 
-use fret_core::AppWindowId;
 use fret_runtime::CommandId;
-use fret_ui::action::UiActionHost;
+use fret_ui::action::{ActionCx, ActivateReason};
 
 use crate::commands::{
     tab_move_after_tab_command, tab_move_before_tab_command, tab_pin_command, tab_unpin_command,
@@ -25,14 +24,14 @@ pub(super) enum WorkspaceTabStripIntent {
     RequestRedraw,
 }
 
-pub(super) fn dispatch_intent<H: UiActionHost + ?Sized>(
-    host: &mut H,
-    window: AppWindowId,
+pub(super) fn dispatch_intent(
+    action_cx: &mut ActionCx<'_>,
     intent: WorkspaceTabStripIntent,
+    reason: ActivateReason,
 ) {
     match intent {
         WorkspaceTabStripIntent::Activate(cmd) | WorkspaceTabStripIntent::Close(cmd) => {
-            host.dispatch_command(Some(window), cmd);
+            action_cx.dispatch_command(cmd, reason);
         }
         WorkspaceTabStripIntent::ReorderTab {
             tab_id,
@@ -48,7 +47,7 @@ pub(super) fn dispatch_intent<H: UiActionHost + ?Sized>(
                 }
             };
             if let Some(cmd) = cmd {
-                host.dispatch_command(Some(window), cmd);
+                action_cx.dispatch_command(cmd, reason);
             }
         }
         WorkspaceTabStripIntent::SetPinned { tab_id, pinned } => {
@@ -58,9 +57,9 @@ pub(super) fn dispatch_intent<H: UiActionHost + ?Sized>(
                 tab_unpin_command(tab_id.as_ref())
             };
             if let Some(cmd) = cmd {
-                host.dispatch_command(Some(window), cmd);
+                action_cx.dispatch_command(cmd, reason);
             }
         }
-        WorkspaceTabStripIntent::RequestRedraw => host.request_redraw(window),
+        WorkspaceTabStripIntent::RequestRedraw => action_cx.request_redraw(),
     }
 }

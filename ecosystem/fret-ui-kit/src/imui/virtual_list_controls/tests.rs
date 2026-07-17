@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
-use fret_app::App;
 use fret_core::{AppWindowId, Point, Px, Rect, Size};
+use fret_runtime::Application;
 use fret_ui::element::{
     AnyElement, ContainerProps, ElementKind, LayoutStyle, Length, Overflow, VirtualListMeasureMode,
 };
@@ -15,7 +15,7 @@ fn bounds() -> Rect {
     )
 }
 
-fn oversized_content(cx: &mut fret_ui::ElementContext<'_, App>) -> AnyElement {
+fn oversized_content(cx: &mut fret_ui::ElementContext<'_>) -> AnyElement {
     let mut props = ContainerProps::default();
     props.layout.size.height = Length::Px(Px(80.0));
     cx.container(props, |_cx| Vec::new())

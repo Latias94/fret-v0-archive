@@ -10,11 +10,11 @@ use std::sync::Arc;
 
 use fret_core::{Modifiers, MouseButton, PointerType, SemanticsOrientation, SemanticsRole};
 use fret_runtime::Model;
+use fret_ui::ElementContext;
 use fret_ui::element::{
     AnyElement, LayoutStyle, PressableA11y, PressableProps, RovingFlexProps, RovingFocusProps,
     SemanticsProps,
 };
-use fret_ui::{ElementContext, UiHost};
 
 use crate::declarative::ModelWatchExt;
 use crate::declarative::action_hooks::ActionHooksExt as _;
@@ -22,8 +22,8 @@ use crate::{IntoUiElement, collect_children};
 
 /// Returns a selected-value model that behaves like Radix `useControllableState` (`value` /
 /// `defaultValue`).
-pub fn tabs_use_value_model<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn tabs_use_value_model(
+    cx: &mut ElementContext<'_>,
     controlled: Option<Model<Option<Arc<str>>>>,
     default_value: impl FnOnce() -> Option<Arc<str>>,
 ) -> crate::primitives::controllable_state::ControllableModel<Option<Arc<str>>> {
@@ -166,18 +166,18 @@ pub fn tab_panel_semantics_props(
 /// - When `force_mount=false`, inactive panels are not mounted.
 /// - When `force_mount=true`, inactive panels remain mounted but are not present/interactive.
 #[track_caller]
-pub fn tab_panel_with_gate<H: UiHost, I, T>(
-    cx: &mut ElementContext<'_, H>,
+pub fn tab_panel_with_gate<I, T>(
+    cx: &mut ElementContext<'_>,
     active: bool,
     force_mount: bool,
     layout: LayoutStyle,
     label: Option<Arc<str>>,
     labelled_by_element: Option<u64>,
-    children: impl FnOnce(&mut ElementContext<'_, H>) -> I,
+    children: impl FnOnce(&mut ElementContext<'_>) -> I,
 ) -> Option<AnyElement>
 where
     I: IntoIterator<Item = T>,
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     tab_panel_with_gate_props(
         cx,
@@ -194,22 +194,22 @@ where
 /// Use this when recipe code needs to attach stable automation ids or additional semantics fields
 /// to the `TabPanel` node itself. The mounted/present behavior matches `tab_panel_with_gate`.
 #[track_caller]
-pub fn tab_panel_with_gate_props<H: UiHost, I, T>(
-    cx: &mut ElementContext<'_, H>,
+pub fn tab_panel_with_gate_props<I, T>(
+    cx: &mut ElementContext<'_>,
     active: bool,
     force_mount: bool,
     semantics: SemanticsProps,
-    children: impl FnOnce(&mut ElementContext<'_, H>) -> I,
+    children: impl FnOnce(&mut ElementContext<'_>) -> I,
 ) -> Option<AnyElement>
 where
     I: IntoIterator<Item = T>,
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     if !active && !force_mount {
         return None;
     }
 
-    let panel = |cx: &mut ElementContext<'_, H>| {
+    let panel = |cx: &mut ElementContext<'_>| {
         cx.semantics(semantics, move |cx| {
             let items = children(cx);
             collect_children(cx, items)
@@ -258,8 +258,8 @@ impl TabsRoot {
     /// Notes:
     /// - The internal model (uncontrolled mode) is stored in element state at the call site.
     /// - Call this from a stable subtree (key the root node if you need state to survive reordering).
-    pub fn new_controllable<H: UiHost>(
-        cx: &mut ElementContext<'_, H>,
+    pub fn new_controllable(
+        cx: &mut ElementContext<'_>,
         controlled: Option<Model<Option<Arc<str>>>>,
         default_value: impl FnOnce() -> Option<Arc<str>>,
     ) -> Self {
@@ -330,15 +330,15 @@ impl TabsList {
     /// - This installs APG navigation and, in automatic mode, updates `TabsRoot.model` when the
     ///   active tab changes.
     #[track_caller]
-    pub fn into_element<H: UiHost, I, T>(
+    pub fn into_element<I, T>(
         self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         mut props: RovingFlexProps,
-        f: impl FnOnce(&mut ElementContext<'_, H>) -> I,
+        f: impl FnOnce(&mut ElementContext<'_>) -> I,
     ) -> AnyElement
     where
         I: IntoIterator<Item = T>,
-        T: IntoUiElement<H>,
+        T: IntoUiElement,
     {
         let model = self.root.model.clone();
         let activation_mode = self.root.activation_mode;
@@ -429,16 +429,16 @@ impl TabsTrigger {
     /// - Selects the tab on left mouse down (no ctrl key), matching Radix's `onMouseDown`.
     /// - Activates selection on pressable "activate" as well (Enter/Space and click-like pointer up).
     #[track_caller]
-    pub fn into_element<H: UiHost, I, T>(
+    pub fn into_element<I, T>(
         self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         root: &TabsRoot,
         mut props: PressableProps,
-        f: impl FnOnce(&mut ElementContext<'_, H>) -> I,
+        f: impl FnOnce(&mut ElementContext<'_>) -> I,
     ) -> AnyElement
     where
         I: IntoIterator<Item = T>,
-        T: IntoUiElement<H>,
+        T: IntoUiElement,
     {
         let model = root.model.clone();
         let value = self.value.clone();
@@ -454,7 +454,7 @@ impl TabsTrigger {
             let value_for_pointer = value.clone();
             let model_for_pointer = model.clone();
 
-            cx.pressable_add_on_pointer_down(Arc::new(move |host, _cx, down| {
+            cx.pressable_add_on_pointer_down(Arc::new(move |host, down| {
                 use fret_ui::action::PressablePointerDownResult as R;
 
                 match tabs_trigger_pointer_down_action(
@@ -464,13 +464,13 @@ impl TabsTrigger {
                     disabled,
                 ) {
                     TabsTriggerPointerDownAction::Select => {
-                        let _ = host
-                            .models_mut()
-                            .update(&model_for_pointer, |v| *v = Some(value_for_pointer.clone()));
+                        host.update_model(&model_for_pointer, |v| {
+                            *v = Some(value_for_pointer.clone())
+                        });
                         R::Continue
                     }
                     TabsTriggerPointerDownAction::PreventFocus => {
-                        host.prevent_default(fret_runtime::DefaultAction::FocusOnPointerDown);
+                        host.prevent_focus_on_pointer_down();
                         R::SkipDefault
                     }
                     TabsTriggerPointerDownAction::Ignore => R::Continue,
@@ -536,15 +536,15 @@ impl TabsContent {
 
     /// Renders a `TabsContent` (tab panel) subtree if it is active or force-mounted.
     #[track_caller]
-    pub fn into_element<H: UiHost, I, T>(
+    pub fn into_element<I, T>(
         self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         root: &TabsRoot,
-        f: impl FnOnce(&mut ElementContext<'_, H>) -> I,
+        f: impl FnOnce(&mut ElementContext<'_>) -> I,
     ) -> Option<AnyElement>
     where
         I: IntoIterator<Item = T>,
-        T: IntoUiElement<H>,
+        T: IntoUiElement,
     {
         let selected_value: Option<Arc<str>> =
             cx.watch_model(&root.model).layout().cloned().flatten();

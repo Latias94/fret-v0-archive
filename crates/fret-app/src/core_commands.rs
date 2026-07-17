@@ -430,12 +430,16 @@ const CORE_COMMAND_LOCALIZATION_SPECS: &[(&str, &str, Option<&str>)] = &[
     ),
 ];
 
-pub fn apply_core_command_localization(app: &mut crate::App) {
-    let Some(service) = app
-        .global::<fret_runtime::fret_i18n::I18nService>()
-        .cloned()
+pub fn apply_core_command_localization(
+    app: &mut fret_runtime::Application,
+) -> Result<(), fret_runtime::resource::ResourceError> {
+    let Some(service) = app.read_optional_resource(
+        app.app_scope(),
+        fret_runtime::ui_resources::I18N,
+        Clone::clone,
+    )?
     else {
-        return;
+        return Ok(());
     };
 
     let mut updates: Vec<(CommandId, CommandMeta)> = Vec::new();
@@ -458,16 +462,20 @@ pub fn apply_core_command_localization(app: &mut crate::App) {
     for (id, meta) in updates {
         app.commands_mut().register(id, meta);
     }
+    Ok(())
 }
 
-pub fn handle_locale_cycle_command(app: &mut crate::App, command: &CommandId) -> bool {
+pub fn handle_locale_cycle_command(
+    app: &mut fret_runtime::Application,
+    command: &CommandId,
+) -> Result<bool, fret_runtime::resource::ResourceError> {
     if command.as_str() != APP_LOCALE_SWITCH_NEXT {
-        return false;
+        return Ok(false);
     }
 
+    let scope = app.app_scope();
     let mut service = app
-        .global::<fret_runtime::fret_i18n::I18nService>()
-        .cloned()
+        .read_optional_resource(scope, fret_runtime::ui_resources::I18N, Clone::clone)?
         .unwrap_or_default();
     let mut locales = service.preferred_locales().to_vec();
     if locales.is_empty() {
@@ -484,18 +492,31 @@ pub fn handle_locale_cycle_command(app: &mut crate::App, command: &CommandId) ->
 
     locales.rotate_left(1);
     service.set_preferred_locales(locales.clone());
-    app.set_global(service);
+    if app
+        .read_optional_resource(scope, fret_runtime::ui_resources::I18N, |_| ())?
+        .is_some()
+    {
+        app.update_resource(scope, fret_runtime::ui_resources::I18N, |current, _cx| {
+            *current = service;
+        })?;
+    } else {
+        app.provide_resource(scope, fret_runtime::ui_resources::I18N, service)
+            .map_err(|rejected| rejected.reason().clone())?;
+    }
 
-    if let Some(mut settings) = app.global::<crate::SettingsFileV1>().cloned()
+    if let Some(mut settings) =
+        app.read_optional_resource(scope, crate::settings::SETTINGS, Clone::clone)?
         && let Some((primary, fallbacks)) = locales.split_first()
     {
         settings.locale.primary = primary.to_string();
         settings.locale.fallbacks = fallbacks.iter().map(ToString::to_string).collect();
-        app.set_global(settings);
+        app.update_resource(scope, crate::settings::SETTINGS, |current, _cx| {
+            *current = settings;
+        })?;
     }
 
-    apply_core_command_localization(app);
-    true
+    apply_core_command_localization(app)?;
+    Ok(true)
 }
 
 fn localized_or_fallback(
@@ -572,18 +593,27 @@ mod tests {
 
     #[test]
     fn core_command_localization_uses_current_locale() {
-        let mut app = crate::App::new();
+        let mut app = fret_runtime::Application::new();
+        crate::install_default_ui_services(&mut app).unwrap();
         let mut service = app
-            .global::<fret_runtime::fret_i18n::I18nService>()
-            .cloned()
+            .read_resource(
+                app.app_scope(),
+                fret_runtime::ui_resources::I18N,
+                Clone::clone,
+            )
             .unwrap_or_default();
         service.set_lookup(Some(Rc::new(TestLookup)));
-        app.set_global(service);
+        app.update_resource(
+            app.app_scope(),
+            fret_runtime::ui_resources::I18N,
+            |current, _cx| *current = service,
+        )
+        .unwrap();
 
         let mut settings = crate::SettingsFileV1::default();
         settings.locale.primary = "zh-CN".to_string();
         settings.locale.fallbacks = vec!["en-US".to_string()];
-        crate::settings::apply_settings_globals(&mut app, &settings);
+        crate::settings::apply_settings(&mut app, &settings).unwrap();
 
         let about = app
             .commands()
@@ -600,18 +630,27 @@ mod tests {
 
     #[test]
     fn locale_cycle_command_rotates_locale_and_relocalizes() {
-        let mut app = crate::App::new();
+        let mut app = fret_runtime::Application::new();
+        crate::install_default_ui_services(&mut app).unwrap();
         let mut service = app
-            .global::<fret_runtime::fret_i18n::I18nService>()
-            .cloned()
+            .read_resource(
+                app.app_scope(),
+                fret_runtime::ui_resources::I18N,
+                Clone::clone,
+            )
             .unwrap_or_default();
         service.set_lookup(Some(Rc::new(TestLookup)));
-        app.set_global(service);
+        app.update_resource(
+            app.app_scope(),
+            fret_runtime::ui_resources::I18N,
+            |current, _cx| *current = service,
+        )
+        .unwrap();
 
         let mut settings = crate::SettingsFileV1::default();
         settings.locale.primary = "en-US".to_string();
         settings.locale.fallbacks = vec!["zh-CN".to_string()];
-        crate::settings::apply_settings_globals(&mut app, &settings);
+        crate::settings::apply_settings(&mut app, &settings).unwrap();
 
         let before = app
             .commands()
@@ -619,16 +658,17 @@ mod tests {
             .expect("app.about should be registered");
         assert_eq!(before.title.as_ref(), "About");
 
-        assert!(handle_locale_cycle_command(
-            &mut app,
-            &CommandId::new(APP_LOCALE_SWITCH_NEXT)
-        ));
+        assert!(
+            handle_locale_cycle_command(&mut app, &CommandId::new(APP_LOCALE_SWITCH_NEXT)).unwrap()
+        );
 
         let locales = app
-            .global::<fret_runtime::fret_i18n::I18nService>()
-            .expect("i18n service should exist")
-            .preferred_locales()
-            .to_vec();
+            .read_resource(
+                app.app_scope(),
+                fret_runtime::ui_resources::I18N,
+                |service| service.preferred_locales().to_vec(),
+            )
+            .expect("i18n service should exist");
         assert_eq!(
             locales[0],
             fret_runtime::fret_i18n::LocaleId::parse("zh-CN").expect("valid locale")

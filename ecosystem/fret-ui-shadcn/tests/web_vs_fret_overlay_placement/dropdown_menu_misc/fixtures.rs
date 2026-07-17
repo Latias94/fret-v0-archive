@@ -65,16 +65,13 @@ fn assert_item_dropdown_menu_content_insets_match(web_name: &str) {
     );
 }
 
-fn build_mode_toggle_dropdown_menu(
-    cx: &mut ElementContext<'_, App>,
-    open: &Model<bool>,
-) -> AnyElement {
+fn build_mode_toggle_dropdown_menu(cx: &mut ElementContext<'_>, open: &Model<bool>) -> AnyElement {
     use fret_ui_shadcn::facade::{
         Button, ButtonSize, ButtonVariant, DropdownMenu, DropdownMenuAlign, DropdownMenuEntry,
         DropdownMenuItem,
     };
 
-    fn icon_stub<H: UiHost>(cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn icon_stub(cx: &mut ElementContext<'_>) -> AnyElement {
         cx.container(
             ContainerProps {
                 layout: {

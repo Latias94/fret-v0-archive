@@ -15,14 +15,14 @@ use fret_core::{
 };
 use fret_icons::IconId;
 use fret_runtime::Model;
-use fret_ui::action::{OnActivate, UiActionHostExt as _};
+use fret_ui::action::OnActivate;
 use fret_ui::element::{
     AnyElement, ContainerProps, CrossAlign, FlexProps, Length, MainAlign, Overflow,
     PointerRegionProps, PositionStyle, PressableA11y, PressableProps, RovingFlexProps, ScrollAxis,
     ScrollProps, SemanticsDecoration, SemanticsProps, SvgIconProps, TextProps,
 };
 use fret_ui::elements::{ElementContext, GlobalElementId};
-use fret_ui::{Invalidation, Theme, UiHost};
+use fret_ui::{Invalidation, Theme};
 use fret_ui_kit::declarative::controllable_state;
 use fret_ui_kit::primitives::{direction as direction_prim, tabs as tabs_prim};
 use fret_ui_kit::{
@@ -283,8 +283,8 @@ impl Tabs {
         }
     }
 
-    pub fn new_controllable<H: UiHost>(
-        cx: &mut ElementContext<'_, H>,
+    pub fn new_controllable(
+        cx: &mut ElementContext<'_>,
         value: Option<Model<Arc<str>>>,
         default_value: impl Into<Arc<str>>,
     ) -> Self {
@@ -293,10 +293,7 @@ impl Tabs {
         Self::new(value)
     }
 
-    pub fn uncontrolled<H: UiHost>(
-        cx: &mut ElementContext<'_, H>,
-        default_value: impl Into<Arc<str>>,
-    ) -> Self {
+    pub fn uncontrolled(cx: &mut ElementContext<'_>, default_value: impl Into<Arc<str>>) -> Self {
         Self::new_controllable(cx, None, default_value)
     }
 
@@ -365,7 +362,7 @@ impl Tabs {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let Tabs {
             model,
             items,
@@ -526,7 +523,7 @@ impl Tabs {
                                 let model_for_roving = model.clone();
                                 let layout_direction_for_roving = layout_direction;
 
-                                cx.roving_on_navigate(Arc::new(move |_host, _cx, it| {
+                                cx.roving_on_navigate(Arc::new(move |_action_cx, it| {
                                     use fret_ui::action::RovingNavigateResult;
 
                                     if it.repeat || it.modifiers != Modifiers::default() {
@@ -586,27 +583,22 @@ impl Tabs {
                                     RovingNavigateResult::Handled { target }
                                 }));
 
-                                cx.roving_on_active_change(Arc::new(
-                                    move |host, action_cx, idx| {
-                                        let Some(value) = values_for_roving.get(idx).cloned()
-                                        else {
-                                            return;
-                                        };
-                                        let already_selected = host
-                                            .models_mut()
-                                            .read(&model_for_roving, |v| {
-                                                v.as_ref() == value.as_ref()
-                                            })
-                                            .ok()
-                                            .unwrap_or(false);
-                                        if already_selected {
-                                            return;
-                                        }
-                                        let _ =
-                                            host.update_model(&model_for_roving, |v| *v = value);
-                                        host.request_redraw(action_cx.window);
-                                    },
-                                ));
+                                cx.roving_on_active_change(Arc::new(move |action_cx, idx| {
+                                    let Some(value) = values_for_roving.get(idx).cloned() else {
+                                        return;
+                                    };
+                                    let already_selected = action_cx
+                                        .update_model(&model_for_roving, |v| {
+                                            v.as_ref() == value.as_ref()
+                                        })
+                                        .unwrap_or(false);
+                                    if already_selected {
+                                        return;
+                                    }
+                                    let _ =
+                                        action_cx.update_model(&model_for_roving, |v| *v = value);
+                                    action_cx.request_redraw();
+                                }));
 
                                 items
                                     .iter()
@@ -704,8 +696,8 @@ impl Tabs {
     }
 }
 
-fn material_tab<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn material_tab(
+    cx: &mut ElementContext<'_>,
     container_id: GlobalElementId,
     model: Model<Arc<str>>,
     item: &TabItem,
@@ -745,17 +737,15 @@ fn material_tab<H: UiHost>(
         if enabled {
             let model_for_press = model.clone();
             let value_for_press = value.clone();
-            let handler: OnActivate = Arc::new(move |host, action_cx, _reason| {
-                let already_selected = host
-                    .models_mut()
-                    .read(&model_for_press, |v| v.as_ref() == value_for_press.as_ref())
-                    .ok()
+            let handler: OnActivate = Arc::new(move |action_cx, _reason| {
+                let already_selected = action_cx
+                    .update_model(&model_for_press, |v| v.as_ref() == value_for_press.as_ref())
                     .unwrap_or(false);
                 if already_selected {
                     return;
                 }
-                let _ = host.update_model(&model_for_press, |v| *v = value_for_press.clone());
-                host.request_redraw(action_cx.window);
+                let _ = action_cx.update_model(&model_for_press, |v| *v = value_for_press.clone());
+                action_cx.request_redraw();
             });
             cx.pressable_on_activate(handler);
         }
@@ -827,7 +817,7 @@ fn material_tab<H: UiHost>(
                 ));
             }
             cx.pointer_region(props, |cx| {
-                cx.pointer_region_on_pointer_down(Arc::new(|_host, _cx, _down| false));
+                cx.pointer_region_on_pointer_down(Arc::new(|_action_cx, _down| false));
 
                 let now_frame = cx.frame_id.0;
                 let focus_visible =
@@ -986,8 +976,8 @@ fn material_tab<H: UiHost>(
     })
 }
 
-fn material_tab_panel<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn material_tab_panel(
+    cx: &mut ElementContext<'_>,
     panel: TabPanel,
     active: bool,
     fallback_label: Option<Arc<str>>,
@@ -1014,8 +1004,8 @@ fn material_tab_panel<H: UiHost>(
     tabs_prim::tab_panel_with_gate_props(cx, active, force_mount, semantics, move |_cx| children)
 }
 
-fn tab_content<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn tab_content(
+    cx: &mut ElementContext<'_>,
     item_icon: Option<TabItemIcon>,
     icon_size: Px,
     icon_color: Color,
@@ -1067,8 +1057,8 @@ fn tab_content<H: UiHost>(
     })
 }
 
-fn tab_icon<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn tab_icon(
+    cx: &mut ElementContext<'_>,
     container_id: GlobalElementId,
     idx: usize,
     set_size: usize,
@@ -1097,8 +1087,8 @@ fn tab_icon<H: UiHost>(
     })
 }
 
-fn tab_label<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn tab_label(
+    cx: &mut ElementContext<'_>,
     container_id: GlobalElementId,
     idx: usize,
     set_size: usize,
@@ -1144,8 +1134,8 @@ fn tab_label<H: UiHost>(
     })
 }
 
-fn tab_row_divider<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn tab_row_divider(
+    cx: &mut ElementContext<'_>,
     token_kind: tabs_tokens::NavigationTabKind,
     test_id: Option<Arc<str>>,
 ) -> AnyElement {
@@ -1178,8 +1168,8 @@ fn tab_row_divider<H: UiHost>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use fret_app::App;
     use fret_core::{Point, Rect, Size};
+    use fret_runtime::Application;
     use fret_ui::element::{ElementKind, TextProps};
 
     fn bounds() -> Rect {
@@ -1216,7 +1206,7 @@ mod tests {
     #[test]
     fn primary_tab_labels_can_shrink_within_equal_width_slots() {
         let window = fret_core::AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let selected = Arc::<str>::from("overview");
         let label = Arc::<str>::from(
             "A very long primary tab label that should shrink inside equal-width tab slots",
@@ -1246,7 +1236,7 @@ mod tests {
     #[test]
     fn scrollable_primary_tab_labels_keep_intrinsic_width() {
         let window = fret_core::AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let selected = Arc::<str>::from("overview");
         let label = Arc::<str>::from("Overview");
         let model = app.models_mut().insert(selected.clone());
@@ -1275,8 +1265,8 @@ mod tests {
 #[cfg(test)]
 mod controllable_state_tests {
     use super::*;
-    use fret_app::App;
     use fret_core::{AppWindowId, Point, Rect, Size};
+    use fret_runtime::Application;
     use fret_ui::elements::with_element_cx;
     use fret_ui_kit::declarative::model_watch::ModelWatchExt as _;
 
@@ -1290,7 +1280,7 @@ mod controllable_state_tests {
     #[test]
     fn tabs_new_controllable_uses_controlled_value_when_provided() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let controlled = app.models_mut().insert(Arc::<str>::from("settings"));
 
         with_element_cx(&mut app, window, bounds(), "m3-tabs-controlled", |cx| {
@@ -1302,7 +1292,7 @@ mod controllable_state_tests {
     #[test]
     fn tabs_new_controllable_applies_default_value() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         with_element_cx(&mut app, window, bounds(), "m3-tabs-default-value", |cx| {
             let tabs = Tabs::new_controllable(cx, None, "overview");
@@ -1318,7 +1308,7 @@ mod controllable_state_tests {
     #[test]
     fn tabs_uncontrolled_multiple_instances_do_not_share_models() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         with_element_cx(&mut app, window, bounds(), "m3-tabs-uncontrolled", |cx| {
             let a = Tabs::uncontrolled(cx, "overview");
@@ -1328,8 +1318,8 @@ mod controllable_state_tests {
     }
 }
 
-fn tab_list_indicator<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn tab_list_indicator(
+    cx: &mut ElementContext<'_>,
     container_id: GlobalElementId,
     tab_count: usize,
     selected_idx: Option<usize>,

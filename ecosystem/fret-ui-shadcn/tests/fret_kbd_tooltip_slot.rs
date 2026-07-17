@@ -1,8 +1,8 @@
-use fret_app::App;
 use fret_core::{
     AppWindowId, Color, Paint, Point, Px, Rect, Scene, SceneOp, Size as CoreSize, TextBlobId,
     TextConstraints, TextInput, TextMetrics,
 };
+use fret_runtime::Application;
 use fret_ui::Theme;
 use fret_ui::tree::UiTree;
 use fret_ui_shadcn::facade as shadcn;
@@ -151,13 +151,13 @@ fn fret_kbd_in_tooltip_content_overrides_bg_and_fg() {
     );
     let window = AppWindowId::default();
 
-    let mut app = App::new();
+    let mut app = Application::new();
     apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
     let theme = Theme::global(&app).snapshot();
     let expected_text_fg = theme.color_token("background");
     let expected_kbd_bg = alpha_mul(expected_text_fg, 0.20);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = RecordingServices::default();
 

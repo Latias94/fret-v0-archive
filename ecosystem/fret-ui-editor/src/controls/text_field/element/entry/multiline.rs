@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 use fret_core::Px;
 use fret_runtime::Model;
 use fret_ui::element::AnyElement;
-use fret_ui::{ElementContext, GlobalElementId, Theme, UiHost};
+use fret_ui::{ElementContext, GlobalElementId, Theme};
 use fret_ui_kit::Size;
 
 use crate::primitives::EditorDensity;
@@ -48,8 +48,8 @@ pub(super) struct TextFieldMultilineEntryArgs {
     pub(super) min_height: Option<Px>,
 }
 
-pub(super) fn text_field_multiline_entry<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn text_field_multiline_entry(
+    cx: &mut ElementContext<'_>,
     args: TextFieldMultilineEntryArgs,
 ) -> AnyElement {
     let TextFieldMultilineEntryArgs {

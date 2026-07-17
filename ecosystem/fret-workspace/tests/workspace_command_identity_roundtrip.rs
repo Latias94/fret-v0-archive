@@ -1,8 +1,6 @@
-use fret_app::{App, install_command_default_keybindings_into_keymap};
+use fret_app::{install_command_default_keybindings_into_keymap, install_default_ui_services};
 use fret_core::{KeyCode, Modifiers};
-use fret_runtime::{
-    CommandId, CommandRegistry, InputContext, KeyChord, KeymapService, Platform, TypedAction,
-};
+use fret_runtime::{CommandId, CommandRegistry, InputContext, KeyChord, Platform, TypedAction};
 use fret_workspace::commands::{self, act, register_workspace_commands, typed_command_id};
 use fret_workspace::menu::{WorkspaceMenuCommands, workspace_default_menu_bar};
 
@@ -137,13 +135,10 @@ fn typed_workspace_commands_round_trip_registry_keymap_and_menu() {
             .unwrap_or_else(|| panic!("workspace command `{}` should be registered", id.as_str()));
     }
 
-    let mut app = App::new();
+    let mut app = fret_runtime::Application::new();
+    install_default_ui_services(&mut app).unwrap();
     register_workspace_commands(app.commands_mut());
-    install_command_default_keybindings_into_keymap(&mut app);
-    let keymap = &app
-        .global::<KeymapService>()
-        .expect("default keymap service should be installed")
-        .keymap;
+    install_command_default_keybindings_into_keymap(&mut app).unwrap();
     let ctrl_f6 = KeyChord::new(
         KeyCode::F6,
         Modifiers {
@@ -155,7 +150,15 @@ fn typed_workspace_commands_round_trip_registry_keymap_and_menu() {
         platform: Platform::Macos,
         ..Default::default()
     };
-    assert_eq!(keymap.resolve(&ctx, ctrl_f6), Some(toggle.clone()));
+    assert_eq!(
+        app.read_resource(
+            app.app_scope(),
+            fret_runtime::ui_resources::KEYMAP,
+            |service| service.keymap.resolve(&ctx, ctrl_f6),
+        )
+        .unwrap(),
+        Some(toggle.clone())
+    );
 
     let menu_bar = workspace_default_menu_bar(WorkspaceMenuCommands::default());
     let mut menu_commands = Vec::new();

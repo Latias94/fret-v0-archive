@@ -11,27 +11,36 @@ pub use fret_ui_kit::command::ElementCommandGatingExt;
 
 use std::any::Any;
 
-type OnAction = std::sync::Arc<
-    dyn Fn(&mut dyn fret_ui::action::UiFocusActionHost, fret_ui::action::ActionCx) -> bool
-        + 'static,
->;
+type OnAction =
+    std::sync::Arc<dyn for<'a> Fn(&mut fret_ui::action::FocusActionCx<'a>) -> bool + 'static>;
 
 type OnPayloadAction = std::sync::Arc<
-    dyn Fn(
-            &mut dyn fret_ui::action::UiFocusActionHost,
-            fret_ui::action::ActionCx,
-            Box<dyn Any + Send + Sync>,
-        ) -> bool
+    dyn for<'a> Fn(&mut fret_ui::action::FocusActionCx<'a>, Box<dyn Any + Send + Sync>) -> bool
         + 'static,
 >;
 
 type OnActionAvailability = std::sync::Arc<
-    dyn Fn(
-            &mut dyn fret_ui::action::UiCommandAvailabilityActionHost,
-            fret_ui::action::CommandAvailabilityActionCx,
+    dyn for<'a> Fn(
+            &fret_ui::action::CommandAvailabilityActionCx<'a>,
         ) -> fret_ui::CommandAvailability
         + 'static,
 >;
+
+fn resolve_action_availability(
+    explicit: Option<fret_ui::CommandAvailability>,
+    has_default_handler: bool,
+) -> fret_ui::CommandAvailability {
+    if let Some(explicit) = explicit
+        && explicit != fret_ui::CommandAvailability::NotHandled
+    {
+        return explicit;
+    }
+    if has_default_handler {
+        fret_ui::CommandAvailability::Available
+    } else {
+        fret_ui::CommandAvailability::NotHandled
+    }
+}
 
 /// Typed payload action marker type.
 ///
@@ -60,8 +69,7 @@ impl ActionHandlerTable {
 
     pub(crate) fn on<A: TypedAction>(
         mut self,
-        f: impl Fn(&mut dyn fret_ui::action::UiFocusActionHost, fret_ui::action::ActionCx) -> bool
-        + 'static,
+        f: impl for<'a> Fn(&mut fret_ui::action::FocusActionCx<'a>) -> bool + 'static,
     ) -> Self {
         self.on_action
             .insert(A::action_id(), std::sync::Arc::new(f));
@@ -70,21 +78,16 @@ impl ActionHandlerTable {
 
     pub(crate) fn on_payload<A: TypedPayloadAction>(
         mut self,
-        f: impl Fn(
-            &mut dyn fret_ui::action::UiFocusActionHost,
-            fret_ui::action::ActionCx,
-            A::Payload,
-        ) -> bool
-        + 'static,
+        f: impl for<'a> Fn(&mut fret_ui::action::FocusActionCx<'a>, A::Payload) -> bool + 'static,
     ) -> Self {
         let action = A::action_id();
         self.on_payload_action.insert(
             action.clone(),
-            std::sync::Arc::new(move |host, acx, payload_any| {
+            std::sync::Arc::new(move |acx, payload_any| {
                 let Ok(payload) = payload_any.downcast::<A::Payload>() else {
                     return false;
                 };
-                f(host, acx, *payload)
+                f(acx, *payload)
             }),
         );
         self
@@ -92,9 +95,8 @@ impl ActionHandlerTable {
 
     pub(crate) fn availability<A: TypedAction>(
         mut self,
-        f: impl Fn(
-            &mut dyn fret_ui::action::UiCommandAvailabilityActionHost,
-            fret_ui::action::CommandAvailabilityActionCx,
+        f: impl for<'a> Fn(
+            &fret_ui::action::CommandAvailabilityActionCx<'a>,
         ) -> fret_ui::CommandAvailability
         + 'static,
     ) -> Self {
@@ -115,34 +117,25 @@ impl ActionHandlerTable {
         let default_available_actions: std::collections::HashSet<ActionId> =
             on_action.keys().cloned().collect();
 
-        let on_command: fret_ui::action::OnCommand =
-            std::sync::Arc::new(move |host, acx, command| {
-                if let Some(payload_handler) = on_payload_action.get(&command) {
-                    let Some(payload) = host.consume_pending_action_payload(acx.window, &command)
-                    else {
-                        return false;
-                    };
-                    return payload_handler(host, acx, payload);
-                }
-                let Some(handler) = on_action.get(&command) else {
+        let on_command: fret_ui::action::OnCommand = std::sync::Arc::new(move |acx, command| {
+            if let Some(payload_handler) = on_payload_action.get(&command) {
+                let Some(payload) = acx.consume_pending_action_payload(&command) else {
                     return false;
                 };
-                handler(host, acx)
-            });
+                return payload_handler(acx, payload);
+            }
+            let Some(handler) = on_action.get(&command) else {
+                return false;
+            };
+            handler(acx)
+        });
 
         let on_command_availability: fret_ui::action::OnCommandAvailability =
-            std::sync::Arc::new(move |host, acx, command| {
-                if let Some(handler) = on_action_availability.get(&command) {
-                    let availability = handler(host, acx.clone());
-                    if availability != fret_ui::CommandAvailability::NotHandled {
-                        return availability;
-                    }
-                }
-                if default_available_actions.contains(&command) {
-                    fret_ui::CommandAvailability::Available
-                } else {
-                    fret_ui::CommandAvailability::NotHandled
-                }
+            std::sync::Arc::new(move |acx, command| {
+                let explicit = on_action_availability
+                    .get(&command)
+                    .map(|handler| handler(acx));
+                resolve_action_availability(explicit, default_available_actions.contains(&command))
             });
 
         (on_command, on_command_availability)
@@ -153,72 +146,18 @@ impl ActionHandlerTable {
 mod action_handler_table_tests {
     use super::*;
 
-    use fret_core::AppWindowId;
-    use fret_runtime::TypedAction;
-
-    struct DefaultAvailableAction;
-
-    impl TypedAction for DefaultAvailableAction {
-        fn action_id() -> ActionId {
-            ActionId::from("test.default_available_action")
-        }
-    }
-
-    struct ExplicitBlockedAction;
-
-    impl TypedAction for ExplicitBlockedAction {
-        fn action_id() -> ActionId {
-            ActionId::from("test.explicit_blocked_action")
-        }
-    }
-
-    #[derive(Default)]
-    struct FakeAvailabilityHost {
-        models: fret_runtime::ModelStore,
-    }
-
-    impl fret_ui::action::UiCommandAvailabilityActionHost for FakeAvailabilityHost {
-        fn models_mut(&mut self) -> &mut fret_runtime::ModelStore {
-            &mut self.models
-        }
-    }
-
-    fn action_cx() -> fret_ui::action::CommandAvailabilityActionCx {
-        fret_ui::action::CommandAvailabilityActionCx {
-            window: AppWindowId::default(),
-            target: fret_ui::GlobalElementId(1),
-            node: fret_core::NodeId::default(),
-            focus: None,
-            focus_in_subtree: false,
-            input_ctx: fret_runtime::InputContext::default(),
-        }
-    }
-
     #[test]
     fn unit_action_handler_is_available_by_default() {
-        let (_on_command, on_availability) = ActionHandlerTable::new()
-            .on::<DefaultAvailableAction>(|_host, _acx| true)
-            .build();
-        let mut host = FakeAvailabilityHost::default();
-
         assert_eq!(
-            on_availability(&mut host, action_cx(), DefaultAvailableAction::action_id()),
+            resolve_action_availability(None, true),
             fret_ui::CommandAvailability::Available
         );
     }
 
     #[test]
     fn explicit_action_availability_overrides_default_available_handler() {
-        let (_on_command, on_availability) = ActionHandlerTable::new()
-            .on::<ExplicitBlockedAction>(|_host, _acx| true)
-            .availability::<ExplicitBlockedAction>(|_host, _acx| {
-                fret_ui::CommandAvailability::Blocked
-            })
-            .build();
-        let mut host = FakeAvailabilityHost::default();
-
         assert_eq!(
-            on_availability(&mut host, action_cx(), ExplicitBlockedAction::action_id()),
+            resolve_action_availability(Some(fret_ui::CommandAvailability::Blocked), true),
             fret_ui::CommandAvailability::Blocked
         );
     }
@@ -374,12 +313,10 @@ macro_rules! payload_actions {
 
 #[cfg(test)]
 mod tests {
-    use std::any::Any;
     use std::sync::{Arc, Mutex};
 
     use fret_core::AppWindowId;
-    use fret_runtime::{Effect, ModelStore, TimerToken};
-    use fret_ui::action::{ActionCx, UiActionHost, UiFocusActionHost};
+    use fret_ui::UiTree;
 
     mod act {
         crate::actions!([
@@ -404,67 +341,11 @@ mod tests {
 
     #[test]
     fn payload_actions_consume_pending_payload_when_dispatched() {
-        #[derive(Default)]
-        struct FakeHost {
-            models: ModelStore,
-            next_timer: u64,
-            payloads: Vec<(AppWindowId, crate::ActionId, Box<dyn Any + Send + Sync>)>,
-        }
-
-        impl UiActionHost for FakeHost {
-            fn models_mut(&mut self) -> &mut ModelStore {
-                &mut self.models
-            }
-
-            fn push_effect(&mut self, _effect: Effect) {}
-
-            fn request_redraw(&mut self, _window: AppWindowId) {}
-
-            fn next_timer_token(&mut self) -> TimerToken {
-                let id = self.next_timer;
-                self.next_timer = self.next_timer.saturating_add(1);
-                TimerToken(id)
-            }
-
-            fn next_clipboard_token(&mut self) -> fret_runtime::ClipboardToken {
-                fret_runtime::ClipboardToken::default()
-            }
-
-            fn next_share_sheet_token(&mut self) -> fret_runtime::ShareSheetToken {
-                fret_runtime::ShareSheetToken::default()
-            }
-
-            fn record_pending_action_payload(
-                &mut self,
-                cx: ActionCx,
-                action: &crate::ActionId,
-                payload: Box<dyn Any + Send + Sync>,
-            ) {
-                self.payloads.push((cx.window, action.clone(), payload));
-            }
-
-            fn consume_pending_action_payload(
-                &mut self,
-                window: AppWindowId,
-                action: &crate::ActionId,
-            ) -> Option<Box<dyn Any + Send + Sync>> {
-                let pos = self
-                    .payloads
-                    .iter()
-                    .rposition(|(w, a, _)| *w == window && a == action)?;
-                Some(self.payloads.remove(pos).2)
-            }
-        }
-
-        impl UiFocusActionHost for FakeHost {
-            fn request_focus(&mut self, _target: fret_ui::GlobalElementId) {}
-        }
-
         let called_with = Arc::new(Mutex::new(Vec::<u64>::new()));
         let called_with_for_handler = called_with.clone();
 
         let handlers = crate::actions::ActionHandlerTable::new().on_payload::<act::TodoRemove>(
-            move |_host, _acx, id| {
+            move |_acx, id| {
                 called_with_for_handler.lock().unwrap().push(id);
                 true
             },
@@ -472,16 +353,19 @@ mod tests {
 
         let (on_command, _on_avail) = handlers.build();
 
-        let mut host = FakeHost::default();
+        let mut app = fret_runtime::Application::new();
+        let mut ui = UiTree::new();
         let window = AppWindowId::default();
-        let acx = ActionCx {
-            window,
-            target: fret_ui::GlobalElementId(1),
-        };
+        let target = fret_ui::GlobalElementId(1);
+        ui.set_window(window);
         let action_id = <act::TodoRemove as crate::TypedAction>::action_id();
 
-        host.record_pending_action_payload(acx, &action_id, Box::new(42u64));
-        let handled = on_command(&mut host, acx, action_id.clone());
+        ui.invoke_action(&mut app, window, target, |cx| {
+            assert!(cx.record_pending_action_payload(&action_id, Box::new(42u64)));
+        });
+        let handled = ui.invoke_focus_action(&mut app, window, target, |cx| {
+            on_command(cx, action_id.clone())
+        });
 
         assert!(handled);
         assert_eq!(&*called_with.lock().unwrap(), &[42u64]);

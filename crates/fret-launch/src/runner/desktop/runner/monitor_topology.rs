@@ -103,7 +103,19 @@ impl<D: WinitAppDriver> WinitRunner<D> {
         event_loop: &dyn ActiveEventLoop,
     ) {
         let snapshot = collect_runner_monitor_topology_snapshot(event_loop);
-        let _ = fret_runtime::update_runner_monitor_topology_diagnostics(&mut self.app, snapshot);
+        if self
+            .app
+            .global::<fret_runtime::RunnerMonitorTopologyDiagnosticsStore>()
+            .is_some_and(|store| store.snapshot_matches(&snapshot))
+        {
+            return;
+        }
+        self.app.with_global_mut(
+            fret_runtime::RunnerMonitorTopologyDiagnosticsStore::default,
+            |store, _app| {
+                store.update_snapshot(snapshot);
+            },
+        );
     }
 
     pub(super) fn virtual_desktop_bounds(window: &dyn Window) -> Option<MonitorRectF64> {

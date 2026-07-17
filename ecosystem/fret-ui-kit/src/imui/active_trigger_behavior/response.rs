@@ -1,5 +1,5 @@
 use fret_ui::element::PressableState;
-use fret_ui::{ElementContext, GlobalElementId, UiHost};
+use fret_ui::{ElementContext, GlobalElementId};
 
 use super::{ActiveTriggerBehavior, ActiveTriggerResponseInput};
 use crate::imui::ResponseExt;
@@ -7,8 +7,8 @@ use crate::imui::ResponseExt;
 mod context_menu;
 mod pressable;
 
-pub(super) fn populate_active_trigger_response<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn populate_active_trigger_response(
+    cx: &mut ElementContext<'_>,
     id: GlobalElementId,
     state: PressableState,
     behavior: &ActiveTriggerBehavior,

@@ -11,9 +11,9 @@ mod state;
 
 use std::sync::{Arc, Mutex};
 
-use fret_ui::action::{ActionCx, UiActionHost};
+use fret_ui::action::ActionCx;
 use fret_ui::element::{AnyElement, Length, PressableA11y, PressableProps};
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 
 use super::EditorDensity;
 use behavior::install_drag_value_core_behavior;
@@ -97,9 +97,9 @@ impl DragValueCoreResponse {
 #[derive(Clone)]
 pub struct DragValueCore<T> {
     value: T,
-    on_change_live: Arc<dyn Fn(&mut dyn UiActionHost, ActionCx, T) + 'static>,
-    on_commit: Option<Arc<dyn Fn(&mut dyn UiActionHost, ActionCx) + 'static>>,
-    on_cancel: Option<Arc<dyn Fn(&mut dyn UiActionHost, ActionCx) + 'static>>,
+    on_change_live: Arc<dyn for<'a> Fn(&mut ActionCx<'a>, T) + 'static>,
+    on_commit: Option<Arc<dyn for<'a> Fn(&mut ActionCx<'a>) + 'static>>,
+    on_cancel: Option<Arc<dyn for<'a> Fn(&mut ActionCx<'a>) + 'static>>,
     a11y_label: Option<Arc<str>>,
     options: DragValueCoreOptions,
 }
@@ -110,7 +110,7 @@ where
 {
     pub fn new(
         value: T,
-        on_change_live: Arc<dyn Fn(&mut dyn UiActionHost, ActionCx, T) + 'static>,
+        on_change_live: Arc<dyn for<'a> Fn(&mut ActionCx<'a>, T) + 'static>,
     ) -> Self {
         Self {
             value,
@@ -124,7 +124,7 @@ where
 
     pub fn on_commit(
         mut self,
-        on_commit: Option<Arc<dyn Fn(&mut dyn UiActionHost, ActionCx) + 'static>>,
+        on_commit: Option<Arc<dyn for<'a> Fn(&mut ActionCx<'a>) + 'static>>,
     ) -> Self {
         self.on_commit = on_commit;
         self
@@ -132,7 +132,7 @@ where
 
     pub fn on_cancel(
         mut self,
-        on_cancel: Option<Arc<dyn Fn(&mut dyn UiActionHost, ActionCx) + 'static>>,
+        on_cancel: Option<Arc<dyn for<'a> Fn(&mut ActionCx<'a>) + 'static>>,
     ) -> Self {
         self.on_cancel = on_cancel;
         self
@@ -149,10 +149,10 @@ where
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(
+    pub fn into_element(
         self,
-        cx: &mut ElementContext<'_, H>,
-        children: impl FnOnce(&mut ElementContext<'_, H>, DragValueCoreResponse) -> Vec<AnyElement>,
+        cx: &mut ElementContext<'_>,
+        children: impl FnOnce(&mut ElementContext<'_>, DragValueCoreResponse) -> Vec<AnyElement>,
     ) -> AnyElement {
         let theme = Theme::global(&*cx.app);
         let density = EditorDensity::resolve(theme);

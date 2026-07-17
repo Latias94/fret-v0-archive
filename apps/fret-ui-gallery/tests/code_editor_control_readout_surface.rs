@@ -70,7 +70,7 @@ fn code_editor_header_state_readouts_use_single_line_control_readout() {
     );
     assert_contains_compact(
         &status_bar,
-        "vec![text_roles::chrome_readout_text(cx, status_last_action_text.clone())]",
+        "vec![text_roles::chrome_readout_text(cx, status_last_action_text.clone(),)]",
     );
     assert_contains_compact(
         &render_flow,

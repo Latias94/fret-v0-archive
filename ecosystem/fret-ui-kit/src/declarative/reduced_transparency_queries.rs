@@ -1,11 +1,11 @@
-use fret_ui::{ElementContext, Invalidation, UiHost};
+use fret_ui::{ElementContext, Invalidation};
 
 /// Returns a policy-friendly reduced-transparency boolean (ADR 0246).
 ///
 /// When the environment value is unknown/unavailable, `default_when_unknown` is returned.
 #[track_caller]
-pub fn prefers_reduced_transparency<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn prefers_reduced_transparency(
+    cx: &mut ElementContext<'_>,
     invalidation: Invalidation,
     default_when_unknown: bool,
 ) -> bool {

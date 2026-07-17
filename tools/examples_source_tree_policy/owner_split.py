@@ -6,9 +6,9 @@ from typing import Any, Callable, Literal
 
 COMPONENTS_GALLERY_OWNER_SPLIT_REQUIRED = [
     "impl ComponentsGalleryWindowState {",
-    "fn selected_theme_preset(&self, app: &App) -> Option<Arc<str>> {",
+    "fn selected_theme_preset(&self, app: &Application) -> Option<Arc<str>> {",
     "app.models().get_cloned(&self.theme_preset).flatten()",
-    "fn overlays_open(&self, app: &App) -> bool {",
+    "fn overlays_open(&self, app: &Application) -> bool {",
     "app.models().get_copied(&self.select_open).unwrap_or(false)",
     "app.models().get_copied(&self.cmdk_open).unwrap_or(false)",
     "let preset = state.selected_theme_preset(app);",

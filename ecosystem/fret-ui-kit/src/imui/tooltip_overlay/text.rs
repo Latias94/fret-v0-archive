@@ -1,15 +1,12 @@
 use std::sync::Arc;
 
 use fret_authoring::UiWriter;
+use fret_ui::ElementContext;
 use fret_ui::element::AnyElement;
-use fret_ui::{ElementContext, UiHost};
 
 use crate::imui::{ResponseExt, TooltipOptions, UiWriterImUiFacadeExt};
 
-pub(in crate::imui) fn tooltip_text_with_options<
-    H: UiHost,
-    W: UiWriterImUiFacadeExt<H> + ?Sized,
->(
+pub(in crate::imui) fn tooltip_text_with_options<H, W: UiWriterImUiFacadeExt<H> + ?Sized>(
     ui: &mut W,
     id: &str,
     trigger: ResponseExt,
@@ -22,8 +19,8 @@ pub(in crate::imui) fn tooltip_text_with_options<
     })
 }
 
-pub(super) fn tooltip_body_text<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn tooltip_body_text(
+    cx: &mut ElementContext<'_>,
     text: impl Into<Arc<str>>,
 ) -> AnyElement {
     crate::declarative::text::text_compact_paragraph(cx, text)

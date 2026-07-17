@@ -3,7 +3,7 @@ use super::*;
 #[test]
 fn virtual_list_scroll_offsets_apply_in_semantics_snapshot() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -16,7 +16,7 @@ fn virtual_list_scroll_offsets_apply_in_semantics_snapshot() {
     let mut text = FakeTextService::default();
 
     fn build_list(
-        cx: &mut ElementContext<'_, TestHost>,
+        cx: &mut ElementContext<'_>,
         scroll_handle: &crate::scroll::VirtualListScrollHandle,
     ) -> crate::element::AnyElement {
         let mut layout = crate::element::LayoutStyle::default();

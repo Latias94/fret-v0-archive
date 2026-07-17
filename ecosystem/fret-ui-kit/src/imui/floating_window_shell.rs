@@ -1,14 +1,14 @@
 use fret_core::Size;
 use fret_ui::element::AnyElement;
-use fret_ui::{ElementContext, GlobalElementId, UiHost};
+use fret_ui::{ElementContext, GlobalElementId};
 
 mod body;
 mod props;
 
 use props::window_frame_props;
 
-pub(super) fn floating_window_shell_element<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn floating_window_shell_element(
+    cx: &mut ElementContext<'_>,
     window_id: GlobalElementId,
     title_bar_row: AnyElement,
     content: AnyElement,

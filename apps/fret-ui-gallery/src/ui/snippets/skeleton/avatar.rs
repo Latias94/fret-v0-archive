@@ -6,7 +6,7 @@ use fret_ui::element::SemanticsDecoration;
 use fret_ui_kit::IntoUiElement;
 use fret_ui_shadcn::{facade as shadcn, prelude::*};
 
-fn round<H: UiHost>(size: f32) -> impl IntoUiElement<H> + use<H> {
+fn round(size: f32) -> impl IntoUiElement + use<> {
     shadcn::Skeleton::new()
         .refine_style(ChromeRefinement::default().rounded(Radius::Full))
         .refine_layout(

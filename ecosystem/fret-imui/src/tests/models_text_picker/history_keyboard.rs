@@ -1,8 +1,8 @@
 use super::*;
 
 fn assert_history_active_descendant(
-    ui: &mut UiTree<TestHost>,
-    app: &mut TestHost,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut FakeTextService,
     bounds: Rect,
     expected_option_test_id: &str,
@@ -48,7 +48,7 @@ fn input_text_history_picker_keyboard_navigation_wraps_up_to_last_candidate() {
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
 
@@ -61,7 +61,7 @@ fn input_text_history_picker_keyboard_navigation_wraps_up_to_last_candidate() {
     let picked_index = Rc::new(Cell::new(None::<usize>));
     let picked = Rc::new(RefCell::new(None::<Arc<str>>));
 
-    let render = |cx: &mut ElementContext<'_, TestHost>,
+    let render = |cx: &mut ElementContext<'_>,
                   picked_index_out: &Rc<Cell<Option<usize>>>,
                   picked_out: &Rc<RefCell<Option<Arc<str>>>>| {
         crate::imui_raw(cx, |ui| {
@@ -103,7 +103,7 @@ fn input_text_history_picker_keyboard_navigation_wraps_up_to_last_candidate() {
     );
     click_at(&mut ui, &mut app, &mut services, input);
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let picked_index_out = picked_index.clone();
     let picked_out = picked.clone();
     let _root = run_frame(
@@ -122,7 +122,7 @@ fn input_text_history_picker_keyboard_navigation_wraps_up_to_last_candidate() {
         KeyCode::ArrowDown,
         Modifiers::default(),
     );
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let picked_index_out = picked_index.clone();
     let picked_out = picked.clone();
     let _root = run_frame(
@@ -134,7 +134,7 @@ fn input_text_history_picker_keyboard_navigation_wraps_up_to_last_candidate() {
         "imui-input-text-history-picker-keyboard",
         |cx| render(cx, &picked_index_out, &picked_out),
     );
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let picked_index_out = picked_index.clone();
     let picked_out = picked.clone();
     let _root = run_frame(
@@ -160,7 +160,7 @@ fn input_text_history_picker_keyboard_navigation_wraps_up_to_last_candidate() {
         KeyCode::ArrowUp,
         Modifiers::default(),
     );
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let picked_index_out = picked_index.clone();
     let picked_out = picked.clone();
     let _root = run_frame(
@@ -172,7 +172,7 @@ fn input_text_history_picker_keyboard_navigation_wraps_up_to_last_candidate() {
         "imui-input-text-history-picker-keyboard",
         |cx| render(cx, &picked_index_out, &picked_out),
     );
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let picked_index_out = picked_index.clone();
     let picked_out = picked.clone();
     let _root = run_frame(
@@ -198,7 +198,7 @@ fn input_text_history_picker_keyboard_navigation_wraps_up_to_last_candidate() {
         KeyCode::NumpadEnter,
         Modifiers::default(),
     );
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let picked_index_out = picked_index.clone();
     let picked_out = picked.clone();
     let _root = run_frame(

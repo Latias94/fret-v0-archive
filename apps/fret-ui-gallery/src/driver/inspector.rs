@@ -1,6 +1,6 @@
-use fret_app::{App, Model};
+use fret_runtime::{Application, Model};
 use fret_core::{AppWindowId, Point};
-use fret_ui::action::{ActionCx, PointerDownCx, PointerMoveCx, UiPointerActionHost};
+use fret_ui::action::{ActionCx, PointerDownCx, PointerMoveCx};
 use fret_ui::element::AnyElement;
 use fret_ui::{ElementContext, Invalidation, UiTree};
 use std::sync::Arc;
@@ -8,7 +8,7 @@ use std::sync::Arc;
 use super::status_bar;
 
 pub(super) fn wrap_content_if_enabled(
-    cx: &mut ElementContext<'_, App>,
+    cx: &mut ElementContext<'_>,
     inspector_enabled: &Model<bool>,
     inspector_last_pointer: &Model<Option<Point>>,
     content: Vec<AnyElement>,
@@ -29,11 +29,11 @@ pub(super) fn wrap_content_if_enabled(
     let on_pointer_move = {
         let inspector_last_pointer = inspector_last_pointer.clone();
         Arc::new(
-            move |host: &mut dyn UiPointerActionHost, cx: ActionCx, mv: PointerMoveCx| {
-                let _ = host.models_mut().update(&inspector_last_pointer, |v| {
+            move |host: &mut fret_ui::action::PointerActionCx<'_>, mv: PointerMoveCx| {
+                let _ = host.update_model(&inspector_last_pointer, |v| {
                     *v = Some(mv.position);
                 });
-                host.request_redraw(cx.window);
+                host.request_redraw();
                 false
             },
         )
@@ -41,11 +41,11 @@ pub(super) fn wrap_content_if_enabled(
     let on_pointer_down = {
         let inspector_last_pointer = inspector_last_pointer.clone();
         Arc::new(
-            move |host: &mut dyn UiPointerActionHost, cx: ActionCx, down: PointerDownCx| {
-                let _ = host.models_mut().update(&inspector_last_pointer, |v| {
+            move |host: &mut fret_ui::action::PointerActionCx<'_>, down: PointerDownCx| {
+                let _ = host.update_model(&inspector_last_pointer, |v| {
                     *v = Some(down.position);
                 });
-                host.request_redraw(cx.window);
+                host.request_redraw();
                 false
             },
         )
@@ -59,8 +59,8 @@ pub(super) fn wrap_content_if_enabled(
 }
 
 pub(super) fn compute_inspector_status(
-    app: &mut App,
-    ui: &UiTree<App>,
+    app: &mut Application,
+    ui: &UiTree,
     window: AppWindowId,
     pointer: Option<Point>,
 ) -> status_bar::InspectorStatus {

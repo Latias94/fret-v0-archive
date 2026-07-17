@@ -12,7 +12,7 @@ fn identity_diagnostics_record_imui_unkeyed_reorder() {
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     let mut services = FakeTextService::default();
     let orders: [Vec<u64>; 2] = [vec![1, 2, 3], vec![3, 2, 1]];
     let mut root: Option<NodeId> = None;
@@ -39,7 +39,7 @@ fn identity_diagnostics_record_imui_unkeyed_reorder() {
         if frame == 0 {
             ui.set_root(root_node);
         }
-        app.advance_frame();
+        advance_app_frame(&mut app);
     }
 
     let warnings = app.with_global_mut(fret_ui::elements::ElementRuntime::new, |runtime, _| {
@@ -80,7 +80,7 @@ fn identity_diagnostics_record_imui_duplicate_keyed_list_item_hash() {
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     let mut services = FakeTextService::default();
     let items = vec![10_u64, 20, 30];
 

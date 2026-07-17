@@ -39,10 +39,8 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                     )
                     .on_checked_change({
                         let state = state.clone();
-                        move |host, _action_cx, checked| {
-                            let _ = host
-                                .models_mut()
-                                .update(&state, |st| st.view_bookmarks_bar = checked);
+                        move |host, checked| {
+                            let _ = host.update_model(&state, |st| st.view_bookmarks_bar = checked);
                         }
                     })
                     .action(CommandId::new(
@@ -55,10 +53,8 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                     )
                     .on_checked_change({
                         let state = state.clone();
-                        move |host, _action_cx, checked| {
-                            let _ = host
-                                .models_mut()
-                                .update(&state, |st| st.view_full_urls = checked);
+                        move |host, checked| {
+                            let _ = host.update_model(&state, |st| st.view_full_urls = checked);
                         }
                     })
                     .action(CommandId::new("ui_gallery.menubar.checkbox.view_full_urls"))
@@ -94,10 +90,8 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                 )
                 .on_checked_change({
                     let state = state.clone();
-                    move |host, _action_cx, checked| {
-                        let _ = host
-                            .models_mut()
-                            .update(&state, |st| st.format_strikethrough = checked);
+                    move |host, checked| {
+                        let _ = host.update_model(&state, |st| st.format_strikethrough = checked);
                     }
                 })
                 .action(CommandId::new(
@@ -107,10 +101,8 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                 shadcn::MenubarCheckboxItem::from_checked(state_now.format_code, "Code")
                     .on_checked_change({
                         let state = state.clone();
-                        move |host, _action_cx, checked| {
-                            let _ = host
-                                .models_mut()
-                                .update(&state, |st| st.format_code = checked);
+                        move |host, checked| {
+                            let _ = host.update_model(&state, |st| st.format_code = checked);
                         }
                     })
                     .action(CommandId::new("ui_gallery.menubar.checkbox.format_code"))
@@ -121,10 +113,8 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                 )
                 .on_checked_change({
                     let state = state.clone();
-                    move |host, _action_cx, checked| {
-                        let _ = host
-                            .models_mut()
-                            .update(&state, |st| st.format_superscript = checked);
+                    move |host, checked| {
+                        let _ = host.update_model(&state, |st| st.format_superscript = checked);
                     }
                 })
                 .action(CommandId::new(

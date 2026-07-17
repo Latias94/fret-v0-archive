@@ -3,10 +3,9 @@ use std::sync::Arc;
 use fret_genui_core::props::{PropResolutionContext, ResolvedProps, resolve_action_param};
 use fret_genui_core::render::GenUiRenderScope;
 use fret_runtime::CommandId;
-use fret_ui::action::OnActivate;
+use fret_ui::ElementContext;
+use fret_ui::action::{ActionCx, OnActivate};
 use fret_ui::element::AnyElement;
-use fret_ui::{ElementContext, UiHost};
-use fret_ui_kit::IntoUiElement;
 use fret_ui_shadcn::facade as shadcn;
 use serde_json::{Map, Value};
 
@@ -32,8 +31,7 @@ fn resolve_params_for_state(params: Map<String, Value>, state: &Value) -> Value 
 }
 
 fn emit_action_from_ui_hook(
-    host: &mut dyn fret_ui::action::UiActionHost,
-    cx: fret_ui::action::ActionCx,
+    cx: &mut ActionCx<'_>,
     scope: &GenUiRenderScope,
     element_key: Arc<str>,
     event: &'static str,
@@ -45,12 +43,11 @@ fn emit_action_from_ui_hook(
     let auto_apply = scope.auto_apply_standard_actions;
 
     let state_snapshot: Value = state_model
-        .and_then(|m| host.models_mut().read(m, Clone::clone).ok())
+        .and_then(|model| cx.read_model(model, Clone::clone))
         .unwrap_or(Value::Null);
 
     let params = resolve_params_for_state(params, &state_snapshot);
     ShadcnResolver::emit_action_invocation_action(
-        host,
         cx,
         queue,
         state_model,
@@ -63,9 +60,9 @@ fn emit_action_from_ui_hook(
 }
 
 impl ShadcnResolver {
-    pub(super) fn render_tooltip<H: UiHost>(
+    pub(super) fn render_tooltip(
         &mut self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         resolved_props: &serde_json::Map<String, Value>,
         children: Vec<AnyElement>,
     ) -> AnyElement {
@@ -95,9 +92,9 @@ impl ShadcnResolver {
         shadcn::Tooltip::new(cx, trigger, content_el).into_element(cx)
     }
 
-    pub(super) fn render_popover<H: UiHost>(
+    pub(super) fn render_popover(
         &mut self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         resolved_props: &serde_json::Map<String, Value>,
         children: Vec<AnyElement>,
     ) -> AnyElement {
@@ -114,9 +111,9 @@ impl ShadcnResolver {
         shadcn::Popover::new(cx, trigger, content).into_element(cx)
     }
 
-    pub(super) fn render_dropdown_menu<H: UiHost>(
+    pub(super) fn render_dropdown_menu(
         &mut self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         key: &fret_genui_core::spec::ElementKey,
         props: &ResolvedProps,
     ) -> AnyElement {
@@ -201,9 +198,8 @@ impl ShadcnResolver {
                             let element_key = element_key.clone();
                             let action_for_hook = action.clone();
                             let params_for_hook = params.clone();
-                            let on_activate: OnActivate = Arc::new(move |host, acx, _reason| {
+                            let on_activate: OnActivate = Arc::new(move |acx, _reason| {
                                 emit_action_from_ui_hook(
-                                    host,
                                     acx,
                                     &scope,
                                     element_key.clone(),
@@ -223,9 +219,9 @@ impl ShadcnResolver {
         )
     }
 
-    pub(super) fn render_dialog<H: UiHost>(
+    pub(super) fn render_dialog(
         &mut self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         resolved_props: &serde_json::Map<String, Value>,
         children: Vec<AnyElement>,
     ) -> AnyElement {
@@ -266,9 +262,9 @@ impl ShadcnResolver {
         )
     }
 
-    pub(super) fn render_drawer<H: UiHost>(
+    pub(super) fn render_drawer(
         &mut self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         resolved_props: &serde_json::Map<String, Value>,
         children: Vec<AnyElement>,
     ) -> AnyElement {

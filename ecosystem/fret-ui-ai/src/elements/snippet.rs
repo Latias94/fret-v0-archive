@@ -6,12 +6,11 @@ use fret_core::{
     AttributedText, ClipboardAccessError, Color, Edges, FontId, FontWeight, Px, SemanticsRole,
     TextOverflow, TextSpan, TextStyle, TextWrap,
 };
-use fret_runtime::Effect;
 use fret_ui::element::{
     AnyElement, ContainerProps, LayoutStyle, Length, PressableProps, SelectableTextProps,
     SizeStyle, TextProps,
 };
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 use fret_ui_kit::declarative::chrome::centered_fixed_chrome_pressable_with_id_props;
 use fret_ui_kit::declarative::icon as decl_icon;
 use fret_ui_kit::declarative::style as decl_style;
@@ -46,7 +45,7 @@ struct SnippetLocalState {
     context: Option<SnippetContext>,
 }
 
-pub fn use_snippet_context<H: UiHost>(cx: &ElementContext<'_, H>) -> Option<SnippetContext> {
+pub fn use_snippet_context(cx: &ElementContext<'_>) -> Option<SnippetContext> {
     cx.inherited_state::<SnippetLocalState>()
         .and_then(|st| st.context.clone())
 }
@@ -117,7 +116,7 @@ impl Snippet {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let Snippet {
             code: _,
             children,
@@ -154,10 +153,10 @@ impl Snippet {
         el.attach_semantics(semantics)
     }
 
-    pub fn into_element_with_children<H: UiHost>(
+    pub fn into_element_with_children(
         self,
-        cx: &mut ElementContext<'_, H>,
-        children: impl FnOnce(&mut ElementContext<'_, H>) -> Vec<AnyElement>,
+        cx: &mut ElementContext<'_>,
+        children: impl FnOnce(&mut ElementContext<'_>) -> Vec<AnyElement>,
     ) -> AnyElement {
         if let Some(code) = self.code.clone() {
             cx.root_state(SnippetLocalState::default, |st| {
@@ -195,7 +194,7 @@ impl SnippetAddon {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
         let pad_x = theme
             .metric_by_key("component.input.padding_x")
@@ -248,7 +247,7 @@ impl SnippetText {
         Self { text: text.into() }
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
         let pad_left = fret_ui_kit::MetricRef::space(Space::N2).resolve(&theme);
 
@@ -308,7 +307,7 @@ impl SnippetInput {
         Self { code: None }
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
 
         let pad_x = theme
@@ -372,18 +371,9 @@ impl SnippetInput {
 pub struct SnippetCopyButton {
     code: Option<Arc<str>>,
     children: Vec<AnyElement>,
-    on_copy: Option<
-        Arc<dyn Fn(&mut dyn fret_ui::action::UiActionHost, fret_ui::action::ActionCx) + 'static>,
-    >,
-    on_error: Option<
-        Arc<
-            dyn Fn(
-                    &mut dyn fret_ui::action::UiActionHost,
-                    fret_ui::action::ActionCx,
-                    ClipboardAccessError,
-                ) + 'static,
-        >,
-    >,
+    on_copy: Option<Arc<dyn for<'a> Fn(&mut fret_ui::action::ActionCx<'a>) + 'static>>,
+    on_error:
+        Option<Arc<dyn Fn(&mut fret_ui::action::ActionCx<'_>, ClipboardAccessError) + 'static>>,
     timeout: Duration,
     test_id: Option<Arc<str>>,
     copied_marker_test_id: Option<Arc<str>>,
@@ -438,9 +428,7 @@ impl SnippetCopyButton {
     /// Called after clipboard write completion succeeds.
     pub fn on_copy(
         mut self,
-        on_copy: Arc<
-            dyn Fn(&mut dyn fret_ui::action::UiActionHost, fret_ui::action::ActionCx) + 'static,
-        >,
+        on_copy: Arc<dyn for<'a> Fn(&mut fret_ui::action::ActionCx<'a>) + 'static>,
     ) -> Self {
         self.on_copy = Some(on_copy);
         self
@@ -449,13 +437,7 @@ impl SnippetCopyButton {
     /// Called after clipboard write completion fails.
     pub fn on_error(
         mut self,
-        on_error: Arc<
-            dyn Fn(
-                    &mut dyn fret_ui::action::UiActionHost,
-                    fret_ui::action::ActionCx,
-                    ClipboardAccessError,
-                ) + 'static,
-        >,
+        on_error: Arc<dyn Fn(&mut fret_ui::action::ActionCx<'_>, ClipboardAccessError) + 'static>,
     ) -> Self {
         self.on_error = Some(on_error);
         self
@@ -476,7 +458,7 @@ impl SnippetCopyButton {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
         let feedback = cx.slot_state(ClipboardCopyFeedbackRef::default, |st| st.clone());
 
@@ -498,12 +480,12 @@ impl SnippetCopyButton {
                 id,
                 Arc::new({
                     let feedback = feedback.clone();
-                    move |host, action_cx, token| {
+                    move |host, token| {
                         if !handle_reset_timer(&feedback, token) {
                             return false;
                         }
-                        host.notify(action_cx);
-                        host.request_redraw(action_cx.window);
+                        host.notify();
+                        host.request_redraw();
                         true
                     }
                 }),
@@ -513,33 +495,26 @@ impl SnippetCopyButton {
                 let feedback = feedback.clone();
                 let on_copy = on_copy.clone();
                 let on_error = on_error.clone();
-                Arc::new(move |host, action_cx, token, outcome| {
+                Arc::new(move |host, token, outcome| {
                     let Some(result) =
-                        finish_request(&feedback, token, outcome, || host.next_timer_token())
+                        finish_request(&feedback, token, outcome, |prev_reset, succeeded| {
+                            if let Some(prev_reset) = prev_reset {
+                                host.cancel_timer(prev_reset);
+                            }
+                            succeeded.then(|| host.set_timer(timeout, None))
+                        })
                     else {
                         return false;
                     };
-
-                    if let Some(prev_reset) = result.prev_reset {
-                        host.push_effect(Effect::CancelTimer { token: prev_reset });
-                    }
-                    if let Some(reset_token) = result.next_reset {
-                        host.push_effect(Effect::SetTimer {
-                            window: Some(action_cx.window),
-                            token: reset_token,
-                            after: timeout,
-                            repeat: None,
-                        });
-                    }
                     if let Some(error) = result.error {
                         if let Some(on_error) = on_error.as_ref() {
-                            on_error(host, action_cx, error);
+                            on_error(host, error);
                         }
                     } else if let Some(on_copy) = on_copy.as_ref() {
-                        on_copy(host, action_cx);
+                        on_copy(host);
                     }
-                    host.notify(action_cx);
-                    host.request_redraw(action_cx.window);
+                    host.notify();
+                    host.request_redraw();
                     true
                 })
             });
@@ -547,19 +522,12 @@ impl SnippetCopyButton {
             cx.pressable_on_activate({
                 let code = code.clone();
                 let feedback = feedback.clone();
-                Arc::new(move |host, action_cx, _reason| {
-                    let Some(request) = begin_request(&feedback, || host.next_clipboard_token())
-                    else {
-                        return;
-                    };
-
-                    if let Some(prev_reset) = request.prev_reset {
-                        host.push_effect(Effect::CancelTimer { token: prev_reset });
-                    }
-                    host.push_effect(Effect::ClipboardWriteText {
-                        window: action_cx.window,
-                        token: request.clipboard_token,
-                        text: code.to_string(),
+                Arc::new(move |host, _reason| {
+                    let _ = begin_request(&feedback, |prev_reset| {
+                        if let Some(prev_reset) = prev_reset {
+                            host.cancel_timer(prev_reset);
+                        }
+                        host.write_clipboard_text(code.to_string())
                     });
                 })
             });
@@ -676,8 +644,8 @@ impl SnippetCopyButton {
 mod tests {
     use super::*;
 
-    use fret_app::App;
     use fret_core::{AppWindowId, Point, Rect, Size};
+    use fret_runtime::Application;
     use fret_ui::element::ElementKind;
 
     fn bounds() -> Rect {
@@ -725,7 +693,7 @@ mod tests {
     #[test]
     fn snippet_children_can_consume_inherited_code_context() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let element =
             fret_ui::elements::with_element_cx(&mut app, window, bounds(), "test", |cx| {
@@ -762,7 +730,7 @@ mod tests {
     #[test]
     fn snippet_copy_button_accepts_custom_children() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let element =
             fret_ui::elements::with_element_cx(&mut app, window, bounds(), "test", |cx| {

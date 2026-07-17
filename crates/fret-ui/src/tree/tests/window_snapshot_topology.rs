@@ -5,7 +5,7 @@ fn pending_declarative_snapshot_commit_uses_child_edges_under_stale_parent_point
     let mut app = crate::test_host::TestHost::new();
     app.set_global(fret_runtime::PlatformCapabilities::default());
 
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(AppWindowId::default());
 
     let root = ui.create_node(TestStack);

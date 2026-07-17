@@ -2,7 +2,7 @@ use fret_core::{Point, Px, Transform2D};
 use fret_ui::element::{
     AnyElement, ContainerProps, LayoutStyle, Length, Overflow, VisualTransformProps,
 };
-use fret_ui::{ElementContext, Invalidation, UiHost};
+use fret_ui::{ElementContext, Invalidation};
 use fret_ui_kit::declarative::reduced_motion_queries;
 use fret_ui_kit::declarative::scheduling::set_continuous_frames;
 
@@ -42,14 +42,14 @@ impl Default for MarqueeProps {
     }
 }
 
-pub fn marquee<H: UiHost, I, T>(
-    cx: &mut ElementContext<'_, H>,
+pub fn marquee<I, T>(
+    cx: &mut ElementContext<'_>,
     props: MarqueeProps,
-    children: impl FnOnce(&mut ElementContext<'_, H>) -> I,
+    children: impl FnOnce(&mut ElementContext<'_>) -> I,
 ) -> AnyElement
 where
     I: IntoIterator<Item = T>,
-    T: fret_ui_kit::IntoUiElement<H>,
+    T: fret_ui_kit::IntoUiElement,
 {
     let prefers_reduced_motion =
         reduced_motion_queries::prefers_reduced_motion(cx, Invalidation::Paint, false);

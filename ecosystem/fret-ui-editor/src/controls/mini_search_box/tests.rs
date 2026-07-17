@@ -1,5 +1,5 @@
-use fret_app::App;
 use fret_core::{AppWindowId, Point, Px, Rect, Size};
+use fret_runtime::Application as App;
 use fret_ui::element::{AnyElement, ElementKind};
 use fret_ui::elements::with_element_cx;
 

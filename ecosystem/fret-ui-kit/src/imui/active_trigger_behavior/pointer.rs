@@ -1,5 +1,5 @@
 use fret_runtime::Model;
-use fret_ui::{ElementContext, UiHost};
+use fret_ui::ElementContext;
 
 use super::ActiveTriggerBehaviorOptions;
 use crate::imui::interaction_runtime::{ImUiActiveItemState, ImUiLifecycleSessionState};
@@ -7,8 +7,8 @@ use crate::imui::interaction_runtime::{ImUiActiveItemState, ImUiLifecycleSession
 mod down;
 mod up;
 
-pub(super) fn install_active_trigger_pointer_handlers<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn install_active_trigger_pointer_handlers(
+    cx: &mut ElementContext<'_>,
     active_item_model: Model<ImUiActiveItemState>,
     lifecycle_model: Model<ImUiLifecycleSessionState>,
     context_anchor_model: Model<Option<fret_core::Point>>,

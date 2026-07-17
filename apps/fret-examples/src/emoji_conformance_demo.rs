@@ -1,11 +1,11 @@
 use fret::advanced::view::{AppUiRenderRootState, render_root_with_app_ui};
 use fret::app::{AppLocalStateTxnExt as _, LocalState};
-use fret_app::{App, CommandId, Effect, WindowRequest};
 use fret_core::{AppWindowId, Event, FontId, Px, Rect, TextStyle, TextWrap, UiServices};
 use fret_launch::{
     FnDriver, WindowCreateSpec, WinitCommandContext, WinitEventContext, WinitHotReloadContext,
     WinitRenderContext, WinitRunnerConfig,
 };
+use fret_runtime::{Application, CommandId, Effect, WindowRequest};
 use fret_runtime::{FontCatalogCache, PlatformCapabilities};
 use fret_ui::UiTree;
 use fret_ui::declarative;
@@ -64,7 +64,7 @@ const EMOJI_CASES: &[EmojiCase] = &[
 ];
 
 pub struct EmojiConformanceWindowState {
-    ui: UiTree<App>,
+    ui: UiTree,
     app_ui_root: AppUiRenderRootState,
     locals: Option<EmojiConformanceLocals>,
 }
@@ -89,7 +89,7 @@ pub struct EmojiConformanceDriver;
 
 impl EmojiConformanceDriver {
     fn render(
-        app: &mut App,
+        app: &mut Application,
         services: &mut dyn UiServices,
         window: AppWindowId,
         state: &mut EmojiConformanceWindowState,
@@ -297,10 +297,10 @@ fn emoji_conformance_page<'a, Cx, C>(
     cx: &mut Cx,
     theme: fret_ui::ThemeSnapshot,
     card: C,
-) -> impl fret_ui_kit::IntoUiElement<App> + use<Cx, C>
+) -> impl fret_ui_kit::IntoUiElement + use<Cx, C>
 where
-    Cx: fret_ui::ElementContextAccess<'a, App>,
-    C: fret_ui_kit::IntoUiElement<App>,
+    Cx: fret_ui::ElementContextAccess<'a>,
+    C: fret_ui_kit::IntoUiElement,
 {
     ui::container(move |cx| {
         ui::single(
@@ -321,10 +321,10 @@ where
 
 fn create_window_state(
     _driver: &mut EmojiConformanceDriver,
-    _app: &mut App,
+    _app: &mut Application,
     window: AppWindowId,
 ) -> EmojiConformanceWindowState {
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     EmojiConformanceWindowState {
@@ -413,7 +413,7 @@ fn render(
 
 fn window_create_spec(
     _driver: &mut EmojiConformanceDriver,
-    _app: &mut App,
+    _app: &mut Application,
     _request: &fret_app::CreateWindowRequest,
 ) -> Option<WindowCreateSpec> {
     None
@@ -421,7 +421,7 @@ fn window_create_spec(
 
 fn window_created(
     _driver: &mut EmojiConformanceDriver,
-    _app: &mut App,
+    _app: &mut Application,
     _request: &fret_app::CreateWindowRequest,
     _new_window: AppWindowId,
 ) {
@@ -436,8 +436,8 @@ fn configure_fn_driver_hooks(
     hooks.window_created = Some(window_created);
 }
 
-pub fn build_app() -> App {
-    let mut app = App::new();
+pub fn build_app() -> Application {
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     shadcn::themes::apply_shadcn_new_york(
         &mut app,

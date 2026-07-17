@@ -1,6 +1,7 @@
 use std::any::Any;
 
 use fret_runtime::{Model, ModelStore};
+use fret_ui::action::ActionCx;
 use fret_ui_editor::controls::{
     DragValueOutcome, TextFieldOutcome, TransformEditAxisOutcome, VecEditAxisOutcome,
 };
@@ -10,17 +11,48 @@ use super::proof_helpers::{
     transform_edit_axis_outcome_label, vec_edit_axis_outcome_label,
 };
 
-pub(super) struct EditorProofModelOwner<'a> {
-    models: &'a mut ModelStore,
+pub(super) trait EditorProofModelAccess {
+    fn update<T: Any, R>(
+        &mut self,
+        model: &Model<T>,
+        update: impl FnOnce(&mut T) -> R,
+    ) -> Option<R>;
 }
 
-impl<'a> EditorProofModelOwner<'a> {
-    pub(super) fn new(models: &'a mut ModelStore) -> Self {
+impl EditorProofModelAccess for ModelStore {
+    fn update<T: Any, R>(
+        &mut self,
+        model: &Model<T>,
+        update: impl FnOnce(&mut T) -> R,
+    ) -> Option<R> {
+        ModelStore::update(self, model, update).ok()
+    }
+}
+
+impl EditorProofModelAccess for ActionCx<'_> {
+    fn update<T: Any, R>(
+        &mut self,
+        model: &Model<T>,
+        update: impl FnOnce(&mut T) -> R,
+    ) -> Option<R> {
+        self.update_model(model, update)
+    }
+}
+
+pub(super) struct EditorProofModelOwner<'a, M> {
+    models: &'a mut M,
+}
+
+impl<'a, M> EditorProofModelOwner<'a, M>
+where
+    M: EditorProofModelAccess,
+{
+    pub(super) fn new(models: &'a mut M) -> Self {
         Self { models }
     }
 
     fn update<T: Any, R>(&mut self, model: &Model<T>, f: impl FnOnce(&mut T) -> R) -> Option<R> {
-        self.models.update(model, f).ok()
+        self.models.update(model, f)
     }
 
     fn replace_string(&mut self, model: &Model<String>, next_value: &str) -> bool {

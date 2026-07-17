@@ -1,11 +1,11 @@
 use super::*;
 
 use crate::UiTree;
-use crate::test_host::TestHost;
 use crate::widget::Widget;
 use fret_core::{
     AppWindowId, Event, ImeEvent, Point, Px, Rect, Size, TextConstraints, TextMetrics, TextService,
 };
+use fret_runtime::Application;
 use fret_runtime::{CommandId, Effect, PlatformCapabilities, TextInteractionSettings};
 use std::sync::Arc;
 
@@ -20,12 +20,12 @@ impl RenderTransformWrapper {
     }
 }
 
-impl Widget<TestHost> for RenderTransformWrapper {
+impl Widget for RenderTransformWrapper {
     fn render_transform(&self, _bounds: Rect) -> Option<fret_core::Transform2D> {
         Some(self.transform)
     }
 
-    fn layout(&mut self, cx: &mut crate::widget::LayoutCx<'_, TestHost>) -> Size {
+    fn layout(&mut self, cx: &mut crate::widget::LayoutCx<'_>) -> Size {
         let Some(&child) = cx.children.first() else {
             return Size::default();
         };
@@ -167,13 +167,13 @@ impl fret_core::MaterialService for IndexRecordingTextService {
 }
 
 fn event_cx<'a>(
-    app: &'a mut TestHost,
+    app: &'a mut Application,
     services: &'a mut dyn fret_core::UiServices,
     node: fret_core::NodeId,
     window: fret_core::AppWindowId,
     bounds: Rect,
     prevented_default_actions: &'a mut fret_runtime::DefaultActionSet,
-) -> crate::widget::EventCx<'a, TestHost> {
+) -> crate::widget::EventCx<'a> {
     crate::widget::EventCx {
         app,
         services,
@@ -211,12 +211,12 @@ fn event_cx<'a>(
 }
 
 fn command_cx<'a>(
-    app: &'a mut TestHost,
+    app: &'a mut Application,
     services: &'a mut dyn fret_core::UiServices,
-    tree: &'a mut UiTree<TestHost>,
+    tree: &'a mut UiTree,
     node: fret_core::NodeId,
     window: fret_core::AppWindowId,
-) -> crate::widget::CommandCx<'a, TestHost> {
+) -> crate::widget::CommandCx<'a> {
     crate::widget::CommandCx {
         app,
         services,
@@ -246,7 +246,7 @@ fn text_input_hover_sets_text_cursor_effect() {
     let root = ui.create_node(TextInput::new());
     ui.set_root(root);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut text = FakeTextService::default();
 
@@ -257,7 +257,7 @@ fn text_input_hover_sets_text_cursor_effect() {
         Size::new(Px(200.0), Px(40.0)),
         1.0,
     );
-    let _ = app.take_effects();
+    let _ = app.flush_effects();
 
     ui.dispatch_event(
         &mut app,
@@ -271,7 +271,7 @@ fn text_input_hover_sets_text_cursor_effect() {
         }),
     );
 
-    let effects = app.take_effects();
+    let effects = app.flush_effects();
     assert!(
         effects.iter().any(|e| matches!(
             e,
@@ -296,12 +296,12 @@ fn text_input_obscures_paint_text_when_requested() {
     ui.set_root(root);
     ui.set_focus(Some(root));
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
 
     ui.layout_all(&mut app, &mut services, bounds, 1.0);
-    let _ = app.take_effects();
+    let _ = app.flush_effects();
 
     let mut scene = fret_core::Scene::default();
     ui.paint_all(&mut app, &mut services, bounds, &mut scene, 1.0);
@@ -326,12 +326,12 @@ fn text_input_obscure_text_maps_caret_queries_to_paint_indices() {
     ui.set_root(root);
     ui.set_focus(Some(root));
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = IndexRecordingTextService::default();
 
     ui.layout_all(&mut app, &mut services, bounds, 1.0);
-    let _ = app.take_effects();
+    let _ = app.flush_effects();
 
     let mut scene = fret_core::Scene::default();
     ui.paint_all(&mut app, &mut services, bounds, &mut scene, 1.0);
@@ -349,7 +349,7 @@ fn text_input_insert_filter_transforms_text_input_before_insert() {
     let node = fret_core::NodeId::default();
     let bounds = Rect::new(Point::new(Px(0.0), Px(0.0)), Size::new(Px(200.0), Px(40.0)));
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
     let mut prevented_default_actions = fret_runtime::DefaultActionSet::default();
@@ -382,7 +382,7 @@ fn text_input_insert_filter_applies_after_single_line_clipboard_normalization() 
     let node = fret_core::NodeId::default();
     let bounds = Rect::new(Point::new(Px(0.0), Px(0.0)), Size::new(Px(200.0), Px(40.0)));
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
     let mut prevented_default_actions = fret_runtime::DefaultActionSet::default();
@@ -435,12 +435,12 @@ fn right_click_focuses_and_preserves_selection_for_context_menus() {
     ui.set_root(input);
     ui.set_focus(None);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut text = ImeTextService::default();
 
     ui.layout_all(&mut app, &mut text, bounds, 1.0);
-    let _ = app.take_effects();
+    let _ = app.flush_effects();
 
     ui.dispatch_event(
         &mut app,
@@ -509,7 +509,7 @@ fn text_input_double_click_selection_respects_text_boundary_mode() {
     let node = fret_core::NodeId::default();
     let bounds = Rect::new(Point::new(Px(0.0), Px(0.0)), Size::new(Px(200.0), Px(40.0)));
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
     let mut prevented_default_actions = fret_runtime::DefaultActionSet::default();
@@ -589,7 +589,7 @@ fn text_input_command_availability_tracks_selection_and_clipboard_caps() {
     ui.set_root(node);
     ui.set_focus(Some(node));
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     let mut caps = PlatformCapabilities::default();
     caps.clipboard.text.read = true;
     caps.clipboard.text.write = true;
@@ -637,7 +637,7 @@ fn text_input_copy_clamps_out_of_range_selection_indices() {
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
 
@@ -653,7 +653,7 @@ fn text_input_copy_clamps_out_of_range_selection_indices() {
     );
 
     assert!(
-        app.take_effects()
+        app.flush_effects()
             .iter()
             .any(|e| matches!(e, Effect::ClipboardWriteText { text, .. } if text == "hello")),
         "expected edit.copy to clamp indices and copy the selected text"
@@ -674,7 +674,7 @@ fn text_input_renders_placeholder_when_empty() {
     let root = ui.create_node(input);
     ui.set_root(root);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut text = FakeTextService::default();
     let mut scene = fret_core::Scene::default();
@@ -730,7 +730,7 @@ fn text_input_draws_caret_when_focused_and_empty() {
     ui.set_root(root);
     ui.set_focus(Some(root));
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut text = FakeTextService::default();
 
@@ -782,7 +782,7 @@ fn text_input_caret_blinks_when_enabled() {
     ui.set_root(root);
     ui.set_focus(Some(root));
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     app.set_global(TextInteractionSettings {
         caret_blink: true,
@@ -797,7 +797,7 @@ fn text_input_caret_blinks_when_enabled() {
     ui.paint(&mut app, &mut text, root, bounds, &mut scene0, 1.0);
 
     let token0 = app
-        .take_effects()
+        .flush_effects()
         .into_iter()
         .find_map(|e| match e {
             Effect::SetTimer { token, .. } => Some(token),
@@ -815,7 +815,7 @@ fn text_input_caret_blinks_when_enabled() {
     );
 
     ui.dispatch_event(&mut app, &mut text, &Event::Timer { token: token0 });
-    let _ = app.take_effects();
+    let _ = app.flush_effects();
 
     let mut scene1 = fret_core::Scene::default();
     ui.paint(&mut app, &mut text, root, bounds, &mut scene1, 1.0);
@@ -862,7 +862,7 @@ fn text_input_blur_hides_caret_and_clears_preedit_before_refocus() {
     ui.set_root(root);
     ui.set_focus(Some(root));
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     app.set_global(TextInteractionSettings {
         caret_blink: true,
@@ -872,7 +872,7 @@ fn text_input_blur_hides_caret_and_clears_preedit_before_refocus() {
     let mut text = FakeTextService::default();
 
     ui.layout_all(&mut app, &mut text, bounds, 1.0);
-    let _ = app.take_effects();
+    let _ = app.flush_effects();
 
     ui.dispatch_event(
         &mut app,
@@ -886,7 +886,7 @@ fn text_input_blur_hides_caret_and_clears_preedit_before_refocus() {
     let mut focused_scene = fret_core::Scene::default();
     ui.paint_all(&mut app, &mut text, bounds, &mut focused_scene, 1.0);
 
-    let focused_effects = app.take_effects();
+    let focused_effects = app.flush_effects();
     let blink_token = focused_effects
         .iter()
         .find_map(|effect| match effect {
@@ -927,7 +927,7 @@ fn text_input_blur_hides_caret_and_clears_preedit_before_refocus() {
     let mut blur_scene = fret_core::Scene::default();
     ui.paint_all(&mut app, &mut text, bounds, &mut blur_scene, 1.0);
 
-    let blur_effects = app.take_effects();
+    let blur_effects = app.flush_effects();
     assert!(
         blur_effects.iter().any(|effect| matches!(
             effect,
@@ -957,7 +957,7 @@ fn text_input_blur_hides_caret_and_clears_preedit_before_refocus() {
 
     let mut refocus_scene = fret_core::Scene::default();
     ui.paint_all(&mut app, &mut text, bounds, &mut refocus_scene, 1.0);
-    let _ = app.take_effects();
+    let _ = app.flush_effects();
 
     let refocus_snapshot = app
         .global::<fret_runtime::WindowTextInputSnapshotService>()
@@ -1012,12 +1012,12 @@ fn text_input_draws_preedit_underline_when_composing() {
     ui.set_root(root);
     ui.set_focus(Some(root));
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut text = FakeTextService::default();
 
     ui.layout_all(&mut app, &mut text, bounds, 1.0);
-    let _ = app.take_effects();
+    let _ = app.flush_effects();
 
     ui.dispatch_event(
         &mut app,
@@ -1079,12 +1079,12 @@ fn text_input_draws_preedit_background_when_composing() {
     ui.set_root(root);
     ui.set_focus(Some(root));
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut text = FakeTextService::default();
 
     ui.layout_all(&mut app, &mut text, bounds, 1.0);
-    let _ = app.take_effects();
+    let _ = app.flush_effects();
 
     ui.dispatch_event(
         &mut app,
@@ -1121,7 +1121,7 @@ fn ime_commit_replaces_original_selection_after_preedit_starts() {
     let node = fret_core::NodeId::default();
     let bounds = Rect::new(Point::new(Px(0.0), Px(0.0)), Size::new(Px(200.0), Px(40.0)));
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
     let mut prevented_default_actions = fret_runtime::DefaultActionSet::default();
@@ -1160,7 +1160,7 @@ fn ime_delete_surrounding_deletes_base_text_without_clearing_preedit() {
     let node = fret_core::NodeId::default();
     let bounds = Rect::new(Point::new(Px(0.0), Px(0.0)), Size::new(Px(200.0), Px(40.0)));
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
     let mut prevented_default_actions = fret_runtime::DefaultActionSet::default();
@@ -1212,10 +1212,10 @@ fn surrounding_text_snapshot_is_cached_across_frames() {
     input.caret = 2500;
     input.selection_anchor = 2500;
 
-    let s1 = <TextInput as Widget<TestHost>>::platform_text_input_snapshot(&input)
-        .expect("expected snapshot");
-    let s2 = <TextInput as Widget<TestHost>>::platform_text_input_snapshot(&input)
-        .expect("expected snapshot");
+    let s1 =
+        <TextInput as Widget>::platform_text_input_snapshot(&input).expect("expected snapshot");
+    let s2 =
+        <TextInput as Widget>::platform_text_input_snapshot(&input).expect("expected snapshot");
 
     let t1 = s1
         .surrounding_text
@@ -1231,10 +1231,10 @@ fn surrounding_text_snapshot_is_cached_across_frames() {
     // Changing the caret/anchor should produce a different excerpt (and then cache again).
     input.caret = 2501;
     input.selection_anchor = 2501;
-    let s3 = <TextInput as Widget<TestHost>>::platform_text_input_snapshot(&input)
-        .expect("expected snapshot");
-    let s4 = <TextInput as Widget<TestHost>>::platform_text_input_snapshot(&input)
-        .expect("expected snapshot");
+    let s3 =
+        <TextInput as Widget>::platform_text_input_snapshot(&input).expect("expected snapshot");
+    let s4 =
+        <TextInput as Widget>::platform_text_input_snapshot(&input).expect("expected snapshot");
 
     let t3 = s3
         .surrounding_text
@@ -1278,7 +1278,7 @@ fn text_input_selection_highlight_uses_square_corners() {
     ui.set_root(root);
     ui.set_focus(Some(root));
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut text = ImeTextService::default();
 
@@ -1389,7 +1389,7 @@ fn ime_cursor_area_moves_with_preedit_cursor() {
     ui.set_root(root);
     ui.set_focus(Some(root));
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut text = ImeTextService::default();
 
@@ -1400,12 +1400,12 @@ fn ime_cursor_area_moves_with_preedit_cursor() {
         Size::new(Px(300.0), Px(40.0)),
         1.0,
     );
-    let _ = app.take_effects();
+    let _ = app.flush_effects();
 
     fn paint_once(
-        ui: &mut UiTree<TestHost>,
+        ui: &mut UiTree,
         root: fret_core::NodeId,
-        app: &mut TestHost,
+        app: &mut Application,
         text: &mut ImeTextService,
     ) -> f32 {
         let mut scene = fret_core::Scene::default();
@@ -1417,7 +1417,7 @@ fn ime_cursor_area_moves_with_preedit_cursor() {
             &mut scene,
             1.0,
         );
-        app.take_effects()
+        app.flush_effects()
             .into_iter()
             .find_map(|e| match e {
                 Effect::ImeSetCursorArea { rect, .. } => Some(rect.origin.x.0),
@@ -1458,7 +1458,7 @@ fn double_click_cancels_preedit_and_maps_hit_test_from_display_to_base_indices()
     let node = fret_core::NodeId::default();
     let bounds = Rect::new(Point::new(Px(0.0), Px(0.0)), Size::new(Px(200.0), Px(40.0)));
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = ImeTextService::default();
     let mut prevented_default_actions = fret_runtime::DefaultActionSet::default();
@@ -1524,7 +1524,7 @@ fn command_navigation_cancels_preedit_deterministically() {
     let window = AppWindowId::default();
     let node = fret_core::NodeId::default();
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = ImeTextService::default();
     let mut tree = UiTree::new();
@@ -1568,7 +1568,7 @@ fn vertical_navigation_command_does_not_cancel_preedit() {
     let window = AppWindowId::default();
     let node = fret_core::NodeId::default();
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = ImeTextService::default();
     let mut tree = UiTree::new();
@@ -1611,7 +1611,7 @@ fn copy_command_does_not_cancel_preedit() {
     let window = AppWindowId::default();
     let node = fret_core::NodeId::default();
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = ImeTextService::default();
     let mut tree = UiTree::new();
@@ -1665,17 +1665,17 @@ fn ime_cursor_area_is_in_visual_space_after_render_transform() {
         ui.set_root(root);
         ui.set_focus(Some(input));
 
-        let mut app = TestHost::new();
+        let mut app = Application::new();
         app.set_global(PlatformCapabilities::default());
         let mut text = ImeTextService::default();
 
         ui.layout_all(&mut app, &mut text, bounds, 1.0);
-        let _ = app.take_effects();
+        let _ = app.flush_effects();
 
         let mut scene = fret_core::Scene::default();
         ui.paint(&mut app, &mut text, root, bounds, &mut scene, 1.0);
 
-        app.take_effects()
+        app.flush_effects()
             .into_iter()
             .find_map(|e| match e {
                 Effect::ImeSetCursorArea { rect, .. } => Some(rect.origin),
@@ -1724,18 +1724,18 @@ fn ime_cursor_area_scrolls_horizontally_to_keep_caret_visible() {
     ui.set_root(root);
     ui.set_focus(Some(input));
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut text = ImeTextService::default();
 
     ui.layout_all(&mut app, &mut text, bounds, 1.0);
-    let _ = app.take_effects();
+    let _ = app.flush_effects();
 
     let mut scene = fret_core::Scene::default();
     ui.paint_all(&mut app, &mut text, bounds, &mut scene, 1.0);
 
     let origin = app
-        .take_effects()
+        .flush_effects()
         .into_iter()
         .find_map(|e| match e {
             Effect::ImeSetCursorArea { rect, .. } => Some(rect.origin),
@@ -1773,16 +1773,16 @@ fn dragging_selection_autoscrolls_horizontally_beyond_viewport() {
     ui.set_root(root);
     ui.set_focus(Some(input));
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut text = ImeTextService::default();
 
     ui.layout_all(&mut app, &mut text, bounds, 1.0);
-    let _ = app.take_effects();
+    let _ = app.flush_effects();
 
     let mut scene = fret_core::Scene::default();
     ui.paint_all(&mut app, &mut text, bounds, &mut scene, 1.0);
-    let _ = app.take_effects();
+    let _ = app.flush_effects();
 
     ui.dispatch_event(
         &mut app,
@@ -1798,7 +1798,7 @@ fn dragging_selection_autoscrolls_horizontally_beyond_viewport() {
     );
 
     let mut token = app
-        .take_effects()
+        .flush_effects()
         .into_iter()
         .find_map(|e| match e {
             Effect::SetTimer { token, .. } => Some(token),
@@ -1820,7 +1820,7 @@ fn dragging_selection_autoscrolls_horizontally_beyond_viewport() {
             pointer_type: fret_core::PointerType::Mouse,
         }),
     );
-    let _ = app.take_effects();
+    let _ = app.flush_effects();
 
     let mut scene = fret_core::Scene::default();
     ui.paint_all(&mut app, &mut text, bounds, &mut scene, 1.0);
@@ -1842,7 +1842,7 @@ fn dragging_selection_autoscrolls_horizontally_beyond_viewport() {
         ui.dispatch_event(&mut app, &mut text, &Event::Timer { token });
 
         token = app
-            .take_effects()
+            .flush_effects()
             .into_iter()
             .find_map(|e| match e {
                 Effect::SetTimer { token, .. } => Some(token),

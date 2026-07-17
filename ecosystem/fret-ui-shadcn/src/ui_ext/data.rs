@@ -18,12 +18,10 @@ impl<TData> ::fret_ui_kit::UiPatchTarget for DataTableToolbar<TData> {
     }
 }
 
-impl<H: ::fret_ui::UiHost, TData: 'static> ::fret_ui_kit::IntoUiElement<H>
-    for DataTableToolbar<TData>
-{
+impl<TData: 'static> ::fret_ui_kit::IntoUiElement for DataTableToolbar<TData> {
     fn into_element(
         self,
-        cx: &mut ::fret_ui::ElementContext<'_, H>,
+        cx: &mut ::fret_ui::ElementContext<'_>,
     ) -> ::fret_ui::element::AnyElement {
         DataTableToolbar::<TData>::into_element(self, cx)
     }

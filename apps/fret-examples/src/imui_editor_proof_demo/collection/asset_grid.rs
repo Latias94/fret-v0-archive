@@ -7,7 +7,6 @@ use fret_core::Point;
 use fret_runtime::Model;
 use fret_ui::GlobalElementId;
 
-use super::super::KernelApp;
 use super::ProofCollectionAsset;
 use super::box_select::ProofCollectionRenderedItem;
 use super::geometry::ProofCollectionLayoutMetrics;
@@ -48,7 +47,7 @@ pub(super) struct ProofCollectionAssetGridState<'a> {
 }
 
 pub(super) fn render_collection_asset_grid(
-    ui: &mut ImUi<'_, '_, KernelApp>,
+    ui: &mut ImUi<'_, '_>,
     models: ProofCollectionAssetGridModels,
     state: ProofCollectionAssetGridState<'_>,
 ) {

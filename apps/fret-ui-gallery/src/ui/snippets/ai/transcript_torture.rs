@@ -5,7 +5,7 @@ use fret::app::AppRenderActionsExt as _;
 use fret::{AppComponentCx, UiChild};
 use fret_core::{Px, SemanticsRole};
 use fret_ui::Invalidation;
-use fret_ui::action::{ActionCx, UiActionHost};
+use fret_ui::action::ActionCx;
 use fret_ui::element::SemanticsProps;
 use fret_ui::scroll::VirtualListScrollHandle;
 use fret_ui_ai as ui_ai;
@@ -61,10 +61,9 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
 
     let append_messages = {
         let messages_model = messages_model.clone();
-        move |host: &mut dyn UiActionHost, acx: ActionCx| {
+        move |host: &mut ActionCx<'_>| {
             let existing = host
-                .models_mut()
-                .get_cloned(&messages_model)
+                .read_model(&messages_model, Clone::clone)
                 .unwrap_or_else(|| Arc::from([]));
             let start = existing.len() as u64;
 
@@ -86,8 +85,8 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
             }
 
             let out: Arc<[ui_ai::ConversationMessage]> = Arc::from(out);
-            let _ = host.models_mut().update(&messages_model, |v| *v = out);
-            host.request_redraw(acx.window);
+            let _ = host.update_model(&messages_model, |v| *v = out);
+            host.request_redraw();
         }
     };
 

@@ -12,9 +12,9 @@ fn assets_demo_uses_app_ui_assets_facade_for_render_helpers() {
         "usefret::app::{AppComponentCx,text};",
         "Cx:fret::app::AppRenderContext<'a>,",
         ".view::<AssetsDemoView>()?",
-        "ui_assets::rgba8_image_state(cx,96,96,checker_rgba.as_slice(),ui_assets::ImageColorSpace::Srgb,)",
-        "letimage_stats=ui_assets::image_stats(cx);",
-        "letsvg_stats=ui_assets::svg_stats(cx);",
+        "ui_assets::rgba8_image_state(cx,96,96,checker_rgba.as_slice(),ui_assets::ImageColorSpace::Srgb,).expect(\"UIassetresourcesshouldbeavailablewhilerendering\")",
+        "ui_assets::image_stats(cx).expect(\"imageassetstatsshouldbeavailablewhilerendering\")",
+        "ui_assets::svg_stats(cx).expect(\"SVGassetstatsshouldbeavailablewhilerendering\")",
         "text::control_readout(cx,Arc::<str>::from(line)).inherit_foreground(muted)",
     ] {
         assert!(

@@ -1,8 +1,8 @@
 use super::*;
 
 pub(crate) fn right_click_center(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     center: Point,
 ) {
@@ -34,8 +34,8 @@ pub(crate) fn right_click_center(
 }
 
 pub(crate) fn left_click_center(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     center: Point,
 ) {
@@ -67,8 +67,8 @@ pub(crate) fn left_click_center(
 }
 
 pub(crate) fn dispatch_key_down(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     key: KeyCode,
 ) {
@@ -84,8 +84,8 @@ pub(crate) fn dispatch_key_down(
 }
 
 pub(crate) fn dispatch_key_up(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     key: KeyCode,
 ) {
@@ -100,8 +100,8 @@ pub(crate) fn dispatch_key_up(
 }
 
 pub(crate) fn dispatch_key_press(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     key: KeyCode,
 ) {
@@ -110,8 +110,8 @@ pub(crate) fn dispatch_key_press(
 }
 
 pub(crate) fn hover_open_at(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     position: Point,
 ) {

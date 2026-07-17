@@ -1,5 +1,4 @@
 use fret_runtime::Model;
-use fret_ui::UiHost;
 
 use crate::imui::UiWriterImUiFacadeExt;
 
@@ -10,7 +9,7 @@ pub(super) struct SubmenuOpenSnapshot {
     pub(super) was_open_before_render: bool,
 }
 
-pub(super) fn submenu_open_snapshot<H: UiHost, W: UiWriterImUiFacadeExt<H> + ?Sized>(
+pub(super) fn submenu_open_snapshot<H, W: UiWriterImUiFacadeExt<H> + ?Sized>(
     ui: &mut W,
     id: &str,
 ) -> SubmenuOpenSnapshot {
@@ -35,7 +34,7 @@ pub(super) fn submenu_open_snapshot<H: UiHost, W: UiWriterImUiFacadeExt<H> + ?Si
     }
 }
 
-pub(super) fn read_submenu_open_after<H: UiHost, W: UiWriterImUiFacadeExt<H> + ?Sized>(
+pub(super) fn read_submenu_open_after<H, W: UiWriterImUiFacadeExt<H> + ?Sized>(
     ui: &mut W,
     popup_open: &Model<bool>,
 ) -> bool {
@@ -47,7 +46,7 @@ pub(super) fn read_submenu_open_after<H: UiHost, W: UiWriterImUiFacadeExt<H> + ?
     })
 }
 
-pub(super) fn record_submenu_open_after<H: UiHost, W: UiWriterImUiFacadeExt<H> + ?Sized>(
+pub(super) fn record_submenu_open_after<H, W: UiWriterImUiFacadeExt<H> + ?Sized>(
     ui: &mut W,
     was_open_model: &Model<bool>,
     open_after: bool,

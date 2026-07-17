@@ -16,8 +16,8 @@ fn curated_docs_prefer_unified_component_conversion_vocabulary() {
         ("docs/first-hour.md", FIRST_HOUR),
     ] {
         assert!(
-            source.contains("IntoUiElement<H>"),
-            "{label} should teach IntoUiElement<H> on the curated component surface"
+            source.contains("IntoUiElement"),
+            "{label} should teach IntoUiElement on the curated component surface"
         );
     }
 

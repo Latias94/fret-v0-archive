@@ -1,13 +1,11 @@
 use std::sync::Arc;
 
-use fret_ui::UiHost;
-
 use super::super::{
     InputTextPickerFilter, InputTextPickerOptions, InputTextPickerResponse, UiWriterImUiFacadeExt,
 };
 
 pub(in crate::imui) fn input_text_completion_model_with_options<
-    H: UiHost,
+    H,
     W: UiWriterImUiFacadeExt<H> + ?Sized,
 >(
     ui: &mut W,
@@ -20,7 +18,7 @@ pub(in crate::imui) fn input_text_completion_model_with_options<
 }
 
 pub(in crate::imui) fn input_text_history_model_with_options<
-    H: UiHost,
+    H,
     W: UiWriterImUiFacadeExt<H> + ?Sized,
 >(
     ui: &mut W,

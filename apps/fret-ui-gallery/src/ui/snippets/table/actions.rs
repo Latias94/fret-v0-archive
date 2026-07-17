@@ -12,7 +12,7 @@ fn action_row(
     price: &'static str,
     open_model: Model<bool>,
     slug: &'static str,
-) -> impl IntoUiElement<fret_app::App> + use<> {
+) -> impl IntoUiElement + use<> {
     let row_test_id = format!("ui-gallery-table-actions-row-{slug}");
     let trigger_id = format!("ui-gallery-table-actions-trigger-{slug}");
 

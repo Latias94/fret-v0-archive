@@ -9,9 +9,9 @@ fn window_hit_test_probe_demo_keeps_fixed_text_on_roles() {
 
     for needle in [
         "usefret::advanced::text;",
-        "fnwindow_hit_test_title_text<H:UiHost>(",
-        "fnwindow_hit_test_readout_text<H:UiHost>(",
-        "fnwindow_hit_test_code_label_text<H:UiHost>(",
+        "fnwindow_hit_test_title_text(",
+        "fnwindow_hit_test_readout_text(",
+        "fnwindow_hit_test_code_label_text(",
         "text::section_chrome_label(cx,text)",
         "text::control_readout(cx,text)",
         "text::code_label(cx,text)",
@@ -45,7 +45,7 @@ fn window_hit_test_probe_demo_uses_explicit_manual_driver_imports() {
     let source_compact = compact(source);
 
     for needle in [
-        "usefret::advanced::KernelApp;",
+        "usefret_runtime::Application;",
         "usefret::advanced::interop::run_native_with_driver;",
         "usefret_app::{CreateWindowKind,CreateWindowRequest,Effect,WindowRequest};",
         "usefret_bootstrap::ui_app_driver::{self,ViewElements};",
@@ -54,7 +54,7 @@ fn window_hit_test_probe_demo_uses_explicit_manual_driver_imports() {
         "usefret_ui_kit::declarative::{ElementContextThemeExtas_,UiElementTestIdExtas_};",
         "usefret_ui_kit::declarative::TrackedModelExtas_;",
         "ui_app_driver::UiAppDriver::new(\"window-hit-test-probe-demo\",init_window,view)",
-        "run_native_with_driver(config,KernelApp::new(),driver)?;",
+        "run_native_with_driver(config,Application::new(),driver)?;",
     ] {
         assert!(
             source_compact.contains(needle),

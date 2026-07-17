@@ -179,7 +179,7 @@ impl UiBoundaryDiagnosticsV1 {
 impl UiCacheRootStatsV1 {
     fn from_stats(
         window: AppWindowId,
-        ui: &UiTree<App>,
+        ui: &UiTree,
         element_runtime: Option<&ElementRuntime>,
         semantics: Option<&UiSemanticsSnapshotV1>,
         contained_relayout_roots: &HashSet<fret_core::NodeId>,

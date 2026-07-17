@@ -23,7 +23,7 @@ pub(super) fn spacing_px_for_basis(length: crate::element::SpacingLength, basis:
 }
 
 impl ElementHostWidget {
-    pub(super) fn layout_impl<H: UiHost + 'static>(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+    pub(super) fn layout_impl(&mut self, cx: &mut LayoutCx<'_>) -> Size {
         let _element_id = self.element;
         let Some(window) = cx.window else {
             return Size::new(Px(0.0), Px(0.0));
@@ -1605,7 +1605,7 @@ impl ElementHostWidget {
                     &mut *cx.app,
                     window,
                     self.element,
-                    crate::managed_surface::ManagedSurfaceHooks::<H>::default,
+                    crate::managed_surface::ManagedSurfaceHooks::default,
                     |hooks| hooks.on_layout.clone(),
                 );
                 if let Some(on_layout) = on_layout {
@@ -1720,8 +1720,8 @@ impl ElementHostWidget {
 // Intentionally omitted: probe constraint construction is context-dependent (scroll overflow
 // contexts may override the scroll axis to `MaxContent`). Use `LayoutCx::probe_constraints_for_size`.
 
-fn try_layout_children_from_engine_or_manual_absolute<H: UiHost>(
-    cx: &mut LayoutCx<'_, H>,
+fn try_layout_children_from_engine_or_manual_absolute(
+    cx: &mut LayoutCx<'_>,
     window: AppWindowId,
     base_for_absolute: Rect,
 ) -> Option<Size> {
@@ -1746,8 +1746,8 @@ fn try_layout_children_from_engine_or_manual_absolute<H: UiHost>(
     try_layout_children_from_engine_with_manual_absolute(cx, window, base_for_absolute)
 }
 
-fn try_layout_children_from_engine_with_manual_absolute<H: UiHost>(
-    cx: &mut LayoutCx<'_, H>,
+fn try_layout_children_from_engine_with_manual_absolute(
+    cx: &mut LayoutCx<'_>,
     window: AppWindowId,
     base_for_absolute: Rect,
 ) -> Option<Size> {

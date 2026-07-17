@@ -3,9 +3,9 @@
 use std::sync::Arc;
 
 use fret_runtime::ActionId;
+use fret_ui::ElementContext;
 use fret_ui::Theme;
 use fret_ui::element::{AnyElement, InteractivityGateProps, LayoutStyle, SemanticsDecoration};
-use fret_ui::{ElementContext, UiHost};
 use fret_ui_kit::typography::{description_text_refinement, muted_foreground_color};
 use fret_ui_kit::ui;
 use fret_ui_kit::{Items, Justify, LayoutRefinement, Space};
@@ -65,7 +65,7 @@ impl ToolUiPartApproval {
     }
 }
 
-fn hidden<H: UiHost>(cx: &mut ElementContext<'_, H>) -> AnyElement {
+fn hidden(cx: &mut ElementContext<'_>) -> AnyElement {
     cx.interactivity_gate_props(
         InteractivityGateProps {
             layout: LayoutStyle::default(),
@@ -81,8 +81,8 @@ const CONFIRMATION_ACCEPTED_SLOT_KEY: &str = "__fret_ui_ai.confirmation.accepted
 const CONFIRMATION_REJECTED_SLOT_KEY: &str = "__fret_ui_ai.confirmation.rejected";
 const CONFIRMATION_ACTIONS_SLOT_KEY: &str = "__fret_ui_ai.confirmation.actions";
 
-fn deferred_slot<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn deferred_slot(
+    cx: &mut ElementContext<'_>,
     slot_key: &'static str,
     visible_child: AnyElement,
 ) -> AnyElement {
@@ -172,9 +172,7 @@ struct ConfirmationLocalState {
     context: Option<ConfirmationContext>,
 }
 
-pub fn use_confirmation_context<H: UiHost>(
-    cx: &ElementContext<'_, H>,
-) -> Option<ConfirmationContext> {
+pub fn use_confirmation_context(cx: &ElementContext<'_>) -> Option<ConfirmationContext> {
     cx.inherited_state::<ConfirmationLocalState>()
         .and_then(|st| st.context.clone())
 }
@@ -220,7 +218,7 @@ impl Confirmation {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let Some(approval) = self.approval.clone() else {
             return hidden(cx);
         };
@@ -244,10 +242,10 @@ impl Confirmation {
         Self::render(cx, layout, test_id, children)
     }
 
-    pub fn into_element_with_children<H: UiHost>(
+    pub fn into_element_with_children(
         self,
-        cx: &mut ElementContext<'_, H>,
-        children: impl FnOnce(&mut ElementContext<'_, H>) -> Vec<AnyElement>,
+        cx: &mut ElementContext<'_>,
+        children: impl FnOnce(&mut ElementContext<'_>) -> Vec<AnyElement>,
     ) -> AnyElement {
         if self.approval.is_none() || self.state.is_input_state() {
             return hidden(cx);
@@ -279,8 +277,8 @@ impl Confirmation {
         Self::render(cx, layout, test_id, children)
     }
 
-    fn render<H: UiHost>(
-        cx: &mut ElementContext<'_, H>,
+    fn render(
+        cx: &mut ElementContext<'_>,
         layout: LayoutRefinement,
         test_id: Option<Arc<str>>,
         children: Vec<AnyElement>,
@@ -327,7 +325,7 @@ impl ConfirmationTitle {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).snapshot();
         let description_style = description_text_refinement(&theme, "component.alert.description");
         let el = cx
@@ -374,7 +372,7 @@ impl ConfirmationRequest {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let state = self
             .state
             .or_else(|| use_confirmation_context(cx).map(|context| context.state));
@@ -386,7 +384,7 @@ impl ConfirmationRequest {
         }
     }
 
-    fn materialize<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn materialize(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let mut children = self.children;
         let el = match children.len() {
             0 => ui::v_stack(|_cx| Vec::<AnyElement>::new())
@@ -451,7 +449,7 @@ impl ConfirmationAccepted {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let context = use_confirmation_context(cx);
         let approval = self
             .approval
@@ -468,7 +466,7 @@ impl ConfirmationAccepted {
         }
     }
 
-    fn materialize<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn materialize(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let mut children = self.children;
         let el = match children.len() {
             0 => ui::h_row(|_cx| Vec::<AnyElement>::new())
@@ -533,7 +531,7 @@ impl ConfirmationRejected {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let context = use_confirmation_context(cx);
         let approval = self
             .approval
@@ -550,7 +548,7 @@ impl ConfirmationRejected {
         }
     }
 
-    fn materialize<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn materialize(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let mut children = self.children;
         let el = match children.len() {
             0 => ui::h_row(|_cx| Vec::<AnyElement>::new())
@@ -608,7 +606,7 @@ impl ConfirmationActions {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let state = self
             .state
             .or_else(|| use_confirmation_context(cx).map(|context| context.state));
@@ -620,7 +618,7 @@ impl ConfirmationActions {
         }
     }
 
-    fn materialize<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn materialize(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let mut el = ui::h_row(|_cx| self.children)
             .layout(self.layout)
             .gap(Space::N2)
@@ -734,7 +732,7 @@ impl ConfirmationAction {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let children = self.children;
         let mut button = Button::new(self.label)
             .variant(self.variant)
@@ -765,10 +763,10 @@ impl ConfirmationAction {
 mod tests {
     use super::*;
 
-    use fret_app::App;
     use fret_core::{
         AppWindowId, Axis, Point, Px, Rect, SemanticsRole, Size, TextLineHeightPolicy,
     };
+    use fret_runtime::Application;
     use fret_ui::element::{CrossAlign, ElementKind, Length, TextProps};
 
     fn bounds() -> Rect {
@@ -797,7 +795,7 @@ mod tests {
     #[test]
     fn confirmation_keeps_alert_role_when_stamping_test_id() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let approval = ToolUiPartApproval::new("approval-1");
         let element =
@@ -825,7 +823,7 @@ mod tests {
     #[test]
     fn confirmation_request_defaults_to_vstack_for_multiple_children() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let element =
             fret_ui::elements::with_element_cx(&mut app, window, bounds(), "test", |cx| {
@@ -847,7 +845,7 @@ mod tests {
     #[test]
     fn confirmation_accepted_defaults_to_hstack_for_multiple_children() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let approval = ToolUiPartApproval::new("approval-1").approved(true);
         let element =
@@ -871,7 +869,7 @@ mod tests {
     #[test]
     fn confirmation_actions_default_to_self_end_without_forcing_full_width() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let element =
             fret_ui::elements::with_element_cx(&mut app, window, bounds(), "test", |cx| {
@@ -898,7 +896,7 @@ mod tests {
     #[test]
     fn confirmation_children_can_consume_inherited_context() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let approval = ToolUiPartApproval::new("approval-1").approved(true);
         let element =
@@ -935,7 +933,7 @@ mod tests {
     #[test]
     fn confirmation_direct_children_resolve_request_and_actions() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let approval = ToolUiPartApproval::new("approval-1");
         let element =
@@ -971,7 +969,7 @@ mod tests {
     #[test]
     fn confirmation_direct_children_resolve_response_slots() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let approval = ToolUiPartApproval::new("approval-1").approved(true);
         let element =
@@ -1019,7 +1017,7 @@ mod tests {
     #[test]
     fn confirmation_title_scopes_alert_description_typography_without_patching_nested_plain_text() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let element =
             fret_ui::elements::with_element_cx(&mut app, window, bounds(), "test", |cx| {
@@ -1061,7 +1059,7 @@ mod tests {
     #[test]
     fn confirmation_action_accepts_custom_children_without_reintroducing_label_text() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let element =
             fret_ui::elements::with_element_cx(&mut app, window, bounds(), "test", |cx| {

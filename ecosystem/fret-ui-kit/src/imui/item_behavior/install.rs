@@ -1,4 +1,4 @@
-use fret_ui::{ElementContext, GlobalElementId, UiHost};
+use fret_ui::{ElementContext, GlobalElementId};
 
 use super::{PressableItemBehavior, PressableItemBehaviorOptions};
 
@@ -6,15 +6,15 @@ mod pointer_down;
 mod pointer_move;
 mod pointer_up;
 
-pub(in crate::imui) fn install_pressable_item_behavior<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(in crate::imui) fn install_pressable_item_behavior(
+    cx: &mut ElementContext<'_>,
     id: GlobalElementId,
 ) -> PressableItemBehavior {
     install_pressable_item_behavior_with_options(cx, id, PressableItemBehaviorOptions::default())
 }
 
-pub(in crate::imui) fn install_pressable_item_behavior_with_options<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(in crate::imui) fn install_pressable_item_behavior_with_options(
+    cx: &mut ElementContext<'_>,
     id: GlobalElementId,
     options: PressableItemBehaviorOptions,
 ) -> PressableItemBehavior {

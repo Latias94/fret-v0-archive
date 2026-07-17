@@ -11,7 +11,7 @@ fn textarea_read_only_blocks_text_input_and_keeps_changed_false() {
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
 
@@ -48,7 +48,7 @@ fn textarea_read_only_blocks_text_input_and_keeps_changed_false() {
     click_at(&mut ui, &mut app, &mut services, at);
     text_input_event(&mut ui, &mut app, &mut services, "!");
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let changed_out = changed.clone();
     let _root = run_frame(
         &mut ui,
@@ -92,7 +92,7 @@ fn textarea_tab_key_does_not_insert_by_default() {
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
 
@@ -133,7 +133,7 @@ fn textarea_tab_key_does_not_insert_by_default() {
         Modifiers::default(),
     );
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let changed_out = changed.clone();
     let _root = run_frame(
         &mut ui,
@@ -173,7 +173,7 @@ fn textarea_allow_tab_input_inserts_tab_and_reports_changed() {
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
 
@@ -215,7 +215,7 @@ fn textarea_allow_tab_input_inserts_tab_and_reports_changed() {
         Modifiers::default(),
     );
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let changed_out = changed.clone();
     let _root = run_frame(
         &mut ui,

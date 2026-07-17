@@ -18,7 +18,6 @@ use crate::custom_effect_v2_web_owner::{
 };
 use fret::advanced::view::AppRenderDataExt as _;
 use fret::app::{AppRenderContext, text};
-use fret_app::{App, Effect};
 use fret_core::scene::{
     CustomEffectImageInputV1, EffectChain, EffectMode, EffectQuality, EffectStep,
     ImageSamplingHint, Paint, UvRect,
@@ -30,6 +29,7 @@ use fret_render::{
     write_rgba8_texture_region,
 };
 use fret_runtime::PlatformCapabilities;
+use fret_runtime::{Application, Effect};
 use fret_ui::declarative;
 use fret_ui::element::{
     AnyElement, ContainerProps, CrossAlign, EffectLayerProps, Elements, FlexProps, LayoutStyle,
@@ -134,7 +134,7 @@ impl CustomEffectV2WebVariantControls for DemoControls {
 }
 
 pub struct CustomEffectV2GlassChromeWebWindowState {
-    ui: UiTree<App>,
+    ui: UiTree,
     root: Option<fret_core::NodeId>,
     binding: CustomEffectV2WebControlBinding,
     controls: DemoControls,
@@ -158,7 +158,7 @@ pub struct CustomEffectV2GlassChromeWebDriver;
 
 impl CustomEffectV2GlassChromeWebDriver {
     fn view_settings(
-        cx: &mut ElementContext<'_, App>,
+        cx: &mut ElementContext<'_>,
         binding: &CustomEffectV2WebControlBinding,
         controls: &DemoControls,
     ) -> CustomEffectV2GlassChromeWebViewSettings {
@@ -261,7 +261,7 @@ impl CustomEffectV2GlassChromeWebDriver {
     }
 
     fn install_custom_effect_and_input(
-        app: &mut App,
+        app: &mut Application,
         context: &WgpuContext,
         renderer: &mut Renderer,
     ) {
@@ -346,10 +346,10 @@ impl CustomEffectV2GlassChromeWebDriver {
     }
 
     fn label_row(
-        cx: &mut ElementContext<'_, App>,
+        cx: &mut ElementContext<'_>,
         label: &str,
         value: String,
-    ) -> impl IntoUiElement<App> + use<> {
+    ) -> impl IntoUiElement + use<> {
         let theme = cx.theme().snapshot();
 
         ui::h_flex(|cx| {
@@ -365,9 +365,9 @@ impl CustomEffectV2GlassChromeWebDriver {
     }
 
     fn lens(
-        cx: &mut ElementContext<'_, App>,
+        cx: &mut ElementContext<'_>,
         view_settings: &CustomEffectV2GlassChromeWebViewSettings,
-    ) -> impl IntoUiElement<App> + use<> {
+    ) -> impl IntoUiElement + use<> {
         let theme = cx.theme().snapshot();
 
         let caps = cx.app.global::<RendererCapabilities>().cloned();
@@ -470,14 +470,14 @@ impl CustomEffectV2GlassChromeWebDriver {
     }
 
     fn stage_tile(
-        cx: &mut ElementContext<'_, App>,
+        cx: &mut ElementContext<'_>,
         color: fret_core::Color,
         left: Px,
         top: Px,
         w: Px,
         h: Px,
         corner_radius_px: Px,
-    ) -> impl IntoUiElement<App> + use<> {
+    ) -> impl IntoUiElement + use<> {
         let mut layout = LayoutStyle::default();
         layout.position = PositionStyle::Absolute;
         layout.inset.left = Some(left).into();
@@ -504,11 +504,11 @@ impl CustomEffectV2GlassChromeWebDriver {
     }
 
     fn controls_panel(
-        cx: &mut ElementContext<'_, App>,
+        cx: &mut ElementContext<'_>,
         binding: &CustomEffectV2WebControlBinding,
         controls: &DemoControls,
         view_settings: &CustomEffectV2GlassChromeWebViewSettings,
-    ) -> impl IntoUiElement<App> + use<> {
+    ) -> impl IntoUiElement + use<> {
         let enabled_model = binding.enabled().clone();
         let mode_model = binding.mode().clone();
         let mode_open_model = binding.mode_open().clone();
@@ -587,7 +587,7 @@ impl CustomEffectV2GlassChromeWebDriver {
         .justify_between()
         .into_element(cx);
 
-        let uv_span_row = ui::v_flex(move |cx: &mut ElementContext<'_, App>| {
+        let uv_span_row = ui::v_flex(move |cx: &mut ElementContext<'_>| {
             [
                 Self::label_row(cx, "Uv span", format!("{uv_span:.2}")).into_element(cx),
                 uv_span_control.slider().into_element(cx),
@@ -639,44 +639,43 @@ impl CustomEffectV2GlassChromeWebDriver {
         let binding_for_reset = binding.clone();
         let controls_for_reset = controls.clone();
         let reset = on_activate_request_redraw(move |host| {
-            binding_for_reset.reset_controls_in(host.models_mut(), &controls_for_reset);
+            binding_for_reset.reset_controls_from_action(host, &controls_for_reset);
         });
 
-        let content =
-            shadcn::CardContent::new([ui::v_flex(move |cx: &mut ElementContext<'_, App>| {
-                [
-                    ui::h_flex(|cx| {
-                        [
-                            shadcn::Switch::new(enabled_model.clone())
-                                .a11y_label("Enable glass/chrome effect")
-                                .test_id("customv2.glass_chrome.enabled")
-                                .into_element(cx),
-                            shadcn::Label::new("Enable").into_element(cx),
-                        ]
-                    })
-                    .gap(Space::N2)
-                    .items_center()
+        let content = shadcn::CardContent::new([ui::v_flex(move |cx: &mut ElementContext<'_>| {
+            [
+                ui::h_flex(|cx| {
+                    [
+                        shadcn::Switch::new(enabled_model.clone())
+                            .a11y_label("Enable glass/chrome effect")
+                            .test_id("customv2.glass_chrome.enabled")
+                            .into_element(cx),
+                        shadcn::Label::new("Enable").into_element(cx),
+                    ]
+                })
+                .gap(Space::N2)
+                .items_center()
+                .into_element(cx),
+                mode_row,
+                quality_row,
+                sampling_row,
+                shadcn::Separator::new().into_element(cx),
+                uv_span_row,
+                strength_row,
+                shininess_row,
+                mix_row,
+                debug_row,
+                shadcn::Button::new("Reset")
+                    .variant(shadcn::ButtonVariant::Secondary)
+                    .on_activate(reset.clone())
+                    .test_id("customv2.glass_chrome.reset")
                     .into_element(cx),
-                    mode_row,
-                    quality_row,
-                    sampling_row,
-                    shadcn::Separator::new().into_element(cx),
-                    uv_span_row,
-                    strength_row,
-                    shininess_row,
-                    mix_row,
-                    debug_row,
-                    shadcn::Button::new("Reset")
-                        .variant(shadcn::ButtonVariant::Secondary)
-                        .on_activate(reset.clone())
-                        .test_id("customv2.glass_chrome.reset")
-                        .into_element(cx),
-                ]
-            })
-            .gap(Space::N3)
-            .items_stretch()
-            .into_element(cx)])
-            .into_element(cx);
+            ]
+        })
+        .gap(Space::N3)
+        .items_stretch()
+        .into_element(cx)])
+        .into_element(cx);
 
         shadcn::Card::new([header, content])
             .ui()
@@ -685,7 +684,7 @@ impl CustomEffectV2GlassChromeWebDriver {
     }
 
     fn render_root(
-        cx: &mut ElementContext<'_, App>,
+        cx: &mut ElementContext<'_>,
         binding: CustomEffectV2WebControlBinding,
         controls: DemoControls,
     ) -> Elements {
@@ -780,8 +779,11 @@ impl CustomEffectV2GlassChromeWebDriver {
         .into()
     }
 
-    fn build_ui(app: &mut App, window: AppWindowId) -> CustomEffectV2GlassChromeWebWindowState {
-        let mut ui: UiTree<App> = UiTree::new();
+    fn build_ui(
+        app: &mut Application,
+        window: AppWindowId,
+    ) -> CustomEffectV2GlassChromeWebWindowState {
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let binding = CustomEffectV2WebControlBinding::new(app.models_mut());
@@ -798,7 +800,7 @@ impl CustomEffectV2GlassChromeWebDriver {
 
 fn init(
     _driver: &mut CustomEffectV2GlassChromeWebDriver,
-    app: &mut App,
+    app: &mut Application,
     _main_window: AppWindowId,
 ) {
     // The runner is expected to populate this, but keep a placeholder so `global::<...>()`
@@ -808,7 +810,7 @@ fn init(
 
 fn create_window_state(
     _driver: &mut CustomEffectV2GlassChromeWebDriver,
-    app: &mut App,
+    app: &mut Application,
     window: AppWindowId,
 ) -> CustomEffectV2GlassChromeWebWindowState {
     CustomEffectV2GlassChromeWebDriver::build_ui(app, window)
@@ -816,7 +818,7 @@ fn create_window_state(
 
 fn gpu_ready(
     _driver: &mut CustomEffectV2GlassChromeWebDriver,
-    app: &mut App,
+    app: &mut Application,
     context: &WgpuContext,
     renderer: &mut Renderer,
 ) {
@@ -924,8 +926,8 @@ fn configure_fn_driver_hooks(
     hooks.handle_global_changes = Some(handle_global_changes);
 }
 
-pub fn build_app() -> App {
-    let mut app = App::new();
+pub fn build_app() -> Application {
+    let mut app = Application::new();
     shadcn::themes::apply_shadcn_new_york(
         &mut app,
         shadcn::themes::ShadcnBaseColor::Slate,

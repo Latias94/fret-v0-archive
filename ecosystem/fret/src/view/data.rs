@@ -11,11 +11,8 @@ use std::sync::Arc;
 
 #[cfg(feature = "state-selector")]
 use fret_runtime::Model;
-#[cfg(feature = "state-selector")]
-use fret_ui::ElementContext;
 #[cfg(any(feature = "state-mutation", feature = "state-selector"))]
-use fret_ui::Invalidation;
-use fret_ui::UiHost;
+use fret_ui::{ElementContext, Invalidation};
 
 use super::AppUi;
 #[cfg(feature = "state-selector")]
@@ -43,16 +40,16 @@ pub use render::{AppRenderData, AppRenderDataExt};
 /// (`status` / `data` / `error`) stay explicit.
 #[cfg(feature = "state-query")]
 pub trait QueryHandleReadLayoutExt<T: 'static> {
-    fn read_layout<'a, H: UiHost + 'a, Cx>(&self, cx: &mut Cx) -> fret_query::QueryState<T>
+    fn read_layout<'a, Cx>(&self, cx: &mut Cx) -> fret_query::QueryState<T>
     where
-        Cx: RenderContextAccess<'a, H>;
+        Cx: RenderContextAccess<'a>;
 }
 
 #[cfg(feature = "state-query")]
 impl<T: 'static> QueryHandleReadLayoutExt<T> for fret_query::QueryHandle<T> {
-    fn read_layout<'a, H: UiHost + 'a, Cx>(&self, cx: &mut Cx) -> fret_query::QueryState<T>
+    fn read_layout<'a, Cx>(&self, cx: &mut Cx) -> fret_query::QueryState<T>
     where
-        Cx: RenderContextAccess<'a, H>,
+        Cx: RenderContextAccess<'a>,
     {
         TrackedStateExt::layout(self, cx).value_or_default()
     }
@@ -61,24 +58,18 @@ impl<T: 'static> QueryHandleReadLayoutExt<T> for fret_query::QueryHandle<T> {
 /// App-facing layout-phase convenience reads for mutation handles on the default `fret` lane.
 #[cfg(feature = "state-mutation")]
 pub trait MutationHandleReadLayoutExt<TIn: 'static, TOut: 'static> {
-    fn read_layout<'a, H: UiHost + 'a, Cx>(
-        &self,
-        cx: &mut Cx,
-    ) -> fret_mutation::MutationState<TIn, TOut>
+    fn read_layout<'a, Cx>(&self, cx: &mut Cx) -> fret_mutation::MutationState<TIn, TOut>
     where
-        Cx: RenderContextAccess<'a, H>;
+        Cx: RenderContextAccess<'a>;
 }
 
 #[cfg(feature = "state-mutation")]
 impl<TIn: 'static, TOut: 'static> MutationHandleReadLayoutExt<TIn, TOut>
     for fret_mutation::MutationHandle<TIn, TOut>
 {
-    fn read_layout<'a, H: UiHost + 'a, Cx>(
-        &self,
-        cx: &mut Cx,
-    ) -> fret_mutation::MutationState<TIn, TOut>
+    fn read_layout<'a, Cx>(&self, cx: &mut Cx) -> fret_mutation::MutationState<TIn, TOut>
     where
-        Cx: RenderContextAccess<'a, H>,
+        Cx: RenderContextAccess<'a>,
     {
         TrackedStateExt::layout(self, cx).value_or_default()
     }
@@ -98,9 +89,7 @@ pub(crate) trait LocalSelectorDepsBuilderExt {
 }
 
 #[cfg(feature = "state-selector")]
-impl<'cx, 'a, H: UiHost> LocalSelectorDepsBuilderExt
-    for fret_selector::ui::DepsBuilder<'cx, 'a, H>
-{
+impl<'cx, 'a> LocalSelectorDepsBuilderExt for fret_selector::ui::DepsBuilder<'cx, 'a> {
     fn local_rev_invalidation<T: Any>(
         &mut self,
         local: &LocalState<T>,
@@ -111,9 +100,9 @@ impl<'cx, 'a, H: UiHost> LocalSelectorDepsBuilderExt
 }
 
 #[cfg(feature = "state-selector")]
-fn local_selector_value_in<T: Any + Clone, H: UiHost>(
+fn local_selector_value_in<T: Any + Clone>(
     local: &LocalState<T>,
-    cx: &mut ElementContext<'_, H>,
+    cx: &mut ElementContext<'_>,
     invalidation: Invalidation,
 ) -> T {
     let value = match invalidation {
@@ -125,9 +114,9 @@ fn local_selector_value_in<T: Any + Clone, H: UiHost>(
 }
 
 #[cfg(feature = "state-selector")]
-fn model_selector_value_in<T: Any + Clone, H: UiHost>(
+fn model_selector_value_in<T: Any + Clone>(
     model: &Model<T>,
-    cx: &mut ElementContext<'_, H>,
+    cx: &mut ElementContext<'_>,
     invalidation: Invalidation,
 ) -> T {
     let value = match invalidation {
@@ -146,25 +135,25 @@ fn model_selector_value_in<T: Any + Clone, H: UiHost>(
 /// `cx.data()` rather than naming the trait directly.
 #[cfg(feature = "state-selector")]
 #[doc(hidden)]
-pub trait LocalSelectorLayoutInputs<'a, H: UiHost>: Copy {
+pub trait LocalSelectorLayoutInputs<'a>: Copy {
     type Values;
 
     fn deps_in(
         self,
-        cx: &mut ElementContext<'a, H>,
+        cx: &mut ElementContext<'a>,
         invalidation: Invalidation,
     ) -> fret_selector::DepsSignature;
 
-    fn values_in(self, cx: &mut ElementContext<'a, H>, invalidation: Invalidation) -> Self::Values;
+    fn values_in(self, cx: &mut ElementContext<'a>, invalidation: Invalidation) -> Self::Values;
 }
 
 #[cfg(feature = "state-selector")]
-impl<'a, H: UiHost, T: Any + Clone> LocalSelectorLayoutInputs<'a, H> for &LocalState<T> {
+impl<'a, T: Any + Clone> LocalSelectorLayoutInputs<'a> for &LocalState<T> {
     type Values = T;
 
     fn deps_in(
         self,
-        cx: &mut ElementContext<'a, H>,
+        cx: &mut ElementContext<'a>,
         invalidation: Invalidation,
     ) -> fret_selector::DepsSignature {
         let mut deps = fret_selector::ui::DepsBuilder::new(cx);
@@ -172,7 +161,7 @@ impl<'a, H: UiHost, T: Any + Clone> LocalSelectorLayoutInputs<'a, H> for &LocalS
         deps.finish()
     }
 
-    fn values_in(self, cx: &mut ElementContext<'a, H>, invalidation: Invalidation) -> Self::Values {
+    fn values_in(self, cx: &mut ElementContext<'a>, invalidation: Invalidation) -> Self::Values {
         local_selector_value_in(self, cx, invalidation)
     }
 }
@@ -181,14 +170,14 @@ impl<'a, H: UiHost, T: Any + Clone> LocalSelectorLayoutInputs<'a, H> for &LocalS
 macro_rules! impl_local_selector_inputs_tuple {
     ($(($($name:ident:$idx:tt),+)),+ $(,)?) => {
         $(
-            impl<'a, H: UiHost, $($name: Any + Clone),+> LocalSelectorLayoutInputs<'a, H>
+            impl<'a, $($name: Any + Clone),+> LocalSelectorLayoutInputs<'a>
                 for ($(&LocalState<$name>,)+)
             {
                 type Values = ($($name,)+);
 
                 fn deps_in(
                     self,
-                    cx: &mut ElementContext<'a, H>,
+                    cx: &mut ElementContext<'a>,
                     invalidation: Invalidation,
                 ) -> fret_selector::DepsSignature {
                     let mut deps = fret_selector::ui::DepsBuilder::new(cx);
@@ -198,7 +187,7 @@ macro_rules! impl_local_selector_inputs_tuple {
 
                 fn values_in(
                     self,
-                    cx: &mut ElementContext<'a, H>,
+                    cx: &mut ElementContext<'a>,
                     invalidation: Invalidation,
                 ) -> Self::Values {
                     ($(local_selector_value_in(self.$idx, cx, invalidation),)+)
@@ -223,25 +212,25 @@ impl_local_selector_inputs_tuple!(
 /// state already lives in an explicit `Model<T>` bag instead of `LocalState<T>`.
 #[cfg(feature = "state-selector")]
 #[doc(hidden)]
-pub trait ModelSelectorInputs<'a, H: UiHost>: Copy {
+pub trait ModelSelectorInputs<'a>: Copy {
     type Values;
 
     fn deps_in(
         self,
-        cx: &mut ElementContext<'a, H>,
+        cx: &mut ElementContext<'a>,
         invalidation: Invalidation,
     ) -> fret_selector::DepsSignature;
 
-    fn values_in(self, cx: &mut ElementContext<'a, H>, invalidation: Invalidation) -> Self::Values;
+    fn values_in(self, cx: &mut ElementContext<'a>, invalidation: Invalidation) -> Self::Values;
 }
 
 #[cfg(feature = "state-selector")]
-impl<'a, H: UiHost, T: Any + Clone> ModelSelectorInputs<'a, H> for &Model<T> {
+impl<'a, T: Any + Clone> ModelSelectorInputs<'a> for &Model<T> {
     type Values = T;
 
     fn deps_in(
         self,
-        cx: &mut ElementContext<'a, H>,
+        cx: &mut ElementContext<'a>,
         invalidation: Invalidation,
     ) -> fret_selector::DepsSignature {
         let mut deps = fret_selector::ui::DepsBuilder::new(cx);
@@ -249,7 +238,7 @@ impl<'a, H: UiHost, T: Any + Clone> ModelSelectorInputs<'a, H> for &Model<T> {
         deps.finish()
     }
 
-    fn values_in(self, cx: &mut ElementContext<'a, H>, invalidation: Invalidation) -> Self::Values {
+    fn values_in(self, cx: &mut ElementContext<'a>, invalidation: Invalidation) -> Self::Values {
         model_selector_value_in(self, cx, invalidation)
     }
 }
@@ -258,14 +247,14 @@ impl<'a, H: UiHost, T: Any + Clone> ModelSelectorInputs<'a, H> for &Model<T> {
 macro_rules! impl_model_selector_inputs_tuple {
     ($(($($name:ident:$idx:tt),+)),+ $(,)?) => {
         $(
-            impl<'a, H: UiHost, $($name: Any + Clone),+> ModelSelectorInputs<'a, H>
+            impl<'a, $($name: Any + Clone),+> ModelSelectorInputs<'a>
                 for ($(&Model<$name>,)+)
             {
                 type Values = ($($name,)+);
 
                 fn deps_in(
                     self,
-                    cx: &mut ElementContext<'a, H>,
+                    cx: &mut ElementContext<'a>,
                     invalidation: Invalidation,
                 ) -> fret_selector::DepsSignature {
                     let mut deps = fret_selector::ui::DepsBuilder::new(cx);
@@ -275,7 +264,7 @@ macro_rules! impl_model_selector_inputs_tuple {
 
                 fn values_in(
                     self,
-                    cx: &mut ElementContext<'a, H>,
+                    cx: &mut ElementContext<'a>,
                     invalidation: Invalidation,
                 ) -> Self::Values {
                     ($(model_selector_value_in(self.$idx, cx, invalidation),)+)
@@ -303,14 +292,14 @@ impl_model_selector_inputs_tuple!(
 
 /// Grouped selector/query helpers for the default app authoring surface.
 #[doc(hidden)]
-pub struct AppUiData<'view, 'cx, 'a, H: UiHost> {
+pub struct AppUiData<'view, 'cx, 'a> {
     #[allow(dead_code)]
-    pub(super) cx: &'view mut AppUi<'cx, 'a, H>,
+    pub(super) cx: &'view mut AppUi<'cx, 'a>,
 }
 
 #[cfg(feature = "state-mutation")]
-fn take_mutation_completion_state_in<H: UiHost, TIn: 'static, TOut: 'static>(
-    cx: &mut ElementContext<'_, H>,
+fn take_mutation_completion_state_in<TIn: 'static, TOut: 'static>(
+    cx: &mut ElementContext<'_>,
     effect_key: u64,
     handle: &fret_mutation::MutationHandle<TIn, TOut>,
 ) -> Option<fret_mutation::MutationState<TIn, TOut>> {
@@ -344,8 +333,8 @@ fn take_mutation_completion_state_in<H: UiHost, TIn: 'static, TOut: 'static>(
 }
 
 #[cfg(feature = "state-mutation")]
-fn take_mutation_completion_in<H: UiHost, TIn: 'static, TOut: 'static>(
-    cx: &mut ElementContext<'_, H>,
+fn take_mutation_completion_in<TIn: 'static, TOut: 'static>(
+    cx: &mut ElementContext<'_>,
     effect_key: u64,
     handle: &fret_mutation::MutationHandle<TIn, TOut>,
 ) -> bool {
@@ -353,8 +342,8 @@ fn take_mutation_completion_in<H: UiHost, TIn: 'static, TOut: 'static>(
 }
 
 #[cfg(feature = "state-mutation")]
-fn take_mutation_success_in<H: UiHost, TIn: 'static, TOut: 'static>(
-    cx: &mut ElementContext<'_, H>,
+fn take_mutation_success_in<TIn: 'static, TOut: 'static>(
+    cx: &mut ElementContext<'_>,
     effect_key: u64,
     handle: &fret_mutation::MutationHandle<TIn, TOut>,
 ) -> bool {
@@ -397,7 +386,7 @@ fn query_snapshot_entry_for_key<T: Any + Send + Sync + 'static>(
     })
 }
 
-impl<'view, 'cx, 'a, H: UiHost> AppUiData<'view, 'cx, 'a, H> {
+impl<'view, 'cx, 'a> AppUiData<'view, 'cx, 'a> {
     /// Default LocalState-first selector path for app-facing derived values that affect layout.
     ///
     /// Use this when the deps are view-owned `LocalState<T>` slots. Keep raw `selector(...)` for
@@ -410,7 +399,7 @@ impl<'view, 'cx, 'a, H: UiHost> AppUiData<'view, 'cx, 'a, H> {
         compute: impl FnOnce(Inputs::Values) -> TValue,
     ) -> TValue
     where
-        Inputs: LocalSelectorLayoutInputs<'a, H>,
+        Inputs: LocalSelectorLayoutInputs<'a>,
         TValue: Any + Clone,
     {
         fret_selector::ui::SelectorElementContextExt::use_selector(
@@ -432,7 +421,7 @@ impl<'view, 'cx, 'a, H: UiHost> AppUiData<'view, 'cx, 'a, H> {
         compute: impl FnOnce(Inputs::Values) -> TValue,
     ) -> TValue
     where
-        Inputs: ModelSelectorInputs<'a, H>,
+        Inputs: ModelSelectorInputs<'a>,
         TValue: Any + Clone,
     {
         fret_selector::ui::SelectorElementContextExt::use_selector(
@@ -452,7 +441,7 @@ impl<'view, 'cx, 'a, H: UiHost> AppUiData<'view, 'cx, 'a, H> {
         compute: impl FnOnce(Inputs::Values) -> TValue,
     ) -> TValue
     where
-        Inputs: ModelSelectorInputs<'a, H>,
+        Inputs: ModelSelectorInputs<'a>,
         TValue: Any + Clone,
     {
         fret_selector::ui::SelectorElementContextExt::use_selector(
@@ -466,8 +455,8 @@ impl<'view, 'cx, 'a, H: UiHost> AppUiData<'view, 'cx, 'a, H> {
     #[cfg(feature = "state-selector")]
     pub fn selector<Deps, TValue>(
         self,
-        deps: impl FnOnce(&mut ElementContext<'a, H>) -> Deps,
-        compute: impl FnOnce(&mut ElementContext<'a, H>) -> TValue,
+        deps: impl FnOnce(&mut ElementContext<'a>) -> Deps,
+        compute: impl FnOnce(&mut ElementContext<'a>) -> TValue,
     ) -> TValue
     where
         Deps: Any + PartialEq,
@@ -634,9 +623,7 @@ impl<'view, 'cx, 'a, H: UiHost> AppUiData<'view, 'cx, 'a, H> {
         let Some(state) = take_mutation_completion_state_in(self.cx.cx, effect_key, handle) else {
             return false;
         };
-        let mut tx = LocalStateTxn {
-            models: self.cx.cx.app.models_mut(),
-        };
+        let mut tx = LocalStateTxn::from_model_store(self.cx.cx.app.models_mut());
         let changed = apply(&mut tx, state);
         if changed {
             self.cx.cx.app.request_redraw(self.cx.cx.window);

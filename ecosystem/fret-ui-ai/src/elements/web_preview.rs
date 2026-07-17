@@ -6,11 +6,11 @@ use std::sync::Arc;
 
 use fret_core::{Px, SemanticsRole, TextOverflow, TextWrap};
 use fret_runtime::{ActionId, Model};
-use fret_ui::action::{ActionCx, UiFocusActionHost};
+use fret_ui::action::FocusActionCx;
 use fret_ui::element::{
     AnyElement, LayoutStyle, PressableProps, SemanticsDecoration, SemanticsProps, TextProps,
 };
-use fret_ui::{ElementContext, Invalidation, Theme, UiHost};
+use fret_ui::{ElementContext, Invalidation, Theme};
 use fret_ui_kit::command::ElementCommandGatingExt as _;
 use fret_ui_kit::declarative::action_hooks::ActionHooksExt as _;
 use fret_ui_kit::declarative::chrome::control_chrome_pressable_with_id_props;
@@ -91,8 +91,7 @@ impl std::fmt::Debug for WebPreviewController {
     }
 }
 
-pub type OnWebPreviewUrlChange =
-    Arc<dyn Fn(&mut dyn UiFocusActionHost, ActionCx, Arc<str>) + 'static>;
+pub type OnWebPreviewUrlChange = Arc<dyn for<'a> Fn(&mut FocusActionCx<'a>, Arc<str>) + 'static>;
 
 #[cfg(feature = "webview")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -119,13 +118,11 @@ impl std::fmt::Debug for WebPreviewBackendController {
     }
 }
 
-pub fn use_web_preview_controller<H: UiHost>(
-    cx: &ElementContext<'_, H>,
-) -> Option<WebPreviewController> {
+pub fn use_web_preview_controller(cx: &ElementContext<'_>) -> Option<WebPreviewController> {
     cx.provided::<WebPreviewController>().cloned()
 }
 
-fn hidden<H: UiHost>(cx: &mut ElementContext<'_, H>) -> AnyElement {
+fn hidden(cx: &mut ElementContext<'_>) -> AnyElement {
     cx.interactivity_gate_props(
         fret_ui::element::InteractivityGateProps {
             layout: LayoutStyle::default(),
@@ -249,10 +246,10 @@ impl WebPreview {
         self
     }
 
-    pub fn into_element_with_children<H: UiHost>(
+    pub fn into_element_with_children(
         self,
-        cx: &mut ElementContext<'_, H>,
-        children: impl FnOnce(&mut ElementContext<'_, H>, WebPreviewController) -> Vec<AnyElement>,
+        cx: &mut ElementContext<'_>,
+        children: impl FnOnce(&mut ElementContext<'_>, WebPreviewController) -> Vec<AnyElement>,
     ) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
 
@@ -482,7 +479,7 @@ impl WebPreview {
         )
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         self.into_element_with_children(cx, |_cx, _controller| Vec::new())
     }
 }
@@ -536,7 +533,7 @@ impl From<AnyElement> for WebPreviewChild {
 }
 
 impl WebPreviewChild {
-    fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         match self {
             Self::Navigation(navigation) => navigation.into_element(cx),
             Self::Body(body) => body.into_element(cx),
@@ -619,7 +616,7 @@ impl WebPreviewNavigation {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
         let children = self
             .children
@@ -693,7 +690,7 @@ impl From<AnyElement> for WebPreviewNavigationChild {
 }
 
 impl WebPreviewNavigationChild {
-    fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         match self {
             Self::Button(button) => button.into_element(cx),
             Self::Url(url) => url.into_element(cx),
@@ -794,7 +791,7 @@ impl WebPreviewNavigationButton {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
 
         #[cfg(feature = "webview")]
@@ -853,21 +850,16 @@ impl WebPreviewNavigationButton {
                 let nav_intent = controller.nav_intent.clone();
                 let widget_action = widget_action.clone();
                 let user_on_activate = user_on_activate.clone();
-                button = button.on_activate(Arc::new(move |host, action_cx, reason| {
-                    let _ = host.models_mut().update(&nav_intent, |v| *v = Some(action));
+                button = button.on_activate(Arc::new(move |host, reason| {
+                    let _ = host.update_model(&nav_intent, |v| *v = Some(action));
                     if let Some(widget_action) = widget_action.as_ref() {
-                        host.record_pending_command_dispatch_source(
-                            action_cx,
-                            widget_action,
-                            reason,
-                        );
-                        host.dispatch_command(Some(action_cx.window), widget_action.clone());
+                        host.dispatch_command(widget_action.clone(), reason);
                     }
                     if let Some(user) = user_on_activate.as_ref() {
-                        user(host, action_cx, reason);
+                        user(host, reason);
                     }
-                    host.notify(action_cx);
-                    host.request_redraw(action_cx.window);
+                    host.notify();
+                    host.request_redraw();
                 }));
             } else {
                 if let Some(action_id) = widget_action.clone() {
@@ -956,7 +948,7 @@ impl WebPreviewUrl {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let Some(controller) = use_web_preview_controller(cx) else {
             return hidden(cx);
         };
@@ -984,16 +976,14 @@ impl WebPreviewUrl {
         let on_url_change = controller.on_url_change.clone();
         let disabled = controller.disabled;
 
-        let on_submit: OnInputSubmit = Arc::new(
-            move |host: &mut dyn UiFocusActionHost, action_cx: ActionCx| {
-                let next = host.models_mut().get_cloned(&draft).unwrap_or_default();
-                let _ = host.models_mut().update(&url, |v| *v = next.clone());
-                if let Some(cb) = on_url_change.clone() {
-                    cb(host, action_cx, Arc::<str>::from(next));
-                }
-                host.request_redraw(action_cx.window);
-            },
-        );
+        let on_submit: OnInputSubmit = Arc::new(move |host: &mut FocusActionCx<'_>| {
+            let next = host.read_model(&draft, Clone::clone).unwrap_or_default();
+            let _ = host.update_model(&url, |v| *v = next.clone());
+            if let Some(cb) = on_url_change.clone() {
+                cb(host, Arc::<str>::from(next));
+            }
+            host.request_redraw();
+        });
 
         let input = Input::new(controller.url_draft)
             .placeholder(self.placeholder)
@@ -1063,7 +1053,7 @@ impl WebPreviewBody {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let Some(controller) = use_web_preview_controller(cx) else {
             return hidden(cx);
         };
@@ -1255,7 +1245,7 @@ impl WebPreviewConsole {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let Some(controller) = use_web_preview_controller(cx) else {
             return hidden(cx);
         };
@@ -1342,10 +1332,10 @@ impl WebPreviewConsole {
                     .children([cx.text("Clear")])
                     .variant(ButtonVariant::Ghost)
                     .size(ButtonSize::Sm)
-                    .on_activate(Arc::new(move |host, action_cx, _reason| {
-                        let _ = host.models_mut().update(&clear_intent, |v| *v = true);
-                        host.notify(action_cx);
-                        host.request_redraw(action_cx.window);
+                    .on_activate(Arc::new(move |host, _reason| {
+                        let _ = host.update_model(&clear_intent, |v| *v = true);
+                        host.notify();
+                        host.request_redraw();
                     }))
                     .into_element(cx);
 
@@ -1544,8 +1534,8 @@ impl WebPreviewConsole {
 mod tests {
     use super::*;
 
-    use fret_app::App;
     use fret_core::{AppWindowId, Point, Rect, Size};
+    use fret_runtime::Application;
     use fret_ui::element::{AnyElement, ElementKind, Length};
 
     fn bounds() -> Rect {
@@ -1602,7 +1592,7 @@ mod tests {
     #[test]
     fn web_preview_root_provides_controller_to_children() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let el =
             fret_ui::elements::with_element_cx(&mut app, window, bounds(), "web-preview", |cx| {
@@ -1624,7 +1614,7 @@ mod tests {
     #[test]
     fn web_preview_root_children_builder_lands_compound_parts() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let el =
             fret_ui::elements::with_element_cx(&mut app, window, bounds(), "web-preview", |cx| {
@@ -1654,7 +1644,7 @@ mod tests {
     #[test]
     fn web_preview_navigation_shortcuts_install_default_labels() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let el =
             fret_ui::elements::with_element_cx(&mut app, window, bounds(), "web-preview", |cx| {
@@ -1673,7 +1663,7 @@ mod tests {
     #[test]
     fn web_preview_console_messages_can_shrink_within_log_rows() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let message = "A very long console log message that should wrap instead of overflowing beside the timestamp";
 
         let el =

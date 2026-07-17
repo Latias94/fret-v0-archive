@@ -8,8 +8,8 @@ use std::sync::Arc;
 
 use fret_core::Color;
 use fret_runtime::Model;
+use fret_ui::ElementContext;
 use fret_ui::element::AnyElement;
-use fret_ui::{ElementContext, UiHost};
 
 use crate::controls::numeric_input::{NumericFormatFn, NumericParseFn, NumericValidateFn};
 use crate::primitives::NumericPresentation;
@@ -96,7 +96,7 @@ where
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let model_id = self.model.id();
         let loc = Location::caller();
         let callsite = (loc.file(), loc.line(), loc.column());

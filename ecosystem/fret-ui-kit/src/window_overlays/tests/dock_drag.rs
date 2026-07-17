@@ -3,8 +3,8 @@ use super::*;
 #[test]
 fn dock_drag_closes_non_modal_overlays_for_entire_window() {
     let window = AppWindowId::default();
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let open = app.models_mut().insert(false);
@@ -116,11 +116,11 @@ fn dock_drag_closes_dismissible_popovers_only_in_affected_window() {
     let window_a = AppWindowId::from(KeyData::from_ffi(1));
     let window_b = AppWindowId::from(KeyData::from_ffi(2));
 
-    let mut app = App::new();
+    let mut app = Application::new();
 
-    let mut ui_a: UiTree<App> = UiTree::new();
+    let mut ui_a: UiTree = UiTree::new();
     ui_a.set_window(window_a);
-    let mut ui_b: UiTree<App> = UiTree::new();
+    let mut ui_b: UiTree = UiTree::new();
     ui_b.set_window(window_b);
 
     let open_a = app.models_mut().insert(false);
@@ -321,11 +321,11 @@ fn dock_drag_cross_window_hides_overlays_in_source_and_current_window() {
     let window_a = AppWindowId::from(KeyData::from_ffi(1));
     let window_b = AppWindowId::from(KeyData::from_ffi(2));
 
-    let mut app = App::new();
+    let mut app = Application::new();
 
-    let mut ui_a: UiTree<App> = UiTree::new();
+    let mut ui_a: UiTree = UiTree::new();
     ui_a.set_window(window_a);
-    let mut ui_b: UiTree<App> = UiTree::new();
+    let mut ui_b: UiTree = UiTree::new();
     ui_b.set_window(window_b);
 
     let open_a = app.models_mut().insert(false);
@@ -791,11 +791,11 @@ fn dock_drag_cross_window_leaving_current_window_restores_overlays_in_that_windo
     let window_a = AppWindowId::from(KeyData::from_ffi(1));
     let window_b = AppWindowId::from(KeyData::from_ffi(2));
 
-    let mut app = App::new();
+    let mut app = Application::new();
 
-    let mut ui_a: UiTree<App> = UiTree::new();
+    let mut ui_a: UiTree = UiTree::new();
     ui_a.set_window(window_a);
-    let mut ui_b: UiTree<App> = UiTree::new();
+    let mut ui_b: UiTree = UiTree::new();
     ui_b.set_window(window_b);
 
     let open_a = app.models_mut().insert(false);
@@ -1148,11 +1148,11 @@ fn dock_drag_cross_window_closes_dismissible_popovers_in_source_and_current_wind
     let window_a = AppWindowId::from(KeyData::from_ffi(1));
     let window_b = AppWindowId::from(KeyData::from_ffi(2));
 
-    let mut app = App::new();
+    let mut app = Application::new();
 
-    let mut ui_a: UiTree<App> = UiTree::new();
+    let mut ui_a: UiTree = UiTree::new();
     ui_a.set_window(window_a);
-    let mut ui_b: UiTree<App> = UiTree::new();
+    let mut ui_b: UiTree = UiTree::new();
     ui_b.set_window(window_b);
 
     let open_a = app.models_mut().insert(false);
@@ -1393,11 +1393,11 @@ fn dock_drag_cross_window_closes_menu_like_overlays_and_clears_occlusion() {
     let window_a = AppWindowId::from(KeyData::from_ffi(1));
     let window_b = AppWindowId::from(KeyData::from_ffi(2));
 
-    let mut app = App::new();
+    let mut app = Application::new();
 
-    let mut ui_a: UiTree<App> = UiTree::new();
+    let mut ui_a: UiTree = UiTree::new();
     ui_a.set_window(window_a);
-    let mut ui_b: UiTree<App> = UiTree::new();
+    let mut ui_b: UiTree = UiTree::new();
     ui_b.set_window(window_b);
 
     let open_a = app.models_mut().insert(false);
@@ -1625,11 +1625,11 @@ fn dock_drag_cross_window_leaving_current_window_does_not_restore_closed_popover
     let window_a = AppWindowId::from(KeyData::from_ffi(1));
     let window_b = AppWindowId::from(KeyData::from_ffi(2));
 
-    let mut app = App::new();
+    let mut app = Application::new();
 
-    let mut ui_a: UiTree<App> = UiTree::new();
+    let mut ui_a: UiTree = UiTree::new();
     ui_a.set_window(window_a);
-    let mut ui_b: UiTree<App> = UiTree::new();
+    let mut ui_b: UiTree = UiTree::new();
     ui_b.set_window(window_b);
 
     let open_a = app.models_mut().insert(false);
@@ -1867,8 +1867,8 @@ fn dock_drag_cross_window_leaving_current_window_does_not_restore_closed_popover
 #[test]
 fn dock_drag_hides_hover_overlays_in_affected_window() {
     let window = AppWindowId::default();
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let open = app.models_mut().insert(false);
@@ -1992,8 +1992,8 @@ fn dock_drag_hides_hover_overlays_in_affected_window() {
 #[test]
 fn dock_drag_hides_tooltips_in_affected_window() {
     let window = AppWindowId::default();
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let open = app.models_mut().insert(false);
@@ -2120,8 +2120,8 @@ fn dock_drag_hides_tooltips_in_affected_window() {
 #[test]
 fn dock_drag_forces_menu_like_overlay_to_drop_pointer_occlusion_while_closing() {
     let window = AppWindowId::default();
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let open = app.models_mut().insert(false);
@@ -2250,8 +2250,8 @@ fn dock_drag_forces_menu_like_overlay_to_drop_pointer_occlusion_while_closing() 
 #[test]
 fn dock_drag_closes_menu_like_overlay_and_disables_pointer_move_observers() {
     let window = AppWindowId::default();
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let open = app.models_mut().insert(false);
@@ -2285,7 +2285,7 @@ fn dock_drag_closes_menu_like_overlay_and_disables_pointer_move_observers() {
         open.clone(),
     );
     let on_pointer_move: crate::primitives::dismissable_layer::OnDismissiblePointerMove =
-        Arc::new(|_host, _cx, _mv| false);
+        Arc::new(|_action_cx, _mv| false);
     request_dismissible_popover_for_window(
         &mut app,
         window,
@@ -2354,7 +2354,7 @@ fn dock_drag_closes_menu_like_overlay_and_disables_pointer_move_observers() {
         open.clone(),
     );
     let on_pointer_move: crate::primitives::dismissable_layer::OnDismissiblePointerMove =
-        Arc::new(|_host, _cx, _mv| false);
+        Arc::new(|_action_cx, _mv| false);
     request_dismissible_popover_for_window(
         &mut app,
         window,
@@ -2405,8 +2405,8 @@ fn dock_drag_closes_menu_like_overlay_and_disables_pointer_move_observers() {
 #[test]
 fn dock_drag_does_not_restore_closed_non_modal_overlays_on_drag_end() {
     let window = AppWindowId::default();
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let open = app.models_mut().insert(false);
@@ -2551,8 +2551,8 @@ fn dock_drag_does_not_restore_closed_non_modal_overlays_on_drag_end() {
 #[test]
 fn dock_drag_restores_focus_when_focus_is_missing_on_drag_end() {
     let window = AppWindowId::default();
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let open = app.models_mut().insert(false);
@@ -2621,8 +2621,8 @@ fn dock_drag_restores_focus_when_focus_is_missing_on_drag_end() {
 #[test]
 fn dock_drag_keeps_hover_overlays_hidden_after_capture_release_until_drag_ends() {
     let window = AppWindowId::default();
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let open = app.models_mut().insert(false);

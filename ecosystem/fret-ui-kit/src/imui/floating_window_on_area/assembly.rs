@@ -2,7 +2,6 @@ use std::sync::Arc;
 
 use fret_core::{Point, Size};
 use fret_ui::ElementContext;
-use fret_ui::UiHost;
 use fret_ui::element::AnyElement;
 
 use super::super::{
@@ -10,8 +9,8 @@ use super::super::{
     FloatingWindowResizeOptions, ImUiFacade,
 };
 
-pub(in crate::imui::floating_window_on_area) fn floating_window_in_area_element<H: UiHost, Build>(
-    cx: &mut ElementContext<'_, H>,
+pub(in crate::imui::floating_window_on_area) fn floating_window_in_area_element<H, Build>(
+    cx: &mut ElementContext<'_>,
     area: FloatingAreaContext,
     id: &str,
     title: Arc<str>,

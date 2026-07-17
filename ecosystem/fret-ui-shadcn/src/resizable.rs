@@ -7,7 +7,7 @@ use fret_ui::element::{
     AnyElement, ContainerProps, LayoutStyle, Length, ResizablePanelGroupProps, SemanticsProps,
 };
 use fret_ui::resizable_panel_group::ResizablePanelGroupStyle;
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 use fret_ui_kit::declarative::icon;
 use fret_ui_kit::declarative::style as decl_style;
 use fret_ui_kit::recipes::resizable as resizable_recipe;
@@ -51,7 +51,7 @@ impl ResizablePanel {
         self
     }
 
-    fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).snapshot();
         let layout = decl_style::layout_style(&theme, self.layout.relative().w_full().h_full());
 
@@ -202,7 +202,7 @@ impl ResizablePanelGroup {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         resizable_panel_group_with_entries(
             cx,
             self.axis,
@@ -216,8 +216,8 @@ impl ResizablePanelGroup {
     }
 }
 
-fn resizable_panel_group_with_entries<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn resizable_panel_group_with_entries(
+    cx: &mut ElementContext<'_>,
     axis: fret_core::Axis,
     model: Model<Vec<f32>>,
     disabled: bool,
@@ -418,10 +418,10 @@ fn resizable_panel_group_with_entries<H: UiHost>(
 }
 
 /// Builder-preserving helper for the common resizable-panel-group authoring path.
-pub fn resizable_panel_group<H: UiHost, I>(
-    cx: &mut ElementContext<'_, H>,
+pub fn resizable_panel_group<I>(
+    cx: &mut ElementContext<'_>,
     model: impl IntoFloatVecModel,
-    f: impl FnOnce(&mut ElementContext<'_, H>) -> I,
+    f: impl FnOnce(&mut ElementContext<'_>) -> I,
 ) -> ResizablePanelGroup
 where
     I: IntoIterator<Item = ResizableEntry>,
@@ -433,11 +433,11 @@ where
 mod tests {
     use super::*;
 
-    use fret_app::App;
     use fret_core::{AppWindowId, Point, Px, Rect, SemanticsOrientation, Size};
+    use fret_runtime::Application;
     use fret_ui::element::ElementKind;
 
-    fn apply_theme(app: &mut App) {
+    fn apply_theme(app: &mut Application) {
         crate::shadcn_themes::apply_shadcn_new_york(
             app,
             crate::shadcn_themes::ShadcnBaseColor::Neutral,
@@ -452,7 +452,11 @@ mod tests {
         )
     }
 
-    fn build_group(app: &mut App, window: AppWindowId, group: ResizablePanelGroup) -> AnyElement {
+    fn build_group(
+        app: &mut Application,
+        window: AppWindowId,
+        group: ResizablePanelGroup,
+    ) -> AnyElement {
         fret_ui::elements::with_element_cx(app, window, bounds_320x240(), "test", |cx| {
             group.into_element(cx)
         })
@@ -469,7 +473,7 @@ mod tests {
     #[test]
     fn resizable_panel_group_defaults_use_theme_gap_and_hit_thickness() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_theme(&mut app);
 
         let model = app.models_mut().insert(vec![1.0, 1.0]);
@@ -493,7 +497,7 @@ mod tests {
     #[test]
     fn resizable_handle_semantics_stamps_splitter_role_and_orientation() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_theme(&mut app);
 
         let model = app.models_mut().insert(vec![1.0, 1.0]);
@@ -524,7 +528,7 @@ mod tests {
     #[test]
     fn resizable_handle_semantics_omits_value_steps_when_value_is_unknown() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_theme(&mut app);
 
         let model = app.models_mut().insert(vec![0.0, 0.0]);
@@ -544,7 +548,7 @@ mod tests {
     #[test]
     fn resizable_handle_with_handle_increases_hit_thickness() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_theme(&mut app);
 
         let model = app.models_mut().insert(vec![1.0, 1.0]);
@@ -569,7 +573,7 @@ mod tests {
     #[test]
     fn resizable_handle_grip_is_paint_only() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_theme(&mut app);
 
         let model = app.models_mut().insert(vec![1.0, 1.0]);
@@ -597,7 +601,7 @@ mod tests {
     #[test]
     fn resizable_vertical_axis_flips_handle_orientation() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_theme(&mut app);
 
         let model = app.models_mut().insert(vec![1.0, 1.0]);

@@ -1,10 +1,10 @@
 use fret_ui::element::PressableState;
-use fret_ui::{ElementContext, GlobalElementId, UiHost};
+use fret_ui::{ElementContext, GlobalElementId};
 
 use crate::imui::{KEY_CLICKED, ResponseExt};
 
-pub(super) fn populate_disclosure_trigger_core_response<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn populate_disclosure_trigger_core_response(
+    cx: &mut ElementContext<'_>,
     trigger_id: GlobalElementId,
     state: &PressableState,
     trigger_response: &mut ResponseExt,

@@ -1,4 +1,3 @@
-use std::marker::PhantomData;
 use std::sync::Arc;
 
 use fret_core::{Color, Corners, Edges, Px, SemanticsRole};
@@ -20,7 +19,7 @@ use fret_ui::element::SemanticsProps;
 use fret_ui::element::SizeStyle;
 use fret_ui::element::StackProps;
 use fret_ui::scroll::ScrollHandle;
-use fret_ui::{ElementContext, Theme, ThemeSnapshot, UiHost, focus_visible};
+use fret_ui::{ElementContext, Theme, ThemeSnapshot, focus_visible};
 use fret_ui_kit::declarative::motion;
 use fret_ui_kit::declarative::style as decl_style;
 use fret_ui_kit::primitives::scroll_area::DEFAULT_SCROLL_HIDE_DELAY_TICKS;
@@ -278,7 +277,7 @@ impl ScrollAreaRoot {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).snapshot();
 
         let viewport = self.viewport;
@@ -601,8 +600,8 @@ impl ScrollAreaRoot {
     }
 }
 
-fn scroll_area_viewport_only_element<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn scroll_area_viewport_only_element(
+    cx: &mut ElementContext<'_>,
     theme: ThemeSnapshot,
     viewport: ScrollAreaViewport,
     layout: LayoutRefinement,
@@ -611,8 +610,8 @@ fn scroll_area_viewport_only_element<H: UiHost>(
     scroll_area_stack_element(cx, theme, viewport, layout, scroll_handle)
 }
 
-fn scroll_area_stack_element<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn scroll_area_stack_element(
+    cx: &mut ElementContext<'_>,
     theme: ThemeSnapshot,
     viewport: ScrollAreaViewport,
     layout: LayoutRefinement,
@@ -677,8 +676,8 @@ fn scroll_area_stack_element<H: UiHost>(
     })
 }
 
-fn scroll_area_viewport_element<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn scroll_area_viewport_element(
+    cx: &mut ElementContext<'_>,
     theme: &ThemeSnapshot,
     viewport_children: Vec<AnyElement>,
     axis: ScrollAxis,
@@ -833,9 +832,9 @@ impl ScrollArea {
         }
     }
 
-    pub fn build<H: UiHost, B>(build: B) -> ScrollAreaBuild<H, B>
+    pub fn build<B>(build: B) -> ScrollAreaBuild<B>
     where
-        B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+        B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
     {
         ScrollAreaBuild {
             build: Some(build),
@@ -851,7 +850,6 @@ impl ScrollArea {
             viewport_intrinsic_measure_mode: None,
             viewport_probe_unbounded: None,
             viewport_known_content_size: None,
-            _phantom: PhantomData,
         }
     }
 
@@ -920,7 +918,7 @@ impl ScrollArea {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let mut viewport = ScrollAreaViewport::new(self.children)
             .axis(self.axis)
             .focus_ring(self.viewport_focus_ring);
@@ -967,9 +965,9 @@ impl ScrollArea {
     }
 }
 
-pub fn scroll_area<H: UiHost, I>(
-    cx: &mut ElementContext<'_, H>,
-    f: impl FnOnce(&mut ElementContext<'_, H>) -> I,
+pub fn scroll_area<I>(
+    cx: &mut ElementContext<'_>,
+    f: impl FnOnce(&mut ElementContext<'_>) -> I,
 ) -> ScrollArea
 where
     I: IntoIterator<Item = AnyElement>,
@@ -977,7 +975,7 @@ where
     ScrollArea::new(f(cx))
 }
 
-pub struct ScrollAreaBuild<H, B> {
+pub struct ScrollAreaBuild<B> {
     build: Option<B>,
     axis: ScrollAxis,
     show_scrollbar: bool,
@@ -991,12 +989,11 @@ pub struct ScrollAreaBuild<H, B> {
     viewport_intrinsic_measure_mode: Option<ScrollIntrinsicMeasureMode>,
     viewport_probe_unbounded: Option<bool>,
     viewport_known_content_size: Option<fret_core::Size>,
-    _phantom: PhantomData<fn() -> H>,
 }
 
-impl<H: UiHost, B> ScrollAreaBuild<H, B>
+impl<B> ScrollAreaBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     pub fn axis(mut self, axis: ScrollAxis) -> Self {
         self.axis = axis;
@@ -1059,7 +1056,7 @@ where
     }
 
     #[track_caller]
-    pub fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let children = collect_built_scroll_area_children(
             cx,
             self.build.expect("expected scroll-area build closure"),
@@ -1095,33 +1092,33 @@ where
     }
 }
 
-impl<H: UiHost, B> UiPatchTarget for ScrollAreaBuild<H, B>
+impl<B> UiPatchTarget for ScrollAreaBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     fn apply_ui_patch(self, patch: UiPatch) -> Self {
         self.refine_layout(patch.layout)
     }
 }
 
-impl<H: UiHost, B> UiSupportsLayout for ScrollAreaBuild<H, B> where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>)
+impl<B> UiSupportsLayout for ScrollAreaBuild<B> where
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>)
 {
 }
 
-impl<H: UiHost, B> IntoUiElement<H> for ScrollAreaBuild<H, B>
+impl<B> IntoUiElement for ScrollAreaBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     #[track_caller]
-    fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         ScrollAreaBuild::into_element(self, cx)
     }
 }
 
-fn collect_built_scroll_area_children<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-    build: impl FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+fn collect_built_scroll_area_children(
+    cx: &mut ElementContext<'_>,
+    build: impl FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 ) -> Vec<AnyElement> {
     let mut out = Vec::new();
     build(cx, &mut out);
@@ -1131,13 +1128,13 @@ fn collect_built_scroll_area_children<H: UiHost>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use fret_app::App;
     use fret_core::{
         AppWindowId, Event, FrameId, KeyCode, Modifiers, MouseButton, MouseButtons, Point, Px,
         Rect, Size, SvgId, SvgService, WindowFrameClockService,
     };
     use fret_core::{PathCommand, PathConstraints, PathId, PathMetrics, PathService, PathStyle};
     use fret_core::{TextBlobId, TextConstraints, TextMetrics, TextService};
+    use fret_runtime::Application;
     use fret_runtime::TickId;
     use fret_ui::element::{ColumnProps, ContainerProps, ElementKind, LayoutStyle, Length};
     use fret_ui::tree::UiTree;
@@ -1265,7 +1262,7 @@ mod tests {
     #[test]
     fn scroll_area_build_collects_children_and_viewport_test_id() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(240.0), Px(120.0)),
@@ -1295,7 +1292,7 @@ mod tests {
     #[test]
     fn scroll_area_compact_surface_forwards_viewport_probe_unbounded() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(240.0), Px(120.0)),
@@ -1317,7 +1314,7 @@ mod tests {
     #[test]
     fn scroll_area_compact_surface_forwards_known_content_size() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(240.0), Px(120.0)),
@@ -1340,7 +1337,7 @@ mod tests {
     #[test]
     fn scroll_area_build_surface_forwards_viewport_probe_unbounded() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(240.0), Px(120.0)),
@@ -1366,7 +1363,7 @@ mod tests {
     #[test]
     fn scroll_area_build_surface_forwards_known_content_size() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(240.0), Px(120.0)),
@@ -1393,7 +1390,7 @@ mod tests {
     #[test]
     fn scroll_area_supports_ui_patch_builder_lane() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(240.0), Px(120.0)),
@@ -1422,8 +1419,8 @@ mod tests {
     #[test]
     fn scroll_area_viewport_mounts_focus_ring_wrapper_by_default() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         crate::shadcn_themes::apply_shadcn_new_york(
@@ -1486,7 +1483,7 @@ mod tests {
     #[test]
     fn scroll_area_compact_surface_can_disable_viewport_focus_ring_wrapper() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(240.0), Px(120.0)),
@@ -1510,7 +1507,7 @@ mod tests {
     #[test]
     fn scroll_area_show_scrollbar_false_uses_viewport_only_chrome() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(240.0), Px(120.0)),
@@ -1574,8 +1571,8 @@ mod tests {
     #[test]
     fn scroll_area_viewport_focus_ring_tweens_in_and_out_like_transition_box_shadow() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         crate::shadcn_themes::apply_shadcn_new_york(
@@ -1596,8 +1593,8 @@ mod tests {
         let mut services = FakeServices;
 
         fn render_capture(
-            ui: &mut UiTree<App>,
-            app: &mut App,
+            ui: &mut UiTree,
+            app: &mut Application,
             services: &mut dyn fret_core::UiServices,
             window: AppWindowId,
             ring_alpha_out: &mut Option<f32>,
@@ -1763,23 +1760,23 @@ mod tests {
     }
 
     fn render_with<C, I>(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn fret_core::UiServices,
         window: AppWindowId,
         ty: ScrollAreaType,
         content: C,
     ) -> fret_core::NodeId
     where
-        C: FnOnce(&mut ElementContext<'_, App>) -> I,
+        C: FnOnce(&mut ElementContext<'_>) -> I,
         I: IntoIterator<Item = AnyElement>,
     {
         render_with_axis(ui, app, services, window, ScrollAxis::Y, ty, content)
     }
 
     fn render_with_axis<C, I>(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn fret_core::UiServices,
         window: AppWindowId,
         axis: ScrollAxis,
@@ -1787,7 +1784,7 @@ mod tests {
         content: C,
     ) -> fret_core::NodeId
     where
-        C: FnOnce(&mut ElementContext<'_, App>) -> I,
+        C: FnOnce(&mut ElementContext<'_>) -> I,
         I: IntoIterator<Item = AnyElement>,
     {
         render_with_axis_and_layout(
@@ -1803,8 +1800,8 @@ mod tests {
     }
 
     fn render_with_axis_and_layout<C, I>(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn fret_core::UiServices,
         window: AppWindowId,
         axis: ScrollAxis,
@@ -1813,7 +1810,7 @@ mod tests {
         content: C,
     ) -> fret_core::NodeId
     where
-        C: FnOnce(&mut ElementContext<'_, App>) -> I,
+        C: FnOnce(&mut ElementContext<'_>) -> I,
         I: IntoIterator<Item = AnyElement>,
     {
         let root =
@@ -1830,8 +1827,8 @@ mod tests {
     }
 
     fn render_with_axis_layout_and_handle<C, I>(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn fret_core::UiServices,
         window: AppWindowId,
         axis: ScrollAxis,
@@ -1841,7 +1838,7 @@ mod tests {
         content: C,
     ) -> fret_core::NodeId
     where
-        C: FnOnce(&mut ElementContext<'_, App>) -> I,
+        C: FnOnce(&mut ElementContext<'_>) -> I,
         I: IntoIterator<Item = AnyElement>,
     {
         let root =
@@ -1859,8 +1856,8 @@ mod tests {
     }
 
     fn render(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn fret_core::UiServices,
         window: AppWindowId,
         ty: ScrollAreaType,
@@ -1890,7 +1887,7 @@ mod tests {
         Point::new(Px(bounds.origin.x.0 + 10.0), Px(bounds.origin.y.0 + 10.0))
     }
 
-    fn assert_hit_matches(ui: &UiTree<App>, p: Point, expected: fret_core::NodeId, msg: &str) {
+    fn assert_hit_matches(ui: &UiTree, p: Point, expected: fret_core::NodeId, msg: &str) {
         let hit = ui.debug_hit_test(p).hit;
         assert_eq!(
             hit,
@@ -1899,7 +1896,7 @@ mod tests {
         );
     }
 
-    fn assert_hit_differs(ui: &UiTree<App>, p: Point, baseline: fret_core::NodeId, msg: &str) {
+    fn assert_hit_differs(ui: &UiTree, p: Point, baseline: fret_core::NodeId, msg: &str) {
         let hit = ui.debug_hit_test(p).hit;
         assert_ne!(
             hit,
@@ -1917,8 +1914,8 @@ mod tests {
     #[test]
     fn scroll_area_hover_type_shows_scrollbar_only_when_hovered() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let mut services = FakeServices;
@@ -1982,8 +1979,8 @@ mod tests {
     #[test]
     fn scroll_area_auto_type_shows_scrollbar_when_overflowing() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let mut services = FakeServices;
@@ -2023,8 +2020,8 @@ mod tests {
     #[test]
     fn scroll_area_touch_pan_updates_scroll_handle_offset() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let mut services = FakeServices;
@@ -2109,15 +2106,15 @@ mod tests {
     #[test]
     fn scroll_area_scroll_type_shows_while_scrolling_then_hides() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let mut services = FakeServices;
         let handle = ScrollHandle::default();
         let bounds = bounds();
 
-        let render_frame = |ui: &mut UiTree<App>, app: &mut App, services: &mut FakeServices| {
+        let render_frame = |ui: &mut UiTree, app: &mut Application, services: &mut FakeServices| {
             let root = fret_ui::declarative::render_root(
                 ui,
                 app,
@@ -2204,13 +2201,13 @@ mod tests {
     #[test]
     fn scroll_area_auto_type_mounts_horizontal_scrollbar_when_overflowing_x() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let mut services = FakeServices;
 
-        let wide = |cx: &mut ElementContext<'_, App>| {
+        let wide = |cx: &mut ElementContext<'_>| {
             let mut layout = LayoutStyle::default();
             layout.size.width = Length::Px(Px(800.0));
             layout.size.height = Length::Px(Px(10.0));
@@ -2261,14 +2258,14 @@ mod tests {
     #[test]
     fn scroll_area_auto_type_mounts_two_scrollbars_and_corner_for_both_overflow() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let mut services = FakeServices;
         let handle = ScrollHandle::default();
 
-        let large = |cx: &mut ElementContext<'_, App>| {
+        let large = |cx: &mut ElementContext<'_>| {
             let mut layout = LayoutStyle::default();
             layout.size.width = Length::Px(Px(800.0));
             layout.size.height = Length::Px(Px(800.0));
@@ -2378,8 +2375,8 @@ mod tests {
     #[test]
     fn scroll_area_explicit_handle_reports_overflow_across_renders() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let mut services = FakeServices;
@@ -2459,8 +2456,8 @@ mod tests {
     #[test]
     fn scroll_area_docs_card_content_size_matches_visible_page_root_height() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         crate::shadcn_themes::apply_shadcn_new_york(
@@ -2479,14 +2476,14 @@ mod tests {
             layout
         }
 
-        fn paragraph(cx: &mut ElementContext<'_, App>, text: impl Into<String>) -> AnyElement {
+        fn paragraph(cx: &mut ElementContext<'_>, text: impl Into<String>) -> AnyElement {
             let mut props = ContainerProps::default();
             props.layout = fill_width_layout();
             let text = text.into();
             cx.container(props, move |cx| vec![cx.text(text.clone())])
         }
 
-        fn section(cx: &mut ElementContext<'_, App>, idx: usize) -> AnyElement {
+        fn section(cx: &mut ElementContext<'_>, idx: usize) -> AnyElement {
             let preview = cx.column(
                 ColumnProps {
                     layout: fill_width_layout(),

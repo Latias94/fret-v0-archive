@@ -11,7 +11,7 @@ fn no_shared_delay_disables_window_scoped_hover_delay_sharing() {
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
 
@@ -71,7 +71,7 @@ fn no_shared_delay_disables_window_scoped_hover_delay_sharing() {
         a_center,
         MouseButtons::default(),
     );
-    app.advance_frame();
+    advance_app_frame(&mut app);
     ui.request_semantics_snapshot();
     let _root = run_frame(
         &mut ui,
@@ -94,38 +94,13 @@ fn no_shared_delay_disables_window_scoped_hover_delay_sharing() {
         },
     );
 
-    let kind_stationary = fnv1a64(b"fret-ui-kit.imui.hover.timer.stationary.v1");
-    let kind_delay_short = fnv1a64(b"fret-ui-kit.imui.hover.timer.delay_short.v1");
-    let kind_delay_normal = fnv1a64(b"fret-ui-kit.imui.hover.timer.delay_normal.v1");
-
-    let local_tokens = [
-        hover_timer_token_for(kind_stationary, id_a_value),
-        hover_timer_token_for(kind_delay_short, id_a_value),
-        hover_timer_token_for(kind_delay_normal, id_a_value),
-        hover_timer_token_for(kind_stationary, id_b_value),
-        hover_timer_token_for(kind_delay_short, id_b_value),
-        hover_timer_token_for(kind_delay_normal, id_b_value),
-    ];
-    let local_tokens: std::collections::HashSet<TimerToken> = local_tokens.into_iter().collect();
-
-    let pending = pending_nonrepeating_timer_tokens(&app);
-    let shared_tokens: Vec<TimerToken> = pending
-        .into_iter()
-        .filter(|token| !local_tokens.contains(token))
-        .collect();
+    let dispatched_a = dispatch_all_timers(&mut ui, &mut app, &mut services);
     assert!(
-        shared_tokens.len() >= 2,
-        "expected shared hover delay timers to be scheduled; shared_tokens={shared_tokens:?}"
+        dispatched_a >= 5,
+        "expected A local and shared hover timers to be scheduled"
     );
 
-    let dispatched_shared = dispatch_timer_tokens(&mut ui, &mut app, &mut services, &shared_tokens);
-    assert_eq!(
-        dispatched_shared,
-        shared_tokens.len(),
-        "expected to dispatch all shared delay timers"
-    );
-
-    app.advance_frame();
+    advance_app_frame(&mut app);
     ui.request_semantics_snapshot();
     let _root = run_frame(
         &mut ui,
@@ -156,7 +131,7 @@ fn no_shared_delay_disables_window_scoped_hover_delay_sharing() {
         b_center,
         MouseButtons::default(),
     );
-    app.advance_frame();
+    advance_app_frame(&mut app);
     ui.request_semantics_snapshot();
     let _root = run_frame(
         &mut ui,
@@ -179,35 +154,20 @@ fn no_shared_delay_disables_window_scoped_hover_delay_sharing() {
         },
     );
 
-    if std::env::var_os("FRET_DEBUG_IMUI_SHARED_HOVER_DELAY").is_some() {
-        eprintln!(
-            "shared_hover_delay: before_stationary hovered_b_shared={} hovered_b_no_shared={} stationary_met={} delay_short_met={} delay_short_shared_met={}",
-            hovered_b_shared.get(),
-            hovered_b_no_shared.get(),
-            b_stationary_met.get(),
-            b_delay_short_met.get(),
-            b_delay_short_shared_met.get(),
-        );
-    }
-
     assert!(
         !hovered_b_shared.get() && !hovered_b_no_shared.get(),
         "expected B hovered query to be false before the stationary timer fires"
     );
 
-    let id_b_value = id_b.get().expect("expected B to have a GlobalElementId");
-    let stationary_token_b = hover_timer_token_for(kind_stationary, id_b_value);
-    let delay_short_token_b = hover_timer_token_for(kind_delay_short, id_b_value);
-
-    let pending = pending_nonrepeating_timer_tokens(&app);
-    assert!(
-        pending.contains(&stationary_token_b),
-        "expected B stationary timer to be scheduled"
+    let short_delay = std::time::Duration::from_millis(150);
+    let short_tokens = pending_nonrepeating_timer_tokens_with_delay(&mut app, short_delay);
+    assert_eq!(
+        short_tokens.len(),
+        2,
+        "expected B stationary and local delay-short timers"
     );
-    assert!(
-        pending.contains(&delay_short_token_b),
-        "expected B local delay-short timer to be scheduled"
-    );
+    let stationary_token_b = short_tokens[0];
+    let delay_short_token_b = short_tokens[1];
 
     let dispatched = dispatch_timer_tokens(&mut ui, &mut app, &mut services, &[stationary_token_b]);
     assert_eq!(
@@ -215,11 +175,11 @@ fn no_shared_delay_disables_window_scoped_hover_delay_sharing() {
         "expected to dispatch exactly the stationary timer for B"
     );
     assert!(
-        pending_nonrepeating_timer_tokens(&app).contains(&delay_short_token_b),
+        pending_nonrepeating_timer_tokens(&mut app).contains(&delay_short_token_b),
         "expected B local delay-short timer to remain pending"
     );
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     ui.request_semantics_snapshot();
     let _root = run_frame(
         &mut ui,

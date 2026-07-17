@@ -1,5 +1,6 @@
 use fret::app::prelude::*;
 use fret::{icons::IconId, style::Space};
+use fret_runtime::Application;
 
 mod act {
     fret::actions!([ToggleBookmark = "cookbook.toggle_basics.toggle_bookmark.v1"]);
@@ -12,7 +13,7 @@ const TEST_ID_STATE: &str = "cookbook.toggle_basics.state";
 struct ToggleBasicsView;
 
 impl View for ToggleBasicsView {
-    fn init(_app: &mut App, _window: WindowId) -> Self {
+    fn init(_app: &mut Application, _window: WindowId) -> Self {
         Self
     }
 

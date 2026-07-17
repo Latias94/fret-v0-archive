@@ -9,15 +9,8 @@ pub use crate::view::View;
 /// Explicit helper types/traits for app helper signatures that intentionally name them.
 pub use crate::view::{
     AppLocalStateExt, AppLocalStateTxnExt, AppRenderActionsExt, AppRenderContext, AppRenderDataExt,
-    LocalState, LocalStateTxn, RenderContextAccess, TrackedStateExt, UiActionHostLocalStateTxnExt,
-    view_child, view_child_with,
+    LocalState, LocalStateTxn, RenderContextAccess, TrackedStateExt, view_child, view_child_with,
 };
-/// Canonical app-facing runtime handle on the default `fret` surface.
-///
-/// This is the same underlying runtime type as the raw kernel alias exposed on
-/// `fret::advanced::kernel`; prefer this name in ordinary app code and keep the raw alias for
-/// advanced/manual integration seams.
-pub use fret_app::App;
 /// Explicit context-access capability for helper signatures that should not hard-code raw
 /// `ElementContext` ownership.
 pub use fret_ui::ElementContextAccess;
@@ -51,7 +44,7 @@ pub mod editor {
 }
 
 /// Request that the runner close a window.
-pub fn close_window(app: &mut App, window: crate::WindowId) {
+pub fn close_window(app: &mut fret_runtime::Application, window: crate::WindowId) {
     app.push_effect(fret_app::Effect::Window(fret_app::WindowRequest::Close(
         window,
     )));
@@ -59,10 +52,8 @@ pub fn close_window(app: &mut App, window: crate::WindowId) {
 
 /// Build an activation handler that closes the active window.
 pub fn close_window_activate() -> fret_ui::action::OnActivate {
-    std::sync::Arc::new(|host, acx, _reason| {
-        host.push_effect(fret_app::Effect::Window(fret_app::WindowRequest::Close(
-            acx.window,
-        )));
+    std::sync::Arc::new(|acx, reason| {
+        acx.dispatch_command(crate::CommandId::from("window.close"), reason);
     })
 }
 
@@ -252,7 +243,7 @@ pub mod pressable {
         Cx: crate::app::AppRenderContext<'a>,
         L: Into<Arc<str>>,
         I: IntoIterator<Item = T>,
-        T: fret_ui_kit::IntoUiElement<crate::app::App>,
+        T: fret_ui_kit::IntoUiElement,
     {
         use fret_ui_kit::declarative::action_hooks::ActionHooksExt as _;
 
@@ -298,11 +289,14 @@ pub mod ui_assets {
         height: u32,
         rgba: &[u8],
         color_space: fret_core::ImageColorSpace,
-    ) -> (
-        ImageAssetKey,
-        Option<fret_core::ImageId>,
-        ImageLoadingStatus,
-    )
+    ) -> std::result::Result<
+        (
+            ImageAssetKey,
+            Option<fret_core::ImageId>,
+            ImageLoadingStatus,
+        ),
+        fret_runtime::resource::ResourceError,
+    >
     where
         Cx: crate::app::AppRenderContext<'a>,
     {
@@ -356,14 +350,18 @@ pub mod ui_assets {
         fret_ui_assets::ui::svg_source_state_from_asset_locator_in(cx, locator)
     }
 
-    pub fn image_stats<'a, Cx>(cx: &mut Cx) -> ImageAssetStats
+    pub fn image_stats<'a, Cx>(
+        cx: &mut Cx,
+    ) -> std::result::Result<ImageAssetStats, fret_runtime::resource::ResourceError>
     where
         Cx: crate::app::AppRenderContext<'a>,
     {
         fret_ui_assets::ui::image_stats_in(cx)
     }
 
-    pub fn svg_stats<'a, Cx>(cx: &mut Cx) -> SvgAssetStats
+    pub fn svg_stats<'a, Cx>(
+        cx: &mut Cx,
+    ) -> std::result::Result<SvgAssetStats, fret_runtime::resource::ResourceError>
     where
         Cx: crate::app::AppRenderContext<'a>,
     {

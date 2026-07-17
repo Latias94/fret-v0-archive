@@ -9,7 +9,7 @@ pub struct RecordedUiEventV1 {
 }
 
 impl RecordedUiEventV1 {
-    fn from_event(app: &App, window: AppWindowId, event: &Event, redact_text: bool) -> Self {
+    fn from_event(app: &Application, window: AppWindowId, event: &Event, redact_text: bool) -> Self {
         let kind = event_kind(event);
         let position = event.pointer_event().map(|p| PointV1::from(p.position()));
         let debug = event_debug_string(event, redact_text);

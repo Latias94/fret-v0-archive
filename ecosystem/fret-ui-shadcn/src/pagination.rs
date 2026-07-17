@@ -9,7 +9,7 @@ use fret_ui::element::{
     AnyElement, ContainerProps, CrossAlign, FlexProps, MainAlign, PressableA11y,
     PressableKeyActivation, PressableProps, SemanticsDecoration, SemanticsProps,
 };
-use fret_ui::{ElementContext, Invalidation, Theme, ThemeSnapshot, UiHost};
+use fret_ui::{ElementContext, Invalidation, Theme, ThemeSnapshot};
 use fret_ui_kit::command::ElementCommandGatingExt as _;
 use fret_ui_kit::declarative::action_hooks::ActionHooksExt as _;
 use fret_ui_kit::declarative::motion::{
@@ -22,7 +22,6 @@ use fret_ui_kit::{
     ColorRef, IntoUiElement, LayoutRefinement, MetricRef, Radius, Space, UiPatch, UiPatchTarget,
     UiSupportsLayout, WidgetStates,
 };
-use std::marker::PhantomData;
 use std::sync::Arc;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -102,14 +101,13 @@ impl Pagination {
         }
     }
 
-    pub fn build<H: UiHost, B>(build: B) -> PaginationBuild<H, B>
+    pub fn build<B>(build: B) -> PaginationBuild<B>
     where
-        B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+        B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
     {
         PaginationBuild {
             build: Some(build),
             layout: LayoutRefinement::default().w_full(),
-            _phantom: PhantomData,
         }
     }
 
@@ -119,7 +117,7 @@ impl Pagination {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).snapshot();
         let layout = decl_style::layout_style(&theme, self.layout);
         let children = self.children;
@@ -156,18 +154,15 @@ impl PaginationContent {
         Self { children }
     }
 
-    pub fn build<H: UiHost, B>(build: B) -> PaginationContentBuild<H, B>
+    pub fn build<B>(build: B) -> PaginationContentBuild<B>
     where
-        B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+        B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
     {
-        PaginationContentBuild {
-            build: Some(build),
-            _phantom: PhantomData,
-        }
+        PaginationContentBuild { build: Some(build) }
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).snapshot();
         let gap = MetricRef::space(Space::N1).resolve(&theme);
         let children = self.children;
@@ -198,18 +193,15 @@ impl PaginationItem {
         Self { child }
     }
 
-    pub fn build<H: UiHost, T>(child: T) -> PaginationItemBuild<H, T>
+    pub fn build<T>(child: T) -> PaginationItemBuild<T>
     where
-        T: IntoUiElement<H>,
+        T: IntoUiElement,
     {
-        PaginationItemBuild {
-            child,
-            _phantom: PhantomData,
-        }
+        PaginationItemBuild { child }
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let child = self.child;
         cx.semantics(
             SemanticsProps {
@@ -246,9 +238,9 @@ impl PaginationLink {
         }
     }
 
-    pub fn build<H: UiHost, B>(build: B) -> PaginationLinkBuild<H, B>
+    pub fn build<B>(build: B) -> PaginationLinkBuild<B>
     where
-        B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+        B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
     {
         PaginationLinkBuild {
             build: Some(build),
@@ -258,7 +250,6 @@ impl PaginationLink {
             disabled: false,
             a11y_label: None,
             test_id: None,
-            _phantom: PhantomData,
         }
     }
 
@@ -302,7 +293,7 @@ impl PaginationLink {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).snapshot();
         let icon_size = icon_button_size(&theme);
         let button_h = button_h(&theme);
@@ -523,7 +514,7 @@ impl PaginationPrevious {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let dir = crate::direction::use_direction(cx, None);
         let text = self.text.unwrap_or_else(|| Arc::<str>::from("Previous"));
         let show_text = viewport_queries::viewport_width_at_least(
@@ -615,7 +606,7 @@ impl PaginationNext {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let dir = crate::direction::use_direction(cx, None);
         let text = self.text.unwrap_or_else(|| Arc::<str>::from("Next"));
         let show_text = viewport_queries::viewport_width_at_least(
@@ -668,7 +659,7 @@ impl PaginationEllipsis {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).snapshot();
         let s = icon_button_size(&theme);
         let fg = base_fg(&theme);
@@ -730,13 +721,13 @@ impl Default for PaginationEllipsis {
     }
 }
 
-pub fn pagination<H: UiHost, I, F, T>(
+pub fn pagination<I, F, T>(
     f: F,
-) -> PaginationBuild<H, impl FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>)>
+) -> PaginationBuild<impl FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>)>
 where
-    F: FnOnce(&mut ElementContext<'_, H>) -> I,
+    F: FnOnce(&mut ElementContext<'_>) -> I,
     I: IntoIterator<Item = T>,
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     Pagination::build(move |cx, out| {
         let children = f(cx);
@@ -744,13 +735,13 @@ where
     })
 }
 
-pub fn pagination_content<H: UiHost, I, F, T>(
+pub fn pagination_content<I, F, T>(
     f: F,
-) -> PaginationContentBuild<H, impl FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>)>
+) -> PaginationContentBuild<impl FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>)>
 where
-    F: FnOnce(&mut ElementContext<'_, H>) -> I,
+    F: FnOnce(&mut ElementContext<'_>) -> I,
     I: IntoIterator<Item = T>,
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     PaginationContent::build(move |cx, out| {
         let children = f(cx);
@@ -758,20 +749,20 @@ where
     })
 }
 
-pub fn pagination_item<H: UiHost, T>(child: T) -> PaginationItemBuild<H, T>
+pub fn pagination_item<T>(child: T) -> PaginationItemBuild<T>
 where
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     PaginationItem::build(child)
 }
 
-pub fn pagination_link<H: UiHost, I, F, T>(
+pub fn pagination_link<I, F, T>(
     f: F,
-) -> PaginationLinkBuild<H, impl FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>)>
+) -> PaginationLinkBuild<impl FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>)>
 where
-    F: FnOnce(&mut ElementContext<'_, H>) -> I,
+    F: FnOnce(&mut ElementContext<'_>) -> I,
     I: IntoIterator<Item = T>,
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     PaginationLink::build(move |cx, out| {
         let children = f(cx);
@@ -779,15 +770,14 @@ where
     })
 }
 
-pub struct PaginationBuild<H, B> {
+pub struct PaginationBuild<B> {
     build: Option<B>,
     layout: LayoutRefinement,
-    _phantom: PhantomData<fn() -> H>,
 }
 
-impl<H: UiHost, B> PaginationBuild<H, B>
+impl<B> PaginationBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     pub fn refine_layout(mut self, layout: LayoutRefinement) -> Self {
         self.layout = self.layout.merge(layout);
@@ -795,7 +785,7 @@ where
     }
 
     #[track_caller]
-    pub fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let children = collect_built_pagination_children(
             cx,
             self.build.expect("expected pagination build closure"),
@@ -806,41 +796,40 @@ where
     }
 }
 
-impl<H: UiHost, B> UiPatchTarget for PaginationBuild<H, B>
+impl<B> UiPatchTarget for PaginationBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     fn apply_ui_patch(self, patch: UiPatch) -> Self {
         self.refine_layout(patch.layout)
     }
 }
 
-impl<H: UiHost, B> UiSupportsLayout for PaginationBuild<H, B> where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>)
+impl<B> UiSupportsLayout for PaginationBuild<B> where
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>)
 {
 }
 
-impl<H: UiHost, B> IntoUiElement<H> for PaginationBuild<H, B>
+impl<B> IntoUiElement for PaginationBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     #[track_caller]
-    fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         PaginationBuild::into_element(self, cx)
     }
 }
 
-pub struct PaginationContentBuild<H, B> {
+pub struct PaginationContentBuild<B> {
     build: Option<B>,
-    _phantom: PhantomData<fn() -> H>,
 }
 
-impl<H: UiHost, B> PaginationContentBuild<H, B>
+impl<B> PaginationContentBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     #[track_caller]
-    pub fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let children = collect_built_pagination_children(
             cx,
             self.build
@@ -850,60 +839,59 @@ where
     }
 }
 
-impl<H: UiHost, B> UiPatchTarget for PaginationContentBuild<H, B>
+impl<B> UiPatchTarget for PaginationContentBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     fn apply_ui_patch(self, _patch: UiPatch) -> Self {
         self
     }
 }
 
-impl<H: UiHost, B> IntoUiElement<H> for PaginationContentBuild<H, B>
+impl<B> IntoUiElement for PaginationContentBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     #[track_caller]
-    fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         PaginationContentBuild::into_element(self, cx)
     }
 }
 
-pub struct PaginationItemBuild<H, T> {
+pub struct PaginationItemBuild<T> {
     child: T,
-    _phantom: PhantomData<fn() -> H>,
 }
 
-impl<H: UiHost, T> PaginationItemBuild<H, T>
+impl<T> PaginationItemBuild<T>
 where
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     #[track_caller]
-    pub fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         PaginationItem::new(self.child.into_element(cx)).into_element(cx)
     }
 }
 
-impl<H: UiHost, T> UiPatchTarget for PaginationItemBuild<H, T>
+impl<T> UiPatchTarget for PaginationItemBuild<T>
 where
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     fn apply_ui_patch(self, _patch: UiPatch) -> Self {
         self
     }
 }
 
-impl<H: UiHost, T> IntoUiElement<H> for PaginationItemBuild<H, T>
+impl<T> IntoUiElement for PaginationItemBuild<T>
 where
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     #[track_caller]
-    fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         PaginationItemBuild::into_element(self, cx)
     }
 }
 
-pub struct PaginationLinkBuild<H, B> {
+pub struct PaginationLinkBuild<B> {
     build: Option<B>,
     size: PaginationLinkSize,
     is_active: bool,
@@ -911,12 +899,11 @@ pub struct PaginationLinkBuild<H, B> {
     disabled: bool,
     a11y_label: Option<Arc<str>>,
     test_id: Option<Arc<str>>,
-    _phantom: PhantomData<fn() -> H>,
 }
 
-impl<H: UiHost, B> PaginationLinkBuild<H, B>
+impl<B> PaginationLinkBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     pub fn size(mut self, size: PaginationLinkSize) -> Self {
         self.size = size;
@@ -958,7 +945,7 @@ where
     }
 
     #[track_caller]
-    pub fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let children = collect_built_pagination_children(
             cx,
             self.build.expect("expected pagination link build closure"),
@@ -980,41 +967,41 @@ where
     }
 }
 
-impl<H: UiHost, B> UiPatchTarget for PaginationLinkBuild<H, B>
+impl<B> UiPatchTarget for PaginationLinkBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     fn apply_ui_patch(self, _patch: UiPatch) -> Self {
         self
     }
 }
 
-impl<H: UiHost, B> IntoUiElement<H> for PaginationLinkBuild<H, B>
+impl<B> IntoUiElement for PaginationLinkBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     #[track_caller]
-    fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         PaginationLinkBuild::into_element(self, cx)
     }
 }
 
-fn collect_built_pagination_children<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-    build: impl FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+fn collect_built_pagination_children(
+    cx: &mut ElementContext<'_>,
+    build: impl FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 ) -> Vec<AnyElement> {
     let mut out = Vec::new();
     build(cx, &mut out);
     out
 }
 
-fn extend_landed_pagination_children<H: UiHost, I, T>(
-    cx: &mut ElementContext<'_, H>,
+fn extend_landed_pagination_children<I, T>(
+    cx: &mut ElementContext<'_>,
     out: &mut Vec<AnyElement>,
     children: I,
 ) where
     I: IntoIterator<Item = T>,
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     for child in children {
         out.push(child.into_element(cx));
@@ -1025,13 +1012,13 @@ fn extend_landed_pagination_children<H: UiHost, I, T>(
 mod tests {
     use super::*;
 
-    use fret_app::App;
     use fret_core::{
         AppWindowId, PathCommand, PathConstraints, PathId, PathMetrics, PathService, PathStyle,
         Point, Px, Rect, Size, SvgId, SvgService, TextBlobId, TextConstraints, TextMetrics,
         TextService,
     };
     use fret_icons::{IconRegistry, ids};
+    use fret_runtime::Application;
     use fret_ui::UiTree;
     use fret_ui::element::ElementKind;
     use std::cell::RefCell;
@@ -1108,7 +1095,7 @@ mod tests {
         }
     }
 
-    fn install_direction_test_icons(app: &mut App) {
+    fn install_direction_test_icons(app: &mut Application) {
         app.with_global_mut(IconRegistry::default, |icons, _app| {
             icons.register_svg_static(ids::ui::CHEVRON_LEFT, b"<svg id=\"chevron-left\"/>");
             icons.register_svg_static(ids::ui::CHEVRON_RIGHT, b"<svg id=\"chevron-right\"/>");
@@ -1123,13 +1110,13 @@ mod tests {
     }
 
     fn render_previous_next_snapshot(
-        app: &mut App,
+        app: &mut Application,
         dir: LayoutDirection,
         bounds: Rect,
-        render: impl FnOnce(&mut ElementContext<'_, App>) -> AnyElement,
+        render: impl FnOnce(&mut ElementContext<'_>) -> AnyElement,
     ) -> PreviousNextSnapshot {
         let window = AppWindowId::default();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
 
@@ -1228,7 +1215,7 @@ mod tests {
     #[test]
     fn pagination_root_is_w_full_and_labeled() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let el = fret_ui::elements::with_element_cx(&mut app, window, bounds(), "test", |cx| {
             Pagination::new([PaginationContent::new([PaginationItem::new(
@@ -1264,7 +1251,7 @@ mod tests {
     #[test]
     fn pagination_content_and_item_emit_list_semantics() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let el = fret_ui::elements::with_element_cx(&mut app, window, bounds(), "test", |cx| {
             PaginationContent::new([PaginationItem::new(
@@ -1296,7 +1283,7 @@ mod tests {
     #[test]
     fn pagination_link_active_stamps_selected() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let el = fret_ui::elements::with_element_cx(&mut app, window, bounds(), "test", |cx| {
             PaginationLink::new([cx.text("1")])
@@ -1316,7 +1303,7 @@ mod tests {
     #[test]
     fn pagination_link_uses_enter_only_keyboard_activation() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let el = fret_ui::elements::with_element_cx(&mut app, window, bounds(), "test", |cx| {
             PaginationLink::new([cx.text("1")])
@@ -1337,7 +1324,7 @@ mod tests {
     #[test]
     fn pagination_ellipsis_is_hidden_in_semantics_tree() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let el = fret_ui::elements::with_element_cx(&mut app, window, bounds(), "test", |cx| {
             PaginationEllipsis::new().into_element(cx)
@@ -1352,7 +1339,7 @@ mod tests {
 
     #[test]
     fn pagination_active_link_focus_visible_border_uses_ring_token() {
-        let app = App::new();
+        let app = Application::new();
         let theme = Theme::global(&app).snapshot();
         let chrome = pagination_link_chrome_targets(&theme, true, WidgetStates::FOCUS_VISIBLE);
 
@@ -1366,7 +1353,7 @@ mod tests {
     #[test]
     fn pagination_link_without_action_keeps_enabled_visual_chrome() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let el = fret_ui::elements::with_element_cx(&mut app, window, bounds(), "test", |cx| {
             PaginationLink::new([cx.text("1")]).into_element(cx)
@@ -1381,7 +1368,7 @@ mod tests {
     #[test]
     fn pagination_disabled_link_wraps_in_opacity() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let el = fret_ui::elements::with_element_cx(&mut app, window, bounds(), "test", |cx| {
             PaginationLink::new([cx.text("1")])
@@ -1408,7 +1395,7 @@ mod tests {
 
     #[test]
     fn pagination_previous_next_use_logical_chevrons_and_physical_order() {
-        let mut app = App::new();
+        let mut app = Application::new();
         install_direction_test_icons(&mut app);
 
         let cases = [
@@ -1459,7 +1446,7 @@ mod tests {
 
     #[test]
     fn pagination_previous_next_hide_responsive_text_below_sm() {
-        let mut app = App::new();
+        let mut app = Application::new();
         install_direction_test_icons(&mut app);
 
         let previous = render_previous_next_snapshot(

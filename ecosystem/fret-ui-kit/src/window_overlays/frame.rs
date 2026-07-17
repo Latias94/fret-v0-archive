@@ -1,7 +1,7 @@
 use fret_core::AppWindowId;
+use fret_runtime::Application;
 #[cfg(feature = "unstable-internals")]
 use fret_ui::ElementContext;
-use fret_ui::UiHost;
 use fret_ui::elements::GlobalElementId;
 
 use super::WindowOverlaySynthesisDiagnosticsStore;
@@ -87,8 +87,8 @@ fn record_toast_layer_request(
     w.toasts.push(request);
 }
 
-pub(crate) fn request_dismissible_popover_for_window_owned<H: UiHost>(
-    app: &mut H,
+pub(crate) fn request_dismissible_popover_for_window_owned(
+    app: &mut Application,
     window: AppWindowId,
     request: DismissiblePopoverRequest,
     owner: Option<GlobalElementId>,
@@ -98,8 +98,8 @@ pub(crate) fn request_dismissible_popover_for_window_owned<H: UiHost>(
     });
 }
 
-pub(crate) fn request_modal_for_window_owned<H: UiHost>(
-    app: &mut H,
+pub(crate) fn request_modal_for_window_owned(
+    app: &mut Application,
     window: AppWindowId,
     request: ModalRequest,
     owner: Option<GlobalElementId>,
@@ -109,8 +109,8 @@ pub(crate) fn request_modal_for_window_owned<H: UiHost>(
     });
 }
 
-pub(crate) fn request_hover_overlay_for_window_owned<H: UiHost>(
-    app: &mut H,
+pub(crate) fn request_hover_overlay_for_window_owned(
+    app: &mut Application,
     window: AppWindowId,
     request: HoverOverlayRequest,
     owner: Option<GlobalElementId>,
@@ -120,8 +120,8 @@ pub(crate) fn request_hover_overlay_for_window_owned<H: UiHost>(
     });
 }
 
-pub(crate) fn request_tooltip_for_window_owned<H: UiHost>(
-    app: &mut H,
+pub(crate) fn request_tooltip_for_window_owned(
+    app: &mut Application,
     window: AppWindowId,
     request: TooltipRequest,
     owner: Option<GlobalElementId>,
@@ -131,8 +131,8 @@ pub(crate) fn request_tooltip_for_window_owned<H: UiHost>(
     });
 }
 
-pub(crate) fn request_toast_layer_for_window_owned<H: UiHost>(
-    app: &mut H,
+pub(crate) fn request_toast_layer_for_window_owned(
+    app: &mut Application,
     window: AppWindowId,
     request: ToastLayerRequest,
     owner: Option<GlobalElementId>,
@@ -142,7 +142,7 @@ pub(crate) fn request_toast_layer_for_window_owned<H: UiHost>(
     });
 }
 
-pub fn begin_frame<H: UiHost>(app: &mut H, window: AppWindowId) {
+pub fn begin_frame(app: &mut Application, window: AppWindowId) {
     let frame_id = app.frame_id();
     app.with_global_mut_untracked(WindowOverlays::default, |overlays, _app| {
         let w = overlays.windows.entry(window).or_default();
@@ -165,16 +165,16 @@ pub fn begin_frame<H: UiHost>(app: &mut H, window: AppWindowId) {
 }
 
 #[cfg(feature = "unstable-internals")]
-pub fn request_dismissible_popover<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn request_dismissible_popover(
+    cx: &mut ElementContext<'_>,
     request: DismissiblePopoverRequest,
 ) {
     request_dismissible_popover_for_window_owned(cx.app, cx.window, request, Some(cx.root_id()));
 }
 
 #[cfg_attr(not(test), allow(dead_code))]
-pub(crate) fn request_dismissible_popover_for_window<H: UiHost>(
-    app: &mut H,
+pub(crate) fn request_dismissible_popover_for_window(
+    app: &mut Application,
     window: AppWindowId,
     request: DismissiblePopoverRequest,
 ) {
@@ -182,13 +182,13 @@ pub(crate) fn request_dismissible_popover_for_window<H: UiHost>(
 }
 
 #[cfg(feature = "unstable-internals")]
-pub fn request_modal<H: UiHost>(cx: &mut ElementContext<'_, H>, request: ModalRequest) {
+pub fn request_modal(cx: &mut ElementContext<'_>, request: ModalRequest) {
     request_modal_for_window_owned(cx.app, cx.window, request, Some(cx.root_id()));
 }
 
 #[cfg_attr(not(test), allow(dead_code))]
-pub(crate) fn request_modal_for_window<H: UiHost>(
-    app: &mut H,
+pub(crate) fn request_modal_for_window(
+    app: &mut Application,
     window: AppWindowId,
     request: ModalRequest,
 ) {
@@ -196,16 +196,13 @@ pub(crate) fn request_modal_for_window<H: UiHost>(
 }
 
 #[cfg(feature = "unstable-internals")]
-pub fn request_hover_overlay<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-    request: HoverOverlayRequest,
-) {
+pub fn request_hover_overlay(cx: &mut ElementContext<'_>, request: HoverOverlayRequest) {
     request_hover_overlay_for_window_owned(cx.app, cx.window, request, Some(cx.root_id()));
 }
 
 #[cfg_attr(not(test), allow(dead_code))]
-pub(crate) fn request_hover_overlay_for_window<H: UiHost>(
-    app: &mut H,
+pub(crate) fn request_hover_overlay_for_window(
+    app: &mut Application,
     window: AppWindowId,
     request: HoverOverlayRequest,
 ) {
@@ -213,13 +210,13 @@ pub(crate) fn request_hover_overlay_for_window<H: UiHost>(
 }
 
 #[cfg(feature = "unstable-internals")]
-pub fn request_tooltip<H: UiHost>(cx: &mut ElementContext<'_, H>, request: TooltipRequest) {
+pub fn request_tooltip(cx: &mut ElementContext<'_>, request: TooltipRequest) {
     request_tooltip_for_window_owned(cx.app, cx.window, request, Some(cx.root_id()));
 }
 
 #[cfg_attr(not(test), allow(dead_code))]
-pub(crate) fn request_tooltip_for_window<H: UiHost>(
-    app: &mut H,
+pub(crate) fn request_tooltip_for_window(
+    app: &mut Application,
     window: AppWindowId,
     request: TooltipRequest,
 ) {
@@ -227,13 +224,13 @@ pub(crate) fn request_tooltip_for_window<H: UiHost>(
 }
 
 #[cfg(feature = "unstable-internals")]
-pub fn request_toast_layer<H: UiHost>(cx: &mut ElementContext<'_, H>, request: ToastLayerRequest) {
+pub fn request_toast_layer(cx: &mut ElementContext<'_>, request: ToastLayerRequest) {
     request_toast_layer_for_window_owned(cx.app, cx.window, request, Some(cx.root_id()));
 }
 
 #[cfg_attr(not(test), allow(dead_code))]
-pub(crate) fn request_toast_layer_for_window<H: UiHost>(
-    app: &mut H,
+pub(crate) fn request_toast_layer_for_window(
+    app: &mut Application,
     window: AppWindowId,
     request: ToastLayerRequest,
 ) {

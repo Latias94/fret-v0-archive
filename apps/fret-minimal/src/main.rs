@@ -1,9 +1,8 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use fret_app::{App, Model};
 use fret_core::{AppWindowId, Axis, Corners, Edges, Px, SemanticsRole};
-use fret_runtime::{DispatcherHandle, Runnable};
+use fret_runtime::{Application, DispatcherHandle, Model, Runnable};
 use fret_ui::Theme;
 use fret_ui::element::{
     AnyElement, ContainerProps, FlexProps, LayoutStyle, Length, Overflow, PressableA11y,
@@ -69,13 +68,13 @@ fn fill_layout() -> LayoutStyle {
     layout
 }
 
-fn init_window(app: &mut App, _window: AppWindowId) -> MinimalState {
+fn init_window(app: &mut Application, _window: AppWindowId) -> MinimalState {
     let count = app.models_mut().insert(0u64);
     MinimalState { count }
 }
 
 fn view<'a>(
-    cx: &mut fret_ui::ElementContext<'a, App>,
+    cx: &mut fret_ui::ElementContext<'a>,
     st: &mut MinimalState,
 ) -> fret_ui::element::Elements {
     let flags = MinimalFlags {

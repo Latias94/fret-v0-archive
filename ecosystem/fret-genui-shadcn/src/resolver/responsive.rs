@@ -1,13 +1,13 @@
 use fret_ui::element::AnyElement;
 use fret_ui::element::LayoutQueryRegionProps;
-use fret_ui::{ElementContext, Invalidation, UiHost};
+use fret_ui::{ElementContext, Invalidation};
 
 use super::ShadcnResolver;
 
 impl ShadcnResolver {
-    pub(super) fn render_responsive_grid<H: UiHost>(
+    pub(super) fn render_responsive_grid(
         &mut self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         resolved_props: &serde_json::Map<String, serde_json::Value>,
         children: Vec<AnyElement>,
     ) -> AnyElement {
@@ -100,9 +100,9 @@ impl ShadcnResolver {
         }
     }
 
-    pub(super) fn render_responsive_stack<H: UiHost>(
+    pub(super) fn render_responsive_stack(
         &mut self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         resolved_props: &serde_json::Map<String, serde_json::Value>,
         children: Vec<AnyElement>,
     ) -> AnyElement {
@@ -254,7 +254,7 @@ impl ShadcnResolver {
     }
 
     fn build_grid_rows(
-        cx: &mut ElementContext<'_, impl UiHost>,
+        cx: &mut ElementContext<'_>,
         columns: u8,
         gap: fret_ui_kit::Space,
         fill_last_row: bool,
@@ -313,7 +313,7 @@ impl ShadcnResolver {
     }
 
     fn build_stack(
-        cx: &mut ElementContext<'_, impl UiHost>,
+        cx: &mut ElementContext<'_>,
         direction: StackDirection,
         gap: fret_ui_kit::Space,
         children: Vec<AnyElement>,

@@ -11,7 +11,7 @@ fn virtual_list_helper_mounts_small_render_window_and_scrolls_to_target_row() {
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
 
@@ -50,7 +50,7 @@ fn virtual_list_helper_mounts_small_render_window_and_scrolls_to_target_row() {
         },
     );
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
 
     let rendered_out = rendered_range.clone();
     let _root = run_frame(
@@ -106,7 +106,7 @@ fn virtual_list_helper_mounts_small_render_window_and_scrolls_to_target_row() {
     ));
 
     scroll.scroll_to_item(50, fret_ui::ScrollStrategy::Start);
-    app.advance_frame();
+    advance_app_frame(&mut app);
 
     let rendered_out = rendered_range.clone();
     let _root = run_frame(
@@ -173,11 +173,11 @@ fn virtual_list_fixed_rows_clip_oversized_row_content() {
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
 
-    let render = |cx: &mut ElementContext<'_, TestHost>| {
+    let render = |cx: &mut ElementContext<'_>| {
         crate::imui_raw(cx, |ui| {
             ui.virtual_list_with_options(
                 "imui-virtual-list-fixed-clip",
@@ -216,7 +216,7 @@ fn virtual_list_fixed_rows_clip_oversized_row_content() {
             "imui-virtual-list-fixed-clip",
             render,
         );
-        app.advance_frame();
+        advance_app_frame(&mut app);
     }
 
     ui.request_semantics_snapshot();

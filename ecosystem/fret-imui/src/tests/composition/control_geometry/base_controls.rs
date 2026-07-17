@@ -13,7 +13,7 @@ fn base_control_state_changes_keep_outer_bounds_stable() {
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
 
@@ -23,7 +23,7 @@ fn base_control_state_changes_keep_outer_bounds_stable() {
     let radio_selected = Rc::new(Cell::new(false));
     let selectable_selected = Rc::new(Cell::new(false));
 
-    let render = |cx: &mut ElementContext<'_, TestHost>| {
+    let render = |cx: &mut ElementContext<'_>| {
         crate::imui_raw(cx, |ui| {
             ui.vertical(|ui| {
                 let _ = ui.button_with_options(

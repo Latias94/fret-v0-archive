@@ -1,13 +1,13 @@
 use fret_core::{Color, DrawOrder, Edges, Paint, Point, Px, Rect, SceneOp, Size};
+use fret_ui::ElementContext;
 use fret_ui::canvas::CanvasPainter;
 use fret_ui::element::{AnyElement, CanvasProps};
-use fret_ui::{ElementContext, UiHost};
 
 use super::super::super::super::{CHECKERBOARD_DARK_RGB, CHECKERBOARD_LIGHT_RGB};
 use super::fill_preview_layout;
 
-pub(in crate::controls::color_edit::popup) fn checkerboard_grid<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(in crate::controls::color_edit::popup) fn checkerboard_grid(
+    cx: &mut ElementContext<'_>,
 ) -> AnyElement {
     cx.canvas(
         CanvasProps {
@@ -66,13 +66,13 @@ pub(in crate::controls::color_edit) fn checkerboard_cell_color(row: usize, col: 
 mod tests {
     use super::*;
 
-    use fret_app::App;
     use fret_core::{AppWindowId, Rect};
+    use fret_runtime::Application;
     use fret_ui::element::ElementKind;
 
     #[test]
     fn checkerboard_grid_returns_canvas_root_directly() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let window = AppWindowId::default();
         let element = fret_ui::elements::with_element_cx(
             &mut app,

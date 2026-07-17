@@ -1,4 +1,4 @@
-use fret_ui::{GlobalElementId, UiHost};
+use fret_ui::GlobalElementId;
 
 use crate::imui::UiWriterImUiFacadeExt;
 use crate::imui::popup_overlay::ImUiPopupMenuPolicyState;
@@ -10,7 +10,7 @@ use reset::{
 };
 
 pub(in crate::imui::menu_family_controls) fn clear_imui_submenu<
-    H: UiHost,
+    H,
     W: UiWriterImUiFacadeExt<H> + ?Sized,
 >(
     ui: &mut W,

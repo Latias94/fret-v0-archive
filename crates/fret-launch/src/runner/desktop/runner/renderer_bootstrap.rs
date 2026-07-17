@@ -1,7 +1,10 @@
 use super::{Renderer, WgpuContext, WinitAppDriver, WinitRunner};
 
 impl<D: WinitAppDriver> WinitRunner<D> {
-    pub(super) fn install_renderer_bootstrap(&mut self, context: WgpuContext) -> bool {
+    pub(super) fn install_renderer_bootstrap(
+        &mut self,
+        context: WgpuContext,
+    ) -> Result<bool, super::super::super::font_catalog::FontStartupError> {
         let mut renderer = Renderer::new(&context.adapter, &context.device);
 
         let renderer_caps = fret_render::RendererCapabilities::from_adapter_device(
@@ -19,12 +22,12 @@ impl<D: WinitAppDriver> WinitRunner<D> {
             && Self::system_font_catalog_startup_async_enabled();
         // Desktop also starts from the framework-owned bundled baseline. System font discovery
         // augments it later without changing the startup baseline contract.
-        let _ = super::super::super::font_catalog::initialize_desktop_startup_font_environment(
+        super::super::super::font_catalog::initialize_desktop_startup_font_environment(
             &mut self.app,
             &mut renderer,
             self.config.text_font_families.clone(),
             startup_async,
-        );
+        )?;
 
         self.context = Some(context);
         self.renderer = Some(renderer);
@@ -33,6 +36,6 @@ impl<D: WinitAppDriver> WinitRunner<D> {
             self.driver.gpu_ready(&mut self.app, context, renderer);
         }
 
-        startup_async
+        Ok(startup_async)
     }
 }

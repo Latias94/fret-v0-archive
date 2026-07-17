@@ -1,13 +1,13 @@
 use anyhow::Context as _;
 use fret::advanced::view::AppRenderDataExt as _;
 use fret::app::{AppRenderContext, text};
-use fret_app::{App, CommandId, Effect, Model, WindowRequest};
 use fret_core::{AppWindowId, Event, Px};
 use fret_launch::{
     FnDriver, WindowCreateSpec, WinitCommandContext, WinitEventContext, WinitHotReloadContext,
     WinitRenderContext, WinitRunnerConfig, WinitWindowContext,
 };
 use fret_render::{Renderer, WgpuContext};
+use fret_runtime::{Application, CommandId, Effect, Model, WindowRequest};
 use fret_runtime::{ModelStore, PlatformCapabilities};
 use fret_ui::declarative;
 use fret_ui::element::{
@@ -66,7 +66,7 @@ impl VirtualListStressControls {
         toggled || bumped
     }
 
-    fn layout_snapshot(&self, cx: &mut ElementContext<'_, App>) -> VirtualListStressSnapshot {
+    fn layout_snapshot(&self, cx: &mut ElementContext<'_>) -> VirtualListStressSnapshot {
         let (tall_rows_enabled, reversed, items_revision): (bool, bool, u64) =
             cx.data().selector_model_layout(
                 (
@@ -131,7 +131,7 @@ fn parse_env_bool(key: &str) -> bool {
 }
 
 pub struct VirtualListStressWindowState {
-    ui: UiTree<App>,
+    ui: UiTree,
     scroll_handle: VirtualListScrollHandle,
     controls: VirtualListStressControls,
     frame: u64,
@@ -144,12 +144,12 @@ pub struct VirtualListStressWindowState {
 pub struct VirtualListStressDriver;
 
 impl VirtualListStressDriver {
-    fn build_ui(app: &mut App, window: AppWindowId) -> VirtualListStressWindowState {
+    fn build_ui(app: &mut Application, window: AppWindowId) -> VirtualListStressWindowState {
         let controls = VirtualListStressControls::new(app.models_mut());
         let exit_after_frames = parse_env_u64("FRET_VLIST_STRESS_EXIT_AFTER_FRAMES");
         let auto_scroll = parse_env_bool("FRET_VLIST_STRESS_AUTO_SCROLL");
 
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         VirtualListStressWindowState {
@@ -166,7 +166,7 @@ impl VirtualListStressDriver {
 
 fn gpu_ready(
     driver: &mut VirtualListStressDriver,
-    app: &mut App,
+    app: &mut Application,
     context: &WgpuContext,
     renderer: &mut Renderer,
 ) {
@@ -175,7 +175,7 @@ fn gpu_ready(
 
 fn gpu_frame_prepare(
     driver: &mut VirtualListStressDriver,
-    app: &mut App,
+    app: &mut Application,
     window: fret_core::AppWindowId,
     state: &mut VirtualListStressWindowState,
     context: &WgpuContext,
@@ -244,7 +244,7 @@ fn gpu_frame_prepare(
 
 fn create_window_state(
     _driver: &mut VirtualListStressDriver,
-    app: &mut App,
+    app: &mut Application,
     window: AppWindowId,
 ) -> VirtualListStressWindowState {
     VirtualListStressDriver::build_ui(app, window)
@@ -549,7 +549,7 @@ fn render(
 
 fn window_create_spec(
     _driver: &mut VirtualListStressDriver,
-    app: &mut App,
+    app: &mut Application,
     request: &fret_app::CreateWindowRequest,
 ) -> Option<WindowCreateSpec> {
     None
@@ -587,7 +587,7 @@ pub fn run() -> anyhow::Result<()> {
         )
         .try_init();
 
-    let mut app = App::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
 
     let config = WinitRunnerConfig {

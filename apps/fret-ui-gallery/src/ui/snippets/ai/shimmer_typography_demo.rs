@@ -12,7 +12,7 @@ use fret_ui_kit::{LayoutRefinement, Space};
 
 fn item<B>(label: &'static str, el: B) -> impl UiChild + use<B>
 where
-    B: IntoUiElement<fret_app::App>,
+    B: IntoUiElement,
 {
     ui::v_stack(move |cx| {
         vec![

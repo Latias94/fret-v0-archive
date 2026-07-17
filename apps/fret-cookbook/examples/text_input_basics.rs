@@ -2,6 +2,7 @@ use fret::app::prelude::*;
 use fret::commands::{CommandAvailability, CommandId, CommandMeta, CommandScope};
 use fret::semantics::{SemanticsDecoration, SemanticsRole};
 use fret::style::Space;
+use fret_runtime::Application;
 
 mod act {
     fret::actions!([
@@ -22,7 +23,7 @@ struct TextInputStats {
     has_text: bool,
 }
 
-fn install_commands(app: &mut App) {
+fn install_commands(app: &mut Application) {
     let submit: CommandId = act::Submit.into();
     let submit_meta = CommandMeta::new("Submit input")
         .with_description("Submits the current input value (clears on submit).")
@@ -41,7 +42,7 @@ fn install_commands(app: &mut App) {
 struct TextInputBasicsView;
 
 impl View for TextInputBasicsView {
-    fn init(_app: &mut App, _window: WindowId) -> Self {
+    fn init(_app: &mut Application, _window: WindowId) -> Self {
         Self
     }
 
@@ -114,7 +115,7 @@ impl View for TextInputBasicsView {
 
         cx.actions().availability::<act::Submit>({
             let has_text = stats.has_text;
-            move |_host, _acx| {
+            move |_action_cx| {
                 if has_text {
                     CommandAvailability::Available
                 } else {
@@ -125,7 +126,7 @@ impl View for TextInputBasicsView {
 
         cx.actions().availability::<act::Clear>({
             let has_text = stats.has_text;
-            move |_host, _acx| {
+            move |_action_cx| {
                 if has_text {
                     CommandAvailability::Available
                 } else {

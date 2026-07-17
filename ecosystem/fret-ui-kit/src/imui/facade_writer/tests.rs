@@ -1,10 +1,10 @@
 use super::*;
 
-use fret_app::App;
 use fret_authoring::UiWriter;
 use fret_core::{AppWindowId, Px, Rect, TextOverflow, TextWrap};
+use fret_runtime::Application;
 use fret_ui::element::{AnyElement, ElementKind, Length};
-use fret_ui::{ElementContext, UiHost, elements};
+use fret_ui::{ElementContext, elements};
 
 const BOOL_MODEL_RS_SOURCE: &str = include_str!("../bool_model.rs");
 const FLOAT_MODEL_RS_SOURCE: &str = include_str!("../float_model.rs");
@@ -19,13 +19,13 @@ const INPUT_WRAPPER_RS_SOURCE: &str = include_str!("text_models/input.rs");
 const SLIDER_WRAPPER_RS_SOURCE: &str = include_str!("value_models/slider.rs");
 const SWITCH_WRAPPER_RS_SOURCE: &str = include_str!("boolean_wrappers/switch.rs");
 
-struct TestWriter<'cx, 'a, H: UiHost> {
-    cx: &'cx mut ElementContext<'a, H>,
+struct TestWriter<'cx, 'a> {
+    cx: &'cx mut ElementContext<'a>,
     out: &'cx mut Vec<AnyElement>,
 }
 
-impl<'cx, 'a, H: UiHost> UiWriter<H> for TestWriter<'cx, 'a, H> {
-    fn with_cx_mut<R>(&mut self, f: impl FnOnce(&mut ElementContext<'_, H>) -> R) -> R {
+impl<'cx, 'a> UiWriter<Application> for TestWriter<'cx, 'a> {
+    fn with_cx_mut<R>(&mut self, f: impl FnOnce(&mut ElementContext<'_>) -> R) -> R {
         f(self.cx)
     }
 

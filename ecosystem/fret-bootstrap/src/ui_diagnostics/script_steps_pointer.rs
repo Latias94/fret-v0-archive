@@ -18,7 +18,7 @@ fn append_diag_script_migration_trace(out_dir: &std::path::Path, line: &str) {
 
 fn selectable_text_interactive_span_bounds_for_semantics_node(
     element_runtime: Option<&ElementRuntime>,
-    ui: Option<&UiTree<App>>,
+    ui: Option<&UiTree>,
     window: AppWindowId,
     node: NodeId,
 ) -> Option<Vec<fret_ui::element::SelectableTextInteractiveSpanBounds>> {
@@ -33,7 +33,7 @@ fn selectable_text_interactive_span_bounds_for_semantics_node(
 
 pub(super) fn handle_click_step(
     svc: &mut UiDiagnosticsService,
-    app: &App,
+    app: &Application,
     window: AppWindowId,
     window_bounds: Rect,
     anchor_window: AppWindowId,
@@ -41,7 +41,7 @@ pub(super) fn handle_click_step(
     step: UiActionStepV2,
     element_runtime: Option<&ElementRuntime>,
     semantics_snapshot: Option<&fret_core::SemanticsSnapshot>,
-    ui: Option<&mut UiTree<App>>,
+    ui: Option<&mut UiTree>,
     active: &mut ActiveScript,
     output: &mut UiScriptFrameOutput,
     force_dump_label: &mut Option<String>,
@@ -249,7 +249,7 @@ pub(super) fn handle_click_step(
 
 pub(super) fn handle_save_pointer_point_step(
     svc: &mut UiDiagnosticsService,
-    app: &App,
+    app: &Application,
     window: AppWindowId,
     window_bounds: Rect,
     anchor_window: AppWindowId,
@@ -257,7 +257,7 @@ pub(super) fn handle_save_pointer_point_step(
     step: UiActionStepV2,
     element_runtime: Option<&ElementRuntime>,
     semantics_snapshot: Option<&fret_core::SemanticsSnapshot>,
-    ui: Option<&mut UiTree<App>>,
+    ui: Option<&mut UiTree>,
     active: &mut ActiveScript,
     output: &mut UiScriptFrameOutput,
     force_dump_label: &mut Option<String>,
@@ -472,14 +472,14 @@ pub(super) fn handle_save_pointer_point_step(
 
 pub(super) fn handle_click_saved_point_step(
     svc: &mut UiDiagnosticsService,
-    app: &App,
+    app: &Application,
     window: AppWindowId,
     anchor_window: AppWindowId,
     step_index: usize,
     step: UiActionStepV2,
     element_runtime: Option<&ElementRuntime>,
     semantics_snapshot: Option<&fret_core::SemanticsSnapshot>,
-    ui: Option<&mut UiTree<App>>,
+    ui: Option<&mut UiTree>,
     active: &mut ActiveScript,
     output: &mut UiScriptFrameOutput,
     force_dump_label: &mut Option<String>,
@@ -622,7 +622,7 @@ pub(super) fn handle_click_saved_point_step(
 
 pub(super) fn handle_tap_step(
     svc: &mut UiDiagnosticsService,
-    app: &App,
+    app: &Application,
     window: AppWindowId,
     window_bounds: Rect,
     anchor_window: AppWindowId,
@@ -630,7 +630,7 @@ pub(super) fn handle_tap_step(
     step: UiActionStepV2,
     element_runtime: Option<&ElementRuntime>,
     semantics_snapshot: Option<&fret_core::SemanticsSnapshot>,
-    ui: Option<&mut UiTree<App>>,
+    ui: Option<&mut UiTree>,
     active: &mut ActiveScript,
     output: &mut UiScriptFrameOutput,
     force_dump_label: &mut Option<String>,
@@ -831,7 +831,7 @@ pub(super) fn handle_tap_step(
 
 pub(super) fn handle_long_press_step(
     svc: &mut UiDiagnosticsService,
-    app: &App,
+    app: &Application,
     window: AppWindowId,
     window_bounds: Rect,
     anchor_window: AppWindowId,
@@ -839,7 +839,7 @@ pub(super) fn handle_long_press_step(
     step: UiActionStepV2,
     element_runtime: Option<&ElementRuntime>,
     semantics_snapshot: Option<&fret_core::SemanticsSnapshot>,
-    ui: Option<&mut UiTree<App>>,
+    ui: Option<&mut UiTree>,
     active: &mut ActiveScript,
     output: &mut UiScriptFrameOutput,
     force_dump_label: &mut Option<String>,
@@ -1104,7 +1104,7 @@ pub(super) fn handle_long_press_step(
 
 pub(super) fn handle_swipe_step(
     svc: &mut UiDiagnosticsService,
-    app: &App,
+    app: &Application,
     window: AppWindowId,
     window_bounds: Rect,
     anchor_window: AppWindowId,
@@ -1112,7 +1112,7 @@ pub(super) fn handle_swipe_step(
     step: UiActionStepV2,
     element_runtime: Option<&ElementRuntime>,
     semantics_snapshot: Option<&fret_core::SemanticsSnapshot>,
-    ui: Option<&mut UiTree<App>>,
+    ui: Option<&mut UiTree>,
     active: &mut ActiveScript,
     output: &mut UiScriptFrameOutput,
     force_dump_label: &mut Option<String>,
@@ -1356,7 +1356,7 @@ pub(super) fn handle_swipe_step(
 
 pub(super) fn handle_pinch_step(
     svc: &mut UiDiagnosticsService,
-    app: &App,
+    app: &Application,
     window: AppWindowId,
     window_bounds: Rect,
     anchor_window: AppWindowId,
@@ -1364,7 +1364,7 @@ pub(super) fn handle_pinch_step(
     step: UiActionStepV2,
     element_runtime: Option<&ElementRuntime>,
     semantics_snapshot: Option<&fret_core::SemanticsSnapshot>,
-    ui: Option<&mut UiTree<App>>,
+    ui: Option<&mut UiTree>,
     active: &mut ActiveScript,
     output: &mut UiScriptFrameOutput,
     force_dump_label: &mut Option<String>,
@@ -1561,7 +1561,7 @@ pub(super) fn handle_pinch_step(
     false
 }
 
-fn now_monotonic_ms_for_window(app: &App, window: AppWindowId) -> Option<u64> {
+fn now_monotonic_ms_for_window(app: &Application, window: AppWindowId) -> Option<u64> {
     let svc = app.global::<fret_core::WindowFrameClockService>()?;
     let snapshot = svc.snapshot(window)?;
     let ms = snapshot.now_monotonic.as_millis();
@@ -1581,14 +1581,14 @@ fn clamp_point_to_rect(point: Point, rect: Rect) -> Point {
 
 pub(super) fn handle_click_stable_step(
     svc: &mut UiDiagnosticsService,
-    app: &App,
+    app: &Application,
     window: AppWindowId,
     window_bounds: Rect,
     step_index: usize,
     step: UiActionStepV2,
     element_runtime: Option<&ElementRuntime>,
     semantics_snapshot: Option<&fret_core::SemanticsSnapshot>,
-    mut ui: Option<&mut UiTree<App>>,
+    mut ui: Option<&mut UiTree>,
     active: &mut ActiveScript,
     output: &mut UiScriptFrameOutput,
     force_dump_label: &mut Option<String>,
@@ -2271,7 +2271,7 @@ pub(super) fn handle_click_selectable_text_span_stable_step(
     step: UiActionStepV2,
     element_runtime: Option<&ElementRuntime>,
     semantics_snapshot: Option<&fret_core::SemanticsSnapshot>,
-    mut ui: Option<&mut UiTree<App>>,
+    mut ui: Option<&mut UiTree>,
     active: &mut ActiveScript,
     output: &mut UiScriptFrameOutput,
     force_dump_label: &mut Option<String>,
@@ -2717,14 +2717,14 @@ pub(super) fn handle_click_selectable_text_span_stable_step(
 
 pub(super) fn handle_wheel_step(
     svc: &mut UiDiagnosticsService,
-    app: &App,
+    app: &Application,
     window: AppWindowId,
     window_bounds: Rect,
     step_index: usize,
     step: UiActionStepV2,
     element_runtime: Option<&ElementRuntime>,
     semantics_snapshot: Option<&fret_core::SemanticsSnapshot>,
-    ui: Option<&mut UiTree<App>>,
+    ui: Option<&mut UiTree>,
     active: &mut ActiveScript,
     output: &mut UiScriptFrameOutput,
     force_dump_label: &mut Option<String>,
@@ -2878,14 +2878,14 @@ pub(super) fn handle_wheel_step(
 
 pub(super) fn handle_wheel_burst_step(
     svc: &mut UiDiagnosticsService,
-    app: &App,
+    app: &Application,
     window: AppWindowId,
     window_bounds: Rect,
     step_index: usize,
     step: UiActionStepV2,
     element_runtime: Option<&ElementRuntime>,
     semantics_snapshot: Option<&fret_core::SemanticsSnapshot>,
-    ui: Option<&mut UiTree<App>>,
+    ui: Option<&mut UiTree>,
     active: &mut ActiveScript,
     output: &mut UiScriptFrameOutput,
     force_dump_label: &mut Option<String>,
@@ -3095,7 +3095,7 @@ pub(super) fn handle_wheel_burst_step(
 
 pub(super) fn handle_move_pointer_step(
     svc: &mut UiDiagnosticsService,
-    app: &App,
+    app: &Application,
     window: AppWindowId,
     window_bounds: Rect,
     anchor_window: AppWindowId,
@@ -3103,7 +3103,7 @@ pub(super) fn handle_move_pointer_step(
     step: UiActionStepV2,
     element_runtime: Option<&ElementRuntime>,
     semantics_snapshot: Option<&fret_core::SemanticsSnapshot>,
-    ui: Option<&mut UiTree<App>>,
+    ui: Option<&mut UiTree>,
     active: &mut ActiveScript,
     output: &mut UiScriptFrameOutput,
     force_dump_label: &mut Option<String>,

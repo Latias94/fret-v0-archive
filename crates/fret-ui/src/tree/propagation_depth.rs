@@ -6,7 +6,7 @@ pub(super) struct PropagationDepthCacheEntry {
     pub(super) depth: u32,
 }
 
-pub(super) fn propagation_depth_for<H: UiHost>(tree: &mut UiTree<H>, start: NodeId) -> u32 {
+pub(super) fn propagation_depth_for(tree: &mut UiTree, start: NodeId) -> u32 {
     let generation = tree.propagation_depth_generation;
     if let Some(entry) = tree.propagation_depth_cache.get(start)
         && entry.generation == generation

@@ -118,8 +118,8 @@ struct ViewCacheBootModels {
 }
 
 fn install_view_cache_boot_config(
-    app: &mut App,
-    ui: &mut UiTree<App>,
+    app: &mut Application,
+    ui: &mut UiTree,
     config: ViewCacheBootConfig,
 ) -> ViewCacheBootModels {
     ui.set_view_cache_enabled(config.enabled);
@@ -135,7 +135,7 @@ fn install_view_cache_boot_config(
     }
 }
 
-fn register_harness_model_ids(app: &mut App, window: AppWindowId, state: &UiGalleryWindowState) {
+fn register_harness_model_ids(app: &mut Application, window: AppWindowId, state: &UiGalleryWindowState) {
     app.with_global_mut(UiGalleryHarnessDiagnosticsStore::default, |store, _app| {
         store.per_window.insert(
             window,
@@ -185,7 +185,7 @@ fn register_harness_model_ids(app: &mut App, window: AppWindowId, state: &UiGall
 }
 
 impl UiGalleryDriver {
-    pub(crate) fn build_ui(app: &mut App, window: AppWindowId) -> UiGalleryWindowState {
+    pub(crate) fn build_ui(app: &mut Application, window: AppWindowId) -> UiGalleryWindowState {
         let page_router = build_ui_gallery_page_router();
         let diag_profile = ui_gallery_diag_profile();
         let workspace_shell_diag_profile =
@@ -249,12 +249,9 @@ impl UiGalleryDriver {
             &workspace_dirty_tabs_init,
         );
         let workspace_window_layout = app.models_mut().insert(workspace_window_layout_init);
-        let workspace_workbench = WorkspaceWorkbench::new(
-            app.models_mut(),
-            workspace_window_layout,
-            false,
-        )
-        .with_last_tab_close_policy(WorkspaceLastTabClosePolicy::PreserveLastTab);
+        let workspace_workbench =
+            WorkspaceWorkbench::new(app.models_mut(), workspace_window_layout, false)
+                .with_last_tab_close_policy(WorkspaceLastTabClosePolicy::PreserveLastTab);
         let nav_query_default = std::env::var_os(ENV_UI_GALLERY_NAV_QUERY)
             .and_then(|value| (!value.is_empty()).then_some(value))
             .map(|value| value.to_string_lossy().trim().to_string())
@@ -389,12 +386,13 @@ impl UiGalleryDriver {
         );
         let inspector_last_pointer = app.models_mut().insert(None::<fret_core::Point>);
 
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
-        let view_cache_boot =
-            install_view_cache_boot_config(app, &mut ui, ViewCacheBootConfig::from_runtime_config(
-                workspace_shell_diag_profile,
-            ));
+        let view_cache_boot = install_view_cache_boot_config(
+            app,
+            &mut ui,
+            ViewCacheBootConfig::from_runtime_config(workspace_shell_diag_profile),
+        );
         ui.set_paint_cache_policy(config_paint_cache_policy(
             "FRET_UI_GALLERY_PAINT_CACHE",
             "fret_ui_gallery_paint_cache",
@@ -558,7 +556,7 @@ mod tests {
 
     #[test]
     fn view_cache_boot_config_drives_model_and_ui_tree_from_one_source() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let mut ui = UiTree::new();
         let config = ViewCacheBootConfig {
             enabled: true,
@@ -582,7 +580,7 @@ mod tests {
 
     #[test]
     fn shell_cache_policy_can_be_enabled_without_global_view_cache() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let mut ui = UiTree::new();
         let config = ViewCacheBootConfig {
             enabled: false,

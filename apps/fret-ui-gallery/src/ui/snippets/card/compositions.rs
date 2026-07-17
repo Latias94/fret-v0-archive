@@ -8,9 +8,9 @@ use fret_ui_kit::declarative::style as decl_style;
 use fret_ui_kit::ui;
 use fret_ui_shadcn::{facade as shadcn, prelude::*};
 
-fn cell<T>(test_id: &'static str, card: T) -> impl IntoUiElement<fret_app::App> + use<T>
+fn cell<T>(test_id: &'static str, card: T) -> impl IntoUiElement + use<T>
 where
-    T: IntoUiElement<fret_app::App>,
+    T: IntoUiElement,
 {
     ui::v_flex(move |cx| vec![card.into_element(cx).test_id(test_id)])
         .w_full()

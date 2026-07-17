@@ -3,8 +3,8 @@ use super::*;
 #[test]
 fn editor_viewport_wheel_scroll_updates_inner_window_without_bounds_drift() {
     let window = AppWindowId::default();
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui = UiTree::new();
     ui.set_window(window);
     ui.set_debug_enabled(true);
     let mut services = FakeServices::default();

@@ -11,7 +11,7 @@ fn radio_activate_shortcut_is_scoped_to_focused_radio() {
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
 
@@ -19,7 +19,7 @@ fn radio_activate_shortcut_is_scoped_to_focused_radio() {
     let target_clicked = Rc::new(Cell::new(false));
     let other_clicked = Rc::new(Cell::new(false));
 
-    let render = |cx: &mut ElementContext<'_, TestHost>,
+    let render = |cx: &mut ElementContext<'_>,
                   target_clicked_out: &Rc<Cell<bool>>,
                   other_clicked_out: &Rc<Cell<bool>>| {
         crate::imui_raw(cx, |ui| {
@@ -73,7 +73,7 @@ fn radio_activate_shortcut_is_scoped_to_focused_radio() {
         },
     );
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let target_clicked_out = target_clicked.clone();
     let other_clicked_out = other_clicked.clone();
     let _root = run_frame(
@@ -99,7 +99,7 @@ fn radio_activate_shortcut_is_scoped_to_focused_radio() {
     );
     click_at(&mut ui, &mut app, &mut services, other);
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let target_clicked_out = target_clicked.clone();
     let other_clicked_out = other_clicked.clone();
     let _root = run_frame(
@@ -125,7 +125,7 @@ fn radio_activate_shortcut_is_scoped_to_focused_radio() {
         },
     );
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let target_clicked_out = target_clicked.clone();
     let other_clicked_out = other_clicked.clone();
     let _root = run_frame(
@@ -151,7 +151,7 @@ fn radio_activate_shortcut_is_scoped_to_focused_radio() {
     );
     click_at(&mut ui, &mut app, &mut services, target);
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let target_clicked_out = target_clicked.clone();
     let other_clicked_out = other_clicked.clone();
     let _root = run_frame(
@@ -166,7 +166,7 @@ fn radio_activate_shortcut_is_scoped_to_focused_radio() {
     assert!(target_clicked.get());
     assert!(!other_clicked.get());
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let target_clicked_out = target_clicked.clone();
     let other_clicked_out = other_clicked.clone();
     let _root = run_frame(
@@ -192,7 +192,7 @@ fn radio_activate_shortcut_is_scoped_to_focused_radio() {
         },
     );
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let target_clicked_out = target_clicked.clone();
     let other_clicked_out = other_clicked.clone();
     let _root = run_frame(

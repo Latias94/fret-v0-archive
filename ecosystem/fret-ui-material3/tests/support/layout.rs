@@ -4,8 +4,6 @@ use fret_ui::{
     element::{AnyElement, ContainerProps},
 };
 
-use super::host::TestHost;
-
 pub(crate) fn paint_alpha(paint: &fret_core::Paint) -> f32 {
     match paint {
         fret_core::Paint::Solid(c) => c.a,
@@ -14,7 +12,7 @@ pub(crate) fn paint_alpha(paint: &fret_core::Paint) -> f32 {
 }
 
 pub(crate) fn find_first_bounds_with_size(
-    ui: &UiTree<TestHost>,
+    ui: &UiTree,
     root: NodeId,
     width: f32,
     height: f32,
@@ -35,7 +33,7 @@ pub(crate) fn find_first_bounds_with_size(
     None
 }
 
-pub(crate) fn semantics_node_id_by_test_id(ui: &UiTree<TestHost>, test_id: &str) -> Option<NodeId> {
+pub(crate) fn semantics_node_id_by_test_id(ui: &UiTree, test_id: &str) -> Option<NodeId> {
     ui.semantics_snapshot().and_then(|snapshot| {
         snapshot
             .nodes
@@ -44,8 +42,8 @@ pub(crate) fn semantics_node_id_by_test_id(ui: &UiTree<TestHost>, test_id: &str)
     })
 }
 
-pub(crate) fn with_padding<'a, H: fret_ui::UiHost>(
-    cx: &mut fret_ui::elements::ElementContext<'a, H>,
+pub(crate) fn with_padding(
+    cx: &mut fret_ui::elements::ElementContext<'_>,
     padding: Px,
     child: AnyElement,
 ) -> AnyElement {

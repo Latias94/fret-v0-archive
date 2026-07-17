@@ -558,7 +558,7 @@ pub(super) fn handle_assert_semantics_scroll_idle_stable_step(
 
 pub(super) fn handle_wait_shortcut_routing_trace_step(
     cfg: &UiDiagnosticsConfig,
-    app: &App,
+    app: &Application,
     window: AppWindowId,
     step_index: usize,
     step: UiActionStepV2,
@@ -654,7 +654,7 @@ pub(super) fn handle_wait_shortcut_routing_trace_step(
 
 pub(super) fn handle_wait_command_dispatch_trace_step(
     cfg: &UiDiagnosticsConfig,
-    app: &App,
+    app: &Application,
     window: AppWindowId,
     step_index: usize,
     step: UiActionStepV2,
@@ -2131,7 +2131,7 @@ fn record_wait_until_predicate_selector_trace(
 
 pub(super) fn handle_wait_until_step(
     svc: &mut UiDiagnosticsService,
-    app: &App,
+    app: &Application,
     window: AppWindowId,
     window_bounds: Rect,
     anchor_window: AppWindowId,

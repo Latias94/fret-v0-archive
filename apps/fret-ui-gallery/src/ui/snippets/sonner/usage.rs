@@ -15,24 +15,23 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
 
     let button = shadcn::Button::new("Show Toast")
         .variant(shadcn::ButtonVariant::Outline)
-        .on_activate(cx.actions().listen(move |host, action_cx| {
-            sonner.toast(
+        .on_activate(cx.actions().listen(move |host| {
+            sonner.toast_action(
                 host,
-                action_cx.window,
                 message_request(
                     "Event has been created.",
                     shadcn::ToastVariant::Default,
                     shadcn::ToastMessageOptions::new(),
                 ),
             );
-            let _ = host.models_mut().update(&last_action, |value| {
+            let _ = host.update_model(&last_action, |value| {
                 *value = Arc::<str>::from("sonner.usage.show");
             });
-            host.request_redraw(action_cx.window);
+            host.request_redraw();
         }))
         .test_id("ui-gallery-sonner-usage")
         .into_element(cx);
 
-    preview_frame::<fret_app::App, _>(button).into_element(cx)
+    preview_frame(button).into_element(cx)
 }
 // endregion: example

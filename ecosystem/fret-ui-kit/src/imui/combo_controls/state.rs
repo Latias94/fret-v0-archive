@@ -1,15 +1,15 @@
-use fret_ui::{Invalidation, UiHost};
+use fret_ui::Invalidation;
 
 use super::super::{ResponseExt, UiWriterImUiFacadeExt};
 
-pub(super) fn combo_enabled<H: UiHost, W: UiWriterImUiFacadeExt<H> + ?Sized>(
+pub(super) fn combo_enabled<H, W: UiWriterImUiFacadeExt<H> + ?Sized>(
     ui: &mut W,
     options_enabled: bool,
 ) -> bool {
     options_enabled && ui.with_cx_mut(|cx| !super::super::imui_is_disabled(cx))
 }
 
-pub(super) fn combo_popup_open<H: UiHost, W: UiWriterImUiFacadeExt<H> + ?Sized>(
+pub(super) fn combo_popup_open<H, W: UiWriterImUiFacadeExt<H> + ?Sized>(
     ui: &mut W,
     id: &str,
 ) -> bool {
@@ -20,7 +20,7 @@ pub(super) fn combo_popup_open<H: UiHost, W: UiWriterImUiFacadeExt<H> + ?Sized>(
     })
 }
 
-pub(super) fn toggle_popup_from_trigger<H: UiHost, W: UiWriterImUiFacadeExt<H> + ?Sized>(
+pub(super) fn toggle_popup_from_trigger<H, W: UiWriterImUiFacadeExt<H> + ?Sized>(
     ui: &mut W,
     id: &str,
     enabled: bool,
@@ -38,7 +38,7 @@ pub(super) fn toggle_popup_from_trigger<H: UiHost, W: UiWriterImUiFacadeExt<H> +
     }
 }
 
-pub(super) fn close_disabled_popup<H: UiHost, W: UiWriterImUiFacadeExt<H> + ?Sized>(
+pub(super) fn close_disabled_popup<H, W: UiWriterImUiFacadeExt<H> + ?Sized>(
     ui: &mut W,
     id: &str,
     enabled: bool,
@@ -49,7 +49,7 @@ pub(super) fn close_disabled_popup<H: UiHost, W: UiWriterImUiFacadeExt<H> + ?Siz
     }
 }
 
-pub(super) fn combo_toggled<H: UiHost, W: UiWriterImUiFacadeExt<H> + ?Sized>(
+pub(super) fn combo_toggled<H, W: UiWriterImUiFacadeExt<H> + ?Sized>(
     ui: &mut W,
     trigger: &ResponseExt,
     open_after: bool,

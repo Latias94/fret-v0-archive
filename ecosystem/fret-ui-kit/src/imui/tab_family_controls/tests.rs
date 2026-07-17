@@ -2,8 +2,8 @@ use super::visual::tab_trigger_visual;
 
 use std::sync::Arc;
 
-use fret_app::App;
 use fret_core::{AppWindowId, Point, Px, Rect, Size, TextOverflow, TextWrap};
+use fret_runtime::Application;
 use fret_ui::element::{ElementKind, PressableState};
 use fret_ui::elements;
 
@@ -17,7 +17,7 @@ fn test_bounds() -> Rect {
 #[test]
 fn tab_trigger_visual_uses_button_label_text_role() {
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
 
     let el = elements::with_element_cx(&mut app, window, test_bounds(), "test", |cx| {
         tab_trigger_visual(

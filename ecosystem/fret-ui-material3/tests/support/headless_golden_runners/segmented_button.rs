@@ -1,7 +1,7 @@
 use std::{collections::BTreeMap, sync::Arc};
 
 use fret_core::{AppWindowId, KeyCode, NodeId, Point, PointerId, Px, Rect, Size, UiServices};
-use fret_runtime::{Model, ModelHost, PlatformCapabilities};
+use fret_runtime::{Model, PlatformCapabilities};
 use fret_ui::UiTree;
 
 use super::{MATERIAL3_HEADLESS_SCALE_FACTORS_V1, MATERIAL3_HEADLESS_SCHEMES_V1, scale_segment};
@@ -11,7 +11,7 @@ use crate::support::{
         Material3HeadlessGoldenV1, Material3HeadlessSuiteV1, settle_material3_scene_snapshot_v1,
         write_or_assert_material3_suite_for_test_v1,
     },
-    host::{FakeUiServices, TestHost},
+    host::{Application, FakeUiServices},
     layout::with_padding,
     theme::apply_material_theme,
 };
@@ -29,13 +29,13 @@ pub(crate) fn run_material3_headless_segmented_button_suite_goldens_v1() {
             let mode = scheme.mode;
             let variant = scheme.variant;
             let label = scheme.label;
-            let mut app = TestHost::default();
+            let mut app = Application::default();
             app.set_global(PlatformCapabilities::default());
             apply_material_theme(&mut app, mode, variant);
 
             let window = AppWindowId::default();
             let mut services = FakeUiServices;
-            let mut ui: UiTree<TestHost> = UiTree::new();
+            let mut ui: UiTree = UiTree::new();
             ui.set_window(window);
 
             let bounds = Rect::new(
@@ -50,56 +50,55 @@ pub(crate) fn run_material3_headless_segmented_button_suite_goldens_v1() {
                     .collect(),
             );
 
-            let render =
-                |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
-                    fret_ui::declarative::render_root(
-                        ui,
-                        app,
-                        services,
-                        window,
-                        bounds,
-                        "segmented_root",
-                        |cx| {
-                            let mut props = FlexProps::default();
-                            props.direction = fret_core::Axis::Vertical;
-                            props.gap = fret_ui::element::SpacingLength::Px(Px(16.0));
-                            let content = cx.flex(props, |cx| {
-                                vec![
-                                    SegmentedButtonSet::single(single_value.clone())
-                                        .items(vec![
-                                            SegmentedButtonItem::new("alpha", "Alpha")
-                                                .test_id("segmented-single-alpha"),
-                                            SegmentedButtonItem::new("beta", "Beta")
-                                                .test_id("segmented-single-beta"),
-                                            SegmentedButtonItem::new("gamma", "Gamma (disabled)")
-                                                .disabled(true)
-                                                .test_id("segmented-single-gamma"),
-                                        ])
-                                        .a11y_label("Single segmented buttons")
-                                        .test_id("segmented-single")
-                                        .into_element(cx),
-                                    SegmentedButtonSet::multi(multi_value.clone())
-                                        .items(vec![
-                                            SegmentedButtonItem::new("alpha", "Alpha")
-                                                .icon(fret_icons::ids::ui::SEARCH)
-                                                .test_id("segmented-multi-alpha"),
-                                            SegmentedButtonItem::new("beta", "Beta")
-                                                .icon(fret_icons::ids::ui::SETTINGS)
-                                                .test_id("segmented-multi-beta"),
-                                            SegmentedButtonItem::new("gamma", "Gamma")
-                                                .icon(fret_icons::ids::ui::MORE_HORIZONTAL)
-                                                .test_id("segmented-multi-gamma"),
-                                        ])
-                                        .a11y_label("Multi segmented buttons")
-                                        .test_id("segmented-multi")
-                                        .into_element(cx),
-                                ]
-                            });
+            let render = |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
+                fret_ui::declarative::render_root(
+                    ui,
+                    app,
+                    services,
+                    window,
+                    bounds,
+                    "segmented_root",
+                    |cx| {
+                        let mut props = FlexProps::default();
+                        props.direction = fret_core::Axis::Vertical;
+                        props.gap = fret_ui::element::SpacingLength::Px(Px(16.0));
+                        let content = cx.flex(props, |cx| {
+                            vec![
+                                SegmentedButtonSet::single(single_value.clone())
+                                    .items(vec![
+                                        SegmentedButtonItem::new("alpha", "Alpha")
+                                            .test_id("segmented-single-alpha"),
+                                        SegmentedButtonItem::new("beta", "Beta")
+                                            .test_id("segmented-single-beta"),
+                                        SegmentedButtonItem::new("gamma", "Gamma (disabled)")
+                                            .disabled(true)
+                                            .test_id("segmented-single-gamma"),
+                                    ])
+                                    .a11y_label("Single segmented buttons")
+                                    .test_id("segmented-single")
+                                    .into_element(cx),
+                                SegmentedButtonSet::multi(multi_value.clone())
+                                    .items(vec![
+                                        SegmentedButtonItem::new("alpha", "Alpha")
+                                            .icon(fret_icons::ids::ui::SEARCH)
+                                            .test_id("segmented-multi-alpha"),
+                                        SegmentedButtonItem::new("beta", "Beta")
+                                            .icon(fret_icons::ids::ui::SETTINGS)
+                                            .test_id("segmented-multi-beta"),
+                                        SegmentedButtonItem::new("gamma", "Gamma")
+                                            .icon(fret_icons::ids::ui::MORE_HORIZONTAL)
+                                            .test_id("segmented-multi-gamma"),
+                                    ])
+                                    .a11y_label("Multi segmented buttons")
+                                    .test_id("segmented-multi")
+                                    .into_element(cx),
+                            ]
+                        });
 
-                            vec![with_padding(cx, Px(24.0), content)]
-                        },
-                    )
-                };
+                        vec![with_padding(cx, Px(24.0), content)]
+                    },
+                )
+            };
 
             let root = render(&mut ui, &mut app, &mut services);
             ui.set_root(root);

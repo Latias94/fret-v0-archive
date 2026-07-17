@@ -26,9 +26,9 @@ gallery-material3 = ["fret-ui-gallery/gallery-material3"]
 gallery-full = ["fret-ui-gallery/gallery-full"]
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-fret-app = { path = "../../crates/fret-app" }
 fret-bootstrap = { path = "../../ecosystem/fret-bootstrap" }
 fret-launch = { path = "../../crates/fret-launch" }
+fret-runtime = { path = "../../crates/fret-runtime" }
 fret-ui-gallery = { path = "../fret-ui-gallery", features = ["devtools-ws"] }
 wasm-bindgen = "0.2"
 console_error_panic_hook = "0.1"

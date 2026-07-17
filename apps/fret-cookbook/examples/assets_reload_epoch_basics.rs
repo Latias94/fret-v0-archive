@@ -4,6 +4,7 @@ use fret::assets::{AssetBundleId, AssetLocator, AssetRequest, AssetStartupMode, 
 use fret::children::UiElementSinkExt as _;
 use fret::component::prelude::IntoUiElement;
 use fret::style::{ColorRef, Radius, Space, ThemeSnapshot};
+use fret_runtime::Application;
 use fret_ui::element::{ImageProps, LayoutStyle, Length, SizeStyle, SvgIconProps};
 use std::path::PathBuf;
 
@@ -43,7 +44,7 @@ struct AssetsReloadEpochBasicsView {
 }
 
 impl View for AssetsReloadEpochBasicsView {
-    fn init(app: &mut App, window: WindowId) -> Self {
+    fn init(app: &mut Application, window: WindowId) -> Self {
         // Optional: configure budgets explicitly so this example is self-contained.
         ui_assets::configure_caches_with_budgets(app, ui_assets::UiAssetsBudgets::default());
 
@@ -153,7 +154,7 @@ impl View for AssetsReloadEpochBasicsView {
 fn render_image_panel(
     theme: &ThemeSnapshot,
     st: ui_assets::ImageSourceState,
-) -> impl IntoUiElement<App> + use<> {
+) -> impl UiChild + use<> {
     let status = match st.status {
         ui_assets::ImageLoadingStatus::Idle => "idle",
         ui_assets::ImageLoadingStatus::Loading => "loading",
@@ -233,7 +234,7 @@ fn render_image_panel(
 fn render_svg_panel(
     theme: &ThemeSnapshot,
     st: ui_assets::SvgAssetSourceState,
-) -> impl IntoUiElement<App> + use<> {
+) -> impl UiChild + use<> {
     let status = if st.error.is_some() {
         "error"
     } else if st.source.is_some() {

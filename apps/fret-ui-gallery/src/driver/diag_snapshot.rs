@@ -1,4 +1,4 @@
-use fret_app::App;
+use fret_runtime::Application;
 use fret_bootstrap::ui_diagnostics::UiDiagnosticsService;
 #[cfg(feature = "gallery-dev")]
 use fret_core::AppWindowId;
@@ -52,7 +52,7 @@ fn theme_color_scheme_json(scheme: Option<fret_core::window::ColorScheme>) -> se
 }
 
 fn window_metrics_preferences_snapshot_json(
-    app: &App,
+    app: &Application,
     window: fret_core::AppWindowId,
 ) -> serde_json::Value {
     app.global::<fret_core::WindowMetricsService>()
@@ -109,7 +109,7 @@ fn cubic_bezier_milli_json(value: fret_ui::theme::CubicBezier) -> serde_json::Va
     })
 }
 
-fn theme_runtime_snapshot_json(app: &App) -> serde_json::Value {
+fn theme_runtime_snapshot_json(app: &Application) -> serde_json::Value {
     let theme = fret_ui::Theme::global(app);
     let drag_release_settle_bounce =
         theme.number_token("number.motion.spring.drag_release_settle.bounce");
@@ -223,7 +223,7 @@ fn chart_numeric_window_json(pair: Option<(f64, f64)>) -> serde_json::Value {
 }
 
 #[cfg(feature = "gallery-dev")]
-fn chart_torture_snapshot_json(app: &App, window: AppWindowId) -> Option<serde_json::Value> {
+fn chart_torture_snapshot_json(app: &Application, window: AppWindowId) -> Option<serde_json::Value> {
     let handle = app
         .global::<UiGalleryChartTortureOutputStore>()?
         .per_window
@@ -360,7 +360,7 @@ fn chart_torture_snapshot_json(app: &App, window: AppWindowId) -> Option<serde_j
     }))
 }
 
-fn command_registry_string_bytes_estimate(app: &App) -> serde_json::Value {
+fn command_registry_string_bytes_estimate(app: &Application) -> serde_json::Value {
     let mut entries = 0u64;
     let mut keywords = 0u64;
     let mut string_bytes = 0u64;
@@ -505,10 +505,7 @@ fn code_editor_paint_perf_json(
         "us_row_scene_full_key_compare",
         frame.us_row_scene_full_key_compare
     );
-    insert_u64!(
-        "us_row_scene_replay_setup",
-        frame.us_row_scene_replay_setup
-    );
+    insert_u64!("us_row_scene_replay_setup", frame.us_row_scene_replay_setup);
     insert_u64!("us_row_scene_replay_touch", frame.us_row_scene_replay_touch);
     insert_u64!("us_row_scene_replay_ops", frame.us_row_scene_replay_ops);
     insert_u64!(
@@ -597,10 +594,7 @@ fn code_editor_paint_perf_json(
         "ns_row_scene_full_key_compare",
         frame.ns_row_scene_full_key_compare
     );
-    insert_u64!(
-        "ns_row_scene_replay_setup",
-        frame.ns_row_scene_replay_setup
-    );
+    insert_u64!("ns_row_scene_replay_setup", frame.ns_row_scene_replay_setup);
     insert_u64!("ns_row_scene_replay_touch", frame.ns_row_scene_replay_touch);
     insert_u64!("ns_row_scene_replay_ops", frame.ns_row_scene_replay_ops);
     insert_u64!(
@@ -671,7 +665,7 @@ fn code_editor_paint_perf_json(
     serde_json::Value::Object(out)
 }
 
-fn command_palette_entries_bytes_estimate(app: &App) -> serde_json::Value {
+fn command_palette_entries_bytes_estimate(app: &Application) -> serde_json::Value {
     let mut entries = 0u64;
     let mut groups = 0u64;
     let mut string_bytes = 0u64;
@@ -779,7 +773,7 @@ fn page_specs_string_bytes_estimate() -> serde_json::Value {
     })
 }
 
-pub(super) fn install_ui_gallery_snapshot_provider(app: &mut App) {
+pub(super) fn install_ui_gallery_snapshot_provider(app: &mut Application) {
     app.with_global_mut_untracked(
         UiDiagnosticsService::default,
         |svc: &mut UiDiagnosticsService, _app| {

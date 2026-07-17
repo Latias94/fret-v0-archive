@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex};
 use fret_core::{Axis, Edges, Px};
 use fret_runtime::Model;
 use fret_ui::element::{AnyElement, CrossAlign, FlexProps, MainAlign, SpacingLength};
-use fret_ui::{ElementContext, Invalidation, UiHost};
+use fret_ui::{ElementContext, Invalidation};
 
 use crate::primitives::input_group::derived_test_id;
 
@@ -68,7 +68,7 @@ impl GradientEditor {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let loc = Location::caller();
         let callsite = (loc.file(), loc.line(), loc.column());
         let id_source = self.options.id_source.clone();
@@ -84,7 +84,7 @@ impl GradientEditor {
         }
     }
 
-    fn into_element_keyed<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn into_element_keyed(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let GradientEditor {
             angle_degrees,
             stops,

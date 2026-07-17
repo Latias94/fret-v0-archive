@@ -55,8 +55,7 @@ impl EditorCommand {
 
 #[allow(clippy::too_many_arguments)]
 pub(in crate::editor) fn handle_key_down(
-    host: &mut dyn fret_ui::action::UiFocusActionHost,
-    action_cx: ActionCx,
+    action_cx: &mut ActionCx<'_>,
     state: &Rc<RefCell<CodeEditorState>>,
     row_h: Px,
     scroll_handle: &fret_ui::scroll::ScrollHandle,
@@ -203,10 +202,10 @@ pub(in crate::editor) fn handle_key_down(
             }
             let _ = insert_text(&mut st, "\t");
         }
-        KeyCode::KeyC if ctrl_or_meta => copy_selection(host, action_cx, &st),
+        KeyCode::KeyC if ctrl_or_meta => copy_selection(action_cx, &st),
         KeyCode::KeyV if ctrl_or_meta => {
             if st.interaction.editable {
-                request_paste(host, action_cx);
+                request_paste(action_cx);
             } else {
                 st.set_preedit(None);
                 st.undo_group = None;
@@ -217,14 +216,13 @@ pub(in crate::editor) fn handle_key_down(
 
     scroll_caret_into_view(&st, row_h, scroll_handle);
 
-    host.notify(action_cx);
-    host.request_redraw(action_cx.window);
+    action_cx.notify();
+    action_cx.request_redraw();
     true
 }
 
 pub(in crate::editor) fn handle_command(
-    host: &mut dyn fret_ui::action::UiFocusActionHost,
-    action_cx: ActionCx,
+    action_cx: &mut ActionCx<'_>,
     st: &mut CodeEditorState,
     command: &str,
 ) -> CommandDispatchResult {
@@ -266,20 +264,20 @@ pub(in crate::editor) fn handle_command(
             if !st.interaction.selectable {
                 return CommandDispatchResult::handled(false);
             }
-            copy_selection(host, action_cx, st);
+            copy_selection(action_cx, st);
             CommandDispatchResult::handled(true)
         }
         EditorCommand::Cut => {
             if !st.interaction.editable {
                 return CommandDispatchResult::handled(false);
             }
-            CommandDispatchResult::handled(cut_selection(host, action_cx, st))
+            CommandDispatchResult::handled(cut_selection(action_cx, st))
         }
         EditorCommand::Paste => {
             if !st.interaction.editable {
                 return CommandDispatchResult::handled(false);
             }
-            request_paste(host, action_cx);
+            request_paste(action_cx);
             CommandDispatchResult::handled(true)
         }
         EditorCommand::MoveWordLeft => {

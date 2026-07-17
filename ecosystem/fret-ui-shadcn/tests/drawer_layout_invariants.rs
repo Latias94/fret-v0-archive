@@ -1,9 +1,9 @@
-use fret_app::App;
 use fret_core::{
     AppWindowId, FrameId, PathCommand, PathConstraints, PathId, PathMetrics, PathService,
     PathStyle, Point, Px, Rect, Size as CoreSize, SvgId, SvgService, TextBlobId, TextConstraints,
     TextMetrics, TextService,
 };
+use fret_runtime::Application;
 use fret_runtime::Model;
 use fret_ui::ElementContext;
 use fret_ui::element::{ContainerProps, LayoutStyle, Length, SemanticsProps};
@@ -106,8 +106,8 @@ fn render_open_drawer_and_get_content_bounds(
     content_height: Px,
 ) -> fret_core::Rect {
     let window = AppWindowId::default();
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
 
@@ -119,8 +119,8 @@ fn render_open_drawer_and_get_content_bounds(
 
     let open: Model<bool> = app.models_mut().insert(false);
 
-    let render_frame = |ui: &mut UiTree<App>,
-                        app: &mut App,
+    let render_frame = |ui: &mut UiTree,
+                        app: &mut Application,
                         services: &mut dyn fret_core::UiServices,
                         request_semantics: bool,
                         open: Model<bool>| {
@@ -136,7 +136,7 @@ fn render_open_drawer_and_get_content_bounds(
             window,
             bounds,
             "drawer-layout-invariants",
-            move |cx: &mut ElementContext<'_, App>| {
+            move |cx: &mut ElementContext<'_>| {
                 let trigger = cx.container(
                     ContainerProps {
                         layout: {

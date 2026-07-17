@@ -44,16 +44,14 @@ fn app_lane_exports_explicit_render_authoring_capability_surface() {
     assert!(app_prelude.contains("pub use fret_ui_kit::IntoUiElementInExt as _;"));
     assert!(app_prelude.contains("pub use crate::{AppUi, Ui, UiChild, WindowId};"));
     assert!(!app_prelude.contains("pub use crate::{AppUi, Ui, UiChild, UiCx, WindowId};"));
+    assert!(VIEW_CONTEXT_RS.contains("pub trait AppRenderContext<'a>: RenderContextAccess<'a>"));
     assert!(
-        VIEW_CONTEXT_RS
-            .contains("pub trait AppRenderContext<'a>: RenderContextAccess<'a, crate::app::App>")
+        view_api.contains("impl<'cx, 'a> fret_ui::ElementContextAccess<'a> for AppUi<'cx, 'a> {")
     );
     assert!(view_api.contains(
-        "impl<'cx, 'a, H: UiHost> fret_ui::ElementContextAccess<'a, H> for AppUi<'cx, 'a, H> {"
+        "impl<'cx, 'a> fret_ui_kit::command::ElementCommandGatingExt for AppUi<'cx, 'a> {"
     ));
-    assert!(view_api.contains(
-        "impl<'cx, 'a, H: UiHost> fret_ui_kit::command::ElementCommandGatingExt for AppUi<'cx, 'a, H> {"
-    ));
+    assert!(!view_api.contains("UiHost"));
     assert!(view_api.contains(
         "pub fn request_animation_frame(&mut self) {\n        self.cx.request_animation_frame();\n    }"
     ));
@@ -66,13 +64,8 @@ fn app_lane_exports_explicit_render_authoring_capability_surface() {
     assert!(view_api.contains(
         "let mut carried_action_handlers = Some(std::mem::take(&mut self.action_handlers));"
     ));
-    assert!(
-        public_surface
-            .contains("pub type AppRenderCx<'a> = fret_ui::ElementContext<'a, crate::app::App>;")
-    );
-    assert!(
-        public_surface.contains("pub type AppComponentCx<'a> = ComponentCx<'a, crate::app::App>;")
-    );
+    assert!(public_surface.contains("pub type AppRenderCx<'a> = fret_ui::ElementContext<'a>;"));
+    assert!(public_surface.contains("pub type AppComponentCx<'a> = ComponentCx<'a>;"));
     assert!(public_surface.contains("Canonical app-hosted component/snippet context alias."));
     assert!(public_surface.contains("Use this for first-party examples, gallery snippets"));
     assert!(!public_surface.contains("pub type UiCx<'a>"));
@@ -96,7 +89,8 @@ fn default_teaching_snippet_gate_tracks_app_component_context_surface() {
 fn cookbook_scaffold_uses_explicit_context_access_and_late_landing_helpers() {
     assert!(COOKBOOK_SCAFFOLD.contains("Cx: AppRenderContext<'a>"));
     assert!(COOKBOOK_SCAFFOLD.contains("let theme = cx.theme_snapshot();"));
-    assert!(COOKBOOK_SCAFFOLD.contains(".into_element_in(cx)"));
+    assert!(COOKBOOK_SCAFFOLD.contains("ui::single(cx, page)"));
+    assert!(!COOKBOOK_SCAFFOLD.contains(".into_element_in(cx)"));
     assert!(!COOKBOOK_SCAFFOLD.contains("&mut UiCx<'_>"));
     assert!(!COOKBOOK_SCAFFOLD.contains("surface.into_element(cx);"));
     assert!(!COOKBOOK_SCAFFOLD.contains("cx.elements().theme().snapshot()"));

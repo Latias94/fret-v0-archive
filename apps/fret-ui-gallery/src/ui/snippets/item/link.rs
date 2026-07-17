@@ -8,10 +8,7 @@ use std::sync::Arc;
 
 const CMD_APP_OPEN: &str = "ui_gallery.app.open";
 
-fn icon(
-    cx: &mut AppComponentCx<'_>,
-    id: &'static str,
-) -> impl IntoUiElement<fret_app::App> + use<> {
+fn icon(cx: &mut AppComponentCx<'_>, id: &'static str) -> impl IntoUiElement + use<> {
     icon::icon(cx, fret_icons::IconId::new_static(id))
 }
 

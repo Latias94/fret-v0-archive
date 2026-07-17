@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use fret_core::{Point, PointerId, Rect};
-use fret_runtime::{Model, ModelStore, TickId};
+use fret_runtime::TickId;
 
 use crate::tab_drag::WorkspaceTabHitRect;
 
@@ -52,29 +52,21 @@ pub(super) struct WorkspaceTabStripDragSnapshot {
 }
 
 pub(super) fn read_drag_snapshot_for_pointer(
-    models: &mut ModelStore,
-    drag_model: &Model<WorkspaceTabStripDragState>,
+    state: &WorkspaceTabStripDragState,
     pointer_id: PointerId,
 ) -> Option<WorkspaceTabStripDragSnapshot> {
-    let mut out: Option<WorkspaceTabStripDragSnapshot> = None;
-    let _ = models.read(drag_model, |st| {
-        if st.pointer != Some(pointer_id) {
-            return;
-        }
-        out = Some(WorkspaceTabStripDragSnapshot {
-            start_tick: st.start_tick,
-            start_position: st.start_position,
-            start_position_window: st.start_position_window,
-            dragging: st.dragging,
-            dragged_tab: st.dragged_tab.clone(),
-            tab_rects: st.tab_rects.clone(),
-            pinned_boundary_rect: st.pinned_boundary_rect,
-            end_drop_target_rect: st.end_drop_target_rect,
-            scroll_viewport_rect: st.scroll_viewport_rect,
-            overflow_control_rect: st.overflow_control_rect,
-            scroll_left_control_rect: st.scroll_left_control_rect,
-            scroll_right_control_rect: st.scroll_right_control_rect,
-        });
-    });
-    out
+    (state.pointer == Some(pointer_id)).then(|| WorkspaceTabStripDragSnapshot {
+        start_tick: state.start_tick,
+        start_position: state.start_position,
+        start_position_window: state.start_position_window,
+        dragging: state.dragging,
+        dragged_tab: state.dragged_tab.clone(),
+        tab_rects: state.tab_rects.clone(),
+        pinned_boundary_rect: state.pinned_boundary_rect,
+        end_drop_target_rect: state.end_drop_target_rect,
+        scroll_viewport_rect: state.scroll_viewport_rect,
+        overflow_control_rect: state.overflow_control_rect,
+        scroll_left_control_rect: state.scroll_left_control_rect,
+        scroll_right_control_rect: state.scroll_right_control_rect,
+    })
 }

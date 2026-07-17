@@ -5,8 +5,8 @@ use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 
 use fret_core::AppWindowId;
 use fret_runtime::{
-    CommandId, CommandScope, InputContext, Keymap, KeymapService, MenuBar, MenuItem, Platform,
-    WhenExpr, WindowCommandGatingSnapshot,
+    CommandId, CommandScope, InputContext, Keymap, MenuBar, MenuItem, Platform, WhenExpr,
+    WindowCommandGatingSnapshot,
 };
 use winit::event_loop::EventLoopProxy;
 use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -317,7 +317,7 @@ impl Drop for WindowsMenuBar {
 
 #[cfg(target_os = "windows")]
 pub(crate) fn set_window_menu_bar(
-    app: &fret_app::App,
+    app: &fret_runtime::Application,
     window: &dyn Window,
     app_window: AppWindowId,
     menu_bar: &MenuBar,
@@ -325,7 +325,14 @@ pub(crate) fn set_window_menu_bar(
     let hwnd = hwnd_for_window(window)?;
 
     let commands = app.commands();
-    let keymap = app.global::<KeymapService>().map(|svc| &svc.keymap);
+    let keymap = app
+        .read_optional_resource(
+            app.app_scope(),
+            fret_runtime::ui_resources::KEYMAP,
+            |service| service.keymap.clone(),
+        )
+        .ok()
+        .flatten();
     let caps = app
         .global::<fret_runtime::PlatformCapabilities>()
         .cloned()
@@ -349,7 +356,8 @@ pub(crate) fn set_window_menu_bar(
         fallback_input_ctx,
     );
 
-    let (menu, defs_by_id) = build_menu_bar(menu_bar, commands, keymap, gating.input_ctx())?;
+    let (menu, defs_by_id) =
+        build_menu_bar(menu_bar, commands, keymap.as_ref(), gating.input_ctx())?;
 
     unsafe {
         SetMenu(hwnd, menu.handle);
@@ -362,18 +370,23 @@ pub(crate) fn set_window_menu_bar(
     state.hwnd_to_app_window.insert(hwnd as isize, app_window);
     state.hwnd_to_item_defs.insert(hwnd as isize, defs_by_id);
     state.hwnd_to_gating.insert(hwnd as isize, gating);
-    state.cached_keymap = Arc::new(keymap.cloned().unwrap_or_default());
+    state.cached_keymap = Arc::new(keymap.unwrap_or_default());
 
     drop(state);
     Some(menu)
 }
 
-pub(crate) fn sync_keymap_from_app(app: &fret_app::App) {
+pub(crate) fn sync_keymap_from_app(app: &fret_runtime::Application) {
     #[cfg(target_os = "windows")]
     {
         let keymap = app
-            .global::<KeymapService>()
-            .map(|svc| svc.keymap.clone())
+            .read_optional_resource(
+                app.app_scope(),
+                fret_runtime::ui_resources::KEYMAP,
+                |service| service.keymap.clone(),
+            )
+            .ok()
+            .flatten()
             .unwrap_or_default();
 
         let Ok(mut state) = MENU_HOOK_STATE.lock() else {
@@ -383,7 +396,7 @@ pub(crate) fn sync_keymap_from_app(app: &fret_app::App) {
     }
 }
 
-pub(crate) fn sync_command_gating_from_app(app: &fret_app::App) {
+pub(crate) fn sync_command_gating_from_app(app: &fret_runtime::Application) {
     #[cfg(target_os = "windows")]
     {
         let caps = app

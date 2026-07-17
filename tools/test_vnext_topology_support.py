@@ -42,6 +42,7 @@ def valid_config() -> dict[str, Any]:
         "allowed_boundary_roles": [
             "code-free-core",
             "portable-support",
+            "portable-instrumentation",
             "portable-platform",
             "portable-runtime",
             "ui-support",

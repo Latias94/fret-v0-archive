@@ -1,7 +1,7 @@
-use fret_app::App;
 use fret_core::{
     AppWindowId, Modifiers, MouseButton, Point, Px, Rect, SemanticsRole, Size as CoreSize,
 };
+use fret_runtime::Application;
 use fret_runtime::Model;
 use fret_ui::ElementContext;
 use fret_ui::tree::UiTree;
@@ -25,7 +25,7 @@ fn center_of(bounds: fret_core::Rect) -> Point {
     )
 }
 
-fn click_at(ui: &mut UiTree<App>, app: &mut App, services: &mut FakeServices, position: Point) {
+fn click_at(ui: &mut UiTree, app: &mut Application, services: &mut FakeServices, position: Point) {
     ui.dispatch_event(
         app,
         services,
@@ -56,14 +56,14 @@ fn click_at(ui: &mut UiTree<App>, app: &mut App, services: &mut FakeServices, po
 #[test]
 fn field_label_click_focuses_input_control() {
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
         &mut app,
         fret_ui_shadcn::facade::themes::ShadcnBaseColor::Neutral,
         fret_ui_shadcn::facade::themes::ShadcnColorScheme::Light,
     );
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
     let model: Model<String> = app.models_mut().insert(String::new());
@@ -76,7 +76,7 @@ fn field_label_click_focuses_input_control() {
         window,
         bounds(),
         "input-label-focus",
-        |cx: &mut ElementContext<'_, App>| {
+        |cx: &mut ElementContext<'_>| {
             vec![cx.column(fret_ui::element::ColumnProps::default(), |cx| {
                 vec![
                     shadcn::FieldLabel::new("Email")
@@ -120,14 +120,14 @@ fn field_label_click_focuses_input_control() {
 #[test]
 fn input_pointer_focus_keeps_control_bounds_stable() {
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
         &mut app,
         fret_ui_shadcn::facade::themes::ShadcnBaseColor::Neutral,
         fret_ui_shadcn::facade::themes::ShadcnColorScheme::Light,
     );
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
     let model: Model<String> = app.models_mut().insert(String::new());
@@ -139,7 +139,7 @@ fn input_pointer_focus_keeps_control_bounds_stable() {
         window,
         bounds(),
         "input-focus-layout-stability",
-        |cx: &mut ElementContext<'_, App>| {
+        |cx: &mut ElementContext<'_>| {
             vec![
                 shadcn::Input::new(model.clone())
                     .test_id("input.control")

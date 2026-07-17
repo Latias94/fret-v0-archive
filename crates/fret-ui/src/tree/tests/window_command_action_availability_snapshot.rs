@@ -4,7 +4,6 @@ use fret_runtime::{
     CommandMeta, CommandScope, InputContext, InputDispatchPhase, WhenExpr,
     WindowCommandActionAvailabilityService, WindowInputArbitrationSnapshot,
     WindowKeyContextStackService, WindowMenuBarFocusService, WindowPointerOcclusion,
-    command_is_enabled_for_window_with_input_ctx_fallback,
 };
 use std::sync::Arc;
 
@@ -21,14 +20,14 @@ fn attributed_plain(text: &str) -> fret_core::AttributedText {
 #[derive(Debug, Default)]
 struct AvailabilityLeaf;
 
-impl<H: UiHost> Widget<H> for AvailabilityLeaf {
+impl Widget for AvailabilityLeaf {
     fn is_focusable(&self) -> bool {
         true
     }
 
     fn command_availability(
         &self,
-        _cx: &mut crate::widget::CommandAvailabilityCx<'_, H>,
+        _cx: &mut crate::widget::CommandAvailabilityCx<'_>,
         command: &CommandId,
     ) -> crate::widget::CommandAvailability {
         match command.as_str() {
@@ -38,7 +37,7 @@ impl<H: UiHost> Widget<H> for AvailabilityLeaf {
         }
     }
 
-    fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+    fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
         cx.available
     }
 }
@@ -46,12 +45,12 @@ impl<H: UiHost> Widget<H> for AvailabilityLeaf {
 #[derive(Debug, Default)]
 struct FocusableLeaf;
 
-impl<H: UiHost> Widget<H> for FocusableLeaf {
+impl Widget for FocusableLeaf {
     fn is_focusable(&self) -> bool {
         true
     }
 
-    fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+    fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
         cx.available
     }
 }
@@ -73,14 +72,14 @@ struct CountingNoFocusInterestNode;
 #[derive(Debug, Default)]
 struct BlockingAvailabilityNode;
 
-impl<H: UiHost> Widget<H> for CountingAvailabilityNode {
+impl Widget for CountingAvailabilityNode {
     fn hit_test(&self, _bounds: Rect, _position: Point) -> bool {
         true
     }
 
     fn command_availability(
         &self,
-        cx: &mut crate::widget::CommandAvailabilityCx<'_, H>,
+        cx: &mut crate::widget::CommandAvailabilityCx<'_>,
         command: &CommandId,
     ) -> crate::widget::CommandAvailability {
         if command.as_str() == "test.available" {
@@ -95,19 +94,19 @@ impl<H: UiHost> Widget<H> for CountingAvailabilityNode {
         crate::widget::CommandAvailability::NotHandled
     }
 
-    fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+    fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
         cx.available
     }
 }
 
-impl<H: UiHost> Widget<H> for CountingAllAvailabilityNode {
+impl Widget for CountingAllAvailabilityNode {
     fn hit_test(&self, _bounds: Rect, _position: Point) -> bool {
         true
     }
 
     fn command_availability(
         &self,
-        cx: &mut crate::widget::CommandAvailabilityCx<'_, H>,
+        cx: &mut crate::widget::CommandAvailabilityCx<'_>,
         command: &CommandId,
     ) -> crate::widget::CommandAvailability {
         cx.app.with_global_mut_untracked(
@@ -122,19 +121,19 @@ impl<H: UiHost> Widget<H> for CountingAllAvailabilityNode {
         crate::widget::CommandAvailability::NotHandled
     }
 
-    fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+    fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
         cx.available
     }
 }
 
-impl<H: UiHost> Widget<H> for CountingNoFocusInterestNode {
+impl Widget for CountingNoFocusInterestNode {
     fn hit_test(&self, _bounds: Rect, _position: Point) -> bool {
         true
     }
 
     fn command_availability(
         &self,
-        cx: &mut crate::widget::CommandAvailabilityCx<'_, H>,
+        cx: &mut crate::widget::CommandAvailabilityCx<'_>,
         command: &CommandId,
     ) -> crate::widget::CommandAvailability {
         if command.as_str() == "test.available" {
@@ -149,19 +148,19 @@ impl<H: UiHost> Widget<H> for CountingNoFocusInterestNode {
         crate::widget::CommandAvailability::NotHandled
     }
 
-    fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+    fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
         cx.available
     }
 }
 
-impl<H: UiHost> Widget<H> for BlockingAvailabilityNode {
+impl Widget for BlockingAvailabilityNode {
     fn hit_test(&self, _bounds: Rect, _position: Point) -> bool {
         true
     }
 
     fn command_availability(
         &self,
-        _cx: &mut crate::widget::CommandAvailabilityCx<'_, H>,
+        _cx: &mut crate::widget::CommandAvailabilityCx<'_>,
         command: &CommandId,
     ) -> crate::widget::CommandAvailability {
         if command.as_str() == "test.available" {
@@ -170,7 +169,7 @@ impl<H: UiHost> Widget<H> for BlockingAvailabilityNode {
         crate::widget::CommandAvailability::NotHandled
     }
 
-    fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+    fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
         cx.available
     }
 }
@@ -179,10 +178,7 @@ fn widget_command_meta(title: &str) -> CommandMeta {
     CommandMeta::new(title).with_scope(CommandScope::Widget)
 }
 
-fn snapshot_input_ctx(
-    ui: &mut UiTree<crate::test_host::TestHost>,
-    app: &mut crate::test_host::TestHost,
-) -> InputContext {
+fn snapshot_input_ctx(ui: &mut UiTree, app: &mut crate::test_host::TestHost) -> InputContext {
     let caps = app
         .global::<PlatformCapabilities>()
         .cloned()
@@ -203,11 +199,7 @@ fn snapshot_input_ctx(
     }
 }
 
-fn publish_snapshot(
-    ui: &mut UiTree<crate::test_host::TestHost>,
-    app: &mut crate::test_host::TestHost,
-    window: AppWindowId,
-) {
+fn publish_snapshot(ui: &mut UiTree, app: &mut crate::test_host::TestHost, window: AppWindowId) {
     let input_ctx = snapshot_input_ctx(ui, app);
 
     ui.publish_window_command_action_availability_snapshot(app, &input_ctx);
@@ -220,7 +212,7 @@ fn publish_snapshot(
 }
 
 fn publish_filtered_snapshot(
-    ui: &mut UiTree<crate::test_host::TestHost>,
+    ui: &mut UiTree,
     app: &mut crate::test_host::TestHost,
     window: AppWindowId,
     commands: impl IntoIterator<Item = CommandId>,
@@ -237,7 +229,7 @@ fn publish_filtered_snapshot(
 }
 
 fn publish_snapshot_with_input_ctx(
-    ui: &mut UiTree<crate::test_host::TestHost>,
+    ui: &mut UiTree,
     app: &mut crate::test_host::TestHost,
     window: AppWindowId,
     input_ctx: InputContext,
@@ -266,7 +258,7 @@ fn action_availability_snapshot_caches_declarative_interest_within_publication()
         widget_command_meta("Second Unhandled"),
     );
 
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let root_element = crate::elements::GlobalElementId(0xCA1);
@@ -325,7 +317,7 @@ fn action_availability_snapshot_reuses_declarative_interest_across_same_frame_re
         widget_command_meta("Second Unhandled"),
     );
 
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let root_element = crate::elements::GlobalElementId(0xCB1);
@@ -404,7 +396,7 @@ fn action_availability_snapshot_keeps_interest_cache_for_scroll_hit_test_only_in
         widget_command_meta("Second Unhandled"),
     );
 
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let root_element = crate::elements::GlobalElementId(0xCC1);
@@ -493,7 +485,7 @@ fn action_availability_snapshot_marks_unhandled_commands_unavailable() {
         widget_command_meta("Unhandled"),
     );
 
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let root = ui.create_node(TestStack);
@@ -544,7 +536,7 @@ fn action_availability_filtered_snapshot_publishes_only_requested_widget_command
         CommandMeta::new("Window Scope"),
     );
 
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let root = ui.create_node(CountingAllAvailabilityNode);
@@ -612,7 +604,7 @@ fn action_availability_filtered_snapshot_signature_dedupes_sorted_command_set() 
     );
     app.register_command(CommandId::from("test.other"), widget_command_meta("Other"));
 
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let root = ui.create_node(CountingAllAvailabilityNode);
@@ -686,7 +678,7 @@ fn runtime_snapshot_uses_full_action_availability_when_no_surface_declares_deman
     );
     app.register_command(CommandId::from("test.other"), widget_command_meta("Other"));
 
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let root = ui.create_node(CountingAllAvailabilityNode);
@@ -733,7 +725,7 @@ fn runtime_snapshot_uses_filtered_action_availability_for_surface_demand() {
     );
     app.register_command(CommandId::from("test.other"), widget_command_meta("Other"));
 
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let root = ui.create_node(CountingAllAvailabilityNode);
@@ -787,7 +779,7 @@ fn runtime_snapshot_all_surface_demand_wins_over_filtered_demand() {
     );
     app.register_command(CommandId::from("test.other"), widget_command_meta("Other"));
 
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let root = ui.create_node(CountingAllAvailabilityNode);
@@ -841,7 +833,7 @@ fn action_availability_snapshot_publishes_focus_traversal_gating() {
         widget_command_meta("Focus Previous"),
     );
 
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let root = ui.create_node(TestStack);
@@ -898,7 +890,7 @@ fn action_availability_snapshot_reuses_focus_traversal_within_frame() {
         widget_command_meta("Focus Previous"),
     );
 
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_debug_enabled(true);
     ui.set_window(window);
 
@@ -962,7 +954,7 @@ fn action_availability_snapshot_refreshes_focus_traversal_on_next_frame() {
         widget_command_meta("Focus Previous"),
     );
 
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_debug_enabled(true);
     ui.set_window(window);
 
@@ -1013,7 +1005,7 @@ fn action_availability_snapshot_skips_recompute_when_inputs_are_unchanged() {
         widget_command_meta("Available"),
     );
 
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let root = ui.create_node(CountingAvailabilityNode);
@@ -1074,7 +1066,7 @@ fn action_availability_snapshot_dedupes_same_pending_refine_but_post_layout_repu
         widget_command_meta("Available"),
     );
 
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let root = ui.create_node(CountingAvailabilityNode);
@@ -1136,7 +1128,7 @@ fn action_availability_snapshot_ignores_pointer_arbitration_only_changes() {
         widget_command_meta("Available"),
     );
 
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let root = ui.create_node(CountingAvailabilityNode);
@@ -1201,7 +1193,7 @@ fn pointer_move_publishes_input_context_without_command_availability_recompute()
         widget_command_meta("Available"),
     );
 
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let root = ui.create_node(CountingAvailabilityNode);
@@ -1267,7 +1259,7 @@ fn action_availability_snapshot_does_not_scan_unfocused_subtree() {
         widget_command_meta("Available"),
     );
 
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let root = ui.create_node(TestStack);
@@ -1310,7 +1302,7 @@ fn action_availability_snapshot_matches_no_focus_dispatch_subtree_fallback() {
         widget_command_meta("Available"),
     );
 
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let root = ui.create_node(TestStack);
@@ -1354,7 +1346,7 @@ fn action_availability_snapshot_uses_dispatch_snapshot_parent_not_retained_paren
         widget_command_meta("Available"),
     );
 
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let root = ui.create_node(TestStack);
@@ -1415,7 +1407,7 @@ fn action_availability_no_focus_subtree_fallback_scans_each_node_once_per_comman
         app.register_command(command.clone(), widget_command_meta(command.as_str()));
     }
 
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let root = ui.create_node(TestStack);
@@ -1467,7 +1459,7 @@ fn action_availability_no_focus_subtree_fallback_reuses_subtree_interest_across_
         app.register_command(command.clone(), widget_command_meta(command.as_str()));
     }
 
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let root = ui.create_node(TestStack);
@@ -1516,7 +1508,7 @@ fn action_availability_no_focus_subtree_fallback_skips_focus_bound_edit_commands
         app.register_command(command.clone(), widget_command_meta(command.as_str()));
     }
 
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let root = ui.create_node(TestStack);
@@ -1564,7 +1556,7 @@ fn action_availability_no_focus_subtree_fallback_honors_ancestor_blocking() {
         widget_command_meta("Available"),
     );
 
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let root = ui.create_node(TestStack);
@@ -1607,7 +1599,7 @@ fn action_availability_no_focus_subtree_fallback_prunes_focus_bound_text_interes
     let window = AppWindowId::default();
     app.register_command(CommandId::from("edit.copy"), widget_command_meta("Copy"));
 
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let mut services = FakeUiServices;
@@ -1654,7 +1646,7 @@ fn action_availability_focused_selectable_text_still_uses_text_interest() {
         widget_command_meta("Select All"),
     );
 
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let mut services = FakeUiServices;
@@ -1703,7 +1695,7 @@ fn action_availability_snapshot_uses_explicit_action_route_fallback_root() {
         widget_command_meta("Available"),
     );
 
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_debug_enabled(true);
     ui.set_window(window);
 
@@ -1773,7 +1765,7 @@ fn action_availability_snapshot_publishes_focus_menu_bar_gating() {
         widget_command_meta("Focus Menu Bar"),
     );
 
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let root = ui.create_node(TestStack);
@@ -1814,12 +1806,12 @@ fn action_availability_snapshot_publishes_focus_menu_bar_gating() {
 #[derive(Debug, Default)]
 struct FocusOnPointerDownAvailable;
 
-impl<H: UiHost> Widget<H> for FocusOnPointerDownAvailable {
+impl Widget for FocusOnPointerDownAvailable {
     fn is_focusable(&self) -> bool {
         true
     }
 
-    fn event(&mut self, cx: &mut EventCx<'_, H>, event: &Event) {
+    fn event(&mut self, cx: &mut EventCx<'_>, event: &Event) {
         if matches!(event, Event::Pointer(fret_core::PointerEvent::Down { .. })) {
             cx.request_focus(cx.node);
             cx.stop_propagation();
@@ -1828,7 +1820,7 @@ impl<H: UiHost> Widget<H> for FocusOnPointerDownAvailable {
 
     fn command_availability(
         &self,
-        _cx: &mut crate::widget::CommandAvailabilityCx<'_, H>,
+        _cx: &mut crate::widget::CommandAvailabilityCx<'_>,
         command: &CommandId,
     ) -> crate::widget::CommandAvailability {
         match command.as_str() {
@@ -1837,7 +1829,7 @@ impl<H: UiHost> Widget<H> for FocusOnPointerDownAvailable {
         }
     }
 
-    fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+    fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
         cx.available
     }
 }
@@ -1853,7 +1845,7 @@ fn dispatch_event_publishes_action_availability_snapshot() {
         widget_command_meta("Available"),
     );
 
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let root = ui.create_node(TestStack);
@@ -1905,7 +1897,7 @@ fn publish_snapshot_refreshes_key_context_stack_for_cross_surface_gating() {
         svc.set_snapshot(window, vec![Arc::<str>::from("demo")]);
     });
 
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let root = ui.create_node(TestStack);
@@ -1918,8 +1910,7 @@ fn publish_snapshot_refreshes_key_context_stack_for_cross_surface_gating() {
     publish_snapshot(&mut ui, &mut app, window);
 
     assert!(
-        !command_is_enabled_for_window_with_input_ctx_fallback(
-            &app,
+        !app.command_is_enabled_for_window_with_input_ctx_fallback(
             window,
             &command,
             InputContext::default(),

@@ -1,7 +1,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use fret_app::App;
+use fret_runtime::Application;
 
 use super::workflow_run;
 use super::{
@@ -31,7 +31,7 @@ pub(super) struct WorkflowPanelState {
     pub(super) workflow_summarize_preview: String,
 }
 
-pub(super) fn collect_workflow_panel_state(app: &App, st: &State) -> WorkflowPanelState {
+pub(super) fn collect_workflow_panel_state(app: &Application, st: &State) -> WorkflowPanelState {
     let selected_workflow_id = app
         .models()
         .read(&st.workflow_run_selected_id, |v| v.clone())

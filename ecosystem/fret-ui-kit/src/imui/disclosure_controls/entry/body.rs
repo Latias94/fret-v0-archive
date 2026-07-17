@@ -1,12 +1,12 @@
 use fret_runtime::Model;
 use fret_ui::element::AnyElement;
-use fret_ui::{ElementContext, GlobalElementId, UiHost};
+use fret_ui::{ElementContext, GlobalElementId};
 
 use super::super::super::{ImUiFacade, ResponseExt};
 use super::super::{layout, spec::DisclosureSpec, trigger};
 
-pub(super) fn disclosure_root_children<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn disclosure_root_children<H>(
+    cx: &mut ElementContext<'_>,
     spec: &DisclosureSpec,
     open_model: Model<bool>,
     content_id: GlobalElementId,

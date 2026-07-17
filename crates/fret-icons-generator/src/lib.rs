@@ -344,7 +344,7 @@ mod tests {
         );
         let app_rs =
             std::fs::read_to_string(output_dir.join("src/app.rs")).expect("generated app.rs");
-        assert!(app_rs.contains("pub fn install(app: &mut fret_app::App)"));
+        assert!(app_rs.contains("pub fn install(app: &mut fret_runtime::Application)"));
         assert!(!app_rs.contains("pub fn install_app("));
         assert!(!app_rs.contains("pub fn install_with_ui_services("));
         assert!(app_rs.contains("let frozen = icons.freeze().unwrap_or_else(|errors|"));
@@ -352,9 +352,11 @@ mod tests {
         assert!(app_rs.contains("panic_on_icon_pack_metadata_conflict("));
         let advanced_rs = std::fs::read_to_string(output_dir.join("src/advanced.rs"))
             .expect("generated advanced.rs");
-        assert!(advanced_rs.contains(
-            "pub fn install_with_ui_services(app: &mut fret_app::App, _services: &mut dyn UiServices)"
-        ));
+        assert!(
+            advanced_rs.contains(
+                "app: &mut fret_runtime::Application,\n    _services: &mut dyn UiServices,"
+            )
+        );
         assert!(advanced_rs.contains("crate::app::install(app);"));
         assert!(!advanced_rs.contains("pub fn install("));
         assert!(!advanced_rs.contains("pub fn install_app("));

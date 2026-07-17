@@ -6,18 +6,18 @@ use std::sync::Arc;
 
 use fret_core::{Color, Edges, Px, SemanticsRole, TextOverflow, TextStyle, TextWrap};
 use fret_runtime::Model;
-use fret_ui::action::{ActionCx, OnActivate};
+use fret_ui::action::OnActivate;
 use fret_ui::element::{
     AnyElement, FlexProps, LayoutStyle, Length, PressableProps, SemanticsDecoration, TextProps,
 };
-use fret_ui::{ElementContext, Invalidation, Theme, UiHost};
+use fret_ui::{ElementContext, Invalidation, Theme};
 use fret_ui_kit::LayoutRefinement;
 use fret_ui_kit::declarative::controllable_state;
 use fret_ui_kit::declarative::style as decl_style;
 use fret_ui_kit::typography;
 
 pub type OnTranscriptionSeek =
-    Arc<dyn Fn(&mut dyn fret_ui::action::UiActionHost, ActionCx, f32) + 'static>;
+    Arc<dyn for<'a> Fn(&mut fret_ui::action::ActionCx<'a>, f32) + 'static>;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct TranscriptionSegmentData {
@@ -53,9 +53,7 @@ impl std::fmt::Debug for TranscriptionController {
     }
 }
 
-pub fn use_transcription_controller<H: UiHost>(
-    cx: &ElementContext<'_, H>,
-) -> Option<TranscriptionController> {
+pub fn use_transcription_controller(cx: &ElementContext<'_>) -> Option<TranscriptionController> {
     cx.provided::<TranscriptionController>().cloned()
 }
 
@@ -146,28 +144,24 @@ impl Transcription {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         self.into_element_with_children(cx, |cx, seg, index| {
             TranscriptionSegment::new(seg, index).into_element(cx)
         })
     }
 
-    pub fn into_element_with_children<H: UiHost>(
+    pub fn into_element_with_children(
         self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         children: impl for<'a> Fn(
-            &mut ElementContext<'a, H>,
+            &mut ElementContext<'a>,
             TranscriptionSegmentData,
             usize,
         ) -> AnyElement
         + 'static,
     ) -> AnyElement {
         let children: Arc<
-            dyn for<'a> Fn(
-                    &mut ElementContext<'a, H>,
-                    TranscriptionSegmentData,
-                    usize,
-                ) -> AnyElement
+            dyn for<'a> Fn(&mut ElementContext<'a>, TranscriptionSegmentData, usize) -> AnyElement
                 + 'static,
         > = Arc::new(children);
 
@@ -300,7 +294,7 @@ impl TranscriptionSegment {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let Some(controller) = use_transcription_controller(cx) else {
             return crate::elements::empty_placeholder(cx);
         };
@@ -360,15 +354,15 @@ impl TranscriptionSegment {
                     let on_seek = on_seek.clone();
                     let on_activate = on_activate.clone();
                     let start = seg.start_second;
-                    Arc::new(move |host, action_cx, reason| {
+                    Arc::new(move |host, reason| {
                         if let Some(cb) = on_seek.clone() {
-                            cb(host, action_cx, start);
+                            cb(host, start);
                         }
                         if let Some(cb) = on_activate.clone() {
-                            cb(host, action_cx, reason);
+                            cb(host, reason);
                         }
-                        host.notify(action_cx);
-                        host.request_redraw(action_cx.window);
+                        host.notify();
+                        host.request_redraw();
                     })
                 });
             }
@@ -394,8 +388,8 @@ impl TranscriptionSegment {
 mod tests {
     use super::*;
 
-    use fret_app::App;
     use fret_core::{AppWindowId, Point, Px, Rect, Size};
+    use fret_runtime::Application;
     use fret_ui::element::{ElementKind, Length};
 
     fn bounds() -> Rect {
@@ -412,7 +406,7 @@ mod tests {
     #[test]
     fn transcription_root_defaults_do_not_force_fill_width() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let el =
             fret_ui::elements::with_element_cx(&mut app, window, bounds(), "transcription", |cx| {
@@ -430,7 +424,7 @@ mod tests {
     #[test]
     fn transcription_segment_without_seek_still_renders_pressable_button() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let el = fret_ui::elements::with_element_cx(
             &mut app,
@@ -456,7 +450,7 @@ mod tests {
     #[test]
     fn transcription_segment_text_style_override_applies_to_text_child() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let override_style = TextStyle {
             font: fret_core::FontId::default(),
             size: Px(18.0),
@@ -498,7 +492,7 @@ mod tests {
     #[test]
     fn transcription_segment_default_text_uses_shared_sm_typography_preset() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let el = fret_ui::elements::with_element_cx(
             &mut app,
@@ -529,7 +523,7 @@ mod tests {
     #[test]
     fn transcription_children_indices_follow_rendered_order_after_blank_filtering() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let segments: Arc<[TranscriptionSegmentData]> = Arc::from(vec![
             TranscriptionSegmentData::new(0.0, 1.0, "Hello"),
             TranscriptionSegmentData::new(1.0, 2.0, " "),

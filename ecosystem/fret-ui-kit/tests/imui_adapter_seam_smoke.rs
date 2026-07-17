@@ -4,7 +4,6 @@ use std::hash::Hash;
 use std::sync::Arc;
 
 use fret_runtime::Model;
-use fret_ui::UiHost;
 use fret_ui_kit::imui::ResponseExt;
 use fret_ui_kit::imui::UiWriterImUiFacadeExt;
 use fret_ui_kit::imui::adapters::{AdapterSeamOptions, AdapterSignalRecord, report_adapter_signal};
@@ -15,7 +14,7 @@ const ADAPTER_SIGNAL_RS: &str = include_str!("../src/imui/adapters/signal.rs");
 mod local_adapter_scaffold {
     use super::*;
 
-    pub fn toolbar_button_adapter<H: UiHost, K: Hash>(
+    pub fn toolbar_button_adapter<H, K: Hash>(
         ui: &mut impl UiWriterImUiFacadeExt<H>,
         identity_key: K,
         label: impl Into<Arc<str>>,
@@ -26,7 +25,7 @@ mod local_adapter_scaffold {
         report_adapter_signal(response, &mut options)
     }
 
-    pub fn toggle_adapter<H: UiHost, K: Hash>(
+    pub fn toggle_adapter<H, K: Hash>(
         ui: &mut impl UiWriterImUiFacadeExt<H>,
         identity_key: K,
         label: impl Into<Arc<str>>,
@@ -40,10 +39,7 @@ mod local_adapter_scaffold {
 }
 
 #[allow(dead_code)]
-fn adapter_examples_compile<H: UiHost>(
-    ui: &mut impl UiWriterImUiFacadeExt<H>,
-    model: &Model<bool>,
-) {
+fn adapter_examples_compile<H>(ui: &mut impl UiWriterImUiFacadeExt<H>, model: &Model<bool>) {
     let mut records: Vec<AdapterSignalRecord> = Vec::new();
     let mut reporter = |record: AdapterSignalRecord| records.push(record);
 

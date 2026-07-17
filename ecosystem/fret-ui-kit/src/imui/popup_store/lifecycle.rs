@@ -1,11 +1,11 @@
 use fret_core::AppWindowId;
-use fret_ui::UiHost;
+use fret_runtime::Application;
 
 use super::state::ImUiPopupStore;
 
-pub(super) fn prepare_popup_store_for_generation<H: UiHost>(
+pub(super) fn prepare_popup_store_for_generation(
     store: &mut ImUiPopupStore,
-    app: &mut H,
+    app: &mut Application,
     window: AppWindowId,
     render_generation: u64,
 ) {

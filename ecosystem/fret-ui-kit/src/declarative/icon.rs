@@ -6,9 +6,10 @@ use fret_icons::{
     FrozenIconRegistry, IconId, IconPresentation, IconRegistry, IconRenderMode, MISSING_ICON_SVG,
     ResolvedIconOwned, ResolvedSvgOwned,
 };
+use fret_runtime::Application;
 use fret_ui::SvgSource;
 use fret_ui::element::{AnyElement, SvgIconProps, SvgImageProps};
-use fret_ui::{ElementContextAccess, Theme, UiHost};
+use fret_ui::{ElementContextAccess, Theme};
 
 use super::style;
 use crate::{ColorRef, LayoutRefinement};
@@ -68,8 +69,8 @@ fn svg_source_from_resolved(svg: ResolvedSvgOwned) -> SvgSource {
     }
 }
 
-fn resolve_icon_from_globals<H: UiHost>(
-    app: &mut H,
+fn resolve_icon_from_globals(
+    app: &mut Application,
     icon: &IconId,
     context: &str,
 ) -> ResolvedIconOwned {
@@ -90,7 +91,7 @@ fn resolve_icon_from_globals<H: UiHost>(
 ///
 /// This is an optional optimization that allows `icon(...)` to return `SvgSource::Id` without
 /// per-frame SVG registration.
-pub fn preload_icon_svgs<H: UiHost>(app: &mut H, services: &mut dyn UiServices) {
+pub fn preload_icon_svgs(app: &mut Application, services: &mut dyn UiServices) {
     let resolved: Vec<(IconId, ResolvedIconOwned)> =
         app.with_global_mut(IconRegistry::default, |icons, app| {
             let frozen = icons.freeze_or_default_with_context("fret_ui_kit.preload_icon_svgs");
@@ -140,8 +141,8 @@ pub fn preload_icon_svgs<H: UiHost>(app: &mut H, services: &mut dyn UiServices) 
     });
 }
 
-pub fn resolve_svg_source_from_globals<H: UiHost>(
-    app: &mut H,
+pub fn resolve_svg_source_from_globals(
+    app: &mut Application,
     icon: &IconId,
     context: &str,
 ) -> SvgSource {
@@ -149,22 +150,22 @@ pub fn resolve_svg_source_from_globals<H: UiHost>(
 }
 
 #[track_caller]
-pub fn icon<'a, H: UiHost + 'a, Cx>(cx: &mut Cx, icon: IconId) -> fret_ui::element::AnyElement
+pub fn icon<'a, Cx>(cx: &mut Cx, icon: IconId) -> fret_ui::element::AnyElement
 where
-    Cx: ElementContextAccess<'a, H>,
+    Cx: ElementContextAccess<'a>,
 {
     icon_with(cx, icon, None, None)
 }
 
 #[track_caller]
-pub fn icon_with<'a, H: UiHost + 'a, Cx>(
+pub fn icon_with<'a, Cx>(
     cx: &mut Cx,
     icon: IconId,
     size: Option<Px>,
     color: Option<ColorRef>,
 ) -> fret_ui::element::AnyElement
 where
-    Cx: ElementContextAccess<'a, H>,
+    Cx: ElementContextAccess<'a>,
 {
     // Semantics:
     // - `color=None` means "use currentColor when a ForegroundScope is present; otherwise fall
@@ -196,24 +197,17 @@ where
 }
 
 #[track_caller]
-pub fn icon_authored<'a, H: UiHost + 'a, Cx>(
-    cx: &mut Cx,
-    icon: IconId,
-) -> fret_ui::element::AnyElement
+pub fn icon_authored<'a, Cx>(cx: &mut Cx, icon: IconId) -> fret_ui::element::AnyElement
 where
-    Cx: ElementContextAccess<'a, H>,
+    Cx: ElementContextAccess<'a>,
 {
     icon_authored_with(cx, icon, None)
 }
 
 #[track_caller]
-pub fn icon_authored_with<'a, H: UiHost + 'a, Cx>(
-    cx: &mut Cx,
-    icon: IconId,
-    size: Option<Px>,
-) -> AnyElement
+pub fn icon_authored_with<'a, Cx>(cx: &mut Cx, icon: IconId, size: Option<Px>) -> AnyElement
 where
-    Cx: ElementContextAccess<'a, H>,
+    Cx: ElementContextAccess<'a>,
 {
     cx.elements().scope(|cx| {
         let (svg, presentation) = if let Some(preloaded) = cx
@@ -328,7 +322,7 @@ mod tests {
         let svg_bytes: &'static [u8] =
             br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"></svg>"#;
 
-        let mut app = fret_app::App::new();
+        let mut app = fret_runtime::Application::new();
         app.with_global_mut(IconRegistry::default, |icons, _app| {
             let _ = icons.register_svg_static(icon_id.clone(), svg_bytes);
         });
@@ -367,7 +361,7 @@ mod tests {
         let svg_bytes: &'static [u8] =
             br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"></svg>"#;
 
-        let mut app = fret_app::App::new();
+        let mut app = fret_runtime::Application::new();
         app.with_global_mut(IconRegistry::default, |icons, _app| {
             let _ = icons.register_svg_static(icon_id.clone(), svg_bytes);
             let _ = icons.alias(
@@ -407,7 +401,7 @@ mod tests {
     fn icon_defaults_to_inherit_color() {
         let icon_id = IconId::new_static("ui.close");
 
-        let mut app = fret_app::App::new();
+        let mut app = fret_runtime::Application::new();
         let mut runtime = ElementRuntime::default();
         let window = fret_core::AppWindowId::default();
         let bounds = Rect::new(
@@ -434,7 +428,7 @@ mod tests {
         let svg_bytes: &'static [u8] =
             br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"></svg>"#;
 
-        let mut app = fret_app::App::new();
+        let mut app = fret_runtime::Application::new();
         app.with_global_mut(IconRegistry::default, |icons, _app| {
             let _ = icons.register_svg_static_with_presentation(
                 icon_id.clone(),
@@ -466,7 +460,7 @@ mod tests {
         let svg_bytes: &'static [u8] =
             br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"></svg>"#;
 
-        let mut app = fret_app::App::new();
+        let mut app = fret_runtime::Application::new();
         app.with_global_mut(IconRegistry::default, |icons, _app| {
             let _ = icons.register_svg_static_with_presentation(
                 icon_id.clone(),
@@ -505,7 +499,7 @@ mod tests {
         let svg_bytes: &'static [u8] =
             br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"></svg>"#;
 
-        let mut app = fret_app::App::new();
+        let mut app = fret_runtime::Application::new();
         app.with_global_mut(IconRegistry::default, |icons, _app| {
             let _ = icons.register_svg_static_with_presentation(
                 icon_id.clone(),

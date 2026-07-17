@@ -3,7 +3,7 @@
 use std::f32::consts::PI;
 
 use fret_core::{AppWindowId, Point, PointerId, Px, Rect, Size, UiServices};
-use fret_runtime::{ModelHost, PlatformCapabilities};
+use fret_runtime::PlatformCapabilities;
 use fret_ui::UiTree;
 use fret_ui_material3::tokens::v30::{DynamicVariant, SchemeMode};
 use fret_ui_material3::{DockedTimePicker, TimePickerDisplayMode};
@@ -12,7 +12,7 @@ use time::Time;
 mod support;
 
 use support::events::{pointer_down, pointer_up};
-use support::host::{FakeUiServices, TestHost};
+use support::host::{Application, FakeUiServices};
 use support::layout::{semantics_node_id_by_test_id, with_padding};
 use support::theme::apply_material_theme;
 
@@ -36,7 +36,7 @@ fn distance(a: Point, b: Point) -> f32 {
     (dx * dx + dy * dy).sqrt()
 }
 
-fn node_center(ui: &UiTree<TestHost>, test_id: &str) -> Point {
+fn node_center(ui: &UiTree, test_id: &str) -> Point {
     let node = semantics_node_id_by_test_id(ui, test_id)
         .unwrap_or_else(|| panic!("expected semantics node `{test_id}`"));
     let bounds = ui
@@ -48,7 +48,7 @@ fn node_center(ui: &UiTree<TestHost>, test_id: &str) -> Point {
     )
 }
 
-fn dial_center(ui: &UiTree<TestHost>, dial_test_id: &str) -> (Point, f32) {
+fn dial_center(ui: &UiTree, dial_test_id: &str) -> (Point, f32) {
     let dial = semantics_node_id_by_test_id(ui, dial_test_id)
         .unwrap_or_else(|| panic!("expected semantics node `{dial_test_id}`"));
     let bounds = ui
@@ -65,13 +65,13 @@ fn dial_center(ui: &UiTree<TestHost>, dial_test_id: &str) -> (Point, f32) {
 
 #[test]
 fn time_picker_24h_clock_face_uses_inner_and_outer_hour_rings() {
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let bounds = Rect::new(
@@ -83,17 +83,16 @@ fn time_picker_24h_clock_face_uses_inner_and_outer_hour_rings() {
         .insert(Time::from_hms(13, 30, 0).expect("time"));
 
     let time_model = time.clone();
-    let render =
-        move |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
-            fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
-                let picker = DockedTimePicker::new(time_model.clone())
-                    .is_24h(true)
-                    .display_mode(TimePickerDisplayMode::Dial)
-                    .test_id("time-picker-24h")
-                    .into_element(cx);
-                vec![with_padding(cx, Px(24.0), picker)]
-            })
-        };
+    let render = move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
+        fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
+            let picker = DockedTimePicker::new(time_model.clone())
+                .is_24h(true)
+                .display_mode(TimePickerDisplayMode::Dial)
+                .test_id("time-picker-24h")
+                .into_element(cx);
+            vec![with_padding(cx, Px(24.0), picker)]
+        })
+    };
 
     let root = render(&mut ui, &mut app, &mut services);
     ui.set_root(root);
@@ -119,13 +118,13 @@ fn time_picker_24h_clock_face_uses_inner_and_outer_hour_rings() {
 
 #[test]
 fn time_picker_24h_inner_ring_pointer_selects_pm_hour() {
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let bounds = Rect::new(
@@ -137,17 +136,16 @@ fn time_picker_24h_inner_ring_pointer_selects_pm_hour() {
         .insert(Time::from_hms(1, 0, 0).expect("time"));
 
     let time_model = time.clone();
-    let render =
-        move |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
-            fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
-                let picker = DockedTimePicker::new(time_model.clone())
-                    .is_24h(true)
-                    .display_mode(TimePickerDisplayMode::Dial)
-                    .test_id("time-picker-24h")
-                    .into_element(cx);
-                vec![with_padding(cx, Px(24.0), picker)]
-            })
-        };
+    let render = move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
+        fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
+            let picker = DockedTimePicker::new(time_model.clone())
+                .is_24h(true)
+                .display_mode(TimePickerDisplayMode::Dial)
+                .test_id("time-picker-24h")
+                .into_element(cx);
+            vec![with_padding(cx, Px(24.0), picker)]
+        })
+    };
 
     let root = render(&mut ui, &mut app, &mut services);
     ui.set_root(root);

@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
 use fret_core::SemanticsRole;
+use fret_ui::ElementContext;
 use fret_ui::element::{AnyElement, SemanticsDecoration, SpacerProps};
-use fret_ui::{ElementContext, UiHost};
 
 use super::super::super::visual;
 
@@ -18,8 +18,8 @@ pub(super) fn menu_item_indicator(role: SemanticsRole, checked: Option<bool>) ->
     }
 }
 
-pub(super) fn push_menu_item_leading_indicator<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn push_menu_item_leading_indicator(
+    cx: &mut ElementContext<'_>,
     out: &mut Vec<AnyElement>,
     indicator: Option<Arc<str>>,
 ) {
@@ -28,8 +28,8 @@ pub(super) fn push_menu_item_leading_indicator<H: UiHost>(
     }
 }
 
-pub(super) fn push_menu_item_trailing_content<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn push_menu_item_trailing_content(
+    cx: &mut ElementContext<'_>,
     out: &mut Vec<AnyElement>,
     shortcut: Option<Arc<str>>,
     shortcut_test_id: Option<Arc<str>>,

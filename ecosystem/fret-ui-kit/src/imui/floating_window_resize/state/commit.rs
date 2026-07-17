@@ -1,5 +1,5 @@
 use fret_core::{Point, Size};
-use fret_ui::{ElementContext, GlobalElementId, UiHost};
+use fret_ui::{ElementContext, GlobalElementId};
 
 use super::super::FloatingWindowResizeSnapshot;
 use super::initial::initial_float_window_state;
@@ -22,8 +22,8 @@ pub(super) struct ResizeStateCommitInput<'a> {
     pub(super) resizing: bool,
 }
 
-pub(super) fn commit_resize_state<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn commit_resize_state(
+    cx: &mut ElementContext<'_>,
     input: ResizeStateCommitInput<'_>,
 ) -> FloatingWindowResizeStateOutput {
     let committed = cx.state_for(

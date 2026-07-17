@@ -47,13 +47,13 @@
 //! ```no_run
 //! # #[cfg(feature = "launch")]
 //! # fn demo() -> Result<(), Box<dyn std::error::Error>> {
-//! use fret_app::App;
+//! use fret_runtime::Application;
 //! use fret_bootstrap::BootstrapBuilder;
 //!
 //! # fn event(_d: &mut (), _cx: fret_launch::WinitEventContext<'_, ()>, _e: &fret_core::Event) {}
 //! # fn render(_d: &mut (), _cx: fret_launch::WinitRenderContext<'_, ()>) {}
 //! #
-//! let builder = BootstrapBuilder::new_fn(App::new(), (), |_d, _app, _w| (), event, render)
+//! let builder = BootstrapBuilder::new_fn(Application::new(), (), |_d, _app, _w| (), event, render)
 //!     .with_default_config_files()?
 //!     .register_icon_pack(|_icons| {});
 //! builder.run()?;
@@ -74,7 +74,7 @@ use std::time::Duration;
 use fret_app::SettingsFileV1;
 #[cfg(all(not(target_arch = "wasm32"), feature = "launch"))]
 use fret_app::config_files::LayeredConfigPaths;
-use fret_app::{App, KeymapFileError, MenuBarFileError, SettingsError, TextInteractionSettings};
+use fret_app::{KeymapFileError, MenuBarFileError, SettingsError, TextInteractionSettings};
 use fret_i18n::{I18nLookup, I18nService, LocaleId};
 use fret_i18n_fluent::{FluentCatalog, FluentLookup};
 #[cfg(all(not(target_arch = "wasm32"), feature = "launch"))]
@@ -82,6 +82,7 @@ use fret_icons::{
     IconPackRegistration, IconRegistry, InstalledIconPacks, panic_on_icon_pack_metadata_conflict,
     panic_on_icon_registry_freeze_failure,
 };
+use fret_runtime::Application;
 
 #[derive(Debug, thiserror::Error)]
 pub enum BootstrapError {
@@ -400,7 +401,7 @@ pub fn with_shadcn_command_palette<S>(
 /// Render the default shadcn command palette overlay.
 #[cfg(feature = "ui-app-command-palette-shadcn")]
 pub fn render_shadcn_command_palette_overlay(
-    cx: &mut fret_ui::ElementContext<'_, App>,
+    cx: &mut fret_ui::ElementContext<'_>,
     overlay: ui_app_driver::CommandPaletteOverlayCx,
     out: &mut ui_app_driver::ViewElements,
 ) {
@@ -434,20 +435,21 @@ pub fn render_shadcn_command_palette_overlay(
     out.push(dialog);
 }
 
-/// Apply `SettingsFileV1` to an `App` and runner config.
+/// Apply `SettingsFileV1` to an `Application` and runner config.
 ///
 /// This is a convenience helper for the common pattern:
-/// - apply docking interaction settings to `App` globals
+/// - apply docking interaction settings to the application Resource scope
 /// - apply font family overrides to runner config
 #[cfg(all(not(target_arch = "wasm32"), feature = "launch"))]
 pub fn apply_settings(
-    app: &mut App,
+    app: &mut Application,
     config: &mut fret_launch::WinitRunnerConfig,
     settings: &SettingsFileV1,
-) {
-    install_default_i18n_backend(app);
-    fret_app::settings::apply_settings_globals(app, settings);
+) -> Result<(), fret_runtime::resource::ResourceError> {
+    install_default_i18n_backend(app)?;
+    fret_app::settings::apply_settings(app, settings)?;
     config.text_font_families = settings.fonts.clone();
+    Ok(())
 }
 
 /// Installs a default i18n backend if the app hasn't provided one yet.
@@ -455,17 +457,30 @@ pub fn apply_settings(
 /// Notes:
 /// - This is an ecosystem-level “golden path” convenience, not a portable kernel contract.
 /// - Callers can override this by installing their own backend before bootstrapping.
-pub fn install_default_i18n_backend(app: &mut App) {
+pub fn install_default_i18n_backend(
+    app: &mut Application,
+) -> Result<(), fret_runtime::resource::ResourceError> {
+    let scope = app.app_scope();
     let mut service = app
-        .global::<I18nService>()
-        .cloned()
+        .read_optional_resource(scope, fret_runtime::ui_resources::I18N, Clone::clone)?
         .unwrap_or_else(I18nService::default);
     if service.lookup().is_some() {
-        return;
+        return Ok(());
     }
 
     service.set_lookup(Some(default_i18n_lookup()));
-    app.set_global(service);
+    if app
+        .read_optional_resource(scope, fret_runtime::ui_resources::I18N, |_| ())?
+        .is_some()
+    {
+        app.update_resource(scope, fret_runtime::ui_resources::I18N, |current, _cx| {
+            *current = service;
+        })?;
+    } else {
+        app.provide_resource(scope, fret_runtime::ui_resources::I18N, service)
+            .map_err(|rejected| rejected.reason().clone())?;
+    }
+    Ok(())
 }
 
 fn diagnostics_env_enabled() -> bool {
@@ -473,7 +488,7 @@ fn diagnostics_env_enabled() -> bool {
         || std::env::var_os("FRET_DIAG_DIR").is_some_and(|value| !value.is_empty())
 }
 
-fn install_default_text_interaction_settings_with(app: &mut App, diagnostics_active: bool) {
+fn install_default_text_interaction_settings_with(app: &mut Application, diagnostics_active: bool) {
     if app.global::<TextInteractionSettings>().is_some() {
         return;
     }
@@ -488,11 +503,11 @@ fn install_default_text_interaction_settings_with(app: &mut App, diagnostics_act
 
 /// Installs bootstrap-level text interaction defaults when the app has not provided them yet.
 ///
-/// This intentionally lives in the ecosystem bootstrap layer rather than `fret_app::App::new()`:
+/// This intentionally lives in the ecosystem bootstrap layer rather than `fret_runtime::Application::new()`:
 /// - low-level apps/tests keep deterministic kernel defaults,
 /// - desktop "golden path" apps get editor-like caret blink by default,
 /// - diagnostics runs remain stable by disabling blink when `FRET_DIAG*` is active.
-pub fn install_default_text_interaction_settings(app: &mut App) {
+pub fn install_default_text_interaction_settings(app: &mut Application) {
     install_default_text_interaction_settings_with(app, diagnostics_env_enabled());
 }
 
@@ -681,7 +696,10 @@ material3-date-picker-weekday-long-sunday = 星期日
 pub struct BootstrapBuilder<D> {
     inner: fret_launch::WinitAppBuilder<D>,
     on_gpu_ready_hooks: Vec<
-        Box<dyn FnOnce(&mut App, &fret_render::WgpuContext, &mut fret_render::Renderer) + 'static>,
+        Box<
+            dyn FnOnce(&mut Application, &fret_render::WgpuContext, &mut fret_render::Renderer)
+                + 'static,
+        >,
     >,
 }
 
@@ -693,7 +711,9 @@ impl<D: fret_launch::WinitAppDriver + 'static> BootstrapBuilder<D> {
     /// This constructor remains useful for compatibility-oriented code that still implements
     /// `fret_launch::WinitAppDriver` directly, or for callers that already have a concrete driver
     /// value and simply want the bootstrap/defaults layer.
-    pub fn new(mut app: App, driver: D) -> Self {
+    pub fn new(mut app: Application, driver: D) -> Self {
+        fret_app::install_default_ui_services(&mut app)
+            .expect("bootstrap must install valid application UI Resources");
         install_default_text_interaction_settings(&mut app);
         Self {
             inner: fret_launch::WinitAppBuilder::new(app, driver),
@@ -713,8 +733,10 @@ impl<D: fret_launch::WinitAppDriver + 'static> BootstrapBuilder<D> {
         });
 
         self.inner = self.inner.init_app(move |app| {
-            install_default_i18n_backend(app);
-            fret_app::settings::apply_settings_globals(app, &settings);
+            install_default_i18n_backend(app)
+                .expect("bootstrap must update the application i18n Resource");
+            fret_app::settings::apply_settings(app, &settings)
+                .expect("bootstrap must apply settings Resources");
             fret_app::sync_os_menu_bar(app);
         });
 
@@ -738,8 +760,10 @@ impl<D: fret_launch::WinitAppDriver + 'static> BootstrapBuilder<D> {
         });
 
         self.inner = self.inner.init_app(move |app| {
-            install_default_i18n_backend(app);
-            fret_app::settings::apply_settings_globals(app, &settings);
+            install_default_i18n_backend(app)
+                .expect("bootstrap must update the application i18n Resource");
+            fret_app::settings::apply_settings(app, &settings)
+                .expect("bootstrap must apply settings Resources");
             fret_app::sync_os_menu_bar(app);
         });
 
@@ -754,7 +778,8 @@ impl<D: fret_launch::WinitAppDriver + 'static> BootstrapBuilder<D> {
         let (layered, _report) = fret_app::load_layered_keymap(&paths)?;
 
         self.inner = self.inner.init_app(move |app| {
-            fret_app::apply_layered_keymap(app, layered.clone());
+            fret_app::apply_layered_keymap(app, layered.clone())
+                .expect("bootstrap must apply the layered keymap Resource");
         });
 
         Ok(self)
@@ -796,20 +821,8 @@ impl<D: fret_launch::WinitAppDriver + 'static> BootstrapBuilder<D> {
     /// override defaults via last-wins resolution.
     pub fn with_command_default_keybindings(mut self) -> Self {
         self.inner = self.inner.init_app(move |app| {
-            fret_app::install_command_default_keybindings_into_keymap(app);
-        });
-        self
-    }
-
-    /// Installs a set of plugins into the app-owned registry (ADR 0016).
-    ///
-    /// Ordering note: for correct keymap layering (ADR 0021), prefer calling this before
-    /// `with_layered_keymap(...)` / `with_default_config_files()` so user/project overrides remain
-    /// last-wins.
-    pub fn with_plugins(mut self, plugins: &[&dyn fret_app::Plugin]) -> Self {
-        let plugins: Vec<&dyn fret_app::Plugin> = plugins.to_vec();
-        self.inner = self.inner.init_app(move |app| {
-            fret_app::install_plugins(app, plugins.iter().copied());
+            fret_app::install_command_default_keybindings_into_keymap(app)
+                .expect("bootstrap must update the keymap Resource");
         });
         self
     }
@@ -859,8 +872,7 @@ impl<D: fret_launch::WinitAppDriver + 'static> BootstrapBuilder<D> {
         mode: AssetStartupMode,
         plan: AssetStartupPlan,
     ) -> Result<Self, BootstrapError> {
-        let app_bundle = app_bundle.into();
-        let plan = plan.into_launch(app_bundle.clone(), mode)?;
+        let plan = plan.into_launch();
         let mode = mode.into();
         Ok(Self {
             inner: self
@@ -897,7 +909,8 @@ impl<D: fret_launch::WinitAppDriver + 'static> BootstrapBuilder<D> {
             svg_max_ready_entries,
         };
         self.inner = self.inner.init_app(move |app| {
-            fret_ui_assets::app::configure_caches_with_budgets(app, budgets);
+            fret_ui_assets::app::configure_caches_with_budgets(app, budgets)
+                .expect("bootstrap must configure valid UI asset cache Resources");
         });
 
         self
@@ -1254,7 +1267,7 @@ impl<D: fret_launch::WinitAppDriver + 'static> BootstrapBuilder<D> {
         self
     }
 
-    pub fn init_app(mut self, f: impl FnOnce(&mut App)) -> Self {
+    pub fn init_app(mut self, f: impl FnOnce(&mut Application)) -> Self {
         self.inner = self.inner.init_app(f);
         self
     }
@@ -1266,7 +1279,7 @@ impl<D: fret_launch::WinitAppDriver + 'static> BootstrapBuilder<D> {
     pub fn register_diag_debug_extension(
         mut self,
         key: impl Into<String>,
-        writer: impl Fn(&App, fret_core::AppWindowId) -> Option<serde_json::Value> + 'static,
+        writer: impl Fn(&Application, fret_core::AppWindowId) -> Option<serde_json::Value> + 'static,
     ) -> Self {
         let key = key.into();
         let writer: crate::ui_diagnostics::UiDebugExtensionWriterV1 = Arc::new(writer);
@@ -1280,7 +1293,7 @@ impl<D: fret_launch::WinitAppDriver + 'static> BootstrapBuilder<D> {
     ///
     /// This runs during early initialization (before GPU services exist), which is important for
     /// correct keymap layering semantics (user/project keymaps should remain last-wins).
-    pub fn install_app(mut self, install: fn(&mut App)) -> Self {
+    pub fn install_app(mut self, install: fn(&mut Application)) -> Self {
         self.inner = self.inner.init_app(install);
         self
     }
@@ -1288,7 +1301,10 @@ impl<D: fret_launch::WinitAppDriver + 'static> BootstrapBuilder<D> {
     /// Install an ecosystem crate at the UI services boundary.
     ///
     /// This runs during `on_gpu_ready`, with `services` backed by the renderer.
-    pub fn install(mut self, install: fn(&mut App, &mut dyn fret_core::UiServices)) -> Self {
+    pub fn install(
+        mut self,
+        install: fn(&mut Application, &mut dyn fret_core::UiServices),
+    ) -> Self {
         self.on_gpu_ready_hooks
             .push(Box::new(move |app, _context, renderer| {
                 let services = renderer as &mut dyn fret_core::UiServices;
@@ -1302,7 +1318,7 @@ impl<D: fret_launch::WinitAppDriver + 'static> BootstrapBuilder<D> {
     /// This runs during `on_gpu_ready`, with `effects` backed by the renderer.
     pub fn install_custom_effects(
         mut self,
-        install: fn(&mut App, &mut dyn fret_core::CustomEffectService),
+        install: fn(&mut Application, &mut dyn fret_core::CustomEffectService),
     ) -> Self {
         self.on_gpu_ready_hooks
             .push(Box::new(move |app, _context, renderer| {
@@ -1314,7 +1330,7 @@ impl<D: fret_launch::WinitAppDriver + 'static> BootstrapBuilder<D> {
 
     pub fn on_main_window_created(
         mut self,
-        f: impl FnOnce(&mut App, fret_core::AppWindowId) + 'static,
+        f: impl FnOnce(&mut Application, fret_core::AppWindowId) + 'static,
     ) -> Self {
         self.inner = self.inner.on_main_window_created(f);
         self
@@ -1322,7 +1338,8 @@ impl<D: fret_launch::WinitAppDriver + 'static> BootstrapBuilder<D> {
 
     pub fn on_gpu_ready(
         mut self,
-        f: impl FnOnce(&mut App, &fret_render::WgpuContext, &mut fret_render::Renderer) + 'static,
+        f: impl FnOnce(&mut Application, &fret_render::WgpuContext, &mut fret_render::Renderer)
+        + 'static,
     ) -> Self {
         self.on_gpu_ready_hooks.push(Box::new(f));
         self
@@ -1353,8 +1370,8 @@ impl<D: fret_launch::WinitAppDriver + 'static> BootstrapBuilder<D> {
 }
 
 #[cfg(all(not(target_arch = "wasm32"), feature = "launch"))]
-fn map_asset_runner_error(err: fret_launch::RunnerError) -> BootstrapError {
-    match err {
+fn map_asset_runner_error(error: fret_launch::RunnerError) -> BootstrapError {
+    match error {
         fret_launch::RunnerError::AssetManifest(source) => BootstrapError::AssetManifest(source),
         fret_launch::RunnerError::AssetStartup(source) => {
             BootstrapError::AssetStartup(source.into())
@@ -1373,9 +1390,9 @@ impl<D: 'static, S: 'static> BootstrapBuilder<fret_launch::FnDriver<D, S>> {
     /// defaults and builder ergonomics, but does not want to manually construct
     /// `fret_launch::FnDriver` first.
     pub fn new_fn(
-        app: App,
+        app: Application,
         driver_state: D,
-        create_window_state: fn(&mut D, &mut App, fret_core::AppWindowId) -> S,
+        create_window_state: fn(&mut D, &mut Application, fret_core::AppWindowId) -> S,
         handle_event: for<'d, 'cx, 'e> fn(
             &'d mut D,
             fret_launch::WinitEventContext<'cx, S>,
@@ -1391,9 +1408,9 @@ impl<D: 'static, S: 'static> BootstrapBuilder<fret_launch::FnDriver<D, S>> {
 
     /// Same as [`new_fn`](Self::new_fn), but preserves access to `FnDriverHooks`.
     pub fn new_fn_with_hooks(
-        app: App,
+        app: Application,
         driver_state: D,
-        create_window_state: fn(&mut D, &mut App, fret_core::AppWindowId) -> S,
+        create_window_state: fn(&mut D, &mut Application, fret_core::AppWindowId) -> S,
         handle_event: for<'d, 'cx, 'e> fn(
             &'d mut D,
             fret_launch::WinitEventContext<'cx, S>,
@@ -1415,15 +1432,19 @@ mod fn_driver_builder_tests {
     use std::path::PathBuf;
     use std::sync::atomic::{AtomicU64, Ordering};
 
-    use fret_app::App;
     use fret_assets::{AssetBundleId, AssetRevision, StaticAssetEntry};
-    use fret_core::AppWindowId;
+    use fret_core::{AppWindowId, KeyCode, Modifiers};
     use fret_icons::{
         IconId, IconPackImportModel, IconPackMetadata, IconPackRegistration, IconRegistry,
         InstalledIconPackMetadataConflict, ResolveError,
     };
     use fret_launch::{
         FnDriverHooks, WinitEventContext, WinitHotReloadContext, WinitRenderContext,
+    };
+    use fret_runtime::keymap::Binding;
+    use fret_runtime::{
+        Application, CommandId, InputContext, KeyChord, Keymap, KeymapService, Platform,
+        PlatformFilter,
     };
 
     use super::{
@@ -1438,7 +1459,7 @@ mod fn_driver_builder_tests {
 
     fn create_window_state(
         _driver: &mut DriverState,
-        _app: &mut App,
+        _app: &mut Application,
         _window: AppWindowId,
     ) -> WindowState {
         WindowState
@@ -1478,7 +1499,7 @@ mod fn_driver_builder_tests {
     #[test]
     fn new_fn_with_hooks_builds() {
         let _builder = BootstrapBuilder::new_fn_with_hooks(
-            App::new(),
+            Application::new(),
             DriverState,
             create_window_state,
             handle_event,
@@ -1491,9 +1512,104 @@ mod fn_driver_builder_tests {
     }
 
     #[test]
+    fn new_fn_installs_application_ui_defaults_before_init_hooks() {
+        let _builder = BootstrapBuilder::new_fn(
+            Application::new(),
+            DriverState,
+            create_window_state,
+            handle_event,
+            render,
+        )
+        .init_app(|app| {
+            let input = InputContext {
+                platform: Platform::Linux,
+                ..Default::default()
+            };
+            assert_eq!(
+                app.read_resource(
+                    app.app_scope(),
+                    fret_runtime::ui_resources::KEYMAP,
+                    |service| {
+                        service
+                            .keymap
+                            .resolve(&input, KeyChord::new(KeyCode::Tab, Modifiers::default()))
+                    },
+                )
+                .unwrap(),
+                Some(CommandId::from("focus.next"))
+            );
+            assert!(
+                app.read_optional_resource(
+                    app.app_scope(),
+                    fret_runtime::ui_resources::DOCKING_INTERACTION_SETTINGS,
+                    |_| (),
+                )
+                .unwrap()
+                .is_some()
+            );
+            assert!(
+                app.read_optional_resource(
+                    app.app_scope(),
+                    fret_runtime::ui_resources::I18N,
+                    |_| (),
+                )
+                .unwrap()
+                .is_some()
+            );
+            assert!(app.commands().get(CommandId::from("focus.next")).is_some());
+            assert!(
+                app.commands()
+                    .get(CommandId::from("edit.select_all"))
+                    .is_some()
+            );
+        });
+    }
+
+    #[test]
+    fn new_fn_preserves_preinstalled_keymap_override() {
+        let custom_command = CommandId::from("test.custom_tab");
+        let mut keymap = Keymap::empty();
+        keymap.push_binding(Binding {
+            platform: PlatformFilter::All,
+            sequence: vec![KeyChord::new(KeyCode::Tab, Modifiers::default())],
+            when: None,
+            command: Some(custom_command.clone()),
+        });
+        let mut app = Application::new();
+        app.provide_resource(
+            app.app_scope(),
+            fret_runtime::ui_resources::KEYMAP,
+            KeymapService { keymap },
+        )
+        .unwrap();
+
+        let _builder =
+            BootstrapBuilder::new_fn(app, DriverState, create_window_state, handle_event, render)
+                .init_app(move |app| {
+                    let input = InputContext {
+                        platform: Platform::Linux,
+                        ..Default::default()
+                    };
+                    let resolved = app
+                        .read_resource(
+                            app.app_scope(),
+                            fret_runtime::ui_resources::KEYMAP,
+                            |service| {
+                                service.keymap.resolve(
+                                    &input,
+                                    KeyChord::new(KeyCode::Tab, Modifiers::default()),
+                                )
+                            },
+                        )
+                        .expect("preinstalled keymap service should remain present");
+                    assert_eq!(resolved, Some(custom_command));
+                });
+    }
+
+    #[test]
     fn bootstrap_builder_with_asset_startup_installs_selected_packaged_lane() {
         let _builder = BootstrapBuilder::new_fn(
-            App::new(),
+            Application::new(),
             DriverState,
             create_window_state,
             handle_event,
@@ -1549,7 +1665,7 @@ mod fn_driver_builder_tests {
 
         let result = std::panic::catch_unwind(|| {
             let _builder = BootstrapBuilder::new_fn(
-                App::new(),
+                Application::new(),
                 DriverState,
                 create_window_state,
                 handle_event,
@@ -1580,7 +1696,7 @@ mod fn_driver_builder_tests {
 
         let result = std::panic::catch_unwind(|| {
             let _builder = BootstrapBuilder::new_fn(
-                App::new(),
+                Application::new(),
                 DriverState,
                 create_window_state,
                 handle_event,
@@ -1743,7 +1859,7 @@ mod fn_driver_builder_tests {
         let missing =
             std::env::temp_dir().join("definitely-missing-fret-bootstrap-assets.manifest.json");
         let err = match BootstrapBuilder::new_fn(
-            App::new(),
+            Application::new(),
             DriverState,
             create_window_state,
             handle_event,
@@ -1764,7 +1880,7 @@ mod fn_driver_builder_tests {
     fn bootstrap_builder_asset_startup_fails_early_for_missing_directories() {
         let missing = std::env::temp_dir().join("definitely-missing-fret-bootstrap-assets-dir");
         let err = match BootstrapBuilder::new_fn(
-            App::new(),
+            Application::new(),
             DriverState,
             create_window_state,
             handle_event,
@@ -1784,7 +1900,7 @@ mod fn_driver_builder_tests {
     #[test]
     fn bootstrap_builder_asset_startup_fails_when_selected_lane_is_missing() {
         let err = match BootstrapBuilder::new_fn(
-            App::new(),
+            Application::new(),
             DriverState,
             create_window_state,
             handle_event,
@@ -1827,7 +1943,7 @@ mod fn_driver_builder_tests {
             .development_bundle_dir_if_native(app_bundle.clone(), &asset_dir);
 
         let _builder = BootstrapBuilder::new_fn(
-            App::new(),
+            Application::new(),
             DriverState,
             create_window_state,
             handle_event,
@@ -1885,7 +2001,7 @@ mod ui_diagnostics_ws_bridge;
 /// App drivers should prefer this helper over reaching into `ui_diagnostics` directly so builds
 /// remain resilient when diagnostics modules are feature-gated.
 pub fn maybe_consume_event(
-    app: &mut fret_app::App,
+    app: &mut fret_runtime::Application,
     window: fret_core::AppWindowId,
     event: &fret_core::Event,
 ) -> bool {
@@ -2135,7 +2251,7 @@ pub type UiAppBootstrapBuilder<S> = BootstrapBuilder<
     fret_launch::FnDriver<ui_app_driver::UiAppDriver<S>, ui_app_driver::UiAppWindowState<S>>,
 >;
 
-/// Create a “golden path” native UI app builder, using `App::new()` by default and allowing a
+/// Create a “golden path” native UI app builder, using `Application::new()` by default and allowing a
 /// hook to configure the driver before it is wrapped into `FnDriver`.
 ///
 /// This is the recommended author-facing path for general applications that want the bootstrap
@@ -2149,14 +2265,14 @@ pub type UiAppBootstrapBuilder<S> = BootstrapBuilder<
 ))]
 pub fn ui_app_with_hooks<S: 'static>(
     root_name: &'static str,
-    init_window: fn(&mut App, fret_core::AppWindowId) -> S,
-    view: for<'a> fn(&mut fret_ui::ElementContext<'a, App>, &mut S) -> ui_app_driver::ViewElements,
+    init_window: fn(&mut Application, fret_core::AppWindowId) -> S,
+    view: for<'a> fn(&mut fret_ui::ElementContext<'a>, &mut S) -> ui_app_driver::ViewElements,
     configure: fn(ui_app_driver::UiAppDriver<S>) -> ui_app_driver::UiAppDriver<S>,
 ) -> UiAppBootstrapBuilder<S> {
-    ui_app_with_app_and_hooks(App::new(), root_name, init_window, view, configure)
+    ui_app_with_app_and_hooks(Application::new(), root_name, init_window, view, configure)
 }
 
-/// Create a “golden path” native UI app builder, using `App::new()` by default.
+/// Create a “golden path” native UI app builder, using `Application::new()` by default.
 ///
 /// This is the shortest recommended entry for general applications. It hides the `FnDriver`
 /// boilerplate and keeps example code short.
@@ -2167,23 +2283,23 @@ pub fn ui_app_with_hooks<S: 'static>(
 ))]
 pub fn ui_app<S: 'static>(
     root_name: &'static str,
-    init_window: fn(&mut App, fret_core::AppWindowId) -> S,
-    view: for<'a> fn(&mut fret_ui::ElementContext<'a, App>, &mut S) -> ui_app_driver::ViewElements,
+    init_window: fn(&mut Application, fret_core::AppWindowId) -> S,
+    view: for<'a> fn(&mut fret_ui::ElementContext<'a>, &mut S) -> ui_app_driver::ViewElements,
 ) -> UiAppBootstrapBuilder<S> {
-    ui_app_with_app(App::new(), root_name, init_window, view)
+    ui_app_with_app(Application::new(), root_name, init_window, view)
 }
 
-/// Same as `ui_app`, but allows providing a pre-configured `App`.
+/// Same as `ui_app`, but allows providing a pre-configured `Application`.
 #[cfg(all(
     not(target_arch = "wasm32"),
     feature = "launch",
     feature = "ui-app-driver"
 ))]
 pub fn ui_app_with_app<S: 'static>(
-    app: App,
+    app: Application,
     root_name: &'static str,
-    init_window: fn(&mut App, fret_core::AppWindowId) -> S,
-    view: for<'a> fn(&mut fret_ui::ElementContext<'a, App>, &mut S) -> ui_app_driver::ViewElements,
+    init_window: fn(&mut Application, fret_core::AppWindowId) -> S,
+    view: for<'a> fn(&mut fret_ui::ElementContext<'a>, &mut S) -> ui_app_driver::ViewElements,
 ) -> UiAppBootstrapBuilder<S> {
     ui_app_with_app_and_hooks(app, root_name, init_window, view, |d| d)
 }
@@ -2196,10 +2312,10 @@ pub fn ui_app_with_app<S: 'static>(
     feature = "ui-app-driver"
 ))]
 pub fn ui_app_with_app_and_hooks<S: 'static>(
-    app: App,
+    app: Application,
     root_name: &'static str,
-    init_window: fn(&mut App, fret_core::AppWindowId) -> S,
-    view: for<'a> fn(&mut fret_ui::ElementContext<'a, App>, &mut S) -> ui_app_driver::ViewElements,
+    init_window: fn(&mut Application, fret_core::AppWindowId) -> S,
+    view: for<'a> fn(&mut fret_ui::ElementContext<'a>, &mut S) -> ui_app_driver::ViewElements,
     configure: fn(ui_app_driver::UiAppDriver<S>) -> ui_app_driver::UiAppDriver<S>,
 ) -> UiAppBootstrapBuilder<S> {
     let driver = configure(ui_app_driver::UiAppDriver::new(
@@ -2281,7 +2397,7 @@ mod text_interaction_defaults_tests {
 
     #[test]
     fn install_default_text_interaction_settings_enables_caret_blink_outside_diagnostics() {
-        let mut app = App::new();
+        let mut app = Application::new();
 
         install_default_text_interaction_settings_with(&mut app, false);
 
@@ -2295,7 +2411,7 @@ mod text_interaction_defaults_tests {
 
     #[test]
     fn install_default_text_interaction_settings_disables_caret_blink_for_diagnostics() {
-        let mut app = App::new();
+        let mut app = Application::new();
 
         install_default_text_interaction_settings_with(&mut app, true);
 
@@ -2308,7 +2424,7 @@ mod text_interaction_defaults_tests {
 
     #[test]
     fn install_default_text_interaction_settings_preserves_explicit_override() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let explicit = TextInteractionSettings {
             linux_primary_selection: true,
             caret_blink: false,

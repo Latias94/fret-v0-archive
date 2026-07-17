@@ -6,7 +6,7 @@ use fret_ui::element::SemanticsDecoration;
 use fret_ui_kit::IntoUiElement;
 use fret_ui_shadcn::{facade as shadcn, prelude::*};
 
-fn row<H: UiHost>() -> impl IntoUiElement<H> + use<H> {
+fn row() -> impl IntoUiElement + use<> {
     ui::h_flex(|cx| {
         vec![
             shadcn::Skeleton::new()

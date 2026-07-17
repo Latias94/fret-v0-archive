@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use fret_core::{AppWindowId, KeyCode, Point, Px, Rect, Size, UiServices};
-use fret_runtime::{ModelHost, PlatformCapabilities};
+use fret_runtime::PlatformCapabilities;
 use fret_ui::UiTree;
 
 use super::{MATERIAL3_HEADLESS_SCALE_FACTORS_V1, MATERIAL3_HEADLESS_SCHEMES_V1, scale_segment};
@@ -14,7 +14,7 @@ use crate::support::{
         dispatch_idle_pointer, dispatch_key_tap, focus_test_id, hover_test_id,
     },
     headless_text_field_cases::load_material3_text_field_golden_suite_v1,
-    host::{FakeUiServices, TestHost},
+    host::{Application, FakeUiServices},
     layout::with_padding,
     theme::apply_material_theme,
 };
@@ -35,13 +35,13 @@ pub(crate) fn run_material3_headless_text_field_suite_goldens_v1() {
 
             for case in text_field_suite.cases() {
                 let case_name = case.id();
-                let mut app = TestHost::default();
+                let mut app = Application::default();
                 app.set_global(PlatformCapabilities::default());
                 apply_material_theme(&mut app, mode, variant);
 
                 let window = AppWindowId::default();
                 let mut services = FakeUiServices;
-                let mut ui: UiTree<TestHost> = UiTree::new();
+                let mut ui: UiTree = UiTree::new();
                 ui.set_window(window);
 
                 let bounds = Rect::new(
@@ -58,33 +58,32 @@ pub(crate) fn run_material3_headless_text_field_suite_goldens_v1() {
                     })
                     .collect::<Vec<_>>();
 
-                let render = |ui: &mut UiTree<TestHost>,
-                              app: &mut TestHost,
-                              services: &mut dyn UiServices| {
-                    fret_ui::declarative::render_root(
-                        ui,
-                        app,
-                        services,
-                        window,
-                        bounds,
-                        "root",
-                        |cx| {
-                            let mut props = FlexProps::default();
-                            props.direction = fret_core::Axis::Vertical;
-                            props.gap = fret_ui::element::SpacingLength::Px(Px(12.0));
-                            let content = cx.flex(props, |cx| {
-                                field_models
-                                    .iter()
-                                    .map(|(field, model)| {
-                                        field.text_field(model.clone()).into_element(cx)
-                                    })
-                                    .collect::<Vec<_>>()
-                            });
+                let render =
+                    |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
+                        fret_ui::declarative::render_root(
+                            ui,
+                            app,
+                            services,
+                            window,
+                            bounds,
+                            "root",
+                            |cx| {
+                                let mut props = FlexProps::default();
+                                props.direction = fret_core::Axis::Vertical;
+                                props.gap = fret_ui::element::SpacingLength::Px(Px(12.0));
+                                let content = cx.flex(props, |cx| {
+                                    field_models
+                                        .iter()
+                                        .map(|(field, model)| {
+                                            field.text_field(model.clone()).into_element(cx)
+                                        })
+                                        .collect::<Vec<_>>()
+                                });
 
-                            vec![with_padding(cx, Px(24.0), content)]
-                        },
-                    )
-                };
+                                vec![with_padding(cx, Px(24.0), content)]
+                            },
+                        )
+                    };
 
                 let root = render(&mut ui, &mut app, &mut services);
                 ui.set_root(root);

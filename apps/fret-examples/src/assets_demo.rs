@@ -9,6 +9,7 @@ use fret::advanced::kernel::ui::{
 use fret::app::prelude::*;
 use fret::app::{AppComponentCx, text};
 use fret::style::{ColorRef, LayoutRefinement, Radius, Space, ThemeSnapshot};
+use fret_runtime::Application;
 use fret_ui_assets::{image_asset_state, svg_asset_state};
 use fret_ui_kit::IntoUiElement;
 use fret_ui_kit::declarative::{GlobalWatchExt as _, style as decl_style};
@@ -26,7 +27,7 @@ struct AssetsDemoSvg {
     svg: SvgId,
 }
 
-fn install_demo_theme(app: &mut App) {
+fn install_demo_theme(app: &mut Application) {
     shadcn::themes::apply_shadcn_new_york(
         app,
         shadcn::themes::ShadcnBaseColor::Slate,
@@ -43,7 +44,8 @@ pub fn run() -> anyhow::Result<()> {
         .on_gpu_ready(|app, _context, renderer| {
             let services = renderer as &mut dyn UiServices;
             let (_key, svg, _stats) =
-                svg_asset_state::use_svg_bytes_cached_with_stats(app, services, DEMO_SVG);
+                svg_asset_state::use_svg_bytes_cached_with_stats(app, services, DEMO_SVG)
+                    .expect("UI asset resources should be available during GPU setup");
             app.set_global(AssetsDemoSvg { svg });
         })
         .run()?;
@@ -53,7 +55,7 @@ pub fn run() -> anyhow::Result<()> {
 struct AssetsDemoView;
 
 impl View for AssetsDemoView {
-    fn init(_app: &mut App, _window: WindowId) -> Self {
+    fn init(_app: &mut Application, _window: WindowId) -> Self {
         Self
     }
 
@@ -75,22 +77,16 @@ where
         96,
         checker_rgba.as_slice(),
         ui_assets::ImageColorSpace::Srgb,
-    );
-    let image_stats = ui_assets::image_stats(cx);
-    let svg_stats = ui_assets::svg_stats(cx);
+    )
+    .expect("UI asset resources should be available while rendering");
+    let image_stats =
+        ui_assets::image_stats(cx).expect("image asset stats should be available while rendering");
+    let svg_stats =
+        ui_assets::svg_stats(cx).expect("SVG asset stats should be available while rendering");
 
     let cx = cx.elements();
-    let image_error = match image_status {
-        image_asset_state::ImageLoadingStatus::Error => {
-            use fret_ui_assets::image_asset_cache::ImageAssetCacheHostExt as _;
-            cx.app.with_image_asset_cache(|cache, _app| {
-                cache
-                    .error(image_key)
-                    .map(|s| Arc::<str>::from(s.to_string()))
-            })
-        }
-        _ => None,
-    };
+    let image_error = matches!(image_status, image_asset_state::ImageLoadingStatus::Error)
+        .then(|| Arc::<str>::from("The renderer could not register the image upload."));
 
     let svg = cx.watch_global::<AssetsDemoSvg>().layout().map(|v| v.svg);
 
@@ -167,7 +163,7 @@ where
 
 fn assets_page<C>(cx: &mut AppComponentCx<'_>, theme: &ThemeSnapshot, card: C) -> Ui
 where
-    C: IntoUiElement<App>,
+    C: IntoUiElement,
 {
     ui::container(move |cx| {
         ui::children![
@@ -195,7 +191,7 @@ fn render_image_panel(
     status: image_asset_state::ImageLoadingStatus,
     error: Option<Arc<str>>,
     stats: fret_ui_assets::image_asset_cache::ImageAssetStats,
-) -> impl IntoUiElement<App> + use<> {
+) -> impl IntoUiElement + use<> {
     let title = match status {
         image_asset_state::ImageLoadingStatus::Idle => "Image (idle)",
         image_asset_state::ImageLoadingStatus::Loading => "Image (loading...)",
@@ -260,7 +256,7 @@ fn render_svg_panel(
     cx: &mut AppComponentCx<'_>,
     theme: &ThemeSnapshot,
     svg: Option<SvgId>,
-) -> impl IntoUiElement<App> + use<> {
+) -> impl IntoUiElement + use<> {
     let icon = if let Some(svg) = svg {
         let mut props = SvgIconProps::new(SvgSource::Id(svg));
         props.layout = decl_style::layout_style(

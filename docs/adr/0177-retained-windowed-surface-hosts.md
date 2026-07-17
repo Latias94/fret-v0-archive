@@ -13,6 +13,13 @@ vNext amendment note (2026-07-12): ADR 0336 preserves windowed-surface behavior 
 code-free retained host products, stable registry IDs, and scan-free membership. This vNext
 amendment is not implemented yet.
 
+Virtual-list follow-on (2026-07-15): ADR 0343 normatively replaces this ADR's retained key/row
+callbacks, post-prepaint runtime mini reconciliation, and callback-dependent implementation
+checklist. Prepaint now publishes only a code-free window product and invalidates the exact owning
+View; rows are constructed only by the next normal `View::render` and lowering transaction. Stable
+keys, bounded keep-alive, explicit liveness, local update granularity, and observable windowing
+remain required outcomes.
+
 
 ## Upstream references (non-normative)
 

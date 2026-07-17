@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 const CMD_APP_OPEN: &str = "ui_gallery.app.open";
 
-fn slash_separator<H: UiHost>(cx: &mut ElementContext<'_, H>) -> impl IntoUiElement<H> + use<H> {
+fn slash_separator(cx: &mut ElementContext<'_>) -> impl IntoUiElement + use<> {
     shadcn::BreadcrumbSeparatorPart::new()
         .children(|cx| {
             [icon::icon_with(
@@ -78,16 +78,16 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                             vec![
                                 shadcn::DropdownMenuEntry::Item(
                                     shadcn::DropdownMenuItem::new("Documentation")
-                                        .on_activate(Arc::new(|_host, _acx, _reason| {}))
+                                        .on_activate(Arc::new(|_host, _reason| {}))
                                         .test_id("ui-gallery-breadcrumb-dropdown-docs"),
                                 ),
                                 shadcn::DropdownMenuEntry::Item(
                                     shadcn::DropdownMenuItem::new("Themes")
-                                        .on_activate(Arc::new(|_host, _acx, _reason| {})),
+                                        .on_activate(Arc::new(|_host, _reason| {})),
                                 ),
                                 shadcn::DropdownMenuEntry::Item(
                                     shadcn::DropdownMenuItem::new("GitHub")
-                                        .on_activate(Arc::new(|_host, _acx, _reason| {})),
+                                        .on_activate(Arc::new(|_host, _reason| {})),
                                 ),
                             ]
                         },

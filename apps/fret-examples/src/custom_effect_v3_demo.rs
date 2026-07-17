@@ -25,6 +25,7 @@ use fret_render::{
     ImageColorSpace, ImageDescriptor, Renderer, RendererCapabilities, WgpuContext,
     write_rgba8_texture_region,
 };
+use fret_runtime::Application;
 use fret_ui::element::{
     AnyElement, ContainerProps, CrossAlign, EffectLayerProps, LayoutStyle, Length, MainAlign,
     Overflow, PositionStyle, RowProps, SpacingLength,
@@ -133,7 +134,7 @@ struct CustomEffectV3ViewSettings {
     use_non_filterable_user1: bool,
 }
 
-fn install_demo_theme(app: &mut App) {
+fn install_demo_theme(app: &mut Application) {
     shadcn::themes::apply_shadcn_new_york(
         app,
         shadcn::themes::ShadcnBaseColor::Slate,
@@ -163,11 +164,14 @@ fn install_into<S: 'static>(builder: UiAppBuilder<S>) -> UiAppBuilder<S> {
         .on_gpu_ready(upload_user0_images)
 }
 
-fn install_app_globals(app: &mut App) {
+fn install_app_globals(app: &mut Application) {
     app.set_global(DemoGlobals::new());
 }
 
-fn register_custom_effect_v3(app: &mut App, effects: &mut dyn fret_core::CustomEffectService) {
+fn register_custom_effect_v3(
+    app: &mut Application,
+    effects: &mut dyn fret_core::CustomEffectService,
+) {
     app.with_global_mut(DemoGlobals::new, |g, _app| {
         if let Err(err) = g.lens_program.ensure_registered(effects) {
             tracing::warn!(?err, "custom effect v3 lens registration failed");
@@ -184,7 +188,7 @@ fn register_custom_effect_v3(app: &mut App, effects: &mut dyn fret_core::CustomE
     });
 }
 
-fn upload_user0_images(app: &mut App, context: &WgpuContext, renderer: &mut Renderer) {
+fn upload_user0_images(app: &mut Application, context: &WgpuContext, renderer: &mut Renderer) {
     let filterable_size = (1u32, 1u32);
     let filterable_texture = context.device.create_texture(&wgpu::TextureDescriptor {
         label: Some("custom_effect_v3_demo user0 filterable"),
@@ -319,7 +323,7 @@ impl State {
 }
 
 impl View for CustomEffectV3View {
-    fn init(_app: &mut App, _window: WindowId) -> Self {
+    fn init(_app: &mut Application, _window: WindowId) -> Self {
         Self
     }
 
@@ -344,7 +348,7 @@ impl View for CustomEffectV3View {
     }
 }
 
-fn view(cx: &mut ElementContext<'_, App>, st: &mut State) -> Ui {
+fn view(cx: &mut ElementContext<'_>, st: &mut State) -> Ui {
     // Animations make refraction far easier to see than static gradients.
     // Hold a continuous-frames lease so the backdrop moves without user input.
     let _frames = cx.begin_continuous_frames();
@@ -463,7 +467,7 @@ fn stage(
     user01_probe_effect: Option<EffectId>,
     user0_image: Option<ImageId>,
     user1_image: Option<ImageId>,
-) -> impl IntoUiElement<App> + use<> {
+) -> impl IntoUiElement + use<> {
     let backdrop = animated_backdrop(cx).into_element(cx);
     let lenses = lens_row(
         cx,
@@ -567,7 +571,7 @@ fn stage_controls(
     show_user1_probe: bool,
     use_non_filterable_user0: bool,
     use_non_filterable_user1: bool,
-) -> impl IntoUiElement<App> + use<> {
+) -> impl IntoUiElement + use<> {
     let enabled_state = st.enabled.clone();
     let show_user0_probe_state = st.show_user0_probe.clone();
     let show_user1_probe_state = st.show_user1_probe.clone();
@@ -660,7 +664,7 @@ fn stage_controls(
     .into_element(cx)
 }
 
-fn animated_backdrop(cx: &mut AppComponentCx<'_>) -> impl IntoUiElement<App> + use<> {
+fn animated_backdrop(cx: &mut AppComponentCx<'_>) -> impl IntoUiElement + use<> {
     let viewport = cx.environment_viewport_bounds(Invalidation::Paint);
     let w = viewport.size.width.0.max(1.0);
     let h = viewport.size.height.0.max(1.0);
@@ -801,7 +805,7 @@ fn lens_row(
     user01_probe_effect: Option<EffectId>,
     user0_image: Option<ImageId>,
     user1_image: Option<ImageId>,
-) -> impl IntoUiElement<App> + use<> {
+) -> impl IntoUiElement + use<> {
     let radius = Px(24.0);
     let lens_w = Px(360.0);
     let lens_h = Px(260.0);
@@ -914,7 +918,7 @@ fn lens_shell(
     lens_w: Px,
     lens_h: Px,
     with_effect: Option<EffectChain>,
-) -> impl IntoUiElement<App> + use<> {
+) -> impl IntoUiElement + use<> {
     let mut lens_layout = LayoutStyle::default();
     lens_layout.size.width = Length::Px(lens_w);
     lens_layout.size.height = Length::Px(lens_h);
@@ -1003,7 +1007,7 @@ fn plain_lens(
     radius: Px,
     lens_w: Px,
     lens_h: Px,
-) -> impl IntoUiElement<App> + use<> {
+) -> impl IntoUiElement + use<> {
     lens_shell(cx, title, radius, lens_w, lens_h, None)
 }
 
@@ -1014,7 +1018,7 @@ fn custom_effect_lens(
     radius: Px,
     lens_w: Px,
     lens_h: Px,
-) -> impl IntoUiElement<App> + use<> {
+) -> impl IntoUiElement + use<> {
     let sf = cx.environment_scale_factor(Invalidation::Paint).max(1.0e-6);
     let params = EffectParamsV1 {
         vec4s: [
@@ -1065,7 +1069,7 @@ fn custom_effect_user0_probe_lens(
     radius: Px,
     lens_w: Px,
     lens_h: Px,
-) -> impl IntoUiElement<App> + use<> {
+) -> impl IntoUiElement + use<> {
     let chain = EffectChain::from_steps(&[EffectStep::CustomV3 {
         id: effect,
         params: EffectParamsV1::ZERO,
@@ -1094,7 +1098,7 @@ fn custom_effect_user1_probe_lens(
     radius: Px,
     lens_w: Px,
     lens_h: Px,
-) -> impl IntoUiElement<App> + use<> {
+) -> impl IntoUiElement + use<> {
     let chain = EffectChain::from_steps(&[EffectStep::CustomV3 {
         id: effect,
         params: EffectParamsV1::ZERO,
@@ -1124,7 +1128,7 @@ fn custom_effect_user01_probe_lens(
     radius: Px,
     lens_w: Px,
     lens_h: Px,
-) -> impl IntoUiElement<App> + use<> {
+) -> impl IntoUiElement + use<> {
     let chain = EffectChain::from_steps(&[EffectStep::CustomV3 {
         id: effect,
         params: EffectParamsV1::ZERO,

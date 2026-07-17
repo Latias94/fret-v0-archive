@@ -107,7 +107,7 @@ pub(super) fn assert_editor_owner_split(
     for needle in [
         "pub struct EditorObjectModels",
         "pub struct EditorObjectSurface",
-        "fn editor_object_models(cx: &mut ElementContext<'_, KernelApp>) -> EditorObjectModels",
+        "fn editor_object_models(cx: &mut ElementContext<'_>) -> EditorObjectModels",
         "EditorObjectModels {",
         "editor_demo_name_model(cx)",
         "editor_demo_buffered_name_model(cx)",
@@ -130,7 +130,7 @@ pub(super) fn assert_editor_owner_split(
         "TextFieldBlurBehavior::Cancel",
         "TextFieldBlurBehavior::PreserveDraft",
         "TextFieldMode::Password",
-        "record_text_field_outcome(host, action_cx, &outcome_model, outcome);",
+        "record_text_field_outcome(action_cx, &outcome_model, outcome);",
         "render_editor_name_assist_surface(",
         "editor_text_field_readout(",
         "editor_text_assist_readout(",
@@ -171,7 +171,7 @@ pub(super) fn assert_editor_owner_split(
     for needle in [
         "pub struct EditorAdvancedModels",
         "pub struct EditorAdvancedSurface",
-        "fn editor_advanced_models(cx: &mut ElementContext<'_, KernelApp>) -> EditorAdvancedModels",
+        "fn editor_advanced_models(cx: &mut ElementContext<'_>) -> EditorAdvancedModels",
         "EditorAdvancedModels {",
         "editor_demo_position_models(cx)",
         "editor_demo_rotation_models(cx)",
@@ -194,8 +194,8 @@ pub(super) fn assert_editor_owner_split(
         "fn record_vec_axis_outcome(",
         "fn record_transform_axis_outcome(",
         "use super::super::editor_model_owner::EditorProofModelOwner;",
-        "EditorProofModelOwner::new(host.models_mut()).set_f64(",
-        "EditorProofModelOwner::new(host.models_mut()).set_i32(",
+        "EditorProofModelOwner::new(action_cx).set_f64(",
+        "EditorProofModelOwner::new(action_cx).set_i32(",
         ".record_vec_axis_outcome(outcome_model, outcome);",
         ".record_transform_axis_outcome(outcome_model, outcome);",
     ] {
@@ -217,7 +217,7 @@ pub(super) fn assert_editor_owner_split(
 
     for needle in [
         "pub(super) struct EditorGradientModels",
-        "fn editor_gradient_models(cx: &mut ElementContext<'_, KernelApp>) -> EditorGradientModels",
+        "fn editor_gradient_models(cx: &mut ElementContext<'_>) -> EditorGradientModels",
         "EditorGradientModels {",
         "editor_demo_gradient_angle_model(cx)",
         "editor_demo_gradient_stops_model(cx)",
@@ -235,7 +235,7 @@ pub(super) fn assert_editor_owner_split(
         "GradientEditor::new(bindings)",
         "fn remove_gradient_stop_action(",
         "fn add_gradient_stop_action(",
-        "v.saturating_add(1)",
+        "next_stop.id.saturating_add(1)",
         "GradientDemoStop {",
         "fn gradient_stop_bindings(",
         "GradientStopBinding {",
@@ -250,7 +250,7 @@ pub(super) fn assert_editor_owner_split(
     for needle in [
         "pub struct EditorMaterialModels",
         "pub struct EditorMaterialSurface",
-        "fn editor_material_models(cx: &mut ElementContext<'_, KernelApp>) -> EditorMaterialModels",
+        "fn editor_material_models(cx: &mut ElementContext<'_>) -> EditorMaterialModels",
         "EditorMaterialModels {",
         "editor_demo_value_model(cx)",
         "editor_demo_roughness_model(cx)",
@@ -265,9 +265,9 @@ pub(super) fn assert_editor_owner_split(
         "collapsible: false",
         "\"imui-editor-proof.editor.group.material\"",
         "DragValue::from_presentation(",
-        "record_drag_value_outcome(host, action_cx, &outcome_model, outcome);",
+        "record_drag_value_outcome(action_cx, &outcome_model, outcome);",
         "use super::super::editor_model_owner::EditorProofModelOwner;",
-        "EditorProofModelOwner::new(host.models_mut()).set_f64(&model, value);",
+        "EditorProofModelOwner::new(action_cx).set_f64(&model, value);",
         ".record_drag_value_outcome(outcome_model, outcome);",
         "Slider::from_presentation(",
         "ColorEdit::new(models.base_color.clone())",
@@ -311,16 +311,16 @@ pub(super) fn assert_editor_owner_split(
 
     for needle in [
         "pub(super) fn editor_material_shading_items() -> Arc<[EnumSelectItem]> {",
-        "pub(super) fn named_demo_state<H: UiHost, S: Clone + 'static>(",
+        "pub(super) fn named_demo_state<S: Clone + 'static>(",
         "pub(super) struct GradientDemoStop",
         "pub(super) id: fret_ui::ItemKey",
         "pub(super) position: Model<f64>",
         "pub(super) color: Model<Color>",
-        "pub(super) fn editor_demo_value_model<H: UiHost>(",
-        "pub(super) fn editor_demo_roughness_model<H: UiHost>(",
-        "pub(super) fn editor_demo_gradient_stops_model<H: UiHost>(",
-        "pub(super) fn editor_demo_name_assist_accepted_model<H: UiHost>(",
-        "pub(super) fn editor_demo_transform_outcome_model<H: UiHost>(",
+        "pub(super) fn editor_demo_value_model(",
+        "pub(super) fn editor_demo_roughness_model(",
+        "pub(super) fn editor_demo_gradient_stops_model(",
+        "pub(super) fn editor_demo_name_assist_accepted_model(",
+        "pub(super) fn editor_demo_transform_outcome_model(",
         "\"imui_editor_proof_demo.model.transform_outcome\"",
     ] {
         assert!(
@@ -340,8 +340,8 @@ pub(super) fn assert_editor_owner_split(
         "TextAssistItem::new(\"validation\", \"Validation\")",
         "TextAssistField::new(",
         "TextAssistFieldSurface::AnchoredOverlay",
-        "record_editor_text_assist_accept(host, &accepted_label_model, active)",
-        "EditorProofModelOwner::new(host.models_mut())",
+        "record_editor_text_assist_accept(action_cx, &accepted_label_model, active)",
+        "EditorProofModelOwner::new(action_cx)",
         ".record_text_assist_accept(accepted_label_model, active.label.as_ref());",
         ".record_text_field_outcome(outcome_model, outcome);",
     ] {
@@ -363,8 +363,8 @@ pub(super) fn assert_editor_owner_split(
     }
 
     for needle in [
-        "pub(super) struct EditorProofModelOwner<'a>",
-        "models: &'a mut ModelStore",
+        "pub(super) struct EditorProofModelOwner<'a, M>",
+        "models: &'a mut M",
         "fn replace_string(",
         "pub(super) fn record_asset_ref_action(",
         "pub(super) fn record_text_assist_accept(",

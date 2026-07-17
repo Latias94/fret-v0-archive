@@ -11,7 +11,7 @@ fn begin_menu_helper_toggles_popup_and_closes_after_command_activate() {
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
 
@@ -30,7 +30,7 @@ fn begin_menu_helper_toggles_popup_and_closes_after_command_activate() {
         )]),
     );
 
-    let render = |cx: &mut ElementContext<'_, TestHost>, command: &CommandId| {
+    let render = |cx: &mut ElementContext<'_>, command: &CommandId| {
         crate::imui_raw(cx, |ui| {
             ui.menu_bar_with_options(
                 fret_ui_kit::imui::MenuBarOptions {
@@ -88,7 +88,7 @@ fn begin_menu_helper_toggles_popup_and_closes_after_command_activate() {
     );
     click_at(&mut ui, &mut app, &mut services, trigger);
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let _root = run_frame(
         &mut ui,
         &mut app,
@@ -114,7 +114,7 @@ fn begin_menu_helper_toggles_popup_and_closes_after_command_activate() {
         "imui-begin-menu.file.open",
     );
     click_at(&mut ui, &mut app, &mut services, item);
-    assert!(app.effects.iter().any(|effect| {
+    assert!(peek_effects(&mut app).iter().any(|effect| {
         matches!(
             effect,
             Effect::Command { window: Some(target_window), command: target_command }
@@ -122,8 +122,8 @@ fn begin_menu_helper_toggles_popup_and_closes_after_command_activate() {
         )
     }));
 
-    app.effects.clear();
-    app.advance_frame();
+    clear_effects(&mut app);
+    advance_app_frame(&mut app);
     let _root = run_frame(
         &mut ui,
         &mut app,

@@ -8,14 +8,13 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
 
     let button = shadcn::Button::new("Show Toast")
         .variant(shadcn::ButtonVariant::Outline)
-        .on_activate(cx.actions().listen(move |host, action_cx| {
-            sonner.toast_message(
+        .on_activate(cx.actions().listen(move |host| {
+            sonner.toast_message_action(
                 host,
-                action_cx.window,
                 "Event has been created.",
                 shadcn::ToastMessageOptions::new(),
             );
-            host.request_redraw(action_cx.window);
+            host.request_redraw();
         }))
         .into_element(cx);
 

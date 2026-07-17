@@ -1,13 +1,13 @@
 use std::sync::Arc;
 
 use fret_core::{Color, Edges, FontWeight, Px, SemanticsRole, TextOverflow, TextWrap};
-use fret_runtime::{CommandId, Effect};
+use fret_runtime::CommandId;
 use fret_ui::action::OnActivate;
 use fret_ui::element::{
     AnyElement, ColumnProps, ContainerProps, CrossAlign, ElementKind, FlexProps, GridProps, Length,
     MainAlign, PressableKeyActivation, PressableProps, SemanticsDecoration,
 };
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 use fret_ui_kit::declarative::action_hooks::ActionHooksExt as _;
 use fret_ui_kit::declarative::chrome::control_chrome_pressable_with_id_props;
 use fret_ui_kit::declarative::current_color;
@@ -48,15 +48,15 @@ fn patch_item_media_for_description(mut element: AnyElement, offset: Px) -> AnyE
     element
 }
 
-fn item_size_in_scope<H: UiHost>(cx: &ElementContext<'_, H>) -> ItemSize {
+fn item_size_in_scope(cx: &ElementContext<'_>) -> ItemSize {
     cx.provided::<ItemSize>().copied().unwrap_or_default()
 }
 
 #[track_caller]
-fn with_item_size_provider<H: UiHost, R>(
-    cx: &mut ElementContext<'_, H>,
+fn with_item_size_provider<R>(
+    cx: &mut ElementContext<'_>,
     size: ItemSize,
-    f: impl FnOnce(&mut ElementContext<'_, H>) -> R,
+    f: impl FnOnce(&mut ElementContext<'_>) -> R,
 ) -> R {
     cx.provide(size, f)
 }
@@ -66,10 +66,10 @@ fn with_item_size_provider<H: UiHost, R>(
 /// This avoids footguns where callers construct `ItemMedia` / `ItemContent` outside the `Item`
 /// subtree and accidentally miss size-dependent defaults (shadcn `group-data-[size=...]/item:*`).
 #[track_caller]
-pub fn item_sized<H: UiHost, I>(
-    cx: &mut ElementContext<'_, H>,
+pub fn item_sized<I>(
+    cx: &mut ElementContext<'_>,
     size: ItemSize,
-    f: impl FnOnce(&mut ElementContext<'_, H>) -> I,
+    f: impl FnOnce(&mut ElementContext<'_>) -> I,
 ) -> Item
 where
     I: IntoIterator<Item = AnyElement>,
@@ -94,12 +94,12 @@ fn open_url_on_activate(
     target: Option<Arc<str>>,
     rel: Option<Arc<str>>,
 ) -> OnActivate {
-    Arc::new(move |host, _acx, _reason| {
-        host.push_effect(Effect::OpenUrl {
-            url: url.to_string(),
-            target: target.as_ref().map(|v| v.to_string()),
-            rel: rel.as_ref().map(|v| v.to_string()),
-        });
+    Arc::new(move |action_cx, _reason| {
+        action_cx.open_url(
+            url.to_string(),
+            target.as_ref().map(|v| v.to_string()),
+            rel.as_ref().map(|v| v.to_string()),
+        );
     })
 }
 
@@ -231,7 +231,7 @@ impl ItemGroup {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let (layout, gap) = {
             let theme = Theme::global(&*cx.app);
             let layout = decl_style::layout_style(theme, self.layout);
@@ -271,9 +271,9 @@ impl ItemGroup {
     }
 }
 
-pub fn item_group<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-    f: impl FnOnce(&mut ElementContext<'_, H>) -> Vec<AnyElement>,
+pub fn item_group(
+    cx: &mut ElementContext<'_>,
+    f: impl FnOnce(&mut ElementContext<'_>) -> Vec<AnyElement>,
 ) -> ItemGroup {
     ItemGroup::new(f(cx))
 }
@@ -287,7 +287,7 @@ impl ItemSeparator {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let (border, mut layout, margin_y) = {
             let theme = Theme::global(&*cx.app);
             let border = theme
@@ -360,7 +360,7 @@ impl ItemMedia {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let variant = self.variant;
         let item_size = self.item_size.unwrap_or_else(|| item_size_in_scope(cx));
         let user_layout = self.layout;
@@ -498,7 +498,7 @@ impl ItemContent {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let (gap, layout) = {
             let theme = Theme::global(&*cx.app);
             let size = self.item_size.unwrap_or_else(|| item_size_in_scope(cx));
@@ -546,7 +546,7 @@ impl ItemActions {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let (gap, layout) = {
             let theme = Theme::global(&*cx.app);
             let gap = MetricRef::space(Space::N2).resolve(theme);
@@ -592,7 +592,7 @@ impl ItemHeader {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let (gap, layout) = {
             let theme = Theme::global(&*cx.app);
             let gap = MetricRef::space(Space::N2).resolve(theme);
@@ -638,7 +638,7 @@ impl ItemFooter {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let (gap, layout) = {
             let theme = Theme::global(&*cx.app);
             let gap = MetricRef::space(Space::N2).resolve(theme);
@@ -686,7 +686,7 @@ impl ItemTitle {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let (fg, px, line_height) = {
             let theme = Theme::global(&*cx.app);
             let fg = theme
@@ -828,7 +828,7 @@ impl ItemDescription {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).snapshot();
         let line_height = fret_ui_kit::typography::description_text_refinement(
             &theme,
@@ -1021,7 +1021,7 @@ impl Item {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let variant = self.variant;
         let size = self.size;
         let layout = self.layout;
@@ -1260,13 +1260,13 @@ impl Item {
 mod tests {
     use super::*;
 
-    use fret_app::App;
     use fret_core::{
         AppWindowId, AttributedText, FontWeight, Modifiers, MouseButtons, PathCommand, Point, Px,
         Rect, Size as CoreSize, Size, SvgId, SvgService, TextSpan,
     };
     use fret_core::{PathConstraints, PathId, PathMetrics, PathService, PathStyle};
     use fret_core::{TextBlobId, TextConstraints, TextMetrics, TextService};
+    use fret_runtime::Application;
     use fret_runtime::FrameId;
     use fret_ui::UiTree;
     use fret_ui::element::{ElementKind, Length, PressableKeyActivation, SpacingLength, TextProps};
@@ -1391,7 +1391,7 @@ mod tests {
     #[test]
     fn item_default_padding_matches_shadcn_registry_defaults() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = bounds();
 
         crate::shadcn_themes::apply_shadcn_new_york(
@@ -1404,7 +1404,7 @@ mod tests {
             let content =
                 ItemContent::new([ItemTitle::new("Title").into_element(cx)]).into_element(cx);
             Item::new([content])
-                .on_activate(Arc::new(|_host, _cx, _reason| {}))
+                .on_activate(Arc::new(|_action_cx, _reason| {}))
                 .into_element(cx)
         });
 
@@ -1422,7 +1422,7 @@ mod tests {
     #[test]
     fn item_description_scopes_inherited_text_style() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = bounds();
 
         let element = fret_ui::elements::with_element_cx(&mut app, window, bounds, "test", |cx| {
@@ -1454,7 +1454,7 @@ mod tests {
     #[test]
     fn item_description_children_scope_inherited_text_style() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = bounds();
 
         let element = fret_ui::elements::with_element_cx(&mut app, window, bounds, "test", |cx| {
@@ -1486,7 +1486,7 @@ mod tests {
     #[test]
     fn item_description_children_preserve_shared_text_role_contracts() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = bounds();
 
         let element = fret_ui::elements::with_element_cx(&mut app, window, bounds, "test", |cx| {
@@ -1520,7 +1520,7 @@ mod tests {
     #[test]
     fn item_title_children_patch_rich_text_with_title_typography() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = bounds();
 
         let element = fret_ui::elements::with_element_cx(&mut app, window, bounds, "test", |cx| {
@@ -1594,7 +1594,7 @@ mod tests {
     #[test]
     fn item_title_children_patch_bare_text_with_title_typography() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = bounds();
 
         let element = fret_ui::elements::with_element_cx(&mut app, window, bounds, "test", |cx| {
@@ -1626,7 +1626,7 @@ mod tests {
     #[test]
     fn item_title_children_preserve_shared_text_role_contracts() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = bounds();
 
         let element = fret_ui::elements::with_element_cx(&mut app, window, bounds, "test", |cx| {
@@ -1649,7 +1649,7 @@ mod tests {
     #[test]
     fn item_link_stamps_link_role_and_enter_only_key_activation() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = bounds();
 
         let element = fret_ui::elements::with_element_cx(&mut app, window, bounds, "test", |cx| {
@@ -1674,7 +1674,7 @@ mod tests {
     #[test]
     fn item_structural_slots_do_not_use_key_context_or_diagnostics_test_id() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = bounds();
 
         let (media, description) =
@@ -1696,7 +1696,7 @@ mod tests {
     #[test]
     fn item_sized_provides_size_defaults_to_parts() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = bounds();
 
         crate::shadcn_themes::apply_shadcn_new_york(
@@ -1745,7 +1745,7 @@ mod tests {
     #[test]
     fn item_media_with_description_self_starts_and_offsets_from_top() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = bounds();
 
         crate::shadcn_themes::apply_shadcn_new_york(
@@ -1781,7 +1781,7 @@ mod tests {
     #[test]
     fn item_media_without_description_keeps_default_cross_axis_alignment() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = bounds();
 
         crate::shadcn_themes::apply_shadcn_new_york(
@@ -1812,7 +1812,7 @@ mod tests {
     #[test]
     fn item_group_gap_defaults_follow_size_intent() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = bounds();
 
         crate::shadcn_themes::apply_shadcn_new_york(
@@ -1838,7 +1838,7 @@ mod tests {
     #[test]
     fn item_group_default_gap_is_zero_for_new_york_style() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = bounds();
 
         crate::shadcn_themes::apply_shadcn_new_york(
@@ -1860,7 +1860,7 @@ mod tests {
     #[test]
     fn item_media_icon_variant_has_fixed_side_and_chrome() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = bounds();
 
         crate::shadcn_themes::apply_shadcn_new_york(
@@ -1906,7 +1906,7 @@ mod tests {
     #[test]
     fn item_separator_has_no_vertical_margin_in_new_york_style() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = bounds();
 
         crate::shadcn_themes::apply_shadcn_new_york(
@@ -1942,8 +1942,8 @@ mod tests {
         }
 
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         crate::shadcn_themes::apply_shadcn_new_york(
@@ -1962,8 +1962,8 @@ mod tests {
         let bg_out: Rc<Cell<Option<Color>>> = Rc::new(Cell::new(None));
 
         fn render_frame(
-            ui: &mut UiTree<App>,
-            app: &mut App,
+            ui: &mut UiTree,
+            app: &mut Application,
             services: &mut dyn fret_core::UiServices,
             window: AppWindowId,
             bounds: Rect,
@@ -1981,7 +1981,7 @@ mod tests {
                     let content = ItemContent::new([ItemTitle::new("Title").into_element(cx)])
                         .into_element(cx);
                     let el = Item::new([content])
-                        .on_activate(Arc::new(|_host, _cx, _reason| {}))
+                        .on_activate(Arc::new(|_action_cx, _reason| {}))
                         .test_id("test-item-hover-bg-tween")
                         .into_element(cx);
                     item_id.set(Some(el.id));

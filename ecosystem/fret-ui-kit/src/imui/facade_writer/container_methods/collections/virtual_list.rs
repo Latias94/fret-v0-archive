@@ -1,6 +1,6 @@
 use super::super::*;
 
-pub(in crate::imui::facade_writer) fn virtual_list<H: UiHost, W, K, R>(
+pub(in crate::imui::facade_writer) fn virtual_list<H, W, K, R>(
     ui: &mut W,
     build_focus: BuildFocus,
     id: &str,
@@ -24,7 +24,7 @@ where
     )
 }
 
-pub(in crate::imui::facade_writer) fn virtual_list_with_options<H: UiHost, W, K, R>(
+pub(in crate::imui::facade_writer) fn virtual_list_with_options<H, W, K, R>(
     ui: &mut W,
     build_focus: BuildFocus,
     id: &str,

@@ -16,10 +16,10 @@ mod toast;
 mod tests;
 
 use fret_core::{AppWindowId, NodeId, Rect};
-use fret_runtime::{FrameId, Model};
+use fret_runtime::{Application, FrameId, Model};
 use fret_ui::elements::GlobalElementId;
 use fret_ui::tree::UiLayerId;
-use fret_ui::{Invalidation, UiHost, UiTree};
+use fret_ui::{Invalidation, UiTree};
 
 pub(crate) use frame::begin_frame;
 #[cfg(test)]
@@ -53,14 +53,15 @@ pub use toast::{
     DEFAULT_MAX_TOASTS, DEFAULT_SWIPE_DRAGGING_THRESHOLD_PX, DEFAULT_SWIPE_MAX_DRAG_PX,
     DEFAULT_SWIPE_THRESHOLD_PX, DEFAULT_TOAST_DURATION, DEFAULT_VISIBLE_TOASTS, ToastAction,
     ToastId, ToastPosition, ToastRequest, ToastStore, ToastSwipeConfig, ToastSwipeDirection,
-    ToastVariant, dismiss_all_toasts_action, dismiss_toast_action, toast_action, toast_store,
+    ToastVariant, dismiss_all_toasts, dismiss_toast, show_toast, toast_store,
 };
+pub(crate) use toast::{dismiss_all_toasts_action, dismiss_toast_action, show_toast_action};
 
 #[allow(unused_imports)]
 pub use toast::{ToastDescription, ToastDuration, ToastSwipeDirections};
 
-pub(crate) fn last_known_window_bounds_for_window<H: UiHost>(
-    app: &mut H,
+pub(crate) fn last_known_window_bounds_for_window(
+    app: &mut Application,
     window: AppWindowId,
 ) -> Option<Rect> {
     app.with_global_mut_untracked(state::WindowOverlays::default, |overlays, _app| {
@@ -78,9 +79,9 @@ pub const TOAST_VIEWPORT_RESTORE_COMMAND: &str = "toast.viewport.restore";
 ///
 /// This lives in `fret-ui-kit` (not `fret-ui`) because it needs access to overlay controller
 /// state (e.g. active toast layers).
-pub fn try_handle_window_command<H: UiHost>(
-    ui: &mut UiTree<H>,
-    app: &mut H,
+pub fn try_handle_window_command(
+    ui: &mut UiTree,
+    app: &mut Application,
     window: AppWindowId,
     command: &fret_runtime::CommandId,
 ) -> bool {
@@ -208,8 +209,8 @@ pub(crate) struct WindowOverlayLayerEntry {
     pub open: bool,
 }
 
-pub(crate) fn overlay_layer_entries_for_window<H: UiHost>(
-    app: &mut H,
+pub(crate) fn overlay_layer_entries_for_window(
+    app: &mut Application,
     window: AppWindowId,
 ) -> Vec<WindowOverlayLayerEntry> {
     app.with_global_mut_untracked(state::WindowOverlays::default, |overlays, _app| {

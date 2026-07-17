@@ -5,7 +5,7 @@ use fret::children::UiElementSinkExt;
 use fret::{AppComponentCx, UiChild};
 use fret_ui_shadcn::{facade as shadcn, prelude::*};
 
-fn handle<H: UiHost>(cx: &mut ElementContext<'_, H>) -> shadcn::AlertDialogHandle {
+fn handle(cx: &mut ElementContext<'_>) -> shadcn::AlertDialogHandle {
     let slot = cx.keyed_slot_id("handle");
     let current = cx.state_for(slot, || None::<shadcn::AlertDialogHandle>, |st| st.clone());
     match current {

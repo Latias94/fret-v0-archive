@@ -3,7 +3,16 @@ use std::sync::Arc;
 
 use fret_canvas::cache::{SvgBytes, SvgCache};
 use fret_core::{SvgId, UiServices};
-use fret_runtime::{GlobalsHost, TimeHost};
+use fret_runtime::Application;
+use fret_runtime::resource::{Resource, ResourceError, ResourceId, ResourceScopes};
+
+use crate::resources::{AppResourceCell, app_resource_cell};
+
+const SVG_ASSET_CACHE: Resource<AppResourceCell<SvgAssetCache>> = Resource::transient(
+    ResourceId::from_u128(0xd1fa_2b78_8d7a_43ee_93cb_29dc_dbd8_6f42),
+    "fret.ui-assets.svg-cache",
+    ResourceScopes::APP,
+);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct SvgAssetKey(u64);
@@ -71,25 +80,25 @@ impl SvgAssetCache {
     }
 
     /// GPUI-style "use_asset": calling this repeatedly is cheap; it registers only on miss.
-    pub fn use_svg_bytes<H: TimeHost>(
+    pub fn use_svg_bytes(
         &mut self,
-        host: &H,
+        app: &Application,
         services: &mut dyn UiServices,
         bytes: &[u8],
     ) -> (SvgAssetKey, SvgId) {
         let key = SvgAssetKey::from_bytes(bytes);
-        let svg = self.use_svg_bytes_keyed(host, services, key, bytes);
+        let svg = self.use_svg_bytes_keyed(app, services, key, bytes);
         (key, svg)
     }
 
-    pub fn use_svg_bytes_keyed<H: TimeHost>(
+    pub fn use_svg_bytes_keyed(
         &mut self,
-        host: &H,
+        app: &Application,
         services: &mut dyn UiServices,
         key: SvgAssetKey,
         bytes: &[u8],
     ) -> SvgId {
-        let frame = host.frame_id().0;
+        let frame = app.frame_id().0;
         self.begin_frame_if_needed(frame);
 
         if let Some(svg) = self.cache.get(key.as_u64()) {
@@ -118,24 +127,18 @@ impl SvgAssetCache {
     }
 }
 
-pub trait SvgAssetCacheHostExt: GlobalsHost {
-    fn with_svg_asset_cache<R>(&mut self, f: impl FnOnce(&mut SvgAssetCache, &mut Self) -> R) -> R {
-        self.with_global_mut(SvgAssetCache::default, f)
-    }
+pub(crate) fn with_svg_asset_cache<R>(
+    app: &mut Application,
+    f: impl FnOnce(&mut SvgAssetCache, &mut Application) -> R,
+) -> Result<R, ResourceError> {
+    let cell = app_resource_cell(app, SVG_ASSET_CACHE)?;
+    let mut cache = cell.borrow_mut();
+    Ok(f(&mut cache, app))
 }
-
-impl<H: GlobalsHost> SvgAssetCacheHostExt for H {}
 
 #[cfg(test)]
 mod tests {
-    use std::any::{Any, TypeId};
-    use std::collections::HashMap;
-
-    use fret_core::{
-        ClipboardToken, FrameId, PathId, ShareSheetToken, SvgService, TextBlobId, TextMetrics,
-        TextService, TimerToken,
-    };
-    use fret_runtime::TickId;
+    use fret_core::{FrameId, PathId, SvgService, TextBlobId, TextMetrics, TextService};
     use slotmap::KeyData;
 
     use super::*;
@@ -205,94 +208,18 @@ mod tests {
         }
     }
 
-    #[derive(Default)]
-    struct TestHost {
-        globals: HashMap<TypeId, Box<dyn Any>>,
-        frame_id: FrameId,
-        tick_id: TickId,
-        next_timer_token: u64,
-        next_clipboard_token: u64,
-        next_share_sheet_token: u64,
-        next_image_upload_token: u64,
-    }
-
-    impl TestHost {
-        fn set_frame(&mut self, frame: u64) {
-            self.frame_id = FrameId(frame);
-        }
-    }
-
-    impl GlobalsHost for TestHost {
-        fn set_global<T: Any>(&mut self, value: T) {
-            self.globals.insert(TypeId::of::<T>(), Box::new(value));
-        }
-
-        fn global<T: Any>(&self) -> Option<&T> {
-            self.globals.get(&TypeId::of::<T>())?.downcast_ref::<T>()
-        }
-
-        fn with_global_mut<T: Any, R>(
-            &mut self,
-            init: impl FnOnce() -> T,
-            f: impl FnOnce(&mut T, &mut Self) -> R,
-        ) -> R {
-            let type_id = TypeId::of::<T>();
-            let mut value = match self.globals.remove(&type_id) {
-                None => init(),
-                Some(v) => *v.downcast::<T>().expect("global type id must match"),
-            };
-            let out = f(&mut value, self);
-            self.globals.insert(type_id, Box::new(value));
-            out
-        }
-    }
-
-    impl TimeHost for TestHost {
-        fn tick_id(&self) -> TickId {
-            self.tick_id
-        }
-
-        fn frame_id(&self) -> FrameId {
-            self.frame_id
-        }
-
-        fn next_timer_token(&mut self) -> TimerToken {
-            let out = TimerToken(self.next_timer_token);
-            self.next_timer_token += 1;
-            out
-        }
-
-        fn next_clipboard_token(&mut self) -> ClipboardToken {
-            let out = ClipboardToken(self.next_clipboard_token);
-            self.next_clipboard_token += 1;
-            out
-        }
-
-        fn next_share_sheet_token(&mut self) -> ShareSheetToken {
-            let out = ShareSheetToken(self.next_share_sheet_token);
-            self.next_share_sheet_token += 1;
-            out
-        }
-
-        fn next_image_upload_token(&mut self) -> fret_core::ImageUploadToken {
-            let out = fret_core::ImageUploadToken(self.next_image_upload_token);
-            self.next_image_upload_token += 1;
-            out
-        }
-    }
-
     #[test]
     fn use_svg_registers_only_once_per_key() {
-        let mut host = TestHost::default();
-        host.set_frame(1);
+        let mut app = Application::new();
+        app.set_frame_id(FrameId(1));
         let mut services = FakeUiServices::default();
         let mut cache = SvgAssetCache::default();
 
         let bytes = b"<svg></svg>";
         let key = SvgAssetKey::from_bytes(bytes);
 
-        let svg1 = cache.use_svg_bytes_keyed(&host, &mut services, key, bytes);
-        let svg2 = cache.use_svg_bytes_keyed(&host, &mut services, key, bytes);
+        let svg1 = cache.use_svg_bytes_keyed(&app, &mut services, key, bytes);
+        let svg2 = cache.use_svg_bytes_keyed(&app, &mut services, key, bytes);
 
         assert_eq!(svg1, svg2);
         assert_eq!(services.registered.len(), 1);
@@ -301,20 +228,20 @@ mod tests {
 
     #[test]
     fn prune_evicts_lru_and_unregisters() {
-        let mut host = TestHost::default();
+        let mut app = Application::new();
         let mut services = FakeUiServices::default();
         let mut cache = SvgAssetCache::default();
         cache.set_budget_bytes(6);
 
-        host.set_frame(1);
+        app.set_frame_id(FrameId(1));
         let a = b"aaaa";
         let key_a = SvgAssetKey::from_bytes(a);
-        let svg_a = cache.use_svg_bytes_keyed(&host, &mut services, key_a, a);
+        let svg_a = cache.use_svg_bytes_keyed(&app, &mut services, key_a, a);
 
-        host.set_frame(2);
+        app.set_frame_id(FrameId(2));
         let b = b"bbbb";
         let key_b = SvgAssetKey::from_bytes(b);
-        let svg_b = cache.use_svg_bytes_keyed(&host, &mut services, key_b, b);
+        let svg_b = cache.use_svg_bytes_keyed(&app, &mut services, key_b, b);
 
         // Each entry counts its raw bytes; budget=6 means we must evict one after inserting the second.
         assert!(cache.svg(key_a).is_none() || cache.svg(key_b).is_none());

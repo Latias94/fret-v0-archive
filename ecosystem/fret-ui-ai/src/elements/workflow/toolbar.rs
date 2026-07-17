@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use fret_core::SemanticsRole;
 use fret_ui::element::{AnyElement, SemanticsProps};
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 use fret_ui_kit::declarative::style as decl_style;
 use fret_ui_kit::{
     ChromeRefinement, ColorFallback, ColorRef, Items, LayoutRefinement, Radius, Space, ui,
@@ -58,7 +58,7 @@ impl WorkflowToolbar {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
         let base_chrome = ChromeRefinement::default()
             .rounded(Radius::Sm)

@@ -6,9 +6,9 @@ use fret_core::{
     AppWindowId, Axis, Paint, Point, PointerId, Px, Rect, Scene, SceneOp, SemanticsCheckedState,
     SemanticsNode, SemanticsRole, Size, UiServices,
 };
-use fret_runtime::{Model, ModelHost, PlatformCapabilities};
+use fret_runtime::{Model, PlatformCapabilities};
 use fret_ui::UiTree;
-use fret_ui::action::{OnActivate, UiActionHostExt as _};
+use fret_ui::action::OnActivate;
 use fret_ui::element::{FlexProps, Length};
 use fret_ui_material3::tokens::v30::{DynamicVariant, SchemeMode};
 use fret_ui_material3::{AssistChip, ChipSet, ChipSetItem, FilterChip, InputChip, SuggestionChip};
@@ -16,7 +16,7 @@ use fret_ui_material3::{AssistChip, ChipSet, ChipSetItem, FilterChip, InputChip,
 mod support;
 
 use support::events::{pointer_down, pointer_move, pointer_up};
-use support::host::{FakeUiServices, TestHost};
+use support::host::{Application, FakeUiServices};
 use support::layout::with_padding;
 use support::theme::{apply_material_theme, apply_material_theme_rtl};
 
@@ -28,8 +28,8 @@ fn bounds() -> Rect {
 }
 
 fn render_chips(
-    ui: &mut UiTree<TestHost>,
-    app: &mut TestHost,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn UiServices,
     window: AppWindowId,
     filter_selected: Model<bool>,
@@ -47,23 +47,20 @@ fn render_chips(
 
         let content = cx.flex(column, |cx| {
             let assist_activations_for_handler = assist_activations.clone();
-            let assist_activate: OnActivate =
-                std::sync::Arc::new(move |host, action_cx, _reason| {
-                    let _ = host.update_model(&assist_activations_for_handler, |v| *v += 1);
-                    host.request_redraw(action_cx.window);
-                });
+            let assist_activate: OnActivate = std::sync::Arc::new(move |action_cx, _reason| {
+                let _ = action_cx.update_model(&assist_activations_for_handler, |v| *v += 1);
+                action_cx.request_redraw();
+            });
             let suggestion_activations_for_handler = suggestion_activations.clone();
-            let suggestion_activate: OnActivate =
-                std::sync::Arc::new(move |host, action_cx, _reason| {
-                    let _ = host.update_model(&suggestion_activations_for_handler, |v| *v += 1);
-                    host.request_redraw(action_cx.window);
-                });
+            let suggestion_activate: OnActivate = std::sync::Arc::new(move |action_cx, _reason| {
+                let _ = action_cx.update_model(&suggestion_activations_for_handler, |v| *v += 1);
+                action_cx.request_redraw();
+            });
             let trailing_activations_for_handler = trailing_activations.clone();
-            let trailing_activate: OnActivate =
-                std::sync::Arc::new(move |host, action_cx, _reason| {
-                    let _ = host.update_model(&trailing_activations_for_handler, |v| *v += 1);
-                    host.request_redraw(action_cx.window);
-                });
+            let trailing_activate: OnActivate = std::sync::Arc::new(move |action_cx, _reason| {
+                let _ = action_cx.update_model(&trailing_activations_for_handler, |v| *v += 1);
+                action_cx.request_redraw();
+            });
             vec![
                 ChipSet::new(vec![
                     ChipSetItem::from(
@@ -106,8 +103,8 @@ fn render_chips(
 }
 
 fn render_wrapping_chip_set(
-    ui: &mut UiTree<TestHost>,
-    app: &mut TestHost,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn UiServices,
     window: AppWindowId,
 ) {
@@ -139,13 +136,13 @@ fn render_wrapping_chip_set(
     ui.layout_all(app, services, bounds, 1.0);
 }
 
-fn paint(ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices) -> Scene {
+fn paint(ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices) -> Scene {
     let mut scene = Scene::default();
     ui.paint_all(app, services, bounds(), &mut scene, 1.0);
     scene
 }
 
-fn semantics_node<'a>(ui: &'a UiTree<TestHost>, test_id: &str) -> &'a SemanticsNode {
+fn semantics_node<'a>(ui: &'a UiTree, test_id: &str) -> &'a SemanticsNode {
     ui.semantics_snapshot()
         .and_then(|snapshot| {
             snapshot
@@ -157,8 +154,8 @@ fn semantics_node<'a>(ui: &'a UiTree<TestHost>, test_id: &str) -> &'a SemanticsN
 }
 
 fn visual_bounds_by_test_id(
-    ui: &UiTree<TestHost>,
-    app: &TestHost,
+    ui: &UiTree,
+    app: &Application,
     window: AppWindowId,
     test_id: &str,
 ) -> Rect {
@@ -217,10 +214,10 @@ fn state_layer_alphas_for_chrome(scene: &Scene, chrome: Rect) -> Vec<f32> {
 }
 
 struct ChipHarness {
-    app: TestHost,
+    app: Application,
     window: AppWindowId,
     services: FakeUiServices,
-    ui: UiTree<TestHost>,
+    ui: UiTree,
     filter_selected: Model<bool>,
     input_selected: Model<bool>,
     assist_activations: Model<u32>,
@@ -229,13 +226,13 @@ struct ChipHarness {
 }
 
 fn chip_harness() -> ChipHarness {
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let filter_selected = app.models_mut().insert(true);
@@ -258,8 +255,8 @@ fn chip_harness() -> ChipHarness {
 }
 
 fn click_test_id(
-    ui: &mut UiTree<TestHost>,
-    app: &mut TestHost,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn UiServices,
     test_id: &str,
     pointer_id: u64,
@@ -268,8 +265,8 @@ fn click_test_id(
 }
 
 fn click_test_id_at(
-    ui: &mut UiTree<TestHost>,
-    app: &mut TestHost,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn UiServices,
     test_id: &str,
     pointer_id: u64,
@@ -364,13 +361,13 @@ fn chips_expose_material_roles_and_checked_state() {
 
 #[test]
 fn chip_set_disabled_state_is_owned_by_child_chips() {
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let root = fret_ui::declarative::render_root(
@@ -427,7 +424,7 @@ fn chips_route_primary_and_trailing_activation() {
         suggestion_activations,
         trailing_activations,
     } = chip_harness();
-    let render = |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
+    let render = |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
         render_chips(
             ui,
             app,

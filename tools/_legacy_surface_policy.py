@@ -8,6 +8,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 import tempfile
 from bisect import bisect_right
 from collections import Counter
@@ -92,6 +93,12 @@ class AllowanceRecord:
     allowance: int
     baseline_fingerprints: tuple[str, ...]
     allowance_fingerprints: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class TransitionAllowanceBudgets:
+    compare: Counter[tuple[str, str]]
+    current: Counter[tuple[str, str]]
 
 
 @dataclass(frozen=True)
@@ -923,6 +930,198 @@ def _parse_ledger(
     return root_states, allowances
 
 
+def aggregate_allowance_budget(
+    allowances: Mapping[tuple[str, str, str], AllowanceRecord],
+) -> Counter[tuple[str, str]]:
+    budget: Counter[tuple[str, str]] = Counter()
+    for (root_name, _path, rule), record in allowances.items():
+        budget[(root_name, rule)] += record.allowance
+    return budget
+
+
+def committed_transition_allowance_budgets(
+    repo_root: Path,
+    *,
+    compare_commit: str,
+    transition_commit: str,
+    required_roots: set[str],
+) -> tuple[TransitionAllowanceBudgets, list[LedgerViolation]]:
+    """Validate the v2 trust root and monotonic ledger stored in a transition commit."""
+
+    ledger_file = _ledger_path(repo_root)
+    violations: list[LedgerViolation] = []
+    try:
+        compare_ledger = load_ledger_at_ref(repo_root, compare_commit)
+        transition_ledger = load_ledger_at_ref(repo_root, transition_commit)
+    except (OSError, ValueError):
+        violations.append(
+            LedgerViolation(
+                "legacy-surface-active-compare-untrusted",
+                "transition commits contain an unreadable frozen v2 ledger",
+                ledger_file,
+            )
+        )
+        return TransitionAllowanceBudgets(Counter(), Counter()), violations
+    if compare_ledger is None or transition_ledger is None:
+        violations.append(
+            LedgerViolation(
+                "legacy-surface-active-compare-untrusted",
+                "transition commits must both contain the frozen v2 ledger",
+                ledger_file,
+            )
+        )
+        return TransitionAllowanceBudgets(Counter(), Counter()), violations
+
+    compare_parse_violations: list[LedgerViolation] = []
+    compare_roots, compare_allowances = _parse_ledger(
+        repo_root, compare_ledger, compare_parse_violations
+    )
+    transition_parse_violations: list[LedgerViolation] = []
+    transition_roots, transition_allowances = _parse_ledger(
+        repo_root, transition_ledger, transition_parse_violations
+    )
+    if compare_parse_violations or transition_parse_violations:
+        violations.append(
+            LedgerViolation(
+                "legacy-surface-active-compare-untrusted",
+                "transition v2 ledger is invalid under the frozen scanner contract",
+                ledger_file,
+            )
+        )
+        return TransitionAllowanceBudgets(Counter(), Counter()), violations
+
+    _, compare_observations = scan_observations_at_commit(
+        repo_root,
+        compare_commit,
+        required_roots | set(compare_roots) | set(transition_roots),
+    )
+    observed = {
+        (item.root, item.path.as_posix(), item.rule): item
+        for item in compare_observations
+    }
+    for key in sorted(set(observed) | set(compare_allowances)):
+        item = observed.get(key)
+        record = compare_allowances.get(key, AllowanceRecord(0, 0, (), ()))
+        if (
+            (item.count if item is not None else 0) != record.allowance
+            or Counter(item.fingerprints if item is not None else ())
+            != Counter(record.allowance_fingerprints)
+        ):
+            violations.append(
+                LedgerViolation(
+                    "legacy-surface-active-compare-untrusted",
+                    f"compare-ref v2 callsite {key!r} does not match its allowance",
+                    ledger_file,
+                )
+            )
+
+    if transition_ledger.get("baseline_commit") != compare_ledger.get("baseline_commit"):
+        violations.append(
+            LedgerViolation(
+                "legacy-surface-baseline-edited",
+                "baseline_commit changed inside the U7 transition commit",
+                ledger_file,
+            )
+        )
+    for root_name, compare_state in compare_roots.items():
+        current_state = transition_roots.get(root_name)
+        if current_state is None:
+            violations.append(
+                LedgerViolation(
+                    "legacy-surface-root-removed",
+                    f"root record {root_name!r} cannot be removed during transition",
+                    ledger_file,
+                )
+            )
+        elif compare_state == "migrated" and current_state != "migrated":
+            violations.append(
+                LedgerViolation(
+                    "legacy-surface-state-rollback",
+                    f"root {root_name!r} cannot leave migrated state during transition",
+                    ledger_file,
+                )
+            )
+    for root_name in set(transition_roots) - set(compare_roots):
+        has_nonzero = any(
+            root == root_name and (record.baseline > 0 or record.allowance > 0)
+            for (root, _path, _rule), record in transition_allowances.items()
+        )
+        if transition_roots[root_name] != "migrated" or has_nonzero:
+            violations.append(
+                LedgerViolation(
+                    "legacy-surface-new-root-not-clean",
+                    f"new transition root {root_name!r} must enter migrated and zero",
+                    ledger_file,
+                )
+            )
+    for root_name in sorted(required_roots - set(transition_roots)):
+        violations.append(
+            LedgerViolation(
+                "legacy-surface-root-coverage",
+                f"transition ledger is missing required root {root_name!r}",
+                ledger_file,
+            )
+        )
+    for key, compare_record in compare_allowances.items():
+        current = transition_allowances.get(key)
+        if current is None:
+            violations.append(
+                LedgerViolation(
+                    "legacy-surface-baseline-entry-removed",
+                    f"baseline audit entry {key!r} must remain during transition",
+                    ledger_file,
+                )
+            )
+            continue
+        if (
+            current.baseline != compare_record.baseline
+            or Counter(current.baseline_fingerprints)
+            != Counter(compare_record.baseline_fingerprints)
+        ):
+            violations.append(
+                LedgerViolation(
+                    "legacy-surface-baseline-edited",
+                    f"baseline row {key!r} changed during transition",
+                    ledger_file,
+                )
+            )
+        if (
+            current.allowance > compare_record.allowance
+            or not (
+                Counter(current.allowance_fingerprints)
+                <= Counter(compare_record.allowance_fingerprints)
+            )
+        ):
+            violations.append(
+                LedgerViolation(
+                    "legacy-surface-allowance-growth",
+                    f"allowance row {key!r} grew during transition",
+                    ledger_file,
+                )
+            )
+    for key, record in transition_allowances.items():
+        if key not in compare_allowances and (
+            record.baseline != 0
+            or record.allowance != 0
+            or record.baseline_fingerprints
+            or record.allowance_fingerprints
+        ):
+            violations.append(
+                LedgerViolation(
+                    "legacy-surface-new-allowance",
+                    f"new transition allowance {key!r} must enter at zero",
+                    ledger_file,
+                )
+            )
+    return (
+        TransitionAllowanceBudgets(
+            compare=aggregate_allowance_budget(compare_allowances),
+            current=aggregate_allowance_budget(transition_allowances),
+        ),
+        violations,
+    )
+
+
 def check_ledger(
     repo_root: Path,
     ledger: Mapping[str, Any],
@@ -930,6 +1129,7 @@ def check_ledger(
     required_roots: set[str],
     compare_ledger: Mapping[str, Any] | None = None,
     baseline_observations: Sequence[Observation] | None = None,
+    compare_commit: str | None = None,
 ) -> list[LedgerViolation]:
     violations: list[LedgerViolation] = []
     root_states, allowances = _parse_ledger(repo_root, ledger, violations)
@@ -966,56 +1166,229 @@ def check_ledger(
                 )
             )
 
-    observations = scan_observations(repo_root, set(root_states))
-    observed = {
-        (item.root, item.path.as_posix(), item.rule): item for item in observations
-    }
-    for key in sorted(set(observed) | set(allowances)):
-        item = observed.get(key)
-        observed_count = item.count if item is not None else 0
-        record = allowances.get(key, AllowanceRecord(0, 0, (), ()))
-        path = repo_root / key[1]
-        line_no = item.line_no if item is not None else 1
-        source = item.source if item is not None else ""
-        if record.allowance > record.baseline:
+    from vnext import legacy_surface_v3
+
+    active_contract_path = repo_root / legacy_surface_v3.CONTRACT_RELATIVE_PATH
+    active_contract_committed = False
+    if compare_commit is not None and not active_contract_path.is_file():
+        active_contract_committed = legacy_surface_v3.active_contract_was_committed(
+            repo_root
+        )
+    active_transition = compare_commit is not None and (
+        active_contract_path.is_file() or active_contract_committed
+    )
+    observations: list[Observation] = []
+    active_observed_roots: set[str] = set()
+    if active_transition:
+        contract_error = legacy_surface_v3.validate_contract(repo_root)
+        if contract_error is not None:
             violations.append(
                 LedgerViolation(
-                    "legacy-surface-baseline-growth",
-                    f"{key[2]} allowance {record.allowance} exceeds frozen "
-                    f"baseline {record.baseline}",
-                    path,
-                    line_no,
-                    source,
+                    "legacy-surface-active-scanner-contract",
+                    contract_error,
+                    repo_root / legacy_surface_v3.CONTRACT_RELATIVE_PATH,
                 )
             )
-        if observed_count != record.allowance:
             violations.append(
                 LedgerViolation(
-                    "legacy-surface-observed-count",
-                    f"{key[2]} observed {observed_count}, ledger allowance is {record.allowance}",
-                    path,
-                    line_no,
-                    source,
+                    "legacy-surface-active-scan-skipped",
+                    "active v3 scan was skipped because its scanner contract is invalid",
+                    repo_root / legacy_surface_v3.CONTRACT_RELATIVE_PATH,
                 )
             )
-        observed_fingerprints = item.fingerprints if item is not None else ()
-        if Counter(observed_fingerprints) != Counter(record.allowance_fingerprints):
-            violations.append(
-                LedgerViolation(
-                    "legacy-surface-callsite-replaced",
-                    f"{key[2]} callsite fingerprints differ from the frozen allowance",
-                    path,
-                    line_no,
-                    source,
+        else:
+            active_contract = legacy_surface_v3.load_active_contract(repo_root)
+            active_mode = active_contract["mode"]
+            if active_mode == legacy_surface_v3.PENDING_TRANSITION_MODE:
+                transition_compare = active_contract["transition_compare_commit"]
+                head = resolve_commit(repo_root, "HEAD")
+                if not legacy_surface_v3._is_ancestor(
+                    repo_root, compare_commit, transition_compare
+                ):
+                    violations.append(
+                        LedgerViolation(
+                            "legacy-surface-active-compare-lineage",
+                            "the caller comparison commit must be an ancestor of the pinned "
+                            "U7 transition base",
+                            repo_root / legacy_surface_v3.CONTRACT_RELATIVE_PATH,
+                        )
+                    )
+                if not legacy_surface_v3._is_ancestor(
+                    repo_root, transition_compare, head
+                ):
+                    violations.append(
+                        LedgerViolation(
+                            "legacy-surface-active-transition-lineage",
+                            "the pinned U7 transition base must be an ancestor of HEAD",
+                            repo_root / legacy_surface_v3.CONTRACT_RELATIVE_PATH,
+                        )
+                    )
+
+                transition_ledger_error = False
+                try:
+                    transition_ledger = load_ledger_at_ref(
+                        repo_root, transition_compare
+                    )
+                except (OSError, ValueError):
+                    transition_ledger = None
+                    transition_ledger_error = True
+                transition_parse_violations: list[LedgerViolation] = []
+                if transition_ledger is None:
+                    transition_roots: dict[str, str] = {}
+                    violations.append(
+                        LedgerViolation(
+                            "legacy-surface-active-compare-untrusted",
+                            (
+                                "the pinned U7 transition-base v2 ledger is unreadable"
+                                if transition_ledger_error
+                                else "the pinned U7 transition base has no frozen v2 ledger"
+                            ),
+                            ledger_file,
+                        )
+                    )
+                else:
+                    transition_roots, _transition_allowances = _parse_ledger(
+                        repo_root,
+                        transition_ledger,
+                        transition_parse_violations,
+                    )
+                    if transition_parse_violations:
+                        violations.append(
+                            LedgerViolation(
+                                "legacy-surface-active-compare-untrusted",
+                                "the pinned U7 transition-base ledger is invalid under the "
+                                "frozen v2 scanner contract",
+                                ledger_file,
+                            )
+                        )
+
+                transition_budgets = TransitionAllowanceBudgets(
+                    Counter(), Counter()
                 )
-            )
+                trust_violations: list[LedgerViolation] = []
+                if transition_ledger is not None and not transition_parse_violations:
+                    transition_budgets, trust_violations = (
+                        committed_transition_allowance_budgets(
+                            repo_root,
+                            compare_commit=transition_compare,
+                            transition_commit=transition_compare,
+                            required_roots=set(transition_roots),
+                        )
+                    )
+                    violations.extend(trust_violations)
+
+                active_files = legacy_surface_v3.scan_tree(
+                    sys.modules[__name__], repo_root, set(root_states)
+                )
+                active_observed_roots = {
+                    active_file.root for active_file in active_files.values()
+                }
+                if transition_ledger is not None and not (
+                    transition_parse_violations or trust_violations
+                ):
+                    violations.extend(
+                        legacy_surface_v3.check_transition(
+                            sys.modules[__name__],
+                            repo_root,
+                            transition_compare,
+                            set(root_states),
+                            current_files=active_files,
+                            allowance_budget=aggregate_allowance_budget(allowances),
+                            transition_allowance_budget=transition_budgets.compare,
+                        )
+                    )
+                else:
+                    violations.append(
+                        LedgerViolation(
+                            "legacy-surface-active-scan-skipped",
+                            "active v3 transition scan was skipped because its pinned v2 "
+                            "trust root is invalid",
+                            ledger_file,
+                        )
+                    )
+
+                # Pending mode is intentionally non-green. This diagnostic is appended
+                # after the real transition scan so it can never hide growth.
+                violations.append(
+                    LedgerViolation(
+                        "legacy-surface-active-checkpoint-required",
+                        "the validated U7 transition must be bound to an immutable v3 "
+                        "checkpoint before the surface gate can pass",
+                        repo_root / legacy_surface_v3.CONTRACT_RELATIVE_PATH,
+                    )
+                )
+            else:
+                active_files = legacy_surface_v3.scan_tree(
+                    sys.modules[__name__], repo_root, set(root_states)
+                )
+                violations.extend(
+                    legacy_surface_v3.check_checkpoint(
+                        sys.modules[__name__],
+                        repo_root,
+                        compare_commit,
+                        set(root_states),
+                        active_contract,
+                        current_files=active_files,
+                    )
+                )
+                active_observed_roots = {
+                    active_file.root for active_file in active_files.values()
+                }
+    else:
+        observations = scan_observations(repo_root, set(root_states))
+        observed = {
+            (item.root, item.path.as_posix(), item.rule): item for item in observations
+        }
+        for key in sorted(set(observed) | set(allowances)):
+            item = observed.get(key)
+            observed_count = item.count if item is not None else 0
+            record = allowances.get(key, AllowanceRecord(0, 0, (), ()))
+            path = repo_root / key[1]
+            line_no = item.line_no if item is not None else 1
+            source = item.source if item is not None else ""
+            if record.allowance > record.baseline:
+                violations.append(
+                    LedgerViolation(
+                        "legacy-surface-baseline-growth",
+                        f"{key[2]} allowance {record.allowance} exceeds frozen "
+                        f"baseline {record.baseline}",
+                        path,
+                        line_no,
+                        source,
+                    )
+                )
+            if observed_count != record.allowance:
+                violations.append(
+                    LedgerViolation(
+                        "legacy-surface-observed-count",
+                        f"{key[2]} observed {observed_count}, ledger allowance is {record.allowance}",
+                        path,
+                        line_no,
+                        source,
+                    )
+                )
+            observed_fingerprints = item.fingerprints if item is not None else ()
+            if Counter(observed_fingerprints) != Counter(record.allowance_fingerprints):
+                violations.append(
+                    LedgerViolation(
+                        "legacy-surface-callsite-replaced",
+                        f"{key[2]} callsite fingerprints differ from the frozen allowance",
+                        path,
+                        line_no,
+                        source,
+                    )
+                )
 
     positive_allowance_roots = {
         root_name
         for (root_name, _, _), record in allowances.items()
         if record.allowance > 0
     }
-    observed_roots = {item.root for item in observations}
+    observed_roots = (
+        active_observed_roots
+        if active_transition
+        else {item.root for item in observations}
+    )
     for root_name, state in root_states.items():
         if state == "migrated":
             if root_name in observed_roots:
@@ -1034,7 +1407,11 @@ def check_ledger(
                         ledger_file,
                     )
                 )
-        elif root_name not in observed_roots and root_name not in positive_allowance_roots:
+        elif (
+            not active_transition
+            and root_name not in observed_roots
+            and root_name not in positive_allowance_roots
+        ):
             violations.append(
                 LedgerViolation(
                     "legacy-surface-empty-coexisting-root",

@@ -49,8 +49,8 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
     let terminal = ui_ai::Terminal::new(output.clone())
         .on_clear(Arc::new({
             let output = output.clone();
-            move |host, _action_cx| {
-                let _ = host.models_mut().update(&output, |v| v.clear());
+            move |host| {
+                let _ = host.update_model(&output, |v| v.clear());
             }
         }))
         .test_id_root("ui-ai-terminal-demo-root")

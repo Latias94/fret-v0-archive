@@ -1,10 +1,10 @@
 use std::sync::Arc;
 
-use fret_ui::{Invalidation, UiHost};
+use fret_ui::Invalidation;
 
 use crate::imui::{UiWriterImUiFacadeExt, popup_overlay::ImUiPopupMenuPolicyState};
 
-pub(super) fn read_open_submenu<H: UiHost, W: UiWriterImUiFacadeExt<H> + ?Sized>(
+pub(super) fn read_open_submenu<H, W: UiWriterImUiFacadeExt<H> + ?Sized>(
     ui: &mut W,
     policy: &ImUiPopupMenuPolicyState,
 ) -> Option<Arc<str>> {

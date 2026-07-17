@@ -529,7 +529,7 @@ mod tests {
 
     #[test]
     fn title_text_refinement_uses_ui_semibold_and_tight_line_height_fallback() {
-        let mut app = fret_app::App::default();
+        let mut app = fret_runtime::Application::default();
         Theme::with_global_mut(&mut app, |theme| {
             theme.apply_config(&ThemeConfig {
                 name: "Test".to_string(),
@@ -556,7 +556,7 @@ mod tests {
 
     #[test]
     fn description_text_refinement_uses_component_metrics_and_fixed_policy() {
-        let mut app = fret_app::App::default();
+        let mut app = fret_runtime::Application::default();
         Theme::with_global_mut(&mut app, |theme| {
             theme.apply_config(&ThemeConfig {
                 name: "Test".to_string(),
@@ -582,7 +582,7 @@ mod tests {
 
     #[test]
     fn scope_description_text_attaches_color_and_inherited_refinement() {
-        let mut app = fret_app::App::default();
+        let mut app = fret_runtime::Application::default();
         Theme::with_global_mut(&mut app, |theme| {
             theme.apply_config(&ThemeConfig {
                 name: "Test".to_string(),
@@ -625,7 +625,7 @@ mod tests {
 
     #[test]
     fn preset_text_refinement_matches_resolved_preset() {
-        let mut app = fret_app::App::default();
+        let mut app = fret_runtime::Application::default();
         Theme::with_global_mut(&mut app, |theme| {
             theme.apply_config(&ThemeConfig {
                 name: "Test".to_string(),
@@ -708,7 +708,7 @@ mod tests {
 
     #[test]
     fn preset_text_style_with_overrides_updates_weight_and_slant() {
-        let app = fret_app::App::default();
+        let app = fret_runtime::Application::default();
         let theme = fret_ui::Theme::global(&app).clone();
         let preset = TypographyPreset::control_ui(UiTextSize::Sm);
         let mut expected = preset.resolve(&theme);
@@ -728,7 +728,7 @@ mod tests {
 
     #[test]
     fn composable_preset_refinement_matches_composable_resolved_preset() {
-        let mut app = fret_app::App::default();
+        let mut app = fret_runtime::Application::default();
         Theme::with_global_mut(&mut app, |theme| {
             theme.apply_config(&ThemeConfig {
                 name: "Test".to_string(),
@@ -789,7 +789,7 @@ mod tests {
 
     #[test]
     fn typography_preset_resolves_to_intended_policy() {
-        let mut app = fret_app::App::default();
+        let mut app = fret_runtime::Application::default();
         Theme::with_global_mut(&mut app, |theme| {
             theme.apply_config(&ThemeConfig {
                 name: "Test".to_string(),
@@ -825,7 +825,7 @@ mod tests {
 
     #[test]
     fn control_text_styles_use_fixed_line_boxes() {
-        let mut app = fret_app::App::default();
+        let mut app = fret_runtime::Application::default();
         Theme::with_global_mut(&mut app, |theme| {
             theme.apply_config(&ThemeConfig {
                 name: "Test".to_string(),
@@ -859,7 +859,7 @@ mod tests {
 
     #[test]
     fn content_text_styles_expand_to_fit() {
-        let mut app = fret_app::App::default();
+        let mut app = fret_runtime::Application::default();
         Theme::with_global_mut(&mut app, |theme| {
             theme.apply_config(&ThemeConfig {
                 name: "Test".to_string(),
@@ -893,7 +893,7 @@ mod tests {
 
     #[test]
     fn control_text_style_scaled_uses_theme_ratio_and_fixed_line_box() {
-        let mut app = fret_app::App::default();
+        let mut app = fret_runtime::Application::default();
         Theme::with_global_mut(&mut app, |theme| {
             theme.apply_config(&ThemeConfig {
                 name: "Test".to_string(),
@@ -917,7 +917,7 @@ mod tests {
 
     #[test]
     fn text_area_control_text_style_scaled_uses_bounds_line_box_and_strut() {
-        let mut app = fret_app::App::default();
+        let mut app = fret_runtime::Application::default();
         Theme::with_global_mut(&mut app, |theme| {
             theme.apply_config(&ThemeConfig {
                 name: "Test".to_string(),

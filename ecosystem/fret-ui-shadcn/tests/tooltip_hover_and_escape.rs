@@ -1,8 +1,8 @@
-use fret_app::App;
 use fret_core::{
     AppWindowId, Event, FrameId, KeyCode, Modifiers, MouseButtons, Point, PointerEvent, PointerId,
     PointerType, Px, Rect, Size as CoreSize,
 };
+use fret_runtime::Application;
 use fret_ui::ElementContext;
 use fret_ui::element::AnyElement;
 use fret_ui::tree::UiTree;
@@ -22,13 +22,13 @@ use input_events::dispatch_key_press;
 mod shadcn_motion;
 
 fn render_frame(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     window: AppWindowId,
     bounds: Rect,
     request_semantics: bool,
-    root: impl FnOnce(&mut ElementContext<'_, App>) -> Vec<AnyElement>,
+    root: impl FnOnce(&mut ElementContext<'_>) -> Vec<AnyElement>,
 ) {
     let next_frame = FrameId(app.frame_id().0.saturating_add(1));
     app.set_frame_id(next_frame);
@@ -66,8 +66,8 @@ fn has_test_id(snap: &fret_core::SemanticsSnapshot, id: &str) -> bool {
 }
 
 fn pointer_move_at(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     position: Point,
 ) {
@@ -84,7 +84,7 @@ fn pointer_move_at(
     );
 }
 
-fn build_tooltip(cx: &mut ElementContext<'_, App>) -> Vec<AnyElement> {
+fn build_tooltip(cx: &mut ElementContext<'_>) -> Vec<AnyElement> {
     let trigger = shadcn::Button::new("Hover me")
         .test_id("tooltip-trigger")
         .into_element(cx);
@@ -109,14 +109,14 @@ fn tooltip_hover_opens_and_leave_closes() {
         CoreSize::new(Px(640.0), Px(480.0)),
     );
 
-    let mut app = App::new();
+    let mut app = Application::new();
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
         &mut app,
         fret_ui_shadcn::facade::themes::ShadcnBaseColor::Neutral,
         fret_ui_shadcn::facade::themes::ShadcnColorScheme::Light,
     );
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
 
@@ -216,14 +216,14 @@ fn tooltip_escape_closes() {
         CoreSize::new(Px(640.0), Px(480.0)),
     );
 
-    let mut app = App::new();
+    let mut app = Application::new();
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
         &mut app,
         fret_ui_shadcn::facade::themes::ShadcnBaseColor::Neutral,
         fret_ui_shadcn::facade::themes::ShadcnColorScheme::Light,
     );
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
 

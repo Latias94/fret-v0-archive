@@ -1,6 +1,6 @@
 //! Optional `fret-ui` sugar for reading hot literals from an `ElementContext`.
 
-use fret_ui::{ElementContext, Invalidation, UiHost};
+use fret_ui::{ElementContext, Invalidation};
 
 use super::HotLiterals;
 
@@ -9,7 +9,7 @@ pub trait HotLiteralsElementContextExt {
     fn hot_literal_or(&mut self, key: &str, fallback: &str) -> String;
 }
 
-impl<H: UiHost> HotLiteralsElementContextExt for ElementContext<'_, H> {
+impl HotLiteralsElementContextExt for ElementContext<'_> {
     fn hot_literal(&mut self, key: &str) -> Option<String> {
         self.observe_global::<HotLiterals>(Invalidation::Paint);
         HotLiterals::global(&*self.app)

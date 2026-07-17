@@ -11,7 +11,10 @@
   "supersedes": [
     "0225"
   ],
-  "amends": []
+  "amends": [],
+  "amended_by": [
+    "0344"
+  ]
 }
 -->
 
@@ -71,9 +74,11 @@ Scope defines lifetime and sharing:
 - Workspace scope shares entries only across that workspace's windows;
 - Window scope isolates entries and closes them with the target window.
 
-Nearest Resource resolution and shadowing follow ADR 0335. A Query observer remembers the resolved
-Resource slot generation; it never silently rebinds to a different cache while attached. A caller
-must explicitly reattach when its Resource environment changes.
+Nearest Resource resolution and shadowing follow ADR 0335. Each placement-owned Query binding
+remembers the resolved Resource slot generation. Window reattachment invalidates the placement's
+captured scope stamp; the next complete Window publication atomically retires the old observer and
+activates a binding resolved in the new environment. No Entity-owned observer silently changes
+caches behind another placement.
 
 ### 2. Use stable definitions and code-free structural keys
 
@@ -98,9 +103,10 @@ may be redacted in diagnostics without weakening exact in-memory equality.
 ### 3. Represent dynamic cache entries as Entities
 
 Each resolved key maps to one generational `Entity<QueryEntry<V, E>>`. Resource scope owns the cache
-index; the Entity owns the dynamic state and precise observation identity. The erased heterogeneous
-index is runtime-owned typed state and remains an epoch carrier. It is never classified as
-code-free merely because it is behind `Any` or `Arc`.
+index; the Entity owns dynamic state and revision identity. Each placement that renders the entry
+records a normal Entity dependency through its render attempt. The erased heterogeneous index is
+runtime-owned typed state and remains an epoch carrier. It is never classified as code-free merely
+because it is behind `Any` or `Arc`.
 
 The cache index stores a weak generational entry reference plus policy/deadline metadata. Strong
 ownership exists only while at least one of these reasons applies:
@@ -114,22 +120,30 @@ ownership exists only while at least one of these reasons applies:
 Entry generation and fetch generation are distinct. Reusing an index slot cannot make a late result
 valid for a new entry, and starting a newer fetch cannot make an older completion current.
 
-### 4. Make observer attachment explicit and View-owned
+### 4. Make observer attachment declarative and placement-owned
 
-`QueryObserver<V, E>` is an RAII binding created from `UpdateCx<V>` and stored in the owning View's
-Entity state. Creation resolves the `QueryClient` Resource, attaches to one entry, registers precise
-View invalidation, and evaluates attach-time fetch policy exactly once. Dropping, replacing, or
-explicitly detaching the observer unregisters it exactly once.
+`ViewCx::query` declares a stable Query binding in the current `WindowBuildDraft`. Its identity is
+the current `RenderConsumerId` plus the structural Query key; an explicit stable binding coordinate
+is required only when one placement intentionally needs multiple observer policies for the same
+key. The binding resolves `QueryClient` through that placement's Window scope, attaches to one
+entry, and evaluates attach-time fetch policy exactly once when the Window publication activates it.
 
-Observer liveness never depends on render frequency, consecutive frame IDs, subtree traversal,
-cache-hit rendering, or a periodic `use_query` call. Rendering only reads an observer snapshot and
-records the normal Entity dependency. Changing a key is an explicit observer operation that detaches
-the old entry before attaching the new entry.
+The runtime's RAII `QueryObserver` controls cache/fetch liveness; it is private publication
+machinery, not a field stored in the View Entity and not a render invalidation subscriber. Rendering
+reads the Query-entry Entity through the current placement attempt. A successful entry update
+therefore invalidates every current placement that read it through the normal Entity dependency
+graph.
 
-A stateless `RenderOnce` component cannot create, retain, rekey, or detach a Query observer because
+Observer liveness never depends on render frequency, consecutive frame IDs, subtree traversal, or a
+periodic hook call. Valid cache reuse copies the binding coordinate into the next candidate
+publication. Changing a key or Window Resource environment stages a new observer and retires the old
+one atomically with the Window head. Detaching one placement cannot detach another placement's
+observer, even when both render the same Entity/View state.
+
+A stateless `RenderOnce` component cannot declare, retain, rekey, or detach a Query observer because
 `ComponentCx` has no lifetime of its own. It receives a `QuerySnapshot` or domain-specific data as a
-property. This keeps stateless composition honest while allowing the enclosing View to own shared
-query behavior.
+property. Long-lived background cache retention uses an explicit prefetch/pin lease rather than a
+hidden UI observer.
 
 ### 5. Separate data status from fetch status
 
@@ -169,7 +183,7 @@ Every result envelope carries:
 
 Runtime ingress validates origin and scope before typed Query dispatch. Query admission then checks
 entry and fetch generation. A rejected completion is destroyed on the runtime thread under census
-accounting and cannot mutate state or notify observers.
+accounting and cannot mutate state or publish placement invalidation.
 
 Data delivery and terminal control are separate. A bounded result queue may apply declared
 backpressure, but task exit, cancellation acknowledgement, driver destruction, and Query inflight
@@ -213,13 +227,13 @@ The lifecycle is:
 flowchart TD
     S[Scoped Resource QueryClient] --> I[Weak generational cache index]
     I --> E[Entity QueryEntry]
-    V[Owning View Entity] -->|RAII attach| O[QueryObserver]
+    P[Current View placement publication] -->|declarative binding| O[QueryObserver]
     O -->|strong observation lease| E
     E -->|start with source origin| T[Owner-bound Task]
     T -->|origin + scope + entry + fetch generation| C[Runtime completion admission]
     C -->|accepted| E
     C -->|stale or closed| D[Accounted payload destruction]
-    E -->|precise revision notify| V
+    E -->|revision invalidates published readers| P
     O -->|detach| G{observer / inflight / pin?}
     T -->|terminal acknowledgement| G
     G -->|yes| E
@@ -284,7 +298,6 @@ The intended public nouns are:
 
 - `QueryClient`: scope-resolved service Resource value;
 - `QueryDefinition<K, V, E>` and `QueryKey<K, V, E>`: stable family and structural identity;
-- `QueryObserver<V, E>`: explicit View-owned attachment;
 - `QuerySnapshot<V, E>`: immutable render input;
 - `QueryOptions`, `QueryPolicy`, and focused policy enums;
 - `QuerySource`: Extension-owned fetch registration.
@@ -300,34 +313,36 @@ static TODOS: QueryDefinition<TodoFilter, Vec<Todo>, ApiError> =
     QueryDefinition::new("app.todos", 1);
 
 struct TodosView {
-    todos: QueryObserver<Vec<Todo>, ApiError>,
-}
-
-impl TodosView {
-    fn new(filter: TodoFilter, cx: &mut UpdateCx<Self>) -> Result<Self, QueryError> {
-        let todos = cx.observe_query(&TODOS, filter, QueryOptions::default())?;
-        Ok(Self { todos })
-    }
+    filter: TodoFilter,
 }
 
 impl View for TodosView {
-    fn render(&mut self, cx: &mut ViewCx<Self>) -> impl IntoElement {
-        TodosPanel::new(self.todos.snapshot(cx))
+    fn render(&self, cx: &mut ViewCx<Self>) -> impl IntoElement + use<Self> {
+        let todos = cx.query(&TODOS, &self.filter, QueryOptions::default());
+        TodosPanel::new(todos)
     }
 }
 ```
 
 The exact convenience method placement may be refined during U21 consumer testing, but the example
-cannot be replaced by a per-frame hook, hidden global, raw executor, or stateless-component-owned
-observer.
+cannot be replaced by a FrameId hook, Entity-owned Window observer, hidden global, raw executor, or
+stateless-component-owned observer. `cx.query` stages a code-free binding coordinate and reads the
+entry through the existing placement attempt; it does not retain render code.
+
+## Relationship to ADR 0344
+
+ADR 0344 amends observer ownership and visibility. Query-entry Entity state remains owned by the
+resolved QueryClient cache, while UI observer reachability belongs to a mounted placement and one
+`WindowPublicationId`. The Window head activates the Query binding with tree, handler, membership,
+and dependency products; Entity revision invalidation remains the sole render-subscriber path.
 
 ## Consequences
 
 ### Positive
 
-- Observer lifetime follows Rust ownership and View lifetime rather than render cadence.
+- Observer lifetime follows current placement publication reachability rather than render cadence.
 - Query cache reuse remains independent from one component's mount/unmount behavior.
-- Precise Entity observation avoids invalidating every consumer of one QueryClient Resource.
+- Entity revision dependencies invalidate only current placements that rendered the changed entry.
 - Fetch Tasks, external refetch sources, and late completions participate in the same quiescence
   proof as the rest of vNext.
 - App, Workspace, and Window caches become ordinary scoped configuration rather than special-case
@@ -336,7 +351,8 @@ observer.
 
 ### Costs
 
-- Views store a `QueryObserver` field or a domain wrapper instead of calling `use_query` each frame.
+- Window publication preparation must reconcile placement-owned Query bindings and inactive
+  observers together with tree/dependency products.
 - Query sources need stable definition IDs, schemas, and attributable Extension activation.
 - Heterogeneous typed cache storage requires strict census and teardown accounting.
 - Target focus/connectivity refetch requires explicit host integration.
@@ -371,10 +387,10 @@ U21 may advance alignment only when all of these are true:
   future spawn, or unoriginated inbox path;
 - a scoped `Resource<QueryClient>` resolves correctly for App, Workspace, and Window shadowing and
   rejects stale Resource generations;
-- Query entries are generational Entities with precise observer invalidation and no whole-client
-  redraw fallback;
-- observer attach, detach, rekey, View teardown, subtree cache hit, and skipped render frames have
-  deterministic counts and never infer liveness from frame cadence;
+- Query entries are generational Entities with precise placement dependency invalidation and no
+  whole-client redraw fallback;
+- observer attach, detach, rekey, placement/Window teardown, publication reuse, subtree cache hit,
+  and skipped render frames have deterministic counts and never infer liveness from frame cadence;
 - initial load, fresh attach, stale attach, background refetch with retained data, empty success,
   failure, retry, invalidation, explicit refetch, deduplication, replace cancellation, and stale
   completion fixtures pass;
@@ -386,8 +402,9 @@ U21 may advance alignment only when all of these are true:
   census zero, rejects old results, and restores only compatible code-free snapshots;
 - Mutation success invalidates Query through public typed keys/namespaces without importing Query
   executor internals;
-- a packaged external app implements one shared Workspace query, one Window-local query, explicit
-  retry, and source replacement using public APIs and documentation only;
+- a packaged external app implements one shared Workspace query, mounts one Entity in two
+  Window-local QueryClient scopes with independent observers/results, performs explicit retry, and
+  replaces the source using public APIs and documentation only;
 - source-policy budgets for the legacy Query/Mutation lane reach zero and the legacy traits/types
   are deleted rather than aliased.
 
@@ -395,10 +412,11 @@ U21 may advance alignment only when all of these are true:
 
 1. Build the scoped QueryClient and pure cache policy behind new U21-only modules.
 2. Add QueryDefinition/QuerySource Extension descriptors and owner-bound execution.
-3. Add Entity entries and explicit QueryObserver attachment with focused lifecycle tests.
+3. Add Entity entries plus placement-publication Query binding reconciliation with focused
+   lifecycle tests.
 4. Port Query behavior fixtures without reusing frame-based observer logic.
 5. Migrate Mutation invalidation against typed Query keys.
-6. Migrate first-party Views, examples, scaffolds, and docs to stored observers.
+6. Migrate first-party Views, examples, scaffolds, and docs to declarative `ViewCx::query` bindings.
 7. Delete `use_query*`, Model-backed entries, app-global client lookup, unoriginated inboxes,
    `LegacyFutureSpawner` calls, and their static-policy allowances in one removal wave.
 

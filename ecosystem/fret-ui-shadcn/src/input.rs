@@ -2,12 +2,12 @@ use std::sync::Arc;
 
 use fret_core::{Color, Corners, FontId, KeyCode, NodeId, Px, SemanticsRole};
 use fret_runtime::{CommandId, Model};
-use fret_ui::action::{ActionCx, KeyDownCx, UiFocusActionHost};
+use fret_ui::action::{ActivateReason, FocusActionCx};
 use fret_ui::element::{
     AnyElement, Length, Overflow, SemanticsDecoration, SizeStyle, TextInputProps,
 };
 use fret_ui::elements::GlobalElementId;
-use fret_ui::{ElementContext, TextInputStyle, Theme, UiHost};
+use fret_ui::{ElementContext, TextInputStyle, Theme};
 use fret_ui_kit::command::ElementCommandGatingExt as _;
 use fret_ui_kit::declarative::motion::{
     drive_tween_color_for_element, drive_tween_f32_for_element,
@@ -319,7 +319,7 @@ impl Input {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         input_element(
             cx,
             self.model,
@@ -354,10 +354,10 @@ pub fn input(model: impl IntoTextValueModel) -> Input {
     Input::new(model)
 }
 
-pub type OnInputSubmit = Arc<dyn Fn(&mut dyn UiFocusActionHost, ActionCx) + 'static>;
+pub type OnInputSubmit = Arc<dyn for<'a> Fn(&mut FocusActionCx<'a>) + 'static>;
 
-fn input_element<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn input_element(
+    cx: &mut ElementContext<'_>,
     model: Model<String>,
     a11y_label: Option<Arc<str>>,
     a11y_role: Option<SemanticsRole>,
@@ -532,21 +532,17 @@ fn input_element<H: UiHost>(
         if let Some(on_submit_hook) = on_submit_hook.clone() {
             cx.key_add_on_key_down_for(
                 id,
-                Arc::new(
-                    move |host: &mut dyn UiFocusActionHost,
-                          action_cx: ActionCx,
-                          down: KeyDownCx| {
-                        if down.key != KeyCode::Enter {
-                            return false;
-                        }
-                        on_submit_hook(host, action_cx);
-                        if let Some(command) = submit_command_for_hook.clone() {
-                            host.dispatch_command(Some(action_cx.window), command);
-                        }
-                        host.request_redraw(action_cx.window);
-                        true
-                    },
-                ),
+                Arc::new(move |action_cx: &mut FocusActionCx<'_>, down| {
+                    if down.key != KeyCode::Enter {
+                        return false;
+                    }
+                    on_submit_hook(action_cx);
+                    if let Some(command) = submit_command_for_hook.clone() {
+                        action_cx.dispatch_command(command, ActivateReason::Keyboard);
+                    }
+                    action_cx.request_redraw();
+                    true
+                }),
             );
         }
         let mut props = props.clone();
@@ -674,13 +670,13 @@ fn input_element<H: UiHost>(
 mod tests {
     use super::*;
 
-    use fret_app::App;
     use fret_core::{AppWindowId, Point, Px, Rect, Size as CoreSize};
     use fret_core::{
         PathCommand, Size as UiSize, SvgId, SvgService, TextBlobId, TextConstraints, TextMetrics,
         TextService,
     };
     use fret_core::{PathConstraints, PathId, PathMetrics, PathService, PathStyle};
+    use fret_runtime::Application;
     use fret_runtime::{Effect, FrameId, TextInteractionSettings};
     use fret_ui::element::{ElementKind, Length, TextInputProps};
     use fret_ui::elements;
@@ -804,7 +800,7 @@ mod tests {
 
     #[test]
     fn input_selection_color_uses_selection_background_in_shadcn_light_theme() {
-        let mut app = fret_app::App::new();
+        let mut app = fret_runtime::Application::new();
         crate::shadcn_themes::apply_shadcn_new_york(
             &mut app,
             crate::shadcn_themes::ShadcnBaseColor::Slate,
@@ -832,7 +828,7 @@ mod tests {
 
     #[test]
     fn input_wraps_in_shadow_container_like_shadcn() {
-        let mut app = App::new();
+        let mut app = Application::new();
         crate::shadcn_themes::apply_shadcn_new_york(
             &mut app,
             crate::shadcn_themes::ShadcnBaseColor::Slate,
@@ -882,7 +878,7 @@ mod tests {
 
     #[test]
     fn input_inner_text_input_uses_fixed_height_when_caller_overrides_px_height() {
-        let mut app = App::new();
+        let mut app = Application::new();
         crate::shadcn_themes::apply_shadcn_new_york(
             &mut app,
             crate::shadcn_themes::ShadcnBaseColor::Slate,
@@ -929,7 +925,7 @@ mod tests {
 
     #[test]
     fn input_inner_text_input_fills_when_caller_uses_fill_height() {
-        let mut app = App::new();
+        let mut app = Application::new();
         crate::shadcn_themes::apply_shadcn_new_york(
             &mut app,
             crate::shadcn_themes::ShadcnBaseColor::Slate,
@@ -983,8 +979,8 @@ mod tests {
         use fret_core::{Rect, Size};
 
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         crate::shadcn_themes::apply_shadcn_new_york(
@@ -1004,8 +1000,8 @@ mod tests {
         let always_paint_out: Rc<Cell<Option<bool>>> = Rc::new(Cell::new(None));
 
         fn render_frame(
-            ui: &mut UiTree<App>,
-            app: &mut App,
+            ui: &mut UiTree,
+            app: &mut Application,
             services: &mut dyn fret_core::UiServices,
             window: AppWindowId,
             bounds: Rect,
@@ -1178,8 +1174,8 @@ mod tests {
         use fret_core::{Rect, Size};
 
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         crate::shadcn_themes::apply_shadcn_new_york(
@@ -1199,8 +1195,8 @@ mod tests {
         let always_paint_out: Rc<Cell<Option<bool>>> = Rc::new(Cell::new(None));
 
         fn render_frame(
-            ui: &mut UiTree<App>,
-            app: &mut App,
+            ui: &mut UiTree,
+            app: &mut Application,
             services: &mut dyn fret_core::UiServices,
             window: AppWindowId,
             bounds: Rect,
@@ -1334,8 +1330,8 @@ mod tests {
         use std::rc::Rc;
 
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         crate::shadcn_themes::apply_shadcn_new_york(
@@ -1431,7 +1427,7 @@ mod tests {
 
     #[test]
     fn input_can_reference_a_label_element_for_a11y_association() {
-        let mut app = App::new();
+        let mut app = Application::new();
         crate::shadcn_themes::apply_shadcn_new_york(
             &mut app,
             crate::shadcn_themes::ShadcnBaseColor::Slate,
@@ -1485,7 +1481,7 @@ mod tests {
 
     #[test]
     fn input_control_id_uses_registry_labelled_by_and_described_by_elements() {
-        let mut app = App::new();
+        let mut app = Application::new();
         crate::shadcn_themes::apply_shadcn_new_york(
             &mut app,
             crate::shadcn_themes::ShadcnBaseColor::Slate,
@@ -1542,7 +1538,7 @@ mod tests {
 
     #[test]
     fn input_control_id_uses_registry_label_element_from_label_primitive() {
-        let mut app = App::new();
+        let mut app = Application::new();
         crate::shadcn_themes::apply_shadcn_new_york(
             &mut app,
             crate::shadcn_themes::ShadcnBaseColor::Slate,
@@ -1607,7 +1603,7 @@ mod tests {
 
     #[test]
     fn input_required_builder_sets_text_input_required_semantics() {
-        let mut app = App::new();
+        let mut app = Application::new();
         crate::shadcn_themes::apply_shadcn_new_york(
             &mut app,
             crate::shadcn_themes::ShadcnBaseColor::Slate,

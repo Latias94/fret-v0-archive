@@ -1,10 +1,10 @@
-use fret_app::{App, Effect, WindowRequest};
 use fret_bootstrap::BootstrapBuilder;
 use fret_core::{
     AlphaMode, AppWindowId, Color, Corners, DrawOrder, Edges, Event, ImageColorInfo, Px, Rect,
     RectPx, SceneOp, Size,
 };
 use fret_launch::{FnDriver, WinitEventContext, WinitRenderContext};
+use fret_runtime::{Application, Effect, WindowRequest};
 
 struct StreamingImageDemoState {
     image: Option<fret_core::ImageId>,
@@ -48,7 +48,7 @@ fn generate_solid_rgba8(width: u32, height: u32, rgba: (u8, u8, u8, u8)) -> Vec<
 
 fn create_window_state(
     _driver: &mut (),
-    app: &mut App,
+    app: &mut Application,
     window: AppWindowId,
 ) -> StreamingImageDemoState {
     let image_size = (320, 200);
@@ -216,7 +216,7 @@ fn render(_driver: &mut (), context: WinitRenderContext<'_, StreamingImageDemoSt
 pub fn run() -> anyhow::Result<()> {
     let driver = FnDriver::new((), create_window_state, handle_event, render);
 
-    let builder = BootstrapBuilder::new(App::new(), driver).configure(|config| {
+    let builder = BootstrapBuilder::new(Application::new(), driver).configure(|config| {
         config.main_window_title = "streaming_image_demo".to_string();
         config.main_window_size = fret_launch::WindowLogicalSize::new(720.0, 480.0);
     });

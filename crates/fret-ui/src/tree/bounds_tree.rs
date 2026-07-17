@@ -212,7 +212,7 @@ impl HitTestBoundsTrees {
     }
 }
 
-impl<H: UiHost> UiTree<H> {
+impl UiTree {
     pub(in crate::tree) fn clear_hit_test_bounds_frame_products(&mut self) {
         self.hit_test_bounds_trees.clear();
         for boundary in self.view_boundaries.values_mut() {

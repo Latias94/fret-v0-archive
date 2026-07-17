@@ -3,10 +3,8 @@ use std::sync::Arc;
 use fret::imui::{kit, prelude::*};
 use fret_runtime::Model;
 
-use super::KernelApp;
-
 pub(super) fn render_collection_order_toggle(
-    ui: &mut ImUi<'_, '_, KernelApp>,
+    ui: &mut ImUi<'_, '_>,
     reverse_order_model: &Model<bool>,
     reverse_order: bool,
 ) -> bool {

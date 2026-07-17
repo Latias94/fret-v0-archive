@@ -1,7 +1,5 @@
 use std::sync::Arc;
 
-use fret_ui::UiHost;
-
 use super::super::super::label_identity::parse_label_identity;
 use super::super::super::{CheckboxOptions, ResponseExt, UiWriterImUiFacadeExt};
 
@@ -9,7 +7,7 @@ mod render;
 
 use render::checkbox_model_with_options_inner;
 
-pub(in crate::imui) fn checkbox_model<H: UiHost, W: UiWriterImUiFacadeExt<H> + ?Sized>(
+pub(in crate::imui) fn checkbox_model<H, W: UiWriterImUiFacadeExt<H> + ?Sized>(
     ui: &mut W,
     label: Arc<str>,
     model: &fret_runtime::Model<bool>,
@@ -17,10 +15,7 @@ pub(in crate::imui) fn checkbox_model<H: UiHost, W: UiWriterImUiFacadeExt<H> + ?
     checkbox_model_with_options(ui, label, model, CheckboxOptions::default())
 }
 
-pub(in crate::imui) fn checkbox_model_with_options<
-    H: UiHost,
-    W: UiWriterImUiFacadeExt<H> + ?Sized,
->(
+pub(in crate::imui) fn checkbox_model_with_options<H, W: UiWriterImUiFacadeExt<H> + ?Sized>(
     ui: &mut W,
     label: Arc<str>,
     model: &fret_runtime::Model<bool>,

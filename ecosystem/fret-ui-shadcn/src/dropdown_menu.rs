@@ -1,6 +1,5 @@
 use std::any::Any;
 use std::cell::{Cell, RefCell};
-use std::marker::PhantomData;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -10,7 +9,7 @@ use crate::test_id::test_id_slug;
 use fret_core::{Edges, FontId, FontWeight, Point, Px, Rect, Size, TextStyle};
 use fret_icons::{IconId, ids};
 use fret_runtime::{CommandId, Model};
-use fret_ui::action::{ActionCx, OnActivate, PressablePointerDownResult, UiActionHost};
+use fret_ui::action::{ActionCx, OnActivate, PressablePointerDownResult};
 use fret_ui::element::{
     AnyElement, ContainerProps, CrossAlign, FlexProps, InsetStyle, LayoutStyle, Length, MainAlign,
     Overflow, PositionStyle, PressableKeyActivation, PressableProps, RingStyle, RovingFlexProps,
@@ -19,7 +18,7 @@ use fret_ui::element::{
 use fret_ui::elements::GlobalElementId;
 use fret_ui::overlay_placement::{Align, Side};
 use fret_ui::scroll::{ScrollHandle, ScrollStrategy};
-use fret_ui::{ElementContext, Theme, ThemeSnapshot, UiHost};
+use fret_ui::{ElementContext, Theme, ThemeSnapshot};
 use fret_ui_kit::declarative::action_hooks::ActionHooksExt as _;
 use fret_ui_kit::declarative::collection_semantics::CollectionSemanticsExt as _;
 use fret_ui_kit::declarative::current_color;
@@ -174,9 +173,8 @@ pub struct DropdownMenuTrigger {
     child: AnyElement,
 }
 
-pub struct DropdownMenuTriggerBuild<H, T> {
+pub struct DropdownMenuTriggerBuild<T> {
     child: Option<T>,
-    _phantom: PhantomData<fn() -> H>,
 }
 
 impl DropdownMenuTrigger {
@@ -185,28 +183,25 @@ impl DropdownMenuTrigger {
     }
 
     /// Builder-first variant that late-lands the trigger child at `into_element(cx)` time.
-    pub fn build<H: UiHost, T>(child: T) -> DropdownMenuTriggerBuild<H, T>
+    pub fn build<T>(child: T) -> DropdownMenuTriggerBuild<T>
     where
-        T: IntoUiElement<H>,
+        T: IntoUiElement,
     {
-        DropdownMenuTriggerBuild {
-            child: Some(child),
-            _phantom: PhantomData,
-        }
+        DropdownMenuTriggerBuild { child: Some(child) }
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, _cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, _cx: &mut ElementContext<'_>) -> AnyElement {
         self.child
     }
 }
 
-impl<H: UiHost, T> DropdownMenuTriggerBuild<H, T>
+impl<T> DropdownMenuTriggerBuild<T>
 where
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     #[track_caller]
-    pub fn into_trigger(self, cx: &mut ElementContext<'_, H>) -> DropdownMenuTrigger {
+    pub fn into_trigger(self, cx: &mut ElementContext<'_>) -> DropdownMenuTrigger {
         DropdownMenuTrigger::new(
             self.child
                 .expect("expected dropdown-menu trigger child")
@@ -215,24 +210,24 @@ where
     }
 
     #[track_caller]
-    pub fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         self.into_trigger(cx).into_element(cx)
     }
 }
 
-impl<H: UiHost> IntoUiElement<H> for DropdownMenuTrigger {
+impl IntoUiElement for DropdownMenuTrigger {
     #[track_caller]
-    fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         DropdownMenuTrigger::into_element(self, cx)
     }
 }
 
-impl<H: UiHost, T> IntoUiElement<H> for DropdownMenuTriggerBuild<H, T>
+impl<T> IntoUiElement for DropdownMenuTriggerBuild<T>
 where
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     #[track_caller]
-    fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         DropdownMenuTriggerBuild::into_element(self, cx)
     }
 }
@@ -869,7 +864,7 @@ impl DropdownMenuCheckboxItem {
     /// [`DropdownMenuCheckboxItem::new`], the model update happens before the callback.
     pub fn on_checked_change(
         mut self,
-        f: impl Fn(&mut dyn UiActionHost, ActionCx, bool) + 'static,
+        f: impl for<'a> Fn(&mut ActionCx<'a>, bool) + 'static,
     ) -> Self {
         self.on_checked_change = Some(Arc::new(f));
         self
@@ -951,7 +946,7 @@ impl DropdownMenuRadioGroup {
     /// [`DropdownMenuRadioGroup::new`], the model update happens before the callback.
     pub fn on_value_change(
         mut self,
-        f: impl Fn(&mut dyn UiActionHost, ActionCx, Arc<str>) + 'static,
+        f: impl for<'a> Fn(&mut ActionCx<'a>, Arc<str>) + 'static,
     ) -> Self {
         self.on_value_change = Some(Arc::new(f));
         self
@@ -1183,7 +1178,7 @@ impl DropdownMenuRadioItem {
     /// Called when the user picks this radio item and it changes the selected value.
     pub fn on_value_change(
         mut self,
-        f: impl Fn(&mut dyn UiActionHost, ActionCx, Arc<str>) + 'static,
+        f: impl for<'a> Fn(&mut ActionCx<'a>, Arc<str>) + 'static,
     ) -> Self {
         self.on_value_change = Some(Arc::new(f));
         self
@@ -1295,7 +1290,7 @@ impl DropdownMenuShortcut {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).snapshot();
         let fg = theme.color_token("muted-foreground");
         let dir = crate::direction::use_direction(cx, None);
@@ -1341,8 +1336,8 @@ fn estimated_menu_text_width_with_letter_spacing(
     Px(base.0 + extra)
 }
 
-fn resolved_dropdown_menu_shortcut_text<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn resolved_dropdown_menu_shortcut_text(
+    cx: &mut ElementContext<'_>,
     shortcut: Option<&Arc<str>>,
     command: Option<&CommandId>,
 ) -> Option<Arc<str>> {
@@ -1351,8 +1346,8 @@ fn resolved_dropdown_menu_shortcut_text<H: UiHost>(
     })
 }
 
-fn estimated_dropdown_menu_trailing_width<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn estimated_dropdown_menu_trailing_width(
+    cx: &mut ElementContext<'_>,
     theme: &ThemeSnapshot,
     shortcut: Option<&Arc<str>>,
     command: Option<&CommandId>,
@@ -1385,8 +1380,8 @@ fn estimated_dropdown_menu_trailing_width<H: UiHost>(
     Px(width)
 }
 
-fn resolved_dropdown_menu_shortcut_element<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn resolved_dropdown_menu_shortcut_element(
+    cx: &mut ElementContext<'_>,
     shortcut: Option<&Arc<str>>,
     command: Option<&CommandId>,
 ) -> Option<AnyElement> {
@@ -1515,8 +1510,8 @@ fn reserve_leading_slot(entries: &[DropdownMenuEntry]) -> bool {
     false
 }
 
-fn dropdown_menu_label_element<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn dropdown_menu_label_element(
+    cx: &mut ElementContext<'_>,
     text: Arc<str>,
     inset: bool,
     pad_x: Px,
@@ -1616,8 +1611,8 @@ struct DropdownMenuNestedSubmenuLastGeometry {
     geometry: Option<menu::sub::MenuSubmenuGeometry>,
 }
 
-fn render_dropdown_submenu_entries<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn render_dropdown_submenu_entries(
+    cx: &mut ElementContext<'_>,
     entries: Vec<DropdownMenuEntry>,
     item_ix: &mut usize,
     env: &DropdownMenuSubmenuEntriesEnv,
@@ -1728,10 +1723,10 @@ fn render_dropdown_submenu_entries<H: UiHost>(
                         if !disabled {
                             let checked_for_activate = checked.clone();
                             let on_checked_change_for_activate = on_checked_change.clone();
-                            cx.pressable_on_activate(Arc::new(move |host, action_cx, _reason| {
-                                let next = checked_for_activate.toggle(host);
+                            cx.pressable_on_activate(Arc::new(move |action_cx, _reason| {
+                                let next = checked_for_activate.toggle(action_cx);
                                 if let Some(handler) = on_checked_change_for_activate.as_ref() {
-                                    handler(host, action_cx, next);
+                                    handler(action_cx, next);
                                 }
                             }));
                         }
@@ -1896,14 +1891,14 @@ fn render_dropdown_submenu_entries<H: UiHost>(
                             let group_value_for_activate = group_value.clone();
                             let value_for_activate = value.clone();
                             let on_value_change_for_activate = on_value_change.clone();
-                            cx.pressable_on_activate(Arc::new(move |host, action_cx, _reason| {
+                            cx.pressable_on_activate(Arc::new(move |action_cx, _reason| {
                                 let Some(next) =
-                                    group_value_for_activate.select(host, &value_for_activate)
+                                    group_value_for_activate.select(action_cx, &value_for_activate)
                                 else {
                                     return;
                                 };
                                 if let Some(handler) = on_value_change_for_activate.as_ref() {
-                                    handler(host, action_cx, next);
+                                    handler(action_cx, next);
                                 }
                             }));
                         }
@@ -2047,33 +2042,29 @@ fn render_dropdown_submenu_entries<H: UiHost>(
                                 child_models_for_item.clone();
                             cx.key_prepend_on_key_down_for(
                                 item_id,
-                                Arc::new(move |host, acx, down| {
+                                Arc::new(move |focus_cx, down| {
                                     use fret_core::KeyCode;
 
                                     if down.repeat {
                                         return false;
                                     }
 
-                                    let is_child_open = host
-                                        .models_mut()
-                                        .read(
+                                    let is_child_open = focus_cx
+                                        .read_model(
                                             &child_models_for_close.open_value,
                                             |v| v.is_some(),
                                         )
-                                        .ok()
                                         .unwrap_or(false);
 
                                     if down.key == KeyCode::Escape {
                                         if is_child_open {
                                             menu::sub::close_and_restore_trigger(
-                                                host,
-                                                acx,
+                                                focus_cx,
                                                 &child_models_for_close,
                                             );
                                         } else {
                                             menu::sub::close_and_restore_trigger(
-                                                host,
-                                                acx,
+                                                focus_cx,
                                                 &current_models_for_close,
                                             );
                                         }
@@ -2094,14 +2085,12 @@ fn render_dropdown_submenu_entries<H: UiHost>(
 
                                     if is_child_open {
                                         menu::sub::close_and_restore_trigger(
-                                            host,
-                                            acx,
+                                            focus_cx,
                                             &child_models_for_close,
                                         );
                                     } else {
                                         menu::sub::close_and_restore_trigger(
-                                            host,
-                                            acx,
+                                            focus_cx,
                                             &current_models_for_close,
                                         );
                                     }
@@ -2270,14 +2259,14 @@ fn render_dropdown_submenu_entries<H: UiHost>(
                                     trailing_hit_width.unwrap_or(Px(28.0));
                                 let inline_end_pad = row_padding_logical.right;
                                 cx.pressable_add_on_pointer_down(Arc::new(
-                                    move |host, acx, down| {
+                                    move |pointer_cx, down| {
                                         if down.button
                                             != fret_core::MouseButton::Left
                                         {
                                             return PressablePointerDownResult::Continue;
                                         }
 
-                                        let bounds = host.bounds();
+                                        let bounds = pointer_cx.bounds();
                                         let is_hit = match dir {
                                             crate::direction::LayoutDirection::Ltr => {
                                                 let threshold_x =
@@ -2294,21 +2283,19 @@ fn render_dropdown_submenu_entries<H: UiHost>(
                                             }
                                         };
                                         if is_hit {
-                                            host.record_pending_command_dispatch_source(
-                                                acx,
+                                            pointer_cx.record_pending_command_dispatch_source(
                                                 &trailing_cmd,
                                                 fret_ui::action::ActivateReason::Pointer,
                                             );
-                                            host.dispatch_command(
-                                                Some(acx.window),
+                                            pointer_cx.dispatch_command(
                                                 trailing_cmd.clone(),
+                                                fret_ui::action::ActivateReason::Pointer,
                                             );
                                             if close_menu {
-                                                let _ = host
-                                                    .models_mut()
-                                                    .update(&open, |v| *v = false);
+                                                let _ = pointer_cx
+                                                    .update_model(&open, |v| *v = false);
                                             }
-                                            host.request_redraw(acx.window);
+                                            pointer_cx.request_redraw();
                                             return PressablePointerDownResult::SkipDefaultAndStopPropagation;
                                         }
                                         PressablePointerDownResult::Continue
@@ -2431,8 +2418,8 @@ fn render_dropdown_submenu_entries<H: UiHost>(
     rows
 }
 
-fn render_dropdown_submenu_panel_tree<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn render_dropdown_submenu_panel_tree(
+    cx: &mut ElementContext<'_>,
     entries: Vec<DropdownMenuEntry>,
     open_value: Arc<str>,
     geometry: menu::sub::MenuSubmenuGeometry,
@@ -2656,8 +2643,8 @@ fn render_dropdown_submenu_panel_tree<H: UiHost>(
     }
 }
 
-fn menu_structural_group<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn menu_structural_group(
+    cx: &mut ElementContext<'_>,
     role: fret_core::SemanticsRole,
     children: Vec<AnyElement>,
 ) -> AnyElement {
@@ -2738,8 +2725,8 @@ fn estimated_menu_text_width(text: &str, font_size: Px) -> Px {
     Px(font_size.0 * ems.max(0.0))
 }
 
-fn estimated_menu_panel_width_for_entries<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn estimated_menu_panel_width_for_entries(
+    cx: &mut ElementContext<'_>,
     entries: &[DropdownMenuEntry],
     theme: &ThemeSnapshot,
     font_size: Px,
@@ -2758,8 +2745,8 @@ fn estimated_menu_panel_width_for_entries<H: UiHost>(
         Px(0.0)
     };
 
-    fn add_entries<H: UiHost>(
-        cx: &mut ElementContext<'_, H>,
+    fn add_entries(
+        cx: &mut ElementContext<'_>,
         out_max: &mut f32,
         entries: &[DropdownMenuEntry],
         theme: &ThemeSnapshot,
@@ -2891,8 +2878,8 @@ enum CheckableIndicatorKind {
     RadioDot,
 }
 
-fn checkable_menu_row_children<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn checkable_menu_row_children(
+    cx: &mut ElementContext<'_>,
     label: Arc<str>,
     leading: Option<AnyElement>,
     leading_icon: Option<IconId>,
@@ -3080,8 +3067,8 @@ fn checkable_menu_row_children<H: UiHost>(
     ]
 }
 
-fn submenu_chevron_inline_end_text<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn submenu_chevron_inline_end_text(
+    cx: &mut ElementContext<'_>,
     fg: fret_core::Color,
     _font_size: Px,
     _font_line_height: Px,
@@ -3116,9 +3103,9 @@ fn submenu_chevron_inline_end_text<H: UiHost>(
     )
 }
 
-fn menu_icon_slot<H: UiHost, B>(cx: &mut ElementContext<'_, H>, element: B) -> AnyElement
+fn menu_icon_slot<B>(cx: &mut ElementContext<'_>, element: B) -> AnyElement
 where
-    B: IntoUiElement<H>,
+    B: IntoUiElement,
 {
     cx.flex(
         FlexProps {
@@ -3140,7 +3127,7 @@ where
     )
 }
 
-fn menu_icon_slot_empty<H: UiHost>(cx: &mut ElementContext<'_, H>) -> AnyElement {
+fn menu_icon_slot_empty(cx: &mut ElementContext<'_>) -> AnyElement {
     cx.flex(
         FlexProps {
             layout: {
@@ -3239,7 +3226,7 @@ impl DropdownMenu {
     /// Default typed root constructor for the common uncontrolled dropdown-menu authoring path.
     ///
     /// This stores the internal `open` model at the root call site and starts closed.
-    pub fn uncontrolled<H: UiHost>(cx: &mut ElementContext<'_, H>) -> Self {
+    pub fn uncontrolled(cx: &mut ElementContext<'_>) -> Self {
         Self::new_controllable(cx, None, false)
     }
 
@@ -3247,8 +3234,8 @@ impl DropdownMenu {
     ///
     /// Note: If `open` is `None`, the internal model is stored in element state at the call site.
     /// Call this from a stable subtree (key the parent node if needed).
-    pub fn new_controllable<H: UiHost>(
-        cx: &mut ElementContext<'_, H>,
+    pub fn new_controllable(
+        cx: &mut ElementContext<'_>,
         open: Option<Model<bool>>,
         default_open: bool,
     ) -> Self {
@@ -3363,17 +3350,17 @@ impl DropdownMenu {
     ///
     /// This keeps the root authoring surface on a typed builder lane while still lowering into the
     /// existing `build_parts(...)` path at the final landing seam.
-    pub fn compose<H: UiHost>(self) -> DropdownMenuComposition<H> {
+    pub fn compose(self) -> DropdownMenuComposition {
         DropdownMenuComposition::new(self)
     }
 
     /// Host-bound builder-first helper that late-lands the trigger at the root call site.
     #[track_caller]
-    pub fn build<H: UiHost, I>(
+    pub fn build<I>(
         self,
-        cx: &mut ElementContext<'_, H>,
-        trigger: impl IntoUiElement<H>,
-        entries: impl FnOnce(&mut ElementContext<'_, H>) -> I,
+        cx: &mut ElementContext<'_>,
+        trigger: impl IntoUiElement,
+        entries: impl FnOnce(&mut ElementContext<'_>) -> I,
     ) -> AnyElement
     where
         I: IntoIterator<Item = DropdownMenuEntry>,
@@ -3387,12 +3374,12 @@ impl DropdownMenu {
     /// `DropdownMenuTrigger` and `DropdownMenuContent` parts (and to attach content placement
     /// options in a shadcn-like location).
     #[track_caller]
-    pub fn build_parts<H: UiHost, I>(
+    pub fn build_parts<I>(
         self,
-        cx: &mut ElementContext<'_, H>,
-        trigger: impl IntoUiElement<H>,
+        cx: &mut ElementContext<'_>,
+        trigger: impl IntoUiElement,
         content: impl Into<DropdownMenuContent>,
-        entries: impl FnOnce(&mut ElementContext<'_, H>) -> I,
+        entries: impl FnOnce(&mut ElementContext<'_>) -> I,
     ) -> AnyElement
     where
         I: IntoIterator<Item = DropdownMenuEntry>,
@@ -3402,12 +3389,12 @@ impl DropdownMenu {
     }
 
     #[track_caller]
-    pub fn into_element_parts<H: UiHost, I>(
+    pub fn into_element_parts<I>(
         self,
-        cx: &mut ElementContext<'_, H>,
-        trigger: impl FnOnce(&mut ElementContext<'_, H>) -> DropdownMenuTrigger,
+        cx: &mut ElementContext<'_>,
+        trigger: impl FnOnce(&mut ElementContext<'_>) -> DropdownMenuTrigger,
         content: impl Into<DropdownMenuContent>,
-        entries: impl FnOnce(&mut ElementContext<'_, H>) -> I,
+        entries: impl FnOnce(&mut ElementContext<'_>) -> I,
     ) -> AnyElement
     where
         I: IntoIterator<Item = DropdownMenuEntry>,
@@ -3417,11 +3404,11 @@ impl DropdownMenu {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost, I>(
+    pub fn into_element<I>(
         self,
-        cx: &mut ElementContext<'_, H>,
-        trigger: impl FnOnce(&mut ElementContext<'_, H>) -> AnyElement,
-        entries: impl FnOnce(&mut ElementContext<'_, H>) -> I,
+        cx: &mut ElementContext<'_>,
+        trigger: impl FnOnce(&mut ElementContext<'_>) -> AnyElement,
+        entries: impl FnOnce(&mut ElementContext<'_>) -> I,
     ) -> AnyElement
     where
         I: IntoIterator<Item = DropdownMenuEntry>,
@@ -3526,7 +3513,7 @@ impl DropdownMenu {
             let focus_last_on_open_for_trigger_arrow_keys = focus_last_on_open.clone();
             cx.key_on_key_down_for(
                 trigger_id,
-                Arc::new(move |host, _acx, down| {
+                Arc::new(move |focus_cx, down| {
                     if disabled {
                         return false;
                     }
@@ -3540,19 +3527,16 @@ impl DropdownMenu {
                         _ => return false,
                     };
 
-                    let is_open = host
-                        .models_mut()
-                        .read(&open_for_trigger_arrow_keys, |v| *v)
-                        .ok()
+                    let is_open = focus_cx
+                        .read_model(&open_for_trigger_arrow_keys, |v| *v)
                         .unwrap_or(false);
 
                     if !is_open {
-                        let _ = host
-                            .models_mut()
-                            .update(&focus_last_on_open_for_trigger_arrow_keys, |v| {
+                        let _ = focus_cx
+                            .update_model(&focus_last_on_open_for_trigger_arrow_keys, |v| {
                                 *v = focus_last;
                             });
-                        let _ = host.models_mut().update(&open_for_trigger_arrow_keys, |v| *v = true);
+                        let _ = focus_cx.update_model(&open_for_trigger_arrow_keys, |v| *v = true);
                         return true;
                     }
 
@@ -3564,7 +3548,7 @@ impl DropdownMenu {
                     let Some(target) = target else {
                         return false;
                     };
-                    host.request_focus(target);
+                    focus_cx.request_focus(target);
                     true
                 }),
             );
@@ -3583,13 +3567,11 @@ impl DropdownMenu {
             let open_for_trigger_activate = self.open.clone();
             cx.pressable_on_activate_for(
                 trigger_id,
-                Arc::new(move |host, _acx, _reason| {
+                Arc::new(move |action_cx, _reason| {
                     if disabled {
                         return;
                     }
-                    let _ = host
-                        .models_mut()
-                        .update(&open_for_trigger_activate, |v| *v = !*v);
+                    let _ = action_cx.update_model(&open_for_trigger_activate, |v| *v = !*v);
                 }),
             );
             let overlay_root_name = menu::dropdown_menu_root_name(overlay_id);
@@ -4001,8 +3983,8 @@ impl DropdownMenu {
                                                         last_item_focus_id: Rc<Cell<Option<GlobalElementId>>>,
                                                     }
 
-                                                    fn render_entries<H: UiHost>(
-                                                        cx: &mut ElementContext<'_, H>,
+                                                    fn render_entries(
+                                                        cx: &mut ElementContext<'_>,
                                                         entries: Vec<DropdownMenuEntry>,
                                                         item_ix: &mut usize,
                                                         env: &RenderEnv,
@@ -4176,19 +4158,15 @@ impl DropdownMenu {
                                                                         let on_checked_change_for_activate =
                                                                             on_checked_change.clone();
                                                                         cx.pressable_on_activate(Arc::new(
-                                                                            move |host, action_cx, _reason| {
+                                                                            move |action_cx, _reason| {
                                                                                 let next =
                                                                                     checked_for_activate
-                                                                                        .toggle(host);
+                                                                                        .toggle(action_cx);
                                                                                 if let Some(handler) =
                                                                                     on_checked_change_for_activate
                                                                                         .as_ref()
                                                                                 {
-                                                                                    handler(
-                                                                                        host,
-                                                                                        action_cx,
-                                                                                        next,
-                                                                                    );
+                                                                                    handler(action_cx, next);
                                                                                 }
                                                                             },
                                                                         ));
@@ -4338,9 +4316,9 @@ impl DropdownMenu {
                                                                         let on_value_change_for_activate =
                                                                             on_value_change.clone();
                                                                         cx.pressable_on_activate(Arc::new(
-                                                                            move |host, action_cx, _reason| {
+                                                                            move |action_cx, _reason| {
                                                                                 let Some(next) = group_value_for_activate
-                                                                                    .select(host, &value_for_activate)
+                                                                                    .select(action_cx, &value_for_activate)
                                                                                 else {
                                                                                     return;
                                                                                 };
@@ -4348,11 +4326,7 @@ impl DropdownMenu {
                                                                                     on_value_change_for_activate
                                                                                         .as_ref()
                                                                                 {
-                                                                                    handler(
-                                                                                        host,
-                                                                                        action_cx,
-                                                                                        next,
-                                                                                    );
+                                                                                    handler(action_cx, next);
                                                                                 }
                                                                             },
                                                                         ));
@@ -4723,7 +4697,7 @@ impl DropdownMenu {
                                                                             row_padding_logical.right;
                                                                         cx.pressable_add_on_pointer_down(
                                                                             Arc::new(
-                                                                                move |host, acx, down| {
+                                                                                move |pointer_cx, down| {
                                                                                     if down.button
                                                                                         != fret_core::MouseButton::Left
                                                                                     {
@@ -4731,7 +4705,7 @@ impl DropdownMenu {
                                                                                     }
 
                                                                                     let bounds =
-                                                                                        host.bounds();
+                                                                                        pointer_cx.bounds();
                                                                                     let is_hit = match dir {
                                                                                         crate::direction::LayoutDirection::Ltr => {
                                                                                             let threshold_x = bounds.size.width.0
@@ -4746,23 +4720,21 @@ impl DropdownMenu {
                                                                                         }
                                                                                     };
                                                                                     if is_hit {
-                                                                                        host.record_pending_command_dispatch_source(
-                                                                                            acx,
+                                                                                        pointer_cx.record_pending_command_dispatch_source(
                                                                                             &trailing_cmd,
                                                                                             fret_ui::action::ActivateReason::Pointer,
                                                                                         );
-                                                                                        host.dispatch_command(
-                                                                                            Some(acx.window),
+                                                                                        pointer_cx.dispatch_command(
                                                                                             trailing_cmd.clone(),
+                                                                                            fret_ui::action::ActivateReason::Pointer,
                                                                                         );
                                                                                         if close_menu {
-                                                                                            let _ = host
-                                                                                                .models_mut()
-                                                                                                .update(&open, |v| {
+                                                                                            let _ = pointer_cx
+                                                                                                .update_model(&open, |v| {
                                                                                                     *v = false;
                                                                                                 });
                                                                                         }
-                                                                                        host.request_redraw(acx.window);
+                                                                                        pointer_cx.request_redraw();
                                                                                         return PressablePointerDownResult::SkipDefaultAndStopPropagation;
                                                                                     }
                                                                                     PressablePointerDownResult::Continue
@@ -4975,7 +4947,7 @@ impl DropdownMenu {
                         Arc::new({
                             let first_item_focus_id = first_item_focus_id.clone();
                             let last_item_focus_id = last_item_focus_id.clone();
-                            move |host, _cx, it| {
+                            move |focus_cx, it| {
                                 if it.repeat {
                                     return false;
                                 }
@@ -4984,14 +4956,14 @@ impl DropdownMenu {
                                         let Some(target) = first_item_focus_id.get() else {
                                             return false;
                                         };
-                                        host.request_focus(target);
+                                        focus_cx.request_focus(target);
                                         true
                                     }
                                     fret_core::KeyCode::ArrowUp => {
                                         let Some(target) = last_item_focus_id.get() else {
                                             return false;
                                         };
-                                        host.request_focus(target);
+                                        focus_cx.request_focus(target);
                                         true
                                     }
                                     _ => false,
@@ -5227,22 +5199,22 @@ impl DropdownMenu {
 }
 
 /// Recipe-level builder for composing a dropdown menu from shadcn-style parts.
-type DropdownMenuDeferredEntries<H> =
-    Box<dyn FnOnce(&mut ElementContext<'_, H>) -> Vec<DropdownMenuEntry> + 'static>;
+type DropdownMenuDeferredEntries =
+    Box<dyn FnOnce(&mut ElementContext<'_>) -> Vec<DropdownMenuEntry> + 'static>;
 
-enum DropdownMenuCompositionEntries<H: UiHost> {
+enum DropdownMenuCompositionEntries {
     Eager(Vec<DropdownMenuEntry>),
-    Deferred(DropdownMenuDeferredEntries<H>),
+    Deferred(DropdownMenuDeferredEntries),
 }
 
-pub struct DropdownMenuComposition<H: UiHost, TTrigger = DropdownMenuTrigger> {
+pub struct DropdownMenuComposition<TTrigger = DropdownMenuTrigger> {
     menu: DropdownMenu,
     trigger: Option<TTrigger>,
     content: DropdownMenuContent,
-    entries: Option<DropdownMenuCompositionEntries<H>>,
+    entries: Option<DropdownMenuCompositionEntries>,
 }
 
-impl<H: UiHost, TTrigger> std::fmt::Debug for DropdownMenuComposition<H, TTrigger> {
+impl<TTrigger> std::fmt::Debug for DropdownMenuComposition<TTrigger> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("DropdownMenuComposition")
             .field("menu", &self.menu)
@@ -5253,7 +5225,7 @@ impl<H: UiHost, TTrigger> std::fmt::Debug for DropdownMenuComposition<H, TTrigge
     }
 }
 
-impl<H: UiHost> DropdownMenuComposition<H> {
+impl DropdownMenuComposition {
     pub fn new(menu: DropdownMenu) -> Self {
         Self {
             menu,
@@ -5264,11 +5236,11 @@ impl<H: UiHost> DropdownMenuComposition<H> {
     }
 }
 
-impl<H: UiHost, TTrigger> DropdownMenuComposition<H, TTrigger> {
+impl<TTrigger> DropdownMenuComposition<TTrigger> {
     pub fn trigger<TNextTrigger>(
         self,
         trigger: TNextTrigger,
-    ) -> DropdownMenuComposition<H, TNextTrigger> {
+    ) -> DropdownMenuComposition<TNextTrigger> {
         DropdownMenuComposition {
             menu: self.menu,
             trigger: Some(trigger),
@@ -5291,16 +5263,16 @@ impl<H: UiHost, TTrigger> DropdownMenuComposition<H, TTrigger> {
 
     pub fn entries_with(
         mut self,
-        entries: impl FnOnce(&mut ElementContext<'_, H>) -> Vec<DropdownMenuEntry> + 'static,
+        entries: impl FnOnce(&mut ElementContext<'_>) -> Vec<DropdownMenuEntry> + 'static,
     ) -> Self {
         self.entries = Some(DropdownMenuCompositionEntries::Deferred(Box::new(entries)));
         self
     }
 
     #[track_caller]
-    pub fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement
     where
-        TTrigger: IntoUiElement<H>,
+        TTrigger: IntoUiElement,
     {
         let trigger = self
             .trigger
@@ -5323,12 +5295,12 @@ impl<H: UiHost, TTrigger> DropdownMenuComposition<H, TTrigger> {
     }
 }
 
-impl<H: UiHost, TTrigger> IntoUiElement<H> for DropdownMenuComposition<H, TTrigger>
+impl<TTrigger> IntoUiElement for DropdownMenuComposition<TTrigger>
 where
-    TTrigger: IntoUiElement<H>,
+    TTrigger: IntoUiElement,
 {
     #[track_caller]
-    fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         DropdownMenuComposition::into_element(self, cx)
     }
 }
@@ -5343,7 +5315,6 @@ mod tests {
     use crate::button::{Button, ButtonSize, ButtonVariant};
     use crate::card::Card;
     use crate::direction::LayoutDirection;
-    use fret_app::App;
     use fret_core::{
         AppWindowId, Event, KeyCode, Modifiers, MouseButtons, PathCommand, Point, PointerEvent,
         PointerType, Rect, SvgId, SvgService, TextOverflow, TextWrap,
@@ -5351,6 +5322,7 @@ mod tests {
     use fret_core::{PathConstraints, PathId, PathMetrics, PathService, PathStyle};
     use fret_core::{Px, SemanticsRole, Size as CoreSize};
     use fret_core::{TextBlobId, TextConstraints, TextMetrics, TextService};
+    use fret_runtime::Application;
     use fret_runtime::{Effect, FrameId};
     use fret_ui::UiTree;
     use fret_ui::element::{AnyElement, ElementKind, PressableA11y};
@@ -5405,7 +5377,7 @@ mod tests {
     #[test]
     fn dropdown_menu_label_element_uses_shared_menu_group_text_role() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             CoreSize::new(Px(240.0), Px(96.0)),
@@ -5484,7 +5456,7 @@ mod tests {
     #[test]
     fn dropdown_menu_submenu_chevron_tracks_inline_end_direction() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             CoreSize::new(Px(200.0), Px(120.0)),
@@ -5527,7 +5499,7 @@ mod tests {
     #[test]
     fn dropdown_menu_trigger_build_push_ui_accepts_late_landed_child() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             CoreSize::new(Px(200.0), Px(120.0)),
@@ -5555,8 +5527,8 @@ mod tests {
         use fret_core::MouseButton;
 
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
 
@@ -5580,7 +5552,7 @@ mod tests {
             "dropdown-menu-build-parts",
             |cx| {
                 let trigger_id = trigger_id.clone();
-                let trigger: DropdownMenuTriggerBuild<App, _> =
+                let trigger: DropdownMenuTriggerBuild<_> =
                     DropdownMenuTrigger::build(cx.pressable_with_id_props(move |cx, _st, id| {
                         trigger_id.set(Some(id));
                         let props = PressableProps {
@@ -5649,7 +5621,7 @@ mod tests {
     #[test]
     fn dropdown_menu_new_controllable_uses_controlled_model_when_provided() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             CoreSize::new(Px(200.0), Px(120.0)),
@@ -5666,7 +5638,7 @@ mod tests {
     #[test]
     fn dropdown_menu_new_controllable_multiple_instances_do_not_share_open_model() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             CoreSize::new(Px(200.0), Px(120.0)),
@@ -5683,7 +5655,7 @@ mod tests {
     #[test]
     fn dropdown_menu_uncontrolled_multiple_instances_do_not_share_open_model() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             CoreSize::new(Px(200.0), Px(120.0)),
@@ -5699,7 +5671,7 @@ mod tests {
 
     #[test]
     fn dropdown_menu_portal_wraps_content_config() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let open = app.models_mut().insert(false);
 
         let content = DropdownMenuPortal::new(DropdownMenuContent::new().side_offset(Px(9.0)));
@@ -5711,7 +5683,7 @@ mod tests {
     #[test]
     fn dropdown_menu_checkable_row_attaches_foreground_to_existing_root() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             CoreSize::new(Px(240.0), Px(120.0)),
@@ -5768,7 +5740,7 @@ mod tests {
     #[test]
     fn dropdown_menu_new_controllable_applies_default_open() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             CoreSize::new(Px(200.0), Px(120.0)),
@@ -5850,7 +5822,7 @@ mod tests {
     #[test]
     fn estimated_menu_panel_width_grows_for_explicit_shortcut() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             CoreSize::new(Px(320.0), Px(200.0)),
@@ -5898,7 +5870,7 @@ mod tests {
     #[test]
     fn estimated_menu_panel_width_grows_for_submenu_chevron() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             CoreSize::new(Px(320.0), Px(200.0)),
@@ -6005,8 +5977,8 @@ mod tests {
     }
 
     fn render_frame(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn fret_core::UiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -6060,8 +6032,8 @@ mod tests {
     #[test]
     fn dropdown_menu_item_action_payload_records_pending_payload() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(false);
@@ -6164,8 +6136,8 @@ mod tests {
     #[test]
     fn dropdown_menu_submenu_item_action_payload_records_pending_payload() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(false);
@@ -6300,8 +6272,8 @@ mod tests {
     #[test]
     fn dropdown_menu_checkbox_item_from_checked_emits_on_checked_change() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(false);
@@ -6313,17 +6285,15 @@ mod tests {
         );
         let mut services = FakeServices;
 
-        let build_entries = |app: &App| {
+        let build_entries = |app: &Application| {
             let checked_now = app.models().get_copied(&checked).unwrap_or(false);
             let checked_for_cb = checked.clone();
             let change_count_for_cb = change_count.clone();
             vec![DropdownMenuEntry::CheckboxItem(
                 DropdownMenuCheckboxItem::from_checked(checked_now, "Status Bar")
-                    .on_checked_change(move |host, _action_cx, next| {
-                        let _ = host
-                            .models_mut()
-                            .update(&checked_for_cb, |value| *value = next);
-                        let _ = host.models_mut().update(&change_count_for_cb, |value| {
+                    .on_checked_change(move |action_cx, next| {
+                        let _ = action_cx.update_model(&checked_for_cb, |value| *value = next);
+                        let _ = action_cx.update_model(&change_count_for_cb, |value| {
                             *value = value.saturating_add(1)
                         });
                     })
@@ -6422,8 +6392,8 @@ mod tests {
     #[test]
     fn dropdown_menu_radio_group_from_value_emits_on_value_change() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(false);
@@ -6435,7 +6405,7 @@ mod tests {
         );
         let mut services = FakeServices;
 
-        let build_entries = |app: &App| {
+        let build_entries = |app: &Application| {
             let selected_now = app
                 .models()
                 .read(&selected, |value| value.clone())
@@ -6445,11 +6415,10 @@ mod tests {
             let change_count_for_cb = change_count.clone();
             vec![DropdownMenuEntry::RadioGroup(
                 DropdownMenuRadioGroup::from_value(selected_now)
-                    .on_value_change(move |host, _action_cx, next| {
-                        let _ = host
-                            .models_mut()
-                            .update(&selected_for_cb, |value| *value = Some(next));
-                        let _ = host.models_mut().update(&change_count_for_cb, |value| {
+                    .on_value_change(move |action_cx, next| {
+                        let _ =
+                            action_cx.update_model(&selected_for_cb, |value| *value = Some(next));
+                        let _ = action_cx.update_model(&change_count_for_cb, |value| {
                             *value = value.saturating_add(1)
                         });
                     })
@@ -6555,8 +6524,8 @@ mod tests {
     #[test]
     fn dropdown_menu_test_id_prefix_derives_content_and_item_ids() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(true);
@@ -6566,8 +6535,8 @@ mod tests {
         );
         let mut services = FakeServices;
 
-        let render = |ui: &mut UiTree<App>,
-                      app: &mut App,
+        let render = |ui: &mut UiTree,
+                      app: &mut Application,
                       services: &mut FakeServices,
                       open: Model<bool>| {
             let next_frame = FrameId(app.frame_id().0.saturating_add(1));
@@ -6636,8 +6605,8 @@ mod tests {
     }
 
     fn render_frame_capture_submenu_models(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn fret_core::UiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -6715,8 +6684,8 @@ mod tests {
     }
 
     fn render_frame_capture_trigger_id(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn fret_core::UiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -6778,8 +6747,8 @@ mod tests {
     }
 
     fn render_frame_focusable_trigger(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn fret_core::UiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -6792,8 +6761,8 @@ mod tests {
     }
 
     fn render_frame_focusable_trigger_with_disabled(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn fret_core::UiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -6852,8 +6821,8 @@ mod tests {
     }
 
     fn render_frame_focusable_trigger_capture_id(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn fret_core::UiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -6922,8 +6891,8 @@ mod tests {
 
     fn render_frame_capture_trigger_id_with_direction(
         dir: LayoutDirection,
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn fret_core::UiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -7026,8 +6995,8 @@ mod tests {
     fn dropdown_menu_align_start_respects_direction_provider() {
         fn run(dir: LayoutDirection) -> (Rect, Rect) {
             let window = AppWindowId::default();
-            let mut app = App::new();
-            let mut ui: UiTree<App> = UiTree::new();
+            let mut app = Application::new();
+            let mut ui: UiTree = UiTree::new();
             ui.set_window(window);
 
             let bounds = Rect::new(
@@ -7102,8 +7071,8 @@ mod tests {
     }
 
     fn render_frame_clipped_surface(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn fret_core::UiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -7169,8 +7138,8 @@ mod tests {
     }
 
     fn render_frame_with_dismiss_handler(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn fret_core::UiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -7222,8 +7191,8 @@ mod tests {
     }
 
     fn render_frame_with_underlay(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn fret_core::UiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -7329,8 +7298,8 @@ mod tests {
     }
 
     fn render_frame_with_unfocusable_underlay_non_modal(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn fret_core::UiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -7431,8 +7400,8 @@ mod tests {
     #[test]
     fn dropdown_menu_items_have_collection_position_metadata_excluding_separators() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(false);
@@ -7514,8 +7483,8 @@ mod tests {
     #[test]
     fn dropdown_menu_disabled_focusable_item_semantics_are_focusable_not_invokable() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(false);
@@ -7584,8 +7553,8 @@ mod tests {
     #[test]
     fn dropdown_menu_portal_escapes_overflow_clip_ancestor() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(false);
@@ -7653,8 +7622,8 @@ mod tests {
     #[test]
     fn dropdown_menu_opens_on_arrow_down_from_focused_trigger() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(false);
@@ -7714,8 +7683,8 @@ mod tests {
     #[test]
     fn dropdown_menu_opens_on_mouse_down_and_does_not_toggle_on_mouse_up() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(false);
@@ -7798,8 +7767,8 @@ mod tests {
     #[test]
     fn dropdown_menu_disabled_blocks_arrow_key_open_from_trigger() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(false);
@@ -7867,8 +7836,8 @@ mod tests {
     #[test]
     fn dropdown_menu_disabled_hides_content_even_when_open_model_true() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(true);
@@ -7912,8 +7881,8 @@ mod tests {
         use fret_core::MouseButton;
 
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(false);
@@ -7928,7 +7897,7 @@ mod tests {
 
         let dismiss_calls = Arc::new(AtomicUsize::new(0));
         let dismiss_calls_for_handler = dismiss_calls.clone();
-        let handler: OnDismissRequest = Arc::new(move |_host, _action_cx, req| {
+        let handler: OnDismissRequest = Arc::new(move |_action_cx, req| {
             dismiss_calls_for_handler.fetch_add(1, Ordering::SeqCst);
             req.prevent_default();
         });
@@ -7991,8 +7960,8 @@ mod tests {
     #[test]
     fn dropdown_menu_trigger_controls_menu_content_when_open() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(false);
@@ -8122,19 +8091,39 @@ mod tests {
             .find(|n| n.role == SemanticsRole::Menu)
             .expect("menu content semantics node");
 
+        let overlay_id = OverlayController::stack_snapshot_for_window(&ui, &mut app, window)
+            .topmost_popover
+            .expect("expected popover overlay to be active");
+        let overlay_root_name = menu::dropdown_menu_root_name(overlay_id);
+        let expected_content_element = fret_ui::elements::with_element_cx(
+            &mut app,
+            window,
+            bounds,
+            "dropdown-menu-trigger",
+            |cx| menu::content_panel::menu_content_semantics_id(cx, &overlay_root_name),
+        );
+        let actual_content_element = ui.debug_node_element(menu_content.id);
+        let expected_content_node =
+            fret_ui::elements::node_for_element(&mut app, window, expected_content_element);
+        let identity_stats = ui.debug_stats();
+
         assert!(
             trigger_sem.controls.contains(&menu_content.id),
-            "expected trigger to control menu content; controls={:?} content={:?}",
+            "expected trigger to control menu content; controls={:?} content={:?} expected_element={:?} actual_element={:?} expected_node={:?} duplicate_live={}",
             trigger_sem.controls,
-            menu_content.id
+            menu_content.id,
+            expected_content_element,
+            actual_content_element,
+            expected_content_node,
+            identity_stats.identity_resolve_index_duplicate_live,
         );
     }
 
     #[test]
     fn dropdown_menu_part_trigger_keeps_authored_button_semantics_when_avatar_is_nested_child() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         crate::shadcn_themes::apply_shadcn_new_york(
@@ -8239,8 +8228,8 @@ mod tests {
         use fret_core::MouseButton;
 
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(false);
@@ -8323,8 +8312,8 @@ mod tests {
         use fret_core::MouseButton;
 
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(false);
@@ -8397,8 +8386,8 @@ mod tests {
     #[test]
     fn dropdown_menu_escape_closes_and_restores_trigger_focus() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(false);
@@ -8493,8 +8482,8 @@ mod tests {
     #[test]
     fn dropdown_menu_arrow_down_moves_focus_into_menu_when_already_open() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(true);
@@ -8571,8 +8560,8 @@ mod tests {
     #[test]
     fn dropdown_menu_arrow_up_opens_and_focuses_last_item() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(false);
@@ -8651,8 +8640,8 @@ mod tests {
         use fret_core::MouseButton;
 
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(false);
@@ -8767,8 +8756,8 @@ mod tests {
         use fret_core::MouseButton;
 
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(false);
@@ -8947,8 +8936,8 @@ mod tests {
         use fret_core::MouseButton;
 
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(false);
@@ -9074,8 +9063,8 @@ mod tests {
         use fret_core::MouseButton;
 
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(false);
@@ -9155,8 +9144,8 @@ mod tests {
         use fret_ui_kit::declarative::transition::ticks_60hz_for_duration;
 
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         crate::shadcn_themes::apply_shadcn_new_york(
@@ -9284,8 +9273,8 @@ mod tests {
         use fret_core::MouseButton;
 
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(false);
@@ -9301,7 +9290,7 @@ mod tests {
             Rc::new(Cell::new(None));
         let dismiss_calls = Arc::new(AtomicUsize::new(0));
         let dismiss_calls_for_hook = dismiss_calls.clone();
-        let dismiss_hook: OnDismissRequest = Arc::new(move |_host, _cx, _req| {
+        let dismiss_hook: OnDismissRequest = Arc::new(move |_action_cx, _req| {
             dismiss_calls_for_hook.fetch_add(1, Ordering::SeqCst);
         });
 
@@ -9435,8 +9424,8 @@ mod tests {
         use std::time::Duration;
 
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(false);
@@ -9739,8 +9728,8 @@ mod tests {
         use std::time::Duration;
 
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(false);
@@ -9970,8 +9959,8 @@ mod tests {
         use std::time::Duration;
 
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(false);
@@ -10313,8 +10302,8 @@ mod tests {
     #[test]
     fn dropdown_menu_submenu_opens_on_arrow_right_without_pointer_move() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(false);
@@ -10396,8 +10385,8 @@ mod tests {
     #[test]
     fn dropdown_menu_submenu_items_propagate_test_ids() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(false);
@@ -10484,8 +10473,8 @@ mod tests {
     #[test]
     fn dropdown_menu_nested_submenu_opens_on_arrow_right_and_keeps_test_ids() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(false);
@@ -10606,8 +10595,8 @@ mod tests {
         use std::time::Duration;
 
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(false);

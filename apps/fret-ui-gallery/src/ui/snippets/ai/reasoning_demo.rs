@@ -23,9 +23,9 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
         .test_id("ui-ai-reasoning-start-streaming")
         .on_activate(cx.actions().listen({
             let streaming = streaming.clone();
-            move |host, action_cx| {
-                let _ = host.models_mut().update(&streaming, |v| *v = true);
-                host.notify(action_cx);
+            move |host| {
+                let _ = host.update_model(&streaming, |v| *v = true);
+                host.notify();
             }
         }))
         .into_element(cx);
@@ -36,9 +36,9 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
         .test_id("ui-ai-reasoning-stop-streaming")
         .on_activate(cx.actions().listen({
             let streaming = streaming.clone();
-            move |host, action_cx| {
-                let _ = host.models_mut().update(&streaming, |v| *v = false);
-                host.notify(action_cx);
+            move |host| {
+                let _ = host.update_model(&streaming, |v| *v = false);
+                host.notify();
             }
         }))
         .into_element(cx);

@@ -6,7 +6,7 @@ use fret_runtime::{ActionId, CommandId, Model};
 use fret_ui::element::{
     AnyElement, CrossAlign, FlexProps, LayoutStyle, Length, MainAlign, PressableProps,
 };
-use fret_ui::{ElementContext, Theme, ThemeSnapshot, UiHost};
+use fret_ui::{ElementContext, Theme, ThemeSnapshot};
 use fret_ui_headless::boolean_control::{
     checkbox_checked_state_from_optional_bool, checkbox_toggle_optional_bool,
 };
@@ -219,8 +219,8 @@ impl Checkbox {
     ///
     /// Note: If `checked` is `None`, the internal model is stored in element state at the call site.
     /// Call this from a stable subtree (key the parent node if needed).
-    pub fn new_controllable<H: UiHost>(
-        cx: &mut ElementContext<'_, H>,
+    pub fn new_controllable(
+        cx: &mut ElementContext<'_>,
         checked: Option<Model<bool>>,
         default_checked: bool,
     ) -> Self {
@@ -232,8 +232,8 @@ impl Checkbox {
     /// Creates a checkbox with a controlled/uncontrolled optional-bool model.
     ///
     /// This is shadcn-friendly ergonomics for representing an "unset/indeterminate" value.
-    pub fn new_optional_controllable<H: UiHost>(
-        cx: &mut ElementContext<'_, H>,
+    pub fn new_optional_controllable(
+        cx: &mut ElementContext<'_>,
         checked: Option<Model<Option<bool>>>,
         default_checked: Option<bool>,
     ) -> Self {
@@ -247,8 +247,8 @@ impl Checkbox {
     ///
     /// Note: If `checked` is `None`, the internal model is stored in element state at the call site.
     /// Call this from a stable subtree (key the parent node if needed).
-    pub fn new_tristate_controllable<H: UiHost>(
-        cx: &mut ElementContext<'_, H>,
+    pub fn new_tristate_controllable(
+        cx: &mut ElementContext<'_>,
         checked: Option<Model<CheckedState>>,
         default_checked: CheckedState,
     ) -> Self {
@@ -338,7 +338,7 @@ impl Checkbox {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         cx.scope(|cx| {
             let checked = self.checked;
             let aria_invalid = self.aria_invalid;
@@ -597,7 +597,7 @@ impl Checkbox {
                     ..Default::default()
                 };
 
-                let children = move |cx: &mut ElementContext<'_, H>| {
+                let children = move |cx: &mut ElementContext<'_>| {
                     if !is_on {
                         return Vec::new();
                     }
@@ -649,13 +649,11 @@ impl Checkbox {
     }
 }
 
-pub fn checkbox<H: UiHost, M: IntoBoolModel>(model: M) -> impl IntoUiElement<H> + use<H, M> {
+pub fn checkbox<M: IntoBoolModel>(model: M) -> impl IntoUiElement + use<M> {
     Checkbox::new(model)
 }
 
-pub fn checkbox_opt<H: UiHost, M: IntoOptionalBoolModel>(
-    model: M,
-) -> impl IntoUiElement<H> + use<H, M> {
+pub fn checkbox_opt<M: IntoOptionalBoolModel>(model: M) -> impl IntoUiElement + use<M> {
     Checkbox::new_optional(model)
 }
 
@@ -667,12 +665,12 @@ mod tests {
     use std::rc::Rc;
     use std::time::Duration;
 
-    use fret_app::App;
     use fret_core::{
         AppWindowId, Modifiers, MouseButton, PathCommand, PathConstraints, PathId, PathMetrics,
         PathService, PathStyle, Point, Px, Rect, Scene, Size as CoreSize, SvgId, SvgService,
         TextBlobId, TextConstraints, TextMetrics, TextService,
     };
+    use fret_runtime::Application;
     use fret_runtime::{
         CommandId, CommandMeta, CommandScope, Effect, FrameId,
         WindowCommandActionAvailabilityService, WindowCommandEnabledService,
@@ -742,8 +740,8 @@ mod tests {
     #[test]
     fn checkbox_toggles_model_on_click_and_exposes_checked_semantics() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let bounds = Rect::new(
@@ -824,8 +822,8 @@ mod tests {
     #[test]
     fn checkbox_checked_value_exposes_semantics_without_model() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let bounds = Rect::new(
@@ -874,8 +872,8 @@ mod tests {
     #[test]
     fn checkbox_required_exposes_required_semantics() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let bounds = Rect::new(
@@ -918,8 +916,8 @@ mod tests {
     #[test]
     fn checkbox_aria_invalid_exposes_invalid_semantics() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let bounds = Rect::new(
@@ -962,8 +960,8 @@ mod tests {
     #[test]
     fn checkbox_tristate_indeterminate_toggles_to_checked() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let bounds = Rect::new(
@@ -1027,8 +1025,8 @@ mod tests {
     #[test]
     fn checkbox_optional_none_is_indeterminate_and_toggles_to_checked() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let bounds = Rect::new(
@@ -1129,8 +1127,8 @@ mod tests {
     #[test]
     fn checkbox_does_not_toggle_on_enter_key() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let bounds = Rect::new(
@@ -1182,8 +1180,8 @@ mod tests {
     #[test]
     fn checkbox_toggles_on_space_key() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let bounds = Rect::new(
@@ -1235,8 +1233,8 @@ mod tests {
     #[test]
     fn field_label_click_toggles_registered_control() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let bounds = Rect::new(
@@ -1332,8 +1330,8 @@ mod tests {
     #[test]
     fn field_label_click_mirrors_checkbox_action_sequence() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let bounds = Rect::new(
@@ -1463,8 +1461,8 @@ mod tests {
     #[test]
     fn checkbox_does_not_shrink_when_horizontally_constrained() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         // Constrain the row so flex shrink would otherwise squeeze fixed-size affordances.
@@ -1537,8 +1535,8 @@ mod tests {
     #[test]
     fn command_gating_checkbox_is_disabled_by_window_command_enabled_service() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let checked = app.models_mut().insert(false);
@@ -1592,8 +1590,8 @@ mod tests {
     #[test]
     fn command_gating_checkbox_ignores_derived_widget_action_availability_snapshot() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let checked = app.models_mut().insert(false);
@@ -1655,8 +1653,8 @@ mod tests {
     #[test]
     fn command_gating_checkbox_respects_window_command_gating_enabled_override_when_present() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let checked = app.models_mut().insert(false);
@@ -1748,8 +1746,8 @@ mod tests {
     #[test]
     fn checkbox_focus_ring_tweens_in_and_out_like_a_transition() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         crate::shadcn_themes::apply_shadcn_new_york(
@@ -1770,8 +1768,8 @@ mod tests {
         let always_paint_out: Rc<Cell<Option<bool>>> = Rc::new(Cell::new(None));
 
         fn render_frame(
-            ui: &mut UiTree<App>,
-            app: &mut App,
+            ui: &mut UiTree,
+            app: &mut Application,
             services: &mut dyn fret_core::UiServices,
             window: AppWindowId,
             bounds: Rect,

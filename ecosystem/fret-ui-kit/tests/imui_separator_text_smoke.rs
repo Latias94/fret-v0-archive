@@ -1,10 +1,9 @@
 #![cfg(feature = "imui")]
 
-use fret_ui::UiHost;
 use fret_ui_kit::imui::{SeparatorTextOptions, UiWriterImUiFacadeExt};
 
 #[allow(dead_code)]
-fn separator_text_api_compiles<H: UiHost>(ui: &mut impl UiWriterImUiFacadeExt<H>) {
+fn separator_text_api_compiles<H>(ui: &mut impl UiWriterImUiFacadeExt<H>) {
     ui.separator_text("General");
     ui.separator_text_with_options(
         "Advanced",

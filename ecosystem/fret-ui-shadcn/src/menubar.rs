@@ -8,7 +8,7 @@ use fret_core::{
 };
 use fret_icons::{IconId, ids};
 use fret_runtime::{CommandId, Model, WindowCommandGatingSnapshot};
-use fret_ui::action::{ActionCx, UiActionHost};
+use fret_ui::action::{ActionCx, FocusActionCx};
 use fret_ui::element::{
     AnyElement, ContainerProps, CrossAlign, Elements, FlexProps, InsetStyle, LayoutStyle, Length,
     MainAlign, Overflow, PositionStyle, PressableA11y, PressableProps, RovingFlexProps,
@@ -16,7 +16,7 @@ use fret_ui::element::{
 };
 use fret_ui::elements::GlobalElementId;
 use fret_ui::overlay_placement::{Align, Side};
-use fret_ui::{ElementContext, Theme, ThemeSnapshot, UiHost};
+use fret_ui::{ElementContext, Theme, ThemeSnapshot};
 use fret_ui_kit::declarative::action_hooks::ActionHooksExt as _;
 use fret_ui_kit::declarative::chrome::control_chrome_pressable_with_id_props;
 use fret_ui_kit::declarative::collection_semantics::CollectionSemanticsExt as _;
@@ -87,8 +87,8 @@ struct MenubarRovingMetadata {
 }
 
 impl MenubarRovingMetadata {
-    fn from_entries<H: UiHost>(
-        cx: &ElementContext<'_, H>,
+    fn from_entries(
+        cx: &ElementContext<'_>,
         gating: &WindowCommandGatingSnapshot,
         entries: &[MenubarEntry],
         align_leading_icons: bool,
@@ -114,15 +114,15 @@ impl MenubarRovingMetadata {
     }
 }
 
-struct MenubarRovingMetadataBuilder<'a, 'cx, H: UiHost> {
-    cx: &'a ElementContext<'cx, H>,
+struct MenubarRovingMetadataBuilder<'a, 'cx> {
+    cx: &'a ElementContext<'cx>,
     gating: &'a WindowCommandGatingSnapshot,
     labels: Vec<Arc<str>>,
     disabled: Vec<bool>,
     has_leading_slot: bool,
 }
 
-impl<H: UiHost> MenubarRovingMetadataBuilder<'_, '_, H> {
+impl MenubarRovingMetadataBuilder<'_, '_> {
     fn extend(&mut self, entries: &[MenubarEntry]) {
         for entry in entries {
             match entry {
@@ -832,7 +832,7 @@ impl MenubarShortcut {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).snapshot();
         let fg = theme.color_token("muted-foreground");
         let font_size = theme.metric_token("font.size");
@@ -961,7 +961,7 @@ impl MenubarCheckboxItem {
     /// [`MenubarCheckboxItem::new`], the model update happens before the callback.
     pub fn on_checked_change(
         mut self,
-        f: impl Fn(&mut dyn UiActionHost, ActionCx, bool) + 'static,
+        f: impl for<'a> Fn(&mut ActionCx<'a>, bool) + 'static,
     ) -> Self {
         self.on_checked_change = Some(Arc::new(f));
         self
@@ -1037,7 +1037,7 @@ impl MenubarRadioGroup {
     /// [`MenubarRadioGroup::new`], the model update happens before the callback.
     pub fn on_value_change(
         mut self,
-        f: impl Fn(&mut dyn UiActionHost, ActionCx, Arc<str>) + 'static,
+        f: impl for<'a> Fn(&mut ActionCx<'a>, Arc<str>) + 'static,
     ) -> Self {
         self.on_value_change = Some(Arc::new(f));
         self
@@ -1243,7 +1243,7 @@ impl MenubarRadioItem {
     /// [`MenubarRadioItem::new`], the model update happens before the callback.
     pub fn on_value_change(
         mut self,
-        f: impl Fn(&mut dyn UiActionHost, ActionCx, Arc<str>) + 'static,
+        f: impl for<'a> Fn(&mut ActionCx<'a>, Arc<str>) + 'static,
     ) -> Self {
         self.on_value_change = Some(Arc::new(f));
         self
@@ -1296,8 +1296,8 @@ fn flatten_entries(into: &mut Vec<MenubarEntry>, entries: Vec<MenubarEntry>) {
     }
 }
 
-fn menu_row_children<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn menu_row_children(
+    cx: &mut ElementContext<'_>,
     label: Arc<str>,
     leading_icon: Option<IconId>,
     leading: Option<AnyElement>,
@@ -1433,9 +1433,9 @@ fn menu_row_children<H: UiHost>(
     vec![chrome].into()
 }
 
-fn menu_icon_slot<H: UiHost, B>(cx: &mut ElementContext<'_, H>, element: B) -> AnyElement
+fn menu_icon_slot<B>(cx: &mut ElementContext<'_>, element: B) -> AnyElement
 where
-    B: IntoUiElement<H>,
+    B: IntoUiElement,
 {
     cx.flex(
         FlexProps {
@@ -1457,7 +1457,7 @@ where
     )
 }
 
-fn menu_icon_slot_empty<H: UiHost>(cx: &mut ElementContext<'_, H>) -> AnyElement {
+fn menu_icon_slot_empty(cx: &mut ElementContext<'_>) -> AnyElement {
     cx.flex(
         FlexProps {
             layout: {
@@ -1478,8 +1478,8 @@ fn menu_icon_slot_empty<H: UiHost>(cx: &mut ElementContext<'_, H>) -> AnyElement
     )
 }
 
-fn submenu_chevron_inline_end_text<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn submenu_chevron_inline_end_text(
+    cx: &mut ElementContext<'_>,
     fg: Color,
     _text_style: TextStyle,
 ) -> AnyElement {
@@ -1611,7 +1611,7 @@ impl Menubar {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let direction = crate::direction::use_direction(cx, None);
         cx.scope(|cx| {
             let theme = Theme::global(&*cx.app).snapshot();
@@ -1768,13 +1768,13 @@ struct MenubarProviderState {
     disabled: bool,
 }
 
-fn menubar_disabled_in_scope<H: UiHost>(cx: &ElementContext<'_, H>) -> bool {
+fn menubar_disabled_in_scope(cx: &ElementContext<'_>) -> bool {
     cx.provided::<MenubarProviderState>()
         .is_some_and(|st| st.disabled)
 }
 
-fn menubar_label_element<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn menubar_label_element(
+    cx: &mut ElementContext<'_>,
     text: Arc<str>,
     inset: bool,
     pad_x: Px,
@@ -1796,10 +1796,10 @@ fn menubar_label_element<H: UiHost>(
 }
 
 #[track_caller]
-fn with_menubar_provider_state<H: UiHost, R>(
-    cx: &mut ElementContext<'_, H>,
+fn with_menubar_provider_state<R>(
+    cx: &mut ElementContext<'_>,
     disabled: bool,
-    f: impl FnOnce(&mut ElementContext<'_, H>) -> R,
+    f: impl FnOnce(&mut ElementContext<'_>) -> R,
 ) -> R {
     cx.provide(MenubarProviderState { disabled }, f)
 }
@@ -1972,7 +1972,7 @@ impl MenubarMenuEntries {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let group = cx.root_id();
         let MenubarMenuEntries {
             menu,
@@ -2027,7 +2027,7 @@ impl MenubarMenuEntries {
                         keyboard_focus_last_on_open.clone();
                     cx.key_on_key_down_for(
                         trigger_id,
-                        Arc::new(move |host, _acx, down| {
+                        Arc::new(move |host: &mut FocusActionCx<'_>, down| {
                             if down.repeat {
                                 return false;
                             }
@@ -2039,17 +2039,15 @@ impl MenubarMenuEntries {
                             };
 
                             let is_open = host
-                                .models_mut()
-                                .read(&open_for_arrow_keys, |v| *v)
-                                .ok()
+                                .read_model(&open_for_arrow_keys, |v| *v)
                                 .unwrap_or(false);
 
                             if !is_open {
-                                let _ = host.models_mut().update(
+                                let _ = host.update_model(
                                     &keyboard_focus_last_on_open_for_arrow_keys,
                                     |v| *v = focus_last,
                                 );
-                                let _ = host.models_mut().update(&open_for_arrow_keys, |v| *v = true);
+                                let _ = host.update_model(&open_for_arrow_keys, |v| *v = true);
                                 return true;
                             }
 
@@ -2532,19 +2530,15 @@ impl MenubarMenuEntries {
                                                                         let on_checked_change_for_activate =
                                                                             on_checked_change.clone();
                                                                         cx.pressable_add_on_activate(Arc::new(
-                                                                            move |host, action_cx, _reason| {
+                                                                            move |action_cx, _reason| {
                                                                                 let next =
                                                                                     checked_for_activate
-                                                                                        .toggle(host);
+                                                                                        .toggle(action_cx);
                                                                                 if let Some(handler) =
                                                                                     on_checked_change_for_activate
                                                                                         .as_ref()
                                                                                 {
-                                                                                    handler(
-                                                                                        host,
-                                                                                        action_cx,
-                                                                                        next,
-                                                                                    );
+                                                                                    handler(action_cx, next);
                                                                                 }
                                                                             },
                                                                         ));
@@ -2555,10 +2549,9 @@ impl MenubarMenuEntries {
                                                                             let group_active_for_activate =
                                                                                 group_active.clone();
                                                                             cx.pressable_add_on_activate(
-                                                                                Arc::new(move |host, _cx, _reason| {
-                                                                                    let _ = host
-                                                                                        .models_mut()
-                                                                                        .update(&group_active_for_activate, |v| *v = None);
+                                                                                Arc::new(move |action_cx, _reason| {
+                                                                                    let _ = action_cx
+                                                                                        .update_model(&group_active_for_activate, |v| *v = None);
                                                                                 }),
                                                                             );
                                                                         }
@@ -2736,11 +2729,11 @@ impl MenubarMenuEntries {
                                                                         let on_value_change_for_activate =
                                                                             on_value_change.clone();
                                                                         cx.pressable_add_on_activate(Arc::new(
-                                                                            move |host, action_cx, _reason| {
+                                                                            move |action_cx, _reason| {
                                                                                 let Some(next) =
                                                                                     group_value_for_activate
                                                                                         .select(
-                                                                                            host,
+                                                                                            action_cx,
                                                                                             &value_for_activate,
                                                                                         )
                                                                                 else {
@@ -2750,11 +2743,7 @@ impl MenubarMenuEntries {
                                                                                     on_value_change_for_activate
                                                                                         .as_ref()
                                                                                 {
-                                                                                    handler(
-                                                                                        host,
-                                                                                        action_cx,
-                                                                                        next,
-                                                                                    );
+                                                                                    handler(action_cx, next);
                                                                                 }
                                                                             },
                                                                         ));
@@ -2765,10 +2754,9 @@ impl MenubarMenuEntries {
                                                                             let group_active_for_activate =
                                                                                 group_active.clone();
                                                                             cx.pressable_add_on_activate(
-                                                                                Arc::new(move |host, _cx, _reason| {
-                                                                                    let _ = host
-                                                                                        .models_mut()
-                                                                                        .update(&group_active_for_activate, |v| *v = None);
+                                                                                Arc::new(move |action_cx, _reason| {
+                                                                                    let _ = action_cx
+                                                                                        .update_model(&group_active_for_activate, |v| *v = None);
                                                                                 }),
                                                                             );
                                                                         }
@@ -3025,10 +3013,9 @@ impl MenubarMenuEntries {
                                                                             let group_active_for_activate =
                                                                                 group_active.clone();
                                                                             cx.pressable_add_on_activate(
-                                                                                Arc::new(move |host, _cx, _reason| {
-                                                                                    let _ = host
-                                                                                        .models_mut()
-                                                                                        .update(&group_active_for_activate, |v| *v = None);
+                                                                                Arc::new(move |action_cx, _reason| {
+                                                                                    let _ = action_cx
+                                                                                        .update_model(&group_active_for_activate, |v| *v = None);
                                                                                 }),
                                                                             );
                                                                         }
@@ -3209,10 +3196,9 @@ impl MenubarMenuEntries {
                                                                     let group_active_for_activate =
                                                                         group_active.clone();
                                                                     cx.pressable_add_on_activate(
-                                                                        Arc::new(move |host, _cx, _reason| {
-                                                                            let _ = host
-                                                                                .models_mut()
-                                                                                .update(&group_active_for_activate, |v| *v = None);
+                                                                        Arc::new(move |action_cx, _reason| {
+                                                                            let _ = action_cx
+                                                                                .update_model(&group_active_for_activate, |v| *v = None);
                                                                         }),
                                                                     );
 
@@ -3590,19 +3576,15 @@ impl MenubarMenuEntries {
                                                                                         on_checked_change.clone();
                                                                                     cx.pressable_add_on_activate(
                                                                                         Arc::new(
-                                                                                            move |host, action_cx, _reason| {
+                                                                                            move |action_cx, _reason| {
                                                                                                 let next =
                                                                                                     checked_for_activate
-                                                                                                        .toggle(host);
+                                                                                                        .toggle(action_cx);
                                                                                                 if let Some(handler) =
                                                                                                     on_checked_change_for_activate
                                                                                                         .as_ref()
                                                                                                 {
-                                                                                                    handler(
-                                                                                                        host,
-                                                                                                        action_cx,
-                                                                                                        next,
-                                                                                                    );
+                                                                                                    handler(action_cx, next);
                                                                                                 }
                                                                                             },
                                                                                         ),
@@ -3613,10 +3595,9 @@ impl MenubarMenuEntries {
                                                                                     cx.pressable_set_bool(&open, false);
                                                                                     let group_active_for_activate = group_active.clone();
                                                                                     cx.pressable_add_on_activate(
-                                                                                        Arc::new(move |host, _cx, _reason| {
-                                                                                            let _ = host
-                                                                                                .models_mut()
-                                                                                                .update(&group_active_for_activate, |v| *v = None);
+                                                                                        Arc::new(move |action_cx, _reason| {
+                                                                                            let _ = action_cx
+                                                                                                .update_model(&group_active_for_activate, |v| *v = None);
                                                                                         }),
                                                                                     );
                                                                                 }
@@ -3770,11 +3751,11 @@ impl MenubarMenuEntries {
                                                                                         on_value_change.clone();
                                                                                     cx.pressable_add_on_activate(
                                                                                         Arc::new(
-                                                                                            move |host, action_cx, _reason| {
+                                                                                            move |action_cx, _reason| {
                                                                                                 let Some(next) =
                                                                                                     group_value_for_activate
                                                                                                         .select(
-                                                                                                            host,
+                                                                                                            action_cx,
                                                                                                             &value_for_activate,
                                                                                                         )
                                                                                                 else {
@@ -3784,11 +3765,7 @@ impl MenubarMenuEntries {
                                                                                                     on_value_change_for_activate
                                                                                                         .as_ref()
                                                                                                 {
-                                                                                                    handler(
-                                                                                                        host,
-                                                                                                        action_cx,
-                                                                                                        next,
-                                                                                                    );
+                                                                                                    handler(action_cx, next);
                                                                                                 }
                                                                                             },
                                                                                         ),
@@ -3799,10 +3776,9 @@ impl MenubarMenuEntries {
                                                                                     cx.pressable_set_bool(&open, false);
                                                                                     let group_active_for_activate = group_active.clone();
                                                                                     cx.pressable_add_on_activate(
-                                                                                        Arc::new(move |host, _cx, _reason| {
-                                                                                            let _ = host
-                                                                                                .models_mut()
-                                                                                                .update(&group_active_for_activate, |v| *v = None);
+                                                                                        Arc::new(move |action_cx, _reason| {
+                                                                                            let _ = action_cx
+                                                                                                .update_model(&group_active_for_activate, |v| *v = None);
                                                                                         }),
                                                                                     );
                                                                                 }
@@ -3969,10 +3945,9 @@ impl MenubarMenuEntries {
                                                                                     let group_active_for_activate =
                                                                                         group_active.clone();
                                                                                     cx.pressable_add_on_activate(
-                                                                                        Arc::new(move |host, _cx, _reason| {
-                                                                                            let _ = host
-                                                                                                .models_mut()
-                                                                                                .update(&group_active_for_activate, |v| *v = None);
+                                                                                        Arc::new(move |action_cx, _reason| {
+                                                                                            let _ = action_cx
+                                                                                                .update_model(&group_active_for_activate, |v| *v = None);
                                                                                         }),
                                                                                     );
                                                                                 }
@@ -4231,13 +4206,13 @@ impl MenubarMenuEntries {
 mod tests {
     use super::*;
 
-    use fret_app::App;
     use fret_core::{
         AppWindowId, Modifiers, MouseButton, MouseButtons, Point, Rect, TextBlobId,
         TextConstraints, TextMetrics, TextOverflow, TextService, TextWrap,
     };
     use fret_core::{PathCommand, SvgId, SvgService};
     use fret_core::{PathConstraints, PathId, PathMetrics, PathService, PathStyle};
+    use fret_runtime::Application;
     use fret_runtime::{Effect, FrameId, WindowPendingActionPayloadService};
     use fret_ui::tree::UiTree;
     use fret_ui_kit::primitives::focus_scope::OnOpenAutoFocus;
@@ -4294,7 +4269,7 @@ mod tests {
     #[test]
     fn menubar_label_element_uses_shared_menu_group_text_role() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             fret_core::Size::new(Px(240.0), Px(96.0)),
@@ -4375,8 +4350,8 @@ mod tests {
     #[test]
     fn menubar_test_id_prefix_derives_item_ids_when_open() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
 
@@ -4427,8 +4402,8 @@ mod tests {
     #[test]
     fn menubar_root_shell_matches_shadcn_h9_height() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
 
@@ -4447,7 +4422,7 @@ mod tests {
     #[test]
     fn menubar_row_attaches_inherited_foreground_without_wrapper() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             fret_core::Size::new(Px(240.0), Px(120.0)),
@@ -4510,7 +4485,7 @@ mod tests {
     #[test]
     fn menubar_submenu_chevron_tracks_inline_end_direction() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             fret_core::Size::new(Px(200.0), Px(120.0)),
@@ -4649,8 +4624,8 @@ mod tests {
     }
 
     fn render_frame(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn fret_core::UiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -4659,8 +4634,8 @@ mod tests {
     }
 
     fn render_frame_with_entries(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn fret_core::UiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -4688,8 +4663,8 @@ mod tests {
     #[test]
     fn menubar_item_action_payload_records_pending_payload() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
 
@@ -4810,8 +4785,8 @@ mod tests {
     #[test]
     fn menubar_submenu_item_action_payload_records_pending_payload() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
 
@@ -4962,8 +4937,8 @@ mod tests {
     #[test]
     fn menubar_disabled_item_skips_roving_focus_and_suppresses_action_state() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
 
@@ -5134,8 +5109,8 @@ mod tests {
     }
 
     fn render_frame_with_test_id_prefix(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn fret_core::UiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -5172,8 +5147,8 @@ mod tests {
     }
 
     fn render_frame_with_disabled(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn fret_core::UiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -5208,8 +5183,8 @@ mod tests {
     }
 
     fn render_frame_with_open_auto_focus(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn fret_core::UiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -5244,8 +5219,8 @@ mod tests {
     }
 
     fn render_frame_with_dismiss_handler(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn fret_core::UiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -5280,8 +5255,8 @@ mod tests {
     }
 
     fn render_frame_with_underlay(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn fret_core::UiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -5347,8 +5322,8 @@ mod tests {
     }
 
     fn render_frame_with_underlay_and_dismiss_handler(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn fret_core::UiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -5416,8 +5391,8 @@ mod tests {
     }
 
     fn render_frame_with_submenu(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn fret_core::UiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -5456,8 +5431,8 @@ mod tests {
     }
 
     fn render_frame_with_underlay_and_submenu(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn fret_core::UiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -5524,8 +5499,8 @@ mod tests {
     #[test]
     fn menubar_checkbox_item_from_checked_emits_on_checked_change() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
 
@@ -5536,17 +5511,15 @@ mod tests {
             fret_core::Size::new(Px(360.0), Px(240.0)),
         );
 
-        let build_entries = |app: &App| {
+        let build_entries = |app: &Application| {
             let checked_now = app.models().get_copied(&checked).unwrap_or(false);
             let checked_for_cb = checked.clone();
             let change_count_for_cb = change_count.clone();
             vec![MenubarEntry::CheckboxItem(
                 MenubarCheckboxItem::from_checked(checked_now, "Status Bar").on_checked_change(
-                    move |host, _action_cx, next| {
-                        let _ = host
-                            .models_mut()
-                            .update(&checked_for_cb, |value| *value = next);
-                        let _ = host.models_mut().update(&change_count_for_cb, |value| {
+                    move |host, next| {
+                        let _ = host.update_model(&checked_for_cb, |value| *value = next);
+                        let _ = host.update_model(&change_count_for_cb, |value| {
                             *value = value.saturating_add(1)
                         });
                     },
@@ -5647,8 +5620,8 @@ mod tests {
     #[test]
     fn menubar_radio_group_from_value_emits_on_value_change() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
 
@@ -5659,7 +5632,7 @@ mod tests {
             fret_core::Size::new(Px(360.0), Px(240.0)),
         );
 
-        let build_entries = |app: &App| {
+        let build_entries = |app: &Application| {
             let selected_now = app
                 .models()
                 .read(&selected, |value| value.clone())
@@ -5669,11 +5642,9 @@ mod tests {
             let change_count_for_cb = change_count.clone();
             vec![MenubarEntry::RadioGroup(
                 MenubarRadioGroup::from_value(selected_now)
-                    .on_value_change(move |host, _action_cx, next| {
-                        let _ = host
-                            .models_mut()
-                            .update(&selected_for_cb, |value| *value = Some(next));
-                        let _ = host.models_mut().update(&change_count_for_cb, |value| {
+                    .on_value_change(move |host, next| {
+                        let _ = host.update_model(&selected_for_cb, |value| *value = Some(next));
+                        let _ = host.update_model(&change_count_for_cb, |value| {
                             *value = value.saturating_add(1)
                         });
                     })
@@ -5780,8 +5751,8 @@ mod tests {
         use fret_runtime::Effect;
 
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
 
@@ -5876,8 +5847,8 @@ mod tests {
     #[test]
     fn menubar_disabled_hides_content_even_when_menu_open_model_true() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
 
@@ -5950,8 +5921,8 @@ mod tests {
     #[test]
     fn menubar_triggers_roving_moves_focus_with_arrow_keys() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
 
@@ -6005,8 +5976,8 @@ mod tests {
     #[test]
     fn menubar_opens_on_arrow_down_from_focused_trigger() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
 
@@ -6055,8 +6026,8 @@ mod tests {
     #[test]
     fn menubar_opens_on_arrow_up_from_focused_trigger_and_focuses_last_item() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
 
@@ -6105,8 +6076,8 @@ mod tests {
     #[test]
     fn menubar_keyboard_open_auto_focus_can_be_prevented() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
 
@@ -6117,7 +6088,7 @@ mod tests {
 
         let calls = Arc::new(AtomicUsize::new(0));
         let calls_for_handler = calls.clone();
-        let handler: OnOpenAutoFocus = Arc::new(move |_host, _action_cx, req| {
+        let handler: OnOpenAutoFocus = Arc::new(move |_action_cx, req| {
             calls_for_handler.fetch_add(1, Ordering::SeqCst);
             req.prevent_default();
         });
@@ -6168,8 +6139,8 @@ mod tests {
     #[test]
     fn menubar_pointer_open_focuses_content_not_first_item() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
 
@@ -6237,8 +6208,8 @@ mod tests {
     #[test]
     fn menubar_pointer_hover_hit_test_targets_menu_item() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         ui.set_debug_enabled(true);
         let mut services = FakeServices;
@@ -6409,8 +6380,8 @@ mod tests {
         }
 
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
 
@@ -6515,8 +6486,8 @@ mod tests {
     #[test]
     fn menubar_outside_press_click_through_closes_without_overriding_underlay_focus() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
 
@@ -6632,8 +6603,8 @@ mod tests {
     #[test]
     fn menubar_outside_press_can_be_prevented_via_dismiss_handler() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
 
@@ -6644,7 +6615,7 @@ mod tests {
 
         let dismiss_calls = Arc::new(AtomicUsize::new(0));
         let dismiss_calls_for_handler = dismiss_calls.clone();
-        let handler: OnDismissRequest = Arc::new(move |_host, _action_cx, req| {
+        let handler: OnDismissRequest = Arc::new(move |_action_cx, req| {
             dismiss_calls_for_handler.fetch_add(1, Ordering::SeqCst);
             req.prevent_default();
         });
@@ -6744,8 +6715,8 @@ mod tests {
     #[test]
     fn menubar_focus_outside_can_be_prevented_via_dismiss_handler() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
 
@@ -6760,7 +6731,7 @@ mod tests {
             Mutex<Option<fret_ui_kit::primitives::dismissable_layer::DismissReason>>,
         > = Arc::new(Mutex::new(None));
         let reason_cell_for_handler = reason_cell.clone();
-        let handler: OnDismissRequest = Arc::new(move |_host, _action_cx, req| {
+        let handler: OnDismissRequest = Arc::new(move |_action_cx, req| {
             if matches!(
                 req.reason,
                 fret_ui_kit::primitives::dismissable_layer::DismissReason::FocusOutside
@@ -6854,8 +6825,8 @@ mod tests {
     #[test]
     fn menubar_close_transition_remains_click_through() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
 
@@ -7016,8 +6987,8 @@ mod tests {
     #[test]
     fn menubar_items_have_collection_position_metadata_excluding_separators() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
 
@@ -7084,8 +7055,8 @@ mod tests {
     #[test]
     fn menubar_submenu_opens_on_arrow_right_and_closes_on_arrow_left_restoring_focus() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
 
@@ -7211,8 +7182,8 @@ mod tests {
         use fret_runtime::Effect;
 
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
 
@@ -7445,8 +7416,8 @@ mod tests {
         use fret_runtime::Effect;
 
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
 

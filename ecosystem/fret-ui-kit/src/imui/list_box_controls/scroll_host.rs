@@ -3,12 +3,12 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use fret_ui::element::{AnyElement, SemanticsDecoration};
-use fret_ui::{ElementContext, GlobalElementId, UiHost};
+use fret_ui::{ElementContext, GlobalElementId};
 
 use super::super::{ImUiFacade, ScrollOptions, containers::build_imui_children_with_focus};
 
-pub(in crate::imui::list_box_controls) fn list_box_scroll_host_element<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(in crate::imui::list_box_controls) fn list_box_scroll_host_element<H>(
+    cx: &mut ElementContext<'_>,
     build_focus: Option<Rc<Cell<Option<GlobalElementId>>>>,
     layout: crate::LayoutRefinement,
     mut scroll_options: ScrollOptions,

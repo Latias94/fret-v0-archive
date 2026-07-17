@@ -3,7 +3,7 @@ use super::*;
 #[test]
 fn roving_flex_arrow_keys_move_focus_and_update_selection() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -41,7 +41,7 @@ fn roving_flex_arrow_keys_move_focus_and_update_selection() {
             vec![cx.roving_flex(props, |cx| {
                 let values = values.clone();
                 let model = model.clone();
-                cx.roving_on_navigate(Arc::new(|_host, _cx, it| {
+                cx.roving_on_navigate(Arc::new(|_cx, it| {
                     use crate::action::RovingNavigateResult;
                     use fret_core::KeyCode;
 
@@ -80,14 +80,12 @@ fn roving_flex_arrow_keys_move_focus_and_update_selection() {
 
                     RovingNavigateResult::Handled { target }
                 }));
-                cx.roving_on_active_change(Arc::new(move |host, _cx, idx| {
+                cx.roving_on_active_change(Arc::new(move |action_cx, idx| {
                     let Some(value) = values.get(idx).cloned() else {
                         return;
                     };
                     let next = Some(value);
-                    let _ = host
-                        .models_mut()
-                        .update(&model, |v: &mut Option<Arc<str>>| *v = next);
+                    let _ = action_cx.update_model(&model, |v: &mut Option<Arc<str>>| *v = next);
                 }));
 
                 let mut make = |label: &'static str| {
@@ -132,7 +130,7 @@ fn roving_flex_arrow_keys_move_focus_and_update_selection() {
 #[test]
 fn roving_flex_collects_items_under_pointer_regions() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -170,7 +168,7 @@ fn roving_flex_collects_items_under_pointer_regions() {
             vec![cx.roving_flex(props, |cx| {
                 let values = values.clone();
                 let model = model.clone();
-                cx.roving_on_navigate(Arc::new(|_host, _cx, it| {
+                cx.roving_on_navigate(Arc::new(|_cx, it| {
                     use crate::action::RovingNavigateResult;
                     use fret_core::KeyCode;
 
@@ -183,14 +181,12 @@ fn roving_flex_collects_items_under_pointer_regions() {
                     let next = (current + 1) % it.len;
                     RovingNavigateResult::Handled { target: Some(next) }
                 }));
-                cx.roving_on_active_change(Arc::new(move |host, _cx, idx| {
+                cx.roving_on_active_change(Arc::new(move |action_cx, idx| {
                     let Some(value) = values.get(idx).cloned() else {
                         return;
                     };
                     let next = Some(value);
-                    let _ = host
-                        .models_mut()
-                        .update(&model, |v: &mut Option<Arc<str>>| *v = next);
+                    let _ = action_cx.update_model(&model, |v: &mut Option<Arc<str>>| *v = next);
                 }));
 
                 let mut make = |label: &'static str| {
@@ -234,7 +230,7 @@ fn roving_flex_collects_items_under_pointer_regions() {
 #[test]
 fn roving_flex_treats_descendant_focus_as_active_item() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -265,7 +261,7 @@ fn roving_flex_treats_descendant_focus_as_active_item() {
             };
 
             vec![cx.roving_flex(props, |cx| {
-                cx.roving_on_navigate(Arc::new(|_host, _cx, it| {
+                cx.roving_on_navigate(Arc::new(|_cx, it| {
                     use crate::action::RovingNavigateResult;
                     use fret_core::KeyCode;
 
@@ -336,7 +332,7 @@ fn roving_flex_treats_descendant_focus_as_active_item() {
 #[test]
 fn roving_flex_typeahead_hook_can_choose_target_index() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -368,7 +364,7 @@ fn roving_flex_typeahead_hook_can_choose_target_index() {
 
             vec![cx.roving_flex(props, |cx| {
                 cx.roving_on_typeahead(Arc::new(
-                    |_host, _cx, it| {
+                    |_cx, it| {
                         if it.input == 'c' { Some(2) } else { None }
                     },
                 ));

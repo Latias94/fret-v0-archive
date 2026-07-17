@@ -10,13 +10,12 @@ use fret_core::{Axis, Color, Corners, Edges, Px, SemanticsCheckedState, Semantic
 use fret_icons::IconId;
 use fret_runtime::{ActionId, Model};
 use fret_ui::action::OnActivate;
-use fret_ui::action::UiActionHostExt as _;
 use fret_ui::element::{
     AnyElement, ContainerProps, CrossAlign, FlexProps, Length, MainAlign, Overflow,
     PointerRegionProps, PressableA11y, PressableProps, SvgIconProps,
 };
 use fret_ui::elements::ElementContext;
-use fret_ui::{Invalidation, Theme, UiHost};
+use fret_ui::{Invalidation, Theme};
 use fret_ui_kit::command::ElementCommandGatingExt as _;
 use fret_ui_kit::declarative::action_hooks::ActionHooksExt as _;
 use fret_ui_kit::{
@@ -203,7 +202,7 @@ impl IconButton {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         cx.scope(|cx| {
             cx.pressable_with_id_props(|cx, st, pressable_id| {
                 let action_enabled = self
@@ -294,7 +293,7 @@ impl IconButton {
                     props.layout.size.width = Length::Fill;
                     props.layout.size.height = Length::Fill;
                     cx.pointer_region(props, |cx| {
-                        cx.pointer_region_on_pointer_down(Arc::new(|_host, _cx, _down| false));
+                        cx.pointer_region_on_pointer_down(Arc::new(|_action_cx, _down| false));
 
                         let focus_visible =
                             fret_ui::focus_visible::is_focus_visible(&mut *cx.app, Some(cx.window));
@@ -522,7 +521,7 @@ impl IconToggleButton {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         cx.scope(|cx| {
             cx.pressable_with_id_props(|cx, st, pressable_id| {
                 let enabled = !self.disabled;
@@ -534,19 +533,19 @@ impl IconToggleButton {
 
                 let checked_model_for_toggle = self.checked.clone();
                 let user_activate = self.on_activate.clone();
-                cx.pressable_add_on_activate(Arc::new(move |host, action_cx, reason| {
+                cx.pressable_add_on_activate(Arc::new(move |action_cx, reason| {
                     if enabled {
-                        let _ = host.update_model(&checked_model_for_toggle, |v| *v = !*v);
-                        host.request_redraw(action_cx.window);
+                        let _ = action_cx.update_model(&checked_model_for_toggle, |v| *v = !*v);
+                        action_cx.request_redraw();
                     }
                     if enabled
                         && action_enabled
                         && let Some(action) = action.as_ref()
                     {
-                        crate::foundation::action::dispatch_action(host, action_cx, reason, action);
+                        crate::foundation::action::dispatch_action(action_cx, reason, action);
                     }
                     if let Some(h) = user_activate.as_ref() {
-                        h(host, action_cx, reason);
+                        h(action_cx, reason);
                     }
                 }));
 
@@ -624,7 +623,7 @@ impl IconToggleButton {
                     props.layout.size.width = Length::Fill;
                     props.layout.size.height = Length::Fill;
                     cx.pointer_region(props, |cx| {
-                        cx.pointer_region_on_pointer_down(Arc::new(|_host, _cx, _down| false));
+                        cx.pointer_region_on_pointer_down(Arc::new(|_action_cx, _down| false));
 
                         let focus_visible =
                             fret_ui::focus_visible::is_focus_visible(&mut *cx.app, Some(cx.window));
@@ -735,8 +734,8 @@ struct IconButtonCornerRuntime {
     spring: SpringAnimator,
 }
 
-fn resolved_icon_toggle_button_shapes<H: UiHost>(
-    cx: &ElementContext<'_, H>,
+fn resolved_icon_toggle_button_shapes(
+    cx: &ElementContext<'_>,
     theme: &Theme,
     toggle: bool,
     override_shapes: Option<IconToggleButtonShapes>,
@@ -759,8 +758,8 @@ fn resolved_icon_toggle_button_shapes<H: UiHost>(
     IconToggleButtonShapes::new(base, pressed, checked)
 }
 
-fn animated_icon_button_corner_radii<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn animated_icon_button_corner_radii(
+    cx: &mut ElementContext<'_>,
     pressable_id: fret_ui::elements::GlobalElementId,
     now_frame: u64,
     pressed: bool,
@@ -878,8 +877,8 @@ fn apply_icon_button_style_overrides(
     colors
 }
 
-fn material_icon_button_chrome<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn material_icon_button_chrome(
+    cx: &mut ElementContext<'_>,
     size: IconButtonSizeTokens,
     corner_radii: Corners,
     background: Option<Color>,
@@ -899,8 +898,8 @@ fn material_icon_button_chrome<H: UiHost>(
     cx.container(props, move |_cx| children)
 }
 
-fn material_icon_button_content<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn material_icon_button_content(
+    cx: &mut ElementContext<'_>,
     size: IconButtonSizeTokens,
     mut icon: AnyElement,
     base_test_id: Option<&Arc<str>>,
@@ -932,12 +931,7 @@ fn material_icon_button_content<H: UiHost>(
     )
 }
 
-fn material_icon<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-    icon: &IconId,
-    size: Px,
-    color: Color,
-) -> AnyElement {
+fn material_icon(cx: &mut ElementContext<'_>, icon: &IconId, size: Px, color: Color) -> AnyElement {
     let svg = svg_source_for_icon(cx, icon);
 
     let mut props = SvgIconProps::new(svg);

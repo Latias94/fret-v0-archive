@@ -18,20 +18,20 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
     let react_preset = preset.clone();
     let react_dev = shadcn::Button::new("React Development")
         .variant(shadcn::ButtonVariant::Outline)
-        .on_activate(cx.actions().listen(move |host, action_cx| {
-            let _ = host.models_mut().update(&react_preset, |v| *v = 0);
-            host.notify(action_cx);
-            host.request_redraw(action_cx.window);
+        .on_activate(cx.actions().listen(move |host| {
+            let _ = host.update_model(&react_preset, |v| *v = 0);
+            host.notify();
+            host.request_redraw();
         }))
         .into_element(cx);
 
     let api_preset = preset.clone();
     let api_integration = shadcn::Button::new("API Integration")
         .variant(shadcn::ButtonVariant::Outline)
-        .on_activate(cx.actions().listen(move |host, action_cx| {
-            let _ = host.models_mut().update(&api_preset, |v| *v = 1);
-            host.notify(action_cx);
-            host.request_redraw(action_cx.window);
+        .on_activate(cx.actions().listen(move |host| {
+            let _ = host.update_model(&api_preset, |v| *v = 1);
+            host.notify();
+            host.request_redraw();
         }))
         .into_element(cx);
 

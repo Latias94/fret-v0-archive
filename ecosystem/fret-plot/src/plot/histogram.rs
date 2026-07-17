@@ -1,5 +1,3 @@
-#![cfg_attr(not(feature = "compat-retained-canvas"), allow(dead_code))]
-
 #[derive(Debug, Clone)]
 pub(crate) struct HistogramBins {
     pub(crate) x_min: f64,
@@ -9,10 +7,6 @@ pub(crate) struct HistogramBins {
 }
 
 impl HistogramBins {
-    pub(crate) fn len(&self) -> usize {
-        self.counts.len()
-    }
-
     pub(crate) fn is_empty(&self) -> bool {
         self.counts.is_empty()
     }

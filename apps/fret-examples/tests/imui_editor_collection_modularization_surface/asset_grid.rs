@@ -172,11 +172,11 @@ pub(super) fn assert_asset_grid_owner_split(
         "fn proof_collection_inline_rename_apply_cancel(",
         "proof_collection_commit_rename(",
         "use super::super::super::model_owner::ProofCollectionModelOwner;",
-        "ProofCollectionModelOwner::new(host.models_mut()).apply_inline_rename_commit(",
-        "ProofCollectionModelOwner::new(host.models_mut()).reject_inline_rename(",
-        "ProofCollectionModelOwner::new(host.models_mut()).cancel_inline_rename(",
+        "ProofCollectionModelOwner::new(action_cx.as_action()).apply_inline_rename_commit(",
+        "ProofCollectionModelOwner::new(action_cx.as_action()).reject_inline_rename(",
+        "ProofCollectionModelOwner::new(action_cx.as_action()).cancel_inline_rename(",
         "proof_collection_restore_focus_after_inline_rename(",
-        "host.request_redraw(action_cx.window);",
+        "action_cx.request_redraw();",
     ] {
         assert!(
             asset_grid_inline_rename_actions_source.contains(needle),

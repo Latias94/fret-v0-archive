@@ -3,8 +3,8 @@
 use std::sync::Arc;
 
 use fret_runtime::Model;
+use fret_ui::ElementContext;
 use fret_ui::element::AnyElement;
-use fret_ui::{ElementContext, UiHost};
 
 use crate::controls::{
     EditorTextCancelBehavior, EditorTextSelectionBehavior, MiniSearchBox, MiniSearchBoxOptions,
@@ -13,8 +13,8 @@ use crate::controls::{
 
 use super::super::InspectorPanelSearchAssistOptions;
 
-pub(super) fn inspector_panel_search_element<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn inspector_panel_search_element(
+    cx: &mut ElementContext<'_>,
     search: Model<String>,
     enabled: bool,
     search_test_id: Option<Arc<str>>,

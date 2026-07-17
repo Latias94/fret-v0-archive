@@ -14,6 +14,10 @@ use fret_platform::clipboard::{Clipboard, ClipboardError, ClipboardErrorKind};
 use arboard::{GetExtLinux as _, LinuxClipboardKind, SetExtLinux as _};
 
 pub struct NativeClipboard {
+    #[cfg(all(
+        not(target_arch = "wasm32"),
+        any(target_os = "windows", target_os = "macos", target_os = "linux")
+    ))]
     disabled: bool,
     #[cfg(all(
         not(target_arch = "wasm32"),
@@ -50,6 +54,10 @@ fn unavailable_error(message: impl Into<Option<String>>) -> ClipboardError {
     }
 }
 
+#[cfg(all(
+    not(target_arch = "wasm32"),
+    any(target_os = "windows", target_os = "macos", target_os = "linux")
+))]
 fn backend_error(message: impl Into<Option<String>>) -> ClipboardError {
     ClipboardError {
         kind: ClipboardErrorKind::BackendError,
@@ -89,7 +97,7 @@ impl NativeClipboard {
             any(target_os = "windows", target_os = "macos", target_os = "linux")
         )))]
         {
-            Self { disabled: false }
+            Self {}
         }
     }
 
@@ -110,7 +118,7 @@ impl NativeClipboard {
             any(target_os = "windows", target_os = "macos", target_os = "linux")
         )))]
         {
-            Self { disabled: true }
+            Self {}
         }
     }
 

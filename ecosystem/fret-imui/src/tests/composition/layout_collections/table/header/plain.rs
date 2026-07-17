@@ -11,7 +11,7 @@ fn table_plain_header_left_click_does_not_activate_or_click() {
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
 
@@ -26,7 +26,7 @@ fn table_plain_header_left_click_does_not_activate_or_click() {
         let clicked = clicked.clone();
         let activated = activated.clone();
         let deactivated = deactivated.clone();
-        move |cx: &mut ElementContext<'_, TestHost>| {
+        move |cx: &mut ElementContext<'_>| {
             crate::imui_raw(cx, |ui| {
                 let response = ui.table_with_options(
                     "imui-table-plain-header-left-click",
@@ -72,7 +72,7 @@ fn table_plain_header_left_click_does_not_activate_or_click() {
     );
     click_at(&mut ui, &mut app, &mut services, header);
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let _root = run_frame(
         &mut ui,
         &mut app,
@@ -98,7 +98,7 @@ fn table_plain_header_reports_context_menu_request_from_keyboard_without_clickin
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
 
@@ -114,7 +114,7 @@ fn table_plain_header_reports_context_menu_request_from_keyboard_without_clickin
     let render = {
         let requested = requested.clone();
         let clicked = clicked.clone();
-        move |cx: &mut ElementContext<'_, TestHost>| {
+        move |cx: &mut ElementContext<'_>| {
             crate::imui_raw(cx, |ui| {
                 let response = ui.table_with_options(
                     "imui-table-plain-header-keyboard-context-menu",
@@ -166,7 +166,7 @@ fn table_plain_header_reports_context_menu_request_from_keyboard_without_clickin
         Modifiers::default(),
     );
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let _root = run_frame(
         &mut ui,
         &mut app,
@@ -179,7 +179,7 @@ fn table_plain_header_reports_context_menu_request_from_keyboard_without_clickin
     assert!(requested.get());
     assert!(!clicked.get());
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let _root = run_frame(
         &mut ui,
         &mut app,
@@ -203,7 +203,7 @@ fn table_plain_header_reports_context_menu_request_from_keyboard_without_clickin
         },
     );
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let _root = run_frame(
         &mut ui,
         &mut app,

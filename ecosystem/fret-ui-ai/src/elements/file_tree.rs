@@ -7,13 +7,13 @@ use fret_core::{
 };
 use fret_icons::ids;
 use fret_runtime::Model;
-use fret_ui::action::{ActionCx, UiActionHost};
+use fret_ui::action::ActionCx;
 use fret_ui::element::{
     AnyElement, ContainerProps, LayoutStyle, Length, PressableA11y, PressableProps,
     VisualTransformProps,
 };
 use fret_ui::scroll::VirtualListScrollHandle;
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 use fret_ui_kit::declarative::chrome::control_chrome_pressable_with_id_props;
 use fret_ui_kit::declarative::icon as decl_icon;
 use fret_ui_kit::declarative::model_watch::ModelWatchExt as _;
@@ -26,11 +26,10 @@ use fret_ui_kit::{
 
 use crate::model::item_key_from_salted_external_id;
 
-pub type OnFileTreeSelect = Arc<dyn Fn(&mut dyn UiActionHost, ActionCx, Arc<str>) + 'static>;
+pub type OnFileTreeSelect = Arc<dyn for<'a> Fn(&mut ActionCx<'a>, Arc<str>) + 'static>;
 pub type OnFileTreeExpandedChange =
-    Arc<dyn Fn(&mut dyn UiActionHost, ActionCx, Arc<[Arc<str>]>) + 'static>;
-pub type OnFileTreeActionActivate =
-    Arc<dyn Fn(&mut dyn UiActionHost, ActionCx, Arc<str>) + 'static>;
+    Arc<dyn for<'a> Fn(&mut ActionCx<'a>, Arc<[Arc<str>]>) + 'static>;
+pub type OnFileTreeActionActivate = Arc<dyn for<'a> Fn(&mut ActionCx<'a>, Arc<str>) + 'static>;
 
 const FILE_TREE_ITEM_SALT: u64 = 0x6f2b_53d0_8a62_0d11;
 
@@ -268,10 +267,7 @@ impl FileTree {
         self
     }
 
-    fn resolve_expanded_model<H: UiHost>(
-        &self,
-        cx: &mut ElementContext<'_, H>,
-    ) -> Model<HashSet<Arc<str>>> {
+    fn resolve_expanded_model(&self, cx: &mut ElementContext<'_>) -> Model<HashSet<Arc<str>>> {
         if let Some(model) = self.expanded_paths.clone() {
             return model;
         }
@@ -280,7 +276,7 @@ impl FileTree {
         cx.local_model(move || seed)
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Arc::new(Theme::global(&*cx.app).clone());
 
         let expanded_model = self.resolve_expanded_model(cx);
@@ -594,7 +590,7 @@ impl FileTreeIcon {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         decl_icon::icon_with(cx, self.icon, Some(Px(16.0)), self.color)
     }
 }
@@ -609,7 +605,7 @@ impl FileTreeName {
         Self { name: name.into() }
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
 
         cx.text_props(fret_ui::element::TextProps {
@@ -647,8 +643,8 @@ impl FileTreeName {
     }
 }
 
-fn render_actions<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn render_actions(
+    cx: &mut ElementContext<'_>,
     theme: &Theme,
     row_path: Arc<str>,
     actions: Vec<FileTreeAction>,
@@ -685,10 +681,10 @@ fn render_actions<H: UiHost>(
                         let row_path = row_path.clone();
 
                         control_chrome_pressable_with_id_props(cx, move |cx, st, _id| {
-                            cx.pressable_on_activate(Arc::new(move |host, action_cx, _reason| {
-                                on_activate(host, action_cx, row_path.clone());
-                                host.notify(action_cx);
-                                host.request_redraw(action_cx.window);
+                            cx.pressable_on_activate(Arc::new(move |host, _reason| {
+                                on_activate(host, row_path.clone());
+                                host.notify();
+                                host.request_redraw();
                             }));
 
                             let mut pressable = PressableProps::default();
@@ -749,8 +745,8 @@ fn render_actions<H: UiHost>(
     Some(group)
 }
 
-fn file_tree_indent_el<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn file_tree_indent_el(
+    cx: &mut ElementContext<'_>,
     theme: &Theme,
     row_height: Px,
     depth: usize,
@@ -837,8 +833,8 @@ fn file_tree_indent_el<H: UiHost>(
         .into_element(cx)
 }
 
-fn render_folder_row<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn render_folder_row(
+    cx: &mut ElementContext<'_>,
     theme: &Theme,
     row_height: Px,
     depth: usize,
@@ -864,29 +860,26 @@ fn render_folder_row<H: UiHost>(
             let expanded_model = expanded_model.clone();
             let on_select = on_select.cloned();
             let on_expanded_change = on_expanded_change.cloned();
-            Arc::new(move |host, action_cx, _reason| {
+            Arc::new(move |host, _reason| {
                 if let Some(on_select) = on_select.as_ref() {
-                    on_select(host, action_cx, path.clone());
+                    on_select(host, path.clone());
                 }
 
-                let expanded_snapshot = host
-                    .models_mut()
-                    .update(&expanded_model, |set| {
-                        if !set.insert(path.clone()) {
-                            set.remove(path.as_ref());
-                        }
-                        sorted_arc_slice_from_set(set)
-                    })
-                    .ok();
+                let expanded_snapshot = host.update_model(&expanded_model, |set| {
+                    if !set.insert(path.clone()) {
+                        set.remove(path.as_ref());
+                    }
+                    sorted_arc_slice_from_set(set)
+                });
 
                 if let (Some(on_expanded_change), Some(expanded_snapshot)) =
                     (on_expanded_change.as_ref(), expanded_snapshot)
                 {
-                    on_expanded_change(host, action_cx, expanded_snapshot);
+                    on_expanded_change(host, expanded_snapshot);
                 }
 
-                host.notify(action_cx);
-                host.request_redraw(action_cx.window);
+                host.notify();
+                host.request_redraw();
             })
         });
 
@@ -982,8 +975,8 @@ fn render_folder_row<H: UiHost>(
     })
 }
 
-fn render_file_row<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn render_file_row(
+    cx: &mut ElementContext<'_>,
     theme: &Theme,
     row_height: Px,
     depth: usize,
@@ -1003,12 +996,12 @@ fn render_file_row<H: UiHost>(
         cx.pressable_on_activate({
             let path = file.path.clone();
             let on_select = on_select.cloned();
-            Arc::new(move |host, action_cx, _reason| {
+            Arc::new(move |host, _reason| {
                 if let Some(on_select) = on_select.as_ref() {
-                    on_select(host, action_cx, path.clone());
+                    on_select(host, path.clone());
                 }
-                host.notify(action_cx);
-                host.request_redraw(action_cx.window);
+                host.notify();
+                host.request_redraw();
             })
         });
 

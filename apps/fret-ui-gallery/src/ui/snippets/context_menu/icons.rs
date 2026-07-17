@@ -13,11 +13,11 @@ use fret_ui_kit::declarative::text as decl_text;
 use fret_ui_kit::{ChromeRefinement, ColorRef, LayoutRefinement, Radius, ui};
 use fret_ui_shadcn::{facade as shadcn, prelude::*};
 
-fn trigger_surface<H: UiHost>(
+fn trigger_surface(
     fine_label: &'static str,
     coarse_label: &'static str,
     test_id: &'static str,
-) -> impl IntoUiElement<H> + use<H> {
+) -> impl IntoUiElement + use<> {
     ui::h_flex(move |cx| {
         let theme = Theme::global(&*cx.app);
         let border = theme.color_token("border");

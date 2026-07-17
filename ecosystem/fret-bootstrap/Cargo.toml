@@ -33,7 +33,6 @@ ui-app-driver = [
   "dep:fret-perf",
   "dep:fret-ui",
   "fret-ui/diagnostics",
-  "dep:fret-ui-app",
   "dep:fret-ui-kit",
 ]
 ui-app-command-palette = ["ui-app-driver"]
@@ -67,7 +66,6 @@ fret-perf = { version = "0.1.0", path = "../../crates/fret-perf", optional = tru
 fret-render = { version = "0.1.0", path = "../../crates/fret-render", optional = true }
 fret-diag-protocol = { version = "0.1.0", path = "../../crates/fret-diag-protocol" }
 fret-ui = { version = "0.1.0", path = "../../crates/fret-ui", optional = true }
-fret-ui-app = { version = "0.1.0", path = "../../crates/fret-ui-app", optional = true }
 fret-canvas = { version = "0.1.0", path = "../fret-canvas", optional = true }
 
 fret-i18n-fluent = { version = "0.1.0", path = "../fret-i18n-fluent" }

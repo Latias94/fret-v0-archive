@@ -1,6 +1,5 @@
 use anyhow::Context as _;
 use fret::app::{AppRenderContext, text};
-use fret_app::{App, CommandId, Effect, WindowRequest};
 use fret_bootstrap::ui_diagnostics::UiDiagnosticsService;
 use fret_core::{
     AppWindowId, Axis, Color, Corners, DockLayout, DockLayoutNode, DockLayoutWindow, DrawOrder,
@@ -16,6 +15,7 @@ use fret_launch::{
     WinitWindowContext,
 };
 use fret_runtime::PlatformCapabilities;
+use fret_runtime::{Application, CommandId, Effect, WindowRequest};
 use fret_ui::element::{
     AnyElement, ContainerProps, InsetEdge, LayoutStyle, Length, PositionStyle, SemanticsProps,
 };
@@ -55,8 +55,8 @@ fn docking_demo_absolute_layout(bounds: Rect, rect: Rect) -> LayoutStyle {
     layout
 }
 
-fn docking_demo_diagnostic_anchor<H: fret_ui::UiHost>(
-    cx: &mut fret_ui::ElementContext<'_, H>,
+fn docking_demo_diagnostic_anchor(
+    cx: &mut fret_ui::ElementContext<'_>,
     bounds: Rect,
     rect: Rect,
     test_id: &'static str,
@@ -108,7 +108,7 @@ struct DemoDockPanelRegistry;
 impl DemoDockPanelRegistry {
     fn render_known_panel(
         &self,
-        cx: &mut ElementContext<'_, App>,
+        cx: &mut ElementContext<'_>,
         panel: &fret_core::PanelKey,
     ) -> Option<AnyElement> {
         if !matches!(panel.kind.0.as_str(), "core.hierarchy" | "core.inspector") {
@@ -206,10 +206,10 @@ impl DemoDockPanelRegistry {
     }
 }
 
-impl DockPanelElementRegistry<App> for DemoDockPanelRegistry {
+impl DockPanelElementRegistry for DemoDockPanelRegistry {
     fn render_panel(
         &self,
-        cx: &mut ElementContext<'_, App>,
+        cx: &mut ElementContext<'_>,
         _window: AppWindowId,
         panel: &fret_core::PanelKey,
     ) -> Option<AnyElement> {
@@ -247,7 +247,7 @@ impl DockViewportOverlayHooks for DemoViewportOverlayHooks {
 }
 
 pub struct DockingDemoWindowState {
-    ui: UiTree<App>,
+    ui: UiTree,
     dock_space: Option<fret_core::NodeId>,
 }
 
@@ -258,8 +258,8 @@ pub struct DockingDemoDriver {
 }
 
 impl DockingDemoDriver {
-    fn build_ui(_app: &mut App, window: AppWindowId) -> DockingDemoWindowState {
-        let mut ui: UiTree<App> = UiTree::new();
+    fn build_ui(_app: &mut Application, window: AppWindowId) -> DockingDemoWindowState {
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         ui.set_view_cache_enabled(std::env::var_os("FRET_EXAMPLES_VIEW_CACHE").is_some());
         ui.set_debug_enabled(std::env::var_os("FRET_DIAG").is_some_and(|v| !v.is_empty()));
@@ -269,7 +269,7 @@ impl DockingDemoDriver {
         }
     }
 
-    fn ensure_dock_graph(surface: DockSurface, app: &mut App, window: AppWindowId) {
+    fn ensure_dock_graph(surface: DockSurface, app: &mut Application, window: AppWindowId) {
         use fret_core::PanelKey;
 
         let incoming_layout = app
@@ -334,7 +334,7 @@ impl DockingDemoDriver {
 
     fn render_dock(
         surface: DockSurface,
-        app: &mut App,
+        app: &mut Application,
         services: &mut dyn UiServices,
         window: AppWindowId,
         state: &mut DockingDemoWindowState,
@@ -387,7 +387,7 @@ impl DockingDemoDriver {
     }
 }
 
-fn init(driver: &mut DockingDemoDriver, app: &mut App, main_window: AppWindowId) {
+fn init(driver: &mut DockingDemoDriver, app: &mut Application, main_window: AppWindowId) {
     let surface = DockSurface::new(main_window);
     surface.install_panel_registry(app, Arc::new(DemoDockPanelRegistry));
     surface.install_viewport_overlay_hooks(app, Arc::new(DemoViewportOverlayHooks));
@@ -400,7 +400,7 @@ fn init(driver: &mut DockingDemoDriver, app: &mut App, main_window: AppWindowId)
 
 fn create_window_state(
     _driver: &mut DockingDemoDriver,
-    app: &mut App,
+    app: &mut Application,
     window: AppWindowId,
 ) -> DockingDemoWindowState {
     DockingDemoDriver::build_ui(app, window)
@@ -523,7 +523,7 @@ fn handle_event(
     state.ui.dispatch_event(app, services, event);
 }
 
-fn dock_op(driver: &mut DockingDemoDriver, app: &mut App, op: fret_core::DockOp) {
+fn dock_op(driver: &mut DockingDemoDriver, app: &mut Application, op: fret_core::DockOp) {
     if let Some(surface) = driver.dock_surface {
         let _ = surface.host_lifecycle().on_dock_op(app, op);
     }
@@ -657,7 +657,7 @@ fn render(driver: &mut DockingDemoDriver, context: WinitRenderContext<'_, Dockin
 
 fn window_create_spec(
     _driver: &mut DockingDemoDriver,
-    _app: &mut App,
+    _app: &mut Application,
     _request: &fret_app::CreateWindowRequest,
 ) -> Option<WindowCreateSpec> {
     None
@@ -665,7 +665,7 @@ fn window_create_spec(
 
 fn window_created(
     driver: &mut DockingDemoDriver,
-    app: &mut App,
+    app: &mut Application,
     request: &fret_app::CreateWindowRequest,
     new_window: AppWindowId,
 ) {
@@ -676,109 +676,34 @@ fn window_created(
     }
 }
 
-fn before_close_window(driver: &mut DockingDemoDriver, app: &mut App, window: AppWindowId) -> bool {
+fn before_close_window(
+    driver: &mut DockingDemoDriver,
+    app: &mut Application,
+    window: AppWindowId,
+) -> bool {
     if let Some(surface) = driver.dock_surface {
         let _ = surface.host_lifecycle().before_close_window(app, window);
     }
     true
 }
 
-fn semantics_snapshot(
+fn published_semantics_snapshot(
     _driver: &mut DockingDemoDriver,
-    _app: &mut App,
+    _app: &mut Application,
     _window: AppWindowId,
     state: &mut DockingDemoWindowState,
-) -> Option<Arc<fret_core::SemanticsSnapshot>> {
-    state.ui.semantics_snapshot_arc()
+) -> Option<fret_core::PublishedSemanticsSnapshot> {
+    state.ui.request_semantics_snapshot_if_dirty();
+    state.ui.published_semantics_snapshot().cloned()
 }
 
-fn accessibility_focus(
+fn accessibility_action(
     _driver: &mut DockingDemoDriver,
-    app: &mut App,
-    _window: AppWindowId,
+    app: &mut Application,
     state: &mut DockingDemoWindowState,
-    target: fret_core::NodeId,
-) {
-    fret_ui_app::accessibility_actions::focus(&mut state.ui, app, target);
-}
-
-fn accessibility_invoke(
-    _driver: &mut DockingDemoDriver,
-    app: &mut App,
-    services: &mut dyn UiServices,
-    _window: AppWindowId,
-    state: &mut DockingDemoWindowState,
-    target: fret_core::NodeId,
-) {
-    fret_ui_app::accessibility_actions::invoke(&mut state.ui, app, services, target);
-}
-
-fn accessibility_set_value_text(
-    _driver: &mut DockingDemoDriver,
-    app: &mut App,
-    services: &mut dyn UiServices,
-    _window: AppWindowId,
-    state: &mut DockingDemoWindowState,
-    target: fret_core::NodeId,
-    value: &str,
-) {
-    fret_ui_app::accessibility_actions::set_value_text(&mut state.ui, app, services, target, value);
-}
-
-fn accessibility_set_value_numeric(
-    _driver: &mut DockingDemoDriver,
-    app: &mut App,
-    services: &mut dyn UiServices,
-    _window: AppWindowId,
-    state: &mut DockingDemoWindowState,
-    target: fret_core::NodeId,
-    value: f64,
-) {
-    fret_ui_app::accessibility_actions::set_value_numeric(
-        &mut state.ui,
-        app,
-        services,
-        target,
-        value,
-    );
-}
-
-fn accessibility_set_text_selection(
-    _driver: &mut DockingDemoDriver,
-    app: &mut App,
-    services: &mut dyn UiServices,
-    _window: AppWindowId,
-    state: &mut DockingDemoWindowState,
-    target: fret_core::NodeId,
-    anchor: u32,
-    focus: u32,
-) {
-    fret_ui_app::accessibility_actions::set_text_selection(
-        &mut state.ui,
-        app,
-        services,
-        target,
-        anchor,
-        focus,
-    );
-}
-
-fn accessibility_replace_selected_text(
-    _driver: &mut DockingDemoDriver,
-    app: &mut App,
-    services: &mut dyn UiServices,
-    _window: AppWindowId,
-    state: &mut DockingDemoWindowState,
-    target: fret_core::NodeId,
-    value: &str,
-) {
-    fret_ui_app::accessibility_actions::replace_selected_text(
-        &mut state.ui,
-        app,
-        services,
-        target,
-        value,
-    );
+    request: fret_core::SemanticsActionRequest,
+) -> fret_core::SemanticsActionOutcome {
+    state.ui.dispatch_accessibility_action(app, request)
 }
 
 fn configure_fn_driver_hooks(
@@ -792,13 +717,8 @@ fn configure_fn_driver_hooks(
     hooks.window_create_spec = Some(window_create_spec);
     hooks.window_created = Some(window_created);
     hooks.before_close_window = Some(before_close_window);
-    hooks.semantics_snapshot = Some(semantics_snapshot);
-    hooks.accessibility_focus = Some(accessibility_focus);
-    hooks.accessibility_invoke = Some(accessibility_invoke);
-    hooks.accessibility_set_value_text = Some(accessibility_set_value_text);
-    hooks.accessibility_set_value_numeric = Some(accessibility_set_value_numeric);
-    hooks.accessibility_set_text_selection = Some(accessibility_set_text_selection);
-    hooks.accessibility_replace_selected_text = Some(accessibility_replace_selected_text);
+    hooks.published_semantics_snapshot = Some(published_semantics_snapshot);
+    hooks.accessibility_action = Some(accessibility_action);
 }
 
 pub fn build_fn_driver() -> FnDriver<DockingDemoDriver, DockingDemoWindowState> {
@@ -822,7 +742,7 @@ pub fn run() -> anyhow::Result<()> {
         )
         .try_init();
 
-    let mut app = App::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     app.with_global_mut_untracked(DevStateHooks::default, |hooks, _app| {
         hooks.register(

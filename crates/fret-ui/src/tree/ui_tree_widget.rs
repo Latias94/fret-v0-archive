@@ -1,6 +1,6 @@
 use super::*;
 
-impl<H: UiHost> UiTree<H> {
+impl UiTree {
     pub fn cleanup_subtree(&mut self, services: &mut dyn UiServices, root: NodeId) {
         // Avoid recursion: deep trees can overflow the stack during cleanup.
         let mut stack: Vec<NodeId> = vec![root];
@@ -56,7 +56,7 @@ impl<H: UiHost> UiTree<H> {
     pub(in crate::tree) fn with_widget_mut<R: Default>(
         &mut self,
         node: NodeId,
-        f: impl FnOnce(&mut dyn Widget<H>, &mut UiTree<H>) -> R,
+        f: impl FnOnce(&mut dyn Widget, &mut UiTree) -> R,
     ) -> R {
         fn warn_with_widget_mut_failure_once(node: NodeId, reason: &'static str) {
             static SEEN: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();

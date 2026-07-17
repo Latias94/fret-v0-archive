@@ -216,9 +216,7 @@ impl HotpatchTrigger {
             });
         }
 
-        let Some(file) = self.file.as_mut() else {
-            return None;
-        };
+        let file = self.file.as_mut()?;
         file.poll(now)
     }
 }
@@ -277,9 +275,7 @@ impl FileTrigger {
                 Some(format!("{:?}", mtime))
             });
 
-        let Some(marker) = marker else {
-            return None;
-        };
+        let marker = marker?;
 
         if self
             .last_marker
@@ -317,10 +313,10 @@ impl SubsecondTrigger {
         subsecond::register_handler(Arc::new(move || {
             hotpatch_diag_log("hotpatch(subsecond): register_handler fired (patch committed)");
             pending.store(true, Ordering::Release);
-            if let Ok(guard) = proxy.lock() {
-                if let Some(proxy) = guard.as_ref() {
-                    proxy.wake_up();
-                }
+            if let Ok(guard) = proxy.lock()
+                && let Some(proxy) = guard.as_ref()
+            {
+                proxy.wake_up();
             }
         }));
 
@@ -521,10 +517,10 @@ impl SubsecondTrigger {
                     }
 
                     hotpatch_diag_log("hotpatch(subsecond): apply_patch ok");
-                    if let Ok(guard) = proxy.lock() {
-                        if let Some(proxy) = guard.as_ref() {
-                            proxy.wake_up();
-                        }
+                    if let Ok(guard) = proxy.lock()
+                        && let Some(proxy) = guard.as_ref()
+                    {
+                        proxy.wake_up();
                     }
                 }
 

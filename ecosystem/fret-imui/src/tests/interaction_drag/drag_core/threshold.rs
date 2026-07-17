@@ -11,7 +11,7 @@ fn drag_threshold_metric_controls_drag_start() {
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     fret_ui::Theme::with_global_mut(&mut app, |theme| {
         let mut cfg = fret_ui::theme::ThemeConfig {
@@ -66,7 +66,7 @@ fn drag_threshold_metric_controls_drag_start() {
         },
     );
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let started_out = started.clone();
     let dragging_out = dragging.clone();
     let delta_out = delta.clone();
@@ -102,7 +102,7 @@ fn drag_threshold_metric_controls_drag_start() {
         },
     );
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let started_out = started.clone();
     let dragging_out = dragging.clone();
     let delta_out = delta.clone();

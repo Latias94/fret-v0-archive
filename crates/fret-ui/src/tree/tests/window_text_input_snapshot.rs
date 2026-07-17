@@ -7,7 +7,7 @@ fn paint_publishes_window_text_input_snapshot_for_focused_text_widget() {
         ime_cursor_area: Option<Rect>,
     }
 
-    impl<H: UiHost> Widget<H> for SnapshotWidget {
+    impl Widget for SnapshotWidget {
         fn hit_test(&self, _bounds: Rect, _position: Point) -> bool {
             true
         }
@@ -20,17 +20,17 @@ fn paint_publishes_window_text_input_snapshot_for_focused_text_widget() {
             true
         }
 
-        fn event(&mut self, cx: &mut EventCx<'_, H>, event: &Event) {
+        fn event(&mut self, cx: &mut EventCx<'_>, event: &Event) {
             if matches!(event, Event::Pointer(PointerEvent::Down { .. })) {
                 cx.request_focus(cx.node);
             }
         }
 
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             cx.available
         }
 
-        fn paint(&mut self, cx: &mut PaintCx<'_, H>) {
+        fn paint(&mut self, cx: &mut PaintCx<'_>) {
             // Simulate the widget computing the best-effort IME cursor area during paint.
             self.ime_cursor_area = Some(Rect::new(
                 Point::new(Px(7.0), Px(9.0)),
@@ -57,7 +57,7 @@ fn paint_publishes_window_text_input_snapshot_for_focused_text_widget() {
     app.set_global(PlatformCapabilities::default());
 
     let window = AppWindowId::default();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let root = ui.create_node(TestStack);
@@ -115,7 +115,7 @@ fn snapshot_resets_when_focus_is_not_text_input() {
     #[derive(Default)]
     struct FocusTextOnDown;
 
-    impl<H: UiHost> Widget<H> for FocusTextOnDown {
+    impl Widget for FocusTextOnDown {
         fn hit_test(&self, _bounds: Rect, _position: Point) -> bool {
             true
         }
@@ -128,13 +128,13 @@ fn snapshot_resets_when_focus_is_not_text_input() {
             true
         }
 
-        fn event(&mut self, cx: &mut EventCx<'_, H>, event: &Event) {
+        fn event(&mut self, cx: &mut EventCx<'_>, event: &Event) {
             if matches!(event, Event::Pointer(PointerEvent::Down { .. })) {
                 cx.request_focus(cx.node);
             }
         }
 
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             cx.available
         }
 
@@ -155,7 +155,7 @@ fn snapshot_resets_when_focus_is_not_text_input() {
     #[derive(Default)]
     struct FocusNonTextOnDown;
 
-    impl<H: UiHost> Widget<H> for FocusNonTextOnDown {
+    impl Widget for FocusNonTextOnDown {
         fn hit_test(&self, _bounds: Rect, _position: Point) -> bool {
             true
         }
@@ -164,13 +164,13 @@ fn snapshot_resets_when_focus_is_not_text_input() {
             true
         }
 
-        fn event(&mut self, cx: &mut EventCx<'_, H>, event: &Event) {
+        fn event(&mut self, cx: &mut EventCx<'_>, event: &Event) {
             if matches!(event, Event::Pointer(PointerEvent::Down { .. })) {
                 cx.request_focus(cx.node);
             }
         }
 
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             cx.available
         }
     }
@@ -178,8 +178,8 @@ fn snapshot_resets_when_focus_is_not_text_input() {
     #[derive(Default)]
     struct SplitVertical;
 
-    impl<H: UiHost> Widget<H> for SplitVertical {
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+    impl Widget for SplitVertical {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let h = Px(cx.available.height.0 / 2.0);
             for (i, &child) in cx.children.iter().enumerate() {
                 let y = Px((i as f32) * h.0);
@@ -192,7 +192,7 @@ fn snapshot_resets_when_focus_is_not_text_input() {
             cx.available
         }
 
-        fn paint(&mut self, cx: &mut PaintCx<'_, H>) {
+        fn paint(&mut self, cx: &mut PaintCx<'_>) {
             for &child in cx.children {
                 if let Some(bounds) = cx.child_bounds(child) {
                     cx.paint(child, bounds);
@@ -207,7 +207,7 @@ fn snapshot_resets_when_focus_is_not_text_input() {
     app.set_global(PlatformCapabilities::default());
 
     let window = AppWindowId::default();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let root = ui.create_node(SplitVertical);
@@ -295,7 +295,7 @@ fn snapshot_reports_composed_utf16_ranges_for_mixed_script_text_during_ime_preed
     app.set_global(PlatformCapabilities::default());
 
     let window = AppWindowId::default();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let root = ui.create_node(TestStack);
@@ -363,7 +363,7 @@ fn snapshot_reports_composed_utf16_ranges_for_emoji_sequences_during_ime_preedit
     app.set_global(PlatformCapabilities::default());
 
     let window = AppWindowId::default();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let root = ui.create_node(TestStack);

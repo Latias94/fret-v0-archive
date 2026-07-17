@@ -4,8 +4,8 @@ use std::sync::Arc;
 use fret_core::Px;
 use fret_icons::IconId;
 use fret_runtime::{CommandId, Model};
+use fret_ui::ElementContext;
 use fret_ui::element::{AnyElement, LayoutStyle, SpacerProps};
-use fret_ui::{ElementContext, UiHost};
 use fret_ui_headless::table::{ColumnDef, ColumnId, TableState};
 use fret_ui_kit::declarative::model_watch::ModelWatchExt as _;
 use fret_ui_kit::declarative::table::IntoTableStateModel;
@@ -47,7 +47,7 @@ pub(crate) fn apply_column_visibility_change(
 }
 
 pub(crate) fn sync_column_visibility(
-    app: &mut impl UiHost,
+    app: &mut fret_runtime::Application,
     state: &Model<TableState>,
     desired: &HashMap<ColumnId, bool>,
 ) {
@@ -129,7 +129,7 @@ impl DataTableViewOptionItem {
     }
 }
 
-fn hidden_element<H: UiHost>(cx: &mut ElementContext<'_, H>) -> AnyElement {
+fn hidden_element(cx: &mut ElementContext<'_>) -> AnyElement {
     cx.spacer(SpacerProps {
         layout: LayoutStyle::default(),
         min: Px(0.0),
@@ -317,7 +317,7 @@ impl DataTableViewOptions {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let show_trigger = match self.visibility {
             DataTableViewOptionsVisibility::AlwaysVisible => true,
             DataTableViewOptionsVisibility::HideBelowLg => {
@@ -474,7 +474,7 @@ impl DataTableGlobalFilterInput {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         Input::new(self.model)
             .placeholder(self.placeholder)
             .into_element(cx)

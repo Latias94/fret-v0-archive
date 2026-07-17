@@ -2,8 +2,8 @@ use std::sync::{Arc, Mutex};
 
 use super::{InspectorPanel, InspectorPanelCx, InspectorPanelOptions};
 use crate::test_support::WrappingTextServices;
-use fret_app::App;
 use fret_core::{AppWindowId, Point, Px, Rect, Size};
+use fret_runtime::Application as App;
 use fret_ui::element::{AnyElement, ContainerProps, ElementKind, LayoutStyle, Length, SizeStyle};
 use fret_ui::elements::GlobalElementId;
 use fret_ui::{UiTree, declarative};
@@ -89,7 +89,7 @@ fn inspector_panel_non_ascii_query_still_matches_via_lowercase_fallback() {
 #[test]
 fn inspector_panel_title_stays_single_line_when_header_is_narrow() {
     let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -189,7 +189,7 @@ fn inspector_panel_title_stays_single_line_when_header_is_narrow() {
 #[test]
 fn inspector_panel_title_only_uses_direct_header_and_single_content_shells() {
     let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 

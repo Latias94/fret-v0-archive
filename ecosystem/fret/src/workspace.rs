@@ -20,7 +20,7 @@ pub use fret_workspace::{
 };
 
 /// Install the default workspace command registry entries.
-pub fn install(app: &mut crate::app::App) {
+pub fn install(app: &mut fret_runtime::Application) {
     register_workspace_commands(app.commands_mut());
 }
 
@@ -34,7 +34,7 @@ pub trait WorkspaceWindowState: crate::app::UiAppFrameStageSink {
     /// workspace layout unchanged.
     fn save_workspace_dirty_close(
         &mut self,
-        _app: &mut crate::app::App,
+        _app: &mut fret_runtime::Application,
         _window: crate::WindowId,
         _request: &fret_workspace::close_policy::WorkspaceDirtyCloseRequest,
     ) -> bool {
@@ -47,7 +47,7 @@ pub trait WorkspaceWindowState: crate::app::UiAppFrameStageSink {
     /// window open. Returning `None` delegates to `WorkspaceWorkbench`.
     fn handle_workspace_window_close(
         &mut self,
-        _app: &mut crate::app::App,
+        _app: &mut fret_runtime::Application,
         _window: crate::WindowId,
     ) -> Option<WorkspaceWorkbenchCommandOutcome> {
         None
@@ -55,7 +55,7 @@ pub trait WorkspaceWindowState: crate::app::UiAppFrameStageSink {
 
     fn handle_workspace_command(
         &mut self,
-        _app: &mut crate::app::App,
+        _app: &mut fret_runtime::Application,
         _window: crate::WindowId,
         _command: &fret_runtime::CommandId,
         _source: &fret_runtime::CommandDispatchSourceV1,
@@ -65,7 +65,7 @@ pub trait WorkspaceWindowState: crate::app::UiAppFrameStageSink {
 
     fn handle_workspace_event(
         &mut self,
-        _app: &mut crate::app::App,
+        _app: &mut fret_runtime::Application,
         _window: crate::WindowId,
         _event: &fret_core::Event,
     ) {
@@ -73,7 +73,7 @@ pub trait WorkspaceWindowState: crate::app::UiAppFrameStageSink {
 
     fn handle_workspace_global_changes(
         &mut self,
-        _app: &mut crate::app::App,
+        _app: &mut fret_runtime::Application,
         _window: crate::WindowId,
         _changed: &[std::any::TypeId],
     ) {
@@ -82,7 +82,7 @@ pub trait WorkspaceWindowState: crate::app::UiAppFrameStageSink {
 
 #[cfg(all(not(target_arch = "wasm32"), feature = "desktop"))]
 fn resolve_workbench_window_close<S: WorkspaceWindowState>(
-    app: &mut crate::app::App,
+    app: &mut fret_runtime::Application,
     window: crate::WindowId,
     state: &mut S,
 ) -> WorkspaceWorkbenchCommandOutcome {
@@ -96,7 +96,7 @@ fn resolve_workbench_window_close<S: WorkspaceWindowState>(
 
 #[cfg(all(not(target_arch = "wasm32"), feature = "desktop"))]
 fn apply_workbench_outcome(
-    app: &mut crate::app::App,
+    app: &mut fret_runtime::Application,
     window: crate::WindowId,
     outcome: &WorkspaceWorkbenchCommandOutcome,
 ) {
@@ -132,7 +132,7 @@ fn apply_workbench_outcome(
 
 #[cfg(all(not(target_arch = "wasm32"), feature = "desktop"))]
 fn record_workbench_outcome(
-    app: &mut crate::app::App,
+    app: &mut fret_runtime::Application,
     window: crate::WindowId,
     command: &fret_runtime::CommandId,
     outcome: &WorkspaceWorkbenchCommandOutcome,
@@ -154,7 +154,7 @@ fn record_workbench_outcome(
 }
 
 #[cfg(all(not(target_arch = "wasm32"), feature = "desktop"))]
-fn workspace_ui_has_modal(app: &crate::app::App, window: crate::WindowId) -> bool {
+fn workspace_ui_has_modal(app: &fret_runtime::Application, window: crate::WindowId) -> bool {
     app.global::<fret_runtime::WindowInputContextService>()
         .and_then(|service| service.snapshot(window))
         .is_some_and(|input| input.ui_has_modal)
@@ -181,7 +181,7 @@ impl WorkspaceCommandRoutingContext {
 
 #[cfg(all(not(target_arch = "wasm32"), feature = "desktop"))]
 fn handle_workbench_command_with_routing<S: WorkspaceWindowState>(
-    app: &mut crate::app::App,
+    app: &mut fret_runtime::Application,
     window: crate::WindowId,
     state: &mut S,
     command: &fret_runtime::CommandId,
@@ -229,7 +229,7 @@ fn handle_workbench_command_with_routing<S: WorkspaceWindowState>(
 #[cfg(all(not(target_arch = "wasm32"), feature = "desktop"))]
 #[cfg(test)]
 fn handle_workbench_command<S: WorkspaceWindowState>(
-    app: &mut crate::app::App,
+    app: &mut fret_runtime::Application,
     window: crate::WindowId,
     state: &mut S,
     command: &fret_runtime::CommandId,
@@ -251,7 +251,7 @@ fn handle_workbench_command<S: WorkspaceWindowState>(
 
 #[cfg(all(not(target_arch = "wasm32"), feature = "desktop"))]
 fn handle_workbench_command_from_context<S: WorkspaceWindowState>(
-    app: &mut crate::app::App,
+    app: &mut fret_runtime::Application,
     window: crate::WindowId,
     state: &mut S,
     command: &fret_runtime::CommandId,
@@ -272,7 +272,7 @@ fn handle_workbench_command_from_context<S: WorkspaceWindowState>(
 
 #[cfg(all(not(target_arch = "wasm32"), feature = "desktop"))]
 fn handle_workbench_event<S: WorkspaceWindowState>(
-    app: &mut crate::app::App,
+    app: &mut fret_runtime::Application,
     window: crate::WindowId,
     state: &mut S,
     event: &fret_core::Event,
@@ -289,7 +289,7 @@ fn handle_workbench_event<S: WorkspaceWindowState>(
 
 #[cfg(all(not(target_arch = "wasm32"), feature = "desktop"))]
 fn handle_workbench_global_changes<S: WorkspaceWindowState>(
-    app: &mut crate::app::App,
+    app: &mut fret_runtime::Application,
     window: crate::WindowId,
     state: &mut S,
     changed: &[std::any::TypeId],
@@ -303,7 +303,7 @@ struct WorkspaceMenuInstaller {
 }
 
 impl crate::integration::InstallIntoApp for WorkspaceMenuInstaller {
-    fn install_into_app(self, app: &mut crate::app::App) {
+    fn install_into_app(self, app: &mut fret_runtime::Application) {
         let menu_bar = fret_workspace::menu::workspace_default_menu_bar(self.commands);
         fret_app::set_menu_bar_baseline(app, menu_bar);
         fret_app::sync_os_menu_bar(app);
@@ -446,7 +446,7 @@ impl WorkspaceApp {
     /// while allowing editor-grade shells to keep explicit app-owned state models.
     pub fn ui<S: WorkspaceWindowState + 'static>(
         self,
-        init_window: fn(&mut crate::app::App, crate::WindowId) -> S,
+        init_window: fn(&mut fret_runtime::Application, crate::WindowId) -> S,
         view: for<'a> fn(&mut crate::AppRenderCx<'a>, &mut S) -> crate::Ui,
     ) -> Result<UiAppBuilder<S>> {
         self.into_fret_app()
@@ -465,8 +465,11 @@ impl WorkspaceApp {
 mod tests {
     use super::*;
     use crate::integration::InstallIntoApp;
-    use fret_app::effective_menu_bar;
-    use fret_runtime::{CommandId, InputContext, KeyChord, KeymapService, Platform};
+    use fret_app::{
+        effective_menu_bar, install_command_default_keybindings_into_keymap,
+        install_default_ui_services,
+    };
+    use fret_runtime::{CommandId, InputContext, KeyChord, Platform};
 
     struct WorkbenchTestState {
         workbench: WorkspaceWorkbench,
@@ -486,7 +489,7 @@ mod tests {
 
         fn save_workspace_dirty_close(
             &mut self,
-            _app: &mut crate::app::App,
+            _app: &mut fret_runtime::Application,
             _window: crate::WindowId,
             _request: &fret_workspace::close_policy::WorkspaceDirtyCloseRequest,
         ) -> bool {
@@ -495,7 +498,7 @@ mod tests {
 
         fn handle_workspace_window_close(
             &mut self,
-            _app: &mut crate::app::App,
+            _app: &mut fret_runtime::Application,
             _window: crate::WindowId,
         ) -> Option<WorkspaceWorkbenchCommandOutcome> {
             self.override_window_close
@@ -512,7 +515,7 @@ mod tests {
 
         fn handle_workspace_command(
             &mut self,
-            _app: &mut crate::app::App,
+            _app: &mut fret_runtime::Application,
             _window: crate::WindowId,
             command: &fret_runtime::CommandId,
             _source: &fret_runtime::CommandDispatchSourceV1,
@@ -534,9 +537,10 @@ mod tests {
 
     #[test]
     fn workspace_install_registers_commands_before_default_keybindings() {
-        let mut app = crate::app::App::new();
+        let mut app = fret_runtime::Application::new();
+        install_default_ui_services(&mut app).unwrap();
         install(&mut app);
-        fret_app::install_command_default_keybindings_into_keymap(&mut app);
+        install_command_default_keybindings_into_keymap(&mut app).unwrap();
 
         let command = fret_workspace::commands::typed_command_id::<
             fret_workspace::commands::act::WorkspacePaneToggleTabStripFocus,
@@ -552,14 +556,18 @@ mod tests {
             },
         );
         let resolved = app
-            .global::<KeymapService>()
-            .and_then(|svc| svc.keymap.resolve(&ctx, chord));
+            .read_resource(
+                app.app_scope(),
+                fret_runtime::ui_resources::KEYMAP,
+                |service| service.keymap.resolve(&ctx, chord),
+            )
+            .unwrap();
         assert_eq!(resolved.as_ref(), Some(&command));
     }
 
     #[test]
     fn workspace_menu_installer_sets_menu_baseline() {
-        let mut app = crate::app::App::new();
+        let mut app = fret_runtime::Application::new();
         let mut commands = fret_workspace::menu::WorkspaceMenuCommands::default();
         commands.app_menu_title = Some(Arc::from("Workbench"));
 
@@ -581,7 +589,7 @@ mod tests {
 
     #[test]
     fn workbench_command_bridge_records_typed_target_and_dirty_close_outcome() {
-        let mut app = crate::app::App::new();
+        let mut app = fret_runtime::Application::new();
         let window = crate::WindowId::default();
         let mut layout = fret_workspace::layout::WorkspaceWindowLayout::new("window", "pane-a");
         layout.pane_tree = fret_workspace::layout::WorkspacePaneTree::leaf("pane-a");
@@ -626,7 +634,7 @@ mod tests {
 
     #[test]
     fn save_and_close_requires_app_persistence_success() {
-        let mut app = crate::app::App::new();
+        let mut app = fret_runtime::Application::new();
         let window = crate::WindowId::default();
         let mut layout = fret_workspace::layout::WorkspaceWindowLayout::new("window", "pane-a");
         layout.pane_tree = fret_workspace::layout::WorkspacePaneTree::leaf("pane-a");
@@ -702,7 +710,7 @@ mod tests {
 
     #[test]
     fn modal_snapshot_defers_external_workspace_commands_but_allows_active_ui_actions() {
-        let mut app = crate::app::App::new();
+        let mut app = fret_runtime::Application::new();
         let window = crate::WindowId::default();
         let mut layout = fret_workspace::layout::WorkspaceWindowLayout::new("window", "pane-a");
         layout.pane_tree = fret_workspace::layout::WorkspacePaneTree::leaf("pane-a");
@@ -827,7 +835,7 @@ mod tests {
 
     #[test]
     fn pending_dirty_close_resolution_requires_active_modal_provenance() {
-        let mut app = crate::app::App::new();
+        let mut app = fret_runtime::Application::new();
         let window = crate::WindowId::default();
         let mut layout = fret_workspace::layout::WorkspaceWindowLayout::new("window", "pane-a");
         layout.pane_tree = fret_workspace::layout::WorkspacePaneTree::leaf("pane-a");
@@ -925,7 +933,7 @@ mod tests {
 
     #[test]
     fn app_window_close_override_prevents_default_dirty_close_prompt() {
-        let mut app = crate::app::App::new();
+        let mut app = fret_runtime::Application::new();
         let window = crate::WindowId::default();
         let mut layout = fret_workspace::layout::WorkspaceWindowLayout::new("window", "pane-a");
         layout.pane_tree = fret_workspace::layout::WorkspacePaneTree::leaf("pane-a");

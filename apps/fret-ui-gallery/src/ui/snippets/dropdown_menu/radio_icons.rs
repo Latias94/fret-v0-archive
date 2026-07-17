@@ -43,10 +43,10 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                 shadcn::DropdownMenuRadioGroup::from_value(checkout_now.payment_method.clone())
                     .on_value_change({
                         let checkout = checkout.clone();
-                        move |host, _action_cx, value| {
-                            let _ = host
-                                .models_mut()
-                                .update(&checkout, |state| state.payment_method = Some(value));
+                        move |host, value| {
+                            let _ = host.update_model(&checkout, |state| {
+                                state.payment_method = Some(value)
+                            });
                         }
                     })
                     .item(

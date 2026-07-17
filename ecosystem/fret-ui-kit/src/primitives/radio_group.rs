@@ -14,11 +14,11 @@ use std::sync::Arc;
 
 use fret_core::{SemanticsCheckedState, SemanticsRole};
 use fret_runtime::Model;
+use fret_ui::ElementContext;
 use fret_ui::element::{
     PressableA11y, PressableProps, PressableState, RovingFlexProps, RovingFocusProps,
     SemanticsProps,
 };
-use fret_ui::{ElementContext, UiHost};
 
 use crate::declarative::ModelWatchExt as _;
 use crate::declarative::action_hooks::ActionHooksExt as _;
@@ -56,8 +56,8 @@ pub fn radio_button_a11y(label: Option<Arc<str>>, checked: bool) -> PressableA11
 
 /// Returns a selection model for a radio group that behaves like Radix `useControllableState`
 /// (`value` / `defaultValue`).
-pub fn radio_group_use_model<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn radio_group_use_model(
+    cx: &mut ElementContext<'_>,
     controlled: Option<Model<Option<Arc<str>>>>,
     default_value: impl FnOnce() -> Option<Arc<str>>,
 ) -> crate::primitives::controllable_state::ControllableModel<Option<Arc<str>>> {
@@ -101,8 +101,8 @@ impl RadioGroupRoot {
     /// Notes:
     /// - The internal model (uncontrolled mode) is stored in element state at the call site.
     /// - Call this from a stable subtree (key the root node if you need state to survive reordering).
-    pub fn new_controllable<H: UiHost>(
-        cx: &mut ElementContext<'_, H>,
+    pub fn new_controllable(
+        cx: &mut ElementContext<'_>,
         controlled: Option<Model<Option<Arc<str>>>>,
         default_value: impl FnOnce() -> Option<Arc<str>>,
     ) -> Self {
@@ -171,11 +171,11 @@ impl RadioGroupList {
     /// - This does not apply any visual skin. Pass `flex` / `layout` via `RovingFlexProps`.
     /// - This installs APG navigation and selects on roving focus changes, matching Radix behavior.
     #[track_caller]
-    pub fn into_element<H: UiHost>(
+    pub fn into_element(
         self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         mut props: RovingFlexProps,
-        f: impl FnOnce(&mut ElementContext<'_, H>) -> Vec<fret_ui::element::AnyElement>,
+        f: impl FnOnce(&mut ElementContext<'_>) -> Vec<fret_ui::element::AnyElement>,
     ) -> fret_ui::element::AnyElement {
         let model = self.root.model.clone();
         let disabled_for_roving = self.disabled.clone();
@@ -265,13 +265,13 @@ impl RadioGroupItem {
     /// - Click/Space activation selects via `pressable_set_option_arc_str`.
     /// - Enter key presses are consumed to match Radix/WAI-ARIA expectations.
     #[track_caller]
-    pub fn into_element<H: UiHost>(
+    pub fn into_element(
         self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         root: &RadioGroupRoot,
         props: PressableProps,
         f: impl FnOnce(
-            &mut ElementContext<'_, H>,
+            &mut ElementContext<'_>,
             PressableState,
             bool,
         ) -> Vec<fret_ui::element::AnyElement>,
@@ -287,13 +287,13 @@ impl RadioGroupItem {
     /// This is primarily intended for recipe-layer motion/visual tweaks that need access to
     /// the item's `GlobalElementId` and the current pressable state.
     #[track_caller]
-    pub fn into_element_with_props_hook<H: UiHost>(
+    pub fn into_element_with_props_hook(
         self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         root: &RadioGroupRoot,
         props: PressableProps,
         f: impl FnOnce(
-            &mut ElementContext<'_, H>,
+            &mut ElementContext<'_>,
             PressableState,
             fret_ui::elements::GlobalElementId,
             bool,

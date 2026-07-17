@@ -1,6 +1,4 @@
-use std::any::{Any, TypeId};
-use std::cell::RefCell;
-use std::collections::HashMap;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -13,12 +11,7 @@ use fret_core::{
     PathService, PathStyle, Point, PointerId, PointerType, Px, Rect, SemanticsRole, Size, SvgId,
     SvgService, TextConstraints, TextMetrics, TextService,
 };
-use fret_runtime::{
-    ClipboardToken, CommandRegistry, CommandsHost, DragHost, DragKindId, DragSession, Effect,
-    EffectSink, FrameId, GlobalsHost, ImageUploadToken, Model, ModelHost, ModelId, ModelStore,
-    ModelsHost, ShareSheetToken, TickId, TimeHost, TimerToken,
-};
-use fret_ui::action::UiActionHost;
+use fret_runtime::{Effect, Model, ModelStore, TickId};
 use fret_ui::element::{
     ContainerProps, LayoutStyle, Length, PointerRegionProps, PressableProps, SizeStyle,
 };
@@ -29,16 +22,15 @@ use super::overlay_elements::{
     build_hover_tooltip_overlay_spec, clamp_marquee_overlay_rect_to_bounds,
 };
 use super::overlays::push_overlay_layer_if_needed;
-use super::pointer_down::read_left_pointer_down_snapshot_action_host;
+use super::pointer_down::read_left_pointer_down_snapshot_action_cx;
 use super::surface_support::collect_node_label_and_ports;
 use super::{
     AuthoritativeSurfaceBoundarySnapshot, DeclarativeDiagKeyAction, DeclarativeDiagViewPreset,
     DeclarativeKeyboardZoomAction, DerivedGeometryCacheState, DragState, GridPaintCacheState,
-    HoverAnchorStore, Invalidation, KeyHandlerParams, LeftPointerDownOutcome,
-    LeftPointerDownSnapshot, LeftPointerReleaseOutcome, MarqueeDragState,
-    MarqueePointerMoveOutcome, NodeDragPhase, NodeDragPointerMoveOutcome, NodeDragReleaseOutcome,
-    NodeDragState, NodeGraphDeclarativeEdgeLabelRenderer,
-    NodeGraphDeclarativeInsertNodePickerCandidateProvider,
+    HoverAnchorStore, KeyHandlerParams, LeftPointerDownOutcome, LeftPointerDownSnapshot,
+    LeftPointerReleaseOutcome, MarqueeDragState, MarqueePointerMoveOutcome, NodeDragPhase,
+    NodeDragPointerMoveOutcome, NodeDragReleaseOutcome, NodeDragState,
+    NodeGraphDeclarativeEdgeLabelRenderer, NodeGraphDeclarativeInsertNodePickerCandidateProvider,
     NodeGraphDeclarativeInsertNodePickerCandidateProviderRef,
     NodeGraphDeclarativeInsertNodePickerOpenOutcome,
     NodeGraphDeclarativeInsertNodePickerOverlayBinding,
@@ -48,33 +40,33 @@ use super::{
     NodeGraphDiagnosticsConfig, NodeGraphEdgeLabelHitTestMode, NodeGraphEdgeLabelLayout,
     NodeGraphVisibleSubsetPortalConfig, NodeRectDraw, PaintOnlyInteractionFrameInputs,
     PendingSelectionState, PointerDownHandlerParams, PortalBoundsStore, PortalDebugFlags,
-    PortalMeasuredGeometryState, ReconnectDragState,
-    apply_declarative_diag_view_preset_action_host, authoritative_surface_boundary_snapshot,
-    begin_left_pointer_down_action_host, begin_pan_pointer_down_action_host,
-    build_click_selection_preview_edges, build_click_selection_preview_nodes,
-    build_diag_normalize_visible_node_transaction, build_diag_nudge_visible_node_transaction,
-    build_edge_spatial_rect_overrides, build_edges_draws_paint_only,
-    build_key_down_capture_handler, build_marquee_preview_selected_nodes,
-    build_node_drag_transaction, build_pointer_down_handler, collect_edge_update_anchor_infos,
-    collect_portal_label_infos_for_visible_subset, commit_edge_click_selection_action_host,
-    commit_graph_transaction, commit_marquee_selection_action_host, commit_node_drag_transaction,
-    commit_pending_selection_action_host, complete_left_pointer_release_action_host,
-    complete_node_drag_release_action_host, derived_geometry_cache_key,
+    PortalMeasuredGeometryState, ReconnectDragState, apply_declarative_diag_view_preset_action_cx,
+    authoritative_surface_boundary_snapshot, begin_left_pointer_down_action_cx,
+    begin_pan_pointer_down_action_cx, build_click_selection_preview_edges,
+    build_click_selection_preview_nodes, build_diag_normalize_visible_node_transaction,
+    build_diag_nudge_visible_node_transaction, build_edge_spatial_rect_overrides,
+    build_edges_draws_paint_only, build_key_down_capture_handler,
+    build_marquee_preview_selected_nodes, build_node_drag_transaction, build_pointer_down_handler,
+    collect_edge_update_anchor_infos, collect_portal_label_infos_for_visible_subset,
+    commit_edge_click_selection_action_cx, commit_graph_transaction,
+    commit_marquee_selection_action_cx, commit_node_drag_transaction,
+    commit_pending_selection_action_cx, complete_left_pointer_release_action_cx,
+    complete_node_drag_release_action_cx, derived_geometry_cache_key,
     edge_reconnect_endpoint_enabled, edge_stroke_width_mul_for_selection, edges_cache_key,
-    effective_selected_nodes_for_paint, escape_cancel_declarative_interactions_action_host,
-    flush_portal_measured_geometry_state, grid_cache_key, handle_declarative_diag_key_action_host,
-    handle_declarative_keyboard_zoom_action_host, handle_declarative_pointer_cancel_action_host,
-    handle_declarative_pointer_up_action_host, handle_marquee_left_pointer_release_action_host,
-    handle_marquee_pointer_move_action_host, handle_node_drag_left_pointer_release_action_host,
-    handle_node_drag_pointer_move_action_host,
-    handle_pending_selection_left_pointer_release_action_host, hit_test_edge_at_canvas_point,
+    effective_selected_nodes_for_paint, escape_cancel_declarative_interactions_action_cx,
+    flush_portal_measured_geometry_state, grid_cache_key, handle_declarative_diag_key_action_cx,
+    handle_declarative_keyboard_zoom_action_cx, handle_declarative_pointer_cancel_action_cx,
+    handle_declarative_pointer_up_action_cx, handle_marquee_left_pointer_release_action_cx,
+    handle_marquee_pointer_move_action_cx, handle_node_drag_left_pointer_release_action_cx,
+    handle_node_drag_pointer_move_action_cx,
+    handle_pending_selection_left_pointer_release_action_cx, hit_test_edge_at_canvas_point,
     hit_test_edge_update_anchor_at_window_point, node_drag_commit_delta, nodes_cache_key,
-    plan_paint_only_interaction_frame, pointer_cancel_declarative_interactions_action_host,
+    plan_paint_only_interaction_frame, pointer_cancel_declarative_interactions_action_cx,
     pointer_crossed_threshold, read_authoritative_view_state_in_models,
     record_portal_measured_node_size_in_state, resolve_hover_tooltip_anchor, stable_hash_u64,
     sync_authoritative_surface_boundary_in_models, sync_hover_anchor_store_in_models,
-    sync_portal_canvas_bounds_in_models, update_hovered_node_pointer_move_action_host,
-    update_view_state_action_host, view_from_state,
+    sync_portal_canvas_bounds_in_models, update_hovered_node_pointer_move_action_cx,
+    update_view_state_action_cx, view_from_state,
 };
 use crate::core::{
     CanvasPoint, CanvasRect, CanvasSize, Edge, EdgeId, EdgeKind, EdgeReconnectable,
@@ -105,166 +97,26 @@ use crate::ui::{
 };
 use serde_json::Value;
 
-#[derive(Default)]
-struct TestActionHostImpl {
-    models: ModelStore,
-    effects: Vec<Effect>,
-    next_timer_token: u64,
-    next_clipboard_token: u64,
-    next_share_sheet_token: u64,
-    redraw_requests: Vec<AppWindowId>,
-    notifications: Vec<fret_ui::action::ActionCx>,
-    invalidations: Vec<Invalidation>,
-    capture_pointer_count: usize,
-    release_pointer_capture_count: usize,
-    requested_focus: Vec<fret_ui::GlobalElementId>,
-    cursor_icons: Vec<fret_core::CursorIcon>,
-    prevented_defaults: Vec<fret_runtime::DefaultAction>,
-    bounds: Rect,
-    globals: HashMap<TypeId, Box<dyn Any>>,
-    commands: CommandRegistry,
-    tick_id: TickId,
-    frame_id: FrameId,
-    next_image_upload_token: u64,
+type TestActionHostImpl = fret_runtime::Application;
+
+fn invoke_action<R>(
+    app: &mut TestActionHostImpl,
+    invoke: impl FnOnce(&mut fret_ui::action::ActionCx<'_>) -> R,
+) -> R {
+    let window = AppWindowId::default();
+    let mut ui = fret_ui::UiTree::new();
+    ui.set_window(window);
+    ui.invoke_action(app, window, fret_ui::GlobalElementId(1), invoke)
 }
 
-impl GlobalsHost for TestActionHostImpl {
-    fn set_global<T: Any>(&mut self, value: T) {
-        self.globals.insert(TypeId::of::<T>(), Box::new(value));
-    }
-
-    fn global<T: Any>(&self) -> Option<&T> {
-        self.globals
-            .get(&TypeId::of::<T>())
-            .and_then(|value| value.downcast_ref::<T>())
-    }
-
-    fn with_global_mut<T: Any, R>(
-        &mut self,
-        init: impl FnOnce() -> T,
-        f: impl FnOnce(&mut T, &mut Self) -> R,
-    ) -> R {
-        let type_id = TypeId::of::<T>();
-        let existing = self.globals.remove(&type_id);
-        let mut value = existing
-            .and_then(|value| value.downcast::<T>().ok().map(|value| *value))
-            .unwrap_or_else(init);
-        let out = f(&mut value, self);
-        self.globals.insert(type_id, Box::new(value));
-        out
-    }
-}
-
-impl ModelHost for TestActionHostImpl {
-    fn models(&self) -> &ModelStore {
-        &self.models
-    }
-
-    fn models_mut(&mut self) -> &mut ModelStore {
-        &mut self.models
-    }
-}
-
-impl ModelsHost for TestActionHostImpl {
-    fn take_changed_models(&mut self) -> Vec<ModelId> {
-        self.models.take_changed_models()
-    }
-}
-
-impl CommandsHost for TestActionHostImpl {
-    fn commands(&self) -> &CommandRegistry {
-        &self.commands
-    }
-}
-
-impl EffectSink for TestActionHostImpl {
-    fn request_redraw(&mut self, window: AppWindowId) {
-        self.redraw_requests.push(window);
-    }
-
-    fn push_effect(&mut self, effect: Effect) {
-        self.effects.push(effect);
-    }
-}
-
-impl TimeHost for TestActionHostImpl {
-    fn tick_id(&self) -> TickId {
-        self.tick_id
-    }
-
-    fn frame_id(&self) -> FrameId {
-        self.frame_id
-    }
-
-    fn next_timer_token(&mut self) -> TimerToken {
-        self.next_timer_token = self.next_timer_token.saturating_add(1);
-        TimerToken(self.next_timer_token)
-    }
-
-    fn next_clipboard_token(&mut self) -> ClipboardToken {
-        self.next_clipboard_token = self.next_clipboard_token.saturating_add(1);
-        ClipboardToken(self.next_clipboard_token)
-    }
-
-    fn next_share_sheet_token(&mut self) -> ShareSheetToken {
-        self.next_share_sheet_token = self.next_share_sheet_token.saturating_add(1);
-        ShareSheetToken(self.next_share_sheet_token)
-    }
-
-    fn next_image_upload_token(&mut self) -> ImageUploadToken {
-        self.next_image_upload_token = self.next_image_upload_token.saturating_add(1);
-        ImageUploadToken(self.next_image_upload_token)
-    }
-}
-
-impl DragHost for TestActionHostImpl {
-    fn drag(&self, _pointer_id: PointerId) -> Option<&DragSession> {
-        None
-    }
-
-    fn drag_mut(&mut self, _pointer_id: PointerId) -> Option<&mut DragSession> {
-        None
-    }
-
-    fn cancel_drag(&mut self, _pointer_id: PointerId) {}
-
-    fn any_drag_session(&self, _predicate: impl FnMut(&DragSession) -> bool) -> bool {
-        false
-    }
-
-    fn find_drag_pointer_id(
-        &self,
-        _predicate: impl FnMut(&DragSession) -> bool,
-    ) -> Option<PointerId> {
-        None
-    }
-
-    fn cancel_drag_sessions(
-        &mut self,
-        _predicate: impl FnMut(&DragSession) -> bool,
-    ) -> Vec<PointerId> {
-        Vec::new()
-    }
-
-    fn begin_drag_with_kind<T: Any>(
-        &mut self,
-        _pointer_id: PointerId,
-        _kind: DragKindId,
-        _source_window: AppWindowId,
-        _start: Point,
-        _payload: T,
-    ) {
-    }
-
-    fn begin_cross_window_drag_with_kind<T: Any>(
-        &mut self,
-        _pointer_id: PointerId,
-        _kind: DragKindId,
-        _source_window: AppWindowId,
-        _start: Point,
-        _payload: T,
-    ) {
-    }
+fn invoke_focus_action<R>(
+    app: &mut TestActionHostImpl,
+    invoke: impl FnOnce(&mut fret_ui::action::FocusActionCx<'_>) -> R,
+) -> R {
+    let window = AppWindowId::default();
+    let mut ui = fret_ui::UiTree::new();
+    ui.set_window(window);
+    ui.invoke_focus_action(app, window, fret_ui::GlobalElementId(1), invoke)
 }
 
 #[derive(Default)]
@@ -324,109 +176,6 @@ impl fret_core::MaterialService for FakeUiServices {
     }
 }
 
-impl UiActionHost for TestActionHostImpl {
-    fn models_mut(&mut self) -> &mut ModelStore {
-        &mut self.models
-    }
-
-    fn push_effect(&mut self, effect: Effect) {
-        self.effects.push(effect);
-    }
-
-    fn request_redraw(&mut self, window: AppWindowId) {
-        self.redraw_requests.push(window);
-    }
-
-    fn notify(&mut self, cx: fret_ui::action::ActionCx) {
-        self.notifications.push(cx);
-    }
-
-    fn next_timer_token(&mut self) -> TimerToken {
-        self.next_timer_token = self.next_timer_token.saturating_add(1);
-        TimerToken(self.next_timer_token)
-    }
-
-    fn next_clipboard_token(&mut self) -> ClipboardToken {
-        self.next_clipboard_token = self.next_clipboard_token.saturating_add(1);
-        ClipboardToken(self.next_clipboard_token)
-    }
-
-    fn next_share_sheet_token(&mut self) -> ShareSheetToken {
-        self.next_share_sheet_token = self.next_share_sheet_token.saturating_add(1);
-        ShareSheetToken(self.next_share_sheet_token)
-    }
-
-    fn record_pending_action_payload(
-        &mut self,
-        _cx: fret_ui::action::ActionCx,
-        _action: &fret_runtime::ActionId,
-        _payload: Box<dyn Any + Send + Sync>,
-    ) {
-    }
-}
-
-impl fret_ui::action::UiFocusActionHost for TestActionHostImpl {
-    fn request_focus(&mut self, target: fret_ui::GlobalElementId) {
-        self.requested_focus.push(target);
-    }
-}
-
-impl fret_ui::action::UiDragActionHost for TestActionHostImpl {
-    fn begin_drag_with_kind(
-        &mut self,
-        _pointer_id: PointerId,
-        _kind: DragKindId,
-        _source_window: AppWindowId,
-        _start: Point,
-    ) {
-    }
-
-    fn begin_cross_window_drag_with_kind(
-        &mut self,
-        _pointer_id: PointerId,
-        _kind: DragKindId,
-        _source_window: AppWindowId,
-        _start: Point,
-    ) {
-    }
-
-    fn drag(&self, _pointer_id: PointerId) -> Option<&DragSession> {
-        None
-    }
-
-    fn drag_mut(&mut self, _pointer_id: PointerId) -> Option<&mut DragSession> {
-        None
-    }
-
-    fn cancel_drag(&mut self, _pointer_id: PointerId) {}
-}
-
-impl fret_ui::action::UiPointerActionHost for TestActionHostImpl {
-    fn bounds(&self) -> Rect {
-        self.bounds
-    }
-
-    fn capture_pointer(&mut self) {
-        self.capture_pointer_count = self.capture_pointer_count.saturating_add(1);
-    }
-
-    fn release_pointer_capture(&mut self) {
-        self.release_pointer_capture_count = self.release_pointer_capture_count.saturating_add(1);
-    }
-
-    fn set_cursor_icon(&mut self, icon: fret_core::CursorIcon) {
-        self.cursor_icons.push(icon);
-    }
-
-    fn prevent_default(&mut self, action: fret_runtime::DefaultAction) {
-        self.prevented_defaults.push(action);
-    }
-
-    fn invalidate(&mut self, invalidation: Invalidation) {
-        self.invalidations.push(invalidation);
-    }
-}
-
 fn test_pointer_move(
     position: Point,
     buttons: MouseButtons,
@@ -469,51 +218,53 @@ fn test_pointer_down(
     }
 }
 
-fn test_action_cx() -> fret_ui::action::ActionCx {
-    fret_ui::action::ActionCx {
-        window: AppWindowId::default(),
-        target: fret_ui::GlobalElementId(1),
-    }
+fn render_pointer_test_region(
+    app: &mut TestActionHostImpl,
+    services: &mut FakeUiServices,
+    bounds: Rect,
+    on_down: Option<fret_ui::action::OnPointerDown>,
+    on_up: Option<fret_ui::action::OnPointerUp>,
+    on_cancel: Option<fret_ui::action::OnPointerCancel>,
+) -> (fret_ui::UiTree, fret_core::NodeId) {
+    let window = AppWindowId::default();
+    let mut ui = fret_ui::UiTree::new();
+    ui.set_window(window);
+    let root = fret_ui::declarative::render_root(
+        &mut ui,
+        app,
+        services,
+        window,
+        bounds,
+        "node-graph-pointer-capability-test",
+        move |cx| {
+            let mut props = PointerRegionProps::default();
+            props.layout.size.width = Length::Fill;
+            props.layout.size.height = Length::Fill;
+            vec![cx.pointer_region(props, move |cx| {
+                if let Some(on_down) = on_down {
+                    cx.pointer_region_on_pointer_down(on_down);
+                }
+                if let Some(on_up) = on_up {
+                    cx.pointer_region_on_pointer_up(on_up);
+                }
+                if let Some(on_cancel) = on_cancel {
+                    cx.pointer_region_on_pointer_cancel(on_cancel);
+                }
+                Vec::new()
+            })]
+        },
+    );
+    ui.set_root(root);
+    ui.layout_all(app, services, bounds, 1.0);
+    let region = ui.children(root)[0];
+    (ui, region)
 }
 
-fn test_pointer_up(
-    button: MouseButton,
-    position: Point,
-    modifiers: Modifiers,
-) -> fret_ui::action::PointerUpCx {
-    fret_ui::action::PointerUpCx {
-        pointer_id: PointerId::default(),
-        position,
-        position_local: position,
-        position_window: Some(position),
-        tick_id: TickId(0),
-        pixels_per_point: 1.0,
-        velocity_window: None,
-        button,
-        modifiers,
-        is_click: false,
-        click_count: 1,
-        pointer_type: PointerType::Mouse,
-        down_hit_pressable_target: None,
-        down_hit_pressable_target_in_descendant_subtree: false,
-        down_hit_is_text_input: false,
-        down_hit_is_pressable: false,
-    }
-}
-
-fn test_pointer_cancel() -> fret_ui::action::PointerCancelCx {
-    fret_ui::action::PointerCancelCx {
-        pointer_id: PointerId::default(),
-        position: None,
-        position_local: None,
-        position_window: None,
-        tick_id: TickId(0),
-        pixels_per_point: 1.0,
-        buttons: MouseButtons::default(),
-        modifiers: Modifiers::default(),
-        pointer_type: PointerType::Mouse,
-        reason: fret_core::PointerCancelReason::LeftWindow,
-    }
+fn capture_pointer_on_down() -> fret_ui::action::OnPointerDown {
+    Arc::new(|action_cx, _down| {
+        action_cx.capture_pointer();
+        true
+    })
 }
 
 fn test_node(pos: CanvasPoint) -> Node {
@@ -695,9 +446,9 @@ fn commit_graph_transaction_syncs_graph_and_view_models_through_binding() {
     graph_value
         .nodes
         .insert(node, test_node(CanvasPoint { x: 10.0, y: 20.0 }));
-    let graph = host.models.insert(graph_value.clone());
-    let view_state = host.models.insert(NodeGraphViewState::default());
-    let store = host.models.insert(NodeGraphStore::new(
+    let graph = host.models_mut().insert(graph_value.clone());
+    let view_state = host.models_mut().insert(NodeGraphViewState::default());
+    let store = host.models_mut().insert(NodeGraphStore::new(
         graph_value,
         NodeGraphViewState::default(),
         default_editor_config(),
@@ -706,22 +457,24 @@ fn commit_graph_transaction_syncs_graph_and_view_models_through_binding() {
     let binding = test_binding(&mut host, &graph, &view_state, &controller);
 
     let tx = host
-        .models
+        .models_mut()
         .read(&graph, |graph| {
             build_node_drag_transaction(graph, &[node], 5.0, -2.0)
         })
         .expect("build transaction");
 
-    assert!(commit_graph_transaction(&mut host, &binding, &tx));
+    assert!(invoke_action(&mut host, |action_cx| {
+        commit_graph_transaction(action_cx, &binding, &tx)
+    }));
 
     let graph_pos = host
-        .models
+        .models_mut()
         .read(&graph, |graph| graph.nodes.get(&node).map(|node| node.pos))
         .ok()
         .flatten()
         .expect("graph node pos");
     let store_pos = host
-        .models
+        .models_mut()
         .read(&store, |store| {
             store.graph().nodes.get(&node).map(|node| node.pos)
         })
@@ -729,7 +482,7 @@ fn commit_graph_transaction_syncs_graph_and_view_models_through_binding() {
         .flatten()
         .expect("store node pos");
     let synced_zoom = host
-        .models
+        .models_mut()
         .read(&view_state, |state| state.zoom)
         .expect("view-state model readable");
 
@@ -764,9 +517,9 @@ fn commit_node_drag_transaction_notifies_store_callbacks_through_binding() {
     graph_value
         .nodes
         .insert(node, test_node(CanvasPoint { x: 10.0, y: 20.0 }));
-    let graph = host.models.insert(graph_value.clone());
-    let view_state = host.models.insert(NodeGraphViewState::default());
-    let store = host.models.insert(NodeGraphStore::new(
+    let graph = host.models_mut().insert(graph_value.clone());
+    let view_state = host.models_mut().insert(NodeGraphViewState::default());
+    let store = host.models_mut().insert(NodeGraphStore::new(
         graph_value,
         NodeGraphViewState::default(),
         default_editor_config(),
@@ -775,7 +528,7 @@ fn commit_node_drag_transaction_notifies_store_callbacks_through_binding() {
     let binding = test_binding(&mut host, &graph, &view_state, &controller);
     let commits: Rc<RefCell<Vec<(Option<String>, usize)>>> = Rc::new(RefCell::new(Vec::new()));
     let _callbacks_token = host
-        .models
+        .models_mut()
         .update(&store, |store| {
             install_callbacks(
                 store,
@@ -787,13 +540,15 @@ fn commit_node_drag_transaction_notifies_store_callbacks_through_binding() {
         .expect("install callbacks");
 
     let tx = host
-        .models
+        .models_mut()
         .read(&graph, |graph| {
             build_node_drag_transaction(graph, &[node], 5.0, -2.0)
         })
         .expect("build transaction");
 
-    assert!(commit_node_drag_transaction(&mut host, &binding, &tx));
+    assert!(invoke_action(&mut host, |action_cx| {
+        commit_node_drag_transaction(action_cx, &binding, &tx)
+    }));
 
     let callback_commits = commits.borrow();
     assert_eq!(callback_commits.len(), 1);
@@ -816,21 +571,19 @@ fn declarative_node_drag_commit_supports_undo_and_redo_through_binding() {
 
     let tx = fixture
         .host
-        .models
+        .models_mut()
         .read(&fixture.graph, |graph| {
             build_node_drag_transaction(graph, &[node_a], 5.0, -2.0)
         })
         .expect("build transaction");
 
-    assert!(commit_node_drag_transaction(
-        &mut fixture.host,
-        &fixture.binding,
-        &tx,
-    ));
+    assert!(invoke_action(&mut fixture.host, |action_cx| {
+        commit_node_drag_transaction(action_cx, &fixture.binding, &tx)
+    }));
 
     let committed_pos = fixture
         .host
-        .models
+        .models_mut()
         .read(&fixture.graph, |graph| {
             graph.nodes.get(&node_a).map(|node| node.pos)
         })
@@ -839,16 +592,16 @@ fn declarative_node_drag_commit_supports_undo_and_redo_through_binding() {
         .expect("graph node pos after commit");
     assert_eq!(committed_pos, CanvasPoint { x: 15.0, y: 18.0 });
 
-    let undo = fixture
-        .binding
-        .undo_action_host(&mut fixture.host)
-        .unwrap()
-        .expect("did undo");
+    let undo = invoke_action(&mut fixture.host, |action_cx| {
+        fixture.binding.undo_action_cx(action_cx)
+    })
+    .unwrap()
+    .expect("did undo");
     assert!(!undo.patch.ops().is_empty());
 
     let undone_pos = fixture
         .host
-        .models
+        .models_mut()
         .read(&fixture.graph, |graph| {
             graph.nodes.get(&node_a).map(|node| node.pos)
         })
@@ -857,23 +610,23 @@ fn declarative_node_drag_commit_supports_undo_and_redo_through_binding() {
         .expect("graph node pos after undo");
     let store_flags = fixture
         .host
-        .models
+        .models_mut()
         .read(&fixture.store, |store| (store.can_undo(), store.can_redo()))
         .ok()
         .expect("history flags after undo");
     assert_eq!(undone_pos, CanvasPoint { x: 10.0, y: 20.0 });
     assert_eq!(store_flags, (false, true));
 
-    let redo = fixture
-        .binding
-        .redo_action_host(&mut fixture.host)
-        .unwrap()
-        .expect("did redo");
+    let redo = invoke_action(&mut fixture.host, |action_cx| {
+        fixture.binding.redo_action_cx(action_cx)
+    })
+    .unwrap()
+    .expect("did redo");
     assert!(!redo.patch.ops().is_empty());
 
     let redone_pos = fixture
         .host
-        .models
+        .models_mut()
         .read(&fixture.graph, |graph| {
             graph.nodes.get(&node_a).map(|node| node.pos)
         })
@@ -882,7 +635,7 @@ fn declarative_node_drag_commit_supports_undo_and_redo_through_binding() {
         .expect("graph node pos after redo");
     let store_flags = fixture
         .host
-        .models
+        .models_mut()
         .read(&fixture.store, |store| (store.can_undo(), store.can_redo()))
         .ok()
         .expect("history flags after redo");
@@ -966,7 +719,7 @@ struct InsertNodePickerRequestRecorder {
 impl NodeGraphDeclarativeInteractionHook for InsertNodePickerRequestRecorder {
     fn handle_insert_node_picker_request(
         &mut self,
-        _ctx: &mut NodeGraphDeclarativeInteractionContext<'_>,
+        _ctx: &mut NodeGraphDeclarativeInteractionContext<'_, '_>,
         request: NodeGraphDeclarativeInsertNodePickerRequest,
     ) -> NodeGraphDeclarativeInteractionOutcome {
         self.requests.borrow_mut().push(request);
@@ -1020,7 +773,7 @@ where
 {
     fn handle_insert_node_picker_request(
         &mut self,
-        ctx: &mut NodeGraphDeclarativeInteractionContext<'_>,
+        ctx: &mut NodeGraphDeclarativeInteractionContext<'_, '_>,
         request: NodeGraphDeclarativeInsertNodePickerRequest,
     ) -> NodeGraphDeclarativeInteractionOutcome {
         let Some(graph) = ctx.graph_snapshot() else {
@@ -1049,7 +802,7 @@ fn install_declarative_callback_trace(
     let trace: Rc<RefCell<DeclarativeCallbackTrace>> =
         Rc::new(RefCell::new(DeclarativeCallbackTrace::default()));
     let _callbacks_token = host
-        .models
+        .models_mut()
         .update(store, |store| {
             install_callbacks(
                 store,
@@ -1084,10 +837,10 @@ impl DeclarativeControllerFixture {
         let mut graph_value = Graph::new(GraphId::from_u128(graph_id));
         graph_value.nodes.insert(node_a, test_node(node_a_pos));
         graph_value.nodes.insert(node_b, test_node(node_b_pos));
-        let graph = host.models.insert(graph_value.clone());
-        let view_state = host.models.insert(initial_view.clone());
-        let editor_config = host.models.insert(default_editor_config());
-        let store = host.models.insert(NodeGraphStore::new(
+        let graph = host.models_mut().insert(graph_value.clone());
+        let view_state = host.models_mut().insert(initial_view.clone());
+        let editor_config = host.models_mut().insert(default_editor_config());
+        let store = host.models_mut().insert(NodeGraphStore::new(
             graph_value,
             initial_view,
             default_editor_config(),
@@ -1130,16 +883,6 @@ fn assert_single_selection_change(
     );
 }
 
-fn assert_pointer_session_finished(
-    host: &TestActionHostImpl,
-    action_cx: fret_ui::action::ActionCx,
-) {
-    assert_eq!(host.release_pointer_capture_count, 1);
-    assert_eq!(host.invalidations, vec![Invalidation::Layout]);
-    assert_eq!(host.notifications, vec![action_cx]);
-    assert_eq!(host.redraw_requests, vec![action_cx.window]);
-}
-
 fn test_binding(
     host: &mut TestActionHostImpl,
     graph: &Model<Graph>,
@@ -1148,10 +891,10 @@ fn test_binding(
 ) -> NodeGraphSurfaceBinding {
     let editor_config = controller.store();
     let editor_config = host
-        .models
+        .models_mut()
         .read(&editor_config, |store| store.editor_config())
         .expect("binding test store readable");
-    let editor_config = host.models.insert(editor_config);
+    let editor_config = host.models_mut().insert(editor_config);
     NodeGraphSurfaceBinding::from_models_and_controller(
         graph.clone(),
         view_state.clone(),
@@ -1172,7 +915,7 @@ fn default_editor_config() -> NodeGraphEditorConfig {
 
 fn empty_test_binding(host: &mut TestActionHostImpl, graph_id: u128) -> NodeGraphSurfaceBinding {
     NodeGraphSurfaceBinding::new(
-        &mut host.models,
+        host.models_mut(),
         Graph::new(GraphId::from_u128(graph_id)),
         NodeGraphViewState::default(),
         default_editor_config(),
@@ -1331,13 +1074,12 @@ fn render_surface_semantics_snapshot_with_editor_config_and_props(
     props_for_binding: impl FnOnce(&NodeGraphSurfaceBinding) -> super::NodeGraphSurfaceProps,
 ) -> fret_core::SemanticsSnapshot {
     let mut host = TestActionHostImpl::default();
-    let mut ui = fret_ui::UiTree::<TestActionHostImpl>::new();
+    let mut ui = fret_ui::UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     let bounds = test_node_graph_surface_bounds();
-    host.bounds = bounds;
     let mut services = FakeUiServices;
-    let binding = NodeGraphSurfaceBinding::new(&mut host.models, graph, view_state, editor_config);
+    let binding = NodeGraphSurfaceBinding::new(host.models_mut(), graph, view_state, editor_config);
 
     let root = fret_ui::declarative::render_root(
         &mut ui,
@@ -1390,7 +1132,7 @@ fn maybe_surface_snapshot_node_id(
 }
 
 fn render_surface_frame_for_binding(
-    ui: &mut fret_ui::UiTree<TestActionHostImpl>,
+    ui: &mut fret_ui::UiTree,
     host: &mut TestActionHostImpl,
     services: &mut FakeUiServices,
     window: AppWindowId,
@@ -1411,7 +1153,7 @@ fn render_surface_frame_for_binding(
 }
 
 fn render_surface_frame_for_binding_with_scene(
-    ui: &mut fret_ui::UiTree<TestActionHostImpl>,
+    ui: &mut fret_ui::UiTree,
     host: &mut TestActionHostImpl,
     services: &mut FakeUiServices,
     window: AppWindowId,
@@ -1436,7 +1178,7 @@ fn render_surface_frame_for_binding_with_scene(
     ui.layout_all(host, services, bounds, 1.0);
     let mut scene = fret_core::Scene::default();
     ui.paint_all(host, services, bounds, &mut scene, 1.0);
-    host.frame_id = fret_runtime::FrameId(host.frame_id.0.saturating_add(1));
+    host.advance_frame();
     (
         ui.semantics_snapshot()
             .cloned()
@@ -1446,7 +1188,7 @@ fn render_surface_frame_for_binding_with_scene(
 }
 
 fn render_surface_frame_with_insert_picker(
-    ui: &mut fret_ui::UiTree<TestActionHostImpl>,
+    ui: &mut fret_ui::UiTree,
     host: &mut TestActionHostImpl,
     services: &mut FakeUiServices,
     window: AppWindowId,
@@ -1474,14 +1216,14 @@ fn render_surface_frame_with_insert_picker(
     ui.layout_all(host, services, bounds, 1.0);
     let mut scene = fret_core::Scene::default();
     ui.paint_all(host, services, bounds, &mut scene, 1.0);
-    host.frame_id = fret_runtime::FrameId(host.frame_id.0.saturating_add(1));
+    host.advance_frame();
     ui.semantics_snapshot()
         .cloned()
         .expect("semantics snapshot")
 }
 
 fn dispatch_key_down(
-    ui: &mut fret_ui::UiTree<TestActionHostImpl>,
+    ui: &mut fret_ui::UiTree,
     host: &mut TestActionHostImpl,
     services: &mut FakeUiServices,
     key: KeyCode,
@@ -1498,7 +1240,7 @@ fn dispatch_key_down(
 }
 
 fn render_default_surface_frame_until_test_id(
-    ui: &mut fret_ui::UiTree<TestActionHostImpl>,
+    ui: &mut fret_ui::UiTree,
     host: &mut TestActionHostImpl,
     services: &mut FakeUiServices,
     window: AppWindowId,
@@ -1547,14 +1289,14 @@ fn scene_path_count(scene: &fret_core::Scene) -> usize {
 }
 
 fn render_surface_frame_with_portal_renderer_for_binding(
-    ui: &mut fret_ui::UiTree<TestActionHostImpl>,
+    ui: &mut fret_ui::UiTree,
     host: &mut TestActionHostImpl,
     services: &mut FakeUiServices,
     window: AppWindowId,
     bounds: Rect,
     binding: &NodeGraphSurfaceBinding,
     props_for_binding: impl FnOnce(&NodeGraphSurfaceBinding) -> super::NodeGraphSurfaceProps,
-    portal_renderer: &mut dyn NodeGraphDeclarativePortalRenderer<TestActionHostImpl>,
+    portal_renderer: &mut dyn NodeGraphDeclarativePortalRenderer,
 ) -> fret_core::SemanticsSnapshot {
     let root = fret_ui::declarative::render_root(
         ui,
@@ -1577,21 +1319,21 @@ fn render_surface_frame_with_portal_renderer_for_binding(
     ui.layout_all(host, services, bounds, 1.0);
     let mut scene = fret_core::Scene::default();
     ui.paint_all(host, services, bounds, &mut scene, 1.0);
-    host.frame_id = fret_runtime::FrameId(host.frame_id.0.saturating_add(1));
+    host.advance_frame();
     ui.semantics_snapshot()
         .cloned()
         .expect("semantics snapshot")
 }
 
 fn render_surface_frame_with_edge_label_renderer_for_binding(
-    ui: &mut fret_ui::UiTree<TestActionHostImpl>,
+    ui: &mut fret_ui::UiTree,
     host: &mut TestActionHostImpl,
     services: &mut FakeUiServices,
     window: AppWindowId,
     bounds: Rect,
     binding: &NodeGraphSurfaceBinding,
     props_for_binding: impl FnOnce(&NodeGraphSurfaceBinding) -> super::NodeGraphSurfaceProps,
-    edge_label_renderer: &mut dyn NodeGraphDeclarativeEdgeLabelRenderer<TestActionHostImpl>,
+    edge_label_renderer: &mut dyn NodeGraphDeclarativeEdgeLabelRenderer,
 ) -> fret_core::SemanticsSnapshot {
     let root = fret_ui::declarative::render_root(
         ui,
@@ -1614,14 +1356,14 @@ fn render_surface_frame_with_edge_label_renderer_for_binding(
     ui.layout_all(host, services, bounds, 1.0);
     let mut scene = fret_core::Scene::default();
     ui.paint_all(host, services, bounds, &mut scene, 1.0);
-    host.frame_id = fret_runtime::FrameId(host.frame_id.0.saturating_add(1));
+    host.advance_frame();
     ui.semantics_snapshot()
         .cloned()
         .expect("semantics snapshot")
 }
 
 fn render_until_surface_test_id_for_binding(
-    ui: &mut fret_ui::UiTree<TestActionHostImpl>,
+    ui: &mut fret_ui::UiTree,
     host: &mut TestActionHostImpl,
     services: &mut FakeUiServices,
     window: AppWindowId,
@@ -1858,7 +1600,7 @@ fn node_graph_surface_active_descendant_ignores_missing_selected_node() {
 }
 
 #[test]
-fn commit_pending_selection_action_host_notifies_selection_callbacks_through_binding() {
+fn commit_pending_selection_action_cx_notifies_selection_callbacks_through_binding() {
     let node_a = NodeId::from_u128(9801);
     let node_b = NodeId::from_u128(9802);
     let initial_view = NodeGraphViewState {
@@ -1880,17 +1622,15 @@ fn commit_pending_selection_action_host_notifies_selection_callbacks_through_bin
         clear_groups: false,
     };
 
-    assert!(commit_pending_selection_action_host(
-        &mut fixture.host,
-        &fixture.binding,
-        &pending,
-    ));
+    assert!(invoke_action(&mut fixture.host, |action_cx| {
+        commit_pending_selection_action_cx(action_cx, &fixture.binding, &pending)
+    }));
 
     assert_single_selection_change(&trace, vec![node_b]);
 }
 
 #[test]
-fn commit_marquee_selection_action_host_notifies_selection_callbacks_through_binding() {
+fn commit_marquee_selection_action_cx_notifies_selection_callbacks_through_binding() {
     let node_a = NodeId::from_u128(9901);
     let node_b = NodeId::from_u128(9902);
     let edge = EdgeId::new();
@@ -1919,18 +1659,15 @@ fn commit_marquee_selection_action_host_notifies_selection_callbacks_through_bin
         preview_selected_nodes: Arc::from([node_b]),
     };
 
-    assert!(commit_marquee_selection_action_host(
-        &mut fixture.host,
-        &fixture.binding,
-        &marquee,
-    ));
+    assert!(invoke_action(&mut fixture.host, |action_cx| {
+        commit_marquee_selection_action_cx(action_cx, &fixture.binding, &marquee)
+    }));
 
     assert_single_selection_change(&trace, vec![node_b]);
 }
 
 #[test]
-fn handle_declarative_pointer_up_action_host_left_release_finishes_pointer_session_when_handled() {
-    let action_cx = test_action_cx();
+fn handle_declarative_pointer_up_action_cx_left_release_finishes_pointer_session_when_handled() {
     let node_a = NodeId::from_u128(9935);
     let node_b = NodeId::from_u128(9936);
     let initial_view = NodeGraphViewState {
@@ -1945,156 +1682,339 @@ fn handle_declarative_pointer_up_action_host_left_release_finishes_pointer_sessi
         CanvasPoint { x: 40.0, y: 20.0 },
         initial_view,
     );
-    let drag = fixture.host.models.insert(None::<DragState>);
-    let marquee = fixture.host.models.insert(None::<MarqueeDragState>);
-    let node_drag = fixture.host.models.insert(Some(NodeDragState {
+    let drag = fixture.host.models_mut().insert(None::<DragState>);
+    let marquee = fixture.host.models_mut().insert(None::<MarqueeDragState>);
+    let node_drag = fixture.host.models_mut().insert(Some(NodeDragState {
         start_screen: Point::new(Px(0.0), Px(0.0)),
         current_screen: Point::new(Px(12.0), Px(0.0)),
         phase: NodeDragPhase::Armed,
         nodes_sorted: Arc::from([node_b]),
     }));
-    let pending = fixture.host.models.insert(Some(PendingSelectionState {
-        nodes: Arc::from([node_b]),
-        clear_edges: false,
-        clear_groups: false,
-    }));
+    let pending = fixture
+        .host
+        .models_mut()
+        .insert(Some(PendingSelectionState {
+            nodes: Arc::from([node_b]),
+            clear_edges: false,
+            clear_groups: false,
+        }));
     let trace = fixture.install_trace();
-
-    assert!(handle_declarative_pointer_up_action_host(
+    let handled = Rc::new(Cell::new(None));
+    let handled_hook = handled.clone();
+    let binding = fixture.binding.clone();
+    let on_up = Arc::new(
+        move |action_cx: &mut fret_ui::action::PointerActionCx<'_>, up| {
+            let result = handle_declarative_pointer_up_action_cx(
+                action_cx,
+                up,
+                MouseButton::Middle,
+                &drag,
+                &marquee,
+                &node_drag,
+                &pending,
+                &binding,
+            );
+            handled_hook.set(Some(result));
+            result
+        },
+    );
+    let bounds = test_node_graph_surface_bounds();
+    let mut services = FakeUiServices;
+    let (mut ui, region) = render_pointer_test_region(
         &mut fixture.host,
-        action_cx,
-        test_pointer_up(
-            MouseButton::Left,
-            Point::new(Px(12.0), Px(0.0)),
-            Modifiers::default(),
-        ),
-        MouseButton::Middle,
-        &drag,
-        &marquee,
-        &node_drag,
-        &pending,
-        &fixture.binding,
+        &mut services,
+        bounds,
+        Some(capture_pointer_on_down()),
+        Some(on_up),
+        None,
+    );
+    let position = Point::new(Px(12.0), Px(12.0));
+    ui.dispatch_event(
+        &mut fixture.host,
+        &mut services,
+        &fret_core::Event::Pointer(fret_core::PointerEvent::Down {
+            position,
+            button: MouseButton::Left,
+            modifiers: Modifiers::default(),
+            click_count: 1,
+            pointer_id: PointerId::default(),
+            pointer_type: PointerType::Mouse,
+        }),
+    );
+    assert_eq!(ui.captured(), Some(region));
+    let _ = fixture.host.flush_effects();
+    ui.dispatch_event(
+        &mut fixture.host,
+        &mut services,
+        &fret_core::Event::Pointer(fret_core::PointerEvent::Up {
+            position,
+            button: MouseButton::Left,
+            modifiers: Modifiers::default(),
+            is_click: false,
+            click_count: 1,
+            pointer_id: PointerId::default(),
+            pointer_type: PointerType::Mouse,
+        }),
+    );
+    assert_eq!(handled.get(), Some(true));
+    assert_eq!(ui.captured(), None);
+    assert!(fixture.host.flush_effects().iter().any(
+        |effect| matches!(effect, Effect::Redraw(window) if *window == AppWindowId::default())
     ));
-    assert_pointer_session_finished(&fixture.host, action_cx);
     assert_single_selection_change(&trace, vec![node_b]);
 }
 
 #[test]
-fn handle_declarative_pointer_up_action_host_ignores_non_left_non_pan_buttons() {
+fn handle_declarative_pointer_up_action_cx_ignores_non_left_non_pan_buttons() {
     let mut host = TestActionHostImpl::default();
-    let action_cx = test_action_cx();
-    let drag = host.models.insert(Some(DragState {
+    let drag = host.models_mut().insert(Some(DragState {
         button: MouseButton::Middle,
         last_pos: Point::new(Px(3.0), Px(4.0)),
     }));
-    let marquee = host.models.insert(None::<MarqueeDragState>);
-    let node_drag = host.models.insert(None::<NodeDragState>);
-    let pending = host.models.insert(None::<PendingSelectionState>);
-    let graph = host.models.insert(Graph::new(GraphId::from_u128(121)));
+    let marquee = host.models_mut().insert(None::<MarqueeDragState>);
+    let node_drag = host.models_mut().insert(None::<NodeDragState>);
+    let pending = host.models_mut().insert(None::<PendingSelectionState>);
+    let graph = host
+        .models_mut()
+        .insert(Graph::new(GraphId::from_u128(121)));
     let view_value = NodeGraphViewState::default();
-    let view_state = host.models.insert(view_value.clone());
-    let store = host.models.insert(NodeGraphStore::new(
+    let view_state = host.models_mut().insert(view_value.clone());
+    let store = host.models_mut().insert(NodeGraphStore::new(
         Graph::new(GraphId::from_u128(121)),
         view_value,
         default_editor_config(),
     ));
     let controller = NodeGraphController::new(store);
     let binding = test_binding(&mut host, &graph, &view_state, &controller);
-
-    assert!(!handle_declarative_pointer_up_action_host(
+    let drag_for_handler = drag.clone();
+    let handled = Rc::new(Cell::new(None));
+    let handled_hook = handled.clone();
+    let on_up = Arc::new(
+        move |action_cx: &mut fret_ui::action::PointerActionCx<'_>, up| {
+            let result = handle_declarative_pointer_up_action_cx(
+                action_cx,
+                up,
+                MouseButton::Middle,
+                &drag_for_handler,
+                &marquee,
+                &node_drag,
+                &pending,
+                &binding,
+            );
+            handled_hook.set(Some(result));
+            result
+        },
+    );
+    let bounds = test_node_graph_surface_bounds();
+    let mut services = FakeUiServices;
+    let (mut ui, region) = render_pointer_test_region(
         &mut host,
-        action_cx,
-        test_pointer_up(
-            MouseButton::Right,
-            Point::new(Px(0.0), Px(0.0)),
-            Modifiers::default(),
-        ),
-        MouseButton::Middle,
-        &drag,
-        &marquee,
-        &node_drag,
-        &pending,
-        &binding,
-    ));
+        &mut services,
+        bounds,
+        Some(capture_pointer_on_down()),
+        Some(on_up),
+        None,
+    );
+    let position = Point::new(Px(12.0), Px(12.0));
+    ui.dispatch_event(
+        &mut host,
+        &mut services,
+        &fret_core::Event::Pointer(fret_core::PointerEvent::Down {
+            position,
+            button: MouseButton::Right,
+            modifiers: Modifiers::default(),
+            click_count: 1,
+            pointer_id: PointerId::default(),
+            pointer_type: PointerType::Mouse,
+        }),
+    );
+    assert_eq!(ui.captured(), Some(region));
+    let _ = host.flush_effects();
+    ui.dispatch_event(
+        &mut host,
+        &mut services,
+        &fret_core::Event::Pointer(fret_core::PointerEvent::Up {
+            position,
+            button: MouseButton::Right,
+            modifiers: Modifiers::default(),
+            is_click: false,
+            click_count: 1,
+            pointer_id: PointerId::default(),
+            pointer_type: PointerType::Mouse,
+        }),
+    );
+    assert_eq!(handled.get(), Some(false));
     assert!(
-        host.models
+        host.models_mut()
             .read(&drag, |state| state.is_some())
             .expect("drag readable")
     );
-    assert_eq!(host.release_pointer_capture_count, 0);
-    assert!(host.invalidations.is_empty());
-    assert!(host.notifications.is_empty());
-    assert!(host.redraw_requests.is_empty());
+    assert_eq!(ui.captured(), None);
+    let effects = host.flush_effects();
+    assert!(
+        !effects
+            .iter()
+            .any(|effect| matches!(effect, Effect::Redraw(_))),
+        "ignored pointer-up requested redraw: {effects:?}"
+    );
 }
 
 #[test]
-fn handle_declarative_pointer_up_action_host_pan_release_clears_drag_and_finishes_session() {
+fn handle_declarative_pointer_up_action_cx_pan_release_clears_drag_and_finishes_session() {
     let mut host = TestActionHostImpl::default();
-    let action_cx = test_action_cx();
-    let drag = host.models.insert(Some(DragState {
+    let drag = host.models_mut().insert(Some(DragState {
         button: MouseButton::Middle,
         last_pos: Point::new(Px(3.0), Px(4.0)),
     }));
-    let marquee = host.models.insert(None::<MarqueeDragState>);
-    let node_drag = host.models.insert(None::<NodeDragState>);
-    let pending = host.models.insert(None::<PendingSelectionState>);
-    let graph = host.models.insert(Graph::new(GraphId::from_u128(122)));
+    let marquee = host.models_mut().insert(None::<MarqueeDragState>);
+    let node_drag = host.models_mut().insert(None::<NodeDragState>);
+    let pending = host.models_mut().insert(None::<PendingSelectionState>);
+    let graph = host
+        .models_mut()
+        .insert(Graph::new(GraphId::from_u128(122)));
     let view_value = NodeGraphViewState::default();
-    let view_state = host.models.insert(view_value.clone());
-    let store = host.models.insert(NodeGraphStore::new(
+    let view_state = host.models_mut().insert(view_value.clone());
+    let store = host.models_mut().insert(NodeGraphStore::new(
         Graph::new(GraphId::from_u128(122)),
         view_value,
         default_editor_config(),
     ));
     let controller = NodeGraphController::new(store);
     let binding = test_binding(&mut host, &graph, &view_state, &controller);
-
-    assert!(handle_declarative_pointer_up_action_host(
+    let drag_for_handler = drag.clone();
+    let handled = Rc::new(Cell::new(None));
+    let handled_hook = handled.clone();
+    let on_up = Arc::new(
+        move |action_cx: &mut fret_ui::action::PointerActionCx<'_>, up| {
+            let result = handle_declarative_pointer_up_action_cx(
+                action_cx,
+                up,
+                MouseButton::Middle,
+                &drag_for_handler,
+                &marquee,
+                &node_drag,
+                &pending,
+                &binding,
+            );
+            handled_hook.set(Some(result));
+            result
+        },
+    );
+    let bounds = test_node_graph_surface_bounds();
+    let mut services = FakeUiServices;
+    let (mut ui, region) = render_pointer_test_region(
         &mut host,
-        action_cx,
-        test_pointer_up(
-            MouseButton::Middle,
-            Point::new(Px(0.0), Px(0.0)),
-            Modifiers::default(),
-        ),
-        MouseButton::Middle,
-        &drag,
-        &marquee,
-        &node_drag,
-        &pending,
-        &binding,
-    ));
+        &mut services,
+        bounds,
+        Some(capture_pointer_on_down()),
+        Some(on_up),
+        None,
+    );
+    let position = Point::new(Px(12.0), Px(12.0));
+    ui.dispatch_event(
+        &mut host,
+        &mut services,
+        &fret_core::Event::Pointer(fret_core::PointerEvent::Down {
+            position,
+            button: MouseButton::Middle,
+            modifiers: Modifiers::default(),
+            click_count: 1,
+            pointer_id: PointerId::default(),
+            pointer_type: PointerType::Mouse,
+        }),
+    );
+    assert_eq!(ui.captured(), Some(region));
+    let _ = host.flush_effects();
+    ui.dispatch_event(
+        &mut host,
+        &mut services,
+        &fret_core::Event::Pointer(fret_core::PointerEvent::Up {
+            position,
+            button: MouseButton::Middle,
+            modifiers: Modifiers::default(),
+            is_click: false,
+            click_count: 1,
+            pointer_id: PointerId::default(),
+            pointer_type: PointerType::Mouse,
+        }),
+    );
+    assert_eq!(handled.get(), Some(true));
     assert!(
-        host.models
+        host.models_mut()
             .read(&drag, |state| state.is_none())
             .expect("drag readable")
     );
-    assert_pointer_session_finished(&host, action_cx);
-}
-
-#[test]
-fn handle_declarative_pointer_cancel_action_host_finishes_session_even_without_transients() {
-    let mut host = TestActionHostImpl::default();
-    let action_cx = test_action_cx();
-    let drag = host.models.insert(None::<DragState>);
-    let marquee = host.models.insert(None::<MarqueeDragState>);
-    let node_drag = host.models.insert(None::<NodeDragState>);
-    let pending = host.models.insert(None::<PendingSelectionState>);
-
-    assert!(handle_declarative_pointer_cancel_action_host(
-        &mut host,
-        action_cx,
-        test_pointer_cancel(),
-        &drag,
-        &marquee,
-        &node_drag,
-        &pending,
+    assert_eq!(ui.captured(), None);
+    assert!(host.flush_effects().iter().any(
+        |effect| matches!(effect, Effect::Redraw(window) if *window == AppWindowId::default())
     ));
-    assert_pointer_session_finished(&host, action_cx);
 }
 
 #[test]
-fn complete_left_pointer_release_action_host_pending_selection_clears_transient_and_notifies_selection()
+fn handle_declarative_pointer_cancel_action_cx_finishes_session_even_without_transients() {
+    let mut host = TestActionHostImpl::default();
+    let drag = host.models_mut().insert(None::<DragState>);
+    let marquee = host.models_mut().insert(None::<MarqueeDragState>);
+    let node_drag = host.models_mut().insert(None::<NodeDragState>);
+    let pending = host.models_mut().insert(None::<PendingSelectionState>);
+
+    let handled = Rc::new(Cell::new(None));
+    let handled_hook = handled.clone();
+    let on_cancel = Arc::new(
+        move |action_cx: &mut fret_ui::action::PointerActionCx<'_>, cancel| {
+            let result = handle_declarative_pointer_cancel_action_cx(
+                action_cx, cancel, &drag, &marquee, &node_drag, &pending,
+            );
+            handled_hook.set(Some(result));
+            result
+        },
+    );
+    let bounds = test_node_graph_surface_bounds();
+    let mut services = FakeUiServices;
+    let (mut ui, region) = render_pointer_test_region(
+        &mut host,
+        &mut services,
+        bounds,
+        Some(capture_pointer_on_down()),
+        None,
+        Some(on_cancel),
+    );
+    let position = Point::new(Px(12.0), Px(12.0));
+    ui.dispatch_event(
+        &mut host,
+        &mut services,
+        &fret_core::Event::Pointer(fret_core::PointerEvent::Down {
+            position,
+            button: MouseButton::Left,
+            modifiers: Modifiers::default(),
+            click_count: 1,
+            pointer_id: PointerId::default(),
+            pointer_type: PointerType::Mouse,
+        }),
+    );
+    assert_eq!(ui.captured(), Some(region));
+    let _ = host.flush_effects();
+    ui.dispatch_event(
+        &mut host,
+        &mut services,
+        &fret_core::Event::PointerCancel(fret_core::PointerCancelEvent {
+            pointer_id: PointerId::default(),
+            position: Some(position),
+            buttons: MouseButtons::default(),
+            modifiers: Modifiers::default(),
+            pointer_type: PointerType::Mouse,
+            reason: fret_core::PointerCancelReason::LeftWindow,
+        }),
+    );
+    assert_eq!(handled.get(), Some(true));
+    assert_eq!(ui.captured(), None);
+    assert!(host.flush_effects().iter().any(
+        |effect| matches!(effect, Effect::Redraw(window) if *window == AppWindowId::default())
+    ));
+}
+
+#[test]
+fn complete_left_pointer_release_action_cx_pending_selection_clears_transient_and_notifies_selection()
  {
     let node_a = NodeId::from_u128(9941);
     let node_b = NodeId::from_u128(9942);
@@ -2110,22 +2030,27 @@ fn complete_left_pointer_release_action_host_pending_selection_clears_transient_
         CanvasPoint { x: 40.0, y: 20.0 },
         initial_view,
     );
-    let node_drag = fixture.host.models.insert(None::<NodeDragState>);
-    let marquee = fixture.host.models.insert(None::<MarqueeDragState>);
-    let pending = fixture.host.models.insert(Some(PendingSelectionState {
-        nodes: Arc::from([node_b]),
-        clear_edges: false,
-        clear_groups: false,
-    }));
+    let node_drag = fixture.host.models_mut().insert(None::<NodeDragState>);
+    let marquee = fixture.host.models_mut().insert(None::<MarqueeDragState>);
+    let pending = fixture
+        .host
+        .models_mut()
+        .insert(Some(PendingSelectionState {
+            nodes: Arc::from([node_b]),
+            clear_edges: false,
+            clear_groups: false,
+        }));
     let trace = fixture.install_trace();
 
-    let outcome = complete_left_pointer_release_action_host(
-        &mut fixture.host,
-        &node_drag,
-        &pending,
-        &marquee,
-        &fixture.binding,
-    );
+    let outcome = invoke_action(&mut fixture.host, |action_cx| {
+        complete_left_pointer_release_action_cx(
+            action_cx,
+            &node_drag,
+            &pending,
+            &marquee,
+            &fixture.binding,
+        )
+    });
 
     assert_eq!(
         outcome,
@@ -2136,7 +2061,7 @@ fn complete_left_pointer_release_action_host_pending_selection_clears_transient_
     assert!(
         fixture
             .host
-            .models
+            .models_mut()
             .read(&pending, |state| state.is_none())
             .expect("pending readable")
     );
@@ -2144,7 +2069,7 @@ fn complete_left_pointer_release_action_host_pending_selection_clears_transient_
 }
 
 #[test]
-fn complete_left_pointer_release_action_host_inactive_toggle_marquee_skips_selection_commit() {
+fn complete_left_pointer_release_action_cx_inactive_toggle_marquee_skips_selection_commit() {
     let node_a = NodeId::from_u128(9943);
     let node_b = NodeId::from_u128(9944);
     let initial_view = NodeGraphViewState {
@@ -2159,8 +2084,8 @@ fn complete_left_pointer_release_action_host_inactive_toggle_marquee_skips_selec
         CanvasPoint { x: 40.0, y: 20.0 },
         initial_view,
     );
-    let node_drag = fixture.host.models.insert(None::<NodeDragState>);
-    let marquee = fixture.host.models.insert(Some(MarqueeDragState {
+    let node_drag = fixture.host.models_mut().insert(None::<NodeDragState>);
+    let marquee = fixture.host.models_mut().insert(Some(MarqueeDragState {
         start_screen: Point::new(Px(0.0), Px(0.0)),
         current_screen: Point::new(Px(5.0), Px(5.0)),
         active: false,
@@ -2168,16 +2093,21 @@ fn complete_left_pointer_release_action_host_inactive_toggle_marquee_skips_selec
         base_selected_nodes: Arc::from([node_a]),
         preview_selected_nodes: Arc::from([node_b]),
     }));
-    let pending = fixture.host.models.insert(None::<PendingSelectionState>);
+    let pending = fixture
+        .host
+        .models_mut()
+        .insert(None::<PendingSelectionState>);
     let trace = fixture.install_trace();
 
-    let outcome = complete_left_pointer_release_action_host(
-        &mut fixture.host,
-        &node_drag,
-        &pending,
-        &marquee,
-        &fixture.binding,
-    );
+    let outcome = invoke_action(&mut fixture.host, |action_cx| {
+        complete_left_pointer_release_action_cx(
+            action_cx,
+            &node_drag,
+            &pending,
+            &marquee,
+            &fixture.binding,
+        )
+    });
 
     assert_eq!(
         outcome,
@@ -2188,7 +2118,7 @@ fn complete_left_pointer_release_action_host_inactive_toggle_marquee_skips_selec
     assert!(
         fixture
             .host
-            .models
+            .models_mut()
             .read(&marquee, |state| state.is_none())
             .expect("marquee readable")
     );
@@ -2198,31 +2128,31 @@ fn complete_left_pointer_release_action_host_inactive_toggle_marquee_skips_selec
 }
 
 #[test]
-fn complete_left_pointer_release_action_host_none_when_no_left_release_state_exists() {
+fn complete_left_pointer_release_action_cx_none_when_no_left_release_state_exists() {
     let mut host = TestActionHostImpl::default();
-    let graph = host.models.insert(Graph::new(GraphId::from_u128(12)));
+    let graph = host.models_mut().insert(Graph::new(GraphId::from_u128(12)));
     let view_value = NodeGraphViewState::default();
-    let view_state = host.models.insert(view_value.clone());
-    let store = host.models.insert(NodeGraphStore::new(
+    let view_state = host.models_mut().insert(view_value.clone());
+    let store = host.models_mut().insert(NodeGraphStore::new(
         Graph::new(GraphId::from_u128(12)),
         view_value,
         default_editor_config(),
     ));
     let controller = NodeGraphController::new(store);
     let binding = test_binding(&mut host, &graph, &view_state, &controller);
-    let node_drag = host.models.insert(None::<NodeDragState>);
-    let marquee = host.models.insert(None::<MarqueeDragState>);
-    let pending = host.models.insert(None::<PendingSelectionState>);
+    let node_drag = host.models_mut().insert(None::<NodeDragState>);
+    let marquee = host.models_mut().insert(None::<MarqueeDragState>);
+    let pending = host.models_mut().insert(None::<PendingSelectionState>);
 
-    let outcome = complete_left_pointer_release_action_host(
-        &mut host, &node_drag, &pending, &marquee, &binding,
-    );
+    let outcome = invoke_action(&mut host, |action_cx| {
+        complete_left_pointer_release_action_cx(action_cx, &node_drag, &pending, &marquee, &binding)
+    });
 
     assert_eq!(outcome, LeftPointerReleaseOutcome::None);
 }
 
 #[test]
-fn handle_node_drag_left_pointer_release_action_host_clears_drag_and_pending_selection() {
+fn handle_node_drag_left_pointer_release_action_cx_clears_drag_and_pending_selection() {
     let node_a = NodeId::from_u128(9945);
     let node_b = NodeId::from_u128(9946);
     let initial_view = NodeGraphViewState {
@@ -2237,25 +2167,30 @@ fn handle_node_drag_left_pointer_release_action_host_clears_drag_and_pending_sel
         CanvasPoint { x: 40.0, y: 20.0 },
         initial_view,
     );
-    let node_drag = fixture.host.models.insert(Some(NodeDragState {
+    let node_drag = fixture.host.models_mut().insert(Some(NodeDragState {
         start_screen: Point::new(Px(0.0), Px(0.0)),
         current_screen: Point::new(Px(12.0), Px(0.0)),
         phase: NodeDragPhase::Armed,
         nodes_sorted: Arc::from([node_b]),
     }));
-    let pending = fixture.host.models.insert(Some(PendingSelectionState {
-        nodes: Arc::from([node_b]),
-        clear_edges: false,
-        clear_groups: false,
-    }));
+    let pending = fixture
+        .host
+        .models_mut()
+        .insert(Some(PendingSelectionState {
+            nodes: Arc::from([node_b]),
+            clear_edges: false,
+            clear_groups: false,
+        }));
     let trace = fixture.install_trace();
 
-    let outcome = handle_node_drag_left_pointer_release_action_host(
-        &mut fixture.host,
-        &node_drag,
-        &pending,
-        &fixture.binding,
-    );
+    let outcome = invoke_action(&mut fixture.host, |action_cx| {
+        handle_node_drag_left_pointer_release_action_cx(
+            action_cx,
+            &node_drag,
+            &pending,
+            &fixture.binding,
+        )
+    });
 
     assert_eq!(
         outcome,
@@ -2269,14 +2204,14 @@ fn handle_node_drag_left_pointer_release_action_host_clears_drag_and_pending_sel
     assert!(
         fixture
             .host
-            .models
+            .models_mut()
             .read(&node_drag, |state| state.is_none())
             .expect("node drag readable")
     );
     assert!(
         fixture
             .host
-            .models
+            .models_mut()
             .read(&pending, |state| state.is_none())
             .expect("pending readable")
     );
@@ -2284,7 +2219,7 @@ fn handle_node_drag_left_pointer_release_action_host_clears_drag_and_pending_sel
 }
 
 #[test]
-fn handle_pending_selection_left_pointer_release_action_host_commits_and_clears_pending_only() {
+fn handle_pending_selection_left_pointer_release_action_cx_commits_and_clears_pending_only() {
     let mut host = TestActionHostImpl::default();
     let node_a = NodeId::from_u128(9947);
     let node_b = NodeId::from_u128(9948);
@@ -2292,7 +2227,7 @@ fn handle_pending_selection_left_pointer_release_action_host_commits_and_clears_
         selected_nodes: vec![node_a],
         ..Default::default()
     };
-    let view_state = host.models.insert(view_value.clone());
+    let view_state = host.models_mut().insert(view_value.clone());
     let mut graph_value = Graph::new(GraphId::from_u128(9947));
     graph_value
         .nodes
@@ -2300,22 +2235,23 @@ fn handle_pending_selection_left_pointer_release_action_host_commits_and_clears_
     graph_value
         .nodes
         .insert(node_b, test_node(CanvasPoint { x: 40.0, y: 20.0 }));
-    let graph = host.models.insert(graph_value.clone());
-    let store = host.models.insert(NodeGraphStore::new(
+    let graph = host.models_mut().insert(graph_value.clone());
+    let store = host.models_mut().insert(NodeGraphStore::new(
         graph_value,
         view_value,
         default_editor_config(),
     ));
     let controller = NodeGraphController::new(store);
     let binding = test_binding(&mut host, &graph, &view_state, &controller);
-    let pending = host.models.insert(Some(PendingSelectionState {
+    let pending = host.models_mut().insert(Some(PendingSelectionState {
         nodes: Arc::from([node_b]),
         clear_edges: true,
         clear_groups: true,
     }));
 
-    let outcome =
-        handle_pending_selection_left_pointer_release_action_host(&mut host, &pending, &binding);
+    let outcome = invoke_action(&mut host, |action_cx| {
+        handle_pending_selection_left_pointer_release_action_cx(action_cx, &pending, &binding)
+    });
 
     assert_eq!(
         outcome,
@@ -2324,12 +2260,12 @@ fn handle_pending_selection_left_pointer_release_action_host_commits_and_clears_
         })
     );
     assert!(
-        host.models
+        host.models_mut()
             .read(&pending, |state| state.is_none())
             .expect("pending readable")
     );
     assert_eq!(
-        host.models
+        host.models_mut()
             .read(&view_state, |state| state.selected_nodes.clone())
             .expect("view state readable"),
         vec![node_b]
@@ -2337,7 +2273,7 @@ fn handle_pending_selection_left_pointer_release_action_host_commits_and_clears_
 }
 
 #[test]
-fn handle_marquee_left_pointer_release_action_host_clears_pending_and_marquee_without_commit() {
+fn handle_marquee_left_pointer_release_action_cx_clears_pending_and_marquee_without_commit() {
     let mut host = TestActionHostImpl::default();
     let node_a = NodeId::from_u128(9949);
     let node_b = NodeId::from_u128(9950);
@@ -2345,16 +2281,18 @@ fn handle_marquee_left_pointer_release_action_host_clears_pending_and_marquee_wi
         selected_nodes: vec![node_a],
         ..Default::default()
     };
-    let view_state = host.models.insert(view_value.clone());
-    let graph = host.models.insert(Graph::new(GraphId::from_u128(9949)));
-    let store = host.models.insert(NodeGraphStore::new(
+    let view_state = host.models_mut().insert(view_value.clone());
+    let graph = host
+        .models_mut()
+        .insert(Graph::new(GraphId::from_u128(9949)));
+    let store = host.models_mut().insert(NodeGraphStore::new(
         Graph::new(GraphId::from_u128(9949)),
         view_value,
         default_editor_config(),
     ));
     let controller = NodeGraphController::new(store);
     let binding = test_binding(&mut host, &graph, &view_state, &controller);
-    let marquee = host.models.insert(Some(MarqueeDragState {
+    let marquee = host.models_mut().insert(Some(MarqueeDragState {
         start_screen: Point::new(Px(0.0), Px(0.0)),
         current_screen: Point::new(Px(4.0), Px(4.0)),
         active: false,
@@ -2362,14 +2300,15 @@ fn handle_marquee_left_pointer_release_action_host_clears_pending_and_marquee_wi
         base_selected_nodes: Arc::from([node_a]),
         preview_selected_nodes: Arc::from([node_b]),
     }));
-    let pending = host.models.insert(Some(PendingSelectionState {
+    let pending = host.models_mut().insert(Some(PendingSelectionState {
         nodes: Arc::from([node_b]),
         clear_edges: false,
         clear_groups: false,
     }));
 
-    let outcome =
-        handle_marquee_left_pointer_release_action_host(&mut host, &marquee, &pending, &binding);
+    let outcome = invoke_action(&mut host, |action_cx| {
+        handle_marquee_left_pointer_release_action_cx(action_cx, &marquee, &pending, &binding)
+    });
 
     assert_eq!(
         outcome,
@@ -2378,17 +2317,17 @@ fn handle_marquee_left_pointer_release_action_host_clears_pending_and_marquee_wi
         })
     );
     assert!(
-        host.models
+        host.models_mut()
             .read(&marquee, |state| state.is_none())
             .expect("marquee readable")
     );
     assert!(
-        host.models
+        host.models_mut()
             .read(&pending, |state| state.is_none())
             .expect("pending readable")
     );
     assert_eq!(
-        host.models
+        host.models_mut()
             .read(&view_state, |state| state.selected_nodes.clone())
             .expect("view state readable"),
         vec![node_a]
@@ -2396,7 +2335,7 @@ fn handle_marquee_left_pointer_release_action_host_clears_pending_and_marquee_wi
 }
 
 #[test]
-fn complete_node_drag_release_action_host_selection_only_release_notifies_selection_without_drag_commit()
+fn complete_node_drag_release_action_cx_selection_only_release_notifies_selection_without_drag_commit()
  {
     let mut host = TestActionHostImpl::default();
     let node_a = NodeId::from_u128(9951);
@@ -2408,13 +2347,13 @@ fn complete_node_drag_release_action_host_selection_only_release_notifies_select
     graph_value
         .nodes
         .insert(node_b, test_node(CanvasPoint { x: 40.0, y: 20.0 }));
-    let graph = host.models.insert(graph_value.clone());
+    let graph = host.models_mut().insert(graph_value.clone());
     let initial_view = NodeGraphViewState {
         selected_nodes: vec![node_a],
         ..Default::default()
     };
-    let view_state = host.models.insert(initial_view.clone());
-    let store = host.models.insert(NodeGraphStore::new(
+    let view_state = host.models_mut().insert(initial_view.clone());
+    let store = host.models_mut().insert(NodeGraphStore::new(
         graph_value,
         initial_view.clone(),
         default_editor_config(),
@@ -2434,8 +2373,9 @@ fn complete_node_drag_release_action_host_selection_only_release_notifies_select
         clear_groups: false,
     };
 
-    let outcome =
-        complete_node_drag_release_action_host(&mut host, &binding, &node_drag, Some(&pending));
+    let outcome = invoke_action(&mut host, |action_cx| {
+        complete_node_drag_release_action_cx(action_cx, &binding, &node_drag, Some(&pending))
+    });
 
     assert!(outcome.selection_committed);
     assert!(!outcome.drag_committed);
@@ -2452,8 +2392,7 @@ fn complete_node_drag_release_action_host_selection_only_release_notifies_select
 }
 
 #[test]
-fn complete_node_drag_release_action_host_uses_authoritative_store_graph_when_bound_graph_is_stale()
-{
+fn complete_node_drag_release_action_cx_uses_authoritative_store_graph_when_bound_graph_is_stale() {
     let node_a = NodeId::from_u128(9953);
     let node_b = NodeId::from_u128(9954);
     let mut fixture = DeclarativeControllerFixture::new_two_nodes(
@@ -2464,7 +2403,7 @@ fn complete_node_drag_release_action_host_uses_authoritative_store_graph_when_bo
         CanvasPoint { x: 40.0, y: 20.0 },
         NodeGraphViewState::default(),
     );
-    let _ = fixture.host.models.update(&fixture.graph, |graph| {
+    let _ = fixture.host.models_mut().update(&fixture.graph, |graph| {
         graph.nodes.get_mut(&node_a).expect("bound mirror node").pos =
             CanvasPoint { x: 0.0, y: 0.0 };
     });
@@ -2475,12 +2414,9 @@ fn complete_node_drag_release_action_host_uses_authoritative_store_graph_when_bo
         nodes_sorted: Arc::from([node_a]),
     };
 
-    let outcome = complete_node_drag_release_action_host(
-        &mut fixture.host,
-        &fixture.binding,
-        &node_drag,
-        None,
-    );
+    let outcome = invoke_action(&mut fixture.host, |action_cx| {
+        complete_node_drag_release_action_cx(action_cx, &fixture.binding, &node_drag, None)
+    });
 
     assert_eq!(
         outcome,
@@ -2491,7 +2427,7 @@ fn complete_node_drag_release_action_host_uses_authoritative_store_graph_when_bo
     );
     let pos = fixture
         .host
-        .models
+        .models_mut()
         .read(&fixture.binding.graph_model(), |graph| {
             graph.nodes.get(&node_a).map(|node| node.pos)
         })
@@ -2501,32 +2437,34 @@ fn complete_node_drag_release_action_host_uses_authoritative_store_graph_when_bo
 }
 
 #[test]
-fn escape_cancel_declarative_interactions_action_host_handles_pending_selection_only() {
+fn escape_cancel_declarative_interactions_action_cx_handles_pending_selection_only() {
     let mut host = TestActionHostImpl::default();
-    let drag = host.models.insert(None::<DragState>);
-    let marquee = host.models.insert(None::<MarqueeDragState>);
-    let node_drag = host.models.insert(None::<NodeDragState>);
-    let pending = host.models.insert(Some(PendingSelectionState {
+    let drag = host.models_mut().insert(None::<DragState>);
+    let marquee = host.models_mut().insert(None::<MarqueeDragState>);
+    let node_drag = host.models_mut().insert(None::<NodeDragState>);
+    let pending = host.models_mut().insert(Some(PendingSelectionState {
         nodes: Arc::from([NodeId::from_u128(9961)]),
         clear_edges: true,
         clear_groups: true,
     }));
 
-    assert!(escape_cancel_declarative_interactions_action_host(
-        &mut host, &drag, &marquee, &node_drag, &pending,
-    ));
+    assert!(invoke_action(&mut host, |action_cx| {
+        escape_cancel_declarative_interactions_action_cx(
+            action_cx, &drag, &marquee, &node_drag, &pending,
+        )
+    }));
     assert!(
-        host.models
+        host.models_mut()
             .read(&pending, |state| state.is_none())
             .expect("pending readable")
     );
 }
 
 #[test]
-fn begin_pan_pointer_down_action_host_clears_transients_and_starts_drag() {
+fn begin_pan_pointer_down_action_cx_clears_transients_and_starts_drag() {
     let mut host = TestActionHostImpl::default();
-    let drag = host.models.insert(None::<DragState>);
-    let marquee = host.models.insert(Some(MarqueeDragState {
+    let drag = host.models_mut().insert(None::<DragState>);
+    let marquee = host.models_mut().insert(Some(MarqueeDragState {
         start_screen: Point::new(Px(1.0), Px(2.0)),
         current_screen: Point::new(Px(3.0), Px(4.0)),
         active: false,
@@ -2534,7 +2472,7 @@ fn begin_pan_pointer_down_action_host_clears_transients_and_starts_drag() {
         base_selected_nodes: Arc::from([]),
         preview_selected_nodes: Arc::from([]),
     }));
-    let node_drag = host.models.insert(Some(NodeDragState {
+    let node_drag = host.models_mut().insert(Some(NodeDragState {
         start_screen: Point::new(Px(5.0), Px(6.0)),
         current_screen: Point::new(Px(7.0), Px(8.0)),
         phase: NodeDragPhase::Armed,
@@ -2546,20 +2484,20 @@ fn begin_pan_pointer_down_action_host_clears_transients_and_starts_drag() {
         Modifiers::default(),
     );
 
-    assert!(begin_pan_pointer_down_action_host(
-        &mut host, &drag, &marquee, &node_drag, down,
-    ));
+    assert!(invoke_action(&mut host, |action_cx| {
+        begin_pan_pointer_down_action_cx(action_cx, &drag, &marquee, &node_drag, down)
+    }));
     assert!(
-        host.models
+        host.models_mut()
             .read(&marquee, |state| state.is_none())
             .expect("marquee readable")
     );
     assert!(
-        host.models
+        host.models_mut()
             .read(&node_drag, |state| state.is_none())
             .expect("node drag readable")
     );
-    host.models
+    host.models_mut()
         .read(&drag, |state| {
             let state = state.expect("drag armed");
             assert_eq!(state.button, MouseButton::Middle);
@@ -2569,9 +2507,9 @@ fn begin_pan_pointer_down_action_host_clears_transients_and_starts_drag() {
 }
 
 #[test]
-fn begin_left_pointer_down_action_host_hit_node_selectable_arms_pending_selection_and_drag() {
+fn begin_left_pointer_down_action_cx_hit_node_selectable_arms_pending_selection_and_drag() {
     let mut host = TestActionHostImpl::default();
-    let marquee = host.models.insert(Some(MarqueeDragState {
+    let marquee = host.models_mut().insert(Some(MarqueeDragState {
         start_screen: Point::new(Px(1.0), Px(2.0)),
         current_screen: Point::new(Px(3.0), Px(4.0)),
         active: false,
@@ -2579,9 +2517,9 @@ fn begin_left_pointer_down_action_host_hit_node_selectable_arms_pending_selectio
         base_selected_nodes: Arc::from([]),
         preview_selected_nodes: Arc::from([]),
     }));
-    let node_drag = host.models.insert(None::<NodeDragState>);
-    let pending = host.models.insert(None::<PendingSelectionState>);
-    let hovered = host.models.insert(None::<NodeId>);
+    let node_drag = host.models_mut().insert(None::<NodeDragState>);
+    let pending = host.models_mut().insert(None::<PendingSelectionState>);
+    let hovered = host.models_mut().insert(None::<NodeId>);
     let hit = NodeId::from_u128(9967);
     let snapshot = LeftPointerDownSnapshot {
         interaction: crate::io::NodeGraphInteractionConfig {
@@ -2600,9 +2538,11 @@ fn begin_left_pointer_down_action_host_hit_node_selectable_arms_pending_selectio
     );
     let binding = empty_test_binding(&mut host, 9967);
 
-    let outcome = begin_left_pointer_down_action_host(
-        &mut host, &marquee, &node_drag, &pending, &hovered, &binding, down, &snapshot,
-    );
+    let outcome = invoke_action(&mut host, |action_cx| {
+        begin_left_pointer_down_action_cx(
+            action_cx, &marquee, &node_drag, &pending, &hovered, &binding, down, &snapshot,
+        )
+    });
 
     assert_eq!(
         outcome,
@@ -2612,12 +2552,12 @@ fn begin_left_pointer_down_action_host_hit_node_selectable_arms_pending_selectio
     );
     assert!(outcome.capture_pointer());
     assert_eq!(
-        host.models
+        host.models_mut()
             .read(&hovered, |state| *state)
             .expect("hovered readable"),
         Some(hit)
     );
-    host.models
+    host.models_mut()
         .read(&pending, |state| {
             let state = state.as_ref().expect("pending armed");
             assert_eq!(state.nodes.as_ref(), &[hit]);
@@ -2625,7 +2565,7 @@ fn begin_left_pointer_down_action_host_hit_node_selectable_arms_pending_selectio
             assert!(!state.clear_groups);
         })
         .expect("pending readable");
-    host.models
+    host.models_mut()
         .read(&node_drag, |state| {
             let state = state.as_ref().expect("node drag armed");
             assert_eq!(state.phase, NodeDragPhase::Armed);
@@ -2633,28 +2573,28 @@ fn begin_left_pointer_down_action_host_hit_node_selectable_arms_pending_selectio
         })
         .expect("node drag readable");
     assert!(
-        host.models
+        host.models_mut()
             .read(&marquee, |state| state.is_none())
             .expect("marquee readable")
     );
 }
 
 #[test]
-fn begin_left_pointer_down_action_host_empty_space_arms_marquee() {
+fn begin_left_pointer_down_action_cx_empty_space_arms_marquee() {
     let mut host = TestActionHostImpl::default();
-    let marquee = host.models.insert(None::<MarqueeDragState>);
-    let node_drag = host.models.insert(Some(NodeDragState {
+    let marquee = host.models_mut().insert(None::<MarqueeDragState>);
+    let node_drag = host.models_mut().insert(Some(NodeDragState {
         start_screen: Point::new(Px(1.0), Px(1.0)),
         current_screen: Point::new(Px(2.0), Px(2.0)),
         phase: NodeDragPhase::Armed,
         nodes_sorted: Arc::from([NodeId::from_u128(9969)]),
     }));
-    let pending = host.models.insert(Some(PendingSelectionState {
+    let pending = host.models_mut().insert(Some(PendingSelectionState {
         nodes: Arc::from([NodeId::from_u128(9970)]),
         clear_edges: false,
         clear_groups: false,
     }));
-    let hovered = host.models.insert(Some(NodeId::from_u128(9971)));
+    let hovered = host.models_mut().insert(Some(NodeId::from_u128(9971)));
     let snapshot = LeftPointerDownSnapshot {
         interaction: crate::io::NodeGraphInteractionConfig {
             elements_selectable: true,
@@ -2672,29 +2612,31 @@ fn begin_left_pointer_down_action_host_empty_space_arms_marquee() {
     );
     let binding = empty_test_binding(&mut host, 9969);
 
-    let outcome = begin_left_pointer_down_action_host(
-        &mut host, &marquee, &node_drag, &pending, &hovered, &binding, down, &snapshot,
-    );
+    let outcome = invoke_action(&mut host, |action_cx| {
+        begin_left_pointer_down_action_cx(
+            action_cx, &marquee, &node_drag, &pending, &hovered, &binding, down, &snapshot,
+        )
+    });
 
     assert_eq!(outcome, LeftPointerDownOutcome::Marquee);
     assert!(outcome.capture_pointer());
     assert_eq!(
-        host.models
+        host.models_mut()
             .read(&hovered, |state| *state)
             .expect("hovered readable"),
         None
     );
     assert!(
-        host.models
+        host.models_mut()
             .read(&node_drag, |state| state.is_none())
             .expect("node drag readable")
     );
     assert!(
-        host.models
+        host.models_mut()
             .read(&pending, |state| state.is_none())
             .expect("pending readable")
     );
-    host.models
+    host.models_mut()
         .read(&marquee, |state| {
             let state = state.as_ref().expect("marquee armed");
             assert_eq!(state.start_screen, Point::new(Px(20.0), Px(21.0)));
@@ -2704,12 +2646,12 @@ fn begin_left_pointer_down_action_host_empty_space_arms_marquee() {
 }
 
 #[test]
-fn begin_left_pointer_down_action_host_empty_space_clear_arms_pending_clear() {
+fn begin_left_pointer_down_action_cx_empty_space_clear_arms_pending_clear() {
     let mut host = TestActionHostImpl::default();
-    let marquee = host.models.insert(None::<MarqueeDragState>);
-    let node_drag = host.models.insert(None::<NodeDragState>);
-    let pending = host.models.insert(None::<PendingSelectionState>);
-    let hovered = host.models.insert(Some(NodeId::from_u128(9973)));
+    let marquee = host.models_mut().insert(None::<MarqueeDragState>);
+    let node_drag = host.models_mut().insert(None::<NodeDragState>);
+    let pending = host.models_mut().insert(None::<PendingSelectionState>);
+    let hovered = host.models_mut().insert(Some(NodeId::from_u128(9973)));
     let snapshot = LeftPointerDownSnapshot {
         interaction: crate::io::NodeGraphInteractionConfig {
             elements_selectable: true,
@@ -2726,19 +2668,21 @@ fn begin_left_pointer_down_action_host_empty_space_clear_arms_pending_clear() {
     );
     let binding = empty_test_binding(&mut host, 9973);
 
-    let outcome = begin_left_pointer_down_action_host(
-        &mut host, &marquee, &node_drag, &pending, &hovered, &binding, down, &snapshot,
-    );
+    let outcome = invoke_action(&mut host, |action_cx| {
+        begin_left_pointer_down_action_cx(
+            action_cx, &marquee, &node_drag, &pending, &hovered, &binding, down, &snapshot,
+        )
+    });
 
     assert_eq!(outcome, LeftPointerDownOutcome::EmptySpaceClear);
     assert!(outcome.capture_pointer());
     assert_eq!(
-        host.models
+        host.models_mut()
             .read(&hovered, |state| *state)
             .expect("hovered readable"),
         None
     );
-    host.models
+    host.models_mut()
         .read(&pending, |state| {
             let state = state.as_ref().expect("pending clear armed");
             assert!(state.nodes.is_empty());
@@ -2768,9 +2712,11 @@ fn read_authoritative_view_state_in_models_uses_store_when_bound_view_is_stale()
         selected_nodes: Vec::new(),
         ..Default::default()
     };
-    let view_state = host.models.insert(stale_view);
-    let graph = host.models.insert(Graph::new(GraphId::from_u128(99729)));
-    let store = host.models.insert(NodeGraphStore::new(
+    let view_state = host.models_mut().insert(stale_view);
+    let graph = host
+        .models_mut()
+        .insert(Graph::new(GraphId::from_u128(99729)));
+    let store = host.models_mut().insert(NodeGraphStore::new(
         authoritative_graph,
         authoritative_view,
         default_editor_config(),
@@ -2778,10 +2724,11 @@ fn read_authoritative_view_state_in_models_uses_store_when_bound_view_is_stale()
     let controller = NodeGraphController::new(store);
     let binding = test_binding(&mut host, &graph, &view_state, &controller);
 
-    let projection = read_authoritative_view_state_in_models(&mut host.models, &binding, |state| {
-        (state.pan, state.zoom, state.selected_nodes.clone())
-    })
-    .expect("projection readable");
+    let projection =
+        read_authoritative_view_state_in_models(host.models_mut(), &binding, |state| {
+            (state.pan, state.zoom, state.selected_nodes.clone())
+        })
+        .expect("projection readable");
 
     assert_eq!(projection.0, CanvasPoint { x: 12.0, y: 24.0 });
     assert_eq!(projection.1, 2.0);
@@ -2789,13 +2736,13 @@ fn read_authoritative_view_state_in_models_uses_store_when_bound_view_is_stale()
 }
 
 #[test]
-fn read_left_pointer_down_snapshot_action_host_uses_authoritative_store_view_state_when_bound_view_is_stale()
+fn read_left_pointer_down_snapshot_action_cx_uses_authoritative_store_view_state_when_bound_view_is_stale()
  {
     let mut host = TestActionHostImpl::default();
     let (graph_value, geom, node_a, node_b) = test_marquee_geometry();
     let spatial =
         crate::ui::canvas::CanvasSpatialDerived::build(&graph_value, &geom, 1.0, 0.0, 64.0);
-    let derived_cache = host.models.insert(DerivedGeometryCacheState {
+    let derived_cache = host.models_mut().insert(DerivedGeometryCacheState {
         key: None,
         rebuilds: 1,
         geom: Some(Arc::new(geom)),
@@ -2813,16 +2760,16 @@ fn read_left_pointer_down_snapshot_action_host_uses_authoritative_store_view_sta
         selected_nodes: Vec::new(),
         ..Default::default()
     };
-    let view_state = host.models.insert(stale_view);
-    let graph = host.models.insert(Graph::new(graph_value.graph_id));
-    let store = host.models.insert(NodeGraphStore::new(
+    let view_state = host.models_mut().insert(stale_view);
+    let graph = host.models_mut().insert(Graph::new(graph_value.graph_id));
+    let store = host.models_mut().insert(NodeGraphStore::new(
         graph_value,
         authoritative_view,
         default_editor_config(),
     ));
     let controller = NodeGraphController::new(store);
     let binding = test_binding(&mut host, &graph, &view_state, &controller);
-    let hit_scratch = host.models.insert(Vec::<NodeId>::new());
+    let hit_scratch = host.models_mut().insert(Vec::<NodeId>::new());
     let bounds = Rect::new(
         Point::new(Px(0.0), Px(0.0)),
         fret_core::Size::new(Px(400.0), Px(200.0)),
@@ -2833,16 +2780,18 @@ fn read_left_pointer_down_snapshot_action_host_uses_authoritative_store_view_sta
         Modifiers::default(),
     );
 
-    let snapshot = read_left_pointer_down_snapshot_action_host(
-        &mut host,
-        &binding,
-        &derived_cache,
-        &hit_scratch,
-        &crate::ui::style::NodeGraphStyle::default(),
-        None,
-        down,
-        bounds,
-    );
+    let snapshot = invoke_action(&mut host, |action_cx| {
+        read_left_pointer_down_snapshot_action_cx(
+            action_cx,
+            &binding,
+            &derived_cache,
+            &hit_scratch,
+            &crate::ui::style::NodeGraphStyle::default(),
+            None,
+            down,
+            bounds,
+        )
+    });
 
     assert_eq!(snapshot.hit, Some(node_a));
     assert_eq!(snapshot.edge_hit, None);
@@ -2850,14 +2799,14 @@ fn read_left_pointer_down_snapshot_action_host_uses_authoritative_store_view_sta
 }
 
 #[test]
-fn handle_node_drag_pointer_move_action_host_activation_commits_pending_selection_and_requests_capture()
+fn handle_node_drag_pointer_move_action_cx_activation_commits_pending_selection_and_requests_capture()
  {
     let mut host = TestActionHostImpl::default();
     let view_value = NodeGraphViewState::default();
     let editor_config = test_editor_config(|state| {
         state.interaction.node_drag_threshold = 4.0;
     });
-    let view_state = host.models.insert(view_value.clone());
+    let view_state = host.models_mut().insert(view_value.clone());
     let mut graph_value = Graph::new(GraphId::from_u128(9973));
     graph_value.nodes.insert(
         NodeId::from_u128(9974),
@@ -2867,24 +2816,26 @@ fn handle_node_drag_pointer_move_action_host_activation_commits_pending_selectio
         NodeId::from_u128(9975),
         test_node(CanvasPoint { x: 40.0, y: 20.0 }),
     );
-    let store = host
-        .models
-        .insert(NodeGraphStore::new(graph_value, view_value, editor_config));
+    let store =
+        host.models_mut()
+            .insert(NodeGraphStore::new(graph_value, view_value, editor_config));
     let controller = NodeGraphController::new(store);
-    let graph = host.models.insert(Graph::new(GraphId::from_u128(9973)));
+    let graph = host
+        .models_mut()
+        .insert(Graph::new(GraphId::from_u128(9973)));
     let binding = test_binding(&mut host, &graph, &view_state, &controller);
-    let node_drag = host.models.insert(Some(NodeDragState {
+    let node_drag = host.models_mut().insert(Some(NodeDragState {
         start_screen: Point::new(Px(0.0), Px(0.0)),
         current_screen: Point::new(Px(0.0), Px(0.0)),
         phase: NodeDragPhase::Armed,
         nodes_sorted: Arc::from([NodeId::from_u128(9974)]),
     }));
-    let pending = host.models.insert(Some(PendingSelectionState {
+    let pending = host.models_mut().insert(Some(PendingSelectionState {
         nodes: Arc::from([NodeId::from_u128(9975)]),
         clear_edges: false,
         clear_groups: false,
     }));
-    let hovered = host.models.insert(Some(NodeId::from_u128(9976)));
+    let hovered = host.models_mut().insert(Some(NodeId::from_u128(9976)));
     let mv = test_pointer_move(
         Point::new(Px(10.0), Px(0.0)),
         MouseButtons {
@@ -2895,9 +2846,11 @@ fn handle_node_drag_pointer_move_action_host_activation_commits_pending_selectio
         Modifiers::default(),
     );
 
-    let outcome = handle_node_drag_pointer_move_action_host(
-        &mut host, &node_drag, &pending, &hovered, &binding, mv,
-    );
+    let outcome = invoke_action(&mut host, |action_cx| {
+        handle_node_drag_pointer_move_action_cx(
+            action_cx, &node_drag, &pending, &hovered, &binding, mv,
+        )
+    });
 
     assert_eq!(
         outcome,
@@ -2907,22 +2860,22 @@ fn handle_node_drag_pointer_move_action_host_activation_commits_pending_selectio
         })
     );
     assert!(
-        host.models
+        host.models_mut()
             .read(&pending, |state| state.is_none())
             .expect("pending readable")
     );
     assert_eq!(
-        host.models
+        host.models_mut()
             .read(&hovered, |state| *state)
             .expect("hovered readable"),
         None
     );
-    host.models
+    host.models_mut()
         .read(&view_state, |state| {
             assert_eq!(state.selected_nodes, vec![NodeId::from_u128(9975)]);
         })
         .expect("view readable");
-    host.models
+    host.models_mut()
         .read(&node_drag, |state| {
             let state = state.as_ref().expect("node drag readable");
             assert!(state.is_active());
@@ -2932,13 +2885,13 @@ fn handle_node_drag_pointer_move_action_host_activation_commits_pending_selectio
 }
 
 #[test]
-fn handle_node_drag_pointer_move_action_host_uses_authoritative_store_interaction() {
+fn handle_node_drag_pointer_move_action_cx_uses_authoritative_store_interaction() {
     let mut host = TestActionHostImpl::default();
     let authoritative_view = NodeGraphViewState::default();
     let editor_config = test_editor_config(|state| {
         state.interaction.node_drag_threshold = 4.0;
     });
-    let view_state = host.models.insert(NodeGraphViewState::default());
+    let view_state = host.models_mut().insert(NodeGraphViewState::default());
     let mut graph_value = Graph::new(GraphId::from_u128(99731));
     graph_value.nodes.insert(
         NodeId::from_u128(99741),
@@ -2948,26 +2901,28 @@ fn handle_node_drag_pointer_move_action_host_uses_authoritative_store_interactio
         NodeId::from_u128(99751),
         test_node(CanvasPoint { x: 40.0, y: 20.0 }),
     );
-    let store = host.models.insert(NodeGraphStore::new(
+    let store = host.models_mut().insert(NodeGraphStore::new(
         graph_value,
         authoritative_view,
         editor_config,
     ));
     let controller = NodeGraphController::new(store);
-    let graph = host.models.insert(Graph::new(GraphId::from_u128(99731)));
+    let graph = host
+        .models_mut()
+        .insert(Graph::new(GraphId::from_u128(99731)));
     let binding = test_binding(&mut host, &graph, &view_state, &controller);
-    let node_drag = host.models.insert(Some(NodeDragState {
+    let node_drag = host.models_mut().insert(Some(NodeDragState {
         start_screen: Point::new(Px(0.0), Px(0.0)),
         current_screen: Point::new(Px(0.0), Px(0.0)),
         phase: NodeDragPhase::Armed,
         nodes_sorted: Arc::from([NodeId::from_u128(99741)]),
     }));
-    let pending = host.models.insert(Some(PendingSelectionState {
+    let pending = host.models_mut().insert(Some(PendingSelectionState {
         nodes: Arc::from([NodeId::from_u128(99751)]),
         clear_edges: false,
         clear_groups: false,
     }));
-    let hovered = host.models.insert(Some(NodeId::from_u128(99761)));
+    let hovered = host.models_mut().insert(Some(NodeId::from_u128(99761)));
     let mv = test_pointer_move(
         Point::new(Px(10.0), Px(0.0)),
         MouseButtons {
@@ -2978,9 +2933,11 @@ fn handle_node_drag_pointer_move_action_host_uses_authoritative_store_interactio
         Modifiers::default(),
     );
 
-    let outcome = handle_node_drag_pointer_move_action_host(
-        &mut host, &node_drag, &pending, &hovered, &binding, mv,
-    );
+    let outcome = invoke_action(&mut host, |action_cx| {
+        handle_node_drag_pointer_move_action_cx(
+            action_cx, &node_drag, &pending, &hovered, &binding, mv,
+        )
+    });
 
     assert_eq!(
         outcome,
@@ -2989,7 +2946,7 @@ fn handle_node_drag_pointer_move_action_host_uses_authoritative_store_interactio
             needs_layout_redraw: true,
         })
     );
-    host.models
+    host.models_mut()
         .read(&node_drag, |state| {
             let state = state.as_ref().expect("node drag readable");
             assert!(state.is_active());
@@ -2999,26 +2956,28 @@ fn handle_node_drag_pointer_move_action_host_uses_authoritative_store_interactio
 }
 
 #[test]
-fn handle_node_drag_pointer_move_action_host_canceled_session_clears_hover_without_redraw() {
+fn handle_node_drag_pointer_move_action_cx_canceled_session_clears_hover_without_redraw() {
     let mut host = TestActionHostImpl::default();
     let view_value = NodeGraphViewState::default();
-    let view_state = host.models.insert(view_value.clone());
-    let store = host.models.insert(NodeGraphStore::new(
+    let view_state = host.models_mut().insert(view_value.clone());
+    let store = host.models_mut().insert(NodeGraphStore::new(
         Graph::new(GraphId::from_u128(9976)),
         view_value,
         default_editor_config(),
     ));
     let controller = NodeGraphController::new(store);
-    let graph = host.models.insert(Graph::new(GraphId::from_u128(9976)));
+    let graph = host
+        .models_mut()
+        .insert(Graph::new(GraphId::from_u128(9976)));
     let binding = test_binding(&mut host, &graph, &view_state, &controller);
-    let node_drag = host.models.insert(Some(NodeDragState {
+    let node_drag = host.models_mut().insert(Some(NodeDragState {
         start_screen: Point::new(Px(0.0), Px(0.0)),
         current_screen: Point::new(Px(0.0), Px(0.0)),
         phase: NodeDragPhase::Canceled,
         nodes_sorted: Arc::from([NodeId::from_u128(9977)]),
     }));
-    let pending = host.models.insert(None::<PendingSelectionState>);
-    let hovered = host.models.insert(Some(NodeId::from_u128(9978)));
+    let pending = host.models_mut().insert(None::<PendingSelectionState>);
+    let hovered = host.models_mut().insert(Some(NodeId::from_u128(9978)));
     let mv = test_pointer_move(
         Point::new(Px(2.0), Px(0.0)),
         MouseButtons {
@@ -3029,9 +2988,11 @@ fn handle_node_drag_pointer_move_action_host_canceled_session_clears_hover_witho
         Modifiers::default(),
     );
 
-    let outcome = handle_node_drag_pointer_move_action_host(
-        &mut host, &node_drag, &pending, &hovered, &binding, mv,
-    );
+    let outcome = invoke_action(&mut host, |action_cx| {
+        handle_node_drag_pointer_move_action_cx(
+            action_cx, &node_drag, &pending, &hovered, &binding, mv,
+        )
+    });
 
     assert_eq!(
         outcome,
@@ -3041,7 +3002,7 @@ fn handle_node_drag_pointer_move_action_host_canceled_session_clears_hover_witho
         })
     );
     assert_eq!(
-        host.models
+        host.models_mut()
             .read(&hovered, |state| *state)
             .expect("hovered readable"),
         None
@@ -3049,22 +3010,24 @@ fn handle_node_drag_pointer_move_action_host_canceled_session_clears_hover_witho
 }
 
 #[test]
-fn handle_marquee_pointer_move_action_host_non_selectable_clears_session_without_touching_hover() {
+fn handle_marquee_pointer_move_action_cx_non_selectable_clears_session_without_touching_hover() {
     let mut host = TestActionHostImpl::default();
     let view_value = NodeGraphViewState::default();
     let editor_config = test_editor_config(|state| {
         state.interaction.elements_selectable = false;
     });
-    let view_state = host.models.insert(view_value.clone());
-    let graph = host.models.insert(Graph::new(GraphId::from_u128(9979)));
-    let store = host.models.insert(NodeGraphStore::new(
+    let view_state = host.models_mut().insert(view_value.clone());
+    let graph = host
+        .models_mut()
+        .insert(Graph::new(GraphId::from_u128(9979)));
+    let store = host.models_mut().insert(NodeGraphStore::new(
         Graph::new(GraphId::from_u128(9979)),
         view_value,
         editor_config,
     ));
     let controller = NodeGraphController::new(store);
     let binding = test_binding(&mut host, &graph, &view_state, &controller);
-    let marquee = host.models.insert(Some(MarqueeDragState {
+    let marquee = host.models_mut().insert(Some(MarqueeDragState {
         start_screen: Point::new(Px(0.0), Px(0.0)),
         current_screen: Point::new(Px(0.0), Px(0.0)),
         active: false,
@@ -3072,8 +3035,10 @@ fn handle_marquee_pointer_move_action_host_non_selectable_clears_session_without
         base_selected_nodes: Arc::from([]),
         preview_selected_nodes: Arc::from([]),
     }));
-    let hovered = host.models.insert(Some(NodeId::from_u128(9979)));
-    let derived_cache = host.models.insert(DerivedGeometryCacheState::default());
+    let hovered = host.models_mut().insert(Some(NodeId::from_u128(9979)));
+    let derived_cache = host
+        .models_mut()
+        .insert(DerivedGeometryCacheState::default());
     let bounds = Rect::new(
         Point::new(Px(0.0), Px(0.0)),
         fret_core::Size::new(Px(400.0), Px(200.0)),
@@ -3084,27 +3049,29 @@ fn handle_marquee_pointer_move_action_host_non_selectable_clears_session_without
         Modifiers::default(),
     );
 
-    let outcome = handle_marquee_pointer_move_action_host(
-        &mut host,
-        &marquee,
-        &hovered,
-        &binding,
-        &derived_cache,
-        mv,
-        bounds,
-    );
+    let outcome = invoke_action(&mut host, |action_cx| {
+        handle_marquee_pointer_move_action_cx(
+            action_cx,
+            &marquee,
+            &hovered,
+            &binding,
+            &derived_cache,
+            mv,
+            bounds,
+        )
+    });
 
     assert_eq!(
         outcome,
         Some(MarqueePointerMoveOutcome::ReleaseCaptureRedrawOnly)
     );
     assert!(
-        host.models
+        host.models_mut()
             .read(&marquee, |state| state.is_none())
             .expect("marquee readable")
     );
     assert_eq!(
-        host.models
+        host.models_mut()
             .read(&hovered, |state| *state)
             .expect("hovered readable"),
         Some(NodeId::from_u128(9979))
@@ -3112,11 +3079,11 @@ fn handle_marquee_pointer_move_action_host_non_selectable_clears_session_without
 }
 
 #[test]
-fn handle_marquee_pointer_move_action_host_updates_preview_and_clears_hover() {
+fn handle_marquee_pointer_move_action_cx_updates_preview_and_clears_hover() {
     let mut host = TestActionHostImpl::default();
     let (graph, geom, node_a, _node_b) = test_marquee_geometry();
     let spatial = crate::ui::canvas::CanvasSpatialDerived::build(&graph, &geom, 1.0, 0.0, 64.0);
-    let derived_cache = host.models.insert(DerivedGeometryCacheState {
+    let derived_cache = host.models_mut().insert(DerivedGeometryCacheState {
         key: None,
         rebuilds: 1,
         geom: Some(Arc::new(geom)),
@@ -3127,14 +3094,14 @@ fn handle_marquee_pointer_move_action_host_updates_preview_and_clears_hover() {
         state.interaction.elements_selectable = true;
         state.interaction.selection_mode = crate::io::NodeGraphSelectionMode::Partial;
     });
-    let view_state = host.models.insert(view_value.clone());
-    let graph_model = host.models.insert(graph.clone());
+    let view_state = host.models_mut().insert(view_value.clone());
+    let graph_model = host.models_mut().insert(graph.clone());
     let store = host
-        .models
+        .models_mut()
         .insert(NodeGraphStore::new(graph, view_value, editor_config));
     let controller = NodeGraphController::new(store);
     let binding = test_binding(&mut host, &graph_model, &view_state, &controller);
-    let marquee = host.models.insert(Some(MarqueeDragState {
+    let marquee = host.models_mut().insert(Some(MarqueeDragState {
         start_screen: Point::new(Px(0.0), Px(0.0)),
         current_screen: Point::new(Px(0.0), Px(0.0)),
         active: false,
@@ -3142,7 +3109,7 @@ fn handle_marquee_pointer_move_action_host_updates_preview_and_clears_hover() {
         base_selected_nodes: Arc::from([]),
         preview_selected_nodes: Arc::from([]),
     }));
-    let hovered = host.models.insert(Some(NodeId::from_u128(9980)));
+    let hovered = host.models_mut().insert(Some(NodeId::from_u128(9980)));
     let bounds = Rect::new(
         Point::new(Px(0.0), Px(0.0)),
         fret_core::Size::new(Px(400.0), Px(200.0)),
@@ -3153,24 +3120,26 @@ fn handle_marquee_pointer_move_action_host_updates_preview_and_clears_hover() {
         Modifiers::default(),
     );
 
-    let outcome = handle_marquee_pointer_move_action_host(
-        &mut host,
-        &marquee,
-        &hovered,
-        &binding,
-        &derived_cache,
-        mv,
-        bounds,
-    );
+    let outcome = invoke_action(&mut host, |action_cx| {
+        handle_marquee_pointer_move_action_cx(
+            action_cx,
+            &marquee,
+            &hovered,
+            &binding,
+            &derived_cache,
+            mv,
+            bounds,
+        )
+    });
 
     assert_eq!(outcome, Some(MarqueePointerMoveOutcome::NotifyRedraw));
     assert_eq!(
-        host.models
+        host.models_mut()
             .read(&hovered, |state| *state)
             .expect("hovered readable"),
         None
     );
-    host.models
+    host.models_mut()
         .read(&marquee, |state| {
             let state = state.as_ref().expect("marquee readable");
             assert!(state.active);
@@ -3181,13 +3150,12 @@ fn handle_marquee_pointer_move_action_host_updates_preview_and_clears_hover() {
 }
 
 #[test]
-fn handle_marquee_pointer_move_action_host_uses_authoritative_store_view_when_bound_view_is_stale()
-{
+fn handle_marquee_pointer_move_action_cx_uses_authoritative_store_view_when_bound_view_is_stale() {
     let mut host = TestActionHostImpl::default();
     let (graph_value, geom, node_a, _node_b) = test_marquee_geometry();
     let spatial =
         crate::ui::canvas::CanvasSpatialDerived::build(&graph_value, &geom, 1.0, 0.0, 64.0);
-    let derived_cache = host.models.insert(DerivedGeometryCacheState {
+    let derived_cache = host.models_mut().insert(DerivedGeometryCacheState {
         key: None,
         rebuilds: 1,
         geom: Some(Arc::new(geom)),
@@ -3207,16 +3175,16 @@ fn handle_marquee_pointer_move_action_host_uses_authoritative_store_view_when_bo
         state.interaction.elements_selectable = true;
         state.interaction.selection_mode = crate::io::NodeGraphSelectionMode::Partial;
     });
-    let view_state = host.models.insert(stale_view);
-    let graph = host.models.insert(Graph::new(graph_value.graph_id));
-    let store = host.models.insert(NodeGraphStore::new(
+    let view_state = host.models_mut().insert(stale_view);
+    let graph = host.models_mut().insert(Graph::new(graph_value.graph_id));
+    let store = host.models_mut().insert(NodeGraphStore::new(
         graph_value,
         authoritative_view,
         editor_config,
     ));
     let controller = NodeGraphController::new(store);
     let binding = test_binding(&mut host, &graph, &view_state, &controller);
-    let marquee = host.models.insert(Some(MarqueeDragState {
+    let marquee = host.models_mut().insert(Some(MarqueeDragState {
         start_screen: Point::new(Px(0.0), Px(0.0)),
         current_screen: Point::new(Px(0.0), Px(0.0)),
         active: false,
@@ -3224,7 +3192,7 @@ fn handle_marquee_pointer_move_action_host_uses_authoritative_store_view_when_bo
         base_selected_nodes: Arc::from([]),
         preview_selected_nodes: Arc::from([]),
     }));
-    let hovered = host.models.insert(Some(NodeId::from_u128(99801)));
+    let hovered = host.models_mut().insert(Some(NodeId::from_u128(99801)));
     let bounds = Rect::new(
         Point::new(Px(0.0), Px(0.0)),
         fret_core::Size::new(Px(400.0), Px(200.0)),
@@ -3235,18 +3203,20 @@ fn handle_marquee_pointer_move_action_host_uses_authoritative_store_view_when_bo
         Modifiers::default(),
     );
 
-    let outcome = handle_marquee_pointer_move_action_host(
-        &mut host,
-        &marquee,
-        &hovered,
-        &binding,
-        &derived_cache,
-        mv,
-        bounds,
-    );
+    let outcome = invoke_action(&mut host, |action_cx| {
+        handle_marquee_pointer_move_action_cx(
+            action_cx,
+            &marquee,
+            &hovered,
+            &binding,
+            &derived_cache,
+            mv,
+            bounds,
+        )
+    });
 
     assert_eq!(outcome, Some(MarqueePointerMoveOutcome::NotifyRedraw));
-    host.models
+    host.models_mut()
         .read(&marquee, |state| {
             let state = state.as_ref().expect("marquee readable");
             assert!(state.active);
@@ -3256,28 +3226,28 @@ fn handle_marquee_pointer_move_action_host_uses_authoritative_store_view_when_bo
 }
 
 #[test]
-fn update_hovered_node_pointer_move_action_host_sets_hit_node_from_geometry() {
+fn update_hovered_node_pointer_move_action_cx_sets_hit_node_from_geometry() {
     let mut host = TestActionHostImpl::default();
     let (graph, geom, _node_a, node_b) = test_marquee_geometry();
     let spatial = crate::ui::canvas::CanvasSpatialDerived::build(&graph, &geom, 1.0, 0.0, 64.0);
-    let derived_cache = host.models.insert(DerivedGeometryCacheState {
+    let derived_cache = host.models_mut().insert(DerivedGeometryCacheState {
         key: None,
         rebuilds: 1,
         geom: Some(Arc::new(geom)),
         index: Some(Arc::new(spatial)),
     });
     let view_value = NodeGraphViewState::default();
-    let view_state = host.models.insert(view_value.clone());
-    let graph_model = host.models.insert(graph.clone());
-    let store = host.models.insert(NodeGraphStore::new(
+    let view_state = host.models_mut().insert(view_value.clone());
+    let graph_model = host.models_mut().insert(graph.clone());
+    let store = host.models_mut().insert(NodeGraphStore::new(
         graph,
         view_value,
         default_editor_config(),
     ));
     let controller = NodeGraphController::new(store);
     let binding = test_binding(&mut host, &graph_model, &view_state, &controller);
-    let hovered = host.models.insert(None::<NodeId>);
-    let hit_scratch = host.models.insert(Vec::<NodeId>::new());
+    let hovered = host.models_mut().insert(None::<NodeId>);
+    let hit_scratch = host.models_mut().insert(Vec::<NodeId>::new());
     let bounds = Rect::new(
         Point::new(Px(0.0), Px(0.0)),
         fret_core::Size::new(Px(400.0), Px(200.0)),
@@ -3288,17 +3258,19 @@ fn update_hovered_node_pointer_move_action_host_sets_hit_node_from_geometry() {
         Modifiers::default(),
     );
 
-    assert!(update_hovered_node_pointer_move_action_host(
-        &mut host,
-        &hovered,
-        &binding,
-        &derived_cache,
-        &hit_scratch,
-        mv,
-        bounds,
-    ));
+    assert!(invoke_action(&mut host, |action_cx| {
+        update_hovered_node_pointer_move_action_cx(
+            action_cx,
+            &hovered,
+            &binding,
+            &derived_cache,
+            &hit_scratch,
+            mv,
+            bounds,
+        )
+    }));
     assert_eq!(
-        host.models
+        host.models_mut()
             .read(&hovered, |state| *state)
             .expect("hovered readable"),
         Some(node_b)
@@ -3306,13 +3278,13 @@ fn update_hovered_node_pointer_move_action_host_sets_hit_node_from_geometry() {
 }
 
 #[test]
-fn update_hovered_node_pointer_move_action_host_uses_authoritative_store_view_when_bound_view_is_stale()
+fn update_hovered_node_pointer_move_action_cx_uses_authoritative_store_view_when_bound_view_is_stale()
  {
     let mut host = TestActionHostImpl::default();
     let (graph_value, geom, _node_a, node_b) = test_marquee_geometry();
     let spatial =
         crate::ui::canvas::CanvasSpatialDerived::build(&graph_value, &geom, 1.0, 0.0, 64.0);
-    let derived_cache = host.models.insert(DerivedGeometryCacheState {
+    let derived_cache = host.models_mut().insert(DerivedGeometryCacheState {
         key: None,
         rebuilds: 1,
         geom: Some(Arc::new(geom)),
@@ -3327,17 +3299,17 @@ fn update_hovered_node_pointer_move_action_host_uses_authoritative_store_view_wh
     let editor_config = test_editor_config(|state| {
         state.interaction.node_click_distance = 6.0;
     });
-    let view_state = host.models.insert(stale_view);
-    let graph = host.models.insert(Graph::new(graph_value.graph_id));
-    let store = host.models.insert(NodeGraphStore::new(
+    let view_state = host.models_mut().insert(stale_view);
+    let graph = host.models_mut().insert(Graph::new(graph_value.graph_id));
+    let store = host.models_mut().insert(NodeGraphStore::new(
         graph_value,
         authoritative_view,
         editor_config,
     ));
     let controller = NodeGraphController::new(store);
     let binding = test_binding(&mut host, &graph, &view_state, &controller);
-    let hovered = host.models.insert(None::<NodeId>);
-    let hit_scratch = host.models.insert(Vec::<NodeId>::new());
+    let hovered = host.models_mut().insert(None::<NodeId>);
+    let hit_scratch = host.models_mut().insert(Vec::<NodeId>::new());
     let bounds = Rect::new(
         Point::new(Px(0.0), Px(0.0)),
         fret_core::Size::new(Px(400.0), Px(200.0)),
@@ -3348,17 +3320,19 @@ fn update_hovered_node_pointer_move_action_host_uses_authoritative_store_view_wh
         Modifiers::default(),
     );
 
-    assert!(update_hovered_node_pointer_move_action_host(
-        &mut host,
-        &hovered,
-        &binding,
-        &derived_cache,
-        &hit_scratch,
-        mv,
-        bounds,
-    ));
+    assert!(invoke_action(&mut host, |action_cx| {
+        update_hovered_node_pointer_move_action_cx(
+            action_cx,
+            &hovered,
+            &binding,
+            &derived_cache,
+            &hit_scratch,
+            mv,
+            bounds,
+        )
+    }));
     assert_eq!(
-        host.models
+        host.models_mut()
             .read(&hovered, |state| *state)
             .expect("hovered readable"),
         Some(node_b)
@@ -3391,7 +3365,7 @@ fn declarative_interaction_hook_commits_only_through_binding_dispatch_context() 
     impl NodeGraphDeclarativeInteractionHook for MoveNodeOnKey {
         fn handle_key_down(
             &mut self,
-            ctx: &mut NodeGraphDeclarativeInteractionContext<'_>,
+            ctx: &mut NodeGraphDeclarativeInteractionContext<'_, '_>,
             key: fret_ui::action::KeyDownCx,
         ) -> NodeGraphDeclarativeInteractionOutcome {
             if key.key != fret_core::KeyCode::KeyN {
@@ -3425,9 +3399,9 @@ fn declarative_interaction_hook_commits_only_through_binding_dispatch_context() 
     graph_value
         .nodes
         .insert(node, test_node(CanvasPoint { x: 2.0, y: 3.0 }));
-    let graph = host.models.insert(graph_value.clone());
-    let view_state = host.models.insert(NodeGraphViewState::default());
-    let store = host.models.insert(NodeGraphStore::new(
+    let graph = host.models_mut().insert(graph_value.clone());
+    let view_state = host.models_mut().insert(NodeGraphViewState::default());
+    let store = host.models_mut().insert(NodeGraphStore::new(
         graph_value,
         NodeGraphViewState::default(),
         default_editor_config(),
@@ -3440,43 +3414,44 @@ fn declarative_interaction_hook_commits_only_through_binding_dispatch_context() 
         calls: hook_calls.clone(),
     }));
     let handler = build_key_down_capture_handler(KeyHandlerParams {
-        drag: host.models.insert(None::<DragState>),
-        marquee_drag: host.models.insert(None::<MarqueeDragState>),
-        node_drag: host.models.insert(None::<NodeDragState>),
-        reconnect_drag: host.models.insert(None::<ReconnectDragState>),
-        pending_selection: host.models.insert(None::<PendingSelectionState>),
+        drag: host.models_mut().insert(None::<DragState>),
+        marquee_drag: host.models_mut().insert(None::<MarqueeDragState>),
+        node_drag: host.models_mut().insert(None::<NodeDragState>),
+        reconnect_drag: host.models_mut().insert(None::<ReconnectDragState>),
+        pending_selection: host.models_mut().insert(None::<PendingSelectionState>),
         binding: binding.clone(),
-        portal_bounds_store: host.models.insert(PortalBoundsStore::default()),
-        portal_debug_flags: host.models.insert(PortalDebugFlags::default()),
+        portal_bounds_store: host.models_mut().insert(PortalBoundsStore::default()),
+        portal_debug_flags: host.models_mut().insert(PortalDebugFlags::default()),
         diagnostics: NodeGraphDiagnosticsConfig::default(),
         diag_paint_overrides_value: Arc::new(NodeGraphPaintOverridesMap::default()),
-        diag_paint_overrides_enabled: host.models.insert(false),
+        diag_paint_overrides_enabled: host.models_mut().insert(false),
         interaction_hook: Some(hook),
         min_zoom: 0.1,
         max_zoom: 8.0,
     });
 
-    let handled = handler(
-        &mut host,
-        test_action_cx(),
-        fret_ui::action::KeyDownCx {
-            key: fret_core::KeyCode::KeyN,
-            modifiers: Modifiers::default(),
-            repeat: false,
-            ime_composing: false,
-        },
-    );
+    let handled = invoke_focus_action(&mut host, |action_cx| {
+        handler(
+            action_cx,
+            fret_ui::action::KeyDownCx {
+                key: fret_core::KeyCode::KeyN,
+                modifiers: Modifiers::default(),
+                repeat: false,
+                ime_composing: false,
+            },
+        )
+    });
 
     assert!(handled);
     assert_eq!(*hook_calls.borrow(), 1);
     let projection_pos = host
-        .models
+        .models_mut()
         .read(&graph, |graph| graph.nodes.get(&node).map(|node| node.pos))
         .ok()
         .flatten()
         .expect("projection node pos");
     let store_pos = host
-        .models
+        .models_mut()
         .read(&store, |store| {
             store.graph().nodes.get(&node).map(|node| node.pos)
         })
@@ -3485,13 +3460,13 @@ fn declarative_interaction_hook_commits_only_through_binding_dispatch_context() 
         .expect("store node pos");
     assert_eq!(projection_pos, CanvasPoint { x: 10.0, y: 7.0 });
     assert_eq!(store_pos, projection_pos);
-    assert_eq!(host.requested_focus, vec![test_action_cx().target]);
-    assert_eq!(host.redraw_requests, vec![test_action_cx().window]);
-    assert_eq!(host.notifications, vec![test_action_cx()]);
+    assert!(host.flush_effects().iter().any(
+        |effect| matches!(effect, Effect::Redraw(window) if *window == AppWindowId::default())
+    ));
 }
 
 #[test]
-fn apply_declarative_diag_view_preset_action_host_offset_partial_marquee_clears_selection() {
+fn apply_declarative_diag_view_preset_action_cx_offset_partial_marquee_clears_selection() {
     let mut host = TestActionHostImpl::default();
     let view_value = NodeGraphViewState {
         zoom: 2.5,
@@ -3500,9 +3475,11 @@ fn apply_declarative_diag_view_preset_action_host_offset_partial_marquee_clears_
         selected_groups: vec![GroupId::new()],
         ..Default::default()
     };
-    let view_state = host.models.insert(view_value.clone());
-    let graph = host.models.insert(Graph::new(GraphId::from_u128(9964)));
-    let store = host.models.insert(NodeGraphStore::new(
+    let view_state = host.models_mut().insert(view_value.clone());
+    let graph = host
+        .models_mut()
+        .insert(Graph::new(GraphId::from_u128(9964)));
+    let store = host.models_mut().insert(NodeGraphStore::new(
         Graph::new(GraphId::from_u128(9964)),
         view_value,
         default_editor_config(),
@@ -3510,12 +3487,14 @@ fn apply_declarative_diag_view_preset_action_host_offset_partial_marquee_clears_
     let controller = NodeGraphController::new(store.clone());
     let binding = test_binding(&mut host, &graph, &view_state, &controller);
 
-    assert!(apply_declarative_diag_view_preset_action_host(
-        &mut host,
-        &binding,
-        DeclarativeDiagViewPreset::OffsetPartialMarquee,
-    ));
-    host.models
+    assert!(invoke_action(&mut host, |action_cx| {
+        apply_declarative_diag_view_preset_action_cx(
+            action_cx,
+            &binding,
+            DeclarativeDiagViewPreset::OffsetPartialMarquee,
+        )
+    }));
+    host.models_mut()
         .read(&view_state, |state| {
             assert_eq!(state.pan.x, 540.0);
             assert_eq!(state.pan.y, 290.0);
@@ -3525,7 +3504,7 @@ fn apply_declarative_diag_view_preset_action_host_offset_partial_marquee_clears_
             assert!(state.selected_groups.is_empty());
         })
         .expect("view readable");
-    host.models
+    host.models_mut()
         .read(&store, |state| {
             assert!(state.interaction().selection_on_drag);
             assert_eq!(
@@ -3537,12 +3516,12 @@ fn apply_declarative_diag_view_preset_action_host_offset_partial_marquee_clears_
 }
 
 #[test]
-fn handle_declarative_diag_key_action_host_disable_portals_clears_pending_fit_and_bounds() {
+fn handle_declarative_diag_key_action_cx_disable_portals_clears_pending_fit_and_bounds() {
     let mut host = TestActionHostImpl::default();
-    let graph = host.models.insert(Graph::default());
+    let graph = host.models_mut().insert(Graph::default());
     let view_value = NodeGraphViewState::default();
-    let view_state = host.models.insert(view_value.clone());
-    let store = host.models.insert(NodeGraphStore::new(
+    let view_state = host.models_mut().insert(view_value.clone());
+    let store = host.models_mut().insert(NodeGraphStore::new(
         Graph::new(GraphId::from_u128(9965)),
         view_value,
         default_editor_config(),
@@ -3558,26 +3537,28 @@ fn handle_declarative_diag_key_action_host_disable_portals_clears_pending_fit_an
             fret_core::Size::new(Px(3.0), Px(4.0)),
         ),
     );
-    let portal_bounds = host.models.insert(portal_bounds_state);
-    let portal_debug = host.models.insert(PortalDebugFlags::default());
-    let diag_paint_overrides_enabled = host.models.insert(false);
+    let portal_bounds = host.models_mut().insert(portal_bounds_state);
+    let portal_debug = host.models_mut().insert(PortalDebugFlags::default());
+    let diag_paint_overrides_enabled = host.models_mut().insert(false);
     let diag_paint_overrides = Arc::new(NodeGraphPaintOverridesMap::default());
 
-    assert!(handle_declarative_diag_key_action_host(
-        &mut host,
-        DeclarativeDiagKeyAction::DisablePortals,
-        &binding,
-        &portal_bounds,
-        &portal_debug,
-        &diag_paint_overrides,
-        &diag_paint_overrides_enabled,
-    ));
+    assert!(invoke_action(&mut host, |action_cx| {
+        handle_declarative_diag_key_action_cx(
+            action_cx,
+            DeclarativeDiagKeyAction::DisablePortals,
+            &binding,
+            &portal_bounds,
+            &portal_debug,
+            &diag_paint_overrides,
+            &diag_paint_overrides_enabled,
+        )
+    }));
     assert!(
-        host.models
+        host.models_mut()
             .read(&portal_debug, |state| state.disable_portals)
             .expect("portal debug readable")
     );
-    host.models
+    host.models_mut()
         .read(&portal_bounds, |state| {
             assert!(!state.pending_fit_to_portals);
             assert!(state.nodes_canvas_bounds.is_empty());
@@ -3586,15 +3567,17 @@ fn handle_declarative_diag_key_action_host_disable_portals_clears_pending_fit_an
 }
 
 #[test]
-fn handle_declarative_keyboard_zoom_action_host_reset_normalizes_zoom() {
+fn handle_declarative_keyboard_zoom_action_cx_reset_normalizes_zoom() {
     let mut host = TestActionHostImpl::default();
     let view_value = NodeGraphViewState {
         zoom: 2.5,
         ..Default::default()
     };
-    let view_state = host.models.insert(view_value.clone());
-    let graph = host.models.insert(Graph::new(GraphId::from_u128(9966)));
-    let store = host.models.insert(NodeGraphStore::new(
+    let view_state = host.models_mut().insert(view_value.clone());
+    let graph = host
+        .models_mut()
+        .insert(Graph::new(GraphId::from_u128(9966)));
+    let store = host.models_mut().insert(NodeGraphStore::new(
         Graph::new(GraphId::from_u128(9966)),
         view_value,
         default_editor_config(),
@@ -3602,15 +3585,17 @@ fn handle_declarative_keyboard_zoom_action_host_reset_normalizes_zoom() {
     let controller = NodeGraphController::new(store);
     let binding = test_binding(&mut host, &graph, &view_state, &controller);
 
-    assert!(handle_declarative_keyboard_zoom_action_host(
-        &mut host,
-        DeclarativeKeyboardZoomAction::Reset,
-        &binding,
-        0.1,
-        8.0,
-    ));
+    assert!(invoke_action(&mut host, |action_cx| {
+        handle_declarative_keyboard_zoom_action_cx(
+            action_cx,
+            DeclarativeKeyboardZoomAction::Reset,
+            &binding,
+            0.1,
+            8.0,
+        )
+    }));
     assert_eq!(
-        host.models
+        host.models_mut()
             .read(&view_state, |state| state.zoom)
             .expect("view readable"),
         1.0
@@ -3618,10 +3603,12 @@ fn handle_declarative_keyboard_zoom_action_host_reset_normalizes_zoom() {
 }
 
 #[test]
-fn handle_declarative_diag_key_action_host_toggle_paint_overrides_sets_first_edge_override() {
+fn handle_declarative_diag_key_action_cx_toggle_paint_overrides_sets_first_edge_override() {
     let mut host = TestActionHostImpl::default();
     let edge_id = EdgeId::new();
-    let graph = host.models.insert(Graph::new(GraphId::from_u128(9967)));
+    let graph = host
+        .models_mut()
+        .insert(Graph::new(GraphId::from_u128(9967)));
     let mut authoritative_graph = Graph::new(GraphId::from_u128(9967));
     authoritative_graph.edges.insert(
         edge_id,
@@ -3635,30 +3622,32 @@ fn handle_declarative_diag_key_action_host_toggle_paint_overrides_sets_first_edg
         },
     );
     let view_value = NodeGraphViewState::default();
-    let view_state = host.models.insert(view_value.clone());
-    let store = host.models.insert(NodeGraphStore::new(
+    let view_state = host.models_mut().insert(view_value.clone());
+    let store = host.models_mut().insert(NodeGraphStore::new(
         authoritative_graph,
         view_value,
         default_editor_config(),
     ));
     let controller = NodeGraphController::new(store);
     let binding = test_binding(&mut host, &graph, &view_state, &controller);
-    let portal_bounds = host.models.insert(PortalBoundsStore::default());
-    let portal_debug = host.models.insert(PortalDebugFlags::default());
-    let diag_paint_overrides_enabled = host.models.insert(false);
+    let portal_bounds = host.models_mut().insert(PortalBoundsStore::default());
+    let portal_debug = host.models_mut().insert(PortalDebugFlags::default());
+    let diag_paint_overrides_enabled = host.models_mut().insert(false);
     let diag_paint_overrides = Arc::new(NodeGraphPaintOverridesMap::default());
 
-    assert!(handle_declarative_diag_key_action_host(
-        &mut host,
-        DeclarativeDiagKeyAction::TogglePaintOverrides,
-        &binding,
-        &portal_bounds,
-        &portal_debug,
-        &diag_paint_overrides,
-        &diag_paint_overrides_enabled,
-    ));
+    assert!(invoke_action(&mut host, |action_cx| {
+        handle_declarative_diag_key_action_cx(
+            action_cx,
+            DeclarativeDiagKeyAction::TogglePaintOverrides,
+            &binding,
+            &portal_bounds,
+            &portal_debug,
+            &diag_paint_overrides,
+            &diag_paint_overrides_enabled,
+        )
+    }));
     assert!(
-        host.models
+        host.models_mut()
             .read(&diag_paint_overrides_enabled, |state| *state)
             .expect("flag readable")
     );
@@ -3666,23 +3655,25 @@ fn handle_declarative_diag_key_action_host_toggle_paint_overrides_sets_first_edg
 }
 
 #[test]
-fn escape_cancel_declarative_interactions_action_host_ignores_already_canceled_node_drag() {
+fn escape_cancel_declarative_interactions_action_cx_ignores_already_canceled_node_drag() {
     let mut host = TestActionHostImpl::default();
-    let drag = host.models.insert(None::<DragState>);
-    let marquee = host.models.insert(None::<MarqueeDragState>);
-    let node_drag = host.models.insert(Some(NodeDragState {
+    let drag = host.models_mut().insert(None::<DragState>);
+    let marquee = host.models_mut().insert(None::<MarqueeDragState>);
+    let node_drag = host.models_mut().insert(Some(NodeDragState {
         start_screen: Point::new(Px(0.0), Px(0.0)),
         current_screen: Point::new(Px(4.0), Px(0.0)),
         phase: NodeDragPhase::Canceled,
         nodes_sorted: Arc::from([NodeId::from_u128(9962)]),
     }));
-    let pending = host.models.insert(None::<PendingSelectionState>);
+    let pending = host.models_mut().insert(None::<PendingSelectionState>);
 
-    assert!(!escape_cancel_declarative_interactions_action_host(
-        &mut host, &drag, &marquee, &node_drag, &pending,
-    ));
+    assert!(!invoke_action(&mut host, |action_cx| {
+        escape_cancel_declarative_interactions_action_cx(
+            action_cx, &drag, &marquee, &node_drag, &pending,
+        )
+    }));
     assert!(
-        host.models
+        host.models_mut()
             .read(&node_drag, |state| {
                 state.as_ref().is_some_and(NodeDragState::is_canceled)
             })
@@ -3691,36 +3682,38 @@ fn escape_cancel_declarative_interactions_action_host_ignores_already_canceled_n
 }
 
 #[test]
-fn pointer_cancel_declarative_interactions_action_host_clears_already_canceled_node_drag() {
+fn pointer_cancel_declarative_interactions_action_cx_clears_already_canceled_node_drag() {
     let mut host = TestActionHostImpl::default();
-    let drag = host.models.insert(None::<DragState>);
-    let marquee = host.models.insert(None::<MarqueeDragState>);
-    let node_drag = host.models.insert(Some(NodeDragState {
+    let drag = host.models_mut().insert(None::<DragState>);
+    let marquee = host.models_mut().insert(None::<MarqueeDragState>);
+    let node_drag = host.models_mut().insert(Some(NodeDragState {
         start_screen: Point::new(Px(0.0), Px(0.0)),
         current_screen: Point::new(Px(4.0), Px(0.0)),
         phase: NodeDragPhase::Canceled,
         nodes_sorted: Arc::from([NodeId::from_u128(9963)]),
     }));
-    let pending = host.models.insert(None::<PendingSelectionState>);
+    let pending = host.models_mut().insert(None::<PendingSelectionState>);
 
-    assert!(pointer_cancel_declarative_interactions_action_host(
-        &mut host, &drag, &marquee, &node_drag, &pending,
-    ));
+    assert!(invoke_action(&mut host, |action_cx| {
+        pointer_cancel_declarative_interactions_action_cx(
+            action_cx, &drag, &marquee, &node_drag, &pending,
+        )
+    }));
     assert!(
-        host.models
+        host.models_mut()
             .read(&node_drag, |state| state.is_none())
             .expect("node drag readable")
     );
 }
 
 #[test]
-fn pointer_cancel_declarative_interactions_action_host_clears_transients_without_callbacks() {
+fn pointer_cancel_declarative_interactions_action_cx_clears_transients_without_callbacks() {
     let mut host = TestActionHostImpl::default();
-    let drag = host.models.insert(Some(DragState {
+    let drag = host.models_mut().insert(Some(DragState {
         button: MouseButton::Left,
         last_pos: Point::new(Px(2.0), Px(3.0)),
     }));
-    let marquee = host.models.insert(Some(MarqueeDragState {
+    let marquee = host.models_mut().insert(Some(MarqueeDragState {
         start_screen: Point::new(Px(0.0), Px(0.0)),
         current_screen: Point::new(Px(10.0), Px(10.0)),
         active: true,
@@ -3728,38 +3721,40 @@ fn pointer_cancel_declarative_interactions_action_host_clears_transients_without
         base_selected_nodes: Arc::from([]),
         preview_selected_nodes: Arc::from([]),
     }));
-    let node_drag = host.models.insert(Some(NodeDragState {
+    let node_drag = host.models_mut().insert(Some(NodeDragState {
         start_screen: Point::new(Px(0.0), Px(0.0)),
         current_screen: Point::new(Px(8.0), Px(0.0)),
         phase: NodeDragPhase::Active,
         nodes_sorted: Arc::from([NodeId::from_u128(9971)]),
     }));
-    let pending = host.models.insert(Some(PendingSelectionState {
+    let pending = host.models_mut().insert(Some(PendingSelectionState {
         nodes: Arc::from([NodeId::from_u128(9972)]),
         clear_edges: false,
         clear_groups: false,
     }));
 
-    assert!(pointer_cancel_declarative_interactions_action_host(
-        &mut host, &drag, &marquee, &node_drag, &pending,
-    ));
+    assert!(invoke_action(&mut host, |action_cx| {
+        pointer_cancel_declarative_interactions_action_cx(
+            action_cx, &drag, &marquee, &node_drag, &pending,
+        )
+    }));
     assert!(
-        host.models
+        host.models_mut()
             .read(&drag, |state| state.is_none())
             .expect("drag readable")
     );
     assert!(
-        host.models
+        host.models_mut()
             .read(&marquee, |state| state.is_none())
             .expect("marquee readable")
     );
     assert!(
-        host.models
+        host.models_mut()
             .read(&node_drag, |state| state.is_none())
             .expect("node drag readable")
     );
     assert!(
-        host.models
+        host.models_mut()
             .read(&pending, |state| state.is_none())
             .expect("pending readable")
     );
@@ -3949,14 +3944,13 @@ fn edge_update_anchor_controls_render_and_intercept_before_surface_pointer_down(
     let target_center = geom.port_center(edge_ref.to).expect("target port center");
 
     let mut host = TestActionHostImpl::default();
-    let mut ui = fret_ui::UiTree::<TestActionHostImpl>::new();
+    let mut ui = fret_ui::UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     let bounds = test_node_graph_surface_bounds();
-    host.bounds = bounds;
     let mut services = FakeUiServices;
     let binding = NodeGraphSurfaceBinding::new(
-        &mut host.models,
+        host.models_mut(),
         graph,
         NodeGraphViewState {
             draw_order,
@@ -4038,7 +4032,7 @@ fn edge_update_anchor_controls_render_and_intercept_before_surface_pointer_down(
     );
 
     let anchors = host
-        .models
+        .models_mut()
         .read(&binding.store_model(), |store| {
             collect_edge_update_anchor_infos(
                 store.graph(),
@@ -4109,14 +4103,13 @@ fn edge_update_anchor_controls_respect_endpoint_reconnectable_gate() {
     let mut editor_config = default_editor_config();
     editor_config.interaction.edges_reconnectable = false;
     let mut host = TestActionHostImpl::default();
-    let mut ui = fret_ui::UiTree::<TestActionHostImpl>::new();
+    let mut ui = fret_ui::UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     let bounds = test_node_graph_surface_bounds();
-    host.bounds = bounds;
     let mut services = FakeUiServices;
     let binding = NodeGraphSurfaceBinding::new(
-        &mut host.models,
+        host.models_mut(),
         graph,
         NodeGraphViewState {
             draw_order,
@@ -4162,7 +4155,7 @@ fn edge_update_anchor_controls_respect_endpoint_reconnectable_gate() {
     assert!(
         hit_test_edge_update_anchor_at_window_point(
             &host
-                .models
+                .models_mut()
                 .read(&binding.store_model(), |store| {
                     collect_edge_update_anchor_infos(
                         store.graph(),
@@ -4209,14 +4202,13 @@ fn edge_update_anchor_drag_uses_connection_threshold_before_active_reconnect() {
     let mut editor_config = default_editor_config();
     editor_config.interaction.connection_drag_threshold = 6.0;
     let mut host = TestActionHostImpl::default();
-    let mut ui = fret_ui::UiTree::<TestActionHostImpl>::new();
+    let mut ui = fret_ui::UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     let bounds = test_node_graph_surface_bounds();
-    host.bounds = bounds;
     let mut services = FakeUiServices;
     let binding = NodeGraphSurfaceBinding::new(
-        &mut host.models,
+        host.models_mut(),
         graph,
         NodeGraphViewState {
             draw_order,
@@ -4372,14 +4364,13 @@ fn edge_update_anchor_reconnect_drag_cancel_paths_clear_transient() {
         .expect("source port center");
 
     let mut host = TestActionHostImpl::default();
-    let mut ui = fret_ui::UiTree::<TestActionHostImpl>::new();
+    let mut ui = fret_ui::UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     let bounds = test_node_graph_surface_bounds();
-    host.bounds = bounds;
     let mut services = FakeUiServices;
     let binding = NodeGraphSurfaceBinding::new(
-        &mut host.models,
+        host.models_mut(),
         graph,
         NodeGraphViewState {
             draw_order,
@@ -4409,56 +4400,55 @@ fn edge_update_anchor_reconnect_drag_cancel_paths_clear_transient() {
     };
 
     let source_test_id = format!("node_graph.edge_update_anchor.{}.source", edge.0);
-    let arm_and_activate = |ui: &mut fret_ui::UiTree<TestActionHostImpl>,
-                            host: &mut TestActionHostImpl,
-                            services: &mut FakeUiServices| {
-        let _snapshot = render_default_surface_frame_until_test_id(
-            ui,
-            host,
-            services,
-            window,
-            bounds,
-            &binding,
-            &source_test_id,
-        );
-        ui.dispatch_event(
-            host,
-            services,
-            &fret_core::Event::Pointer(fret_core::PointerEvent::Down {
-                pointer_id: PointerId(0),
-                position: source_center,
-                button: MouseButton::Left,
-                modifiers: Modifiers::default(),
-                click_count: 1,
-                pointer_type: PointerType::Mouse,
-            }),
-        );
-        ui.dispatch_event(
-            host,
-            services,
-            &fret_core::Event::Pointer(fret_core::PointerEvent::Move {
-                pointer_id: PointerId(0),
-                position: Point::new(Px(source_center.x.0 + 12.0), source_center.y),
-                buttons: MouseButtons {
-                    left: true,
-                    right: false,
-                    middle: false,
-                },
-                modifiers: Modifiers::default(),
-                pointer_type: PointerType::Mouse,
-            }),
-        );
-        let snapshot = render_surface_frame_for_binding(
-            ui,
-            host,
-            services,
-            window,
-            bounds,
-            &binding,
-            |binding| super::NodeGraphSurfaceProps::new(binding.clone()),
-        );
-        assert!(canvas_semantics_value(&snapshot).contains("reconnect_dragging:true;"));
-    };
+    let arm_and_activate =
+        |ui: &mut fret_ui::UiTree, host: &mut TestActionHostImpl, services: &mut FakeUiServices| {
+            let _snapshot = render_default_surface_frame_until_test_id(
+                ui,
+                host,
+                services,
+                window,
+                bounds,
+                &binding,
+                &source_test_id,
+            );
+            ui.dispatch_event(
+                host,
+                services,
+                &fret_core::Event::Pointer(fret_core::PointerEvent::Down {
+                    pointer_id: PointerId(0),
+                    position: source_center,
+                    button: MouseButton::Left,
+                    modifiers: Modifiers::default(),
+                    click_count: 1,
+                    pointer_type: PointerType::Mouse,
+                }),
+            );
+            ui.dispatch_event(
+                host,
+                services,
+                &fret_core::Event::Pointer(fret_core::PointerEvent::Move {
+                    pointer_id: PointerId(0),
+                    position: Point::new(Px(source_center.x.0 + 12.0), source_center.y),
+                    buttons: MouseButtons {
+                        left: true,
+                        right: false,
+                        middle: false,
+                    },
+                    modifiers: Modifiers::default(),
+                    pointer_type: PointerType::Mouse,
+                }),
+            );
+            let snapshot = render_surface_frame_for_binding(
+                ui,
+                host,
+                services,
+                window,
+                bounds,
+                &binding,
+                |binding| super::NodeGraphSurfaceProps::new(binding.clone()),
+            );
+            assert!(canvas_semantics_value(&snapshot).contains("reconnect_dragging:true;"));
+        };
 
     arm_and_activate(&mut ui, &mut host, &mut services);
     ui.dispatch_event(
@@ -4572,14 +4562,13 @@ fn edge_update_anchor_reconnect_active_drag_paints_preview_wire_until_cleanup() 
         .expect("source port center");
 
     let mut host = TestActionHostImpl::default();
-    let mut ui = fret_ui::UiTree::<TestActionHostImpl>::new();
+    let mut ui = fret_ui::UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     let bounds = test_node_graph_surface_bounds();
-    host.bounds = bounds;
     let mut services = FakeUiServices;
     let binding = NodeGraphSurfaceBinding::new(
-        &mut host.models,
+        host.models_mut(),
         graph,
         NodeGraphViewState {
             draw_order,
@@ -4710,14 +4699,13 @@ fn edge_update_anchor_reconnect_drop_on_valid_port_commits_store_transaction_and
         .expect("new source port center");
 
     let mut host = TestActionHostImpl::default();
-    let mut ui = fret_ui::UiTree::<TestActionHostImpl>::new();
+    let mut ui = fret_ui::UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     let bounds = test_node_graph_surface_bounds();
-    host.bounds = bounds;
     let mut services = FakeUiServices;
     let binding = NodeGraphSurfaceBinding::new(
-        &mut host.models,
+        host.models_mut(),
         graph,
         NodeGraphViewState {
             draw_order,
@@ -4781,7 +4769,7 @@ fn edge_update_anchor_reconnect_drop_on_valid_port_commits_store_transaction_and
     );
 
     let edge_after = host
-        .models
+        .models_mut()
         .read(&binding.store_model(), |store| {
             store
                 .graph()
@@ -4861,14 +4849,13 @@ fn edge_update_anchor_reconnect_drop_on_non_start_connectable_port_clears_withou
         .expect("new source port center");
 
     let mut host = TestActionHostImpl::default();
-    let mut ui = fret_ui::UiTree::<TestActionHostImpl>::new();
+    let mut ui = fret_ui::UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     let bounds = test_node_graph_surface_bounds();
-    host.bounds = bounds;
     let mut services = FakeUiServices;
     let binding = NodeGraphSurfaceBinding::new(
-        &mut host.models,
+        host.models_mut(),
         graph,
         NodeGraphViewState {
             draw_order,
@@ -4932,7 +4919,7 @@ fn edge_update_anchor_reconnect_drop_on_non_start_connectable_port_clears_withou
     );
 
     let edge_after = host
-        .models
+        .models_mut()
         .read(&binding.store_model(), |store| {
             store
                 .graph()
@@ -5003,15 +4990,14 @@ fn assert_edge_update_anchor_reconnect_drop_on_empty_space(
         .expect("source port center");
 
     let mut host = TestActionHostImpl::default();
-    let mut ui = fret_ui::UiTree::<TestActionHostImpl>::new();
+    let mut ui = fret_ui::UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     let bounds = test_node_graph_surface_bounds();
-    host.bounds = bounds;
     let mut services = FakeUiServices;
     let mode = editor_config.resolved_interaction_state().connection_mode;
     let binding = NodeGraphSurfaceBinding::new(
-        &mut host.models,
+        host.models_mut(),
         graph,
         NodeGraphViewState {
             draw_order,
@@ -5076,7 +5062,7 @@ fn assert_edge_update_anchor_reconnect_drop_on_empty_space(
     );
 
     let edge_after = host
-        .models
+        .models_mut()
         .read(&binding.store_model(), |store| {
             store
                 .graph()
@@ -5160,18 +5146,17 @@ fn edge_update_anchor_empty_reconnect_requests_insert_node_picker_policy_without
         .expect("source port center");
 
     let mut host = TestActionHostImpl::default();
-    let mut ui = fret_ui::UiTree::<TestActionHostImpl>::new();
+    let mut ui = fret_ui::UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     let bounds = test_node_graph_surface_bounds();
-    host.bounds = bounds;
     let mut services = FakeUiServices;
     let editor_config = test_editor_config(|editor_config| {
         editor_config.interaction.reconnect_on_drop_empty = true;
     });
     let mode = editor_config.resolved_interaction_state().connection_mode;
     let binding = NodeGraphSurfaceBinding::new(
-        &mut host.models,
+        host.models_mut(),
         graph,
         NodeGraphViewState {
             draw_order,
@@ -5260,7 +5245,7 @@ fn edge_update_anchor_empty_reconnect_requests_insert_node_picker_policy_without
     );
 
     let edge_after = host
-        .models
+        .models_mut()
         .read(&binding.store_model(), |store| {
             store
                 .graph()
@@ -5311,17 +5296,16 @@ fn empty_reconnect_insert_picker_cancel_and_select_commit() {
         .expect("source port center");
 
     let mut host = TestActionHostImpl::default();
-    let mut ui = fret_ui::UiTree::<TestActionHostImpl>::new();
+    let mut ui = fret_ui::UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     let bounds = test_node_graph_surface_bounds();
-    host.bounds = bounds;
     let mut services = FakeUiServices;
     let editor_config = test_editor_config(|editor_config| {
         editor_config.interaction.reconnect_on_drop_empty = true;
     });
     let binding = NodeGraphSurfaceBinding::new(
-        &mut host.models,
+        host.models_mut(),
         graph,
         NodeGraphViewState {
             draw_order,
@@ -5355,9 +5339,7 @@ fn empty_reconnect_insert_picker_cancel_and_select_commit() {
 
     let source_test_id = format!("node_graph.edge_update_anchor.{}.source", edge.0);
     let render_with_picker_hook =
-        |ui: &mut fret_ui::UiTree<TestActionHostImpl>,
-         host: &mut TestActionHostImpl,
-         services: &mut FakeUiServices| {
+        |ui: &mut fret_ui::UiTree, host: &mut TestActionHostImpl, services: &mut FakeUiServices| {
             let mut anchor_visible = false;
             for _ in 0..4 {
                 let picker_hook = picker_hook.clone();
@@ -5389,9 +5371,7 @@ fn empty_reconnect_insert_picker_cancel_and_select_commit() {
             );
         };
     let dispatch_empty_reconnect_drop =
-        |ui: &mut fret_ui::UiTree<TestActionHostImpl>,
-         host: &mut TestActionHostImpl,
-         services: &mut FakeUiServices| {
+        |ui: &mut fret_ui::UiTree, host: &mut TestActionHostImpl, services: &mut FakeUiServices| {
             let empty_space =
                 Point::new(Px(bounds.origin.x.0 + 760.0), Px(bounds.origin.y.0 + 540.0));
             ui.dispatch_event(
@@ -5451,7 +5431,7 @@ fn empty_reconnect_insert_picker_cancel_and_select_commit() {
     assert!(trace.borrow().commit_labels.is_empty());
     assert!(
         !host
-            .models
+            .models_mut()
             .read(&binding.store_model(), |store| store
                 .graph()
                 .nodes
@@ -5465,16 +5445,17 @@ fn empty_reconnect_insert_picker_cancel_and_select_commit() {
     render_with_picker_hook(&mut ui, &mut host, &mut services);
     dispatch_empty_reconnect_drop(&mut ui, &mut host, &mut services);
     let graph_for_plan = host
-        .models
+        .models_mut()
         .read(&binding.store_model(), |store| store.graph().clone())
         .expect("store graph readable");
     let tx = picker_state
         .borrow()
         .plan_candidate_with_provider(&graph_for_plan, &mut *provider.borrow_mut(), 0)
         .expect("candidate produces insertion transaction");
-    binding
-        .dispatch_transaction_action_host(&mut host, &tx)
-        .expect("candidate transaction commits through binding");
+    invoke_action(&mut host, |action_cx| {
+        binding.dispatch_transaction_action_cx(action_cx, &tx)
+    })
+    .expect("candidate transaction commits through binding");
     picker_state.borrow_mut().close_after_commit();
 
     assert_eq!(
@@ -5483,7 +5464,7 @@ fn empty_reconnect_insert_picker_cancel_and_select_commit() {
     );
     assert!(picker_state.borrow().active().is_none());
     let inserted = host
-        .models
+        .models_mut()
         .read(&binding.store_model(), |store| {
             store.graph().nodes.get(&created_node).cloned()
         })
@@ -5501,18 +5482,17 @@ fn insert_node_picker_visual_ui_focuses_cancels_and_commits_selected_candidate()
     let (graph, draw_order, edge) = make_graph_two_nodes_with_edge();
     let edge_before = graph.edges.get(&edge).expect("edge present").clone();
     let mut host = TestActionHostImpl::default();
-    let mut ui = fret_ui::UiTree::<TestActionHostImpl>::new();
+    let mut ui = fret_ui::UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     let bounds = test_node_graph_surface_bounds();
-    host.bounds = bounds;
     let mut services = FakeUiServices;
     let editor_config = test_editor_config(|editor_config| {
         editor_config.interaction.reconnect_on_drop_empty = true;
     });
     let mode = editor_config.resolved_interaction_state().connection_mode;
     let binding = NodeGraphSurfaceBinding::new(
-        &mut host.models,
+        host.models_mut(),
         graph,
         NodeGraphViewState {
             draw_order,
@@ -5561,7 +5541,7 @@ fn insert_node_picker_visual_ui_focuses_cancels_and_commits_selected_candidate()
         .borrow_mut()
         .list_insert_node_candidates(
             &host
-                .models
+                .models_mut()
                 .read(&binding.store_model(), |store| store.graph().clone())
                 .expect("store graph readable"),
             &request,
@@ -5624,7 +5604,7 @@ fn insert_node_picker_visual_ui_focuses_cancels_and_commits_selected_candidate()
         &[CanvasPoint { x: 260.0, y: 180.0 }]
     );
     let inserted = host
-        .models
+        .models_mut()
         .read(&binding.store_model(), |store| {
             store.graph().nodes.get(&created_node).cloned()
         })
@@ -5655,7 +5635,7 @@ fn edge_stroke_width_mul_for_selection_applies_selected_edge_width_token() {
 }
 
 #[test]
-fn commit_edge_click_selection_action_host_multi_toggles_edge_without_clearing_other_kinds() {
+fn commit_edge_click_selection_action_cx_multi_toggles_edge_without_clearing_other_kinds() {
     let mut host = TestActionHostImpl::default();
     let node = NodeId::from_u128(9505);
     let edge = EdgeId::from_u128(9506);
@@ -5696,18 +5676,18 @@ fn commit_edge_click_selection_action_host_multi_toggles_edge_without_clearing_o
         },
     );
     let binding = NodeGraphSurfaceBinding::new(
-        &mut host.models,
+        host.models_mut(),
         graph_value,
         view_value,
         default_editor_config(),
     );
 
-    assert!(commit_edge_click_selection_action_host(
-        &mut host, &binding, edge, true,
-    ));
+    assert!(invoke_action(&mut host, |action_cx| {
+        commit_edge_click_selection_action_cx(action_cx, &binding, edge, true)
+    }));
 
     let selection = host
-        .models
+        .models_mut()
         .read(&binding.view_state_model(), |state| {
             (
                 state.selected_nodes.clone(),
@@ -5722,7 +5702,7 @@ fn commit_edge_click_selection_action_host_multi_toggles_edge_without_clearing_o
 }
 
 #[test]
-fn commit_pending_selection_action_host_preserves_edges_and_groups_when_not_requested() {
+fn commit_pending_selection_action_cx_preserves_edges_and_groups_when_not_requested() {
     let mut host = TestActionHostImpl::default();
     let node_a = NodeId::from_u128(9601);
     let node_b = NodeId::from_u128(9602);
@@ -5734,7 +5714,7 @@ fn commit_pending_selection_action_host_preserves_edges_and_groups_when_not_requ
         selected_groups: vec![group],
         ..Default::default()
     };
-    let view_state = host.models.insert(view_value.clone());
+    let view_state = host.models_mut().insert(view_value.clone());
     let mut graph_value = Graph::new(GraphId::from_u128(9601));
     let from_port = PortId::new();
     let to_port = PortId::new();
@@ -5799,8 +5779,8 @@ fn commit_pending_selection_action_host_preserves_edges_and_groups_when_not_requ
             color: None,
         },
     );
-    let graph = host.models.insert(graph_value.clone());
-    let store = host.models.insert(NodeGraphStore::new(
+    let graph = host.models_mut().insert(graph_value.clone());
+    let store = host.models_mut().insert(NodeGraphStore::new(
         graph_value,
         view_value,
         default_editor_config(),
@@ -5813,12 +5793,12 @@ fn commit_pending_selection_action_host_preserves_edges_and_groups_when_not_requ
         clear_groups: false,
     };
 
-    assert!(commit_pending_selection_action_host(
-        &mut host, &binding, &pending,
-    ));
+    assert!(invoke_action(&mut host, |action_cx| {
+        commit_pending_selection_action_cx(action_cx, &binding, &pending)
+    }));
 
     let selection = host
-        .models
+        .models_mut()
         .read(&view_state, |state| {
             (
                 state.selected_nodes.clone(),
@@ -5833,8 +5813,7 @@ fn commit_pending_selection_action_host_preserves_edges_and_groups_when_not_requ
 }
 
 #[test]
-fn commit_pending_selection_action_host_preserves_authoritative_selection_when_bound_view_is_stale()
-{
+fn commit_pending_selection_action_cx_preserves_authoritative_selection_when_bound_view_is_stale() {
     let mut host = TestActionHostImpl::default();
     let node_a = NodeId::from_u128(9611);
     let node_b = NodeId::from_u128(9612);
@@ -5846,7 +5825,7 @@ fn commit_pending_selection_action_host_preserves_authoritative_selection_when_b
         selected_groups: vec![group],
         ..Default::default()
     };
-    let view_state = host.models.insert(view_value.clone());
+    let view_state = host.models_mut().insert(view_value.clone());
     let mut graph_value = Graph::new(GraphId::from_u128(9611));
     let from_port = PortId::new();
     let to_port = PortId::new();
@@ -5911,15 +5890,15 @@ fn commit_pending_selection_action_host_preserves_authoritative_selection_when_b
             color: None,
         },
     );
-    let graph = host.models.insert(graph_value.clone());
-    let store = host.models.insert(NodeGraphStore::new(
+    let graph = host.models_mut().insert(graph_value.clone());
+    let store = host.models_mut().insert(NodeGraphStore::new(
         graph_value,
         view_value,
         default_editor_config(),
     ));
     let controller = NodeGraphController::new(store);
     let binding = test_binding(&mut host, &graph, &view_state, &controller);
-    let _ = host.models.update(&view_state, |state| {
+    let _ = host.models_mut().update(&view_state, |state| {
         state.selected_nodes = vec![node_a];
         state.selected_edges.clear();
         state.selected_groups.clear();
@@ -5930,12 +5909,12 @@ fn commit_pending_selection_action_host_preserves_authoritative_selection_when_b
         clear_groups: false,
     };
 
-    assert!(commit_pending_selection_action_host(
-        &mut host, &binding, &pending,
-    ));
+    assert!(invoke_action(&mut host, |action_cx| {
+        commit_pending_selection_action_cx(action_cx, &binding, &pending)
+    }));
 
     let selection = host
-        .models
+        .models_mut()
         .read(&view_state, |state| {
             (
                 state.selected_nodes.clone(),
@@ -5950,7 +5929,7 @@ fn commit_pending_selection_action_host_preserves_authoritative_selection_when_b
 }
 
 #[test]
-fn commit_pending_selection_action_host_can_clear_all_selection_kinds() {
+fn commit_pending_selection_action_cx_can_clear_all_selection_kinds() {
     let mut host = TestActionHostImpl::default();
     let node = NodeId::from_u128(9701);
     let other = NodeId::from_u128(9702);
@@ -5962,7 +5941,7 @@ fn commit_pending_selection_action_host_can_clear_all_selection_kinds() {
         selected_groups: vec![group],
         ..Default::default()
     };
-    let view_state = host.models.insert(view_value.clone());
+    let view_state = host.models_mut().insert(view_value.clone());
     let mut graph_value = Graph::new(GraphId::from_u128(9701));
     let from_port = PortId::new();
     let to_port = PortId::new();
@@ -6027,8 +6006,8 @@ fn commit_pending_selection_action_host_can_clear_all_selection_kinds() {
             color: None,
         },
     );
-    let graph = host.models.insert(graph_value.clone());
-    let store = host.models.insert(NodeGraphStore::new(
+    let graph = host.models_mut().insert(graph_value.clone());
+    let store = host.models_mut().insert(NodeGraphStore::new(
         graph_value,
         view_value,
         default_editor_config(),
@@ -6041,12 +6020,12 @@ fn commit_pending_selection_action_host_can_clear_all_selection_kinds() {
         clear_groups: true,
     };
 
-    assert!(commit_pending_selection_action_host(
-        &mut host, &binding, &pending,
-    ));
+    assert!(invoke_action(&mut host, |action_cx| {
+        commit_pending_selection_action_cx(action_cx, &binding, &pending)
+    }));
 
     let selection = host
-        .models
+        .models_mut()
         .read(&view_state, |state| {
             (
                 state.selected_nodes.clone(),
@@ -6061,10 +6040,12 @@ fn commit_pending_selection_action_host_can_clear_all_selection_kinds() {
 }
 
 #[test]
-fn update_view_state_action_host_uses_authoritative_store_view_state_when_bound_view_is_stale() {
+fn update_view_state_action_cx_uses_authoritative_store_view_state_when_bound_view_is_stale() {
     let mut host = TestActionHostImpl::default();
     let node = NodeId::from_u128(97031);
-    let graph = host.models.insert(Graph::new(GraphId::from_u128(9703)));
+    let graph = host
+        .models_mut()
+        .insert(Graph::new(GraphId::from_u128(9703)));
     let mut authoritative_graph = Graph::new(GraphId::from_u128(9703));
     authoritative_graph
         .nodes
@@ -6081,8 +6062,8 @@ fn update_view_state_action_host_uses_authoritative_store_view_state_when_bound_
         selected_nodes: Vec::new(),
         ..Default::default()
     };
-    let view_state = host.models.insert(stale);
-    let store = host.models.insert(NodeGraphStore::new(
+    let view_state = host.models_mut().insert(stale);
+    let store = host.models_mut().insert(NodeGraphStore::new(
         authoritative_graph,
         authoritative,
         default_editor_config(),
@@ -6090,18 +6071,16 @@ fn update_view_state_action_host_uses_authoritative_store_view_state_when_bound_
     let controller = NodeGraphController::new(store);
     let binding = test_binding(&mut host, &graph, &view_state, &controller);
 
-    assert!(update_view_state_action_host(
-        &mut host,
-        &binding,
-        |state| state.pan.x += 5.0,
-    ));
+    assert!(invoke_action(&mut host, |action_cx| {
+        update_view_state_action_cx(action_cx, &binding, |state| state.pan.x += 5.0)
+    }));
 
     let updated = host
-        .models
+        .models_mut()
         .read(&binding.view_state_model(), |state| state.clone())
         .expect("view state readable");
     let synced_node = host
-        .models
+        .models_mut()
         .read(&binding.graph_model(), |graph| {
             graph.nodes.get(&node).map(|node| node.pos)
         })
@@ -6183,11 +6162,11 @@ fn declarative_paint_only_graph_edit_paths_stay_on_transactions_seam() {
         }
 
         assert!(
-            !source.contains("dispatch_transaction_action_host("),
+            !source.contains("dispatch_transaction_action_cx("),
             "{path} must not dispatch graph transactions directly; route graph commits through paint_only/transactions.rs",
         );
         assert!(
-            !source.contains("submit_transaction_action_host("),
+            !source.contains("submit_transaction_action_cx("),
             "{path} must not submit graph transactions directly; route graph commits through paint_only/transactions.rs",
         );
     }
@@ -6648,12 +6627,11 @@ fn collect_portal_label_infos_for_visible_subset_respects_draw_order_and_cap() {
 #[test]
 fn declarative_visible_subset_portal_identity_persists_and_resets_on_kind_or_version_change() {
     let mut host = TestActionHostImpl::default();
-    let mut ui = fret_ui::UiTree::<TestActionHostImpl>::new();
+    let mut ui = fret_ui::UiTree::new();
     let mut services = FakeUiServices;
     let window = AppWindowId::default();
     let bounds = test_node_graph_surface_bounds();
     ui.set_window(window);
-    host.bounds = bounds;
 
     let node = NodeId::from_u128(0x9201);
     let mut graph = Graph::new(GraphId::from_u128(0x9200));
@@ -6667,7 +6645,7 @@ fn declarative_visible_subset_portal_identity_persists_and_resets_on_kind_or_ver
     graph.nodes.insert(node, value);
 
     let binding = NodeGraphSurfaceBinding::new(
-        &mut host.models,
+        host.models_mut(),
         graph,
         NodeGraphViewState {
             draw_order: vec![node],
@@ -6713,7 +6691,7 @@ fn declarative_visible_subset_portal_identity_persists_and_resets_on_kind_or_ver
     );
 
     let mut version_changed = host
-        .models
+        .models_mut()
         .read(&binding.graph_model(), Clone::clone)
         .expect("graph readable");
     version_changed
@@ -6721,9 +6699,10 @@ fn declarative_visible_subset_portal_identity_persists_and_resets_on_kind_or_ver
         .get_mut(&node)
         .expect("node exists")
         .kind_version = 2;
-    binding
-        .replace_graph_action_host(&mut host, version_changed)
-        .expect("replace graph");
+    invoke_action(&mut host, |action_cx| {
+        binding.replace_graph_action_cx(action_cx, version_changed)
+    })
+    .expect("replace graph");
     let changed = host.take_changed_models();
     ui.propagate_model_changes(&mut host, &changed);
 
@@ -6743,14 +6722,15 @@ fn declarative_visible_subset_portal_identity_persists_and_resets_on_kind_or_ver
     );
 
     let mut kind_changed = host
-        .models
+        .models_mut()
         .read(&binding.graph_model(), Clone::clone)
         .expect("graph readable");
     kind_changed.nodes.get_mut(&node).expect("node exists").kind =
         NodeKindKey::new("test.portal.lifecycle.b");
-    binding
-        .replace_graph_action_host(&mut host, kind_changed)
-        .expect("replace graph");
+    invoke_action(&mut host, |action_cx| {
+        binding.replace_graph_action_cx(action_cx, kind_changed)
+    })
+    .expect("replace graph");
     let changed = host.take_changed_models();
     ui.propagate_model_changes(&mut host, &changed);
 
@@ -6776,10 +6756,10 @@ struct KindSwitchPortalRenderer {
     last_instance: Arc<AtomicUsize>,
 }
 
-impl NodeGraphDeclarativePortalRenderer<TestActionHostImpl> for KindSwitchPortalRenderer {
+impl NodeGraphDeclarativePortalRenderer for KindSwitchPortalRenderer {
     fn render_portal(
         &mut self,
-        cx: &mut fret_ui::ElementContext<'_, TestActionHostImpl>,
+        cx: &mut fret_ui::ElementContext<'_>,
         graph: &Graph,
         layout: crate::ui::NodeGraphPortalNodeLayout,
     ) -> fret_ui::element::Elements {
@@ -6822,8 +6802,7 @@ struct DeclarativeCommitMoveHandler {
 impl NodeGraphDeclarativePortalCommandHandler for DeclarativeCommitMoveHandler {
     fn handle_portal_command(
         &mut self,
-        _host: &mut dyn fret_ui::action::UiFocusActionHost,
-        _cx: fret_ui::action::ActionCx,
+        _action_cx: &mut fret_ui::action::FocusActionCx<'_>,
         _graph: &Graph,
         command: PortalTextCommand,
     ) -> PortalCommandOutcome {
@@ -6846,12 +6825,11 @@ impl NodeGraphDeclarativePortalCommandHandler for DeclarativeCommitMoveHandler {
 #[test]
 fn declarative_portal_command_host_submits_transactions_without_retained_portal_host() {
     let mut host = TestActionHostImpl::default();
-    let mut ui = fret_ui::UiTree::<TestActionHostImpl>::new();
+    let mut ui = fret_ui::UiTree::new();
     let mut services = FakeUiServices;
     let window = AppWindowId::default();
     let bounds = test_node_graph_surface_bounds();
     ui.set_window(window);
-    host.bounds = bounds;
 
     let node = NodeId::from_u128(0x9341);
     let mut graph = Graph::new(GraphId::from_u128(0x9340));
@@ -6860,7 +6838,7 @@ fn declarative_portal_command_host_submits_transactions_without_retained_portal_
         .insert(node, test_node(CanvasPoint { x: 10.0, y: 20.0 }));
 
     let binding = NodeGraphSurfaceBinding::new(
-        &mut host.models,
+        host.models_mut(),
         graph,
         NodeGraphViewState {
             draw_order: vec![node],
@@ -6897,7 +6875,7 @@ fn declarative_portal_command_host_submits_transactions_without_retained_portal_
     assert!(ui.dispatch_command(&mut host, &mut services, &portal_submit_text_command(node),));
 
     let graph_pos = host
-        .models
+        .models_mut()
         .read(&binding.graph_model(), |graph| {
             graph.nodes.get(&node).map(|node| node.pos)
         })
@@ -6907,7 +6885,7 @@ fn declarative_portal_command_host_submits_transactions_without_retained_portal_
     assert_eq!(graph_pos, CanvasPoint { x: 64.0, y: 32.0 });
 
     let store_pos = host
-        .models
+        .models_mut()
         .read(&binding.store_model(), |store| {
             store.graph().nodes.get(&node).map(|node| node.pos)
         })
@@ -6975,12 +6953,11 @@ impl PortalTextEditSpec for DeclarativePortalTextMoveSpec {
 #[test]
 fn declarative_portal_text_cancel_returns_focus_to_surface_without_graph_commit() {
     let mut host = TestActionHostImpl::default();
-    let mut ui = fret_ui::UiTree::<TestActionHostImpl>::new();
+    let mut ui = fret_ui::UiTree::new();
     let mut services = FakeUiServices;
     let window = AppWindowId::default();
     let bounds = test_node_graph_surface_bounds();
     ui.set_window(window);
-    host.bounds = bounds;
 
     let node = NodeId::from_u128(0x9348);
     let original_pos = CanvasPoint { x: 10.0, y: 20.0 };
@@ -6988,7 +6965,7 @@ fn declarative_portal_text_cancel_returns_focus_to_surface_without_graph_commit(
     graph.nodes.insert(node, test_node(original_pos));
 
     let binding = NodeGraphSurfaceBinding::new(
-        &mut host.models,
+        host.models_mut(),
         graph,
         NodeGraphViewState {
             draw_order: vec![node],
@@ -7040,7 +7017,7 @@ fn declarative_portal_text_cancel_returns_focus_to_surface_without_graph_commit(
     );
 
     let graph_pos = host
-        .models
+        .models_mut()
         .read(&binding.graph_model(), |graph| {
             graph.nodes.get(&node).map(|node| node.pos)
         })
@@ -7050,7 +7027,7 @@ fn declarative_portal_text_cancel_returns_focus_to_surface_without_graph_commit(
     assert_eq!(graph_pos, original_pos);
 
     let store_pos = host
-        .models
+        .models_mut()
         .read(&binding.store_model(), |store| {
             store.graph().nodes.get(&node).map(|node| node.pos)
         })
@@ -7071,12 +7048,11 @@ fn declarative_portal_text_cancel_returns_focus_to_surface_without_graph_commit(
 #[test]
 fn declarative_portal_text_editor_handler_submits_transactions_without_retained_command_cx() {
     let mut host = TestActionHostImpl::default();
-    let mut ui = fret_ui::UiTree::<TestActionHostImpl>::new();
+    let mut ui = fret_ui::UiTree::new();
     let mut services = FakeUiServices;
     let window = AppWindowId::default();
     let bounds = test_node_graph_surface_bounds();
     ui.set_window(window);
-    host.bounds = bounds;
 
     let node = NodeId::from_u128(0x9343);
     let mut graph = Graph::new(GraphId::from_u128(0x9344));
@@ -7085,7 +7061,7 @@ fn declarative_portal_text_editor_handler_submits_transactions_without_retained_
         .insert(node, test_node(CanvasPoint { x: 10.0, y: 20.0 }));
 
     let binding = NodeGraphSurfaceBinding::new(
-        &mut host.models,
+        host.models_mut(),
         graph,
         NodeGraphViewState {
             draw_order: vec![node],
@@ -7121,7 +7097,7 @@ fn declarative_portal_text_editor_handler_submits_transactions_without_retained_
     ));
 
     let graph_pos = host
-        .models
+        .models_mut()
         .read(&binding.graph_model(), |graph| {
             graph.nodes.get(&node).map(|node| node.pos)
         })
@@ -7129,7 +7105,7 @@ fn declarative_portal_text_editor_handler_submits_transactions_without_retained_
         .flatten()
         .expect("graph node pos");
     let store_pos = host
-        .models
+        .models_mut()
         .read(&binding.store_model(), |store| {
             store.graph().nodes.get(&node).map(|node| node.pos)
         })
@@ -7205,12 +7181,11 @@ impl PortalNumberEditSpec for DeclarativePortalNumberMoveSpec {
 #[test]
 fn declarative_portal_number_editor_handler_submits_transactions_without_retained_command_cx() {
     let mut host = TestActionHostImpl::default();
-    let mut ui = fret_ui::UiTree::<TestActionHostImpl>::new();
+    let mut ui = fret_ui::UiTree::new();
     let mut services = FakeUiServices;
     let window = AppWindowId::default();
     let bounds = test_node_graph_surface_bounds();
     ui.set_window(window);
-    host.bounds = bounds;
 
     let node = NodeId::from_u128(0x9346);
     let mut graph = Graph::new(GraphId::from_u128(0x9347));
@@ -7219,7 +7194,7 @@ fn declarative_portal_number_editor_handler_submits_transactions_without_retaine
         .insert(node, test_node(CanvasPoint { x: 10.0, y: 20.0 }));
 
     let binding = NodeGraphSurfaceBinding::new(
-        &mut host.models,
+        host.models_mut(),
         graph,
         NodeGraphViewState {
             draw_order: vec![node],
@@ -7255,7 +7230,7 @@ fn declarative_portal_number_editor_handler_submits_transactions_without_retaine
     ));
 
     let graph_pos = host
-        .models
+        .models_mut()
         .read(&binding.graph_model(), |graph| {
             graph.nodes.get(&node).map(|node| node.pos)
         })
@@ -7263,7 +7238,7 @@ fn declarative_portal_number_editor_handler_submits_transactions_without_retaine
         .flatten()
         .expect("graph node pos");
     let store_pos = host
-        .models
+        .models_mut()
         .read(&binding.store_model(), |store| {
             store.graph().nodes.get(&node).map(|node| node.pos)
         })
@@ -7278,12 +7253,11 @@ fn declarative_portal_number_editor_handler_submits_transactions_without_retaine
 #[test]
 fn declarative_portal_renderer_hosts_custom_subtrees_by_node_kind_with_default_fallback() {
     let mut host = TestActionHostImpl::default();
-    let mut ui = fret_ui::UiTree::<TestActionHostImpl>::new();
+    let mut ui = fret_ui::UiTree::new();
     let mut services = FakeUiServices;
     let window = AppWindowId::default();
     let bounds = test_node_graph_surface_bounds();
     ui.set_window(window);
-    host.bounds = bounds;
 
     let custom_kind = NodeKindKey::new("test.portal.custom");
     let custom_node = NodeId::from_u128(0x9301);
@@ -7305,7 +7279,7 @@ fn declarative_portal_renderer_hosts_custom_subtrees_by_node_kind_with_default_f
     graph.nodes.insert(fallback_node, fallback);
 
     let binding = NodeGraphSurfaceBinding::new(
-        &mut host.models,
+        host.models_mut(),
         graph,
         NodeGraphViewState {
             draw_order: vec![custom_node, fallback_node],
@@ -7400,7 +7374,7 @@ fn declarative_portal_renderer_hosts_custom_subtrees_by_node_kind_with_default_f
     );
 
     let mut changed = host
-        .models
+        .models_mut()
         .read(&binding.graph_model(), Clone::clone)
         .expect("graph readable");
     changed
@@ -7408,9 +7382,10 @@ fn declarative_portal_renderer_hosts_custom_subtrees_by_node_kind_with_default_f
         .get_mut(&custom_node)
         .expect("custom node exists")
         .kind_version = 2;
-    binding
-        .replace_graph_action_host(&mut host, changed)
-        .expect("replace graph");
+    invoke_action(&mut host, |action_cx| {
+        binding.replace_graph_action_cx(action_cx, changed)
+    })
+    .expect("replace graph");
     let changed_models = host.take_changed_models();
     ui.propagate_model_changes(&mut host, &changed_models);
 
@@ -7434,12 +7409,11 @@ fn declarative_portal_renderer_hosts_custom_subtrees_by_node_kind_with_default_f
 #[test]
 fn declarative_surface_hosts_node_type_registry_without_retained_portal_host() {
     let mut host = TestActionHostImpl::default();
-    let mut ui = fret_ui::UiTree::<TestActionHostImpl>::new();
+    let mut ui = fret_ui::UiTree::new();
     let mut services = FakeUiServices;
     let window = AppWindowId::default();
     let bounds = test_node_graph_surface_bounds();
     ui.set_window(window);
-    host.bounds = bounds;
 
     let registered_kind = NodeKindKey::new("test.portal.registry");
     let registered_node = NodeId::from_u128(0x9311);
@@ -7461,7 +7435,7 @@ fn declarative_surface_hosts_node_type_registry_without_retained_portal_host() {
     graph.nodes.insert(fallback_node, fallback);
 
     let binding = NodeGraphSurfaceBinding::new(
-        &mut host.models,
+        host.models_mut(),
         graph,
         NodeGraphViewState {
             draw_order: vec![registered_node, fallback_node],
@@ -7553,12 +7527,11 @@ fn declarative_surface_hosts_node_type_registry_without_retained_portal_host() {
 #[test]
 fn declarative_portal_renderer_publishes_custom_subtree_measurements() {
     let mut host = TestActionHostImpl::default();
-    let mut ui = fret_ui::UiTree::<TestActionHostImpl>::new();
+    let mut ui = fret_ui::UiTree::new();
     let mut services = FakeUiServices;
     let window = AppWindowId::default();
     let bounds = test_node_graph_surface_bounds();
     ui.set_window(window);
-    host.bounds = bounds;
 
     let custom_kind = NodeKindKey::new("test.portal.measured");
     let measured_node = NodeId::from_u128(0x9321);
@@ -7568,7 +7541,7 @@ fn declarative_portal_renderer_publishes_custom_subtree_measurements() {
     graph.nodes.insert(measured_node, node);
 
     let binding = NodeGraphSurfaceBinding::new(
-        &mut host.models,
+        host.models_mut(),
         graph,
         NodeGraphViewState {
             draw_order: vec![measured_node],
@@ -7631,13 +7604,13 @@ fn declarative_portal_renderer_publishes_custom_subtree_measurements() {
 fn sync_portal_canvas_bounds_in_models_ignores_epsilon_churn() {
     let mut host = TestActionHostImpl::default();
     let node = NodeId::from_u128(9121);
-    let portal_bounds = host.models.insert(PortalBoundsStore::default());
+    let portal_bounds = host.models_mut().insert(PortalBoundsStore::default());
     let initial = Rect::new(
         Point::new(Px(10.0), Px(20.0)),
         fret_core::Size::new(Px(30.0), Px(40.0)),
     );
     assert!(sync_portal_canvas_bounds_in_models(
-        &mut host.models,
+        host.models_mut(),
         &portal_bounds,
         node,
         initial,
@@ -7648,13 +7621,13 @@ fn sync_portal_canvas_bounds_in_models_ignores_epsilon_churn() {
         fret_core::Size::new(Px(30.1), Px(40.1)),
     );
     assert!(!sync_portal_canvas_bounds_in_models(
-        &mut host.models,
+        host.models_mut(),
         &portal_bounds,
         node,
         near,
     ));
     assert!(sync_portal_canvas_bounds_in_models(
-        &mut host.models,
+        host.models_mut(),
         &portal_bounds,
         node,
         Rect::new(
@@ -7799,12 +7772,11 @@ fn build_hover_tooltip_overlay_spec_flips_below_anchor_when_needed() {
 #[test]
 fn declarative_overlay_layer_is_input_transparent_over_canvas_region() {
     let mut host = TestActionHostImpl::default();
-    let mut ui = fret_ui::UiTree::<TestActionHostImpl>::new();
+    let mut ui = fret_ui::UiTree::new();
     let mut services = FakeUiServices;
     let window = AppWindowId::default();
     let bounds = test_node_graph_surface_bounds();
     ui.set_window(window);
-    host.bounds = bounds;
 
     let canvas_downs = Arc::new(AtomicUsize::new(0));
     let overlay_downs = Arc::new(AtomicUsize::new(0));
@@ -7829,7 +7801,7 @@ fn declarative_overlay_layer_is_input_transparent_over_canvas_region() {
                 ..Default::default()
             };
             let canvas = cx.pointer_region(canvas_region, |cx| {
-                cx.pointer_region_on_pointer_down(Arc::new(move |_host, _cx, _down| {
+                cx.pointer_region_on_pointer_down(Arc::new(move |_action_cx, _down| {
                     canvas_downs_hook.fetch_add(1, Ordering::Relaxed);
                     true
                 }));
@@ -7847,7 +7819,7 @@ fn declarative_overlay_layer_is_input_transparent_over_canvas_region() {
                 ..Default::default()
             };
             overlay_children.push(cx.pointer_region(overlay_region, |cx| {
-                cx.pointer_region_on_pointer_down(Arc::new(move |_host, _cx, _down| {
+                cx.pointer_region_on_pointer_down(Arc::new(move |_action_cx, _down| {
                     overlay_downs_hook.fetch_add(1, Ordering::Relaxed);
                     true
                 }));
@@ -8258,12 +8230,10 @@ fn custom_edge_path_hit_testing_uses_exact_path_distance_after_spatial_candidate
 #[test]
 fn custom_edge_path_click_selects_edge_via_default_declarative_pointer_down_path() {
     let mut host = TestActionHostImpl::default();
-    let action_cx = test_action_cx();
     let bounds = Rect::new(
         Point::new(Px(0.0), Px(0.0)),
         Size::new(Px(960.0), Px(720.0)),
     );
-    host.bounds = bounds;
 
     let (graph_value, draw_order, edge) = make_graph_two_nodes_with_edge();
     let geom = build_test_canvas_geometry(&graph_value, &draw_order);
@@ -8306,7 +8276,7 @@ fn custom_edge_path_click_selects_edge_via_default_declarative_pointer_down_path
     ) {
         spatial.update_edge_rect(edge_id, rect);
     }
-    let derived_cache = host.models.insert(DerivedGeometryCacheState {
+    let derived_cache = host.models_mut().insert(DerivedGeometryCacheState {
         key: None,
         rebuilds: 1,
         geom: Some(Arc::new(geom)),
@@ -8321,37 +8291,46 @@ fn custom_edge_path_click_selects_edge_via_default_declarative_pointer_down_path
         selected_groups: vec![group],
         ..Default::default()
     };
-    let graph = host.models.insert(graph_value.clone());
-    let view_state = host.models.insert(view_value.clone());
-    let store = host
-        .models
-        .insert(NodeGraphStore::new(graph_value, view_value, editor_config));
+    let graph = host.models_mut().insert(graph_value.clone());
+    let view_state = host.models_mut().insert(view_value.clone());
+    let store =
+        host.models_mut()
+            .insert(NodeGraphStore::new(graph_value, view_value, editor_config));
     let controller = NodeGraphController::new(store.clone());
     let binding = test_binding(&mut host, &graph, &view_state, &controller);
     let handler = build_pointer_down_handler(PointerDownHandlerParams {
-        focus_target: action_cx.target,
+        focus_target: fret_ui::GlobalElementId(1),
         pan_button: MouseButton::Middle,
-        drag: host.models.insert(None::<DragState>),
-        marquee_drag: host.models.insert(None::<MarqueeDragState>),
-        node_drag: host.models.insert(None::<NodeDragState>),
-        pending_selection: host.models.insert(None::<PendingSelectionState>),
+        drag: host.models_mut().insert(None::<DragState>),
+        marquee_drag: host.models_mut().insert(None::<MarqueeDragState>),
+        node_drag: host.models_mut().insert(None::<NodeDragState>),
+        pending_selection: host.models_mut().insert(None::<PendingSelectionState>),
         binding: binding.clone(),
-        grid_cache: host.models.insert(GridPaintCacheState::default()),
+        grid_cache: host.models_mut().insert(GridPaintCacheState::default()),
         derived_cache,
-        hovered_node: host.models.insert(None::<NodeId>),
-        hit_scratch: host.models.insert(Vec::<NodeId>::new()),
+        hovered_node: host.models_mut().insert(None::<NodeId>),
+        hit_scratch: host.models_mut().insert(Vec::<NodeId>::new()),
         style_tokens: style,
         edge_types: Some(edge_types),
     });
-
-    assert!(handler(
+    let mut services = FakeUiServices;
+    let (mut ui, _region) =
+        render_pointer_test_region(&mut host, &mut services, bounds, Some(handler), None, None);
+    ui.dispatch_event(
         &mut host,
-        action_cx,
-        test_pointer_down(MouseButton::Left, hit, Modifiers::default()),
-    ));
+        &mut services,
+        &fret_core::Event::Pointer(fret_core::PointerEvent::Down {
+            position: hit,
+            button: MouseButton::Left,
+            modifiers: Modifiers::default(),
+            click_count: 1,
+            pointer_id: PointerId::default(),
+            pointer_type: PointerType::Mouse,
+        }),
+    );
 
     let selection = host
-        .models
+        .models_mut()
         .read(&store, |store| {
             (
                 store.view_state().selected_nodes.clone(),
@@ -8363,10 +8342,10 @@ fn custom_edge_path_click_selects_edge_via_default_declarative_pointer_down_path
     assert!(selection.0.is_empty());
     assert_eq!(selection.1, vec![edge]);
     assert!(selection.2.is_empty());
-    assert_eq!(host.capture_pointer_count, 0);
-    assert_eq!(host.requested_focus, vec![action_cx.target]);
-    assert_eq!(host.notifications, vec![action_cx]);
-    assert_eq!(host.redraw_requests, vec![action_cx.window]);
+    assert_eq!(ui.captured(), None);
+    assert!(host.flush_effects().iter().any(
+        |effect| matches!(effect, Effect::Redraw(window) if *window == AppWindowId::default())
+    ));
 }
 
 fn polyline_midpoint(points: &[Point]) -> Point {
@@ -8456,14 +8435,13 @@ fn custom_edge_path_feeds_default_declarative_edge_center_anchor() {
     ));
 
     let mut host = TestActionHostImpl::default();
-    let mut ui = fret_ui::UiTree::<TestActionHostImpl>::new();
+    let mut ui = fret_ui::UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     let bounds = test_node_graph_surface_bounds();
-    host.bounds = bounds;
     let mut services = FakeUiServices;
     let binding = NodeGraphSurfaceBinding::new(
-        &mut host.models,
+        host.models_mut(),
         graph,
         NodeGraphViewState {
             selected_edges: vec![edge],
@@ -8532,14 +8510,13 @@ fn custom_edge_path_feeds_declarative_edge_toolbar_composition_anchor() {
     ));
 
     let mut host = TestActionHostImpl::default();
-    let mut ui = fret_ui::UiTree::<TestActionHostImpl>::new();
+    let mut ui = fret_ui::UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     let bounds = test_node_graph_surface_bounds();
-    host.bounds = bounds;
     let mut services = FakeUiServices;
     let binding = NodeGraphSurfaceBinding::new(
-        &mut host.models,
+        host.models_mut(),
         graph,
         NodeGraphViewState {
             selected_edges: vec![edge],
@@ -8660,14 +8637,13 @@ fn custom_edge_path_feeds_declarative_edge_label_child_layer_anchor() {
     );
 
     let mut host = TestActionHostImpl::default();
-    let mut ui = fret_ui::UiTree::<TestActionHostImpl>::new();
+    let mut ui = fret_ui::UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     let bounds = test_node_graph_surface_bounds();
-    host.bounds = bounds;
     let mut services = FakeUiServices;
     let binding = NodeGraphSurfaceBinding::new(
-        &mut host.models,
+        host.models_mut(),
         graph,
         NodeGraphViewState {
             selected_edges: vec![edge],
@@ -8733,10 +8709,10 @@ struct RecordingEdgeLabelRenderer {
     calls: Rc<RefCell<Vec<NodeGraphEdgeLabelLayout>>>,
 }
 
-impl NodeGraphDeclarativeEdgeLabelRenderer<TestActionHostImpl> for RecordingEdgeLabelRenderer {
+impl NodeGraphDeclarativeEdgeLabelRenderer for RecordingEdgeLabelRenderer {
     fn render_edge_label(
         &mut self,
-        cx: &mut fret_ui::ElementContext<'_, TestActionHostImpl>,
+        cx: &mut fret_ui::ElementContext<'_>,
         graph: &Graph,
         layout: NodeGraphEdgeLabelLayout,
     ) -> fret_ui::element::Elements {
@@ -8775,7 +8751,7 @@ struct InteractiveEdgeLabelRenderer {
     pointer_downs: Arc<AtomicUsize>,
 }
 
-impl NodeGraphDeclarativeEdgeLabelRenderer<TestActionHostImpl> for InteractiveEdgeLabelRenderer {
+impl NodeGraphDeclarativeEdgeLabelRenderer for InteractiveEdgeLabelRenderer {
     fn edge_label_hit_test_mode(
         &mut self,
         _graph: &Graph,
@@ -8786,7 +8762,7 @@ impl NodeGraphDeclarativeEdgeLabelRenderer<TestActionHostImpl> for InteractiveEd
 
     fn render_edge_label(
         &mut self,
-        cx: &mut fret_ui::ElementContext<'_, TestActionHostImpl>,
+        cx: &mut fret_ui::ElementContext<'_>,
         graph: &Graph,
         layout: NodeGraphEdgeLabelLayout,
     ) -> fret_ui::element::Elements {
@@ -8808,7 +8784,7 @@ impl NodeGraphDeclarativeEdgeLabelRenderer<TestActionHostImpl> for InteractiveEd
         let test_id = format!("node_graph.edge_label.control.{}", layout.edge.0);
         vec![cx
             .pressable(pressable, move |cx, _state| {
-                cx.pressable_on_pointer_down(Arc::new(move |_host, _cx, down| {
+                cx.pressable_on_pointer_down(Arc::new(move |_action_cx, down| {
                     if down.button == MouseButton::Left {
                         pointer_downs.fetch_add(1, Ordering::Relaxed);
                         return fret_ui::action::PressablePointerDownResult::SkipDefaultAndStopPropagation;
@@ -8854,14 +8830,13 @@ fn custom_edge_path_feeds_declarative_edge_label_custom_renderer_anchor() {
     ));
 
     let mut host = TestActionHostImpl::default();
-    let mut ui = fret_ui::UiTree::<TestActionHostImpl>::new();
+    let mut ui = fret_ui::UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     let bounds = test_node_graph_surface_bounds();
-    host.bounds = bounds;
     let mut services = FakeUiServices;
     let binding = NodeGraphSurfaceBinding::new(
-        &mut host.models,
+        host.models_mut(),
         graph,
         NodeGraphViewState {
             draw_order,
@@ -8975,14 +8950,13 @@ fn custom_edge_label_control_intercepts_inside_and_falls_through_outside_child_b
     ));
 
     let mut host = TestActionHostImpl::default();
-    let mut ui = fret_ui::UiTree::<TestActionHostImpl>::new();
+    let mut ui = fret_ui::UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     let bounds = test_node_graph_surface_bounds();
-    host.bounds = bounds;
     let mut services = FakeUiServices;
     let binding = NodeGraphSurfaceBinding::new(
-        &mut host.models,
+        host.models_mut(),
         graph,
         NodeGraphViewState {
             draw_order,
@@ -9675,17 +9649,17 @@ fn sync_authoritative_surface_boundary_in_models_clears_graph_scoped_transients_
         ..NodeGraphViewState::default()
     };
     let boundary = host
-        .models
+        .models_mut()
         .insert(Some(authoritative_surface_boundary_snapshot(
             GraphId::from_u128(9020),
             3,
             &previous_view,
         )));
-    let drag = host.models.insert(Some(DragState {
+    let drag = host.models_mut().insert(Some(DragState {
         button: MouseButton::Middle,
         last_pos: Point::new(Px(3.0), Px(4.0)),
     }));
-    let marquee = host.models.insert(Some(MarqueeDragState {
+    let marquee = host.models_mut().insert(Some(MarqueeDragState {
         start_screen: Point::new(Px(0.0), Px(0.0)),
         current_screen: Point::new(Px(8.0), Px(8.0)),
         active: true,
@@ -9693,18 +9667,18 @@ fn sync_authoritative_surface_boundary_in_models_clears_graph_scoped_transients_
         base_selected_nodes: Arc::from([]),
         preview_selected_nodes: Arc::from([node_a]),
     }));
-    let node_drag = host.models.insert(Some(test_node_drag_state(
+    let node_drag = host.models_mut().insert(Some(test_node_drag_state(
         NodeDragPhase::Active,
         Point::new(Px(16.0), Px(0.0)),
     )));
-    let reconnect_drag = host.models.insert(None::<ReconnectDragState>);
-    let pending = host.models.insert(Some(PendingSelectionState {
+    let reconnect_drag = host.models_mut().insert(None::<ReconnectDragState>);
+    let pending = host.models_mut().insert(Some(PendingSelectionState {
         nodes: Arc::from([node_b]),
         clear_edges: false,
         clear_groups: false,
     }));
-    let hovered = host.models.insert(Some(node_a));
-    let hover_anchor = host.models.insert(HoverAnchorStore {
+    let hovered = host.models_mut().insert(Some(node_a));
+    let hover_anchor = host.models_mut().insert(HoverAnchorStore {
         hovered_id: Some(node_a),
         hovered_canvas_bounds: Some(Rect::new(
             Point::new(Px(0.0), Px(0.0)),
@@ -9721,7 +9695,7 @@ fn sync_authoritative_surface_boundary_in_models_clears_graph_scoped_transients_
             fret_core::Size::new(Px(20.0), Px(20.0)),
         ),
     );
-    let portal_bounds = host.models.insert(portal_bounds_state);
+    let portal_bounds = host.models_mut().insert(portal_bounds_state);
 
     let next_view = NodeGraphViewState {
         selected_nodes: vec![node_b],
@@ -9729,7 +9703,7 @@ fn sync_authoritative_surface_boundary_in_models_clears_graph_scoped_transients_
     };
 
     assert!(sync_authoritative_surface_boundary_in_models(
-        &mut host.models,
+        host.models_mut(),
         &boundary,
         authoritative_surface_boundary_snapshot(GraphId::from_u128(9020), 4, &next_view),
         &drag,
@@ -9742,37 +9716,37 @@ fn sync_authoritative_surface_boundary_in_models_clears_graph_scoped_transients_
         &portal_bounds,
     ));
     assert!(
-        host.models
+        host.models_mut()
             .read(&drag, |state| state.is_none())
             .expect("drag readable")
     );
     assert!(
-        host.models
+        host.models_mut()
             .read(&marquee, |state| state.is_none())
             .expect("marquee readable")
     );
     assert!(
-        host.models
+        host.models_mut()
             .read(&node_drag, |state| state.is_none())
             .expect("node drag readable")
     );
     assert!(
-        host.models
+        host.models_mut()
             .read(&pending, |state| state.is_none())
             .expect("pending readable")
     );
     assert!(
-        host.models
+        host.models_mut()
             .read(&hovered, |state| state.is_none())
             .expect("hovered readable")
     );
-    host.models
+    host.models_mut()
         .read(&hover_anchor, |state| {
             assert_eq!(state.hovered_id, None);
             assert_eq!(state.hovered_canvas_bounds, None);
         })
         .expect("hover anchor readable");
-    host.models
+    host.models_mut()
         .read(&portal_bounds, |state| {
             assert_eq!(state.fit_to_portals_count, 7);
             assert!(!state.pending_fit_to_portals);
@@ -9791,7 +9765,7 @@ fn sync_authoritative_surface_boundary_in_models_keeps_pan_and_hover_on_selectio
         ..NodeGraphViewState::default()
     };
     let boundary = host
-        .models
+        .models_mut()
         .insert(Some(AuthoritativeSurfaceBoundarySnapshot {
             graph_id: GraphId::from_u128(9030),
             graph_rev: 9,
@@ -9799,11 +9773,11 @@ fn sync_authoritative_surface_boundary_in_models_keeps_pan_and_hover_on_selectio
             selected_edges_hash: stable_hash_u64(19, &previous_view.selected_edges),
             selected_groups_hash: stable_hash_u64(23, &previous_view.selected_groups),
         }));
-    let drag = host.models.insert(Some(DragState {
+    let drag = host.models_mut().insert(Some(DragState {
         button: MouseButton::Middle,
         last_pos: Point::new(Px(11.0), Px(12.0)),
     }));
-    let marquee = host.models.insert(Some(MarqueeDragState {
+    let marquee = host.models_mut().insert(Some(MarqueeDragState {
         start_screen: Point::new(Px(0.0), Px(0.0)),
         current_screen: Point::new(Px(8.0), Px(8.0)),
         active: true,
@@ -9811,22 +9785,22 @@ fn sync_authoritative_surface_boundary_in_models_keeps_pan_and_hover_on_selectio
         base_selected_nodes: Arc::from([node_a]),
         preview_selected_nodes: Arc::from([node_b]),
     }));
-    let node_drag = host.models.insert(Some(test_node_drag_state(
+    let node_drag = host.models_mut().insert(Some(test_node_drag_state(
         NodeDragPhase::Armed,
         Point::new(Px(5.0), Px(0.0)),
     )));
-    let pending = host.models.insert(Some(PendingSelectionState {
+    let pending = host.models_mut().insert(Some(PendingSelectionState {
         nodes: Arc::from([node_b]),
         clear_edges: false,
         clear_groups: false,
     }));
-    let reconnect_drag = host.models.insert(None::<ReconnectDragState>);
-    let hovered = host.models.insert(Some(node_a));
+    let reconnect_drag = host.models_mut().insert(None::<ReconnectDragState>);
+    let hovered = host.models_mut().insert(Some(node_a));
     let hover_bounds = Rect::new(
         Point::new(Px(10.0), Px(10.0)),
         fret_core::Size::new(Px(40.0), Px(20.0)),
     );
-    let hover_anchor = host.models.insert(HoverAnchorStore {
+    let hover_anchor = host.models_mut().insert(HoverAnchorStore {
         hovered_id: Some(node_a),
         hovered_canvas_bounds: Some(hover_bounds),
     });
@@ -9836,7 +9810,7 @@ fn sync_authoritative_surface_boundary_in_models_keeps_pan_and_hover_on_selectio
     portal_bounds_state
         .nodes_canvas_bounds
         .insert(node_a, hover_bounds);
-    let portal_bounds = host.models.insert(portal_bounds_state);
+    let portal_bounds = host.models_mut().insert(portal_bounds_state);
 
     let next_view = NodeGraphViewState {
         selected_nodes: vec![node_b],
@@ -9844,7 +9818,7 @@ fn sync_authoritative_surface_boundary_in_models_keeps_pan_and_hover_on_selectio
     };
 
     assert!(sync_authoritative_surface_boundary_in_models(
-        &mut host.models,
+        host.models_mut(),
         &boundary,
         authoritative_surface_boundary_snapshot(GraphId::from_u128(9030), 9, &next_view),
         &drag,
@@ -9857,38 +9831,38 @@ fn sync_authoritative_surface_boundary_in_models_keeps_pan_and_hover_on_selectio
         &portal_bounds,
     ));
     assert!(
-        host.models
+        host.models_mut()
             .read(&drag, |state| state.is_some())
             .expect("drag readable")
     );
     assert!(
-        host.models
+        host.models_mut()
             .read(&marquee, |state| state.is_none())
             .expect("marquee readable")
     );
     assert!(
-        host.models
+        host.models_mut()
             .read(&node_drag, |state| state.is_none())
             .expect("node drag readable")
     );
     assert!(
-        host.models
+        host.models_mut()
             .read(&pending, |state| state.is_none())
             .expect("pending readable")
     );
     assert_eq!(
-        host.models
+        host.models_mut()
             .read(&hovered, |state| *state)
             .expect("hovered readable"),
         Some(node_a)
     );
-    host.models
+    host.models_mut()
         .read(&hover_anchor, |state| {
             assert_eq!(state.hovered_id, Some(node_a));
             assert_eq!(state.hovered_canvas_bounds, Some(hover_bounds));
         })
         .expect("hover anchor readable");
-    host.models
+    host.models_mut()
         .read(&portal_bounds, |state| {
             assert_eq!(state.fit_to_portals_count, 5);
             assert!(state.pending_fit_to_portals);
@@ -9898,7 +9872,7 @@ fn sync_authoritative_surface_boundary_in_models_keeps_pan_and_hover_on_selectio
 }
 
 #[test]
-fn commit_marquee_selection_action_host_clears_edges_and_groups_for_non_toggle() {
+fn commit_marquee_selection_action_cx_clears_edges_and_groups_for_non_toggle() {
     let mut host = TestActionHostImpl::default();
     let node_a = NodeId::from_u128(9201);
     let node_b = NodeId::from_u128(9202);
@@ -9910,7 +9884,7 @@ fn commit_marquee_selection_action_host_clears_edges_and_groups_for_non_toggle()
         selected_groups: vec![group],
         ..Default::default()
     };
-    let view_state = host.models.insert(view_value.clone());
+    let view_state = host.models_mut().insert(view_value.clone());
     let mut graph_value = Graph::new(GraphId::from_u128(9201));
     let from_port = PortId::new();
     let to_port = PortId::new();
@@ -9975,8 +9949,8 @@ fn commit_marquee_selection_action_host_clears_edges_and_groups_for_non_toggle()
             color: None,
         },
     );
-    let graph = host.models.insert(graph_value.clone());
-    let store = host.models.insert(NodeGraphStore::new(
+    let graph = host.models_mut().insert(graph_value.clone());
+    let store = host.models_mut().insert(NodeGraphStore::new(
         graph_value,
         view_value,
         default_editor_config(),
@@ -9992,12 +9966,12 @@ fn commit_marquee_selection_action_host_clears_edges_and_groups_for_non_toggle()
         preview_selected_nodes: Arc::from([node_b]),
     };
 
-    assert!(commit_marquee_selection_action_host(
-        &mut host, &binding, &marquee,
-    ));
+    assert!(invoke_action(&mut host, |action_cx| {
+        commit_marquee_selection_action_cx(action_cx, &binding, &marquee)
+    }));
 
     let selection = host
-        .models
+        .models_mut()
         .read(&view_state, |state| {
             (
                 state.selected_nodes.clone(),
@@ -10012,7 +9986,7 @@ fn commit_marquee_selection_action_host_clears_edges_and_groups_for_non_toggle()
 }
 
 #[test]
-fn commit_marquee_selection_action_host_preserves_edges_and_groups_for_toggle() {
+fn commit_marquee_selection_action_cx_preserves_edges_and_groups_for_toggle() {
     let mut host = TestActionHostImpl::default();
     let node_a = NodeId::from_u128(9301);
     let node_b = NodeId::from_u128(9302);
@@ -10024,7 +9998,7 @@ fn commit_marquee_selection_action_host_preserves_edges_and_groups_for_toggle() 
         selected_groups: vec![group],
         ..Default::default()
     };
-    let view_state = host.models.insert(view_value.clone());
+    let view_state = host.models_mut().insert(view_value.clone());
     let mut graph_value = Graph::new(GraphId::from_u128(9301));
     let from_port = PortId::new();
     let to_port = PortId::new();
@@ -10089,8 +10063,8 @@ fn commit_marquee_selection_action_host_preserves_edges_and_groups_for_toggle() 
             color: None,
         },
     );
-    let graph = host.models.insert(graph_value.clone());
-    let store = host.models.insert(NodeGraphStore::new(
+    let graph = host.models_mut().insert(graph_value.clone());
+    let store = host.models_mut().insert(NodeGraphStore::new(
         graph_value,
         view_value,
         default_editor_config(),
@@ -10106,12 +10080,12 @@ fn commit_marquee_selection_action_host_preserves_edges_and_groups_for_toggle() 
         preview_selected_nodes: Arc::from([node_b]),
     };
 
-    assert!(commit_marquee_selection_action_host(
-        &mut host, &binding, &marquee,
-    ));
+    assert!(invoke_action(&mut host, |action_cx| {
+        commit_marquee_selection_action_cx(action_cx, &binding, &marquee)
+    }));
 
     let selection = host
-        .models
+        .models_mut()
         .read(&view_state, |state| {
             (
                 state.selected_nodes.clone(),

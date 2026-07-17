@@ -2,7 +2,6 @@ use super::*;
 
 pub(super) fn text<H, W>(ui: &mut W, text: Arc<str>)
 where
-    H: UiHost,
     W: UiWriter<H> + ?Sized,
 {
     let element =
@@ -12,7 +11,6 @@ where
 
 pub(super) fn text_wrapped<H, W>(ui: &mut W, text: Arc<str>)
 where
-    H: UiHost,
     W: UiWriter<H> + ?Sized,
 {
     let element = ui.with_cx_mut(|cx| crate::declarative::text::text_compact_paragraph(cx, text));
@@ -21,7 +19,6 @@ where
 
 pub(super) fn bullet_text_with_options<H, W>(ui: &mut W, text: Arc<str>, options: BulletTextOptions)
 where
-    H: UiHost,
     W: UiWriterImUiFacadeExt<H> + ?Sized,
 {
     bullet_text_controls::bullet_text_with_options(ui, text, options);
@@ -34,7 +31,6 @@ pub(super) fn debug_draw_with_options<H, W, K, F>(
     draw: F,
 ) -> DebugDrawResponse
 where
-    H: UiHost,
     W: UiWriterImUiFacadeExt<H> + ?Sized,
     K: Hash,
     F: FnOnce(&mut ImUiDebugDrawList),
@@ -44,7 +40,6 @@ where
 
 pub(super) fn separator<H, W>(ui: &mut W)
 where
-    H: UiHost,
     W: UiWriter<H> + ?Sized,
 {
     let element = ui.with_cx_mut(|cx| {
@@ -63,7 +58,6 @@ pub(super) fn separator_text_with_options<H, W>(
     label: Arc<str>,
     options: SeparatorTextOptions,
 ) where
-    H: UiHost,
     W: UiWriterImUiFacadeExt<H> + ?Sized,
 {
     separator_text_controls::separator_text_with_options(ui, label, options);

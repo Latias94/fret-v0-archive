@@ -26,10 +26,7 @@ struct ContextMenuDemoCase {
 }
 
 #[track_caller]
-fn build_context_menu_demo_overlay(
-    cx: &mut ElementContext<'_, App>,
-    open: &Model<bool>,
-) -> AnyElement {
+fn build_context_menu_demo_overlay(cx: &mut ElementContext<'_>, open: &Model<bool>) -> AnyElement {
     let checked_bookmarks = cx.local_model_keyed("checked_bookmarks", || true);
     let checked_full_urls = cx.local_model_keyed("checked_full_urls", || false);
     let radio_person = cx.local_model_keyed("radio_person", || Some(Arc::from("pedro")));

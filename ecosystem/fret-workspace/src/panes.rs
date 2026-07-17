@@ -1,16 +1,16 @@
 use std::cell::Cell;
 use std::sync::Arc;
 
-use fret_core::{AppWindowId, Axis, Color, Corners, Edges, InternalDragKind, Point, Px};
+use fret_core::{Axis, Color, Corners, Edges, InternalDragKind, Point, Px};
 use fret_runtime::{CommandId, Model};
-use fret_ui::action::{ActivateReason, OnInternalDrag, OnPointerDown, UiDragActionHost};
+use fret_ui::action::{ActivateReason, DragActionCx, OnInternalDrag, OnPointerDown};
 use fret_ui::element::{
     AnyElement, ContainerProps, FlexProps, InsetStyle, InternalDragRegionProps, LayoutStyle,
     Length, PointerRegionProps, PositionStyle, ResizablePanelGroupProps, ViewCacheProps,
 };
 use fret_ui::elements::GlobalElementId;
 use fret_ui::resizable_panel_group::ResizablePanelGroupStyle;
-use fret_ui::{ElementContext, Invalidation, Theme, UiHost};
+use fret_ui::{ElementContext, Invalidation, Theme};
 
 use crate::commands::{
     pane_activate_command, pane_move_active_tab_to_command, pane_split_command,
@@ -175,8 +175,7 @@ fn take_workspace_tab_drop_intent_for_pane(
 }
 
 fn dispatch_workspace_tab_drop_intent(
-    host: &mut dyn UiDragActionHost,
-    window: AppWindowId,
+    action_cx: &mut DragActionCx<'_>,
     window_model: &Model<WorkspaceWindowLayout>,
     fallback_move_tab_cmd: Option<CommandId>,
     intent: WorkspaceTabDropIntent,
@@ -189,17 +188,17 @@ fn dispatch_workspace_tab_drop_intent(
             target,
         } => {
             if let Some(cmd) = pane_activate_command(source.as_ref()) {
-                host.dispatch_command(Some(window), cmd);
+                action_cx.dispatch_command(cmd, ActivateReason::Pointer);
             }
             if let Some(cmd) = tab_activate_command(dragged_tab.as_ref()) {
-                host.dispatch_command(Some(window), cmd);
+                action_cx.dispatch_command(cmd, ActivateReason::Pointer);
             }
             if let Some(cmd) = pane_move_active_tab_to_command(target.as_ref()) {
-                host.dispatch_command(Some(window), cmd);
+                action_cx.dispatch_command(cmd, ActivateReason::Pointer);
             } else if let Some(cmd) = fallback_move_tab_cmd {
-                host.dispatch_command(Some(window), cmd);
+                action_cx.dispatch_command(cmd, ActivateReason::Pointer);
             }
-            host.request_redraw(window);
+            action_cx.request_redraw();
             true
         }
         WorkspaceTabDropIntent::InsertToPane {
@@ -210,15 +209,15 @@ fn dispatch_workspace_tab_drop_intent(
             side,
         } => {
             if let Some(cmd) = pane_activate_command(source.as_ref()) {
-                host.dispatch_command(Some(window), cmd);
+                action_cx.dispatch_command(cmd, ActivateReason::Pointer);
             }
             if let Some(cmd) = tab_activate_command(dragged_tab.as_ref()) {
-                host.dispatch_command(Some(window), cmd);
+                action_cx.dispatch_command(cmd, ActivateReason::Pointer);
             }
             if let Some(cmd) = pane_move_active_tab_to_command(target.as_ref()) {
-                host.dispatch_command(Some(window), cmd);
+                action_cx.dispatch_command(cmd, ActivateReason::Pointer);
             } else if let Some(cmd) = fallback_move_tab_cmd {
-                host.dispatch_command(Some(window), cmd);
+                action_cx.dispatch_command(cmd, ActivateReason::Pointer);
             }
 
             let cmd = match side {
@@ -230,10 +229,10 @@ fn dispatch_workspace_tab_drop_intent(
                 }
             };
             if let Some(cmd) = cmd {
-                host.dispatch_command(Some(window), cmd);
+                action_cx.dispatch_command(cmd, ActivateReason::Pointer);
             }
 
-            host.request_redraw(window);
+            action_cx.request_redraw();
             true
         }
         WorkspaceTabDropIntent::SplitAndMove {
@@ -243,40 +242,37 @@ fn dispatch_workspace_tab_drop_intent(
             axis,
             side,
         } => {
-            let new_pane_id = host
-                .models_mut()
-                .read(window_model, |w| w.generate_next_pane_id())
-                .ok();
+            let new_pane_id = action_cx.read_model(window_model, |w| w.generate_next_pane_id());
 
             let Some(new_pane_id) = new_pane_id else {
                 return false;
             };
 
             if let Some(cmd) = pane_activate_command(target.as_ref()) {
-                host.dispatch_command(Some(window), cmd);
+                action_cx.dispatch_command(cmd, ActivateReason::Pointer);
             }
             if let Some(cmd) = pane_split_command(axis, side, new_pane_id.as_ref()) {
-                host.dispatch_command(Some(window), cmd);
+                action_cx.dispatch_command(cmd, ActivateReason::Pointer);
             }
 
             if let Some(cmd) = pane_activate_command(source.as_ref()) {
-                host.dispatch_command(Some(window), cmd);
+                action_cx.dispatch_command(cmd, ActivateReason::Pointer);
             }
             if let Some(cmd) = tab_activate_command(dragged_tab.as_ref()) {
-                host.dispatch_command(Some(window), cmd);
+                action_cx.dispatch_command(cmd, ActivateReason::Pointer);
             }
             if let Some(cmd) = pane_move_active_tab_to_command(new_pane_id.as_ref()) {
-                host.dispatch_command(Some(window), cmd);
+                action_cx.dispatch_command(cmd, ActivateReason::Pointer);
             }
 
-            host.request_redraw(window);
+            action_cx.request_redraw();
             true
         }
     }
 }
 
-fn drop_preview_element<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn drop_preview_element(
+    cx: &mut ElementContext<'_>,
     zone: WorkspaceTabDropZone,
     test_id: Option<Arc<str>>,
     fill: Option<Color>,
@@ -503,7 +499,7 @@ struct SplitResizeModelState {
 }
 
 #[track_caller]
-fn get_tab_drag_model<H: UiHost>(cx: &mut ElementContext<'_, H>) -> Model<WorkspaceTabDragState> {
+fn get_tab_drag_model(cx: &mut ElementContext<'_>) -> Model<WorkspaceTabDragState> {
     cx.model_for(
         fret_ui::elements::global_root(cx.window, "fret-workspace.pane-tree-tab-drag"),
         WorkspaceTabDragState::default,
@@ -511,14 +507,14 @@ fn get_tab_drag_model<H: UiHost>(cx: &mut ElementContext<'_, H>) -> Model<Worksp
 }
 
 #[track_caller]
-pub fn workspace_pane_tree_element_with_resize<H: UiHost, F>(
-    cx: &mut ElementContext<'_, H>,
+pub fn workspace_pane_tree_element_with_resize<F>(
+    cx: &mut ElementContext<'_>,
     window: Model<WorkspaceWindowLayout>,
     render_pane: &mut F,
 ) -> AnyElement
 where
     F: FnMut(
-        &mut ElementContext<'_, H>,
+        &mut ElementContext<'_>,
         &WorkspacePaneLayout,
         bool,
         Model<WorkspaceTabDragState>,
@@ -540,14 +536,14 @@ where
 
     let tab_drag_for_root = tab_drag.clone();
     let window_model_for_root = window.clone();
-    let root_drag_handler: OnInternalDrag = Arc::new(move |host, acx, drag| {
-        let Some(session) = host.drag(drag.pointer_id) else {
+    let root_drag_handler: OnInternalDrag = Arc::new(move |action_cx, drag| {
+        let Some(session) = action_cx.drag(drag.pointer_id) else {
             return false;
         };
         if session.kind != DRAG_KIND_WORKSPACE_TAB {
             return false;
         }
-        if session.current_window != acx.window {
+        if session.current_window != action_cx.window() {
             return false;
         }
         let session_source_window = session.source_window;
@@ -555,7 +551,7 @@ where
         match drag.kind {
             InternalDragKind::Over | InternalDragKind::Enter => {
                 let mut did_clear = false;
-                let _ = host.models_mut().update(&tab_drag_for_root, |st| {
+                let _ = action_cx.update_model(&tab_drag_for_root, |st| {
                     if st.pointer != Some(drag.pointer_id)
                         || st.source_window != Some(session_source_window)
                     {
@@ -565,13 +561,13 @@ where
                     did_clear = update_workspace_tab_hover_at_position(st, pointer_pos_window);
                 });
                 if did_clear {
-                    host.request_redraw(acx.window);
+                    action_cx.request_redraw();
                 }
                 did_clear
             }
             InternalDragKind::Leave | InternalDragKind::Cancel => {
                 let mut did_clear = false;
-                let _ = host.models_mut().update(&tab_drag_for_root, |st| {
+                let _ = action_cx.update_model(&tab_drag_for_root, |st| {
                     if st.pointer != Some(drag.pointer_id)
                         || st.source_window != Some(session_source_window)
                     {
@@ -581,13 +577,13 @@ where
                     did_clear = true;
                 });
                 if did_clear {
-                    host.request_redraw(acx.window);
+                    action_cx.request_redraw();
                 }
                 did_clear
             }
             InternalDragKind::Drop => {
                 let mut intent = WorkspaceTabDropIntent::None;
-                let _ = host.models_mut().update(&tab_drag_for_root, |st| {
+                let _ = action_cx.update_model(&tab_drag_for_root, |st| {
                     if st.pointer != Some(drag.pointer_id)
                         || st.source_window != Some(session_source_window)
                     {
@@ -596,13 +592,7 @@ where
                     let pointer_pos_window = drag.position_window.unwrap_or(drag.position);
                     intent = take_workspace_tab_drop_intent_at_position(st, pointer_pos_window);
                 });
-                dispatch_workspace_tab_drop_intent(
-                    host,
-                    acx.window,
-                    &window_model_for_root,
-                    None,
-                    intent,
-                )
+                dispatch_workspace_tab_drop_intent(action_cx, &window_model_for_root, None, intent)
             }
         }
     });
@@ -628,8 +618,8 @@ where
     )
 }
 
-fn render_node_with_resize<H: UiHost, F>(
-    cx: &mut ElementContext<'_, H>,
+fn render_node_with_resize<F>(
+    cx: &mut ElementContext<'_>,
     window: &Model<WorkspaceWindowLayout>,
     node: &WorkspacePaneTree,
     split_path: &[SplitChild],
@@ -639,7 +629,7 @@ fn render_node_with_resize<H: UiHost, F>(
 ) -> AnyElement
 where
     F: FnMut(
-        &mut ElementContext<'_, H>,
+        &mut ElementContext<'_>,
         &WorkspacePaneLayout,
         bool,
         Model<WorkspaceTabDragState>,
@@ -758,8 +748,8 @@ where
     }
 }
 
-fn render_leaf<H: UiHost, F>(
-    cx: &mut ElementContext<'_, H>,
+fn render_leaf<F>(
+    cx: &mut ElementContext<'_>,
     window: &Model<WorkspaceWindowLayout>,
     pane: &WorkspacePaneLayout,
     active_pane: Option<&str>,
@@ -768,7 +758,7 @@ fn render_leaf<H: UiHost, F>(
 ) -> AnyElement
 where
     F: FnMut(
-        &mut ElementContext<'_, H>,
+        &mut ElementContext<'_>,
         &WorkspacePaneLayout,
         bool,
         Model<WorkspaceTabDragState>,
@@ -839,14 +829,14 @@ where
         let window_model = window_model.clone();
         let move_tab_cmd = move_tab_cmd.clone();
 
-        Arc::new(move |host, acx, drag| {
-            let Some(session) = host.drag(drag.pointer_id) else {
+        Arc::new(move |action_cx, drag| {
+            let Some(session) = action_cx.drag(drag.pointer_id) else {
                 return false;
             };
             if session.kind != DRAG_KIND_WORKSPACE_TAB {
                 return false;
             }
-            if session.current_window != acx.window {
+            if session.current_window != action_cx.window() {
                 return false;
             }
             let session_source_window = session.source_window;
@@ -855,7 +845,7 @@ where
                 InternalDragKind::Over | InternalDragKind::Enter => {
                     let mut handled = false;
                     let mut stop_propagation = false;
-                    let _ = host.models_mut().update(&tab_drag_model, |st| {
+                    let _ = action_cx.update_model(&tab_drag_model, |st| {
                         if st.pointer != Some(drag.pointer_id)
                             || st.source_window != Some(session_source_window)
                         {
@@ -873,13 +863,13 @@ where
                         }
                     });
                     if handled {
-                        host.request_redraw(acx.window);
+                        action_cx.request_redraw();
                     }
                     stop_propagation
                 }
                 InternalDragKind::Leave => {
                     let mut cleared = false;
-                    let _ = host.models_mut().update(&tab_drag_model, |st| {
+                    let _ = action_cx.update_model(&tab_drag_model, |st| {
                         if st.pointer != Some(drag.pointer_id)
                             || st.source_window != Some(session_source_window)
                         {
@@ -895,13 +885,13 @@ where
                         }
                     });
                     if cleared {
-                        host.request_redraw(acx.window);
+                        action_cx.request_redraw();
                     }
                     cleared
                 }
                 InternalDragKind::Cancel => {
                     let mut did_clear = false;
-                    let _ = host.models_mut().update(&tab_drag_model, |st| {
+                    let _ = action_cx.update_model(&tab_drag_model, |st| {
                         if st.pointer != Some(drag.pointer_id)
                             || st.source_window != Some(session_source_window)
                         {
@@ -911,13 +901,13 @@ where
                         did_clear = true;
                     });
                     if did_clear {
-                        host.request_redraw(acx.window);
+                        action_cx.request_redraw();
                     }
                     did_clear
                 }
                 InternalDragKind::Drop => {
                     let mut intent: WorkspaceTabDropIntent = WorkspaceTabDropIntent::None;
-                    let _ = host.models_mut().update(&tab_drag_model, |st| {
+                    let _ = action_cx.update_model(&tab_drag_model, |st| {
                         if st.pointer != Some(drag.pointer_id)
                             || st.source_window != Some(session_source_window)
                         {
@@ -936,8 +926,7 @@ where
                     });
 
                     dispatch_workspace_tab_drop_intent(
-                        host,
-                        acx.window,
+                        action_cx,
                         &window_model,
                         move_tab_cmd.clone(),
                         intent,
@@ -956,17 +945,8 @@ where
         |cx| {
             if let Some(cmd) = activate_cmd {
                 let cmd = cmd.clone();
-                let handler: OnPointerDown = Arc::new(move |host, acx, down| {
-                    let source_cx = fret_ui::action::ActionCx {
-                        window: acx.window,
-                        target: down.hit_pressable_target.unwrap_or(acx.target),
-                    };
-                    host.record_pending_command_dispatch_source(
-                        source_cx,
-                        &cmd,
-                        ActivateReason::Pointer,
-                    );
-                    host.dispatch_command(Some(acx.window), cmd.clone());
+                let handler: OnPointerDown = Arc::new(move |action_cx, _down| {
+                    action_cx.dispatch_command(cmd.clone(), ActivateReason::Pointer);
                     false
                 });
                 cx.pointer_region_add_on_pointer_down(handler);

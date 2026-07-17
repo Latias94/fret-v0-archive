@@ -13,7 +13,7 @@
 pub use fret_ui::overlay_placement::LayoutDirection;
 
 use fret_core::KeyCode;
-use fret_ui::{ElementContext, UiHost};
+use fret_ui::ElementContext;
 
 /// Resolve direction using the Radix rule: `local || inherited || Ltr`.
 pub fn use_direction(
@@ -27,7 +27,7 @@ pub fn use_direction(
 ///
 /// This models the observable outcome of Radix `DirectionProvider` + `useDirection()`, without
 /// requiring a dedicated runtime context system.
-pub fn inherited_direction<H: UiHost>(cx: &ElementContext<'_, H>) -> Option<LayoutDirection> {
+pub fn inherited_direction(cx: &ElementContext<'_>) -> Option<LayoutDirection> {
     cx.provided::<LayoutDirection>().copied()
 }
 
@@ -35,17 +35,17 @@ pub fn inherited_direction<H: UiHost>(cx: &ElementContext<'_, H>) -> Option<Layo
 ///
 /// Nested calls restore the previous direction on exit.
 #[track_caller]
-pub fn with_direction_provider<H: UiHost, R>(
-    cx: &mut ElementContext<'_, H>,
+pub fn with_direction_provider<R>(
+    cx: &mut ElementContext<'_>,
     dir: LayoutDirection,
-    f: impl FnOnce(&mut ElementContext<'_, H>) -> R,
+    f: impl FnOnce(&mut ElementContext<'_>) -> R,
 ) -> R {
     cx.provide(dir, f)
 }
 
 /// Resolve direction from an optional local override plus any inherited provider.
-pub fn use_direction_in_scope<H: UiHost>(
-    cx: &ElementContext<'_, H>,
+pub fn use_direction_in_scope(
+    cx: &ElementContext<'_>,
     local: Option<LayoutDirection>,
 ) -> LayoutDirection {
     use_direction(local, inherited_direction(cx))
@@ -102,8 +102,8 @@ pub fn horizontal_visual_item_position(
 mod tests {
     use super::*;
 
-    use fret_app::App;
     use fret_core::{AppWindowId, Point, Px, Rect, Size};
+    use fret_runtime::Application;
 
     fn bounds() -> Rect {
         Rect::new(Point::new(Px(0.0), Px(0.0)), Size::new(Px(10.0), Px(10.0)))
@@ -112,7 +112,7 @@ mod tests {
     #[test]
     fn direction_provider_inherits_and_restores() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         fret_ui::elements::with_element_cx(&mut app, window, bounds(), "test", |cx| {
             assert_eq!(inherited_direction(cx), None);

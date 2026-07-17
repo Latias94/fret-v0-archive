@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
+use fret_ui::ElementContext;
 use fret_ui::element::AnyElement;
-use fret_ui::{ElementContext, UiHost};
 
 use crate::imui::{ChildRegionResizeXOptions, ChildRegionResizeYOptions, ChildRegionResponse};
 
@@ -11,8 +11,8 @@ mod handle;
 use axis::ChildRegionResizeAxis;
 use handle::child_region_resize_handle;
 
-pub(super) fn child_region_resize_x_handle<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn child_region_resize_x_handle(
+    cx: &mut ElementContext<'_>,
     id: &str,
     options: ChildRegionResizeXOptions,
     test_id: Option<Arc<str>>,
@@ -34,8 +34,8 @@ pub(super) fn child_region_resize_x_handle<H: UiHost>(
     )
 }
 
-pub(super) fn child_region_resize_y_handle<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn child_region_resize_y_handle(
+    cx: &mut ElementContext<'_>,
     id: &str,
     options: ChildRegionResizeYOptions,
     test_id: Option<Arc<str>>,

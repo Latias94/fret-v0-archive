@@ -9,8 +9,8 @@ pub(super) const PASSWORD_TEST_ID: &str = "imui-input-text-password";
 pub(super) struct InputTextModeScenario {
     window: AppWindowId,
     bounds: Rect,
-    ui: UiTree<TestHost>,
-    app: TestHost,
+    ui: UiTree,
+    app: Application,
     services: FakeTextService,
 }
 
@@ -25,7 +25,7 @@ impl InputTextModeScenario {
         let mut ui = UiTree::new();
         ui.set_window(window);
 
-        let mut app = TestHost::new();
+        let mut app = Application::new();
         app.set_global(PlatformCapabilities::default());
 
         Self {
@@ -132,7 +132,7 @@ impl InputTextModeScenario {
     }
 
     pub(super) fn advance_frame(&mut self) {
-        self.app.advance_frame();
+        advance_app_frame(&mut self.app);
     }
 
     pub(super) fn dispatch_all_timers(&mut self) -> usize {
@@ -140,11 +140,11 @@ impl InputTextModeScenario {
     }
 
     pub(super) fn drain_effects(&mut self) -> Vec<Effect> {
-        self.app.effects.drain(..).collect()
+        drain_effects(&mut self.app)
     }
 
-    pub(super) fn effects(&self) -> &[Effect] {
-        &self.app.effects
+    pub(super) fn effects(&mut self) -> Vec<Effect> {
+        peek_effects(&mut self.app)
     }
 
     pub(super) fn window(&self) -> AppWindowId {

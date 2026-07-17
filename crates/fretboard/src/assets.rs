@@ -224,12 +224,12 @@ fn render_rust_asset_module(
         RustSurface::Framework => {
             writeln!(
                 out,
-                "use fret_assets::{{AssetBundleId, AssetKey, AssetLocator, AssetRevision, StaticAssetEntry}};\nuse fret_runtime::GlobalsHost;\n"
+                "use fret_assets::{{AssetBundleId, AssetKey, AssetLocator, AssetRevision, StaticAssetEntry}};\nuse fret_runtime::Application;\n"
             )
             .expect("write to string");
             writeln!(
                 out,
-                "// `--surface framework` modules expose `register(host)` for direct runtime mounting.\n"
+                "// `--surface framework` modules expose `register(app)` for direct runtime mounting.\n"
             )
             .expect("write to string");
         }
@@ -310,17 +310,17 @@ fn render_rust_asset_module(
             .expect("write to string");
             writeln!(
                 out,
-                "pub fn register(app: &mut fret::app::App) {{\n    assets::register_bundle_entries(app, bundle_id(), ENTRIES.iter().copied());\n}}\n"
+                "pub fn register(app: &mut fret_runtime::Application) -> Result<(), fret_runtime::resource::ResourceError> {{\n    assets::register_bundle_entries(app, bundle_id(), ENTRIES.iter().copied())\n}}\n"
             )
             .expect("write to string");
             writeln!(
                 out,
-                "pub fn install(app: &mut fret::app::App) {{\n    register(app);\n}}\n"
+                "pub fn install(app: &mut fret_runtime::Application) {{\n    register(app).expect(\"generated asset bundle should register during application setup\");\n}}\n"
             )
             .expect("write to string");
             writeln!(
                 out,
-                "pub struct Bundle;\n\nimpl fret::integration::InstallIntoApp for Bundle {{\n    fn install_into_app(self, app: &mut fret::app::App) {{\n        register(app);\n    }}\n}}\n"
+                "pub struct Bundle;\n\nimpl fret::integration::InstallIntoApp for Bundle {{\n    fn install_into_app(self, app: &mut fret_runtime::Application) {{\n        install(app);\n    }}\n}}\n"
             )
             .expect("write to string");
             writeln!(
@@ -332,7 +332,7 @@ fn render_rust_asset_module(
         RustSurface::Framework => {
             writeln!(
                 out,
-                "pub fn register(host: &mut impl GlobalsHost) {{\n    fret_runtime::register_bundle_asset_entries(host, bundle_id(), ENTRIES.iter().copied());\n}}"
+                "pub fn register(app: &mut Application) -> Result<(), fret_runtime::resource::ResourceError> {{\n    fret_runtime::register_bundle_asset_entries(app, bundle_id(), ENTRIES.iter().copied())\n}}"
             )
             .expect("write to string");
         }
@@ -603,14 +603,18 @@ mod tests {
         ));
         assert!(generated.contains("pub const fn preferred_startup_mode() -> AssetStartupMode"));
         assert!(generated.contains("AssetStartupMode::preferred()"));
-        assert!(generated.contains("pub fn register(app: &mut fret::app::App)"));
-        assert!(generated.contains("pub fn install(app: &mut fret::app::App)"));
+        assert!(generated.contains(
+            "pub fn register(app: &mut fret_runtime::Application) -> Result<(), fret_runtime::resource::ResourceError>"
+        ));
+        assert!(generated.contains("pub fn install(app: &mut fret_runtime::Application)"));
         assert!(generated.contains("pub struct Bundle;"));
         assert!(generated.contains("impl fret::integration::InstallIntoApp for Bundle"));
-        assert!(generated.contains("fn install_into_app(self, app: &mut fret::app::App)"));
-        assert!(generated.contains("register(app);"));
+        assert!(
+            generated.contains("fn install_into_app(self, app: &mut fret_runtime::Application)")
+        );
+        assert!(generated.contains("install(app);"));
         assert!(generated.contains(
-            "assets::register_bundle_entries(app, bundle_id(), ENTRIES.iter().copied());"
+            "assets::register_bundle_entries(app, bundle_id(), ENTRIES.iter().copied())"
         ));
         assert!(generated.contains(
             "pub fn mount<S: 'static>(builder: fret::UiAppBuilder<S>) -> fret::Result<fret::UiAppBuilder<S>>"
@@ -646,14 +650,18 @@ mod tests {
 
         let generated = std::fs::read_to_string(&out).expect("read generated module");
         assert!(generated.contains("use fret_assets::{AssetBundleId, AssetKey, AssetLocator, AssetRevision, StaticAssetEntry};"));
-        assert!(generated.contains("use fret_runtime::GlobalsHost;"));
+        assert!(generated.contains("use fret_runtime::Application;"));
         assert!(generated.contains(
-            "// `--surface framework` modules expose `register(host)` for direct runtime mounting."
+            "// `--surface framework` modules expose `register(app)` for direct runtime mounting."
         ));
         assert!(generated.contains("AssetBundleId::package(\"demo-kit\")"));
         assert!(generated.contains(".with_media_type(\"font/ttf\")"));
-        assert!(generated.contains("pub fn register(host: &mut impl GlobalsHost)"));
-        assert!(generated.contains("fret_runtime::register_bundle_asset_entries(host, bundle_id(), ENTRIES.iter().copied());"));
+        assert!(generated.contains(
+            "pub fn register(app: &mut Application) -> Result<(), fret_runtime::resource::ResourceError>"
+        ));
+        assert!(generated.contains(
+            "fret_runtime::register_bundle_asset_entries(app, bundle_id(), ENTRIES.iter().copied())"
+        ));
     }
 
     #[test]

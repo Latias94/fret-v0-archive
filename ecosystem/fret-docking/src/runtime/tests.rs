@@ -1,15 +1,29 @@
 use super::*;
 use crate::dock::DockManager;
-use crate::test_host::TestHost;
 use fret_core::{
     DockNode, DropZone, PanelKey, Point, Px, Rect, RenderTargetId, Size, ViewportFit,
     ViewportMapping,
 };
 use fret_runtime::{
-    CreateWindowKind, CreateWindowRequest, Effect, PlatformCapabilities, WindowRequest,
-    WindowStyleRequest,
+    Application, CreateWindowKind, CreateWindowRequest, Effect, PlatformCapabilities,
+    WindowRequest, WindowStyleRequest,
 };
 use slotmap::KeyData;
+
+fn take_effects(app: &mut Application) -> Vec<Effect> {
+    let mut effects = Vec::new();
+    let mut redraws = Vec::new();
+    for effect in Application::flush_effects(app) {
+        match effect {
+            Effect::Redraw(window) => redraws.push(window),
+            effect => effects.push(effect),
+        }
+    }
+    for window in redraws {
+        app.request_redraw(window);
+    }
+    effects
+}
 
 fn test_panel(title: &str) -> crate::DockPanel {
     crate::DockPanel {
@@ -34,12 +48,12 @@ fn dock_floating_create_request(
     }
 }
 
-fn request_panel_host(app: &mut TestHost, source_window: AppWindowId, panel: &PanelKey) -> bool {
+fn request_panel_host(app: &mut Application, source_window: AppWindowId, panel: &PanelKey) -> bool {
     request_float_panel_to_new_window_with_host_effects(app, source_window, panel.clone(), None)
 }
 
 fn request_tabs_host(
-    app: &mut TestHost,
+    app: &mut Application,
     source_window: AppWindowId,
     source_tabs: DockNodeId,
     panel: &PanelKey,
@@ -80,7 +94,7 @@ fn request_float_creates_window_and_window_created_moves_panel() {
     let window_b = AppWindowId::from(KeyData::from_ffi(2));
     let panel = PanelKey::new("test.panel");
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     app.set_global(DockManager::default());
 
@@ -102,7 +116,7 @@ fn request_float_creates_window_and_window_created_moves_panel() {
 
     assert!(request_panel_host(&mut app, window_a, &panel));
 
-    let effects = app.take_effects();
+    let effects = take_effects(&mut app);
     let create = effects
         .iter()
         .find_map(|e| match e {
@@ -155,7 +169,7 @@ fn request_float_without_dock_manager_fails_closed_without_effects() {
     let window_a = AppWindowId::from(KeyData::from_ffi(1));
     let panel = PanelKey::new("test.panel");
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
 
     let handled = request_panel_host(&mut app, window_a, &panel);
@@ -165,7 +179,7 @@ fn request_float_without_dock_manager_fails_closed_without_effects() {
         "missing DockManager should fail closed instead of creating a floating OS window"
     );
     assert!(
-        app.take_effects().is_empty(),
+        take_effects(&mut app).is_empty(),
         "missing DockManager should not emit any window effects"
     );
 }
@@ -177,11 +191,11 @@ fn window_created_without_dock_manager_closes_created_window() {
     let panel = PanelKey::new("test.panel");
     let request = dock_floating_create_request(window_a, panel);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
 
     assert!(handle_dock_window_created(&mut app, &request, window_b));
 
-    let effects = app.take_effects();
+    let effects = take_effects(&mut app);
     assert!(
         effects
             .iter()
@@ -195,7 +209,7 @@ fn request_float_degrades_to_in_window_when_multi_window_is_disabled() {
     let window_a = AppWindowId::from(KeyData::from_ffi(1));
     let panel = PanelKey::new("test.panel");
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     let mut caps = PlatformCapabilities::default();
     caps.ui.multi_window = false;
     caps.ui.window_tear_off = true;
@@ -220,7 +234,7 @@ fn request_float_degrades_to_in_window_when_multi_window_is_disabled() {
 
     assert!(request_panel_host(&mut app, window_a, &panel));
 
-    let effects = app.take_effects();
+    let effects = take_effects(&mut app);
     assert!(
         !effects
             .iter()
@@ -245,7 +259,7 @@ fn request_float_tabs_degrades_to_in_window_when_multi_window_is_disabled() {
     let panel_a = PanelKey::new("test.a");
     let panel_b = PanelKey::new("test.b");
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     let mut caps = PlatformCapabilities::default();
     caps.ui.multi_window = false;
     caps.ui.window_tear_off = true;
@@ -265,7 +279,7 @@ fn request_float_tabs_degrades_to_in_window_when_multi_window_is_disabled() {
 
     assert!(request_tabs_host(&mut app, window_a, source_tabs, &panel_b));
 
-    let effects = app.take_effects();
+    let effects = take_effects(&mut app);
     assert!(
         !effects
             .iter()
@@ -287,7 +301,7 @@ fn request_float_degrades_to_in_window_when_tear_off_is_disabled() {
     let window_a = AppWindowId::from(KeyData::from_ffi(1));
     let panel = PanelKey::new("test.panel");
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     let mut caps = PlatformCapabilities::default();
     caps.ui.multi_window = true;
     caps.ui.window_tear_off = false;
@@ -312,7 +326,7 @@ fn request_float_degrades_to_in_window_when_tear_off_is_disabled() {
 
     assert!(request_panel_host(&mut app, window_a, &panel));
 
-    let effects = app.take_effects();
+    let effects = take_effects(&mut app);
     assert!(
         !effects
             .iter()
@@ -336,7 +350,7 @@ fn request_float_degrades_to_in_window_when_window_hover_detection_is_none() {
     let window_a = AppWindowId::from(KeyData::from_ffi(1));
     let panel = PanelKey::new("test.panel");
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     let mut caps = PlatformCapabilities::default();
     caps.ui.multi_window = true;
     caps.ui.window_tear_off = true;
@@ -362,7 +376,7 @@ fn request_float_degrades_to_in_window_when_window_hover_detection_is_none() {
 
     assert!(request_panel_host(&mut app, window_a, &panel));
 
-    let effects = app.take_effects();
+    let effects = take_effects(&mut app);
     assert!(
         !effects
             .iter()
@@ -386,7 +400,7 @@ fn request_float_is_idempotent_until_window_created() {
     let window_a = AppWindowId::from(KeyData::from_ffi(1));
     let panel = PanelKey::new("test.panel");
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     app.set_global(DockManager::default());
 
@@ -409,7 +423,7 @@ fn request_float_is_idempotent_until_window_created() {
     assert!(request_panel_host(&mut app, window_a, &panel));
     assert!(request_panel_host(&mut app, window_a, &panel));
 
-    let effects = app.take_effects();
+    let effects = take_effects(&mut app);
     let create_count = effects
         .iter()
         .filter(|e| matches!(e, Effect::Window(WindowRequest::Create(_))))
@@ -423,7 +437,7 @@ fn request_float_tabs_is_idempotent_until_window_created() {
     let panel_a = PanelKey::new("test.a");
     let panel_b = PanelKey::new("test.b");
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     app.set_global(DockManager::default());
 
@@ -441,7 +455,7 @@ fn request_float_tabs_is_idempotent_until_window_created() {
     assert!(request_tabs_host(&mut app, window_a, source_tabs, &panel_b));
     assert!(request_tabs_host(&mut app, window_a, source_tabs, &panel_b));
 
-    let effects = app.take_effects();
+    let effects = take_effects(&mut app);
     let create_count = effects
         .iter()
         .filter(|e| matches!(e, Effect::Window(WindowRequest::Create(_))))
@@ -457,7 +471,7 @@ fn expired_pending_request_allows_later_float_request() {
     let window_a = AppWindowId::from(KeyData::from_ffi(1));
     let panel = PanelKey::new("test.panel");
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     app.set_global(DockManager::default());
 
@@ -471,7 +485,7 @@ fn expired_pending_request_allows_later_float_request() {
     });
 
     assert!(request_panel_host(&mut app, window_a, &panel));
-    let first_effects = app.take_effects();
+    let first_effects = take_effects(&mut app);
     assert_eq!(
         first_effects
             .iter()
@@ -481,9 +495,9 @@ fn expired_pending_request_allows_later_float_request() {
         "expected the first request to create a floating OS window"
     );
 
-    app.advance_ticks(601);
+    app.set_tick_id(fret_runtime::TickId(app.tick_id().0.saturating_add(601)));
     assert!(request_panel_host(&mut app, window_a, &panel));
-    let second_effects = app.take_effects();
+    let second_effects = take_effects(&mut app);
     assert_eq!(
         second_effects
             .iter()
@@ -500,7 +514,7 @@ fn expired_pending_window_created_closes_created_window_without_moving_panel() {
     let window_b = AppWindowId::from(KeyData::from_ffi(2));
     let panel = PanelKey::new("test.panel");
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     app.set_global(DockManager::default());
 
@@ -514,8 +528,7 @@ fn expired_pending_window_created_closes_created_window_without_moving_panel() {
     });
 
     assert!(request_panel_host(&mut app, window_a, &panel));
-    let create = app
-        .take_effects()
+    let create = take_effects(&mut app)
         .iter()
         .find_map(|e| match e {
             Effect::Window(WindowRequest::Create(req)) => Some(req.clone()),
@@ -523,10 +536,10 @@ fn expired_pending_window_created_closes_created_window_without_moving_panel() {
         })
         .expect("expected WindowRequest::Create");
 
-    app.advance_ticks(601);
+    app.set_tick_id(fret_runtime::TickId(app.tick_id().0.saturating_add(601)));
 
     assert!(handle_dock_window_created(&mut app, &create, window_b));
-    let effects = app.take_effects();
+    let effects = take_effects(&mut app);
     assert!(
         effects
             .iter()
@@ -557,7 +570,7 @@ fn canceled_pending_window_created_after_ttl_closes_created_window_without_movin
     let window_b = AppWindowId::from(KeyData::from_ffi(2));
     let panel = PanelKey::new("test.panel");
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     app.set_global(DockManager::default());
 
@@ -571,8 +584,7 @@ fn canceled_pending_window_created_after_ttl_closes_created_window_without_movin
     });
 
     assert!(request_panel_host(&mut app, window_a, &panel));
-    let create = app
-        .take_effects()
+    let create = take_effects(&mut app)
         .iter()
         .find_map(|e| match e {
             Effect::Window(WindowRequest::Create(req)) => Some(req.clone()),
@@ -587,10 +599,10 @@ fn canceled_pending_window_created_after_ttl_closes_created_window_without_movin
             panel: panel.clone(),
         },
     ));
-    app.advance_ticks(601);
+    app.set_tick_id(fret_runtime::TickId(app.tick_id().0.saturating_add(601)));
 
     assert!(handle_dock_window_created(&mut app, &create, window_b));
-    let effects = app.take_effects();
+    let effects = take_effects(&mut app);
     assert!(
         effects
             .iter()
@@ -622,7 +634,7 @@ fn window_created_updates_drag_source_window_for_active_dock_drag() {
     let panel = PanelKey::new("test.panel");
     let pointer_id = fret_core::PointerId(7);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     app.set_global(DockManager::default());
 
@@ -652,7 +664,7 @@ fn window_created_updates_drag_source_window_for_active_dock_drag() {
 
     assert!(request_panel_host(&mut app, window_a, &panel));
 
-    let effects = app.take_effects();
+    let effects = take_effects(&mut app);
     let create = effects
         .iter()
         .find_map(|e| match e {
@@ -676,7 +688,7 @@ fn window_created_updates_drag_source_window_for_active_dock_tabs_drag() {
     let panel_b = PanelKey::new("test.b");
     let pointer_id = fret_core::PointerId(9);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     app.set_global(DockManager::default());
 
@@ -715,7 +727,7 @@ fn window_created_updates_drag_source_window_for_active_dock_tabs_drag() {
 
     assert!(request_tabs_host(&mut app, window_a, source_tabs, &panel_b));
 
-    let effects = app.take_effects();
+    let effects = take_effects(&mut app);
     let create = effects
         .iter()
         .find_map(|e| match e {
@@ -753,7 +765,7 @@ fn window_created_prefers_pending_pointer_id_over_drag_source_window_match() {
     let panel = PanelKey::new("test.panel");
     let pointer_id = fret_core::PointerId(9);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     app.set_global(DockManager::default());
 
@@ -783,7 +795,7 @@ fn window_created_prefers_pending_pointer_id_over_drag_source_window_match() {
 
     assert!(request_panel_host(&mut app, window_a, &panel));
 
-    let effects = app.take_effects();
+    let effects = take_effects(&mut app);
     let create = effects
         .iter()
         .find_map(|e| match e {
@@ -815,7 +827,7 @@ fn before_close_cancels_pending_create_for_panels_moved_out_of_closing_window() 
     let main_panel = PanelKey::new("test.main");
     let panel = PanelKey::new("test.panel");
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     app.set_global(DockManager::default());
 
@@ -837,8 +849,7 @@ fn before_close_cancels_pending_create_for_panels_moved_out_of_closing_window() 
     });
 
     assert!(request_panel_host(&mut app, closing_window, &panel));
-    let create = app
-        .take_effects()
+    let create = take_effects(&mut app)
         .iter()
         .find_map(|e| match e {
             Effect::Window(WindowRequest::Create(req)) => Some(req.clone()),
@@ -857,7 +868,7 @@ fn before_close_cancels_pending_create_for_panels_moved_out_of_closing_window() 
         created_window,
     ));
 
-    let effects = app.take_effects();
+    let effects = take_effects(&mut app);
     assert!(
         effects
             .iter()
@@ -889,7 +900,7 @@ fn window_created_for_stale_source_request_closes_created_window_without_moving_
     let window_b = AppWindowId::from(KeyData::from_ffi(2));
     let panel = PanelKey::new("test.panel");
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     app.set_global(DockManager::default());
 
@@ -904,8 +915,7 @@ fn window_created_for_stale_source_request_closes_created_window_without_moving_
 
     assert!(request_panel_host(&mut app, window_a, &panel));
 
-    let mut request = app
-        .take_effects()
+    let mut request = take_effects(&mut app)
         .iter()
         .find_map(|e| match e {
             Effect::Window(WindowRequest::Create(req)) => Some(req.clone()),
@@ -919,7 +929,7 @@ fn window_created_for_stale_source_request_closes_created_window_without_moving_
 
     assert!(handle_dock_window_created(&mut app, &request, window_b));
 
-    let effects = app.take_effects();
+    let effects = take_effects(&mut app);
     assert!(
         effects
             .iter()
@@ -949,7 +959,7 @@ fn window_created_graph_commit_failure_closes_created_window() {
     let window_b = AppWindowId::from(KeyData::from_ffi(2));
     let panel = PanelKey::new("test.panel");
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     app.set_global(DockManager::default());
 
@@ -964,8 +974,7 @@ fn window_created_graph_commit_failure_closes_created_window() {
 
     assert!(request_panel_host(&mut app, window_a, &panel));
 
-    let request = app
-        .take_effects()
+    let request = take_effects(&mut app)
         .iter()
         .find_map(|e| match e {
             Effect::Window(WindowRequest::Create(req)) => Some(req.clone()),
@@ -982,7 +991,7 @@ fn window_created_graph_commit_failure_closes_created_window() {
 
     assert!(handle_dock_window_created(&mut app, &request, window_b));
 
-    let effects = app.take_effects();
+    let effects = take_effects(&mut app);
     assert!(
         effects
             .iter()
@@ -1005,7 +1014,7 @@ fn redock_from_dock_floating_window_auto_closes_empty_os_window() {
     let window_b = AppWindowId::from(KeyData::from_ffi(2));
     let panel = PanelKey::new("test.panel");
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     app.set_global(DockManager::default());
 
@@ -1031,8 +1040,7 @@ fn redock_from_dock_floating_window_auto_closes_empty_os_window() {
 
     assert!(request_panel_host(&mut app, window_a, &panel));
 
-    let create = app
-        .take_effects()
+    let create = take_effects(&mut app)
         .iter()
         .find_map(|e| match e {
             Effect::Window(WindowRequest::Create(req)) => Some(req.clone()),
@@ -1041,7 +1049,7 @@ fn redock_from_dock_floating_window_auto_closes_empty_os_window() {
         .expect("expected WindowRequest::Create");
 
     assert!(handle_dock_window_created(&mut app, &create, window_b));
-    app.take_effects();
+    take_effects(&mut app);
 
     let target_tabs = app
         .global::<DockManager>()
@@ -1063,7 +1071,7 @@ fn redock_from_dock_floating_window_auto_closes_empty_os_window() {
         }
     ));
 
-    let effects = app.take_effects();
+    let effects = take_effects(&mut app);
     assert!(
         effects
             .iter()
@@ -1094,7 +1102,7 @@ fn before_close_window_merges_dock_floating_panels_into_target_window() {
     let window_b = AppWindowId::from(KeyData::from_ffi(2));
     let panel = PanelKey::new("test.panel");
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     app.set_global(DockManager::default());
 
@@ -1149,7 +1157,7 @@ fn before_close_window_clears_transient_state_for_closed_and_target_windows() {
     let panel_a = PanelKey::new("test.main");
     let panel_b = PanelKey::new("test.closing");
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     app.set_global(DockManager::default());
     app.set_global(fret_runtime::WindowInteractionDiagnosticsStore::default());
@@ -1237,7 +1245,7 @@ fn before_close_window_without_target_tabs_moves_closing_root_to_target_window()
     let window_b = AppWindowId::from(KeyData::from_ffi(2));
     let panel = PanelKey::new("test.panel");
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     app.set_global(DockManager::default());
 
@@ -1280,7 +1288,7 @@ fn request_float_canceled_by_close_panel_closes_created_window() {
     let window_b = AppWindowId::from(KeyData::from_ffi(2));
     let panel = PanelKey::new("test.panel");
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     app.set_global(DockManager::default());
 
@@ -1302,7 +1310,7 @@ fn request_float_canceled_by_close_panel_closes_created_window() {
 
     assert!(request_panel_host(&mut app, window_a, &panel));
 
-    let effects = app.take_effects();
+    let effects = take_effects(&mut app);
     let create = effects
         .iter()
         .find_map(|e| match e {
@@ -1321,7 +1329,7 @@ fn request_float_canceled_by_close_panel_closes_created_window() {
 
     assert!(handle_dock_window_created(&mut app, &create, window_b));
 
-    let effects = app.take_effects();
+    let effects = take_effects(&mut app);
     assert!(
         effects
             .iter()
@@ -1346,7 +1354,7 @@ fn request_float_canceled_by_move_panel_closes_created_window_and_preserves_move
     let window_c = AppWindowId::from(KeyData::from_ffi(3));
     let panel = PanelKey::new("test.panel");
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     app.set_global(DockManager::default());
 
@@ -1367,8 +1375,7 @@ fn request_float_canceled_by_move_panel_closes_created_window_and_preserves_move
 
     assert!(request_panel_host(&mut app, window_a, &panel));
 
-    let create = app
-        .take_effects()
+    let create = take_effects(&mut app)
         .iter()
         .find_map(|e| match e {
             Effect::Window(WindowRequest::Create(req)) => Some(req.clone()),
@@ -1390,7 +1397,7 @@ fn request_float_canceled_by_move_panel_closes_created_window_and_preserves_move
 
     assert!(handle_dock_window_created(&mut app, &create, window_b));
 
-    let effects = app.take_effects();
+    let effects = take_effects(&mut app);
     assert!(
         effects
             .iter()
@@ -1421,7 +1428,7 @@ fn window_created_does_not_update_drag_source_when_canceled() {
     let window_b = AppWindowId::from(KeyData::from_ffi(2));
     let panel = PanelKey::new("test.panel");
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     app.set_global(DockManager::default());
 
@@ -1451,7 +1458,7 @@ fn window_created_does_not_update_drag_source_when_canceled() {
 
     assert!(request_panel_host(&mut app, window_a, &panel));
 
-    let effects = app.take_effects();
+    let effects = take_effects(&mut app);
     let create = effects
         .iter()
         .find_map(|e| match e {

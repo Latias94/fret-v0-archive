@@ -6,7 +6,6 @@ use fret_authoring::UiWriter;
 use fret_core::Color;
 use fret_icons::ids;
 use fret_runtime::Model;
-use fret_ui::UiHost;
 use fret_ui_kit::headless::text_assist::TextAssistItem;
 
 use fret_ui_editor::composites::{
@@ -32,8 +31,8 @@ use fret_ui_editor::imui;
 use fret_ui_editor::theme::EditorThemePreset;
 
 #[allow(dead_code)]
-fn editor_imui_adapters_compile<H: UiHost + 'static>(
-    ui: &mut impl UiWriter<H>,
+fn editor_imui_adapters_compile(
+    ui: &mut impl UiWriter<fret_runtime::Application>,
     name_model: &Model<String>,
     color_model: &Model<Color>,
     value_model: &Model<f64>,
@@ -56,11 +55,8 @@ fn editor_imui_adapters_compile<H: UiHost + 'static>(
         TextAssistItem::new("camera", "Camera"),
     ]
     .into();
-    let on_palette_slot_drop = Arc::new(
-        |_host: &mut dyn fret_ui::action::UiActionHost,
-         _action_cx: fret_ui::action::ActionCx,
-         _drop: ColorEditPaletteSlotDrop| {},
-    );
+    let on_palette_slot_drop =
+        Arc::new(|_cx: &mut fret_ui::action::ActionCx<'_>, _drop: ColorEditPaletteSlotDrop| {});
 
     imui::text_field(
         ui,
@@ -125,26 +121,14 @@ fn editor_imui_adapters_compile<H: UiHost + 'static>(
         ),
     );
 
-    let on_drag_outcome = Arc::new(
-        |_host: &mut dyn fret_ui::action::UiActionHost,
-         _action_cx: fret_ui::action::ActionCx,
-         _outcome: DragValueOutcome| {},
-    );
-    let on_axis_outcome = Arc::new(
-        |_host: &mut dyn fret_ui::action::UiActionHost,
-         _action_cx: fret_ui::action::ActionCx,
-         _outcome: AxisDragValueOutcome| {},
-    );
-    let on_vec_axis_outcome = Arc::new(
-        |_host: &mut dyn fret_ui::action::UiActionHost,
-         _action_cx: fret_ui::action::ActionCx,
-         _outcome: VecEditAxisOutcome| {},
-    );
-    let on_transform_axis_outcome = Arc::new(
-        |_host: &mut dyn fret_ui::action::UiActionHost,
-         _action_cx: fret_ui::action::ActionCx,
-         _outcome: TransformEditAxisOutcome| {},
-    );
+    let on_drag_outcome =
+        Arc::new(|_cx: &mut fret_ui::action::ActionCx<'_>, _outcome: DragValueOutcome| {});
+    let on_axis_outcome =
+        Arc::new(|_cx: &mut fret_ui::action::ActionCx<'_>, _outcome: AxisDragValueOutcome| {});
+    let on_vec_axis_outcome =
+        Arc::new(|_cx: &mut fret_ui::action::ActionCx<'_>, _outcome: VecEditAxisOutcome| {});
+    let on_transform_axis_outcome =
+        Arc::new(|_cx: &mut fret_ui::action::ActionCx<'_>, _outcome: TransformEditAxisOutcome| {});
 
     let _ = DragValue::from_presentation(value_model.clone(), value_presentation.clone())
         .on_outcome(Some(on_drag_outcome))
@@ -205,12 +189,10 @@ fn editor_imui_adapters_compile<H: UiHost + 'static>(
 
     imui::icon_button(
         ui,
-        IconButton::new(ids::ui::SEARCH, Arc::new(|_host, _action_cx| {})).options(
-            IconButtonOptions {
-                test_id: Some(Arc::from("tests.icon_button")),
-                ..Default::default()
-            },
-        ),
+        IconButton::new(ids::ui::SEARCH, Arc::new(|_cx| {})).options(IconButtonOptions {
+            test_id: Some(Arc::from("tests.icon_button")),
+            ..Default::default()
+        }),
     );
 
     imui::field_status_badge(

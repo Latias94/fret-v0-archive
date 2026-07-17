@@ -1,4 +1,4 @@
-use fret_ui::{ElementContext, Theme, ThemeSnapshot, UiHost};
+use fret_ui::{ElementContext, Theme, ThemeSnapshot};
 
 pub trait ElementContextThemeExt {
     fn with_theme<R>(&mut self, f: impl FnOnce(&Theme) -> R) -> R;
@@ -6,7 +6,7 @@ pub trait ElementContextThemeExt {
     fn theme_snapshot(&mut self) -> ThemeSnapshot;
 }
 
-impl<H: UiHost> ElementContextThemeExt for ElementContext<'_, H> {
+impl ElementContextThemeExt for ElementContext<'_> {
     fn with_theme<R>(&mut self, f: impl FnOnce(&Theme) -> R) -> R {
         f(self.theme())
     }

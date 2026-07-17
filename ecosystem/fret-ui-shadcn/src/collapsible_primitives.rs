@@ -7,11 +7,11 @@ use std::sync::Arc;
 
 use fret_core::{Px, SemanticsRole};
 use fret_runtime::Model;
+use fret_ui::ElementContext;
 use fret_ui::action::OnActivate;
 use fret_ui::element::{
     AnyElement, ElementKind, LayoutStyle, PressableProps, SemanticsDecoration, SpacerProps,
 };
-use fret_ui::{ElementContext, UiHost};
 use fret_ui_kit::declarative::action_hooks::ActionHooksExt as _;
 use fret_ui_kit::declarative::model_watch::ModelWatchExt as _;
 use fret_ui_kit::declarative::style as decl_style;
@@ -20,7 +20,7 @@ use fret_ui_kit::{ChromeRefinement, LayoutRefinement, Space, ui};
 
 use crate::layout as shadcn_layout;
 
-fn hidden_element<H: UiHost>(cx: &mut ElementContext<'_, H>) -> AnyElement {
+fn hidden_element(cx: &mut ElementContext<'_>) -> AnyElement {
     cx.spacer(SpacerProps {
         layout: LayoutStyle::default(),
         min: Px(0.0),
@@ -54,8 +54,8 @@ fn apply_disabled_to_trigger(mut trigger: AnyElement, disabled: bool) -> AnyElem
 }
 
 fn toggle_on_activate(open: Model<bool>) -> OnActivate {
-    Arc::new(move |host, _cx, _reason| {
-        let _ = host.models_mut().update(&open, |v| *v = !*v);
+    Arc::new(move |action_cx, _reason| {
+        let _ = action_cx.update_model(&open, |v| *v = !*v);
     })
 }
 
@@ -66,15 +66,15 @@ struct CollapsibleScope {
     content_id: fret_ui::elements::GlobalElementId,
 }
 
-fn collapsible_scope_inherited<H: UiHost>(cx: &ElementContext<'_, H>) -> Option<CollapsibleScope> {
+fn collapsible_scope_inherited(cx: &ElementContext<'_>) -> Option<CollapsibleScope> {
     cx.provided::<CollapsibleScope>().cloned()
 }
 
 #[track_caller]
-fn with_collapsible_scope_provider<H: UiHost, R>(
-    cx: &mut ElementContext<'_, H>,
+fn with_collapsible_scope_provider<R>(
+    cx: &mut ElementContext<'_>,
     scope: CollapsibleScope,
-    f: impl FnOnce(&mut ElementContext<'_, H>) -> R,
+    f: impl FnOnce(&mut ElementContext<'_>) -> R,
 ) -> R {
     cx.provide(scope, f)
 }
@@ -154,10 +154,10 @@ impl Collapsible {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(
+    pub fn into_element(
         self,
-        cx: &mut ElementContext<'_, H>,
-        children: impl FnOnce(&mut ElementContext<'_, H>) -> Vec<AnyElement>,
+        cx: &mut ElementContext<'_>,
+        children: impl FnOnce(&mut ElementContext<'_>) -> Vec<AnyElement>,
     ) -> AnyElement {
         cx.scope(|cx| {
             let theme = fret_ui::Theme::global(&*cx.app).snapshot();
@@ -252,7 +252,7 @@ impl CollapsibleTrigger {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let Some(scope) = collapsible_scope_inherited(cx) else {
             return hidden_element(cx);
         };
@@ -364,7 +364,7 @@ impl CollapsibleContent {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let Some(scope) = collapsible_scope_inherited(cx) else {
             return hidden_element(cx);
         };
@@ -415,14 +415,14 @@ impl CollapsibleContent {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use fret_app::App;
     use fret_core::{AppWindowId, Point, Px, Rect, Size};
+    use fret_runtime::Application;
     use fret_ui::element::{CrossAlign, ElementKind, SpacingLength};
 
     #[test]
     fn collapsible_content_defaults_use_zero_gap_and_do_not_stretch_children() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(240.0), Px(160.0)),

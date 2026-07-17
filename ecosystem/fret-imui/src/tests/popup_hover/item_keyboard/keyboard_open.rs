@@ -11,7 +11,7 @@ fn context_menu_popup_keyboard_open_focuses_first_item_and_escape_restores_trigg
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
 
@@ -72,7 +72,7 @@ fn context_menu_popup_keyboard_open_focuses_first_item_and_escape_restores_trigg
         Modifiers::default(),
     );
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     ui.request_semantics_snapshot();
     let open_out = open.clone();
     let _root = run_frame(
@@ -131,7 +131,7 @@ fn context_menu_popup_keyboard_open_focuses_first_item_and_escape_restores_trigg
         Modifiers::default(),
     );
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let open_out = open.clone();
     let _root = run_frame(
         &mut ui,

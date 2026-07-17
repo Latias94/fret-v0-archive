@@ -84,7 +84,7 @@ GROUPED_STATE_POLICIES = (
     (
         "genui_demo.rs",
         (
-            "let auto_apply_enabled = st.auto_apply_standard_actions.layout_value(cx);",
+            "cx.actions().handle::<act::ApplyQueuedActions>",
             "let _auto_fix_enabled = st.auto_fix_on_apply.layout_value(cx);",
             "let stream_patch_only = st.stream_patch_only.layout_value(cx);",
         ),

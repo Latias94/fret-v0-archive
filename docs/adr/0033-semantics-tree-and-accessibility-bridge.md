@@ -1,5 +1,18 @@
 # ADR 0033: Semantics Tree and Accessibility Bridge (A11y-Ready UI Infrastructure)
 
+<!-- fret-adr-metadata
+{
+  "schema_version": 1,
+  "amended_by": [
+    "0340"
+  ]
+}
+-->
+
+vNext amendment note (2026-07-15): ADR 0340 adds non-reused tree identity, semantics revisions,
+one backend-neutral action request, exact advertised capabilities, target-only dispatch, and
+typed zero-side-effect rejection. The snapshot and bridge outcomes in this ADR remain authoritative.
+
 Status: Accepted
 
 ## Context

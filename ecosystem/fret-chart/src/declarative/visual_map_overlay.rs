@@ -232,148 +232,146 @@ pub(crate) fn visual_map_overlay_tool(
 ) -> CanvasToolEntry {
     let down_state = state.clone();
     let engine_down = engine.clone();
-    let on_pointer_down: OnCanvasToolPointerDown =
-        Arc::new(move |host, action_cx, _tool_cx, down| {
-            let Ok(mut state) = down_state.lock() else {
-                return CanvasToolDownResult::unhandled();
-            };
-            if state.drag.is_some() {
-                return CanvasToolDownResult::unhandled();
-            }
+    let on_pointer_down: OnCanvasToolPointerDown = Arc::new(move |host, _tool_cx, down| {
+        let Ok(mut state) = down_state.lock() else {
+            return CanvasToolDownResult::unhandled();
+        };
+        if state.drag.is_some() {
+            return CanvasToolDownResult::unhandled();
+        }
 
-            let Some(track) = state.track_at(down.position) else {
-                return CanvasToolDownResult::unhandled();
-            };
-            if down.pointer_type != fret_core::PointerType::Mouse {
-                return CanvasToolDownResult::unhandled();
-            }
+        let Some(track) = state.track_at(down.position) else {
+            return CanvasToolDownResult::unhandled();
+        };
+        if down.pointer_type != fret_core::PointerType::Mouse {
+            return CanvasToolDownResult::unhandled();
+        }
 
-            let domain = visual_map_domain_window(track.model);
-            let click_value =
-                delinea::engine::axis::data_at_y_in_rect(domain, down.position.y.0, track.track);
+        let domain = visual_map_domain_window(track.model);
+        let click_value =
+            delinea::engine::axis::data_at_y_in_rect(domain, down.position.y.0, track.track);
 
-            match track.model.mode {
-                delinea::VisualMapMode::Piecewise
-                    if down.button == MouseButton::Left || down.button == MouseButton::Right =>
-                {
-                    let current = track.current_piece_mask;
-                    let wants_reset = (down.button == MouseButton::Right
-                        && !down.modifiers.alt
-                        && !down.modifiers.ctrl
-                        && !down.modifiers.meta
-                        && !down.modifiers.alt_gr)
-                        || (down.button == MouseButton::Left && down.click_count == 2);
-                    let update = visual_map_piece_mask_after_click(
-                        track.id,
-                        track.model,
-                        click_value,
-                        current,
-                        state.piece_anchor,
-                        down.modifiers.shift,
-                        wants_reset,
-                    );
-                    let _ = host.models_mut().update(&engine_down, |engine| {
-                        engine.apply_action(Action::SetVisualMapPieceMask {
-                            visual_map: track.id,
-                            mask: update.mask,
-                        });
-                    });
-                    if let Some(track_state) = state
-                        .tracks
-                        .iter_mut()
-                        .find(|track_state| track_state.id == track.id)
-                    {
-                        track_state.current_piece_mask =
-                            visual_map_current_piece_mask(track.model, update.mask);
-                    }
-                    state.piece_anchor = update.anchor;
-                    host.request_redraw(action_cx.window);
-                    CanvasToolDownResult::handled()
-                }
-                delinea::VisualMapMode::Continuous if down.button == MouseButton::Left => {
-                    let current_window = track.current_window;
-                    let drag_start = visual_map_continuous_drag_start(
-                        track.track,
-                        domain,
-                        current_window,
-                        click_value,
-                        down.position.y.0,
-                        8.0,
-                    );
-                    let _ = host.models_mut().update(&engine_down, |engine| {
-                        engine.apply_action(Action::SetVisualMapRange {
-                            visual_map: track.id,
-                            range: Some((drag_start.start_window.min, drag_start.start_window.max)),
-                        });
-                    });
-                    state.drag = Some(VisualMapDrag {
+        match track.model.mode {
+            delinea::VisualMapMode::Piecewise
+                if down.button == MouseButton::Left || down.button == MouseButton::Right =>
+            {
+                let current = track.current_piece_mask;
+                let wants_reset = (down.button == MouseButton::Right
+                    && !down.modifiers.alt
+                    && !down.modifiers.ctrl
+                    && !down.modifiers.meta
+                    && !down.modifiers.alt_gr)
+                    || (down.button == MouseButton::Left && down.click_count == 2);
+                let update = visual_map_piece_mask_after_click(
+                    track.id,
+                    track.model,
+                    click_value,
+                    current,
+                    state.piece_anchor,
+                    down.modifiers.shift,
+                    wants_reset,
+                );
+                let _ = host.update_model(&engine_down, |engine| {
+                    engine.apply_action(Action::SetVisualMapPieceMask {
                         visual_map: track.id,
-                        kind: drag_start.kind,
-                        track: track.track,
-                        domain,
-                        start_window: drag_start.start_window,
-                        start_value: click_value,
+                        mask: update.mask,
                     });
-                    if let Some(track_state) = state
-                        .tracks
-                        .iter_mut()
-                        .find(|track_state| track_state.id == track.id)
-                    {
-                        track_state.current_window = drag_start.start_window;
-                    }
-                    host.request_redraw(action_cx.window);
-                    CanvasToolDownResult {
-                        handled: true,
-                        activate: false,
-                        capture: true,
-                    }
+                });
+                if let Some(track_state) = state
+                    .tracks
+                    .iter_mut()
+                    .find(|track_state| track_state.id == track.id)
+                {
+                    track_state.current_piece_mask =
+                        visual_map_current_piece_mask(track.model, update.mask);
                 }
-                _ => CanvasToolDownResult::unhandled(),
+                state.piece_anchor = update.anchor;
+                host.request_redraw();
+                CanvasToolDownResult::handled()
             }
-        });
+            delinea::VisualMapMode::Continuous if down.button == MouseButton::Left => {
+                let current_window = track.current_window;
+                let drag_start = visual_map_continuous_drag_start(
+                    track.track,
+                    domain,
+                    current_window,
+                    click_value,
+                    down.position.y.0,
+                    8.0,
+                );
+                let _ = host.update_model(&engine_down, |engine| {
+                    engine.apply_action(Action::SetVisualMapRange {
+                        visual_map: track.id,
+                        range: Some((drag_start.start_window.min, drag_start.start_window.max)),
+                    });
+                });
+                state.drag = Some(VisualMapDrag {
+                    visual_map: track.id,
+                    kind: drag_start.kind,
+                    track: track.track,
+                    domain,
+                    start_window: drag_start.start_window,
+                    start_value: click_value,
+                });
+                if let Some(track_state) = state
+                    .tracks
+                    .iter_mut()
+                    .find(|track_state| track_state.id == track.id)
+                {
+                    track_state.current_window = drag_start.start_window;
+                }
+                host.request_redraw();
+                CanvasToolDownResult {
+                    handled: true,
+                    activate: false,
+                    capture: true,
+                }
+            }
+            _ => CanvasToolDownResult::unhandled(),
+        }
+    });
 
     let move_state = state.clone();
     let engine_move = engine.clone();
-    let on_pointer_move: OnCanvasToolPointerMove =
-        Arc::new(move |host, action_cx, _tool_cx, mv| {
-            let Ok(mut state) = move_state.lock() else {
-                return false;
-            };
-            let Some(drag) = state.drag else {
-                return false;
-            };
-            if !state.tracks.iter().any(|track| track.id == drag.visual_map) {
-                state.drag = None;
-                return false;
-            }
-            if !is_button_held(MouseButton::Left, mv.buttons) {
-                return false;
-            }
+    let on_pointer_move: OnCanvasToolPointerMove = Arc::new(move |host, _tool_cx, mv| {
+        let Ok(mut state) = move_state.lock() else {
+            return false;
+        };
+        let Some(drag) = state.drag else {
+            return false;
+        };
+        if !state.tracks.iter().any(|track| track.id == drag.visual_map) {
+            state.drag = None;
+            return false;
+        }
+        if !is_button_held(MouseButton::Left, mv.buttons) {
+            return false;
+        }
 
-            let current_value =
-                delinea::engine::axis::data_at_y_in_rect(drag.domain, mv.position.y.0, drag.track);
-            let delta_value = current_value - drag.start_value;
-            let window =
-                slider_window_after_delta(drag.domain, drag.start_window, delta_value, drag.kind);
-            let _ = host.models_mut().update(&engine_move, |engine| {
-                engine.apply_action(Action::SetVisualMapRange {
-                    visual_map: drag.visual_map,
-                    range: Some((window.min, window.max)),
-                });
+        let current_value =
+            delinea::engine::axis::data_at_y_in_rect(drag.domain, mv.position.y.0, drag.track);
+        let delta_value = current_value - drag.start_value;
+        let window =
+            slider_window_after_delta(drag.domain, drag.start_window, delta_value, drag.kind);
+        let _ = host.update_model(&engine_move, |engine| {
+            engine.apply_action(Action::SetVisualMapRange {
+                visual_map: drag.visual_map,
+                range: Some((window.min, window.max)),
             });
-            if let Some(track_state) = state
-                .tracks
-                .iter_mut()
-                .find(|track_state| track_state.id == drag.visual_map)
-            {
-                track_state.current_window = window;
-            }
-            host.request_redraw(action_cx.window);
-            true
         });
+        if let Some(track_state) = state
+            .tracks
+            .iter_mut()
+            .find(|track_state| track_state.id == drag.visual_map)
+        {
+            track_state.current_window = window;
+        }
+        host.request_redraw();
+        true
+    });
 
     let up_state = state.clone();
-    let on_pointer_up: OnCanvasToolPointerUp = Arc::new(move |host, action_cx, _tool_cx, up| {
+    let on_pointer_up: OnCanvasToolPointerUp = Arc::new(move |host, _tool_cx, up| {
         let Ok(mut state) = up_state.lock() else {
             return false;
         };
@@ -386,7 +384,7 @@ pub(crate) fn visual_map_overlay_tool(
 
         state.drag = None;
         host.release_pointer_capture();
-        host.request_redraw(action_cx.window);
+        host.request_redraw();
         true
     });
 

@@ -83,7 +83,7 @@ FRET_DOCKING_OWNER_SOURCES = tuple(
 
 WORKSPACE_SHELL_CAPABILITY_HELPER_REQUIRED = (
     "fn workspace_shell_command_button<'a, Cx>(",
-    "Cx: fret::app::ElementContextAccess<'a, App>,",
+    "Cx: fret::app::ElementContextAccess<'a>,",
     "let cx = cx.elements();",
     "workspace_shell_command_button(",
     "fn workspace_shell_editor_rail<'a, Cx>(",
@@ -94,6 +94,7 @@ WORKSPACE_SHELL_CAPABILITY_HELPER_REQUIRED = (
 )
 
 WORKSPACE_SHELL_CAPABILITY_HELPER_FORBIDDEN = (
+    "Cx: fret::app::ElementContextAccess<'a, App>,",
     "let button = |cx: &mut fret_ui::ElementContext<'_, App>,",
     "fn workspace_shell_editor_rail(cx: &mut fret_ui::ElementContext<'_, App>,",
 )
@@ -111,7 +112,7 @@ def check_structural_lane_source_policies(
 ) -> None:
     render_signatures = (
         "fn render(&mut self, cx: &mut AppUi<'_, '_>) -> Ui",
-        "fn render(&mut self, cx: &mut fret::AppUi<'_, '_, App>) -> fret::Ui",
+        "fn render(&mut self, cx: &mut fret::AppUi<'_, '_>) -> fret::Ui",
     )
     for path in VIEW_RUNTIME_APP_UI_ALIAS_SOURCES:
         source = read_source(path)
@@ -123,6 +124,7 @@ def check_structural_lane_source_policies(
             forbidden=[
                 "ViewCx<'_, '_, KernelApp>",
                 "ViewCx<'_, '_, App>",
+                "AppUi<'_, '_, App>",
             ],
             failures=failures,
         )

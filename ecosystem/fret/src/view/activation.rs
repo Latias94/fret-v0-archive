@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use fret_ui::action::{ActionCx, OnActivate, UiActionHost};
+use fret_ui::action::{ActionCx, OnActivate};
 
 /// Contract for app-facing widgets that expose an activation-only callback slot.
 ///
@@ -34,7 +34,7 @@ pub trait AppActivateExt: AppActivateSurface {
         )
     }
 
-    fn listen(self, f: impl Fn(&mut dyn UiActionHost, ActionCx) + 'static) -> Self {
+    fn listen(self, f: impl for<'a> Fn(&mut ActionCx<'a>) + 'static) -> Self {
         <Self as AppActivateSurface>::on_activate(self, action_listener(f))
     }
 }
@@ -49,9 +49,8 @@ where
     A: crate::TypedAction,
 {
     let action = A::action_id();
-    Arc::new(move |host, action_cx, reason| {
-        host.record_pending_command_dispatch_source(action_cx, &action, reason);
-        host.dispatch_command(Some(action_cx.window), action.clone());
+    Arc::new(move |action_cx, reason| {
+        action_cx.dispatch_command(action.clone(), reason);
     })
 }
 
@@ -61,13 +60,12 @@ where
     A::Payload: Clone,
 {
     let action = A::action_id();
-    Arc::new(move |host, action_cx, reason| {
-        host.record_pending_command_dispatch_source(action_cx, &action, reason);
-        host.record_pending_action_payload(action_cx, &action, Box::new(payload.clone()));
-        host.dispatch_command(Some(action_cx.window), action.clone());
+    Arc::new(move |action_cx, reason| {
+        action_cx.record_pending_action_payload(&action, Box::new(payload.clone()));
+        action_cx.dispatch_command(action.clone(), reason);
     })
 }
 
-pub(super) fn action_listener(f: impl Fn(&mut dyn UiActionHost, ActionCx) + 'static) -> OnActivate {
-    Arc::new(move |host, action_cx, _reason| f(host, action_cx))
+pub(super) fn action_listener(f: impl for<'a> Fn(&mut ActionCx<'a>) + 'static) -> OnActivate {
+    Arc::new(move |action_cx, _reason| f(action_cx))
 }

@@ -5,8 +5,8 @@ use serde::{Deserialize, Serialize};
 use tracing::{debug, info, warn};
 use winit::dpi::{LogicalSize, PhysicalPosition, PhysicalSize};
 
-use fret_app::App;
 use fret_core::AppWindowId;
+use fret_runtime::Application;
 
 use super::{
     WindowCreateSpec, WindowLogicalSize, WindowPhysicalPosition, WindowPosition, WinitAppDriver,
@@ -171,7 +171,7 @@ impl DevStateController {
         }
     }
 
-    pub(crate) fn install_into_app(&mut self, app: &mut App) {
+    pub(crate) fn install_into_app(&mut self, app: &mut Application) {
         if !self.enabled {
             return;
         }
@@ -185,7 +185,7 @@ impl DevStateController {
 
     pub(crate) fn sync_window_keys_from_app(
         &mut self,
-        app: &App,
+        app: &Application,
         mut is_window_alive: impl FnMut(AppWindowId) -> bool,
     ) {
         if !self.enabled {
@@ -234,7 +234,7 @@ impl DevStateController {
             .collect()
     }
 
-    pub(crate) fn export_app_state(&mut self, app: &mut App) {
+    pub(crate) fn export_app_state(&mut self, app: &mut Application) {
         if !self.enabled {
             return;
         }
@@ -260,7 +260,7 @@ impl DevStateController {
         }
     }
 
-    pub(crate) fn export_and_flush_now(&mut self, app: &mut App) {
+    pub(crate) fn export_and_flush_now(&mut self, app: &mut Application) {
         if !self.enabled {
             return;
         }
@@ -398,7 +398,7 @@ impl DevStateController {
     pub(crate) fn observe_windows(
         &mut self,
         now: Instant,
-        app: &App,
+        app: &Application,
         windows: impl IntoIterator<Item = (String, LogicalSize<f64>, Option<PhysicalPosition<i32>>)>,
     ) {
         if !self.enabled {
@@ -450,7 +450,7 @@ impl DevStateController {
         }
     }
 
-    fn flush_file(&mut self, app: &App) -> Result<(), String> {
+    fn flush_file(&mut self, app: &Application) -> Result<(), String> {
         let app_data = app
             .global::<DevStateService>()
             .map(|svc| svc.outgoing_snapshot().data)

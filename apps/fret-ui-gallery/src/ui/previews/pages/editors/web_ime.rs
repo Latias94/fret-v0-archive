@@ -179,7 +179,7 @@ pub(in crate::ui) fn preview_web_ime_harness(
         let state_for_keydown = state.clone();
         cx.key_on_key_down_focused_for(
             region_id,
-            std::sync::Arc::new(move |host, action_cx, key| {
+            std::sync::Arc::new(move |host, key| {
                 if key.modifiers.ctrl || key.modifiers.alt || key.modifiers.meta {
                     return false;
                 }
@@ -202,31 +202,29 @@ pub(in crate::ui) fn preview_web_ime_harness(
                 }
 
                 st.last = format!("KeyDown({:?})", key.key);
-                host.notify(action_cx);
-                host.request_redraw(action_cx.window);
+                host.notify();
+                host.request_redraw();
                 true
             }),
         );
 
         let state_for_text_input = state.clone();
         cx.text_input_region_on_text_input(std::sync::Arc::new(
-            move |host: &mut dyn fret_ui::action::UiActionHost,
-                  action_cx: fret_ui::action::ActionCx,
+            move |host: &mut fret_ui::action::ActionCx<'_>,
                   text: &str| {
                 let mut st = state_for_text_input.borrow_mut();
                 st.text_input_count = st.text_input_count.saturating_add(1);
                 st.last = format!("TextInput({:?})", text);
                 st.committed.push_str(text);
-                host.notify(action_cx);
-                host.request_redraw(action_cx.window);
+                host.notify();
+                host.request_redraw();
                 true
             },
         ));
 
         let state_for_ime = state.clone();
         cx.text_input_region_on_ime(std::sync::Arc::new(
-            move |host: &mut dyn fret_ui::action::UiActionHost,
-                  action_cx: fret_ui::action::ActionCx,
+            move |host: &mut fret_ui::action::ActionCx<'_>,
                   ime: &fret_core::ImeEvent| {
                 let mut st = state_for_ime.borrow_mut();
                 match ime {
@@ -264,8 +262,8 @@ pub(in crate::ui) fn preview_web_ime_harness(
                     }
                 }
 
-                host.notify(action_cx);
-                host.request_redraw(action_cx.window);
+                host.notify();
+                host.request_redraw();
                 true
             },
         ));
@@ -314,7 +312,7 @@ pub(in crate::ui) fn preview_web_ime_harness(
                                 fret_ui::element::PointerRegionProps::default(),
                                 move |cx| {
                                     cx.pointer_region_on_pointer_down(std::sync::Arc::new(
-                                        move |host, action_cx, _down| {
+                                        move |host, _down| {
                                             host.request_focus(region_id);
                                             let ok = inject_debug_beforeinput(input_type);
                                             let mut st = state.borrow_mut();
@@ -322,8 +320,8 @@ pub(in crate::ui) fn preview_web_ime_harness(
                                                 "DebugBeforeInput({input_type}, ok={})",
                                                 ok as u8
                                             );
-                                            host.notify(action_cx);
-                                            host.request_redraw(action_cx.window);
+                                            host.notify();
+                                            host.request_redraw();
                                             true
                                         },
                                     ));

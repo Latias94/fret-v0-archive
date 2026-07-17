@@ -14,7 +14,7 @@ fn container_queries_docking_demo_keeps_fixed_panel_text_on_roles() {
         "Cx:AppRenderContext<'a>,",
         "text::control_readout(cx,text)",
         "text::button_label(cx,text)",
-        "fnrender_left_panel(cx:&mutElementContext<'_,App>,theme:&Theme)->Vec<AnyElement>{",
+        "fnrender_left_panel(cx:&mutElementContext<'_>,theme:&Theme)->Vec<AnyElement>{",
         "container_query_docking_readout_text(cx,Arc::clone(&mode_text),)",
         "container_query_docking_placeholder_text(cx,\"Inputstub\")",
         "container_query_docking_readout_text(cx,\"Unregisteredpanelkind\",)",

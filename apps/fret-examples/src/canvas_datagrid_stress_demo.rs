@@ -3,7 +3,6 @@ use fret::advanced::view::AppRenderDataExt as _;
 use fret::app::AppRenderContext;
 use fret::app::text;
 use fret::app::{AppLocalStateExt as _, AppLocalStateTxnExt as _, LocalState};
-use fret_app::{App, CommandId, Effect, Model, WindowRequest};
 use fret_core::{AppWindowId, Event, Px};
 use fret_launch::{
     FnDriver, WindowCreateSpec, WinitCommandContext, WinitEventContext, WinitRenderContext,
@@ -11,6 +10,7 @@ use fret_launch::{
 };
 use fret_render::{Renderer, WgpuContext};
 use fret_runtime::PlatformCapabilities;
+use fret_runtime::{Application, CommandId, Effect, Model, WindowRequest};
 use fret_ui::declarative;
 use fret_ui::element::{
     AnyElement, ContainerProps, CrossAlign, FlexProps, LayoutStyle, Length, MainAlign,
@@ -58,7 +58,7 @@ fn parse_env_bool(key: &str) -> bool {
 }
 
 pub struct CanvasDataGridStressWindowState {
-    ui: UiTree<App>,
+    ui: UiTree,
     rows: Arc<Vec<u64>>,
     cols: Arc<Vec<u64>>,
     cell_texts: Arc<Vec<Arc<str>>>,
@@ -85,7 +85,7 @@ struct CanvasDataGridStressControlsSnapshot {
 }
 
 impl CanvasDataGridStressControls {
-    fn new(app: &mut App) -> Self {
+    fn new(app: &mut Application) -> Self {
         Self {
             variable_sizes: app
                 .models_mut()
@@ -97,10 +97,7 @@ impl CanvasDataGridStressControls {
         }
     }
 
-    fn layout_snapshot(
-        &self,
-        cx: &mut ElementContext<'_, App>,
-    ) -> CanvasDataGridStressControlsSnapshot {
+    fn layout_snapshot(&self, cx: &mut ElementContext<'_>) -> CanvasDataGridStressControlsSnapshot {
         let (variable_sizes, clamp_rows, revision): (bool, bool, u64) =
             cx.data().selector_model_layout(
                 (&self.variable_sizes, &self.clamp_rows, &self.revision),
@@ -119,7 +116,7 @@ impl CanvasDataGridStressControls {
 pub struct CanvasDataGridStressDriver;
 
 impl CanvasDataGridStressDriver {
-    fn build_ui(app: &mut App, window: AppWindowId) -> CanvasDataGridStressWindowState {
+    fn build_ui(app: &mut Application, window: AppWindowId) -> CanvasDataGridStressWindowState {
         let row_count = parse_env_usize("FRET_CANVAS_GRID_ROWS").unwrap_or(200_000);
         let col_count = parse_env_usize("FRET_CANVAS_GRID_COLS").unwrap_or(200);
 
@@ -139,7 +136,7 @@ impl CanvasDataGridStressDriver {
         let exit_after_frames = parse_env_u64("FRET_CANVAS_GRID_EXIT_AFTER_FRAMES");
         let auto_scroll = parse_env_bool("FRET_CANVAS_GRID_AUTO_SCROLL");
 
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         CanvasDataGridStressWindowState {
@@ -161,7 +158,7 @@ impl CanvasDataGridStressDriver {
 
 fn gpu_ready(
     _driver: &mut CanvasDataGridStressDriver,
-    _app: &mut App,
+    _app: &mut Application,
     _context: &WgpuContext,
     renderer: &mut Renderer,
 ) {
@@ -170,7 +167,7 @@ fn gpu_ready(
 
 fn gpu_frame_prepare(
     _driver: &mut CanvasDataGridStressDriver,
-    app: &mut App,
+    app: &mut Application,
     _window: AppWindowId,
     state: &mut CanvasDataGridStressWindowState,
     renderer_context: &WgpuContext,
@@ -259,7 +256,7 @@ fn gpu_frame_prepare(
 
 fn create_window_state(
     _driver: &mut CanvasDataGridStressDriver,
-    app: &mut App,
+    app: &mut Application,
     window: AppWindowId,
 ) -> CanvasDataGridStressWindowState {
     CanvasDataGridStressDriver::build_ui(app, window)
@@ -508,7 +505,7 @@ fn render(
 
 fn window_create_spec(
     _driver: &mut CanvasDataGridStressDriver,
-    _app: &mut App,
+    _app: &mut Application,
     _request: &fret_app::CreateWindowRequest,
 ) -> Option<WindowCreateSpec> {
     None
@@ -548,7 +545,7 @@ pub fn run() -> anyhow::Result<()> {
         })
         .try_init();
 
-    let mut app = App::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
 
     let config = WinitRunnerConfig {

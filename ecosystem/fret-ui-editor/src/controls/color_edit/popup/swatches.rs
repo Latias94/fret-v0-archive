@@ -4,10 +4,10 @@ use std::sync::Arc;
 
 use fret_core::{Axis, Color, Edges, Px};
 use fret_runtime::Model;
+use fret_ui::ElementContext;
 use fret_ui::element::{
     AnyElement, CrossAlign, FlexProps, LayoutStyle, Length, MainAlign, SizeStyle, SpacingLength,
 };
-use fret_ui::{ElementContext, UiHost};
 
 use crate::primitives::input_group::derived_test_id;
 
@@ -18,8 +18,8 @@ use super::super::{
     OnColorEditPaletteSlotDrop,
 };
 
-pub(super) fn preset_swatches<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn preset_swatches(
+    cx: &mut ElementContext<'_>,
     current: Color,
     model: Model<Color>,
     draft: Model<String>,
@@ -55,8 +55,8 @@ pub(super) fn preset_swatches<H: UiHost>(
     )
 }
 
-pub(super) fn history_swatches<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn history_swatches(
+    cx: &mut ElementContext<'_>,
     current: Color,
     model: Model<Color>,
     draft: Model<String>,
@@ -91,8 +91,8 @@ pub(super) fn history_swatches<H: UiHost>(
     )
 }
 
-fn swatch_row<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn swatch_row(
+    cx: &mut ElementContext<'_>,
     current: Color,
     model: Model<Color>,
     draft: Model<String>,

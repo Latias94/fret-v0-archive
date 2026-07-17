@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use fret_app::App;
+use fret_runtime::Application;
 use fret_diag::transport::DiagTransportKind;
 use fret_diag_protocol::{
     DevtoolsSessionAddedV1, DevtoolsSessionListV1, DevtoolsSessionRemovedV1,
@@ -13,7 +13,7 @@ use crate::{
     State, clear_regression_artifacts, is_abs_path, pack, push_log, refresh_regression_artifacts,
 };
 
-pub(crate) fn require_session_selected(app: &mut App, st: &State) -> bool {
+pub(crate) fn require_session_selected(app: &mut Application, st: &State) -> bool {
     let selected = app
         .models()
         .read(&st.selected_session_id, |v| v.clone())
@@ -30,7 +30,7 @@ pub(crate) fn require_session_selected(app: &mut App, st: &State) -> bool {
     false
 }
 
-pub(crate) fn drain_ws_messages(app: &mut App, st: &mut State) {
+pub(crate) fn drain_ws_messages(app: &mut Application, st: &mut State) {
     while let Some(msg) = st.devtools.try_recv() {
         let ty = msg.r#type.clone();
         let compact = match msg.session_id.as_deref() {
@@ -334,7 +334,7 @@ pub(crate) fn drain_ws_messages(app: &mut App, st: &mut State) {
     }
 }
 
-pub(crate) fn sync_selected_session_to_client(app: &mut App, st: &mut State) {
+pub(crate) fn sync_selected_session_to_client(app: &mut Application, st: &mut State) {
     let selected = app
         .models()
         .read(&st.selected_session_id, |v| v.clone())
@@ -389,7 +389,7 @@ pub(crate) fn sync_selected_session_to_client(app: &mut App, st: &mut State) {
     }
 }
 
-pub(crate) fn maybe_request_semantics_node_details(app: &mut App, st: &mut State) {
+pub(crate) fn maybe_request_semantics_node_details(app: &mut Application, st: &mut State) {
     if st.devtools.client().kind() != DiagTransportKind::WebSocket {
         return;
     }
@@ -509,7 +509,7 @@ fn unix_ms_now() -> u64 {
         .as_millis() as u64
 }
 
-fn ensure_session_selection_is_valid(app: &mut App, st: &mut State) {
+fn ensure_session_selection_is_valid(app: &mut Application, st: &mut State) {
     let selected = app
         .models()
         .read(&st.selected_session_id, |v| v.clone())
@@ -547,7 +547,7 @@ fn selected_session_after_session_list_refresh<'a>(
 }
 
 fn message_matches_selected_session(
-    app: &mut App,
+    app: &mut Application,
     st: &State,
     msg: &DiagTransportMessageV1,
 ) -> bool {
@@ -566,7 +566,7 @@ fn message_session_matches_selected(selected: Option<&str>, message_session: Opt
     }
 }
 
-fn maybe_start_pack_after_run(app: &mut App, st: &mut State) {
+fn maybe_start_pack_after_run(app: &mut Application, st: &mut State) {
     let pack_after = app
         .models()
         .read(&st.script_pack_after_run, |v| *v)

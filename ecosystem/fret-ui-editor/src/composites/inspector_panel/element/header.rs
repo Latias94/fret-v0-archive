@@ -2,11 +2,11 @@ use std::sync::Arc;
 
 use fret_core::{Axis, Color, Corners, Edges, Px};
 use fret_runtime::Model;
+use fret_ui::ElementContext;
 use fret_ui::element::{
     AnyElement, ContainerProps, CrossAlign, FlexProps, LayoutStyle, Length, MainAlign, SizeStyle,
     SpacingLength,
 };
-use fret_ui::{ElementContext, UiHost};
 
 use crate::primitives::EditorDensity;
 use crate::primitives::readout::editor_inspector_panel_title_text_props;
@@ -32,8 +32,8 @@ pub(super) struct InspectorPanelHeaderInput {
     pub(super) header_fg: Color,
 }
 
-pub(super) fn inspector_panel_header_element<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn inspector_panel_header_element(
+    cx: &mut ElementContext<'_>,
     input: InspectorPanelHeaderInput,
 ) -> Option<AnyElement> {
     let InspectorPanelHeaderInput {

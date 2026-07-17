@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use fret::app::prelude::*;
 use fret::style::{LayoutRefinement, Space};
+use fret_runtime::Application;
 
 const TEST_ID_ROOT: &str = "cookbook.theme_switching_basics.root";
 const TEST_ID_TOGGLE: &str = "cookbook.theme_switching_basics.toggle";
@@ -13,7 +14,7 @@ const TEST_ID_SAMPLE_CARD: &str = "cookbook.theme_switching_basics.sample_card";
 const SCHEME_LIGHT: &str = "light";
 const SCHEME_DARK: &str = "dark";
 
-fn apply_scheme(app: &mut App, scheme: &str) {
+fn apply_scheme(app: &mut Application, scheme: &str) {
     shadcn::themes::apply_shadcn_new_york(
         app,
         shadcn::themes::ShadcnBaseColor::Slate,
@@ -30,7 +31,7 @@ struct ThemeSwitchingBasicsView {
 }
 
 impl View for ThemeSwitchingBasicsView {
-    fn init(app: &mut App, window: WindowId) -> Self {
+    fn init(app: &mut Application, window: WindowId) -> Self {
         apply_scheme(app, SCHEME_LIGHT);
 
         Self {
@@ -88,10 +89,10 @@ impl View for ThemeSwitchingBasicsView {
 
         let scheme_toggle = shadcn::ToggleGroup::single(&scheme_state)
             .items([
-                shadcn::ToggleGroupItem::new(SCHEME_LIGHT, [ui::text("Light").into_element_in(cx)])
+                shadcn::ToggleGroupItem::new(SCHEME_LIGHT, [text::control_label(cx, "Light")])
                     .a11y_label("Light")
                     .test_id(TEST_ID_TOGGLE_LIGHT),
-                shadcn::ToggleGroupItem::new(SCHEME_DARK, [ui::text("Dark").into_element_in(cx)])
+                shadcn::ToggleGroupItem::new(SCHEME_DARK, [text::control_label(cx, "Dark")])
                     .a11y_label("Dark")
                     .test_id(TEST_ID_TOGGLE_DARK),
             ])

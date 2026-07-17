@@ -1,5 +1,5 @@
+use fret_ui::ElementContext;
 use fret_ui::element::AnyElement;
-use fret_ui::{ElementContext, UiHost};
 
 use super::super::drag_drop::{ColorEditDeliveredDropArgs, apply_delivered_color_drop};
 use super::super::layout::{ColorEditRootLayoutArgs, color_edit_root_layout};
@@ -13,9 +13,9 @@ use children::{ColorEditFrameChildrenArgs, color_edit_frame_children};
 use overlays::{ColorEditFrameOverlayArgs, request_color_edit_frame_overlays};
 use setup::color_edit_frame_setup;
 
-pub(super) fn color_edit_into_element_keyed<H: UiHost>(
+pub(super) fn color_edit_into_element_keyed(
     control: ColorEdit,
-    cx: &mut ElementContext<'_, H>,
+    cx: &mut ElementContext<'_>,
 ) -> AnyElement {
     let setup = color_edit_frame_setup(cx, &control);
 

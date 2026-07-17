@@ -2,11 +2,10 @@ use std::sync::{Arc, Mutex};
 
 use fret_core::{Edges, Px};
 use fret_runtime::Model;
-use fret_ui::action::ActionCx;
 use fret_ui::elements::GlobalElementId;
 use fret_ui::overlay_placement::{Align, Side};
 use fret_ui::scroll::ScrollHandle;
-use fret_ui::{ElementContext, Invalidation, Theme, UiHost};
+use fret_ui::{ElementContext, Invalidation, Theme};
 use fret_ui_kit::primitives::{combobox as kit_combobox, popper};
 use fret_ui_kit::{OverlayController, OverlayPresence, OverlayRequest};
 
@@ -28,8 +27,8 @@ use panel::{EnumSelectOverlayPanelInput, enum_select_overlay_panel};
 #[cfg(test)]
 mod tests;
 
-pub(super) fn request_overlay<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn request_overlay(
+    cx: &mut ElementContext<'_>,
     trigger_id: fret_ui::elements::GlobalElementId,
     model: Model<Option<Arc<str>>>,
     items: Arc<[EnumSelectItem]>,
@@ -143,12 +142,11 @@ pub(super) fn request_overlay<H: UiHost>(
     request.on_close_auto_focus = Some(close_focus);
     let set_reason_on_dismiss =
         kit_combobox::set_open_change_reason_on_dismiss_request(open_change_reason_for_dismiss);
-    request.dismissible_on_dismiss_request =
-        Some(Arc::new(move |host, action_cx: ActionCx, req| {
-            set_reason_on_dismiss(host, action_cx, req);
-            let _ = host.models_mut().update(&open_for_dismiss, |v| *v = false);
-            host.request_redraw(action_cx.window);
-        }));
+    request.dismissible_on_dismiss_request = Some(Arc::new(move |host, req| {
+        set_reason_on_dismiss(host, req);
+        let _ = host.update_model(&open_for_dismiss, |v| *v = false);
+        host.request_redraw();
+    }));
 
     OverlayController::request(cx, request);
 }

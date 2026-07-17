@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use fret_ui::element::{AnyElement, StackProps};
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 
 use super::super::{ChildRegionResizeXOptions, ChildRegionResizeYOptions, ChildRegionResponse};
 use super::resize::{child_region_resize_x_handle, child_region_resize_y_handle};
@@ -16,8 +16,8 @@ pub(super) struct ChildRegionResizeStackInput<'a> {
     pub(super) response: &'a mut ChildRegionResponse,
 }
 
-pub(super) fn child_region_resize_stack_element<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn child_region_resize_stack_element(
+    cx: &mut ElementContext<'_>,
     input: ChildRegionResizeStackInput<'_>,
 ) -> AnyElement {
     let ChildRegionResizeStackInput {

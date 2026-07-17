@@ -7,8 +7,8 @@ mod pending_panel_drag;
 mod pending_tabs_group_drag;
 mod viewport_capture;
 
-pub(super) fn handle_pointer_move_event<H: UiHost + 'static>(
-    cx: &mut fret_ui::managed_surface::ManagedSurfaceEventCx<'_, '_, H>,
+pub(super) fn handle_pointer_move_event(
+    cx: &mut fret_ui::managed_surface::ManagedSurfaceEventCx<'_, '_>,
     event: &fret_core::PointerEvent,
     window: AppWindowId,
 ) {

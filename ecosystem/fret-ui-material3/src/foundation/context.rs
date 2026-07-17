@@ -9,7 +9,6 @@
 
 use fret_core::{Color, LayoutDirection, Px, TextStyle};
 use fret_ui::Theme;
-use fret_ui::UiHost;
 use fret_ui::elements::ElementContext;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -85,71 +84,65 @@ pub enum MaterialIconSizeOverride {
     Custom(Px),
 }
 
-pub fn inherited_content_color_policy<H: UiHost>(
-    cx: &ElementContext<'_, H>,
-) -> Option<MaterialContentColor> {
+pub fn inherited_content_color_policy(cx: &ElementContext<'_>) -> Option<MaterialContentColor> {
     cx.provided::<MaterialContentColor>().copied()
 }
 
-pub fn inherited_content_color<H: UiHost>(cx: &ElementContext<'_, H>) -> Option<Color> {
+pub fn inherited_content_color(cx: &ElementContext<'_>) -> Option<Color> {
     match inherited_content_color_policy(cx)? {
         MaterialContentColor::UseDefault => None,
         MaterialContentColor::Custom(color) => Some(color),
     }
 }
 
-pub fn inherited_ripple_configuration<H: UiHost>(
-    cx: &ElementContext<'_, H>,
+pub fn inherited_ripple_configuration(
+    cx: &ElementContext<'_>,
 ) -> Option<MaterialRippleConfiguration> {
     cx.provided::<MaterialRippleConfiguration>().copied()
 }
 
-pub fn inherited_motion_scheme_override<H: UiHost>(
-    cx: &ElementContext<'_, H>,
+pub fn inherited_motion_scheme_override(
+    cx: &ElementContext<'_>,
 ) -> Option<MaterialMotionSchemeOverride> {
     cx.provided::<MaterialMotionSchemeOverride>().copied()
 }
 
-pub fn inherited_design_variant_override<H: UiHost>(
-    cx: &ElementContext<'_, H>,
+pub fn inherited_design_variant_override(
+    cx: &ElementContext<'_>,
 ) -> Option<MaterialDesignVariantOverride> {
     cx.provided::<MaterialDesignVariantOverride>().copied()
 }
 
-pub fn inherited_layout_direction_override<H: UiHost>(
-    cx: &ElementContext<'_, H>,
+pub fn inherited_layout_direction_override(
+    cx: &ElementContext<'_>,
 ) -> Option<MaterialLayoutDirectionOverride> {
     cx.provided::<MaterialLayoutDirectionOverride>().copied()
 }
 
-pub fn inherited_text_style_override<H: UiHost>(
-    cx: &ElementContext<'_, H>,
-) -> Option<MaterialTextStyleOverride> {
+pub fn inherited_text_style_override(cx: &ElementContext<'_>) -> Option<MaterialTextStyleOverride> {
     cx.provided::<MaterialTextStyleOverride>().cloned()
 }
 
-pub fn inherited_text_style<H: UiHost>(cx: &ElementContext<'_, H>) -> Option<TextStyle> {
+pub fn inherited_text_style(cx: &ElementContext<'_>) -> Option<TextStyle> {
     match inherited_text_style_override(cx)? {
         MaterialTextStyleOverride::UseDefault => None,
         MaterialTextStyleOverride::Custom(style) => Some(style),
     }
 }
 
-pub fn inherited_icon_size_override<H: UiHost>(
-    cx: &ElementContext<'_, H>,
-) -> Option<MaterialIconSizeOverride> {
+pub fn inherited_icon_size_override(cx: &ElementContext<'_>) -> Option<MaterialIconSizeOverride> {
     cx.provided::<MaterialIconSizeOverride>().copied()
 }
 
-pub fn inherited_icon_size<H: UiHost>(cx: &ElementContext<'_, H>) -> Option<Px> {
+pub fn inherited_icon_size(cx: &ElementContext<'_>) -> Option<Px> {
     match inherited_icon_size_override(cx)? {
         MaterialIconSizeOverride::UseDefault => None,
         MaterialIconSizeOverride::Custom(size) => Some(size),
     }
 }
 
-pub fn resolved_motion_scheme<H: UiHost>(
-    cx: &ElementContext<'_, H>,
+pub fn resolved_motion_scheme(
+    cx: &ElementContext<'_>,
     fallback: MaterialMotionScheme,
 ) -> MaterialMotionScheme {
     match inherited_motion_scheme_override(cx) {
@@ -199,8 +192,8 @@ pub fn theme_default_layout_direction(theme: &Theme) -> LayoutDirection {
     }
 }
 
-pub fn resolved_design_variant<H: UiHost>(
-    cx: &ElementContext<'_, H>,
+pub fn resolved_design_variant(
+    cx: &ElementContext<'_>,
     fallback: MaterialDesignVariant,
 ) -> MaterialDesignVariant {
     match inherited_design_variant_override(cx) {
@@ -209,8 +202,8 @@ pub fn resolved_design_variant<H: UiHost>(
     }
 }
 
-pub fn resolved_layout_direction<H: UiHost>(
-    cx: &ElementContext<'_, H>,
+pub fn resolved_layout_direction(
+    cx: &ElementContext<'_>,
     fallback: LayoutDirection,
 ) -> LayoutDirection {
     match inherited_layout_direction_override(cx) {
@@ -219,126 +212,124 @@ pub fn resolved_layout_direction<H: UiHost>(
     }
 }
 
-pub fn material_layout_direction_in_scope<H: UiHost>(
-    cx: &ElementContext<'_, H>,
-) -> LayoutDirection {
+pub fn material_layout_direction_in_scope(cx: &ElementContext<'_>) -> LayoutDirection {
     let theme = Theme::global(&*cx.app);
     resolved_layout_direction(cx, theme_default_layout_direction(theme))
 }
 
 #[track_caller]
-pub fn with_material_layout_direction_in_scope<H: UiHost, R>(
-    cx: &mut ElementContext<'_, H>,
-    f: impl FnOnce(&mut ElementContext<'_, H>, LayoutDirection) -> R,
+pub fn with_material_layout_direction_in_scope<R>(
+    cx: &mut ElementContext<'_>,
+    f: impl FnOnce(&mut ElementContext<'_>, LayoutDirection) -> R,
 ) -> R {
     let direction = material_layout_direction_in_scope(cx);
     cx.provide(direction, |cx| f(cx, direction))
 }
 
 #[track_caller]
-pub fn with_material_resolved_layout_direction<H: UiHost, R>(
-    cx: &mut ElementContext<'_, H>,
+pub fn with_material_resolved_layout_direction<R>(
+    cx: &mut ElementContext<'_>,
     fallback: LayoutDirection,
-    f: impl FnOnce(&mut ElementContext<'_, H>, LayoutDirection) -> R,
+    f: impl FnOnce(&mut ElementContext<'_>, LayoutDirection) -> R,
 ) -> R {
     let direction = resolved_layout_direction(cx, fallback);
     cx.provide(direction, |cx| f(cx, direction))
 }
 
-pub fn resolved_text_style<H: UiHost>(
-    cx: &ElementContext<'_, H>,
+pub fn resolved_text_style(
+    cx: &ElementContext<'_>,
     fallback: Option<TextStyle>,
 ) -> Option<TextStyle> {
     inherited_text_style(cx).or(fallback)
 }
 
-pub fn resolved_icon_size<H: UiHost>(cx: &ElementContext<'_, H>, fallback: Px) -> Px {
+pub fn resolved_icon_size(cx: &ElementContext<'_>, fallback: Px) -> Px {
     inherited_icon_size(cx).unwrap_or(fallback)
 }
 
 #[track_caller]
-pub fn with_material_content_color<H: UiHost, R>(
-    cx: &mut ElementContext<'_, H>,
+pub fn with_material_content_color<R>(
+    cx: &mut ElementContext<'_>,
     color: Color,
-    f: impl FnOnce(&mut ElementContext<'_, H>) -> R,
+    f: impl FnOnce(&mut ElementContext<'_>) -> R,
 ) -> R {
     with_material_content_color_policy(cx, MaterialContentColor::Custom(color), f)
 }
 
 #[track_caller]
-pub fn with_default_material_content_color<H: UiHost, R>(
-    cx: &mut ElementContext<'_, H>,
-    f: impl FnOnce(&mut ElementContext<'_, H>) -> R,
+pub fn with_default_material_content_color<R>(
+    cx: &mut ElementContext<'_>,
+    f: impl FnOnce(&mut ElementContext<'_>) -> R,
 ) -> R {
     with_material_content_color_policy(cx, MaterialContentColor::UseDefault, f)
 }
 
 #[track_caller]
-pub fn with_material_content_color_policy<H: UiHost, R>(
-    cx: &mut ElementContext<'_, H>,
+pub fn with_material_content_color_policy<R>(
+    cx: &mut ElementContext<'_>,
     policy: MaterialContentColor,
-    f: impl FnOnce(&mut ElementContext<'_, H>) -> R,
+    f: impl FnOnce(&mut ElementContext<'_>) -> R,
 ) -> R {
     cx.provide(policy, f)
 }
 
 #[track_caller]
-pub fn with_material_ripple_configuration<H: UiHost, R>(
-    cx: &mut ElementContext<'_, H>,
+pub fn with_material_ripple_configuration<R>(
+    cx: &mut ElementContext<'_>,
     config: MaterialRippleConfiguration,
-    f: impl FnOnce(&mut ElementContext<'_, H>) -> R,
+    f: impl FnOnce(&mut ElementContext<'_>) -> R,
 ) -> R {
     cx.provide(config, f)
 }
 
 #[track_caller]
-pub fn with_material_motion_scheme<H: UiHost, R>(
-    cx: &mut ElementContext<'_, H>,
+pub fn with_material_motion_scheme<R>(
+    cx: &mut ElementContext<'_>,
     scheme: MaterialMotionScheme,
-    f: impl FnOnce(&mut ElementContext<'_, H>) -> R,
+    f: impl FnOnce(&mut ElementContext<'_>) -> R,
 ) -> R {
     with_material_motion_scheme_override(cx, MaterialMotionSchemeOverride::Custom(scheme), f)
 }
 
 #[track_caller]
-pub fn with_default_material_motion_scheme<H: UiHost, R>(
-    cx: &mut ElementContext<'_, H>,
-    f: impl FnOnce(&mut ElementContext<'_, H>) -> R,
+pub fn with_default_material_motion_scheme<R>(
+    cx: &mut ElementContext<'_>,
+    f: impl FnOnce(&mut ElementContext<'_>) -> R,
 ) -> R {
     with_material_motion_scheme_override(cx, MaterialMotionSchemeOverride::UseDefault, f)
 }
 
 #[track_caller]
-pub fn with_material_motion_scheme_override<H: UiHost, R>(
-    cx: &mut ElementContext<'_, H>,
+pub fn with_material_motion_scheme_override<R>(
+    cx: &mut ElementContext<'_>,
     override_policy: MaterialMotionSchemeOverride,
-    f: impl FnOnce(&mut ElementContext<'_, H>) -> R,
+    f: impl FnOnce(&mut ElementContext<'_>) -> R,
 ) -> R {
     cx.provide(override_policy, f)
 }
 
 #[track_caller]
-pub fn with_material_design_variant<H: UiHost, R>(
-    cx: &mut ElementContext<'_, H>,
+pub fn with_material_design_variant<R>(
+    cx: &mut ElementContext<'_>,
     variant: MaterialDesignVariant,
-    f: impl FnOnce(&mut ElementContext<'_, H>) -> R,
+    f: impl FnOnce(&mut ElementContext<'_>) -> R,
 ) -> R {
     with_material_design_variant_override(cx, MaterialDesignVariantOverride::Custom(variant), f)
 }
 
 #[track_caller]
-pub fn with_default_material_design_variant<H: UiHost, R>(
-    cx: &mut ElementContext<'_, H>,
-    f: impl FnOnce(&mut ElementContext<'_, H>) -> R,
+pub fn with_default_material_design_variant<R>(
+    cx: &mut ElementContext<'_>,
+    f: impl FnOnce(&mut ElementContext<'_>) -> R,
 ) -> R {
     with_material_design_variant_override(cx, MaterialDesignVariantOverride::UseDefault, f)
 }
 
 #[track_caller]
-pub fn with_material_layout_direction<H: UiHost, R>(
-    cx: &mut ElementContext<'_, H>,
+pub fn with_material_layout_direction<R>(
+    cx: &mut ElementContext<'_>,
     direction: LayoutDirection,
-    f: impl FnOnce(&mut ElementContext<'_, H>) -> R,
+    f: impl FnOnce(&mut ElementContext<'_>) -> R,
 ) -> R {
     with_material_layout_direction_override(
         cx,
@@ -349,10 +340,10 @@ pub fn with_material_layout_direction<H: UiHost, R>(
 }
 
 #[track_caller]
-pub fn with_default_material_layout_direction<H: UiHost, R>(
-    cx: &mut ElementContext<'_, H>,
+pub fn with_default_material_layout_direction<R>(
+    cx: &mut ElementContext<'_>,
     fallback: LayoutDirection,
-    f: impl FnOnce(&mut ElementContext<'_, H>) -> R,
+    f: impl FnOnce(&mut ElementContext<'_>) -> R,
 ) -> R {
     with_material_layout_direction_override(
         cx,
@@ -363,11 +354,11 @@ pub fn with_default_material_layout_direction<H: UiHost, R>(
 }
 
 #[track_caller]
-pub fn with_material_layout_direction_override<H: UiHost, R>(
-    cx: &mut ElementContext<'_, H>,
+pub fn with_material_layout_direction_override<R>(
+    cx: &mut ElementContext<'_>,
     override_policy: MaterialLayoutDirectionOverride,
     fallback: LayoutDirection,
-    f: impl FnOnce(&mut ElementContext<'_, H>) -> R,
+    f: impl FnOnce(&mut ElementContext<'_>) -> R,
 ) -> R {
     let direction = match override_policy {
         MaterialLayoutDirectionOverride::Custom(direction) => direction,
@@ -377,62 +368,62 @@ pub fn with_material_layout_direction_override<H: UiHost, R>(
 }
 
 #[track_caller]
-pub fn with_material_design_variant_override<H: UiHost, R>(
-    cx: &mut ElementContext<'_, H>,
+pub fn with_material_design_variant_override<R>(
+    cx: &mut ElementContext<'_>,
     override_policy: MaterialDesignVariantOverride,
-    f: impl FnOnce(&mut ElementContext<'_, H>) -> R,
+    f: impl FnOnce(&mut ElementContext<'_>) -> R,
 ) -> R {
     cx.provide(override_policy, f)
 }
 
 #[track_caller]
-pub fn with_material_text_style<H: UiHost, R>(
-    cx: &mut ElementContext<'_, H>,
+pub fn with_material_text_style<R>(
+    cx: &mut ElementContext<'_>,
     style: TextStyle,
-    f: impl FnOnce(&mut ElementContext<'_, H>) -> R,
+    f: impl FnOnce(&mut ElementContext<'_>) -> R,
 ) -> R {
     with_material_text_style_override(cx, MaterialTextStyleOverride::Custom(style), f)
 }
 
 #[track_caller]
-pub fn with_default_material_text_style<H: UiHost, R>(
-    cx: &mut ElementContext<'_, H>,
-    f: impl FnOnce(&mut ElementContext<'_, H>) -> R,
+pub fn with_default_material_text_style<R>(
+    cx: &mut ElementContext<'_>,
+    f: impl FnOnce(&mut ElementContext<'_>) -> R,
 ) -> R {
     with_material_text_style_override(cx, MaterialTextStyleOverride::UseDefault, f)
 }
 
 #[track_caller]
-pub fn with_material_text_style_override<H: UiHost, R>(
-    cx: &mut ElementContext<'_, H>,
+pub fn with_material_text_style_override<R>(
+    cx: &mut ElementContext<'_>,
     override_policy: MaterialTextStyleOverride,
-    f: impl FnOnce(&mut ElementContext<'_, H>) -> R,
+    f: impl FnOnce(&mut ElementContext<'_>) -> R,
 ) -> R {
     cx.provide(override_policy, f)
 }
 
 #[track_caller]
-pub fn with_material_icon_size<H: UiHost, R>(
-    cx: &mut ElementContext<'_, H>,
+pub fn with_material_icon_size<R>(
+    cx: &mut ElementContext<'_>,
     size: Px,
-    f: impl FnOnce(&mut ElementContext<'_, H>) -> R,
+    f: impl FnOnce(&mut ElementContext<'_>) -> R,
 ) -> R {
     with_material_icon_size_override(cx, MaterialIconSizeOverride::Custom(size), f)
 }
 
 #[track_caller]
-pub fn with_default_material_icon_size<H: UiHost, R>(
-    cx: &mut ElementContext<'_, H>,
-    f: impl FnOnce(&mut ElementContext<'_, H>) -> R,
+pub fn with_default_material_icon_size<R>(
+    cx: &mut ElementContext<'_>,
+    f: impl FnOnce(&mut ElementContext<'_>) -> R,
 ) -> R {
     with_material_icon_size_override(cx, MaterialIconSizeOverride::UseDefault, f)
 }
 
 #[track_caller]
-pub fn with_material_icon_size_override<H: UiHost, R>(
-    cx: &mut ElementContext<'_, H>,
+pub fn with_material_icon_size_override<R>(
+    cx: &mut ElementContext<'_>,
     override_policy: MaterialIconSizeOverride,
-    f: impl FnOnce(&mut ElementContext<'_, H>) -> R,
+    f: impl FnOnce(&mut ElementContext<'_>) -> R,
 ) -> R {
     cx.provide(override_policy, f)
 }
@@ -441,8 +432,8 @@ pub fn with_material_icon_size_override<H: UiHost, R>(
 mod tests {
     use super::*;
 
-    use fret_app::App;
     use fret_core::{AppWindowId, Point, Px, Rect, Size, TextStyle};
+    use fret_runtime::Application;
     use fret_ui::elements::with_element_cx;
 
     fn bounds() -> Rect {
@@ -452,7 +443,7 @@ mod tests {
     #[test]
     fn content_color_inherits_masks_and_restores() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let red = Color {
             r: 1.0,
             g: 0.0,
@@ -507,7 +498,7 @@ mod tests {
     #[test]
     fn ripple_configuration_inherits_masks_and_restores() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         with_element_cx(&mut app, window, bounds(), "m3-context-ripple", |cx| {
             assert_eq!(inherited_ripple_configuration(cx), None);
@@ -542,7 +533,7 @@ mod tests {
     #[test]
     fn motion_scheme_inherits_masks_and_restores() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         with_element_cx(
             &mut app,
@@ -593,7 +584,7 @@ mod tests {
     #[test]
     fn design_variant_inherits_masks_and_restores() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         with_element_cx(
             &mut app,
@@ -648,7 +639,7 @@ mod tests {
     #[test]
     fn layout_direction_inherits_masks_and_restores() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         with_element_cx(
             &mut app,
@@ -724,7 +715,7 @@ mod tests {
     #[test]
     fn material_resolved_layout_direction_provides_core_direction_for_elements() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         with_element_cx(
             &mut app,
@@ -768,7 +759,7 @@ mod tests {
     #[test]
     fn material_layout_direction_in_scope_uses_theme_default_and_local_override() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let mut cfg =
             crate::tokens::v30::theme_config(crate::tokens::v30::TypographyOptions::default());
         cfg.numbers
@@ -801,7 +792,7 @@ mod tests {
     #[test]
     fn text_style_inherits_masks_and_restores() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let large = TextStyle {
             size: Px(42.0),
             ..TextStyle::default()
@@ -856,7 +847,7 @@ mod tests {
     #[test]
     fn icon_size_inherits_masks_and_restores() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         with_element_cx(&mut app, window, bounds(), "m3-context-icon-size", |cx| {
             assert_eq!(inherited_icon_size_override(cx), None);

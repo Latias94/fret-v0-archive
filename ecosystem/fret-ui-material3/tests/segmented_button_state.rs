@@ -8,7 +8,7 @@ use fret_core::{
     AppWindowId, Axis, DrawOrder, Paint, Point, PointerId, Px, Rect, Scene, SceneOp,
     SemanticsCheckedState, SemanticsNode, SemanticsRole, Size, UiServices,
 };
-use fret_runtime::{Model, ModelHost, PlatformCapabilities};
+use fret_runtime::{Model, PlatformCapabilities};
 use fret_ui::UiTree;
 use fret_ui::element::{FlexProps, Length};
 use fret_ui_material3::tokens::v30::{DynamicVariant, SchemeMode};
@@ -17,7 +17,7 @@ use fret_ui_material3::{SegmentedButtonItem, SegmentedButtonSet};
 mod support;
 
 use support::events::{pointer_down, pointer_move};
-use support::host::{FakeUiServices, TestHost};
+use support::host::{Application, FakeUiServices};
 use support::layout::with_padding;
 use support::theme::apply_material_theme;
 
@@ -29,8 +29,8 @@ fn bounds() -> Rect {
 }
 
 fn render_segmented(
-    ui: &mut UiTree<TestHost>,
-    app: &mut TestHost,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn UiServices,
     window: AppWindowId,
     single: Model<Arc<str>>,
@@ -74,13 +74,13 @@ fn render_segmented(
     ui.layout_all(app, services, bounds, 1.0);
 }
 
-fn paint(ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices) -> Scene {
+fn paint(ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices) -> Scene {
     let mut scene = Scene::default();
     ui.paint_all(app, services, bounds(), &mut scene, 1.0);
     scene
 }
 
-fn semantics_node<'a>(ui: &'a UiTree<TestHost>, test_id: &str) -> &'a SemanticsNode {
+fn semantics_node<'a>(ui: &'a UiTree, test_id: &str) -> &'a SemanticsNode {
     ui.semantics_snapshot()
         .and_then(|snapshot| {
             snapshot
@@ -92,8 +92,8 @@ fn semantics_node<'a>(ui: &'a UiTree<TestHost>, test_id: &str) -> &'a SemanticsN
 }
 
 fn visual_bounds_by_test_id(
-    ui: &UiTree<TestHost>,
-    app: &TestHost,
+    ui: &UiTree,
+    app: &Application,
     window: AppWindowId,
     test_id: &str,
 ) -> Rect {
@@ -163,22 +163,22 @@ fn state_layer_alphas_for_chrome(scene: &Scene, chrome: Rect) -> Vec<f32> {
 }
 
 struct SegmentedHarness {
-    app: TestHost,
+    app: Application,
     window: AppWindowId,
     services: FakeUiServices,
-    ui: UiTree<TestHost>,
+    ui: UiTree,
     single: Model<Arc<str>>,
     multi: Model<BTreeSet<Arc<str>>>,
 }
 
 fn segmented_harness() -> SegmentedHarness {
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let single = app.models_mut().insert(Arc::<str>::from("alpha"));

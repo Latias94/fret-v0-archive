@@ -30,15 +30,14 @@ macro_rules! children {
 }
 
 /// Land typed child values at the last possible moment inside wrapper-style helpers.
-pub(crate) fn collect_children<'a, H, Cx, I>(
+pub(crate) fn collect_children<'a, Cx, I>(
     cx: &mut Cx,
     children: I,
 ) -> Vec<fret_ui::element::AnyElement>
 where
-    H: fret_ui::UiHost + 'a,
-    Cx: fret_ui::ElementContextAccess<'a, H>,
+    Cx: fret_ui::ElementContextAccess<'a>,
     I: IntoIterator,
-    I::Item: crate::ui_builder::IntoUiElement<H>,
+    I::Item: crate::ui_builder::IntoUiElement,
 {
     let mut out = Vec::new();
     for child in children {
@@ -50,11 +49,10 @@ where
 /// Land one typed child through any explicit element-context access surface.
 #[doc(hidden)]
 #[track_caller]
-pub fn land_child<'a, H, Cx, T>(cx: &mut Cx, child: T) -> fret_ui::element::AnyElement
+pub fn land_child<'a, Cx, T>(cx: &mut Cx, child: T) -> fret_ui::element::AnyElement
 where
-    H: fret_ui::UiHost + 'a,
-    Cx: fret_ui::ElementContextAccess<'a, H>,
-    T: crate::ui_builder::IntoUiElement<H>,
+    Cx: fret_ui::ElementContextAccess<'a>,
+    T: crate::ui_builder::IntoUiElement,
 {
     crate::ui_builder::IntoUiElement::into_element(child, cx.elements())
 }
@@ -65,7 +63,7 @@ where
 /// The type must provide:
 /// - `fn refine_style(self, ChromeRefinement) -> Self`
 /// - `fn refine_layout(self, LayoutRefinement) -> Self`
-/// - `fn into_element(self, &mut ElementContext<'_, H>) -> AnyElement`
+/// - `fn into_element(self, &mut ElementContext<'_>) -> AnyElement`
 #[macro_export]
 macro_rules! ui_component_chrome_layout {
     ($ty:ty) => {
@@ -78,11 +76,11 @@ macro_rules! ui_component_chrome_layout {
         impl $crate::UiSupportsChrome for $ty {}
         impl $crate::UiSupportsLayout for $ty {}
 
-        impl<H: ::fret_ui::UiHost> $crate::IntoUiElement<H> for $ty {
+        impl $crate::IntoUiElement for $ty {
             #[track_caller]
             fn into_element(
                 self,
-                cx: &mut ::fret_ui::ElementContext<'_, H>,
+                cx: &mut ::fret_ui::ElementContext<'_>,
             ) -> ::fret_ui::element::AnyElement {
                 <$ty>::into_element(self, cx)
             }
@@ -95,7 +93,7 @@ macro_rules! ui_component_chrome_layout {
 ///
 /// The type must provide:
 /// - `fn refine_layout(self, LayoutRefinement) -> Self`
-/// - `fn into_element(self, &mut ElementContext<'_, H>) -> AnyElement`
+/// - `fn into_element(self, &mut ElementContext<'_>) -> AnyElement`
 #[macro_export]
 macro_rules! ui_component_layout_only {
     ($ty:ty) => {
@@ -107,11 +105,11 @@ macro_rules! ui_component_layout_only {
 
         impl $crate::UiSupportsLayout for $ty {}
 
-        impl<H: ::fret_ui::UiHost> $crate::IntoUiElement<H> for $ty {
+        impl $crate::IntoUiElement for $ty {
             #[track_caller]
             fn into_element(
                 self,
-                cx: &mut ::fret_ui::ElementContext<'_, H>,
+                cx: &mut ::fret_ui::ElementContext<'_>,
             ) -> ::fret_ui::element::AnyElement {
                 <$ty>::into_element(self, cx)
             }
@@ -161,11 +159,11 @@ macro_rules! ui_component_passthrough {
             }
         }
 
-        impl<H: ::fret_ui::UiHost> $crate::IntoUiElement<H> for $ty {
+        impl $crate::IntoUiElement for $ty {
             #[track_caller]
             fn into_element(
                 self,
-                cx: &mut ::fret_ui::ElementContext<'_, H>,
+                cx: &mut ::fret_ui::ElementContext<'_>,
             ) -> ::fret_ui::element::AnyElement {
                 <$ty>::into_element(self, cx)
             }
@@ -192,11 +190,11 @@ macro_rules! ui_component_passthrough_patch_only {
 #[macro_export]
 macro_rules! ui_component_render_once {
     ($ty:ty) => {
-        impl<H: ::fret_ui::UiHost> $crate::IntoUiElement<H> for $ty {
+        impl $crate::IntoUiElement for $ty {
             #[track_caller]
             fn into_element(
                 self,
-                cx: &mut ::fret_ui::ElementContext<'_, H>,
+                cx: &mut ::fret_ui::ElementContext<'_>,
             ) -> ::fret_ui::element::AnyElement {
                 ::fret_ui::element::RenderOnce::render_once(self, cx)
             }
@@ -331,15 +329,15 @@ pub mod prelude {
     pub use fret_core::{AppWindowId, Px, TextOverflow, TextWrap, UiServices};
     pub use fret_runtime::{ActionId, CommandId, Model, TypedAction};
     pub use fret_ui::element::{AnyElement, AnyElementIterExt as _, TextProps};
-    pub use fret_ui::{ElementContext, Invalidation, Theme, UiHost, UiTree};
+    pub use fret_ui::{ElementContext, Invalidation, Theme, UiTree};
 }
 
 /// Attempts to handle a window-scoped command that targets `fret-ui-kit` overlay substrates.
 ///
 /// This is intended to be called by app drivers after `UiTree::dispatch_command` returns `false`.
-pub fn try_handle_window_overlays_command<H: fret_ui::UiHost>(
-    ui: &mut fret_ui::UiTree<H>,
-    app: &mut H,
+pub fn try_handle_window_overlays_command(
+    ui: &mut fret_ui::UiTree,
+    app: &mut fret_runtime::Application,
     window: fret_core::AppWindowId,
     command: &fret_runtime::CommandId,
 ) -> bool {
@@ -367,9 +365,9 @@ mod ui_component_macro_tests {
             self
         }
 
-        fn into_element<H: fret_ui::UiHost>(
+        fn into_element(
             self,
-            cx: &mut fret_ui::ElementContext<'_, H>,
+            cx: &mut fret_ui::ElementContext<'_>,
         ) -> fret_ui::element::AnyElement {
             cx.text_props(TextProps::new("dummy"))
         }
@@ -379,9 +377,7 @@ mod ui_component_macro_tests {
 
     #[test]
     fn ui_component_chrome_layout_macro_compiles() {
-        fn assert_traits<
-            T: UiPatchTarget + UiSupportsChrome + UiSupportsLayout + IntoUiElement<fret_app::App>,
-        >() {
+        fn assert_traits<T: UiPatchTarget + UiSupportsChrome + UiSupportsLayout + IntoUiElement>() {
         }
         assert_traits::<DummyComponent>();
     }
@@ -390,10 +386,7 @@ mod ui_component_macro_tests {
     struct DummyRenderOnceComponent;
 
     impl fret_ui::element::RenderOnce for DummyRenderOnceComponent {
-        fn render_once<H: fret_ui::UiHost>(
-            self,
-            cx: &mut fret_ui::ElementContext<'_, H>,
-        ) -> fret_ui::element::AnyElement {
+        fn render_once(self, cx: &mut fret_ui::ElementContext<'_>) -> fret_ui::element::AnyElement {
             cx.text_props(TextProps::new("dummy-render-once"))
         }
     }
@@ -402,7 +395,7 @@ mod ui_component_macro_tests {
 
     #[test]
     fn ui_component_render_once_macro_compiles() {
-        fn assert_into_element<T: IntoUiElement<fret_app::App>>() {}
+        fn assert_into_element<T: IntoUiElement>() {}
         assert_into_element::<DummyRenderOnceComponent>();
     }
 }
@@ -528,7 +521,7 @@ mod source_policy_tests {
         assert!(!UI_BUILDER_RS.contains("trait UiIntoElement"));
         assert!(!UI_BUILDER_RS.contains("T: UiIntoElement"));
         assert!(!UI_BUILDER_RS.contains("UiIntoElement::into_element"));
-        assert!(UI_BUILDER_RS.contains("impl<H: UiHost> IntoUiElement<H> for AnyElement"));
+        assert!(UI_BUILDER_RS.contains("impl IntoUiElement for AnyElement"));
     }
 
     #[test]
@@ -536,9 +529,7 @@ mod source_policy_tests {
         let tests_start = LIB_RS.find("#[cfg(test)]").unwrap_or(LIB_RS.len());
         let public_surface = &LIB_RS[..tests_start];
         assert!(!public_surface.contains("impl $crate::ui_builder::UiIntoElement for $ty"));
-        assert!(
-            public_surface.contains("impl<H: ::fret_ui::UiHost> $crate::IntoUiElement<H> for $ty")
-        );
+        assert!(public_surface.contains("impl $crate::IntoUiElement for $ty"));
         assert!(public_surface.contains("macro_rules! ui_component_render_once"));
         assert!(!public_surface.contains("macro_rules! ui_into_element_render_once"));
     }
@@ -548,13 +539,13 @@ mod source_policy_tests {
         assert!(!UI_RS.contains("trait UiChildIntoElement"));
         assert!(!IMUI_RS.contains("UiChildIntoElement"));
         assert!(!IMUI_FACADE_SUPPORT_RS.contains("UiChildIntoElement"));
-        assert!(UI_RS.contains("I::Item: IntoUiElement<H>"));
+        assert!(UI_RS.contains("I::Item: IntoUiElement"));
         assert!(UI_RS.contains("crate::land_child(cx, child)"));
         assert!(
             LIB_RS.contains("crate::ui_builder::IntoUiElement::into_element(child, cx.elements())")
         );
         assert!(IMUI_FACADE_SUPPORT_RS.contains("pub use ui_writer::UiWriterUiKitExt;"));
-        assert!(IMUI_FACADE_SUPPORT_UI_WRITER_RS.contains("B: IntoUiElement<H>"));
+        assert!(IMUI_FACADE_SUPPORT_UI_WRITER_RS.contains("B: IntoUiElement"));
     }
 
     #[test]
@@ -566,8 +557,8 @@ mod source_policy_tests {
             !public_surface.contains("UiIntoElement"),
             "ui.rs production surface should not depend on UiIntoElement"
         );
-        assert!(public_surface.contains("IntoUiElement<H> for TextBox"));
-        assert!(public_surface.contains("IntoUiElement<H> for RawTextBox"));
+        assert!(public_surface.contains("IntoUiElement for TextBox"));
+        assert!(public_surface.contains("IntoUiElement for RawTextBox"));
     }
 
     #[test]
@@ -614,9 +605,9 @@ mod source_policy_tests {
             !public_surface.contains("UiIntoElement"),
             "declarative/semantics.rs production surface should not depend on UiIntoElement"
         );
-        assert!(public_surface.contains("IntoUiElement<H> for UiElementWithTestId<T>"));
-        assert!(public_surface.contains("IntoUiElement<H> for UiElementWithA11y<T>"));
-        assert!(public_surface.contains("IntoUiElement<H> for UiElementWithKeyContext<T>"));
+        assert!(public_surface.contains("IntoUiElement for UiElementWithTestId<T>"));
+        assert!(public_surface.contains("IntoUiElement for UiElementWithA11y<T>"));
+        assert!(public_surface.contains("IntoUiElement for UiElementWithKeyContext<T>"));
         assert!(public_surface.contains("pub trait UiElementTestIdExt: Sized"));
         assert!(public_surface.contains("pub trait UiElementA11yExt: Sized"));
         assert!(public_surface.contains("pub trait UiElementKeyContextExt: Sized"));
@@ -742,7 +733,7 @@ mod source_policy_tests {
             ),
         ] {
             assert!(
-                source.contains("IntoUiElement<"),
+                source.contains("IntoUiElement"),
                 "{label} should accept typed child values on the public wrapper surface"
             );
             assert!(
@@ -762,35 +753,35 @@ mod source_policy_tests {
             (
                 "primitives/alert_dialog.rs",
                 PRIMITIVES_ALERT_DIALOG_RS,
-                "pub fn alert_dialog_modal_barrier<H: UiHost, I, T>(",
+                "pub fn alert_dialog_modal_barrier<I, T>(",
                 "collect_children(cx, children)",
                 "children: impl IntoIterator<Item = AnyElement>",
             ),
             (
                 "primitives/dialog.rs",
                 PRIMITIVES_DIALOG_RS,
-                "pub fn modal_barrier<H: UiHost, I, T>(",
+                "pub fn modal_barrier<I, T>(",
                 "let children = collect_children(cx, children);",
                 "children: impl IntoIterator<Item = AnyElement>",
             ),
             (
                 "primitives/popover.rs",
                 PRIMITIVES_POPOVER_RS,
-                "pub fn popover_dialog_wrapper<H: UiHost, I, T>(",
+                "pub fn popover_dialog_wrapper<I, T>(",
                 "collect_children(cx, items)",
                 "children: impl IntoIterator<Item = AnyElement>",
             ),
             (
                 "primitives/select.rs",
                 PRIMITIVES_SELECT_RS,
-                "pub fn select_modal_barrier<H: UiHost, I, T>(",
+                "pub fn select_modal_barrier<I, T>(",
                 "collect_children(cx, barrier_children)",
                 "children: impl IntoIterator<Item = AnyElement>",
             ),
             (
                 "primitives/tooltip.rs",
                 PRIMITIVES_TOOLTIP_RS,
-                "pub fn request<H: UiHost, I, T>(",
+                "pub fn request<I, T>(",
                 "collect_children(cx, children)",
                 "children: impl IntoIterator<Item = AnyElement>",
             ),
@@ -800,8 +791,8 @@ mod source_policy_tests {
                 "{label} should expose typed child wrappers where an ElementContext is available"
             );
             assert!(
-                source.contains("IntoUiElement<H>"),
-                "{label} should accept typed child values on wrapper helpers"
+                source.contains("IntoUiElement"),
+                "{label} should accept canonical typed child values on wrapper helpers"
             );
             assert!(
                 source.contains(landing_snippet),

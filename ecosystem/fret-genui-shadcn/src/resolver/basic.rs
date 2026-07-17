@@ -1,15 +1,15 @@
+use fret_ui::ElementContext;
 use fret_ui::action::OnActivate;
 use fret_ui::element::AnyElement;
-use fret_ui::{ElementContext, UiHost};
 use fret_ui_kit::IntoUiElement;
 use fret_ui_shadcn::facade as shadcn;
 
 use super::ShadcnResolver;
 
 impl ShadcnResolver {
-    pub(super) fn render_card<H: UiHost>(
+    pub(super) fn render_card(
         &mut self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         resolved_props: &serde_json::Map<String, serde_json::Value>,
         children: Vec<AnyElement>,
     ) -> AnyElement {
@@ -35,33 +35,33 @@ impl ShadcnResolver {
         }
     }
 
-    pub(super) fn render_card_header<H: UiHost>(
+    pub(super) fn render_card_header(
         &mut self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         children: Vec<AnyElement>,
     ) -> AnyElement {
         shadcn::CardHeader::new(children).into_element(cx)
     }
 
-    pub(super) fn render_card_content<H: UiHost>(
+    pub(super) fn render_card_content(
         &mut self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         children: Vec<AnyElement>,
     ) -> AnyElement {
         shadcn::CardContent::new(children).into_element(cx)
     }
 
-    pub(super) fn render_card_footer<H: UiHost>(
+    pub(super) fn render_card_footer(
         &mut self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         children: Vec<AnyElement>,
     ) -> AnyElement {
         shadcn::CardFooter::new(children).into_element(cx)
     }
 
-    pub(super) fn render_card_title<H: UiHost>(
+    pub(super) fn render_card_title(
         &mut self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         resolved_props: &serde_json::Map<String, serde_json::Value>,
     ) -> AnyElement {
         let text = Self::json_to_label(
@@ -72,9 +72,9 @@ impl ShadcnResolver {
         shadcn::CardTitle::new(text).into_element(cx)
     }
 
-    pub(super) fn render_card_description<H: UiHost>(
+    pub(super) fn render_card_description(
         &mut self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         resolved_props: &serde_json::Map<String, serde_json::Value>,
     ) -> AnyElement {
         let text = Self::json_to_label(
@@ -85,9 +85,9 @@ impl ShadcnResolver {
         shadcn::CardDescription::new(text).into_element(cx)
     }
 
-    pub(super) fn render_text<H: UiHost>(
+    pub(super) fn render_text(
         &mut self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         resolved_props: &serde_json::Map<String, serde_json::Value>,
     ) -> AnyElement {
         let text = Self::json_to_label(
@@ -119,9 +119,9 @@ impl ShadcnResolver {
         }
     }
 
-    pub(super) fn render_vstack<H: UiHost>(
+    pub(super) fn render_vstack(
         &mut self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         resolved_props: &serde_json::Map<String, serde_json::Value>,
         children: Vec<AnyElement>,
     ) -> AnyElement {
@@ -192,9 +192,9 @@ impl ShadcnResolver {
         v.into_element(cx)
     }
 
-    pub(super) fn render_hstack<H: UiHost>(
+    pub(super) fn render_hstack(
         &mut self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         resolved_props: &serde_json::Map<String, serde_json::Value>,
         children: Vec<AnyElement>,
     ) -> AnyElement {
@@ -265,9 +265,9 @@ impl ShadcnResolver {
         h.into_element(cx)
     }
 
-    pub(super) fn render_box<H: UiHost>(
+    pub(super) fn render_box(
         &mut self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         resolved_props: &serde_json::Map<String, serde_json::Value>,
         children: Vec<AnyElement>,
     ) -> AnyElement {
@@ -316,9 +316,9 @@ impl ShadcnResolver {
         b.into_element(cx)
     }
 
-    pub(super) fn render_separator<H: UiHost>(
+    pub(super) fn render_separator(
         &mut self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         resolved_props: &serde_json::Map<String, serde_json::Value>,
     ) -> AnyElement {
         let orientation = resolved_props
@@ -341,9 +341,9 @@ impl ShadcnResolver {
             .into_element(cx)
     }
 
-    pub(super) fn render_scroll_area<H: UiHost>(
+    pub(super) fn render_scroll_area(
         &mut self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         resolved_props: &serde_json::Map<String, serde_json::Value>,
         children: Vec<AnyElement>,
     ) -> AnyElement {
@@ -368,9 +368,9 @@ impl ShadcnResolver {
             .into_element(cx)
     }
 
-    pub(super) fn render_button<H: UiHost>(
+    pub(super) fn render_button(
         &mut self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         element: &fret_genui_core::spec::ElementV1,
         resolved_props: &serde_json::Map<String, serde_json::Value>,
         children: Vec<AnyElement>,
@@ -450,9 +450,9 @@ impl ShadcnResolver {
         button.into_element(cx)
     }
 
-    pub(super) fn render_badge<H: UiHost>(
+    pub(super) fn render_badge(
         &mut self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         resolved_props: &serde_json::Map<String, serde_json::Value>,
         children: Vec<AnyElement>,
     ) -> AnyElement {

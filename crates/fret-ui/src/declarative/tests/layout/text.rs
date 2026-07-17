@@ -5,7 +5,7 @@ fn nowrap_text_measurement_reuses_node_cache_for_same_fingerprint() {
     use crate::layout_constraints::{AvailableSpace, LayoutConstraints, LayoutSize};
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -155,7 +155,7 @@ fn text_word_wrap_uses_near_zero_wrap_width_under_min_content_constraints() {
     }
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -277,7 +277,7 @@ fn text_word_wrap_treats_zero_available_width_as_unknown_for_intrinsic_measureme
     }
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -399,7 +399,7 @@ fn text_word_wrap_fill_width_treats_zero_available_width_as_unknown_for_intrinsi
     }
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -537,7 +537,7 @@ fn horizontal_flex_row_tracks_wrapped_text_height() {
     }
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -702,7 +702,7 @@ fn max_width_container_constrains_wrapped_text_children() {
     }
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -876,7 +876,7 @@ fn text_word_wrap_does_not_wrap_to_single_glyph_width_under_items_start_probe_la
     }
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -1015,7 +1015,7 @@ fn text_measurement_and_paint_agree_on_wrap_width_in_a_column() {
     }
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -1179,7 +1179,7 @@ fn text_measurement_and_paint_agree_on_wrap_width_in_max_width_row() {
     }
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -1382,7 +1382,7 @@ fn text_measurement_and_paint_agree_on_overflow_and_scale_factor() {
     }
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);

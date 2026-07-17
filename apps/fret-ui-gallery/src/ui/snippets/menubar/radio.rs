@@ -30,10 +30,8 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                 shadcn::MenubarRadioGroup::from_value(state_now.profile.clone())
                     .on_value_change({
                         let state = state.clone();
-                        move |host, _action_cx, value| {
-                            let _ = host
-                                .models_mut()
-                                .update(&state, |st| st.profile = Some(value));
+                        move |host, value| {
+                            let _ = host.update_model(&state, |st| st.profile = Some(value));
                         }
                     })
                     .item(
@@ -72,10 +70,8 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                 shadcn::MenubarRadioGroup::from_value(state_now.theme.clone())
                     .on_value_change({
                         let state = state.clone();
-                        move |host, _action_cx, value| {
-                            let _ = host
-                                .models_mut()
-                                .update(&state, |st| st.theme = Some(value));
+                        move |host, value| {
+                            let _ = host.update_model(&state, |st| st.theme = Some(value));
                         }
                     })
                     .item(

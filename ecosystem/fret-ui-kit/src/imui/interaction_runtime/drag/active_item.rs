@@ -1,9 +1,7 @@
 use fret_core::MouseButton;
-use fret_ui::action::UiActionHostExt as _;
 
 pub(in crate::imui) fn mark_active_item_on_left_pointer_down(
-    host: &mut dyn fret_ui::action::UiPointerActionHost,
-    acx: fret_ui::action::ActionCx,
+    action_cx: &mut fret_ui::action::PointerActionCx<'_>,
     button: MouseButton,
     active_item_model: &fret_runtime::Model<super::super::ImUiActiveItemState>,
     request_focus: bool,
@@ -12,42 +10,41 @@ pub(in crate::imui) fn mark_active_item_on_left_pointer_down(
         return;
     }
     if request_focus {
-        host.request_focus(acx.target);
+        action_cx.request_focus_self();
     }
-    mark_active_item_for_target(host, acx, active_item_model);
-    host.notify(acx);
+    mark_active_item_for_target(action_cx, active_item_model);
+    action_cx.notify();
 }
 
 pub(in crate::imui) fn clear_active_item_on_left_pointer_up(
-    host: &mut dyn fret_ui::action::UiPointerActionHost,
-    acx: fret_ui::action::ActionCx,
+    action_cx: &mut fret_ui::action::PointerActionCx<'_>,
     button: MouseButton,
     active_item_model: &fret_runtime::Model<super::super::ImUiActiveItemState>,
 ) {
     if button != MouseButton::Left {
         return;
     }
-    clear_active_item_for_target(host, acx, active_item_model);
-    host.notify(acx);
+    clear_active_item_for_target(action_cx, active_item_model);
+    action_cx.notify();
 }
 
 pub(super) fn mark_active_item_for_target(
-    host: &mut dyn fret_ui::action::UiPointerActionHost,
-    acx: fret_ui::action::ActionCx,
+    action_cx: &mut fret_ui::action::PointerActionCx<'_>,
     active_item_model: &fret_runtime::Model<super::super::ImUiActiveItemState>,
 ) {
-    let _ = host.update_model(active_item_model, |st| {
-        st.active = Some(acx.target);
+    let target = action_cx.target();
+    let _ = action_cx.update_model(active_item_model, |st| {
+        st.active = Some(target);
     });
 }
 
 pub(super) fn clear_active_item_for_target(
-    host: &mut dyn fret_ui::action::UiPointerActionHost,
-    acx: fret_ui::action::ActionCx,
+    action_cx: &mut fret_ui::action::PointerActionCx<'_>,
     active_item_model: &fret_runtime::Model<super::super::ImUiActiveItemState>,
 ) {
-    let _ = host.update_model(active_item_model, |st| {
-        if st.active == Some(acx.target) {
+    let target = action_cx.target();
+    let _ = action_cx.update_model(active_item_model, |st| {
+        if st.active == Some(target) {
             st.active = None;
         }
     });

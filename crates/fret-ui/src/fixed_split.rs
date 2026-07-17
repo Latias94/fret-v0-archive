@@ -1,7 +1,7 @@
 use fret_core::{Axis, NodeId, Px, Rect, Size};
 
+use crate::UiTree;
 use crate::widget::{LayoutCx, Widget};
-use crate::{UiHost, UiTree};
 
 /// A minimal retained split container that lays out exactly two children along an axis.
 ///
@@ -37,13 +37,13 @@ impl FixedSplit {
     }
 
     /// Create a split node without attaching children.
-    pub fn create_node<H: UiHost>(ui: &mut UiTree<H>, split: FixedSplit) -> NodeId {
+    pub fn create_node(ui: &mut UiTree, split: FixedSplit) -> NodeId {
         ui.create_node(split)
     }
 
     /// Create a split node and attach two children in order.
-    pub fn create_node_with_children<H: UiHost>(
-        ui: &mut UiTree<H>,
+    pub fn create_node_with_children(
+        ui: &mut UiTree,
         split: FixedSplit,
         first: NodeId,
         second: NodeId,
@@ -55,8 +55,8 @@ impl FixedSplit {
     }
 }
 
-impl<H: UiHost> Widget<H> for FixedSplit {
-    fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+impl Widget for FixedSplit {
+    fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
         if cx.children.is_empty() {
             return cx.available;
         }

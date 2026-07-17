@@ -5,7 +5,7 @@ use fret_ui::action::OnActivate;
 use fret_ui::element::{
     AnyElement, ContainerProps, LayoutStyle, Length, PressableA11y, PressableProps, SizeStyle,
 };
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 use fret_ui_kit::ColorRef;
 
 use crate::primitives::EditorDensity;
@@ -15,8 +15,8 @@ use crate::primitives::visuals::{editor_icon_button_bg, editor_icon_button_borde
 
 use super::editor_input_group_segment;
 
-pub(crate) fn editor_icon_button_segment<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(crate) fn editor_icon_button_segment(
+    cx: &mut ElementContext<'_>,
     density: EditorDensity,
     enabled_for_paint: bool,
     a11y_label: Arc<str>,
@@ -83,8 +83,8 @@ pub(crate) fn editor_icon_button_segment<H: UiHost>(
     el
 }
 
-pub(crate) fn editor_clear_button_segment<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(crate) fn editor_clear_button_segment(
+    cx: &mut ElementContext<'_>,
     density: EditorDensity,
     enabled_for_paint: bool,
     a11y_label: Arc<str>,
@@ -103,8 +103,8 @@ pub(crate) fn editor_clear_button_segment<H: UiHost>(
     )
 }
 
-pub(crate) fn editor_clear_button_segment_multiline<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(crate) fn editor_clear_button_segment_multiline(
+    cx: &mut ElementContext<'_>,
     density: EditorDensity,
     chrome: ResolvedEditorFrameChrome,
     enabled_for_paint: bool,
@@ -142,8 +142,8 @@ pub(crate) fn editor_clear_button_segment_multiline<H: UiHost>(
     )
 }
 
-pub(crate) fn editor_icon_segment<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(crate) fn editor_icon_segment(
+    cx: &mut ElementContext<'_>,
     density: EditorDensity,
     icon: fret_icons::IconId,
     icon_size: Option<Px>,

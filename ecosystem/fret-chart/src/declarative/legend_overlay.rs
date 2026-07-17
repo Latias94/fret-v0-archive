@@ -99,147 +99,144 @@ pub(crate) fn legend_overlay_tool(
 ) -> CanvasToolEntry {
     let legend_state_down = legend_state.clone();
     let engine_down = engine.clone();
-    let on_pointer_down: OnCanvasToolPointerDown =
-        Arc::new(move |host, action_cx, _tool_cx, down| {
-            let Ok(mut st) = legend_state_down.lock() else {
-                return CanvasToolDownResult::unhandled();
-            };
-            st.last_pointer_pos = Some(down.position);
-            let selector = st.selector_at(down.position);
-            let series = st.series_at(down.position);
-            let in_panel = st.panel_rect.is_some_and(|r| r.contains(down.position));
-            let anchor = st.anchor;
-            drop(st);
+    let on_pointer_down: OnCanvasToolPointerDown = Arc::new(move |host, _tool_cx, down| {
+        let Ok(mut st) = legend_state_down.lock() else {
+            return CanvasToolDownResult::unhandled();
+        };
+        st.last_pointer_pos = Some(down.position);
+        let selector = st.selector_at(down.position);
+        let series = st.series_at(down.position);
+        let in_panel = st.panel_rect.is_some_and(|r| r.contains(down.position));
+        let anchor = st.anchor;
+        drop(st);
 
-            if down.button == MouseButton::Right && in_panel {
-                let _ = host.models_mut().update(&engine_down, |engine| {
-                    let updates = crate::legend_logic::legend_reset_updates(engine.model());
-                    if !updates.is_empty() {
-                        engine.apply_action(Action::SetSeriesVisibility { updates });
-                    }
-                });
-                if let Ok(mut st) = legend_state_down.lock() {
-                    st.anchor = None;
+        if down.button == MouseButton::Right && in_panel {
+            let _ = host.update_model(&engine_down, |engine| {
+                let updates = crate::legend_logic::legend_reset_updates(engine.model());
+                if !updates.is_empty() {
+                    engine.apply_action(Action::SetSeriesVisibility { updates });
                 }
-                host.request_focus(action_cx.target);
-                return CanvasToolDownResult::handled();
+            });
+            if let Ok(mut st) = legend_state_down.lock() {
+                st.anchor = None;
             }
+            host.request_focus_self();
+            return CanvasToolDownResult::handled();
+        }
 
-            if down.button != MouseButton::Left {
-                return CanvasToolDownResult::unhandled();
-            }
+        if down.button != MouseButton::Left {
+            return CanvasToolDownResult::unhandled();
+        }
 
-            if let Some(action) = selector {
-                let _ = host.models_mut().update(&engine_down, |engine| {
-                    let model = engine.model();
-                    let updates = match action {
-                        LegendSelectorAction::All => {
-                            crate::legend_logic::legend_select_all_updates(model)
-                        }
-                        LegendSelectorAction::None => {
-                            crate::legend_logic::legend_select_none_updates(model)
-                        }
-                        LegendSelectorAction::Invert => {
-                            crate::legend_logic::legend_invert_updates(model)
-                        }
-                    };
-                    if !updates.is_empty() {
-                        engine.apply_action(Action::SetSeriesVisibility { updates });
-                    }
-                });
-
-                if let Ok(mut st) = legend_state_down.lock() {
-                    st.anchor = None;
-                    st.hover_series = None;
-                    st.hover_selector = Some(action);
-                }
-                host.request_focus(action_cx.target);
-                return CanvasToolDownResult::handled();
-            }
-
-            let Some(series) = series else {
-                return CanvasToolDownResult::unhandled();
-            };
-
-            let mods = down.modifiers;
-            let _ = host.models_mut().update(&engine_down, |engine| {
+        if let Some(action) = selector {
+            let _ = host.update_model(&engine_down, |engine| {
                 let model = engine.model();
-                if down.click_count >= 2 {
-                    let updates = crate::legend_logic::legend_double_click_updates(model, series);
-                    if !updates.is_empty() {
-                        engine.apply_action(Action::SetSeriesVisibility { updates });
+                let updates = match action {
+                    LegendSelectorAction::All => {
+                        crate::legend_logic::legend_select_all_updates(model)
                     }
-                    return;
-                }
-
-                if mods.shift
-                    && let Some(anchor) = anchor
-                {
-                    let updates = crate::legend_logic::legend_shift_range_toggle_updates(
-                        model, anchor, series,
-                    );
-                    if !updates.is_empty() {
-                        engine.apply_action(Action::SetSeriesVisibility { updates });
+                    LegendSelectorAction::None => {
+                        crate::legend_logic::legend_select_none_updates(model)
                     }
-                    return;
+                    LegendSelectorAction::Invert => {
+                        crate::legend_logic::legend_invert_updates(model)
+                    }
+                };
+                if !updates.is_empty() {
+                    engine.apply_action(Action::SetSeriesVisibility { updates });
                 }
-
-                let visible = model.series.get(&series).map(|s| s.visible).unwrap_or(true);
-                engine.apply_action(Action::SetSeriesVisible {
-                    series,
-                    visible: !visible,
-                });
             });
 
             if let Ok(mut st) = legend_state_down.lock() {
-                st.anchor = Some(series);
-                st.hover_series = Some(series);
-                st.hover_selector = None;
+                st.anchor = None;
+                st.hover_series = None;
+                st.hover_selector = Some(action);
+            }
+            host.request_focus_self();
+            return CanvasToolDownResult::handled();
+        }
+
+        let Some(series) = series else {
+            return CanvasToolDownResult::unhandled();
+        };
+
+        let mods = down.modifiers;
+        let _ = host.update_model(&engine_down, |engine| {
+            let model = engine.model();
+            if down.click_count >= 2 {
+                let updates = crate::legend_logic::legend_double_click_updates(model, series);
+                if !updates.is_empty() {
+                    engine.apply_action(Action::SetSeriesVisibility { updates });
+                }
+                return;
             }
 
-            host.request_focus(action_cx.target);
-            CanvasToolDownResult::handled()
+            if mods.shift
+                && let Some(anchor) = anchor
+            {
+                let updates =
+                    crate::legend_logic::legend_shift_range_toggle_updates(model, anchor, series);
+                if !updates.is_empty() {
+                    engine.apply_action(Action::SetSeriesVisibility { updates });
+                }
+                return;
+            }
+
+            let visible = model.series.get(&series).map(|s| s.visible).unwrap_or(true);
+            engine.apply_action(Action::SetSeriesVisible {
+                series,
+                visible: !visible,
+            });
         });
+
+        if let Ok(mut st) = legend_state_down.lock() {
+            st.anchor = Some(series);
+            st.hover_series = Some(series);
+            st.hover_selector = None;
+        }
+
+        host.request_focus_self();
+        CanvasToolDownResult::handled()
+    });
 
     let legend_state_move = legend_state.clone();
-    let on_pointer_move: OnCanvasToolPointerMove =
-        Arc::new(move |host, action_cx, _tool_cx, mv| {
-            let Ok(mut st) = legend_state_move.lock() else {
-                return false;
-            };
-            st.last_pointer_pos = Some(mv.position);
+    let on_pointer_move: OnCanvasToolPointerMove = Arc::new(move |host, _tool_cx, mv| {
+        let Ok(mut st) = legend_state_move.lock() else {
+            return false;
+        };
+        st.last_pointer_pos = Some(mv.position);
 
-            let in_panel = st.panel_rect.is_some_and(|r| r.contains(mv.position));
-            if !in_panel {
-                let changed = st.hover_series.is_some() || st.hover_selector.is_some();
-                st.hover_series = None;
-                st.hover_selector = None;
-                drop(st);
-
-                host.set_cursor_icon(CursorIcon::Default);
-                if changed {
-                    host.request_redraw(action_cx.window);
-                }
-                return false;
-            }
-
-            let selector = st.selector_at(mv.position);
-            let series = if selector.is_some() {
-                None
-            } else {
-                st.series_at(mv.position)
-            };
-            st.hover_series = series;
-            st.hover_selector = selector;
+        let in_panel = st.panel_rect.is_some_and(|r| r.contains(mv.position));
+        if !in_panel {
+            let changed = st.hover_series.is_some() || st.hover_selector.is_some();
+            st.hover_series = None;
+            st.hover_selector = None;
             drop(st);
 
-            host.set_cursor_icon(CursorIcon::Pointer);
-            host.request_redraw(action_cx.window);
-            true
-        });
+            host.set_cursor_icon(CursorIcon::Default);
+            if changed {
+                host.request_redraw();
+            }
+            return false;
+        }
+
+        let selector = st.selector_at(mv.position);
+        let series = if selector.is_some() {
+            None
+        } else {
+            st.series_at(mv.position)
+        };
+        st.hover_series = series;
+        st.hover_selector = selector;
+        drop(st);
+
+        host.set_cursor_icon(CursorIcon::Pointer);
+        host.request_redraw();
+        true
+    });
 
     let legend_state_wheel = legend_state.clone();
-    let on_wheel: OnCanvasToolWheel = Arc::new(move |host, action_cx, _tool_cx, wheel| {
+    let on_wheel: OnCanvasToolWheel = Arc::new(move |host, _tool_cx, wheel| {
         let Ok(mut st) = legend_state_wheel.lock() else {
             return false;
         };
@@ -249,7 +246,7 @@ pub(crate) fn legend_overlay_tool(
         let changed = st.apply_wheel_scroll(wheel.delta.y);
         drop(st);
         if changed {
-            host.request_redraw(action_cx.window);
+            host.request_redraw();
         }
         changed
     });

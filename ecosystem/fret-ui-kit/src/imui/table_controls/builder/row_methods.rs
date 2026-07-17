@@ -1,11 +1,9 @@
 use std::sync::Arc;
 
-use fret_ui::UiHost;
-
 use super::{BuiltTableCell, BuiltTableRow, ImUiTable, ImUiTableRow, test_ids};
 use crate::imui::TableRowOptions;
 
-impl<'cx, 'a, H: UiHost> ImUiTable<'cx, 'a, H> {
+impl<'cx, 'a, H> ImUiTable<'cx, 'a, H> {
     pub fn row(
         &mut self,
         key: impl Into<Arc<str>>,
@@ -32,6 +30,7 @@ impl<'cx, 'a, H: UiHost> ImUiTable<'cx, 'a, H> {
                 cells: &mut cells,
                 row_test_id: row_test_id.clone(),
                 build_focus,
+                _host: std::marker::PhantomData,
             };
             f(&mut row);
         });

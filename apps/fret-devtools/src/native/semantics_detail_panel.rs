@@ -1,6 +1,5 @@
 use std::sync::Arc;
 
-use fret_app::App;
 use fret_core::Px;
 use fret_ui::ElementContext;
 use fret_ui::element::AnyElement;
@@ -10,7 +9,7 @@ use fret_ui_shadcn::facade as shadcn;
 use super::ui_primitives::text_blob;
 use super::{semantics, State};
 
-pub(super) fn sem_node_panel(cx: &mut ElementContext<'_, App>, st: &State) -> AnyElement {
+pub(super) fn sem_node_panel(cx: &mut ElementContext<'_>, st: &State) -> AnyElement {
     let fallback = cx
         .app
         .models()
@@ -116,21 +115,17 @@ pub(super) fn sem_node_panel(cx: &mut ElementContext<'_, App>, st: &State) -> An
     };
     let live_enabled_model = st.semantics_live_enabled.clone();
     let force_nonce_model = st.semantics_live_force_nonce.clone();
-    let on_toggle: fret_ui::action::OnActivate = Arc::new(move |host, action_cx, _reason| {
-        let _ = host.models_mut().update(&live_enabled_model, |v| *v = !*v);
-        let _ = host
-            .models_mut()
-            .update(&force_nonce_model, |v| *v = v.saturating_add(1));
-        host.request_redraw(action_cx.window);
+    let on_toggle: fret_ui::action::OnActivate = Arc::new(move |action_cx, _reason| {
+        let _ = action_cx.update_model(&live_enabled_model, |v| *v = !*v);
+        let _ = action_cx.update_model(&force_nonce_model, |v| *v = v.saturating_add(1));
+        action_cx.request_redraw();
     });
 
     let on_refresh: fret_ui::action::OnActivate = {
         let force_nonce_model = st.semantics_live_force_nonce.clone();
-        Arc::new(move |host, action_cx, _reason| {
-            let _ = host
-                .models_mut()
-                .update(&force_nonce_model, |v| *v = v.saturating_add(1));
-            host.request_redraw(action_cx.window);
+        Arc::new(move |action_cx, _reason| {
+            let _ = action_cx.update_model(&force_nonce_model, |v| *v = v.saturating_add(1));
+            action_cx.request_redraw();
         })
     };
 
@@ -180,39 +175,21 @@ pub(super) fn sem_node_panel(cx: &mut ElementContext<'_, App>, st: &State) -> An
                 .clone();
             let index_for_select = Arc::clone(&index);
             let on_child: fret_ui::action::OnActivate =
-                Arc::new(move |host, action_cx, _reason| {
-                    let _ = host
-                        .models_mut()
-                        .update(&selected_id_model, |v| *v = Some(id));
+                Arc::new(move |action_cx, _reason| {
+                    let _ = action_cx.update_model(&selected_id_model, |v| *v = Some(id));
                     let text = semantics::selected_node_json(index_for_select.as_ref(), Some(id));
-                    let _ = host
-                        .models_mut()
-                        .update(&selected_json_model, |v| *v = text);
-                    let _ = host
-                        .models_mut()
-                        .update(&selected_live_json_model, |v| v.clear());
-                    let _ = host.models_mut().update(&selected_live_status_model, |v| {
+                    let _ = action_cx.update_model(&selected_json_model, |v| *v = text);
+                    let _ = action_cx.update_model(&selected_live_json_model, |v| v.clear());
+                    let _ = action_cx.update_model(&selected_live_status_model, |v| {
                         *v = None;
                     });
-                    let _ = host
-                        .models_mut()
-                        .update(&selected_live_updated_model, |v| *v = None);
-                    let _ = host
-                        .models_mut()
-                        .update(&selected_live_children_model, |v| v.clear());
-                    let _ = host
-                        .models_mut()
-                        .update(&selected_hit_test_explain_json_model, |v| v.clear());
-                    let _ = host
-                        .models_mut()
-                        .update(&selected_hit_test_explain_summary_model, |v| v.clear());
-                    let _ = host
-                        .models_mut()
-                        .update(&selected_hit_test_explain_status_model, |v| *v = None);
-                    let _ = host
-                        .models_mut()
-                        .update(&selected_hit_test_explain_updated_model, |v| *v = None);
-                    host.request_redraw(action_cx.window);
+                    let _ = action_cx.update_model(&selected_live_updated_model, |v| *v = None);
+                    let _ = action_cx.update_model(&selected_live_children_model, |v| v.clear());
+                    let _ = action_cx.update_model(&selected_hit_test_explain_json_model, |v| v.clear());
+                    let _ = action_cx.update_model(&selected_hit_test_explain_summary_model, |v| v.clear());
+                    let _ = action_cx.update_model(&selected_hit_test_explain_status_model, |v| *v = None);
+                    let _ = action_cx.update_model(&selected_hit_test_explain_updated_model, |v| *v = None);
+                    action_cx.request_redraw();
                 });
 
             child_buttons.push(

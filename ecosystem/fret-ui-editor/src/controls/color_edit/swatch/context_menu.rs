@@ -2,11 +2,11 @@ use std::sync::Arc;
 
 use fret_core::{KeyCode, MouseButton};
 use fret_runtime::Model;
+use fret_ui::ElementContext;
 use fret_ui::action::PressablePointerDownResult;
-use fret_ui::{ElementContext, UiHost};
 
-pub(super) fn install_context_menu_pointer_handler<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn install_context_menu_pointer_handler(
+    cx: &mut ElementContext<'_>,
     enabled: bool,
     open: Model<bool>,
     tooltip_open: Model<bool>,
@@ -16,7 +16,7 @@ pub(super) fn install_context_menu_pointer_handler<H: UiHost>(
         return;
     }
 
-    cx.pressable_add_on_pointer_down(Arc::new(move |host, action_cx, down| {
+    cx.pressable_add_on_pointer_down(Arc::new(move |action_cx, down| {
         let is_context_menu = down.button == MouseButton::Right
             || (cfg!(target_os = "macos")
                 && down.button == MouseButton::Left
@@ -25,21 +25,17 @@ pub(super) fn install_context_menu_pointer_handler<H: UiHost>(
             return PressablePointerDownResult::Continue;
         }
 
-        let _ = host.models_mut().update(&open, |value| *value = false);
-        let _ = host
-            .models_mut()
-            .update(&tooltip_open, |value| *value = false);
-        let _ = host
-            .models_mut()
-            .update(&copy_menu_open, |value| *value = true);
-        host.request_focus(action_cx.target);
-        host.request_redraw(action_cx.window);
+        let _ = action_cx.update_model(&open, |value| *value = false);
+        let _ = action_cx.update_model(&tooltip_open, |value| *value = false);
+        let _ = action_cx.update_model(&copy_menu_open, |value| *value = true);
+        action_cx.request_focus_self();
+        action_cx.request_redraw();
         PressablePointerDownResult::SkipDefaultAndStopPropagation
     }));
 }
 
-pub(super) fn install_context_menu_keyboard_handler<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn install_context_menu_keyboard_handler(
+    cx: &mut ElementContext<'_>,
     swatch_id: fret_ui::elements::GlobalElementId,
     enabled: bool,
     open: Model<bool>,
@@ -52,7 +48,7 @@ pub(super) fn install_context_menu_keyboard_handler<H: UiHost>(
 
     cx.key_on_key_down_for(
         swatch_id,
-        Arc::new(move |host, action_cx, down| {
+        Arc::new(move |action_cx, down| {
             if down.repeat {
                 return false;
             }
@@ -69,14 +65,10 @@ pub(super) fn install_context_menu_keyboard_handler<H: UiHost>(
                 return false;
             }
 
-            let _ = host.models_mut().update(&open, |value| *value = false);
-            let _ = host
-                .models_mut()
-                .update(&tooltip_open, |value| *value = false);
-            let _ = host
-                .models_mut()
-                .update(&copy_menu_open, |value| *value = true);
-            host.request_redraw(action_cx.window);
+            let _ = action_cx.update_model(&open, |value| *value = false);
+            let _ = action_cx.update_model(&tooltip_open, |value| *value = false);
+            let _ = action_cx.update_model(&copy_menu_open, |value| *value = true);
+            action_cx.request_redraw();
             true
         }),
     );

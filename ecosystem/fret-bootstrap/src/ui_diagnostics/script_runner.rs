@@ -17,7 +17,11 @@ fn append_diag_script_migration_trace(out_dir: &std::path::Path, line: &str) {
 }
 
 impl UiDiagnosticsService {
-    pub(super) fn maybe_start_pending_script(&mut self, app: &mut App, window: AppWindowId) {
+    pub(super) fn maybe_start_pending_script(
+        &mut self,
+        app: &mut Application,
+        window: AppWindowId,
+    ) {
         if !self.active_scripts.is_empty() {
             return;
         }
@@ -158,7 +162,7 @@ impl UiDiagnosticsService {
 
     pub(super) fn maybe_migrate_single_active_script_to_window(
         &mut self,
-        app: &mut App,
+        app: &mut Application,
         window: AppWindowId,
     ) {
         // Multi-window scripts can create additional OS windows (tear-off). Depending on platform
@@ -377,7 +381,7 @@ impl UiDiagnosticsService {
 
     pub(super) fn script_output_for_non_active_window(
         &mut self,
-        app: &mut App,
+        app: &mut Application,
         devtools_request_redraw: bool,
     ) -> UiScriptFrameOutput {
         let mut output = UiScriptFrameOutput::default();
@@ -513,7 +517,7 @@ impl UiDiagnosticsService {
 
     pub(super) fn maybe_cancel_pending_cross_window_drag(
         &mut self,
-        app: &mut App,
+        app: &mut Application,
         window: AppWindowId,
         active: &mut ActiveScript,
     ) {
@@ -574,7 +578,7 @@ impl UiDiagnosticsService {
 
     pub(super) fn note_step_start_and_scope_evidence(
         &self,
-        app: &App,
+        app: &Application,
         window: AppWindowId,
         step_index: usize,
         step: &UiActionStepV2,

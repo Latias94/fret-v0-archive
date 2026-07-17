@@ -2,7 +2,7 @@ use super::*;
 
 impl UiGalleryDriver {
     fn apply_gallery_page_history_update(
-        app: &mut App,
+        app: &mut Application,
         state: &mut UiGalleryWindowState,
         window: AppWindowId,
         action_label: &str,
@@ -99,7 +99,7 @@ impl UiGalleryDriver {
     }
 
     pub(crate) fn select_gallery_page_in_models(
-        app: &mut App,
+        app: &mut Application,
         state: &mut UiGalleryWindowState,
         page: Arc<str>,
     ) {
@@ -111,17 +111,14 @@ impl UiGalleryDriver {
             .models_mut()
             .update(state.workspace_workbench.window_layout(), |layout| {
                 layout.active_pane = Some(Arc::from(UI_GALLERY_WORKSPACE_PANE_ID));
-                if let Some(pane) = layout
-                    .pane_tree
-                    .find_pane_mut(UI_GALLERY_WORKSPACE_PANE_ID)
-                {
+                if let Some(pane) = layout.pane_tree.find_pane_mut(UI_GALLERY_WORKSPACE_PANE_ID) {
                     pane.tabs.open_and_activate(page);
                 }
             });
     }
 
     pub(crate) fn navigate_to_gallery_page(
-        app: &mut App,
+        app: &mut Application,
         state: &mut UiGalleryWindowState,
         window: AppWindowId,
         page: Arc<str>,
@@ -139,7 +136,7 @@ impl UiGalleryDriver {
     }
 
     pub(crate) fn sync_selected_page_from_workspace_layout(
-        app: &mut App,
+        app: &mut Application,
         state: &mut UiGalleryWindowState,
         window: AppWindowId,
     ) -> bool {
@@ -182,7 +179,7 @@ impl UiGalleryDriver {
 
     #[cfg(target_arch = "wasm32")]
     pub(crate) fn sync_page_router_from_external_history(
-        app: &mut App,
+        app: &mut Application,
         window: AppWindowId,
         state: &mut UiGalleryWindowState,
     ) {
@@ -204,7 +201,7 @@ impl UiGalleryDriver {
     }
 
     pub(crate) fn handle_nav_command(
-        app: &mut App,
+        app: &mut Application,
         state: &mut UiGalleryWindowState,
         window: AppWindowId,
         command: &CommandId,

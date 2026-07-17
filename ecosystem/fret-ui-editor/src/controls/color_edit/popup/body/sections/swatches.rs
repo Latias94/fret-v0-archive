@@ -2,8 +2,8 @@ use std::sync::Arc;
 
 use fret_core::{Color, Px};
 use fret_runtime::Model;
+use fret_ui::ElementContext;
 use fret_ui::element::AnyElement;
-use fret_ui::{ElementContext, UiHost};
 
 use super::super::super::super::drag_drop::ColorDragDropStore;
 use super::super::super::super::{
@@ -12,8 +12,8 @@ use super::super::super::super::{
 };
 use super::super::super::swatches::{history_swatches, preset_swatches};
 
-pub(super) fn color_popup_history_swatches_section<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn color_popup_history_swatches_section(
+    cx: &mut ElementContext<'_>,
     current: Color,
     model: Model<Color>,
     draft: Model<String>,
@@ -48,8 +48,8 @@ pub(super) fn color_popup_history_swatches_section<H: UiHost>(
     })
 }
 
-pub(super) fn color_popup_preset_swatches_section<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn color_popup_preset_swatches_section(
+    cx: &mut ElementContext<'_>,
     current: Color,
     model: Model<Color>,
     draft: Model<String>,

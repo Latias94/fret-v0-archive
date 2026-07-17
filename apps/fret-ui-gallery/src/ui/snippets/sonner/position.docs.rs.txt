@@ -32,16 +32,15 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
 
             shadcn::Button::new(label)
                 .variant(shadcn::ButtonVariant::Outline)
-                .on_activate(cx.actions().listen(move |host, action_cx| {
-                    let _ = host.models_mut().update(&toaster_position, |value| *value = target);
-                    sonner.toast(
+                .on_activate(cx.actions().listen(move |host| {
+                    let _ = host.update_model(&toaster_position, |value| *value = target);
+                    sonner.toast_action(
                         host,
-                        action_cx.window,
                         shadcn::ToastRequest::new("Event has been created")
                             .position(target)
                             .description(format!("position: {}", toast_position_key(target))),
                     );
-                    host.request_redraw(action_cx.window);
+                    host.request_redraw();
                 }))
                 .into_element(cx)
         };

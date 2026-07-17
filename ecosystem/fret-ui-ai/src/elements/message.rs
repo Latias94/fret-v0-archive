@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use fret_core::SemanticsRole;
 use fret_ui::element::{AnyElement, SemanticsProps};
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 use fret_ui_kit::declarative::style as decl_style;
 use fret_ui_kit::ui;
 use fret_ui_kit::{ChromeRefinement, ColorRef, Items, Justify, LayoutRefinement, Radius, Space};
@@ -19,13 +19,13 @@ struct MessageLocalState {
     context: Option<MessageContext>,
 }
 
-fn message_context<H: UiHost>(cx: &ElementContext<'_, H>) -> Option<MessageContext> {
+fn message_context(cx: &ElementContext<'_>) -> Option<MessageContext> {
     cx.inherited_state::<MessageLocalState>()
         .and_then(|state| state.context)
 }
 
 #[track_caller]
-fn require_message_context<H: UiHost>(cx: &ElementContext<'_, H>) -> MessageContext {
+fn require_message_context(cx: &ElementContext<'_>) -> MessageContext {
     message_context(cx).unwrap_or_else(|| {
         panic!("Message context is missing. Use Message::into_element_with_children(...) when composing role-aware children (e.g. MessageContent::from_context).")
     })
@@ -81,10 +81,10 @@ impl Message {
         self
     }
 
-    pub fn into_element_with_children<H: UiHost>(
+    pub fn into_element_with_children(
         self,
-        cx: &mut ElementContext<'_, H>,
-        children: impl FnOnce(&mut ElementContext<'_, H>) -> Vec<AnyElement>,
+        cx: &mut ElementContext<'_>,
+        children: impl FnOnce(&mut ElementContext<'_>) -> Vec<AnyElement>,
     ) -> AnyElement {
         let context = MessageContext { from: self.from };
         cx.root_state(MessageLocalState::default, |state| {
@@ -110,7 +110,7 @@ impl Message {
         .into_element(cx)
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let justify = if self.from == MessageRole::User {
             Justify::End
         } else {
@@ -228,7 +228,7 @@ impl MessageContent {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
 
         let from = if self.from_context {
@@ -310,8 +310,8 @@ fret_ui_kit::ui_component_chrome_layout!(MessageContent);
 mod tests {
     use super::*;
 
-    use fret_app::App;
     use fret_core::{AppWindowId, Point, Px, Rect, Size};
+    use fret_runtime::Application;
 
     fn contains_foreground_scope(el: &AnyElement) -> bool {
         matches!(el.kind, fret_ui::element::ElementKind::ForegroundScope(_))
@@ -330,7 +330,7 @@ mod tests {
     #[test]
     fn message_content_user_bubble_attaches_foreground_without_wrapper() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(320.0), Px(160.0)),
@@ -357,7 +357,7 @@ mod tests {
     #[test]
     fn message_content_from_context_inherits_message_role() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(320.0), Px(160.0)),
@@ -388,7 +388,7 @@ mod tests {
     #[test]
     fn message_content_assistant_defaults_to_fill_width_for_stable_wrap() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(320.0), Px(160.0)),
@@ -425,7 +425,7 @@ mod ui_builder_integration_tests {
                 + fret_ui_kit::UiSupportsLayout,
         >() {
         }
-        fn assert_into_element<T: fret_ui_kit::IntoUiElement<fret_app::App>>() {}
+        fn assert_into_element<T: fret_ui_kit::IntoUiElement>() {}
 
         assert_layout_only::<Message>();
         assert_into_element::<Message>();

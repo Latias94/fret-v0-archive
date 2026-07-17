@@ -1,4 +1,3 @@
-use fret_app::App;
 use fret_core::Px;
 use fret_ui::ElementContext;
 use fret_ui::element::AnyElement;
@@ -7,7 +6,7 @@ use fret_ui_kit::ui;
 use fret_ui_shadcn::facade as shadcn;
 
 pub(super) fn diag_card(
-    cx: &mut ElementContext<'_, App>,
+    cx: &mut ElementContext<'_>,
     title: impl Into<String>,
     description: impl Into<String>,
     content: Vec<AnyElement>,
@@ -24,7 +23,7 @@ pub(super) fn diag_card(
 }
 
 pub(super) fn diag_section(
-    cx: &mut ElementContext<'_, App>,
+    cx: &mut ElementContext<'_>,
     title: impl Into<String>,
     description: impl Into<String>,
     content: Vec<AnyElement>,
@@ -59,7 +58,7 @@ pub(super) fn diag_section(
     )
 }
 
-pub(super) fn text_blob(cx: &mut ElementContext<'_, App>, text: String) -> AnyElement {
+pub(super) fn text_blob(cx: &mut ElementContext<'_>, text: String) -> AnyElement {
     let text = if text.is_empty() {
         "<empty>".to_string()
     } else {
@@ -71,7 +70,7 @@ pub(super) fn text_blob(cx: &mut ElementContext<'_, App>, text: String) -> AnyEl
 }
 
 pub(super) fn text_blob_sized(
-    cx: &mut ElementContext<'_, App>,
+    cx: &mut ElementContext<'_>,
     text: String,
     min_h: Px,
 ) -> AnyElement {

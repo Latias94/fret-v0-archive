@@ -1,5 +1,5 @@
-use fret_app::App;
 use fret_core::{AppWindowId, Px};
+use fret_runtime::Application;
 use fret_ui::element::{ElementKind, Length};
 
 use crate::LayoutRefinement;
@@ -16,10 +16,10 @@ use super::bounds;
 #[test]
 fn horizontal_and_vertical_container_options_forward_layout_to_outer_box() {
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
 
     fret_ui::elements::with_element_cx(&mut app, window, bounds(), "horizontal", |cx| {
-        let element = horizontal_container_element(
+        let element = horizontal_container_element::<Application>(
             cx,
             None,
             HorizontalOptions {
@@ -36,7 +36,7 @@ fn horizontal_and_vertical_container_options_forward_layout_to_outer_box() {
     });
 
     fret_ui::elements::with_element_cx(&mut app, window, bounds(), "vertical", |cx| {
-        let element = vertical_container_element(
+        let element = vertical_container_element::<Application>(
             cx,
             None,
             VerticalOptions {
@@ -56,10 +56,10 @@ fn horizontal_and_vertical_container_options_forward_layout_to_outer_box() {
 #[test]
 fn grid_and_scroll_container_options_forward_layout_to_outer_box() {
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
 
     fret_ui::elements::with_element_cx(&mut app, window, bounds(), "grid", |cx| {
-        let element = grid_container_element(
+        let element = grid_container_element::<Application>(
             cx,
             None,
             GridOptions {
@@ -80,7 +80,7 @@ fn grid_and_scroll_container_options_forward_layout_to_outer_box() {
     });
 
     fret_ui::elements::with_element_cx(&mut app, window, bounds(), "scroll", |cx| {
-        let element = scroll_container_element(
+        let element = scroll_container_element::<Application>(
             cx,
             None,
             ScrollOptions {

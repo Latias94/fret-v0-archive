@@ -13,6 +13,24 @@ vNext amendment note (2026-07-12): ADR 0336 preserves named frame phases and bou
 requires every retained product to be code-free and keeps Boundary identity distinct from Entity
 identity. This vNext amendment is not implemented yet.
 
+Advanced-carrier follow-on (2026-07-15): ADR 0342 makes advanced Element layout/prepaint state
+associated and frame-local, replaces erased retained outputs with sealed kernel product variants,
+and permits cache hits to replay only code-free products. ADR 0343 narrows virtual-list prepaint to
+publishing `VirtualWindowProduct` and invalidating its directly bound owning View; prepaint cannot
+construct rows, create `ElementContext`, or open a second reconciliation phase. These follow-ons do
+not change this ADR's named phase and boundary-ownership contract.
+
+Atomic-publication amendment (2026-07-15): ADR 0344 keeps the named phases and boundary ownership,
+but makes every topology-dependent tree, binding, handler, dependency, membership, semantics,
+dispatch, and cache product a facet of one `WindowPublicationId`. No phase or boundary publishes an
+independent current truth. Entity state identity, View placement identity, boundary identity, and
+retained node identity remain distinct.
+
+In particular, historical node/boundary "observation" below describes layout/paint mechanism
+subscribers only. Entity and Resource render dependencies belong exclusively to a
+`RenderConsumerId` attempt. `EntityId`, `RenderConsumerId`, `ViewId`, `BoundaryId`, and `NodeId` are
+not interchangeable, and storage ownership never grants a product an independent publication head.
+
 Status: Accepted (contract freeze; implementation aligned with known follow-ons)
 
 Acceptance note (2026-05-14): this ADR is accepted as the target contract for the Frame Pipeline v2
@@ -41,11 +59,13 @@ frame-pipeline contract while freezing stricter migration rules:
 - `ViewBoundaryStore` owns independent `BoundaryId` records, stable boundary keys, durable
   `ViewId` allocation, and explicit live-node projection metadata. A temporarily detached boundary
   may exist with `live_node: None`; final removal deletes its boundary record.
-- Boundary-owned products are valid only when their correctness is local to that boundary. Layout
+- Boundary-owned storage is valid only when correctness is local to that boundary. Layout
   dirty bits, boundary prepaint products, cache-root interaction replay entries, reusable boundary
   semantics subtrees, boundary scene fragments, and boundary paint-cache entry metadata remain the
-  primary candidates.
-- Window/layer-forest products stay window-owned unless a later ADR proves a narrower owner:
+  primary candidates. When topology-dependent, they still carry and activate through the current
+  Window publication.
+- Window/layer-forest products stay in Window-owned storage unless a later ADR proves a narrower
+  owner:
   dispatch snapshots, command routing and availability, final semantics snapshots, hit-test path
   routing, focus/capture state, active layer roots, modal barrier state, and tree-wide paint
   recording.

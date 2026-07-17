@@ -5,7 +5,7 @@ use fret_ui::element::{
     AnyElement, ContainerProps, LayoutStyle, ScrollAxis, SemanticsDecoration, WheelRegionProps,
 };
 use fret_ui::scroll::VirtualListScrollHandle;
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 use fret_ui_kit::declarative::style as decl_style;
 use fret_ui_kit::{LayoutRefinement, Space};
 
@@ -174,7 +174,7 @@ impl AiConversationTranscript {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         #[derive(Debug, Default, Clone)]
         struct ConversationState {
             handle: VirtualListScrollHandle,
@@ -299,7 +299,7 @@ impl AiConversationTranscript {
             let messages = messages.clone();
             let prefix = debug_row_test_id_prefix.clone();
             let on_link_activate = on_link_activate.clone();
-            move |cx: &mut ElementContext<'_, H>, index: usize| {
+            move |cx: &mut ElementContext<'_>, index: usize| {
                 if index >= messages.len() {
                     // Tail padding is modeled as an extra virtual list row to provide additional
                     // scroll reach beyond the last message. However, this row can temporarily

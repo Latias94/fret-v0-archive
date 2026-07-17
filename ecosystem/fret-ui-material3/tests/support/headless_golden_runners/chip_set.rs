@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use fret_core::{AppWindowId, Axis, KeyCode, Px, UiServices};
-use fret_runtime::{Model, ModelHost, PlatformCapabilities};
+use fret_runtime::{Model, PlatformCapabilities};
 use fret_ui::{
     UiTree,
     element::{AnyElement, CrossAlign, FlexProps, Length, MainAlign},
@@ -25,7 +25,7 @@ use crate::support::{
     headless_interactions::{
         dispatch_idle_pointer, dispatch_key_tap, focus_test_id, hover_test_id,
     },
-    host::{FakeUiServices, TestHost},
+    host::{Application, FakeUiServices},
     layout::with_padding,
     theme::{apply_material_theme, apply_material_theme_rtl},
 };
@@ -47,7 +47,7 @@ pub(crate) fn run_material3_headless_chip_set_suite_goldens_v1() {
                 let case_name = case.id();
                 let context = format!("{label}, {scale}, {case_name}");
 
-                let mut app = TestHost::default();
+                let mut app = Application::default();
                 app.set_global(PlatformCapabilities::default());
                 match case.layout_direction() {
                     Material3ChipSetGoldenLayoutDirectionV1::Ltr => {
@@ -60,7 +60,7 @@ pub(crate) fn run_material3_headless_chip_set_suite_goldens_v1() {
 
                 let window = AppWindowId::default();
                 let mut services = FakeUiServices;
-                let mut ui: UiTree<TestHost> = UiTree::new();
+                let mut ui: UiTree = UiTree::new();
                 ui.set_window(window);
 
                 let filter_selected = app.models_mut().insert(true);
@@ -68,28 +68,27 @@ pub(crate) fn run_material3_headless_chip_set_suite_goldens_v1() {
                 let input_selected = app.models_mut().insert(true);
                 let input_unselected = app.models_mut().insert(false);
 
-                let render = |ui: &mut UiTree<TestHost>,
-                              app: &mut TestHost,
-                              services: &mut dyn UiServices| {
-                    fret_ui::declarative::render_root(
-                        ui,
-                        app,
-                        services,
-                        window,
-                        bounds,
-                        "chip_set_root",
-                        |cx| {
-                            let content = chip_set_matrix(
-                                cx,
-                                filter_selected.clone(),
-                                filter_unselected.clone(),
-                                input_selected.clone(),
-                                input_unselected.clone(),
-                            );
-                            vec![with_padding(cx, Px(24.0), content)]
-                        },
-                    )
-                };
+                let render =
+                    |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
+                        fret_ui::declarative::render_root(
+                            ui,
+                            app,
+                            services,
+                            window,
+                            bounds,
+                            "chip_set_root",
+                            |cx| {
+                                let content = chip_set_matrix(
+                                    cx,
+                                    filter_selected.clone(),
+                                    filter_unselected.clone(),
+                                    input_selected.clone(),
+                                    input_unselected.clone(),
+                                );
+                                vec![with_padding(cx, Px(24.0), content)]
+                            },
+                        )
+                    };
 
                 let root = render(&mut ui, &mut app, &mut services);
                 ui.set_root(root);
@@ -146,7 +145,7 @@ pub(crate) fn run_material3_headless_chip_set_suite_goldens_v1() {
 }
 
 fn chip_set_matrix(
-    cx: &mut ElementContext<'_, TestHost>,
+    cx: &mut ElementContext<'_>,
     filter_selected: Model<bool>,
     filter_unselected: Model<bool>,
     input_selected: Model<bool>,
@@ -169,7 +168,7 @@ fn chip_set_matrix(
 }
 
 fn main_chip_set(
-    cx: &mut ElementContext<'_, TestHost>,
+    cx: &mut ElementContext<'_>,
     filter_selected: Model<bool>,
     input_unselected: Model<bool>,
 ) -> AnyElement {
@@ -210,7 +209,7 @@ fn main_chip_set(
 }
 
 fn wrap_chip_set_lane(
-    cx: &mut ElementContext<'_, TestHost>,
+    cx: &mut ElementContext<'_>,
     filter_unselected: Model<bool>,
     input_selected: Model<bool>,
 ) -> AnyElement {

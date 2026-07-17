@@ -5,7 +5,7 @@ use fret::app::AppRenderActionsExt as _;
 use fret::{AppComponentCx, UiChild};
 use fret_core::Px;
 use fret_ui::Invalidation;
-use fret_ui::action::{ActionCx, OnActivate, UiActionHost};
+use fret_ui::action::{ActionCx, OnActivate};
 use fret_ui_ai as ui_ai;
 use fret_ui_kit::declarative::ElementContextThemeExt;
 use fret_ui_kit::declarative::style as decl_style;
@@ -62,11 +62,11 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
 
     let set_action = |label: &'static str| {
         let last_action_model = last_action_model.clone();
-        move |host: &mut dyn UiActionHost, action_cx: ActionCx| {
-            let _ = host.models_mut().update(&last_action_model, |value| {
+        move |host: &mut ActionCx<'_>| {
+            let _ = host.update_model(&last_action_model, |value| {
                 *value = Some(Arc::<str>::from(label));
             });
-            host.request_redraw(action_cx.window);
+            host.request_redraw();
         }
     };
 
@@ -74,25 +74,23 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
         let messages_model = messages_model.clone();
         let prompt_model = prompt_model.clone();
         let next_id_model = next_id_model.clone();
-        move |host, action_cx, _reason| {
+        move |host, _reason| {
             let prompt = host
-                .models_mut()
-                .get_cloned(&prompt_model)
+                .read_model(&prompt_model, Clone::clone)
                 .unwrap_or_default();
             let prompt_trimmed = prompt.trim();
             if prompt_trimmed.is_empty() {
                 return;
             }
 
-            let user_id = host.models_mut().get_copied(&next_id_model).unwrap_or(1);
+            let user_id = host.read_model(&next_id_model, |value| *value).unwrap_or(1);
             let assistant_id = user_id.saturating_add(1);
-            let _ = host.models_mut().update(&next_id_model, |value| {
+            let _ = host.update_model(&next_id_model, |value| {
                 *value = assistant_id.saturating_add(1);
             });
 
             let mut out: Vec<ui_ai::AiMessage> = host
-                .models_mut()
-                .get_cloned(&messages_model)
+                .read_model(&messages_model, Clone::clone)
                 .unwrap_or_else(seed_messages)
                 .iter()
                 .cloned()
@@ -109,10 +107,10 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                     "Thanks — here is a docs-aligned follow-up for `{prompt_trimmed}`:\n\n- keep `MessageContent` focused on content chrome\n- keep `MessageActions` as separate children of `Message`\n- attach retry/copy actions only to the latest assistant reply",
                 )))],
             ));
-            let _ = host.models_mut().update(&messages_model, |messages| {
+            let _ = host.update_model(&messages_model, |messages| {
                 *messages = Arc::from(out.into_boxed_slice());
             });
-            host.request_redraw(action_cx.window);
+            host.request_redraw();
         }
     });
 

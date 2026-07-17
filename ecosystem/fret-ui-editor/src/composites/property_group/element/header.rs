@@ -4,12 +4,12 @@ use std::sync::Arc;
 
 use fret_core::{Axis, Color, Corners, Edges, Px};
 use fret_runtime::Model;
-use fret_ui::action::{ActionCx, ActivateReason, OnActivate};
+use fret_ui::action::{ActivateReason, OnActivate};
 use fret_ui::element::{
     AnyElement, ContainerProps, CrossAlign, FlexProps, LayoutStyle, Length, MainAlign,
     PressableA11y, PressableProps, SizeStyle, SpacerProps, SpacingLength,
 };
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 
 use crate::primitives::EditorDensity;
 use crate::primitives::icons::editor_icon;
@@ -34,14 +34,13 @@ pub(super) struct PropertyGroupHeaderElementOptions {
     pub(super) test_id: Option<Arc<str>>,
 }
 
-pub(super) fn property_group_header_element<H, HeaderActions>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn property_group_header_element<HeaderActions>(
+    cx: &mut ElementContext<'_>,
     options: PropertyGroupHeaderElementOptions,
     header_actions: HeaderActions,
 ) -> AnyElement
 where
-    H: UiHost,
-    HeaderActions: FnOnce(&mut ElementContext<'_, H>) -> Option<AnyElement>,
+    HeaderActions: FnOnce(&mut ElementContext<'_>) -> Option<AnyElement>,
 {
     let PropertyGroupHeaderElementOptions {
         label,
@@ -145,18 +144,17 @@ where
             let on_activate: OnActivate = Arc::new({
                 let on_toggle = on_toggle.clone();
                 let collapsed_for_toggle = collapsed_for_toggle.clone();
-                move |host, action_cx: ActionCx, _reason: ActivateReason| {
+                move |host, _reason: ActivateReason| {
                     let next = host
-                        .models_mut()
-                        .update(&collapsed_for_toggle, |b| {
+                        .update_model(&collapsed_for_toggle, |b| {
                             *b = !*b;
                             *b
                         })
                         .unwrap_or(false);
                     if let Some(cb) = on_toggle.as_ref() {
-                        cb(host, action_cx, next);
+                        cb(host, next);
                     }
-                    host.request_redraw(action_cx.window);
+                    host.request_redraw();
                 }
             });
             cx.pressable_add_on_activate(on_activate);

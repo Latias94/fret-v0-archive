@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use fret_core::{AppWindowId, KeyCode, NodeId, Point, PointerId, Px, Rect, Size, UiServices};
-use fret_runtime::{ModelHost, PlatformCapabilities};
+use fret_runtime::PlatformCapabilities;
 use fret_ui::UiTree;
 
 use super::{MATERIAL3_HEADLESS_SCALE_FACTORS_V1, MATERIAL3_HEADLESS_SCHEMES_V1, scale_segment};
@@ -12,7 +12,7 @@ use crate::support::{
         write_or_assert_material3_suite_for_test_v1,
     },
     headless_search_cases::load_material3_search_golden_suite_v1,
-    host::{FakeUiServices, TestHost},
+    host::{Application, FakeUiServices},
     layout::with_padding,
     theme::apply_material_theme,
 };
@@ -34,13 +34,13 @@ pub(crate) fn run_material3_headless_search_bar_suite_goldens_v1() {
 
             for case in search_suite.search_bar_cases() {
                 let case_name = case.id();
-                let mut app = TestHost::default();
+                let mut app = Application::default();
                 app.set_global(PlatformCapabilities::default());
                 apply_material_theme(&mut app, mode, variant);
 
                 let window = AppWindowId::default();
                 let mut services = FakeUiServices;
-                let mut ui: UiTree<TestHost> = UiTree::new();
+                let mut ui: UiTree = UiTree::new();
                 ui.set_window(window);
 
                 let bounds = Rect::new(
@@ -51,27 +51,26 @@ pub(crate) fn run_material3_headless_search_bar_suite_goldens_v1() {
                 let model = app.models_mut().insert(String::new());
                 let model_for_render = model.clone();
 
-                let render = move |ui: &mut UiTree<TestHost>,
-                                   app: &mut TestHost,
-                                   services: &mut dyn UiServices| {
-                    fret_ui::declarative::render_root(
-                        ui,
-                        app,
-                        services,
-                        window,
-                        bounds,
-                        "root",
-                        |cx| {
-                            let search_bar = SearchBar::new(model_for_render.clone())
-                                .placeholder("Search")
-                                .leading_icon(ui::SEARCH)
-                                .trailing_icon(ui::CLOSE)
-                                .test_id("sb")
-                                .into_element(cx);
-                            vec![with_padding(cx, Px(24.0), search_bar)]
-                        },
-                    )
-                };
+                let render =
+                    move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
+                        fret_ui::declarative::render_root(
+                            ui,
+                            app,
+                            services,
+                            window,
+                            bounds,
+                            "root",
+                            |cx| {
+                                let search_bar = SearchBar::new(model_for_render.clone())
+                                    .placeholder("Search")
+                                    .leading_icon(ui::SEARCH)
+                                    .trailing_icon(ui::CLOSE)
+                                    .test_id("sb")
+                                    .into_element(cx);
+                                vec![with_padding(cx, Px(24.0), search_bar)]
+                            },
+                        )
+                    };
 
                 let root = render(&mut ui, &mut app, &mut services);
                 ui.set_root(root);

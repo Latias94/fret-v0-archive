@@ -1,6 +1,6 @@
 use fret_core::{Corners, Rect, TextStyle};
+use fret_ui::ElementContext;
 use fret_ui::element::{AnyElement, LayoutStyle, ViewBoundaryHints, ViewCacheProps};
-use fret_ui::{ElementContext, UiHost};
 
 use crate::{IntoUiElement, collect_children};
 
@@ -9,13 +9,11 @@ use crate::{IntoUiElement, collect_children};
 /// This intentionally lives in the ecosystem layer (ADR 0066): it is sugar on top of the
 /// mechanism-only `ElementContext::view_cache(...)` API in `fret-ui`.
 pub trait CachedSubtreeExt {
-    type Host: UiHost;
-
     /// Build an explicit cached subtree boundary using default cache-root behavior.
     fn cached_subtree<I, T>(&mut self, f: impl FnOnce(&mut Self) -> I) -> AnyElement
     where
         I: IntoIterator<Item = T>,
-        T: IntoUiElement<Self::Host>,
+        T: IntoUiElement,
     {
         self.cached_subtree_with(CachedSubtreeProps::default(), f)
     }
@@ -28,7 +26,7 @@ pub trait CachedSubtreeExt {
     ) -> AnyElement
     where
         I: IntoIterator<Item = T>,
-        T: IntoUiElement<Self::Host>;
+        T: IntoUiElement;
 }
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -89,9 +87,7 @@ impl CachedSubtreeProps {
     }
 }
 
-impl<'a, H: UiHost> CachedSubtreeExt for ElementContext<'a, H> {
-    type Host = H;
-
+impl<'a> CachedSubtreeExt for ElementContext<'a> {
     fn cached_subtree_with<I, T>(
         &mut self,
         props: CachedSubtreeProps,
@@ -99,7 +95,7 @@ impl<'a, H: UiHost> CachedSubtreeExt for ElementContext<'a, H> {
     ) -> AnyElement
     where
         I: IntoIterator<Item = T>,
-        T: IntoUiElement<Self::Host>,
+        T: IntoUiElement,
     {
         let view_cache = ViewCacheProps {
             layout: props.layout,

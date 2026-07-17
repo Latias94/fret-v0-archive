@@ -41,7 +41,6 @@ pub(super) fn diag_dock_drag_trace(args: std::fmt::Arguments<'_>) {
 #[cfg(feature = "hotpatch-subsecond")]
 mod hotpatch;
 
-use fret_app::{App, CreateWindowKind, CreateWindowRequest, Effect};
 use fret_core::time::{Duration, Instant};
 use fret_core::{
     Event, InternalDragEvent, InternalDragKind, Point, Px, UiServices, WindowMetricsService,
@@ -51,8 +50,8 @@ use fret_platform_native::external_drop::NativeExternalDrop;
 use fret_platform_native::file_dialog::NativeFileDialog;
 use fret_platform_native::open_url::NativeOpenUrl;
 use fret_render::{Renderer, SurfaceState, WgpuContext};
-use fret_runner_winit::accessibility;
 use fret_runtime::platform_completion::PlatformCompletionPayload;
+use fret_runtime::{Application, CreateWindowKind, CreateWindowRequest, Effect};
 use fret_runtime::{FrameId, PlatformCapabilities, TickId, WindowStyleRequest, WindowZLevel};
 use slotmap::SlotMap;
 use tracing::error;
@@ -283,7 +282,7 @@ use window_platform::bring_window_to_front;
 
 pub struct WinitRunner<D: WinitAppDriver> {
     pub config: WinitRunnerConfig,
-    pub app: App,
+    pub app: Application,
     pub driver: D,
     asset_reload: Option<asset_reload::AssetReloadController>,
     dispatcher: DesktopDispatcher,
@@ -597,7 +596,10 @@ impl<D: WinitAppDriver> WinitRunner<D> {
     /// window event stream.
     ///
     /// Without a proxy, the runner falls back to synchronous delivery for platform effects.
-    pub fn set_event_loop_proxy(&mut self, proxy: EventLoopProxy) {
+    pub fn set_event_loop_proxy(
+        &mut self,
+        proxy: EventLoopProxy,
+    ) -> Result<(), fret_runtime::resource::ResourceError> {
         #[cfg(target_os = "linux")]
         let linux_settings_waker = proxy.clone();
 
@@ -620,12 +622,14 @@ impl<D: WinitAppDriver> WinitRunner<D> {
                 &mut self.timers,
                 proxy.clone(),
                 self.proxy_events.clone(),
-            );
+            )?;
         }
         self.event_loop_proxy = Some(proxy);
 
         #[cfg(target_os = "linux")]
         self.maybe_start_linux_portal_settings_listener(linux_settings_waker);
+
+        Ok(())
     }
 
     fn spawn_platform_completion_task<F>(&self, window: fret_core::AppWindowId, task: F) -> bool
@@ -687,7 +691,7 @@ impl<D: WinitAppDriver> WinitRunner<D> {
             }
 
             self.hot_reload_all_windows("key chord (Ctrl+Shift+R)");
-            return true;
+            true
         }
 
         #[cfg(not(feature = "hotpatch-subsecond"))]
@@ -718,7 +722,6 @@ impl<D: WinitAppDriver> WinitRunner<D> {
 
         // Cancel any in-flight drag to avoid leaving the runner in an inconsistent state.
         {
-            use fret_runtime::DragHost as _;
             let _ = self.app.cancel_drag_sessions(|_| true);
         }
 
@@ -752,7 +755,10 @@ impl<D: WinitAppDriver> WinitRunner<D> {
                 "runner: window reset complete generation={generation} window={window:?}"
             ));
 
-            state.last_semantics_snapshot = None;
+            state.published_semantics_snapshot = None;
+            if let Some(accessibility) = state.accessibility.as_mut() {
+                accessibility.clear_published_semantics();
+            }
             state.window.request_redraw();
         }
         hotpatch::hotpatch_diag_log(&format!(
@@ -836,7 +842,7 @@ impl<D: WinitAppDriver> WinitRunner<D> {
 }
 
 impl<D: WinitAppDriver> WinitRunner<D> {
-    pub fn new_app(config: WinitRunnerConfig, app: App, driver: D) -> Self {
+    pub fn new_app(config: WinitRunnerConfig, app: Application, driver: D) -> Self {
         Self::new(config, app, driver)
     }
 }

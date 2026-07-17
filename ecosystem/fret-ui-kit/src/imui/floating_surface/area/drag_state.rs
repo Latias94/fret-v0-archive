@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use fret_core::Point;
 use fret_core::window::WindowMetricsService;
-use fret_ui::{ElementContext, GlobalElementId, UiHost};
+use fret_ui::{ElementContext, GlobalElementId};
 
 use super::super::super::FloatingAreaOptions;
 use commit::commit_floating_area_drag_state;
@@ -19,8 +19,8 @@ pub(super) struct PreparedFloatingAreaState {
     pub(super) dragging: bool,
 }
 
-pub(super) fn prepare_floating_area_state<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn prepare_floating_area_state(
+    cx: &mut ElementContext<'_>,
     area_id: GlobalElementId,
     id: &str,
     initial_position: Point,

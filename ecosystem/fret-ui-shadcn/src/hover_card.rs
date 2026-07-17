@@ -1,4 +1,3 @@
-use std::marker::PhantomData;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -6,13 +5,13 @@ use crate::popper_arrow::{self, DiamondArrowStyle};
 use fret_core::{Point, PointerType, Px, Rect, Size};
 use fret_runtime::Model;
 use fret_ui::action::{
-    ActionCx, PointerCancelCx, PointerDownCx, PointerMoveCx, PointerUpCx, UiPointerActionHost,
+    PointerActionCx, PointerCancelCx, PointerDownCx, PointerMoveCx, PointerUpCx,
 };
 use fret_ui::element::{
     AnyElement, ContainerProps, ElementKind, HoverRegionProps, Length, Overflow, PointerRegionProps,
 };
 use fret_ui::overlay_placement::{Align, Side};
-use fret_ui::{ElementContext, Invalidation, Theme, ThemeSnapshot, UiHost};
+use fret_ui::{ElementContext, Invalidation, Theme, ThemeSnapshot};
 use fret_ui_kit::declarative::ModelWatchExt as _;
 use fret_ui_kit::declarative::{scheduling, style as decl_style};
 use fret_ui_kit::headless::safe_hover;
@@ -121,8 +120,8 @@ fn hover_card_open_change_events(
     (changed, completed)
 }
 
-fn hover_card_last_pointer_model<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn hover_card_last_pointer_model(
+    cx: &mut ElementContext<'_>,
     hover_card_id: fret_ui::elements::GlobalElementId,
 ) -> Model<Option<Point>> {
     cx.model_for(hover_card_id, || None::<Point>)
@@ -268,9 +267,9 @@ impl std::fmt::Debug for HoverCard {
 
 impl HoverCard {
     /// Default typed root constructor that late-lands the trigger at the overlay boundary.
-    pub fn new<H: UiHost>(
-        cx: &mut ElementContext<'_, H>,
-        trigger: impl IntoUiElement<H>,
+    pub fn new(
+        cx: &mut ElementContext<'_>,
+        trigger: impl IntoUiElement,
         content: impl Into<HoverCardContentArg>,
     ) -> Self {
         Self::new_raw(trigger.into_element(cx), content)
@@ -305,11 +304,11 @@ impl HoverCard {
     ///
     /// Note: If `open` is `None`, the internal model is stored in element state at the call site.
     /// Call this from a stable subtree (key the parent node if needed).
-    pub fn new_controllable<H: UiHost>(
-        cx: &mut ElementContext<'_, H>,
+    pub fn new_controllable(
+        cx: &mut ElementContext<'_>,
         open: Option<Model<bool>>,
         default_open: bool,
-        trigger: impl IntoUiElement<H>,
+        trigger: impl IntoUiElement,
         content: impl Into<HoverCardContentArg>,
     ) -> Self {
         let trigger = trigger.into_element(cx);
@@ -317,8 +316,8 @@ impl HoverCard {
     }
 
     /// Explicit raw seam for already-landed controlled/uncontrolled root authoring.
-    pub fn new_controllable_raw<H: UiHost>(
-        cx: &mut ElementContext<'_, H>,
+    pub fn new_controllable_raw(
+        cx: &mut ElementContext<'_>,
         open: Option<Model<bool>>,
         default_open: bool,
         trigger: AnyElement,
@@ -448,7 +447,7 @@ impl HoverCard {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).snapshot();
 
         let layout = decl_style::layout_style(&theme, self.layout);
@@ -891,19 +890,20 @@ impl HoverCard {
                                 let interaction_lease_model_for_down =
                                     interaction_lease_model.clone();
                                 cx.pointer_region_on_pointer_down(Arc::new(
-                                    move |host: &mut dyn UiPointerActionHost,
-                                          cx: ActionCx,
+                                    move |host: &mut PointerActionCx<'_>,
                                           _down: PointerDownCx| {
                                         host.capture_pointer();
-                                        let _ = host
-                                            .models_mut()
-                                            .update(&pointer_down_model_for_down, |v| *v = true);
-                                        let _ = host
-                                            .models_mut()
-                                            .update(&interaction_lease_model_for_down, |v| {
+                                        let _ = host.update_model(
+                                            &pointer_down_model_for_down,
+                                            |v| *v = true,
+                                        );
+                                        let _ = host.update_model(
+                                            &interaction_lease_model_for_down,
+                                            |v| {
                                                 *v = hover_card_interaction_lease_frames();
-                                            });
-                                        host.request_redraw(cx.window);
+                                            },
+                                        );
+                                        host.request_redraw();
                                         false
                                     },
                                 ));
@@ -913,20 +913,19 @@ impl HoverCard {
                                 let interaction_lease_model_for_up =
                                     interaction_lease_model.clone();
                                 cx.pointer_region_on_pointer_up(Arc::new(
-                                    move |host: &mut dyn UiPointerActionHost,
-                                          cx: ActionCx,
-                                          _up: PointerUpCx| {
+                                    move |host: &mut PointerActionCx<'_>, _up: PointerUpCx| {
                                         host.release_pointer_capture();
-                                        let _ = host
-                                            .models_mut()
-                                            .update(&pointer_down_model_for_up, |v| *v = false);
-                                        let _ = host.models_mut().update(
+                                        let _ = host.update_model(
+                                            &pointer_down_model_for_up,
+                                            |v| *v = false,
+                                        );
+                                        let _ = host.update_model(
                                             &interaction_lease_model_for_up,
                                             |v| {
                                                 *v = hover_card_interaction_lease_frames();
                                             },
                                         );
-                                        host.request_redraw(cx.window);
+                                        host.request_redraw();
                                         false
                                     },
                                 ));
@@ -935,33 +934,30 @@ impl HoverCard {
                                     pointer_down_on_content_model.clone();
                                 let interaction_lease_model_for_move = interaction_lease_model.clone();
                                 cx.pointer_region_on_pointer_move(Arc::new(
-                                    move |host: &mut dyn UiPointerActionHost,
-                                          cx: ActionCx,
-                                          mv: PointerMoveCx| {
+                                    move |host: &mut PointerActionCx<'_>, mv: PointerMoveCx| {
                                         if mv.buttons.left || mv.buttons.right || mv.buttons.middle {
                                             return false;
                                         }
 
                                         let is_down = host
-                                            .models_mut()
-                                            .read(&pointer_down_model_for_move, |v| *v)
-                                            .ok()
+                                            .read_model(&pointer_down_model_for_move, |v| *v)
                                             .unwrap_or(false);
                                         if is_down {
                                             // If a descendant captures pointer, this region may miss
                                             // the `PointerUp` hook. Use a no-buttons move as a
                                             // conservative “interaction ended” signal.
                                             host.release_pointer_capture();
-                                            let _ = host
-                                                .models_mut()
-                                                .update(&pointer_down_model_for_move, |v| *v = false);
-                                            let _ = host.models_mut().update(
+                                            let _ = host.update_model(
+                                                &pointer_down_model_for_move,
+                                                |v| *v = false,
+                                            );
+                                            let _ = host.update_model(
                                                 &interaction_lease_model_for_move,
                                                 |v| {
                                                     *v = hover_card_interaction_lease_frames();
                                                 },
                                             );
-                                            host.request_redraw(cx.window);
+                                            host.request_redraw();
                                         }
                                         false
                                     },
@@ -971,20 +967,20 @@ impl HoverCard {
                                     pointer_down_on_content_model.clone();
                                 let interaction_lease_model_for_cancel = interaction_lease_model.clone();
                                 cx.pointer_region_on_pointer_cancel(Arc::new(
-                                    move |host: &mut dyn UiPointerActionHost,
-                                          cx: ActionCx,
+                                    move |host: &mut PointerActionCx<'_>,
                                           _cancel: PointerCancelCx| {
                                         host.release_pointer_capture();
-                                        let _ = host
-                                            .models_mut()
-                                            .update(&pointer_down_model_for_cancel, |v| *v = false);
-                                        let _ = host.models_mut().update(
+                                        let _ = host.update_model(
+                                            &pointer_down_model_for_cancel,
+                                            |v| *v = false,
+                                        );
+                                        let _ = host.update_model(
                                             &interaction_lease_model_for_cancel,
                                             |v| {
                                                 *v = hover_card_interaction_lease_frames();
                                             },
                                         );
-                                        host.request_redraw(cx.window);
+                                        host.request_redraw();
                                         false
                                     },
                                 ));
@@ -1031,13 +1027,12 @@ impl HoverCard {
             );
             let mut request = request;
             let last_pointer_for_move = last_pointer.clone();
-            request.dismissible_on_pointer_move = Some(Arc::new(move |host, _acx, mv| {
+            request.dismissible_on_pointer_move = Some(Arc::new(move |pointer_cx, mv| {
                 if mv.pointer_type == PointerType::Touch {
                     return false;
                 }
-                let _ = host
-                    .models_mut()
-                    .update(&last_pointer_for_move, |v| *v = Some(mv.position));
+                let _ = pointer_cx
+                    .update_model(&last_pointer_for_move, |v| *v = Some(mv.position));
                 false
             }));
             radix_hover_card::request_hover_card(cx, request);
@@ -1056,9 +1051,8 @@ pub struct HoverCardTrigger {
     child: AnyElement,
 }
 
-pub struct HoverCardTriggerBuild<H, T> {
+pub struct HoverCardTriggerBuild<T> {
     child: Option<T>,
-    _phantom: PhantomData<fn() -> H>,
 }
 
 impl HoverCardTrigger {
@@ -1067,28 +1061,25 @@ impl HoverCardTrigger {
     }
 
     /// Builder-first variant that late-lands the trigger child at `into_element(cx)` time.
-    pub fn build<H: UiHost, T>(child: T) -> HoverCardTriggerBuild<H, T>
+    pub fn build<T>(child: T) -> HoverCardTriggerBuild<T>
     where
-        T: IntoUiElement<H>,
+        T: IntoUiElement,
     {
-        HoverCardTriggerBuild {
-            child: Some(child),
-            _phantom: PhantomData,
-        }
+        HoverCardTriggerBuild { child: Some(child) }
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, _cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, _cx: &mut ElementContext<'_>) -> AnyElement {
         self.child
     }
 }
 
-impl<H: UiHost, T> HoverCardTriggerBuild<H, T>
+impl<T> HoverCardTriggerBuild<T>
 where
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     #[track_caller]
-    pub fn into_trigger(self, cx: &mut ElementContext<'_, H>) -> HoverCardTrigger {
+    pub fn into_trigger(self, cx: &mut ElementContext<'_>) -> HoverCardTrigger {
         HoverCardTrigger::new(
             self.child
                 .expect("expected hover card trigger child")
@@ -1097,17 +1088,17 @@ where
     }
 
     #[track_caller]
-    pub fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         self.into_trigger(cx).into_element(cx)
     }
 }
 
-impl<H: UiHost, T> IntoUiElement<H> for HoverCardTriggerBuild<H, T>
+impl<T> IntoUiElement for HoverCardTriggerBuild<T>
 where
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     #[track_caller]
-    fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         HoverCardTriggerBuild::into_element(self, cx)
     }
 }
@@ -1120,9 +1111,8 @@ pub struct HoverCardAnchor {
     child: AnyElement,
 }
 
-pub struct HoverCardAnchorBuild<H, T> {
+pub struct HoverCardAnchorBuild<T> {
     child: Option<T>,
-    _phantom: PhantomData<fn() -> H>,
 }
 
 impl HoverCardAnchor {
@@ -1134,14 +1124,11 @@ impl HoverCardAnchor {
     ///
     /// If you need the anchor ID before final landing, call [`HoverCardAnchorBuild::into_anchor`] or
     /// keep using [`HoverCardAnchor::new`] with an already-landed child.
-    pub fn build<H: UiHost, T>(child: T) -> HoverCardAnchorBuild<H, T>
+    pub fn build<T>(child: T) -> HoverCardAnchorBuild<T>
     where
-        T: IntoUiElement<H>,
+        T: IntoUiElement,
     {
-        HoverCardAnchorBuild {
-            child: Some(child),
-            _phantom: PhantomData,
-        }
+        HoverCardAnchorBuild { child: Some(child) }
     }
 
     pub fn element_id(&self) -> fret_ui::elements::GlobalElementId {
@@ -1149,17 +1136,17 @@ impl HoverCardAnchor {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, _cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, _cx: &mut ElementContext<'_>) -> AnyElement {
         self.child
     }
 }
 
-impl<H: UiHost, T> HoverCardAnchorBuild<H, T>
+impl<T> HoverCardAnchorBuild<T>
 where
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     #[track_caller]
-    pub fn into_anchor(self, cx: &mut ElementContext<'_, H>) -> HoverCardAnchor {
+    pub fn into_anchor(self, cx: &mut ElementContext<'_>) -> HoverCardAnchor {
         HoverCardAnchor::new(
             self.child
                 .expect("expected hover card anchor child")
@@ -1168,17 +1155,17 @@ where
     }
 
     #[track_caller]
-    pub fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         self.into_anchor(cx).into_element(cx)
     }
 }
 
-impl<H: UiHost, T> IntoUiElement<H> for HoverCardAnchorBuild<H, T>
+impl<T> IntoUiElement for HoverCardAnchorBuild<T>
 where
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     #[track_caller]
-    fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         HoverCardAnchorBuild::into_element(self, cx)
     }
 }
@@ -1208,11 +1195,11 @@ impl HoverCardContent {
     /// Builder-first variant that late-lands hover-card content children at `into_element(cx)`
     /// time.
     #[track_caller]
-    pub fn build<H: UiHost, I, F, T>(cx: &mut ElementContext<'_, H>, f: F) -> Self
+    pub fn build<I, F, T>(cx: &mut ElementContext<'_>, f: F) -> Self
     where
-        F: FnOnce(&mut ElementContext<'_, H>) -> I,
+        F: FnOnce(&mut ElementContext<'_>) -> I,
         I: IntoIterator<Item = T>,
-        T: IntoUiElement<H>,
+        T: IntoUiElement,
     {
         let children = f(cx)
             .into_iter()
@@ -1271,7 +1258,7 @@ impl HoverCardContent {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).snapshot();
 
         // Upstream shadcn applies `w-64` (256px) to the content, but Fret's placement solver may
@@ -1301,13 +1288,13 @@ mod tests {
     use std::cell::Cell;
     use std::rc::Rc;
 
-    use fret_app::App;
     use fret_core::{
         AppWindowId, Edges, Event, Modifiers, MouseButton, MouseButtons, PathCommand,
         PathConstraints, PathId, PathMetrics, PathService, PathStyle, Point, Px, Rect,
         SemanticsRole, SvgId, SvgService, TextBlobId, TextConstraints, TextMetrics, TextService,
         TextWrap,
     };
+    use fret_runtime::Application;
     use fret_runtime::{FrameId, TickId};
     use fret_ui::element::{
         ContainerProps, CrossAlign, ElementKind, FlexProps, LayoutStyle, Length, MainAlign,
@@ -1322,7 +1309,7 @@ mod tests {
     #[test]
     fn hover_card_trigger_build_push_ui_accepts_late_landed_child() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(200.0), Px(120.0)),
@@ -1344,7 +1331,7 @@ mod tests {
     #[test]
     fn hover_card_anchor_build_push_ui_accepts_late_landed_child() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(200.0), Px(120.0)),
@@ -1366,7 +1353,7 @@ mod tests {
     #[test]
     fn hover_card_content_build_accepts_late_landed_children() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(200.0), Px(120.0)),
@@ -1389,7 +1376,7 @@ mod tests {
     #[test]
     fn hover_card_new_into_element_accepts_late_landed_trigger_and_content() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(200.0), Px(120.0)),
@@ -1407,7 +1394,7 @@ mod tests {
     #[test]
     fn hover_card_new_controllable_into_element_accepts_late_landed_children() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let open = app.models_mut().insert(false);
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
@@ -1517,8 +1504,8 @@ mod tests {
     #[test]
     fn hover_card_content_clamps_to_default_max_width_when_space_allows() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
 
@@ -1577,7 +1564,7 @@ mod tests {
         use fret_ui::elements::GlobalElementId;
 
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(320.0), Px(200.0)),
@@ -1604,8 +1591,8 @@ mod tests {
     #[test]
     fn hover_card_content_shrinks_when_container_is_narrower_than_max_width() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
 
@@ -1660,8 +1647,8 @@ mod tests {
     }
 
     fn render_hover_card_frame(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn fret_core::UiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -1747,8 +1734,8 @@ mod tests {
     #[test]
     fn hover_card_anchor_override_uses_anchor_bounds_for_placement() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let anchor_id: Rc<Cell<Option<fret_ui::elements::GlobalElementId>>> =
@@ -1870,8 +1857,8 @@ mod tests {
     }
 
     fn render_hover_card_focus_frame(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn fret_core::UiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -1951,8 +1938,8 @@ mod tests {
     #[test]
     fn hover_card_default_open_mounts_without_hover() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let trigger_id: Rc<Cell<Option<fret_ui::elements::GlobalElementId>>> =
@@ -1966,8 +1953,8 @@ mod tests {
             fret_core::Size::new(Px(800.0), Px(600.0)),
         );
 
-        let render = |ui: &mut UiTree<App>,
-                      app: &mut App,
+        let render = |ui: &mut UiTree,
+                      app: &mut Application,
                       services: &mut dyn fret_core::UiServices,
                       frame: u64| {
             let trigger_id_out = trigger_id.clone();
@@ -2064,8 +2051,8 @@ mod tests {
     #[test]
     fn hover_card_opens_on_focus_and_closes_on_blur() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let trigger_id: Rc<Cell<Option<fret_ui::elements::GlobalElementId>>> =
@@ -2183,8 +2170,8 @@ mod tests {
     #[test]
     fn hover_card_does_not_close_while_pointer_down_on_content() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(false);
@@ -2198,8 +2185,8 @@ mod tests {
             fret_core::Size::new(Px(800.0), Px(600.0)),
         );
 
-        let render = |ui: &mut UiTree<App>,
-                      app: &mut App,
+        let render = |ui: &mut UiTree,
+                      app: &mut Application,
                       services: &mut dyn fret_core::UiServices,
                       frame: u64| {
             let content_id_out = content_id.clone();
@@ -2431,8 +2418,8 @@ mod tests {
     #[test]
     fn hover_card_does_not_close_while_text_selection_active() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(false);
@@ -2448,8 +2435,8 @@ mod tests {
             fret_core::Size::new(Px(800.0), Px(600.0)),
         );
 
-        let render = |ui: &mut UiTree<App>,
-                      app: &mut App,
+        let render = |ui: &mut UiTree,
+                      app: &mut Application,
                       services: &mut dyn fret_core::UiServices,
                       frame: u64| {
             let content_id_out = content_id.clone();
@@ -2680,8 +2667,8 @@ mod tests {
     #[test]
     fn hover_card_close_transition_is_click_through() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(false);
@@ -2699,8 +2686,8 @@ mod tests {
         );
 
         fn render_frame(
-            ui: &mut UiTree<App>,
-            app: &mut App,
+            ui: &mut UiTree,
+            app: &mut Application,
             services: &mut dyn fret_core::UiServices,
             window: AppWindowId,
             bounds: Rect,
@@ -2966,8 +2953,8 @@ mod tests {
     #[test]
     fn hover_card_outside_press_is_click_through_and_closes_on_leave() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(false);
@@ -2983,8 +2970,8 @@ mod tests {
             fret_core::Size::new(Px(800.0), Px(600.0)),
         );
 
-        let render = |ui: &mut UiTree<App>,
-                      app: &mut App,
+        let render = |ui: &mut UiTree,
+                      app: &mut Application,
                       services: &mut dyn fret_core::UiServices,
                       frame: u64| {
             app.set_frame_id(FrameId(frame));
@@ -3228,8 +3215,8 @@ mod tests {
         }
 
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
 
@@ -3245,7 +3232,7 @@ mod tests {
         );
 
         let render_frame =
-            |ui: &mut UiTree<App>, app: &mut App, services: &mut FakeServices, frame: u64| {
+            |ui: &mut UiTree, app: &mut Application, services: &mut FakeServices, frame: u64| {
                 app.set_frame_id(FrameId(frame));
                 OverlayController::begin_frame(app, window);
                 let root = fret_ui::declarative::render_root(
@@ -3460,8 +3447,8 @@ mod tests {
     #[test]
     fn hover_card_content_wraps_text_against_clamped_panel_width() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = RecordingServices::default();
 

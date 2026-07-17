@@ -22,7 +22,7 @@ use std::sync::Arc;
 use fret_core::{Point, PointerType, Px, Rect};
 use fret_ui::element::AnyElement;
 use fret_ui::elements::GlobalElementId;
-use fret_ui::{ElementContext, Invalidation, UiHost};
+use fret_ui::{ElementContext, Invalidation};
 
 pub use crate::tooltip_provider::{
     TooltipProviderConfig, current_config, is_pointer_in_transit, last_opened_tooltip, note_closed,
@@ -41,7 +41,7 @@ use crate::primitives::trigger_a11y;
 use crate::{IntoUiElement, OverlayController, OverlayPresence, OverlayRequest, collect_children};
 
 use fret_runtime::Model;
-use fret_ui::action::{ActionCx, PointerMoveCx, UiActionHost};
+use fret_ui::action::{ActionCx, PointerMoveCx};
 use fret_ui::element::PointerRegionProps;
 
 /// Stamps Radix-like trigger relationships:
@@ -144,9 +144,7 @@ struct TooltipOpenBroadcastState {
 /// Tooltip pointer tracking is used to approximate Radix Tooltip's hoverable-content grace area:
 /// while open, the tooltip remains open if the pointer lies within a "safe corridor" between the
 /// trigger anchor and the floating content bounds.
-pub fn tooltip_last_pointer_model<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-) -> Model<Option<Point>> {
+pub fn tooltip_last_pointer_model(cx: &mut ElementContext<'_>) -> Model<Option<Point>> {
     cx.local_model(|| None::<Point>)
 }
 
@@ -166,9 +164,7 @@ pub struct TooltipTriggerEventModels {
 /// - derive whether hover/focus should be treated as an "open affordance",
 /// - request closes via `close_requested` (e.g. on outside press),
 /// - keep `open` as an authoritative model so view-cache synthesis can remain stable.
-pub fn tooltip_trigger_event_models<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-) -> TooltipTriggerEventModels {
+pub fn tooltip_trigger_event_models(cx: &mut ElementContext<'_>) -> TooltipTriggerEventModels {
     TooltipTriggerEventModels {
         has_pointer_move_opened: cx.local_model_keyed("has_pointer_move_opened", || false),
         pointer_transit_geometry: pointer_transit_geometry_model(cx),
@@ -197,8 +193,8 @@ pub struct TooltipTriggerGatedSignals {
 /// - suppressing immediate re-open after explicit dismiss (outside press / escape),
 /// - requiring at least one pointer move (mouse) to allow hover-open,
 /// - clearing suppression once the pointer leaves (hover edge) or focus is lost.
-pub fn tooltip_trigger_update_gates<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn tooltip_trigger_update_gates(
+    cx: &mut ElementContext<'_>,
     hovered: bool,
     focused: bool,
     models: &TooltipTriggerEventModels,
@@ -286,8 +282,8 @@ pub fn tooltip_trigger_update_gates<H: UiHost>(
 /// - pointer-down (close and suppress focus/hover re-open),
 /// - activation (close and suppress focus re-open),
 /// - Escape keydown (close and suppress focus re-open).
-pub fn tooltip_install_default_trigger_dismiss_handlers<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn tooltip_install_default_trigger_dismiss_handlers(
+    cx: &mut ElementContext<'_>,
     trigger: GlobalElementId,
     models: TooltipTriggerEventModels,
 ) {
@@ -298,24 +294,18 @@ pub fn tooltip_install_default_trigger_dismiss_handlers<H: UiHost>(
             let suppress_focus_open = models.suppress_focus_open.clone();
             let has_pointer_move_opened = models.has_pointer_move_opened.clone();
             let suppress_hover_open = models.suppress_hover_open.clone();
-            move |host, acx, down| {
+            move |host, down| {
                 if down.pointer_type != PointerType::Touch {
-                    let _ = host.models_mut().update(&close_requested, |v| *v = true);
+                    host.update_model(&close_requested, |v| *v = true);
                 }
-                let _ = host
-                    .models_mut()
-                    .update(&suppress_focus_open, |v| *v = true);
+                host.update_model(&suppress_focus_open, |v| *v = true);
                 let gate = host
-                    .models_mut()
-                    .read(&has_pointer_move_opened, |v| *v)
-                    .ok()
+                    .read_model(&has_pointer_move_opened, |v| *v)
                     .unwrap_or(false);
                 if gate {
-                    let _ = host
-                        .models_mut()
-                        .update(&suppress_hover_open, |v| *v = true);
+                    host.update_model(&suppress_hover_open, |v| *v = true);
                 }
-                host.request_redraw(acx.window);
+                host.request_redraw();
                 fret_ui::action::PressablePointerDownResult::Continue
             }
         }),
@@ -326,12 +316,10 @@ pub fn tooltip_install_default_trigger_dismiss_handlers<H: UiHost>(
         Arc::new({
             let close_requested = models.close_requested.clone();
             let suppress_focus_open = models.suppress_focus_open.clone();
-            move |host, acx, _reason| {
-                let _ = host.models_mut().update(&close_requested, |v| *v = true);
-                let _ = host
-                    .models_mut()
-                    .update(&suppress_focus_open, |v| *v = true);
-                host.request_redraw(acx.window);
+            move |host, _reason| {
+                host.update_model(&close_requested, |v| *v = true);
+                host.update_model(&suppress_focus_open, |v| *v = true);
+                host.request_redraw();
             }
         }),
     );
@@ -341,15 +329,13 @@ pub fn tooltip_install_default_trigger_dismiss_handlers<H: UiHost>(
         Arc::new({
             let close_requested = models.close_requested.clone();
             let suppress_focus_open = models.suppress_focus_open.clone();
-            move |host, acx, down| {
+            move |host, down| {
                 if down.repeat || down.key != fret_core::KeyCode::Escape {
                     return false;
                 }
-                let _ = host.models_mut().update(&close_requested, |v| *v = true);
-                let _ = host
-                    .models_mut()
-                    .update(&suppress_focus_open, |v| *v = true);
-                host.request_redraw(acx.window);
+                host.update_model(&close_requested, |v| *v = true);
+                host.update_model(&suppress_focus_open, |v| *v = true);
+                host.request_redraw();
                 true
             }
         }),
@@ -361,8 +347,8 @@ pub fn tooltip_install_default_trigger_dismiss_handlers<H: UiHost>(
 /// This follows Radix Tooltip's "require pointer move" behavior to avoid opening on incidental
 /// hover states, and also respects "pointer in transit" while the pointer moves between trigger
 /// and content (so other tooltip triggers do not open during the safe corridor).
-pub fn tooltip_wrap_trigger_with_pointer_move_open_gate<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn tooltip_wrap_trigger_with_pointer_move_open_gate(
+    cx: &mut ElementContext<'_>,
     trigger: AnyElement,
     models: TooltipTriggerEventModels,
     pointer_in_transit_buffer: Px,
@@ -371,16 +357,12 @@ pub fn tooltip_wrap_trigger_with_pointer_move_open_gate<H: UiHost>(
         cx.pointer_region_on_pointer_move(Arc::new({
             let has_pointer_move_opened = models.has_pointer_move_opened.clone();
             let pointer_transit_geometry = models.pointer_transit_geometry.clone();
-            move |host, acx, mv| {
+            move |host, mv| {
                 if mv.pointer_type == PointerType::Touch {
                     return false;
                 }
 
-                let geometry = host
-                    .models_mut()
-                    .read(&pointer_transit_geometry, |v| *v)
-                    .ok()
-                    .flatten();
+                let geometry = host.read_model(&pointer_transit_geometry, |v| *v).flatten();
                 if let Some((anchor, floating)) = geometry
                     && tooltip_pointer_in_transit(
                         mv.position,
@@ -393,15 +375,11 @@ pub fn tooltip_wrap_trigger_with_pointer_move_open_gate<H: UiHost>(
                 }
 
                 let already = host
-                    .models_mut()
-                    .read(&has_pointer_move_opened, |v| *v)
-                    .ok()
+                    .read_model(&has_pointer_move_opened, |v| *v)
                     .unwrap_or(false);
                 if !already {
-                    let _ = host
-                        .models_mut()
-                        .update(&has_pointer_move_opened, |v| *v = true);
-                    host.request_redraw(acx.window);
+                    host.update_model(&has_pointer_move_opened, |v| *v = true);
+                    host.request_redraw();
                 }
                 false
             }
@@ -632,13 +610,11 @@ pub fn tooltip_install_pointer_move_tracker(
 ) {
     let last_pointer = last_pointer.clone();
     request.dismissible_on_pointer_move = Some(Arc::new(
-        move |host: &mut dyn UiActionHost, _acx: ActionCx, mv: PointerMoveCx| {
+        move |host: &mut ActionCx<'_>, mv: PointerMoveCx| {
             if mv.pointer_type == PointerType::Touch {
                 return false;
             }
-            let _ = host
-                .models_mut()
-                .update(&last_pointer, |v| *v = Some(mv.position));
+            host.update_model(&last_pointer, |v| *v = Some(mv.position));
             false
         },
     ));
@@ -651,8 +627,8 @@ pub fn tooltip_install_pointer_move_tracker(
 /// - Blur closes immediately.
 /// - Hoverable-content tooltips remain open while the pointer stays inside a safe-hover corridor
 ///   between `anchor_bounds` and `floating_bounds`.
-pub fn tooltip_update_interaction<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn tooltip_update_interaction(
+    cx: &mut ElementContext<'_>,
     trigger_hovered: bool,
     trigger_focused: bool,
     force_close: bool,
@@ -824,19 +800,19 @@ impl TooltipRoot {
     }
 
     /// Returns a `Model<bool>` that behaves like Radix `useControllableState` for `open`.
-    pub fn use_open_model<H: UiHost>(
+    pub fn use_open_model(
         &self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
     ) -> crate::primitives::controllable_state::ControllableModel<bool> {
         tooltip_use_open_model(cx, self.open.clone(), || self.default_open)
     }
 
-    pub fn open_model<H: UiHost>(&self, cx: &mut ElementContext<'_, H>) -> Model<bool> {
+    pub fn open_model(&self, cx: &mut ElementContext<'_>) -> Model<bool> {
         self.use_open_model(cx).model()
     }
 
     /// Reads the current open value from the derived open model.
-    pub fn is_open<H: UiHost>(&self, cx: &mut ElementContext<'_, H>) -> bool {
+    pub fn is_open(&self, cx: &mut ElementContext<'_>) -> bool {
         let open_model = self.open_model(cx);
         cx.watch_model(&open_model)
             .layout()
@@ -844,16 +820,16 @@ impl TooltipRoot {
             .unwrap_or(false)
     }
 
-    pub fn request<H: UiHost, I, T>(
+    pub fn request<I, T>(
         &self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         id: GlobalElementId,
         presence: OverlayPresence,
         children: I,
     ) -> OverlayRequest
     where
         I: IntoIterator<Item = T>,
-        T: IntoUiElement<H>,
+        T: IntoUiElement,
     {
         tooltip_request(
             id,
@@ -869,8 +845,8 @@ impl TooltipRoot {
 /// This is a convenience helper for authoring Radix-shaped tooltip roots:
 /// - if `controlled_open` is provided, it is used directly
 /// - otherwise an internal model is created (once) using `default_open` (Radix `defaultOpen`)
-pub fn tooltip_use_open_model<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn tooltip_use_open_model(
+    cx: &mut ElementContext<'_>,
     controlled_open: Option<Model<bool>>,
     default_open: impl FnOnce() -> bool,
 ) -> crate::primitives::controllable_state::ControllableModel<bool> {
@@ -891,7 +867,7 @@ pub fn tooltip_request(
 }
 
 /// Requests a tooltip overlay for the current window.
-pub fn request_tooltip<H: UiHost>(cx: &mut ElementContext<'_, H>, request: OverlayRequest) {
+pub fn request_tooltip(cx: &mut ElementContext<'_>, request: OverlayRequest) {
     OverlayController::request(cx, request);
 }
 
@@ -899,15 +875,15 @@ pub fn request_tooltip<H: UiHost>(cx: &mut ElementContext<'_, H>, request: Overl
 mod tests {
     use super::*;
 
-    use fret_app::App;
     use fret_core::Point as CorePoint;
     use fret_core::Size;
+    use fret_runtime::Application;
     use fret_ui::element::{ElementKind, LayoutStyle, PressableProps, SemanticsProps};
 
     #[test]
     fn tooltip_root_open_model_uses_controlled_model() {
         let window = Default::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let controlled = app.models_mut().insert(true);
         fret_ui::elements::with_element_cx(&mut app, window, Default::default(), "test", |cx| {
@@ -920,7 +896,7 @@ mod tests {
 
     #[test]
     fn tooltip_request_sets_default_root_name() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let open = app.models_mut().insert(true);
         fret_ui::elements::with_element_cx(
             &mut app,
@@ -940,7 +916,7 @@ mod tests {
     #[test]
     fn apply_tooltip_trigger_a11y_sets_described_by_on_pressable() {
         let window = Default::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         fret_ui::elements::with_element_cx(&mut app, window, Default::default(), "test", |cx| {
             let trigger = cx.pressable(
                 PressableProps {
@@ -963,7 +939,7 @@ mod tests {
     #[test]
     fn apply_tooltip_trigger_a11y_sets_described_by_on_semantics() {
         let window = Default::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         fret_ui::elements::with_element_cx(&mut app, window, Default::default(), "test", |cx| {
             let trigger = cx.semantics(SemanticsProps::default(), |_cx| Vec::new());
             let tooltip = GlobalElementId(0xbeef);
@@ -978,7 +954,7 @@ mod tests {
     #[test]
     fn apply_tooltip_trigger_a11y_clears_described_by_when_closed() {
         let window = Default::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         fret_ui::elements::with_element_cx(&mut app, window, Default::default(), "test", |cx| {
             let trigger = cx.pressable(
                 PressableProps {
@@ -1022,7 +998,7 @@ mod tests {
     #[test]
     fn tooltip_trigger_gate_requires_pointer_move_before_hover_open() {
         let window = Default::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         fret_ui::elements::with_element_cx(&mut app, window, Default::default(), "test", |cx| {
             let models = tooltip_trigger_event_models(cx);
@@ -1057,7 +1033,7 @@ mod tests {
     #[test]
     fn tooltip_trigger_suppresses_reopen_after_close_request_until_leave_and_blur() {
         let window = Default::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         fret_ui::elements::with_element_cx(&mut app, window, Default::default(), "test", |cx| {
             let models = tooltip_trigger_event_models(cx);

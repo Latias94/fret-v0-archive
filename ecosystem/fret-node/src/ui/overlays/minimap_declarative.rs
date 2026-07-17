@@ -7,7 +7,7 @@ use fret_ui::element::{
     AnyElement, CanvasProps, InsetEdge, Length, ManagedSurfaceProps, PositionStyle,
     SemanticsDecoration, SemanticsProps,
 };
-use fret_ui::{ElementContext, GlobalElementId, Invalidation, UiHost};
+use fret_ui::{ElementContext, GlobalElementId, Invalidation};
 
 use crate::core::CanvasPoint;
 use crate::io::NodeGraphViewState;
@@ -21,7 +21,7 @@ use super::minimap_interaction_policy::{
 };
 use super::minimap_navigation_policy::{
     NodeGraphMiniMapBindings, apply_minimap_viewport_update,
-    apply_minimap_viewport_update_action_host, normalize_minimap_navigation_zoom,
+    apply_minimap_viewport_update_action_cx, normalize_minimap_navigation_zoom,
 };
 use super::minimap_projection::{minimap_world_bounds, project_world_rect_to_minimap};
 
@@ -49,8 +49,8 @@ struct DeclarativeMiniMapDragState {
     start_pan: CanvasPoint,
 }
 
-pub(super) fn node_graph_minimap_overlay_element<H: UiHost + 'static>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn node_graph_minimap_overlay_element(
+    cx: &mut ElementContext<'_>,
     props: NodeGraphMiniMapOverlayElementProps,
 ) -> AnyElement {
     let panel_size = minimap_panel_size(&props.style);
@@ -160,9 +160,8 @@ pub(super) fn node_graph_minimap_overlay_element<H: UiHost + 'static>(
     cx.semantics_with_id(semantics, move |cx, minimap_root| {
         cx.key_on_key_down_for(
             minimap_root,
-            std::sync::Arc::new(move |host, action_cx, down| {
+            std::sync::Arc::new(move |action_cx, down| {
                 handle_minimap_key_down_action(
-                    host,
                     action_cx,
                     down,
                     &key_style,
@@ -278,8 +277,8 @@ fn build_minimap_scene_ops(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn handle_minimap_event<H: UiHost>(
-    cx: &mut fret_ui::managed_surface::ManagedSurfaceEventCx<'_, '_, H>,
+fn handle_minimap_event(
+    cx: &mut fret_ui::managed_surface::ManagedSurfaceEventCx<'_, '_>,
     event: &Event,
     style: &NodeGraphStyle,
     snapshot: &NodeGraphMiniMapSnapshot,
@@ -466,8 +465,7 @@ fn handle_minimap_event<H: UiHost>(
 
 #[allow(clippy::too_many_arguments)]
 fn handle_minimap_key_down_action(
-    host: &mut dyn fret_ui::action::UiFocusActionHost,
-    action_cx: fret_ui::action::ActionCx,
+    action_cx: &mut fret_ui::action::FocusActionCx<'_>,
     down: fret_ui::action::KeyDownCx,
     style: &NodeGraphStyle,
     snapshot: &NodeGraphMiniMapSnapshot,
@@ -481,7 +479,7 @@ fn handle_minimap_key_down_action(
     }
 
     let view_state_value = view_state
-        .and_then(|view_state| host.models_mut().read(view_state, Clone::clone).ok())
+        .and_then(|view_state| action_cx.read_model(view_state, Clone::clone))
         .unwrap_or_else(|| NodeGraphViewState {
             pan: snapshot.pan,
             zoom: snapshot.zoom,
@@ -499,8 +497,8 @@ fn handle_minimap_key_down_action(
     ) {
         MiniMapKeyboardInteractionPlan::Viewport { pan, zoom } => {
             if let Some(view_state) = view_state {
-                apply_minimap_viewport_update_action_host(
-                    host,
+                apply_minimap_viewport_update_action_cx(
+                    action_cx.as_action(),
                     &bindings.navigation,
                     view_state,
                     store,
@@ -508,16 +506,16 @@ fn handle_minimap_key_down_action(
                     zoom,
                 );
             }
-            host.request_redraw(action_cx.window);
-            host.notify(action_cx);
+            action_cx.request_redraw();
+            action_cx.notify();
             true
         }
         MiniMapKeyboardInteractionPlan::FocusCanvas => {
             if let Some(focus_target) = focus_target {
-                host.request_focus(focus_target);
+                action_cx.request_focus(focus_target);
             }
-            host.request_redraw(action_cx.window);
-            host.notify(action_cx);
+            action_cx.request_redraw();
+            action_cx.notify();
             true
         }
         MiniMapKeyboardInteractionPlan::Ignore => false,
@@ -534,20 +532,13 @@ fn minimap_event_rect(bounds: Rect, style: &NodeGraphStyle) -> Option<Rect> {
 
 #[cfg(test)]
 mod tests {
-    use std::any::{Any, TypeId};
-    use std::collections::HashMap;
-
     use fret_core::{
         AppWindowId, DrawOrder, KeyCode, Modifiers, MouseButton, MouseButtons, PathCommand,
         PathConstraints, PathId, PathMetrics, PathService, PathStyle, Point, PointerEvent,
         PointerId, PointerType, Px, Rect, SceneOp, SemanticsRole, Size, SvgId, SvgService,
         TextConstraints, TextMetrics, TextService,
     };
-    use fret_runtime::{
-        ClipboardToken, CommandRegistry, CommandsHost, DragHost, DragKindId, DragSession, Effect,
-        EffectSink, FrameId, GlobalsHost, ImageUploadToken, ModelHost, ModelId, ModelStore,
-        ModelsHost, ShareSheetToken, TickId, TimeHost, TimerToken,
-    };
+    use fret_runtime::Effect;
     use fret_ui::element::{ElementKind, Length, PointerRegionProps, StackProps};
 
     use crate::core::{CanvasPoint, Graph, GraphId};
@@ -559,162 +550,7 @@ mod tests {
         minimap_panel_size, minimap_rect, node_graph_minimap_overlay_element,
     };
 
-    #[derive(Default)]
-    struct TestUiHost {
-        globals: HashMap<TypeId, Box<dyn Any>>,
-        models: ModelStore,
-        commands: CommandRegistry,
-        effects: Vec<Effect>,
-        tick_id: TickId,
-        frame_id: FrameId,
-        next_timer_token: u64,
-        next_clipboard_token: u64,
-        next_share_sheet_token: u64,
-        next_image_upload_token: u64,
-    }
-
-    impl GlobalsHost for TestUiHost {
-        fn set_global<T: Any>(&mut self, value: T) {
-            self.globals.insert(TypeId::of::<T>(), Box::new(value));
-        }
-
-        fn global<T: Any>(&self) -> Option<&T> {
-            self.globals
-                .get(&TypeId::of::<T>())
-                .and_then(|v| v.downcast_ref::<T>())
-        }
-
-        fn with_global_mut<T: Any, R>(
-            &mut self,
-            init: impl FnOnce() -> T,
-            f: impl FnOnce(&mut T, &mut Self) -> R,
-        ) -> R {
-            let type_id = TypeId::of::<T>();
-            let existing = self.globals.remove(&type_id);
-            let mut value = existing
-                .and_then(|v| v.downcast::<T>().ok().map(|v| *v))
-                .unwrap_or_else(init);
-            let out = f(&mut value, self);
-            self.globals.insert(type_id, Box::new(value));
-            out
-        }
-    }
-
-    impl ModelHost for TestUiHost {
-        fn models(&self) -> &ModelStore {
-            &self.models
-        }
-
-        fn models_mut(&mut self) -> &mut ModelStore {
-            &mut self.models
-        }
-    }
-
-    impl ModelsHost for TestUiHost {
-        fn take_changed_models(&mut self) -> Vec<ModelId> {
-            Vec::new()
-        }
-    }
-
-    impl CommandsHost for TestUiHost {
-        fn commands(&self) -> &CommandRegistry {
-            &self.commands
-        }
-    }
-
-    impl EffectSink for TestUiHost {
-        fn request_redraw(&mut self, window: AppWindowId) {
-            self.effects.push(Effect::Redraw(window));
-        }
-
-        fn push_effect(&mut self, effect: Effect) {
-            self.effects.push(effect);
-        }
-    }
-
-    impl TimeHost for TestUiHost {
-        fn tick_id(&self) -> TickId {
-            self.tick_id
-        }
-
-        fn frame_id(&self) -> FrameId {
-            self.frame_id
-        }
-
-        fn next_timer_token(&mut self) -> TimerToken {
-            let out = TimerToken(self.next_timer_token);
-            self.next_timer_token = self.next_timer_token.saturating_add(1);
-            out
-        }
-
-        fn next_clipboard_token(&mut self) -> ClipboardToken {
-            let out = ClipboardToken(self.next_clipboard_token);
-            self.next_clipboard_token = self.next_clipboard_token.saturating_add(1);
-            out
-        }
-
-        fn next_share_sheet_token(&mut self) -> ShareSheetToken {
-            let out = ShareSheetToken(self.next_share_sheet_token);
-            self.next_share_sheet_token = self.next_share_sheet_token.saturating_add(1);
-            out
-        }
-
-        fn next_image_upload_token(&mut self) -> ImageUploadToken {
-            let out = ImageUploadToken(self.next_image_upload_token);
-            self.next_image_upload_token = self.next_image_upload_token.saturating_add(1);
-            out
-        }
-    }
-
-    impl DragHost for TestUiHost {
-        fn drag(&self, _pointer_id: PointerId) -> Option<&DragSession> {
-            None
-        }
-
-        fn drag_mut(&mut self, _pointer_id: PointerId) -> Option<&mut DragSession> {
-            None
-        }
-
-        fn cancel_drag(&mut self, _pointer_id: PointerId) {}
-
-        fn any_drag_session(&self, _predicate: impl FnMut(&DragSession) -> bool) -> bool {
-            false
-        }
-
-        fn find_drag_pointer_id(
-            &self,
-            _predicate: impl FnMut(&DragSession) -> bool,
-        ) -> Option<PointerId> {
-            None
-        }
-
-        fn cancel_drag_sessions(
-            &mut self,
-            _predicate: impl FnMut(&DragSession) -> bool,
-        ) -> Vec<PointerId> {
-            Vec::new()
-        }
-
-        fn begin_drag_with_kind<T: Any>(
-            &mut self,
-            _pointer_id: PointerId,
-            _kind: DragKindId,
-            _source_window: AppWindowId,
-            _start: Point,
-            _payload: T,
-        ) {
-        }
-
-        fn begin_cross_window_drag_with_kind<T: Any>(
-            &mut self,
-            _pointer_id: PointerId,
-            _kind: DragKindId,
-            _source_window: AppWindowId,
-            _start: Point,
-            _payload: T,
-        ) {
-        }
-    }
+    type TestApp = fret_runtime::Application;
 
     #[derive(Default)]
     struct FakeUiServices;
@@ -792,7 +628,7 @@ mod tests {
         style: NodeGraphStyle,
         snapshot: NodeGraphMiniMapSnapshot,
     ) -> fret_ui::element::AnyElement {
-        let mut host = TestUiHost::default();
+        let mut host = TestApp::default();
         let mut runtime = fret_ui::ElementRuntime::new();
         let window = AppWindowId::default();
         let bounds = Rect::new(
@@ -820,8 +656,8 @@ mod tests {
     }
 
     fn render_minimap_props(
-        ui: &mut fret_ui::UiTree<TestUiHost>,
-        host: &mut TestUiHost,
+        ui: &mut fret_ui::UiTree,
+        host: &mut TestApp,
         services: &mut FakeUiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -843,8 +679,8 @@ mod tests {
     }
 
     fn render_minimap_with_surface(
-        ui: &mut fret_ui::UiTree<TestUiHost>,
-        host: &mut TestUiHost,
+        ui: &mut fret_ui::UiTree,
+        host: &mut TestApp,
         services: &mut FakeUiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -870,11 +706,11 @@ mod tests {
                     let underlay_downs = underlay_downs.clone();
                     let surface_pointer = cx.pointer_region(surface_props, move |cx| {
                         cx.pointer_region_on_pointer_down(std::sync::Arc::new(
-                            move |host, _action_cx, down| {
+                            move |action_cx, down| {
                                 if down.button != MouseButton::Left {
                                     return false;
                                 }
-                                let _ = host.models_mut().update(&underlay_downs, |count| {
+                                let _ = action_cx.update_model(&underlay_downs, |count| {
                                     *count = count.saturating_add(1);
                                 });
                                 true
@@ -944,12 +780,12 @@ mod tests {
         }
     }
 
-    fn insert_view_state(host: &mut TestUiHost) -> fret_runtime::Model<NodeGraphViewState> {
-        host.models.insert(NodeGraphViewState::default())
+    fn insert_view_state(host: &mut TestApp) -> fret_runtime::Model<NodeGraphViewState> {
+        host.models_mut().insert(NodeGraphViewState::default())
     }
 
-    fn insert_store(host: &mut TestUiHost) -> fret_runtime::Model<NodeGraphStore> {
-        host.models.insert(NodeGraphStore::new(
+    fn insert_store(host: &mut TestApp) -> fret_runtime::Model<NodeGraphStore> {
+        host.models_mut().insert(NodeGraphStore::new(
             Graph::new(GraphId::new()),
             NodeGraphViewState::default(),
             NodeGraphEditorConfig::default(),
@@ -1052,14 +888,14 @@ mod tests {
 
     #[test]
     fn minimap_declarative_pointer_events_fall_through_outside_rect_to_surface() {
-        let mut host = TestUiHost::default();
-        let mut ui = fret_ui::UiTree::<TestUiHost>::new();
+        let mut host = TestApp::default();
+        let mut ui = fret_ui::UiTree::new();
         let mut services = FakeUiServices;
         let window = AppWindowId::default();
         ui.set_window(window);
 
         let style = test_style();
-        let underlay_downs = host.models.insert(0_u32);
+        let underlay_downs = host.models_mut().insert(0_u32);
         let props = minimap_props(style.clone(), interaction_snapshot(), None, None);
         let root = render_minimap_with_surface(
             &mut ui,
@@ -1096,8 +932,8 @@ mod tests {
 
     #[test]
     fn minimap_declarative_drag_updates_view_state_and_store_without_surface_leakage() {
-        let mut host = TestUiHost::default();
-        let mut ui = fret_ui::UiTree::<TestUiHost>::new();
+        let mut host = TestApp::default();
+        let mut ui = fret_ui::UiTree::new();
         let mut services = FakeUiServices;
         let window = AppWindowId::default();
         ui.set_window(window);
@@ -1106,7 +942,7 @@ mod tests {
         let minimap = minimap_rect(bounds(), &style, minimap_panel_size(&style));
         let view_state = insert_view_state(&mut host);
         let store = insert_store(&mut host);
-        let underlay_downs = host.models.insert(0_u32);
+        let underlay_downs = host.models_mut().insert(0_u32);
         let props = minimap_props(
             style,
             interaction_snapshot(),
@@ -1182,8 +1018,8 @@ mod tests {
 
     #[test]
     fn minimap_declarative_keyboard_pan_zoom_and_escape_match_retained_oracle() {
-        let mut host = TestUiHost::default();
-        let mut ui = fret_ui::UiTree::<TestUiHost>::new();
+        let mut host = TestApp::default();
+        let mut ui = fret_ui::UiTree::new();
         let mut services = FakeUiServices;
         let window = AppWindowId::default();
         ui.set_window(window);
@@ -1191,7 +1027,7 @@ mod tests {
         let style = test_style();
         let view_state = insert_view_state(&mut host);
         let store = insert_store(&mut host);
-        let underlay_downs = host.models.insert(0_u32);
+        let underlay_downs = host.models_mut().insert(0_u32);
         let props = minimap_props(
             style,
             interaction_snapshot(),
@@ -1239,19 +1075,19 @@ mod tests {
             Some(surface),
             "Escape from declarative minimap should return focus to the node graph surface target"
         );
+        let effects = host.flush_effects();
         assert!(
-            !host
-                .effects
+            !effects
                 .iter()
                 .any(|effect| matches!(effect, Effect::Command { .. })),
             "Escape should not dispatch commands: {:?}",
-            host.effects
+            effects
         );
     }
 
     fn dispatch_key_down(
-        ui: &mut fret_ui::UiTree<TestUiHost>,
-        host: &mut TestUiHost,
+        ui: &mut fret_ui::UiTree,
+        host: &mut TestApp,
         services: &mut FakeUiServices,
         key: KeyCode,
     ) {
@@ -1267,8 +1103,8 @@ mod tests {
     }
 
     fn dispatch_pointer_down_at(
-        ui: &mut fret_ui::UiTree<TestUiHost>,
-        host: &mut TestUiHost,
+        ui: &mut fret_ui::UiTree,
+        host: &mut TestApp,
         services: &mut FakeUiServices,
         position: Point,
     ) {
@@ -1287,8 +1123,8 @@ mod tests {
     }
 
     fn dispatch_pointer_move_at(
-        ui: &mut fret_ui::UiTree<TestUiHost>,
-        host: &mut TestUiHost,
+        ui: &mut fret_ui::UiTree,
+        host: &mut TestApp,
         services: &mut FakeUiServices,
         position: Point,
     ) {
@@ -1310,8 +1146,8 @@ mod tests {
     }
 
     fn dispatch_pointer_up_at(
-        ui: &mut fret_ui::UiTree<TestUiHost>,
-        host: &mut TestUiHost,
+        ui: &mut fret_ui::UiTree,
+        host: &mut TestApp,
         services: &mut FakeUiServices,
         position: Point,
     ) {

@@ -5,10 +5,12 @@ use fret_core::{
     Corners, DrawOrder, Edges, Modifiers, MouseButton, Point, Px, Rect, SceneOp, Size,
 };
 use fret_runtime::Model;
-use fret_ui::action::{OnPinchGesture, OnPointerDown, OnPointerMove, OnPointerUp, OnWheel};
+use fret_ui::action::{
+    ActionCx, OnPinchGesture, OnPointerDown, OnPointerMove, OnPointerUp, OnWheel, PointerActionCx,
+};
 use fret_ui::canvas::CanvasPainter;
 use fret_ui::element::{AnyElement, CanvasProps, Length, PointerRegionProps};
-use fret_ui::{ElementContext, Invalidation, UiHost};
+use fret_ui::{ElementContext, Invalidation};
 
 use crate::ui::canvas_surface::{CanvasSurfacePanelProps, canvas_surface_panel};
 use crate::ui::use_controllable_model;
@@ -121,8 +123,8 @@ fn zoom_modifier_active(preset: PanZoomInputPreset, modifiers: Modifiers) -> boo
 }
 
 #[track_caller]
-pub fn pan_zoom_canvas_surface_panel<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn pan_zoom_canvas_surface_panel(
+    cx: &mut ElementContext<'_>,
     mut props: PanZoomCanvasSurfacePanelProps,
     paint: impl for<'p> Fn(&mut CanvasPainter<'p>, PanZoomCanvasPaintCx) + 'static,
 ) -> AnyElement {
@@ -138,21 +140,19 @@ pub fn pan_zoom_canvas_surface_panel<H: UiHost>(
     let pan_button = props.pan_button;
     let drag_c = drag.clone();
     let on_pointer_down_pan: OnPointerDown = Arc::new(
-        move |host: &mut dyn fret_ui::action::UiPointerActionHost,
-              action_cx: fret_ui::action::ActionCx,
-              down: fret_ui::action::PointerDownCx| {
+        move |cx: &mut PointerActionCx<'_>, down: fret_ui::action::PointerDownCx| {
             if down.button != pan_button {
                 return false;
             }
 
-            host.capture_pointer();
-            let _ = host.models_mut().update(&drag_c, |st| {
+            cx.capture_pointer();
+            let _ = cx.update_model(&drag_c, |st| {
                 *st = Some(DragState {
                     button: down.button,
                     last_pos: down.position,
                 });
             });
-            host.request_redraw(action_cx.window);
+            cx.request_redraw();
             true
         },
     );
@@ -160,10 +160,8 @@ pub fn pan_zoom_canvas_surface_panel<H: UiHost>(
     let view_c = view.clone();
     let drag_c = drag.clone();
     let on_pointer_move_pan: OnPointerMove = Arc::new(
-        move |host: &mut dyn fret_ui::action::UiPointerActionHost,
-              action_cx: fret_ui::action::ActionCx,
-              mv: fret_ui::action::PointerMoveCx| {
-            let drag = host.models_mut().read(&drag_c, |st| *st).ok().flatten();
+        move |cx: &mut PointerActionCx<'_>, mv: fret_ui::action::PointerMoveCx| {
+            let drag = cx.read_model(&drag_c, |st| *st).flatten();
             let Some(drag) = drag else {
                 return false;
             };
@@ -171,26 +169,24 @@ pub fn pan_zoom_canvas_surface_panel<H: UiHost>(
             let dx = mv.position.x.0 - drag.last_pos.x.0;
             let dy = mv.position.y.0 - drag.last_pos.y.0;
 
-            let _ = host.models_mut().update(&view_c, |view| {
+            let _ = cx.update_model(&view_c, |view| {
                 view.pan_by_screen_delta(dx, dy);
             });
-            let _ = host.models_mut().update(&drag_c, |st| {
+            let _ = cx.update_model(&drag_c, |st| {
                 if let Some(st) = st.as_mut() {
                     st.last_pos = mv.position;
                 }
             });
 
-            host.request_redraw(action_cx.window);
+            cx.request_redraw();
             true
         },
     );
 
     let drag_c = drag.clone();
     let on_pointer_up_pan: OnPointerUp = Arc::new(
-        move |host: &mut dyn fret_ui::action::UiPointerActionHost,
-              action_cx: fret_ui::action::ActionCx,
-              up: fret_ui::action::PointerUpCx| {
-            let drag = host.models_mut().read(&drag_c, |st| *st).ok().flatten();
+        move |cx: &mut PointerActionCx<'_>, up: fret_ui::action::PointerUpCx| {
+            let drag = cx.read_model(&drag_c, |st| *st).flatten();
             let Some(drag) = drag else {
                 return false;
             };
@@ -198,9 +194,9 @@ pub fn pan_zoom_canvas_surface_panel<H: UiHost>(
                 return false;
             }
 
-            host.release_pointer_capture();
-            let _ = host.models_mut().update(&drag_c, |st| *st = None);
-            host.request_redraw(action_cx.window);
+            cx.release_pointer_capture();
+            let _ = cx.update_model(&drag_c, |st| *st = None);
+            cx.request_redraw();
             true
         },
     );
@@ -211,9 +207,7 @@ pub fn pan_zoom_canvas_surface_panel<H: UiHost>(
     let max_zoom = props.max_zoom;
     let view_c = view.clone();
     let on_wheel_zoom: OnWheel = Arc::new(
-        move |host: &mut dyn fret_ui::action::UiPointerActionHost,
-              action_cx: fret_ui::action::ActionCx,
-              wheel: fret_ui::action::WheelCx| {
+        move |cx: &mut PointerActionCx<'_>, wheel: fret_ui::action::WheelCx| {
             if !zoom_modifier_active(preset, wheel.modifiers) {
                 return false;
             }
@@ -227,25 +221,21 @@ pub fn pan_zoom_canvas_surface_panel<H: UiHost>(
                 return false;
             };
 
-            let zoom = host
-                .models_mut()
-                .read(&view_c, |view| view.zoom)
-                .ok()
-                .unwrap_or(1.0);
+            let zoom = cx.read_model(&view_c, |view| view.zoom).unwrap_or(1.0);
             let zoom = PanZoom2D::sanitize_zoom(zoom, 1.0);
             let new_zoom = (zoom * factor).clamp(min_zoom, max_zoom);
             if (new_zoom - zoom).abs() <= 1.0e-9 {
                 return false;
             }
 
-            let bounds = host.bounds();
-            let _ = host.models_mut().update(&view_c, |view| {
+            let bounds = cx.bounds();
+            let _ = cx.update_model(&view_c, |view| {
                 let mut tmp = *view;
                 tmp.zoom_about_screen_point(bounds, wheel.position, new_zoom);
                 *view = tmp;
             });
 
-            host.request_redraw(action_cx.window);
+            cx.request_redraw();
             true
         },
     );
@@ -253,9 +243,7 @@ pub fn pan_zoom_canvas_surface_panel<H: UiHost>(
     let pinch_zoom_speed = props.pinch_zoom_speed;
     let view_c = view.clone();
     let on_pinch_zoom: OnPinchGesture = Arc::new(
-        move |host: &mut dyn fret_ui::action::UiPointerActionHost,
-              action_cx: fret_ui::action::ActionCx,
-              pinch: fret_ui::action::PinchGestureCx| {
+        move |cx: &mut PointerActionCx<'_>, pinch: fret_ui::action::PinchGestureCx| {
             if !pinch.delta.is_finite() {
                 return false;
             }
@@ -264,11 +252,7 @@ pub fn pan_zoom_canvas_surface_panel<H: UiHost>(
                 return false;
             }
 
-            let zoom = host
-                .models_mut()
-                .read(&view_c, |view| view.zoom)
-                .ok()
-                .unwrap_or(1.0);
+            let zoom = cx.read_model(&view_c, |view| view.zoom).unwrap_or(1.0);
             let zoom = PanZoom2D::sanitize_zoom(zoom, 1.0);
             let factor = (1.0 + delta).max(1.0e-6);
             let new_zoom = (zoom * factor).clamp(min_zoom, max_zoom);
@@ -276,14 +260,14 @@ pub fn pan_zoom_canvas_surface_panel<H: UiHost>(
                 return false;
             }
 
-            let bounds = host.bounds();
-            let _ = host.models_mut().update(&view_c, |view| {
+            let bounds = cx.bounds();
+            let _ = cx.update_model(&view_c, |view| {
                 let mut tmp = *view;
                 tmp.zoom_about_screen_point(bounds, pinch.position, new_zoom);
                 *view = tmp;
             });
 
-            host.request_redraw(action_cx.window);
+            cx.request_redraw();
             true
         },
     );
@@ -303,9 +287,9 @@ pub fn pan_zoom_canvas_surface_panel<H: UiHost>(
             .on_pointer_down
             .take()
             .expect("default pointer down");
-        surface.on_pointer_down = Some(Arc::new(move |host, cx, down| {
-            let used = inner(host, cx, down);
-            used || on_pointer_down(host, cx, down)
+        surface.on_pointer_down = Some(Arc::new(move |cx, down| {
+            let used = inner(cx, down);
+            used || on_pointer_down(cx, down)
         }));
     }
     if let Some(on_pointer_move) = props.on_pointer_move.take() {
@@ -313,23 +297,23 @@ pub fn pan_zoom_canvas_surface_panel<H: UiHost>(
             .on_pointer_move
             .take()
             .expect("default pointer move");
-        surface.on_pointer_move = Some(Arc::new(move |host, cx, mv| {
-            let used = inner(host, cx, mv);
-            used || on_pointer_move(host, cx, mv)
+        surface.on_pointer_move = Some(Arc::new(move |cx, mv| {
+            let used = inner(cx, mv);
+            used || on_pointer_move(cx, mv)
         }));
     }
     if let Some(on_pointer_up) = props.on_pointer_up.take() {
         let inner = surface.on_pointer_up.take().expect("default pointer up");
-        surface.on_pointer_up = Some(Arc::new(move |host, cx, up| {
-            let used = inner(host, cx, up);
-            used || on_pointer_up(host, cx, up)
+        surface.on_pointer_up = Some(Arc::new(move |cx, up| {
+            let used = inner(cx, up);
+            used || on_pointer_up(cx, up)
         }));
     }
     if let Some(on_wheel) = props.on_wheel.take() {
         let inner = surface.on_wheel.take().expect("default wheel");
-        surface.on_wheel = Some(Arc::new(move |host, cx, wheel| {
-            let used = inner(host, cx, wheel);
-            used || on_wheel(host, cx, wheel)
+        surface.on_wheel = Some(Arc::new(move |cx, wheel| {
+            let used = inner(cx, wheel);
+            used || on_wheel(cx, wheel)
         }));
     }
     if let Some(on_pinch) = props.on_pinch_gesture.take() {
@@ -337,9 +321,9 @@ pub fn pan_zoom_canvas_surface_panel<H: UiHost>(
             .on_pinch_gesture
             .take()
             .expect("default pinch gesture");
-        surface.on_pinch_gesture = Some(Arc::new(move |host, cx, pinch| {
-            let used = inner(host, cx, pinch);
-            used || on_pinch(host, cx, pinch)
+        surface.on_pinch_gesture = Some(Arc::new(move |cx, pinch| {
+            let used = inner(cx, pinch);
+            used || on_pinch(cx, pinch)
         }));
     }
 
@@ -361,8 +345,8 @@ pub fn pan_zoom_canvas_surface_panel<H: UiHost>(
 /// - plain wheel does not zoom (to avoid fighting scroll containers),
 /// - zoom stays behind the modifier gate.
 #[track_caller]
-pub fn editor_pan_zoom_canvas_surface_panel<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn editor_pan_zoom_canvas_surface_panel(
+    cx: &mut ElementContext<'_>,
     mut props: PanZoomCanvasSurfacePanelProps,
     paint: impl for<'p> Fn(&mut CanvasPainter<'p>, PanZoomCanvasPaintCx) + 'static,
 ) -> AnyElement {
@@ -374,9 +358,7 @@ pub fn editor_pan_zoom_canvas_surface_panel<H: UiHost>(
 
     let view_pan = view.clone();
     let on_wheel_pan: OnWheel = Arc::new(
-        move |host: &mut dyn fret_ui::action::UiPointerActionHost,
-              action_cx: fret_ui::action::ActionCx,
-              wheel: fret_ui::action::WheelCx| {
+        move |cx: &mut PointerActionCx<'_>, wheel: fret_ui::action::WheelCx| {
             if wheel.modifiers.ctrl || wheel.modifiers.meta {
                 return false;
             }
@@ -387,22 +369,22 @@ pub fn editor_pan_zoom_canvas_surface_panel<H: UiHost>(
                 return false;
             }
 
-            let _ = host.models_mut().update(&view_pan, |view| {
+            let _ = cx.update_model(&view_pan, |view| {
                 let mut tmp = *view;
                 tmp.pan_by_screen_delta(-dx, -dy);
                 *view = tmp;
             });
 
-            host.request_redraw(action_cx.window);
+            cx.request_redraw();
             true
         },
     );
 
     if let Some(extra) = props.on_wheel.take() {
         let inner = on_wheel_pan.clone();
-        props.on_wheel = Some(Arc::new(move |host, cx, wheel| {
-            let used = inner(host, cx, wheel);
-            used || extra(host, cx, wheel)
+        props.on_wheel = Some(Arc::new(move |cx, wheel| {
+            let used = inner(cx, wheel);
+            used || extra(cx, wheel)
         }));
     } else {
         props.on_wheel = Some(on_wheel_pan);
@@ -429,10 +411,8 @@ pub struct CanvasMarqueeCommitCx {
     pub modifiers: Modifiers,
 }
 
-pub type OnCanvasMarqueeCommit = Arc<
-    dyn Fn(&mut dyn fret_ui::action::UiActionHost, fret_ui::action::ActionCx, CanvasMarqueeCommitCx)
-        + 'static,
->;
+pub type OnCanvasMarqueeCommit =
+    Arc<dyn for<'a> Fn(&mut ActionCx<'a>, CanvasMarqueeCommitCx) + 'static>;
 
 /// Optional filter invoked on pointer down before starting a marquee drag.
 ///
@@ -440,14 +420,8 @@ pub type OnCanvasMarqueeCommit = Arc<
 ///
 /// This is useful for XYFlow-style "background-only" marquee semantics:
 /// selection should only start when the down event is not within a node subtree.
-pub type OnCanvasMarqueeStart = Arc<
-    dyn Fn(
-            &mut dyn fret_ui::action::UiPointerActionHost,
-            fret_ui::action::ActionCx,
-            fret_ui::action::PointerDownCx,
-        ) -> bool
-        + 'static,
->;
+pub type OnCanvasMarqueeStart =
+    Arc<dyn for<'a> Fn(&mut PointerActionCx<'a>, fret_ui::action::PointerDownCx) -> bool + 'static>;
 
 #[derive(Debug, Clone, Copy)]
 pub struct CanvasMarqueeStyle {
@@ -523,8 +497,8 @@ fn rect_from_points(a: Point, b: Point) -> Rect {
 ///
 /// Selection semantics remain app-owned: callers decide how to interpret the committed rect.
 #[track_caller]
-pub fn editor_pan_zoom_canvas_surface_panel_with_marquee_selection<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn editor_pan_zoom_canvas_surface_panel_with_marquee_selection(
+    cx: &mut ElementContext<'_>,
     mut props: EditorPanZoomCanvasWithMarqueeProps,
     paint: impl for<'p> Fn(&mut CanvasPainter<'p>, PanZoomCanvasPaintCx) + 'static,
 ) -> AnyElement {
@@ -550,21 +524,19 @@ pub fn editor_pan_zoom_canvas_surface_panel_with_marquee_selection<H: UiHost>(
     if marquee_enabled {
         let drag_c = drag_state.clone();
         let on_down: OnPointerDown = Arc::new(
-            move |host: &mut dyn fret_ui::action::UiPointerActionHost,
-                  action_cx: fret_ui::action::ActionCx,
-                  down: fret_ui::action::PointerDownCx| {
+            move |cx: &mut PointerActionCx<'_>, down: fret_ui::action::PointerDownCx| {
                 if down.button != marquee_button {
                     return false;
                 }
 
                 if let Some(start_filter) = start_filter.as_ref()
-                    && !start_filter(host, action_cx, down)
+                    && !start_filter(cx, down)
                 {
                     return false;
                 }
 
-                host.capture_pointer();
-                let _ = host.models_mut().update(&drag_c, |st| {
+                cx.capture_pointer();
+                let _ = cx.update_model(&drag_c, |st| {
                     *st = Some(MarqueeDragState {
                         button: down.button,
                         start: down.position,
@@ -573,23 +545,19 @@ pub fn editor_pan_zoom_canvas_surface_panel_with_marquee_selection<H: UiHost>(
                         active: false,
                     });
                 });
-                host.request_redraw(action_cx.window);
+                cx.request_redraw();
                 true
             },
         );
         props.pan_zoom.on_pointer_down = Some(match props.pan_zoom.on_pointer_down.take() {
             None => on_down,
-            Some(prev) => {
-                Arc::new(move |host, cx, down| prev(host, cx, down) || on_down(host, cx, down))
-            }
+            Some(prev) => Arc::new(move |cx, down| prev(cx, down) || on_down(cx, down)),
         });
 
         let drag_c = drag_state.clone();
         let on_move: OnPointerMove = Arc::new(
-            move |host: &mut dyn fret_ui::action::UiPointerActionHost,
-                  action_cx: fret_ui::action::ActionCx,
-                  mv: fret_ui::action::PointerMoveCx| {
-                let mut drag = host.models_mut().read(&drag_c, |st| *st).ok().flatten();
+            move |cx: &mut PointerActionCx<'_>, mv: fret_ui::action::PointerMoveCx| {
+                let mut drag = cx.read_model(&drag_c, |st| *st).flatten();
                 let Some(mut drag_state) = drag.take() else {
                     return false;
                 };
@@ -604,26 +572,22 @@ pub fn editor_pan_zoom_canvas_surface_panel_with_marquee_selection<H: UiHost>(
                     }
                 }
 
-                let _ = host
-                    .models_mut()
-                    .update(&drag_c, |st| *st = Some(drag_state));
-                host.request_redraw(action_cx.window);
+                let _ = cx.update_model(&drag_c, |st| *st = Some(drag_state));
+                cx.request_redraw();
                 true
             },
         );
         props.pan_zoom.on_pointer_move = Some(match props.pan_zoom.on_pointer_move.take() {
             None => on_move,
-            Some(prev) => Arc::new(move |host, cx, mv| prev(host, cx, mv) || on_move(host, cx, mv)),
+            Some(prev) => Arc::new(move |cx, mv| prev(cx, mv) || on_move(cx, mv)),
         });
 
         let drag_c = drag_state.clone();
         let view_c = view_model.clone();
         let on_commit = on_commit.clone();
         let on_up: OnPointerUp = Arc::new(
-            move |host: &mut dyn fret_ui::action::UiPointerActionHost,
-                  action_cx: fret_ui::action::ActionCx,
-                  up: fret_ui::action::PointerUpCx| {
-                let drag = host.models_mut().read(&drag_c, |st| *st).ok().flatten();
+            move |cx: &mut PointerActionCx<'_>, up: fret_ui::action::PointerUpCx| {
+                let drag = cx.read_model(&drag_c, |st| *st).flatten();
                 let Some(drag) = drag else {
                     return false;
                 };
@@ -631,18 +595,14 @@ pub fn editor_pan_zoom_canvas_surface_panel_with_marquee_selection<H: UiHost>(
                     return false;
                 }
 
-                host.release_pointer_capture();
-                let _ = host.models_mut().update(&drag_c, |st| *st = None);
+                cx.release_pointer_capture();
+                let _ = cx.update_model(&drag_c, |st| *st = None);
 
                 if drag.active
                     && let Some(on_commit) = on_commit.as_ref()
                 {
-                    let bounds = host.bounds();
-                    let view = host
-                        .models_mut()
-                        .read(&view_c, |v| *v)
-                        .ok()
-                        .unwrap_or_default();
+                    let bounds = cx.bounds();
+                    let view = cx.read_model(&view_c, |v| *v).unwrap_or_default();
                     let rect_screen = rect_from_points(drag.start, drag.current);
                     let c0 = view.screen_to_canvas(bounds, rect_screen.origin);
                     let c1 = view.screen_to_canvas(
@@ -654,8 +614,7 @@ pub fn editor_pan_zoom_canvas_surface_panel_with_marquee_selection<H: UiHost>(
                     );
                     let rect_canvas = rect_from_points(c0, c1);
                     on_commit(
-                        host,
-                        action_cx,
+                        cx.as_action(),
                         CanvasMarqueeCommitCx {
                             rect_screen,
                             rect_canvas,
@@ -664,13 +623,13 @@ pub fn editor_pan_zoom_canvas_surface_panel_with_marquee_selection<H: UiHost>(
                     );
                 }
 
-                host.request_redraw(action_cx.window);
+                cx.request_redraw();
                 true
             },
         );
         props.pan_zoom.on_pointer_up = Some(match props.pan_zoom.on_pointer_up.take() {
             None => on_up,
-            Some(prev) => Arc::new(move |host, cx, up| prev(host, cx, up) || on_up(host, cx, up)),
+            Some(prev) => Arc::new(move |cx, up| prev(cx, up) || on_up(cx, up)),
         });
     }
 

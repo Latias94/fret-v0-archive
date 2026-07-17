@@ -8,7 +8,7 @@ use fret_ui::element::{
     AnyElement, FlexProps, LayoutQueryRegionProps, LayoutStyle, Length, MainAlign, Overflow,
     PressableA11y, PressableProps, RovingFlexProps, RovingFocusProps, TextProps,
 };
-use fret_ui::{ElementContext, Invalidation, Theme, ThemeSnapshot, UiHost};
+use fret_ui::{ElementContext, Invalidation, Theme, ThemeSnapshot};
 use fret_ui_kit::declarative::chrome::control_chrome_pressable_with_id_props;
 use fret_ui_kit::declarative::model_watch::ModelWatchExt as _;
 use fret_ui_kit::declarative::style as decl_style;
@@ -280,7 +280,7 @@ impl CalendarRange {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).snapshot();
 
         let month_model = self.month.clone();
@@ -622,7 +622,7 @@ impl CalendarRange {
                                 let direction = crate::direction::use_direction(cx, None);
                                 let month_model = month_model_days.clone();
                                 let disabled_for_nav = Arc::clone(&disabled);
-                                cx.roving_on_navigate(Arc::new(move |host, _cx, it| {
+                                cx.roving_on_navigate(Arc::new(move |host, it| {
                                     use fret_core::KeyCode;
                                     use fret_ui::action::RovingNavigateResult;
 
@@ -660,7 +660,7 @@ impl CalendarRange {
 
                                     match it.key {
                                         KeyCode::PageUp => {
-                                            let _ = host.models_mut().update(&month_model, |m| {
+                                            let _ = host.update_model(&month_model, |m| {
                                                 *m = m.prev_month();
                                             });
                                             RovingNavigateResult::Handled {
@@ -668,7 +668,7 @@ impl CalendarRange {
                                             }
                                         }
                                         KeyCode::PageDown => {
-                                            let _ = host.models_mut().update(&month_model, |m| {
+                                            let _ = host.update_model(&month_model, |m| {
                                                 *m = m.next_month();
                                             });
                                             RovingNavigateResult::Handled {
@@ -843,8 +843,8 @@ impl CalendarRange {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn calendar_range_multi_month_view<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn calendar_range_multi_month_view(
+    cx: &mut ElementContext<'_>,
     theme: &ThemeSnapshot,
     is_row: bool,
     start_month: CalendarMonth,
@@ -1025,8 +1025,8 @@ fn calendar_range_multi_month_view<H: UiHost>(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn calendar_range_month_view<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn calendar_range_month_view(
+    cx: &mut ElementContext<'_>,
     theme: &ThemeSnapshot,
     month: CalendarMonth,
     locale: CalendarLocale,
@@ -1173,7 +1173,7 @@ fn calendar_range_month_view<H: UiHost>(
         let direction = crate::direction::use_direction(cx, None);
         let month_model = month_model.clone();
         let disabled_for_nav = Arc::clone(&disabled);
-        cx.roving_on_navigate(Arc::new(move |host, _cx, it| {
+        cx.roving_on_navigate(Arc::new(move |host, it| {
             use fret_core::KeyCode;
             use fret_ui::action::RovingNavigateResult;
 
@@ -1207,7 +1207,7 @@ fn calendar_range_month_view<H: UiHost>(
 
             match it.key {
                 KeyCode::PageUp => {
-                    let _ = host.models_mut().update(&month_model, |m| {
+                    let _ = host.update_model(&month_model, |m| {
                         *m = m.prev_month();
                     });
                     RovingNavigateResult::Handled {
@@ -1215,7 +1215,7 @@ fn calendar_range_month_view<H: UiHost>(
                     }
                 }
                 KeyCode::PageDown => {
-                    let _ = host.models_mut().update(&month_model, |m| {
+                    let _ = host.update_model(&month_model, |m| {
                         *m = m.next_month();
                     });
                     RovingNavigateResult::Handled {
@@ -1394,8 +1394,8 @@ fn weekday_labels(locale: CalendarLocale, week_start: Weekday) -> Arc<[Arc<str>]
     out.into()
 }
 
-fn calendar_range_hidden_day_cell<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn calendar_range_hidden_day_cell(
+    cx: &mut ElementContext<'_>,
     theme: &ThemeSnapshot,
     size: Px,
     week_row_gap: Px,
@@ -1426,14 +1426,14 @@ fn calendar_range_hidden_day_cell<H: UiHost>(
             ..Default::default()
         };
 
-        let children = move |_cx: &mut ElementContext<'_, H>| Vec::<AnyElement>::new();
+        let children = move |_cx: &mut ElementContext<'_>| Vec::<AnyElement>::new();
         (pressable, chrome_props, children)
     })
 }
 
 #[allow(clippy::too_many_arguments)]
-fn calendar_range_day_cell<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn calendar_range_day_cell(
+    cx: &mut ElementContext<'_>,
     theme: &ThemeSnapshot,
     locale: CalendarLocale,
     test_id_prefix: Option<Arc<str>>,
@@ -1546,14 +1546,14 @@ fn calendar_range_day_cell<H: UiHost>(
         let complete_out = Rc::new(Cell::new(false));
         let complete_out_for_update = Rc::clone(&complete_out);
 
-        cx.pressable_add_on_activate(Arc::new(move |host, _acx, _reason| {
+        cx.pressable_add_on_activate(Arc::new(move |host, _reason| {
             if disabled {
                 return;
             }
 
             complete_out_for_update.set(false);
             let complete_out_in_update = Rc::clone(&complete_out_for_update);
-            let _ = host.models_mut().update(&selected_model, |v| {
+            let _ = host.update_model(&selected_model, |v| {
                 let predicate = |d: Date| modifiers.disabled.iter().any(|m| m.is_match(d));
                 let disabled_predicate =
                     (!modifiers.disabled.is_empty()).then_some(&predicate as &dyn Fn(Date) -> bool);
@@ -1571,7 +1571,7 @@ fn calendar_range_day_cell<H: UiHost>(
             if complete_out_for_update.get()
                 && let Some(open) = close_on_select.as_ref()
             {
-                let _ = host.models_mut().update(open, |v| *v = false);
+                let _ = host.update_model(open, |v| *v = false);
             }
         }));
 
@@ -1639,7 +1639,7 @@ fn calendar_range_day_cell<H: UiHost>(
             ..Default::default()
         };
 
-        let children = move |cx: &mut ElementContext<'_, H>| {
+        let children = move |cx: &mut ElementContext<'_>| {
             calendar_day_button_children(
                 cx,
                 theme,
@@ -1662,8 +1662,8 @@ fn calendar_range_day_cell<H: UiHost>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use fret_app::App;
     use fret_core::{AppWindowId, Point, Rect, Size};
+    use fret_runtime::Application;
     use fret_ui::element::{AnyElement, ElementKind, LayoutQueryRegionProps, Length};
     use time::Month;
 
@@ -1751,7 +1751,7 @@ mod tests {
     #[test]
     fn calendar_range_day_button_supporting_text_renders_only_for_in_month_days() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(320.0), Px(240.0)),
@@ -1793,7 +1793,7 @@ mod tests {
     #[test]
     fn calendar_range_dropdown_caption_layout_renders_month_and_year_triggers() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(360.0), Px(280.0)),
@@ -1830,7 +1830,7 @@ mod tests {
     #[test]
     fn calendar_range_query_region_stays_intrinsic_for_single_month_and_fill_for_multi_month() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(800.0), Px(600.0)),
@@ -1864,7 +1864,7 @@ mod tests {
     #[test]
     fn calendar_range_cell_size_overrides_day_pressable_bounds() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(360.0), Px(280.0)),
@@ -1898,7 +1898,7 @@ mod tests {
     #[test]
     fn calendar_range_nav_buttons_render_svg_icons() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(800.0), Px(600.0)),

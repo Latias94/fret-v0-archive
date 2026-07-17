@@ -2,8 +2,8 @@ use fret_core::{
     Axis, Color, Corners, CursorIcon, Edges, KeyCode, Point, Px, Rect, SemanticsRole,
     Size as CoreSize,
 };
-use fret_runtime::{CommandId, Effect, Model, ModelStore, TimerToken};
-use fret_ui::action::{PressablePointerDownResult, PressablePointerUpResult, UiActionHostExt};
+use fret_runtime::{CommandId, Model, TimerToken};
+use fret_ui::action::{ActivateReason, PressablePointerDownResult, PressablePointerUpResult};
 use fret_ui::element::{
     AnyElement, ContainerProps, FlexProps, HoverRegionProps, LayoutStyle, Length, Overflow,
     PointerRegionProps, PressableA11y, PressableProps, RingPlacement, RingStyle, ScrollAxis,
@@ -12,7 +12,7 @@ use fret_ui::element::{
 use fret_ui::scroll::{ScrollHandle, VirtualListScrollHandle};
 use fret_ui::virtual_list::VirtualListMetrics;
 use fret_ui::{
-    ElementContext, ElementContextAccess, GlobalElementId, Theme, UiHost, scroll::ScrollStrategy,
+    ElementContext, ElementContextAccess, GlobalElementId, Theme, scroll::ScrollStrategy,
 };
 
 use fret_core::time::Instant;
@@ -22,18 +22,19 @@ use std::sync::Arc;
 use std::time::Duration;
 
 type TypeaheadLabelAt<TData> = dyn Fn(&TData, usize) -> Arc<str> + Send + Sync;
-type CopyTextAtFn = dyn Fn(&ModelStore, usize) -> Option<String> + Send + Sync;
+type CopyTextAtFn =
+    dyn for<'a> Fn(&fret_ui::action::ActionCx<'a>, usize) -> Option<String> + Send + Sync;
 type RowKeyAt<TData> = dyn Fn(&TData, usize) -> RowKey;
 type HeaderLabelAt<TData> = dyn Fn(&ColumnDef<TData>) -> Arc<str>;
-type HeaderCellAt<H, TData> = dyn for<'a> Fn(
-    &mut dyn ElementContextAccess<'a, H>,
+type HeaderCellAt<TData> = dyn for<'a> Fn(
+    &mut dyn ElementContextAccess<'a>,
     &ColumnDef<TData>,
     Option<bool>,
 ) -> Option<Vec<AnyElement>>;
-type HeaderAccessoryAt<H, TData> =
-    dyn for<'a> Fn(&mut dyn ElementContextAccess<'a, H>, &ColumnDef<TData>) -> AnyElement;
-type CellAt<H, TData> =
-    dyn for<'a> Fn(&mut dyn ElementContextAccess<'a, H>, &ColumnDef<TData>, &TData) -> AnyElement;
+type HeaderAccessoryAt<TData> =
+    dyn for<'a> Fn(&mut dyn ElementContextAccess<'a>, &ColumnDef<TData>) -> AnyElement;
+type CellAt<TData> =
+    dyn for<'a> Fn(&mut dyn ElementContextAccess<'a>, &ColumnDef<TData>, &TData) -> AnyElement;
 type GroupAggsU64 = std::collections::HashMap<RowKey, Arc<[(ColumnId, u64)]>>;
 type GroupAggsAny = std::collections::HashMap<RowKey, Arc<[(ColumnId, TanStackValue)]>>;
 type GroupAggsText = std::collections::HashMap<RowKey, Arc<[(ColumnId, Arc<str>)]>>;
@@ -148,10 +149,7 @@ fn resolve_cell_padding_y(theme: &Theme) -> Px {
     MetricRef::space(Space::N1p5).resolve(theme)
 }
 
-fn table_cell_text<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-    text: impl Into<Arc<str>>,
-) -> AnyElement {
+fn table_cell_text(cx: &mut ElementContext<'_>, text: impl Into<Arc<str>>) -> AnyElement {
     crate::declarative::text::text_table_cell(cx, text)
 }
 
@@ -335,8 +333,8 @@ fn table_fixed_column_clip_fill_layout(col_w: Px) -> LayoutStyle {
     layout
 }
 
-fn table_wrap_horizontal_scroll<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn table_wrap_horizontal_scroll(
+    cx: &mut ElementContext<'_>,
     scroll_handle: Option<ScrollHandle>,
     known_content_width: Option<Px>,
     row: AnyElement,
@@ -357,8 +355,8 @@ fn table_wrap_horizontal_scroll<H: UiHost>(
     }
 }
 
-fn table_wrap_horizontal_transform<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn table_wrap_horizontal_transform(
+    cx: &mut ElementContext<'_>,
     scroll_handle: ScrollHandle,
     known_content_width: Px,
     row: AnyElement,
@@ -452,8 +450,8 @@ fn table_row_cell_test_id(
     prefix.map(|prefix| Arc::<str>::from(format!("{prefix}{row}-cell-{col}")))
 }
 
-fn table_fixed_row_group<H: UiHost + 'static>(
-    cx: &mut ElementContext<'_, H>,
+fn table_fixed_row_group(
+    cx: &mut ElementContext<'_>,
     col_widths: Vec<Px>,
     cells: Vec<AnyElement>,
     row_background: Option<Color>,
@@ -461,8 +459,8 @@ fn table_fixed_row_group<H: UiHost + 'static>(
     table_fixed_row_group_with_cell_padding(cx, col_widths, cells, None, row_background)
 }
 
-fn table_fixed_row_group_with_cell_padding<H: UiHost + 'static>(
-    cx: &mut ElementContext<'_, H>,
+fn table_fixed_row_group_with_cell_padding(
+    cx: &mut ElementContext<'_>,
     col_widths: Vec<Px>,
     cells: Vec<AnyElement>,
     cell_padding: Option<(Px, Px)>,
@@ -537,8 +535,8 @@ fn table_fixed_row_group_with_cell_padding<H: UiHost + 'static>(
     )
 }
 
-fn retained_table_fixed_row_group<H: UiHost + 'static>(
-    cx: &mut ElementContext<'_, H>,
+fn retained_table_fixed_row_group(
+    cx: &mut ElementContext<'_>,
     col_widths: Arc<[Px]>,
     col_indices: Vec<usize>,
     cells: Vec<AnyElement>,
@@ -551,8 +549,8 @@ fn retained_table_fixed_row_group<H: UiHost + 'static>(
     table_fixed_row_group(cx, row_widths, cells, row_background)
 }
 
-fn retained_table_fixed_row_group_with_cell_padding<H: UiHost + 'static>(
-    cx: &mut ElementContext<'_, H>,
+fn retained_table_fixed_row_group_with_cell_padding(
+    cx: &mut ElementContext<'_>,
     col_widths: Arc<[Px]>,
     col_indices: Vec<usize>,
     cells: Vec<AnyElement>,
@@ -574,8 +572,8 @@ fn retained_table_fixed_row_group_with_cell_padding<H: UiHost + 'static>(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn retained_table_render_row_visuals<H: UiHost + 'static, TData: 'static>(
-    cx: &mut ElementContext<'_, H>,
+fn retained_table_render_row_visuals<TData: 'static>(
+    cx: &mut ElementContext<'_>,
     data: Arc<[TData]>,
     data_index: usize,
     row_key: RowKey,
@@ -586,7 +584,7 @@ fn retained_table_render_row_visuals<H: UiHost + 'static, TData: 'static>(
     cell_py: Px,
     columns: Arc<[ColumnDef<TData>]>,
     col_widths: Arc<[Px]>,
-    cell_at: Arc<CellAt<H, TData>>,
+    cell_at: Arc<CellAt<TData>>,
     row_cell_test_id_prefix: Option<Arc<str>>,
     row_cell_test_ids: bool,
     left_col_indices: Arc<[usize]>,
@@ -595,7 +593,7 @@ fn retained_table_render_row_visuals<H: UiHost + 'static, TData: 'static>(
     defer_horizontal_scroll_to_body: bool,
     scroll_x: ScrollHandle,
 ) -> AnyElement {
-    let render_row_group = |cx: &mut ElementContext<'_, H>,
+    let render_row_group = |cx: &mut ElementContext<'_>,
                             col_indices: &[usize],
                             scroll_x_for_group: Option<ScrollHandle>| {
         let columns = columns.clone();
@@ -916,7 +914,6 @@ impl Default for TableDebugIds {
 mod tests {
     use super::*;
     const SOURCE: &str = include_str!("table.rs");
-    use fret_app::App;
     use fret_core::{
         AppWindowId, Event, Modifiers, MouseButton, PathCommand, PointerEvent, PointerId,
         PointerType, SvgId, SvgService, TextBlobId, TextConstraints, TextInput, TextMetrics,
@@ -924,6 +921,7 @@ mod tests {
     };
     use fret_core::{PathConstraints, PathId, PathMetrics, PathService, PathStyle};
     use fret_core::{Point, Px, Rect, TextOverflow, TextWrap};
+    use fret_runtime::Application;
     use fret_ui::ThemeConfig;
     use fret_ui::element::{ElementKind, SpacerProps};
     use fret_ui::{Theme, UiTree, VirtualListScrollHandle};
@@ -946,17 +944,17 @@ mod tests {
             "table surfaces should keep a dedicated TableViewOutput bridge instead of widening into a generic model conversion story"
         );
         assert!(
-            SOURCE.contains("pub fn table_virtualized<H: UiHost, TData, IHeader, TH, ICell, TC>(")
+            SOURCE.contains("pub fn table_virtualized<TData, IHeader, TH, ICell, TC>(")
                 && SOURCE.contains("state: impl IntoTableStateModel,"),
             "table_virtualized should accept the dedicated table-state bridge"
         );
         assert!(
-            SOURCE.contains("pub fn table_virtualized_retained_v0<H: UiHost + 'static, TData>("),
+            SOURCE.contains("pub fn table_virtualized_retained_v0<TData>("),
             "retained table surface should accept the dedicated table-state bridge"
         );
         assert!(
             !SOURCE.contains(
-                "pub fn table_virtualized<H: UiHost, TData, IHeader, TH, ICell, TC>(\n    cx: &mut ElementContext<'_, H>,\n    data: &[TData],\n    columns: &[ColumnDef<TData>],\n    state: Model<TableState>,"
+                "pub fn table_virtualized<TData, IHeader, TH, ICell, TC>(\n    cx: &mut ElementContext<'_>,\n    data: &[TData],\n    columns: &[ColumnDef<TData>],\n    state: Model<TableState>,"
             ),
             "table_virtualized should not regress to a raw Model<TableState>-only signature"
         );
@@ -965,16 +963,16 @@ mod tests {
     #[test]
     fn retained_table_callbacks_prefer_explicit_context_access_capability() {
         assert!(
-            SOURCE.contains("dyn for<'a> Fn(&mut dyn ElementContextAccess<'a, H>, &ColumnDef<TData>) -> AnyElement;")
+            SOURCE.contains("dyn for<'a> Fn(&mut dyn ElementContextAccess<'a>, &ColumnDef<TData>) -> AnyElement;")
                 || SOURCE.contains(
-                    "dyn for<'a> Fn(\n        &mut dyn ElementContextAccess<'a, H>,\n        &ColumnDef<TData>,\n    ) -> AnyElement;"
+                    "dyn for<'a> Fn(\n        &mut dyn ElementContextAccess<'a>,\n        &ColumnDef<TData>,\n    ) -> AnyElement;"
                 ),
             "retained table header accessories should accept explicit context access capability"
         );
         assert!(
-            SOURCE.contains("dyn for<'a> Fn(&mut dyn ElementContextAccess<'a, H>, &ColumnDef<TData>, &TData) -> AnyElement;")
+            SOURCE.contains("dyn for<'a> Fn(&mut dyn ElementContextAccess<'a>, &ColumnDef<TData>, &TData) -> AnyElement;")
                 || SOURCE.contains(
-                    "dyn for<'a> Fn(\n        &mut dyn ElementContextAccess<'a, H>,\n        &ColumnDef<TData>,\n        &TData,\n    ) -> AnyElement;"
+                    "dyn for<'a> Fn(\n        &mut dyn ElementContextAccess<'a>,\n        &ColumnDef<TData>,\n        &TData,\n    ) -> AnyElement;"
                 ),
             "retained table cell renderers should accept explicit context access capability"
         );
@@ -1126,7 +1124,7 @@ mod tests {
     #[test]
     fn retained_table_text_uses_shared_table_cell_role() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let element =
             fret_ui::elements::with_element_cx(&mut app, window, test_bounds(), "test", |cx| {
                 table_cell_text(cx, "Long table value that should not wrap")
@@ -1172,8 +1170,8 @@ mod tests {
     #[test]
     fn table_virtualized_retained_accepts_capability_first_cell_renderer() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         ui.set_debug_enabled(true);
 
@@ -1202,8 +1200,8 @@ mod tests {
         );
         let mut services = FakeServices;
 
-        let render = |ui: &mut UiTree<App>,
-                      app: &mut App,
+        let render = |ui: &mut UiTree,
+                      app: &mut Application,
                       services: &mut FakeServices|
          -> fret_core::NodeId {
             fret_ui::declarative::render_root(ui, app, services, window, bounds, "test", |cx| {
@@ -1282,8 +1280,8 @@ mod tests {
     #[test]
     fn table_virtualized_retained_header_debug_ids_click_sort_actions() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         Theme::with_global_mut(&mut app, |theme| {
@@ -1320,8 +1318,8 @@ mod tests {
         );
         let mut services = FakeServices;
 
-        let render = |ui: &mut UiTree<App>,
-                      app: &mut App,
+        let render = |ui: &mut UiTree,
+                      app: &mut Application,
                       services: &mut FakeServices|
          -> fret_core::NodeId {
             fret_ui::declarative::render_root(ui, app, services, window, bounds, "test", |cx| {
@@ -1344,7 +1342,7 @@ mod tests {
                     },
                     Arc::new(|col: &ColumnDef<u32>| Arc::from(col.id.as_ref())),
                     Some(Arc::new(
-                        move |cx: &mut dyn ElementContextAccess<'_, App>, col: &ColumnDef<u32>| {
+                        move |cx: &mut dyn ElementContextAccess<'_>, col: &ColumnDef<u32>| {
                             let col_id = col.id.clone();
                             let accessory_state = accessory_state.clone();
                             cx.elements().pressable(
@@ -1377,9 +1375,7 @@ mod tests {
                         },
                     )),
                     Arc::new(
-                        |cx: &mut dyn ElementContextAccess<'_, App>,
-                         col: &ColumnDef<u32>,
-                         row: &u32| {
+                        |cx: &mut dyn ElementContextAccess<'_>, col: &ColumnDef<u32>, row: &u32| {
                             let cx = cx.elements();
                             cx.text(format!("{}-{row}", col.id.as_ref()))
                         },
@@ -1395,8 +1391,8 @@ mod tests {
             })
         };
 
-        let pump = |ui: &mut UiTree<App>,
-                    app: &mut App,
+        let pump = |ui: &mut UiTree,
+                    app: &mut Application,
                     services: &mut FakeServices,
                     root: &mut fret_core::NodeId| {
             for _ in 0..2 {
@@ -1409,8 +1405,8 @@ mod tests {
             }
         };
 
-        let click_header = |ui: &mut UiTree<App>,
-                            app: &mut App,
+        let click_header = |ui: &mut UiTree,
+                            app: &mut Application,
                             services: &mut FakeServices,
                             test_id: &str,
                             modifiers: Modifiers| {
@@ -1709,7 +1705,7 @@ mod tests {
     }
 
     fn retained_table_capability_test_cell<'a>(
-        cx: &mut dyn ElementContextAccess<'a, App>,
+        cx: &mut dyn ElementContextAccess<'a>,
         col: &ColumnDef<u32>,
         row: &u32,
     ) -> AnyElement {
@@ -1721,8 +1717,8 @@ mod tests {
     }
 
     fn render_retained_table_for_row_layout(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut FakeServices,
         window: AppWindowId,
         bounds: Rect,
@@ -1747,8 +1743,8 @@ mod tests {
     }
 
     fn render_retained_table_for_row_layout_with_options(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut FakeServices,
         window: AppWindowId,
         bounds: Rect,
@@ -1802,7 +1798,7 @@ mod tests {
                         Arc::new(|col: &ColumnDef<u32>| Arc::from(col.id.as_ref())),
                         None,
                         Arc::new(
-                            |cx: &mut dyn ElementContextAccess<'_, App>,
+                            |cx: &mut dyn ElementContextAccess<'_>,
                              col: &ColumnDef<u32>,
                              row: &u32| {
                                 let cx = cx.elements();
@@ -1821,7 +1817,7 @@ mod tests {
         }
     }
 
-    fn semantics_node_id_by_test_id(ui: &UiTree<App>, test_id: &str) -> fret_core::NodeId {
+    fn semantics_node_id_by_test_id(ui: &UiTree, test_id: &str) -> fret_core::NodeId {
         ui.semantics_snapshot()
             .expect("semantics snapshot")
             .nodes
@@ -1832,8 +1828,8 @@ mod tests {
     }
 
     fn subtree_declarative_kind_count(
-        ui: &UiTree<App>,
-        app: &mut App,
+        ui: &UiTree,
+        app: &mut Application,
         window: AppWindowId,
         root: fret_core::NodeId,
         kind: &'static str,
@@ -1847,8 +1843,8 @@ mod tests {
     }
 
     fn only_child_with_kind(
-        ui: &UiTree<App>,
-        app: &mut App,
+        ui: &UiTree,
+        app: &mut Application,
         window: AppWindowId,
         node: fret_core::NodeId,
         kind: &'static str,
@@ -1869,8 +1865,8 @@ mod tests {
     }
 
     fn capture_layout_sidecar(
-        ui: &UiTree<App>,
-        app: &mut App,
+        ui: &UiTree,
+        app: &mut Application,
         window: AppWindowId,
         root: fret_core::NodeId,
         bounds: Rect,
@@ -1953,8 +1949,8 @@ mod tests {
     #[test]
     fn table_virtualized_retained_fixed_rows_mount_as_clip_boundaries() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         Theme::with_global_mut(&mut app, |theme| {
@@ -2001,8 +1997,8 @@ mod tests {
     #[test]
     fn table_virtualized_retained_fixed_rows_without_pointer_selection_use_managed_surface_root() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         Theme::with_global_mut(&mut app, |theme| {
@@ -2050,8 +2046,8 @@ mod tests {
     #[test]
     fn table_virtualized_retained_measured_rows_do_not_force_row_clip() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         Theme::with_global_mut(&mut app, |theme| {
@@ -2093,8 +2089,8 @@ mod tests {
     #[test]
     fn table_virtualized_retained_plain_rows_omit_background_wrapper() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         Theme::with_global_mut(&mut app, |theme| {
@@ -2131,8 +2127,8 @@ mod tests {
     #[test]
     fn table_virtualized_retained_plain_fixed_rows_can_inline_cell_padding() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         Theme::with_global_mut(&mut app, |theme| {
@@ -2186,8 +2182,8 @@ mod tests {
     #[test]
     fn table_virtualized_retained_selected_rows_paint_background_without_wrapper() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         Theme::with_global_mut(&mut app, |theme| {
@@ -2261,13 +2257,13 @@ mod tests {
     #[test]
     fn table_virtualized_copyable_reports_availability_and_emits_clipboard_text() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let mut caps = fret_runtime::PlatformCapabilities::default();
         caps.clipboard.text.read = true;
         caps.clipboard.text.write = true;
         app.set_global(caps);
 
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         Theme::with_global_mut(&mut app, |theme| {
@@ -2288,12 +2284,12 @@ mod tests {
         );
         let mut services = FakeServices;
 
-        let render = |ui: &mut UiTree<App>,
-                      app: &mut App,
+        let render = |ui: &mut UiTree,
+                      app: &mut Application,
                       services: &mut FakeServices|
          -> fret_core::NodeId {
             fret_ui::declarative::render_root(ui, app, services, window, bounds, "test", |cx| {
-                vec![table_virtualized_copyable(
+                vec![table_virtualized_copyable::<_, _, _, _, _>(
                     cx,
                     &data,
                     &columns,
@@ -2303,7 +2299,7 @@ mod tests {
                     &|_row, i| RowKey::from_index(i),
                     None,
                     TableViewProps::default(),
-                    Arc::new(|_models, i| Some(format!("Row {i}"))),
+                    Arc::new(|_cx, i| Some(format!("Row {i}"))),
                     |_row| None,
                     |cx, _col, _sort| [cx.text("Header")],
                     |cx, row, _col| [cx.text(format!("Cell {}", row.index))],
@@ -2368,8 +2364,8 @@ mod tests {
     #[test]
     fn table_virtualized_clamps_cell_width_for_wide_text() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         Theme::with_global_mut(&mut app, |theme| {
@@ -2395,12 +2391,12 @@ mod tests {
         );
         let mut services = FakeServices;
 
-        let render = |ui: &mut UiTree<App>,
-                      app: &mut App,
+        let render = |ui: &mut UiTree,
+                      app: &mut Application,
                       services: &mut FakeServices|
          -> fret_core::NodeId {
             fret_ui::declarative::render_root(ui, app, services, window, bounds, "test", |cx| {
-                vec![table_virtualized(
+                vec![table_virtualized::<_, _, _, _, _>(
                     cx,
                     &data,
                     &columns,
@@ -2502,8 +2498,8 @@ mod tests {
     #[test]
     fn table_virtualized_sort_header_button_exposes_accessible_label() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         Theme::with_global_mut(&mut app, |theme| {
@@ -2532,12 +2528,12 @@ mod tests {
         );
         let mut services = FakeServices;
 
-        let render = |ui: &mut UiTree<App>,
-                      app: &mut App,
+        let render = |ui: &mut UiTree,
+                      app: &mut Application,
                       services: &mut FakeServices|
          -> fret_core::NodeId {
             fret_ui::declarative::render_root(ui, app, services, window, bounds, "test", |cx| {
-                vec![table_virtualized(
+                vec![table_virtualized::<_, _, _, _, _>(
                     cx,
                     &data,
                     &columns,
@@ -2597,8 +2593,8 @@ mod tests {
     #[test]
     fn table_virtualized_alignment_gate_header_matches_rows_under_overflow_and_variable_height() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         Theme::with_global_mut(&mut app, |theme| {
@@ -2649,12 +2645,12 @@ mod tests {
             ..Default::default()
         };
 
-        let render = |ui: &mut UiTree<App>,
-                      app: &mut App,
+        let render = |ui: &mut UiTree,
+                      app: &mut Application,
                       services: &mut FakeServices|
          -> fret_core::NodeId {
             fret_ui::declarative::render_root(ui, app, services, window, bounds, "test", |cx| {
-                vec![table_virtualized(
+                vec![table_virtualized::<_, _, _, _, _>(
                     cx,
                     &data,
                     &columns,
@@ -2786,8 +2782,8 @@ mod tests {
     #[test]
     fn table_virtualized_unpinned_body_uses_shared_horizontal_transform() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         Theme::with_global_mut(&mut app, |theme| {
@@ -2835,12 +2831,12 @@ mod tests {
             ..Default::default()
         };
 
-        let render = |ui: &mut UiTree<App>,
-                      app: &mut App,
+        let render = |ui: &mut UiTree,
+                      app: &mut Application,
                       services: &mut FakeServices|
          -> fret_core::NodeId {
             fret_ui::declarative::render_root(ui, app, services, window, bounds, "test", |cx| {
-                vec![table_virtualized(
+                vec![table_virtualized::<_, _, _, _, _>(
                     cx,
                     &data,
                     &columns,
@@ -2954,8 +2950,8 @@ mod tests {
     #[test]
     fn table_virtualized_retained_unpinned_body_uses_shared_horizontal_transform() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         Theme::with_global_mut(&mut app, |theme| {
@@ -3003,8 +2999,8 @@ mod tests {
             ..Default::default()
         };
 
-        let render = |ui: &mut UiTree<App>,
-                      app: &mut App,
+        let render = |ui: &mut UiTree,
+                      app: &mut Application,
                       services: &mut FakeServices|
          -> fret_core::NodeId {
             fret_ui::declarative::render_root(ui, app, services, window, bounds, "test", |cx| {
@@ -3021,9 +3017,7 @@ mod tests {
                     Arc::new(|col: &ColumnDef<u32>| Arc::from(col.id.as_ref())),
                     None,
                     Arc::new(
-                        |cx: &mut dyn ElementContextAccess<'_, App>,
-                         col: &ColumnDef<u32>,
-                         row: &u32| {
+                        |cx: &mut dyn ElementContextAccess<'_>, col: &ColumnDef<u32>, row: &u32| {
                             let cx = cx.elements();
                             cx.text(format!("{}-{row}", col.id.as_ref()))
                         },
@@ -3144,8 +3138,8 @@ mod tests {
     #[test]
     fn table_virtualized_pointer_select_does_not_shift_row_bounds() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         Theme::with_global_mut(&mut app, |theme| {
@@ -3181,12 +3175,12 @@ mod tests {
             ..Default::default()
         };
 
-        let render = |ui: &mut UiTree<App>,
-                      app: &mut App,
+        let render = |ui: &mut UiTree,
+                      app: &mut Application,
                       services: &mut FakeServices|
          -> fret_core::NodeId {
             fret_ui::declarative::render_root(ui, app, services, window, bounds, "test", |cx| {
-                vec![table_virtualized(
+                vec![table_virtualized::<_, _, _, _, _>(
                     cx,
                     &data,
                     &columns,
@@ -3301,8 +3295,8 @@ mod tests {
     #[test]
     fn table_virtualized_can_disable_pointer_row_selection() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         Theme::with_global_mut(&mut app, |theme| {
@@ -3339,12 +3333,12 @@ mod tests {
             ..Default::default()
         };
 
-        let render = |ui: &mut UiTree<App>,
-                      app: &mut App,
+        let render = |ui: &mut UiTree,
+                      app: &mut Application,
                       services: &mut FakeServices|
          -> fret_core::NodeId {
             fret_ui::declarative::render_root(ui, app, services, window, bounds, "test", |cx| {
-                vec![table_virtualized(
+                vec![table_virtualized::<_, _, _, _, _>(
                     cx,
                     &data,
                     &columns,
@@ -3446,8 +3440,8 @@ mod tests {
         use std::rc::Rc;
 
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         Theme::with_global_mut(&mut app, |theme| {
@@ -3495,13 +3489,13 @@ mod tests {
             ..Default::default()
         };
 
-        let render = |ui: &mut UiTree<App>,
-                      app: &mut App,
+        let render = |ui: &mut UiTree,
+                      app: &mut Application,
                       services: &mut FakeServices|
          -> fret_core::NodeId {
             let child_element = child_element.clone();
             fret_ui::declarative::render_root(ui, app, services, window, bounds, "test", |cx| {
-                vec![table_virtualized(
+                vec![table_virtualized::<_, _, _, _, _>(
                     cx,
                     &data,
                     &columns,
@@ -3539,13 +3533,10 @@ mod tests {
                                 move |cx, _st, id| {
                                     child_element.set(Some(id));
                                     let child_activated = child_activated.clone();
-                                    cx.pressable_on_activate(Arc::new(
-                                        move |host, _acx, _reason| {
-                                            let _ = host
-                                                .models_mut()
-                                                .update(&child_activated, |value| *value = true);
-                                        },
-                                    ));
+                                    cx.pressable_on_activate(Arc::new(move |host, _reason| {
+                                        let _ = host
+                                            .update_model(&child_activated, |value| *value = true);
+                                    }));
                                     vec![cx.spacer(SpacerProps::default())]
                                 },
                             )]
@@ -3647,8 +3638,8 @@ mod tests {
     #[test]
     fn table_virtualized_pointer_row_selection_policy_list_like() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         Theme::with_global_mut(&mut app, |theme| {
@@ -3686,12 +3677,12 @@ mod tests {
             ..Default::default()
         };
 
-        let render = |ui: &mut UiTree<App>,
-                      app: &mut App,
+        let render = |ui: &mut UiTree,
+                      app: &mut Application,
                       services: &mut FakeServices|
          -> fret_core::NodeId {
             fret_ui::declarative::render_root(ui, app, services, window, bounds, "test", |cx| {
-                vec![table_virtualized(
+                vec![table_virtualized::<_, _, _, _, _>(
                     cx,
                     &data,
                     &columns,
@@ -3758,8 +3749,8 @@ mod tests {
                 .collect()
         };
 
-        let click_row = |ui: &mut UiTree<App>,
-                         app: &mut App,
+        let click_row = |ui: &mut UiTree,
+                         app: &mut Application,
                          services: &mut FakeServices,
                          row_index: usize,
                          modifiers: Modifiers| {
@@ -3791,7 +3782,7 @@ mod tests {
             );
         };
 
-        let assert_selected = |app: &App, expected: &[RowKey]| {
+        let assert_selected = |app: &Application, expected: &[RowKey]| {
             let selection = app
                 .models()
                 .read(&state, |st| st.row_selection.clone())
@@ -3858,8 +3849,8 @@ mod tests {
     #[test]
     fn table_virtualized_allows_header_height_override() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         Theme::with_global_mut(&mut app, |theme| {
@@ -3894,8 +3885,8 @@ mod tests {
             ..Default::default()
         };
 
-        let render = |ui: &mut UiTree<App>,
-                      app: &mut App,
+        let render = |ui: &mut UiTree,
+                      app: &mut Application,
                       services: &mut FakeServices|
          -> fret_core::NodeId {
             fret_ui::declarative::render_root(ui, app, services, window, bounds, "test", |cx| {
@@ -3912,7 +3903,7 @@ mod tests {
                     Arc::new(|col: &ColumnDef<u32>| Arc::from(col.id.as_ref())),
                     None,
                     Arc::new(
-                        |cx: &mut dyn ElementContextAccess<'_, App>,
+                        |cx: &mut dyn ElementContextAccess<'_>,
                          _col: &ColumnDef<u32>,
                          _row: &u32| {
                             crate::ui::text("Row 0").into_element(cx.elements())
@@ -3969,8 +3960,8 @@ mod tests {
     #[test]
     fn table_virtualized_retained_pointer_row_selection_policy_list_like() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         Theme::with_global_mut(&mut app, |theme| {
@@ -4010,8 +4001,8 @@ mod tests {
             ..Default::default()
         };
 
-        let render = |ui: &mut UiTree<App>,
-                      app: &mut App,
+        let render = |ui: &mut UiTree,
+                      app: &mut Application,
                       services: &mut FakeServices|
          -> fret_core::NodeId {
             fret_ui::declarative::render_root(ui, app, services, window, bounds, "test", |cx| {
@@ -4028,7 +4019,7 @@ mod tests {
                     Arc::new(|col: &ColumnDef<u32>| Arc::from(col.id.as_ref())),
                     None,
                     Arc::new(
-                        |cx: &mut dyn ElementContextAccess<'_, App>,
+                        |cx: &mut dyn ElementContextAccess<'_>,
                          _col: &ColumnDef<u32>,
                          row: &u32| {
                             crate::ui::text(format!("Row {row}")).into_element(cx.elements())
@@ -4075,8 +4066,8 @@ mod tests {
                 .collect()
         };
 
-        let click_row = |ui: &mut UiTree<App>,
-                         app: &mut App,
+        let click_row = |ui: &mut UiTree,
+                         app: &mut Application,
                          services: &mut FakeServices,
                          row_index: usize,
                          modifiers: Modifiers| {
@@ -4108,7 +4099,7 @@ mod tests {
             );
         };
 
-        let assert_selected = |app: &App, expected: &[RowKey]| {
+        let assert_selected = |app: &Application, expected: &[RowKey]| {
             let selection = app
                 .models()
                 .read(&state, |st| st.row_selection.clone())
@@ -4175,8 +4166,8 @@ mod tests {
     #[test]
     fn table_virtualized_retained_selected_semantics_follow_windowed_row_selection() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         Theme::with_global_mut(&mut app, |theme| {
@@ -4215,8 +4206,8 @@ mod tests {
             ..Default::default()
         };
 
-        let render = |ui: &mut UiTree<App>,
-                      app: &mut App,
+        let render = |ui: &mut UiTree,
+                      app: &mut Application,
                       services: &mut FakeServices|
          -> fret_core::NodeId {
             fret_ui::declarative::render_root(ui, app, services, window, bounds, "test", |cx| {
@@ -4233,7 +4224,7 @@ mod tests {
                     Arc::new(|col: &ColumnDef<u32>| Arc::from(col.id.as_ref())),
                     None,
                     Arc::new(
-                        |cx: &mut dyn ElementContextAccess<'_, App>,
+                        |cx: &mut dyn ElementContextAccess<'_>,
                          _col: &ColumnDef<u32>,
                          row: &u32| {
                             crate::ui::text(format!("Row {row}")).into_element(cx.elements())
@@ -4248,7 +4239,7 @@ mod tests {
         };
 
         let pump =
-            |ui: &mut UiTree<App>, app: &mut App, services: &mut FakeServices, frames: usize| {
+            |ui: &mut UiTree, app: &mut Application, services: &mut FakeServices, frames: usize| {
                 for _ in 0..frames {
                     let root = render(ui, app, services);
                     ui.set_root(root);
@@ -4356,8 +4347,8 @@ mod tests {
         use std::rc::Rc;
 
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         ui.set_debug_enabled(true);
 
@@ -4406,8 +4397,8 @@ mod tests {
             ..Default::default()
         };
 
-        let render = |ui: &mut UiTree<App>,
-                      app: &mut App,
+        let render = |ui: &mut UiTree,
+                      app: &mut Application,
                       services: &mut FakeServices|
          -> fret_core::NodeId {
             let child_element = child_element.clone();
@@ -4426,7 +4417,7 @@ mod tests {
                     Arc::new(|col: &ColumnDef<u32>| Arc::from(col.id.as_ref())),
                     None,
                     Arc::new(
-                        move |cx: &mut dyn ElementContextAccess<'_, App>,
+                        move |cx: &mut dyn ElementContextAccess<'_>,
                               col: &ColumnDef<u32>,
                               row: &u32| {
                             let cx = cx.elements();
@@ -4459,10 +4450,9 @@ mod tests {
                                             child_element.set(Some(id));
                                             let child_activated = child_activated.clone();
                                             cx.pressable_on_activate(Arc::new(
-                                                move |host, _acx, _reason| {
+                                                move |host, _reason| {
                                                     let _ = host
-                                                        .models_mut()
-                                                        .update(&child_activated, |value| {
+                                                        .update_model(&child_activated, |value| {
                                                             *value = true
                                                         });
                                                 },
@@ -4575,8 +4565,8 @@ mod tests {
     #[test]
     fn table_virtualized_retained_nested_focus_bubbles_keyboard_to_list() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         ui.set_debug_enabled(true);
 
@@ -4623,8 +4613,8 @@ mod tests {
             ..Default::default()
         };
 
-        let render = |ui: &mut UiTree<App>,
-                      app: &mut App,
+        let render = |ui: &mut UiTree,
+                      app: &mut Application,
                       services: &mut FakeServices|
          -> fret_core::NodeId {
             let focused_child = focused_child.clone();
@@ -4642,7 +4632,7 @@ mod tests {
                     Arc::new(|col: &ColumnDef<u32>| Arc::from(col.id.as_ref())),
                     None,
                     Arc::new(
-                        move |cx: &mut dyn ElementContextAccess<'_, App>,
+                        move |cx: &mut dyn ElementContextAccess<'_>,
                               col: &ColumnDef<u32>,
                               row: &u32| {
                             let cx = cx.elements();
@@ -4690,7 +4680,7 @@ mod tests {
         };
 
         let pump =
-            |ui: &mut UiTree<App>, app: &mut App, services: &mut FakeServices, frames: usize| {
+            |ui: &mut UiTree, app: &mut Application, services: &mut FakeServices, frames: usize| {
                 for _ in 0..frames {
                     let root = render(ui, app, services);
                     ui.set_root(root);
@@ -4791,8 +4781,8 @@ mod tests {
     #[test]
     fn table_active_descendant_semantics_resolves_from_declarative_active_row_relation() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         Theme::with_global_mut(&mut app, |theme| {
@@ -4827,8 +4817,8 @@ mod tests {
             ..Default::default()
         };
 
-        let render = |ui: &mut UiTree<App>,
-                      app: &mut App,
+        let render = |ui: &mut UiTree,
+                      app: &mut Application,
                       services: &mut FakeServices|
          -> fret_core::NodeId {
             fret_ui::declarative::render_root(ui, app, services, window, bounds, "test", |cx| {
@@ -4845,7 +4835,7 @@ mod tests {
                     Arc::new(|col: &ColumnDef<u32>| Arc::from(col.id.as_ref())),
                     None,
                     Arc::new(
-                        |cx: &mut dyn ElementContextAccess<'_, App>,
+                        |cx: &mut dyn ElementContextAccess<'_>,
                          _col: &ColumnDef<u32>,
                          row: &u32| {
                             crate::ui::text(format!("Row {row}")).into_element(cx.elements())
@@ -4860,7 +4850,7 @@ mod tests {
         };
 
         let pump =
-            |ui: &mut UiTree<App>, app: &mut App, services: &mut FakeServices, frames: usize| {
+            |ui: &mut UiTree, app: &mut Application, services: &mut FakeServices, frames: usize| {
                 for _ in 0..frames {
                     let root = render(ui, app, services);
                     ui.set_root(root);
@@ -4946,8 +4936,8 @@ mod tests {
     #[test]
     fn table_virtualized_retained_colpin_alignment_gate_across_pin_resize_and_overflow() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         Theme::with_global_mut(&mut app, |theme| {
@@ -4981,8 +4971,8 @@ mod tests {
         );
         let mut services = FakeServices;
 
-        let render = |ui: &mut UiTree<App>,
-                      app: &mut App,
+        let render = |ui: &mut UiTree,
+                      app: &mut Application,
                       services: &mut FakeServices|
          -> fret_core::NodeId {
             fret_ui::declarative::render_root(ui, app, services, window, bounds, "test", |cx| {
@@ -5005,9 +4995,7 @@ mod tests {
                     Arc::new(|col: &ColumnDef<u32>| Arc::from(col.id.as_ref())),
                     None,
                     Arc::new(
-                        |cx: &mut dyn ElementContextAccess<'_, App>,
-                         col: &ColumnDef<u32>,
-                         row: &u32| {
+                        |cx: &mut dyn ElementContextAccess<'_>, col: &ColumnDef<u32>, row: &u32| {
                             let cx = cx.elements();
                             cx.text(format!("{}-{row}", col.id.as_ref()))
                         },
@@ -5031,8 +5019,8 @@ mod tests {
             })
         };
 
-        let pump = |ui: &mut UiTree<App>,
-                    app: &mut App,
+        let pump = |ui: &mut UiTree,
+                    app: &mut Application,
                     services: &mut FakeServices,
                     root: &mut fret_core::NodeId| {
             for _ in 0..2 {
@@ -5120,8 +5108,8 @@ mod tests {
     #[test]
     fn table_virtualized_retained_colpin_alignment_gate_measured_rows_do_not_shrink_width() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         Theme::with_global_mut(&mut app, |theme| {
@@ -5155,8 +5143,8 @@ mod tests {
         );
         let mut services = FakeServices;
 
-        let render = |ui: &mut UiTree<App>,
-                      app: &mut App,
+        let render = |ui: &mut UiTree,
+                      app: &mut Application,
                       services: &mut FakeServices|
          -> fret_core::NodeId {
             fret_ui::declarative::render_root(ui, app, services, window, bounds, "test", |cx| {
@@ -5181,9 +5169,7 @@ mod tests {
                     Arc::new(|col: &ColumnDef<u32>| Arc::from(col.id.as_ref())),
                     None,
                     Arc::new(
-                        |cx: &mut dyn ElementContextAccess<'_, App>,
-                         col: &ColumnDef<u32>,
-                         row: &u32| {
+                        |cx: &mut dyn ElementContextAccess<'_>, col: &ColumnDef<u32>, row: &u32| {
                             let cx = cx.elements();
                             if *row == 0 && col.id.as_ref() == "b" {
                                 ui::v_stack(|cx| [cx.text("b-0"), cx.text("extra line")])
@@ -5213,8 +5199,8 @@ mod tests {
             })
         };
 
-        let pump = |ui: &mut UiTree<App>,
-                    app: &mut App,
+        let pump = |ui: &mut UiTree,
+                    app: &mut Application,
                     services: &mut FakeServices,
                     root: &mut fret_core::NodeId| {
             for _ in 0..2 {
@@ -5269,8 +5255,8 @@ mod tests {
         keep_pinned_rows: bool,
     ) -> std::collections::HashSet<String> {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         Theme::with_global_mut(&mut app, |theme| {
@@ -5302,8 +5288,8 @@ mod tests {
             ..Default::default()
         };
 
-        let render = |ui: &mut UiTree<App>,
-                      app: &mut App,
+        let render = |ui: &mut UiTree,
+                      app: &mut Application,
                       services: &mut FakeServices|
          -> fret_core::NodeId {
             fret_ui::declarative::render_root(ui, app, services, window, bounds, "test", |cx| {
@@ -5320,7 +5306,7 @@ mod tests {
                     Arc::new(|col: &ColumnDef<u32>| Arc::from(col.id.as_ref())),
                     None,
                     Arc::new(
-                        |cx: &mut dyn ElementContextAccess<'_, App>,
+                        |cx: &mut dyn ElementContextAccess<'_>,
                          _col: &ColumnDef<u32>,
                          row: &u32| {
                             crate::ui::text(format!("Row {row}")).into_element(cx.elements())
@@ -5623,8 +5609,8 @@ impl Default for TableKeyboardNavState {
 
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
-pub fn table_virtualized<H: UiHost + 'static, TData, IHeader, TH, ICell, TC>(
-    cx: &mut ElementContext<'_, H>,
+pub fn table_virtualized<TData, IHeader, TH, ICell, TC>(
+    cx: &mut ElementContext<'_>,
     data: &[TData],
     columns: &[ColumnDef<TData>],
     state: impl IntoTableStateModel,
@@ -5634,20 +5620,16 @@ pub fn table_virtualized<H: UiHost + 'static, TData, IHeader, TH, ICell, TC>(
     typeahead_label_at: Option<Arc<TypeaheadLabelAt<TData>>>,
     props: TableViewProps,
     on_row_activate: impl Fn(&Row<'_, TData>) -> Option<CommandId>,
-    render_header_cell: impl FnMut(
-        &mut ElementContext<'_, H>,
-        &ColumnDef<TData>,
-        Option<bool>,
-    ) -> IHeader,
-    render_cell: impl FnMut(&mut ElementContext<'_, H>, &Row<'_, TData>, &ColumnDef<TData>) -> ICell,
+    render_header_cell: impl FnMut(&mut ElementContext<'_>, &ColumnDef<TData>, Option<bool>) -> IHeader,
+    render_cell: impl FnMut(&mut ElementContext<'_>, &Row<'_, TData>, &ColumnDef<TData>) -> ICell,
     output: Option<Model<TableViewOutput>>,
     debug_ids: TableDebugIds,
 ) -> AnyElement
 where
     IHeader: IntoIterator<Item = TH>,
-    TH: IntoUiElement<H>,
+    TH: IntoUiElement,
     ICell: IntoIterator<Item = TC>,
-    TC: IntoUiElement<H>,
+    TC: IntoUiElement,
 {
     let state = state.into_table_state_model();
     table_virtualized_impl(
@@ -5671,11 +5653,12 @@ where
 
 /// Virtualized table helper that participates in cross-surface clipboard commands (`edit.copy`).
 ///
-/// `copy_text_at` receives the data index for the selected/active leaf row.
+/// `copy_text_at` receives read-only action capabilities and the data index for each selected leaf
+/// row.
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
-pub fn table_virtualized_copyable<H: UiHost + 'static, TData, IHeader, TH, ICell, TC>(
-    cx: &mut ElementContext<'_, H>,
+pub fn table_virtualized_copyable<TData, IHeader, TH, ICell, TC>(
+    cx: &mut ElementContext<'_>,
     data: &[TData],
     columns: &[ColumnDef<TData>],
     state: impl IntoTableStateModel,
@@ -5686,20 +5669,16 @@ pub fn table_virtualized_copyable<H: UiHost + 'static, TData, IHeader, TH, ICell
     props: TableViewProps,
     copy_text_at: Arc<CopyTextAtFn>,
     on_row_activate: impl Fn(&Row<'_, TData>) -> Option<CommandId>,
-    render_header_cell: impl FnMut(
-        &mut ElementContext<'_, H>,
-        &ColumnDef<TData>,
-        Option<bool>,
-    ) -> IHeader,
-    render_cell: impl FnMut(&mut ElementContext<'_, H>, &Row<'_, TData>, &ColumnDef<TData>) -> ICell,
+    render_header_cell: impl FnMut(&mut ElementContext<'_>, &ColumnDef<TData>, Option<bool>) -> IHeader,
+    render_cell: impl FnMut(&mut ElementContext<'_>, &Row<'_, TData>, &ColumnDef<TData>) -> ICell,
     output: Option<Model<TableViewOutput>>,
     debug_ids: TableDebugIds,
 ) -> AnyElement
 where
     IHeader: IntoIterator<Item = TH>,
-    TH: IntoUiElement<H>,
+    TH: IntoUiElement,
     ICell: IntoIterator<Item = TC>,
-    TC: IntoUiElement<H>,
+    TC: IntoUiElement,
 {
     let state = state.into_table_state_model();
     table_virtualized_impl(
@@ -5738,8 +5717,8 @@ where
 /// without forcing a parent cache-root rerender under view-cache reuse.
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
-pub fn table_virtualized_retained_v0<H: UiHost + 'static, TData>(
-    cx: &mut ElementContext<'_, H>,
+pub fn table_virtualized_retained_v0<TData>(
+    cx: &mut ElementContext<'_>,
     data: Arc<[TData]>,
     columns: Arc<[ColumnDef<TData>]>,
     state: impl IntoTableStateModel,
@@ -5749,8 +5728,8 @@ pub fn table_virtualized_retained_v0<H: UiHost + 'static, TData>(
     typeahead_label_at: Option<Arc<TypeaheadLabelAt<TData>>>,
     props: TableViewProps,
     header_label: Arc<HeaderLabelAt<TData>>,
-    header_accessory_at: Option<Arc<HeaderAccessoryAt<H, TData>>>,
-    cell_at: Arc<CellAt<H, TData>>,
+    header_accessory_at: Option<Arc<HeaderAccessoryAt<TData>>>,
+    cell_at: Arc<CellAt<TData>>,
     debug_ids: TableDebugIds,
 ) -> AnyElement
 where
@@ -5777,8 +5756,8 @@ where
 
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
-pub fn table_virtualized_retained_v0_with_output<H: UiHost + 'static, TData>(
-    cx: &mut ElementContext<'_, H>,
+pub fn table_virtualized_retained_v0_with_output<TData>(
+    cx: &mut ElementContext<'_>,
     data: Arc<[TData]>,
     columns: Arc<[ColumnDef<TData>]>,
     state: impl IntoTableStateModel,
@@ -5788,8 +5767,8 @@ pub fn table_virtualized_retained_v0_with_output<H: UiHost + 'static, TData>(
     typeahead_label_at: Option<Arc<TypeaheadLabelAt<TData>>>,
     props: TableViewProps,
     header_label: Arc<HeaderLabelAt<TData>>,
-    header_accessory_at: Option<Arc<HeaderAccessoryAt<H, TData>>>,
-    cell_at: Arc<CellAt<H, TData>>,
+    header_accessory_at: Option<Arc<HeaderAccessoryAt<TData>>>,
+    cell_at: Arc<CellAt<TData>>,
     output: Option<Model<TableViewOutput>>,
     debug_ids: TableDebugIds,
 ) -> AnyElement
@@ -5817,8 +5796,8 @@ where
 
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
-pub fn table_virtualized_retained_v0_with_header_cell_and_output<H: UiHost + 'static, TData>(
-    cx: &mut ElementContext<'_, H>,
+pub fn table_virtualized_retained_v0_with_header_cell_and_output<TData>(
+    cx: &mut ElementContext<'_>,
     data: Arc<[TData]>,
     columns: Arc<[ColumnDef<TData>]>,
     state: impl IntoTableStateModel,
@@ -5828,9 +5807,9 @@ pub fn table_virtualized_retained_v0_with_header_cell_and_output<H: UiHost + 'st
     typeahead_label_at: Option<Arc<TypeaheadLabelAt<TData>>>,
     props: TableViewProps,
     header_label: Arc<HeaderLabelAt<TData>>,
-    header_accessory_at: Option<Arc<HeaderAccessoryAt<H, TData>>>,
-    header_cell_at: Option<Arc<HeaderCellAt<H, TData>>>,
-    cell_at: Arc<CellAt<H, TData>>,
+    header_accessory_at: Option<Arc<HeaderAccessoryAt<TData>>>,
+    header_cell_at: Option<Arc<HeaderCellAt<TData>>>,
+    cell_at: Arc<CellAt<TData>>,
     output: Option<Model<TableViewOutput>>,
     debug_ids: TableDebugIds,
 ) -> AnyElement
@@ -5858,8 +5837,8 @@ where
 
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
-fn table_virtualized_retained_v0_impl<H: UiHost + 'static, TData>(
-    cx: &mut ElementContext<'_, H>,
+fn table_virtualized_retained_v0_impl<TData>(
+    cx: &mut ElementContext<'_>,
     data: Arc<[TData]>,
     columns: Arc<[ColumnDef<TData>]>,
     state: impl IntoTableStateModel,
@@ -5869,9 +5848,9 @@ fn table_virtualized_retained_v0_impl<H: UiHost + 'static, TData>(
     typeahead_label_at: Option<Arc<TypeaheadLabelAt<TData>>>,
     props: TableViewProps,
     header_label: Arc<HeaderLabelAt<TData>>,
-    header_accessory_at: Option<Arc<HeaderAccessoryAt<H, TData>>>,
-    header_cell_at: Option<Arc<HeaderCellAt<H, TData>>>,
-    cell_at: Arc<CellAt<H, TData>>,
+    header_accessory_at: Option<Arc<HeaderAccessoryAt<TData>>>,
+    header_cell_at: Option<Arc<HeaderCellAt<TData>>>,
+    cell_at: Arc<CellAt<TData>>,
     output: Option<Model<TableViewOutput>>,
     debug_ids: TableDebugIds,
 ) -> AnyElement
@@ -6197,7 +6176,7 @@ where
             },
             move |cx| {
                 let render_header_group =
-                    |cx: &mut ElementContext<'_, H>,
+                    |cx: &mut ElementContext<'_>,
                      col_indices: Arc<[usize]>,
                      scroll_x_for_group: Option<ScrollHandle>| {
                         let visible_columns = visible_columns.clone();
@@ -6316,7 +6295,7 @@ where
                                                             let sort_options_for_pointer =
                                                                 sort_options;
                                                             cx.pressable_on_pointer_up(Arc::new(
-                                                                move |host, acx, up| {
+                                                                move |host, up| {
                                                                     if !up.is_click
                                                                         || up.button
                                                                             != fret_core::MouseButton::Left
@@ -6339,7 +6318,7 @@ where
                                                                             st.pagination.page_index = 0;
                                                                         },
                                                                     );
-                                                                    host.notify(acx);
+                                                                    host.notify();
                                                                     PressablePointerUpResult::SkipActivate
                                                                 },
                                                             ));
@@ -6553,304 +6532,293 @@ where
         )
     });
 
-    let row_builder =
-        {
-            let state = state.clone();
-            let entries = entries.clone();
-            let data = data.clone();
-            let props = props.clone();
-            let visible_columns = visible_columns.clone();
-            let col_widths = col_widths.clone();
-            let cell_at = Arc::clone(&cell_at);
-            let debug_row_test_id_prefix = debug_row_test_id_prefix.clone();
-            let left_col_indices = left_col_indices.clone();
-            let center_col_indices = center_col_indices.clone();
-            let right_col_indices = right_col_indices.clone();
-            let scroll_x = scroll_x.clone();
-            let hovered_row = hovered_row.clone();
-            let active_index_for_row_builder = active_index.clone();
-            let active_element_for_row_builder = active_element.clone();
-            let anchor_index_for_row_builder = anchor_index.clone();
+    let row_builder = {
+        let state = state.clone();
+        let entries = entries.clone();
+        let data = data.clone();
+        let props = props.clone();
+        let visible_columns = visible_columns.clone();
+        let col_widths = col_widths.clone();
+        let cell_at = Arc::clone(&cell_at);
+        let debug_row_test_id_prefix = debug_row_test_id_prefix.clone();
+        let left_col_indices = left_col_indices.clone();
+        let center_col_indices = center_col_indices.clone();
+        let right_col_indices = right_col_indices.clone();
+        let scroll_x = scroll_x.clone();
+        let hovered_row = hovered_row.clone();
+        let active_index_for_row_builder = active_index.clone();
+        let active_element_for_row_builder = active_element.clone();
+        let anchor_index_for_row_builder = anchor_index.clone();
 
-            move |focus_target: GlobalElementId| {
-                let active_index_for_row = active_index_for_row_builder.clone();
-                let active_element_for_row = active_element_for_row_builder.clone();
-                let anchor_index_for_row = anchor_index_for_row_builder.clone();
-                Arc::new(move |cx: &mut ElementContext<'_, H>, i: usize| {
-                    let entry = entries[i];
-                    let row_key = entry.key;
-                    let data_index = entry.data_index;
+        move |focus_target: GlobalElementId| {
+            let active_index_for_row = active_index_for_row_builder.clone();
+            let active_element_for_row = active_element_for_row_builder.clone();
+            let anchor_index_for_row = anchor_index_for_row_builder.clone();
+            Arc::new(move |cx: &mut ElementContext<'_>, i: usize| {
+                let entry = entries[i];
+                let row_key = entry.key;
+                let data_index = entry.data_index;
 
-                    let selected = cx
-                        .watch_model(&state)
-                        .paint()
-                        .read_ref(|s| s.row_selection.contains(&row_key))
-                        .ok()
-                        .unwrap_or(false);
+                let selected = cx
+                    .watch_model(&state)
+                    .paint()
+                    .read_ref(|s| s.row_selection.contains(&row_key))
+                    .ok()
+                    .unwrap_or(false);
 
-                    let test_id = debug_row_test_id_prefix
-                        .as_ref()
-                        .map(|prefix| Arc::<str>::from(format!("{}{id}", prefix, id = row_key.0)));
+                let test_id = debug_row_test_id_prefix
+                    .as_ref()
+                    .map(|prefix| Arc::<str>::from(format!("{}{id}", prefix, id = row_key.0)));
 
-                    let state_model = state.clone();
-                    let entries = entries.clone();
-                    let anchor_index = anchor_index_for_row.clone();
-                    let data_for_row = Arc::clone(&data);
-                    let columns_for_row = Arc::clone(&visible_columns);
-                    let col_widths_for_row = col_widths.clone();
-                    let cell_at_for_row = Arc::clone(&cell_at);
-                    let focus_target_for_row = focus_target;
-                    let row_cell_test_id_prefix = debug_row_test_id_prefix.clone();
-                    let left_col_indices_for_row = left_col_indices.clone();
-                    let center_col_indices_for_row = center_col_indices.clone();
-                    let right_col_indices_for_row = right_col_indices.clone();
-                    let scroll_x_for_row = scroll_x.clone();
-                    let active_index = active_index_for_row.clone();
-                    let active_element = active_element_for_row.clone();
-                    let focus_target = focus_target_for_row;
-                    let single = props.single_row_selection;
-                    let policy = props.pointer_row_selection_policy;
-                    let hovered_row = hovered_row.clone();
-                    let row_wrapper_layout = table_body_row_layout(row_h, props.row_measure_mode);
+                let state_model = state.clone();
+                let entries = entries.clone();
+                let anchor_index = anchor_index_for_row.clone();
+                let data_for_row = Arc::clone(&data);
+                let columns_for_row = Arc::clone(&visible_columns);
+                let col_widths_for_row = col_widths.clone();
+                let cell_at_for_row = Arc::clone(&cell_at);
+                let focus_target_for_row = focus_target;
+                let row_cell_test_id_prefix = debug_row_test_id_prefix.clone();
+                let left_col_indices_for_row = left_col_indices.clone();
+                let center_col_indices_for_row = center_col_indices.clone();
+                let right_col_indices_for_row = right_col_indices.clone();
+                let scroll_x_for_row = scroll_x.clone();
+                let active_index = active_index_for_row.clone();
+                let active_element = active_element_for_row.clone();
+                let focus_target = focus_target_for_row;
+                let single = props.single_row_selection;
+                let policy = props.pointer_row_selection_policy;
+                let hovered_row = hovered_row.clone();
+                let row_wrapper_layout = table_body_row_layout(row_h, props.row_measure_mode);
 
-                    let render_row_visuals =
-                        |cx: &mut ElementContext<'_, H>, hovered: bool, pressed: bool| {
-                            let bg = if selected || pressed {
-                                Some(row_active_bg)
-                            } else if hovered {
-                                Some(row_hover_bg)
-                            } else {
-                                None
-                            };
-
-                            vec![retained_table_render_row_visuals(
-                                cx,
-                                data_for_row.clone(),
-                                data_index,
-                                row_key,
-                                bg,
-                                props.clone(),
-                                border,
-                                cell_px,
-                                cell_py,
-                                columns_for_row.clone(),
-                                col_widths_for_row.clone(),
-                                cell_at_for_row.clone(),
-                                row_cell_test_id_prefix.clone(),
-                                debug_row_cell_test_ids,
-                                left_col_indices_for_row.clone(),
-                                center_col_indices_for_row.clone(),
-                                right_col_indices_for_row.clone(),
-                                true,
-                                scroll_x_for_row.clone(),
-                            )]
+                let render_row_visuals =
+                    |cx: &mut ElementContext<'_>, hovered: bool, pressed: bool| {
+                        let bg = if selected || pressed {
+                            Some(row_active_bg)
+                        } else if hovered {
+                            Some(row_hover_bg)
+                        } else {
+                            None
                         };
 
-                    if pointer_row_selection_enabled {
-                        cx.pressable_with_id(
-                            PressableProps {
-                                layout: row_wrapper_layout,
-                                enabled: true,
-                                focusable: false,
-                                a11y: PressableA11y {
-                                    role: Some(SemanticsRole::ListItem),
-                                    test_id,
-                                    selected,
-                                    ..Default::default()
-                                },
+                        vec![retained_table_render_row_visuals(
+                            cx,
+                            data_for_row.clone(),
+                            data_index,
+                            row_key,
+                            bg,
+                            props.clone(),
+                            border,
+                            cell_px,
+                            cell_py,
+                            columns_for_row.clone(),
+                            col_widths_for_row.clone(),
+                            cell_at_for_row.clone(),
+                            row_cell_test_id_prefix.clone(),
+                            debug_row_cell_test_ids,
+                            left_col_indices_for_row.clone(),
+                            center_col_indices_for_row.clone(),
+                            right_col_indices_for_row.clone(),
+                            true,
+                            scroll_x_for_row.clone(),
+                        )]
+                    };
+
+                if pointer_row_selection_enabled {
+                    cx.pressable_with_id(
+                        PressableProps {
+                            layout: row_wrapper_layout,
+                            enabled: true,
+                            focusable: false,
+                            a11y: PressableA11y {
+                                role: Some(SemanticsRole::ListItem),
+                                test_id,
+                                selected,
                                 ..Default::default()
                             },
-                            move |cx, st, id| {
-                                let active_index_for_pointer_down = active_index.clone();
-                                cx.pressable_add_on_pointer_down(Arc::new(
-                                    move |_host, action_cx, down| {
-                                        if down.button != fret_core::MouseButton::Left {
-                                            return PressablePointerDownResult::Continue;
-                                        }
-                                        if down
-                                            .hit_pressable_target
-                                            .is_some_and(|t| t != action_cx.target)
-                                        {
-                                            return PressablePointerDownResult::Continue;
-                                        }
-                                        active_index_for_pointer_down.set(Some(i));
-                                        PressablePointerDownResult::Continue
-                                    },
-                                ));
-                                if policy == PointerRowSelectionPolicy::ListLike {
-                                    let anchor_index_for_pointer_down = anchor_index.clone();
-                                    let row_key_for_anchor = row_key;
-                                    cx.pressable_add_on_pointer_down(Arc::new(
-                                        move |_host, action_cx, down| {
-                                            if down.button != fret_core::MouseButton::Left {
-                                                return PressablePointerDownResult::Continue;
-                                            }
-                                            if down
-                                                .hit_pressable_target
-                                                .is_some_and(|t| t != action_cx.target)
-                                            {
-                                                return PressablePointerDownResult::Continue;
-                                            }
-                                            let next_anchor = if down.modifiers.shift {
-                                                anchor_index_for_pointer_down
-                                                    .get()
-                                                    .or(Some(row_key_for_anchor))
-                                            } else {
-                                                Some(row_key_for_anchor)
-                                            };
-                                            anchor_index_for_pointer_down.set(next_anchor);
-                                            PressablePointerDownResult::Continue
-                                        },
-                                    ));
+                            ..Default::default()
+                        },
+                        move |cx, st, id| {
+                            let active_index_for_pointer_down = active_index.clone();
+                            cx.pressable_add_on_pointer_down(Arc::new(move |host, down| {
+                                if down.button != fret_core::MouseButton::Left {
+                                    return PressablePointerDownResult::Continue;
                                 }
-
-                                cx.pressable_on_pointer_up(Arc::new(move |host, action_cx, up| {
-                                    if up.button != fret_core::MouseButton::Left || !up.is_click {
-                                        return PressablePointerUpResult::Continue;
+                                if down
+                                    .hit_pressable_target
+                                    .is_some_and(|t| t != host.target())
+                                {
+                                    return PressablePointerDownResult::Continue;
+                                }
+                                active_index_for_pointer_down.set(Some(i));
+                                PressablePointerDownResult::Continue
+                            }));
+                            if policy == PointerRowSelectionPolicy::ListLike {
+                                let anchor_index_for_pointer_down = anchor_index.clone();
+                                let row_key_for_anchor = row_key;
+                                cx.pressable_add_on_pointer_down(Arc::new(move |host, down| {
+                                    if down.button != fret_core::MouseButton::Left {
+                                        return PressablePointerDownResult::Continue;
                                     }
-                                    if up
-                                        .down_hit_pressable_target
-                                        .is_some_and(|t| t != action_cx.target)
+                                    if down
+                                        .hit_pressable_target
+                                        .is_some_and(|t| t != host.target())
                                     {
-                                        return PressablePointerUpResult::Continue;
+                                        return PressablePointerDownResult::Continue;
                                     }
-                                    host.request_focus(focus_target);
-                                    let modifiers = up.modifiers;
-                                    let mut range_keys: Option<Vec<RowKey>> = None;
-                                    if policy == PointerRowSelectionPolicy::ListLike
-                                        && !single
-                                        && modifiers.shift
-                                    {
-                                        let anchor_key = anchor_index.get().unwrap_or(row_key);
-                                        let anchor = entries
-                                            .iter()
-                                            .position(|entry| entry.key == anchor_key)
-                                            .unwrap_or(i);
-                                        let (a, b) = if anchor <= i {
-                                            (anchor, i)
-                                        } else {
-                                            (i, anchor)
-                                        };
-                                        let keys = entries
-                                            .iter()
-                                            .enumerate()
-                                            .filter_map(|(idx, entry)| {
-                                                (idx >= a && idx <= b).then_some(entry.key)
-                                            })
-                                            .collect::<Vec<_>>();
-                                        if !keys.is_empty() {
-                                            range_keys = Some(keys);
-                                        }
-                                    }
-
-                                    let anchor_index_for_update = anchor_index.clone();
-                                    let _ = host.models_mut().update(&state_model, move |st| {
-                                        match policy {
-                                            PointerRowSelectionPolicy::Toggle => {
-                                                let selected = st.row_selection.contains(&row_key);
-                                                if single {
-                                                    st.row_selection.clear();
-                                                }
-                                                if selected {
-                                                    st.row_selection.remove(&row_key);
-                                                } else {
-                                                    st.row_selection.insert(row_key);
-                                                }
-                                            }
-                                            PointerRowSelectionPolicy::ListLike => {
-                                                if let Some(range_keys) = range_keys.clone() {
-                                                    if modifiers.ctrl || modifiers.meta {
-                                                        st.row_selection
-                                                            .extend(range_keys.iter().copied());
-                                                    } else {
-                                                        st.row_selection.clear();
-                                                        st.row_selection
-                                                            .extend(range_keys.iter().copied());
-                                                    }
-                                                } else if !single
-                                                    && (modifiers.ctrl || modifiers.meta)
-                                                {
-                                                    if st.row_selection.contains(&row_key) {
-                                                        st.row_selection.remove(&row_key);
-                                                    } else {
-                                                        st.row_selection.insert(row_key);
-                                                    }
-                                                } else {
-                                                    st.row_selection.clear();
-                                                    st.row_selection.insert(row_key);
-                                                }
-                                            }
-                                        }
-                                    });
-                                    if policy == PointerRowSelectionPolicy::ListLike {
-                                        let next_anchor = if modifiers.shift {
-                                            anchor_index_for_update.get().or(Some(row_key))
-                                        } else {
-                                            Some(row_key)
-                                        };
-                                        anchor_index_for_update.set(next_anchor);
+                                    let next_anchor = if down.modifiers.shift {
+                                        anchor_index_for_pointer_down
+                                            .get()
+                                            .or(Some(row_key_for_anchor))
                                     } else {
-                                        anchor_index_for_update.set(Some(row_key));
-                                    }
-                                    host.request_redraw(action_cx.window);
-                                    PressablePointerUpResult::SkipActivate
+                                        Some(row_key_for_anchor)
+                                    };
+                                    anchor_index_for_pointer_down.set(next_anchor);
+                                    PressablePointerDownResult::Continue
                                 }));
+                            }
 
-                                if active_index.get() == Some(i) {
-                                    active_element.set(Some(id));
+                            cx.pressable_on_pointer_up(Arc::new(move |host, up| {
+                                if up.button != fret_core::MouseButton::Left || !up.is_click {
+                                    return PressablePointerUpResult::Continue;
                                 }
-                                render_row_visuals(cx, st.hovered, st.pressed)
-                            },
-                        )
-                    } else if let Some(hovered_row_model) = hovered_row.as_ref() {
-                        let hovered_row = cx
-                            .watch_model(hovered_row_model)
-                            .invalidation(fret_ui::Invalidation::Paint)
-                            .copied()
-                            .flatten();
-                        let mut row_surface = fret_ui::element::ManagedSurfaceProps::default();
-                        row_surface.layout = row_wrapper_layout;
-                        let row = cx.managed_surface(
-                            row_surface,
-                            |cx| {
-                                cx.layout_unplaced_children(cx.bounds());
-                            },
-                            |_| {},
-                            move |cx| render_row_visuals(cx, hovered_row == Some(i), false),
-                        );
-                        if active_index.get() == Some(i) {
-                            active_element.set(Some(row.id));
-                        }
+                                if up
+                                    .down_hit_pressable_target
+                                    .is_some_and(|t| t != host.target())
+                                {
+                                    return PressablePointerUpResult::Continue;
+                                }
+                                host.request_focus(focus_target);
+                                let modifiers = up.modifiers;
+                                let mut range_keys: Option<Vec<RowKey>> = None;
+                                if policy == PointerRowSelectionPolicy::ListLike
+                                    && !single
+                                    && modifiers.shift
+                                {
+                                    let anchor_key = anchor_index.get().unwrap_or(row_key);
+                                    let anchor = entries
+                                        .iter()
+                                        .position(|entry| entry.key == anchor_key)
+                                        .unwrap_or(i);
+                                    let (a, b) = if anchor <= i {
+                                        (anchor, i)
+                                    } else {
+                                        (i, anchor)
+                                    };
+                                    let keys = entries
+                                        .iter()
+                                        .enumerate()
+                                        .filter_map(|(idx, entry)| {
+                                            (idx >= a && idx <= b).then_some(entry.key)
+                                        })
+                                        .collect::<Vec<_>>();
+                                    if !keys.is_empty() {
+                                        range_keys = Some(keys);
+                                    }
+                                }
 
-                        let mut semantics = SemanticsDecoration::default()
-                            .role(SemanticsRole::ListItem)
-                            .selected(selected);
-                        if let Some(test_id) = test_id {
-                            semantics = semantics.test_id(test_id);
-                        }
-                        row.attach_semantics(semantics)
-                    } else {
-                        let row = cx.hover_region(
-                            HoverRegionProps {
-                                layout: row_wrapper_layout,
-                            },
-                            move |cx, hovered| render_row_visuals(cx, hovered, false),
-                        );
-                        if active_index.get() == Some(i) {
-                            active_element.set(Some(row.id));
-                        }
+                                let anchor_index_for_update = anchor_index.clone();
+                                let _ = host.update_model(&state_model, move |st| match policy {
+                                    PointerRowSelectionPolicy::Toggle => {
+                                        let selected = st.row_selection.contains(&row_key);
+                                        if single {
+                                            st.row_selection.clear();
+                                        }
+                                        if selected {
+                                            st.row_selection.remove(&row_key);
+                                        } else {
+                                            st.row_selection.insert(row_key);
+                                        }
+                                    }
+                                    PointerRowSelectionPolicy::ListLike => {
+                                        if let Some(range_keys) = range_keys.clone() {
+                                            if modifiers.ctrl || modifiers.meta {
+                                                st.row_selection.extend(range_keys.iter().copied());
+                                            } else {
+                                                st.row_selection.clear();
+                                                st.row_selection.extend(range_keys.iter().copied());
+                                            }
+                                        } else if !single && (modifiers.ctrl || modifiers.meta) {
+                                            if st.row_selection.contains(&row_key) {
+                                                st.row_selection.remove(&row_key);
+                                            } else {
+                                                st.row_selection.insert(row_key);
+                                            }
+                                        } else {
+                                            st.row_selection.clear();
+                                            st.row_selection.insert(row_key);
+                                        }
+                                    }
+                                });
+                                if policy == PointerRowSelectionPolicy::ListLike {
+                                    let next_anchor = if modifiers.shift {
+                                        anchor_index_for_update.get().or(Some(row_key))
+                                    } else {
+                                        Some(row_key)
+                                    };
+                                    anchor_index_for_update.set(next_anchor);
+                                } else {
+                                    anchor_index_for_update.set(Some(row_key));
+                                }
+                                host.request_redraw();
+                                PressablePointerUpResult::SkipActivate
+                            }));
 
-                        let mut semantics = SemanticsDecoration::default()
-                            .role(SemanticsRole::ListItem)
-                            .selected(selected);
-                        if let Some(test_id) = test_id {
-                            semantics = semantics.test_id(test_id);
-                        }
-                        row.attach_semantics(semantics)
+                            if active_index.get() == Some(i) {
+                                active_element.set(Some(id));
+                            }
+                            render_row_visuals(cx, st.hovered, st.pressed)
+                        },
+                    )
+                } else if let Some(hovered_row_model) = hovered_row.as_ref() {
+                    let hovered_row = cx
+                        .watch_model(hovered_row_model)
+                        .invalidation(fret_ui::Invalidation::Paint)
+                        .copied()
+                        .flatten();
+                    let mut row_surface = fret_ui::element::ManagedSurfaceProps::default();
+                    row_surface.layout = row_wrapper_layout;
+                    let row = cx.managed_surface(
+                        row_surface,
+                        |cx| {
+                            cx.layout_unplaced_children(cx.bounds());
+                        },
+                        |_| {},
+                        move |cx| render_row_visuals(cx, hovered_row == Some(i), false),
+                    );
+                    if active_index.get() == Some(i) {
+                        active_element.set(Some(row.id));
                     }
-                })
-            }
-        };
+
+                    let mut semantics = SemanticsDecoration::default()
+                        .role(SemanticsRole::ListItem)
+                        .selected(selected);
+                    if let Some(test_id) = test_id {
+                        semantics = semantics.test_id(test_id);
+                    }
+                    row.attach_semantics(semantics)
+                } else {
+                    let row = cx.hover_region(
+                        HoverRegionProps {
+                            layout: row_wrapper_layout,
+                        },
+                        move |cx, hovered| render_row_visuals(cx, hovered, false),
+                    );
+                    if active_index.get() == Some(i) {
+                        active_element.set(Some(row.id));
+                    }
+
+                    let mut semantics = SemanticsDecoration::default()
+                        .role(SemanticsRole::ListItem)
+                        .selected(selected);
+                    if let Some(test_id) = test_id {
+                        semantics = semantics.test_id(test_id);
+                    }
+                    row.attach_semantics(semantics)
+                }
+            })
+        }
+    };
 
     let list = cx.semantics_with_id(
         SemanticsProps {
@@ -6870,7 +6838,7 @@ where
             let typeahead_for_keys = typeahead.clone();
             let typeahead_timer_for_keys = typeahead_timer.clone();
 
-            let key_handler: fret_ui::action::OnKeyDown = Arc::new(move |host, action_cx, down| {
+            let key_handler: fret_ui::action::OnKeyDown = Arc::new(move |host, down| {
                 let Some(len) = entries_for_keys.len().checked_sub(1) else {
                     return false;
                 };
@@ -6878,10 +6846,10 @@ where
                 let current = active_index_for_keys.get().unwrap_or(0).min(len);
 
                 let cancel_typeahead_timer =
-                    |host: &mut dyn fret_ui::action::UiActionHost,
+                    |host: &mut fret_ui::action::ActionCx<'_>,
                      typeahead_timer: &Rc<Cell<Option<TimerToken>>>| {
                         if let Some(token) = typeahead_timer.get() {
-                            host.push_effect(Effect::CancelTimer { token });
+                            host.cancel_timer(token);
                             typeahead_timer.set(None);
                         }
                     };
@@ -6891,44 +6859,44 @@ where
                         let next = (current + 1).min(len);
                         active_index_for_keys.set(Some(next));
                         anchor_index_for_keys.set(Some(entries_for_keys[next].key));
-                        cancel_typeahead_timer(host, &typeahead_timer_for_keys);
+                        cancel_typeahead_timer(host.as_action(), &typeahead_timer_for_keys);
                         typeahead_for_keys.borrow_mut().clear();
                         vertical_scroll_for_keys.scroll_to_item(next, ScrollStrategy::Nearest);
-                        host.request_redraw(action_cx.window);
+                        host.request_redraw();
                         true
                     }
                     KeyCode::ArrowUp => {
                         let next = current.saturating_sub(1);
                         active_index_for_keys.set(Some(next));
                         anchor_index_for_keys.set(Some(entries_for_keys[next].key));
-                        cancel_typeahead_timer(host, &typeahead_timer_for_keys);
+                        cancel_typeahead_timer(host.as_action(), &typeahead_timer_for_keys);
                         typeahead_for_keys.borrow_mut().clear();
                         vertical_scroll_for_keys.scroll_to_item(next, ScrollStrategy::Nearest);
-                        host.request_redraw(action_cx.window);
+                        host.request_redraw();
                         true
                     }
                     KeyCode::Home => {
                         active_index_for_keys.set(Some(0));
                         anchor_index_for_keys.set(Some(entries_for_keys[0].key));
-                        cancel_typeahead_timer(host, &typeahead_timer_for_keys);
+                        cancel_typeahead_timer(host.as_action(), &typeahead_timer_for_keys);
                         typeahead_for_keys.borrow_mut().clear();
                         vertical_scroll_for_keys.scroll_to_item(0, ScrollStrategy::Nearest);
-                        host.request_redraw(action_cx.window);
+                        host.request_redraw();
                         true
                     }
                     KeyCode::End => {
                         active_index_for_keys.set(Some(len));
                         anchor_index_for_keys.set(Some(entries_for_keys[len].key));
-                        cancel_typeahead_timer(host, &typeahead_timer_for_keys);
+                        cancel_typeahead_timer(host.as_action(), &typeahead_timer_for_keys);
                         typeahead_for_keys.borrow_mut().clear();
                         vertical_scroll_for_keys.scroll_to_item(len, ScrollStrategy::Nearest);
-                        host.request_redraw(action_cx.window);
+                        host.request_redraw();
                         true
                     }
                     KeyCode::Escape => {
-                        cancel_typeahead_timer(host, &typeahead_timer_for_keys);
+                        cancel_typeahead_timer(host.as_action(), &typeahead_timer_for_keys);
                         typeahead_for_keys.borrow_mut().clear();
-                        host.request_redraw(action_cx.window);
+                        host.request_redraw();
                         true
                     }
                     KeyCode::Enter | KeyCode::NumpadEnter | KeyCode::Space => {
@@ -6936,7 +6904,7 @@ where
                             return false;
                         }
                         let row_key = entries_for_keys[current].key;
-                        let _ = host.models_mut().update(&state_for_keys, move |st| {
+                        let _ = host.update_model(&state_for_keys, move |st| {
                             let selected = st.row_selection.contains(&row_key);
                             if props.single_row_selection {
                                 st.row_selection.clear();
@@ -6948,9 +6916,9 @@ where
                             }
                         });
                         anchor_index_for_keys.set(Some(row_key));
-                        cancel_typeahead_timer(host, &typeahead_timer_for_keys);
+                        cancel_typeahead_timer(host.as_action(), &typeahead_timer_for_keys);
                         typeahead_for_keys.borrow_mut().clear();
-                        host.request_redraw(action_cx.window);
+                        host.request_redraw();
                         true
                     }
                     _ => {
@@ -6981,17 +6949,11 @@ where
                             vertical_scroll_for_keys.scroll_to_item(next, ScrollStrategy::Start);
                         }
 
-                        cancel_typeahead_timer(host, &typeahead_timer_for_keys);
-                        let token = host.next_timer_token();
+                        cancel_typeahead_timer(host.as_action(), &typeahead_timer_for_keys);
+                        let token = host.set_timer(TABLE_TYPEAHEAD_TIMEOUT, None);
                         typeahead_timer_for_keys.set(Some(token));
-                        host.push_effect(Effect::SetTimer {
-                            window: Some(action_cx.window),
-                            token,
-                            after: TABLE_TYPEAHEAD_TIMEOUT,
-                            repeat: None,
-                        });
 
-                        host.request_redraw(action_cx.window);
+                        host.request_redraw();
                         true
                     }
                 }
@@ -7005,13 +6967,13 @@ where
                 let typeahead_timer = typeahead_timer.clone();
                 cx.timer_on_timer_for(
                     list_id,
-                    Arc::new(move |host, action_cx, token| {
+                    Arc::new(move |host, token| {
                         if typeahead_timer.get() != Some(token) {
                             return false;
                         }
                         typeahead_timer.set(None);
                         typeahead.borrow_mut().clear();
-                        host.request_redraw(action_cx.window);
+                        host.request_redraw();
                         true
                     }),
                 );
@@ -7020,7 +6982,7 @@ where
             let content =
                 cx.pointer_region(fret_ui::element::PointerRegionProps::default(), move |cx| {
                     let focus_id = list_id;
-                    cx.pointer_region_on_pointer_up(Arc::new(move |host, action_cx, up| {
+                    cx.pointer_region_on_pointer_up(Arc::new(move |host, up| {
                         if up.button != fret_core::MouseButton::Left || !up.is_click {
                             return false;
                         }
@@ -7028,7 +6990,7 @@ where
                             return false;
                         }
                         host.request_focus(focus_id);
-                        host.request_redraw(action_cx.window);
+                        host.request_redraw();
                         false
                     }));
 
@@ -7036,7 +6998,7 @@ where
                         let hovered_row = hovered_row.clone();
                         let row_count = entries_for_list.len();
                         let vertical_scroll_for_hover = vertical_scroll.clone();
-                        cx.pointer_region_on_pointer_move(Arc::new(move |host, action_cx, mv| {
+                        cx.pointer_region_on_pointer_move(Arc::new(move |host, mv| {
                             if !matches!(
                                 mv.pointer_type,
                                 fret_core::PointerType::Mouse
@@ -7053,22 +7015,21 @@ where
                                 host.bounds(),
                                 mv.position,
                             ) else {
-                                let current = host.models_mut().get_cloned(&hovered_row).flatten();
+                                let current =
+                                    host.read_model(&hovered_row, |value| *value).flatten();
                                 if current.is_some() {
-                                    let _ = host
-                                        .models_mut()
-                                        .update(&hovered_row, |value| *value = None);
-                                    host.request_redraw(action_cx.window);
+                                    let _ = host.update_model(&hovered_row, |value| *value = None);
+                                    host.request_redraw();
                                 }
                                 return false;
                             };
 
-                            let current = host.models_mut().get_cloned(&hovered_row).flatten();
+                            let current = host.read_model(&hovered_row, |value| *value).flatten();
                             if current != Some(next_hovered) {
-                                let _ = host
-                                    .models_mut()
-                                    .update(&hovered_row, |value| *value = Some(next_hovered));
-                                host.request_redraw(action_cx.window);
+                                let _ = host.update_model(&hovered_row, |value| {
+                                    *value = Some(next_hovered)
+                                });
+                                host.request_redraw();
                             }
 
                             false
@@ -7076,7 +7037,7 @@ where
                     }
 
                     vec![cx.flex(retained_table_body_column_props(), move |cx| {
-                        let build_body = |cx: &mut ElementContext<'_, H>| {
+                        let build_body = |cx: &mut ElementContext<'_>| {
                             let body_list = cx.virtual_list_keyed_retained_with_layout(
                                 fill_layout,
                                 entries_for_list.len(),
@@ -7187,8 +7148,8 @@ where
 
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
-fn table_virtualized_impl<H: UiHost + 'static, TData, IHeader, TH, ICell, TC>(
-    cx: &mut ElementContext<'_, H>,
+fn table_virtualized_impl<TData, IHeader, TH, ICell, TC>(
+    cx: &mut ElementContext<'_>,
     data: &[TData],
     columns: &[ColumnDef<TData>],
     state: Model<TableState>,
@@ -7200,19 +7161,19 @@ fn table_virtualized_impl<H: UiHost + 'static, TData, IHeader, TH, ICell, TC>(
     copy_text_at: Option<Arc<CopyTextAtFn>>,
     on_row_activate: impl Fn(&Row<'_, TData>) -> Option<CommandId>,
     mut render_header_cell: impl FnMut(
-        &mut ElementContext<'_, H>,
+        &mut ElementContext<'_>,
         &ColumnDef<TData>,
         Option<bool>,
     ) -> IHeader,
-    mut render_cell: impl FnMut(&mut ElementContext<'_, H>, &Row<'_, TData>, &ColumnDef<TData>) -> ICell,
+    mut render_cell: impl FnMut(&mut ElementContext<'_>, &Row<'_, TData>, &ColumnDef<TData>) -> ICell,
     output: Option<Model<TableViewOutput>>,
     debug_ids: TableDebugIds,
 ) -> AnyElement
 where
     IHeader: IntoIterator<Item = TH>,
-    TH: IntoUiElement<H>,
+    TH: IntoUiElement,
     ICell: IntoIterator<Item = TC>,
-    TC: IntoUiElement<H>,
+    TC: IntoUiElement,
 {
     let profile = std::env::var_os("FRET_TABLE_PROFILE").is_some();
     let TableDebugIds {
@@ -7969,13 +7930,13 @@ where
         let typeahead = typeahead.clone();
         let typeahead_timer = typeahead_timer.clone();
 
-        Arc::new(move |host, action_cx, down| {
+        Arc::new(move |host, down| {
             let meta = row_meta.borrow().clone();
             let len = meta.len();
             if len == 0 {
                 if active_index.get().is_some() {
                     active_index.set(None);
-                    host.request_redraw(action_cx.window);
+                    host.request_redraw();
                 }
                 return false;
             }
@@ -7987,13 +7948,13 @@ where
             }
             let primary = (down.modifiers.ctrl || down.modifiers.meta) && !down.modifiers.alt_gr;
 
-            let cancel_typeahead_timer = |host: &mut dyn fret_ui::action::UiFocusActionHost| {
+            let cancel_typeahead_timer = |host: &mut fret_ui::action::ActionCx<'_>| {
                 if let Some(token) = typeahead_timer.get() {
-                    host.push_effect(Effect::CancelTimer { token });
+                    host.cancel_timer(token);
                     typeahead_timer.set(None);
                 }
             };
-            let clear_typeahead = |host: &mut dyn fret_ui::action::UiFocusActionHost| {
+            let clear_typeahead = |host: &mut fret_ui::action::ActionCx<'_>| {
                 typeahead.borrow_mut().clear();
                 cancel_typeahead_timer(host);
             };
@@ -8006,14 +7967,12 @@ where
                     }
 
                     let all_selected = host
-                        .models_mut()
-                        .read(&state, |st| {
+                        .read_model(&state, |st| {
                             leaf_keys.iter().all(|k| st.row_selection.contains(k))
                         })
-                        .ok()
                         .unwrap_or(false);
 
-                    let _ = host.models_mut().update(&state, move |st| {
+                    let _ = host.update_model(&state, move |st| {
                         if down.modifiers.shift {
                             st.row_selection.clear();
                             return;
@@ -8029,8 +7988,8 @@ where
                             }
                         }
                     });
-                    clear_typeahead(host);
-                    host.request_redraw(action_cx.window);
+                    clear_typeahead(host.as_action());
+                    host.request_redraw();
                     true
                 }
                 KeyCode::ArrowDown
@@ -8086,7 +8045,7 @@ where
                                 };
 
                                 if !leaf_range.is_empty() {
-                                    let _ = host.models_mut().update(&state, move |st| {
+                                    let _ = host.update_model(&state, move |st| {
                                         st.row_selection.clear();
                                         st.row_selection.extend(leaf_range.iter().copied());
                                     });
@@ -8096,8 +8055,8 @@ where
                             anchor_index.set(Some(meta[next].row_key));
                         }
 
-                        clear_typeahead(host);
-                        host.request_redraw(action_cx.window);
+                        clear_typeahead(host.as_action());
+                        host.request_redraw();
                     }
                     true
                 }
@@ -8111,28 +8070,26 @@ where
                     };
 
                     if let Some(cmd) = active_command.borrow().clone() {
-                        host.dispatch_command(Some(action_cx.window), cmd);
+                        host.dispatch_command(cmd, ActivateReason::Keyboard);
                     }
 
                     match meta.kind {
                         TableNavRowKind::Group => {
                             let row_key = meta.row_key;
-                            let _ = host.models_mut().update(&state, move |st| {
-                                match &mut st.expanding {
-                                    ExpandingState::All => {
-                                        st.expanding = ExpandingState::default();
-                                    }
-                                    ExpandingState::Keys(keys) => {
-                                        if keys.contains(&row_key) {
-                                            keys.remove(&row_key);
-                                        } else {
-                                            keys.insert(row_key);
-                                        }
+                            let _ = host.update_model(&state, move |st| match &mut st.expanding {
+                                ExpandingState::All => {
+                                    st.expanding = ExpandingState::default();
+                                }
+                                ExpandingState::Keys(keys) => {
+                                    if keys.contains(&row_key) {
+                                        keys.remove(&row_key);
+                                    } else {
+                                        keys.insert(row_key);
                                     }
                                 }
                             });
-                            clear_typeahead(host);
-                            host.request_redraw(action_cx.window);
+                            clear_typeahead(host.as_action());
+                            host.request_redraw();
                             true
                         }
                         TableNavRowKind::Leaf => {
@@ -8141,7 +8098,7 @@ where
                             }
 
                             let row_key = meta.row_key;
-                            let _ = host.models_mut().update(&state, move |st| {
+                            let _ = host.update_model(&state, move |st| {
                                 let selected = st.row_selection.contains(&row_key);
                                 if single_row_selection {
                                     st.row_selection.clear();
@@ -8153,8 +8110,8 @@ where
                                 }
                             });
                             anchor_index.set(Some(row_key));
-                            clear_typeahead(host);
-                            host.request_redraw(action_cx.window);
+                            clear_typeahead(host.as_action());
+                            host.request_redraw();
                             true
                         }
                     }
@@ -8190,17 +8147,11 @@ where
                         vertical_scroll.scroll_to_item(next, ScrollStrategy::Nearest);
                     }
 
-                    cancel_typeahead_timer(host);
-                    let token = host.next_timer_token();
+                    cancel_typeahead_timer(host.as_action());
+                    let token = host.set_timer(TABLE_TYPEAHEAD_TIMEOUT, None);
                     typeahead_timer.set(Some(token));
-                    host.push_effect(Effect::SetTimer {
-                        window: Some(action_cx.window),
-                        token,
-                        after: TABLE_TYPEAHEAD_TIMEOUT,
-                        repeat: None,
-                    });
 
-                    host.request_redraw(action_cx.window);
+                    host.request_redraw();
                     true
                 }
             }
@@ -8221,17 +8172,14 @@ where
                 let row_meta_for_command = row_meta.clone();
                 cx.command_on_command_for(
                     list_id,
-                    Arc::new(move |host, acx, command| {
+                    Arc::new(move |host, command| {
                         if command.as_str() != "edit.copy" {
                             return false;
                         }
                         let meta = row_meta_for_command.borrow().clone();
                         let selected_keys = host
-                            .models_mut()
-                            .read(&state_for_command, |st| st.row_selection.clone())
-                            .ok()
+                            .read_model(&state_for_command, |st| st.row_selection.clone())
                             .unwrap_or_default();
-                        let models = host.models_mut();
                         let mut lines = Vec::new();
                         if !selected_keys.is_empty() {
                             for m in meta.iter() {
@@ -8242,7 +8190,8 @@ where
                                     continue;
                                 }
                                 if let Some(data_index) = m.data_index
-                                    && let Some(text) = (copy_text_for_command)(&*models, data_index)
+                                    && let Some(text) =
+                                        (copy_text_for_command)(host.as_action(), data_index)
                                 {
                                     lines.push(text);
                                 }
@@ -8252,12 +8201,7 @@ where
                         if lines.is_empty() {
                             return true;
                         }
-                        let token = host.next_clipboard_token();
-                        host.push_effect(Effect::ClipboardWriteText {
-                            window: acx.window,
-                            token,
-                            text: lines.join("\n"),
-                        });
+                        host.write_clipboard_text(lines.join("\n"));
                         true
                     }),
                 );
@@ -8266,22 +8210,20 @@ where
                 let row_meta_for_availability = row_meta.clone();
                 cx.command_on_command_availability_for(
                     list_id,
-                    Arc::new(move |host, acx, command| {
+                    Arc::new(move |host, command| {
                         if command.as_str() != "edit.copy" {
                             return fret_ui::CommandAvailability::NotHandled;
                         }
-                        if !acx.focus_in_subtree {
+                        if !host.focus_in_subtree() {
                             return fret_ui::CommandAvailability::NotHandled;
                         }
-                        if !acx.input_ctx.caps.clipboard.text.write {
+                        if !host.input_context().caps.clipboard.text.write {
                             return fret_ui::CommandAvailability::Blocked;
                         }
 
                         let meta = row_meta_for_availability.borrow().clone();
                         let selected_keys = host
-                            .models_mut()
-                            .read(&state_for_availability, |st| st.row_selection.clone())
-                            .ok()
+                            .read_model(&state_for_availability, |st| st.row_selection.clone())
                             .unwrap_or_default();
                         if !selected_keys.is_empty() {
                             for m in meta.iter() {
@@ -8301,13 +8243,13 @@ where
                 let typeahead_timer = typeahead_timer.clone();
                 cx.timer_on_timer_for(
                     list_id,
-                    Arc::new(move |host, action_cx, token| {
+                    Arc::new(move |host, token| {
                         if typeahead_timer.get() != Some(token) {
                             return false;
                         }
                         typeahead_timer.set(None);
                         typeahead.borrow_mut().clear();
-                        host.request_redraw(action_cx.window);
+                        host.request_redraw();
                         true
                     }),
                 );
@@ -8372,7 +8314,7 @@ where
                                                     },
                                         |cx| {
                                             let mut render_header_group =
-                                                |cx: &mut ElementContext<'_, H>,
+                                                |cx: &mut ElementContext<'_>,
                                                  cols: &[&ColumnDef<TData>],
                                                  scroll_x: Option<ScrollHandle>| {
                                                     let column_width_by_id =
@@ -8528,7 +8470,7 @@ where
                                                                                             let sort_options_for_pointer =
                                                                                                 sort_options;
                                                                                             cx.pressable_on_pointer_up(Arc::new(
-                                                                                                move |host, _acx, up| {
+                                                                                                move |host, up| {
                                                                                                     if !up.is_click
                                                                                                         || up.button
                                                                                                             != fret_core::MouseButton::Left
@@ -8552,7 +8494,7 @@ where
                                                                                                                 st.pagination.page_index = 0;
                                                                                                             },
                                                                                                         );
-                                                                                                    host.notify(_acx);
+                                                                                                    host.notify();
                                                                                                     PressablePointerUpResult::SkipActivate
                                                                                                 },
                                                                                             ));
@@ -8697,13 +8639,13 @@ where
                                                                                             let col_id_up = col_id.clone();
 
                                                                                             cx.pointer_region_on_pointer_down(
-                                                                                                std::sync::Arc::new(move |host, _acx, down| {
+                                                                                                std::sync::Arc::new(move |host, down| {
                                                                                                     if down.button != fret_core::MouseButton::Left {
                                                                                                         return false;
                                                                                                     }
                                                                                                     host.capture_pointer();
                                                                                                     host.set_cursor_icon(CursorIcon::ColResize);
-                                                                                                    let _ = host.models_mut().update(&state_model_down, |st| {
+                                                                                                    let _ = host.update_model(&state_model_down, |st| {
                                                                                                         let start = st
                                                                                                             .column_sizing
                                                                                                             .get(&col_id_down)
@@ -8723,12 +8665,12 @@ where
                                                                                                 }),
                                                                                             );
                                                                                             cx.pointer_region_on_pointer_move(
-                                                                                                std::sync::Arc::new(move |host, _acx, mv| {
+                                                                                                std::sync::Arc::new(move |host, mv| {
                                                                                                     host.set_cursor_icon(CursorIcon::ColResize);
                                                                                                     if !mv.buttons.left {
                                                                                                         return false;
                                                                                                     }
-                                                                                                    let _ = host.models_mut().update(&state_model_move, |st| {
+                                                                                                    let _ = host.update_model(&state_model_move, |st| {
                                                                                                         let Some(active) = &st.column_sizing_info.is_resizing_column else { return; };
                                                                                                         if active.as_ref() != col_id_move.as_ref() { return; }
                                                                                                         drag_column_resize(
@@ -8746,12 +8688,12 @@ where
                                                                                                 }),
                                                                                             );
                                                                                             cx.pointer_region_on_pointer_up(
-                                                                                                std::sync::Arc::new(move |host, _acx, up| {
+                                                                                                std::sync::Arc::new(move |host, up| {
                                                                                                     if up.button != fret_core::MouseButton::Left {
                                                                                                         return false;
                                                                                                     }
                                                                                                     host.release_pointer_capture();
-                                                                                                    let _ = host.models_mut().update(&state_model_up, |st| {
+                                                                                                    let _ = host.update_model(&state_model_up, |st| {
                                                                                                         if st
                                                                                                             .column_sizing_info
                                                                                                             .is_resizing_column
@@ -9068,7 +9010,7 @@ where
 																let typeahead_timer_for_pointer =
 																	typeahead_timer.clone();
                                                             cx.pressable_on_pointer_down(Arc::new(
-                                                                move |host, action_cx, down| {
+                                                                move |host, down| {
                                                                     active_index_for_pointer.set(Some(i));
                                                                     let next_anchor = if down.modifiers.shift {
                                                                         anchor_index_for_pointer
@@ -9085,16 +9027,16 @@ where
                                                                     if let Some(token) =
                                                                         typeahead_timer_for_pointer.get()
                                                                     {
-                                                                        host.push_effect(Effect::CancelTimer { token });
+                                                                        host.cancel_timer(token);
                                                                         typeahead_timer_for_pointer.set(None);
                                                                     }
                                                                     *active_command_for_pointer.borrow_mut() = None;
-                                                                    host.request_redraw(action_cx.window);
+                                                                    host.request_redraw();
                                                                     PressablePointerDownResult::Continue
                                                                 },
                                                             ));
 																cx.pressable_add_on_pointer_up(Arc::new(
-																	move |host, action_cx, up| {
+																	move |host, up| {
 																		if up.button
 																			!= fret_core::MouseButton::Left
 																			|| !up.is_click
@@ -9102,7 +9044,7 @@ where
 																			return PressablePointerUpResult::Continue;
 																		}
 																		host.request_focus(focus_target);
-																		host.request_redraw(action_cx.window);
+																								host.request_redraw();
 																		PressablePointerUpResult::Continue
 																	},
 																));
@@ -9195,10 +9137,7 @@ where
                                                                             ));
                                                                         }
                                                                         let render_group =
-                                                                            |cx: &mut ElementContext<
-                                                                                '_,
-                                                                                H,
-                                                                            >,
+                                                                            |cx: &mut ElementContext<'_>,
                                                                              cols: &[&ColumnDef<
                                                                                 TData,
                                                                             >],
@@ -9671,7 +9610,7 @@ where
                                                     let row_key_for_pointer = data_row.key;
 
                                                     cx.pressable_on_pointer_down(Arc::new(
-                                                        move |host, action_cx, down| {
+                                                        move |host, down| {
                                                             active_index_for_pointer.set(Some(i));
                                                             let next_anchor = if down.modifiers.shift {
                                                                 anchor_index_for_pointer_down
@@ -9688,19 +9627,17 @@ where
                                                             if let Some(token) =
                                                                 typeahead_timer_for_pointer.get()
                                                             {
-                                                                host.push_effect(
-                                                                    Effect::CancelTimer { token },
-                                                                );
+                                                                host.cancel_timer(token);
                                                                 typeahead_timer_for_pointer
                                                                     .set(None);
                                                             }
-                                                            host.request_redraw(action_cx.window);
+                                                            host.request_redraw();
                                                             PressablePointerDownResult::Continue
                                                         },
                                                     ));
 
                                                     cx.pressable_add_on_pointer_up(Arc::new(
-                                                        move |host, action_cx, up| {
+                                                        move |host, up| {
 															if up.button
 																!= fret_core::MouseButton::Left
 																|| !up.is_click
@@ -9748,7 +9685,7 @@ where
 																	None
 																};
 
-																let _ = host.models_mut().update(
+																									let _ = host.update_model(
 																	&state_model_for_pointer,
 																	move |st| match policy {
 																		PointerRowSelectionPolicy::Toggle => {
@@ -9821,7 +9758,7 @@ where
 																anchor_index_for_pointer_up
 																	.set(next_anchor);
 															}
-															host.request_redraw(action_cx.window);
+																						host.request_redraw();
                                                             // When pointer-driven row selection is enabled, a click should not
                                                             // also activate the row command (avoid "selection + activate" conflicts).
 															PressablePointerUpResult::SkipActivate
@@ -9887,7 +9824,7 @@ where
                                                                 ));
                                                             }
                                                             let mut render_row_group =
-                                                                |cx: &mut ElementContext<'_, H>,
+                                                                |cx: &mut ElementContext<'_>,
                                                                  cols: &[&ColumnDef<TData>],
                                                                  scroll_x: Option<ScrollHandle>| {
                                                                     let column_width_by_id =

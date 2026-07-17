@@ -9,13 +9,13 @@ use std::sync::Arc;
 use fret_core::{Axis, Color, Corners, Edges, Px, SemanticsRole, SvgFit, TextOverflow, TextWrap};
 use fret_icons::IconId;
 use fret_runtime::ActionId;
+use fret_ui::Theme;
 use fret_ui::action::OnActivate;
 use fret_ui::element::{
     AnyElement, ContainerProps, CrossAlign, FlexProps, Length, MainAlign, Overflow,
     PointerRegionProps, PressableA11y, PressableProps, SvgIconProps, TextProps,
 };
 use fret_ui::elements::ElementContext;
-use fret_ui::{Theme, UiHost};
 use fret_ui_kit::command::ElementCommandGatingExt as _;
 use fret_ui_kit::declarative::action_hooks::ActionHooksExt as _;
 use fret_ui_kit::{
@@ -210,7 +210,7 @@ impl Fab {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         cx.scope(|cx| {
             cx.pressable_with_id_props(|cx, st, pressable_id| {
                 let action_enabled = self
@@ -286,7 +286,7 @@ impl Fab {
                     props.layout.size.width = Length::Fill;
                     props.layout.size.height = Length::Fill;
                     cx.pointer_region(props, |cx| {
-                        cx.pointer_region_on_pointer_down(Arc::new(|_host, _cx, _down| false));
+                        cx.pointer_region_on_pointer_down(Arc::new(|_action_cx, _down| false));
 
                         let interaction = tokens_interaction;
 
@@ -552,8 +552,8 @@ fn state_layer_target_opacity(
     fab_tokens::state_layer_opacity(theme, extended, variant, interaction)
 }
 
-fn material_fab_chrome<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn material_fab_chrome(
+    cx: &mut ElementContext<'_>,
     container: Px,
     corner_radii: Corners,
     background: Color,
@@ -586,8 +586,8 @@ struct ExtendedFabContentTokens {
     label_style: fret_core::TextStyle,
 }
 
-fn material_extended_fab_chrome<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn material_extended_fab_chrome(
+    cx: &mut ElementContext<'_>,
     tokens: ExtendedFabChromeTokens,
     corner_radii: Corners,
     background: Color,
@@ -632,8 +632,8 @@ fn material_extended_fab_chrome<H: UiHost>(
     cx.container(props, move |_cx| vec![overlay, padded_content])
 }
 
-fn material_fab_content<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn material_fab_content(
+    cx: &mut ElementContext<'_>,
     icon: Option<&IconId>,
     icon_size: Px,
     icon_color: Color,
@@ -658,8 +658,8 @@ fn material_fab_content<H: UiHost>(
     cx.flex(props, move |_cx| vec![child])
 }
 
-fn material_extended_fab_content<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn material_extended_fab_content(
+    cx: &mut ElementContext<'_>,
     tokens: ExtendedFabContentTokens,
     icon: Option<&IconId>,
     label: Option<&Arc<str>>,
@@ -697,8 +697,8 @@ fn material_extended_fab_content<H: UiHost>(
     cx.flex(props, move |_cx| children)
 }
 
-fn material_extended_fab_label<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn material_extended_fab_label(
+    cx: &mut ElementContext<'_>,
     style: fret_core::TextStyle,
     label: &Arc<str>,
     color: Color,
@@ -713,12 +713,7 @@ fn material_extended_fab_label<H: UiHost>(
     cx.text_props(props)
 }
 
-fn material_icon<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-    icon: &IconId,
-    size: Px,
-    color: Color,
-) -> AnyElement {
+fn material_icon(cx: &mut ElementContext<'_>, icon: &IconId, size: Px, color: Color) -> AnyElement {
     let svg = svg_source_for_icon(cx, icon);
     let mut props = SvgIconProps::new(svg);
     props.fit = SvgFit::Contain;
@@ -744,9 +739,9 @@ fn focus_ring_component_prefix(extended: bool, variant: FabVariant) -> &'static 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use fret_app::App;
     use fret_core::{Point, Rect, Size};
     use fret_icons::ids;
+    use fret_runtime::Application;
     use fret_ui::element::{ElementKind, Length, TextProps};
 
     fn bounds() -> Rect {
@@ -769,7 +764,7 @@ mod tests {
     #[test]
     fn extended_fab_labels_can_shrink_beside_icon() {
         let window = fret_core::AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let label = Arc::<str>::from(
             "A very long extended fab label that should shrink beside the leading icon",
         );

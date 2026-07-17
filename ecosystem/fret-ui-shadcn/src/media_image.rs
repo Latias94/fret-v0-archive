@@ -2,7 +2,7 @@ use fret_core::scene::ImageSamplingHint;
 use fret_core::{ImageId, ViewportFit};
 use fret_runtime::Model;
 use fret_ui::element::{AnyElement, ImageProps, LayoutStyle, Length, Overflow, SizeStyle};
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 use fret_ui_kit::declarative::global_watch::GlobalWatchExt as _;
 use fret_ui_kit::declarative::model_watch::ModelWatchExt as _;
 use fret_ui_kit::declarative::style as decl_style;
@@ -37,7 +37,7 @@ enum MediaImageSource {
 }
 
 impl MediaImageSource {
-    fn resolve<H: UiHost>(&self, cx: &mut ElementContext<'_, H>) -> Option<ImageId> {
+    fn resolve(&self, cx: &mut ElementContext<'_>) -> Option<ImageId> {
         match self {
             Self::Ready(image) => Some(*image),
             Self::Optional(image) => *image,
@@ -132,7 +132,7 @@ impl MediaImage {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).snapshot();
         let image = self.source.resolve(cx);
 
@@ -281,11 +281,11 @@ impl MediaImage {
 mod tests {
     use super::*;
 
-    use fret_app::App;
     use fret_core::{
         AppWindowId, PathCommand, PathConstraints, PathId, PathMetrics, PathService, PathStyle,
         Point, Px, Rect, Scene, SceneOp, TextBlobId, TextConstraints, TextMetrics, TextService,
     };
+    use fret_runtime::Application;
     use fret_ui::element::ElementKind;
     use fret_ui::tree::UiTree;
     use fret_ui_kit::with_image_metadata_store_mut;
@@ -350,8 +350,8 @@ mod tests {
     #[test]
     fn media_image_emits_fit_scene_op_when_image_present() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let bounds = Rect::new(
@@ -391,7 +391,7 @@ mod tests {
     #[test]
     fn media_image_can_use_intrinsic_aspect_ratio_from_metadata() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
@@ -417,7 +417,7 @@ mod tests {
     #[test]
     fn media_image_does_not_invent_aspect_ratio_when_metadata_missing() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
@@ -439,8 +439,8 @@ mod tests {
     #[test]
     fn media_image_does_not_emit_image_when_missing_and_not_loading() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let bounds = Rect::new(

@@ -1655,7 +1655,7 @@ fn web_vs_fret_layout_input_group_dropdown_height() {
     );
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
         &mut app,
         fret_ui_shadcn::facade::themes::ShadcnBaseColor::Neutral,
@@ -1664,7 +1664,7 @@ fn web_vs_fret_layout_input_group_dropdown_height() {
 
     let model: Model<String> = app.models_mut().insert(String::new());
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices::default();
 
@@ -1743,7 +1743,7 @@ fn web_vs_fret_layout_input_group_icon_geometry_matches() {
     );
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
         &mut app,
         fret_ui_shadcn::facade::themes::ShadcnBaseColor::Neutral,
@@ -1752,7 +1752,7 @@ fn web_vs_fret_layout_input_group_icon_geometry_matches() {
 
     let model: Model<String> = app.models_mut().insert(String::new());
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices::default();
 
@@ -1895,7 +1895,7 @@ fn web_vs_fret_layout_input_group_spinner_geometry_matches() {
     );
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
         &mut app,
         fret_ui_shadcn::facade::themes::ShadcnBaseColor::Neutral,
@@ -1904,7 +1904,7 @@ fn web_vs_fret_layout_input_group_spinner_geometry_matches() {
 
     let model: Model<String> = app.models_mut().insert(String::new());
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices::default();
 
@@ -2062,7 +2062,7 @@ fn web_vs_fret_layout_input_group_button_geometry_matches() {
     );
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
         &mut app,
         fret_ui_shadcn::facade::themes::ShadcnBaseColor::Neutral,
@@ -2071,7 +2071,7 @@ fn web_vs_fret_layout_input_group_button_geometry_matches() {
 
     let model: Model<String> = app.models_mut().insert(String::new());
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices::default();
 
@@ -2281,7 +2281,7 @@ fn web_vs_fret_layout_input_group_tooltip_geometry_matches() {
     );
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
         &mut app,
         fret_ui_shadcn::facade::themes::ShadcnBaseColor::Neutral,
@@ -2292,7 +2292,7 @@ fn web_vs_fret_layout_input_group_tooltip_geometry_matches() {
     let model1: Model<String> = app.models_mut().insert(String::new());
     let model2: Model<String> = app.models_mut().insert(String::new());
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices::default();
 
@@ -2591,7 +2591,7 @@ fn web_vs_fret_layout_empty_input_group_geometry_matches() {
     );
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
         &mut app,
         fret_ui_shadcn::facade::themes::ShadcnBaseColor::Neutral,
@@ -2600,7 +2600,7 @@ fn web_vs_fret_layout_empty_input_group_geometry_matches() {
 
     let model: Model<String> = app.models_mut().insert(String::new());
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices::default();
 
@@ -2805,7 +2805,7 @@ fn web_vs_fret_layout_kbd_input_group_geometry_matches() {
     );
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
         &mut app,
         fret_ui_shadcn::facade::themes::ShadcnBaseColor::Neutral,
@@ -2814,7 +2814,7 @@ fn web_vs_fret_layout_kbd_input_group_geometry_matches() {
 
     let model: Model<String> = app.models_mut().insert(String::new());
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices::default();
 
@@ -3060,7 +3060,7 @@ fn web_vs_fret_layout_input_group_textarea_geometry_matches() {
     );
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
         &mut app,
         fret_ui_shadcn::facade::themes::ShadcnBaseColor::Neutral,
@@ -3069,7 +3069,7 @@ fn web_vs_fret_layout_input_group_textarea_geometry_matches() {
 
     let model: Model<String> = app.models_mut().insert(String::new());
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices::default();
 
@@ -3501,7 +3501,7 @@ fn web_vs_fret_layout_input_group_text_currency_geometry_matches() {
     );
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
         &mut app,
         fret_ui_shadcn::facade::themes::ShadcnBaseColor::Neutral,
@@ -3510,7 +3510,7 @@ fn web_vs_fret_layout_input_group_text_currency_geometry_matches() {
 
     let model: Model<String> = app.models_mut().insert(String::new());
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices::default();
 
@@ -3661,7 +3661,7 @@ fn web_vs_fret_layout_input_group_text_url_geometry_matches() {
     );
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
         &mut app,
         fret_ui_shadcn::facade::themes::ShadcnBaseColor::Neutral,
@@ -3670,7 +3670,7 @@ fn web_vs_fret_layout_input_group_text_url_geometry_matches() {
 
     let model: Model<String> = app.models_mut().insert(String::new());
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices::default();
 
@@ -3877,7 +3877,7 @@ fn web_vs_fret_layout_input_group_text_email_geometry_matches() {
     );
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
         &mut app,
         fret_ui_shadcn::facade::themes::ShadcnBaseColor::Neutral,
@@ -3886,7 +3886,7 @@ fn web_vs_fret_layout_input_group_text_email_geometry_matches() {
 
     let model: Model<String> = app.models_mut().insert(String::new());
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices::default();
 
@@ -4057,7 +4057,7 @@ fn web_vs_fret_layout_input_group_text_textarea_count_geometry_matches() {
     );
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
         &mut app,
         fret_ui_shadcn::facade::themes::ShadcnBaseColor::Neutral,
@@ -4066,7 +4066,7 @@ fn web_vs_fret_layout_input_group_text_textarea_count_geometry_matches() {
 
     let model: Model<String> = app.models_mut().insert(String::new());
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices::default();
 
@@ -4234,7 +4234,7 @@ fn web_vs_fret_layout_input_group_custom_geometry_matches() {
     );
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
         &mut app,
         fret_ui_shadcn::facade::themes::ShadcnBaseColor::Neutral,
@@ -4243,7 +4243,7 @@ fn web_vs_fret_layout_input_group_custom_geometry_matches() {
 
     let model: Model<String> = app.models_mut().insert(String::new());
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices::default();
 
@@ -4471,7 +4471,7 @@ fn web_vs_fret_layout_input_group_demo_block_end_geometry_matches() {
     );
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
         &mut app,
         fret_ui_shadcn::facade::themes::ShadcnBaseColor::Neutral,
@@ -4480,7 +4480,7 @@ fn web_vs_fret_layout_input_group_demo_block_end_geometry_matches() {
 
     let model: Model<String> = app.models_mut().insert(String::new());
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices::default();
 

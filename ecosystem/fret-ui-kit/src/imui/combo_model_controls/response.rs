@@ -1,14 +1,13 @@
 use std::sync::Arc;
 
 use fret_runtime::Model;
-use fret_ui::UiHost;
 
 use super::super::{ComboResponse, ResponseExt, UiWriterImUiFacadeExt};
 
 mod lifecycle;
 mod selected;
 
-pub(super) fn finish_combo_model_response<H: UiHost, W: UiWriterImUiFacadeExt<H> + ?Sized>(
+pub(super) fn finish_combo_model_response<H, W: UiWriterImUiFacadeExt<H> + ?Sized>(
     ui: &mut W,
     model: &Model<Option<Arc<str>>>,
     enabled: bool,

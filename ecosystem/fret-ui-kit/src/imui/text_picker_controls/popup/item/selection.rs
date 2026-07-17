@@ -1,10 +1,10 @@
-use fret_ui::{GlobalElementId, UiHost};
+use fret_ui::GlobalElementId;
 
 use super::super::super::keyboard::InputTextPickerKeyboardPick;
 use super::InputTextPickerPopupItemInput;
 use crate::imui::ImUiFacade;
 
-pub(super) fn commit_text_picker_popup_item_selection<H: UiHost>(
+pub(super) fn commit_text_picker_popup_item_selection<H>(
     ui: &mut ImUiFacade<'_, '_, H>,
     input: InputTextPickerPopupItemInput<'_>,
     element: Option<GlobalElementId>,

@@ -10,7 +10,7 @@ use fret_ui_material3::{Button, ButtonVariant};
 mod support;
 
 use support::events::pointer_move;
-use support::host::{FakeUiServices, TestHost};
+use support::host::{Application, FakeUiServices};
 use support::layout::{semantics_node_id_by_test_id, with_padding};
 use support::theme::apply_material_theme;
 
@@ -22,8 +22,8 @@ fn bounds() -> Rect {
 }
 
 fn render_button(
-    ui: &mut UiTree<TestHost>,
-    app: &mut TestHost,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn UiServices,
     window: AppWindowId,
     variant: ButtonVariant,
@@ -44,7 +44,7 @@ fn render_button(
     ui.layout_all(app, services, bounds, 1.0);
 }
 
-fn paint(ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices) -> Scene {
+fn paint(ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices) -> Scene {
     let mut scene = Scene::default();
     ui.paint_all(app, services, bounds(), &mut scene, 1.0);
     scene
@@ -58,7 +58,7 @@ fn shadow_count(scene: &Scene) -> usize {
         .count()
 }
 
-fn center_of(ui: &UiTree<TestHost>, node: NodeId) -> Point {
+fn center_of(ui: &UiTree, node: NodeId) -> Point {
     let rect = ui
         .debug_node_visual_bounds(node)
         .expect("expected button visual bounds");
@@ -70,13 +70,13 @@ fn center_of(ui: &UiTree<TestHost>, node: NodeId) -> Point {
 
 #[test]
 fn elevated_button_paints_material_default_elevation_shadow() {
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     render_button(
@@ -98,13 +98,13 @@ fn elevated_button_paints_material_default_elevation_shadow() {
 
 #[test]
 fn filled_button_hover_animates_to_material_elevation_shadow() {
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     render_button(
@@ -159,13 +159,13 @@ fn filled_button_hover_animates_to_material_elevation_shadow() {
 
 #[test]
 fn button_semantics_expose_role_label_and_disabled_state() {
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     render_button(

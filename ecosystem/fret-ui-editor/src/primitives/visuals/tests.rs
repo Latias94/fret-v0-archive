@@ -5,8 +5,8 @@ use super::{
 use crate::primitives::EditorTokenKeys;
 use crate::primitives::chrome::ResolvedEditorFrameChrome;
 use crate::primitives::colors::editor_subtle_bg;
-use fret_app::App;
 use fret_core::{Color, Edges, Px};
+use fret_runtime::Application as App;
 use fret_ui::{Theme, ThemeConfig};
 
 fn test_chrome() -> ResolvedEditorFrameChrome {

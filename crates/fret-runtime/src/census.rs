@@ -211,6 +211,16 @@ pub enum EpochCensusError {
         "code epoch {epoch:?} cannot be certified empty because the carrier ledger is poisoned: {reason}"
     )]
     LedgerPoisoned { epoch: CodeEpoch, reason: Arc<str> },
+    #[error(
+        "code epoch {epoch:?} still has UI epoch blockers: {legacy_global_value_count} legacy global values, {legacy_model_count} legacy models, {active_drag_payload_count} active drag payloads"
+    )]
+    #[doc(hidden)]
+    UiEpochBlockersLive {
+        epoch: CodeEpoch,
+        legacy_global_value_count: usize,
+        legacy_model_count: usize,
+        active_drag_payload_count: usize,
+    },
 }
 
 impl EpochCensusError {
@@ -229,22 +239,38 @@ impl EpochCensusError {
         })
     }
 
+    pub(crate) fn ui_epoch_blockers_live(
+        epoch: CodeEpoch,
+        legacy_global_value_count: usize,
+        legacy_model_count: usize,
+        active_drag_payload_count: usize,
+    ) -> Self {
+        Self::UiEpochBlockersLive {
+            epoch,
+            legacy_global_value_count,
+            legacy_model_count,
+            active_drag_payload_count,
+        }
+    }
+
     pub fn epoch(&self) -> CodeEpoch {
         match self {
-            Self::NotEmpty { epoch, .. } | Self::LedgerPoisoned { epoch, .. } => *epoch,
+            Self::NotEmpty { epoch, .. }
+            | Self::LedgerPoisoned { epoch, .. }
+            | Self::UiEpochBlockersLive { epoch, .. } => *epoch,
         }
     }
 
     pub fn blockers(&self) -> &[CensusBlocker] {
         match self {
             Self::NotEmpty { blockers, .. } => blockers,
-            Self::LedgerPoisoned { .. } => &[],
+            Self::LedgerPoisoned { .. } | Self::UiEpochBlockersLive { .. } => &[],
         }
     }
 
     pub fn poison_reason(&self) -> Option<&str> {
         match self {
-            Self::NotEmpty { .. } => None,
+            Self::NotEmpty { .. } | Self::UiEpochBlockersLive { .. } => None,
             Self::LedgerPoisoned { reason, .. } => Some(reason),
         }
     }

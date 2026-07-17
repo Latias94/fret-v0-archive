@@ -54,7 +54,7 @@ struct ContextMenuOverlayChromeCase {
     theme: Option<WebThemeName>,
 }
 
-fn build_context_menu_copy(cx: &mut ElementContext<'_, App>, open: &Model<bool>) -> AnyElement {
+fn build_context_menu_copy(cx: &mut ElementContext<'_>, open: &Model<bool>) -> AnyElement {
     shadcn::ContextMenu::from_open(open.clone()).into_element(
         cx,
         |cx| shadcn::Button::new("Right click here").into_element(cx),
@@ -67,7 +67,7 @@ fn build_context_menu_copy(cx: &mut ElementContext<'_, App>, open: &Model<bool>)
 }
 
 fn build_context_menu_copy_with_demo_widths(
-    cx: &mut ElementContext<'_, App>,
+    cx: &mut ElementContext<'_>,
     open: &Model<bool>,
 ) -> AnyElement {
     use shadcn::{ContextMenu, ContextMenuEntry, ContextMenuItem};
@@ -83,7 +83,7 @@ fn build_context_menu_copy_with_demo_widths(
 }
 
 fn build_context_menu_more_tools_submenu(
-    cx: &mut ElementContext<'_, App>,
+    cx: &mut ElementContext<'_>,
     open: &Model<bool>,
 ) -> AnyElement {
     use shadcn::{Button, ContextMenu, ContextMenuEntry, ContextMenuItem};
@@ -133,8 +133,8 @@ fn bounds_for_web_theme_or(web_name: &str, theme: &WebThemeName) -> Rect {
 }
 
 fn right_click_open_context_menu(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     _bounds: Rect,
     _open: &Model<bool>,

@@ -1,7 +1,7 @@
-use fret_app::{App, Effect, WindowRequest};
 use fret_core::{AppWindowId, Event};
 use fret_launch::{FnDriver, WinitEventContext, WinitRenderContext, WinitRunnerConfig};
 use fret_runtime::PlatformCapabilities;
+use fret_runtime::{Application, Effect, WindowRequest};
 use fret_ui::UiTree;
 
 use anyhow::Context as _;
@@ -17,7 +17,7 @@ use delinea::{
 use fret_chart::{ChartCanvasPanelBinding, chart_canvas_panel};
 
 struct CategoryLineDemoWindowState {
-    ui: UiTree<App>,
+    ui: UiTree,
     root: Option<fret_core::NodeId>,
     chart: ChartCanvasPanelBinding,
 }
@@ -26,8 +26,8 @@ struct CategoryLineDemoWindowState {
 struct CategoryLineDemoDriver;
 
 impl CategoryLineDemoDriver {
-    fn build_ui(app: &mut App, window: AppWindowId) -> CategoryLineDemoWindowState {
-        let mut ui: UiTree<App> = UiTree::new();
+    fn build_ui(app: &mut Application, window: AppWindowId) -> CategoryLineDemoWindowState {
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let (engine, spec) = Self::build_chart();
@@ -191,7 +191,7 @@ impl CategoryLineDemoDriver {
 
 fn create_window_state(
     _driver: &mut CategoryLineDemoDriver,
-    app: &mut App,
+    app: &mut Application,
     window: AppWindowId,
 ) -> CategoryLineDemoWindowState {
     CategoryLineDemoDriver::build_ui(app, window)
@@ -265,8 +265,8 @@ fn render(
     frame.paint_all(scene);
 }
 
-pub fn build_app() -> App {
-    let mut app = App::new();
+pub fn build_app() -> Application {
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     app
 }

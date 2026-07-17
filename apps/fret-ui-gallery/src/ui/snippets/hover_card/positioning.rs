@@ -5,8 +5,8 @@ use fret::{AppComponentCx, UiChild};
 use fret_ui_kit::declarative::text as decl_text;
 use fret_ui_shadcn::{facade as shadcn, prelude::*};
 
-fn side_content<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn side_content(
+    cx: &mut ElementContext<'_>,
     side_label: &'static str,
     test_id: &'static str,
     side: shadcn::HoverCardSide,

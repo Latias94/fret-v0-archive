@@ -2,8 +2,7 @@ use std::sync::Arc;
 
 use fret_core::KeyCode;
 use fret_runtime::Model;
-use fret_ui::action::UiActionHostExt as _;
-use fret_ui::{ElementContext, GlobalElementId, UiHost};
+use fret_ui::{ElementContext, GlobalElementId};
 
 use super::SliderInteractionRange;
 use crate::imui::interaction_runtime::ImUiLifecycleSessionState;
@@ -12,8 +11,8 @@ use crate::imui::{
     slider_step_or_default,
 };
 
-pub(super) fn install_slider_keyboard_handler<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn install_slider_keyboard_handler(
+    cx: &mut ElementContext<'_>,
     id: GlobalElementId,
     enabled: bool,
     model: Model<f32>,
@@ -26,7 +25,7 @@ pub(super) fn install_slider_keyboard_handler<H: UiHost>(
 
     cx.key_on_key_down_for(
         id,
-        Arc::new(move |host, acx, down| {
+        Arc::new(move |host, down| {
             let (min, max) = slider_normalize_range(range.min, range.max);
             let step = slider_step_or_default(range.step);
             let delta = match down.key {
@@ -57,9 +56,9 @@ pub(super) fn install_slider_keyboard_handler<H: UiHost>(
             });
 
             if changed {
-                mark_lifecycle_edit(host, acx, &lifecycle_model);
-                host.record_transient_event(acx, KEY_CHANGED);
-                host.notify(acx);
+                mark_lifecycle_edit(host.as_action(), &lifecycle_model);
+                host.record_transient_event(KEY_CHANGED);
+                host.notify();
             }
 
             changed

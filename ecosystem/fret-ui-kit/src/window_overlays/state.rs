@@ -3,8 +3,8 @@ use std::collections::HashMap;
 use crate::primitives::dismissable_layer::OnDismissiblePointerMove;
 use fret_core::{AppWindowId, NodeId, Rect};
 use fret_runtime::{FrameId, Model};
+use fret_ui::UiTree;
 use fret_ui::tree::{PointerOcclusion, UiLayerId};
-use fret_ui::{UiHost, UiTree};
 
 use super::requests::{
     CachedDismissiblePopoverDecl, CachedHoverOverlayDecl, CachedModalDecl, CachedToastLayerDecl,
@@ -186,8 +186,8 @@ impl OverlayLayerState {
     }
 }
 
-fn apply_overlay_layer_state<H: UiHost>(
-    ui: &mut UiTree<H>,
+fn apply_overlay_layer_state(
+    ui: &mut UiTree,
     layer: UiLayerId,
     kind: OverlayLayerKind,
     st: OverlayLayerState,
@@ -248,8 +248,8 @@ pub(super) struct NonModalDismissibleLayerPolicy {
     pub disable_outside_pointer_events: bool,
 }
 
-pub(super) fn apply_non_modal_dismissible_layer<H: UiHost>(
-    ui: &mut UiTree<H>,
+pub(super) fn apply_non_modal_dismissible_layer(
+    ui: &mut UiTree,
     layer: UiLayerId,
     present: bool,
     interactive: bool,
@@ -281,7 +281,7 @@ pub(super) fn apply_non_modal_dismissible_layer<H: UiHost>(
     ui.set_layer_wants_pointer_move_events(layer, interactive);
 }
 
-pub(super) fn apply_modal_layer<H: UiHost>(ui: &mut UiTree<H>, layer: UiLayerId, present: bool) {
+pub(super) fn apply_modal_layer(ui: &mut UiTree, layer: UiLayerId, present: bool) {
     // For modal overlays, `present` is the authority for barrier semantics. This intentionally
     // ignores the per-overlay open model so close transitions can keep the underlay inert.
     apply_overlay_layer_state(
@@ -292,8 +292,8 @@ pub(super) fn apply_modal_layer<H: UiHost>(ui: &mut UiTree<H>, layer: UiLayerId,
     );
 }
 
-pub(super) fn apply_hover_layer<H: UiHost>(
-    ui: &mut UiTree<H>,
+pub(super) fn apply_hover_layer(
+    ui: &mut UiTree,
     layer: UiLayerId,
     present: bool,
     interactive: bool,
@@ -306,8 +306,8 @@ pub(super) fn apply_hover_layer<H: UiHost>(
     );
 }
 
-pub(super) fn apply_tooltip_layer<H: UiHost>(
-    ui: &mut UiTree<H>,
+pub(super) fn apply_tooltip_layer(
+    ui: &mut UiTree,
     layer: UiLayerId,
     present: bool,
     interactive: bool,
@@ -348,7 +348,7 @@ impl OverlayLayer {
         )
     }
 
-    pub(super) fn apply<H: UiHost>(self, ui: &mut UiTree<H>, layer: UiLayerId) {
+    pub(super) fn apply(self, ui: &mut UiTree, layer: UiLayerId) {
         apply_overlay_layer_state(ui, layer, self.kind, self.state);
     }
 }

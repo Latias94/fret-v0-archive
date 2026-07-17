@@ -4,25 +4,21 @@ pub const SOURCE: &str = include_str!("structure.rs");
 use fret::{AppComponentCx, UiChild};
 use fret_core::Px;
 use fret_icons::IconId;
-use fret_ui::action::{ActionCx, ActivateReason, OnActivate, UiActionHost};
+use fret_ui::action::{ActionCx, ActivateReason, OnActivate};
 use fret_ui_kit::declarative::text as decl_text;
 use fret_ui_shadcn::{facade as shadcn, prelude::*};
 use std::sync::Arc;
 
 fn sidebar_icon(cx: &mut AppComponentCx<'_>, id: &'static str) -> AnyElement {
-    icon::icon(cx, IconId::new_static(id)).into_element(cx)
+    icon::icon(cx, IconId::new_static(id))
 }
 
 fn set_text_model(model: Model<Arc<str>>, value: &'static str) -> OnActivate {
     let value = Arc::<str>::from(value);
-    Arc::new(
-        move |host: &mut dyn UiActionHost, action_cx: ActionCx, _reason: ActivateReason| {
-            let _ = host
-                .models_mut()
-                .update(&model, |current| *current = value.clone());
-            host.request_redraw(action_cx.window);
-        },
-    )
+    Arc::new(move |host: &mut ActionCx<'_>, _reason: ActivateReason| {
+        let _ = host.update_model(&model, |current| *current = value.clone());
+        host.request_redraw();
+    })
 }
 
 pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {

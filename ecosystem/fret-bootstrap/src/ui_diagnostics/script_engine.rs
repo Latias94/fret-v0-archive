@@ -105,7 +105,7 @@ fn json_value_contains_string(value: &serde_json::Value, needle: &str) -> bool {
     }
 }
 
-fn no_frame_pointer_move_can_drive(app: &App, active: &ActiveScript) -> bool {
+fn no_frame_pointer_move_can_drive(app: &Application, active: &ActiveScript) -> bool {
     let Some(UiActionStepV2::PointerMove { pointer_id, .. }) = active.steps.get(active.next_step)
     else {
         return false;
@@ -393,8 +393,8 @@ pub(super) enum DriveScriptStepDispatchOutcome {
 
 pub(super) fn dispatch_drive_script_step(
     service: &mut UiDiagnosticsService,
-    app: &mut App,
-    services: &mut dyn fret_core::UiServices,
+    app: &mut Application,
+    _services: &mut dyn fret_core::UiServices,
     window: AppWindowId,
     window_bounds: Rect,
     anchor_window: AppWindowId,
@@ -403,7 +403,7 @@ pub(super) fn dispatch_drive_script_step(
     scale_factor: f32,
     element_runtime: Option<&ElementRuntime>,
     semantics_snapshot: Option<&fret_core::SemanticsSnapshot>,
-    ui: &mut Option<&mut UiTree<App>>,
+    ui: &mut Option<&mut UiTree>,
     text_font_stack_key_stable_frames: u32,
     font_catalog_populated: bool,
     system_font_rescan_idle: bool,
@@ -647,7 +647,7 @@ pub(super) fn dispatch_drive_script_step(
             debug_assert!(handled);
         }
         UiActionStepV2::CaptureLayoutSidecar { .. } => {
-            // This step requires mutable `App` access to query element runtime labels. It is
+            // This step requires mutable `Application` access to query element runtime labels. It is
             // handled in `drive_script_for_window` to avoid borrow conflicts for other steps.
             *force_dump_label = Some(format!(
                 "script-step-{step_index:04}-capture_layout_sidecar-dispatch-unexpected"
@@ -955,7 +955,6 @@ pub(super) fn dispatch_drive_script_step(
             let handled = script_steps_semantics::handle_activate_step(
                 service,
                 app,
-                services,
                 window,
                 step_index,
                 step,
@@ -1316,7 +1315,6 @@ pub(super) fn dispatch_drive_script_step(
             let handled = script_steps_input::handle_set_text_value_step(
                 service,
                 app,
-                services,
                 window,
                 step_index,
                 step,
@@ -1419,7 +1417,6 @@ pub(super) fn dispatch_drive_script_step(
             let handled = script_steps_slider::handle_set_slider_value_step(
                 service,
                 app,
-                services,
                 window,
                 window_bounds,
                 step_index,
@@ -1442,7 +1439,7 @@ pub(super) fn dispatch_drive_script_step(
 
 pub(super) fn finalize_drive_script_for_window(
     service: &mut UiDiagnosticsService,
-    app: &mut App,
+    app: &mut Application,
     window: AppWindowId,
     prev_next_step: usize,
     step_index: usize,
@@ -2145,7 +2142,7 @@ impl UiDiagnosticsService {
     const SCRIPT_NO_FRAME_DRIVE_STALL_THRESHOLD_MS: u64 = 750;
     const SCRIPT_NO_FRAME_DRIVE_HARD_TIMEOUT_MS: u64 = 15_000;
 
-    pub(super) fn sync_script_keepalive_timer(&mut self, app: &mut App) {
+    pub(super) fn sync_script_keepalive_timer(&mut self, app: &mut Application) {
         let should_run = self.cfg.script_keepalive || self.any_script_running();
 
         match (should_run, self.script_keepalive_timer_token) {
@@ -2169,7 +2166,7 @@ impl UiDiagnosticsService {
 
     pub(crate) fn maybe_handle_script_keepalive_timer_event(
         &mut self,
-        app: &mut App,
+        app: &mut Application,
         _window: AppWindowId,
         token: fret_core::TimerToken,
     ) -> bool {
@@ -2242,7 +2239,7 @@ impl UiDiagnosticsService {
 
     fn drive_script_for_window_no_frame(
         &mut self,
-        app: &mut App,
+        app: &mut Application,
         window: AppWindowId,
         window_bounds: Rect,
         scale_factor: f32,
@@ -2617,12 +2614,12 @@ impl UiDiagnosticsService {
 
     pub fn drive_script_for_window(
         &mut self,
-        app: &mut App,
+        app: &mut Application,
         services: &mut dyn fret_core::UiServices,
         window: AppWindowId,
         window_bounds: Rect,
         scale_factor: f32,
-        mut ui: Option<&mut UiTree<App>>,
+        mut ui: Option<&mut UiTree>,
         semantics_snapshot: Option<&fret_core::SemanticsSnapshot>,
     ) -> UiScriptFrameOutput {
         if !self.is_enabled() {
@@ -2946,7 +2943,7 @@ impl UiDiagnosticsService {
         )
     }
 
-    fn record_script_event(&mut self, app: &App, window: AppWindowId, event: &Event) {
+    fn record_script_event(&mut self, app: &Application, window: AppWindowId, event: &Event) {
         let ring = self.per_window.entry(window).or_default();
         ring.update_pointer_position(event);
 
@@ -3068,7 +3065,7 @@ mod tests {
         let mut service = UiDiagnosticsService::default();
         service.active_scripts.insert(window, active);
 
-        let mut app = App::new();
+        let mut app = Application::new();
         let output = service.drive_script_for_window_no_frame(
             &mut app,
             window,
@@ -3112,7 +3109,7 @@ mod tests {
         let mut service = UiDiagnosticsService::default();
         service.active_scripts.insert(window, active);
 
-        let mut app = App::new();
+        let mut app = Application::new();
         let output = service.drive_script_for_window_no_frame(
             &mut app,
             window,
@@ -3167,7 +3164,7 @@ mod tests {
         service.cfg.script_result_path = script_result_path.clone();
         service.active_scripts.insert(window, active);
 
-        let mut app = App::new();
+        let mut app = Application::new();
         let output = service.drive_script_for_window_no_frame(
             &mut app,
             window,
@@ -3216,7 +3213,7 @@ mod tests {
         service.cfg.script_result_path = script_result_path.clone();
         service.active_scripts.insert(window, active);
 
-        let mut app = App::new();
+        let mut app = Application::new();
         let first = service.drive_script_for_window_no_frame(
             &mut app,
             window,
@@ -3266,7 +3263,7 @@ mod tests {
         let mut service = UiDiagnosticsService::default();
         service.active_scripts.insert(window, active);
 
-        let mut app = App::new();
+        let mut app = Application::new();
         let output = service.drive_script_for_window_no_frame(
             &mut app,
             window,
@@ -3299,8 +3296,8 @@ mod tests {
         kind: fret_runtime::DragKindId,
         cross_window: bool,
         dragging: bool,
-    ) -> App {
-        let mut app = App::new();
+    ) -> Application {
+        let mut app = Application::new();
         if cross_window {
             app.begin_cross_window_drag_with_kind(
                 pointer_id,
@@ -3316,7 +3313,11 @@ mod tests {
         app
     }
 
-    fn app_with_drag(kind: fret_runtime::DragKindId, cross_window: bool, dragging: bool) -> App {
+    fn app_with_drag(
+        kind: fret_runtime::DragKindId,
+        cross_window: bool,
+        dragging: bool,
+    ) -> Application {
         app_with_drag_for_pointer(PointerId(0), kind, cross_window, dragging)
     }
 
@@ -3336,7 +3337,7 @@ mod tests {
         let non_dock_drag = app_with_drag(fret_runtime::DragKindId(99), true, true);
         let not_dragging = app_with_drag(fret_runtime::DRAG_KIND_DOCK_PANEL, true, false);
         let local_drag = app_with_drag(fret_runtime::DRAG_KIND_DOCK_PANEL, false, true);
-        let no_drag = App::new();
+        let no_drag = Application::new();
         let mut no_pointer_session = active.clone();
         no_pointer_session.pointer_sessions.clear();
 

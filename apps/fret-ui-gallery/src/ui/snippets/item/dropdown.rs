@@ -6,10 +6,7 @@ use fret_core::Edges;
 use fret_ui_kit::{IntoUiElement, declarative::text as decl_text, ui};
 use fret_ui_shadcn::{facade as shadcn, prelude::*};
 
-fn icon(
-    cx: &mut AppComponentCx<'_>,
-    id: &'static str,
-) -> impl IntoUiElement<fret_app::App> + use<> {
+fn icon(cx: &mut AppComponentCx<'_>, id: &'static str) -> impl IntoUiElement + use<> {
     icon::icon(cx, fret_icons::IconId::new_static(id))
 }
 

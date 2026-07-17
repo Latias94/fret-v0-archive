@@ -11,11 +11,11 @@ use fret_ui_kit::declarative::style as decl_style;
 use fret_ui_kit::declarative::text as decl_text;
 use fret_ui_shadcn::{facade as shadcn, prelude::*};
 
-fn rotated_lucide<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn rotated_lucide(
+    cx: &mut ElementContext<'_>,
     id: &'static str,
     rotation_deg: f32,
-) -> impl IntoUiElement<H> + use<H> {
+) -> impl IntoUiElement + use<> {
     let size = Px(16.0);
     let center = Point::new(Px(8.0), Px(8.0));
     let transform = Transform2D::rotation_about_degrees(rotation_deg, center);

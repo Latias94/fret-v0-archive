@@ -2,11 +2,11 @@ use std::sync::Arc;
 
 use fret_authoring::UiWriter as _;
 use fret_runtime::Model;
+use fret_ui::ElementContext;
 use fret_ui::element::AnyElement;
-use fret_ui::{ElementContext, UiHost};
 
-pub(in crate::imui) fn floating_window_title_bar_row<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(in crate::imui) fn floating_window_title_bar_row(
+    cx: &mut ElementContext<'_>,
     area: super::super::FloatingAreaContext,
     title: Arc<str>,
     open_model: Option<Model<bool>>,
@@ -24,9 +24,10 @@ pub(in crate::imui) fn floating_window_title_bar_row<H: UiHost>(
     let can_close = can_interact && options.closable && open_for_key.is_some();
     let can_collapse = can_interact && options.collapsible;
     let can_move = can_interact && options.movable;
-    let on_left_double_click = super::behavior::title_bar_double_click_toggle_handler(can_collapse);
+    let on_left_double_click =
+        super::behavior::title_bar_double_click_toggle_handler(area.id, can_collapse);
 
-    let drag_surface = super::super::floating_area_drag_surface_element(
+    let drag_surface = super::super::floating_area_drag_surface_element::<(), _, _>(
         cx,
         area,
         super::super::floating_window_title_bar_props::title_bar_drag_surface_props(

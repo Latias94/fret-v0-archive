@@ -1,5 +1,4 @@
 use fret_runtime::Model;
-use fret_ui::UiHost;
 
 use super::super::super::super::UiWriterImUiFacadeExt;
 use super::super::super::open_policy::{
@@ -20,7 +19,6 @@ pub(super) fn prepare_text_picker_session_popup<H, W>(
     hide_for_exact_match: bool,
 ) -> PreparedTextPickerPopup
 where
-    H: UiHost,
     W: UiWriterImUiFacadeExt<H> + ?Sized,
 {
     let popup_snapshot = read_text_picker_popup_snapshot(ui, id, popup_open);

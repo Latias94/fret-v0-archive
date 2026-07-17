@@ -1,11 +1,11 @@
 //! PropertyRow row-layout branch owner.
 
 use fret_core::{Axis, Color, Edges, Px};
+use fret_ui::ElementContext;
 use fret_ui::element::{
     AnyElement, ContainerProps, CrossAlign, FlexItemStyle, FlexProps, LayoutStyle, Length,
     MainAlign, Overflow, SizeStyle, SpacingLength,
 };
-use fret_ui::{ElementContext, UiHost};
 
 use super::super::PropertyRowReset;
 use super::super::reset;
@@ -29,16 +29,15 @@ pub(super) struct PropertyRowRowElementOptions {
     pub(super) actions_el: Option<AnyElement>,
 }
 
-pub(super) fn property_row_row_element<H, Label, Value>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn property_row_row_element<Label, Value>(
+    cx: &mut ElementContext<'_>,
     options: PropertyRowRowElementOptions,
     label: Label,
     value: Value,
 ) -> AnyElement
 where
-    H: UiHost,
-    Label: FnOnce(&mut ElementContext<'_, H>) -> AnyElement,
-    Value: FnOnce(&mut ElementContext<'_, H>) -> AnyElement,
+    Label: FnOnce(&mut ElementContext<'_>) -> AnyElement,
+    Value: FnOnce(&mut ElementContext<'_>) -> AnyElement,
 {
     let PropertyRowRowElementOptions {
         layout,
@@ -193,8 +192,8 @@ where
     )
 }
 
-fn property_row_row_action_element<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn property_row_row_action_element(
+    cx: &mut ElementContext<'_>,
     mut action_el: AnyElement,
     density: EditorDensity,
     status_slot_w: Px,

@@ -14,8 +14,8 @@
 use std::time::Duration;
 
 use fret_core::{Point, Px, Rect};
-use fret_runtime::{Effect, Model, TimerToken};
-use fret_ui::action::{ActionCx, PointerMoveCx, UiActionHost};
+use fret_runtime::{Model, TimerToken};
+use fret_ui::action::{ActionCx, PointerMoveCx};
 
 use crate::headless::safe_hover::safe_hover_contains;
 
@@ -48,8 +48,7 @@ impl PointerGraceConfig {
 ///
 /// Returns `true` when it changes the timer state.
 pub fn update_close_timer_on_pointer_move(
-    host: &mut dyn UiActionHost,
-    acx: ActionCx,
+    host: &mut ActionCx<'_>,
     mv: PointerMoveCx,
     geometry: Option<PointerGraceGeometry>,
     config: PointerGraceConfig,
@@ -66,14 +65,14 @@ pub fn update_close_timer_on_pointer_move(
         config.buffer,
     );
 
-    let pending = host.models_mut().read(close_timer, |v| *v).ok().flatten();
+    let pending = host.read_model(close_timer, |v| *v).flatten();
     if safe {
         let Some(token) = pending else {
             return false;
         };
-        host.push_effect(Effect::CancelTimer { token });
-        let _ = host.models_mut().update(close_timer, |v| *v = None);
-        host.request_redraw(acx.window);
+        host.cancel_timer(token);
+        let _ = host.update_model(close_timer, |v| *v = None);
+        host.request_redraw();
         return true;
     }
 
@@ -81,15 +80,9 @@ pub fn update_close_timer_on_pointer_move(
         return false;
     }
 
-    let token = host.next_timer_token();
-    host.push_effect(Effect::SetTimer {
-        window: Some(acx.window),
-        token,
-        after: config.close_delay,
-        repeat: None,
-    });
-    let _ = host.models_mut().update(close_timer, |v| *v = Some(token));
-    host.request_redraw(acx.window);
+    let token = host.set_timer(config.close_delay, None);
+    let _ = host.update_model(close_timer, |v| *v = Some(token));
+    host.request_redraw();
     true
 }
 
@@ -123,4 +116,3 @@ mod tests {
         ));
     }
 }
-

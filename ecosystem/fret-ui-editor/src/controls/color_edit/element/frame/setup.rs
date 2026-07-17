@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use fret_core::{Color, Px, TextStyle};
 use fret_runtime::Model;
-use fret_ui::{ElementContext, Invalidation, Theme, UiHost};
+use fret_ui::{ElementContext, Invalidation, Theme};
 use fret_ui_kit::{ChromeRefinement, Size};
 
 use crate::primitives::EditorTokenKeys;
@@ -52,8 +52,8 @@ pub(super) struct ColorEditFrameSetup {
     pub(super) affordances: ColorEditFrameAffordances,
 }
 
-pub(super) fn color_edit_frame_setup<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn color_edit_frame_setup(
+    cx: &mut ElementContext<'_>,
     control: &ColorEdit,
 ) -> ColorEditFrameSetup {
     let open = popup_open_model(cx);

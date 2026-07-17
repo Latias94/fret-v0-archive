@@ -1,12 +1,12 @@
 use std::sync::Arc;
 
 use fret_core::Point;
-use fret_ui::{ElementContext, GlobalElementId, UiHost};
+use fret_ui::{ElementContext, GlobalElementId};
 
 use super::super::super::state::FloatingAreaState;
 
-pub(in crate::imui::floating_surface::area) fn final_floating_area_state<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(in crate::imui::floating_surface::area) fn final_floating_area_state(
+    cx: &mut ElementContext<'_>,
     area_id: GlobalElementId,
     position: Point,
     test_id: Arc<str>,

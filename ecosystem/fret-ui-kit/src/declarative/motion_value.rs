@@ -1,7 +1,7 @@
 use std::panic::Location;
 use std::time::Duration;
 
-use fret_ui::{ElementContext, Invalidation, UiHost};
+use fret_ui::{ElementContext, Invalidation};
 use fret_ui_headless::motion::inertia::{InertiaBounds, InertiaSimulation};
 use fret_ui_headless::motion::simulation::Simulation1D;
 use fret_ui_headless::motion::spring::{SpringDescription, SpringSimulation};
@@ -137,8 +137,8 @@ impl Default for MotionValueF32State {
 }
 
 #[track_caller]
-pub fn drive_motion_value_f32<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn drive_motion_value_f32(
+    cx: &mut ElementContext<'_>,
     initial: f32,
     update: MotionValueF32Update,
 ) -> DrivenMotionF32 {
@@ -386,8 +386,8 @@ pub fn drive_motion_value_f32<H: UiHost>(
 mod tests {
     use super::*;
 
-    use fret_app::App;
     use fret_core::{AppWindowId, Px, WindowFrameClockService};
+    use fret_runtime::Application;
     use fret_runtime::{FrameId, TickId};
     use fret_ui::elements::with_element_cx;
 
@@ -398,17 +398,14 @@ mod tests {
         )
     }
 
-    fn drive<H: UiHost>(
-        cx: &mut ElementContext<'_, H>,
-        update: MotionValueF32Update,
-    ) -> DrivenMotionF32 {
+    fn drive(cx: &mut ElementContext<'_>, update: MotionValueF32Update) -> DrivenMotionF32 {
         drive_motion_value_f32(cx, 0.0, update)
     }
 
     #[test]
     fn motion_value_snap_then_spring_to_does_not_jump_on_first_frame() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         app.with_global_mut(WindowFrameClockService::default, |svc, _app| {
             svc.set_fixed_delta(window, Some(Duration::from_millis(16)));

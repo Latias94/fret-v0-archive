@@ -1,6 +1,6 @@
 use super::*;
 
-impl<H: UiHost> UiTree<H> {
+impl UiTree {
     pub(crate) fn queue_layout_bounds_for_element(
         &mut self,
         element: GlobalElementId,
@@ -9,7 +9,10 @@ impl<H: UiHost> UiTree<H> {
         self.scratch_bounds_records.push((element, bounds));
     }
 
-    pub(in crate::tree) fn flush_layout_bounds_records_if_needed(&mut self, app: &mut H) {
+    pub(in crate::tree) fn flush_layout_bounds_records_if_needed(
+        &mut self,
+        app: &mut fret_runtime::Application,
+    ) {
         let Some(window) = self.window else {
             self.scratch_bounds_records.clear();
             return;

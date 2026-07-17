@@ -5,7 +5,7 @@ use std::sync::Arc;
 use fret_core::Px;
 use fret_core::scene::MAX_STOPS;
 use fret_ui::element::AnyElement;
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 
 use super::stops::gradient_stop_row;
 use super::{GradientStopBinding, OnGradientAction};
@@ -23,8 +23,8 @@ pub(super) struct GradientStopsGroupOptions {
     pub(super) stop_rows: Vec<(f64, GradientStopBinding)>,
 }
 
-pub(super) fn gradient_stops_group<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn gradient_stops_group(
+    cx: &mut ElementContext<'_>,
     options: GradientStopsGroupOptions,
 ) -> AnyElement {
     let GradientStopsGroupOptions {
@@ -44,8 +44,8 @@ pub(super) fn gradient_stops_group<H: UiHost>(
         cx,
         move |cx| {
             let on_add_stop = on_add_stop.clone()?;
-            let on_activate: OnIconButtonActivate = Arc::new(move |host, action_cx| {
-                on_add_stop(host, action_cx);
+            let on_activate: OnIconButtonActivate = Arc::new(move |host| {
+                on_add_stop(host);
             });
             Some(
                 IconButton::new(fret_icons::ids::ui::PLUS, on_activate)
@@ -92,8 +92,8 @@ pub(super) fn gradient_stops_group<H: UiHost>(
     stops_group
 }
 
-pub(super) fn gradient_editor_empty_state_text<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn gradient_editor_empty_state_text(
+    cx: &mut ElementContext<'_>,
     text: impl Into<Arc<str>>,
 ) -> AnyElement {
     let (color, row_height) = {

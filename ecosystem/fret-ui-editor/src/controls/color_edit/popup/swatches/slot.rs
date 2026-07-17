@@ -7,7 +7,7 @@ use std::sync::Arc;
 use fret_core::{Color, Corners, Px};
 use fret_runtime::Model;
 use fret_ui::element::{AnyElement, LayoutStyle, Length, PressableA11y, PressableProps, SizeStyle};
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 
 use crate::primitives::colors::{editor_border, editor_focus_ring};
 
@@ -23,8 +23,8 @@ use super::super::super::{
     ColorEditPaletteEntry, OnColorEditPaletteSlotDrop,
 };
 
-pub(super) fn preset_swatch<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn preset_swatch(
+    cx: &mut ElementContext<'_>,
     index: usize,
     entry: ColorEditPaletteEntry,
     selected: bool,

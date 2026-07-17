@@ -18,13 +18,16 @@ use fret_core::{
     SemanticsRole, Size,
 };
 use fret_runtime::Model;
-use fret_ui::action::{ActionCx, PointerDownCx, PointerMoveCx, PointerUpCx, UiPointerActionHost};
+use fret_ui::action::{
+    OnAccessibilityNumericStep, OnAccessibilitySetNumericValue, PointerActionCx, PointerDownCx,
+    PointerMoveCx, PointerUpCx,
+};
 use fret_ui::element::{
     AnyElement, CanvasProps, ContainerProps, CrossAlign, InsetEdge, Length, MainAlign,
     PointerRegionProps, PositionStyle, RowProps, SemanticsProps, StackProps, TextProps,
 };
 use fret_ui::elements::ElementContext;
-use fret_ui::{GlobalElementId, Invalidation, Theme, UiHost};
+use fret_ui::{GlobalElementId, Invalidation, Theme};
 use fret_ui_kit::{
     ColorRef, OverrideSlot, WidgetState, WidgetStateProperty, WidgetStates,
     declarative::controllable_state, resolve_override_slot_with,
@@ -149,6 +152,23 @@ fn keyboard_page_delta(min: f32, max: f32, step: f32) -> f32 {
     step_delta * page
 }
 
+fn bind_numeric_accessibility_actions(
+    cx: &mut ElementContext<'_>,
+    semantics_id: GlobalElementId,
+    enabled: bool,
+    on_set: OnAccessibilitySetNumericValue,
+    on_increment: OnAccessibilityNumericStep,
+    on_decrement: OnAccessibilityNumericStep,
+) {
+    cx.accessibility_clear_numeric_actions_for(semantics_id);
+    if !enabled {
+        return;
+    }
+    cx.accessibility_on_set_numeric_value_for(semantics_id, on_set);
+    cx.accessibility_on_increment_for(semantics_id, on_increment);
+    cx.accessibility_on_decrement_for(semantics_id, on_decrement);
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct SliderStyle {
     pub active_track_color: OverrideSlot<ColorRef>,
@@ -266,8 +286,8 @@ impl Slider {
         }
     }
 
-    pub fn new_controllable<H: UiHost>(
-        cx: &mut ElementContext<'_, H>,
+    pub fn new_controllable(
+        cx: &mut ElementContext<'_>,
         value: Option<Model<f32>>,
         default_value: f32,
     ) -> Self {
@@ -275,7 +295,7 @@ impl Slider {
         Self::new(value)
     }
 
-    pub fn uncontrolled<H: UiHost>(cx: &mut ElementContext<'_, H>, default_value: f32) -> Self {
+    pub fn uncontrolled(cx: &mut ElementContext<'_>, default_value: f32) -> Self {
         Self::new_controllable(cx, None, default_value)
     }
 
@@ -328,7 +348,7 @@ impl Slider {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         slider(
             cx,
             self.value,
@@ -361,8 +381,8 @@ impl RangeSlider {
         }
     }
 
-    pub fn new_controllable<H: UiHost>(
-        cx: &mut ElementContext<'_, H>,
+    pub fn new_controllable(
+        cx: &mut ElementContext<'_>,
         values: Option<Model<[f32; 2]>>,
         default_values: [f32; 2],
     ) -> Self {
@@ -371,10 +391,7 @@ impl RangeSlider {
         Self::new(values)
     }
 
-    pub fn uncontrolled<H: UiHost>(
-        cx: &mut ElementContext<'_, H>,
-        default_values: [f32; 2],
-    ) -> Self {
+    pub fn uncontrolled(cx: &mut ElementContext<'_>, default_values: [f32; 2]) -> Self {
         Self::new_controllable(cx, None, default_values)
     }
 
@@ -425,7 +442,7 @@ impl RangeSlider {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         range_slider(
             cx,
             self.values,
@@ -443,8 +460,8 @@ impl RangeSlider {
 }
 
 #[track_caller]
-pub fn slider<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn slider(
+    cx: &mut ElementContext<'_>,
     value: Model<f32>,
     min: f32,
     max: f32,
@@ -549,7 +566,10 @@ pub fn slider<H: UiHost>(
     if semantic_jump.is_finite() && semantic_jump > 0.0 {
         semantics.numeric_value_jump = Some(semantic_jump as f64);
     }
-    semantics.value_editable = Some(!disabled);
+    let supports_numeric_actions = enabled && min.is_finite() && max.is_finite() && max > min;
+    semantics.value_editable = Some(supports_numeric_actions);
+    semantics.increment_supported = supports_numeric_actions;
+    semantics.decrement_supported = supports_numeric_actions;
 
     #[derive(Default)]
     struct DerivedValueString {
@@ -569,6 +589,33 @@ pub fn slider<H: UiHost>(
     semantics.value = Some(value_text);
 
     cx.semantics_with_id(semantics, move |cx, semantics_id| {
+        let value_on_set = value.clone();
+        let value_on_increment = value.clone();
+        let value_on_decrement = value.clone();
+        bind_numeric_accessibility_actions(
+            cx,
+            semantics_id,
+            supports_numeric_actions,
+            Arc::new(move |action_cx, requested| {
+                let next = quantize_value(requested.get() as f32, min, max, step);
+                let _ = action_cx.update_model(&value_on_set, |value| *value = next);
+                action_cx.request_redraw();
+            }),
+            Arc::new(move |action_cx| {
+                let delta = keyboard_step_delta(min, max, step);
+                let _ = action_cx.update_model(&value_on_increment, |value| {
+                    *value = quantize_value(*value + delta, min, max, step);
+                });
+                action_cx.request_redraw();
+            }),
+            Arc::new(move |action_cx| {
+                let delta = keyboard_step_delta(min, max, step);
+                let _ = action_cx.update_model(&value_on_decrement, |value| {
+                    *value = quantize_value(*value - delta, min, max, step);
+                });
+                action_cx.request_redraw();
+            }),
+        );
         let track_test_id = optional_part_test_id(root_test_id.as_ref(), "track");
         let active_track_test_id = optional_part_test_id(root_test_id.as_ref(), "active-track");
         let handle_test_id = optional_part_test_id(root_test_id.as_ref(), "handle");
@@ -683,7 +730,7 @@ pub fn slider<H: UiHost>(
         let value_on_key = value.clone();
         cx.key_on_key_down_for(
             semantics_id,
-            Arc::new(move |host, acx, down| {
+            Arc::new(move |action_cx, down| {
                 if disabled || down.repeat {
                     return false;
                 }
@@ -701,27 +748,23 @@ pub fn slider<H: UiHost>(
                     KeyCode::PageDown => Some(-page_delta),
                     KeyCode::PageUp => Some(page_delta),
                     KeyCode::Home => {
-                        let _ = host.models_mut().update(&value_on_key, |v| *v = min);
-                        host.request_redraw(acx.window);
+                        let _ = action_cx.update_model(&value_on_key, |v| *v = min);
+                        action_cx.request_redraw();
                         return true;
                     }
                     KeyCode::End => {
-                        let _ = host.models_mut().update(&value_on_key, |v| *v = max);
-                        host.request_redraw(acx.window);
+                        let _ = action_cx.update_model(&value_on_key, |v| *v = max);
+                        action_cx.request_redraw();
                         return true;
                     }
                     _ => None,
                 };
 
                 let Some(delta) = next else { return false };
-                let cur = host
-                    .models_mut()
-                    .read(&value_on_key, |v| *v)
-                    .ok()
-                    .unwrap_or(min);
+                let cur = action_cx.update_model(&value_on_key, |v| *v).unwrap_or(min);
                 let next = quantize_value(cur + delta, min, max, step);
-                let _ = host.models_mut().update(&value_on_key, |v| *v = next);
-                host.request_redraw(acx.window);
+                let _ = action_cx.update_model(&value_on_key, |v| *v = next);
+                action_cx.request_redraw();
                 true
             }),
         );
@@ -730,36 +773,33 @@ pub fn slider<H: UiHost>(
         let dragging_on_pointer = dragging_model.clone();
         let hovered_on_pointer = hovered_model.clone();
 
-        let update_from_pos =
-            move |host: &mut dyn UiPointerActionHost, acx: ActionCx, pos: fret_core::Point| {
-                let bounds = host.bounds();
-                if bounds.size.width.0 <= 0.0 {
-                    return;
-                }
-                let t_input = ((pos.x.0 - bounds.origin.x.0) / bounds.size.width.0).clamp(0.0, 1.0);
-                let t_value = if rtl { 1.0 - t_input } else { t_input };
-                let v = min + t_value * (max - min);
-                let v = quantize_value(v, min, max, step);
-                let _ = host.models_mut().update(&value_on_pointer, |out| *out = v);
-                host.request_redraw(acx.window);
-            };
+        let update_from_pos = move |action_cx: &mut PointerActionCx<'_>, pos: fret_core::Point| {
+            let bounds = action_cx.bounds();
+            if bounds.size.width.0 <= 0.0 {
+                return;
+            }
+            let t_input = ((pos.x.0 - bounds.origin.x.0) / bounds.size.width.0).clamp(0.0, 1.0);
+            let t_value = if rtl { 1.0 - t_input } else { t_input };
+            let v = min + t_value * (max - min);
+            let v = quantize_value(v, min, max, step);
+            let _ = action_cx.update_model(&value_on_pointer, |out| *out = v);
+            action_cx.request_redraw();
+        };
 
         let on_down = Arc::new({
             let update_from_pos = update_from_pos.clone();
             let dragging_on_pointer = dragging_on_pointer.clone();
             let hovered_on_pointer = hovered_on_pointer.clone();
-            move |host: &mut dyn UiPointerActionHost, acx: ActionCx, down: PointerDownCx| {
+            move |action_cx: &mut PointerActionCx<'_>, down: PointerDownCx| {
                 if disabled || down.button != MouseButton::Left {
                     return false;
                 }
-                host.request_focus(semantics_id);
-                host.capture_pointer();
-                host.set_cursor_icon(CursorIcon::Pointer);
-                let _ = host
-                    .models_mut()
-                    .update(&dragging_on_pointer, |v| *v = true);
-                let _ = host.models_mut().update(&hovered_on_pointer, |v| *v = true);
-                update_from_pos(host, acx, down.position);
+                action_cx.request_focus(semantics_id);
+                action_cx.capture_pointer();
+                action_cx.set_cursor_icon(CursorIcon::Pointer);
+                let _ = action_cx.update_model(&dragging_on_pointer, |v| *v = true);
+                let _ = action_cx.update_model(&hovered_on_pointer, |v| *v = true);
+                update_from_pos(action_cx, down.position);
                 true
             }
         });
@@ -768,22 +808,18 @@ pub fn slider<H: UiHost>(
             let update_from_pos = update_from_pos.clone();
             let dragging_on_pointer = dragging_on_pointer.clone();
             let hovered_on_pointer = hovered_on_pointer.clone();
-            move |host: &mut dyn UiPointerActionHost, acx: ActionCx, mv: PointerMoveCx| {
+            move |action_cx: &mut PointerActionCx<'_>, mv: PointerMoveCx| {
                 if disabled {
                     return false;
                 }
-                host.set_cursor_icon(CursorIcon::Pointer);
-                let is_dragging = host
-                    .models_mut()
-                    .read(&dragging_on_pointer, |v| *v)
-                    .ok()
+                action_cx.set_cursor_icon(CursorIcon::Pointer);
+                let is_dragging = action_cx
+                    .update_model(&dragging_on_pointer, |v| *v)
                     .unwrap_or(false);
-                let hovered = host.bounds().contains(mv.position);
-                let _ = host
-                    .models_mut()
-                    .update(&hovered_on_pointer, |v| *v = hovered);
+                let hovered = action_cx.bounds().contains(mv.position);
+                let _ = action_cx.update_model(&hovered_on_pointer, |v| *v = hovered);
                 if is_dragging {
-                    update_from_pos(host, acx, mv.position);
+                    update_from_pos(action_cx, mv.position);
                 }
                 true
             }
@@ -792,19 +828,15 @@ pub fn slider<H: UiHost>(
         let on_up = Arc::new({
             let dragging_on_pointer = dragging_on_pointer.clone();
             let hovered_on_pointer = hovered_on_pointer.clone();
-            move |host: &mut dyn UiPointerActionHost, acx: ActionCx, up: PointerUpCx| {
+            move |action_cx: &mut PointerActionCx<'_>, up: PointerUpCx| {
                 if disabled {
                     return false;
                 }
-                let hovered = host.bounds().contains(up.position);
-                let _ = host
-                    .models_mut()
-                    .update(&hovered_on_pointer, |v| *v = hovered);
-                let _ = host
-                    .models_mut()
-                    .update(&dragging_on_pointer, |v| *v = false);
-                host.release_pointer_capture();
-                host.request_redraw(acx.window);
+                let hovered = action_cx.bounds().contains(up.position);
+                let _ = action_cx.update_model(&hovered_on_pointer, |v| *v = hovered);
+                let _ = action_cx.update_model(&dragging_on_pointer, |v| *v = false);
+                action_cx.release_pointer_capture();
+                action_cx.request_redraw();
                 true
             }
         });
@@ -1202,8 +1234,8 @@ pub fn slider<H: UiHost>(
 }
 
 #[track_caller]
-pub fn range_slider<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn range_slider(
+    cx: &mut ElementContext<'_>,
     values: Model<[f32; 2]>,
     min: f32,
     max: f32,
@@ -1453,16 +1485,50 @@ pub fn range_slider<H: UiHost>(
         if semantic_jump.is_finite() && semantic_jump > 0.0 {
             start_thumb_semantics.numeric_value_jump = Some(semantic_jump as f64);
         }
-        start_thumb_semantics.value_editable = Some(enabled);
+        let supports_numeric_actions = enabled && min.is_finite() && max.is_finite() && max > min;
+        start_thumb_semantics.value_editable = Some(supports_numeric_actions);
+        start_thumb_semantics.increment_supported = supports_numeric_actions;
+        start_thumb_semantics.decrement_supported = supports_numeric_actions;
 
         let start_thumb = cx.semantics_with_id(start_thumb_semantics, |cx, semantics_id| {
             start_thumb_id = Some(semantics_id);
+            let values_on_set = values.clone();
+            let values_on_increment = values.clone();
+            let values_on_decrement = values.clone();
+            bind_numeric_accessibility_actions(
+                cx,
+                semantics_id,
+                supports_numeric_actions,
+                Arc::new(move |action_cx, requested| {
+                    let _ = action_cx.update_model(&values_on_set, |values| {
+                        *values = clamp_range_pair(*values, min, max, step);
+                        update_range_thumb(values, 0, requested.get() as f32, min, max, step);
+                    });
+                    action_cx.request_redraw();
+                }),
+                Arc::new(move |action_cx| {
+                    let delta = keyboard_step_delta(min, max, step);
+                    let _ = action_cx.update_model(&values_on_increment, |values| {
+                        *values = clamp_range_pair(*values, min, max, step);
+                        update_range_thumb(values, 0, values[0] + delta, min, max, step);
+                    });
+                    action_cx.request_redraw();
+                }),
+                Arc::new(move |action_cx| {
+                    let delta = keyboard_step_delta(min, max, step);
+                    let _ = action_cx.update_model(&values_on_decrement, |values| {
+                        *values = clamp_range_pair(*values, min, max, step);
+                        update_range_thumb(values, 0, values[0] - delta, min, max, step);
+                    });
+                    action_cx.request_redraw();
+                }),
+            );
 
             let values_on_key = values.clone();
             let active_thumb_on_key = active_thumb_model.clone();
             cx.key_on_key_down_for(
                 semantics_id,
-                Arc::new(move |host, acx, down| {
+                Arc::new(move |action_cx, down| {
                     if !enabled || down.repeat {
                         return false;
                     }
@@ -1470,7 +1536,7 @@ pub fn range_slider<H: UiHost>(
                         return false;
                     }
 
-                    let _ = host.models_mut().update(&active_thumb_on_key, |v| *v = 0);
+                    let _ = action_cx.update_model(&active_thumb_on_key, |v| *v = 0);
 
                     let delta = keyboard_step_delta(min, max, step);
                     let page_delta = keyboard_page_delta(min, max, step);
@@ -1486,7 +1552,7 @@ pub fn range_slider<H: UiHost>(
                         _ => return false,
                     };
 
-                    let _ = host.models_mut().update(&values_on_key, |v| {
+                    let _ = action_cx.update_model(&values_on_key, |v| {
                         let clamped = clamp_range_pair(*v, min, max, step);
                         *v = clamped;
                         match kind {
@@ -1500,7 +1566,7 @@ pub fn range_slider<H: UiHost>(
                         }
                     });
 
-                    host.request_redraw(acx.window);
+                    action_cx.request_redraw();
                     true
                 }),
             );
@@ -1535,16 +1601,49 @@ pub fn range_slider<H: UiHost>(
         if semantic_jump.is_finite() && semantic_jump > 0.0 {
             end_thumb_semantics.numeric_value_jump = Some(semantic_jump as f64);
         }
-        end_thumb_semantics.value_editable = Some(enabled);
+        end_thumb_semantics.value_editable = Some(supports_numeric_actions);
+        end_thumb_semantics.increment_supported = supports_numeric_actions;
+        end_thumb_semantics.decrement_supported = supports_numeric_actions;
 
         let end_thumb = cx.semantics_with_id(end_thumb_semantics, |cx, semantics_id| {
             end_thumb_id = Some(semantics_id);
+            let values_on_set = values.clone();
+            let values_on_increment = values.clone();
+            let values_on_decrement = values.clone();
+            bind_numeric_accessibility_actions(
+                cx,
+                semantics_id,
+                supports_numeric_actions,
+                Arc::new(move |action_cx, requested| {
+                    let _ = action_cx.update_model(&values_on_set, |values| {
+                        *values = clamp_range_pair(*values, min, max, step);
+                        update_range_thumb(values, 1, requested.get() as f32, min, max, step);
+                    });
+                    action_cx.request_redraw();
+                }),
+                Arc::new(move |action_cx| {
+                    let delta = keyboard_step_delta(min, max, step);
+                    let _ = action_cx.update_model(&values_on_increment, |values| {
+                        *values = clamp_range_pair(*values, min, max, step);
+                        update_range_thumb(values, 1, values[1] + delta, min, max, step);
+                    });
+                    action_cx.request_redraw();
+                }),
+                Arc::new(move |action_cx| {
+                    let delta = keyboard_step_delta(min, max, step);
+                    let _ = action_cx.update_model(&values_on_decrement, |values| {
+                        *values = clamp_range_pair(*values, min, max, step);
+                        update_range_thumb(values, 1, values[1] - delta, min, max, step);
+                    });
+                    action_cx.request_redraw();
+                }),
+            );
 
             let values_on_key = values.clone();
             let active_thumb_on_key = active_thumb_model.clone();
             cx.key_on_key_down_for(
                 semantics_id,
-                Arc::new(move |host, acx, down| {
+                Arc::new(move |action_cx, down| {
                     if !enabled || down.repeat {
                         return false;
                     }
@@ -1552,7 +1651,7 @@ pub fn range_slider<H: UiHost>(
                         return false;
                     }
 
-                    let _ = host.models_mut().update(&active_thumb_on_key, |v| *v = 1);
+                    let _ = action_cx.update_model(&active_thumb_on_key, |v| *v = 1);
 
                     let delta = keyboard_step_delta(min, max, step);
                     let page_delta = keyboard_page_delta(min, max, step);
@@ -1568,7 +1667,7 @@ pub fn range_slider<H: UiHost>(
                         _ => return false,
                     };
 
-                    let _ = host.models_mut().update(&values_on_key, |v| {
+                    let _ = action_cx.update_model(&values_on_key, |v| {
                         let clamped = clamp_range_pair(*v, min, max, step);
                         *v = clamped;
                         match kind {
@@ -1582,7 +1681,7 @@ pub fn range_slider<H: UiHost>(
                         }
                     });
 
-                    host.request_redraw(acx.window);
+                    action_cx.request_redraw();
                     true
                 }),
             );
@@ -1765,30 +1864,27 @@ pub fn range_slider<H: UiHost>(
 
         let values_for_update = values_on_pointer.clone();
         let active_thumb_for_update = active_thumb_on_pointer.clone();
-        let update_from_pos =
-            move |host: &mut dyn UiPointerActionHost, acx: ActionCx, pos: fret_core::Point| {
-                let bounds = host.bounds();
-                if bounds.size.width.0 <= 0.0 {
-                    return;
-                }
+        let update_from_pos = move |action_cx: &mut PointerActionCx<'_>, pos: fret_core::Point| {
+            let bounds = action_cx.bounds();
+            if bounds.size.width.0 <= 0.0 {
+                return;
+            }
 
-                let thumb = host
-                    .models_mut()
-                    .read(&active_thumb_for_update, |v| *v)
-                    .ok()
-                    .unwrap_or(0)
-                    .min(1) as usize;
+            let thumb = action_cx
+                .update_model(&active_thumb_for_update, |v| *v)
+                .unwrap_or(0)
+                .min(1) as usize;
 
-                let t_input = ((pos.x.0 - bounds.origin.x.0) / bounds.size.width.0).clamp(0.0, 1.0);
-                let t_value = if rtl { 1.0 - t_input } else { t_input };
-                let v_next = min + t_value * (max - min);
-                let _ = host.models_mut().update(&values_for_update, |out| {
-                    let clamped = clamp_range_pair(*out, min, max, step);
-                    *out = clamped;
-                    update_range_thumb(out, thumb, v_next, min, max, step);
-                });
-                host.request_redraw(acx.window);
-            };
+            let t_input = ((pos.x.0 - bounds.origin.x.0) / bounds.size.width.0).clamp(0.0, 1.0);
+            let t_value = if rtl { 1.0 - t_input } else { t_input };
+            let v_next = min + t_value * (max - min);
+            let _ = action_cx.update_model(&values_for_update, |out| {
+                let clamped = clamp_range_pair(*out, min, max, step);
+                *out = clamped;
+                update_range_thumb(out, thumb, v_next, min, max, step);
+            });
+            action_cx.request_redraw();
+        };
 
         let on_down = Arc::new({
             let update_from_pos = update_from_pos.clone();
@@ -1796,19 +1892,17 @@ pub fn range_slider<H: UiHost>(
             let hovered_on_pointer = hovered_on_pointer.clone();
             let values_on_pointer = values_on_pointer.clone();
             let active_thumb_on_pointer = active_thumb_on_pointer.clone();
-            move |host: &mut dyn UiPointerActionHost, acx: ActionCx, down: PointerDownCx| {
+            move |action_cx: &mut PointerActionCx<'_>, down: PointerDownCx| {
                 if !enabled || down.button != MouseButton::Left {
                     return false;
                 }
 
-                host.capture_pointer();
-                host.set_cursor_icon(CursorIcon::Pointer);
+                action_cx.capture_pointer();
+                action_cx.set_cursor_icon(CursorIcon::Pointer);
 
-                let bounds = host.bounds();
-                let cur = host
-                    .models_mut()
-                    .read(&values_on_pointer, |v| *v)
-                    .ok()
+                let bounds = action_cx.bounds();
+                let cur = action_cx
+                    .update_model(&values_on_pointer, |v| *v)
                     .unwrap_or([min, max]);
                 let cur = clamp_range_pair(cur, min, max, step);
                 let t0_visual = {
@@ -1824,21 +1918,17 @@ pub fn range_slider<H: UiHost>(
                 let dx0 = (down.position.x.0 - x0).abs();
                 let dx1 = (down.position.x.0 - x1).abs();
                 let thumb: u8 = if dx0 <= dx1 { 0 } else { 1 };
-                let _ = host
-                    .models_mut()
-                    .update(&active_thumb_on_pointer, |v| *v = thumb);
+                let _ = action_cx.update_model(&active_thumb_on_pointer, |v| *v = thumb);
 
                 if thumb == 0 {
-                    host.request_focus(start_thumb_id);
+                    action_cx.request_focus(start_thumb_id);
                 } else {
-                    host.request_focus(end_thumb_id);
+                    action_cx.request_focus(end_thumb_id);
                 }
 
-                let _ = host
-                    .models_mut()
-                    .update(&dragging_on_pointer, |v| *v = true);
-                let _ = host.models_mut().update(&hovered_on_pointer, |v| *v = true);
-                update_from_pos(host, acx, down.position);
+                let _ = action_cx.update_model(&dragging_on_pointer, |v| *v = true);
+                let _ = action_cx.update_model(&hovered_on_pointer, |v| *v = true);
+                update_from_pos(action_cx, down.position);
                 true
             }
         });
@@ -1849,28 +1939,22 @@ pub fn range_slider<H: UiHost>(
             let hovered_on_pointer = hovered_on_pointer.clone();
             let active_thumb_on_pointer = active_thumb_on_pointer.clone();
             let values_on_pointer = values_on_pointer.clone();
-            move |host: &mut dyn UiPointerActionHost, acx: ActionCx, mv: PointerMoveCx| {
+            move |action_cx: &mut PointerActionCx<'_>, mv: PointerMoveCx| {
                 if !enabled {
                     return false;
                 }
-                host.set_cursor_icon(CursorIcon::Pointer);
-                let is_dragging = host
-                    .models_mut()
-                    .read(&dragging_on_pointer, |v| *v)
-                    .ok()
+                action_cx.set_cursor_icon(CursorIcon::Pointer);
+                let is_dragging = action_cx
+                    .update_model(&dragging_on_pointer, |v| *v)
                     .unwrap_or(false);
-                let hovered = host.bounds().contains(mv.position);
-                let _ = host
-                    .models_mut()
-                    .update(&hovered_on_pointer, |v| *v = hovered);
+                let hovered = action_cx.bounds().contains(mv.position);
+                let _ = action_cx.update_model(&hovered_on_pointer, |v| *v = hovered);
                 if is_dragging {
-                    update_from_pos(host, acx, mv.position);
+                    update_from_pos(action_cx, mv.position);
                 } else if hovered {
-                    let bounds = host.bounds();
-                    let cur = host
-                        .models_mut()
-                        .read(&values_on_pointer, |v| *v)
-                        .ok()
+                    let bounds = action_cx.bounds();
+                    let cur = action_cx
+                        .update_model(&values_on_pointer, |v| *v)
                         .unwrap_or([min, max]);
                     let cur = clamp_range_pair(cur, min, max, step);
                     let t0_visual = {
@@ -1886,9 +1970,7 @@ pub fn range_slider<H: UiHost>(
                     let dx0 = (mv.position.x.0 - x0).abs();
                     let dx1 = (mv.position.x.0 - x1).abs();
                     let thumb: u8 = if dx0 <= dx1 { 0 } else { 1 };
-                    let _ = host
-                        .models_mut()
-                        .update(&active_thumb_on_pointer, |v| *v = thumb);
+                    let _ = action_cx.update_model(&active_thumb_on_pointer, |v| *v = thumb);
                 }
                 true
             }
@@ -1897,19 +1979,15 @@ pub fn range_slider<H: UiHost>(
         let on_up = Arc::new({
             let dragging_on_pointer = dragging_on_pointer.clone();
             let hovered_on_pointer = hovered_on_pointer.clone();
-            move |host: &mut dyn UiPointerActionHost, acx: ActionCx, up: PointerUpCx| {
+            move |action_cx: &mut PointerActionCx<'_>, up: PointerUpCx| {
                 if !enabled {
                     return false;
                 }
-                let hovered = host.bounds().contains(up.position);
-                let _ = host
-                    .models_mut()
-                    .update(&hovered_on_pointer, |v| *v = hovered);
-                let _ = host
-                    .models_mut()
-                    .update(&dragging_on_pointer, |v| *v = false);
-                host.release_pointer_capture();
-                host.request_redraw(acx.window);
+                let hovered = action_cx.bounds().contains(up.position);
+                let _ = action_cx.update_model(&hovered_on_pointer, |v| *v = hovered);
+                let _ = action_cx.update_model(&dragging_on_pointer, |v| *v = false);
+                action_cx.release_pointer_capture();
+                action_cx.request_redraw();
                 true
             }
         });
@@ -2358,8 +2436,8 @@ pub fn range_slider<H: UiHost>(
 #[cfg(test)]
 mod controllable_state_tests {
     use super::*;
-    use fret_app::App;
     use fret_core::{AppWindowId, Point, Rect, Size};
+    use fret_runtime::Application;
     use fret_ui::elements::with_element_cx;
     use fret_ui_kit::declarative::model_watch::ModelWatchExt as _;
 
@@ -2373,7 +2451,7 @@ mod controllable_state_tests {
     #[test]
     fn slider_new_controllable_uses_controlled_value_when_provided() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let controlled = app.models_mut().insert(0.25f32);
 
         with_element_cx(&mut app, window, bounds(), "m3-slider-controlled", |cx| {
@@ -2385,7 +2463,7 @@ mod controllable_state_tests {
     #[test]
     fn slider_new_controllable_applies_default_value() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         with_element_cx(&mut app, window, bounds(), "m3-slider-default", |cx| {
             let slider = Slider::new_controllable(cx, None, 0.3);
@@ -2401,7 +2479,7 @@ mod controllable_state_tests {
     #[test]
     fn slider_uncontrolled_multiple_instances_do_not_share_models() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         with_element_cx(&mut app, window, bounds(), "m3-slider-uncontrolled", |cx| {
             let a = Slider::uncontrolled(cx, 0.1);
@@ -2413,7 +2491,7 @@ mod controllable_state_tests {
     #[test]
     fn range_slider_new_controllable_uses_controlled_values_when_provided() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let controlled = app.models_mut().insert([0.2f32, 0.8f32]);
 
         with_element_cx(
@@ -2432,7 +2510,7 @@ mod controllable_state_tests {
     #[test]
     fn range_slider_new_controllable_applies_default_values() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         with_element_cx(
             &mut app,
@@ -2454,7 +2532,7 @@ mod controllable_state_tests {
     #[test]
     fn range_slider_uncontrolled_multiple_instances_do_not_share_models() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         with_element_cx(
             &mut app,

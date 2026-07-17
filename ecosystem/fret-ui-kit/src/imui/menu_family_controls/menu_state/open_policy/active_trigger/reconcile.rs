@@ -1,11 +1,11 @@
-use fret_ui::{GlobalElementId, UiHost};
+use fret_ui::GlobalElementId;
 
 use crate::imui::UiWriterImUiFacadeExt;
 
 use super::super::super::capture::BeginMenuState;
 
 pub(in crate::imui::menu_family_controls) fn reconcile_menubar_after_trigger<
-    H: UiHost,
+    H,
     W: UiWriterImUiFacadeExt<H> + ?Sized,
 >(
     ui: &mut W,

@@ -11,7 +11,7 @@ fn combo_popup_escape_closes_and_restores_trigger_focus() {
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
 
@@ -70,7 +70,7 @@ fn combo_popup_escape_closes_and_restores_trigger_focus() {
     let focus_before_open = ui.focus();
     assert!(focus_before_open.is_some());
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let open_out = open.clone();
     let opened_out = opened.clone();
     let closed_out = closed.clone();
@@ -126,7 +126,7 @@ fn combo_popup_escape_closes_and_restores_trigger_focus() {
         Modifiers::default(),
     );
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let open_out = open.clone();
     let opened_out = opened.clone();
     let closed_out = closed.clone();

@@ -2,17 +2,17 @@
 
 use std::panic::Location;
 
+use fret_ui::ElementContext;
 use fret_ui::element::AnyElement;
-use fret_ui::{ElementContext, UiHost};
 
 use super::ColorEdit;
 
 type Callsite = (&'static str, u32, u32);
 
 #[track_caller]
-pub(super) fn color_edit_into_element<H: UiHost>(
+pub(super) fn color_edit_into_element(
     control: ColorEdit,
-    cx: &mut ElementContext<'_, H>,
+    cx: &mut ElementContext<'_>,
 ) -> AnyElement {
     let model_id = control.model.id();
     let id_source = control.options.id_source.clone();

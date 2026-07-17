@@ -5,7 +5,7 @@ use fret_core::{Corners, Edges, Px, SemanticsRole};
 use fret_runtime::Model;
 use fret_ui::canvas::CanvasPainter;
 use fret_ui::element::{AnyElement, SemanticsProps};
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 use fret_ui_kit::declarative::style as decl_style;
 use fret_ui_kit::{ChromeRefinement, ColorRef, LayoutRefinement, Radius, Space, ui};
 
@@ -87,9 +87,9 @@ impl WorkflowCanvas {
     /// The default paint pass fills the background using the `sidebar` token (matching upstream's
     /// `Background bgColor="var(--sidebar)"`), and then delegates to `paint`.
     #[track_caller]
-    pub fn into_element_with_paint<H: UiHost>(
+    pub fn into_element_with_paint(
         self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         paint: impl for<'p> Fn(&mut CanvasPainter<'p>, WorkflowCanvasPaintCx) + 'static,
     ) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
@@ -189,7 +189,7 @@ impl WorkflowCanvas {
 
     /// Render the canvas with the default paint pass (background only).
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         self.into_element_with_paint(cx, |_p, _cx| {})
     }
 }

@@ -11,8 +11,8 @@ use std::panic::Location;
 use std::sync::{Arc, Mutex};
 
 use fret_runtime::Model;
+use fret_ui::ElementContext;
 use fret_ui::element::{AnyElement, LayoutStyle};
-use fret_ui::{ElementContext, UiHost};
 
 use crate::primitives::NumericPresentation;
 
@@ -90,22 +90,22 @@ where
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         self.into_element_at(cx, Location::caller(), None)
     }
 
     #[track_caller]
-    pub(crate) fn into_element_with_hidden_text_entry_layout<H: UiHost>(
+    pub(crate) fn into_element_with_hidden_text_entry_layout(
         self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         hidden_layout: Option<LayoutStyle>,
     ) -> AnyElement {
         self.into_element_at(cx, Location::caller(), hidden_layout)
     }
 
-    fn into_element_at<H: UiHost>(
+    fn into_element_at(
         self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         loc: &'static Location<'static>,
         hidden_layout: Option<LayoutStyle>,
     ) -> AnyElement {
@@ -128,9 +128,9 @@ where
         }
     }
 
-    fn into_element_keyed_or_hidden<H: UiHost>(
+    fn into_element_keyed_or_hidden(
         self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         hidden_layout: Option<LayoutStyle>,
     ) -> AnyElement {
         if let Some(layout) = hidden_layout {

@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
-use fret_app::App;
 use fret_render::viewport_overlay::ViewportOverlay3dContext;
+use fret_runtime::Application;
 
 /// App-owned, engine-pass 3D viewport overlay hooks (gizmos, debug draw, selection outlines).
 ///
@@ -12,7 +12,7 @@ use fret_render::viewport_overlay::ViewportOverlay3dContext;
 pub trait ViewportOverlay3dHooks: Send + Sync + 'static {
     fn record(
         &self,
-        app: &mut App,
+        app: &mut Application,
         window: fret_core::AppWindowId,
         target: fret_core::RenderTargetId,
         pass: &mut wgpu::RenderPass<'_>,
@@ -54,7 +54,7 @@ impl ViewportOverlay3dHooksService {
 /// This is a convenience helper over `ViewportOverlay3dHooksService` to keep engine integrations
 /// and demos free of boilerplate.
 pub fn record_viewport_overlay_3d(
-    app: &mut App,
+    app: &mut Application,
     window: fret_core::AppWindowId,
     target: fret_core::RenderTargetId,
     pass: &mut wgpu::RenderPass<'_>,

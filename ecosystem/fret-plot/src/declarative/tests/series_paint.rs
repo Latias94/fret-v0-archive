@@ -2,8 +2,8 @@ use super::*;
 
 #[test]
 fn line_plot_panel_paints_seeded_line_on_declarative_path() {
-    let mut app = TestHost::default();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_debug_enabled(true);
     let window = AppWindowId::default();
     ui.set_window(window);
@@ -57,8 +57,8 @@ fn line_plot_panel_paints_seeded_line_on_declarative_path() {
 
 #[test]
 fn area_plot_panel_paints_area_fill_and_stroke_on_declarative_path() {
-    let mut app = TestHost::default();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_debug_enabled(true);
     let window = AppWindowId::default();
     ui.set_window(window);
@@ -145,8 +145,8 @@ fn area_plot_panel_paints_area_fill_and_stroke_on_declarative_path() {
 
 #[test]
 fn error_bars_plot_panel_paints_x_y_errors_caps_and_markers_on_declarative_path() {
-    let mut app = TestHost::default();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_debug_enabled(true);
     let window = AppWindowId::default();
     ui.set_window(window);
@@ -224,8 +224,8 @@ fn error_bars_plot_panel_paints_x_y_errors_caps_and_markers_on_declarative_path(
 
 #[test]
 fn histogram_plot_panel_paints_closed_bin_fill_paths_on_declarative_path() {
-    let mut app = TestHost::default();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_debug_enabled(true);
     let window = AppWindowId::default();
     ui.set_window(window);
@@ -306,8 +306,8 @@ fn histogram_plot_panel_paints_closed_bin_fill_paths_on_declarative_path() {
 
 #[test]
 fn heatmap_plot_panel_paints_grid_cells_as_declarative_quads() {
-    let mut app = TestHost::default();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_debug_enabled(true);
     let window = AppWindowId::default();
     ui.set_window(window);
@@ -373,8 +373,8 @@ fn heatmap_plot_panel_paints_grid_cells_as_declarative_quads() {
 
 #[test]
 fn histogram2d_plot_panel_paints_grid_cells_and_default_colorbar_on_declarative_path() {
-    let mut app = TestHost::default();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_debug_enabled(true);
     let window = AppWindowId::default();
     ui.set_window(window);
@@ -467,8 +467,8 @@ fn histogram2d_plot_panel_paints_grid_cells_and_default_colorbar_on_declarative_
 
 #[test]
 fn heatmap_plot_panel_paints_default_colorbar_on_declarative_path() {
-    let mut app = TestHost::default();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_debug_enabled(true);
     let window = AppWindowId::default();
     ui.set_window(window);
@@ -542,8 +542,8 @@ fn heatmap_plot_panel_paints_default_colorbar_on_declarative_path() {
 
 #[test]
 fn candlestick_plot_panel_paints_wicks_and_up_down_bodies_on_declarative_path() {
-    let mut app = TestHost::default();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_debug_enabled(true);
     let window = AppWindowId::default();
     ui.set_window(window);
@@ -650,8 +650,8 @@ fn candlestick_plot_panel_paints_wicks_and_up_down_bodies_on_declarative_path() 
 
 #[test]
 fn bars_plot_panel_paints_grouped_and_stacked_closed_fill_paths_on_declarative_path() {
-    let mut app = TestHost::default();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_debug_enabled(true);
     let window = AppWindowId::default();
     ui.set_window(window);
@@ -735,8 +735,8 @@ fn bars_plot_panel_paints_grouped_and_stacked_closed_fill_paths_on_declarative_p
 
 #[test]
 fn shaded_plot_panel_paints_band_fill_and_two_strokes_on_declarative_path() {
-    let mut app = TestHost::default();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_debug_enabled(true);
     let window = AppWindowId::default();
     ui.set_window(window);
@@ -836,8 +836,8 @@ fn shaded_plot_panel_paints_band_fill_and_two_strokes_on_declarative_path() {
 
 #[test]
 fn stems_plot_panel_paints_stems_from_baseline_on_declarative_path() {
-    let mut app = TestHost::default();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_debug_enabled(true);
     let window = AppWindowId::default();
     ui.set_window(window);

@@ -24,7 +24,6 @@ fn examples_src_keeps_local_state_raw_bridges_out() {
         let source = std::fs::read_to_string(&path)
             .unwrap_or_else(|err| panic!("failed to read {}: {err}", path.display()));
         for forbidden in [
-            "fret::advanced::raw",
             "LocalStateModelStoreExt",
             "LocalStateRawModelExt",
             "LocalStateElementContextExt",
@@ -68,8 +67,8 @@ fn low_risk_function_driver_demos_use_explicit_advanced_imports() {
     ] {
         let compact = compact(source);
         assert!(
-            compact.contains("usefret::advanced::KernelApp;"),
-            "{name} should import the kernel app explicitly from the advanced surface",
+            compact.contains("usefret_runtime::Application;"),
+            "{name} should import the runtime application explicitly",
         );
         assert!(
             compact.contains(expected_driver_import),
@@ -153,9 +152,12 @@ fn baseline_memory_demos_use_app_view_surface() {
             format!("struct{view_name}"),
             format!("FretApp::new(\"{app_name}\")"),
             format!(".window(\"{window_name}\",{size})"),
-            ".setup(fret_bootstrap::install_default_i18n_backend)".to_string(),
+            "usefret_runtime::Application;".to_string(),
+            "fninstall_demo_i18n(app:&mutApplication)".to_string(),
+            "fret_bootstrap::install_default_i18n_backend(app).expect(".to_string(),
+            ".setup(install_demo_i18n)".to_string(),
             format!(".view::<{view_name}>()?"),
-            "fninit(_app:&mutApp,_window:WindowId)->Self".to_string(),
+            "fninit(_app:&mutApplication,_window:WindowId)->Self".to_string(),
             "fnrender(&mutself,".to_string(),
             ")->Ui".to_string(),
         ];
@@ -190,7 +192,7 @@ fn app_state_demos_use_app_local_state_imports() {
         (
             "datatable_demo",
             include_str!("../src/datatable_demo.rs"),
-            "usefret::app::{self,App,AppLocalStateExtas_,LocalState,RenderContextAccessas_,text};",
+            "usefret::app::{self,AppLocalStateExtas_,LocalState,RenderContextAccessas_,text};",
         ),
         (
             "date_picker_demo",
@@ -256,9 +258,9 @@ fn hello_world_compare_demo_uses_explicit_public_surfaces() {
 
     for needle in [
         "usefret::app::prelude::*;",
-        "usefret::advanced::KernelApp;",
         "usefret::advanced::driver::UiAppBuilderAdvancedExtas_;",
         "usefret::style::{Color,ColorRef,Radius,Space,TextAlign};",
+        "usefret_runtime::Application;",
     ] {
         assert!(
             compact.contains(needle),

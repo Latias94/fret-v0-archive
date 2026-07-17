@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn element_index_resolves_live_node_without_retained_scan() {
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(AppWindowId::default());
     ui.set_debug_enabled(true);
 
@@ -26,7 +26,7 @@ fn element_index_resolves_live_node_without_retained_scan() {
 
 #[test]
 fn seeded_stale_resolution_uses_index_without_retained_scan() {
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(AppWindowId::default());
     ui.set_debug_enabled(true);
 
@@ -50,7 +50,7 @@ fn seeded_stale_resolution_uses_index_without_retained_scan() {
 
 #[test]
 fn element_index_rejects_rebound_old_element_binding() {
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(AppWindowId::default());
     ui.set_debug_enabled(true);
 
@@ -81,7 +81,7 @@ fn element_index_rejects_rebound_old_element_binding() {
 
 #[test]
 fn duplicate_live_element_ids_are_diagnostic_instead_of_silent_overwrite() {
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(AppWindowId::default());
     ui.set_debug_enabled(true);
 
@@ -105,7 +105,7 @@ fn duplicate_live_element_ids_are_diagnostic_instead_of_silent_overwrite() {
 
 #[test]
 fn seeded_duplicate_live_element_ids_are_still_diagnostic() {
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(AppWindowId::default());
     ui.set_debug_enabled(true);
 
@@ -132,7 +132,7 @@ fn seeded_duplicate_live_element_ids_are_still_diagnostic() {
 
 #[test]
 fn removed_node_seed_cannot_resolve_after_new_binding_reuses_element() {
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(AppWindowId::default());
     ui.set_debug_enabled(true);
 
@@ -165,7 +165,7 @@ fn removed_node_seed_cannot_resolve_after_new_binding_reuses_element() {
 
 #[test]
 fn indexed_detached_handle_is_stale_even_when_binding_generation_matches() {
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(AppWindowId::default());
     ui.set_debug_enabled(true);
 
@@ -191,7 +191,7 @@ fn indexed_detached_handle_is_stale_even_when_binding_generation_matches() {
 fn element_index_isolated_per_ui_tree_window() {
     let element = crate::elements::GlobalElementId(10_006);
 
-    let mut ui_a: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui_a: UiTree = UiTree::new();
     ui_a.set_window(AppWindowId::from(KeyData::from_ffi(101)));
     ui_a.set_debug_enabled(true);
     let root_a = ui_a.create_node(TestStack);
@@ -199,7 +199,7 @@ fn element_index_isolated_per_ui_tree_window() {
     ui_a.set_root(root_a);
     ui_a.add_child(root_a, node_a);
 
-    let mut ui_b: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui_b: UiTree = UiTree::new();
     ui_b.set_window(AppWindowId::from(KeyData::from_ffi(102)));
     ui_b.set_debug_enabled(true);
     let root_b = ui_b.create_node(TestStack);
@@ -226,7 +226,7 @@ fn element_index_isolated_per_ui_tree_window() {
 
 #[test]
 fn same_children_write_keeps_live_topology_epoch_when_edges_are_unchanged() {
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(AppWindowId::default());
 
     let root = ui.create_node(TestStack);
@@ -245,7 +245,7 @@ fn same_children_write_keeps_live_topology_epoch_when_edges_are_unchanged() {
 
 #[test]
 fn reparent_with_stale_retained_parent_advances_live_topology_epoch() {
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(AppWindowId::default());
 
     let root = ui.create_node(TestStack);
@@ -271,7 +271,7 @@ fn reparent_with_stale_retained_parent_advances_live_topology_epoch() {
 
 #[test]
 fn removing_deep_subtree_advances_live_topology_epoch_and_clears_live_membership() {
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(AppWindowId::default());
 
     let root = ui.create_node(TestStack);
@@ -296,7 +296,7 @@ fn removing_deep_subtree_advances_live_topology_epoch_and_clears_live_membership
 
 #[test]
 fn base_root_update_rebuilds_live_topology_epoch_and_live_element_index() {
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(AppWindowId::default());
     ui.set_debug_enabled(true);
 

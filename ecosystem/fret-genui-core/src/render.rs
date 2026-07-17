@@ -10,9 +10,9 @@ use std::sync::Arc;
 
 use fret_core::AppWindowId;
 use fret_runtime::Model;
-use fret_ui::action::{ActionCx, OnActivate, UiActionHostExt};
+use fret_ui::action::{ActionCx, OnActivate};
 use fret_ui::element::AnyElement;
-use fret_ui::{ElementContext, GlobalElementId, Invalidation, UiHost};
+use fret_ui::{ElementContext, GlobalElementId, Invalidation};
 use serde_json::Value;
 
 use crate::catalog::CatalogV1;
@@ -108,12 +108,12 @@ pub struct RenderOutput {
     pub issues: Vec<SpecIssue>,
 }
 
-pub trait ComponentResolver<H: UiHost> {
+pub trait ComponentResolver {
     type Error: std::error::Error + Send + Sync + 'static;
 
     fn render_element(
         &mut self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         key: &ElementKey,
         element: &ElementV1,
         props: &ResolvedProps,
@@ -153,11 +153,8 @@ impl EventDispatcher {
         let repeat_index = self.repeat_index;
 
         #[allow(clippy::arc_with_non_send_sync)]
-        Some(Arc::new(move |host, cx: ActionCx, _reason| {
-            let state_snapshot: Value = host
-                .models_mut()
-                .read(&state, Clone::clone)
-                .unwrap_or(Value::Null);
+        Some(Arc::new(move |cx: &mut ActionCx<'_>, _reason| {
+            let state_snapshot: Value = cx.read_model(&state, Clone::clone).unwrap_or(Value::Null);
 
             let repeat_item_value: Option<Value> = repeat_base_path
                 .as_ref()
@@ -190,8 +187,8 @@ impl EventDispatcher {
                     .unwrap_or_else(|| Value::Object(serde_json::Map::new()));
 
                 invocations.push(GenUiActionInvocation {
-                    window: cx.window,
-                    source: cx.target,
+                    window: cx.window(),
+                    source: cx.target(),
                     element_key: element_key.clone(),
                     event: event.clone(),
                     action: Arc::from(b.action.as_str()),
@@ -205,11 +202,11 @@ impl EventDispatcher {
             }
 
             if let Some(queue) = queue.as_ref() {
-                let _ = host.update_model(queue, |q| q.invocations.extend(invocations.clone()));
+                let _ = cx.update_model(queue, |q| q.invocations.extend(invocations.clone()));
             }
 
             if auto_apply_standard_actions {
-                let _ = host.update_model(&state, |st| {
+                let _ = cx.update_model(&state, |st| {
                     for inv in invocations.iter() {
                         let _ = crate::actions::apply_standard_action(
                             st,
@@ -220,7 +217,7 @@ impl EventDispatcher {
                 });
             }
 
-            host.request_redraw(cx.window);
+            cx.request_redraw();
         }))
     }
 }
@@ -229,8 +226,8 @@ fn genui_default_test_id(key: &ElementKey) -> Arc<str> {
     Arc::from(format!("genui:{}", key.0))
 }
 
-pub fn render_spec<H: UiHost, R: ComponentResolver<H>>(
-    cx: &mut ElementContext<'_, H>,
+pub fn render_spec<R: ComponentResolver>(
+    cx: &mut ElementContext<'_>,
     spec: &SpecV1,
     runtime: &GenUiRuntime,
     resolver: &mut R,
@@ -292,8 +289,8 @@ pub fn render_spec<H: UiHost, R: ComponentResolver<H>>(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn render_element_node<H: UiHost, R: ComponentResolver<H>>(
-    cx: &mut ElementContext<'_, H>,
+fn render_element_node<R: ComponentResolver>(
+    cx: &mut ElementContext<'_>,
     spec: &SpecV1,
     runtime: &GenUiRuntime,
     resolver: &mut R,
@@ -413,8 +410,8 @@ fn render_element_node<H: UiHost, R: ComponentResolver<H>>(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn render_children<H: UiHost, R: ComponentResolver<H>>(
-    cx: &mut ElementContext<'_, H>,
+fn render_children<R: ComponentResolver>(
+    cx: &mut ElementContext<'_>,
     spec: &SpecV1,
     runtime: &GenUiRuntime,
     resolver: &mut R,

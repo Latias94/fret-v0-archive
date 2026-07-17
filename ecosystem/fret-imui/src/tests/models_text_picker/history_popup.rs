@@ -11,14 +11,14 @@ fn input_text_history_picker_shows_unfiltered_history_when_empty() {
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
 
     let model = app.models_mut().insert(String::new());
     let history = vec![Arc::<str>::from("first"), Arc::<str>::from("second")];
 
-    let render = |cx: &mut ElementContext<'_, TestHost>| {
+    let render = |cx: &mut ElementContext<'_>| {
         crate::imui_raw(cx, |ui| {
             let _ = ui.input_text_history_model_with_options(
                 "imui-input-text-history-picker.popup",
@@ -55,7 +55,7 @@ fn input_text_history_picker_shows_unfiltered_history_when_empty() {
     );
     click_at(&mut ui, &mut app, &mut services, input);
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let _root = run_frame(
         &mut ui,
         &mut app,

@@ -5,17 +5,11 @@ use std::sync::{
 };
 
 use accesskit::{ActionRequest, Rect, TreeUpdate};
+use fret_core::PublishedSemanticsSnapshot;
 use winit::event::WindowEvent;
 use winit::event_loop::ActiveEventLoop;
 use winit::raw_window_handle::HasWindowHandle;
 use winit::window::Window;
-
-pub use fret_a11y_accesskit::{
-    ScrollByData, SetTextSelectionData, SetValueData, StepperAction, focus_target_from_action,
-    invoke_target_from_action, replace_selected_text_from_action, scroll_by_from_action,
-    set_text_selection_from_action, set_value_from_action, stepper_target_from_action,
-    tree_update_from_snapshot,
-};
 
 struct ActivationHandlerImpl {
     requested: Arc<AtomicBool>,
@@ -31,33 +25,80 @@ impl accesskit::ActivationHandler for ActivationHandlerImpl {
 }
 
 struct ActionHandlerImpl {
-    pending: Arc<Mutex<Vec<ActionRequest>>>,
-    tx: mpsc::Sender<ActionRequest>,
+    tx: mpsc::Sender<QueuedAccessibilityAction>,
+    current_publication: Arc<Mutex<Option<PublishedSemanticsSnapshot>>>,
 }
 
 impl accesskit::ActionHandler for ActionHandlerImpl {
     fn do_action(&mut self, request: ActionRequest) {
-        if let Ok(mut pending) = self.pending.lock() {
-            pending.push(request.clone());
-        }
-        let _ = self.tx.send(request);
+        let publication = match self.current_publication.lock() {
+            Ok(publication) => publication.clone(),
+            Err(poisoned) => poisoned.into_inner().clone(),
+        };
+        let Some(publication) = publication else {
+            tracing::debug!("ignored accessibility action without a published semantics tree");
+            return;
+        };
+        let _ = self
+            .tx
+            .send(QueuedAccessibilityAction::new(request, publication));
     }
 }
 
 struct DeactivationHandlerImpl {
     active: Arc<AtomicBool>,
+    current_publication: Arc<Mutex<Option<PublishedSemanticsSnapshot>>>,
 }
 
 impl accesskit::DeactivationHandler for DeactivationHandlerImpl {
     fn deactivate_accessibility(&mut self) {
         self.active.store(false, Ordering::SeqCst);
+        replace_publication(&self.current_publication, None);
+    }
+}
+
+/// One native accessibility request paired with the semantics publication current at callback
+/// ingress.
+///
+/// This is an ingress snapshot used for fail-closed stale validation. It does not claim that the
+/// retained publication causally produced the native request.
+#[derive(Debug, Clone)]
+pub struct QueuedAccessibilityAction {
+    request: ActionRequest,
+    publication: PublishedSemanticsSnapshot,
+}
+
+impl QueuedAccessibilityAction {
+    pub fn new(request: ActionRequest, publication: PublishedSemanticsSnapshot) -> Self {
+        Self {
+            request,
+            publication,
+        }
+    }
+
+    pub fn request(&self) -> &ActionRequest {
+        &self.request
+    }
+
+    pub fn publication(&self) -> &PublishedSemanticsSnapshot {
+        &self.publication
+    }
+}
+
+fn replace_publication(
+    current: &Mutex<Option<PublishedSemanticsSnapshot>>,
+    publication: Option<PublishedSemanticsSnapshot>,
+) {
+    match current.lock() {
+        Ok(mut current) => *current = publication,
+        Err(poisoned) => *poisoned.into_inner() = publication,
     }
 }
 
 pub struct WinitAccessibility {
     adapter: Option<crate::accessibility_accesskit_platform::Adapter>,
-    actions_rx: mpsc::Receiver<ActionRequest>,
-    pending_actions: Arc<Mutex<Vec<ActionRequest>>>,
+    actions_rx: mpsc::Receiver<QueuedAccessibilityAction>,
+    current_publication: Arc<Mutex<Option<PublishedSemanticsSnapshot>>>,
     activation_requested: Arc<AtomicBool>,
     is_active: Arc<AtomicBool>,
 }
@@ -66,12 +107,13 @@ impl WinitAccessibility {
     pub fn new(event_loop: &dyn ActiveEventLoop, window: &dyn Window) -> Self {
         let _ = event_loop;
 
-        let (actions_tx, actions_rx) = mpsc::channel::<ActionRequest>();
-        let pending_actions: Arc<Mutex<Vec<ActionRequest>>> = Arc::new(Mutex::new(Vec::new()));
+        let (actions_tx, actions_rx) = mpsc::channel::<QueuedAccessibilityAction>();
+        let current_publication = Arc::new(Mutex::new(None));
         let activation_requested: Arc<AtomicBool> = Arc::new(AtomicBool::new(false));
         let is_active: Arc<AtomicBool> = Arc::new(AtomicBool::new(false));
 
-        let pending_actions_for_handler = pending_actions.clone();
+        let current_publication_for_action = current_publication.clone();
+        let current_publication_for_deactivation = current_publication.clone();
         let actions_tx_for_handler = actions_tx.clone();
         let activation_requested_for_handler = activation_requested.clone();
         let is_active_for_handler = is_active.clone();
@@ -84,11 +126,12 @@ impl WinitAccessibility {
                     active: is_active_for_handler.clone(),
                 },
                 ActionHandlerImpl {
-                    pending: pending_actions_for_handler,
                     tx: actions_tx_for_handler,
+                    current_publication: current_publication_for_action,
                 },
                 DeactivationHandlerImpl {
                     active: is_active_for_handler,
+                    current_publication: current_publication_for_deactivation,
                 },
             )
         });
@@ -96,7 +139,7 @@ impl WinitAccessibility {
         let mut out = Self {
             adapter,
             actions_rx,
-            pending_actions,
+            current_publication,
             activation_requested,
             is_active,
         };
@@ -122,11 +165,27 @@ impl WinitAccessibility {
         }
     }
 
-    pub fn update_if_active(&mut self, updater: impl FnOnce() -> TreeUpdate) {
+    pub fn publish_semantics_if_active(
+        &mut self,
+        publication: PublishedSemanticsSnapshot,
+        scale_factor: f64,
+    ) {
         let Some(adapter) = self.adapter.as_mut() else {
             return;
         };
-        adapter.update_if_active(updater);
+        let current_publication = self.current_publication.clone();
+        adapter.update_if_active(move || {
+            let update = fret_a11y_accesskit::tree_update_from_published_snapshot(
+                &publication,
+                scale_factor,
+            );
+            replace_publication(&current_publication, Some(publication));
+            update
+        });
+    }
+
+    pub fn clear_published_semantics(&mut self) {
+        replace_publication(&self.current_publication, None);
     }
 
     pub fn take_activation_request(&self) -> bool {
@@ -137,15 +196,9 @@ impl WinitAccessibility {
         self.is_active.load(Ordering::SeqCst)
     }
 
-    pub fn drain_actions(&mut self, out: &mut Vec<ActionRequest>) {
+    pub fn drain_actions(&mut self, out: &mut Vec<QueuedAccessibilityAction>) {
         while let Ok(req) = self.actions_rx.try_recv() {
             out.push(req);
-        }
-    }
-
-    pub fn drain_actions_fallback(&mut self, out: &mut Vec<ActionRequest>) {
-        if let Ok(mut pending) = self.pending_actions.lock() {
-            out.append(&mut *pending);
         }
     }
 
@@ -177,6 +230,21 @@ mod tests {
     use accesskit::{
         Action, ActionHandler, ActivationHandler, DeactivationHandler, NodeId, TreeId,
     };
+    use fret_core::{
+        AppWindowId, PublishedSemanticsSnapshot, SemanticsRevision, SemanticsSnapshot,
+        SemanticsTreeId,
+    };
+
+    fn publication(tree: u64, revision: u64) -> PublishedSemanticsSnapshot {
+        PublishedSemanticsSnapshot::new(
+            SemanticsTreeId::from_raw(tree).expect("non-zero tree ID"),
+            SemanticsRevision::from_raw(revision).expect("non-zero revision"),
+            Arc::new(SemanticsSnapshot {
+                window: AppWindowId::default(),
+                ..Default::default()
+            }),
+        )
+    }
 
     #[test]
     fn activation_handler_requests_initial_tree_and_sets_flags() {
@@ -193,12 +261,13 @@ mod tests {
     }
 
     #[test]
-    fn action_handler_queues_requests() {
-        let (tx, rx) = mpsc::channel::<ActionRequest>();
-        let pending = Arc::new(Mutex::new(Vec::new()));
+    fn action_handler_queues_once_with_the_publication_current_at_callback_ingress() {
+        let first = publication(7, 11);
+        let current_publication = Arc::new(Mutex::new(Some(first.clone())));
+        let (tx, rx) = mpsc::channel();
         let mut handler = ActionHandlerImpl {
-            pending: pending.clone(),
             tx,
+            current_publication: current_publication.clone(),
         };
 
         let req = ActionRequest {
@@ -208,22 +277,34 @@ mod tests {
             data: None,
         };
         handler.do_action(req.clone());
+        *current_publication.lock().expect("publication lock") = Some(publication(8, 12));
 
-        let pending_now = pending.lock().expect("pending actions lock");
-        assert_eq!(pending_now.as_slice(), std::slice::from_ref(&req));
-        drop(pending_now);
-
-        assert_eq!(rx.try_recv().ok(), Some(req));
+        let queued = rx.try_recv().expect("queued action");
+        assert_eq!(queued.request(), &req);
+        assert_eq!(queued.publication().tree(), first.tree());
+        assert_eq!(queued.publication().revision(), first.revision());
+        assert!(
+            rx.try_recv().is_err(),
+            "one callback ingress must produce exactly one queued action"
+        );
     }
 
     #[test]
-    fn deactivation_handler_clears_active_flag() {
+    fn deactivation_handler_clears_active_flag_and_publication() {
         let active = Arc::new(AtomicBool::new(true));
+        let current_publication = Arc::new(Mutex::new(Some(publication(7, 11))));
         let mut handler = DeactivationHandlerImpl {
             active: active.clone(),
+            current_publication: current_publication.clone(),
         };
 
         handler.deactivate_accessibility();
         assert!(!active.load(Ordering::SeqCst));
+        assert!(
+            current_publication
+                .lock()
+                .expect("publication lock")
+                .is_none()
+        );
     }
 }

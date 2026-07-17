@@ -21,210 +21,10 @@ use fret_core::{
     PointerId, PointerType, Px, Rect, Scene, Size, SvgId, SvgService, TextBlobId, TextConstraints,
     TextInput, TextMetrics, TextService, UvRect,
 };
-use fret_runtime::{
-    ClipboardToken, CommandRegistry, CommandsHost, DragHost, DragKindId, DragSession,
-    DragSessionId, Effect, EffectSink, GlobalsHost, ImageUploadToken, ModelHost, ModelId,
-    ModelStore, ModelsHost, ShareSheetToken, TickId, TimeHost, TimerToken,
-};
+use fret_runtime::Application;
 use fret_ui::UiTree;
 use fret_ui::declarative::render_root;
 use fret_ui::element::{CanvasProps, LayoutStyle, Length};
-use std::any::{Any, TypeId};
-use std::collections::HashMap;
-
-#[derive(Default)]
-struct TestHost {
-    globals: HashMap<TypeId, Box<dyn Any>>,
-    models: ModelStore,
-    commands: CommandRegistry,
-    drags: HashMap<fret_core::PointerId, DragSession>,
-    frame_id: FrameId,
-    tick_id: TickId,
-    next_timer_token: u64,
-    next_clipboard_token: u64,
-    next_share_sheet_token: u64,
-    next_image_upload_token: u64,
-    next_drag_session_id: u64,
-}
-
-impl TestHost {
-    fn set_frame_id(&mut self, frame_id: FrameId) {
-        self.frame_id = frame_id;
-    }
-}
-
-impl GlobalsHost for TestHost {
-    fn set_global<T: Any>(&mut self, value: T) {
-        self.globals.insert(TypeId::of::<T>(), Box::new(value));
-    }
-
-    fn global<T: Any>(&self) -> Option<&T> {
-        self.globals
-            .get(&TypeId::of::<T>())
-            .and_then(|value| value.downcast_ref::<T>())
-    }
-
-    fn with_global_mut<T: Any, R>(
-        &mut self,
-        init: impl FnOnce() -> T,
-        f: impl FnOnce(&mut T, &mut Self) -> R,
-    ) -> R {
-        let type_id = TypeId::of::<T>();
-        let mut value = self
-            .globals
-            .remove(&type_id)
-            .map(|value| *value.downcast::<T>().expect("global type id should match"))
-            .unwrap_or_else(init);
-        let out = f(&mut value, self);
-        self.globals.insert(type_id, Box::new(value));
-        out
-    }
-}
-
-impl ModelHost for TestHost {
-    fn models(&self) -> &ModelStore {
-        &self.models
-    }
-
-    fn models_mut(&mut self) -> &mut ModelStore {
-        &mut self.models
-    }
-}
-
-impl ModelsHost for TestHost {
-    fn take_changed_models(&mut self) -> Vec<ModelId> {
-        self.models.take_changed_models()
-    }
-}
-
-impl CommandsHost for TestHost {
-    fn commands(&self) -> &CommandRegistry {
-        &self.commands
-    }
-}
-
-impl EffectSink for TestHost {
-    fn request_redraw(&mut self, _window: AppWindowId) {}
-
-    fn push_effect(&mut self, _effect: Effect) {}
-}
-
-impl TimeHost for TestHost {
-    fn tick_id(&self) -> TickId {
-        self.tick_id
-    }
-
-    fn frame_id(&self) -> FrameId {
-        self.frame_id
-    }
-
-    fn next_timer_token(&mut self) -> TimerToken {
-        let token = TimerToken(self.next_timer_token);
-        self.next_timer_token = self.next_timer_token.saturating_add(1);
-        token
-    }
-
-    fn next_clipboard_token(&mut self) -> ClipboardToken {
-        let token = ClipboardToken(self.next_clipboard_token);
-        self.next_clipboard_token = self.next_clipboard_token.saturating_add(1);
-        token
-    }
-
-    fn next_share_sheet_token(&mut self) -> ShareSheetToken {
-        let token = ShareSheetToken(self.next_share_sheet_token);
-        self.next_share_sheet_token = self.next_share_sheet_token.saturating_add(1);
-        token
-    }
-
-    fn next_image_upload_token(&mut self) -> ImageUploadToken {
-        let token = ImageUploadToken(self.next_image_upload_token);
-        self.next_image_upload_token = self.next_image_upload_token.saturating_add(1);
-        token
-    }
-}
-
-impl DragHost for TestHost {
-    fn drag(&self, pointer_id: fret_core::PointerId) -> Option<&DragSession> {
-        self.drags.get(&pointer_id)
-    }
-
-    fn drag_mut(&mut self, pointer_id: fret_core::PointerId) -> Option<&mut DragSession> {
-        self.drags.get_mut(&pointer_id)
-    }
-
-    fn cancel_drag(&mut self, pointer_id: fret_core::PointerId) {
-        self.drags.remove(&pointer_id);
-    }
-
-    fn any_drag_session(&self, predicate: impl FnMut(&DragSession) -> bool) -> bool {
-        self.drags.values().any(predicate)
-    }
-
-    fn find_drag_pointer_id(
-        &self,
-        mut predicate: impl FnMut(&DragSession) -> bool,
-    ) -> Option<fret_core::PointerId> {
-        self.drags
-            .values()
-            .find(|session| predicate(session))
-            .map(|session| session.pointer_id)
-    }
-
-    fn cancel_drag_sessions(
-        &mut self,
-        mut predicate: impl FnMut(&DragSession) -> bool,
-    ) -> Vec<fret_core::PointerId> {
-        let pointer_ids: Vec<_> = self
-            .drags
-            .values()
-            .filter(|session| predicate(session))
-            .map(|session| session.pointer_id)
-            .collect();
-        for pointer_id in &pointer_ids {
-            self.drags.remove(pointer_id);
-        }
-        pointer_ids
-    }
-
-    fn begin_drag_with_kind<T: Any>(
-        &mut self,
-        pointer_id: fret_core::PointerId,
-        kind: DragKindId,
-        source_window: AppWindowId,
-        start: Point,
-        payload: T,
-    ) {
-        let session_id = DragSessionId(self.next_drag_session_id);
-        self.next_drag_session_id = self.next_drag_session_id.saturating_add(1);
-        self.drags.insert(
-            pointer_id,
-            DragSession::new(session_id, pointer_id, source_window, kind, start, payload),
-        );
-    }
-
-    fn begin_cross_window_drag_with_kind<T: Any>(
-        &mut self,
-        pointer_id: fret_core::PointerId,
-        kind: DragKindId,
-        source_window: AppWindowId,
-        start: Point,
-        payload: T,
-    ) {
-        let session_id = DragSessionId(self.next_drag_session_id);
-        self.next_drag_session_id = self.next_drag_session_id.saturating_add(1);
-        self.drags.insert(
-            pointer_id,
-            DragSession::new_cross_window(
-                session_id,
-                pointer_id,
-                source_window,
-                kind,
-                start,
-                payload,
-            ),
-        );
-    }
-}
 
 #[derive(Default)]
 struct FakeServices {
@@ -362,7 +162,7 @@ mod wheel_zoom;
 
 #[test]
 fn line_plot_panel_props_builder_projects_canvas_layout_and_size_fields() {
-    let mut app = TestHost::default();
+    let mut app = Application::new();
     let model = app
         .models_mut()
         .insert(LinePlotModel::from_series(Vec::new()));
@@ -395,7 +195,7 @@ fn line_plot_panel_props_builder_projects_canvas_layout_and_size_fields() {
 
 #[test]
 fn all_plot_panel_props_builder_project_fixed_height_fields() {
-    let mut app = TestHost::default();
+    let mut app = Application::new();
     let expected = Length::Px(Px(144.0));
 
     let area = app
@@ -524,8 +324,8 @@ fn all_plot_panel_props_builder_project_fixed_height_fields() {
 
 #[test]
 fn line_plot_panel_respects_explicit_canvas_height_on_declarative_path() {
-    let mut app = TestHost::default();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_debug_enabled(true);
     let window = AppWindowId::default();
     ui.set_window(window);
@@ -573,8 +373,8 @@ fn line_plot_panel_respects_explicit_canvas_height_on_declarative_path() {
 
 #[test]
 fn line_plot_panel_paints_axes_and_grid_on_declarative_path() {
-    let mut app = TestHost::default();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_debug_enabled(true);
     let window = AppWindowId::default();
     ui.set_window(window);
@@ -672,8 +472,8 @@ fn line_plot_panel_paints_axes_and_grid_on_declarative_path() {
 
 #[test]
 fn line_plot_panel_paints_axis_tick_labels_on_declarative_path() {
-    let mut app = TestHost::default();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_debug_enabled(true);
     let window = AppWindowId::default();
     ui.set_window(window);

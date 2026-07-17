@@ -11,7 +11,7 @@ mod options;
 use fret_core::{Corners, Point, Px, Rect, Size};
 use fret_runtime::Model;
 use fret_ui::element::{AnyElement, Length, PressableProps, RingPlacement, RingStyle};
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 use fret_ui_headless::checked_state::CheckedState;
 use fret_ui_kit::primitives::checkbox::checkbox_a11y;
 
@@ -54,7 +54,7 @@ impl Checkbox {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app);
         let style = EditorStyle::resolve(theme);
         let density = style.density;

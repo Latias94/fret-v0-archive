@@ -3,9 +3,9 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use fret_app::App;
 use fret_core::{AppWindowId, FrameId, Point, Px, Rect, Size};
 use fret_query::{QueryError, QueryState, QueryStatus};
+use fret_runtime::Application;
 use fret_runtime::{ActionId, CommandId, TypedAction};
 use fret_ui::ElementContext;
 use fret_ui::declarative::render_root;
@@ -40,11 +40,11 @@ fn bounds() -> Rect {
 }
 
 fn render_state_root(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut StyleAwareServices,
     frame: u64,
-    render: impl FnOnce(&mut ElementContext<'_, App>) -> Vec<AnyElement>,
+    render: impl FnOnce(&mut ElementContext<'_>) -> Vec<AnyElement>,
 ) {
     app.set_frame_id(FrameId(frame));
     let window = AppWindowId::default();
@@ -64,8 +64,8 @@ fn render_state_root(
 
 #[test]
 fn selector_badge_adapter_runs_inside_render_context_and_reuses_stable_deps() {
-    let mut app = App::new();
-    let mut ui = UiTree::<App>::new();
+    let mut app = Application::new();
+    let mut ui = UiTree::new();
     let mut services = StyleAwareServices::default();
     let compute_calls = Rc::new(Cell::new(0usize));
 
@@ -99,8 +99,8 @@ fn selector_badge_adapter_runs_inside_render_context_and_reuses_stable_deps() {
 
 #[test]
 fn query_badge_adapter_maps_status_and_error_alert_without_state_stack_leakage() {
-    let mut app = App::new();
-    let mut ui = UiTree::<App>::new();
+    let mut app = Application::new();
+    let mut ui = UiTree::new();
     let mut services = StyleAwareServices::default();
 
     render_state_root(&mut ui, &mut app, &mut services, 1, |cx| {
@@ -153,8 +153,8 @@ fn query_badge_adapter_maps_status_and_error_alert_without_state_stack_leakage()
 
 #[test]
 fn state_adapters_preserve_typed_payload_routing_for_dynamic_items() {
-    let mut app = App::new();
-    let mut ui = UiTree::<App>::new();
+    let mut app = Application::new();
+    let mut ui = UiTree::new();
     let mut services = StyleAwareServices::default();
 
     render_state_root(&mut ui, &mut app, &mut services, 1, |cx| {

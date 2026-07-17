@@ -1,7 +1,7 @@
-use fret_ui::{ElementContext, GlobalElementId, UiHost};
+use fret_ui::{ElementContext, GlobalElementId};
 
-pub(in crate::imui) fn model_value_changed_for<H: UiHost, T>(
-    cx: &mut ElementContext<'_, H>,
+pub(in crate::imui) fn model_value_changed_for<T>(
+    cx: &mut ElementContext<'_>,
     id: GlobalElementId,
     current: T,
 ) -> bool

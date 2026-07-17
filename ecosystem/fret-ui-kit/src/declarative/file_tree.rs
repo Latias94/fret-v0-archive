@@ -5,12 +5,11 @@ use fret_core::{AttributedText, Color, Edges, Px, SemanticsRole, TextSpan};
 use fret_runtime::Model;
 use fret_ui::element::{
     AnyElement, LayoutStyle, Length, Overflow, PressableA11y, PressableProps, SemanticsDecoration,
+    ViewCacheProps,
 };
 use fret_ui::scroll::{ScrollStrategy, VirtualListScrollHandle};
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 
-use crate::declarative::CachedSubtreeExt as _;
-use crate::declarative::CachedSubtreeProps;
 use crate::declarative::model_watch::ModelWatchExt as _;
 use crate::declarative::style as decl_style;
 use crate::style::{ChromeRefinement, LayoutRefinement};
@@ -137,8 +136,8 @@ fn file_tree_item_a11y(
     }
 }
 
-fn file_tree_row_text<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn file_tree_row_text(
+    cx: &mut ElementContext<'_>,
     icon: impl Into<Arc<str>>,
     label: impl Into<Arc<str>>,
 ) -> AnyElement {
@@ -157,9 +156,7 @@ fn file_tree_row_text<H: UiHost>(
     crate::declarative::text::text_list_row_label_attributed(cx, rich)
 }
 
-fn file_tree_missing_virtual_row_placeholder<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-) -> AnyElement {
+fn file_tree_missing_virtual_row_placeholder(cx: &mut ElementContext<'_>) -> AnyElement {
     cx.spacer(fret_ui::element::SpacerProps::default())
 }
 
@@ -172,8 +169,8 @@ fn file_tree_retained_row_layout(row_h: Px) -> LayoutStyle {
 }
 
 #[track_caller]
-pub fn file_tree_view_retained_v0<H: UiHost + 'static>(
-    cx: &mut ElementContext<'_, H>,
+pub fn file_tree_view_retained_v0(
+    cx: &mut ElementContext<'_>,
     items: Model<Vec<TreeItem>>,
     state: Model<TreeState>,
     scroll: &VirtualListScrollHandle,
@@ -249,7 +246,7 @@ pub fn file_tree_view_retained_v0<H: UiHost + 'static>(
     let expanded_for_row = expanded.clone();
     let selected_for_row = selected;
     let row_test_id_prefix = props.debug_row_test_id_prefix.clone();
-    let row = move |cx: &mut ElementContext<'_, H>, i: usize| {
+    let row = move |cx: &mut ElementContext<'_>, i: usize| {
         let Some(entry) = entries_for_row.get(i).cloned() else {
             return file_tree_missing_virtual_row_placeholder(cx);
         };
@@ -276,8 +273,8 @@ pub fn file_tree_view_retained_v0<H: UiHost + 'static>(
                 let row_id = entry.id;
                 let row_has_children = entry.has_children;
                 let state_for_activate = state_for_row.clone();
-                cx.pressable_add_on_activate(Arc::new(move |host, action_cx, _reason| {
-                    let _ = host.models_mut().update(&state_for_activate, |st| {
+                cx.pressable_add_on_activate(Arc::new(move |action_cx, _reason| {
+                    let _ = action_cx.update_model(&state_for_activate, |st| {
                         st.selected = Some(row_id);
                         if row_has_children && !st.expanded.insert(row_id) {
                             st.expanded.remove(&row_id);
@@ -285,7 +282,7 @@ pub fn file_tree_view_retained_v0<H: UiHost + 'static>(
                     });
 
                     // Ensure at least one frame is produced even under aggressive cache reuse.
-                    host.request_redraw(action_cx.window);
+                    action_cx.request_redraw();
                 }));
 
                 let background = if is_selected {
@@ -353,8 +350,8 @@ pub fn file_tree_view_retained_v0<H: UiHost + 'static>(
 
     // Keep a cache root boundary so the file-tree surface can be adopted as a panel-level unit.
     // Consumers can still wrap this in their own cache roots if needed.
-    cx.cached_subtree_with(
-        CachedSubtreeProps::default().contain_layout_when_bounds_known(true),
+    cx.view_cache(
+        ViewCacheProps::default().contain_layout_when_bounds_known(true),
         |_cx| vec![list],
     )
 }
@@ -362,12 +359,12 @@ pub fn file_tree_view_retained_v0<H: UiHost + 'static>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use fret_app::App;
     use fret_core::{
         AppWindowId, PathCommand, PathConstraints, PathId, PathMetrics, PathService, PathStyle,
         Point, Rect, SvgId, SvgService, TextBlobId, TextConstraints, TextInput, TextMetrics,
         TextOverflow, TextService, TextWrap,
     };
+    use fret_runtime::Application;
     use fret_ui::element::ElementKind;
     use fret_ui::{ThemeConfig, UiTree};
 
@@ -447,8 +444,8 @@ mod tests {
     }
 
     fn render_file_tree(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut FakeServices,
         window: AppWindowId,
         bounds: Rect,
@@ -492,7 +489,7 @@ mod tests {
         }
     }
 
-    fn semantics_node_id_by_test_id(ui: &UiTree<App>, test_id: &str) -> fret_core::NodeId {
+    fn semantics_node_id_by_test_id(ui: &UiTree, test_id: &str) -> fret_core::NodeId {
         ui.semantics_snapshot()
             .expect("semantics snapshot")
             .nodes
@@ -503,8 +500,8 @@ mod tests {
     }
 
     fn only_child_with_kind(
-        ui: &UiTree<App>,
-        app: &mut App,
+        ui: &UiTree,
+        app: &mut Application,
         window: AppWindowId,
         node: fret_core::NodeId,
         kind: &'static str,
@@ -546,7 +543,7 @@ mod tests {
     #[test]
     fn file_tree_row_text_collapses_icon_and_label_into_one_styled_text() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let element =
             fret_ui::elements::with_element_cx(&mut app, window, test_bounds(), "test", |cx| {
                 file_tree_row_text(cx, ">", "Very long nested file name that should not wrap")
@@ -574,7 +571,7 @@ mod tests {
     #[test]
     fn missing_file_tree_virtual_row_placeholder_is_not_text() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let element =
             fret_ui::elements::with_element_cx(&mut app, window, test_bounds(), "test", |cx| {
                 file_tree_missing_virtual_row_placeholder(cx)
@@ -598,7 +595,7 @@ mod tests {
     #[test]
     fn file_tree_retained_rows_mount_as_clip_boundaries() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let mut ui = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;

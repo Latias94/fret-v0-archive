@@ -4,8 +4,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use fret_core::{Event, MouseButton, Point, Px, Rect, Size};
-use fret_runtime::Model;
-use fret_ui::UiHost;
+use fret_runtime::{Application, Model};
 
 use crate::cartesian::{AxisScale, DataRect, PlotTransform};
 use crate::input_map::PlotInputMap;
@@ -26,8 +25,8 @@ pub(in crate::declarative) struct LinePlotQueryDragSession {
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(in crate::declarative) fn handle_line_plot_query_drag_event<H: UiHost>(
-    app: &mut H,
+pub(in crate::declarative) fn handle_line_plot_query_drag_event(
+    app: &mut Application,
     state: &Model<PlotState>,
     query_drag_session: &Rc<RefCell<Option<LinePlotQueryDragSession>>>,
     active_selection: &Rc<Cell<Option<LinePlotSelectionOverlay>>>,

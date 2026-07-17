@@ -49,10 +49,8 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                 )
                 .on_checked_change({
                     let notifications = notifications.clone();
-                    move |host, _action_cx, checked| {
-                        let _ = host
-                            .models_mut()
-                            .update(&notifications, |state| state.email = checked);
+                    move |host, checked| {
+                        let _ = host.update_model(&notifications, |state| state.email = checked);
                     }
                 })
                 .leading_icon(IconId::new_static("lucide.mail"))
@@ -64,10 +62,8 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                 )
                 .on_checked_change({
                     let notifications = notifications.clone();
-                    move |host, _action_cx, checked| {
-                        let _ = host
-                            .models_mut()
-                            .update(&notifications, |state| state.sms = checked);
+                    move |host, checked| {
+                        let _ = host.update_model(&notifications, |state| state.sms = checked);
                     }
                 })
                 .leading_icon(IconId::new_static("lucide.message-square"))
@@ -79,10 +75,8 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                 )
                 .on_checked_change({
                     let notifications = notifications.clone();
-                    move |host, _action_cx, checked| {
-                        let _ = host
-                            .models_mut()
-                            .update(&notifications, |state| state.push = checked);
+                    move |host, checked| {
+                        let _ = host.update_model(&notifications, |state| state.push = checked);
                     }
                 })
                 .leading_icon(IconId::new_static("lucide.bell"))

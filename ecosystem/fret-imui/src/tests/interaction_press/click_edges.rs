@@ -11,7 +11,7 @@ fn click_sets_clicked_true_once() {
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
 
@@ -63,7 +63,7 @@ fn click_sets_clicked_true_once() {
         }),
     );
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let clicked_out = clicked.clone();
     let button_id_frame2 = Rc::new(Cell::new(None));
     let button_id_frame2_out = button_id_frame2.clone();
@@ -91,7 +91,7 @@ fn click_sets_clicked_true_once() {
     }
     assert!(clicked.get());
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let clicked_out = clicked.clone();
     let _root = run_frame(
         &mut ui,

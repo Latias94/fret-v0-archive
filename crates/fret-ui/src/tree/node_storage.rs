@@ -149,8 +149,8 @@ impl TextWrappedMeasureCaches {
     }
 }
 
-pub(super) struct Node<H: UiHost> {
-    pub(super) widget: Option<Box<dyn Widget<H>>>,
+pub(super) struct Node {
+    pub(super) widget: Option<Box<dyn Widget>>,
     pub(super) element: Option<GlobalElementId>,
     pub(super) element_binding_generation: u64,
     pub(super) parent: Option<NodeId>,
@@ -260,8 +260,8 @@ pub(super) struct PrepaintHitTestCache {
     pub(super) can_scroll_descendant_into_view: bool,
 }
 
-impl<H: UiHost> Node<H> {
-    pub(super) fn new(widget: impl Widget<H> + 'static) -> Self {
+impl Node {
+    pub(super) fn new(widget: impl Widget + 'static) -> Self {
         Self {
             widget: Some(Box::new(widget)),
             element: None,
@@ -297,10 +297,7 @@ impl<H: UiHost> Node<H> {
     }
 
     #[cfg(test)]
-    pub(super) fn new_for_element(
-        element: GlobalElementId,
-        widget: impl Widget<H> + 'static,
-    ) -> Self {
+    pub(super) fn new_for_element(element: GlobalElementId, widget: impl Widget + 'static) -> Self {
         Self {
             element: Some(element),
             element_binding_generation: 1,

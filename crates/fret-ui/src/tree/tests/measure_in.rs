@@ -1,16 +1,20 @@
 use super::*;
+#[cfg(debug_assertions)]
 use crate::widget::MeasureCx;
 
+#[cfg(debug_assertions)]
 #[derive(Default)]
 struct ReentrantMeasureWidget;
 
-impl<H: UiHost> Widget<H> for ReentrantMeasureWidget {
-    fn measure(&mut self, cx: &mut MeasureCx<'_, H>) -> Size {
+#[cfg(debug_assertions)]
+impl Widget for ReentrantMeasureWidget {
+    fn measure(&mut self, cx: &mut MeasureCx<'_>) -> Size {
         cx.measure_in(cx.node, cx.constraints)
     }
 }
 
 #[test]
+#[cfg(debug_assertions)]
 #[should_panic(expected = "measure_in re-entered")]
 fn measure_in_reentrancy_panics_in_debug_builds() {
     let mut app = crate::test_host::TestHost::new();

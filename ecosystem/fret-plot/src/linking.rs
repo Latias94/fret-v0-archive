@@ -1,5 +1,4 @@
-use fret_runtime::Model;
-use fret_ui::UiHost;
+use fret_runtime::{Application, Model};
 
 use crate::state::{PlotOutput, PlotOutputSnapshot, PlotState};
 
@@ -96,7 +95,7 @@ impl LinkedPlotGroup {
     /// Recommended usage:
     /// - Call this after dispatching input events (e.g. after `ui.dispatch_event(...)`).
     /// - Optionally call this once per frame; it is cheap when nothing changes.
-    pub fn tick<H: UiHost>(&mut self, app: &mut H) {
+    pub fn tick(&mut self, app: &mut Application) {
         if self.members.len() <= 1 {
             return;
         }

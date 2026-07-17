@@ -58,7 +58,7 @@ fn docking_arbitration_demo_model_writes_stay_behind_controls_binding() {
         "letcontrols=DockingArbitrationControls::new(app.models_mut());",
         "DockingArbitrationControlsService::default",
         "svc.set(window,controls);",
-        "letnext=controls.toggle_drop_mask_disallow_left_edge(host);",
+        "letnext=controls.toggle_drop_mask_disallow_left_edge(action_cx);",
         "controls.set_synth_pointer_debug(app,msg);",
         "controls.set_last_viewport_input(app,msg);",
         "if!synth.enabled&&pressed{return;}",

@@ -8,9 +8,9 @@ use std::sync::Arc;
 
 use fret_core::{Edges, Px};
 use fret_icons::IconId;
-use fret_ui::action::{ActionCx, OnActivate, UiActionHost};
+use fret_ui::action::{ActionCx, OnActivate};
 use fret_ui::element::{AnyElement, LayoutStyle, Length, SizeStyle};
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 use fret_ui_kit::Size;
 
 use crate::controls::field_status::{FieldStatus, FieldStatusBadge};
@@ -23,7 +23,7 @@ use crate::primitives::input_group::{
 use crate::primitives::style::EditorStyle;
 use crate::primitives::visuals::EditorFrameSemanticState;
 
-pub type OnAssetRefFieldAction = Arc<dyn Fn(&mut dyn UiActionHost, ActionCx) + 'static>;
+pub type OnAssetRefFieldAction = Arc<dyn for<'a> Fn(&mut ActionCx<'a>) + 'static>;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AssetRefFieldValue {
@@ -125,7 +125,7 @@ impl AssetRefField {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let AssetRefField { value, options } = self;
 
         let has_value = value.is_some();
@@ -258,8 +258,8 @@ impl AssetRefField {
     }
 }
 
-fn asset_ref_action_segment<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn asset_ref_action_segment(
+    cx: &mut ElementContext<'_>,
     density: crate::primitives::EditorDensity,
     enabled: bool,
     a11y_label: Arc<str>,
@@ -267,9 +267,9 @@ fn asset_ref_action_segment<H: UiHost>(
     test_id: Option<Arc<str>>,
     action: OnAssetRefFieldAction,
 ) -> AnyElement {
-    let on_activate: OnActivate = Arc::new(move |host, action_cx, _reason| {
-        action(host, action_cx);
-        host.request_redraw(action_cx.window);
+    let on_activate: OnActivate = Arc::new(move |host, _reason| {
+        action(host);
+        host.request_redraw();
     });
 
     editor_icon_button_segment(

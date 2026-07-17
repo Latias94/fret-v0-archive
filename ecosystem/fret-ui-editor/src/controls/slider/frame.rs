@@ -6,7 +6,7 @@ use fret_ui::element::{
     AnyElement, CrossAlign, FlexItemStyle, FlexProps, LayoutStyle, Length, MainAlign, Overflow,
     SizeStyle, SpacingLength,
 };
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 
 use crate::primitives::EditorDensity;
 use crate::primitives::chrome::ResolvedEditorFrameChrome;
@@ -37,10 +37,7 @@ pub(super) struct SliderFrameArgs {
     pub(super) value_display_test_id: Option<Arc<str>>,
 }
 
-pub(super) fn slider_frame<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-    args: SliderFrameArgs,
-) -> AnyElement {
+pub(super) fn slider_frame(cx: &mut ElementContext<'_>, args: SliderFrameArgs) -> AnyElement {
     let SliderFrameArgs {
         density,
         frame_chrome,

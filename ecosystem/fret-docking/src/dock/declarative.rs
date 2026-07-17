@@ -2,8 +2,8 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use fret_core::{AppWindowId, NodeId, PanelKey, Rect, SemanticsRole, Size};
+use fret_ui::ElementContext;
 use fret_ui::element::{AnyElement, ManagedSurfaceProps};
-use fret_ui::{ElementContext, UiHost};
 
 use super::diagnostics::{
     DockingDiagnosticsExtras, diagnostics_env_enabled, publish_docking_diagnostics_snapshot,
@@ -94,7 +94,10 @@ use tab_paint_state::{
 };
 use tear_off::clamp_declarative_floating_rect_to_bounds;
 
-fn publish_declarative_docking_diagnostics<H: UiHost>(app: &mut H, window: AppWindowId) {
+fn publish_declarative_docking_diagnostics(
+    app: &mut fret_runtime::Application,
+    window: AppWindowId,
+) {
     if !should_publish_docking_diagnostics(app, diagnostics_env_enabled()) {
         return;
     }
@@ -107,8 +110,8 @@ fn publish_declarative_docking_diagnostics<H: UiHost>(app: &mut H, window: AppWi
     );
 }
 
-pub(crate) fn clear_declarative_dock_interactions_for_window<H: UiHost>(
-    app: &mut H,
+pub(crate) fn clear_declarative_dock_interactions_for_window(
+    app: &mut fret_runtime::Application,
     window: AppWindowId,
 ) -> bool {
     app.with_global_mut(
@@ -118,8 +121,8 @@ pub(crate) fn clear_declarative_dock_interactions_for_window<H: UiHost>(
 }
 
 #[cfg(test)]
-pub(crate) fn seed_declarative_dock_interaction_for_window<H: UiHost>(
-    app: &mut H,
+pub(crate) fn seed_declarative_dock_interaction_for_window(
+    app: &mut fret_runtime::Application,
     window: AppWindowId,
 ) {
     let tabs = fret_core::DockNodeId::from(slotmap::KeyData::from_ffi(1));
@@ -139,16 +142,16 @@ pub(crate) fn seed_declarative_dock_interaction_for_window<H: UiHost>(
 }
 
 #[cfg(test)]
-pub(crate) fn declarative_dock_interaction_exists_for_window<H: UiHost>(
-    app: &H,
+pub(crate) fn declarative_dock_interaction_exists_for_window(
+    app: &fret_runtime::Application,
     window: AppWindowId,
 ) -> bool {
     app.global::<DeclarativeDockInteractionService>()
         .is_some_and(|service| service.has_window_state(window))
 }
 
-fn sync_declarative_viewport_layouts<H: UiHost>(
-    app: &mut H,
+fn sync_declarative_viewport_layouts(
+    app: &mut fret_runtime::Application,
     window: AppWindowId,
     snapshot: &DockSpaceLayoutSnapshot,
 ) {
@@ -163,15 +166,12 @@ fn sync_declarative_viewport_layouts<H: UiHost>(
 /// The host consumes the dock graph and places active panel roots with
 /// `DockSpaceLayoutSnapshot`. `DockSurface::host` is the ordinary app-facing wrapper; this lower
 /// level helper remains available inside the docking crate for direct declarative composition.
-pub fn dock_space_element<H>(
-    cx: &mut ElementContext<'_, H>,
+pub fn dock_space_element(
+    cx: &mut ElementContext<'_>,
     window: AppWindowId,
     options: DockSpaceElementOptions,
     panels: impl IntoIterator<Item = DockPanelElement>,
-) -> AnyElement
-where
-    H: UiHost + 'static,
-{
+) -> AnyElement {
     let panels: Vec<DockPanelElement> = panels.into_iter().collect();
     let panel_keys: Arc<[PanelKey]> = panels
         .iter()
@@ -200,10 +200,15 @@ where
                 .unwrap_or_default();
             let mut panel_last_sizes = previous_last_sizes;
 
-            let settings = cx
-                .app()
-                .global::<fret_runtime::DockingInteractionSettings>()
-                .copied()
+            let app = cx.app();
+            let settings = app
+                .read_optional_resource(
+                    app.app_scope(),
+                    fret_runtime::ui_resources::DOCKING_INTERACTION_SETTINGS,
+                    |settings| *settings,
+                )
+                .ok()
+                .flatten()
                 .unwrap_or_default();
             let bounds = cx.bounds();
             let (_chrome, dock_bounds) = dock_space_regions(bounds);
@@ -283,10 +288,15 @@ where
                 cx.request_animation_frame();
             }
 
-            let settings = cx
-                .app()
-                .global::<fret_runtime::DockingInteractionSettings>()
-                .copied()
+            let app = cx.app();
+            let settings = app
+                .read_optional_resource(
+                    app.app_scope(),
+                    fret_runtime::ui_resources::DOCKING_INTERACTION_SETTINGS,
+                    |settings| *settings,
+                )
+                .ok()
+                .flatten()
                 .unwrap_or_default();
             let bounds = cx.bounds();
             let (_chrome, dock_bounds) = dock_space_regions(bounds);
@@ -466,10 +476,15 @@ where
                 cx.scene(),
             );
 
-            let docking_interaction_settings = cx
-                .app()
-                .global::<fret_runtime::DockingInteractionSettings>()
-                .copied()
+            let app = cx.app();
+            let docking_interaction_settings = app
+                .read_optional_resource(
+                    app.app_scope(),
+                    fret_runtime::ui_resources::DOCKING_INTERACTION_SETTINGS,
+                    |settings| *settings,
+                )
+                .ok()
+                .flatten()
                 .unwrap_or_default();
             let font_size = theme.metric_token("font.size");
             let hint_font_size_inner = fret_core::Px(
@@ -564,17 +579,14 @@ where
 ///
 /// Non-viewport panels without a registered declarative element receive the same generic missing-UI
 /// placeholder as the explicit panel-root path. Pure viewport panels may omit an element root.
-pub fn dock_space_element_from_registry<H>(
-    cx: &mut ElementContext<'_, H>,
+pub fn dock_space_element_from_registry(
+    cx: &mut ElementContext<'_>,
     window: AppWindowId,
     options: DockSpaceElementOptions,
-) -> AnyElement
-where
-    H: UiHost + 'static,
-{
+) -> AnyElement {
     let registry = cx
         .app
-        .global::<DockPanelElementRegistryService<H>>()
+        .global::<DockPanelElementRegistryService>()
         .and_then(|service| service.registry());
     let panels = collect_panels_for_window(cx.app, window);
     let mut elements = Vec::new();
@@ -596,7 +608,7 @@ where
 
 /// Mount a declarative dock-space host into an immediate-style writer.
 #[cfg(feature = "imui")]
-pub fn imui_dock_space_element<H: UiHost + 'static>(
+pub fn imui_dock_space_element<H>(
     ui: &mut impl fret_authoring::UiWriter<H>,
     options: DockSpaceElementOptions,
 ) {

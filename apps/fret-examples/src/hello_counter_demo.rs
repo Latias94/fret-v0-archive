@@ -11,6 +11,7 @@ use fret::{
     style::{ChromeRefinement, ColorRef, Radius, Space, ThemeSnapshot},
 };
 use fret_core::Corners;
+use fret_runtime::Application;
 use fret_ui_kit::IntoUiElementInExt as _;
 
 mod act {
@@ -48,7 +49,7 @@ fn hello_counter_paragraph_text<T: Into<Arc<str>>>(
     text::paragraph(cx, body)
 }
 
-fn install_demo_theme(app: &mut App) {
+fn install_demo_theme(app: &mut Application) {
     shadcn::themes::apply_shadcn_new_york(
         app,
         shadcn::themes::ShadcnBaseColor::Slate,
@@ -80,7 +81,7 @@ fn parse_step(step_text: &str) -> (i64, bool) {
 }
 
 impl View for HelloCounterView {
-    fn init(_app: &mut App, _window: WindowId) -> Self {
+    fn init(_app: &mut Application, _window: WindowId) -> Self {
         Self
     }
 

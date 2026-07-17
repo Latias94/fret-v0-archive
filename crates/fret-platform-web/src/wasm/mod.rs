@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use fret_core::{AppWindowId, Event, ExternalDropReadLimits, TimerToken};
-use fret_runtime::{Effect, PlatformCapabilities};
+use fret_runtime::{Application, Effect, PlatformCapabilities};
 use js_sys::Reflect;
 use wasm_bindgen::JsValue;
 use wasm_bindgen_futures::{JsFuture, spawn_local};
@@ -152,14 +152,11 @@ impl WebPlatformServices {
         timers::collect_fired_timeouts(&self.queued_events, &self.fired_timeouts, &mut self.timers);
     }
 
-    pub fn handle_effects<H>(
+    pub fn handle_effects(
         &mut self,
-        app: &mut H,
+        app: &mut Application,
         effects: impl IntoIterator<Item = Effect>,
-    ) -> Vec<Effect>
-    where
-        H: fret_runtime::GlobalsHost,
-    {
+    ) -> Vec<Effect> {
         let mut unhandled: Vec<Effect> = Vec::new();
         for effect in effects {
             match effect {
@@ -462,5 +459,16 @@ impl WebPlatformServices {
         }
 
         unhandled
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn effect_handler_accepts_the_concrete_application_owner() {
+        let _handle: fn(&mut WebPlatformServices, &mut Application, Vec<Effect>) -> Vec<Effect> =
+            WebPlatformServices::handle_effects;
     }
 }

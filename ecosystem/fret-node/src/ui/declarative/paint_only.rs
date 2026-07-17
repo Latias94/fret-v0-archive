@@ -18,7 +18,7 @@ use fret_ui::element::{
     AnyElement, CanvasProps, Elements, Length, PointerRegionProps, SemanticsDecoration,
     SemanticsProps,
 };
-use fret_ui::{ElementContext, ElementContextAccess, GlobalElementId, Invalidation, UiHost};
+use fret_ui::{ElementContext, ElementContextAccess, GlobalElementId, Invalidation};
 
 use crate::core::{EdgeId, Graph};
 use crate::io::NodeGraphViewState;
@@ -112,17 +112,16 @@ use self::cache::{
     edge_stroke_width_mul_for_selection, edges_cache_key, grid_cache_key, nodes_cache_key,
 };
 use self::diag::{
-    DeclarativeDiagKeyAction, DeclarativeKeyboardZoomAction,
-    handle_declarative_diag_key_action_host, handle_declarative_escape_key_action_host,
-    handle_declarative_keyboard_zoom_action_host,
+    DeclarativeDiagKeyAction, DeclarativeKeyboardZoomAction, handle_declarative_diag_key_action_cx,
+    handle_declarative_escape_key_action_cx, handle_declarative_keyboard_zoom_action_cx,
 };
 #[cfg(test)]
 use self::edge_hit_test::hit_test_edge_at_canvas_point;
 use self::edge_labels::push_edge_label_overlays;
 use self::edge_update_anchors::{
     EdgeUpdateAnchorInfo, ReconnectDragState, ReconnectDropContext,
-    cancel_reconnect_drag_action_host, cancel_reconnect_drag_pointer_action_host,
-    finish_reconnect_drag_pointer_up_action_host, handle_reconnect_drag_pointer_move_action_host,
+    cancel_reconnect_drag_action_cx, cancel_reconnect_drag_pointer_action_cx,
+    finish_reconnect_drag_pointer_up_action_cx, handle_reconnect_drag_pointer_move_action_cx,
     push_edge_update_anchor_controls,
 };
 #[cfg(test)]
@@ -161,17 +160,17 @@ use self::overlays::{
     push_marquee_overlay_if_active, push_overlay_layer_if_needed,
 };
 use self::pointer_down::{
-    begin_left_pointer_down_action_host, begin_pan_pointer_down_action_host,
-    read_left_pointer_down_snapshot_action_host,
+    begin_left_pointer_down_action_cx, begin_pan_pointer_down_action_cx,
+    read_left_pointer_down_snapshot_action_cx,
 };
 use self::pointer_move::{
-    MarqueePointerMoveOutcome, handle_marquee_pointer_move_action_host,
-    handle_node_drag_pointer_move_action_host, update_hovered_node_pointer_move_action_host,
+    MarqueePointerMoveOutcome, handle_marquee_pointer_move_action_cx,
+    handle_node_drag_pointer_move_action_cx, update_hovered_node_pointer_move_action_cx,
 };
 use self::pointer_session::{
-    escape_cancel_declarative_interactions_action_host,
-    handle_declarative_pointer_cancel_action_host, handle_declarative_pointer_up_action_host,
-    invalidate_notify_and_redraw_pointer_action_host, notify_and_redraw_action_host,
+    escape_cancel_declarative_interactions_action_cx, handle_declarative_pointer_cancel_action_cx,
+    handle_declarative_pointer_up_action_cx, invalidate_notify_and_redraw_pointer_action_cx,
+    notify_and_redraw_action_cx,
 };
 use self::portal_measurement::{
     PortalBoundsStore, PortalMeasuredGeometryFlushOutcome, PortalMeasuredGeometryState,
@@ -185,8 +184,8 @@ use self::portals::{apply_pending_fit_to_portals, host_visible_portal_labels};
 use self::selection::build_click_selection_preview_edges;
 use self::selection::{
     build_click_selection_preview_nodes, build_marquee_preview_selected_nodes,
-    commit_edge_click_selection_action_host, commit_marquee_selection_action_host,
-    commit_pending_selection_action_host, effective_selected_nodes_for_paint,
+    commit_edge_click_selection_action_cx, commit_marquee_selection_action_cx,
+    commit_pending_selection_action_cx, effective_selected_nodes_for_paint,
 };
 use self::semantics::{
     SurfaceSemanticsParams, build_surface_semantics_value, collect_edge_paint_diagnostics,
@@ -209,18 +208,17 @@ use self::surface_state::{
 };
 use self::surface_support::{
     authoritative_surface_boundary_snapshot, mouse_buttons_contains,
-    read_authoritative_graph_in_models, read_authoritative_view_state_action_host,
+    read_authoritative_graph_in_models, read_authoritative_view_state_action_cx,
     read_authoritative_view_state_in_models, stable_hash_u64,
     sync_authoritative_surface_boundary_in_models, use_uncontrolled_model,
 };
 use self::transactions::{
-    authoritative_graph_snapshot_action_host, build_node_drag_transaction,
-    commit_graph_transaction, commit_node_drag_transaction, update_view_state_action_host,
-    update_view_state_ui_host,
+    authoritative_graph_snapshot_action_cx, build_node_drag_transaction, commit_graph_transaction,
+    commit_node_drag_transaction, update_view_state_action_cx, update_view_state_application,
 };
 
 #[cfg(test)]
-use self::diag::{DeclarativeDiagViewPreset, apply_declarative_diag_view_preset_action_host};
+use self::diag::{DeclarativeDiagViewPreset, apply_declarative_diag_view_preset_action_cx};
 #[cfg(test)]
 use self::diag::{
     build_diag_normalize_visible_node_transaction, build_diag_nudge_visible_node_transaction,
@@ -232,11 +230,11 @@ use self::pointer_down::{LeftPointerDownOutcome, LeftPointerDownSnapshot};
 use self::pointer_move::NodeDragPointerMoveOutcome;
 #[cfg(test)]
 use self::pointer_session::{
-    LeftPointerReleaseOutcome, NodeDragReleaseOutcome, complete_left_pointer_release_action_host,
-    complete_node_drag_release_action_host, handle_marquee_left_pointer_release_action_host,
-    handle_node_drag_left_pointer_release_action_host,
-    handle_pending_selection_left_pointer_release_action_host,
-    pointer_cancel_declarative_interactions_action_host,
+    LeftPointerReleaseOutcome, NodeDragReleaseOutcome, complete_left_pointer_release_action_cx,
+    complete_node_drag_release_action_cx, handle_marquee_left_pointer_release_action_cx,
+    handle_node_drag_left_pointer_release_action_cx,
+    handle_pending_selection_left_pointer_release_action_cx,
+    pointer_cancel_declarative_interactions_action_cx,
 };
 
 #[derive(Debug, Clone, Copy)]
@@ -287,10 +285,10 @@ pub struct NodeGraphDiagnosticsConfig {
 /// It receives a graph snapshot plus the screen-space layout for the currently visible node and
 /// returns regular declarative elements. Returning an empty list falls back to the built-in portal
 /// label chrome.
-pub trait NodeGraphDeclarativePortalRenderer<H: UiHost> {
+pub trait NodeGraphDeclarativePortalRenderer {
     fn render_portal(
         &mut self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         graph: &Graph,
         layout: NodeGraphPortalNodeLayout,
     ) -> Elements;
@@ -321,7 +319,7 @@ pub enum NodeGraphEdgeLabelHitTestMode {
 /// the authoritative graph snapshot plus the screen-space edge-center anchor and returns regular
 /// declarative elements. Returning an empty list falls back to the built-in text label when
 /// `EdgeRenderHint.label` is present.
-pub trait NodeGraphDeclarativeEdgeLabelRenderer<H: UiHost> {
+pub trait NodeGraphDeclarativeEdgeLabelRenderer {
     fn edge_label_hit_test_mode(
         &mut self,
         _graph: &Graph,
@@ -332,7 +330,7 @@ pub trait NodeGraphDeclarativeEdgeLabelRenderer<H: UiHost> {
 
     fn render_edge_label(
         &mut self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         graph: &Graph,
         layout: NodeGraphEdgeLabelLayout,
     ) -> Elements;
@@ -342,13 +340,13 @@ pub trait NodeGraphDeclarativeEdgeLabelRenderer<H: UiHost> {
 ///
 /// Keep these renderers as composition-time hooks instead of fields on `NodeGraphSurfaceProps`, so
 /// the props type stays cloneable and the broad presenter surface does not grow UI-subtree policy.
-pub struct NodeGraphDeclarativeSurfaceRenderers<'a, H: UiHost> {
-    pub portal_renderer: Option<&'a mut dyn NodeGraphDeclarativePortalRenderer<H>>,
-    pub edge_label_renderer: Option<&'a mut dyn NodeGraphDeclarativeEdgeLabelRenderer<H>>,
+pub struct NodeGraphDeclarativeSurfaceRenderers<'a> {
+    pub portal_renderer: Option<&'a mut dyn NodeGraphDeclarativePortalRenderer>,
+    pub edge_label_renderer: Option<&'a mut dyn NodeGraphDeclarativeEdgeLabelRenderer>,
     pub insert_node_picker: Option<NodeGraphDeclarativeInsertNodePickerOverlayBinding>,
 }
 
-impl<'a, H: UiHost> NodeGraphDeclarativeSurfaceRenderers<'a, H> {
+impl<'a> NodeGraphDeclarativeSurfaceRenderers<'a> {
     pub fn empty() -> Self {
         Self {
             portal_renderer: None,
@@ -366,8 +364,7 @@ impl<'a, H: UiHost> NodeGraphDeclarativeSurfaceRenderers<'a, H> {
 pub trait NodeGraphDeclarativePortalCommandHandler {
     fn handle_portal_command(
         &mut self,
-        host: &mut dyn fret_ui::action::UiFocusActionHost,
-        cx: fret_ui::action::ActionCx,
+        action_cx: &mut fret_ui::action::FocusActionCx<'_>,
         graph: &Graph,
         command: PortalTextCommand,
     ) -> PortalCommandOutcome;
@@ -483,10 +480,7 @@ impl NodeGraphSurfaceProps {
 /// - Escape cancel clears the local pan-drag state, but cannot currently release pointer capture
 ///   from a key hook (see workstream contract gap log).
 #[track_caller]
-pub fn node_graph_surface<H: UiHost + 'static>(
-    cx: &mut ElementContext<'_, H>,
-    props: NodeGraphSurfaceProps,
-) -> AnyElement {
+pub fn node_graph_surface(cx: &mut ElementContext<'_>, props: NodeGraphSurfaceProps) -> AnyElement {
     node_graph_surface_impl(cx, props, NodeGraphDeclarativeSurfaceRenderers::empty())
 }
 
@@ -497,10 +491,10 @@ pub fn node_graph_surface<H: UiHost + 'static>(
 /// keyed by `(node id, node kind, node kind_version)` so local element state follows the retained
 /// portal lifecycle contract.
 #[track_caller]
-pub fn node_graph_surface_with_portal_renderer<H: UiHost + 'static>(
-    cx: &mut ElementContext<'_, H>,
+pub fn node_graph_surface_with_portal_renderer(
+    cx: &mut ElementContext<'_>,
     props: NodeGraphSurfaceProps,
-    portal_renderer: &mut dyn NodeGraphDeclarativePortalRenderer<H>,
+    portal_renderer: &mut dyn NodeGraphDeclarativePortalRenderer,
 ) -> AnyElement {
     node_graph_surface_with_renderers(
         cx,
@@ -519,10 +513,10 @@ pub fn node_graph_surface_with_portal_renderer<H: UiHost + 'static>(
 /// is mounted through the same screen-space edge-label layer as built-in `EdgeRenderHint.label`
 /// text, keyed by edge id so local element state follows the edge identity.
 #[track_caller]
-pub fn node_graph_surface_with_edge_label_renderer<H: UiHost + 'static>(
-    cx: &mut ElementContext<'_, H>,
+pub fn node_graph_surface_with_edge_label_renderer(
+    cx: &mut ElementContext<'_>,
     props: NodeGraphSurfaceProps,
-    edge_label_renderer: &mut dyn NodeGraphDeclarativeEdgeLabelRenderer<H>,
+    edge_label_renderer: &mut dyn NodeGraphDeclarativeEdgeLabelRenderer,
 ) -> AnyElement {
     node_graph_surface_with_renderers(
         cx,
@@ -537,8 +531,8 @@ pub fn node_graph_surface_with_edge_label_renderer<H: UiHost + 'static>(
 
 /// Declarative node-graph surface with the default insert-node picker overlay mounted.
 #[track_caller]
-pub fn node_graph_surface_with_insert_node_picker<H: UiHost + 'static>(
-    cx: &mut ElementContext<'_, H>,
+pub fn node_graph_surface_with_insert_node_picker(
+    cx: &mut ElementContext<'_>,
     props: NodeGraphSurfaceProps,
     picker: NodeGraphDeclarativeInsertNodePickerOverlayBinding,
 ) -> AnyElement {
@@ -558,18 +552,18 @@ pub fn node_graph_surface_with_insert_node_picker<H: UiHost + 'static>(
 /// Use this when an app needs to combine visible-subset node portal rendering with custom edge-label
 /// children. The specialized `*_with_*_renderer` helpers remain convenience wrappers.
 #[track_caller]
-pub fn node_graph_surface_with_renderers<'a, H: UiHost + 'static>(
-    cx: &mut ElementContext<'_, H>,
+pub fn node_graph_surface_with_renderers<'a>(
+    cx: &mut ElementContext<'_>,
     props: NodeGraphSurfaceProps,
-    renderers: NodeGraphDeclarativeSurfaceRenderers<'a, H>,
+    renderers: NodeGraphDeclarativeSurfaceRenderers<'a>,
 ) -> AnyElement {
     node_graph_surface_impl(cx, props, renderers)
 }
 
-fn node_graph_surface_impl<'a, H: UiHost + 'static>(
-    cx: &mut ElementContext<'_, H>,
+fn node_graph_surface_impl<'a>(
+    cx: &mut ElementContext<'_>,
     props: NodeGraphSurfaceProps,
-    renderers: NodeGraphDeclarativeSurfaceRenderers<'a, H>,
+    renderers: NodeGraphDeclarativeSurfaceRenderers<'a>,
 ) -> AnyElement {
     let NodeGraphDeclarativeSurfaceRenderers {
         portal_renderer,
@@ -705,7 +699,7 @@ fn node_graph_surface_impl<'a, H: UiHost + 'static>(
                 cx.action_route_fallback_root(_element);
                 cx.command_on_command_availability_for(
                     _element,
-                    Arc::new(move |host, _cx, command| {
+                    Arc::new(move |action_cx, command| {
                         let Some(command) = parse_portal_text_command(&command) else {
                             return fret_ui::CommandAvailability::NotHandled;
                         };
@@ -714,12 +708,10 @@ fn node_graph_surface_impl<'a, H: UiHost + 'static>(
                             | PortalTextCommand::Cancel { node }
                             | PortalTextCommand::Step { node, .. } => node,
                         };
-                        let has_node = host
-                            .models_mut()
-                            .read(&binding_for_availability.store_model(), |store| {
+                        let has_node = action_cx
+                            .read_model(&binding_for_availability.store_model(), |store| {
                                 store.graph().nodes.contains_key(&node)
                             })
-                            .ok()
                             .unwrap_or(false);
                         if has_node {
                             fret_ui::CommandAvailability::Available
@@ -731,34 +723,36 @@ fn node_graph_surface_impl<'a, H: UiHost + 'static>(
 
                 cx.command_on_command_for(
                     _element,
-                    Arc::new(move |host, action_cx, command| {
+                    Arc::new(move |action_cx, command| {
                         let Some(command) = parse_portal_text_command(&command) else {
                             return false;
                         };
-                        let graph = host
-                            .models_mut()
-                            .read(&binding_for_command.store_model(), |store| {
+                        let graph = action_cx
+                            .read_model(&binding_for_command.store_model(), |store| {
                                 store.graph().clone()
                             })
-                            .ok()
                             .unwrap_or_default();
                         let outcome = handler
                             .borrow_mut()
-                            .handle_portal_command(host, action_cx, &graph, command);
+                            .handle_portal_command(action_cx, &graph, command);
 
                         match outcome {
                             PortalCommandOutcome::NotHandled => false,
                             PortalCommandOutcome::Handled => {
-                                host.request_focus(action_cx.target);
-                                host.request_redraw(action_cx.window);
-                                host.notify(action_cx);
+                                action_cx.request_focus_self();
+                                action_cx.request_redraw();
+                                action_cx.notify();
                                 true
                             }
                             PortalCommandOutcome::Commit(tx) => {
-                                let _ = commit_graph_transaction(host, &binding_for_command, &tx);
-                                host.request_focus(action_cx.target);
-                                host.request_redraw(action_cx.window);
-                                host.notify(action_cx);
+                                let _ = commit_graph_transaction(
+                                    action_cx.as_action(),
+                                    &binding_for_command,
+                                    &tx,
+                                );
+                                action_cx.request_focus_self();
+                                action_cx.request_redraw();
+                                action_cx.notify();
                                 true
                             }
                         }
@@ -870,8 +864,8 @@ fn active_descendant_key_from_a11y(
     }
 }
 
-fn build_surface_semantics_children<H: UiHost + 'static>(
-    cx: &mut ElementContext<'_, H>,
+fn build_surface_semantics_children(
+    cx: &mut ElementContext<'_>,
     mut shell: Vec<AnyElement>,
     a11y: Option<&crate::ui::internals::NodeGraphA11ySnapshot>,
     active_descendant_key: Option<NodeGraphA11yDescendantKey>,
@@ -888,8 +882,8 @@ fn build_surface_semantics_children<H: UiHost + 'static>(
     shell
 }
 
-fn build_a11y_descendant_semantics<H: UiHost + 'static>(
-    cx: &mut ElementContext<'_, H>,
+fn build_a11y_descendant_semantics(
+    cx: &mut ElementContext<'_>,
     a11y: &crate::ui::internals::NodeGraphA11ySnapshot,
     active_descendant_key: Option<NodeGraphA11yDescendantKey>,
     active_descendant_element: &Rc<Cell<Option<GlobalElementId>>>,
@@ -948,64 +942,61 @@ mod tests;
 /// Capability-first adapter for [`node_graph_surface`] when the caller only owns
 /// `ElementContextAccess`.
 #[track_caller]
-pub fn node_graph_surface_in<'a, H: UiHost + 'static + 'a, Cx>(
-    cx: &mut Cx,
-    props: NodeGraphSurfaceProps,
-) -> AnyElement
+pub fn node_graph_surface_in<'a, Cx>(cx: &mut Cx, props: NodeGraphSurfaceProps) -> AnyElement
 where
-    Cx: ElementContextAccess<'a, H>,
+    Cx: ElementContextAccess<'a>,
 {
     node_graph_surface(cx.elements(), props)
 }
 
 /// Capability-first adapter for [`node_graph_surface_with_portal_renderer`].
 #[track_caller]
-pub fn node_graph_surface_with_portal_renderer_in<'a, H: UiHost + 'static + 'a, Cx>(
+pub fn node_graph_surface_with_portal_renderer_in<'a, Cx>(
     cx: &mut Cx,
     props: NodeGraphSurfaceProps,
-    portal_renderer: &mut dyn NodeGraphDeclarativePortalRenderer<H>,
+    portal_renderer: &mut dyn NodeGraphDeclarativePortalRenderer,
 ) -> AnyElement
 where
-    Cx: ElementContextAccess<'a, H>,
+    Cx: ElementContextAccess<'a>,
 {
     node_graph_surface_with_portal_renderer(cx.elements(), props, portal_renderer)
 }
 
 /// Capability-first adapter for [`node_graph_surface_with_edge_label_renderer`].
 #[track_caller]
-pub fn node_graph_surface_with_edge_label_renderer_in<'a, H: UiHost + 'static + 'a, Cx>(
+pub fn node_graph_surface_with_edge_label_renderer_in<'a, Cx>(
     cx: &mut Cx,
     props: NodeGraphSurfaceProps,
-    edge_label_renderer: &mut dyn NodeGraphDeclarativeEdgeLabelRenderer<H>,
+    edge_label_renderer: &mut dyn NodeGraphDeclarativeEdgeLabelRenderer,
 ) -> AnyElement
 where
-    Cx: ElementContextAccess<'a, H>,
+    Cx: ElementContextAccess<'a>,
 {
     node_graph_surface_with_edge_label_renderer(cx.elements(), props, edge_label_renderer)
 }
 
 /// Capability-first adapter for [`node_graph_surface_with_insert_node_picker`].
 #[track_caller]
-pub fn node_graph_surface_with_insert_node_picker_in<'a, H: UiHost + 'static + 'a, Cx>(
+pub fn node_graph_surface_with_insert_node_picker_in<'a, Cx>(
     cx: &mut Cx,
     props: NodeGraphSurfaceProps,
     picker: NodeGraphDeclarativeInsertNodePickerOverlayBinding,
 ) -> AnyElement
 where
-    Cx: ElementContextAccess<'a, H>,
+    Cx: ElementContextAccess<'a>,
 {
     node_graph_surface_with_insert_node_picker(cx.elements(), props, picker)
 }
 
 /// Capability-first adapter for [`node_graph_surface_with_renderers`].
 #[track_caller]
-pub fn node_graph_surface_with_renderers_in<'a, H: UiHost + 'static + 'a, Cx>(
+pub fn node_graph_surface_with_renderers_in<'a, Cx>(
     cx: &mut Cx,
     props: NodeGraphSurfaceProps,
-    renderers: NodeGraphDeclarativeSurfaceRenderers<'a, H>,
+    renderers: NodeGraphDeclarativeSurfaceRenderers<'a>,
 ) -> AnyElement
 where
-    Cx: ElementContextAccess<'a, H>,
+    Cx: ElementContextAccess<'a>,
 {
     node_graph_surface_with_renderers(cx.elements(), props, renderers)
 }

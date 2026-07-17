@@ -33,6 +33,9 @@
     "0224",
     "0312",
     "0327"
+  ],
+  "amended_by": [
+    "0341"
   ]
 }
 -->
@@ -106,9 +109,11 @@ creation site/category diagnostics
 parent owner or scope, when applicable
 ```
 
-Registration happens before publication. Unregistration happens only after the value is truly
-dropped and its drop implementation returns successfully. A drop panic leaves the carrier recorded
-and poisons the owner/epoch; it does not decrement the census optimistically.
+Registration happens before publication. For Window UI handlers, registry reservation and
+publication reachability are separate phases: a counted inactive handler cannot run until it belongs
+to the current `WindowPublicationId`. Unregistration happens only after the value is truly dropped
+and its drop implementation returns successfully. A drop panic leaves the carrier recorded and
+poisons the owner/epoch; it does not decrement the census optimistically.
 
 ### 2. Use generational `OwnerId` and monotonic `CodeEpoch`
 
@@ -174,7 +179,14 @@ value. It refers to executable behavior only through generational registry IDs.
 
 Handlers, callbacks, factories, and migration functions live in owner/epoch code registries. The UI
 tree, focus/dispatch snapshots, hit-test products, layout/prepaint/paint caches, semantics products,
-scene chunks, queues, and diagnostics retain only code-free data plus stable registry IDs.
+scene chunks, queues, and diagnostics retain only code-free data plus stable registry IDs. Every
+topology-dependent Window product is also tagged with and activated by the single publication head
+defined in ADR 0344; storage ownership does not create an independent current truth.
+
+For UI dispatch, every retained element, mounted hook table, and tree product stores only a
+`HandlerId` plus sealed code-free route, kind, signature, and target metadata. Callback code remains
+in the owner/epoch registry. A concrete UI handler context exists only on the validated invocation
+stack defined by ADR 0341; it is never a retained field or queue payload.
 
 Resolving an ID checks:
 
@@ -182,19 +194,36 @@ Resolving an ID checks:
 - registry slot generation matches;
 - code epoch is current;
 - the requested handler/factory category matches;
-- the target scope/window/entity is still valid.
+- the UI handler kind and typed invocation signature match;
+- the target scope/window/entity is still valid;
+- a Window-bound handler belongs to the current Window publication's immutable membership.
 
 Any mismatch fails closed and records structured diagnostics. It never falls back to an old callback
 or searches a retained subtree for a replacement.
 
+An owned UI invocation message and its typed output/request accumulator are frame-local carriers.
+They are destroyed before dispatch returns and cannot enter a retained queue. Typed action values
+dispatch synchronously to a validated `HandlerId`; the pending `Box<dyn Any>` plus tick-TTL lane is
+deleted. A retained queue, when a workflow genuinely requires one, may contain only an explicitly
+versioned code-free DTO. There is no `CallbackOrHandlerId` transition carrier or callback fallback.
+
 ### 6. Treat frame-local code as an explicit lease
 
 A frame-local advanced Element or RenderOnce carrier that can execute patch-domain code holds a
-`CodeLease` for its owner and epoch. The lease closes when the value is lowered or dropped.
+`CodeLease` for its owner and epoch. A placement render attempt also temporarily pins its owner
+Entity and every source Entity it reads. Those leases close only when the attempt is discarded or
+its complete Window publication has committed and transferred all code-free products.
+
+ADR 0342 freezes the UI-specific carrier shape: advanced Elements and their associated
+`LayoutState`/`PrepaintState` occupy counted frame-arena slots; retained nodes contain sealed
+`ElementRecord`, concrete kernel state, resource handles, and `HandlerId` bindings only. A Canvas
+closure, retained `Widget`, `ManagedSurface` hook, vtable, or erased boundary output cannot cross
+frame publication. A carrier drop panic retains its census blocker and prevents safe-point proof.
 
 Before a live-code safe point, the runtime must:
 
-- finish or abort the current render/layout/prepaint/paint/semantics/present transaction;
+- finish or abort the current complete Window build/publication and
+  render/layout/prepaint/paint/semantics/present transaction;
 - drop all frame-local user values;
 - clear frame arenas and temporary registries;
 - prove the frame-local carrier count is zero.
@@ -377,6 +406,21 @@ reset safety, app-driver execution, cache-root closure retention, and hook-runti
 in metadata. ADRs 0334, 0335, 0337, and 0338 carry their authoring, Extension, patch policy, and host
 aspects.
 
+ADR 0341 amends this ADR with the UI-specific `HandlerId` invocation boundary, concrete context
+lifetime, signature validation, and synchronous typed-payload rule. This ADR remains the owner of
+the registry, owner/epoch census, and the recursive definition of code-free.
+
+ADRs 0342 and 0343 are normative detailed follow-ons for UI frame carriers, sealed retained node
+dispatch, resource release, and virtual-list membership. ADR 0343 preserves only code-free
+virtual-list products and detached subtrees: prepaint invalidates the exact owning placement, while
+row code runs only in normal View rendering. These follow-ons do not replace this ADR's primary
+ownership of code classification, carrier accounting, teardown poison, or old-epoch-zero proof.
+
+ADR 0344 amends the reachability and retirement phases. Candidate Window code is counted and
+reserved before visibility, one Window head activates tree products and handler/dependency
+membership together, old products become stale at that linearization point, and their code carriers
+are destroyed only by deferred retirement. A retirement panic cannot roll back the new head.
+
 It amends:
 
 - ADR 0001: effects and completions become code-free, origin-tagged runtime queues.
@@ -384,18 +428,21 @@ It amends:
   typed state.
 - ADR 0034: timers and frame scheduling remain; timer work is owner/epoch bound and late results
   fail closed.
-- ADR 0141: Canvas is an advanced frame-local Element; retained paint state contains IDs/data only.
+- ADR 0141: Canvas is an advanced frame-local Element; ADR 0342 defines its one-shot phase transfer,
+  sealed retained products, and code-free resource release.
 - ADR 0159: diagnostics add owner/epoch/carrier census, scope/revision, Extension phase, lease, and
   recovery fields while bundles remain code-free.
-- ADRs 0176-0178: liveness, windowed surfaces, and prepaint products remain, but normal membership
-  uses authoritative indexes and retained outputs are code-free.
+- ADRs 0176-0178: liveness, windowed surfaces, and prepaint products remain, but ADR 0343 requires
+  authoritative indexes, code-free outputs, exact-placement invalidation, and row construction only
+  in normal View rendering.
 - ADR 0184: the public execution model converges on owner-bound Task/Subscription with cancellation
   acknowledgement; patchable detach is forbidden.
-- ADR 0224: cached subtree products and observations are code-free and scan-free.
+- ADR 0224: cached subtree products and placement dependency products are code-free and scan-free.
 - ADR 0312: Action IDs may be retained, while typed payloads are owner/epoch carriers with bounded
   lifetime; only kernel data or bytes cross epochs.
 - ADR 0327: named frame phases and boundary products remain; Boundary identity is not Entity
-  identity, and every retained frame product obeys this ADR.
+  identity, every retained frame product obeys this ADR, and ADR 0344 gives all
+  topology-dependent products one Window publication generation.
 
 ## Consequences
 
@@ -449,6 +496,9 @@ The contract is `Partially aligned`. U3 implements the shared ownership kernel, 
 kernel through scoped typed Resources, U5 integrates transactional Extension ownership, and U6
 implements owner-bound asynchronous lifecycles. These units still do not claim a patch coordinator
 or a complete retained-product proof:
+
+No live Window publication artifact, UI-product arena, or deferred publication-retirement
+transaction is part of the current evidence below; ADR 0344 remains `Not implemented`.
 
 - runtime-scoped generational `OwnerId`, monotonic checked `CodeEpoch`, mandatory `CodeOrigin`,
   atomic descendant fencing, and descendants-first owner teardown in

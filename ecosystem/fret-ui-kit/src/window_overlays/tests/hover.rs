@@ -3,8 +3,8 @@ use super::*;
 #[test]
 fn hover_overlay_is_pointer_transparent_while_closing() {
     let window = AppWindowId::default();
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let base_open = app.models_mut().insert(false);
@@ -73,8 +73,8 @@ fn hover_overlay_is_pointer_transparent_while_closing() {
 #[test]
 fn hover_overlay_is_click_through_while_closing() {
     let window = AppWindowId::default();
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let _open = app.models_mut().insert(false);

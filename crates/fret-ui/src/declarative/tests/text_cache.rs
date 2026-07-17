@@ -6,7 +6,7 @@ use std::hash::{Hash, Hasher};
 #[test]
 fn theme_color_change_does_not_reprepare_text_in_paint() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -17,7 +17,8 @@ fn theme_color_change_does_not_reprepare_text_in_paint() {
     let mut services = FakeTextService::default();
 
     // Ensure the theme is stored as a global so we can mutate it between frames.
-    app.set_global(crate::Theme::global(&app).clone());
+    let theme = crate::Theme::global(&app).clone();
+    app.set_global(theme);
 
     let root = render_root(
         &mut ui,
@@ -56,7 +57,7 @@ fn theme_color_change_does_not_reprepare_text_in_paint() {
 #[test]
 fn text_color_prop_changes_are_paint_only_in_declarative_diff() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -149,7 +150,7 @@ fn text_color_prop_changes_are_paint_only_in_declarative_diff() {
 #[test]
 fn stable_unwrapped_text_content_changes_are_paint_only_in_declarative_diff() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -248,7 +249,7 @@ fn stable_unwrapped_text_content_changes_are_paint_only_in_declarative_diff() {
 #[test]
 fn inherited_fixed_line_height_text_content_changes_are_paint_only_in_declarative_diff() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -298,7 +299,7 @@ fn inherited_fixed_line_height_text_content_changes_are_paint_only_in_declarativ
 #[test]
 fn wrapped_text_content_changes_still_invalidate_layout_in_declarative_diff() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -355,7 +356,7 @@ fn wrapped_text_content_changes_still_invalidate_layout_in_declarative_diff() {
 }
 
 fn render_colored_text_diff_root(
-    ui: &mut UiTree<TestHost>,
+    ui: &mut UiTree,
     app: &mut TestHost,
     services: &mut FakeTextService,
     window: AppWindowId,
@@ -393,7 +394,7 @@ fn render_colored_text_diff_root(
 }
 
 fn render_stable_text_content_diff_root(
-    ui: &mut UiTree<TestHost>,
+    ui: &mut UiTree,
     app: &mut TestHost,
     services: &mut FakeTextService,
     window: AppWindowId,
@@ -421,7 +422,7 @@ fn render_stable_text_content_diff_root(
 }
 
 fn render_inherited_stable_text_content_diff_root(
-    ui: &mut UiTree<TestHost>,
+    ui: &mut UiTree,
     app: &mut TestHost,
     services: &mut FakeTextService,
     window: AppWindowId,
@@ -454,7 +455,7 @@ fn render_inherited_stable_text_content_diff_root(
 #[test]
 fn unwrapped_start_clip_text_reuses_prepared_blobs_across_paint_width_changes() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_paint_cache_enabled(false);
@@ -486,7 +487,7 @@ fn unwrapped_start_clip_text_reuses_prepared_blobs_across_paint_width_changes() 
 #[test]
 fn unwrapped_ellipsis_text_reprepares_across_paint_width_changes() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_paint_cache_enabled(false);
@@ -513,7 +514,7 @@ fn unwrapped_ellipsis_text_reprepares_across_paint_width_changes() {
 #[test]
 fn unwrapped_center_aligned_text_reprepares_across_paint_width_changes() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_paint_cache_enabled(false);
@@ -538,7 +539,7 @@ fn unwrapped_center_aligned_text_reprepares_across_paint_width_changes() {
 }
 
 fn render_text_width_cache_root(
-    ui: &mut UiTree<TestHost>,
+    ui: &mut UiTree,
     app: &mut TestHost,
     services: &mut FakeTextService,
     window: AppWindowId,
@@ -602,7 +603,7 @@ fn render_text_width_cache_root(
 }
 
 fn paint_text_width_cache_nodes(
-    ui: &mut UiTree<TestHost>,
+    ui: &mut UiTree,
     app: &mut TestHost,
     services: &mut FakeTextService,
     nodes: &[NodeId; 3],
@@ -873,7 +874,7 @@ impl fret_core::MaterialService for UnderestimatedMeasureTextService {
 #[test]
 fn wrapped_text_paint_width_shrink_reinvalidates_layout_when_height_grows() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_paint_cache_enabled(false);
@@ -950,7 +951,7 @@ fn wrapped_text_paint_width_shrink_reinvalidates_layout_when_height_grows() {
 #[test]
 fn wrapped_text_measure_uses_prepare_metrics_for_startup_layout() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_paint_cache_enabled(false);
@@ -1012,7 +1013,7 @@ fn wrapped_text_measure_uses_prepare_metrics_for_startup_layout() {
 #[test]
 fn wrapped_text_cached_prepared_metrics_reinvalidate_when_bounds_height_shrinks() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_paint_cache_enabled(false);
@@ -1089,7 +1090,7 @@ fn wrapped_text_cached_prepared_metrics_reinvalidate_when_bounds_height_shrinks(
 #[test]
 fn wrapped_text_first_paint_reinvalidates_layout_when_height_grows() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_paint_cache_enabled(false);
@@ -1166,7 +1167,7 @@ fn wrapped_text_first_paint_reinvalidates_layout_when_height_grows() {
 #[test]
 fn theme_color_change_does_not_change_text_input_fingerprints() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -1176,7 +1177,8 @@ fn theme_color_change_does_not_change_text_input_fingerprints() {
     );
     let mut services = FingerprintingServices::default();
 
-    app.set_global(crate::Theme::global(&app).clone());
+    let theme = crate::Theme::global(&app).clone();
+    app.set_global(theme);
 
     let rich_a = fret_core::AttributedText::new(
         std::sync::Arc::<str>::from("styled"),

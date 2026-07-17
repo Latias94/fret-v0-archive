@@ -24,6 +24,7 @@ enum SemanticsRelationScenario {
     SemanticsWrapperRelationsAndFlags,
     TextInputRegionValueAndEditingMetadata,
     PressableCollectionMetadata,
+    DirectAccessibilityHooks,
     SemanticsWrapperLiveAndStructuredMetadata,
     SemanticsWrapperHierarchyMetadata,
     HiddenSubtreePolicy,
@@ -54,7 +55,7 @@ fn observe_case(
 
     let window = AppWindowId::default();
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     ui.set_debug_enabled(true);
 
@@ -92,7 +93,7 @@ fn observe_case(
 }
 
 fn build_scenario(
-    cx: &mut ElementContext<'_, TestHost>,
+    cx: &mut ElementContext<'_>,
     scenario: &SemanticsRelationScenario,
     text_model: fret_runtime::Model<String>,
     focus_element: &Cell<Option<crate::elements::GlobalElementId>>,
@@ -224,14 +225,17 @@ fn build_scenario(
             props.a11y_text_selection = Some((2, 2));
             props.a11y_text_composition = Some((1, 3));
 
-            let region = cx.text_input_region(props, |_cx| Vec::<AnyElement>::new());
+            let region = cx.text_input_region(props, |cx| {
+                cx.text_input_region_on_set_selection(Arc::new(|_action_cx, _anchor, _focus| true));
+                Vec::<AnyElement>::new()
+            });
             focus_element.set(Some(region.id));
             vec![region.attach_semantics(
                 crate::element::SemanticsDecoration::default().test_id("editor-region"),
             )]
         }
         SemanticsRelationScenario::PressableCollectionMetadata => {
-            let option = |cx: &mut ElementContext<'_, TestHost>,
+            let option = |cx: &mut ElementContext<'_>,
                           test_id: &'static str,
                           label: &'static str,
                           pos_in_set: u32,
@@ -277,6 +281,46 @@ fn build_scenario(
                     ]
                 },
             )]
+        }
+        SemanticsRelationScenario::DirectAccessibilityHooks => {
+            let button = cx.pressable(
+                crate::element::PressableProps {
+                    a11y: crate::element::PressableA11y {
+                        label: Some(Arc::from("Direct button")),
+                        test_id: Some(Arc::from("direct-button")),
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                },
+                |cx, _state| {
+                    cx.pressable_on_activate(Arc::new(|_action_cx, _reason| {}));
+                    Vec::new()
+                },
+            );
+            let slider = cx.semantics_with_id(
+                crate::element::SemanticsProps {
+                    role: fret_core::SemanticsRole::Slider,
+                    label: Some(Arc::from("Direct slider")),
+                    test_id: Some(Arc::from("direct-slider")),
+                    value: Some(Arc::from("50")),
+                    numeric_value: Some(50.0),
+                    min_numeric_value: Some(0.0),
+                    max_numeric_value: Some(100.0),
+                    numeric_value_step: Some(1.0),
+                    value_editable: Some(true),
+                    increment_supported: true,
+                    decrement_supported: true,
+                    ..Default::default()
+                },
+                |cx, _id| {
+                    cx.accessibility_on_set_numeric_value(Arc::new(|_action_cx, _value| {}));
+                    cx.accessibility_on_increment(Arc::new(|_action_cx| {}));
+                    cx.accessibility_on_decrement(Arc::new(|_action_cx| {}));
+                    Vec::new()
+                },
+            );
+
+            vec![button, slider]
         }
         SemanticsRelationScenario::SemanticsWrapperLiveAndStructuredMetadata => {
             let live = cx.semantics_with_id(
@@ -394,7 +438,7 @@ fn build_scenario(
 fn observe_relation_targets_detach_reattach() -> Result<ObservedTree, ScenarioObserveError> {
     let window = AppWindowId::default();
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     ui.set_debug_enabled(true);
 
@@ -545,7 +589,7 @@ fn observe_relation_targets_detach_reattach() -> Result<ObservedTree, ScenarioOb
 
 #[allow(clippy::too_many_arguments)]
 fn render_relation_targets_frame(
-    ui: &mut UiTree<TestHost>,
+    ui: &mut UiTree,
     app: &mut TestHost,
     services: &mut FakeTextService,
     window: AppWindowId,
@@ -609,7 +653,7 @@ fn render_relation_targets_frame(
 }
 
 fn capture_semantics_snapshot(
-    ui: &mut UiTree<TestHost>,
+    ui: &mut UiTree,
     app: &mut TestHost,
     services: &mut FakeTextService,
     bounds: Rect,

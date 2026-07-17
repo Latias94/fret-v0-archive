@@ -2,16 +2,16 @@ use std::sync::Arc;
 
 use fret_core::{Color, SemanticsRole};
 use fret_runtime::Model;
-use fret_ui::action::{ActionCx, ActivateReason, OnActivate};
+use fret_ui::ElementContext;
+use fret_ui::action::{ActivateReason, OnActivate};
 use fret_ui::element::{AnyElement, PressableA11y, PressableProps};
-use fret_ui::{ElementContext, UiHost};
 
 use super::super::super::super::{ColorEditAlphaPreview, model::format_hex};
 use super::super::fill::preview_color_for_alpha_visibility;
 use super::cell::{preview_cell_content, preview_cell_layout};
 
-pub(super) fn original_reference_preview_cell<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn original_reference_preview_cell(
+    cx: &mut ElementContext<'_>,
     original: Color,
     model: Model<Color>,
     draft: Model<String>,
@@ -21,22 +21,18 @@ pub(super) fn original_reference_preview_cell<H: UiHost>(
     alpha_preview: ColorEditAlphaPreview,
     test_id: Option<Arc<str>>,
 ) -> AnyElement {
-    let restore: OnActivate =
-        Arc::new(move |host, action_cx: ActionCx, _reason: ActivateReason| {
-            let current = host
-                .models_mut()
-                .get_copied(&model)
-                .unwrap_or(Color::TRANSPARENT);
-            let next = restore_reference_color(original, current, show_alpha);
-            let formatted = format_hex(next, show_alpha);
+    let restore: OnActivate = Arc::new(move |action_cx, _reason: ActivateReason| {
+        let current = action_cx
+            .read_model(&model, |color| *color)
+            .unwrap_or(Color::TRANSPARENT);
+        let next = restore_reference_color(original, current, show_alpha);
+        let formatted = format_hex(next, show_alpha);
 
-            let _ = host.models_mut().update(&model, |color| *color = next);
-            let _ = host
-                .models_mut()
-                .update(&draft, |text| *text = formatted.as_ref().to_string());
-            let _ = host.models_mut().update(&error, |value| *value = None);
-            host.request_redraw(action_cx.window);
-        });
+        let _ = action_cx.update_model(&model, |color| *color = next);
+        let _ = action_cx.update_model(&draft, |text| *text = formatted.as_ref().to_string());
+        let _ = action_cx.update_model(&error, |value| *value = None);
+        action_cx.request_redraw();
+    });
 
     let color = preview_color_for_alpha_visibility(original, show_alpha);
     let mut cell = cx.pressable(

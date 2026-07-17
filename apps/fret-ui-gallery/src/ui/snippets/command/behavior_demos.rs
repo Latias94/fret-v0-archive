@@ -145,16 +145,13 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
         let set_demo_selection = |next: Option<Arc<str>>| {
             let demo_filter_value = demo_filter_value.clone();
             Arc::new(
-                move |host: &mut dyn fret_ui::action::UiActionHost,
-                      action_cx: fret_ui::action::ActionCx,
+                move |host: &mut fret_ui::action::ActionCx<'_>,
                       _reason: fret_ui::action::ActivateReason| {
                     let next = next.clone();
-                    let _ = host
-                        .models_mut()
-                        .update(&demo_filter_value, |current: &mut Option<Arc<str>>| {
+                    let _ = host.update_model(&demo_filter_value, |current: &mut Option<Arc<str>>| {
                             *current = next;
                         });
-                    host.request_redraw(action_cx.window);
+                    host.request_redraw();
                 },
             ) as fret_ui::action::OnActivate
         };

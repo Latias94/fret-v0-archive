@@ -1,8 +1,8 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-use fret_app::App;
 use fret_core::AppWindowId;
+use fret_runtime::Application;
 use serde_json::Value;
 
 #[derive(Debug, Clone)]
@@ -63,8 +63,8 @@ pub struct DevStateService {
     path: Option<PathBuf>,
 }
 
-type DevStateExportFn = dyn Fn(&App) -> DevStateExport + Send + Sync;
-type DevStateImportFn = dyn Fn(&mut App, Value) -> Result<(), String> + Send + Sync;
+type DevStateExportFn = dyn Fn(&Application) -> DevStateExport + Send + Sync;
+type DevStateImportFn = dyn Fn(&mut Application, Value) -> Result<(), String> + Send + Sync;
 
 pub struct DevStateHook {
     key: String,
@@ -83,7 +83,7 @@ impl std::fmt::Debug for DevStateHook {
 impl DevStateHook {
     pub fn new(
         key: impl Into<String>,
-        export: impl Fn(&App) -> DevStateExport + Send + Sync + 'static,
+        export: impl Fn(&Application) -> DevStateExport + Send + Sync + 'static,
     ) -> Self {
         Self {
             key: key.into(),
@@ -94,7 +94,7 @@ impl DevStateHook {
 
     pub fn with_import(
         mut self,
-        import: impl Fn(&mut App, Value) -> Result<(), String> + Send + Sync + 'static,
+        import: impl Fn(&mut Application, Value) -> Result<(), String> + Send + Sync + 'static,
     ) -> Self {
         self.import = Some(Box::new(import));
         self
@@ -111,7 +111,7 @@ impl DevStateHooks {
         self.hooks.push(hook);
     }
 
-    pub fn import_all(app: &mut App) {
+    pub fn import_all(app: &mut Application) {
         if app.global::<DevStateService>().is_none() {
             return;
         }
@@ -145,7 +145,7 @@ impl DevStateHooks {
         });
     }
 
-    pub fn export_all(app: &mut App) {
+    pub fn export_all(app: &mut Application) {
         if app.global::<DevStateService>().is_none() {
             return;
         }

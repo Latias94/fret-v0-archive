@@ -12,7 +12,7 @@ fn icon_button(
     icon_id: &'static str,
     variant: shadcn::ButtonVariant,
     test_id: &'static str,
-) -> impl IntoUiElement<fret_app::App> + use<> {
+) -> impl IntoUiElement + use<> {
     shadcn::Button::new("")
         .a11y_label(icon_id)
         .variant(variant)
@@ -26,7 +26,7 @@ fn item_team(
     cx: &mut AppComponentCx<'_>,
     test_id: &'static str,
     action_test_id: &'static str,
-) -> impl IntoUiElement<fret_app::App> + use<> {
+) -> impl IntoUiElement + use<> {
     let avatars = ui::h_row(|cx| {
         vec![
             shadcn::Avatar::new([shadcn::AvatarFallback::new("CN").into_element(cx)])

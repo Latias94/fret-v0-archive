@@ -17,7 +17,7 @@ use fret_ui::element::{
     PositionStyle, PressableKeyActivation, PressableProps, ScrollAxis, ScrollProps,
     SelectableTextProps, SemanticsDecoration, TextProps,
 };
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 use fret_ui_kit::Space;
 use fret_ui_kit::typography;
 use fret_ui_kit::ui;
@@ -60,8 +60,8 @@ use parse::{
 };
 use theme::MarkdownTheme;
 
-pub(crate) type MarkdownCodeBlockRenderer<H> =
-    for<'a> fn(&mut ElementContext<'a, H>, CodeBlockInfo, &MarkdownComponents<H>) -> AnyElement;
+pub(crate) type MarkdownCodeBlockRenderer =
+    for<'a> fn(&mut ElementContext<'a>, CodeBlockInfo, &MarkdownComponents) -> AnyElement;
 
 #[derive(Debug, Clone)]
 pub struct Markdown {
@@ -76,47 +76,41 @@ impl Markdown {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost + 'static>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         markdown(cx, &self.source)
     }
 
     #[track_caller]
-    pub fn into_element_non_windowed<H: UiHost>(
-        self,
-        cx: &mut ElementContext<'_, H>,
-    ) -> AnyElement {
+    pub fn into_element_non_windowed(self, cx: &mut ElementContext<'_>) -> AnyElement {
         markdown_non_windowed(cx, &self.source)
     }
 
     #[track_caller]
-    pub fn into_element_with<H: UiHost + 'static>(
+    pub fn into_element_with(
         self,
-        cx: &mut ElementContext<'_, H>,
-        components: &MarkdownComponents<H>,
+        cx: &mut ElementContext<'_>,
+        components: &MarkdownComponents,
     ) -> AnyElement {
         markdown_with(cx, &self.source, components)
     }
 
     #[track_caller]
-    pub fn into_element_with_non_windowed<H: UiHost>(
+    pub fn into_element_with_non_windowed(
         self,
-        cx: &mut ElementContext<'_, H>,
-        components: &MarkdownComponents<H>,
+        cx: &mut ElementContext<'_>,
+        components: &MarkdownComponents,
     ) -> AnyElement {
         markdown_with_non_windowed(cx, &self.source, components)
     }
 }
 
 #[track_caller]
-pub fn markdown<H: UiHost + 'static>(cx: &mut ElementContext<'_, H>, source: &str) -> AnyElement {
+pub fn markdown(cx: &mut ElementContext<'_>, source: &str) -> AnyElement {
     markdown_with(cx, source, &MarkdownComponents::default())
 }
 
 #[track_caller]
-pub fn markdown_non_windowed<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-    source: &str,
-) -> AnyElement {
+pub fn markdown_non_windowed(cx: &mut ElementContext<'_>, source: &str) -> AnyElement {
     markdown_with_non_windowed(cx, source, &MarkdownComponents::default())
 }
 
@@ -132,10 +126,10 @@ pub fn mdstream_options_for_markdown() -> mdstream::Options {
     }
 }
 
-fn render_code_block<H: UiHost + 'static>(
-    cx: &mut ElementContext<'_, H>,
+fn render_code_block(
+    cx: &mut ElementContext<'_>,
     info: CodeBlockInfo,
-    components: &MarkdownComponents<H>,
+    components: &MarkdownComponents,
 ) -> AnyElement {
     let theme = Theme::global(&*cx.app).clone();
     let mut options = components.code_block_ui;
@@ -192,10 +186,10 @@ fn render_code_block<H: UiHost + 'static>(
     }
 }
 
-fn render_code_block_non_windowed<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn render_code_block_non_windowed(
+    cx: &mut ElementContext<'_>,
     info: CodeBlockInfo,
-    components: &MarkdownComponents<H>,
+    components: &MarkdownComponents,
 ) -> AnyElement {
     let theme = Theme::global(&*cx.app).clone();
     let mut options = components.code_block_ui;
@@ -254,8 +248,8 @@ fn resolve_code_block_ui(theme: &Theme, options: &mut fret_code_view::CodeBlockU
     }
 }
 
-fn render_thematic_break<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn render_thematic_break(
+    cx: &mut ElementContext<'_>,
     _theme: &Theme,
     markdown_theme: MarkdownTheme,
 ) -> AnyElement {
@@ -278,11 +272,11 @@ fn render_thematic_break<H: UiHost>(
     )
 }
 
-fn render_heading_inline<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn render_heading_inline(
+    cx: &mut ElementContext<'_>,
     theme: &Theme,
     markdown_theme: MarkdownTheme,
-    components: &MarkdownComponents<H>,
+    components: &MarkdownComponents,
     info: HeadingInfo,
     events: &[pulldown_cmark::Event<'static>],
 ) -> AnyElement {
@@ -340,11 +334,11 @@ fn strip_trailing_heading_id_from_inline_pieces(pieces: &mut Vec<InlinePiece>) {
     }
 }
 
-fn render_paragraph_inline<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn render_paragraph_inline(
+    cx: &mut ElementContext<'_>,
     theme: &Theme,
     markdown_theme: MarkdownTheme,
-    components: &MarkdownComponents<H>,
+    components: &MarkdownComponents,
     events: &[pulldown_cmark::Event<'static>],
 ) -> AnyElement {
     let font_size = theme.metric_token("metric.font.size");
@@ -360,11 +354,11 @@ fn render_paragraph_inline<H: UiHost>(
     render_inline_flow_or_rich(cx, theme, markdown_theme, components, base, &pieces)
 }
 
-fn render_inline_flow_or_rich<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn render_inline_flow_or_rich(
+    cx: &mut ElementContext<'_>,
     theme: &Theme,
     markdown_theme: MarkdownTheme,
-    components: &MarkdownComponents<H>,
+    components: &MarkdownComponents,
     base: InlineBaseStyle,
     pieces: &[InlinePiece],
 ) -> AnyElement {
@@ -374,10 +368,10 @@ fn render_inline_flow_or_rich<H: UiHost>(
     render_inline_flow(cx, theme, markdown_theme, components, base, pieces)
 }
 
-fn render_rich_text_inline<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn render_rich_text_inline(
+    cx: &mut ElementContext<'_>,
     markdown_theme: MarkdownTheme,
-    components: &MarkdownComponents<H>,
+    components: &MarkdownComponents,
     base: &InlineBaseStyle,
     pieces: &[InlinePiece],
 ) -> Option<AnyElement> {
@@ -434,14 +428,13 @@ fn render_rich_text_inline<H: UiHost>(
         if let Some(on_link_activate) = on_link_activate {
             cx.selectable_text_on_activate_span_for(
                 id,
-                Arc::new(move |host, action_cx, reason, activation| {
+                Arc::new(move |action_cx, reason, activation| {
                     let display = full_text
                         .get(activation.range.clone())
                         .unwrap_or_default()
                         .trim_end()
                         .to_string();
                     on_link_activate(
-                        host,
                         action_cx,
                         reason,
                         LinkInfo {
@@ -557,11 +550,11 @@ fn inline_pieces_maybe_unwrapped(events: &[pulldown_cmark::Event<'static>]) -> V
     }
 }
 
-fn render_math_block<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn render_math_block(
+    cx: &mut ElementContext<'_>,
     theme: &Theme,
     markdown_theme: MarkdownTheme,
-    components: &MarkdownComponents<H>,
+    components: &MarkdownComponents,
     latex: Arc<str>,
 ) -> AnyElement {
     let latex = Arc::<str>::from(latex.trim().to_string());
@@ -574,8 +567,8 @@ fn render_math_block<H: UiHost>(
 }
 
 #[cfg(feature = "mathjax-svg")]
-fn render_math_block_builtin<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn render_math_block_builtin(
+    cx: &mut ElementContext<'_>,
     theme: &Theme,
     markdown_theme: MarkdownTheme,
     latex: Arc<str>,
@@ -584,8 +577,8 @@ fn render_math_block_builtin<H: UiHost>(
 }
 
 #[cfg(not(feature = "mathjax-svg"))]
-fn render_math_block_builtin<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn render_math_block_builtin(
+    cx: &mut ElementContext<'_>,
     theme: &Theme,
     markdown_theme: MarkdownTheme,
     latex: Arc<str>,
@@ -900,11 +893,11 @@ fn push_inline_text(pieces: &mut Vec<InlinePiece>, text: &str, style: InlineStyl
     });
 }
 
-fn render_inline_flow<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn render_inline_flow(
+    cx: &mut ElementContext<'_>,
     theme: &Theme,
     markdown_theme: MarkdownTheme,
-    components: &MarkdownComponents<H>,
+    components: &MarkdownComponents,
     base: InlineBaseStyle,
     pieces: &[InlinePiece],
 ) -> AnyElement {
@@ -919,11 +912,11 @@ fn render_inline_flow<H: UiHost>(
     )
 }
 
-fn render_inline_flow_with_layout<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn render_inline_flow_with_layout(
+    cx: &mut ElementContext<'_>,
     theme: &Theme,
     markdown_theme: MarkdownTheme,
-    components: &MarkdownComponents<H>,
+    components: &MarkdownComponents,
     base: InlineBaseStyle,
     pieces: &[InlinePiece],
     justify: MainAlign,
@@ -969,11 +962,11 @@ fn render_inline_flow_with_layout<H: UiHost>(
     .into_element(cx)
 }
 
-fn render_inline_line_with_layout<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn render_inline_line_with_layout(
+    cx: &mut ElementContext<'_>,
     theme: &Theme,
     markdown_theme: MarkdownTheme,
-    components: &MarkdownComponents<H>,
+    components: &MarkdownComponents,
     base: &InlineBaseStyle,
     pieces: Vec<InlinePiece>,
     justify: MainAlign,
@@ -995,11 +988,11 @@ fn render_inline_line_with_layout<H: UiHost>(
     })
 }
 
-fn render_inline_token<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn render_inline_token(
+    cx: &mut ElementContext<'_>,
     theme: &Theme,
     markdown_theme: MarkdownTheme,
-    components: &MarkdownComponents<H>,
+    components: &MarkdownComponents,
     base: &InlineBaseStyle,
     piece: InlinePiece,
 ) -> AnyElement {
@@ -1109,10 +1102,9 @@ fn render_inline_token<H: UiHost>(
                 let href = href.clone();
                 let link_text = link_text.clone();
                 let on_link_activate = on_link_activate.clone();
-                cx.pressable_on_activate(Arc::new(move |host, cx, reason| {
+                cx.pressable_on_activate(Arc::new(move |action_cx, reason| {
                     on_link_activate(
-                        host,
-                        cx,
+                        action_cx,
                         reason,
                         LinkInfo {
                             href: href.clone(),
@@ -1155,8 +1147,8 @@ fn render_inline_token<H: UiHost>(
     )
 }
 
-fn render_inline_text_token<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn render_inline_text_token(
+    cx: &mut ElementContext<'_>,
     theme: &Theme,
     font: FontId,
     size: Px,
@@ -1242,11 +1234,11 @@ fn render_inline_text_token<H: UiHost>(
     })
 }
 
-fn render_image_placeholder<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn render_image_placeholder(
+    cx: &mut ElementContext<'_>,
     theme: &Theme,
     markdown_theme: MarkdownTheme,
-    components: &MarkdownComponents<H>,
+    components: &MarkdownComponents,
     info: ImageInfo,
 ) -> AnyElement {
     let label = if info.alt.trim().is_empty() {
@@ -1280,10 +1272,9 @@ fn render_image_placeholder<H: UiHost>(
             let activate_text = link_text.clone();
             let display_text = display_text.clone();
             let on_link_activate = on_link_activate.clone();
-            cx.pressable_on_activate(Arc::new(move |host, cx, reason| {
+            cx.pressable_on_activate(Arc::new(move |action_cx, reason| {
                 on_link_activate(
-                    host,
-                    cx,
+                    action_cx,
                     reason,
                     LinkInfo {
                         href: href.clone(),
@@ -1334,8 +1325,8 @@ fn render_image_placeholder<H: UiHost>(
     })
 }
 
-fn render_inline_math_default<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn render_inline_math_default(
+    cx: &mut ElementContext<'_>,
     theme: &Theme,
     markdown_theme: MarkdownTheme,
     info: InlineMathInfo,
@@ -1348,8 +1339,8 @@ fn render_inline_math_default<H: UiHost>(
 }
 
 #[cfg(feature = "mathjax-svg")]
-fn render_inline_math_builtin<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn render_inline_math_builtin(
+    cx: &mut ElementContext<'_>,
     theme: &Theme,
     markdown_theme: MarkdownTheme,
     info: InlineMathInfo,
@@ -1358,8 +1349,8 @@ fn render_inline_math_builtin<H: UiHost>(
 }
 
 #[cfg(not(feature = "mathjax-svg"))]
-fn render_inline_math_builtin<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn render_inline_math_builtin(
+    cx: &mut ElementContext<'_>,
     theme: &Theme,
     markdown_theme: MarkdownTheme,
     info: InlineMathInfo,

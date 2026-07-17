@@ -30,7 +30,7 @@ fn workspace_shell_demo_keeps_state_only_ownership_explicit() {
         "fn render_ui(",
         "fn handle_command(",
         "fn handle_command_before_ui(",
-        "UiTree<App>",
+        "UiTree",
         "pub struct WorkspaceShellDemoDriver;",
         "pub fn build_fn_driver()",
     ] {

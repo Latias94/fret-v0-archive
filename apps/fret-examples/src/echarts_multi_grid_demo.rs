@@ -1,6 +1,5 @@
 #[cfg(not(target_arch = "wasm32"))]
 use anyhow::Context as _;
-use fret_app::{App, Effect, WindowRequest};
 use fret_core::{AppWindowId, Event};
 #[cfg(not(target_arch = "wasm32"))]
 use fret_launch::run_app;
@@ -8,6 +7,7 @@ use fret_launch::{
     FnDriver, WindowCreateSpec, WinitEventContext, WinitRenderContext, WinitRunnerConfig,
 };
 use fret_runtime::PlatformCapabilities;
+use fret_runtime::{Application, Effect, WindowRequest};
 use fret_ui::UiTree;
 use fret_ui::declarative;
 use fret_ui::element::{
@@ -22,7 +22,7 @@ use delinea::spec::ChartSpec;
 use fret_chart::{ChartCanvasMultiGridBinding, chart_canvas_panel};
 
 pub struct EchartsMultiGridDemoWindowState {
-    ui: UiTree<App>,
+    ui: UiTree,
     root: Option<fret_core::NodeId>,
     chart: ChartCanvasMultiGridBinding,
 }
@@ -31,8 +31,8 @@ pub struct EchartsMultiGridDemoWindowState {
 pub struct EchartsMultiGridDemoDriver;
 
 impl EchartsMultiGridDemoDriver {
-    fn build_ui(app: &mut App, window: AppWindowId) -> EchartsMultiGridDemoWindowState {
-        let mut ui: UiTree<App> = UiTree::new();
+    fn build_ui(app: &mut Application, window: AppWindowId) -> EchartsMultiGridDemoWindowState {
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let (engine, spec, grids) = Self::build_chart();
@@ -131,7 +131,7 @@ fn collect_grids(spec: &ChartSpec) -> Vec<GridId> {
 
 fn create_window_state(
     _driver: &mut EchartsMultiGridDemoDriver,
-    app: &mut App,
+    app: &mut Application,
     window: AppWindowId,
 ) -> EchartsMultiGridDemoWindowState {
     EchartsMultiGridDemoDriver::build_ui(app, window)
@@ -247,7 +247,7 @@ fn render(
 
 fn window_create_spec(
     _driver: &mut EchartsMultiGridDemoDriver,
-    _app: &mut App,
+    _app: &mut Application,
     _request: &fret_app::CreateWindowRequest,
 ) -> Option<WindowCreateSpec> {
     None
@@ -255,7 +255,7 @@ fn window_create_spec(
 
 fn window_created(
     _driver: &mut EchartsMultiGridDemoDriver,
-    _app: &mut App,
+    _app: &mut Application,
     _request: &fret_app::CreateWindowRequest,
     _new_window: AppWindowId,
 ) {
@@ -271,8 +271,8 @@ fn configure_fn_driver_hooks(
     hooks.window_created = Some(window_created);
 }
 
-pub fn build_app() -> App {
-    let mut app = App::new();
+pub fn build_app() -> Application {
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     app
 }

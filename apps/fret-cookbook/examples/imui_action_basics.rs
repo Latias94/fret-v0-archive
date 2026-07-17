@@ -9,6 +9,7 @@ use fret::imui::{
 };
 use fret::semantics::SemanticsRole;
 use fret::style::Space;
+use fret_runtime::Application;
 
 mod act {
     fret::actions!([Inc = "cookbook.imui_action_basics.inc.v1"]);
@@ -32,7 +33,7 @@ struct ImUiActionBasicsView {
 }
 
 impl View for ImUiActionBasicsView {
-    fn init(app: &mut App, _window: WindowId) -> Self {
+    fn init(app: &mut Application, _window: WindowId) -> Self {
         let filter_text = app.local_state(String::from("Actions"));
         let snapshot_text = app.local_state(String::from("Read-only action snapshot"));
 
@@ -64,7 +65,7 @@ impl View for ImUiActionBasicsView {
                 true
             });
 
-        ui::v_flex(|cx| {
+        let root = ui::v_flex(|cx| {
             let imui_panel = ui::v_flex(|cx| {
                 imui_in(cx, |ui| {
                     ui.text("IMUI");
@@ -133,9 +134,9 @@ impl View for ImUiActionBasicsView {
         })
         .size_full()
         .gap(Space::N4)
-        .test_id(TEST_ID_ROOT)
-        .into_element_in(cx)
-        .into()
+        .test_id(TEST_ID_ROOT);
+
+        ui::single(cx, root)
     }
 }
 

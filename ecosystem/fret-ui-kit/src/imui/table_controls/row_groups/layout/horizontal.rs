@@ -4,10 +4,10 @@ use fret_core::Px;
 use fret_ui::element::{
     AnyElement, CrossAlign, FlexProps, LayoutStyle, MainAlign, SpacingEdges, SpacingLength,
 };
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 
-pub(super) fn table_h_flex<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn table_h_flex(
+    cx: &mut ElementContext<'_>,
     children: Vec<AnyElement>,
     gap: crate::MetricRef,
     layout: LayoutStyle,

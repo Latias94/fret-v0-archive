@@ -23,7 +23,7 @@ use fret_ui::element::{
     SemanticsProps, SvgIconProps, TextProps, VisualTransformProps,
 };
 use fret_ui::elements::{ElementContext, GlobalElementId};
-use fret_ui::{Invalidation, Theme, UiHost};
+use fret_ui::{Invalidation, Theme};
 use fret_ui_kit::declarative::controllable_state;
 use fret_ui_kit::primitives::popper_content;
 use fret_ui_kit::typography::{self, TextIntent};
@@ -371,8 +371,8 @@ impl Select {
     ///
     /// When `selected_value` is `None`, the value model is stored at the root call site and
     /// initialized from `default_selected_value`.
-    pub fn new_controllable<H: UiHost>(
-        cx: &mut ElementContext<'_, H>,
+    pub fn new_controllable(
+        cx: &mut ElementContext<'_>,
         selected_value: Option<Model<Option<Arc<str>>>>,
         default_selected_value: Option<Arc<str>>,
     ) -> Self {
@@ -384,7 +384,7 @@ impl Select {
     }
 
     /// Default teaching-surface constructor for a select that owns its committed value model.
-    pub fn uncontrolled<H: UiHost>(cx: &mut ElementContext<'_, H>) -> Self {
+    pub fn uncontrolled(cx: &mut ElementContext<'_>) -> Self {
         Self::new_controllable(cx, None, None)
     }
 
@@ -478,7 +478,7 @@ impl Select {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         select_into_element(cx, self)
     }
 }
@@ -494,7 +494,7 @@ struct SelectRuntimeModels {
 }
 
 #[track_caller]
-fn select_runtime_models<H: UiHost>(cx: &mut ElementContext<'_, H>) -> SelectRuntimeModels {
+fn select_runtime_models(cx: &mut ElementContext<'_>) -> SelectRuntimeModels {
     SelectRuntimeModels {
         open: cx.local_model(|| false),
         scroll_handle: cx.slot_state(fret_ui::scroll::ScrollHandle::default, |h| h.clone()),
@@ -512,7 +512,7 @@ fn select_runtime_models<H: UiHost>(cx: &mut ElementContext<'_, H>) -> SelectRun
     }
 }
 
-fn select_into_element<H: UiHost>(cx: &mut ElementContext<'_, H>, select: Select) -> AnyElement {
+fn select_into_element(cx: &mut ElementContext<'_>, select: Select) -> AnyElement {
     cx.scope(|cx| {
         let Select {
             model,
@@ -752,8 +752,8 @@ struct SelectTriggerOutput {
     anchor_id: GlobalElementId,
 }
 
-fn select_trigger_element<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn select_trigger_element(
+    cx: &mut ElementContext<'_>,
     variant: SelectVariant,
     disabled: bool,
     error: bool,
@@ -811,12 +811,12 @@ fn select_trigger_element<H: UiHost>(
 
         let toggle_open = open_model.clone();
         let enabled_for_toggle = enabled;
-        cx.pressable_on_activate(Arc::new(move |host, action_cx, _reason| {
+        cx.pressable_on_activate(Arc::new(move |action_cx, _reason| {
             if !enabled_for_toggle {
                 return;
             }
-            let _ = host.models_mut().update(&toggle_open, |v| *v = !*v);
-            host.request_redraw(action_cx.window);
+            let _ = action_cx.update_model(&toggle_open, |v| *v = !*v);
+            action_cx.request_redraw();
         }));
 
         let enabled_for_key = enabled;
@@ -824,7 +824,7 @@ fn select_trigger_element<H: UiHost>(
         let toggle_open_on_key = open_model.clone();
         cx.key_add_on_key_down_for(
             pressable_id,
-            Arc::new(move |host, action_cx, down| {
+            Arc::new(move |action_cx, down| {
                 if !enabled_for_key {
                     return false;
                 }
@@ -832,17 +832,15 @@ fn select_trigger_element<H: UiHost>(
                 match down.key {
                     KeyCode::ArrowDown | KeyCode::ArrowUp => {
                         if !open_for_key {
-                            let _ = host.models_mut().update(&toggle_open_on_key, |v| *v = true);
-                            host.request_redraw(action_cx.window);
+                            let _ = action_cx.update_model(&toggle_open_on_key, |v| *v = true);
+                            action_cx.request_redraw();
                         }
                         true
                     }
                     KeyCode::Escape => {
                         if open_for_key {
-                            let _ = host
-                                .models_mut()
-                                .update(&toggle_open_on_key, |v| *v = false);
-                            host.request_redraw(action_cx.window);
+                            let _ = action_cx.update_model(&toggle_open_on_key, |v| *v = false);
+                            action_cx.request_redraw();
                             true
                         } else {
                             false
@@ -1031,7 +1029,7 @@ fn select_trigger_element<H: UiHost>(
             props.layout.size.width = Length::Fill;
             props.layout.size.height = Length::Fill;
             cx.pointer_region(props, |cx| {
-                cx.pointer_region_on_pointer_down(Arc::new(|_host, _cx, _down| false));
+                cx.pointer_region_on_pointer_down(Arc::new(|_action_cx, _down| false));
 
                 let now_frame = cx.frame_id.0;
                 let (state_layer_color, hover_opacity) = hover_state_layer;
@@ -1357,8 +1355,8 @@ fn select_trigger_element<H: UiHost>(
     SelectTriggerOutput { element, anchor_id }
 }
 
-fn chevron_down_icon<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn chevron_down_icon(
+    cx: &mut ElementContext<'_>,
     color: Color,
     opacity: f32,
     size: Px,
@@ -1374,8 +1372,8 @@ fn chevron_down_icon<H: UiHost>(
     cx.svg_icon_props(props)
 }
 
-fn select_trigger_icon<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn select_trigger_icon(
+    cx: &mut ElementContext<'_>,
     icon: &IconId,
     color: Color,
     opacity: f32,
@@ -1392,8 +1390,8 @@ fn select_trigger_icon<H: UiHost>(
     cx.svg_icon_props(props)
 }
 
-fn chevron_down_icon_rotated<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn chevron_down_icon_rotated(
+    cx: &mut ElementContext<'_>,
     color: Color,
     opacity: f32,
     size: Px,
@@ -1417,8 +1415,8 @@ fn chevron_down_icon_rotated<H: UiHost>(
     )
 }
 
-fn select_menu_item_icon<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn select_menu_item_icon(
+    cx: &mut ElementContext<'_>,
     icon: &IconId,
     color: Color,
     size: Px,
@@ -1433,8 +1431,8 @@ fn select_menu_item_icon<H: UiHost>(
     cx.svg_icon_props(props)
 }
 
-fn select_menu_item_icon_slot<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn select_menu_item_icon_slot(
+    cx: &mut ElementContext<'_>,
     icon: &IconId,
     color: Color,
     size: Px,
@@ -1460,8 +1458,8 @@ struct SelectChevronRuntime {
     anim: SpringAnimator,
 }
 
-fn select_trigger_label<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn select_trigger_label(
+    cx: &mut ElementContext<'_>,
     variant: SelectVariant,
     states: WidgetStates,
     style_override: &SelectStyle,
@@ -1509,8 +1507,8 @@ fn select_trigger_label<H: UiHost>(
     )
 }
 
-fn select_supporting_text<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn select_supporting_text(
+    cx: &mut ElementContext<'_>,
     variant: SelectVariant,
     states: WidgetStates,
     style_override: &SelectStyle,
@@ -1571,8 +1569,8 @@ fn select_item_typeahead_text(item: &SelectItem) -> Arc<str> {
         .unwrap_or_else(|| item.label.clone())
 }
 
-fn estimate_select_menu_content_width<H: UiHost>(
-    cx: &ElementContext<'_, H>,
+fn estimate_select_menu_content_width(
+    cx: &ElementContext<'_>,
     variant: SelectVariant,
     items: &[SelectItem],
 ) -> Px {
@@ -1637,8 +1635,8 @@ fn estimate_select_menu_content_width<H: UiHost>(
 #[cfg(test)]
 mod item_text_tests {
     use super::*;
-    use fret_app::App;
     use fret_core::{LayoutDirection, Point, Px, Rect, Size};
+    use fret_runtime::Application;
     use fret_ui::element::{ElementKind, Length, TextProps};
 
     fn bounds() -> Rect {
@@ -1667,7 +1665,7 @@ mod item_text_tests {
         }
     }
 
-    fn apply_test_theme(app: &mut App) {
+    fn apply_test_theme(app: &mut Application) {
         let cfg =
             crate::tokens::v30::theme_config(crate::tokens::v30::TypographyOptions::default());
         Theme::with_global_mut(app, |theme| theme.apply_config(&cfg));
@@ -1724,7 +1722,7 @@ mod item_text_tests {
     #[test]
     fn select_trigger_value_can_truncate_within_trigger_row() {
         let window = fret_core::AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let selected_value = Arc::<str>::from("selected");
         let selected_label = Arc::<str>::from(
             "A very long select value that should truncate inside the trigger row",
@@ -1753,7 +1751,7 @@ mod item_text_tests {
     #[test]
     fn select_menu_item_labels_can_shrink_within_listbox_rows() {
         let window = fret_core::AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let label = Arc::<str>::from(
             "A very long select menu item label that should shrink between the icon slots",
         );
@@ -1802,7 +1800,7 @@ mod item_text_tests {
     #[test]
     fn select_menu_selected_item_uses_selected_content_colors() {
         let window = fret_core::AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_test_theme(&mut app);
 
         let selected_value = Arc::<str>::from("beta");
@@ -1865,7 +1863,7 @@ mod item_text_tests {
     #[test]
     fn select_menu_item_supporting_text_can_shrink_within_two_line_rows() {
         let window = fret_core::AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let label = Arc::<str>::from(
             "A very long select menu headline that should shrink within the two-line body slot",
         );
@@ -1938,8 +1936,8 @@ mod item_text_tests {
 #[cfg(test)]
 mod controllable_state_tests {
     use super::*;
-    use fret_app::App;
     use fret_core::{AppWindowId, Point, Rect, Size};
+    use fret_runtime::Application;
     use fret_ui::elements::with_element_cx;
     use fret_ui_kit::declarative::model_watch::ModelWatchExt as _;
 
@@ -1953,7 +1951,7 @@ mod controllable_state_tests {
     #[test]
     fn select_new_controllable_uses_controlled_value_when_provided() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let controlled_selected = app.models_mut().insert(Some(Arc::<str>::from("beta")));
 
         with_element_cx(
@@ -1971,7 +1969,7 @@ mod controllable_state_tests {
     #[test]
     fn select_new_controllable_applies_default_selected_value() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         with_element_cx(
             &mut app,
@@ -1993,7 +1991,7 @@ mod controllable_state_tests {
     #[test]
     fn select_uncontrolled_multiple_instances_do_not_share_value_models() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         with_element_cx(
             &mut app,
@@ -2009,8 +2007,8 @@ mod controllable_state_tests {
     }
 }
 
-fn select_listbox_panel<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn select_listbox_panel(
+    cx: &mut ElementContext<'_>,
     variant: SelectVariant,
     model: Model<Option<Arc<str>>>,
     open: Model<bool>,
@@ -2163,7 +2161,7 @@ fn select_listbox_panel<H: UiHost>(
                     },
                     move |cx| {
                         vec![cx.roving_flex(roving, move |cx| {
-                            cx.roving_on_navigate(Arc::new(|_host, _cx, it| {
+                            cx.roving_on_navigate(Arc::new(|_action_cx, it| {
                                 use fret_ui::action::RovingNavigateResult;
 
                                 let is_disabled = |idx: usize| -> bool {
@@ -2274,8 +2272,8 @@ fn select_listbox_panel<H: UiHost>(
     })
 }
 
-fn select_list_item<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn select_list_item(
+    cx: &mut ElementContext<'_>,
     variant: SelectVariant,
     item: SelectItem,
     two_line: bool,
@@ -2331,15 +2329,14 @@ fn select_list_item<H: UiHost>(
         let open_for_close = open.clone();
         let value_for_select = item.value.clone();
         let enabled_for_select = enabled;
-        cx.pressable_on_activate(Arc::new(move |host, action_cx, _reason| {
+        cx.pressable_on_activate(Arc::new(move |action_cx, _reason| {
             if !enabled_for_select {
                 return;
             }
-            let _ = host
-                .models_mut()
-                .update(&model_for_select, |v| *v = Some(value_for_select.clone()));
-            let _ = host.models_mut().update(&open_for_close, |v| *v = false);
-            host.request_redraw(action_cx.window);
+            let _ =
+                action_cx.update_model(&model_for_select, |v| *v = Some(value_for_select.clone()));
+            let _ = action_cx.update_model(&open_for_close, |v| *v = false);
+            action_cx.request_redraw();
         }));
 
         let pressable_props = PressableProps {
@@ -2365,7 +2362,7 @@ fn select_list_item<H: UiHost>(
             props.layout.size.width = Length::Fill;
             props.layout.size.height = Length::Fill;
             cx.pointer_region(props, |cx| {
-                cx.pointer_region_on_pointer_down(Arc::new(|_host, _cx, _down| false));
+                cx.pointer_region_on_pointer_down(Arc::new(|_action_cx, _down| false));
 
                 let now_frame = cx.frame_id.0;
                 let supporting_text = item.supporting_text.clone();
@@ -2557,7 +2554,7 @@ fn select_list_item<H: UiHost>(
                 }
                 .into();
 
-                let chrome = cx.container(chrome, move |cx| {
+                let mut chrome = cx.container(chrome, move |cx| {
                     vec![
                         cx.flex(row, move |cx| {
                             let body_slot = if has_secondary_text {
@@ -2723,11 +2720,10 @@ fn select_list_item<H: UiHost>(
                 }
                 .into();
 
-                let mut chrome_shell = cx.flex(inset, move |_cx| vec![chrome]);
                 if let Some(test_id) = chrome_test_id.clone() {
-                    chrome_shell = chrome_shell.test_id(test_id);
+                    chrome = chrome.test_id(test_id);
                 }
-                vec![chrome_shell]
+                vec![cx.flex(inset, move |_cx| vec![chrome])]
             })
         });
 

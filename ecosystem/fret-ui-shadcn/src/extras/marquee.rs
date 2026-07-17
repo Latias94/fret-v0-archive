@@ -4,7 +4,7 @@ use fret_core::{Point, Px, SemanticsRole, Transform2D};
 use fret_ui::element::{
     AnyElement, HoverRegionProps, LayoutQueryRegionProps, VisualTransformProps,
 };
-use fret_ui::{ElementContext, Invalidation, Theme, UiHost};
+use fret_ui::{ElementContext, Invalidation, Theme};
 use fret_ui_kit::declarative::motion;
 use fret_ui_kit::declarative::scheduling;
 use fret_ui_kit::declarative::style as decl_style;
@@ -126,7 +126,7 @@ impl Marquee {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         cx.scope(|cx| {
             let theme = Theme::global(&*cx.app).snapshot();
 
@@ -192,7 +192,7 @@ impl Marquee {
                         viewport_width,
                     );
 
-                    let build_inner = move |cx: &mut ElementContext<'_, H>, paused: bool| {
+                    let build_inner = move |cx: &mut ElementContext<'_>, paused: bool| {
                         let reduced_motion = fret_ui_kit::declarative::prefers_reduced_motion(
                             cx,
                             Invalidation::Paint,
@@ -301,11 +301,7 @@ fn marquee_default_cycle_width_px(
         .unwrap_or(viewport_width)
 }
 
-fn build_track<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-    items: &[Arc<str>],
-    gap: Space,
-) -> AnyElement {
+fn build_track(cx: &mut ElementContext<'_>, items: &[Arc<str>], gap: Space) -> AnyElement {
     ui::h_row(|cx| {
         items
             .iter()

@@ -6,7 +6,7 @@ use fret_ui::element::{
     AnyElement, ColumnProps, ContainerProps, CrossAlign, Length, PointerRegionProps,
     PressableProps, SemanticsProps, SpacingEdges, SpacingLength, TextProps,
 };
-use fret_ui::{ElementContext, GlobalElementId, UiHost};
+use fret_ui::{ElementContext, GlobalElementId};
 
 use crate::interaction::NodeGraphConnectionMode;
 use crate::ui::NodeGraphStyle;
@@ -30,8 +30,8 @@ pub(super) struct NodeGraphControlsOverlayElementProps {
     pub(super) focus_target: Option<GlobalElementId>,
 }
 
-pub(super) fn node_graph_controls_overlay_element<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn node_graph_controls_overlay_element(
+    cx: &mut ElementContext<'_>,
     props: NodeGraphControlsOverlayElementProps,
 ) -> AnyElement {
     let panel = controls_panel_size(&props.style);
@@ -54,14 +54,13 @@ pub(super) fn node_graph_controls_overlay_element<H: UiHost>(
             let key_interaction = interaction.clone();
             cx.key_on_key_down_for(
                 controls_root,
-                Arc::new(move |host, action_cx, down| {
+                Arc::new(move |action_cx, down| {
                     let mut plan = ControlsKeyboardInteractionPlan::Ignore;
-                    let updated = host
-                        .models_mut()
-                        .update(&key_interaction, |state| {
+                    let updated = action_cx
+                        .update_model(&key_interaction, |state| {
                             plan = plan_controls_keyboard_interaction(state, down.key);
                         })
-                        .is_ok();
+                        .is_some();
                     if !updated {
                         return false;
                     }
@@ -69,7 +68,7 @@ pub(super) fn node_graph_controls_overlay_element<H: UiHost>(
                     match plan {
                         ControlsKeyboardInteractionPlan::Ignore => false,
                         ControlsKeyboardInteractionPlan::Select { finish_event, .. } => {
-                            host.notify(action_cx);
+                            action_cx.notify();
                             finish_event
                         }
                         ControlsKeyboardInteractionPlan::Activate {
@@ -77,21 +76,20 @@ pub(super) fn node_graph_controls_overlay_element<H: UiHost>(
                             finish_event,
                         } => {
                             dispatch_controls_button(
-                                host,
                                 action_cx,
                                 &key_bindings,
                                 button,
                                 focus_target,
                                 fret_ui::action::ActivateReason::Keyboard,
                             );
-                            host.notify(action_cx);
+                            action_cx.notify();
                             finish_event
                         }
                         ControlsKeyboardInteractionPlan::FocusCanvas { finish_event } => {
                             if let Some(focus_target) = focus_target {
-                                host.request_focus(focus_target);
+                                action_cx.request_focus(focus_target);
                             }
-                            host.notify(action_cx);
+                            action_cx.notify();
                             finish_event
                         }
                     }
@@ -99,7 +97,7 @@ pub(super) fn node_graph_controls_overlay_element<H: UiHost>(
             );
 
             vec![cx.pointer_region(PointerRegionProps::default(), move |cx| {
-                cx.pointer_region_on_pointer_down(Arc::new(move |host, action_cx, down| {
+                cx.pointer_region_on_pointer_down(Arc::new(move |action_cx, down| {
                     let Some(plan) = plan_controls_declarative_panel_pointer_down(
                         down.button,
                         down.hit_is_pressable,
@@ -108,13 +106,13 @@ pub(super) fn node_graph_controls_overlay_element<H: UiHost>(
                     };
 
                     if plan.request_focus {
-                        host.request_focus(controls_root);
+                        action_cx.request_focus(controls_root);
                     }
                     if plan.capture_pointer {
-                        host.capture_pointer();
+                        action_cx.capture_pointer();
                     }
                     if plan.repaint {
-                        host.request_redraw(action_cx.window);
+                        action_cx.request_redraw();
                     }
                     plan.stop_propagation
                 }));
@@ -158,20 +156,19 @@ fn controls_semantics_props(active: ControlsButton) -> SemanticsProps {
 }
 
 fn dispatch_controls_button(
-    host: &mut dyn fret_ui::action::UiFocusActionHost,
-    action_cx: fret_ui::action::ActionCx,
+    action_cx: &mut fret_ui::action::FocusActionCx<'_>,
     bindings: &NodeGraphControlsBindings,
     button: ControlsButton,
     focus_target: Option<GlobalElementId>,
     reason: fret_ui::action::ActivateReason,
 ) {
     if let Some(focus_target) = focus_target {
-        host.request_focus(focus_target);
+        action_cx.request_focus(focus_target);
     }
 
     if let Some(command_id) = resolve_controls_command_id(bindings, button) {
-        host.record_pending_command_dispatch_source(action_cx, &command_id, reason);
-        host.dispatch_command(Some(action_cx.window), command_id);
+        action_cx.record_pending_command_dispatch_source(&command_id, reason);
+        action_cx.dispatch_command(command_id, reason);
     }
 }
 
@@ -197,8 +194,8 @@ fn column_for_style(style: &NodeGraphStyle) -> ColumnProps {
     props
 }
 
-fn control_button<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn control_button(
+    cx: &mut ElementContext<'_>,
     style: &NodeGraphStyle,
     bindings: &NodeGraphControlsBindings,
     connection_mode: NodeGraphConnectionMode,
@@ -218,29 +215,28 @@ fn control_button<H: UiHost>(
 
     cx.pressable(props, move |cx, _state| {
         let pointer_interaction = interaction.clone();
-        cx.pressable_on_pointer_down(Arc::new(move |host, action_cx, down| {
-            let _ = host.models_mut().update(&pointer_interaction, |state| {
+        cx.pressable_on_pointer_down(Arc::new(move |action_cx, down| {
+            let _ = action_cx.update_model(&pointer_interaction, |state| {
                 let _ = plan_controls_pointer_down_interaction(state, down.button, Some(button));
             });
-            host.request_focus(controls_root);
-            host.notify(action_cx);
+            action_cx.request_focus(controls_root);
+            action_cx.notify();
             PressablePointerDownResult::Continue
         }));
 
         if let Some(command_id) = command_id.clone() {
             let activate_interaction = interaction.clone();
-            cx.pressable_on_activate(Arc::new(move |host, action_cx, reason| {
-                let _ = host
-                    .models_mut()
-                    .update(&activate_interaction, ControlsInteractionState::clear);
-                host.record_pending_command_dispatch_source(action_cx, &command_id, reason);
-                host.dispatch_command(Some(action_cx.window), command_id.clone());
-                host.notify(action_cx);
+            cx.pressable_on_activate(Arc::new(move |action_cx, reason| {
+                let _ =
+                    action_cx.update_model(&activate_interaction, ControlsInteractionState::clear);
+                action_cx.record_pending_command_dispatch_source(&command_id, reason);
+                action_cx.dispatch_command(command_id.clone(), reason);
+                action_cx.notify();
             }));
         }
         if let Some(focus_target) = focus_target {
-            cx.pressable_on_activate_focus(Arc::new(move |host, _action_cx, _reason| {
-                host.request_focus(focus_target);
+            cx.pressable_on_activate_focus(Arc::new(move |action_cx, _reason| {
+                action_cx.request_focus(focus_target);
             }));
         }
 
@@ -277,8 +273,6 @@ fn controls_button_test_id(button: ControlsButton) -> &'static str {
 
 #[cfg(test)]
 mod tests {
-    use std::any::{Any, TypeId};
-    use std::collections::HashMap;
     use std::sync::Arc;
 
     use fret_core::{
@@ -287,12 +281,7 @@ mod tests {
         Point, PointerId, PointerType, Px, Rect, SemanticsRole, SvgId, SvgService, TextConstraints,
         TextMetrics, TextService,
     };
-    use fret_runtime::{
-        ClipboardToken, CommandId, CommandMeta, CommandRegistry, CommandScope, CommandsHost,
-        DragHost, DragKindId, DragSession, Effect, EffectSink, FrameId, GlobalsHost,
-        ImageUploadToken, Model, ModelHost, ModelId, ModelStore, ModelsHost, ShareSheetToken,
-        TickId, TimeHost, TimerToken,
-    };
+    use fret_runtime::{CommandId, CommandMeta, CommandScope, Effect, Model};
     use fret_ui::GlobalElementId;
     use fret_ui::element::{ContainerProps, ElementKind, Length, StackProps};
 
@@ -307,110 +296,7 @@ mod tests {
     };
     use crate::ui::style::NodeGraphStyle;
 
-    #[derive(Default)]
-    struct TestUiHost {
-        globals: HashMap<TypeId, Box<dyn Any>>,
-        models: ModelStore,
-        commands: CommandRegistry,
-        effects: Vec<Effect>,
-        tick_id: TickId,
-        frame_id: FrameId,
-        next_timer_token: u64,
-        next_clipboard_token: u64,
-        next_share_sheet_token: u64,
-        next_image_upload_token: u64,
-    }
-
-    impl GlobalsHost for TestUiHost {
-        fn set_global<T: Any>(&mut self, value: T) {
-            self.globals.insert(TypeId::of::<T>(), Box::new(value));
-        }
-
-        fn global<T: Any>(&self) -> Option<&T> {
-            self.globals
-                .get(&TypeId::of::<T>())
-                .and_then(|v| v.downcast_ref::<T>())
-        }
-
-        fn with_global_mut<T: Any, R>(
-            &mut self,
-            init: impl FnOnce() -> T,
-            f: impl FnOnce(&mut T, &mut Self) -> R,
-        ) -> R {
-            let type_id = TypeId::of::<T>();
-            let existing = self.globals.remove(&type_id);
-            let mut value = existing
-                .and_then(|v| v.downcast::<T>().ok().map(|v| *v))
-                .unwrap_or_else(init);
-            let out = f(&mut value, self);
-            self.globals.insert(type_id, Box::new(value));
-            out
-        }
-    }
-
-    impl ModelHost for TestUiHost {
-        fn models(&self) -> &ModelStore {
-            &self.models
-        }
-
-        fn models_mut(&mut self) -> &mut ModelStore {
-            &mut self.models
-        }
-    }
-
-    impl ModelsHost for TestUiHost {
-        fn take_changed_models(&mut self) -> Vec<ModelId> {
-            Vec::new()
-        }
-    }
-
-    impl CommandsHost for TestUiHost {
-        fn commands(&self) -> &CommandRegistry {
-            &self.commands
-        }
-    }
-
-    impl EffectSink for TestUiHost {
-        fn request_redraw(&mut self, _window: AppWindowId) {}
-
-        fn push_effect(&mut self, effect: Effect) {
-            self.effects.push(effect);
-        }
-    }
-
-    impl TimeHost for TestUiHost {
-        fn tick_id(&self) -> TickId {
-            self.tick_id
-        }
-
-        fn frame_id(&self) -> FrameId {
-            self.frame_id
-        }
-
-        fn next_timer_token(&mut self) -> TimerToken {
-            let out = TimerToken(self.next_timer_token);
-            self.next_timer_token = self.next_timer_token.saturating_add(1);
-            out
-        }
-
-        fn next_clipboard_token(&mut self) -> ClipboardToken {
-            let out = ClipboardToken(self.next_clipboard_token);
-            self.next_clipboard_token = self.next_clipboard_token.saturating_add(1);
-            out
-        }
-
-        fn next_share_sheet_token(&mut self) -> ShareSheetToken {
-            let out = ShareSheetToken(self.next_share_sheet_token);
-            self.next_share_sheet_token = self.next_share_sheet_token.saturating_add(1);
-            out
-        }
-
-        fn next_image_upload_token(&mut self) -> ImageUploadToken {
-            let out = ImageUploadToken(self.next_image_upload_token);
-            self.next_image_upload_token = self.next_image_upload_token.saturating_add(1);
-            out
-        }
-    }
+    type TestApp = fret_runtime::Application;
 
     #[derive(Default)]
     struct FakeUiServices;
@@ -469,62 +355,12 @@ mod tests {
         }
     }
 
-    impl DragHost for TestUiHost {
-        fn drag(&self, _pointer_id: PointerId) -> Option<&DragSession> {
-            None
-        }
-
-        fn drag_mut(&mut self, _pointer_id: PointerId) -> Option<&mut DragSession> {
-            None
-        }
-
-        fn cancel_drag(&mut self, _pointer_id: PointerId) {}
-
-        fn any_drag_session(&self, _predicate: impl FnMut(&DragSession) -> bool) -> bool {
-            false
-        }
-
-        fn find_drag_pointer_id(
-            &self,
-            _predicate: impl FnMut(&DragSession) -> bool,
-        ) -> Option<PointerId> {
-            None
-        }
-
-        fn cancel_drag_sessions(
-            &mut self,
-            _predicate: impl FnMut(&DragSession) -> bool,
-        ) -> Vec<PointerId> {
-            Vec::new()
-        }
-
-        fn begin_drag_with_kind<T: Any>(
-            &mut self,
-            _pointer_id: PointerId,
-            _kind: DragKindId,
-            _source_window: AppWindowId,
-            _start: Point,
-            _payload: T,
-        ) {
-        }
-
-        fn begin_cross_window_drag_with_kind<T: Any>(
-            &mut self,
-            _pointer_id: PointerId,
-            _kind: DragKindId,
-            _source_window: AppWindowId,
-            _start: Point,
-            _payload: T,
-        ) {
-        }
-    }
-
     fn render_controls(
         style: NodeGraphStyle,
         bindings: NodeGraphControlsBindings,
         mode: NodeGraphConnectionMode,
     ) -> fret_ui::element::AnyElement {
-        let mut host = TestUiHost::default();
+        let mut host = TestApp::default();
         let mut runtime = fret_ui::ElementRuntime::new();
         let window = AppWindowId::default();
         let bounds = Rect::new(
@@ -657,8 +493,8 @@ mod tests {
 
     #[test]
     fn controls_declarative_activation_dispatches_commands_and_honors_disabled_bindings() {
-        let mut host = TestUiHost::default();
-        let mut ui = fret_ui::UiTree::<TestUiHost>::new();
+        let mut host = TestApp::default();
+        let mut ui = fret_ui::UiTree::new();
         let mut services = FakeUiServices;
         let window = AppWindowId::default();
         ui.set_window(window);
@@ -700,8 +536,9 @@ mod tests {
         let column = ui.children(panel)[0];
         let zoom_in = ui.children(column)[1];
         click_node(&mut ui, &mut host, &mut services, zoom_in);
+        let effects = host.flush_effects();
         assert!(
-            host.effects.iter().any(|effect| {
+            effects.iter().any(|effect| {
                 matches!(
                     effect,
                     Effect::Command { window: effect_window, command }
@@ -711,23 +548,22 @@ mod tests {
             "custom zoom-in command should dispatch from the declarative controls pressable"
         );
 
-        host.effects.clear();
         let zoom_out = ui.children(column)[2];
         click_node(&mut ui, &mut host, &mut services, zoom_out);
+        let effects = host.flush_effects();
         assert!(
-            !host
-                .effects
+            !effects
                 .iter()
                 .any(|effect| matches!(effect, Effect::Command { .. })),
             "disabled controls binding should suppress declarative command activation: {:?}",
-            host.effects
+            effects
         );
     }
 
     #[test]
     fn controls_declarative_button_pointer_up_completes_capture_focus_and_command_dispatch() {
-        let mut host = TestUiHost::default();
-        let mut ui = fret_ui::UiTree::<TestUiHost>::new();
+        let mut host = TestApp::default();
+        let mut ui = fret_ui::UiTree::new();
         let mut services = FakeUiServices;
         let window = AppWindowId::default();
         ui.set_window(window);
@@ -777,13 +613,13 @@ mod tests {
             Some(zoom_in),
             "controls pressable should capture pointer on button down"
         );
+        let effects = host.flush_effects();
         assert!(
-            !host
-                .effects
+            !effects
                 .iter()
                 .any(|effect| matches!(effect, Effect::Command { .. })),
             "controls command should wait for pointer-up completion: {:?}",
-            host.effects
+            effects
         );
 
         dispatch_pointer_up_at(&mut ui, &mut host, &mut services, position);
@@ -797,8 +633,9 @@ mod tests {
             Some(zoom_in),
             "controls button pointer-up activation should focus the pressable button"
         );
+        let effects = host.flush_effects();
         assert!(
-            host.effects.iter().any(|effect| {
+            effects.iter().any(|effect| {
                 matches!(
                     effect,
                     Effect::Command { window: effect_window, command }
@@ -806,10 +643,9 @@ mod tests {
                 )
             }),
             "controls command should dispatch after pointer-up activation: {:?}",
-            host.effects
+            effects
         );
 
-        host.effects.clear();
         let zoom_out = ui.children(column)[2];
         let down = pointer_position_inside_node(&ui, zoom_out);
         let outside = Point::new(Px(bounds.origin.x.0 + bounds.size.width.0 + 10.0), down.y);
@@ -817,20 +653,20 @@ mod tests {
         assert_eq!(ui.captured(), Some(zoom_out));
         dispatch_pointer_up_at(&mut ui, &mut host, &mut services, outside);
         assert_eq!(ui.captured(), None);
+        let effects = host.flush_effects();
         assert!(
-            !host
-                .effects
+            !effects
                 .iter()
                 .any(|effect| matches!(effect, Effect::Command { .. })),
             "button release outside should complete capture without command dispatch: {:?}",
-            host.effects
+            effects
         );
     }
 
     #[test]
     fn controls_declarative_pointer_down_promotes_keyboard_active_semantics_value() {
-        let mut host = TestUiHost::default();
-        let mut ui = fret_ui::UiTree::<TestUiHost>::new();
+        let mut host = TestApp::default();
+        let mut ui = fret_ui::UiTree::new();
         let mut services = FakeUiServices;
         let window = AppWindowId::default();
         ui.set_window(window);
@@ -890,8 +726,8 @@ mod tests {
 
     #[test]
     fn controls_declarative_root_keyboard_navigation_activation_dispatches_and_restores_focus() {
-        let mut host = TestUiHost::default();
-        let mut ui = fret_ui::UiTree::<TestUiHost>::new();
+        let mut host = TestApp::default();
+        let mut ui = fret_ui::UiTree::new();
         let mut services = FakeUiServices;
         let window = AppWindowId::default();
         ui.set_window(window);
@@ -941,8 +777,9 @@ mod tests {
         );
 
         dispatch_key_down(&mut ui, &mut host, &mut services, fret_core::KeyCode::Enter);
+        let effects = host.flush_effects();
         assert!(
-            host.effects.iter().any(|effect| {
+            effects.iter().any(|effect| {
                 matches!(
                     effect,
                     Effect::Command { window: effect_window, command }
@@ -950,7 +787,7 @@ mod tests {
                 )
             }),
             "root keyboard activation should dispatch the selected controls command: {:?}",
-            host.effects
+            effects
         );
         assert_eq!(
             ui.focus(),
@@ -975,8 +812,8 @@ mod tests {
 
     #[test]
     fn controls_declarative_escape_restores_focus_without_dispatch_and_clears_active_semantics() {
-        let mut host = TestUiHost::default();
-        let mut ui = fret_ui::UiTree::<TestUiHost>::new();
+        let mut host = TestApp::default();
+        let mut ui = fret_ui::UiTree::new();
         let mut services = FakeUiServices;
         let window = AppWindowId::default();
         ui.set_window(window);
@@ -1023,20 +860,20 @@ mod tests {
             Some("Zoom in".to_string())
         );
 
-        host.effects.clear();
+        let _ = host.flush_effects();
         dispatch_key_down(
             &mut ui,
             &mut host,
             &mut services,
             fret_core::KeyCode::Escape,
         );
+        let effects = host.flush_effects();
         assert!(
-            !host
-                .effects
+            !effects
                 .iter()
                 .any(|effect| matches!(effect, Effect::Command { .. })),
             "Escape should restore focus without dispatching controls commands: {:?}",
-            host.effects
+            effects
         );
         assert_eq!(ui.focus(), Some(surface));
 
@@ -1057,8 +894,8 @@ mod tests {
 
     #[test]
     fn controls_declarative_button_activation_restores_focus_to_surface_target() {
-        let mut host = TestUiHost::default();
-        let mut ui = fret_ui::UiTree::<TestUiHost>::new();
+        let mut host = TestApp::default();
+        let mut ui = fret_ui::UiTree::new();
         let mut services = FakeUiServices;
         let window = AppWindowId::default();
         ui.set_window(window);
@@ -1128,8 +965,9 @@ mod tests {
             Some(surface),
             "controls activation should restore focus to the node graph surface target"
         );
+        let effects = host.flush_effects();
         assert!(
-            host.effects.iter().any(|effect| {
+            effects.iter().any(|effect| {
                 matches!(
                     effect,
                     Effect::Command { window: effect_window, command }
@@ -1137,14 +975,14 @@ mod tests {
                 )
             }),
             "controls command should still dispatch while restoring focus: {:?}",
-            host.effects
+            effects
         );
     }
 
     #[test]
     fn controls_declarative_keyboard_activation_restores_focus_to_surface_target() {
-        let mut host = TestUiHost::default();
-        let mut ui = fret_ui::UiTree::<TestUiHost>::new();
+        let mut host = TestApp::default();
+        let mut ui = fret_ui::UiTree::new();
         let mut services = FakeUiServices;
         let window = AppWindowId::default();
         ui.set_window(window);
@@ -1223,8 +1061,9 @@ mod tests {
             Some(surface),
             "controls keyboard activation should restore focus to the node graph surface target"
         );
+        let effects = host.flush_effects();
         assert!(
-            host.effects.iter().any(|effect| {
+            effects.iter().any(|effect| {
                 matches!(
                     effect,
                     Effect::Command { window: effect_window, command }
@@ -1232,14 +1071,14 @@ mod tests {
                 )
             }),
             "controls keyboard activation should still dispatch the bound command: {:?}",
-            host.effects
+            effects
         );
     }
 
     #[test]
     fn controls_declarative_panel_blank_pointer_down_focuses_overlay_without_command() {
-        let mut host = TestUiHost::default();
-        let mut ui = fret_ui::UiTree::<TestUiHost>::new();
+        let mut host = TestApp::default();
+        let mut ui = fret_ui::UiTree::new();
         let mut services = FakeUiServices;
         let window = AppWindowId::default();
         ui.set_window(window);
@@ -1306,20 +1145,20 @@ mod tests {
             Some(controls),
             "blank panel pointer-down should focus the declarative controls host"
         );
+        let effects = host.flush_effects();
         assert!(
-            !host
-                .effects
+            !effects
                 .iter()
                 .any(|effect| matches!(effect, Effect::Command { .. })),
             "blank panel pointer-down must not dispatch a controls command: {:?}",
-            host.effects
+            effects
         );
     }
 
     #[test]
     fn controls_declarative_pointer_events_fall_through_outside_panel_to_surface() {
-        let mut host = TestUiHost::default();
-        let mut ui = fret_ui::UiTree::<TestUiHost>::new();
+        let mut host = TestApp::default();
+        let mut ui = fret_ui::UiTree::new();
         let mut services = FakeUiServices;
         let window = AppWindowId::default();
         ui.set_window(window);
@@ -1328,7 +1167,7 @@ mod tests {
             Point::new(Px(0.0), Px(0.0)),
             fret_core::Size::new(Px(160.0), Px(240.0)),
         );
-        let underlay_downs = host.models.insert(0_u32);
+        let underlay_downs = host.models_mut().insert(0_u32);
 
         let root = render_controls_with_recording_surface(
             &mut ui,
@@ -1372,8 +1211,8 @@ mod tests {
 
     #[test]
     fn controls_declarative_blocks_surface_input_within_panel_even_off_button() {
-        let mut host = TestUiHost::default();
-        let mut ui = fret_ui::UiTree::<TestUiHost>::new();
+        let mut host = TestApp::default();
+        let mut ui = fret_ui::UiTree::new();
         let mut services = FakeUiServices;
         let window = AppWindowId::default();
         ui.set_window(window);
@@ -1384,7 +1223,7 @@ mod tests {
         );
         let mut style = NodeGraphStyle::default();
         style.paint.controls_padding = 8.0;
-        let underlay_downs = host.models.insert(0_u32);
+        let underlay_downs = host.models_mut().insert(0_u32);
 
         let root = render_controls_with_recording_surface(
             &mut ui,
@@ -1430,17 +1269,17 @@ mod tests {
 
     #[test]
     fn controls_declarative_focus_traversal_reaches_controls_from_surface() {
-        let mut host = TestUiHost::default();
-        host.commands.register(
+        let mut host = TestApp::default();
+        host.register_command(
             CommandId::from("focus.next"),
             CommandMeta::new("Focus Next").with_scope(CommandScope::Widget),
         );
-        host.commands.register(
+        host.register_command(
             CommandId::from("focus.previous"),
             CommandMeta::new("Focus Previous").with_scope(CommandScope::Widget),
         );
 
-        let mut ui = fret_ui::UiTree::<TestUiHost>::new();
+        let mut ui = fret_ui::UiTree::new();
         let mut services = FakeUiServices;
         let window = AppWindowId::default();
         ui.set_window(window);
@@ -1449,7 +1288,7 @@ mod tests {
             Point::new(Px(0.0), Px(0.0)),
             fret_core::Size::new(Px(160.0), Px(240.0)),
         );
-        let underlay_downs = host.models.insert(0_u32);
+        let underlay_downs = host.models_mut().insert(0_u32);
 
         let root = render_controls_with_recording_surface(
             &mut ui,
@@ -1478,7 +1317,7 @@ mod tests {
             "focus traversal should reach the focusable controls root after the surface"
         );
 
-        host.effects.clear();
+        let _ = host.flush_effects();
         dispatch_key_down(
             &mut ui,
             &mut host,
@@ -1490,19 +1329,19 @@ mod tests {
             Some(surface),
             "Escape from the traversed controls root should return focus to the surface target"
         );
+        let effects = host.flush_effects();
         assert!(
-            !host
-                .effects
+            !effects
                 .iter()
                 .any(|effect| matches!(effect, Effect::Command { .. })),
             "Escape after focus traversal should not dispatch controls commands: {:?}",
-            host.effects
+            effects
         );
     }
 
     fn click_node(
-        ui: &mut fret_ui::UiTree<TestUiHost>,
-        host: &mut TestUiHost,
+        ui: &mut fret_ui::UiTree,
+        host: &mut TestApp,
         services: &mut FakeUiServices,
         node: fret_core::NodeId,
     ) {
@@ -1513,8 +1352,8 @@ mod tests {
 
     #[allow(clippy::too_many_arguments)]
     fn render_controls_root(
-        ui: &mut fret_ui::UiTree<TestUiHost>,
-        host: &mut TestUiHost,
+        ui: &mut fret_ui::UiTree,
+        host: &mut TestApp,
         services: &mut FakeUiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -1548,8 +1387,8 @@ mod tests {
     }
 
     fn rerender_controls_with_surface(
-        ui: &mut fret_ui::UiTree<TestUiHost>,
-        host: &mut TestUiHost,
+        ui: &mut fret_ui::UiTree,
+        host: &mut TestApp,
         services: &mut FakeUiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -1593,8 +1432,8 @@ mod tests {
 
     #[allow(clippy::too_many_arguments)]
     fn render_controls_with_recording_surface(
-        ui: &mut fret_ui::UiTree<TestUiHost>,
-        host: &mut TestUiHost,
+        ui: &mut fret_ui::UiTree,
+        host: &mut TestApp,
         services: &mut FakeUiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -1621,17 +1460,15 @@ mod tests {
 
                     let surface_counter = underlay_downs.clone();
                     let surface_pointer = cx.pointer_region(surface_props, move |cx| {
-                        cx.pointer_region_on_pointer_down(Arc::new(
-                            move |host, _action_cx, down| {
-                                if down.button != MouseButton::Left {
-                                    return false;
-                                }
-                                let _ = host.models_mut().update(&surface_counter, |count| {
-                                    *count = count.saturating_add(1);
-                                });
-                                true
-                            },
-                        ));
+                        cx.pointer_region_on_pointer_down(Arc::new(move |action_cx, down| {
+                            if down.button != MouseButton::Left {
+                                return false;
+                            }
+                            let _ = action_cx.update_model(&surface_counter, |count| {
+                                *count = count.saturating_add(1);
+                            });
+                            true
+                        }));
                         Vec::new()
                     });
 
@@ -1664,8 +1501,8 @@ mod tests {
     }
 
     fn controls_semantics_value(
-        ui: &mut fret_ui::UiTree<TestUiHost>,
-        host: &mut TestUiHost,
+        ui: &mut fret_ui::UiTree,
+        host: &mut TestApp,
         services: &mut FakeUiServices,
         bounds: Rect,
     ) -> Option<String> {
@@ -1680,8 +1517,8 @@ mod tests {
     }
 
     fn dispatch_key_down(
-        ui: &mut fret_ui::UiTree<TestUiHost>,
-        host: &mut TestUiHost,
+        ui: &mut fret_ui::UiTree,
+        host: &mut TestApp,
         services: &mut FakeUiServices,
         key: fret_core::KeyCode,
     ) {
@@ -1696,17 +1533,14 @@ mod tests {
         );
     }
 
-    fn pointer_position_inside_node(
-        ui: &fret_ui::UiTree<TestUiHost>,
-        node: fret_core::NodeId,
-    ) -> Point {
+    fn pointer_position_inside_node(ui: &fret_ui::UiTree, node: fret_core::NodeId) -> Point {
         let rect = ui.debug_node_bounds(node).expect("node should be laid out");
         Point::new(Px(rect.origin.x.0 + 1.0), Px(rect.origin.y.0 + 1.0))
     }
 
     fn dispatch_pointer_down_at(
-        ui: &mut fret_ui::UiTree<TestUiHost>,
-        host: &mut TestUiHost,
+        ui: &mut fret_ui::UiTree,
+        host: &mut TestApp,
         services: &mut FakeUiServices,
         position: Point,
     ) {
@@ -1725,8 +1559,8 @@ mod tests {
     }
 
     fn dispatch_pointer_up_at(
-        ui: &mut fret_ui::UiTree<TestUiHost>,
-        host: &mut TestUiHost,
+        ui: &mut fret_ui::UiTree,
+        host: &mut TestApp,
         services: &mut FakeUiServices,
         position: Point,
     ) {

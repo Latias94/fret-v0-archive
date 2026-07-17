@@ -10,7 +10,7 @@
 //! - Commands: [`CommandId`], [`CommandRegistry`], [`CommandMeta`]
 //! - Models/state: [`Model`], [`ModelStore`], [`ModelCx`]
 //! - Effects: [`Effect`]
-//! - Host integration: [`UiHost`], [`GlobalsHost`], [`ModelsHost`]
+//! - Integrated application runtime: [`Application`]
 //! - Portability contracts: [`PlatformCapabilities`]
 //!
 //! ## Minimal example
@@ -81,7 +81,7 @@ mod task_future;
 pub mod task_group;
 pub mod text_interaction_settings;
 pub mod time;
-pub mod ui_host;
+pub mod ui_resources;
 pub mod when_expr;
 pub mod window_chrome;
 pub mod window_command_action_availability;
@@ -111,10 +111,11 @@ pub use asset_reload::{
 };
 pub use asset_resolver::{
     AssetLoadAccessKind, AssetLoadDiagnosticEvent, AssetLoadDiagnosticsSnapshot,
-    AssetLoadOutcomeKind, AssetResolverService, AssetRevisionTransitionKind, asset_capabilities,
-    asset_resolver, register_asset_resolver, register_bundle_asset_entries,
-    register_embedded_asset_entries, resolve_asset_bytes, resolve_asset_locator_bytes,
-    resolve_asset_locator_reference, resolve_asset_reference, set_asset_resolver,
+    AssetLoadOutcomeKind, AssetResolverService, AssetRevisionTransitionKind, ResolveAssetError,
+    asset_capabilities, asset_load_diagnostics, register_asset_resolver,
+    register_bundle_asset_entries, register_embedded_asset_entries, resolve_asset_bytes,
+    resolve_asset_locator_bytes, resolve_asset_locator_reference, resolve_asset_reference,
+    set_asset_resolver,
 };
 pub use capabilities::{
     ExecBackgroundWork, ExecCapabilities, ExecTimers, ExecWake, ExternalDragPayloadKind,
@@ -229,7 +230,7 @@ pub use runner_frame_drive_diagnostics::{
 };
 pub use runner_monitor_topology_diagnostics::{
     RunnerMonitorInfoV1, RunnerMonitorRectPhysicalV1, RunnerMonitorTopologyDiagnosticsStore,
-    RunnerMonitorTopologySnapshotV1, update_runner_monitor_topology_diagnostics,
+    RunnerMonitorTopologySnapshotV1,
 };
 pub use runner_platform_window_receiver_diagnostics::{
     RunnerPlatformWindowReceiverAtCursorSnapshotV1, RunnerPlatformWindowReceiverAtCursorSourceV1,
@@ -261,7 +262,6 @@ pub use subscription::Subscription;
 pub use task::Task;
 pub use text_interaction_settings::TextInteractionSettings;
 pub use time::TickId;
-pub use ui_host::{CommandsHost, DragHost, EffectSink, GlobalsHost, ModelsHost, TimeHost, UiHost};
 pub use when_expr::WhenExpr;
 pub use window_chrome::WindowResizeDirection;
 pub use window_command_action_availability::WindowCommandActionAvailabilityService;

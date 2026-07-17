@@ -3,7 +3,7 @@ use super::*;
 #[test]
 fn retained_virtual_list_updates_visible_range_on_wheel_scroll_without_notifying_view_cache() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_view_cache_enabled(true);
@@ -19,7 +19,7 @@ fn retained_virtual_list_updates_visible_range_on_wheel_scroll_without_notifying
     let render_calls: Arc<AtomicUsize> = Arc::new(AtomicUsize::new(0));
 
     fn build_tree(
-        cx: &mut ElementContext<'_, TestHost>,
+        cx: &mut ElementContext<'_>,
         scroll_handle: &crate::scroll::VirtualListScrollHandle,
         render_calls: Arc<AtomicUsize>,
     ) -> AnyElement {
@@ -43,7 +43,7 @@ fn retained_virtual_list_updates_visible_range_on_wheel_scroll_without_notifying
 
             let key_at: crate::windowed_surface_host::RetainedVirtualListKeyAtFn =
                 Arc::new(|i| i as crate::ItemKey);
-            let row: crate::windowed_surface_host::RetainedVirtualListRowFn<TestHost> =
+            let row: crate::windowed_surface_host::RetainedVirtualListRowFn =
                 Arc::new(|cx, _| cx.text("row"));
 
             vec![cx.virtual_list_keyed_retained_with_layout(
@@ -203,7 +203,7 @@ fn retained_virtual_list_updates_visible_range_on_wheel_scroll_without_notifying
 #[test]
 fn retained_visible_only_fixed_virtual_list_defers_first_viewport_overscan() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_view_cache_enabled(true);
@@ -216,7 +216,7 @@ fn retained_visible_only_fixed_virtual_list_defers_first_viewport_overscan() {
     let mut text = FakeTextService::default();
 
     fn build_tree(
-        cx: &mut ElementContext<'_, TestHost>,
+        cx: &mut ElementContext<'_>,
         scroll_handle: &crate::scroll::VirtualListScrollHandle,
     ) -> AnyElement {
         let mut cache = crate::element::ViewCacheProps::default();
@@ -240,7 +240,7 @@ fn retained_visible_only_fixed_virtual_list_defers_first_viewport_overscan() {
 
             let key_at: crate::windowed_surface_host::RetainedVirtualListKeyAtFn =
                 Arc::new(|i| i as crate::ItemKey);
-            let row: crate::windowed_surface_host::RetainedVirtualListRowFn<TestHost> =
+            let row: crate::windowed_surface_host::RetainedVirtualListRowFn =
                 Arc::new(|cx, _| cx.text("row"));
 
             vec![cx.virtual_list_keyed_retained_with_layout(
@@ -377,7 +377,7 @@ fn retained_visible_only_fixed_virtual_list_defers_first_viewport_overscan() {
 #[test]
 fn retained_virtual_list_prefetches_window_before_escape_without_rerendering_cache_root() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_view_cache_enabled(true);
@@ -393,7 +393,7 @@ fn retained_virtual_list_prefetches_window_before_escape_without_rerendering_cac
     let render_calls: Arc<AtomicUsize> = Arc::new(AtomicUsize::new(0));
 
     fn build_tree(
-        cx: &mut ElementContext<'_, TestHost>,
+        cx: &mut ElementContext<'_>,
         scroll_handle: &crate::scroll::VirtualListScrollHandle,
         render_calls: Arc<AtomicUsize>,
     ) -> AnyElement {
@@ -417,7 +417,7 @@ fn retained_virtual_list_prefetches_window_before_escape_without_rerendering_cac
 
             let key_at: crate::windowed_surface_host::RetainedVirtualListKeyAtFn =
                 Arc::new(|i| i as crate::ItemKey);
-            let row: crate::windowed_surface_host::RetainedVirtualListRowFn<TestHost> =
+            let row: crate::windowed_surface_host::RetainedVirtualListRowFn =
                 Arc::new(|cx, i| cx.text(format!("row {i}")));
 
             // Overscan > 0 is required to test staged prefetch (shift before escape).
@@ -572,7 +572,7 @@ fn retained_virtual_list_prefetches_window_before_escape_without_rerendering_cac
 #[test]
 fn retained_virtual_list_keep_alive_reuses_detached_items_when_scrolling_back() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_view_cache_enabled(true);
@@ -586,7 +586,7 @@ fn retained_virtual_list_keep_alive_reuses_detached_items_when_scrolling_back() 
     let mut text = FakeTextService::default();
 
     fn build_tree(
-        cx: &mut ElementContext<'_, TestHost>,
+        cx: &mut ElementContext<'_>,
         scroll_handle: &crate::scroll::VirtualListScrollHandle,
     ) -> AnyElement {
         let mut cache = crate::element::ViewCacheProps::default();
@@ -607,7 +607,7 @@ fn retained_virtual_list_keep_alive_reuses_detached_items_when_scrolling_back() 
 
             let key_at: crate::windowed_surface_host::RetainedVirtualListKeyAtFn =
                 Arc::new(|i| i as crate::ItemKey);
-            let row: crate::windowed_surface_host::RetainedVirtualListRowFn<TestHost> =
+            let row: crate::windowed_surface_host::RetainedVirtualListRowFn =
                 Arc::new(|cx, i| cx.text(format!("row {i}")));
 
             let options = crate::element::VirtualListOptions::new(Px(10.0), 0).keep_alive(32);
@@ -695,7 +695,7 @@ fn retained_virtual_list_keep_alive_reuses_detached_items_when_scrolling_back() 
 #[test]
 fn retained_virtual_list_reconcile_waits_for_authoritative_viewport_before_consuming_pending() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_view_cache_enabled(true);
@@ -709,7 +709,7 @@ fn retained_virtual_list_reconcile_waits_for_authoritative_viewport_before_consu
     let mut text = FakeTextService::default();
 
     fn build_tree(
-        cx: &mut ElementContext<'_, TestHost>,
+        cx: &mut ElementContext<'_>,
         scroll_handle: &crate::scroll::VirtualListScrollHandle,
     ) -> AnyElement {
         let mut cache = crate::element::ViewCacheProps::default();
@@ -730,7 +730,7 @@ fn retained_virtual_list_reconcile_waits_for_authoritative_viewport_before_consu
 
             let key_at: crate::windowed_surface_host::RetainedVirtualListKeyAtFn =
                 Arc::new(|i| i as crate::ItemKey);
-            let row: crate::windowed_surface_host::RetainedVirtualListRowFn<TestHost> =
+            let row: crate::windowed_surface_host::RetainedVirtualListRowFn =
                 Arc::new(|cx, i| cx.text(format!("row {i}")));
 
             vec![cx.virtual_list_keyed_retained_with_layout(
@@ -839,7 +839,7 @@ fn retained_virtual_list_host_updates_window_without_rerendering_view_cache_root
     }
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_view_cache_enabled(true);
@@ -854,7 +854,7 @@ fn retained_virtual_list_host_updates_window_without_rerendering_view_cache_root
     let captured_ids = Arc::new(std::sync::Mutex::new(CapturedIds::default()));
 
     fn build_list(
-        cx: &mut ElementContext<'_, TestHost>,
+        cx: &mut ElementContext<'_>,
         scroll_handle: &crate::scroll::VirtualListScrollHandle,
         captured_ids: &Arc<std::sync::Mutex<CapturedIds>>,
     ) -> AnyElement {
@@ -872,7 +872,7 @@ fn retained_virtual_list_host_updates_window_without_rerendering_view_cache_root
             Arc::new(|i| i as crate::ItemKey);
 
         let row_ids = Arc::clone(captured_ids);
-        let row: crate::windowed_surface_host::RetainedVirtualListRowFn<TestHost> =
+        let row: crate::windowed_surface_host::RetainedVirtualListRowFn =
             Arc::new(move |cx, index| {
                 let mut style = crate::element::LayoutStyle::default();
                 style.size.height = crate::element::Length::Px(Px(10.0));
@@ -911,7 +911,7 @@ fn retained_virtual_list_host_updates_window_without_rerendering_view_cache_root
     }
 
     fn build_cached_list(
-        cx: &mut ElementContext<'_, TestHost>,
+        cx: &mut ElementContext<'_>,
         scroll_handle: &crate::scroll::VirtualListScrollHandle,
         captured_ids: &Arc<std::sync::Mutex<CapturedIds>>,
         renders: Option<Arc<AtomicUsize>>,
@@ -1304,7 +1304,7 @@ fn retained_virtual_list_host_updates_window_without_rerendering_view_cache_root
 #[test]
 fn retained_fixed_virtual_list_skips_clean_child_layout_in_on_steady_frame() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_view_cache_enabled(true);
@@ -1320,7 +1320,7 @@ fn retained_fixed_virtual_list_skips_clean_child_layout_in_on_steady_frame() {
     let render_calls = Arc::new(AtomicUsize::new(0));
 
     fn build_tree(
-        cx: &mut ElementContext<'_, TestHost>,
+        cx: &mut ElementContext<'_>,
         scroll_handle: &crate::scroll::VirtualListScrollHandle,
         render_calls: Arc<AtomicUsize>,
     ) -> AnyElement {
@@ -1334,18 +1334,17 @@ fn retained_fixed_virtual_list_skips_clean_child_layout_in_on_steady_frame() {
 
             let key_at: crate::windowed_surface_host::RetainedVirtualListKeyAtFn =
                 Arc::new(|i| i as crate::ItemKey);
-            let row: crate::windowed_surface_host::RetainedVirtualListRowFn<TestHost> =
-                Arc::new(|cx, _| {
-                    let mut style = crate::element::LayoutStyle::default();
-                    style.size.height = crate::element::Length::Px(Px(10.0));
-                    cx.container(
-                        crate::element::ContainerProps {
-                            layout: style,
-                            ..Default::default()
-                        },
-                        |cx| vec![cx.text("row")],
-                    )
-                });
+            let row: crate::windowed_surface_host::RetainedVirtualListRowFn = Arc::new(|cx, _| {
+                let mut style = crate::element::LayoutStyle::default();
+                style.size.height = crate::element::Length::Px(Px(10.0));
+                cx.container(
+                    crate::element::ContainerProps {
+                        layout: style,
+                        ..Default::default()
+                    },
+                    |cx| vec![cx.text("row")],
+                )
+            });
 
             vec![cx.virtual_list_keyed_retained_with_layout(
                 list_layout,

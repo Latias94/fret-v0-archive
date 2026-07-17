@@ -1,10 +1,10 @@
 use fret_ui::element::PressableState;
-use fret_ui::{ElementContext, GlobalElementId, UiHost};
+use fret_ui::{ElementContext, GlobalElementId};
 
 use super::{HoverQueryDelayRead, ImUiActiveItemState};
 
-pub(in super::super) fn populate_pressable_response<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(in super::super) fn populate_pressable_response(
+    cx: &mut ElementContext<'_>,
     id: GlobalElementId,
     state: PressableState,
     hover_delay: HoverQueryDelayRead,

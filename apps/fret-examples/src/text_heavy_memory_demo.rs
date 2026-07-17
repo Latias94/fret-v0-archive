@@ -1,5 +1,6 @@
 use fret::app::prelude::*;
 use fret_core::{Px, TextAlign, TextOverflow, TextStyle, TextWrap};
+use fret_runtime::Application;
 use fret_ui::ElementContext;
 use fret_ui::element::{
     ContainerProps, LayoutStyle, Length, ScrollProps, SizeStyle, SpacingEdges, SpacingLength,
@@ -10,17 +11,22 @@ struct TextHeavyMemoryView {
     content: Arc<str>,
 }
 
+fn install_demo_i18n(app: &mut Application) {
+    fret_bootstrap::install_default_i18n_backend(app)
+        .expect("text-heavy memory demo must install the default i18n backend");
+}
+
 pub fn run() -> anyhow::Result<()> {
     FretApp::new("text-heavy-memory-demo")
         .window("text_heavy_memory_demo", (980.0, 720.0))
-        .setup(fret_bootstrap::install_default_i18n_backend)
+        .setup(install_demo_i18n)
         .view::<TextHeavyMemoryView>()?
         .run()
         .map_err(anyhow::Error::from)
 }
 
 impl View for TextHeavyMemoryView {
-    fn init(_app: &mut App, _window: WindowId) -> Self {
+    fn init(_app: &mut Application, _window: WindowId) -> Self {
         Self {
             content: build_text_heavy_content(),
         }
@@ -31,7 +37,7 @@ impl View for TextHeavyMemoryView {
     }
 }
 
-fn view(cx: &mut ElementContext<'_, App>, content: &Arc<str>) -> Ui {
+fn view(cx: &mut ElementContext<'_>, content: &Arc<str>) -> Ui {
     let scroll = cx.scroll(
         ScrollProps {
             layout: LayoutStyle {

@@ -3,7 +3,7 @@ use super::*;
 #[test]
 fn virtual_list_paint_clips_each_visible_row() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     let scroll_handle = crate::scroll::VirtualListScrollHandle::new();
@@ -14,8 +14,8 @@ fn virtual_list_paint_clips_each_visible_row() {
     );
     let mut text = FakeTextService::default();
 
-    fn build_list<H: UiHost>(
-        cx: &mut ElementContext<'_, H>,
+    fn build_list(
+        cx: &mut ElementContext<'_>,
         scroll_handle: &crate::scroll::VirtualListScrollHandle,
     ) -> AnyElement {
         cx.virtual_list(
@@ -74,7 +74,7 @@ fn virtual_list_paint_clips_each_visible_row() {
 #[test]
 fn virtual_list_scroll_transform_does_not_double_transform_per_row_clip_rects() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     let scroll_handle = crate::scroll::VirtualListScrollHandle::new();
@@ -86,7 +86,7 @@ fn virtual_list_scroll_transform_does_not_double_transform_per_row_clip_rects() 
     let mut text = FakeTextService::default();
 
     fn build_list(
-        cx: &mut ElementContext<'_, TestHost>,
+        cx: &mut ElementContext<'_>,
         scroll_handle: &crate::scroll::VirtualListScrollHandle,
     ) -> AnyElement {
         cx.virtual_list(

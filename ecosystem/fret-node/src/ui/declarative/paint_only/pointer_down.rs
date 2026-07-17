@@ -1,6 +1,7 @@
 use super::edge_hit_test::hit_test_edge_at_canvas_point;
 use super::surface_support::{
-    read_authoritative_interaction_config_in_models, read_authoritative_interaction_state_in_models,
+    read_authoritative_graph_action_cx, read_authoritative_interaction_config_action_cx,
+    read_authoritative_interaction_state_action_cx,
 };
 use super::*;
 use crate::ui::NodeGraphEdgeTypes;
@@ -34,16 +35,16 @@ impl LeftPointerDownOutcome {
     }
 }
 
-pub(super) fn begin_pan_pointer_down_action_host(
-    host: &mut dyn fret_ui::action::UiActionHost,
+pub(super) fn begin_pan_pointer_down_action_cx(
+    host: &mut fret_ui::action::ActionCx<'_>,
     drag: &Model<Option<DragState>>,
     marquee: &Model<Option<MarqueeDragState>>,
     node_drag: &Model<Option<NodeDragState>>,
     down: fret_ui::action::PointerDownCx,
 ) -> bool {
-    let _ = host.models_mut().update(marquee, |state| *state = None);
-    let _ = host.models_mut().update(node_drag, |state| *state = None);
-    let _ = host.models_mut().update(drag, |state| {
+    let _ = host.update_model(marquee, |state| *state = None);
+    let _ = host.update_model(node_drag, |state| *state = None);
+    let _ = host.update_model(drag, |state| {
         *state = Some(DragState {
             button: down.button,
             last_pos: down.position,
@@ -52,8 +53,8 @@ pub(super) fn begin_pan_pointer_down_action_host(
     true
 }
 
-pub(super) fn read_left_pointer_down_snapshot_action_host(
-    host: &mut dyn fret_ui::action::UiActionHost,
+pub(super) fn read_left_pointer_down_snapshot_action_cx(
+    host: &mut fret_ui::action::ActionCx<'_>,
     binding: &NodeGraphSurfaceBinding,
     derived_cache: &Model<DerivedGeometryCacheState>,
     hit_scratch: &Model<Vec<crate::core::NodeId>>,
@@ -62,42 +63,36 @@ pub(super) fn read_left_pointer_down_snapshot_action_host(
     down: fret_ui::action::PointerDownCx,
     bounds: Rect,
 ) -> LeftPointerDownSnapshot {
-    let interaction =
-        read_authoritative_interaction_config_in_models(host.models_mut(), binding, Clone::clone)
-            .unwrap_or_default();
+    let interaction = read_authoritative_interaction_config_action_cx(host, binding, Clone::clone)
+        .unwrap_or_default();
     let interaction_state =
-        read_authoritative_interaction_state_in_models(host.models_mut(), binding, Clone::clone)
+        read_authoritative_interaction_state_action_cx(host, binding, Clone::clone)
             .unwrap_or_default();
-    let (base_selection, view) =
-        read_authoritative_view_state_action_host(host, binding, |state| {
-            (state.selected_nodes.clone(), view_from_state(state))
-        })
-        .unwrap_or((Vec::new(), PanZoom2D::default()));
+    let (base_selection, view) = read_authoritative_view_state_action_cx(host, binding, |state| {
+        (state.selected_nodes.clone(), view_from_state(state))
+    })
+    .unwrap_or((Vec::new(), PanZoom2D::default()));
     let node_click_distance_screen_px = interaction.node_click_distance;
 
     let (geom, index) = host
-        .models_mut()
-        .read(derived_cache, |state| {
+        .read_model(derived_cache, |state| {
             (state.geom.clone(), state.index.clone())
         })
-        .ok()
         .unwrap_or((None, None));
 
     let hit = if let (Some(geom), Some(index)) = (geom.as_deref(), index.as_deref()) {
-        host.models_mut()
-            .update(hit_scratch, |scratch| {
-                hit_test_node_at_point(
-                    view,
-                    bounds,
-                    node_click_distance_screen_px,
-                    geom,
-                    index,
-                    down.position,
-                    scratch,
-                )
-            })
-            .ok()
-            .flatten()
+        host.update_model(hit_scratch, |scratch| {
+            hit_test_node_at_point(
+                view,
+                bounds,
+                node_click_distance_screen_px,
+                geom,
+                index,
+                down.position,
+                scratch,
+            )
+        })
+        .flatten()
     } else {
         None
     };
@@ -106,7 +101,7 @@ pub(super) fn read_left_pointer_down_snapshot_action_host(
         let mut edge_scratch = Vec::new();
         match (geom.as_deref(), index.as_deref()) {
             (Some(geom), Some(index)) => {
-                read_authoritative_graph_in_models(host.models_mut(), binding, |graph| {
+                read_authoritative_graph_action_cx(host, binding, |graph| {
                     hit_test_edge_at_canvas_point(
                         graph,
                         view.zoom,
@@ -136,8 +131,8 @@ pub(super) fn read_left_pointer_down_snapshot_action_host(
     }
 }
 
-pub(super) fn begin_left_pointer_down_action_host(
-    host: &mut dyn fret_ui::action::UiActionHost,
+pub(super) fn begin_left_pointer_down_action_cx(
+    host: &mut fret_ui::action::ActionCx<'_>,
     marquee: &Model<Option<MarqueeDragState>>,
     node_drag: &Model<Option<NodeDragState>>,
     pending_selection: &Model<Option<PendingSelectionState>>,
@@ -157,18 +152,14 @@ pub(super) fn begin_left_pointer_down_action_host(
             .is_pressed(down.modifiers);
 
     if let Some(hit) = snapshot.hit {
-        let _ = host.models_mut().update(marquee, |state| *state = None);
-        let _ = host.models_mut().update(node_drag, |state| *state = None);
-        let _ = host
-            .models_mut()
-            .update(pending_selection, |state| *state = None);
-        let _ = host
-            .models_mut()
-            .update(hovered, |state| *state = Some(hit));
+        let _ = host.update_model(marquee, |state| *state = None);
+        let _ = host.update_model(node_drag, |state| *state = None);
+        let _ = host.update_model(pending_selection, |state| *state = None);
+        let _ = host.update_model(hovered, |state| *state = Some(hit));
         if snapshot.interaction.elements_selectable {
             let preview_nodes =
                 build_click_selection_preview_nodes(&snapshot.base_selection, hit, multi);
-            let _ = host.models_mut().update(pending_selection, |state| {
+            let _ = host.update_model(pending_selection, |state| {
                 *state = Some(PendingSelectionState {
                     nodes: preview_nodes.clone(),
                     clear_edges: false,
@@ -177,7 +168,7 @@ pub(super) fn begin_left_pointer_down_action_host(
             });
 
             if snapshot.interaction.nodes_draggable && !multi {
-                let _ = host.models_mut().update(node_drag, |state| {
+                let _ = host.update_model(node_drag, |state| {
                     *state = Some(NodeDragState {
                         start_screen: down.position,
                         current_screen: down.position,
@@ -193,24 +184,19 @@ pub(super) fn begin_left_pointer_down_action_host(
     }
 
     if let Some(edge) = snapshot.edge_hit {
-        let _ = host.models_mut().update(marquee, |state| *state = None);
-        let _ = host.models_mut().update(node_drag, |state| *state = None);
-        let _ = host
-            .models_mut()
-            .update(pending_selection, |state| *state = None);
-        let _ = host.models_mut().update(hovered, |state| *state = None);
-        let selection_committed =
-            commit_edge_click_selection_action_host(host, binding, edge, multi);
+        let _ = host.update_model(marquee, |state| *state = None);
+        let _ = host.update_model(node_drag, |state| *state = None);
+        let _ = host.update_model(pending_selection, |state| *state = None);
+        let _ = host.update_model(hovered, |state| *state = None);
+        let selection_committed = commit_edge_click_selection_action_cx(host, binding, edge, multi);
         return LeftPointerDownOutcome::HitEdge {
             selection_committed,
         };
     }
 
-    let _ = host.models_mut().update(hovered, |state| *state = None);
-    let _ = host.models_mut().update(node_drag, |state| *state = None);
-    let _ = host
-        .models_mut()
-        .update(pending_selection, |state| *state = None);
+    let _ = host.update_model(hovered, |state| *state = None);
+    let _ = host.update_model(node_drag, |state| *state = None);
+    let _ = host.update_model(pending_selection, |state| *state = None);
 
     if selection_box_armed && snapshot.interaction.elements_selectable {
         let base_selected_nodes: Arc<[crate::core::NodeId]> = if multi {
@@ -223,7 +209,7 @@ pub(super) fn begin_left_pointer_down_action_host(
         } else {
             Arc::from([])
         };
-        let _ = host.models_mut().update(marquee, |state| {
+        let _ = host.update_model(marquee, |state| {
             *state = Some(MarqueeDragState {
                 start_screen: down.position,
                 current_screen: down.position,
@@ -237,7 +223,7 @@ pub(super) fn begin_left_pointer_down_action_host(
     }
 
     if snapshot.interaction.elements_selectable && !multi {
-        let _ = host.models_mut().update(pending_selection, |state| {
+        let _ = host.update_model(pending_selection, |state| {
             *state = Some(PendingSelectionState {
                 nodes: Arc::from([]),
                 clear_edges: true,

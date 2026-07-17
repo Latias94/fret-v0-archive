@@ -21,7 +21,6 @@ use crate::custom_effect_v2_web_owner::{
 };
 use fret::advanced::view::AppRenderDataExt as _;
 use fret::app::{AppRenderContext, text};
-use fret_app::{App, Effect};
 use fret_bootstrap::ui_diagnostics::UiDiagnosticsService;
 use fret_core::scene::{
     CustomEffectImageInputV1, EffectChain, EffectMode, EffectQuality, EffectStep,
@@ -34,6 +33,7 @@ use fret_render::{
     write_rgba8_texture_region,
 };
 use fret_runtime::PlatformCapabilities;
+use fret_runtime::{Application, Effect};
 use fret_ui::declarative;
 use fret_ui::element::{
     AnyElement, ContainerProps, CrossAlign, EffectLayerProps, Elements, FlexProps, LayoutStyle,
@@ -110,7 +110,7 @@ impl CustomEffectV2WebVariantControls for DemoControls {
 }
 
 pub struct CustomEffectV2IdentityWebWindowState {
-    ui: UiTree<App>,
+    ui: UiTree,
     root: Option<fret_core::NodeId>,
     binding: CustomEffectV2WebControlBinding,
     controls: DemoControls,
@@ -162,8 +162,11 @@ impl CustomEffectV2IdentityWebDriver {
         text::control_readout(cx, text).inherit_foreground(foreground)
     }
 
-    fn build_ui(app: &mut App, window: AppWindowId) -> CustomEffectV2IdentityWebWindowState {
-        let mut ui: UiTree<App> = UiTree::new();
+    fn build_ui(
+        app: &mut Application,
+        window: AppWindowId,
+    ) -> CustomEffectV2IdentityWebWindowState {
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let binding = CustomEffectV2WebControlBinding::new(app.models_mut());
@@ -178,7 +181,7 @@ impl CustomEffectV2IdentityWebDriver {
     }
 
     fn view_settings(
-        cx: &mut ElementContext<'_, App>,
+        cx: &mut ElementContext<'_>,
         binding: &CustomEffectV2WebControlBinding,
         controls: &DemoControls,
     ) -> CustomEffectV2IdentityWebViewSettings {
@@ -243,7 +246,7 @@ impl CustomEffectV2IdentityWebDriver {
     }
 
     fn install_custom_effect_and_input(
-        app: &mut App,
+        app: &mut Application,
         context: &WgpuContext,
         renderer: &mut Renderer,
     ) {
@@ -305,14 +308,14 @@ impl CustomEffectV2IdentityWebDriver {
     }
 
     fn stage_tile(
-        cx: &mut ElementContext<'_, App>,
+        cx: &mut ElementContext<'_>,
         color: fret_core::Color,
         left: Px,
         top: Px,
         w: Px,
         h: Px,
         corner_radius_px: Px,
-    ) -> impl IntoUiElement<App> + use<> {
+    ) -> impl IntoUiElement + use<> {
         let mut layout = LayoutStyle::default();
         layout.position = fret_ui::element::PositionStyle::Absolute;
         layout.inset.left = Some(left).into();
@@ -337,9 +340,9 @@ impl CustomEffectV2IdentityWebDriver {
     }
 
     fn lens(
-        cx: &mut ElementContext<'_, App>,
+        cx: &mut ElementContext<'_>,
         view_settings: &CustomEffectV2IdentityWebViewSettings,
-    ) -> impl IntoUiElement<App> + use<> {
+    ) -> impl IntoUiElement + use<> {
         let theme = cx.theme().snapshot();
 
         let caps = cx.app.global::<RendererCapabilities>().cloned();
@@ -473,11 +476,11 @@ impl CustomEffectV2IdentityWebDriver {
     }
 
     fn inspector(
-        cx: &mut ElementContext<'_, App>,
+        cx: &mut ElementContext<'_>,
         binding: &CustomEffectV2WebControlBinding,
         controls: &DemoControls,
         view_settings: &CustomEffectV2IdentityWebViewSettings,
-    ) -> impl IntoUiElement<App> + use<> {
+    ) -> impl IntoUiElement + use<> {
         let theme = cx.theme().snapshot();
 
         let mode_value = view_settings.mode_value.clone();
@@ -489,7 +492,7 @@ impl CustomEffectV2IdentityWebDriver {
         let binding_for_reset = binding.clone();
         let controls_for_reset = controls.clone();
         let reset = on_activate_request_redraw(move |host| {
-            binding_for_reset.reset_controls_in(host.models_mut(), &controls_for_reset);
+            binding_for_reset.reset_controls_from_action(host, &controls_for_reset);
         });
 
         let mut layout = LayoutStyle::default();
@@ -512,7 +515,7 @@ impl CustomEffectV2IdentityWebDriver {
                 ..Default::default()
             },
             move |cx| {
-                let label_row = |cx: &mut ElementContext<'_, App>, label: &str, value: String| {
+                let label_row = |cx: &mut ElementContext<'_>, label: &str, value: String| {
                     ui::h_row(|cx| {
                         [
                             shadcn::Label::new(label).into_element(cx),
@@ -536,7 +539,7 @@ impl CustomEffectV2IdentityWebDriver {
                 ])
                 .into_element(cx);
 
-                let mode_row = ui::v_flex(move |cx: &mut ElementContext<'_, App>| {
+                let mode_row = ui::v_flex(move |cx: &mut ElementContext<'_>| {
                     vec![
                         label_row(cx, "Effect mode", mode_value.clone()),
                         shadcn::Select::new(binding.mode().clone(), binding.mode_open().clone())
@@ -608,8 +611,8 @@ impl CustomEffectV2IdentityWebDriver {
                 .gap(Space::N2)
                 .into_element(cx);
 
-                let content = shadcn::CardContent::new([ui::v_flex(
-                    move |cx: &mut ElementContext<'_, App>| {
+                let content =
+                    shadcn::CardContent::new([ui::v_flex(move |cx: &mut ElementContext<'_>| {
                         let supported = cx
                             .app
                             .global::<RendererCapabilities>()
@@ -668,12 +671,11 @@ impl CustomEffectV2IdentityWebDriver {
                             )
                             .into_element(cx),
                         ]
-                    },
-                )
-                .gap(Space::N3)
-                .items_stretch()
-                .into_element(cx)])
-                .into_element(cx);
+                    })
+                    .gap(Space::N3)
+                    .items_stretch()
+                    .into_element(cx)])
+                    .into_element(cx);
 
                 vec![
                     shadcn::Card::new([header, content])
@@ -686,7 +688,7 @@ impl CustomEffectV2IdentityWebDriver {
     }
 
     fn render_root(
-        cx: &mut ElementContext<'_, App>,
+        cx: &mut ElementContext<'_>,
         binding: CustomEffectV2WebControlBinding,
         controls: DemoControls,
     ) -> Elements {
@@ -888,7 +890,7 @@ fn handle_global_changes(
 
 fn create_window_state(
     _driver: &mut CustomEffectV2IdentityWebDriver,
-    app: &mut App,
+    app: &mut Application,
     window: AppWindowId,
 ) -> CustomEffectV2IdentityWebWindowState {
     CustomEffectV2IdentityWebDriver::build_ui(app, window)
@@ -896,7 +898,7 @@ fn create_window_state(
 
 fn gpu_ready(
     _driver: &mut CustomEffectV2IdentityWebDriver,
-    app: &mut App,
+    app: &mut Application,
     context: &WgpuContext,
     renderer: &mut Renderer,
 ) {
@@ -1054,8 +1056,8 @@ fn configure_fn_driver_hooks(
     hooks.gpu_ready = Some(gpu_ready);
 }
 
-pub fn build_app() -> App {
-    let mut app = App::new();
+pub fn build_app() -> Application {
+    let mut app = Application::new();
     shadcn::themes::apply_shadcn_new_york(
         &mut app,
         shadcn::themes::ShadcnBaseColor::Slate,

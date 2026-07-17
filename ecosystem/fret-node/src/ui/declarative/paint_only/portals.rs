@@ -8,7 +8,7 @@ use fret_ui::element::{
     AnyElement, ColumnProps, ContainerProps, LayoutQueryRegionProps, Length, PositionStyle,
     SemanticsDecoration, SpacingEdges, SpacingLength, TextProps,
 };
-use fret_ui::{ElementContext, ThemeSnapshot, UiHost};
+use fret_ui::{ElementContext, ThemeSnapshot};
 
 use crate::core::{Graph, NodeId};
 use crate::ui::declarative::view_reducer::apply_fit_view_to_canvas_rect;
@@ -20,7 +20,7 @@ use super::{
     NodeDragState, NodeGraphVisibleSubsetPortalConfig, NodeRectDraw, PortalBoundsStore,
     PortalMeasuredGeometryState, canvas_viewport_rect, node_drag_delta_canvas,
     read_authoritative_graph_in_models, rect_union, rects_intersect, stable_hash_u64,
-    sync_portal_canvas_bounds_in_models, update_view_state_ui_host,
+    sync_portal_canvas_bounds_in_models, update_view_state_application,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -155,8 +155,8 @@ pub(super) fn collect_portal_label_infos_for_visible_subset(
     infos
 }
 
-fn render_default_portal_label<H: UiHost + 'static>(
-    cx: &mut ElementContext<'_, H>,
+fn render_default_portal_label(
+    cx: &mut ElementContext<'_>,
     info: &PortalLabelInfo,
     ordinal: usize,
     style_tokens: &NodeGraphStyle,
@@ -229,8 +229,8 @@ fn render_default_portal_label<H: UiHost + 'static>(
     ]
 }
 
-pub(super) fn host_visible_portal_labels<H: UiHost + 'static>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn host_visible_portal_labels(
+    cx: &mut ElementContext<'_>,
     overlay_children: &mut Vec<AnyElement>,
     binding: &NodeGraphSurfaceBinding,
     node_draws: Option<&Arc<Vec<NodeRectDraw>>>,
@@ -246,7 +246,7 @@ pub(super) fn host_visible_portal_labels<H: UiHost + 'static>(
     measured_geometry_enabled: bool,
     style_tokens: &NodeGraphStyle,
     theme: &ThemeSnapshot,
-    mut portal_renderer: Option<&mut dyn super::NodeGraphDeclarativePortalRenderer<H>>,
+    mut portal_renderer: Option<&mut dyn super::NodeGraphDeclarativePortalRenderer>,
 ) -> bool {
     if portal_hosting.max_nodes == 0
         || !bounds.size.width.0.is_finite()
@@ -374,8 +374,8 @@ pub(super) fn host_visible_portal_labels<H: UiHost + 'static>(
     hovered_portal_hosted
 }
 
-pub(super) fn apply_pending_fit_to_portals<H: UiHost + 'static>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn apply_pending_fit_to_portals(
+    cx: &mut ElementContext<'_>,
     binding: &NodeGraphSurfaceBinding,
     portal_bounds_store: &Model<PortalBoundsStore>,
     portal_hosting: NodeGraphVisibleSubsetPortalConfig,
@@ -414,7 +414,7 @@ pub(super) fn apply_pending_fit_to_portals<H: UiHost + 'static>(
         .flatten();
 
     if bounds_valid && let Some(target) = target {
-        let applied = update_view_state_ui_host(cx.app, binding, |state| {
+        let applied = update_view_state_application(cx.app, binding, |state| {
             let _ = apply_fit_view_to_canvas_rect(state, bounds, target, 24.0, min_zoom, max_zoom);
         });
 

@@ -142,7 +142,7 @@ fn observe_tree_case(
     steps: &[TreeStep],
 ) -> Result<ObservedTree, ScenarioObserveError> {
     let mut app = crate::test_host::TestHost::new();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(AppWindowId::default());
     ui.set_debug_enabled(true);
     ui.set_view_cache_enabled(view_cache_enabled);
@@ -197,7 +197,7 @@ fn observe_tree_case(
 
 fn apply_step(
     app: &mut crate::test_host::TestHost,
-    ui: &mut UiTree<crate::test_host::TestHost>,
+    ui: &mut UiTree,
     services: &mut FakeUiServices,
     ids: &HashMap<String, fret_core::NodeId>,
     nodes: &[TreeNodeSpec],
@@ -298,7 +298,7 @@ fn apply_step(
 }
 
 fn append_metrics(
-    ui: &UiTree<crate::test_host::TestHost>,
+    ui: &UiTree,
     ids: &HashMap<String, fret_core::NodeId>,
     nodes: &[TreeNodeSpec],
     observed: &mut ObservedTree,
@@ -484,7 +484,7 @@ fn append_metrics(
 }
 
 fn append_layout_request_build_root_metrics(
-    ui: &UiTree<crate::test_host::TestHost>,
+    ui: &UiTree,
     ids: &HashMap<String, fret_core::NodeId>,
     observed: &mut ObservedTree,
     prefix: Option<&str>,
@@ -579,7 +579,7 @@ fn lookup_node(
 }
 
 fn lookup_existing_node(
-    ui: &UiTree<crate::test_host::TestHost>,
+    ui: &UiTree,
     ids: &HashMap<String, fret_core::NodeId>,
     node: &str,
 ) -> Result<fret_core::NodeId, ScenarioObserveError> {

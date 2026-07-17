@@ -6,7 +6,7 @@ use fret_core::{
     AppWindowId, Axis, Point, PointerId, Px, Rect, SemanticsCheckedState, SemanticsNode,
     SemanticsRole, Size, UiServices,
 };
-use fret_runtime::{Model, ModelHost, PlatformCapabilities};
+use fret_runtime::{Model, PlatformCapabilities};
 use fret_ui::UiTree;
 use fret_ui::element::FlexProps;
 use fret_ui_material3::Switch;
@@ -15,7 +15,7 @@ use fret_ui_material3::tokens::v30::{DynamicVariant, SchemeMode};
 mod support;
 
 use support::events::{pointer_down, pointer_up};
-use support::host::{FakeUiServices, TestHost};
+use support::host::{Application, FakeUiServices};
 use support::layout::with_padding;
 use support::theme::apply_material_theme;
 
@@ -27,8 +27,8 @@ fn bounds() -> Rect {
 }
 
 fn render_switch(
-    ui: &mut UiTree<TestHost>,
-    app: &mut TestHost,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn UiServices,
     window: AppWindowId,
     selected: Model<bool>,
@@ -51,8 +51,8 @@ fn render_switch(
 }
 
 fn render_switch_matrix(
-    ui: &mut UiTree<TestHost>,
-    app: &mut TestHost,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn UiServices,
     window: AppWindowId,
     selected: Model<bool>,
@@ -84,7 +84,7 @@ fn render_switch_matrix(
     ui.layout_all(app, services, bounds, 1.0);
 }
 
-fn semantics_node<'a>(ui: &'a UiTree<TestHost>, test_id: &str) -> &'a SemanticsNode {
+fn semantics_node<'a>(ui: &'a UiTree, test_id: &str) -> &'a SemanticsNode {
     ui.semantics_snapshot()
         .and_then(|snapshot| {
             snapshot
@@ -96,8 +96,8 @@ fn semantics_node<'a>(ui: &'a UiTree<TestHost>, test_id: &str) -> &'a SemanticsN
 }
 
 fn visual_bounds_by_test_id(
-    ui: &UiTree<TestHost>,
-    app: &TestHost,
+    ui: &UiTree,
+    app: &Application,
     window: AppWindowId,
     test_id: &str,
 ) -> Rect {
@@ -124,7 +124,7 @@ fn rect_center_x(rect: Rect) -> f32 {
     rect.origin.x.0 + rect.size.width.0 * 0.5
 }
 
-fn switch_center(ui: &UiTree<TestHost>, test_id: &str) -> Point {
+fn switch_center(ui: &UiTree, test_id: &str) -> Point {
     let node = semantics_node(ui, test_id);
     let bounds = ui
         .debug_node_visual_bounds(node.id)
@@ -137,13 +137,13 @@ fn switch_center(ui: &UiTree<TestHost>, test_id: &str) -> Point {
 
 #[test]
 fn switch_semantics_expose_binary_checked_state() {
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let selected = app.models_mut().insert(true);
@@ -176,13 +176,13 @@ fn switch_semantics_expose_binary_checked_state() {
 
 #[test]
 fn switch_exposes_touch_state_layer_track_handle_and_icon_parts() {
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let selected = app.models_mut().insert(true);
@@ -219,13 +219,13 @@ fn switch_exposes_touch_state_layer_track_handle_and_icon_parts() {
 
 #[test]
 fn switch_handle_moves_and_grows_after_toggle() {
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let selected = app.models_mut().insert(false);

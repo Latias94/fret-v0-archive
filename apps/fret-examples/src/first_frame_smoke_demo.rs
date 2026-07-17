@@ -1,8 +1,8 @@
-use fret_app::{App, Effect, WindowRequest};
 use fret_core::{AppWindowId, Corners, Edges, Px, Rect, SceneOp, Size};
 use fret_launch::{
     FnDriver, WindowCreateSpec, WinitEventContext, WinitRenderContext, WinitRunnerConfig,
 };
+use fret_runtime::{Application, CreateWindowRequest, Effect, WindowRequest};
 
 #[derive(Default)]
 pub struct FirstFrameSmokeDriver;
@@ -14,7 +14,7 @@ pub struct FirstFrameSmokeWindowState {
 
 fn create_window_state(
     _driver: &mut FirstFrameSmokeDriver,
-    _app: &mut App,
+    _app: &mut Application,
     _window: AppWindowId,
 ) -> FirstFrameSmokeWindowState {
     if std::env::var_os("FRET_FIRST_FRAME_SMOKE_LOG").is_some() {
@@ -96,8 +96,8 @@ fn render(
 
 fn window_create_spec(
     _driver: &mut FirstFrameSmokeDriver,
-    _app: &mut App,
-    _request: &fret_app::CreateWindowRequest,
+    _app: &mut Application,
+    _request: &CreateWindowRequest,
 ) -> Option<WindowCreateSpec> {
     None
 }
@@ -108,8 +108,8 @@ fn configure_fn_driver_hooks(
     hooks.window_create_spec = Some(window_create_spec);
 }
 
-pub fn build_app() -> App {
-    App::new()
+pub fn build_app() -> Application {
+    Application::new()
 }
 
 pub fn build_runner_config() -> WinitRunnerConfig {

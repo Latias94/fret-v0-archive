@@ -70,11 +70,11 @@ mod tests {
     use std::collections::HashMap;
 
     use super::*;
-    use fret_app::App;
+    use fret_runtime::Application;
     use fret_ui::{Theme, ThemeConfig};
 
-    fn test_app(colors: &[(&str, &str)]) -> App {
-        let mut app = App::new();
+    fn test_app(colors: &[(&str, &str)]) -> Application {
+        let mut app = Application::new();
         Theme::with_global_mut(&mut app, |theme| {
             theme.apply_config(&ThemeConfig {
                 name: "Workspace theme token tests".to_string(),

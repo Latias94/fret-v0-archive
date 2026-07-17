@@ -233,9 +233,9 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
         shadcn::InputGroup::new(value)
             .a11y_label("Schedule Date")
             .control_test_id("ui-gallery.calendar.natural-language.control")
-            .control_on_key_down(Arc::new(move |host, _acx, kcx| {
+            .control_on_key_down(Arc::new(move |host, kcx| {
                 if kcx.key == fret_core::KeyCode::ArrowDown {
-                    let _ = host.models_mut().update(&open_for_key, |v| *v = true);
+                    let _ = host.update_model(&open_for_key, |v| *v = true);
                     return true;
                 }
                 false

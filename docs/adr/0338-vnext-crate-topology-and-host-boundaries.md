@@ -30,6 +30,9 @@
     "0109",
     "0132",
     "0330"
+  ],
+  "amended_by": [
+    "0341"
   ]
 }
 -->
@@ -78,7 +81,7 @@ The target public graph is:
 | Stable code-free IDs, geometry, input, window, semantics, and shared scene values | `fret-core` | Retain and narrow. |
 | Portable event, wake, clipboard, IME, target, and service ports | `fret-platform` | Retain and narrow. |
 | Application lifecycle, scopes, Resources, Extensions, epochs, handlers, Tasks, Subscriptions, and commands | `fret-runtime` | Absorb `fret-app`; delete old Model/Global/Plugin ownership. |
-| View/RenderOnce lowering, retained UI mechanisms, and accessibility action convergence | `fret-ui` | Absorb `fret-ui-app`; remove `UiHost` propagation. |
+| View/RenderOnce lowering, retained UI mechanisms, concrete UI handler contexts, dispatch wiring, and accessibility action convergence | `fret-ui` | Absorb `fret-ui-app`; remove `UiHost` propagation. |
 | Backend-neutral render, surface-target, frame-consumption, resource/service, and presentation contracts | `fret-render` | Replace the facade and absorb `fret-render-core`. |
 | Concrete GPU device, surface, presentation, atlas, upload, pipeline, and interop implementation | `fret-render-wgpu` | Retain as one backend implementation. |
 | Winit event loop, OS Window targets, native services, and supervisor ports | `fret-host-winit` | Replace native platform/runner/launch ownership. |
@@ -97,6 +100,28 @@ contract. Crate count is not optimized in isolation; duplicated ownership is.
 The final workspace has no active packages named `fret-app`, `fret-ui-app`, `fret-framework`,
 `fret-launch`, `fret-render-core`, `fret-platform-native`, `fret-platform-web`,
 `fret-runner-winit`, `fret-runner-web`, `fret-bootstrap`, or `fret-ui-kit`.
+
+During U7, the existing host-generic UI engine is not copied into a legacy package and is not kept
+behind an ignored generic alias. The retained implementation is converted in place to concrete
+`Application`; all in-tree consumers receive the mechanical host-shape migration needed to keep
+the unpublished workspace buildable. `fret-ui-app` loses its dependency edges and action owner in
+U7, may remain as an empty migration package until U23, and gains no forwarding implementation or
+new consumer. Authoring, recipe, renderer, and host redesign still belongs to their owning later
+units.
+
+The U7 source-oracle refresh is bound as mechanism baseline transition
+`8cf8835ffea3a4e5d457c36949945779504cefd63b460426655b0ba7e33a331a` ->
+`ee9b12e3535bd9000bf63955bae6e15d241b08ff3d0977db152f55aa45b1e15f`. This ADR owns the
+mechanical fingerprint changes caused by replacing host-generic UI call paths with concrete
+`Application` and migrating their consumers. The same digest includes one intentional
+accessibility capability correction; ADR 0340 owns that behavior change. No other mechanism
+expectation changes under this topology decision.
+
+ADR 0341 completes the action boundary: `fret-runtime` owns `Application`, the owner/epoch
+`HandlerId` registry, and invocation validation, while `fret-ui` owns concrete handler-context
+construction and UI dispatch wiring after validation succeeds. A target host forwards normalized,
+code-free input and service outcomes only. It does not implement an action capability trait, and no
+backend embedding adapter exposes mutable `Application` as an action host.
 
 ### 2. Make `fret-render` genuinely backend-neutral
 
@@ -262,6 +287,10 @@ the GPU UI cannot independently own IME.
 AccessKit mapping may supply portable semantics conversions, but it is not by itself the browser
 DOM adapter or action-routing owner.
 
+ADR 0340 defines the shared action ingress: hosts forward one request carrying window, tree, and
+semantics-revision coordinates; `fret-ui` validates it before mutation and dispatches only to the
+advertised target binding. Hosts do not own role-to-key policy or per-action hook fan-out.
+
 ### 12. Make web Rust development reload deterministic
 
 Web Rust code changes use this sequence:
@@ -312,6 +341,10 @@ generic boundary, runtime action-hook placement, platform backend, crate aggrega
 golden app-driver, ecosystem integration, UI-kit taxonomy, and View/host ownership decisions listed
 in metadata. ADRs 0334-0337 carry authoring, Resource/Extension, code-lifetime, and live-patch
 semantics that were previously mixed into those decisions.
+
+ADR 0341 amends this ADR by assigning concrete UI handler contexts and dispatch wiring to
+`fret-ui`, while keeping registry/epoch validation in `fret-runtime` and forbidding target-host or
+embedding action adapters.
 
 It amends:
 
@@ -400,6 +433,7 @@ Implementation remains `Not implemented` until all of these pass:
 - Scoped Resources and Extensions: ADR 0335
 - Runtime ownership and safe points: ADR 0336
 - Live-code transaction: ADR 0337
+- Capability-scoped UI handler contexts: ADR 0341
 - Current render facade: `crates/fret-render/`
 - Current concrete renderer: `crates/fret-render-wgpu/`
 - Current native/web platform and runners: `crates/fret-platform-native/`,

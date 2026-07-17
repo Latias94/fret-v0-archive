@@ -1,17 +1,18 @@
 use std::hash::Hash;
 
 use fret_authoring::{UiWriter, mark_immediate_render_frame};
+use fret_runtime::Application;
 use fret_ui::element::{AnyElement, ColumnProps, Elements, Length, RowProps};
-use fret_ui::{ElementContext, ElementContextAccess, UiHost};
+use fret_ui::{ElementContext, ElementContextAccess};
 
 /// Default IMUI mount: wraps produced siblings in a fill-sized `Column` so they stack safely.
 ///
 /// This is the pit-of-success entry point for view roots and non-layout parents. Use
 /// [`imui_raw`] only when the surrounding host already owns sibling flow and you explicitly want
 /// bare element emission.
-pub fn imui<'a, H: UiHost>(
-    cx: &mut ElementContext<'a, H>,
-    f: impl for<'cx> FnOnce(&mut ImUi<'cx, 'a, H>),
+pub fn imui<'a>(
+    cx: &mut ElementContext<'a>,
+    f: impl for<'cx> FnOnce(&mut ImUi<'cx, 'a>),
 ) -> Elements {
     let mut props = ColumnProps::default();
     props.layout.size.width = Length::Fill;
@@ -22,12 +23,9 @@ pub fn imui<'a, H: UiHost>(
 }
 
 /// Capability-first adapter for [`imui`] when the caller only owns `ElementContextAccess`.
-pub fn imui_in<'a, H: UiHost + 'a, Cx>(
-    cx: &mut Cx,
-    f: impl for<'cx> FnOnce(&mut ImUi<'cx, 'a, H>),
-) -> Elements
+pub fn imui_in<'a, Cx>(cx: &mut Cx, f: impl for<'cx> FnOnce(&mut ImUi<'cx, 'a>)) -> Elements
 where
-    Cx: ElementContextAccess<'a, H>,
+    Cx: ElementContextAccess<'a>,
 {
     imui(cx.elements(), f)
 }
@@ -36,9 +34,9 @@ where
 ///
 /// Use this only when an explicit `Column`/`Row`/flex host already owns sibling flow. Calling this
 /// under a non-layout parent reintroduces the common "all children overlap at `(0,0)`" footgun.
-pub fn imui_raw<'a, H: UiHost>(
-    cx: &mut ElementContext<'a, H>,
-    f: impl for<'cx> FnOnce(&mut ImUi<'cx, 'a, H>),
+pub fn imui_raw<'a>(
+    cx: &mut ElementContext<'a>,
+    f: impl for<'cx> FnOnce(&mut ImUi<'cx, 'a>),
 ) -> Elements {
     let mut out = Vec::new();
     imui_build(cx, &mut out, f);
@@ -46,20 +44,17 @@ pub fn imui_raw<'a, H: UiHost>(
 }
 
 /// Capability-first adapter for [`imui_raw`] when the caller only owns `ElementContextAccess`.
-pub fn imui_raw_in<'a, H: UiHost + 'a, Cx>(
-    cx: &mut Cx,
-    f: impl for<'cx> FnOnce(&mut ImUi<'cx, 'a, H>),
-) -> Elements
+pub fn imui_raw_in<'a, Cx>(cx: &mut Cx, f: impl for<'cx> FnOnce(&mut ImUi<'cx, 'a>)) -> Elements
 where
-    Cx: ElementContextAccess<'a, H>,
+    Cx: ElementContextAccess<'a>,
 {
     imui_raw(cx.elements(), f)
 }
 
-pub fn imui_build<'a, H: UiHost>(
-    cx: &mut ElementContext<'a, H>,
+pub fn imui_build<'a>(
+    cx: &mut ElementContext<'a>,
     out: &mut Vec<AnyElement>,
-    f: impl for<'cx> FnOnce(&mut ImUi<'cx, 'a, H>),
+    f: impl for<'cx> FnOnce(&mut ImUi<'cx, 'a>),
 ) {
     let _ = mark_immediate_render_frame(cx);
     let mut ui = ImUi { cx, out };
@@ -67,23 +62,23 @@ pub fn imui_build<'a, H: UiHost>(
 }
 
 /// Capability-first adapter for [`imui_build`] when the caller only owns `ElementContextAccess`.
-pub fn imui_build_in<'a, H: UiHost + 'a, Cx>(
+pub fn imui_build_in<'a, Cx>(
     cx: &mut Cx,
     out: &mut Vec<AnyElement>,
-    f: impl for<'cx> FnOnce(&mut ImUi<'cx, 'a, H>),
+    f: impl for<'cx> FnOnce(&mut ImUi<'cx, 'a>),
 ) where
-    Cx: ElementContextAccess<'a, H>,
+    Cx: ElementContextAccess<'a>,
 {
     imui_build(cx.elements(), out, f);
 }
 
-pub struct ImUi<'cx, 'a, H: UiHost> {
-    cx: &'cx mut ElementContext<'a, H>,
+pub struct ImUi<'cx, 'a> {
+    cx: &'cx mut ElementContext<'a>,
     out: &'cx mut Vec<AnyElement>,
 }
 
-impl<'cx, 'a, H: UiHost> ImUi<'cx, 'a, H> {
-    pub fn cx_mut(&mut self) -> &mut ElementContext<'a, H> {
+impl<'cx, 'a> ImUi<'cx, 'a> {
+    pub fn cx_mut(&mut self) -> &mut ElementContext<'a> {
         self.cx
     }
 
@@ -91,14 +86,14 @@ impl<'cx, 'a, H: UiHost> ImUi<'cx, 'a, H> {
         self.out.push(element);
     }
 
-    pub fn mount<I>(&mut self, f: impl FnOnce(&mut ElementContext<'_, H>) -> I)
+    pub fn mount<I>(&mut self, f: impl FnOnce(&mut ElementContext<'_>) -> I)
     where
         I: IntoIterator<Item = AnyElement>,
     {
         self.out.extend(f(self.cx));
     }
 
-    pub fn id<K: Hash>(&mut self, key: K, f: impl for<'cx2, 'a2> FnOnce(&mut ImUi<'cx2, 'a2, H>)) {
+    pub fn id<K: Hash>(&mut self, key: K, f: impl for<'cx2, 'a2> FnOnce(&mut ImUi<'cx2, 'a2>)) {
         let out = &mut *self.out;
         self.cx.keyed(key, |cx| {
             let mut ui = ImUi { cx, out };
@@ -109,7 +104,7 @@ impl<'cx, 'a, H: UiHost> ImUi<'cx, 'a, H> {
     pub fn push_id<K: Hash>(
         &mut self,
         key: K,
-        f: impl for<'cx2, 'a2> FnOnce(&mut ImUi<'cx2, 'a2, H>),
+        f: impl for<'cx2, 'a2> FnOnce(&mut ImUi<'cx2, 'a2>),
     ) {
         self.id(key, f);
     }
@@ -120,7 +115,7 @@ impl<'cx, 'a, H: UiHost> ImUi<'cx, 'a, H> {
         &mut self,
         items: &[T],
         key: impl FnMut(&T) -> K,
-        mut f: impl FnMut(&mut ImUi<'_, '_, H>, usize, &T),
+        mut f: impl FnMut(&mut ImUi<'_, '_>, usize, &T),
     ) {
         let f = &mut f;
         let out = &mut *self.out;
@@ -142,7 +137,7 @@ impl<'cx, 'a, H: UiHost> ImUi<'cx, 'a, H> {
     pub fn for_each_unkeyed<T: Hash>(
         &mut self,
         items: &[T],
-        mut f: impl FnMut(&mut ImUi<'_, '_, H>, usize, &T),
+        mut f: impl FnMut(&mut ImUi<'_, '_>, usize, &T),
     ) {
         let f = &mut f;
         let out = &mut *self.out;
@@ -152,19 +147,19 @@ impl<'cx, 'a, H: UiHost> ImUi<'cx, 'a, H> {
         });
     }
 
-    pub fn row(&mut self, f: impl for<'cx2, 'a2> FnOnce(&mut ImUi<'cx2, 'a2, H>)) {
+    pub fn row(&mut self, f: impl for<'cx2, 'a2> FnOnce(&mut ImUi<'cx2, 'a2>)) {
         let element = self.cx.row(RowProps::default(), |cx| imui_raw(cx, f));
         self.out.push(element);
     }
 
-    pub fn column(&mut self, f: impl for<'cx2, 'a2> FnOnce(&mut ImUi<'cx2, 'a2, H>)) {
+    pub fn column(&mut self, f: impl for<'cx2, 'a2> FnOnce(&mut ImUi<'cx2, 'a2>)) {
         let element = self.cx.column(ColumnProps::default(), |cx| imui_raw(cx, f));
         self.out.push(element);
     }
 }
 
-impl<'cx, 'a, H: UiHost> UiWriter<H> for ImUi<'cx, 'a, H> {
-    fn with_cx_mut<R>(&mut self, f: impl FnOnce(&mut ElementContext<'_, H>) -> R) -> R {
+impl<'cx, 'a> UiWriter<Application> for ImUi<'cx, 'a> {
+    fn with_cx_mut<R>(&mut self, f: impl FnOnce(&mut ElementContext<'_>) -> R) -> R {
         f(self.cx)
     }
 

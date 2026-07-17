@@ -1,4 +1,4 @@
-use fret_app::CommandId;
+use fret_runtime::CommandId;
 
 const DEVTOOLS_DEMO_METRICS_DEBUG_COPY_ACTION_PREFIX: &str =
     "fret.devtools.demo_metrics_debug.copy_action.";

@@ -3,7 +3,7 @@ use std::sync::Arc;
 use fret_core::Px;
 use fret_core::SemanticsRole;
 use fret_ui::element::{AnyElement, ElementKind, SemanticsProps};
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 use fret_ui_kit::declarative::style as decl_style;
 use fret_ui_kit::{
     ChromeRefinement, ColorFallback, ColorRef, Items, Justify, LayoutRefinement, Radius, Space, ui,
@@ -96,7 +96,7 @@ impl WorkflowNode {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
 
         let base_chrome = ChromeRefinement::default()
@@ -164,8 +164,8 @@ enum WorkflowNodeHandleSide {
     Source,
 }
 
-fn workflow_node_handle_indicator<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn workflow_node_handle_indicator(
+    cx: &mut ElementContext<'_>,
     side: WorkflowNodeHandleSide,
 ) -> AnyElement {
     let theme = Theme::global(&*cx.app).clone();
@@ -262,7 +262,7 @@ impl WorkflowNodeHeader {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
         let base_chrome = ChromeRefinement::default()
             .bg(ColorRef::Token {
@@ -352,7 +352,7 @@ impl WorkflowNodeAction {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let children = self.children;
         let mut el = cx.semantics(
             SemanticsProps {
@@ -421,7 +421,7 @@ impl WorkflowNodeContent {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
         let base_chrome = ChromeRefinement::default().p(Space::N3);
         let props =
@@ -482,7 +482,7 @@ impl WorkflowNodeFooter {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
         let base_chrome = ChromeRefinement::default()
             .bg(ColorRef::Token {

@@ -1,7 +1,6 @@
 use std::sync::Arc;
 
 use fret::AppComponentCx;
-use fret::advanced::KernelApp;
 use fret_core::Color;
 use fret_ui_editor::composites::{
     GradientEditor, GradientEditorOptions, GradientStopBinding, PropertyGrid, PropertyGroup,
@@ -33,7 +32,7 @@ pub(super) fn render_authoring_parity_declarative_group(
     cx: &mut AppComponentCx<'_>,
     models: AuthoringParityModels,
     shading_items: Arc<[EnumSelectItem]>,
-) -> impl IntoUiElement<KernelApp> + use<> {
+) -> impl IntoUiElement + use<> {
     let value_presentation = authoring_parity_value_presentation();
     let blend_presentation = authoring_parity_blend_presentation();
 

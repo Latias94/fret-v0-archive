@@ -23,7 +23,7 @@ where
 {
     let theme = cx.theme_snapshot();
 
-    ui::container(move |cx| {
+    let page = ui::container(move |cx| {
         ui::single(
             cx,
             ui::v_flex(move |cx| ui::single(cx, surface))
@@ -36,9 +36,9 @@ where
     .bg(ColorRef::Color(theme.color_token(background_token)))
     .p(Space::N6)
     .size_full()
-    .test_id(root_test_id)
-    .into_element_in(cx)
-    .into()
+    .test_id(root_test_id);
+
+    ui::single(cx, page)
 }
 
 /// Uses the theme `background` token for the page background.

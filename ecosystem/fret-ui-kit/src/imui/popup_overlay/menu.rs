@@ -1,4 +1,4 @@
-use fret_ui::{GlobalElementId, UiHost};
+use fret_ui::GlobalElementId;
 
 use super::super::{ImUiFacade, PopupMenuOptions, UiWriterImUiFacadeExt};
 use crate::OverlayController;
@@ -12,7 +12,7 @@ use policy::popup_menu_policy_state_for_root;
 pub(in crate::imui) use policy::{ImUiMenuNavState, ImUiPopupMenuPolicyState};
 use request::{PopupMenuOverlayRequestInput, request_popup_menu_overlay};
 
-pub(super) fn begin_popup_menu_with_options<H: UiHost, W: UiWriterImUiFacadeExt<H> + ?Sized>(
+pub(super) fn begin_popup_menu_with_options<H, W: UiWriterImUiFacadeExt<H> + ?Sized>(
     ui: &mut W,
     id: &str,
     trigger: Option<GlobalElementId>,

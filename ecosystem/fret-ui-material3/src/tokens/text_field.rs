@@ -167,7 +167,7 @@ mod tests {
     use super::{label_color, supporting_text_color};
     use crate::text_field::TextFieldVariant;
     use crate::tokens::v30::{TypographyOptions, theme_config};
-    use fret_app::App;
+    use fret_runtime::Application;
     use fret_ui::{Theme, theme::ThemeConfig};
 
     fn apply_patch_color(cfg: &mut ThemeConfig, key: &str, hex: &str) {
@@ -176,7 +176,7 @@ mod tests {
 
     #[test]
     fn outlined_hover_label_and_supporting_use_hover_tokens_when_present() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let base = theme_config(TypographyOptions::default());
         Theme::with_global_mut(&mut app, |theme| theme.apply_config(&base));
 
@@ -255,7 +255,7 @@ mod tests {
 
     #[test]
     fn outlined_error_hover_label_prefers_error_hover_token() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let base = theme_config(TypographyOptions::default());
         Theme::with_global_mut(&mut app, |theme| theme.apply_config(&base));
 

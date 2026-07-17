@@ -129,7 +129,7 @@ fn platform_text_input_query_can_get_text_ranges_bounds_and_replace() {
     app.set_global(PlatformCapabilities::default());
 
     let window = AppWindowId::default();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let mut input = crate::text_input::TextInput::new().with_text("a😀b");
@@ -253,7 +253,7 @@ fn platform_text_input_replace_and_mark_can_drive_caret_anchored_preedit() {
     app.set_global(PlatformCapabilities::default());
 
     let window = AppWindowId::default();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let mut input = crate::text_input::TextInput::new().with_text("abc");
@@ -410,7 +410,7 @@ fn platform_text_input_replace_and_mark_commits_using_original_replacement_range
     app.set_global(PlatformCapabilities::default());
 
     let window = AppWindowId::default();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let mut input = crate::text_input::TextInput::new().with_text("abcd");
@@ -508,7 +508,7 @@ fn platform_text_input_replace_and_mark_can_move_selected_range_within_preedit()
     app.set_global(PlatformCapabilities::default());
 
     let window = AppWindowId::default();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let mut input = crate::text_input::TextInput::new().with_text("abc");

@@ -11,7 +11,7 @@ fn combo_model_activate_shortcut_repeat_is_opt_in() {
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
 
@@ -21,7 +21,7 @@ fn combo_model_activate_shortcut_repeat_is_opt_in() {
     let default_model = app.models_mut().insert(None::<Arc<str>>);
     let repeat_model = app.models_mut().insert(None::<Arc<str>>);
 
-    let render = |cx: &mut ElementContext<'_, TestHost>| {
+    let render = |cx: &mut ElementContext<'_>| {
         crate::imui_raw(cx, |ui| {
             ui.vertical(|ui| {
                 let _ = ui.combo_model_with_options(

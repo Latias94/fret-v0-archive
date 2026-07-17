@@ -3,9 +3,9 @@ use fret_core::{
 };
 use fret_runtime::Model;
 
+use crate::Invalidation;
 use crate::resize_handle::ResizeHandle;
 use crate::widget::{EventCx, LayoutCx, PaintCx, Widget};
-use crate::{Invalidation, UiHost};
 
 #[derive(Debug, Clone, Copy)]
 struct DragState {
@@ -197,8 +197,8 @@ impl ResizableSplit {
     }
 }
 
-impl<H: UiHost> Widget<H> for ResizableSplit {
-    fn event(&mut self, cx: &mut EventCx<'_, H>, event: &Event) {
+impl Widget for ResizableSplit {
+    fn event(&mut self, cx: &mut EventCx<'_>, event: &Event) {
         let Event::Pointer(pe) = event else {
             return;
         };
@@ -332,7 +332,7 @@ impl<H: UiHost> Widget<H> for ResizableSplit {
         }
     }
 
-    fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+    fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
         self.last_bounds = cx.bounds;
 
         let fraction = match cx.app.models().try_get_copied(&self.fraction) {
@@ -377,7 +377,7 @@ impl<H: UiHost> Widget<H> for ResizableSplit {
         cx.available
     }
 
-    fn paint(&mut self, cx: &mut PaintCx<'_, H>) {
+    fn paint(&mut self, cx: &mut PaintCx<'_>) {
         for &child in cx.children.iter().take(2) {
             if let Some(bounds) = cx.child_bounds(child) {
                 cx.paint(child, bounds);

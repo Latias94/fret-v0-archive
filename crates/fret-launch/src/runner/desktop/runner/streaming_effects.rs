@@ -1,8 +1,8 @@
 use crate::runner::streaming_upload::{
     StreamingUploadAck, StreamingUploadAckKind, StreamingUploadStats,
 };
-use fret_app::Effect;
 use fret_core::Event;
+use fret_runtime::Effect;
 
 use super::{WinitAppDriver, WinitRunner};
 

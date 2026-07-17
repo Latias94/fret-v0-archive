@@ -3,7 +3,6 @@
 use std::sync::Arc;
 
 use fret_core::{Px, SemanticsRole};
-use fret_ui::UiHost;
 use fret_ui::element::{
     AnyElement, InsetEdge, InsetStyle, LayoutStyle, Length, MarginEdge, PositionStyle,
     SemanticsProps,
@@ -57,8 +56,8 @@ pub(crate) fn centered_absolute_region_layout(
     layout
 }
 
-pub(crate) fn diagnostic_anchor<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(crate) fn diagnostic_anchor(
+    cx: &mut ElementContext<'_>,
     test_id: Arc<str>,
     layout: LayoutStyle,
 ) -> AnyElement {

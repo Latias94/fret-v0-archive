@@ -75,7 +75,7 @@ fn canvas_datagrid_stress_demo_bundles_stress_controls() {
         "variable_sizes:Model<bool>,",
         "clamp_rows:Model<bool>,",
         "revision:Model<u64>,",
-        "fnnew(app:&mutApp)->Self{",
+        "fnnew(app:&mutApplication)->Self{",
         "letcontrols=CanvasDataGridStressControls::new(app);",
         "controls:CanvasDataGridStressControls,",
         "letcontrols=state.controls.layout_snapshot(cx);",
@@ -89,7 +89,7 @@ fn canvas_datagrid_stress_demo_bundles_stress_controls() {
     }
 
     for forbidden in [
-        "CanvasDataGridStressWindowState{ui:UiTree<App>,rows:Arc<Vec<u64>>,cols:Arc<Vec<u64>>,cell_texts:Arc<Vec<Arc<str>>>,variable_sizes:Model<bool>,",
+        "CanvasDataGridStressWindowState{ui:UiTree,rows:Arc<Vec<u64>>,cols:Arc<Vec<u64>>,cell_texts:Arc<Vec<Arc<str>>>,variable_sizes:Model<bool>,",
         "clamp_rows:Model<bool>,revision:Model<u64>,grid_output:",
         "letvariable_sizes=app.models_mut().insert(",
         "letclamp_rows=app.models_mut().insert(",

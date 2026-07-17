@@ -16,7 +16,7 @@ use std::{
 };
 
 use fret_core::{AppWindowId, Rect, SemanticsSnapshot};
-use fret_runtime::{GlobalsHost, TimeHost};
+use fret_runtime::Application;
 
 /// Stable identifier for a hosted webview instance.
 ///
@@ -154,7 +154,7 @@ pub struct WebViewRuntimeState {
     pub last_error: Option<Arc<str>>,
 }
 
-/// App-global host state used to bridge UI/policy code and runner-owned WebView backends.
+/// Application-scoped state used to bridge UI/policy code and runner-owned WebView backends.
 ///
 /// This is a pragmatic v1 integration surface:
 ///
@@ -389,101 +389,92 @@ impl WebViewSurfaceRegistration {
     }
 }
 
-fn with_webview_host_mut<H: GlobalsHost, R>(
-    host: &mut H,
-    f: impl FnOnce(&mut WebViewHost) -> R,
-) -> R {
-    host.with_global_mut_untracked(WebViewHost::default, |state, _host| f(state))
+fn with_webview_host_mut<R>(app: &mut Application, f: impl FnOnce(&mut WebViewHost) -> R) -> R {
+    app.with_global_mut_untracked(WebViewHost::default, |state, _app| f(state))
 }
 
-fn with_webview_host<H: GlobalsHost, R>(host: &H, f: impl FnOnce(Option<&WebViewHost>) -> R) -> R {
-    f(host.global::<WebViewHost>())
+fn with_webview_host<R>(app: &Application, f: impl FnOnce(Option<&WebViewHost>) -> R) -> R {
+    f(app.global::<WebViewHost>())
 }
 
-pub fn webview_push_request(host: &mut impl GlobalsHost, request: WebViewRequest) {
-    with_webview_host_mut(host, |st| st.push_request(request));
+pub fn webview_push_request(app: &mut Application, request: WebViewRequest) {
+    with_webview_host_mut(app, |st| st.push_request(request));
 }
 
-pub fn webview_drain_requests(host: &mut impl GlobalsHost) -> Vec<WebViewRequest> {
-    with_webview_host_mut(host, |st| st.drain_requests())
+pub fn webview_drain_requests(app: &mut Application) -> Vec<WebViewRequest> {
+    with_webview_host_mut(app, |st| st.drain_requests())
 }
 
 pub fn webview_requeue_requests_front(
-    host: &mut impl GlobalsHost,
+    app: &mut Application,
     requests: impl IntoIterator<Item = WebViewRequest>,
 ) {
-    with_webview_host_mut(host, |st| st.requeue_requests_front(requests));
+    with_webview_host_mut(app, |st| st.requeue_requests_front(requests));
 }
 
-pub fn webview_apply_events(
-    host: &mut impl GlobalsHost,
-    events: impl IntoIterator<Item = WebViewEvent>,
-) {
-    with_webview_host_mut(host, |st| st.apply_events(events));
+pub fn webview_apply_events(app: &mut Application, events: impl IntoIterator<Item = WebViewEvent>) {
+    with_webview_host_mut(app, |st| st.apply_events(events));
 }
 
-pub fn webview_runtime_state(
-    host: &impl GlobalsHost,
-    id: WebViewId,
-) -> Option<WebViewRuntimeState> {
-    with_webview_host(host, |st| st.and_then(|st| st.runtime_state(id).cloned()))
+pub fn webview_runtime_state(app: &Application, id: WebViewId) -> Option<WebViewRuntimeState> {
+    with_webview_host(app, |st| st.and_then(|st| st.runtime_state(id).cloned()))
 }
 
-pub fn webview_console_entries(host: &impl GlobalsHost, id: WebViewId) -> Vec<WebViewConsoleEntry> {
-    with_webview_host(host, |st| {
+pub fn webview_console_entries(app: &Application, id: WebViewId) -> Vec<WebViewConsoleEntry> {
+    with_webview_host(app, |st| {
         st.map(|st| st.console_entries(id)).unwrap_or_default()
     })
 }
 
-pub fn webview_clear_console(host: &mut impl GlobalsHost, id: WebViewId) {
-    with_webview_host_mut(host, |st| st.clear_console(id));
+pub fn webview_clear_console(app: &mut Application, id: WebViewId) {
+    with_webview_host_mut(app, |st| st.clear_console(id));
 }
 
 pub fn webview_register_surface_tracked(
-    host: &mut (impl GlobalsHost + TimeHost),
+    app: &mut Application,
     mut surface: WebViewSurfaceRegistration,
 ) {
-    surface.last_registered_frame = host.frame_id().0;
-    with_webview_host_mut(host, |st| st.register_surface(surface));
+    surface.last_registered_frame = app.frame_id().0;
+    with_webview_host_mut(app, |st| st.register_surface(surface));
 }
 
 pub fn webview_remove_surfaces_for_window(
-    host: &mut impl GlobalsHost,
+    app: &mut Application,
     window: AppWindowId,
 ) -> Vec<WebViewSurfaceRegistration> {
-    with_webview_host_mut(host, |st| st.remove_surfaces_for_window(window))
+    with_webview_host_mut(app, |st| st.remove_surfaces_for_window(window))
 }
 
 pub fn webview_drop_requests_for_window_close(
-    host: &mut impl GlobalsHost,
+    app: &mut Application,
     window: AppWindowId,
     ids: &[WebViewId],
 ) -> usize {
-    with_webview_host_mut(host, |st| st.drop_requests_for_window_close(window, ids))
+    with_webview_host_mut(app, |st| st.drop_requests_for_window_close(window, ids))
 }
 
 pub fn webview_gc_stale_surfaces(
-    host: &mut impl GlobalsHost,
+    app: &mut Application,
     window: AppWindowId,
     now_frame: u64,
     grace_frames: u64,
 ) -> Vec<WebViewId> {
-    with_webview_host_mut(host, |st| {
+    with_webview_host_mut(app, |st| {
         st.gc_stale_surfaces(window, now_frame, grace_frames)
     })
 }
 
-pub fn webview_has_surfaces_for_window(host: &impl GlobalsHost, window: AppWindowId) -> bool {
-    with_webview_host(host, |st| {
+pub fn webview_has_surfaces_for_window(app: &Application, window: AppWindowId) -> bool {
+    with_webview_host(app, |st| {
         st.is_some_and(|st| st.has_surfaces_for_window(window))
     })
 }
 
 pub fn webview_surfaces_for_window(
-    host: &impl GlobalsHost,
+    app: &Application,
     window: AppWindowId,
 ) -> Vec<WebViewSurfaceRegistration> {
-    with_webview_host(host, |st| {
+    with_webview_host(app, |st| {
         st.map(|st| st.surfaces_for_window(window))
             .unwrap_or_default()
     })
@@ -536,6 +527,30 @@ pub fn placement_for_test_id(
 mod tests {
     use super::*;
     use fret_core::{NodeId, Point, Px, SemanticsNode, SemanticsRole, Size};
+
+    #[test]
+    fn public_runtime_api_uses_the_concrete_application_boundary() {
+        let mut app = Application::new();
+        let window = AppWindowId::default();
+        let id = WebViewId(7);
+
+        webview_register_surface_tracked(
+            &mut app,
+            WebViewSurfaceRegistration::new(id, window, "webview-surface"),
+        );
+        webview_push_request(
+            &mut app,
+            WebViewRequest::Create {
+                id,
+                window,
+                initial_url: Arc::<str>::from("https://example.com"),
+            },
+        );
+
+        assert!(webview_has_surfaces_for_window(&app, window));
+        assert_eq!(webview_surfaces_for_window(&app, window).len(), 1);
+        assert_eq!(webview_drain_requests(&mut app).len(), 1);
+    }
 
     #[test]
     fn placement_defaults_to_visible() {

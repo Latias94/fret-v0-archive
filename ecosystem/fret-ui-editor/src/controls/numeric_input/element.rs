@@ -4,7 +4,7 @@ use fret_core::{Axis, Edges, Px};
 use fret_ui::element::{
     AnyElement, CrossAlign, FlexProps, LayoutStyle, Length, MainAlign, SizeStyle, SpacingLength,
 };
-use fret_ui::{ElementContext, Invalidation, Theme, UiHost};
+use fret_ui::{ElementContext, Invalidation, Theme};
 use fret_ui_kit::ChromeRefinement;
 
 use crate::primitives::chrome::resolve_editor_text_field_style;
@@ -26,13 +26,12 @@ use super::NumericInput;
 use super::model::editor_numeric_input_text_style;
 use super::session::{draft_model, error_model};
 
-pub(super) fn numeric_input_into_element_keyed<T, H>(
+pub(super) fn numeric_input_into_element_keyed<T>(
     input: NumericInput<T>,
-    cx: &mut ElementContext<'_, H>,
+    cx: &mut ElementContext<'_>,
 ) -> AnyElement
 where
     T: Copy + Default + 'static,
-    H: UiHost,
 {
     let NumericInput {
         model,
@@ -159,14 +158,13 @@ where
     }
 }
 
-pub(super) fn numeric_input_hidden_text_entry<T, H>(
+pub(super) fn numeric_input_hidden_text_entry<T>(
     input: NumericInput<T>,
-    cx: &mut ElementContext<'_, H>,
+    cx: &mut ElementContext<'_>,
     layout: LayoutStyle,
 ) -> AnyElement
 where
     T: Copy + Default + 'static,
-    H: UiHost,
 {
     let NumericInput {
         model,

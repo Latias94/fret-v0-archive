@@ -14,14 +14,14 @@ use fret_core::{
 };
 use fret_icons::IconId;
 use fret_runtime::Model;
-use fret_ui::action::{OnActivate, UiActionHostExt as _};
+use fret_ui::action::OnActivate;
 use fret_ui::element::{
     AnyElement, ContainerProps, CrossAlign, FlexProps, Length, MainAlign, Overflow,
     PointerRegionProps, PressableA11y, PressableProps, RovingFlexProps, SemanticsProps,
     SvgIconProps, TextProps,
 };
 use fret_ui::elements::{ElementContext, GlobalElementId};
-use fret_ui::{Invalidation, Theme, UiHost};
+use fret_ui::{Invalidation, Theme};
 use fret_ui_kit::declarative::controllable_state;
 
 use crate::foundation::active_indicator::{ActiveIndicatorRect, material_active_indicator_layer};
@@ -157,8 +157,8 @@ impl NavigationBar {
         }
     }
 
-    pub fn new_controllable<H: UiHost>(
-        cx: &mut ElementContext<'_, H>,
+    pub fn new_controllable(
+        cx: &mut ElementContext<'_>,
         value: Option<Model<Arc<str>>>,
         default_value: impl Into<Arc<str>>,
     ) -> Self {
@@ -167,10 +167,7 @@ impl NavigationBar {
         Self::new(value)
     }
 
-    pub fn uncontrolled<H: UiHost>(
-        cx: &mut ElementContext<'_, H>,
-        default_value: impl Into<Arc<str>>,
-    ) -> Self {
+    pub fn uncontrolled(cx: &mut ElementContext<'_>, default_value: impl Into<Arc<str>>) -> Self {
         Self::new_controllable(cx, None, default_value)
     }
 
@@ -204,7 +201,7 @@ impl NavigationBar {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let NavigationBar {
             model,
             items,
@@ -332,7 +329,7 @@ impl NavigationBar {
                                     let values_for_roving = values.clone();
                                     let model_for_roving = model.clone();
 
-                                    cx.roving_on_navigate(Arc::new(|_host, _cx, it| {
+                                    cx.roving_on_navigate(Arc::new(|_action_cx, it| {
                                         use fret_ui::action::RovingNavigateResult;
 
                                         let is_disabled = |idx: usize| -> bool {
@@ -390,27 +387,23 @@ impl NavigationBar {
                                         RovingNavigateResult::Handled { target }
                                     }));
 
-                                    cx.roving_on_active_change(Arc::new(
-                                        move |host, action_cx, idx| {
-                                            let Some(value) = values_for_roving.get(idx).cloned()
-                                            else {
-                                                return;
-                                            };
-                                            let already_selected = host
-                                                .models_mut()
-                                                .read(&model_for_roving, |v| {
-                                                    v.as_ref() == value.as_ref()
-                                                })
-                                                .ok()
-                                                .unwrap_or(false);
-                                            if already_selected {
-                                                return;
-                                            }
-                                            let _ = host
-                                                .update_model(&model_for_roving, |v| *v = value);
-                                            host.request_redraw(action_cx.window);
-                                        },
-                                    ));
+                                    cx.roving_on_active_change(Arc::new(move |action_cx, idx| {
+                                        let Some(value) = values_for_roving.get(idx).cloned()
+                                        else {
+                                            return;
+                                        };
+                                        let already_selected = action_cx
+                                            .update_model(&model_for_roving, |v| {
+                                                v.as_ref() == value.as_ref()
+                                            })
+                                            .unwrap_or(false);
+                                        if already_selected {
+                                            return;
+                                        }
+                                        let _ = action_cx
+                                            .update_model(&model_for_roving, |v| *v = value);
+                                        action_cx.request_redraw();
+                                    }));
 
                                     items
                                         .iter()
@@ -443,8 +436,8 @@ impl NavigationBar {
     }
 }
 
-fn navigation_bar_item<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn navigation_bar_item(
+    cx: &mut ElementContext<'_>,
     container_id: GlobalElementId,
     model: Model<Arc<str>>,
     item: &NavigationBarItem,
@@ -523,17 +516,15 @@ fn navigation_bar_item<H: UiHost>(
         if enabled {
             let model_for_press = model.clone();
             let value_for_press = value.clone();
-            let handler: OnActivate = Arc::new(move |host, action_cx, _reason| {
-                let already_selected = host
-                    .models_mut()
-                    .read(&model_for_press, |v| v.as_ref() == value_for_press.as_ref())
-                    .ok()
+            let handler: OnActivate = Arc::new(move |action_cx, _reason| {
+                let already_selected = action_cx
+                    .update_model(&model_for_press, |v| v.as_ref() == value_for_press.as_ref())
                     .unwrap_or(false);
                 if already_selected {
                     return;
                 }
-                let _ = host.update_model(&model_for_press, |v| *v = value_for_press.clone());
-                host.request_redraw(action_cx.window);
+                let _ = action_cx.update_model(&model_for_press, |v| *v = value_for_press.clone());
+                action_cx.request_redraw();
             });
             cx.pressable_on_activate(handler);
         }
@@ -574,7 +565,7 @@ fn navigation_bar_item<H: UiHost>(
             props.layout.size.width = Length::Fill;
             props.layout.size.height = Length::Fill;
             cx.pointer_region(props, |cx| {
-                cx.pointer_region_on_pointer_down(Arc::new(|_host, _cx, _down| false));
+                cx.pointer_region_on_pointer_down(Arc::new(|_action_cx, _down| false));
 
                 let now_frame = cx.frame_id.0;
                 let focus_visible =
@@ -700,8 +691,8 @@ fn navigation_bar_item<H: UiHost>(
     })
 }
 
-fn navigation_bar_active_indicator<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn navigation_bar_active_indicator(
+    cx: &mut ElementContext<'_>,
     container_id: GlobalElementId,
     item_count: usize,
     selected_idx: Option<usize>,
@@ -801,8 +792,8 @@ fn interaction_state(
     }
 }
 
-fn nav_label<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn nav_label(
+    cx: &mut ElementContext<'_>,
     text: &Arc<str>,
     style: TextStyle,
     color: Color,
@@ -822,9 +813,9 @@ fn nav_label<H: UiHost>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use fret_app::App;
     use fret_core::{Point, Rect, Size};
     use fret_icons::ids;
+    use fret_runtime::Application;
     use fret_ui::element::{ElementKind, TextProps};
 
     fn bounds() -> Rect {
@@ -847,7 +838,7 @@ mod tests {
     #[test]
     fn navigation_bar_labels_can_shrink_within_item_slots() {
         let window = fret_core::AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let selected = Arc::<str>::from("inbox");
         let label = Arc::<str>::from(
             "A very long navigation bar label that should shrink within the item slot",
@@ -883,8 +874,8 @@ mod tests {
 #[cfg(test)]
 mod controllable_state_tests {
     use super::*;
-    use fret_app::App;
     use fret_core::{AppWindowId, Point, Rect, Size};
+    use fret_runtime::Application;
     use fret_ui::elements::with_element_cx;
     use fret_ui_kit::declarative::model_watch::ModelWatchExt as _;
 
@@ -898,7 +889,7 @@ mod controllable_state_tests {
     #[test]
     fn navigation_bar_new_controllable_uses_controlled_value_when_provided() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let controlled = app.models_mut().insert(Arc::<str>::from("settings"));
 
         with_element_cx(
@@ -916,7 +907,7 @@ mod controllable_state_tests {
     #[test]
     fn navigation_bar_new_controllable_applies_default_value() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         with_element_cx(
             &mut app,
@@ -938,7 +929,7 @@ mod controllable_state_tests {
     #[test]
     fn navigation_bar_uncontrolled_multiple_instances_do_not_share_models() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         with_element_cx(
             &mut app,
@@ -954,12 +945,7 @@ mod controllable_state_tests {
     }
 }
 
-fn nav_icon<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-    icon: &IconId,
-    size: Px,
-    color: Color,
-) -> AnyElement {
+fn nav_icon(cx: &mut ElementContext<'_>, icon: &IconId, size: Px, color: Color) -> AnyElement {
     let svg = svg_source_for_icon(cx, icon);
 
     let mut props = SvgIconProps::new(svg);

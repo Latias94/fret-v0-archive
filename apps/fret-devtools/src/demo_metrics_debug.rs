@@ -19,7 +19,7 @@ use super::{
     selected_workflow_run_regression_summary_path_from_state,
 };
 use super::ui_primitives::diag_section;
-use fret_app::{App, CommandId};
+use fret_runtime::CommandId;
 use fret_ui::element::AnyElement;
 use fret_ui::ElementContext;
 use fret_ui_kit::ui;
@@ -167,7 +167,7 @@ fn devtools_demo_metrics_debug_lines_with_runtime_state(
 }
 
 pub(crate) fn devtools_demo_metrics_debug_panel(
-    cx: &mut ElementContext<'_, App>,
+    cx: &mut ElementContext<'_>,
     st: &State,
 ) -> AnyElement {
     let mut demo_metrics_debug_rows = Vec::new();
@@ -234,7 +234,7 @@ pub(crate) fn devtools_demo_metrics_debug_panel(
 }
 
 fn devtools_demo_metrics_debug_action_row(
-    cx: &mut ElementContext<'_, App>,
+    cx: &mut ElementContext<'_>,
     workflow_run_in_flight: bool,
     perf_workflow_runnable: bool,
     workflow_result_available: bool,

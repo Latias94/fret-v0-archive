@@ -1,8 +1,8 @@
-use fret_app::App;
 use fret_core::{
     AppWindowId, Event, FrameId, Modifiers, MouseButton, MouseButtons, NodeId, Point, PointerEvent,
     PointerType, Px, Rect, SemanticsRole, Size as CoreSize,
 };
+use fret_runtime::Application;
 use fret_runtime::Model;
 use fret_ui::ElementContext;
 use fret_ui::element::{
@@ -297,8 +297,8 @@ impl fret_core::MaterialService for FakeServices {
 }
 
 fn render_frame<I, F>(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     window: AppWindowId,
     bounds: Rect,
@@ -306,7 +306,7 @@ fn render_frame<I, F>(
     request_semantics: bool,
     render: F,
 ) where
-    F: FnOnce(&mut ElementContext<'_, App>) -> I,
+    F: FnOnce(&mut ElementContext<'_>) -> I,
     I: IntoIterator<Item = AnyElement>,
 {
     app.set_frame_id(frame_id);
@@ -365,7 +365,7 @@ fn fret_rect_to_dom(rect: Rect) -> DomRect {
 }
 
 fn find_best_overlay_panel_rect_in_subtree(
-    ui: &UiTree<App>,
+    ui: &UiTree,
     root: NodeId,
     window_bounds: Rect,
 ) -> Option<Rect> {
@@ -406,7 +406,7 @@ fn find_best_overlay_panel_rect_in_subtree(
     best.map(|(_, rect)| rect)
 }
 
-fn find_overlay_panel_rect(ui: &UiTree<App>, window_bounds: Rect) -> Rect {
+fn find_overlay_panel_rect(ui: &UiTree, window_bounds: Rect) -> Rect {
     let layers = ui.debug_layers_in_paint_order();
 
     for layer in layers.iter().rev() {
@@ -434,7 +434,7 @@ fn find_overlay_panel_rect(ui: &UiTree<App>, window_bounds: Rect) -> Rect {
     panic!("failed to locate overlay panel rect in debug layers");
 }
 
-fn fixed_size_container(cx: &mut ElementContext<'_, App>, w: f32, h: f32) -> AnyElement {
+fn fixed_size_container(cx: &mut ElementContext<'_>, w: f32, h: f32) -> AnyElement {
     cx.container(
         ContainerProps {
             layout: {
@@ -449,7 +449,7 @@ fn fixed_size_container(cx: &mut ElementContext<'_, App>, w: f32, h: f32) -> Any
     )
 }
 
-fn spacer(cx: &mut ElementContext<'_, App>, w: Length, h: Length) -> AnyElement {
+fn spacer(cx: &mut ElementContext<'_>, w: Length, h: Length) -> AnyElement {
     cx.container(
         ContainerProps {
             layout: {
@@ -465,7 +465,7 @@ fn spacer(cx: &mut ElementContext<'_, App>, w: Length, h: Length) -> AnyElement 
 }
 
 fn render_tooltip_fixture(
-    cx: &mut ElementContext<'_, App>,
+    cx: &mut ElementContext<'_>,
     web_trigger_rect: DomRect,
     web_content_rect: DomRect,
     side: Side,
@@ -565,7 +565,7 @@ fn render_tooltip_fixture(
 }
 
 fn render_hover_card_fixture(
-    cx: &mut ElementContext<'_, App>,
+    cx: &mut ElementContext<'_>,
     web_trigger_rect: DomRect,
     web_content_rect: DomRect,
     side: Side,
@@ -667,7 +667,7 @@ fn render_hover_card_fixture(
 }
 
 fn fixed_trigger(
-    cx: &mut ElementContext<'_, App>,
+    cx: &mut ElementContext<'_>,
     label: &str,
     left: f32,
     top: f32,
@@ -749,7 +749,7 @@ fn radix_web_popover_open_geometry_matches_fret() {
     );
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     {
         let mut cfg = fret_ui_shadcn::facade::themes::shadcn_new_york_config(
             fret_ui_shadcn::facade::themes::ShadcnBaseColor::Neutral,
@@ -771,7 +771,7 @@ fn radix_web_popover_open_geometry_matches_fret() {
         0.01,
     );
     let open: Model<bool> = app.models_mut().insert(false);
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
     let trigger_id_out: std::rc::Rc<std::cell::Cell<Option<fret_ui::elements::GlobalElementId>>> =
@@ -1022,14 +1022,14 @@ fn radix_web_dropdown_menu_open_geometry_matches_fret() {
     );
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
         &mut app,
         fret_ui_shadcn::facade::themes::ShadcnBaseColor::Neutral,
         fret_ui_shadcn::facade::themes::ShadcnColorScheme::Light,
     );
     let open: Model<bool> = app.models_mut().insert(false);
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
 
@@ -1252,7 +1252,7 @@ fn radix_web_select_item_aligned_geometry_matches_fret() {
     );
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     {
         let mut cfg = fret_ui_shadcn::facade::themes::shadcn_new_york_config(
             fret_ui_shadcn::facade::themes::ShadcnBaseColor::Neutral,
@@ -1267,7 +1267,7 @@ fn radix_web_select_item_aligned_geometry_matches_fret() {
     }
     let value: Model<Option<Arc<str>>> = app.models_mut().insert(None);
     let open: Model<bool> = app.models_mut().insert(false);
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
 
@@ -1569,7 +1569,7 @@ fn radix_web_tooltip_hover_geometry_matches_fret() {
     );
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     {
         let mut cfg = fret_ui_shadcn::facade::themes::shadcn_new_york_config(
             fret_ui_shadcn::facade::themes::ShadcnBaseColor::Neutral,
@@ -1581,7 +1581,7 @@ fn radix_web_tooltip_hover_geometry_matches_fret() {
         );
         fret_ui::Theme::with_global_mut(&mut app, |theme| theme.apply_config(&cfg));
     }
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
     let trigger_id_out: std::rc::Rc<std::cell::Cell<Option<fret_ui::elements::GlobalElementId>>> =
@@ -1729,13 +1729,13 @@ fn radix_web_hover_card_hover_geometry_matches_fret() {
     );
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
         &mut app,
         fret_ui_shadcn::facade::themes::ShadcnBaseColor::Neutral,
         fret_ui_shadcn::facade::themes::ShadcnColorScheme::Light,
     );
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
     let trigger_id_out: std::rc::Rc<std::cell::Cell<Option<fret_ui::elements::GlobalElementId>>> =
@@ -1908,14 +1908,14 @@ fn radix_web_context_menu_open_geometry_matches_fret() {
     );
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
         &mut app,
         fret_ui_shadcn::facade::themes::ShadcnBaseColor::Neutral,
         fret_ui_shadcn::facade::themes::ShadcnColorScheme::Light,
     );
     let open: Model<bool> = app.models_mut().insert(false);
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
 
@@ -2261,14 +2261,14 @@ fn radix_web_navigation_menu_open_geometry_matches_fret() {
     );
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
         &mut app,
         fret_ui_shadcn::facade::themes::ShadcnBaseColor::Neutral,
         fret_ui_shadcn::facade::themes::ShadcnColorScheme::Light,
     );
     let model: Model<Option<Arc<str>>> = app.models_mut().insert(None::<Arc<str>>);
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
 
@@ -2505,17 +2505,17 @@ fn radix_web_menubar_open_geometry_matches_fret() {
     );
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
         &mut app,
         fret_ui_shadcn::facade::themes::ShadcnBaseColor::Neutral,
         fret_ui_shadcn::facade::themes::ShadcnColorScheme::Light,
     );
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
 
-    fn render_scene(cx: &mut ElementContext<'_, App>) -> Vec<AnyElement> {
+    fn render_scene(cx: &mut ElementContext<'_>) -> Vec<AnyElement> {
         vec![
             shadcn::Menubar::new(vec![
                 shadcn::MenubarMenu::new("File").entries(vec![
@@ -2757,14 +2757,14 @@ fn radix_web_menubar_open_geometry_matches_fret() {
     );
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
         &mut app,
         fret_ui_shadcn::facade::themes::ShadcnBaseColor::Neutral,
         fret_ui_shadcn::facade::themes::ShadcnColorScheme::Light,
     );
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
 
@@ -3067,14 +3067,14 @@ fn radix_web_dialog_open_geometry_matches_fret() {
     );
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
         &mut app,
         fret_ui_shadcn::facade::themes::ShadcnBaseColor::Neutral,
         fret_ui_shadcn::facade::themes::ShadcnColorScheme::Light,
     );
     let open: Model<bool> = app.models_mut().insert(true);
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
 
@@ -3183,14 +3183,14 @@ fn radix_web_alert_dialog_open_geometry_matches_fret() {
     );
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
         &mut app,
         fret_ui_shadcn::facade::themes::ShadcnBaseColor::Neutral,
         fret_ui_shadcn::facade::themes::ShadcnColorScheme::Light,
     );
     let open: Model<bool> = app.models_mut().insert(true);
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
 

@@ -1,7 +1,7 @@
 use std::sync::{Arc, Mutex};
 
 use fret_ui::element::AnyElement;
-use fret_ui::{ElementContext, Invalidation, Theme, UiHost};
+use fret_ui::{ElementContext, Invalidation, Theme};
 
 use super::DragValue;
 use super::model::{DragValueMode, DragValueState};
@@ -13,12 +13,11 @@ use crate::primitives::numeric_format::suppress_duplicate_chrome_affixes;
 use crate::primitives::numeric_text_entry::NumericTextEntryFocusHandoffState;
 use crate::primitives::style::EditorStyle;
 
-pub(super) fn drag_value_into_element_keyed<H, T>(
+pub(super) fn drag_value_into_element_keyed<T>(
     drag_value: DragValue<T>,
-    cx: &mut ElementContext<'_, H>,
+    cx: &mut ElementContext<'_>,
 ) -> AnyElement
 where
-    H: UiHost,
     T: DragValueScalar + Default,
 {
     let DragValue {

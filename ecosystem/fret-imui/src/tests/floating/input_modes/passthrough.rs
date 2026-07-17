@@ -11,7 +11,7 @@ fn floating_window_pointer_passthrough_allows_underlay_hit_testing() {
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
 
@@ -121,7 +121,7 @@ fn hit_test_passthrough_keeps_focus_traversal_and_nav_highlight() {
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
 
@@ -213,7 +213,7 @@ fn hit_test_passthrough_keeps_focus_traversal_and_nav_highlight() {
         &fret_runtime::CommandId::from("focus.next"),
     );
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     ui.request_semantics_snapshot();
     let _ = run_frame(
         &mut ui,

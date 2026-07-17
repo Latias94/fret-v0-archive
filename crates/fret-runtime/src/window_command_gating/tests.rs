@@ -6,45 +6,9 @@ use fret_core::AppWindowId;
 use super::*;
 use crate::WhenExpr;
 use crate::{
-    CommandId, CommandScope, GlobalsHost, InputContext, WindowCommandAvailabilityService,
-    WindowInputContextService,
+    Application, CommandId, CommandMeta, CommandScope, InputContext,
+    WindowCommandAvailabilityService, WindowCommandEnabledService, WindowInputContextService,
 };
-use std::any::{Any, TypeId};
-
-#[derive(Default)]
-struct TestGlobalsHost {
-    globals: HashMap<TypeId, Box<dyn Any>>,
-}
-
-impl GlobalsHost for TestGlobalsHost {
-    fn set_global<T: Any>(&mut self, value: T) {
-        self.globals.insert(TypeId::of::<T>(), Box::new(value));
-    }
-
-    fn global<T: Any>(&self) -> Option<&T> {
-        self.globals
-            .get(&TypeId::of::<T>())
-            .and_then(|value| value.downcast_ref::<T>())
-    }
-
-    fn with_global_mut<T: Any, R>(
-        &mut self,
-        init: impl FnOnce() -> T,
-        f: impl FnOnce(&mut T, &mut Self) -> R,
-    ) -> R {
-        let type_id = TypeId::of::<T>();
-        let mut value = match self.globals.remove(&type_id) {
-            Some(value) => *value
-                .downcast::<T>()
-                .expect("TestGlobalsHost stored wrong type"),
-            None => init(),
-        };
-
-        let out = f(&mut value, self);
-        self.globals.insert(type_id, Box::new(value));
-        out
-    }
-}
 
 #[test]
 fn base_snapshot_is_visible_when_no_stack_overrides_exist() {
@@ -161,12 +125,12 @@ fn when_expr_can_gate_by_key_contexts_in_snapshot() {
 
 #[test]
 fn snapshot_for_window_overlays_authoritative_command_availability_over_stale_input_context() {
-    let mut host = TestGlobalsHost::default();
+    let mut app = Application::new();
     let window = AppWindowId::default();
     let command = CommandId::new("test.router.back");
     let when = WhenExpr::parse("router.can_back").unwrap();
 
-    host.with_global_mut(WindowInputContextService::default, |svc, _host| {
+    app.with_global_mut(WindowInputContextService::default, |svc, _app| {
         svc.set_snapshot(
             window,
             InputContext {
@@ -175,16 +139,58 @@ fn snapshot_for_window_overlays_authoritative_command_availability_over_stale_in
             },
         );
     });
-    host.with_global_mut(WindowCommandAvailabilityService::default, |svc, _host| {
+    app.with_global_mut(WindowCommandAvailabilityService::default, |svc, _app| {
         svc.set_router_availability(window, true, false);
     });
 
     let snapshot =
-        snapshot_for_window_with_input_ctx_fallback(&host, window, InputContext::default());
+        snapshot_for_window_with_input_ctx_fallback(&app, window, InputContext::default());
     assert!(
         snapshot.is_enabled_for_meta(&command, CommandScope::App, Some(&when)),
         "expected gating snapshot to read authoritative router availability even when the published input context snapshot is stale"
     );
+}
+
+#[test]
+fn application_command_gating_uses_owned_services_without_legacy_host_traits() {
+    let mut app = Application::new();
+    let window = AppWindowId::default();
+    let command = CommandId::new("test.application.router.back");
+
+    app.with_global_mut(WindowInputContextService::default, |service, _app| {
+        service.set_snapshot(
+            window,
+            InputContext {
+                router_can_back: false,
+                ..Default::default()
+            },
+        );
+    });
+    app.with_global_mut(
+        WindowCommandAvailabilityService::default,
+        |service, _app| service.set_router_availability(window, true, false),
+    );
+    app.register_command(
+        command.clone(),
+        CommandMeta::new("Application command")
+            .with_scope(CommandScope::App)
+            .with_when(WhenExpr::parse("router.can_back").expect("valid when expression")),
+    );
+
+    assert!(app.command_is_enabled_for_window_with_input_ctx_fallback(
+        window,
+        &command,
+        InputContext::default(),
+    ));
+
+    app.with_global_mut(WindowCommandEnabledService::default, |service, _app| {
+        service.set_enabled(window, command.clone(), false);
+    });
+    assert!(!app.command_is_enabled_for_window_with_input_ctx_fallback(
+        window,
+        &command,
+        InputContext::default(),
+    ));
 }
 
 #[test]

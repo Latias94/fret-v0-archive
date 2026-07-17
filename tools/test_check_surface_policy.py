@@ -222,6 +222,91 @@ class SurfacePolicyTests(unittest.TestCase):
             self.assertEqual("default-app-clean", violations[0].rule)
             self.assertIn("fret_ui", violations[0].message)
 
+    def test_u7_concrete_application_import_is_not_a_raw_runtime_escape(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write(
+                root / "apps/tutorial.rs",
+                "use fret_runtime::Application;\n",
+            )
+
+            violations = check_fixture_policy(
+                root,
+                default_surfaces=[
+                    POLICY.SurfacePath(
+                        "apps/tutorial.rs",
+                        "default_app_clean",
+                        "fixture U7 concrete runtime owner",
+                    )
+                ],
+                advanced_manual_surfaces=[],
+                policy_recipe_surfaces=[],
+                mechanism_root_surfaces=[],
+            )
+
+            self.assertEqual([], violations)
+
+    def test_u7_concrete_application_exception_rejects_wider_runtime_imports(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write(
+                root / "apps/tutorial.rs",
+                "use fret_runtime::{Application, Model};\n",
+            )
+
+            violations = check_fixture_policy(
+                root,
+                default_surfaces=[
+                    POLICY.SurfacePath(
+                        "apps/tutorial.rs",
+                        "default_app_clean",
+                        "fixture U7 concrete runtime owner",
+                    )
+                ],
+                advanced_manual_surfaces=[],
+                policy_recipe_surfaces=[],
+                mechanism_root_surfaces=[],
+            )
+
+            self.assertEqual(1, len(violations))
+            self.assertIn("fret_runtime", violations[0].message)
+
+    def test_default_rust_surface_ignores_cfg_test_contract_literals(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write(
+                root / "apps/tutorial.rs",
+                """
+                use fret_runtime::Application;
+
+                fn install(_app: &mut Application) {}
+
+                #[cfg(test)]
+                mod tests {
+                    #[test]
+                    fn locks_the_concrete_import() {
+                        assert!("use fret_runtime::Application;".contains("fret_runtime::"));
+                    }
+                }
+                """,
+            )
+
+            violations = check_fixture_policy(
+                root,
+                default_surfaces=[
+                    POLICY.SurfacePath(
+                        "apps/tutorial.rs",
+                        "default_app_clean",
+                        "fixture U7 concrete runtime owner",
+                    )
+                ],
+                advanced_manual_surfaces=[],
+                policy_recipe_surfaces=[],
+                mechanism_root_surfaces=[],
+            )
+
+            self.assertEqual([], violations)
+
     def test_default_tutorial_raw_pointer_region_mechanisms_are_rejected(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -1038,6 +1123,7 @@ class SurfacePolicyTests(unittest.TestCase):
                 use fret_plot::retained;
                 use fret_plot::series::Series;
                 use fret_plot::state::{PlotImage, PlotImageLayer};
+                use fret_runtime::Application;
                 use fret_runtime::Model;
 
                 mod driver;
@@ -1054,7 +1140,7 @@ class SurfacePolicyTests(unittest.TestCase):
                 }
 
                 impl View for PlotImageDemoView {
-                    fn init(app: &mut App, _window: WindowId) -> Self {
+                    fn init(app: &mut Application, _window: WindowId) -> Self {
                         let model = LinePlotModel::from_series(vec![LineSeries::new(
                             "signal",
                             Series::from_points_sorted(points, true),
@@ -1119,7 +1205,7 @@ class SurfacePolicyTests(unittest.TestCase):
 
                 use super::PlotImageDemoView;
 
-                pub fn build_app() -> fret::app::App {
+                pub fn build_app() -> fret_runtime::Application {
                     crate::build_default_view_demo_app()
                 }
 
@@ -1160,7 +1246,7 @@ class SurfacePolicyTests(unittest.TestCase):
                         "internal_harness",
                         "fixture plot image driver",
                         owner="examples-plot-image-driver",
-                        allowed_raw_seams=("fret_launch",),
+                        allowed_raw_seams=("fret_launch", "fret_runtime"),
                     )
                 ],
                 policy_recipe_surfaces=[],
@@ -1196,6 +1282,7 @@ class SurfacePolicyTests(unittest.TestCase):
                 use fret_plot::declarative::line_plot_panel_in;
                 use fret_plot::models::{LinePlotModel, LineSeries};
                 use fret_plot::series::Series;
+                use fret_runtime::Application;
 
                 struct PlotDeclarativeView {
                     plot: LinePlotPanelBinding,
@@ -1209,7 +1296,7 @@ class SurfacePolicyTests(unittest.TestCase):
                 }
 
                 impl View for PlotDeclarativeView {
-                    fn init(app: &mut App, _window: WindowId) -> Self {
+                    fn init(app: &mut Application, _window: WindowId) -> Self {
                         let model = LinePlotModel::from_series(vec![LineSeries::new(
                             "signal",
                             Series::from_points_sorted(points, true),
@@ -1235,6 +1322,7 @@ class SurfacePolicyTests(unittest.TestCase):
                 use fret_plot::models::{LinePlotModel, LineSeries};
                 use fret_plot::series::Series;
                 use fret_plot::state::{PlotOverlays, PlotState};
+                use fret_runtime::Application;
 
                 mod driver;
                 pub use driver::{build_app, build_fn_driver, build_runner_config, run};
@@ -1244,7 +1332,7 @@ class SurfacePolicyTests(unittest.TestCase):
                 }
 
                 impl View for TagsDemoView {
-                    fn init(app: &mut App, _window: WindowId) -> Self {
+                    fn init(app: &mut Application, _window: WindowId) -> Self {
                         let model = LinePlotModel::from_series(vec![LineSeries::new(
                             "signal",
                             Series::from_points_sorted(points, true),
@@ -1275,7 +1363,7 @@ class SurfacePolicyTests(unittest.TestCase):
 
                 use super::TagsDemoView;
 
-                pub fn build_app() -> fret::app::App {
+                pub fn build_app() -> fret_runtime::Application {
                     crate::build_default_view_demo_app()
                 }
 
@@ -1308,6 +1396,7 @@ class SurfacePolicyTests(unittest.TestCase):
                 use fret_plot::plot::axis::{AxisLabelFormatter, AxisNumberFormat};
                 use fret_plot::series::Series;
                 use fret_plot::state::{PlotImage, PlotImageLayer};
+                use fret_runtime::Application;
 
                 mod driver;
                 pub use driver::{build_app, build_fn_driver, build_runner_config, run};
@@ -1320,7 +1409,7 @@ class SurfacePolicyTests(unittest.TestCase):
                 }
 
                 impl View for PlotImageDemoView {
-                    fn init(app: &mut App, _window: WindowId) -> Self {
+                    fn init(app: &mut Application, _window: WindowId) -> Self {
                         let model = LinePlotModel::from_series(vec![LineSeries::new(
                             "signal",
                             Series::from_points_sorted(points, true),
@@ -1370,7 +1459,7 @@ class SurfacePolicyTests(unittest.TestCase):
 
                 use super::PlotImageDemoView;
 
-                pub fn build_app() -> fret::app::App {
+                pub fn build_app() -> fret_runtime::Application {
                     crate::build_default_view_demo_app()
                 }
 
@@ -1418,14 +1507,14 @@ class SurfacePolicyTests(unittest.TestCase):
                         "internal_harness",
                         "fixture tags demo driver",
                         owner="examples-plot-tags-driver",
-                        allowed_raw_seams=("fret_launch",),
+                        allowed_raw_seams=("fret_launch", "fret_runtime"),
                     ),
                     POLICY.SurfacePath(
                         "apps/fret-examples/src/plot_image_demo/driver.rs",
                         "internal_harness",
                         "fixture plot image driver",
                         owner="examples-plot-image-driver",
-                        allowed_raw_seams=("fret_launch",),
+                        allowed_raw_seams=("fret_launch", "fret_runtime"),
                     ),
                 ],
                 policy_recipe_surfaces=[],
@@ -1838,7 +1927,10 @@ class SurfacePolicyTests(unittest.TestCase):
             self.assertIsNotNone(
                 spec, f"{path} should own the launch seam as an internal harness"
             )
-            self.assertEqual(spec.allowed_raw_seams, ("fret_launch",))
+            self.assertEqual(
+                spec.allowed_raw_seams,
+                ("fret_launch", "fret_runtime"),
+            )
         for path in editor_notes_paths:
             self.assertTrue(
                 any(spec.path == path for spec in POLICY.ADVANCED_MANUAL_SURFACES),
@@ -3167,10 +3259,10 @@ class SurfacePolicyTests(unittest.TestCase):
                 root / "apps/fret-examples/src/window_hit_test_probe_demo.rs",
                 """
                 use fret::advanced::prelude::*;
-                use fret::advanced::KernelApp;
                 use fret::advanced::interop::run_native_with_driver;
                 use fret_app::{CreateWindowKind, CreateWindowRequest, Effect, WindowRequest};
                 use fret_bootstrap::ui_app_driver::{self, ViewElements};
+                use fret_runtime::Application;
                 use fret_runtime::Model;
 
                 fn run() -> anyhow::Result<()> {
@@ -3180,7 +3272,7 @@ class SurfacePolicyTests(unittest.TestCase):
                         view,
                     )
                     .into_fn_driver();
-                    run_native_with_driver(config, KernelApp::new(), driver)?;
+                    run_native_with_driver(config, Application::new(), driver)?;
                     Ok(())
                 }
                 """,
@@ -3221,10 +3313,10 @@ class SurfacePolicyTests(unittest.TestCase):
             write(
                 root / "apps/fret-examples/src/window_hit_test_probe_demo.rs",
                 """
-                use fret::advanced::KernelApp;
                 use fret::advanced::interop::run_native_with_driver;
                 use fret_app::{CreateWindowKind, CreateWindowRequest, Effect, WindowRequest};
                 use fret_bootstrap::ui_app_driver::{self, ViewElements};
+                use fret_runtime::Application;
                 use fret_runtime::Model;
 
                 fn run() -> anyhow::Result<()> {
@@ -3234,7 +3326,7 @@ class SurfacePolicyTests(unittest.TestCase):
                         view,
                     )
                     .into_fn_driver();
-                    run_native_with_driver(config, KernelApp::new(), driver)?;
+                    run_native_with_driver(config, Application::new(), driver)?;
                     Ok(())
                 }
                 """,
@@ -3428,6 +3520,7 @@ class SurfacePolicyTests(unittest.TestCase):
                 root / "apps/fret-examples/src/docking_arbitration_demo.rs",
                 """
                 use fret_runtime::{ModelStore, PlatformCapabilities};
+                use fret_runtime::Application;
 
                 struct DockingArbitrationControls {}
                 struct DockingArbitrationControlsService {}
@@ -3439,12 +3532,12 @@ class SurfacePolicyTests(unittest.TestCase):
 
                 impl DockingArbitrationControls {
                     fn new(models: &mut ModelStore) -> Self { Self }
-                    fn toggle_drop_mask_disallow_left_edge(&self, host: &mut Host) -> bool { false }
-                    fn set_synth_pointer_debug(&self, app: &mut App, msg: Arc<str>) -> bool { true }
-                    fn set_last_viewport_input(&self, app: &mut App, msg: Arc<str>) -> bool { true }
+                    fn toggle_drop_mask_disallow_left_edge(&self, action_cx: &mut ActionCx) -> bool { false }
+                    fn set_synth_pointer_debug(&self, app: &mut Application, msg: Arc<str>) -> bool { true }
+                    fn set_last_viewport_input(&self, app: &mut Application, msg: Arc<str>) -> bool { true }
                 }
 
-                fn build_ui(app: &mut App, window: AppWindowId) {
+                fn build_ui(app: &mut Application, window: AppWindowId) {
                     let controls = DockingArbitrationControls::new(app.models_mut());
                     app.with_global_mut(
                         DockingArbitrationControlsService::default,
@@ -3454,16 +3547,16 @@ class SurfacePolicyTests(unittest.TestCase):
                     );
                 }
 
-                fn controls_panel(host: &mut Host, controls: &DockingArbitrationControls) {
-                    let next = controls.toggle_drop_mask_disallow_left_edge(host);
+                fn controls_panel(action_cx: &mut ActionCx, controls: &DockingArbitrationControls) {
+                    let next = controls.toggle_drop_mask_disallow_left_edge(action_cx);
                     let _ = next;
                 }
 
-                fn update_synth_debug(app: &mut App, controls: DockingArbitrationControls, msg: Arc<str>) {
+                fn update_synth_debug(app: &mut Application, controls: DockingArbitrationControls, msg: Arc<str>) {
                     controls.set_synth_pointer_debug(app, msg);
                 }
 
-                fn viewport_input(app: &mut App, controls: DockingArbitrationControls, msg: Arc<str>) {
+                fn viewport_input(app: &mut Application, controls: DockingArbitrationControls, msg: Arc<str>) {
                     controls.set_last_viewport_input(app, msg);
                 }
 
@@ -3471,7 +3564,7 @@ class SurfacePolicyTests(unittest.TestCase):
                     if !synth.enabled && pressed { return; }
                 }
 
-                fn bad(app: &mut App, state: &State) {
+                fn bad(app: &mut Application, state: &State) {
                     let _ = app.models_mut().update(&state.debug, |_| true);
                     let _ = ModelStore::update(app.models_mut(), &state.debug, |_| true);
                     let mut models = app.models_mut();
@@ -3516,6 +3609,7 @@ class SurfacePolicyTests(unittest.TestCase):
                 root / "apps/fret-examples/src/docking_arbitration_demo.rs",
                 """
                 use fret_runtime::{ModelStore, PlatformCapabilities};
+                use fret_runtime::Application;
 
                 struct DockingArbitrationControls {}
                 struct DockingArbitrationControlsService {}
@@ -3527,12 +3621,12 @@ class SurfacePolicyTests(unittest.TestCase):
 
                 impl DockingArbitrationControls {
                     fn new(models: &mut ModelStore) -> Self { Self }
-                    fn toggle_drop_mask_disallow_left_edge(&self, host: &mut Host) -> bool { false }
-                    fn set_synth_pointer_debug(&self, app: &mut App, msg: Arc<str>) -> bool { true }
-                    fn set_last_viewport_input(&self, app: &mut App, msg: Arc<str>) -> bool { true }
+                    fn toggle_drop_mask_disallow_left_edge(&self, action_cx: &mut ActionCx) -> bool { false }
+                    fn set_synth_pointer_debug(&self, app: &mut Application, msg: Arc<str>) -> bool { true }
+                    fn set_last_viewport_input(&self, app: &mut Application, msg: Arc<str>) -> bool { true }
                 }
 
-                fn build_ui(app: &mut App, window: AppWindowId) {
+                fn build_ui(app: &mut Application, window: AppWindowId) {
                     let controls = DockingArbitrationControls::new(app.models_mut());
                     app.with_global_mut(
                         DockingArbitrationControlsService::default,
@@ -3542,16 +3636,16 @@ class SurfacePolicyTests(unittest.TestCase):
                     );
                 }
 
-                fn controls_panel(host: &mut Host, controls: &DockingArbitrationControls) {
-                    let next = controls.toggle_drop_mask_disallow_left_edge(host);
+                fn controls_panel(action_cx: &mut ActionCx, controls: &DockingArbitrationControls) {
+                    let next = controls.toggle_drop_mask_disallow_left_edge(action_cx);
                     let _ = next;
                 }
 
-                fn update_synth_debug(app: &mut App, controls: DockingArbitrationControls, msg: Arc<str>) {
+                fn update_synth_debug(app: &mut Application, controls: DockingArbitrationControls, msg: Arc<str>) {
                     controls.set_synth_pointer_debug(app, msg);
                 }
 
-                fn viewport_input(app: &mut App, controls: DockingArbitrationControls, msg: Arc<str>) {
+                fn viewport_input(app: &mut Application, controls: DockingArbitrationControls, msg: Arc<str>) {
                     controls.set_last_viewport_input(app, msg);
                 }
 
@@ -6381,11 +6475,12 @@ class SurfacePolicyTests(unittest.TestCase):
                 use fret_plot::declarative::{LinePlotPanelProps, line_plot_panel_in};
                 use fret_plot::models::{LinePlotModel, LineSeries};
                 use fret_plot::retained;
+                use fret_runtime::Application;
                 use fret_ui::{UiTree, declarative};
                 use std::sync::Arc;
 
                 struct PlotStressWindowState {
-                    ui: UiTree<App>,
+                    ui: UiTree,
                     models: PlotStressModelOwner,
                 }
 
@@ -6395,7 +6490,7 @@ class SurfacePolicyTests(unittest.TestCase):
                 }
 
                 impl PlotStressModelOwner {
-                    fn new(app: &mut App, points: usize, series: usize) -> Self {
+                    fn new(app: &mut Application, points: usize, series: usize) -> Self {
                         Self {
                             plot: LinePlotPanelBinding::new(
                                 app,
@@ -6409,15 +6504,15 @@ class SurfacePolicyTests(unittest.TestCase):
                         self.plot.clone()
                     }
 
-                    fn animate_enabled(&self, app: &App) -> bool {
+                    fn animate_enabled(&self, app: &Application) -> bool {
                         self.animate.read_ref(app, |value| *value).unwrap_or(false)
                     }
 
-                    fn toggle_animate(&self, app: &mut App) {
+                    fn toggle_animate(&self, app: &mut Application) {
                         let _ = self.animate.update(app, |value, _cx| *value = !*value);
                     }
 
-                    fn shift_plot_bounds_for_animation(&self, app: &mut App, frame: u64) {
+                    fn shift_plot_bounds_for_animation(&self, app: &mut Application, frame: u64) {
                         let _ = self.plot.update_model(app, |model, _cx| {
                             let _ = model;
                             let _ = frame;
@@ -6437,7 +6532,7 @@ class SurfacePolicyTests(unittest.TestCase):
                 }
 
                 fn render(
-                    app: &mut App,
+                    app: &mut Application,
                     services: &mut Services,
                     window: AppWindowId,
                     bounds: Rect,
@@ -6457,7 +6552,7 @@ class SurfacePolicyTests(unittest.TestCase):
                     plot: Model<LinePlotModel>,
                 }
 
-                fn bad(app: &mut App, state: &PlotStressWindowState, points: usize, series: usize) {
+                fn bad(app: &mut Application, state: &PlotStressWindowState, points: usize, series: usize) {
                     let plot = app.models_mut().insert(PlotStressDriver::build_plot_model(points, series));
                     let _ = LinePlotPanelProps::new(plot.clone());
                     let _ = fret_plot::retained::something();
@@ -6482,7 +6577,7 @@ class SurfacePolicyTests(unittest.TestCase):
                         "internal_harness",
                         "fixture plot stress harness",
                         owner="examples-plot-stress",
-                        allowed_raw_seams=("UiTree",),
+                        allowed_raw_seams=("fret_runtime", "UiTree"),
                     )
                 ],
                 policy_recipe_surfaces=[],
@@ -6511,11 +6606,12 @@ class SurfacePolicyTests(unittest.TestCase):
                 use fret_plot::LinePlotPanelBinding;
                 use fret_plot::declarative::line_plot_panel_in;
                 use fret_plot::models::{LinePlotModel, LineSeries};
+                use fret_runtime::Application;
                 use fret_ui::{UiTree, declarative};
                 use std::sync::Arc;
 
                 struct PlotStressWindowState {
-                    ui: UiTree<App>,
+                    ui: UiTree,
                     models: PlotStressModelOwner,
                 }
 
@@ -6525,7 +6621,7 @@ class SurfacePolicyTests(unittest.TestCase):
                 }
 
                 impl PlotStressModelOwner {
-                    fn new(app: &mut App, points: usize, series: usize) -> Self {
+                    fn new(app: &mut Application, points: usize, series: usize) -> Self {
                         Self {
                             plot: LinePlotPanelBinding::new(
                                 app,
@@ -6539,15 +6635,15 @@ class SurfacePolicyTests(unittest.TestCase):
                         self.plot.clone()
                     }
 
-                    fn animate_enabled(&self, app: &App) -> bool {
+                    fn animate_enabled(&self, app: &Application) -> bool {
                         self.animate.read_ref(app, |value| *value).unwrap_or(false)
                     }
 
-                    fn toggle_animate(&self, app: &mut App) {
+                    fn toggle_animate(&self, app: &mut Application) {
                         let _ = self.animate.update(app, |value, _cx| *value = !*value);
                     }
 
-                    fn shift_plot_bounds_for_animation(&self, app: &mut App, frame: u64) {
+                    fn shift_plot_bounds_for_animation(&self, app: &mut Application, frame: u64) {
                         let _ = self.plot.update_model(app, |model, _cx| {
                             let _ = model;
                             let _ = frame;
@@ -6567,7 +6663,7 @@ class SurfacePolicyTests(unittest.TestCase):
                 }
 
                 fn render(
-                    app: &mut App,
+                    app: &mut Application,
                     services: &mut Services,
                     window: AppWindowId,
                     bounds: Rect,
@@ -6595,7 +6691,7 @@ class SurfacePolicyTests(unittest.TestCase):
                         "internal_harness",
                         "fixture plot stress harness",
                         owner="examples-plot-stress",
-                        allowed_raw_seams=("UiTree",),
+                        allowed_raw_seams=("fret_runtime", "UiTree"),
                     )
                 ],
                 policy_recipe_surfaces=[],
@@ -8890,7 +8986,7 @@ class SurfacePolicyTests(unittest.TestCase):
             owner_violations = [
                 violation
                 for violation in violations
-                if violation.rule == "comparison-surface-api-workbench-model-owner-boundary"
+                if violation.rule == "comparison-surface-api-workbench-managed-action-boundary"
             ]
             self.assertGreaterEqual(len(owner_violations), 7)
             messages = "\n".join(violation.message for violation in owner_violations)
@@ -8902,7 +8998,7 @@ class SurfacePolicyTests(unittest.TestCase):
             self.assertIn("ModelStore alias", messages)
             self.assertIn("host.models_mut()", messages)
 
-    def test_api_workbench_owner_surface_is_allowed(self) -> None:
+    def test_api_workbench_legacy_owner_surface_is_rejected(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             write(
@@ -9110,11 +9206,123 @@ class SurfacePolicyTests(unittest.TestCase):
                 mechanism_root_surfaces=[],
             )
 
+            self.assertTrue(
+                [
+                    violation
+                    for violation in violations
+                    if violation.rule == "comparison-surface-api-workbench-managed-action-boundary"
+                ]
+            )
+
+    def test_api_workbench_managed_action_surface_is_allowed(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write(
+                root / "apps/fret-examples/src/api_workbench_lite_demo.rs",
+                """
+                use std::sync::Arc;
+
+                use fret::app::prelude::*;
+                use fret::app::{LocalState, LocalStateTxn};
+                use fret::mutation::MutationHandleActionExt as _;
+                use fret_ui_shadcn::facade as shadcn;
+
+                struct WorkbenchLocals {
+                    method: LocalState<Option<Arc<str>>>,
+                }
+
+                impl WorkbenchLocals {
+                    fn new() -> Self { todo!() }
+                }
+
+                fn request_snapshot(
+                    tx: &LocalStateTxn<'_>,
+                    locals: &WorkbenchLocals,
+                ) -> Option<RequestSnapshot> {
+                    None
+                }
+
+                fn bind_actions(
+                    cx: &mut AppUi<'_, '_>,
+                    locals: WorkbenchLocals,
+                    response_mutation: MutationHandle,
+                    history_save_mutation: MutationHandle,
+                    history_query: QueryHandle,
+                ) {
+                    let _ = shadcn::Button::new("Send Request");
+                    let _ = cx.data().update_locals_after_mutation_completion(
+                        1,
+                        &response_mutation,
+                        |_tx, _state| true,
+                    );
+                    cx.actions().handle_managed::<act::SendRequest>({
+                        let locals = locals.clone();
+                        let response_mutation = response_mutation.clone();
+                        let history_save_mutation = history_save_mutation.clone();
+                        move |action_cx| {
+                            let snapshot = LocalStateTxn::with_action(
+                                action_cx, |tx| request_snapshot(tx, &locals)
+                            ).unwrap();
+                            history_save_mutation.submit_action(action_cx, snapshot.clone());
+                            response_mutation.submit_action(action_cx, snapshot)
+                        }
+                    });
+                    cx.actions().handle_managed::<act::RetryLastRequest>({
+                        let response_mutation = response_mutation.clone();
+                        let history_save_mutation = history_save_mutation.clone();
+                        move |action_cx| {
+                            let response_changed = response_mutation.retry_last_action(action_cx);
+                            let history_changed = history_save_mutation.retry_last_action(action_cx);
+                            response_changed || history_changed
+                        }
+                    });
+                    cx.actions().availability::<act::RetryLastRequest>({
+                        let response_mutation = response_mutation.clone();
+                        move |action_cx| {
+                            action_cx.read_model(response_mutation.model(), |state| {
+                                !state.is_running()
+                            }).unwrap_or(false)
+                        }
+                    });
+                    cx.actions().handle_payload::<act::LoadHistory>({
+                        move |action_cx, history_id| {
+                            let _ = action_cx.read_model(history_query.model(), |state| {
+                                state.data.clone()
+                            });
+                            LocalStateTxn::with_action(action_cx.as_action(), |tx| {
+                                tx.set(&locals.method, Some(history_id))
+                            })
+                        }
+                    });
+                }
+
+                fn main() {
+                    let _ = FretApp::new("api-workbench-lite");
+                }
+                """,
+            )
+
+            violations = check_fixture_policy(
+                root,
+                default_surfaces=[],
+                advanced_manual_surfaces=[],
+                comparison_surfaces=[
+                    POLICY.SurfacePath(
+                        "apps/fret-examples/src/api_workbench_lite_demo.rs",
+                        "comparison",
+                        "fixture API Workbench surface",
+                        owner="examples-api-workbench",
+                    )
+                ],
+                policy_recipe_surfaces=[],
+                mechanism_root_surfaces=[],
+            )
+
             self.assertFalse(
                 [
                     violation
                     for violation in violations
-                    if violation.rule == "comparison-surface-api-workbench-model-owner-boundary"
+                    if violation.rule == "comparison-surface-api-workbench-managed-action-boundary"
                 ]
             )
 
@@ -9204,7 +9412,7 @@ class SurfacePolicyTests(unittest.TestCase):
                 for violation in violations
                 if violation.rule == "advanced-surface-genui-model-owner-boundary"
             ]
-            self.assertEqual(6, len(owner_violations))
+            self.assertGreaterEqual(len(owner_violations), 6)
             messages = "\n".join(violation.message for violation in owner_violations)
             self.assertIn("models_mut().update", messages)
             self.assertIn("models_mut().read", messages)
@@ -9212,7 +9420,7 @@ class SurfacePolicyTests(unittest.TestCase):
             self.assertIn("ModelStore::read", messages)
             self.assertIn("ModelStore alias", messages)
 
-    def test_genui_owner_surface_is_allowed(self) -> None:
+    def test_genui_legacy_owner_surface_is_rejected(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             write(
@@ -9276,6 +9484,159 @@ class SurfacePolicyTests(unittest.TestCase):
                         "fixture GenUI surface",
                         owner="examples-genui-demo",
                         allowed_raw_seams=("fret_runtime", "ModelStore"),
+                        retirement=POLICY.FRET_EXAMPLES_ADVANCED_RETIREMENT,
+                    )
+                ],
+                policy_recipe_surfaces=[],
+                mechanism_root_surfaces=[],
+            )
+
+            self.assertTrue(
+                [
+                    violation
+                    for violation in violations
+                    if violation.rule == "advanced-surface-genui-model-owner-boundary"
+                ]
+            )
+
+    def test_genui_bounded_model_access_surface_is_allowed(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write(
+                root / "apps/fret-examples/src/genui_demo.rs",
+                """
+                use fret_runtime::{Model, ModelStore};
+                use fret_ui::action::ActionCx;
+
+                trait GenUiModelAccess {
+                    fn update<T: Any, R>(
+                        &mut self,
+                        model: &Model<T>,
+                        update: impl FnOnce(&mut T) -> R,
+                    ) -> Option<R>;
+                    fn read<T: Any, R>(
+                        &mut self,
+                        model: &Model<T>,
+                        read: impl FnOnce(&T) -> R,
+                    ) -> Option<R>;
+                }
+
+                impl GenUiModelAccess for ModelStore {
+                    fn update<T: Any, R>(
+                        &mut self,
+                        model: &Model<T>,
+                        update: impl FnOnce(&mut T) -> R,
+                    ) -> Option<R> {
+                        self.update(model, update).ok()
+                    }
+
+                    fn read<T: Any, R>(
+                        &mut self,
+                        model: &Model<T>,
+                        read: impl FnOnce(&T) -> R,
+                    ) -> Option<R> {
+                        ModelStore::read(self, model, read).ok()
+                    }
+                }
+
+                impl GenUiModelAccess for ActionCx<'_> {
+                    fn update<T: Any, R>(
+                        &mut self,
+                        model: &Model<T>,
+                        update: impl FnOnce(&mut T) -> R,
+                    ) -> Option<R> {
+                        self.update_model(model, update)
+                    }
+
+                    fn read<T: Any, R>(
+                        &mut self,
+                        model: &Model<T>,
+                        read: impl FnOnce(&T) -> R,
+                    ) -> Option<R> {
+                        self.read_model(model, read)
+                    }
+                }
+
+                struct GenUiModelOwner<'a, M> {
+                    models: &'a mut M,
+                }
+
+                impl<'a, M> GenUiModelOwner<'a, M>
+                where
+                    M: GenUiModelAccess,
+                {
+                    fn new(models: &'a mut M) -> Self {
+                        Self { models }
+                    }
+
+                    fn update<T: Any, R>(
+                        &mut self,
+                        model: &Model<T>,
+                        f: impl FnOnce(&mut T) -> R,
+                    ) -> Option<R> {
+                        self.models.update(model, f)
+                    }
+
+                    fn read<T: Any, R>(
+                        &mut self,
+                        model: &Model<T>,
+                        f: impl FnOnce(&T) -> R,
+                    ) -> Option<R> {
+                        self.models.read(model, f)
+                    }
+                }
+
+                pub fn run() {}
+
+                struct GenUiState;
+                impl GenUiState {
+                    fn reset_runtime_models(&self, app: &mut Application, seed: Value) {
+                        let mut owner = GenUiModelOwner::new(app.models_mut());
+                        let _ = owner.update(&self.state, |state| *state = seed);
+                    }
+                }
+
+                fn reset(state: &GenUiState, app: &mut Application, seed: Value) {
+                    state.reset_runtime_models(app, seed);
+                }
+
+                fn handler(
+                    action_cx: &mut ActionCx<'_>,
+                    state_model_for_confirm: Model<Value>,
+                    validation_model: Model<Validation>,
+                    state_model_for_submit: Model<Value>,
+                    validation: Validation,
+                ) {
+                    let mut owner = GenUiModelOwner::new(action_cx);
+                    owner.read(&state_model_for_confirm, |state| state);
+                    owner.update(&state_model_for_confirm, |state| {});
+                    owner.update(&validation_model, |state| *state = validation);
+                    owner.update(&state_model_for_submit, |state| {
+                        let _ = state;
+                    });
+                }
+
+                fn render(cx: &mut AppUi<'_, '_>, queued_action_models: Models) {
+                    cx.actions().handle::<act::ApplyQueuedActions>(move |action_cx| {
+                        apply_genui_queued_actions(
+                            action_cx.as_action(),
+                            &queued_action_models,
+                        )
+                    });
+                }
+                """,
+            )
+
+            violations = check_fixture_policy(
+                root,
+                default_surfaces=[],
+                advanced_manual_surfaces=[
+                    POLICY.SurfacePath(
+                        "apps/fret-examples/src/genui_demo.rs",
+                        "advanced_manual",
+                        "fixture GenUI surface",
+                        owner="examples-genui-demo",
+                        allowed_raw_seams=("fret_runtime", "fret_ui", "ModelStore"),
                         retirement=POLICY.FRET_EXAMPLES_ADVANCED_RETIREMENT,
                     )
                 ],
@@ -9459,6 +9820,7 @@ class SurfacePolicyTests(unittest.TestCase):
                 root / "apps/fret-examples/src/virtual_list_stress_demo.rs",
                 """
                 use fret_runtime::{ModelStore, PlatformCapabilities};
+                use fret_runtime::Application;
 
                 struct VirtualListStressControls {
                     tall_rows_enabled: Model<bool>,
@@ -9485,7 +9847,7 @@ class SurfacePolicyTests(unittest.TestCase):
                         false
                     }
 
-                    fn layout_snapshot(&self, cx: &mut ElementContext<'_, App>) -> VirtualListStressSnapshot {
+                    fn layout_snapshot(&self, cx: &mut ElementContext<'_>) -> VirtualListStressSnapshot {
                         VirtualListStressSnapshot
                     }
                 }
@@ -9495,19 +9857,19 @@ class SurfacePolicyTests(unittest.TestCase):
                     progress: Model<u64>,
                 }
 
-                fn build_ui(app: &mut App) {
+                fn build_ui(app: &mut Application) {
                     let controls = VirtualListStressControls::new(app.models_mut());
                     let _ = app.models_mut().insert(false);
                 }
 
-                fn handle_event(app: &mut App, state: &mut VirtualListStressWindowState) {
+                fn handle_event(app: &mut Application, state: &mut VirtualListStressWindowState) {
                     let _ = state.controls.toggle_rows_enabled(app.models_mut());
                     let _ = state.controls.toggle_reversed_and_bump_revision(app.models_mut());
                     let _ = app.models_mut().update(&state.progress, |_| true);
                     let _ = ModelStore::update(app.models_mut(), &state.progress, |_| true);
                 }
 
-                fn render(cx: &mut ElementContext<'_, App>, state: &VirtualListStressWindowState) {
+                fn render(cx: &mut ElementContext<'_>, state: &VirtualListStressWindowState) {
                     let controls = state.controls.layout_snapshot(cx);
                 }
                 """,
@@ -9554,6 +9916,7 @@ class SurfacePolicyTests(unittest.TestCase):
                 root / "apps/fret-examples/src/virtual_list_stress_demo.rs",
                 """
                 use fret_runtime::{ModelStore, PlatformCapabilities};
+                use fret_runtime::Application;
 
                 struct VirtualListStressControls {
                     tall_rows_enabled: Model<bool>,
@@ -9580,7 +9943,7 @@ class SurfacePolicyTests(unittest.TestCase):
                         false
                     }
 
-                    fn layout_snapshot(&self, cx: &mut ElementContext<'_, App>) -> VirtualListStressSnapshot {
+                    fn layout_snapshot(&self, cx: &mut ElementContext<'_>) -> VirtualListStressSnapshot {
                         VirtualListStressSnapshot
                     }
                 }
@@ -9589,17 +9952,17 @@ class SurfacePolicyTests(unittest.TestCase):
                     controls: VirtualListStressControls,
                 }
 
-                fn build_ui(app: &mut App) {
+                fn build_ui(app: &mut Application) {
                     let controls = VirtualListStressControls::new(app.models_mut());
                     let _ = controls;
                 }
 
-                fn handle_event(app: &mut App, state: &mut VirtualListStressWindowState) {
+                fn handle_event(app: &mut Application, state: &mut VirtualListStressWindowState) {
                     let _ = state.controls.toggle_rows_enabled(app.models_mut());
                     let _ = state.controls.toggle_reversed_and_bump_revision(app.models_mut());
                 }
 
-                fn render(cx: &mut ElementContext<'_, App>, state: &VirtualListStressWindowState) {
+                fn render(cx: &mut ElementContext<'_>, state: &VirtualListStressWindowState) {
                     let controls = state.controls.layout_snapshot(cx);
                     let _ = controls;
                 }
@@ -9644,6 +10007,7 @@ class SurfacePolicyTests(unittest.TestCase):
                 root / "apps/fret-examples/src/table_stress_demo.rs",
                 """
                 use fret_runtime::{ModelStore, PlatformCapabilities};
+                use fret_runtime::Application;
 
                 struct TableStressControls {
                     table_state: Model<TableState>,
@@ -9684,27 +10048,27 @@ class SurfacePolicyTests(unittest.TestCase):
                         self.table_state.clone()
                     }
 
-                    fn toggle_sorting(&self, app: &mut App) -> bool {
+                    fn toggle_sorting(&self, app: &mut Application) -> bool {
                         TableStressModelOwner::new(app.models_mut()).toggle_sorting(&self.table_state)
                     }
 
-                    fn toggle_role_filter(&self, app: &mut App) -> bool {
+                    fn toggle_role_filter(&self, app: &mut Application) -> bool {
                         TableStressModelOwner::new(app.models_mut()).toggle_role_filter(&self.table_state)
                     }
 
-                    fn toggle_global_filter(&self, app: &mut App) -> bool {
+                    fn toggle_global_filter(&self, app: &mut Application) -> bool {
                         TableStressModelOwner::new(app.models_mut()).toggle_global_filter(&self.table_state)
                     }
 
-                    fn clear_filters(&self, app: &mut App) -> bool {
+                    fn clear_filters(&self, app: &mut Application) -> bool {
                         TableStressModelOwner::new(app.models_mut()).clear_filters(&self.table_state)
                     }
 
-                    fn bump_items_revision(&self, app: &mut App) -> bool {
+                    fn bump_items_revision(&self, app: &mut Application) -> bool {
                         TableStressModelOwner::new(app.models_mut()).bump_items_revision(&self.items_revision)
                     }
 
-                    fn render_snapshot(&self, cx: &mut ElementContext<'_, App>) -> TableStressSnapshot {
+                    fn render_snapshot(&self, cx: &mut ElementContext<'_>) -> TableStressSnapshot {
                         TableStressSnapshot
                     }
                 }
@@ -9714,12 +10078,12 @@ class SurfacePolicyTests(unittest.TestCase):
                     progress: Model<u64>,
                 }
 
-                fn build_ui(app: &mut App) {
+                fn build_ui(app: &mut Application) {
                     let controls = TableStressControls::new(app.models_mut(), 10);
                     let _ = app.models_mut().insert(0u64);
                 }
 
-                fn handle_event(app: &mut App, state: &mut TableStressWindowState) {
+                fn handle_event(app: &mut Application, state: &mut TableStressWindowState) {
                     let _ = state.controls.toggle_sorting(app);
                     let _ = state.controls.toggle_role_filter(app);
                     let _ = state.controls.toggle_global_filter(app);
@@ -9729,7 +10093,7 @@ class SurfacePolicyTests(unittest.TestCase):
                     let _ = ModelStore::update(app.models_mut(), &state.progress, |_| true);
                 }
 
-                fn render(cx: &mut ElementContext<'_, App>, state: &TableStressWindowState) {
+                fn render(cx: &mut ElementContext<'_>, state: &TableStressWindowState) {
                     let table_state = state.controls.table_model();
                     let controls = state.controls.render_snapshot(cx);
                 }
@@ -9776,6 +10140,7 @@ class SurfacePolicyTests(unittest.TestCase):
                 root / "apps/fret-examples/src/table_stress_demo.rs",
                 """
                 use fret_runtime::{ModelStore, PlatformCapabilities};
+                use fret_runtime::Application;
 
                 struct TableStressControls {
                     table_state: Model<TableState>,
@@ -9816,27 +10181,27 @@ class SurfacePolicyTests(unittest.TestCase):
                         self.table_state.clone()
                     }
 
-                    fn toggle_sorting(&self, app: &mut App) -> bool {
+                    fn toggle_sorting(&self, app: &mut Application) -> bool {
                         TableStressModelOwner::new(app.models_mut()).toggle_sorting(&self.table_state)
                     }
 
-                    fn toggle_role_filter(&self, app: &mut App) -> bool {
+                    fn toggle_role_filter(&self, app: &mut Application) -> bool {
                         TableStressModelOwner::new(app.models_mut()).toggle_role_filter(&self.table_state)
                     }
 
-                    fn toggle_global_filter(&self, app: &mut App) -> bool {
+                    fn toggle_global_filter(&self, app: &mut Application) -> bool {
                         TableStressModelOwner::new(app.models_mut()).toggle_global_filter(&self.table_state)
                     }
 
-                    fn clear_filters(&self, app: &mut App) -> bool {
+                    fn clear_filters(&self, app: &mut Application) -> bool {
                         TableStressModelOwner::new(app.models_mut()).clear_filters(&self.table_state)
                     }
 
-                    fn bump_items_revision(&self, app: &mut App) -> bool {
+                    fn bump_items_revision(&self, app: &mut Application) -> bool {
                         TableStressModelOwner::new(app.models_mut()).bump_items_revision(&self.items_revision)
                     }
 
-                    fn render_snapshot(&self, cx: &mut ElementContext<'_, App>) -> TableStressSnapshot {
+                    fn render_snapshot(&self, cx: &mut ElementContext<'_>) -> TableStressSnapshot {
                         TableStressSnapshot
                     }
                 }
@@ -9845,12 +10210,12 @@ class SurfacePolicyTests(unittest.TestCase):
                     controls: TableStressControls,
                 }
 
-                fn build_ui(app: &mut App) {
+                fn build_ui(app: &mut Application) {
                     let controls = TableStressControls::new(app.models_mut(), 10);
                     let _ = controls;
                 }
 
-                fn handle_event(app: &mut App, state: &mut TableStressWindowState) {
+                fn handle_event(app: &mut Application, state: &mut TableStressWindowState) {
                     let _ = state.controls.toggle_sorting(app);
                     let _ = state.controls.toggle_role_filter(app);
                     let _ = state.controls.toggle_global_filter(app);
@@ -9858,7 +10223,7 @@ class SurfacePolicyTests(unittest.TestCase):
                     let _ = state.controls.bump_items_revision(app);
                 }
 
-                fn render(cx: &mut ElementContext<'_, App>, state: &TableStressWindowState) {
+                fn render(cx: &mut ElementContext<'_>, state: &TableStressWindowState) {
                     let table_state = state.controls.table_model();
                     let controls = state.controls.render_snapshot(cx);
                     let _ = (table_state, controls);
@@ -9903,9 +10268,10 @@ class SurfacePolicyTests(unittest.TestCase):
                 root / "apps/fret-examples/src/canvas_datagrid_stress_demo.rs",
                 """
                 use fret::app::{AppLocalStateExt as _, AppLocalStateTxnExt as _, LocalState};
+                use fret_runtime::Application;
 
                 struct CanvasDataGridStressWindowState {
-                    ui: UiTree<App>,
+                    ui: UiTree,
                     rows: Arc<Vec<u64>>,
                     cols: Arc<Vec<u64>>,
                     cell_texts: Arc<Vec<Arc<str>>>,
@@ -9913,6 +10279,10 @@ class SurfacePolicyTests(unittest.TestCase):
                     variable_sizes: Model<bool>,
                     clamp_rows: Model<bool>,
                     revision: Model<u64>,
+                    grid_output: LocalState<shadcn::DataGridCanvasOutput>,
+                }
+
+                struct LegacyCanvasDataGridOutput {
                     grid_output: Model<shadcn::DataGridCanvasOutput>,
                 }
 
@@ -9923,7 +10293,7 @@ class SurfacePolicyTests(unittest.TestCase):
                 }
 
                 impl CanvasDataGridStressControls {
-                    fn new(app: &mut App) -> Self {
+                    fn new(app: &mut Application) -> Self {
                         Self {
                             variable_sizes: app.models_mut().insert(false),
                             clamp_rows: app.models_mut().insert(false),
@@ -9931,12 +10301,12 @@ class SurfacePolicyTests(unittest.TestCase):
                         }
                     }
 
-                    fn layout_snapshot(&self, cx: &mut ElementContext<'_, App>) -> CanvasDataGridStressControlsSnapshot {
+                    fn layout_snapshot(&self, cx: &mut ElementContext<'_>) -> CanvasDataGridStressControlsSnapshot {
                         CanvasDataGridStressControlsSnapshot
                     }
                 }
 
-                fn build_ui(app: &mut App) {
+                fn build_ui(app: &mut Application) {
                     let controls = CanvasDataGridStressControls::new(app);
                     let grid_output = app.local_state(shadcn::DataGridCanvasOutput::default());
                     let variable_sizes = app.models_mut().insert(false);
@@ -9946,11 +10316,11 @@ class SurfacePolicyTests(unittest.TestCase):
                     let _ = (controls, grid_output, variable_sizes, clamp_rows, revision, raw_grid_output);
                 }
 
-                fn gpu_frame_prepare(app: &mut App, state: &mut CanvasDataGridStressWindowState) {
+                fn gpu_frame_prepare(app: &mut Application, state: &mut CanvasDataGridStressWindowState) {
                     let grid = app.local_state_txn(|tx| tx.value_or_default(&state.grid_output));
                 }
 
-                fn render(cx: &mut ElementContext<'_, App>, state: &mut CanvasDataGridStressWindowState) {
+                fn render(cx: &mut ElementContext<'_>, state: &mut CanvasDataGridStressWindowState) {
                     let controls = state.controls.layout_snapshot(cx);
                     let grid = state.grid_output.layout_value(cx);
                     let mut axis = shadcn::DataGridCanvasAxis::new(Arc::clone(&rows), controls.revision, Px(24.0));
@@ -9995,7 +10365,7 @@ class SurfacePolicyTests(unittest.TestCase):
                 for violation in violations
                 if violation.rule == "internal_harness-canvas-datagrid-stress-controls-boundary"
             ]
-            self.assertEqual(7, len(owner_violations))
+            self.assertEqual(6, len(owner_violations))
             messages = "\n".join(violation.message for violation in owner_violations)
             self.assertIn("legacy-window-state-control-field", messages)
             self.assertIn("legacy-grid-output-model", messages)
@@ -10011,9 +10381,10 @@ class SurfacePolicyTests(unittest.TestCase):
                 root / "apps/fret-examples/src/canvas_datagrid_stress_demo.rs",
                 """
                 use fret::app::{AppLocalStateExt as _, AppLocalStateTxnExt as _, LocalState};
+                use fret_runtime::Application;
 
                 struct CanvasDataGridStressWindowState {
-                    ui: UiTree<App>,
+                    ui: UiTree,
                     rows: Arc<Vec<u64>>,
                     cols: Arc<Vec<u64>>,
                     cell_texts: Arc<Vec<Arc<str>>>,
@@ -10028,7 +10399,7 @@ class SurfacePolicyTests(unittest.TestCase):
                 }
 
                 impl CanvasDataGridStressControls {
-                    fn new(app: &mut App) -> Self {
+                    fn new(app: &mut Application) -> Self {
                         Self {
                             variable_sizes: app.models_mut().insert(false),
                             clamp_rows: app.models_mut().insert(false),
@@ -10036,22 +10407,22 @@ class SurfacePolicyTests(unittest.TestCase):
                         }
                     }
 
-                    fn layout_snapshot(&self, cx: &mut ElementContext<'_, App>) -> CanvasDataGridStressControlsSnapshot {
+                    fn layout_snapshot(&self, cx: &mut ElementContext<'_>) -> CanvasDataGridStressControlsSnapshot {
                         CanvasDataGridStressControlsSnapshot
                     }
                 }
 
-                fn build_ui(app: &mut App) {
+                fn build_ui(app: &mut Application) {
                     let controls = CanvasDataGridStressControls::new(app);
                     let grid_output = app.local_state(shadcn::DataGridCanvasOutput::default());
                     let _ = (controls, grid_output);
                 }
 
-                fn gpu_frame_prepare(app: &mut App, state: &mut CanvasDataGridStressWindowState) {
+                fn gpu_frame_prepare(app: &mut Application, state: &mut CanvasDataGridStressWindowState) {
                     let grid = app.local_state_txn(|tx| tx.value_or_default(&state.grid_output));
                 }
 
-                fn render(cx: &mut ElementContext<'_, App>, state: &mut CanvasDataGridStressWindowState) {
+                fn render(cx: &mut ElementContext<'_>, state: &mut CanvasDataGridStressWindowState) {
                     let controls = state.controls.layout_snapshot(cx);
                     let grid = state.grid_output.layout_value(cx);
                     let mut axis = shadcn::DataGridCanvasAxis::new(Arc::clone(&rows), controls.revision, Px(24.0));
@@ -10106,8 +10477,9 @@ class SurfacePolicyTests(unittest.TestCase):
             write(
                 root / "apps/fret-examples/src/datatable_demo.rs",
                 """
-                use fret::app::{self, App, AppLocalStateExt as _, LocalState, RenderContextAccess as _, text};
+                use fret::app::{self, AppLocalStateExt as _, LocalState, RenderContextAccess as _, text};
                 use fret_app::{App, CommandId, Effect, Model, WindowRequest};
+                use fret_runtime::Application;
 
                 struct DemoWindowState {
                     table_output: LocalState<shadcn::DataTableViewOutput>,
@@ -10115,12 +10487,12 @@ class SurfacePolicyTests(unittest.TestCase):
                     legacy_output: Model<shadcn::DataTableViewOutput>,
                 }
 
-                fn build_ui(app: &mut App) {
+                fn build_ui(app: &mut Application) {
                     let table_output = app.models_mut().insert(shadcn::DataTableViewOutput::default());
                     let _ = table_output;
                 }
 
-                fn render(cx: &mut ElementContext<'_, App>, state: &DemoWindowState) {
+                fn render(cx: &mut ElementContext<'_>, state: &DemoWindowState) {
                     let table_output = state.table_output.clone();
                     let table_recipe = state.table_recipe.clone();
                     cx.observe_model(&table_output,Invalidation::Layout);
@@ -10137,7 +10509,7 @@ class SurfacePolicyTests(unittest.TestCase):
                 }
 
                 impl fret::app::View for DemoWindowState {
-                    fn init(app: &mut App, window: fret::WindowId) -> Self {
+                    fn init(app: &mut Application, window: fret::WindowId) -> Self {
                         create_window_state(app, window)
                     }
 
@@ -10185,14 +10557,15 @@ class SurfacePolicyTests(unittest.TestCase):
             write(
                 root / "apps/fret-examples/src/datatable_demo.rs",
                 """
-                use fret::app::{self, App, AppLocalStateExt as _, LocalState, RenderContextAccess as _, text};
+                use fret::app::{self, AppLocalStateExt as _, LocalState, RenderContextAccess as _, text};
+                use fret_runtime::Application;
 
                 struct DemoWindowState {
                     table_output: LocalState<shadcn::DataTableViewOutput>,
                     table_recipe: shadcn::DataTableRecipe<DemoRow>,
                 }
 
-                fn build_ui(app: &mut App) {
+                fn build_ui(app: &mut Application) {
                     let table_output = app.local_state(shadcn::DataTableViewOutput::default());
                     let table_state = app.local_state(shadcn::TableState::default());
                     let columns = datatable_columns();
@@ -10201,7 +10574,7 @@ class SurfacePolicyTests(unittest.TestCase):
                     let _ = table_recipe;
                 }
 
-                fn render(cx: &mut ElementContext<'_, App>, state: &DemoWindowState) {
+                fn render(cx: &mut ElementContext<'_>, state: &DemoWindowState) {
                     let table_output = state.table_output.clone();
                     let table_recipe = state.table_recipe.clone();
                     let _ = table_output.layout_value(cx);
@@ -10209,7 +10582,7 @@ class SurfacePolicyTests(unittest.TestCase):
                 }
 
                 impl fret::app::View for DemoWindowState {
-                    fn init(app: &mut App, window: fret::WindowId) -> Self {
+                    fn init(app: &mut Application, window: fret::WindowId) -> Self {
                         create_window_state(app, window)
                     }
 

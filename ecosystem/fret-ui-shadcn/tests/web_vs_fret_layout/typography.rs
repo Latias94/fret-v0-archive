@@ -168,7 +168,7 @@ fn web_vs_fret_layout_typography_table_cell_geometry_light() {
     );
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
 
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
         &mut app,
@@ -176,7 +176,7 @@ fn web_vs_fret_layout_typography_table_cell_geometry_light() {
         fret_ui_shadcn::facade::themes::ShadcnColorScheme::Light,
     );
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = StyleAwareServices::default();
 
@@ -536,7 +536,7 @@ fn web_vs_fret_layout_typography_table_cell_geometry_dark() {
     );
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
 
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
         &mut app,
@@ -544,7 +544,7 @@ fn web_vs_fret_layout_typography_table_cell_geometry_dark() {
         fret_ui_shadcn::facade::themes::ShadcnColorScheme::Dark,
     );
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = StyleAwareServices::default();
 

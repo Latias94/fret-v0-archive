@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use fret_runtime::Model;
 use fret_ui::element::AnyElement;
-use fret_ui::{ElementContext, ElementContextAccess, UiHost};
+use fret_ui::{ElementContext, ElementContextAccess};
 use fret_ui_headless::table::contains_ascii_case_insensitive;
 
 use crate::primitives::EditorDensity;
@@ -79,24 +79,24 @@ impl InspectorPanel {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(
+    pub fn into_element(
         self,
-        cx: &mut ElementContext<'_, H>,
-        toolbar: impl FnOnce(&mut ElementContext<'_, H>, &InspectorPanelCx) -> Vec<AnyElement>,
-        contents: impl FnOnce(&mut ElementContext<'_, H>, &InspectorPanelCx) -> Vec<AnyElement>,
+        cx: &mut ElementContext<'_>,
+        toolbar: impl FnOnce(&mut ElementContext<'_>, &InspectorPanelCx) -> Vec<AnyElement>,
+        contents: impl FnOnce(&mut ElementContext<'_>, &InspectorPanelCx) -> Vec<AnyElement>,
     ) -> AnyElement {
         inspector_panel_element(cx, self.search, self.options, toolbar, contents)
     }
 
     #[track_caller]
-    pub fn into_element_in<'a, H: UiHost + 'a, Cx>(
+    pub fn into_element_in<'a, Cx>(
         self,
         cx: &mut Cx,
-        toolbar: impl FnOnce(&mut ElementContext<'_, H>, &InspectorPanelCx) -> Vec<AnyElement>,
-        contents: impl FnOnce(&mut ElementContext<'_, H>, &InspectorPanelCx) -> Vec<AnyElement>,
+        toolbar: impl FnOnce(&mut ElementContext<'_>, &InspectorPanelCx) -> Vec<AnyElement>,
+        contents: impl FnOnce(&mut ElementContext<'_>, &InspectorPanelCx) -> Vec<AnyElement>,
     ) -> AnyElement
     where
-        Cx: ElementContextAccess<'a, H>,
+        Cx: ElementContextAccess<'a>,
     {
         self.into_element(cx.elements(), toolbar, contents)
     }

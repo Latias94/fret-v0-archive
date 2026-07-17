@@ -1,13 +1,12 @@
 use std::sync::Arc;
 
-use fret::advanced::KernelApp;
 use fret_runtime::Model;
 use fret_ui::ElementContext;
-use fret_ui::action::{ActionCx, UiActionHost};
+use fret_ui::action::ActionCx;
 use fret_ui::element::AnyElement;
 use fret_ui_editor::composites::{
-    InspectorPanelCx, PropertyGrid, PropertyGroup, PropertyGroupOptions, PropertyRow,
-    PropertyRowReset, PropertyRowResetOptions,
+    InspectorPanelCx, OnPropertyRowReset, PropertyGrid, PropertyGroup, PropertyGroupOptions,
+    PropertyRow, PropertyRowReset, PropertyRowResetOptions,
 };
 use fret_ui_editor::controls::{
     DragValue, FieldStatus, FieldStatusBadge, NumericFormatFn, NumericInput, NumericInputOptions,
@@ -49,7 +48,7 @@ pub struct EditorAdvancedSurface {
     pub any_match: bool,
 }
 
-fn editor_advanced_models(cx: &mut ElementContext<'_, KernelApp>) -> EditorAdvancedModels {
+fn editor_advanced_models(cx: &mut ElementContext<'_>) -> EditorAdvancedModels {
     let (pos_x, pos_y, pos_z) = editor_demo_position_models(cx);
     let (rot_x, rot_y, rot_z) = editor_demo_rotation_models(cx);
     let (scl_x, scl_y, scl_z) = editor_demo_scale_models(cx);
@@ -103,7 +102,7 @@ impl EditorAdvancedVisibility {
 }
 
 pub fn render_editor_advanced_surface(
-    cx: &mut ElementContext<'_, KernelApp>,
+    cx: &mut ElementContext<'_>,
     panel_cx: &InspectorPanelCx,
 ) -> EditorAdvancedSurface {
     let visibility = EditorAdvancedVisibility::from_panel(panel_cx);
@@ -134,7 +133,7 @@ pub fn render_editor_advanced_surface(
 }
 
 fn render_editor_advanced_rows(
-    cx: &mut ElementContext<'_, KernelApp>,
+    cx: &mut ElementContext<'_>,
     visibility: EditorAdvancedVisibility,
     models: EditorAdvancedModels,
 ) -> Vec<AnyElement> {
@@ -169,8 +168,8 @@ fn render_editor_advanced_rows(
                         models.pos_z.clone(),
                         position_presentation.clone(),
                     )
-                    .on_axis_outcome(Some(Arc::new(move |host, action_cx, outcome| {
-                        record_vec_axis_outcome(host, action_cx, &outcome_model, outcome);
+                    .on_axis_outcome(Some(Arc::new(move |action_cx, outcome| {
+                        record_vec_axis_outcome(action_cx, &outcome_model, outcome);
                     })))
                     .options(VecEditOptions {
                         test_id: Some(Arc::from("imui-editor-proof.editor.advanced.position")),
@@ -234,8 +233,8 @@ fn render_editor_advanced_rows(
                         ),
                         transform_presentations.clone(),
                     )
-                    .on_axis_outcome(Some(Arc::new(move |host, action_cx, outcome| {
-                        record_transform_axis_outcome(host, action_cx, &outcome_model, outcome);
+                    .on_axis_outcome(Some(Arc::new(move |action_cx, outcome| {
+                        record_transform_axis_outcome(action_cx, &outcome_model, outcome);
                     })))
                     .options(TransformEditOptions {
                         test_id: Some(Arc::from("imui-editor-proof.editor.advanced.transform")),
@@ -334,47 +333,34 @@ fn advanced_unit_interval_validate() -> NumericValidateFn<f64> {
     })
 }
 
-fn reset_button(
-    on_reset: Arc<dyn Fn(&mut dyn UiActionHost, ActionCx) + 'static>,
-    test_id: &'static str,
-) -> PropertyRowReset {
+fn reset_button(on_reset: OnPropertyRowReset, test_id: &'static str) -> PropertyRowReset {
     PropertyRowReset::new(on_reset).options(PropertyRowResetOptions {
         test_id: Some(Arc::from(test_id)),
         ..Default::default()
     })
 }
 
-fn reset_f64_action(
-    model: Model<f64>,
-    value: f64,
-) -> Arc<dyn Fn(&mut dyn UiActionHost, ActionCx) + 'static> {
-    Arc::new(move |host, action_cx| {
-        EditorProofModelOwner::new(host.models_mut()).set_f64(&model, value);
-        host.request_redraw(action_cx.window);
+fn reset_f64_action(model: Model<f64>, value: f64) -> OnPropertyRowReset {
+    Arc::new(move |action_cx| {
+        EditorProofModelOwner::new(action_cx).set_f64(&model, value);
+        action_cx.request_redraw();
     })
 }
 
-fn reset_i32_action(
-    model: Model<i32>,
-    value: i32,
-) -> Arc<dyn Fn(&mut dyn UiActionHost, ActionCx) + 'static> {
-    Arc::new(move |host, action_cx| {
-        EditorProofModelOwner::new(host.models_mut()).set_i32(&model, value);
-        host.request_redraw(action_cx.window);
+fn reset_i32_action(model: Model<i32>, value: i32) -> OnPropertyRowReset {
+    Arc::new(move |action_cx| {
+        EditorProofModelOwner::new(action_cx).set_i32(&model, value);
+        action_cx.request_redraw();
     })
 }
 
-fn reset_position_action(
-    x: Model<f64>,
-    y: Model<f64>,
-    z: Model<f64>,
-) -> Arc<dyn Fn(&mut dyn UiActionHost, ActionCx) + 'static> {
-    Arc::new(move |host, action_cx| {
-        let mut owner = EditorProofModelOwner::new(host.models_mut());
+fn reset_position_action(x: Model<f64>, y: Model<f64>, z: Model<f64>) -> OnPropertyRowReset {
+    Arc::new(move |action_cx| {
+        let mut owner = EditorProofModelOwner::new(action_cx);
         owner.set_f64(&x, 0.0);
         owner.set_f64(&y, 0.0);
         owner.set_f64(&z, 0.0);
-        host.request_redraw(action_cx.window);
+        action_cx.request_redraw();
     })
 }
 
@@ -382,9 +368,9 @@ fn reset_transform_action(
     position: (Model<f64>, Model<f64>, Model<f64>),
     rotation: (Model<f64>, Model<f64>, Model<f64>),
     scale: (Model<f64>, Model<f64>, Model<f64>),
-) -> Arc<dyn Fn(&mut dyn UiActionHost, ActionCx) + 'static> {
-    Arc::new(move |host, action_cx| {
-        let mut owner = EditorProofModelOwner::new(host.models_mut());
+) -> OnPropertyRowReset {
+    Arc::new(move |action_cx| {
+        let mut owner = EditorProofModelOwner::new(action_cx);
         owner.set_f64(&position.0, 0.0);
         owner.set_f64(&position.1, 0.0);
         owner.set_f64(&position.2, 0.0);
@@ -394,27 +380,24 @@ fn reset_transform_action(
         owner.set_f64(&scale.0, 1.0);
         owner.set_f64(&scale.1, 1.0);
         owner.set_f64(&scale.2, 1.0);
-        host.request_redraw(action_cx.window);
+        action_cx.request_redraw();
     })
 }
 
 fn record_vec_axis_outcome(
-    host: &mut dyn UiActionHost,
-    action_cx: ActionCx,
+    action_cx: &mut ActionCx<'_>,
     outcome_model: &Model<String>,
     outcome: VecEditAxisOutcome,
 ) {
-    EditorProofModelOwner::new(host.models_mut()).record_vec_axis_outcome(outcome_model, outcome);
-    host.request_redraw(action_cx.window);
+    EditorProofModelOwner::new(action_cx).record_vec_axis_outcome(outcome_model, outcome);
+    action_cx.request_redraw();
 }
 
 fn record_transform_axis_outcome(
-    host: &mut dyn UiActionHost,
-    action_cx: ActionCx,
+    action_cx: &mut ActionCx<'_>,
     outcome_model: &Model<String>,
     outcome: TransformEditAxisOutcome,
 ) {
-    EditorProofModelOwner::new(host.models_mut())
-        .record_transform_axis_outcome(outcome_model, outcome);
-    host.request_redraw(action_cx.window);
+    EditorProofModelOwner::new(action_cx).record_transform_axis_outcome(outcome_model, outcome);
+    action_cx.request_redraw();
 }

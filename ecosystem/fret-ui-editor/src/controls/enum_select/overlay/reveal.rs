@@ -2,9 +2,9 @@ use std::sync::Arc;
 
 use fret_core::Rect;
 use fret_runtime::Model;
+use fret_ui::ElementContext;
 use fret_ui::elements::GlobalElementId;
 use fret_ui::scroll::ScrollHandle;
-use fret_ui::{ElementContext, UiHost};
 use fret_ui_kit::primitives::active_descendant as active_desc;
 
 pub(in crate::controls::enum_select::overlay) fn enum_select_viewport_test_id(
@@ -13,8 +13,8 @@ pub(in crate::controls::enum_select::overlay) fn enum_select_viewport_test_id(
     Arc::from(format!("{list_test_id}.viewport"))
 }
 
-pub(in crate::controls::enum_select::overlay) fn reveal_selected_row_if_needed<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(in crate::controls::enum_select::overlay) fn reveal_selected_row_if_needed(
+    cx: &mut ElementContext<'_>,
     scroll_handle: &ScrollHandle,
     viewport_id: GlobalElementId,
     selected_row_element: Option<GlobalElementId>,
@@ -38,8 +38,8 @@ pub(in crate::controls::enum_select::overlay) fn reveal_selected_row_if_needed<H
     }
 }
 
-fn clear_pending_selected_reveal<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn clear_pending_selected_reveal(
+    cx: &mut ElementContext<'_>,
     pending_selected_reveal: &Model<bool>,
 ) {
     let _ = cx
@@ -48,8 +48,8 @@ fn clear_pending_selected_reveal<H: UiHost>(
         .update(pending_selected_reveal, |pending| *pending = false);
 }
 
-fn element_visible_within_viewport_y<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn element_visible_within_viewport_y(
+    cx: &mut ElementContext<'_>,
     viewport_element: GlobalElementId,
     child_element: GlobalElementId,
 ) -> Option<bool> {

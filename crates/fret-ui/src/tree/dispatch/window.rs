@@ -3,9 +3,14 @@ use std::collections::HashMap;
 
 use super::event_chain::pointer_cancel_event_for_capture_switch;
 
-impl<H: UiHost> UiTree<H> {
+impl UiTree {
     #[stacksafe::stacksafe]
-    pub fn dispatch_event(&mut self, app: &mut H, services: &mut dyn UiServices, event: &Event) {
+    pub fn dispatch_event(
+        &mut self,
+        app: &mut fret_runtime::Application,
+        services: &mut dyn UiServices,
+        event: &Event,
+    ) {
         let Some(base_root) = self
             .base_layer
             .and_then(|id| self.layers.get(id).map(|l| l.root))
@@ -63,7 +68,7 @@ impl<H: UiHost> UiTree<H> {
     #[stacksafe::stacksafe]
     fn dispatch_event_inner(
         &mut self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         services: &mut dyn UiServices,
         event: &Event,
         base_root: NodeId,
@@ -82,7 +87,7 @@ impl<H: UiHost> UiTree<H> {
 
     fn dispatch_event_inner_body(
         &mut self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         services: &mut dyn UiServices,
         event: &Event,
         base_root: NodeId,
@@ -170,7 +175,9 @@ impl<H: UiHost> UiTree<H> {
                     }
 
                     let update_pointer =
-                        |app: &mut H, pointer_id: fret_core::PointerId, position: Point| {
+                        |app: &mut fret_runtime::Application,
+                         pointer_id: fret_core::PointerId,
+                         position: Point| {
                             app.with_global_mut_untracked(
                                 crate::pointer_motion::WindowPointerMotionService::default,
                                 |svc, _host| {
@@ -2848,60 +2855,6 @@ impl<H: UiHost> UiTree<H> {
                         .unwrap_or(false);
 
                     if is_scroll_target {
-                        struct ScrollObserverHookHost<'a, H: crate::UiHost> {
-                            app: &'a mut H,
-                            window: AppWindowId,
-                            element: crate::GlobalElementId,
-                        }
-
-                        impl<H: crate::UiHost> crate::action::UiActionHost for ScrollObserverHookHost<'_, H> {
-                            fn models_mut(&mut self) -> &mut fret_runtime::ModelStore {
-                                self.app.models_mut()
-                            }
-
-                            fn push_effect(&mut self, effect: Effect) {
-                                match effect {
-                                    Effect::SetTimer {
-                                        window: Some(window),
-                                        token,
-                                        ..
-                                    } if window == self.window => {
-                                        crate::elements::record_timer_target(
-                                            &mut *self.app,
-                                            window,
-                                            token,
-                                            self.element,
-                                        );
-                                    }
-                                    Effect::CancelTimer { token } => {
-                                        crate::elements::clear_timer_target(
-                                            &mut *self.app,
-                                            self.window,
-                                            token,
-                                        );
-                                    }
-                                    _ => {}
-                                }
-                                self.app.push_effect(effect);
-                            }
-
-                            fn request_redraw(&mut self, window: AppWindowId) {
-                                self.app.request_redraw(window);
-                            }
-
-                            fn next_timer_token(&mut self) -> fret_runtime::TimerToken {
-                                self.app.next_timer_token()
-                            }
-
-                            fn next_clipboard_token(&mut self) -> fret_runtime::ClipboardToken {
-                                self.app.next_clipboard_token()
-                            }
-
-                            fn next_share_sheet_token(&mut self) -> fret_runtime::ShareSheetToken {
-                                self.app.next_share_sheet_token()
-                            }
-                        }
-
                         let mut dismissed_any = false;
                         let visible_layer_ids: Vec<_> =
                             self.visible_layers_in_paint_order().collect();
@@ -2948,22 +2901,25 @@ impl<H: UiHost> UiTree<H> {
                             let Some(hook) = hook else {
                                 continue;
                             };
-                            let mut host = ScrollObserverHookHost {
-                                app,
-                                window,
-                                element: root_element,
-                            };
+                            let source_test_id = crate::declarative::element_record_for_node(
+                                app, window, layer_root,
+                            )
+                            .and_then(|record| {
+                                crate::declarative::frame::effective_test_id_for_record(&record)
+                                    .map(std::sync::Arc::from)
+                            });
                             let mut req = crate::action::LayerInteractionRequestCx::new(
                                 crate::action::LayerInteractionReason::Scroll,
                             );
-                            hook(
-                                &mut host,
-                                crate::action::ActionCx {
-                                    window,
-                                    target: root_element,
-                                },
-                                &mut req,
+                            let mut action_cx = crate::action::ActionCx::new(
+                                app,
+                                window,
+                                root_element,
+                                source_test_id,
+                                None,
+                                None,
                             );
+                            hook(&mut action_cx, &mut req);
                             dismissed_any = true;
                         }
 
@@ -2998,10 +2954,8 @@ impl<H: UiHost> UiTree<H> {
                         }
                     }
 
-                    if let Some(element) = prev_element
-                        && prev_node.is_some()
-                    {
-                        Self::run_pressable_hover_hook(app, window, element, false);
+                    if let (Some(element), Some(node)) = (prev_element, prev_node) {
+                        Self::run_pressable_hover_hook(app, window, element, node, false);
                     }
 
                     let (_prev_element, prev_node, _next_element, _next_node) =

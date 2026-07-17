@@ -2,12 +2,12 @@
 // Heavy, web-golden-backed conformance. Enable via:
 //   cargo nextest run -p fret-ui-shadcn --features web-goldens
 
-use fret_app::App;
 use fret_core::{
     AppWindowId, Color, Event, FrameId, KeyCode, Modifiers, MouseButton, MouseButtons, Paint,
     Point, PointerEvent, PointerType, Px, Rect, Scene, SceneOp, SemanticsRole, Size as CoreSize,
     Transform2D,
 };
+use fret_runtime::Application;
 use fret_runtime::Model;
 use fret_ui::ElementContext;
 use fret_ui::element::AnyElement;

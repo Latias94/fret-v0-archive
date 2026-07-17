@@ -12,8 +12,8 @@ use crate::controls::numeric_input::{NumericFormatFn, NumericParseFn, NumericVal
 use crate::primitives::NumericPresentation;
 use crate::primitives::drag_value_core::DragValueScalar;
 use fret_runtime::Model;
+use fret_ui::ElementContext;
 use fret_ui::element::AnyElement;
-use fret_ui::{ElementContext, UiHost};
 
 mod chrome;
 mod element;
@@ -92,7 +92,7 @@ where
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         // Important: key internal state per slider instance so multiple sliders don't share
         // drag/typing state.
         //
@@ -117,7 +117,7 @@ where
         }
     }
 
-    fn into_element_keyed<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn into_element_keyed(self, cx: &mut ElementContext<'_>) -> AnyElement {
         slider_into_element_keyed(self, cx)
     }
 }

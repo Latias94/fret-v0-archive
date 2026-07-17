@@ -6,7 +6,7 @@ use fret_icons::{IconId, ids};
 use fret_runtime::ActionId;
 use fret_ui::action::OnActivate;
 use fret_ui::element::{AnyElement, SemanticsProps};
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 use fret_ui_kit::declarative::icon as decl_icon;
 use fret_ui_kit::declarative::style as decl_style;
 use fret_ui_kit::typography;
@@ -105,7 +105,7 @@ impl Artifact {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
 
         let base_chrome = ChromeRefinement::default()
@@ -188,7 +188,7 @@ impl ArtifactHeader {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
         let border = theme.color_token("border");
 
@@ -274,7 +274,7 @@ impl ArtifactTitle {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
         let style = typography::as_control_text(TextStyle {
             font: FontId::default(),
@@ -365,7 +365,7 @@ impl ArtifactDescription {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
         let refinement = typography::description_text_refinement_with_fallbacks(
             &theme,
@@ -441,7 +441,7 @@ impl ArtifactActions {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let children = self.children;
 
         let row = ui::h_row(move |_cx| children)
@@ -587,7 +587,7 @@ impl ArtifactAction {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let tooltip_text = self.tooltip.clone();
         let label = self
             .label
@@ -737,7 +737,7 @@ impl ArtifactClose {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let mut btn = Button::new("")
             .a11y_label("Close")
             .variant(self.variant)
@@ -817,7 +817,7 @@ impl ArtifactContent {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
 
         let content = cx.container(
@@ -839,8 +839,8 @@ impl ArtifactContent {
 mod tests {
     use super::*;
 
-    use fret_app::App;
     use fret_core::{AppWindowId, Point, Rect, Size};
+    use fret_runtime::Application;
     use fret_ui::element::ElementKind;
     use fret_ui::{Theme, ThemeConfig};
 
@@ -900,7 +900,7 @@ mod tests {
     #[test]
     fn artifact_keeps_group_role_when_stamping_test_id() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let element =
             fret_ui::elements::with_element_cx(&mut app, window, bounds(), "test", |cx| {
@@ -925,7 +925,7 @@ mod tests {
     #[test]
     fn artifact_close_renders_custom_children_when_provided() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let element =
             fret_ui::elements::with_element_cx(&mut app, window, bounds(), "test", |cx| {
@@ -940,7 +940,7 @@ mod tests {
     #[test]
     fn artifact_title_children_scope_inherited_title_typography() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         Theme::with_global_mut(&mut app, |theme| {
             theme.apply_config(&ThemeConfig {
                 name: "Artifact Title Test".to_string(),
@@ -1007,7 +1007,7 @@ mod tests {
     #[test]
     fn artifact_title_text_wraps_like_paragraph_content() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         Theme::with_global_mut(&mut app, |theme| {
             theme.apply_config(&ThemeConfig {
                 name: "Artifact Title Paragraph Test".to_string(),
@@ -1063,7 +1063,7 @@ mod tests {
     #[test]
     fn artifact_description_scopes_inherited_description_typography() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         Theme::with_global_mut(&mut app, |theme| {
             theme.apply_config(&ThemeConfig {
                 name: "Artifact Test".to_string(),
@@ -1120,7 +1120,7 @@ mod tests {
     #[test]
     fn artifact_description_children_scope_inherited_description_typography() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         Theme::with_global_mut(&mut app, |theme| {
             theme.apply_config(&ThemeConfig {
                 name: "Artifact Description Test".to_string(),

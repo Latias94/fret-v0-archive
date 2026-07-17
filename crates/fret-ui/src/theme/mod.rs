@@ -8,9 +8,9 @@ use std::{
     sync::{Arc, Mutex, OnceLock},
 };
 
-use crate::UiHost;
 use crate::theme_registry::{ThemeTokenKind, canonicalize_token_key};
 use crate::{ThemeColorKey, ThemeMetricKey, ThemeNamedColorKey};
+use fret_runtime::Application;
 
 const FALLBACK_COLOR: Color = Color {
     r: 1.0,
@@ -1018,7 +1018,7 @@ impl Theme {
         }
     }
 
-    pub fn global<H: UiHost>(app: &H) -> &Theme {
+    pub fn global(app: &Application) -> &Theme {
         if let Some(theme) = app.global::<Theme>() {
             theme
         } else {
@@ -1026,7 +1026,7 @@ impl Theme {
         }
     }
 
-    pub fn with_global_mut<H: UiHost, R>(app: &mut H, f: impl FnOnce(&mut Theme) -> R) -> R {
+    pub fn with_global_mut<R>(app: &mut Application, f: impl FnOnce(&mut Theme) -> R) -> R {
         app.with_global_mut(|| default_theme().clone(), |theme, _app| f(theme))
     }
 
@@ -2210,11 +2210,12 @@ mod tests {
     use super::{CubicBezier, Theme, ThemeConfig};
     use crate::{ThemeColorKey, ThemeMetricKey, ThemeNamedColorKey};
     use fret_core::{Corners, FontId, FontWeight, Px, TextSlant, TextStyle};
+    use fret_runtime::Application;
     use std::collections::HashMap;
 
     #[test]
     fn syntax_color_resolves_prefix_fallback_tokens() {
-        let mut host = crate::test_host::TestHost::default();
+        let mut host = Application::default();
         Theme::with_global_mut(&mut host, |theme| {
             let mut colors = HashMap::<String, String>::new();
             colors.insert("color.syntax.keyword".to_string(), "#ff0000".to_string());
@@ -2236,7 +2237,7 @@ mod tests {
 
     #[test]
     fn shadcn_semantic_palette_aliases_exist_on_default_theme() {
-        let host = crate::test_host::TestHost::default();
+        let host = Application::default();
         let theme = Theme::global(&host);
 
         for key in [
@@ -2308,7 +2309,7 @@ mod tests {
 
     #[test]
     fn theme_snapshot_includes_configured_color_tokens() {
-        let host = crate::test_host::TestHost::default();
+        let host = Application::default();
         let mut theme = Theme::global(&host).clone();
 
         let mut cfg = ThemeConfig::default();
@@ -2322,7 +2323,7 @@ mod tests {
 
     #[test]
     fn theme_snapshot_matches_theme_for_common_semantic_tokens() {
-        let host = crate::test_host::TestHost::default();
+        let host = Application::default();
         let theme = Theme::global(&host);
         let snapshot = theme.snapshot();
 
@@ -2376,7 +2377,7 @@ mod tests {
 
     #[test]
     fn shadcn_legacy_size_metrics_exist_on_default_theme() {
-        let host = crate::test_host::TestHost::default();
+        let host = Application::default();
         let theme = Theme::global(&host);
 
         for key in ["metric.size.sm", "metric.size.md", "metric.size.lg"] {
@@ -2386,7 +2387,7 @@ mod tests {
 
     #[test]
     fn shadcn_legacy_size_metrics_exist_on_default_snapshot() {
-        let host = crate::test_host::TestHost::default();
+        let host = Application::default();
         let theme = Theme::global(&host);
         let snap = theme.snapshot();
 
@@ -2400,7 +2401,7 @@ mod tests {
 
     #[test]
     fn shadcn_component_text_metrics_exist_on_default_theme() {
-        let host = crate::test_host::TestHost::default();
+        let host = Application::default();
         let theme = Theme::global(&host);
 
         for key in [
@@ -2415,7 +2416,7 @@ mod tests {
 
     #[test]
     fn semantic_keys_backfill_typed_baseline_colors_when_missing() {
-        let mut theme = Theme::global(&crate::test_host::TestHost::default()).clone();
+        let mut theme = Theme::global(&Application::default()).clone();
 
         let mut colors = HashMap::new();
         colors.insert("background".to_string(), "#000000".to_string());
@@ -2461,7 +2462,7 @@ mod tests {
 
     #[test]
     fn baseline_dotted_keys_update_typed_theme_colors() {
-        let mut theme = Theme::global(&crate::test_host::TestHost::default()).clone();
+        let mut theme = Theme::global(&Application::default()).clone();
 
         let mut colors = HashMap::new();
         colors.insert(
@@ -2499,7 +2500,7 @@ mod tests {
 
     #[test]
     fn semantic_keys_backfill_panel_border_from_input_when_border_missing() {
-        let mut theme = Theme::global(&crate::test_host::TestHost::default()).clone();
+        let mut theme = Theme::global(&Application::default()).clone();
 
         let mut colors = HashMap::new();
         colors.insert("background".to_string(), "#000000".to_string());
@@ -2539,7 +2540,7 @@ mod tests {
 
     #[test]
     fn named_colors_exist_on_default_snapshot() {
-        let host = crate::test_host::TestHost::default();
+        let host = Application::default();
         let theme = Theme::global(&host);
         let snap = theme.snapshot();
 
@@ -2558,7 +2559,7 @@ mod tests {
 
     #[test]
     fn typed_theme_keys_resolve_via_semantic_palette() {
-        let host = crate::test_host::TestHost::default();
+        let host = Application::default();
         let theme = Theme::global(&host);
 
         assert_eq!(
@@ -2630,7 +2631,7 @@ mod tests {
     #[test]
     fn required_accessors_do_not_panic_when_tokens_are_missing_by_default() {
         let _guard = super::strict_theme_for_tests(false);
-        let host = crate::test_host::TestHost::default();
+        let host = Application::default();
         let theme = Theme::global(&host);
 
         let _ = theme.color_required("missing.color.token");
@@ -2649,7 +2650,7 @@ mod tests {
     #[test]
     fn required_accessors_panic_in_strict_runtime_mode() {
         let _guard = super::strict_theme_for_tests(true);
-        let host = crate::test_host::TestHost::default();
+        let host = Application::default();
         let theme = Theme::global(&host);
 
         let result = std::panic::catch_unwind(|| {
@@ -2660,7 +2661,7 @@ mod tests {
 
     #[test]
     fn theme_apply_config_updates_extended_token_maps_and_revision() {
-        let mut theme = Theme::global(&crate::test_host::TestHost::default()).clone();
+        let mut theme = Theme::global(&Application::default()).clone();
         let before = theme.revision();
 
         theme.apply_config(&ThemeConfig {
@@ -2739,7 +2740,7 @@ mod tests {
 
     #[test]
     fn extend_tokens_from_config_preserves_configured_sets() {
-        let mut theme = Theme::global(&crate::test_host::TestHost::default()).clone();
+        let mut theme = Theme::global(&Application::default()).clone();
 
         theme.apply_config(&ThemeConfig {
             name: "Base".to_string(),
@@ -2795,7 +2796,7 @@ mod tests {
 
     #[test]
     fn apply_config_patch_preserves_existing_extra_colors() {
-        let mut theme = Theme::global(&crate::test_host::TestHost::default()).clone();
+        let mut theme = Theme::global(&Application::default()).clone();
 
         theme.extend_tokens_from_config(&ThemeConfig {
             name: "Base".to_string(),
@@ -2833,7 +2834,7 @@ mod tests {
 
     #[test]
     fn apply_config_prefers_canonical_keys_over_aliases() {
-        let mut theme = Theme::global(&crate::test_host::TestHost::default()).clone();
+        let mut theme = Theme::global(&Application::default()).clone();
 
         theme.apply_config(&ThemeConfig {
             name: "Cfg".to_string(),
@@ -2854,7 +2855,7 @@ mod tests {
 
     #[test]
     fn apply_config_patch_prefers_canonical_keys_over_aliases() {
-        let mut theme = Theme::global(&crate::test_host::TestHost::default()).clone();
+        let mut theme = Theme::global(&Application::default()).clone();
 
         theme.apply_config_patch(&ThemeConfig {
             name: "Patch".to_string(),
@@ -2875,7 +2876,7 @@ mod tests {
 
     #[test]
     fn extend_tokens_from_config_prefers_canonical_keys_over_aliases_without_touching_configured() {
-        let mut theme = Theme::global(&crate::test_host::TestHost::default()).clone();
+        let mut theme = Theme::global(&Application::default()).clone();
 
         theme.apply_config(&ThemeConfig {
             name: "Base".to_string(),

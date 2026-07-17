@@ -11,7 +11,7 @@ fn markdown_demo_chrome_text_uses_shared_roles() {
         "usefret::app::prelude::*;",
         "AppComponentCx,AppElement,AppRenderContext,LocalState,RenderContextAccessas_,text,",
         "usefret::scroll::ScrollHandle;",
-        "MarkdownComponents::<App>::default()",
+        "MarkdownComponents::default()",
         "fnmarkdown_demo_readout_text<'a,Cx,T>(cx:&mutCx,text:T)->AppElement",
         "fnmarkdown_demo_title_text<'a,Cx,T>(cx:&mutCx,text:T)->AppElement",
         "fnmarkdown_demo_paragraph_text<'a,Cx,T>(cx:&mutCx,text:T)->AppElement",
@@ -58,6 +58,7 @@ fn markdown_demo_chrome_text_uses_shared_roles() {
         "KernelApp",
         "AppWindowId",
         "usefret_ui_shadcn::facadeasshadcn;",
+        "MarkdownComponents::<",
     ] {
         assert!(
             !source.contains(needle),

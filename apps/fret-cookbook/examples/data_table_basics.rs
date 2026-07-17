@@ -2,6 +2,7 @@ use fret::app::LocalState;
 use fret::app::RenderContextAccess as _;
 use fret::app::prelude::*;
 use fret::style::{ColorRef, Space};
+use fret_runtime::Application;
 use fret_ui_kit::headless::table::{ColumnDef, RowKey, TableState, create_column_helper};
 use std::sync::Arc;
 
@@ -24,7 +25,7 @@ struct DataTableBasicsView {
 }
 
 impl View for DataTableBasicsView {
-    fn init(app: &mut App, _window: WindowId) -> Self {
+    fn init(app: &mut Application, _window: WindowId) -> Self {
         let rows: Arc<[DemoRow]> = (0..2_000)
             .map(|i| DemoRow {
                 id: i as u64,

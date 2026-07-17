@@ -11,7 +11,7 @@ fn menu_bar_helper_arranges_triggers_horizontally_and_stamps_menubar_semantics()
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
 
@@ -81,7 +81,7 @@ fn tab_bar_helper_arranges_tabs_horizontally_and_stamps_tab_semantics() {
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
 

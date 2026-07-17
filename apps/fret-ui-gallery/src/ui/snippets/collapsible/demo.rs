@@ -7,8 +7,8 @@ use fret_ui_kit::declarative::style as decl_style;
 use fret_ui_kit::declarative::text as decl_text;
 use fret_ui_shadcn::{facade as shadcn, prelude::*};
 
-fn repository_item<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn repository_item(
+    cx: &mut ElementContext<'_>,
     test_id: &'static str,
     name: &'static str,
 ) -> AnyElement {

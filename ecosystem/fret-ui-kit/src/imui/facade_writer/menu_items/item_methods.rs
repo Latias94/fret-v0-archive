@@ -1,6 +1,6 @@
 use super::*;
 
-impl<'cx, 'a, H: UiHost> ImUiFacade<'cx, 'a, H> {
+impl<'cx, 'a, H> ImUiFacade<'cx, 'a, H> {
     pub fn menu_item(&mut self, label: impl Into<Arc<str>>) -> ResponseExt {
         self.menu_item_with_options(label, MenuItemOptions::default())
     }

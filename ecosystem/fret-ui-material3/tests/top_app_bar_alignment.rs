@@ -9,7 +9,7 @@ use fret_ui_material3::{TopAppBar, TopAppBarAction, TopAppBarScrollBehavior, Top
 
 mod support;
 
-use support::host::{FakeUiServices, TestHost};
+use support::host::{Application, FakeUiServices};
 use support::layout::with_padding;
 use support::theme::apply_material_theme;
 
@@ -20,21 +20,21 @@ fn bounds() -> Rect {
     )
 }
 
-fn harness() -> (TestHost, AppWindowId, FakeUiServices, UiTree<TestHost>) {
-    let mut app = TestHost::default();
+fn harness() -> (Application, AppWindowId, FakeUiServices, UiTree) {
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     (app, window, services, ui)
 }
 
 fn render_large_top_app_bar(
-    ui: &mut UiTree<TestHost>,
-    app: &mut TestHost,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn UiServices,
     window: AppWindowId,
     scroll: &ScrollHandle,
@@ -74,7 +74,7 @@ fn render_large_top_app_bar(
     scene
 }
 
-fn visual_bounds_by_test_id(ui: &UiTree<TestHost>, test_id: &str) -> Rect {
+fn visual_bounds_by_test_id(ui: &UiTree, test_id: &str) -> Rect {
     ui.semantics_snapshot()
         .and_then(|snapshot| {
             snapshot
@@ -138,13 +138,13 @@ fn color_distance(a: Color, b: Color) -> f32 {
 
 #[test]
 fn top_app_bar_exposes_toolbar_semantics_role() {
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let bounds = Rect::new(
@@ -152,17 +152,16 @@ fn top_app_bar_exposes_toolbar_semantics_role() {
         Size::new(Px(520.0), Px(220.0)),
     );
 
-    let render =
-        move |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
-            fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
-                let bar = TopAppBar::new("TopAppBar")
-                    .variant(TopAppBarVariant::Small)
-                    .a11y_label("Material 3 Top App Bar")
-                    .test_id("top-app-bar")
-                    .into_element(cx);
-                vec![with_padding(cx, Px(24.0), bar)]
-            })
-        };
+    let render = move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
+        fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
+            let bar = TopAppBar::new("TopAppBar")
+                .variant(TopAppBarVariant::Small)
+                .a11y_label("Material 3 Top App Bar")
+                .test_id("top-app-bar")
+                .into_element(cx);
+            vec![with_padding(cx, Px(24.0), bar)]
+        })
+    };
 
     let root = render(&mut ui, &mut app, &mut services);
     ui.set_root(root);

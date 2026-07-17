@@ -4,7 +4,7 @@ use fret_core::{
     AppWindowId, DrawOrder, Edges, Event, KeyCode, Modifiers, NodeId, Point, PointerId, Px, Rect,
     Scene, SceneOp, Size, Transform2D, UiServices,
 };
-use fret_runtime::{Model, ModelHost, PlatformCapabilities};
+use fret_runtime::{Model, PlatformCapabilities};
 use fret_ui::{Theme, UiTree};
 use fret_ui_material3::tokens::v30::{DynamicVariant, SchemeMode};
 
@@ -12,7 +12,7 @@ mod support;
 
 use support::events::{key_down, key_up, pointer_down, pointer_up};
 use support::goldens::run_overlay_frame;
-use support::host::{FakeUiServices, TestHost};
+use support::host::{Application, FakeUiServices};
 use support::interaction_harness::{
     QuadGeomSig, SceneSig, scene_quad_geometry_signature, scene_signature,
 };
@@ -24,7 +24,7 @@ use support::theme::apply_material_theme;
 #[test]
 fn switch_ripple_origin_tracks_pointer_down_position() {
     for scale_factor in [1.0, 1.25, 2.0] {
-        let mut app = TestHost::default();
+        let mut app = Application::default();
         app.set_global(PlatformCapabilities::default());
 
         let cfg = fret_ui_material3::tokens::v30::theme_config_with_colors(
@@ -43,7 +43,7 @@ fn switch_ripple_origin_tracks_pointer_down_position() {
 
         let window = AppWindowId::default();
         let mut services = FakeUiServices;
-        let mut ui: UiTree<TestHost> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let bounds = Rect::new(
@@ -53,15 +53,14 @@ fn switch_ripple_origin_tracks_pointer_down_position() {
 
         let selected = app.models_mut().insert(false);
 
-        let render =
-            |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
-                fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
-                    let child = fret_ui_material3::Switch::new(selected.clone())
-                        .a11y_label("switch")
-                        .into_element(cx);
-                    vec![with_padding(cx, Px(37.0), child)]
-                })
-            };
+        let render = |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
+            fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
+                let child = fret_ui_material3::Switch::new(selected.clone())
+                    .a11y_label("switch")
+                    .into_element(cx);
+                vec![with_padding(cx, Px(37.0), child)]
+            })
+        };
 
         let root = render(&mut ui, &mut app, &mut services);
         ui.set_root(root);
@@ -163,7 +162,7 @@ fn switch_ripple_origin_tracks_pointer_down_position() {
 
 #[test]
 fn switch_keyboard_ripple_origin_ignores_stale_pointer_down() {
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
 
     let cfg = fret_ui_material3::tokens::v30::theme_config_with_colors(
@@ -185,7 +184,7 @@ fn switch_keyboard_ripple_origin_ignores_stale_pointer_down() {
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let bounds = Rect::new(
@@ -195,7 +194,7 @@ fn switch_keyboard_ripple_origin_ignores_stale_pointer_down() {
 
     let selected = app.models_mut().insert(false);
 
-    let render = |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
+    let render = |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
         fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
             let child = fret_ui_material3::Switch::new(selected.clone())
                 .a11y_label("switch")
@@ -375,7 +374,7 @@ fn switch_keyboard_ripple_origin_ignores_stale_pointer_down() {
 
 #[test]
 fn switch_ripple_holds_for_minimum_press_duration_before_fade() {
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
 
     let cfg = fret_ui_material3::tokens::v30::theme_config_with_colors(
@@ -395,7 +394,7 @@ fn switch_ripple_holds_for_minimum_press_duration_before_fade() {
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let bounds = Rect::new(
@@ -405,7 +404,7 @@ fn switch_ripple_holds_for_minimum_press_duration_before_fade() {
 
     let selected = app.models_mut().insert(false);
 
-    let render = |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
+    let render = |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
         fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
             vec![
                 fret_ui_material3::Switch::new(selected.clone())
@@ -532,13 +531,13 @@ fn tabs_pressed_scene_structure_is_stable() {
     ];
 
     for (mode, variant, label) in cases {
-        let mut app = TestHost::default();
+        let mut app = Application::default();
         app.set_global(PlatformCapabilities::default());
         apply_material_theme(&mut app, mode, variant);
 
         let window = AppWindowId::default();
         let mut services = FakeUiServices;
-        let mut ui: UiTree<TestHost> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let bounds = Rect::new(
@@ -553,16 +552,15 @@ fn tabs_pressed_scene_structure_is_stable() {
             TabItem::new("c", "C").test_id("tab-c"),
         ];
 
-        let render =
-            |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
-                fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
-                    let tabs = Tabs::new(selected.clone())
-                        .items(items.clone())
-                        .a11y_label("tabs")
-                        .into_element(cx);
-                    vec![with_padding(cx, Px(24.0), tabs)]
-                })
-            };
+        let render = |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
+            fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
+                let tabs = Tabs::new(selected.clone())
+                    .items(items.clone())
+                    .a11y_label("tabs")
+                    .into_element(cx);
+                vec![with_padding(cx, Px(24.0), tabs)]
+            })
+        };
 
         let root = render(&mut ui, &mut app, &mut services);
         ui.set_root(root);
@@ -667,13 +665,13 @@ fn icon_button_pressed_scene_structure_is_stable() {
     ];
 
     for (mode, variant, label) in cases {
-        let mut app = TestHost::default();
+        let mut app = Application::default();
         app.set_global(PlatformCapabilities::default());
         apply_material_theme(&mut app, mode, variant);
 
         let window = AppWindowId::default();
         let mut services = FakeUiServices;
-        let mut ui: UiTree<TestHost> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let bounds = Rect::new(
@@ -681,16 +679,15 @@ fn icon_button_pressed_scene_structure_is_stable() {
             Size::new(Px(320.0), Px(240.0)),
         );
 
-        let render =
-            |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
-                fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
-                    let button = IconButton::new(ids::ui::CHECK)
-                        .a11y_label("icon button")
-                        .test_id("icon-button")
-                        .into_element(cx);
-                    vec![with_padding(cx, Px(32.0), button)]
-                })
-            };
+        let render = |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
+            fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
+                let button = IconButton::new(ids::ui::CHECK)
+                    .a11y_label("icon button")
+                    .test_id("icon-button")
+                    .into_element(cx);
+                vec![with_padding(cx, Px(32.0), button)]
+            })
+        };
 
         let root = render(&mut ui, &mut app, &mut services);
         ui.set_root(root);
@@ -768,23 +765,23 @@ fn icon_toggle_button_semantics_role_and_checked_state_are_stable() {
     use fret_icons::ids;
     use fret_ui_material3::IconToggleButton;
 
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Dark, DynamicVariant::Expressive);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
-    let checked_model = app.models.insert(false);
+    let checked_model = app.models_mut().insert(false);
 
     let bounds = Rect::new(
         Point::new(Px(0.0), Px(0.0)),
         Size::new(Px(320.0), Px(240.0)),
     );
 
-    let render = |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
+    let render = |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
         fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
             let button = IconToggleButton::new(checked_model.clone(), ids::ui::CHECK)
                 .a11y_label("icon toggle button")
@@ -893,24 +890,24 @@ fn icon_toggle_button_semantics_role_and_checked_state_are_stable() {
 fn chips_export_checked_state_for_selected_semantics() {
     use fret_ui_material3::{FilterChip, InputChip};
 
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Dark, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
-    let filter_selected = app.models.insert(true);
-    let input_unselected = app.models.insert(false);
+    let filter_selected = app.models_mut().insert(true);
+    let input_unselected = app.models_mut().insert(false);
 
     let bounds = Rect::new(
         Point::new(Px(0.0), Px(0.0)),
         Size::new(Px(360.0), Px(180.0)),
     );
 
-    let render = |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
+    let render = |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
         fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
             let mut props = fret_ui::element::FlexProps::default();
             props.direction = fret_core::Axis::Vertical;
@@ -969,23 +966,23 @@ fn icon_toggle_button_checked_transition_scene_structure_is_stable() {
         IconToggleButton, MaterialDesignVariant, with_material_design_variant,
     };
 
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Dark, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
-    let checked_model = app.models.insert(false);
+    let checked_model = app.models_mut().insert(false);
 
     let bounds = Rect::new(
         Point::new(Px(0.0), Px(0.0)),
         Size::new(Px(320.0), Px(240.0)),
     );
 
-    let render = |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
+    let render = |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
         fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
             with_material_design_variant(cx, MaterialDesignVariant::Expressive, |cx| {
                 let button = IconToggleButton::new(checked_model.clone(), ids::ui::CHECK)
@@ -1119,13 +1116,13 @@ fn switch_pressed_scene_structure_is_stable() {
     ];
 
     for (mode, variant, label) in cases {
-        let mut app = TestHost::default();
+        let mut app = Application::default();
         app.set_global(PlatformCapabilities::default());
         apply_material_theme(&mut app, mode, variant);
 
         let window = AppWindowId::default();
         let mut services = FakeUiServices;
-        let mut ui: UiTree<TestHost> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let bounds = Rect::new(
@@ -1134,16 +1131,15 @@ fn switch_pressed_scene_structure_is_stable() {
         );
 
         let selected = app.models_mut().insert(false);
-        let render =
-            |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
-                fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
-                    let switch = Switch::new(selected.clone())
-                        .a11y_label("switch")
-                        .test_id("switch")
-                        .into_element(cx);
-                    vec![with_padding(cx, Px(32.0), switch)]
-                })
-            };
+        let render = |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
+            fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
+                let switch = Switch::new(selected.clone())
+                    .a11y_label("switch")
+                    .test_id("switch")
+                    .into_element(cx);
+                vec![with_padding(cx, Px(32.0), switch)]
+            })
+        };
 
         let root = render(&mut ui, &mut app, &mut services);
         ui.set_root(root);
@@ -1244,13 +1240,13 @@ fn switch_icons_pressed_scene_structure_is_stable() {
 
     for (mode, variant, label) in schemes {
         for (scenario, initial_selected, selected_only) in scenarios {
-            let mut app = TestHost::default();
+            let mut app = Application::default();
             app.set_global(PlatformCapabilities::default());
             apply_material_theme(&mut app, mode, variant);
 
             let window = AppWindowId::default();
             let mut services = FakeUiServices;
-            let mut ui: UiTree<TestHost> = UiTree::new();
+            let mut ui: UiTree = UiTree::new();
             ui.set_window(window);
 
             let bounds = Rect::new(
@@ -1260,9 +1256,7 @@ fn switch_icons_pressed_scene_structure_is_stable() {
 
             let selected = app.models_mut().insert(initial_selected);
             let test_id = "switch-icons";
-            let render = |ui: &mut UiTree<TestHost>,
-                          app: &mut TestHost,
-                          services: &mut dyn UiServices| {
+            let render = |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
                 fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
                     let mut switch = Switch::new(selected.clone())
                         .a11y_label("switch")
@@ -1379,13 +1373,13 @@ fn switch_selected_only_icon_persists_during_toggle_animation() {
     ];
 
     for (mode, variant, label) in cases {
-        let mut app = TestHost::default();
+        let mut app = Application::default();
         app.set_global(PlatformCapabilities::default());
         apply_material_theme(&mut app, mode, variant);
 
         let window = AppWindowId::default();
         let mut services = FakeUiServices;
-        let mut ui: UiTree<TestHost> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let bounds = Rect::new(
@@ -1395,17 +1389,16 @@ fn switch_selected_only_icon_persists_during_toggle_animation() {
 
         let selected = app.models_mut().insert(true);
         let test_id = "switch-selected-only-icon";
-        let render =
-            |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
-                fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
-                    let el = Switch::new(selected.clone())
-                        .show_only_selected_icon(true)
-                        .a11y_label("switch")
-                        .test_id(test_id)
-                        .into_element(cx);
-                    vec![with_padding(cx, Px(32.0), el)]
-                })
-            };
+        let render = |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
+            fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
+                let el = Switch::new(selected.clone())
+                    .show_only_selected_icon(true)
+                    .a11y_label("switch")
+                    .test_id(test_id)
+                    .into_element(cx);
+                vec![with_padding(cx, Px(32.0), el)]
+            })
+        };
 
         let root = render(&mut ui, &mut app, &mut services);
         ui.set_root(root);
@@ -1496,13 +1489,13 @@ fn checkbox_pressed_scene_structure_is_stable() {
     ];
 
     for (mode, variant, label) in cases {
-        let mut app = TestHost::default();
+        let mut app = Application::default();
         app.set_global(PlatformCapabilities::default());
         apply_material_theme(&mut app, mode, variant);
 
         let window = AppWindowId::default();
         let mut services = FakeUiServices;
-        let mut ui: UiTree<TestHost> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let bounds = Rect::new(
@@ -1511,16 +1504,15 @@ fn checkbox_pressed_scene_structure_is_stable() {
         );
 
         let checked = app.models_mut().insert(false);
-        let render =
-            |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
-                fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
-                    let checkbox = Checkbox::new(checked.clone())
-                        .a11y_label("checkbox")
-                        .test_id("checkbox")
-                        .into_element(cx);
-                    vec![with_padding(cx, Px(32.0), checkbox)]
-                })
-            };
+        let render = |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
+            fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
+                let checkbox = Checkbox::new(checked.clone())
+                    .a11y_label("checkbox")
+                    .test_id("checkbox")
+                    .into_element(cx);
+                vec![with_padding(cx, Px(32.0), checkbox)]
+            })
+        };
 
         let root = render(&mut ui, &mut app, &mut services);
         ui.set_root(root);
@@ -1597,13 +1589,13 @@ fn checkbox_pressed_scene_structure_is_stable() {
 fn checkbox_tristate_semantics_and_toggle_outcomes() {
     use fret_ui_material3::Checkbox;
 
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Dark, DynamicVariant::Expressive);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let bounds = Rect::new(
@@ -1612,7 +1604,7 @@ fn checkbox_tristate_semantics_and_toggle_outcomes() {
     );
 
     let checked = app.models_mut().insert(None::<bool>);
-    let render = |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
+    let render = |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
         fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
             let checkbox = Checkbox::new_optional(checked.clone())
                 .a11y_label("checkbox")
@@ -1692,13 +1684,13 @@ fn segmented_button_semantics_roles_match_compose_baseline() {
     use fret_ui::element::FlexProps;
     use fret_ui_material3::{SegmentedButtonItem, SegmentedButtonSet};
 
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Dark, DynamicVariant::Expressive);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let bounds = Rect::new(
@@ -1711,7 +1703,7 @@ fn segmented_button_semantics_roles_match_compose_baseline() {
         .models_mut()
         .insert([Arc::<str>::from("alpha")].into_iter().collect());
 
-    let render = |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
+    let render = |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
         fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
             let single = SegmentedButtonSet::single(single_value.clone())
                 .items(vec![
@@ -1812,13 +1804,13 @@ fn segmented_button_semantics_roles_match_compose_baseline() {
 fn chip_set_roving_treats_trailing_action_focus_as_active_chip() {
     use fret_ui_material3::{ChipSet, ChipSetItem, InputChip, SuggestionChip};
 
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let bounds = Rect::new(
@@ -1828,11 +1820,11 @@ fn chip_set_roving_treats_trailing_action_focus_as_active_chip() {
 
     let chip_a_selected = app.models_mut().insert(false);
 
-    let render = |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
+    let render = |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
         fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
             let chip_a = InputChip::new(chip_a_selected.clone(), "Alpha")
                 .trailing_icon(fret_icons::ids::ui::CLOSE)
-                .on_trailing_icon_activate(Arc::new(|_host, _acx, _reason| {}))
+                .on_trailing_icon_activate(Arc::new(|_action_cx, _reason| {}))
                 .test_id("chip-a");
 
             let chip_b = SuggestionChip::new("Beta").test_id("chip-b");

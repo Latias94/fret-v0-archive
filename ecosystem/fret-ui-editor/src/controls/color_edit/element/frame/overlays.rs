@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use fret_core::{Color, Px};
 use fret_runtime::Model;
-use fret_ui::{ElementContext, GlobalElementId, UiHost};
+use fret_ui::{ElementContext, GlobalElementId};
 
 use super::super::super::ColorEdit;
 use super::super::super::drag_drop::ColorDragDropStore;
@@ -40,8 +40,8 @@ pub(super) struct ColorEditFrameOverlayArgs<'a> {
     pub(super) test_ids: &'a ColorEditElementTestIds,
 }
 
-pub(super) fn request_color_edit_frame_overlays<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn request_color_edit_frame_overlays(
+    cx: &mut ElementContext<'_>,
     args: ColorEditFrameOverlayArgs<'_>,
 ) {
     request_popup_overlay(

@@ -2,8 +2,6 @@
 
 use std::sync::Arc;
 
-use fret_ui::UiHost;
-
 use super::label_identity::parse_label_identity;
 use super::{ResponseExt, SelectableOptions, UiWriterImUiFacadeExt};
 
@@ -13,7 +11,7 @@ mod keyboard;
 mod props;
 mod visual;
 
-pub(super) fn selectable_with_options<H: UiHost, W: UiWriterImUiFacadeExt<H> + ?Sized>(
+pub(super) fn selectable_with_options<H, W: UiWriterImUiFacadeExt<H> + ?Sized>(
     ui: &mut W,
     label: Arc<str>,
     options: SelectableOptions,

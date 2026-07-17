@@ -3,9 +3,8 @@ use std::sync::Arc;
 use fret_core::geometry::{Corners, Edges, Point, Size};
 use fret_core::scene::{ColorSpace, GradientStop, MAX_STOPS, Paint, RadialGradient, TileMode};
 use fret_core::{Color, Px};
-use fret_ui::action::UiActionHostExt as _;
 use fret_ui::element::{AnyElement, ContainerProps, LayoutStyle, PointerRegionProps};
-use fret_ui::{ElementContext, Invalidation, UiHost};
+use fret_ui::{ElementContext, Invalidation};
 
 use crate::collect_children;
 
@@ -67,14 +66,14 @@ fn radial(center: Point, radius: Px, inner: Color, outer: Color) -> Paint {
 }
 
 #[track_caller]
-pub fn magic_card<H: UiHost, I, T>(
-    cx: &mut ElementContext<'_, H>,
+pub fn magic_card<I, T>(
+    cx: &mut ElementContext<'_>,
     props: MagicCardProps,
-    children: impl FnOnce(&mut ElementContext<'_, H>) -> I,
+    children: impl FnOnce(&mut ElementContext<'_>) -> I,
 ) -> AnyElement
 where
     I: IntoIterator<Item = T>,
-    T: fret_ui_kit::IntoUiElement<H>,
+    T: fret_ui_kit::IntoUiElement,
 {
     let pointer_local = cx.local_model(|| None::<Point>);
 
@@ -100,7 +99,7 @@ where
     };
 
     let pointer_local_for_move = pointer_local.clone();
-    let on_move: fret_ui::action::OnPointerMove = Arc::new(move |host, _acx, mv| {
+    let on_move: fret_ui::action::OnPointerMove = Arc::new(move |host, mv| {
         let local = mv.position_local;
 
         let _ = host.update_model(&pointer_local_for_move, |p| {
@@ -111,7 +110,7 @@ where
     });
 
     let pointer_local_for_clear = pointer_local.clone();
-    let on_up: fret_ui::action::OnPointerUp = Arc::new(move |host, _acx, _up| {
+    let on_up: fret_ui::action::OnPointerUp = Arc::new(move |host, _up| {
         let _ = host.update_model(&pointer_local_for_clear, |p| {
             *p = None;
         });
@@ -120,7 +119,7 @@ where
     });
 
     let pointer_local_for_cancel = pointer_local;
-    let on_cancel: fret_ui::action::OnPointerCancel = Arc::new(move |host, _acx, _cancel| {
+    let on_cancel: fret_ui::action::OnPointerCancel = Arc::new(move |host, _cancel| {
         let _ = host.update_model(&pointer_local_for_cancel, |p| {
             *p = None;
         });

@@ -3,12 +3,12 @@ use super::*;
 #[derive(Default)]
 struct FocusableLeaf;
 
-impl<H: UiHost> Widget<H> for FocusableLeaf {
+impl Widget for FocusableLeaf {
     fn is_focusable(&self) -> bool {
         true
     }
 
-    fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+    fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
         cx.available
     }
 }
@@ -19,7 +19,7 @@ fn focus_barrier_can_remain_active_while_layer_is_hit_test_inert() {
     app.set_global(PlatformCapabilities::default());
 
     let window = AppWindowId::default();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let base_root = ui.create_node(TestStack);
@@ -85,7 +85,7 @@ fn focus_traversal_dispatch_uses_focus_barrier_scope_when_input_barrier_is_off()
     app.set_global(PlatformCapabilities::default());
 
     let window = AppWindowId::default();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let base_root = ui.create_node(TestStack);

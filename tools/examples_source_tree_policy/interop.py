@@ -8,7 +8,10 @@ LOW_LEVEL_INTEROP_DIRECT_LEAF_SOURCES = [
     (
         "external_texture_imports_demo.rs",
         [
-            "fn render_view(cx: &mut ElementContext<'_, App>, st: &mut ExternalTextureImportsView) -> fret::Ui",
+            "use fret_runtime::Application;",
+            "fn init(app: &mut Application, _window: AppWindowId) -> Self",
+            "fn render(&mut self, cx: &mut fret::AppUi<'_, '_>) -> fret::Ui",
+            "fn render_view(cx: &mut ElementContext<'_>, st: &mut ExternalTextureImportsView) -> fret::Ui",
             "use fret::advanced::view::AppRenderDataExt as _;",
             "let show = cx.data().selector_model_layout(&st.show, |show| show);",
             "let theme = cx.theme().snapshot();",
@@ -16,6 +19,9 @@ LOW_LEVEL_INTEROP_DIRECT_LEAF_SOURCES = [
             ".test_id(\"external-texture-imports-root\"),",
         ],
         [
+            "use fret_app::App;",
+            "AppUi<'_, '_, App>",
+            "ElementContext<'_, App>",
             "fn external_texture_imports_root(",
             "cx.observe_model(&st.show, Invalidation::Layout);",
             "cx.app.models().read(&st.show, |v| *v).unwrap_or(true)",
@@ -42,7 +48,10 @@ LOW_LEVEL_INTEROP_DIRECT_LEAF_SOURCES = [
     (
         "external_video_imports_avf_demo.rs",
         [
-            "fn render_view(cx: &mut ElementContext<'_, App>, st: &mut ExternalVideoImportsAvfView) -> fret::Ui",
+            "use fret_runtime::Application;",
+            "fn init(app: &mut Application, _window: AppWindowId) -> Self",
+            "fn render(&mut self, cx: &mut fret::AppUi<'_, '_>) -> fret::Ui",
+            "fn render_view(cx: &mut ElementContext<'_>, st: &mut ExternalVideoImportsAvfView) -> fret::Ui",
             "use fret::advanced::view::AppRenderDataExt as _;",
             "let show = cx.data().selector_model_layout(&st.show, |show| show);",
             "let theme = cx.theme().snapshot();",
@@ -50,6 +59,9 @@ LOW_LEVEL_INTEROP_DIRECT_LEAF_SOURCES = [
             ".test_id(\"external-video-imports-avf-root\"),",
         ],
         [
+            "use fret_app::App;",
+            "AppUi<'_, '_, App>",
+            "ElementContext<'_, App>",
             "fn external_video_imports_avf_root(",
             "cx.observe_model(&st.show, Invalidation::Layout);",
             "cx.app.models().read(&st.show, |v| *v).unwrap_or(true)",
@@ -59,7 +71,10 @@ LOW_LEVEL_INTEROP_DIRECT_LEAF_SOURCES = [
     (
         "external_video_imports_mf_demo.rs",
         [
-            "fn render_view(cx: &mut ElementContext<'_, App>, st: &mut ExternalVideoImportsMfView) -> fret::Ui",
+            "use fret_runtime::Application;",
+            "fn init(app: &mut Application, _window: AppWindowId) -> Self",
+            "fn render(&mut self, cx: &mut fret::AppUi<'_, '_>) -> fret::Ui",
+            "fn render_view(cx: &mut ElementContext<'_>, st: &mut ExternalVideoImportsMfView) -> fret::Ui",
             "use fret::advanced::view::AppRenderDataExt as _;",
             "let show = cx.data().selector_model_layout(&st.show, |show| show);",
             "let theme = cx.theme().snapshot();",
@@ -67,6 +82,9 @@ LOW_LEVEL_INTEROP_DIRECT_LEAF_SOURCES = [
             ".test_id(\"external-video-imports-mf-root\"),",
         ],
         [
+            "use fret_app::App;",
+            "AppUi<'_, '_, App>",
+            "ElementContext<'_, App>",
             "fn external_video_imports_mf_root(",
             "cx.observe_model(&st.show, Invalidation::Layout);",
             "cx.app.models().read(&st.show, |v| *v).unwrap_or(true)",

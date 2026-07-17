@@ -20,9 +20,9 @@ struct InvoiceRow {
     amount_usd: u64,
 }
 
-fn align_end<B>(child: B) -> impl IntoUiElement<fret_app::App> + use<B>
+fn align_end<B>(child: B) -> impl IntoUiElement + use<B>
 where
-    B: IntoUiElement<fret_app::App>,
+    B: IntoUiElement,
 {
     ui::h_flex(move |cx| ui::children![cx; child])
         .layout(LayoutRefinement::default().w_full())
@@ -33,7 +33,7 @@ fn footer(
     cx: &mut AppComponentCx<'_>,
     state: Model<TableState>,
     output: Model<TableViewOutput>,
-) -> impl IntoUiElement<fret_app::App> + use<> {
+) -> impl IntoUiElement + use<> {
     let state_value = cx.watch_model(&state).layout().cloned().unwrap_or_default();
     let output_value = cx
         .watch_model(&output)
@@ -64,8 +64,8 @@ fn footer(
                 .disabled(!prev_enabled)
                 .on_activate(cx.actions().listen({
                     let state = state.clone();
-                    move |host, _action_cx| {
-                        let _ = host.models_mut().update(&state, |table_state| {
+                    move |host| {
+                        let _ = host.update_model(&state, |table_state| {
                             table_state.pagination.page_index =
                                 table_state.pagination.page_index.saturating_sub(1);
                         });
@@ -79,8 +79,8 @@ fn footer(
                 .disabled(!next_enabled)
                 .on_activate(cx.actions().listen({
                     let state = state.clone();
-                    move |host, _action_cx| {
-                        let _ = host.models_mut().update(&state, |table_state| {
+                    move |host| {
+                        let _ = host.update_model(&state, |table_state| {
                             table_state.pagination.page_index =
                                 table_state.pagination.page_index.saturating_add(1);
                         });

@@ -1,7 +1,5 @@
 use std::sync::Arc;
 
-use fret_ui::UiHost;
-
 use super::super::super::label_identity::parse_label_identity;
 use super::super::super::{ResponseExt, SwitchOptions, UiWriterImUiFacadeExt};
 
@@ -9,10 +7,7 @@ mod render;
 
 use render::switch_model_with_options_inner;
 
-pub(in crate::imui) fn switch_model_with_options<
-    H: UiHost,
-    W: UiWriterImUiFacadeExt<H> + ?Sized,
->(
+pub(in crate::imui) fn switch_model_with_options<H, W: UiWriterImUiFacadeExt<H> + ?Sized>(
     ui: &mut W,
     label: Arc<str>,
     model: &fret_runtime::Model<bool>,

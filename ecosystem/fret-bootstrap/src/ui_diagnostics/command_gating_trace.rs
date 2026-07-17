@@ -34,7 +34,7 @@ struct UiCommandGatingTraceCandidate {
 }
 
 fn command_gating_trace_for_window(
-    app: &App,
+    app: &Application,
     window: AppWindowId,
     max_entries: usize,
 ) -> Vec<UiCommandGatingTraceEntryV1> {
@@ -162,7 +162,7 @@ struct UiCommandGatingDecisionTrace {
 }
 
 fn command_gating_decision_trace(
-    app: &App,
+    app: &Application,
     gating: &fret_runtime::WindowCommandGatingSnapshot,
     command: &fret_runtime::CommandId,
     menu_when: Option<&fret_runtime::WhenExpr>,

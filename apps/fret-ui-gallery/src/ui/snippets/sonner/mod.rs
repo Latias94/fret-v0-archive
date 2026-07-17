@@ -1,8 +1,8 @@
 use fret::{AppComponentCx, UiChild};
 use fret_core::Px;
 use fret_runtime::Model;
+use fret_ui::Invalidation;
 use fret_ui::element::AnyElement;
-use fret_ui::{Invalidation, UiHost};
 use fret_ui_kit::{IntoUiElement, LayoutRefinement, ui};
 use fret_ui_shadcn::{facade as shadcn, prelude::*};
 use std::sync::Arc;
@@ -66,9 +66,9 @@ pub(crate) fn local_toaster(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<>
 }
 
 /// Match shadcn docs preview behavior locally without changing the shared docs shell.
-pub(crate) fn preview_frame<H: UiHost, B>(body: B) -> impl IntoUiElement<H> + use<H, B>
+pub(crate) fn preview_frame<B>(body: B) -> impl IntoUiElement + use<B>
 where
-    B: IntoUiElement<H>,
+    B: IntoUiElement,
 {
     ui::h_flex(move |cx| [body.into_element(cx)])
         .layout(
@@ -82,10 +82,10 @@ where
         .justify_center()
 }
 
-pub(crate) fn preview_controls_row<H: UiHost>(
+pub(crate) fn preview_controls_row(
     gap: Space,
     children: Vec<AnyElement>,
-) -> impl IntoUiElement<H> + use<H> {
+) -> impl IntoUiElement + use<> {
     ui::h_flex(move |_cx| children)
         .gap(gap)
         .items_center()
@@ -94,10 +94,7 @@ pub(crate) fn preview_controls_row<H: UiHost>(
         .layout(LayoutRefinement::default().w_full().min_w_0())
 }
 
-pub(crate) fn preview_stack<H: UiHost>(
-    gap: Space,
-    children: Vec<AnyElement>,
-) -> impl IntoUiElement<H> + use<H> {
+pub(crate) fn preview_stack(gap: Space, children: Vec<AnyElement>) -> impl IntoUiElement + use<> {
     preview_frame(
         ui::v_flex(move |_cx| children)
             .gap(gap)

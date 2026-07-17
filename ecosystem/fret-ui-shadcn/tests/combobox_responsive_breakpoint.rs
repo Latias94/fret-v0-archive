@@ -1,9 +1,9 @@
-use fret_app::App;
 use fret_core::{
     AppWindowId, Event, FrameId, Modifiers, PathCommand, PathConstraints, PathId, PathMetrics,
     PathService, PathStyle, Point, PointerEvent, PointerId, PointerType, Px, Rect, SemanticsRole,
     Size as CoreSize, SvgId, SvgService, TextBlobId, TextConstraints, TextMetrics, TextService,
 };
+use fret_runtime::Application;
 use fret_runtime::Model;
 use fret_ui::ElementContext;
 use fret_ui::element::{ContainerProps, LayoutStyle, Length};
@@ -70,8 +70,8 @@ impl fret_core::MaterialService for FakeServices {
 }
 
 fn render_frame(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     window: AppWindowId,
     bounds: Rect,
@@ -91,7 +91,7 @@ fn render_frame(
         window,
         bounds,
         "combobox-responsive-breakpoint",
-        move |cx: &mut ElementContext<'_, App>| {
+        move |cx: &mut ElementContext<'_>| {
             let open = open.clone();
             let value = value.clone();
             let scroll_handle = scroll_handle.clone();
@@ -171,8 +171,8 @@ fn render_frame(
 
 fn assert_underlay_scroll_behavior(bounds: Rect, expect_scroll_blocked: bool) {
     let window = AppWindowId::default();
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
 

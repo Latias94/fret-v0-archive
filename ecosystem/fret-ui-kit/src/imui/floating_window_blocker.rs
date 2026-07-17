@@ -1,11 +1,10 @@
 use std::sync::Arc;
 
 use fret_ui::ElementContext;
-use fret_ui::UiHost;
 use fret_ui::element::{AnyElement, LayoutStyle, Length, PointerRegionProps, PositionStyle};
 
-pub(super) fn floating_window_blocker_element<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn floating_window_blocker_element(
+    cx: &mut ElementContext<'_>,
     inputs_enabled: bool,
 ) -> Option<AnyElement> {
     (!inputs_enabled).then(|| {
@@ -31,9 +30,9 @@ pub(super) fn floating_window_blocker_element<H: UiHost>(
                 cx.pointer_region_clear_on_pointer_move();
                 cx.pointer_region_clear_on_pointer_up();
 
-                cx.pointer_region_on_pointer_down(Arc::new(|_host, _acx, _down| true));
-                cx.pointer_region_on_pointer_move(Arc::new(|_host, _acx, _mv| true));
-                cx.pointer_region_on_pointer_up(Arc::new(|_host, _acx, _up| true));
+                cx.pointer_region_on_pointer_down(Arc::new(|_action_cx, _down| true));
+                cx.pointer_region_on_pointer_move(Arc::new(|_action_cx, _mv| true));
+                cx.pointer_region_on_pointer_up(Arc::new(|_action_cx, _up| true));
                 Vec::new()
             },
         )

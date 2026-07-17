@@ -4,10 +4,10 @@ use super::*;
 fn public_declarative_dock_space_entry_point_paints_drag_payload_ghost() {
     struct EmptyRegistry;
 
-    impl DockPanelElementRegistry<TestHost> for EmptyRegistry {
+    impl DockPanelElementRegistry for EmptyRegistry {
         fn render_panel(
             &self,
-            cx: &mut fret_ui::ElementContext<'_, TestHost>,
+            cx: &mut fret_ui::ElementContext<'_>,
             _window: AppWindowId,
             _panel: &PanelKey,
         ) -> Option<fret_ui::element::AnyElement> {
@@ -22,18 +22,15 @@ fn public_declarative_dock_space_entry_point_paints_drag_payload_ghost() {
     let window = AppWindowId::default();
     let panel = PanelKey::new("demo.public.declarative.drag.ghost");
 
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     app.set_global(DockManager::default());
-    app.with_global_mut(
-        DockPanelElementRegistryService::<TestHost>::default,
-        |svc, _app| {
-            svc.set(Arc::new(EmptyRegistry));
-        },
-    );
+    app.with_global_mut(DockPanelElementRegistryService::default, |svc, _app| {
+        svc.set(Arc::new(EmptyRegistry));
+    });
     app.with_global_mut(DockManager::default, |dock, _app| {
         dock.ensure_panel(&panel, || crate::DockPanel {
             title: "Drag Ghost".to_string(),
@@ -108,10 +105,10 @@ fn public_declarative_dock_space_entry_point_paints_drag_payload_ghost() {
 fn public_declarative_dock_space_entry_point_paints_center_drop_overlay() {
     struct EmptyRegistry;
 
-    impl DockPanelElementRegistry<TestHost> for EmptyRegistry {
+    impl DockPanelElementRegistry for EmptyRegistry {
         fn render_panel(
             &self,
-            cx: &mut fret_ui::ElementContext<'_, TestHost>,
+            cx: &mut fret_ui::ElementContext<'_>,
             _window: AppWindowId,
             _panel: &PanelKey,
         ) -> Option<fret_ui::element::AnyElement> {
@@ -127,18 +124,15 @@ fn public_declarative_dock_space_entry_point_paints_center_drop_overlay() {
     let target_panel = PanelKey::new("demo.public.declarative.drop.target");
     let drag_panel = PanelKey::new("demo.public.declarative.drop.drag");
 
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     app.set_global(DockManager::default());
-    app.with_global_mut(
-        DockPanelElementRegistryService::<TestHost>::default,
-        |svc, _app| {
-            svc.set(Arc::new(EmptyRegistry));
-        },
-    );
+    app.with_global_mut(DockPanelElementRegistryService::default, |svc, _app| {
+        svc.set(Arc::new(EmptyRegistry));
+    });
     app.with_global_mut(DockManager::default, |dock, _app| {
         dock.ensure_panel(&target_panel, || crate::DockPanel {
             title: "Target".to_string(),
@@ -238,10 +232,10 @@ fn public_declarative_dock_space_entry_point_paints_center_drop_overlay() {
 fn public_declarative_dock_space_entry_point_paints_drop_hint_pads() {
     struct EmptyRegistry;
 
-    impl DockPanelElementRegistry<TestHost> for EmptyRegistry {
+    impl DockPanelElementRegistry for EmptyRegistry {
         fn render_panel(
             &self,
-            cx: &mut fret_ui::ElementContext<'_, TestHost>,
+            cx: &mut fret_ui::ElementContext<'_>,
             _window: AppWindowId,
             _panel: &PanelKey,
         ) -> Option<fret_ui::element::AnyElement> {
@@ -257,18 +251,15 @@ fn public_declarative_dock_space_entry_point_paints_drop_hint_pads() {
     let target_panel = PanelKey::new("demo.public.declarative.drop.hints.target");
     let drag_panel = PanelKey::new("demo.public.declarative.drop.hints.drag");
 
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     app.set_global(DockManager::default());
-    app.with_global_mut(
-        DockPanelElementRegistryService::<TestHost>::default,
-        |svc, _app| {
-            svc.set(Arc::new(EmptyRegistry));
-        },
-    );
+    app.with_global_mut(DockPanelElementRegistryService::default, |svc, _app| {
+        svc.set(Arc::new(EmptyRegistry));
+    });
     app.with_global_mut(DockManager::default, |dock, _app| {
         dock.ensure_panel(&target_panel, || crate::DockPanel {
             title: "Target".to_string(),
@@ -365,10 +356,10 @@ fn public_declarative_dock_space_entry_point_paints_drop_hint_pads() {
 fn public_declarative_dock_space_entry_point_paints_edge_drop_preview_slot() {
     struct EmptyRegistry;
 
-    impl DockPanelElementRegistry<TestHost> for EmptyRegistry {
+    impl DockPanelElementRegistry for EmptyRegistry {
         fn render_panel(
             &self,
-            cx: &mut fret_ui::ElementContext<'_, TestHost>,
+            cx: &mut fret_ui::ElementContext<'_>,
             _window: AppWindowId,
             _panel: &PanelKey,
         ) -> Option<fret_ui::element::AnyElement> {
@@ -381,18 +372,15 @@ fn public_declarative_dock_space_entry_point_paints_edge_drop_preview_slot() {
     }
 
     let window = AppWindowId::default();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     app.set_global(DockManager::default());
-    app.with_global_mut(
-        DockPanelElementRegistryService::<TestHost>::default,
-        |svc, _app| {
-            svc.set(Arc::new(EmptyRegistry));
-        },
-    );
+    app.with_global_mut(DockPanelElementRegistryService::default, |svc, _app| {
+        svc.set(Arc::new(EmptyRegistry));
+    });
 
     let (root_split, target_tabs) = app.with_global_mut(DockManager::default, |dock, _app| {
         let left_tabs = dock.workspace.graph.insert_node(DockNode::Tabs {
@@ -533,10 +521,10 @@ fn public_declarative_dock_space_entry_point_paints_edge_drop_preview_slot() {
 fn public_declarative_dock_space_entry_point_paints_tab_insert_marker() {
     struct EmptyRegistry;
 
-    impl DockPanelElementRegistry<TestHost> for EmptyRegistry {
+    impl DockPanelElementRegistry for EmptyRegistry {
         fn render_panel(
             &self,
-            cx: &mut fret_ui::ElementContext<'_, TestHost>,
+            cx: &mut fret_ui::ElementContext<'_>,
             _window: AppWindowId,
             _panel: &PanelKey,
         ) -> Option<fret_ui::element::AnyElement> {
@@ -549,18 +537,15 @@ fn public_declarative_dock_space_entry_point_paints_tab_insert_marker() {
     }
 
     let window = AppWindowId::default();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     app.set_global(DockManager::default());
-    app.with_global_mut(
-        DockPanelElementRegistryService::<TestHost>::default,
-        |svc, _app| {
-            svc.set(Arc::new(EmptyRegistry));
-        },
-    );
+    app.with_global_mut(DockPanelElementRegistryService::default, |svc, _app| {
+        svc.set(Arc::new(EmptyRegistry));
+    });
     app.with_global_mut(DockManager::default, |dock, _app| {
         let tabs = dock.workspace.graph.insert_node(DockNode::Tabs {
             tabs: vec![
@@ -642,10 +627,10 @@ fn public_declarative_dock_space_entry_point_paints_tab_insert_marker() {
 fn public_declarative_dock_space_entry_point_paints_tab_insert_preview_title() {
     struct EmptyRegistry;
 
-    impl DockPanelElementRegistry<TestHost> for EmptyRegistry {
+    impl DockPanelElementRegistry for EmptyRegistry {
         fn render_panel(
             &self,
-            cx: &mut fret_ui::ElementContext<'_, TestHost>,
+            cx: &mut fret_ui::ElementContext<'_>,
             _window: AppWindowId,
             _panel: &PanelKey,
         ) -> Option<fret_ui::element::AnyElement> {
@@ -661,18 +646,15 @@ fn public_declarative_dock_space_entry_point_paints_tab_insert_preview_title() {
     let target_panel = PanelKey::new("demo.public.declarative.preview.target");
     let drag_panel = PanelKey::new("demo.public.declarative.preview.drag");
 
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     app.set_global(DockManager::default());
-    app.with_global_mut(
-        DockPanelElementRegistryService::<TestHost>::default,
-        |svc, _app| {
-            svc.set(Arc::new(EmptyRegistry));
-        },
-    );
+    app.with_global_mut(DockPanelElementRegistryService::default, |svc, _app| {
+        svc.set(Arc::new(EmptyRegistry));
+    });
     app.with_global_mut(DockManager::default, |dock, _app| {
         dock.ensure_panel(&target_panel, || crate::DockPanel {
             title: "Target".to_string(),
@@ -768,10 +750,10 @@ fn public_declarative_dock_space_entry_point_paints_tab_insert_preview_title() {
 fn public_declarative_dock_space_entry_point_handles_focus_requested_panel_command() {
     struct DeclarativePanelRegistry;
 
-    impl DockPanelElementRegistry<TestHost> for DeclarativePanelRegistry {
+    impl DockPanelElementRegistry for DeclarativePanelRegistry {
         fn render_panel(
             &self,
-            cx: &mut fret_ui::ElementContext<'_, TestHost>,
+            cx: &mut fret_ui::ElementContext<'_>,
             _window: AppWindowId,
             _panel: &PanelKey,
         ) -> Option<fret_ui::element::AnyElement> {
@@ -787,18 +769,15 @@ fn public_declarative_dock_space_entry_point_handles_focus_requested_panel_comma
     let panel_left = PanelKey::new("demo.public.declarative.focus.left");
     let panel_right = PanelKey::new("demo.public.declarative.focus.right");
 
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     app.set_global(DockManager::default());
-    app.with_global_mut(
-        DockPanelElementRegistryService::<TestHost>::default,
-        |svc, _app| {
-            svc.set(Arc::new(DeclarativePanelRegistry));
-        },
-    );
+    app.with_global_mut(DockPanelElementRegistryService::default, |svc, _app| {
+        svc.set(Arc::new(DeclarativePanelRegistry));
+    });
 
     app.with_global_mut(DockManager::default, |dock, _app| {
         dock.ensure_panel(&panel_left, || crate::DockPanel {
@@ -855,7 +834,7 @@ fn public_declarative_dock_space_entry_point_handles_focus_requested_panel_comma
         crate::dock::manager::ActivatePanelOptions { focus: true },
     ));
 
-    for effect in app.take_effects() {
+    for effect in take_effects(&mut app) {
         match effect {
             fret_runtime::Effect::Dock(op) => {
                 assert!(crate::runtime::handle_dock_op(&mut app, op));
@@ -882,10 +861,10 @@ fn public_declarative_dock_space_entry_point_handles_focus_requested_panel_comma
 fn public_declarative_dock_space_entry_point_installs_internal_drag_route_anchor() {
     struct DeclarativePanelRegistry;
 
-    impl DockPanelElementRegistry<TestHost> for DeclarativePanelRegistry {
+    impl DockPanelElementRegistry for DeclarativePanelRegistry {
         fn render_panel(
             &self,
-            cx: &mut fret_ui::ElementContext<'_, TestHost>,
+            cx: &mut fret_ui::ElementContext<'_>,
             _window: AppWindowId,
             _panel: &PanelKey,
         ) -> Option<fret_ui::element::AnyElement> {
@@ -900,18 +879,15 @@ fn public_declarative_dock_space_entry_point_installs_internal_drag_route_anchor
     let window = AppWindowId::default();
     let panel = PanelKey::new("demo.public.declarative.route");
 
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     app.set_global(DockManager::default());
-    app.with_global_mut(
-        DockPanelElementRegistryService::<TestHost>::default,
-        |svc, _app| {
-            svc.set(Arc::new(DeclarativePanelRegistry));
-        },
-    );
+    app.with_global_mut(DockPanelElementRegistryService::default, |svc, _app| {
+        svc.set(Arc::new(DeclarativePanelRegistry));
+    });
     app.with_global_mut(DockManager::default, |dock, _app| {
         dock.ensure_panel(&panel, || crate::DockPanel {
             title: "Route".to_string(),
@@ -975,10 +951,10 @@ fn public_declarative_dock_space_entry_point_clears_hover_on_internal_drag_drop_
  {
     struct DeclarativePanelRegistry;
 
-    impl DockPanelElementRegistry<TestHost> for DeclarativePanelRegistry {
+    impl DockPanelElementRegistry for DeclarativePanelRegistry {
         fn render_panel(
             &self,
-            cx: &mut fret_ui::ElementContext<'_, TestHost>,
+            cx: &mut fret_ui::ElementContext<'_>,
             _window: AppWindowId,
             _panel: &PanelKey,
         ) -> Option<fret_ui::element::AnyElement> {
@@ -993,18 +969,15 @@ fn public_declarative_dock_space_entry_point_clears_hover_on_internal_drag_drop_
     let window = AppWindowId::default();
     let panel = PanelKey::new("demo.public.declarative.internal-drag-drop");
 
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     app.set_global(DockManager::default());
-    app.with_global_mut(
-        DockPanelElementRegistryService::<TestHost>::default,
-        |svc, _app| {
-            svc.set(Arc::new(DeclarativePanelRegistry));
-        },
-    );
+    app.with_global_mut(DockPanelElementRegistryService::default, |svc, _app| {
+        svc.set(Arc::new(DeclarativePanelRegistry));
+    });
     app.with_global_mut(DockManager::default, |dock, _app| {
         dock.ensure_panel(&panel, || crate::DockPanel {
             title: "Drop".to_string(),
@@ -1066,10 +1039,10 @@ fn public_declarative_dock_space_entry_point_clears_hover_on_internal_drag_drop_
 fn public_declarative_dock_space_entry_point_resolves_internal_drag_over_outer_hint_rect() {
     struct DeclarativePanelRegistry;
 
-    impl DockPanelElementRegistry<TestHost> for DeclarativePanelRegistry {
+    impl DockPanelElementRegistry for DeclarativePanelRegistry {
         fn render_panel(
             &self,
-            cx: &mut fret_ui::ElementContext<'_, TestHost>,
+            cx: &mut fret_ui::ElementContext<'_>,
             _window: AppWindowId,
             _panel: &PanelKey,
         ) -> Option<fret_ui::element::AnyElement> {
@@ -1086,19 +1059,16 @@ fn public_declarative_dock_space_entry_point_resolves_internal_drag_over_outer_h
     let right_panel = PanelKey::new("demo.public.declarative.internal-drag.right");
     let drag_panel = left_panel.clone();
 
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     app.set_global(DockManager::default());
     app.set_global(fret_runtime::WindowInteractionDiagnosticsStore::default());
-    app.with_global_mut(
-        DockPanelElementRegistryService::<TestHost>::default,
-        |svc, _app| {
-            svc.set(Arc::new(DeclarativePanelRegistry));
-        },
-    );
+    app.with_global_mut(DockPanelElementRegistryService::default, |svc, _app| {
+        svc.set(Arc::new(DeclarativePanelRegistry));
+    });
     let root_split = app.with_global_mut(DockManager::default, |dock, _app| {
         for (panel, title) in [(&left_panel, "Left"), (&right_panel, "Right")] {
             dock.ensure_panel(panel, || crate::DockPanel {
@@ -1235,10 +1205,10 @@ fn public_declarative_dock_space_entry_point_resolves_internal_drag_over_outer_h
 fn public_declarative_dock_space_entry_point_revalidates_drop_target_after_hover_moves() {
     struct DeclarativePanelRegistry;
 
-    impl DockPanelElementRegistry<TestHost> for DeclarativePanelRegistry {
+    impl DockPanelElementRegistry for DeclarativePanelRegistry {
         fn render_panel(
             &self,
-            cx: &mut fret_ui::ElementContext<'_, TestHost>,
+            cx: &mut fret_ui::ElementContext<'_>,
             _window: AppWindowId,
             _panel: &PanelKey,
         ) -> Option<fret_ui::element::AnyElement> {
@@ -1255,19 +1225,16 @@ fn public_declarative_dock_space_entry_point_revalidates_drop_target_after_hover
     let right_panel = PanelKey::new("demo.public.declarative.release-route.right");
     let drag_panel = left_panel.clone();
 
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     app.set_global(DockManager::default());
     app.set_global(fret_runtime::WindowInteractionDiagnosticsStore::default());
-    app.with_global_mut(
-        DockPanelElementRegistryService::<TestHost>::default,
-        |svc, _app| {
-            svc.set(Arc::new(DeclarativePanelRegistry));
-        },
-    );
+    app.with_global_mut(DockPanelElementRegistryService::default, |svc, _app| {
+        svc.set(Arc::new(DeclarativePanelRegistry));
+    });
     let root_split = app.with_global_mut(DockManager::default, |dock, _app| {
         for (panel, title) in [(&left_panel, "Left"), (&right_panel, "Right")] {
             dock.ensure_panel(panel, || crate::DockPanel {
@@ -1389,7 +1356,7 @@ fn public_declarative_dock_space_entry_point_revalidates_drop_target_after_hover
         }),
     );
 
-    let effects = app.take_effects();
+    let effects = take_effects(&mut app);
     let op = effects.iter().find_map(|effect| match effect {
         Effect::Dock(op) => Some(op.clone()),
         _ => None,
@@ -1430,10 +1397,10 @@ fn public_declarative_dock_space_entry_point_rejects_drop_when_source_panel_vaca
 {
     struct DeclarativePanelRegistry;
 
-    impl DockPanelElementRegistry<TestHost> for DeclarativePanelRegistry {
+    impl DockPanelElementRegistry for DeclarativePanelRegistry {
         fn render_panel(
             &self,
-            cx: &mut fret_ui::ElementContext<'_, TestHost>,
+            cx: &mut fret_ui::ElementContext<'_>,
             _window: AppWindowId,
             _panel: &PanelKey,
         ) -> Option<fret_ui::element::AnyElement> {
@@ -1450,19 +1417,16 @@ fn public_declarative_dock_space_entry_point_rejects_drop_when_source_panel_vaca
     let right_panel = PanelKey::new("demo.public.declarative.release-source.right");
     let drag_panel = left_panel.clone();
 
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     app.set_global(DockManager::default());
     app.set_global(fret_runtime::WindowInteractionDiagnosticsStore::default());
-    app.with_global_mut(
-        DockPanelElementRegistryService::<TestHost>::default,
-        |svc, _app| {
-            svc.set(Arc::new(DeclarativePanelRegistry));
-        },
-    );
+    app.with_global_mut(DockPanelElementRegistryService::default, |svc, _app| {
+        svc.set(Arc::new(DeclarativePanelRegistry));
+    });
     let root_split = app.with_global_mut(DockManager::default, |dock, _app| {
         for (panel, title) in [(&left_panel, "Left"), (&right_panel, "Right")] {
             dock.ensure_panel(panel, || crate::DockPanel {
@@ -1510,7 +1474,7 @@ fn public_declarative_dock_space_entry_point_rejects_drop_when_source_panel_vaca
     );
     ui.set_root(root);
     ui.layout_all(&mut app, &mut services, bounds, 1.0);
-    let _ = app.take_effects();
+    let _ = take_effects(&mut app);
 
     app.begin_cross_window_drag_with_kind(
         fret_core::PointerId(0),
@@ -1588,7 +1552,7 @@ fn public_declarative_dock_space_entry_point_rejects_drop_when_source_panel_vaca
         app.drag(fret_core::PointerId(0)).is_none(),
         "drop should still end the drag session after rejecting the stale source"
     );
-    let effects = app.take_effects();
+    let effects = take_effects(&mut app);
     assert!(
         effects
             .iter()
@@ -1623,10 +1587,10 @@ fn public_declarative_dock_space_entry_point_rejects_drop_when_source_panel_vaca
 fn public_declarative_dock_space_entry_point_drops_panel_on_inner_left_hint_rect() {
     struct DeclarativePanelRegistry;
 
-    impl DockPanelElementRegistry<TestHost> for DeclarativePanelRegistry {
+    impl DockPanelElementRegistry for DeclarativePanelRegistry {
         fn render_panel(
             &self,
-            cx: &mut fret_ui::ElementContext<'_, TestHost>,
+            cx: &mut fret_ui::ElementContext<'_>,
             _window: AppWindowId,
             _panel: &PanelKey,
         ) -> Option<fret_ui::element::AnyElement> {
@@ -1643,18 +1607,15 @@ fn public_declarative_dock_space_entry_point_drops_panel_on_inner_left_hint_rect
     let right_panel = PanelKey::new("demo.public.declarative.drop.right");
     let drag_panel = left_panel.clone();
 
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     app.set_global(DockManager::default());
-    app.with_global_mut(
-        DockPanelElementRegistryService::<TestHost>::default,
-        |svc, _app| {
-            svc.set(Arc::new(DeclarativePanelRegistry));
-        },
-    );
+    app.with_global_mut(DockPanelElementRegistryService::default, |svc, _app| {
+        svc.set(Arc::new(DeclarativePanelRegistry));
+    });
     let tabs_node = app.with_global_mut(DockManager::default, |dock, _app| {
         for (panel, title) in [(&left_panel, "Left"), (&right_panel, "Right")] {
             dock.ensure_panel(panel, || crate::DockPanel {
@@ -1695,7 +1656,7 @@ fn public_declarative_dock_space_entry_point_drops_panel_on_inner_left_hint_rect
     ui.layout_all(&mut app, &mut services, bounds, 1.0);
     let mut scene = Scene::default();
     ui.paint_all(&mut app, &mut services, bounds, &mut scene, 1.0);
-    let _ = app.take_effects();
+    let _ = take_effects(&mut app);
 
     app.begin_cross_window_drag_with_kind(
         fret_core::PointerId(0),
@@ -1743,7 +1704,7 @@ fn public_declarative_dock_space_entry_point_drops_panel_on_inner_left_hint_rect
         "expected declarative dock host to end the active dock drag session on drop"
     );
 
-    let effects = app.take_effects();
+    let effects = take_effects(&mut app);
     let op = effects.iter().find_map(|effect| match effect {
         Effect::Dock(op) => Some(op.clone()),
         _ => None,

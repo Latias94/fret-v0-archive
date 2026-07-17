@@ -1,5 +1,5 @@
 use fret_core::Px;
-use fret_ui::{ElementContext, ElementContextAccess, Invalidation, UiHost};
+use fret_ui::{ElementContext, ElementContextAccess, Invalidation};
 
 /// Tailwind-compatible viewport width breakpoints.
 ///
@@ -140,16 +140,13 @@ fn viewport_aspect_ratio_for_dimensions(width: Px, height: Px, fallback: f32) ->
 /// This is intended for **device/viewport** decisions (ADR 0232). For panel-width responsiveness
 /// inside docking/panels, prefer container queries (ADR 0231).
 #[track_caller]
-pub fn viewport_breakpoints<H, T: Copy>(
-    cx: &mut ElementContext<'_, H>,
+pub fn viewport_breakpoints<T: Copy>(
+    cx: &mut ElementContext<'_>,
     invalidation: Invalidation,
     base: T,
     breakpoints: &[(Px, T)],
     hysteresis: ViewportQueryHysteresis,
-) -> T
-where
-    H: UiHost,
-{
+) -> T {
     let width = cx.environment_viewport_width(invalidation);
     cx.slot_state(ViewportBreakpointsState::default, |st| {
         if !st.initialized {
@@ -171,14 +168,14 @@ where
 ///
 /// Returns `true` when viewport width is (stably) at least `threshold` (Tailwind-style min-width).
 #[track_caller]
-pub fn viewport_width_at_least<'a, H: UiHost + 'a, Cx>(
+pub fn viewport_width_at_least<'a, Cx>(
     cx: &mut Cx,
     invalidation: Invalidation,
     threshold: Px,
     hysteresis: ViewportQueryHysteresis,
 ) -> bool
 where
-    Cx: ElementContextAccess<'a, H>,
+    Cx: ElementContextAccess<'a>,
 {
     let cx = cx.elements();
     let width = cx.environment_viewport_width(invalidation);
@@ -197,13 +194,13 @@ where
 /// Returns the viewport's aspect ratio (`width / height`) based on the committed per-window
 /// environment snapshot (ADR 0232).
 #[track_caller]
-pub fn viewport_aspect_ratio<'a, H: UiHost + 'a, Cx>(
+pub fn viewport_aspect_ratio<'a, Cx>(
     cx: &mut Cx,
     invalidation: Invalidation,
     fallback_when_zero_height: f32,
 ) -> f32
 where
-    Cx: ElementContextAccess<'a, H>,
+    Cx: ElementContextAccess<'a>,
 {
     cx.elements().scope(|cx| {
         let bounds = cx.environment_viewport_bounds(invalidation);
@@ -218,12 +215,9 @@ where
 /// Returns a coarse "portrait/landscape/square" orientation derived from the committed viewport
 /// snapshot (ADR 0232).
 #[track_caller]
-pub fn viewport_orientation<'a, H: UiHost + 'a, Cx>(
-    cx: &mut Cx,
-    invalidation: Invalidation,
-) -> ViewportOrientation
+pub fn viewport_orientation<'a, Cx>(cx: &mut Cx, invalidation: Invalidation) -> ViewportOrientation
 where
-    Cx: ElementContextAccess<'a, H>,
+    Cx: ElementContextAccess<'a>,
 {
     cx.elements().scope(|cx| {
         let bounds = cx.environment_viewport_bounds(invalidation);
@@ -232,20 +226,17 @@ where
 }
 
 #[track_caller]
-pub fn viewport_is_portrait<'a, H: UiHost + 'a, Cx>(cx: &mut Cx, invalidation: Invalidation) -> bool
+pub fn viewport_is_portrait<'a, Cx>(cx: &mut Cx, invalidation: Invalidation) -> bool
 where
-    Cx: ElementContextAccess<'a, H>,
+    Cx: ElementContextAccess<'a>,
 {
     viewport_orientation(cx, invalidation) == ViewportOrientation::Portrait
 }
 
 #[track_caller]
-pub fn viewport_is_landscape<'a, H: UiHost + 'a, Cx>(
-    cx: &mut Cx,
-    invalidation: Invalidation,
-) -> bool
+pub fn viewport_is_landscape<'a, Cx>(cx: &mut Cx, invalidation: Invalidation) -> bool
 where
-    Cx: ElementContextAccess<'a, H>,
+    Cx: ElementContextAccess<'a>,
 {
     viewport_orientation(cx, invalidation) == ViewportOrientation::Landscape
 }
@@ -254,8 +245,8 @@ where
 ///
 /// Returns `true` when viewport height is (stably) at least `threshold` (Tailwind-style min-height).
 #[track_caller]
-pub fn viewport_height_at_least<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn viewport_height_at_least(
+    cx: &mut ElementContext<'_>,
     invalidation: Invalidation,
     threshold: Px,
     hysteresis: ViewportQueryHysteresis,
@@ -277,16 +268,13 @@ pub fn viewport_height_at_least<H: UiHost>(
 ///
 /// This is useful for viewport-driven recipes that depend on height constraints (e.g. short viewports).
 #[track_caller]
-pub fn viewport_height_breakpoints<H, T: Copy>(
-    cx: &mut ElementContext<'_, H>,
+pub fn viewport_height_breakpoints<T: Copy>(
+    cx: &mut ElementContext<'_>,
     invalidation: Invalidation,
     base: T,
     breakpoints: &[(Px, T)],
     hysteresis: ViewportQueryHysteresis,
-) -> T
-where
-    H: UiHost,
-{
+) -> T {
     let height = cx.environment_viewport_height(invalidation);
     cx.slot_state(ViewportBreakpointsState::default, |st| {
         if !st.initialized {

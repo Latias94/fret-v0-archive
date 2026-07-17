@@ -9,7 +9,7 @@ thread_local! {
 
 fn run_web_app<D: fret_launch::WinitAppDriver + 'static>(
     config: fret_launch::WinitRunnerConfig,
-    mut app: fret_app::App,
+    mut app: fret_runtime::Application,
     driver: D,
 ) -> Result<fret_launch::WebRunnerHandle, fret_launch::RunnerError> {
     fret_bootstrap::install_default_text_interaction_settings(&mut app);

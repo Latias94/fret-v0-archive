@@ -3,7 +3,7 @@ use super::*;
 #[test]
 fn menu_item_label_text_uses_shared_list_row_text_role() {
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
 
     let el = elements::with_element_cx(&mut app, window, test_bounds(), "test", |cx| {
         menu_item_label_text(cx, Arc::from("Open very long recent project path"))
@@ -26,7 +26,7 @@ fn menu_item_label_text_uses_shared_list_row_text_role() {
 #[test]
 fn menu_item_shortcut_text_uses_shared_control_readout_role() {
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
 
     let el = elements::with_element_cx(&mut app, window, test_bounds(), "test", |cx| {
         menu_item_shortcut_text(cx, Arc::from("Ctrl+Alt+Shift+P"))
@@ -49,7 +49,7 @@ fn menu_item_shortcut_text_uses_shared_control_readout_role() {
 #[test]
 fn menu_item_indicator_text_uses_shared_chrome_glyph_role() {
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
 
     let el = elements::with_element_cx(&mut app, window, test_bounds(), "test", |cx| {
         menu_item_indicator_text(cx, Arc::from("\u{203A}"))

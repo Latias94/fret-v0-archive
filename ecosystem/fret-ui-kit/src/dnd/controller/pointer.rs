@@ -1,13 +1,34 @@
 use fret_core::{AppWindowId, Point, PointerId, Rect};
 use fret_dnd::SensorEvent;
 use fret_runtime::{DragKindId, FrameId, ModelStore, TickId};
+use fret_ui::action::ActionCx;
 
-use super::super::service::{DndServiceModel, update_dnd};
+use super::super::service::{DndService, DndServiceModel, update_dnd, update_dnd_action};
 use super::super::{
     ActivationConstraint, AutoScrollConfig, CollisionStrategy, DND_SCOPE_DEFAULT, DndScopeId,
     DndUpdate,
 };
 use super::update_from_engine_output;
+
+#[allow(clippy::too_many_arguments)]
+fn update_from_sensor_event(
+    dnd: &mut DndService,
+    window: AppWindowId,
+    frame_id: FrameId,
+    kind: DragKindId,
+    scope: DndScopeId,
+    sensor_event: SensorEvent,
+    constraint: ActivationConstraint,
+    collision_strategy: CollisionStrategy,
+    autoscroll: Option<(Rect, AutoScrollConfig)>,
+) -> DndUpdate {
+    let (controller, registry) = (&mut dnd.controller, &mut dnd.registry);
+    let snapshot = registry.snapshot_for_frame(window, frame_id, scope);
+    let update = controller
+        .engine_mut(window, kind, scope, constraint)
+        .handle(snapshot, sensor_event, collision_strategy, autoscroll);
+    update_from_engine_output(update)
+}
 
 #[allow(clippy::too_many_arguments)]
 fn update_from_sensor_event_in_scope(
@@ -23,12 +44,46 @@ fn update_from_sensor_event_in_scope(
     autoscroll: Option<(Rect, AutoScrollConfig)>,
 ) -> DndUpdate {
     update_dnd(models, svc, |dnd| {
-        let (controller, registry) = (&mut dnd.controller, &mut dnd.registry);
-        let snapshot = registry.snapshot_for_frame(window, frame_id, scope);
-        let update = controller
-            .engine_mut(window, kind, scope, constraint)
-            .handle(snapshot, sensor_event, collision_strategy, autoscroll);
-        update_from_engine_output(update)
+        update_from_sensor_event(
+            dnd,
+            window,
+            frame_id,
+            kind,
+            scope,
+            sensor_event,
+            constraint,
+            collision_strategy,
+            autoscroll,
+        )
+    })
+    .unwrap_or_else(DndUpdate::pending)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn handle_sensor_event_in_scope_action(
+    action_cx: &mut ActionCx<'_>,
+    svc: &DndServiceModel,
+    frame_id: FrameId,
+    kind: DragKindId,
+    scope: DndScopeId,
+    sensor_event: SensorEvent,
+    constraint: ActivationConstraint,
+    collision_strategy: CollisionStrategy,
+    autoscroll: Option<(Rect, AutoScrollConfig)>,
+) -> DndUpdate {
+    let window = action_cx.window();
+    update_dnd_action(action_cx, svc, |dnd| {
+        update_from_sensor_event(
+            dnd,
+            window,
+            frame_id,
+            kind,
+            scope,
+            sensor_event,
+            constraint,
+            collision_strategy,
+            autoscroll,
+        )
     })
     .unwrap_or_else(DndUpdate::pending)
 }

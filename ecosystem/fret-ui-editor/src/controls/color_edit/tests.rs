@@ -1,8 +1,8 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use fret_app::App;
 use fret_core::{AppWindowId, Color, Px, Rect};
+use fret_runtime::Application;
 use fret_ui::Theme;
 use fret_ui::element::{AnyElement, ElementKind, Length, MarginEdge};
 
@@ -56,7 +56,7 @@ fn assert_hsv_close(actual: HsvColor, hue: f32, saturation: f32, value: f32) {
 
 #[test]
 fn color_edit_uses_stable_editor_chrome_height() {
-    let mut app = App::new();
+    let mut app = Application::new();
     let window = AppWindowId::default();
     let model = app
         .models_mut()
@@ -115,7 +115,7 @@ fn color_edit_uses_stable_editor_chrome_height() {
 
 #[test]
 fn color_edit_error_state_keeps_the_same_row_shape() {
-    let mut app = App::new();
+    let mut app = Application::new();
     let window = AppWindowId::default();
     let _model = app
         .models_mut()
@@ -175,7 +175,7 @@ fn color_edit_error_state_keeps_the_same_row_shape() {
 
 #[test]
 fn color_hex_input_does_not_resync_unchanged_unfocused_models() {
-    let mut app = App::new();
+    let mut app = Application::new();
     let window = AppWindowId::default();
     let current = Color::from_srgb_hex_rgb(0x33_66_99);
     let current_hex = format_hex(current, false);

@@ -5,7 +5,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use fret_ui::element::AnyElement;
-use fret_ui::{ElementContext, GlobalElementId, UiHost};
+use fret_ui::{ElementContext, GlobalElementId};
 
 use super::{TabBarOptions, TabBarResponse};
 
@@ -16,14 +16,15 @@ mod visual;
 
 use items::BuiltTabItem;
 
-pub struct ImUiTabBar<'cx, 'a, H: UiHost> {
-    cx: &'cx mut ElementContext<'a, H>,
+pub struct ImUiTabBar<'cx, 'a, H> {
+    cx: &'cx mut ElementContext<'a>,
     items: &'cx mut Vec<BuiltTabItem>,
     build_focus: Option<Rc<Cell<Option<GlobalElementId>>>>,
+    _host: std::marker::PhantomData<fn() -> H>,
 }
 
-pub(super) fn tab_bar_element<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn tab_bar_element<H>(
+    cx: &mut ElementContext<'_>,
     id: &str,
     build_focus: Option<Rc<Cell<Option<GlobalElementId>>>>,
     options: TabBarOptions,
@@ -42,6 +43,7 @@ pub(super) fn tab_bar_element<H: UiHost>(
                 cx,
                 items: &mut items,
                 build_focus: build_focus.clone(),
+                _host: std::marker::PhantomData,
             };
             f(&mut tab_bar);
         }

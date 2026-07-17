@@ -11,7 +11,7 @@ fn combo_lifecycle_tracks_open_session_edges() {
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
 
@@ -21,7 +21,7 @@ fn combo_lifecycle_tracks_open_session_edges() {
     let after_edit = Rc::new(Cell::new(false));
     let open = Rc::new(Cell::new(false));
 
-    let render = |cx: &mut ElementContext<'_, TestHost>,
+    let render = |cx: &mut ElementContext<'_>,
                   activated_out: &Rc<Cell<bool>>,
                   deactivated_out: &Rc<Cell<bool>>,
                   edited_out: &Rc<Cell<bool>>,
@@ -92,7 +92,7 @@ fn combo_lifecycle_tracks_open_session_edges() {
     );
     click_at(&mut ui, &mut app, &mut services, trigger);
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let activated_out = activated.clone();
     let deactivated_out = deactivated.clone();
     let edited_out = edited.clone();
@@ -130,7 +130,7 @@ fn combo_lifecycle_tracks_open_session_edges() {
         Modifiers::default(),
     );
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let activated_out = activated.clone();
     let deactivated_out = deactivated.clone();
     let edited_out = edited.clone();

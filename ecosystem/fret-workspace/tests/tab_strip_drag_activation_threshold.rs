@@ -1,12 +1,12 @@
 use std::sync::Arc;
 
-use fret_app::App;
 use fret_core::{
     AppWindowId, Event, FrameId, Modifiers, MouseButton, MouseButtons, Point, PointerEvent,
     PointerId, PointerType, Px, Rect, SemanticsRole, Size as CoreSize,
 };
 use fret_core::{PathCommand, PathConstraints, PathId, PathMetrics, PathService, PathStyle, SvgId};
 use fret_core::{SvgService, TextBlobId, TextConstraints, TextMetrics, TextService};
+use fret_runtime::Application;
 use fret_runtime::{CommandId, TickId};
 use fret_ui::tree::UiTree;
 use fret_workspace::{DRAG_KIND_WORKSPACE_TAB, WorkspaceTab, WorkspaceTabStrip};
@@ -69,8 +69,8 @@ impl SvgService for FakeServices {
 }
 
 fn render_frame(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     window: AppWindowId,
     bounds: Rect,
@@ -113,8 +113,8 @@ fn center(bounds: &Rect) -> Point {
 #[test]
 fn tab_strip_drag_starts_after_activation_threshold() {
     let window = AppWindowId::default();
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
 

@@ -1,7 +1,6 @@
 use super::*;
 
 use fret_core::Edges;
-use fret_runtime::GlobalsHost;
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -9,7 +8,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 #[test]
 fn environment_query_change_invalidates_view_cache_subtree() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_view_cache_enabled(true);
@@ -96,7 +95,7 @@ fn environment_query_change_invalidates_view_cache_subtree() {
 #[test]
 fn window_metrics_service_insets_commit_to_environment_queries() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -147,7 +146,7 @@ fn window_metrics_service_insets_commit_to_environment_queries() {
 #[test]
 fn environment_viewport_width_change_invalidates_view_cache_subtree() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_view_cache_enabled(true);
@@ -232,7 +231,7 @@ fn environment_viewport_width_change_invalidates_view_cache_subtree() {
 }
 
 fn viewport_resize_cached_flow(
-    cx: &mut crate::elements::ElementContext<'_, TestHost>,
+    cx: &mut crate::elements::ElementContext<'_>,
     cache_renders: &Arc<AtomicUsize>,
     observed_viewports: &Arc<Mutex<Vec<Rect>>>,
 ) -> Vec<crate::element::AnyElement> {
@@ -281,7 +280,7 @@ fn viewport_resize_cached_flow(
 #[test]
 fn environment_viewport_resize_rerender_updates_flow_layout_during_interactive_resize() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_view_cache_enabled(true);
@@ -410,7 +409,7 @@ fn viewport_resize_after_cache_enable_keeps_cache_root_membership_complete() {
     }
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_view_cache_enabled(false);
@@ -426,7 +425,7 @@ fn viewport_resize_after_cache_enable_keeps_cache_root_membership_complete() {
     let mut services = FakeTextService::default();
     let ids = Arc::new(Mutex::new(CapturedIds::default()));
 
-    let render_footer = |cx: &mut crate::elements::ElementContext<'_, TestHost>,
+    let render_footer = |cx: &mut crate::elements::ElementContext<'_>,
                          ids: &Arc<Mutex<CapturedIds>>| {
         let viewport = cx.environment_viewport_bounds(Invalidation::Layout);
         let compact = viewport.size.width.0 < 560.0;
@@ -567,7 +566,7 @@ fn viewport_resize_after_cache_enable_keeps_roving_keyed_semantics_and_membershi
     }
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_view_cache_enabled(false);
@@ -583,7 +582,7 @@ fn viewport_resize_after_cache_enable_keeps_roving_keyed_semantics_and_membershi
     let mut services = FakeTextService::default();
     let ids = Arc::new(Mutex::new(CapturedIds::default()));
 
-    let render_footer = |cx: &mut crate::elements::ElementContext<'_, TestHost>,
+    let render_footer = |cx: &mut crate::elements::ElementContext<'_>,
                          ids: &Arc<Mutex<CapturedIds>>| {
         let viewport = cx.environment_viewport_bounds(Invalidation::Layout);
         let compact = viewport.size.width.0 < 560.0;
@@ -607,8 +606,8 @@ fn viewport_resize_after_cache_enable_keeps_roving_keyed_semantics_and_membershi
                             },
                         },
                         move |cx| {
-                            cx.roving_on_active_change(Arc::new(|_host, _cx, _idx| {}));
-                            cx.roving_on_navigate(Arc::new(|_host, _cx, it| {
+                            cx.roving_on_active_change(Arc::new(|_cx, _idx| {}));
+                            cx.roving_on_navigate(Arc::new(|_cx, it| {
                                 use crate::action::RovingNavigateResult;
                                 use fret_core::KeyCode;
 
@@ -805,7 +804,7 @@ fn viewport_resize_after_cache_enable_keeps_roving_keyed_semantics_and_membershi
 #[test]
 fn environment_safe_area_insets_change_invalidates_view_cache_subtree() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_view_cache_enabled(true);
@@ -892,7 +891,7 @@ fn environment_safe_area_insets_change_invalidates_view_cache_subtree() {
 #[test]
 fn environment_occlusion_insets_change_invalidates_view_cache_subtree() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_view_cache_enabled(true);
@@ -979,7 +978,7 @@ fn environment_occlusion_insets_change_invalidates_view_cache_subtree() {
 #[test]
 fn environment_color_scheme_change_invalidates_view_cache_subtree() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_view_cache_enabled(true);
@@ -1066,7 +1065,7 @@ fn environment_color_scheme_change_invalidates_view_cache_subtree() {
 #[test]
 fn environment_contrast_preference_change_invalidates_view_cache_subtree() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_view_cache_enabled(true);
@@ -1153,7 +1152,7 @@ fn environment_contrast_preference_change_invalidates_view_cache_subtree() {
 #[test]
 fn environment_forced_colors_mode_change_invalidates_view_cache_subtree() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_view_cache_enabled(true);

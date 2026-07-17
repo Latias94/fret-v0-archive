@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use fret_core::Color;
 use fret_runtime::Model;
-use fret_ui::action::{ActionCx, ActivateReason, OnActivate, UiActionHost};
+use fret_ui::action::{ActionCx, ActivateReason, OnActivate};
 
 use super::super::ColorEditPopupOptions;
 
@@ -28,56 +28,49 @@ pub(super) fn color_swatch_activate(input: ColorSwatchActivateInput) -> OnActiva
         popup_options,
     } = input;
 
-    Arc::new(move |host, action_cx: ActionCx, _reason: ActivateReason| {
+    Arc::new(move |action_cx, _reason: ActivateReason| {
         if !popup_has_visible_content {
             return;
         }
-        let prev = host.models_mut().get_copied(&open).unwrap_or(false);
+        let prev = action_cx.read_model(&open, |value| *value).unwrap_or(false);
         let opening = !prev;
         if opening && popup_options.side_preview.shows_original() {
-            let current = host
-                .models_mut()
-                .get_copied(&model)
+            let current = action_cx
+                .read_model(&model, |color| *color)
                 .unwrap_or(Color::TRANSPARENT);
-            let _ = host
-                .models_mut()
-                .update(&reference, |reference| *reference = Some(current));
+            let _ = action_cx.update_model(&reference, |reference| *reference = Some(current));
         }
-        let _ = host.models_mut().update(&open, |v| *v = opening);
-        close_copy_menu_if_open(host, &copy_menu_open);
-        host.request_redraw(action_cx.window);
+        let _ = action_cx.update_model(&open, |v| *v = opening);
+        close_copy_menu_if_open(action_cx, &copy_menu_open);
+        action_cx.request_redraw();
     })
 }
 
-fn close_copy_menu_if_open<H: UiActionHost + ?Sized>(
-    host: &mut H,
-    copy_menu_open: &Model<bool>,
-) -> bool {
-    if !host
-        .models_mut()
-        .get_copied(copy_menu_open)
+fn close_copy_menu_if_open(action_cx: &mut ActionCx<'_>, copy_menu_open: &Model<bool>) -> bool {
+    if !action_cx
+        .read_model(copy_menu_open, |value| *value)
         .unwrap_or(false)
     {
         return false;
     }
 
-    host.models_mut()
-        .update(copy_menu_open, |value| *value = false)
-        .is_ok()
+    action_cx
+        .update_model(copy_menu_open, |value| *value = false)
+        .is_some()
 }
 
 #[cfg(test)]
 mod tests {
-    use fret_app::App;
     use fret_core::{AppWindowId, Color};
-    use fret_ui::GlobalElementId;
-    use fret_ui::action::{ActionCx, ActivateReason, UiActionHostAdapter};
+    use fret_runtime::Application;
+    use fret_ui::action::ActivateReason;
+    use fret_ui::{GlobalElementId, UiTree};
 
     use super::*;
 
     #[test]
     fn swatch_activate_does_not_reclose_closed_copy_menu_model() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let window = AppWindowId::default();
         let model = app
             .models_mut()
@@ -95,17 +88,11 @@ mod tests {
             popup_options: ColorEditPopupOptions::default(),
         });
 
-        {
-            let mut host = UiActionHostAdapter { app: &mut app };
-            activate(
-                &mut host,
-                ActionCx {
-                    window,
-                    target: GlobalElementId(7),
-                },
-                ActivateReason::Pointer,
-            );
-        }
+        let mut ui = UiTree::new();
+        ui.set_window(window);
+        ui.invoke_action(&mut app, window, GlobalElementId(7), |action_cx| {
+            activate(action_cx, ActivateReason::Pointer);
+        });
 
         assert_eq!(copy_menu_open.revision(&app), copy_revision);
         assert_eq!(app.models_mut().get_copied(&copy_menu_open), Some(false));
@@ -113,7 +100,7 @@ mod tests {
 
     #[test]
     fn swatch_activate_closes_open_copy_menu_model() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let window = AppWindowId::default();
         let model = app
             .models_mut()
@@ -131,17 +118,11 @@ mod tests {
             popup_options: ColorEditPopupOptions::default(),
         });
 
-        {
-            let mut host = UiActionHostAdapter { app: &mut app };
-            activate(
-                &mut host,
-                ActionCx {
-                    window,
-                    target: GlobalElementId(7),
-                },
-                ActivateReason::Pointer,
-            );
-        }
+        let mut ui = UiTree::new();
+        ui.set_window(window);
+        ui.invoke_action(&mut app, window, GlobalElementId(7), |action_cx| {
+            activate(action_cx, ActivateReason::Pointer);
+        });
 
         assert_ne!(copy_menu_open.revision(&app), copy_revision);
         assert_eq!(app.models_mut().get_copied(&copy_menu_open), Some(false));

@@ -11,8 +11,8 @@ use std::sync::{Arc, LazyLock};
 
 use fret_core::{Axis, KeyCode, SemanticsRole};
 use fret_runtime::Model;
+use fret_ui::ElementContext;
 use fret_ui::element::SemanticsProps;
-use fret_ui::{ElementContext, UiHost};
 
 use crate::primitives::direction::LayoutDirection;
 
@@ -149,8 +149,8 @@ pub fn slider_step_direction_for_key(
 }
 
 /// Returns a values model that behaves like Radix `useControllableState` (`value` / `defaultValue`).
-pub fn slider_use_values_model<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn slider_use_values_model(
+    cx: &mut ElementContext<'_>,
     controlled: Option<Model<Vec<f32>>>,
     default_value: impl FnOnce() -> Vec<f32>,
 ) -> crate::primitives::controllable_state::ControllableModel<Vec<f32>> {
@@ -220,8 +220,8 @@ mod tests {
     use std::cell::Cell;
     use std::sync::Arc;
 
-    use fret_app::App;
     use fret_core::{AppWindowId, Point, Px, Rect, Size};
+    use fret_runtime::Application;
 
     fn bounds() -> Rect {
         Rect::new(
@@ -244,7 +244,7 @@ mod tests {
     #[test]
     fn slider_use_values_model_prefers_controlled_and_does_not_call_default() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let b = bounds();
 
         let controlled = app.models_mut().insert(vec![0.25]);

@@ -11,7 +11,7 @@ fn disabled_scope_blocks_underlay_and_suppresses_hover_and_click() {
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
 
@@ -81,7 +81,7 @@ fn disabled_scope_blocks_underlay_and_suppresses_hover_and_click() {
         over_center,
         MouseButtons::default(),
     );
-    app.advance_frame();
+    advance_app_frame(&mut app);
     ui.request_semantics_snapshot();
     let _ = run_frame(
         &mut ui,
@@ -124,7 +124,7 @@ fn disabled_scope_blocks_underlay_and_suppresses_hover_and_click() {
     );
 
     click_at(&mut ui, &mut app, &mut services, over_center);
-    app.advance_frame();
+    advance_app_frame(&mut app);
     ui.request_semantics_snapshot();
     let _ = run_frame(
         &mut ui,

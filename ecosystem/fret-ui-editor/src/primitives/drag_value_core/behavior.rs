@@ -1,31 +1,28 @@
 use std::sync::{Arc, Mutex};
 
 use fret_core::{KeyCode, MouseButton};
-use fret_ui::action::{
-    ActionCx, PressablePointerDownResult, PressablePointerUpResult, UiActionHost,
-};
-use fret_ui::{ElementContext, UiHost};
+use fret_ui::ElementContext;
+use fret_ui::action::{ActionCx, PressablePointerDownResult, PressablePointerUpResult};
 
 use super::super::constrain_numeric_value;
 use super::DragValueScalar;
 use super::options::DragValueCoreOptions;
 use super::state::{DragState, DragValueCoreMoveAction, resolve_scrub_multiplier};
 
-pub(super) fn install_drag_value_core_behavior<T, H>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn install_drag_value_core_behavior<T>(
+    cx: &mut ElementContext<'_>,
     state: Arc<Mutex<DragState<T>>>,
     opts: DragValueCoreOptions,
-    on_change_live: Arc<dyn Fn(&mut dyn UiActionHost, ActionCx, T) + 'static>,
-    on_commit: Option<Arc<dyn Fn(&mut dyn UiActionHost, ActionCx) + 'static>>,
-    on_cancel: Option<Arc<dyn Fn(&mut dyn UiActionHost, ActionCx) + 'static>>,
+    on_change_live: Arc<dyn for<'a> Fn(&mut ActionCx<'a>, T) + 'static>,
+    on_commit: Option<Arc<dyn for<'a> Fn(&mut ActionCx<'a>) + 'static>>,
+    on_cancel: Option<Arc<dyn for<'a> Fn(&mut ActionCx<'a>) + 'static>>,
 ) where
     T: DragValueScalar + Default,
-    H: UiHost,
 {
     let pressable_id = cx.root_id();
     let opts_for_down = opts;
     let state_for_down = state.clone();
-    cx.pressable_add_on_pointer_down(Arc::new(move |host, _action_cx, down| {
+    cx.pressable_add_on_pointer_down(Arc::new(move |host, down| {
         if down.button != MouseButton::Left {
             return PressablePointerDownResult::Continue;
         }
@@ -49,7 +46,7 @@ pub(super) fn install_drag_value_core_behavior<T, H>(
     let on_change_live_for_move = on_change_live.clone();
     let on_commit_for_move = on_commit.clone();
     let on_cancel_for_move = on_cancel.clone();
-    cx.pressable_add_on_pointer_move(Arc::new(move |host, action_cx, mv| {
+    cx.pressable_add_on_pointer_move(Arc::new(move |host, mv| {
         let action = {
             let mut st = state_for_move.lock().unwrap_or_else(|e| e.into_inner());
             if !st.armed || st.pointer_id != Some(mv.pointer_id) {
@@ -110,26 +107,26 @@ pub(super) fn install_drag_value_core_behavior<T, H>(
         match action {
             DragValueCoreMoveAction::None => false,
             DragValueCoreMoveAction::Live(next) => {
-                (on_change_live_for_move)(host, action_cx, next);
+                (on_change_live_for_move)(host.as_action(), next);
                 true
             }
             DragValueCoreMoveAction::Commit { edited } => {
                 host.release_pointer_capture();
                 if edited && let Some(cb) = on_commit_for_move.as_ref() {
-                    cb(host, action_cx);
+                    cb(host.as_action());
                 }
-                host.request_redraw(action_cx.window);
+                host.request_redraw();
                 true
             }
             DragValueCoreMoveAction::Cancel(pre) => {
                 host.release_pointer_capture();
                 if let Some(pre) = pre {
-                    (on_change_live_for_move)(host, action_cx, pre);
+                    (on_change_live_for_move)(host.as_action(), pre);
                 }
                 if let Some(cb) = on_cancel_for_move.as_ref() {
-                    cb(host, action_cx);
+                    cb(host.as_action());
                 }
-                host.request_redraw(action_cx.window);
+                host.request_redraw();
                 true
             }
         }
@@ -137,7 +134,7 @@ pub(super) fn install_drag_value_core_behavior<T, H>(
 
     let state_for_up = state.clone();
     let on_commit_for_up = on_commit;
-    cx.pressable_add_on_pointer_up(Arc::new(move |host, action_cx, up| {
+    cx.pressable_add_on_pointer_up(Arc::new(move |host, up| {
         if up.button != MouseButton::Left {
             return PressablePointerUpResult::Continue;
         }
@@ -154,7 +151,7 @@ pub(super) fn install_drag_value_core_behavior<T, H>(
             && edited
             && let Some(cb) = on_commit_for_up.as_ref()
         {
-            cb(host, action_cx);
+            cb(host.as_action());
         }
         PressablePointerUpResult::Continue
     }));
@@ -164,7 +161,7 @@ pub(super) fn install_drag_value_core_behavior<T, H>(
     let on_cancel_for_key = on_cancel;
     cx.key_add_on_key_down_capture_for(
         cx.root_id(),
-        Arc::new(move |host, action_cx, key| {
+        Arc::new(move |host, key| {
             if key.key != KeyCode::Escape {
                 return false;
             }
@@ -176,10 +173,10 @@ pub(super) fn install_drag_value_core_behavior<T, H>(
 
             st.clear_pointer_session();
             if let Some(pre) = st.cancel_session() {
-                (on_change_live_for_key)(host, action_cx, pre);
+                (on_change_live_for_key)(host.as_action(), pre);
             }
             if let Some(cb) = on_cancel_for_key.as_ref() {
-                cb(host, action_cx);
+                cb(host.as_action());
             }
             true
         }),

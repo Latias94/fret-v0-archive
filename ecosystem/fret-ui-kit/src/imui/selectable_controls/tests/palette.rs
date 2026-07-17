@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn selectable_palette_prefers_selected_background_hover_foreground_and_disabled_muted() {
-    let mut app = App::new();
+    let mut app = Application::new();
     Theme::with_global_mut(&mut app, |theme| {
         let mut cfg = ThemeConfig::default();
         cfg.colors
@@ -34,7 +34,7 @@ fn selectable_palette_prefers_selected_background_hover_foreground_and_disabled_
 
 #[test]
 fn selectable_palette_highlight_uses_hover_style_without_selected_semantics() {
-    let mut app = App::new();
+    let mut app = Application::new();
     Theme::with_global_mut(&mut app, |theme| {
         let mut cfg = ThemeConfig::default();
         cfg.colors

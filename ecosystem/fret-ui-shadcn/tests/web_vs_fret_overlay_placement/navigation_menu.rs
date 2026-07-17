@@ -4,10 +4,10 @@ use fret_ui_shadcn::facade as shadcn;
 #[test]
 fn fret_navigation_menu_tracks_trigger_when_underlay_scrolls() {
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme(&mut app);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let mut services = StyleAwareServices::default();
@@ -25,7 +25,7 @@ fn fret_navigation_menu_tracks_trigger_when_underlay_scrolls() {
     let root_id_out: Rc<Cell<Option<GlobalElementId>>> = Rc::new(Cell::new(None));
     let scroll_handle = ScrollHandle::default();
 
-    let render = |cx: &mut ElementContext<'_, App>| {
+    let render = |cx: &mut ElementContext<'_>| {
         let scroll_handle = scroll_handle.clone();
         let root_id_out = root_id_out.clone();
         let model = model.clone();
@@ -293,10 +293,10 @@ fn fret_navigation_menu_tracks_trigger_when_underlay_scrolls() {
 #[test]
 fn fret_navigation_menu_tracks_trigger_when_underlay_scrolls_via_wheel_over_overlay() {
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme(&mut app);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let mut services = StyleAwareServices::default();
@@ -314,7 +314,7 @@ fn fret_navigation_menu_tracks_trigger_when_underlay_scrolls_via_wheel_over_over
     let root_id_out: Rc<Cell<Option<GlobalElementId>>> = Rc::new(Cell::new(None));
     let scroll_handle = ScrollHandle::default();
 
-    let render = |cx: &mut ElementContext<'_, App>| {
+    let render = |cx: &mut ElementContext<'_>| {
         let scroll_handle = scroll_handle.clone();
         let root_id_out = root_id_out.clone();
         let model = model.clone();
@@ -605,10 +605,10 @@ fn web_vs_fret_navigation_menu_demo_indicator_geometry_matches_web() {
     );
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme(&mut app);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = StyleAwareServices::from_web_theme(&theme);
 

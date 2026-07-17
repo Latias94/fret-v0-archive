@@ -13,9 +13,8 @@ use fret_core::{
     Color, FontWeight, Px, SemanticsRole, TextAlign, TextOverflow, TextStyleRefinement, TextWrap,
 };
 use fret_runtime::Model;
-use fret_ui::action::ActionCx;
 use fret_ui::element::{AnyElement, SemanticsDecoration, TextProps};
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 use fret_ui_kit::declarative::controllable_state;
 use fret_ui_kit::declarative::icon as decl_icon;
 use fret_ui_kit::declarative::style as decl_style;
@@ -36,7 +35,7 @@ pub enum VoiceSelectorChildSlot {
 }
 
 pub type OnVoiceSelectorValueChange =
-    Arc<dyn Fn(&mut dyn fret_ui::action::UiActionHost, ActionCx, Option<Arc<str>>) + 'static>;
+    Arc<dyn for<'a> Fn(&mut fret_ui::action::ActionCx<'a>, Option<Arc<str>>) + 'static>;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VoiceSelectorVoice {
@@ -81,14 +80,12 @@ impl std::fmt::Debug for VoiceSelectorController {
     }
 }
 
-pub fn use_voice_selector_controller<H: UiHost>(
-    cx: &ElementContext<'_, H>,
-) -> Option<VoiceSelectorController> {
+pub fn use_voice_selector_controller(cx: &ElementContext<'_>) -> Option<VoiceSelectorController> {
     cx.provided::<VoiceSelectorController>().cloned()
 }
 
 #[track_caller]
-fn query_model<H: UiHost>(cx: &mut ElementContext<'_, H>) -> Model<String> {
+fn query_model(cx: &mut ElementContext<'_>) -> Model<String> {
     cx.local_model(String::new)
 }
 
@@ -105,8 +102,8 @@ fn border_fg(theme: &Theme) -> Color {
         .unwrap_or_else(|| theme.color_required("foreground"))
 }
 
-fn inline_children_element<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn inline_children_element(
+    cx: &mut ElementContext<'_>,
     layout: LayoutRefinement,
     children: Vec<AnyElement>,
     inherited_text_style: Option<TextStyleRefinement>,
@@ -265,14 +262,13 @@ impl VoiceSelector {
     }
 
     /// Rust-friendly compound entrypoint for the upstream JSX children shape.
-    pub fn into_element_with_children<H, F>(
+    pub fn into_element_with_children<F>(
         self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         children: F,
     ) -> AnyElement
     where
-        H: UiHost,
-        F: Fn(&mut ElementContext<'_, H>, VoiceSelectorChildSlot) -> AnyElement + Clone + 'static,
+        F: Fn(&mut ElementContext<'_>, VoiceSelectorChildSlot) -> AnyElement + Clone + 'static,
     {
         let open = fret_ui_kit::primitives::dialog::DialogRoot::new()
             .open(self.open.clone())
@@ -313,11 +309,11 @@ impl VoiceSelector {
         )
     }
 
-    pub fn into_element<H: UiHost>(
+    pub fn into_element(
         self,
-        cx: &mut ElementContext<'_, H>,
-        trigger: impl FnOnce(&mut ElementContext<'_, H>) -> AnyElement,
-        content: impl FnOnce(&mut ElementContext<'_, H>) -> AnyElement,
+        cx: &mut ElementContext<'_>,
+        trigger: impl FnOnce(&mut ElementContext<'_>) -> AnyElement,
+        content: impl FnOnce(&mut ElementContext<'_>) -> AnyElement,
     ) -> AnyElement {
         let open = fret_ui_kit::primitives::dialog::DialogRoot::new()
             .open(self.open.clone())
@@ -407,7 +403,7 @@ impl VoiceSelectorWithChildren {
         self.children([VoiceSelectorChild::Content(content)])
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let mut trigger = None;
         let mut content = None;
 
@@ -471,7 +467,7 @@ impl VoiceSelectorTrigger {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let Some(controller) = use_voice_selector_controller(cx) else {
             return visually_hidden(cx, |_| Vec::<AnyElement>::new());
         };
@@ -480,11 +476,11 @@ impl VoiceSelectorTrigger {
         let query = controller.query.clone();
         let child = self.child;
 
-        let on_activate: fret_ui::action::OnActivate = Arc::new(move |host, action_cx, _| {
-            let _ = host.models_mut().update(&query, |v| v.clear());
-            let _ = host.models_mut().update(&open, |v| *v = true);
-            host.notify(action_cx);
-            host.request_redraw(action_cx.window);
+        let on_activate: fret_ui::action::OnActivate = Arc::new(move |host, _| {
+            let _ = host.update_model(&query, |v| v.clear());
+            let _ = host.update_model(&open, |v| *v = true);
+            host.notify();
+            host.request_redraw();
         });
 
         let mut out = cx.pressable(
@@ -595,7 +591,7 @@ impl VoiceSelectorContent {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let title = self.title;
         let hidden_title =
             visually_hidden(cx, move |cx| vec![DialogTitle::new(title).into_element(cx)]);
@@ -666,7 +662,7 @@ impl VoiceSelectorInput {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let Some(controller) = use_voice_selector_controller(cx) else {
             return visually_hidden(cx, |_| Vec::<AnyElement>::new());
         };
@@ -696,17 +692,15 @@ fn voice_selector_select_action(
     let query_model = controller.query.clone();
     let on_value_change = controller.on_value_change.clone();
 
-    Arc::new(move |host, action_cx, _| {
-        let _ = host
-            .models_mut()
-            .update(&value_model, |v| *v = Some(value.clone()));
-        let _ = host.models_mut().update(&query_model, |v| v.clear());
-        let _ = host.models_mut().update(&open_model, |v| *v = false);
+    Arc::new(move |host, _| {
+        let _ = host.update_model(&value_model, |v| *v = Some(value.clone()));
+        let _ = host.update_model(&query_model, |v| v.clear());
+        let _ = host.update_model(&open_model, |v| *v = false);
         if let Some(cb) = on_value_change.clone() {
-            cb(host, action_cx, Some(value.clone()));
+            cb(host, Some(value.clone()));
         }
-        host.notify(action_cx);
-        host.request_redraw(action_cx.window);
+        host.notify();
+        host.request_redraw();
     })
 }
 
@@ -799,8 +793,8 @@ impl VoiceSelectorList {
         }
     }
 
-    fn into_element_with_entries<H: UiHost>(
-        cx: &mut ElementContext<'_, H>,
+    fn into_element_with_entries(
+        cx: &mut ElementContext<'_>,
         empty_text: Arc<str>,
         scroll_layout: LayoutRefinement,
         entries: Vec<CommandEntry>,
@@ -818,8 +812,8 @@ impl VoiceSelectorList {
     }
 
     /// Rust-friendly equivalent of upstream `VoiceSelectorList(children(voices))`.
-    fn resolve_entries<H: UiHost>(
-        cx: &mut ElementContext<'_, H>,
+    fn resolve_entries(
+        cx: &mut ElementContext<'_>,
         controller: &VoiceSelectorController,
         test_id_prefix: Option<&Arc<str>>,
         entries: Vec<VoiceSelectorListEntry>,
@@ -835,13 +829,12 @@ impl VoiceSelectorList {
             .collect()
     }
 
-    pub fn into_element_with_children<H, F, I, E>(
+    pub fn into_element_with_children<F, I, E>(
         self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         children: F,
     ) -> AnyElement
     where
-        H: UiHost,
         F: FnOnce(Arc<[VoiceSelectorVoice]>) -> I,
         I: IntoIterator<Item = E>,
         E: Into<VoiceSelectorListEntry>,
@@ -870,7 +863,7 @@ impl VoiceSelectorList {
         Self::into_element_with_entries(cx, empty_text, scroll_layout, entries)
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let Self {
             empty_text,
             test_id_prefix,
@@ -1000,9 +993,8 @@ impl<F> VoiceSelectorListWithChildren<F> {
         self
     }
 
-    pub fn into_element<H, I, E>(self, cx: &mut ElementContext<'_, H>) -> AnyElement
+    pub fn into_element<I, E>(self, cx: &mut ElementContext<'_>) -> AnyElement
     where
-        H: UiHost,
         F: FnOnce(Arc<[VoiceSelectorVoice]>) -> I,
         I: IntoIterator<Item = E>,
         E: Into<VoiceSelectorListEntry>,
@@ -1113,7 +1105,7 @@ impl std::fmt::Debug for VoiceSelectorItemChild {
 }
 
 impl VoiceSelectorItemChild {
-    fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         match self {
             Self::Preview(value) => value.into_element(cx),
             Self::Name(value) => value.into_element(cx),
@@ -1281,9 +1273,9 @@ impl VoiceSelectorItem {
         self
     }
 
-    fn into_command_item<H: UiHost>(
+    fn into_command_item(
         self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         controller: &VoiceSelectorController,
         test_id_prefix: Option<&Arc<str>>,
     ) -> CommandItem {
@@ -1366,7 +1358,7 @@ impl VoiceSelectorName {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
         let name_style = typography::preset_text_style_with_overrides(
             &theme,
@@ -1449,7 +1441,7 @@ impl VoiceSelectorDescription {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).snapshot();
         let mut element = match self.children {
             Some(children) => inline_children_element(
@@ -1528,7 +1520,7 @@ impl VoiceSelectorAge {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
         let age_style = typography::preset_text_style_with_overrides(
             &theme,
@@ -1611,7 +1603,7 @@ impl VoiceSelectorAttributes {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let mut element = ui::h_row(move |_cx| self.children)
             .layout(self.layout)
             .gap(self.gap)
@@ -1659,7 +1651,7 @@ impl VoiceSelectorBullet {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
         let bullet_style = typography::preset_text_style_with_overrides(
             &theme,
@@ -1743,7 +1735,7 @@ impl VoiceSelectorGender {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
         let mut element = match self.children {
             Some(children) => inline_children_element(
@@ -1812,7 +1804,7 @@ impl VoiceSelectorAccent {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).clone();
         let accent_style = typography::preset_text_style_with_overrides(
             &theme,
@@ -1908,7 +1900,7 @@ impl VoiceSelectorPreview {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let label = if self.playing {
             "Pause preview"
         } else {
@@ -1985,7 +1977,7 @@ impl VoiceSelectorValue {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let Some(controller) = use_voice_selector_controller(cx) else {
             return visually_hidden(cx, |_| Vec::<AnyElement>::new());
         };
@@ -2051,18 +2043,18 @@ impl VoiceSelectorButton {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let Some(controller) = use_voice_selector_controller(cx) else {
             return visually_hidden(cx, |_| Vec::<AnyElement>::new());
         };
 
         let open = controller.open.clone();
         let query = controller.query.clone();
-        let on_activate: fret_ui::action::OnActivate = Arc::new(move |host, action_cx, _| {
-            let _ = host.models_mut().update(&query, |v| v.clear());
-            let _ = host.models_mut().update(&open, |v| *v = true);
-            host.notify(action_cx);
-            host.request_redraw(action_cx.window);
+        let on_activate: fret_ui::action::OnActivate = Arc::new(move |host, _| {
+            let _ = host.update_model(&query, |v| v.clear());
+            let _ = host.update_model(&open, |v| *v = true);
+            host.notify();
+            host.request_redraw();
         });
 
         let mut btn = Button::new("Voice")
@@ -2082,8 +2074,8 @@ impl VoiceSelectorButton {
 mod tests {
     use super::*;
 
-    use fret_app::App;
     use fret_core::{AppWindowId, Point, Px, Rect, Size};
+    use fret_runtime::Application;
     use fret_ui::element::{ElementKind, TextProps};
 
     fn find_text_by_content<'a>(element: &'a AnyElement, needle: &str) -> Option<&'a TextProps> {
@@ -2109,7 +2101,7 @@ mod tests {
     #[test]
     fn voice_selector_description_scopes_inherited_text_style() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(320.0), Px(120.0)),
@@ -2169,7 +2161,7 @@ mod tests {
     #[test]
     fn voice_selector_compound_children_surface_builds() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let voices = Arc::from([VoiceSelectorVoice::new("alloy", "Alloy")]);
 
         let built = fret_ui::elements::with_element_cx(
@@ -2205,7 +2197,7 @@ mod tests {
     #[test]
     fn voice_selector_list_children_builder_builds_typed_item_rows() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let controller = VoiceSelectorController {
             voices: Arc::from([VoiceSelectorVoice::new("alloy", "Alloy")]),
             value: app.models_mut().insert(None),
@@ -2278,7 +2270,7 @@ mod tests {
     #[test]
     fn voice_selector_leaf_children_overrides_render_custom_content() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let built = fret_ui::elements::with_element_cx(
             &mut app,
@@ -2315,7 +2307,7 @@ mod tests {
     #[test]
     fn voice_selector_accent_unknown_renders_empty_text_node() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let built = fret_ui::elements::with_element_cx(
             &mut app,
@@ -2337,7 +2329,7 @@ mod tests {
     #[test]
     fn voice_selector_surfaces_use_shared_typography_presets() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let controller = VoiceSelectorController {
             voices: std::sync::Arc::from([VoiceSelectorVoice::new("alloy", "Alloy")]),
             value: app.models_mut().insert(None),

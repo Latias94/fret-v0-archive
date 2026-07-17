@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use fret_core::Color;
 use fret_runtime::Model;
-use fret_ui::{ElementContext, Invalidation, UiHost};
+use fret_ui::{ElementContext, Invalidation};
 
 use super::GradientStopBinding;
 use super::preview::PreviewStop;
@@ -15,8 +15,8 @@ pub(super) struct GradientStopModelRows {
     pub(super) stop_models: Arc<[(fret_ui::ItemKey, Model<f64>)]>,
 }
 
-pub(super) fn read_gradient_stop_model_rows<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn read_gradient_stop_model_rows(
+    cx: &mut ElementContext<'_>,
     stops: &[GradientStopBinding],
 ) -> GradientStopModelRows {
     let mut preview_stops: Vec<PreviewStop> = Vec::new();

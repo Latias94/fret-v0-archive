@@ -1,7 +1,6 @@
 use anyhow::Context as _;
 use fret::app::{AppRenderContext, text};
 use fret_app::CreateWindowKind;
-use fret_app::{App, CommandId, Effect, Model, WindowRequest};
 use fret_bootstrap::ui_diagnostics::{UiDiagnosticsService, UiRealPerfSpanCaptureV1};
 use fret_core::{
     AppWindowId, Axis, Color, Corners, DrawOrder, Edges, Event, Modifiers, MouseButton,
@@ -18,6 +17,7 @@ use fret_launch::{
     WindowCreateSpec, WinitCommandContext, WinitEventContext, WinitHotReloadContext,
     WinitRenderContext, WinitRunnerConfig, WinitWindowContext,
 };
+use fret_runtime::{Application, CommandId, Effect, Model, WindowRequest};
 use fret_runtime::{ModelStore, PlatformCapabilities};
 use fret_ui::declarative;
 use fret_ui::element::{
@@ -47,6 +47,9 @@ const DOCKING_ARBITRATION_SPLIT_HANDLE_ANCHOR_SIZE: Px = Px(12.0);
 
 const DEV_STATE_DOCKING_LAYOUT_KEY: &str = "docking_arbitration.layout";
 const CMD_DOCK_ARB_RESET_DEFAULT_LAYOUT: &str = "docking_arbitration_demo.reset_default_layout";
+const CMD_DOCK_ARB_CLOSE_VIEWPORT_LEFT: &str = "docking_arbitration_demo.close_viewport_left";
+const CMD_DOCK_ARB_CLOSE_VIEWPORT_RIGHT: &str = "docking_arbitration_demo.close_viewport_right";
+const CMD_DOCK_ARB_CLOSE_CONTROLS: &str = "docking_arbitration_demo.close_controls";
 const PANEL_KIND_VIEWPORT_LEFT: &str = "demo.viewport.left";
 const PANEL_KIND_VIEWPORT_RIGHT: &str = "demo.viewport.right";
 const PANEL_KIND_VIEWPORT_EXTRA: &str = "demo.viewport.extra";
@@ -333,7 +336,7 @@ fn dock_panel_debug_name(panel: &fret_core::PanelKey) -> String {
     }
 }
 
-fn render_viewport_panel_root(cx: &mut ElementContext<'_, App>, test_id: Arc<str>) -> AnyElement {
+fn render_viewport_panel_root(cx: &mut ElementContext<'_>, test_id: Arc<str>) -> AnyElement {
     let mut layout = fret_ui::element::LayoutStyle::default();
     layout.size.width = fret_ui::element::Length::Fill;
     layout.size.height = fret_ui::element::Length::Fill;
@@ -549,7 +552,7 @@ fn docking_arbitration_anchor_placeholder_rect(kind: DockingArbitrationAnchorKin
 }
 
 fn docking_arbitration_diagnostic_anchor(
-    cx: &mut ElementContext<'_, App>,
+    cx: &mut ElementContext<'_>,
     bounds: Rect,
     spec: DockingArbitrationAnchorSpec,
 ) -> AnyElement {
@@ -570,7 +573,7 @@ fn docking_arbitration_diagnostic_anchor(
 }
 
 fn docking_arbitration_layout_harness_surface(
-    cx: &mut fret_ui::managed_surface::ManagedSurfaceLayoutCx<'_, '_, App>,
+    cx: &mut fret_ui::managed_surface::ManagedSurfaceLayoutCx<'_, '_>,
     window: AppWindowId,
 ) {
     let children = cx.children().to_vec();
@@ -676,10 +679,15 @@ fn docking_arbitration_layout_harness_surface(
     let bounds = cx.bounds();
     let _ = cx.layout_child(dock_space, bounds);
 
-    let docking_interaction_settings = cx
-        .app()
-        .global::<fret_runtime::DockingInteractionSettings>()
-        .copied()
+    let app = cx.app();
+    let docking_interaction_settings = app
+        .read_optional_resource(
+            app.app_scope(),
+            fret_runtime::ui_resources::DOCKING_INTERACTION_SETTINGS,
+            |settings| *settings,
+        )
+        .ok()
+        .flatten()
         .unwrap_or_default();
     let split_handle_gap = docking_interaction_settings.split_handle_gap;
 
@@ -1417,9 +1425,14 @@ impl DockingArbitrationControls {
 
     fn toggle_drop_mask_disallow_left_edge(
         &self,
-        host: &mut dyn fret_ui::action::UiActionHost,
+        action_cx: &mut fret_ui::action::ActionCx<'_>,
     ) -> bool {
-        self.toggle_drop_mask_disallow_left_edge_in(host.models_mut())
+        action_cx
+            .update_model(&self.drop_mask_disallow_left_edge, |value| {
+                *value = !*value;
+                *value
+            })
+            .unwrap_or(false)
     }
 
     fn toggle_drop_mask_disallow_left_edge_in(&self, models: &mut ModelStore) -> bool {
@@ -1431,11 +1444,11 @@ impl DockingArbitrationControls {
             .unwrap_or(false)
     }
 
-    fn set_last_viewport_input(&self, app: &mut App, input: impl Into<Arc<str>>) -> bool {
+    fn set_last_viewport_input(&self, app: &mut Application, input: impl Into<Arc<str>>) -> bool {
         self.set_arc_str_model_in(app.models_mut(), &self.last_viewport_input, input)
     }
 
-    fn set_synth_pointer_debug(&self, app: &mut App, debug: impl Into<Arc<str>>) -> bool {
+    fn set_synth_pointer_debug(&self, app: &mut Application, debug: impl Into<Arc<str>>) -> bool {
         self.set_arc_str_model_in(app.models_mut(), &self.synth_pointer_debug, debug)
     }
 
@@ -1454,10 +1467,7 @@ impl DockingArbitrationControls {
             .unwrap_or(false)
     }
 
-    fn render_snapshot(
-        &self,
-        cx: &mut ElementContext<'_, App>,
-    ) -> DockingArbitrationControlsSnapshot {
+    fn render_snapshot(&self, cx: &mut ElementContext<'_>) -> DockingArbitrationControlsSnapshot {
         cx.observe_model(&self.popover_open, Invalidation::Layout);
         cx.observe_model(&self.dialog_open, Invalidation::Layout);
         cx.observe_model(&self.drop_mask_disallow_left_edge, Invalidation::Layout);
@@ -1515,10 +1525,7 @@ impl DockingArbitrationUiDebugSnapshotService {
     }
 }
 
-fn render_controls_panel(
-    cx: &mut ElementContext<'_, App>,
-    window: AppWindowId,
-) -> Option<AnyElement> {
+fn render_controls_panel(cx: &mut ElementContext<'_>, window: AppWindowId) -> Option<AnyElement> {
     let controls = cx
         .app
         .global::<DockingArbitrationControlsService>()
@@ -1622,10 +1629,9 @@ fn render_controls_panel(
                                 shadcn::Button::new("Trigger toast (Sonner)")
                                     .variant(shadcn::ButtonVariant::Secondary)
                                     .test_id("dock-arb-sonner-trigger")
-                                    .on_activate(Arc::new(move |host, action_cx, _reason| {
-                                        sonner_for_dialog.toast(
-                                            host,
-                                            action_cx.window,
+                                    .on_activate(Arc::new(move |action_cx, _reason| {
+                                        sonner_for_dialog.toast_action(
+                                            action_cx,
                                             shadcn::ToastRequest::new("Toast while modal is open")
                                                 .duration(None)
                                                 .test_id("dock-arb-sonner-toast"),
@@ -1821,16 +1827,8 @@ fn render_controls_panel(
 	                                                shadcn::Button::new("Close viewport left (panel)")
 	                                                    .variant(shadcn::ButtonVariant::Outline)
 	                                                    .test_id("dock-arb-close-viewport-left")
-	                                                    .on_activate(Arc::new(
-	                                                        move |host, action_cx, _reason| {
-	                                                            host.push_effect(Effect::Dock(
-	                                                                fret_core::DockOp::ClosePanel {
-	                                                                    window: action_cx.window,
-	                                                                    panel: viewport_left_panel_key(),
-	                                                                },
-	                                                            ));
-	                                                            host.request_redraw(action_cx.window);
-	                                                        },
+	                                                    .on_click(CommandId::new(
+	                                                        CMD_DOCK_ARB_CLOSE_VIEWPORT_LEFT,
 	                                                    ))
 	                                                    .into_element(cx)
 	                                            }),
@@ -1840,16 +1838,8 @@ fn render_controls_panel(
 	                                                )
 	                                                .variant(shadcn::ButtonVariant::Outline)
 	                                                .test_id("dock-arb-close-viewport-right")
-	                                                .on_activate(Arc::new(
-	                                                    move |host, action_cx, _reason| {
-	                                                        host.push_effect(Effect::Dock(
-	                                                            fret_core::DockOp::ClosePanel {
-	                                                                window: action_cx.window,
-	                                                                panel: viewport_right_panel_key(),
-	                                                            },
-	                                                        ));
-	                                                        host.request_redraw(action_cx.window);
-	                                                    },
+	                                                .on_click(CommandId::new(
+	                                                    CMD_DOCK_ARB_CLOSE_VIEWPORT_RIGHT,
 	                                                ))
 	                                                .into_element(cx)
 	                                            }),
@@ -1857,16 +1847,8 @@ fn render_controls_panel(
 	                                                shadcn::Button::new("Close controls (panel)")
 	                                                    .variant(shadcn::ButtonVariant::Outline)
 	                                                    .test_id("dock-arb-close-controls")
-	                                                    .on_activate(Arc::new(
-	                                                        move |host, action_cx, _reason| {
-	                                                            host.push_effect(Effect::Dock(
-	                                                                fret_core::DockOp::ClosePanel {
-	                                                                    window: action_cx.window,
-	                                                                    panel: controls_panel_key(),
-	                                                                },
-	                                                            ));
-	                                                            host.request_redraw(action_cx.window);
-	                                                        },
+	                                                    .on_click(CommandId::new(
+	                                                        CMD_DOCK_ARB_CLOSE_CONTROLS,
 	                                                    ))
 	                                                    .into_element(cx)
 	                                            }),
@@ -1876,10 +1858,10 @@ fn render_controls_panel(
 	                                                )
 	                                                .variant(shadcn::ButtonVariant::Outline)
                                                     .test_id("dock-arb-toggle-drop-mask-left-edge")
-                                                    .on_activate(Arc::new(
-                                                        move |host, _action_cx, _reason| {
-                                                            let next = controls
-                                                                .toggle_drop_mask_disallow_left_edge(host);
+	                                                    .on_activate(Arc::new(
+	                                                        move |action_cx, _reason| {
+	                                                            let next = controls
+	                                                                .toggle_drop_mask_disallow_left_edge(action_cx);
                                                             disallow_left_flag
                                                                 .store(next, Ordering::Relaxed);
 	                                                    },
@@ -1991,10 +1973,10 @@ fn render_controls_panel(
 
 struct DockingArbitrationPanelRegistry;
 
-impl DockPanelElementRegistry<App> for DockingArbitrationPanelRegistry {
+impl DockPanelElementRegistry for DockingArbitrationPanelRegistry {
     fn render_panel(
         &self,
-        cx: &mut ElementContext<'_, App>,
+        cx: &mut ElementContext<'_>,
         window: AppWindowId,
         panel: &fret_core::PanelKey,
     ) -> Option<AnyElement> {
@@ -2060,7 +2042,7 @@ impl DockViewportOverlayHooks for DemoViewportOverlayHooks {
 }
 
 struct DockingArbitrationWindowState {
-    ui: UiTree<App>,
+    ui: UiTree,
     root: Option<fret_core::NodeId>,
     dock_space: Option<fret_core::NodeId>,
 }
@@ -2135,7 +2117,7 @@ impl DockingArbitrationDriver {
     const DOCK_LAYOUT_PATH: &'static str = ".fret/layout.json";
     const MAIN_LOGICAL_WINDOW_ID: &'static str = "main";
 
-    fn sync_dev_state_models(&self, app: &mut App) {
+    fn sync_dev_state_models(&self, app: &mut Application) {
         let mut windows: Vec<(AppWindowId, String)> = self
             .logical_windows
             .iter()
@@ -2150,7 +2132,7 @@ impl DockingArbitrationDriver {
         });
     }
 
-    fn mark_dev_state_export_ready(app: &mut App) {
+    fn mark_dev_state_export_ready(app: &mut Application) {
         app.with_global_mut_untracked(DockingArbitrationDevStateGate::default, |gate, _app| {
             gate.export_ready = true;
         });
@@ -2190,7 +2172,11 @@ impl DockingArbitrationDriver {
         }
     }
 
-    fn synth_pointer_mut(&mut self, app: &App, window: AppWindowId) -> &mut SynthPointerState {
+    fn synth_pointer_mut(
+        &mut self,
+        app: &Application,
+        window: AppWindowId,
+    ) -> &mut SynthPointerState {
         let st = match self.synth_pointers.entry(window) {
             std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
             std::collections::hash_map::Entry::Vacant(entry) => {
@@ -2210,7 +2196,7 @@ impl DockingArbitrationDriver {
         st
     }
 
-    fn update_synth_debug(app: &mut App, window: AppWindowId, synth: &SynthPointerState) {
+    fn update_synth_debug(app: &mut Application, window: AppWindowId, synth: &SynthPointerState) {
         let Some(controls) = app
             .global::<DockingArbitrationControlsService>()
             .and_then(|svc| svc.get(window))
@@ -2242,8 +2228,8 @@ impl DockingArbitrationDriver {
     }
 
     fn dispatch_synth_pointer_move(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn UiServices,
         window: AppWindowId,
         synth: &SynthPointerState,
@@ -2271,8 +2257,8 @@ impl DockingArbitrationDriver {
     }
 
     fn dispatch_synth_pointer_button(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn UiServices,
         window: AppWindowId,
         synth: &SynthPointerState,
@@ -2307,8 +2293,8 @@ impl DockingArbitrationDriver {
     }
 
     fn dispatch_synth_mouse_button(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn UiServices,
         window: AppWindowId,
         synth: &SynthPointerState,
@@ -2344,8 +2330,8 @@ impl DockingArbitrationDriver {
     }
 
     fn dispatch_synth_mouse_wheel(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn UiServices,
         window: AppWindowId,
         synth: &SynthPointerState,
@@ -2386,10 +2372,10 @@ impl DockingArbitrationDriver {
         }
     }
 
-    fn build_ui(app: &mut App, window: AppWindowId) -> DockingArbitrationWindowState {
+    fn build_ui(app: &mut Application, window: AppWindowId) -> DockingArbitrationWindowState {
         let controls = DockingArbitrationControls::new(app.models_mut());
 
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         ui.set_view_cache_enabled(std::env::var_os("FRET_EXAMPLES_VIEW_CACHE").is_some());
 
@@ -2407,7 +2393,7 @@ impl DockingArbitrationDriver {
         }
     }
 
-    fn ensure_dock_graph(&mut self, app: &mut App, window: AppWindowId) {
+    fn ensure_dock_graph(&mut self, app: &mut Application, window: AppWindowId) {
         use fret_core::{DockNode, PanelKey};
 
         let diag_enabled = app
@@ -2595,7 +2581,7 @@ impl DockingArbitrationDriver {
         });
     }
 
-    fn reset_default_layout(&mut self, app: &mut App) {
+    fn reset_default_layout(&mut self, app: &mut Application) {
         let Some(main_window) = self.main_window else {
             return;
         };
@@ -2630,7 +2616,7 @@ impl DockingArbitrationDriver {
         DevStateHooks::export_all(app);
     }
 
-    fn apply_layout_if_ready(&mut self, app: &mut App) {
+    fn apply_layout_if_ready(&mut self, app: &mut Application) {
         let Some(main_window) = self.main_window else {
             return;
         };
@@ -2669,7 +2655,7 @@ impl DockingArbitrationDriver {
         app.request_redraw(main_window);
     }
 
-    fn try_restore_layout_on_init(&mut self, app: &mut App, main_window: AppWindowId) {
+    fn try_restore_layout_on_init(&mut self, app: &mut Application, main_window: AppWindowId) {
         if self.pending_layout.is_none()
             && self.layout_preset == DockingArbitrationLayoutPreset::Default
             && !diag_enabled_env()
@@ -2743,7 +2729,7 @@ impl DockingArbitrationDriver {
         self.apply_layout_if_ready(app);
     }
 
-    fn save_layout_on_exit(&mut self, app: &mut App) {
+    fn save_layout_on_exit(&mut self, app: &mut Application) {
         let Some(main_window) = self.main_window else {
             return;
         };
@@ -2797,7 +2783,7 @@ impl DockingArbitrationDriver {
 
     fn render_dock(
         &mut self,
-        app: &mut App,
+        app: &mut Application,
         services: &mut dyn UiServices,
         window: AppWindowId,
         state: &mut DockingArbitrationWindowState,
@@ -2887,7 +2873,7 @@ impl DockingArbitrationDriver {
     }
 }
 
-fn init(driver: &mut DockingArbitrationDriver, app: &mut App, main_window: AppWindowId) {
+fn init(driver: &mut DockingArbitrationDriver, app: &mut Application, main_window: AppWindowId) {
     driver.main_window = Some(main_window);
     let surface = DockSurface::new(main_window);
     let policy_flags = app
@@ -2929,7 +2915,7 @@ fn init(driver: &mut DockingArbitrationDriver, app: &mut App, main_window: AppWi
 
 fn create_window_state(
     driver: &mut DockingArbitrationDriver,
-    app: &mut App,
+    app: &mut Application,
     window: AppWindowId,
 ) -> DockingArbitrationWindowState {
     DockingArbitrationDriver::build_ui(app, window)
@@ -2990,8 +2976,8 @@ fn handle_command(
     let WinitCommandContext {
         app,
         services,
+        window,
         state,
-        ..
     } = context;
     if state.ui.dispatch_command(app, services, &command) {
         return;
@@ -2999,6 +2985,21 @@ fn handle_command(
 
     if command.as_str() == CMD_DOCK_ARB_RESET_DEFAULT_LAYOUT {
         driver.reset_default_layout(app);
+        return;
+    }
+
+    let panel = match command.as_str() {
+        CMD_DOCK_ARB_CLOSE_VIEWPORT_LEFT => Some(viewport_left_panel_key()),
+        CMD_DOCK_ARB_CLOSE_VIEWPORT_RIGHT => Some(viewport_right_panel_key()),
+        CMD_DOCK_ARB_CLOSE_CONTROLS => Some(controls_panel_key()),
+        _ => None,
+    };
+    if let Some(panel) = panel {
+        app.push_effect(Effect::Dock(fret_core::DockOp::ClosePanel {
+            window,
+            panel,
+        }));
+        app.request_redraw(window);
     }
 }
 
@@ -3281,7 +3282,11 @@ fn handle_event(
     }
 }
 
-fn viewport_input(driver: &mut DockingArbitrationDriver, app: &mut App, event: ViewportInputEvent) {
+fn viewport_input(
+    driver: &mut DockingArbitrationDriver,
+    app: &mut Application,
+    event: ViewportInputEvent,
+) {
     app.with_global_mut_untracked(UiDiagnosticsService::default, |svc, _app| {
         svc.record_viewport_input(event.clone());
     });
@@ -3326,7 +3331,7 @@ fn viewport_input(driver: &mut DockingArbitrationDriver, app: &mut App, event: V
     }
 }
 
-fn dock_op(driver: &mut DockingArbitrationDriver, app: &mut App, op: fret_core::DockOp) {
+fn dock_op(driver: &mut DockingArbitrationDriver, app: &mut Application, op: fret_core::DockOp) {
     let changed = driver
         .dock_surface
         .map(|surface| surface.host_lifecycle().on_dock_op(app, op))
@@ -3524,7 +3529,7 @@ fn render(
 
 fn window_create_spec(
     driver: &mut DockingArbitrationDriver,
-    app: &mut App,
+    app: &mut Application,
     request: &fret_app::CreateWindowRequest,
 ) -> Option<WindowCreateSpec> {
     match &request.kind {
@@ -3557,7 +3562,7 @@ fn window_create_spec(
 
 fn window_created(
     driver: &mut DockingArbitrationDriver,
-    app: &mut App,
+    app: &mut Application,
     request: &fret_app::CreateWindowRequest,
     new_window: AppWindowId,
 ) {
@@ -3595,7 +3600,7 @@ fn window_created(
 
 fn before_close_window(
     driver: &mut DockingArbitrationDriver,
-    app: &mut App,
+    app: &mut Application,
     window: AppWindowId,
 ) -> bool {
     if Some(window) == driver.main_window {
@@ -3617,102 +3622,23 @@ fn before_close_window(
     true
 }
 
-fn semantics_snapshot(
-    driver: &mut DockingArbitrationDriver,
-    app: &mut App,
-    window: AppWindowId,
-    state: &mut DockingArbitrationWindowState,
-) -> Option<Arc<fret_core::SemanticsSnapshot>> {
-    state.ui.semantics_snapshot_arc()
-}
-
-fn accessibility_focus(
+fn published_semantics_snapshot(
     _driver: &mut DockingArbitrationDriver,
-    app: &mut App,
+    _app: &mut Application,
     _window: AppWindowId,
     state: &mut DockingArbitrationWindowState,
-    target: fret_core::NodeId,
-) {
-    fret_ui_app::accessibility_actions::focus(&mut state.ui, app, target);
+) -> Option<fret_core::PublishedSemanticsSnapshot> {
+    state.ui.request_semantics_snapshot_if_dirty();
+    state.ui.published_semantics_snapshot().cloned()
 }
 
-fn accessibility_invoke(
-    driver: &mut DockingArbitrationDriver,
-    app: &mut App,
-    services: &mut dyn UiServices,
-    window: AppWindowId,
+fn accessibility_action(
+    _driver: &mut DockingArbitrationDriver,
+    app: &mut Application,
     state: &mut DockingArbitrationWindowState,
-    target: fret_core::NodeId,
-) {
-    fret_ui_app::accessibility_actions::invoke(&mut state.ui, app, services, target);
-}
-
-fn accessibility_set_value_text(
-    driver: &mut DockingArbitrationDriver,
-    app: &mut App,
-    services: &mut dyn UiServices,
-    window: AppWindowId,
-    state: &mut DockingArbitrationWindowState,
-    target: fret_core::NodeId,
-    value: &str,
-) {
-    fret_ui_app::accessibility_actions::set_value_text(&mut state.ui, app, services, target, value);
-}
-
-fn accessibility_set_value_numeric(
-    driver: &mut DockingArbitrationDriver,
-    app: &mut App,
-    services: &mut dyn UiServices,
-    window: AppWindowId,
-    state: &mut DockingArbitrationWindowState,
-    target: fret_core::NodeId,
-    value: f64,
-) {
-    fret_ui_app::accessibility_actions::set_value_numeric(
-        &mut state.ui,
-        app,
-        services,
-        target,
-        value,
-    );
-}
-
-fn accessibility_set_text_selection(
-    driver: &mut DockingArbitrationDriver,
-    app: &mut App,
-    services: &mut dyn UiServices,
-    window: AppWindowId,
-    state: &mut DockingArbitrationWindowState,
-    target: fret_core::NodeId,
-    anchor: u32,
-    focus: u32,
-) {
-    fret_ui_app::accessibility_actions::set_text_selection(
-        &mut state.ui,
-        app,
-        services,
-        target,
-        anchor,
-        focus,
-    );
-}
-
-fn accessibility_replace_selected_text(
-    driver: &mut DockingArbitrationDriver,
-    app: &mut App,
-    services: &mut dyn UiServices,
-    window: AppWindowId,
-    state: &mut DockingArbitrationWindowState,
-    target: fret_core::NodeId,
-    value: &str,
-) {
-    fret_ui_app::accessibility_actions::replace_selected_text(
-        &mut state.ui,
-        app,
-        services,
-        target,
-        value,
-    );
+    request: fret_core::SemanticsActionRequest,
+) -> fret_core::SemanticsActionOutcome {
+    state.ui.dispatch_accessibility_action(app, request)
 }
 
 fn configure_fn_driver_hooks(
@@ -3727,13 +3653,8 @@ fn configure_fn_driver_hooks(
     hooks.window_create_spec = Some(window_create_spec);
     hooks.window_created = Some(window_created);
     hooks.before_close_window = Some(before_close_window);
-    hooks.semantics_snapshot = Some(semantics_snapshot);
-    hooks.accessibility_focus = Some(accessibility_focus);
-    hooks.accessibility_invoke = Some(accessibility_invoke);
-    hooks.accessibility_set_value_text = Some(accessibility_set_value_text);
-    hooks.accessibility_set_value_numeric = Some(accessibility_set_value_numeric);
-    hooks.accessibility_set_text_selection = Some(accessibility_set_text_selection);
-    hooks.accessibility_replace_selected_text = Some(accessibility_replace_selected_text);
+    hooks.published_semantics_snapshot = Some(published_semantics_snapshot);
+    hooks.accessibility_action = Some(accessibility_action);
 }
 
 fn build_fn_driver(
@@ -3764,7 +3685,7 @@ pub fn run() -> anyhow::Result<()> {
         )
         .try_init();
 
-    let mut app = App::new();
+    let mut app = Application::new();
 
     let policy_flags = DockingArbitrationPolicyFlags::new();
     app.set_global(policy_flags);
@@ -3919,39 +3840,9 @@ fn diag_enabled_env() -> bool {
 mod tests {
     use super::*;
 
-    struct DockingArbitrationTestActionHost<'a> {
-        app: &'a mut App,
-    }
-
-    impl fret_ui::action::UiActionHost for DockingArbitrationTestActionHost<'_> {
-        fn models_mut(&mut self) -> &mut ModelStore {
-            self.app.models_mut()
-        }
-
-        fn push_effect(&mut self, effect: Effect) {
-            self.app.push_effect(effect);
-        }
-
-        fn request_redraw(&mut self, window: AppWindowId) {
-            self.app.request_redraw(window);
-        }
-
-        fn next_timer_token(&mut self) -> fret_runtime::TimerToken {
-            self.app.next_timer_token()
-        }
-
-        fn next_clipboard_token(&mut self) -> fret_runtime::ClipboardToken {
-            self.app.next_clipboard_token()
-        }
-
-        fn next_share_sheet_token(&mut self) -> fret_runtime::ShareSheetToken {
-            self.app.next_share_sheet_token()
-        }
-    }
-
     #[test]
     fn docking_arbitration_reset_default_layout_closes_aux_windows_and_rebuilds_default_graph() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let main_window = AppWindowId::from(KeyData::from_ffi(1));
         let aux_window = AppWindowId::from(KeyData::from_ffi(2));
         let mut driver = DockingArbitrationDriver {
@@ -4022,7 +3913,7 @@ mod tests {
 
     #[test]
     fn docking_arbitration_controls_service_preserves_diagnostic_state_transitions() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let window = AppWindowId::default();
         let _state = DockingArbitrationDriver::build_ui(&mut app, window);
         let controls = app
@@ -4031,20 +3922,14 @@ mod tests {
             .cloned()
             .expect("build_ui should register docking arbitration controls");
 
-        {
-            let mut host = DockingArbitrationTestActionHost { app: &mut app };
-            assert!(controls.toggle_drop_mask_disallow_left_edge(&mut host));
-        }
+        assert!(controls.toggle_drop_mask_disallow_left_edge_in(app.models_mut()));
         assert_eq!(
             app.models()
                 .get_copied(&controls.drop_mask_disallow_left_edge),
             Some(true)
         );
 
-        {
-            let mut host = DockingArbitrationTestActionHost { app: &mut app };
-            assert!(!controls.toggle_drop_mask_disallow_left_edge(&mut host));
-        }
+        assert!(!controls.toggle_drop_mask_disallow_left_edge_in(app.models_mut()));
         assert_eq!(
             app.models()
                 .get_copied(&controls.drop_mask_disallow_left_edge),

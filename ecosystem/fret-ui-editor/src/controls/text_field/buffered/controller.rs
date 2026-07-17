@@ -1,8 +1,8 @@
 use std::sync::{Arc, Mutex};
 
-use fret_runtime::{CommandId, Model};
-use fret_ui::action::{ActionCx, UiActionHost};
-use fret_ui::{ElementContextAccess, Invalidation, UiHost};
+use fret_runtime::{Application, CommandId, Model};
+use fret_ui::action::ActionCx;
+use fret_ui::{ElementContextAccess, Invalidation};
 
 use super::{
     BufferedTextFieldState, cancel_buffered_text_field_from_controller,
@@ -59,14 +59,14 @@ impl TextFieldDraftController {
     /// Read the current draft outside declarative rendering.
     ///
     /// Render code should use [`Self::snapshot_in`] so model changes invalidate the owning view.
-    pub fn snapshot(&self, host: &impl fret_runtime::ModelHost) -> TextFieldDraftSnapshot {
+    pub fn snapshot(&self, app: &Application) -> TextFieldDraftSnapshot {
         let binding = self.bound_binding();
         let Some(binding) = binding else {
             return TextFieldDraftSnapshot::Unbound;
         };
 
-        let committed = host.models().get_cloned(&binding.model).unwrap_or_default();
-        let draft = host
+        let committed = app.models().get_cloned(&binding.model).unwrap_or_default();
+        let draft = app
             .models()
             .get_cloned(&binding.draft)
             .unwrap_or_else(|| committed.clone());
@@ -75,14 +75,13 @@ impl TextFieldDraftController {
 
     /// Read the current draft through the declarative context so view-cache invalidation tracks
     /// both the committed value and the private draft model.
-    pub fn snapshot_in<'a, H, Cx>(
+    pub fn snapshot_in<'a, Cx>(
         &self,
         cx: &mut Cx,
         invalidation: Invalidation,
     ) -> TextFieldDraftSnapshot
     where
-        H: UiHost + 'a,
-        Cx: ElementContextAccess<'a, H>,
+        Cx: ElementContextAccess<'a>,
     {
         let Some(binding) = self.bound_binding() else {
             return TextFieldDraftSnapshot::Unbound;
@@ -99,14 +98,13 @@ impl TextFieldDraftController {
         binding.snapshot(committed, draft)
     }
 
-    pub fn commit(&self, host: &mut dyn UiActionHost, action_cx: ActionCx) -> bool {
+    pub fn commit(&self, host: &mut ActionCx<'_>) -> bool {
         let Some(binding) = self.bound_binding() else {
             return false;
         };
 
         commit_buffered_text_field_from_controller(
             host,
-            action_cx,
             &binding.model,
             &binding.draft,
             &binding.buffered_state,
@@ -114,14 +112,13 @@ impl TextFieldDraftController {
         )
     }
 
-    pub fn commit_if_dirty(&self, host: &mut dyn UiActionHost, action_cx: ActionCx) -> bool {
+    pub fn commit_if_dirty(&self, host: &mut ActionCx<'_>) -> bool {
         let Some(binding) = self.bound_binding() else {
             return false;
         };
 
         commit_buffered_text_field_from_controller_if_dirty(
             host,
-            action_cx,
             &binding.model,
             &binding.draft,
             &binding.buffered_state,
@@ -129,28 +126,26 @@ impl TextFieldDraftController {
         )
     }
 
-    pub fn discard(&self, host: &mut dyn UiActionHost, action_cx: ActionCx) -> bool {
+    pub fn discard(&self, host: &mut ActionCx<'_>) -> bool {
         let Some(binding) = self.bound_binding() else {
             return false;
         };
 
         cancel_buffered_text_field_from_controller(
             host,
-            action_cx,
             &binding.model,
             &binding.draft,
             &binding.buffered_state,
         )
     }
 
-    pub fn discard_if_dirty(&self, host: &mut dyn UiActionHost, action_cx: ActionCx) -> bool {
+    pub fn discard_if_dirty(&self, host: &mut ActionCx<'_>) -> bool {
         let Some(binding) = self.bound_binding() else {
             return false;
         };
 
         cancel_buffered_text_field_from_controller_if_dirty(
             host,
-            action_cx,
             &binding.model,
             &binding.draft,
             &binding.buffered_state,

@@ -1,12 +1,12 @@
-use fret_app::App;
 use fret_core::AppWindowId;
+use fret_runtime::Application;
 use fret_runtime::{FrameId, TickId};
 
 use super::WinitAppDriver;
 use super::window_redraw_text_diagnostics::WindowRedrawTextDiagnosticsMode;
 
 pub(super) struct WindowRedrawPostRenderDiagnosticsInput<'a, D: WinitAppDriver> {
-    pub(super) app: &'a mut App,
+    pub(super) app: &'a mut Application,
     pub(super) driver: &'a mut D,
     pub(super) renderer: &'a mut fret_render::Renderer,
     pub(super) context: &'a fret_render::WgpuContext,

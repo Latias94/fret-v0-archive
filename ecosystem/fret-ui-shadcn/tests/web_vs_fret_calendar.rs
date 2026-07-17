@@ -1,9 +1,9 @@
-use fret_app::App;
 use fret_core::{
     AppWindowId, Event, FrameId, Modifiers, MouseButtons, NodeId, Point, PointerEvent, PointerId,
     PointerType, Px, Rect, SemanticsRole, Size as CoreSize,
 };
 use fret_core::{Scene, SceneOp, Transform2D};
+use fret_runtime::Application;
 use fret_runtime::Model;
 use fret_ui::Theme;
 use fret_ui::tree::UiTree;
@@ -39,10 +39,10 @@ use shadow_insets::{assert_shadow_insets_match, fret_drop_shadow_insets_candidat
 fn run_fret_root_with_ui_and_services(
     bounds: Rect,
     services: &mut dyn fret_core::UiServices,
-    f: impl FnOnce(&mut fret_ui::ElementContext<'_, App>) -> Vec<fret_ui::element::AnyElement>,
-) -> (UiTree<App>, fret_core::SemanticsSnapshot, NodeId) {
+    f: impl FnOnce(&mut fret_ui::ElementContext<'_>) -> Vec<fret_ui::element::AnyElement>,
+) -> (UiTree, fret_core::SemanticsSnapshot, NodeId) {
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
 
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
         &mut app,
@@ -50,7 +50,7 @@ fn run_fret_root_with_ui_and_services(
         fret_ui_shadcn::facade::themes::ShadcnColorScheme::Light,
     );
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let root = fret_ui::declarative::render_root(
@@ -76,18 +76,18 @@ fn run_fret_root_with_ui_and_services(
 
 fn render_calendar_in_bounds(
     bounds: Rect,
-    f: impl FnOnce(&mut fret_ui::ElementContext<'_, App>) -> Vec<fret_ui::element::AnyElement>,
-) -> (UiTree<App>, fret_core::SemanticsSnapshot, NodeId) {
+    f: impl FnOnce(&mut fret_ui::ElementContext<'_>) -> Vec<fret_ui::element::AnyElement>,
+) -> (UiTree, fret_core::SemanticsSnapshot, NodeId) {
     let mut services = StyleAwareServices::default();
     run_fret_root_with_ui_and_services(bounds, &mut services, f)
 }
 
 fn render_calendar_in_bounds_with_scene(
     bounds: Rect,
-    f: impl FnOnce(&mut fret_ui::ElementContext<'_, App>) -> Vec<fret_ui::element::AnyElement>,
+    f: impl FnOnce(&mut fret_ui::ElementContext<'_>) -> Vec<fret_ui::element::AnyElement>,
 ) -> (fret_core::SemanticsSnapshot, Scene) {
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
 
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
         &mut app,
@@ -95,7 +95,7 @@ fn render_calendar_in_bounds_with_scene(
         fret_ui_shadcn::facade::themes::ShadcnColorScheme::Light,
     );
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = StyleAwareServices::default();
 
@@ -126,10 +126,10 @@ fn render_calendar_in_bounds_with_scene(
 fn render_calendar_in_bounds_with_scene_and_scheme(
     bounds: Rect,
     scheme: fret_ui_shadcn::facade::themes::ShadcnColorScheme,
-    f: impl FnOnce(&mut fret_ui::ElementContext<'_, App>) -> Vec<fret_ui::element::AnyElement>,
+    f: impl FnOnce(&mut fret_ui::ElementContext<'_>) -> Vec<fret_ui::element::AnyElement>,
 ) -> (fret_core::SemanticsSnapshot, Scene) {
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
 
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
         &mut app,
@@ -137,7 +137,7 @@ fn render_calendar_in_bounds_with_scene_and_scheme(
         scheme,
     );
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = StyleAwareServices::default();
 
@@ -841,7 +841,7 @@ struct CalendarHoverChromeConfig {
 }
 
 fn render_calendar_chrome_from_config(
-    cx: &mut fret_ui::ElementContext<'_, App>,
+    cx: &mut fret_ui::ElementContext<'_>,
     config: CalendarChromeConfig,
 ) -> Vec<fret_ui::element::AnyElement> {
     use fret_ui_headless::calendar::CalendarMonth;
@@ -898,7 +898,7 @@ fn render_calendar_chrome_from_config(
 }
 
 fn render_calendar_hover_chrome_from_config(
-    cx: &mut fret_ui::ElementContext<'_, App>,
+    cx: &mut fret_ui::ElementContext<'_>,
     config: CalendarHoverChromeConfig,
 ) -> Vec<fret_ui::element::AnyElement> {
     use fret_ui_headless::calendar::{CalendarMonth, DateRangeSelection};
@@ -3292,14 +3292,14 @@ fn assert_calendar_hover_day_background_matches_web(
     };
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
         &mut app,
         fret_ui_shadcn::facade::themes::ShadcnBaseColor::Neutral,
         fret_ui_shadcn::facade::themes::ShadcnColorScheme::Light,
     );
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = StyleAwareServices::default();
 
@@ -3990,7 +3990,7 @@ fn render_calendar_root_background_in_popover_scope(
     use fret_ui_kit::{ChromeRefinement, LayoutRefinement, LengthRefinement, Space};
 
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
 
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
         &mut app,
@@ -4007,13 +4007,13 @@ fn render_calendar_root_background_in_popover_scope(
         std::rc::Rc::new(std::cell::Cell::new(None));
     let calendar_bg_for_render = calendar_bg.clone();
 
-    let render = move |cx: &mut fret_ui::ElementContext<'_, App>| {
+    let render = move |cx: &mut fret_ui::ElementContext<'_>| {
         let calendar_bg = calendar_bg_for_render.clone();
         let open = open.clone();
         let month_model = month_model.clone();
         let selected = selected.clone();
 
-        let content = move |cx: &mut fret_ui::ElementContext<'_, App>| {
+        let content = move |cx: &mut fret_ui::ElementContext<'_>| {
             let mut calendar = shadcn::Calendar::new(month_model.clone(), selected.clone())
                 .week_start(week_start)
                 .show_outside_days(show_outside_days)
@@ -4066,7 +4066,7 @@ fn render_calendar_root_background_in_popover_scope(
         ]
     };
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = StyleAwareServices::default();
 

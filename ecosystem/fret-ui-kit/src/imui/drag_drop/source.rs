@@ -1,18 +1,12 @@
 use std::any::Any;
 use std::rc::Rc;
 
-use fret_ui::UiHost;
-
 use super::super::{DragSourceOptions, DragSourceResponse, ResponseExt, UiWriterImUiFacadeExt};
 use super::store::{prune_store, source_response_for, store_model_for};
 
 mod hooks;
 
-pub(in crate::imui) fn drag_source_with_options<
-    H: UiHost,
-    W: UiWriterImUiFacadeExt<H> + ?Sized,
-    T: Any,
->(
+pub(in crate::imui) fn drag_source_with_options<H, W: UiWriterImUiFacadeExt<H> + ?Sized, T: Any>(
     ui: &mut W,
     trigger: ResponseExt,
     payload: T,

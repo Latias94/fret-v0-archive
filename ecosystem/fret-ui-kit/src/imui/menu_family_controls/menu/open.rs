@@ -1,14 +1,14 @@
 use std::sync::Arc;
 
 use fret_core::Rect;
-use fret_ui::{GlobalElementId, UiHost};
+use fret_ui::GlobalElementId;
 
 use crate::imui::UiWriterImUiFacadeExt;
 
 use super::super::menu_state::{self, BeginMenuState};
 
 pub(in crate::imui::menu_family_controls) fn open_begin_menu_popup_if_requested<
-    H: UiHost,
+    H,
     W: UiWriterImUiFacadeExt<H> + ?Sized,
 >(
     ui: &mut W,

@@ -1,10 +1,10 @@
 use super::*;
 
 pub(super) fn pending_nonrepeating_timer_tokens_after(
-    app: &TestHost,
+    app: &mut Application,
     after: std::time::Duration,
 ) -> Vec<TimerToken> {
-    app.effects
+    peek_effects(app)
         .iter()
         .filter_map(|effect| match effect {
             Effect::SetTimer {

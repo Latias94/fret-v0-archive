@@ -1,9 +1,9 @@
 use super::*;
 use std::any::{Any, TypeId};
 
-impl<H: UiHost> UiTree<H> {
+impl UiTree {
     pub(in crate::tree) fn mark_node_invalidation_state(
-        node: &mut Node<H>,
+        node: &mut Node,
         inv: Invalidation,
         local: bool,
     ) {

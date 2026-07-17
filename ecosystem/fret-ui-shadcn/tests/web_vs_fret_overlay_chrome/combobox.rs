@@ -4,10 +4,7 @@ use fret_ui_shadcn::facade as shadcn;
 #[path = "combobox/fixtures.rs"]
 mod fixtures;
 
-fn build_shadcn_combobox_demo_page(
-    cx: &mut ElementContext<'_, App>,
-    open: &Model<bool>,
-) -> AnyElement {
+fn build_shadcn_combobox_demo_page(cx: &mut ElementContext<'_>, open: &Model<bool>) -> AnyElement {
     use shadcn::{Combobox, ComboboxItem};
 
     let value: Model<Option<Arc<str>>> = cx.app.models_mut().insert(None);

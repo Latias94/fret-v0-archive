@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex};
 use fret_runtime::Model;
 use fret_ui::element::AnyElement;
 use fret_ui::elements::GlobalElementId;
-use fret_ui::{ElementContext, Invalidation, Theme, UiHost};
+use fret_ui::{ElementContext, Invalidation, Theme};
 use fret_ui_kit::primitives::combobox as kit_combobox;
 
 use crate::primitives::popup_surface::resolve_editor_popup_surface_chrome;
@@ -65,7 +65,7 @@ impl EnumSelect {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let model_id = self.model.id();
         let loc = Location::caller();
         let callsite = (loc.file(), loc.line(), loc.column());
@@ -82,7 +82,7 @@ impl EnumSelect {
         }
     }
 
-    fn into_element_keyed<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn into_element_keyed(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let open = open_model(cx);
         let filter = filter_model(cx);
         let open_change_reason = cx.local_model_keyed("open_change_reason", || {
@@ -202,11 +202,11 @@ impl EnumSelect {
 }
 
 #[track_caller]
-fn open_model<H: UiHost>(cx: &mut ElementContext<'_, H>) -> Model<bool> {
+fn open_model(cx: &mut ElementContext<'_>) -> Model<bool> {
     cx.local_model(|| false)
 }
 
 #[track_caller]
-fn filter_model<H: UiHost>(cx: &mut ElementContext<'_, H>) -> Model<String> {
+fn filter_model(cx: &mut ElementContext<'_>) -> Model<String> {
     cx.local_model(String::new)
 }

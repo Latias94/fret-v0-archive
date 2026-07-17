@@ -67,7 +67,7 @@ If you want other crates to style/layout your component in a uniform way, implem
 your public component types:
 
 - `UiPatchTarget`: apply aggregated `{ chrome, layout }` patches.
-- `IntoUiElement<H>`: public reusable-component conversion contract for landing into `AnyElement`.
+- `IntoUiElement`: current reusable-component conversion contract for landing into `AnyElement`.
 - `UiSupportsChrome` / `UiSupportsLayout` (optional): enable the full fluent method set.
 
 Practical pattern (recommended):
@@ -84,11 +84,11 @@ prefer the `macro_rules!` helpers exported by `fret-ui-kit`:
 - `fret_ui_kit::ui_component_*_patch_only!(MyType);` (patch-only; see below)
 - `fret_ui_kit::ui_component_render_once!(MyType);` (when a type implements `RenderOnce`)
 
-#### Implementation strategy (host-agnostic vs `RenderOnce`)
+#### Implementation strategy (direct lowering vs `RenderOnce`)
 
 Near-term decision:
 
-- Prefer explicit `impl<H: UiHost> IntoUiElement<H> for MyType` for reusable component types that
+- Prefer explicit `impl IntoUiElement for MyType` for reusable component types that
   can render directly into `AnyElement`.
 - For types that already implement `fret_ui::element::RenderOnce`, use
   `fret_ui_kit::ui_component_render_once!(MyType);`.

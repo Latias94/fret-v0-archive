@@ -1,6 +1,6 @@
 use super::super::*;
 
-pub(in crate::imui::facade_writer) fn list_box<H: UiHost, W>(
+pub(in crate::imui::facade_writer) fn list_box<H, W>(
     ui: &mut W,
     build_focus: BuildFocus,
     id: &str,
@@ -21,7 +21,7 @@ pub(in crate::imui::facade_writer) fn list_box<H: UiHost, W>(
     );
 }
 
-pub(in crate::imui::facade_writer) fn list_box_with_options<H: UiHost, W>(
+pub(in crate::imui::facade_writer) fn list_box_with_options<H, W>(
     ui: &mut W,
     build_focus: BuildFocus,
     id: &str,

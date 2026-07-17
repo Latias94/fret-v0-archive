@@ -1,6 +1,6 @@
 use super::*;
-use fret_app::App;
 use fret_render::{Renderer, WgpuContext};
+use fret_runtime::Application;
 use winit::event_loop::{EventLoop, EventLoopBuilder};
 #[cfg(target_os = "android")]
 use winit::platform::android::EventLoopExtAndroid as _;
@@ -11,13 +11,13 @@ mod hooked_driver;
 
 use hooked_driver::HookedDriver;
 
-type OnMainWindowCreatedHook = dyn FnOnce(&mut App, fret_core::AppWindowId) + 'static;
-type OnGpuReadyHook = dyn FnOnce(&mut App, &WgpuContext, &mut Renderer) + 'static;
+type OnMainWindowCreatedHook = dyn FnOnce(&mut Application, fret_core::AppWindowId) + 'static;
+type OnGpuReadyHook = dyn FnOnce(&mut Application, &WgpuContext, &mut Renderer) + 'static;
 type EventLoopBuilderHook = dyn FnOnce(&mut EventLoopBuilder) + 'static;
 
 pub fn run_app<D: super::WinitAppDriver + 'static>(
     config: super::WinitRunnerConfig,
-    app: App,
+    app: Application,
     driver: D,
 ) -> Result<(), RunnerError> {
     run_app_with_event_loop(EventLoop::new()?, config, app, driver)
@@ -26,7 +26,7 @@ pub fn run_app<D: super::WinitAppDriver + 'static>(
 pub fn run_app_with_event_loop<D: super::WinitAppDriver + 'static>(
     event_loop: EventLoop,
     config: super::WinitRunnerConfig,
-    app: App,
+    app: Application,
     driver: D,
 ) -> Result<(), RunnerError> {
     run_app_with_event_loop_and_asset_reload(event_loop, config, app, driver, None)
@@ -35,24 +35,26 @@ pub fn run_app_with_event_loop<D: super::WinitAppDriver + 'static>(
 fn run_app_with_event_loop_and_asset_reload<D: super::WinitAppDriver + 'static>(
     event_loop: EventLoop,
     config: super::WinitRunnerConfig,
-    app: App,
+    mut app: Application,
     driver: D,
     asset_reload: Option<super::asset_reload::AssetReloadController>,
 ) -> Result<(), RunnerError> {
     crate::stacksafe_config::configure_stacksafe_from_env();
+    crate::assets::ensure_default_url_passthrough_resolver(&mut app)?;
+    crate::runner::font_catalog::prepare_bundled_font_assets(&mut app)?;
     let mut runner = super::WinitRunner::new_app(config, app, driver);
     if let Some(asset_reload) = asset_reload {
-        runner.set_asset_reload_controller(asset_reload);
+        runner.set_asset_reload_controller(asset_reload)?;
     }
     #[cfg(target_os = "android")]
     runner.set_android_app(event_loop.android_app().clone());
-    runner.set_event_loop_proxy(event_loop.create_proxy());
+    runner.set_event_loop_proxy(event_loop.create_proxy())?;
     event_loop.run_app(runner)?;
     Ok(())
 }
 
 impl<D: WinitAppDriver> WinitRunner<D> {
-    pub fn new(config: WinitRunnerConfig, app: App, driver: D) -> Self {
+    pub fn new(config: WinitRunnerConfig, app: Application, driver: D) -> Self {
         let mut app = app;
         let now = Instant::now();
         let startup_incoming_open_paths = read_startup_incoming_open_paths_from_args();
@@ -72,8 +74,6 @@ impl<D: WinitAppDriver> WinitRunner<D> {
 
         let dispatcher = DesktopDispatcher::new(caps.exec);
         app.set_global::<fret_runtime::DispatcherHandle>(dispatcher.handle());
-        crate::assets::ensure_default_url_passthrough_resolver(&mut app);
-
         let mut runner = Self {
             config,
             app,
@@ -181,16 +181,17 @@ impl<D: WinitAppDriver> WinitRunner<D> {
     pub(super) fn set_asset_reload_controller(
         &mut self,
         mut asset_reload: super::asset_reload::AssetReloadController,
-    ) {
-        asset_reload.publish_support(&mut self.app);
+    ) -> Result<(), fret_runtime::resource::ResourceError> {
+        asset_reload.publish_support(&mut self.app)?;
         asset_reload.arm_for_startup(&mut self.app, Instant::now(), &mut self.timers);
         self.asset_reload = Some(asset_reload);
+        Ok(())
     }
 }
 
 pub struct WinitAppBuilder<D> {
     config: super::WinitRunnerConfig,
-    app: App,
+    app: Application,
     driver: D,
     windows_ime_msg_hook_enabled: bool,
     on_main_window_created: Option<Box<OnMainWindowCreatedHook>>,
@@ -198,11 +199,12 @@ pub struct WinitAppBuilder<D> {
     event_loop_builder_hook: Option<Box<EventLoopBuilderHook>>,
     event_loop: Option<EventLoop>,
     asset_reload_policy: Option<crate::assets::AssetReloadPolicy>,
+    asset_mounts: Vec<crate::assets::PreparedAssetMount>,
     asset_reload_targets: Vec<crate::assets::AssetReloadTarget>,
 }
 
 impl<D: super::WinitAppDriver + 'static> WinitAppBuilder<D> {
-    pub fn new(app: App, driver: D) -> Self {
+    pub fn new(app: Application, driver: D) -> Self {
         Self {
             config: super::WinitRunnerConfig::default(),
             app,
@@ -213,6 +215,7 @@ impl<D: super::WinitAppDriver + 'static> WinitAppBuilder<D> {
             event_loop_builder_hook: None,
             event_loop: None,
             asset_reload_policy: None,
+            asset_mounts: Vec::new(),
             asset_reload_targets: Vec::new(),
         }
     }
@@ -222,14 +225,14 @@ impl<D: super::WinitAppDriver + 'static> WinitAppBuilder<D> {
         self
     }
 
-    pub fn init_app(mut self, f: impl FnOnce(&mut App)) -> Self {
+    pub fn init_app(mut self, f: impl FnOnce(&mut Application)) -> Self {
         f(&mut self.app);
         self
     }
 
     pub fn on_main_window_created(
         mut self,
-        f: impl FnOnce(&mut App, fret_core::AppWindowId) + 'static,
+        f: impl FnOnce(&mut Application, fret_core::AppWindowId) + 'static,
     ) -> Self {
         self.on_main_window_created = Some(Box::new(f));
         self
@@ -237,7 +240,7 @@ impl<D: super::WinitAppDriver + 'static> WinitAppBuilder<D> {
 
     pub fn on_gpu_ready(
         mut self,
-        f: impl FnOnce(&mut App, &WgpuContext, &mut Renderer) + 'static,
+        f: impl FnOnce(&mut Application, &WgpuContext, &mut Renderer) + 'static,
     ) -> Self {
         self.on_gpu_ready = Some(Box::new(f));
         self
@@ -270,72 +273,48 @@ impl<D: super::WinitAppDriver + 'static> WinitAppBuilder<D> {
         self
     }
 
-    fn mount_asset_manifest(self, manifest_path: std::path::PathBuf) -> Result<Self, RunnerError> {
-        let resolver = std::sync::Arc::new(
-            crate::assets::FileAssetManifestResolver::from_manifest_path(&manifest_path)?,
-        );
-        let mut builder = self.init_app(move |app| {
-            crate::assets::register_resolver(app, resolver);
-        });
-        builder
-            .asset_reload_targets
-            .push(crate::assets::AssetReloadTarget::Manifest {
-                path: manifest_path,
-            });
-        Ok(builder)
-    }
-
-    fn mount_asset_dir(
-        self,
-        bundle: fret_assets::AssetBundleId,
-        dir: std::path::PathBuf,
-    ) -> Result<Self, RunnerError> {
-        let resolver = std::sync::Arc::new(
-            crate::assets::FileAssetManifestResolver::from_bundle_dir(bundle, &dir)?,
-        );
-        let mut builder = self.init_app(move |app| {
-            crate::assets::register_resolver(app, resolver);
-        });
-        builder
-            .asset_reload_targets
-            .push(crate::assets::AssetReloadTarget::Dir { path: dir });
-        Ok(builder)
-    }
-
     /// Register static bundle-scoped entries on the builder path.
     pub fn with_bundle_asset_entries(
-        self,
+        mut self,
         bundle: impl Into<fret_assets::AssetBundleId>,
         entries: impl IntoIterator<Item = fret_assets::StaticAssetEntry>,
     ) -> Self {
-        let bundle = bundle.into();
-        let entries = entries.into_iter().collect::<Vec<_>>();
-        self.init_app(move |app| {
-            crate::assets::register_bundle_entries(app, bundle, entries);
-        })
+        self.asset_mounts
+            .push(crate::assets::PreparedAssetMount::BundleEntries {
+                bundle: bundle.into(),
+                entries: entries.into_iter().collect(),
+            });
+        self
     }
 
     /// Register static embedded entries on the builder path.
     pub fn with_embedded_asset_entries(
-        self,
+        mut self,
         owner: impl Into<fret_assets::AssetBundleId>,
         entries: impl IntoIterator<Item = fret_assets::StaticAssetEntry>,
     ) -> Self {
-        let owner = owner.into();
-        let entries = entries.into_iter().collect::<Vec<_>>();
-        self.init_app(move |app| {
-            crate::assets::register_embedded_entries(app, owner, entries);
-        })
+        self.asset_mounts
+            .push(crate::assets::PreparedAssetMount::EmbeddedEntries {
+                owner: owner.into(),
+                entries: entries.into_iter().collect(),
+            });
+        self
     }
 
     /// Apply one explicit development-vs-packaged startup plan on the builder path.
     pub fn with_asset_startup(
-        self,
+        mut self,
         app_bundle: impl Into<fret_assets::AssetBundleId>,
         mode: crate::assets::AssetStartupMode,
         plan: crate::assets::AssetStartupPlan,
     ) -> Result<Self, RunnerError> {
-        apply_asset_mounts(self, plan.into_mounts(app_bundle.into(), mode)?)
+        let prepared_mounts = plan
+            .into_mounts(app_bundle.into(), mode)?
+            .into_iter()
+            .map(crate::assets::AssetMount::prepare)
+            .collect::<Result<Vec<_>, _>>()?;
+        self.asset_mounts.extend(prepared_mounts);
+        Ok(self)
     }
 
     pub fn enable_windows_ime_msg_hook(self) -> Self {
@@ -362,7 +341,16 @@ impl<D: super::WinitAppDriver + 'static> WinitAppBuilder<D> {
         self
     }
 
-    pub fn run(self) -> Result<(), RunnerError> {
+    fn install_asset_resources(&mut self) -> Result<(), RunnerError> {
+        for mount in std::mem::take(&mut self.asset_mounts) {
+            install_asset_mount(&mut self.app, mount, &mut self.asset_reload_targets)?;
+        }
+        crate::assets::ensure_default_url_passthrough_resolver(&mut self.app)?;
+        Ok(())
+    }
+
+    pub fn run(mut self) -> Result<(), RunnerError> {
+        self.install_asset_resources()?;
         let WinitAppBuilder {
             config,
             app,
@@ -373,6 +361,7 @@ impl<D: super::WinitAppDriver + 'static> WinitAppBuilder<D> {
             event_loop_builder_hook,
             event_loop,
             asset_reload_policy,
+            asset_mounts: _,
             asset_reload_targets,
         } = self;
 
@@ -419,27 +408,29 @@ impl<D: super::WinitAppDriver + 'static> WinitAppBuilder<D> {
     }
 }
 
-fn apply_asset_mount<D: super::WinitAppDriver + 'static>(
-    builder: WinitAppBuilder<D>,
-    mount: crate::assets::AssetMount,
-) -> Result<WinitAppBuilder<D>, RunnerError> {
+fn install_asset_mount(
+    app: &mut Application,
+    mount: crate::assets::PreparedAssetMount,
+    reload_targets: &mut Vec<crate::assets::AssetReloadTarget>,
+) -> Result<(), RunnerError> {
     match mount {
-        crate::assets::AssetMount::Dir { bundle, dir } => builder.mount_asset_dir(bundle, dir),
-        crate::assets::AssetMount::Manifest { path } => builder.mount_asset_manifest(path),
-        crate::assets::AssetMount::BundleEntries { bundle, entries } => {
-            Ok(builder.with_bundle_asset_entries(bundle, entries))
+        crate::assets::PreparedAssetMount::FileResolver {
+            resolver,
+            reload_target,
+        } => {
+            crate::assets::register_resolver(app, resolver)?;
+            reload_targets.push(reload_target);
+            Ok(())
         }
-        crate::assets::AssetMount::EmbeddedEntries { owner, entries } => {
-            Ok(builder.with_embedded_asset_entries(owner, entries))
+        crate::assets::PreparedAssetMount::BundleEntries { bundle, entries } => {
+            crate::assets::register_bundle_entries(app, bundle, entries)?;
+            Ok(())
+        }
+        crate::assets::PreparedAssetMount::EmbeddedEntries { owner, entries } => {
+            crate::assets::register_embedded_entries(app, owner, entries)?;
+            Ok(())
         }
     }
-}
-
-fn apply_asset_mounts<D: super::WinitAppDriver + 'static>(
-    builder: WinitAppBuilder<D>,
-    mounts: Vec<crate::assets::AssetMount>,
-) -> Result<WinitAppBuilder<D>, RunnerError> {
-    mounts.into_iter().try_fold(builder, apply_asset_mount)
 }
 
 #[cfg(test)]
@@ -447,16 +438,13 @@ mod tests {
     use std::path::PathBuf;
     use std::sync::atomic::{AtomicU64, Ordering};
 
-    use fret_app::App;
     use fret_assets::{
         AssetBundleId, AssetCapabilities, AssetExternalReference, AssetLocator, AssetRequest,
         AssetRevision, StaticAssetEntry,
     };
     use fret_core::AppWindowId;
-    use fret_runtime::{
-        SystemFontRescanState, asset_capabilities, resolve_asset_locator_bytes,
-        resolve_asset_reference,
-    };
+    use fret_runtime::Application;
+    use fret_runtime::SystemFontRescanState;
 
     use super::super::{WinitRunner, WinitRunnerConfig};
     use super::WinitAppBuilder;
@@ -472,7 +460,7 @@ mod tests {
 
         fn create_window_state(
             &mut self,
-            _app: &mut App,
+            _app: &mut Application,
             _window: AppWindowId,
         ) -> Self::WindowState {
             WindowState
@@ -500,7 +488,7 @@ mod tests {
     #[test]
     fn winit_app_builder_with_asset_startup_installs_selected_packaged_lane() {
         let bundle = AssetBundleId::app("launch-asset-startup-packaged");
-        let builder = WinitAppBuilder::new(App::new(), TestDriver)
+        let mut builder = WinitAppBuilder::new(Application::new(), TestDriver)
             .with_asset_startup(
                 bundle.clone(),
                 crate::assets::AssetStartupMode::Packaged,
@@ -512,30 +500,70 @@ mod tests {
                         b"builder-bytes",
                     )]),
             )
-            .expect("packaged asset startup plan should load on launch builder path");
+            .expect("packaged asset startup plan should prepare at the launch boundary");
+        builder
+            .install_asset_resources()
+            .expect("packaged asset startup plan should load at the launch boundary");
 
-        let resolved = resolve_asset_locator_bytes(
+        let resolved = crate::assets::resolve_bytes(
             &builder.app,
-            AssetLocator::bundle(bundle, "images/logo.png"),
+            &AssetRequest::new(AssetLocator::bundle(bundle, "images/logo.png")),
         )
         .expect("selected packaged lane should register bundle asset entries");
         assert_eq!(resolved.bytes.as_ref(), b"builder-bytes");
     }
 
     #[test]
-    fn winit_runner_new_installs_default_url_passthrough_resolver() {
-        let runner = WinitRunner::new(WinitRunnerConfig::default(), App::new(), TestDriver);
+    fn winit_app_builder_with_asset_startup_preserves_mount_call_order() {
+        let bundle = AssetBundleId::app("launch-asset-startup-order");
+        let mut builder = WinitAppBuilder::new(Application::new(), TestDriver)
+            .with_bundle_asset_entries(
+                bundle.clone(),
+                [StaticAssetEntry::new(
+                    "images/logo.png",
+                    AssetRevision(1),
+                    b"earlier-builder-bytes",
+                )],
+            )
+            .with_asset_startup(
+                bundle.clone(),
+                crate::assets::AssetStartupMode::Packaged,
+                crate::assets::AssetStartupPlan::new().packaged_entries([StaticAssetEntry::new(
+                    "images/logo.png",
+                    AssetRevision(2),
+                    b"later-startup-bytes",
+                )]),
+            )
+            .expect("packaged asset startup plan should prepare at the launch boundary");
+        builder
+            .install_asset_resources()
+            .expect("queued asset mounts should install at the launch boundary");
+
+        let resolved = crate::assets::resolve_bytes(
+            &builder.app,
+            &AssetRequest::new(AssetLocator::bundle(bundle, "images/logo.png")),
+        )
+        .expect("later startup mounts should retain resolver precedence");
+        assert_eq!(resolved.bytes.as_ref(), b"later-startup-bytes");
+    }
+
+    #[test]
+    fn winit_app_builder_install_boundary_installs_default_url_passthrough_resolver() {
+        let mut builder = WinitAppBuilder::new(Application::new(), TestDriver);
+        builder
+            .install_asset_resources()
+            .expect("asset install boundary should install the default URL resolver");
 
         assert_eq!(
-            asset_capabilities(&runner.app),
-            Some(AssetCapabilities {
+            crate::assets::capabilities(&builder.app),
+            Ok(Some(AssetCapabilities {
                 url: true,
                 ..AssetCapabilities::default()
-            })
+            }))
         );
 
-        let resolved = resolve_asset_reference(
-            &runner.app,
+        let resolved = crate::assets::resolve_reference(
+            &builder.app,
             &AssetRequest::new(AssetLocator::url("https://example.com/logo.png")),
         )
         .expect("desktop launch runner should install the default URL passthrough resolver");
@@ -548,7 +576,8 @@ mod tests {
 
     #[test]
     fn system_font_rescan_result_finish_publishes_idle_state() {
-        let mut runner = WinitRunner::new(WinitRunnerConfig::default(), App::new(), TestDriver);
+        let mut runner =
+            WinitRunner::new(WinitRunnerConfig::default(), Application::new(), TestDriver);
         runner.system_font_rescan_in_flight = true;
         runner.system_font_rescan_pending = false;
         runner.publish_system_font_rescan_state();
@@ -575,7 +604,8 @@ mod tests {
 
     #[test]
     fn system_font_rescan_result_finish_clears_pending_and_reports_restart() {
-        let mut runner = WinitRunner::new(WinitRunnerConfig::default(), App::new(), TestDriver);
+        let mut runner =
+            WinitRunner::new(WinitRunnerConfig::default(), Application::new(), TestDriver);
         runner.system_font_rescan_in_flight = true;
         runner.system_font_rescan_pending = true;
         runner.publish_system_font_rescan_state();
@@ -596,7 +626,7 @@ mod tests {
     fn winit_app_builder_asset_startup_fails_early_for_missing_manifest_files() {
         let missing =
             std::env::temp_dir().join("definitely-missing-fret-launch-assets.manifest.json");
-        let err = match WinitAppBuilder::new(App::new(), TestDriver).with_asset_startup(
+        let err = match WinitAppBuilder::new(Application::new(), TestDriver).with_asset_startup(
             AssetBundleId::app("launch-missing-asset-startup-manifest"),
             crate::assets::AssetStartupMode::Development,
             crate::assets::AssetStartupPlan::new().development_manifest(&missing),
@@ -610,7 +640,7 @@ mod tests {
     #[test]
     fn winit_app_builder_asset_startup_fails_early_for_missing_directories() {
         let missing = std::env::temp_dir().join("definitely-missing-fret-launch-assets-dir");
-        let err = match WinitAppBuilder::new(App::new(), TestDriver).with_asset_startup(
+        let err = match WinitAppBuilder::new(Application::new(), TestDriver).with_asset_startup(
             AssetBundleId::app("launch-missing-asset-startup-dir"),
             crate::assets::AssetStartupMode::Development,
             crate::assets::AssetStartupPlan::new().development_dir(&missing),
@@ -623,7 +653,7 @@ mod tests {
 
     #[test]
     fn winit_app_builder_asset_startup_fails_when_selected_lane_is_missing() {
-        let err = match WinitAppBuilder::new(App::new(), TestDriver).with_asset_startup(
+        let err = match WinitAppBuilder::new(Application::new(), TestDriver).with_asset_startup(
             AssetBundleId::app("launch-missing-asset-startup-packaged"),
             crate::assets::AssetStartupMode::Packaged,
             crate::assets::AssetStartupPlan::new().development_dir("assets"),
@@ -645,18 +675,21 @@ mod tests {
             .expect("write asset");
 
         let bundle = AssetBundleId::app("launch-asset-dir-bundle");
-        let builder = WinitAppBuilder::new(App::new(), TestDriver)
+        let mut builder = WinitAppBuilder::new(Application::new(), TestDriver)
             .with_asset_startup(
                 bundle.clone(),
                 crate::assets::AssetStartupMode::Development,
                 crate::assets::AssetStartupPlan::new()
                     .development_bundle_dir_if_native(bundle.clone(), &asset_dir),
             )
-            .expect("existing asset directory should load on launch startup path");
+            .expect("existing asset directory should prepare on launch startup path");
+        builder
+            .install_asset_resources()
+            .expect("existing asset directory should load at the launch boundary");
 
-        let resolved = resolve_asset_locator_bytes(
+        let resolved = crate::assets::resolve_bytes(
             &builder.app,
-            AssetLocator::bundle(bundle, "images/logo.png"),
+            &AssetRequest::new(AssetLocator::bundle(bundle, "images/logo.png")),
         )
         .expect("asset directory should register a bundle resolver");
         assert_eq!(resolved.bytes.as_ref(), b"launch-asset-dir");

@@ -48,7 +48,7 @@ fn imui_editor_proof_demo_mounts_asset_ref_field_as_ui_shell() {
 
     for needle in [
         "use super::super::asset_ref;",
-        "fn editor_material_models(cx: &mut ElementContext<'_, KernelApp>) -> EditorMaterialModels",
+        "fn editor_material_models(cx: &mut ElementContext<'_>) -> EditorMaterialModels",
         "asset_slot: asset_ref::asset_slot_model(cx),",
         "asset_action: asset_ref::asset_action_model(cx),",
         "let material_show_all = panel_cx.matches(\"material\");",
@@ -70,7 +70,7 @@ fn imui_editor_proof_demo_mounts_asset_ref_field_as_ui_shell() {
         "fn asset_ref_value(path: &str) -> Option<AssetRefFieldValue>",
         "fn record_action(",
         "use super::editor_model_owner::EditorProofModelOwner;",
-        "EditorProofModelOwner::new(host.models_mut()).record_asset_ref_action(",
+        "EditorProofModelOwner::new(action_cx).record_asset_ref_action(",
         "AssetRefField::new(asset_value)",
         "imui-editor-proof.editor.material.base-texture",
         "imui-editor-proof.editor.material.base-texture.value",
@@ -85,7 +85,7 @@ fn imui_editor_proof_demo_mounts_asset_ref_field_as_ui_shell() {
         );
     }
     for needle in [
-        "pub(super) struct EditorProofModelOwner<'a>",
+        "pub(super) struct EditorProofModelOwner<'a, M>",
         "pub(super) fn record_asset_ref_action(",
         "fn replace_string(",
     ] {

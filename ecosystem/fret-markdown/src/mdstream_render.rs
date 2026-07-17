@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use fret_core::SemanticsRole;
 use fret_ui::element::{AnyElement, SemanticsDecoration};
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 use fret_ui_kit::Space;
 use fret_ui_kit::ui;
 
@@ -58,10 +58,10 @@ impl MarkdownCachedState {
 }
 
 #[track_caller]
-pub fn markdown_with<H: UiHost + 'static>(
-    cx: &mut ElementContext<'_, H>,
+pub fn markdown_with(
+    cx: &mut ElementContext<'_>,
     source: &str,
-    components: &MarkdownComponents<H>,
+    components: &MarkdownComponents,
 ) -> AnyElement {
     let theme = Theme::global(&*cx.app).clone();
     let markdown_theme = MarkdownTheme::resolve(&theme);
@@ -84,10 +84,10 @@ pub fn markdown_with<H: UiHost + 'static>(
 }
 
 #[track_caller]
-pub fn markdown_with_non_windowed<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn markdown_with_non_windowed(
+    cx: &mut ElementContext<'_>,
     source: &str,
-    components: &MarkdownComponents<H>,
+    components: &MarkdownComponents,
 ) -> AnyElement {
     let theme = Theme::global(&*cx.app).clone();
     let markdown_theme = MarkdownTheme::resolve(&theme);
@@ -202,24 +202,24 @@ impl Default for MarkdownStreamState {
     }
 }
 
-pub fn markdown_streaming_pulldown<H: UiHost + 'static>(
-    cx: &mut ElementContext<'_, H>,
+pub fn markdown_streaming_pulldown(
+    cx: &mut ElementContext<'_>,
     state: &MarkdownPulldownState,
 ) -> AnyElement {
     markdown_streaming_pulldown_with(cx, state, &MarkdownComponents::default())
 }
 
-pub fn markdown_streaming_pulldown_non_windowed<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn markdown_streaming_pulldown_non_windowed(
+    cx: &mut ElementContext<'_>,
     state: &MarkdownPulldownState,
 ) -> AnyElement {
     markdown_streaming_pulldown_with_non_windowed(cx, state, &MarkdownComponents::default())
 }
 
-pub fn markdown_streaming_pulldown_with<H: UiHost + 'static>(
-    cx: &mut ElementContext<'_, H>,
+pub fn markdown_streaming_pulldown_with(
+    cx: &mut ElementContext<'_>,
     state: &MarkdownPulldownState,
-    components: &MarkdownComponents<H>,
+    components: &MarkdownComponents,
 ) -> AnyElement {
     let theme = Theme::global(&*cx.app).clone();
     let markdown_theme = MarkdownTheme::resolve(&theme);
@@ -234,10 +234,10 @@ pub fn markdown_streaming_pulldown_with<H: UiHost + 'static>(
     )
 }
 
-pub fn markdown_streaming_pulldown_with_non_windowed<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn markdown_streaming_pulldown_with_non_windowed(
+    cx: &mut ElementContext<'_>,
     state: &MarkdownPulldownState,
-    components: &MarkdownComponents<H>,
+    components: &MarkdownComponents,
 ) -> AnyElement {
     let theme = Theme::global(&*cx.app).clone();
     let markdown_theme = MarkdownTheme::resolve(&theme);
@@ -253,14 +253,14 @@ pub fn markdown_streaming_pulldown_with_non_windowed<H: UiHost>(
 }
 
 #[track_caller]
-fn markdown_mdstream_pulldown_with<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn markdown_mdstream_pulldown_with(
+    cx: &mut ElementContext<'_>,
     theme: &Theme,
     markdown_theme: MarkdownTheme,
     doc: &mdstream::DocumentState,
     adapter: &mdstream::adapters::pulldown::PulldownAdapter,
-    components: &MarkdownComponents<H>,
-    render_code_block: crate::MarkdownCodeBlockRenderer<H>,
+    components: &MarkdownComponents,
+    render_code_block: crate::MarkdownCodeBlockRenderer,
 ) -> AnyElement {
     let committed = doc.committed();
     let pending = doc.pending();
@@ -376,14 +376,14 @@ fn markdown_mdstream_pulldown_with<H: UiHost>(
 }
 
 #[track_caller]
-fn render_mdstream_block_with_events<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn render_mdstream_block_with_events(
+    cx: &mut ElementContext<'_>,
     theme: &Theme,
     markdown_theme: MarkdownTheme,
-    components: &MarkdownComponents<H>,
+    components: &MarkdownComponents,
     block: &mdstream::Block,
     events: &[pulldown_cmark::Event<'static>],
-    render_code_block: crate::MarkdownCodeBlockRenderer<H>,
+    render_code_block: crate::MarkdownCodeBlockRenderer,
 ) -> AnyElement {
     match block.kind {
         mdstream::BlockKind::Heading => {

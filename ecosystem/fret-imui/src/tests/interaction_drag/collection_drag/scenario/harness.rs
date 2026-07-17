@@ -9,8 +9,8 @@ use fret_ui_kit::imui::ImUiMultiSelectState;
 pub(super) struct CollectionDragScenario {
     window: AppWindowId,
     bounds: Rect,
-    ui: UiTree<TestHost>,
-    app: TestHost,
+    ui: UiTree,
+    app: Application,
     services: FakeTextService,
     assets: Arc<[TestCollectionAsset]>,
     selection_model: Model<ImUiMultiSelectState<Arc<str>>>,
@@ -33,7 +33,7 @@ impl CollectionDragScenario {
         let mut ui = UiTree::new();
         ui.set_window(window);
 
-        let mut app = TestHost::new();
+        let mut app = Application::new();
         app.set_global(PlatformCapabilities::default());
 
         let selection_model = app
@@ -91,7 +91,7 @@ impl CollectionDragScenario {
     }
 
     pub(super) fn advance_and_render(&mut self) {
-        self.app.advance_frame();
+        advance_app_frame(&mut self.app);
         self.render_frame();
     }
 
@@ -181,7 +181,7 @@ impl CollectionDragScenario {
 
 #[allow(clippy::too_many_arguments)]
 fn render_collection_drag_surface(
-    cx: &mut ElementContext<'_, TestHost>,
+    cx: &mut ElementContext<'_>,
     assets: Arc<[TestCollectionAsset]>,
     selection_model: Model<ImUiMultiSelectState<Arc<str>>>,
     reverse_order: Rc<Cell<bool>>,

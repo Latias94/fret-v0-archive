@@ -1,5 +1,3 @@
-use fret_ui::UiHost;
-
 use crate::imui::UiWriterImUiFacadeExt;
 
 use super::super::ImUiMenubarPolicyState;
@@ -11,7 +9,7 @@ pub(in crate::imui::menu_family_controls) use read::{read_bool_model, read_open_
 pub(in crate::imui::menu_family_controls) use state::{BeginMenuState, record_render_state};
 
 pub(in crate::imui::menu_family_controls) fn capture_begin_menu_state<
-    H: UiHost,
+    H,
     W: UiWriterImUiFacadeExt<H> + ?Sized,
 >(
     ui: &mut W,

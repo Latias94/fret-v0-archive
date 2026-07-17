@@ -14,10 +14,7 @@ use std::sync::Arc;
 
 const CMD_APP_OPEN: &str = "ui_gallery.app.open";
 
-fn icon(
-    cx: &mut AppComponentCx<'_>,
-    id: &'static str,
-) -> impl IntoUiElement<fret_app::App> + use<> {
+fn icon(cx: &mut AppComponentCx<'_>, id: &'static str) -> impl IntoUiElement + use<> {
     icon::icon(cx, fret_icons::IconId::new_static(id))
 }
 
@@ -26,7 +23,7 @@ fn icon_button(
     icon_id: &'static str,
     variant: shadcn::ButtonVariant,
     test_id: Arc<str>,
-) -> impl IntoUiElement<fret_app::App> + use<> {
+) -> impl IntoUiElement + use<> {
     shadcn::Button::new("")
         .a11y_label(icon_id)
         .variant(variant)
@@ -36,10 +33,7 @@ fn icon_button(
         .test_id(test_id)
 }
 
-fn outline_button(
-    cx: &mut AppComponentCx<'_>,
-    label: &'static str,
-) -> impl IntoUiElement<fret_app::App> + use<> {
+fn outline_button(cx: &mut AppComponentCx<'_>, label: &'static str) -> impl IntoUiElement + use<> {
     shadcn::Button::new(label)
         .variant(shadcn::ButtonVariant::Outline)
         .into_element(cx)
@@ -48,7 +42,7 @@ fn outline_button(
 fn outline_button_sm(
     cx: &mut AppComponentCx<'_>,
     label: &'static str,
-) -> impl IntoUiElement<fret_app::App> + use<> {
+) -> impl IntoUiElement + use<> {
     shadcn::Button::new(label)
         .variant(shadcn::ButtonVariant::Outline)
         .size(shadcn::ButtonSize::Sm)
@@ -62,7 +56,7 @@ fn item_basic(
     description: Option<&'static str>,
     actions: Vec<AnyElement>,
     test_id: &'static str,
-) -> impl IntoUiElement<fret_app::App> + use<> {
+) -> impl IntoUiElement + use<> {
     let mut content_children = vec![shadcn::ItemTitle::new(title).into_element(cx)];
     if let Some(description) = description {
         content_children.push(shadcn::ItemDescription::new(description).into_element(cx));
@@ -88,7 +82,7 @@ fn item_icon(
     description: Option<&'static str>,
     actions: Vec<AnyElement>,
     test_id: &'static str,
-) -> impl IntoUiElement<fret_app::App> + use<> {
+) -> impl IntoUiElement + use<> {
     let media = shadcn::ItemMedia::new([icon(cx, icon_id).into_element(cx)])
         .variant(shadcn::ItemMediaVariant::Icon)
         .into_element(cx);
@@ -120,7 +114,7 @@ fn item_avatar(
     initials: &'static str,
     test_id: Arc<str>,
     add_action_test_id: Arc<str>,
-) -> impl IntoUiElement<fret_app::App> + use<> {
+) -> impl IntoUiElement + use<> {
     let avatar = shadcn::Avatar::new([shadcn::AvatarFallback::new(initials).into_element(cx)])
         .into_element(cx);
     let media = shadcn::ItemMedia::new([avatar]).into_element(cx);
@@ -150,7 +144,7 @@ fn item_team(
     cx: &mut AppComponentCx<'_>,
     test_id: &'static str,
     action_test_id: &'static str,
-) -> impl IntoUiElement<fret_app::App> + use<> {
+) -> impl IntoUiElement + use<> {
     let avatars = ui::h_row(|cx| {
         vec![
             shadcn::Avatar::new([shadcn::AvatarFallback::new("CN").into_element(cx)])

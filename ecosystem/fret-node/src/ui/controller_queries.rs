@@ -1,7 +1,7 @@
 use super::*;
 
 impl NodeGraphController {
-    pub fn viewport<H: UiHost>(&self, host: &H) -> (CanvasPoint, f32) {
+    pub fn viewport(&self, host: &fret_runtime::Application) -> (CanvasPoint, f32) {
         self.store
             .read_ref(host, |store| {
                 let view = store.view_state();
@@ -11,9 +11,9 @@ impl NodeGraphController {
             .unwrap_or((CanvasPoint::default(), 1.0))
     }
 
-    pub fn screen_to_canvas<H: UiHost>(
+    pub fn screen_to_canvas(
         &self,
-        host: &H,
+        host: &fret_runtime::Application,
         bounds: Rect,
         screen: Point,
     ) -> Option<CanvasPoint> {
@@ -34,9 +34,9 @@ impl NodeGraphController {
             .ok()
     }
 
-    pub fn canvas_to_screen<H: UiHost>(
+    pub fn canvas_to_screen(
         &self,
-        host: &H,
+        host: &fret_runtime::Application,
         bounds: Rect,
         canvas: CanvasPoint,
     ) -> Option<Point> {
@@ -53,56 +53,59 @@ impl NodeGraphController {
             .ok()
     }
 
-    pub fn graph_snapshot<H: UiHost>(&self, host: &H) -> Option<Graph> {
+    pub fn graph_snapshot(&self, host: &fret_runtime::Application) -> Option<Graph> {
         self.store
             .read_ref(host, |store| store.graph().clone())
             .ok()
     }
 
-    pub fn view_state_snapshot<H: UiHost>(&self, host: &H) -> Option<NodeGraphViewState> {
+    pub fn view_state_snapshot(
+        &self,
+        host: &fret_runtime::Application,
+    ) -> Option<NodeGraphViewState> {
         self.store
             .read_ref(host, |store| store.view_state().clone())
             .ok()
     }
 
-    pub fn can_undo<H: UiHost>(&self, host: &H) -> bool {
+    pub fn can_undo(&self, host: &fret_runtime::Application) -> bool {
         self.store
             .read_ref(host, |store| store.can_undo())
             .ok()
             .unwrap_or(false)
     }
 
-    pub fn can_redo<H: UiHost>(&self, host: &H) -> bool {
+    pub fn can_redo(&self, host: &fret_runtime::Application) -> bool {
         self.store
             .read_ref(host, |store| store.can_redo())
             .ok()
             .unwrap_or(false)
     }
 
-    pub fn outgoers<H: UiHost>(&self, host: &H, node: NodeId) -> Vec<NodeId> {
+    pub fn outgoers(&self, host: &fret_runtime::Application, node: NodeId) -> Vec<NodeId> {
         self.store
             .read_ref(host, |store| get_outgoers(store.lookups(), node))
             .ok()
             .unwrap_or_default()
     }
 
-    pub fn incomers<H: UiHost>(&self, host: &H, node: NodeId) -> Vec<NodeId> {
+    pub fn incomers(&self, host: &fret_runtime::Application, node: NodeId) -> Vec<NodeId> {
         self.store
             .read_ref(host, |store| get_incomers(store.lookups(), node))
             .ok()
             .unwrap_or_default()
     }
 
-    pub fn connected_edges<H: UiHost>(&self, host: &H, node: NodeId) -> Vec<EdgeId> {
+    pub fn connected_edges(&self, host: &fret_runtime::Application, node: NodeId) -> Vec<EdgeId> {
         self.store
             .read_ref(host, |store| get_connected_edges(store.lookups(), node))
             .ok()
             .unwrap_or_default()
     }
 
-    pub fn port_connections<H: UiHost>(
+    pub fn port_connections(
         &self,
-        host: &H,
+        host: &fret_runtime::Application,
         query: NodeGraphPortConnectionsQuery,
     ) -> Vec<HandleConnection> {
         self.store
@@ -117,9 +120,9 @@ impl NodeGraphController {
             .unwrap_or_default()
     }
 
-    pub fn node_connections<H: UiHost>(
+    pub fn node_connections(
         &self,
-        host: &H,
+        host: &fret_runtime::Application,
         query: NodeGraphNodeConnectionsQuery,
     ) -> Vec<HandleConnection> {
         self.store

@@ -1,13 +1,11 @@
 use std::sync::Arc;
 
-use fret_ui::UiHost;
-
 use crate::imui::UiWriterImUiFacadeExt;
 
 use super::super::capture::{BeginMenuState, read_bool_model, read_open_menu_model};
 
 pub(in crate::imui::menu_family_controls) fn resolve_open_requested<
-    H: UiHost,
+    H,
     W: UiWriterImUiFacadeExt<H> + ?Sized,
 >(
     ui: &mut W,

@@ -5,9 +5,7 @@ use fret_ui_kit::IntoUiElement;
 use fret_ui_shadcn::{facade as shadcn, prelude::*};
 
 #[allow(dead_code)]
-pub fn basic_button_group<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-) -> impl IntoUiElement<H> + use<H> {
+pub fn basic_button_group(cx: &mut ElementContext<'_>) -> impl IntoUiElement + use<> {
     shadcn::ButtonGroup::new([
         shadcn::Button::new("Back").into(),
         shadcn::Button::new("Next").into(),
@@ -17,9 +15,7 @@ pub fn basic_button_group<H: UiHost>(
 }
 
 #[allow(dead_code)]
-pub fn button_group_with_separator<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-) -> impl IntoUiElement<H> + use<H> {
+pub fn button_group_with_separator(cx: &mut ElementContext<'_>) -> impl IntoUiElement + use<> {
     shadcn::ButtonGroup::new([
         shadcn::Button::new("Copy").into(),
         shadcn::ButtonGroupSeparator::new().into(),
@@ -29,9 +25,7 @@ pub fn button_group_with_separator<H: UiHost>(
 }
 
 #[allow(dead_code)]
-pub fn button_group_with_external_label<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-) -> impl IntoUiElement<H> + use<H> {
+pub fn button_group_with_external_label(cx: &mut ElementContext<'_>) -> impl IntoUiElement + use<> {
     let label = shadcn::Label::new("Formatting").into_element(cx);
     let label_id = label.id;
     let group = shadcn::ButtonGroup::new([
@@ -48,9 +42,7 @@ pub fn button_group_with_external_label<H: UiHost>(
 }
 
 #[allow(dead_code)]
-pub fn button_group_with_text<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-) -> impl IntoUiElement<H> + use<H> {
+pub fn button_group_with_text(cx: &mut ElementContext<'_>) -> impl IntoUiElement + use<> {
     let site_name = cx.local_model(String::new);
     let control_id = "site-name";
 

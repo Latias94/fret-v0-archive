@@ -29,6 +29,9 @@
     "0160",
     "0165",
     "0212"
+  ],
+  "amended_by": [
+    "0341"
   ]
 }
 -->
@@ -86,9 +89,10 @@ The ordinary public language is limited to these twelve control-plane nouns:
 12. `Subscription`
 
 This is a teaching and control-plane budget, not a claim that the entire public API contains only
-twelve Rust types. IDs, weak handles, fragments, style builders, events, actions, host adapters,
-renderer contracts, low-level `Element` machinery, and diagnostics types remain available through
-focused modules or advanced imports.
+twelve Rust types. IDs, weak handles, fragments, style builders, events, actions,
+capability-scoped handler contexts, backend/renderer contracts, low-level `Element` machinery, and
+diagnostics types remain available through focused modules or advanced imports. ADR 0341 forbids
+an action/application host trait or adapter as one of those advanced surfaces.
 
 `Model`, `LocalState`, raw `Global`, `Plugin`, `InstallIntoApp`, `AppUi`, `UiChild`,
 `IntoUiElement<H>`, `UiHost`-generic authoring, and app-driver assembly are not parallel vNext
@@ -130,7 +134,7 @@ The contract is equivalent to:
 
 ```rust,ignore
 pub trait View: 'static {
-    fn render(&mut self, cx: &mut ViewCx<Self>)
+    fn render(&self, cx: &mut ViewCx<Self>)
         -> impl IntoElement + use<Self>;
 }
 ```
@@ -140,15 +144,20 @@ The exact lifetime spelling may evolve while preserving these requirements:
 - the render result is one owned `IntoElement` root;
 - the result does not borrow `ViewCx` beyond the call;
 - `Entity<V>` itself is valid child input and lowers through the same `IntoElement` path;
-- rendering records Entity and Resource dependencies against the enclosing Entity transaction;
+- rendering records Entity and Resource dependencies against the current placement attempt;
 - callbacks do not capture a mutable view reference; they resolve a generational handler and later
   receive `UpdateCx<V>`;
+- `ViewCx::listener` binds the current Entity owner and lowers the ordinary
+  `|view, event, cx|` form, so authors do not capture their own Entity or WeakEntity and manually
+  reopen it;
 - identity-local persistent state lives in `V`, not in element-local `Any` or a hidden hook store;
 - independently owned stateful children are explicit `Entity<ChildView>` fields or values.
 
-Moving an Entity-backed View between Windows preserves normal Entity identity and state while
-rebinding Window-scoped Resource dependencies. An epoch rebuild is different: the old typed Entity
-is destroyed and a new epoch reconstructs the View.
+One Entity-backed View may be mounted simultaneously in multiple placements, including different
+Windows. Each placement resolves and records Window-scoped Resource dependencies independently
+while sharing the Entity's normal state identity. Moving or removing one placement does not mutate
+the Entity or another placement. An epoch rebuild is different: the old typed Entity is destroyed
+and a new epoch reconstructs the View.
 
 ### 4. Make `RenderOnce` the stateless component contract
 
@@ -226,6 +235,13 @@ patch-domain code. They must be lowered or dropped, and the frame arena must be 
 live-code safe point. Mounted and cached products retain only code-free data and generational IDs
 under ADR 0336.
 
+ADR 0342 freezes the detailed advanced lane: associated layout/prepaint state stays in the counted
+frame arena, Canvas transfers one typed prepaint value into one paint call, and retained nodes use
+sealed static kernel dispatch rather than `Widget`, `ManagedSurface`, vtables, or `Any` state. ADR
+0343 applies the same rule to virtualization: a row builder executes only during `View::render` and
+normal lowering; an independently hot list is an explicit child Entity, not a hidden retained
+factory owned by a stateless component.
+
 ### 7. Give contexts capability-specific authority
 
 `ViewCx<V>` may:
@@ -233,17 +249,20 @@ under ADR 0336.
 - read the current View and its render transaction metadata;
 - read scoped Resources while recording the resolved slot and revision;
 - compose child Entities and elements;
-- allocate stable handler IDs bound to the Entity owner and current epoch;
+- create pending owner/epoch handler reservations for the current Window candidate;
 - expose read-only environment and frame inputs required for authoring.
 
 It does not provide unstructured mutable application access. Mutation happens later through
-`UpdateCx<V>`.
+`UpdateCx<V>`. ADR 0341 owns the listener binding and the concrete capability-scoped contexts used
+by specialized UI handlers; neither lane can escape to `Application`, `Model`, or a public host
+adapter.
 
 `UpdateCx<T>` may:
 
 - mutate the current Entity through one checked update transaction;
 - read or mutate Resources through their scoped APIs;
-- notify/observe according to committed revisions;
+- rely on successful Entity/Resource revisions to invalidate current placement dependencies
+  automatically;
 - start owner-bound `Task` or `Subscription` work;
 - request runtime/window effects through portable ports;
 - create or update explicitly owned child Entities where the owning API permits it.
@@ -258,8 +277,8 @@ It does not provide unstructured mutable application access. Mutation happens la
 It cannot expose mutable application access, raw `ElementContext`, renderer or platform objects,
 task spawning, persistent local state, Entity mutation, or an escape to `UpdateCx`.
 
-Nested RenderOnce components aggregate their Resource observations into the same enclosing Entity
-render transaction. A stateless component never gains a hidden observation identity.
+Nested RenderOnce components aggregate their Resource observations into the same enclosing
+placement attempt. A stateless component never gains a hidden observation identity.
 
 ### 8. Require exactly one root
 
@@ -272,10 +291,12 @@ compile error.
 
 ### 9. Separate durable state identity from element identity
 
-`EntityId`, `ResourceId`, `GlobalElementId`, `NodeId`, `ViewId`, `BoundaryId`, and handler IDs solve
-different problems:
+`EntityId`, `RenderConsumerId`, `WindowPublicationId`, `ResourceId`, `GlobalElementId`, `NodeId`,
+`ViewId`, `BoundaryId`, and handler IDs solve different problems:
 
 - Entity IDs identify independently owned mutable values.
+- Render consumer IDs identify mounted View placements; Window publication IDs identify complete
+  visible Window generations under ADR 0344.
 - Resource IDs identify scoped ambient/shared slots under ADR 0335.
 - element/node/view-boundary IDs identify ephemeral authoring paths, mounted placements, retained
   mechanisms, or frame products.
@@ -295,7 +316,8 @@ Fret deliberately differs in four places:
 - RenderOnce-only components need no derive because the literal blanket is reserved by the
   framework.
 - ambient state is scoped Resource state rather than unrestricted TypeId globals.
-- contexts expose bounded capabilities rather than a general mutable application root.
+- contexts expose bounded capabilities rather than a general mutable application root; ADR 0341
+  freezes their concrete event-time family and the owner-bound `ViewCx::listener` path.
 - retained callbacks and frame products obey explicit owner/epoch and code-free rules so live-code
   safety is testable.
 
@@ -308,14 +330,27 @@ This ADR supersedes the authoring, Model/LocalState, View hook, observation, ide
 and old frame/cache doctrines listed in its metadata. Their still-valid invariants are carried
 forward here or in ADRs 0335, 0336, and 0338; their old public nouns remain historical only.
 
+ADR 0341 amends this ADR by freezing how `ViewCx::listener` enters one checked `UpdateCx<V>` and by
+moving specialized event-time authority into concrete, non-host handler contexts.
+
+ADRs 0342 and 0343 are normative detailed follow-ons for the advanced Element and virtual-list
+portions of this contract. They preserve this ADR as the primary public-authoring and lowering owner:
+frame-local escape hatches may produce sealed products, but neither a retained node nor a HandlerId
+may become a second component-rendering entry point.
+
+ADR 0344 amends the rendering details: Entity is state identity, each mounted occurrence has an
+independent placement identity, `View::render` receives `&self`, nested reads belong to that
+placement's attempt, successful updates invalidate by revision without manual notify, and the
+complete Window candidate becomes visible through one publication head.
+
 It amends:
 
 - ADR 0028: per-frame element rebuilding and stable keys remain; persistent user state moves only
   through Entity or Resource, and multiple roots require Fragment.
 - ADR 0160: builders decorate or construct values but cannot define a second child conversion or
   terminal `IntoUiElement` path.
-- ADR 0165: Entity-backed View identity replaces cache-root/Node-derived public view identity while
-  dirty attribution and notification mechanisms remain.
+- ADR 0165: Entity-backed state identity replaces cache-root/Node-derived public view identity;
+  placement-level dependency products and automatic revision invalidation replace manual notify.
 - ADR 0212: element identity remains useful for paths, slots, and diagnostics but is not durable
   dynamic state identity.
 
@@ -373,21 +408,25 @@ The fixture proves:
 
 This proof establishes Rust language/coherence feasibility only. The contract is now `Partially
 aligned`: U3 implements runtime-scoped generational `EntityId`, typed strong and weak handles,
-deterministic last-strong release, per-Entity revisions and observations, checked reentrant access,
-unwind-safe `read`/`update`, targeted changed-Entity reporting, and a capability-bounded `UpdateCx`.
-Current evidence is:
+deterministic last-strong release, per-Entity revisions, checked reentrant access, unwind-safe
+`read`/`update`, changed-Entity reporting after successful updates, and a capability-bounded
+`UpdateCx`. Current evidence is:
 
 - `crates/fret-runtime/src/application.rs` (`Application::new_entity`, owner-bound typed-state
   registration, and changed-Entity collection);
-- `crates/fret-runtime/src/entity.rs` (`Entity`, `WeakEntity`, `EntityObservation`, `UpdateCx`, and
-  the generational store);
+- `crates/fret-runtime/src/entity.rs` (`Entity`, `WeakEntity`, `UpdateCx`, and the generational
+  store);
 - `crates/fret-runtime/tests/entity_lifecycle.rs` and
-  `crates/fret-runtime/tests/application_lifecycle.rs` (identity, weak/release, observation,
-  reentry, unwind, teardown, wrong-application, and destructor-panic outcomes).
+  `crates/fret-runtime/tests/application_lifecycle.rs` (identity, weak/release, reentry, unwind,
+  revision/change reporting, teardown, wrong-application, and destructor-panic outcomes);
+- `crates/fret-runtime/src/resource/{application,dependency,observe}.rs` and
+  `crates/fret-runtime/tests/resource_observation.rs` (an interim Entity-keyed Resource observation
+  graph, which is not a mounted-View placement attempt or ADR 0344 publication product).
 
 Full alignment still requires the actual Fret crates to provide and exercise:
 
 - View and nested ComponentCx Resource observation tests after U4 and U8;
+- mounted View placement identity, render-attempt isolation, and exact per-placement invalidation;
 - direct Entity/View and RenderOnce child composition tests;
 - stable keyed Fragment behavior and diagnostics;
 - compile-fail gates for retired public doctrines and forbidden context capabilities;

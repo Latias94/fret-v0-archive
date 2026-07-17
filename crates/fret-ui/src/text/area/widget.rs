@@ -1,13 +1,18 @@
 use super::{PreparedKey, TextArea};
+use crate::Invalidation;
+use crate::accessibility::{
+    AccessibilityActionCapabilities, AccessibilityActionCx, AccessibilityActionQueryCx,
+    AccessibilityValueKind,
+};
 use crate::widget::{
     CommandAvailability, CommandAvailabilityCx, CommandCx, EventCx, LayoutCx, PaintCx,
     PlatformTextInputCx, Widget,
 };
-use crate::{Invalidation, UiHost};
 use fret_core::time::Duration;
 use fret_core::{
     CaretAffinity, Color, Corners, DrawOrder, Edges, Event, MouseButton, Paint, Point, Px, Rect,
-    SceneOp, SemanticsRole, Size, TextConstraints, TextOverflow, TextWrap,
+    SceneOp, SemanticsAction, SemanticsActionRejectReason, SemanticsActionValue, SemanticsRole,
+    Size, TextConstraints, TextOverflow, TextWrap,
 };
 use fret_runtime::Effect;
 
@@ -17,13 +22,97 @@ fn text_area_command_mutates_text(command: &str) -> bool {
         || command.starts_with("text.insert")
 }
 
-impl<H: UiHost> Widget<H> for TextArea {
+impl Widget for TextArea {
     fn is_focusable(&self) -> bool {
         self.enabled && self.focusable
     }
 
     fn is_text_input(&self) -> bool {
         true
+    }
+
+    fn accessibility_action_capabilities(
+        &self,
+        _cx: &mut AccessibilityActionQueryCx<'_>,
+    ) -> AccessibilityActionCapabilities {
+        AccessibilityActionCapabilities {
+            focus: self.enabled && self.focusable,
+            set_value: (self.enabled && !self.read_only).then_some(AccessibilityValueKind::Text),
+            set_text_selection: self.enabled,
+            replace_selected_text: self.enabled && !self.read_only,
+            ..AccessibilityActionCapabilities::default()
+        }
+    }
+
+    fn validate_accessibility_action(
+        &self,
+        action: &SemanticsAction,
+    ) -> Result<(), SemanticsActionRejectReason> {
+        if !self.enabled {
+            return Err(SemanticsActionRejectReason::Disabled);
+        }
+        if self.read_only
+            && matches!(
+                action,
+                SemanticsAction::SetValue(_) | SemanticsAction::ReplaceSelectedText(_)
+            )
+        {
+            return Err(SemanticsActionRejectReason::ReadOnly);
+        }
+        if self.is_ime_composing()
+            && matches!(
+                action,
+                SemanticsAction::SetValue(SemanticsActionValue::Text(_))
+                    | SemanticsAction::SetTextSelection(_)
+                    | SemanticsAction::ReplaceSelectedText(_)
+            )
+        {
+            return Err(SemanticsActionRejectReason::ActiveComposition);
+        }
+        Ok(())
+    }
+
+    fn accessibility_action(
+        &mut self,
+        cx: &mut AccessibilityActionCx<'_>,
+        action: &SemanticsAction,
+    ) {
+        let (changed, text_changed) = match action {
+            SemanticsAction::SetValue(SemanticsActionValue::Text(value)) => {
+                if &self.text == value {
+                    (false, false)
+                } else {
+                    self.set_text(value.clone());
+                    (true, true)
+                }
+            }
+            SemanticsAction::SetTextSelection(selection) => {
+                let before = (self.selection_anchor, self.caret);
+                self.edit_state().set_selection_grapheme_clamped(
+                    selection.anchor() as usize,
+                    selection.focus() as usize,
+                );
+                self.affinity = CaretAffinity::Downstream;
+                self.ensure_caret_visible = true;
+                (before != (self.selection_anchor, self.caret), false)
+            }
+            SemanticsAction::ReplaceSelectedText(value) => {
+                let changed = self.replace_selection_changed(value);
+                (changed, changed)
+            }
+            _ => {
+                cx.perform_default_widget_action(self, action);
+                return;
+            }
+        };
+        if changed {
+            cx.invalidate_self(if text_changed {
+                Invalidation::Layout
+            } else {
+                Invalidation::Paint
+            });
+            cx.request_redraw();
+        }
     }
 
     fn platform_text_input_snapshot(&self) -> Option<fret_runtime::WindowTextInputSnapshot> {
@@ -186,7 +275,7 @@ impl<H: UiHost> Widget<H> for TextArea {
 
     fn platform_text_input_bounds_for_range_utf16(
         &mut self,
-        cx: &mut PlatformTextInputCx<'_, H>,
+        cx: &mut PlatformTextInputCx<'_>,
         range: fret_runtime::Utf16Range,
     ) -> Option<Rect> {
         self.sync_style_from_theme(cx.theme());
@@ -306,7 +395,7 @@ impl<H: UiHost> Widget<H> for TextArea {
 
     fn platform_text_input_character_index_for_point_utf16(
         &mut self,
-        cx: &mut PlatformTextInputCx<'_, H>,
+        cx: &mut PlatformTextInputCx<'_>,
         point: fret_core::Point,
     ) -> Option<u32> {
         self.sync_style_from_theme(cx.theme());
@@ -387,7 +476,7 @@ impl<H: UiHost> Widget<H> for TextArea {
 
     fn platform_text_input_replace_text_in_range_utf16(
         &mut self,
-        _cx: &mut PlatformTextInputCx<'_, H>,
+        _cx: &mut PlatformTextInputCx<'_>,
         range: fret_runtime::Utf16Range,
         text: &str,
     ) -> bool {
@@ -430,7 +519,7 @@ impl<H: UiHost> Widget<H> for TextArea {
 
     fn platform_text_input_replace_and_mark_text_in_range_utf16(
         &mut self,
-        cx: &mut PlatformTextInputCx<'_, H>,
+        cx: &mut PlatformTextInputCx<'_>,
         range: fret_runtime::Utf16Range,
         text: &str,
         marked: Option<fret_runtime::Utf16Range>,
@@ -554,7 +643,7 @@ impl<H: UiHost> Widget<H> for TextArea {
         self.prepared_key = None;
     }
 
-    fn semantics(&mut self, cx: &mut crate::widget::SemanticsCx<'_, H>) {
+    fn semantics(&mut self, cx: &mut crate::widget::SemanticsCx<'_>) {
         cx.set_role(SemanticsRole::TextField);
         cx.set_focusable(self.enabled && self.focusable);
         if !self.enabled {
@@ -563,6 +652,7 @@ impl<H: UiHost> Widget<H> for TextArea {
         cx.set_value_editable(self.enabled && !self.read_only);
         cx.set_read_only(self.read_only);
         cx.set_text_selection_supported(self.enabled);
+        cx.set_replace_selected_text_supported(self.enabled && !self.read_only);
         cx.set_placeholder(self.placeholder.as_deref());
 
         let (value, text_selection, text_composition) = if self.is_ime_composing()
@@ -602,7 +692,7 @@ impl<H: UiHost> Widget<H> for TextArea {
         }
     }
 
-    fn event(&mut self, cx: &mut EventCx<'_, H>, event: &Event) {
+    fn event(&mut self, cx: &mut EventCx<'_>, event: &Event) {
         self.sync_style_from_theme(cx.theme());
         if !self.enabled {
             return;
@@ -1246,7 +1336,7 @@ impl<H: UiHost> Widget<H> for TextArea {
         }
     }
 
-    fn command(&mut self, cx: &mut CommandCx<'_, H>, command: &fret_runtime::CommandId) -> bool {
+    fn command(&mut self, cx: &mut CommandCx<'_>, command: &fret_runtime::CommandId) -> bool {
         if cx.focus != Some(cx.node) {
             return false;
         }
@@ -1276,23 +1366,22 @@ impl<H: UiHost> Widget<H> for TextArea {
             cx.request_redraw();
         }
 
-        let hit_test_line =
-            |this: &mut Self, cx: &mut CommandCx<'_, H>, at_line_end: bool| -> bool {
-                let Some(blob) = this.blob else {
-                    return true;
-                };
-
-                let caret_index = this.caret_display_index();
-                let caret_rect = cx.services.caret_rect(blob, caret_index, this.affinity);
-                let y = Px(caret_rect.origin.y.0 + caret_rect.size.height.0 * 0.5);
-                let x = if at_line_end { Px(1.0e6) } else { Px(-1.0e6) };
-                let hit = cx
-                    .services
-                    .hit_test_point(blob, fret_core::Point::new(x, y));
-                this.caret = this.map_display_index_to_base(hit.index);
-                this.affinity = hit.affinity;
-                true
+        let hit_test_line = |this: &mut Self, cx: &mut CommandCx<'_>, at_line_end: bool| -> bool {
+            let Some(blob) = this.blob else {
+                return true;
             };
+
+            let caret_index = this.caret_display_index();
+            let caret_rect = cx.services.caret_rect(blob, caret_index, this.affinity);
+            let y = Px(caret_rect.origin.y.0 + caret_rect.size.height.0 * 0.5);
+            let x = if at_line_end { Px(1.0e6) } else { Px(-1.0e6) };
+            let hit = cx
+                .services
+                .hit_test_point(blob, fret_core::Point::new(x, y));
+            this.caret = this.map_display_index_to_base(hit.index);
+            this.affinity = hit.affinity;
+            true
+        };
 
         match cmd {
             "text.clear" => {
@@ -1429,7 +1518,7 @@ impl<H: UiHost> Widget<H> for TextArea {
 
     fn command_availability(
         &self,
-        cx: &mut CommandAvailabilityCx<'_, H>,
+        cx: &mut CommandAvailabilityCx<'_>,
         command: &fret_runtime::CommandId,
     ) -> CommandAvailability {
         if !self.enabled {
@@ -1492,7 +1581,7 @@ impl<H: UiHost> Widget<H> for TextArea {
         }
     }
 
-    fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+    fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
         self.sync_style_from_theme(cx.theme());
         cx.observe_global::<fret_runtime::TextFontStackKey>(Invalidation::Layout);
         self.last_bounds = cx.bounds;
@@ -1562,7 +1651,7 @@ impl<H: UiHost> Widget<H> for TextArea {
         Size::new(cx.available.width, Px(height))
     }
 
-    fn paint(&mut self, cx: &mut PaintCx<'_, H>) {
+    fn paint(&mut self, cx: &mut PaintCx<'_>) {
         self.sync_style_from_theme(cx.theme());
         cx.observe_global::<fret_runtime::TextFontStackKey>(Invalidation::Layout);
         let font_stack_key = cx
@@ -2017,7 +2106,7 @@ impl<H: UiHost> Widget<H> for TextArea {
 impl TextArea {
     const SELECTION_AUTOSCROLL_TICK: Duration = Duration::from_millis(16);
 
-    fn reset_caret_blink<H: UiHost>(&mut self, cx: &mut EventCx<'_, H>) {
+    fn reset_caret_blink(&mut self, cx: &mut EventCx<'_>) {
         self.caret_blink_visible = true;
         let Some(window) = cx.window else {
             return;
@@ -2050,7 +2139,7 @@ impl TextArea {
         });
     }
 
-    fn ensure_selection_autoscroll_timer<H: UiHost>(&mut self, cx: &mut EventCx<'_, H>) {
+    fn ensure_selection_autoscroll_timer(&mut self, cx: &mut EventCx<'_>) {
         if self.selection_autoscroll_timer.is_some() {
             return;
         }
@@ -2075,7 +2164,7 @@ impl TextArea {
         });
     }
 
-    fn selection_autoscroll_tick<H: UiHost>(&mut self, cx: &mut EventCx<'_, H>) {
+    fn selection_autoscroll_tick(&mut self, cx: &mut EventCx<'_>) {
         if !self.selection_dragging {
             return;
         }

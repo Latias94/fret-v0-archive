@@ -1,19 +1,18 @@
 use fret_core::{Edges, Px, SemanticsRole};
+use fret_ui::ElementContext;
 use fret_ui::element::{AnyElement, CrossAlign, FlexProps, LayoutStyle, Length, MainAlign};
-use fret_ui::{ElementContext, UiHost};
 
 use super::{SelectEntry, content_tree::SelectRow};
 use crate::select::content_tree::select_group_label;
 
-pub(super) fn render_select_entries<H, F>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn render_select_entries<F>(
+    cx: &mut ElementContext<'_>,
     entries: &[SelectEntry],
     out: &mut Vec<AnyElement>,
     row_idx_cursor: &mut usize,
     render_row: &mut F,
 ) where
-    H: UiHost,
-    F: FnMut(&mut ElementContext<'_, H>, usize, SelectRow, &mut Vec<AnyElement>),
+    F: FnMut(&mut ElementContext<'_>, usize, SelectRow, &mut Vec<AnyElement>),
 {
     for entry in entries {
         match entry {

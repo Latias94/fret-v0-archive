@@ -1,7 +1,6 @@
 #![cfg(feature = "imui")]
 
 use fret_core::{Color, Px};
-use fret_ui::UiHost;
 use fret_ui::scroll::ScrollHandle;
 use fret_ui_kit::imui::{
     ImUiTableColumnVisibilityState, MenuItemOptions, TableCellOptions, TableColumn, TableColumnPin,
@@ -13,7 +12,7 @@ use fret_ui_kit::imui::{
 };
 
 #[allow(dead_code)]
-fn table_api_compiles<H: UiHost>(ui: &mut impl UiWriterImUiFacadeExt<H>) {
+fn table_api_compiles<H>(ui: &mut impl UiWriterImUiFacadeExt<H>) {
     let columns = [
         TableColumn::fill("Name"),
         TableColumn::weighted("Kind", 2.0),
@@ -71,7 +70,7 @@ fn table_api_compiles<H: UiHost>(ui: &mut impl UiWriterImUiFacadeExt<H>) {
 }
 
 #[allow(dead_code)]
-fn table_column_visibility_menu_item_api_compiles<H: UiHost>(
+fn table_column_visibility_menu_item_api_compiles<H>(
     ui: &mut impl UiWriterImUiFacadeExt<H>,
     model: &fret_runtime::Model<ImUiTableColumnVisibilityState>,
 ) {
@@ -94,7 +93,7 @@ fn table_column_visibility_menu_item_api_compiles<H: UiHost>(
 }
 
 #[allow(dead_code)]
-fn table_column_visibility_menu_items_api_compiles<H: UiHost>(
+fn table_column_visibility_menu_items_api_compiles<H>(
     ui: &mut impl UiWriterImUiFacadeExt<H>,
     model: &fret_runtime::Model<ImUiTableColumnVisibilityState>,
 ) {
@@ -129,7 +128,7 @@ fn table_column_visibility_menu_items_api_compiles<H: UiHost>(
 }
 
 #[allow(dead_code)]
-fn table_column_visibility_header_context_menu_api_compiles<H: UiHost>(
+fn table_column_visibility_header_context_menu_api_compiles<H>(
     ui: &mut impl UiWriterImUiFacadeExt<H>,
     table: &TableResponse,
     model: &fret_runtime::Model<ImUiTableColumnVisibilityState>,

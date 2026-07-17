@@ -7,7 +7,7 @@ use fret_core::SvgFit;
 #[test]
 fn svg_image_props_paint_to_svg_image_scene_op() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 

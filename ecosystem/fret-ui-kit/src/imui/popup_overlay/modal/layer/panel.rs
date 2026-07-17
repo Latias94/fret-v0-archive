@@ -2,7 +2,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use fret_ui::element::AnyElement;
-use fret_ui::{ElementContext, GlobalElementId, UiHost};
+use fret_ui::{ElementContext, GlobalElementId};
 
 use super::super::layout::{self, PopupModalPalette, PopupModalPanelLayout};
 use crate::imui::popup_overlay::ImUiFacade;
@@ -20,8 +20,8 @@ pub(super) struct PopupModalPanelBuilt {
     pub(super) panel_id_for_focus: Option<GlobalElementId>,
 }
 
-pub(super) fn popup_modal_panel<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn popup_modal_panel<H>(
+    cx: &mut ElementContext<'_>,
     input: PopupModalPanelInput<'_, impl for<'cx2, 'a2> FnOnce(&mut ImUiFacade<'cx2, 'a2, H>)>,
 ) -> PopupModalPanelBuilt {
     let PopupModalPanelInput {
@@ -41,11 +41,8 @@ pub(super) fn popup_modal_panel<H: UiHost>(
             vec![cx.container(panel_props, move |cx| {
                 let mut out: Vec<AnyElement> = Vec::new();
                 {
-                    let mut ui = ImUiFacade {
-                        cx,
-                        out: &mut out,
-                        build_focus: Some(focus_state_for_build.clone()),
-                    };
+                    let mut ui =
+                        ImUiFacade::<H>::new(cx, &mut out, Some(focus_state_for_build.clone()));
                     if let Some(f) = build.take() {
                         f(&mut ui);
                     }

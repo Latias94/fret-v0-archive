@@ -27,4 +27,4 @@ pub use fret_ui_kit::declarative::icon;
 pub use fret_core::{Px, SemanticsRole, TextOverflow, TextWrap};
 pub use fret_runtime::Model;
 pub use fret_ui::element::{AnyElement, AnyElementIterExt as _};
-pub use fret_ui::{Invalidation, Theme, UiHost};
+pub use fret_ui::{Invalidation, Theme};

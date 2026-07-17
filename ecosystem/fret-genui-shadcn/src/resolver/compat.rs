@@ -2,17 +2,17 @@ use std::sync::Arc;
 
 use fret_genui_core::props::ResolvedProps;
 use fret_genui_core::spec::ElementKey;
+use fret_ui::ElementContext;
 use fret_ui::element::AnyElement;
-use fret_ui::{ElementContext, UiHost};
 use fret_ui_kit::IntoUiElement;
 use fret_ui_shadcn::facade as shadcn;
 
 use super::ShadcnResolver;
 
 impl ShadcnResolver {
-    pub(super) fn render_heading<H: UiHost>(
+    pub(super) fn render_heading(
         &mut self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         resolved_props: &serde_json::Map<String, serde_json::Value>,
     ) -> AnyElement {
         let text = Self::json_to_label(resolved_props.get("text"));
@@ -29,9 +29,9 @@ impl ShadcnResolver {
         }
     }
 
-    pub(super) fn render_stack<H: UiHost>(
+    pub(super) fn render_stack(
         &mut self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         resolved_props: &serde_json::Map<String, serde_json::Value>,
         children: Vec<AnyElement>,
     ) -> AnyElement {
@@ -60,9 +60,9 @@ impl ShadcnResolver {
         }
     }
 
-    pub(super) fn render_avatar<H: UiHost>(
+    pub(super) fn render_avatar(
         &mut self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         resolved_props: &serde_json::Map<String, serde_json::Value>,
         children: Vec<AnyElement>,
     ) -> AnyElement {
@@ -82,27 +82,27 @@ impl ShadcnResolver {
         shadcn::Avatar::new(out).into_element(cx)
     }
 
-    pub(super) fn render_bar_chart<H: UiHost>(
+    pub(super) fn render_bar_chart(
         &mut self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         key: &ElementKey,
         props: &ResolvedProps,
     ) -> AnyElement {
         self.render_chart_placeholder(cx, key, props, "BarChart")
     }
 
-    pub(super) fn render_line_chart<H: UiHost>(
+    pub(super) fn render_line_chart(
         &mut self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         key: &ElementKey,
         props: &ResolvedProps,
     ) -> AnyElement {
         self.render_chart_placeholder(cx, key, props, "LineChart")
     }
 
-    fn render_chart_placeholder<H: UiHost>(
+    fn render_chart_placeholder(
         &mut self,
-        cx: &mut ElementContext<'_, H>,
+        cx: &mut ElementContext<'_>,
         key: &ElementKey,
         props: &ResolvedProps,
         ty: &str,

@@ -37,10 +37,10 @@ pub(crate) struct ClipboardCopyCompletion {
 
 pub(crate) fn begin_request<F>(
     feedback: &ClipboardCopyFeedbackRef,
-    next_clipboard_token: F,
+    start_request: F,
 ) -> Option<ClipboardCopyRequest>
 where
-    F: FnOnce() -> ClipboardToken,
+    F: FnOnce(Option<TimerToken>) -> ClipboardToken,
 {
     let mut feedback = feedback.lock();
     if feedback.copied || feedback.pending_clipboard_token.is_some() {
@@ -48,7 +48,7 @@ where
     }
 
     let prev_reset = feedback.reset_token.take();
-    let clipboard_token = next_clipboard_token();
+    let clipboard_token = start_request(prev_reset);
     feedback.pending_clipboard_token = Some(clipboard_token);
     Some(ClipboardCopyRequest {
         prev_reset,
@@ -60,10 +60,10 @@ pub(crate) fn finish_request<F>(
     feedback: &ClipboardCopyFeedbackRef,
     token: ClipboardToken,
     outcome: &ClipboardWriteOutcome,
-    next_reset_token: F,
+    settle_reset_timer: F,
 ) -> Option<ClipboardCopyCompletion>
 where
-    F: FnOnce() -> TimerToken,
+    F: FnOnce(Option<TimerToken>, bool) -> Option<TimerToken>,
 {
     let mut feedback = feedback.lock();
     if feedback.pending_clipboard_token != Some(token) {
@@ -74,21 +74,23 @@ where
     match outcome {
         ClipboardWriteOutcome::Succeeded => {
             let prev_reset = feedback.reset_token.take();
-            let reset_token = next_reset_token();
+            let reset_token = settle_reset_timer(prev_reset, true);
             feedback.copied = true;
-            feedback.reset_token = Some(reset_token);
+            feedback.reset_token = reset_token;
             Some(ClipboardCopyCompletion {
                 prev_reset,
-                next_reset: Some(reset_token),
+                next_reset: reset_token,
                 error: None,
             })
         }
         ClipboardWriteOutcome::Failed { error } => {
             let prev_reset = feedback.reset_token.take();
+            let next_reset = settle_reset_timer(prev_reset, false);
             feedback.copied = false;
+            feedback.reset_token = next_reset;
             Some(ClipboardCopyCompletion {
                 prev_reset,
-                next_reset: None,
+                next_reset,
                 error: Some(error.clone()),
             })
         }
@@ -120,22 +122,22 @@ mod tests {
         }
 
         let request =
-            begin_request(&feedback, || ClipboardToken(11)).expect("expected clipboard request");
+            begin_request(&feedback, |_| ClipboardToken(11)).expect("expected clipboard request");
         assert_eq!(request.prev_reset, Some(TimerToken(7)));
         assert_eq!(request.clipboard_token, ClipboardToken(11));
-        assert!(begin_request(&feedback, || ClipboardToken(12)).is_none());
+        assert!(begin_request(&feedback, |_| ClipboardToken(12)).is_none());
     }
 
     #[test]
     fn finish_request_success_sets_copied_and_next_reset() {
         let feedback = ClipboardCopyFeedbackRef::default();
-        let _request = begin_request(&feedback, || ClipboardToken(5)).expect("request");
+        let _request = begin_request(&feedback, |_| ClipboardToken(5)).expect("request");
 
         let completion = finish_request(
             &feedback,
             ClipboardToken(5),
             &ClipboardWriteOutcome::Succeeded,
-            || TimerToken(9),
+            |_, succeeded| succeeded.then_some(TimerToken(9)),
         )
         .expect("completion");
 
@@ -165,7 +167,7 @@ mod tests {
             &ClipboardWriteOutcome::Failed {
                 error: error.clone(),
             },
-            || TimerToken(9),
+            |_, succeeded| succeeded.then_some(TimerToken(9)),
         )
         .expect("completion");
 
@@ -178,14 +180,14 @@ mod tests {
     #[test]
     fn finish_request_ignores_non_matching_token() {
         let feedback = ClipboardCopyFeedbackRef::default();
-        let _request = begin_request(&feedback, || ClipboardToken(5)).expect("request");
+        let _request = begin_request(&feedback, |_| ClipboardToken(5)).expect("request");
 
         assert!(
             finish_request(
                 &feedback,
                 ClipboardToken(8),
                 &ClipboardWriteOutcome::Succeeded,
-                || TimerToken(9),
+                |_, succeeded| succeeded.then_some(TimerToken(9)),
             )
             .is_none()
         );

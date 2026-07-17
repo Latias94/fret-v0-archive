@@ -23,8 +23,8 @@ version_group = "fret-0-1"
 
 [[package]]
 name = "fret-app"
-release = true
-publish = true
+release = false
+publish = false
 version_group = "fret-0-1"
 
 [[package]]
@@ -196,12 +196,6 @@ publish = true
 version_group = "fret-0-1"
 
 [[package]]
-name = "fret-ui-app"
-release = true
-publish = true
-version_group = "fret-0-1"
-
-[[package]]
 name = "fret-ui-headless"
 release = true
 publish = true
@@ -245,8 +239,8 @@ version_group = "fret-0-1"
 
 [[package]]
 name = "fret-framework"
-release = true
-publish = true
+release = false
+publish = false
 version_group = "fret-0-1"
 
 [[package]]

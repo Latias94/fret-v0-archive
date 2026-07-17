@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn collapsing_header_default_open_mounts_body() {
-    let mut app = App::new();
+    let mut app = Application::new();
     fret_ui::elements::with_element_cx(
         &mut app,
         Default::default(),

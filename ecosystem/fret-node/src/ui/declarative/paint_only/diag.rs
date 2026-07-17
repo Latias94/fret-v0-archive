@@ -1,4 +1,4 @@
-use super::transactions::update_editor_config_action_host;
+use super::transactions::update_editor_config_action_cx;
 use super::*;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -59,14 +59,14 @@ impl DeclarativeKeyboardZoomAction {
     }
 }
 
-pub(super) fn handle_declarative_escape_key_action_host(
-    host: &mut dyn fret_ui::action::UiActionHost,
+pub(super) fn handle_declarative_escape_key_action_cx(
+    host: &mut fret_ui::action::ActionCx<'_>,
     drag: &Model<Option<DragState>>,
     marquee: &Model<Option<MarqueeDragState>>,
     node_drag: &Model<Option<NodeDragState>>,
     pending_selection: &Model<Option<PendingSelectionState>>,
 ) -> bool {
-    escape_cancel_declarative_interactions_action_host(
+    escape_cancel_declarative_interactions_action_cx(
         host,
         drag,
         marquee,
@@ -125,24 +125,24 @@ pub(super) fn build_diag_normalize_visible_node_transaction(graph: &Graph) -> Gr
     }
 }
 
-fn commit_diag_graph_transaction_action_host(
-    host: &mut dyn fret_ui::action::UiActionHost,
+fn commit_diag_graph_transaction_action_cx(
+    host: &mut fret_ui::action::ActionCx<'_>,
     binding: &NodeGraphSurfaceBinding,
     build_tx: fn(&Graph) -> GraphTransaction,
 ) -> bool {
-    let tx = authoritative_graph_snapshot_action_host(host, binding).map(|graph| build_tx(&graph));
+    let tx = authoritative_graph_snapshot_action_cx(host, binding).map(|graph| build_tx(&graph));
     if let Some(tx) = tx.as_ref() {
         let _ = commit_graph_transaction(host, binding, tx);
     }
     true
 }
 
-pub(super) fn apply_declarative_diag_view_preset_action_host(
-    host: &mut dyn fret_ui::action::UiActionHost,
+pub(super) fn apply_declarative_diag_view_preset_action_cx(
+    host: &mut fret_ui::action::ActionCx<'_>,
     binding: &NodeGraphSurfaceBinding,
     preset: DeclarativeDiagViewPreset,
 ) -> bool {
-    let view_updated = update_view_state_action_host(host, binding, |state| {
+    let view_updated = update_view_state_action_cx(host, binding, |state| {
         match preset {
             DeclarativeDiagViewPreset::CenteredSelectionOnDrag => {
                 state.pan.x = 380.0;
@@ -159,7 +159,7 @@ pub(super) fn apply_declarative_diag_view_preset_action_host(
         state.selected_edges.clear();
         state.selected_groups.clear();
     });
-    let config_updated = update_editor_config_action_host(host, binding, |state| match preset {
+    let config_updated = update_editor_config_action_cx(host, binding, |state| match preset {
         DeclarativeDiagViewPreset::CenteredSelectionOnDrag => {
             state.interaction.selection_on_drag = true;
         }
@@ -171,22 +171,18 @@ pub(super) fn apply_declarative_diag_view_preset_action_host(
     view_updated && config_updated
 }
 
-fn toggle_diag_paint_overrides_action_host(
-    host: &mut dyn fret_ui::action::UiActionHost,
+fn toggle_diag_paint_overrides_action_cx(
+    host: &mut fret_ui::action::ActionCx<'_>,
     binding: &NodeGraphSurfaceBinding,
     diag_paint_overrides: &Arc<NodeGraphPaintOverridesMap>,
     diag_paint_overrides_enabled: &Model<bool>,
 ) -> bool {
     let enable_next = host
-        .models_mut()
-        .read(diag_paint_overrides_enabled, |state| !*state)
-        .ok()
+        .read_model(diag_paint_overrides_enabled, |state| !*state)
         .unwrap_or(true);
-    let _ = host
-        .models_mut()
-        .update(diag_paint_overrides_enabled, |state| *state = enable_next);
+    let _ = host.update_model(diag_paint_overrides_enabled, |state| *state = enable_next);
 
-    let edge_id = authoritative_graph_snapshot_action_host(host, binding)
+    let edge_id = authoritative_graph_snapshot_action_cx(host, binding)
         .and_then(|graph| graph.edges.keys().next().copied());
 
     if let Some(edge_id) = edge_id {
@@ -225,8 +221,8 @@ fn toggle_diag_paint_overrides_action_host(
     true
 }
 
-pub(super) fn handle_declarative_diag_key_action_host(
-    host: &mut dyn fret_ui::action::UiActionHost,
+pub(super) fn handle_declarative_diag_key_action_cx(
+    host: &mut fret_ui::action::ActionCx<'_>,
     action: DeclarativeDiagKeyAction,
     binding: &NodeGraphSurfaceBinding,
     portal_bounds_store: &Model<PortalBoundsStore>,
@@ -235,18 +231,18 @@ pub(super) fn handle_declarative_diag_key_action_host(
     diag_paint_overrides_enabled: &Model<bool>,
 ) -> bool {
     match action {
-        DeclarativeDiagKeyAction::NudgeVisibleNode => commit_diag_graph_transaction_action_host(
+        DeclarativeDiagKeyAction::NudgeVisibleNode => commit_diag_graph_transaction_action_cx(
             host,
             binding,
             build_diag_nudge_visible_node_transaction,
         ),
         DeclarativeDiagKeyAction::NormalizeVisibleNodeCentered => {
-            commit_diag_graph_transaction_action_host(
+            commit_diag_graph_transaction_action_cx(
                 host,
                 binding,
                 build_diag_normalize_visible_node_transaction,
             );
-            let _ = apply_declarative_diag_view_preset_action_host(
+            let _ = apply_declarative_diag_view_preset_action_cx(
                 host,
                 binding,
                 DeclarativeDiagViewPreset::CenteredSelectionOnDrag,
@@ -254,12 +250,12 @@ pub(super) fn handle_declarative_diag_key_action_host(
             true
         }
         DeclarativeDiagKeyAction::NormalizeVisibleNodeForMarquee => {
-            commit_diag_graph_transaction_action_host(
+            commit_diag_graph_transaction_action_cx(
                 host,
                 binding,
                 build_diag_normalize_visible_node_transaction,
             );
-            let _ = apply_declarative_diag_view_preset_action_host(
+            let _ = apply_declarative_diag_view_preset_action_cx(
                 host,
                 binding,
                 DeclarativeDiagViewPreset::OffsetPartialMarquee,
@@ -267,28 +263,28 @@ pub(super) fn handle_declarative_diag_key_action_host(
             true
         }
         DeclarativeDiagKeyAction::ArmFitToPortals => {
-            let _ = host.models_mut().update(portal_bounds_store, |state| {
+            let _ = host.update_model(portal_bounds_store, |state| {
                 state.pending_fit_to_portals = true;
             });
             true
         }
         DeclarativeDiagKeyAction::DisablePortals => {
-            let _ = host.models_mut().update(portal_debug_flags, |state| {
+            let _ = host.update_model(portal_debug_flags, |state| {
                 state.disable_portals = true;
             });
-            let _ = host.models_mut().update(portal_bounds_store, |state| {
+            let _ = host.update_model(portal_bounds_store, |state| {
                 state.nodes_canvas_bounds.clear();
                 state.pending_fit_to_portals = false;
             });
             true
         }
         DeclarativeDiagKeyAction::EnablePortals => {
-            let _ = host.models_mut().update(portal_debug_flags, |state| {
+            let _ = host.update_model(portal_debug_flags, |state| {
                 state.disable_portals = false;
             });
             true
         }
-        DeclarativeDiagKeyAction::TogglePaintOverrides => toggle_diag_paint_overrides_action_host(
+        DeclarativeDiagKeyAction::TogglePaintOverrides => toggle_diag_paint_overrides_action_cx(
             host,
             binding,
             diag_paint_overrides,
@@ -297,15 +293,15 @@ pub(super) fn handle_declarative_diag_key_action_host(
     }
 }
 
-pub(super) fn handle_declarative_keyboard_zoom_action_host(
-    host: &mut dyn fret_ui::action::UiActionHost,
+pub(super) fn handle_declarative_keyboard_zoom_action_cx(
+    host: &mut fret_ui::action::ActionCx<'_>,
     action: DeclarativeKeyboardZoomAction,
     binding: &NodeGraphSurfaceBinding,
     min_zoom: f32,
     max_zoom: f32,
 ) -> bool {
     const KB_ZOOM_STEP_MUL: f32 = 1.1;
-    update_view_state_action_host(host, binding, |state| {
+    update_view_state_action_cx(host, binding, |state| {
         let zoom = PanZoom2D::sanitize_zoom(state.zoom, 1.0);
         state.zoom = match action {
             DeclarativeKeyboardZoomAction::ZoomIn => {

@@ -11,7 +11,7 @@ fn input_text_completion_picker_keyboard_navigation_exposes_active_descendant_se
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
 
@@ -22,7 +22,7 @@ fn input_text_completion_picker_keyboard_navigation_exposes_active_descendant_se
         Arc::<str>::from("Gamma"),
     ];
 
-    let render = |cx: &mut ElementContext<'_, TestHost>| {
+    let render = |cx: &mut ElementContext<'_>| {
         crate::imui_raw(cx, |ui| {
             let _ = ui.input_text_completion_model_with_options(
                 "imui-input-text-completion-picker-a11y.popup",
@@ -59,7 +59,7 @@ fn input_text_completion_picker_keyboard_navigation_exposes_active_descendant_se
     click_at(&mut ui, &mut app, &mut services, input);
     text_input_event(&mut ui, &mut app, &mut services, "a");
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let _root = run_frame(
         &mut ui,
         &mut app,
@@ -77,7 +77,7 @@ fn input_text_completion_picker_keyboard_navigation_exposes_active_descendant_se
         Modifiers::default(),
     );
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let _root = run_frame(
         &mut ui,
         &mut app,
@@ -87,7 +87,7 @@ fn input_text_completion_picker_keyboard_navigation_exposes_active_descendant_se
         "imui-input-text-completion-picker-a11y",
         render,
     );
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let _root = run_frame(
         &mut ui,
         &mut app,

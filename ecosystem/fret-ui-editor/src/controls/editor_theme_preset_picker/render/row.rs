@@ -2,11 +2,11 @@ use std::sync::Arc;
 
 use fret_core::{Axis, Color, Corners, Edges, Px, SemanticsRole};
 use fret_runtime::Model;
+use fret_ui::ElementContext;
 use fret_ui::element::{
     AnyElement, ContainerProps, CrossAlign, FlexProps, LayoutStyle, Length, MainAlign,
     PressableA11y, PressableProps, RingPlacement, RingStyle, SizeStyle, SpacingLength,
 };
-use fret_ui::{ElementContext, UiHost};
 
 use crate::primitives::readout::{
     editor_theme_preset_picker_row_label_text_props,
@@ -18,8 +18,8 @@ mod behavior;
 mod visual;
 
 #[allow(clippy::too_many_arguments)]
-pub(super) fn preset_row<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn preset_row(
+    cx: &mut ElementContext<'_>,
     model: Model<EditorThemePreset>,
     preset: EditorThemePreset,
     selected: bool,

@@ -36,7 +36,7 @@ pub fn run() -> anyhow::Result<()> {
 }
 
 impl View for ImUiNodeGraphView {
-    fn init(app: &mut App, _window: WindowId) -> Self {
+    fn init(app: &mut Application, _window: WindowId) -> Self {
         let graph = demo_graph();
         let graph = app.models_mut().insert(graph);
         let view = app.models_mut().insert(NodeGraphViewState::default());

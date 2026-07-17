@@ -11,7 +11,7 @@ fn slider_lifecycle_reports_edit_and_deactivated_after_pointer_commit() {
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
 
@@ -22,7 +22,7 @@ fn slider_lifecycle_reports_edit_and_deactivated_after_pointer_commit() {
     let after_edit = Rc::new(Cell::new(false));
     let value = Rc::new(Cell::new(0.0_f32));
 
-    let render = |cx: &mut ElementContext<'_, TestHost>,
+    let render = |cx: &mut ElementContext<'_>,
                   activated_out: &Rc<Cell<bool>>,
                   deactivated_out: &Rc<Cell<bool>>,
                   edited_out: &Rc<Cell<bool>>,
@@ -95,7 +95,7 @@ fn slider_lifecycle_reports_edit_and_deactivated_after_pointer_commit() {
     );
     pointer_down_at(&mut ui, &mut app, &mut services, start);
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let activated_out = activated.clone();
     let deactivated_out = deactivated.clone();
     let edited_out = edited.clone();
@@ -136,7 +136,7 @@ fn slider_lifecycle_reports_edit_and_deactivated_after_pointer_commit() {
         },
     );
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let activated_out = activated.clone();
     let deactivated_out = deactivated.clone();
     let edited_out = edited.clone();
@@ -168,7 +168,7 @@ fn slider_lifecycle_reports_edit_and_deactivated_after_pointer_commit() {
 
     pointer_up_at(&mut ui, &mut app, &mut services, drag);
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let activated_out = activated.clone();
     let deactivated_out = deactivated.clone();
     let edited_out = edited.clone();

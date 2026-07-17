@@ -98,7 +98,7 @@ fn observe_retained_virtual_list_case(
 ) -> Result<ObservedTree, ScenarioObserveError> {
     let window = AppWindowId::default();
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     ui.set_view_cache_enabled(true);
     ui.set_debug_enabled(true);
@@ -170,7 +170,7 @@ fn observe_retained_virtual_list_case(
 
 #[allow(clippy::too_many_arguments)]
 fn render_retained_list_frame(
-    ui: &mut UiTree<TestHost>,
+    ui: &mut UiTree,
     app: &mut TestHost,
     services: &mut FakeTextService,
     window: AppWindowId,
@@ -210,7 +210,7 @@ fn render_retained_list_frame(
 
                 let key_at: crate::windowed_surface_host::RetainedVirtualListKeyAtFn =
                     Arc::new(|i| i as crate::ItemKey);
-                let row: crate::windowed_surface_host::RetainedVirtualListRowFn<TestHost> =
+                let row: crate::windowed_surface_host::RetainedVirtualListRowFn =
                     Arc::new(|cx, i| cx.text(format!("row {i}")));
                 let options = crate::element::VirtualListOptions::new(Px(row_height), overscan)
                     .keep_alive(keep_alive);

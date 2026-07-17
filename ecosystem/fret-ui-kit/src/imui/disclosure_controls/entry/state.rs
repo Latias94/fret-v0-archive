@@ -1,5 +1,5 @@
 use fret_runtime::Model;
-use fret_ui::{ElementContext, UiHost};
+use fret_ui::ElementContext;
 
 use super::super::super::{imui_is_disabled, model_value_changed_for};
 use super::super::spec::DisclosureSpec;
@@ -13,8 +13,8 @@ pub(super) struct DisclosureEntryState {
     pub(super) enabled: bool,
 }
 
-pub(super) fn prepare_disclosure_entry_state<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn prepare_disclosure_entry_state(
+    cx: &mut ElementContext<'_>,
     spec: &DisclosureSpec,
 ) -> DisclosureEntryState {
     let root = radix_collapsible::CollapsibleRoot::new()

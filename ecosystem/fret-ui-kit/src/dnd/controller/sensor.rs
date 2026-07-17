@@ -1,7 +1,8 @@
 use fret_core::{AppWindowId, Point, PointerId, Rect};
 use fret_runtime::{DragKindId, FrameId, ModelStore, TickId};
+use fret_ui::action::ActionCx;
 
-use super::super::service::{DndServiceModel, update_dnd};
+use super::super::service::{DndService, DndServiceModel, update_dnd, update_dnd_action};
 use super::super::{
     ActivationConstraint, AutoScrollConfig, CollisionStrategy, DndScopeId, DndUpdate,
 };
@@ -59,15 +60,73 @@ pub fn handle_sensor_move_or_init_in_scope(
     constraint: ActivationConstraint,
 ) -> fret_dnd::SensorOutput {
     update_dnd(models, svc, |dnd| {
-        dnd.controller
-            .engine_mut(window, kind, scope, constraint)
-            .handle_sensor_move_or_init(
-                pointer_id,
-                start_tick.0,
-                start_position,
-                position,
-                tick_id.0,
-            )
+        handle_sensor_move_or_init(
+            dnd,
+            window,
+            kind,
+            scope,
+            pointer_id,
+            start_tick,
+            start_position,
+            position,
+            tick_id,
+            constraint,
+        )
     })
     .unwrap_or(fret_dnd::SensorOutput::Pending)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn handle_sensor_move_or_init_in_scope_action(
+    action_cx: &mut ActionCx<'_>,
+    svc: &DndServiceModel,
+    kind: DragKindId,
+    scope: DndScopeId,
+    pointer_id: PointerId,
+    start_tick: TickId,
+    start_position: Point,
+    position: Point,
+    tick_id: TickId,
+    constraint: ActivationConstraint,
+) -> fret_dnd::SensorOutput {
+    let window = action_cx.window();
+    update_dnd_action(action_cx, svc, |dnd| {
+        handle_sensor_move_or_init(
+            dnd,
+            window,
+            kind,
+            scope,
+            pointer_id,
+            start_tick,
+            start_position,
+            position,
+            tick_id,
+            constraint,
+        )
+    })
+    .unwrap_or(fret_dnd::SensorOutput::Pending)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn handle_sensor_move_or_init(
+    dnd: &mut DndService,
+    window: AppWindowId,
+    kind: DragKindId,
+    scope: DndScopeId,
+    pointer_id: PointerId,
+    start_tick: TickId,
+    start_position: Point,
+    position: Point,
+    tick_id: TickId,
+    constraint: ActivationConstraint,
+) -> fret_dnd::SensorOutput {
+    dnd.controller
+        .engine_mut(window, kind, scope, constraint)
+        .handle_sensor_move_or_init(
+            pointer_id,
+            start_tick.0,
+            start_position,
+            position,
+            tick_id.0,
+        )
 }

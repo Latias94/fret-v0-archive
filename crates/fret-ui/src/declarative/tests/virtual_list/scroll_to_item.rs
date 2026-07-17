@@ -3,7 +3,7 @@ use super::*;
 #[test]
 fn virtual_list_scroll_to_item_keeps_target_visible() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     let scroll_handle = crate::scroll::VirtualListScrollHandle::new();
@@ -104,7 +104,7 @@ fn virtual_list_scroll_to_item_keeps_target_visible() {
 #[test]
 fn virtual_list_fixed_scroll_to_item_does_not_force_layout_invalidation() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_debug_enabled(true);
     let window = AppWindowId::default();
     ui.set_window(window);
@@ -184,7 +184,7 @@ fn virtual_list_fixed_scroll_to_item_does_not_force_layout_invalidation() {
 #[test]
 fn virtual_list_measured_scroll_to_item_does_not_force_layout_invalidation_in_common_case() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_debug_enabled(true);
     let window = AppWindowId::default();
     ui.set_window(window);
@@ -197,7 +197,7 @@ fn virtual_list_measured_scroll_to_item_does_not_force_layout_invalidation_in_co
     let mut text = FakeTextService::default();
 
     fn build_list(
-        cx: &mut ElementContext<'_, TestHost>,
+        cx: &mut ElementContext<'_>,
         scroll_handle: &crate::scroll::VirtualListScrollHandle,
     ) -> crate::element::AnyElement {
         cx.virtual_list(
@@ -283,7 +283,7 @@ fn virtual_list_measured_scroll_to_item_does_not_force_layout_invalidation_in_co
 #[test]
 fn virtual_list_probe_layout_does_not_consume_deferred_scroll_request() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -377,7 +377,7 @@ fn virtual_list_probe_layout_does_not_consume_deferred_scroll_request() {
 #[test]
 fn virtual_list_scroll_to_item_triggers_layout_even_without_other_invalidations() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -391,7 +391,7 @@ fn virtual_list_scroll_to_item_triggers_layout_even_without_other_invalidations(
     let mut list_element_id: Option<crate::elements::GlobalElementId> = None;
 
     fn build_list(
-        cx: &mut ElementContext<'_, TestHost>,
+        cx: &mut ElementContext<'_>,
         list_element_id: &mut Option<crate::elements::GlobalElementId>,
         scroll_handle: &crate::scroll::VirtualListScrollHandle,
     ) -> crate::element::AnyElement {
@@ -473,7 +473,7 @@ fn virtual_list_scroll_to_item_triggers_layout_even_without_other_invalidations(
 #[test]
 fn virtual_list_scroll_to_item_uses_measured_row_heights() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     let scroll_handle = crate::scroll::VirtualListScrollHandle::new();
@@ -485,7 +485,7 @@ fn virtual_list_scroll_to_item_uses_measured_row_heights() {
     );
     let mut text = FakeTextService::default();
 
-    fn row_with_height<H: UiHost>(cx: &mut ElementContext<'_, H>, height: Px) -> AnyElement {
+    fn row_with_height(cx: &mut ElementContext<'_>, height: Px) -> AnyElement {
         let mut style = crate::element::LayoutStyle::default();
         style.size.height = crate::element::Length::Px(height);
         cx.container(
@@ -497,8 +497,8 @@ fn virtual_list_scroll_to_item_uses_measured_row_heights() {
         )
     }
 
-    fn build_list<H: UiHost>(
-        cx: &mut ElementContext<'_, H>,
+    fn build_list(
+        cx: &mut ElementContext<'_>,
         list_element_id: &mut Option<crate::elements::GlobalElementId>,
         scroll_handle: &crate::scroll::VirtualListScrollHandle,
     ) -> AnyElement {

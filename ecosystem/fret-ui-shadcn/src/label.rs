@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use fret_core::{Axis, Edges, Px};
 use fret_ui::element::{AnyElement, CrossAlign, FlexProps, LayoutStyle, MainAlign};
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 use fret_ui_kit::declarative::current_color;
 use fret_ui_kit::declarative::style as decl_style;
 use fret_ui_kit::primitives::control_registry::ControlId;
@@ -77,7 +77,7 @@ impl Label {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let text = self.text.clone();
         let root = label_root(
             cx,
@@ -108,14 +108,14 @@ impl UiPatchTarget for Label {
 impl UiSupportsChrome for Label {}
 impl UiSupportsLayout for Label {}
 
-impl<H: UiHost> IntoUiElement<H> for Label {
-    fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+impl IntoUiElement for Label {
+    fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         Label::into_element(self, cx)
     }
 }
 
-fn label_root<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn label_root(
+    cx: &mut ElementContext<'_>,
     text: Arc<str>,
     leading_children: Vec<AnyElement>,
     wrapped_children: Option<Vec<AnyElement>>,
@@ -161,15 +161,15 @@ fn label_root<H: UiHost>(
 mod tests {
     use super::*;
 
-    use fret_app::App;
     use fret_core::{AppWindowId, Point, Size};
+    use fret_runtime::Application;
     use fret_runtime::Model;
     use fret_ui::element::{ColumnProps, ContainerProps, ElementKind, Length, SizeStyle};
     use fret_ui::elements;
 
     #[test]
     fn label_children_surface_renders_inline_children_before_text() {
-        let mut app = App::new();
+        let mut app = Application::new();
         crate::shadcn_themes::apply_shadcn_new_york(
             &mut app,
             crate::shadcn_themes::ShadcnBaseColor::Neutral,
@@ -225,7 +225,7 @@ mod tests {
 
     #[test]
     fn label_children_for_control_keeps_control_registry_labelled_by_link() {
-        let mut app = App::new();
+        let mut app = Application::new();
         crate::shadcn_themes::apply_shadcn_new_york(
             &mut app,
             crate::shadcn_themes::ShadcnBaseColor::Neutral,

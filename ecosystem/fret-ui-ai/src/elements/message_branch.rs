@@ -6,22 +6,19 @@ use std::sync::Arc;
 
 use fret_core::{Color, Px, SemanticsRole};
 use fret_runtime::Model;
-use fret_ui::action::{ActionCx, UiActionHost};
+use fret_ui::action::ActionCx;
 use fret_ui::element::{
     AnyElement, InteractivityGateProps, LayoutStyle, Length, SemanticsDecoration,
 };
-use fret_ui::{ElementContext, Invalidation, Theme, UiHost};
+use fret_ui::{ElementContext, Invalidation, Theme};
 use fret_ui_kit::declarative::icon as decl_icon;
 use fret_ui_kit::{ChromeRefinement, ColorRef, LayoutRefinement, MetricRef, Space, ui};
 use fret_ui_shadcn::facade::{Button, ButtonGroup, ButtonGroupText, ButtonSize, ButtonVariant};
 
-pub type OnMessageBranchChange = Arc<dyn Fn(&mut dyn UiActionHost, ActionCx, usize) + 'static>;
+pub type OnMessageBranchChange = Arc<dyn for<'a> Fn(&mut ActionCx<'a>, usize) + 'static>;
 
 #[track_caller]
-fn ensure_branch_model<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-    default_branch: usize,
-) -> Model<usize> {
+fn ensure_branch_model(cx: &mut ElementContext<'_>, default_branch: usize) -> Model<usize> {
     cx.local_model(move || default_branch)
 }
 
@@ -127,7 +124,7 @@ impl MessageBranch {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let current_branch = self
             .current_branch
             .clone()
@@ -216,7 +213,7 @@ impl MessageBranchContent {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let total = self.branches.len();
         let Some(current_branch) = self.current_branch else {
             return cx.interactivity_gate(false, false, |_cx| Vec::new());
@@ -354,7 +351,7 @@ impl MessageBranchSelector {
         self
     }
 
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let Some(current_branch) = self.current_branch else {
             return cx.interactivity_gate(false, false, |_cx| Vec::new());
         };
@@ -397,13 +394,13 @@ impl MessageBranchSelector {
                 .variant(ButtonVariant::Ghost)
                 .size(ButtonSize::IconSm)
                 .children([icon])
-                .on_activate(Arc::new(move |host, action_cx, _reason| {
-                    let _ = host.models_mut().update(&model, |v| *v = prev_target);
+                .on_activate(Arc::new(move |host, _reason| {
+                    let _ = host.update_model(&model, |v| *v = prev_target);
                     if let Some(cb) = on_branch_change.clone() {
-                        cb(host, action_cx, prev_target);
+                        cb(host, prev_target);
                     }
-                    host.notify(action_cx);
-                    host.request_redraw(action_cx.window);
+                    host.notify();
+                    host.request_redraw();
                 }));
             if let Some(test_id) = test_id {
                 btn = btn.test_id(test_id);
@@ -443,13 +440,13 @@ impl MessageBranchSelector {
                 .variant(ButtonVariant::Ghost)
                 .size(ButtonSize::IconSm)
                 .children([icon])
-                .on_activate(Arc::new(move |host, action_cx, _reason| {
-                    let _ = host.models_mut().update(&model, |v| *v = next_target);
+                .on_activate(Arc::new(move |host, _reason| {
+                    let _ = host.update_model(&model, |v| *v = next_target);
                     if let Some(cb) = on_branch_change.clone() {
-                        cb(host, action_cx, next_target);
+                        cb(host, next_target);
                     }
-                    host.notify(action_cx);
-                    host.request_redraw(action_cx.window);
+                    host.notify();
+                    host.request_redraw();
                 }));
             if let Some(test_id) = test_id {
                 btn = btn.test_id(test_id);

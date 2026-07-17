@@ -13,6 +13,7 @@ use fret::{icons::IconId, style::Space};
 use fret_executor::{
     BackgroundTask, CancellationToken, Executors, Inbox, InboxConfig, InboxDrainer,
 };
+use fret_runtime::Application;
 
 mod act {
     fret::actions!([
@@ -75,7 +76,7 @@ struct AsyncInboxBasicsView {
 }
 
 impl View for AsyncInboxBasicsView {
-    fn init(app: &mut App, window: WindowId) -> Self {
+    fn init(app: &mut Application, window: WindowId) -> Self {
         let dispatcher = app.dispatcher();
 
         let current_job = Arc::new(AtomicU64::new(0));
@@ -217,20 +218,18 @@ impl View for AsyncInboxBasicsView {
             ]
         })
         .gap(Space::N2)
-        .items_center()
-        .into_element_in(cx);
+        .items_center();
 
         let progress_el = shadcn::Progress::new(&self.st.progress)
             .a11y_label("Background job progress")
             .range(0.0, 100.0)
-            .into_element_in(cx)
+            .ui()
             .test_id(TEST_ID_PROGRESS);
 
         let progress_label = ui::text(format!("{progress:.0}%"));
         let progress_row = ui::h_flex(|cx| ui::children![cx; progress_el, progress_label])
             .gap(Space::N3)
-            .items_center()
-            .into_element_in(cx);
+            .items_center();
 
         let log = shadcn::Textarea::new(&self.st.log)
             .a11y_label("Inbox log")
@@ -246,8 +245,7 @@ impl View for AsyncInboxBasicsView {
                 clear_log_button,
             ]
         })
-        .gap(Space::N2)
-        .into_element_in(cx);
+        .gap(Space::N2);
 
         let body = ui::v_flex(|cx| ui::children![cx; status_row, progress_row, controls, log])
             .gap(Space::N3);

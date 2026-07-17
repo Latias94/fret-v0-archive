@@ -1,6 +1,5 @@
 #[cfg(not(target_arch = "wasm32"))]
 use anyhow::Context as _;
-use fret_app::{App, Effect, WindowRequest};
 use fret_bootstrap::ui_diagnostics::UiDiagnosticsService;
 use fret_core::{AppWindowId, Event};
 #[cfg(not(target_arch = "wasm32"))]
@@ -10,6 +9,7 @@ use fret_launch::{
     WinitWindowContext,
 };
 use fret_runtime::PlatformCapabilities;
+use fret_runtime::{Application, Effect, WindowRequest};
 use fret_ui::declarative;
 use fret_ui::element::{
     AnyElement, ContainerProps, CrossAlign, FlexProps, LayoutStyle, Length, MainAlign, Overflow,
@@ -45,7 +45,7 @@ struct ChartMultiAxisDemoDiagnosticsStore {
 }
 
 pub struct ChartMultiAxisDemoWindowState {
-    ui: UiTree<App>,
+    ui: UiTree,
     root: Option<fret_core::NodeId>,
     linked: ChartCanvasLinkedGroupBinding,
     top_chart: ChartCanvasLinkedPanelBinding,
@@ -103,7 +103,7 @@ fn chart_window_approx_eq(left: Option<DataWindow>, right: Option<DataWindow>) -
 }
 
 fn chart_multi_axis_demo_snapshot_json(
-    app: &App,
+    app: &Application,
     window: AppWindowId,
 ) -> Option<serde_json::Value> {
     let handles = app
@@ -166,7 +166,7 @@ fn chart_multi_axis_demo_snapshot_json(
     }))
 }
 
-fn install_chart_multi_axis_demo_snapshot_provider(app: &mut App) {
+fn install_chart_multi_axis_demo_snapshot_provider(app: &mut Application) {
     app.with_global_mut_untracked(UiDiagnosticsService::default, |svc, _app| {
         svc.set_app_snapshot_provider(Some(Arc::new(|app, window| {
             chart_multi_axis_demo_snapshot_json(app, window)
@@ -176,8 +176,8 @@ fn install_chart_multi_axis_demo_snapshot_provider(app: &mut App) {
 }
 
 impl ChartMultiAxisDemoDriver {
-    fn build_ui(app: &mut App, window: AppWindowId) -> ChartMultiAxisDemoWindowState {
-        let mut ui: UiTree<App> = UiTree::new();
+    fn build_ui(app: &mut Application, window: AppWindowId) -> ChartMultiAxisDemoWindowState {
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         eprintln!(
@@ -540,14 +540,18 @@ impl ChartMultiAxisDemoDriver {
     }
 
     fn chart_panel(
-        cx: &mut ElementContext<'_, App>,
+        cx: &mut ElementContext<'_>,
         chart: ChartCanvasLinkedPanelBinding,
         test_id: &'static str,
     ) -> AnyElement {
         chart_canvas_panel(cx, chart.panel_props_with_test_id(test_id))
     }
 
-    fn tick_linking(app: &mut App, window: AppWindowId, state: &mut ChartMultiAxisDemoWindowState) {
+    fn tick_linking(
+        app: &mut Application,
+        window: AppWindowId,
+        state: &mut ChartMultiAxisDemoWindowState,
+    ) {
         if state.linked.tick(app) {
             if let Some(root) = state.root {
                 state.ui.invalidate(root, Invalidation::Paint);
@@ -558,7 +562,7 @@ impl ChartMultiAxisDemoDriver {
     }
 
     fn maybe_log_link_events_for_diag(
-        app: &mut App,
+        app: &mut Application,
         window: AppWindowId,
         state: &mut ChartMultiAxisDemoWindowState,
     ) {
@@ -614,7 +618,7 @@ impl ChartMultiAxisDemoDriver {
     }
 
     fn maybe_apply_diag_auto_zoom_top(
-        app: &mut App,
+        app: &mut Application,
         window: AppWindowId,
         state: &mut ChartMultiAxisDemoWindowState,
     ) {
@@ -699,7 +703,7 @@ impl ChartMultiAxisDemoDriver {
 
 fn create_window_state(
     _driver: &mut ChartMultiAxisDemoDriver,
-    app: &mut App,
+    app: &mut Application,
     window: AppWindowId,
 ) -> ChartMultiAxisDemoWindowState {
     let state = ChartMultiAxisDemoDriver::build_ui(app, window);
@@ -980,7 +984,7 @@ fn render(
 
 fn window_create_spec(
     _driver: &mut ChartMultiAxisDemoDriver,
-    _app: &mut App,
+    _app: &mut Application,
     _request: &fret_app::CreateWindowRequest,
 ) -> Option<WindowCreateSpec> {
     None
@@ -988,7 +992,7 @@ fn window_create_spec(
 
 fn window_created(
     _driver: &mut ChartMultiAxisDemoDriver,
-    _app: &mut App,
+    _app: &mut Application,
     _request: &fret_app::CreateWindowRequest,
     _new_window: AppWindowId,
 ) {
@@ -1003,8 +1007,8 @@ fn configure_fn_driver_hooks(
     hooks.window_created = Some(window_created);
 }
 
-pub fn build_app() -> App {
-    let mut app = App::new();
+pub fn build_app() -> Application {
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     install_chart_multi_axis_demo_snapshot_provider(&mut app);
     app

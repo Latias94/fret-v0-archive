@@ -3,18 +3,18 @@
 use std::sync::Arc;
 
 use fret_core::{Color, Corners, Edges, Px};
-use fret_ui::action::{ActionCx, ActivateReason, OnActivate, UiActionHost};
+use fret_ui::action::{ActionCx, ActivateReason, OnActivate};
 use fret_ui::element::{
     AnyElement, ContainerProps, FlexItemStyle, LayoutStyle, Length, MarginEdge, MarginEdges,
     PressableA11y, PressableProps, SizeStyle,
 };
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 
 use crate::primitives::colors::{editor_border, editor_foreground, editor_subtle_bg};
 use crate::primitives::readout::editor_property_row_reset_glyph_text_props;
 use crate::primitives::visuals::{editor_icon_button_bg, editor_icon_button_border};
 
-pub type OnPropertyRowReset = Arc<dyn Fn(&mut dyn UiActionHost, ActionCx) + 'static>;
+pub type OnPropertyRowReset = Arc<dyn for<'a> Fn(&mut ActionCx<'a>) + 'static>;
 
 #[derive(Debug, Clone)]
 pub struct PropertyRowResetOptions {
@@ -62,8 +62,8 @@ impl PropertyRowReset {
     }
 }
 
-pub(super) fn property_row_reset_element<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn property_row_reset_element(
+    cx: &mut ElementContext<'_>,
     reset: Option<PropertyRowReset>,
     affordance_extent: Px,
     slot_width: Px,
@@ -117,8 +117,8 @@ pub(super) fn property_row_reset_element<H: UiHost>(
     }
 }
 
-pub(super) fn property_row_reset_pressable<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn property_row_reset_pressable(
+    cx: &mut ElementContext<'_>,
     glyph: Arc<str>,
     a11y_label: Arc<str>,
     test_id: Option<Arc<str>>,
@@ -161,9 +161,9 @@ pub(super) fn property_row_reset_pressable<H: UiHost>(
         move |cx, st| {
             let on_activate: OnActivate = Arc::new({
                 let on_reset = on_reset.clone();
-                move |host, action_cx, _reason: ActivateReason| {
-                    on_reset(host, action_cx);
-                    host.notify(action_cx);
+                move |host, _reason: ActivateReason| {
+                    on_reset(host);
+                    host.notify();
                 }
             });
             cx.pressable_add_on_activate(on_activate);
@@ -219,7 +219,7 @@ mod tests {
 
     #[test]
     fn reset_defaults_keep_ascii_glyph_and_accessible_label() {
-        let reset = PropertyRowReset::new(Arc::new(|_, _| {}));
+        let reset = PropertyRowReset::new(Arc::new(|_| {}));
 
         assert!(reset.options.enabled);
         assert_eq!(reset.options.glyph.as_ref(), "R");
@@ -237,7 +237,7 @@ mod tests {
             id_source: Some(Arc::from("row.reset")),
             test_id: Some(Arc::from("row.reset.test")),
         };
-        let reset = PropertyRowReset::new(Arc::new(|_, _| {})).options(options.clone());
+        let reset = PropertyRowReset::new(Arc::new(|_| {})).options(options.clone());
 
         assert_eq!(reset.options.enabled, options.enabled);
         assert_eq!(reset.options.glyph, options.glyph);

@@ -30,13 +30,13 @@ impl CollectionSemanticsExt for PressableA11y {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use fret_app::App;
     use fret_core::{
         AppWindowId, PathCommand, SvgId, SvgService, TextBlobId, TextConstraints, TextInput,
         TextMetrics, TextService,
     };
     use fret_core::{PathConstraints, PathId, PathMetrics, PathService, PathStyle};
     use fret_core::{Point, Px, Rect};
+    use fret_runtime::Application;
     use fret_ui::element::{ContainerProps, LayoutStyle, Length, PressableProps};
     use fret_ui::{Theme, ThemeConfig, UiTree};
 
@@ -100,8 +100,8 @@ mod tests {
     #[test]
     fn pressable_a11y_can_stamp_collection_position() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         Theme::with_global_mut(&mut app, |theme| {

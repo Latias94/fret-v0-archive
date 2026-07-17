@@ -1,4 +1,4 @@
-use fret_ui::{ElementContext, UiHost};
+use fret_ui::ElementContext;
 
 use element::build_text_picker_input_element;
 use keyboard::{InputRootKeyboardHandlerRequest, install_input_root_keyboard_handler};
@@ -15,8 +15,8 @@ mod types;
 pub(super) use options::prepare_text_picker_input_options;
 pub(super) use types::{BuiltInputTextPickerInputRoot, InputTextPickerInputRootRequest};
 
-pub(super) fn render_text_picker_input_root<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn render_text_picker_input_root(
+    cx: &mut ElementContext<'_>,
     request: InputTextPickerInputRootRequest<'_>,
 ) -> BuiltInputTextPickerInputRoot {
     let InputTextPickerInputRootRequest {

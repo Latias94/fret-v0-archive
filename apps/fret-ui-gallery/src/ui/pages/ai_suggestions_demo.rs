@@ -95,7 +95,7 @@ fn suggestions_props_table(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> 
             [
                 "Suggestion",
                 "on_click",
-                "Arc<dyn Fn(&mut dyn UiActionHost, ActionCx, Arc<str>)>",
+                "Arc<dyn Fn(&mut ActionCx<'_>, Arc<str>)>",
                 "None",
                 "Fret analogue of upstream `onClick`: emits the selected suggestion string while effects remain app-owned.",
             ],

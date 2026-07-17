@@ -7,7 +7,7 @@ use fret_core::{AppWindowId, NodeId, Rect, Scene, UiServices};
 use fret_ui::UiTree;
 use serde::{Deserialize, Serialize};
 
-use super::host::TestHost;
+use super::host::{Application, advance_frame};
 use super::interaction_harness::{QuadSig, SceneSig, scene_quad_signature, scene_signature};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -149,19 +149,19 @@ pub(crate) fn material3_scene_snapshot_v1(scene: &Scene) -> Material3HeadlessGol
 }
 
 pub(crate) fn settle_material3_scene_snapshot_v1(
-    app: &mut TestHost,
-    ui: &mut UiTree<TestHost>,
+    app: &mut Application,
+    ui: &mut UiTree,
     services: &mut dyn UiServices,
     bounds: Rect,
     scale_factor: f32,
     settle_from_frame: usize,
     total_frames: usize,
     stable_message: &str,
-    render: &impl Fn(&mut UiTree<TestHost>, &mut TestHost, &mut dyn UiServices) -> NodeId,
+    render: &impl Fn(&mut UiTree, &mut Application, &mut dyn UiServices) -> NodeId,
 ) -> Material3HeadlessGoldenV1 {
     let mut settled: Option<Material3HeadlessGoldenV1> = None;
     for frame in 0..total_frames {
-        app.advance_frame();
+        advance_frame(app);
         let root = render(ui, app, services);
         ui.set_root(root);
         ui.layout_all(app, services, bounds, scale_factor);
@@ -185,17 +185,17 @@ pub(crate) fn settle_material3_scene_snapshot_v1(
 }
 
 pub(crate) fn snapshot_material3_scene_at_frame_v1(
-    app: &mut TestHost,
-    ui: &mut UiTree<TestHost>,
+    app: &mut Application,
+    ui: &mut UiTree,
     services: &mut dyn UiServices,
     bounds: Rect,
     scale_factor: f32,
     snapshot_frame: usize,
-    render: &impl Fn(&mut UiTree<TestHost>, &mut TestHost, &mut dyn UiServices) -> NodeId,
+    render: &impl Fn(&mut UiTree, &mut Application, &mut dyn UiServices) -> NodeId,
 ) -> Material3HeadlessGoldenV1 {
     let mut snapshot: Option<Material3HeadlessGoldenV1> = None;
     for _frame in 0..=snapshot_frame {
-        app.advance_frame();
+        advance_frame(app);
         let root = render(ui, app, services);
         ui.set_root(root);
         ui.layout_all(app, services, bounds, scale_factor);
@@ -209,8 +209,8 @@ pub(crate) fn snapshot_material3_scene_at_frame_v1(
 }
 
 pub(crate) fn settle_material3_overlay_scene_snapshot_v1(
-    app: &mut TestHost,
-    ui: &mut UiTree<TestHost>,
+    app: &mut Application,
+    ui: &mut UiTree,
     services: &mut dyn UiServices,
     window: AppWindowId,
     bounds: Rect,
@@ -218,7 +218,7 @@ pub(crate) fn settle_material3_overlay_scene_snapshot_v1(
     settle_from_frame: usize,
     total_frames: usize,
     stable_message: &str,
-    render: &impl Fn(&mut UiTree<TestHost>, &mut TestHost, &mut dyn UiServices) -> NodeId,
+    render: &impl Fn(&mut UiTree, &mut Application, &mut dyn UiServices) -> NodeId,
 ) -> Material3HeadlessGoldenV1 {
     let mut settled: Option<Material3HeadlessGoldenV1> = None;
     for frame in 0..total_frames {
@@ -293,17 +293,17 @@ fn material3_update_goldens_command(test_filter: &str) -> String {
 }
 
 pub(crate) fn run_overlay_frame(
-    ui: &mut UiTree<TestHost>,
-    app: &mut TestHost,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn UiServices,
     window: AppWindowId,
     bounds: Rect,
     capture_semantics: bool,
-    render: impl FnOnce(&mut UiTree<TestHost>, &mut TestHost, &mut dyn UiServices) -> NodeId,
+    render: impl FnOnce(&mut UiTree, &mut Application, &mut dyn UiServices) -> NodeId,
 ) {
     use fret_ui_kit::OverlayController;
 
-    app.advance_frame();
+    advance_frame(app);
     OverlayController::begin_frame(app, window);
 
     let root = render(ui, app, services);
@@ -319,18 +319,18 @@ pub(crate) fn run_overlay_frame(
 }
 
 pub(crate) fn run_overlay_frame_scaled(
-    ui: &mut UiTree<TestHost>,
-    app: &mut TestHost,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn UiServices,
     window: AppWindowId,
     bounds: Rect,
     scale_factor: f32,
     capture_semantics: bool,
-    render: impl FnOnce(&mut UiTree<TestHost>, &mut TestHost, &mut dyn UiServices) -> NodeId,
+    render: impl FnOnce(&mut UiTree, &mut Application, &mut dyn UiServices) -> NodeId,
 ) {
     use fret_ui_kit::OverlayController;
 
-    app.advance_frame();
+    advance_frame(app);
     OverlayController::begin_frame(app, window);
 
     let root = render(ui, app, services);
@@ -347,18 +347,18 @@ pub(crate) fn run_overlay_frame_scaled(
 }
 
 pub(crate) fn run_overlay_frame_with_scene_scaled(
-    ui: &mut UiTree<TestHost>,
-    app: &mut TestHost,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn UiServices,
     window: AppWindowId,
     bounds: Rect,
     scale_factor: f32,
     capture_semantics: bool,
-    render: impl FnOnce(&mut UiTree<TestHost>, &mut TestHost, &mut dyn UiServices) -> NodeId,
+    render: impl FnOnce(&mut UiTree, &mut Application, &mut dyn UiServices) -> NodeId,
 ) -> Scene {
     use fret_ui_kit::OverlayController;
 
-    app.advance_frame();
+    advance_frame(app);
     OverlayController::begin_frame(app, window);
 
     let root = render(ui, app, services);

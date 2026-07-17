@@ -61,12 +61,12 @@ fn embedded_viewport_demo_uses_app_view_imports_with_explicit_interop_hooks() {
         "usefret_ui_kit::declarative::UiElementTestIdExtas_;",
         "usefret_ui_kit::{ColorRef,IntoUiElement,IntoUiElementInExtas_,LayoutRefinement,Radius,Space,UiSupportsLayoutas_,ui,};",
         "usefret_ui_shadcn::facadeasshadcn;",
-        "fninit(app:&mutApp,window:WindowId)->Self",
-        "Cx:fret::app::ElementContextAccess<'a,App>,",
-        "C:IntoUiElement<App>,",
-        "fnrecord_embedded_viewport(&mutself,app:&mutApp,window:WindowId,",
+        "fninit(app:&mutApplication,window:WindowId)->Self",
+        "Cx:fret::app::ElementContextAccess<'a>,",
+        "C:IntoUiElement,",
+        "fnrecord_embedded_viewport(&mutself,app:&mutApplication,window:WindowId,",
         ".view_with_hooks::<EmbeddedViewportDemoView>(|d|d.drive_embedded_viewport())?",
-        "fninstall_demo_theme(app:&mutApp)",
+        "fninstall_demo_theme(app:&mutApplication)",
     ] {
         assert!(
             compact.contains(needle),
@@ -96,7 +96,7 @@ fn embedded_viewport_demo_model_writes_stay_behind_owner_helper() {
     let compact = compact(source);
 
     for needle in [
-        "usefret_runtime::{FrameId,ModelStore,TickId};",
+        "usefret_runtime::{Application,FrameId,ModelStore,TickId};",
         "structEmbeddedViewportDemoModelOwner<'a>{",
         "models:&'amutModelStore,",
         "fnset_last_input(&mutself,models:&embedded::EmbeddedViewportModels,input:implInto<Arc<str>>,)->bool{",

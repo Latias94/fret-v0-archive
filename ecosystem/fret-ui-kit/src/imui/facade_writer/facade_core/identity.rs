@@ -4,7 +4,7 @@ use super::*;
 
 // This file owns ImUiFacade keyed identity scopes and keyed iteration sugar.
 
-impl<'cx, 'a, H: UiHost> ImUiFacade<'cx, 'a, H> {
+impl<'cx, 'a, H> ImUiFacade<'cx, 'a, H> {
     pub fn id<K: Hash>(
         &mut self,
         key: K,
@@ -14,11 +14,7 @@ impl<'cx, 'a, H: UiHost> ImUiFacade<'cx, 'a, H> {
         let build_focus = self.build_focus.clone();
         self.cx.keyed(key, |cx| {
             prepare_imui_runtime_for_frame(cx);
-            let mut ui = ImUiFacade {
-                cx,
-                out,
-                build_focus,
-            };
+            let mut ui = ImUiFacade::<H>::new(cx, out, build_focus);
             f(&mut ui);
         });
     }

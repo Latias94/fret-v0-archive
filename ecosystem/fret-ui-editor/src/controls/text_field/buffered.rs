@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use fret_runtime::{Model, ModelStore, TimerToken};
 use fret_ui::action::KeyDownCx;
-use fret_ui::{ElementContext, GlobalElementId, UiHost};
+use fret_ui::{ElementContext, GlobalElementId};
 
 use super::TextFieldBlurBehavior;
 use crate::primitives::EditSession;
@@ -85,14 +85,12 @@ pub(super) fn plan_buffered_text_field_focus_transition(
 }
 
 #[track_caller]
-pub(super) fn draft_model<H: UiHost>(cx: &mut ElementContext<'_, H>) -> Model<String> {
+pub(super) fn draft_model(cx: &mut ElementContext<'_>) -> Model<String> {
     cx.local_model(String::new)
 }
 
 #[track_caller]
-pub(super) fn buffered_state<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-) -> Arc<Mutex<BufferedTextFieldState>> {
+pub(super) fn buffered_state(cx: &mut ElementContext<'_>) -> Arc<Mutex<BufferedTextFieldState>> {
     cx.slot_state(
         || Arc::new(Mutex::new(BufferedTextFieldState::default())),
         |st| st.clone(),
@@ -116,8 +114,8 @@ fn sync_string_model_if_needed(
     should_update
 }
 
-pub(super) fn sync_draft_from_model_when_session_inactive<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn sync_draft_from_model_when_session_inactive(
+    cx: &mut ElementContext<'_>,
     draft: &Model<String>,
     buffered_state: &Arc<Mutex<BufferedTextFieldState>>,
     current_text: &str,
@@ -134,8 +132,8 @@ pub(super) fn sync_draft_from_model_when_session_inactive<H: UiHost>(
     let _ = sync_string_model_if_needed(cx.app.models_mut(), draft, current_text);
 }
 
-pub(super) fn sync_buffered_text_field_session<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn sync_buffered_text_field_session(
+    cx: &mut ElementContext<'_>,
     input_id: GlobalElementId,
     is_focused: bool,
     current_text: &str,
@@ -192,8 +190,8 @@ pub(super) fn sync_buffered_text_field_session<H: UiHost>(
     }
 }
 
-pub(super) fn install_buffered_text_field_blur_handler<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn install_buffered_text_field_blur_handler(
+    cx: &mut ElementContext<'_>,
     input_id: GlobalElementId,
     model: Model<String>,
     draft: Model<String>,
@@ -202,7 +200,7 @@ pub(super) fn install_buffered_text_field_blur_handler<H: UiHost>(
 ) {
     cx.timer_add_on_timer_for(
         input_id,
-        Arc::new(move |host, action_cx, token| {
+        Arc::new(move |host, token| {
             let blur_behavior = {
                 let mut state = buffered_state.lock().unwrap_or_else(|e| e.into_inner());
                 if state.blur_timer != Some(token) {
@@ -215,7 +213,6 @@ pub(super) fn install_buffered_text_field_blur_handler<H: UiHost>(
             match blur_behavior {
                 Some(TextFieldBlurBehavior::Commit) => commit_buffered_text_field(
                     host,
-                    action_cx,
                     &model,
                     &draft,
                     &buffered_state,
@@ -224,7 +221,6 @@ pub(super) fn install_buffered_text_field_blur_handler<H: UiHost>(
                 ),
                 Some(TextFieldBlurBehavior::Cancel) => cancel_buffered_text_field(
                     host,
-                    action_cx,
                     &model,
                     &draft,
                     &buffered_state,

@@ -3,15 +3,15 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use fret_ui::{ElementContext, GlobalElementId, UiHost};
+use fret_ui::{ElementContext, GlobalElementId};
 
 use super::{ImUiFacade, ListBoxOptions};
 
 mod scroll_host;
 mod semantics;
 
-pub(super) fn list_box_element<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn list_box_element<H>(
+    cx: &mut ElementContext<'_>,
     id: &str,
     build_focus: Option<Rc<Cell<Option<GlobalElementId>>>>,
     options: ListBoxOptions,

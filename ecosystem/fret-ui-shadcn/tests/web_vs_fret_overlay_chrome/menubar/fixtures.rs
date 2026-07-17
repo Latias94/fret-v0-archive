@@ -65,7 +65,7 @@ struct MenubarOverlayChromeCase {
     click_builder: Option<MenubarClickBuilder>,
 }
 
-fn build_minimal_file_menu(cx: &mut ElementContext<'_, App>) -> AnyElement {
+fn build_minimal_file_menu(cx: &mut ElementContext<'_>) -> AnyElement {
     use shadcn::{Menubar, MenubarEntry, MenubarItem, MenubarMenu};
 
     Menubar::new(vec![MenubarMenu::new("File").entries(vec![
@@ -77,7 +77,7 @@ fn build_minimal_file_menu(cx: &mut ElementContext<'_, App>) -> AnyElement {
     .into_element(cx)
 }
 
-fn build_share_submenu(cx: &mut ElementContext<'_, App>, _open: &Model<bool>) -> AnyElement {
+fn build_share_submenu(cx: &mut ElementContext<'_>, _open: &Model<bool>) -> AnyElement {
     use shadcn::{Menubar, MenubarEntry, MenubarItem, MenubarMenu};
 
     Menubar::new(vec![MenubarMenu::new("File").entries(vec![
@@ -111,8 +111,8 @@ fn bounds_for_web_theme_or(web_name: &str, theme: &WebThemeName) -> Rect {
 }
 
 fn click_open_file_menu(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     _bounds: Rect,
     _open: &Model<bool>,

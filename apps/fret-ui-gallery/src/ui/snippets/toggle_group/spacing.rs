@@ -5,8 +5,8 @@ use fret::{AppComponentCx, UiChild};
 use fret_ui_kit::declarative::text as decl_text;
 use fret_ui_shadcn::{facade as shadcn, prelude::*};
 
-fn item<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn item(
+    cx: &mut ElementContext<'_>,
     value: &'static str,
     label: &'static str,
     icon_id: &'static str,

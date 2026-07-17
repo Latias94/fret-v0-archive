@@ -1,5 +1,4 @@
 use fret_core::Rect;
-use fret_ui::UiHost;
 
 use super::super::super::UiWriterImUiFacadeExt;
 
@@ -14,7 +13,7 @@ pub(in crate::imui::text_picker_controls) struct TextPickerOpenPolicyInput {
 }
 
 pub(in crate::imui::text_picker_controls) fn apply_text_picker_open_policy<
-    H: UiHost,
+    H,
     W: UiWriterImUiFacadeExt<H> + ?Sized,
 >(
     ui: &mut W,

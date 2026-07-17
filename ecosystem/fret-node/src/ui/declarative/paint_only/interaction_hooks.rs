@@ -3,7 +3,7 @@ use std::rc::Rc;
 
 use fret_core::{AppWindowId, Point};
 use fret_ui::GlobalElementId;
-use fret_ui::action::{ActionCx, KeyDownCx, UiFocusActionHost};
+use fret_ui::action::{ActionCx, FocusActionCx, KeyDownCx, PointerActionCx};
 
 use crate::core::Graph;
 use crate::io::NodeGraphViewState;
@@ -43,21 +43,33 @@ pub struct NodeGraphDeclarativeInsertNodePickerRequest {
 /// This context deliberately exposes snapshots and binding/controller commit helpers instead of a
 /// mutable `Graph` or raw model store. Hooks can intercept UI input, but graph edits must still
 /// flow through `NodeGraphStore` via the binding/controller path.
-pub struct NodeGraphDeclarativeInteractionContext<'a> {
-    host: &'a mut dyn UiFocusActionHost,
-    action_cx: ActionCx,
+enum InteractionCapabilityCx<'a, 'cx> {
+    Focus(&'a mut FocusActionCx<'cx>),
+    Pointer(&'a mut PointerActionCx<'cx>),
+}
+
+pub struct NodeGraphDeclarativeInteractionContext<'a, 'cx> {
+    cx: InteractionCapabilityCx<'a, 'cx>,
     binding: &'a NodeGraphSurfaceBinding,
 }
 
-impl<'a> NodeGraphDeclarativeInteractionContext<'a> {
-    pub(crate) fn new(
-        host: &'a mut dyn UiFocusActionHost,
-        action_cx: ActionCx,
+impl<'a, 'cx> NodeGraphDeclarativeInteractionContext<'a, 'cx> {
+    pub(crate) fn from_focus(
+        cx: &'a mut FocusActionCx<'cx>,
         binding: &'a NodeGraphSurfaceBinding,
     ) -> Self {
         Self {
-            host,
-            action_cx,
+            cx: InteractionCapabilityCx::Focus(cx),
+            binding,
+        }
+    }
+
+    pub(crate) fn from_pointer(
+        cx: &'a mut PointerActionCx<'cx>,
+        binding: &'a NodeGraphSurfaceBinding,
+    ) -> Self {
+        Self {
+            cx: InteractionCapabilityCx::Pointer(cx),
             binding,
         }
     }
@@ -67,59 +79,75 @@ impl<'a> NodeGraphDeclarativeInteractionContext<'a> {
         self.binding
     }
 
-    pub fn action_cx(&self) -> ActionCx {
-        self.action_cx
+    pub fn action_cx(&mut self) -> &mut ActionCx<'cx> {
+        match &mut self.cx {
+            InteractionCapabilityCx::Focus(cx) => cx.as_action(),
+            InteractionCapabilityCx::Pointer(cx) => cx.as_action(),
+        }
     }
 
     pub fn window(&self) -> AppWindowId {
-        self.action_cx.window
+        match &self.cx {
+            InteractionCapabilityCx::Focus(cx) => cx.window(),
+            InteractionCapabilityCx::Pointer(cx) => cx.window(),
+        }
     }
 
     pub fn surface_target(&self) -> GlobalElementId {
-        self.action_cx.target
+        match &self.cx {
+            InteractionCapabilityCx::Focus(cx) => cx.target(),
+            InteractionCapabilityCx::Pointer(cx) => cx.target(),
+        }
     }
 
     pub fn graph_snapshot(&mut self) -> Option<Graph> {
         let store = self.binding.store_model();
-        self.host
-            .models_mut()
-            .read(&store, |store| store.graph().clone())
-            .ok()
+        self.action_cx()
+            .read_model(&store, |store| store.graph().clone())
     }
 
     pub fn view_state_snapshot(&mut self) -> Option<NodeGraphViewState> {
         let store = self.binding.store_model();
-        self.host
-            .models_mut()
-            .read(&store, |store| store.view_state().clone())
-            .ok()
+        self.action_cx()
+            .read_model(&store, |store| store.view_state().clone())
     }
 
     pub fn dispatch_transaction(
         &mut self,
         tx: &GraphTransaction,
     ) -> Result<DispatchOutcome, NodeGraphControllerError> {
-        self.binding.dispatch_transaction_action_host(self.host, tx)
+        let binding = self.binding;
+        binding.dispatch_transaction_action_cx(self.action_cx(), tx)
     }
 
     pub fn replace_view_state(
         &mut self,
         view_state: NodeGraphViewState,
     ) -> Result<(), NodeGraphControllerError> {
-        self.binding
-            .replace_view_state_action_host(self.host, view_state)
+        let binding = self.binding;
+        binding.replace_view_state_action_cx(self.action_cx(), view_state)
     }
 
     pub fn request_focus_to_surface(&mut self) {
-        self.host.request_focus(self.action_cx.target);
+        let target = self.surface_target();
+        match &mut self.cx {
+            InteractionCapabilityCx::Focus(cx) => cx.request_focus(target),
+            InteractionCapabilityCx::Pointer(cx) => cx.request_focus(target),
+        }
     }
 
     pub fn request_redraw(&mut self) {
-        self.host.request_redraw(self.action_cx.window);
+        match &mut self.cx {
+            InteractionCapabilityCx::Focus(cx) => cx.request_redraw(),
+            InteractionCapabilityCx::Pointer(cx) => cx.request_redraw(),
+        }
     }
 
     pub fn notify(&mut self) {
-        self.host.notify(self.action_cx);
+        match &mut self.cx {
+            InteractionCapabilityCx::Focus(cx) => cx.notify(),
+            InteractionCapabilityCx::Pointer(cx) => cx.notify(),
+        }
     }
 }
 
@@ -130,7 +158,7 @@ impl<'a> NodeGraphDeclarativeInteractionContext<'a> {
 pub trait NodeGraphDeclarativeInteractionHook: 'static {
     fn handle_key_down(
         &mut self,
-        _ctx: &mut NodeGraphDeclarativeInteractionContext<'_>,
+        _ctx: &mut NodeGraphDeclarativeInteractionContext<'_, '_>,
         _key: KeyDownCx,
     ) -> NodeGraphDeclarativeInteractionOutcome {
         NodeGraphDeclarativeInteractionOutcome::NotHandled
@@ -138,7 +166,7 @@ pub trait NodeGraphDeclarativeInteractionHook: 'static {
 
     fn handle_insert_node_picker_request(
         &mut self,
-        _ctx: &mut NodeGraphDeclarativeInteractionContext<'_>,
+        _ctx: &mut NodeGraphDeclarativeInteractionContext<'_, '_>,
         _request: NodeGraphDeclarativeInsertNodePickerRequest,
     ) -> NodeGraphDeclarativeInteractionOutcome {
         NodeGraphDeclarativeInteractionOutcome::NotHandled

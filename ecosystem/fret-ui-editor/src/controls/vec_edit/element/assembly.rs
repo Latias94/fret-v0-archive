@@ -4,8 +4,8 @@ use std::sync::Arc;
 
 use fret_core::{Axis, Color, Edges, Px};
 use fret_runtime::Model;
+use fret_ui::ElementContext;
 use fret_ui::element::{AnyElement, CrossAlign, FlexProps, MainAlign, SpacingLength};
-use fret_ui::{ElementContext, UiHost};
 
 use crate::controls::{NumericFormatFn, NumericParseFn, NumericValidateFn};
 use crate::primitives::drag_value_core::DragValueScalar;
@@ -60,8 +60,8 @@ struct VecEditAxisMount<T> {
     model: Model<T>,
 }
 
-pub(super) fn vec_edit_element<H: UiHost, T>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn vec_edit_element<T>(
+    cx: &mut ElementContext<'_>,
     args: VecEditElementArgs<T>,
 ) -> AnyElement
 where

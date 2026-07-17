@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use fret_core::Px;
 use fret_ui::GlobalElementId;
-use fret_ui::action::{ActionCx, UiActionHost};
+use fret_ui::action::ActionCx;
 use fret_ui::element::AnyElement;
 use fret_ui_kit::headless::text_assist::{InputOwnedTextAssistKeyOptions, TextAssistMatch};
 
@@ -14,7 +14,7 @@ use crate::controls::TextFieldOptions;
 mod tests;
 
 pub type OnTextAssistFieldAccept =
-    Arc<dyn Fn(&mut dyn UiActionHost, ActionCx, TextAssistMatch) + 'static>;
+    Arc<dyn for<'a> Fn(&mut ActionCx<'a>, TextAssistMatch) + 'static>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum TextAssistFieldSurface {

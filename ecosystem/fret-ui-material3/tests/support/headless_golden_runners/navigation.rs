@@ -1,7 +1,7 @@
 use std::{collections::BTreeMap, sync::Arc};
 
 use fret_core::{AppWindowId, Px, UiServices};
-use fret_runtime::{Model, ModelHost, PlatformCapabilities};
+use fret_runtime::{Model, PlatformCapabilities};
 use fret_ui::UiTree;
 use fret_ui_material3::{Button, ButtonVariant, ModalNavigationDrawer, NavigationDrawerVariant};
 
@@ -13,7 +13,7 @@ use crate::support::{
         write_or_assert_material3_suite_for_test_v1,
     },
     headless_navigation_cases::load_material3_navigation_golden_suite_v1,
-    host::{FakeUiServices, TestHost},
+    host::{Application, FakeUiServices},
     layout::with_padding,
     theme::apply_material_theme,
 };
@@ -32,36 +32,35 @@ pub(crate) fn run_material3_headless_navigation_suite_goldens_v1() {
 
             {
                 let case = navigation_suite.case("bar.selected");
-                let mut app = TestHost::default();
+                let mut app = Application::default();
                 app.set_global(PlatformCapabilities::default());
                 apply_material_theme(&mut app, mode, variant);
 
                 let window = AppWindowId::default();
                 let mut services = FakeUiServices;
-                let mut ui: UiTree<TestHost> = UiTree::new();
+                let mut ui: UiTree = UiTree::new();
                 ui.set_window(window);
 
                 let bounds = case.bounds();
 
                 let value: Model<Arc<str>> = app.models_mut().insert(case.selected_value());
 
-                let render = move |ui: &mut UiTree<TestHost>,
-                                   app: &mut TestHost,
-                                   services: &mut dyn UiServices| {
-                    fret_ui::declarative::render_root(
-                        ui,
-                        app,
-                        services,
-                        window,
-                        bounds,
-                        "root",
-                        |cx| {
-                            let bar = case.navigation_bar(value.clone()).into_element(cx);
+                let render =
+                    move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
+                        fret_ui::declarative::render_root(
+                            ui,
+                            app,
+                            services,
+                            window,
+                            bounds,
+                            "root",
+                            |cx| {
+                                let bar = case.navigation_bar(value.clone()).into_element(cx);
 
-                            vec![with_padding(cx, Px(24.0), bar)]
-                        },
-                    )
-                };
+                                vec![with_padding(cx, Px(24.0), bar)]
+                            },
+                        )
+                    };
 
                 let message = format!(
                     "expected the Material3 navigation bar scene to be stable ({label}, {scale})"
@@ -84,36 +83,35 @@ pub(crate) fn run_material3_headless_navigation_suite_goldens_v1() {
 
             {
                 let case = navigation_suite.case("rail.selected");
-                let mut app = TestHost::default();
+                let mut app = Application::default();
                 app.set_global(PlatformCapabilities::default());
                 apply_material_theme(&mut app, mode, variant);
 
                 let window = AppWindowId::default();
                 let mut services = FakeUiServices;
-                let mut ui: UiTree<TestHost> = UiTree::new();
+                let mut ui: UiTree = UiTree::new();
                 ui.set_window(window);
 
                 let bounds = case.bounds();
 
                 let value: Model<Arc<str>> = app.models_mut().insert(case.selected_value());
 
-                let render = move |ui: &mut UiTree<TestHost>,
-                                   app: &mut TestHost,
-                                   services: &mut dyn UiServices| {
-                    fret_ui::declarative::render_root(
-                        ui,
-                        app,
-                        services,
-                        window,
-                        bounds,
-                        "root",
-                        |cx| {
-                            let rail = case.navigation_rail(value.clone()).into_element(cx);
+                let render =
+                    move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
+                        fret_ui::declarative::render_root(
+                            ui,
+                            app,
+                            services,
+                            window,
+                            bounds,
+                            "root",
+                            |cx| {
+                                let rail = case.navigation_rail(value.clone()).into_element(cx);
 
-                            vec![with_padding(cx, Px(24.0), rail)]
-                        },
-                    )
-                };
+                                vec![with_padding(cx, Px(24.0), rail)]
+                            },
+                        )
+                    };
 
                 let message = format!(
                     "expected the Material3 navigation rail scene to be stable ({label}, {scale})"
@@ -136,21 +134,21 @@ pub(crate) fn run_material3_headless_navigation_suite_goldens_v1() {
 
             {
                 let case = navigation_suite.case("drawer.selected");
-                let mut app = TestHost::default();
+                let mut app = Application::default();
                 app.set_global(PlatformCapabilities::default());
                 apply_material_theme(&mut app, mode, variant);
 
                 let window = AppWindowId::default();
                 let mut services = FakeUiServices;
-                let mut ui: UiTree<TestHost> = UiTree::new();
+                let mut ui: UiTree = UiTree::new();
                 ui.set_window(window);
 
                 let bounds = case.bounds();
 
                 let value: Model<Arc<str>> = app.models_mut().insert(case.selected_value());
 
-                let render = move |ui: &mut UiTree<TestHost>,
-                                   app: &mut TestHost,
+                let render = move |ui: &mut UiTree,
+                                   app: &mut Application,
                                    services: &mut dyn UiServices| {
                     fret_ui::declarative::render_root(
                         ui,
@@ -190,13 +188,13 @@ pub(crate) fn run_material3_headless_navigation_suite_goldens_v1() {
 
             {
                 let case = navigation_suite.case("modal_drawer.open");
-                let mut app = TestHost::default();
+                let mut app = Application::default();
                 app.set_global(PlatformCapabilities::default());
                 apply_material_theme(&mut app, mode, variant);
 
                 let window = AppWindowId::default();
                 let mut services = FakeUiServices;
-                let mut ui: UiTree<TestHost> = UiTree::new();
+                let mut ui: UiTree = UiTree::new();
                 ui.set_window(window);
 
                 let bounds = case.bounds();
@@ -204,8 +202,8 @@ pub(crate) fn run_material3_headless_navigation_suite_goldens_v1() {
                 let open = app.models_mut().insert(true);
                 let value: Model<Arc<str>> = app.models_mut().insert(case.selected_value());
 
-                let render = move |ui: &mut UiTree<TestHost>,
-                                   app: &mut TestHost,
+                let render = move |ui: &mut UiTree,
+                                   app: &mut Application,
                                    services: &mut dyn UiServices| {
                     let value = value.clone();
                     fret_ui::declarative::render_root(
@@ -217,22 +215,20 @@ pub(crate) fn run_material3_headless_navigation_suite_goldens_v1() {
                         "root",
                         |cx| {
                             let panel_value = value.clone();
-                            let panel =
-                                move |cx: &mut fret_ui::elements::ElementContext<'_, TestHost>| {
-                                    case.navigation_drawer(
-                                        panel_value.clone(),
-                                        NavigationDrawerVariant::Modal,
-                                    )
-                                    .into_element(cx)
-                                };
+                            let panel = move |cx: &mut fret_ui::elements::ElementContext<'_>| {
+                                case.navigation_drawer(
+                                    panel_value.clone(),
+                                    NavigationDrawerVariant::Modal,
+                                )
+                                .into_element(cx)
+                            };
 
-                            let underlay =
-                                move |cx: &mut fret_ui::elements::ElementContext<'_, TestHost>| {
-                                    Button::new(case.underlay_label())
-                                        .variant(ButtonVariant::Outlined)
-                                        .test_id(case.underlay_test_id())
-                                        .into_element(cx)
-                                };
+                            let underlay = move |cx: &mut fret_ui::elements::ElementContext<'_>| {
+                                Button::new(case.underlay_label())
+                                    .variant(ButtonVariant::Outlined)
+                                    .test_id(case.underlay_test_id())
+                                    .into_element(cx)
+                            };
 
                             let modal = ModalNavigationDrawer::new(open.clone())
                                 .open_duration_ms(Some(1))

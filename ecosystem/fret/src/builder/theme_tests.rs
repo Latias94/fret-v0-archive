@@ -1,6 +1,6 @@
 use std::any::TypeId;
 
-use super::KernelApp;
+use super::Application;
 use crate::shadcn;
 use crate::shadcn::themes::{ShadcnBaseColor, ShadcnColorScheme, apply_shadcn_new_york};
 use fret_core::{AppWindowId, ColorScheme, WindowMetricsService};
@@ -8,7 +8,7 @@ use fret_ui::{Theme, UiTree};
 
 #[test]
 fn shadcn_auto_theme_middleware_reacts_to_window_metrics() {
-    let mut app = KernelApp::new();
+    let mut app = Application::new();
     shadcn::app::install(&mut app);
 
     let window = AppWindowId::from(slotmap::KeyData::from_ffi(1));
@@ -16,7 +16,7 @@ fn shadcn_auto_theme_middleware_reacts_to_window_metrics() {
         svc.set_color_scheme(window, Some(ColorScheme::Dark));
     });
 
-    let mut ui = UiTree::<KernelApp>::default();
+    let mut ui = UiTree::default();
     let mut state = ();
 
     let before_bg = Theme::global(&app).colors.surface_background;
@@ -58,7 +58,7 @@ fn shadcn_auto_theme_middleware_reacts_to_window_metrics() {
 #[cfg(feature = "imui")]
 #[test]
 fn shadcn_auto_theme_middleware_replays_installed_editor_preset() {
-    let mut app = KernelApp::new();
+    let mut app = Application::new();
     shadcn::app::install(&mut app);
     fret_ui_editor::theme::install_editor_theme_preset(
         &mut app,
@@ -70,7 +70,7 @@ fn shadcn_auto_theme_middleware_replays_installed_editor_preset() {
         svc.set_color_scheme(window, Some(ColorScheme::Dark));
     });
 
-    let mut ui = UiTree::<KernelApp>::default();
+    let mut ui = UiTree::default();
     let mut state = ();
 
     super::shadcn_sync_theme_from_environment_on_global_changes::<()>(
@@ -95,7 +95,7 @@ fn shadcn_auto_theme_middleware_replays_installed_editor_preset() {
 
 #[test]
 fn shadcn_auto_theme_middleware_requires_app_install_config() {
-    let mut app = KernelApp::new();
+    let mut app = Application::new();
     apply_shadcn_new_york(&mut app, ShadcnBaseColor::Slate, ShadcnColorScheme::Dark);
 
     let window = AppWindowId::from(slotmap::KeyData::from_ffi(1));
@@ -103,7 +103,7 @@ fn shadcn_auto_theme_middleware_requires_app_install_config() {
         svc.set_color_scheme(window, Some(ColorScheme::Light));
     });
 
-    let mut ui = UiTree::<KernelApp>::default();
+    let mut ui = UiTree::default();
     let mut state = ();
     let before_bg = Theme::global(&app).colors.surface_background;
     let before_rev = Theme::global(&app).revision();

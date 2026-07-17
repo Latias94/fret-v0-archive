@@ -28,9 +28,36 @@ pub(crate) fn assert_rgba_close(label: &str, actual: Rgba, expected: Rgba, tol: 
     );
 }
 
-fn new_shadcn_test_app() -> App {
-    let mut app = App::new();
-    fret_icons_lucide::app::install(&mut app);
+fn install_lucide(app: &mut Application) {
+    app.with_global_mut(fret_icons::IconRegistry::default, |icons, app| {
+        fret_icons_lucide::PACK.register_into_registry(icons);
+        let frozen = icons.freeze().unwrap_or_else(|errors| {
+            fret_icons::panic_on_icon_registry_freeze_failure(
+                "fret_ui_shadcn.web_vs_fret_layout",
+                Some(fret_icons_lucide::PACK_METADATA.pack_id),
+                errors,
+            )
+        });
+        app.set_global(frozen);
+    });
+    app.with_global_mut(
+        fret_icons::InstalledIconPacks::default,
+        |installed, _app| {
+            installed
+                .record(fret_icons_lucide::PACK_METADATA)
+                .unwrap_or_else(|error| {
+                    fret_icons::panic_on_icon_pack_metadata_conflict(
+                        "fret_ui_shadcn.web_vs_fret_layout",
+                        error,
+                    )
+                });
+        },
+    );
+}
+
+fn new_shadcn_test_app() -> Application {
+    let mut app = Application::new();
+    install_lucide(&mut app);
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
         &mut app,
         fret_ui_shadcn::facade::themes::ShadcnBaseColor::Neutral,
@@ -41,12 +68,12 @@ fn new_shadcn_test_app() -> App {
 
 pub(crate) fn run_fret_root(
     bounds: Rect,
-    f: impl FnOnce(&mut fret_ui::ElementContext<'_, App>) -> Vec<fret_ui::element::AnyElement>,
+    f: impl FnOnce(&mut fret_ui::ElementContext<'_>) -> Vec<fret_ui::element::AnyElement>,
 ) -> fret_core::SemanticsSnapshot {
     let window = AppWindowId::default();
     let mut app = new_shadcn_test_app();
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices::default();
 
@@ -71,14 +98,14 @@ pub(crate) fn run_fret_root(
 pub(crate) fn run_fret_root_frames(
     bounds: Rect,
     frames: usize,
-    mut render: impl FnMut(&mut fret_ui::ElementContext<'_, App>) -> Vec<fret_ui::element::AnyElement>,
+    mut render: impl FnMut(&mut fret_ui::ElementContext<'_>) -> Vec<fret_ui::element::AnyElement>,
 ) -> fret_core::SemanticsSnapshot {
     assert!(frames > 0, "frames must be > 0");
 
     let window = AppWindowId::default();
     let mut app = new_shadcn_test_app();
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices::default();
 
@@ -122,12 +149,12 @@ pub(crate) fn run_fret_root_frames(
 pub(crate) fn run_fret_root_with_services(
     bounds: Rect,
     services: &mut dyn fret_core::UiServices,
-    f: impl FnOnce(&mut fret_ui::ElementContext<'_, App>) -> Vec<fret_ui::element::AnyElement>,
+    f: impl FnOnce(&mut fret_ui::ElementContext<'_>) -> Vec<fret_ui::element::AnyElement>,
 ) -> fret_core::SemanticsSnapshot {
     let window = AppWindowId::default();
     let mut app = new_shadcn_test_app();
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let root = fret_ui::declarative::render_root(
@@ -152,14 +179,14 @@ pub(crate) fn run_fret_root_frames_with_services(
     bounds: Rect,
     services: &mut dyn fret_core::UiServices,
     frames: usize,
-    mut render: impl FnMut(&mut fret_ui::ElementContext<'_, App>) -> Vec<fret_ui::element::AnyElement>,
+    mut render: impl FnMut(&mut fret_ui::ElementContext<'_>) -> Vec<fret_ui::element::AnyElement>,
 ) -> fret_core::SemanticsSnapshot {
     assert!(frames > 0, "frames must be > 0");
 
     let window = AppWindowId::default();
     let mut app = new_shadcn_test_app();
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let mut root: Option<NodeId> = None;
@@ -201,12 +228,12 @@ pub(crate) fn run_fret_root_frames_with_services(
 
 pub(crate) fn run_fret_root_with_ui(
     bounds: Rect,
-    f: impl FnOnce(&mut fret_ui::ElementContext<'_, App>) -> Vec<fret_ui::element::AnyElement>,
-) -> (UiTree<App>, fret_core::SemanticsSnapshot, NodeId) {
+    f: impl FnOnce(&mut fret_ui::ElementContext<'_>) -> Vec<fret_ui::element::AnyElement>,
+) -> (UiTree, fret_core::SemanticsSnapshot, NodeId) {
     let window = AppWindowId::default();
     let mut app = new_shadcn_test_app();
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices::default();
 
@@ -233,12 +260,12 @@ pub(crate) fn run_fret_root_with_ui(
 
 pub(crate) fn render_and_paint_in_bounds(
     bounds: Rect,
-    render: impl FnOnce(&mut fret_ui::ElementContext<'_, App>) -> Vec<fret_ui::element::AnyElement>,
+    render: impl FnOnce(&mut fret_ui::ElementContext<'_>) -> Vec<fret_ui::element::AnyElement>,
 ) -> (fret_core::SemanticsSnapshot, Scene) {
     let window = AppWindowId::default();
     let mut app = new_shadcn_test_app();
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     // Use style-aware text metrics so painted/layout-derived geometry is comparable to web goldens.
     // `FakeServices` intentionally returns constant 10x10 text metrics and will distort layout.
@@ -271,12 +298,12 @@ pub(crate) fn render_and_paint_in_bounds(
 pub(crate) fn render_and_paint_in_bounds_with_services(
     bounds: Rect,
     services: &mut dyn fret_core::UiServices,
-    render: impl FnOnce(&mut fret_ui::ElementContext<'_, App>) -> Vec<fret_ui::element::AnyElement>,
+    render: impl FnOnce(&mut fret_ui::ElementContext<'_>) -> Vec<fret_ui::element::AnyElement>,
 ) -> (fret_core::SemanticsSnapshot, Scene) {
     let window = AppWindowId::default();
     let mut app = new_shadcn_test_app();
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let root = fret_ui::declarative::render_root(
@@ -306,12 +333,12 @@ pub(crate) fn render_and_paint_in_bounds_with_services(
 pub(crate) fn run_fret_root_with_ui_and_services(
     bounds: Rect,
     services: &mut dyn fret_core::UiServices,
-    f: impl FnOnce(&mut fret_ui::ElementContext<'_, App>) -> Vec<fret_ui::element::AnyElement>,
-) -> (UiTree<App>, fret_core::SemanticsSnapshot, NodeId) {
+    f: impl FnOnce(&mut fret_ui::ElementContext<'_>) -> Vec<fret_ui::element::AnyElement>,
+) -> (UiTree, fret_core::SemanticsSnapshot, NodeId) {
     let window = AppWindowId::default();
     let mut app = new_shadcn_test_app();
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let root = fret_ui::declarative::render_root(
@@ -339,14 +366,14 @@ pub(crate) fn run_fret_root_frames_with_ui_and_services(
     bounds: Rect,
     services: &mut dyn fret_core::UiServices,
     frames: usize,
-    mut render: impl FnMut(&mut fret_ui::ElementContext<'_, App>) -> Vec<fret_ui::element::AnyElement>,
-) -> (UiTree<App>, fret_core::SemanticsSnapshot, NodeId) {
+    mut render: impl FnMut(&mut fret_ui::ElementContext<'_>) -> Vec<fret_ui::element::AnyElement>,
+) -> (UiTree, fret_core::SemanticsSnapshot, NodeId) {
     assert!(frames > 0, "frames must be > 0");
 
     let window = AppWindowId::default();
     let mut app = new_shadcn_test_app();
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let mut root: Option<NodeId> = None;

@@ -1,6 +1,6 @@
 use super::super::*;
 
-pub(in crate::imui::facade_writer) fn horizontal<H: UiHost, W>(
+pub(in crate::imui::facade_writer) fn horizontal<H, W>(
     ui: &mut W,
     build_focus: BuildFocus,
     f: impl for<'cx2, 'a2> FnOnce(&mut ImUiFacade<'cx2, 'a2, H>),
@@ -10,7 +10,7 @@ pub(in crate::imui::facade_writer) fn horizontal<H: UiHost, W>(
     horizontal_with_options(ui, build_focus, HorizontalOptions::default(), f);
 }
 
-pub(in crate::imui::facade_writer) fn horizontal_with_options<H: UiHost, W>(
+pub(in crate::imui::facade_writer) fn horizontal_with_options<H, W>(
     ui: &mut W,
     build_focus: BuildFocus,
     options: HorizontalOptions,
@@ -22,7 +22,7 @@ pub(in crate::imui::facade_writer) fn horizontal_with_options<H: UiHost, W>(
     ui.add(element);
 }
 
-pub(in crate::imui::facade_writer) fn vertical<H: UiHost, W>(
+pub(in crate::imui::facade_writer) fn vertical<H, W>(
     ui: &mut W,
     build_focus: BuildFocus,
     f: impl for<'cx2, 'a2> FnOnce(&mut ImUiFacade<'cx2, 'a2, H>),
@@ -32,7 +32,7 @@ pub(in crate::imui::facade_writer) fn vertical<H: UiHost, W>(
     vertical_with_options(ui, build_focus, VerticalOptions::default(), f);
 }
 
-pub(in crate::imui::facade_writer) fn vertical_with_options<H: UiHost, W>(
+pub(in crate::imui::facade_writer) fn vertical_with_options<H, W>(
     ui: &mut W,
     build_focus: BuildFocus,
     options: VerticalOptions,

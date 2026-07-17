@@ -1,6 +1,6 @@
 use super::*;
 
-pub(in crate::imui::facade_writer) fn window<H: UiHost, W: UiWriterImUiFacadeExt<H> + ?Sized>(
+pub(in crate::imui::facade_writer) fn window<H, W: UiWriterImUiFacadeExt<H> + ?Sized>(
     ui: &mut W,
     id: &str,
     title: impl Into<Arc<str>>,
@@ -11,7 +11,7 @@ pub(in crate::imui::facade_writer) fn window<H: UiHost, W: UiWriterImUiFacadeExt
 }
 
 pub(in crate::imui::facade_writer) fn window_with_options<
-    H: UiHost,
+    H,
     W: UiWriterImUiFacadeExt<H> + ?Sized,
 >(
     ui: &mut W,

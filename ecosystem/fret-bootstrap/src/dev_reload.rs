@@ -3,12 +3,12 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock};
 use std::time::{Duration, SystemTime};
 
-use fret_app::App;
 use fret_assets::{
     AssetBundleId, AssetCapabilities, AssetKindHint, AssetLoadError, AssetLocator, AssetRequest,
     AssetResolver, AssetRevision, ResolvedAssetBytes,
 };
 use fret_core::AppWindowId;
+use fret_runtime::Application;
 use fret_runtime::{Effect, TimerToken};
 use fret_ui::{Theme, ThemeConfig};
 
@@ -92,11 +92,12 @@ fn dev_reload_font_bundle() -> AssetBundleId {
     AssetBundleId::package("fret-bootstrap-dev-reload-fonts")
 }
 
-fn ensure_dev_reload_font_asset_layer(app: &mut App) -> Arc<DevReloadFontAssetResolver> {
+fn ensure_dev_reload_font_asset_layer(app: &mut Application) -> Arc<DevReloadFontAssetResolver> {
     let mut resolver = None;
     app.with_global_mut(DevReloadFontAssetLayer::default, |layer, app| {
         if !layer.installed {
-            fret_runtime::register_asset_resolver(app, layer.resolver.clone());
+            crate::assets::register_resolver(app, layer.resolver.clone())
+                .expect("dev reload must register a valid font asset resolver Resource");
             layer.installed = true;
         }
         resolver = Some(layer.resolver.clone());
@@ -293,7 +294,7 @@ impl DevReloadWatcher {
         env_flag("FRET_HOTPATCH") || env_flag("DIOXUS_CLI_ENABLED") || env_flag("FRET_DIAG")
     }
 
-    pub(crate) fn install_if_enabled(app: &mut App) {
+    pub(crate) fn install_if_enabled(app: &mut Application) {
         if cfg!(target_arch = "wasm32") {
             return;
         }
@@ -376,7 +377,7 @@ impl DevReloadWatcher {
         });
     }
 
-    fn poll_and_apply(&mut self, app: &mut App, window: AppWindowId) -> DevReloadTick {
+    fn poll_and_apply(&mut self, app: &mut Application, window: AppWindowId) -> DevReloadTick {
         let mut tick = DevReloadTick::default();
 
         let next_theme_stamp = file_stamp(&self.theme_path);
@@ -426,7 +427,8 @@ impl DevReloadWatcher {
         if assets_changed && self.asset_reload_trigger_stamp.is_some() {
             #[cfg(feature = "ui-assets")]
             {
-                fret_runtime::bump_asset_reload_epoch(app);
+                fret_runtime::bump_asset_reload_epoch(app)
+                    .expect("dev reload must update a valid asset reload epoch Resource");
                 app.request_redraw(window);
                 tick.bumped_asset_reload_epoch = true;
             }
@@ -463,7 +465,7 @@ impl DevReloadWatcher {
 }
 
 pub(crate) fn handle_dev_reload_timer(
-    app: &mut App,
+    app: &mut Application,
     window: AppWindowId,
     token: TimerToken,
 ) -> Option<DevReloadTick> {

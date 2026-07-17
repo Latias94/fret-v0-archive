@@ -1,7 +1,5 @@
-use fret_runtime::{ActionId, CommandId, Effect, Model, WeakModel};
+use fret_runtime::{ActionId, CommandId, Model, WeakModel};
 use fret_ui::ElementContext;
-use fret_ui::UiHost;
-use fret_ui::action::UiActionHostExt;
 
 use crate::command::ElementCommandGatingExt as _;
 use crate::primitives::roving_focus_group;
@@ -144,14 +142,13 @@ pub trait ActionHooksExt {
     fn roving_nav_apg(&mut self);
 }
 
-impl<H: UiHost> ActionHooksExt for ElementContext<'_, H> {
+impl ActionHooksExt for ElementContext<'_> {
     fn pressable_dispatch_command_if_enabled(&mut self, command: CommandId) {
         if !self.command_is_enabled(&command) {
             return;
         }
-        self.pressable_add_on_activate(Arc::new(move |host, acx, reason| {
-            host.record_pending_command_dispatch_source(acx, &command, reason);
-            host.dispatch_command(Some(acx.window), command.clone());
+        self.pressable_add_on_activate(Arc::new(move |host, reason| {
+            host.dispatch_command(command.clone(), reason);
         }));
     }
 
@@ -172,10 +169,9 @@ impl<H: UiHost> ActionHooksExt for ElementContext<'_, H> {
         if !self.command_is_enabled(&command) {
             return;
         }
-        self.pressable_add_on_activate(Arc::new(move |host, acx, reason| {
-            host.record_pending_command_dispatch_source(acx, &command, reason);
-            host.record_pending_action_payload(acx, &command, Box::new(payload.clone()));
-            host.dispatch_command(Some(acx.window), command.clone());
+        self.pressable_add_on_activate(Arc::new(move |host, reason| {
+            host.record_pending_action_payload(&command, Box::new(payload.clone()));
+            host.dispatch_command(command.clone(), reason);
         }));
     }
 
@@ -200,10 +196,9 @@ impl<H: UiHost> ActionHooksExt for ElementContext<'_, H> {
         if !self.command_is_enabled(&command) {
             return;
         }
-        self.pressable_add_on_activate(Arc::new(move |host, acx, reason| {
-            host.record_pending_command_dispatch_source(acx, &command, reason);
-            host.record_pending_action_payload(acx, &command, payload());
-            host.dispatch_command(Some(acx.window), command.clone());
+        self.pressable_add_on_activate(Arc::new(move |host, reason| {
+            host.record_pending_action_payload(&command, payload());
+            host.dispatch_command(command.clone(), reason);
         }));
     }
 
@@ -249,10 +244,10 @@ impl<H: UiHost> ActionHooksExt for ElementContext<'_, H> {
         F: Fn(&mut T) + 'static,
     {
         let model = model.clone();
-        self.pressable_add_on_activate(Arc::new(move |host, acx, _reason| {
-            let _ = host.models_mut().update(&model, |v| update(v));
-            host.request_redraw(acx.window);
-            host.push_effect(Effect::RequestAnimationFrame(acx.window));
+        self.pressable_add_on_activate(Arc::new(move |host, _reason| {
+            let _ = host.update_model(&model, |v| update(v));
+            host.request_redraw();
+            host.request_animation_frame();
         }));
     }
 
@@ -262,10 +257,10 @@ impl<H: UiHost> ActionHooksExt for ElementContext<'_, H> {
         F: Fn(&mut T) + 'static,
     {
         let model = model.clone();
-        self.pressable_add_on_activate(Arc::new(move |host, acx, _reason| {
+        self.pressable_add_on_activate(Arc::new(move |host, _reason| {
             let _ = host.update_weak_model(&model, |v| update(v));
-            host.request_redraw(acx.window);
-            host.push_effect(Effect::RequestAnimationFrame(acx.window));
+            host.request_redraw();
+            host.request_animation_frame();
         }));
     }
 
@@ -321,9 +316,9 @@ impl<H: UiHost> ActionHooksExt for ElementContext<'_, H> {
 
     fn pressable_toggle_vec_arc_str(&mut self, model: &Model<Vec<Arc<str>>>, value: Arc<str>) {
         let model = model.clone();
-        self.pressable_add_on_activate(Arc::new(move |host, _cx, _reason| {
+        self.pressable_add_on_activate(Arc::new(move |host, _reason| {
             let value = value.clone();
-            let _ = host.models_mut().update(&model, |v| {
+            let _ = host.update_model(&model, |v| {
                 if let Some(pos) = v.iter().position(|it| it.as_ref() == value.as_ref()) {
                     v.remove(pos);
                 } else {
@@ -339,7 +334,7 @@ impl<H: UiHost> ActionHooksExt for ElementContext<'_, H> {
         value: Arc<str>,
     ) {
         let model = model.clone();
-        self.pressable_add_on_activate(Arc::new(move |host, _cx, _reason| {
+        self.pressable_add_on_activate(Arc::new(move |host, _reason| {
             let value = value.clone();
             let _ = host.update_weak_model(&model, |v| {
                 if let Some(pos) = v.iter().position(|it| it.as_ref() == value.as_ref()) {
@@ -353,14 +348,14 @@ impl<H: UiHost> ActionHooksExt for ElementContext<'_, H> {
 
     fn dismissible_close_bool(&mut self, open: &Model<bool>) {
         let open = open.clone();
-        self.layer_interaction_add_on_request(Arc::new(move |host, _cx, _req| {
-            let _ = host.models_mut().update(&open, |v| *v = false);
+        self.layer_interaction_add_on_request(Arc::new(move |host, _req| {
+            let _ = host.update_model(&open, |v| *v = false);
         }));
     }
 
     fn dismissible_close_bool_weak(&mut self, open: &WeakModel<bool>) {
         let open = open.clone();
-        self.layer_interaction_add_on_request(Arc::new(move |host, _cx, _req| {
+        self.layer_interaction_add_on_request(Arc::new(move |host, _req| {
             let _ = host.update_weak_model(&open, |v| *v = false);
         }));
     }
@@ -382,16 +377,15 @@ impl<H: UiHost> ActionHooksExt for ElementContext<'_, H> {
                 let values_cell: Rc<RefCell<Arc<[Arc<str>]>>> =
                     Rc::new(RefCell::new(values.clone()));
                 let values_read = values_cell.clone();
-                let handler: fret_ui::action::OnRovingActiveChange = Arc::new(
-                    move |host: &mut dyn fret_ui::action::UiActionHost, _cx, idx| {
+                let handler: fret_ui::action::OnRovingActiveChange =
+                    Arc::new(move |action_cx: &mut fret_ui::action::ActionCx<'_>, idx| {
                         let values = values_read.borrow();
                         let Some(value) = values.get(idx).cloned() else {
                             return;
                         };
                         let next = Some(value);
-                        let _ = host.models_mut().update(&model, |v| *v = next);
-                    },
-                );
+                        let _ = action_cx.update_model(&model, |v| *v = next);
+                    });
 
                 RovingSelectOptionArcStrState {
                     values: values_cell,
@@ -424,16 +418,15 @@ impl<H: UiHost> ActionHooksExt for ElementContext<'_, H> {
                 let values_cell: Rc<RefCell<Arc<[Arc<str>]>>> =
                     Rc::new(RefCell::new(values.clone()));
                 let values_read = values_cell.clone();
-                let handler: fret_ui::action::OnRovingActiveChange = Arc::new(
-                    move |host: &mut dyn fret_ui::action::UiActionHost, _cx, idx| {
+                let handler: fret_ui::action::OnRovingActiveChange =
+                    Arc::new(move |action_cx: &mut fret_ui::action::ActionCx<'_>, idx| {
                         let values = values_read.borrow();
                         let Some(value) = values.get(idx).cloned() else {
                             return;
                         };
                         let next = Some(value);
-                        let _ = host.update_weak_model(&model, |v| *v = next);
-                    },
-                );
+                        let _ = action_cx.update_weak_model(&model, |v| *v = next);
+                    });
 
                 RovingSelectOptionArcStrState {
                     values: values_cell,

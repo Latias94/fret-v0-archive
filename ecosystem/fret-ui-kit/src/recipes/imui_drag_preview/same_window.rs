@@ -5,10 +5,10 @@ use fret_core::PointerId;
 use fret_core::{Point, Px};
 #[cfg(test)]
 use fret_runtime::DragSessionId;
+use fret_ui::ElementContext;
 use fret_ui::element::{
     AnyElement, ContainerProps, InsetStyle, LayoutStyle, Length, Overflow, PositionStyle, SizeStyle,
 };
-use fret_ui::{ElementContext, UiHost};
 
 use crate::IntoUiElement;
 use crate::OverlayPresence;
@@ -36,12 +36,12 @@ impl Default for DragPreviewGhostOptions {
     }
 }
 
-pub(super) fn sync_drag_preview_ghost_overlay<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn sync_drag_preview_ghost_overlay(
+    cx: &mut ElementContext<'_>,
     overlay_key: &str,
     origin: Option<Point>,
     options: &DragPreviewGhostOptions,
-    preview: impl FnOnce(&mut ElementContext<'_, H>) -> AnyElement,
+    preview: impl FnOnce(&mut ElementContext<'_>) -> AnyElement,
 ) -> bool {
     cx.named(overlay_key, |cx| {
         let overlay_id = cx.root_id();
@@ -103,7 +103,7 @@ pub(super) fn sync_drag_preview_ghost_overlay<H: UiHost>(
 }
 
 /// Requests a same-window, click-through drag preview ghost in the tooltip overlay layer.
-pub fn drag_preview_ghost<H: UiHost, W: UiWriterImUiFacadeExt<H> + ?Sized, P: IntoUiElement<H>>(
+pub fn drag_preview_ghost<H, W: UiWriterImUiFacadeExt<H> + ?Sized, P: IntoUiElement>(
     ui: &mut W,
     id: &str,
     source: DragSourceResponse,
@@ -119,9 +119,9 @@ pub fn drag_preview_ghost<H: UiHost, W: UiWriterImUiFacadeExt<H> + ?Sized, P: In
 /// - the drag has not entered cross-window hover mode,
 /// - and the source published a pointer position for the current drag frame.
 pub fn drag_preview_ghost_with_options<
-    H: UiHost,
+    H,
     W: UiWriterImUiFacadeExt<H> + ?Sized,
-    P: IntoUiElement<H>,
+    P: IntoUiElement,
 >(
     ui: &mut W,
     id: &str,

@@ -17,8 +17,8 @@ struct TouchPanScrollTracking {
     captured_for_pan: bool,
 }
 
-fn touch_pan_delta_for_move<H: UiHost>(
-    cx: &mut EventCx<'_, H>,
+fn touch_pan_delta_for_move(
+    cx: &mut EventCx<'_>,
     window: AppWindowId,
     element: crate::GlobalElementId,
     pointer_id: fret_core::PointerId,
@@ -65,8 +65,8 @@ fn touch_pan_delta_for_move<H: UiHost>(
     out
 }
 
-fn clear_touch_pan_tracking<H: UiHost>(
-    cx: &mut EventCx<'_, H>,
+fn clear_touch_pan_tracking(
+    cx: &mut EventCx<'_>,
     window: AppWindowId,
     element: crate::GlobalElementId,
     pointer_id: fret_core::PointerId,
@@ -87,8 +87,8 @@ fn clear_touch_pan_tracking<H: UiHost>(
     captured_for_pan
 }
 
-fn mark_touch_pan_captured<H: UiHost>(
-    cx: &mut EventCx<'_, H>,
+fn mark_touch_pan_captured(
+    cx: &mut EventCx<'_>,
     window: AppWindowId,
     element: crate::GlobalElementId,
     pointer_id: fret_core::PointerId,
@@ -106,16 +106,13 @@ fn mark_touch_pan_captured<H: UiHost>(
     );
 }
 
-fn clear_pressed_pressable_if_any<H: UiHost>(cx: &mut EventCx<'_, H>, window: AppWindowId) {
+fn clear_pressed_pressable_if_any(cx: &mut EventCx<'_>, window: AppWindowId) {
     if let Some(prev_node) = crate::elements::set_pressed_pressable(&mut *cx.app, window, None) {
         cx.invalidate(prev_node, Invalidation::Paint);
     }
 }
 
-fn foreign_touch_capture_is_pressable<H: UiHost>(
-    cx: &mut EventCx<'_, H>,
-    window: AppWindowId,
-) -> bool {
+fn foreign_touch_capture_is_pressable(cx: &mut EventCx<'_>, window: AppWindowId) -> bool {
     let Some(captured) = cx.captured else {
         return false;
     };
@@ -130,8 +127,8 @@ fn foreign_touch_capture_is_pressable<H: UiHost>(
     })
 }
 
-fn apply_virtual_list_scroll_delta<H: UiHost>(
-    cx: &mut EventCx<'_, H>,
+fn apply_virtual_list_scroll_delta(
+    cx: &mut EventCx<'_>,
     window: AppWindowId,
     element: crate::GlobalElementId,
     props: &crate::element::VirtualListProps,
@@ -240,9 +237,9 @@ fn apply_virtual_list_scroll_delta<H: UiHost>(
     )
 }
 
-pub(super) fn handle_virtual_list<H: UiHost>(
+pub(super) fn handle_virtual_list(
     this: &mut ElementHostWidget,
-    cx: &mut EventCx<'_, H>,
+    cx: &mut EventCx<'_>,
     window: AppWindowId,
     props: crate::element::VirtualListProps,
     event: &Event,
@@ -420,9 +417,9 @@ pub(super) fn handle_virtual_list<H: UiHost>(
     true
 }
 
-pub(super) fn handle_scroll<H: UiHost>(
+pub(super) fn handle_scroll(
     this: &mut ElementHostWidget,
-    cx: &mut EventCx<'_, H>,
+    cx: &mut EventCx<'_>,
     window: AppWindowId,
     props: crate::element::ScrollProps,
     event: &Event,

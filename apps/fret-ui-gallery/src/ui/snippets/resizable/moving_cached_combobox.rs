@@ -22,13 +22,13 @@ fn deployment_items(review_disabled: bool) -> Vec<shadcn::ComboboxItem> {
     ]
 }
 
-fn frame<H: UiHost, B>(
-    cx: &mut ElementContext<'_, H>,
+fn frame<B>(
+    cx: &mut ElementContext<'_>,
     layout: LayoutRefinement,
     body: B,
-) -> impl IntoUiElement<H> + use<H, B>
+) -> impl IntoUiElement + use<B>
 where
-    B: IntoUiElement<H>,
+    B: IntoUiElement,
 {
     let props = decl_style::container_props(
         cx.theme(),
@@ -44,8 +44,8 @@ fn state_value(value: &str, test_id: impl Into<Arc<str>>) -> SemanticsDecoration
         .value(Arc::<str>::from(value))
 }
 
-fn controls<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn controls(
+    cx: &mut ElementContext<'_>,
     place_right: Model<bool>,
     place_right_now: bool,
     review_disabled: Model<bool>,
@@ -103,8 +103,8 @@ fn controls<H: UiHost>(
         .test_id(format!("{TEST_ID_PREFIX}-controls"))
 }
 
-fn cached_combobox_source<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn cached_combobox_source(
+    cx: &mut ElementContext<'_>,
     value: Model<Option<Arc<str>>>,
     open: Model<bool>,
     query: Model<String>,
@@ -189,11 +189,7 @@ fn cached_combobox_source<H: UiHost>(
     .test_id(format!("{TEST_ID_PREFIX}-cache-root"))
 }
 
-fn source_panel<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-    side: &'static str,
-    source: AnyElement,
-) -> AnyElement {
+fn source_panel(cx: &mut ElementContext<'_>, side: &'static str, source: AnyElement) -> AnyElement {
     frame(
         cx,
         LayoutRefinement::default().w_full().h_full().min_w_0(),
@@ -203,7 +199,7 @@ fn source_panel<H: UiHost>(
     .test_id(format!("{TEST_ID_PREFIX}-{side}-panel"))
 }
 
-fn parking_panel<H: UiHost>(cx: &mut ElementContext<'_, H>, side: &'static str) -> AnyElement {
+fn parking_panel(cx: &mut ElementContext<'_>, side: &'static str) -> AnyElement {
     let body = ui::v_flex(move |cx| {
         vec![
             shadcn::typography::small(if side == "left" {

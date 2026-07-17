@@ -26,7 +26,7 @@ fn model_change_invalidates_observers() {
 
     ui.test_clear_node_invalidations(node);
 
-    let _ = model.update(&mut app, |v, _cx| {
+    let _ = model.update(&mut *app, |v, _cx| {
         *v += 1;
     });
     let changed = app.take_changed_models();
@@ -61,7 +61,7 @@ fn model_change_invalidates_bound_text_input() {
 
     ui.test_clear_node_invalidations(node);
 
-    let _ = model.update(&mut app, |v, _cx| v.push_str("hello"));
+    let _ = model.update(&mut *app, |v, _cx| v.push_str("hello"));
     let changed = app.take_changed_models();
     assert!(changed.contains(&model.id()));
 
@@ -73,7 +73,7 @@ fn model_change_invalidates_bound_text_input() {
 
 #[test]
 fn seeded_live_node_resolution_ignores_stale_detached_node_entry() {
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(AppWindowId::default());
     ui.set_debug_enabled(true);
 
@@ -100,7 +100,7 @@ fn seeded_live_node_resolution_ignores_stale_detached_node_entry() {
 
 #[test]
 fn seeded_reusable_node_resolution_reuses_detached_seed_when_no_live_attached_node_exists() {
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(AppWindowId::default());
     ui.set_debug_enabled(true);
 
@@ -122,7 +122,7 @@ fn seeded_reusable_node_resolution_reuses_detached_seed_when_no_live_attached_no
 
 #[test]
 fn seeded_live_node_resolution_records_seed_hit_without_index_lookup() {
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(AppWindowId::default());
     ui.set_debug_enabled(true);
 
@@ -169,7 +169,7 @@ fn debug_invalidation_walks_record_model_change_root() {
     let mut scene = Scene::default();
     ui.paint_all(&mut app, &mut services, bounds, &mut scene, 1.0);
 
-    let _ = model.update(&mut app, |v, _cx| *v += 1);
+    let _ = model.update(&mut *app, |v, _cx| *v += 1);
     let changed = app.take_changed_models();
     ui.propagate_model_changes(&mut app, &changed);
 
@@ -222,7 +222,7 @@ fn model_change_invalidates_observers_across_windows() {
     ui_b.paint_all(&mut app, &mut services, bounds, &mut scene_b, 1.0);
     ui_b.test_clear_node_invalidations(node_b);
 
-    let _ = model.update(&mut app, |v, _cx| *v += 1);
+    let _ = model.update(&mut *app, |v, _cx| *v += 1);
     let changed = app.take_changed_models();
     assert!(changed.contains(&model.id()));
 
@@ -261,7 +261,7 @@ fn paint_observation_only_invalidates_paint() {
     ui.paint_all(&mut app, &mut services, bounds, &mut scene, 1.0);
     ui.test_clear_node_invalidations(node);
 
-    let _ = model.update(&mut app, |v, _cx| *v += 1);
+    let _ = model.update(&mut *app, |v, _cx| *v += 1);
     let changed = app.take_changed_models();
     assert!(ui.propagate_model_changes(&mut app, &changed));
 
@@ -294,7 +294,7 @@ fn hit_test_observation_escalates_to_layout_and_paint() {
     ui.paint_all(&mut app, &mut services, bounds, &mut scene, 1.0);
     ui.test_clear_node_invalidations(node);
 
-    let _ = model.update(&mut app, |v, _cx| *v += 1);
+    let _ = model.update(&mut *app, |v, _cx| *v += 1);
     let changed = app.take_changed_models();
     assert!(ui.propagate_model_changes(&mut app, &changed));
 
@@ -340,7 +340,7 @@ fn model_change_requests_redraw_for_each_invalidated_window() {
     ui_b.paint_all(&mut app, &mut services, bounds, &mut scene_b, 1.0);
     ui_b.test_clear_node_invalidations(node_b);
 
-    let _ = model.update(&mut app, |v, _cx| *v += 1);
+    let _ = model.update(&mut *app, |v, _cx| *v += 1);
     let changed = app.take_changed_models();
 
     ui_a.propagate_model_changes(&mut app, &changed);
@@ -394,7 +394,7 @@ fn model_change_invalidation_dedup_stops_at_shared_ancestors() {
     let mut scene = Scene::default();
     ui.paint_all(&mut app, &mut services, bounds, &mut scene, 1.0);
 
-    let _ = model.update(&mut app, |v, _cx| *v += 1);
+    let _ = model.update(&mut *app, |v, _cx| *v += 1);
     let changed = app.take_changed_models();
     app.advance_frame();
 
@@ -411,7 +411,7 @@ fn paint_all_sets_ime_allowed_for_focused_text_input() {
     #[derive(Default)]
     struct FakeTextInput;
 
-    impl<H: UiHost> Widget<H> for FakeTextInput {
+    impl Widget for FakeTextInput {
         fn is_text_input(&self) -> bool {
             true
         }

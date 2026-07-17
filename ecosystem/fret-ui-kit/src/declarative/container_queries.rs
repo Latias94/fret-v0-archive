@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use fret_core::{Px, Rect};
 use fret_ui::element::{AnyElement, LayoutQueryRegionProps};
-use fret_ui::{ElementContext, GlobalElementId, Invalidation, UiHost};
+use fret_ui::{ElementContext, GlobalElementId, Invalidation};
 
 use crate::{IntoUiElement, collect_children};
 
@@ -117,16 +117,15 @@ fn container_width_at_least_apply_hysteresis(
 /// This is a mechanism-only wrapper: it is paint- and input-transparent, but records committed
 /// bounds that can be read via [`ElementContext::layout_query_bounds`] (ADR 0231).
 #[track_caller]
-pub fn container_query_region_with_id<H, I, T>(
-    cx: &mut ElementContext<'_, H>,
+pub fn container_query_region_with_id<I, T>(
+    cx: &mut ElementContext<'_>,
     name: impl Into<Arc<str>>,
     mut props: LayoutQueryRegionProps,
-    f: impl FnOnce(&mut ElementContext<'_, H>, GlobalElementId) -> I,
+    f: impl FnOnce(&mut ElementContext<'_>, GlobalElementId) -> I,
 ) -> AnyElement
 where
-    H: UiHost,
     I: IntoIterator<Item = T>,
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     props.name = Some(name.into());
     cx.layout_query_region_with_id(props, move |cx, id| {
@@ -136,16 +135,15 @@ where
 }
 
 #[track_caller]
-pub fn container_query_region<H, I, T>(
-    cx: &mut ElementContext<'_, H>,
+pub fn container_query_region<I, T>(
+    cx: &mut ElementContext<'_>,
     name: impl Into<Arc<str>>,
     props: LayoutQueryRegionProps,
-    f: impl FnOnce(&mut ElementContext<'_, H>) -> I,
+    f: impl FnOnce(&mut ElementContext<'_>) -> I,
 ) -> AnyElement
 where
-    H: UiHost,
     I: IntoIterator<Item = T>,
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     container_query_region_with_id(cx, name, props, |cx, _id| f(cx))
 }
@@ -164,17 +162,14 @@ where
 /// - Each `(min_width, value)` activates when `width >= min_width`.
 /// - The table must be sorted by ascending `min_width`.
 #[track_caller]
-pub fn container_breakpoints<H, T: Copy>(
-    cx: &mut ElementContext<'_, H>,
+pub fn container_breakpoints<T: Copy>(
+    cx: &mut ElementContext<'_>,
     region: GlobalElementId,
     invalidation: Invalidation,
     base: T,
     breakpoints: &[(Px, T)],
     hysteresis: ContainerQueryHysteresis,
-) -> T
-where
-    H: UiHost,
-{
+) -> T {
     let rect: Option<Rect> = cx.layout_query_bounds(region, invalidation);
     let Some(width) = rect.map(|r| r.size.width) else {
         return base;
@@ -207,8 +202,8 @@ where
 /// - Hysteresis is applied to avoid oscillation near the threshold.
 /// - When the width is not yet known, returns `default_when_unknown`.
 #[track_caller]
-pub fn container_width_at_least<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn container_width_at_least(
+    cx: &mut ElementContext<'_>,
     region: GlobalElementId,
     invalidation: Invalidation,
     default_when_unknown: bool,

@@ -667,11 +667,11 @@ mod implementation {
     mod tests {
         use super::*;
         use crate::tokens::v30::{TypographyOptions, theme_config};
-        use fret_app::App;
+        use fret_runtime::Application;
         use fret_ui::{Theme, theme::ThemeConfig};
 
-        fn theme_with_patch(patch: ThemeConfig) -> (App, Theme) {
-            let mut app = App::new();
+        fn theme_with_patch(patch: ThemeConfig) -> (Application, Theme) {
+            let mut app = Application::new();
             let base = theme_config(TypographyOptions::default());
             Theme::with_global_mut(&mut app, |theme| theme.apply_config(&base));
             Theme::with_global_mut(&mut app, |theme| theme.apply_config_patch(&patch));

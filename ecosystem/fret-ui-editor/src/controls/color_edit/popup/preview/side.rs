@@ -2,10 +2,10 @@ use std::sync::Arc;
 
 use fret_core::{Axis, Color, Edges, Px};
 use fret_runtime::Model;
+use fret_ui::ElementContext;
 use fret_ui::element::{
     AnyElement, CrossAlign, FlexProps, LayoutStyle, Length, MainAlign, SizeStyle, SpacingLength,
 };
-use fret_ui::{ElementContext, UiHost};
 
 use crate::primitives::input_group::derived_test_id;
 
@@ -23,8 +23,8 @@ pub(in crate::controls::color_edit) use cell::{
 #[cfg(test)]
 pub(in crate::controls::color_edit) use original::restore_reference_color;
 
-pub(in crate::controls::color_edit::popup) fn color_side_preview<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(in crate::controls::color_edit::popup) fn color_side_preview(
+    cx: &mut ElementContext<'_>,
     current: Color,
     original: Option<Color>,
     model: Model<Color>,

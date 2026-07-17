@@ -14,7 +14,7 @@ pub(super) fn render_material3_demo_page<D>(
     source: &'static str,
 ) -> Vec<AnyElement>
 where
-    D: IntoUiElement<fret_app::App>,
+    D: IntoUiElement,
 {
     let demo_section =
         DocSection::build(cx, "Demo", demo).code_rust_from_file_region(source, "example");

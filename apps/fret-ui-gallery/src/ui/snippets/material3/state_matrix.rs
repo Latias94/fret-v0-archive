@@ -20,8 +20,8 @@ fn render_chips(cx: &mut AppComponentCx<'_>, last_action: Model<Arc<str>>) -> Ve
     let input_unselected = cx.local_model_keyed("input_unselected", || false);
 
     let last_action_for_activate = last_action.clone();
-    let activate: OnActivate = Arc::new(move |host, _acx, _reason| {
-        let _ = host.models_mut().update(&last_action_for_activate, |v| {
+    let activate: OnActivate = Arc::new(move |host, _reason| {
+        let _ = host.update_model(&last_action_for_activate, |v| {
             *v = Arc::<str>::from("material3.assist_chip.activated");
         });
     });
@@ -75,48 +75,38 @@ fn render_chips(cx: &mut AppComponentCx<'_>, last_action: Model<Arc<str>>) -> Ve
     let activate_row4 = activate.clone();
 
     let last_action_for_input_selected = last_action.clone();
-    let activate_input_selected_primary: OnActivate = Arc::new(move |host, _acx, _reason| {
-        let _ = host
-            .models_mut()
-            .update(&last_action_for_input_selected, |v| {
-                *v = Arc::<str>::from("material3.input_chip.primary.activated");
-            });
+    let activate_input_selected_primary: OnActivate = Arc::new(move |host, _reason| {
+        let _ = host.update_model(&last_action_for_input_selected, |v| {
+            *v = Arc::<str>::from("material3.input_chip.primary.activated");
+        });
     });
 
     let last_action_for_input_unselected = last_action.clone();
-    let activate_input_unselected_primary: OnActivate = Arc::new(move |host, _acx, _reason| {
-        let _ = host
-            .models_mut()
-            .update(&last_action_for_input_unselected, |v| {
-                *v = Arc::<str>::from("material3.input_chip.primary.activated");
-            });
+    let activate_input_unselected_primary: OnActivate = Arc::new(move |host, _reason| {
+        let _ = host.update_model(&last_action_for_input_unselected, |v| {
+            *v = Arc::<str>::from("material3.input_chip.primary.activated");
+        });
     });
 
     let last_action_for_input_unselected_trailing = last_action.clone();
-    let activate_input_unselected_trailing: OnActivate = Arc::new(move |host, _acx, _reason| {
-        let _ = host
-            .models_mut()
-            .update(&last_action_for_input_unselected_trailing, |v| {
-                *v = Arc::<str>::from("material3.input_chip.trailing_icon.activated");
-            });
+    let activate_input_unselected_trailing: OnActivate = Arc::new(move |host, _reason| {
+        let _ = host.update_model(&last_action_for_input_unselected_trailing, |v| {
+            *v = Arc::<str>::from("material3.input_chip.trailing_icon.activated");
+        });
     });
 
     let last_action_for_filter_primary = last_action.clone();
-    let activate_filter_primary: OnActivate = Arc::new(move |host, _acx, _reason| {
-        let _ = host
-            .models_mut()
-            .update(&last_action_for_filter_primary, |v| {
-                *v = Arc::<str>::from("material3.filter_chip.primary.activated");
-            });
+    let activate_filter_primary: OnActivate = Arc::new(move |host, _reason| {
+        let _ = host.update_model(&last_action_for_filter_primary, |v| {
+            *v = Arc::<str>::from("material3.filter_chip.primary.activated");
+        });
     });
 
     let last_action_for_filter_trailing = last_action.clone();
-    let activate_filter_trailing: OnActivate = Arc::new(move |host, _acx, _reason| {
-        let _ = host
-            .models_mut()
-            .update(&last_action_for_filter_trailing, |v| {
-                *v = Arc::<str>::from("material3.filter_chip.trailing_icon.activated");
-            });
+    let activate_filter_trailing: OnActivate = Arc::new(move |host, _reason| {
+        let _ = host.update_model(&last_action_for_filter_trailing, |v| {
+            *v = Arc::<str>::from("material3.filter_chip.trailing_icon.activated");
+        });
     });
 
     let activate_filter_primary_row = activate_filter_primary.clone();
@@ -299,8 +289,8 @@ fn render_chips(cx: &mut AppComponentCx<'_>, last_action: Model<Arc<str>>) -> Ve
 }
 
 fn render_cards(cx: &mut AppComponentCx<'_>, last_action: Model<Arc<str>>) -> Vec<AnyElement> {
-    let activate: OnActivate = Arc::new(move |host, _acx, _reason| {
-        let _ = host.models_mut().update(&last_action, |v| {
+    let activate: OnActivate = Arc::new(move |host, _reason| {
+        let _ = host.update_model(&last_action, |v| {
             *v = Arc::<str>::from("material3.card.activated");
         });
     });
@@ -412,8 +402,8 @@ fn render_cards(cx: &mut AppComponentCx<'_>, last_action: Model<Arc<str>>) -> Ve
 
 fn render_fab(cx: &mut AppComponentCx<'_>, last_action: Model<Arc<str>>) -> Vec<AnyElement> {
     fn on_activate(id: &'static str, last_action: Model<Arc<str>>) -> OnActivate {
-        Arc::new(move |host, _acx, _reason| {
-            let _ = host.models_mut().update(&last_action, |v| {
+        Arc::new(move |host, _reason| {
+            let _ = host.update_model(&last_action, |v| {
                 *v = Arc::<str>::from(id);
             });
         })
@@ -554,19 +544,19 @@ fn render_menu(cx: &mut AppComponentCx<'_>, last_action: Model<Arc<str>>) -> Vec
     let open = dropdown_root.open_model();
 
     fn on_select(id: &'static str, last_action: Model<Arc<str>>) -> OnActivate {
-        Arc::new(move |host, action_cx, _reason| {
-            let _ = host.models_mut().update(&last_action, |v| {
+        Arc::new(move |host, _reason| {
+            let _ = host.update_model(&last_action, |v| {
                 *v = Arc::<str>::from(id);
             });
-            host.request_redraw(action_cx.window);
+            host.request_redraw();
         })
     }
 
     let toggle_open: OnActivate = {
         let open = open.clone();
-        Arc::new(move |host, action_cx, _reason| {
-            let _ = host.models_mut().update(&open, |v| *v = !*v);
-            host.request_redraw(action_cx.window);
+        Arc::new(move |host, _reason| {
+            let _ = host.update_model(&open, |v| *v = !*v);
+            host.request_redraw();
         })
     };
 
@@ -605,8 +595,8 @@ fn render_carousel_items(
     cx: &mut AppComponentCx<'_>,
     last_action: Model<Arc<str>>,
 ) -> Vec<AnyElement> {
-    let activate: OnActivate = Arc::new(move |host, _acx, _reason| {
-        let _ = host.models_mut().update(&last_action, |v| {
+    let activate: OnActivate = Arc::new(move |host, _reason| {
+        let _ = host.update_model(&last_action, |v| {
             *v = Arc::<str>::from("material3.carousel_item.activated");
         });
     });

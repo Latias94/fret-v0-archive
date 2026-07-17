@@ -2,8 +2,8 @@
 
 use std::sync::Arc;
 
-use fret_runtime::fret_i18n::{I18nService, MessageArgs, MessageKey};
-use fret_ui::UiHost;
+use fret_runtime::Application;
+use fret_runtime::fret_i18n::{MessageArgs, MessageKey};
 use time::{Date, Month, Weekday};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -161,29 +161,36 @@ impl DatePickerStringKey {
     }
 }
 
-fn material_string<H: UiHost>(
-    app: &H,
+fn material_string(
+    app: &Application,
     key: &'static str,
     args: Option<&MessageArgs>,
     fallback: impl FnOnce() -> String,
 ) -> Arc<str> {
-    if let Some(service) = app.global::<I18nService>() {
-        let message_key = MessageKey::from(key);
-        if let Ok(message) = service.format(&message_key, args) {
-            return Arc::<str>::from(message.text);
-        }
+    let message_key = MessageKey::from(key);
+    if let Ok(Some(Some(message))) = app.read_optional_resource(
+        app.app_scope(),
+        fret_runtime::ui_resources::I18N,
+        |service| {
+            service
+                .format(&message_key, args)
+                .ok()
+                .map(|message| Arc::<str>::from(message.text))
+        },
+    ) {
+        return message;
     }
 
     Arc::<str>::from(fallback())
 }
 
-pub(crate) fn material_search_bar_search_label<H: UiHost>(app: &H) -> Arc<str> {
+pub(crate) fn material_search_bar_search_label(app: &Application) -> Arc<str> {
     material_string(app, SearchBarStringKey::Search.as_str(), None, || {
         "Search".to_string()
     })
 }
 
-pub(crate) fn material_search_bar_suggestions_available_label<H: UiHost>(app: &H) -> Arc<str> {
+pub(crate) fn material_search_bar_suggestions_available_label(app: &Application) -> Arc<str> {
     material_string(
         app,
         SearchBarStringKey::SuggestionsAvailable.as_str(),
@@ -192,43 +199,43 @@ pub(crate) fn material_search_bar_suggestions_available_label<H: UiHost>(app: &H
     )
 }
 
-pub(crate) fn material_time_picker_title<H: UiHost>(app: &H) -> Arc<str> {
+pub(crate) fn material_time_picker_title(app: &Application) -> Arc<str> {
     material_string(app, TimePickerStringKey::Title.as_str(), None, || {
         "Select time".to_string()
     })
 }
 
-pub(crate) fn material_time_picker_dismiss_label<H: UiHost>(app: &H) -> Arc<str> {
+pub(crate) fn material_time_picker_dismiss_label(app: &Application) -> Arc<str> {
     material_string(app, TimePickerStringKey::Dismiss.as_str(), None, || {
         "Dismiss".to_string()
     })
 }
 
-pub(crate) fn material_time_picker_cancel_label<H: UiHost>(app: &H) -> Arc<str> {
+pub(crate) fn material_time_picker_cancel_label(app: &Application) -> Arc<str> {
     material_string(app, TimePickerStringKey::Cancel.as_str(), None, || {
         "Cancel".to_string()
     })
 }
 
-pub(crate) fn material_time_picker_confirm_label<H: UiHost>(app: &H) -> Arc<str> {
+pub(crate) fn material_time_picker_confirm_label(app: &Application) -> Arc<str> {
     material_string(app, TimePickerStringKey::Confirm.as_str(), None, || {
         "OK".to_string()
     })
 }
 
-pub(crate) fn material_time_picker_toggle_input_label<H: UiHost>(app: &H) -> Arc<str> {
+pub(crate) fn material_time_picker_toggle_input_label(app: &Application) -> Arc<str> {
     material_string(app, TimePickerStringKey::ToggleInput.as_str(), None, || {
         "Switch to text input mode".to_string()
     })
 }
 
-pub(crate) fn material_time_picker_toggle_dial_label<H: UiHost>(app: &H) -> Arc<str> {
+pub(crate) fn material_time_picker_toggle_dial_label(app: &Application) -> Arc<str> {
     material_string(app, TimePickerStringKey::ToggleDial.as_str(), None, || {
         "Switch to clock mode".to_string()
     })
 }
 
-pub(crate) fn material_time_picker_hour_selection_label<H: UiHost>(app: &H) -> Arc<str> {
+pub(crate) fn material_time_picker_hour_selection_label(app: &Application) -> Arc<str> {
     material_string(
         app,
         TimePickerStringKey::HourSelection.as_str(),
@@ -237,7 +244,7 @@ pub(crate) fn material_time_picker_hour_selection_label<H: UiHost>(app: &H) -> A
     )
 }
 
-pub(crate) fn material_time_picker_minute_selection_label<H: UiHost>(app: &H) -> Arc<str> {
+pub(crate) fn material_time_picker_minute_selection_label(app: &Application) -> Arc<str> {
     material_string(
         app,
         TimePickerStringKey::MinuteSelection.as_str(),
@@ -246,7 +253,7 @@ pub(crate) fn material_time_picker_minute_selection_label<H: UiHost>(app: &H) ->
     )
 }
 
-pub(crate) fn material_time_picker_hour_text_field_label<H: UiHost>(app: &H) -> Arc<str> {
+pub(crate) fn material_time_picker_hour_text_field_label(app: &Application) -> Arc<str> {
     material_string(
         app,
         TimePickerStringKey::HourTextField.as_str(),
@@ -255,7 +262,7 @@ pub(crate) fn material_time_picker_hour_text_field_label<H: UiHost>(app: &H) -> 
     )
 }
 
-pub(crate) fn material_time_picker_minute_text_field_label<H: UiHost>(app: &H) -> Arc<str> {
+pub(crate) fn material_time_picker_minute_text_field_label(app: &Application) -> Arc<str> {
     material_string(
         app,
         TimePickerStringKey::MinuteTextField.as_str(),
@@ -264,7 +271,7 @@ pub(crate) fn material_time_picker_minute_text_field_label<H: UiHost>(app: &H) -
     )
 }
 
-pub(crate) fn material_time_picker_period_toggle_label<H: UiHost>(app: &H) -> Arc<str> {
+pub(crate) fn material_time_picker_period_toggle_label(app: &Application) -> Arc<str> {
     material_string(
         app,
         TimePickerStringKey::PeriodToggle.as_str(),
@@ -273,20 +280,20 @@ pub(crate) fn material_time_picker_period_toggle_label<H: UiHost>(app: &H) -> Ar
     )
 }
 
-pub(crate) fn material_time_picker_period_am_label<H: UiHost>(app: &H) -> Arc<str> {
+pub(crate) fn material_time_picker_period_am_label(app: &Application) -> Arc<str> {
     material_string(app, TimePickerStringKey::PeriodAm.as_str(), None, || {
         "AM".to_string()
     })
 }
 
-pub(crate) fn material_time_picker_period_pm_label<H: UiHost>(app: &H) -> Arc<str> {
+pub(crate) fn material_time_picker_period_pm_label(app: &Application) -> Arc<str> {
     material_string(app, TimePickerStringKey::PeriodPm.as_str(), None, || {
         "PM".to_string()
     })
 }
 
-pub(crate) fn material_time_picker_hour_supporting_text<H: UiHost>(
-    app: &H,
+pub(crate) fn material_time_picker_hour_supporting_text(
+    app: &Application,
     is_24h: bool,
     is_valid: bool,
 ) -> Arc<str> {
@@ -302,8 +309,8 @@ pub(crate) fn material_time_picker_hour_supporting_text<H: UiHost>(
     })
 }
 
-pub(crate) fn material_time_picker_minute_supporting_text<H: UiHost>(
-    app: &H,
+pub(crate) fn material_time_picker_minute_supporting_text(
+    app: &Application,
     is_valid: bool,
 ) -> Arc<str> {
     let key = if is_valid {
@@ -320,8 +327,8 @@ pub(crate) fn material_time_picker_minute_supporting_text<H: UiHost>(
     })
 }
 
-pub(crate) fn material_time_picker_hour_value_description<H: UiHost>(
-    app: &H,
+pub(crate) fn material_time_picker_hour_value_description(
+    app: &Application,
     hour: u32,
     is_24h: bool,
 ) -> Arc<str> {
@@ -340,8 +347,8 @@ pub(crate) fn material_time_picker_hour_value_description<H: UiHost>(
     })
 }
 
-pub(crate) fn material_time_picker_minute_value_description<H: UiHost>(
-    app: &H,
+pub(crate) fn material_time_picker_minute_value_description(
+    app: &Application,
     minute: u32,
 ) -> Arc<str> {
     let args = MessageArgs::new().with("minute", minute as u64);
@@ -353,31 +360,31 @@ pub(crate) fn material_time_picker_minute_value_description<H: UiHost>(
     )
 }
 
-pub(crate) fn material_date_picker_title<H: UiHost>(app: &H) -> Arc<str> {
+pub(crate) fn material_date_picker_title(app: &Application) -> Arc<str> {
     material_string(app, DatePickerStringKey::Title.as_str(), None, || {
         "Select date".to_string()
     })
 }
 
-pub(crate) fn material_date_picker_dismiss_label<H: UiHost>(app: &H) -> Arc<str> {
+pub(crate) fn material_date_picker_dismiss_label(app: &Application) -> Arc<str> {
     material_string(app, DatePickerStringKey::Dismiss.as_str(), None, || {
         "Dismiss".to_string()
     })
 }
 
-pub(crate) fn material_date_picker_cancel_label<H: UiHost>(app: &H) -> Arc<str> {
+pub(crate) fn material_date_picker_cancel_label(app: &Application) -> Arc<str> {
     material_string(app, DatePickerStringKey::Cancel.as_str(), None, || {
         "Cancel".to_string()
     })
 }
 
-pub(crate) fn material_date_picker_confirm_label<H: UiHost>(app: &H) -> Arc<str> {
+pub(crate) fn material_date_picker_confirm_label(app: &Application) -> Arc<str> {
     material_string(app, DatePickerStringKey::Confirm.as_str(), None, || {
         "OK".to_string()
     })
 }
 
-pub(crate) fn material_date_picker_previous_month_label<H: UiHost>(app: &H) -> Arc<str> {
+pub(crate) fn material_date_picker_previous_month_label(app: &Application) -> Arc<str> {
     material_string(
         app,
         DatePickerStringKey::PreviousMonth.as_str(),
@@ -386,13 +393,13 @@ pub(crate) fn material_date_picker_previous_month_label<H: UiHost>(app: &H) -> A
     )
 }
 
-pub(crate) fn material_date_picker_next_month_label<H: UiHost>(app: &H) -> Arc<str> {
+pub(crate) fn material_date_picker_next_month_label(app: &Application) -> Arc<str> {
     material_string(app, DatePickerStringKey::NextMonth.as_str(), None, || {
         "Switch to next month".to_string()
     })
 }
 
-pub(crate) fn material_date_picker_previous_month_short_label<H: UiHost>(app: &H) -> Arc<str> {
+pub(crate) fn material_date_picker_previous_month_short_label(app: &Application) -> Arc<str> {
     material_string(
         app,
         DatePickerStringKey::PreviousMonthShort.as_str(),
@@ -401,7 +408,7 @@ pub(crate) fn material_date_picker_previous_month_short_label<H: UiHost>(app: &H
     )
 }
 
-pub(crate) fn material_date_picker_next_month_short_label<H: UiHost>(app: &H) -> Arc<str> {
+pub(crate) fn material_date_picker_next_month_short_label(app: &Application) -> Arc<str> {
     material_string(
         app,
         DatePickerStringKey::NextMonthShort.as_str(),
@@ -410,8 +417,8 @@ pub(crate) fn material_date_picker_next_month_short_label<H: UiHost>(app: &H) ->
     )
 }
 
-pub(crate) fn material_date_picker_month_year<H: UiHost>(
-    app: &H,
+pub(crate) fn material_date_picker_month_year(
+    app: &Application,
     month: Month,
     year: i32,
 ) -> Arc<str> {
@@ -428,8 +435,8 @@ pub(crate) fn material_date_picker_month_year<H: UiHost>(
     )
 }
 
-pub(crate) fn material_date_picker_day_description<H: UiHost>(
-    app: &H,
+pub(crate) fn material_date_picker_day_description(
+    app: &Application,
     date: Date,
     is_today: bool,
 ) -> Arc<str> {
@@ -467,8 +474,8 @@ pub(crate) fn material_date_picker_day_description<H: UiHost>(
     )
 }
 
-pub(crate) fn material_date_picker_weekday_short_label<H: UiHost>(
-    app: &H,
+pub(crate) fn material_date_picker_weekday_short_label(
+    app: &Application,
     weekday: Weekday,
 ) -> Arc<str> {
     let key = match weekday {
@@ -485,8 +492,8 @@ pub(crate) fn material_date_picker_weekday_short_label<H: UiHost>(
     })
 }
 
-pub(crate) fn material_date_picker_weekday_long_label<H: UiHost>(
-    app: &H,
+pub(crate) fn material_date_picker_weekday_long_label(
+    app: &Application,
     weekday: Weekday,
 ) -> Arc<str> {
     let key = match weekday {
@@ -503,7 +510,7 @@ pub(crate) fn material_date_picker_weekday_long_label<H: UiHost>(
     })
 }
 
-fn material_date_picker_month_name<H: UiHost>(app: &H, month: Month) -> Arc<str> {
+fn material_date_picker_month_name(app: &Application, month: Month) -> Arc<str> {
     let key = match month {
         Month::January => DatePickerStringKey::MonthJanuary,
         Month::February => DatePickerStringKey::MonthFebruary,

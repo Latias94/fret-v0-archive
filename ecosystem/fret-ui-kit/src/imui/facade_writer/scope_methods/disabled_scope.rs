@@ -5,18 +5,13 @@ pub(in crate::imui::facade_writer) fn disabled_scope<H, W>(
     disabled: bool,
     f: impl for<'cx2, 'a2> FnOnce(&mut ImUiFacade<'cx2, 'a2, H>),
 ) where
-    H: UiHost,
     W: UiWriter<H> + ?Sized,
 {
     if !disabled {
         let elements = ui.with_cx_mut(|cx| {
             prepare_imui_runtime_for_frame(cx);
             let mut out = Vec::new();
-            let mut child_ui = ImUiFacade {
-                cx,
-                out: &mut out,
-                build_focus: None,
-            };
+            let mut child_ui = ImUiFacade::<H>::new(cx, &mut out, None);
             f(&mut child_ui);
             out
         });
@@ -34,14 +29,10 @@ pub(in crate::imui::facade_writer) fn disabled_scope<H, W>(
         let was_disabled = depth.get() > 0;
         let _guard = DisabledScopeGuard::push(depth);
 
-        let build_children = |cx: &mut ElementContext<'_, H>| {
+        let build_children = |cx: &mut ElementContext<'_>| {
             prepare_imui_runtime_for_frame(cx);
             let mut out = Vec::new();
-            let mut child_ui = ImUiFacade {
-                cx,
-                out: &mut out,
-                build_focus: None,
-            };
+            let mut child_ui = ImUiFacade::<H>::new(cx, &mut out, None);
             f(&mut child_ui);
             out
         };
@@ -53,8 +44,8 @@ pub(in crate::imui::facade_writer) fn disabled_scope<H, W>(
             Built::Wrapped(Box::new(cx.pointer_region(
                 PointerRegionProps::default(),
                 |cx| {
-                    cx.pointer_region_on_pointer_down(Arc::new(|_host, _acx, _down| true));
-                    cx.pointer_region_on_pointer_up(Arc::new(|_host, _acx, _up| true));
+                    cx.pointer_region_on_pointer_down(Arc::new(|_action_cx, _down| true));
+                    cx.pointer_region_on_pointer_up(Arc::new(|_action_cx, _up| true));
                     vec![cx.opacity(alpha, |cx| {
                         vec![cx.focus_traversal_gate(false, |cx| build_children(cx))]
                     })]

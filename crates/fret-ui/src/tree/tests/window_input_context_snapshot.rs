@@ -4,7 +4,7 @@ use super::*;
 fn dispatch_event_publishes_post_dispatch_input_context_snapshot() {
     struct FocusTextOnDown;
 
-    impl<H: UiHost> Widget<H> for FocusTextOnDown {
+    impl Widget for FocusTextOnDown {
         fn hit_test(&self, _bounds: Rect, _position: Point) -> bool {
             true
         }
@@ -17,13 +17,13 @@ fn dispatch_event_publishes_post_dispatch_input_context_snapshot() {
             true
         }
 
-        fn event(&mut self, cx: &mut EventCx<'_, H>, event: &Event) {
+        fn event(&mut self, cx: &mut EventCx<'_>, event: &Event) {
             if matches!(event, Event::Pointer(PointerEvent::Down { .. })) {
                 cx.request_focus(cx.node);
             }
         }
 
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             cx.available
         }
     }
@@ -32,7 +32,7 @@ fn dispatch_event_publishes_post_dispatch_input_context_snapshot() {
     app.set_global(PlatformCapabilities::default());
 
     let window = AppWindowId::default();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let root = ui.create_node(TestStack);
@@ -76,15 +76,15 @@ fn timer_dispatch_publishes_post_dispatch_input_context_snapshot() {
         target: NodeId,
     }
 
-    impl<H: UiHost> Widget<H> for FocusTextOnTimer {
-        fn event(&mut self, cx: &mut EventCx<'_, H>, event: &Event) {
+    impl Widget for FocusTextOnTimer {
+        fn event(&mut self, cx: &mut EventCx<'_>, event: &Event) {
             if matches!(event, Event::Timer { .. }) {
                 cx.request_focus(self.target);
                 cx.stop_propagation();
             }
         }
 
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             for &child in cx.children {
                 let _ = cx.layout_in(child, cx.bounds);
             }
@@ -94,7 +94,7 @@ fn timer_dispatch_publishes_post_dispatch_input_context_snapshot() {
 
     struct FocusableTextInput;
 
-    impl<H: UiHost> Widget<H> for FocusableTextInput {
+    impl Widget for FocusableTextInput {
         fn is_focusable(&self) -> bool {
             true
         }
@@ -103,7 +103,7 @@ fn timer_dispatch_publishes_post_dispatch_input_context_snapshot() {
             true
         }
 
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             cx.available
         }
     }
@@ -112,7 +112,7 @@ fn timer_dispatch_publishes_post_dispatch_input_context_snapshot() {
     app.set_global(PlatformCapabilities::default());
 
     let window = AppWindowId::default();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let text = ui.create_node(FocusableTextInput);
@@ -151,7 +151,7 @@ fn timer_dispatch_publishes_post_dispatch_input_context_snapshot() {
 fn focused_node_text_boundary_mode_override_is_published_in_input_context_snapshot() {
     struct FocusTextOnDown;
 
-    impl<H: UiHost> Widget<H> for FocusTextOnDown {
+    impl Widget for FocusTextOnDown {
         fn hit_test(&self, _bounds: Rect, _position: Point) -> bool {
             true
         }
@@ -164,13 +164,13 @@ fn focused_node_text_boundary_mode_override_is_published_in_input_context_snapsh
             true
         }
 
-        fn event(&mut self, cx: &mut EventCx<'_, H>, event: &Event) {
+        fn event(&mut self, cx: &mut EventCx<'_>, event: &Event) {
             if matches!(event, Event::Pointer(PointerEvent::Down { .. })) {
                 cx.request_focus(cx.node);
             }
         }
 
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             cx.available
         }
     }
@@ -179,7 +179,7 @@ fn focused_node_text_boundary_mode_override_is_published_in_input_context_snapsh
     app.set_global(PlatformCapabilities::default());
 
     let window = AppWindowId::default();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let root = ui.create_node(TestStack);
@@ -226,7 +226,7 @@ fn focused_node_text_boundary_mode_override_is_published_in_input_context_snapsh
 fn imperative_focus_mutation_requires_explicit_window_snapshot_commit() {
     struct FocusableTextInput;
 
-    impl<H: UiHost> Widget<H> for FocusableTextInput {
+    impl Widget for FocusableTextInput {
         fn is_focusable(&self) -> bool {
             true
         }
@@ -235,7 +235,7 @@ fn imperative_focus_mutation_requires_explicit_window_snapshot_commit() {
             true
         }
 
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             cx.available
         }
     }
@@ -244,7 +244,7 @@ fn imperative_focus_mutation_requires_explicit_window_snapshot_commit() {
     app.set_global(PlatformCapabilities::default());
 
     let window = AppWindowId::default();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let root = ui.create_node(TestStack);
@@ -299,7 +299,7 @@ fn imperative_focus_mutation_requires_explicit_window_snapshot_commit() {
 fn layout_in_focus_mutation_publishes_post_layout_input_context_snapshot() {
     struct FocusableTextInput;
 
-    impl<H: UiHost> Widget<H> for FocusableTextInput {
+    impl Widget for FocusableTextInput {
         fn is_focusable(&self) -> bool {
             true
         }
@@ -308,7 +308,7 @@ fn layout_in_focus_mutation_publishes_post_layout_input_context_snapshot() {
             true
         }
 
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             cx.available
         }
     }
@@ -317,8 +317,8 @@ fn layout_in_focus_mutation_publishes_post_layout_input_context_snapshot() {
         target: NodeId,
     }
 
-    impl<H: UiHost> Widget<H> for FocusChildDuringLayout {
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+    impl Widget for FocusChildDuringLayout {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             for &child in cx.children {
                 let _ = cx.layout_in(child, cx.bounds);
             }
@@ -331,7 +331,7 @@ fn layout_in_focus_mutation_publishes_post_layout_input_context_snapshot() {
     app.set_global(PlatformCapabilities::default());
 
     let window = AppWindowId::default();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let text = ui.create_node(FocusableTextInput);
@@ -362,24 +362,24 @@ fn layout_in_focus_mutation_publishes_post_layout_input_context_snapshot() {
 fn outside_press_consume_publishes_post_dispatch_input_context_snapshot() {
     struct UnderlayTarget;
 
-    impl<H: UiHost> Widget<H> for UnderlayTarget {
+    impl Widget for UnderlayTarget {
         fn hit_test(&self, _bounds: Rect, _position: Point) -> bool {
             true
         }
 
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             cx.available
         }
     }
 
     struct TransparentOverlayRoot;
 
-    impl<H: UiHost> Widget<H> for TransparentOverlayRoot {
+    impl Widget for TransparentOverlayRoot {
         fn hit_test(&self, _bounds: Rect, _position: Point) -> bool {
             false
         }
 
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             for &child in cx.children {
                 let overlay_bounds = Rect::new(cx.bounds.origin, Size::new(Px(20.0), Px(20.0)));
                 let _ = cx.layout_in(child, overlay_bounds);
@@ -390,7 +390,7 @@ fn outside_press_consume_publishes_post_dispatch_input_context_snapshot() {
 
     struct FocusableTextInput;
 
-    impl<H: UiHost> Widget<H> for FocusableTextInput {
+    impl Widget for FocusableTextInput {
         fn is_focusable(&self) -> bool {
             true
         }
@@ -399,7 +399,7 @@ fn outside_press_consume_publishes_post_dispatch_input_context_snapshot() {
             true
         }
 
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             cx.available
         }
     }
@@ -408,7 +408,7 @@ fn outside_press_consume_publishes_post_dispatch_input_context_snapshot() {
     app.set_global(PlatformCapabilities::default());
 
     let window = AppWindowId::default();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let underlay = ui.create_node(UnderlayTarget);
@@ -468,12 +468,12 @@ fn dispatch_command_publishes_post_dispatch_input_context_snapshot() {
         overlay_root: NodeId,
     }
 
-    impl<H: UiHost> Widget<H> for OpenModal {
+    impl Widget for OpenModal {
         fn is_focusable(&self) -> bool {
             true
         }
 
-        fn command(&mut self, cx: &mut CommandCx<'_, H>, command: &CommandId) -> bool {
+        fn command(&mut self, cx: &mut CommandCx<'_>, command: &CommandId) -> bool {
             if command.as_str() != "test.open_modal" {
                 return false;
             }
@@ -482,7 +482,7 @@ fn dispatch_command_publishes_post_dispatch_input_context_snapshot() {
             true
         }
 
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             cx.available
         }
     }
@@ -491,7 +491,7 @@ fn dispatch_command_publishes_post_dispatch_input_context_snapshot() {
     app.set_global(PlatformCapabilities::default());
 
     let window = AppWindowId::default();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let root = ui.create_node(TestStack);
@@ -528,7 +528,7 @@ fn dispatch_command_publishes_post_dispatch_input_context_snapshot() {
 fn paint_all_publishes_programmatic_input_context_snapshot() {
     struct FocusableTextInput;
 
-    impl<H: UiHost> Widget<H> for FocusableTextInput {
+    impl Widget for FocusableTextInput {
         fn is_focusable(&self) -> bool {
             true
         }
@@ -537,7 +537,7 @@ fn paint_all_publishes_programmatic_input_context_snapshot() {
             true
         }
 
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             cx.available
         }
     }
@@ -546,7 +546,7 @@ fn paint_all_publishes_programmatic_input_context_snapshot() {
     app.set_global(PlatformCapabilities::default());
 
     let window = AppWindowId::default();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let root = ui.create_node(TestStack);

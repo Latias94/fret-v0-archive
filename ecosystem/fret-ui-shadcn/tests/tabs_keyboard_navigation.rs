@@ -1,5 +1,5 @@
-use fret_app::App;
 use fret_core::{AppWindowId, FrameId, KeyCode, Point, Px, Rect, SemanticsRole, Size as CoreSize};
+use fret_runtime::Application;
 use fret_runtime::Model;
 use fret_ui::ElementContext;
 use fret_ui::element::{AnyElement, SemanticsProps};
@@ -18,13 +18,13 @@ mod input_events;
 use input_events::{click_at, dispatch_key_press};
 
 fn render_frame(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     window: AppWindowId,
     bounds: Rect,
     request_semantics: bool,
-    root: impl FnOnce(&mut ElementContext<'_, App>) -> Vec<AnyElement>,
+    root: impl FnOnce(&mut ElementContext<'_>) -> Vec<AnyElement>,
 ) {
     let next_frame = FrameId(app.frame_id().0.saturating_add(1));
     app.set_frame_id(next_frame);
@@ -69,7 +69,7 @@ fn rect_center(rect: Rect) -> Point {
 }
 
 fn build_tabs(
-    cx: &mut ElementContext<'_, App>,
+    cx: &mut ElementContext<'_>,
     selected: Model<Option<Arc<str>>>,
     activation_mode: TabsActivationMode,
 ) -> Vec<AnyElement> {
@@ -124,7 +124,7 @@ fn tabs_automatic_activation_arrow_keys_update_selection_and_panels() {
         CoreSize::new(Px(640.0), Px(480.0)),
     );
 
-    let mut app = App::new();
+    let mut app = Application::new();
     shadcn_themes::apply_shadcn_new_york(
         &mut app,
         shadcn_themes::ShadcnBaseColor::Neutral,
@@ -132,7 +132,7 @@ fn tabs_automatic_activation_arrow_keys_update_selection_and_panels() {
     );
     let selected: Model<Option<Arc<str>>> = app.models_mut().insert(Some(Arc::from("alpha")));
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
 
@@ -243,7 +243,7 @@ fn tabs_manual_activation_moves_focus_without_selecting_until_enter() {
         CoreSize::new(Px(640.0), Px(480.0)),
     );
 
-    let mut app = App::new();
+    let mut app = Application::new();
     shadcn_themes::apply_shadcn_new_york(
         &mut app,
         shadcn_themes::ShadcnBaseColor::Neutral,
@@ -251,7 +251,7 @@ fn tabs_manual_activation_moves_focus_without_selecting_until_enter() {
     );
     let selected: Model<Option<Arc<str>>> = app.models_mut().insert(Some(Arc::from("alpha")));
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
 

@@ -1,6 +1,6 @@
 use super::*;
 
-impl<H: UiHost> UiTree<H> {
+impl UiTree {
     pub(crate) fn paint_observed_deps_presence_contains(
         &self,
         element: GlobalElementId,
@@ -9,7 +9,7 @@ impl<H: UiHost> UiTree<H> {
             .then(|| self.scratch_paint_observed_deps_presence.contains(&element))
     }
 
-    pub(crate) fn request_redraw_coalesced(&mut self, app: &mut H) {
+    pub(crate) fn request_redraw_coalesced(&mut self, app: &mut fret_runtime::Application) {
         let Some(window) = self.window else {
             return;
         };
@@ -27,7 +27,7 @@ impl<H: UiHost> UiTree<H> {
     /// current `UiTree` and need a node that is still attached to an active layer tree.
     pub fn live_attached_node_for_element(
         &mut self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         element: GlobalElementId,
     ) -> Option<NodeId> {
         self.resolve_live_attached_node_for_element(app, self.window, element)

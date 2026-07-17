@@ -8,7 +8,7 @@ use fret_ui_shadcn::{facade as shadcn, prelude::*};
 
 fn centered<B>(body: B) -> impl UiChild + use<B>
 where
-    B: IntoUiElement<fret_app::App>,
+    B: IntoUiElement,
 {
     ui::h_flex(move |cx| ui::children![cx; body])
         .layout(LayoutRefinement::default().w_full())

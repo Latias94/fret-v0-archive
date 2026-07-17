@@ -11,7 +11,7 @@ fn context_menu_popup_opens_on_right_click_and_closes_on_outside_click() {
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
 
@@ -38,7 +38,7 @@ fn context_menu_popup_opens_on_right_click_and_closes_on_outside_click() {
     let at = first_child_point(&ui, root);
     right_click_at(&mut ui, &mut app, &mut services, at);
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let open_out = open.clone();
     let _root = run_frame(
         &mut ui,
@@ -65,7 +65,7 @@ fn context_menu_popup_opens_on_right_click_and_closes_on_outside_click() {
         Point::new(Px(230.0), Px(110.0)),
     );
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let open_out = open.clone();
     let _root = run_frame(
         &mut ui,
@@ -97,7 +97,7 @@ fn context_menu_popup_closes_if_trigger_disappears_for_a_frame() {
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
 
@@ -129,7 +129,7 @@ fn context_menu_popup_closes_if_trigger_disappears_for_a_frame() {
     let at = first_child_point(&ui, root);
     right_click_at(&mut ui, &mut app, &mut services, at);
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let open_out = open.clone();
     let open_state_out = open_state.clone();
     let _root = run_frame(
@@ -153,7 +153,7 @@ fn context_menu_popup_closes_if_trigger_disappears_for_a_frame() {
     assert!(open.get());
     assert!(open_state.get());
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let _root = run_frame(
         &mut ui,
         &mut app,
@@ -168,7 +168,7 @@ fn context_menu_popup_closes_if_trigger_disappears_for_a_frame() {
         },
     );
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let open_out = open.clone();
     let open_state_out = open_state.clone();
     let _root = run_frame(

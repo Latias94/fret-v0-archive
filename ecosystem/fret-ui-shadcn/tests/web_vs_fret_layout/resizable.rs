@@ -103,7 +103,7 @@ fn assert_resizable_demo_geometry_matches_web(web_name: &str) {
         let border = theme.color_token("border");
 
         fn mk_center(
-            cx: &mut fret_ui::ElementContext<'_, App>,
+            cx: &mut fret_ui::ElementContext<'_>,
             theme: &Theme,
             label: Arc<str>,
             text: &'static str,
@@ -249,7 +249,7 @@ fn assert_resizable_demo_with_handle_geometry_matches_web(web_name: &str) {
         let border = theme.color_token("border");
 
         fn panel(
-            cx: &mut fret_ui::ElementContext<'_, App>,
+            cx: &mut fret_ui::ElementContext<'_>,
             theme: &Theme,
             text: &'static str,
             fixed_height: Option<Px>,

@@ -3,13 +3,13 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use fret::imui::{ImUiFacade, UiWriterImUiFacadeExt};
-use fret_ui::{GlobalElementId, UiHost};
+use fret_ui::GlobalElementId;
 use fret_ui_editor::controls::{
     TextField, TextFieldBlurBehavior, TextFieldOptions, TextFieldOutcome,
 };
 use fret_ui_editor::primitives::EditorTextSelectionBehavior;
 
-use super::super::super::KernelApp;
+use super::super::super::Application;
 use super::super::ProofCollectionAsset;
 use super::super::rename::{
     proof_collection_inline_rename_focus_state, proof_collection_sync_inline_rename_focus,
@@ -23,7 +23,7 @@ use actions::{
 };
 
 pub(super) fn render_collection_inline_rename_field(
-    ui: &mut ImUiFacade<'_, '_, KernelApp>,
+    ui: &mut ImUiFacade<'_, '_, Application>,
     models: &ProofCollectionAssetGridModels,
     asset: &ProofCollectionAsset,
     rename_focus_pending: bool,
@@ -47,13 +47,8 @@ pub(super) fn render_collection_inline_rename_field(
     ));
     let field = TextField::new(models.rename_draft.clone())
         .on_outcome(Some(Arc::new(
-            move |host, action_cx, outcome: TextFieldOutcome| {
-                proof_collection_inline_rename_apply_outcome(
-                    host,
-                    action_cx,
-                    &outcome_models,
-                    outcome,
-                );
+            move |action_cx, outcome: TextFieldOutcome| {
+                proof_collection_inline_rename_apply_outcome(action_cx, &outcome_models, outcome);
             },
         )))
         .options(TextFieldOptions {

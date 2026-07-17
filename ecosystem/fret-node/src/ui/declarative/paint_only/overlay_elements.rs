@@ -1,11 +1,11 @@
 use std::sync::Arc;
 
 use fret_core::{Color, Point, Px, Rect};
+use fret_ui::ElementContext;
 use fret_ui::element::{
     AnyElement, ColumnProps, ContainerProps, Length, PositionStyle, SemanticsDecoration,
     SpacingEdges, SpacingLength,
 };
-use fret_ui::{ElementContext, UiHost};
 
 use crate::core::NodeId;
 use crate::ui::style::NodeGraphStyle;
@@ -59,8 +59,8 @@ pub(super) fn build_hover_tooltip_overlay_spec(
     })
 }
 
-pub(super) fn push_hover_tooltip_overlay<H: UiHost + 'static>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn push_hover_tooltip_overlay(
+    cx: &mut ElementContext<'_>,
     overlay_children: &mut Vec<AnyElement>,
     spec: HoverTooltipOverlaySpec,
     style_tokens: NodeGraphStyle,
@@ -152,8 +152,8 @@ pub(super) fn clamp_marquee_overlay_rect_to_bounds(bounds: Rect, rect: Rect) -> 
     (clamped.size.width.0 > 0.0 && clamped.size.height.0 > 0.0).then_some(clamped)
 }
 
-pub(super) fn push_marquee_overlay<H: UiHost + 'static>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn push_marquee_overlay(
+    cx: &mut ElementContext<'_>,
     overlay_children: &mut Vec<AnyElement>,
     bounds: Rect,
     rect: Rect,

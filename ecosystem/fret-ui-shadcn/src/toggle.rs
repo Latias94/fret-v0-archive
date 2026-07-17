@@ -6,7 +6,7 @@ use fret_runtime::{ActionId, CommandId, Model};
 use fret_ui::element::{
     AnyElement, CrossAlign, ElementKind, FlexProps, Length, MainAlign, PressableProps,
 };
-use fret_ui::{ElementContext, Theme, ThemeSnapshot, UiHost};
+use fret_ui::{ElementContext, Theme, ThemeSnapshot};
 use fret_ui_kit::IntoUiElement;
 use fret_ui_kit::command::ElementCommandGatingExt as _;
 use fret_ui_kit::declarative::action_hooks::ActionHooksExt as _;
@@ -112,13 +112,10 @@ fn alpha_mul(mut c: Color, mul: f32) -> Color {
     c
 }
 
-fn collect_toggle_children<H: UiHost, I, T>(
-    cx: &mut ElementContext<'_, H>,
-    children: I,
-) -> Vec<AnyElement>
+fn collect_toggle_children<I, T>(cx: &mut ElementContext<'_>, children: I) -> Vec<AnyElement>
 where
     I: IntoIterator<Item = T>,
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     children
         .into_iter()
@@ -495,7 +492,7 @@ impl Toggle {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let pressed_snapshot = self.pressed_snapshot;
         let model = match (self.model.clone(), pressed_snapshot) {
             (Some(model), _) => Some(model),
@@ -830,7 +827,7 @@ impl Toggle {
                 ..Default::default()
             };
 
-            let content_children = move |cx: &mut ElementContext<'_, H>| {
+            let content_children = move |cx: &mut ElementContext<'_>| {
                 current_color::scope_children(cx, fg.clone(), |cx| {
                     let styled_children: Vec<AnyElement> = children
                         .into_iter()
@@ -857,7 +854,7 @@ impl Toggle {
                             wrap: false,
                             ..Default::default()
                         },
-                        move |cx: &mut ElementContext<'_, H>| {
+                        move |cx: &mut ElementContext<'_>| {
                             let mut out = Vec::new();
                             if let Some(icon) = leading_icon.clone() {
                                 out.push(decl_icon::icon(cx, icon));
@@ -893,28 +890,28 @@ impl Toggle {
 }
 
 /// Builder-preserving controlled helper for the common toggle authoring path.
-pub fn toggle<H: UiHost, I, T>(
-    cx: &mut ElementContext<'_, H>,
+pub fn toggle<I, T>(
+    cx: &mut ElementContext<'_>,
     model: impl IntoBoolModel,
-    f: impl FnOnce(&mut ElementContext<'_, H>) -> I,
+    f: impl FnOnce(&mut ElementContext<'_>) -> I,
 ) -> Toggle
 where
     I: IntoIterator<Item = T>,
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     let children = f(cx);
     Toggle::new(model).children(collect_toggle_children(cx, children))
 }
 
 /// Builder-preserving uncontrolled helper for the common `defaultPressed` authoring path.
-pub fn toggle_uncontrolled<H: UiHost, I, T>(
-    cx: &mut ElementContext<'_, H>,
+pub fn toggle_uncontrolled<I, T>(
+    cx: &mut ElementContext<'_>,
     default_pressed: bool,
-    f: impl FnOnce(&mut ElementContext<'_, H>) -> I,
+    f: impl FnOnce(&mut ElementContext<'_>) -> I,
 ) -> Toggle
 where
     I: IntoIterator<Item = T>,
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     let children = f(cx);
     Toggle::uncontrolled(default_pressed).children(collect_toggle_children(cx, children))
@@ -924,12 +921,12 @@ where
 mod tests {
     use super::*;
 
-    use fret_app::App;
     use fret_core::{
         AppWindowId, Modifiers, PathCommand, Point, Px, Rect, Size, SvgId, SvgService,
     };
     use fret_core::{PathConstraints, PathId, PathMetrics, PathService, PathStyle};
     use fret_core::{TextBlobId, TextConstraints, TextMetrics, TextService};
+    use fret_runtime::Application;
     use fret_runtime::{
         CommandId, CommandMeta, CommandScope, Effect, FrameId, TickId,
         WindowCommandActionAvailabilityService, WindowCommandEnabledService,
@@ -999,8 +996,8 @@ mod tests {
     }
 
     fn render_uncontrolled_frame(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn fret_core::UiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -1056,8 +1053,8 @@ mod tests {
     #[test]
     fn toggle_pressed_value_exposes_semantics_without_model() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let bounds = Rect::new(
@@ -1102,8 +1099,8 @@ mod tests {
     #[test]
     fn field_label_click_dispatches_action_for_snapshot_toggle_control() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let bounds = Rect::new(
@@ -1220,8 +1217,8 @@ mod tests {
     #[test]
     fn toggle_children_accept_prebuilt_landed_content() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let bounds = Rect::new(
@@ -1276,7 +1273,7 @@ mod tests {
     #[test]
     fn toggle_children_apply_foreground_to_bare_text() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let element =
             fret_ui::elements::with_element_cx(&mut app, window, bounds_320x240(), "test", |cx| {
@@ -1299,7 +1296,7 @@ mod tests {
     #[test]
     fn toggle_children_preserve_shared_button_label_role_contracts() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         let element =
             fret_ui::elements::with_element_cx(&mut app, window, bounds_320x240(), "test", |cx| {
@@ -1329,7 +1326,7 @@ mod tests {
 
     #[test]
     fn toggle_uncontrolled_applies_default_pressed_once_and_does_not_reset() {
-        fn is_pressed(ui: &UiTree<App>, label: &str) -> bool {
+        fn is_pressed(ui: &UiTree, label: &str) -> bool {
             ui.semantics_snapshot()
                 .expect("semantics snapshot")
                 .nodes
@@ -1341,8 +1338,8 @@ mod tests {
         }
 
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let bounds = Rect::new(
@@ -1389,8 +1386,8 @@ mod tests {
     #[test]
     fn command_gating_toggle_is_disabled_by_window_command_enabled_service() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let cmd = CommandId::from("test.disabled-command");
@@ -1443,8 +1440,8 @@ mod tests {
     #[test]
     fn command_gating_toggle_ignores_derived_widget_action_availability_snapshot() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let cmd = CommandId::from("test.widget-action");
@@ -1505,8 +1502,8 @@ mod tests {
     #[test]
     fn command_gating_toggle_respects_window_command_gating_enabled_override_when_present() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let cmd = CommandId::from("test.widget-action");
@@ -1593,8 +1590,8 @@ mod tests {
         }
 
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         crate::shadcn_themes::apply_shadcn_new_york(
@@ -1613,8 +1610,8 @@ mod tests {
         let bg_out: Rc<Cell<Option<Color>>> = Rc::new(Cell::new(None));
 
         fn render_frame(
-            ui: &mut UiTree<App>,
-            app: &mut App,
+            ui: &mut UiTree,
+            app: &mut Application,
             services: &mut dyn fret_core::UiServices,
             window: AppWindowId,
             bounds: Rect,
@@ -1747,8 +1744,8 @@ mod tests {
         use fret_ui_kit::declarative::transition::ticks_60hz_for_duration;
 
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         crate::shadcn_themes::apply_shadcn_new_york(
@@ -1767,8 +1764,8 @@ mod tests {
         let always_paint_out: Rc<Cell<Option<bool>>> = Rc::new(Cell::new(None));
 
         fn render_frame(
-            ui: &mut UiTree<App>,
-            app: &mut App,
+            ui: &mut UiTree,
+            app: &mut Application,
             services: &mut dyn fret_core::UiServices,
             window: AppWindowId,
             bounds: Rect,

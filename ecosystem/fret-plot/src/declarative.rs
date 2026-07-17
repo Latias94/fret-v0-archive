@@ -2,8 +2,8 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use fret_runtime::Model;
+use fret_ui::ElementContext;
 use fret_ui::element::{AnyElement, CanvasProps, ManagedSurfaceProps};
-use fret_ui::{ElementContext, UiHost};
 
 use crate::cartesian::{AxisScale, DataRect};
 use crate::models::StepMode;
@@ -79,10 +79,7 @@ struct PlotPanelProps {
 }
 
 #[track_caller]
-fn plot_panel<H: UiHost + 'static>(
-    cx: &mut ElementContext<'_, H>,
-    props: PlotPanelProps,
-) -> AnyElement {
+fn plot_panel(cx: &mut ElementContext<'_>, props: PlotPanelProps) -> AnyElement {
     if let Some(state) = &props.state {
         cx.observe_model(state, fret_ui::Invalidation::Paint);
     }

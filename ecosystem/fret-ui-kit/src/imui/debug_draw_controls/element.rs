@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
+use fret_ui::ElementContext;
 use fret_ui::element::AnyElement;
-use fret_ui::{ElementContext, UiHost};
 
 use super::commands::DebugDrawCommand;
 use super::{DebugDrawOptions, ResponseExt};
@@ -12,8 +12,8 @@ mod behavior;
 mod canvas;
 mod pressable;
 
-pub(super) fn debug_draw_element<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn debug_draw_element(
+    cx: &mut ElementContext<'_>,
     commands: Arc<[DebugDrawCommand]>,
     options: DebugDrawOptions,
     response: &mut ResponseExt,

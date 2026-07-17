@@ -1,8 +1,8 @@
-use fret_ui::{Invalidation, UiHost};
+use fret_ui::Invalidation;
 
 use super::AppUi;
 
-impl<'cx, 'a, H: UiHost> AppUi<'cx, 'a, H> {
+impl<'cx, 'a> AppUi<'cx, 'a> {
     /// Observe the committed bounds for a layout-query region from the default app-facing lane.
     pub fn layout_query_bounds(
         &mut self,
@@ -20,7 +20,7 @@ impl<'cx, 'a, H: UiHost> AppUi<'cx, 'a, H> {
     pub fn layout_query_region_with_id<I>(
         &mut self,
         props: fret_ui::element::LayoutQueryRegionProps,
-        f: impl for<'b> FnOnce(&mut AppUi<'b, 'a, H>, fret_ui::GlobalElementId) -> I,
+        f: impl for<'b> FnOnce(&mut AppUi<'b, 'a>, fret_ui::GlobalElementId) -> I,
     ) -> fret_ui::element::AnyElement
     where
         I: IntoIterator<Item = fret_ui::element::AnyElement>,
@@ -57,7 +57,7 @@ impl<'cx, 'a, H: UiHost> AppUi<'cx, 'a, H> {
     pub fn layout_query_region<I>(
         &mut self,
         props: fret_ui::element::LayoutQueryRegionProps,
-        f: impl for<'b> FnOnce(&mut AppUi<'b, 'a, H>) -> I,
+        f: impl for<'b> FnOnce(&mut AppUi<'b, 'a>) -> I,
     ) -> fret_ui::element::AnyElement
     where
         I: IntoIterator<Item = fret_ui::element::AnyElement>,

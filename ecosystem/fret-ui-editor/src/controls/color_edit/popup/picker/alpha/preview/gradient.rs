@@ -1,15 +1,12 @@
 use fret_core::{Edges, Px};
+use fret_ui::ElementContext;
 use fret_ui::element::{AnyElement, ContainerProps, GridProps, GridTrackSizing, SpacingLength};
-use fret_ui::{ElementContext, UiHost};
 
 use super::super::super::super::super::ALPHA_BAR_STEPS;
 use super::super::super::super::super::model::{color_from_rgb_preserving_alpha, unit_from_step};
 use super::super::super::super::preview::fill_preview_layout;
 
-pub(super) fn vertical_alpha_gradient_overlay<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-    rgb: u32,
-) -> AnyElement {
+pub(super) fn vertical_alpha_gradient_overlay(cx: &mut ElementContext<'_>, rgb: u32) -> AnyElement {
     cx.grid(
         GridProps {
             layout: fill_preview_layout(),
@@ -43,10 +40,7 @@ pub(super) fn vertical_alpha_gradient_overlay<H: UiHost>(
     )
 }
 
-pub(super) fn alpha_gradient_overlay<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-    rgb: u32,
-) -> AnyElement {
+pub(super) fn alpha_gradient_overlay(cx: &mut ElementContext<'_>, rgb: u32) -> AnyElement {
     cx.grid(
         GridProps {
             layout: fill_preview_layout(),

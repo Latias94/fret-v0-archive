@@ -1,4 +1,3 @@
-use std::marker::PhantomData;
 use std::sync::Arc;
 
 use fret_core::{Axis, FontWeight, Px, TextOverflow, TextWrap};
@@ -6,7 +5,7 @@ use fret_ui::element::{
     AnyElement, CrossAlign, ElementKind, FlexProps, GridProps, GridTrackSizing, Length, MainAlign,
     SpacingEdges,
 };
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 use fret_ui_kit::declarative::{current_color, style as decl_style};
 use fret_ui_kit::{
     ChromeRefinement, ColorRef, IntoUiElement, Justify, LayoutRefinement, MetricRef, Space,
@@ -52,15 +51,15 @@ pub enum CardSize {
     Sm,
 }
 
-fn card_size_in_scope<H: UiHost>(cx: &ElementContext<'_, H>) -> CardSize {
+fn card_size_in_scope(cx: &ElementContext<'_>) -> CardSize {
     cx.provided::<CardSize>().copied().unwrap_or_default()
 }
 
 #[track_caller]
-fn with_card_size_provider<H: UiHost, R>(
-    cx: &mut ElementContext<'_, H>,
+fn with_card_size_provider<R>(
+    cx: &mut ElementContext<'_>,
     size: CardSize,
-    f: impl FnOnce(&mut ElementContext<'_, H>) -> R,
+    f: impl FnOnce(&mut ElementContext<'_>) -> R,
 ) -> R {
     cx.provide(size, f)
 }
@@ -116,16 +115,15 @@ impl Card {
     }
 
     /// Builder-first variant that collects children inside the card size provider.
-    pub fn build<H: UiHost, B>(build: B) -> CardBuild<H, B>
+    pub fn build<B>(build: B) -> CardBuild<B>
     where
-        B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+        B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
     {
         CardBuild {
             build: Some(build),
             size: CardSize::Default,
             chrome: ChromeRefinement::default(),
             layout: LayoutRefinement::default(),
-            _phantom: PhantomData,
         }
     }
 
@@ -145,7 +143,7 @@ impl Card {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let size = self.size;
         let chrome = self.chrome;
         let layout = self.layout;
@@ -156,15 +154,15 @@ impl Card {
     }
 }
 
-fn build_card_root<H: UiHost, B>(
-    cx: &mut ElementContext<'_, H>,
+fn build_card_root<B>(
+    cx: &mut ElementContext<'_>,
     size: CardSize,
     chrome: ChromeRefinement,
     layout: LayoutRefinement,
     build: B,
 ) -> AnyElement
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     with_card_size_provider(cx, size, |cx| {
         let gap = match size {
@@ -202,13 +200,11 @@ where
     })
 }
 
-pub fn card<H: UiHost, I, F, T>(
-    f: F,
-) -> CardBuild<H, impl FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>)>
+pub fn card<I, F, T>(f: F) -> CardBuild<impl FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>)>
 where
-    F: FnOnce(&mut ElementContext<'_, H>) -> I,
+    F: FnOnce(&mut ElementContext<'_>) -> I,
     I: IntoIterator<Item = T>,
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     Card::build(move |cx, out| {
         let children = f(cx);
@@ -220,14 +216,14 @@ where
 ///
 /// This avoids footguns where callers construct `CardHeader` / `CardContent` / `CardFooter`
 /// elements outside the `Card` subtree and accidentally miss inherited size defaults.
-pub fn card_sized<H: UiHost, I, F, T>(
+pub fn card_sized<I, F, T>(
     size: CardSize,
     f: F,
-) -> CardBuild<H, impl FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>)>
+) -> CardBuild<impl FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>)>
 where
-    F: FnOnce(&mut ElementContext<'_, H>) -> I,
+    F: FnOnce(&mut ElementContext<'_>) -> I,
     I: IntoIterator<Item = T>,
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     Card::build(move |cx, out| {
         let children = f(cx);
@@ -236,17 +232,16 @@ where
     .size(size)
 }
 
-pub struct CardBuild<H, B> {
+pub struct CardBuild<B> {
     build: Option<B>,
     size: CardSize,
     chrome: ChromeRefinement,
     layout: LayoutRefinement,
-    _phantom: PhantomData<fn() -> H>,
 }
 
-impl<H: UiHost, B> CardBuild<H, B>
+impl<B> CardBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     pub fn size(mut self, size: CardSize) -> Self {
         self.size = size;
@@ -264,7 +259,7 @@ where
     }
 
     #[track_caller]
-    pub fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let size = self.size;
         build_card_root(
             cx,
@@ -276,55 +271,52 @@ where
     }
 }
 
-impl<H: UiHost, B> UiPatchTarget for CardBuild<H, B>
+impl<B> UiPatchTarget for CardBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     fn apply_ui_patch(self, patch: UiPatch) -> Self {
         self.refine_style(patch.chrome).refine_layout(patch.layout)
     }
 }
 
-impl<H: UiHost, B> UiSupportsChrome for CardBuild<H, B> where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>)
+impl<B> UiSupportsChrome for CardBuild<B> where
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>)
 {
 }
 
-impl<H: UiHost, B> UiSupportsLayout for CardBuild<H, B> where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>)
+impl<B> UiSupportsLayout for CardBuild<B> where
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>)
 {
 }
 
-impl<H: UiHost, B> IntoUiElement<H> for CardBuild<H, B>
+impl<B> IntoUiElement for CardBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     #[track_caller]
-    fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         CardBuild::into_element(self, cx)
     }
 }
 
-fn extend_landed_children<H: UiHost, I, T>(
-    cx: &mut ElementContext<'_, H>,
-    out: &mut Vec<AnyElement>,
-    children: I,
-) where
+fn extend_landed_children<I, T>(cx: &mut ElementContext<'_>, out: &mut Vec<AnyElement>, children: I)
+where
     I: IntoIterator<Item = T>,
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     for child in children {
         out.push(child.into_element(cx));
     }
 }
 
-pub fn card_header<H: UiHost, I, F, T>(
+pub fn card_header<I, F, T>(
     f: F,
-) -> CardHeaderBuild<H, impl FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>)>
+) -> CardHeaderBuild<impl FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>)>
 where
-    F: FnOnce(&mut ElementContext<'_, H>) -> I,
+    F: FnOnce(&mut ElementContext<'_>) -> I,
     I: IntoIterator<Item = T>,
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     CardHeader::build(move |cx, out| {
         let children = f(cx);
@@ -332,13 +324,13 @@ where
     })
 }
 
-pub fn card_action<H: UiHost, I, F, T>(
+pub fn card_action<I, F, T>(
     f: F,
-) -> CardActionBuild<H, impl FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>)>
+) -> CardActionBuild<impl FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>)>
 where
-    F: FnOnce(&mut ElementContext<'_, H>) -> I,
+    F: FnOnce(&mut ElementContext<'_>) -> I,
     I: IntoIterator<Item = T>,
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     CardAction::build(move |cx, out| {
         let children = f(cx);
@@ -353,13 +345,13 @@ where
     CardTitle::new(text)
 }
 
-pub fn card_title_children<H: UiHost, I, F, T>(
+pub fn card_title_children<I, F, T>(
     f: F,
-) -> CardTitleBuild<H, impl FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>)>
+) -> CardTitleBuild<impl FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>)>
 where
-    F: FnOnce(&mut ElementContext<'_, H>) -> I,
+    F: FnOnce(&mut ElementContext<'_>) -> I,
     I: IntoIterator<Item = T>,
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     CardTitle::build(move |cx, out| {
         let children = f(cx);
@@ -374,13 +366,13 @@ where
     CardDescription::new(text)
 }
 
-pub fn card_description_children<H: UiHost, I, F, T>(
+pub fn card_description_children<I, F, T>(
     f: F,
-) -> CardDescriptionBuild<H, impl FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>)>
+) -> CardDescriptionBuild<impl FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>)>
 where
-    F: FnOnce(&mut ElementContext<'_, H>) -> I,
+    F: FnOnce(&mut ElementContext<'_>) -> I,
     I: IntoIterator<Item = T>,
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     CardDescription::build(move |cx, out| {
         let children = f(cx);
@@ -388,13 +380,13 @@ where
     })
 }
 
-pub fn card_content<H: UiHost, I, F, T>(
+pub fn card_content<I, F, T>(
     f: F,
-) -> CardContentBuild<H, impl FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>)>
+) -> CardContentBuild<impl FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>)>
 where
-    F: FnOnce(&mut ElementContext<'_, H>) -> I,
+    F: FnOnce(&mut ElementContext<'_>) -> I,
     I: IntoIterator<Item = T>,
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     CardContent::build(move |cx, out| {
         let children = f(cx);
@@ -402,13 +394,13 @@ where
     })
 }
 
-pub fn card_footer<H: UiHost, I, F, T>(
+pub fn card_footer<I, F, T>(
     f: F,
-) -> CardFooterBuild<H, impl FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>)>
+) -> CardFooterBuild<impl FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>)>
 where
-    F: FnOnce(&mut ElementContext<'_, H>) -> I,
+    F: FnOnce(&mut ElementContext<'_>) -> I,
     I: IntoIterator<Item = T>,
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     CardFooter::build(move |cx, out| {
         let children = f(cx);
@@ -416,9 +408,9 @@ where
     })
 }
 
-fn collect_built_card_children<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-    build: impl FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+fn collect_built_card_children(
+    cx: &mut ElementContext<'_>,
+    build: impl FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 ) -> Vec<AnyElement> {
     let mut out = Vec::new();
     build(cx, &mut out);
@@ -447,9 +439,9 @@ impl CardHeader {
     }
 
     /// Builder-first variant that collects children at `into_element(cx)` time.
-    pub fn build<H: UiHost, B>(build: B) -> CardHeaderBuild<H, B>
+    pub fn build<B>(build: B) -> CardHeaderBuild<B>
     where
-        B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+        B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
     {
         CardHeaderBuild {
             build: Some(build),
@@ -457,7 +449,6 @@ impl CardHeader {
             chrome: ChromeRefinement::default(),
             layout: LayoutRefinement::default(),
             border_bottom: false,
-            _phantom: PhantomData,
         }
     }
 
@@ -488,7 +479,7 @@ impl CardHeader {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let size = self.size.unwrap_or_else(|| card_size_in_scope(cx));
         let p = match size {
             CardSize::Default => Space::N6,
@@ -578,18 +569,17 @@ impl CardHeader {
     }
 }
 
-pub struct CardHeaderBuild<H, B> {
+pub struct CardHeaderBuild<B> {
     build: Option<B>,
     size: Option<CardSize>,
     chrome: ChromeRefinement,
     layout: LayoutRefinement,
     border_bottom: bool,
-    _phantom: PhantomData<fn() -> H>,
 }
 
-impl<H: UiHost, B> CardHeaderBuild<H, B>
+impl<B> CardHeaderBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     pub fn size(mut self, size: CardSize) -> Self {
         self.size = Some(size);
@@ -612,7 +602,7 @@ where
     }
 
     #[track_caller]
-    pub fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let children = collect_built_card_children(
             cx,
             self.build.expect("expected card header build closure"),
@@ -628,31 +618,31 @@ where
     }
 }
 
-impl<H: UiHost, B> UiPatchTarget for CardHeaderBuild<H, B>
+impl<B> UiPatchTarget for CardHeaderBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     fn apply_ui_patch(self, patch: UiPatch) -> Self {
         self.refine_style(patch.chrome).refine_layout(patch.layout)
     }
 }
 
-impl<H: UiHost, B> UiSupportsChrome for CardHeaderBuild<H, B> where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>)
+impl<B> UiSupportsChrome for CardHeaderBuild<B> where
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>)
 {
 }
 
-impl<H: UiHost, B> UiSupportsLayout for CardHeaderBuild<H, B> where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>)
+impl<B> UiSupportsLayout for CardHeaderBuild<B> where
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>)
 {
 }
 
-impl<H: UiHost, B> IntoUiElement<H> for CardHeaderBuild<H, B>
+impl<B> IntoUiElement for CardHeaderBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     #[track_caller]
-    fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         CardHeaderBuild::into_element(self, cx)
     }
 }
@@ -674,15 +664,14 @@ impl CardAction {
     }
 
     /// Builder-first variant that collects children at `into_element(cx)` time.
-    pub fn build<H: UiHost, B>(build: B) -> CardActionBuild<H, B>
+    pub fn build<B>(build: B) -> CardActionBuild<B>
     where
-        B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+        B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
     {
         CardActionBuild {
             build: Some(build),
             chrome: ChromeRefinement::default(),
             layout: LayoutRefinement::default(),
-            _phantom: PhantomData,
         }
     }
 
@@ -697,7 +686,7 @@ impl CardAction {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let chrome = self.chrome;
         let layout = self.layout;
         let children = self.children;
@@ -707,14 +696,14 @@ impl CardAction {
     }
 }
 
-fn build_card_action_root<H: UiHost, B>(
-    cx: &mut ElementContext<'_, H>,
+fn build_card_action_root<B>(
+    cx: &mut ElementContext<'_>,
     chrome: ChromeRefinement,
     layout: LayoutRefinement,
     build: B,
 ) -> AnyElement
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     let props = {
         let theme = Theme::global(&*cx.app);
@@ -743,16 +732,15 @@ where
     el.component_slot(CARD_ACTION_SLOT)
 }
 
-pub struct CardActionBuild<H, B> {
+pub struct CardActionBuild<B> {
     build: Option<B>,
     chrome: ChromeRefinement,
     layout: LayoutRefinement,
-    _phantom: PhantomData<fn() -> H>,
 }
 
-impl<H: UiHost, B> CardActionBuild<H, B>
+impl<B> CardActionBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     pub fn refine_style(mut self, style: ChromeRefinement) -> Self {
         self.chrome = self.chrome.merge(style);
@@ -765,7 +753,7 @@ where
     }
 
     #[track_caller]
-    pub fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         build_card_action_root(
             cx,
             self.chrome,
@@ -775,31 +763,31 @@ where
     }
 }
 
-impl<H: UiHost, B> UiPatchTarget for CardActionBuild<H, B>
+impl<B> UiPatchTarget for CardActionBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     fn apply_ui_patch(self, patch: UiPatch) -> Self {
         self.refine_style(patch.chrome).refine_layout(patch.layout)
     }
 }
 
-impl<H: UiHost, B> UiSupportsChrome for CardActionBuild<H, B> where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>)
+impl<B> UiSupportsChrome for CardActionBuild<B> where
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>)
 {
 }
 
-impl<H: UiHost, B> UiSupportsLayout for CardActionBuild<H, B> where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>)
+impl<B> UiSupportsLayout for CardActionBuild<B> where
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>)
 {
 }
 
-impl<H: UiHost, B> IntoUiElement<H> for CardActionBuild<H, B>
+impl<B> IntoUiElement for CardActionBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     #[track_caller]
-    fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         CardActionBuild::into_element(self, cx)
     }
 }
@@ -808,8 +796,8 @@ where
 mod tests {
     use super::*;
 
-    use fret_app::App;
     use fret_core::{AppWindowId, AttributedText, Axis, Point, Rect, Size, TextSpan};
+    use fret_runtime::Application;
     use fret_ui::element::{
         ContainerProps, CrossAlign, FlexProps, GridProps, Length, MainAlign, Overflow,
     };
@@ -952,7 +940,7 @@ mod tests {
     #[test]
     fn card_free_helpers_render_expected_structure() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(320.0), Px(180.0)),
@@ -987,7 +975,7 @@ mod tests {
     #[test]
     fn card_description_scopes_inherited_text_style() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(320.0), Px(120.0)),
@@ -1020,7 +1008,7 @@ mod tests {
     #[test]
     fn card_description_children_scope_inherited_text_style() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(320.0), Px(120.0)),
@@ -1051,7 +1039,7 @@ mod tests {
     #[test]
     fn card_description_children_preserve_shared_text_role_contracts() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(320.0), Px(120.0)),
@@ -1081,7 +1069,7 @@ mod tests {
     #[test]
     fn card_title_children_patch_rich_text_with_title_typography() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(320.0), Px(120.0)),
@@ -1134,7 +1122,7 @@ mod tests {
     #[test]
     fn card_title_children_patch_bare_text_with_title_typography() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(320.0), Px(120.0)),
@@ -1168,7 +1156,7 @@ mod tests {
     #[test]
     fn card_title_children_preserve_shared_text_role_contracts() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(320.0), Px(120.0)),
@@ -1194,7 +1182,7 @@ mod tests {
     #[test]
     fn card_title_children_helper_accepts_late_landed_children() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(320.0), Px(180.0)),
@@ -1234,7 +1222,7 @@ mod tests {
     #[test]
     fn card_root_has_default_vertical_padding_and_visible_overflow() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(400.0), Px(300.0)),
@@ -1289,7 +1277,7 @@ mod tests {
     #[test]
     fn card_content_uses_px_only() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(400.0), Px(300.0)),
@@ -1316,7 +1304,7 @@ mod tests {
     #[test]
     fn card_content_does_not_stretch_children_by_default() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(400.0), Px(300.0)),
@@ -1384,7 +1372,7 @@ mod tests {
     #[test]
     fn card_header_without_action_uses_source_aligned_grid_layout() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(400.0), Px(300.0)),
@@ -1457,7 +1445,7 @@ mod tests {
     #[test]
     fn card_header_with_action_uses_explicit_grid_slot_placement() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(400.0), Px(300.0)),
@@ -1513,7 +1501,7 @@ mod tests {
     #[test]
     fn card_sections_can_inherit_or_override_size() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(400.0), Px(300.0)),
@@ -1615,7 +1603,7 @@ mod tests {
     #[test]
     fn card_header_build_matches_eager_defaults() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(400.0), Px(300.0)),
@@ -1638,7 +1626,7 @@ mod tests {
     #[test]
     fn card_build_matches_eager_defaults() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(400.0), Px(300.0)),
@@ -1681,7 +1669,7 @@ mod tests {
     #[test]
     fn card_build_children_macro_accepts_host_bound_builders() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(400.0), Px(300.0)),
@@ -1707,7 +1695,7 @@ mod tests {
     #[test]
     fn card_build_push_ui_accepts_host_bound_builders() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(400.0), Px(300.0)),
@@ -1732,7 +1720,7 @@ mod tests {
     #[test]
     fn card_build_ui_builder_path_applies_layout_patches() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(400.0), Px(300.0)),
@@ -1786,7 +1774,7 @@ mod tests {
     #[test]
     fn card_build_provides_inherited_sm_size_to_sections() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(400.0), Px(300.0)),
@@ -1837,7 +1825,7 @@ mod tests {
     #[test]
     fn card_content_build_matches_eager_defaults() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(400.0), Px(300.0)),
@@ -1861,7 +1849,7 @@ mod tests {
         use std::cell::Cell;
 
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(400.0), Px(300.0)),
@@ -1885,7 +1873,7 @@ mod tests {
     #[test]
     fn card_header_border_bottom_adds_pb_6() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(400.0), Px(300.0)),
@@ -1909,7 +1897,7 @@ mod tests {
     #[test]
     fn card_header_border_bottom_uses_smaller_pb_for_sm_cards() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(400.0), Px(300.0)),
@@ -1935,7 +1923,7 @@ mod tests {
     #[test]
     fn card_footer_border_top_uses_smaller_pt_for_sm_cards() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(400.0), Px(300.0)),
@@ -1961,7 +1949,7 @@ mod tests {
     #[test]
     fn card_footer_column_uses_vertical_flex() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(400.0), Px(300.0)),
@@ -2014,7 +2002,7 @@ mod tests {
     #[test]
     fn card_footer_row_requests_fill_width_and_min_w_0() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(400.0), Px(300.0)),
@@ -2088,7 +2076,7 @@ mod tests {
     #[test]
     fn card_footer_justify_end_aligns_row_content_to_main_end() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(400.0), Px(300.0)),
@@ -2150,16 +2138,15 @@ impl CardContent {
     }
 
     /// Builder-first variant that collects children at `into_element(cx)` time.
-    pub fn build<H: UiHost, B>(build: B) -> CardContentBuild<H, B>
+    pub fn build<B>(build: B) -> CardContentBuild<B>
     where
-        B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+        B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
     {
         CardContentBuild {
             build: Some(build),
             size: None,
             chrome: ChromeRefinement::default(),
             layout: LayoutRefinement::default(),
-            _phantom: PhantomData,
         }
     }
 
@@ -2185,7 +2172,7 @@ impl CardContent {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let size = self.size.unwrap_or_else(|| card_size_in_scope(cx));
         let p = match size {
             CardSize::Default => Space::N6,
@@ -2217,17 +2204,16 @@ impl CardContent {
     }
 }
 
-pub struct CardContentBuild<H, B> {
+pub struct CardContentBuild<B> {
     build: Option<B>,
     size: Option<CardSize>,
     chrome: ChromeRefinement,
     layout: LayoutRefinement,
-    _phantom: PhantomData<fn() -> H>,
 }
 
-impl<H: UiHost, B> CardContentBuild<H, B>
+impl<B> CardContentBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     pub fn size(mut self, size: CardSize) -> Self {
         self.size = Some(size);
@@ -2245,7 +2231,7 @@ where
     }
 
     #[track_caller]
-    pub fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let size = self.size.unwrap_or_else(|| card_size_in_scope(cx));
         let p = match size {
             CardSize::Default => Space::N6,
@@ -2276,31 +2262,31 @@ where
     }
 }
 
-impl<H: UiHost, B> UiPatchTarget for CardContentBuild<H, B>
+impl<B> UiPatchTarget for CardContentBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     fn apply_ui_patch(self, patch: UiPatch) -> Self {
         self.refine_style(patch.chrome).refine_layout(patch.layout)
     }
 }
 
-impl<H: UiHost, B> UiSupportsChrome for CardContentBuild<H, B> where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>)
+impl<B> UiSupportsChrome for CardContentBuild<B> where
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>)
 {
 }
 
-impl<H: UiHost, B> UiSupportsLayout for CardContentBuild<H, B> where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>)
+impl<B> UiSupportsLayout for CardContentBuild<B> where
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>)
 {
 }
 
-impl<H: UiHost, B> IntoUiElement<H> for CardContentBuild<H, B>
+impl<B> IntoUiElement for CardContentBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     #[track_caller]
-    fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         CardContentBuild::into_element(self, cx)
     }
 }
@@ -2342,9 +2328,9 @@ impl CardFooter {
     }
 
     /// Builder-first variant that collects children at `into_element(cx)` time.
-    pub fn build<H: UiHost, B>(build: B) -> CardFooterBuild<H, B>
+    pub fn build<B>(build: B) -> CardFooterBuild<B>
     where
-        B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+        B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
     {
         CardFooterBuild {
             build: Some(build),
@@ -2356,7 +2342,6 @@ impl CardFooter {
             justify: Justify::Start,
             gap: Space::N0,
             wrap: false,
-            _phantom: PhantomData,
         }
     }
 
@@ -2420,7 +2405,7 @@ impl CardFooter {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let size = self.size.unwrap_or_else(|| card_size_in_scope(cx));
         let p = match size {
             CardSize::Default => Space::N6,
@@ -2524,7 +2509,7 @@ impl CardFooter {
     }
 }
 
-pub struct CardFooterBuild<H, B> {
+pub struct CardFooterBuild<B> {
     build: Option<B>,
     size: Option<CardSize>,
     chrome: ChromeRefinement,
@@ -2534,12 +2519,11 @@ pub struct CardFooterBuild<H, B> {
     justify: Justify,
     gap: Space,
     wrap: bool,
-    _phantom: PhantomData<fn() -> H>,
 }
 
-impl<H: UiHost, B> CardFooterBuild<H, B>
+impl<B> CardFooterBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     pub fn size(mut self, size: CardSize) -> Self {
         self.size = Some(size);
@@ -2598,7 +2582,7 @@ where
     }
 
     #[track_caller]
-    pub fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let children = collect_built_card_children(
             cx,
             self.build.expect("expected card footer build closure"),
@@ -2618,31 +2602,31 @@ where
     }
 }
 
-impl<H: UiHost, B> UiPatchTarget for CardFooterBuild<H, B>
+impl<B> UiPatchTarget for CardFooterBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     fn apply_ui_patch(self, patch: UiPatch) -> Self {
         self.refine_style(patch.chrome).refine_layout(patch.layout)
     }
 }
 
-impl<H: UiHost, B> UiSupportsChrome for CardFooterBuild<H, B> where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>)
+impl<B> UiSupportsChrome for CardFooterBuild<B> where
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>)
 {
 }
 
-impl<H: UiHost, B> UiSupportsLayout for CardFooterBuild<H, B> where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>)
+impl<B> UiSupportsLayout for CardFooterBuild<B> where
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>)
 {
 }
 
-impl<H: UiHost, B> IntoUiElement<H> for CardFooterBuild<H, B>
+impl<B> IntoUiElement for CardFooterBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     #[track_caller]
-    fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         CardFooterBuild::into_element(self, cx)
     }
 }
@@ -2672,18 +2656,15 @@ impl CardTitle {
     }
 
     /// Builder-first variant that collects children at `into_element(cx)` time.
-    pub fn build<H: UiHost, B>(build: B) -> CardTitleBuild<H, B>
+    pub fn build<B>(build: B) -> CardTitleBuild<B>
     where
-        B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+        B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
     {
-        CardTitleBuild {
-            build: Some(build),
-            _phantom: PhantomData,
-        }
+        CardTitleBuild { build: Some(build) }
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let (fg, px, line_height) = {
             let theme = Theme::global(&*cx.app);
             let fg = theme.color_token("card-foreground");
@@ -2801,38 +2782,37 @@ fn patch_card_title_text_style_recursive_scoped(
     }
 }
 
-pub struct CardTitleBuild<H, B> {
+pub struct CardTitleBuild<B> {
     build: Option<B>,
-    _phantom: PhantomData<fn() -> H>,
 }
 
-impl<H: UiHost, B> CardTitleBuild<H, B>
+impl<B> CardTitleBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     #[track_caller]
-    pub fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let children =
             collect_built_card_children(cx, self.build.expect("expected card title build closure"));
         CardTitle::new_children(children).into_element(cx)
     }
 }
 
-impl<H: UiHost, B> UiPatchTarget for CardTitleBuild<H, B>
+impl<B> UiPatchTarget for CardTitleBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     fn apply_ui_patch(self, _patch: UiPatch) -> Self {
         self
     }
 }
 
-impl<H: UiHost, B> IntoUiElement<H> for CardTitleBuild<H, B>
+impl<B> IntoUiElement for CardTitleBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     #[track_caller]
-    fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         CardTitleBuild::into_element(self, cx)
     }
 }
@@ -2862,18 +2842,15 @@ impl CardDescription {
     }
 
     /// Builder-first variant that collects children at `into_element(cx)` time.
-    pub fn build<H: UiHost, B>(build: B) -> CardDescriptionBuild<H, B>
+    pub fn build<B>(build: B) -> CardDescriptionBuild<B>
     where
-        B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+        B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
     {
-        CardDescriptionBuild {
-            build: Some(build),
-            _phantom: PhantomData,
-        }
+        CardDescriptionBuild { build: Some(build) }
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).snapshot();
 
         match self.content {
@@ -2898,17 +2875,16 @@ impl CardDescription {
     }
 }
 
-pub struct CardDescriptionBuild<H, B> {
+pub struct CardDescriptionBuild<B> {
     build: Option<B>,
-    _phantom: PhantomData<fn() -> H>,
 }
 
-impl<H: UiHost, B> CardDescriptionBuild<H, B>
+impl<B> CardDescriptionBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     #[track_caller]
-    pub fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let children = collect_built_card_children(
             cx,
             self.build.expect("expected card description build closure"),
@@ -2917,21 +2893,21 @@ where
     }
 }
 
-impl<H: UiHost, B> UiPatchTarget for CardDescriptionBuild<H, B>
+impl<B> UiPatchTarget for CardDescriptionBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     fn apply_ui_patch(self, _patch: UiPatch) -> Self {
         self
     }
 }
 
-impl<H: UiHost, B> IntoUiElement<H> for CardDescriptionBuild<H, B>
+impl<B> IntoUiElement for CardDescriptionBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     #[track_caller]
-    fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         CardDescriptionBuild::into_element(self, cx)
     }
 }

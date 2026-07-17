@@ -3,9 +3,9 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use fret_core::{Color, FontId, FontWeight, Px, TextStyle};
+use fret_ui::ElementContext;
 use fret_ui::element::{AnyElement, PressableState};
 use fret_ui::elements::GlobalElementId;
-use fret_ui::{ElementContext, UiHost};
 
 use crate::typography::{self, TextIntent};
 
@@ -24,8 +24,8 @@ pub(super) fn toast_part_test_id(base: Option<&Arc<str>>, part: &str) -> Option<
     base.map(|base| Arc::<str>::from(format!("{}.{}", base.as_ref(), part)))
 }
 
-pub(super) fn toast_icon_from_override<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn toast_icon_from_override(
+    cx: &mut ElementContext<'_>,
     fg: Color,
     _size: Px,
     icon: &ToastIconOverride,
@@ -195,8 +195,8 @@ pub(super) fn toast_icon_button_state_layer(
     ))
 }
 
-pub(super) fn toast_description_text<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn toast_description_text(
+    cx: &mut ElementContext<'_>,
     text: Arc<str>,
     style: &TextStyle,
     foreground: Color,
@@ -254,8 +254,8 @@ pub(super) struct ToastStackShiftOutput {
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(super) fn toast_stack_shift_output<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn toast_stack_shift_output(
+    cx: &mut ElementContext<'_>,
     toaster_key: GlobalElementId,
     stack_position: ToastPosition,
     stack_toasts: &[ToastEntry],

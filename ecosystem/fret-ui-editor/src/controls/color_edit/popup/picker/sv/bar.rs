@@ -6,7 +6,7 @@ use fret_ui::action::{PressablePointerDownResult, PressablePointerUpResult};
 use fret_ui::element::{
     AnyElement, ContainerProps, LayoutStyle, Length, PressableA11y, PressableProps, SizeStyle,
 };
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 
 use super::super::super::super::model::{hsv_from_color, sv_picker_a11y_text};
 use super::super::super::preview::fill_preview_layout;
@@ -14,8 +14,8 @@ use super::super::{HSV_PICKER_SIZE, picker_border_and_ring};
 use super::interaction::apply_sv_picker_position;
 use super::preview::sv_picker_preview_stack;
 
-pub(in crate::controls::color_edit::popup) fn sv_picker<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(in crate::controls::color_edit::popup) fn sv_picker(
+    cx: &mut ElementContext<'_>,
     current: Color,
     model: Model<Color>,
     draft: Model<String>,
@@ -56,12 +56,11 @@ pub(in crate::controls::color_edit::popup) fn sv_picker<H: UiHost>(
             ..Default::default()
         },
         move |cx, st| {
-            cx.pressable_add_on_pointer_down(Arc::new(move |host, action_cx, down| {
+            cx.pressable_add_on_pointer_down(Arc::new(move |action_cx, down| {
                 if down.button != MouseButton::Left {
                     return PressablePointerDownResult::Continue;
                 }
                 apply_sv_picker_position(
-                    host,
                     action_cx,
                     &model_for_down,
                     &draft_for_down,
@@ -70,17 +69,16 @@ pub(in crate::controls::color_edit::popup) fn sv_picker<H: UiHost>(
                     down.position_local.x.0,
                     down.position_local.y.0,
                 );
-                host.capture_pointer();
+                action_cx.capture_pointer();
                 PressablePointerDownResult::Continue
             }));
 
-            cx.pressable_add_on_pointer_move(Arc::new(move |host, action_cx, mv| {
+            cx.pressable_add_on_pointer_move(Arc::new(move |action_cx, mv| {
                 if !mv.buttons.left {
-                    host.release_pointer_capture();
+                    action_cx.release_pointer_capture();
                     return false;
                 }
                 apply_sv_picker_position(
-                    host,
                     action_cx,
                     &model_for_move,
                     &draft_for_move,
@@ -91,8 +89,8 @@ pub(in crate::controls::color_edit::popup) fn sv_picker<H: UiHost>(
                 );
                 true
             }));
-            cx.pressable_add_on_pointer_up(Arc::new(move |host, _action_cx, _up| {
-                host.release_pointer_capture();
+            cx.pressable_add_on_pointer_up(Arc::new(move |action_cx, _up| {
+                action_cx.release_pointer_capture();
                 PressablePointerUpResult::Continue
             }));
 

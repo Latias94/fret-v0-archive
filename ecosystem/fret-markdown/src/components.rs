@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
 use fret_core::{Px, SemanticsRole};
+use fret_ui::ElementContext;
 use fret_ui::element::AnyElement;
-use fret_ui::{ElementContext, UiHost};
 
 use crate::{BlockId, OnLinkActivate};
 
@@ -86,40 +86,34 @@ pub struct ImageInfo {
     pub is_svg: bool,
 }
 
-pub type HeadingRenderer<H> = dyn for<'a> Fn(&mut ElementContext<'a, H>, HeadingInfo) -> AnyElement;
-pub type ParagraphRenderer<H> =
-    dyn for<'a> Fn(&mut ElementContext<'a, H>, ParagraphInfo) -> AnyElement;
-pub type CodeBlockRenderer<H> =
-    dyn for<'a> Fn(&mut ElementContext<'a, H>, CodeBlockInfo) -> AnyElement;
-pub type CodeBlockActionsRenderer<H> =
-    dyn for<'a> Fn(&mut ElementContext<'a, H>, CodeBlockInfo) -> AnyElement;
-pub type CodeBlockUiResolver<H> = dyn for<'a> Fn(
-    &mut ElementContext<'a, H>,
+pub type HeadingRenderer = dyn for<'a> Fn(&mut ElementContext<'a>, HeadingInfo) -> AnyElement;
+pub type ParagraphRenderer = dyn for<'a> Fn(&mut ElementContext<'a>, ParagraphInfo) -> AnyElement;
+pub type CodeBlockRenderer = dyn for<'a> Fn(&mut ElementContext<'a>, CodeBlockInfo) -> AnyElement;
+pub type CodeBlockActionsRenderer =
+    dyn for<'a> Fn(&mut ElementContext<'a>, CodeBlockInfo) -> AnyElement;
+pub type CodeBlockUiResolver = dyn for<'a> Fn(
+    &mut ElementContext<'a>,
     &CodeBlockInfo,
     &mut fret_code_view::CodeBlockUiOptions,
 );
-pub type RawBlockRenderer<H> =
-    dyn for<'a> Fn(&mut ElementContext<'a, H>, RawBlockInfo) -> AnyElement;
-pub type ListRenderer<H> = dyn for<'a> Fn(&mut ElementContext<'a, H>, ListInfo) -> AnyElement;
-pub type BlockQuoteRenderer<H> =
-    dyn for<'a> Fn(&mut ElementContext<'a, H>, BlockQuoteInfo) -> AnyElement;
-pub type TableRenderer<H> = dyn for<'a> Fn(&mut ElementContext<'a, H>, TableInfo) -> AnyElement;
-pub type ThematicBreakRenderer<H> =
-    dyn for<'a> Fn(&mut ElementContext<'a, H>, ThematicBreakInfo) -> AnyElement;
-pub type LinkRenderer<H> = dyn for<'a> Fn(&mut ElementContext<'a, H>, LinkInfo) -> AnyElement;
-pub type ImageRenderer<H> = dyn for<'a> Fn(&mut ElementContext<'a, H>, ImageInfo) -> AnyElement;
-pub type InlineMathRenderer<H> =
-    dyn for<'a> Fn(&mut ElementContext<'a, H>, InlineMathInfo) -> AnyElement;
-pub type MathBlockRenderer<H> =
-    dyn for<'a> Fn(&mut ElementContext<'a, H>, MathBlockInfo) -> AnyElement;
-pub type AnchorDecorator<H> =
-    dyn for<'a> Fn(&mut ElementContext<'a, H>, Arc<str>, AnyElement) -> AnyElement;
+pub type RawBlockRenderer = dyn for<'a> Fn(&mut ElementContext<'a>, RawBlockInfo) -> AnyElement;
+pub type ListRenderer = dyn for<'a> Fn(&mut ElementContext<'a>, ListInfo) -> AnyElement;
+pub type BlockQuoteRenderer = dyn for<'a> Fn(&mut ElementContext<'a>, BlockQuoteInfo) -> AnyElement;
+pub type TableRenderer = dyn for<'a> Fn(&mut ElementContext<'a>, TableInfo) -> AnyElement;
+pub type ThematicBreakRenderer =
+    dyn for<'a> Fn(&mut ElementContext<'a>, ThematicBreakInfo) -> AnyElement;
+pub type LinkRenderer = dyn for<'a> Fn(&mut ElementContext<'a>, LinkInfo) -> AnyElement;
+pub type ImageRenderer = dyn for<'a> Fn(&mut ElementContext<'a>, ImageInfo) -> AnyElement;
+pub type InlineMathRenderer = dyn for<'a> Fn(&mut ElementContext<'a>, InlineMathInfo) -> AnyElement;
+pub type MathBlockRenderer = dyn for<'a> Fn(&mut ElementContext<'a>, MathBlockInfo) -> AnyElement;
+pub type AnchorDecorator =
+    dyn for<'a> Fn(&mut ElementContext<'a>, Arc<str>, AnyElement) -> AnyElement;
 
 #[derive(Clone)]
-pub struct MarkdownComponents<H: UiHost> {
-    pub heading: Option<Arc<HeadingRenderer<H>>>,
-    pub paragraph: Option<Arc<ParagraphRenderer<H>>>,
-    pub code_block: Option<Arc<CodeBlockRenderer<H>>>,
+pub struct MarkdownComponents {
+    pub heading: Option<Arc<HeadingRenderer>>,
+    pub paragraph: Option<Arc<ParagraphRenderer>>,
+    pub code_block: Option<Arc<CodeBlockRenderer>>,
     /// UI policy for the default fenced code block renderer (`fret-code-view`).
     ///
     /// If you set `code_block`, you own the full rendering and this value is ignored.
@@ -127,7 +121,7 @@ pub struct MarkdownComponents<H: UiHost> {
     /// Explicit retained/windowed config for the default fenced code block renderer.
     ///
     /// This stays separate from `code_block_ui` because opting into the retained lane changes
-    /// the host contract (`H: UiHost + 'static`) and should never be implicit.
+    /// cache and viewport behavior and should never be implicit.
     pub code_block_windowed: Option<fret_code_view::CodeBlockWindowedOptions>,
     /// Whether the default fenced code block renderer should resolve `max_height` from theme
     /// tokens when `code_block_ui.max_height` is unset.
@@ -140,28 +134,28 @@ pub struct MarkdownComponents<H: UiHost> {
     /// This is applied after theme token resolution, so the resolver can override the final
     /// `CodeBlockUiOptions` for specific blocks (expand/collapse, wrap overrides, etc.). The
     /// retained/windowed lane is configured separately via `code_block_windowed`.
-    pub code_block_ui_resolver: Option<Arc<CodeBlockUiResolver<H>>>,
+    pub code_block_ui_resolver: Option<Arc<CodeBlockUiResolver>>,
     /// Render an optional “actions” area for fenced code blocks.
     ///
     /// Note: This is only used by the default code block renderer. If you provide `code_block`,
     /// you own the full code fence rendering (including actions).
-    pub code_block_actions: Option<Arc<CodeBlockActionsRenderer<H>>>,
-    pub raw_block: Option<Arc<RawBlockRenderer<H>>>,
-    pub list: Option<Arc<ListRenderer<H>>>,
-    pub blockquote: Option<Arc<BlockQuoteRenderer<H>>>,
-    pub table: Option<Arc<TableRenderer<H>>>,
-    pub thematic_break: Option<Arc<ThematicBreakRenderer<H>>>,
-    pub link: Option<Arc<LinkRenderer<H>>>,
+    pub code_block_actions: Option<Arc<CodeBlockActionsRenderer>>,
+    pub raw_block: Option<Arc<RawBlockRenderer>>,
+    pub list: Option<Arc<ListRenderer>>,
+    pub blockquote: Option<Arc<BlockQuoteRenderer>>,
+    pub table: Option<Arc<TableRenderer>>,
+    pub thematic_break: Option<Arc<ThematicBreakRenderer>>,
+    pub link: Option<Arc<LinkRenderer>>,
     /// Render an inline image (`![alt](src "title")`).
     ///
     /// Notes:
     /// - `fret-markdown` does not fetch images. The host is responsible for loading and caching.
     /// - See `ecosystem/fret-ui-assets` for integrating `ImageAssetCache` / `SvgAssetCache`.
-    pub image: Option<Arc<ImageRenderer<H>>>,
+    pub image: Option<Arc<ImageRenderer>>,
     /// Render an inline math span (`$...$`).
-    pub inline_math: Option<Arc<InlineMathRenderer<H>>>,
+    pub inline_math: Option<Arc<InlineMathRenderer>>,
     /// Render a display math block (`$$...$$`).
-    pub math_block: Option<Arc<MathBlockRenderer<H>>>,
+    pub math_block: Option<Arc<MathBlockRenderer>>,
     pub on_link_activate: Option<OnLinkActivate>,
     /// Decorate elements that represent in-document anchors (headings, footnote definitions).
     ///
@@ -173,7 +167,7 @@ pub struct MarkdownComponents<H: UiHost> {
     /// - Wrap anchors in `LayoutQueryRegion` so the host can implement `#fragment` scroll
     ///   navigation without relying on semantics snapshots.
     /// - Attach additional host-side metadata without changing Markdown rendering policy.
-    pub anchor_decorate: Option<Arc<AnchorDecorator<H>>>,
+    pub anchor_decorate: Option<Arc<AnchorDecorator>>,
     /// Semantics overrides for the default task list marker renderer.
     ///
     /// Notes:
@@ -183,7 +177,7 @@ pub struct MarkdownComponents<H: UiHost> {
     pub task_list_marker_role: Option<SemanticsRole>,
 }
 
-impl<H: UiHost> Default for MarkdownComponents<H> {
+impl Default for MarkdownComponents {
     fn default() -> Self {
         let mut code_block_ui = fret_code_view::CodeBlockUiOptions::default();
         code_block_ui.show_header = true;
@@ -220,7 +214,7 @@ impl<H: UiHost> Default for MarkdownComponents<H> {
     }
 }
 
-impl<H: UiHost> MarkdownComponents<H> {
+impl MarkdownComponents {
     pub fn with_open_url(mut self) -> Self {
         self.on_link_activate = Some(crate::on_link_activate_open_url());
         self
@@ -251,7 +245,7 @@ impl<H: UiHost> MarkdownComponents<H> {
 
     pub fn with_code_block_ui_resolver(
         mut self,
-        resolver: Option<Arc<CodeBlockUiResolver<H>>>,
+        resolver: Option<Arc<CodeBlockUiResolver>>,
     ) -> Self {
         self.code_block_ui_resolver = resolver;
         self

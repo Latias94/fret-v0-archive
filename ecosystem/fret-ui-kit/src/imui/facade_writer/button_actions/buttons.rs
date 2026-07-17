@@ -1,6 +1,6 @@
 use super::super::*;
 
-impl<'cx, 'a, H: UiHost> ImUiFacade<'cx, 'a, H> {
+impl<'cx, 'a, H> ImUiFacade<'cx, 'a, H> {
     pub fn button(&mut self, label: impl Into<Arc<str>>) -> ResponseExt {
         let resp = <Self as UiWriterImUiFacadeExt<H>>::button(self, label);
         let enabled = self.with_cx_mut(|cx| !imui_is_disabled(cx));

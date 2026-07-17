@@ -1,4 +1,3 @@
-use std::marker::PhantomData;
 use std::sync::Arc;
 
 use fret_core::{
@@ -14,7 +13,6 @@ use fret_ui::element::{
 };
 use fret_ui::{
     ElementContext, ElementContextAccess, Invalidation, Theme, ThemeNamedColorKey, ThemeSnapshot,
-    UiHost,
 };
 use fret_ui_kit::declarative::action_hooks::ActionHooksExt as _;
 use fret_ui_kit::declarative::chrome::control_chrome_pressable_with_id_props;
@@ -42,16 +40,16 @@ struct DialogOpenProviderState {
     current: Model<bool>,
 }
 
-fn inherited_dialog_open<H: UiHost>(cx: &ElementContext<'_, H>) -> Option<Model<bool>> {
+fn inherited_dialog_open(cx: &ElementContext<'_>) -> Option<Model<bool>> {
     cx.provided::<DialogOpenProviderState>()
         .map(|st| st.current.clone())
 }
 
 #[track_caller]
-fn with_dialog_open_provider<H: UiHost, R>(
-    cx: &mut ElementContext<'_, H>,
+fn with_dialog_open_provider<R>(
+    cx: &mut ElementContext<'_>,
     open: Model<bool>,
-    f: impl FnOnce(&mut ElementContext<'_, H>) -> R,
+    f: impl FnOnce(&mut ElementContext<'_>) -> R,
 ) -> R {
     cx.provide(DialogOpenProviderState { current: open }, f)
 }
@@ -172,9 +170,8 @@ pub struct DialogTrigger {
     open_model: Option<Model<bool>>,
 }
 
-pub struct DialogTriggerBuild<H, T> {
+pub struct DialogTriggerBuild<T> {
     child: Option<T>,
-    _phantom: PhantomData<fn() -> H>,
 }
 
 impl DialogTrigger {
@@ -197,18 +194,15 @@ impl DialogTrigger {
     }
 
     /// Builder-first variant that late-lands the trigger child at `into_element(cx)` time.
-    pub fn build<H: UiHost, T>(child: T) -> DialogTriggerBuild<H, T>
+    pub fn build<T>(child: T) -> DialogTriggerBuild<T>
     where
-        T: IntoUiElement<H>,
+        T: IntoUiElement,
     {
-        DialogTriggerBuild {
-            child: Some(child),
-            _phantom: PhantomData,
-        }
+        DialogTriggerBuild { child: Some(child) }
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let mut child = self.child;
         let child_id = child.id;
 
@@ -228,14 +222,12 @@ impl DialogTrigger {
             cx.pressable_add_on_activate_for(
                 child_id,
                 Arc::new(
-                    move |host: &mut dyn fret_ui::action::UiActionHost,
-                          acx: fret_ui::action::ActionCx,
+                    move |action_cx: &mut fret_ui::action::ActionCx<'_>,
                           _reason: fret_ui::action::ActivateReason| {
-                        let _ = host.models_mut().update(&open_model, |value| *value = true);
-                        let _ = host
-                            .models_mut()
-                            .update(&active_trigger, |value| *value = Some(child_id));
-                        host.request_redraw(acx.window);
+                        let _ = action_cx.update_model(&open_model, |value| *value = true);
+                        let _ = action_cx
+                            .update_model(&active_trigger, |value| *value = Some(child_id));
+                        action_cx.request_redraw();
                     },
                 ),
             );
@@ -244,11 +236,10 @@ impl DialogTrigger {
             cx.pressable_add_on_activate_for(
                 child_id,
                 Arc::new(
-                    move |host: &mut dyn fret_ui::action::UiActionHost,
-                          acx: fret_ui::action::ActionCx,
+                    move |action_cx: &mut fret_ui::action::ActionCx<'_>,
                           _reason: fret_ui::action::ActivateReason| {
-                        let _ = host.models_mut().update(&open_model, |value| *value = true);
-                        host.request_redraw(acx.window);
+                        let _ = action_cx.update_model(&open_model, |value| *value = true);
+                        action_cx.request_redraw();
                     },
                 ),
             );
@@ -258,12 +249,12 @@ impl DialogTrigger {
     }
 }
 
-impl<H: UiHost, T> DialogTriggerBuild<H, T>
+impl<T> DialogTriggerBuild<T>
 where
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     #[track_caller]
-    pub fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         DialogTrigger::new(
             self.child
                 .expect("expected dialog trigger child")
@@ -273,32 +264,32 @@ where
     }
 }
 
-impl<H: UiHost, T> IntoUiElement<H> for DialogTriggerBuild<H, T>
+impl<T> IntoUiElement for DialogTriggerBuild<T>
 where
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     #[track_caller]
-    fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         DialogTriggerBuild::into_element(self, cx)
     }
 }
 
 #[doc(hidden)]
-pub trait DialogCompositionTriggerArg<H: UiHost> {
-    fn into_dialog_trigger(self, cx: &mut ElementContext<'_, H>) -> DialogTrigger;
+pub trait DialogCompositionTriggerArg {
+    fn into_dialog_trigger(self, cx: &mut ElementContext<'_>) -> DialogTrigger;
 }
 
-impl<H: UiHost> DialogCompositionTriggerArg<H> for DialogTrigger {
-    fn into_dialog_trigger(self, _cx: &mut ElementContext<'_, H>) -> DialogTrigger {
+impl DialogCompositionTriggerArg for DialogTrigger {
+    fn into_dialog_trigger(self, _cx: &mut ElementContext<'_>) -> DialogTrigger {
         self
     }
 }
 
-impl<H: UiHost, T> DialogCompositionTriggerArg<H> for DialogTriggerBuild<H, T>
+impl<T> DialogCompositionTriggerArg for DialogTriggerBuild<T>
 where
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
-    fn into_dialog_trigger(self, cx: &mut ElementContext<'_, H>) -> DialogTrigger {
+    fn into_dialog_trigger(self, cx: &mut ElementContext<'_>) -> DialogTrigger {
         DialogTrigger::new(
             self.child
                 .expect("expected dialog trigger child")
@@ -348,12 +339,12 @@ impl std::fmt::Debug for DialogHandle {
 }
 
 impl DialogHandle {
-    pub fn new<H: UiHost>(cx: &mut ElementContext<'_, H>, open: Model<bool>) -> Self {
+    pub fn new(cx: &mut ElementContext<'_>, open: Model<bool>) -> Self {
         Self::new_controllable(cx, Some(open), false)
     }
 
-    pub fn new_controllable<H: UiHost>(
-        cx: &mut ElementContext<'_, H>,
+    pub fn new_controllable(
+        cx: &mut ElementContext<'_>,
         open: Option<Model<bool>>,
         default_open: bool,
     ) -> Self {
@@ -477,8 +468,8 @@ impl Dialog {
     ///
     /// Note: If `open` is `None`, the internal model is stored in element state at the call site.
     /// Call this from a stable subtree (key the parent node if needed).
-    pub fn new_controllable<H: UiHost>(
-        cx: &mut ElementContext<'_, H>,
+    pub fn new_controllable(
+        cx: &mut ElementContext<'_>,
         open: Option<Model<bool>>,
         default_open: bool,
     ) -> Self {
@@ -591,27 +582,27 @@ impl Dialog {
     ///
     /// This bridges Fret's closure-root authoring model with the nested part mental model used by
     /// shadcn/Radix/Base UI while keeping the underlying mechanism surface unchanged.
-    pub fn compose<H: UiHost>(self) -> DialogComposition<H> {
+    pub fn compose(self) -> DialogComposition {
         DialogComposition::new(self)
     }
 
     /// Returns a part-children builder for root-level authoring that is closer to upstream nested
     /// children composition while still lowering into the existing recipe-layer slots.
-    pub fn children<H: UiHost, I, P>(self, parts: I) -> DialogChildren<H>
+    pub fn children<I, P>(self, parts: I) -> DialogChildren
     where
         I: IntoIterator<Item = P>,
-        P: Into<DialogPart<H>>,
+        P: Into<DialogPart>,
     {
         DialogChildren::new(self, parts)
     }
 
     /// Host-bound builder-first helper that late-lands the trigger/content at the root call site.
     #[track_caller]
-    pub fn build<H: UiHost>(
+    pub fn build(
         self,
-        cx: &mut ElementContext<'_, H>,
-        trigger: impl IntoUiElement<H>,
-        content: impl IntoUiElement<H>,
+        cx: &mut ElementContext<'_>,
+        trigger: impl IntoUiElement,
+        content: impl IntoUiElement,
     ) -> AnyElement {
         self.into_element(
             cx,
@@ -621,24 +612,24 @@ impl Dialog {
     }
 
     #[track_caller]
-    pub fn build_in<'a, H: UiHost + 'a, Cx>(
+    pub fn build_in<'a, Cx>(
         self,
         cx: &mut Cx,
-        trigger: impl IntoUiElement<H>,
-        content: impl IntoUiElement<H>,
+        trigger: impl IntoUiElement,
+        content: impl IntoUiElement,
     ) -> AnyElement
     where
-        Cx: ElementContextAccess<'a, H>,
+        Cx: ElementContextAccess<'a>,
     {
         self.build(cx.elements(), trigger, content)
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(
+    pub fn into_element(
         self,
-        cx: &mut ElementContext<'_, H>,
-        trigger: impl FnOnce(&mut ElementContext<'_, H>) -> AnyElement,
-        content: impl FnOnce(&mut ElementContext<'_, H>) -> AnyElement,
+        cx: &mut ElementContext<'_>,
+        trigger: impl FnOnce(&mut ElementContext<'_>) -> AnyElement,
+        content: impl FnOnce(&mut ElementContext<'_>) -> AnyElement,
     ) -> AnyElement {
         cx.scope(|cx| {
             let theme = Theme::global(&*cx.app).snapshot();
@@ -907,14 +898,14 @@ impl Dialog {
     }
 
     #[track_caller]
-    pub fn into_element_in<'a, H: UiHost + 'a, Cx>(
+    pub fn into_element_in<'a, Cx>(
         self,
         cx: &mut Cx,
-        trigger: impl FnOnce(&mut ElementContext<'_, H>) -> AnyElement,
-        content: impl FnOnce(&mut ElementContext<'_, H>) -> AnyElement,
+        trigger: impl FnOnce(&mut ElementContext<'_>) -> AnyElement,
+        content: impl FnOnce(&mut ElementContext<'_>) -> AnyElement,
     ) -> AnyElement
     where
-        Cx: ElementContextAccess<'a, H>,
+        Cx: ElementContextAccess<'a>,
     {
         self.into_element(cx.elements(), trigger, content)
     }
@@ -928,13 +919,13 @@ impl Dialog {
     /// trigger is a `Pressable` (e.g. shadcn `Button`), matching the upstream Radix trigger
     /// contract.
     #[track_caller]
-    pub fn into_element_parts<H: UiHost>(
+    pub fn into_element_parts(
         self,
-        cx: &mut ElementContext<'_, H>,
-        trigger: impl FnOnce(&mut ElementContext<'_, H>) -> DialogTrigger,
+        cx: &mut ElementContext<'_>,
+        trigger: impl FnOnce(&mut ElementContext<'_>) -> DialogTrigger,
         _portal: DialogPortal,
         overlay: DialogOverlay,
-        content: impl FnOnce(&mut ElementContext<'_, H>) -> AnyElement,
+        content: impl FnOnce(&mut ElementContext<'_>) -> AnyElement,
     ) -> AnyElement {
         let dialog = overlay.apply_to(self);
         let open_for_trigger = dialog.open.clone();
@@ -959,11 +950,10 @@ impl Dialog {
 ///
 /// This builder stores already-authored Fret elements/parts and lowers them into the existing
 /// closure-based `into_element_parts(...)` entry point at the end.
-type DialogDeferredContent<H> = Box<dyn FnOnce(&mut ElementContext<'_, H>) -> AnyElement + 'static>;
-type DialogDeferredTrigger<H> =
-    Box<dyn FnOnce(&mut ElementContext<'_, H>) -> DialogTrigger + 'static>;
+type DialogDeferredContent = Box<dyn FnOnce(&mut ElementContext<'_>) -> AnyElement + 'static>;
+type DialogDeferredTrigger = Box<dyn FnOnce(&mut ElementContext<'_>) -> DialogTrigger + 'static>;
 
-fn dialog_fallback_trigger<H: UiHost>(cx: &mut ElementContext<'_, H>) -> DialogTrigger {
+fn dialog_fallback_trigger(cx: &mut ElementContext<'_>) -> DialogTrigger {
     DialogTrigger::new(cx.container(ContainerProps::default(), |_cx| Vec::new()))
 }
 
@@ -971,14 +961,14 @@ fn dialog_fallback_trigger<H: UiHost>(cx: &mut ElementContext<'_, H>) -> DialogT
 ///
 /// This stays in the recipe layer. It does not widen the mechanism contract in `fret-ui`; it only
 /// collects authored parts and lowers them into the existing trigger/content slot surface.
-pub enum DialogPart<H: UiHost> {
-    Trigger(DialogDeferredTrigger<H>),
+pub enum DialogPart {
+    Trigger(DialogDeferredTrigger),
     Portal(DialogPortal),
     Overlay(DialogOverlay),
-    Content(DialogDeferredContent<H>),
+    Content(DialogDeferredContent),
 }
 
-impl<H: UiHost> std::fmt::Debug for DialogPart<H> {
+impl std::fmt::Debug for DialogPart {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Trigger(_) => f.write_str("DialogPart::Trigger(<deferred>)"),
@@ -989,10 +979,10 @@ impl<H: UiHost> std::fmt::Debug for DialogPart<H> {
     }
 }
 
-impl<H: UiHost> DialogPart<H> {
+impl DialogPart {
     pub fn trigger<T>(trigger: T) -> Self
     where
-        T: DialogCompositionTriggerArg<H> + 'static,
+        T: DialogCompositionTriggerArg + 'static,
     {
         Self::Trigger(Box::new(move |cx| trigger.into_dialog_trigger(cx)))
     }
@@ -1007,57 +997,57 @@ impl<H: UiHost> DialogPart<H> {
 
     pub fn content<T>(content: T) -> Self
     where
-        T: IntoUiElement<H> + 'static,
+        T: IntoUiElement + 'static,
     {
         Self::Content(Box::new(move |cx| content.into_element(cx)))
     }
 
     pub fn content_with(
-        content: impl FnOnce(&mut ElementContext<'_, H>) -> AnyElement + 'static,
+        content: impl FnOnce(&mut ElementContext<'_>) -> AnyElement + 'static,
     ) -> Self {
         Self::Content(Box::new(content))
     }
 }
 
-impl<H: UiHost> From<DialogTrigger> for DialogPart<H> {
+impl From<DialogTrigger> for DialogPart {
     fn from(value: DialogTrigger) -> Self {
         Self::trigger(value)
     }
 }
 
-impl<H: UiHost + 'static, T> From<DialogTriggerBuild<H, T>> for DialogPart<H>
+impl<T> From<DialogTriggerBuild<T>> for DialogPart
 where
-    T: IntoUiElement<H> + 'static,
+    T: IntoUiElement + 'static,
 {
-    fn from(value: DialogTriggerBuild<H, T>) -> Self {
+    fn from(value: DialogTriggerBuild<T>) -> Self {
         Self::trigger(value)
     }
 }
 
-impl<H: UiHost> From<DialogPortal> for DialogPart<H> {
+impl From<DialogPortal> for DialogPart {
     fn from(value: DialogPortal) -> Self {
         Self::portal(value)
     }
 }
 
-impl<H: UiHost> From<DialogOverlay> for DialogPart<H> {
+impl From<DialogOverlay> for DialogPart {
     fn from(value: DialogOverlay) -> Self {
         Self::overlay(value)
     }
 }
 
-impl<H: UiHost> From<DialogContent> for DialogPart<H> {
+impl From<DialogContent> for DialogPart {
     fn from(value: DialogContent) -> Self {
-        Self::content(value)
+        Self::Content(Box::new(move |cx| value.into_element(cx)))
     }
 }
 
-impl<H: UiHost + 'static, B> From<DialogContentBuild<H, B>> for DialogPart<H>
+impl<B> From<DialogContentBuild<B>> for DialogPart
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>) + 'static,
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>) + 'static,
 {
-    fn from(value: DialogContentBuild<H, B>) -> Self {
-        Self::content(value)
+    fn from(value: DialogContentBuild<B>) -> Self {
+        Self::Content(Box::new(move |cx| value.into_element(cx)))
     }
 }
 
@@ -1065,12 +1055,12 @@ where
 ///
 /// This is the closest Fret recipe surface to upstream nested children today:
 /// collect `DialogPart`s, then late-land them at the root call site.
-pub struct DialogChildren<H: UiHost> {
+pub struct DialogChildren {
     dialog: Dialog,
-    parts: Vec<DialogPart<H>>,
+    parts: Vec<DialogPart>,
 }
 
-impl<H: UiHost> std::fmt::Debug for DialogChildren<H> {
+impl std::fmt::Debug for DialogChildren {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let mut trigger = 0usize;
         let mut portal = 0usize;
@@ -1096,11 +1086,11 @@ impl<H: UiHost> std::fmt::Debug for DialogChildren<H> {
     }
 }
 
-impl<H: UiHost> DialogChildren<H> {
+impl DialogChildren {
     pub fn new<I, P>(dialog: Dialog, parts: I) -> Self
     where
         I: IntoIterator<Item = P>,
-        P: Into<DialogPart<H>>,
+        P: Into<DialogPart>,
     {
         Self {
             dialog,
@@ -1109,11 +1099,11 @@ impl<H: UiHost> DialogChildren<H> {
     }
 
     #[track_caller]
-    pub fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
-        let mut trigger: Option<DialogDeferredTrigger<H>> = None;
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
+        let mut trigger: Option<DialogDeferredTrigger> = None;
         let mut portal = DialogPortal::new();
         let mut overlay = DialogOverlay::new();
-        let mut content: Option<DialogDeferredContent<H>> = None;
+        let mut content: Option<DialogDeferredContent> = None;
 
         for part in self.parts {
             match part {
@@ -1152,7 +1142,7 @@ impl<H: UiHost> DialogChildren<H> {
             ),
             None if allow_fallback_trigger => self.dialog.into_element_parts(
                 cx,
-                move |cx| dialog_fallback_trigger(cx),
+                dialog_fallback_trigger,
                 portal,
                 overlay,
                 move |cx| content(cx),
@@ -1166,27 +1156,27 @@ impl<H: UiHost> DialogChildren<H> {
     }
 }
 
-impl<H: UiHost> IntoUiElement<H> for DialogChildren<H> {
+impl IntoUiElement for DialogChildren {
     #[track_caller]
-    fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         DialogChildren::into_element(self, cx)
     }
 }
 
-enum DialogCompositionContent<H: UiHost> {
+enum DialogCompositionContent {
     Eager(AnyElement),
-    Deferred(DialogDeferredContent<H>),
+    Deferred(DialogDeferredContent),
 }
 
-pub struct DialogComposition<H: UiHost, TTrigger = DialogTrigger> {
+pub struct DialogComposition<TTrigger = DialogTrigger> {
     dialog: Dialog,
     trigger: Option<TTrigger>,
     portal: DialogPortal,
     overlay: DialogOverlay,
-    content: Option<DialogCompositionContent<H>>,
+    content: Option<DialogCompositionContent>,
 }
 
-impl<H: UiHost, TTrigger> std::fmt::Debug for DialogComposition<H, TTrigger> {
+impl<TTrigger> std::fmt::Debug for DialogComposition<TTrigger> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("DialogComposition")
             .field("dialog", &self.dialog)
@@ -1198,7 +1188,7 @@ impl<H: UiHost, TTrigger> std::fmt::Debug for DialogComposition<H, TTrigger> {
     }
 }
 
-impl<H: UiHost> DialogComposition<H> {
+impl DialogComposition {
     pub fn new(dialog: Dialog) -> Self {
         Self {
             dialog,
@@ -1210,11 +1200,8 @@ impl<H: UiHost> DialogComposition<H> {
     }
 }
 
-impl<H: UiHost, TTrigger> DialogComposition<H, TTrigger> {
-    pub fn trigger<TNextTrigger>(
-        self,
-        trigger: TNextTrigger,
-    ) -> DialogComposition<H, TNextTrigger> {
+impl<TTrigger> DialogComposition<TTrigger> {
+    pub fn trigger<TNextTrigger>(self, trigger: TNextTrigger) -> DialogComposition<TNextTrigger> {
         DialogComposition {
             dialog: self.dialog,
             trigger: Some(trigger),
@@ -1241,16 +1228,16 @@ impl<H: UiHost, TTrigger> DialogComposition<H, TTrigger> {
 
     pub fn content_with(
         mut self,
-        content: impl FnOnce(&mut ElementContext<'_, H>) -> AnyElement + 'static,
+        content: impl FnOnce(&mut ElementContext<'_>) -> AnyElement + 'static,
     ) -> Self {
         self.content = Some(DialogCompositionContent::Deferred(Box::new(content)));
         self
     }
 
     #[track_caller]
-    pub fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement
     where
-        TTrigger: DialogCompositionTriggerArg<H>,
+        TTrigger: DialogCompositionTriggerArg,
     {
         let trigger = match self.trigger {
             Some(trigger) => trigger.into_dialog_trigger(cx),
@@ -1285,19 +1272,19 @@ impl<H: UiHost, TTrigger> DialogComposition<H, TTrigger> {
     }
 }
 
-impl<H: UiHost, TTrigger> IntoUiElement<H> for DialogComposition<H, TTrigger>
+impl<TTrigger> IntoUiElement for DialogComposition<TTrigger>
 where
-    TTrigger: DialogCompositionTriggerArg<H>,
+    TTrigger: DialogCompositionTriggerArg,
 {
     #[track_caller]
-    fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         DialogComposition::into_element(self, cx)
     }
 }
 
-fn collect_built_dialog_children<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-    build: impl FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+fn collect_built_dialog_children(
+    cx: &mut ElementContext<'_>,
+    build: impl FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 ) -> Vec<AnyElement> {
     let mut out = Vec::new();
     build(cx, &mut out);
@@ -1326,9 +1313,9 @@ impl DialogContent {
         }
     }
 
-    pub fn build<H: UiHost, B>(build: B) -> DialogContentBuild<H, B>
+    pub fn build<B>(build: B) -> DialogContentBuild<B>
     where
-        B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+        B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
     {
         DialogContentBuild {
             build: Some(build),
@@ -1337,7 +1324,6 @@ impl DialogContent {
             show_close_button: true,
             a11y_label: None,
             test_id: None,
-            _phantom: PhantomData,
         }
     }
 
@@ -1363,17 +1349,17 @@ impl DialogContent {
     }
 
     #[track_caller]
-    pub fn with_children<H: UiHost>(
+    pub fn with_children(
         mut self,
-        cx: &mut ElementContext<'_, H>,
-        build: impl FnOnce(&mut ElementContext<'_, H>) -> Vec<AnyElement>,
+        cx: &mut ElementContext<'_>,
+        build: impl FnOnce(&mut ElementContext<'_>) -> Vec<AnyElement>,
     ) -> AnyElement {
         self.children = build(cx);
         self.into_element(cx)
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).snapshot();
 
         let chrome = crate::ui_builder_ext::surfaces::dialog_style_chrome().merge(self.chrome);
@@ -1427,19 +1413,18 @@ impl DialogContent {
     }
 }
 
-pub struct DialogContentBuild<H, B> {
+pub struct DialogContentBuild<B> {
     build: Option<B>,
     chrome: ChromeRefinement,
     layout: LayoutRefinement,
     show_close_button: bool,
     a11y_label: Option<Arc<str>>,
     test_id: Option<Arc<str>>,
-    _phantom: PhantomData<fn() -> H>,
 }
 
-impl<H: UiHost, B> DialogContentBuild<H, B>
+impl<B> DialogContentBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     pub fn a11y_label(mut self, label: impl Into<Arc<str>>) -> Self {
         self.a11y_label = Some(label.into());
@@ -1471,7 +1456,7 @@ where
     }
 
     #[track_caller]
-    pub fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let children = collect_built_dialog_children(
             cx,
             self.build.expect("expected dialog content build closure"),
@@ -1492,31 +1477,31 @@ where
     }
 }
 
-impl<H: UiHost, B> UiPatchTarget for DialogContentBuild<H, B>
+impl<B> UiPatchTarget for DialogContentBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     fn apply_ui_patch(self, patch: UiPatch) -> Self {
         self.refine_style(patch.chrome).refine_layout(patch.layout)
     }
 }
 
-impl<H: UiHost, B> UiSupportsChrome for DialogContentBuild<H, B> where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>)
+impl<B> UiSupportsChrome for DialogContentBuild<B> where
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>)
 {
 }
 
-impl<H: UiHost, B> UiSupportsLayout for DialogContentBuild<H, B> where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>)
+impl<B> UiSupportsLayout for DialogContentBuild<B> where
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>)
 {
 }
 
-impl<H: UiHost, B> IntoUiElement<H> for DialogContentBuild<H, B>
+impl<B> IntoUiElement for DialogContentBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     #[track_caller]
-    fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         DialogContentBuild::into_element(self, cx)
     }
 }
@@ -1586,11 +1571,7 @@ impl DialogClose {
     }
 
     #[track_caller]
-    pub fn build<H: UiHost>(
-        self,
-        cx: &mut ElementContext<'_, H>,
-        child: impl IntoUiElement<H>,
-    ) -> AnyElement {
+    pub fn build(self, cx: &mut ElementContext<'_>, child: impl IntoUiElement) -> AnyElement {
         let open = self.open.clone().unwrap_or_else(|| {
             inherited_dialog_open(cx).unwrap_or_else(|| {
                 panic!("DialogClose::from_scope() must be used while rendering Dialog content")
@@ -1600,11 +1581,10 @@ impl DialogClose {
         cx.pressable_add_on_activate_for(
             child.id,
             Arc::new(
-                move |host: &mut dyn fret_ui::action::UiActionHost,
-                      acx: fret_ui::action::ActionCx,
+                move |action_cx: &mut fret_ui::action::ActionCx<'_>,
                       _reason: fret_ui::action::ActivateReason| {
-                    let _ = host.models_mut().update(&open, |v| *v = false);
-                    host.request_redraw(acx.window);
+                    let _ = action_cx.update_model(&open, |v| *v = false);
+                    action_cx.request_redraw();
                 },
             ),
         );
@@ -1612,7 +1592,7 @@ impl DialogClose {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         cx.scope(|cx| {
             let theme = Theme::global(&*cx.app).snapshot();
 
@@ -1684,7 +1664,7 @@ impl DialogClose {
                     ..Default::default()
                 };
 
-                let children = move |cx: &mut ElementContext<'_, H>| {
+                let children = move |cx: &mut ElementContext<'_>| {
                     let opacity = if hovered || pressed { 1.0 } else { 0.7 };
                     let icon = decl_icon::icon_with(
                         cx,
@@ -1720,28 +1700,25 @@ impl DialogHeader {
         Self { children }
     }
 
-    pub fn build<H: UiHost, B>(build: B) -> DialogHeaderBuild<H, B>
+    pub fn build<B>(build: B) -> DialogHeaderBuild<B>
     where
-        B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+        B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
     {
-        DialogHeaderBuild {
-            build: Some(build),
-            _phantom: PhantomData,
-        }
+        DialogHeaderBuild { build: Some(build) }
     }
 
     #[track_caller]
-    pub fn with_children<H: UiHost>(
+    pub fn with_children(
         mut self,
-        cx: &mut ElementContext<'_, H>,
-        build: impl FnOnce(&mut ElementContext<'_, H>) -> Vec<AnyElement>,
+        cx: &mut ElementContext<'_>,
+        build: impl FnOnce(&mut ElementContext<'_>) -> Vec<AnyElement>,
     ) -> AnyElement {
         self.children = build(cx);
         self.into_element(cx)
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         use fret_ui_kit::declarative::ViewportQueryHysteresis;
 
         // Upstream shadcn uses Tailwind `sm:` to switch `text-center` -> `text-left`.
@@ -1821,17 +1798,16 @@ impl DialogHeader {
     }
 }
 
-pub struct DialogHeaderBuild<H, B> {
+pub struct DialogHeaderBuild<B> {
     build: Option<B>,
-    _phantom: PhantomData<fn() -> H>,
 }
 
-impl<H: UiHost, B> DialogHeaderBuild<H, B>
+impl<B> DialogHeaderBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     #[track_caller]
-    pub fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         DialogHeader::new(collect_built_dialog_children(
             cx,
             self.build.expect("expected dialog header build closure"),
@@ -1840,21 +1816,21 @@ where
     }
 }
 
-impl<H: UiHost, B> UiPatchTarget for DialogHeaderBuild<H, B>
+impl<B> UiPatchTarget for DialogHeaderBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     fn apply_ui_patch(self, _patch: UiPatch) -> Self {
         self
     }
 }
 
-impl<H: UiHost, B> IntoUiElement<H> for DialogHeaderBuild<H, B>
+impl<B> IntoUiElement for DialogHeaderBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     #[track_caller]
-    fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         DialogHeaderBuild::into_element(self, cx)
     }
 }
@@ -1871,28 +1847,25 @@ impl DialogFooter {
         Self { children }
     }
 
-    pub fn build<H: UiHost, B>(build: B) -> DialogFooterBuild<H, B>
+    pub fn build<B>(build: B) -> DialogFooterBuild<B>
     where
-        B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+        B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
     {
-        DialogFooterBuild {
-            build: Some(build),
-            _phantom: PhantomData,
-        }
+        DialogFooterBuild { build: Some(build) }
     }
 
     #[track_caller]
-    pub fn with_children<H: UiHost>(
+    pub fn with_children(
         mut self,
-        cx: &mut ElementContext<'_, H>,
-        build: impl FnOnce(&mut ElementContext<'_, H>) -> Vec<AnyElement>,
+        cx: &mut ElementContext<'_>,
+        build: impl FnOnce(&mut ElementContext<'_>) -> Vec<AnyElement>,
     ) -> AnyElement {
         self.children = build(cx);
         self.into_element(cx)
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         // Upstream shadcn uses Tailwind `sm:` (viewport breakpoint), so match it via viewport
         // queries (ADR 0232).
         let sm_breakpoint = fret_ui_kit::declarative::viewport_width_at_least(
@@ -1936,17 +1909,16 @@ impl DialogFooter {
     }
 }
 
-pub struct DialogFooterBuild<H, B> {
+pub struct DialogFooterBuild<B> {
     build: Option<B>,
-    _phantom: PhantomData<fn() -> H>,
 }
 
-impl<H: UiHost, B> DialogFooterBuild<H, B>
+impl<B> DialogFooterBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     #[track_caller]
-    pub fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         DialogFooter::new(collect_built_dialog_children(
             cx,
             self.build.expect("expected dialog footer build closure"),
@@ -1955,21 +1927,21 @@ where
     }
 }
 
-impl<H: UiHost, B> UiPatchTarget for DialogFooterBuild<H, B>
+impl<B> UiPatchTarget for DialogFooterBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     fn apply_ui_patch(self, _patch: UiPatch) -> Self {
         self
     }
 }
 
-impl<H: UiHost, B> IntoUiElement<H> for DialogFooterBuild<H, B>
+impl<B> IntoUiElement for DialogFooterBuild<B>
 where
-    B: FnOnce(&mut ElementContext<'_, H>, &mut Vec<AnyElement>),
+    B: FnOnce(&mut ElementContext<'_>, &mut Vec<AnyElement>),
 {
     #[track_caller]
-    fn into_element(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         DialogFooterBuild::into_element(self, cx)
     }
 }
@@ -2000,7 +1972,7 @@ impl DialogTitle {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).snapshot();
         let fg = theme
             .color_by_key("foreground")
@@ -2160,7 +2132,7 @@ impl DialogDescription {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).snapshot();
 
         let description = match self.content {
@@ -2202,14 +2174,14 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     use crate::test_support::render_overlay_frame;
-    use fret_app::App;
     use fret_core::{AppWindowId, PathCommand, Point, Rect, Size, SvgId, SvgService};
     use fret_core::{
         KeyCode, Modifiers, Px, TextBlobId, TextConstraints, TextMetrics, TextService,
     };
     use fret_core::{PathConstraints, PathId, PathMetrics, PathService, PathStyle};
-    use fret_runtime::Effect;
-    use fret_runtime::FrameId;
+    use fret_runtime::{
+        Application, BindingV1, Effect, FrameId, KeySpecV1, Keymap, KeymapFileV1, KeymapService,
+    };
     use fret_ui::UiTree;
     use fret_ui::element::PositionStyle;
     use fret_ui_kit::UiExt as _;
@@ -2230,7 +2202,7 @@ mod tests {
     #[test]
     fn dialog_trigger_build_push_ui_accepts_late_landed_child() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(200.0), Px(120.0)),
@@ -2250,8 +2222,8 @@ mod tests {
     }
 
     #[allow(dead_code)]
-    fn dialog_content_build_accepts_builder_first_sections<H: UiHost>(
-        cx: &mut ElementContext<'_, H>,
+    fn dialog_content_build_accepts_builder_first_sections(
+        cx: &mut ElementContext<'_>,
     ) -> AnyElement {
         DialogContent::build(|cx, out| {
             out.push_ui(
@@ -2276,7 +2248,7 @@ mod tests {
     #[test]
     fn dialog_content_build_accepts_builder_first_sections_surface() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(320.0), Px(200.0)),
@@ -2294,7 +2266,7 @@ mod tests {
     #[test]
     fn dialog_content_with_children_accepts_composable_sections_surface() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(320.0), Px(200.0)),
@@ -2322,7 +2294,7 @@ mod tests {
     #[test]
     fn dialog_new_controllable_uses_controlled_model_when_provided() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(200.0), Px(120.0)),
@@ -2339,7 +2311,7 @@ mod tests {
     #[test]
     fn dialog_new_controllable_applies_default_open() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(200.0), Px(120.0)),
@@ -2358,7 +2330,7 @@ mod tests {
 
     #[test]
     fn dialog_disable_pointer_dismissal_alias_maps_overlay_closable() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let open = app.models_mut().insert(false);
 
         let a = Dialog::new(open.clone()).disable_pointer_dismissal(true);
@@ -2424,7 +2396,7 @@ mod tests {
     #[test]
     fn dialog_title_children_patch_rich_text_with_title_typography() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(320.0), Px(140.0)),
@@ -2479,7 +2451,7 @@ mod tests {
     #[test]
     fn dialog_title_children_preserve_shared_text_role_contracts() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(320.0), Px(140.0)),
@@ -2514,7 +2486,7 @@ mod tests {
     #[test]
     fn dialog_description_children_scope_inherited_text_style() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(320.0), Px(120.0)),
@@ -2547,7 +2519,7 @@ mod tests {
     #[test]
     fn dialog_description_children_preserve_shared_text_role_contracts() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(320.0), Px(120.0)),
@@ -2578,7 +2550,7 @@ mod tests {
     #[test]
     fn dialog_description_scopes_inherited_text_style() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(320.0), Px(120.0)),
@@ -2611,7 +2583,7 @@ mod tests {
     #[test]
     fn dialog_header_defaults_to_w_full_without_padding() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(360.0), Px(200.0)),
@@ -2653,7 +2625,7 @@ mod tests {
     #[test]
     fn dialog_header_inner_stack_is_fill_width_for_wrapping_text() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(360.0), Px(200.0)),
@@ -2703,7 +2675,7 @@ mod tests {
     #[test]
     fn dialog_header_centers_text_below_sm_breakpoint() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(360.0), Px(200.0)),
@@ -2728,7 +2700,7 @@ mod tests {
     #[test]
     fn dialog_header_left_aligns_text_at_sm_breakpoint() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(800.0), Px(200.0)),
@@ -2750,8 +2722,8 @@ mod tests {
     }
 
     fn render_dialog_frame_with_footer(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn fret_core::UiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -2833,8 +2805,8 @@ mod tests {
     }
 
     fn render_dialog_frame_with_real_content(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn fret_core::UiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -2913,8 +2885,8 @@ mod tests {
     fn dialog_footer_stacks_on_base_viewport_and_rows_on_sm() {
         fn assert_footer_layout(bounds: Rect, expect_row: bool) {
             let window = AppWindowId::default();
-            let mut app = App::new();
-            let mut ui: UiTree<App> = UiTree::new();
+            let mut app = Application::new();
+            let mut ui: UiTree = UiTree::new();
             ui.set_window(window);
 
             let open = app.models_mut().insert(true);
@@ -2987,8 +2959,8 @@ mod tests {
     #[test]
     fn dialog_real_content_stays_within_panel_bounds_on_sm_viewport() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(true);
@@ -3129,8 +3101,8 @@ mod tests {
     #[test]
     fn dialog_into_element_parts_trigger_opens_on_activate() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let bounds = Rect::new(
@@ -3201,8 +3173,8 @@ mod tests {
     #[test]
     fn dialog_composition_trigger_accepts_late_landed_child() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let bounds = Rect::new(
@@ -3283,8 +3255,8 @@ mod tests {
     #[test]
     fn dialog_compose_content_with_supports_from_scope_close() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let bounds = Rect::new(
@@ -3335,7 +3307,7 @@ mod tests {
     )]
     fn dialog_close_from_scope_panics_outside_dialog_content() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(200.0), Px(120.0)),
@@ -3349,8 +3321,8 @@ mod tests {
     #[test]
     fn dialog_does_not_jump_on_first_open_frame_with_tall_content() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(false);
@@ -3365,7 +3337,7 @@ mod tests {
             Size::new(Px(800.0), Px(600.0)),
         );
 
-        let render_frame = |ui: &mut UiTree<App>, app: &mut App, services: &mut FakeServices| {
+        let render_frame = |ui: &mut UiTree, app: &mut Application, services: &mut FakeServices| {
             OverlayController::begin_frame(app, window);
 
             let trigger_id = trigger_id.clone();
@@ -3494,8 +3466,8 @@ mod tests {
     }
 
     fn render_dialog_frame(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn fret_core::UiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -3574,8 +3546,8 @@ mod tests {
     }
 
     fn render_dialog_frame_with_auto_focus_hooks(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn fret_core::UiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -3658,8 +3630,8 @@ mod tests {
     }
 
     fn render_dialog_frame_with_open_auto_focus_redirect_target(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn fret_core::UiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -3755,8 +3727,8 @@ mod tests {
     }
 
     fn render_dialog_frame_with_underlay(
-        ui: &mut UiTree<App>,
-        app: &mut App,
+        ui: &mut UiTree,
+        app: &mut Application,
         services: &mut dyn fret_core::UiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -3836,7 +3808,7 @@ mod tests {
         ui.layout_all(app, services, bounds, 1.0);
     }
 
-    fn apply_command_effects(ui: &mut UiTree<App>, app: &mut App, services: &mut FakeServices) {
+    fn apply_command_effects(ui: &mut UiTree, app: &mut Application, services: &mut FakeServices) {
         let effects = app.flush_effects();
         for effect in effects {
             let Effect::Command { window: _, command } = effect else {
@@ -3849,8 +3821,8 @@ mod tests {
     #[test]
     fn dialog_overlay_click_closes_when_overlay_closable() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(false);
@@ -4004,8 +3976,8 @@ mod tests {
     #[test]
     fn dialog_overlay_click_does_not_close_when_not_overlay_closable() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(true);
@@ -4065,8 +4037,8 @@ mod tests {
     #[test]
     fn dialog_close_transition_keeps_modal_barrier_blocking_underlay() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(false);
@@ -4231,8 +4203,8 @@ mod tests {
     #[test]
     fn dialog_close_transition_restores_trigger_focus_while_barrier_blocks_underlay_pointer() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(false);
@@ -4250,8 +4222,8 @@ mod tests {
         let mut services = FakeServices;
 
         fn render_frame(
-            ui: &mut UiTree<App>,
-            app: &mut App,
+            ui: &mut UiTree,
+            app: &mut Application,
             services: &mut dyn fret_core::UiServices,
             window: AppWindowId,
             bounds: Rect,
@@ -4453,8 +4425,8 @@ mod tests {
     #[test]
     fn dialog_close_transition_on_close_auto_focus_can_prevent_default_and_restore_focus() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(false);
@@ -4466,13 +4438,13 @@ mod tests {
 
         let calls = Arc::new(AtomicUsize::new(0));
         let calls_for_handler = calls.clone();
-        let handler: OnCloseAutoFocus = Arc::new(move |host, _action_cx, req| {
+        let handler: OnCloseAutoFocus = Arc::new(move |focus_cx, req| {
             calls_for_handler.fetch_add(1, Ordering::SeqCst);
             let trigger = *trigger_id_for_handler
                 .lock()
                 .unwrap_or_else(|e| e.into_inner());
             if let Some(trigger) = trigger {
-                host.request_focus(trigger);
+                focus_cx.request_focus(trigger);
             }
             req.prevent_default();
         });
@@ -4489,8 +4461,8 @@ mod tests {
         );
 
         fn render_frame(
-            ui: &mut UiTree<App>,
-            app: &mut App,
+            ui: &mut UiTree,
+            app: &mut Application,
             services: &mut dyn fret_core::UiServices,
             window: AppWindowId,
             bounds: Rect,
@@ -4710,8 +4682,8 @@ mod tests {
     #[test]
     fn dialog_escape_closes() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(true);
@@ -4754,8 +4726,8 @@ mod tests {
     #[test]
     fn dialog_escape_closes_by_default_when_handler_allows() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(true);
@@ -4764,7 +4736,7 @@ mod tests {
             Cell<Option<fret_ui_kit::primitives::dismissable_layer::DismissReason>>,
         > = Rc::new(Cell::new(None));
         let dismiss_reason_cell = dismiss_reason.clone();
-        let handler: OnDismissRequest = Arc::new(move |_host, _cx, req| {
+        let handler: OnDismissRequest = Arc::new(move |_action_cx, req| {
             dismiss_reason_cell.set(Some(req.reason));
         });
 
@@ -4841,8 +4813,8 @@ mod tests {
     #[test]
     fn dialog_escape_can_be_intercepted() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(true);
@@ -4851,7 +4823,7 @@ mod tests {
             Cell<Option<fret_ui_kit::primitives::dismissable_layer::DismissReason>>,
         > = Rc::new(Cell::new(None));
         let dismiss_reason_cell = dismiss_reason.clone();
-        let handler: OnDismissRequest = Arc::new(move |_host, _cx, req| {
+        let handler: OnDismissRequest = Arc::new(move |_action_cx, req| {
             dismiss_reason_cell.set(Some(req.reason));
             req.prevent_default();
         });
@@ -4929,8 +4901,8 @@ mod tests {
     #[test]
     fn dialog_overlay_click_can_be_intercepted() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(true);
@@ -4940,7 +4912,7 @@ mod tests {
             Cell<Option<fret_ui_kit::primitives::dismissable_layer::DismissReason>>,
         > = Rc::new(Cell::new(None));
         let dismiss_reason_cell = dismiss_reason.clone();
-        let handler: OnDismissRequest = Arc::new(move |_host, _cx, req| {
+        let handler: OnDismissRequest = Arc::new(move |_action_cx, req| {
             dismiss_reason_cell.set(Some(req.reason));
             req.prevent_default();
         });
@@ -5076,8 +5048,8 @@ mod tests {
     #[test]
     fn dialog_focuses_first_focusable_on_open_and_restores_trigger_on_close() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(false);
@@ -5198,8 +5170,8 @@ mod tests {
     #[test]
     fn dialog_open_auto_focus_can_be_prevented() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(false);
@@ -5212,7 +5184,7 @@ mod tests {
 
         let calls = Arc::new(AtomicUsize::new(0));
         let calls_for_handler = calls.clone();
-        let handler: OnOpenAutoFocus = Arc::new(move |_host, _action_cx, req| {
+        let handler: OnOpenAutoFocus = Arc::new(move |_focus_cx, req| {
             calls_for_handler.fetch_add(1, Ordering::SeqCst);
             req.prevent_default();
         });
@@ -5288,8 +5260,8 @@ mod tests {
     #[test]
     fn dialog_open_auto_focus_can_be_redirected() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(false);
@@ -5303,13 +5275,13 @@ mod tests {
 
         let calls = Arc::new(AtomicUsize::new(0));
         let calls_for_handler = calls.clone();
-        let handler: OnOpenAutoFocus = Arc::new(move |host, _action_cx, req| {
+        let handler: OnOpenAutoFocus = Arc::new(move |focus_cx, req| {
             calls_for_handler.fetch_add(1, Ordering::SeqCst);
             let id = *redirect_focus_id_for_handler
                 .lock()
                 .unwrap_or_else(|e| e.into_inner());
             if let Some(id) = id {
-                host.request_focus(id);
+                focus_cx.request_focus(id);
             }
             req.prevent_default();
         });
@@ -5386,8 +5358,8 @@ mod tests {
     #[test]
     fn dialog_open_auto_focus_redirect_to_trigger_is_clamped_to_modal_layer() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(false);
@@ -5404,13 +5376,13 @@ mod tests {
         let target_id_cell: Arc<Mutex<Option<fret_ui::elements::GlobalElementId>>> =
             Arc::new(Mutex::new(None));
         let target_id_for_handler = target_id_cell.clone();
-        let handler: OnOpenAutoFocus = Arc::new(move |host, _action_cx, req| {
+        let handler: OnOpenAutoFocus = Arc::new(move |focus_cx, req| {
             calls_for_handler.fetch_add(1, Ordering::SeqCst);
             let id = *target_id_for_handler
                 .lock()
                 .unwrap_or_else(|e| e.into_inner());
             if let Some(id) = id {
-                host.request_focus(id);
+                focus_cx.request_focus(id);
             }
             req.prevent_default();
         });
@@ -5487,8 +5459,8 @@ mod tests {
     #[test]
     fn dialog_close_auto_focus_can_be_prevented_and_redirected() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(true);
@@ -5507,13 +5479,13 @@ mod tests {
 
         let calls = Arc::new(AtomicUsize::new(0));
         let calls_for_handler = calls.clone();
-        let handler: OnCloseAutoFocus = Arc::new(move |host, _action_cx, req| {
+        let handler: OnCloseAutoFocus = Arc::new(move |focus_cx, req| {
             calls_for_handler.fetch_add(1, Ordering::SeqCst);
             let id = *underlay_id_for_handler
                 .lock()
                 .unwrap_or_else(|e| e.into_inner());
             if let Some(id) = id {
-                host.request_focus(id);
+                focus_cx.request_focus(id);
             }
             req.prevent_default();
         });
@@ -5721,8 +5693,8 @@ mod tests {
     #[test]
     fn dialog_close_button_closes_and_restores_trigger_focus() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(false);
@@ -5863,8 +5835,8 @@ mod tests {
     #[test]
     fn dialog_handle_detached_trigger_restores_focus_to_activated_trigger() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
         let bounds = Rect::new(
@@ -5874,8 +5846,8 @@ mod tests {
         let close_id = Rc::new(Cell::new(None::<fret_ui::elements::GlobalElementId>));
         let handle_open = Rc::new(std::cell::RefCell::new(None::<Model<bool>>));
 
-        let render_frame = |ui: &mut UiTree<App>,
-                            app: &mut App,
+        let render_frame = |ui: &mut UiTree,
+                            app: &mut Application,
                             services: &mut dyn fret_core::UiServices,
                             frame: u64| {
             app.set_frame_id(FrameId(frame));
@@ -5999,8 +5971,8 @@ mod tests {
     #[test]
     fn dialog_content_default_close_button_closes() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(false);
@@ -6010,8 +5982,8 @@ mod tests {
             Size::new(Px(800.0), Px(600.0)),
         );
 
-        let render = |ui: &mut UiTree<App>,
-                      app: &mut App,
+        let render = |ui: &mut UiTree,
+                      app: &mut Application,
                       services: &mut dyn fret_core::UiServices,
                       show_close_button: bool| {
             OverlayController::begin_frame(app, window);
@@ -6156,8 +6128,8 @@ mod tests {
     #[test]
     fn dialog_children_builder_opens_and_closes_with_default_close_button() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(false);
@@ -6168,7 +6140,7 @@ mod tests {
         );
 
         let render =
-            |ui: &mut UiTree<App>, app: &mut App, services: &mut dyn fret_core::UiServices| {
+            |ui: &mut UiTree, app: &mut Application, services: &mut dyn fret_core::UiServices| {
                 OverlayController::begin_frame(app, window);
                 let mut trigger_id: Option<fret_ui::elements::GlobalElementId> = None;
                 let root = fret_ui::declarative::render_root(
@@ -6309,8 +6281,8 @@ mod tests {
     #[test]
     fn dialog_content_show_close_button_false_hides_default_close() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(true);
@@ -6359,8 +6331,39 @@ mod tests {
     #[test]
     fn dialog_tab_traversal_wraps_within_modal_layer() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        app.provide_resource(
+            app.app_scope(),
+            fret_runtime::ui_resources::KEYMAP,
+            KeymapService {
+                keymap: Keymap::from_v1(KeymapFileV1 {
+                    keymap_version: 1,
+                    bindings: vec![
+                        BindingV1 {
+                            command: Some("focus.next".into()),
+                            platform: None,
+                            when: None,
+                            keys: KeySpecV1 {
+                                mods: vec![],
+                                key: "Tab".into(),
+                            },
+                        },
+                        BindingV1 {
+                            command: Some("focus.previous".into()),
+                            platform: None,
+                            when: None,
+                            keys: KeySpecV1 {
+                                mods: vec!["shift".into()],
+                                key: "Tab".into(),
+                            },
+                        },
+                    ],
+                })
+                .expect("valid focus traversal keymap"),
+            },
+        )
+        .expect("provide focus traversal keymap");
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(false);
@@ -6642,8 +6645,8 @@ mod tests {
     #[test]
     fn dialog_content_exposes_labelled_by_and_described_by_relations() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let open = app.models_mut().insert(false);
@@ -6654,7 +6657,7 @@ mod tests {
         );
 
         let render_frame =
-            |ui: &mut UiTree<App>, app: &mut App, services: &mut dyn fret_core::UiServices| {
+            |ui: &mut UiTree, app: &mut Application, services: &mut dyn fret_core::UiServices| {
                 OverlayController::begin_frame(app, window);
 
                 let mut trigger_id: Option<fret_ui::elements::GlobalElementId> = None;

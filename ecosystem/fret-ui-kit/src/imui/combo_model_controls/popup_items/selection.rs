@@ -1,11 +1,9 @@
 use std::sync::Arc;
 
-use fret_ui::UiHost;
-
 use super::ComboModelItemsInput;
 use crate::imui::UiWriterImUiFacadeExt;
 
-pub(super) fn commit_combo_model_item_selection<H: UiHost, W: UiWriterImUiFacadeExt<H> + ?Sized>(
+pub(super) fn commit_combo_model_item_selection<H, W: UiWriterImUiFacadeExt<H> + ?Sized>(
     ui: &mut W,
     input: &ComboModelItemsInput<'_>,
     item: &Arc<str>,

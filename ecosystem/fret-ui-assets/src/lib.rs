@@ -29,6 +29,8 @@ pub mod svg_asset_cache;
 pub mod svg_asset_state;
 pub mod ui_assets;
 
+mod resources;
+
 #[cfg(feature = "ui")]
 pub mod ui;
 
@@ -68,7 +70,7 @@ mod surface_policy_tests {
         assert!(!public_surface.contains("pub fn configure_caches_with_budgets("));
         assert!(!public_surface.contains("pub fn configure_caches_with_ui_services("));
         assert!(!public_surface.contains("pub fn configure_caches_with_ui_services_and_budgets("));
-        assert!(APP_RS.contains("pub fn configure_caches(app: &mut fret_app::App)"));
+        assert!(APP_RS.contains("pub fn configure_caches(app: &mut Application)"));
         assert!(APP_RS.contains("pub fn configure_caches_with_budgets("));
         assert!(!APP_RS.contains("configure_caches_with_ui_services"));
         assert!(ADVANCED_RS.contains("pub fn configure_caches_with_ui_services("));
@@ -89,9 +91,9 @@ mod surface_policy_tests {
 
     #[test]
     fn cache_setup_surface_keeps_only_explicit_configuration_names() {
-        assert!(APP_RS.contains("pub fn configure_caches(app: &mut fret_app::App)"));
+        assert!(APP_RS.contains("pub fn configure_caches(app: &mut Application)"));
         assert!(APP_RS.contains("pub fn configure_caches_with_budgets("));
-        assert!(!APP_RS.contains("pub fn install(app: &mut fret_app::App)"));
+        assert!(!APP_RS.contains("pub fn install(app: &mut Application)"));
         assert!(!APP_RS.contains("pub fn install_with_budgets("));
 
         assert!(ADVANCED_RS.contains("pub fn configure_caches_with_ui_services("));
@@ -115,16 +117,11 @@ mod surface_policy_tests {
         assert!(!public_surface.contains("pub fn use_rgba8_image_state_in("));
         assert!(!public_surface.contains("pub fn image_stats_in("));
         assert!(!public_surface.contains("pub fn svg_stats_in("));
-        assert!(UI_RS.contains("pub fn use_rgba8_image_state_in<'a, H: UiHost + 'a, Cx>("));
-        assert!(UI_RS.contains("pub fn use_image_source_state_in<'a, H: UiHost + 'a, Cx>("));
-        assert!(UI_RS.contains(
-            "pub fn use_image_source_state_from_asset_request_in<'a, H: UiHost + 'a, Cx>("
-        ));
-        assert!(
-            UI_RS
-                .contains("pub fn svg_source_state_from_asset_request_in<'a, H: UiHost + 'a, Cx>(")
-        );
-        assert!(UI_RS.contains("pub fn image_stats_in<'a, H: UiHost + 'a, Cx>("));
-        assert!(UI_RS.contains("pub fn svg_stats_in<'a, H: UiHost + 'a, Cx>("));
+        assert!(UI_RS.contains("pub fn use_rgba8_image_state_in<'a, Cx>("));
+        assert!(UI_RS.contains("pub fn use_image_source_state_in<'a, Cx>("));
+        assert!(UI_RS.contains("pub fn use_image_source_state_from_asset_request_in<'a, Cx>("));
+        assert!(UI_RS.contains("pub fn svg_source_state_from_asset_request_in<'a, Cx>("));
+        assert!(UI_RS.contains("pub fn image_stats_in<'a, Cx>("));
+        assert!(UI_RS.contains("pub fn svg_stats_in<'a, Cx>("));
     }
 }

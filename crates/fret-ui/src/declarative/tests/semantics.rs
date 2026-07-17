@@ -3,7 +3,7 @@ use super::*;
 #[test]
 fn declarative_text_sets_semantics_label() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -42,7 +42,7 @@ fn declarative_text_sets_semantics_label() {
 #[test]
 fn declarative_styled_text_sets_semantics_label() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -87,7 +87,7 @@ fn declarative_styled_text_sets_semantics_label() {
 #[test]
 fn selectable_text_emits_inline_link_spans_in_semantics_snapshot() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -159,7 +159,7 @@ fn declarative_text_input_region_answers_platform_text_input_queries_in_utf16() 
     let mut app = TestHost::new();
     app.set_global(fret_runtime::PlatformCapabilities::default());
 
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -280,9 +280,9 @@ fn declarative_text_input_region_answers_platform_text_input_queries_in_utf16() 
 }
 
 #[test]
-fn pressable_slider_exposes_stepper_actions_when_numeric_metadata_is_present() {
+fn pressable_slider_numeric_metadata_does_not_advertise_unbound_actions() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -338,11 +338,9 @@ fn pressable_slider_exposes_stepper_actions_when_numeric_metadata_is_present() {
         })
         .expect("expected a Slider semantics node");
 
-    assert!(node.actions.increment, "expected Increment to be exposed");
-    assert!(node.actions.decrement, "expected Decrement to be exposed");
     assert!(
-        node.actions.set_value,
-        "expected SetValue to be gated on for slider with numeric metadata"
+        !node.actions.increment && !node.actions.decrement && !node.actions.set_value,
+        "numeric metadata must not advertise operations without direct bindings"
     );
     assert!(
         !node.actions.invoke,
@@ -357,9 +355,9 @@ fn pressable_slider_exposes_stepper_actions_when_numeric_metadata_is_present() {
 }
 
 #[test]
-fn pressable_spin_button_exposes_stepper_actions_when_numeric_metadata_is_present() {
+fn pressable_spin_button_numeric_metadata_does_not_advertise_unbound_actions() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -415,11 +413,9 @@ fn pressable_spin_button_exposes_stepper_actions_when_numeric_metadata_is_presen
         })
         .expect("expected a SpinButton semantics node");
 
-    assert!(node.actions.increment, "expected Increment to be exposed");
-    assert!(node.actions.decrement, "expected Decrement to be exposed");
     assert!(
-        node.actions.set_value,
-        "expected SetValue to be gated on for spin button with numeric metadata"
+        !node.actions.increment && !node.actions.decrement && !node.actions.set_value,
+        "numeric metadata must not advertise operations without direct bindings"
     );
     assert!(
         !node.actions.invoke,
@@ -436,7 +432,7 @@ fn pressable_spin_button_exposes_stepper_actions_when_numeric_metadata_is_presen
 #[test]
 fn pressable_semantics_exposes_label_and_value_separately() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -489,7 +485,7 @@ fn pressable_semantics_exposes_label_and_value_separately() {
 #[test]
 fn declarative_pressable_a11y_relation_changes_refresh_semantics_snapshot() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -500,7 +496,7 @@ fn declarative_pressable_a11y_relation_changes_refresh_semantics_snapshot() {
     let mut services = FakeTextService::default();
 
     fn render(
-        ui: &mut UiTree<TestHost>,
+        ui: &mut UiTree,
         app: &mut TestHost,
         services: &mut dyn fret_core::UiServices,
         window: AppWindowId,
@@ -569,7 +565,7 @@ fn declarative_pressable_a11y_relation_changes_refresh_semantics_snapshot() {
 #[test]
 fn declarative_scrollbar_emits_role_and_scroll_metadata() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -631,12 +627,59 @@ fn declarative_scrollbar_emits_role_and_scroll_metadata() {
 }
 
 #[test]
+fn declarative_scroll_with_zero_range_does_not_advertise_scroll_action() {
+    let mut app = TestHost::new();
+    let mut ui = UiTree::new();
+    let window = AppWindowId::default();
+    ui.set_window(window);
+    let bounds = Rect::new(
+        fret_core::Point::new(Px(0.0), Px(0.0)),
+        Size::new(Px(240.0), Px(160.0)),
+    );
+    let mut services = FakeTextService::default();
+    let handle = crate::scroll::ScrollHandle::default();
+
+    let root = render_root(
+        &mut ui,
+        &mut app,
+        &mut services,
+        window,
+        bounds,
+        "a11y-zero-range-scroll",
+        |cx| {
+            let mut props = crate::element::ScrollProps::default();
+            props.layout.size.width = Length::Px(Px(100.0));
+            props.layout.size.height = Length::Px(Px(100.0));
+            props.scroll_handle = Some(handle.clone());
+            props.known_content_size = Some(Size::new(Px(100.0), Px(100.0)));
+            vec![cx.scroll(props, |_cx| Vec::new())]
+        },
+    );
+    ui.set_root(root);
+    ui.request_semantics_snapshot();
+    ui.layout_all(&mut app, &mut services, bounds, 1.0);
+
+    assert_eq!(handle.max_offset().y, Px(0.0));
+    let viewport = ui
+        .semantics_snapshot()
+        .expect("semantics snapshot")
+        .nodes
+        .iter()
+        .find(|node| node.role == fret_core::SemanticsRole::Viewport)
+        .expect("scroll viewport semantics node");
+    assert!(
+        !viewport.actions.scroll_by,
+        "a zero-range viewport must not promise a scroll operation"
+    );
+}
+
+#[test]
 fn declarative_text_input_region_utf16_queries_are_deterministic_for_mixed_scripts_and_surrogates()
 {
     let mut app = TestHost::new();
     app.set_global(fret_runtime::PlatformCapabilities::default());
 
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -788,7 +831,7 @@ fn declarative_text_input_region_platform_query_hook_can_answer_bounds_and_index
     let mut app = TestHost::new();
     app.set_global(fret_runtime::PlatformCapabilities::default());
 
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -816,24 +859,24 @@ fn declarative_text_input_region_platform_query_hook_can_answer_bounds_and_index
 
             let region = cx.text_input_region(props, |cx| {
                 cx.text_input_region_on_platform_text_input_query(std::sync::Arc::new(
-                    move |_host, _action_cx, _services, _bounds, _scale_factor, _props, query| {
-                        match query {
-                            fret_runtime::PlatformTextInputQuery::BoundsForRange { .. } => {
-                                Some(fret_runtime::PlatformTextInputQueryResult::Bounds(Some(
-                                    Rect::new(
-                                        Point::new(Px(10.0), Px(20.0)),
-                                        Size::new(Px(1.0), Px(12.0)),
-                                    ),
-                                )))
-                            }
-                            fret_runtime::PlatformTextInputQuery::CharacterIndexForPoint {
-                                point,
-                            } => {
-                                let idx = if point.x.0 < 0.0 { 0 } else { 1 };
-                                Some(fret_runtime::PlatformTextInputQueryResult::Index(Some(idx)))
-                            }
-                            _ => None,
+                    move |query_cx, query| match query {
+                        fret_runtime::PlatformTextInputQuery::BoundsForRange { .. } => Some(
+                            fret_runtime::PlatformTextInputQueryResult::Bounds(Some(Rect::new(
+                                Point::new(
+                                    Px(query_cx.bounds().origin.x.0 + 10.0),
+                                    Px(query_cx.bounds().origin.y.0 + 20.0),
+                                ),
+                                Size::new(Px(1.0), Px(12.0 * query_cx.scale_factor())),
+                            ))),
+                        ),
+                        fret_runtime::PlatformTextInputQuery::CharacterIndexForPoint { point } => {
+                            assert_eq!(query_cx.window(), window);
+                            assert_eq!(query_cx.props().a11y_value.as_deref(), Some("abc"));
+                            let _ = (query_cx.target(), query_cx.node());
+                            let idx = if point.x.0 < 0.0 { 0 } else { 1 };
+                            Some(fret_runtime::PlatformTextInputQueryResult::Index(Some(idx)))
                         }
+                        _ => None,
                     },
                 ));
                 Vec::<AnyElement>::new()
@@ -885,7 +928,7 @@ fn declarative_text_input_region_platform_replace_hook_can_handle_replace_text()
     let mut app = TestHost::new();
     app.set_global(fret_runtime::PlatformCapabilities::default());
 
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -919,19 +962,13 @@ fn declarative_text_input_region_platform_replace_hook_can_handle_replace_text()
             let called = called.clone();
             let region = cx.text_input_region(props, |cx| {
                 cx.text_input_region_on_platform_text_input_replace_text_in_range_utf16(
-                    std::sync::Arc::new(
-                        move |_host,
-                              _action_cx,
-                              _services,
-                              _bounds,
-                              _scale_factor,
-                              _props,
-                              range,
-                              text| {
-                            called.borrow_mut().push((range, text.to_string()));
-                            true
-                        },
-                    ),
+                    std::sync::Arc::new(move |edit_cx, range, text| {
+                        assert_eq!(edit_cx.window(), window);
+                        assert_eq!(edit_cx.props().a11y_value.as_deref(), Some("abc"));
+                        let _ = (edit_cx.target(), edit_cx.bounds(), edit_cx.scale_factor());
+                        called.borrow_mut().push((range, text.to_string()));
+                        true
+                    }),
                 );
                 Vec::<AnyElement>::new()
             });
@@ -965,7 +1002,7 @@ fn declarative_text_input_region_platform_replace_hook_can_handle_replace_and_ma
     let mut app = TestHost::new();
     app.set_global(fret_runtime::PlatformCapabilities::default());
 
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -1001,23 +1038,15 @@ fn declarative_text_input_region_platform_replace_hook_can_handle_replace_and_ma
             let called = called.clone();
             let region = cx.text_input_region(props, |cx| {
                 cx.text_input_region_on_platform_text_input_replace_and_mark_text_in_range_utf16(
-                    std::sync::Arc::new(
-                        move |_host,
-                              _action_cx,
-                              _services,
-                              _bounds,
-                              _scale_factor,
-                              _props,
-                              range,
-                              text,
-                              marked,
-                              selected| {
-                            called
-                                .borrow_mut()
-                                .push((range, text.to_string(), marked, selected));
-                            true
-                        },
-                    ),
+                    std::sync::Arc::new(move |edit_cx, range, text, marked, selected| {
+                        assert_eq!(edit_cx.window(), window);
+                        assert_eq!(edit_cx.props().a11y_value.as_deref(), Some("abc"));
+                        let _ = (edit_cx.target(), edit_cx.bounds(), edit_cx.scale_factor());
+                        called
+                            .borrow_mut()
+                            .push((range, text.to_string(), marked, selected));
+                        true
+                    }),
                 );
                 Vec::<AnyElement>::new()
             });
@@ -1056,7 +1085,7 @@ fn declarative_text_input_region_platform_replace_hook_can_handle_replace_and_ma
 #[test]
 fn declarative_attach_semantics_overrides_role_label_and_sets_test_id() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -1103,7 +1132,7 @@ fn declarative_attach_semantics_overrides_role_label_and_sets_test_id() {
 #[test]
 fn declarative_attach_semantics_on_plain_container_survives_hook_gate() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -1160,7 +1189,7 @@ fn declarative_attach_semantics_on_plain_container_survives_hook_gate() {
 #[test]
 fn declarative_plain_container_keeps_snapshot_node_without_semantics_hook() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -1211,7 +1240,7 @@ fn declarative_plain_container_keeps_snapshot_node_without_semantics_hook() {
 #[test]
 fn declarative_attach_semantics_can_override_state_and_relations() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -1283,7 +1312,7 @@ fn declarative_attach_semantics_can_override_state_and_relations() {
 #[test]
 fn declarative_attach_semantics_can_stamp_collection_metadata() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -1351,7 +1380,7 @@ fn declarative_attach_semantics_can_stamp_collection_metadata() {
 #[test]
 fn declarative_text_input_sets_semantics_label() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -1393,7 +1422,7 @@ fn declarative_text_input_sets_semantics_label() {
 #[test]
 fn declarative_text_input_respects_a11y_role_override_and_expanded() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -1441,7 +1470,7 @@ fn declarative_text_input_respects_a11y_role_override_and_expanded() {
 #[test]
 fn declarative_text_input_region_publishes_text_field_semantics_and_ranges_when_focused() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -1519,7 +1548,7 @@ fn declarative_text_input_region_publishes_text_field_semantics_and_ranges_when_
 #[test]
 fn declarative_text_area_updates_model_on_text_input() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -1565,7 +1594,7 @@ fn declarative_text_area_updates_model_on_text_input() {
 #[test]
 fn declarative_semantics_can_be_focusable_and_receive_key_hooks() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -1599,11 +1628,11 @@ fn declarative_semantics_can_be_focusable_and_receive_key_hooks() {
                     let invoked = invoked.clone();
                     cx.key_on_key_down_for(
                         id,
-                        Arc::new(move |host, _cx, down| {
+                        Arc::new(move |action_cx, down| {
                             if down.repeat || down.key != fret_core::KeyCode::ArrowDown {
                                 return false;
                             }
-                            let _ = host.models_mut().update(&invoked, |v: &mut u32| *v += 1);
+                            let _ = action_cx.update_model(&invoked, |v: &mut u32| *v += 1);
                             true
                         }),
                     );
@@ -1648,7 +1677,7 @@ fn declarative_semantics_can_be_focusable_and_receive_key_hooks() {
 #[test]
 fn declarative_pressable_focusable_controls_focus_traversal() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -1716,7 +1745,7 @@ fn declarative_pressable_focusable_controls_focus_traversal() {
 #[test]
 fn declarative_pressable_current_focus_preserves_semantics_focus_action_outside_tab_order() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -1815,7 +1844,7 @@ fn declarative_pressable_current_focus_preserves_semantics_focus_action_outside_
 #[test]
 fn declarative_semantics_focusable_controls_focus_traversal() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);

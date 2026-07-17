@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use fret_core::{AppWindowId, DockNodeId, PanelKey, Px, Size};
-use fret_ui::{ThemeSnapshot, UiHost};
+use fret_ui::ThemeSnapshot;
 
 use super::super::host_frame::DockSpaceLayoutSnapshot;
 use super::super::manager::DockManager;
@@ -59,8 +59,8 @@ impl DeclarativeFramePaintState {
     }
 }
 
-pub(super) fn prepare_declarative_frame_paint_state<H: UiHost>(
-    app: &H,
+pub(super) fn prepare_declarative_frame_paint_state(
+    app: &fret_runtime::Application,
     window: AppWindowId,
     theme: ThemeSnapshot,
     snapshot: &DockSpaceLayoutSnapshot,

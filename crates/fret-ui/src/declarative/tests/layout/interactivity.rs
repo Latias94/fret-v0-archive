@@ -3,7 +3,7 @@ use super::*;
 #[test]
 fn hover_region_reports_hovered_even_when_child_is_pressable() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -14,7 +14,7 @@ fn hover_region_reports_hovered_even_when_child_is_pressable() {
     );
     let mut text = FakeTextService::default();
 
-    fn build_root(cx: &mut ElementContext<'_, TestHost>) -> Vec<AnyElement> {
+    fn build_root(cx: &mut ElementContext<'_>) -> Vec<AnyElement> {
         vec![cx.hover_region(
             crate::element::HoverRegionProps::default(),
             |cx, hovered| {
@@ -87,7 +87,7 @@ fn hover_region_reports_hovered_even_when_child_is_pressable() {
 #[test]
 fn hover_region_is_resilient_to_stale_parent_pointers_during_hover_updates() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -98,7 +98,7 @@ fn hover_region_is_resilient_to_stale_parent_pointers_during_hover_updates() {
     );
     let mut text = FakeTextService::default();
 
-    fn build_root(cx: &mut ElementContext<'_, TestHost>) -> Vec<AnyElement> {
+    fn build_root(cx: &mut ElementContext<'_>) -> Vec<AnyElement> {
         vec![cx.hover_region(
             crate::element::HoverRegionProps::default(),
             |cx, hovered| {
@@ -174,7 +174,7 @@ fn hover_region_marks_view_cache_root_dirty_on_hover_edges() {
     use std::sync::atomic::{AtomicBool, Ordering};
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -190,7 +190,7 @@ fn hover_region_marks_view_cache_root_dirty_on_hover_edges() {
 
     fn build_root(
         observed_hovered: Arc<AtomicBool>,
-    ) -> impl FnOnce(&mut ElementContext<'_, TestHost>) -> Vec<AnyElement> {
+    ) -> impl FnOnce(&mut ElementContext<'_>) -> Vec<AnyElement> {
         move |cx| {
             vec![
                 cx.view_cache(crate::element::ViewCacheProps::default(), move |cx| {
@@ -295,7 +295,7 @@ fn pressable_hover_marks_view_cache_root_dirty_on_hover_edges() {
     use std::sync::atomic::{AtomicBool, Ordering};
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -311,7 +311,7 @@ fn pressable_hover_marks_view_cache_root_dirty_on_hover_edges() {
 
     fn build_root(
         observed_hovered: Arc<AtomicBool>,
-    ) -> impl FnOnce(&mut ElementContext<'_, TestHost>) -> Vec<AnyElement> {
+    ) -> impl FnOnce(&mut ElementContext<'_>) -> Vec<AnyElement> {
         move |cx| {
             vec![
                 cx.view_cache(crate::element::ViewCacheProps::default(), move |cx| {
@@ -406,7 +406,7 @@ fn pressable_hover_marks_view_cache_root_dirty_on_hover_edges() {
 #[test]
 fn pressable_keyboard_activation_dispatches_click_command() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -430,8 +430,8 @@ fn pressable_keyboard_activation_dispatches_click_command() {
             vec![
                 cx.pressable(crate::element::PressableProps::default(), |cx, _state| {
                     let cmd = cmd.clone();
-                    cx.pressable_on_activate(Arc::new(move |host, acx, _reason| {
-                        host.dispatch_command(Some(acx.window), cmd.clone());
+                    cx.pressable_on_activate(Arc::new(move |action_cx, reason| {
+                        action_cx.dispatch_command(cmd.clone(), reason);
                     }));
                     vec![cx.text("ok")]
                 }),
@@ -475,7 +475,7 @@ fn pressable_keyboard_activation_dispatches_click_command() {
 #[test]
 fn attach_semantics_is_layout_transparent_for_flex_items() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -485,7 +485,7 @@ fn attach_semantics_is_layout_transparent_for_flex_items() {
     );
     let mut text = FakeTextService::default();
 
-    fn build_row(cx: &mut ElementContext<'_, TestHost>, decorate: bool) -> Vec<AnyElement> {
+    fn build_row(cx: &mut ElementContext<'_>, decorate: bool) -> Vec<AnyElement> {
         let mut row = crate::element::FlexProps::default();
         row.layout.size.width = crate::element::Length::Fill;
         row.layout.size.height = crate::element::Length::Fill;
@@ -569,7 +569,7 @@ fn attach_semantics_is_layout_transparent_for_flex_items() {
 #[test]
 fn overflow_clip_allows_flex_item_to_shrink_without_min_w_0() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -579,7 +579,7 @@ fn overflow_clip_allows_flex_item_to_shrink_without_min_w_0() {
     );
     let mut text = FakeTextService::default();
 
-    fn build_row(cx: &mut ElementContext<'_, TestHost>, clip: bool) -> Vec<AnyElement> {
+    fn build_row(cx: &mut ElementContext<'_>, clip: bool) -> Vec<AnyElement> {
         let mut row = crate::element::FlexProps::default();
         row.layout.size.width = crate::element::Length::Fill;
         row.layout.size.height = crate::element::Length::Fill;
@@ -679,8 +679,8 @@ fn pressable_does_not_stretch_spacer_child_in_engine_tree() {
         viewport: Rect,
     }
 
-    impl<H: UiHost> Widget<H> for RegistersViewportRoot {
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+    impl Widget for RegistersViewportRoot {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let child = cx.children[0];
             let _ = cx.layout_viewport_root(child, self.viewport);
             cx.available
@@ -688,7 +688,7 @@ fn pressable_does_not_stretch_spacer_child_in_engine_tree() {
     }
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -742,7 +742,7 @@ fn pressable_does_not_stretch_spacer_child_in_engine_tree() {
 #[test]
 fn hover_region_precomputes_flow_islands_for_multiple_children() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -752,7 +752,7 @@ fn hover_region_precomputes_flow_islands_for_multiple_children() {
     );
     let mut text = FakeTextService::default();
 
-    fn build_root(cx: &mut ElementContext<'_, TestHost>) -> Vec<AnyElement> {
+    fn build_root(cx: &mut ElementContext<'_>) -> Vec<AnyElement> {
         vec![cx.hover_region(
             crate::element::HoverRegionProps::default(),
             |cx, _hovered| {
@@ -821,7 +821,7 @@ fn hover_region_precomputes_flow_islands_for_multiple_children() {
 #[test]
 fn pressable_wraps_multiple_children_in_engine_tree() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -831,7 +831,7 @@ fn pressable_wraps_multiple_children_in_engine_tree() {
     );
     let mut text = FakeTextService::default();
 
-    fn build_root(cx: &mut ElementContext<'_, TestHost>) -> Vec<AnyElement> {
+    fn build_root(cx: &mut ElementContext<'_>) -> Vec<AnyElement> {
         vec![cx.flex(
             crate::element::FlexProps {
                 layout: crate::element::LayoutStyle {
@@ -882,7 +882,7 @@ fn pressable_wraps_multiple_children_in_engine_tree() {
 #[test]
 fn pressable_disabled_is_not_focusable() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -918,7 +918,7 @@ fn pressable_disabled_is_not_focusable() {
 #[test]
 fn focus_ring_is_focus_visible_only() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -1049,7 +1049,7 @@ fn declarative_elements_can_observe_models_for_invalidation() {
     let mut app = TestHost::new();
     let model = app.models_mut().insert(0u32);
 
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -1094,7 +1094,7 @@ fn declarative_elements_can_observe_models_for_invalidation() {
     let performed1 = ui.debug_stats().layout_nodes_performed;
     assert_eq!(performed1, 0, "expected no layout work when clean");
 
-    let _ = model.update(&mut app, |v, _cx| *v += 1);
+    let _ = model.update(&mut *app, |v, _cx| *v += 1);
     let changed = app.take_changed_models();
     ui.propagate_model_changes(&mut app, &changed);
 
@@ -1109,7 +1109,7 @@ fn model_observation_persists_after_frame_advance_without_render_root() {
     let mut app = TestHost::new();
     let model = app.models_mut().insert(0u32);
 
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -1143,7 +1143,7 @@ fn model_observation_persists_after_frame_advance_without_render_root() {
 
     // The first model change still invalidates because UiTree retains the previous observation
     // index until the next layout/paint pass records observations again.
-    let _ = model.update(&mut app, |v, _cx| *v += 1);
+    let _ = model.update(&mut *app, |v, _cx| *v += 1);
     let changed = app.take_changed_models();
     assert!(
         ui.propagate_model_changes(&mut app, &changed),
@@ -1157,7 +1157,7 @@ fn model_observation_persists_after_frame_advance_without_render_root() {
 
     // A second model change still invalidates based on the previous observation set, even though
     // `render_root(...)` was not called on this frame.
-    let _ = model.update(&mut app, |v, _cx| *v += 1);
+    let _ = model.update(&mut *app, |v, _cx| *v += 1);
     let changed = app.take_changed_models();
     assert!(
         ui.propagate_model_changes(&mut app, &changed),
@@ -1172,8 +1172,8 @@ fn model_observation_invalidation_ignores_stale_detached_node_entry() {
     #[derive(Default)]
     struct DetachedDummy;
 
-    impl<H: UiHost> Widget<H> for DetachedDummy {
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+    impl Widget for DetachedDummy {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             cx.available
         }
     }
@@ -1181,7 +1181,7 @@ fn model_observation_invalidation_ignores_stale_detached_node_entry() {
     let mut app = TestHost::new();
     let model = app.models_mut().insert(0u32);
 
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -1245,7 +1245,7 @@ fn model_observation_invalidation_ignores_stale_detached_node_entry() {
         );
     });
 
-    let _ = model.update(&mut app, |v, _cx| *v += 1);
+    let _ = model.update(&mut *app, |v, _cx| *v += 1);
     let changed = app.take_changed_models();
     assert!(ui.propagate_model_changes(&mut app, &changed));
     assert!(
@@ -1280,8 +1280,8 @@ fn global_observation_invalidation_ignores_stale_detached_node_entry() {
     #[derive(Default)]
     struct DetachedDummy;
 
-    impl<H: UiHost> Widget<H> for DetachedDummy {
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+    impl Widget for DetachedDummy {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             cx.available
         }
     }
@@ -1289,7 +1289,7 @@ fn global_observation_invalidation_ignores_stale_detached_node_entry() {
     let mut app = TestHost::new();
     app.set_global::<u32>(1);
 
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -1376,7 +1376,7 @@ fn global_observation_invalidation_ignores_stale_detached_node_entry() {
 #[test]
 fn pressable_dispatches_click_command_when_released_over_self() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -1400,8 +1400,8 @@ fn pressable_dispatches_click_command_when_released_over_self() {
                 },
                 |cx, _state| {
                     let command = command.clone();
-                    cx.pressable_on_activate(Arc::new(move |host, acx, _reason| {
-                        host.dispatch_command(Some(acx.window), command.clone());
+                    cx.pressable_on_activate(Arc::new(move |action_cx, reason| {
+                        action_cx.dispatch_command(command.clone(), reason);
                     }));
                     vec![cx.container(
                         crate::element::ContainerProps {

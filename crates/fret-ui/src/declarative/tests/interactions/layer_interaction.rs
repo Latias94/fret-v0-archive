@@ -6,12 +6,12 @@ fn layer_interaction_pointer_move_observer_does_not_break_click_through() {
         clicks: fret_runtime::Model<u32>,
     }
 
-    impl<H: UiHost> Widget<H> for CountPointerDown {
+    impl Widget for CountPointerDown {
         fn hit_test(&self, bounds: Rect, position: Point) -> bool {
             bounds.contains(position)
         }
 
-        fn event(&mut self, cx: &mut crate::widget::EventCx<'_, H>, event: &fret_core::Event) {
+        fn event(&mut self, cx: &mut crate::widget::EventCx<'_>, event: &fret_core::Event) {
             if matches!(
                 event,
                 fret_core::Event::Pointer(fret_core::PointerEvent::Down { .. })
@@ -24,13 +24,13 @@ fn layer_interaction_pointer_move_observer_does_not_break_click_through() {
             }
         }
 
-        fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             cx.available
         }
     }
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -53,10 +53,9 @@ fn layer_interaction_pointer_move_observer_does_not_break_click_through() {
         bounds,
         "layer-interaction-pointer-move-observer",
         move |cx| {
-            cx.layer_interaction_on_pointer_move(Arc::new(move |host, _acx, _mv| {
-                let _ = host
-                    .models_mut()
-                    .update(&moves_for_hook, |v: &mut u32| *v = v.saturating_add(1));
+            cx.layer_interaction_on_pointer_move(Arc::new(move |action_cx, _mv| {
+                let _ =
+                    action_cx.update_model(&moves_for_hook, |v: &mut u32| *v = v.saturating_add(1));
                 false
             }));
             Vec::new()
@@ -105,7 +104,7 @@ fn layer_interaction_pointer_move_observer_does_not_break_click_through() {
 #[test]
 fn layer_interaction_on_request_hook_runs_on_escape() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -128,16 +127,13 @@ fn layer_interaction_on_request_hook_runs_on_escape() {
         "layer-interaction-hook-escape",
         |cx| {
             let dismissed = dismissed.clone();
-            cx.layer_interaction_on_request(Arc::new(move |host, acx, req| {
+            cx.layer_interaction_on_request(Arc::new(move |action_cx, req| {
                 assert_eq!(req.reason, LayerInteractionReason::Escape);
-                host.record_pending_command_dispatch_source(
-                    acx,
+                action_cx.record_pending_command_dispatch_source(
                     &dismiss_command_for_hook,
                     crate::action::ActivateReason::Keyboard,
                 );
-                let _ = host
-                    .models_mut()
-                    .update(&dismissed, |v: &mut bool| *v = true);
+                let _ = action_cx.update_model(&dismissed, |v: &mut bool| *v = true);
             }));
 
             vec![
@@ -181,7 +177,7 @@ fn layer_interaction_on_request_hook_runs_on_escape() {
 #[test]
 fn layer_interaction_on_request_hook_runs_on_outside_press_observer() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -203,7 +199,7 @@ fn layer_interaction_on_request_hook_runs_on_outside_press_observer() {
         "layer-interaction-hook-outside-press",
         |cx| {
             let dismissed = dismissed.clone();
-            cx.layer_interaction_on_request(Arc::new(move |host, _cx, req| {
+            cx.layer_interaction_on_request(Arc::new(move |action_cx, req| {
                 match req.reason {
                     LayerInteractionReason::OutsidePress { pointer: Some(cx) } => {
                         assert_eq!(cx.pointer_id, fret_core::PointerId(0));
@@ -214,9 +210,7 @@ fn layer_interaction_on_request_hook_runs_on_outside_press_observer() {
                     }
                     other => panic!("expected outside-press dismissal, got {other:?}"),
                 }
-                let _ = host
-                    .models_mut()
-                    .update(&dismissed, |v: &mut bool| *v = true);
+                let _ = action_cx.update_model(&dismissed, |v: &mut bool| *v = true);
             }));
             Vec::new()
         },
@@ -254,14 +248,14 @@ fn layer_scroll_observer_ignores_stale_detached_node_entry() {
 
     struct DetachedDummy;
 
-    impl<H: UiHost> Widget<H> for DetachedDummy {
-        fn layout(&mut self, _cx: &mut LayoutCx<'_, H>) -> Size {
+    impl Widget for DetachedDummy {
+        fn layout(&mut self, _cx: &mut LayoutCx<'_>) -> Size {
             Size::new(Px(0.0), Px(0.0))
         }
     }
 
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -355,11 +349,9 @@ fn layer_scroll_observer_ignores_stale_detached_node_entry() {
         "layer-interaction-scroll-observer-overlay",
         |cx| {
             let dismissed = dismissed.clone();
-            cx.layer_interaction_on_request(Arc::new(move |host, _cx, req| {
+            cx.layer_interaction_on_request(Arc::new(move |action_cx, req| {
                 assert_eq!(req.reason, LayerInteractionReason::Scroll);
-                let _ = host
-                    .models_mut()
-                    .update(&dismissed, |v: &mut bool| *v = true);
+                let _ = action_cx.update_model(&dismissed, |v: &mut bool| *v = true);
             }));
             Vec::new()
         },
@@ -407,7 +399,7 @@ fn layer_scroll_observer_ignores_stale_detached_node_entry() {
 #[test]
 fn layer_interaction_outside_press_prevent_default_keeps_focus() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -426,7 +418,7 @@ fn layer_interaction_outside_press_prevent_default_keeps_focus() {
         bounds,
         "layer-interaction-outside-press-prevent-default-keeps-focus",
         |cx| {
-            cx.layer_interaction_on_request(Arc::new(move |_host, _cx, req| {
+            cx.layer_interaction_on_request(Arc::new(move |_action_cx, req| {
                 if matches!(req.reason, LayerInteractionReason::OutsidePress { .. }) {
                     req.prevent_default();
                 }
@@ -475,7 +467,7 @@ fn layer_interaction_outside_press_prevent_default_keeps_focus() {
 #[test]
 fn layer_interaction_outside_press_without_prevent_default_clears_focus() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -494,7 +486,7 @@ fn layer_interaction_outside_press_without_prevent_default_clears_focus() {
         bounds,
         "layer-interaction-outside-press-without-prevent-default-clears-focus",
         |cx| {
-            cx.layer_interaction_on_request(Arc::new(move |_host, _cx, _req| {}));
+            cx.layer_interaction_on_request(Arc::new(move |_action_cx, _req| {}));
 
             let mut props = crate::element::PressableProps {
                 enabled: true,

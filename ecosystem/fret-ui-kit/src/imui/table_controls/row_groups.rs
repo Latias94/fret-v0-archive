@@ -1,6 +1,6 @@
+use fret_ui::ElementContext;
 use fret_ui::element::AnyElement;
 use fret_ui::scroll::ScrollHandle;
-use fret_ui::{ElementContext, UiHost};
 
 use super::body::PreparedTableCell;
 use crate::imui::TableOptions;
@@ -14,8 +14,8 @@ mod unpinned;
 use pinned::wrap_split_table_row_groups;
 use unpinned::wrap_unpinned_table_row_group;
 
-pub(super) fn wrap_pinned_table_row_groups<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn wrap_pinned_table_row_groups(
+    cx: &mut ElementContext<'_>,
     cells: Vec<PreparedTableCell>,
     options: &TableOptions,
     scroll_x: Option<ScrollHandle>,

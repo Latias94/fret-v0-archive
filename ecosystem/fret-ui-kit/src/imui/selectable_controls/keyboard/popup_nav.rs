@@ -3,10 +3,10 @@ use std::rc::Rc;
 
 use fret_core::{KeyCode, Modifiers};
 use fret_ui::action::KeyDownCx;
-use fret_ui::{ElementContext, GlobalElementId, UiHost};
+use fret_ui::{ElementContext, GlobalElementId};
 
-pub(super) fn selectable_menu_nav_items<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn selectable_menu_nav_items(
+    cx: &mut ElementContext<'_>,
     id: GlobalElementId,
     focusable: bool,
 ) -> Option<Rc<RefCell<Vec<GlobalElementId>>>> {
@@ -24,8 +24,7 @@ pub(super) fn selectable_menu_nav_items<H: UiHost>(
 }
 
 pub(super) fn move_popup_menu_focus(
-    host: &mut dyn fret_ui::action::UiFocusActionHost,
-    acx: fret_ui::action::ActionCx,
+    host: &mut fret_ui::action::FocusActionCx<'_>,
     down: &KeyDownCx,
     nav_items: &Rc<RefCell<Vec<GlobalElementId>>>,
     item_id: GlobalElementId,
@@ -60,6 +59,6 @@ pub(super) fn move_popup_menu_focus(
     };
 
     host.request_focus(items[next_idx]);
-    host.notify(acx);
+    host.notify();
     true
 }

@@ -1,4 +1,4 @@
-use fret_ui::{ElementContext, GlobalElementId, UiHost};
+use fret_ui::{ElementContext, GlobalElementId};
 
 use crate::imui::{KEY_ACTIVATED, KEY_DEACTIVATED, KEY_DEACTIVATED_AFTER_EDIT, ResponseExt};
 
@@ -8,8 +8,8 @@ struct ResponseLifecycleFrameState {
     edited_during_active: bool,
 }
 
-pub(in super::super::super) fn populate_response_lifecycle_transients<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(in super::super::super) fn populate_response_lifecycle_transients(
+    cx: &mut ElementContext<'_>,
     id: GlobalElementId,
     response: &mut ResponseExt,
 ) {
@@ -18,8 +18,8 @@ pub(in super::super::super) fn populate_response_lifecycle_transients<H: UiHost>
     response.set_deactivated_after_edit(cx.take_transient_for(id, KEY_DEACTIVATED_AFTER_EDIT));
 }
 
-pub(in super::super::super) fn populate_response_lifecycle_from_active_state<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(in super::super::super) fn populate_response_lifecycle_from_active_state(
+    cx: &mut ElementContext<'_>,
     id: GlobalElementId,
     active_now: bool,
     edited_now: bool,

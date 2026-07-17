@@ -12,32 +12,50 @@ use fret_assets::{AssetExternalReference, AssetLoadError};
 use fret_assets::{AssetLocator, AssetRequest};
 use fret_core::{ImageColorSpace, ImageId};
 use fret_runtime::AssetReloadEpoch;
-use fret_ui::{ElementContext, ElementContextAccess, Invalidation, UiHost};
+use fret_runtime::ResolveAssetError;
+use fret_runtime::resource::ResourceError;
+#[cfg(not(target_arch = "wasm32"))]
+use fret_runtime::resource::{Resource, ResourceId, ResourceScopes};
+use fret_ui::{ElementContext, ElementContextAccess, Invalidation};
 
 use crate::image_asset_cache::{ImageAssetKey, ImageAssetStats};
 use crate::image_source::{
     ImageSource, ImageSourceOptions, ImageSourceState, register_asset_key_for_source,
     with_image_source_loader,
 };
+#[cfg(not(target_arch = "wasm32"))]
+use crate::resources::{AppResourceCell, app_resource_cell};
 use crate::svg_asset_cache::SvgAssetStats;
+
+fn image_source_error(message: impl Into<Arc<str>>) -> ImageSourceState {
+    ImageSourceState {
+        image: None,
+        status: crate::image_asset_state::ImageLoadingStatus::Error,
+        intrinsic_size_px: None,
+        error: Some(message.into()),
+    }
+}
 
 /// Capability-first wrapper around [`crate::image_asset_state::use_rgba8_image_state`].
 ///
 /// This keeps helper-local asset-loading seams on an explicit context-access lane instead of
 /// forcing callers to spell `cx.app` + `cx.window` only to enter the image-cache helper.
-pub fn use_rgba8_image_state_in<'a, H: UiHost + 'a, Cx>(
+pub fn use_rgba8_image_state_in<'a, Cx>(
     cx: &mut Cx,
     width: u32,
     height: u32,
     rgba: &[u8],
     color_space: ImageColorSpace,
-) -> (
-    ImageAssetKey,
-    Option<ImageId>,
-    crate::image_asset_state::ImageLoadingStatus,
-)
+) -> Result<
+    (
+        ImageAssetKey,
+        Option<ImageId>,
+        crate::image_asset_state::ImageLoadingStatus,
+    ),
+    ResourceError,
+>
 where
-    Cx: ElementContextAccess<'a, H>,
+    Cx: ElementContextAccess<'a>,
 {
     let cx = cx.elements();
     crate::image_asset_state::use_rgba8_image_state(
@@ -51,93 +69,86 @@ where
 }
 
 /// Capability-first wrapper around [`crate::UiAssets::image_stats`].
-pub fn image_stats_in<'a, H: UiHost + 'a, Cx>(cx: &mut Cx) -> ImageAssetStats
+pub fn image_stats_in<'a, Cx>(cx: &mut Cx) -> Result<ImageAssetStats, ResourceError>
 where
-    Cx: ElementContextAccess<'a, H>,
+    Cx: ElementContextAccess<'a>,
 {
     let cx = cx.elements();
     crate::UiAssets::image_stats(cx.app)
 }
 
 /// Capability-first wrapper around [`crate::UiAssets::svg_stats`].
-pub fn svg_stats_in<'a, H: UiHost + 'a, Cx>(cx: &mut Cx) -> SvgAssetStats
+pub fn svg_stats_in<'a, Cx>(cx: &mut Cx) -> Result<SvgAssetStats, ResourceError>
 where
-    Cx: ElementContextAccess<'a, H>,
+    Cx: ElementContextAccess<'a>,
 {
     let cx = cx.elements();
     crate::UiAssets::svg_stats(cx.app)
 }
 
-pub fn use_image_source_state_in<'a, H: UiHost + 'a, Cx>(
-    cx: &mut Cx,
-    source: &ImageSource,
-) -> ImageSourceState
+pub fn use_image_source_state_in<'a, Cx>(cx: &mut Cx, source: &ImageSource) -> ImageSourceState
 where
-    Cx: ElementContextAccess<'a, H>,
+    Cx: ElementContextAccess<'a>,
 {
     cx.elements().use_image_source_state(source)
 }
 
-pub fn use_image_source_state_with_options_in<'a, H: UiHost + 'a, Cx>(
+pub fn use_image_source_state_with_options_in<'a, Cx>(
     cx: &mut Cx,
     source: &ImageSource,
     options: ImageSourceOptions,
 ) -> ImageSourceState
 where
-    Cx: ElementContextAccess<'a, H>,
+    Cx: ElementContextAccess<'a>,
 {
     cx.elements()
         .use_image_source_state_with_options(source, options)
 }
 
-pub fn use_image_source_state_with_options_and_invalidation_in<'a, H: UiHost + 'a, Cx>(
+pub fn use_image_source_state_with_options_and_invalidation_in<'a, Cx>(
     cx: &mut Cx,
     source: &ImageSource,
     options: ImageSourceOptions,
     invalidation: Invalidation,
 ) -> ImageSourceState
 where
-    Cx: ElementContextAccess<'a, H>,
+    Cx: ElementContextAccess<'a>,
 {
     cx.elements()
         .use_image_source_state_with_options_and_invalidation(source, options, invalidation)
 }
 
-pub fn use_image_source_state_from_asset_request_in<'a, H: UiHost + 'a, Cx>(
+pub fn use_image_source_state_from_asset_request_in<'a, Cx>(
     cx: &mut Cx,
     request: &AssetRequest,
 ) -> ImageSourceState
 where
-    Cx: ElementContextAccess<'a, H>,
+    Cx: ElementContextAccess<'a>,
 {
     cx.elements()
         .use_image_source_state_from_asset_request(request)
 }
 
-pub fn use_image_source_state_from_asset_request_with_options_in<'a, H: UiHost + 'a, Cx>(
+pub fn use_image_source_state_from_asset_request_with_options_in<'a, Cx>(
     cx: &mut Cx,
     request: &AssetRequest,
     options: ImageSourceOptions,
 ) -> ImageSourceState
 where
-    Cx: ElementContextAccess<'a, H>,
+    Cx: ElementContextAccess<'a>,
 {
     cx.elements()
         .use_image_source_state_from_asset_request_with_options(request, options)
 }
 
-pub fn use_image_source_state_from_asset_request_with_options_and_invalidation_in<
-    'a,
-    H: UiHost + 'a,
-    Cx,
->(
+pub fn use_image_source_state_from_asset_request_with_options_and_invalidation_in<'a, Cx>(
     cx: &mut Cx,
     request: &AssetRequest,
     options: ImageSourceOptions,
     invalidation: Invalidation,
 ) -> ImageSourceState
 where
-    Cx: ElementContextAccess<'a, H>,
+    Cx: ElementContextAccess<'a>,
 {
     cx.elements()
         .use_image_source_state_from_asset_request_with_options_and_invalidation(
@@ -147,12 +158,12 @@ where
         )
 }
 
-pub fn use_image_source_state_from_asset_locator_in<'a, H: UiHost + 'a, Cx>(
+pub fn use_image_source_state_from_asset_locator_in<'a, Cx>(
     cx: &mut Cx,
     locator: AssetLocator,
 ) -> ImageSourceState
 where
-    Cx: ElementContextAccess<'a, H>,
+    Cx: ElementContextAccess<'a>,
 {
     use_image_source_state_from_asset_request_in(cx, &AssetRequest::new(locator))
 }
@@ -204,7 +215,7 @@ pub trait ImageSourceElementContextExt {
     }
 }
 
-impl<H: UiHost> ImageSourceElementContextExt for ElementContext<'_, H> {
+impl ImageSourceElementContextExt for ElementContext<'_> {
     fn use_image_source_state(&mut self, source: &ImageSource) -> ImageSourceState {
         self.use_image_source_state_with_options(source, ImageSourceOptions::default())
     }
@@ -238,19 +249,26 @@ impl<H: UiHost> ImageSourceElementContextExt for ElementContext<'_, H> {
         //
         // Without these observations, a view-cached subtree may never re-render even though the
         // app requests redraws.
-        if let Some(model) = with_image_source_loader(self.app, |loader, app| {
+        match with_image_source_loader(self.app, |loader, app| {
             loader.use_signal_model(app, source, options)
         }) {
-            self.observe_model(&model, invalidation);
+            Ok(Some(Ok(model))) => self.observe_model(&model, invalidation),
+            Ok(Some(Err(error))) | Err(error) => {
+                return image_source_error(error.to_string());
+            }
+            Ok(None) => {}
         }
 
         // Fast path: RGBA8 sources skip async decode, so we register the key→signal mapping here.
         if let Some((width, height, rgba, color_space)) = source.rgba8_meta() {
             let key = ImageAssetKey::from_rgba8(width, height, color_space, rgba.as_ref());
-            register_asset_key_for_source(self.app, source, options, key);
+            if let Err(error) = register_asset_key_for_source(self.app, source, options, key) {
+                return image_source_error(error.to_string());
+            }
         }
 
         crate::use_image_source_state_with_options(self.app, self.window, source, options)
+            .unwrap_or_else(|error| image_source_error(error.to_string()))
     }
 
     fn use_image_source_state_from_asset_request(
@@ -289,12 +307,7 @@ impl<H: UiHost> ImageSourceElementContextExt for ElementContext<'_, H> {
             ),
             Err(err) => {
                 self.observe_global::<AssetReloadEpoch>(invalidation);
-                ImageSourceState {
-                    image: None,
-                    status: crate::image_asset_state::ImageLoadingStatus::Error,
-                    intrinsic_size_px: None,
-                    error: Some(Arc::<str>::from(err.to_string())),
-                }
+                image_source_error(err.to_string())
             }
         }
     }
@@ -322,34 +335,34 @@ impl SvgAssetSourceState {
     }
 }
 
-pub fn svg_source_state_from_asset_request_in<'a, H: UiHost + 'a, Cx>(
+pub fn svg_source_state_from_asset_request_in<'a, Cx>(
     cx: &mut Cx,
     request: &AssetRequest,
 ) -> SvgAssetSourceState
 where
-    Cx: ElementContextAccess<'a, H>,
+    Cx: ElementContextAccess<'a>,
 {
     cx.elements().svg_source_state_from_asset_request(request)
 }
 
-pub fn svg_source_state_from_asset_request_with_invalidation_in<'a, H: UiHost + 'a, Cx>(
+pub fn svg_source_state_from_asset_request_with_invalidation_in<'a, Cx>(
     cx: &mut Cx,
     request: &AssetRequest,
     invalidation: Invalidation,
 ) -> SvgAssetSourceState
 where
-    Cx: ElementContextAccess<'a, H>,
+    Cx: ElementContextAccess<'a>,
 {
     cx.elements()
         .svg_source_state_from_asset_request_with_invalidation(request, invalidation)
 }
 
-pub fn svg_source_state_from_asset_locator_in<'a, H: UiHost + 'a, Cx>(
+pub fn svg_source_state_from_asset_locator_in<'a, Cx>(
     cx: &mut Cx,
     locator: AssetLocator,
 ) -> SvgAssetSourceState
 where
-    Cx: ElementContextAccess<'a, H>,
+    Cx: ElementContextAccess<'a>,
 {
     svg_source_state_from_asset_request_in(cx, &AssetRequest::new(locator))
 }
@@ -359,6 +372,14 @@ where
 struct SvgReferenceFileCache {
     entries: std::collections::HashMap<PathBuf, SvgReferenceFileCacheEntry>,
 }
+
+#[cfg(not(target_arch = "wasm32"))]
+const SVG_REFERENCE_FILE_CACHE: Resource<AppResourceCell<SvgReferenceFileCache>> =
+    Resource::transient(
+        ResourceId::from_u128(0x8ad1_0d92_90c5_4d5f_a699_44e6_a526_62e3),
+        "fret.ui-assets.svg-reference-file-cache",
+        ResourceScopes::APP,
+    );
 
 #[cfg(not(target_arch = "wasm32"))]
 #[derive(Debug, Clone)]
@@ -380,85 +401,86 @@ impl Default for SvgReferenceFileCacheEntry {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn svg_asset_source_state_from_native_file_cached<
-    H: fret_runtime::GlobalsHost + fret_runtime::TimeHost,
->(
-    host: &mut H,
+fn svg_asset_source_state_from_native_file_cached(
+    app: &mut fret_runtime::Application,
     path: &Path,
-) -> SvgAssetSourceState {
-    let epoch = host
-        .global::<AssetReloadEpoch>()
-        .map(|value| value.0)
-        .unwrap_or(0);
+) -> Result<SvgAssetSourceState, ResourceError> {
+    let epoch = fret_runtime::asset_reload_epoch(app)?.unwrap_or_default().0;
     let path = path.to_path_buf();
 
-    host.with_global_mut_untracked(SvgReferenceFileCache::default, |cache, _host| {
-        let entry = cache
-            .entries
-            .entry(path.clone())
-            .or_insert_with(SvgReferenceFileCacheEntry::default);
-        if entry.epoch != epoch {
-            match std::fs::read(&path) {
-                Ok(bytes) => {
-                    entry.epoch = epoch;
-                    entry.bytes = Some(Arc::<[u8]>::from(bytes));
-                    entry.error = None;
-                }
-                Err(err) => {
-                    entry.epoch = epoch;
-                    entry.bytes = None;
-                    entry.error = Some(Arc::<str>::from(err.to_string()));
-                }
+    let cell = app_resource_cell(app, SVG_REFERENCE_FILE_CACHE)?;
+    let mut cache = cell.borrow_mut();
+    let entry = cache
+        .entries
+        .entry(path.clone())
+        .or_insert_with(SvgReferenceFileCacheEntry::default);
+    if entry.epoch != epoch {
+        match std::fs::read(&path) {
+            Ok(bytes) => {
+                entry.epoch = epoch;
+                entry.bytes = Some(Arc::<[u8]>::from(bytes));
+                entry.error = None;
+            }
+            Err(err) => {
+                entry.epoch = epoch;
+                entry.bytes = None;
+                entry.error = Some(Arc::<str>::from(err.to_string()));
             }
         }
+    }
 
-        if let Some(err) = entry.error.clone() {
-            return SvgAssetSourceState::error(err);
-        }
-
-        let Some(bytes) = entry.bytes.clone() else {
-            return SvgAssetSourceState::error("missing svg bytes");
-        };
-
-        SvgAssetSourceState::ready(fret_ui::SvgSource::Bytes(bytes))
-    })
+    if let Some(error) = entry.error.clone() {
+        Ok(SvgAssetSourceState::error(error))
+    } else if let Some(bytes) = entry.bytes.clone() {
+        Ok(SvgAssetSourceState::ready(fret_ui::SvgSource::Bytes(bytes)))
+    } else {
+        Ok(SvgAssetSourceState::error("missing svg bytes"))
+    }
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn resolve_svg_asset_source_state<H: fret_runtime::GlobalsHost + fret_runtime::TimeHost>(
-    host: &mut H,
+fn resolve_svg_asset_source_state(
+    app: &mut fret_runtime::Application,
     request: &AssetRequest,
-) -> SvgAssetSourceState {
-    match fret_runtime::resolve_asset_reference(host, request) {
+) -> Result<SvgAssetSourceState, ResourceError> {
+    match fret_runtime::resolve_asset_reference(app, request) {
         Ok(resolved) => match resolved.reference {
             AssetExternalReference::FilePath(path) => {
-                svg_asset_source_state_from_native_file_cached(host, &path)
+                svg_asset_source_state_from_native_file_cached(app, &path)
             }
-            AssetExternalReference::Url(_) => SvgAssetSourceState::error(
+            AssetExternalReference::Url(_) => Ok(SvgAssetSourceState::error(
                 AssetLoadError::ExternalReferenceUnavailable {
                     kind: request.locator.kind(),
                 }
                 .to_string(),
-            ),
+            )),
         },
-        Err(AssetLoadError::ExternalReferenceUnavailable { .. }) => {
-            match crate::resolve_svg_source_from_host(&*host, request) {
-                Ok(source) => SvgAssetSourceState::ready(source),
-                Err(err) => SvgAssetSourceState::error(err.to_string()),
+        Err(ResolveAssetError::Load(AssetLoadError::ExternalReferenceUnavailable { .. })) => {
+            match crate::resolve_svg_source_from_host(app, request) {
+                Ok(source) => Ok(SvgAssetSourceState::ready(source)),
+                Err(ResolveAssetError::Resource(error)) => Err(error),
+                Err(ResolveAssetError::Load(error)) => {
+                    Ok(SvgAssetSourceState::error(error.to_string()))
+                }
+                Err(error) => Ok(SvgAssetSourceState::error(error.to_string())),
             }
         }
-        Err(err) => SvgAssetSourceState::error(err.to_string()),
+        Err(ResolveAssetError::Resource(error)) => Err(error),
+        Err(ResolveAssetError::Load(error)) => Ok(SvgAssetSourceState::error(error.to_string())),
+        Err(error) => Ok(SvgAssetSourceState::error(error.to_string())),
     }
 }
 
 #[cfg(target_arch = "wasm32")]
-fn resolve_svg_asset_source_state<H: fret_runtime::GlobalsHost + fret_runtime::TimeHost>(
-    host: &mut H,
+fn resolve_svg_asset_source_state(
+    app: &mut fret_runtime::Application,
     request: &AssetRequest,
-) -> SvgAssetSourceState {
-    match crate::resolve_svg_source_from_host(&*host, request) {
-        Ok(source) => SvgAssetSourceState::ready(source),
-        Err(err) => SvgAssetSourceState::error(err.to_string()),
+) -> Result<SvgAssetSourceState, ResourceError> {
+    match crate::resolve_svg_source_from_host(app, request) {
+        Ok(source) => Ok(SvgAssetSourceState::ready(source)),
+        Err(ResolveAssetError::Resource(error)) => Err(error),
+        Err(ResolveAssetError::Load(error)) => Ok(SvgAssetSourceState::error(error.to_string())),
+        Err(error) => Ok(SvgAssetSourceState::error(error.to_string())),
     }
 }
 
@@ -482,7 +504,7 @@ pub trait SvgAssetElementContextExt {
     }
 }
 
-impl<H: UiHost> SvgAssetElementContextExt for ElementContext<'_, H> {
+impl SvgAssetElementContextExt for ElementContext<'_> {
     fn svg_source_state_from_asset_request(
         &mut self,
         request: &AssetRequest,
@@ -497,92 +519,20 @@ impl<H: UiHost> SvgAssetElementContextExt for ElementContext<'_, H> {
     ) -> SvgAssetSourceState {
         self.observe_global::<AssetReloadEpoch>(invalidation);
         resolve_svg_asset_source_state(self.app, request)
+            .unwrap_or_else(|error| SvgAssetSourceState::error(error.to_string()))
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use std::any::{Any, TypeId};
-    use std::collections::HashMap;
     #[cfg(not(target_arch = "wasm32"))]
     use std::path::{Path, PathBuf};
     use std::sync::Arc;
 
     use fret_assets::{AssetLocator, AssetRevision, StaticAssetEntry};
-    use fret_core::{ClipboardToken, FrameId, ImageUploadToken, ShareSheetToken, TimerToken};
-    use fret_runtime::{GlobalsHost, TickId, TimeHost};
+    use fret_runtime::Application;
 
     use super::*;
-
-    #[derive(Default)]
-    struct TestHost {
-        globals: HashMap<TypeId, Box<dyn Any>>,
-        tick_id: TickId,
-        frame_id: FrameId,
-        next_timer_token: u64,
-        next_clipboard_token: u64,
-        next_share_sheet_token: u64,
-        next_image_upload_token: u64,
-    }
-
-    impl GlobalsHost for TestHost {
-        fn set_global<T: Any>(&mut self, value: T) {
-            self.globals.insert(TypeId::of::<T>(), Box::new(value));
-        }
-
-        fn global<T: Any>(&self) -> Option<&T> {
-            self.globals.get(&TypeId::of::<T>())?.downcast_ref::<T>()
-        }
-
-        fn with_global_mut<T: Any, R>(
-            &mut self,
-            init: impl FnOnce() -> T,
-            f: impl FnOnce(&mut T, &mut Self) -> R,
-        ) -> R {
-            let type_id = TypeId::of::<T>();
-            let mut value = match self.globals.remove(&type_id) {
-                None => init(),
-                Some(value) => *value.downcast::<T>().expect("global type id must match"),
-            };
-            let out = f(&mut value, self);
-            self.globals.insert(type_id, Box::new(value));
-            out
-        }
-    }
-
-    impl TimeHost for TestHost {
-        fn tick_id(&self) -> TickId {
-            self.tick_id
-        }
-
-        fn frame_id(&self) -> FrameId {
-            self.frame_id
-        }
-
-        fn next_timer_token(&mut self) -> TimerToken {
-            let token = TimerToken(self.next_timer_token);
-            self.next_timer_token += 1;
-            token
-        }
-
-        fn next_clipboard_token(&mut self) -> ClipboardToken {
-            let token = ClipboardToken(self.next_clipboard_token);
-            self.next_clipboard_token += 1;
-            token
-        }
-
-        fn next_share_sheet_token(&mut self) -> ShareSheetToken {
-            let token = ShareSheetToken(self.next_share_sheet_token);
-            self.next_share_sheet_token += 1;
-            token
-        }
-
-        fn next_image_upload_token(&mut self) -> ImageUploadToken {
-            let token = ImageUploadToken(self.next_image_upload_token);
-            self.next_image_upload_token += 1;
-            token
-        }
-    }
 
     #[cfg(not(target_arch = "wasm32"))]
     struct TempAssetDir {
@@ -635,13 +585,15 @@ mod tests {
         let resolver = fret_assets::FileAssetManifestResolver::from_bundle_dir("app", root.path())
             .expect("bundle dir should scan");
 
-        let mut host = TestHost::default();
-        fret_runtime::set_asset_resolver(&mut host, Arc::new(resolver));
+        let mut app = Application::new();
+        fret_runtime::set_asset_resolver(&mut app, Arc::new(resolver))
+            .expect("asset resolver Resource should install");
 
         let state = resolve_svg_asset_source_state(
-            &mut host,
+            &mut app,
             &AssetRequest::new(AssetLocator::bundle("app", "icons/search.svg")),
-        );
+        )
+        .expect("SVG cache Resource access should succeed");
 
         assert!(state.error.is_none());
         match state.source {
@@ -662,13 +614,14 @@ mod tests {
         let resolver = fret_assets::FileAssetManifestResolver::from_bundle_dir("app", root.path())
             .expect("bundle dir should scan");
 
-        let mut host = TestHost::default();
-        host.set_global(AssetReloadEpoch(0));
-        fret_runtime::set_asset_resolver(&mut host, Arc::new(resolver));
+        let mut app = Application::new();
+        fret_runtime::set_asset_resolver(&mut app, Arc::new(resolver))
+            .expect("asset resolver Resource should install");
 
         let request = AssetRequest::new(AssetLocator::bundle("app", "icons/search.svg"));
 
-        let first = resolve_svg_asset_source_state(&mut host, &request);
+        let first = resolve_svg_asset_source_state(&mut app, &request)
+            .expect("SVG cache Resource access should succeed");
         let first_bytes = match first.source {
             Some(fret_ui::SvgSource::Bytes(bytes)) => bytes,
             other => panic!("expected bytes-backed svg source, got {other:?}"),
@@ -681,15 +634,18 @@ mod tests {
         )
         .expect("svg file should rewrite");
 
-        let same_epoch = resolve_svg_asset_source_state(&mut host, &request);
+        let same_epoch = resolve_svg_asset_source_state(&mut app, &request)
+            .expect("SVG cache Resource access should succeed");
         let same_epoch_bytes = match same_epoch.source {
             Some(fret_ui::SvgSource::Bytes(bytes)) => bytes,
             other => panic!("expected bytes-backed svg source, got {other:?}"),
         };
         assert_eq!(same_epoch_bytes.as_ref(), first_bytes.as_ref());
 
-        fret_runtime::bump_asset_reload_epoch(&mut host);
-        let bumped = resolve_svg_asset_source_state(&mut host, &request);
+        fret_runtime::bump_asset_reload_epoch(&mut app)
+            .expect("asset reload epoch Resource should update");
+        let bumped = resolve_svg_asset_source_state(&mut app, &request)
+            .expect("SVG cache Resource access should succeed");
         let bumped_bytes = match bumped.source {
             Some(fret_ui::SvgSource::Bytes(bytes)) => bytes,
             other => panic!("expected bytes-backed svg source, got {other:?}"),
@@ -699,21 +655,23 @@ mod tests {
 
     #[test]
     fn svg_asset_source_state_falls_back_to_bytes_when_reference_handoff_is_unavailable() {
-        let mut host = TestHost::default();
+        let mut app = Application::new();
         fret_runtime::register_bundle_asset_entries(
-            &mut host,
+            &mut app,
             "app",
             [StaticAssetEntry::new(
                 "icons/search.svg",
                 AssetRevision(3),
                 br#"<svg viewBox="0 0 1 1"></svg>"#,
             )],
-        );
+        )
+        .expect("bundle asset Resource should install");
 
         let state = resolve_svg_asset_source_state(
-            &mut host,
+            &mut app,
             &AssetRequest::new(AssetLocator::bundle("app", "icons/search.svg")),
-        );
+        )
+        .expect("SVG cache Resource access should succeed");
 
         assert!(state.error.is_none());
         match state.source {

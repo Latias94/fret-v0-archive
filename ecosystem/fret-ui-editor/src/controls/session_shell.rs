@@ -1,11 +1,11 @@
 use std::hash::Hash;
 
 use fret_core::Px;
+use fret_ui::ElementContext;
 use fret_ui::element::{
     AnyElement, InteractivityGateProps, LayoutStyle, Length, Overflow, PositionStyle, SizeStyle,
     StackProps,
 };
-use fret_ui::{ElementContext, UiHost};
 
 pub(super) fn session_shell_layout(mut layout: LayoutStyle, control_height: Px) -> LayoutStyle {
     if layout.size.min_height.is_none() {
@@ -46,8 +46,8 @@ pub(super) fn inactive_session_child_layout(mut layout: LayoutStyle) -> LayoutSt
     layout
 }
 
-pub(super) fn session_shell<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn session_shell(
+    cx: &mut ElementContext<'_>,
     layout: LayoutStyle,
     children: Vec<AnyElement>,
 ) -> AnyElement {
@@ -56,14 +56,13 @@ pub(super) fn session_shell<H: UiHost>(
 
 /// Keep an inactive session subtree mounted while removing it from layout, paint, hit-testing,
 /// focus traversal, and semantics.
-pub(super) fn session_hidden_branch<K, H>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn session_hidden_branch<K>(
+    cx: &mut ElementContext<'_>,
     key: K,
     child: AnyElement,
 ) -> AnyElement
 where
     K: Hash,
-    H: UiHost,
 {
     cx.keyed(("session-hidden-branch", key), |cx| {
         cx.interactivity_gate_props(

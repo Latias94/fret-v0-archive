@@ -4,17 +4,17 @@ use std::sync::Arc;
 
 use fret_core::{Edges, Px, Size};
 use fret_runtime::Model;
-use fret_ui::action::{ActionCx, UiActionHost};
+use fret_ui::action::ActionCx;
 use fret_ui::element::{AnyElement, Overflow};
 use fret_ui::overlay_placement::{Align, Side};
-use fret_ui::{ElementContext, GlobalElementId, Invalidation, UiHost};
+use fret_ui::{ElementContext, GlobalElementId, Invalidation};
 use fret_ui_kit::primitives::{popper, popper_content};
 use fret_ui_kit::{OverlayController, OverlayPresence, OverlayRequest};
 
 use crate::primitives::popup_list::{editor_popup_side_offset, editor_popup_window_margin};
 
-pub(super) fn request_text_assist_overlay<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn request_text_assist_overlay(
+    cx: &mut ElementContext<'_>,
     input_id: GlobalElementId,
     field_id: Option<GlobalElementId>,
     open: Model<bool>,
@@ -86,56 +86,59 @@ pub(super) fn request_text_assist_overlay<H: UiHost>(
     if let Some(field_id) = field_id {
         request = request.add_dismissable_branch(field_id);
     }
-    request.dismissible_on_dismiss_request =
-        Some(Arc::new(move |host, action_cx: ActionCx, _req| {
-            let query = host
-                .models_mut()
-                .read(&query_model_for_dismiss, Clone::clone)
-                .ok()
-                .unwrap_or_default();
-            let dismissed_query_changed =
-                set_model_if_changed(host, &dismissed_query_model_for_dismiss, query.clone());
-            let open_changed = set_model_if_changed(host, &open_for_dismiss, false);
-            if dismissed_query_changed || open_changed {
-                host.request_redraw(action_cx.window);
-            }
-        }));
+    request.dismissible_on_dismiss_request = Some(Arc::new(move |host, _req| {
+        let query = host
+            .read_model(&query_model_for_dismiss, Clone::clone)
+            .unwrap_or_default();
+        let dismissed_query_changed =
+            set_model_if_changed(host, &dismissed_query_model_for_dismiss, query.clone());
+        let open_changed = set_model_if_changed(host, &open_for_dismiss, false);
+        if dismissed_query_changed || open_changed {
+            host.request_redraw();
+        }
+    }));
 
     OverlayController::request(cx, request);
 }
 
 #[track_caller]
-pub(super) fn overlay_open_model<H: UiHost>(cx: &mut ElementContext<'_, H>) -> Model<bool> {
+pub(super) fn overlay_open_model(cx: &mut ElementContext<'_>) -> Model<bool> {
     cx.local_model(|| false)
 }
 
-fn set_model_if_changed<T>(host: &mut dyn UiActionHost, model: &Model<T>, next: T) -> bool
+fn set_model_if_changed<T>(host: &mut ActionCx<'_>, model: &Model<T>, next: T) -> bool
 where
     T: Clone + PartialEq + 'static,
 {
     let unchanged = host
-        .models_mut()
-        .read(model, |value| value == &next)
+        .read_model(model, |value| value == &next)
         .unwrap_or(false);
     if unchanged {
         return false;
     }
 
-    host.models_mut()
-        .update(model, |value| *value = next.clone())
-        .is_ok()
+    host.update_model(model, |value| *value = next.clone())
+        .is_some()
 }
 
 #[cfg(test)]
 mod tests {
-    use fret_app::App;
-    use fret_ui::action::UiActionHostAdapter;
+    use fret_core::AppWindowId;
+    use fret_runtime::Application;
+    use fret_ui::UiTree;
 
     use super::*;
 
+    fn invoke_action<R>(app: &mut Application, invoke: impl FnOnce(&mut ActionCx<'_>) -> R) -> R {
+        let window = AppWindowId::default();
+        let mut ui = UiTree::new();
+        ui.set_window(window);
+        ui.invoke_action(app, window, GlobalElementId(7), invoke)
+    }
+
     #[test]
     fn dismiss_request_does_not_bump_already_closed_models() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let query_model = app.models_mut().insert(String::from("Cube"));
         let dismissed_query_model = app.models_mut().insert(String::from("Cube"));
         let open_model = app.models_mut().insert(false);
@@ -143,18 +146,16 @@ mod tests {
         let dismissed_revision = dismissed_query_model.revision(&app);
         let open_revision = open_model.revision(&app);
 
-        {
-            let mut host = UiActionHostAdapter { app: &mut app };
-            let query = host
-                .models_mut()
-                .read(&query_model, Clone::clone)
+        invoke_action(&mut app, |action_cx| {
+            let query = action_cx
+                .read_model(&query_model, Clone::clone)
                 .unwrap_or_default();
             let dismissed_query_changed =
-                set_model_if_changed(&mut host, &dismissed_query_model, query.clone());
-            let open_changed = set_model_if_changed(&mut host, &open_model, false);
+                set_model_if_changed(action_cx, &dismissed_query_model, query.clone());
+            let open_changed = set_model_if_changed(action_cx, &open_model, false);
             assert!(!dismissed_query_changed);
             assert!(!open_changed);
-        }
+        });
 
         assert_eq!(query_model.revision(&app), query_revision);
         assert_eq!(dismissed_query_model.revision(&app), dismissed_revision);
@@ -163,7 +164,7 @@ mod tests {
 
     #[test]
     fn dismiss_request_updates_open_and_dismissed_query_when_needed() {
-        let mut app = App::new();
+        let mut app = Application::new();
         let query_model = app.models_mut().insert(String::from("ca"));
         let dismissed_query_model = app.models_mut().insert(String::new());
         let open_model = app.models_mut().insert(true);
@@ -171,19 +172,17 @@ mod tests {
         let dismissed_revision = dismissed_query_model.revision(&app);
         let open_revision = open_model.revision(&app);
 
-        {
-            let mut host = UiActionHostAdapter { app: &mut app };
-            let query = host
-                .models_mut()
-                .read(&query_model, Clone::clone)
+        invoke_action(&mut app, |action_cx| {
+            let query = action_cx
+                .read_model(&query_model, Clone::clone)
                 .unwrap_or_default();
             assert!(set_model_if_changed(
-                &mut host,
+                action_cx,
                 &dismissed_query_model,
                 query.clone()
             ));
-            assert!(set_model_if_changed(&mut host, &open_model, false));
-        }
+            assert!(set_model_if_changed(action_cx, &open_model, false));
+        });
 
         assert_eq!(query_model.revision(&app), query_revision);
         assert_ne!(dismissed_query_model.revision(&app), dismissed_revision);

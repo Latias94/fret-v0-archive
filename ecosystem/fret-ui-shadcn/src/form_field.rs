@@ -2,8 +2,8 @@ use std::sync::Arc;
 
 use fret_core::Color;
 use fret_runtime::Model;
+use fret_ui::ElementContext;
 use fret_ui::element::{AnyElement, ContainerProps, ElementKind};
-use fret_ui::{ElementContext, UiHost};
 use fret_ui_kit::ColorRef;
 use fret_ui_kit::declarative::model_watch::ModelWatchExt as _;
 use fret_ui_kit::declarative::style as decl_style;
@@ -89,7 +89,7 @@ impl FormField {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let id = self.id;
         let a11y_label = self.label.clone();
         let (submit_count, touched, error) = cx
@@ -430,13 +430,13 @@ mod tests {
 
     const SOURCE: &str = include_str!("form_field.rs");
 
-    use fret_app::App;
     use fret_core::window::ColorScheme;
     use fret_core::{
         AppWindowId, NodeId, PathCommand, PathConstraints, PathId, PathMetrics, PathStyle, Point,
         Px, Rect, Size, SvgId, SvgService, TextBlobId, TextConstraints, TextMetrics, TextService,
         WindowFrameClockService,
     };
+    use fret_runtime::Application;
     use fret_runtime::{FrameId, TickId};
     use fret_ui::Theme;
     use fret_ui::ThemeConfig;
@@ -660,7 +660,7 @@ mod tests {
     #[test]
     fn form_field_invalid_textarea_uses_destructive_border_for_focused_state() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
 
         let form_state = app.models_mut().insert(FormState::default());
@@ -703,7 +703,7 @@ mod tests {
     #[test]
     fn form_field_invalid_input_marks_text_input_semantics_invalid() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
 
         let form_state = app.models_mut().insert(FormState::default());
@@ -742,7 +742,7 @@ mod tests {
     #[test]
     fn form_field_invalid_input_group_uses_destructive_container_focus_ring() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
 
         let form_state = app.models_mut().insert(FormState::default());
@@ -794,7 +794,7 @@ mod tests {
     #[test]
     fn form_field_invalid_input_otp_marks_hidden_input_invalid_and_uses_destructive_active_ring() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         Theme::with_global_mut(&mut app, |theme| {
             theme.apply_config(&ThemeConfig {
                 name: "Test".to_string(),
@@ -804,7 +804,7 @@ mod tests {
         });
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
 
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         let mut services = FakeServices;
 
@@ -831,8 +831,8 @@ mod tests {
             .unwrap_or(Px(3.0));
 
         fn render_capture(
-            ui: &mut UiTree<App>,
-            app: &mut App,
+            ui: &mut UiTree,
+            app: &mut Application,
             services: &mut dyn fret_core::UiServices,
             form_state: Model<FormState>,
             field_id: Arc<str>,
@@ -949,8 +949,8 @@ mod tests {
     #[test]
     fn form_field_invalid_select_marks_trigger_semantics_invalid() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
 
@@ -1013,8 +1013,8 @@ mod tests {
     #[test]
     fn form_field_invalid_combobox_marks_trigger_semantics_invalid() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
 
@@ -1077,8 +1077,8 @@ mod tests {
     #[test]
     fn form_field_invalid_radio_group_marks_group_semantics_invalid() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
 
@@ -1134,8 +1134,8 @@ mod tests {
     #[test]
     fn form_field_invalid_date_picker_marks_trigger_semantics_invalid() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
 
@@ -1198,7 +1198,7 @@ mod tests {
     #[test]
     fn form_field_invalid_date_picker_uses_destructive_trigger_chrome() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
 
         let form_state = app.models_mut().insert(FormState::default());
@@ -1256,8 +1256,8 @@ mod tests {
     #[test]
     fn form_field_invalid_date_picker_with_presets_marks_trigger_semantics_invalid() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
 
@@ -1323,8 +1323,8 @@ mod tests {
     #[test]
     fn form_field_invalid_date_range_picker_marks_trigger_semantics_invalid() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
 
@@ -1387,8 +1387,8 @@ mod tests {
     #[test]
     fn form_field_invalid_checkbox_marks_control_semantics_invalid() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
 
@@ -1444,7 +1444,7 @@ mod tests {
     #[test]
     fn form_field_invalid_checkbox_uses_destructive_chrome() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
 
         let form_state = app.models_mut().insert(FormState::default());
@@ -1496,8 +1496,8 @@ mod tests {
     #[test]
     fn form_field_invalid_switch_marks_control_semantics_invalid() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
 
@@ -1553,8 +1553,8 @@ mod tests {
     #[test]
     fn form_field_invalid_native_select_marks_trigger_semantics_invalid() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
 
@@ -1613,7 +1613,7 @@ mod tests {
     #[test]
     fn form_field_required_input_marks_text_input_semantics_required() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
 
         let form_state = app.models_mut().insert(FormState::default());
@@ -1644,7 +1644,7 @@ mod tests {
     #[test]
     fn form_field_required_textarea_marks_text_area_semantics_required() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
 
         let form_state = app.models_mut().insert(FormState::default());
@@ -1675,7 +1675,7 @@ mod tests {
     #[test]
     fn form_field_required_input_group_marks_built_in_input_required() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
 
         let form_state = app.models_mut().insert(FormState::default());
@@ -1708,7 +1708,7 @@ mod tests {
     #[test]
     fn form_field_required_input_otp_marks_hidden_input_semantics_required() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
 
         let form_state = app.models_mut().insert(FormState::default());
@@ -1742,8 +1742,8 @@ mod tests {
     #[test]
     fn form_field_required_select_marks_trigger_semantics_required() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
 
@@ -1798,8 +1798,8 @@ mod tests {
     #[test]
     fn form_field_required_combobox_marks_trigger_semantics_required() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
 
@@ -1854,8 +1854,8 @@ mod tests {
     #[test]
     fn form_field_required_radio_group_marks_group_semantics_required() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
 
@@ -1906,8 +1906,8 @@ mod tests {
     #[test]
     fn form_field_required_date_picker_marks_trigger_semantics_required() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
 
@@ -1962,8 +1962,8 @@ mod tests {
     #[test]
     fn form_field_required_date_picker_with_presets_marks_trigger_semantics_required() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
 
@@ -2023,8 +2023,8 @@ mod tests {
     #[test]
     fn form_field_required_date_range_picker_marks_trigger_semantics_required() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
 
@@ -2079,8 +2079,8 @@ mod tests {
     #[test]
     fn form_field_required_checkbox_marks_control_semantics_required() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
 
@@ -2128,8 +2128,8 @@ mod tests {
     #[test]
     fn form_field_required_switch_marks_control_semantics_required() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
 
@@ -2177,8 +2177,8 @@ mod tests {
     #[test]
     fn form_field_required_native_select_marks_trigger_semantics_required() {
         let window = AppWindowId::default();
-        let mut app = App::new();
-        let mut ui: UiTree<App> = UiTree::new();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
         apply_shadcn_new_york(&mut app, ShadcnBaseColor::Neutral, ShadcnColorScheme::Light);
 

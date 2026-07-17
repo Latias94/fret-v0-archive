@@ -10,11 +10,11 @@ use std::sync::Arc;
 use fret_core::{
     Color, Corners, Edges, LayoutDirection, Px, SemanticsRole, TextOverflow, TextWrap,
 };
+use fret_ui::Theme;
 use fret_ui::element::{
     AnyElement, ContainerProps, FlexProps, InsetStyle, Length, PositionStyle, SemanticsDecoration,
 };
 use fret_ui::elements::ElementContext;
-use fret_ui::{Theme, UiHost};
 
 use crate::foundation::context::material_layout_direction_in_scope;
 use crate::foundation::test_id::part_test_id;
@@ -95,10 +95,10 @@ impl Badge {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost, I>(
+    pub fn into_element<I>(
         self,
-        cx: &mut ElementContext<'_, H>,
-        anchor: impl FnOnce(&mut ElementContext<'_, H>) -> I,
+        cx: &mut ElementContext<'_>,
+        anchor: impl FnOnce(&mut ElementContext<'_>) -> I,
     ) -> AnyElement
     where
         I: IntoIterator<Item = AnyElement>,
@@ -200,8 +200,8 @@ impl BadgeResolvedTokens {
     }
 }
 
-fn badge_element<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn badge_element(
+    cx: &mut ElementContext<'_>,
     layout_direction: LayoutDirection,
     resolved: BadgeResolvedTokens,
     value: BadgeValue,

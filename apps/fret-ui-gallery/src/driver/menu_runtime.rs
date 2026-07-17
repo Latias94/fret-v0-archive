@@ -2,7 +2,7 @@ use super::*;
 
 impl UiGalleryDriver {
     pub(crate) fn build_workspace_menu_commands(
-        app: &App,
+        app: &Application,
     ) -> fret_workspace::menu::WorkspaceMenuCommands {
         let resolve_menu_title = |key: &'static str, fallback: &'static str| -> Arc<str> {
             app.global::<fret_runtime::fret_i18n::I18nService>()
@@ -52,14 +52,14 @@ impl UiGalleryDriver {
         cmds
     }
 
-    pub(crate) fn recent_menu_items(app: &App) -> Vec<Arc<str>> {
+    pub(crate) fn recent_menu_items(app: &Application) -> Vec<Arc<str>> {
         app.global::<UiGalleryRecentItemsService>()
             .map(|svc| svc.items.clone())
             .unwrap_or_default()
     }
 
     #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) fn window_menu_items(app: &App) -> Vec<AppWindowId> {
+    pub(crate) fn window_menu_items(app: &Application) -> Vec<AppWindowId> {
         let Some(store) = app.global::<UiGalleryHarnessDiagnosticsStore>() else {
             return Vec::new();
         };
@@ -69,7 +69,7 @@ impl UiGalleryDriver {
     }
 
     #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) fn focused_window_menu_item(app: &App) -> Option<AppWindowId> {
+    pub(crate) fn focused_window_menu_item(app: &Application) -> Option<AppWindowId> {
         let store = app.global::<UiGalleryHarnessDiagnosticsStore>()?;
         let focused = store.focused_window?;
         store.per_window.contains_key(&focused).then_some(focused)
@@ -92,7 +92,7 @@ impl UiGalleryDriver {
             .checked_sub(1)
     }
 
-    pub(crate) fn sync_dynamic_menu_command_metadata(app: &mut App) {
+    pub(crate) fn sync_dynamic_menu_command_metadata(app: &mut Application) {
         for (index, title) in Self::recent_menu_items(app)
             .into_iter()
             .take(10)
@@ -119,7 +119,7 @@ impl UiGalleryDriver {
         }
     }
 
-    pub(crate) fn build_menu_bar(app: &App) -> MenuBar {
+    pub(crate) fn build_menu_bar(app: &Application) -> MenuBar {
         let settings = app.global::<SettingsFileV1>().cloned().unwrap_or_default();
         let os = settings.menu_bar.os;
         let in_window = settings.menu_bar.in_window;
@@ -315,7 +315,7 @@ impl UiGalleryDriver {
     }
 
     pub(crate) fn apply_menu_bar_settings(
-        app: &mut App,
+        app: &mut Application,
         os: MenuBarIntegrationModeV1,
         in_window: MenuBarIntegrationModeV1,
     ) {
@@ -347,7 +347,7 @@ impl UiGalleryDriver {
         }
     }
 
-    pub(crate) fn current_text_font_family_config(app: &App) -> fret_core::TextFontFamilyConfig {
+    pub(crate) fn current_text_font_family_config(app: &Application) -> fret_core::TextFontFamilyConfig {
         app.global::<fret_core::TextFontFamilyConfig>()
             .cloned()
             .or_else(|| {
@@ -358,7 +358,7 @@ impl UiGalleryDriver {
     }
 
     pub(crate) fn apply_settings_sheet_values(
-        app: &mut App,
+        app: &mut Application,
         os: MenuBarIntegrationModeV1,
         in_window: MenuBarIntegrationModeV1,
         common_fallback_injection: fret_core::TextCommonFallbackInjection,
@@ -367,7 +367,7 @@ impl UiGalleryDriver {
         settings.menu_bar.os = os;
         settings.menu_bar.in_window = in_window;
         settings.fonts.common_fallback_injection = common_fallback_injection;
-        fret_app::settings::apply_settings_globals(app, &settings);
+        fret_app::settings::apply_settings(app, &settings);
 
         let mut fonts = app
             .global::<fret_core::TextFontFamilyConfig>()
@@ -377,7 +377,7 @@ impl UiGalleryDriver {
         app.set_global::<fret_core::TextFontFamilyConfig>(fonts);
     }
 
-    pub(crate) fn sync_menu_bar_after_state_change(app: &mut App, window: AppWindowId) {
+    pub(crate) fn sync_menu_bar_after_state_change(app: &mut Application, window: AppWindowId) {
         Self::sync_dynamic_menu_command_metadata(app);
         let menu_bar = Self::build_menu_bar(app);
         fret_app::set_menu_bar_baseline(app, menu_bar);
@@ -385,14 +385,14 @@ impl UiGalleryDriver {
         app.request_redraw(window);
     }
 
-    pub(crate) fn bump_menu_bar_seq(app: &mut App, seq: &Model<u64>) {
+    pub(crate) fn bump_menu_bar_seq(app: &mut Application, seq: &Model<u64>) {
         let _ = app.models_mut().update(seq, |value| {
             *value = value.saturating_add(1);
         });
     }
 
     pub(crate) fn handle_menu_bar_mode_command(
-        app: &mut App,
+        app: &mut Application,
         window: AppWindowId,
         state: &mut UiGalleryWindowState,
         command: &str,

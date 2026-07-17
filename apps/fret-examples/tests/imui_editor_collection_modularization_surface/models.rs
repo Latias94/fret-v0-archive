@@ -1,8 +1,8 @@
 pub(super) fn assert_models_owner_split(models_source: &str) {
     for needle in [
-        "pub(super) fn authoring_parity_collection_selection_model<H: UiHost>(",
-        "pub(super) fn authoring_parity_collection_assets_model<H: UiHost>(",
-        "pub(super) fn authoring_parity_collection_scroll_handle<H: UiHost>(",
+        "pub(super) fn authoring_parity_collection_selection_model(",
+        "pub(super) fn authoring_parity_collection_assets_model(",
+        "pub(super) fn authoring_parity_collection_scroll_handle(",
     ] {
         assert!(
             models_source.contains(needle),

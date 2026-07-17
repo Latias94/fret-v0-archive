@@ -5,12 +5,12 @@ struct ScrollHandleInvalidationRequester {
     handle_key: usize,
 }
 
-impl<H: UiHost> Widget<H> for ScrollHandleInvalidationRequester {
+impl Widget for ScrollHandleInvalidationRequester {
     fn hit_test(&self, _bounds: Rect, _position: Point) -> bool {
         true
     }
 
-    fn event(&mut self, cx: &mut EventCx<'_, H>, event: &Event) {
+    fn event(&mut self, cx: &mut EventCx<'_>, event: &Event) {
         if matches!(
             event,
             Event::Pointer(PointerEvent::Up {
@@ -23,7 +23,7 @@ impl<H: UiHost> Widget<H> for ScrollHandleInvalidationRequester {
         }
     }
 
-    fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+    fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
         cx.available
     }
 }
@@ -32,12 +32,12 @@ struct ScrollTargetInvalidationRequester {
     target: crate::GlobalElementId,
 }
 
-impl<H: UiHost> Widget<H> for ScrollTargetInvalidationRequester {
+impl Widget for ScrollTargetInvalidationRequester {
     fn hit_test(&self, _bounds: Rect, _position: Point) -> bool {
         true
     }
 
-    fn event(&mut self, cx: &mut EventCx<'_, H>, event: &Event) {
+    fn event(&mut self, cx: &mut EventCx<'_>, event: &Event) {
         if matches!(
             event,
             Event::Pointer(PointerEvent::Up {
@@ -50,7 +50,7 @@ impl<H: UiHost> Widget<H> for ScrollTargetInvalidationRequester {
         }
     }
 
-    fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+    fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
         cx.available
     }
 }
@@ -58,7 +58,7 @@ impl<H: UiHost> Widget<H> for ScrollTargetInvalidationRequester {
 #[test]
 fn event_scroll_handle_invalidation_targets_live_bindings_across_layers_only() {
     let mut app = crate::test_host::TestHost::new();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -184,7 +184,7 @@ fn event_scroll_handle_invalidation_targets_live_bindings_across_layers_only() {
 #[test]
 fn event_scroll_target_invalidation_prefers_live_attached_node_over_stale_same_frame_entry() {
     let mut app = crate::test_host::TestHost::new();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -290,7 +290,7 @@ fn event_scroll_target_invalidation_prefers_live_attached_node_over_stale_same_f
 #[test]
 fn scroll_wheel_invalidation_is_hit_test_only() {
     let mut app = crate::test_host::TestHost::new();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -383,7 +383,7 @@ fn scroll_wheel_invalidation_is_hit_test_only() {
 #[test]
 fn accessibility_scroll_by_invalidation_is_hit_test_only() {
     let mut app = crate::test_host::TestHost::new();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -462,7 +462,7 @@ fn accessibility_scroll_by_invalidation_is_hit_test_only() {
 #[test]
 fn virtual_list_wheel_scroll_is_hit_test_only_within_overscan_window() {
     let mut app = crate::test_host::TestHost::new();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -547,7 +547,7 @@ fn virtual_list_wheel_scroll_is_hit_test_only_within_overscan_window() {
 #[test]
 fn virtual_list_out_of_band_scroll_avoids_layout_after_overscan_window() {
     let mut app = crate::test_host::TestHost::new();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -561,7 +561,7 @@ fn virtual_list_out_of_band_scroll_avoids_layout_after_overscan_window() {
     let scroll_handle = crate::scroll::VirtualListScrollHandle::new();
 
     let mut scene = Scene::default();
-    let render_frame = |ui: &mut UiTree<crate::test_host::TestHost>,
+    let render_frame = |ui: &mut UiTree,
                         app: &mut crate::test_host::TestHost,
                         services: &mut FakeUiServices|
      -> NodeId {
@@ -662,7 +662,7 @@ fn virtual_list_out_of_band_scroll_avoids_layout_after_overscan_window() {
 #[test]
 fn virtual_list_window_jump_rerender_uses_latest_handle_offset() {
     let mut app = crate::test_host::TestHost::new();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -676,7 +676,7 @@ fn virtual_list_window_jump_rerender_uses_latest_handle_offset() {
     let scroll_handle = crate::scroll::VirtualListScrollHandle::new();
 
     let mut scene = Scene::default();
-    let render_frame = |ui: &mut UiTree<crate::test_host::TestHost>,
+    let render_frame = |ui: &mut UiTree,
                         app: &mut crate::test_host::TestHost,
                         services: &mut FakeUiServices|
      -> NodeId {
@@ -778,7 +778,7 @@ fn virtual_list_window_jump_rerender_uses_latest_handle_offset() {
 #[test]
 fn virtual_list_render_window_range_tracks_viewport_resize() {
     let mut app = crate::test_host::TestHost::new();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_view_cache_enabled(true);
@@ -797,7 +797,7 @@ fn virtual_list_render_window_range_tracks_viewport_resize() {
         Size::new(Px(240.0), Px(480.0)),
     );
 
-    let render_frame = |ui: &mut UiTree<crate::test_host::TestHost>,
+    let render_frame = |ui: &mut UiTree,
                         app: &mut crate::test_host::TestHost,
                         services: &mut FakeUiServices,
                         bounds: Rect,
@@ -916,7 +916,7 @@ fn virtual_list_render_window_range_tracks_viewport_resize() {
 
 #[test]
 fn virtual_list_window_shift_detail_classifies_items_revision() {
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(AppWindowId::default());
     ui.set_view_cache_enabled(true);
     ui.set_debug_enabled(true);
@@ -945,7 +945,7 @@ fn virtual_list_window_shift_detail_classifies_items_revision() {
 #[test]
 fn scroll_offset_changes_do_not_replay_paint_cache() {
     let mut app = crate::test_host::TestHost::new();
-    let mut ui: UiTree<crate::test_host::TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);

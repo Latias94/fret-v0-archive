@@ -3,10 +3,10 @@ use super::*;
 #[test]
 fn container_option_test_ids_land_on_outer_surface() {
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
 
     fret_ui::elements::with_element_cx(&mut app, window, bounds(), "horizontal.test-id", |cx| {
-        let element = horizontal_container_element(
+        let element = horizontal_container_element::<Application>(
             cx,
             None,
             HorizontalOptions {
@@ -26,7 +26,7 @@ fn container_option_test_ids_land_on_outer_surface() {
     });
 
     fret_ui::elements::with_element_cx(&mut app, window, bounds(), "vertical.test-id", |cx| {
-        let element = vertical_container_element(
+        let element = vertical_container_element::<Application>(
             cx,
             None,
             VerticalOptions {
@@ -46,7 +46,7 @@ fn container_option_test_ids_land_on_outer_surface() {
     });
 
     fret_ui::elements::with_element_cx(&mut app, window, bounds(), "grid.test-id", |cx| {
-        let element = grid_container_element(
+        let element = grid_container_element::<Application>(
             cx,
             None,
             GridOptions {
@@ -69,7 +69,7 @@ fn container_option_test_ids_land_on_outer_surface() {
     });
 
     fret_ui::elements::with_element_cx(&mut app, window, bounds(), "scroll.test-id", |cx| {
-        let element = scroll_container_element(
+        let element = scroll_container_element::<Application>(
             cx,
             None,
             ScrollOptions {

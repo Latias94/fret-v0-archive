@@ -7,10 +7,10 @@
 //! Policy-heavy behaviors like pan/zoom, tool modes, selection, and snapping should be layered
 //! above this helper (e.g. in `crate::ui`), not embedded here.
 
+use fret_ui::ElementContext;
 use fret_ui::action::{OnPinchGesture, OnPointerDown, OnPointerMove, OnPointerUp, OnWheel};
 use fret_ui::canvas::CanvasPainter;
 use fret_ui::element::{AnyElement, CanvasProps, Length, PointerRegionProps};
-use fret_ui::{ElementContext, UiHost};
 
 /// Props for [`canvas_surface_panel`].
 ///
@@ -46,8 +46,8 @@ impl Default for CanvasSurfacePanelProps {
 }
 
 #[track_caller]
-pub fn canvas_surface_panel<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn canvas_surface_panel(
+    cx: &mut ElementContext<'_>,
     props: CanvasSurfacePanelProps,
     paint: impl for<'p> Fn(&mut CanvasPainter<'p>) + 'static,
 ) -> AnyElement {

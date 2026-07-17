@@ -1,14 +1,12 @@
 use fret_core::{Edges, Px};
+use fret_ui::ElementContext;
 use fret_ui::element::{AnyElement, ContainerProps, GridProps, GridTrackSizing, SpacingLength};
-use fret_ui::{ElementContext, UiHost};
 
 use super::super::super::super::super::HUE_BAR_STEPS;
 use super::super::super::super::super::model::{HsvColor, hsv_to_color_preserving_alpha};
 use super::super::super::super::preview::fill_preview_layout;
 
-pub(super) fn vertical_hue_gradient_overlay<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-) -> AnyElement {
+pub(super) fn vertical_hue_gradient_overlay(cx: &mut ElementContext<'_>) -> AnyElement {
     cx.grid(
         GridProps {
             layout: fill_preview_layout(),

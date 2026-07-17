@@ -36,7 +36,7 @@ pub(super) fn build_node_drag_transaction(
 }
 
 pub(super) fn commit_graph_transaction(
-    host: &mut dyn fret_ui::action::UiActionHost,
+    host: &mut fret_ui::action::ActionCx<'_>,
     binding: &NodeGraphSurfaceBinding,
     tx: &GraphTransaction,
 ) -> bool {
@@ -44,46 +44,43 @@ pub(super) fn commit_graph_transaction(
         return true;
     }
 
-    binding.dispatch_transaction_action_host(host, tx).is_ok()
+    binding.dispatch_transaction_action_cx(host, tx).is_ok()
 }
 
 pub(super) fn commit_node_drag_transaction(
-    host: &mut dyn fret_ui::action::UiActionHost,
+    host: &mut fret_ui::action::ActionCx<'_>,
     binding: &NodeGraphSurfaceBinding,
     tx: &GraphTransaction,
 ) -> bool {
     commit_graph_transaction(host, binding, tx)
 }
 
-pub(super) fn authoritative_graph_snapshot_action_host(
-    host: &mut dyn fret_ui::action::UiActionHost,
+pub(super) fn authoritative_graph_snapshot_action_cx(
+    host: &mut fret_ui::action::ActionCx<'_>,
     binding: &NodeGraphSurfaceBinding,
 ) -> Option<Graph> {
     let store = binding.store_model();
-    host.models_mut()
-        .read(&store, |store| store.graph().clone())
-        .ok()
+    host.read_model(&store, |store| store.graph().clone())
 }
 
-pub(super) fn update_view_state_action_host(
-    host: &mut dyn fret_ui::action::UiActionHost,
+pub(super) fn update_view_state_action_cx(
+    host: &mut fret_ui::action::ActionCx<'_>,
     binding: &NodeGraphSurfaceBinding,
     f: impl FnOnce(&mut NodeGraphViewState),
 ) -> bool {
     let store = binding.store_model();
     if host
-        .models_mut()
-        .update(&store, move |store| store.update_view_state(f))
-        .is_err()
+        .update_model(&store, move |store| store.update_view_state(f))
+        .is_none()
     {
         return false;
     }
-    let _ = binding.sync_from_store_action_host(host);
+    let _ = binding.sync_from_store_action_cx(host);
     true
 }
 
-pub(super) fn update_view_state_ui_host<H: UiHost>(
-    host: &mut H,
+pub(super) fn update_view_state_application(
+    host: &mut fret_runtime::Application,
     binding: &NodeGraphSurfaceBinding,
     f: impl FnOnce(&mut NodeGraphViewState),
 ) -> bool {
@@ -99,19 +96,18 @@ pub(super) fn update_view_state_ui_host<H: UiHost>(
     true
 }
 
-pub(super) fn update_editor_config_action_host(
-    host: &mut dyn fret_ui::action::UiActionHost,
+pub(super) fn update_editor_config_action_cx(
+    host: &mut fret_ui::action::ActionCx<'_>,
     binding: &NodeGraphSurfaceBinding,
     f: impl FnOnce(&mut crate::io::NodeGraphEditorConfig),
 ) -> bool {
     let store = binding.store_model();
     if host
-        .models_mut()
-        .update(&store, move |store| store.update_editor_config(f))
-        .is_err()
+        .update_model(&store, move |store| store.update_editor_config(f))
+        .is_none()
     {
         return false;
     }
-    let _ = binding.sync_from_store_action_host(host);
+    let _ = binding.sync_from_store_action_cx(host);
     true
 }

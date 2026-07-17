@@ -5,10 +5,11 @@
 //! - no reusable product APIs (those belong in ecosystem crates).
 
 use fret::app::prelude::*;
+use fret_runtime::Application;
 
 pub mod scaffold;
 
-pub fn install_cookbook_defaults(app: &mut App) {
+pub fn install_cookbook_defaults(app: &mut Application) {
     shadcn::themes::apply_shadcn_new_york(
         app,
         shadcn::themes::ShadcnBaseColor::Slate,
@@ -97,7 +98,8 @@ mod authoring_surface_policy_tests {
 
     fn assert_uses_app_surface(src: &str) {
         assert!(src.contains("use fret::app::prelude::*;"));
-        assert!(src.contains("&mut App"));
+        assert!(src.contains("use fret_runtime::Application;"));
+        assert!(src.contains("&mut Application"));
         assert!(src.contains("WindowId"));
         assert!(!src.contains("AppWindowId"));
         assert!(!src.contains("KernelApp"));
@@ -130,12 +132,9 @@ mod authoring_surface_policy_tests {
 
     fn assert_uses_advanced_surface(src: &str) {
         assert!(src.contains("advanced::prelude::*"));
-        assert!(src.contains("KernelApp"));
-        assert!(
-            src.contains("AppUi<'_, '_>")
-                || src.contains("ViewCx<'_, '_, KernelApp>")
-                || src.contains("ElementContext<'_, KernelApp>")
-        );
+        assert!(src.contains("Application"));
+        assert!(!src.contains("KernelApp"));
+        assert!(src.contains("AppUi<'_, '_>") || src.contains("ElementContext<'_>"));
         assert!(
             src.contains(") -> Ui {")
                 || src.contains(") -> Elements {")
@@ -144,6 +143,9 @@ mod authoring_surface_policy_tests {
         assert!(!src.contains("use fret::prelude::*;"));
         assert!(!src.contains("use fret::app::prelude::*;"));
         assert!(!src.contains("AppUi<'_, '_, KernelApp>"));
+        assert!(!src.contains("ViewCx<'_, '_, KernelApp>"));
+        assert!(!src.contains("ElementContext<'_, KernelApp>"));
+        assert!(!src.contains("UiTree<KernelApp>"));
         assert!(!src.contains("cx.use_local"));
         assert!(!src.contains("cx.on_action_notify_"));
     }
@@ -518,13 +520,15 @@ mod authoring_surface_policy_tests {
 
         assert!(
             CANVAS_PAN_ZOOM_EXAMPLE
-                .contains("use fret::app::{LocalState, RenderContextAccess as _};")
+                .contains("use fret::app::{LocalState, LocalStateTxn, RenderContextAccess as _};")
         );
         assert!(CANVAS_PAN_ZOOM_EXAMPLE.contains("use fret::canvas::{"));
         assert!(CANVAS_PAN_ZOOM_EXAMPLE.contains("use fret::pointer::{"));
         assert!(CANVAS_PAN_ZOOM_EXAMPLE.contains("view: LocalState<PanZoom2D>"));
         assert!(CANVAS_PAN_ZOOM_EXAMPLE.contains("canvas::PanZoomCanvas::new(&self.view)"));
-        assert!(CANVAS_PAN_ZOOM_EXAMPLE.contains(".on_pointer_down(on_pointer_down)"));
+        assert!(
+            CANVAS_PAN_ZOOM_EXAMPLE.contains(".on_pointer_down(move |cx, down: PointerDown| {")
+        );
         assert!(CANVAS_PAN_ZOOM_EXAMPLE.contains("canvas::AppCanvasPainter"));
         assert!(CANVAS_PAN_ZOOM_EXAMPLE.contains("CanvasPaint::Solid("));
         assert!(CANVAS_PAN_ZOOM_EXAMPLE.contains(".local(&self.view)"));
@@ -537,7 +541,7 @@ mod authoring_surface_policy_tests {
         assert!(!CANVAS_PAN_ZOOM_EXAMPLE.contains("advanced::prelude::*"));
         assert!(!CANVAS_PAN_ZOOM_EXAMPLE.contains("use fret::component::prelude::*;"));
         assert!(!CANVAS_PAN_ZOOM_EXAMPLE.contains("fret_canvas::"));
-        assert!(!CANVAS_PAN_ZOOM_EXAMPLE.contains("fret_runtime::"));
+        assert!(!CANVAS_PAN_ZOOM_EXAMPLE.contains("fret_runtime::Model"));
         assert!(!CANVAS_PAN_ZOOM_EXAMPLE.contains("fret_ui::"));
         assert!(!CANVAS_PAN_ZOOM_EXAMPLE.contains("fret_core::"));
         assert!(!CANVAS_PAN_ZOOM_EXAMPLE.contains("PanZoomCanvasSurfacePanelProps"));
@@ -569,7 +573,7 @@ mod authoring_surface_policy_tests {
         assert!(!CHART_INTERACTIONS_EXAMPLE.contains("use fret::component::prelude::*;"));
         assert!(!CHART_INTERACTIONS_EXAMPLE.contains("fret_chart::"));
         assert!(!CHART_INTERACTIONS_EXAMPLE.contains("fret_app::"));
-        assert!(!CHART_INTERACTIONS_EXAMPLE.contains("fret_runtime::"));
+        assert!(!CHART_INTERACTIONS_EXAMPLE.contains("fret_runtime::Model"));
         assert!(!CHART_INTERACTIONS_EXAMPLE.contains("fret_ui::"));
         assert!(!CHART_INTERACTIONS_EXAMPLE.contains("fret_core::"));
         assert!(!CHART_INTERACTIONS_EXAMPLE.contains("ChartCanvasPanelProps"));
@@ -669,7 +673,7 @@ mod authoring_surface_policy_tests {
         assert!(!UNDO_EXAMPLE.contains("self.history.watch(cx).paint().value_or_default()"));
         assert!(!UNDO_EXAMPLE.contains("self.coalesce.watch(cx).paint().value_or_default()"));
 
-        assert!(MARKDOWN_AND_CODE_EXAMPLE.contains("MarkdownComponents::<App>::default()"));
+        assert!(MARKDOWN_AND_CODE_EXAMPLE.contains("MarkdownComponents::default()"));
         assert!(
             MARKDOWN_AND_CODE_EXAMPLE.contains(".with_code_block_windowed("),
             "markdown/code basics should teach the explicit retained/windowed code-fence lane"
@@ -696,7 +700,7 @@ mod authoring_surface_policy_tests {
                 .contains("use fret::commands::{CommandId, CommandMeta, CommandScope};")
         );
         assert!(IMUI_ACTION_EXAMPLE.contains("use fret::app::LocalState;"));
-        assert!(!IMUI_ACTION_EXAMPLE.contains("use fret_runtime::"));
+        assert!(!IMUI_ACTION_EXAMPLE.contains("use fret_runtime::Model"));
         assert!(!IMUI_ACTION_EXAMPLE.contains("Model<"));
         assert!(!IMUI_ACTION_EXAMPLE.contains("fret_ui::element::ColumnProps"));
         assert!(IMUI_ACTION_EXAMPLE.contains(".local(&count_state)"));
@@ -720,7 +724,7 @@ mod authoring_surface_policy_tests {
         assert!(normalized.contains("cx.actions().mutation_retry_last::<act::RetryLastSave"));
         assert!(normalized.contains("cx.effects().toast_success("));
         assert!(normalized.contains("cx.effects().toast_error("));
-        assert!(normalized.contains("shadcn::Toaster::new().into_element_in(cx)"));
+        assert!(normalized.contains("root.push_ui(cx,shadcn::Toaster::new())"));
         assert!(!MUTATION_TOAST_FEEDBACK_EXAMPLE.contains("cx.elements()"));
         assert!(!MUTATION_TOAST_FEEDBACK_EXAMPLE.contains("UiActionHostAdapter"));
         assert!(!MUTATION_TOAST_FEEDBACK_EXAMPLE.contains("fret_runtime::ModelStore"));
@@ -736,7 +740,7 @@ mod authoring_surface_policy_tests {
         assert!(normalized.contains("cx.effects().toast_message("));
         assert!(normalized.contains("cx.effects().toast_success("));
         assert!(normalized.contains("cx.effects().toast_dismiss_all("));
-        assert!(normalized.contains("shadcn::Toaster::new().into_element_in(cx)"));
+        assert!(normalized.contains("root.push_ui(cx,shadcn::Toaster::new())"));
         assert!(!TOAST_EXAMPLE.contains("cx.elements()"));
         assert!(!TOAST_EXAMPLE.contains("AppUiRawActionNotifyExt"));
         assert!(!TOAST_EXAMPLE.contains("cx.on_action_notify::<"));
@@ -870,11 +874,12 @@ mod authoring_surface_policy_tests {
         assert!(SCAFFOLD.contains("B: UiChild"));
         assert!(SCAFFOLD.contains("let theme = cx.theme_snapshot();"));
         assert!(SCAFFOLD.contains("ui::single(cx, surface)"));
-        assert!(SCAFFOLD.contains(".into_element_in(cx)"));
+        assert!(SCAFFOLD.contains("ui::single(cx, page)"));
+        assert!(!SCAFFOLD.contains(".into_element_in(cx)"));
         assert!(!SCAFFOLD.contains("ui::children![cx; surface]"));
         assert!(!SCAFFOLD.contains("&mut AppComponentCx<'_>"));
         assert!(!SCAFFOLD.contains("&mut ComponentCx<'_, H>"));
-        assert!(!SCAFFOLD.contains("B: IntoUiElement<H>"));
+        assert!(!SCAFFOLD.contains("B: IntoUiElement"));
         assert!(!SCAFFOLD.contains("use fret::prelude::*;"));
         assert!(!SCAFFOLD.contains("surface: AnyElement"));
         assert!(!SCAFFOLD.contains("surface.into_element(cx);"));
@@ -956,7 +961,7 @@ mod authoring_surface_policy_tests {
                 "cookbook.imui_action_basics.button.imui.payload.5",
             ],
             &[
-                "use fret_runtime::",
+                "use fret_runtime::Model",
                 "Model<",
                 "app.models_mut().insert(",
                 "fret_genui_",
@@ -1064,7 +1069,7 @@ mod authoring_surface_policy_tests {
             ],
             &[
                 "use fret_core::",
-                "use fret_runtime::",
+                "use fret_runtime::Model",
                 "Model<",
                 "app.models_mut().insert(",
                 "NumericInput::from_presentation(",
@@ -1107,7 +1112,7 @@ mod authoring_surface_policy_tests {
             ],
             &[
                 "use fret_core::",
-                "use fret_runtime::",
+                "use fret_runtime::Model",
                 "use fret_ui::",
                 "Model<",
                 "app.models_mut().insert(",
@@ -1315,7 +1320,10 @@ mod authoring_surface_policy_tests {
         assert!(!ASSETS_RELOAD_EPOCH_EXAMPLE.contains("cx.elements()"));
         assert!(!ASSETS_RELOAD_EPOCH_EXAMPLE.contains("fret_ui_assets::ui::"));
 
-        assert!(CUSTOM_V1_EXAMPLE.contains("use fret::{FretApp, advanced::prelude::*, shadcn};"));
+        assert!(
+            CUSTOM_V1_EXAMPLE
+                .contains("use fret::{FretApp, UiChild, advanced::prelude::*, shadcn};")
+        );
         assert!(CUSTOM_V1_EXAMPLE.contains("EffectStep::CustomV1"));
         assert!(CUSTOM_V1_EXAMPLE.contains(".install_custom_effects(install_custom_effect)"));
         assert!(CUSTOM_V1_EXAMPLE.contains("cx.state().local_init(|| true)"));
@@ -1326,7 +1334,11 @@ mod authoring_surface_policy_tests {
         assert!(DOCKING_EXAMPLE.contains("use fret_docking::{"));
         assert!(DOCKING_EXAMPLE.contains("advanced::prelude::*"));
         assert!(DOCKING_EXAMPLE.contains("integration::InstallIntoApp"));
-        assert!(DOCKING_EXAMPLE.contains("DockPanelElementRegistry<KernelApp>"));
+        assert!(
+            DOCKING_EXAMPLE
+                .contains("impl DockPanelElementRegistry for DockingBasicsPanelRegistry")
+        );
+        assert!(!DOCKING_EXAMPLE.contains("DockPanelElementRegistry<KernelApp>"));
         assert!(DOCKING_EXAMPLE.contains("DockSurface"));
         assert!(DOCKING_EXAMPLE.contains("DockSurface::new"));
         assert!(DOCKING_EXAMPLE.contains("surface.install_panel_registry"));
@@ -1443,7 +1455,7 @@ mod authoring_surface_policy_tests {
             &[
                 "fn shadow_card(",
                 "title: String,",
-                ") -> impl IntoUiElement<App> + use<>",
+                ") -> impl UiChild + use<>",
             ],
             &[
                 "let card = |cx: &mut ElementContext<'_, KernelApp>, title: String| -> AnyElement",
@@ -1457,7 +1469,7 @@ mod authoring_surface_policy_tests {
                 "ui::v_flex(|cx: &mut AppComponentCx<'_>| {",
                 "fn render_image_preview(",
                 "image: Option<ImageId>,",
-                ") -> impl IntoUiElement<App> + use<>",
+                ") -> impl UiChild + use<>",
             ],
             &[
                 "ui::v_flex(|cx: &mut ElementContext<'_, KernelApp>| {",
@@ -1471,10 +1483,10 @@ mod authoring_surface_policy_tests {
             &[
                 "fn render_image_panel(",
                 "st: ui_assets::ImageSourceState,",
-                ") -> impl IntoUiElement<App> + use<>",
+                ") -> impl UiChild + use<>",
                 "fn render_svg_panel(",
                 "st: ui_assets::SvgAssetSourceState,",
-                ") -> impl IntoUiElement<App> + use<>",
+                ") -> impl UiChild + use<>",
             ],
             &[
                 "fn render_image_panel(cx: &mut ElementContext<'_, KernelApp>,",
@@ -1491,16 +1503,16 @@ mod authoring_surface_policy_tests {
             &[
                 "fn panel_shell<B>(",
                 "title: &'static str,",
-                ") -> impl IntoUiElement<KernelApp> + use<B>",
-                "where B: IntoUiElement<KernelApp>",
+                ") -> impl UiChild + use<B>",
+                "B: UiChild,",
                 "fn preview_content(",
-                "label: &'static str,",
-                ") -> impl IntoUiElement<KernelApp> + use<>",
+                "label: &'static str)",
+                ") -> impl UiChild + use<>",
                 "let swatch = |_cx: &mut AppComponentCx<'_>, rgb: u32|",
             ],
             &[
                 "UiChildIntoElement<KernelApp>",
-                "fn panel_shell(cx: &mut ElementContext<'_, KernelApp>, title: &str, body: impl IntoUiElement<KernelApp>) -> AnyElement",
+                "fn panel_shell(cx: &mut ElementContext<'_, KernelApp>, title: &str, body: impl IntoUiElement) -> AnyElement",
                 "fn preview_content(cx: &mut ElementContext<'_, KernelApp>, label: &str) -> AnyElement",
                 "let swatch = |_cx: &mut ElementContext<'_, KernelApp>, rgb: u32|",
             ],
@@ -1606,7 +1618,10 @@ mod authoring_surface_policy_tests {
         assert!(DRAG_EXAMPLE.contains("use fret::pointer::{"));
         assert!(DRAG_EXAMPLE.contains("PointerRegion::new().fill_width().height_px(Px(240.0))"));
         assert!(DRAG_EXAMPLE.contains("cx.prevent_focus_on_pointer_down();"));
-        assert!(DRAG_EXAMPLE.contains("cx.update_local(&origin_model_move"));
+        assert!(DRAG_EXAMPLE.contains("LocalStateTxn::with_action(cx.as_action()"));
+        assert!(!DRAG_EXAMPLE.contains("cx.local_value_or("));
+        assert!(!DRAG_EXAMPLE.contains("cx.set_local("));
+        assert!(!DRAG_EXAMPLE.contains("cx.update_local("));
         assert!(!DRAG_EXAMPLE.contains("UiPointerActionHost"));
         assert!(!DRAG_EXAMPLE.contains("PointerRegionProps"));
         assert!(!DRAG_EXAMPLE.contains("DefaultAction::FocusOnPointerDown"));
@@ -1617,11 +1632,13 @@ mod authoring_surface_policy_tests {
         assert!(GIZMO_EXAMPLE.contains("use fret::pointer::{"));
         assert!(GIZMO_EXAMPLE.contains("model: LocalState<GizmoBasicsModel>"));
         assert!(GIZMO_EXAMPLE.contains("app.local_state(GizmoBasicsModel::default())"));
+        assert!(GIZMO_EXAMPLE.contains("LocalStateTxn::with_action(cx.as_action()"));
+        assert!(!GIZMO_EXAMPLE.contains("cx.update_local("));
         assert!(GIZMO_EXAMPLE.contains("canvas::Canvas::new()"));
         assert!(GIZMO_EXAMPLE.contains(".paint(move |painter| {"));
         assert!(GIZMO_EXAMPLE.contains("painter.theme_snapshot()"));
         assert!(GIZMO_EXAMPLE.contains("painter.path("));
-        assert!(GIZMO_EXAMPLE.contains("cx.on_wheel(on_wheel);"));
+        assert!(GIZMO_EXAMPLE.contains("cx.on_wheel(move |cx, wheel: pointer::Wheel| {"));
         assert!(GIZMO_EXAMPLE.contains(".action(act::Reset)"));
         assert!(GIZMO_EXAMPLE.contains(".action(act::ToggleSnap)"));
         assert!(GIZMO_EXAMPLE.contains(".view::<GizmoBasicsView>()?"));
@@ -1630,7 +1647,7 @@ mod authoring_surface_policy_tests {
         assert!(!GIZMO_EXAMPLE.contains("advanced::prelude::*"));
         assert!(!GIZMO_EXAMPLE.contains("use fret::component::prelude::*;"));
         assert!(!GIZMO_EXAMPLE.contains("fret_ui::"));
-        assert!(!GIZMO_EXAMPLE.contains("fret_runtime::"));
+        assert!(!GIZMO_EXAMPLE.contains("fret_runtime::Model"));
         assert!(!GIZMO_EXAMPLE.contains("fret_core::"));
         assert!(!GIZMO_EXAMPLE.contains("fret_app::"));
         assert!(!GIZMO_EXAMPLE.contains("ui_app_with_hooks("));
@@ -1948,7 +1965,7 @@ mod authoring_surface_policy_tests {
 
     #[test]
     fn onboarding_docs_use_the_new_app_surface() {
-        assert_uses_app_surface(ROOT_README);
+        assert_uses_app_surface_doc(ROOT_README);
         assert_uses_app_surface_doc(GOLDEN_PATH_DOC);
         assert!(ROOT_README.contains("cx.state().local::<String>()"));
         assert!(ROOT_README.contains("cx.actions().local(&draft).set::<act::Add>(String::new())"));

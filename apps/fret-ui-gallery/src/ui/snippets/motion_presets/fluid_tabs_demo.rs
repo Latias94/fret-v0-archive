@@ -5,10 +5,7 @@ use fret::{AppComponentCx, UiChild};
 use fret_ui_kit::IntoUiElement;
 use fret_ui_shadcn::{facade as shadcn, prelude::*};
 
-fn panel(
-    title: &'static str,
-    description: &'static str,
-) -> impl IntoUiElement<fret_app::App> + use<> {
+fn panel(title: &'static str, description: &'static str) -> impl IntoUiElement + use<> {
     shadcn::alert(move |cx| {
         ui::children![
             cx;

@@ -1,8 +1,8 @@
-use fret_app::App;
 use fret_core::{
     AppWindowId, Event, FrameId, Modifiers, MouseButtons, Point, PointerEvent, PointerId,
     PointerType, Px, Rect, SemanticsRole, Size as CoreSize,
 };
+use fret_runtime::Application;
 use fret_runtime::Model;
 use fret_ui::ElementContext;
 use fret_ui::element::{AnyElement, LayoutQueryRegionProps, LayoutStyle, Length, SemanticsProps};
@@ -31,13 +31,13 @@ mod timers;
 use timers::TimerQueue;
 
 fn render_frame(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     window: AppWindowId,
     bounds: Rect,
     request_semantics: bool,
-    root: impl FnOnce(&mut ElementContext<'_, App>) -> Vec<AnyElement>,
+    root: impl FnOnce(&mut ElementContext<'_>) -> Vec<AnyElement>,
 ) {
     let next_frame = FrameId(app.frame_id().0.saturating_add(1));
     app.set_frame_id(next_frame);
@@ -61,13 +61,13 @@ fn render_frame(
 }
 
 fn settle_frames(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     window: AppWindowId,
     bounds: Rect,
     frames: u64,
-    root: impl Fn() -> Box<dyn FnOnce(&mut ElementContext<'_, App>) -> Vec<AnyElement>>,
+    root: impl Fn() -> Box<dyn FnOnce(&mut ElementContext<'_>) -> Vec<AnyElement>>,
 ) {
     for tick in 0..frames {
         let request_semantics = tick + 1 == frames;
@@ -90,8 +90,8 @@ fn has_test_id(snap: &fret_core::SemanticsSnapshot, id: &str) -> bool {
 }
 
 fn move_and_click_at(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     position: Point,
 ) {
@@ -136,7 +136,7 @@ fn move_and_click_at(
 fn build_root(
     model: Model<Option<Arc<str>>>,
     use_container_query: Rc<Cell<bool>>,
-) -> impl FnOnce(&mut ElementContext<'_, App>) -> Vec<AnyElement> {
+) -> impl FnOnce(&mut ElementContext<'_>) -> Vec<AnyElement> {
     move |cx| {
         let alpha_content = cx.semantics(
             SemanticsProps {
@@ -211,7 +211,7 @@ fn build_root(
 fn build_root_with_switch(
     model: Model<Option<Arc<str>>>,
     query_model: Model<bool>,
-) -> impl FnOnce(&mut ElementContext<'_, App>) -> Vec<AnyElement> {
+) -> impl FnOnce(&mut ElementContext<'_>) -> Vec<AnyElement> {
     move |cx| {
         let alpha_content = cx.semantics(
             SemanticsProps {
@@ -304,7 +304,7 @@ fn navigation_menu_reopens_after_switching_md_query_source() {
         CoreSize::new(Px(1280.0), Px(720.0)),
     );
 
-    let mut app = App::new();
+    let mut app = Application::new();
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
         &mut app,
         fret_ui_shadcn::facade::themes::ShadcnBaseColor::Neutral,
@@ -314,7 +314,7 @@ fn navigation_menu_reopens_after_switching_md_query_source() {
     let model: Model<Option<Arc<str>>> = app.models_mut().insert(None::<Arc<str>>);
     let use_container_query = Rc::new(Cell::new(false));
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
     let mut timers = TimerQueue::default();
@@ -463,7 +463,7 @@ fn navigation_menu_reopens_after_clicking_query_switch() {
         CoreSize::new(Px(1280.0), Px(720.0)),
     );
 
-    let mut app = App::new();
+    let mut app = Application::new();
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(
         &mut app,
         fret_ui_shadcn::facade::themes::ShadcnBaseColor::Neutral,
@@ -473,7 +473,7 @@ fn navigation_menu_reopens_after_clicking_query_switch() {
     let model: Model<Option<Arc<str>>> = app.models_mut().insert(None::<Arc<str>>);
     let query_model: Model<bool> = app.models_mut().insert(false);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = FakeServices;
     let mut timers = TimerQueue::default();

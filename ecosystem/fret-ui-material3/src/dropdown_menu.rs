@@ -16,7 +16,7 @@ use fret_ui::element::{AnyElement, LayoutStyle, Length, Overflow, ScrollAxis, Sc
 use fret_ui::elements::GlobalElementId;
 use fret_ui::overlay_placement::{Align, Side};
 use fret_ui::scroll::ScrollHandle;
-use fret_ui::{ElementContext, Invalidation, Theme, UiHost};
+use fret_ui::{ElementContext, Invalidation, Theme};
 use fret_ui_kit::declarative::{controllable_state, model_watch::ModelWatchExt as _};
 use fret_ui_kit::overlay;
 use fret_ui_kit::overlay_controller;
@@ -119,8 +119,8 @@ impl DropdownMenu {
     ///
     /// When `open` is `None`, the menu stores its internal open model at the root call site and
     /// initializes it from `default_open`.
-    pub fn new_controllable<H: UiHost>(
-        cx: &mut ElementContext<'_, H>,
+    pub fn new_controllable(
+        cx: &mut ElementContext<'_>,
         open: Option<Model<bool>>,
         default_open: bool,
     ) -> Self {
@@ -129,7 +129,7 @@ impl DropdownMenu {
     }
 
     /// Default teaching-surface constructor for a menu that owns its open model.
-    pub fn uncontrolled<H: UiHost>(cx: &mut ElementContext<'_, H>) -> Self {
+    pub fn uncontrolled(cx: &mut ElementContext<'_>) -> Self {
         Self::new_controllable(cx, None, false)
     }
 
@@ -204,11 +204,11 @@ impl DropdownMenu {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(
+    pub fn into_element(
         self,
-        cx: &mut ElementContext<'_, H>,
-        trigger: impl FnOnce(&mut ElementContext<'_, H>) -> AnyElement,
-        entries: impl FnOnce(&mut ElementContext<'_, H>) -> Vec<MenuEntry>,
+        cx: &mut ElementContext<'_>,
+        trigger: impl FnOnce(&mut ElementContext<'_>) -> AnyElement,
+        entries: impl FnOnce(&mut ElementContext<'_>) -> Vec<MenuEntry>,
     ) -> AnyElement {
         cx.scope(|cx| {
             let is_open = cx
@@ -353,7 +353,6 @@ impl DropdownMenu {
                     .item_min_width(WidgetStateProperty::new(Some(menu_width)))
                     .item_max_width(WidgetStateProperty::new(Some(menu_width)));
 
-                let overlay_root_name_for_controls = Arc::<str>::from(overlay_root_name.clone());
                 let submenu_min_width = self.submenu_min_width.max(menu_item_min_width);
                 let submenu_panel_style = self.menu_style.clone();
                 let submenu_ctx = MaterialMenuSubmenuContext::root(
@@ -362,7 +361,6 @@ impl DropdownMenu {
                     outer,
                     submenu_min_width,
                     max_height,
-                    overlay_root_name_for_controls.clone(),
                     Some(test_id.clone()),
                 );
                 let submenu_ctx_for_root = submenu_ctx.clone();
@@ -374,6 +372,58 @@ impl DropdownMenu {
                     portal_ctx,
                     |cx| {
                         cx.provide(direction, |cx| {
+                            let mut submenu_panel = None;
+                            let submenu_open_value = cx
+                                .watch_model(&submenu_models.open_value)
+                                .layout()
+                                .cloned()
+                                .unwrap_or(None);
+                            if let Some(open_value) = submenu_open_value {
+                                let submenu_entries = menu_submenu_entries_by_value(
+                                    &menu_entries_for_submenu,
+                                    open_value.as_ref(),
+                                );
+                                let desired = submenu_entries
+                                    .as_ref()
+                                    .map(|entries| {
+                                        let desired_h = estimated_menu_panel_height_for_entries(
+                                            entries,
+                                            menu_item_height,
+                                            menu_item_two_line_height,
+                                            menu_section_label_height,
+                                            divider_height,
+                                            divider_margin,
+                                            menu_vertical_padding,
+                                            max_height,
+                                        );
+                                        Size::new(submenu_min_width, desired_h)
+                                    })
+                                    .unwrap_or_else(|| Size::new(submenu_min_width, max_height));
+                                let open_submenu = menu_primitive::sub::with_open_submenu_synced(
+                                    cx,
+                                    &submenu_models,
+                                    outer,
+                                    desired,
+                                    |_cx, open_value, geometry| (open_value, geometry),
+                                );
+                                if let (Some((open_value, geometry)), Some(entries)) =
+                                    (open_submenu, submenu_entries)
+                                {
+                                    let controls_value = open_value.clone();
+                                    let panel = material_menu_submenu_panel_tree(
+                                        cx,
+                                        entries,
+                                        open_value,
+                                        geometry,
+                                        submenu_models.clone(),
+                                        submenu_panel_style,
+                                        submenu_ctx.clone(),
+                                    );
+                                    submenu_ctx.record_controls_element(controls_value, panel.id);
+                                    submenu_panel = Some(panel);
+                                }
+                            }
+
                             let root_panel = popper_content::popper_wrapper_panel_at(
                                 cx,
                                 layout.rect,
@@ -431,53 +481,8 @@ impl DropdownMenu {
                                 vec![root_panel],
                             );
                             let mut children = vec![root_panel];
-
-                            let submenu_open_value = cx
-                                .watch_model(&submenu_models.open_value)
-                                .layout()
-                                .cloned()
-                                .unwrap_or(None);
-                            if let Some(open_value) = submenu_open_value {
-                                let submenu_entries = menu_submenu_entries_by_value(
-                                    &menu_entries_for_submenu,
-                                    open_value.as_ref(),
-                                );
-                                let desired = submenu_entries
-                                    .as_ref()
-                                    .map(|entries| {
-                                        let desired_h = estimated_menu_panel_height_for_entries(
-                                            entries,
-                                            menu_item_height,
-                                            menu_item_two_line_height,
-                                            menu_section_label_height,
-                                            divider_height,
-                                            divider_margin,
-                                            menu_vertical_padding,
-                                            max_height,
-                                        );
-                                        Size::new(submenu_min_width, desired_h)
-                                    })
-                                    .unwrap_or_else(|| Size::new(submenu_min_width, max_height));
-                                let open_submenu = menu_primitive::sub::with_open_submenu_synced(
-                                    cx,
-                                    &submenu_models,
-                                    outer,
-                                    desired,
-                                    |_cx, open_value, geometry| (open_value, geometry),
-                                );
-                                if let (Some((open_value, geometry)), Some(entries)) =
-                                    (open_submenu, submenu_entries)
-                                {
-                                    children.push(material_menu_submenu_panel_tree(
-                                        cx,
-                                        entries,
-                                        open_value,
-                                        geometry,
-                                        submenu_models.clone(),
-                                        submenu_panel_style,
-                                        submenu_ctx,
-                                    ));
-                                }
+                            if let Some(submenu_panel) = submenu_panel {
+                                children.push(submenu_panel);
                             }
 
                             children
@@ -523,9 +528,9 @@ fn wrap_close_on_select(entries: Vec<MenuEntry>, open: Model<bool>) -> Vec<MenuE
                     return MenuEntry::Item(item);
                 }
                 let open = open.clone();
-                item.append_on_select(Arc::new(move |host, cx, _reason| {
-                    let _ = host.models_mut().update(&open, |v| *v = false);
-                    host.request_redraw(cx.window);
+                item.append_on_select(Arc::new(move |action_cx, _reason| {
+                    let _ = action_cx.update_model(&open, |v| *v = false);
+                    action_cx.request_redraw();
                 }));
                 MenuEntry::Item(item)
             }
@@ -647,8 +652,8 @@ fn estimated_menu_panel_height_for_entries(
 
 #[cfg(test)]
 mod tests {
-    use fret_app::App;
     use fret_core::{AppWindowId, Point, Rect, Size};
+    use fret_runtime::Application;
     use fret_ui::elements::with_element_cx;
     use fret_ui_kit::declarative::model_watch::ModelWatchExt as _;
 
@@ -664,7 +669,7 @@ mod tests {
     #[test]
     fn dropdown_menu_new_controllable_uses_controlled_model_when_provided() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let controlled = app.models_mut().insert(true);
 
         with_element_cx(
@@ -682,7 +687,7 @@ mod tests {
     #[test]
     fn dropdown_menu_new_controllable_applies_default_open() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         with_element_cx(
             &mut app,
@@ -704,7 +709,7 @@ mod tests {
     #[test]
     fn dropdown_menu_uncontrolled_multiple_instances_do_not_share_open_model() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         with_element_cx(
             &mut app,

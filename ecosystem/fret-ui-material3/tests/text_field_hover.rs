@@ -2,20 +2,11 @@
 //!
 //! These are renderer-agnostic: we assert invariants by inspecting the `SceneOp` stream.
 
-use std::{
-    any::{Any, TypeId},
-    collections::{HashMap, HashSet},
-};
-
 use fret_core::{
     AppWindowId, Event, KeyCode, Modifiers, MouseButton, MouseButtons, NodeId, Point, PointerEvent,
     PointerId, PointerType, Px, Rect, Scene, Size, UiServices,
 };
-use fret_runtime::{
-    CommandRegistry, CommandsHost, DragHost, DragKindId, DragSession, DragSessionId, Effect,
-    EffectSink, FrameId, GlobalsHost, ModelHost, ModelId, ModelStore, ModelsHost,
-    PlatformCapabilities, TickId, TimeHost,
-};
+use fret_runtime::{Application, PlatformCapabilities};
 use fret_ui::element::{ContainerProps, Length};
 use fret_ui::{Theme, UiTree};
 use fret_ui_material3::tokens::v30::{
@@ -24,253 +15,6 @@ use fret_ui_material3::tokens::v30::{
 
 mod support;
 use support::interaction_harness::{EdgesSig, QuadSig, RectSig, scene_quad_signature};
-
-#[derive(Default)]
-struct TestHost {
-    globals: HashMap<TypeId, Box<dyn Any>>,
-    models: ModelStore,
-    commands: CommandRegistry,
-    redraw: HashSet<AppWindowId>,
-    effects: Vec<Effect>,
-    drags: HashMap<fret_core::PointerId, DragSession>,
-    next_drag_session_id: u64,
-    tick_id: TickId,
-    frame_id: FrameId,
-    next_timer_token: u64,
-    next_clipboard_token: u64,
-    next_share_sheet_token: u64,
-    next_image_upload_token: u64,
-}
-
-impl TestHost {
-    fn set_global<T: Any>(&mut self, value: T) {
-        GlobalsHost::set_global(self, value);
-    }
-
-    fn advance_frame(&mut self) {
-        self.frame_id = FrameId(self.frame_id.0.saturating_add(1));
-        self.tick_id = TickId(self.tick_id.0.saturating_add(1));
-    }
-}
-
-impl GlobalsHost for TestHost {
-    fn set_global<T: Any>(&mut self, value: T) {
-        self.globals.insert(TypeId::of::<T>(), Box::new(value));
-    }
-
-    fn global<T: Any>(&self) -> Option<&T> {
-        self.globals
-            .get(&TypeId::of::<T>())
-            .and_then(|v| v.downcast_ref::<T>())
-    }
-
-    fn with_global_mut<T: Any, R>(
-        &mut self,
-        init: impl FnOnce() -> T,
-        f: impl FnOnce(&mut T, &mut Self) -> R,
-    ) -> R {
-        #[derive(Debug)]
-        struct GlobalLeaseMarker;
-
-        struct Guard<T: Any> {
-            type_id: TypeId,
-            value: Option<T>,
-            globals: *mut HashMap<TypeId, Box<dyn Any>>,
-        }
-
-        impl<T: Any> Drop for Guard<T> {
-            fn drop(&mut self) {
-                let Some(value) = self.value.take() else {
-                    return;
-                };
-                unsafe {
-                    (*self.globals).insert(self.type_id, Box::new(value));
-                }
-            }
-        }
-
-        let type_id = TypeId::of::<T>();
-        let existing = self
-            .globals
-            .insert(type_id, Box::new(GlobalLeaseMarker) as Box<dyn Any>);
-
-        let existing = match existing {
-            None => None,
-            Some(v) => {
-                if v.is::<GlobalLeaseMarker>() {
-                    panic!("global already leased: {type_id:?}");
-                }
-                Some(*v.downcast::<T>().expect("global type id must match"))
-            }
-        };
-
-        let mut guard = Guard::<T> {
-            type_id,
-            value: Some(existing.unwrap_or_else(init)),
-            globals: &mut self.globals as *mut _,
-        };
-
-        let result = {
-            let value = guard.value.as_mut().expect("guard value exists");
-            f(value, self)
-        };
-
-        drop(guard);
-        result
-    }
-}
-
-impl ModelsHost for TestHost {
-    fn take_changed_models(&mut self) -> Vec<ModelId> {
-        self.models.take_changed_models()
-    }
-}
-
-impl CommandsHost for TestHost {
-    fn commands(&self) -> &CommandRegistry {
-        &self.commands
-    }
-}
-
-impl EffectSink for TestHost {
-    fn request_redraw(&mut self, window: AppWindowId) {
-        self.redraw.insert(window);
-    }
-
-    fn push_effect(&mut self, effect: Effect) {
-        match effect {
-            Effect::Redraw(window) => self.request_redraw(window),
-            effect => self.effects.push(effect),
-        }
-    }
-}
-
-impl TimeHost for TestHost {
-    fn tick_id(&self) -> TickId {
-        self.tick_id
-    }
-
-    fn frame_id(&self) -> FrameId {
-        self.frame_id
-    }
-
-    fn next_timer_token(&mut self) -> fret_runtime::TimerToken {
-        let token = fret_runtime::TimerToken(self.next_timer_token);
-        self.next_timer_token = self.next_timer_token.saturating_add(1);
-        token
-    }
-
-    fn next_clipboard_token(&mut self) -> fret_runtime::ClipboardToken {
-        let token = fret_runtime::ClipboardToken(self.next_clipboard_token);
-        self.next_clipboard_token = self.next_clipboard_token.saturating_add(1);
-        token
-    }
-
-    fn next_share_sheet_token(&mut self) -> fret_runtime::ShareSheetToken {
-        let token = fret_runtime::ShareSheetToken(self.next_share_sheet_token);
-        self.next_share_sheet_token = self.next_share_sheet_token.saturating_add(1);
-        token
-    }
-
-    fn next_image_upload_token(&mut self) -> fret_runtime::ImageUploadToken {
-        let token = fret_runtime::ImageUploadToken(self.next_image_upload_token);
-        self.next_image_upload_token = self.next_image_upload_token.saturating_add(1);
-        token
-    }
-}
-
-impl DragHost for TestHost {
-    fn drag(&self, pointer_id: fret_core::PointerId) -> Option<&DragSession> {
-        self.drags.get(&pointer_id)
-    }
-
-    fn drag_mut(&mut self, pointer_id: fret_core::PointerId) -> Option<&mut DragSession> {
-        self.drags.get_mut(&pointer_id)
-    }
-
-    fn cancel_drag(&mut self, pointer_id: fret_core::PointerId) {
-        self.drags.remove(&pointer_id);
-    }
-
-    fn any_drag_session(&self, predicate: impl FnMut(&DragSession) -> bool) -> bool {
-        self.drags.values().any(predicate)
-    }
-
-    fn find_drag_pointer_id(
-        &self,
-        mut predicate: impl FnMut(&DragSession) -> bool,
-    ) -> Option<PointerId> {
-        self.drags
-            .iter()
-            .find_map(|(pointer_id, session)| predicate(session).then_some(*pointer_id))
-    }
-
-    fn cancel_drag_sessions(
-        &mut self,
-        mut predicate: impl FnMut(&DragSession) -> bool,
-    ) -> Vec<PointerId> {
-        let canceled: Vec<PointerId> = self
-            .drags
-            .iter()
-            .filter_map(|(pointer_id, session)| predicate(session).then_some(*pointer_id))
-            .collect();
-
-        for pointer_id in &canceled {
-            self.drags.remove(pointer_id);
-        }
-
-        canceled
-    }
-
-    fn begin_drag_with_kind<T: Any>(
-        &mut self,
-        pointer_id: fret_core::PointerId,
-        kind: DragKindId,
-        source_window: AppWindowId,
-        start: Point,
-        payload: T,
-    ) {
-        let session_id = DragSessionId(self.next_drag_session_id);
-        self.next_drag_session_id = self.next_drag_session_id.saturating_add(1);
-        self.drags.insert(
-            pointer_id,
-            DragSession::new(session_id, pointer_id, source_window, kind, start, payload),
-        );
-    }
-
-    fn begin_cross_window_drag_with_kind<T: Any>(
-        &mut self,
-        pointer_id: fret_core::PointerId,
-        kind: DragKindId,
-        source_window: AppWindowId,
-        start: Point,
-        payload: T,
-    ) {
-        let session_id = DragSessionId(self.next_drag_session_id);
-        self.next_drag_session_id = self.next_drag_session_id.saturating_add(1);
-        self.drags.insert(
-            pointer_id,
-            DragSession::new_cross_window(
-                session_id,
-                pointer_id,
-                source_window,
-                kind,
-                start,
-                payload,
-            ),
-        );
-    }
-}
-
-impl ModelHost for TestHost {
-    fn models(&self) -> &ModelStore {
-        &self.models
-    }
-
-    fn models_mut(&mut self) -> &mut ModelStore {
-        &mut self.models
-    }
-}
 
 #[derive(Default)]
 struct FakeUiServices;
@@ -450,8 +194,8 @@ fn find_state_layer_overlay(quads: &[QuadSig], container: QuadSig) -> Option<Qua
 }
 
 fn build_scene_for_text_field(
-    ui: &mut UiTree<TestHost>,
-    app: &mut TestHost,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn UiServices,
     window: AppWindowId,
     bounds: Rect,
@@ -482,7 +226,7 @@ fn build_scene_for_text_field(
     scene
 }
 
-fn dispatch_hover(ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices) {
+fn dispatch_hover(ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices) {
     ui.dispatch_event(
         app,
         services,
@@ -490,11 +234,7 @@ fn dispatch_hover(ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut 
     );
 }
 
-fn dispatch_focus_click(
-    ui: &mut UiTree<TestHost>,
-    app: &mut TestHost,
-    services: &mut dyn UiServices,
-) {
+fn dispatch_focus_click(ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices) {
     ui.dispatch_event(
         app,
         services,
@@ -503,8 +243,8 @@ fn dispatch_focus_click(
 }
 
 fn find_filled_hover_overlay_after_frames(
-    ui: &mut UiTree<TestHost>,
-    app: &mut TestHost,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn UiServices,
     window: AppWindowId,
     bounds: Rect,
@@ -534,7 +274,7 @@ fn find_filled_hover_overlay_after_frames(
     None
 }
 
-fn apply_material_theme(app: &mut TestHost, mode: SchemeMode, variant: DynamicVariant) {
+fn apply_material_theme(app: &mut Application, mode: SchemeMode, variant: DynamicVariant) {
     let mut colors = ColorSchemeOptions::default();
     colors.mode = mode;
     colors.variant = variant;
@@ -543,7 +283,7 @@ fn apply_material_theme(app: &mut TestHost, mode: SchemeMode, variant: DynamicVa
     Theme::with_global_mut(app, |theme| theme.apply_config(&cfg));
 }
 
-fn apply_material_theme_rtl(app: &mut TestHost, mode: SchemeMode, variant: DynamicVariant) {
+fn apply_material_theme_rtl(app: &mut Application, mode: SchemeMode, variant: DynamicVariant) {
     let mut colors = ColorSchemeOptions::default();
     colors.mode = mode;
     colors.variant = variant;
@@ -554,7 +294,7 @@ fn apply_material_theme_rtl(app: &mut TestHost, mode: SchemeMode, variant: Dynam
     Theme::with_global_mut(app, |theme| theme.apply_config(&cfg));
 }
 
-fn semantics_node_id_by_test_id(ui: &UiTree<TestHost>, test_id: &str) -> NodeId {
+fn semantics_node_id_by_test_id(ui: &UiTree, test_id: &str) -> NodeId {
     ui.semantics_snapshot()
         .and_then(|snapshot| {
             snapshot
@@ -565,15 +305,15 @@ fn semantics_node_id_by_test_id(ui: &UiTree<TestHost>, test_id: &str) -> NodeId 
         .unwrap_or_else(|| panic!("expected semantics node for test_id {test_id}"))
 }
 
-fn visual_bounds_by_test_id(ui: &UiTree<TestHost>, test_id: &str) -> Rect {
+fn visual_bounds_by_test_id(ui: &UiTree, test_id: &str) -> Rect {
     let node = semantics_node_id_by_test_id(ui, test_id);
     ui.debug_node_visual_bounds(node)
         .unwrap_or_else(|| panic!("expected visual bounds for test_id {test_id}"))
 }
 
 fn layout_and_paint(
-    ui: &mut UiTree<TestHost>,
-    app: &mut TestHost,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn UiServices,
     bounds: Rect,
 ) {
@@ -607,13 +347,13 @@ fn text_field_chrome_height_with_value(
     value_text: impl Into<String>,
     configure: impl Fn(fret_ui_material3::TextField) -> fret_ui_material3::TextField + Copy,
 ) -> f32 {
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let bounds = Rect::new(
@@ -622,7 +362,7 @@ fn text_field_chrome_height_with_value(
     );
     let value = app.models_mut().insert(value_text.into());
     let value_model = value.clone();
-    let render = |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
+    let render = |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
         let value = value_model.clone();
         fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
             let field = configure(fret_ui_material3::TextField::new(value).test_id("tf"));
@@ -675,13 +415,13 @@ fn text_field_label_offsets(
 ) -> (f32, f32) {
     use fret_icons::ids;
 
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let bounds = Rect::new(
@@ -731,13 +471,13 @@ fn settled_text_field_label_y(
     value_text: &str,
     focus: bool,
 ) -> f32 {
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let bounds = Rect::new(
@@ -746,7 +486,7 @@ fn settled_text_field_label_y(
     );
     let value = app.models_mut().insert(value_text.to_string());
 
-    let render = |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
+    let render = |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
         fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
             let field = fret_ui_material3::TextField::new(value.clone())
                 .variant(variant)
@@ -789,13 +529,13 @@ fn text_field_focus_label_y_samples(
     variant: fret_ui_material3::TextFieldVariant,
     multiline: bool,
 ) -> Vec<f32> {
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
     apply_material_theme(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let bounds = Rect::new(
@@ -805,7 +545,7 @@ fn text_field_focus_label_y_samples(
     let value = app.models_mut().insert(String::new());
     let value_model = value.clone();
 
-    let render = |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
+    let render = |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
         let value = value_model.clone();
         fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
             let mut field = fret_ui_material3::TextField::new(value)
@@ -886,13 +626,13 @@ fn text_field_rtl_label_and_supporting_text_use_logical_inline_insets() {
         (fret_ui_material3::TextFieldVariant::Outlined, "outlined"),
         (fret_ui_material3::TextFieldVariant::Filled, "filled"),
     ] {
-        let mut app = TestHost::default();
+        let mut app = Application::default();
         app.set_global(PlatformCapabilities::default());
         apply_material_theme_rtl(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
         let window = AppWindowId::default();
         let mut services = FakeUiServices;
-        let mut ui: UiTree<TestHost> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let bounds = Rect::new(
@@ -952,13 +692,13 @@ fn text_field_rtl_icon_slots_use_logical_inline_edges() {
         (fret_ui_material3::TextFieldVariant::Outlined, "outlined"),
         (fret_ui_material3::TextFieldVariant::Filled, "filled"),
     ] {
-        let mut app = TestHost::default();
+        let mut app = Application::default();
         app.set_global(PlatformCapabilities::default());
         apply_material_theme_rtl(&mut app, SchemeMode::Light, DynamicVariant::TonalSpot);
 
         let window = AppWindowId::default();
         let mut services = FakeUiServices;
-        let mut ui: UiTree<TestHost> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let bounds = Rect::new(
@@ -1092,13 +832,13 @@ fn filled_text_field_hover_uses_state_layer_overlay() {
     ];
 
     for (mode, variant, label) in cases {
-        let mut app = TestHost::default();
+        let mut app = Application::default();
         app.set_global(PlatformCapabilities::default());
         apply_material_theme(&mut app, mode, variant);
 
         let window = AppWindowId::default();
         let mut services = FakeUiServices;
-        let mut ui: UiTree<TestHost> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let bounds = Rect::new(
@@ -1186,13 +926,13 @@ fn filled_text_field_hover_does_not_show_overlay_when_disabled() {
     ];
 
     for (mode, variant, label) in cases {
-        let mut app = TestHost::default();
+        let mut app = Application::default();
         app.set_global(PlatformCapabilities::default());
         apply_material_theme(&mut app, mode, variant);
 
         let window = AppWindowId::default();
         let mut services = FakeUiServices;
-        let mut ui: UiTree<TestHost> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let bounds = Rect::new(
@@ -1246,7 +986,7 @@ fn filled_text_field_hover_does_not_show_overlay_when_disabled() {
 
 #[test]
 fn outlined_text_field_hover_does_not_show_overlay() {
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
 
     let cfg = fret_ui_material3::tokens::v30::theme_config_with_colors(
@@ -1257,7 +997,7 @@ fn outlined_text_field_hover_does_not_show_overlay() {
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let bounds = Rect::new(
@@ -1323,13 +1063,13 @@ fn filled_text_field_focus_uses_focus_indicator_thickness() {
     ];
 
     for (mode, variant, label) in cases {
-        let mut app = TestHost::default();
+        let mut app = Application::default();
         app.set_global(PlatformCapabilities::default());
         apply_material_theme(&mut app, mode, variant);
 
         let window = AppWindowId::default();
         let mut services = FakeUiServices;
-        let mut ui: UiTree<TestHost> = UiTree::new();
+        let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
         let bounds = Rect::new(
@@ -1339,22 +1079,21 @@ fn filled_text_field_focus_uses_focus_indicator_thickness() {
         let value = app.models_mut().insert(String::new());
 
         let value_model = value.clone();
-        let render =
-            |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
-                fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
-                    let field = fret_ui_material3::TextField::new(value_model.clone())
-                        .variant(fret_ui_material3::TextFieldVariant::Filled)
-                        .label("Email")
-                        .placeholder("name@example.com")
-                        .test_id("tf")
-                        .into_element(cx);
+        let render = |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
+            fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
+                let field = fret_ui_material3::TextField::new(value_model.clone())
+                    .variant(fret_ui_material3::TextFieldVariant::Filled)
+                    .label("Email")
+                    .placeholder("name@example.com")
+                    .test_id("tf")
+                    .into_element(cx);
 
-                    let mut fixed = ContainerProps::default();
-                    fixed.layout.size.width = Length::Px(Px(240.0));
-                    fixed.layout.size.height = Length::Px(Px(56.0));
-                    vec![cx.container(fixed, move |_cx| vec![field])]
-                })
-            };
+                let mut fixed = ContainerProps::default();
+                fixed.layout.size.width = Length::Px(Px(240.0));
+                fixed.layout.size.height = Length::Px(Px(56.0));
+                vec![cx.container(fixed, move |_cx| vec![field])]
+            })
+        };
 
         let root0 = render(&mut ui, &mut app, &mut services);
         ui.set_root(root0);
@@ -1438,7 +1177,7 @@ fn filled_text_field_focus_uses_focus_indicator_thickness() {
 
 #[test]
 fn filled_text_field_error_hover_uses_state_layer_overlay() {
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
 
     let cfg = fret_ui_material3::tokens::v30::theme_config_with_colors(
@@ -1449,7 +1188,7 @@ fn filled_text_field_error_hover_uses_state_layer_overlay() {
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let bounds = Rect::new(
@@ -1512,7 +1251,7 @@ fn filled_text_field_error_hover_uses_state_layer_overlay() {
 
 #[test]
 fn filled_text_field_hover_overlay_survives_focus_transition() {
-    let mut app = TestHost::default();
+    let mut app = Application::default();
     app.set_global(PlatformCapabilities::default());
 
     let cfg = fret_ui_material3::tokens::v30::theme_config_with_colors(
@@ -1523,7 +1262,7 @@ fn filled_text_field_hover_overlay_survives_focus_transition() {
 
     let window = AppWindowId::default();
     let mut services = FakeUiServices;
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
 
     let bounds = Rect::new(

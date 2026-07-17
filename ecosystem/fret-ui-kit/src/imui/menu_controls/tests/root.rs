@@ -3,7 +3,7 @@ use super::*;
 #[test]
 fn menu_item_root_pressable_owns_visible_row_children() {
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
 
     let el = elements::with_element_cx(&mut app, window, test_bounds(), "test", |cx| {
         let mut response = ResponseExt::default();
@@ -19,7 +19,7 @@ fn menu_item_root_pressable_owns_visible_row_children() {
             SemanticsRole::MenuItem,
             None,
             None,
-            noop_test_menu_item_pressable_hook::<App>,
+            noop_test_menu_item_pressable_hook,
             &mut response,
         )
     });

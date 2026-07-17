@@ -4,7 +4,10 @@ use accesskit::{
     Action, Invalid, Live, Node, NodeId, Rect, Role, TextPosition, TextSelection, Toggled, Tree,
     TreeId, TreeUpdate,
 };
-use fret_core::{SemanticsNode, SemanticsOrientation, SemanticsRole, SemanticsSnapshot};
+use fret_core::{
+    PublishedSemanticsSnapshot, SemanticsNode, SemanticsOrientation, SemanticsRole,
+    SemanticsSnapshot,
+};
 
 use crate::ids::{ROOT_ID, text_run_id_for, to_accesskit_id};
 use crate::roles::map_role;
@@ -17,13 +20,17 @@ fn px_rect_to_accesskit(bounds: fret_core::Rect, scale_factor: f64) -> Rect {
     Rect { x0, y0, x1, y1 }
 }
 
-fn choose_visible_roots(snapshot: &SemanticsSnapshot) -> Vec<fret_core::NodeId> {
+fn choose_visible_roots_at_or_above(
+    snapshot: &SemanticsSnapshot,
+    barrier_root: Option<fret_core::NodeId>,
+) -> Vec<fret_core::NodeId> {
     let mut roots: Vec<_> = snapshot.roots.iter().filter(|r| r.visible).collect();
     roots.sort_by_key(|r| r.z_index);
 
-    if let Some(barrier_root) = snapshot.barrier_root
-        && let Some(barrier) = roots.iter().find(|r| r.root == barrier_root)
-    {
+    if let Some(barrier_root) = barrier_root {
+        let Some(barrier) = roots.iter().find(|r| r.root == barrier_root) else {
+            return Vec::new();
+        };
         let barrier_z = barrier.z_index;
         return roots
             .into_iter()
@@ -102,10 +109,23 @@ fn byte_to_character_index(value: &str, byte_offset: u32) -> usize {
 ///
 /// `scale_factor` should match the target's pixel scale (e.g. window scale factor) so bounds are
 /// converted from logical pixels to physical pixels as expected by AccessKit.
-pub fn tree_update_from_snapshot(snapshot: &SemanticsSnapshot, scale_factor: f64) -> TreeUpdate {
-    let visible_roots = choose_visible_roots(snapshot);
+/// Maps the exact publication retained for subsequent action decoding.
+pub fn tree_update_from_published_snapshot(
+    published: &PublishedSemanticsSnapshot,
+    scale_factor: f64,
+) -> TreeUpdate {
+    tree_update_from_snapshot(published.snapshot(), scale_factor)
+}
+
+pub(crate) fn tree_update_from_snapshot(
+    snapshot: &SemanticsSnapshot,
+    scale_factor: f64,
+) -> TreeUpdate {
+    let visible_roots = choose_visible_roots_at_or_above(snapshot, snapshot.barrier_root);
+    let focus_roots = choose_visible_roots_at_or_above(snapshot, snapshot.focus_barrier_root);
     let children = build_children_index(&snapshot.nodes);
     let reachable = collect_reachable(&visible_roots, &children);
+    let focus_reachable = collect_reachable(&focus_roots, &children);
     let parents: HashMap<fret_core::NodeId, Option<fret_core::NodeId>> =
         snapshot.nodes.iter().map(|n| (n.id, n.parent)).collect();
 
@@ -258,7 +278,7 @@ pub fn tree_update_from_snapshot(snapshot: &SemanticsSnapshot, scale_factor: f64
             }
         }
 
-        if node.actions.focus {
+        if node.actions.focus && focus_reachable.contains(&node.id) {
             out.add_action(Action::Focus);
         }
 
@@ -288,7 +308,7 @@ pub fn tree_update_from_snapshot(snapshot: &SemanticsSnapshot, scale_factor: f64
         if node.actions.set_text_selection && node.value.is_some() {
             out.add_action(Action::SetTextSelection);
         }
-        if node.actions.set_value && node.role == SemanticsRole::TextField && node.value.is_some() {
+        if node.actions.replace_selected_text {
             out.add_action(Action::ReplaceSelectedText);
         }
 

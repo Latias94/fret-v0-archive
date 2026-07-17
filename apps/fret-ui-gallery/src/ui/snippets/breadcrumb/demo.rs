@@ -19,7 +19,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                     vec![
                         shadcn::BreadcrumbLink::new("Home")
                             .href("/")
-                            .on_activate(Arc::new(|_host, _acx, _reason| {}))
+                            .on_activate(Arc::new(|_host, _reason| {}))
                             .into_element(cx),
                     ]
                 }),
@@ -46,17 +46,17 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                             vec![
                                 shadcn::DropdownMenuEntry::Item(
                                     shadcn::DropdownMenuItem::new("Documentation")
-                                        .on_activate(Arc::new(|_host, _acx, _reason| {}))
+                                        .on_activate(Arc::new(|_host, _reason| {}))
                                         .test_id("ui-gallery-breadcrumb-demo-menu-docs"),
                                 ),
                                 shadcn::DropdownMenuEntry::Item(
                                     shadcn::DropdownMenuItem::new("Themes")
-                                        .on_activate(Arc::new(|_host, _acx, _reason| {}))
+                                        .on_activate(Arc::new(|_host, _reason| {}))
                                         .test_id("ui-gallery-breadcrumb-demo-menu-themes"),
                                 ),
                                 shadcn::DropdownMenuEntry::Item(
                                     shadcn::DropdownMenuItem::new("GitHub")
-                                        .on_activate(Arc::new(|_host, _acx, _reason| {}))
+                                        .on_activate(Arc::new(|_host, _reason| {}))
                                         .test_id("ui-gallery-breadcrumb-demo-menu-github"),
                                 ),
                             ]
@@ -68,7 +68,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                     vec![
                         shadcn::BreadcrumbLink::new("Components")
                             .href("/docs/components")
-                            .on_activate(Arc::new(|_host, _acx, _reason| {}))
+                            .on_activate(Arc::new(|_host, _reason| {}))
                             .into_element(cx),
                     ]
                 }),

@@ -9,7 +9,7 @@ fn empty_demo_keeps_action_state_anchors() {
         ".test_id(\"ui-gallery-empty-demo-title\")",
         ".test_id(\"ui-gallery-empty-demo-header\")",
         ".render(shadcn::ButtonRender::Link",
-        ".on_activate(Arc::new(|_host, _acx, _reason| {}))",
+        ".on_activate(Arc::new(|_host, _reason| {}))",
         ".test_id(\"ui-gallery-empty-demo-learn-more\")",
         ".test_id(\"ui-gallery-empty-demo\")",
     ] {

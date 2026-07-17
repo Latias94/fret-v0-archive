@@ -4,14 +4,15 @@ use super::prelude::*;
 use crate::widget::{CommandAvailability, CommandAvailabilityCx, CommandCx, MeasureCx, PrepaintCx};
 use fret_runtime::CommandId;
 
+mod accessibility;
 mod event;
 mod layout;
 mod measure;
 mod paint;
 mod semantics;
 
-fn sync_internal_drag_region_route<H: UiHost>(
-    app: &mut H,
+fn sync_internal_drag_region_route(
+    app: &mut Application,
     window: AppWindowId,
     node: NodeId,
     instance: &ElementInstance,
@@ -40,6 +41,17 @@ fn text_input_text_change_invalidation(props: &crate::element::TextInputProps) -
     } else {
         Invalidation::Layout
     }
+}
+
+fn action_source_test_id_for_node(
+    app: &mut Application,
+    window: AppWindowId,
+    node: NodeId,
+) -> Option<std::sync::Arc<str>> {
+    with_element_record_for_node(app, window, node, |record| {
+        super::frame::effective_test_id_arc_for_record(record).cloned()
+    })
+    .flatten()
 }
 
 pub(crate) fn text_input_props_text_change_invalidation(
@@ -244,9 +256,9 @@ impl ElementHostWidget {
         }
     }
 
-    fn instance<H: UiHost>(
+    fn instance(
         &self,
-        app: &mut H,
+        app: &mut Application,
         window: AppWindowId,
         node: NodeId,
     ) -> Option<ElementInstance> {
@@ -254,12 +266,12 @@ impl ElementHostWidget {
     }
 }
 
-impl<H: UiHost + 'static> Widget<H> for ElementHostWidget {
-    fn event_capture(&mut self, cx: &mut EventCx<'_, H>, event: &Event) {
+impl Widget for ElementHostWidget {
+    fn event_capture(&mut self, cx: &mut EventCx<'_>, event: &Event) {
         self.event_capture_impl(cx, event);
     }
 
-    fn command(&mut self, cx: &mut CommandCx<'_, H>, command: &CommandId) -> bool {
+    fn command(&mut self, cx: &mut CommandCx<'_>, command: &CommandId) -> bool {
         let Some(window) = cx.window else {
             return false;
         };
@@ -267,7 +279,7 @@ impl<H: UiHost + 'static> Widget<H> for ElementHostWidget {
             &mut *cx.app,
             window,
             self.element,
-            crate::managed_surface::ManagedSurfaceHooks::<H>::default,
+            crate::managed_surface::ManagedSurfaceHooks::default,
             |hooks| hooks.on_command.clone(),
         );
         if let Some(managed_surface_command) = managed_surface_command {
@@ -293,132 +305,63 @@ impl<H: UiHost + 'static> Widget<H> for ElementHostWidget {
             |hooks| hooks.on_command.clone(),
         );
         if !action_hooks.is_empty() || legacy_hook.is_some() {
-            struct CommandHookHost<'a, H: UiHost> {
-                app: &'a mut H,
-                tree: &'a mut crate::tree::UiTree<H>,
-                window: AppWindowId,
-                element: crate::GlobalElementId,
-                requested_focus: &'a mut Option<NodeId>,
-                notify_requested: &'a mut bool,
-                notify_requested_location: &'a mut Option<crate::widget::UiSourceLocation>,
-            }
-
-            impl<H: UiHost> crate::action::UiActionHost for CommandHookHost<'_, H> {
-                fn models_mut(&mut self) -> &mut fret_runtime::ModelStore {
-                    self.app.models_mut()
-                }
-
-                fn push_effect(&mut self, effect: Effect) {
-                    match effect {
-                        Effect::SetTimer {
-                            window: Some(window),
-                            token,
-                            ..
-                        } if window == self.window => {
-                            crate::elements::record_timer_target(
-                                &mut *self.app,
-                                window,
-                                token,
-                                self.element,
-                            );
-                        }
-                        Effect::CancelTimer { token } => {
-                            crate::elements::clear_timer_target(&mut *self.app, self.window, token);
-                        }
-                        _ => {}
-                    }
-                    self.app.push_effect(effect);
-                }
-
-                fn request_redraw(&mut self, window: AppWindowId) {
-                    self.app.request_redraw(window);
-                }
-
-                fn next_timer_token(&mut self) -> fret_runtime::TimerToken {
-                    self.app.next_timer_token()
-                }
-
-                fn next_clipboard_token(&mut self) -> fret_runtime::ClipboardToken {
-                    self.app.next_clipboard_token()
-                }
-
-                fn next_share_sheet_token(&mut self) -> fret_runtime::ShareSheetToken {
-                    self.app.next_share_sheet_token()
-                }
-
-                fn record_pending_action_payload(
-                    &mut self,
-                    cx: crate::action::ActionCx,
-                    action: &fret_runtime::ActionId,
-                    payload: Box<dyn std::any::Any + Send + Sync>,
-                ) {
-                    crate::action::record_pending_action_payload_if_enabled(
-                        self.app, cx, action, payload,
-                    );
-                }
-
-                fn consume_pending_action_payload(
-                    &mut self,
-                    window: AppWindowId,
-                    action: &fret_runtime::ActionId,
-                ) -> Option<Box<dyn std::any::Any + Send + Sync>> {
-                    self.app.with_global_mut(
-                        fret_runtime::WindowPendingActionPayloadService::default,
-                        |svc, app| svc.consume(window, app.tick_id(), action),
-                    )
-                }
-
-                #[track_caller]
-                fn notify(&mut self, _cx: crate::action::ActionCx) {
-                    *self.notify_requested = true;
-                    if self.notify_requested_location.is_none() {
-                        let caller = std::panic::Location::caller();
-                        *self.notify_requested_location = Some(crate::widget::UiSourceLocation {
-                            file: caller.file(),
-                            line: caller.line(),
-                            column: caller.column(),
-                        });
-                    }
-                }
-            }
-
-            impl<H: UiHost> crate::action::UiFocusActionHost for CommandHookHost<'_, H> {
-                fn request_focus(&mut self, target: crate::GlobalElementId) {
-                    let Some(node) = self.tree.resolve_live_attached_node_for_element(
-                        &mut *self.app,
-                        Some(self.window),
-                        target,
-                    ) else {
-                        return;
-                    };
-                    *self.requested_focus = Some(node);
-                }
-            }
-
-            let mut host = CommandHookHost {
-                app: &mut *cx.app,
-                tree: &mut *cx.tree,
-                window,
-                element: self.element,
-                requested_focus: &mut cx.requested_focus,
-                notify_requested: &mut cx.notify_requested,
-                notify_requested_location: &mut cx.notify_requested_location,
-            };
-            let action_cx = crate::action::ActionCx {
-                window,
-                target: self.element,
-            };
+            let source_test_id = action_source_test_id_for_node(cx.app, window, cx.node);
+            let mut requested_focus_target = None;
             for hook in action_hooks {
-                if hook(&mut host, action_cx, command.clone()) {
+                let handled = {
+                    let mut action_cx = crate::action::FocusActionCx::new(
+                        &mut *cx.app,
+                        window,
+                        self.element,
+                        source_test_id.clone(),
+                        Some(&mut cx.notify_requested),
+                        Some(&mut cx.notify_requested_location),
+                        &mut requested_focus_target,
+                        None,
+                    );
+                    hook(&mut action_cx, command.clone())
+                };
+                if let Some(target) = requested_focus_target.take()
+                    && let Some(node) = cx.tree.resolve_live_attached_node_for_element(
+                        &mut *cx.app,
+                        Some(window),
+                        target,
+                    )
+                {
+                    cx.requested_focus = Some(node);
+                }
+                if handled {
                     cx.stop_propagation();
                     return true;
                 }
             }
-            if let Some(hook) = legacy_hook
-                && hook(&mut host, action_cx, command.clone())
-            {
-                cx.stop_propagation();
-                return true;
+            if let Some(hook) = legacy_hook {
+                let handled = {
+                    let mut action_cx = crate::action::FocusActionCx::new(
+                        &mut *cx.app,
+                        window,
+                        self.element,
+                        source_test_id,
+                        Some(&mut cx.notify_requested),
+                        Some(&mut cx.notify_requested_location),
+                        &mut requested_focus_target,
+                        None,
+                    );
+                    hook(&mut action_cx, command.clone())
+                };
+                if let Some(target) = requested_focus_target.take()
+                    && let Some(node) = cx.tree.resolve_live_attached_node_for_element(
+                        &mut *cx.app,
+                        Some(window),
+                        target,
+                    )
+                {
+                    cx.requested_focus = Some(node);
+                }
+                if handled {
+                    cx.stop_propagation();
+                    return true;
+                }
             }
         }
 
@@ -514,7 +457,7 @@ impl<H: UiHost + 'static> Widget<H> for ElementHostWidget {
                 input.set_text_change_invalidation(text_change_invalidation);
                 input.set_submit_command(props.submit_command);
                 input.set_cancel_command(props.cancel_command);
-                <crate::text_input::BoundTextInput as Widget<H>>::command(input, cx, command)
+                <crate::text_input::BoundTextInput as Widget>::command(input, cx, command)
             }
             ElementInstance::TextArea(props) => {
                 let model = props.model.clone();
@@ -541,7 +484,7 @@ impl<H: UiHost + 'static> Widget<H> for ElementHostWidget {
                 area.set_text_style(props.text_style);
                 area.set_min_height(props.min_height);
                 area.set_max_height(props.max_height);
-                <crate::text_area::BoundTextArea as Widget<H>>::command(area, cx, command)
+                <crate::text_area::BoundTextArea as Widget>::command(area, cx, command)
             }
             ElementInstance::FocusScope(props) if props.trap_focus => {
                 let forward = match command.as_str() {
@@ -564,7 +507,7 @@ impl<H: UiHost + 'static> Widget<H> for ElementHostWidget {
 
     fn command_availability(
         &self,
-        cx: &mut CommandAvailabilityCx<'_, H>,
+        cx: &mut CommandAvailabilityCx<'_>,
         command: &CommandId,
     ) -> CommandAvailability {
         let Some(window) = cx.window else {
@@ -574,7 +517,7 @@ impl<H: UiHost + 'static> Widget<H> for ElementHostWidget {
             &mut *cx.app,
             window,
             self.element,
-            |hooks: &mut crate::managed_surface::ManagedSurfaceHooks<H>| {
+            |hooks: &mut crate::managed_surface::ManagedSurfaceHooks| {
                 hooks.on_command_availability.clone()
             },
         )
@@ -607,37 +550,27 @@ impl<H: UiHost + 'static> Widget<H> for ElementHostWidget {
         )
         .flatten();
         if !action_hooks.is_empty() || legacy_hook.is_some() {
-            struct AvailabilityHookHost<'a, H: UiHost> {
-                app: &'a mut H,
-            }
-
-            impl<H: UiHost> crate::action::UiCommandAvailabilityActionHost for AvailabilityHookHost<'_, H> {
-                fn models_mut(&mut self) -> &mut fret_runtime::ModelStore {
-                    self.app.models_mut()
-                }
-            }
-
             let focus_in_subtree = cx
                 .focus
                 .map(|focus| cx.tree.is_descendant(cx.node, focus))
                 .unwrap_or(false);
-            let mut host = AvailabilityHookHost { app: &mut *cx.app };
-            let action_cx = crate::action::CommandAvailabilityActionCx {
+            let action_cx = crate::action::CommandAvailabilityActionCx::new(
+                &*cx.app,
                 window,
-                target: self.element,
-                node: cx.node,
-                focus: cx.focus,
+                self.element,
+                cx.node,
+                cx.focus,
                 focus_in_subtree,
-                input_ctx: cx.input_ctx.clone(),
-            };
+                cx.input_ctx.clone(),
+            );
             for hook in action_hooks {
-                let availability = hook(&mut host, action_cx.clone(), command.clone());
+                let availability = hook(&action_cx, command.clone());
                 if availability != CommandAvailability::NotHandled {
                     return availability;
                 }
             }
             if let Some(hook) = legacy_hook {
-                let availability = hook(&mut host, action_cx, command.clone());
+                let availability = hook(&action_cx, command.clone());
                 if availability != CommandAvailability::NotHandled {
                     return availability;
                 }
@@ -687,7 +620,7 @@ impl<H: UiHost + 'static> Widget<H> for ElementHostWidget {
                 .text_input
                 .as_ref()
                 .map(|input| {
-                    <crate::text_input::BoundTextInput as Widget<H>>::command_availability(
+                    <crate::text_input::BoundTextInput as Widget>::command_availability(
                         input, cx, command,
                     )
                 })
@@ -696,7 +629,7 @@ impl<H: UiHost + 'static> Widget<H> for ElementHostWidget {
                 .text_area
                 .as_ref()
                 .map(|area| {
-                    <crate::text_area::BoundTextArea as Widget<H>>::command_availability(
+                    <crate::text_area::BoundTextArea as Widget>::command_availability(
                         area, cx, command,
                     )
                 })
@@ -799,34 +732,54 @@ impl<H: UiHost + 'static> Widget<H> for ElementHostWidget {
         self.is_text_input
     }
 
+    fn accessibility_action_capabilities(
+        &self,
+        cx: &mut crate::accessibility::AccessibilityActionQueryCx<'_>,
+    ) -> crate::accessibility::AccessibilityActionCapabilities {
+        self.accessibility_action_capabilities_impl(cx)
+    }
+
+    fn validate_accessibility_action(
+        &self,
+        action: &fret_core::SemanticsAction,
+    ) -> Result<(), fret_core::SemanticsActionRejectReason> {
+        self.validate_accessibility_action_impl(action)
+    }
+
+    fn accessibility_action(
+        &mut self,
+        cx: &mut crate::accessibility::AccessibilityActionCx<'_>,
+        action: &fret_core::SemanticsAction,
+    ) {
+        self.accessibility_action_impl(cx, action);
+    }
+
     fn platform_text_input_snapshot(&self) -> Option<fret_runtime::WindowTextInputSnapshot> {
         if let Some(input) = self.text_input.as_ref() {
-            return <BoundTextInput as crate::widget::Widget<H>>::platform_text_input_snapshot(
-                input,
-            );
+            return <BoundTextInput as crate::widget::Widget>::platform_text_input_snapshot(input);
         }
         if let Some(area) = self.text_area.as_ref() {
-            return <crate::text_area::BoundTextArea as crate::widget::Widget<H>>::platform_text_input_snapshot(area);
+            return <crate::text_area::BoundTextArea as crate::widget::Widget>::platform_text_input_snapshot(area);
         }
         None
     }
 
     fn platform_text_input_selected_range_utf16(&self) -> Option<fret_runtime::Utf16Range> {
         if let Some(input) = self.text_input.as_ref() {
-            return <BoundTextInput as crate::widget::Widget<H>>::platform_text_input_selected_range_utf16(input);
+            return <BoundTextInput as crate::widget::Widget>::platform_text_input_selected_range_utf16(input);
         }
         if let Some(area) = self.text_area.as_ref() {
-            return <crate::text_area::BoundTextArea as crate::widget::Widget<H>>::platform_text_input_selected_range_utf16(area);
+            return <crate::text_area::BoundTextArea as crate::widget::Widget>::platform_text_input_selected_range_utf16(area);
         }
         None
     }
 
     fn platform_text_input_marked_range_utf16(&self) -> Option<fret_runtime::Utf16Range> {
         if let Some(input) = self.text_input.as_ref() {
-            return <BoundTextInput as crate::widget::Widget<H>>::platform_text_input_marked_range_utf16(input);
+            return <BoundTextInput as crate::widget::Widget>::platform_text_input_marked_range_utf16(input);
         }
         if let Some(area) = self.text_area.as_ref() {
-            return <crate::text_area::BoundTextArea as crate::widget::Widget<H>>::platform_text_input_marked_range_utf16(area);
+            return <crate::text_area::BoundTextArea as crate::widget::Widget>::platform_text_input_marked_range_utf16(area);
         }
         None
     }
@@ -836,70 +789,70 @@ impl<H: UiHost + 'static> Widget<H> for ElementHostWidget {
         range: fret_runtime::Utf16Range,
     ) -> Option<String> {
         if let Some(input) = self.text_input.as_ref() {
-            return <BoundTextInput as crate::widget::Widget<H>>::platform_text_input_text_for_range_utf16(input, range);
+            return <BoundTextInput as crate::widget::Widget>::platform_text_input_text_for_range_utf16(input, range);
         }
         if let Some(area) = self.text_area.as_ref() {
-            return <crate::text_area::BoundTextArea as crate::widget::Widget<H>>::platform_text_input_text_for_range_utf16(area, range);
+            return <crate::text_area::BoundTextArea as crate::widget::Widget>::platform_text_input_text_for_range_utf16(area, range);
         }
         None
     }
 
     fn platform_text_input_bounds_for_range_utf16(
         &mut self,
-        cx: &mut crate::widget::PlatformTextInputCx<'_, H>,
+        cx: &mut crate::widget::PlatformTextInputCx<'_>,
         range: fret_runtime::Utf16Range,
     ) -> Option<Rect> {
         if let Some(input) = self.text_input.as_mut() {
-            return <BoundTextInput as crate::widget::Widget<H>>::platform_text_input_bounds_for_range_utf16(input, cx, range);
+            return <BoundTextInput as crate::widget::Widget>::platform_text_input_bounds_for_range_utf16(input, cx, range);
         }
         if let Some(area) = self.text_area.as_mut() {
-            return <crate::text_area::BoundTextArea as crate::widget::Widget<H>>::platform_text_input_bounds_for_range_utf16(area, cx, range);
+            return <crate::text_area::BoundTextArea as crate::widget::Widget>::platform_text_input_bounds_for_range_utf16(area, cx, range);
         }
         None
     }
 
     fn platform_text_input_character_index_for_point_utf16(
         &mut self,
-        cx: &mut crate::widget::PlatformTextInputCx<'_, H>,
+        cx: &mut crate::widget::PlatformTextInputCx<'_>,
         point: Point,
     ) -> Option<u32> {
         if let Some(input) = self.text_input.as_mut() {
-            return <BoundTextInput as crate::widget::Widget<H>>::platform_text_input_character_index_for_point_utf16(input, cx, point);
+            return <BoundTextInput as crate::widget::Widget>::platform_text_input_character_index_for_point_utf16(input, cx, point);
         }
         if let Some(area) = self.text_area.as_mut() {
-            return <crate::text_area::BoundTextArea as crate::widget::Widget<H>>::platform_text_input_character_index_for_point_utf16(area, cx, point);
+            return <crate::text_area::BoundTextArea as crate::widget::Widget>::platform_text_input_character_index_for_point_utf16(area, cx, point);
         }
         None
     }
 
     fn platform_text_input_replace_text_in_range_utf16(
         &mut self,
-        cx: &mut crate::widget::PlatformTextInputCx<'_, H>,
+        cx: &mut crate::widget::PlatformTextInputCx<'_>,
         range: fret_runtime::Utf16Range,
         text: &str,
     ) -> bool {
         if let Some(input) = self.text_input.as_mut() {
-            return <BoundTextInput as crate::widget::Widget<H>>::platform_text_input_replace_text_in_range_utf16(input, cx, range, text);
+            return <BoundTextInput as crate::widget::Widget>::platform_text_input_replace_text_in_range_utf16(input, cx, range, text);
         }
         if let Some(area) = self.text_area.as_mut() {
-            return <crate::text_area::BoundTextArea as crate::widget::Widget<H>>::platform_text_input_replace_text_in_range_utf16(area, cx, range, text);
+            return <crate::text_area::BoundTextArea as crate::widget::Widget>::platform_text_input_replace_text_in_range_utf16(area, cx, range, text);
         }
         false
     }
 
     fn platform_text_input_replace_and_mark_text_in_range_utf16(
         &mut self,
-        cx: &mut crate::widget::PlatformTextInputCx<'_, H>,
+        cx: &mut crate::widget::PlatformTextInputCx<'_>,
         range: fret_runtime::Utf16Range,
         text: &str,
         marked: Option<fret_runtime::Utf16Range>,
         selected: Option<fret_runtime::Utf16Range>,
     ) -> bool {
         if let Some(input) = self.text_input.as_mut() {
-            return <BoundTextInput as crate::widget::Widget<H>>::platform_text_input_replace_and_mark_text_in_range_utf16(input, cx, range, text, marked, selected);
+            return <BoundTextInput as crate::widget::Widget>::platform_text_input_replace_and_mark_text_in_range_utf16(input, cx, range, text, marked, selected);
         }
         if let Some(area) = self.text_area.as_mut() {
-            return <crate::text_area::BoundTextArea as crate::widget::Widget<H>>::platform_text_input_replace_and_mark_text_in_range_utf16(area, cx, range, text, marked, selected);
+            return <crate::text_area::BoundTextArea as crate::widget::Widget>::platform_text_input_replace_and_mark_text_in_range_utf16(area, cx, range, text, marked, selected);
         }
         false
     }
@@ -910,7 +863,7 @@ impl<H: UiHost + 'static> Widget<H> for ElementHostWidget {
 
     fn scroll_by(
         &mut self,
-        cx: &mut crate::widget::ScrollByCx<'_, H>,
+        cx: &mut crate::widget::ScrollByCx<'_>,
         delta: Point,
     ) -> crate::widget::ScrollByResult {
         let Some(window) = cx.window else {
@@ -987,7 +940,7 @@ impl<H: UiHost + 'static> Widget<H> for ElementHostWidget {
 
     fn scroll_descendant_into_view(
         &mut self,
-        cx: &mut crate::widget::ScrollIntoViewCx<'_, H>,
+        cx: &mut crate::widget::ScrollIntoViewCx<'_>,
         descendant_bounds: Rect,
     ) -> crate::widget::ScrollIntoViewResult {
         let Some(window) = cx.window else {
@@ -1057,15 +1010,15 @@ impl<H: UiHost + 'static> Widget<H> for ElementHostWidget {
         }
     }
 
-    fn event(&mut self, cx: &mut EventCx<'_, H>, event: &Event) {
+    fn event(&mut self, cx: &mut EventCx<'_>, event: &Event) {
         self.event_impl(cx, event);
     }
 
-    fn event_observer(&mut self, cx: &mut crate::widget::ObserverCx<'_, H>, event: &Event) {
+    fn event_observer(&mut self, cx: &mut crate::widget::ObserverCx<'_>, event: &Event) {
         self.event_observer_impl(cx, event);
     }
 
-    fn prepaint(&mut self, cx: &mut PrepaintCx<'_, H>) {
+    fn prepaint(&mut self, cx: &mut PrepaintCx<'_>) {
         let Some(window) = cx.window else {
             return;
         };
@@ -1084,7 +1037,7 @@ impl<H: UiHost + 'static> Widget<H> for ElementHostWidget {
                 &mut *cx.app,
                 window,
                 self.element,
-                crate::managed_surface::ManagedSurfaceHooks::<H>::default,
+                crate::managed_surface::ManagedSurfaceHooks::default,
                 |hooks| hooks.on_prepaint.clone(),
             );
             if let Some(on_prepaint) = on_prepaint {
@@ -1145,7 +1098,7 @@ impl<H: UiHost + 'static> Widget<H> for ElementHostWidget {
         }
     }
 
-    fn semantics(&mut self, cx: &mut SemanticsCx<'_, H>) {
+    fn semantics(&mut self, cx: &mut SemanticsCx<'_>) {
         let role = *cx.role;
         if !self.should_run_semantics_hook_for_role(role) {
             return;
@@ -1153,15 +1106,15 @@ impl<H: UiHost + 'static> Widget<H> for ElementHostWidget {
         self.semantics_impl(cx);
     }
 
-    fn measure(&mut self, cx: &mut MeasureCx<'_, H>) -> Size {
+    fn measure(&mut self, cx: &mut MeasureCx<'_>) -> Size {
         self.measure_impl(cx)
     }
 
-    fn layout(&mut self, cx: &mut LayoutCx<'_, H>) -> Size {
+    fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
         self.layout_impl(cx)
     }
 
-    fn paint(&mut self, cx: &mut PaintCx<'_, H>) {
+    fn paint(&mut self, cx: &mut PaintCx<'_>) {
         self.paint_impl(cx);
     }
 }

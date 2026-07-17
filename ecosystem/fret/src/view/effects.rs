@@ -1,16 +1,12 @@
-use fret_ui::UiHost;
-#[cfg(feature = "shadcn")]
-use fret_ui::action::UiActionHostAdapter;
-
 use super::AppUi;
 
 /// Grouped render-time effect helpers for the default app authoring surface.
 #[doc(hidden)]
-pub struct AppUiEffects<'view, 'cx, 'a, H: UiHost> {
-    pub(super) cx: &'view mut AppUi<'cx, 'a, H>,
+pub struct AppUiEffects<'view, 'cx, 'a> {
+    pub(super) cx: &'view mut AppUi<'cx, 'a>,
 }
 
-impl<'view, 'cx, 'a, H: UiHost> AppUiEffects<'view, 'cx, 'a, H> {
+impl<'view, 'cx, 'a> AppUiEffects<'view, 'cx, 'a> {
     pub fn take_transient(self, key: u64) -> bool {
         self.cx.cx.take_transient_for(self.cx.action_root, key)
     }
@@ -24,10 +20,7 @@ impl<'view, 'cx, 'a, H: UiHost> AppUiEffects<'view, 'cx, 'a, H> {
     ) -> crate::shadcn::ToastId {
         let window = self.cx.window_id();
         let sonner = crate::shadcn::Sonner::global(self.cx.app_mut());
-        let mut host = UiActionHostAdapter {
-            app: self.cx.app_mut(),
-        };
-        sonner.toast_message(&mut host, window, title, options)
+        sonner.toast_message(self.cx.app_mut(), window, title, options)
     }
 
     /// Emit a shadcn/Sonner success toast from the app facade without exposing the raw action host.
@@ -39,10 +32,7 @@ impl<'view, 'cx, 'a, H: UiHost> AppUiEffects<'view, 'cx, 'a, H> {
     ) -> crate::shadcn::ToastId {
         let window = self.cx.window_id();
         let sonner = crate::shadcn::Sonner::global(self.cx.app_mut());
-        let mut host = UiActionHostAdapter {
-            app: self.cx.app_mut(),
-        };
-        sonner.toast_success_message(&mut host, window, title, options)
+        sonner.toast_success_message(self.cx.app_mut(), window, title, options)
     }
 
     /// Emit a shadcn/Sonner error toast from the app facade without exposing the raw action host.
@@ -54,10 +44,7 @@ impl<'view, 'cx, 'a, H: UiHost> AppUiEffects<'view, 'cx, 'a, H> {
     ) -> crate::shadcn::ToastId {
         let window = self.cx.window_id();
         let sonner = crate::shadcn::Sonner::global(self.cx.app_mut());
-        let mut host = UiActionHostAdapter {
-            app: self.cx.app_mut(),
-        };
-        sonner.toast_error_message(&mut host, window, title, options)
+        sonner.toast_error_message(self.cx.app_mut(), window, title, options)
     }
 
     /// Dismiss all shadcn/Sonner toasts for the current window from the app facade.
@@ -65,9 +52,6 @@ impl<'view, 'cx, 'a, H: UiHost> AppUiEffects<'view, 'cx, 'a, H> {
     pub fn toast_dismiss_all(self) -> usize {
         let window = self.cx.window_id();
         let sonner = crate::shadcn::Sonner::global(self.cx.app_mut());
-        let mut host = UiActionHostAdapter {
-            app: self.cx.app_mut(),
-        };
-        sonner.dismiss_all(&mut host, window)
+        sonner.dismiss_all(self.cx.app_mut(), window)
     }
 }

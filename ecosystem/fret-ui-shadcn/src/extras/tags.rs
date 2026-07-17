@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use fret_ui::element::{AnyElement, CrossAlign, FlexProps, MainAlign};
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 use fret_ui_kit::declarative::style as decl_style;
 use fret_ui_kit::{LayoutRefinement, Space};
 
@@ -36,7 +36,7 @@ impl Tag {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let el = Badge::new(self.label)
             .variant(self.variant)
             .into_element(cx);
@@ -107,7 +107,7 @@ impl Tags {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let theme = Theme::global(&*cx.app).snapshot();
         let gap = decl_style::space(&theme, self.gap);
         let layout = decl_style::layout_style(&theme, self.layout);

@@ -86,7 +86,6 @@ impl<D: WinitAppDriver> WinitRunner<D> {
         if let Some(pointer_id) = self.dock_drag_pointer_id() {
             return Some(pointer_id);
         }
-        use fret_runtime::DragHost as _;
         self.app.find_drag_pointer_id(|d| d.cross_window_hover)
     }
 
@@ -238,8 +237,13 @@ impl<D: WinitAppDriver> WinitRunner<D> {
         let wants_transparent_payload = {
             let settings = self
                 .app
-                .global::<fret_runtime::DockingInteractionSettings>()
-                .copied()
+                .read_optional_resource(
+                    self.app.app_scope(),
+                    fret_runtime::ui_resources::DOCKING_INTERACTION_SETTINGS,
+                    |settings| *settings,
+                )
+                .ok()
+                .flatten()
                 .unwrap_or_default();
             settings.transparent_payload_during_follow
                 || env_flag_is_true("FRET_DOCK_TEAROFF_TRANSPARENT_PAYLOAD")
@@ -277,7 +281,7 @@ impl<D: WinitAppDriver> WinitRunner<D> {
             .or_else(|| {
                 // Fallback: keep delivering `InternalDrag::Over` to the source window so the UI
                 // can react before mouse-up (tear-off / out-of-bounds heuristics).
-                (drag_kind == fret_app::DRAG_KIND_DOCK_PANEL)
+                (drag_kind == fret_runtime::DRAG_KIND_DOCK_PANEL)
                     .then_some(drag_source_window)
                     .filter(|w| self.windows.contains_key(*w))
             });
@@ -346,7 +350,7 @@ impl<D: WinitAppDriver> WinitRunner<D> {
             );
         }
 
-        if drag_kind == fret_app::DRAG_KIND_DOCK_PANEL
+        if drag_kind == fret_runtime::DRAG_KIND_DOCK_PANEL
             && std::env::var_os("FRET_DOCK_TEAROFF_LOG").is_some()
             && let Some(state) = self.windows.get(current)
         {
@@ -574,7 +578,7 @@ impl<D: WinitAppDriver> WinitRunner<D> {
         // dock back without requiring transparent payload / mouse passthrough.
         if matches!(
             drag_kind,
-            fret_app::DRAG_KIND_DOCK_PANEL | fret_runtime::DRAG_KIND_DOCK_TABS
+            fret_runtime::DRAG_KIND_DOCK_PANEL | fret_runtime::DRAG_KIND_DOCK_TABS
         ) && let Some(moving_window) = moving_window
             && under_moving_window.window.is_some()
         {
@@ -651,7 +655,7 @@ impl<D: WinitAppDriver> WinitRunner<D> {
             );
         }
 
-        if drag_kind == fret_app::DRAG_KIND_DOCK_PANEL
+        if drag_kind == fret_runtime::DRAG_KIND_DOCK_PANEL
             && target != drag_source_window
             && let Some(runtime) = self.windows.get(target)
         {

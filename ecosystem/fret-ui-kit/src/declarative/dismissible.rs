@@ -1,5 +1,6 @@
 use fret_core::{AppWindowId, NodeId, Rect, UiServices};
-use fret_ui::{ElementContext, UiHost, UiTree};
+use fret_runtime::Application;
+use fret_ui::{ElementContext, UiTree};
 
 use crate::{IntoUiElement, collect_children};
 
@@ -9,18 +10,18 @@ pub use crate::primitives::dismissable_layer::DismissReason;
 ///
 /// This is a small wrapper over `fret-ui`'s `render_layer_interaction_root_with_hooks(...)` so
 /// component crates can depend on `fret-ui-kit` as the stable policy surface (ADR 0067).
-pub fn render_dismissible_root_with_hooks<H: UiHost + 'static, I, T>(
-    ui: &mut UiTree<H>,
-    app: &mut H,
+pub fn render_dismissible_root_with_hooks<I, T>(
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn UiServices,
     window: AppWindowId,
     bounds: Rect,
     root_name: &str,
-    render: impl FnOnce(&mut ElementContext<'_, H>) -> I,
+    render: impl FnOnce(&mut ElementContext<'_>) -> I,
 ) -> NodeId
 where
     I: IntoIterator<Item = T>,
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     fret_ui::declarative::render_layer_interaction_root_with_hooks(
         ui,

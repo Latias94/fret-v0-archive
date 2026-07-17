@@ -5,7 +5,7 @@ use std::sync::Arc;
 use fret_core::{Px, TextStyle};
 use fret_runtime::Model;
 use fret_ui::element::AnyElement;
-use fret_ui::{ElementContext, Invalidation, Theme, UiHost};
+use fret_ui::{ElementContext, Invalidation, Theme};
 
 use crate::primitives::EditorDensity;
 use crate::primitives::colors::{editor_invalid_border, editor_invalid_foreground};
@@ -14,8 +14,8 @@ use crate::primitives::readout::editor_validation_message_text_props;
 
 use super::super::model::NumericInputErrorDisplay;
 
-pub(super) fn numeric_input_trailing_error_icon<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn numeric_input_trailing_error_icon(
+    cx: &mut ElementContext<'_>,
     density: EditorDensity,
     error_display: NumericInputErrorDisplay,
     error: &Model<Option<Arc<str>>>,
@@ -49,8 +49,8 @@ pub(super) fn numeric_input_trailing_error_icon<H: UiHost>(
     Some(icon)
 }
 
-pub(super) fn numeric_input_inline_error<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn numeric_input_inline_error(
+    cx: &mut ElementContext<'_>,
     error_display: NumericInputErrorDisplay,
     error_msg: Option<Arc<str>>,
     error_text_test_id: Option<Arc<str>>,
@@ -86,8 +86,8 @@ pub(super) fn numeric_input_inline_error<H: UiHost>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use fret_app::App;
     use fret_core::{AppWindowId, Rect};
+    use fret_runtime::Application as App;
     use fret_ui::element::ElementKind;
     use fret_ui::elements::with_element_cx;
 

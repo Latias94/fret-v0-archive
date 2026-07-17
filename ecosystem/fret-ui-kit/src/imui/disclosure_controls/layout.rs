@@ -1,13 +1,13 @@
+use fret_ui::ElementContext;
 use fret_ui::element::AnyElement;
-use fret_ui::{ElementContext, UiHost};
 
 use super::spec::DisclosureSpec;
 use crate::imui::ImUiFacade;
 
 mod props;
 
-pub(super) fn disclosure_content_element<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn disclosure_content_element<H>(
+    cx: &mut ElementContext<'_>,
     spec: &DisclosureSpec,
     f: impl for<'cx2, 'a2> FnOnce(&mut ImUiFacade<'cx2, 'a2, H>),
 ) -> AnyElement {
@@ -17,11 +17,7 @@ pub(super) fn disclosure_content_element<H: UiHost>(
             vec![
                 cx.column(props::disclosure_content_column_props(), move |cx| {
                     let mut out = Vec::new();
-                    let mut body_ui = ImUiFacade {
-                        cx,
-                        out: &mut out,
-                        build_focus: None,
-                    };
+                    let mut body_ui = ImUiFacade::<H>::new(cx, &mut out, None);
                     if let Some(build) = build.take() {
                         build(&mut body_ui);
                     }
@@ -36,8 +32,8 @@ pub(super) fn disclosure_content_element<H: UiHost>(
     content
 }
 
-pub(super) fn disclosure_root_element<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn disclosure_root_element(
+    cx: &mut ElementContext<'_>,
     spec: &DisclosureSpec,
     root_children: Vec<AnyElement>,
 ) -> AnyElement {

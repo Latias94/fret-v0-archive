@@ -1,6 +1,6 @@
 use fret_core::{Point, Px};
 use fret_runtime::Model;
-use fret_ui::{ElementContext, GlobalElementId, UiHost};
+use fret_ui::{ElementContext, GlobalElementId};
 
 use crate::primitives::tooltip as radix_tooltip;
 
@@ -13,8 +13,8 @@ pub(super) struct TooltipRuntimeModels {
     pub(super) last_pointer: Model<Option<Point>>,
 }
 
-pub(super) fn prepare_tooltip_runtime_models<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn prepare_tooltip_runtime_models(
+    cx: &mut ElementContext<'_>,
     trigger_id: GlobalElementId,
 ) -> TooltipRuntimeModels {
     let open = cx.local_model_keyed("open", || false);

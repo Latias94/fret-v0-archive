@@ -25,9 +25,9 @@ struct ReusablePartsAssets {
     columns: Arc<[ColumnDef<PaymentRow>]>,
 }
 
-fn align_end<B>(child: B) -> impl IntoUiElement<fret_app::App> + use<B>
+fn align_end<B>(child: B) -> impl IntoUiElement + use<B>
 where
-    B: IntoUiElement<fret_app::App>,
+    B: IntoUiElement,
 {
     ui::h_flex(move |cx| ui::children![cx; child])
         .layout(LayoutRefinement::default().w_full())

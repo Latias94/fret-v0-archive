@@ -1,10 +1,10 @@
 use super::super::*;
 
-impl<H: UiHost> UiTree<H> {
+impl UiTree {
     #[stacksafe::stacksafe]
     pub fn paint_all(
         &mut self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         services: &mut dyn UiServices,
         bounds: Rect,
         scene: &mut Scene,
@@ -358,7 +358,7 @@ impl<H: UiHost> UiTree<H> {
 
     pub fn paint(
         &mut self,
-        app: &mut H,
+        app: &mut fret_runtime::Application,
         services: &mut dyn UiServices,
         root: NodeId,
         bounds: Rect,

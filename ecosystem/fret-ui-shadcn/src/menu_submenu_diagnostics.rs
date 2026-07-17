@@ -1,6 +1,6 @@
 use fret_core::{Point, Px, Rect};
+use fret_ui::ElementContext;
 use fret_ui::overlay_placement::Side;
-use fret_ui::{ElementContext, UiHost};
 use fret_ui_kit::primitives::menu;
 
 pub(crate) fn submenu_geometry_side(geometry: menu::sub::MenuSubmenuGeometry) -> Option<Side> {
@@ -47,8 +47,8 @@ pub(crate) fn submenu_geometry_side(geometry: menu::sub::MenuSubmenuGeometry) ->
     }
 }
 
-pub(crate) fn record_submenu_placement<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(crate) fn record_submenu_placement(
+    cx: &mut ElementContext<'_>,
     overlay_root_name: Option<&str>,
     models: &menu::sub::MenuSubmenuModels,
     outer: Rect,

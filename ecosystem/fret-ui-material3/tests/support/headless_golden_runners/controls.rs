@@ -3,7 +3,7 @@ use std::{collections::BTreeMap, sync::Arc};
 use fret_core::{
     AppWindowId, Edges, KeyCode, NodeId, Point, PointerId, Px, Rect, Size, UiServices,
 };
-use fret_runtime::{Model, ModelHost, PlatformCapabilities};
+use fret_runtime::{Model, PlatformCapabilities};
 use fret_ui::{Theme, UiTree};
 
 use super::{MATERIAL3_HEADLESS_SCALE_FACTORS_V1, MATERIAL3_HEADLESS_SCHEMES_V1, scale_segment};
@@ -13,7 +13,7 @@ use crate::support::{
         Material3HeadlessGoldenV1, Material3HeadlessSuiteV1, settle_material3_scene_snapshot_v1,
         write_or_assert_material3_suite_for_test_v1,
     },
-    host::{FakeUiServices, TestHost},
+    host::{Application, FakeUiServices},
     layout::with_padding,
     theme::apply_material_theme,
 };
@@ -33,13 +33,13 @@ pub(crate) fn run_material3_headless_controls_suite_goldens_v1() {
             let mode = scheme.mode;
             let variant = scheme.variant;
             let label = scheme.label;
-            let mut app = TestHost::default();
+            let mut app = Application::default();
             app.set_global(PlatformCapabilities::default());
             apply_material_theme(&mut app, mode, variant);
 
             let window = AppWindowId::default();
             let mut services = FakeUiServices;
-            let mut ui: UiTree<TestHost> = UiTree::new();
+            let mut ui: UiTree = UiTree::new();
             ui.set_window(window);
 
             let bounds = Rect::new(
@@ -66,9 +66,7 @@ pub(crate) fn run_material3_headless_controls_suite_goldens_v1() {
             ]
             .into();
 
-            let render = |ui: &mut UiTree<TestHost>,
-                          app: &mut TestHost,
-                          services: &mut dyn UiServices| {
+            let render = |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
                 fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
                     let mut props = FlexProps::default();
                     props.direction = fret_core::Axis::Vertical;
@@ -82,7 +80,7 @@ pub(crate) fn run_material3_headless_controls_suite_goldens_v1() {
                         let body_color = theme.color_token("md.sys.color.on-surface");
 
                         let card_content =
-                            |cx: &mut fret_ui::elements::ElementContext<'_, TestHost>,
+                            |cx: &mut fret_ui::elements::ElementContext<'_>,
                              label: &'static str| {
                                 let mut container = ContainerProps::default();
                                 container.layout.size.width = Length::Px(Px(360.0));
@@ -269,7 +267,7 @@ pub(crate) fn run_material3_headless_controls_suite_goldens_v1() {
             );
 
             let render_select_supporting_text_insets =
-                |ui: &mut UiTree<TestHost>, app: &mut TestHost, services: &mut dyn UiServices| {
+                |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
                     fret_ui::declarative::render_root(
                         ui,
                         app,

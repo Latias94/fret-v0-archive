@@ -149,10 +149,9 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                         )
                         .on_checked_change({
                             let state = state.clone();
-                            move |host, _action_cx, checked| {
-                                let _ = host
-                                    .models_mut()
-                                    .update(&state, |st| st.view_bookmarks_bar = checked);
+                            move |host, checked| {
+                                let _ =
+                                    host.update_model(&state, |st| st.view_bookmarks_bar = checked);
                             }
                         })
                         .into(),
@@ -162,10 +161,8 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                         )
                         .on_checked_change({
                             let state = state.clone();
-                            move |host, _action_cx, checked| {
-                                let _ = host
-                                    .models_mut()
-                                    .update(&state, |st| st.view_full_urls = checked);
+                            move |host, checked| {
+                                let _ = host.update_model(&state, |st| st.view_full_urls = checked);
                             }
                         })
                         .into(),
@@ -205,10 +202,8 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                     shadcn::MenubarRadioGroup::from_value(state_now.profile.clone())
                         .on_value_change({
                             let state = state.clone();
-                            move |host, _action_cx, value| {
-                                let _ = host
-                                    .models_mut()
-                                    .update(&state, |st| st.profile = Some(value));
+                            move |host, value| {
+                                let _ = host.update_model(&state, |st| st.profile = Some(value));
                             }
                         })
                         .item(shadcn::MenubarRadioItemSpec::new("andy", "Andy"))

@@ -1,4 +1,6 @@
 use fret_core::UiServices;
+use fret_runtime::Application;
+use fret_runtime::resource::ResourceError;
 
 use crate::UiAssetsBudgets;
 
@@ -10,15 +12,18 @@ use crate::UiAssetsBudgets;
 ///
 /// Driving the image cache state machine remains a responsibility of the app driver via
 /// `UiAssets::handle_event(...)`.
-pub fn configure_caches_with_ui_services(app: &mut fret_app::App, _services: &mut dyn UiServices) {
-    crate::app::configure_caches(app);
+pub fn configure_caches_with_ui_services(
+    app: &mut Application,
+    _services: &mut dyn UiServices,
+) -> Result<(), ResourceError> {
+    crate::app::configure_caches(app)
 }
 
 /// Ensure the UI image/SVG caches exist at the UI services boundary with explicit budgets.
 pub fn configure_caches_with_ui_services_and_budgets(
-    app: &mut fret_app::App,
+    app: &mut Application,
     _services: &mut dyn UiServices,
     budgets: UiAssetsBudgets,
-) {
-    crate::app::configure_caches_with_budgets(app, budgets);
+) -> Result<(), ResourceError> {
+    crate::app::configure_caches_with_budgets(app, budgets)
 }

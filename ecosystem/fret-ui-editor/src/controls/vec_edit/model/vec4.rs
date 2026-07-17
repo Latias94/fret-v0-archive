@@ -1,6 +1,6 @@
 use fret_runtime::Model;
+use fret_ui::ElementContext;
 use fret_ui::element::AnyElement;
-use fret_ui::{ElementContext, UiHost};
 
 use crate::controls::{NumericFormatFn, NumericParseFn, NumericValidateFn};
 use crate::primitives::NumericPresentation;
@@ -106,7 +106,7 @@ where
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         vec4_edit_into_element(self, cx)
     }
 }

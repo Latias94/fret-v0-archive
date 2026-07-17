@@ -16,16 +16,14 @@ use fret_core::{
 };
 use fret_icons::IconId;
 use fret_runtime::Model;
-use fret_ui::action::{
-    ActionCx, OnActivate, PointerDownCx, PointerMoveCx, PointerUpCx, UiPointerActionHost,
-};
+use fret_ui::action::{OnActivate, PointerActionCx, PointerDownCx, PointerMoveCx, PointerUpCx};
 use fret_ui::element::{
     AnyElement, ContainerProps, CrossAlign, FlexProps, HoverRegionProps, LayoutStyle, Length,
     MainAlign, Overflow, PointerRegionProps, PressableA11y, PressableProps, SemanticsDecoration,
     TextProps,
 };
 use fret_ui::elements::GlobalElementId;
-use fret_ui::{ElementContext, Invalidation, Theme, UiHost};
+use fret_ui::{ElementContext, Invalidation, Theme};
 use fret_ui_kit::declarative::controllable_state;
 use fret_ui_kit::overlay_controller;
 use fret_ui_kit::primitives::dismissable_layer::{
@@ -189,7 +187,7 @@ impl DockedTimePicker {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(self, cx: &mut ElementContext<'_, H>) -> AnyElement {
+    pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         cx.scope(|cx| {
             let selection_model = ensure_selection_model(cx);
             let selection = cx
@@ -336,8 +334,8 @@ impl TimePickerDialog {
     ///
     /// When a model is `None`, it is stored at the root call site and initialized from the
     /// corresponding default value.
-    pub fn new_controllable<H: UiHost>(
-        cx: &mut ElementContext<'_, H>,
+    pub fn new_controllable(
+        cx: &mut ElementContext<'_>,
         open: Option<Model<bool>>,
         default_open: bool,
         selected: Option<Model<Time>>,
@@ -350,7 +348,7 @@ impl TimePickerDialog {
     }
 
     /// Default teaching-surface constructor for a time picker dialog that owns its root models.
-    pub fn uncontrolled<H: UiHost>(cx: &mut ElementContext<'_, H>) -> Self {
+    pub fn uncontrolled(cx: &mut ElementContext<'_>) -> Self {
         Self::new_controllable(cx, None, false, None, default_time())
     }
 
@@ -406,10 +404,10 @@ impl TimePickerDialog {
     }
 
     #[track_caller]
-    pub fn into_element<H: UiHost>(
+    pub fn into_element(
         self,
-        cx: &mut ElementContext<'_, H>,
-        underlay: impl FnOnce(&mut ElementContext<'_, H>) -> AnyElement,
+        cx: &mut ElementContext<'_>,
+        underlay: impl FnOnce(&mut ElementContext<'_>) -> AnyElement,
     ) -> AnyElement {
         cx.scope(|cx| {
             let open_now = cx
@@ -512,9 +510,9 @@ impl TimePickerDialog {
                 let dismiss_handler: OnDismissRequest =
                     self.on_dismiss_request.clone().unwrap_or_else(|| {
                         let open = open_model_for_request.clone();
-                        Arc::new(move |host, action_cx, _cx: &mut DismissRequestCx| {
-                            let _ = host.models_mut().update(&open, |v| *v = false);
-                            host.request_redraw(action_cx.window);
+                        Arc::new(move |action_cx, _cx: &mut DismissRequestCx| {
+                            let _ = action_cx.update_model(&open, |v| *v = false);
+                            action_cx.request_redraw();
                         })
                     });
                 let dismiss_handler_for_request = dismiss_handler.clone();
@@ -554,13 +552,13 @@ impl TimePickerDialog {
                                         if open_now {
                                             let on_activate: OnActivate = {
                                                 let dismiss_handler = dismiss_handler.clone();
-                                                Arc::new(move |host, action_cx, _reason| {
+                                                Arc::new(move |action_cx, _reason| {
                                                     let mut dismiss_cx = DismissRequestCx::new(
                                                         DismissReason::OutsidePress {
                                                             pointer: None,
                                                         },
                                                     );
-                                                    dismiss_handler(host, action_cx, &mut dismiss_cx);
+                                                    dismiss_handler(action_cx, &mut dismiss_cx);
                                                 })
                                             };
                                             cx.pressable_on_activate(on_activate);
@@ -588,21 +586,20 @@ impl TimePickerDialog {
                             });
 
                             let open = open_model_for_overlay.clone();
-                            let on_cancel: OnActivate = Arc::new(move |host, action_cx, _reason| {
-                                let _ = host.models_mut().update(&open, |v| *v = false);
-                                host.request_redraw(action_cx.window);
+                            let on_cancel: OnActivate = Arc::new(move |action_cx, _reason| {
+                                let _ = action_cx.update_model(&open, |v| *v = false);
+                                action_cx.request_redraw();
                             });
                             let open = open_model_for_overlay.clone();
                             let selected = self.selected.clone();
                             let draft = models.draft_time.clone();
-                            let on_confirm: OnActivate = Arc::new(move |host, action_cx, _reason| {
-                                let draft_now = host
-                                    .models_mut()
-                                    .get_cloned(&draft)
+                            let on_confirm: OnActivate = Arc::new(move |action_cx, _reason| {
+                                let draft_now = action_cx
+                                    .update_model(&draft, |value| *value)
                                     .unwrap_or_else(default_time);
-                                let _ = host.models_mut().update(&selected, |v| *v = draft_now);
-                                let _ = host.models_mut().update(&open, |v| *v = false);
-                                host.request_redraw(action_cx.window);
+                                let _ = action_cx.update_model(&selected, |v| *v = draft_now);
+                                let _ = action_cx.update_model(&open, |v| *v = false);
+                                action_cx.request_redraw();
                             });
 
                             let picker = cx.named("panel", move |cx| {
@@ -675,8 +672,8 @@ impl TimePickerDialog {
     }
 }
 
-fn time_picker_modal_panel<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn time_picker_modal_panel(
+    cx: &mut ElementContext<'_>,
     time_now: Time,
     time_model: Model<Time>,
     selection_model: Model<TimePickerSelection>,
@@ -744,8 +741,8 @@ fn time_picker_modal_panel<H: UiHost>(
     )
 }
 
-fn time_picker_contents<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn time_picker_contents(
+    cx: &mut ElementContext<'_>,
     time_now: Time,
     time_model: Model<Time>,
     selection_model: Model<TimePickerSelection>,
@@ -808,34 +805,28 @@ fn time_picker_contents<H: UiHost>(
             let input_hour = input_hour.clone();
             let input_minute = input_minute.clone();
             let time_input_edit = time_input_edit.clone();
-            move |host, action_cx, _reason| {
-                let next = match host.models_mut().get_cloned(&display_mode_model) {
+            move |action_cx, _reason| {
+                let next = match action_cx.update_model(&display_mode_model, |mode| *mode) {
                     Some(TimePickerDisplayMode::Input) => TimePickerDisplayMode::Dial,
                     _ => TimePickerDisplayMode::Input,
                 };
-                let _ = host.models_mut().update(&display_mode_model, |m| *m = next);
+                let _ = action_cx.update_model(&display_mode_model, |m| *m = next);
 
                 if next == TimePickerDisplayMode::Input {
-                    let time_now = host
-                        .models_mut()
-                        .get_cloned(&time_model)
+                    let time_now = action_cx
+                        .update_model(&time_model, |time| *time)
                         .unwrap_or_else(default_time);
                     let (hour, minute) = time_to_display(time_now, is_24h);
-                    let _ = host
-                        .models_mut()
-                        .update(&input_hour, |v| *v = format!("{hour:02}"));
-                    let _ = host
-                        .models_mut()
-                        .update(&input_minute, |v| *v = format!("{minute:02}"));
-                    let _ = host
-                        .models_mut()
-                        .update(&selection_model, |s| *s = TimePickerSelection::Hour);
-                    let _ = host.models_mut().update(&time_input_edit, |st| {
+                    let _ = action_cx.update_model(&input_hour, |v| *v = format!("{hour:02}"));
+                    let _ = action_cx.update_model(&input_minute, |v| *v = format!("{minute:02}"));
+                    let _ = action_cx
+                        .update_model(&selection_model, |s| *s = TimePickerSelection::Hour);
+                    let _ = action_cx.update_model(&time_input_edit, |st| {
                         *st = TimeInputEditState::default();
                     });
                 }
 
-                host.request_redraw(action_cx.window);
+                action_cx.request_redraw();
             }
         });
 
@@ -917,7 +908,7 @@ fn time_picker_contents<H: UiHost>(
     })
 }
 
-fn centered_full_width<H: UiHost>(cx: &mut ElementContext<'_, H>, child: AnyElement) -> AnyElement {
+fn centered_full_width(cx: &mut ElementContext<'_>, child: AnyElement) -> AnyElement {
     let mut props = FlexProps::default();
     props.direction = Axis::Horizontal;
     props.justify = MainAlign::Center;
@@ -927,18 +918,14 @@ fn centered_full_width<H: UiHost>(cx: &mut ElementContext<'_, H>, child: AnyElem
     cx.flex(props, move |_cx| vec![child])
 }
 
-fn padded_element<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-    padding: Edges,
-    child: AnyElement,
-) -> AnyElement {
+fn padded_element(cx: &mut ElementContext<'_>, padding: Edges, child: AnyElement) -> AnyElement {
     let mut props = ContainerProps::default();
     props.padding = padding.into();
     cx.container(props, move |_cx| vec![child])
 }
 
-fn fixed_centered_text<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn fixed_centered_text(
+    cx: &mut ElementContext<'_>,
     props: TextProps,
     width: Px,
     height: Px,
@@ -959,8 +946,8 @@ fn fixed_centered_text<H: UiHost>(
     element
 }
 
-fn time_picker_display<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn time_picker_display(
+    cx: &mut ElementContext<'_>,
     time_now: Time,
     time_model: Model<Time>,
     selection_model: Model<TimePickerSelection>,
@@ -1049,8 +1036,8 @@ fn time_picker_display<H: UiHost>(
     })
 }
 
-fn time_picker_time_input<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn time_picker_time_input(
+    cx: &mut ElementContext<'_>,
     time_now: Time,
     time_model: Model<Time>,
     time_input_edit: Model<TimeInputEditState>,
@@ -1161,8 +1148,8 @@ fn time_picker_time_input<H: UiHost>(
     })
 }
 
-fn time_input_field_column<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn time_input_field_column(
+    cx: &mut ElementContext<'_>,
     a11y_label: Arc<str>,
     supporting_text: Arc<str>,
     is_error: bool,
@@ -1215,8 +1202,8 @@ fn time_input_field_column<H: UiHost>(
     cx.flex(col, move |_cx| vec![field, supporting])
 }
 
-fn time_input_field<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn time_input_field(
+    cx: &mut ElementContext<'_>,
     a11y_label: Arc<str>,
     kind: TimeInputFieldKind,
     time_now: Time,
@@ -1282,7 +1269,7 @@ fn time_input_field<H: UiHost>(
                 Arc::new({
                     let input_on_key = model.clone();
                     let edit_on_key = time_input_edit.clone();
-                    move |host, acx, down| {
+                    move |action_cx, down| {
                         if down.repeat {
                             return false;
                         }
@@ -1291,21 +1278,18 @@ fn time_input_field<H: UiHost>(
                         }
 
                         if down.key == KeyCode::Backspace {
-                            let cur = host
-                                .models_mut()
-                                .get_cloned(&input_on_key)
+                            let cur = action_cx
+                                .update_model(&input_on_key, |value| value.clone())
                                 .unwrap_or_default();
                             let mut cur = sanitize_time_input_digits(&cur);
                             if cur.is_empty() {
                                 if kind == TimeInputFieldKind::Minute {
-                                    let target = host
-                                        .models_mut()
-                                        .read(&edit_on_key, |st| st.hour_input)
-                                        .ok()
+                                    let target = action_cx
+                                        .update_model(&edit_on_key, |st| st.hour_input)
                                         .flatten();
                                     if let Some(target) = target {
-                                        host.request_focus(target);
-                                        host.request_redraw(acx.window);
+                                        action_cx.request_focus(target);
+                                        action_cx.request_redraw();
                                         return true;
                                     }
                                 }
@@ -1313,10 +1297,8 @@ fn time_input_field<H: UiHost>(
                             }
 
                             cur.pop();
-                            let _ = host
-                                .models_mut()
-                                .update(&input_on_key, |v| *v = cur.clone());
-                            host.request_redraw(acx.window);
+                            let _ = action_cx.update_model(&input_on_key, |v| *v = cur.clone());
+                            action_cx.request_redraw();
                             return true;
                         }
 
@@ -1325,29 +1307,24 @@ fn time_input_field<H: UiHost>(
                         };
                         let ch = char::from(b'0' + digit);
 
-                        let cur = host
-                            .models_mut()
-                            .get_cloned(&input_on_key)
+                        let cur = action_cx
+                            .update_model(&input_on_key, |value| value.clone())
                             .unwrap_or_default();
                         let cur = sanitize_time_input_digits(&cur);
                         let mut next = if cur.len() >= 2 { String::new() } else { cur };
                         next.push(ch);
-                        let _ = host
-                            .models_mut()
-                            .update(&input_on_key, |v| *v = next.clone());
+                        let _ = action_cx.update_model(&input_on_key, |v| *v = next.clone());
 
                         if kind == TimeInputFieldKind::Hour && next.len() == 2 {
-                            let target = host
-                                .models_mut()
-                                .read(&edit_on_key, |st| st.minute_input)
-                                .ok()
+                            let target = action_cx
+                                .update_model(&edit_on_key, |st| st.minute_input)
                                 .flatten();
                             if let Some(target) = target {
-                                host.request_focus(target);
+                                action_cx.request_focus(target);
                             }
                         }
 
-                        host.request_redraw(acx.window);
+                        action_cx.request_redraw();
                         true
                     }
                 }),
@@ -1492,8 +1469,8 @@ struct TimeInputEditState {
     minute_input: Option<GlobalElementId>,
 }
 
-fn update_time_input_edit_ids<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn update_time_input_edit_ids(
+    cx: &mut ElementContext<'_>,
     edit: &Model<TimeInputEditState>,
     kind: TimeInputFieldKind,
     id: GlobalElementId,
@@ -1514,8 +1491,8 @@ fn update_time_input_edit_ids<H: UiHost>(
     });
 }
 
-fn normalize_time_input_on_blur<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn normalize_time_input_on_blur(
+    cx: &mut ElementContext<'_>,
     fallback_time: Time,
     time_model: Model<Time>,
     input_model: Model<String>,
@@ -1555,8 +1532,8 @@ fn keycode_digit(key: KeyCode) -> Option<u8> {
     }
 }
 
-fn time_selector_field<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn time_selector_field(
+    cx: &mut ElementContext<'_>,
     a11y_label: Arc<str>,
     text: Arc<str>,
     a11y_value: Arc<str>,
@@ -1591,11 +1568,9 @@ fn time_selector_field<H: UiHost>(
             pressable_id,
             Arc::new({
                 let selection_model = selection_model.clone();
-                move |host, action_cx, _reason| {
-                    let _ = host
-                        .models_mut()
-                        .update(&selection_model, |s| *s = selection_kind);
-                    host.request_redraw(action_cx.window);
+                move |action_cx, _reason| {
+                    let _ = action_cx.update_model(&selection_model, |s| *s = selection_kind);
+                    action_cx.request_redraw();
                 }
             }),
         );
@@ -1605,7 +1580,7 @@ fn time_selector_field<H: UiHost>(
             pressable_id,
             Arc::new({
                 let time_on_key = time_model.clone();
-                move |host, acx, down| {
+                move |action_cx, down| {
                     if down.repeat {
                         return false;
                     }
@@ -1625,13 +1600,12 @@ fn time_selector_field<H: UiHost>(
                     };
                     let Some(delta) = delta else { return false };
 
-                    let cur = host
-                        .models_mut()
-                        .get_cloned(&time_on_key)
+                    let cur = action_cx
+                        .update_model(&time_on_key, |time| *time)
                         .unwrap_or_else(default_time);
                     let next = add_minutes_wrapping(cur, delta);
-                    let _ = host.models_mut().update(&time_on_key, |t| *t = next);
-                    host.request_redraw(acx.window);
+                    let _ = action_cx.update_model(&time_on_key, |t| *t = next);
+                    action_cx.request_redraw();
                     true
                 }
             }),
@@ -1667,7 +1641,7 @@ fn time_selector_field<H: UiHost>(
             props.layout.size.width = Length::Fill;
             props.layout.size.height = Length::Fill;
             cx.pointer_region(props, |cx| {
-                cx.pointer_region_on_pointer_down(Arc::new(|_host, _cx, _down| false));
+                cx.pointer_region_on_pointer_down(Arc::new(|_action_cx, _down| false));
 
                 let (
                     background,
@@ -1939,8 +1913,8 @@ fn dial_label_origin(
     )
 }
 
-fn time_picker_clock_dial<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn time_picker_clock_dial(
+    cx: &mut ElementContext<'_>,
     time_now: Time,
     time_model: Model<Time>,
     selection_model: Model<TimePickerSelection>,
@@ -2090,10 +2064,8 @@ fn time_picker_clock_dial<H: UiHost>(
                     let selection_for_update = selection_on_pointer.clone();
 
                     let update_from_pos =
-                        move |host: &mut dyn UiPointerActionHost,
-                              acx: ActionCx,
-                              pos: fret_core::Point| {
-                            let bounds = host.bounds();
+                        move |action_cx: &mut PointerActionCx<'_>, pos: fret_core::Point| {
+                            let bounds = action_cx.bounds();
                             if bounds.size.width.0 <= 0.0 || bounds.size.height.0 <= 0.0 {
                                 return;
                             }
@@ -2116,9 +2088,8 @@ fn time_picker_clock_dial<H: UiHost>(
                             let a = dy.atan2(dx);
                             let from_top = (a + PI * 0.5).rem_euclid(2.0 * PI);
 
-                            let selection = host
-                                .models_mut()
-                                .get_cloned(&selection_for_update)
+                            let selection = action_cx
+                                .update_model(&selection_for_update, |selection| *selection)
                                 .unwrap_or_default();
 
                             let value = dial_value_from_pointer(
@@ -2129,7 +2100,7 @@ fn time_picker_clock_dial<H: UiHost>(
                                 dial_size,
                             );
 
-                            let _ = host.models_mut().update(&time_on_pointer, |t: &mut Time| {
+                            let _ = action_cx.update_model(&time_on_pointer, |t: &mut Time| {
                                 *t = match selection {
                                     TimePickerSelection::Hour => {
                                         let minute = t.minute();
@@ -2152,24 +2123,20 @@ fn time_picker_clock_dial<H: UiHost>(
                                     }
                                 };
                             });
-                            host.request_redraw(acx.window);
+                            action_cx.request_redraw();
                         };
 
                     let on_down = Arc::new({
                         let update_from_pos = update_from_pos.clone();
                         let dragging_on_pointer = dragging_on_pointer.clone();
-                        move |host: &mut dyn UiPointerActionHost,
-                              acx: ActionCx,
-                              down: PointerDownCx| {
+                        move |action_cx: &mut PointerActionCx<'_>, down: PointerDownCx| {
                             if down.button != MouseButton::Left {
                                 return false;
                             }
-                            host.capture_pointer();
-                            host.set_cursor_icon(CursorIcon::Pointer);
-                            let _ = host
-                                .models_mut()
-                                .update(&dragging_on_pointer, |v| *v = true);
-                            update_from_pos(host, acx, down.position);
+                            action_cx.capture_pointer();
+                            action_cx.set_cursor_icon(CursorIcon::Pointer);
+                            let _ = action_cx.update_model(&dragging_on_pointer, |v| *v = true);
+                            update_from_pos(action_cx, down.position);
                             true
                         }
                     });
@@ -2177,17 +2144,13 @@ fn time_picker_clock_dial<H: UiHost>(
                     let on_move = Arc::new({
                         let update_from_pos = update_from_pos.clone();
                         let dragging_on_pointer = dragging_on_pointer.clone();
-                        move |host: &mut dyn UiPointerActionHost,
-                              acx: ActionCx,
-                              mv: PointerMoveCx| {
-                            host.set_cursor_icon(CursorIcon::Pointer);
-                            let is_dragging = host
-                                .models_mut()
-                                .read(&dragging_on_pointer, |v| *v)
-                                .ok()
+                        move |action_cx: &mut PointerActionCx<'_>, mv: PointerMoveCx| {
+                            action_cx.set_cursor_icon(CursorIcon::Pointer);
+                            let is_dragging = action_cx
+                                .update_model(&dragging_on_pointer, |v| *v)
                                 .unwrap_or(false);
                             if is_dragging {
-                                update_from_pos(host, acx, mv.position);
+                                update_from_pos(action_cx, mv.position);
                             }
                             true
                         }
@@ -2196,25 +2159,20 @@ fn time_picker_clock_dial<H: UiHost>(
                     let on_up = Arc::new({
                         let dragging_on_pointer = dragging_on_pointer.clone();
                         let selection_on_pointer = selection_on_pointer.clone();
-                        move |host: &mut dyn UiPointerActionHost,
-                              acx: ActionCx,
-                              _up: PointerUpCx| {
-                            let _ = host
-                                .models_mut()
-                                .update(&dragging_on_pointer, |v| *v = false);
-                            host.release_pointer_capture();
+                        move |action_cx: &mut PointerActionCx<'_>, _up: PointerUpCx| {
+                            let _ = action_cx.update_model(&dragging_on_pointer, |v| *v = false);
+                            action_cx.release_pointer_capture();
 
-                            let selection = host
-                                .models_mut()
-                                .get_cloned(&selection_on_pointer)
+                            let selection = action_cx
+                                .update_model(&selection_on_pointer, |selection| *selection)
                                 .unwrap_or_default();
                             if selection == TimePickerSelection::Hour {
-                                let _ = host.models_mut().update(&selection_on_pointer, |s| {
-                                    *s = TimePickerSelection::Minute
+                                let _ = action_cx.update_model(&selection_on_pointer, |s| {
+                                    *s = TimePickerSelection::Minute;
                                 });
                             }
 
-                            host.request_redraw(acx.window);
+                            action_cx.request_redraw();
                             true
                         }
                     });
@@ -2252,8 +2210,8 @@ fn time_picker_clock_dial<H: UiHost>(
     )
 }
 
-fn dial_selector_chrome<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn dial_selector_chrome(
+    cx: &mut ElementContext<'_>,
     dial_test_id: &Arc<str>,
     center: f32,
     handle_size: f32,
@@ -2350,8 +2308,8 @@ fn dial_selector_chrome<H: UiHost>(
     layer
 }
 
-fn dial_label_visual<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn dial_label_visual(
+    cx: &mut ElementContext<'_>,
     label: DialLabel,
     selected: bool,
     selection: TimePickerSelection,
@@ -2401,8 +2359,8 @@ fn dial_label_visual<H: UiHost>(
     cx.container(container, move |_cx| vec![content])
 }
 
-fn dial_label<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn dial_label(
+    cx: &mut ElementContext<'_>,
     label: DialLabel,
     test_id: Arc<str>,
     selected: bool,
@@ -2425,8 +2383,8 @@ fn dial_label<H: UiHost>(
             Arc::new({
                 let time_model = time_model.clone();
                 let selection_model = selection_model.clone();
-                move |host, action_cx, _reason| {
-                    let _ = host.models_mut().update(&time_model, |t: &mut Time| {
+                move |action_cx, _reason| {
+                    let _ = action_cx.update_model(&time_model, |t: &mut Time| {
                         *t = match selection {
                             TimePickerSelection::Hour => {
                                 let minute = t.minute();
@@ -2451,12 +2409,11 @@ fn dial_label<H: UiHost>(
                     });
 
                     if selection == TimePickerSelection::Hour {
-                        let _ = host
-                            .models_mut()
-                            .update(&selection_model, |s| *s = TimePickerSelection::Minute);
+                        let _ = action_cx
+                            .update_model(&selection_model, |s| *s = TimePickerSelection::Minute);
                     }
 
-                    host.request_redraw(action_cx.window);
+                    action_cx.request_redraw();
                 }
             }),
         );
@@ -2500,7 +2457,7 @@ fn dial_label<H: UiHost>(
             props.layout.size.width = Length::Fill;
             props.layout.size.height = Length::Fill;
             cx.pointer_region(props, |cx| {
-                cx.pointer_region_on_pointer_down(Arc::new(|_host, _cx, _down| false));
+                cx.pointer_region_on_pointer_down(Arc::new(|_action_cx, _down| false));
 
                 let (label_color, label_style) = {
                     let theme = Theme::global(&*cx.app);
@@ -2561,8 +2518,8 @@ fn current_period(time_now: Time) -> Period {
     }
 }
 
-fn time_input_period_selector<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn time_input_period_selector(
+    cx: &mut ElementContext<'_>,
     time_now: Time,
     time_model: Model<Time>,
     test_id: Option<Arc<str>>,
@@ -2633,8 +2590,8 @@ fn time_input_period_selector<H: UiHost>(
     )
 }
 
-fn time_input_period_item<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn time_input_period_item(
+    cx: &mut ElementContext<'_>,
     label: Arc<str>,
     selected: bool,
     time_model: Model<Time>,
@@ -2661,8 +2618,8 @@ fn time_input_period_item<H: UiHost>(
             pressable_id,
             Arc::new({
                 let time_model = time_model.clone();
-                move |host, action_cx, _reason| {
-                    let _ = host.models_mut().update(&time_model, |t: &mut Time| {
+                move |action_cx, _reason| {
+                    let _ = action_cx.update_model(&time_model, |t: &mut Time| {
                         let hour = t.hour();
                         let minute = t.minute();
                         let second = t.second();
@@ -2684,7 +2641,7 @@ fn time_input_period_item<H: UiHost>(
                         };
                         *t = Time::from_hms(new_hour, minute, second).unwrap_or(*t);
                     });
-                    host.request_redraw(action_cx.window);
+                    action_cx.request_redraw();
                 }
             }),
         );
@@ -2719,7 +2676,7 @@ fn time_input_period_item<H: UiHost>(
             props.layout.size.width = Length::Fill;
             props.layout.size.height = Length::Fill;
             cx.pointer_region(props, |cx| {
-                cx.pointer_region_on_pointer_down(Arc::new(|_host, _cx, _down| false));
+                cx.pointer_region_on_pointer_down(Arc::new(|_action_cx, _down| false));
 
                 let (
                     state_layer_color,
@@ -2813,8 +2770,8 @@ fn time_input_period_item<H: UiHost>(
     })
 }
 
-fn time_picker_period_selector<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn time_picker_period_selector(
+    cx: &mut ElementContext<'_>,
     time_now: Time,
     time_model: Model<Time>,
     test_id: Option<Arc<str>>,
@@ -2885,8 +2842,8 @@ fn time_picker_period_selector<H: UiHost>(
     )
 }
 
-fn period_item<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn period_item(
+    cx: &mut ElementContext<'_>,
     label: Arc<str>,
     selected: bool,
     time_model: Model<Time>,
@@ -2913,8 +2870,8 @@ fn period_item<H: UiHost>(
             pressable_id,
             Arc::new({
                 let time_model = time_model.clone();
-                move |host, action_cx, _reason| {
-                    let _ = host.models_mut().update(&time_model, |t: &mut Time| {
+                move |action_cx, _reason| {
+                    let _ = action_cx.update_model(&time_model, |t: &mut Time| {
                         let hour = t.hour();
                         let minute = t.minute();
                         let second = t.second();
@@ -2936,7 +2893,7 @@ fn period_item<H: UiHost>(
                         };
                         *t = Time::from_hms(new_hour, minute, second).unwrap_or(*t);
                     });
-                    host.request_redraw(action_cx.window);
+                    action_cx.request_redraw();
                 }
             }),
         );
@@ -2971,7 +2928,7 @@ fn period_item<H: UiHost>(
             props.layout.size.width = Length::Fill;
             props.layout.size.height = Length::Fill;
             cx.pointer_region(props, |cx| {
-                cx.pointer_region_on_pointer_down(Arc::new(|_host, _cx, _down| false));
+                cx.pointer_region_on_pointer_down(Arc::new(|_action_cx, _down| false));
 
                 let (
                     state_layer_color,
@@ -3060,8 +3017,8 @@ fn period_item<H: UiHost>(
     })
 }
 
-fn time_picker_actions<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn time_picker_actions(
+    cx: &mut ElementContext<'_>,
     test_id: Option<Arc<str>>,
     on_cancel: OnActivate,
     on_confirm: OnActivate,
@@ -3093,26 +3050,26 @@ fn time_picker_actions<H: UiHost>(
 }
 
 #[track_caller]
-fn ensure_selection_model<H: UiHost>(cx: &mut ElementContext<'_, H>) -> Model<TimePickerSelection> {
+fn ensure_selection_model(cx: &mut ElementContext<'_>) -> Model<TimePickerSelection> {
     cx.local_model(|| TimePickerSelection::Hour)
 }
 
 #[track_caller]
-fn ensure_display_mode_model<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn ensure_display_mode_model(
+    cx: &mut ElementContext<'_>,
     initial: TimePickerDisplayMode,
 ) -> Model<TimePickerDisplayMode> {
     cx.local_model(|| initial)
 }
 
 #[track_caller]
-fn ensure_dial_dragging_model<H: UiHost>(cx: &mut ElementContext<'_, H>) -> Model<bool> {
+fn ensure_dial_dragging_model(cx: &mut ElementContext<'_>) -> Model<bool> {
     cx.local_model(|| false)
 }
 
 #[track_caller]
-fn ensure_time_input_models<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn ensure_time_input_models(
+    cx: &mut ElementContext<'_>,
     time_now: Time,
     is_24h: bool,
 ) -> (Model<String>, Model<String>) {
@@ -3123,9 +3080,7 @@ fn ensure_time_input_models<H: UiHost>(
 }
 
 #[track_caller]
-fn ensure_time_input_edit_state_model<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
-) -> Model<TimeInputEditState> {
+fn ensure_time_input_edit_state_model(cx: &mut ElementContext<'_>) -> Model<TimeInputEditState> {
     cx.local_model(TimeInputEditState::default)
 }
 
@@ -3134,8 +3089,8 @@ fn with_alpha(mut c: Color, alpha: f32) -> Color {
     c
 }
 
-fn apply_time_input_models<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+fn apply_time_input_models(
+    cx: &mut ElementContext<'_>,
     time_now: Time,
     time_model: Model<Time>,
     input_hour: Model<String>,
@@ -3379,8 +3334,8 @@ fn absolute_fill_layout() -> LayoutStyle {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use fret_app::App;
     use fret_core::{AppWindowId, Point, Rect, Size};
+    use fret_runtime::Application;
     use fret_ui::element::{ElementKind, Length, TextProps};
     use fret_ui_kit::declarative::model_watch::ModelWatchExt as _;
 
@@ -3404,7 +3359,7 @@ mod tests {
     #[test]
     fn time_picker_titles_can_truncate_beside_mode_toggle() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let selected_time = Time::from_hms(10, 15, 0).expect("time");
         let time_model = app.models_mut().insert(selected_time);
         let selection_model = app.models_mut().insert(TimePickerSelection::Hour);
@@ -3451,7 +3406,7 @@ mod tests {
     #[test]
     fn time_picker_dialog_new_controllable_uses_controlled_models_when_provided() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let controlled_open = app.models_mut().insert(true);
         let controlled_selected = app
             .models_mut()
@@ -3479,7 +3434,7 @@ mod tests {
     #[test]
     fn time_picker_dialog_new_controllable_applies_defaults() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
         let default_selected = Time::from_hms(8, 45, 0).expect("time");
 
         fret_ui::elements::with_element_cx(
@@ -3509,7 +3464,7 @@ mod tests {
     #[test]
     fn time_picker_dialog_uncontrolled_multiple_instances_do_not_share_models() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         fret_ui::elements::with_element_cx(
             &mut app,

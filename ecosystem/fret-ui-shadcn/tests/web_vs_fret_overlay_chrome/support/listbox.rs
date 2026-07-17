@@ -2,8 +2,8 @@ use super::*;
 use fret_ui_shadcn::facade as shadcn;
 
 fn hover_first_listbox_option(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
 ) {
     let snap = ui.semantics_snapshot().expect("semantics snapshot").clone();
@@ -61,7 +61,7 @@ pub(crate) fn assert_listbox_highlighted_option_chrome_matches_web(
     web_theme_name: &str,
     web_option_slot: &str,
     scheme: shadcn::themes::ShadcnColorScheme,
-    build: impl Fn(&mut ElementContext<'_, App>, &Model<bool>) -> AnyElement + Clone,
+    build: impl Fn(&mut ElementContext<'_>, &Model<bool>) -> AnyElement + Clone,
 ) {
     let web = read_web_golden_open(web_name);
     let theme = web_theme_named(&web, web_theme_name);
@@ -74,10 +74,10 @@ pub(crate) fn assert_listbox_highlighted_option_chrome_matches_web(
         )
     });
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme_scheme(&mut app, scheme);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = StyleAwareServices::default();
     let open: Model<bool> = app.models_mut().insert(false);
@@ -200,7 +200,7 @@ pub(crate) fn assert_listbox_focused_option_chrome_matches_web(
     web_theme_name: &str,
     web_option_slot: &str,
     scheme: shadcn::themes::ShadcnColorScheme,
-    build: impl Fn(&mut ElementContext<'_, App>, &Model<bool>) -> AnyElement + Clone,
+    build: impl Fn(&mut ElementContext<'_>, &Model<bool>) -> AnyElement + Clone,
     a11y_label: &str,
 ) {
     let web = read_web_golden_open(web_name);
@@ -214,10 +214,10 @@ pub(crate) fn assert_listbox_focused_option_chrome_matches_web(
         )
     });
     let window = AppWindowId::default();
-    let mut app = App::new();
+    let mut app = Application::new();
     setup_app_with_shadcn_theme_scheme(&mut app, scheme);
 
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = StyleAwareServices::default();
     let open: Model<bool> = app.models_mut().insert(false);

@@ -8,8 +8,7 @@
 //!
 //! v1 notes:
 //! - the explicit raw-model hook seam (`AppUiRawModelExt::raw_model<T>()`) currently returns a
-//!   `Model<T>` allocated in the app-owned model store. This keeps event handlers object-safe
-//!   (they only receive `UiActionHost`) while still providing view-local state ergonomics.
+//!   `Model<T>` allocated in the app-owned model store.
 //! - The view runtime is intentionally additive and lives in `ecosystem/fret` (not kernel).
 
 #[cfg(test)]
@@ -72,12 +71,12 @@ pub use editor::{
 pub use effects::AppUiEffects;
 pub use local_state::{
     AppLocalStateExt, AppLocalStateTxnExt, LocalActionCapture, LocalState,
-    LocalStateElementContextExt, LocalStateModelStoreExt, LocalStateRawModelExt, LocalStateTxn,
-    TrackedStateExt, UiActionHostLocalStateTxnExt, WatchedState,
+    LocalStateElementContextExt, LocalStateModelStoreExt, LocalStateRawModelExt, LocalStateReadTxn,
+    LocalStateTxn, TrackedStateExt, WatchedState,
 };
 pub use pointer::{
-    AppPointerRegion, CursorIcon, MouseButton, Point, PointerActionCx, PointerCancel, PointerDown,
-    PointerId, PointerMove, PointerRegion, PointerUp, Wheel,
+    AppPointerRegion, CursorIcon, MouseButton, Point, PointerCancel, PointerDown, PointerId,
+    PointerMove, PointerRegion, PointerUp, Wheel,
 };
 pub use raw::{
     AppUiComponentLaneRequiresExplicitElementsEscapeHatch, AppUiRawActionNotifyExt,
@@ -96,13 +95,12 @@ pub use state::AppUiState;
 mod tests {
     use super::{
         AppActivateExt, AppActivateSurface, AppLocalStateExt as _, AppLocalStateTxnExt as _,
-        AppRenderActionsExt as _, AppUiRenderRootState, LocalActionCapture, LocalState,
+        AppRenderActionsExt as _, AppUiRenderRootState, LocalActionCapture as _, LocalState,
         LocalStateElementContextExt as _, LocalStateModelStoreExt as _, LocalStateRawModelExt as _,
-        LocalStateTxn, OnActivate, UiActionHostLocalStateTxnExt as _, View, ViewWindowState,
-        action_listener, dispatch_action_listener, dispatch_payload_action_listener,
-        inbox_drain_apply, inbox_local, render_root_with_app_ui, view_init_window, view_view,
+        LocalStateTxn, OnActivate, View, ViewWindowState, action_listener,
+        dispatch_action_listener, dispatch_payload_action_listener, inbox_drain_apply, inbox_local,
+        render_root_with_app_ui, view_init_window, view_view,
     };
-    use std::any::Any;
     #[cfg(feature = "state-mutation")]
     use std::cell::RefCell;
     use std::sync::{
@@ -150,20 +148,15 @@ mod tests {
     use fret_core::{Modifiers, MouseButton, PointerEvent, PointerType};
     #[cfg(all(feature = "shadcn", feature = "desktop"))]
     use fret_runtime::TickId;
-    use fret_runtime::{
-        ActionId, CommandId, Effect, ModelStore, TimerToken, WindowPendingActionPayloadService,
-    };
+    use fret_runtime::{ActionId, Effect, ModelStore, WindowPendingActionPayloadService};
     #[cfg(feature = "state-mutation")]
     use fret_runtime::{
         DispatchPriority, Dispatcher, DispatcherHandle, ExecCapabilities, InboxDrainRegistry,
         Runnable,
     };
-    use fret_ui::action::{ActionCx, ActivateReason, UiActionHost, UiFocusActionHost};
+    use fret_ui::action::ActivateReason;
     use fret_ui::declarative::render_root;
     use fret_ui::{UiTree, element::Length};
-    #[cfg(feature = "shadcn")]
-    use fret_ui_kit::IntoUiElementInExt;
-
     #[derive(Default)]
     struct FakeUiServices;
 
@@ -288,7 +281,7 @@ mod tests {
     }
 
     #[cfg(feature = "state-mutation")]
-    fn drain_inboxes(app: &mut crate::app::App, window: AppWindowId) -> bool {
+    fn drain_inboxes(app: &mut fret_runtime::Application, window: AppWindowId) -> bool {
         app.with_global_mut_untracked(InboxDrainRegistry::default, |registry, app| {
             registry.drain_all(app, Some(window))
         })
@@ -353,61 +346,7 @@ mod tests {
     struct FakeHost {
         models: ModelStore,
         redraws: Vec<AppWindowId>,
-        notifies: Vec<ActionCx>,
         effects: Vec<Effect>,
-        dispatch_sources: Vec<(ActionCx, CommandId, ActivateReason)>,
-        payloads: Vec<(ActionCx, ActionId, Box<dyn Any + Send + Sync>)>,
-        next_timer: u64,
-    }
-
-    impl UiActionHost for FakeHost {
-        fn models_mut(&mut self) -> &mut ModelStore {
-            &mut self.models
-        }
-
-        fn push_effect(&mut self, effect: Effect) {
-            self.effects.push(effect);
-        }
-
-        fn request_redraw(&mut self, window: AppWindowId) {
-            self.redraws.push(window);
-        }
-
-        fn next_timer_token(&mut self) -> TimerToken {
-            let current = self.next_timer;
-            self.next_timer = self.next_timer.saturating_add(1);
-            TimerToken(current)
-        }
-
-        fn next_clipboard_token(&mut self) -> fret_runtime::ClipboardToken {
-            fret_runtime::ClipboardToken::default()
-        }
-
-        fn next_share_sheet_token(&mut self) -> fret_runtime::ShareSheetToken {
-            fret_runtime::ShareSheetToken::default()
-        }
-
-        fn notify(&mut self, cx: ActionCx) {
-            self.notifies.push(cx);
-        }
-
-        fn record_pending_command_dispatch_source(
-            &mut self,
-            cx: ActionCx,
-            command: &CommandId,
-            reason: ActivateReason,
-        ) {
-            self.dispatch_sources.push((cx, command.clone(), reason));
-        }
-
-        fn record_pending_action_payload(
-            &mut self,
-            cx: ActionCx,
-            action: &ActionId,
-            payload: Box<dyn Any + Send + Sync>,
-        ) {
-            self.payloads.push((cx, action.clone(), payload));
-        }
     }
 
     impl fret_runtime::InboxDrainHost for FakeHost {
@@ -424,10 +363,6 @@ mod tests {
         }
     }
 
-    impl UiFocusActionHost for FakeHost {
-        fn request_focus(&mut self, _target: fret_ui::GlobalElementId) {}
-    }
-
     struct RuntimeLocalsWithView {
         count: Option<LocalState<u32>>,
         touched: Option<LocalState<bool>>,
@@ -436,7 +371,7 @@ mod tests {
     }
 
     impl View for RuntimeLocalsWithView {
-        fn init(_app: &mut crate::app::App, _window: crate::WindowId) -> Self {
+        fn init(_app: &mut fret_runtime::Application, _window: crate::WindowId) -> Self {
             Self {
                 count: None,
                 touched: None,
@@ -454,7 +389,6 @@ mod tests {
             if self.touched.is_none() {
                 self.touched = Some(cx.state().local_init(|| false));
             }
-
             let count = self
                 .count
                 .as_ref()
@@ -465,7 +399,6 @@ mod tests {
                 .as_ref()
                 .expect("touched local should exist")
                 .clone();
-
             cx.actions()
                 .locals_with((&count, &touched))
                 .on::<RuntimeIncrementAction>(|tx, (count, touched)| {
@@ -490,8 +423,8 @@ mod tests {
     }
 
     fn render_runtime_view(
-        ui: &mut UiTree<crate::app::App>,
-        app: &mut crate::app::App,
+        ui: &mut UiTree,
+        app: &mut fret_runtime::Application,
         services: &mut FakeUiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -518,7 +451,7 @@ mod tests {
 
     #[cfg(feature = "shadcn")]
     impl View for RuntimeButtonActionView {
-        fn init(_app: &mut crate::app::App, _window: crate::WindowId) -> Self {
+        fn init(_app: &mut fret_runtime::Application, _window: crate::WindowId) -> Self {
             Self { count: None }
         }
 
@@ -537,15 +470,15 @@ mod tests {
             crate::shadcn::Button::new("Increment")
                 .action(<RuntimeButtonIncrementAction as fret_runtime::TypedAction>::action_id())
                 .test_id("test.runtime_button_action")
-                .into_element_in(cx)
+                .into_element(cx.elements())
                 .into()
         }
     }
 
     #[cfg(feature = "shadcn")]
     fn render_runtime_button_action_view(
-        ui: &mut UiTree<crate::app::App>,
-        app: &mut crate::app::App,
+        ui: &mut UiTree,
+        app: &mut fret_runtime::Application,
         services: &mut FakeUiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -568,7 +501,7 @@ mod tests {
 
     #[cfg(all(feature = "shadcn", feature = "desktop"))]
     fn seed_runtime_window_metrics(
-        app: &mut crate::app::App,
+        app: &mut fret_runtime::Application,
         window: AppWindowId,
         bounds: Rect,
         scale_factor: f32,
@@ -585,8 +518,8 @@ mod tests {
 
     #[cfg(all(feature = "shadcn", feature = "desktop"))]
     fn render_runtime_view_semantics<V: View>(
-        ui: &mut UiTree<crate::app::App>,
-        app: &mut crate::app::App,
+        ui: &mut UiTree,
+        app: &mut fret_runtime::Application,
         services: &mut FakeUiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -622,10 +555,7 @@ mod tests {
     }
 
     #[cfg(feature = "shadcn")]
-    fn node_with_test_id(
-        ui: &mut UiTree<crate::app::App>,
-        test_id: &str,
-    ) -> Option<fret_core::NodeId> {
+    fn node_with_test_id(ui: &mut UiTree, test_id: &str) -> Option<fret_core::NodeId> {
         ui.request_semantics_snapshot();
         ui.semantics_snapshot().and_then(|snapshot| {
             snapshot
@@ -644,7 +574,7 @@ mod tests {
 
     #[cfg(all(feature = "shadcn", feature = "desktop"))]
     impl View for RuntimeToggleGroupFooterView {
-        fn init(app: &mut crate::app::App, _window: crate::WindowId) -> Self {
+        fn init(app: &mut fret_runtime::Application, _window: crate::WindowId) -> Self {
             Self {
                 filter: app.models_mut().insert(Some(Arc::from("all"))),
                 action_flag: None,
@@ -746,8 +676,8 @@ mod tests {
     }
 
     fn render_manual_runtime_view(
-        ui: &mut UiTree<crate::app::App>,
-        app: &mut crate::app::App,
+        ui: &mut UiTree,
+        app: &mut fret_runtime::Application,
         services: &mut FakeUiServices,
         window: AppWindowId,
         bounds: Rect,
@@ -773,13 +703,11 @@ mod tests {
                 if touched.is_none() {
                     *touched = Some(cx.state().local_init(|| false));
                 }
-
                 let count = count.as_ref().expect("count local should exist").clone();
                 let touched = touched
                     .as_ref()
                     .expect("touched local should exist")
                     .clone();
-
                 cx.actions()
                     .locals_with((&count, &touched))
                     .on::<RuntimeIncrementAction>(|tx, (count, touched)| {
@@ -806,7 +734,7 @@ mod tests {
         root
     }
 
-    fn first_leaf(ui: &UiTree<crate::app::App>, mut node: NodeId) -> NodeId {
+    fn first_leaf(ui: &UiTree, mut node: NodeId) -> NodeId {
         loop {
             let children = ui.children(node);
             if children.is_empty() {
@@ -857,7 +785,7 @@ mod tests {
 
     #[test]
     fn app_local_state_constructor_allocates_without_exposing_model_store_callsite() {
-        let mut app = crate::app::App::new();
+        let mut app = fret_runtime::Application::new();
         let local = app.local_state(String::from("hello"));
 
         assert_eq!(local.value_in(app.models()), Some(String::from("hello")));
@@ -865,7 +793,7 @@ mod tests {
 
     #[test]
     fn app_local_state_txn_updates_locals_without_model_store_callsite() {
-        let mut app = crate::app::App::new();
+        let mut app = fret_runtime::Application::new();
         let local = app.local_state(1u32);
 
         let changed = app.local_state_txn(|tx| tx.update(&local, |value| *value += 1));
@@ -876,15 +804,21 @@ mod tests {
     }
 
     #[test]
-    fn ui_action_host_local_state_txn_updates_locals_without_model_store_callsite() {
-        let mut host = FakeHost::default();
-        let local = LocalState::new_in(&mut host.models, 1u32);
+    fn local_state_txn_with_action_leaves_notification_to_the_registered_handler() {
+        let mut app = fret_runtime::Application::new();
+        let local = app.local_state(1u32);
+        let window = AppWindowId::default();
+        let mut ui = UiTree::new();
+        ui.set_window(window);
 
-        let changed = host.local_state_txn(|tx| tx.update(&local, |value| *value += 4));
-        let value = host.local_state_txn(|tx| tx.value(&local));
+        let changed =
+            ui.invoke_action(&mut app, window, fret_ui::GlobalElementId(5), |action_cx| {
+                LocalStateTxn::with_action(action_cx, |tx| tx.update(&local, |value| *value += 1))
+            });
 
         assert!(changed);
-        assert_eq!(value, 5);
+        assert_eq!(local.value_in(app.models()), Some(2));
+        assert!(app.flush_effects().is_empty());
     }
 
     #[test]
@@ -907,13 +841,13 @@ mod tests {
 
     #[test]
     fn local_state_borrowed_read_helpers_project_without_clone_noise() {
-        let mut app = crate::app::App::new();
+        let mut app = fret_runtime::Application::new();
         let window = AppWindowId::default();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(100.0), Px(100.0)),
         );
-        let mut ui = UiTree::<crate::app::App>::new();
+        let mut ui = UiTree::new();
         ui.set_window(window);
         ui.set_view_cache_enabled(true);
         let mut services = FakeUiServices;
@@ -947,13 +881,13 @@ mod tests {
 
     #[test]
     fn local_state_bridge_read_helpers_project_without_clone_noise() {
-        let mut app = crate::app::App::new();
+        let mut app = fret_runtime::Application::new();
         let window = AppWindowId::default();
         let bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(100.0), Px(100.0)),
         );
-        let mut ui = UiTree::<crate::app::App>::new();
+        let mut ui = UiTree::new();
         ui.set_window(window);
         ui.set_view_cache_enabled(true);
         let mut services = FakeUiServices;
@@ -997,16 +931,14 @@ mod tests {
             model: host.models.insert(7u64),
         };
 
-        let tx = LocalStateTxn {
-            models: &mut host.models,
-        };
+        let tx = LocalStateTxn::from_model_store(&mut host.models);
 
         assert_eq!(tx.value(&draft), String::from("draft"));
         assert_eq!(tx.value(&next_id), 7u64);
     }
 
     #[test]
-    fn local_action_capture_clones_local_state_handles_from_refs() {
+    fn local_action_capture_clones_borrowed_local_handles() {
         let mut host = FakeHost::default();
         let draft = LocalState {
             model: host.models.insert(String::from("draft")),
@@ -1027,32 +959,14 @@ mod tests {
     #[test]
     fn local_action_capture_supports_wide_local_tuples() {
         let mut host = FakeHost::default();
-        let a = LocalState {
-            model: host.models.insert(1u64),
-        };
-        let b = LocalState {
-            model: host.models.insert(2u64),
-        };
-        let c = LocalState {
-            model: host.models.insert(3u64),
-        };
-        let d = LocalState {
-            model: host.models.insert(4u64),
-        };
-        let e = LocalState {
-            model: host.models.insert(5u64),
-        };
-        let f = LocalState {
-            model: host.models.insert(6u64),
-        };
-        let g = LocalState {
-            model: host.models.insert(7u64),
-        };
-        let h = LocalState {
-            model: host.models.insert(8u64),
-        };
+        let locals =
+            [1u64, 2, 3, 4, 5, 6, 7, 8].map(|value| LocalState::new_in(&mut host.models, value));
 
-        let captures = (&a, &b, &c, &d, &e, &f, &g, &h).capture_owned();
+        let captures = (
+            &locals[0], &locals[1], &locals[2], &locals[3], &locals[4], &locals[5], &locals[6],
+            &locals[7],
+        )
+            .capture_owned();
 
         assert_eq!(captures.0.value_in(&host.models), Some(1u64));
         assert_eq!(captures.1.value_in(&host.models), Some(2u64));
@@ -1090,80 +1004,83 @@ mod tests {
     }
 
     #[test]
-    fn local_state_update_action_requests_redraw_and_notify() {
-        let mut host = FakeHost::default();
-        let model = host.models.insert(1i32);
+    fn local_state_update_action_uses_concrete_context_and_requests_redraw() {
+        let mut app = fret_runtime::Application::new();
+        let model = app.models_mut().insert(1i32);
         let local = LocalState {
             model: model.clone(),
         };
-        let action_cx = ActionCx {
-            window: AppWindowId::default(),
-            target: fret_ui::GlobalElementId(42),
-        };
+        let window = AppWindowId::default();
+        let mut ui = UiTree::new();
+        ui.set_window(window);
 
-        assert!(local.update_action(&mut host, action_cx, |value| *value += 1));
-        assert_eq!(host.models.read(&model, |value| *value).unwrap(), 2);
-        assert_eq!(host.redraws, vec![action_cx.window]);
-        assert_eq!(host.notifies, vec![action_cx]);
+        assert!(
+            ui.invoke_action(&mut app, window, fret_ui::GlobalElementId(42), |cx| local
+                .update_action(cx, |value| *value += 1),)
+        );
+        assert_eq!(app.models().read(&model, |value| *value).unwrap(), 2);
+        assert!(app.flush_effects().contains(&Effect::Redraw(window)));
     }
 
     #[test]
     fn local_state_update_action_if_only_notifies_when_handled() {
-        let mut host = FakeHost::default();
+        let mut app = fret_runtime::Application::new();
         let local = LocalState {
-            model: host.models.insert(vec![1u64, 2, 3]),
+            model: app.models_mut().insert(vec![1u64, 2, 3]),
         };
-        let action_cx = ActionCx {
-            window: AppWindowId::default(),
-            target: fret_ui::GlobalElementId(7),
-        };
+        let window = AppWindowId::default();
+        let target = fret_ui::GlobalElementId(7);
+        let mut ui = UiTree::new();
+        ui.set_window(window);
 
-        assert!(local.update_action_if(&mut host, action_cx, |values| {
-            let before = values.len();
-            values.retain(|value| *value != 2);
-            values.len() != before
+        assert!(ui.invoke_action(&mut app, window, target, |cx| {
+            local.update_action_if(cx, |values| {
+                let before = values.len();
+                values.retain(|value| *value != 2);
+                values.len() != before
+            })
         }));
-        assert_eq!(host.redraws, vec![action_cx.window]);
-        assert_eq!(host.notifies, vec![action_cx]);
+        assert!(app.flush_effects().contains(&Effect::Redraw(window)));
 
-        host.redraws.clear();
-        host.notifies.clear();
-        assert!(!local.update_action_if(&mut host, action_cx, |values| {
-            let before = values.len();
-            values.retain(|value| *value != 99);
-            values.len() != before
+        assert!(!ui.invoke_action(&mut app, window, target, |cx| {
+            local.update_action_if(cx, |values| {
+                let before = values.len();
+                values.retain(|value| *value != 99);
+                values.len() != before
+            })
         }));
-        assert!(host.redraws.is_empty());
-        assert!(host.notifies.is_empty());
+        assert!(app.flush_effects().is_empty());
     }
 
     #[test]
     fn local_state_update_action_if_can_use_payload_from_closure() {
-        let mut host = FakeHost::default();
+        let mut app = fret_runtime::Application::new();
         let local = LocalState {
-            model: host.models.insert(vec![1u64, 2, 3]),
+            model: app.models_mut().insert(vec![1u64, 2, 3]),
         };
-        let action_cx = ActionCx {
-            window: AppWindowId::default(),
-            target: fret_ui::GlobalElementId(9),
-        };
+        let window = AppWindowId::default();
+        let mut ui = UiTree::new();
+        ui.set_window(window);
 
-        assert!(local.update_action_if(&mut host, action_cx, |values| {
-            let remove_id = 2u64;
-            let before = values.len();
-            values.retain(|value| *value != remove_id);
-            values.len() != before
-        }));
-        assert_eq!(host.redraws, vec![action_cx.window]);
-        assert_eq!(host.notifies, vec![action_cx]);
+        assert!(
+            ui.invoke_action(&mut app, window, fret_ui::GlobalElementId(9), |cx| {
+                local.update_action_if(cx, |values| {
+                    let remove_id = 2u64;
+                    let before = values.len();
+                    values.retain(|value| *value != remove_id);
+                    values.len() != before
+                })
+            },)
+        );
+        assert!(app.flush_effects().contains(&Effect::Redraw(window)));
     }
 
     #[test]
     fn locals_with_runtime_dispatch_updates_locals_and_rerenders_cached_view() {
-        let mut app = crate::app::App::new();
+        let mut app = fret_runtime::Application::new();
         let window = AppWindowId::default();
         let bounds = Rect::new(Point::new(Px(0.0), Px(0.0)), Size::new(Px(160.0), Px(80.0)));
-        let mut ui = UiTree::<crate::app::App>::new();
+        let mut ui = UiTree::new();
         ui.set_window(window);
         ui.set_view_cache_enabled(true);
 
@@ -1212,7 +1129,7 @@ mod tests {
             app.flush_effects()
                 .iter()
                 .any(|effect| matches!(effect, Effect::Redraw(redraw) if *redraw == window)),
-            "locals_with action dispatch should request a redraw through the runtime host"
+            "locals_with action dispatch should request a redraw through the runtime context"
         );
 
         app.set_frame_id(FrameId(3));
@@ -1228,10 +1145,10 @@ mod tests {
     #[cfg(feature = "shadcn")]
     #[test]
     fn shadcn_button_action_keyboard_activation_dispatches_app_ui_action() {
-        let mut app = crate::app::App::new();
+        let mut app = fret_runtime::Application::new();
         let window = AppWindowId::default();
         let bounds = Rect::new(Point::new(Px(0.0), Px(0.0)), Size::new(Px(240.0), Px(80.0)));
-        let mut ui = UiTree::<crate::app::App>::new();
+        let mut ui = UiTree::new();
         ui.set_window(window);
         ui.set_view_cache_enabled(true);
 
@@ -1292,10 +1209,10 @@ mod tests {
 
     #[test]
     fn app_ui_unit_action_handler_publishes_available_command_snapshot_by_default() {
-        let mut app = crate::app::App::new();
+        let mut app = fret_runtime::Application::new();
         let window = AppWindowId::default();
         let bounds = Rect::new(Point::new(Px(0.0), Px(0.0)), Size::new(Px(160.0), Px(80.0)));
-        let mut ui = UiTree::<crate::app::App>::new();
+        let mut ui = UiTree::new();
         ui.set_window(window);
         ui.set_view_cache_enabled(true);
 
@@ -1341,10 +1258,10 @@ mod tests {
 
     #[test]
     fn app_ui_unit_action_handler_publishes_available_snapshot_when_focus_exists() {
-        let mut app = crate::app::App::new();
+        let mut app = fret_runtime::Application::new();
         let window = AppWindowId::default();
         let bounds = Rect::new(Point::new(Px(0.0), Px(0.0)), Size::new(Px(160.0), Px(80.0)));
-        let mut ui = UiTree::<crate::app::App>::new();
+        let mut ui = UiTree::new();
         ui.set_window(window);
         ui.set_view_cache_enabled(true);
 
@@ -1388,7 +1305,7 @@ mod tests {
     #[cfg(all(feature = "shadcn", feature = "desktop"))]
     fn view_runtime_cache_enable_transition_keeps_toggle_group_footer_semantics_after_compact_resize()
      {
-        let mut app = crate::app::App::new();
+        let mut app = fret_runtime::Application::new();
         let window = AppWindowId::default();
         let roomy_bounds = Rect::new(
             Point::new(Px(0.0), Px(0.0)),
@@ -1398,7 +1315,7 @@ mod tests {
             Point::new(Px(0.0), Px(0.0)),
             Size::new(Px(420.0), Px(560.0)),
         );
-        let mut ui = UiTree::<crate::app::App>::new();
+        let mut ui = UiTree::new();
         ui.set_window(window);
         ui.set_debug_enabled(true);
 
@@ -1459,10 +1376,10 @@ mod tests {
 
     #[test]
     fn manual_render_root_with_app_ui_keeps_handlers_and_local_state_alive() {
-        let mut app = crate::app::App::new();
+        let mut app = fret_runtime::Application::new();
         let window = AppWindowId::default();
         let bounds = Rect::new(Point::new(Px(0.0), Px(0.0)), Size::new(Px(160.0), Px(80.0)));
-        let mut ui = UiTree::<crate::app::App>::new();
+        let mut ui = UiTree::new();
         ui.set_window(window);
         ui.set_view_cache_enabled(true);
 
@@ -1510,7 +1427,7 @@ mod tests {
             app.flush_effects()
                 .iter()
                 .any(|effect| matches!(effect, Effect::Redraw(redraw) if *redraw == window)),
-            "manual AppUi root dispatch should request a redraw through the runtime host"
+            "manual AppUi root dispatch should request a redraw through the runtime context"
         );
 
         app.set_frame_id(FrameId(3));
@@ -1527,8 +1444,8 @@ mod tests {
     #[test]
     fn app_ui_data_update_after_mutation_completion_projects_terminal_state_once() {
         fn render_frame(
-            app: &mut crate::app::App,
-            ui: &mut UiTree<crate::app::App>,
+            app: &mut fret_runtime::Application,
+            ui: &mut UiTree,
             services: &mut FakeUiServices,
             window: AppWindowId,
             bounds: Rect,
@@ -1594,10 +1511,10 @@ mod tests {
             ui.layout_all(app, services, bounds, 1.0);
         }
 
-        let mut app = crate::app::App::new();
+        let mut app = fret_runtime::Application::new();
         let window = AppWindowId::default();
         let bounds = Rect::new(Point::new(Px(0.0), Px(0.0)), Size::new(Px(160.0), Px(80.0)));
-        let mut ui = UiTree::<crate::app::App>::new();
+        let mut ui = UiTree::new();
         ui.set_window(window);
         let dispatcher: DispatcherHandle = Arc::new(TestDispatcher);
         app.set_global::<DispatcherHandle>(dispatcher);
@@ -1707,8 +1624,8 @@ mod tests {
     #[test]
     fn app_ui_data_take_mutation_completion_only_fires_once_per_terminal_state() {
         fn render_frame(
-            app: &mut crate::app::App,
-            ui: &mut UiTree<crate::app::App>,
+            app: &mut fret_runtime::Application,
+            ui: &mut UiTree,
             services: &mut FakeUiServices,
             window: AppWindowId,
             bounds: Rect,
@@ -1751,10 +1668,10 @@ mod tests {
             ui.layout_all(app, services, bounds, 1.0);
         }
 
-        let mut app = crate::app::App::new();
+        let mut app = fret_runtime::Application::new();
         let window = AppWindowId::default();
         let bounds = Rect::new(Point::new(Px(0.0), Px(0.0)), Size::new(Px(160.0), Px(80.0)));
-        let mut ui = UiTree::<crate::app::App>::new();
+        let mut ui = UiTree::new();
         ui.set_window(window);
         let dispatcher: DispatcherHandle = Arc::new(TestDispatcher);
         app.set_global::<DispatcherHandle>(dispatcher);
@@ -1843,8 +1760,8 @@ mod tests {
     #[test]
     fn app_ui_data_take_mutation_success_only_fires_once_per_completion() {
         fn render_frame(
-            app: &mut crate::app::App,
-            ui: &mut UiTree<crate::app::App>,
+            app: &mut fret_runtime::Application,
+            ui: &mut UiTree,
             services: &mut FakeUiServices,
             window: AppWindowId,
             bounds: Rect,
@@ -1881,10 +1798,10 @@ mod tests {
             ui.layout_all(app, services, bounds, 1.0);
         }
 
-        let mut app = crate::app::App::new();
+        let mut app = fret_runtime::Application::new();
         let window = AppWindowId::default();
         let bounds = Rect::new(Point::new(Px(0.0), Px(0.0)), Size::new(Px(160.0), Px(80.0)));
-        let mut ui = UiTree::<crate::app::App>::new();
+        let mut ui = UiTree::new();
         ui.set_window(window);
         let dispatcher: DispatcherHandle = Arc::new(TestDispatcher);
         app.set_global::<DispatcherHandle>(dispatcher);
@@ -1994,7 +1911,7 @@ mod tests {
         assert!(LOCAL_STATE_RS_SOURCE.contains("mod bridges;"));
         assert!(LOCAL_STATE_RS_SOURCE.contains("pub use bridges::{"));
         assert!(view_api.contains("AppLocalStateTxnExt"));
-        assert!(view_api.contains("UiActionHostLocalStateTxnExt"));
+        assert!(!view_api.contains("UiActionHostLocalStateTxnExt"));
         assert!(view_api.contains("LocalActionCapture"));
         assert!(view_api.contains("LocalStateTxn"));
         assert!(view_api.contains("LocalStateRawModelExt"));
@@ -2043,15 +1960,16 @@ mod tests {
     }
 
     #[test]
-    fn payload_models_runtime_dispatch_updates_shared_models_and_requests_redraw() {
-        let mut app = crate::app::App::new();
+    fn payload_local_runtime_dispatch_updates_state_and_requests_redraw() {
+        let mut app = fret_runtime::Application::new();
         let window = AppWindowId::default();
         let bounds = Rect::new(Point::new(Px(0.0), Px(0.0)), Size::new(Px(160.0), Px(80.0)));
-        let mut ui = UiTree::<crate::app::App>::new();
+        let mut ui = UiTree::new();
         ui.set_window(window);
 
         let mut services = FakeUiServices;
         let selected_rows = app.models_mut().insert(Vec::<u64>::new());
+        let selected_rows_local = LocalState::from_model(selected_rows.clone());
 
         let root = render_root(
             &mut ui,
@@ -2059,16 +1977,14 @@ mod tests {
             &mut services,
             window,
             bounds,
-            "app-render-payload-models-runtime",
+            "app-render-payload-local-runtime",
             |cx| {
-                cx.actions().payload_models::<RuntimePayloadAppendAction>({
-                    let selected_rows = selected_rows.clone();
-                    move |models, row_id| {
-                        models
-                            .update(&selected_rows, |rows| rows.push(row_id))
-                            .is_ok()
-                    }
-                });
+                cx.actions()
+                    .local(&selected_rows_local)
+                    .payload_update_if::<RuntimePayloadAppendAction>(|rows, row_id| {
+                        rows.push(row_id);
+                        true
+                    });
 
                 vec![
                     cx.container(fret_ui::element::ContainerProps::default(), |_cx| {
@@ -2088,7 +2004,7 @@ mod tests {
 
         assert!(
             ui.dispatch_command(&mut app, &mut services, &command),
-            "payload_models dispatch should be handled when a pending payload is present"
+            "payload local dispatch should be handled when a pending payload is present"
         );
         assert_eq!(
             app.models()
@@ -2101,22 +2017,23 @@ mod tests {
             app.flush_effects()
                 .iter()
                 .any(|effect| matches!(effect, Effect::Redraw(redraw) if *redraw == window)),
-            "handled payload_models dispatch should request redraw"
+            "handled payload local dispatch should request redraw"
         );
     }
 
     #[cfg(feature = "shadcn")]
     #[test]
-    fn checkbox_action_payload_round_trips_through_payload_models() {
-        let mut app = crate::app::App::new();
+    fn checkbox_action_payload_round_trips_through_payload_local() {
+        let mut app = fret_runtime::Application::new();
         let window = AppWindowId::default();
         let bounds = Rect::new(Point::new(Px(0.0), Px(0.0)), Size::new(Px(160.0), Px(80.0)));
-        let mut ui = UiTree::<crate::app::App>::new();
+        let mut ui = UiTree::new();
         ui.set_window(window);
 
         let mut services = FakeUiServices;
         let checkbox_checked = app.models_mut().insert(false);
         let selected_rows = app.models_mut().insert(Vec::<u64>::new());
+        let selected_rows_local = LocalState::from_model(selected_rows.clone());
 
         let root = render_root(
             &mut ui,
@@ -2124,16 +2041,14 @@ mod tests {
             &mut services,
             window,
             bounds,
-            "app-render-payload-models-checkbox",
+            "app-render-payload-local-checkbox",
             |cx| {
-                cx.actions().payload_models::<RuntimePayloadAppendAction>({
-                    let selected_rows = selected_rows.clone();
-                    move |models, row_id| {
-                        models
-                            .update(&selected_rows, |rows| rows.push(row_id))
-                            .is_ok()
-                    }
-                });
+                cx.actions()
+                    .local(&selected_rows_local)
+                    .payload_update_if::<RuntimePayloadAppendAction>(|rows, row_id| {
+                        rows.push(row_id);
+                        true
+                    });
 
                 vec![
                     fret_ui_shadcn::facade::Checkbox::new(checkbox_checked.clone())
@@ -2197,7 +2112,7 @@ mod tests {
                     saw_command = true;
                     assert!(
                         ui.dispatch_command(&mut app, &mut services, &command),
-                        "checkbox payload command should be handled by app render payload_models"
+                        "checkbox payload command should be handled by app render payload local"
                     );
                 }
                 other => app.push_effect(other),
@@ -2216,81 +2131,76 @@ mod tests {
 
     #[test]
     fn dispatch_listener_queues_a_command_effect() {
-        let mut host = FakeHost::default();
-        let action_cx = ActionCx {
-            window: AppWindowId::default(),
-            target: fret_ui::GlobalElementId(17),
-        };
-
+        let mut app = fret_runtime::Application::new();
+        let window = AppWindowId::default();
+        let mut ui = UiTree::new();
+        ui.set_window(window);
         let dispatch = dispatch_action_listener::<DispatchAction>();
-        dispatch(&mut host, action_cx, ActivateReason::Pointer);
+        ui.invoke_action(&mut app, window, fret_ui::GlobalElementId(17), |cx| {
+            dispatch(cx, ActivateReason::Pointer);
+        });
 
         assert_eq!(
-            host.effects,
+            app.flush_effects(),
             vec![Effect::Command {
-                window: Some(action_cx.window),
+                window: Some(window),
                 command: <DispatchAction as fret_runtime::TypedAction>::action_id(),
             }]
-        );
-        assert_eq!(
-            host.dispatch_sources,
-            vec![(
-                action_cx,
-                <DispatchAction as fret_runtime::TypedAction>::action_id(),
-                ActivateReason::Pointer
-            )]
         );
     }
 
     #[test]
     fn dispatch_payload_listener_records_payload_before_dispatch() {
-        let mut host = FakeHost::default();
-        let action_cx = ActionCx {
-            window: AppWindowId::default(),
-            target: fret_ui::GlobalElementId(23),
-        };
-
+        let mut app = fret_runtime::Application::new();
+        let window = AppWindowId::default();
+        let mut ui = UiTree::new();
+        ui.set_window(window);
         let dispatch = dispatch_payload_action_listener::<DispatchPayloadAction>(42);
-        dispatch(&mut host, action_cx, ActivateReason::Keyboard);
+        ui.invoke_action(&mut app, window, fret_ui::GlobalElementId(23), |cx| {
+            dispatch(cx, ActivateReason::Keyboard);
+        });
 
         assert_eq!(
-            host.effects,
+            app.flush_effects(),
             vec![Effect::Command {
-                window: Some(action_cx.window),
+                window: Some(window),
                 command: <DispatchPayloadAction as fret_runtime::TypedAction>::action_id(),
             }]
         );
-        assert_eq!(host.payloads.len(), 1);
-        assert_eq!(host.payloads[0].0, action_cx);
+        let action = <DispatchPayloadAction as fret_runtime::TypedAction>::action_id();
+        let payload = app
+            .with_global_mut(WindowPendingActionPayloadService::default, |svc, app| {
+                svc.consume(window, app.tick_id(), &action)
+            });
         assert_eq!(
-            host.payloads[0].1,
-            <DispatchPayloadAction as fret_runtime::TypedAction>::action_id()
+            payload
+                .and_then(|value| value.downcast::<u64>().ok())
+                .as_deref(),
+            Some(&42)
         );
-        assert_eq!(host.payloads[0].2.downcast_ref::<u64>().copied(), Some(42));
     }
 
     #[test]
     fn action_listener_hides_activate_reason_for_simple_widget_glue() {
-        let mut host = FakeHost::default();
-        let action_cx = ActionCx {
-            window: AppWindowId::default(),
-            target: fret_ui::GlobalElementId(31),
-        };
-
-        let listener = action_listener(move |host, cx| {
-            host.request_redraw(cx.window);
-            host.notify(cx);
+        let mut app = fret_runtime::Application::new();
+        let window = AppWindowId::default();
+        let mut ui = UiTree::new();
+        ui.set_window(window);
+        let listener = action_listener(move |cx| {
+            cx.request_redraw();
+            cx.notify();
         });
-        listener(&mut host, action_cx, ActivateReason::Keyboard);
+        ui.invoke_action(&mut app, window, fret_ui::GlobalElementId(31), |cx| {
+            listener(cx, ActivateReason::Keyboard);
+        });
 
-        assert_eq!(host.redraws, vec![action_cx.window]);
-        assert_eq!(host.notifies, vec![action_cx]);
+        assert!(app.flush_effects().contains(&Effect::Redraw(window)));
     }
 
     #[test]
     fn app_activate_surface_contract_can_store_activation_handlers() {
-        let widget = DummyActivateSurface::default().on_activate(action_listener(|host, cx| {
-            host.request_redraw(cx.window);
+        let widget = DummyActivateSurface::default().on_activate(action_listener(|cx| {
+            cx.request_redraw();
         }));
         assert!(widget.on_activate.is_some());
     }
@@ -2301,18 +2211,18 @@ mod tests {
         let dispatch = widget
             .on_activate
             .expect("action alias should store an activation handler");
-        let mut host = FakeHost::default();
-        let action_cx = ActionCx {
-            window: AppWindowId::default(),
-            target: fret_ui::GlobalElementId(77),
-        };
-
-        dispatch(&mut host, action_cx, ActivateReason::Pointer);
+        let mut app = fret_runtime::Application::new();
+        let window = AppWindowId::default();
+        let mut ui = UiTree::new();
+        ui.set_window(window);
+        ui.invoke_action(&mut app, window, fret_ui::GlobalElementId(77), |cx| {
+            dispatch(cx, ActivateReason::Pointer);
+        });
 
         assert_eq!(
-            host.effects,
+            app.flush_effects(),
             vec![Effect::Command {
-                window: Some(action_cx.window),
+                window: Some(window),
                 command: <DispatchAction as fret_runtime::TypedAction>::action_id(),
             }]
         );
@@ -2324,21 +2234,25 @@ mod tests {
         let dispatch = widget
             .on_activate
             .expect("action_payload alias should store an activation handler");
-        let mut host = FakeHost::default();
-        let action_cx = ActionCx {
-            window: AppWindowId::default(),
-            target: fret_ui::GlobalElementId(88),
-        };
+        let mut app = fret_runtime::Application::new();
+        let window = AppWindowId::default();
+        let mut ui = UiTree::new();
+        ui.set_window(window);
+        ui.invoke_action(&mut app, window, fret_ui::GlobalElementId(88), |cx| {
+            dispatch(cx, ActivateReason::Keyboard);
+        });
 
-        dispatch(&mut host, action_cx, ActivateReason::Keyboard);
-
-        assert_eq!(host.payloads.len(), 1);
-        assert_eq!(host.payloads[0].0, action_cx);
+        let action = <DispatchPayloadAction as fret_runtime::TypedAction>::action_id();
+        let payload = app
+            .with_global_mut(WindowPendingActionPayloadService::default, |svc, app| {
+                svc.consume(window, app.tick_id(), &action)
+            });
         assert_eq!(
-            host.payloads[0].1,
-            <DispatchPayloadAction as fret_runtime::TypedAction>::action_id()
+            payload
+                .and_then(|value| value.downcast::<u64>().ok())
+                .as_deref(),
+            Some(&9)
         );
-        assert_eq!(host.payloads[0].2.downcast_ref::<u64>().copied(), Some(9));
     }
 
     #[cfg(feature = "shadcn")]
@@ -2395,19 +2309,16 @@ mod tests {
             api_source.contains("pub fn with_model_store<R>(\n        models: &mut ModelStore,"),
             "LocalStateTxn should provide a narrow bridge for mixed ModelStore handlers without exposing raw LocalStateModelStoreExt at call sites"
         );
+        assert!(
+            api_source.contains("pub fn with_action<R>(\n        action_cx: &mut ActionCx<'_>,")
+        );
         assert!(api_source.contains(
             "pub fn value_or_default<T: Any + Clone + Default>(&self, local: &LocalState<T>) -> T"
         ));
-        assert!(
-            api_source
-                .contains("pub fn layout_value<'a, H: UiHost + 'a, Cx>(&self, cx: &mut Cx) -> T")
-        );
-        assert!(
-            api_source
-                .contains("pub fn paint_value<'a, H: UiHost + 'a, Cx>(&self, cx: &mut Cx) -> T")
-        );
-        assert!(api_source.contains("pub fn layout_read_ref<'a, H: UiHost + 'a, Cx, R>("));
-        assert!(api_source.contains("pub fn paint_read_ref<'a, H: UiHost + 'a, Cx, R>("));
+        assert!(api_source.contains("pub fn layout_value<'a, Cx>(&self, cx: &mut Cx) -> T"));
+        assert!(api_source.contains("pub fn paint_value<'a, Cx>(&self, cx: &mut Cx) -> T"));
+        assert!(api_source.contains("pub fn layout_read_ref<'a, Cx, R>("));
+        assert!(api_source.contains("pub fn paint_read_ref<'a, Cx, R>("));
         assert!(!LOCAL_STATE_RS_SOURCE.contains("pub trait LocalStateRawModelExt"));
         assert!(!LOCAL_STATE_RS_SOURCE.contains("pub trait LocalStateModelStoreExt"));
         assert!(!LOCAL_STATE_RS_SOURCE.contains("pub trait LocalStateElementContextExt"));
@@ -2423,10 +2334,10 @@ mod tests {
         assert!(api_source.contains("pub trait LocalStateRawModelExt<T>"));
         assert!(api_source.contains("pub trait LocalStateModelStoreExt<T>"));
         assert!(api_source.contains("pub trait LocalStateElementContextExt<T: Any>"));
-        assert!(api_source.contains("fn layout_value_in<'cx, 'm, 'a, H: UiHost>("));
-        assert!(api_source.contains("fn layout_read_ref_in<'cx, 'm, 'a, H: UiHost, R>("));
-        assert!(api_source.contains("fn paint_value_in<'cx, 'm, 'a, H: UiHost>("));
-        assert!(api_source.contains("fn paint_read_ref_in<'cx, 'm, 'a, H: UiHost, R>("));
+        assert!(api_source.contains("fn layout_value_in<'cx, 'm, 'a>("));
+        assert!(api_source.contains("fn layout_read_ref_in<'cx, 'm, 'a, R>("));
+        assert!(api_source.contains("fn paint_value_in<'cx, 'm, 'a>("));
+        assert!(api_source.contains("fn paint_read_ref_in<'cx, 'm, 'a, R>("));
         assert!(!api_source.contains("pub fn use_selector<"));
         assert!(!api_source.contains("pub fn use_selector_keyed<"));
         assert!(!api_source.contains("pub fn use_query<"));
@@ -2451,7 +2362,12 @@ mod tests {
         );
         assert!(!api_source.contains("pub fn new_in(models: &mut ModelStore"));
         assert!(api_source.contains("pub(crate) fn new_in(models: &mut ModelStore"));
-        assert!(api_source.contains("pub trait RenderContextAccess<'a, H: UiHost + 'a>"));
+        assert!(
+            api_source
+                .contains("pub trait RenderContextAccess<'a>: fret_ui::ElementContextAccess<'a>")
+        );
+        assert!(!api_source.contains("UiHost"));
+        assert!(!api_source.contains("UiActionHost"));
         assert!(api_source.contains("pub trait AppRenderDataExt"));
         assert!(api_source.contains("pub trait AppRenderActionsExt"));
         assert!(!api_source.contains("pub fn watch_local<'m, T: Any>("));
@@ -2461,7 +2377,7 @@ mod tests {
         assert!(api_source.contains("pub(crate) fn new("));
         assert!(api_source.contains("pub fn actions(&mut self) -> AppUiActions"));
         assert!(api_source.contains(
-            "impl<'cx, 'a, H: UiHost> fret_ui_kit::command::ElementCommandGatingExt for AppUi<'cx, 'a, H> {"
+            "impl<'cx, 'a> fret_ui_kit::command::ElementCommandGatingExt for AppUi<'cx, 'a> {"
         ));
         assert!(api_source.contains(
             "pub fn request_animation_frame(&mut self) {\n        self.cx.request_animation_frame();\n    }"
@@ -2493,13 +2409,13 @@ mod tests {
             api_source.contains("Self: AppUiComponentLaneRequiresExplicitElementsEscapeHatch,")
         );
         assert!(api_source.contains(
-            "pub fn local<T>(self, local: &LocalState<T>) -> AppUiActionLocal<'view, 'cx, 'a, H, T>"
+            "pub fn local<T>(self, local: &LocalState<T>) -> AppUiActionLocal<'view, 'cx, 'a, T>"
         ));
         assert!(!api_source.contains("pub fn local_update<A, T>("));
         assert!(!api_source.contains("pub fn local_set<A, T>("));
         assert!(!api_source.contains("pub fn toggle_local_bool<A>("));
         assert!(!api_source.contains("pub fn payload_local_update_if<A, T>("));
-        assert!(api_source.contains("fn read_layout<'a, H: UiHost + 'a, Cx>("));
+        assert!(api_source.contains("fn read_layout<'a, Cx>("));
         assert!(api_source.contains("pub fn selector_layout<Inputs, TValue>("));
         assert!(api_source.contains("pub fn selector_model_layout<Inputs, TValue>("));
         assert!(api_source.contains("pub fn selector_model_paint<Inputs, TValue>("));
@@ -2548,9 +2464,11 @@ mod tests {
             api_source
                 .contains("fn action_payload<A>(self, _action: A, payload: A::Payload) -> Self")
         );
-        assert!(api_source.contains(
-            "fn listen(self, f: impl Fn(&mut dyn UiActionHost, ActionCx) + 'static) -> Self"
-        ));
+        assert!(
+            api_source.contains(
+                "fn listen(self, f: impl for<'a> Fn(&mut ActionCx<'a>) + 'static) -> Self"
+            )
+        );
         assert!(!api_source.contains("pub fn action<A>(self, _action: A) -> OnActivate"));
         assert!(!api_source.contains(
             "pub fn action_payload<A>(self, _action: A, payload: A::Payload) -> OnActivate"
@@ -2563,13 +2481,10 @@ mod tests {
                 .contains("pub fn dispatch_payload<A>(self, payload: A::Payload) -> OnActivate")
         );
         assert!(api_source.contains("pub fn listen("));
-        assert!(api_source.contains(
-            "pub fn payload_models<A>(\n        self,\n        f: impl Fn(&mut fret_runtime::ModelStore, A::Payload) -> bool + 'static,"
-        ));
+        assert!(api_source.contains("pub fn models<A>("));
+        assert!(api_source.contains("pub fn payload_models<A>("));
         assert!(
-            api_source.contains(
-                "#[doc(hidden)]\npub struct AppUiActionLocal<'view, 'cx, 'a, H: UiHost, T>"
-            )
+            api_source.contains("#[doc(hidden)]\npub struct AppUiActionLocal<'view, 'cx, 'a, T>")
         );
         assert!(api_source.contains("#[doc(hidden)]\npub struct AppRenderActionLocal<'cx, 'a, T>"));
         assert!(api_source.contains("pub fn update<A>(self, update: impl Fn(&mut T) + 'static)"));
@@ -2581,7 +2496,7 @@ mod tests {
             "pub fn on<A>(self, f: impl for<'m> Fn(&mut LocalStateTxn<'m>, C) -> bool + 'static)"
         ));
         assert!(api_source.contains(
-            "pub fn availability<A>(\n        self,\n        f: impl for<'m> Fn(&mut LocalStateTxn<'m>, C) -> fret_ui::CommandAvailability"
+            "Fn(&mut LocalStateReadTxn<'m>, C) -> fret_ui::CommandAvailability + 'static"
         ));
         assert!(!api_source.contains(
             "pub fn locals<A>(self, f: impl for<'m> Fn(&mut LocalStateTxn<'m>) -> bool + 'static)"
@@ -2647,34 +2562,40 @@ mod tests {
         let api_source = view_authoring_api_source();
 
         assert!(api_source.contains("#[doc(hidden)]\npub struct LocalStateTxn<'a>"));
+        assert!(api_source.contains("#[doc(hidden)]\npub struct LocalStateReadTxn<'a>"));
         assert!(
             api_source.contains("pub fn update_shared_model<T: Any>("),
             "LocalStateTxn should expose the narrow shared-model bridge instead of forcing default app code back to ModelStore"
         );
-        assert!(api_source.contains("pub trait UiActionHostLocalStateTxnExt"));
+        assert!(!api_source.contains("pub trait UiActionHostLocalStateTxnExt"));
         assert!(api_source.contains("#[doc(hidden)]\npub trait LocalActionCapture"));
         assert!(
-            api_source.contains(
-                "#[doc(hidden)]\npub struct AppUiLocalsWith<'view, 'cx, 'a, H: UiHost, C>"
-            )
+            api_source.contains("#[doc(hidden)]\npub struct AppUiLocalsWith<'view, 'cx, 'a, C>")
         );
         assert!(api_source.contains("#[doc(hidden)]\npub struct AppRenderLocalsWith<'cx, 'a, C>"));
+        let read_txn_impl = api_source
+            .split("impl<'a> LocalStateReadTxn<'a> {")
+            .nth(1)
+            .and_then(|source| source.split("/// Hidden capture helper").next())
+            .expect("LocalStateReadTxn implementation should stay inspectable");
+        for write_method in ["pub fn set<", "pub fn update<", "pub fn update_if<"] {
+            assert!(
+                !read_txn_impl.contains(write_method),
+                "availability transaction must not expose `{write_method}`"
+            );
+        }
+        assert!(api_source.contains("#[doc(hidden)]\npub struct AppUiState<'view, 'cx, 'a>"));
+        assert!(api_source.contains("#[doc(hidden)]\npub struct AppUiActions<'view, 'cx, 'a>"));
+        assert!(api_source.contains("#[doc(hidden)]\n    pub fn handle_managed<A>("));
         assert!(
-            api_source.contains("#[doc(hidden)]\npub struct AppUiState<'view, 'cx, 'a, H: UiHost>")
-        );
-        assert!(
-            api_source
-                .contains("#[doc(hidden)]\npub struct AppUiActions<'view, 'cx, 'a, H: UiHost>")
+            api_source.contains(
+                ".register_action_handler::<A>(move |action_cx| f(action_cx.as_action()));"
+            )
         );
         assert!(api_source.contains("#[doc(hidden)]\npub struct AppRenderActions<'cx, 'a>"));
-        assert!(
-            api_source.contains("#[doc(hidden)]\npub struct AppUiData<'view, 'cx, 'a, H: UiHost>")
-        );
+        assert!(api_source.contains("#[doc(hidden)]\npub struct AppUiData<'view, 'cx, 'a>"));
         assert!(api_source.contains("#[doc(hidden)]\npub struct AppRenderData<'cx, 'a>"));
-        assert!(
-            api_source
-                .contains("#[doc(hidden)]\npub struct AppUiEffects<'view, 'cx, 'a, H: UiHost>")
-        );
+        assert!(api_source.contains("#[doc(hidden)]\npub struct AppUiEffects<'view, 'cx, 'a>"));
         assert!(!api_source.contains("#[doc(hidden)]\npub struct LocalState<T>"));
         assert!(!api_source.contains("#[doc(hidden)]\npub trait TrackedStateExt<T: Any>"));
         assert!(!api_source.contains("#[doc(hidden)]\npub trait AppActivateExt"));
@@ -2684,13 +2605,12 @@ mod tests {
     fn tracked_read_builder_stays_visible_while_structural_carriers_hide() {
         let api_source = view_authoring_api_source();
 
+        assert!(api_source.contains("#[must_use]\npub struct WatchedState<'cx, 'm, 'a, T: Any>"));
         assert!(
-            api_source
-                .contains("#[must_use]\npub struct WatchedState<'cx, 'm, 'a, H: UiHost, T: Any>")
+            !api_source.contains(
+                "#[doc(hidden)]\n#[must_use]\npub struct WatchedState<'cx, 'm, 'a, T: Any>"
+            )
         );
-        assert!(!api_source.contains(
-            "#[doc(hidden)]\n#[must_use]\npub struct WatchedState<'cx, 'm, 'a, H: UiHost, T: Any>"
-        ));
         assert!(api_source.contains(
             "Prefer `LocalState::layout_value(...)` / `paint_value(...)` for ordinary initialized app-lane"
         ));

@@ -6,7 +6,7 @@ use fret_ui::element::{
     AnyElement, ContainerProps, CrossAlign, FlexProps, LayoutStyle, Length, MainAlign,
     SemanticsDecoration, SizeStyle, SpacingLength,
 };
-use fret_ui::{ElementContext, Theme, UiHost};
+use fret_ui::{ElementContext, Theme};
 
 use crate::primitives::EditorDensity;
 use crate::primitives::input_group::derived_test_id;
@@ -16,8 +16,8 @@ use crate::primitives::popup_surface::resolve_editor_popup_surface_chrome;
 use super::row::color_copy_menu_row;
 use super::{ColorEditCopyEntry, color_copy_entries};
 
-pub(super) fn color_copy_menu_panel<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub(super) fn color_copy_menu_panel(
+    cx: &mut ElementContext<'_>,
     open: Model<bool>,
     color: Color,
     show_alpha: bool,

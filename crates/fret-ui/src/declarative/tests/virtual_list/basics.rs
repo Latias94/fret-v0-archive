@@ -3,7 +3,7 @@ use super::*;
 #[test]
 fn virtual_list_computes_visible_range_after_first_layout() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     let scroll_handle = crate::scroll::VirtualListScrollHandle::new();
@@ -16,7 +16,7 @@ fn virtual_list_computes_visible_range_after_first_layout() {
     let mut list_element_id: Option<crate::elements::GlobalElementId> = None;
 
     fn build_list(
-        cx: &mut ElementContext<'_, TestHost>,
+        cx: &mut ElementContext<'_>,
         list_element_id: &mut Option<crate::elements::GlobalElementId>,
         scroll_handle: &crate::scroll::VirtualListScrollHandle,
     ) -> crate::element::AnyElement {
@@ -111,7 +111,7 @@ fn virtual_list_computes_visible_range_after_first_layout() {
 #[test]
 fn virtual_list_visible_only_fixed_defers_first_viewport_overscan() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     let scroll_handle = crate::scroll::VirtualListScrollHandle::new();
@@ -124,7 +124,7 @@ fn virtual_list_visible_only_fixed_defers_first_viewport_overscan() {
     let mut list_element_id: Option<crate::elements::GlobalElementId> = None;
 
     fn build_list(
-        cx: &mut ElementContext<'_, TestHost>,
+        cx: &mut ElementContext<'_>,
         list_element_id: &mut Option<crate::elements::GlobalElementId>,
         scroll_handle: &crate::scroll::VirtualListScrollHandle,
     ) -> crate::element::AnyElement {
@@ -269,7 +269,7 @@ fn virtual_list_visible_only_fixed_defers_first_viewport_overscan() {
 #[test]
 fn virtual_list_can_scroll_to_deep_index_then_to_end() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     let scroll_handle = crate::scroll::VirtualListScrollHandle::new();
@@ -282,7 +282,7 @@ fn virtual_list_can_scroll_to_deep_index_then_to_end() {
     let mut list_element_id: Option<crate::elements::GlobalElementId> = None;
 
     fn build_list(
-        cx: &mut ElementContext<'_, TestHost>,
+        cx: &mut ElementContext<'_>,
         list_element_id: &mut Option<crate::elements::GlobalElementId>,
         scroll_handle: &crate::scroll::VirtualListScrollHandle,
     ) -> crate::element::AnyElement {
@@ -479,7 +479,7 @@ fn virtual_list_can_scroll_to_deep_index_then_to_end() {
 #[test]
 fn virtual_list_computes_visible_range_after_first_layout_horizontal() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     let scroll_handle = crate::scroll::VirtualListScrollHandle::new();
@@ -492,7 +492,7 @@ fn virtual_list_computes_visible_range_after_first_layout_horizontal() {
     let mut list_element_id: Option<crate::elements::GlobalElementId> = None;
 
     fn build_list(
-        cx: &mut ElementContext<'_, TestHost>,
+        cx: &mut ElementContext<'_>,
         list_element_id: &mut Option<crate::elements::GlobalElementId>,
         scroll_handle: &crate::scroll::VirtualListScrollHandle,
     ) -> crate::element::AnyElement {
@@ -594,7 +594,7 @@ fn virtual_list_computes_visible_range_after_first_layout_horizontal() {
 #[test]
 fn virtual_list_wraps_visible_items_in_engine_tree() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     let scroll_handle = crate::scroll::VirtualListScrollHandle::new();
@@ -606,7 +606,7 @@ fn virtual_list_wraps_visible_items_in_engine_tree() {
     let mut text = FakeTextService::default();
 
     fn build_list(
-        cx: &mut ElementContext<'_, TestHost>,
+        cx: &mut ElementContext<'_>,
         scroll_handle: &crate::scroll::VirtualListScrollHandle,
     ) -> crate::element::AnyElement {
         cx.virtual_list(
@@ -671,7 +671,7 @@ fn virtual_list_wraps_visible_items_in_engine_tree() {
 #[test]
 fn virtual_list_click_focus_does_not_trigger_scroll_jump_under_children_transform() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
 
@@ -684,7 +684,7 @@ fn virtual_list_click_focus_does_not_trigger_scroll_jump_under_children_transfor
     let mut text = FakeTextService::default();
 
     fn build_list(
-        cx: &mut ElementContext<'_, TestHost>,
+        cx: &mut ElementContext<'_>,
         scroll_handle: &crate::scroll::VirtualListScrollHandle,
     ) -> crate::element::AnyElement {
         let mut layout = crate::element::LayoutStyle::default();
@@ -816,7 +816,7 @@ fn virtual_list_click_focus_does_not_trigger_scroll_jump_under_children_transfor
 #[test]
 fn virtual_list_keyed_reuses_node_ids_across_reorder() {
     let mut app = TestHost::new();
-    let mut ui: UiTree<TestHost> = UiTree::new();
+    let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
     ui.set_window(window);
     ui.set_debug_enabled(true);
@@ -831,8 +831,8 @@ fn virtual_list_keyed_reuses_node_ids_across_reorder() {
     let mut items: Vec<u64> = vec![10, 20, 30];
     let mut ids: Vec<(u64, crate::elements::GlobalElementId)> = Vec::new();
 
-    fn build_list<H: UiHost>(
-        cx: &mut ElementContext<'_, H>,
+    fn build_list(
+        cx: &mut ElementContext<'_>,
         items: &[u64],
         mut ids: Option<&mut Vec<(u64, crate::elements::GlobalElementId)>>,
         scroll_handle: &crate::scroll::VirtualListScrollHandle,

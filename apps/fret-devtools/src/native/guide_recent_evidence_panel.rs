@@ -1,4 +1,3 @@
-use fret_app::App;
 use fret_core::Px;
 use fret_ui::element::AnyElement;
 use fret_ui::ElementContext;
@@ -45,7 +44,7 @@ pub(super) fn first_open_recent_evidence_action_specs(
 }
 
 pub(super) fn first_open_recent_evidence_action_row(
-    cx: &mut ElementContext<'_, App>,
+    cx: &mut ElementContext<'_>,
     specs: &[FirstOpenRecentEvidenceActionSpec],
 ) -> AnyElement {
     let actions = specs
@@ -67,7 +66,7 @@ pub(super) fn first_open_recent_evidence_action_row(
 }
 
 pub(super) fn guide_recent_evidence_panel(
-    cx: &mut ElementContext<'_, App>,
+    cx: &mut ElementContext<'_>,
     st: &State,
 ) -> AnyElement {
     let recent = collect_guide_recent_evidence_state(cx.app, st);

@@ -4,10 +4,7 @@ use fret_ui_shadcn::facade as shadcn;
 #[path = "calendar/fixtures.rs"]
 mod fixtures;
 
-fn build_shadcn_calendar_22_page(
-    cx: &mut ElementContext<'_, App>,
-    open: &Model<bool>,
-) -> AnyElement {
+fn build_shadcn_calendar_22_page(cx: &mut ElementContext<'_>, open: &Model<bool>) -> AnyElement {
     use fret_ui_headless::calendar::CalendarMonth;
     use fret_ui_kit::ui;
     use fret_ui_kit::{ChromeRefinement, LayoutRefinement, MetricRef, Space};
@@ -51,10 +48,7 @@ fn build_shadcn_calendar_22_page(
         .into_element(cx)
 }
 
-fn build_shadcn_calendar_23_page(
-    cx: &mut ElementContext<'_, App>,
-    open: &Model<bool>,
-) -> AnyElement {
+fn build_shadcn_calendar_23_page(cx: &mut ElementContext<'_>, open: &Model<bool>) -> AnyElement {
     use fret_ui_headless::calendar::CalendarMonth;
     use fret_ui_kit::ui;
     use fret_ui_kit::{ChromeRefinement, LayoutRefinement, MetricRef, Space};

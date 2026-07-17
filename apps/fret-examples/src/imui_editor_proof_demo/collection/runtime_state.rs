@@ -7,6 +7,7 @@ use fret_runtime::Model;
 use fret_ui::GlobalElementId;
 use fret_ui::scroll::ScrollHandle;
 
+use super::ProofCollectionAsset;
 use super::box_select::ProofCollectionBoxSelectState;
 use super::geometry::{ProofCollectionLayoutMetrics, proof_collection_layout_metrics};
 use super::models::{
@@ -23,7 +24,6 @@ use super::models::{
 };
 use super::rename::ProofCollectionRenameSession;
 use super::selection::ProofCollectionKeyboardState;
-use super::{KernelApp, ProofCollectionAsset};
 
 pub(super) struct ProofCollectionRuntimeState {
     pub(super) models: ProofCollectionRuntimeModels,
@@ -66,9 +66,7 @@ impl ProofCollectionRuntimeSnapshot {
     }
 }
 
-pub(super) fn proof_collection_runtime_state(
-    ui: &mut ImUi<'_, '_, KernelApp>,
-) -> ProofCollectionRuntimeState {
+pub(super) fn proof_collection_runtime_state(ui: &mut ImUi<'_, '_>) -> ProofCollectionRuntimeState {
     let models = ProofCollectionRuntimeModels {
         selection: authoring_parity_collection_selection_model(ui.cx_mut()),
         assets: authoring_parity_collection_assets_model(ui.cx_mut()),
@@ -91,7 +89,7 @@ pub(super) fn proof_collection_runtime_state(
 }
 
 fn proof_collection_runtime_snapshot(
-    ui: &mut ImUi<'_, '_, KernelApp>,
+    ui: &mut ImUi<'_, '_>,
     models: &ProofCollectionRuntimeModels,
 ) -> ProofCollectionRuntimeSnapshot {
     let stored_assets = ui

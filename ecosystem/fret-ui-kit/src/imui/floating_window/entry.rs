@@ -3,7 +3,6 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use fret_core::Point;
-use fret_ui::UiHost;
 
 use super::super::{
     FloatingAreaOptions, FloatingWindowResponse, ImUiFacade, UiWriterImUiFacadeExt, WindowOptions,
@@ -11,7 +10,7 @@ use super::super::{
 };
 
 pub(in crate::imui::floating_window) fn floating_window_show_with_options<
-    H: UiHost,
+    H,
     W: UiWriterImUiFacadeExt<H> + ?Sized,
 >(
     ui: &mut W,

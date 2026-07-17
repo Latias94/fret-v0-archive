@@ -9,9 +9,9 @@ use std::sync::{
 };
 use std::time::SystemTime;
 
-use fret_app::App;
 use fret_core::AppWindowId;
 use fret_core::time::Instant;
+use fret_runtime::Application;
 
 #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
 use super::event_loop::RunnerUserEvent;
@@ -87,7 +87,7 @@ impl PollTimerState {
 
     fn ensure_scheduled(
         &mut self,
-        app: &mut App,
+        app: &mut Application,
         now: Instant,
         timers: &mut HashMap<fret_runtime::TimerToken, TimerEntry>,
     ) {
@@ -146,7 +146,7 @@ impl NativeWatchState {
     #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
     fn ensure_fallback_poll(
         &mut self,
-        app: &mut App,
+        app: &mut Application,
         now: Instant,
         timers: &mut HashMap<fret_runtime::TimerToken, TimerEntry>,
     ) {
@@ -267,11 +267,14 @@ impl AssetReloadController {
         Some(Self { targets, mode })
     }
 
-    pub(super) fn publish_support(&self, app: &mut App) {
-        fret_runtime::set_asset_reload_support(
+    pub(super) fn publish_support(
+        &self,
+        app: &mut Application,
+    ) -> Result<(), fret_runtime::resource::ResourceError> {
+        crate::assets::set_asset_reload_support(
             app,
             fret_runtime::AssetReloadSupport { file_watch: true },
-        );
+        )?;
         if matches!(self.mode, AssetReloadMode::Poll(_)) {
             Self::publish_runtime_status(
                 app,
@@ -279,13 +282,14 @@ impl AssetReloadController {
                 fret_runtime::AssetReloadBackendKind::PollMetadata,
                 None,
                 None,
-            );
+            )?;
         }
+        Ok(())
     }
 
     pub(super) fn arm_for_startup(
         &mut self,
-        app: &mut App,
+        app: &mut Application,
         now: Instant,
         timers: &mut HashMap<fret_runtime::TimerToken, TimerEntry>,
     ) {
@@ -297,12 +301,12 @@ impl AssetReloadController {
     #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
     pub(super) fn set_event_loop_proxy(
         &mut self,
-        app: &mut App,
+        app: &mut Application,
         now: Instant,
         timers: &mut HashMap<fret_runtime::TimerToken, TimerEntry>,
         proxy: EventLoopProxy,
         proxy_events: Arc<Mutex<Vec<RunnerUserEvent>>>,
-    ) {
+    ) -> Result<(), fret_runtime::resource::ResourceError> {
         match &mut self.mode {
             AssetReloadMode::Poll(poll) => {
                 poll.ensure_scheduled(app, now, timers);
@@ -312,7 +316,7 @@ impl AssetReloadController {
                     fret_runtime::AssetReloadBackendKind::PollMetadata,
                     None,
                     None,
-                );
+                )?;
             }
             AssetReloadMode::NativeWatch(watch) => {
                 if let Err(error) = watch.set_event_loop_proxy(&self.targets, proxy, proxy_events) {
@@ -328,7 +332,7 @@ impl AssetReloadController {
                         fret_runtime::AssetReloadBackendKind::PollMetadata,
                         Some(fret_runtime::AssetReloadFallbackReason::WatcherInstallFailed),
                         Some(fallback_message),
-                    );
+                    )?;
                 } else {
                     Self::publish_runtime_status(
                         app,
@@ -336,70 +340,79 @@ impl AssetReloadController {
                         fret_runtime::AssetReloadBackendKind::NativeWatcher,
                         None,
                         None,
-                    );
+                    )?;
                 }
             }
         }
+        Ok(())
     }
 
     pub(super) fn handle_timer(
         &mut self,
-        app: &mut App,
+        app: &mut Application,
         token: fret_runtime::TimerToken,
         windows: &[AppWindowId],
-    ) -> bool {
+    ) -> Result<bool, fret_runtime::resource::ResourceError> {
         let matches = match &self.mode {
             AssetReloadMode::Poll(poll) => poll.matches(token),
             AssetReloadMode::NativeWatch(watch) => watch.matches_fallback_poll(token),
         };
         if !matches {
-            return false;
+            return Ok(false);
         }
 
         self.apply_reload_if_changed(app, windows)
     }
 
     #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
-    pub(super) fn handle_proxy_wake(&mut self, app: &mut App, windows: &[AppWindowId]) -> bool {
+    pub(super) fn handle_proxy_wake(
+        &mut self,
+        app: &mut Application,
+        windows: &[AppWindowId],
+    ) -> Result<bool, fret_runtime::resource::ResourceError> {
         let has_pending_signal = match &self.mode {
             AssetReloadMode::NativeWatch(watch) => watch.take_pending_signal(),
             AssetReloadMode::Poll(_) => false,
         };
         if !has_pending_signal {
-            return false;
+            return Ok(false);
         }
 
-        self.apply_reload_if_changed(app, windows);
+        self.apply_reload_if_changed(app, windows)?;
         if let AssetReloadMode::NativeWatch(watch) = &mut self.mode {
             watch.refresh_watch_roots(&self.targets);
         }
-        true
+        Ok(true)
     }
 
-    fn apply_reload_if_changed(&mut self, app: &mut App, windows: &[AppWindowId]) -> bool {
+    fn apply_reload_if_changed(
+        &mut self,
+        app: &mut Application,
+        windows: &[AppWindowId],
+    ) -> Result<bool, fret_runtime::resource::ResourceError> {
         if !self
             .targets
             .iter_mut()
             .any(AssetReloadWatchedTarget::poll_changed)
         {
-            return false;
+            return Ok(false);
         }
 
-        fret_runtime::bump_asset_reload_epoch(app);
+        crate::assets::bump_asset_reload_epoch(app)?;
         for &window in windows {
             app.request_redraw(window);
         }
-        true
+        Ok(true)
     }
 
     fn publish_runtime_status(
-        app: &mut App,
+        app: &mut Application,
         configured_backend: fret_runtime::AssetReloadBackendKind,
         active_backend: fret_runtime::AssetReloadBackendKind,
         fallback_reason: Option<fret_runtime::AssetReloadFallbackReason>,
         fallback_message: Option<String>,
-    ) {
-        fret_runtime::set_asset_reload_status(
+    ) -> Result<(), fret_runtime::resource::ResourceError> {
+        crate::assets::set_asset_reload_status(
             app,
             fret_runtime::AssetReloadStatus {
                 configured_backend,
@@ -407,7 +420,7 @@ impl AssetReloadController {
                 fallback_reason,
                 fallback_message,
             },
-        );
+        )
     }
 
     #[cfg(test)]
@@ -598,7 +611,7 @@ fn rewatch_roots(
 mod tests {
     use std::sync::atomic::{AtomicU64, Ordering};
 
-    use fret_app::Effect;
+    use fret_runtime::Effect;
     use slotmap::KeyData;
 
     use super::*;
@@ -616,7 +629,7 @@ mod tests {
         dir
     }
 
-    fn redraw_windows(app: &mut App) -> Vec<AppWindowId> {
+    fn redraw_windows(app: &mut Application) -> Vec<AppWindowId> {
         app.flush_effects()
             .into_iter()
             .filter_map(|effect| match effect {
@@ -632,7 +645,7 @@ mod tests {
         std::fs::create_dir_all(asset_dir.join("images")).expect("create images dir");
         std::fs::write(asset_dir.join("images/logo.png"), b"first").expect("write initial asset");
 
-        let mut app = App::new();
+        let mut app = Application::new();
         let mut timers = HashMap::new();
         let mut controller = AssetReloadController::new(
             Some(crate::assets::AssetReloadPolicy::poll_metadata(
@@ -644,15 +657,17 @@ mod tests {
         )
         .expect("polling policy should install controller");
 
-        controller.publish_support(&mut app);
+        controller
+            .publish_support(&mut app)
+            .expect("reload support Resources should publish");
         assert_eq!(
-            fret_runtime::asset_reload_status(&app),
-            Some(fret_runtime::AssetReloadStatus {
+            crate::assets::asset_reload_status(&app),
+            Ok(Some(fret_runtime::AssetReloadStatus {
                 configured_backend: fret_runtime::AssetReloadBackendKind::PollMetadata,
                 active_backend: fret_runtime::AssetReloadBackendKind::PollMetadata,
                 fallback_reason: None,
                 fallback_message: None,
-            })
+            }))
         );
         controller.arm_for_startup(&mut app, Instant::now(), &mut timers);
         let token = controller.poll_timer_token().expect("poll timer installed");
@@ -660,17 +675,23 @@ mod tests {
         let window_a = AppWindowId::default();
         let window_b = AppWindowId::from(KeyData::from_ffi(1));
 
-        assert!(!controller.handle_timer(&mut app, token, &[window_a, window_b]));
-        assert_eq!(fret_runtime::asset_reload_epoch(&app), None);
+        assert_eq!(
+            controller.handle_timer(&mut app, token, &[window_a, window_b]),
+            Ok(false)
+        );
+        assert_eq!(crate::assets::asset_reload_epoch(&app), Ok(None));
         assert!(redraw_windows(&mut app).is_empty());
 
         std::fs::write(asset_dir.join("images/logo.png"), b"second-version")
             .expect("rewrite asset with different length");
 
-        assert!(controller.handle_timer(&mut app, token, &[window_a, window_b]));
         assert_eq!(
-            fret_runtime::asset_reload_epoch(&app),
-            Some(fret_runtime::AssetReloadEpoch(1))
+            controller.handle_timer(&mut app, token, &[window_a, window_b]),
+            Ok(true)
+        );
+        assert_eq!(
+            crate::assets::asset_reload_epoch(&app),
+            Ok(Some(fret_runtime::AssetReloadEpoch(1)))
         );
 
         let windows = redraw_windows(&mut app);
@@ -685,7 +706,7 @@ mod tests {
         std::fs::create_dir_all(asset_dir.join("images")).expect("create images dir");
         std::fs::write(asset_dir.join("images/logo.png"), b"first").expect("write initial asset");
 
-        let mut app = App::new();
+        let mut app = Application::new();
         let mut controller = AssetReloadController::new(
             Some(crate::assets::AssetReloadPolicy::native_watcher(
                 std::time::Duration::from_millis(250),
@@ -700,18 +721,24 @@ mod tests {
         let window_b = AppWindowId::from(KeyData::from_ffi(1));
 
         controller.note_watch_signal_for_tests();
-        assert!(controller.handle_proxy_wake(&mut app, &[window_a, window_b]));
-        assert_eq!(fret_runtime::asset_reload_epoch(&app), None);
+        assert_eq!(
+            controller.handle_proxy_wake(&mut app, &[window_a, window_b]),
+            Ok(true)
+        );
+        assert_eq!(crate::assets::asset_reload_epoch(&app), Ok(None));
         assert!(redraw_windows(&mut app).is_empty());
 
         std::fs::write(asset_dir.join("images/logo.png"), b"second-version")
             .expect("rewrite asset with different length");
 
         controller.note_watch_signal_for_tests();
-        assert!(controller.handle_proxy_wake(&mut app, &[window_a, window_b]));
         assert_eq!(
-            fret_runtime::asset_reload_epoch(&app),
-            Some(fret_runtime::AssetReloadEpoch(1))
+            controller.handle_proxy_wake(&mut app, &[window_a, window_b]),
+            Ok(true)
+        );
+        assert_eq!(
+            crate::assets::asset_reload_epoch(&app),
+            Ok(Some(fret_runtime::AssetReloadEpoch(1)))
         );
 
         let windows = redraw_windows(&mut app);

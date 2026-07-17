@@ -17,6 +17,7 @@ use fret::app::prelude::*;
 use fret::app::{AppComponentCx, AppRenderContext, LocalState, text};
 use fret_core::scene::{EffectChain, EffectMode, EffectParamsV1, EffectQuality, EffectStep};
 use fret_core::{Color, Corners, Edges, EffectId, Px};
+use fret_runtime::Application;
 use fret_ui::ElementContext;
 use fret_ui::element::{
     AnyElement, ContainerProps, EffectLayerProps, LayoutStyle, Length, Overflow, PositionStyle,
@@ -206,7 +207,7 @@ struct CustomEffectV1State {
 
 struct CustomEffectV1View;
 
-fn install_demo_theme(app: &mut App) {
+fn install_demo_theme(app: &mut Application) {
     shadcn::themes::apply_shadcn_new_york(
         app,
         shadcn::themes::ShadcnBaseColor::Slate,
@@ -224,7 +225,7 @@ pub fn run() -> anyhow::Result<()> {
         .map_err(anyhow::Error::from)
 }
 
-fn install_custom_effect(app: &mut App, effects: &mut dyn fret_core::CustomEffectService) {
+fn install_custom_effect(app: &mut Application, effects: &mut dyn fret_core::CustomEffectService) {
     let mut program = CustomEffectProgramV1::wgsl_utf8(WGSL);
     let id = program
         .ensure_registered(effects)
@@ -250,7 +251,7 @@ impl CustomEffectV1State {
 }
 
 impl View for CustomEffectV1View {
-    fn init(_app: &mut App, _window: WindowId) -> Self {
+    fn init(_app: &mut Application, _window: WindowId) -> Self {
         Self
     }
 
@@ -309,7 +310,7 @@ fn watch_first_f32(cx: &mut AppComponentCx<'_>, model: &LocalState<Vec<f32>>, de
     model.layout_read_ref(cx, |v| v.first().copied().unwrap_or(default))
 }
 
-fn view(cx: &mut ElementContext<'_, App>, st: &mut CustomEffectV1State) -> Ui {
+fn view(cx: &mut ElementContext<'_>, st: &mut CustomEffectV1State) -> Ui {
     let Some(effect) = cx.app.global::<DemoEffect>().map(|v| v.0) else {
         return vec![shadcn::typography::h3("Custom effects unavailable").into_element(cx)].into();
     };
@@ -377,7 +378,7 @@ fn stage(
     corner_radius_px: f32,
     grain_strength: f32,
     grain_scale: f32,
-) -> impl IntoUiElement<App> + use<> {
+) -> impl IntoUiElement + use<> {
     let lenses = lens_row(
         cx,
         enabled,
@@ -521,7 +522,7 @@ fn lens_row(
     corner_radius_px: f32,
     grain_strength: f32,
     grain_scale: f32,
-) -> impl IntoUiElement<App> + use<> {
+) -> impl IntoUiElement + use<> {
     let radius = Px(corner_radius_px.clamp(0.0, 64.0));
     ui::h_flex(move |cx| {
         let effect_lens = if enabled {
@@ -556,9 +557,9 @@ fn lens_shell<B>(
     label: Arc<str>,
     radius: Px,
     body: B,
-) -> impl IntoUiElement<App> + use<B>
+) -> impl IntoUiElement + use<B>
 where
-    B: IntoUiElement<App>,
+    B: IntoUiElement,
 {
     let mut outer_layout = LayoutStyle::default();
     outer_layout.size.width = Length::Px(Px(380.0));
@@ -605,11 +606,7 @@ where
     )
 }
 
-fn plain_lens<L>(
-    cx: &mut AppComponentCx<'_>,
-    label: L,
-    radius: Px,
-) -> impl IntoUiElement<App> + use<L>
+fn plain_lens<L>(cx: &mut AppComponentCx<'_>, label: L, radius: Px) -> impl IntoUiElement + use<L>
 where
     L: Into<Arc<str>>,
 {
@@ -642,7 +639,7 @@ fn custom_effect_lens<L>(
     corner_radius_px: f32,
     grain_strength: f32,
     grain_scale: f32,
-) -> impl IntoUiElement<App> + use<L>
+) -> impl IntoUiElement + use<L>
 where
     L: Into<Arc<str>>,
 {
@@ -715,7 +712,7 @@ fn inspector(
     corner_radius_px: f32,
     grain_strength: f32,
     grain_scale: f32,
-) -> impl IntoUiElement<App> + use<> {
+) -> impl IntoUiElement + use<> {
     let theme = cx.theme_snapshot();
 
     let enabled_state = st.enabled.clone();

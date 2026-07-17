@@ -40,6 +40,10 @@ impl OriginatedEffect {
         &self.payload
     }
 
+    pub(crate) fn into_payload(self) -> Effect {
+        self.payload
+    }
+
     pub fn dispatch<R>(
         self,
         app: &mut Application,

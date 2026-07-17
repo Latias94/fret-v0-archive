@@ -1,10 +1,10 @@
 use std::sync::Arc;
 
 use fret_core::Px;
+use fret_ui::ElementContext;
 use fret_ui::element::{
     AnyElement, InsetStyle, LayoutStyle, Length, Overflow, PositionStyle, SemanticsProps, SizeStyle,
 };
-use fret_ui::{ElementContext, UiHost};
 
 use crate::{IntoUiElement, collect_children};
 
@@ -12,13 +12,13 @@ use crate::{IntoUiElement, collect_children};
 ///
 /// This is a layout-only + semantics-only wrapper that keeps its subtree in the a11y tree while
 /// remaining effectively invisible.
-pub fn visually_hidden<H: UiHost, I, T>(
-    cx: &mut ElementContext<'_, H>,
-    f: impl FnOnce(&mut ElementContext<'_, H>) -> I,
+pub fn visually_hidden<I, T>(
+    cx: &mut ElementContext<'_>,
+    f: impl FnOnce(&mut ElementContext<'_>) -> I,
 ) -> AnyElement
 where
     I: IntoIterator<Item = T>,
-    T: IntoUiElement<H>,
+    T: IntoUiElement,
 {
     cx.semantics(
         SemanticsProps {
@@ -47,8 +47,8 @@ where
 }
 
 /// Convenience helper for the common “screen-reader-only label” pattern.
-pub fn visually_hidden_label<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn visually_hidden_label(
+    cx: &mut ElementContext<'_>,
     label: impl Into<Arc<str>>,
 ) -> AnyElement {
     cx.semantics(

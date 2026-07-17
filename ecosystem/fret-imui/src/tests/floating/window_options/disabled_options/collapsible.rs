@@ -11,7 +11,7 @@ fn floating_window_collapsible_false_does_not_toggle_on_title_double_click() {
     let mut ui = UiTree::new();
     ui.set_window(window);
 
-    let mut app = TestHost::new();
+    let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
 
@@ -55,7 +55,7 @@ fn floating_window_collapsible_false_does_not_toggle_on_title_double_click() {
     );
     double_click_at(&mut ui, &mut app, &mut services, title_bar);
 
-    app.advance_frame();
+    advance_app_frame(&mut app);
     let collapsed_out = collapsed.clone();
     let _root = run_frame(
         &mut ui,

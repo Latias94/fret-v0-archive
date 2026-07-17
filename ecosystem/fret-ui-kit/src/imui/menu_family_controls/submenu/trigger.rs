@@ -1,7 +1,6 @@
 use std::sync::Arc;
 
 use fret_runtime::KeyChord;
-use fret_ui::UiHost;
 
 use crate::imui::{
     MenuItemOptions, ResponseExt, UiWriterImUiFacadeExt, menu_controls, popup_overlay,
@@ -19,7 +18,7 @@ pub(super) struct SubmenuTriggerInput {
     pub(super) submenu_value: Arc<str>,
 }
 
-pub(super) fn submenu_trigger<H: UiHost, W: UiWriterImUiFacadeExt<H> + ?Sized>(
+pub(super) fn submenu_trigger<H, W: UiWriterImUiFacadeExt<H> + ?Sized>(
     ui: &mut W,
     label: Arc<str>,
     input: SubmenuTriggerInput,

@@ -1,8 +1,8 @@
-use fret_app::App;
 use fret_core::{
     AppWindowId, Event, FrameId, Modifiers, MouseButton, Point, PointerEvent, PointerId,
     PointerType, Px, Rect, SemanticsRole, Size as CoreSize,
 };
+use fret_runtime::Application;
 use fret_runtime::Model;
 use fret_ui::element::{LayoutStyle, Length, PressableA11y, PressableProps};
 use fret_ui::tree::UiTree;
@@ -15,8 +15,8 @@ mod style_aware_services;
 use style_aware_services::StyleAwareServices;
 
 fn render_frame(
-    ui: &mut UiTree<App>,
-    app: &mut App,
+    ui: &mut UiTree,
+    app: &mut Application,
     services: &mut dyn fret_core::UiServices,
     window: AppWindowId,
     bounds: Rect,
@@ -37,14 +37,13 @@ fn render_frame(
         "carousel-pointer-passthrough",
         move |cx| {
             let on_down: fret_ui::action::OnPressablePointerDown =
-                Arc::new(move |host, _action_cx, _down| {
-                    let _ = host.models_mut().update(&down_seen, |v| *v = true);
+                Arc::new(move |pointer_cx, _down| {
+                    let _ = pointer_cx.update_model(&down_seen, |v| *v = true);
                     fret_ui::action::PressablePointerDownResult::Continue
                 });
-            let on_activate: fret_ui::action::OnActivate =
-                Arc::new(move |host, _action_cx, _reason| {
-                    let _ = host.models_mut().update(&activated, |v| *v = true);
-                });
+            let on_activate: fret_ui::action::OnActivate = Arc::new(move |action_cx, _reason| {
+                let _ = action_cx.update_model(&activated, |v| *v = true);
+            });
 
             let pressable = cx.pressable(
                 PressableProps {
@@ -98,8 +97,8 @@ fn render_frame(
 #[test]
 fn carousel_pointer_region_does_not_swallow_descendant_pressable_down() {
     let window = AppWindowId::default();
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = StyleAwareServices::default();
 
@@ -141,8 +140,8 @@ fn carousel_pointer_region_does_not_swallow_descendant_pressable_down() {
 #[test]
 fn carousel_drag_from_descendant_pressable_suppresses_activation() {
     let window = AppWindowId::default();
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = StyleAwareServices::default();
 
@@ -217,8 +216,8 @@ fn carousel_drag_from_descendant_pressable_suppresses_activation() {
 #[test]
 fn carousel_drag_from_descendant_pressable_suppresses_activation_touch() {
     let window = AppWindowId::default();
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = StyleAwareServices::default();
 
@@ -293,8 +292,8 @@ fn carousel_drag_from_descendant_pressable_suppresses_activation_touch() {
 #[test]
 fn carousel_touch_cross_axis_movement_does_not_suppress_activation() {
     let window = AppWindowId::default();
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = StyleAwareServices::default();
 
@@ -369,8 +368,8 @@ fn carousel_touch_cross_axis_movement_does_not_suppress_activation() {
 #[test]
 fn carousel_click_on_descendant_pressable_still_activates() {
     let window = AppWindowId::default();
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = StyleAwareServices::default();
 
@@ -429,8 +428,8 @@ fn carousel_click_on_descendant_pressable_still_activates() {
 #[test]
 fn carousel_drag_threshold_can_be_lowered_to_start_drag_earlier() {
     let window = AppWindowId::default();
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = StyleAwareServices::default();
 
@@ -505,8 +504,8 @@ fn carousel_drag_threshold_can_be_lowered_to_start_drag_earlier() {
 #[test]
 fn carousel_drag_threshold_can_be_raised_to_allow_small_moves_to_click() {
     let window = AppWindowId::default();
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = StyleAwareServices::default();
 
@@ -581,8 +580,8 @@ fn carousel_drag_threshold_can_be_raised_to_allow_small_moves_to_click() {
 #[test]
 fn carousel_drag_threshold_boundary_allows_click_when_equal() {
     let window = AppWindowId::default();
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = StyleAwareServices::default();
 
@@ -659,8 +658,8 @@ fn carousel_drag_threshold_boundary_allows_click_when_equal() {
 #[test]
 fn carousel_drag_threshold_boundary_suppresses_click_when_exceeded() {
     let window = AppWindowId::default();
-    let mut app = App::new();
-    let mut ui: UiTree<App> = UiTree::new();
+    let mut app = Application::new();
+    let mut ui: UiTree = UiTree::new();
     ui.set_window(window);
     let mut services = StyleAwareServices::default();
 

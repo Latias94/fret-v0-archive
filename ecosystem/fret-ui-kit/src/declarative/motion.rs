@@ -5,7 +5,7 @@ use std::{collections::HashMap, hash::Hasher};
 
 use fret_core::{Color, WindowFrameClockService, WindowMetricsService};
 use fret_ui::elements::GlobalElementId;
-use fret_ui::{ElementContext, Invalidation, UiHost};
+use fret_ui::{ElementContext, Invalidation};
 use fret_ui_headless::motion::inertia::{InertiaBounds, InertiaSimulation};
 use fret_ui_headless::motion::simulation::Simulation1D;
 use fret_ui_headless::motion::spring::{SpringDescription, SpringSimulation};
@@ -133,7 +133,7 @@ fn clamp_frame_delta(dt: Duration) -> Duration {
     dt.min(MAX_FRAME_DELTA)
 }
 
-pub fn effective_frame_delta_for_cx<H: UiHost>(cx: &ElementContext<'_, H>) -> Duration {
+pub fn effective_frame_delta_for_cx(cx: &ElementContext<'_>) -> Duration {
     let Some(svc) = cx.app.global::<WindowFrameClockService>() else {
         return REFERENCE_FRAME_DELTA_60HZ;
     };
@@ -246,8 +246,8 @@ pub(crate) fn tween_velocity_at_unclamped(
 }
 
 #[track_caller]
-pub fn drive_tween_f32<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn drive_tween_f32(
+    cx: &mut ElementContext<'_>,
     target: f32,
     duration: Duration,
     ease: fn(f32) -> f32,
@@ -335,8 +335,8 @@ pub fn drive_tween_f32<H: UiHost>(
 }
 
 #[track_caller]
-pub fn drive_tween_f32_for_element<H: UiHost, K: Hash>(
-    cx: &mut ElementContext<'_, H>,
+pub fn drive_tween_f32_for_element<K: Hash>(
+    cx: &mut ElementContext<'_>,
     element: GlobalElementId,
     key: K,
     target: f32,
@@ -424,8 +424,8 @@ pub fn drive_tween_f32_for_element<H: UiHost, K: Hash>(
 }
 
 #[track_caller]
-pub fn drive_tween_color<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn drive_tween_color(
+    cx: &mut ElementContext<'_>,
     target: Color,
     duration: Duration,
     ease: fn(f32) -> f32,
@@ -503,8 +503,8 @@ pub fn drive_tween_color<H: UiHost>(
 }
 
 #[track_caller]
-pub fn drive_tween_color_for_element<H: UiHost, K: Hash>(
-    cx: &mut ElementContext<'_, H>,
+pub fn drive_tween_color_for_element<K: Hash>(
+    cx: &mut ElementContext<'_>,
     element: GlobalElementId,
     key: K,
     target: Color,
@@ -586,8 +586,8 @@ pub fn drive_tween_color_for_element<H: UiHost, K: Hash>(
 }
 
 #[track_caller]
-pub fn drive_tween_f32_unclamped<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn drive_tween_f32_unclamped(
+    cx: &mut ElementContext<'_>,
     target: f32,
     duration: Duration,
     ease: fn(f32) -> f32,
@@ -727,8 +727,8 @@ fn duration_mod(elapsed: Duration, period: Duration) -> Duration {
 }
 
 #[track_caller]
-pub fn drive_loop_progress<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn drive_loop_progress(
+    cx: &mut ElementContext<'_>,
     enabled: bool,
     period: Duration,
 ) -> DrivenLoopProgress {
@@ -741,8 +741,8 @@ pub fn drive_loop_progress<H: UiHost>(
     )
 }
 
-pub fn drive_loop_progress_keyed<H: UiHost, K: Hash>(
-    cx: &mut ElementContext<'_, H>,
+pub fn drive_loop_progress_keyed<K: Hash>(
+    cx: &mut ElementContext<'_>,
     key: K,
     enabled: bool,
     period: Duration,
@@ -846,8 +846,8 @@ impl Default for InertiaF32State {
 }
 
 #[track_caller]
-pub fn drive_inertia_f32<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn drive_inertia_f32(
+    cx: &mut ElementContext<'_>,
     kick: Option<InertiaKick>,
     drag: f64,
     bounds: Option<(f32, f32)>,
@@ -997,8 +997,8 @@ impl Default for SpringF32State {
 }
 
 #[track_caller]
-pub fn drive_spring_f32<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn drive_spring_f32(
+    cx: &mut ElementContext<'_>,
     target: f32,
     kick: Option<SpringKick>,
     spring: SpringDescription,
@@ -1108,8 +1108,8 @@ pub fn drive_spring_f32<H: UiHost>(
 mod tests {
     use super::*;
 
-    use fret_app::App;
     use fret_core::{AppWindowId, WindowFrameClockService};
+    use fret_runtime::Application;
     use fret_runtime::{FrameId, TickId};
     use fret_ui::elements::with_element_cx;
 
@@ -1123,7 +1123,7 @@ mod tests {
     #[test]
     fn loop_progress_advances_across_frames() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         app.set_tick_id(TickId(1));
         app.set_frame_id(FrameId(1));
@@ -1150,7 +1150,7 @@ mod tests {
     #[test]
     fn tween_scales_with_fixed_delta_and_settles_in_expected_frames() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         app.with_global_mut(WindowFrameClockService::default, |svc, _app| {
             svc.set_fixed_delta(window, Some(Duration::from_millis(8)));
@@ -1163,7 +1163,7 @@ mod tests {
             });
         }
 
-        fn drive<H: UiHost>(cx: &mut ElementContext<'_, H>, target: f32) -> DrivenMotionF32 {
+        fn drive(cx: &mut ElementContext<'_>, target: f32) -> DrivenMotionF32 {
             drive_tween_f32(
                 cx,
                 target,
@@ -1205,7 +1205,7 @@ mod tests {
     #[test]
     fn tween_for_element_advances_without_snapping_on_retarget() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         app.with_global_mut(WindowFrameClockService::default, |svc, _app| {
             svc.set_fixed_delta(window, Some(Duration::from_millis(16)));
@@ -1263,7 +1263,7 @@ mod tests {
     #[test]
     fn tween_for_element_respects_cubic_bezier_ease() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         app.with_global_mut(WindowFrameClockService::default, |svc, _app| {
             svc.set_fixed_delta(window, Some(Duration::from_millis(16)));
@@ -1339,7 +1339,7 @@ mod tests {
     #[test]
     fn color_tween_for_element_advances_without_snapping_on_retarget() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         app.with_global_mut(WindowFrameClockService::default, |svc, _app| {
             svc.set_fixed_delta(window, Some(Duration::from_millis(16)));
@@ -1428,7 +1428,7 @@ mod tests {
     #[test]
     fn spring_settles_with_fixed_delta_and_kick_velocity() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         app.with_global_mut(WindowFrameClockService::default, |svc, _app| {
             svc.set_fixed_delta(window, Some(Duration::from_millis(8)));
@@ -1441,8 +1441,8 @@ mod tests {
             });
         }
 
-        fn drive<H: UiHost>(
-            cx: &mut ElementContext<'_, H>,
+        fn drive(
+            cx: &mut ElementContext<'_>,
             target: f32,
             kick: Option<SpringKick>,
         ) -> DrivenMotionF32 {
@@ -1498,7 +1498,7 @@ mod tests {
     #[test]
     fn inertia_decays_and_respects_bounds_under_fixed_delta() {
         let window = AppWindowId::default();
-        let mut app = App::new();
+        let mut app = Application::new();
 
         app.with_global_mut(WindowFrameClockService::default, |svc, _app| {
             svc.set_fixed_delta(window, Some(Duration::from_millis(8)));
@@ -1511,10 +1511,7 @@ mod tests {
             });
         }
 
-        fn drive<H: UiHost>(
-            cx: &mut ElementContext<'_, H>,
-            kick: Option<InertiaKick>,
-        ) -> DrivenMotionF32 {
+        fn drive(cx: &mut ElementContext<'_>, kick: Option<InertiaKick>) -> DrivenMotionF32 {
             drive_inertia_f32(
                 cx,
                 kick,

@@ -1,8 +1,6 @@
-use fret_ui::UiHost;
-
 use super::AppUi;
 
-impl<'cx, 'a, H: UiHost> AppUi<'cx, 'a, H> {
+impl<'cx, 'a> AppUi<'cx, 'a> {
     /// Request the next animation frame from the default app-facing render lane.
     ///
     /// Use this for frame-driven progression that must continue without fresh input events.

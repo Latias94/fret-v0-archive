@@ -12,10 +12,10 @@ use std::sync::Arc;
 
 use fret_core::KeyCode;
 use fret_runtime::Model;
-use fret_ui::action::{ActionCx, KeyDownCx, UiFocusActionHost};
+use fret_ui::ElementContext;
+use fret_ui::action::{FocusActionCx, KeyDownCx};
 use fret_ui::element::AnyElement;
 use fret_ui::elements::GlobalElementId;
-use fret_ui::{ElementContext, UiHost};
 
 use crate::primitives::trigger_a11y;
 
@@ -51,27 +51,25 @@ pub fn apply_menu_trigger_a11y(
 ///
 /// This intentionally does **not** handle Enter/Space because many triggers implement those
 /// through pressable activation hooks (and double-wiring would toggle twice).
-pub fn wire_open_on_arrow_keys<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn wire_open_on_arrow_keys(
+    cx: &mut ElementContext<'_>,
     trigger_id: GlobalElementId,
     open: Model<bool>,
 ) {
     cx.key_on_key_down_for(
         trigger_id,
-        Arc::new(
-            move |host: &mut dyn UiFocusActionHost, _acx: ActionCx, down: KeyDownCx| {
-                if down.repeat {
-                    return false;
+        Arc::new(move |action_cx: &mut FocusActionCx<'_>, down: KeyDownCx| {
+            if down.repeat {
+                return false;
+            }
+            match down.key {
+                KeyCode::ArrowDown | KeyCode::ArrowUp => {
+                    let _ = action_cx.update_model(&open, |v| *v = true);
+                    true
                 }
-                match down.key {
-                    KeyCode::ArrowDown | KeyCode::ArrowUp => {
-                        let _ = host.models_mut().update(&open, |v| *v = true);
-                        true
-                    }
-                    _ => false,
-                }
-            },
-        ),
+                _ => false,
+            }
+        }),
     );
 }
 
@@ -79,8 +77,8 @@ pub fn wire_open_on_arrow_keys<H: UiHost>(
 ///
 /// This matches common menu button behavior: pointer-opening a menu preserves trigger focus, but
 /// the first arrow key press transfers focus into the menu content.
-pub fn wire_open_or_focus_on_arrow_keys<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn wire_open_or_focus_on_arrow_keys(
+    cx: &mut ElementContext<'_>,
     trigger_id: GlobalElementId,
     open: Model<bool>,
     first_item_focus_id: Rc<Cell<Option<GlobalElementId>>>,
@@ -88,56 +86,52 @@ pub fn wire_open_or_focus_on_arrow_keys<H: UiHost>(
 ) {
     cx.key_on_key_down_for(
         trigger_id,
-        Arc::new(
-            move |host: &mut dyn UiFocusActionHost, _acx: ActionCx, down: KeyDownCx| {
-                if down.repeat {
-                    return false;
-                }
-                match down.key {
-                    KeyCode::ArrowDown | KeyCode::ArrowUp => {
-                        let is_open = host.models_mut().read(&open, |v| *v).ok().unwrap_or(false);
-                        if !is_open {
-                            let _ = host.models_mut().update(&open, |v| *v = true);
-                            return true;
-                        }
-
-                        let target = match down.key {
-                            KeyCode::ArrowDown => first_item_focus_id.get(),
-                            KeyCode::ArrowUp => last_item_focus_id.get(),
-                            _ => None,
-                        };
-                        let Some(target) = target else {
-                            return false;
-                        };
-                        host.request_focus(target);
-                        true
+        Arc::new(move |action_cx: &mut FocusActionCx<'_>, down: KeyDownCx| {
+            if down.repeat {
+                return false;
+            }
+            match down.key {
+                KeyCode::ArrowDown | KeyCode::ArrowUp => {
+                    let is_open = action_cx.read_model(&open, |v| *v).unwrap_or(false);
+                    if !is_open {
+                        let _ = action_cx.update_model(&open, |v| *v = true);
+                        return true;
                     }
-                    _ => false,
+
+                    let target = match down.key {
+                        KeyCode::ArrowDown => first_item_focus_id.get(),
+                        KeyCode::ArrowUp => last_item_focus_id.get(),
+                        _ => None,
+                    };
+                    let Some(target) = target else {
+                        return false;
+                    };
+                    action_cx.request_focus(target);
+                    true
                 }
-            },
-        ),
+                _ => false,
+            }
+        }),
     );
 }
 
 /// Wire “context menu opens on Shift+F10” behavior onto an existing trigger element.
 ///
 /// This mirrors the common desktop affordance for opening a context menu from the keyboard.
-pub fn wire_open_on_shift_f10<H: UiHost>(
-    cx: &mut ElementContext<'_, H>,
+pub fn wire_open_on_shift_f10(
+    cx: &mut ElementContext<'_>,
     trigger_id: GlobalElementId,
     open: Model<bool>,
 ) {
     cx.key_on_key_down_for(
         trigger_id,
-        Arc::new(
-            move |host: &mut dyn UiFocusActionHost, _acx: ActionCx, down: KeyDownCx| {
-                if !is_context_menu_open_shortcut(down) {
-                    return false;
-                }
-                let _ = host.models_mut().update(&open, |v| *v = true);
-                true
-            },
-        ),
+        Arc::new(move |action_cx: &mut FocusActionCx<'_>, down: KeyDownCx| {
+            if !is_context_menu_open_shortcut(down) {
+                return false;
+            }
+            let _ = action_cx.update_model(&open, |v| *v = true);
+            true
+        }),
     );
 }
 

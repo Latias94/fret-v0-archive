@@ -82,12 +82,12 @@ fn async_playground_demo_uses_app_view_imports() {
         "usefret::scroll::ScrollHandle;",
         "usefret::style::ThemeSnapshot;",
         ".view::<AsyncPlaygroundView>()?",
-        "fninstall_tokio_spawner(app:&mutApp)",
-        "fnapply_theme(app:&mutApp,dark:bool)",
-        "fninstall_light_theme(app:&mutApp)",
-        "fnnew(app:&mutApp,initial:Option<&'staticstr>)->Self",
-        "fnnew(app:&mutApp)->Self",
-        "fninit(app:&mutApp,_window:WindowId)->Self",
+        "fninstall_tokio_spawner(app:&mutApplication)",
+        "fnapply_theme(app:&mutApplication,dark:bool)",
+        "fninstall_light_theme(app:&mutApplication)",
+        "fnnew(app:&mutApplication,initial:Option<&'staticstr>)->Self",
+        "fnnew(app:&mutApplication)->Self",
+        "fninit(app:&mutApplication,_window:WindowId)->Self",
         "fnrender(&mutself,cx:&mutAppUi<'_,'_>)->Ui",
     ] {
         assert!(

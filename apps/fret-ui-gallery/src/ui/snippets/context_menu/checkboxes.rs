@@ -20,11 +20,11 @@ struct AppearanceState {
     show_developer_tools: bool,
 }
 
-fn trigger_surface<H: UiHost>(
+fn trigger_surface(
     fine_label: &'static str,
     coarse_label: &'static str,
     test_id: &'static str,
-) -> impl IntoUiElement<H> + use<H> {
+) -> impl IntoUiElement + use<> {
     ui::h_flex(move |cx| {
         let theme = Theme::global(&*cx.app);
         let border = theme.color_token("border");
@@ -91,8 +91,8 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                     )
                     .on_checked_change({
                         let appearance = appearance.clone();
-                        move |host, _action_cx, checked| {
-                            let _ = host.models_mut().update(&appearance, |state| {
+                        move |host, checked| {
+                            let _ = host.update_model(&appearance, |state| {
                                 state.show_bookmarks_bar = checked;
                             });
                         }
@@ -109,8 +109,8 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                     )
                     .on_checked_change({
                         let appearance = appearance.clone();
-                        move |host, _action_cx, checked| {
-                            let _ = host.models_mut().update(&appearance, |state| {
+                        move |host, checked| {
+                            let _ = host.update_model(&appearance, |state| {
                                 state.show_full_urls = checked;
                             });
                         }
@@ -126,8 +126,8 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                     )
                     .on_checked_change({
                         let appearance = appearance.clone();
-                        move |host, _action_cx, checked| {
-                            let _ = host.models_mut().update(&appearance, |state| {
+                        move |host, checked| {
+                            let _ = host.update_model(&appearance, |state| {
                                 state.show_developer_tools = checked;
                             });
                         }

@@ -1,6 +1,5 @@
 use anyhow::Context as _;
 use fret::advanced::view::AppRenderDataExt as _;
-use fret_app::App;
 use fret_core::{AppWindowId, Event, KeyCode};
 use fret_launch::{
     EngineFrameUpdate,
@@ -12,6 +11,7 @@ use fret_render::RendererCapabilities;
 use fret_render::{
     RenderTargetColorSpace, RenderTargetIngestStrategy, RenderTargetMetadata, Renderer, WgpuContext,
 };
+use fret_runtime::Application;
 use fret_runtime::PlatformCapabilities;
 use fret_ui::element::{
     ContainerProps, CrossAlign, FlexProps, LayoutStyle, Length, MainAlign, ViewportSurfaceProps,
@@ -71,7 +71,7 @@ struct ExternalVideoImportsAvfView {
 }
 
 impl fret::app::View for ExternalVideoImportsAvfView {
-    fn init(app: &mut App, _window: AppWindowId) -> Self {
+    fn init(app: &mut Application, _window: AppWindowId) -> Self {
         Self {
             show: app.models_mut().insert(true),
             // Use BGRA to align with AVFoundation's `kCVPixelFormatType_32BGRA` output.
@@ -94,16 +94,16 @@ impl fret::app::View for ExternalVideoImportsAvfView {
         }
     }
 
-    fn render(&mut self, cx: &mut fret::AppUi<'_, '_, App>) -> fret::Ui {
+    fn render(&mut self, cx: &mut fret::AppUi<'_, '_>) -> fret::Ui {
         render_view(cx.elements(), self)
     }
 }
 
 fn on_event(
-    app: &mut App,
+    app: &mut Application,
     _services: &mut dyn fret_core::UiServices,
     window: AppWindowId,
-    _ui: &mut fret_ui::UiTree<App>,
+    _ui: &mut fret_ui::UiTree,
     st: &mut fret::advanced::view::ViewWindowState<ExternalVideoImportsAvfView>,
     event: &Event,
 ) {
@@ -142,7 +142,7 @@ fn on_event(
     }
 }
 
-fn render_view(cx: &mut ElementContext<'_, App>, st: &mut ExternalVideoImportsAvfView) -> fret::Ui {
+fn render_view(cx: &mut ElementContext<'_>, st: &mut ExternalVideoImportsAvfView) -> fret::Ui {
     let scale_factor = cx.environment_scale_factor(Invalidation::Layout);
     let w_px = (cx.bounds.size.width.0.max(1.0) * scale_factor).round() as u32;
     let h_px = (cx.bounds.size.height.0.max(1.0) * scale_factor).round() as u32;
@@ -223,9 +223,9 @@ fn render_view(cx: &mut ElementContext<'_, App>, st: &mut ExternalVideoImportsAv
 }
 
 fn record_engine_frame(
-    app: &mut App,
+    app: &mut Application,
     window: AppWindowId,
-    _ui: &mut fret_ui::UiTree<App>,
+    _ui: &mut fret_ui::UiTree,
     st: &mut fret::advanced::view::ViewWindowState<ExternalVideoImportsAvfView>,
     context: &WgpuContext,
     renderer: &mut Renderer,
@@ -447,6 +447,6 @@ pub fn run() -> anyhow::Result<()> {
     builder.run().context("run external_video_imports_avf_demo")
 }
 
-fn install_platform_capabilities(app: &mut App) {
+fn install_platform_capabilities(app: &mut Application) {
     app.set_global(PlatformCapabilities::default());
 }

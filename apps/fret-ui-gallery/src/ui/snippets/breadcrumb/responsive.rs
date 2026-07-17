@@ -13,16 +13,16 @@ use std::sync::Arc;
 const ITEMS_TO_DISPLAY: usize = 3;
 
 fn toggle_model_on_activate(open: Model<bool>) -> fret_ui::action::OnActivate {
-    Arc::new(move |host, acx, _reason| {
-        let _ = host.models_mut().update(&open, |v| *v = !*v);
-        host.request_redraw(acx.window);
+    Arc::new(move |host, _reason| {
+        let _ = host.update_model(&open, |v| *v = !*v);
+        host.request_redraw();
     })
 }
 
 fn close_model_on_activate(open: Model<bool>) -> fret_ui::action::OnActivate {
-    Arc::new(move |host, acx, _reason| {
-        let _ = host.models_mut().update(&open, |v| *v = false);
-        host.request_redraw(acx.window);
+    Arc::new(move |host, _reason| {
+        let _ = host.update_model(&open, |v| *v = false);
+        host.request_redraw();
     })
 }
 
@@ -71,13 +71,13 @@ fn breadcrumb_dropdown_entries(
             if *label == "Documentation" {
                 shadcn::DropdownMenuEntry::Item(
                     shadcn::DropdownMenuItem::new(*label)
-                        .on_activate(Arc::new(|_host, _acx, _reason| {}))
+                        .on_activate(Arc::new(|_host, _reason| {}))
                         .test_id("ui-gallery-breadcrumb-responsive-menu-docs"),
                 )
             } else {
                 shadcn::DropdownMenuEntry::Item(
                     shadcn::DropdownMenuItem::new(*label)
-                        .on_activate(Arc::new(|_host, _acx, _reason| {})),
+                        .on_activate(Arc::new(|_host, _reason| {})),
                 )
             }
         })
@@ -172,7 +172,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                 vec![
                     shadcn::BreadcrumbLink::new(items[0].0)
                         .href(items[0].1.unwrap_or("#"))
-                        .on_activate(Arc::new(|_host, _acx, _reason| {}))
+                        .on_activate(Arc::new(|_host, _reason| {}))
                         .into_element(cx),
                 ]
             }));
@@ -245,7 +245,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                                 .href(href.unwrap_or("#"))
                                 .truncate(true)
                                 .refine_layout(tail_layout.clone())
-                                .on_activate(Arc::new(|_host, _acx, _reason| {}))
+                                .on_activate(Arc::new(|_host, _reason| {}))
                                 .into_element(cx),
                         ]
                     }
